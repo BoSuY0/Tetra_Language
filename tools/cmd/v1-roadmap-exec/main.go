@@ -60,7 +60,20 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return writeCanonical(stdout, stderr, envelope)
 	}
-	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-0N --private-stage ABS --provisional-receipt ABS | capture-bootstrap --task WK-EXE-0N --raw-root ABS --out PATH")
+	if len(argv) == 9 && argv[0] == "run-bootstrap-mutation-corpus" && argv[1] == "--task" && argv[3] == "--corpus" && argv[5] == "--private-stage" && argv[7] == "--raw-result" {
+		repo, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		result, err := controller.RunBootstrapMutationCorpus(context.Background(), controller.MutationRunOptions{RepoRoot: repo, GitPath: "/usr/bin/git", TaskID: argv[2], CorpusPath: argv[4], PrivateStage: argv[6], RawResult: argv[8]})
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return writeCanonical(stdout, stderr, result)
+	}
+	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-0N --private-stage ABS --provisional-receipt ABS | capture-bootstrap --task WK-EXE-0N --raw-root ABS --out PATH | run-bootstrap-mutation-corpus --task WK-EXE-05 --corpus PATH --private-stage ABS --raw-result ABS")
 	return 2
 }
 
