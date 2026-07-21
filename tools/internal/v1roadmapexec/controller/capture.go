@@ -26,8 +26,7 @@ import (
 )
 
 const (
-	ProvisionalReceiptFilename = "wk-exe-02-provisional-receipt.v1.json"
-	wkEXE02EvidenceLocator     = ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-02-controller-replay.v1.json"
+	ProvisionalReceiptFilename = "bootstrap-provisional-receipt.v1.json"
 )
 
 var wkEXE02OutputLocators = []string{
@@ -114,10 +113,117 @@ type CaptureBootstrapOptions struct {
 	Argv                                    []string
 }
 
-func ExecuteBootstrapTask(ctx context.Context, options BootstrapTaskOptions) (ProvisionalBootstrapReceiptV1, error) {
-	if options.TaskID != "WK-EXE-02" {
-		return ProvisionalBootstrapReceiptV1{}, fmt.Errorf("unsupported bootstrap task %q", options.TaskID)
+type bootstrapTaskContract struct {
+	taskID, captureOutput string
+	outputs               []bootstrapOutputContract
+}
+
+type bootstrapOutputContract struct {
+	locator, kind string
+}
+
+type bootstrapTaskIORegistry struct {
+	Schema         string `json:"schema"`
+	BootstrapTasks []struct {
+		TaskID string `json:"task_id"`
+		Paths  []struct {
+			Locator string `json:"locator"`
+			Kind    string `json:"kind"`
+			Access  string `json:"access"`
+		} `json:"paths"`
+		Commands []struct {
+			Class string   `json:"class"`
+			Argv  []string `json:"argv"`
+		} `json:"commands"`
+	} `json:"bootstrap_tasks"`
+}
+
+func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, error) {
+	if len(taskID) != len("WK-EXE-00") || !strings.HasPrefix(taskID, "WK-EXE-0") || taskID[len(taskID)-1] < '1' || taskID[len(taskID)-1] > '6' {
+		return bootstrapTaskContract{}, fmt.Errorf("unsupported bootstrap task %q", taskID)
 	}
+	manifestPath := filepath.Join(repo, "docs/contracts/release/v1-roadmap-task-io.v1.json")
+	encoded, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return bootstrapTaskContract{}, fmt.Errorf("read canonical task-I/O: %w", err)
+	}
+	if _, err := canonical.Canonicalize(encoded); err != nil {
+		return bootstrapTaskContract{}, fmt.Errorf("canonical task-I/O: %w", err)
+	}
+	var registry bootstrapTaskIORegistry
+	if err := json.Unmarshal(encoded, &registry); err != nil {
+		return bootstrapTaskContract{}, fmt.Errorf("decode canonical task-I/O: %w", err)
+	}
+	if registry.Schema != "tetra.v1.roadmap.task-io.v1" {
+		return bootstrapTaskContract{}, errors.New("canonical task-I/O schema identity is invalid")
+	}
+	for _, row := range registry.BootstrapTasks {
+		if row.TaskID != taskID {
+			continue
+		}
+		contract := bootstrapTaskContract{taskID: taskID}
+		for _, command := range row.Commands {
+			if command.Class != "capture_producer" {
+				continue
+			}
+			if contract.captureOutput != "" {
+				return bootstrapTaskContract{}, errors.New("bootstrap task has multiple capture producers")
+			}
+			for index := 0; index+1 < len(command.Argv); index++ {
+				if command.Argv[index] == "--out" {
+					contract.captureOutput = command.Argv[index+1]
+					break
+				}
+			}
+		}
+		if err := validateRepositoryLocator(contract.captureOutput); err != nil {
+			return bootstrapTaskContract{}, fmt.Errorf("capture output: %w", err)
+		}
+		seen := map[string]bool{}
+		captureDeclared := false
+		for _, path := range row.Paths {
+			if path.Access != "write" {
+				continue
+			}
+			if err := validateRepositoryLocator(path.Locator); err != nil {
+				return bootstrapTaskContract{}, fmt.Errorf("output %q: %w", path.Locator, err)
+			}
+			if seen[path.Locator] {
+				return bootstrapTaskContract{}, fmt.Errorf("duplicate bootstrap output %q", path.Locator)
+			}
+			seen[path.Locator] = true
+			if path.Locator == contract.captureOutput {
+				if path.Kind != "file" {
+					return bootstrapTaskContract{}, errors.New("capture output must be a file")
+				}
+				captureDeclared = true
+				continue
+			}
+			if path.Kind != "file" && path.Kind != "directory" {
+				return bootstrapTaskContract{}, fmt.Errorf("unsupported bootstrap output kind %q", path.Kind)
+			}
+			contract.outputs = append(contract.outputs, bootstrapOutputContract{locator: path.Locator, kind: path.Kind})
+		}
+		if !captureDeclared || len(contract.outputs) == 0 {
+			return bootstrapTaskContract{}, errors.New("bootstrap task lacks a capture output or implementation outputs")
+		}
+		return contract, nil
+	}
+	return bootstrapTaskContract{}, fmt.Errorf("bootstrap task %q is absent from canonical task-I/O", taskID)
+}
+
+func validateRepositoryLocator(locator string) error {
+	if locator == "" || filepath.IsAbs(locator) || strings.ContainsRune(locator, '\x00') || strings.Contains(locator, "\\") {
+		return errors.New("locator must be a non-empty canonical repository-relative path")
+	}
+	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(locator)))
+	if clean != locator || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return errors.New("locator must be a non-empty canonical repository-relative path")
+	}
+	return nil
+}
+
+func ExecuteBootstrapTask(ctx context.Context, options BootstrapTaskOptions) (ProvisionalBootstrapReceiptV1, error) {
 	repo, err := cleanAbsoluteDirectory(options.RepoRoot)
 	if err != nil {
 		return ProvisionalBootstrapReceiptV1{}, fmt.Errorf("repository root: %w", err)
@@ -132,6 +238,10 @@ func ExecuteBootstrapTask(ctx context.Context, options BootstrapTaskOptions) (Pr
 	}
 	if pathWithin(repo, stage) || pathWithin(repo, receiptPath) {
 		return ProvisionalBootstrapReceiptV1{}, errors.New("private stage and provisional receipt must be outside source repository")
+	}
+	contract, err := loadBootstrapTaskContract(repo, options.TaskID)
+	if err != nil {
+		return ProvisionalBootstrapReceiptV1{}, err
 	}
 	if err := rejectSymlinkAncestors(stage); err != nil {
 		return ProvisionalBootstrapReceiptV1{}, fmt.Errorf("private stage: %w", err)
@@ -162,21 +272,21 @@ func ExecuteBootstrapTask(ctx context.Context, options BootstrapTaskOptions) (Pr
 		return ProvisionalBootstrapReceiptV1{}, err
 	}
 	var outputs []EvidenceOutputDigestV1
-	for _, locator := range wkEXE02OutputLocators {
-		source := filepath.Join(repo, filepath.FromSlash(locator))
-		destination := filepath.Join(stage, filepath.FromSlash(locator))
-		digest, size, err := copyAndDigestTree(source, destination)
+	for _, output := range contract.outputs {
+		source := filepath.Join(repo, filepath.FromSlash(output.locator))
+		destination := filepath.Join(stage, filepath.FromSlash(output.locator))
+		digest, size, err := copyAndDigestOutput(source, destination, output.kind)
 		if err != nil {
-			return ProvisionalBootstrapReceiptV1{}, fmt.Errorf("stage %s: %w", locator, err)
+			return ProvisionalBootstrapReceiptV1{}, fmt.Errorf("stage %s: %w", output.locator, err)
 		}
-		outputs = append(outputs, EvidenceOutputDigestV1{Locator: locator, Kind: "TREE", BytesU64: strconv.FormatUint(size, 10), SHA256: digest})
+		outputs = append(outputs, EvidenceOutputDigestV1{Locator: output.locator, Kind: evidenceOutputKind(output.kind), BytesU64: strconv.FormatUint(size, 10), SHA256: digest})
 	}
 	producerDigest, err := executableDigest()
 	if err != nil {
 		return ProvisionalBootstrapReceiptV1{}, err
 	}
 	receipt := ProvisionalBootstrapReceiptV1{
-		Schema: "tetra.v1.wk-exe-02-provisional-receipt.v1", TaskID: options.TaskID,
+		Schema: "tetra.v1.bootstrap-provisional-receipt.v1", TaskID: options.TaskID,
 		SourceCommit: commit, SourceTreeSHA256: sourceTree, SourceWorktreeClean: true,
 		ProducerSHA256: producerDigest, PrivateStage: stage, Outputs: outputs,
 		ReceiptRootSHA256: strings.Repeat("0", 64),
@@ -194,9 +304,6 @@ func ExecuteBootstrapTask(ctx context.Context, options BootstrapTaskOptions) (Pr
 }
 
 func CaptureBootstrap(ctx context.Context, options CaptureBootstrapOptions) (EvidenceEnvelopeV1, error) {
-	if options.TaskID != "WK-EXE-02" {
-		return EvidenceEnvelopeV1{}, fmt.Errorf("unsupported bootstrap task %q", options.TaskID)
-	}
 	repo, err := cleanAbsoluteDirectory(options.RepoRoot)
 	if err != nil {
 		return EvidenceEnvelopeV1{}, fmt.Errorf("repository root: %w", err)
@@ -209,8 +316,12 @@ func CaptureBootstrap(ctx context.Context, options CaptureBootstrapOptions) (Evi
 	if err != nil {
 		return EvidenceEnvelopeV1{}, fmt.Errorf("evidence output: %w", err)
 	}
-	if pathWithin(repo, rawRoot) || !samePath(out, filepath.Join(repo, filepath.FromSlash(wkEXE02EvidenceLocator))) {
-		return EvidenceEnvelopeV1{}, errors.New("raw evidence must be external and output must equal the declared WK-EXE-02 locator")
+	contract, err := loadBootstrapTaskContract(repo, options.TaskID)
+	if err != nil {
+		return EvidenceEnvelopeV1{}, err
+	}
+	if pathWithin(repo, rawRoot) || !samePath(out, filepath.Join(repo, filepath.FromSlash(contract.captureOutput))) {
+		return EvidenceEnvelopeV1{}, fmt.Errorf("raw evidence must be external and output must equal the declared %s capture locator", options.TaskID)
 	}
 	if err := rejectSymlinkAncestors(rawRoot); err != nil {
 		return EvidenceEnvelopeV1{}, fmt.Errorf("raw evidence root: %w", err)
@@ -236,7 +347,7 @@ func CaptureBootstrap(ctx context.Context, options CaptureBootstrapOptions) (Evi
 	if err := json.Unmarshal(receiptBytes, &receipt); err != nil {
 		return EvidenceEnvelopeV1{}, fmt.Errorf("decode provisional receipt: %w", err)
 	}
-	if err := validateProvisionalReceipt(receipt, commit, sourceTree); err != nil {
+	if err := validateProvisionalReceipt(receipt, contract, commit, sourceTree); err != nil {
 		return EvidenceEnvelopeV1{}, err
 	}
 	producerDigest, err := executableDigest()
@@ -250,15 +361,15 @@ func CaptureBootstrap(ctx context.Context, options CaptureBootstrapOptions) (Evi
 	if err != nil || pathWithin(repo, privateStage) {
 		return EvidenceEnvelopeV1{}, errors.New("provisional private stage is not a valid external directory")
 	}
-	outputs, err := currentOutputDigests(repo)
+	outputs, err := currentOutputDigests(repo, contract)
 	if err != nil {
 		return EvidenceEnvelopeV1{}, err
 	}
 	if !equalOutputs(outputs, receipt.Outputs) {
 		return EvidenceEnvelopeV1{}, errors.New("current outputs differ from the private staged receipt")
 	}
-	for _, output := range receipt.Outputs {
-		digest, size, err := digestTree(filepath.Join(privateStage, filepath.FromSlash(output.Locator)))
+	for index, output := range receipt.Outputs {
+		digest, size, err := digestOutput(filepath.Join(privateStage, filepath.FromSlash(output.Locator)), contract.outputs[index].kind)
 		if err != nil || digest != output.SHA256 || strconv.FormatUint(size, 10) != output.BytesU64 {
 			return EvidenceEnvelopeV1{}, fmt.Errorf("private staged output %s no longer matches receipt", output.Locator)
 		}
@@ -277,7 +388,7 @@ func CaptureBootstrap(ctx context.Context, options CaptureBootstrapOptions) (Evi
 	}
 	envelope := EvidenceEnvelopeV1{
 		Schema: "tetra.release.evidence-envelope.v1", TaskID: options.TaskID,
-		RunID: "wk-exe-02-" + rawDigest[:24], SourceCommit: commit, SourceTreeSHA256: sourceTree,
+		RunID: strings.ToLower(options.TaskID) + "-" + rawDigest[:24], SourceCommit: commit, SourceTreeSHA256: sourceTree,
 		SourceWorktreeClean: true, ScopedInputRootSHA256: scopedRoot,
 		ProducerIdentity: "v1-roadmap-exec/capture-bootstrap", Argv: append([]string(nil), options.Argv...),
 		EnvironmentBindings: bindings.environment, DecisionBindings: bindings.decision,
@@ -286,7 +397,7 @@ func CaptureBootstrap(ctx context.Context, options CaptureBootstrapOptions) (Evi
 		Outputs: outputs, ParentEvidenceSHA256: []string{}, RawEvidenceRootSHA256: rawDigest,
 		Verdict: "PASS",
 		Nonclaims: []string{
-			"WK-EXE-03 independent proof engines and claim-blind seal have not yet accepted this retrospective capture.",
+			"Independent proof engines and the claim-blind bootstrap seal have not yet granted final acceptance to this capture.",
 			"This provisional bootstrap evidence grants no Tetra product execution or release authority.",
 			"The known historical authoring projection residual remains outside this implementation evidence.",
 		},
@@ -380,21 +491,30 @@ func pathBindings(digests map[string]string, paths []string) []EvidenceDigestBin
 	return bindings
 }
 
-func currentOutputDigests(repo string) ([]EvidenceOutputDigestV1, error) {
-	outputs := make([]EvidenceOutputDigestV1, 0, len(wkEXE02OutputLocators))
-	for _, locator := range wkEXE02OutputLocators {
-		digest, size, err := digestTree(filepath.Join(repo, filepath.FromSlash(locator)))
+func currentOutputDigests(repo string, contract bootstrapTaskContract) ([]EvidenceOutputDigestV1, error) {
+	outputs := make([]EvidenceOutputDigestV1, 0, len(contract.outputs))
+	for _, output := range contract.outputs {
+		digest, size, err := digestOutput(filepath.Join(repo, filepath.FromSlash(output.locator)), output.kind)
 		if err != nil {
-			return nil, fmt.Errorf("digest %s: %w", locator, err)
+			return nil, fmt.Errorf("digest %s: %w", output.locator, err)
 		}
-		outputs = append(outputs, EvidenceOutputDigestV1{Locator: locator, Kind: "TREE", BytesU64: strconv.FormatUint(size, 10), SHA256: digest})
+		outputs = append(outputs, EvidenceOutputDigestV1{Locator: output.locator, Kind: evidenceOutputKind(output.kind), BytesU64: strconv.FormatUint(size, 10), SHA256: digest})
 	}
 	return outputs, nil
 }
 
-func validateProvisionalReceipt(receipt ProvisionalBootstrapReceiptV1, commit, sourceTree string) error {
-	if receipt.Schema != "tetra.v1.wk-exe-02-provisional-receipt.v1" || receipt.TaskID != "WK-EXE-02" || !receipt.SourceWorktreeClean {
+func validateProvisionalReceipt(receipt ProvisionalBootstrapReceiptV1, contract bootstrapTaskContract, commit, sourceTree string) error {
+	if receipt.Schema != "tetra.v1.bootstrap-provisional-receipt.v1" || receipt.TaskID != contract.taskID || !receipt.SourceWorktreeClean {
 		return errors.New("provisional receipt identity is invalid")
+	}
+	if len(receipt.Outputs) != len(contract.outputs) {
+		return errors.New("provisional receipt output contract is invalid")
+	}
+	for index, output := range receipt.Outputs {
+		declared := contract.outputs[index]
+		if output.Locator != declared.locator || output.Kind != evidenceOutputKind(declared.kind) {
+			return errors.New("provisional receipt output contract is invalid")
+		}
 	}
 	if receipt.SourceCommit != commit || receipt.SourceTreeSHA256 != sourceTree {
 		return errors.New("provisional receipt source binding is stale")
@@ -409,6 +529,13 @@ func validateProvisionalReceipt(receipt ProvisionalBootstrapReceiptV1, commit, s
 		return errors.New("provisional receipt root is invalid")
 	}
 	return nil
+}
+
+func evidenceOutputKind(kind string) string {
+	if kind == "directory" {
+		return "TREE"
+	}
+	return strings.ToUpper(kind)
 }
 
 func inspectCleanGitSource(ctx context.Context, gitPath, repo string) (string, string, error) {
@@ -477,6 +604,64 @@ func copyAndDigestTree(source, destination string) (string, uint64, error) {
 		return "", 0, errors.New("private stage copy digest mismatch")
 	}
 	return sourceDigest, sourceSize, nil
+}
+
+func copyAndDigestOutput(source, destination, kind string) (string, uint64, error) {
+	if kind == "directory" {
+		return copyAndDigestTree(source, destination)
+	}
+	if kind != "file" {
+		return "", 0, fmt.Errorf("unsupported output kind %q", kind)
+	}
+	info, err := os.Lstat(source)
+	if err != nil {
+		return "", 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return "", 0, errors.New("declared file output is not a regular file")
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Nlink != 1 {
+		return "", 0, errors.New("declared file output must have one link")
+	}
+	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+		return "", 0, err
+	}
+	if err := copyRegularFile(source, destination, info.Mode().Perm()); err != nil {
+		return "", 0, err
+	}
+	sourceDigest, sourceSize, err := digestOutput(source, kind)
+	if err != nil {
+		return "", 0, err
+	}
+	destinationDigest, destinationSize, err := digestOutput(destination, kind)
+	if err != nil {
+		return "", 0, err
+	}
+	if sourceDigest != destinationDigest || sourceSize != destinationSize {
+		return "", 0, errors.New("private stage file digest mismatch")
+	}
+	return sourceDigest, sourceSize, nil
+}
+
+func digestOutput(path, kind string) (string, uint64, error) {
+	if kind == "directory" {
+		return digestTree(path)
+	}
+	if kind != "file" {
+		return "", 0, fmt.Errorf("unsupported output kind %q", kind)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", 0, err
+	}
+	if !info.Mode().IsRegular() || info.Size() < 0 {
+		return "", 0, errors.New("declared file output is not a regular file")
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Nlink != 1 {
+		return "", 0, errors.New("declared file output must have one link")
+	}
+	digest, err := digestFile(path)
+	return digest, uint64(info.Size()), err
 }
 
 func copyTree(source, destination string) error {
@@ -742,7 +927,7 @@ func scopedInputRoot(commit, sourceTree, rawDigest string, bindings bindingGroup
 	if err != nil {
 		return "", err
 	}
-	digest := sha256.Sum256(append([]byte("tetra-wk-exe-02-scoped-input-v1\x00"), jcs...))
+	digest := sha256.Sum256(append([]byte("tetra-bootstrap-scoped-input-v1\x00"), jcs...))
 	return hex.EncodeToString(digest[:]), nil
 }
 
@@ -768,7 +953,7 @@ func provisionalReceiptRoot(receipt ProvisionalBootstrapReceiptV1) (string, erro
 	if err != nil {
 		return "", err
 	}
-	digest := sha256.Sum256(append([]byte("tetra-wk-exe-02-provisional-receipt-v1\x00"), jcs...))
+	digest := sha256.Sum256(append([]byte("tetra-bootstrap-provisional-receipt-v1\x00"), jcs...))
 	return hex.EncodeToString(digest[:]), nil
 }
 

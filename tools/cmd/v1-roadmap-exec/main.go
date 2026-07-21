@@ -30,7 +30,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	if len(argv) == 1 && argv[0] == "policy" {
 		return writePolicy(stdout, stderr)
 	}
-	if len(argv) == 7 && argv[0] == "execute-bootstrap-task" && argv[1] == "--task" && argv[3] == "--private-stage" && argv[5] == "--provisional-receipt" && argv[2] == "WK-EXE-02" {
+	if len(argv) == 7 && argv[0] == "execute-bootstrap-task" && argv[1] == "--task" && argv[3] == "--private-stage" && argv[5] == "--provisional-receipt" {
 		repo, err := os.Getwd()
 		if err != nil {
 			fmt.Fprintln(stderr, err)
@@ -43,7 +43,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return writeCanonical(stdout, stderr, receipt)
 	}
-	if len(argv) == 7 && argv[0] == "capture-bootstrap" && argv[1] == "--task" && argv[3] == "--raw-root" && argv[5] == "--out" && argv[2] == "WK-EXE-02" {
+	if len(argv) == 7 && argv[0] == "capture-bootstrap" && argv[1] == "--task" && argv[3] == "--raw-root" && argv[5] == "--out" {
 		repo, err := os.Getwd()
 		if err != nil {
 			fmt.Fprintln(stderr, err)
@@ -60,7 +60,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return writeCanonical(stdout, stderr, envelope)
 	}
-	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-02 --private-stage ABS --provisional-receipt ABS | capture-bootstrap --task WK-EXE-02 --raw-root ABS --out PATH")
+	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-0N --private-stage ABS --provisional-receipt ABS | capture-bootstrap --task WK-EXE-0N --raw-root ABS --out PATH")
 	return 2
 }
 
