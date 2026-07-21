@@ -221,6 +221,16 @@ func TestLinuxQuotaABISizesMatchKernelHeaders(t *testing.T) {
 	}
 }
 
+func TestLinuxReadOnlyBindRemountPreservesLockedMountFlags(t *testing.T) {
+	t.Parallel()
+	flags := readOnlyBindRemountFlags("rw,nosuid,nodev,noexec,relatime")
+	for _, required := range []uintptr{syscall.MS_BIND, syscall.MS_REMOUNT, syscall.MS_RDONLY, syscall.MS_NOSUID, syscall.MS_NODEV, syscall.MS_NOEXEC, syscall.MS_RELATIME} {
+		if flags&required == 0 {
+			t.Fatalf("remount flags %#x omit locked flag %#x", flags, required)
+		}
+	}
+}
+
 func TestLinuxSeccompDeniesDirectNetworkSocket(t *testing.T) {
 	if os.Getenv("TETRA_SECCOMP_HELPER") == "1" {
 		if err := setNoNewPrivilegesAndDropCaps(); err != nil {

@@ -557,11 +557,32 @@ func bindMount(source, target string, readOnly bool) error {
 		return &codedError{"CONFINEMENT_UNAVAILABLE", "bind mount failed: " + err.Error()}
 	}
 	if readOnly {
-		if err := syscall.Mount("", target, "", syscall.MS_BIND|syscall.MS_REMOUNT|syscall.MS_RDONLY, ""); err != nil {
+		mounts, err := readMountInfo()
+		if err != nil {
+			return &codedError{"CONFINEMENT_UNAVAILABLE", "cannot inspect read-only bind target " + target + ": " + err.Error()}
+		}
+		mounted, ok := containingMount(mounts, target)
+		if !ok || filepath.Clean(mounted.target) != filepath.Clean(target) {
+			return &codedError{"CONFINEMENT_UNAVAILABLE", "read-only bind target is absent from mountinfo: " + target}
+		}
+		if err := syscall.Mount("", target, "", readOnlyBindRemountFlags(mounted.mountOptions), ""); err != nil {
 			return &codedError{"CONFINEMENT_UNAVAILABLE", "read-only bind remount failed for " + target + ": " + err.Error()}
 		}
 	}
 	return nil
+}
+
+func readOnlyBindRemountFlags(options string) uintptr {
+	flags := uintptr(syscall.MS_BIND | syscall.MS_REMOUNT | syscall.MS_RDONLY)
+	for option, flag := range map[string]uintptr{
+		"nosuid": syscall.MS_NOSUID, "nodev": syscall.MS_NODEV, "noexec": syscall.MS_NOEXEC,
+		"noatime": syscall.MS_NOATIME, "nodiratime": syscall.MS_NODIRATIME, "relatime": syscall.MS_RELATIME,
+	} {
+		if optionPresent(options, option) {
+			flags |= flag
+		}
+	}
+	return flags
 }
 
 func setNoNewPrivilegesAndDropCaps() error {
