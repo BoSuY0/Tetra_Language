@@ -3,13 +3,112 @@
 package runner
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"unsafe"
 )
+
+func TestLinuxConfinementPositiveLaunchAndCleanup(t *testing.T) {
+	if os.Getenv("TETRA_RUN_CONFINEMENT_ACCEPTANCE") != "1" {
+		t.Skip("requires the explicit ext4-prjquota/delegated-cgroup acceptance environment")
+	}
+	launcherPath := os.Getenv("TETRA_ACCEPTANCE_LAUNCHER")
+	if launcherPath == "" {
+		t.Fatal("TETRA_ACCEPTANCE_LAUNCHER is required")
+	}
+	digest, err := DigestRegularExecutable(launcherPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requiredDigest := func(name string) string {
+		value := os.Getenv(name)
+		if !lowerHexSHA256(value) {
+			t.Fatalf("%s must be a bound lowercase SHA-256", name)
+		}
+		return value
+	}
+	binding := ExecutableBindingV1{
+		ExecutableID: "v1-roadmap-exec", TargetOS: "linux", TargetArch: "x86_64",
+		ObjectSHA256: digest, SourceTreeSHA256: requiredDigest("TETRA_ACCEPTANCE_SOURCE_TREE_SHA256"),
+		BuildRecipeSHA256: requiredDigest("TETRA_ACCEPTANCE_BUILD_RECIPE_SHA256"), Format: "ELF_STATIC",
+		DependencyObjectIDs: []string{}, SubprocessExecutableIDs: []string{}, ConfigurationObjectIDs: []string{},
+		CABundleObjectID: "arch-cloud-image-ca-bundle", CapsuleTreeSHA256: requiredDigest("TETRA_ACCEPTANCE_CAPSULE_TREE_SHA256"),
+		ProducerReceiptSHA256: requiredDigest("TETRA_ACCEPTANCE_PRODUCER_RECEIPT_SHA256"),
+	}
+	workspace := filepath.Join("/srv/tetra", "wk-exe-02-runtime-"+strconv.Itoa(os.Getpid()))
+	if err := os.Mkdir(workspace, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(workspace) })
+	makeDir := func(relative string) string {
+		path := filepath.Join(workspace, relative)
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	rootfs := makeDir("rootfs")
+	capsule := makeDir("capsule")
+	output := makeDir("output")
+	home := makeDir("home")
+	temporary := makeDir("tmp")
+	cache := makeDir("cache")
+	cgroupParent, err := currentUnifiedCgroupPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	childID := "wk-exe-02-" + strconv.Itoa(os.Getpid())
+	plan, err := BuildPlan(Spec{
+		ExecutablePath: launcherPath, Binding: binding, Argv: []string{"v1-roadmap-exec", "policy"},
+		CacheRoot: cache, SourceDateEpoch: 1, PerProcessNOFILE: 64, PIDs: 32,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	confinement := ConfinementSpec{
+		CgroupParent: cgroupParent, CgroupChildID: childID,
+		MemoryMaxBytes: 256 << 20, PIDsMax: 32, PerProcessNOFILE: 64, WallSeconds: 30,
+		WorkspaceRoot: workspace, ProjectID: uint32(40000 + os.Getpid()%10000), WorkspaceBytes: 256 << 20,
+		RootFS: rootfs, CapsuleRoot: capsule, OutputRoot: output, HomeRoot: home,
+		TempRoot: temporary, CacheRoot: cache,
+	}
+	var stdout, stderr bytes.Buffer
+	result, err := Launch(LaunchSpec{
+		LauncherPath: launcherPath, LauncherBinding: binding, Plan: plan, Confinement: confinement,
+		Stdout: &stdout, Stderr: &stderr,
+	})
+	if err != nil {
+		t.Fatalf("positive confined launch: %v; stderr=%s", err, stderr.String())
+	}
+	if result.ExitCode != 0 || result.Signal != 0 {
+		t.Fatalf("candidate result = %+v; stderr=%s", result, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"schema":"tetra.v1.roadmap-exec-policy.v1"`) {
+		t.Fatalf("candidate output is not the bound policy receipt: %s", stdout.String())
+	}
+	if _, err := os.Stat(filepath.Join(cgroupParent, childID)); !os.IsNotExist(err) {
+		t.Fatalf("candidate cgroup survived cleanup: %v", err)
+	}
+}
+
+func currentUnifiedCgroupPath() (string, error) {
+	input, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(input)), "\n") {
+		if strings.HasPrefix(line, "0::/") {
+			return filepath.Join("/sys/fs/cgroup", strings.TrimPrefix(line, "0::/")), nil
+		}
+	}
+	return "", os.ErrNotExist
+}
 
 func TestLinuxConfinementSpecRejectsMissingEnforcementAndSymlinkRoots(t *testing.T) {
 	t.Parallel()
