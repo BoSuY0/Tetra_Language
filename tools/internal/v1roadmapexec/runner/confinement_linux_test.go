@@ -64,6 +64,22 @@ func TestLinuxConfinementPositiveLaunchAndCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	controllers, err := os.ReadFile(filepath.Join(cgroupParent, "cgroup.controllers"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	subtree, err := os.ReadFile(filepath.Join(cgroupParent, "cgroup.subtree_control"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mounts, err := readMountInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspaceMount, ok := containingMount(mounts, workspace)
+	if !ok {
+		t.Fatal("acceptance workspace mount is absent")
+	}
 	childID := "wk-exe-02-" + strconv.Itoa(os.Getpid())
 	plan, err := BuildPlan(Spec{
 		ExecutablePath: launcherPath, Binding: binding, Argv: []string{"v1-roadmap-exec", "policy"},
@@ -79,6 +95,9 @@ func TestLinuxConfinementPositiveLaunchAndCleanup(t *testing.T) {
 		RootFS: rootfs, CapsuleRoot: capsule, OutputRoot: output, HomeRoot: home,
 		TempRoot: temporary, CacheRoot: cache,
 	}
+	t.Logf("acceptance_binding source_tree_sha256=%s build_recipe_sha256=%s capsule_tree_sha256=%s producer_receipt_sha256=%s", binding.SourceTreeSHA256, binding.BuildRecipeSHA256, binding.CapsuleTreeSHA256, binding.ProducerReceiptSHA256)
+	t.Logf("acceptance_cgroup parent=%s child=%s controllers=%q subtree_control=%q", cgroupParent, childID, strings.TrimSpace(string(controllers)), strings.TrimSpace(string(subtree)))
+	t.Logf("acceptance_workspace root=%s device=%s filesystem=%s mount_options=%s super_options=%s project_id=%d bytes=%d", workspace, workspaceMount.source, workspaceMount.filesystem, workspaceMount.mountOptions, workspaceMount.superOptions, confinement.ProjectID, confinement.WorkspaceBytes)
 	var stdout, stderr bytes.Buffer
 	result, err := Launch(LaunchSpec{
 		LauncherPath: launcherPath, LauncherBinding: binding, Plan: plan, Confinement: confinement,
