@@ -21,6 +21,9 @@ func TestBootstrapProducerAndCaptureBindCleanSourceAndRawEvidence(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(rawRoot, "vm-positive.stdout"), []byte("PASS\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(rawRoot, "v1-authority-manifest.v1.json"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	receiptPath := filepath.Join(rawRoot, ProvisionalReceiptFilename)
 	receipt, err := ExecuteBootstrapTask(context.Background(), BootstrapTaskOptions{
 		RepoRoot: repo, GitPath: "/usr/bin/git", TaskID: "WK-EXE-02",

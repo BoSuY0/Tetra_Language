@@ -51,7 +51,6 @@ var wkEXE02BindingPaths = []string{
 	"docs/contracts/release/v1-roadmap-execution-receipts.v2.schema.json",
 	"docs/contracts/release/v1-roadmap-execution-receipts.v3.schema.json",
 	"docs/contracts/release/v1-roadmap-task-io.v1.json",
-	"docs/contracts/release/v1-authority-manifest.v1.json",
 	"docs/release/v1_0/technical_decision_ledger.md",
 }
 
@@ -268,7 +267,7 @@ func CaptureBootstrap(ctx context.Context, options CaptureBootstrapOptions) (Evi
 	if err != nil {
 		return EvidenceEnvelopeV1{}, fmt.Errorf("digest raw evidence: %w", err)
 	}
-	bindings, err := evidenceBindings(repo, rawDigest)
+	bindings, err := evidenceBindings(repo, rawRoot, rawDigest)
 	if err != nil {
 		return EvidenceEnvelopeV1{}, err
 	}
@@ -324,7 +323,7 @@ type bindingGroups struct {
 	environment, decision, abi, schema, toolchain, profile []EvidenceDigestBindingV1
 }
 
-func evidenceBindings(repo, rawDigest string) (bindingGroups, error) {
+func evidenceBindings(repo, rawRoot, rawDigest string) (bindingGroups, error) {
 	byPath := make(map[string]string, len(wkEXE02BindingPaths))
 	for _, relative := range wkEXE02BindingPaths {
 		digest, err := digestFile(filepath.Join(repo, filepath.FromSlash(relative)))
@@ -334,16 +333,17 @@ func evidenceBindings(repo, rawDigest string) (bindingGroups, error) {
 		byPath[relative] = digest
 	}
 	decisions := append([]string(nil), wkEXE02BindingPaths[:7]...)
-	decisions = append(decisions,
-		"docs/contracts/release/v1-authority-manifest.v1.json",
-		"docs/release/v1_0/technical_decision_ledger.md",
-	)
+	authorityManifestDigest, err := digestFile(filepath.Join(rawRoot, "v1-authority-manifest.v1.json"))
+	if err != nil {
+		return bindingGroups{}, fmt.Errorf("bind raw authority manifest: %w", err)
+	}
+	decisions = append(decisions, "docs/release/v1_0/technical_decision_ledger.md")
 	group := bindingGroups{
 		environment: []EvidenceDigestBindingV1{
 			{ID: "raw-evidence-root", SHA256: rawDigest},
 			{ID: "runtime-platform", SHA256: digestValue(runtime.GOOS + "/" + runtime.GOARCH)},
 		},
-		decision: pathBindings(byPath, decisions),
+		decision: append(pathBindings(byPath, decisions), EvidenceDigestBindingV1{ID: "docs/contracts/release/v1-authority-manifest.v1.json", SHA256: authorityManifestDigest}),
 		abi: pathBindings(byPath, []string{
 			"docs/contracts/release/v1-roadmap-execution-receipts.v2.schema.json",
 			"docs/contracts/release/v1-roadmap-execution-receipts.v3.schema.json",
