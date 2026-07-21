@@ -30,3 +30,16 @@ func TestCaptureRejectsRawOrRepositoryAsIdentityOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestProofAuthorityBindingsDecodeSnakeCaseFields(t *testing.T) {
+	digest := strings.Repeat("a", 64)
+	proof := []byte(`{"proof_profile":{"proof_profile_sha256":"` + digest + `"},"proof_contracts":[{"task_id":"WK-EXE-03","task_semantic_sha256":"` + digest + `"}]}`)
+	cases := []byte(`{"task_case_manifests":[{"task_id":"WK-EXE-03","expanded_case_manifest_sha256":"` + digest + `"}]}`)
+	semantic, profile, manifest, err := proofAuthorityBindings(proof, cases, "WK-EXE-03")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if semantic != digest || profile != digest || manifest != digest {
+		t.Fatalf("bindings = %s/%s/%s", semantic, profile, manifest)
+	}
+}
