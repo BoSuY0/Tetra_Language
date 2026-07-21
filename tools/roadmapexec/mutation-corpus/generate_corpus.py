@@ -30,16 +30,16 @@ def case(identifier, classification, code, checkpoint, postcondition):
 def build():
     cases = []
     checkpoints = []
-    checkpoints.extend((f"stage-{index:02d}", f"STAGE_EXCEPTION_{index:02d}") for index in range(1, 17))
-    checkpoints.append(("journal-prepared", "JOURNAL_PREPARED_EXCEPTION"))
-    checkpoints.extend((f"prepublish-{index:02d}", f"PREPUBLISH_EXCEPTION_{index:02d}") for index in range(1, 17))
-    checkpoints.extend((("pointer-before", "POINTER_BEFORE_EXCEPTION"), ("pointer-after", "POINTER_AFTER_EXCEPTION")))
-    checkpoints.extend((f"postreplace-{index:02d}", f"POSTREPLACE_EXCEPTION_{index:02d}") for index in range(1, 17))
+    checkpoints.extend((f"exception-stage-{index:02d}", f"STAGE_EXCEPTION_{index:02d}") for index in range(1, 17))
+    checkpoints.append(("exception-journal-prepared", "JOURNAL_PREPARED_EXCEPTION"))
+    checkpoints.extend((f"exception-prepublish-{index:02d}", f"PREPUBLISH_EXCEPTION_{index:02d}") for index in range(1, 17))
+    checkpoints.extend((("exception-pointer-before", "POINTER_BEFORE_EXCEPTION"), ("exception-pointer-after", "POINTER_AFTER_EXCEPTION")))
+    checkpoints.extend((f"exception-postreplace-{index:02d}", f"POSTREPLACE_EXCEPTION_{index:02d}") for index in range(1, 17))
     for index, (checkpoint, code) in enumerate(checkpoints, 1):
         cases.append(case(f"EXCEPTION-{index:03d}", "EXCEPTION", code, checkpoint, "CANONICAL_STATE_UNCHANGED_V1"))
-    death_checkpoints = [(f"stage-{index:02d}", f"STAGE_DEATH_{index:02d}") for index in range(1, 17)]
-    death_checkpoints.append(("journal-prepared", "JOURNAL_PREPARED_DEATH"))
-    death_checkpoints.extend((f"prepublish-{index:02d}", f"PREPUBLISH_DEATH_{index:02d}") for index in range(1, 17))
+    death_checkpoints = [(f"death-stage-{index:02d}", f"STAGE_DEATH_{index:02d}") for index in range(1, 17)]
+    death_checkpoints.append(("death-journal-prepared", "JOURNAL_PREPARED_DEATH"))
+    death_checkpoints.extend((f"death-prepublish-{index:02d}", f"PREPUBLISH_DEATH_{index:02d}") for index in range(1, 17))
     for index, (checkpoint, code) in enumerate(death_checkpoints, 1):
         cases.append(case(f"PRECOMMIT-DEATH-{index:03d}", "PRECOMMIT_DEATH", code, checkpoint, "ALL_OLD_AUTHORITY_V1"))
     cases.append(case("POST-POINTER-DEATH-001", "POST_POINTER_DEATH", "POST_POINTER_PROCESS_KILLED", "death-post-pointer", "ALL_NEW_AUTHORITY_V1"))
