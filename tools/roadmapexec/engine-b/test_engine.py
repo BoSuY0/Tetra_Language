@@ -1,0 +1,28 @@
+import importlib.util
+import pathlib
+import sys
+import unittest
+
+sys.dont_write_bytecode = True
+MODULE_PATH = pathlib.Path(__file__).with_name("engine.py")
+SPEC = importlib.util.spec_from_file_location("tetra_engine_b", MODULE_PATH)
+ENGINE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(ENGINE)
+
+
+class EngineBTests(unittest.TestCase):
+    def test_duplicate_keys_and_default_pass_reject(self):
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            ENGINE.strict_loads('{"schema":"x","schema":"x"}')
+        with self.assertRaisesRegex(ValueError, "CLAIM_OPCODE_FORBIDDEN"):
+            ENGINE.validate_closed_profile(
+                {"declared_opcodes": ["LOAD_INPUT", "RETURN"], "programs": [["LOAD_INPUT", "DEFAULT_PASS", "RETURN"]]}
+            )
+
+    def test_raw_mutation_rejects(self):
+        with self.assertRaisesRegex(ValueError, "RAW_OBJECT_DIGEST_MISMATCH"):
+            ENGINE.verify_object_bytes({"bytes_u64": "3", "sha256": "0" * 64}, b"abc")
+
+
+if __name__ == "__main__":
+    unittest.main()
