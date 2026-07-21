@@ -43,3 +43,33 @@ func TestProofAuthorityBindingsDecodeSnakeCaseFields(t *testing.T) {
 		t.Fatalf("bindings = %s/%s/%s", semantic, profile, manifest)
 	}
 }
+
+func TestCaptureTaskSpecSupportsRemainingBootstrapTasks(t *testing.T) {
+	tests := []struct {
+		task string
+		want int
+	}{
+		{"WK-EXE-03", 2},
+		{"WK-EXE-04", 3},
+		{"WK-EXE-05", 4},
+		{"WK-EXE-06", 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.task, func(t *testing.T) {
+			specs, err := predecessorSpecs(tt.task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(specs) != tt.want {
+				t.Fatalf("predecessors = %d, want %d", len(specs), tt.want)
+			}
+			last := specs[len(specs)-1]
+			if last.TaskID != "WK-EXE-0"+string(tt.task[len(tt.task)-1]-1) {
+				t.Fatalf("last predecessor = %s", last.TaskID)
+			}
+		})
+	}
+	if _, err := predecessorSpecs("WK-EXE-02"); err == nil {
+		t.Fatal("unsupported task accepted")
+	}
+}

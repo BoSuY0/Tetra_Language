@@ -61,6 +61,20 @@ type PredecessorV1 struct {
 	Outputs          []OutputSnapshotV1 `json:"outputs"`
 }
 
+type predecessorSpec struct {
+	TaskID   string
+	ObjectID string
+	Locator  string
+}
+
+var predecessorEnvelopeLocators = []string{
+	".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-01-schema-replay.v1.json",
+	".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-02-controller-replay.v1.json",
+	".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-03-proof-replay.v1.json",
+	".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-04-capability-replay.v1.json",
+	".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-05-adversarial-report.v1.json",
+}
+
 type RawCaptureV1 struct {
 	Schema                    string          `json:"schema"`
 	TaskID                    string          `json:"task_id"`
@@ -123,8 +137,9 @@ func main() {
 }
 
 func Capture(taskID, repo, rawRoot string) error {
-	if taskID != "WK-EXE-03" {
-		return fmt.Errorf("unsupported capture task %q", taskID)
+	predecessors, err := predecessorSpecs(taskID)
+	if err != nil {
+		return err
 	}
 	repo = filepath.Clean(repo)
 	rawRoot = filepath.Clean(rawRoot)
@@ -153,7 +168,7 @@ func Capture(taskID, repo, rawRoot string) error {
 	if err != nil {
 		return err
 	}
-	manifest := RawCaptureV1{Schema: rawCaptureSchema, TaskID: taskID, SourceCommit: commit, CaptureIdentity: id, ForbiddenRuleObservations: map[string]bool{"WK-EXE-03.R001": false, "WK-EXE-03.R002": false, "WK-EXE-03.R003": false}}
+	manifest := RawCaptureV1{Schema: rawCaptureSchema, TaskID: taskID, SourceCommit: commit, CaptureIdentity: id, ForbiddenRuleObservations: map[string]bool{taskID + ".R001": false, taskID + ".R002": false, taskID + ".R003": false}}
 	objectsDir := filepath.Join(rawRoot, "objects")
 	if err := os.Mkdir(objectsDir, 0o700); err != nil {
 		return err
@@ -171,8 +186,9 @@ func Capture(taskID, repo, rawRoot string) error {
 		{"proof-registry-schema", "docs/contracts/release/v1-roadmap-proof-registry.v2.schema.json"},
 		{"proof-cases-schema", "docs/contracts/release/v1-roadmap-proof-cases.v2.schema.json"},
 		{"execution-kernel-schema", "docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json"},
-		{"wk-exe-01-envelope", ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-01-schema-replay.v1.json"},
-		{"wk-exe-02-envelope", ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-02-controller-replay.v1.json"},
+	}
+	for _, predecessor := range predecessors {
+		files = append(files, struct{ id, locator string }{predecessor.ObjectID, predecessor.Locator})
 	}
 	for _, f := range files {
 		b, err := os.ReadFile(filepath.Join(repo, filepath.FromSlash(f.locator)))
@@ -196,8 +212,9 @@ func Capture(taskID, repo, rawRoot string) error {
 	manifest.TaskSemanticSHA256 = semantic
 	manifest.ProofProfileSHA256 = profile
 	manifest.ProofCaseManifestSHA256 = caseManifest
-	for _, task := range []string{"WK-EXE-01", "WK-EXE-02"} {
-		objID := "wk-exe-" + task[len(task)-2:] + "-envelope"
+	for _, predecessor := range predecessors {
+		task := predecessor.TaskID
+		objID := predecessor.ObjectID
 		var object RawObjectV1
 		for _, o := range manifest.Objects {
 			if o.ID == objID {
@@ -246,6 +263,25 @@ func Capture(taskID, repo, rawRoot string) error {
 	}
 	complete = true
 	return nil
+}
+
+func predecessorSpecs(taskID string) ([]predecessorSpec, error) {
+	if len(taskID) != len("WK-EXE-03") || !strings.HasPrefix(taskID, "WK-EXE-0") {
+		return nil, fmt.Errorf("unsupported capture task %q", taskID)
+	}
+	current := int(taskID[len(taskID)-1] - '0')
+	if current < 3 || current > 6 {
+		return nil, fmt.Errorf("unsupported capture task %q", taskID)
+	}
+	result := make([]predecessorSpec, 0, current-1)
+	for n := 1; n < current; n++ {
+		result = append(result, predecessorSpec{
+			TaskID:   fmt.Sprintf("WK-EXE-%02d", n),
+			ObjectID: fmt.Sprintf("wk-exe-%02d-envelope", n),
+			Locator:  predecessorEnvelopeLocators[n-1],
+		})
+	}
+	return result, nil
 }
 
 func proofAuthorityBindings(proofBytes, casesBytes []byte, taskID string) (string, string, string, error) {
