@@ -114,8 +114,8 @@ type CaptureBootstrapOptions struct {
 }
 
 type bootstrapTaskContract struct {
-	taskID, captureOutput string
-	outputs               []bootstrapOutputContract
+	taskID, captureOutput, resourceProfile, networkDestinationSet string
+	outputs                                                       []bootstrapOutputContract
 }
 
 type bootstrapOutputContract struct {
@@ -125,8 +125,10 @@ type bootstrapOutputContract struct {
 type bootstrapTaskIORegistry struct {
 	Schema         string `json:"schema"`
 	BootstrapTasks []struct {
-		TaskID string `json:"task_id"`
-		Paths  []struct {
+		TaskID                string `json:"task_id"`
+		ResourceProfile       string `json:"resource_profile"`
+		NetworkDestinationSet string `json:"network_destination_set"`
+		Paths                 []struct {
 			Locator string `json:"locator"`
 			Kind    string `json:"kind"`
 			Access  string `json:"access"`
@@ -161,7 +163,10 @@ func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, erro
 		if row.TaskID != taskID {
 			continue
 		}
-		contract := bootstrapTaskContract{taskID: taskID}
+		contract := bootstrapTaskContract{taskID: taskID, resourceProfile: row.ResourceProfile, networkDestinationSet: row.NetworkDestinationSet}
+		if !validCanonicalID(contract.resourceProfile) || !validCanonicalID(contract.networkDestinationSet) {
+			return bootstrapTaskContract{}, errors.New("bootstrap task resource or network profile is invalid")
+		}
 		for _, command := range row.Commands {
 			if command.Class != "capture_producer" {
 				continue
@@ -210,6 +215,18 @@ func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, erro
 		return contract, nil
 	}
 	return bootstrapTaskContract{}, fmt.Errorf("bootstrap task %q is absent from canonical task-I/O", taskID)
+}
+
+func validCanonicalID(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, ch := range value {
+		if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 func validateRepositoryLocator(locator string) error {
@@ -378,7 +395,7 @@ func CaptureBootstrap(ctx context.Context, options CaptureBootstrapOptions) (Evi
 	if err != nil {
 		return EvidenceEnvelopeV1{}, fmt.Errorf("digest raw evidence: %w", err)
 	}
-	bindings, err := evidenceBindings(repo, rawRoot, rawDigest)
+	bindings, err := evidenceBindings(repo, rawRoot, rawDigest, contract)
 	if err != nil {
 		return EvidenceEnvelopeV1{}, err
 	}
@@ -434,7 +451,7 @@ type bindingGroups struct {
 	environment, decision, abi, schema, toolchain, profile []EvidenceDigestBindingV1
 }
 
-func evidenceBindings(repo, rawRoot, rawDigest string) (bindingGroups, error) {
+func evidenceBindings(repo, rawRoot, rawDigest string, contract bootstrapTaskContract) (bindingGroups, error) {
 	byPath := make(map[string]string, len(wkEXE02BindingPaths))
 	for _, relative := range wkEXE02BindingPaths {
 		digest, err := digestFile(filepath.Join(repo, filepath.FromSlash(relative)))
@@ -466,11 +483,7 @@ func evidenceBindings(repo, rawRoot, rawDigest string) (bindingGroups, error) {
 		toolchain: []EvidenceDigestBindingV1{
 			{ID: "go-runtime-version", SHA256: digestValue(runtime.Version())},
 		},
-		profile: []EvidenceDigestBindingV1{
-			{ID: "campaign", SHA256: digestValue("campaign")},
-			{ID: "network-destination-set:none", SHA256: digestValue("none")},
-			{ID: "P44-fd-capacity-profile-v1", SHA256: byPath[".workflow/tetra-v1-roadmap-ultra-rearchitecture/decisions/P44-fd-capacity-profile-v1.md"]},
-		},
+		profile: profileBindings(contract, byPath[".workflow/tetra-v1-roadmap-ultra-rearchitecture/decisions/P44-fd-capacity-profile-v1.md"]),
 	}
 	producerDigest, err := executableDigest()
 	if err != nil {
@@ -481,6 +494,14 @@ func evidenceBindings(repo, rawRoot, rawDigest string) (bindingGroups, error) {
 		sort.Slice(bindings, func(i, j int) bool { return bindings[i].ID < bindings[j].ID })
 	}
 	return group, nil
+}
+
+func profileBindings(contract bootstrapTaskContract, p44SHA256 string) []EvidenceDigestBindingV1 {
+	return []EvidenceDigestBindingV1{
+		{ID: contract.resourceProfile, SHA256: digestValue(contract.resourceProfile)},
+		{ID: "network-destination-set:" + contract.networkDestinationSet, SHA256: digestValue(contract.networkDestinationSet)},
+		{ID: "P44-fd-capacity-profile-v1", SHA256: p44SHA256},
+	}
 }
 
 func pathBindings(digests map[string]string, paths []string) []EvidenceDigestBindingV1 {
