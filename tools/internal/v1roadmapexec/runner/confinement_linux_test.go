@@ -4,6 +4,7 @@ package runner
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,7 +60,7 @@ func TestLinuxConfinementPositiveLaunchAndCleanup(t *testing.T) {
 	home := makeDir("home")
 	temporary := makeDir("tmp")
 	cache := makeDir("cache")
-	cgroupParent, err := currentUnifiedCgroupPath()
+	cgroupParent, err := prepareDelegatedCgroupParent()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +109,31 @@ func currentUnifiedCgroupPath() (string, error) {
 		}
 	}
 	return "", os.ErrNotExist
+}
+
+func prepareDelegatedCgroupParent() (string, error) {
+	parent, err := currentUnifiedCgroupPath()
+	if err != nil {
+		return "", err
+	}
+	controllers, err := os.ReadFile(filepath.Join(parent, "cgroup.controllers"))
+	if err != nil {
+		return "", err
+	}
+	if !wordPresent(string(controllers), "memory") || !wordPresent(string(controllers), "pids") {
+		return "", fmt.Errorf("delegated parent lacks memory or pids controller")
+	}
+	controllerLeaf := filepath.Join(parent, "wk-exe-02-controller-"+strconv.Itoa(os.Getpid()))
+	if err := os.Mkdir(controllerLeaf, 0o700); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(controllerLeaf, "cgroup.procs"), []byte(strconv.Itoa(os.Getpid())), 0); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(parent, "cgroup.subtree_control"), []byte("+memory +pids"), 0); err != nil {
+		return "", err
+	}
+	return parent, nil
 }
 
 func TestLinuxConfinementSpecRejectsMissingEnforcementAndSymlinkRoots(t *testing.T) {
