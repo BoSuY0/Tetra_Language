@@ -254,7 +254,8 @@ func parseProofAuthority(data []byte) (ProofProfileV1, map[string]proofContract,
 		ProofContracts []struct {
 			TaskID     string `json:"task_id"`
 			DoneClaims []struct {
-				ClaimID, ClaimKind  string
+				ClaimID             string   `json:"claim_id"`
+				ClaimKind           string   `json:"claim_kind"`
 				OutputLocatorIDs    []string `json:"output_locator_ids"`
 				PredicateParameters struct {
 					RequiredClaimIDs []string `json:"required_claim_ids"`

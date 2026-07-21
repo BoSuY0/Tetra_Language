@@ -24,3 +24,14 @@ func TestEngineARejectsRawMutationAndCrossWrite(t *testing.T) {
 		t.Fatal("engine cross-write into raw root accepted")
 	}
 }
+
+func TestEngineAProofParserBindsSnakeCaseClaims(t *testing.T) {
+	payload := []byte(`{"proof_profile":{"opcode_signatures":[{"opcode":"RETURN"}],"predicate_modules":[{"opcode_program":[{"opcode":"RETURN"}]}]},"proof_contracts":[{"task_id":"WK-EXE-01","done_claims":[{"claim_id":"C1","claim_kind":"DECLARED_OUTPUT","output_locator_ids":["x"],"predicate_parameters":{}}]}]}`)
+	profile, contracts, err := parseProofAuthority(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(profile.DeclaredOpcodes) != 1 || len(contracts["WK-EXE-01"].Claims) != 1 || contracts["WK-EXE-01"].Claims[0].ID != "C1" {
+		t.Fatalf("profile/contracts = %+v/%+v", profile, contracts)
+	}
+}
