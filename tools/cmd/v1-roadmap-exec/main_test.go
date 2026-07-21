@@ -17,3 +17,17 @@ func TestCLIRequiresExplicitArgvSubcommand(t *testing.T) {
 		t.Fatalf("policy exit = %d, stderr=%s", code, stderr.String())
 	}
 }
+
+func TestCLIRejectsIncompleteBootstrapCommands(t *testing.T) {
+	t.Parallel()
+	for _, argv := range [][]string{
+		{"execute-bootstrap-task", "--task", "WK-EXE-02"},
+		{"capture-bootstrap", "--task", "WK-EXE-02", "--raw-root", "/raw"},
+		{"execute-bootstrap-task", "--task", "WK-EXE-03", "--private-stage", "/stage", "--provisional-receipt", "/receipt"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(argv, &stdout, &stderr); code != 2 {
+			t.Fatalf("run(%q) exit = %d, stderr=%s", argv, code, stderr.String())
+		}
+	}
+}

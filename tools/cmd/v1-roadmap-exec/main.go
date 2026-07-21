@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 	"tetra_language/tools/internal/v1roadmapexec/controller"
@@ -25,10 +27,44 @@ func main() {
 }
 
 func run(argv []string, stdout, stderr io.Writer) int {
-	if len(argv) != 1 || argv[0] != "policy" {
-		fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy")
-		return 2
+	if len(argv) == 1 && argv[0] == "policy" {
+		return writePolicy(stdout, stderr)
 	}
+	if len(argv) == 7 && argv[0] == "execute-bootstrap-task" && argv[1] == "--task" && argv[3] == "--private-stage" && argv[5] == "--provisional-receipt" && argv[2] == "WK-EXE-02" {
+		repo, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		receipt, err := controller.ExecuteBootstrapTask(context.Background(), controller.BootstrapTaskOptions{RepoRoot: repo, GitPath: "/usr/bin/git", TaskID: argv[2], PrivateStage: argv[4], ProvisionalReceipt: argv[6]})
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return writeCanonical(stdout, stderr, receipt)
+	}
+	if len(argv) == 7 && argv[0] == "capture-bootstrap" && argv[1] == "--task" && argv[3] == "--raw-root" && argv[5] == "--out" && argv[2] == "WK-EXE-02" {
+		repo, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		out := argv[6]
+		if !filepath.IsAbs(out) {
+			out = filepath.Join(repo, filepath.FromSlash(out))
+		}
+		envelope, err := controller.CaptureBootstrap(context.Background(), controller.CaptureBootstrapOptions{RepoRoot: repo, GitPath: "/usr/bin/git", TaskID: argv[2], RawRoot: argv[4], Out: out, Argv: append([]string{"v1-roadmap-exec"}, argv...)})
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return writeCanonical(stdout, stderr, envelope)
+	}
+	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-02 --private-stage ABS --provisional-receipt ABS | capture-bootstrap --task WK-EXE-02 --raw-root ABS --out PATH")
+	return 2
+}
+
+func writePolicy(stdout, stderr io.Writer) int {
 	payload := struct {
 		Schema      string                       `json:"schema"`
 		States      []controller.State           `json:"states"`
@@ -36,6 +72,10 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		Profiles    map[string]scheduler.Profile `json:"profiles"`
 		Outputs     []string                     `json:"transaction_outputs"`
 	}{"tetra.v1.roadmap-exec-policy.v1", controller.States(), controller.Transitions(), scheduler.Profiles(), recovery.ActiveOutputPaths()}
+	return writeCanonical(stdout, stderr, payload)
+}
+
+func writeCanonical(stdout, stderr io.Writer, payload any) int {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
