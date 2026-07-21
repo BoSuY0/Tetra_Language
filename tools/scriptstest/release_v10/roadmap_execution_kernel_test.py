@@ -89,22 +89,22 @@ def expected_case(identifier, classification, code, checkpoint, postcondition):
 def expected_cases():
     result = []
     exception_points = [
-        (f"stage-{index:02d}", f"STAGE_EXCEPTION_{index:02d}")
+        (f"exception-stage-{index:02d}", f"STAGE_EXCEPTION_{index:02d}")
         for index in range(1, 17)
     ]
-    exception_points.append(("journal-prepared", "JOURNAL_PREPARED_EXCEPTION"))
+    exception_points.append(("exception-journal-prepared", "JOURNAL_PREPARED_EXCEPTION"))
     exception_points.extend(
-        (f"prepublish-{index:02d}", f"PREPUBLISH_EXCEPTION_{index:02d}")
+        (f"exception-prepublish-{index:02d}", f"PREPUBLISH_EXCEPTION_{index:02d}")
         for index in range(1, 17)
     )
     exception_points.extend(
         (
-            ("pointer-before", "POINTER_BEFORE_EXCEPTION"),
-            ("pointer-after", "POINTER_AFTER_EXCEPTION"),
+            ("exception-pointer-before", "POINTER_BEFORE_EXCEPTION"),
+            ("exception-pointer-after", "POINTER_AFTER_EXCEPTION"),
         )
     )
     exception_points.extend(
-        (f"postreplace-{index:02d}", f"POSTREPLACE_EXCEPTION_{index:02d}")
+        (f"exception-postreplace-{index:02d}", f"POSTREPLACE_EXCEPTION_{index:02d}")
         for index in range(1, 17)
     )
     for index, (checkpoint, code) in enumerate(exception_points, 1):
@@ -118,12 +118,12 @@ def expected_cases():
             )
         )
     death_points = [
-        (f"stage-{index:02d}", f"STAGE_DEATH_{index:02d}")
+        (f"death-stage-{index:02d}", f"STAGE_DEATH_{index:02d}")
         for index in range(1, 17)
     ]
-    death_points.append(("journal-prepared", "JOURNAL_PREPARED_DEATH"))
+    death_points.append(("death-journal-prepared", "JOURNAL_PREPARED_DEATH"))
     death_points.extend(
-        (f"prepublish-{index:02d}", f"PREPUBLISH_DEATH_{index:02d}")
+        (f"death-prepublish-{index:02d}", f"PREPUBLISH_DEATH_{index:02d}")
         for index in range(1, 17)
     )
     for index, (checkpoint, code) in enumerate(death_points, 1):
@@ -191,8 +191,8 @@ def expected_generation(item):
     if classification == "POST_POINTER_DEATH":
         return "new"
     if classification == "EXCEPTION" and item["checkpoint"] in (
-        "pointer-after",
-        "postreplace-16",
+        "exception-pointer-after",
+        "exception-postreplace-16",
     ):
         return "new"
     return "old"

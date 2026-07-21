@@ -76,6 +76,11 @@ func run(base, kind, selected string) error {
 	}
 	err := manager.Publish(outputs, func(checkpoint recovery.Checkpoint) error {
 		actual := campaignCheckpoint(checkpoint)
+		if kind == "exception" {
+			actual = "exception-" + actual
+		} else {
+			actual = "death-" + actual
+		}
 		if selected == "death-post-pointer" && checkpoint.Phase == recovery.PhasePointerAfter {
 			actual = selected
 		}
