@@ -37,10 +37,25 @@ type Output struct {
 	Path  string
 	Bytes []byte
 }
+
+type Phase string
+
+const (
+	PhaseStage           Phase = "STAGE"
+	PhasePreparedJournal Phase = "PREPARED_JOURNAL"
+	PhasePrePublish      Phase = "PRE_PUBLISH"
+	PhasePointerBefore   Phase = "POINTER_BEFORE"
+	PhasePointerAfter    Phase = "POINTER_AFTER"
+	PhasePostReplace     Phase = "POST_REPLACE"
+)
+
 type Checkpoint struct {
+	Phase            Phase
+	Index            int
 	ReplacedCount    int
 	Path             string
 	PointerPublished bool
+	PrecommitDeath   bool
 }
 type Fault func(Checkpoint) error
 
@@ -74,6 +89,7 @@ type ownerMarker struct {
 	CanonicalRoot   string `json:"canonical_root"`
 	TransactionRoot string `json:"transaction_root"`
 	Nonce           string `json:"nonce"`
+	SourceSHA256    string `json:"source_sha256"`
 }
 
 func ActiveOutputPaths() []string {
@@ -97,11 +113,12 @@ func (manager Manager) Publish(outputs []Output, fault Fault) error {
 	if err := os.MkdirAll(filepath.Join(manager.TransactionRoot, "backup"), 0o700); err != nil {
 		return err
 	}
-	ownerDigest, err := manager.createOwner()
+	sourceSHA256 := hex.EncodeToString(sourceIdentity[:])
+	ownerDigest, err := manager.createOwner(sourceSHA256)
 	if err != nil {
 		return err
 	}
-	log := journal{Schema: "tetra.v1.roadmap-render-transaction.v3", State: "PREPARED", PointerPath: pointerPath, OwnerSHA256: ownerDigest, SourceSHA256: hex.EncodeToString(sourceIdentity[:])}
+	log := journal{Schema: "tetra.v1.roadmap-render-transaction.v3", State: "PREPARED", PointerPath: pointerPath, OwnerSHA256: ownerDigest, SourceSHA256: sourceSHA256}
 	for index, output := range outputs {
 		row := journalRow{Path: output.Path, Stage: filepath.Join("stage", fmt.Sprintf("%02d", index+1)), Backup: filepath.Join("backup", fmt.Sprintf("%02d", index+1))}
 		target := filepath.Join(manager.Root, filepath.FromSlash(output.Path))
@@ -133,6 +150,12 @@ func (manager Manager) Publish(outputs []Output, fault Fault) error {
 			return err
 		}
 		log.Rows = append(log.Rows, row)
+		if fault != nil {
+			checkpoint := Checkpoint{Phase: PhaseStage, Index: index + 1, Path: output.Path, PrecommitDeath: true}
+			if err := fault(checkpoint); err != nil {
+				return err
+			}
+		}
 	}
 	if matches, err := manager.sourceMatches(log.SourceSHA256); err != nil || !matches {
 		if err != nil {
@@ -144,11 +167,24 @@ func (manager Manager) Publish(outputs []Output, fault Fault) error {
 		return err
 	}
 	if fault != nil {
-		if err := fault(Checkpoint{}); err != nil {
+		if err := fault(Checkpoint{Phase: PhasePreparedJournal, PrecommitDeath: true}); err != nil {
 			return err
 		}
 	}
 	for index, row := range log.Rows {
+		if fault != nil {
+			checkpoint := Checkpoint{Phase: PhasePrePublish, Index: index + 1, ReplacedCount: index, Path: row.Path, PrecommitDeath: true}
+			if err := fault(checkpoint); err != nil {
+				return err
+			}
+			if row.Path == pointerPath {
+				checkpoint.Phase = PhasePointerBefore
+				checkpoint.PrecommitDeath = false
+				if err := fault(checkpoint); err != nil {
+					return err
+				}
+			}
+		}
 		target := filepath.Join(manager.Root, filepath.FromSlash(row.Path))
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return err
@@ -161,7 +197,14 @@ func (manager Manager) Publish(outputs []Output, fault Fault) error {
 			return err
 		}
 		if fault != nil {
-			checkpoint := Checkpoint{ReplacedCount: log.ReplacedCount, Path: row.Path, PointerPublished: row.Path == pointerPath}
+			checkpoint := Checkpoint{Phase: PhasePostReplace, Index: index + 1, ReplacedCount: log.ReplacedCount, Path: row.Path, PointerPublished: row.Path == pointerPath}
+			if checkpoint.PointerPublished {
+				checkpoint.Phase = PhasePointerAfter
+				if err := fault(checkpoint); err != nil {
+					return err
+				}
+				checkpoint.Phase = PhasePostReplace
+			}
 			if err := fault(checkpoint); err != nil {
 				return err
 			}
@@ -186,7 +229,21 @@ func (manager Manager) Publish(outputs []Output, fault Fault) error {
 func (manager Manager) Recover() error {
 	input, err := os.ReadFile(filepath.Join(manager.TransactionRoot, "journal.json"))
 	if os.IsNotExist(err) {
-		return nil
+		if _, rootErr := os.Stat(manager.TransactionRoot); os.IsNotExist(rootErr) {
+			return nil
+		} else if rootErr != nil {
+			return rootErr
+		}
+		marker, markerErr := manager.loadOwner()
+		if markerErr != nil {
+			return markerErr
+		}
+		if matches, matchErr := manager.sourceMatches(marker.SourceSHA256); matchErr != nil {
+			return matchErr
+		} else if !matches {
+			return &codedError{"TRANSACTION_SOURCE_DRIFT", "source inventory changed during unjournaled staging"}
+		}
+		return os.RemoveAll(manager.TransactionRoot)
 	}
 	if err != nil {
 		return err
@@ -258,12 +315,12 @@ func (manager Manager) sourceMatches(expected string) (bool, error) {
 	return hex.EncodeToString(current[:]) == expected, nil
 }
 
-func (manager Manager) createOwner() (string, error) {
+func (manager Manager) createOwner(sourceSHA256 string) (string, error) {
 	var nonce [32]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return "", err
 	}
-	marker := ownerMarker{Schema: "tetra.v1.stage-owner.v1", CanonicalRoot: filepath.Clean(manager.Root), TransactionRoot: filepath.Clean(manager.TransactionRoot), Nonce: hex.EncodeToString(nonce[:])}
+	marker := ownerMarker{Schema: "tetra.v1.stage-owner.v1", CanonicalRoot: filepath.Clean(manager.Root), TransactionRoot: filepath.Clean(manager.TransactionRoot), Nonce: hex.EncodeToString(nonce[:]), SourceSHA256: sourceSHA256}
 	encoded, err := json.Marshal(marker)
 	if err != nil {
 		return "", err
@@ -280,23 +337,42 @@ func (manager Manager) createOwner() (string, error) {
 }
 
 func (manager Manager) verifyOwner(expected string) error {
-	input, err := os.ReadFile(filepath.Join(manager.TransactionRoot, "owner.json"))
+	marker, input, err := manager.loadOwnerBytes()
 	if err != nil {
-		return &codedError{"STAGE_RECOVERY_OWNER_MISMATCH", err.Error()}
-	}
-	strict, err := canonical.Canonicalize(input)
-	if err != nil || string(strict) != string(input) {
-		return &codedError{"STAGE_RECOVERY_OWNER_MISMATCH", "owner marker is not canonical"}
+		return err
 	}
 	digest := sha256.Sum256(input)
 	if hex.EncodeToString(digest[:]) != expected {
 		return &codedError{"STAGE_RECOVERY_OWNER_MISMATCH", "owner marker digest differs"}
 	}
-	var marker ownerMarker
-	if err := json.Unmarshal(input, &marker); err != nil || marker.Schema != "tetra.v1.stage-owner.v1" || marker.CanonicalRoot != filepath.Clean(manager.Root) || marker.TransactionRoot != filepath.Clean(manager.TransactionRoot) || len(marker.Nonce) != 64 {
-		return &codedError{"STAGE_RECOVERY_OWNER_MISMATCH", "owner marker scope differs"}
+	if marker.SourceSHA256 == "" {
+		return &codedError{"STAGE_RECOVERY_OWNER_MISMATCH", "owner marker source identity is absent"}
 	}
 	return nil
+}
+
+func (manager Manager) loadOwner() (ownerMarker, error) {
+	marker, _, err := manager.loadOwnerBytes()
+	return marker, err
+}
+
+func (manager Manager) loadOwnerBytes() (ownerMarker, []byte, error) {
+	input, err := os.ReadFile(filepath.Join(manager.TransactionRoot, "owner.json"))
+	if err != nil {
+		return ownerMarker{}, nil, &codedError{"STAGE_RECOVERY_OWNER_MISMATCH", err.Error()}
+	}
+	strict, err := canonical.Canonicalize(input)
+	if err != nil || string(strict) != string(input) {
+		return ownerMarker{}, nil, &codedError{"STAGE_RECOVERY_OWNER_MISMATCH", "owner marker is not canonical"}
+	}
+	var marker ownerMarker
+	if err := json.Unmarshal(input, &marker); err != nil || marker.Schema != "tetra.v1.stage-owner.v1" || marker.CanonicalRoot != filepath.Clean(manager.Root) || marker.TransactionRoot != filepath.Clean(manager.TransactionRoot) || len(marker.Nonce) != 64 || len(marker.SourceSHA256) != 64 {
+		return ownerMarker{}, nil, &codedError{"STAGE_RECOVERY_OWNER_MISMATCH", "owner marker scope differs"}
+	}
+	if _, err := hex.DecodeString(marker.SourceSHA256); err != nil || strings.ToLower(marker.SourceSHA256) != marker.SourceSHA256 {
+		return ownerMarker{}, nil, &codedError{"STAGE_RECOVERY_OWNER_MISMATCH", "owner marker source identity is invalid"}
+	}
+	return marker, input, nil
 }
 
 func (manager Manager) cleanup(log journal) error {
