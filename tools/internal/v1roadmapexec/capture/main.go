@@ -188,33 +188,14 @@ func Capture(taskID, repo, rawRoot string) error {
 		manifest.Objects = append(manifest.Objects, RawObjectV1{f.id, "objects/" + name, strconv.Itoa(len(b)), hex.EncodeToString(sum[:])})
 	}
 	proofBytes, _ := os.ReadFile(filepath.Join(repo, "docs/contracts/release/v1-roadmap-proof-modules.v1.json"))
-	var registry struct {
-		ProofProfile struct {
-			ProofProfileSHA256 string `json:"proof_profile_sha256"`
-		} `json:"proof_profile"`
-		ProofContracts []struct{ TaskID, TaskSemanticSHA256 string } `json:"proof_contracts"`
-	}
-	if err := json.Unmarshal(proofBytes, &registry); err != nil {
-		return err
-	}
-	manifest.ProofProfileSHA256 = registry.ProofProfile.ProofProfileSHA256
-	for _, c := range registry.ProofContracts {
-		if c.TaskID == taskID {
-			manifest.TaskSemanticSHA256 = c.TaskSemanticSHA256
-		}
-	}
 	casesBytes, _ := os.ReadFile(filepath.Join(repo, "docs/contracts/release/v1-roadmap-proof-cases.v1.json"))
-	var cases struct {
-		TaskCaseManifests []struct{ TaskID, ExpandedCaseManifestSHA256 string } `json:"task_case_manifests"`
-	}
-	if err := json.Unmarshal(casesBytes, &cases); err != nil {
+	semantic, profile, caseManifest, err := proofAuthorityBindings(proofBytes, casesBytes, taskID)
+	if err != nil {
 		return err
 	}
-	for _, c := range cases.TaskCaseManifests {
-		if c.TaskID == taskID {
-			manifest.ProofCaseManifestSHA256 = c.ExpandedCaseManifestSHA256
-		}
-	}
+	manifest.TaskSemanticSHA256 = semantic
+	manifest.ProofProfileSHA256 = profile
+	manifest.ProofCaseManifestSHA256 = caseManifest
 	for _, task := range []string{"WK-EXE-01", "WK-EXE-02"} {
 		objID := "wk-exe-" + task[len(task)-2:] + "-envelope"
 		var object RawObjectV1
@@ -265,6 +246,45 @@ func Capture(taskID, repo, rawRoot string) error {
 	}
 	complete = true
 	return nil
+}
+
+func proofAuthorityBindings(proofBytes, casesBytes []byte, taskID string) (string, string, string, error) {
+	var registry struct {
+		ProofProfile struct {
+			ProofProfileSHA256 string `json:"proof_profile_sha256"`
+		} `json:"proof_profile"`
+		ProofContracts []struct {
+			TaskID             string `json:"task_id"`
+			TaskSemanticSHA256 string `json:"task_semantic_sha256"`
+		} `json:"proof_contracts"`
+	}
+	if err := json.Unmarshal(proofBytes, &registry); err != nil {
+		return "", "", "", err
+	}
+	var cases struct {
+		TaskCaseManifests []struct {
+			TaskID                     string `json:"task_id"`
+			ExpandedCaseManifestSHA256 string `json:"expanded_case_manifest_sha256"`
+		} `json:"task_case_manifests"`
+	}
+	if err := json.Unmarshal(casesBytes, &cases); err != nil {
+		return "", "", "", err
+	}
+	var semantic, caseManifest string
+	for _, contract := range registry.ProofContracts {
+		if contract.TaskID == taskID {
+			semantic = contract.TaskSemanticSHA256
+		}
+	}
+	for _, manifest := range cases.TaskCaseManifests {
+		if manifest.TaskID == taskID {
+			caseManifest = manifest.ExpandedCaseManifestSHA256
+		}
+	}
+	if !digest(semantic) || !digest(registry.ProofProfile.ProofProfileSHA256) || !digest(caseManifest) {
+		return "", "", "", errors.New("proof authority binding absent")
+	}
+	return semantic, registry.ProofProfile.ProofProfileSHA256, caseManifest, nil
 }
 
 func canonicalBytes(v any) ([]byte, error) {
