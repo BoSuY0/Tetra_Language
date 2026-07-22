@@ -216,7 +216,7 @@ func fail(o options, input []byte, class string, cause error) error {
 	producerSum := sha256.Sum256(executable)
 	limits := limitProfile()
 	nonclaims := nonclaimSet([]string{"NO_ACCEPTING_ARTIFACT", "NO_EXTERNAL_PUBLICATION"})
-	body := map[string]any{"schema": "https://tetra-lang.org/schemas/release/failure-receipt.v1.schema.json", "decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V4", "producer": "bind-rust-stage0", "producer_sha256": hex.EncodeToString(producerSum[:]), "command_row_id": commandRowID, "attempt_id": hex.EncodeToString(diagnosticSum[:]), "failure_class": class, "exit_status": 1, "input_set_id": hex.EncodeToString(inputSum[:]), "diagnostic_bytes": len(diagnostic), "diagnostic_sha256": hex.EncodeToString(diagnosticSum[:]), "publication_state": "NO_PUBLICATION", "limits": limits, "nonclaims": nonclaims}
+	body := map[string]any{"schema": "https://tetra-lang.org/schemas/release/failure-receipt.v1.schema.json", "decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V5", "producer": "bind-rust-stage0", "producer_sha256": hex.EncodeToString(producerSum[:]), "command_row_id": commandRowID, "attempt_id": hex.EncodeToString(diagnosticSum[:]), "failure_class": class, "exit_status": 1, "input_set_id": hex.EncodeToString(inputSum[:]), "diagnostic_bytes": len(diagnostic), "diagnostic_sha256": hex.EncodeToString(diagnosticSum[:]), "publication_state": "NO_PUBLICATION", "limits": limits, "nonclaims": nonclaims}
 	body["receipt_id"] = objectID("tetra.release.failure-receipt.v1", body)
 	_ = writeNewFD(o.receiptFD, canonical(body))
 	return fmt.Errorf("%s: %w", class, cause)

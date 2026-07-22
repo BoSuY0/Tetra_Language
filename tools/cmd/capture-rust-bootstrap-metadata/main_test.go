@@ -24,20 +24,20 @@ func TestCaptureRustBootstrapMetadataRejectsSyntheticTree(t *testing.T) {
 	if err := json.Unmarshal(result.receipt, &failure); err != nil {
 		t.Fatal(err)
 	}
-	if failure["failure_class"] != "RUST_TREE_INVALID" || failure["decision_id"] != "TD-010F-A8-PRODUCT-CAPSULE-V4" {
-		t.Fatalf("wrong V4 failure receipt: %#v", failure)
+	if failure["failure_class"] != "RUST_TREE_INVALID" || failure["decision_id"] != "TD-010F-A8-PRODUCT-CAPSULE-V5" {
+		t.Fatalf("wrong V5 failure receipt: %#v", failure)
 	}
 }
 
-func TestRustTreeProfileRequiresExactV4Cardinality(t *testing.T) {
+func TestRustTreeProfileRequiresExactV5Cardinality(t *testing.T) {
 	valid := map[string]any{
-		"root_name": "rustc-1.97.1-src", "archive_profile": "RUST_1_97_1_SOURCE_V1",
+		"root_name": "rustc-1.97.1-src", "archive_profile": "RUST_1_97_1_SOURCE_V2",
 		"entry_count": 323914, "directory_count": 42427,
 		"regular_count": 281339, "symlink_count": 148,
 		"hardlink_group_count": 0,
 	}
 	if err := validateRustTreeProfile(valid, 323914); err != nil {
-		t.Fatalf("exact V4 profile rejected: %v", err)
+		t.Fatalf("exact V5 profile rejected: %v", err)
 	}
 	for _, count := range []int{262144, 323913} {
 		mutated := cloneMap(t, valid)

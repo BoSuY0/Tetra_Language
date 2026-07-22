@@ -1,6 +1,6 @@
 {
   "schema": "https://tetra-lang.org/schemas/release/native-command-source-registry.v1.schema.json",
-  "decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V4",
+  "decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V5",
   "row_count": 14,
   "rows": [
     {
@@ -1704,11 +1704,11 @@
             "--receipt-fd=7",
             "--expected-source-id=SL-RUST-1_97_1",
             "--expected-root=rustc-1.97.1-src",
-            "--archive-profile=RUST_1_97_1_SOURCE_V1"
+            "--archive-profile=RUST_1_97_1_SOURCE_V2"
           ],
           "substitution_count": 0,
           "substitutions": [],
-          "row_id": "df5469d9c57bb486b627a7dee3dbc6b20a0d62f0ff811dc743e41b19d03ae07e"
+          "row_id": "9acf7a711760115a973f6f7b727913e52aec3a102205f632f624aa38e7f94ed5"
         }
       ],
       "cwd": "EMPTY_SANDBOX_ROOT",
@@ -1927,7 +1927,7 @@
         "RUST_TREE_INDEPENDENCE_MISMATCH",
         "RUST_TREE_INVALID"
       ],
-      "row_id": "abc0936efc82c91e6cc2473d5943d203e017ef6e6306d6d4daaad7ef6d86b23a"
+      "row_id": "a76519019fda59d66788bec8b52cf702fb44ed45ecc891c2d7a9a8eccc83c3c2"
     },
     {
       "ordinal": 5,
@@ -4908,7 +4908,7 @@
       "row_id": "ec1b7716b465da4c4f2638008b57371fce9ca287b61275253bdcee4f08892411"
     }
   ],
-  "ordered_rows_sha256": "26d01e04e36c2bcc91b953242c637c5cd79d1e8b278b27f80f30d07e700e9a1f",
+  "ordered_rows_sha256": "e402a9ae3e12c79b3a21650ae89387547324330b921ede829a4e717be6f6608c",
   "executable_id_set_sha256": "59c396736aff1f4186b47325ed35c74c1cf0231cabc8117b1c919d5bc81345b4",
   "source_path_set_sha256": "10c7d50f455651e27bc8a8ee17e8fd9e8687f4b8cfb3a3472f08e71492fdff5e",
   "pair_map_sha256": "5a0ed354b5d22b3731361c4139bcb9cb8bd3d0c3b5c6ee2d8e345ad277bfac54",
@@ -4929,5 +4929,5 @@
     "NO_G0_BINDINGS",
     "NO_RUNTIME_PASS_RECEIPTS"
   ],
-  "registry_id": "aa81fed9dfe0598bd72c1312cc23aa91410590933739fcdb5b7954b5e75e9f18"
+  "registry_id": "d35b64a273f1bfd9f174b111492dcb749e6fbcb4ab50084869144add3b068199"
 }

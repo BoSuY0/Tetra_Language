@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://tetra-lang.org/schemas/release/rust-extracted-tree.v1.schema.json",
   "title": "RustExtractedTreeManifestV1",
-  "$comment": "Identity domain tetra.release.rust-extracted-tree.v1; outer ID key source_tree_id; RFC 8785, the frozen Native Toolchain V3 section 9.2 preimage, and the active Native Toolchain V4 section 6 terminal-Rust override are normative.",
+  "$comment": "Identity domain tetra.release.rust-extracted-tree.v1; outer ID key source_tree_id; RFC 8785, the frozen Native Toolchain V3 section 9.2 preimage, and the active Native Toolchain V5 sections 4 through 6 terminal-Rust overrides are normative.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -38,7 +38,7 @@
       "const": "rustc-1.97.1-src"
     },
     "archive_profile": {
-      "const": "RUST_1_97_1_SOURCE_V1"
+      "const": "RUST_1_97_1_SOURCE_V2"
     },
     "entry_count": {
       "type": "integer",

@@ -20,9 +20,9 @@ import (
 )
 
 const (
-	// V4 changes accepting/failure authority while preserving the V3 patch-set
+	// V5 changes accepting/failure authority while preserving the V3 patch-set
 	// command ABI; only extractor row 4 changes argv in the successor registry.
-	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V4"
+	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V5"
 	patchSetDecisionID      = "TD-010F-A8-PRODUCT-CAPSULE-V3"
 	expectedRustSourceID    = "SL-RUST-1_97_1"
 	commandRowID            = "c6dfb846b33abe41562994d9fb28a5a06f2771780474c6c5a5c24e0910108537"
@@ -42,7 +42,7 @@ const (
 	rustSignatureSHA256     = "14553bf89b963f1d1f0a92413b91510ed43f8d50c68fe665763747d815022017"
 	rustSignatureObjectID   = "AUTH-RUST-1971-SIGNATURE"
 	rustStage0SHA256        = "be7f5a93b78128cb5d81e258261c3103eac251b912c1d59e77425045074d2a49"
-	rustTreeProfile         = "RUST_1_97_1_SOURCE_V1"
+	rustTreeProfile         = "RUST_1_97_1_SOURCE_V2"
 	rustTreeEntryCount      = 323914
 	rustTreeDirectoryCount  = 42427
 	rustTreeRegularCount    = 281339

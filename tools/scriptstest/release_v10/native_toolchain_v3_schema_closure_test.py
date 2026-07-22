@@ -147,14 +147,14 @@ class NativeToolchainV3SchemaClosureTest(unittest.TestCase):
         self.assertEqual(failure["properties"]["diagnostic_bytes"]["maximum"], 65536)
         self.assertEqual(failure["properties"]["publication_state"], {"const": "NO_PUBLICATION"})
         extracted_tree = by_type["RustExtractedTreeManifestV1"]
-        self.assertIn("Native Toolchain V4", extracted_tree["$comment"])
+        self.assertIn("Native Toolchain V5", extracted_tree["$comment"])
         self.assertEqual(
             extracted_tree["properties"]["root_name"],
             {"const": "rustc-1.97.1-src"},
         )
         self.assertEqual(
             extracted_tree["properties"]["archive_profile"],
-            {"const": "RUST_1_97_1_SOURCE_V1"},
+            {"const": "RUST_1_97_1_SOURCE_V2"},
         )
         for field, value in {
             "entry_count": 323914,
