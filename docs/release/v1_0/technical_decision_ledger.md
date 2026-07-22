@@ -6352,3 +6352,41 @@ Status: `DECIDED`.
 - **Rejected:** task-wide capability locks, fixture promotion, same-version byte edits, and bootstrap substitution through `V1-000`.
 - **Negative proof:** mutation tests reject wrong owner, local capability binding, local-only promotion, phase-set drift, and non-scheduler transitions.
 <!-- PRODUCT_ORCHESTRATION_V2_END -->
+
+## TD-022 — Native Toolchain V4 Rust archive profile
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V4`.
+- Parent decision: `TD-010F-A8-PRODUCT-CAPSULE-V3`.
+- Decision authority: `user-delegated autonomous technical adjudication under
+  the implementation prompt architecture-reopen rule`.
+- Problem: the exact selected Rust 1.97.1 archive has 323,914 extractable
+  entries, while V3 requires `LARGE_SOURCE_V1` with an exact 262,144-entry
+  cap, so every conforming terminal extraction must fail.
+- Parent source:
+  `docs/architecture/native_toolchain_capsule_v3.md`, SHA-256
+  `91d26921ffe945ed877abb7f44832d2ccd74a8ac5930880de77a445c14351694`.
+- Successor source:
+  `docs/architecture/native_toolchain_capsule_v4.md`, SHA-256
+  `3e299a5c6470e188d7822452f38c123612bb293e0c2857a0839b76bc1fdd935d`.
+- Exact input: 242,787,896 bytes, SHA-256
+  `0ed06fdaffd4722a7702e0b4eebfafc897ab8f513e8e1b247cdd7e5c6df6ded2`;
+  281,339 regular files, 42,427 directories, 148 symlinks, zero hardlinks;
+  LF-delimited archive-order path-list SHA-256
+  `a0e326ac8fb1bc5aefa7748c0dcb86b1bbb76fff72d007d5f66d6c155c63c02b`.
+- Selected design: add source-specific `RUST_1_97_1_SOURCE_V1` with exact
+  323,914 entries, path 240, one-file 2,147,483,648 and expanded
+  34,359,738,368 byte bounds. V3 profiles keep their old meanings.
+- Rejected: widening `LARGE_SOURCE_V1` and reusing `LIVE_BOOTSTRAP_V1` because
+  both enlarge or mix unrelated source-family authority.
+- ABI: command row 4 changes only its archive-profile token; the expanded row,
+  registry aggregates and active authority identities are recomputed in the
+  forward V4 generation.
+- Failure: any different source identity, inventory, path/type/counter tuple,
+  ordered digest or source-tree ID fails closed and retains no accepting tree.
+- Migration: V3 and Product Orchestration V3 remain immutable history; V4
+  authority, generated consumers, schemas, registry, Go extractor and
+  independent Python replay are integrated before any G0 evidence.
+- Nonclaims: no extraction, G0 binding, capture, build, convergence, review,
+  product acceptance, publication, release, signing, legal, benchmark or
+  performance evidence is inferred from this decision.
