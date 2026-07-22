@@ -621,6 +621,11 @@ func copyELFClosure(assembler *capsuleAssembler, roots []string) (string, []stri
 					return "", nil, err
 				}
 				candidate := strings.TrimRight(string(data), "\x00")
+				candidate, err = filepath.EvalSymlinks(candidate)
+				if err != nil {
+					binary.Close()
+					return "", nil, err
+				}
 				if loaderPath == "" {
 					loaderPath = candidate
 				} else if loaderPath != candidate {
