@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V8"
+	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V9"
 	commandRowID        = "a76519019fda59d66788bec8b52cf702fb44ed45ecc891c2d7a9a8eccc83c3c2"
 	expectedSourceID    = "SL-RUST-1_97_1"
 	expectedRoot        = "rustc-1.97.1-src"

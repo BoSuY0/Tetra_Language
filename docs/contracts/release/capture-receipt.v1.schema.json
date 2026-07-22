@@ -16,6 +16,7 @@
     "source_rows",
     "transport_row_count",
     "transport_rows",
+    "response_set_id",
     "cas_root",
     "rust_signature",
     "source_digest_set",
@@ -72,9 +73,12 @@
       },
       "maxItems": 65535
     },
-    "cas_root": {
+    "response_set_id": {
       "type": "string",
-      "pattern": "^(?!.*(?:^|/)\\.\\.?/)(?!.*\\x00).{1,4096}$"
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "cas_root": {
+      "$ref": "object-binding.v1.schema.json"
     },
     "rust_signature": {
       "$ref": "authentication-object.v1.schema.json"

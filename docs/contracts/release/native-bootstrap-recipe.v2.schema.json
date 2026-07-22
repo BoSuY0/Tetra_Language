@@ -8,6 +8,8 @@
   "required": [
     "schema",
     "decision_id",
+    "generation",
+    "command_registry",
     "source_rows",
     "patch_set",
     "deterministic_environment",
@@ -33,12 +35,18 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{1,96}$"
     },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "command_registry": {
+      "$ref": "native-command-source-registry.v1.schema.json"
+    },
     "source_rows": {
       "type": "array",
       "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 4096
+        "$ref": "native-bootstrap-source-row.v2.schema.json"
       },
       "maxItems": 65535
     },

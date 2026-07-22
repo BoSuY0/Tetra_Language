@@ -6487,3 +6487,29 @@ Status: `DECIDED`.
   predecessor provenance.
 - Nonclaims: no G0, source capture, build, host qualification, acceptance,
   publication, release or external-capability evidence is inferred.
+
+## TD-027 — Native Toolchain V9 fd-only capture closure
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V9`.
+- Parent: `docs/architecture/native_toolchain_capsule_v8.md`, SHA-256
+  `054e066cae1bb905b8e4794936517921952b16f13a6db2869d0a98993a96b2a5`.
+- Successor: `docs/architecture/native_toolchain_capsule_v9.md`, SHA-256
+  `ffd342bd597cd88029debcb8563a04d21328c0c88e3ec25de4181a73bdc49011`.
+- Counterexample: row 2 has no repository or source-lock fd, but its recipe
+  contains only arbitrary source-row strings and lacks the generation and
+  command registry required by its success receipt. The active receipt/source
+  row schemas also contradict their ObjectBinding semantics and the declared
+  HTTP response-set schema is absent.
+- Selected design: retain argv and fd roles; make the complete ordered source
+  rows, generation and registry part of the recipe; publish a canonical
+  descriptor-rooted SourceCAS manifest, response set, and receipt last;
+  represent extraction as null until row 4 actually extracts.
+- Rejected: ambient repository resolution and an always-failing capture stub.
+- Invalidation: four amended/new capture schema surfaces, active Native
+  authority, outer registry DecisionId, decision-bearing producer bytes,
+  Product Orchestration authority and downstream generated roots. V8 row4,
+  row13 and row5 evidence remains immutable predecessor provenance.
+- Nonclaims: the decision itself provides no network capture, G0, host-pair,
+  product acceptance, publication, release, signing, legal or external
+  capability evidence.

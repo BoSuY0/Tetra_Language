@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	decisionID        = "TD-010F-A8-PRODUCT-CAPSULE-V8"
+	decisionID        = "TD-010F-A8-PRODUCT-CAPSULE-V9"
 	commandRowID      = "df2ea8638ae717c71855fadcaf5a9ed7b4ade584e15fb8f5ba8f7d106282be18"
 	closureSchema     = "https://tetra-lang.org/schemas/release/rust-vendored-closure.v1.schema.json"
 	failureSchema     = "https://tetra-lang.org/schemas/release/failure-receipt.v1.schema.json"
