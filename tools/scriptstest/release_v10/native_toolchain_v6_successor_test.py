@@ -39,7 +39,7 @@ class NativeToolchainV6SuccessorTest(unittest.TestCase):
         t1 = freeze.split("### T1 — native toolchain", 1)[1].split(
             "### R1 — packaging and release", 1
         )[0]
-        self.assertIn("docs/architecture/native_toolchain_capsule_v10.md", t1)
+        self.assertIn("docs/architecture/native_toolchain_capsule_v11.md", t1)
         self.assertNotIn("docs/architecture/native_toolchain_capsule_v6.md", t1)
         ledger = LEDGER.read_text(encoding="utf-8")
         self.assertIn("## TD-024 — Native Toolchain V6 contextual symlink targets", ledger)

@@ -6534,3 +6534,17 @@ Status: `DECIDED`.
   and generated roots. Fourteen command row IDs remain fixed.
 - Nonclaims: no capture, G0, external capability, host qualification, product
   acceptance, publication, release, signing or legal evidence is inferred.
+
+## TD-029 — Native Toolchain V11 noncyclic capture plan
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v11.md`
+- Parent: `TD-028 — Native Toolchain V10 source-row union and strict provenance`
+- Decision: separate the static acquisition plan and derived-closure rules
+  from per-site candidate locks and the final two-site authenticated source
+  lock; register the fd-only independent capture verifier as row 14 of a
+  fifteen-row Native command registry.
+- Constraint: V11 does not materialize source bytes, a final source lock,
+  capture/site/capability evidence or promotion state.
+- Rejected: preinvented derived rows, a G0 final lock, the cyclic legacy V1
+  receipt, an unregistered verifier and ambient path publication.

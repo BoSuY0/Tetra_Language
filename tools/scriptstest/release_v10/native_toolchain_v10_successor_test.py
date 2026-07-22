@@ -37,14 +37,15 @@ class NativeToolchainV10SuccessorTest(unittest.TestCase):
             self.assertEqual(properties[key]["oneOf"][0], {"const": ""})
         self.assertEqual(len(schema["allOf"]), 4)
 
-    def test_signer_free_object_and_freeze_select_v10(self):
+    def test_signer_free_object_and_freeze_select_v11_successor(self):
         schema = json.loads((SCHEMAS / "authentication-object.v1.schema.json").read_text())
         self.assertEqual(schema["properties"]["signer_fingerprint"]["minLength"], 0)
         freeze = FREEZE.read_text(encoding="utf-8")
         block = freeze.split("### T1 — native toolchain", 1)[1].split(
             "### R1 — packaging and release", 1
         )[0]
-        self.assertIn("docs/architecture/native_toolchain_capsule_v10.md", block)
+        self.assertIn("docs/architecture/native_toolchain_capsule_v11.md", block)
+        self.assertNotIn("docs/architecture/native_toolchain_capsule_v10.md", block)
         self.assertNotIn("docs/architecture/native_toolchain_capsule_v9.md", block)
 
 

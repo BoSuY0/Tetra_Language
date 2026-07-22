@@ -42,8 +42,8 @@
       "items": {
         "$ref": "native-command-source-row.v1.schema.json"
       },
-      "minItems": 14,
-      "maxItems": 14
+      "minItems": 15,
+      "maxItems": 15
     },
     "ordered_rows_sha256": {
       "type": "string",
@@ -95,7 +95,7 @@
       "items": {
         "$ref": "#/$defs/CommandBindingEvidenceV1"
       },
-      "maxItems": 14
+      "maxItems": 15
     },
     "source_digest_set": {
       "oneOf": [
@@ -117,7 +117,7 @@
         "maximum_environment_count"
       ],
       "properties": {
-        "row_count": { "const": 14 },
+        "row_count": { "const": 15 },
         "maximum_argv_profile_count": { "const": 2 },
         "maximum_fd": { "const": 17 },
         "maximum_environment_count": { "const": 5 }

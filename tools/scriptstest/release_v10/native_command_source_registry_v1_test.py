@@ -28,6 +28,7 @@ PAIRS = (
     ("validate-native-bootstrap-capsule", "tools/cmd/validate-native-bootstrap-capsule/main.go"),
     ("verify-native-bootstrap-acquire", "tools/cmd/verify-native-bootstrap-acquire/main.go"),
     ("verify-rust-source-tree-v1.py", "scripts/release/v1_0/verify-rust-source-tree-v1.py"),
+    ("verify-native-bootstrap-capture", "tools/cmd/verify-native-bootstrap-capture/main.go"),
 )
 
 
@@ -44,8 +45,8 @@ def identity(domain: str, value: dict[str, object], key: str) -> str:
 class NativeCommandSourceRegistryV1Test(unittest.TestCase):
     def test_exact_pair_map_nested_identities_and_transport_equality(self):
         value = json.loads(REGISTRY.read_text(encoding="utf-8"))
-        self.assertEqual(value["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V10")
-        self.assertEqual(value["row_count"], 14)
+        self.assertEqual(value["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V11")
+        self.assertEqual(value["row_count"], 15)
         self.assertEqual(value["evidence_state"], "STATIC_EXPECTATION")
         self.assertEqual(value["evidence_count"], 0)
         self.assertIsNone(value["g0_producer"])
@@ -56,6 +57,23 @@ class NativeCommandSourceRegistryV1Test(unittest.TestCase):
             PAIRS,
         )
         self.assertEqual(value["ordered_rows_sha256"], hashlib.sha256(canonical(value["rows"])).hexdigest())
+        self.assertEqual(
+            value["executable_id_set_sha256"],
+            hashlib.sha256(canonical(sorted(row["executable_id"] for row in value["rows"]))).hexdigest(),
+        )
+        self.assertEqual(
+            value["source_path_set_sha256"],
+            hashlib.sha256(canonical(sorted(row["source"]["source_entry"] for row in value["rows"]))).hexdigest(),
+        )
+        self.assertEqual(
+            value["pair_map_sha256"],
+            hashlib.sha256(canonical([
+                {"executable_id": row["executable_id"], "source_path": row["source"]["source_entry"]}
+                for row in value["rows"]
+            ])).hexdigest(),
+        )
+        self.assertEqual(value["rows"][2]["inputs"][0]["schema_role"], "native-bootstrap-recipe.v3")
+        self.assertEqual(value["rows"][2]["outputs"][1]["schema_role"], "capture-receipt.v2")
         for ordinal, row in enumerate(value["rows"]):
             self.assertEqual(row["ordinal"], ordinal)
             self.assertEqual(

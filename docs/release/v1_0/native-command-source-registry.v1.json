@@ -1,7 +1,7 @@
 {
   "schema": "https://tetra-lang.org/schemas/release/native-command-source-registry.v1.schema.json",
-  "decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V10",
-  "row_count": 14,
+  "decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V11",
+  "row_count": 15,
   "rows": [
     {
       "ordinal": 0,
@@ -877,11 +877,11 @@
           "ordinal": 0,
           "name": "RECIPE",
           "object_kind": "RECIPE",
-          "schema_role": "native-bootstrap-recipe.v2",
+          "schema_role": "native-bootstrap-recipe.v3",
           "fd": 3,
           "access": "READ_ONLY",
           "owner": "capture-native-bootstrap-sources",
-          "row_id": "cac84ef2bcb32cb6afbdce96ab25a1e6276465d52f8f66ab1f7d2eaccf3367bf"
+          "row_id": "18dee1e41e7c5c3bc27e9d4b2667eda471889a4d7ff64b980e65cc34ae06f422"
         },
         {
           "ordinal": 1,
@@ -919,11 +919,11 @@
           "ordinal": 1,
           "name": "CAPTURE_RECEIPT",
           "object_kind": "CAPTURE_RECEIPT",
-          "schema_role": "capture-receipt.v1",
+          "schema_role": "capture-receipt.v2",
           "fd": 7,
           "access": "WRITE_NEW",
           "owner": "capture-native-bootstrap-sources",
-          "row_id": "3a50a7841f68b3dd200ed07ef0ab66fe468711f873a7ff770036739fdc4c671b"
+          "row_id": "613e10a5f645ea60976a50412a83aa313e7ee7a30f6a0b4af677f736ea64d6fb"
         },
         {
           "ordinal": 2,
@@ -1097,7 +1097,7 @@
         }
       ],
       "schema_roles": [
-        "capture-receipt.v1",
+        "capture-receipt.v2",
         "failure-receipt.v1",
         "http-response-set.v1"
       ],
@@ -1110,7 +1110,7 @@
         "SOURCE_ATTESTATION_INVALID",
         "SOURCE_CAPTURE_PUBLICATION_FAILED"
       ],
-      "row_id": "3ebff1032eb13bcd05a104c2fa990142560027ec2fcd0ca63dcc317743f03037"
+      "row_id": "1620e622839849bcccf15a949947c54de97938b02f005823146393fdb623d717"
     },
     {
       "ordinal": 3,
@@ -4908,12 +4908,456 @@
         "RUST_TREE_INVALID"
       ],
       "row_id": "ec1b7716b465da4c4f2638008b57371fce9ca287b61275253bdcee4f08892411"
+    },
+    {
+      "ordinal": 14,
+      "executable_id": "verify-native-bootstrap-capture",
+      "role": "INDEPENDENT_VERIFIER",
+      "binding_union": "GO",
+      "source": {
+        "source_entry": "tools/cmd/verify-native-bootstrap-capture/main.go",
+        "kind": "REGULAR_FILE",
+        "mode": 420,
+        "materialization_state": "G0_REQUIRED"
+      },
+      "executable": {
+        "executable_kind": "GO_EXECUTABLE",
+        "executable_path": "tools/cmd/verify-native-bootstrap-capture",
+        "authority_kind": "A8_AUTHORING_GO_BUILD",
+        "go": {
+          "source_entry": "tools/cmd/verify-native-bootstrap-capture/main.go",
+          "package_path": "tools/cmd/verify-native-bootstrap-capture",
+          "builder_role": "ACCEPTED_A8_AUTHORING_GO_BUILDER",
+          "builder_fd": 3,
+          "output_fd": 4,
+          "build_argv": [
+            "go",
+            "build",
+            "-trimpath",
+            "-buildvcs=false",
+            "-mod=readonly",
+            "-o",
+            "/proc/self/fd/4",
+            "./tools/cmd/verify-native-bootstrap-capture"
+          ],
+          "build_environment": [
+            {
+              "ordinal": 0,
+              "name": "HOME",
+              "value": "/nonexistent",
+              "row_id": "ae63c72ec7209ed8983c808c4638fb40f69980f8a930258d181679787c01e1cf"
+            },
+            {
+              "ordinal": 1,
+              "name": "LANG",
+              "value": "C",
+              "row_id": "b20d3a1309940fd374c3b4eaa9cec87ff958ccee69f5d8889d909cde8273dad4"
+            },
+            {
+              "ordinal": 2,
+              "name": "LC_ALL",
+              "value": "C",
+              "row_id": "7569955cbaa1e97af5c511a99ad18cea3e43fae62380a6be49db2994e9ce8f83"
+            },
+            {
+              "ordinal": 3,
+              "name": "PATH",
+              "value": "",
+              "row_id": "dbf9fa513f2fd47ad3961ab2286a1bcac32e93b1217e770cf740e7a834840559"
+            },
+            {
+              "ordinal": 4,
+              "name": "TZ",
+              "value": "UTC",
+              "row_id": "d4035d7743bfa15464f12cbc8c85e300ad26d6527f770a44e8bf9d5dd476f617"
+            }
+          ],
+          "network_policy": "DENY",
+          "workspace_policy": "EMPTY",
+          "materialization_state": "G0_REQUIRED"
+        },
+        "python": null
+      },
+      "argv": [
+        {
+          "ordinal": 0,
+          "profile_id": "DEFAULT",
+          "argv": [
+            "tools/cmd/verify-native-bootstrap-capture",
+            "--intel-receipt-fd=3",
+            "--amd-receipt-fd=4",
+            "--recipe-fd=5",
+            "--intel-cas-root-fd=6",
+            "--amd-cas-root-fd=7",
+            "--source-lock-fd=8",
+            "--authentication-matrix-fd=9",
+            "--trusted-root-fd=10",
+            "--receipt-fd=11"
+          ],
+          "substitution_count": 0,
+          "substitutions": [],
+          "row_id": "9b7ed303c7ce74f4d0a05257ce28b83bb384470a62ec998968b29887823e32ed"
+        }
+      ],
+      "cwd": "EMPTY_SANDBOX_ROOT",
+      "environment": [
+        {
+          "ordinal": 0,
+          "name": "HOME",
+          "value": "/nonexistent",
+          "row_id": "ae63c72ec7209ed8983c808c4638fb40f69980f8a930258d181679787c01e1cf"
+        },
+        {
+          "ordinal": 1,
+          "name": "LANG",
+          "value": "C",
+          "row_id": "b20d3a1309940fd374c3b4eaa9cec87ff958ccee69f5d8889d909cde8273dad4"
+        },
+        {
+          "ordinal": 2,
+          "name": "LC_ALL",
+          "value": "C",
+          "row_id": "7569955cbaa1e97af5c511a99ad18cea3e43fae62380a6be49db2994e9ce8f83"
+        },
+        {
+          "ordinal": 3,
+          "name": "PATH",
+          "value": "",
+          "row_id": "dbf9fa513f2fd47ad3961ab2286a1bcac32e93b1217e770cf740e7a834840559"
+        },
+        {
+          "ordinal": 4,
+          "name": "TZ",
+          "value": "UTC",
+          "row_id": "d4035d7743bfa15464f12cbc8c85e300ad26d6527f770a44e8bf9d5dd476f617"
+        }
+      ],
+      "mount_mirror": "FDS_ONLY_NO_REPOSITORY_NO_NETWORK",
+      "fd_map": [
+        {
+          "fd": 3,
+          "direction": "READ",
+          "object_kind": "INTEL_CAPTURE_RECEIPT",
+          "object_id": "033d8912cd5d85d1636185153c4270e60a01f65ea24fdaf8b1b151d61d9355be",
+          "required_seals": [
+            "SEALED"
+          ],
+          "access_mode": "READ_ONLY",
+          "row_id": "4d197af77d9c228b4cd2b5bf30cf0384ef40ac748fe375111a295e0723caac58"
+        },
+        {
+          "fd": 4,
+          "direction": "READ",
+          "object_kind": "AMD_CAPTURE_RECEIPT",
+          "object_id": "795588ce60ce68a0e92d1d35333a86c1eff63e156f0bb5f4c2542d1028687b3e",
+          "required_seals": [
+            "SEALED"
+          ],
+          "access_mode": "READ_ONLY",
+          "row_id": "bb0943d216a77ac00070e07284a33b31535120fabb88953dd23924a0ffb6219f"
+        },
+        {
+          "fd": 5,
+          "direction": "READ",
+          "object_kind": "RECIPE",
+          "object_id": "d036671bb8866816cbc50538bf8c89b8e82326dbd33f1b71a40068059b6a5b2b",
+          "required_seals": [
+            "SEALED"
+          ],
+          "access_mode": "READ_ONLY",
+          "row_id": "51427a8439694f877ad79d93ad6bd26f320dc1024456e42256c7e48045d519fd"
+        },
+        {
+          "fd": 6,
+          "direction": "READ",
+          "object_kind": "INTEL_CAS_ROOT",
+          "object_id": "1ff89e586b1f9ad28025a0a3d55c0e51209e808d52d59002e40d7431477e4f60",
+          "required_seals": [],
+          "access_mode": "READ_ONLY",
+          "row_id": "75f0c257ddaf2fa77ded4962adf6f015d1d5bdddca63c9ce227faf9d7c2b7050"
+        },
+        {
+          "fd": 7,
+          "direction": "READ",
+          "object_kind": "AMD_CAS_ROOT",
+          "object_id": "dd750ab5e4554b25b4ee79ba7526586d68e625c9d1cb6200c15eb7681e4a01f3",
+          "required_seals": [],
+          "access_mode": "READ_ONLY",
+          "row_id": "4adae6a73ebb87eaba8a5c75e6efc8ecdd4264a03f64b2f8df137dccc212a15b"
+        },
+        {
+          "fd": 8,
+          "direction": "WRITE",
+          "object_kind": "SOURCE_LOCK",
+          "object_id": "e3dffc47bd6c848cbf73764f9892431a1c00a914498e295be5fe22ed1eafd3dc",
+          "required_seals": [],
+          "access_mode": "WRITE_ONLY",
+          "row_id": "a2a92ab6b06fa8d5b110b6c23c284719a26ada8c6dd65ddb6a60a2a7219ffa87"
+        },
+        {
+          "fd": 9,
+          "direction": "WRITE",
+          "object_kind": "AUTHENTICATION_MATRIX",
+          "object_id": "2a910b1f7b2a8165fe6fcd564ca958fa4a7b8727d87ba5fdac3c918dc0bb3d05",
+          "required_seals": [],
+          "access_mode": "WRITE_ONLY",
+          "row_id": "29b4b2273e7cff854fd189903c83f70c9a8ba09cd1451ed1ab43705f88ae284e"
+        },
+        {
+          "fd": 10,
+          "direction": "WRITE",
+          "object_kind": "TRUSTED_ROOT",
+          "object_id": "280cb8b97f3ca4b2596c3ece7bb73382cd0d99d26bcd5a94733cfa10782c4354",
+          "required_seals": [],
+          "access_mode": "WRITE_ONLY",
+          "row_id": "6c4cd9d84a5b08c1df1e73b8e906451d4f7d6ecb9babe36cc1d3be6eac04b19c"
+        },
+        {
+          "fd": 11,
+          "direction": "WRITE",
+          "object_kind": "VERIFICATION_RECEIPT",
+          "object_id": "2c45e01a4c7a7bcb83115ab6f90a17ae0311bfe4feb338f75e8517f7b8bcd69c",
+          "required_seals": [],
+          "access_mode": "WRITE_ONLY",
+          "row_id": "8054245f706776a97012eeb5d9296e53f2d7fbbe1fd66518f2dccda58bd8659b"
+        }
+      ],
+      "inputs": [
+        {
+          "ordinal": 0,
+          "name": "INTEL_CAPTURE_RECEIPT",
+          "object_kind": "INTEL_CAPTURE_RECEIPT",
+          "schema_role": "capture-receipt.v2",
+          "fd": 3,
+          "access": "READ_ONLY",
+          "owner": "verify-native-bootstrap-capture",
+          "row_id": "8b09c1efcef30296eae23d47cf8121eb6f374f3f00234553360caca93cf2ee43"
+        },
+        {
+          "ordinal": 1,
+          "name": "AMD_CAPTURE_RECEIPT",
+          "object_kind": "AMD_CAPTURE_RECEIPT",
+          "schema_role": "capture-receipt.v2",
+          "fd": 4,
+          "access": "READ_ONLY",
+          "owner": "verify-native-bootstrap-capture",
+          "row_id": "f49d95a00b059c407bd26aa985827aee06d68773c62ec30ee15cdab5fb6c7563"
+        },
+        {
+          "ordinal": 2,
+          "name": "RECIPE",
+          "object_kind": "RECIPE",
+          "schema_role": "native-bootstrap-recipe.v3",
+          "fd": 5,
+          "access": "READ_ONLY",
+          "owner": "verify-native-bootstrap-capture",
+          "row_id": "88c2580218c8122b20dd209aeec7221e6cde5c1f89d7a3114969387ca28e6e7d"
+        },
+        {
+          "ordinal": 3,
+          "name": "INTEL_CAS_ROOT",
+          "object_kind": "INTEL_CAS_ROOT",
+          "schema_role": "source-cas.v1",
+          "fd": 6,
+          "access": "READ_ONLY",
+          "owner": "verify-native-bootstrap-capture",
+          "row_id": "62a2e88202ec58c3ade198b194398a785bce1261c1cef23d8f99bd5165658514"
+        },
+        {
+          "ordinal": 4,
+          "name": "AMD_CAS_ROOT",
+          "object_kind": "AMD_CAS_ROOT",
+          "schema_role": "source-cas.v1",
+          "fd": 7,
+          "access": "READ_ONLY",
+          "owner": "verify-native-bootstrap-capture",
+          "row_id": "a3281cb8534b0a3a7612c70698d46fc56238a7e595f6ecec1754c36608371f84"
+        }
+      ],
+      "outputs": [
+        {
+          "ordinal": 0,
+          "name": "SOURCE_LOCK",
+          "object_kind": "SOURCE_LOCK",
+          "schema_role": "native-bootstrap-source-lock.v2",
+          "fd": 8,
+          "access": "WRITE_NEW",
+          "owner": "verify-native-bootstrap-capture",
+          "row_id": "c8b6dfca04f26bc15bf5f4525f342fe3974ea6853020b822da746ce89a26b6d1"
+        },
+        {
+          "ordinal": 1,
+          "name": "AUTHENTICATION_MATRIX",
+          "object_kind": "AUTHENTICATION_MATRIX",
+          "schema_role": "source-authentication-matrix.v1",
+          "fd": 9,
+          "access": "WRITE_NEW",
+          "owner": "verify-native-bootstrap-capture",
+          "row_id": "b73613476eef4e624c68b9e7d2997320fdf02e9f47adb70e2f2212ccdeb93ed3"
+        },
+        {
+          "ordinal": 2,
+          "name": "TRUSTED_ROOT",
+          "object_kind": "TRUSTED_ROOT",
+          "schema_role": "sigstore-trusted-root.v1",
+          "fd": 10,
+          "access": "WRITE_NEW",
+          "owner": "verify-native-bootstrap-capture",
+          "row_id": "e4872467020b1b66602871d6c5e4e5f39f2f9aa689db74745e902e9af34279e6"
+        },
+        {
+          "ordinal": 3,
+          "name": "VERIFICATION_RECEIPT",
+          "object_kind": "VERIFICATION_RECEIPT",
+          "schema_role": "validation-report.v1",
+          "fd": 11,
+          "access": "WRITE_NEW",
+          "owner": "verify-native-bootstrap-capture",
+          "row_id": "952dc6d7f1b012eb35f374abd1ffc2cf7c7165e3a49917278142944ae83069fe"
+        }
+      ],
+      "transport_bindings": [
+        {
+          "profile_id": "DEFAULT",
+          "arm_count": 9,
+          "arms": [
+            {
+              "kind": "ARGV_FD_FLAG",
+              "fd": 3,
+              "direction": "READ",
+              "access_mode": "READ_ONLY",
+              "object_kinds": [
+                "INTEL_CAPTURE_RECEIPT"
+              ],
+              "argv_index": 1,
+              "flag_name": "--intel-receipt-fd",
+              "arm_id": "32f251e8d67ab1631cb065dfed3887d128cd94451c2d4107dea2013bc05a83e6"
+            },
+            {
+              "kind": "ARGV_FD_FLAG",
+              "fd": 4,
+              "direction": "READ",
+              "access_mode": "READ_ONLY",
+              "object_kinds": [
+                "AMD_CAPTURE_RECEIPT"
+              ],
+              "argv_index": 2,
+              "flag_name": "--amd-receipt-fd",
+              "arm_id": "8bf3f9a619c45d393eec652681c2899deff781abe333fb56c1b203582709b7ef"
+            },
+            {
+              "kind": "ARGV_FD_FLAG",
+              "fd": 5,
+              "direction": "READ",
+              "access_mode": "READ_ONLY",
+              "object_kinds": [
+                "RECIPE"
+              ],
+              "argv_index": 3,
+              "flag_name": "--recipe-fd",
+              "arm_id": "94654bdda6b8cefa0de5d986e31d1aa3b10643b3700970626975ba73778b33e4"
+            },
+            {
+              "kind": "ARGV_FD_FLAG",
+              "fd": 6,
+              "direction": "READ",
+              "access_mode": "READ_ONLY",
+              "object_kinds": [
+                "INTEL_CAS_ROOT"
+              ],
+              "argv_index": 4,
+              "flag_name": "--intel-cas-root-fd",
+              "arm_id": "d8c394395d7398880e6eccf80429a0cedb0816da27a5fd85335856710228f706"
+            },
+            {
+              "kind": "ARGV_FD_FLAG",
+              "fd": 7,
+              "direction": "READ",
+              "access_mode": "READ_ONLY",
+              "object_kinds": [
+                "AMD_CAS_ROOT"
+              ],
+              "argv_index": 5,
+              "flag_name": "--amd-cas-root-fd",
+              "arm_id": "c1fdcabc53ffbda792d3e856e9ce8c6bbd906b8307be0556c7534c904591b091"
+            },
+            {
+              "kind": "ARGV_FD_FLAG",
+              "fd": 8,
+              "direction": "WRITE",
+              "access_mode": "WRITE_ONLY",
+              "object_kinds": [
+                "SOURCE_LOCK"
+              ],
+              "argv_index": 6,
+              "flag_name": "--source-lock-fd",
+              "arm_id": "bfdf1e7ce09426487ce849fc5998f9a5d6503ddbb9483363ad8e3617d75a834b"
+            },
+            {
+              "kind": "ARGV_FD_FLAG",
+              "fd": 9,
+              "direction": "WRITE",
+              "access_mode": "WRITE_ONLY",
+              "object_kinds": [
+                "AUTHENTICATION_MATRIX"
+              ],
+              "argv_index": 7,
+              "flag_name": "--authentication-matrix-fd",
+              "arm_id": "848a20c9c326226ebb969256b58767e33ea280ee45d7f55b9b1e413a70690766"
+            },
+            {
+              "kind": "ARGV_FD_FLAG",
+              "fd": 10,
+              "direction": "WRITE",
+              "access_mode": "WRITE_ONLY",
+              "object_kinds": [
+                "TRUSTED_ROOT"
+              ],
+              "argv_index": 8,
+              "flag_name": "--trusted-root-fd",
+              "arm_id": "a9d25d4e2296b1bda0e7fa982aaf9fd549ac2a21740204566d4922aa181cad11"
+            },
+            {
+              "kind": "ARGV_FD_FLAG",
+              "fd": 11,
+              "direction": "WRITE",
+              "access_mode": "WRITE_ONLY",
+              "object_kinds": [
+                "VERIFICATION_RECEIPT"
+              ],
+              "argv_index": 9,
+              "flag_name": "--receipt-fd",
+              "arm_id": "eedf590640fd5343700c5b119794e740acc3d87390fed80b2d61c448f0d1da9c"
+            }
+          ],
+          "binding_id": "8d4ac98181e4ad3ad5c76fa90167b67dcb000caf01e9d4a629f5aa327fbe91d9"
+        }
+      ],
+      "schema_roles": [
+        "capture-receipt.v2",
+        "native-bootstrap-recipe.v3",
+        "native-bootstrap-source-lock.v2",
+        "sigstore-trusted-root.v1",
+        "source-authentication-matrix.v1",
+        "source-cas.v1",
+        "validation-report.v1"
+      ],
+      "failure_classes": [
+        "CAPTURE_AUTHENTICATION_MISMATCH",
+        "CAPTURE_CAS_MISMATCH",
+        "CAPTURE_OUTPUT_PUBLICATION_FAILED",
+        "CAPTURE_PLAN_EXPANSION_MISMATCH",
+        "CAPTURE_SITE_IDENTITY_MISMATCH",
+        "CAPTURE_TRANSPORT_NOT_DISJOINT",
+        "NATIVE_SCHEMA_MISMATCH"
+      ],
+      "row_id": "dd7acf65d58164f2e3b549b1dda2d1628b0d86ee791efd0946260190c03298aa"
     }
   ],
-  "ordered_rows_sha256": "2af0e28a77d528a5616b84d865984d18b0a8e1a28220eb3c42ac2638fb7ee148",
-  "executable_id_set_sha256": "59c396736aff1f4186b47325ed35c74c1cf0231cabc8117b1c919d5bc81345b4",
-  "source_path_set_sha256": "10c7d50f455651e27bc8a8ee17e8fd9e8687f4b8cfb3a3472f08e71492fdff5e",
-  "pair_map_sha256": "5a0ed354b5d22b3731361c4139bcb9cb8bd3d0c3b5c6ee2d8e345ad277bfac54",
+  "ordered_rows_sha256": "f83299063f25fb208720def0246127c7fa66ea993652af00f472194354e3848e",
+  "executable_id_set_sha256": "fecd34f2c6adfdf4f573c1053c523886dc89a9890b9a41319493f122409b2f28",
+  "source_path_set_sha256": "145bc90d0b73bb261ccb72309a815e6db6e8d3b6c9eb9d8fb94087481acf7010",
+  "pair_map_sha256": "c1f18c5691d0d93ad3873cc1917eed94dd342838c3ea23779d685150a70d517a",
   "g0_producer": null,
   "g0_authority": null,
   "evidence_state": "STATIC_EXPECTATION",
@@ -4921,7 +5365,7 @@
   "evidences": [],
   "source_digest_set": null,
   "limits": {
-    "row_count": 14,
+    "row_count": 15,
     "maximum_argv_profile_count": 2,
     "maximum_fd": 17,
     "maximum_environment_count": 5
@@ -4931,5 +5375,5 @@
     "NO_G0_BINDINGS",
     "NO_RUNTIME_PASS_RECEIPTS"
   ],
-  "registry_id": "289c585e03649e18831830053419105638647e19c48daddc3c104d9a9a01e9c1"
+  "registry_id": "ce4acb74d5e3815104c66f7682f1a821b615723d90f08220953caf1caabc615e"
 }
