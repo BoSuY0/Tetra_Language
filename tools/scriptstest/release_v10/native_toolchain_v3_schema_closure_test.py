@@ -147,7 +147,7 @@ class NativeToolchainV3SchemaClosureTest(unittest.TestCase):
         self.assertEqual(failure["properties"]["diagnostic_bytes"]["maximum"], 65536)
         self.assertEqual(failure["properties"]["publication_state"], {"const": "NO_PUBLICATION"})
         extracted_tree = by_type["RustExtractedTreeManifestV1"]
-        self.assertIn("Native Toolchain V5", extracted_tree["$comment"])
+        self.assertIn("Native Toolchain V6", extracted_tree["$comment"])
         self.assertEqual(
             extracted_tree["properties"]["root_name"],
             {"const": "rustc-1.97.1-src"},
@@ -166,6 +166,11 @@ class NativeToolchainV3SchemaClosureTest(unittest.TestCase):
             self.assertEqual(extracted_tree["properties"][field]["const"], value)
         self.assertEqual(extracted_tree["properties"]["rows"]["minItems"], 323914)
         self.assertEqual(extracted_tree["properties"]["rows"]["maxItems"], 323914)
+        link_target = by_type["TreeEntryRowV1"]["properties"]["link_target"]["oneOf"][1]
+        self.assertEqual(link_target["type"], "string")
+        self.assertEqual(link_target["minLength"], 1)
+        self.assertEqual(link_target["maxLength"], 240)
+        self.assertEqual(link_target["pattern"], "^(?!/)(?!.*\\x00).+$")
 
     def test_all_schemas_reject_missing_and_additional_fields_by_construction(self):
         for row in authority_rows():
