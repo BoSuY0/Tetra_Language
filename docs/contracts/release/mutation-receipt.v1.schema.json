@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/mutation-receipt.v1.schema.json",
+  "title": "MutationReceiptV1",
+  "$comment": "Identity domain tetra.release.mutation-receipt.v1; outer ID key receipt_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "mutation_id",
+    "validator",
+    "validator_sha256",
+    "producer",
+    "producer_sha256",
+    "transformed_input_sha256",
+    "exit_status",
+    "observed_failure",
+    "expected_failure",
+    "failure_receipt",
+    "publication_state",
+    "result",
+    "receipt_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/mutation-receipt.v1.schema.json"
+    },
+    "mutation_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "validator": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "validator_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "producer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "producer_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "transformed_input_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "exit_status": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "observed_failure": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "expected_failure": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "failure_receipt": {
+      "$ref": "failure-receipt.v1.schema.json"
+    },
+    "publication_state": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "result": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "receipt_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

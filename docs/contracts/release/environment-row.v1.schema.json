@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/environment-row.v1.schema.json",
+  "title": "EnvironmentRowV1",
+  "$comment": "Identity domain tetra.release.environment-row.v1; outer ID key row_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ordinal",
+    "name",
+    "value",
+    "row_id"
+  ],
+  "properties": {
+    "ordinal": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "value": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "row_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

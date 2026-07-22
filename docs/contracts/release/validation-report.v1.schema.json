@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/validation-report.v1.schema.json",
+  "title": "ValidationReportV1",
+  "$comment": "Identity domain tetra.release.validation-report.v1; outer ID key report_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "validator",
+    "validator_sha256",
+    "subject",
+    "subject_id",
+    "input_set_id",
+    "check_count",
+    "checks",
+    "mismatch_count",
+    "result",
+    "failure",
+    "limits",
+    "nonclaims",
+    "report_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/validation-report.v1.schema.json"
+    },
+    "validator": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "validator_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "subject_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "input_set_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "check_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "$ref": "validation-check-row.v1.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "mismatch_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "result": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "failure": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "failure-receipt.v1.schema.json"
+        }
+      ]
+    },
+    "limits": {
+      "$ref": "limit-profile.v1.schema.json"
+    },
+    "nonclaims": {
+      "$ref": "nonclaim-set.v1.schema.json"
+    },
+    "report_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

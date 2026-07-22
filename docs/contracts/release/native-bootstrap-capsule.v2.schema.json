@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/native-bootstrap-capsule.v2.schema.json",
+  "title": "NativeBootstrapCapsuleV2",
+  "$comment": "Identity domain tetra.release.native-bootstrap-capsule.v2; outer ID key capsule_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "decision_id",
+    "source_lock",
+    "recipe",
+    "command_registry",
+    "patch_set",
+    "host_pair",
+    "phase_c",
+    "phase_p",
+    "build_receipts",
+    "output_manifests",
+    "equality",
+    "qualification",
+    "acquire",
+    "rust_terminal",
+    "go_terminal",
+    "python_terminal",
+    "lane_set",
+    "installed_tree",
+    "merkle_dag",
+    "toolchain_lock",
+    "source_digest_set",
+    "limits",
+    "nonclaims",
+    "capsule_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/native-bootstrap-capsule.v2.schema.json"
+    },
+    "decision_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source_lock": {
+      "$ref": "native-bootstrap-source-lock.v2.schema.json"
+    },
+    "recipe": {
+      "$ref": "native-bootstrap-recipe.v2.schema.json"
+    },
+    "command_registry": {
+      "$ref": "native-command-source-registry.v1.schema.json"
+    },
+    "patch_set": {
+      "$ref": "native-patch-set.v1.schema.json"
+    },
+    "host_pair": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "phase_c": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "phase_p": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "build_receipts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "output_manifests": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "equality": {
+      "$ref": "equality-receipt.v2.schema.json"
+    },
+    "qualification": {
+      "$ref": "qualification.v2.schema.json"
+    },
+    "acquire": {
+      "$ref": "native-bootstrap-acquire.v1.schema.json"
+    },
+    "rust_terminal": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "go_terminal": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "python_terminal": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "lane_set": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "installed_tree": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "merkle_dag": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "toolchain_lock": {
+      "$ref": "toolchain-lock.v2.schema.json"
+    },
+    "source_digest_set": {
+      "$ref": "source-digest-set.v1.schema.json"
+    },
+    "limits": {
+      "$ref": "limit-profile.v1.schema.json"
+    },
+    "nonclaims": {
+      "$ref": "nonclaim-set.v1.schema.json"
+    },
+    "capsule_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

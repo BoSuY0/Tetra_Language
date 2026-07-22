@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Structural and negative checks for the frozen 90-schema Native V3 closure."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[3]
+ARCHITECTURE = ROOT / "docs/architecture/native_toolchain_capsule_v3.md"
+SHA256_PATTERN = "^[0-9a-f]{64}$"
+
+
+def authority_rows() -> list[dict[str, object]]:
+    text = ARCHITECTURE.read_text(encoding="utf-8")
+    registry = text.split("## 13. Exact identity, schema-owner, and domain registry", 1)[1]
+    registry = registry.split("## 14. Schema closure and independent replay", 1)[0]
+    rows = []
+    pattern = re.compile(
+        r"^\d+\. type=(?P<type>\w+)\n"
+        r"   id_key=(?P<id_key>[a-z0-9_]+)\n"
+        r"   domain=(?P<domain>\S+)\n"
+        r"   schema_path=\n     docs/contracts/release/\n     (?P<basename>\S+)\n"
+        r"   schema_uri=\n     https://tetra-lang.org/schemas/release/\n     (?P=basename)$",
+        re.MULTILINE,
+    )
+    authoritative = text.split("## Appendix B", 1)[0]
+    for match in pattern.finditer(registry):
+        type_name = match.group("type")
+        layout = re.search(
+            r"(?:Each )?" + re.escape(type_name) +
+            r" has exactly:\n\n((?:    .*\n)+)",
+            authoritative,
+        )
+        if layout is None:
+            raise AssertionError(f"missing field layout: {type_name}")
+        fields = " ".join(line.strip() for line in layout.group(1).splitlines()).split()
+        if type_name == "NativeCommandSourceRowV1":
+            fields.insert(fields.index("schema_roles"), "transport_bindings")
+        rows.append({
+            "type": type_name,
+            "id_key": match.group("id_key"),
+            "domain": match.group("domain"),
+            "path": "docs/contracts/release/" + match.group("basename"),
+            "uri": "https://tetra-lang.org/schemas/release/" + match.group("basename"),
+            "fields": fields,
+        })
+    return rows
+
+
+class NativeToolchainV3SchemaClosureTest(unittest.TestCase):
+    def test_exact_identity_schema_pair_map_and_closed_fields(self):
+        rows = authority_rows()
+        self.assertEqual(len(rows), 90)
+        self.assertEqual(len({row["type"] for row in rows}), 90)
+        self.assertEqual(len({row["path"] for row in rows}), 90)
+        self.assertEqual(len({row["uri"] for row in rows}), 90)
+        expected_paths = {str(row["path"]) for row in rows}
+        for row in rows:
+            path = ROOT / str(row["path"])
+            self.assertTrue(path.is_file(), str(row["path"]))
+            schema = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
+            self.assertEqual(schema["$id"], row["uri"])
+            self.assertEqual(schema["title"], row["type"])
+            self.assertEqual(schema["type"], "object")
+            self.assertFalse(schema["additionalProperties"])
+            self.assertEqual(schema["required"], row["fields"])
+            self.assertEqual(list(schema["properties"]), row["fields"])
+            self.assertTrue(all(schema["properties"][field] for field in row["fields"]))
+            id_schema = schema["properties"][str(row["id_key"])]
+            self.assertEqual(id_schema.get("type"), "string")
+            self.assertEqual(id_schema.get("pattern"), SHA256_PATTERN)
+            if "schema" in row["fields"]:
+                self.assertEqual(schema["properties"]["schema"], {"const": row["uri"]})
+            for field, contract in schema["properties"].items():
+                if field.endswith("_count") or field in {"ordinal", "generation"}:
+                    self.assertEqual(contract.get("type"), "integer", (row["type"], field))
+                    self.assertEqual(contract.get("minimum"), 0, (row["type"], field))
+                reference = contract.get("$ref")
+                if reference is not None and not reference.startswith("#"):
+                    resolved = "docs/contracts/release/" + reference.split("#", 1)[0]
+                    self.assertIn(resolved, expected_paths, (row["type"], field, reference))
+
+        nested_owners = {
+            "A8ProductReviewSubjectV1": {
+                "ArchitectureReviewSubjectArmV1", "ProductionReviewSubjectArmV1",
+            },
+            "A8ProductReviewV1": {"ResidualReviewNonclaimV1"},
+            "A8ProductAcceptanceReceiptV1": {"ClaimTargetV1"},
+            "NativeCommandSourceRegistryV1": {
+                "CommandSourceRuleV1", "CommandExecutableRuleV1",
+                "CommandBindingEvidenceV1",
+            },
+            "NativeCommandSourceRowV1": {"TransportBindingV1", "TransportArmV1"},
+            "A8ProductPublicationTransactionReceiptV1": {
+                "PublicationStepRowV1", "TransactionOutcomeV1",
+            },
+        }
+        by_type = {
+            str(row["type"]): json.loads(
+                (ROOT / str(row["path"])).read_text(encoding="utf-8")
+            )
+            for row in rows
+        }
+        for owner, nested in nested_owners.items():
+            self.assertEqual(set(by_type[owner].get("$defs", {})), nested)
+
+    def test_all_schemas_reject_missing_and_additional_fields_by_construction(self):
+        for row in authority_rows():
+            schema = json.loads((ROOT / str(row["path"])).read_text(encoding="utf-8"))
+            declared = set(schema["properties"])
+            required = set(schema["required"])
+            for field in declared:
+                self.assertNotEqual(required - {field}, required)
+            self.assertFalse(schema["additionalProperties"])
+            self.assertNotIn("unexpected", declared)
+
+
+if __name__ == "__main__":
+    unittest.main()

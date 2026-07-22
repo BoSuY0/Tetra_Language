@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/go-build-binding.v1.schema.json",
+  "title": "GoBuildBindingV1",
+  "$comment": "Identity domain tetra.release.go-build-binding.v1; outer ID key binding_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "tools_module",
+    "source_entry",
+    "package_path",
+    "closure_count",
+    "closure",
+    "builder",
+    "builder_sha256",
+    "build_argv",
+    "build_environment",
+    "output",
+    "build_receipt",
+    "binding_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/go-build-binding.v1.schema.json"
+    },
+    "tools_module": {
+      "type": "string",
+      "pattern": "^(?!.*(?:^|/)\\.\\.?/)(?!.*\\x00).{1,4096}$"
+    },
+    "source_entry": {
+      "type": "string",
+      "pattern": "^(?!.*(?:^|/)\\.\\.?/)(?!.*\\x00).{1,4096}$"
+    },
+    "package_path": {
+      "type": "string",
+      "pattern": "^(?!.*(?:^|/)\\.\\.?/)(?!.*\\x00).{1,4096}$"
+    },
+    "closure_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "closure": {
+      "type": "array",
+      "items": {
+        "$ref": "source-file-binding.v1.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "builder": {
+      "$ref": "artifact-binding.v1.schema.json"
+    },
+    "builder_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "build_argv": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "build_environment": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "output": {
+      "$ref": "artifact-binding.v1.schema.json"
+    },
+    "build_receipt": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "binding_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

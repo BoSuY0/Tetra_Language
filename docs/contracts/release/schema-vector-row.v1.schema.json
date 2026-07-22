@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/schema-vector-row.v1.schema.json",
+  "title": "SchemaVectorRowV1",
+  "$comment": "Identity domain tetra.release.schema-vector-row.v1; outer ID key row_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ordinal",
+    "schema_binding",
+    "vector_kind",
+    "target_field",
+    "transform",
+    "expected_result",
+    "expected_failure",
+    "row_id"
+  ],
+  "properties": {
+    "ordinal": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "schema_binding": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "vector_kind": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "target_field": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "transform": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "expected_result": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "expected_failure": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "row_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

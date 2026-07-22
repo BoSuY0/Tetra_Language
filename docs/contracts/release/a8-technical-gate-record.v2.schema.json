@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/a8-technical-gate-record.v2.schema.json",
+  "title": "A8TechnicalGateRecordV2",
+  "$comment": "Identity domain tetra.release.a8-technical-gate-record.v2; outer ID key gate_record_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "gate_kind",
+    "authoring_binding",
+    "product_binding",
+    "source_digest_set",
+    "limits",
+    "nonclaims",
+    "gate_record_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/a8-technical-gate-record.v2.schema.json"
+    },
+    "gate_kind": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "authoring_binding": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "object-binding.v1.schema.json"
+        }
+      ]
+    },
+    "product_binding": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "object-binding.v1.schema.json"
+        }
+      ]
+    },
+    "source_digest_set": {
+      "$ref": "source-digest-set.v1.schema.json"
+    },
+    "limits": {
+      "$ref": "limit-profile.v1.schema.json"
+    },
+    "nonclaims": {
+      "$ref": "nonclaim-set.v1.schema.json"
+    },
+    "gate_record_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "gate_kind": {
+          "const": "A8-AUTHORING"
+        },
+        "authoring_binding": {
+          "$ref": "object-binding.v1.schema.json"
+        },
+        "product_binding": {
+          "type": "null"
+        }
+      }
+    },
+    {
+      "properties": {
+        "gate_kind": {
+          "const": "A8-PRODUCT"
+        },
+        "authoring_binding": {
+          "type": "null"
+        },
+        "product_binding": {
+          "$ref": "object-binding.v1.schema.json"
+        }
+      }
+    }
+  ]
+}
