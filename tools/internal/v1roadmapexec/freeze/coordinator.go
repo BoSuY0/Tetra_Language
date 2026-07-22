@@ -83,6 +83,20 @@ var ledgerPaths = []string{
 	"tools/scriptstest/release_v10/roadmap_execution_kernel_test.py",
 }
 
+var pythonModuleFiles = []string{
+	"_collections_abc.py", "abc.py", "codecs.py", "collections/__init__.py", "contextlib.py",
+	"copyreg.py", "encodings/__init__.py", "encodings/aliases.py", "encodings/utf_8.py",
+	"enum.py", "fnmatch.py", "functools.py", "genericpath.py", "glob.py", "hashlib.py",
+	"importlib/__init__.py", "importlib/_abc.py", "importlib/_bootstrap.py",
+	"importlib/_bootstrap_external.py", "importlib/util.py", "io.py", "json/__init__.py",
+	"json/decoder.py", "json/encoder.py", "json/scanner.py", "keyword.py", "linecache.py",
+	"ntpath.py", "operator.py", "os.py", "pathlib/__init__.py", "pathlib/_os.py",
+	"posixpath.py", "re/__init__.py", "re/_casefix.py", "re/_compiler.py", "re/_constants.py",
+	"re/_parser.py", "reprlib.py", "stat.py", "types.py", "zipimport.py",
+}
+
+var pythonExtensionPrefixes = []string{"_blake2.", "_hashlib.", "_json.", "_sha2.", "fcntl.", "grp."}
+
 func Run(ctx context.Context, options Options) (Result, error) {
 	repo, capsule, verification, err := validateOptions(options)
 	if err != nil {
@@ -451,7 +465,7 @@ func assembleHostClosure(repo string, assembler *capsuleAssembler) (hostClosure,
 		return hostClosure{}, err
 	}
 	for _, entry := range entries {
-		if entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".so") {
+		if entry.Type().IsRegular() && selectedPythonExtension(entry.Name()) {
 			source := filepath.Join("/usr/lib/python3.14/lib-dynload", entry.Name())
 			id := "python-ext-" + boundedName(entry.Name())
 			object, err := assembler.copyObject(id, "SHARED_LIBRARY", source, "lib/python3.14/lib-dynload/"+entry.Name(), 0o444)
@@ -525,27 +539,16 @@ func writePythonStdlibZip(path string) error {
 		return err
 	}
 	archive := zip.NewWriter(file)
-	var files []string
-	err = filepath.WalkDir("/usr/lib/python3.14", func(current string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() && (entry.Name() == "site-packages" || entry.Name() == "__pycache__" || entry.Name() == "lib-dynload" || entry.Name() == "config-3.14-x86_64-linux-gnu") {
-			return filepath.SkipDir
-		}
-		if entry.Type().IsRegular() && strings.HasSuffix(entry.Name(), ".py") {
-			files = append(files, current)
-		}
-		return nil
-	})
-	if err != nil {
-		archive.Close()
-		file.Close()
-		return err
-	}
+	files := append([]string(nil), pythonModuleFiles...)
 	sort.Strings(files)
-	for _, source := range files {
-		relative, _ := filepath.Rel("/usr/lib/python3.14", source)
+	for _, relative := range files {
+		source := filepath.Join("/usr/lib/python3.14", filepath.FromSlash(relative))
+		info, err := os.Lstat(source)
+		if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			archive.Close()
+			file.Close()
+			return fmt.Errorf("pinned Python module is unavailable: %s", relative)
+		}
 		header := &zip.FileHeader{Name: filepath.ToSlash(relative), Method: zip.Deflate}
 		header.SetMode(0o444)
 		header.SetModTime(time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC))
@@ -570,6 +573,18 @@ func writePythonStdlibZip(path string) error {
 		}
 	}
 	return errors.Join(archive.Close(), file.Sync(), file.Close())
+}
+
+func selectedPythonExtension(name string) bool {
+	if !strings.HasSuffix(name, ".so") {
+		return false
+	}
+	for _, prefix := range pythonExtensionPrefixes {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func copyELFClosure(assembler *capsuleAssembler, roots []string) (string, []string, error) {
