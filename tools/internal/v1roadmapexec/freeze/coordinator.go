@@ -95,7 +95,7 @@ var pythonModuleFiles = []string{
 	"re/_parser.py", "reprlib.py", "stat.py", "types.py", "zipimport.py",
 }
 
-var pythonExtensionPrefixes = []string{"_blake2.", "_hashlib.", "_json.", "_sha2.", "fcntl.", "grp."}
+var pythonExtensionPrefixes = []string{"_blake2.", "_hashlib.", "_json.", "_sha2.", "fcntl.", "grp.", "zlib."}
 
 func Run(ctx context.Context, options Options) (Result, error) {
 	repo, capsule, verification, err := validateOptions(options)

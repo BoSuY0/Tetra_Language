@@ -99,7 +99,7 @@ func TestTreeV2RejectsSymlinksAndBindsExecutableMode(t *testing.T) {
 
 func TestCapsulePythonClosureIsEngineSpecificAndClosed(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"_hashlib.cpython-314-x86_64-linux-gnu.so", "_json.cpython-314-x86_64-linux-gnu.so", "_sha2.cpython-314-x86_64-linux-gnu.so"} {
+	for _, name := range []string{"_hashlib.cpython-314-x86_64-linux-gnu.so", "_json.cpython-314-x86_64-linux-gnu.so", "_sha2.cpython-314-x86_64-linux-gnu.so", "zlib.cpython-314-x86_64-linux-gnu.so"} {
 		if !selectedPythonExtension(name) {
 			t.Fatalf("required engine extension %s was omitted", name)
 		}
