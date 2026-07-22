@@ -87,7 +87,15 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return writeCanonical(stdout, stderr, result)
 	}
-	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-0N --private-stage ABS --provisional-receipt ABS | capture-bootstrap --task WK-EXE-0N --raw-root ABS --out PATH | run-bootstrap-mutation-corpus --task WK-EXE-05 --corpus PATH --private-stage ABS --raw-result ABS | freeze --capsule PATH --verification-root PATH")
+	if len(argv) == 9 && argv[0] == "release-bootstrap-trust-ready" && argv[1] == "--freeze" && argv[3] == "--trust-bundle" && argv[5] == "--proof-seal" && argv[7] == "--out" {
+		result, err := freeze.ReleaseTrustReadyFiles(argv[2], argv[4], argv[6], argv[8])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return writeCanonical(stdout, stderr, result)
+	}
+	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-0N --private-stage ABS --provisional-receipt ABS | capture-bootstrap --task WK-EXE-0N --raw-root ABS --out PATH | run-bootstrap-mutation-corpus --task WK-EXE-05|06 --corpus PATH --private-stage ABS --raw-result ABS | freeze --capsule PATH --verification-root PATH | release-bootstrap-trust-ready --freeze ABS --trust-bundle ABS --proof-seal ABS --out ABS")
 	return 2
 }
 

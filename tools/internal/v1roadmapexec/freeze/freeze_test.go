@@ -1,11 +1,13 @@
 package freeze
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"tetra_language/tools/internal/v1roadmapexec/canonical"
 	"tetra_language/tools/internal/v1roadmapexec/runner"
 )
 
@@ -148,6 +150,53 @@ func TestFreezeReleaseAcquireLifecycle(t *testing.T) {
 	mutated.BootstrapTrustBundleSHA256 = strings.Repeat("77", 32)
 	if err := ValidateAcquire(freeze, mutated); err == nil {
 		t.Fatal("mutated trust bundle was accepted")
+	}
+}
+
+func TestReleaseTrustReadyFilesBindsExactArtifacts(t *testing.T) {
+	directory := t.TempDir()
+	freezePath := filepath.Join(directory, "freeze.json")
+	trustPath := filepath.Join(directory, "trust.json")
+	sealPath := filepath.Join(directory, "seal.json")
+	outPath := filepath.Join(directory, "ready.json")
+	prepared := FreezeReceiptV2{
+		Schema: FreezeReceiptV2Schema, BoundaryState: FreezePrepared, ExecutionGenerationU64: "1",
+		SourceDigestLedgerSHA256: strings.Repeat("11", 32), ToolCapsuleSHA256: strings.Repeat("22", 32),
+		VerificationReportSHA256: strings.Repeat("33", 32), EngineVectorRootSHA256: strings.Repeat("44", 32),
+		BootstrapGenerationCommitment: "05ea6fdb284fddaaa65244a90405de03c7d44861f475000c55e5d1a8cf1221c2",
+		ReleaseSequenceU64:            "0", AcquireSequenceU64: "0", ProductDispatchEnabled: false,
+	}
+	writeCanonicalFreezeTestFile(t, freezePath, prepared)
+	if err := os.WriteFile(trustPath, []byte("trust-bundle\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sealPath, []byte("proof-seal\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ready, err := ReleaseTrustReadyFiles(freezePath, trustPath, sealPath, outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateAcquire(prepared, ready); err != nil {
+		t.Fatalf("published receipt was not acquire-valid: %v", err)
+	}
+	if info, err := os.Stat(outPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("ready receipt mode = %v, err=%v", info, err)
+	}
+}
+
+func writeCanonicalFreezeTestFile(t *testing.T, path string, value any) {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err = canonical.Canonicalize(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(encoded, '\n'), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 

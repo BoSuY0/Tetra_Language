@@ -178,7 +178,7 @@ func validFailureCode(code string) bool {
 }
 
 func RunBootstrapMutationCorpus(ctx context.Context, options MutationRunOptions) (MutationRunResultV1, error) {
-	if options.TaskID != "WK-EXE-05" {
+	if options.TaskID != "WK-EXE-05" && options.TaskID != "WK-EXE-06" {
 		return MutationRunResultV1{}, errors.New("MUTATION_TASK_IDENTITY_MISMATCH")
 	}
 	repo, err := cleanAbsoluteDirectory(options.RepoRoot)
@@ -311,7 +311,7 @@ func RunBootstrapMutationCorpus(ctx context.Context, options MutationRunOptions)
 	if err := decoder.Decode(&summary); err != nil {
 		return MutationRunResultV1{}, err
 	}
-	if summary.Schema != MutationSummarySchema || summary.TaskID != options.TaskID || summary.CorpusRootSHA256 != corpus.CorpusRootSHA256 || summary.ExceptionCount != 51 || summary.PrecommitDeathCount != 33 || summary.PostPointerDeathCount != 1 || len(summary.FailureCodes) != 0 || summary.Verdict != "PASS" {
+	if summary.Schema != MutationSummarySchema || summary.TaskID != corpus.TaskID || summary.CorpusRootSHA256 != corpus.CorpusRootSHA256 || summary.ExceptionCount != 51 || summary.PrecommitDeathCount != 33 || summary.PostPointerDeathCount != 1 || len(summary.FailureCodes) != 0 || summary.Verdict != "PASS" {
 		return MutationRunResultV1{}, errors.New("MUTATION_SUMMARY_REJECTED")
 	}
 	after, err := currentOutputDigests(repo, contract)

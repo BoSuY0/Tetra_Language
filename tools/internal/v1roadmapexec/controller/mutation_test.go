@@ -54,6 +54,13 @@ func TestMutationCorpusRequiresExactClosedCountsAndRoot(t *testing.T) {
 	}
 }
 
+func TestMutationRunnerAcceptsFreezeConsumerTask(t *testing.T) {
+	_, err := RunBootstrapMutationCorpus(context.Background(), MutationRunOptions{TaskID: "WK-EXE-06", RepoRoot: "/missing"})
+	if err == nil || strings.Contains(err.Error(), "MUTATION_TASK_IDENTITY_MISMATCH") {
+		t.Fatalf("WK-EXE-06 was rejected before validating its paths: %v", err)
+	}
+}
+
 func TestRunBootstrapMutationCorpusBindsStageAndSummary(t *testing.T) {
 	repo := bootstrapFixtureRepository(t)
 	corpus := validCorpus(t)
