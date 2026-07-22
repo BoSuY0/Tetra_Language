@@ -200,6 +200,18 @@ def render(current: dict[str, object]) -> dict[str, object]:
     capture["outputs"][1]["schema_role"] = "capture-receipt.v2"
     capture["outputs"][1] = identify("tetra.release.command-io-row.v1", capture["outputs"][1], "row_id")
     capture["schema_roles"] = ["capture-receipt.v2", "failure-receipt.v1", "http-response-set.v1"]
+    capture["failure_classes"] = [
+        "CAPTURE_AUTHENTICATION_MISMATCH",
+        "CAPTURE_PLAN_EXPANSION_MISMATCH",
+        "NATIVE_SCHEMA_MISMATCH",
+        "RUST_MANIFEST_SIGNATURE_INVALID",
+        "RUST_SOURCE_IDENTITY_MISMATCH",
+        "SOURCE_ARTIFACT_DIGEST_MISMATCH",
+        "SOURCE_ARTIFACT_SIZE_MISMATCH",
+        "SOURCE_ATTESTATION_INVALID",
+        "SOURCE_CAPTURE_PUBLICATION_FAILED",
+        "SOURCE_SIGNATURE_INVALID",
+    ]
     rows[2] = identify("tetra.release.native-command-source-row.v1", capture, "row_id")
     rows.append(build_verifier_row(rows[1]))
     pairs = [

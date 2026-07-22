@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -85,6 +86,12 @@ func Verify(inputs Inputs) (Outputs, error) {
 	if err := verifyCAS(inputs.AMDCASFD, amd); err != nil {
 		return Outputs{}, err
 	}
+	if err := replayCandidateExpansion(inputs.IntelCASFD, recipe, intel.candidate); err != nil {
+		return Outputs{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", fmt.Errorf("Intel plan replay: %w", err))
+	}
+	if err := replayCandidateExpansion(inputs.AMDCASFD, recipe, amd.candidate); err != nil {
+		return Outputs{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", fmt.Errorf("AMD plan replay: %w", err))
+	}
 	lock, rows, err := authenticateCandidate(intel.candidate)
 	if err != nil {
 		return Outputs{}, err
@@ -146,8 +153,11 @@ func validateRecipe(raw []byte) (map[string]any, []byte, error) {
 		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", errors.New("pair verifier registry row mismatch"))
 	}
 	plan, ok := mapValue(value, "acquisition_plan")
-	if !ok || validatePlan(plan) != nil {
-		return nil, nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("acquisition plan invalid"))
+	if !ok {
+		return nil, nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("acquisition plan absent"))
+	}
+	if err := validatePlan(plan); err != nil {
+		return nil, nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", fmt.Errorf("acquisition plan invalid: %w", err))
 	}
 	return value, canonicalRaw, nil
 }
@@ -184,6 +194,83 @@ func validatePlan(plan map[string]any) error {
 			integerValue(rule, "ordinal") != uint64(index) || stringValue(rule, "kind") != expected[index] ||
 			objectID("tetra.release.source-derivation-rule.v1", rule, "row_id") != stringValue(rule, "row_id") {
 			return errors.New("derivation rule identity mismatch")
+		}
+		if err := validateDerivationRule(rule, literals); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateDerivationRule(rule map[string]any, literals []any) error {
+	roots, rootsOK := arrayValue(rule, "root_source_ids")
+	parameters, parametersOK := arrayValue(rule, "parameters")
+	if !rootsOK || len(roots) == 0 || integerValue(rule, "root_source_id_count") != uint64(len(roots)) ||
+		!parametersOK || len(parameters) == 0 || integerValue(rule, "parameter_count") != uint64(len(parameters)) ||
+		integerValue(rule, "maximum_output_rows") == ^uint64(0) || integerValue(rule, "maximum_output_rows") == 0 {
+		return errors.New("derivation rule cardinality mismatch")
+	}
+	literalIDs := make(map[string]struct{}, len(literals))
+	for _, raw := range literals {
+		literalIDs[stringValue(raw.(map[string]any), "source_id")] = struct{}{}
+	}
+	rootIDs := make(map[string]struct{}, len(roots))
+	for _, raw := range roots {
+		id, ok := raw.(string)
+		if !ok {
+			return errors.New("derivation root ID invalid")
+		}
+		if _, declared := literalIDs[id]; !declared {
+			return errors.New("derivation root not literal")
+		}
+		if _, duplicate := rootIDs[id]; duplicate {
+			return errors.New("derivation root duplicate")
+		}
+		rootIDs[id] = struct{}{}
+	}
+	values := make(map[string]string, len(parameters))
+	for _, raw := range parameters {
+		text, ok := raw.(string)
+		key, value, cut := strings.Cut(text, "=")
+		if !ok || !cut || key == "" || value == "" || values[key] != "" {
+			return errors.New("derivation parameter grammar")
+		}
+		values[key] = value
+	}
+	required := map[string][]string{
+		"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1":        {"binary_all_source_id", "binary_amd64_source_id", "sources_source_id", "snapshot_origin", "snapshot_prefix", "root_packages"},
+		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_policy"},
+		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
+	}[stringValue(rule, "kind")]
+	if len(values) != len(required) {
+		return errors.New("derivation parameter closure mismatch")
+	}
+	for _, key := range required {
+		if values[key] == "" {
+			return errors.New("derivation parameter omitted")
+		}
+	}
+	for _, key := range []string{"binary_all_source_id", "binary_amd64_source_id", "sources_source_id", "repository_source_id"} {
+		if values[key] != "" {
+			if _, declared := rootIDs[values[key]]; !declared {
+				return errors.New("derivation parameter root mismatch")
+			}
+		}
+	}
+	switch stringValue(rule, "kind") {
+	case "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1":
+		if values["snapshot_origin"] != "https://snapshot.debian.org" || !strings.HasPrefix(values["snapshot_prefix"], "/archive/debian/") {
+			return errors.New("Debian snapshot authority mismatch")
+		}
+	case "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1":
+		if values["mirror_policy"] != "LEFTMOST_HTTPS_V1" {
+			return errors.New("live-bootstrap mirror policy mismatch")
+		}
+	case "NORMALIZED_GIT_ARCHIVE_V1":
+		commitTime, err := strconv.ParseInt(values["commit_time_unix"], 10, 64)
+		if err != nil || commitTime <= 0 || !isHexWidth(values["commit"], 40) || !isHexWidth(values["tree"], 40) ||
+			!isSHA256(values["output_sha256"]) || !strings.HasSuffix(values["prefix"], "/") {
+			return errors.New("normalized Git archive parameters invalid")
 		}
 	}
 	return nil
@@ -725,6 +812,18 @@ func arrayValue(value map[string]any, key string) ([]any, bool) {
 func isSHA256(value string) bool {
 	decoded, err := hex.DecodeString(value)
 	return err == nil && len(decoded) == sha256.Size && strings.ToLower(value) == value
+}
+
+func isHexWidth(value string, width int) bool {
+	if len(value) != width {
+		return false
+	}
+	for _, character := range []byte(value) {
+		if (character < '0' || character > '9') && (character < 'a' || character > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func validRelativePath(value string) bool {

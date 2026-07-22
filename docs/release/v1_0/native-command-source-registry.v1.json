@@ -1102,15 +1102,18 @@
         "http-response-set.v1"
       ],
       "failure_classes": [
+        "CAPTURE_AUTHENTICATION_MISMATCH",
+        "CAPTURE_PLAN_EXPANSION_MISMATCH",
+        "NATIVE_SCHEMA_MISMATCH",
         "RUST_MANIFEST_SIGNATURE_INVALID",
         "RUST_SOURCE_IDENTITY_MISMATCH",
         "SOURCE_ARTIFACT_DIGEST_MISMATCH",
         "SOURCE_ARTIFACT_SIZE_MISMATCH",
-        "SOURCE_SIGNATURE_INVALID",
         "SOURCE_ATTESTATION_INVALID",
-        "SOURCE_CAPTURE_PUBLICATION_FAILED"
+        "SOURCE_CAPTURE_PUBLICATION_FAILED",
+        "SOURCE_SIGNATURE_INVALID"
       ],
-      "row_id": "1620e622839849bcccf15a949947c54de97938b02f005823146393fdb623d717"
+      "row_id": "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
     },
     {
       "ordinal": 3,
@@ -5354,7 +5357,7 @@
       "row_id": "dd7acf65d58164f2e3b549b1dda2d1628b0d86ee791efd0946260190c03298aa"
     }
   ],
-  "ordered_rows_sha256": "f83299063f25fb208720def0246127c7fa66ea993652af00f472194354e3848e",
+  "ordered_rows_sha256": "7c491da00f8119bd61db23c5de4ab0f0d56433a6752f2ca4c0478a08bf2b228d",
   "executable_id_set_sha256": "fecd34f2c6adfdf4f573c1053c523886dc89a9890b9a41319493f122409b2f28",
   "source_path_set_sha256": "145bc90d0b73bb261ccb72309a815e6db6e8d3b6c9eb9d8fb94087481acf7010",
   "pair_map_sha256": "c1f18c5691d0d93ad3873cc1917eed94dd342838c3ea23779d685150a70d517a",
@@ -5375,5 +5378,5 @@
     "NO_G0_BINDINGS",
     "NO_RUNTIME_PASS_RECEIPTS"
   ],
-  "registry_id": "ce4acb74d5e3815104c66f7682f1a821b615723d90f08220953caf1caabc615e"
+  "registry_id": "b219e9d713689950f228692f2b1233b32796ab0971a1faa43cc6c4f60c92dd43"
 }

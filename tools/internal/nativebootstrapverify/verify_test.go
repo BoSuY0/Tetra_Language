@@ -1,12 +1,16 @@
 package nativebootstrapverify
 
 import (
+	"archive/tar"
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -22,6 +26,11 @@ func fixtureCanonical(t *testing.T, value any) []byte {
 
 func fixtureDigest(value any) string {
 	sum := sha256.Sum256(fixtureCanonicalNoTest(value))
+	return hex.EncodeToString(sum[:])
+}
+
+func fixtureRawDigest(raw []byte) string {
+	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
 
@@ -78,39 +87,75 @@ type pairFixture struct {
 
 func newPairFixture(t *testing.T) pairFixture {
 	t.Helper()
-	payload := []byte("authenticated-source\n")
-	payloadSHA := sha256.Sum256(payload)
-	digest := hex.EncodeToString(payloadSHA[:])
+	authPayload := []byte("sigstore-trusted-root\n")
+	authDigest := fixtureRawDigest(authPayload)
 	auth := identified("tetra.release.authentication-object.v1", map[string]any{
 		"ordinal": 0, "object_id": "AUTH-SIGSTORE-ROOT", "kind": "TRUST_ROOT",
-		"origin": "https://example.invalid", "path": "/root.json", "bytes": len(payload),
-		"sha256": digest, "authority_role": "SIGSTORE_ROOT_AUTHORITY",
+		"origin": "https://example.invalid", "path": "/root.json", "bytes": len(authPayload),
+		"sha256": authDigest, "authority_role": "SIGSTORE_ROOT_AUTHORITY",
 		"signer_fingerprint": "", "verification_profile": "SIGSTORE_V1",
 	}, "row_id")
-	row := identified("tetra.release.native-bootstrap-source-row.v2", map[string]any{
-		"ordinal": 0, "source_id": "SRC-ONE", "kind": "ARCHIVE", "project": "fixture",
-		"version": "1", "filename": "source.tar", "initial_origin": "https://example.invalid",
-		"initial_path": "/source.tar", "redirect_count": 0, "redirects": []any{},
-		"terminal_host": "example.invalid", "terminal_path": "/source.tar",
-		"expected_size": len(payload), "sha256": digest,
-		"authentication_mode": "SIGSTORE_BUNDLE_V1", "authentication_object_count": 1,
-		"authentication_objects": []any{auth}, "index_origin": "", "index_path": "",
-		"selected_row_size": nil, "selected_row_sha256": nil, "vcs_repository": "",
-		"vcs_ref": "", "tag_object": "", "peeled_commit": "", "tree": "",
-		"verification_level": "AUDIT_BYTES_VERIFIED", "direct_consumer_count": 1,
-		"direct_consumers": []any{"V1-000H"}, "invalidation_descendant_count": 1,
-		"invalidation_descendants": []any{"V1-000H"},
-	}, "row_id")
-	lockRows := []any{row}
-	lock := identified("tetra.release.native-bootstrap-source-lock.v2", map[string]any{
-		"schema":         "https://tetra-lang.org/schemas/release/native-bootstrap-source-lock.v2.schema.json",
-		"schema_version": 2, "decision_id": decisionID, "generation": 1,
-		"row_count": 1, "rows": lockRows,
-		"ordered_rows_sha256":  fixtureOrdered("tetra.release.native-bootstrap-source-lock.v2.ordered-rows", lockRows),
-		"historical_row_count": 0, "historical_rows": []any{},
-		"historical_rows_sha256": fixtureOrdered("tetra.release.native-bootstrap-source-lock.v2.historical-rows", []any{}),
-		"limits":                 map[string]any{}, "nonclaims": map[string]any{},
-	}, "lock_id")
+
+	debPayload := []byte("debian-package\n")
+	debDigest := fixtureRawDigest(debPayload)
+	debAll := []byte("Package: docs\nVersion: 1\nArchitecture: all\nFilename: pool/docs_1_all.deb\nSize: 1\nSHA256: " + strings.Repeat("d", 64) + "\n\n")
+	debAMD64 := []byte("Package: root\nVersion: 1\nArchitecture: amd64\nFilename: pool/root_1_amd64.deb\nSize: " + strconv.Itoa(len(debPayload)) + "\nSHA256: " + debDigest + "\n\n")
+	debSources := []byte("Package: other\nVersion: 1\nDirectory: pool/o\nChecksums-Sha256:\n " + strings.Repeat("9", 64) + " 10 other_1.orig.tar.xz\n\n")
+	liveRepository := fixtureTar(t, map[string][]byte{"steps/manifest": []byte("build: gcc-10.5.0\n")})
+	gitRepository := fixtureTar(t, map[string][]byte{"README": []byte("tetra\n")})
+	gitTree, err := gitTreeSHA1(gitRepository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := strings.Repeat("b", 40)
+	normalized, err := normalizeGitArchive(gitRepository, gitTree, "fixture/", commit, 946684800)
+	if err != nil {
+		t.Fatal(err)
+	}
+	normalizedDigest := fixtureRawDigest(normalized)
+	tag := strings.Repeat("a", 40)
+	rootPayloads := []struct {
+		id, filename string
+		raw          []byte
+		git          bool
+	}{
+		{"DEB-ALL", "Packages-all", debAll, false},
+		{"DEB-AMD64", "Packages-amd64", debAMD64, false},
+		{"DEB-SOURCES", "Sources", debSources, false},
+		{"LIVE-REPO", "live-bootstrap.tar", liveRepository, false},
+		{"GIT-REPO", "git-repository.tar", gitRepository, true},
+	}
+	literalRows := make([]any, len(rootPayloads))
+	objectBytes := map[string][]byte{authDigest: authPayload}
+	for ordinal, item := range rootPayloads {
+		digest := fixtureRawDigest(item.raw)
+		objectBytes[digest] = item.raw
+		row := map[string]any{
+			"ordinal": ordinal, "source_id": item.id, "kind": "ARCHIVE", "project": "fixture",
+			"version": "1", "filename": item.filename, "initial_origin": "https://example.invalid",
+			"initial_path": "/" + item.filename, "redirect_count": 0, "redirects": []any{},
+			"terminal_host": "example.invalid", "terminal_path": "/" + item.filename,
+			"expected_size": len(item.raw), "sha256": digest,
+			"authentication_mode": "SIGSTORE_BUNDLE_V1", "authentication_object_count": 1,
+			"authentication_objects": []any{auth}, "index_origin": "", "index_path": "",
+			"selected_row_size": nil, "selected_row_sha256": nil,
+			"vcs_repository": "", "vcs_ref": "", "tag_object": "", "peeled_commit": "", "tree": "",
+			"verification_level": "AUDIT_BYTES_VERIFIED", "direct_consumer_count": 1,
+			"direct_consumers": []any{"V1-000H"}, "invalidation_descendant_count": 1,
+			"invalidation_descendants": []any{"V1-000H"},
+		}
+		if item.git {
+			row["vcs_repository"] = "https://example.invalid/repository.git"
+			row["vcs_ref"], row["tag_object"], row["peeled_commit"], row["tree"] = "refs/tags/v1", tag, commit, gitTree
+		}
+		literalRows[ordinal] = identified("tetra.release.native-bootstrap-source-row.v2", row, "row_id")
+	}
+	ruleParameters := [][]any{
+		{"binary_all_source_id=DEB-ALL", "binary_amd64_source_id=DEB-AMD64", "sources_source_id=DEB-SOURCES", "snapshot_origin=https://snapshot.debian.org", "snapshot_prefix=/archive/debian/20260715T000000Z", "root_packages=root"},
+		{"repository_source_id=LIVE-REPO", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0", "mirror_policy=LEFTMOST_HTTPS_V1"},
+		{"repository_source_id=GIT-REPO", "commit=" + commit, "commit_time_unix=946684800", "tree=" + gitTree, "prefix=fixture/", "output_source_id=SL-FIXTURE-NORMALIZED", "output_sha256=" + normalizedDigest, "project=fixture", "version=1"},
+	}
+	ruleRoots := [][]any{{"DEB-ALL", "DEB-AMD64", "DEB-SOURCES"}, {"LIVE-REPO"}, {"GIT-REPO"}}
 	rules := []any{}
 	for ordinal, kind := range []string{
 		"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1",
@@ -118,22 +163,54 @@ func newPairFixture(t *testing.T) pairFixture {
 		"NORMALIZED_GIT_ARCHIVE_V1",
 	} {
 		rules = append(rules, identified("tetra.release.source-derivation-rule.v1", map[string]any{
-			"ordinal": ordinal, "kind": kind, "root_source_id_count": 1,
-			"root_source_ids": []any{"SRC-ONE"}, "parameter_count": 1,
-			"parameters": []any{"fixture=true"}, "maximum_output_rows": 1,
+			"ordinal": ordinal, "kind": kind, "root_source_id_count": len(ruleRoots[ordinal]),
+			"root_source_ids": ruleRoots[ordinal], "parameter_count": len(ruleParameters[ordinal]),
+			"parameters": ruleParameters[ordinal], "maximum_output_rows": 2,
 			"direct_consumer_count": 1, "direct_consumers": []any{"V1-000H"},
 			"invalidation_descendant_count": 1, "invalidation_descendants": []any{"V1-000H"},
 		}, "row_id"))
 	}
 	plan := identified("tetra.release.native-bootstrap-acquisition-plan.v1", map[string]any{
 		"schema":      "https://tetra-lang.org/schemas/release/native-bootstrap-acquisition-plan.v1.schema.json",
-		"decision_id": decisionID, "generation": 1, "literal_row_count": 1,
-		"literal_rows":                lockRows,
-		"ordered_literal_rows_sha256": fixtureOrdered("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-literal-rows", lockRows),
+		"decision_id": decisionID, "generation": 1, "literal_row_count": len(literalRows),
+		"literal_rows":                literalRows,
+		"ordered_literal_rows_sha256": fixtureOrdered("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-literal-rows", literalRows),
 		"derivation_rule_count":       3, "derivation_rules": rules,
 		"ordered_derivation_rules_sha256": fixtureOrdered("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-derivation-rules", rules),
 		"limits":                          map[string]any{}, "nonclaims": map[string]any{},
 	}, "plan_id")
+
+	debianRule := rules[0].(map[string]any)
+	gitRule := rules[2].(map[string]any)
+	debianRow := replaySourceRow(replayProjection{
+		rule: debianRule,
+		roots: []map[string]any{
+			literalRows[0].(map[string]any), literalRows[1].(map[string]any), literalRows[2].(map[string]any),
+		},
+		sourceID: replaySourceID("SL-DEBIAN-BINARY", "root-1-amd64", debDigest),
+		kind:     "DEBIAN_BINARY_PACKAGE", project: "root", version: "1", filename: "root_1_amd64.deb",
+		origin: "https://snapshot.debian.org", urlPath: "/archive/debian/20260715T000000Z/pool/root_1_amd64.deb",
+		terminalHost: "snapshot.debian.org", sha256: debDigest, expectedBytes: fixtureUint(uint64(len(debPayload))),
+		indexOrigin: "https://example.invalid", indexPath: "/Packages-amd64",
+	}, len(literalRows), uint64(len(debPayload)))
+	gitRow := replaySourceRow(replayProjection{
+		rule: gitRule, roots: []map[string]any{literalRows[4].(map[string]any)},
+		sourceID: "SL-FIXTURE-NORMALIZED", kind: "NORMALIZED_GIT_ARCHIVE", project: "fixture", version: "1",
+		filename: "fixture.tar", origin: "https://example.invalid", urlPath: "/git-repository.tar",
+		terminalHost: "example.invalid", sha256: normalizedDigest, expectedBytes: fixtureUint(uint64(len(normalized))),
+		vcsRepository: "https://example.invalid/repository.git", vcsRef: commit, tagObject: tag, commit: commit, tree: gitTree,
+	}, len(literalRows)+1, uint64(len(normalized)))
+	lockRows := append(append([]any(nil), literalRows...), debianRow, gitRow)
+	objectBytes[debDigest], objectBytes[normalizedDigest] = debPayload, normalized
+	lock := identified("tetra.release.native-bootstrap-source-lock.v2", map[string]any{
+		"schema":         "https://tetra-lang.org/schemas/release/native-bootstrap-source-lock.v2.schema.json",
+		"schema_version": 2, "decision_id": decisionID, "generation": 1,
+		"row_count": len(lockRows), "rows": lockRows,
+		"ordered_rows_sha256":  fixtureOrdered("tetra.release.native-bootstrap-source-lock.v2.ordered-rows", lockRows),
+		"historical_row_count": 0, "historical_rows": []any{},
+		"historical_rows_sha256": fixtureOrdered("tetra.release.native-bootstrap-source-lock.v2.historical-rows", []any{}),
+		"limits":                 map[string]any{}, "nonclaims": map[string]any{},
+	}, "lock_id")
 	registryRows := make([]any, 15)
 	for ordinal := range registryRows {
 		executableID := "fixture-command"
@@ -159,22 +236,33 @@ func newPairFixture(t *testing.T) pairFixture {
 
 	makeSite := func(site string) ([]byte, *os.File) {
 		root := t.TempDir()
-		objectPath := filepath.Join(root, "sha256", digest[:2], digest)
-		if err := os.MkdirAll(filepath.Dir(objectPath), 0o700); err != nil {
-			t.Fatal(err)
+		digests := make([]string, 0, len(objectBytes))
+		for digest := range objectBytes {
+			digests = append(digests, digest)
 		}
-		if err := os.WriteFile(objectPath, payload, 0o600); err != nil {
-			t.Fatal(err)
+		sort.Strings(digests)
+		objects := make([]any, 0, len(digests))
+		bindings := make(map[string]map[string]any, len(digests))
+		for _, digest := range digests {
+			payload := objectBytes[digest]
+			objectPath := filepath.Join(root, "sha256", digest[:2], digest)
+			if err := os.MkdirAll(filepath.Dir(objectPath), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(objectPath, payload, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			binding := identified("tetra.release.object-binding.v1", map[string]any{
+				"object_kind": "SOURCE_ARCHIVE", "schema": "https://tetra-lang.org/schemas/release/object-binding.v1.schema.json",
+				"object_id": digest, "path": "sha256/" + digest[:2] + "/" + digest,
+				"bytes": len(payload), "sha256": digest, "rust_signature": auth,
+			}, "binding_id")
+			bindings[digest] = binding
+			objects = append(objects, binding)
 		}
-		binding := identified("tetra.release.object-binding.v1", map[string]any{
-			"object_kind": "SOURCE_ARCHIVE", "schema": "https://tetra-lang.org/schemas/release/object-binding.v1.schema.json",
-			"object_id": digest, "path": "sha256/" + digest[:2] + "/" + digest,
-			"bytes": len(payload), "sha256": digest, "rust_signature": auth,
-		}, "binding_id")
-		objects := []any{binding}
 		cas := identified("tetra.release.source-cas.v1", map[string]any{
 			"schema": "https://tetra-lang.org/schemas/release/source-cas.v1.schema.json", "site": site,
-			"object_count": 1, "objects": objects,
+			"object_count": len(objects), "objects": objects,
 			"ordered_objects_sha256": fixtureOrdered("tetra.release.source-cas.v1.ordered-rows", objects),
 			"limits":                 map[string]any{}, "nonclaims": map[string]any{},
 		}, "cas_id")
@@ -187,34 +275,41 @@ func newPairFixture(t *testing.T) pairFixture {
 			"object_id": cas["cas_id"], "path": "source-cas.v1.json", "bytes": len(casRaw),
 			"sha256": fixtureDigest(cas), "rust_signature": auth,
 		}, "binding_id")
-		captureRow := identified("tetra.release.capture-source-row.v1", map[string]any{
-			"ordinal": 0, "source_lock_row": row, "object_binding": binding,
-			"authentication_result": "PASS", "extraction_manifest": nil,
-			"verification_level": "AUDIT_BYTES_VERIFIED",
-		}, "row_id")
+		captureRows := make([]any, len(lockRows))
+		for ordinal, rawRow := range lockRows {
+			sourceRow := rawRow.(map[string]any)
+			captureRows[ordinal] = identified("tetra.release.capture-source-row.v1", map[string]any{
+				"ordinal": ordinal, "source_lock_row": sourceRow, "object_binding": bindings[stringValue(sourceRow, "sha256")],
+				"authentication_result": "PASS", "extraction_manifest": nil,
+				"verification_level": "AUDIT_BYTES_VERIFIED",
+			}, "row_id")
+		}
 		transport := identified("tetra.release.transport-observation-row.v1", map[string]any{
-			"ordinal": 0, "source_id": "SRC-ONE", "attempt": 1,
+			"ordinal": 0, "source_id": "DEB-ALL", "attempt": 1,
 			"dns_name": "example.invalid", "cname_count": 0, "cnames": []any{},
 			"answer_count": 1, "answers": []any{"192.0.2.1"}, "selected_address": "192.0.2.1",
 			"peer_address": "192.0.2.1", "tls_version": "TLS1.3",
 			"tls_peer_spki_sha256": fixtureDigest(site + "-spki"), "http_status": 200,
-			"redirect_ordinal": 0, "received_bytes": len(payload), "received_sha256": digest,
+			"redirect_ordinal": 0, "received_bytes": len(debAll), "received_sha256": fixtureRawDigest(debAll),
 		}, "row_id")
-		digestRow := identified("tetra.release.source-digest-row.v1", map[string]any{
-			"ordinal": 0, "role": "SOURCE_OBJECT", "path": binding["path"],
-			"bytes": len(payload), "sha256": digest, "object_id": digest,
-		}, "row_id")
-		digestRows := []any{digestRow}
+		digestRows := make([]any, len(objects))
+		for ordinal, rawBinding := range objects {
+			binding := rawBinding.(map[string]any)
+			digestRows[ordinal] = identified("tetra.release.source-digest-row.v1", map[string]any{
+				"ordinal": ordinal, "role": "SOURCE_OBJECT", "path": binding["path"],
+				"bytes": binding["bytes"], "sha256": binding["sha256"], "object_id": binding["object_id"],
+			}, "row_id")
+		}
 		digestSet := identified("tetra.release.source-digest-set.v1", map[string]any{
 			"schema":      "https://tetra-lang.org/schemas/release/source-digest-set.v1.schema.json",
-			"decision_id": decisionID, "rust_signature": auth, "row_count": 1, "rows": digestRows,
+			"decision_id": decisionID, "rust_signature": auth, "row_count": len(digestRows), "rows": digestRows,
 			"ordered_rows_sha256": fixtureOrdered("tetra.release.source-digest-set.v1.ordered-rows", digestRows),
 		}, "set_id")
 		receipt := identified("tetra.release.capture-receipt.v2", map[string]any{
 			"schema":      "https://tetra-lang.org/schemas/release/capture-receipt.v2.schema.json",
 			"decision_id": decisionID, "site": site, "generation": 1, "recipe": recipe,
-			"command_registry": recipe["command_registry"], "source_row_count": 1,
-			"source_rows": []any{captureRow}, "transport_row_count": 1, "transport_rows": []any{transport},
+			"command_registry": recipe["command_registry"], "source_row_count": len(captureRows),
+			"source_rows": captureRows, "transport_row_count": 1, "transport_rows": []any{transport},
 			"response_set_id": fixtureDigest(site + "-response"), "cas_root": casBinding,
 			"candidate_source_lock": lock, "rust_signature": auth, "source_digest_set": digestSet,
 			"result": "PASS", "failure": nil, "limits": map[string]any{}, "nonclaims": map[string]any{},
@@ -229,6 +324,32 @@ func newPairFixture(t *testing.T) pairFixture {
 	intel, intelRoot := makeSite("HOST_I")
 	amd, amdRoot := makeSite("HOST_A")
 	return pairFixture{intelReceipt: intel, amdReceipt: amd, recipe: recipeRaw, intelRoot: intelRoot, amdRoot: amdRoot}
+}
+
+func fixtureUint(value uint64) *uint64 { return &value }
+
+func fixtureTar(t *testing.T, files map[string][]byte) []byte {
+	t.Helper()
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var buffer bytes.Buffer
+	writer := tar.NewWriter(&buffer)
+	for _, name := range names {
+		raw := files[name]
+		if err := writer.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(raw)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
 }
 
 func TestVerifyAuthenticatesEqualDisjointCandidates(t *testing.T) {
@@ -308,5 +429,36 @@ func TestVerifyRejectsTamperedDescriptorRelativeCAS(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "CAPTURE_CAS_MISMATCH") {
 		t.Fatalf("CAS mutation error = %v", err)
+	}
+}
+
+func TestVerifyRejectsByteIdenticalFabricatedDerivedExpansionAtBothSites(t *testing.T) {
+	fixture := newPairFixture(t)
+	mutate := func(raw []byte) []byte {
+		var receipt map[string]any
+		if err := json.Unmarshal(raw, &receipt); err != nil {
+			t.Fatal(err)
+		}
+		candidate := receipt["candidate_source_lock"].(map[string]any)
+		rows := candidate["rows"].([]any)
+		derived := rows[5].(map[string]any)
+		derived["project"] = "fabricated"
+		derived["row_id"] = fixtureIdentity("tetra.release.native-bootstrap-source-row.v2", derived, "row_id")
+		candidate["ordered_rows_sha256"] = fixtureOrdered("tetra.release.native-bootstrap-source-lock.v2.ordered-rows", rows)
+		candidate["lock_id"] = fixtureIdentity("tetra.release.native-bootstrap-source-lock.v2", candidate, "lock_id")
+		captureRows := receipt["source_rows"].([]any)
+		capture := captureRows[5].(map[string]any)
+		capture["source_lock_row"] = derived
+		capture["row_id"] = fixtureIdentity("tetra.release.capture-source-row.v1", capture, "row_id")
+		receipt["receipt_id"] = fixtureIdentity("tetra.release.capture-receipt.v2", receipt, "receipt_id")
+		return fixtureCanonical(t, receipt)
+	}
+	_, err := Verify(Inputs{
+		IntelReceipt: mutate(fixture.intelReceipt), AMDReceipt: mutate(fixture.amdReceipt),
+		Recipe: fixture.recipe, IntelCASFD: int(fixture.intelRoot.Fd()), AMDCASFD: int(fixture.amdRoot.Fd()),
+	})
+	if err == nil || !strings.Contains(err.Error(), "CAPTURE_PLAN_EXPANSION_MISMATCH") ||
+		!strings.Contains(err.Error(), "differs from replay") {
+		t.Fatalf("fabricated expansion error = %v", err)
 	}
 }

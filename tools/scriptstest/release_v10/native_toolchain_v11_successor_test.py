@@ -101,6 +101,10 @@ class NativeToolchainV11SuccessorTest(unittest.TestCase):
             "CAPTURE_TRANSPORT_NOT_DISJOINT",
             "NATIVE_SCHEMA_MISMATCH",
         ])
+        capture = registry["rows"][2]
+        self.assertIn("CAPTURE_PLAN_EXPANSION_MISMATCH", capture["failure_classes"])
+        self.assertIn("CAPTURE_AUTHENTICATION_MISMATCH", capture["failure_classes"])
+        self.assertIn("NATIVE_SCHEMA_MISMATCH", capture["failure_classes"])
 
     def test_pair_verifier_source_has_no_legacy_path_interface(self):
         source = (ROOT / "tools/cmd/verify-native-bootstrap-capture/main.go").read_text()

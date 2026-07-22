@@ -1,0 +1,334 @@
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestDeriveDebianClosureUsesFrozenDependencyPolicy(t *testing.T) {
+	all := []byte("Package: docs\nVersion: 1\nArchitecture: all\nFilename: pool/docs_1_all.deb\nSize: 3\nSHA256: " + testSHA('d') + "\n\n")
+	amd64 := []byte("Package: root\nVersion: 1\nArchitecture: amd64\nPre-Depends: pre (>= 1)\nDepends: missing | real (>= 2), virtual\nFilename: pool/root_1_amd64.deb\nSize: 4\nSHA256: " + testSHA('a') + "\nSource: rootsrc (1)\n\n" +
+		"Package: pre\nVersion: 1\nArchitecture: amd64\nFilename: pool/pre_1_amd64.deb\nSize: 5\nSHA256: " + testSHA('b') + "\n\n" +
+		"Package: real\nVersion: 2\nArchitecture: amd64\nFilename: pool/real_2_amd64.deb\nSize: 6\nSHA256: " + testSHA('c') + "\n\n" +
+		"Package: provider-z\nVersion: 9\nArchitecture: amd64\nProvides: virtual (= 3)\nFilename: pool/provider-z_9_amd64.deb\nSize: 7\nSHA256: " + testSHA('e') + "\n\n" +
+		"Package: provider-a\nVersion: 8\nArchitecture: amd64\nProvides: virtual (= 3)\nFilename: pool/provider-a_8_amd64.deb\nSize: 8\nSHA256: " + testSHA('f') + "\n\n")
+	sources := []byte("Package: rootsrc\nVersion: 1\nDirectory: pool/r\nFiles:\n abc 10 rootsrc_1.orig.tar.xz\nChecksums-Sha256:\n " + testSHA('9') + " 10 rootsrc_1.orig.tar.xz\n\n")
+
+	got, err := deriveDebianClosure(all, amd64, sources, []string{"root"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"root", "pre", "real", "provider-a"}
+	if len(got.Packages) != len(want) {
+		t.Fatalf("packages = %#v", got.Packages)
+	}
+	for index, name := range want {
+		if got.Packages[index].Package != name {
+			t.Fatalf("package[%d] = %s, want %s", index, got.Packages[index].Package, name)
+		}
+	}
+	if len(got.Sources) != 1 || got.Sources[0].Filename != "pool/r/rootsrc_1.orig.tar.xz" || got.Sources[0].Bytes != 10 {
+		t.Fatalf("sources = %#v", got.Sources)
+	}
+}
+
+func TestDeriveLiveBootstrapClosureStopsAtCutAndSelectsLeftmostHTTPS(t *testing.T) {
+	repository := makeTar(t, map[string][]byte{
+		"steps/manifest":           []byte("build: seed\nbuild: gcc-10.5.0\nbuild: gcc-15.2.0\n"),
+		"steps/seed/sources":       []byte("f http://forbidden.invalid/a.tar " + testSHA('1') + "\nf https://mirror-a.invalid/a.tar " + testSHA('1') + "\nf https://mirror-b.invalid/a.tar " + testSHA('1') + "\n"),
+		"steps/gcc-10.5.0/sources": []byte("f https://mirror.invalid/gcc.tar.xz " + testSHA('2') + "\n"),
+		"steps/gcc-15.2.0/sources": []byte("f https://mirror.invalid/future.tar.xz " + testSHA('3') + "\n"),
+	})
+	got, err := deriveLiveBootstrapClosure(repository, "steps/manifest", "steps", "gcc-10.5.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].URL != "https://mirror-a.invalid/a.tar" || got[1].Filename != "gcc.tar.xz" {
+		t.Fatalf("closure = %#v", got)
+	}
+}
+
+func TestNormalizeGitArchiveBindsTreeAndCanonicalBytes(t *testing.T) {
+	repository := makeTar(t, map[string][]byte{"README": []byte("tetra\n"), "src/main.c": []byte("int main(void){return 0;}\n")})
+	tree, err := gitTreeSHA1(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := strings.Repeat("a", 40)
+	first, err := normalizeGitArchive(repository, tree, "project-1/", commit, 946684800)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := normalizeGitArchive(repository, tree, "project-1/", commit, 946684800)
+	if err != nil || !bytes.Equal(first, second) {
+		t.Fatal("normalized archive is not deterministic")
+	}
+	mutated := tree[:39] + "0"
+	if mutated == tree {
+		mutated = tree[:39] + "1"
+	}
+	if _, err := normalizeGitArchive(repository, mutated, "project-1/", commit, 946684800); err == nil {
+		t.Fatal("tree mutation accepted")
+	}
+	if got := sha1.Sum([]byte("tree")); hex.EncodeToString(got[:]) == tree {
+		t.Fatal("fixture tree accidentally equals sentinel")
+	}
+}
+
+func TestNormalizeGitArchiveMatchesExactGitArchiveBytes(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git unavailable")
+	}
+	repository := t.TempDir()
+	runGit := func(arguments ...string) []byte {
+		command := exec.Command("git", append([]string{"-C", repository}, arguments...)...)
+		command.Env = append(os.Environ(),
+			"GIT_AUTHOR_DATE=2000-01-01T00:00:00Z",
+			"GIT_COMMITTER_DATE=2000-01-01T00:00:00Z",
+		)
+		raw, err := command.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", arguments, err)
+		}
+		return raw
+	}
+	runGit("init", "-q")
+	runGit("config", "user.name", "fixture")
+	runGit("config", "user.email", "fixture@example.invalid")
+	if err := os.Mkdir(filepath.Join(repository, "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repository, "README"), []byte("tetra\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repository, "src", "main.c"), []byte("int main(void){return 0;}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README", "src/main.c")
+	runGit("commit", "-qm", "fixture")
+	commit := strings.TrimSpace(string(runGit("rev-parse", "HEAD")))
+	tree := strings.TrimSpace(string(runGit("rev-parse", "HEAD^{tree}")))
+	input := runGit("archive", "--format=tar", "HEAD")
+	expected := runGit("archive", "--format=tar", "--prefix=project-1/", "HEAD")
+	replayedTree, err := gitTreeSHA1(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replayedTree != tree {
+		t.Fatalf("replayed tree = %s, want %s", replayedTree, tree)
+	}
+	got, err := normalizeGitArchive(input, tree, "project-1/", commit, 946684800)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, expected) {
+		first := 0
+		for first < len(got) && first < len(expected) && got[first] == expected[first] {
+			first++
+		}
+		gotEnd, expectedEnd := first+32, first+32
+		if gotEnd > len(got) {
+			gotEnd = len(got)
+		}
+		if expectedEnd > len(expected) {
+			expectedEnd = len(expected)
+		}
+		t.Fatalf("normalized archive differs: got sha256=%s want sha256=%s bytes=%d/%d first=%d got=%x want=%x",
+			digestBytes(got), digestBytes(expected), len(got), len(expected), first,
+			got[first:gotEnd], expected[first:expectedEnd])
+	}
+}
+
+func TestNormalizeOfficialGlibcArchiveWhenMaterialized(t *testing.T) {
+	inputPath := os.Getenv("TETRA_GLIBC_UNPREFIXED_ARCHIVE")
+	if inputPath == "" {
+		t.Skip("official glibc materialization not requested")
+	}
+	input, err := os.ReadFile(inputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := normalizeGitArchive(
+		input,
+		"0fa358553eb3ed41bbebeea5ea153b53b63b75d3",
+		"glibc-2.43-tetra/",
+		"1c9988e52540c844928c6d93ff45305adc2c24a0",
+		1783990773,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 284293120 || digestBytes(got) != "667d59d8ff4f57a6ab8d7071f6845d4547bb3530e5c29f200bcd421b522f9525" {
+		firstDifference := int64(-1)
+		if expectedPath := os.Getenv("TETRA_GLIBC_EXPECTED_ARCHIVE"); expectedPath != "" {
+			expected, openErr := os.Open(expectedPath)
+			if openErr != nil {
+				t.Fatal(openErr)
+			}
+			defer expected.Close()
+			buffer := make([]byte, 1<<20)
+			var offset int64
+			for firstDifference < 0 {
+				count, readErr := expected.Read(buffer)
+				for index := 0; index < count; index++ {
+					if int(offset)+index >= len(got) || buffer[index] != got[int(offset)+index] {
+						firstDifference = offset + int64(index)
+						break
+					}
+				}
+				offset += int64(count)
+				if readErr != nil {
+					break
+				}
+			}
+		}
+		t.Fatalf("official normalized archive = bytes:%d sha256:%s first_difference:%d", len(got), digestBytes(got), firstDifference)
+	}
+}
+
+func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
+	binaryAll := []byte("Package: docs\nVersion: 1\nArchitecture: all\nFilename: pool/docs_1_all.deb\nSize: 3\nSHA256: " + testSHA('d') + "\n\n")
+	binaryAMD64 := []byte("Package: root\nVersion: 1\nArchitecture: amd64\nFilename: pool/root_1_amd64.deb\nSize: 4\nSHA256: " + testSHA('a') + "\n\n")
+	sources := []byte("Package: root\nVersion: 1\nDirectory: pool/r\nChecksums-Sha256:\n " + testSHA('9') + " 10 root_1.orig.tar.xz\n\n")
+	live := makeTar(t, map[string][]byte{
+		"steps/manifest":     []byte("build: seed\nbuild: gcc-10.5.0\n"),
+		"steps/seed/sources": []byte("f https://mirror.invalid/a.tar " + testSHA('1') + "\n"),
+	})
+	gitArchive := makeTar(t, map[string][]byte{"README": []byte("tetra\n")})
+	tree, err := gitTreeSHA1(gitArchive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	normalized, err := normalizeGitArchive(gitArchive, tree, "project-1/", strings.Repeat("b", 40), 946684800)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootBytes := map[string][]byte{
+		"DEB-ALL": binaryAll, "DEB-AMD64": binaryAMD64, "DEB-SOURCES": sources,
+		"LIVE-REPO": live, "GIT-REPO": gitArchive,
+	}
+	model := recipeModel{}
+	staged := make([]stagedObject, 0, len(rootBytes))
+	byDigest := map[string]int{}
+	for _, sourceID := range []string{"DEB-ALL", "DEB-AMD64", "DEB-SOURCES", "LIVE-REPO", "GIT-REPO"} {
+		raw := rootBytes[sourceID]
+		digest := digestBytes(raw)
+		value := map[string]any{
+			"row_id": testSHA('7'), "vcs_repository": "https://root.invalid/repository.git",
+			"tag_object": strings.Repeat("a", 40), "peeled_commit": strings.Repeat("b", 40), "tree": tree,
+		}
+		model.sources = append(model.sources, sourceModel{
+			value: value, sourceID: sourceID, origin: "https://root.invalid", path: "/" + sourceID,
+			terminalHost: "root.invalid", terminalPath: "/" + sourceID, expectedBytes: uint64(len(raw)), expectedSHA256: digest,
+		})
+		file, err := os.CreateTemp(t.TempDir(), "root")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Seek(0, 0); err != nil {
+			t.Fatal(err)
+		}
+		byDigest[digest] = len(staged)
+		staged = append(staged, stagedObject{capturedObject: capturedObject{bytes: uint64(len(raw)), sha256: digest}, file: file})
+	}
+	model.rules = []map[string]any{
+		testRule("DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1", []string{"DEB-ALL", "DEB-AMD64", "DEB-SOURCES"}, []string{
+			"binary_all_source_id=DEB-ALL", "binary_amd64_source_id=DEB-AMD64", "sources_source_id=DEB-SOURCES",
+			"snapshot_origin=https://snapshot.debian.org", "snapshot_prefix=/archive/debian/snapshot", "root_packages=root",
+		}, 3),
+		testRule("LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1", []string{"LIVE-REPO"}, []string{
+			"repository_source_id=LIVE-REPO", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0", "mirror_policy=LEFTMOST_HTTPS_V1",
+		}, 1),
+		testRule("NORMALIZED_GIT_ARCHIVE_V1", []string{"GIT-REPO"}, []string{
+			"repository_source_id=GIT-REPO", "commit=" + strings.Repeat("b", 40), "commit_time_unix=946684800", "tree=" + tree, "prefix=project-1/",
+			"output_source_id=SL-PROJECT-NORMALIZED", "output_sha256=" + digestBytes(normalized), "project=project", "version=1",
+		}, 1),
+	}
+	got, err := derivePlanDescriptors(model, staged, byDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 || got[0].kind != "DEBIAN_BINARY_PACKAGE" || got[1].kind != "DEBIAN_SOURCE_ARCHIVE" ||
+		got[2].kind != "LIVE_BOOTSTRAP_SOURCE" || got[3].kind != "NORMALIZED_GIT_ARCHIVE" {
+		t.Fatalf("descriptors = %#v", got)
+	}
+	for index := range got {
+		size := uint64(1)
+		if got[index].expectedBytes != nil {
+			size = *got[index].expectedBytes
+		}
+		row := derivedSourceRow(got[index], len(model.sources)+index, size)
+		if _, err := parseSource(row, len(model.sources)+index); err != nil {
+			t.Fatalf("derived row %d: %v", index, err)
+		}
+	}
+	model.rules[1]["maximum_output_rows"] = json.Number("0")
+	if _, err := derivePlanDescriptors(model, staged, byDigest); err == nil {
+		t.Fatal("derivation output limit mutation accepted")
+	}
+}
+
+func testRule(kind string, roots, parameters []string, maximum int) map[string]any {
+	rootValues := make([]any, len(roots))
+	for index := range roots {
+		rootValues[index] = roots[index]
+	}
+	parameterValues := make([]any, len(parameters))
+	for index := range parameters {
+		parameterValues[index] = parameters[index]
+	}
+	return map[string]any{
+		"kind": kind, "root_source_ids": rootValues, "parameters": parameterValues,
+		"maximum_output_rows": json.Number(strconv.Itoa(maximum)),
+		"direct_consumers":    []any{"V1-000B"}, "invalidation_descendants": []any{"V1-000"},
+	}
+}
+
+func makeTar(t *testing.T, files map[string][]byte) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := tar.NewWriter(&buffer)
+	for _, name := range sortedMapKeys(files) {
+		raw := files[name]
+		if err := writer.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(raw)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func sortedMapKeys(values map[string][]byte) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	for left := range keys {
+		for right := left + 1; right < len(keys); right++ {
+			if keys[right] < keys[left] {
+				keys[left], keys[right] = keys[right], keys[left]
+			}
+		}
+	}
+	return keys
+}
+
+func testSHA(character byte) string { return fmt.Sprintf("%064s", string(character)) }

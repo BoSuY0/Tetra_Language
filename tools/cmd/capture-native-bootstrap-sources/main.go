@@ -52,10 +52,10 @@ import (
 )
 
 const (
-	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V10"
-	commandRegistryID  = "289c585e03649e18831830053419105638647e19c48daddc3c104d9a9a01e9c1"
-	commandRowID       = "3ebff1032eb13bcd05a104c2fa990142560027ec2fcd0ca63dcc317743f03037"
-	recipeSchema       = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v2.schema.json"
+	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V11"
+	commandRegistryID  = "b219e9d713689950f228692f2b1233b32796ab0971a1faa43cc6c4f60c92dd43"
+	commandRowID       = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
+	recipeSchema       = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json"
 	recipeByteLimit    = 256 << 20
 	trustByteLimit     = 16 << 20
 	aggregateByteLimit = uint64(68719476736)
@@ -83,6 +83,8 @@ type recipeModel struct {
 	recipeID   string
 	generation uint64
 	registry   map[string]any
+	plan       map[string]any
+	rules      []map[string]any
 	sources    []sourceModel
 }
 
@@ -219,7 +221,7 @@ func run(args []string) error {
 	if err != nil {
 		return emitFailure(o, raw, caBundle, keyring, err)
 	}
-	staged, observations, signature, captureErr := captureAll(context.Background(), o, recipe, caBundle, keyring)
+	staged, observations, signature, captureErr := captureAll(context.Background(), o, &recipe, caBundle, keyring)
 	if captureErr != nil {
 		closeStages(staged)
 		return emitFailure(o, raw, caBundle, keyring, captureErr)
@@ -293,7 +295,7 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 	if err != nil {
 		return recipeModel{}, fmt.Errorf("NATIVE_SCHEMA_MISMATCH: %w", err)
 	}
-	if err := exactKeys(root, strings.Fields("schema decision_id generation command_registry source_rows patch_set deterministic_environment phase_c phase_p rust_chain go_chain command_row_count command_rows test_row_count test_rows lane_row_count lane_rows limits nonclaims recipe_id")); err != nil {
+	if err := exactKeys(root, strings.Fields("schema decision_id generation command_registry acquisition_plan patch_set deterministic_environment phase_c phase_p rust_chain go_chain command_row_count command_rows test_row_count test_rows lane_row_count lane_rows limits nonclaims recipe_id")); err != nil {
 		return recipeModel{}, fmt.Errorf("NATIVE_SCHEMA_MISMATCH: %w", err)
 	}
 	if stringValue(root, "schema") != recipeSchema || stringValue(root, "decision_id") != decisionID {
@@ -307,20 +309,27 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 	if !ok || stringValue(registry, "decision_id") != decisionID ||
 		stringValue(registry, "registry_id") != commandRegistryID ||
 		objectID("tetra.release.native-command-source-registry.v1", registry, "registry_id") != commandRegistryID {
-		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: active V9 registry identity")
+		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: active V11 registry identity")
 	}
 	registryRows, ok := arrayValue(registry, "rows")
-	rowCount, countOK := uintValue(registry, "row_count", 14, 14)
-	if !ok || !countOK || rowCount != 14 || len(registryRows) != 14 {
+	rowCount, countOK := uintValue(registry, "row_count", 15, 15)
+	if !ok || !countOK || rowCount != 15 || len(registryRows) != 15 {
 		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: row closure")
 	}
 	row2, ok := registryRows[2].(map[string]any)
 	if !ok || stringValue(row2, "row_id") != commandRowID || stringValue(row2, "executable_id") != "capture-native-bootstrap-sources" {
 		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: row 2 authority")
 	}
-	rawSources, ok := arrayValue(root, "source_rows")
-	if !ok || len(rawSources) == 0 || len(rawSources) > 65535 {
-		return recipeModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: source closure cardinality")
+	plan, ok := mapValue(root, "acquisition_plan")
+	if !ok {
+		return recipeModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: acquisition plan absent")
+	}
+	rawSources, rules, err := validateAcquisitionPlan(plan, generation)
+	if err != nil {
+		return recipeModel{}, err
+	}
+	if len(rawSources) == 0 || len(rawSources) > 65535 {
+		return recipeModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: literal source closure cardinality")
 	}
 	sources := make([]sourceModel, 0, len(rawSources))
 	seen := make(map[string]struct{}, len(rawSources))
@@ -355,10 +364,115 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		return recipeModel{}, fmt.Errorf("NATIVE_SCHEMA_MISMATCH: %w", err)
 	}
 	recipeID := stringValue(root, "recipe_id")
-	if !isSHA256(recipeID) || objectID("tetra.release.native-bootstrap-recipe.v2", root, "recipe_id") != recipeID {
+	if !isSHA256(recipeID) || objectID("tetra.release.native-bootstrap-recipe.v3", root, "recipe_id") != recipeID {
 		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: recipe identity")
 	}
-	return recipeModel{value: root, canonical: canonicalRaw, recipeID: recipeID, generation: generation, registry: registry, sources: sources}, nil
+	return recipeModel{value: root, canonical: canonicalRaw, recipeID: recipeID, generation: generation, registry: registry, plan: plan, rules: rules, sources: sources}, nil
+}
+
+func validateAcquisitionPlan(plan map[string]any, generation uint64) ([]any, []map[string]any, error) {
+	if exactKeys(plan, strings.Fields("schema decision_id generation literal_row_count literal_rows ordered_literal_rows_sha256 derivation_rule_count derivation_rules ordered_derivation_rules_sha256 limits nonclaims plan_id")) != nil ||
+		stringValue(plan, "schema") != "https://tetra-lang.org/schemas/release/native-bootstrap-acquisition-plan.v1.schema.json" ||
+		stringValue(plan, "decision_id") != decisionID {
+		return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: acquisition plan authority")
+	}
+	planGeneration, generationOK := uintValue(plan, "generation", generation, generation)
+	literals, literalsOK := arrayValue(plan, "literal_rows")
+	literalCount, literalCountOK := uintValue(plan, "literal_row_count", 1, 65535)
+	if !generationOK || planGeneration != generation || !literalsOK || !literalCountOK || literalCount != uint64(len(literals)) ||
+		stringValue(plan, "ordered_literal_rows_sha256") != orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-literal-rows", literals) {
+		return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: literal plan closure")
+	}
+	rawRules, rulesOK := arrayValue(plan, "derivation_rules")
+	ruleCount, ruleCountOK := uintValue(plan, "derivation_rule_count", 3, 3)
+	expectedKinds := []string{"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1", "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1", "NORMALIZED_GIT_ARCHIVE_V1"}
+	if !rulesOK || !ruleCountOK || ruleCount != 3 || len(rawRules) != 3 ||
+		stringValue(plan, "ordered_derivation_rules_sha256") != orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-derivation-rules", rawRules) {
+		return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: derivation rule closure")
+	}
+	rules := make([]map[string]any, 3)
+	for index, raw := range rawRules {
+		rule, ok := raw.(map[string]any)
+		if !ok || exactKeys(rule, strings.Fields("ordinal kind root_source_id_count root_source_ids parameter_count parameters maximum_output_rows direct_consumer_count direct_consumers invalidation_descendant_count invalidation_descendants row_id")) != nil {
+			return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: derivation rule shape")
+		}
+		ordinal, ordinalOK := uintValue(rule, "ordinal", uint64(index), uint64(index))
+		roots, rootsOK := arrayValue(rule, "root_source_ids")
+		rootCount, rootCountOK := uintValue(rule, "root_source_id_count", 1, 64)
+		parameters, parametersOK := arrayValue(rule, "parameters")
+		parameterCount, parameterCountOK := uintValue(rule, "parameter_count", 1, 256)
+		if !ordinalOK || ordinal != uint64(index) || stringValue(rule, "kind") != expectedKinds[index] ||
+			!rootsOK || !rootCountOK || rootCount != uint64(len(roots)) || !validStringValues(roots) ||
+			!parametersOK || !parameterCountOK || parameterCount != uint64(len(parameters)) || !validStringValues(parameters) ||
+			objectID("tetra.release.source-derivation-rule.v1", rule, "row_id") != stringValue(rule, "row_id") {
+			return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: derivation rule identity")
+		}
+		if err := validateDerivationParameters(expectedKinds[index], parameters, roots); err != nil {
+			return nil, nil, fmt.Errorf("SOURCE_ROW_IDENTITY_MISMATCH: %w", err)
+		}
+		rules[index] = rule
+	}
+	if objectID("tetra.release.native-bootstrap-acquisition-plan.v1", plan, "plan_id") != stringValue(plan, "plan_id") {
+		return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: acquisition plan identity")
+	}
+	return literals, rules, nil
+}
+
+func validateDerivationParameters(kind string, rawParameters, rawRoots []any) error {
+	parameters := make(map[string]string, len(rawParameters))
+	for _, raw := range rawParameters {
+		value, ok := raw.(string)
+		if !ok {
+			return errors.New("derivation parameter is not a string")
+		}
+		parts := strings.SplitN(value, "=", 2)
+		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+			return errors.New("derivation parameter grammar invalid")
+		}
+		if _, duplicate := parameters[parts[0]]; duplicate {
+			return errors.New("derivation parameter duplicated")
+		}
+		parameters[parts[0]] = parts[1]
+	}
+	required := map[string][]string{
+		"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1":        {"binary_all_source_id", "binary_amd64_source_id", "sources_source_id", "snapshot_origin", "snapshot_prefix", "root_packages"},
+		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_policy"},
+		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
+	}[kind]
+	if len(parameters) != len(required) {
+		return errors.New("unknown or omitted derivation parameter")
+	}
+	for _, key := range required {
+		if parameters[key] == "" {
+			return fmt.Errorf("derivation parameter absent: %s", key)
+		}
+	}
+	roots := map[string]bool{}
+	for _, raw := range rawRoots {
+		root, _ := raw.(string)
+		roots[root] = true
+	}
+	for _, key := range []string{"binary_all_source_id", "binary_amd64_source_id", "sources_source_id", "repository_source_id"} {
+		if value := parameters[key]; value != "" && !roots[value] {
+			return fmt.Errorf("derivation source is not a declared root: %s", value)
+		}
+	}
+	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" {
+		if parameters["snapshot_origin"] != "https://snapshot.debian.org" || !strings.HasPrefix(parameters["snapshot_prefix"], "/archive/debian/") {
+			return errors.New("Debian snapshot authority mismatch")
+		}
+	}
+	if kind == "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1" && parameters["mirror_policy"] != "LEFTMOST_HTTPS_V1" {
+		return errors.New("live-bootstrap mirror policy mismatch")
+	}
+	if kind == "NORMALIZED_GIT_ARCHIVE_V1" {
+		commitTime, err := strconv.ParseInt(parameters["commit_time_unix"], 10, 64)
+		if err != nil || commitTime <= 0 || !isHexWidth(parameters["commit"], 40) || !isHexWidth(parameters["tree"], 40) ||
+			!isSHA256(parameters["output_sha256"]) || !strings.HasSuffix(parameters["prefix"], "/") {
+			return errors.New("normalized Git identity mismatch")
+		}
+	}
+	return nil
 }
 
 func validateTerminalRustSource(sources []sourceModel) error {
@@ -807,7 +921,7 @@ func parseSource(row map[string]any, index int) (sourceModel, error) {
 	}
 	expectedBytes, bytesOK := uintValue(row, "expected_size", 1, 9007199254740991)
 	expectedSHA := stringValue(row, "sha256")
-	if !bytesOK || !isSHA256(expectedSHA) || stringValue(row, "verification_level") != "V1_000A_AUTHENTICATED" {
+	if !bytesOK || !isSHA256(expectedSHA) || stringValue(row, "verification_level") != "AUDIT_BYTES_VERIFIED" {
 		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: content identity")
 	}
 	selectedSizeNull, selectedDigestNull := row["selected_row_size"] == nil, row["selected_row_sha256"] == nil
@@ -879,7 +993,7 @@ func parseSource(row map[string]any, index int) (sourceModel, error) {
 	}, nil
 }
 
-func captureAll(ctx context.Context, o options, recipe recipeModel, caBundle, keyring []byte) ([]stagedObject, []map[string]any, map[string]any, error) {
+func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, keyring []byte) ([]stagedObject, []map[string]any, map[string]any, error) {
 	if len(caBundle) != frozenCABytes || digestBytes(caBundle) != frozenCASHA256 {
 		return nil, nil, nil, classifiedError{"SOURCE_ATTESTATION_INVALID", errors.New("frozen CA bundle identity mismatch")}
 	}
@@ -969,6 +1083,11 @@ func captureAll(ctx context.Context, o options, recipe recipeModel, caBundle, ke
 			return staged, observations, nil, classifyCaptureError(source, nil, err)
 		}
 	}
+	var derivationErr error
+	staged, observations, aggregate, derivationErr = materializeDerivedSources(ctx, o.casRootFD, roots, recipe, staged, observations, byDigest, aggregate)
+	if derivationErr != nil {
+		return staged, observations, nil, derivationErr
+	}
 	if rustSignature == nil {
 		return staged, observations, nil, classifiedError{"RUST_MANIFEST_SIGNATURE_INVALID", errors.New("terminal Rust signature object absent")}
 	}
@@ -1022,6 +1141,15 @@ func verifyAuthentication(source sourceModel, staged []stagedObject, byDigest ma
 		return verifyStructuredProvenance(source, staged, byDigest)
 	case strings.Contains(mode, "WEBPKI"):
 		return verifyWebPKIProfile(source, staged, byDigest)
+	case mode == "AUTHENTICATED_DERIVATION_V1":
+		for _, object := range source.authenticationObjects {
+			if stringValue(object, "kind") != "DERIVATION_ROOT" ||
+				stringValue(object, "authority_role") != "AUTHENTICATED_DERIVATION_ROOT" ||
+				!strings.HasPrefix(stringValue(object, "signer_fingerprint"), "SOURCE_ROW:") {
+				return errors.New("derivation root authentication invalid")
+			}
+		}
+		return nil
 	default:
 		return errors.New("authentication mode unsupported")
 	}
@@ -2060,6 +2188,42 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sou
 	}
 }
 
+func downloadDigestBounded(ctx context.Context, rootFD int, roots *x509.CertPool, sourceID, origin, urlPath, terminalHost, expectedSHA string) (stagedObject, []map[string]any, error) {
+	identity := &connectionIdentity{}
+	transport := &http.Transport{
+		Proxy: nil, DisableKeepAlives: true, ForceAttemptHTTP2: false,
+		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{},
+		ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 30 * time.Second,
+		MaxResponseHeaderBytes: 1 << 20,
+		DialTLSContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
+			return dialTLSOnce(dialCtx, network, address, roots, identity)
+		},
+	}
+	defer transport.CloseIdleConnections()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+urlPath, nil)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	request.Header.Set("Accept-Encoding", "identity")
+	client := &http.Client{
+		Transport:     transport,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || request.URL.Hostname() != terminalHost || request.URL.EscapedPath() != urlPath {
+		return stagedObject{}, nil, errors.New("derived HTTP terminal identity mismatch")
+	}
+	stage, err := stageReaderDigestBounded(rootFD, response.Body, sourceID, sourceID, "SOURCE_ARCHIVE", expectedSHA)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	return stage, []map[string]any{observationRow(sourceID, 0, identity, response.StatusCode, stage.bytes, stage.sha256)}, nil
+}
+
 func resolveDNSOnce(ctx context.Context, host string, dial func(context.Context, string, string) (net.Conn, error)) ([]string, []string, error) {
 	capture := &dnsCapture{}
 	resolver := &net.Resolver{
@@ -2409,6 +2573,44 @@ func stageReader(rootFD int, reader io.Reader, sourceID, objectIDValue, kind str
 		relativePath: "sha256/" + digest[:2] + "/" + digest,
 		bytes:        expectedBytes, sha256: digest,
 	}, file: file}, nil
+}
+
+func stageReaderDigestBounded(rootFD int, reader io.Reader, sourceID, objectIDValue, kind, expectedSHA string) (stagedObject, error) {
+	fd, err := syscall.Openat(rootFD, ".", oTmpfile|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		return stagedObject{}, err
+	}
+	file := os.NewFile(uintptr(fd), "capture-derived-stage")
+	committed := false
+	defer func() {
+		if !committed {
+			_ = file.Close()
+		}
+	}()
+	hasher := sha256.New()
+	written, err := io.Copy(io.MultiWriter(file, hasher), io.LimitReader(reader, int64(aggregateByteLimit)+1))
+	if err != nil || written < 0 || uint64(written) > aggregateByteLimit {
+		return stagedObject{}, errors.New("derived source artifact size limit")
+	}
+	digest := hex.EncodeToString(hasher.Sum(nil))
+	if digest != expectedSHA {
+		return stagedObject{}, errors.New("derived source artifact digest mismatch")
+	}
+	if err := file.Sync(); err != nil {
+		return stagedObject{}, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return stagedObject{}, err
+	}
+	committed = true
+	return stagedObject{
+		capturedObject: capturedObject{
+			sourceID: sourceID, objectID: objectIDValue, kind: kind,
+			relativePath: "sha256/" + digest[:2] + "/" + digest,
+			bytes:        uint64(written), sha256: digest,
+		},
+		file: file,
+	}, nil
 }
 
 func closeStages(stages []stagedObject) {
@@ -3643,11 +3845,13 @@ func buildSuccessArtifacts(recipe recipeModel, site string, captured []capturedO
 	}
 
 	captureRows := make([]any, 0, len(recipe.sources))
+	candidateRows := make([]any, 0, len(recipe.sources))
 	for index, source := range recipe.sources {
+		candidateRows = append(candidateRows, source.value)
 		row := map[string]any{
 			"ordinal": index, "source_lock_row": source.value, "object_binding": bySource[source.sourceID],
 			"authentication_result": "PASS", "extraction_manifest": nil,
-			"verification_level": "V1_000A_AUTHENTICATED",
+			"verification_level": "AUDIT_BYTES_VERIFIED",
 		}
 		row["row_id"] = objectID("tetra.release.capture-source-row.v1", row, "row_id")
 		captureRows = append(captureRows, row)
@@ -3659,17 +3863,28 @@ func buildSuccessArtifacts(recipe recipeModel, site string, captured []capturedO
 		"ordered_rows_sha256": orderedDigest("tetra.release.source-digest-set.v1.ordered-rows", digestRows),
 	}
 	sourceDigestSet["set_id"] = objectID("tetra.release.source-digest-set.v1", sourceDigestSet, "set_id")
+	historicalRows := []any{}
+	candidateLock := map[string]any{
+		"schema":         "https://tetra-lang.org/schemas/release/native-bootstrap-source-lock.v2.schema.json",
+		"schema_version": 2, "decision_id": decisionID, "generation": recipe.generation,
+		"row_count": len(candidateRows), "rows": candidateRows,
+		"ordered_rows_sha256":  orderedDigest("tetra.release.native-bootstrap-source-lock.v2.ordered-rows", candidateRows),
+		"historical_row_count": 0, "historical_rows": historicalRows,
+		"historical_rows_sha256": orderedDigest("tetra.release.native-bootstrap-source-lock.v2.historical-rows", historicalRows),
+		"limits":                 recipe.value["limits"], "nonclaims": nonclaims,
+	}
+	candidateLock["lock_id"] = objectID("tetra.release.native-bootstrap-source-lock.v2", candidateLock, "lock_id")
 	receipt := map[string]any{
-		"schema":      "https://tetra-lang.org/schemas/release/capture-receipt.v1.schema.json",
+		"schema":      "https://tetra-lang.org/schemas/release/capture-receipt.v2.schema.json",
 		"decision_id": decisionID, "site": site, "generation": recipe.generation,
 		"recipe": recipe.value, "command_registry": recipe.registry,
 		"source_row_count": len(captureRows), "source_rows": captureRows,
 		"transport_row_count": len(observationValues), "transport_rows": observationValues,
-		"response_set_id": responseSet["response_set_id"], "cas_root": casBinding,
+		"response_set_id": responseSet["response_set_id"], "cas_root": casBinding, "candidate_source_lock": candidateLock,
 		"rust_signature": rustSignature, "source_digest_set": sourceDigestSet,
 		"result": "PASS", "failure": nil, "limits": limits, "nonclaims": nonclaims,
 	}
-	receipt["receipt_id"] = objectID("tetra.release.capture-receipt.v1", receipt, "receipt_id")
+	receipt["receipt_id"] = objectID("tetra.release.capture-receipt.v2", receipt, "receipt_id")
 	receiptRaw, err := canonicalValue(receipt)
 	if err != nil {
 		return successArtifacts{}, err

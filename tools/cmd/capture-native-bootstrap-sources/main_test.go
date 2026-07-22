@@ -26,7 +26,7 @@ import (
 
 const sigstoreTrustFingerprint = "SIGSTORE_TUF_TARGET_SHA256:6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66"
 
-func TestParseOptionsRequiresRegisteredV10DescriptorProfile(t *testing.T) {
+func TestParseOptionsRequiresRegisteredV11DescriptorProfile(t *testing.T) {
 	got, err := parseOptions([]string{
 		"--recipe-fd=3", "--ca-bundle-fd=4", "--keyring-fd=5",
 		"--site", "HOST_I", "--cas-root-fd=6", "--receipt-fd=7",
@@ -98,7 +98,7 @@ func TestFrozenCABundleIdentityRejectsSealedTrustSubstitution(t *testing.T) {
 	}
 }
 
-func TestParseRecipeVerifiesCompleteV10IdentityAndSourceRows(t *testing.T) {
+func TestParseRecipeVerifiesCompleteV11IdentityAndAcquisitionPlan(t *testing.T) {
 	recipe := minimalRecipe(t)
 	raw := canonicalForTest(t, recipe)
 	parsed, err := parseRecipe(raw)
@@ -117,15 +117,17 @@ func TestParseRecipeVerifiesCompleteV10IdentityAndSourceRows(t *testing.T) {
 	}
 
 	mutated := cloneMap(t, recipe)
-	mutated["source_rows"].([]any)[0].(map[string]any)["ordinal"] = json.Number("1")
-	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	mutated["acquisition_plan"].(map[string]any)["literal_rows"].([]any)[0].(map[string]any)["ordinal"] = json.Number("1")
+	plan := mutated["acquisition_plan"].(map[string]any)
+	plan["plan_id"] = objectID("tetra.release.native-bootstrap-acquisition-plan.v1", plan, "plan_id")
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v3", mutated, "recipe_id")
 	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "SOURCE_ROW_IDENTITY_MISMATCH") {
 		t.Fatalf("ordinal mutation error = %v", err)
 	}
 
 	mutated = cloneMap(t, recipe)
 	mutated["command_registry"].(map[string]any)["registry_id"] = strings.Repeat("0", 64)
-	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v3", mutated, "recipe_id")
 	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "COMMAND_REGISTRY_MISMATCH") {
 		t.Fatalf("registry mutation error = %v", err)
 	}
@@ -137,7 +139,7 @@ func TestParseRecipeVerifiesCompleteV10IdentityAndSourceRows(t *testing.T) {
 	patch["row_id"] = objectID("tetra.release.native-patch-row.v1", patch, "row_id")
 	patchSet["ordered_rows_sha256"] = orderedDigest("tetra.release.native-patch-set.v1.ordered-rows", patchSet["patches"])
 	patchSet["patch_set_id"] = objectID("tetra.release.native-patch-set.v1", patchSet, "patch_set_id")
-	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v3", mutated, "recipe_id")
 	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "NATIVE_SCHEMA_MISMATCH") {
 		t.Fatalf("patch semantic mutation error = %v", err)
 	}
@@ -145,32 +147,38 @@ func TestParseRecipeVerifiesCompleteV10IdentityAndSourceRows(t *testing.T) {
 	mutated = cloneMap(t, recipe)
 	mutated["command_row_count"] = json.Number("1")
 	mutated["command_rows"] = []any{map[string]any{}}
-	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v3", mutated, "recipe_id")
 	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "NATIVE_SCHEMA_MISMATCH") {
 		t.Fatalf("nested command-row mutation error = %v", err)
 	}
 
 	mutated = cloneMap(t, recipe)
-	rust := mutated["source_rows"].([]any)[0].(map[string]any)
+	rust := mutated["acquisition_plan"].(map[string]any)["literal_rows"].([]any)[0].(map[string]any)
 	rust["source_id"] = "SL-RUST-UNRECOGNIZED"
 	rust["row_id"] = objectID("tetra.release.native-bootstrap-source-row.v2", rust, "row_id")
-	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	plan = mutated["acquisition_plan"].(map[string]any)
+	plan["ordered_literal_rows_sha256"] = orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-literal-rows", plan["literal_rows"])
+	plan["plan_id"] = objectID("tetra.release.native-bootstrap-acquisition-plan.v1", plan, "plan_id")
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v3", mutated, "recipe_id")
 	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "RUST_SOURCE_IDENTITY_MISMATCH") {
 		t.Fatalf("terminal Rust substitution error = %v", err)
 	}
 
 	mutated = cloneMap(t, recipe)
-	rust = mutated["source_rows"].([]any)[0].(map[string]any)
+	rust = mutated["acquisition_plan"].(map[string]any)["literal_rows"].([]any)[0].(map[string]any)
 	rust["authentication_objects"].([]any)[1].(map[string]any)["sha256"] = strings.Repeat("0", 64)
 	rust["authentication_objects"].([]any)[1].(map[string]any)["row_id"] = objectID("tetra.release.authentication-object.v1", rust["authentication_objects"].([]any)[1].(map[string]any), "row_id")
 	rust["row_id"] = objectID("tetra.release.native-bootstrap-source-row.v2", rust, "row_id")
-	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	plan = mutated["acquisition_plan"].(map[string]any)
+	plan["ordered_literal_rows_sha256"] = orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-literal-rows", plan["literal_rows"])
+	plan["plan_id"] = objectID("tetra.release.native-bootstrap-acquisition-plan.v1", plan, "plan_id")
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v3", mutated, "recipe_id")
 	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "RUST_SOURCE_IDENTITY_MISMATCH") {
 		t.Fatalf("terminal Rust signature substitution error = %v", err)
 	}
 }
 
-func TestParseRecipeRejectsMixedV10SourceRowUnionArms(t *testing.T) {
+func TestParseRecipeRejectsMixedV11LiteralSourceRowUnionArms(t *testing.T) {
 	tests := map[string]func(map[string]any){
 		"selected row": func(row map[string]any) {
 			row["selected_row_size"] = json.Number("4")
@@ -193,10 +201,13 @@ func TestParseRecipeRejectsMixedV10SourceRowUnionArms(t *testing.T) {
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {
 			recipe := minimalRecipe(t)
-			row := recipe["source_rows"].([]any)[0].(map[string]any)
+			row := recipe["acquisition_plan"].(map[string]any)["literal_rows"].([]any)[0].(map[string]any)
 			mutate(row)
 			row["row_id"] = objectID("tetra.release.native-bootstrap-source-row.v2", row, "row_id")
-			recipe["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", recipe, "recipe_id")
+			plan := recipe["acquisition_plan"].(map[string]any)
+			plan["ordered_literal_rows_sha256"] = orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-literal-rows", plan["literal_rows"])
+			plan["plan_id"] = objectID("tetra.release.native-bootstrap-acquisition-plan.v1", plan, "plan_id")
+			recipe["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v3", recipe, "recipe_id")
 			_, err := parseRecipe(canonicalForTest(t, recipe))
 			if err == nil || !strings.Contains(err.Error(), "SOURCE_ROW_IDENTITY_MISMATCH") {
 				t.Fatalf("mixed V10 union arm error = %v", err)
@@ -309,12 +320,19 @@ func TestBuildSuccessArtifactsClosesCASResponseAndReceiptIdentities(t *testing.T
 		t.Fatal("response-set ID mismatch")
 	}
 	if stringValue(receipt, "response_set_id") != stringValue(responses, "response_set_id") ||
-		objectID("tetra.release.capture-receipt.v1", receipt, "receipt_id") != stringValue(receipt, "receipt_id") {
+		objectID("tetra.release.capture-receipt.v2", receipt, "receipt_id") != stringValue(receipt, "receipt_id") {
 		t.Fatal("receipt closure mismatch")
 	}
 	sourceRows, _ := arrayValue(receipt, "source_rows")
 	if len(sourceRows) != 1 || sourceRows[0].(map[string]any)["extraction_manifest"] != nil {
 		t.Fatal("row 2 extraction must be null")
+	}
+	candidate, ok := mapValue(receipt, "candidate_source_lock")
+	if !ok || objectID("tetra.release.native-bootstrap-source-lock.v2", candidate, "lock_id") != stringValue(candidate, "lock_id") {
+		t.Fatal("candidate source lock identity mismatch")
+	}
+	if stringValue(sourceRows[0].(map[string]any), "verification_level") != "AUDIT_BYTES_VERIFIED" {
+		t.Fatal("site receipt promoted a source row")
 	}
 }
 
@@ -798,7 +816,7 @@ func minimalRecipe(t *testing.T) map[string]any {
 		"selected_row_size": json.Number("242787896"), "selected_row_sha256": "0ed06fdaffd4722a7702e0b4eebfafc897ab8f513e8e1b247cdd7e5c6df6ded2",
 		"vcs_repository": "https://github.com/rust-lang/rust", "vcs_ref": "refs/tags/1.97.1",
 		"tag_object": "bd3cd8fdf9945e13d317642df03363bfa1b4c30e", "peeled_commit": "8bab26f4f68e0e26f0bb7960be334d5b520ea452", "tree": "80301eeea621f74e1f9eedb2aea738a3c9ffa590",
-		"verification_level": "V1_000A_AUTHENTICATED", "direct_consumer_count": json.Number("2"), "direct_consumers": []any{"V1-000B", "V1-000"},
+		"verification_level": "AUDIT_BYTES_VERIFIED", "direct_consumer_count": json.Number("2"), "direct_consumers": []any{"V1-000B", "V1-000"},
 		"invalidation_descendant_count": json.Number("0"), "invalidation_descendants": []any{},
 	}
 	row["row_id"] = objectID("tetra.release.native-bootstrap-source-row.v2", row, "row_id")
@@ -812,15 +830,43 @@ func minimalRecipe(t *testing.T) map[string]any {
 	if err := decoder.Decode(&registry); err != nil {
 		t.Fatal(err)
 	}
+	rules := make([]any, 3)
+	ruleParameters := [][]any{
+		{"binary_all_source_id=SL-RUST-1_97_1", "binary_amd64_source_id=SL-RUST-1_97_1", "sources_source_id=SL-RUST-1_97_1", "snapshot_origin=https://snapshot.debian.org", "snapshot_prefix=/archive/debian/20260715T000000Z", "root_packages=bash"},
+		{"repository_source_id=SL-RUST-1_97_1", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0", "mirror_policy=LEFTMOST_HTTPS_V1"},
+		{"repository_source_id=SL-RUST-1_97_1", "commit=8bab26f4f68e0e26f0bb7960be334d5b520ea452", "commit_time_unix=1783990773", "tree=80301eeea621f74e1f9eedb2aea738a3c9ffa590", "prefix=fixture/", "output_source_id=SL-FIXTURE-NORMALIZED", "output_sha256=0ed06fdaffd4722a7702e0b4eebfafc897ab8f513e8e1b247cdd7e5c6df6ded2", "project=fixture", "version=1"},
+	}
+	for index, kind := range []string{"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1", "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1", "NORMALIZED_GIT_ARCHIVE_V1"} {
+		rule := map[string]any{
+			"ordinal": json.Number(strconv.Itoa(index)), "kind": kind,
+			"root_source_id_count": json.Number("1"), "root_source_ids": []any{"SL-RUST-1_97_1"},
+			"parameter_count": json.Number(strconv.Itoa(len(ruleParameters[index]))), "parameters": ruleParameters[index],
+			"maximum_output_rows": json.Number("1"), "direct_consumer_count": json.Number("1"),
+			"direct_consumers": []any{"V1-000H"}, "invalidation_descendant_count": json.Number("1"),
+			"invalidation_descendants": []any{"V1-000H"},
+		}
+		rule["row_id"] = objectID("tetra.release.source-derivation-rule.v1", rule, "row_id")
+		rules[index] = rule
+	}
+	plan := map[string]any{
+		"schema":      "https://tetra-lang.org/schemas/release/native-bootstrap-acquisition-plan.v1.schema.json",
+		"decision_id": decisionID, "generation": json.Number("1"), "literal_row_count": json.Number("1"),
+		"literal_rows":                []any{row},
+		"ordered_literal_rows_sha256": orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-literal-rows", []any{row}),
+		"derivation_rule_count":       json.Number("3"), "derivation_rules": rules,
+		"ordered_derivation_rules_sha256": orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-derivation-rules", rules),
+		"limits":                          defaultLimitProfile(), "nonclaims": captureNonclaims(),
+	}
+	plan["plan_id"] = objectID("tetra.release.native-bootstrap-acquisition-plan.v1", plan, "plan_id")
 	recipe := map[string]any{
 		"schema": recipeSchema, "decision_id": decisionID, "generation": json.Number("1"),
-		"command_registry": registry, "source_rows": []any{row}, "patch_set": minimalPatchSet(),
+		"command_registry": registry, "acquisition_plan": plan, "patch_set": minimalPatchSet(),
 		"deterministic_environment": "V1", "phase_c": []any{}, "phase_p": []any{},
 		"rust_chain": "V1", "go_chain": []any{}, "command_row_count": json.Number("0"), "command_rows": []any{},
 		"test_row_count": json.Number("0"), "test_rows": []any{}, "lane_row_count": json.Number("0"), "lane_rows": []any{},
 		"limits": defaultLimitProfile(), "nonclaims": captureNonclaims(),
 	}
-	recipe["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", recipe, "recipe_id")
+	recipe["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v3", recipe, "recipe_id")
 	return recipe
 }
 
