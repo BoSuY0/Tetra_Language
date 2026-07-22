@@ -1,0 +1,6069 @@
+{
+  "schema": "tetra.actor.remote-semantic-ir-opcodes.v1",
+  "schema_version": 1,
+  "target_id": 1,
+  "record_encoding": {
+    "order": [
+      "opcode_u16be",
+      "result_type_digest_raw32",
+      "effect_bits_u32be",
+      "ownership_mode_u8",
+      "immediate_kind_u8",
+      "immediate_bytes_u32be",
+      "child_count_u32be",
+      "children_recursive"
+    ],
+    "reserved_bytes": "NONE",
+    "trailing_bytes": "REJECT"
+  },
+  "formal_validator_programs": {
+    "path": "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.json",
+    "sha256": "0f1189c7a58bccc4dba19cfa34a9f3fbc3effee3b9317a2df44b0513ab35f386",
+    "schema_path": "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.schema.json",
+    "schema_sha256": "ccdcec5c14bd0c3b3b0d1e35cd852cac13361f09eaccb628351950b59cd9fb14"
+  },
+  "field_encodings": {
+    "U8": {
+      "kind": "unsigned_integer",
+      "bytes": 1,
+      "endian": "not_applicable",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "BOOL8": {
+      "kind": "closed_enum",
+      "bytes": 1,
+      "values": {
+        "FALSE": 0,
+        "TRUE": 1
+      }
+    },
+    "U16BE": {
+      "kind": "unsigned_integer",
+      "bytes": 2,
+      "endian": "big",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "U32BE": {
+      "kind": "unsigned_integer",
+      "bytes": 4,
+      "endian": "big",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "RAW32_NONZERO": {
+      "kind": "fixed_bytes",
+      "bytes": 32,
+      "reject_all_zero": true
+    },
+    "BYTES_U16BE": {
+      "kind": "length_framed_bytes",
+      "length_type": "U16BE",
+      "minimum_payload_bytes": 0,
+      "maximum_payload_bytes": 65535
+    },
+    "BYTES_U32BE": {
+      "kind": "length_framed_bytes",
+      "length_type": "U32BE",
+      "minimum_payload_bytes": 0,
+      "maximum_payload_bytes": 4294967295
+    },
+    "UTF8_BYTES_U32BE": {
+      "kind": "length_framed_bytes",
+      "length_type": "U32BE",
+      "payload_validator": "VALID_UTF8_NO_NORMALIZATION"
+    },
+    "PATTERN_V1_BYTES_U32BE": {
+      "kind": "length_framed_record",
+      "length_type": "U32BE",
+      "record": "PatternV1",
+      "reencode_byte_equality": true
+    },
+    "U32BE_VECTOR_U16_COUNT": {
+      "kind": "counted_vector",
+      "count_source": "named_U16BE_field",
+      "element_type": "U32BE",
+      "element_order": "declared_order"
+    },
+    "MATCH_ARM_VECTOR_U16_COUNT": {
+      "kind": "counted_vector",
+      "count_source": "named_U16BE_field",
+      "element_type": "MATCH_ARM_V1",
+      "element_order": "source_semantic_order"
+    },
+    "OPTIONAL_CONTROL_TARGET": {
+      "kind": "conditional_record",
+      "discriminator_source": "named_BOOL8_field",
+      "absent_payload_bytes": 0,
+      "present_record": "CONTROL_TARGET_V1"
+    },
+    "OPTIONAL_U32BE": {
+      "kind": "conditional_record",
+      "discriminator_source": "preceding_BOOL8_field",
+      "absent_payload_bytes": 0,
+      "present_record": "U32BE"
+    }
+  },
+  "effect_bits": {
+    "actors": 1,
+    "alloc": 2,
+    "budget": 4,
+    "capability": 8,
+    "capsule.io": 16,
+    "capsule.mem": 32,
+    "control": 64,
+    "io": 128,
+    "islands": 256,
+    "link": 512,
+    "mem": 1024,
+    "mmio": 2048,
+    "privacy": 4096,
+    "runtime": 8192,
+    "surface": 16384
+  },
+  "effect_rule": {
+    "token": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+    "operation": "bitwise_or_exact",
+    "ordered_inputs": [
+      "opcode.effect_floor",
+      "children.effect_bits",
+      "bound_function_contract.effect_bits",
+      "bound_runtime_contract.effect_bits"
+    ],
+    "extra_or_missing_bits": "REJECT"
+  },
+  "ownership_modes": {
+    "OWNED": 0,
+    "BORROW": 1,
+    "INOUT": 2,
+    "CONSUME": 3
+  },
+  "immediate_layouts": {
+    "NONE": {
+      "id": 0,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [],
+      "constraints": [
+        "EXACTLY_ZERO_BYTES"
+      ]
+    },
+    "INTEGER": {
+      "id": 1,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "type_ref",
+          "type": "U32BE"
+        },
+        {
+          "name": "bit_width",
+          "type": "U16BE"
+        },
+        {
+          "name": "value_bytes",
+          "type": "BYTES_U16BE"
+        }
+      ],
+      "constraints": [
+        "TYPE_IS_I32_U32_OR_I64",
+        "BIT_WIDTH_EQUALS_TYPE_WIDTH",
+        "VALUE_LENGTH_EQUALS_WIDTH_DIV_8",
+        "SIGNEDNESS_DERIVED_ONLY_FROM_TYPE",
+        "VALUE_IS_FIXED_WIDTH_BIG_ENDIAN",
+        "SIGNED_VALUE_IS_TWOS_COMPLEMENT",
+        "SIGN_PREFIX_BYTE_FORBIDDEN"
+      ]
+    },
+    "BOOLEAN": {
+      "id": 2,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "value",
+          "type": "U8"
+        }
+      ],
+      "constraints": [
+        "VALUE_IS_0_OR_1"
+      ]
+    },
+    "UTF8": {
+      "id": 3,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "value",
+          "type": "UTF8_BYTES_U32BE"
+        }
+      ],
+      "constraints": [
+        "UTF8_VALID",
+        "NO_NORMALIZATION"
+      ]
+    },
+    "LOCAL_INDEX": {
+      "id": 4,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "de_bruijn_index",
+          "type": "U32BE"
+        }
+      ],
+      "constraints": [
+        "INDEX_IS_IN_SCOPE"
+      ]
+    },
+    "SYMBOL_KEY": {
+      "id": 5,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "symbol_key",
+          "type": "BYTES_U32BE"
+        }
+      ],
+      "constraints": [
+        "EXACT_SYMBOL_KEY_V1"
+      ]
+    },
+    "TYPE_REF": {
+      "id": 6,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "type_ref",
+          "type": "U32BE"
+        }
+      ],
+      "constraints": [
+        "TYPE_REF_EXISTS"
+      ]
+    },
+    "FIELD_ORDINAL": {
+      "id": 7,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "field_ordinal",
+          "type": "U32BE"
+        }
+      ],
+      "constraints": [
+        "FIELD_EXISTS_IN_BASE_TYPE"
+      ]
+    },
+    "ENUM_TAG": {
+      "id": 8,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "declared_tag",
+          "type": "U32BE"
+        },
+        {
+          "name": "variant_ordinal",
+          "type": "U32BE"
+        }
+      ],
+      "constraints": [
+        "TAG_AND_ORDINAL_NAME_ONE_VARIANT"
+      ]
+    },
+    "OPERATOR": {
+      "id": 9,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "operator_id",
+          "type": "U16BE"
+        }
+      ],
+      "constraints": [
+        "OPERATOR_ID_EXISTS"
+      ]
+    },
+    "DIRECT_TARGET_KEY": {
+      "id": 10,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "target_full_node_key",
+          "type": "BYTES_U32BE"
+        },
+        {
+          "name": "argument_count",
+          "type": "U16BE"
+        },
+        {
+          "name": "type_argument_count",
+          "type": "U16BE"
+        },
+        {
+          "name": "type_arguments",
+          "type": "U32BE_VECTOR_U16_COUNT:type_argument_count"
+        }
+      ],
+      "constraints": [
+        "TARGET_IS_FUNCTION_OR_GENERATED_HELPER",
+        "ARGUMENT_COUNT_MATCHES_TARGET_CONTRACT",
+        "TYPE_ARGUMENT_ORDER_IS_DECLARATION_ORDER"
+      ]
+    },
+    "TARGET_SET_KEY": {
+      "id": 11,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "target_set_full_node_key",
+          "type": "BYTES_U32BE"
+        },
+        {
+          "name": "argument_count",
+          "type": "U16BE"
+        }
+      ],
+      "constraints": [
+        "TARGET_IS_KIND10",
+        "ARGUMENT_COUNT_MATCHES_EVERY_MEMBER_CONTRACT"
+      ]
+    },
+    "CLOSURE_KEY": {
+      "id": 12,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "closure_full_node_key",
+          "type": "BYTES_U32BE"
+        },
+        {
+          "name": "capture_count",
+          "type": "U16BE"
+        }
+      ],
+      "constraints": [
+        "TARGET_IS_KIND2",
+        "CAPTURE_COUNT_MATCHES_DESCRIPTOR"
+      ]
+    },
+    "CONTROL_LABEL": {
+      "id": 13,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "successor_label",
+          "type": "U16BE"
+        },
+        {
+          "name": "successor_ordinal",
+          "type": "U32BE"
+        },
+        {
+          "name": "value_child_count",
+          "type": "U8"
+        },
+        {
+          "name": "reserved_zero",
+          "type": "U8"
+        },
+        {
+          "name": "successor_child_count",
+          "type": "U16BE"
+        }
+      ],
+      "constraints": [
+        "LABEL_EXISTS",
+        "VALUE_CHILD_COUNT_IS_0_OR_1",
+        "RESERVED_IS_ZERO"
+      ]
+    },
+    "RUNTIME_CONTRACT_KEY": {
+      "id": 14,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "runtime_full_node_key",
+          "type": "BYTES_U32BE"
+        },
+        {
+          "name": "argument_count",
+          "type": "U16BE"
+        }
+      ],
+      "constraints": [
+        "TARGET_IS_KIND9",
+        "ARGUMENT_COUNT_MATCHES_NORMALIZED_CONTRACT"
+      ]
+    },
+    "CAPABILITY_KEY": {
+      "id": 15,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "capability_semantics_digest",
+          "type": "RAW32_NONZERO"
+        },
+        {
+          "name": "argument_count",
+          "type": "U16BE"
+        }
+      ],
+      "constraints": [
+        "DIGEST_REPRODUCES_RETAINED_CAPABILITY_CONTRACT"
+      ]
+    },
+    "RESOURCE_LIMIT_KEY": {
+      "id": 16,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "resource_limit_semantics_digest",
+          "type": "RAW32_NONZERO"
+        }
+      ],
+      "constraints": [
+        "DIGEST_REPRODUCES_RETAINED_RESOURCE_CONTRACT"
+      ]
+    },
+    "PATTERN": {
+      "id": 17,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "pattern",
+          "type": "PATTERN_V1_BYTES_U32BE"
+        }
+      ],
+      "constraints": [
+        "PATTERN_REENCODES_BYTE_IDENTICALLY"
+      ]
+    },
+    "MATCH_TABLE": {
+      "id": 18,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "arm_count",
+          "type": "U16BE"
+        },
+        {
+          "name": "arms",
+          "type": "MATCH_ARM_VECTOR_U16_COUNT:arm_count"
+        },
+        {
+          "name": "has_default",
+          "type": "BOOL8"
+        },
+        {
+          "name": "default_target",
+          "type": "OPTIONAL_CONTROL_TARGET:has_default"
+        }
+      ],
+      "constraints": [
+        "ARM_COUNT_IS_1_TO_65535",
+        "ARMS_RETAIN_SOURCE_SEMANTIC_ORDER",
+        "DEFAULT_IS_LAST"
+      ]
+    },
+    "RANGE_LOOP": {
+      "id": 19,
+      "encoding": "FIELDS_IN_DECLARED_ORDER_NO_PADDING",
+      "fields": [
+        {
+          "name": "loop_kind",
+          "type": "U8"
+        },
+        {
+          "name": "binder_index",
+          "type": "U32BE"
+        },
+        {
+          "name": "body_label",
+          "type": "U16BE"
+        },
+        {
+          "name": "body_ordinal",
+          "type": "U32BE"
+        },
+        {
+          "name": "exit_label",
+          "type": "U16BE"
+        },
+        {
+          "name": "exit_ordinal",
+          "type": "U32BE"
+        }
+      ],
+      "constraints": [
+        "LOOP_KIND_RANGE1_OR_ITERABLE2",
+        "BODY_LABEL_IS_LOOP_BODY",
+        "EXIT_LABEL_IS_LOOP_EXIT"
+      ]
+    }
+  },
+  "operator_ids": {
+    "NEGATE": {
+      "id": 1,
+      "arity": 1,
+      "operands": [
+        "I32",
+        "I64"
+      ],
+      "result": "SAME_AS_OPERAND",
+      "failure": "CHECKED_OVERFLOW"
+    },
+    "NOT": {
+      "id": 2,
+      "arity": 1,
+      "operands": [
+        "BOOL"
+      ],
+      "result": "BOOL",
+      "failure": "NONE"
+    },
+    "ADD": {
+      "id": 3,
+      "arity": 2,
+      "operands": [
+        "I32",
+        "U32",
+        "I64"
+      ],
+      "result": "SAME_AS_OPERANDS",
+      "failure": "CHECKED_OVERFLOW"
+    },
+    "SUBTRACT": {
+      "id": 4,
+      "arity": 2,
+      "operands": [
+        "I32",
+        "U32",
+        "I64"
+      ],
+      "result": "SAME_AS_OPERANDS",
+      "failure": "CHECKED_OVERFLOW"
+    },
+    "MULTIPLY": {
+      "id": 5,
+      "arity": 2,
+      "operands": [
+        "I32",
+        "U32",
+        "I64"
+      ],
+      "result": "SAME_AS_OPERANDS",
+      "failure": "CHECKED_OVERFLOW"
+    },
+    "DIVIDE": {
+      "id": 6,
+      "arity": 2,
+      "operands": [
+        "I32",
+        "U32",
+        "I64"
+      ],
+      "result": "SAME_AS_OPERANDS",
+      "failure": "ZERO_OR_SIGNED_OVERFLOW"
+    },
+    "REMAINDER": {
+      "id": 7,
+      "arity": 2,
+      "operands": [
+        "I32",
+        "U32",
+        "I64"
+      ],
+      "result": "SAME_AS_OPERANDS",
+      "failure": "ZERO_OR_SIGNED_OVERFLOW"
+    },
+    "LESS": {
+      "id": 8,
+      "arity": 2,
+      "operands": [
+        "I32",
+        "U32",
+        "I64"
+      ],
+      "result": "BOOL",
+      "failure": "NONE"
+    },
+    "LESS_EQUAL": {
+      "id": 9,
+      "arity": 2,
+      "operands": [
+        "I32",
+        "U32",
+        "I64"
+      ],
+      "result": "BOOL",
+      "failure": "NONE"
+    },
+    "GREATER": {
+      "id": 10,
+      "arity": 2,
+      "operands": [
+        "I32",
+        "U32",
+        "I64"
+      ],
+      "result": "BOOL",
+      "failure": "NONE"
+    },
+    "GREATER_EQUAL": {
+      "id": 11,
+      "arity": 2,
+      "operands": [
+        "I32",
+        "U32",
+        "I64"
+      ],
+      "result": "BOOL",
+      "failure": "NONE"
+    },
+    "EQUAL": {
+      "id": 12,
+      "arity": 2,
+      "operands": [
+        "SAME_EQUATABLE_TYPE"
+      ],
+      "result": "BOOL",
+      "failure": "NONE"
+    },
+    "NOT_EQUAL": {
+      "id": 13,
+      "arity": 2,
+      "operands": [
+        "SAME_EQUATABLE_TYPE"
+      ],
+      "result": "BOOL",
+      "failure": "NONE"
+    },
+    "SHORT_CIRCUIT_AND": {
+      "id": 14,
+      "arity": 2,
+      "operands": [
+        "BOOL"
+      ],
+      "result": "BOOL",
+      "failure": "NONE"
+    },
+    "SHORT_CIRCUIT_OR": {
+      "id": 15,
+      "arity": 2,
+      "operands": [
+        "BOOL"
+      ],
+      "result": "BOOL",
+      "failure": "NONE"
+    }
+  },
+  "compound_encodings": {
+    "CONTROL_TARGET_V1": {
+      "order": [
+        {
+          "name": "label",
+          "type": "U16BE"
+        },
+        {
+          "name": "ordinal",
+          "type": "U32BE"
+        }
+      ],
+      "constraints": [
+        "SUCCESSOR_LABEL_EXISTS"
+      ]
+    },
+    "INTEGER_V1": {
+      "order": [
+        {
+          "name": "type_ref",
+          "type": "U32BE"
+        },
+        {
+          "name": "bit_width",
+          "type": "U16BE"
+        },
+        {
+          "name": "value_bytes",
+          "type": "BYTES_U16BE"
+        }
+      ],
+      "signed_encoding": "fixed_width_twos_complement_big_endian",
+      "unsigned_encoding": "fixed_width_binary_big_endian",
+      "sign_prefix_or_sign_byte": "FORBIDDEN",
+      "byte_count_rule": "bit_width_div_8_exact",
+      "accepted_bit_widths": [
+        32,
+        64
+      ]
+    },
+    "PATTERN_CHILD_V1": {
+      "order": [
+        {
+          "name": "pattern_byte_count",
+          "type": "U32BE"
+        },
+        {
+          "name": "pattern_bytes",
+          "type": "EXACT_BYTES_FROM_PRECEDING_COUNT"
+        }
+      ],
+      "payload_record": "PatternV1",
+      "minimum_payload_bytes": 4,
+      "maximum_payload_bytes": 67108864
+    },
+    "MATCH_ARM_V1": {
+      "order": [
+        {
+          "name": "pattern",
+          "type": "PATTERN_V1_BYTES_U32BE"
+        },
+        {
+          "name": "has_guard",
+          "type": "BOOL8"
+        },
+        {
+          "name": "case_label",
+          "type": "U16BE",
+          "required_value": 4
+        },
+        {
+          "name": "successor_ordinal",
+          "type": "U32BE"
+        }
+      ],
+      "child_cursor_initial": 1,
+      "child_binding_algorithm": [
+        "IF_HAS_GUARD_BIND_CURSOR_AS_GUARD_THEN_INCREMENT",
+        "BIND_CURSOR_AS_ARM_BODY_THEN_INCREMENT"
+      ],
+      "guard_result_type": "BOOL",
+      "arm_body_order": "source_semantic_order"
+    },
+    "MATCH_TABLE_V1": {
+      "order": [
+        {
+          "name": "arm_count",
+          "type": "U16BE"
+        },
+        {
+          "name": "arms",
+          "type": "MATCH_ARM_VECTOR_U16_COUNT:arm_count"
+        },
+        {
+          "name": "has_default",
+          "type": "BOOL8"
+        },
+        {
+          "name": "default_target",
+          "type": "OPTIONAL_CONTROL_TARGET:has_default"
+        }
+      ],
+      "child_order": [
+        "SCRUTINEE_AT_INDEX_0",
+        "EACH_ARM_OPTIONAL_GUARD_THEN_BODY",
+        "OPTIONAL_DEFAULT_BODY_LAST"
+      ],
+      "child_count_algorithm": "1+SUM(1+arm.has_guard)+has_default",
+      "terminal_cursor_must_equal": "node.child_count",
+      "default_label_required_value": 5
+    },
+    "RANGE_LOOP_V1": {
+      "order": [
+        {
+          "name": "loop_kind",
+          "type": "U8"
+        },
+        {
+          "name": "binder_index",
+          "type": "U32BE"
+        },
+        {
+          "name": "body_label",
+          "type": "U16BE",
+          "required_value": 6
+        },
+        {
+          "name": "body_ordinal",
+          "type": "U32BE"
+        },
+        {
+          "name": "exit_label",
+          "type": "U16BE",
+          "required_value": 7
+        },
+        {
+          "name": "exit_ordinal",
+          "type": "U32BE"
+        }
+      ],
+      "variants": {
+        "RANGE1": {
+          "id": 1,
+          "child_count": 3,
+          "child_roles": [
+            "START_INCLUSIVE",
+            "END_EXCLUSIVE",
+            "BODY_UNIT"
+          ]
+        },
+        "ITERABLE2": {
+          "id": 2,
+          "child_count": 2,
+          "child_roles": [
+            "ITERABLE_VALUE",
+            "BODY_UNIT"
+          ]
+        }
+      }
+    }
+  },
+  "pattern_v1": {
+    "record": {
+      "order": [
+        {
+          "name": "kind",
+          "type": "U8"
+        },
+        {
+          "name": "flags",
+          "type": "U8",
+          "required_value": 0
+        },
+        {
+          "name": "child_count",
+          "type": "U16BE"
+        },
+        {
+          "name": "kind_body",
+          "type": "EXACT_KIND_SELECTED_FIELDS"
+        },
+        {
+          "name": "children",
+          "type": "PATTERN_CHILD_V1_VECTOR:child_count"
+        }
+      ],
+      "trailing_bytes": "REJECT",
+      "reencode_byte_equality": true
+    },
+    "kinds": [
+      {
+        "id": 1,
+        "name": "WILDCARD",
+        "min_children": 0,
+        "max_children": 0,
+        "body_fields": [],
+        "cardinality_rule": "PATTERN_ZERO_CHILDREN"
+      },
+      {
+        "id": 2,
+        "name": "BINDER",
+        "min_children": 0,
+        "max_children": 0,
+        "body_fields": [
+          {
+            "name": "index",
+            "type": "U32BE"
+          }
+        ],
+        "cardinality_rule": "PATTERN_ZERO_CHILDREN"
+      },
+      {
+        "id": 3,
+        "name": "INTEGER",
+        "min_children": 0,
+        "max_children": 0,
+        "body_fields": [
+          {
+            "name": "integer",
+            "type": "INTEGER_V1"
+          }
+        ],
+        "cardinality_rule": "PATTERN_ZERO_CHILDREN"
+      },
+      {
+        "id": 4,
+        "name": "BOOLEAN",
+        "min_children": 0,
+        "max_children": 0,
+        "body_fields": [
+          {
+            "name": "value",
+            "type": "BOOL8"
+          }
+        ],
+        "cardinality_rule": "PATTERN_ZERO_CHILDREN"
+      },
+      {
+        "id": 5,
+        "name": "NONE",
+        "min_children": 0,
+        "max_children": 0,
+        "body_fields": [
+          {
+            "name": "has_type_ref",
+            "type": "BOOL8"
+          },
+          {
+            "name": "type_ref",
+            "type": "OPTIONAL_U32BE:has_type_ref"
+          }
+        ],
+        "cardinality_rule": "PATTERN_ZERO_CHILDREN"
+      },
+      {
+        "id": 6,
+        "name": "ENUM",
+        "min_children": 0,
+        "max_children": 65535,
+        "body_fields": [
+          {
+            "name": "enum_type_ref",
+            "type": "U32BE"
+          },
+          {
+            "name": "declared_tag",
+            "type": "U32BE"
+          },
+          {
+            "name": "variant_ordinal",
+            "type": "U32BE"
+          }
+        ],
+        "cardinality_rule": "PATTERN_ENUM_PAYLOAD_COUNT"
+      },
+      {
+        "id": 7,
+        "name": "STRUCT",
+        "min_children": 0,
+        "max_children": 65535,
+        "body_fields": [
+          {
+            "name": "nominal_type_ref",
+            "type": "U32BE"
+          }
+        ],
+        "cardinality_rule": "PATTERN_STRUCT_FIELD_COUNT"
+      }
+    ],
+    "nesting_cap": 64,
+    "decoded_byte_cap": 67108864,
+    "unknown_kind": "REJECT"
+  },
+  "successor_labels": {
+    "NEXT": 1,
+    "TRUE": 2,
+    "FALSE": 3,
+    "CASE": 4,
+    "DEFAULT": 5,
+    "LOOP_BODY": 6,
+    "LOOP_EXIT": 7,
+    "THROW": 8,
+    "CANCEL": 9,
+    "RESUME": 10
+  },
+  "child_rules": {
+    "EXACT": {
+      "formula": "child_count == row.min_children == row.max_children"
+    },
+    "BLOCK_COUNT": {
+      "formula": "child_count in row bounds; order is source semantic order"
+    },
+    "DECLARED_FIELD_COUNT": {
+      "formula": "child_count == immediate type declared field count"
+    },
+    "DECLARED_VARIANT_PAYLOAD_COUNT": {
+      "formula": "child_count == immediate variant declared payload count"
+    },
+    "ARRAY_LENGTH": {
+      "formula": "child_count == immediate type array length"
+    },
+    "DIRECT_ARGUMENT_COUNT": {
+      "formula": "child_count == immediate.argument_count"
+    },
+    "INDIRECT_ARGUMENT_COUNT": {
+      "formula": "child_count == 1 + immediate.argument_count"
+    },
+    "CLOSURE_CAPTURE_COUNT": {
+      "formula": "child_count == immediate.capture_count"
+    },
+    "MATCH_TABLE_COUNT": {
+      "formula": "child_count == 1 + sum(1 + has_guard) + has_default"
+    },
+    "RANGE_KIND_COUNT": {
+      "formula": "RANGE1 has 3 children; ITERABLE2 has 2"
+    },
+    "BREAK_VALUE_COUNT": {
+      "formula": "child_count == immediate.value_child_count"
+    },
+    "RETURN_TYPE_COUNT": {
+      "formula": "UNIT result has 0 children; every other result has 1"
+    },
+    "RUNTIME_ARGUMENT_COUNT": {
+      "formula": "child_count == immediate.argument_count"
+    },
+    "CAPABILITY_ARGUMENT_COUNT": {
+      "formula": "child_count == immediate.argument_count"
+    },
+    "CONTROL_SUCCESSOR_COUNT": {
+      "formula": "child_count == immediate.successor_child_count"
+    }
+  },
+  "result_rules": {
+    "BLOCK_LAST_OR_UNIT": {
+      "type": "last child type or UNIT when empty"
+    },
+    "UNIT": {
+      "type": "UNIT"
+    },
+    "INTEGER_IMMEDIATE": {
+      "type": "immediate type_ref scalar type"
+    },
+    "BOOL": {
+      "type": "BOOL"
+    },
+    "UTF8": {
+      "type": "UTF8"
+    },
+    "OPTIONAL_NONE": {
+      "type": "optional type at immediate type_ref"
+    },
+    "LOCAL_DECLARED": {
+      "type": "declared local type"
+    },
+    "GLOBAL_DECLARED": {
+      "type": "declared global type"
+    },
+    "STRUCT_IMMEDIATE": {
+      "type": "nominal type at immediate type_ref"
+    },
+    "ENUM_IMMEDIATE": {
+      "type": "enum type owning immediate tag"
+    },
+    "OPTIONAL_CHILD": {
+      "type": "optional of child 0 type"
+    },
+    "FIELD_DECLARED": {
+      "type": "declared field type of child 0"
+    },
+    "INDEX_ELEMENT": {
+      "type": "element type of child 0"
+    },
+    "SLICE_SAME": {
+      "type": "same slice type as child 0"
+    },
+    "OPERATOR": {
+      "type": "operator table result"
+    },
+    "CAST_TARGET": {
+      "type": "type at immediate type_ref"
+    },
+    "CALL_CONTRACT": {
+      "type": "normalized target contract result type"
+    },
+    "CLOSURE_CALLABLE": {
+      "type": "callable TypeKey of closure descriptor"
+    },
+    "CONTROL_JOIN": {
+      "type": "exact typed join of non-never branches"
+    },
+    "NEVER": {
+      "type": "NEVER semantic marker"
+    },
+    "TRY_PAYLOAD": {
+      "type": "success payload of child 0"
+    },
+    "AWAIT_PAYLOAD": {
+      "type": "awaited payload of child 0"
+    },
+    "ALLOCATION_HANDLE": {
+      "type": "typed allocation handle from resource contract"
+    },
+    "BORROW_CHILD": {
+      "type": "child 0 type with borrow ownership"
+    },
+    "CHILD_0": {
+      "type": "child 0 type"
+    },
+    "ACTOR_REF": {
+      "type": "ActorRef of target contract"
+    },
+    "TASK_REF": {
+      "type": "TaskRef of target contract"
+    },
+    "TASK_RESULT": {
+      "type": "Task result from child 0 contract"
+    },
+    "DESERIALIZED": {
+      "type": "runtime contract result type"
+    },
+    "TARGET_SET_CALLABLE": {
+      "type": "callable type of target-set node"
+    }
+  },
+  "operand_rules": {
+    "NONE": {
+      "relation": "no children"
+    },
+    "BLOCK_VALUES": {
+      "relation": "every child is independently typed"
+    },
+    "BIND_VALUE": {
+      "relation": "child 0 equals declared destination type"
+    },
+    "GLOBAL_STORE": {
+      "relation": "child 0 equals declared global type"
+    },
+    "STRUCT_FIELDS": {
+      "relation": "children equal declared field types in order"
+    },
+    "ENUM_PAYLOAD": {
+      "relation": "children equal selected variant payload types"
+    },
+    "OPTIONAL_VALUE": {
+      "relation": "child 0 equals optional element type"
+    },
+    "FIELD_BASE": {
+      "relation": "child 0 owns the declared field"
+    },
+    "FIELD_STORE": {
+      "relation": "base then value equal declared field type"
+    },
+    "INDEX_READ": {
+      "relation": "index is I32 or U32; base is array or slice"
+    },
+    "INDEX_WRITE": {
+      "relation": "base, index, value equal element contract"
+    },
+    "SLICE_WINDOW": {
+      "relation": "base slice then start and end I32 or U32"
+    },
+    "ARRAY_ELEMENTS": {
+      "relation": "every child equals declared element type"
+    },
+    "UNARY_OPERATOR": {
+      "relation": "operator table arity and operand type"
+    },
+    "BINARY_OPERATOR": {
+      "relation": "operator table arity and same-type constraints"
+    },
+    "CAST_VALUE": {
+      "relation": "child 0 has a permitted checked conversion"
+    },
+    "DIRECT_CALL_ARGUMENTS": {
+      "relation": "children equal target parameters in order"
+    },
+    "INDIRECT_CALL_ARGUMENTS": {
+      "relation": "child 0 callable then arguments equal every member contract"
+    },
+    "CLOSURE_CAPTURES": {
+      "relation": "children equal descriptor captures in order"
+    },
+    "BOOL_BRANCH": {
+      "relation": "child 0 BOOL; remaining children are typed branches"
+    },
+    "PATTERN_BRANCH": {
+      "relation": "child 0 matches pattern input; branches are typed"
+    },
+    "MATCH_BRANCHES": {
+      "relation": "scrutinee, guards BOOL, then bodies in table order"
+    },
+    "WHILE_LOOP": {
+      "relation": "condition BOOL then UNIT body"
+    },
+    "RANGE_LOOP": {
+      "relation": "children follow immediate loop kind"
+    },
+    "RETURN_VALUE": {
+      "relation": "optional child equals enclosing function result"
+    },
+    "ERROR_VALUE": {
+      "relation": "child 0 equals enclosing throws type"
+    },
+    "TRY_VALUE": {
+      "relation": "child 0 is fallible with enclosing throws contract"
+    },
+    "CLEANUP_BODY": {
+      "relation": "child 0 is UNIT cleanup body"
+    },
+    "AWAIT_VALUE": {
+      "relation": "child 0 is awaitable under async contract"
+    },
+    "SUSPEND_BRANCHES": {
+      "relation": "resume then cancel continuations"
+    },
+    "ALLOCATE_ARGS": {
+      "relation": "size then alignment are U32"
+    },
+    "OWNED_VALUE": {
+      "relation": "child 0 matches release contract and is owned"
+    },
+    "ISLAND_SCOPE": {
+      "relation": "size, body, cleanup in exact order"
+    },
+    "ACTOR_LOCAL": {
+      "relation": "state, config, supervisor match target contract"
+    },
+    "ACTOR_REMOTE": {
+      "relation": "node, state, config, supervisor match target contract"
+    },
+    "ACTOR_SEND": {
+      "relation": "target ActorRef then message type"
+    },
+    "SUPERVISION_ARGS": {
+      "relation": "subject then policy arguments"
+    },
+    "CAPABILITY_ARGS": {
+      "relation": "arguments match retained capability contract"
+    },
+    "SERIALIZE_VALUE": {
+      "relation": "child 0 matches serializer input type"
+    },
+    "DESERIALIZE_BYTES": {
+      "relation": "child 0 is UTF8 or byte slice per contract"
+    },
+    "RUNTIME_ARGS": {
+      "relation": "children match normalized runtime contract"
+    },
+    "BOOL_CONDITION": {
+      "relation": "child 0 is BOOL"
+    },
+    "UNSAFE_BODY": {
+      "relation": "child 0 is UNIT; remote eligibility always rejects"
+    },
+    "CONTROL_SUCCESSORS": {
+      "relation": "children match ordered successor labels"
+    },
+    "TARGET_SET_NONE": {
+      "relation": "no children; target-set key must resolve"
+    }
+  },
+  "ownership_rules": {
+    "EXACT_OWNED": {
+      "formula": "result ownership is OWNED"
+    },
+    "ROW_ALLOWED": {
+      "formula": "encoded ownership is in opcode ownership list"
+    },
+    "LOCAL_DECLARED": {
+      "formula": "result ownership equals local access mode"
+    },
+    "GLOBAL_DECLARED": {
+      "formula": "result ownership equals global access mode"
+    },
+    "CALL_CONTRACT": {
+      "formula": "result ownership equals target contract"
+    },
+    "CONTROL_JOIN": {
+      "formula": "all non-never branches join to one ownership"
+    },
+    "BORROW": {
+      "formula": "result ownership is BORROW"
+    },
+    "CONSUME": {
+      "formula": "input is consumed; result ownership is OWNED or NEVER"
+    },
+    "TARGET_SET": {
+      "formula": "result ownership equals target-set callable contract"
+    }
+  },
+  "validator_rule_registry": {
+    "dispatch": {
+      "key": "category_then_exact_token_bytes",
+      "implementation": "EXHAUSTIVE_COMPILED_SWITCH_V1",
+      "unknown_category": "REJECT_BEFORE_ROOT",
+      "unknown_token": "REJECT_BEFORE_ROOT",
+      "duplicate_token": "REJECT_SCHEMA",
+      "unreferenced_token": "REJECT_SCHEMA",
+      "missing_referenced_token": "REJECT_SCHEMA",
+      "default_accept_case": "FORBIDDEN"
+    },
+    "categories": {
+      "immediate_constraint": [
+        {
+          "token": "ARGUMENT_COUNT_MATCHES_EVERY_MEMBER_CONTRACT",
+          "algorithm_id": 1,
+          "algorithm": "IC_001_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ARGUMENT_COUNT_MATCHES_NORMALIZED_CONTRACT",
+          "algorithm_id": 2,
+          "algorithm": "IC_002_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ARGUMENT_COUNT_MATCHES_TARGET_CONTRACT",
+          "algorithm_id": 3,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_ARGUMENT_COUNT_MATCHES_TARGET_CONTRACT_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ARMS_RETAIN_SOURCE_SEMANTIC_ORDER",
+          "algorithm_id": 4,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_ARMS_RETAIN_SOURCE_SEMANTIC_ORDER_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ARM_COUNT_IS_1_TO_65535",
+          "algorithm_id": 5,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_ARM_COUNT_IS_1_TO_65535_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BIT_WIDTH_EQUALS_TYPE_WIDTH",
+          "algorithm_id": 6,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_BIT_WIDTH_EQUALS_TYPE_WIDTH_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BODY_LABEL_IS_LOOP_BODY",
+          "algorithm_id": 7,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_BODY_LABEL_IS_LOOP_BODY_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CAPTURE_COUNT_MATCHES_DESCRIPTOR",
+          "algorithm_id": 8,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_CAPTURE_COUNT_MATCHES_DESCRIPTOR_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "DEFAULT_IS_LAST",
+          "algorithm_id": 9,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_DEFAULT_IS_LAST_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "DIGEST_REPRODUCES_RETAINED_CAPABILITY_CONTRACT",
+          "algorithm_id": 10,
+          "algorithm": "IC_010_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "DIGEST_REPRODUCES_RETAINED_RESOURCE_CONTRACT",
+          "algorithm_id": 11,
+          "algorithm": "IC_011_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "EXACTLY_ZERO_BYTES",
+          "algorithm_id": 12,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_EXACTLY_ZERO_BYTES_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "EXACT_SYMBOL_KEY_V1",
+          "algorithm_id": 13,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_EXACT_SYMBOL_KEY_V1_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "EXIT_LABEL_IS_LOOP_EXIT",
+          "algorithm_id": 14,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_EXIT_LABEL_IS_LOOP_EXIT_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "FIELD_EXISTS_IN_BASE_TYPE",
+          "algorithm_id": 15,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_FIELD_EXISTS_IN_BASE_TYPE_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "INDEX_IS_IN_SCOPE",
+          "algorithm_id": 16,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_INDEX_IS_IN_SCOPE_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "LABEL_EXISTS",
+          "algorithm_id": 17,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_LABEL_EXISTS_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "LOOP_KIND_RANGE1_OR_ITERABLE2",
+          "algorithm_id": 18,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_LOOP_KIND_RANGE1_OR_ITERABLE2_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "NO_NORMALIZATION",
+          "algorithm_id": 19,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_NO_NORMALIZATION_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "OPERATOR_ID_EXISTS",
+          "algorithm_id": 20,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_OPERATOR_ID_EXISTS_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "PATTERN_REENCODES_BYTE_IDENTICALLY",
+          "algorithm_id": 21,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_PATTERN_REENCODES_BYTE_IDENTICALLY_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "RESERVED_IS_ZERO",
+          "algorithm_id": 22,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_RESERVED_IS_ZERO_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "SIGNEDNESS_DERIVED_ONLY_FROM_TYPE",
+          "algorithm_id": 23,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_SIGNEDNESS_DERIVED_ONLY_FROM_TYPE_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "SIGNED_VALUE_IS_TWOS_COMPLEMENT",
+          "algorithm_id": 24,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_SIGNED_VALUE_IS_TWOS_COMPLEMENT_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "SIGN_PREFIX_BYTE_FORBIDDEN",
+          "algorithm_id": 25,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_SIGN_PREFIX_BYTE_FORBIDDEN_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TAG_AND_ORDINAL_NAME_ONE_VARIANT",
+          "algorithm_id": 26,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_TAG_AND_ORDINAL_NAME_ONE_VARIANT_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TARGET_IS_FUNCTION_OR_GENERATED_HELPER",
+          "algorithm_id": 27,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_TARGET_IS_FUNCTION_OR_GENERATED_HELPER_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TARGET_IS_KIND10",
+          "algorithm_id": 28,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_TARGET_IS_KIND10_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TARGET_IS_KIND2",
+          "algorithm_id": 29,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_TARGET_IS_KIND2_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TARGET_IS_KIND9",
+          "algorithm_id": 30,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_TARGET_IS_KIND9_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TYPE_ARGUMENT_ORDER_IS_DECLARATION_ORDER",
+          "algorithm_id": 31,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_TYPE_ARGUMENT_ORDER_IS_DECLARATION_ORDER_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TYPE_IS_I32_U32_OR_I64",
+          "algorithm_id": 32,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_TYPE_IS_I32_U32_OR_I64_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TYPE_REF_EXISTS",
+          "algorithm_id": 33,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_TYPE_REF_EXISTS_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "UTF8_VALID",
+          "algorithm_id": 34,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_UTF8_VALID_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "VALUE_CHILD_COUNT_IS_0_OR_1",
+          "algorithm_id": 35,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_VALUE_CHILD_COUNT_IS_0_OR_1_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "VALUE_IS_0_OR_1",
+          "algorithm_id": 36,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_VALUE_IS_0_OR_1_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "VALUE_IS_FIXED_WIDTH_BIG_ENDIAN",
+          "algorithm_id": 37,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_VALUE_IS_FIXED_WIDTH_BIG_ENDIAN_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "VALUE_LENGTH_EQUALS_WIDTH_DIV_8",
+          "algorithm_id": 38,
+          "algorithm": "VALIDATE_IMMEDIATE_CONSTRAINT_VALUE_LENGTH_EQUALS_WIDTH_DIV_8_V1",
+          "ordered_inputs": [
+            "layout",
+            "decoded_immediate",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        }
+      ],
+      "compound_constraint": [
+        {
+          "token": "SUCCESSOR_LABEL_EXISTS",
+          "algorithm_id": 1,
+          "algorithm": "VALIDATE_COMPOUND_CONSTRAINT_SUCCESSOR_LABEL_EXISTS_V1",
+          "ordered_inputs": [
+            "compound_record",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        }
+      ],
+      "pattern_cardinality": [
+        {
+          "token": "PATTERN_ENUM_PAYLOAD_COUNT",
+          "algorithm_id": 1,
+          "algorithm": "VALIDATE_PATTERN_CARDINALITY_PATTERN_ENUM_PAYLOAD_COUNT_V1",
+          "ordered_inputs": [
+            "pattern_kind",
+            "pattern_children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "PATTERN_STRUCT_FIELD_COUNT",
+          "algorithm_id": 2,
+          "algorithm": "VALIDATE_PATTERN_CARDINALITY_PATTERN_STRUCT_FIELD_COUNT_V1",
+          "ordered_inputs": [
+            "pattern_kind",
+            "pattern_children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "PATTERN_ZERO_CHILDREN",
+          "algorithm_id": 3,
+          "algorithm": "VALIDATE_PATTERN_CARDINALITY_PATTERN_ZERO_CHILDREN_V1",
+          "ordered_inputs": [
+            "pattern_kind",
+            "pattern_children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        }
+      ],
+      "child_rule": [
+        {
+          "token": "ARRAY_LENGTH",
+          "algorithm_id": 1,
+          "algorithm": "VALIDATE_CHILD_RULE_ARRAY_LENGTH_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BLOCK_COUNT",
+          "algorithm_id": 2,
+          "algorithm": "VALIDATE_CHILD_RULE_BLOCK_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BREAK_VALUE_COUNT",
+          "algorithm_id": 3,
+          "algorithm": "VALIDATE_CHILD_RULE_BREAK_VALUE_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CAPABILITY_ARGUMENT_COUNT",
+          "algorithm_id": 4,
+          "algorithm": "VALIDATE_CHILD_RULE_CAPABILITY_ARGUMENT_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CLOSURE_CAPTURE_COUNT",
+          "algorithm_id": 5,
+          "algorithm": "VALIDATE_CHILD_RULE_CLOSURE_CAPTURE_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CONTROL_SUCCESSOR_COUNT",
+          "algorithm_id": 6,
+          "algorithm": "VALIDATE_CHILD_RULE_CONTROL_SUCCESSOR_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "DECLARED_FIELD_COUNT",
+          "algorithm_id": 7,
+          "algorithm": "VALIDATE_CHILD_RULE_DECLARED_FIELD_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "DECLARED_VARIANT_PAYLOAD_COUNT",
+          "algorithm_id": 8,
+          "algorithm": "VALIDATE_CHILD_RULE_DECLARED_VARIANT_PAYLOAD_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "DIRECT_ARGUMENT_COUNT",
+          "algorithm_id": 9,
+          "algorithm": "VALIDATE_CHILD_RULE_DIRECT_ARGUMENT_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "EXACT",
+          "algorithm_id": 10,
+          "algorithm": "VALIDATE_CHILD_RULE_EXACT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "INDIRECT_ARGUMENT_COUNT",
+          "algorithm_id": 11,
+          "algorithm": "VALIDATE_CHILD_RULE_INDIRECT_ARGUMENT_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "MATCH_TABLE_COUNT",
+          "algorithm_id": 12,
+          "algorithm": "VALIDATE_CHILD_RULE_MATCH_TABLE_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "RANGE_KIND_COUNT",
+          "algorithm_id": 13,
+          "algorithm": "VALIDATE_CHILD_RULE_RANGE_KIND_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "RETURN_TYPE_COUNT",
+          "algorithm_id": 14,
+          "algorithm": "VALIDATE_CHILD_RULE_RETURN_TYPE_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "RUNTIME_ARGUMENT_COUNT",
+          "algorithm_id": 15,
+          "algorithm": "VALIDATE_CHILD_RULE_RUNTIME_ARGUMENT_COUNT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        }
+      ],
+      "operand_rule": [
+        {
+          "token": "ACTOR_LOCAL",
+          "algorithm_id": 1,
+          "algorithm": "VALIDATE_OPERAND_RULE_ACTOR_LOCAL_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ACTOR_REMOTE",
+          "algorithm_id": 2,
+          "algorithm": "VALIDATE_OPERAND_RULE_ACTOR_REMOTE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ACTOR_SEND",
+          "algorithm_id": 3,
+          "algorithm": "VALIDATE_OPERAND_RULE_ACTOR_SEND_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ALLOCATE_ARGS",
+          "algorithm_id": 4,
+          "algorithm": "VALIDATE_OPERAND_RULE_ALLOCATE_ARGS_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ARRAY_ELEMENTS",
+          "algorithm_id": 5,
+          "algorithm": "VALIDATE_OPERAND_RULE_ARRAY_ELEMENTS_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "AWAIT_VALUE",
+          "algorithm_id": 6,
+          "algorithm": "VALIDATE_OPERAND_RULE_AWAIT_VALUE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BINARY_OPERATOR",
+          "algorithm_id": 7,
+          "algorithm": "VALIDATE_OPERAND_RULE_BINARY_OPERATOR_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BIND_VALUE",
+          "algorithm_id": 8,
+          "algorithm": "VALIDATE_OPERAND_RULE_BIND_VALUE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BLOCK_VALUES",
+          "algorithm_id": 9,
+          "algorithm": "VALIDATE_OPERAND_RULE_BLOCK_VALUES_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BOOL_BRANCH",
+          "algorithm_id": 10,
+          "algorithm": "VALIDATE_OPERAND_RULE_BOOL_BRANCH_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BOOL_CONDITION",
+          "algorithm_id": 11,
+          "algorithm": "VALIDATE_OPERAND_RULE_BOOL_CONDITION_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CAPABILITY_ARGS",
+          "algorithm_id": 12,
+          "algorithm": "VALIDATE_OPERAND_RULE_CAPABILITY_ARGS_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CAST_VALUE",
+          "algorithm_id": 13,
+          "algorithm": "VALIDATE_OPERAND_RULE_CAST_VALUE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CLEANUP_BODY",
+          "algorithm_id": 14,
+          "algorithm": "VALIDATE_OPERAND_RULE_CLEANUP_BODY_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CLOSURE_CAPTURES",
+          "algorithm_id": 15,
+          "algorithm": "VALIDATE_OPERAND_RULE_CLOSURE_CAPTURES_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CONTROL_SUCCESSORS",
+          "algorithm_id": 16,
+          "algorithm": "VALIDATE_OPERAND_RULE_CONTROL_SUCCESSORS_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "DESERIALIZE_BYTES",
+          "algorithm_id": 17,
+          "algorithm": "VALIDATE_OPERAND_RULE_DESERIALIZE_BYTES_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "DIRECT_CALL_ARGUMENTS",
+          "algorithm_id": 18,
+          "algorithm": "VALIDATE_OPERAND_RULE_DIRECT_CALL_ARGUMENTS_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ENUM_PAYLOAD",
+          "algorithm_id": 19,
+          "algorithm": "VALIDATE_OPERAND_RULE_ENUM_PAYLOAD_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ERROR_VALUE",
+          "algorithm_id": 20,
+          "algorithm": "VALIDATE_OPERAND_RULE_ERROR_VALUE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "FIELD_BASE",
+          "algorithm_id": 21,
+          "algorithm": "VALIDATE_OPERAND_RULE_FIELD_BASE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "FIELD_STORE",
+          "algorithm_id": 22,
+          "algorithm": "VALIDATE_OPERAND_RULE_FIELD_STORE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "GLOBAL_STORE",
+          "algorithm_id": 23,
+          "algorithm": "VALIDATE_OPERAND_RULE_GLOBAL_STORE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "INDEX_READ",
+          "algorithm_id": 24,
+          "algorithm": "VALIDATE_OPERAND_RULE_INDEX_READ_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "INDEX_WRITE",
+          "algorithm_id": 25,
+          "algorithm": "VALIDATE_OPERAND_RULE_INDEX_WRITE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "INDIRECT_CALL_ARGUMENTS",
+          "algorithm_id": 26,
+          "algorithm": "VALIDATE_OPERAND_RULE_INDIRECT_CALL_ARGUMENTS_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ISLAND_SCOPE",
+          "algorithm_id": 27,
+          "algorithm": "VALIDATE_OPERAND_RULE_ISLAND_SCOPE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "MATCH_BRANCHES",
+          "algorithm_id": 28,
+          "algorithm": "VALIDATE_OPERAND_RULE_MATCH_BRANCHES_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "NONE",
+          "algorithm_id": 29,
+          "algorithm": "VALIDATE_OPERAND_RULE_NONE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "OPTIONAL_VALUE",
+          "algorithm_id": 30,
+          "algorithm": "VALIDATE_OPERAND_RULE_OPTIONAL_VALUE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "OWNED_VALUE",
+          "algorithm_id": 31,
+          "algorithm": "VALIDATE_OPERAND_RULE_OWNED_VALUE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "PATTERN_BRANCH",
+          "algorithm_id": 32,
+          "algorithm": "VALIDATE_OPERAND_RULE_PATTERN_BRANCH_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "RANGE_LOOP",
+          "algorithm_id": 33,
+          "algorithm": "VALIDATE_OPERAND_RULE_RANGE_LOOP_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "RETURN_VALUE",
+          "algorithm_id": 34,
+          "algorithm": "VALIDATE_OPERAND_RULE_RETURN_VALUE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "RUNTIME_ARGS",
+          "algorithm_id": 35,
+          "algorithm": "VALIDATE_OPERAND_RULE_RUNTIME_ARGS_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "SERIALIZE_VALUE",
+          "algorithm_id": 36,
+          "algorithm": "VALIDATE_OPERAND_RULE_SERIALIZE_VALUE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "SLICE_WINDOW",
+          "algorithm_id": 37,
+          "algorithm": "VALIDATE_OPERAND_RULE_SLICE_WINDOW_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "STRUCT_FIELDS",
+          "algorithm_id": 38,
+          "algorithm": "VALIDATE_OPERAND_RULE_STRUCT_FIELDS_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "SUPERVISION_ARGS",
+          "algorithm_id": 39,
+          "algorithm": "VALIDATE_OPERAND_RULE_SUPERVISION_ARGS_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "SUSPEND_BRANCHES",
+          "algorithm_id": 40,
+          "algorithm": "VALIDATE_OPERAND_RULE_SUSPEND_BRANCHES_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TARGET_SET_NONE",
+          "algorithm_id": 41,
+          "algorithm": "VALIDATE_OPERAND_RULE_TARGET_SET_NONE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TRY_VALUE",
+          "algorithm_id": 42,
+          "algorithm": "VALIDATE_OPERAND_RULE_TRY_VALUE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "UNARY_OPERATOR",
+          "algorithm_id": 43,
+          "algorithm": "VALIDATE_OPERAND_RULE_UNARY_OPERATOR_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "UNSAFE_BODY",
+          "algorithm_id": 44,
+          "algorithm": "VALIDATE_OPERAND_RULE_UNSAFE_BODY_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "WHILE_LOOP",
+          "algorithm_id": 45,
+          "algorithm": "VALIDATE_OPERAND_RULE_WHILE_LOOP_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        }
+      ],
+      "result_rule": [
+        {
+          "token": "ACTOR_REF",
+          "algorithm_id": 1,
+          "algorithm": "VALIDATE_RESULT_RULE_ACTOR_REF_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ALLOCATION_HANDLE",
+          "algorithm_id": 2,
+          "algorithm": "VALIDATE_RESULT_RULE_ALLOCATION_HANDLE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "AWAIT_PAYLOAD",
+          "algorithm_id": 3,
+          "algorithm": "VALIDATE_RESULT_RULE_AWAIT_PAYLOAD_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BLOCK_LAST_OR_UNIT",
+          "algorithm_id": 4,
+          "algorithm": "VALIDATE_RESULT_RULE_BLOCK_LAST_OR_UNIT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BOOL",
+          "algorithm_id": 5,
+          "algorithm": "VALIDATE_RESULT_RULE_BOOL_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "BORROW_CHILD",
+          "algorithm_id": 6,
+          "algorithm": "VALIDATE_RESULT_RULE_BORROW_CHILD_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CALL_CONTRACT",
+          "algorithm_id": 7,
+          "algorithm": "VALIDATE_RESULT_RULE_CALL_CONTRACT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CAST_TARGET",
+          "algorithm_id": 8,
+          "algorithm": "VALIDATE_RESULT_RULE_CAST_TARGET_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CHILD_0",
+          "algorithm_id": 9,
+          "algorithm": "VALIDATE_RESULT_RULE_CHILD_0_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CLOSURE_CALLABLE",
+          "algorithm_id": 10,
+          "algorithm": "VALIDATE_RESULT_RULE_CLOSURE_CALLABLE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CONTROL_JOIN",
+          "algorithm_id": 11,
+          "algorithm": "VALIDATE_RESULT_RULE_CONTROL_JOIN_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "DESERIALIZED",
+          "algorithm_id": 12,
+          "algorithm": "VALIDATE_RESULT_RULE_DESERIALIZED_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ENUM_IMMEDIATE",
+          "algorithm_id": 13,
+          "algorithm": "VALIDATE_RESULT_RULE_ENUM_IMMEDIATE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "FIELD_DECLARED",
+          "algorithm_id": 14,
+          "algorithm": "VALIDATE_RESULT_RULE_FIELD_DECLARED_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "GLOBAL_DECLARED",
+          "algorithm_id": 15,
+          "algorithm": "VALIDATE_RESULT_RULE_GLOBAL_DECLARED_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "INDEX_ELEMENT",
+          "algorithm_id": 16,
+          "algorithm": "VALIDATE_RESULT_RULE_INDEX_ELEMENT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "INTEGER_IMMEDIATE",
+          "algorithm_id": 17,
+          "algorithm": "VALIDATE_RESULT_RULE_INTEGER_IMMEDIATE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "LOCAL_DECLARED",
+          "algorithm_id": 18,
+          "algorithm": "VALIDATE_RESULT_RULE_LOCAL_DECLARED_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "NEVER",
+          "algorithm_id": 19,
+          "algorithm": "VALIDATE_RESULT_RULE_NEVER_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "OPERATOR",
+          "algorithm_id": 20,
+          "algorithm": "VALIDATE_RESULT_RULE_OPERATOR_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "OPTIONAL_CHILD",
+          "algorithm_id": 21,
+          "algorithm": "VALIDATE_RESULT_RULE_OPTIONAL_CHILD_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "OPTIONAL_NONE",
+          "algorithm_id": 22,
+          "algorithm": "VALIDATE_RESULT_RULE_OPTIONAL_NONE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "SLICE_SAME",
+          "algorithm_id": 23,
+          "algorithm": "VALIDATE_RESULT_RULE_SLICE_SAME_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "STRUCT_IMMEDIATE",
+          "algorithm_id": 24,
+          "algorithm": "VALIDATE_RESULT_RULE_STRUCT_IMMEDIATE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TARGET_SET_CALLABLE",
+          "algorithm_id": 25,
+          "algorithm": "VALIDATE_RESULT_RULE_TARGET_SET_CALLABLE_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TASK_REF",
+          "algorithm_id": 26,
+          "algorithm": "VALIDATE_RESULT_RULE_TASK_REF_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TASK_RESULT",
+          "algorithm_id": 27,
+          "algorithm": "VALIDATE_RESULT_RULE_TASK_RESULT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TRY_PAYLOAD",
+          "algorithm_id": 28,
+          "algorithm": "VALIDATE_RESULT_RULE_TRY_PAYLOAD_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "UNIT",
+          "algorithm_id": 29,
+          "algorithm": "VALIDATE_RESULT_RULE_UNIT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "UTF8",
+          "algorithm_id": 30,
+          "algorithm": "VALIDATE_RESULT_RULE_UTF8_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        }
+      ],
+      "ownership_rule": [
+        {
+          "token": "BORROW",
+          "algorithm_id": 1,
+          "algorithm": "VALIDATE_OWNERSHIP_RULE_BORROW_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CALL_CONTRACT",
+          "algorithm_id": 2,
+          "algorithm": "VALIDATE_OWNERSHIP_RULE_CALL_CONTRACT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CONSUME",
+          "algorithm_id": 3,
+          "algorithm": "VALIDATE_OWNERSHIP_RULE_CONSUME_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "CONTROL_JOIN",
+          "algorithm_id": 4,
+          "algorithm": "VALIDATE_OWNERSHIP_RULE_CONTROL_JOIN_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "EXACT_OWNED",
+          "algorithm_id": 5,
+          "algorithm": "VALIDATE_OWNERSHIP_RULE_EXACT_OWNED_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "GLOBAL_DECLARED",
+          "algorithm_id": 6,
+          "algorithm": "VALIDATE_OWNERSHIP_RULE_GLOBAL_DECLARED_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "LOCAL_DECLARED",
+          "algorithm_id": 7,
+          "algorithm": "VALIDATE_OWNERSHIP_RULE_LOCAL_DECLARED_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "ROW_ALLOWED",
+          "algorithm_id": 8,
+          "algorithm": "VALIDATE_OWNERSHIP_RULE_ROW_ALLOWED_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "TARGET_SET",
+          "algorithm_id": 9,
+          "algorithm": "VALIDATE_OWNERSHIP_RULE_TARGET_SET_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "decoded_immediate",
+            "children",
+            "enclosing_contract",
+            "semantic_environment"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        }
+      ],
+      "effect_rule": [
+        {
+          "token": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+          "algorithm_id": 1,
+          "algorithm": "VALIDATE_EFFECT_RULE_EXACT_FLOOR_CHILD_CONTRACT_UNION_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "children",
+            "bound_function_contracts",
+            "bound_runtime_contracts"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        }
+      ],
+      "remote_disposition": [
+        {
+          "token": "allow",
+          "algorithm_id": 1,
+          "algorithm": "VALIDATE_REMOTE_DISPOSITION_ALLOW_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "bound_contracts",
+            "closed_target_sets"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "contract-required",
+          "algorithm_id": 2,
+          "algorithm": "VALIDATE_REMOTE_DISPOSITION_CONTRACT_REQUIRED_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "bound_contracts",
+            "closed_target_sets"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        },
+        {
+          "token": "reject",
+          "algorithm_id": 3,
+          "algorithm": "VALIDATE_REMOTE_DISPOSITION_REJECT_V1",
+          "ordered_inputs": [
+            "opcode_row",
+            "bound_contracts",
+            "closed_target_sets"
+          ],
+          "success": "CONTINUE",
+          "failure": "REJECT_BEFORE_ROOT"
+        }
+      ]
+    }
+  },
+  "opcodes": [
+    {
+      "code": 1,
+      "name": "BLOCK",
+      "immediate": "NONE",
+      "immediate_id": 0,
+      "min_children": 0,
+      "max_children": 65535,
+      "child_rule": "BLOCK_COUNT",
+      "result_rule": "BLOCK_LAST_OR_UNIT",
+      "operand_rule": "BLOCK_VALUES",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "CONTROL_JOIN",
+      "remote": "allow"
+    },
+    {
+      "code": 2,
+      "name": "UNIT",
+      "immediate": "NONE",
+      "immediate_id": 0,
+      "min_children": 0,
+      "max_children": 0,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "NONE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 3,
+      "name": "CONST_INT",
+      "immediate": "INTEGER",
+      "immediate_id": 1,
+      "min_children": 0,
+      "max_children": 0,
+      "child_rule": "EXACT",
+      "result_rule": "INTEGER_IMMEDIATE",
+      "operand_rule": "NONE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 4,
+      "name": "RESERVED_SCALAR_NONCLAIM",
+      "immediate": "NONE",
+      "immediate_id": 0,
+      "min_children": 0,
+      "max_children": 0,
+      "child_rule": "EXACT",
+      "result_rule": "NEVER",
+      "operand_rule": "NONE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "reject"
+    },
+    {
+      "code": 5,
+      "name": "CONST_BOOL",
+      "immediate": "BOOLEAN",
+      "immediate_id": 2,
+      "min_children": 0,
+      "max_children": 0,
+      "child_rule": "EXACT",
+      "result_rule": "BOOL",
+      "operand_rule": "NONE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 6,
+      "name": "CONST_UTF8",
+      "immediate": "UTF8",
+      "immediate_id": 3,
+      "min_children": 0,
+      "max_children": 0,
+      "child_rule": "EXACT",
+      "result_rule": "UTF8",
+      "operand_rule": "NONE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 7,
+      "name": "CONST_NONE",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 0,
+      "max_children": 0,
+      "child_rule": "EXACT",
+      "result_rule": "OPTIONAL_NONE",
+      "operand_rule": "NONE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 8,
+      "name": "LOCAL_READ",
+      "immediate": "LOCAL_INDEX",
+      "immediate_id": 4,
+      "min_children": 0,
+      "max_children": 0,
+      "child_rule": "EXACT",
+      "result_rule": "LOCAL_DECLARED",
+      "operand_rule": "NONE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "LOCAL_DECLARED",
+      "remote": "allow"
+    },
+    {
+      "code": 9,
+      "name": "LOCAL_BIND",
+      "immediate": "LOCAL_INDEX",
+      "immediate_id": 4,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "BIND_VALUE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "INOUT",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 10,
+      "name": "LOCAL_WRITE",
+      "immediate": "LOCAL_INDEX",
+      "immediate_id": 4,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "BIND_VALUE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "INOUT",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 11,
+      "name": "GLOBAL_READ",
+      "immediate": "SYMBOL_KEY",
+      "immediate_id": 5,
+      "min_children": 0,
+      "max_children": 0,
+      "child_rule": "EXACT",
+      "result_rule": "GLOBAL_DECLARED",
+      "operand_rule": "NONE",
+      "effect_floor": 1024,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW"
+      ],
+      "ownership_rule": "GLOBAL_DECLARED",
+      "remote": "allow"
+    },
+    {
+      "code": 12,
+      "name": "GLOBAL_WRITE",
+      "immediate": "SYMBOL_KEY",
+      "immediate_id": 5,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "GLOBAL_STORE",
+      "effect_floor": 1024,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "INOUT",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 13,
+      "name": "STRUCT_INIT",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 0,
+      "max_children": 65535,
+      "child_rule": "DECLARED_FIELD_COUNT",
+      "result_rule": "STRUCT_IMMEDIATE",
+      "operand_rule": "STRUCT_FIELDS",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 14,
+      "name": "ENUM_INIT",
+      "immediate": "ENUM_TAG",
+      "immediate_id": 8,
+      "min_children": 0,
+      "max_children": 65535,
+      "child_rule": "DECLARED_VARIANT_PAYLOAD_COUNT",
+      "result_rule": "ENUM_IMMEDIATE",
+      "operand_rule": "ENUM_PAYLOAD",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 15,
+      "name": "OPTIONAL_SOME",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "OPTIONAL_CHILD",
+      "operand_rule": "OPTIONAL_VALUE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 16,
+      "name": "FIELD_READ",
+      "immediate": "FIELD_ORDINAL",
+      "immediate_id": 7,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "FIELD_DECLARED",
+      "operand_rule": "FIELD_BASE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "ROW_ALLOWED",
+      "remote": "allow"
+    },
+    {
+      "code": 17,
+      "name": "FIELD_WRITE",
+      "immediate": "FIELD_ORDINAL",
+      "immediate_id": 7,
+      "min_children": 2,
+      "max_children": 2,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "FIELD_STORE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "INOUT",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 18,
+      "name": "INDEX_READ",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 2,
+      "max_children": 2,
+      "child_rule": "EXACT",
+      "result_rule": "INDEX_ELEMENT",
+      "operand_rule": "INDEX_READ",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "ROW_ALLOWED",
+      "remote": "allow"
+    },
+    {
+      "code": 19,
+      "name": "INDEX_WRITE",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 3,
+      "max_children": 3,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "INDEX_WRITE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "INOUT",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 20,
+      "name": "SLICE_WINDOW",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 3,
+      "max_children": 3,
+      "child_rule": "EXACT",
+      "result_rule": "SLICE_SAME",
+      "operand_rule": "SLICE_WINDOW",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "BORROW"
+      ],
+      "ownership_rule": "BORROW",
+      "remote": "allow"
+    },
+    {
+      "code": 21,
+      "name": "ARRAY_INIT",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 0,
+      "max_children": 65535,
+      "child_rule": "ARRAY_LENGTH",
+      "result_rule": "STRUCT_IMMEDIATE",
+      "operand_rule": "ARRAY_ELEMENTS",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 22,
+      "name": "UNARY",
+      "immediate": "OPERATOR",
+      "immediate_id": 9,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "OPERATOR",
+      "operand_rule": "UNARY_OPERATOR",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 23,
+      "name": "BINARY",
+      "immediate": "OPERATOR",
+      "immediate_id": 9,
+      "min_children": 2,
+      "max_children": 2,
+      "child_rule": "EXACT",
+      "result_rule": "OPERATOR",
+      "operand_rule": "BINARY_OPERATOR",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 24,
+      "name": "CAST_CHECKED",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "CAST_TARGET",
+      "operand_rule": "CAST_VALUE",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "ROW_ALLOWED",
+      "remote": "allow"
+    },
+    {
+      "code": 25,
+      "name": "CALL_DIRECT",
+      "immediate": "DIRECT_TARGET_KEY",
+      "immediate_id": 10,
+      "min_children": 0,
+      "max_children": 65535,
+      "child_rule": "DIRECT_ARGUMENT_COUNT",
+      "result_rule": "CALL_CONTRACT",
+      "operand_rule": "DIRECT_CALL_ARGUMENTS",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "INOUT",
+        "CONSUME"
+      ],
+      "ownership_rule": "CALL_CONTRACT",
+      "remote": "allow"
+    },
+    {
+      "code": 26,
+      "name": "CALL_INDIRECT_CLOSED",
+      "immediate": "TARGET_SET_KEY",
+      "immediate_id": 11,
+      "min_children": 1,
+      "max_children": 65535,
+      "child_rule": "INDIRECT_ARGUMENT_COUNT",
+      "result_rule": "CALL_CONTRACT",
+      "operand_rule": "INDIRECT_CALL_ARGUMENTS",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "INOUT",
+        "CONSUME"
+      ],
+      "ownership_rule": "TARGET_SET",
+      "remote": "allow"
+    },
+    {
+      "code": 27,
+      "name": "CLOSURE_INIT",
+      "immediate": "CLOSURE_KEY",
+      "immediate_id": 12,
+      "min_children": 0,
+      "max_children": 65535,
+      "child_rule": "CLOSURE_CAPTURE_COUNT",
+      "result_rule": "CLOSURE_CALLABLE",
+      "operand_rule": "CLOSURE_CAPTURES",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 28,
+      "name": "IF",
+      "immediate": "CONTROL_LABEL",
+      "immediate_id": 13,
+      "min_children": 3,
+      "max_children": 3,
+      "child_rule": "EXACT",
+      "result_rule": "CONTROL_JOIN",
+      "operand_rule": "BOOL_BRANCH",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "CONTROL_JOIN",
+      "remote": "allow"
+    },
+    {
+      "code": 29,
+      "name": "IF_LET",
+      "immediate": "PATTERN",
+      "immediate_id": 17,
+      "min_children": 3,
+      "max_children": 3,
+      "child_rule": "EXACT",
+      "result_rule": "CONTROL_JOIN",
+      "operand_rule": "PATTERN_BRANCH",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "CONTROL_JOIN",
+      "remote": "allow"
+    },
+    {
+      "code": 30,
+      "name": "MATCH",
+      "immediate": "MATCH_TABLE",
+      "immediate_id": 18,
+      "min_children": 2,
+      "max_children": 65535,
+      "child_rule": "MATCH_TABLE_COUNT",
+      "result_rule": "CONTROL_JOIN",
+      "operand_rule": "MATCH_BRANCHES",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "CONTROL_JOIN",
+      "remote": "allow"
+    },
+    {
+      "code": 31,
+      "name": "LOOP_WHILE",
+      "immediate": "CONTROL_LABEL",
+      "immediate_id": 13,
+      "min_children": 2,
+      "max_children": 2,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "WHILE_LOOP",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 32,
+      "name": "LOOP_RANGE",
+      "immediate": "RANGE_LOOP",
+      "immediate_id": 19,
+      "min_children": 2,
+      "max_children": 3,
+      "child_rule": "RANGE_KIND_COUNT",
+      "result_rule": "UNIT",
+      "operand_rule": "RANGE_LOOP",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 33,
+      "name": "BREAK",
+      "immediate": "CONTROL_LABEL",
+      "immediate_id": 13,
+      "min_children": 0,
+      "max_children": 1,
+      "child_rule": "BREAK_VALUE_COUNT",
+      "result_rule": "NEVER",
+      "operand_rule": "RETURN_VALUE",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "CONSUME"
+      ],
+      "ownership_rule": "CONSUME",
+      "remote": "allow"
+    },
+    {
+      "code": 34,
+      "name": "CONTINUE",
+      "immediate": "CONTROL_LABEL",
+      "immediate_id": 13,
+      "min_children": 0,
+      "max_children": 0,
+      "child_rule": "EXACT",
+      "result_rule": "NEVER",
+      "operand_rule": "NONE",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 35,
+      "name": "RETURN",
+      "immediate": "NONE",
+      "immediate_id": 0,
+      "min_children": 0,
+      "max_children": 1,
+      "child_rule": "RETURN_TYPE_COUNT",
+      "result_rule": "NEVER",
+      "operand_rule": "RETURN_VALUE",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "CONSUME",
+      "remote": "allow"
+    },
+    {
+      "code": 36,
+      "name": "THROW",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "NEVER",
+      "operand_rule": "ERROR_VALUE",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "CONSUME"
+      ],
+      "ownership_rule": "CONSUME",
+      "remote": "allow"
+    },
+    {
+      "code": 37,
+      "name": "TRY_PROPAGATE",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "TRY_PAYLOAD",
+      "operand_rule": "TRY_VALUE",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "ROW_ALLOWED",
+      "remote": "allow"
+    },
+    {
+      "code": 38,
+      "name": "CATCH",
+      "immediate": "MATCH_TABLE",
+      "immediate_id": 18,
+      "min_children": 2,
+      "max_children": 65535,
+      "child_rule": "MATCH_TABLE_COUNT",
+      "result_rule": "CONTROL_JOIN",
+      "operand_rule": "MATCH_BRANCHES",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "CONTROL_JOIN",
+      "remote": "allow"
+    },
+    {
+      "code": 39,
+      "name": "DEFER",
+      "immediate": "CONTROL_LABEL",
+      "immediate_id": 13,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "CLEANUP_BODY",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "INOUT",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 40,
+      "name": "AWAIT",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "AWAIT_PAYLOAD",
+      "operand_rule": "AWAIT_VALUE",
+      "effect_floor": 65,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "ROW_ALLOWED",
+      "remote": "allow"
+    },
+    {
+      "code": 41,
+      "name": "ASYNC_SUSPEND",
+      "immediate": "CONTROL_LABEL",
+      "immediate_id": 13,
+      "min_children": 2,
+      "max_children": 2,
+      "child_rule": "EXACT",
+      "result_rule": "NEVER",
+      "operand_rule": "SUSPEND_BRANCHES",
+      "effect_floor": 65,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 42,
+      "name": "ALLOCATE",
+      "immediate": "RESOURCE_LIMIT_KEY",
+      "immediate_id": 16,
+      "min_children": 2,
+      "max_children": 2,
+      "child_rule": "EXACT",
+      "result_rule": "ALLOCATION_HANDLE",
+      "operand_rule": "ALLOCATE_ARGS",
+      "effect_floor": 2,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 43,
+      "name": "RELEASE",
+      "immediate": "RUNTIME_CONTRACT_KEY",
+      "immediate_id": 14,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "OWNED_VALUE",
+      "effect_floor": 1024,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 44,
+      "name": "BORROW",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "BORROW_CHILD",
+      "operand_rule": "OWNED_VALUE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "BORROW"
+      ],
+      "ownership_rule": "BORROW",
+      "remote": "allow"
+    },
+    {
+      "code": 45,
+      "name": "COPY_ACTION",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "CHILD_0",
+      "operand_rule": "OWNED_VALUE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 46,
+      "name": "MOVE_ACTION",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "CHILD_0",
+      "operand_rule": "OWNED_VALUE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "CONSUME"
+      ],
+      "ownership_rule": "CONSUME",
+      "remote": "allow"
+    },
+    {
+      "code": 47,
+      "name": "ISLAND_SCOPE",
+      "immediate": "RESOURCE_LIMIT_KEY",
+      "immediate_id": 16,
+      "min_children": 3,
+      "max_children": 3,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "ISLAND_SCOPE",
+      "effect_floor": 256,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 48,
+      "name": "ACTOR_SPAWN_LOCAL",
+      "immediate": "DIRECT_TARGET_KEY",
+      "immediate_id": 10,
+      "min_children": 3,
+      "max_children": 3,
+      "child_rule": "EXACT",
+      "result_rule": "ACTOR_REF",
+      "operand_rule": "ACTOR_LOCAL",
+      "effect_floor": 1,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 49,
+      "name": "ACTOR_SPAWN_REMOTE",
+      "immediate": "DIRECT_TARGET_KEY",
+      "immediate_id": 10,
+      "min_children": 4,
+      "max_children": 4,
+      "child_rule": "EXACT",
+      "result_rule": "ACTOR_REF",
+      "operand_rule": "ACTOR_REMOTE",
+      "effect_floor": 1,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 50,
+      "name": "ACTOR_SEND",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 2,
+      "max_children": 2,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "ACTOR_SEND",
+      "effect_floor": 1,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 51,
+      "name": "TASK_SPAWN",
+      "immediate": "DIRECT_TARGET_KEY",
+      "immediate_id": 10,
+      "min_children": 0,
+      "max_children": 65535,
+      "child_rule": "DIRECT_ARGUMENT_COUNT",
+      "result_rule": "TASK_REF",
+      "operand_rule": "DIRECT_CALL_ARGUMENTS",
+      "effect_floor": 1,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 52,
+      "name": "TASK_AWAIT",
+      "immediate": "TYPE_REF",
+      "immediate_id": 6,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "TASK_RESULT",
+      "operand_rule": "AWAIT_VALUE",
+      "effect_floor": 65,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "CONSUME"
+      ],
+      "ownership_rule": "ROW_ALLOWED",
+      "remote": "allow"
+    },
+    {
+      "code": 53,
+      "name": "SUPERVISION",
+      "immediate": "RUNTIME_CONTRACT_KEY",
+      "immediate_id": 14,
+      "min_children": 1,
+      "max_children": 65535,
+      "child_rule": "RUNTIME_ARGUMENT_COUNT",
+      "result_rule": "UNIT",
+      "operand_rule": "SUPERVISION_ARGS",
+      "effect_floor": 1,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 54,
+      "name": "CAPABILITY_CHECK",
+      "immediate": "CAPABILITY_KEY",
+      "immediate_id": 15,
+      "min_children": 0,
+      "max_children": 65535,
+      "child_rule": "CAPABILITY_ARGUMENT_COUNT",
+      "result_rule": "UNIT",
+      "operand_rule": "CAPABILITY_ARGS",
+      "effect_floor": 8,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 55,
+      "name": "SERIALIZE",
+      "immediate": "RUNTIME_CONTRACT_KEY",
+      "immediate_id": 14,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "UTF8",
+      "operand_rule": "SERIALIZE_VALUE",
+      "effect_floor": 8192,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 56,
+      "name": "DESERIALIZE",
+      "immediate": "RUNTIME_CONTRACT_KEY",
+      "immediate_id": 14,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "DESERIALIZED",
+      "operand_rule": "DESERIALIZE_BYTES",
+      "effect_floor": 8192,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "CALL_CONTRACT",
+      "remote": "allow"
+    },
+    {
+      "code": 57,
+      "name": "RUNTIME_CONTRACT_CALL",
+      "immediate": "RUNTIME_CONTRACT_KEY",
+      "immediate_id": 14,
+      "min_children": 0,
+      "max_children": 65535,
+      "child_rule": "RUNTIME_ARGUMENT_COUNT",
+      "result_rule": "CALL_CONTRACT",
+      "operand_rule": "RUNTIME_ARGS",
+      "effect_floor": 8192,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "INOUT",
+        "CONSUME"
+      ],
+      "ownership_rule": "CALL_CONTRACT",
+      "remote": "allow"
+    },
+    {
+      "code": 58,
+      "name": "ASSERT_EXPECT",
+      "immediate": "UTF8",
+      "immediate_id": 3,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "BOOL_CONDITION",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 59,
+      "name": "UNSAFE_SCOPE",
+      "immediate": "NONE",
+      "immediate_id": 0,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "UNSAFE_BODY",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "reject"
+    },
+    {
+      "code": 60,
+      "name": "FFI_CONTRACT_CALL",
+      "immediate": "RUNTIME_CONTRACT_KEY",
+      "immediate_id": 14,
+      "min_children": 0,
+      "max_children": 65535,
+      "child_rule": "RUNTIME_ARGUMENT_COUNT",
+      "result_rule": "CALL_CONTRACT",
+      "operand_rule": "RUNTIME_ARGS",
+      "effect_floor": 8704,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW",
+        "INOUT",
+        "CONSUME"
+      ],
+      "ownership_rule": "CALL_CONTRACT",
+      "remote": "contract-required"
+    },
+    {
+      "code": 61,
+      "name": "PRINT",
+      "immediate": "CAPABILITY_KEY",
+      "immediate_id": 15,
+      "min_children": 1,
+      "max_children": 1,
+      "child_rule": "EXACT",
+      "result_rule": "UNIT",
+      "operand_rule": "CAPABILITY_ARGS",
+      "effect_floor": 136,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "contract-required"
+    },
+    {
+      "code": 62,
+      "name": "CONTROL_BOUNDARY",
+      "immediate": "CONTROL_LABEL",
+      "immediate_id": 13,
+      "min_children": 0,
+      "max_children": 65535,
+      "child_rule": "CONTROL_SUCCESSOR_COUNT",
+      "result_rule": "CONTROL_JOIN",
+      "operand_rule": "CONTROL_SUCCESSORS",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED"
+      ],
+      "ownership_rule": "CONTROL_JOIN",
+      "remote": "allow"
+    },
+    {
+      "code": 63,
+      "name": "CLEANUP_ACTION",
+      "immediate": "RUNTIME_CONTRACT_KEY",
+      "immediate_id": 14,
+      "min_children": 1,
+      "max_children": 65535,
+      "child_rule": "RUNTIME_ARGUMENT_COUNT",
+      "result_rule": "UNIT",
+      "operand_rule": "OWNED_VALUE",
+      "effect_floor": 64,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "CONSUME"
+      ],
+      "ownership_rule": "EXACT_OWNED",
+      "remote": "allow"
+    },
+    {
+      "code": 64,
+      "name": "TARGET_SET_REF",
+      "immediate": "TARGET_SET_KEY",
+      "immediate_id": 11,
+      "min_children": 0,
+      "max_children": 0,
+      "child_rule": "EXACT",
+      "result_rule": "TARGET_SET_CALLABLE",
+      "operand_rule": "TARGET_SET_NONE",
+      "effect_floor": 0,
+      "effect_rule": "EXACT_FLOOR_CHILD_CONTRACT_UNION",
+      "ownership": [
+        "OWNED",
+        "BORROW"
+      ],
+      "ownership_rule": "TARGET_SET",
+      "remote": "allow"
+    }
+  ],
+  "immediate_golden_vectors": [
+    {
+      "code": 1,
+      "immediate_id": 0,
+      "immediate_hex": "",
+      "child_count": 0,
+      "result_rule": "BLOCK_LAST_OR_UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 2,
+      "immediate_id": 0,
+      "immediate_hex": "",
+      "child_count": 0,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 3,
+      "immediate_id": 1,
+      "immediate_hex": "000000000020000400000000",
+      "child_count": 0,
+      "result_rule": "INTEGER_IMMEDIATE",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 4,
+      "immediate_id": 0,
+      "immediate_hex": "",
+      "child_count": 0,
+      "result_rule": "NEVER",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 5,
+      "immediate_id": 2,
+      "immediate_hex": "00",
+      "child_count": 0,
+      "result_rule": "BOOL",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 6,
+      "immediate_id": 3,
+      "immediate_hex": "00000000",
+      "child_count": 0,
+      "result_rule": "UTF8",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 7,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 0,
+      "result_rule": "OPTIONAL_NONE",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 8,
+      "immediate_id": 4,
+      "immediate_hex": "00000000",
+      "child_count": 0,
+      "result_rule": "LOCAL_DECLARED",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 9,
+      "immediate_id": 4,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 10,
+      "immediate_id": 4,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 11,
+      "immediate_id": 5,
+      "immediate_hex": "0000000a000100016d0100016600",
+      "child_count": 0,
+      "result_rule": "GLOBAL_DECLARED",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 12,
+      "immediate_id": 5,
+      "immediate_hex": "0000000a000100016d0100016600",
+      "child_count": 1,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 13,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 0,
+      "result_rule": "STRUCT_IMMEDIATE",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 14,
+      "immediate_id": 8,
+      "immediate_hex": "0000000000000000",
+      "child_count": 0,
+      "result_rule": "ENUM_IMMEDIATE",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 15,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "OPTIONAL_CHILD",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 16,
+      "immediate_id": 7,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "FIELD_DECLARED",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 17,
+      "immediate_id": 7,
+      "immediate_hex": "00000000",
+      "child_count": 2,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 18,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 2,
+      "result_rule": "INDEX_ELEMENT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 19,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 3,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 20,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 3,
+      "result_rule": "SLICE_SAME",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 21,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 0,
+      "result_rule": "STRUCT_IMMEDIATE",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 22,
+      "immediate_id": 9,
+      "immediate_hex": "0003",
+      "child_count": 1,
+      "result_rule": "OPERATOR",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 23,
+      "immediate_id": 9,
+      "immediate_hex": "0003",
+      "child_count": 2,
+      "result_rule": "OPERATOR",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 24,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "CAST_TARGET",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 25,
+      "immediate_id": 10,
+      "immediate_hex": "0000001000010000000a000100016d010001660000000000",
+      "child_count": 0,
+      "result_rule": "CALL_CONTRACT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 26,
+      "immediate_id": 11,
+      "immediate_hex": "0000001000010000000a000100016d01000166000000",
+      "child_count": 1,
+      "result_rule": "CALL_CONTRACT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 27,
+      "immediate_id": 12,
+      "immediate_hex": "0000001000010000000a000100016d01000166000000",
+      "child_count": 0,
+      "result_rule": "CLOSURE_CALLABLE",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 28,
+      "immediate_id": 13,
+      "immediate_hex": "00010000000000000000",
+      "child_count": 3,
+      "result_rule": "CONTROL_JOIN",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 29,
+      "immediate_id": 17,
+      "immediate_hex": "0000000401000000",
+      "child_count": 3,
+      "result_rule": "CONTROL_JOIN",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 30,
+      "immediate_id": 18,
+      "immediate_hex": "000100000004010000000000040000000001000500000001",
+      "child_count": 3,
+      "result_rule": "CONTROL_JOIN",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 31,
+      "immediate_id": 13,
+      "immediate_hex": "00010000000000000000",
+      "child_count": 2,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 32,
+      "immediate_id": 19,
+      "immediate_hex": "0100000000000600000000000700000000",
+      "child_count": 3,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 33,
+      "immediate_id": 13,
+      "immediate_hex": "00010000000000000000",
+      "child_count": 0,
+      "result_rule": "NEVER",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 34,
+      "immediate_id": 13,
+      "immediate_hex": "00010000000000000000",
+      "child_count": 0,
+      "result_rule": "NEVER",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 35,
+      "immediate_id": 0,
+      "immediate_hex": "",
+      "child_count": 0,
+      "result_rule": "NEVER",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 36,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "NEVER",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 37,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "TRY_PAYLOAD",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 38,
+      "immediate_id": 18,
+      "immediate_hex": "000100000004010000000000040000000001000500000001",
+      "child_count": 3,
+      "result_rule": "CONTROL_JOIN",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 39,
+      "immediate_id": 13,
+      "immediate_hex": "00010000000000000000",
+      "child_count": 1,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 40,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "AWAIT_PAYLOAD",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 41,
+      "immediate_id": 13,
+      "immediate_hex": "00010000000000000000",
+      "child_count": 2,
+      "result_rule": "NEVER",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 42,
+      "immediate_id": 16,
+      "immediate_hex": "0101010101010101010101010101010101010101010101010101010101010101",
+      "child_count": 2,
+      "result_rule": "ALLOCATION_HANDLE",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 43,
+      "immediate_id": 14,
+      "immediate_hex": "0000001000090000000a000100016d01000166000000",
+      "child_count": 1,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 44,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "BORROW_CHILD",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 45,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "CHILD_0",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 46,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "CHILD_0",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 47,
+      "immediate_id": 16,
+      "immediate_hex": "0101010101010101010101010101010101010101010101010101010101010101",
+      "child_count": 3,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 48,
+      "immediate_id": 10,
+      "immediate_hex": "0000001000010000000a000100016d010001660000030000",
+      "child_count": 3,
+      "result_rule": "ACTOR_REF",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 49,
+      "immediate_id": 10,
+      "immediate_hex": "0000001000010000000a000100016d010001660000040000",
+      "child_count": 4,
+      "result_rule": "ACTOR_REF",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 50,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 2,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 51,
+      "immediate_id": 10,
+      "immediate_hex": "0000001000010000000a000100016d010001660000000000",
+      "child_count": 0,
+      "result_rule": "TASK_REF",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 52,
+      "immediate_id": 6,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "TASK_RESULT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 53,
+      "immediate_id": 14,
+      "immediate_hex": "0000001000090000000a000100016d01000166000001",
+      "child_count": 1,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 54,
+      "immediate_id": 15,
+      "immediate_hex": "01010101010101010101010101010101010101010101010101010101010101010000",
+      "child_count": 0,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 55,
+      "immediate_id": 14,
+      "immediate_hex": "0000001000090000000a000100016d01000166000001",
+      "child_count": 1,
+      "result_rule": "UTF8",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 56,
+      "immediate_id": 14,
+      "immediate_hex": "0000001000090000000a000100016d01000166000001",
+      "child_count": 1,
+      "result_rule": "DESERIALIZED",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 57,
+      "immediate_id": 14,
+      "immediate_hex": "0000001000090000000a000100016d01000166000000",
+      "child_count": 0,
+      "result_rule": "CALL_CONTRACT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 58,
+      "immediate_id": 3,
+      "immediate_hex": "00000000",
+      "child_count": 1,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 59,
+      "immediate_id": 0,
+      "immediate_hex": "",
+      "child_count": 1,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 60,
+      "immediate_id": 14,
+      "immediate_hex": "0000001000090000000a000100016d01000166000000",
+      "child_count": 0,
+      "result_rule": "CALL_CONTRACT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 61,
+      "immediate_id": 15,
+      "immediate_hex": "01010101010101010101010101010101010101010101010101010101010101010001",
+      "child_count": 1,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 62,
+      "immediate_id": 13,
+      "immediate_hex": "00010000000000000001",
+      "child_count": 1,
+      "result_rule": "CONTROL_JOIN",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 63,
+      "immediate_id": 14,
+      "immediate_hex": "0000001000090000000a000100016d01000166000001",
+      "child_count": 1,
+      "result_rule": "UNIT",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    },
+    {
+      "code": 64,
+      "immediate_id": 11,
+      "immediate_hex": "0000001000010000000a000100016d01000166000000",
+      "child_count": 0,
+      "result_rule": "TARGET_SET_CALLABLE",
+      "negative_mutations": [
+        "TRUNCATE_ONE_BYTE",
+        "APPEND_ZERO_BYTE",
+        "FIELD_OR_REFERENCE_MISMATCH"
+      ]
+    }
+  ],
+  "negative_mutations": [
+    "UNKNOWN_OPCODE",
+    "UNKNOWN_IMMEDIATE_ID",
+    "IMMEDIATE_ID_ROW_MISMATCH",
+    "TRUNCATED_IMMEDIATE",
+    "TRAILING_IMMEDIATE_BYTE",
+    "INTEGER_WIDTH_TYPE_MISMATCH",
+    "INTEGER_REDUNDANT_SIGN_BYTE",
+    "UNKNOWN_OPERATOR",
+    "OPERATOR_ARITY_OR_TYPE_MISMATCH",
+    "CHILD_COUNT_RULE_MISMATCH",
+    "RESULT_TYPE_RULE_MISMATCH",
+    "OWNERSHIP_RULE_MISMATCH",
+    "EFFECT_UNION_MISMATCH",
+    "PATTERN_COUNT_OR_BODY_MISMATCH",
+    "MATCH_GUARD_OR_DEFAULT_MISMATCH",
+    "CONTROL_LABEL_OR_ORDINAL_MISMATCH",
+    "RESERVED_NONZERO",
+    "REMOTE_REJECT_OPCODE"
+  ],
+  "closed_world_rule": "Invalid, unknown, duplicate, trailing or reserved data rejects.",
+  "frontend_ast_projection": {
+    "source_path": "compiler/internal/frontend/frontend_core.go",
+    "source_sha256": "e60dc33703882579bd01db22144b9e1bf5ef84bec56fda857f33080c6c6464ea",
+    "concrete_stmt_types": 19,
+    "concrete_expr_types": 18,
+    "rows": [
+      {
+        "type_id": 1,
+        "go_type": "PrintStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_PRINT"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 2,
+        "go_type": "ReturnStmt",
+        "interface": "Stmt",
+        "selector": "OPTIONAL_VALUE",
+        "program_refs": [
+          "STMT_RETURN_UNIT",
+          "STMT_RETURN_VALUE"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 3,
+        "go_type": "ThrowStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_THROW"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 4,
+        "go_type": "DeferStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_DEFER"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 5,
+        "go_type": "LetStmt",
+        "interface": "Stmt",
+        "selector": "MUTABLE_CONST_FLAGS",
+        "program_refs": [
+          "STMT_BIND_IMMUTABLE",
+          "STMT_BIND_MUTABLE",
+          "STMT_BIND_CONST"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 6,
+        "go_type": "AssignStmt",
+        "interface": "Stmt",
+        "selector": "LVALUE_KIND_AND_COMPOUND",
+        "program_refs": [
+          "STMT_ASSIGN_LOCAL",
+          "STMT_ASSIGN_GLOBAL",
+          "STMT_ASSIGN_FIELD",
+          "STMT_ASSIGN_INDEX",
+          "STMT_COMPOUND_ASSIGN_LOCAL",
+          "STMT_COMPOUND_ASSIGN_GLOBAL",
+          "STMT_COMPOUND_ASSIGN_FIELD",
+          "STMT_COMPOUND_ASSIGN_INDEX"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 7,
+        "go_type": "IfStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_IF"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 8,
+        "go_type": "IfLetStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_IF_LET"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 9,
+        "go_type": "WhileStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_WHILE"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 10,
+        "go_type": "BreakStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_BREAK"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 11,
+        "go_type": "ContinueStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_CONTINUE"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 12,
+        "go_type": "ForRangeStmt",
+        "interface": "Stmt",
+        "selector": "RANGE_OR_ITERABLE_SHAPE",
+        "program_refs": [
+          "STMT_FOR_RANGE",
+          "STMT_FOR_ITERABLE"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 13,
+        "go_type": "MatchStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_MATCH"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 14,
+        "go_type": "DropStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_DROP"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 15,
+        "go_type": "FreeStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_FREE"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 16,
+        "go_type": "UnsafeStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_UNSAFE"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 17,
+        "go_type": "IslandStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_ISLAND"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 18,
+        "go_type": "ExpectStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_EXPECT"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 19,
+        "go_type": "ExprStmt",
+        "interface": "Stmt",
+        "selector": "ONLY",
+        "program_refs": [
+          "STMT_EXPR"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 20,
+        "go_type": "MatchExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_MATCH"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 21,
+        "go_type": "CatchExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_CATCH"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 22,
+        "go_type": "NumberExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_CONST_I32"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 23,
+        "go_type": "BoolLitExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_CONST_BOOL"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 24,
+        "go_type": "NoneLitExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_CONST_NONE"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 25,
+        "go_type": "SomePatternExpr",
+        "interface": "Expr",
+        "selector": "CONTEXT_PATTERN_ONLY",
+        "program_refs": [
+          "PATTERN_SOME"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 26,
+        "go_type": "EnumCasePatternExpr",
+        "interface": "Expr",
+        "selector": "CONTEXT_PATTERN_ONLY",
+        "program_refs": [
+          "PATTERN_ENUM"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 27,
+        "go_type": "IdentExpr",
+        "interface": "Expr",
+        "selector": "SEMANTIC_BINDING_CLASS",
+        "program_refs": [
+          "EXPR_LOCAL_READ",
+          "EXPR_GLOBAL_READ",
+          "EXPR_TARGET_SET_REF"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 28,
+        "go_type": "BinaryExpr",
+        "interface": "Expr",
+        "selector": "OPERATOR_CLASS",
+        "program_refs": [
+          "EXPR_BINARY",
+          "EXPR_SHORT_CIRCUIT_AND",
+          "EXPR_SHORT_CIRCUIT_OR"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 29,
+        "go_type": "UnaryExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_UNARY"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 30,
+        "go_type": "TryExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_TRY"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 31,
+        "go_type": "AwaitExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_AWAIT"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 32,
+        "go_type": "CallExpr",
+        "interface": "Expr",
+        "selector": "BOUND_CALL_CLASS",
+        "program_refs": [
+          "EXPR_CALL_DIRECT",
+          "EXPR_CALL_INDIRECT_CLOSED",
+          "EXPR_CALL_RUNTIME",
+          "EXPR_CALL_FFI",
+          "EXPR_CALL_ACTOR_LOCAL",
+          "EXPR_CALL_ACTOR_REMOTE",
+          "EXPR_CALL_ACTOR_SEND",
+          "EXPR_CALL_TASK_SPAWN",
+          "EXPR_CALL_TASK_AWAIT",
+          "EXPR_CALL_SUPERVISION",
+          "EXPR_CALL_CAPABILITY",
+          "EXPR_CALL_SERIALIZE",
+          "EXPR_CALL_DESERIALIZE",
+          "EXPR_CALL_ALLOCATE"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 33,
+        "go_type": "ClosureExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_CLOSURE"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 34,
+        "go_type": "StructLitExpr",
+        "interface": "Expr",
+        "selector": "SEMANTIC_AGGREGATE_KIND",
+        "program_refs": [
+          "EXPR_AGGREGATE_STRUCT",
+          "EXPR_AGGREGATE_ENUM",
+          "EXPR_AGGREGATE_OPTIONAL_SOME",
+          "EXPR_AGGREGATE_ARRAY"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 35,
+        "go_type": "StringLitExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_CONST_UTF8"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 36,
+        "go_type": "FieldAccessExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_FIELD_READ"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      },
+      {
+        "type_id": 37,
+        "go_type": "IndexExpr",
+        "interface": "Expr",
+        "selector": "ONLY",
+        "program_refs": [
+          "EXPR_INDEX_READ"
+        ],
+        "unknown_or_ambiguous_selector": "INVALID"
+      }
+    ],
+    "new_or_missing_type": "REMOTE_INELIGIBLE_AND_SCHEMA_SUCCESSOR_REQUIRED"
+  },
+  "frontend_program_registry": {
+    "dispatch": "TYPE_ID_THEN_CLOSED_SELECTOR",
+    "program_count": 68,
+    "formal_contract_path": "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.json",
+    "formal_contract_sha256": "0f1189c7a58bccc4dba19cfa34a9f3fbc3effee3b9317a2df44b0513ab35f386",
+    "tokens": [
+      {
+        "program_id": 1,
+        "token": "EXPR_AGGREGATE_ARRAY",
+        "ast_type": "StructLitExpr",
+        "selector_case": "ARRAY"
+      },
+      {
+        "program_id": 2,
+        "token": "EXPR_AGGREGATE_ENUM",
+        "ast_type": "StructLitExpr",
+        "selector_case": "ENUM"
+      },
+      {
+        "program_id": 3,
+        "token": "EXPR_AGGREGATE_OPTIONAL_SOME",
+        "ast_type": "StructLitExpr",
+        "selector_case": "OPTIONAL_SOME"
+      },
+      {
+        "program_id": 4,
+        "token": "EXPR_AGGREGATE_STRUCT",
+        "ast_type": "StructLitExpr",
+        "selector_case": "STRUCT"
+      },
+      {
+        "program_id": 5,
+        "token": "EXPR_AWAIT",
+        "ast_type": "AwaitExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 6,
+        "token": "EXPR_BINARY",
+        "ast_type": "BinaryExpr",
+        "selector_case": "ORDINARY"
+      },
+      {
+        "program_id": 7,
+        "token": "EXPR_CALL_ACTOR_LOCAL",
+        "ast_type": "CallExpr",
+        "selector_case": "ACTOR_LOCAL"
+      },
+      {
+        "program_id": 8,
+        "token": "EXPR_CALL_ACTOR_REMOTE",
+        "ast_type": "CallExpr",
+        "selector_case": "ACTOR_REMOTE"
+      },
+      {
+        "program_id": 9,
+        "token": "EXPR_CALL_ACTOR_SEND",
+        "ast_type": "CallExpr",
+        "selector_case": "ACTOR_SEND"
+      },
+      {
+        "program_id": 10,
+        "token": "EXPR_CALL_ALLOCATE",
+        "ast_type": "CallExpr",
+        "selector_case": "ALLOCATE"
+      },
+      {
+        "program_id": 11,
+        "token": "EXPR_CALL_CAPABILITY",
+        "ast_type": "CallExpr",
+        "selector_case": "CAPABILITY"
+      },
+      {
+        "program_id": 12,
+        "token": "EXPR_CALL_DESERIALIZE",
+        "ast_type": "CallExpr",
+        "selector_case": "DESERIALIZE"
+      },
+      {
+        "program_id": 13,
+        "token": "EXPR_CALL_DIRECT",
+        "ast_type": "CallExpr",
+        "selector_case": "DIRECT"
+      },
+      {
+        "program_id": 14,
+        "token": "EXPR_CALL_FFI",
+        "ast_type": "CallExpr",
+        "selector_case": "FFI"
+      },
+      {
+        "program_id": 15,
+        "token": "EXPR_CALL_INDIRECT_CLOSED",
+        "ast_type": "CallExpr",
+        "selector_case": "INDIRECT_CLOSED"
+      },
+      {
+        "program_id": 16,
+        "token": "EXPR_CALL_RUNTIME",
+        "ast_type": "CallExpr",
+        "selector_case": "RUNTIME"
+      },
+      {
+        "program_id": 17,
+        "token": "EXPR_CALL_SERIALIZE",
+        "ast_type": "CallExpr",
+        "selector_case": "SERIALIZE"
+      },
+      {
+        "program_id": 18,
+        "token": "EXPR_CALL_SUPERVISION",
+        "ast_type": "CallExpr",
+        "selector_case": "SUPERVISION"
+      },
+      {
+        "program_id": 19,
+        "token": "EXPR_CALL_TASK_AWAIT",
+        "ast_type": "CallExpr",
+        "selector_case": "TASK_AWAIT"
+      },
+      {
+        "program_id": 20,
+        "token": "EXPR_CALL_TASK_SPAWN",
+        "ast_type": "CallExpr",
+        "selector_case": "TASK_SPAWN"
+      },
+      {
+        "program_id": 21,
+        "token": "EXPR_CATCH",
+        "ast_type": "CatchExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 22,
+        "token": "EXPR_CLOSURE",
+        "ast_type": "ClosureExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 23,
+        "token": "EXPR_CONST_BOOL",
+        "ast_type": "BoolLitExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 24,
+        "token": "EXPR_CONST_I32",
+        "ast_type": "NumberExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 25,
+        "token": "EXPR_CONST_NONE",
+        "ast_type": "NoneLitExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 26,
+        "token": "EXPR_CONST_UTF8",
+        "ast_type": "StringLitExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 27,
+        "token": "EXPR_FIELD_READ",
+        "ast_type": "FieldAccessExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 28,
+        "token": "EXPR_GLOBAL_READ",
+        "ast_type": "IdentExpr",
+        "selector_case": "GLOBAL"
+      },
+      {
+        "program_id": 29,
+        "token": "EXPR_INDEX_READ",
+        "ast_type": "IndexExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 30,
+        "token": "EXPR_LOCAL_READ",
+        "ast_type": "IdentExpr",
+        "selector_case": "LOCAL"
+      },
+      {
+        "program_id": 31,
+        "token": "EXPR_MATCH",
+        "ast_type": "MatchExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 32,
+        "token": "EXPR_SHORT_CIRCUIT_AND",
+        "ast_type": "BinaryExpr",
+        "selector_case": "AND"
+      },
+      {
+        "program_id": 33,
+        "token": "EXPR_SHORT_CIRCUIT_OR",
+        "ast_type": "BinaryExpr",
+        "selector_case": "OR"
+      },
+      {
+        "program_id": 34,
+        "token": "EXPR_TARGET_SET_REF",
+        "ast_type": "IdentExpr",
+        "selector_case": "CLOSED_CALLABLE"
+      },
+      {
+        "program_id": 35,
+        "token": "EXPR_TRY",
+        "ast_type": "TryExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 36,
+        "token": "EXPR_UNARY",
+        "ast_type": "UnaryExpr",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 37,
+        "token": "PATTERN_ENUM",
+        "ast_type": "EnumCasePatternExpr",
+        "selector_case": "PATTERN_CONTEXT"
+      },
+      {
+        "program_id": 38,
+        "token": "PATTERN_SOME",
+        "ast_type": "SomePatternExpr",
+        "selector_case": "PATTERN_CONTEXT"
+      },
+      {
+        "program_id": 39,
+        "token": "STMT_ASSIGN_FIELD",
+        "ast_type": "AssignStmt",
+        "selector_case": "FIELD_SIMPLE"
+      },
+      {
+        "program_id": 40,
+        "token": "STMT_ASSIGN_GLOBAL",
+        "ast_type": "AssignStmt",
+        "selector_case": "GLOBAL_SIMPLE"
+      },
+      {
+        "program_id": 41,
+        "token": "STMT_ASSIGN_INDEX",
+        "ast_type": "AssignStmt",
+        "selector_case": "INDEX_SIMPLE"
+      },
+      {
+        "program_id": 42,
+        "token": "STMT_ASSIGN_LOCAL",
+        "ast_type": "AssignStmt",
+        "selector_case": "LOCAL_SIMPLE"
+      },
+      {
+        "program_id": 43,
+        "token": "STMT_BIND_CONST",
+        "ast_type": "LetStmt",
+        "selector_case": "MUTABLE0_CONST1"
+      },
+      {
+        "program_id": 44,
+        "token": "STMT_BIND_IMMUTABLE",
+        "ast_type": "LetStmt",
+        "selector_case": "MUTABLE0_CONST0"
+      },
+      {
+        "program_id": 45,
+        "token": "STMT_BIND_MUTABLE",
+        "ast_type": "LetStmt",
+        "selector_case": "MUTABLE1_CONST0"
+      },
+      {
+        "program_id": 46,
+        "token": "STMT_BREAK",
+        "ast_type": "BreakStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 47,
+        "token": "STMT_COMPOUND_ASSIGN_FIELD",
+        "ast_type": "AssignStmt",
+        "selector_case": "FIELD_COMPOUND"
+      },
+      {
+        "program_id": 48,
+        "token": "STMT_COMPOUND_ASSIGN_GLOBAL",
+        "ast_type": "AssignStmt",
+        "selector_case": "GLOBAL_COMPOUND"
+      },
+      {
+        "program_id": 49,
+        "token": "STMT_COMPOUND_ASSIGN_INDEX",
+        "ast_type": "AssignStmt",
+        "selector_case": "INDEX_COMPOUND"
+      },
+      {
+        "program_id": 50,
+        "token": "STMT_COMPOUND_ASSIGN_LOCAL",
+        "ast_type": "AssignStmt",
+        "selector_case": "LOCAL_COMPOUND"
+      },
+      {
+        "program_id": 51,
+        "token": "STMT_CONTINUE",
+        "ast_type": "ContinueStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 52,
+        "token": "STMT_DEFER",
+        "ast_type": "DeferStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 53,
+        "token": "STMT_DROP",
+        "ast_type": "DropStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 54,
+        "token": "STMT_EXPECT",
+        "ast_type": "ExpectStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 55,
+        "token": "STMT_EXPR",
+        "ast_type": "ExprStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 56,
+        "token": "STMT_FOR_ITERABLE",
+        "ast_type": "ForRangeStmt",
+        "selector_case": "ITERABLE"
+      },
+      {
+        "program_id": 57,
+        "token": "STMT_FOR_RANGE",
+        "ast_type": "ForRangeStmt",
+        "selector_case": "START_END"
+      },
+      {
+        "program_id": 58,
+        "token": "STMT_FREE",
+        "ast_type": "FreeStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 59,
+        "token": "STMT_IF",
+        "ast_type": "IfStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 60,
+        "token": "STMT_IF_LET",
+        "ast_type": "IfLetStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 61,
+        "token": "STMT_ISLAND",
+        "ast_type": "IslandStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 62,
+        "token": "STMT_MATCH",
+        "ast_type": "MatchStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 63,
+        "token": "STMT_PRINT",
+        "ast_type": "PrintStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 64,
+        "token": "STMT_RETURN_UNIT",
+        "ast_type": "ReturnStmt",
+        "selector_case": "NO_VALUE"
+      },
+      {
+        "program_id": 65,
+        "token": "STMT_RETURN_VALUE",
+        "ast_type": "ReturnStmt",
+        "selector_case": "VALUE"
+      },
+      {
+        "program_id": 66,
+        "token": "STMT_THROW",
+        "ast_type": "ThrowStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 67,
+        "token": "STMT_UNSAFE",
+        "ast_type": "UnsafeStmt",
+        "selector_case": "ONLY"
+      },
+      {
+        "program_id": 68,
+        "token": "STMT_WHILE",
+        "ast_type": "WhileStmt",
+        "selector_case": "ONLY"
+      }
+    ],
+    "unknown_type_or_selector": "REMOTE_INELIGIBLE",
+    "unknown_or_duplicate_token": "REJECT_SCHEMA"
+  }
+}

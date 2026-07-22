@@ -1,0 +1,151 @@
+{
+  "assignment_policy": "EXACT_CLOSED_SINGLE_OWNER_PARTITION",
+  "claim_count": 24,
+  "claims": [
+    {
+      "acceptance_summary": "Canonical preimage byte count and independently recomputed SHA-256.",
+      "claim_id": "TE-V1-001",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076A"
+    },
+    {
+      "acceptance_summary": "Exact Unicode 17.0 acquisition manifest and generated-table reproducibility.",
+      "claim_id": "TE-V1-002",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076A"
+    },
+    {
+      "acceptance_summary": "Complete GraphemeBreakTest.txt and WordBreakTest.txt conformance.",
+      "claim_id": "TE-V1-003",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076A"
+    },
+    {
+      "acceptance_summary": "Complete BidiTest.txt and BidiCharacterTest.txt conformance plus supported-script bracket fixtures.",
+      "claim_id": "TE-V1-004",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076A"
+    },
+    {
+      "acceptance_summary": "Complete LineBreakTest.txt conformance under declared tailoring.",
+      "claim_id": "TE-V1-005",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076A"
+    },
+    {
+      "acceptance_summary": "Fourteen-page OpenType source-lock reproduction, exact HarfBuzz and FreeType archive probes, pinned twenty-table parser/profile generation, cmap admission and every malformed format, offset, count and flag rejection.",
+      "claim_id": "TE-V1-006",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076A"
+    },
+    {
+      "acceptance_summary": "Tetra shaper exact supported-profile fixtures against the offline HarfBuzz oracle.",
+      "claim_id": "TE-V1-007",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076C"
+    },
+    {
+      "acceptance_summary": "Tetra outline and metric fixtures against the offline FreeType oracle and scalar raster golden.",
+      "claim_id": "TE-V1-008",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076C"
+    },
+    {
+      "acceptance_summary": "Grapheme caret, visual bidi navigation, selection, hit-test and affinity golden.",
+      "claim_id": "TE-V1-009",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076C"
+    },
+    {
+      "acceptance_summary": "Linux Wayland text-input-v3 real compositor composition, commit and cancel trace.",
+      "claim_id": "TE-V1-010",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076D"
+    },
+    {
+      "acceptance_summary": "Chrome 148 EditContext real browser composition, commit and cancel trace.",
+      "claim_id": "TE-V1-011",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076D"
+    },
+    {
+      "acceptance_summary": "IME fault matrix with exact rollback and scrub evidence.",
+      "claim_id": "TE-V1-012",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076D"
+    },
+    {
+      "acceptance_summary": "Canonical rope deque-versus-reference packing, boundary splice and rebalance allocation trace, undo, redo, coalescing, eviction, cap and scrub matrix.",
+      "claim_id": "TE-V1-013",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076B"
+    },
+    {
+      "acceptance_summary": "TD-007 glyph resource, DisplayList, cache privacy and cap integration.",
+      "claim_id": "TE-V1-014",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076C"
+    },
+    {
+      "acceptance_summary": "Linux AT-SPI and Orca editable-text tree, event order, selection and bounds.",
+      "claim_id": "TE-V1-015",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076E"
+    },
+    {
+      "acceptance_summary": "Exact Chrome AX tree and action preflight plus negative proof that no hidden editor substitutes for missing editable-text semantics.",
+      "claim_id": "TE-V1-016",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076E"
+    },
+    {
+      "acceptance_summary": "Clipboard gesture, policy, privacy join, denial, cap and scrub matrix.",
+      "claim_id": "TE-V1-017",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076D"
+    },
+    {
+      "acceptance_summary": "Eight-MiB scratch accounting, adversarial O(atoms) rope timing, acquire and release publication stress, stale reader, deterministic retirement and slot exhaustion.",
+      "claim_id": "TE-V1-018",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076B"
+    },
+    {
+      "acceptance_summary": "Every negative campaign in section 20, exact TETRA2701 through TETRA2705 source diagnostics and malformed source-result ABI fail-stop with pre-state and post-state digests.",
+      "claim_id": "TE-V1-019",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076E"
+    },
+    {
+      "acceptance_summary": "Production link, load and file-access manifest proving no forbidden library, font or editor.",
+      "claim_id": "TE-V1-020",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076E"
+    },
+    {
+      "acceptance_summary": "Exact source API descriptor, lowering and result-ABI tests; layout poll quantum, cursor and no-starvation performance receipt; and focused V1-076 Tetra and Go commands with raw outputs and exit codes.",
+      "claim_id": "TE-V1-021",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076E"
+    },
+    {
+      "acceptance_summary": "Surface validator Text and Accessibility integration command.",
+      "claim_id": "TE-V1-022",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076E"
+    },
+    {
+      "acceptance_summary": "Linux end-to-end input through committed DisplayList and accessibility event.",
+      "claim_id": "TE-V1-023",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076E"
+    },
+    {
+      "acceptance_summary": "Web end-to-end EditContext input through Wasm handoff and canvas presentation.",
+      "claim_id": "TE-V1-024",
+      "evidence_schema": "tetra.surface.text-evidence.v1",
+      "producer_task_id": "V1-076E"
+    }
+  ],
+  "schema": "tetra.surface.text-evidence-claim-registry.v1"
+}

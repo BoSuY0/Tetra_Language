@@ -65,10 +65,24 @@ func TestCLIDispatchesTrustReadyReleaseInterface(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{
 		"release-bootstrap-trust-ready",
-		"--freeze", "/missing/freeze.json",
+		"--trust-inputs", "/missing/inputs.json",
 		"--trust-bundle", "/missing/trust.json",
 		"--proof-seal", "/missing/seal.json",
 		"--out", "/missing/ready.json",
+	}, &stdout, &stderr)
+	if code != 1 || strings.Contains(stderr.String(), "usage:") {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+}
+
+func TestCLIDispatchesTrustReadyAcquireInterface(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{
+		"acquire-bootstrap-trust-ready",
+		"--trust-inputs", "/missing/inputs.json",
+		"--trust-bundle", "/missing/trust.json",
+		"--proof-seal", "/missing/seal.json",
+		"--receipt", "/missing/ready.json",
 	}, &stdout, &stderr)
 	if code != 1 || strings.Contains(stderr.String(), "usage:") {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())

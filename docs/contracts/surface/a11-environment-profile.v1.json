@@ -1,0 +1,305 @@
+{
+  "schema": "tetra.surface.a11-input-lock.v1",
+  "profile_id": "A11-LT1-N100-v1",
+  "status": "DECIDED",
+  "decision_authority": "user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra",
+  "target": "linux-x64",
+  "self_digest_rule": "SHA-256 exact file bytes with self_sha256 replaced by 64 zeroes",
+  "self_sha256": "2895209ad9f8df564be1236bd3306a03c8f465ab944ac4c9bcd9c5ecd14a2309",
+  "hardware": {
+    "cpu": "Intel N100",
+    "physical_cores": 4,
+    "hardware_threads": 4,
+    "memory_bytes": 17179869184,
+    "memory_type": "DDR4-3200 single-channel",
+    "gpu": "Intel UHD integrated",
+    "discrete_gpu": "disabled",
+    "numa_nodes": 1,
+    "cpu_governor": "performance",
+    "turbo": "disabled",
+    "max_package_temperature_c": 80
+  },
+  "os_image": {
+    "name": "ubuntu-24.04.4-live-server-amd64.iso",
+    "url": "https://releases.ubuntu.com/24.04.4/ubuntu-24.04.4-live-server-amd64.iso",
+    "sha256": "e907d92eeec9df64163a7e454cbc8d7755e8ddc7ed42f99dbc80c40f1a138433"
+  },
+  "packages": [
+    {
+      "name": "linux-image-6.8.0-100-generic",
+      "version": "6.8.0-100.100"
+    },
+    {
+      "name": "weston",
+      "version": "13.0.0-4build3"
+    },
+    {
+      "name": "mesa-vulkan-drivers",
+      "version": "25.2.8-0ubuntu0.24.04.2",
+      "archive_bytes": 17499848,
+      "archive_sha256": "b3be471db0ec27eb28c1ea75a4d2e6bb3207c5904bdc3823dbba9ce530026939"
+    },
+    {
+      "name": "libdrm2",
+      "version": "2.4.125-1ubuntu0.1~24.04.2"
+    },
+    {
+      "name": "libvulkan1",
+      "version": "1.3.275.0-1build1"
+    },
+    {
+      "name": "fonts-dejavu-core",
+      "version": "2.37-8",
+      "archive_bytes": 835172,
+      "archive_sha256": "40049660c194f3b8a2541fc7369efebb10e9f94bdac836a2f38fafedd10fa73a"
+    }
+  ],
+  "runtime_files": [
+    {
+      "path": "/usr/share/vulkan/icd.d/intel_icd.json",
+      "bytes": 137,
+      "sha256": "09e7ca55461c3f2d65e5df6a6b8f06a7ce2c86fc58a93a18d2dbe3575623de83"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/libvulkan_intel.so",
+      "bytes": 21174784,
+      "sha256": "9ecefd82942c76e227075e01a6dc78318cbb210e7fd86d2bde145501539422e4"
+    },
+    {
+      "path": "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+      "bytes": 759720,
+      "sha256": "ae7b7855e115a5966d8b1b3f80f254ccc117ec86f9965e202ee2940453837280"
+    },
+    {
+      "path": "/usr/bin/weston",
+      "digest_source": "sha256_file_bytes_from_locked_package"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/libvulkan.so.1",
+      "digest_source": "sha256_file_bytes_from_locked_package"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/libdrm.so.2",
+      "digest_source": "sha256_file_bytes_from_locked_package"
+    }
+  ],
+  "forbidden_gpu_files": [
+    "lvp_icd.json",
+    "intel_hasvk_icd.json",
+    "libvulkan_lvp.so",
+    "libvk_swiftshader.so"
+  ],
+  "browser": {
+    "product": "Chrome for Testing",
+    "version": "148.0.7778.97",
+    "revision": 1610480,
+    "platform": "linux64",
+    "archive_sha256": "8a760543807c67d3836d530cc4bc2e39c93e217f1629ec6ea311415fdfa21a75"
+  },
+  "electron": {
+    "version": "42.1.0",
+    "chromium": "148.0.7778.97",
+    "platform": "linux-x64",
+    "archive_sha256": "882047343a9e203c6cfc5d39b166ea9e025dd256943e0d3711f86725ad0e3bd9"
+  },
+  "orca": {
+    "version": "50.2",
+    "source_sha256": "0714421cde8ec4baf47f18e4b4a12b4e5c4a3cfe3b161569e070fe037713fd04"
+  },
+  "dataset_inputs": [
+    {
+      "path": "testdata/surface-golden/scenes/command-palette.json",
+      "sha256": "8822b7b28117820e3ad31f5f229d83707fe87632d700aa7d4c2b7ccb526f4f68"
+    },
+    {
+      "path": "testdata/surface-golden/scenes/dashboard.json",
+      "sha256": "4c6f79d461f2e52e350b74d1a57bcc846004711fd02758ce0cfbd52d26a4bbeb"
+    },
+    {
+      "path": "testdata/surface-golden/scenes/editor.json",
+      "sha256": "cf9f56eaf32825eeed3c23a0f723560722d768e8cecafcfc23622b5134dd7a8b"
+    },
+    {
+      "path": "testdata/surface-golden/scenes/glass.json",
+      "sha256": "1bcbf41fb595f76bd7c6d895ca27d05bf17af0d61cb18f88160caaecdf6bf3d3"
+    },
+    {
+      "path": "testdata/surface-golden/scenes/settings.json",
+      "sha256": "a0273d92b343d3f6681d074e768feb48d0fb388bb082afab4f2cb23c0d370cc8"
+    },
+    {
+      "path": "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
+      "sha256": "bd28f148476b12b6daadb3e8956417f42d45396f9dd685b78d0ce8fd5ad0b976"
+    }
+  ],
+  "action_trace": {
+    "path": "docs/contracts/surface/a11-action-trace.v1.json",
+    "bytes": 1638,
+    "sha256": "ddc4bc69b537ce3c095b0f2baf36bd5f6777fa3f7f2bd23280c26a97c7cefc4f"
+  },
+  "calibration_fixture": {
+    "path": "docs/contracts/surface/a11-calibration-fixture.v1.json",
+    "bytes": 1024,
+    "sha256": "3b7fd9141d8f1b08afd7b8a866b6ffe494ea7c1d5a669e5171a03250992a0fb2",
+    "expected_median_ns": 100000000,
+    "runs": 21
+  },
+  "chrome_argv": [
+    "${CHROME_EXE}",
+    "--ozone-platform=wayland",
+    "--enable-features=UseOzonePlatform,Vulkan",
+    "--use-angle=vulkan",
+    "--enable-unsafe-webgpu",
+    "--disable-software-rasterizer",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-default-apps",
+    "--disable-sync",
+    "--disable-breakpad",
+    "--disable-extensions",
+    "--metrics-recording-only",
+    "--no-default-browser-check",
+    "--no-first-run",
+    "--no-proxy-server",
+    "--remote-debugging-pipe",
+    "--user-data-dir=${ATTEMPT_PROFILE_DIR}",
+    "--window-size=1280,800",
+    "--force-device-scale-factor=1",
+    "--lang=uk-UA",
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+    "http://127.0.0.1:${LOOPBACK_PORT}/index.html"
+  ],
+  "argv_substitutions": {
+    "CHROME_EXE": "exact executable from the locked archive",
+    "ATTEMPT_PROFILE_DIR": "fresh empty directory inside the measured cgroup",
+    "LOOPBACK_PORT": "prebound loopback-only port recorded in raw evidence"
+  },
+  "environment": {
+    "LC_ALL": "C.UTF-8",
+    "TZ": "UTC",
+    "XDG_RUNTIME_DIR": "captured absolute path owned by the lease user",
+    "WAYLAND_DISPLAY": "captured Weston socket basename",
+    "DBUS_SESSION_BUS_ADDRESS": "captured local Unix address"
+  },
+  "cgroup_v2": {
+    "cpuset_cpus": "0-3",
+    "cpu_max": "max 100000",
+    "memory_max": 4294967296,
+    "memory_high": 4294967296,
+    "memory_swap_max": 0,
+    "pids_max": 512
+  },
+  "calibration": {
+    "sample_count": 21,
+    "population_cv_max": {
+      "numerator": 3,
+      "denominator": 100
+    },
+    "median_ratio_min": {
+      "numerator": 95,
+      "denominator": 100
+    },
+    "median_ratio_max": {
+      "numerator": 105,
+      "denominator": 100
+    },
+    "reference_median_ns": 100000000
+  },
+  "evidence_schemas": {
+    "tetra.surface.environment-profile.v1": [
+      "schema",
+      "profile_id",
+      "input_lock_sha256",
+      "clean_head",
+      "clean_tree_sha256",
+      "machine_identity_sha256",
+      "boot_id_sha256",
+      "hardware",
+      "bios_sha256",
+      "microcode_sha256",
+      "dimm_sha256",
+      "pci_sha256",
+      "packages",
+      "runtime_file_sha256",
+      "browser_executable_sha256",
+      "electron_executable_sha256",
+      "argv",
+      "environment",
+      "cgroup",
+      "weston_sha256",
+      "adapter",
+      "vulkan",
+      "webgpu",
+      "calibration_report_sha256",
+      "producer_sha256",
+      "validator_sha256",
+      "self_sha256"
+    ],
+    "tetra.surface.raw-trace-manifest.v1": [
+      "schema",
+      "profile_sha256",
+      "candidate_sha256",
+      "action_trace_sha256",
+      "attempt_count",
+      "ordered_attempt_sha256",
+      "producer_sha256",
+      "self_sha256"
+    ],
+    "tetra.surface.web-latency.v1": [
+      "schema",
+      "raw_manifest_sha256",
+      "warmups",
+      "runs",
+      "cold_ns",
+      "warm_ns",
+      "input_to_present_ns",
+      "build_ns",
+      "raster_ns",
+      "recomputed_metrics",
+      "self_sha256"
+    ],
+    "tetra.surface.soak.v1": [
+      "schema",
+      "raw_manifest_sha256",
+      "duration_seconds",
+      "interval_seconds",
+      "ordered_memory_samples",
+      "ordered_cpu_samples",
+      "redraw_count",
+      "recomputed_metrics",
+      "self_sha256"
+    ],
+    "tetra.surface.pairs.v2": [
+      "schema",
+      "raw_manifest_sha256",
+      "pair_count",
+      "pair_order",
+      "candidate_samples",
+      "electron_samples",
+      "blank_samples",
+      "ratio_numerators",
+      "ratio_denominators",
+      "self_sha256"
+    ],
+    "tetra.surface.comparison.v1": [
+      "schema",
+      "pairs_sha256",
+      "steady_ratio",
+      "peak_ratio",
+      "idle_cpu_ratio",
+      "recomputed_verdict",
+      "self_sha256"
+    ]
+  },
+  "producer": {
+    "task": "V1-004E",
+    "command": "go run ./tools/cmd/perf-env-capture --profile docs/contracts/surface/a11-environment-profile.v1.json --calibration-runs 21 --out ${FRESH_ROOT}/environment-profile.json",
+    "output_schema": "tetra.surface.environment-profile.v1"
+  },
+  "failure": [
+    "Any package, file, digest, argv order, environment or schema mismatch fails preflight.",
+    "Any software adapter, unlisted font or report-selected fixture fails preflight.",
+    "Observed hardware facts are evidence fields and cannot rewrite this static input lock."
+  ],
+  "change_control": "Any input change requires a successor decision and invalidates A11 evidence."
+}

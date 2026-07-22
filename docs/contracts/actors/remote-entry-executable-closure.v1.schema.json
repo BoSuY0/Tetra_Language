@@ -1,0 +1,815 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra.invalid/actors/remote-entry-closure-receipt-v1",
+  "title": "RemoteEntryExecutableClosureV1 evidence receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "target_id",
+    "artifact_format",
+    "artifact_bytes",
+    "canonical_artifact_sha256",
+    "section_directory_sha256",
+    "semantic_profile_digest",
+    "opcode_contract_sha256",
+    "function_contract_projection_sha256",
+    "closure_schema_sha256",
+    "auxiliary_module_dependency_manifest_digest",
+    "runtime_registry_digest",
+    "target_set_proof_digest",
+    "type_count",
+    "function_count",
+    "node_count",
+    "edge_count",
+    "runtime_row_count",
+    "target_set_count",
+    "target_witness_count",
+    "scc_count",
+    "root_count",
+    "sections",
+    "roots"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.actor.remote-entry-executable-closure-receipt.v1"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "target_id": {
+      "const": 1
+    },
+    "artifact_format": {
+      "const": "T4RECLV1"
+    },
+    "artifact_bytes": {
+      "type": "integer",
+      "minimum": 1248,
+      "maximum": 536870912
+    },
+    "canonical_artifact_sha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "section_directory_sha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "semantic_profile_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "opcode_contract_sha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "function_contract_projection_sha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "closure_schema_sha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "auxiliary_module_dependency_manifest_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "runtime_registry_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "target_set_proof_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "type_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "function_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1048576
+    },
+    "node_count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1048576
+    },
+    "edge_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4194304
+    },
+    "runtime_row_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "target_set_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "target_witness_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4194304
+    },
+    "scc_count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1048576
+    },
+    "root_count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4096
+    },
+    "sections": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 12,
+      "prefixItems": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 1
+                },
+                "name": {
+                  "const": "PROFILE_COMPONENTS"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 2
+                },
+                "name": {
+                  "const": "TYPE_TABLE"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 3
+                },
+                "name": {
+                  "const": "FUNCTION_CONTRACT_TABLE"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 4
+                },
+                "name": {
+                  "const": "FUNCTION_CONTRACT_TYPE_BINDINGS"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 5
+                },
+                "name": {
+                  "const": "NODE_TABLE"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 6
+                },
+                "name": {
+                  "const": "EDGE_TABLE"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 7
+                },
+                "name": {
+                  "const": "RUNTIME_REGISTRY"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 8
+                },
+                "name": {
+                  "const": "TARGET_SET_TABLE"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 9
+                },
+                "name": {
+                  "const": "TARGET_SET_PROOF"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 10
+                },
+                "name": {
+                  "const": "SCC_TABLE"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 11
+                },
+                "name": {
+                  "const": "ROOT_TABLE"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/section"
+            },
+            {
+              "properties": {
+                "tag": {
+                  "const": 12
+                },
+                "name": {
+                  "const": "AUXILIARY_MODULE_MANIFEST"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "items": false
+    },
+    "roots": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4096,
+      "items": {
+        "$ref": "#/$defs/root"
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+    },
+    "section": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tag",
+        "name",
+        "ordinal",
+        "offset",
+        "byte_count",
+        "record_count",
+        "payload_sha256"
+      ],
+      "properties": {
+        "tag": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 11
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 1152,
+          "maximum": 536870912
+        },
+        "byte_count": {
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 536870912
+        },
+        "record_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4194304
+        },
+        "payload_sha256": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    },
+    "root": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entry_id",
+        "root_full_node_key_sha256",
+        "root_scc_identity_sha256",
+        "root_scc_digest",
+        "executable_digest"
+      ],
+      "properties": {
+        "entry_id": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 8191
+        },
+        "root_full_node_key_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "root_scc_identity_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "root_scc_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "executable_digest": {
+          "$ref": "#/$defs/digest"
+        }
+      }
+    }
+  },
+  "x-tetra-binary-contract": {
+    "magic_ascii": "T4RECLV1",
+    "header_bytes": 384,
+    "section_count": 12,
+    "directory_row_bytes": 64,
+    "first_payload_offset": 1152,
+    "byte_order": "BIG_ENDIAN",
+    "section_payload": "U64BE_COUNT_THEN_U64BE_LENGTH_AND_RECORD_BYTES",
+    "directory_digest_domain": "tetra.actor.remote-closure-section-directory.v1\u0000",
+    "artifact_digest": "SHA256_EXACT_EXTERNAL_ARTIFACT_BYTES",
+    "header_fields": [
+      {
+        "offset": 0,
+        "name": "magic",
+        "type": "ASCII8"
+      },
+      {
+        "offset": 8,
+        "name": "schema_version",
+        "type": "U32BE_CONST_1"
+      },
+      {
+        "offset": 12,
+        "name": "target_id",
+        "type": "U32BE_CONST_1"
+      },
+      {
+        "offset": 16,
+        "name": "header_bytes",
+        "type": "U32BE_CONST_384"
+      },
+      {
+        "offset": 20,
+        "name": "section_count",
+        "type": "U32BE_CONST_12"
+      },
+      {
+        "offset": 24,
+        "name": "flags",
+        "type": "U32BE_ZERO"
+      },
+      {
+        "offset": 28,
+        "name": "reserved0",
+        "type": "U32BE_ZERO"
+      },
+      {
+        "offset": 32,
+        "name": "total_bytes",
+        "type": "U64BE"
+      },
+      {
+        "offset": 40,
+        "name": "semantic_profile_digest",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 72,
+        "name": "opcode_contract_sha256",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 104,
+        "name": "function_contract_projection_sha256",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 136,
+        "name": "closure_schema_sha256",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 168,
+        "name": "section_directory_sha256",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 200,
+        "name": "type_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 208,
+        "name": "function_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 216,
+        "name": "node_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 224,
+        "name": "edge_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 232,
+        "name": "runtime_row_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 240,
+        "name": "target_set_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 248,
+        "name": "target_witness_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 256,
+        "name": "scc_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 264,
+        "name": "root_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 272,
+        "name": "decoded_semantic_bytes",
+        "type": "U64BE"
+      },
+      {
+        "offset": 280,
+        "name": "auxiliary_bytes",
+        "type": "U64BE"
+      },
+      {
+        "offset": 288,
+        "name": "reserved_tail",
+        "type": "ZERO_BYTES_96"
+      }
+    ],
+    "directory_fields": [
+      {
+        "offset": 0,
+        "name": "tag",
+        "type": "U16BE"
+      },
+      {
+        "offset": 2,
+        "name": "flags",
+        "type": "U16BE_ZERO"
+      },
+      {
+        "offset": 4,
+        "name": "ordinal",
+        "type": "U32BE_ZERO_BASED"
+      },
+      {
+        "offset": 8,
+        "name": "offset",
+        "type": "U64BE"
+      },
+      {
+        "offset": 16,
+        "name": "byte_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 24,
+        "name": "record_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 32,
+        "name": "payload_sha256",
+        "type": "RAW32_NONZERO"
+      }
+    ],
+    "section_tags": [
+      {
+        "tag": 1,
+        "name": "PROFILE_COMPONENTS",
+        "semantic_root": true
+      },
+      {
+        "tag": 2,
+        "name": "TYPE_TABLE",
+        "semantic_root": true
+      },
+      {
+        "tag": 3,
+        "name": "FUNCTION_CONTRACT_TABLE",
+        "semantic_root": true
+      },
+      {
+        "tag": 4,
+        "name": "FUNCTION_CONTRACT_TYPE_BINDINGS",
+        "semantic_root": true
+      },
+      {
+        "tag": 5,
+        "name": "NODE_TABLE",
+        "semantic_root": true
+      },
+      {
+        "tag": 6,
+        "name": "EDGE_TABLE",
+        "semantic_root": true
+      },
+      {
+        "tag": 7,
+        "name": "RUNTIME_REGISTRY",
+        "semantic_root": true
+      },
+      {
+        "tag": 8,
+        "name": "TARGET_SET_TABLE",
+        "semantic_root": true
+      },
+      {
+        "tag": 9,
+        "name": "TARGET_SET_PROOF",
+        "semantic_root": true
+      },
+      {
+        "tag": 10,
+        "name": "SCC_TABLE",
+        "semantic_root": true
+      },
+      {
+        "tag": 11,
+        "name": "ROOT_TABLE",
+        "semantic_root": true
+      },
+      {
+        "tag": 12,
+        "name": "AUXILIARY_MODULE_MANIFEST",
+        "semantic_root": false
+      }
+    ],
+    "section_record_layouts": [
+      {
+        "tag": 1,
+        "order": [
+          "component_ordinal_u32be",
+          "component_digest_raw32",
+          "component_preimage_bytes_u32be"
+        ]
+      },
+      {
+        "tag": 2,
+        "order": [
+          "type_ref_u32be",
+          "type_key_full_preimage_bytes_u32be",
+          "type_descriptor_bytes_u32be",
+          "type_scc_identity_bytes_u32be",
+          "type_scc_digest_raw32",
+          "type_key_digest_raw32"
+        ]
+      },
+      {
+        "tag": 3,
+        "order": [
+          "owner_full_node_key_bytes_u32be",
+          "function_contract_bytes_u32be",
+          "binding_count_u32be",
+          "function_contract_digest_raw32"
+        ]
+      },
+      {
+        "tag": 4,
+        "order": [
+          "function_contract_ordinal_u32be",
+          "occurrence_path_contract_string_v1",
+          "source_text_contract_string_v1",
+          "binding_kind_u8",
+          "target_bytes_u32be"
+        ]
+      },
+      {
+        "tag": 5,
+        "order": [
+          "full_node_key_bytes_u32be",
+          "function_contract_bytes_u32be",
+          "typed_semantic_hir_bytes_u32be",
+          "descriptor_or_constant_bytes_u32be",
+          "node_payload_digest_raw32"
+        ]
+      },
+      {
+        "tag": 6,
+        "order": [
+          "source_node_key_bytes_u32be",
+          "source_site_ordinal_u32be",
+          "edge_kind_u16be",
+          "edge_ordinal_u16be",
+          "target_node_key_bytes_u32be",
+          "edge_metadata_bytes_u32be"
+        ]
+      },
+      {
+        "tag": 7,
+        "order": [
+          "operation_symbol_key_bytes_u32be",
+          "runtime_semantic_contract_bytes_u32be",
+          "runtime_contract_digest_raw32"
+        ]
+      },
+      {
+        "tag": 8,
+        "order": [
+          "target_set_full_node_key_bytes_u32be",
+          "target_set_descriptor_bytes_u32be",
+          "target_set_digest_raw32"
+        ]
+      },
+      {
+        "tag": 9,
+        "order": [
+          "target_set_full_node_key_bytes_u32be",
+          "target_set_descriptor_bytes_u32be",
+          "witness_count_u32be",
+          "witness_rows_exact_bytes_u32be"
+        ]
+      },
+      {
+        "tag": 10,
+        "order": [
+          "scc_identity_minimum_full_key_bytes_u32be",
+          "scc_preimage_bytes_u32be",
+          "scc_digest_raw32"
+        ]
+      },
+      {
+        "tag": 11,
+        "order": [
+          "root_full_node_key_bytes_u32be",
+          "root_scc_identity_bytes_u32be",
+          "root_scc_digest_raw32",
+          "root_digest_raw32"
+        ]
+      },
+      {
+        "tag": 12,
+        "order": [
+          "complete_module_dependency_manifest_bytes_u32be"
+        ]
+      }
+    ],
+    "section_record_common_rule": {
+      "variable_bytes": "U32BE_LENGTH_THEN_EXACT_BYTES",
+      "reserved_or_trailing_bytes": "REJECT",
+      "reencode_byte_equality": true,
+      "equal_digest_unequal_preimage": "FATAL_PRODUCER_CORRUPTION"
+    }
+  },
+  "x-tetra-semantic-rules": [
+    "ARTIFACT_SHA256_EQUALS_EXTERNAL_BYTES",
+    "ARTIFACT_TOTAL_BYTES_EQUALS_HEADER_AND_RECEIPT",
+    "DIRECTORY_SHA256_RECOMPUTES_WITH_DOMAIN",
+    "SECTIONS_EXACT_TAG_ORDER_UNIQUE",
+    "PROFILE_COMPONENT_RECORD_COUNT_EQUALS_8",
+    "SECTIONS_CONTIGUOUS_NO_GAP_OVERLAP_OR_TRAILING_BYTE",
+    "SECTION_OFFSETS_START_AT_1152",
+    "SECTION_RECORD_COUNT_EQUALS_PAYLOAD_COUNT",
+    "SECTION_RECORD_LAYOUTS_EXACT_AND_REENCODE_BYTE_EQUAL",
+    "SECTION_RECORD_VARIABLE_FIELDS_ARE_U32BE_LENGTH_FRAMED",
+    "HEADER_COUNTS_EQUAL_SECTION_AND_RECEIPT_COUNTS",
+    "ROOT_COUNT_EQUALS_ROOTS_LENGTH",
+    "ROOT_ENTRY_IDS_STRICTLY_INCREASING",
+    "ROOT_ROWS_EQUAL_BINARY_ROOT_SECTION",
+    "OPCODE_SHA256_EQUALS_EXACT_CONTRACT_FILE",
+    "FUNCTION_PROJECTION_SHA256_EQUALS_EXACT_COMPONENT",
+    "CLOSURE_SCHEMA_SHA256_EQUALS_EXACT_SCHEMA_FILE",
+    "AUXILIARY_MANIFEST_EXCLUDED_FROM_NODE_SCC_AND_ROOT",
+    "RECEIPT_BYTES_NEVER_ENTER_ARTIFACT_DIGEST",
+    "DUPLICATE_JSON_KEYS_REJECT"
+  ],
+  "x-tetra-negative-fixtures": [
+    "TRUNCATED_HEADER",
+    "BAD_MAGIC_VERSION_TARGET_OR_RESERVED",
+    "DUPLICATE_MISSING_OR_REORDERED_SECTION",
+    "SECTION_GAP_OVERLAP_OR_OUT_OF_RANGE",
+    "SECTION_DIGEST_OR_COUNT_MISMATCH",
+    "ROOT_COUNT_OR_ORDER_MISMATCH",
+    "SCHEMA_OPCODE_OR_PROJECTION_DIGEST_MISMATCH",
+    "TRAILING_ARTIFACT_BYTE",
+    "RECEIPT_SELF_HASH_ATTEMPT",
+    "UNKNOWN_RECEIPT_PROPERTY"
+  ]
+}

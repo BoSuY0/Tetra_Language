@@ -1,0 +1,35 @@
+{
+  "schema": "tetra.surface.a11-calibration-fixture.v1",
+  "profile_id": "A11-LT1-N100-v1",
+  "clock": "CLOCK_MONOTONIC",
+  "thread_count": 1,
+  "cpu_affinity": [
+    0
+  ],
+  "buffer_bytes": 16777216,
+  "buffer_alignment": 4096,
+  "byte_rule": "byte[i] = (i * 131 + 17) & 255",
+  "buffer_sha256": "789ae1e03031156ab4fb0c19892b9197f8097298f66876e59cf1a63dc6cc0db2",
+  "operation_order": [
+    "fault and fill the complete private buffer",
+    "SHA-256 the complete buffer",
+    "compare the digest with buffer_sha256",
+    "sleep with TIMER_ABSTIME until start plus 100000000 ns",
+    "read CLOCK_MONOTONIC immediately after wake"
+  ],
+  "expected_median_ns": 100000000,
+  "run_count": 21,
+  "population_cv_max": {
+    "numerator": 3,
+    "denominator": 100
+  },
+  "median_ratio_min": {
+    "numerator": 95,
+    "denominator": 100
+  },
+  "median_ratio_max": {
+    "numerator": 105,
+    "denominator": 100
+  },
+  "failure": "Digest mismatch, missed absolute deadline, wrong affinity or any invalid run fails calibration."
+}

@@ -132,6 +132,7 @@ type bootstrapTaskIORegistry struct {
 		Paths                 []struct {
 			Locator string `json:"locator"`
 			Kind    string `json:"kind"`
+			Role    string `json:"role"`
 			Access  string `json:"access"`
 		} `json:"paths"`
 		Commands []struct {
@@ -202,6 +203,26 @@ func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, erro
 			}
 			if path.Access != "write" {
 				continue
+			}
+			if taskID == "WK-EXE-06" {
+				switch path.Role {
+				case "post_capture_activation_pointer":
+					if path.Kind != "file" {
+						return bootstrapTaskContract{}, errors.New("WK-EXE-06 activation pointer must be a file")
+					}
+					continue
+				case "capture_output":
+					if path.Locator != contract.captureOutput || path.Kind != "file" {
+						return bootstrapTaskContract{}, errors.New("WK-EXE-06 capture output contract is invalid")
+					}
+					captureDeclared = true
+					continue
+				case "capture_member":
+					// Continue below: these are the only implementation outputs
+					// staged and transitively bound before bundle capture.
+				default:
+					return bootstrapTaskContract{}, fmt.Errorf("WK-EXE-06 writable path has invalid publication role %q", path.Role)
+				}
 			}
 			if err := validateRepositoryLocator(path.Locator); err != nil {
 				return bootstrapTaskContract{}, fmt.Errorf("output %q: %w", path.Locator, err)
@@ -481,8 +502,16 @@ type bindingGroups struct {
 }
 
 func evidenceBindings(repo, rawRoot, rawDigest string, contract bootstrapTaskContract) (bindingGroups, error) {
-	byPath := make(map[string]string, len(wkEXE02BindingPaths))
-	for _, relative := range wkEXE02BindingPaths {
+	bindingPaths := append([]string(nil), wkEXE02BindingPaths...)
+	if contract.taskID == "WK-EXE-06" {
+		bindingPaths = append(bindingPaths,
+			"docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json",
+			"docs/contracts/release/v1-roadmap-execution-kernel.v4.schema.json",
+			"docs/plans/2026-07-22-wk-exe-06-trust-bundle-v4-successor-design.md",
+		)
+	}
+	byPath := make(map[string]string, len(bindingPaths))
+	for _, relative := range bindingPaths {
 		digest, err := digestFile(filepath.Join(repo, filepath.FromSlash(relative)))
 		if err != nil {
 			return bindingGroups{}, fmt.Errorf("bind %s: %w", relative, err)
@@ -505,10 +534,13 @@ func evidenceBindings(repo, rawRoot, rawDigest string, contract bootstrapTaskCon
 			"docs/contracts/release/v1-roadmap-execution-receipts.v2.schema.json",
 			"docs/contracts/release/v1-roadmap-execution-receipts.v3.schema.json",
 		}),
-		schema: pathBindings(byPath, []string{
-			"docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json",
-			"docs/contracts/release/v1-roadmap-task-io.v1.json",
-		}),
+		schema: pathBindings(byPath, func() []string {
+			paths := []string{"docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json", "docs/contracts/release/v1-roadmap-task-io.v1.json"}
+			if contract.taskID == "WK-EXE-06" {
+				paths = append(paths, "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json", "docs/contracts/release/v1-roadmap-execution-kernel.v4.schema.json")
+			}
+			return paths
+		}()),
 		toolchain: []EvidenceDigestBindingV1{
 			{ID: "go-runtime-version", SHA256: digestValue(runtime.Version())},
 		},

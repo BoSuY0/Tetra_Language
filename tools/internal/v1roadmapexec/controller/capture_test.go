@@ -282,8 +282,12 @@ func bootstrapTaskIOFixture(taskID string, extra []bootstrapFixturePath) []byte 
 	if taskID == "WK-EXE-02" {
 		captureLocator = ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-02-controller-replay.v1.json"
 	}
+	captureRole := "generated"
+	if taskID == "WK-EXE-06" {
+		captureRole = "capture_output"
+	}
 	paths := []bootstrapFixturePath{
-		{Locator: captureLocator, Kind: "file", Role: "generated", Access: "write"},
+		{Locator: captureLocator, Kind: "file", Role: captureRole, Access: "write"},
 	}
 	if taskID == "WK-EXE-02" {
 		for _, locator := range WKEXE02OutputLocators() {
@@ -361,7 +365,7 @@ func TestExecuteBootstrapTaskStagesWKEXE06MutationHarnessClosure(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeBootstrapTaskIOFixture(t, repo, bootstrapTaskIOFixture("WK-EXE-06", []bootstrapFixturePath{
-		{Locator: "verification/frozen.json", Kind: "file", Role: "generated", Access: "write"},
+		{Locator: "verification/frozen.json", Kind: "file", Role: "capture_member", Access: "write"},
 		{Locator: mutationCorpusLocator, Kind: "file", Role: "generated", Access: "read"},
 		{Locator: mutationHarnessLocator, Kind: "file", Role: "generated", Access: "read"},
 	}))

@@ -1,0 +1,61 @@
+{
+  "$id": "urn:tetra:schema:surface:text-evidence-claim-registry:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assignment_policy": {
+      "const": "EXACT_CLOSED_SINGLE_OWNER_PARTITION"
+    },
+    "claim_count": {
+      "const": 24
+    },
+    "claims": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptance_summary": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "claim_id": {
+            "pattern": "^TE-V1-(00[1-9]|01[0-9]|02[0-4])$",
+            "type": "string"
+          },
+          "evidence_schema": {
+            "const": "tetra.surface.text-evidence.v1"
+          },
+          "producer_task_id": {
+            "enum": [
+              "V1-076A",
+              "V1-076B",
+              "V1-076C",
+              "V1-076D",
+              "V1-076E"
+            ]
+          }
+        },
+        "required": [
+          "acceptance_summary",
+          "claim_id",
+          "evidence_schema",
+          "producer_task_id"
+        ],
+        "type": "object"
+      },
+      "maxItems": 24,
+      "minItems": 24,
+      "type": "array"
+    },
+    "schema": {
+      "const": "tetra.surface.text-evidence-claim-registry.v1"
+    }
+  },
+  "required": [
+    "assignment_policy",
+    "claim_count",
+    "claims",
+    "schema"
+  ],
+  "type": "object"
+}
