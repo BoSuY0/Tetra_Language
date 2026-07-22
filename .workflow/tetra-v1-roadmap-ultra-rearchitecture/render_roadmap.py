@@ -31,6 +31,10 @@ from typing import Callable, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proof_model import build_proof_authorities  # noqa: E402
+from product_orchestration import (  # noqa: E402
+    ValidationFailure as ProductOrchestrationFailure,
+    run as run_product_orchestration,
+)
 
 
 WORKFLOW_RELATIVE = Path(".workflow/tetra-v1-roadmap-ultra-rearchitecture")
@@ -21453,8 +21457,10 @@ def parse_arguments(arguments: list[str] | None) -> argparse.Namespace:
 def main(arguments: list[str] | None = None) -> int:
     options = parse_arguments(arguments)
     try:
-        result = run_transactional_renderer(write=bool(options.write))
-    except (RenderFailure, SystemExit) as error:
+        result = run_product_orchestration(
+            Path(__file__).resolve().parents[2], write=bool(options.write),
+        )
+    except (RenderFailure, ProductOrchestrationFailure, SystemExit) as error:
         message = str(error) or error.__class__.__name__
         print(f"render-roadmap: {message}", file=sys.stderr)
         return 1

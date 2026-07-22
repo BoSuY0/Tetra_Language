@@ -6339,3 +6339,16 @@ Decision authority:
 `user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra`.
 
 Status: `DECIDED`.
+<!-- PRODUCT_ORCHESTRATION_V2_BEGIN -->
+## TD-017 — Product Orchestration phase successor
+
+- **Provenance:** authorized repair prompt SHA-256 `c88e1cf22b0df8f672140db8374f87f6ae4078dabf14b59b3f81f8af39414642`.
+- **Decision:** activate a versioned phase DAG with command-scoped capabilities and immutable historical replay.
+- **Ownership:** `V1-000A#implementation` owns the shared external-capability receipt schema; `V1-004` consumes it.
+- **Invariant:** local readiness never depends on external evidence capability; promotion requires accepted evidence ancestry.
+- **Compatibility:** public 140-product and six-bootstrap task identities are unchanged.
+- **Historical G8:** retained as `DEFERRED_AUTHORING_PROJECTION`; it grants no active gate.
+- **Migration:** successor files are published as one generation and `v1-authority-manifest.v2.json` is replaced last.
+- **Rejected:** task-wide capability locks, fixture promotion, same-version byte edits, and bootstrap substitution through `V1-000`.
+- **Negative proof:** mutation tests reject wrong owner, local capability binding, local-only promotion, phase-set drift, and non-scheduler transitions.
+<!-- PRODUCT_ORCHESTRATION_V2_END -->

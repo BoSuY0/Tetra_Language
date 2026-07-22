@@ -54344,3 +54344,17 @@ Legacy traceability preserved:
 Implementation is complete only after V1-146. The current architecture/roadmap assignment ends
 before V1-135A and performs no commit, tag, release, registry write, credential use or legal
 signature. That boundary does not defer any technical decision.
+<!-- PRODUCT_ORCHESTRATION_V2_BEGIN -->
+## Product Orchestration successor generation
+
+The active Product Orchestration authority is generation `product-orchestration-v2`.
+It preserves all 140 public product task IDs and the six accepted bootstrap tasks,
+while materializing separate implementation and evidence nodes. Repository-local
+implementation continues when an unrelated evidence command waits for an external
+capability. `DONE` is derived only from `IMPLEMENTATION_DONE` plus `NOT_REQUIRED`
+or `EVIDENCE_ACCEPTED`.
+
+The bootstrap boundary is `WK-EXE-06 -> V1-000A#implementation` with outcome
+`BOOTSTRAP_TRUST_READY`. The historical V1 graph and its generation remain replay
+inputs and are not active scheduling authority.
+<!-- PRODUCT_ORCHESTRATION_V2_END -->
