@@ -1,0 +1,232 @@
+From 8f220dc70dcb6f333e6bbc2102c60d74072c8b2e Mon Sep 17 00:00:00 2001
+From: Tetra Bootstrap Authority <bootstrap@tetra.invalid>
+Date: Wed, 22 Jul 2026 12:00:00 +0300
+Subject: [PATCH] i386/tcg: add TETRA_DETERMINISTIC_MACHINE_V1 CPU contract
+
+Bind the native-bootstrap rehearsal to a closed, TCG-only x86-64-v2 CPU.
+The model has no AVX or host feature passthrough, rejects CPUID leaves outside
+its advertised ranges, derives TSC reads from a snapshotted read ordinal, and
+makes RDRAND/RDSEED fail deterministically with a zero destination.
+
+The external V1-000H harness remains responsible for the closed device set,
+one-vCPU topology, icount options, immutable disks and resource cgroup.
+---
+ target/i386/cpu.c            | 56 +++++++++++++++++++++++++++++++++++++---
+ target/i386/cpu.h            | 11 ++++++++
+ target/i386/machine.c        |  1 +
+ target/i386/tcg/fpu_helper.c | 14 ++++++++++
+ target/i386/tcg/int_helper.c |  6 +++++
+ target/i386/tcg/misc_helper.c|  6 ++++-
+ 6 files changed, 90 insertions(+), 5 deletions(-)
+
+diff --git a/target/i386/cpu.h b/target/i386/cpu.h
+--- a/target/i386/cpu.h
++++ b/target/i386/cpu.h
+@@ -1269,5 +1269,14 @@
+ #define CPUID_VENDOR_HYGON    "HygonGenuine"
+ 
++#define CPUID_VENDOR_TETRA_1 0x72746554 /* "Tetr" */
++#define CPUID_VENDOR_TETRA_2 0x43315661 /* "aV1C" */
++#define CPUID_VENDOR_TETRA_3 0x00005550 /* "PU\\0\\0" */
++#define CPUID_VENDOR_TETRA "TetraV1CPU"
++#define IS_TETRA_V1_CPU(env) \
++    ((env)->cpuid_vendor1 == CPUID_VENDOR_TETRA_1 && \
++     (env)->cpuid_vendor2 == CPUID_VENDOR_TETRA_2 && \
++     (env)->cpuid_vendor3 == CPUID_VENDOR_TETRA_3)
++
+ #define IS_INTEL_CPU(env) ((env)->cpuid_vendor1 == CPUID_VENDOR_INTEL_1 && \
+                            (env)->cpuid_vendor2 == CPUID_VENDOR_INTEL_2 && \
+                            (env)->cpuid_vendor3 == CPUID_VENDOR_INTEL_3)
+@@ -2186,6 +2194,9 @@ typedef struct CPUArchState {
+ 
+     uint64_t vm_vmcb;
+     uint64_t tsc_offset;
++    /* TETRA_DETERMINISTIC_MACHINE_V1 read ordinal; part of snapshots. */
++    uint64_t tetra_read_ordinal;
++
+     uint64_t intercept;
+     uint16_t intercept_cr_read;
+     uint16_t intercept_cr_write;
+diff --git a/target/i386/cpu.c b/target/i386/cpu.c
+--- a/target/i386/cpu.c
++++ b/target/i386/cpu.c
+@@ -3538,6 +3538,29 @@ static const X86CPUDefinition builtin_x86_defs[] = {
+  */
+ 
+ static const X86CPUDefinition builtin_x86_defs[] = {
++    {
++        .name = "TetraV1CPU",
++        .level = 0xd,
++        .vendor = CPUID_VENDOR_TETRA,
++        .family = 6,
++        .model = 1,
++        .stepping = 1,
++        .features[FEAT_1_EDX] =
++            PPRO_FEATURES | CPUID_MTRR | CPUID_CLFLUSH | CPUID_MCA |
++            CPUID_PSE36,
++        .features[FEAT_1_ECX] =
++            CPUID_EXT_SSE3 | CPUID_EXT_SSSE3 | CPUID_EXT_CX16 |
++            CPUID_EXT_SSE41 | CPUID_EXT_SSE42 | CPUID_EXT_POPCNT |
++            CPUID_EXT_XSAVE | CPUID_EXT_RDRAND,
++        .features[FEAT_7_0_EBX] =
++            CPUID_7_0_EBX_FSGSBASE | CPUID_7_0_EBX_RDSEED,
++        .features[FEAT_8000_0001_EDX] =
++            CPUID_EXT2_LM | CPUID_EXT2_SYSCALL | CPUID_EXT2_NX |
++            CPUID_EXT2_RDTSCP,
++        .features[FEAT_8000_0001_ECX] = CPUID_EXT3_LAHF_LM,
++        .xlevel = 0x80000008,
++        .model_id = "TETRA_DETERMINISTIC_MACHINE_V1",
++    },
+     {
+         .name = "qemu64",
+         .level = 0xd,
+@@ -7486,10 +7512,13 @@ static void x86_cpuid_set_vendor(Object *obj, const char *value,
+     X86CPU *cpu = X86_CPU(obj);
+     CPUX86State *env = &cpu->env;
+     int i;
++    size_t value_len = strlen(value);
+ 
+-    if (strlen(value) != CPUID_VENDOR_SZ) {
++    if (value_len != CPUID_VENDOR_SZ &&
++        strcmp(value, CPUID_VENDOR_TETRA) != 0) {
+         error_setg(errp, "value of property 'vendor' must consist of"
+-                   " exactly " stringify(CPUID_VENDOR_SZ) " characters");
++                   " exactly " stringify(CPUID_VENDOR_SZ) " characters"
++                   " (or be the closed TetraV1CPU identifier)");
+         return;
+     }
+ 
+@@ -7502,8 +7532,11 @@ static void x86_cpuid_set_vendor(Object *obj, const char *value,
+     env->cpuid_vendor2 = 0;
+     env->cpuid_vendor3 = 0;
+     for (i = 0; i < 4; i++) {
+-        env->cpuid_vendor1 |= ((uint8_t)value[i    ]) << (8 * i);
+-        env->cpuid_vendor2 |= ((uint8_t)value[i + 4]) << (8 * i);
+-        env->cpuid_vendor3 |= ((uint8_t)value[i + 8]) << (8 * i);
++        env->cpuid_vendor1 |= ((uint8_t)(i < value_len ? value[i] : 0))
++                              << (8 * i);
++        env->cpuid_vendor2 |= ((uint8_t)(i + 4 < value_len ? value[i + 4] : 0))
++                              << (8 * i);
++        env->cpuid_vendor3 |= ((uint8_t)(i + 8 < value_len ? value[i + 8] : 0))
++                              << (8 * i);
+     }
+ }
+@@ -8315,7 +8348,9 @@ static void x86_cpu_load_model(X86CPU *cpu, X86CPUModel *model)
+     /* legacy-cache defaults to 'off' if CPU model provides cache info */
+     cpu->legacy_cache = !x86_cpu_get_versioned_cache_info(cpu, model);
+ 
+-    env->features[FEAT_1_ECX] |= CPUID_EXT_HYPERVISOR;
++    if (strcmp(def->name, "TetraV1CPU") != 0) {
++        env->features[FEAT_1_ECX] |= CPUID_EXT_HYPERVISOR;
++    }
+ 
+     /* sysenter isn't supported in compatibility mode on AMD,
+      * syscall isn't supported in compatibility mode on Intel.
+@@ -8461,6 +8496,11 @@ void cpu_x86_cpuid(CPUX86State *env, uint32_t index, uint32_t count,
+         limit = env->cpuid_level;
+     }
+ 
++    if (IS_TETRA_V1_CPU(env) && index > limit) {
++        cpu_abort(env_cpu(env),
++                  "TETRA_DETERMINISTIC_MACHINE_V1 unknown CPUID leaf 0x%x",
++                  index);
++    }
+     if (index > limit) {
+         /* Intel documentation states that invalid EAX input will
+          * return the same information as EAX=cpuid_level
+@@ -8484,7 +8520,8 @@ void cpu_x86_cpuid(CPUX86State *env, uint32_t index, uint32_t count,
+         *ebx = (cpu->apic_id << 24) |
+                8 << 8; /* CLFLUSH size in quad words, Linux wants it. */
+         *ecx = env->features[FEAT_1_ECX];
+-        if ((*ecx & CPUID_EXT_XSAVE) && (env->cr[4] & CR4_OSXSAVE_MASK)) {
++        if (!IS_TETRA_V1_CPU(env) && (*ecx & CPUID_EXT_XSAVE) &&
++            (env->cr[4] & CR4_OSXSAVE_MASK)) {
+             *ecx |= CPUID_EXT_OSXSAVE;
+         }
+         *edx = env->features[FEAT_1_EDX];
+@@ -9308,6 +9345,9 @@ static void x86_cpu_reset_hold(Object *obj, ResetType type)
+ 
+     cr4 = 0;
+     xcr0 = XSTATE_FP_MASK;
++    if (IS_TETRA_V1_CPU(env)) {
++        xcr0 |= XSTATE_SSE_MASK;
++    }
+ 
+ #ifdef CONFIG_USER_ONLY
+     /* Enable all the features for user-mode.  */
+diff --git a/target/i386/tcg/misc_helper.c b/target/i386/tcg/misc_helper.c
+--- a/target/i386/tcg/misc_helper.c
++++ b/target/i386/tcg/misc_helper.c
+@@ -71,7 +71,11 @@ void helper_rdtsc(CPUX86State *env)
+     }
+     cpu_svm_check_intercept_param(env, SVM_EXIT_RDTSC, 0, GETPC());
+ 
+-    val = cpu_get_tsc(env) + env->tsc_offset;
++    if (IS_TETRA_V1_CPU(env)) {
++        val = ++env->tetra_read_ordinal;
++    } else {
++        val = cpu_get_tsc(env) + env->tsc_offset;
++    }
+     env->regs[R_EAX] = (uint32_t)(val);
+     env->regs[R_EDX] = (uint32_t)(val >> 32);
+ }
+diff --git a/target/i386/tcg/int_helper.c b/target/i386/tcg/int_helper.c
+--- a/target/i386/tcg/int_helper.c
++++ b/target/i386/tcg/int_helper.c
+@@ -443,6 +443,12 @@ void helper_cr4_testbit(CPUX86State *env, uint32_t bit)
+ 
+ target_ulong HELPER(rdrand)(CPUX86State *env)
+ {
++    if (IS_TETRA_V1_CPU(env)) {
++        env->cc_src = 0;
++        env->cc_op = CC_OP_EFLAGS;
++        return 0;
++    }
++
+     Error *err = NULL;
+     target_ulong ret;
+ 
+diff --git a/target/i386/tcg/fpu_helper.c b/target/i386/tcg/fpu_helper.c
+--- a/target/i386/tcg/fpu_helper.c
++++ b/target/i386/tcg/fpu_helper.c
+@@ -3176,6 +3176,10 @@ bool cpu_x86_xrstor(CPUX86State *env, void *host, size_t len, uint64_t rfbm)
+ 
+ uint64_t helper_xgetbv(CPUX86State *env, uint32_t ecx)
+ {
++    if (IS_TETRA_V1_CPU(env) && ecx == 0) {
++        return 3; /* x87 + SSE; AVX/YMM state is permanently absent. */
++    }
++
+     /* The OS must have enabled XSAVE.  */
+     if (!(env->cr[4] & CR4_OSXSAVE_MASK)) {
+         raise_exception_ra(env, EXCP06_ILLOP, GETPC());
+@@ -3198,6 +3202,16 @@ void helper_xsetbv(CPUX86State *env, uint32_t ecx, uint64_t mask)
+     uint32_t dummy, ena_lo, ena_hi;
+     uint64_t ena;
+ 
++    if (IS_TETRA_V1_CPU(env)) {
++        if (ecx != 0 || mask != (XSTATE_FP_MASK | XSTATE_SSE_MASK)) {
++            goto do_gpf;
++        }
++        env->xcr0 = XSTATE_FP_MASK | XSTATE_SSE_MASK;
++        cpu_sync_bndcs_hflags(env);
++        cpu_sync_avx_hflag(env);
++        return;
++    }
++
+     /* The OS must have enabled XSAVE.  */
+     if (!(env->cr[4] & CR4_OSXSAVE_MASK)) {
+         raise_exception_ra(env, EXCP06_ILLOP, GETPC());
+diff --git a/target/i386/machine.c b/target/i386/machine.c
+--- a/target/i386/machine.c
++++ b/target/i386/machine.c
+@@ -1819,6 +1819,7 @@ static const VMStateDescription vmstate_x86_cpu = {
+         VMSTATE_UINT64(env.vm_hsave, X86CPU),
+         VMSTATE_UINT64(env.vm_vmcb, X86CPU),
+         VMSTATE_UINT64(env.tsc_offset, X86CPU),
++        VMSTATE_UINT64(env.tetra_read_ordinal, X86CPU),
+         VMSTATE_UINT64(env.intercept, X86CPU),
+         VMSTATE_UINT16(env.intercept_cr_read, X86CPU),
+         VMSTATE_UINT16(env.intercept_cr_write, X86CPU),
+-- 
+2.47.3

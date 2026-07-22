@@ -1,0 +1,138 @@
+{
+  "schema": "tetra.release.heterogeneous-bootstrap-host-profile.v1",
+  "profile_id": "amd-bochs",
+  "site_id": "HOST_A",
+  "cpu": {
+    "vendor": "AuthenticAMD",
+    "family": 25,
+    "model": 97,
+    "hypervisor_cpuid_bit": false
+  },
+  "physical_ram_min": 17179869184,
+  "tpm": {
+    "version": "2.0",
+    "measured_boot": true,
+    "cas_nonce_quote": true,
+    "fresh_quote": true
+  },
+  "iommu": "enabled",
+  "measured_boot": {
+    "kernel": "required-distinct-digest",
+    "kernel_config": "required-distinct-digest",
+    "kernel_recipe": "required-distinct-digest",
+    "builder_root": "required-distinct-nonseed-ancestry",
+    "boot_pcrs": "required",
+    "initramfs": "required-distinct-digest",
+    "harness_source": "required-distinct-digest",
+    "harness_executable": "required-distinct-digest",
+    "syscall_trace": "required",
+    "signer_chain": "required-distinct-trust-root",
+    "launcher": "BOOTSTRAP_LAUNCHER_C_V1"
+  },
+  "isolation": {
+    "network_absent": true,
+    "swap_absent": true,
+    "zram_absent": true,
+    "zswap_enabled": false,
+    "overcommit_memory": 2,
+    "overcommit_ratio": 100,
+    "overcommit_kbytes": 0,
+    "memory_max": 12884901888,
+    "memory_high": 11811160064,
+    "memory_swap_max": 0,
+    "memory_oom_group": true,
+    "pids_max": 64,
+    "zero_memory_events": true
+  },
+  "vmm": {
+    "backend": "bochs-3.0",
+    "version": "3.0",
+    "execution_core": "interpreter",
+    "hardware_acceleration": false,
+    "source_archive": {
+      "source_id": "SL-BOCHS-3_0",
+      "url": "https://downloads.sourceforge.net/project/bochs/bochs/3.0/bochs-3.0.tar.gz",
+      "bytes": 5680930,
+      "sha256": "cb6f542b51f35a2cc9206b2a980db5602b7cd1b7cf2e4ed4f116acd5507781aa"
+    },
+    "patch": {
+      "path": "tools/native-bootstrap/patches/bochs/0001-bootstrap-deterministic-machine-v1.patch",
+      "sha256": "4a5d5b88dc944cb960723c4e963f65c9dc02466a157951ffcb254120a8959f33"
+    }
+  },
+  "machine": {
+    "schema": "tetra.release.deterministic-bootstrap-machine.v1",
+    "machine_id": "TETRA_DETERMINISTIC_MACHINE_V1",
+    "cpu": {
+      "vendor_id": "TetraV1CPU",
+      "architecture_level": "x86-64-v2",
+      "vcpus": 1,
+      "sockets": 1,
+      "cores": 1,
+      "threads": 1,
+      "osxsave": false,
+      "avx": false,
+      "host_feature_passthrough": false,
+      "unknown_leaf_policy": "terminate",
+      "xcr0": 3
+    },
+    "memory": { "guest_bytes": 8589934592, "hotplug": false },
+    "storage": { "bus": "ide", "source_disk": "read-only", "output_disk": "fresh-private" },
+    "devices": {
+      "serial_console": true,
+      "rtc": false,
+      "hpet": false,
+      "network": false,
+      "usb": false,
+      "audio": false,
+      "graphics": false,
+      "entropy": false,
+      "hotplug": false
+    },
+    "time": { "tsc": "command-read-ordinal", "clock_syscalls": "deny-and-trace", "vdso_clock_page": false },
+    "randomness": {
+      "rdrand": "deterministic-failure-zero-destination",
+      "rdseed": "deterministic-failure-zero-destination",
+      "getrandom": "deny-and-trace",
+      "random_devices": "deny-and-trace"
+    },
+    "execution": {
+      "nonpromoting": true,
+      "checkpoint_policy": "declared-command-boundaries-with-adjacent-event-root-replay",
+      "unmanifested_access": "terminate",
+      "nondeterministic_exit": "terminate"
+    },
+    "resource_limits": {
+      "instruction_cap": 17592186044416,
+      "minimum_rate": 4525000,
+      "wall_seconds": 3888000,
+      "output_bytes": 68719476736,
+      "jobs": 1
+    }
+  },
+  "campaign": {
+    "seeds": ["a", "b"],
+    "nonpromoting": true,
+    "destroy_output": true,
+    "cross_cell_cache": false,
+    "base_cut": "BOOTSTRAP_CONVERGENCE_CAPSULE_V1:GCC-10.5.0",
+    "go_suffix": "GO_BOOTSTRAP_REHEARSAL_SUFFIX_V1:20260507+go1.17.13",
+    "jobs": 1,
+    "task_wall_seconds": 15552000
+  },
+  "capability_binding_keys": [
+    "intel-machine-id", "intel-tpm-quote", "intel-kernel", "qemu-root",
+    "intel-backing-root", "amd-machine-id", "amd-tpm-quote", "amd-kernel",
+    "bochs-root", "amd-backing-root", "independence-proof", "lease-pair"
+  ],
+  "cross_site_independence": {
+    "cpu_vendor": "distinct",
+    "tpm_ek": "distinct",
+    "kernel_builder": "distinct",
+    "harness_builder": "distinct",
+    "harness_implementation": "distinct",
+    "vmm_core": "source-disjoint",
+    "storage": "distinct",
+    "backing_root": "distinct"
+  }
+}
