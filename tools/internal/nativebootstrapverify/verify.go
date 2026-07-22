@@ -240,7 +240,7 @@ func validateDerivationRule(rule map[string]any, literals []any) error {
 	required := map[string][]string{
 		"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1":        {"binary_all_source_id", "binary_amd64_source_id", "sources_source_id", "snapshot_origin", "snapshot_prefix", "root_packages"},
 		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_policy"},
-		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
+		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[stringValue(rule, "kind")]
 	if len(values) != len(required) {
 		return errors.New("derivation parameter closure mismatch")
@@ -268,7 +268,9 @@ func validateDerivationRule(rule map[string]any, literals []any) error {
 		}
 	case "NORMALIZED_GIT_ARCHIVE_V1":
 		commitTime, err := strconv.ParseInt(values["commit_time_unix"], 10, 64)
-		if err != nil || commitTime <= 0 || !isHexWidth(values["commit"], 40) || !isHexWidth(values["tree"], 40) ||
+		if err != nil || commitTime <= 0 || !strings.HasPrefix(values["tag_ref"], "refs/tags/") ||
+			!isHexWidth(values["tag_object"], 40) || !isHexWidth(values["tag_target"], 40) ||
+			!isHexWidth(values["commit"], 40) || !isHexWidth(values["tree"], 40) ||
 			!isSHA256(values["output_sha256"]) || !strings.HasSuffix(values["prefix"], "/") {
 			return errors.New("normalized Git archive parameters invalid")
 		}

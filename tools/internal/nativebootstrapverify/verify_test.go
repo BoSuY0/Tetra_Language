@@ -153,7 +153,7 @@ func newPairFixture(t *testing.T) pairFixture {
 	ruleParameters := [][]any{
 		{"binary_all_source_id=DEB-ALL", "binary_amd64_source_id=DEB-AMD64", "sources_source_id=DEB-SOURCES", "snapshot_origin=https://snapshot.debian.org", "snapshot_prefix=/archive/debian/20260715T000000Z", "root_packages=root"},
 		{"repository_source_id=LIVE-REPO", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0", "mirror_policy=LEFTMOST_HTTPS_V1"},
-		{"repository_source_id=GIT-REPO", "commit=" + commit, "commit_time_unix=946684800", "tree=" + gitTree, "prefix=fixture/", "output_source_id=SL-FIXTURE-NORMALIZED", "output_sha256=" + normalizedDigest, "project=fixture", "version=1"},
+		{"repository_source_id=GIT-REPO", "tag_ref=refs/tags/v1", "tag_object=" + tag, "tag_target=" + commit, "commit=" + commit, "commit_time_unix=946684800", "tree=" + gitTree, "prefix=fixture/", "output_source_id=SL-FIXTURE-NORMALIZED", "output_sha256=" + normalizedDigest, "project=fixture", "version=1"},
 	}
 	ruleRoots := [][]any{{"DEB-ALL", "DEB-AMD64", "DEB-SOURCES"}, {"LIVE-REPO"}, {"GIT-REPO"}}
 	rules := []any{}

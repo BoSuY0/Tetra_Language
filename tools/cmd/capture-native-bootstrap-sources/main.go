@@ -437,7 +437,7 @@ func validateDerivationParameters(kind string, rawParameters, rawRoots []any) er
 	required := map[string][]string{
 		"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1":        {"binary_all_source_id", "binary_amd64_source_id", "sources_source_id", "snapshot_origin", "snapshot_prefix", "root_packages"},
 		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_policy"},
-		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
+		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[kind]
 	if len(parameters) != len(required) {
 		return errors.New("unknown or omitted derivation parameter")
@@ -467,7 +467,9 @@ func validateDerivationParameters(kind string, rawParameters, rawRoots []any) er
 	}
 	if kind == "NORMALIZED_GIT_ARCHIVE_V1" {
 		commitTime, err := strconv.ParseInt(parameters["commit_time_unix"], 10, 64)
-		if err != nil || commitTime <= 0 || !isHexWidth(parameters["commit"], 40) || !isHexWidth(parameters["tree"], 40) ||
+		if err != nil || commitTime <= 0 || !strings.HasPrefix(parameters["tag_ref"], "refs/tags/") ||
+			!isHexWidth(parameters["tag_object"], 40) || !isHexWidth(parameters["tag_target"], 40) ||
+			!isHexWidth(parameters["commit"], 40) || !isHexWidth(parameters["tree"], 40) ||
 			!isSHA256(parameters["output_sha256"]) || !strings.HasSuffix(parameters["prefix"], "/") {
 			return errors.New("normalized Git identity mismatch")
 		}
@@ -1012,6 +1014,9 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 		for _, object := range source.authenticationObjects {
 			digest := stringValue(object, "sha256")
 			expectedBytes, _ := uintValue(object, "bytes", 0, aggregateByteLimit)
+			if source.authenticationMode == "GIT_SMART_HTTP_COMMIT_TREE_V1" && digest == source.expectedSHA256 {
+				continue
+			}
 			if existing, ok := byDigest[digest]; ok {
 				if staged[existing].bytes != expectedBytes {
 					return staged, observations, nil, classifiedError{"SOURCE_ARTIFACT_SIZE_MISMATCH", errors.New("duplicate digest has unequal size")}
@@ -1058,9 +1063,24 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 			if aggregate > aggregateByteLimit-source.expectedBytes {
 				return staged, observations, nil, classifiedError{"SOURCE_ARTIFACT_SIZE_MISMATCH", errors.New("aggregate capture limit")}
 			}
-			stage, rows, err := downloadExpected(ctx, o.casRootFD, roots, source.sourceID,
-				source.sourceID, "SOURCE_ARCHIVE", source.origin, source.path,
-				source.terminalHost, source.terminalPath, source.expectedBytes, source.expectedSHA256, source.value["redirects"].([]any))
+			var stage stagedObject
+			var rows []map[string]any
+			var err error
+			if source.authenticationMode == "GIT_SMART_HTTP_COMMIT_TREE_V1" {
+				rule, ruleErr := gitDerivationRule(recipe.rules, source.sourceID)
+				if ruleErr != nil {
+					return staged, observations, nil, classifiedError{"CAPTURE_PLAN_EXPANSION_MISMATCH", ruleErr}
+				}
+				var raw []byte
+				raw, rows, err = acquireGitSmartHTTPArchive(ctx, roots, source, rule)
+				if err == nil {
+					stage, err = stageBytes(o.casRootFD, raw, source.sourceID, source.sourceID, "SOURCE_ARCHIVE")
+				}
+			} else {
+				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, source.sourceID,
+					source.sourceID, "SOURCE_ARCHIVE", source.origin, source.path,
+					source.terminalHost, source.terminalPath, source.expectedBytes, source.expectedSHA256, source.value["redirects"].([]any))
+			}
 			if err != nil {
 				return staged, observations, nil, classifyCaptureError(source, nil, err)
 			}
@@ -1148,6 +1168,15 @@ func verifyAuthentication(source sourceModel, staged []stagedObject, byDigest ma
 				!strings.HasPrefix(stringValue(object, "signer_fingerprint"), "SOURCE_ROW:") {
 				return errors.New("derivation root authentication invalid")
 			}
+		}
+		return nil
+	case mode == "GIT_SMART_HTTP_COMMIT_TREE_V1":
+		if stringValue(source.value, "vcs_repository") != source.origin+source.path ||
+			!strings.HasPrefix(stringValue(source.value, "vcs_ref"), "refs/tags/") ||
+			!isHexWidth(stringValue(source.value, "tag_object"), 40) ||
+			!isHexWidth(stringValue(source.value, "peeled_commit"), 40) ||
+			!isHexWidth(stringValue(source.value, "tree"), 40) {
+			return errors.New("Git smart-HTTP source identity invalid")
 		}
 		return nil
 	default:

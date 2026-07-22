@@ -3,17 +3,37 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"crypto/sha1"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestGitObservationTransportRejectsRequestsOutsideFrozenRepository(t *testing.T) {
+	request, err := http.NewRequest(http.MethodGet, "https://127.0.0.1:1/not-glibc/info/refs?service=git-upload-pack", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := &gitObservationTransport{
+		roots:       x509.NewCertPool(),
+		sourceID:    "SL-GLIBC-GIT-1C9988E",
+		allowedHost: "sourceware.org",
+		allowedPath: "/git/glibc.git",
+	}
+	if _, err := transport.RoundTrip(request); err == nil || err.Error() != "Git smart-HTTP request outside frozen repository" {
+		t.Fatalf("outside request error = %v", err)
+	}
+}
 
 func TestDeriveDebianClosureUsesFrozenDependencyPolicy(t *testing.T) {
 	all := []byte("Package: docs\nVersion: 1\nArchitecture: all\nFilename: pool/docs_1_all.deb\nSize: 3\nSHA256: " + testSHA('d') + "\n\n")
@@ -196,6 +216,47 @@ func TestNormalizeOfficialGlibcArchiveWhenMaterialized(t *testing.T) {
 	}
 }
 
+func TestAcquireOfficialSourcewareGitArchiveWhenRequested(t *testing.T) {
+	if os.Getenv("TETRA_TEST_SOURCEWARE_GIT") != "1" {
+		t.Skip("official Sourceware smart-HTTP acquisition not requested")
+	}
+	caRaw, err := os.ReadFile(filepath.Join("..", "..", "roadmapexec", "capsule", "ca", "ca-bundle.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caRaw) {
+		t.Fatal("frozen CA bundle invalid")
+	}
+	commit := "1c9988e52540c844928c6d93ff45305adc2c24a0"
+	tree := "0fa358553eb3ed41bbebeea5ea153b53b63b75d3"
+	source := sourceModel{
+		sourceID: "SL-GLIBC-GIT-1C9988E", origin: "https://sourceware.org", path: "/git/glibc.git",
+		expectedBytes: 284293120, expectedSHA256: "59cbf8ee4222ab5e0f87fe1cc27852cd881e05ac22c535c9c566bca899aa6870",
+		value: map[string]any{
+			"vcs_repository": "https://sourceware.org/git/glibc.git",
+			"vcs_ref":        "refs/tags/glibc-2.43",
+			"tag_object":     "5d3654a1b7dccb7959df975ab26868612dbcd24e", "peeled_commit": commit, "tree": tree,
+		},
+	}
+	rule := map[string]any{"parameters": []any{
+		"repository_source_id=SL-GLIBC-GIT-1C9988E", "tag_ref=refs/tags/glibc-2.43",
+		"tag_object=5d3654a1b7dccb7959df975ab26868612dbcd24e", "tag_target=f762ccf84f122d1354f103a151cba8bde797d521", "commit=" + commit,
+		"commit_time_unix=1783990773", "tree=" + tree, "prefix=glibc-2.43-tetra/",
+		"output_source_id=SL-GLIBC-2_43", "output_sha256=667d59d8ff4f57a6ab8d7071f6845d4547bb3530e5c29f200bcd421b522f9525",
+		"project=glibc", "version=2.43",
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	raw, observations, err := acquireGitSmartHTTPArchive(ctx, roots, source, rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) != int(source.expectedBytes) || digestBytes(raw) != source.expectedSHA256 || len(observations) < 2 {
+		t.Fatalf("Sourceware archive bytes=%d sha256=%s observations=%d", len(raw), digestBytes(raw), len(observations))
+	}
+}
+
 func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
 	binaryAll := []byte("Package: docs\nVersion: 1\nArchitecture: all\nFilename: pool/docs_1_all.deb\nSize: 3\nSHA256: " + testSHA('d') + "\n\n")
 	binaryAMD64 := []byte("Package: root\nVersion: 1\nArchitecture: amd64\nFilename: pool/root_1_amd64.deb\nSize: 4\nSHA256: " + testSHA('a') + "\n\n")
@@ -253,7 +314,8 @@ func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
 			"repository_source_id=LIVE-REPO", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0", "mirror_policy=LEFTMOST_HTTPS_V1",
 		}, 1),
 		testRule("NORMALIZED_GIT_ARCHIVE_V1", []string{"GIT-REPO"}, []string{
-			"repository_source_id=GIT-REPO", "commit=" + strings.Repeat("b", 40), "commit_time_unix=946684800", "tree=" + tree, "prefix=project-1/",
+			"repository_source_id=GIT-REPO", "tag_ref=refs/tags/v1", "tag_object=" + strings.Repeat("a", 40), "tag_target=" + strings.Repeat("b", 40),
+			"commit=" + strings.Repeat("b", 40), "commit_time_unix=946684800", "tree=" + tree, "prefix=project-1/",
 			"output_source_id=SL-PROJECT-NORMALIZED", "output_sha256=" + digestBytes(normalized), "project=project", "version=1",
 		}, 1),
 	}

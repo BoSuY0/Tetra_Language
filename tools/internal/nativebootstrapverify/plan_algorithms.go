@@ -614,7 +614,7 @@ func gitObjectSHA1(kind string, body []byte) []byte {
 
 func normalizeGitArchive(repository []byte, expectedTree, prefix, commit string, commitTime int64) ([]byte, error) {
 	if !isHexWidth(expectedTree, 40) || !isHexWidth(commit, 40) || commitTime <= 0 ||
-		prefix == "" || !strings.HasSuffix(prefix, "/") || path.Clean(prefix) != strings.TrimSuffix(prefix, "/") {
+		(prefix != "" && (!strings.HasSuffix(prefix, "/") || path.Clean(prefix) != strings.TrimSuffix(prefix, "/"))) {
 		return nil, errors.New("normalized Git archive parameters invalid")
 	}
 	actualTree, err := gitTreeSHA1(repository)
@@ -656,8 +656,10 @@ func normalizeGitArchive(repository []byte, expectedTree, prefix, commit string,
 		}
 		return nil
 	}
-	if err := writeHeader("", archiveFile{}, true); err != nil {
-		return nil, err
+	if prefix != "" {
+		if err := writeHeader("", archiveFile{}, true); err != nil {
+			return nil, err
+		}
 	}
 	keys := gitArchiveOrder(files)
 	for _, name := range keys {

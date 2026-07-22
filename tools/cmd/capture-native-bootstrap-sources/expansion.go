@@ -28,6 +28,22 @@ type derivedDescriptor struct {
 	generated               []byte
 }
 
+func gitDerivationRule(rules []map[string]any, sourceID string) (map[string]any, error) {
+	for _, rule := range rules {
+		if stringValue(rule, "kind") != "NORMALIZED_GIT_ARCHIVE_V1" {
+			continue
+		}
+		parameters, err := derivationParameterMap(rule)
+		if err != nil {
+			return nil, err
+		}
+		if parameters["repository_source_id"] == sourceID {
+			return rule, nil
+		}
+	}
+	return nil, errors.New("normalized Git derivation rule absent")
+}
+
 func derivePlanDescriptors(recipe recipeModel, staged []stagedObject, byDigest map[string]int) ([]derivedDescriptor, error) {
 	rootByID := make(map[string]sourceModel, len(recipe.sources))
 	rawByID := make(map[string][]byte, len(recipe.sources))
