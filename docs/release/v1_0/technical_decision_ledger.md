@@ -6513,3 +6513,24 @@ Status: `DECIDED`.
 - Nonclaims: the decision itself provides no network capture, G0, host-pair,
   product acceptance, publication, release, signing, legal or external
   capability evidence.
+
+## TD-028 — Native Toolchain V10 source-row absence unions
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V10`.
+- Parent: `docs/architecture/native_toolchain_capsule_v9.md`, SHA-256
+  `ffd342bd597cd88029debcb8563a04d21328c0c88e3ec25de4181a73bdc49011`.
+- Successor: `docs/architecture/native_toolchain_capsule_v10.md`, SHA-256
+  `67c17c900bce86624f1714707ee8f318b1c287d57d208d9cceed955dd0ab0967`.
+- Counterexample: frozen source rows require coupled null selected-index arms
+  and coupled empty index/VCS/Git arms, while the active schemas rejected all
+  such absence values; signer-free authentication objects were also rejected.
+- Selected design: preserve fields and IDs, encode only the already-frozen
+  null/empty unions, and reject every mixed arm.
+- Rejected: sentinel digests, fabricated index/VCS identities, and weakening
+  the recipe to arbitrary strings.
+- Invalidation: two schema bytes, active Native authority, outer registry
+  decision, decision-bearing producer bytes, Product Orchestration authority,
+  and generated roots. Fourteen command row IDs remain fixed.
+- Nonclaims: no capture, G0, external capability, host qualification, product
+  acceptance, publication, release, signing or legal evidence is inferred.

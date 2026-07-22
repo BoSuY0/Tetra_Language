@@ -1,6 +1,6 @@
 {
   "schema": "https://tetra-lang.org/schemas/release/native-command-source-registry.v1.schema.json",
-  "decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V9",
+  "decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V10",
   "row_count": 14,
   "rows": [
     {
@@ -1106,9 +1106,11 @@
         "RUST_SOURCE_IDENTITY_MISMATCH",
         "SOURCE_ARTIFACT_DIGEST_MISMATCH",
         "SOURCE_ARTIFACT_SIZE_MISMATCH",
-        "SOURCE_SIGNATURE_INVALID"
+        "SOURCE_SIGNATURE_INVALID",
+        "SOURCE_ATTESTATION_INVALID",
+        "SOURCE_CAPTURE_PUBLICATION_FAILED"
       ],
-      "row_id": "6a467b34a5d3b38645d36a78c92c0bdf5e0dba0cf091f38669cde0bd6431bb56"
+      "row_id": "3ebff1032eb13bcd05a104c2fa990142560027ec2fcd0ca63dcc317743f03037"
     },
     {
       "ordinal": 3,
@@ -4908,7 +4910,7 @@
       "row_id": "ec1b7716b465da4c4f2638008b57371fce9ca287b61275253bdcee4f08892411"
     }
   ],
-  "ordered_rows_sha256": "e402a9ae3e12c79b3a21650ae89387547324330b921ede829a4e717be6f6608c",
+  "ordered_rows_sha256": "2af0e28a77d528a5616b84d865984d18b0a8e1a28220eb3c42ac2638fb7ee148",
   "executable_id_set_sha256": "59c396736aff1f4186b47325ed35c74c1cf0231cabc8117b1c919d5bc81345b4",
   "source_path_set_sha256": "10c7d50f455651e27bc8a8ee17e8fd9e8687f4b8cfb3a3472f08e71492fdff5e",
   "pair_map_sha256": "5a0ed354b5d22b3731361c4139bcb9cb8bd3d0c3b5c6ee2d8e345ad277bfac54",
@@ -4929,5 +4931,5 @@
     "NO_G0_BINDINGS",
     "NO_RUNTIME_PASS_RECEIPTS"
   ],
-  "registry_id": "c62a79210307844336fa6338a96b69b5f5a79a551fac9878b068e10c8fdbe5ce"
+  "registry_id": "289c585e03649e18831830053419105638647e19c48daddc3c104d9a9a01e9c1"
 }

@@ -63,11 +63,11 @@ class NativeToolchainV9SuccessorTest(unittest.TestCase):
             self.assertEqual(value["properties"]["schema"]["const"], schema)
             self.assertIn(key, value["required"])
 
-    def test_registry_advances_outer_decision_without_row_drift(self):
+    def test_current_registry_preserves_v9_fd_profile(self):
         value = json.loads(REGISTRY.read_text())
-        self.assertEqual(value["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V9")
+        self.assertEqual(value["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V10")
         row = value["rows"][2]
-        self.assertEqual(row["row_id"], "6a467b34a5d3b38645d36a78c92c0bdf5e0dba0cf091f38669cde0bd6431bb56")
+        self.assertEqual(row["row_id"], "3ebff1032eb13bcd05a104c2fa990142560027ec2fcd0ca63dcc317743f03037")
         self.assertEqual(row["fd_map"][0]["fd"], 3)
         self.assertEqual(row["fd_map"][-1]["fd"], 8)
 
@@ -76,8 +76,8 @@ class NativeToolchainV9SuccessorTest(unittest.TestCase):
         t1 = freeze.split("### T1 — native toolchain", 1)[1].split(
             "### R1 — packaging and release", 1
         )[0]
-        self.assertIn("docs/architecture/native_toolchain_capsule_v9.md", t1)
-        self.assertNotIn("docs/architecture/native_toolchain_capsule_v8.md", t1)
+        self.assertIn("docs/architecture/native_toolchain_capsule_v10.md", t1)
+        self.assertNotIn("docs/architecture/native_toolchain_capsule_v9.md", t1)
         ledger = LEDGER.read_text(encoding="utf-8")
         self.assertIn("## TD-027 — Native Toolchain V9 fd-only capture closure", ledger)
         self.assertIn(V9_SHA256, ledger)

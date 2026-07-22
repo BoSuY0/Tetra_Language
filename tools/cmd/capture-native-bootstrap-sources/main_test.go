@@ -2,62 +2,1001 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+	"unsafe"
+
+	"golang.org/x/crypto/openpgp"
+	openpgppacket "golang.org/x/crypto/openpgp/packet"
 )
 
-func TestRunRejectsLiveCaptureWithoutCapability(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	err := run([]string{"--mode", "live", "--site", "intel"}, &stdout, &stderr)
-	if err == nil || !strings.Contains(err.Error(), "CAPABILITY_RECEIPT_REQUIRED") {
-		t.Fatalf("error = %v", err)
-	}
-}
+const sigstoreTrustFingerprint = "SIGSTORE_TUF_TARGET_SHA256:6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66"
 
-func TestRunFixtureProducesNonPromotingReceipt(t *testing.T) {
-	root := filepath.Join("testdata", "valid")
-	out := filepath.Join(t.TempDir(), "capture.json")
-	var stdout, stderr bytes.Buffer
-	err := run([]string{
-		"--mode", "fixture", "--site", "intel",
-		"--source-lock", filepath.Join(root, "source-lock.json"),
-		"--capability-receipt", filepath.Join(root, "capability-intel.json"),
-		"--fixture-root", root, "--out", out,
-	}, &stdout, &stderr)
+func TestParseOptionsRequiresRegisteredV10DescriptorProfile(t *testing.T) {
+	got, err := parseOptions([]string{
+		"--recipe-fd=3", "--ca-bundle-fd=4", "--keyring-fd=5",
+		"--site", "HOST_I", "--cas-root-fd=6", "--receipt-fd=7",
+		"--response-set-fd=8",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout.String(), `"promotion_eligible":false`) {
-		t.Fatalf("stdout = %s", stdout.String())
+	if got.recipeFD != 3 || got.caBundleFD != 4 || got.keyringFD != 5 ||
+		got.casRootFD != 6 || got.receiptFD != 7 || got.responseSetFD != 8 || got.site != "HOST_I" {
+		t.Fatalf("options = %#v", got)
+	}
+	for _, mutation := range [][]string{
+		{"--recipe-fd=9", "--ca-bundle-fd=4", "--keyring-fd=5", "--site", "HOST_I", "--cas-root-fd=6", "--receipt-fd=7", "--response-set-fd=8"},
+		{"--recipe-fd=3", "--ca-bundle-fd=4", "--keyring-fd=5", "--site", "intel", "--cas-root-fd=6", "--receipt-fd=7", "--response-set-fd=8"},
+		{"--mode", "fixture", "--site", "HOST_I"},
+	} {
+		if _, err := parseOptions(mutation); err == nil {
+			t.Fatalf("accepted stale/mutated argv: %v", mutation)
+		}
 	}
 }
 
-func TestRunRejectsCredentialAndAuthenticationDowngradeFixtures(t *testing.T) {
-	root := filepath.Join("testdata", "valid")
-	negative := filepath.Join("testdata", "negative")
-	for _, testCase := range []struct {
-		name     string
-		extra    []string
-		expected string
-	}{
-		{"credential", []string{"--capability-receipt", filepath.Join(negative, "capability-credential.json")}, "CAPABILITY_SCOPE_INVALID"},
-		{"authentication", []string{"--authentication-matrix", filepath.Join(negative, "authentication-mode-downgrade.json")}, "SOURCE_ATTESTATION_INVALID"},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			args := []string{
-				"--mode", "fixture", "--site", "intel",
-				"--source-lock", filepath.Join(root, "source-lock.json"),
-				"--capability-receipt", filepath.Join(root, "capability-intel.json"),
-				"--authentication-matrix", filepath.Join(root, "authentication-matrix.json"),
-				"--fixture-root", root, "--out", filepath.Join(t.TempDir(), "capture.json"),
-			}
-			args = append(args, testCase.extra...)
-			var stdout, stderr bytes.Buffer
-			err := run(args, &stdout, &stderr)
-			if err == nil || !strings.Contains(err.Error(), testCase.expected) {
-				t.Fatalf("error = %v, want %s", err, testCase.expected)
+func TestRequireSealedInputRejectsRegularFileAndAcceptsReadOnlySealedMemfd(t *testing.T) {
+	regular, err := os.CreateTemp(t.TempDir(), "regular")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer regular.Close()
+	if err := requireSealedInputFD(int(regular.Fd())); err == nil {
+		t.Fatal("unsealed regular file accepted")
+	}
+	name, _ := syscall.BytePtrFromString("sealed-input")
+	const sysMemfdCreate = 319
+	fd, _, errno := syscall.Syscall(sysMemfdCreate, uintptr(unsafe.Pointer(name)), 0x0002, 0)
+	if errno != 0 {
+		t.Skipf("memfd unavailable: %v", errno)
+	}
+	defer syscall.Close(int(fd))
+	if _, err := syscall.Write(int(fd), []byte("sealed")); err != nil {
+		t.Fatal(err)
+	}
+	seals := uintptr(fSealSeal | fSealShrink | fSealGrow | fSealWrite)
+	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, fd, 1033, seals); errno != 0 {
+		t.Fatal(errno)
+	}
+	readOnly, err := os.Open("/proc/self/fd/" + strconv.Itoa(int(fd)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer readOnly.Close()
+	if err := requireSealedInputFD(int(readOnly.Fd())); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFrozenCABundleIdentityRejectsSealedTrustSubstitution(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "roadmapexec", "capsule", "ca", "ca-bundle.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) != frozenCABytes || digestBytes(raw) != frozenCASHA256 {
+		t.Fatal("accepted WK-EXE-06 CA member drifted")
+	}
+	mutated := append([]byte(nil), raw...)
+	mutated[len(mutated)-1] ^= 1
+	if len(mutated) == frozenCABytes && digestBytes(mutated) == frozenCASHA256 {
+		t.Fatal("CA mutation retained frozen identity")
+	}
+}
+
+func TestParseRecipeVerifiesCompleteV10IdentityAndSourceRows(t *testing.T) {
+	recipe := minimalRecipe(t)
+	raw := canonicalForTest(t, recipe)
+	parsed, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.generation != 1 || len(parsed.sources) != 1 || parsed.sources[0].sourceID != "SL-RUST-1_97_1" {
+		t.Fatalf("parsed recipe = %#v", parsed)
+	}
+	indented, err := json.MarshalIndent(recipe, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseRecipe(indented); err == nil || !strings.Contains(err.Error(), "NATIVE_SCHEMA_MISMATCH") {
+		t.Fatalf("noncanonical recipe error = %v", err)
+	}
+
+	mutated := cloneMap(t, recipe)
+	mutated["source_rows"].([]any)[0].(map[string]any)["ordinal"] = json.Number("1")
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "SOURCE_ROW_IDENTITY_MISMATCH") {
+		t.Fatalf("ordinal mutation error = %v", err)
+	}
+
+	mutated = cloneMap(t, recipe)
+	mutated["command_registry"].(map[string]any)["registry_id"] = strings.Repeat("0", 64)
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "COMMAND_REGISTRY_MISMATCH") {
+		t.Fatalf("registry mutation error = %v", err)
+	}
+
+	mutated = cloneMap(t, recipe)
+	patchSet := mutated["patch_set"].(map[string]any)
+	patch := patchSet["patches"].([]any)[0].(map[string]any)
+	patch["positive_test_count"] = json.Number("2")
+	patch["row_id"] = objectID("tetra.release.native-patch-row.v1", patch, "row_id")
+	patchSet["ordered_rows_sha256"] = orderedDigest("tetra.release.native-patch-set.v1.ordered-rows", patchSet["patches"])
+	patchSet["patch_set_id"] = objectID("tetra.release.native-patch-set.v1", patchSet, "patch_set_id")
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "NATIVE_SCHEMA_MISMATCH") {
+		t.Fatalf("patch semantic mutation error = %v", err)
+	}
+
+	mutated = cloneMap(t, recipe)
+	mutated["command_row_count"] = json.Number("1")
+	mutated["command_rows"] = []any{map[string]any{}}
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "NATIVE_SCHEMA_MISMATCH") {
+		t.Fatalf("nested command-row mutation error = %v", err)
+	}
+
+	mutated = cloneMap(t, recipe)
+	rust := mutated["source_rows"].([]any)[0].(map[string]any)
+	rust["source_id"] = "SL-RUST-UNRECOGNIZED"
+	rust["row_id"] = objectID("tetra.release.native-bootstrap-source-row.v2", rust, "row_id")
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "RUST_SOURCE_IDENTITY_MISMATCH") {
+		t.Fatalf("terminal Rust substitution error = %v", err)
+	}
+
+	mutated = cloneMap(t, recipe)
+	rust = mutated["source_rows"].([]any)[0].(map[string]any)
+	rust["authentication_objects"].([]any)[1].(map[string]any)["sha256"] = strings.Repeat("0", 64)
+	rust["authentication_objects"].([]any)[1].(map[string]any)["row_id"] = objectID("tetra.release.authentication-object.v1", rust["authentication_objects"].([]any)[1].(map[string]any), "row_id")
+	rust["row_id"] = objectID("tetra.release.native-bootstrap-source-row.v2", rust, "row_id")
+	mutated["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", mutated, "recipe_id")
+	if _, err := parseRecipe(canonicalForTest(t, mutated)); err == nil || !strings.Contains(err.Error(), "RUST_SOURCE_IDENTITY_MISMATCH") {
+		t.Fatalf("terminal Rust signature substitution error = %v", err)
+	}
+}
+
+func TestParseRecipeRejectsMixedV10SourceRowUnionArms(t *testing.T) {
+	tests := map[string]func(map[string]any){
+		"selected row": func(row map[string]any) {
+			row["selected_row_size"] = json.Number("4")
+			row["selected_row_sha256"] = nil
+		},
+		"index locator": func(row map[string]any) {
+			row["index_origin"] = "https://example.invalid"
+			row["index_path"] = ""
+		},
+		"VCS locator": func(row map[string]any) {
+			row["vcs_repository"] = "https://example.invalid/repository.git"
+			row["vcs_ref"] = ""
+		},
+		"Git object triple": func(row map[string]any) {
+			row["tag_object"] = strings.Repeat("a", 40)
+			row["peeled_commit"] = ""
+			row["tree"] = ""
+		},
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			recipe := minimalRecipe(t)
+			row := recipe["source_rows"].([]any)[0].(map[string]any)
+			mutate(row)
+			row["row_id"] = objectID("tetra.release.native-bootstrap-source-row.v2", row, "row_id")
+			recipe["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", recipe, "recipe_id")
+			_, err := parseRecipe(canonicalForTest(t, recipe))
+			if err == nil || !strings.Contains(err.Error(), "SOURCE_ROW_IDENTITY_MISMATCH") {
+				t.Fatalf("mixed V10 union arm error = %v", err)
 			}
 		})
 	}
+}
+
+func TestResolveDNSOnceCapturesCompleteCNAMEChainAndBothAddressFamilies(t *testing.T) {
+	server, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = server.Close() })
+	serverErrors := make(chan error, 4)
+	go func() {
+		buffer := make([]byte, 4096)
+		for {
+			n, peer, readErr := server.ReadFrom(buffer)
+			if readErr != nil {
+				return
+			}
+			response, responseErr := dnsFixtureResponse(buffer[:n], "alias.example.invalid")
+			if responseErr == nil {
+				_, _ = server.WriteTo(response, peer)
+			} else {
+				serverErrors <- responseErr
+			}
+		}
+	}()
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "udp", server.LocalAddr().String())
+	}
+	cnames, addresses, err := resolveDNSOnce(context.Background(), "source.example.invalid", dial)
+	if err != nil {
+		select {
+		case serverErr := <-serverErrors:
+			t.Fatalf("resolver error = %v; fixture error = %v", err, serverErr)
+		default:
+		}
+		t.Fatal(err)
+	}
+	if strings.Join(cnames, ",") != "alias.example.invalid" {
+		t.Fatalf("CNAME chain = %v", cnames)
+	}
+	if strings.Join(addresses, ",") != "8.8.8.8,2001:4860:4860::8888" {
+		t.Fatalf("addresses = %v", addresses)
+	}
+}
+
+func TestParseCapturedDNSPreservesCNAMETraversalOrder(t *testing.T) {
+	first, err := dnsFixtureResponse(dnsFixtureQuery("source.example.invalid", 1), "z-hop.example.invalid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := dnsFixtureResponse(dnsFixtureQuery("z-hop.example.invalid", 1), "a-terminal.example.invalid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain, answers, err := parseCapturedDNS("source.example.invalid", [][]byte{first, second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(chain, ",") != "z-hop.example.invalid,a-terminal.example.invalid" {
+		t.Fatalf("CNAME traversal order = %v", chain)
+	}
+	if strings.Join(answers, ",") != "8.8.8.8" {
+		t.Fatalf("terminal answers = %v", answers)
+	}
+}
+
+func TestBuildSuccessArtifactsClosesCASResponseAndReceiptIdentities(t *testing.T) {
+	parsed, err := parseRecipe(canonicalForTest(t, minimalRecipe(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature := cloneMap(t, parsed.sources[0].authenticationObjects[1])
+	object := capturedObject{
+		sourceID: parsed.sources[0].sourceID, objectID: "SL-RUST-1_97_1",
+		kind: "SOURCE_ARCHIVE", relativePath: "sha256/0e/" + parsed.sources[0].expectedSHA256,
+		bytes: parsed.sources[0].expectedBytes, sha256: parsed.sources[0].expectedSHA256,
+	}
+	observation := map[string]any{
+		"ordinal": json.Number("0"), "source_id": "SL-RUST-1_97_1", "attempt": json.Number("0"),
+		"dns_name": "static.rust-lang.org", "cname_count": json.Number("0"), "cnames": []any{},
+		"answer_count": json.Number("1"), "answers": []any{"203.0.113.1"},
+		"selected_address": "203.0.113.1", "peer_address": "203.0.113.1", "tls_version": "TLS1_3",
+		"tls_peer_spki_sha256": strings.Repeat("a", 64), "http_status": json.Number("200"),
+		"redirect_ordinal": json.Number("0"), "received_bytes": json.Number("242787896"),
+		"received_sha256": parsed.sources[0].expectedSHA256,
+	}
+	observation["row_id"] = objectID("tetra.release.transport-observation-row.v1", observation, "row_id")
+	artifacts, err := buildSuccessArtifacts(parsed, "HOST_I", []capturedObject{object}, []map[string]any{observation}, signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, raw := range map[string][]byte{"cas": artifacts.casManifest, "responses": artifacts.responseSet, "receipt": artifacts.receipt} {
+		canonical, err := canonicalJSON(raw, recipeByteLimit)
+		if err != nil || !bytes.Equal(canonical, raw) {
+			t.Fatalf("%s not canonical: %v", name, err)
+		}
+	}
+	cas, _ := decodeObject(artifacts.casManifest)
+	responses, _ := decodeObject(artifacts.responseSet)
+	receipt, _ := decodeObject(artifacts.receipt)
+	if objectID("tetra.release.source-cas.v1", cas, "cas_id") != stringValue(cas, "cas_id") {
+		t.Fatal("CAS ID mismatch")
+	}
+	if objectID("tetra.release.http-response-set.v1", responses, "response_set_id") != stringValue(responses, "response_set_id") {
+		t.Fatal("response-set ID mismatch")
+	}
+	if stringValue(receipt, "response_set_id") != stringValue(responses, "response_set_id") ||
+		objectID("tetra.release.capture-receipt.v1", receipt, "receipt_id") != stringValue(receipt, "receipt_id") {
+		t.Fatal("receipt closure mismatch")
+	}
+	sourceRows, _ := arrayValue(receipt, "source_rows")
+	if len(sourceRows) != 1 || sourceRows[0].(map[string]any)["extraction_manifest"] != nil {
+		t.Fatal("row 2 extraction must be null")
+	}
+}
+
+func TestBuildSuccessArtifactsBindsDigestAliasedSourcesWithoutRoleLoss(t *testing.T) {
+	parsed, err := parseRecipe(canonicalForTest(t, minimalRecipe(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := parsed.sources[0]
+	alias.sourceID = "SL-RUST-1_97_1-MIRROR-REVIEW"
+	alias.value = cloneMap(t, parsed.sources[0].value)
+	alias.value["source_id"] = alias.sourceID
+	alias.value["ordinal"] = json.Number("1")
+	alias.value["row_id"] = objectID("tetra.release.native-bootstrap-source-row.v2", alias.value, "row_id")
+	parsed.sources = append(parsed.sources, alias)
+	signature := cloneMap(t, parsed.sources[0].authenticationObjects[1])
+	object := capturedObject{
+		sourceID: parsed.sources[0].sourceID, objectID: parsed.sources[0].sourceID,
+		kind: "SOURCE_ARCHIVE", relativePath: "sha256/0e/" + parsed.sources[0].expectedSHA256,
+		bytes: parsed.sources[0].expectedBytes, sha256: parsed.sources[0].expectedSHA256,
+	}
+	artifacts, err := buildSuccessArtifacts(parsed, "HOST_A", []capturedObject{object}, nil, signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := decodeObject(artifacts.receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := arrayValue(receipt, "source_rows")
+	if len(rows) != 2 {
+		t.Fatalf("source rows = %d", len(rows))
+	}
+	left := rows[0].(map[string]any)["object_binding"].(map[string]any)
+	right := rows[1].(map[string]any)["object_binding"].(map[string]any)
+	if stringValue(left, "binding_id") != stringValue(right, "binding_id") {
+		t.Fatal("digest alias produced unequal CAS bindings")
+	}
+}
+
+func TestRequireSourceArchiveStageRejectsAuthenticationObjectRoleConfusion(t *testing.T) {
+	payload := []byte("same bytes, wrong staged role\n")
+	stage := stagedObject{capturedObject: capturedObject{
+		kind: "DETACHED_SIGNATURE", bytes: uint64(len(payload)), sha256: digestBytes(payload),
+	}}
+	source := sourceModel{expectedSHA256: stage.sha256, expectedBytes: stage.bytes}
+	if err := requireSourceArchiveStage(source, []stagedObject{stage}, map[string]int{stage.sha256: 0}); err == nil {
+		t.Fatal("authentication object reused as source archive")
+	}
+	stage.kind = "SOURCE_ARCHIVE"
+	if err := requireSourceArchiveStage(source, []stagedObject{stage}, map[string]int{stage.sha256: 0}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVerifyDetachedOpenPGPRSAAndRejectMutation(t *testing.T) {
+	data := []byte("signed source bytes\n")
+	keyPacket, signaturePacket, fingerprint := pgpRSAFixture(t, data)
+
+	directory := t.TempDir()
+	dataPath, signaturePath := filepath.Join(directory, "data"), filepath.Join(directory, "signature")
+	if err := os.WriteFile(dataPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(signaturePath, signaturePacket, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dataFile, _ := os.Open(dataPath)
+	signatureFile, _ := os.Open(signaturePath)
+	defer dataFile.Close()
+	defer signatureFile.Close()
+	if err := verifyDetachedOpenPGP(dataFile, signatureFile, keyPacket, fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dataPath, append(data, 'x'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mutated, _ := os.Open(dataPath)
+	defer mutated.Close()
+	if err := verifyDetachedOpenPGP(mutated, signatureFile, keyPacket, fingerprint); err == nil {
+		t.Fatal("mutated signed data accepted")
+	}
+	if err := os.WriteFile(dataPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bareKey, bareSignature, bareFingerprint := barePGPRSAFixture(t, data)
+	bareSignaturePath := filepath.Join(directory, "bare-signature")
+	if err := os.WriteFile(bareSignaturePath, bareSignature, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bareSignatureFile, err := os.Open(bareSignaturePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bareSignatureFile.Close()
+	if err := verifyDetachedOpenPGP(dataFile, bareSignatureFile, bareKey, bareFingerprint); err == nil {
+		t.Fatal("bare signing key without self-certification accepted")
+	}
+}
+
+func TestVerifyOpenPGPThresholdRequiresTwoDistinctValidSigners(t *testing.T) {
+	data := []byte("threshold signed source\n")
+	keyOne, signatureOne, fingerprintOne := pgpRSAFixture(t, data)
+	keyTwo, signatureTwo, fingerprintTwo := pgpRSAFixture(t, data)
+	directory := t.TempDir()
+	root, err := os.Open(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	dataStage, _ := stageBytes(int(root.Fd()), data, "SL-DEBIAN", "SOURCE", "SOURCE_ARCHIVE")
+	signatureOneStage, _ := stageBytes(int(root.Fd()), signatureOne, "SL-DEBIAN", "SIG-1", "DETACHED_SIGNATURE")
+	signatureTwoStage, _ := stageBytes(int(root.Fd()), signatureTwo, "SL-DEBIAN", "SIG-2", "DETACHED_SIGNATURE")
+	keyOneStage, _ := stageBytes(int(root.Fd()), keyOne, "SL-DEBIAN", "KEY-1", "KEYRING")
+	keyTwoStage, _ := stageBytes(int(root.Fd()), keyTwo, "SL-DEBIAN", "KEY-2", "KEYRING")
+	defer closeStages([]stagedObject{dataStage, signatureOneStage, signatureTwoStage, keyOneStage, keyTwoStage})
+	objects := []map[string]any{
+		{"kind": "SOURCE_ARCHIVE", "sha256": dataStage.sha256},
+		{"kind": "DETACHED_SIGNATURE", "sha256": signatureOneStage.sha256, "signer_fingerprint": fingerprintOne},
+		{"kind": "DETACHED_SIGNATURE", "sha256": signatureTwoStage.sha256, "signer_fingerprint": fingerprintTwo},
+		{"kind": "KEYRING", "sha256": keyOneStage.sha256},
+		{"kind": "KEYRING", "sha256": keyTwoStage.sha256},
+	}
+	source := sourceModel{
+		expectedSHA256: dataStage.sha256, authenticationMode: "OPENPGP_THRESHOLD_2",
+		authenticationObjects: objects, value: map[string]any{"filename": "source.tar"},
+	}
+	stages := []stagedObject{dataStage, signatureOneStage, signatureTwoStage, keyOneStage, keyTwoStage}
+	byDigest := map[string]int{dataStage.sha256: 0, signatureOneStage.sha256: 1, signatureTwoStage.sha256: 2, keyOneStage.sha256: 3, keyTwoStage.sha256: 4}
+	if err := verifyOpenPGPProfile(source, stages, byDigest, append(keyOne, keyTwo...)); err != nil {
+		t.Fatal(err)
+	}
+	source.authenticationObjects[1]["signer_fingerprint"] = fingerprintTwo
+	if err := verifyOpenPGPProfile(source, stages, byDigest, append(keyOne, keyTwo...)); err == nil {
+		t.Fatal("threshold ignored an invalid declared signature")
+	}
+	source.authenticationObjects[1]["signer_fingerprint"] = fingerprintOne
+	source.authenticationObjects[2]["signer_fingerprint"] = fingerprintOne
+	if err := verifyOpenPGPProfile(source, stages, byDigest, append(keyOne, keyTwo...)); err == nil {
+		t.Fatal("threshold accepted one repeated signer identity")
+	}
+}
+
+func TestDescriptorRelativeCASInstallIsNoReplaceAndRollbackSafe(t *testing.T) {
+	root := t.TempDir()
+	rootFile, err := os.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	payload := []byte("captured source\n")
+	stage, err := stageBytes(int(rootFile.Fd()), payload, "SL-TEST-1", "AUTH-TEST", "SOURCE_ARCHIVE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.file.Close()
+	installed, err := installCASObjects(int(rootFile.Fd()), []stagedObject{stage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if installed[0] != stage.relativePath {
+		t.Fatalf("installed = %v", installed)
+	}
+	got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(stage.relativePath)))
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("CAS payload = %q, %v", got, err)
+	}
+	if _, err := installCASObjects(int(rootFile.Fd()), []stagedObject{stage}); err == nil {
+		t.Fatal("same-generation CAS replacement accepted")
+	}
+	rollbackCASObjects(int(rootFile.Fd()), installed)
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(stage.relativePath))); !os.IsNotExist(err) {
+		t.Fatalf("CAS rollback left object: %v", err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("CAS rollback left named residue: %v", entries)
+	}
+	failedStage, err := stageBytes(int(rootFile.Fd()), payload, "SL-TEST-1", "AUTH-FAIL", "SOURCE_ARCHIVE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = failedStage.file.Close()
+	if _, err := installCASObjects(int(rootFile.Fd()), []stagedObject{failedStage}); err == nil {
+		t.Fatal("closed anonymous stage unexpectedly installed")
+	}
+	entries, err = os.ReadDir(root)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("failed CAS install left named residue: %v, %v", entries, err)
+	}
+}
+
+func TestRequireEmptyOutputFDRejectsReadWriteDescriptor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "output")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := requireEmptyOutputFD(int(file.Fd())); err == nil {
+		t.Fatal("read-write output descriptor accepted")
+	}
+}
+
+func TestCaptureFailureClassificationPreservesV10AttestationAndPublicationClasses(t *testing.T) {
+	attestation := classifyCaptureError(sourceModel{
+		sourceID: "SL-PYTHON-3_14_6", authenticationMode: "SIGSTORE_BUNDLE_REKOR_FULCIO_CT_V1",
+	}, nil, errors.New("Rekor inclusion proof invalid"))
+	var classified classifiedError
+	if !errors.As(attestation, &classified) || classified.class != "SOURCE_ATTESTATION_INVALID" {
+		t.Fatalf("attestation class = %v", attestation)
+	}
+
+	path := filepath.Join(t.TempDir(), "failure-receipt.json")
+	output, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cause := classifiedError{"SOURCE_CAPTURE_PUBLICATION_FAILED", errors.New("CAS fsync failed")}
+	if err := emitFailure(options{receiptFD: int(output.Fd()), site: "HOST_I"}, []byte("{}"), nil, nil, cause); !errors.Is(err, cause) {
+		t.Fatalf("emit failure error = %v", err)
+	}
+	if err := output.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := decodeObject(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stringValue(receipt, "failure_class"); got != "SOURCE_CAPTURE_PUBLICATION_FAILED" {
+		t.Fatalf("publication class = %q", got)
+	}
+}
+
+func TestWebPKIResidualProfilesAreExactAndFailClosed(t *testing.T) {
+	payload := []byte("council-pinned source bytes\n")
+	root, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	stage, err := stageBytes(int(root.Fd()), payload, "SL-UNSIGNED", "SL-UNSIGNED", "SOURCE_ARCHIVE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.file.Close()
+	stages := []stagedObject{stage}
+	byDigest := map[string]int{stage.sha256: 0}
+	base := sourceModel{
+		expectedSHA256: stage.sha256, expectedBytes: stage.bytes,
+		authenticationMode: "WEBPKI_PLUS_COUNCIL_SHA256", value: map[string]any{},
+	}
+	if err := verifyWebPKIProfile(base, stages, byDigest); err != nil {
+		t.Fatal(err)
+	}
+	mutated := base
+	mutated.authenticationMode = "WEBPKI_ATTACKER_SELECTED_PROFILE"
+	if err := verifyWebPKIProfile(mutated, stages, byDigest); err == nil {
+		t.Fatal("unregistered WebPKI substring mode accepted")
+	}
+	mutated.authenticationMode = "WEBPKI_PLUS_COUNCIL_SHA256_AND_VCS"
+	if err := verifyWebPKIProfile(mutated, stages, byDigest); err == nil {
+		t.Fatal("VCS profile without frozen VCS identity accepted")
+	}
+	mutated.value = map[string]any{
+		"vcs_repository": "https://github.com/example/project.git", "vcs_ref": "refs/tags/v1",
+		"peeled_commit": strings.Repeat("a", 40), "tree": strings.Repeat("b", 40),
+	}
+	if err := verifyWebPKIProfile(mutated, stages, byDigest); err != nil {
+		t.Fatal(err)
+	}
+	mutated.authenticationMode = "WEBPKI_PLUS_COUNCIL_SHA256_AND_ANNOTATED_TAG_RELEASE_ASSET_TREE"
+	if err := verifyWebPKIProfile(mutated, stages, byDigest); err == nil {
+		t.Fatal("release-asset profile without selected projection accepted")
+	}
+}
+
+func TestPEP740ProvenanceVerifiesFrozenPublisherRekorAndFulcioCT(t *testing.T) {
+	provenance, err := os.ReadFile("testdata/markupsafe-3.0.3.provenance.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trustedRoot, err := os.ReadFile("testdata/sigstore-trusted-root-6494e21e.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootDirectory := t.TempDir()
+	rootFile, err := os.Open(rootDirectory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	provenanceStage, err := stageBytes(int(rootFile.Fd()), provenance, "SL-MARKUPSAFE-3_0_3", "AUTH-MARKUPSAFE-3_0_3-PROVENANCE", "PEP_740_PROVENANCE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer provenanceStage.file.Close()
+	rootStage, err := stageBytes(int(rootFile.Fd()), trustedRoot, "SL-MARKUPSAFE-3_0_3", "AUTH-SIGSTORE-TRUST-ROOT-6494E21E", "SIGSTORE_TRUST_ROOT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootStage.file.Close()
+	identity := "PEP740_GITHUB|repository=pallets/markupsafe|workflow=publish.yaml|environment=publish|ref=refs/tags/3.0.3"
+	source := sourceModel{
+		sourceID: "SL-MARKUPSAFE-3_0_3", expectedSHA256: "722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698",
+		authenticationMode: "PEP_740_DSSE_REKOR_FULCIO_CT_V1", value: map[string]any{"filename": "markupsafe-3.0.3.tar.gz"},
+		authenticationObjects: []map[string]any{
+			{"kind": "PEP_740_PROVENANCE", "sha256": provenanceStage.sha256, "signer_fingerprint": identity},
+			{"kind": "SIGSTORE_TRUST_ROOT", "sha256": rootStage.sha256, "signer_fingerprint": sigstoreTrustFingerprint},
+		},
+	}
+	stages := []stagedObject{provenanceStage, rootStage}
+	byDigest := map[string]int{provenanceStage.sha256: 0, rootStage.sha256: 1}
+	if err := verifyStructuredProvenance(source, stages, byDigest); err != nil {
+		t.Fatal(err)
+	}
+
+	mutatedIdentity := source
+	mutatedIdentity.authenticationObjects = []map[string]any{
+		{"kind": "PEP_740_PROVENANCE", "sha256": provenanceStage.sha256, "signer_fingerprint": strings.Replace(identity, "pallets/markupsafe", "attacker/repository", 1)},
+		{"kind": "SIGSTORE_TRUST_ROOT", "sha256": rootStage.sha256, "signer_fingerprint": sigstoreTrustFingerprint},
+	}
+	if err := verifyStructuredProvenance(mutatedIdentity, stages, byDigest); err == nil {
+		t.Fatal("publisher identity mutation accepted")
+	}
+
+	var mutatedDocument map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(provenance))
+	decoder.UseNumber()
+	if err := decoder.Decode(&mutatedDocument); err != nil {
+		t.Fatal(err)
+	}
+	entry := mutatedDocument["attestation_bundles"].([]any)[0].(map[string]any)["attestations"].([]any)[0].(map[string]any)["verification_material"].(map[string]any)["transparency_entries"].([]any)[0].(map[string]any)
+	delete(entry, "inclusionProof")
+	mutatedRaw, err := canonicalValue(mutatedDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutatedStage, err := stageBytes(int(rootFile.Fd()), mutatedRaw, "SL-MARKUPSAFE-3_0_3", "AUTH-MARKUPSAFE-3_0_3-PROVENANCE-MUTATED", "PEP_740_PROVENANCE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mutatedStage.file.Close()
+	mutatedProof := source
+	mutatedProof.authenticationObjects = []map[string]any{
+		{"kind": "PEP_740_PROVENANCE", "sha256": mutatedStage.sha256, "signer_fingerprint": identity},
+		{"kind": "SIGSTORE_TRUST_ROOT", "sha256": rootStage.sha256, "signer_fingerprint": sigstoreTrustFingerprint},
+	}
+	if err := verifyStructuredProvenance(mutatedProof, []stagedObject{mutatedStage, rootStage}, map[string]int{mutatedStage.sha256: 0, rootStage.sha256: 1}); err == nil {
+		t.Fatal("missing Rekor inclusion proof accepted")
+	}
+}
+
+func TestPEP740ProvenanceVerifiesFrozenPackagingPublisher(t *testing.T) {
+	provenance, err := os.ReadFile("testdata/packaging-26.2.provenance.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trustedRoot, err := os.ReadFile("testdata/sigstore-trusted-root-6494e21e.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootFile, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	provenanceStage, err := stageBytes(int(rootFile.Fd()), provenance, "SL-PACKAGING-26_2", "AUTH-PACKAGING-26_2-PROVENANCE", "PEP_740_PROVENANCE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer provenanceStage.file.Close()
+	rootStage, err := stageBytes(int(rootFile.Fd()), trustedRoot, "SL-PACKAGING-26_2", "AUTH-SIGSTORE-TRUST-ROOT-6494E21E", "SIGSTORE_TRUST_ROOT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootStage.file.Close()
+	identity := "PEP740_GITHUB|repository=pypa/packaging|workflow=publish.yml|environment=pypi|ref=refs/heads/main"
+	source := sourceModel{
+		sourceID: "SL-PACKAGING-26_2", expectedSHA256: "ff452ff5a3e828ce110190feff1178bb1f2ea2281fa2075aadb987c2fb221661",
+		authenticationMode: "PEP_740_DSSE_REKOR_FULCIO_CT_V1", value: map[string]any{"filename": "packaging-26.2.tar.gz"},
+		authenticationObjects: []map[string]any{
+			{"kind": "PEP_740_PROVENANCE", "sha256": provenanceStage.sha256, "signer_fingerprint": identity},
+			{"kind": "SIGSTORE_TRUST_ROOT", "sha256": rootStage.sha256, "signer_fingerprint": sigstoreTrustFingerprint},
+		},
+	}
+	stages := []stagedObject{provenanceStage, rootStage}
+	byDigest := map[string]int{provenanceStage.sha256: 0, rootStage.sha256: 1}
+	if err := verifyStructuredProvenance(source, stages, byDigest); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSigstoreBundleVerifiesFrozenPythonIdentityRekorAndFulcioCT(t *testing.T) {
+	bundle, err := os.ReadFile("testdata/python-3.14.6.sigstore.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trustedRoot, err := os.ReadFile("testdata/sigstore-trusted-root-6494e21e.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootFile, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	bundleStage, err := stageBytes(int(rootFile.Fd()), bundle, "SL-PYTHON-3_14_6", "SIG-PYTHON-3_14_6", "SIGSTORE_BUNDLE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bundleStage.file.Close()
+	rootStage, err := stageBytes(int(rootFile.Fd()), trustedRoot, "SL-PYTHON-3_14_6", "AUTH-SIGSTORE-TRUST-ROOT-6494E21E", "SIGSTORE_TRUST_ROOT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootStage.file.Close()
+	identity := "SIGSTORE_BUNDLE|fulcio_san=hugo@python.org|oidc_issuer=https://github.com/login/oauth|serial=2E479E1D52DE6F378A5FED3770CE63F240E18928|validity_start=2026-06-10T13:11:12Z|validity_end=2026-06-10T13:21:12Z|rekor_log_id=wNI9atQGlz+VWfO6LRygH4QUfY/8W4RFwiT5i5WRgB0=|rekor_log_index=1779450776|integrated_time=1781097073|rekor_kind=hashedrekord/0.0.1"
+	source := sourceModel{
+		sourceID: "SL-PYTHON-3_14_6", expectedSHA256: "143b1dddefaec3bd2e21e3b839b34a2b7fb9842272883c576420d605e9f30c63",
+		authenticationMode: "SIGSTORE_BUNDLE_REKOR_FULCIO_CT_V1", value: map[string]any{"filename": "Python-3.14.6.tar.xz"},
+		authenticationObjects: []map[string]any{
+			{"kind": "SIGSTORE_BUNDLE", "sha256": bundleStage.sha256, "signer_fingerprint": identity},
+			{"kind": "SIGSTORE_TRUST_ROOT", "sha256": rootStage.sha256, "signer_fingerprint": sigstoreTrustFingerprint},
+		},
+	}
+	stages := []stagedObject{bundleStage, rootStage}
+	byDigest := map[string]int{bundleStage.sha256: 0, rootStage.sha256: 1}
+	if err := verifyStructuredProvenance(source, stages, byDigest); err != nil {
+		t.Fatal(err)
+	}
+	mutated := source
+	mutated.authenticationObjects = []map[string]any{
+		{"kind": "SIGSTORE_BUNDLE", "sha256": bundleStage.sha256, "signer_fingerprint": strings.Replace(identity, "hugo@python.org", "attacker@example.org", 1)},
+		{"kind": "SIGSTORE_TRUST_ROOT", "sha256": rootStage.sha256, "signer_fingerprint": sigstoreTrustFingerprint},
+	}
+	if err := verifyStructuredProvenance(mutated, stages, byDigest); err == nil {
+		t.Fatal("Python Fulcio identity mutation accepted")
+	}
+}
+
+func minimalRecipe(t *testing.T) map[string]any {
+	t.Helper()
+	authIDs := []string{"AUTH-RUST-1971-MANIFEST", "AUTH-RUST-1971-SIGNATURE", "AUTH-RUST-RELEASE-KEY", "SL-RUST-1_97_1", "AUTH-RUST-1971-SIDECAR"}
+	authKinds := []string{"MANIFEST", "SIGNATURE", "KEY", "SOURCE_ARCHIVE", "SIDECAR"}
+	authPaths := []string{"/dist/channel-rust-1.97.1.toml", "/dist/channel-rust-1.97.1.toml.asc", "/rust-key.gpg.ascii", "/dist/2026-07-16/rustc-1.97.1-src.tar.xz", "/dist/2026-07-16/rustc-1.97.1-src.tar.xz.sha256"}
+	authBytes := []string{"845916", "801", "5326", "242787896", "90"}
+	authDigests := []string{
+		"03569b1886ceb5c05276b50c8431ab111de944cd6140fe1fa7d821dd8e0f29cf",
+		"14553bf89b963f1d1f0a92413b91510ed43f8d50c68fe665763747d815022017",
+		"e54b09a439647e006b4831eec9785cbaaf3e07ab371c3a6ee6a68e1bdb9fbc6b",
+		"0ed06fdaffd4722a7702e0b4eebfafc897ab8f513e8e1b247cdd7e5c6df6ded2",
+		"42bbd1473d90ff4c54f831ece8e0dae15b7d83c0a5f918a3e274fc780040b503",
+	}
+	authentication := make([]any, 0, len(authIDs))
+	for index := range authIDs {
+		auth := map[string]any{
+			"ordinal": json.Number(strconv.Itoa(index)), "object_id": authIDs[index], "kind": authKinds[index],
+			"origin": "https://static.rust-lang.org", "path": authPaths[index], "bytes": json.Number(authBytes[index]),
+			"sha256": authDigests[index], "authority_role": "RUST_RELEASE_AUTHORITY",
+			"signer_fingerprint": "108F66205EAEB0AAA8DD5E1C85AB96E6FA1BE5FE", "verification_profile": "OPENPGP_V1",
+		}
+		auth["row_id"] = objectID("tetra.release.authentication-object.v1", auth, "row_id")
+		authentication = append(authentication, auth)
+	}
+	row := map[string]any{
+		"ordinal": json.Number("0"), "source_id": "SL-RUST-1_97_1", "kind": "ARCHIVE", "project": "rust",
+		"version": "1.97.1", "filename": "rustc-1.97.1-src.tar.xz", "initial_origin": "https://static.rust-lang.org",
+		"initial_path": "/dist/2026-07-16/rustc-1.97.1-src.tar.xz", "redirect_count": json.Number("0"), "redirects": []any{},
+		"terminal_host": "static.rust-lang.org", "terminal_path": "/dist/2026-07-16/rustc-1.97.1-src.tar.xz", "expected_size": json.Number("242787896"),
+		"sha256":              "0ed06fdaffd4722a7702e0b4eebfafc897ab8f513e8e1b247cdd7e5c6df6ded2",
+		"authentication_mode": "OPENPGP_SIGNED_CHANNEL_MANIFEST_PLUS_SOURCE_SHA256_V1", "authentication_object_count": json.Number("5"),
+		"authentication_objects": authentication, "index_origin": "https://static.rust-lang.org", "index_path": "/dist/channel-rust-1.97.1.toml",
+		"selected_row_size": json.Number("242787896"), "selected_row_sha256": "0ed06fdaffd4722a7702e0b4eebfafc897ab8f513e8e1b247cdd7e5c6df6ded2",
+		"vcs_repository": "https://github.com/rust-lang/rust", "vcs_ref": "refs/tags/1.97.1",
+		"tag_object": "bd3cd8fdf9945e13d317642df03363bfa1b4c30e", "peeled_commit": "8bab26f4f68e0e26f0bb7960be334d5b520ea452", "tree": "80301eeea621f74e1f9eedb2aea738a3c9ffa590",
+		"verification_level": "V1_000A_AUTHENTICATED", "direct_consumer_count": json.Number("2"), "direct_consumers": []any{"V1-000B", "V1-000"},
+		"invalidation_descendant_count": json.Number("0"), "invalidation_descendants": []any{},
+	}
+	row["row_id"] = objectID("tetra.release.native-bootstrap-source-row.v2", row, "row_id")
+	registryRaw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "release", "v1_0", "native-command-source-registry.v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var registry map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(registryRaw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&registry); err != nil {
+		t.Fatal(err)
+	}
+	recipe := map[string]any{
+		"schema": recipeSchema, "decision_id": decisionID, "generation": json.Number("1"),
+		"command_registry": registry, "source_rows": []any{row}, "patch_set": minimalPatchSet(),
+		"deterministic_environment": "V1", "phase_c": []any{}, "phase_p": []any{},
+		"rust_chain": "V1", "go_chain": []any{}, "command_row_count": json.Number("0"), "command_rows": []any{},
+		"test_row_count": json.Number("0"), "test_rows": []any{}, "lane_row_count": json.Number("0"), "lane_rows": []any{},
+		"limits": defaultLimitProfile(), "nonclaims": captureNonclaims(),
+	}
+	recipe["recipe_id"] = objectID("tetra.release.native-bootstrap-recipe.v2", recipe, "recipe_id")
+	return recipe
+}
+
+func minimalPatchSet() map[string]any {
+	paths := []string{
+		"tools/native-bootstrap/patches/rust/0001-hermetic-vendor-only.patch",
+		"tools/native-bootstrap/patches/rust/0002-reproducible-bootstrap-paths.patch",
+		"tools/native-bootstrap/patches/rust/0003-causal-stage0-only.patch",
+	}
+	contracts := []string{
+		"reject every dist, Cargo, Git, LLVM, and network acquisition and accept only the sealed vendored closure",
+		"remap every source and build path, sort object and archive generation, and remove wall clock, hostname, random, locale, and host-path influence",
+		"remove binary-stage0 acquisition and accept only sealed compiler and Cargo fds from the immediately preceding source-built stage",
+	}
+	patches := make([]any, 0, 3)
+	for index := range paths {
+		patch := map[string]any{
+			"ordinal": json.Number(strconv.Itoa(index)), "path": paths[index], "target_stage": "RUST_BOOTSTRAP",
+			"bytes": json.Number("1"), "sha256": strings.Repeat(string(rune('a'+index)), 64),
+			"semantic_contract": contracts[index], "positive_test_count": json.Number("1"), "positive_tests": []any{"positive"},
+			"negative_test_count": json.Number("1"), "negative_tests": []any{"negative"},
+		}
+		patch["row_id"] = objectID("tetra.release.native-patch-row.v1", patch, "row_id")
+		patches = append(patches, patch)
+	}
+	result := map[string]any{
+		"schema":      "https://tetra-lang.org/schemas/release/native-patch-set.v1.schema.json",
+		"decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V3", "patch_count": json.Number("3"), "patches": patches,
+		"ordered_rows_sha256": orderedDigest("tetra.release.native-patch-set.v1.ordered-rows", patches),
+		"limits":              defaultLimitProfile(), "nonclaims": captureNonclaims(),
+	}
+	result["patch_set_id"] = objectID("tetra.release.native-patch-set.v1", result, "patch_set_id")
+	return result
+}
+
+func canonicalForTest(t *testing.T, value any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := canonicalJSON(raw, recipeByteLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return canonical
+}
+
+func cloneMap(t *testing.T, value map[string]any) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var result map[string]any
+	if err := decoder.Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func pgpRSAFixture(t *testing.T, data []byte) ([]byte, []byte, string) {
+	t.Helper()
+	config := &openpgppacket.Config{
+		Rand: rand.Reader, DefaultHash: crypto.SHA256, RSABits: 1024,
+		Time: func() time.Time { return time.Unix(1783987200, 0).UTC() },
+	}
+	entity, err := openpgp.NewEntity("Tetra fixture", "", "fixture@tetra.invalid", config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keyring, signature bytes.Buffer
+	if err := entity.Serialize(&keyring); err != nil {
+		t.Fatal(err)
+	}
+	if err := openpgp.DetachSign(&signature, entity, bytes.NewReader(data), config); err != nil {
+		t.Fatal(err)
+	}
+	return keyring.Bytes(), signature.Bytes(), strings.ToUpper(hex.EncodeToString(entity.PrimaryKey.Fingerprint[:]))
+}
+
+func barePGPRSAFixture(t *testing.T, data []byte) ([]byte, []byte, string) {
+	t.Helper()
+	config := &openpgppacket.Config{
+		Rand: rand.Reader, DefaultHash: crypto.SHA256, RSABits: 1024,
+		Time: func() time.Time { return time.Unix(1783987200, 0).UTC() },
+	}
+	entity, err := openpgp.NewEntity("Tetra bare fixture", "", "bare@tetra.invalid", config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keyring, signature bytes.Buffer
+	if err := entity.PrimaryKey.Serialize(&keyring); err != nil {
+		t.Fatal(err)
+	}
+	if err := openpgp.DetachSign(&signature, entity, bytes.NewReader(data), config); err != nil {
+		t.Fatal(err)
+	}
+	return keyring.Bytes(), signature.Bytes(), strings.ToUpper(hex.EncodeToString(entity.PrimaryKey.Fingerprint[:]))
+}
+
+func dnsFixtureResponse(query []byte, alias string) ([]byte, error) {
+	framed := len(query) >= 2 && int(binary.BigEndian.Uint16(query[:2])) == len(query)-2
+	if framed {
+		query = query[2:]
+	}
+	if len(query) < 17 {
+		return nil, errors.New("DNS fixture query truncated")
+	}
+	offset := 12
+	for {
+		if offset >= len(query) {
+			return nil, errors.New("DNS fixture name truncated")
+		}
+		length := int(query[offset])
+		offset++
+		if length == 0 {
+			break
+		}
+		if length > 63 || offset+length > len(query) {
+			return nil, errors.New("DNS fixture label invalid")
+		}
+		offset += length
+	}
+	if offset+4 > len(query) {
+		return nil, errors.New("DNS fixture question truncated")
+	}
+	questionEnd := offset + 4
+	queryType := binary.BigEndian.Uint16(query[offset : offset+2])
+	if queryType != 1 && queryType != 28 {
+		return nil, fmt.Errorf("DNS fixture query type unsupported: %d", queryType)
+	}
+	response := append([]byte(nil), query[:questionEnd]...)
+	binary.BigEndian.PutUint16(response[2:4], 0x8180)
+	binary.BigEndian.PutUint16(response[6:8], 2)
+	binary.BigEndian.PutUint16(response[8:10], 0)
+	binary.BigEndian.PutUint16(response[10:12], 0)
+	aliasWire := dnsFixtureName(alias)
+	response = append(response, 0xc0, 0x0c, 0, 5, 0, 1, 0, 0, 0, 0)
+	response = binary.BigEndian.AppendUint16(response, uint16(len(aliasWire)))
+	response = append(response, aliasWire...)
+	response = append(response, aliasWire...)
+	response = binary.BigEndian.AppendUint16(response, queryType)
+	response = append(response, 0, 1, 0, 0, 0, 0)
+	if queryType == 1 {
+		response = binary.BigEndian.AppendUint16(response, 4)
+		response = append(response, net.ParseIP("8.8.8.8").To4()...)
+	} else {
+		response = binary.BigEndian.AppendUint16(response, 16)
+		response = append(response, net.ParseIP("2001:4860:4860::8888").To16()...)
+	}
+	if framed {
+		framedResponse := make([]byte, 2, len(response)+2)
+		binary.BigEndian.PutUint16(framedResponse, uint16(len(response)))
+		response = append(framedResponse, response...)
+	}
+	return response, nil
+}
+
+func dnsFixtureQuery(name string, queryType uint16) []byte {
+	query := make([]byte, 12)
+	binary.BigEndian.PutUint16(query[0:2], 1)
+	binary.BigEndian.PutUint16(query[2:4], 0x0100)
+	binary.BigEndian.PutUint16(query[4:6], 1)
+	query = append(query, dnsFixtureName(name)...)
+	query = binary.BigEndian.AppendUint16(query, queryType)
+	return binary.BigEndian.AppendUint16(query, 1)
+}
+
+func dnsFixtureName(name string) []byte {
+	result := make([]byte, 0, len(name)+2)
+	for _, label := range strings.Split(name, ".") {
+		result = append(result, byte(len(label)))
+		result = append(result, label...)
+	}
+	return append(result, 0)
 }

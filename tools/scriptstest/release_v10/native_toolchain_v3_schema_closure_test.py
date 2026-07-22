@@ -40,6 +40,11 @@ def authority_rows() -> list[dict[str, object]]:
         fields = " ".join(line.strip() for line in layout.group(1).splitlines()).split()
         if type_name == "NativeCommandSourceRowV1":
             fields.insert(fields.index("schema_roles"), "transport_bindings")
+        if type_name == "NativeBootstrapCaptureReceiptV1":
+            fields.insert(fields.index("cas_root"), "response_set_id")
+        if type_name == "NativeBootstrapRecipeV2":
+            fields.insert(fields.index("source_rows"), "generation")
+            fields.insert(fields.index("source_rows"), "command_registry")
         rows.append({
             "type": type_name,
             "id_key": match.group("id_key"),
@@ -79,7 +84,8 @@ class NativeToolchainV3SchemaClosureTest(unittest.TestCase):
             for field, contract in schema["properties"].items():
                 if field.endswith("_count") or field in {"ordinal", "generation"}:
                     self.assertEqual(contract.get("type"), "integer", (row["type"], field))
-                    self.assertEqual(contract.get("minimum"), 0, (row["type"], field))
+                    minimum = 1 if (row["type"], field) == ("NativeBootstrapRecipeV2", "generation") else 0
+                    self.assertEqual(contract.get("minimum"), minimum, (row["type"], field))
                 if field == "bytes" or field.endswith("_bytes"):
                     self.assertEqual(contract.get("type"), "integer", (row["type"], field))
                     self.assertEqual(contract.get("minimum"), 0, (row["type"], field))
@@ -133,7 +139,8 @@ class NativeToolchainV3SchemaClosureTest(unittest.TestCase):
         )
         source_row = by_type["SourceLockRowV2"]
         for field in ("tag_object", "peeled_commit", "tree"):
-            self.assertEqual(source_row["properties"][field]["pattern"], "^[0-9a-f]{40}$")
+            self.assertEqual(source_row["properties"][field]["oneOf"][0], {"const": ""})
+            self.assertEqual(source_row["properties"][field]["oneOf"][1]["pattern"], "^[0-9a-f]{40}$")
         tree_entry = by_type["TreeEntryRowV1"]
         self.assertEqual(tree_entry["properties"]["hardlink_group"]["oneOf"][1]["type"], "integer")
         for field in ("sha256", "link_target", "hardlink_group"):

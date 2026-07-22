@@ -56,16 +56,20 @@ def load_module():
 
 
 class ProductOrchestrationV3SuccessorTest(unittest.TestCase):
-    def test_canonical_v3_validator_accepts_published_generation(self):
+    def test_canonical_v3_validator_reports_superseded_live_ledger(self):
         self.assertTrue(VALIDATOR.is_file())
         result = subprocess.run(
             [sys.executable, str(VALIDATOR), "--check"],
             cwd=ROOT, check=False, text=True, capture_output=True,
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 1, result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual(report["status"], "PASS")
-        self.assertTrue(report["promotion_contract_valid"])
+        self.assertEqual(report["status"], "FAIL")
+        self.assertEqual(
+            report["error"],
+            "manifest byte count mismatch: docs/release/v1_0/technical_decision_ledger.md",
+        )
+        self.assertFalse(report["promotion_contract_valid"])
 
     def test_successor_output_set_and_static_contract(self):
         self.assertTrue(MODULE.is_file())

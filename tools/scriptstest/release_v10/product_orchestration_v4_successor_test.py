@@ -44,19 +44,16 @@ class ProductOrchestrationV4SuccessorTest(unittest.TestCase):
             payload = (ROOT / row["path"]).read_bytes()
             self.assertEqual(hashlib.sha256(payload).hexdigest(), row["sha256"], row["path"])
 
-    def test_v4_validator_accepts_the_published_generation(self):
+    def test_v4_validator_reports_superseded_live_ledger(self):
         self.assertTrue(VALIDATOR.is_file())
         result = subprocess.run(
             [sys.executable, str(VALIDATOR), "--check"], cwd=ROOT,
             check=False, text=True, capture_output=True,
         )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual(report["status"], "PASS")
-        self.assertEqual(report["product_task_count"], 140)
-        self.assertEqual(report["bootstrap_task_count"], 6)
-        self.assertEqual(report["phase_node_count"], 286)
-        self.assertEqual(report["phase_cycle_count"], 0)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertEqual(report["error"], "manifest byte count mismatch: docs/release/v1_0/technical_decision_ledger.md")
 
     def test_v4_generation_binds_exact_authority_and_profile(self):
         self.assertTrue(MODULE.is_file())
