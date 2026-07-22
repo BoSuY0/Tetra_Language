@@ -20,7 +20,7 @@
     },
     "decision_id": {
       "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
     },
     "rust_signature": {
       "$ref": "authentication-object.v1.schema.json"

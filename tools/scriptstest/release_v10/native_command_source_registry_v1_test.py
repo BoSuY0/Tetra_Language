@@ -44,7 +44,7 @@ def identity(domain: str, value: dict[str, object], key: str) -> str:
 class NativeCommandSourceRegistryV1Test(unittest.TestCase):
     def test_exact_pair_map_nested_identities_and_transport_equality(self):
         value = json.loads(REGISTRY.read_text(encoding="utf-8"))
-        self.assertEqual(value["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V6")
+        self.assertEqual(value["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V7")
         self.assertEqual(value["row_count"], 14)
         self.assertEqual(value["evidence_state"], "STATIC_EXPECTATION")
         self.assertEqual(value["evidence_count"], 0)

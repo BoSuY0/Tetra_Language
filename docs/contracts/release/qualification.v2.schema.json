@@ -34,7 +34,7 @@
     },
     "decision_id": {
       "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
     },
     "source_capture_set": {
       "type": "array",
