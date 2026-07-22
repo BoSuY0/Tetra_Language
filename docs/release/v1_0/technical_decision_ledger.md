@@ -6437,3 +6437,25 @@ Status: `DECIDED`.
   schema semantics and mechanical V6 authority/receipt bindings.
 - Nonclaims: no extraction, G0, capture, build, review, acceptance,
   publication, release, signing, legal, benchmark or performance evidence.
+
+## TD-025 — Native Toolchain V7 DecisionId scalar repair
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V7`.
+- Parent: `docs/architecture/native_toolchain_capsule_v6.md`, SHA-256
+  `1928ddf48802f3022de69bb98ad4a7543a1b4fc87b400fb83940c27af459e0cb`.
+- Successor: `docs/architecture/native_toolchain_capsule_v7.md`, SHA-256
+  `8e1eb2d05c96b390f6024215cf28df2ec603b82e22d5eddb2ff8af6631239b0d`.
+- Counterexample: the common ABI defines `DecisionId` as a bounded ASCII
+  token and V6 instances contain `TD-010F-A8-PRODUCT-CAPSULE-V6`, while 21
+  active Native schemas incorrectly require a 64-lowercase-hex Sha256 value.
+- Selected design: preserve all domains, layouts, argv, runtime semantics and
+  external waits; correct only those 21 properties to
+  `^[A-Za-z0-9_-]{1,96}$` and mechanically migrate active decision-bearing
+  identities to V7.
+- Rejected: per-producer hash substitution and an unbounded arbitrary string.
+- Invalidation: active Native schema-byte bindings, authority pointer,
+  decision-bearing instances, command producer constants and downstream
+  orchestration roots; V6 and historical evidence remain immutable.
+- Nonclaims: no G0, source capture, host pair, build, acceptance, product,
+  publication, release or external-capability evidence is inferred.
