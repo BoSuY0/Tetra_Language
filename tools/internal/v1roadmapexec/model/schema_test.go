@@ -10,11 +10,12 @@ import (
 	"testing"
 )
 
-func TestCapacityLeaseV2SuccessorPreservesHistoricalV1Authority(t *testing.T) {
+func TestVersionedSchemaSuccessorsPreserveHistoricalAuthority(t *testing.T) {
 	t.Parallel()
 	_, file, _, _ := runtime.Caller(0)
 	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
 	for relative, want := range map[string]string{
+		"docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json":   "8690d10a376181d9ba47966a8b12ff91d851224f6d8ee837f17710719c14767e",
 		"docs/contracts/release/v1-roadmap-execution-receipts.v2.schema.json": "1cac12ebfd2b1865184e503043ea85aa836c5f42628bcbed2c0552fa684aee21",
 		"docs/contracts/release/v1-roadmap-execution-receipts.v3.schema.json": "9836c3796fb118c264956f13228454b23ce2103d156090ba619d101346e1ba21",
 	} {
@@ -39,8 +40,8 @@ func TestSchemaFamiliesAreClosedAndSemanticU64Bound(t *testing.T) {
 	if report.SchemaCount != 5 {
 		t.Fatalf("schema count = %d, want 5", report.SchemaCount)
 	}
-	if report.ObjectDefinitionCount != 175 || report.SemanticU64FieldCount != 146 {
-		t.Fatalf("schema inventory drift: objects=%d semantic-u64=%d, want 175/146", report.ObjectDefinitionCount, report.SemanticU64FieldCount)
+	if report.ObjectDefinitionCount != 179 || report.SemanticU64FieldCount != 152 {
+		t.Fatalf("schema inventory drift: objects=%d semantic-u64=%d, want 179/152", report.ObjectDefinitionCount, report.SemanticU64FieldCount)
 	}
 	if report.ReceiptDefinitionCount != 39 || len(ReceiptModelNames()) != 39 {
 		t.Fatalf("receipt definitions = %d, models = %d, want 39/39", report.ReceiptDefinitionCount, len(ReceiptModelNames()))
