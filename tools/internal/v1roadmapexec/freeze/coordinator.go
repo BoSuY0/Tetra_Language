@@ -640,6 +640,13 @@ func copyELFClosure(assembler *capsuleAssembler, roots []string) (string, []stri
 			if err != nil {
 				return "", nil, err
 			}
+			resolvedDependency, err := filepath.EvalSymlinks(dependency)
+			if err != nil {
+				return "", nil, err
+			}
+			if resolvedDependency == loaderPath {
+				continue
+			}
 			queue = append(queue, dependency)
 			id := "lib-" + boundedName(name)
 			if !libraryIDs[id] {
