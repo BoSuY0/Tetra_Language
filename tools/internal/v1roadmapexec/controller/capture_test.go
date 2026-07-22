@@ -330,6 +330,42 @@ func bootstrapFixtureDestinationSet(taskID string) string {
 	return "none"
 }
 
+func TestExecuteBootstrapTaskStagesWKEXE06MutationHarness(t *testing.T) {
+	repo := bootstrapFixtureRepository(t)
+	harness := filepath.Join(repo, mutationHarnessLocator)
+	if err := os.MkdirAll(filepath.Dir(harness), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(harness, []byte("print('closed harness')\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	frozen := filepath.Join(repo, "verification/frozen.json")
+	if err := os.MkdirAll(filepath.Dir(frozen), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(frozen, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeBootstrapTaskIOFixture(t, repo, bootstrapTaskIOFixture("WK-EXE-06", []bootstrapFixturePath{
+		{Locator: "verification/frozen.json", Kind: "file", Role: "generated", Access: "write"},
+		{Locator: mutationHarnessLocator, Kind: "file", Role: "generated", Access: "read"},
+	}))
+	command(t, repo, "/usr/bin/git", "add", ".")
+	command(t, repo, "/usr/bin/git", "commit", "-q", "-m", "add freeze fixture")
+	stage := filepath.Join(t.TempDir(), "stage")
+	receipt := filepath.Join(t.TempDir(), "receipt.json")
+	if _, err := ExecuteBootstrapTask(context.Background(), BootstrapTaskOptions{RepoRoot: repo, GitPath: "/usr/bin/git", TaskID: "WK-EXE-06", PrivateStage: stage, ProvisionalReceipt: receipt}); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := os.ReadFile(filepath.Join(stage, filepath.FromSlash(mutationHarnessLocator)))
+	if err != nil {
+		t.Fatalf("staged mutation harness: %v", err)
+	}
+	if string(staged) != "print('closed harness')\n" {
+		t.Fatalf("staged harness = %q", staged)
+	}
+}
+
 func writeBootstrapTaskIOFixture(t *testing.T, repo string, content []byte) {
 	t.Helper()
 	path := filepath.Join(repo, "docs/contracts/release/v1-roadmap-task-io.v1.json")

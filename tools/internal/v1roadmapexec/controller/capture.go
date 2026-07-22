@@ -116,6 +116,7 @@ type CaptureBootstrapOptions struct {
 type bootstrapTaskContract struct {
 	taskID, captureOutput, resourceProfile, networkDestinationSet string
 	outputs                                                       []bootstrapOutputContract
+	stageInputs                                                   []bootstrapOutputContract
 }
 
 type bootstrapOutputContract struct {
@@ -187,6 +188,13 @@ func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, erro
 		seen := map[string]bool{}
 		captureDeclared := false
 		for _, path := range row.Paths {
+			if taskID == "WK-EXE-06" && path.Locator == mutationHarnessLocator {
+				if path.Access != "read" || path.Kind != "file" {
+					return bootstrapTaskContract{}, errors.New("WK-EXE-06 mutation harness staging contract is invalid")
+				}
+				contract.stageInputs = append(contract.stageInputs, bootstrapOutputContract{locator: path.Locator, kind: path.Kind})
+				continue
+			}
 			if path.Access != "write" {
 				continue
 			}
@@ -211,6 +219,9 @@ func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, erro
 		}
 		if !captureDeclared || len(contract.outputs) == 0 {
 			return bootstrapTaskContract{}, errors.New("bootstrap task lacks a capture output or implementation outputs")
+		}
+		if taskID == "WK-EXE-06" && len(contract.stageInputs) != 1 {
+			return bootstrapTaskContract{}, errors.New("WK-EXE-06 mutation harness staging contract is absent")
 		}
 		return contract, nil
 	}
@@ -297,6 +308,13 @@ func ExecuteBootstrapTask(ctx context.Context, options BootstrapTaskOptions) (Pr
 			return ProvisionalBootstrapReceiptV1{}, fmt.Errorf("stage %s: %w", output.locator, err)
 		}
 		outputs = append(outputs, EvidenceOutputDigestV1{Locator: output.locator, Kind: evidenceOutputKind(output.kind), BytesU64: strconv.FormatUint(size, 10), SHA256: digest})
+	}
+	for _, input := range contract.stageInputs {
+		source := filepath.Join(repo, filepath.FromSlash(input.locator))
+		destination := filepath.Join(stage, filepath.FromSlash(input.locator))
+		if _, _, err := copyAndDigestOutput(source, destination, input.kind); err != nil {
+			return ProvisionalBootstrapReceiptV1{}, fmt.Errorf("stage input %s: %w", input.locator, err)
+		}
 	}
 	producerDigest, err := executableDigest()
 	if err != nil {
