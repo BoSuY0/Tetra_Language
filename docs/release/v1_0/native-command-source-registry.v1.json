@@ -1,6 +1,6 @@
 {
   "schema": "https://tetra-lang.org/schemas/release/native-command-source-registry.v1.schema.json",
-  "decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V7",
+  "decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V8",
   "row_count": 14,
   "rows": [
     {
@@ -4929,5 +4929,5 @@
     "NO_G0_BINDINGS",
     "NO_RUNTIME_PASS_RECEIPTS"
   ],
-  "registry_id": "0f4018aa0a0ced1ecefaecb19d1534ffcb5f61ae0c3787105d537a9a3504844a"
+  "registry_id": "fb617a4906f073bf8dbf05a044d5e0073e91d09300c0e0b6226b1acb64336f4e"
 }

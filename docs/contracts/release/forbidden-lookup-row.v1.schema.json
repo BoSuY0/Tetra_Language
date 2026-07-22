@@ -29,8 +29,10 @@
     },
     "expected_errno": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 4096
+      "enum": [
+        "EACCES",
+        "ENOENT"
+      ]
     },
     "row_id": {
       "type": "string",

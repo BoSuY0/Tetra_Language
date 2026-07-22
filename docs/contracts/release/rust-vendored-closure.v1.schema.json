@@ -38,62 +38,72 @@
     "package_count": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 4294967295
+      "maximum": 4294967295,
+      "const": 1975
     },
     "packages": {
       "type": "array",
       "items": {
         "$ref": "rust-vendor-package-row.v1.schema.json"
       },
-      "maxItems": 65535
+      "minItems": 1975,
+      "maxItems": 1975
     },
     "build_script_count": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 4294967295
+      "maximum": 4294967295,
+      "const": 312
     },
     "build_scripts": {
       "type": "array",
       "items": {
         "$ref": "rust-build-script-row.v1.schema.json"
       },
-      "maxItems": 65535
+      "minItems": 312,
+      "maxItems": 312
     },
     "checksum_count": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 4294967295
+      "maximum": 4294967295,
+      "const": 118053
     },
     "checksums": {
       "type": "array",
       "items": {
         "$ref": "rust-vendor-checksum-row.v1.schema.json"
       },
-      "maxItems": 65535
+      "minItems": 118053,
+      "maxItems": 118053
     },
     "patch_count": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 4294967295
+      "maximum": 4294967295,
+      "const": 0
     },
     "patches": {
       "type": "array",
       "items": {
         "$ref": "native-patch-row.v1.schema.json"
       },
-      "maxItems": 65535
+      "minItems": 0,
+      "maxItems": 0
     },
     "forbidden_lookup_count": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 4294967295
+      "maximum": 4294967295,
+      "const": 5
     },
     "forbidden_lookups": {
       "type": "array",
       "items": {
         "$ref": "forbidden-lookup-row.v1.schema.json"
       },
-      "maxItems": 65535
+      "minItems": 5,
+      "maxItems": 5
     },
     "limits": {
       "$ref": "limit-profile.v1.schema.json"

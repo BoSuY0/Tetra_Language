@@ -6459,3 +6459,31 @@ Status: `DECIDED`.
   orchestration roots; V6 and historical evidence remain immutable.
 - Nonclaims: no G0, source capture, host pair, build, acceptance, product,
   publication, release or external-capability evidence is inferred.
+
+## TD-026 — Native Toolchain V8 exact vendored closure
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V8`.
+- Parent: `docs/architecture/native_toolchain_capsule_v7.md`, SHA-256
+  `8e1eb2d05c96b390f6024215cf28df2ec603b82e22d5eddb2ff8af6631239b0d`.
+- Successor: `docs/architecture/native_toolchain_capsule_v8.md`, SHA-256
+  `054e066cae1bb905b8e4794936517921952b16f13a6db2869d0a98993a96b2a5`.
+- Counterexample: the exact Rust 1.97.1 vendor tree contains 1,975 package
+  checksum manifests, 118,053 per-file checksum rows and 312 build scripts,
+  while the active checksum array cap is 65,535. Inherited prose and schema
+  also disagree on build-script declaration types, and no exact forbidden
+  lookup token/errno set exists.
+- Selected design: retain per-file checksums and the historical row 5 fd/argv
+  ABI; select exact 1,975/312/118,053/0/5 counters, string declaration arrays,
+  an empty row-5 patch array, and the closed five-row lookup policy. Every
+  checksum is replayed against the accepted tree manifest and descriptor-only
+  tree bytes.
+- Rejected: sampling at 65,535, per-package checksum aggregation, and a new
+  sharded ABI. Sampling and aggregation weaken byte-level closure; sharding is
+  unnecessary under existing U32 counts and the 256 MiB bounded output.
+- Invalidation: active Native authority/schema bindings, decision-bearing
+  producers and registry, row 4 producer binding, independent row 13 report,
+  and downstream generated authority roots. V7 evidence remains immutable
+  predecessor provenance.
+- Nonclaims: no G0, source capture, build, host qualification, acceptance,
+  publication, release or external-capability evidence is inferred.

@@ -24,7 +24,7 @@ func TestCaptureRustBootstrapMetadataRejectsSyntheticTree(t *testing.T) {
 	if err := json.Unmarshal(result.receipt, &failure); err != nil {
 		t.Fatal(err)
 	}
-	if failure["failure_class"] != "RUST_TREE_INVALID" || failure["decision_id"] != "TD-010F-A8-PRODUCT-CAPSULE-V7" {
+	if failure["failure_class"] != "RUST_TREE_INVALID" || failure["decision_id"] != "TD-010F-A8-PRODUCT-CAPSULE-V8" {
 		t.Fatalf("wrong V6 failure receipt: %#v", failure)
 	}
 }

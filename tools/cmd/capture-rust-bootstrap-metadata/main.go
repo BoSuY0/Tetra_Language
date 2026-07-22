@@ -22,7 +22,7 @@ import (
 const (
 	// V6 changes accepting/failure authority while preserving the V3 patch-set
 	// command ABI; only extractor row 4 changes argv in the successor registry.
-	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V7"
+	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V8"
 	patchSetDecisionID      = "TD-010F-A8-PRODUCT-CAPSULE-V3"
 	expectedRustSourceID    = "SL-RUST-1_97_1"
 	commandRowID            = "c6dfb846b33abe41562994d9fb28a5a06f2771780474c6c5a5c24e0910108537"
