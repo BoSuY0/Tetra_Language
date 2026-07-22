@@ -1,0 +1,752 @@
+// Package nativebootstrapverify implements the source-disjoint V11 two-site verifier.
+package nativebootstrapverify
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"sort"
+	"strings"
+	"syscall"
+
+	"tetra_language/tools/internal/v1roadmapexec/canonical"
+)
+
+const (
+	decisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V11"
+	maxContractBytes = 256 << 20
+)
+
+type Inputs struct {
+	IntelReceipt []byte
+	AMDReceipt   []byte
+	Recipe       []byte
+	IntelCASFD   int
+	AMDCASFD     int
+}
+
+type Outputs struct {
+	SourceLock           []byte
+	AuthenticationMatrix []byte
+	TrustedRoot          []byte
+	Receipt              []byte
+}
+
+type receiptModel struct {
+	value        map[string]any
+	canonical    []byte
+	receiptID    string
+	site         string
+	recipe       map[string]any
+	candidate    map[string]any
+	candidateRaw []byte
+	sourceRows   []any
+	transport    []any
+	digestSet    map[string]any
+	casBinding   map[string]any
+	responseID   string
+}
+
+func Verify(inputs Inputs) (Outputs, error) {
+	if inputs.IntelCASFD < 0 || inputs.AMDCASFD < 0 {
+		return Outputs{}, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS descriptor absent"))
+	}
+	recipe, recipeRaw, err := validateRecipe(inputs.Recipe)
+	if err != nil {
+		return Outputs{}, err
+	}
+	intel, err := validateReceipt(inputs.IntelReceipt, "HOST_I", recipe, recipeRaw)
+	if err != nil {
+		return Outputs{}, err
+	}
+	amd, err := validateReceipt(inputs.AMDReceipt, "HOST_A", recipe, recipeRaw)
+	if err != nil {
+		return Outputs{}, err
+	}
+	if intel.receiptID == amd.receiptID || intel.responseID == amd.responseID ||
+		stringValue(intel.casBinding, "object_id") == stringValue(amd.casBinding, "object_id") ||
+		bytes.Equal(mustCanonical(intel.transport), mustCanonical(amd.transport)) {
+		return Outputs{}, classified("CAPTURE_TRANSPORT_NOT_DISJOINT", errors.New("site transport identities alias"))
+	}
+	if !bytes.Equal(intel.candidateRaw, amd.candidateRaw) ||
+		!bytes.Equal(mustCanonical(intel.digestSet), mustCanonical(amd.digestSet)) {
+		return Outputs{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("site candidates disagree"))
+	}
+	if err := verifyCAS(inputs.IntelCASFD, intel); err != nil {
+		return Outputs{}, err
+	}
+	if err := verifyCAS(inputs.AMDCASFD, amd); err != nil {
+		return Outputs{}, err
+	}
+	lock, rows, err := authenticateCandidate(intel.candidate)
+	if err != nil {
+		return Outputs{}, err
+	}
+	matrix := buildAuthenticationMatrix(rows)
+	trustedRoot, err := buildTrustedRoot(rows)
+	if err != nil {
+		return Outputs{}, err
+	}
+	lockRaw := mustCanonical(lock)
+	matrixRaw := mustCanonical(matrix)
+	rootRaw := mustCanonical(trustedRoot)
+	receipt := map[string]any{
+		"schema":                       "tetra.release.native-bootstrap-capture-verification-receipt.v1",
+		"decision_id":                  decisionID,
+		"result":                       "PASS",
+		"intel_receipt_id":             intel.receiptID,
+		"amd_receipt_id":               amd.receiptID,
+		"recipe_id":                    stringValue(recipe, "recipe_id"),
+		"source_lock_id":               stringValue(lock, "lock_id"),
+		"source_lock_sha256":           digestBytes(lockRaw),
+		"authentication_matrix_sha256": digestBytes(matrixRaw),
+		"trusted_root_sha256":          digestBytes(rootRaw),
+		"source_row_count":             len(rows),
+		"nonclaims":                    []any{"NO_COMPILER_BUILD", "NO_EXTERNAL_PUBLICATION", "NO_HOST_QUALIFICATION", "NO_PRODUCT_QUALIFICATION"},
+	}
+	receipt["receipt_id"] = objectID("tetra.release.native-bootstrap-capture-verification-receipt.v1", receipt, "receipt_id")
+	return Outputs{
+		SourceLock: lockRaw, AuthenticationMatrix: matrixRaw,
+		TrustedRoot: rootRaw, Receipt: mustCanonical(receipt),
+	}, nil
+}
+
+func validateRecipe(raw []byte) (map[string]any, []byte, error) {
+	value, canonicalRaw, err := decodeCanonicalObject(raw)
+	if err != nil {
+		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", err)
+	}
+	if err := requireKeys(value, strings.Fields("schema decision_id generation command_registry acquisition_plan patch_set deterministic_environment phase_c phase_p rust_chain go_chain command_row_count command_rows test_row_count test_rows lane_row_count lane_rows limits nonclaims recipe_id")); err != nil {
+		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", err)
+	}
+	if stringValue(value, "schema") != "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json" ||
+		stringValue(value, "decision_id") != decisionID ||
+		objectID("tetra.release.native-bootstrap-recipe.v3", value, "recipe_id") != stringValue(value, "recipe_id") {
+		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", errors.New("recipe identity mismatch"))
+	}
+	registry, ok := mapValue(value, "command_registry")
+	if !ok || stringValue(registry, "decision_id") != decisionID ||
+		objectID("tetra.release.native-command-source-registry.v1", registry, "registry_id") != stringValue(registry, "registry_id") {
+		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", errors.New("command registry identity mismatch"))
+	}
+	registryRows, ok := arrayValue(registry, "rows")
+	if !ok || integerValue(registry, "row_count") != 15 || len(registryRows) != 15 {
+		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", errors.New("command registry row closure mismatch"))
+	}
+	verifierRow, ok := registryRows[14].(map[string]any)
+	if !ok || integerValue(verifierRow, "ordinal") != 14 || stringValue(verifierRow, "executable_id") != "verify-native-bootstrap-capture" ||
+		objectID("tetra.release.native-command-source-row.v1", verifierRow, "row_id") != stringValue(verifierRow, "row_id") {
+		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", errors.New("pair verifier registry row mismatch"))
+	}
+	plan, ok := mapValue(value, "acquisition_plan")
+	if !ok || validatePlan(plan) != nil {
+		return nil, nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("acquisition plan invalid"))
+	}
+	return value, canonicalRaw, nil
+}
+
+func validatePlan(plan map[string]any) error {
+	if err := requireKeys(plan, strings.Fields("schema decision_id generation literal_row_count literal_rows ordered_literal_rows_sha256 derivation_rule_count derivation_rules ordered_derivation_rules_sha256 limits nonclaims plan_id")); err != nil {
+		return err
+	}
+	if stringValue(plan, "schema") != "https://tetra-lang.org/schemas/release/native-bootstrap-acquisition-plan.v1.schema.json" ||
+		stringValue(plan, "decision_id") != decisionID ||
+		objectID("tetra.release.native-bootstrap-acquisition-plan.v1", plan, "plan_id") != stringValue(plan, "plan_id") {
+		return errors.New("plan identity mismatch")
+	}
+	literals, ok := arrayValue(plan, "literal_rows")
+	if !ok || integerValue(plan, "literal_row_count") != uint64(len(literals)) || len(literals) == 0 ||
+		stringValue(plan, "ordered_literal_rows_sha256") != orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-literal-rows", literals) {
+		return errors.New("literal rows mismatch")
+	}
+	for index, raw := range literals {
+		row, ok := raw.(map[string]any)
+		if !ok || integerValue(row, "ordinal") != uint64(index) || validateSourceRow(row, "AUDIT_BYTES_VERIFIED") != nil {
+			return errors.New("literal row invalid")
+		}
+	}
+	rules, ok := arrayValue(plan, "derivation_rules")
+	expected := []string{"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1", "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1", "NORMALIZED_GIT_ARCHIVE_V1"}
+	if !ok || integerValue(plan, "derivation_rule_count") != 3 || len(rules) != 3 ||
+		stringValue(plan, "ordered_derivation_rules_sha256") != orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-derivation-rules", rules) {
+		return errors.New("derivation rule closure mismatch")
+	}
+	for index, raw := range rules {
+		rule, ok := raw.(map[string]any)
+		if !ok || requireKeys(rule, strings.Fields("ordinal kind root_source_id_count root_source_ids parameter_count parameters maximum_output_rows direct_consumer_count direct_consumers invalidation_descendant_count invalidation_descendants row_id")) != nil ||
+			integerValue(rule, "ordinal") != uint64(index) || stringValue(rule, "kind") != expected[index] ||
+			objectID("tetra.release.source-derivation-rule.v1", rule, "row_id") != stringValue(rule, "row_id") {
+			return errors.New("derivation rule identity mismatch")
+		}
+	}
+	return nil
+}
+
+func validateReceipt(raw []byte, expectedSite string, recipe map[string]any, recipeRaw []byte) (receiptModel, error) {
+	value, canonicalRaw, err := decodeCanonicalObject(raw)
+	if err != nil {
+		return receiptModel{}, classified("NATIVE_SCHEMA_MISMATCH", err)
+	}
+	if err := requireKeys(value, strings.Fields("schema decision_id site generation recipe command_registry source_row_count source_rows transport_row_count transport_rows response_set_id cas_root candidate_source_lock rust_signature source_digest_set result failure limits nonclaims receipt_id")); err != nil {
+		return receiptModel{}, classified("NATIVE_SCHEMA_MISMATCH", err)
+	}
+	if stringValue(value, "schema") != "https://tetra-lang.org/schemas/release/capture-receipt.v2.schema.json" ||
+		stringValue(value, "decision_id") != decisionID || stringValue(value, "site") != expectedSite ||
+		stringValue(value, "result") != "PASS" || value["failure"] != nil {
+		return receiptModel{}, classified("CAPTURE_SITE_IDENTITY_MISMATCH", errors.New("site receipt authority mismatch"))
+	}
+	if objectID("tetra.release.capture-receipt.v2", value, "receipt_id") != stringValue(value, "receipt_id") {
+		return receiptModel{}, classified("NATIVE_SCHEMA_MISMATCH", errors.New("receipt identity mismatch"))
+	}
+	receiptRecipe, ok := mapValue(value, "recipe")
+	if !ok || !bytes.Equal(mustCanonical(receiptRecipe), recipeRaw) ||
+		!bytes.Equal(mustCanonical(value["command_registry"]), mustCanonical(recipe["command_registry"])) {
+		return receiptModel{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("receipt recipe mismatch"))
+	}
+	candidate, ok := mapValue(value, "candidate_source_lock")
+	if !ok {
+		return receiptModel{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("candidate absent"))
+	}
+	candidateRows, err := validateCandidate(candidate, recipe)
+	if err != nil {
+		return receiptModel{}, err
+	}
+	sourceRows, ok := arrayValue(value, "source_rows")
+	if !ok || integerValue(value, "source_row_count") != uint64(len(sourceRows)) || len(sourceRows) != len(candidateRows) {
+		return receiptModel{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("capture row cardinality mismatch"))
+	}
+	for index, rawRow := range sourceRows {
+		capture, ok := rawRow.(map[string]any)
+		if !ok || requireKeys(capture, strings.Fields("ordinal source_lock_row object_binding authentication_result extraction_manifest verification_level row_id")) != nil ||
+			objectID("tetra.release.capture-source-row.v1", capture, "row_id") != stringValue(capture, "row_id") ||
+			integerValue(capture, "ordinal") != uint64(index) || stringValue(capture, "authentication_result") != "PASS" ||
+			stringValue(capture, "verification_level") != "AUDIT_BYTES_VERIFIED" ||
+			!bytes.Equal(mustCanonical(capture["source_lock_row"]), mustCanonical(candidateRows[index])) {
+			return receiptModel{}, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("capture source row mismatch"))
+		}
+		binding, ok := mapValue(capture, "object_binding")
+		if !ok || validateBinding(binding) != nil || stringValue(binding, "sha256") != stringValue(candidateRows[index], "sha256") ||
+			integerValue(binding, "bytes") != integerValue(candidateRows[index], "expected_size") {
+			return receiptModel{}, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("source binding mismatch"))
+		}
+	}
+	transport, ok := arrayValue(value, "transport_rows")
+	if !ok || integerValue(value, "transport_row_count") != uint64(len(transport)) || len(transport) == 0 {
+		return receiptModel{}, classified("CAPTURE_TRANSPORT_NOT_DISJOINT", errors.New("transport row cardinality mismatch"))
+	}
+	for _, rawRow := range transport {
+		row, ok := rawRow.(map[string]any)
+		if !ok || requireKeys(row, strings.Fields("ordinal source_id attempt dns_name cname_count cnames answer_count answers selected_address peer_address tls_version tls_peer_spki_sha256 http_status redirect_ordinal received_bytes received_sha256 row_id")) != nil ||
+			objectID("tetra.release.transport-observation-row.v1", row, "row_id") != stringValue(row, "row_id") {
+			return receiptModel{}, classified("CAPTURE_TRANSPORT_NOT_DISJOINT", errors.New("transport row identity mismatch"))
+		}
+	}
+	digestSet, ok := mapValue(value, "source_digest_set")
+	if !ok || validateDigestSet(digestSet) != nil {
+		return receiptModel{}, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("source digest set invalid"))
+	}
+	casBinding, ok := mapValue(value, "cas_root")
+	if !ok || validateBinding(casBinding) != nil || stringValue(casBinding, "object_kind") != "SOURCE_CAS" || stringValue(casBinding, "path") != "source-cas.v1.json" {
+		return receiptModel{}, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS binding invalid"))
+	}
+	signature, ok := mapValue(value, "rust_signature")
+	if !ok || validateAuthenticationObject(signature) != nil ||
+		!bytes.Equal(mustCanonical(signature), mustCanonical(digestSet["rust_signature"])) ||
+		!bytes.Equal(mustCanonical(signature), mustCanonical(casBinding["rust_signature"])) ||
+		!isSHA256(stringValue(value, "response_set_id")) {
+		return receiptModel{}, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("receipt authentication closure mismatch"))
+	}
+	return receiptModel{
+		value: value, canonical: canonicalRaw, receiptID: stringValue(value, "receipt_id"), site: expectedSite,
+		recipe: receiptRecipe, candidate: candidate, candidateRaw: mustCanonical(candidate), sourceRows: sourceRows,
+		transport: transport, digestSet: digestSet, casBinding: casBinding, responseID: stringValue(value, "response_set_id"),
+	}, nil
+}
+
+func validateCandidate(candidate map[string]any, recipe map[string]any) ([]map[string]any, error) {
+	if err := requireKeys(candidate, strings.Fields("schema schema_version decision_id generation row_count rows ordered_rows_sha256 historical_row_count historical_rows historical_rows_sha256 limits nonclaims lock_id")); err != nil {
+		return nil, classified("NATIVE_SCHEMA_MISMATCH", err)
+	}
+	if stringValue(candidate, "schema") != "https://tetra-lang.org/schemas/release/native-bootstrap-source-lock.v2.schema.json" ||
+		integerValue(candidate, "schema_version") != 2 || stringValue(candidate, "decision_id") != decisionID || integerValue(candidate, "generation") != integerValue(recipe, "generation") ||
+		objectID("tetra.release.native-bootstrap-source-lock.v2", candidate, "lock_id") != stringValue(candidate, "lock_id") {
+		return nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("candidate identity mismatch"))
+	}
+	rawRows, ok := arrayValue(candidate, "rows")
+	if !ok || len(rawRows) == 0 || integerValue(candidate, "row_count") != uint64(len(rawRows)) ||
+		stringValue(candidate, "ordered_rows_sha256") != orderedDigest("tetra.release.native-bootstrap-source-lock.v2.ordered-rows", rawRows) {
+		return nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("candidate row closure mismatch"))
+	}
+	rows := make([]map[string]any, len(rawRows))
+	seen := map[string]struct{}{}
+	for index, raw := range rawRows {
+		row, ok := raw.(map[string]any)
+		if !ok || integerValue(row, "ordinal") != uint64(index) || validateSourceRow(row, "AUDIT_BYTES_VERIFIED") != nil {
+			return nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("candidate row invalid"))
+		}
+		id := stringValue(row, "source_id")
+		if _, duplicate := seen[id]; duplicate {
+			return nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("candidate source duplicate"))
+		}
+		seen[id] = struct{}{}
+		rows[index] = row
+	}
+	historical, ok := arrayValue(candidate, "historical_rows")
+	if !ok || integerValue(candidate, "historical_row_count") != uint64(len(historical)) ||
+		stringValue(candidate, "historical_rows_sha256") != orderedDigest("tetra.release.native-bootstrap-source-lock.v2.historical-rows", historical) {
+		return nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("candidate historical closure mismatch"))
+	}
+	for _, raw := range historical {
+		row, ok := raw.(map[string]any)
+		if !ok || validateSourceRow(row, "AUDIT_BYTES_VERIFIED") != nil {
+			return nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("candidate historical row invalid"))
+		}
+	}
+	plan, _ := mapValue(recipe, "acquisition_plan")
+	literals, _ := arrayValue(plan, "literal_rows")
+	if len(rows) < len(literals) {
+		return nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("literal prefix omitted"))
+	}
+	for index := range literals {
+		if !bytes.Equal(mustCanonical(rows[index]), mustCanonical(literals[index])) {
+			return nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("literal prefix changed"))
+		}
+	}
+	rules, _ := arrayValue(plan, "derivation_rules")
+	maximumRows := len(literals)
+	for _, raw := range rules {
+		maximumRows += int(integerValue(raw.(map[string]any), "maximum_output_rows"))
+	}
+	if len(rows) > maximumRows {
+		return nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("derived row limit exceeded"))
+	}
+	return rows, nil
+}
+
+func validateSourceRow(row map[string]any, level string) error {
+	if requireKeys(row, strings.Fields("ordinal source_id kind project version filename initial_origin initial_path redirect_count redirects terminal_host terminal_path expected_size sha256 authentication_mode authentication_object_count authentication_objects index_origin index_path selected_row_size selected_row_sha256 vcs_repository vcs_ref tag_object peeled_commit tree verification_level direct_consumer_count direct_consumers invalidation_descendant_count invalidation_descendants row_id")) != nil ||
+		objectID("tetra.release.native-bootstrap-source-row.v2", row, "row_id") != stringValue(row, "row_id") ||
+		stringValue(row, "verification_level") != level || stringValue(row, "source_id") == "" ||
+		!isSHA256(stringValue(row, "sha256")) {
+		return errors.New("source row identity mismatch")
+	}
+	objects, ok := arrayValue(row, "authentication_objects")
+	if !ok || len(objects) == 0 || integerValue(row, "authentication_object_count") != uint64(len(objects)) {
+		return errors.New("authentication object closure mismatch")
+	}
+	for _, raw := range objects {
+		object, ok := raw.(map[string]any)
+		if !ok || validateAuthenticationObject(object) != nil {
+			return errors.New("authentication object identity mismatch")
+		}
+	}
+	return nil
+}
+
+func validateDigestSet(value map[string]any) error {
+	if requireKeys(value, strings.Fields("schema decision_id rust_signature row_count rows ordered_rows_sha256 set_id")) != nil {
+		return errors.New("digest set shape mismatch")
+	}
+	rows, ok := arrayValue(value, "rows")
+	if !ok || integerValue(value, "row_count") != uint64(len(rows)) ||
+		stringValue(value, "ordered_rows_sha256") != orderedDigest("tetra.release.source-digest-set.v1.ordered-rows", rows) ||
+		objectID("tetra.release.source-digest-set.v1", value, "set_id") != stringValue(value, "set_id") {
+		return errors.New("digest set identity mismatch")
+	}
+	signature, ok := mapValue(value, "rust_signature")
+	if !ok || validateAuthenticationObject(signature) != nil {
+		return errors.New("digest set signature mismatch")
+	}
+	for index, raw := range rows {
+		row, ok := raw.(map[string]any)
+		if !ok || requireKeys(row, strings.Fields("ordinal role path bytes sha256 object_id row_id")) != nil || integerValue(row, "ordinal") != uint64(index) ||
+			objectID("tetra.release.source-digest-row.v1", row, "row_id") != stringValue(row, "row_id") {
+			return errors.New("digest row identity mismatch")
+		}
+	}
+	return nil
+}
+
+func verifyCAS(rootFD int, receipt receiptModel) error {
+	manifestRaw, err := readRegularAt(rootFD, "source-cas.v1.json", maxContractBytes)
+	if err != nil || len(manifestRaw) != int(integerValue(receipt.casBinding, "bytes")) || digestBytes(manifestRaw) != stringValue(receipt.casBinding, "sha256") {
+		return classified("CAPTURE_CAS_MISMATCH", fmt.Errorf("CAS manifest binding mismatch: %w", err))
+	}
+	manifest, canonicalRaw, err := decodeCanonicalObject(manifestRaw)
+	if err != nil || requireKeys(manifest, strings.Fields("schema site object_count objects ordered_objects_sha256 limits nonclaims cas_id")) != nil || !bytes.Equal(manifestRaw, canonicalRaw) || stringValue(manifest, "site") != receipt.site ||
+		objectID("tetra.release.source-cas.v1", manifest, "cas_id") != stringValue(manifest, "cas_id") ||
+		stringValue(manifest, "cas_id") != stringValue(receipt.casBinding, "object_id") {
+		return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS manifest identity mismatch"))
+	}
+	objects, ok := arrayValue(manifest, "objects")
+	if !ok || integerValue(manifest, "object_count") != uint64(len(objects)) ||
+		stringValue(manifest, "ordered_objects_sha256") != orderedDigest("tetra.release.source-cas.v1.ordered-rows", objects) {
+		return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object closure mismatch"))
+	}
+	byPath := map[string]map[string]any{}
+	byDigest := map[string]map[string]any{}
+	previousKey := ""
+	for _, raw := range objects {
+		binding, ok := raw.(map[string]any)
+		if !ok || validateBinding(binding) != nil {
+			return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object binding invalid"))
+		}
+		name := stringValue(binding, "path")
+		key := stringValue(binding, "sha256") + "\x00" + name
+		if previousKey != "" && key <= previousKey {
+			return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object order mismatch"))
+		}
+		previousKey = key
+		if _, duplicate := byPath[name]; duplicate {
+			return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object path duplicate"))
+		}
+		if err := verifyRegularAt(rootFD, name, integerValue(binding, "bytes"), stringValue(binding, "sha256")); err != nil {
+			return classified("CAPTURE_CAS_MISMATCH", fmt.Errorf("CAS object mismatch: %s", name))
+		}
+		byPath[name] = binding
+		byDigest[stringValue(binding, "sha256")] = binding
+	}
+	for _, raw := range receipt.sourceRows {
+		capture := raw.(map[string]any)
+		binding := capture["object_binding"].(map[string]any)
+		if existing, ok := byPath[stringValue(binding, "path")]; !ok || !bytes.Equal(mustCanonical(existing), mustCanonical(binding)) {
+			return classified("CAPTURE_CAS_MISMATCH", errors.New("capture row absent from CAS"))
+		}
+		row := capture["source_lock_row"].(map[string]any)
+		authenticationObjects, _ := arrayValue(row, "authentication_objects")
+		for _, rawObject := range authenticationObjects {
+			object := rawObject.(map[string]any)
+			casObject, exists := byDigest[stringValue(object, "sha256")]
+			if !exists || integerValue(casObject, "bytes") != integerValue(object, "bytes") {
+				return classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("authentication object absent from CAS"))
+			}
+		}
+	}
+	digestRows, _ := arrayValue(receipt.digestSet, "rows")
+	if len(digestRows) != len(objects) {
+		return classified("CAPTURE_CAS_MISMATCH", errors.New("digest set and CAS cardinality mismatch"))
+	}
+	for index, raw := range digestRows {
+		row := raw.(map[string]any)
+		binding := objects[index].(map[string]any)
+		if stringValue(row, "path") != stringValue(binding, "path") ||
+			stringValue(row, "sha256") != stringValue(binding, "sha256") ||
+			integerValue(row, "bytes") != integerValue(binding, "bytes") ||
+			stringValue(row, "object_id") != stringValue(binding, "object_id") {
+			return classified("CAPTURE_CAS_MISMATCH", errors.New("digest set and CAS order mismatch"))
+		}
+	}
+	return nil
+}
+
+func authenticateCandidate(candidate map[string]any) (map[string]any, []map[string]any, error) {
+	result := cloneMap(candidate)
+	rawRows, _ := arrayValue(result, "rows")
+	rows := make([]map[string]any, len(rawRows))
+	for index, raw := range rawRows {
+		row := cloneMap(raw.(map[string]any))
+		row["verification_level"] = "V1_000A_AUTHENTICATED"
+		row["row_id"] = objectID("tetra.release.native-bootstrap-source-row.v2", row, "row_id")
+		rawRows[index] = row
+		rows[index] = row
+	}
+	historical, _ := arrayValue(result, "historical_rows")
+	for index, raw := range historical {
+		row := cloneMap(raw.(map[string]any))
+		row["verification_level"] = "V1_000A_AUTHENTICATED"
+		row["row_id"] = objectID("tetra.release.native-bootstrap-source-row.v2", row, "row_id")
+		historical[index] = row
+	}
+	result["rows"] = rawRows
+	result["ordered_rows_sha256"] = orderedDigest("tetra.release.native-bootstrap-source-lock.v2.ordered-rows", rawRows)
+	result["historical_rows"] = historical
+	result["historical_rows_sha256"] = orderedDigest("tetra.release.native-bootstrap-source-lock.v2.historical-rows", historical)
+	result["lock_id"] = objectID("tetra.release.native-bootstrap-source-lock.v2", result, "lock_id")
+	return result, rows, nil
+}
+
+func buildAuthenticationMatrix(rows []map[string]any) map[string]any {
+	matrixRows := make([]any, len(rows))
+	for index, row := range rows {
+		objects, _ := arrayValue(row, "authentication_objects")
+		digests := make([]any, len(objects))
+		for objectIndex, raw := range objects {
+			digests[objectIndex] = stringValue(raw.(map[string]any), "sha256")
+		}
+		matrixRows[index] = map[string]any{
+			"source_id": stringValue(row, "source_id"), "mode": stringValue(row, "authentication_mode"),
+			"object_sha256": digests, "verdict": "PASS",
+		}
+	}
+	return map[string]any{"schema": "tetra.release.source-authentication-matrix.v1", "rows": matrixRows}
+}
+
+func buildTrustedRoot(rows []map[string]any) (map[string]any, error) {
+	byID := map[string]map[string]any{}
+	for _, row := range rows {
+		objects, _ := arrayValue(row, "authentication_objects")
+		for _, raw := range objects {
+			object := raw.(map[string]any)
+			profile := stringValue(object, "verification_profile")
+			if strings.Contains(profile, "SIGSTORE") || strings.Contains(profile, "FULCIO") || strings.Contains(profile, "REKOR") || strings.Contains(profile, "CT") {
+				byID[stringValue(object, "row_id")] = object
+			}
+		}
+	}
+	ids := make([]string, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("pinned Sigstore trust object absent"))
+	}
+	sort.Strings(ids)
+	objects := make([]any, len(ids))
+	for index, id := range ids {
+		objects[index] = byID[id]
+	}
+	value := map[string]any{
+		"schema": "tetra.release.sigstore-trusted-root.v1", "decision_id": decisionID,
+		"object_count": len(objects), "objects": objects,
+		"ordered_objects_sha256": orderedDigest("tetra.release.sigstore-trusted-root.v1.ordered-rows", objects),
+	}
+	value["root_id"] = objectID("tetra.release.sigstore-trusted-root.v1", value, "root_id")
+	return value, nil
+}
+
+func validateBinding(value map[string]any) error {
+	if requireKeys(value, strings.Fields("object_kind schema object_id path bytes sha256 rust_signature binding_id")) != nil ||
+		objectID("tetra.release.object-binding.v1", value, "binding_id") != stringValue(value, "binding_id") ||
+		!isSHA256(stringValue(value, "object_id")) || !isSHA256(stringValue(value, "sha256")) ||
+		integerValue(value, "bytes") == ^uint64(0) || !validRelativePath(stringValue(value, "path")) {
+		return errors.New("object binding identity mismatch")
+	}
+	signature, ok := mapValue(value, "rust_signature")
+	if !ok || validateAuthenticationObject(signature) != nil {
+		return errors.New("object binding signature mismatch")
+	}
+	return nil
+}
+
+func validateAuthenticationObject(value map[string]any) error {
+	if requireKeys(value, strings.Fields("ordinal object_id kind origin path bytes sha256 authority_role signer_fingerprint verification_profile row_id")) != nil ||
+		objectID("tetra.release.authentication-object.v1", value, "row_id") != stringValue(value, "row_id") ||
+		!isSHA256(stringValue(value, "sha256")) || integerValue(value, "bytes") == ^uint64(0) {
+		return errors.New("authentication object identity mismatch")
+	}
+	return nil
+}
+
+func verifyRegularAt(rootFD int, name string, expectedBytes uint64, expectedSHA256 string) error {
+	file, err := openRegularAt(rootFD, name)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || uint64(info.Size()) != expectedBytes {
+		return errors.New("CAS object size mismatch")
+	}
+	hasher := sha256.New()
+	written, err := io.Copy(hasher, file)
+	if err != nil || written != info.Size() || hex.EncodeToString(hasher.Sum(nil)) != expectedSHA256 {
+		return errors.New("CAS object digest mismatch")
+	}
+	return nil
+}
+
+func readRegularAt(rootFD int, name string, limit int64) ([]byte, error) {
+	file, err := openRegularAt(rootFD, name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > limit {
+		return nil, errors.New("CAS object identity invalid")
+	}
+	return io.ReadAll(io.LimitReader(file, limit+1))
+}
+
+func openRegularAt(rootFD int, name string) (*os.File, error) {
+	if !validRelativePath(name) {
+		return nil, errors.New("relative path invalid")
+	}
+	parts := strings.Split(name, "/")
+	current, err := syscall.Dup(rootFD)
+	if err != nil {
+		return nil, err
+	}
+	for index, part := range parts {
+		flags := syscall.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_CLOEXEC
+		if index < len(parts)-1 {
+			flags |= syscall.O_DIRECTORY
+		}
+		next, openErr := syscall.Openat(current, part, flags, 0)
+		_ = syscall.Close(current)
+		if openErr != nil {
+			return nil, openErr
+		}
+		current = next
+	}
+	file := os.NewFile(uintptr(current), "cas-object")
+	if file == nil {
+		_ = syscall.Close(current)
+		return nil, errors.New("CAS file unavailable")
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = file.Close()
+		return nil, errors.New("CAS object identity invalid")
+	}
+	return file, nil
+}
+
+func decodeCanonicalObject(raw []byte) (map[string]any, []byte, error) {
+	if len(raw) == 0 || len(raw) > maxContractBytes {
+		return nil, nil, errors.New("contract size invalid")
+	}
+	canonicalRaw, err := canonical.CanonicalizeBounded(raw, maxContractBytes)
+	if err != nil || !bytes.Equal(canonicalRaw, raw) {
+		return nil, nil, errors.New("contract is not canonical JSON")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value map[string]any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, nil, err
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return nil, nil, errors.New("contract trailing data")
+	}
+	return value, canonicalRaw, nil
+}
+
+func objectID(domain string, value map[string]any, key string) string {
+	body := make(map[string]any, len(value)-1)
+	for name, item := range value {
+		if name != key {
+			body[name] = item
+		}
+	}
+	payload := mustCanonical(body)
+	hasher := sha256.New()
+	_, _ = io.WriteString(hasher, domain)
+	_, _ = hasher.Write([]byte{0})
+	var size [8]byte
+	binary.BigEndian.PutUint64(size[:], uint64(len(payload)))
+	_, _ = hasher.Write(size[:])
+	_, _ = hasher.Write(payload)
+	return hex.EncodeToString(hasher.Sum(nil))
+}
+
+func orderedDigest(domain string, value any) string {
+	payload := mustCanonical(value)
+	hasher := sha256.New()
+	_, _ = io.WriteString(hasher, domain)
+	_, _ = hasher.Write([]byte{0})
+	var size [8]byte
+	binary.BigEndian.PutUint64(size[:], uint64(len(payload)))
+	_, _ = hasher.Write(size[:])
+	_, _ = hasher.Write(payload)
+	return hex.EncodeToString(hasher.Sum(nil))
+}
+
+func mustCanonical(value any) []byte {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	canonicalRaw, err := canonical.CanonicalizeBounded(raw, maxContractBytes)
+	if err != nil {
+		panic(err)
+	}
+	return canonicalRaw
+}
+
+func digestBytes(value []byte) string {
+	sum := sha256.Sum256(value)
+	return hex.EncodeToString(sum[:])
+}
+
+func requireKeys(value map[string]any, expected []string) error {
+	if len(value) != len(expected) {
+		return errors.New("object field count mismatch")
+	}
+	for _, key := range expected {
+		if _, ok := value[key]; !ok {
+			return fmt.Errorf("required field absent: %s", key)
+		}
+	}
+	return nil
+}
+
+func stringValue(value map[string]any, key string) string {
+	text, _ := value[key].(string)
+	return text
+}
+
+func integerValue(value map[string]any, key string) uint64 {
+	switch number := value[key].(type) {
+	case json.Number:
+		parsed, _ := number.Int64()
+		if parsed >= 0 {
+			return uint64(parsed)
+		}
+	case float64:
+		if number >= 0 && number == float64(uint64(number)) {
+			return uint64(number)
+		}
+	case int:
+		if number >= 0 {
+			return uint64(number)
+		}
+	}
+	return ^uint64(0)
+}
+
+func mapValue(value map[string]any, key string) (map[string]any, bool) {
+	item, ok := value[key].(map[string]any)
+	return item, ok
+}
+
+func arrayValue(value map[string]any, key string) ([]any, bool) {
+	item, ok := value[key].([]any)
+	return item, ok
+}
+
+func isSHA256(value string) bool {
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == sha256.Size && strings.ToLower(value) == value
+}
+
+func validRelativePath(value string) bool {
+	if value == "" || path.IsAbs(value) || path.Clean(value) != value || strings.ContainsRune(value, 0) {
+		return false
+	}
+	for _, component := range strings.Split(value, "/") {
+		if component == "" || component == "." || component == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneMap(value map[string]any) map[string]any {
+	var clone map[string]any
+	if err := json.Unmarshal(mustCanonical(value), &clone); err != nil {
+		panic(err)
+	}
+	return clone
+}
+
+func classified(class string, cause error) error {
+	return fmt.Errorf("%s: %w", class, cause)
+}

@@ -92,6 +92,22 @@ class NativeToolchainV11SuccessorTest(unittest.TestCase):
             "--source-lock-fd=8", "--authentication-matrix-fd=9",
             "--trusted-root-fd=10", "--receipt-fd=11",
         ])
+        self.assertEqual(row["failure_classes"], [
+            "CAPTURE_AUTHENTICATION_MISMATCH",
+            "CAPTURE_CAS_MISMATCH",
+            "CAPTURE_OUTPUT_PUBLICATION_FAILED",
+            "CAPTURE_PLAN_EXPANSION_MISMATCH",
+            "CAPTURE_SITE_IDENTITY_MISMATCH",
+            "CAPTURE_TRANSPORT_NOT_DISJOINT",
+            "NATIVE_SCHEMA_MISMATCH",
+        ])
+
+    def test_pair_verifier_source_has_no_legacy_path_interface(self):
+        source = (ROOT / "tools/cmd/verify-native-bootstrap-capture/main.go").read_text()
+        self.assertIn("nativebootstrapverify.Verify", source)
+        self.assertIn("--intel-receipt-fd=3", V11.read_text())
+        for forbidden in ('flags.String("source-lock"', 'flags.String("intel"', 'flags.String("amd"', 'flags.String("out"'):
+            self.assertNotIn(forbidden, source)
 
 
 if __name__ == "__main__":
