@@ -20,7 +20,10 @@ import (
 )
 
 const (
-	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V3"
+	// V4 changes accepting/failure authority while preserving the V3 patch-set
+	// command ABI; only extractor row 4 changes argv in the successor registry.
+	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V4"
+	patchSetDecisionID      = "TD-010F-A8-PRODUCT-CAPSULE-V3"
 	expectedRustSourceID    = "SL-RUST-1_97_1"
 	commandRowID            = "c6dfb846b33abe41562994d9fb28a5a06f2771780474c6c5a5c24e0910108537"
 	rustMetadataSchema      = "https://tetra-lang.org/schemas/release/rust-metadata-receipt.v1.schema.json"
@@ -39,6 +42,12 @@ const (
 	rustSignatureSHA256     = "14553bf89b963f1d1f0a92413b91510ed43f8d50c68fe665763747d815022017"
 	rustSignatureObjectID   = "AUTH-RUST-1971-SIGNATURE"
 	rustStage0SHA256        = "be7f5a93b78128cb5d81e258261c3103eac251b912c1d59e77425045074d2a49"
+	rustTreeProfile         = "RUST_1_97_1_SOURCE_V1"
+	rustTreeEntryCount      = 323914
+	rustTreeDirectoryCount  = 42427
+	rustTreeRegularCount    = 281339
+	rustTreeSymlinkCount    = 148
+	rustTreeHardlinkGroups  = 0
 )
 
 type options struct {
@@ -283,16 +292,16 @@ func verifyTree(raw []byte, source document) (document, error) {
 		return document{}, errors.New("tree archive binding mismatch")
 	}
 	rows, ok := arrayField(doc.value, "rows")
-	if !ok || intField(doc.value, "entry_count") != len(rows) || stringField(doc.value, "root_name") != "rustc-1.97.1-src" ||
-		stringField(doc.value, "archive_profile") != "LARGE_SOURCE_V1" {
-		return document{}, errors.New("tree counter or profile mismatch")
+	if !ok {
+		return document{}, errors.New("tree rows absent")
 	}
-	if intField(doc.value, "directory_count")+intField(doc.value, "regular_count")+intField(doc.value, "symlink_count")+intField(doc.value, "hardlink_group_count") != len(rows) {
-		return document{}, errors.New("tree type counters mismatch")
+	if err := validateRustTreeProfile(doc.value, len(rows)); err != nil {
+		return document{}, fmt.Errorf("tree counter or profile mismatch: %w", err)
 	}
 	var priorPath string
 	var expandedBytes int
 	var stageFromRows map[string]any
+	var directoryCount, regularCount, symlinkCount, hardlinkCount int
 	for index, rawRow := range rows {
 		row, ok := rawRow.(map[string]any)
 		if !ok {
@@ -309,24 +318,31 @@ func verifyTree(raw []byte, source document) (document, error) {
 				return document{}, errors.New("regular tree row union mismatch")
 			}
 			expandedBytes += intField(row, "bytes")
+			regularCount++
 		case "DIRECTORY":
 			if intField(row, "bytes") != 0 || row["sha256"] != nil || row["link_target"] != nil || row["hardlink_group"] != nil {
 				return document{}, errors.New("directory tree row union mismatch")
 			}
+			directoryCount++
 		case "SYMLINK":
 			if intField(row, "bytes") != 0 || row["sha256"] != nil || stringField(row, "link_target") == "" || row["hardlink_group"] != nil {
 				return document{}, errors.New("symlink tree row union mismatch")
 			}
+			symlinkCount++
 		case "HARDLINK":
 			if intField(row, "bytes") != 0 || row["sha256"] != nil || row["link_target"] != nil || intField(row, "hardlink_group") <= 0 {
 				return document{}, errors.New("hardlink tree row union mismatch")
 			}
+			hardlinkCount++
 		default:
 			return document{}, errors.New("unknown tree row type")
 		}
 		if stringField(row, "path") == "src/stage0" {
 			stageFromRows = row
 		}
+	}
+	if err := validateRustTreeObservedCounts(directoryCount, regularCount, symlinkCount, hardlinkCount); err != nil {
+		return document{}, err
 	}
 	if stringField(doc.value, "ordered_rows_sha256") != orderedDigest("tetra.release.rust-extracted-tree.v1.ordered-rows", rows) ||
 		intField(doc.value, "expanded_bytes") != expandedBytes {
@@ -340,6 +356,27 @@ func verifyTree(raw []byte, source document) (document, error) {
 		return document{}, errors.New("tree stage0 row is not the complete ordered member")
 	}
 	return doc, nil
+}
+
+func validateRustTreeProfile(value map[string]any, rowCount int) error {
+	if stringField(value, "root_name") != "rustc-1.97.1-src" ||
+		stringField(value, "archive_profile") != rustTreeProfile ||
+		intField(value, "entry_count") != rustTreeEntryCount || rowCount != rustTreeEntryCount ||
+		intField(value, "directory_count") != rustTreeDirectoryCount ||
+		intField(value, "regular_count") != rustTreeRegularCount ||
+		intField(value, "symlink_count") != rustTreeSymlinkCount ||
+		intField(value, "hardlink_group_count") != rustTreeHardlinkGroups {
+		return errors.New("terminal Rust tree profile mismatch")
+	}
+	return nil
+}
+
+func validateRustTreeObservedCounts(directories, regular, symlinks, hardlinks int) error {
+	if directories != rustTreeDirectoryCount || regular != rustTreeRegularCount ||
+		symlinks != rustTreeSymlinkCount || hardlinks != 0 {
+		return errors.New("observed terminal Rust tree type counts mismatch")
+	}
+	return nil
 }
 
 func verifyStage0(raw []byte, tree document) (document, error) {
@@ -386,7 +423,7 @@ func verifyPatchSet(raw []byte) (document, error) {
 		return document{}, err
 	}
 	patches, ok := arrayField(doc.value, "patches")
-	if !ok || len(patches) != 3 || intField(doc.value, "patch_count") != 3 || stringField(doc.value, "decision_id") != decisionID {
+	if !ok || len(patches) != 3 || intField(doc.value, "patch_count") != 3 || stringField(doc.value, "decision_id") != patchSetDecisionID {
 		return document{}, errors.New("patch set cardinality or decision mismatch")
 	}
 	expectedPaths := []string{

@@ -14,46 +14,56 @@ import (
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
 
-func TestCaptureRustBootstrapMetadataExactProfile(t *testing.T) {
+func TestCaptureRustBootstrapMetadataRejectsSyntheticTree(t *testing.T) {
 	inputs := metadataFixture(t)
 	result := runMetadataHelper(t, "HOST_I", inputs)
-	if result.err != nil {
-		t.Fatalf("command failed: %v stderr=%s receipt=%s", result.err, result.stderr, result.receipt)
+	if result.err == nil {
+		t.Fatal("synthetic one-row tree was accepted as the terminal Rust object")
 	}
-	var receipt map[string]any
-	if err := json.Unmarshal(result.receipt, &receipt); err != nil {
+	var failure map[string]any
+	if err := json.Unmarshal(result.receipt, &failure); err != nil {
 		t.Fatal(err)
 	}
-	if receipt["schema"] != rustMetadataSchema || receipt["result"] != "PASS" || receipt["failure"] != nil {
-		t.Fatalf("unexpected receipt result: %#v", receipt)
+	if failure["failure_class"] != "RUST_TREE_INVALID" || failure["decision_id"] != "TD-010F-A8-PRODUCT-CAPSULE-V4" {
+		t.Fatalf("wrong V4 failure receipt: %#v", failure)
 	}
-	for _, field := range []string{"source_row", "source_tree", "tree_replay", "stage0_binding", "vendored_closure", "patch_set"} {
-		binding, ok := receipt[field].(map[string]any)
-		if !ok || binding["schema"] != objectBindingSchema || binding["binding_id"] == "" {
-			t.Fatalf("%s is not a complete ObjectBindingV1: %#v", field, receipt[field])
+}
+
+func TestRustTreeProfileRequiresExactV4Cardinality(t *testing.T) {
+	valid := map[string]any{
+		"root_name": "rustc-1.97.1-src", "archive_profile": "RUST_1_97_1_SOURCE_V1",
+		"entry_count": 323914, "directory_count": 42427,
+		"regular_count": 281339, "symlink_count": 148,
+		"hardlink_group_count": 0,
+	}
+	if err := validateRustTreeProfile(valid, 323914); err != nil {
+		t.Fatalf("exact V4 profile rejected: %v", err)
+	}
+	for _, count := range []int{262144, 323913} {
+		mutated := cloneMap(t, valid)
+		mutated["entry_count"] = count
+		if err := validateRustTreeProfile(mutated, count); err == nil {
+			t.Fatalf("nonexact cardinality %d accepted", count)
 		}
-		if _, ok := binding["bytes"].(float64); !ok {
-			t.Fatalf("%s.bytes is not numeric: %#v", field, binding["bytes"])
-		}
 	}
-	tree := receipt["source_tree"].(map[string]any)
-	replay := receipt["tree_replay"].(map[string]any)
-	if tree["object_id"] != replay["object_id"] {
-		t.Fatalf("independent tree replay disagrees: tree=%v replay=%v", tree["object_id"], replay["object_id"])
+	if err := validateRustTreeObservedCounts(42427, 281339, 148, 0); err != nil {
+		t.Fatalf("exact observed type counts rejected: %v", err)
 	}
-	digestSet := receipt["source_digest_set"].(map[string]any)
-	if digestSet["row_count"] != float64(6) || len(digestSet["rows"].([]any)) != 6 {
-		t.Fatalf("incomplete source digest set: %#v", digestSet)
-	}
-	withoutID := cloneMap(t, receipt)
-	delete(withoutID, "receipt_id")
-	if receipt["receipt_id"] != testObjectID(t, "tetra.release.rust-metadata-receipt.v1", withoutID) {
-		t.Fatal("receipt_id does not bind the complete RFC 8785 body")
+	if err := validateRustTreeObservedCounts(42426, 281340, 148, 0); err == nil {
+		t.Fatal("mutated observed type counts accepted")
 	}
 }
 
 func TestCaptureRustBootstrapMetadataRejectsStage0TreeMismatch(t *testing.T) {
 	inputs := metadataFixture(t)
+	tree, err := parseDocument(
+		inputs[1],
+		words("schema source_row archive_binding root_name archive_profile entry_count directory_count regular_count symlink_count hardlink_group_count expanded_bytes rows ordered_rows_sha256 stage0_row limits nonclaims source_tree_id"),
+		"source_tree_id", "tetra.release.rust-extracted-tree.v1", rustExtractedTreeSchema,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var stage0 map[string]any
 	if err := json.Unmarshal(inputs[3], &stage0); err != nil {
 		t.Fatal(err)
@@ -62,17 +72,8 @@ func TestCaptureRustBootstrapMetadataRejectsStage0TreeMismatch(t *testing.T) {
 	stage0["source_tree"].(map[string]any)["source_tree_id"] = strings.Repeat("f", 64)
 	delete(stage0, "binding_id")
 	stage0["binding_id"] = testObjectID(t, "tetra.release.rust-stage0-binding.v1", stage0)
-	inputs[3] = testCanonical(t, stage0)
-	result := runMetadataHelper(t, "HOST_A", inputs)
-	if result.err == nil {
+	if _, err := verifyStage0(testCanonical(t, stage0), tree); err == nil {
 		t.Fatal("mismatched stage0 tree accepted")
-	}
-	var failure map[string]any
-	if err := json.Unmarshal(result.receipt, &failure); err != nil {
-		t.Fatalf("failure receipt: %v (%q)", err, result.receipt)
-	}
-	if failure["failure_class"] != "RUST_STAGE0_MISMATCH" || failure["schema"] != failureReceiptSchema {
-		t.Fatalf("wrong failure receipt: %#v", failure)
 	}
 }
 
@@ -192,7 +193,7 @@ func metadataFixture(t *testing.T) [6][]byte {
 		"limits": limits, "nonclaims": nonclaims}
 	vendor["closure_id"] = testObjectID(t, "tetra.release.rust-vendored-closure.v1", vendor)
 	patches := []any{testPatch(t, 0), testPatch(t, 1), testPatch(t, 2)}
-	patchSet := map[string]any{"schema": nativePatchSetSchema, "decision_id": decisionID, "patch_count": 3, "patches": patches,
+	patchSet := map[string]any{"schema": nativePatchSetSchema, "decision_id": patchSetDecisionID, "patch_count": 3, "patches": patches,
 		"ordered_rows_sha256": testOrderedDigest(t, "tetra.release.native-patch-set.v1.ordered-rows", patches), "limits": limits, "nonclaims": nonclaims}
 	patchSet["patch_set_id"] = testObjectID(t, "tetra.release.native-patch-set.v1", patchSet)
 	treeBytes := testCanonical(t, tree)

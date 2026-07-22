@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Structural and negative checks for the frozen 90-schema Native V3 closure."""
+"""Structural checks for the V3 90-schema set under the active V4 override."""
 
 from __future__ import annotations
 
@@ -147,7 +147,25 @@ class NativeToolchainV3SchemaClosureTest(unittest.TestCase):
         self.assertEqual(failure["properties"]["diagnostic_bytes"]["maximum"], 65536)
         self.assertEqual(failure["properties"]["publication_state"], {"const": "NO_PUBLICATION"})
         extracted_tree = by_type["RustExtractedTreeManifestV1"]
-        self.assertEqual(extracted_tree["properties"]["rows"]["maxItems"], 4294967295)
+        self.assertIn("Native Toolchain V4", extracted_tree["$comment"])
+        self.assertEqual(
+            extracted_tree["properties"]["root_name"],
+            {"const": "rustc-1.97.1-src"},
+        )
+        self.assertEqual(
+            extracted_tree["properties"]["archive_profile"],
+            {"const": "RUST_1_97_1_SOURCE_V1"},
+        )
+        for field, value in {
+            "entry_count": 323914,
+            "directory_count": 42427,
+            "regular_count": 281339,
+            "symlink_count": 148,
+            "hardlink_group_count": 0,
+        }.items():
+            self.assertEqual(extracted_tree["properties"][field]["const"], value)
+        self.assertEqual(extracted_tree["properties"]["rows"]["minItems"], 323914)
+        self.assertEqual(extracted_tree["properties"]["rows"]["maxItems"], 323914)
 
     def test_all_schemas_reject_missing_and_additional_fields_by_construction(self):
         for row in authority_rows():

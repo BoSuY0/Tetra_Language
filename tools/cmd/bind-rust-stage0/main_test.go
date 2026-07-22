@@ -74,6 +74,9 @@ func TestBindRustStage0DigestMismatchFailsWithoutBinding(t *testing.T) {
 	if receipt["failure_class"] != "RUST_STAGE0_MISMATCH" {
 		t.Fatalf("receipt: %#v", receipt)
 	}
+	if receipt["decision_id"] != "TD-010F-A8-PRODUCT-CAPSULE-V4" {
+		t.Fatalf("failure receipt has stale authority: %#v", receipt)
+	}
 }
 
 type helperResult struct {
