@@ -62,6 +62,11 @@ func TestCapsuleProvenanceRejectsIncompleteClosure(t *testing.T) {
 	if err := validateToolCapsule(capsule); err != nil {
 		t.Fatalf("valid capsule rejected: %v", err)
 	}
+	capsule.Executables[0].SubprocessExecutableIDs = nil
+	if err := validateToolCapsule(capsule); err == nil {
+		t.Fatal("null subprocess closure was accepted instead of a canonical empty array")
+	}
+	capsule.Executables[0].SubprocessExecutableIDs = []string{}
 	capsule.Executables[0].DependencyObjectIDs = []string{"ambient-library"}
 	if err := validateToolCapsule(capsule); err == nil {
 		t.Fatal("missing dependency closure was accepted")

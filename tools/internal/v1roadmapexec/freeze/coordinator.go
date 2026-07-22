@@ -826,6 +826,7 @@ func executableBindings(assembler *capsuleAssembler, executables map[string]buil
 	config := append([]string(nil), closure.configurationIDs...)
 	static := func(id string, subprocess []string) runner.ExecutableBindingV1 {
 		item := executables[id]
+		subprocess = append([]string{}, subprocess...)
 		sort.Strings(subprocess)
 		return runner.ExecutableBindingV1{
 			ExecutableID: id, TargetOS: "linux", TargetArch: "x86_64",
