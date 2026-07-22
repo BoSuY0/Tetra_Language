@@ -73,3 +73,12 @@ func TestCaptureTaskSpecSupportsRemainingBootstrapTasks(t *testing.T) {
 		t.Fatal("unsupported task accepted")
 	}
 }
+
+func TestFreezeCaptureBindsCycleFreeExecutionKernelSuccessor(t *testing.T) {
+	if got := executionKernelSchemaPath("WK-EXE-05"); got != "docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json" {
+		t.Fatalf("historical capture schema = %s", got)
+	}
+	if got := executionKernelSchemaPath("WK-EXE-06"); got != "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json" {
+		t.Fatalf("freeze capture schema = %s", got)
+	}
+}
