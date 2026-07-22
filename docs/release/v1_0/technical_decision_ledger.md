@@ -6390,3 +6390,31 @@ Status: `DECIDED`.
 - Nonclaims: no extraction, G0 binding, capture, build, convergence, review,
   product acceptance, publication, release, signing, legal, benchmark or
   performance evidence is inferred from this decision.
+
+## TD-023 — Native Toolchain V5 exact collision and root-row profile
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V5`.
+- Parent decision: `TD-010F-A8-PRODUCT-CAPSULE-V4`.
+- Parent source: `docs/architecture/native_toolchain_capsule_v4.md`, SHA-256
+  `3e299a5c6470e188d7822452f38c123612bb293e0c2857a0839b76bc1fdd935d`.
+- Successor source: `docs/architecture/native_toolchain_capsule_v5.md`,
+  SHA-256
+  `7f229a62964568b65aa10cc4afea969dd30d33d01c84fe0f1ae167e88ac86db3`.
+- Problem: the exact Rust 1.97.1 archive contains ten distinct raw-path pairs
+  with equal case-fold keys, while inherited V3/V4 rules reject every such
+  collision. Its stripped top-level directory also needs one row to preserve
+  the exact 323,914/42,427 total/directory counts.
+- Exact collision-table JCS SHA-256:
+  `dbab6c15eb7718bf6900b5b0a64fc322f947f72209bde0248860aa212a3e8a4b`.
+- Selected design: `RUST_1_97_1_SOURCE_V2` admits only the exact ten-pair set,
+  requires distinct destination inode identities, rejects every other
+  normalization/case collision, and maps the stripped root member to reserved
+  directory row `.` without passing it to a child-path syscall.
+- Rejected: removing case-fold protection globally or permitting arbitrary
+  terminal-Rust collisions.
+- Migration: Product Orchestration V5, schema/registry/rows 0/3, Go row 4 and
+  independent Python row 13 are invalidated before any G0 acceptance.
+- Nonclaims: no extraction, G0, capture, build, review, acceptance,
+  publication, release, signing, legal, benchmark or performance evidence is
+  inferred.
