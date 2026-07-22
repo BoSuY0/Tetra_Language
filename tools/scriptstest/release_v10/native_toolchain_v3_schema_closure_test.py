@@ -80,6 +80,13 @@ class NativeToolchainV3SchemaClosureTest(unittest.TestCase):
                 if field.endswith("_count") or field in {"ordinal", "generation"}:
                     self.assertEqual(contract.get("type"), "integer", (row["type"], field))
                     self.assertEqual(contract.get("minimum"), 0, (row["type"], field))
+                if field == "bytes" or field.endswith("_bytes"):
+                    self.assertEqual(contract.get("type"), "integer", (row["type"], field))
+                    self.assertEqual(contract.get("minimum"), 0, (row["type"], field))
+                    self.assertLessEqual(
+                        contract.get("maximum"), 9007199254740991,
+                        (row["type"], field),
+                    )
                 reference = contract.get("$ref")
                 if reference is not None and not reference.startswith("#"):
                     resolved = "docs/contracts/release/" + reference.split("#", 1)[0]
@@ -108,6 +115,39 @@ class NativeToolchainV3SchemaClosureTest(unittest.TestCase):
         }
         for owner, nested in nested_owners.items():
             self.assertEqual(set(by_type[owner].get("$defs", {})), nested)
+
+        metadata = by_type["RustBootstrapMetadataReceiptV1"]
+        for field in (
+            "source_row", "source_tree", "tree_replay", "stage0_binding",
+            "vendored_closure", "patch_set",
+        ):
+            self.assertEqual(
+                metadata["properties"][field],
+                {"$ref": "object-binding.v1.schema.json"},
+                ("RustBootstrapMetadataReceiptV1", field),
+            )
+        authentication = by_type["AuthenticationObjectV1"]
+        self.assertEqual(
+            authentication["properties"]["object_id"]["pattern"],
+            "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+        )
+        source_row = by_type["SourceLockRowV2"]
+        for field in ("tag_object", "peeled_commit", "tree"):
+            self.assertEqual(source_row["properties"][field]["pattern"], "^[0-9a-f]{40}$")
+        tree_entry = by_type["TreeEntryRowV1"]
+        self.assertEqual(tree_entry["properties"]["hardlink_group"]["oneOf"][1]["type"], "integer")
+        for field in ("sha256", "link_target", "hardlink_group"):
+            self.assertEqual(tree_entry["properties"][field]["oneOf"][0], {"type": "null"})
+        self.assertEqual(by_type["PatchRowV1"]["properties"]["semantic_contract"]["type"], "string")
+        self.assertNotIn("pattern", by_type["PatchRowV1"]["properties"]["semantic_contract"])
+        self.assertEqual(metadata["properties"]["site"]["enum"], ["HOST_I", "HOST_A"])
+        self.assertEqual(metadata["properties"]["result"]["enum"], ["PASS", "FAIL"])
+        failure = by_type["FailureReceiptV1"]
+        self.assertEqual(failure["properties"]["exit_status"]["minimum"], 1)
+        self.assertEqual(failure["properties"]["diagnostic_bytes"]["maximum"], 65536)
+        self.assertEqual(failure["properties"]["publication_state"], {"const": "NO_PUBLICATION"})
+        extracted_tree = by_type["RustExtractedTreeManifestV1"]
+        self.assertEqual(extracted_tree["properties"]["rows"]["maxItems"], 4294967295)
 
     def test_all_schemas_reject_missing_and_additional_fields_by_construction(self):
         for row in authority_rows():

@@ -1,6 +1,9 @@
 package canonical
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
 
 func TestCanonicalRFC8785Vectors(t *testing.T) {
 	t.Parallel()
@@ -41,5 +44,20 @@ func TestCanonicalRejectsDuplicateAndMalformedJSON(t *testing.T) {
 		if got, err := Canonicalize([]byte(input)); err == nil {
 			t.Fatalf("Canonicalize(%q) = %s, want rejection", input, got)
 		}
+	}
+}
+
+func TestCanonicalizeBoundedAllowsExplicitLargerProfile(t *testing.T) {
+	payload := append([]byte(`{"payload":"`), bytes.Repeat([]byte{'x'}, MaxInputBytes)...)
+	payload = append(payload, '"', '}')
+	if _, err := Canonicalize(payload); err == nil {
+		t.Fatal("default input limit accepted oversized JSON")
+	}
+	got, err := CanonicalizeBounded(payload, len(payload))
+	if err != nil {
+		t.Fatalf("explicit bounded profile rejected valid JSON: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatal("explicit bounded profile changed canonical JSON")
 	}
 }

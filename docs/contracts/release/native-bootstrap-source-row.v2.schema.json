@@ -152,15 +152,15 @@
     },
     "tag_object": {
       "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
+      "pattern": "^[0-9a-f]{40}$"
     },
     "peeled_commit": {
       "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
+      "pattern": "^[0-9a-f]{40}$"
     },
     "tree": {
       "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
+      "pattern": "^[0-9a-f]{40}$"
     },
     "verification_level": {
       "type": "string",

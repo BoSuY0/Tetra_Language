@@ -32,34 +32,38 @@
     },
     "site": {
       "type": "string",
-      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+      "enum": [
+        "HOST_I",
+        "HOST_A"
+      ]
     },
     "source_row": {
-      "$ref": "native-bootstrap-source-row.v2.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "source_tree": {
-      "$ref": "rust-extracted-tree.v1.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "tree_replay": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4096
+      "$ref": "object-binding.v1.schema.json"
     },
     "stage0_binding": {
-      "$ref": "rust-stage0-binding.v1.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "vendored_closure": {
-      "$ref": "rust-vendored-closure.v1.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "patch_set": {
-      "$ref": "native-patch-set.v1.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "source_digest_set": {
       "$ref": "source-digest-set.v1.schema.json"
     },
     "result": {
       "type": "string",
-      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+      "enum": [
+        "PASS",
+        "FAIL"
+      ]
     },
     "failure": {
       "oneOf": [

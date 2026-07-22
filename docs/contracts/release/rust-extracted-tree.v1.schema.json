@@ -78,7 +78,7 @@
       "items": {
         "$ref": "rust-tree-entry-row.v1.schema.json"
       },
-      "maxItems": 65535
+      "maxItems": 4294967295
     },
     "ordered_rows_sha256": {
       "type": "string",
