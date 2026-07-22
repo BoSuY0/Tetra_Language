@@ -48,3 +48,15 @@ func TestCLIDispatchesCanonicalMutationRunnerInterface(t *testing.T) {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())
 	}
 }
+
+func TestCLIDispatchesCanonicalFreezeInterface(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{
+		"freeze",
+		"--capsule", "/missing/capsule",
+		"--verification-root", "/missing/verification-root",
+	}, &stdout, &stderr)
+	if code != 1 || strings.Contains(stderr.String(), "usage:") {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+}

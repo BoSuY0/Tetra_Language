@@ -17,6 +17,7 @@ CORPUS_RELATIVE = Path(
 )
 WORKER_RELATIVE = Path("tools/roadmapexec/mutation-corpus/recovery_worker.go")
 CORPUS_DOMAIN = b"tetra-bootstrap-mutation-corpus-v1\x00"
+FREEZE_COMMITMENT_DOMAIN = b"tetra-bootstrap-generation-commitment-v2\x00"
 MAX_CHILD_OUTPUT = 65536
 
 
@@ -210,6 +211,108 @@ def go_environment(cache):
     }
 
 
+def generation_commitment(ledger, capsule, report, vector):
+    values = []
+    for value in (ledger, capsule, report, vector):
+        if not isinstance(value, str) or len(value) != 64 or value != value.lower():
+            raise CampaignFailure("FREEZE_DIGEST_INVALID")
+        try:
+            decoded = bytes.fromhex(value)
+        except ValueError as error:
+            raise CampaignFailure("FREEZE_DIGEST_INVALID") from error
+        if len(decoded) != 32:
+            raise CampaignFailure("FREEZE_DIGEST_INVALID")
+        values.append(decoded)
+    return hashlib.sha256(FREEZE_COMMITMENT_DOMAIN + b"".join(values)).hexdigest()
+
+
+def load_canonical_json(path):
+    payload = path.read_bytes()
+    value = json.loads(payload, object_pairs_hook=reject_duplicates)
+    if payload != canonical(value) + b"\n":
+        raise CampaignFailure("FREEZE_OUTPUT_NOT_CANONICAL:" + str(path))
+    return value, hashlib.sha256(payload).hexdigest()
+
+
+def run_freeze_suite(repo_root):
+    schema_path = repo_root / "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicates)
+    definitions = schema.get("$defs", {})
+    report = definitions.get("BootstrapVerificationReportV2", {}).get("properties", {})
+    receipt = definitions.get("BootstrapFreezeReceiptV2", {}).get("properties", {})
+    ready = definitions.get("BootstrapTrustReadyReceiptV1", {}).get("properties", {})
+    if (
+        report.get("exception_checkpoint_count", {}).get("const") != 51
+        or report.get("precommit_death_checkpoint_count", {}).get("const") != 33
+        or report.get("post_pointer_death_case_count", {}).get("const") != 1
+        or receipt.get("boundary_state", {}).get("const") != "BOOTSTRAP_FREEZE_PREPARED"
+        or receipt.get("product_dispatch_enabled", {}).get("const") is not False
+        or ready.get("boundary_state", {}).get("const") != "BOOTSTRAP_TRUST_READY"
+        or ready.get("product_dispatch_enabled", {}).get("const") is not True
+    ):
+        raise CampaignFailure("FREEZE_SUCCESSOR_SCHEMA_MISMATCH")
+    vector = generation_commitment("11" * 32, "22" * 32, "33" * 32, "44" * 32)
+    if vector != "05ea6fdb284fddaaa65244a90405de03c7d44861f475000c55e5d1a8cf1221c2":
+        raise CampaignFailure("FREEZE_COMMITMENT_VECTOR_MISMATCH")
+
+    root = repo_root / CORPUS_RELATIVE.parent
+    paths = {
+        "ledger": root / "source-digest-ledger.v1.json",
+        "capsule": root / "tool-capsule.v1.json",
+        "report": root / "verification-report.v1.json",
+        "receipt": root / "wk-exe-06-freeze-receipt.v1.json",
+    }
+    present = {key: path.exists() for key, path in paths.items()}
+    capsule_tree = repo_root / "tools/roadmapexec/capsule"
+    present["capsule_tree"] = capsule_tree.exists()
+    if any(present.values()) and not all(present.values()):
+        raise CampaignFailure("FREEZE_OUTPUT_SET_PARTIAL")
+    if not all(present.values()):
+        return {"artifact_state": "ABSENT_PRE_INTEGRATION", "schema": "tetra.v1.bootstrap-freeze-test-summary.v1", "verdict": "PASS"}
+
+    ledger, ledger_sha = load_canonical_json(paths["ledger"])
+    capsule, capsule_sha = load_canonical_json(paths["capsule"])
+    verification, report_sha = load_canonical_json(paths["report"])
+    frozen, _ = load_canonical_json(paths["receipt"])
+    if (
+        ledger.get("schema") != "tetra.v1.roadmap-bootstrap-source-digest-ledger.v1"
+        or capsule.get("schema") != "tetra.v1.tool-capsule.v1"
+        or len(capsule.get("executables", [])) < 8
+        or verification.get("schema") != "tetra.v1.roadmap-bootstrap-verification-report.v2"
+        or verification.get("source_digest_ledger_sha256") != ledger_sha
+        or verification.get("tool_capsule_sha256") != capsule_sha
+        or frozen.get("schema") != "tetra.v1.roadmap-bootstrap-freeze-receipt.v2"
+        or frozen.get("source_digest_ledger_sha256") != ledger_sha
+        or frozen.get("tool_capsule_sha256") != capsule_sha
+        or frozen.get("verification_report_sha256") != report_sha
+        or frozen.get("product_dispatch_enabled") is not False
+    ):
+        raise CampaignFailure("FREEZE_OUTPUT_BINDING_MISMATCH")
+    want = generation_commitment(
+        ledger_sha,
+        capsule_sha,
+        report_sha,
+        frozen.get("engine_vector_root_sha256"),
+    )
+    if frozen.get("bootstrap_generation_commitment_sha256") != want:
+        raise CampaignFailure("FREEZE_COMMITMENT_MISMATCH")
+    object_ids = {row.get("object_id") for row in capsule.get("objects", [])}
+    if len(object_ids) != len(capsule.get("objects", [])):
+        raise CampaignFailure("FREEZE_CAPSULE_OBJECT_DUPLICATE")
+    for executable in capsule.get("executables", []):
+        closure = (
+            executable.get("dependency_object_ids", [])
+            + executable.get("subprocess_executable_ids", [])
+            + executable.get("configuration_object_ids", [])
+            + [executable.get("ca_bundle_object_id")]
+        )
+        if executable.get("interpreter_or_loader_id") is not None:
+            closure.append(executable["interpreter_or_loader_id"])
+        if any(item not in object_ids for item in closure):
+            raise CampaignFailure("FREEZE_CAPSULE_CLOSURE_MISSING")
+    return {"artifact_state": "COMPLETE", "schema": "tetra.v1.bootstrap-freeze-test-summary.v1", "verdict": "PASS"}
+
+
 def build_recovery_worker(stage_root, repo_root):
     staged_source = stage_root / WORKER_RELATIVE
     repository_source = repo_root / WORKER_RELATIVE
@@ -392,11 +495,14 @@ def stage_root_from_script():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=("mutation", "all"), required=True)
+    parser.add_argument("--suite", choices=("mutation", "freeze", "all"), required=True)
     args = parser.parse_args()
     try:
-        stage_root = stage_root_from_script()
         repo_root = Path.cwd().resolve()
+        if args.suite == "freeze":
+            sys.stdout.buffer.write(canonical(run_freeze_suite(repo_root)) + b"\n")
+            return 0
+        stage_root = stage_root_from_script()
         corpus = load_corpus(stage_root)
         counts = run_mutation_cases(stage_root, repo_root, corpus)
         if args.suite == "all":
