@@ -28,6 +28,7 @@ const (
 	MutationClassPostPointerDeath = "POST_POINTER_DEATH"
 	mutationCorpusLocator         = ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/mutation-corpus.v1.json"
 	mutationHarnessLocator        = "tools/scriptstest/release_v10/roadmap_execution_kernel_test.py"
+	mutationWorkerLocator         = "tools/roadmapexec/mutation-corpus/recovery_worker.go"
 	maxMutationOutputBytes        = 1 << 20
 )
 

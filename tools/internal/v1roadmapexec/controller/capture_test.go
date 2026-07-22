@@ -330,13 +330,27 @@ func bootstrapFixtureDestinationSet(taskID string) string {
 	return "none"
 }
 
-func TestExecuteBootstrapTaskStagesWKEXE06MutationHarness(t *testing.T) {
+func TestExecuteBootstrapTaskStagesWKEXE06MutationHarnessClosure(t *testing.T) {
 	repo := bootstrapFixtureRepository(t)
 	harness := filepath.Join(repo, mutationHarnessLocator)
 	if err := os.MkdirAll(filepath.Dir(harness), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(harness, []byte("print('closed harness')\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	corpus := filepath.Join(repo, mutationCorpusLocator)
+	if err := os.MkdirAll(filepath.Dir(corpus), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(corpus, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	worker := filepath.Join(repo, "tools/roadmapexec/mutation-corpus/recovery_worker.go")
+	if err := os.MkdirAll(filepath.Dir(worker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(worker, []byte("package main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	frozen := filepath.Join(repo, "verification/frozen.json")
@@ -348,6 +362,7 @@ func TestExecuteBootstrapTaskStagesWKEXE06MutationHarness(t *testing.T) {
 	}
 	writeBootstrapTaskIOFixture(t, repo, bootstrapTaskIOFixture("WK-EXE-06", []bootstrapFixturePath{
 		{Locator: "verification/frozen.json", Kind: "file", Role: "generated", Access: "write"},
+		{Locator: mutationCorpusLocator, Kind: "file", Role: "generated", Access: "read"},
 		{Locator: mutationHarnessLocator, Kind: "file", Role: "generated", Access: "read"},
 	}))
 	command(t, repo, "/usr/bin/git", "add", ".")
@@ -363,6 +378,18 @@ func TestExecuteBootstrapTaskStagesWKEXE06MutationHarness(t *testing.T) {
 	}
 	if string(staged) != "print('closed harness')\n" {
 		t.Fatalf("staged harness = %q", staged)
+	}
+	for locator, want := range map[string]string{
+		mutationCorpusLocator: "{}\n",
+		"tools/roadmapexec/mutation-corpus/recovery_worker.go": "package main\n",
+	} {
+		staged, err := os.ReadFile(filepath.Join(stage, filepath.FromSlash(locator)))
+		if err != nil {
+			t.Fatalf("staged %s: %v", locator, err)
+		}
+		if string(staged) != want {
+			t.Fatalf("staged %s = %q", locator, staged)
+		}
 	}
 }
 

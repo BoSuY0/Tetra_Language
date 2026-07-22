@@ -186,12 +186,17 @@ func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, erro
 			return bootstrapTaskContract{}, fmt.Errorf("capture output: %w", err)
 		}
 		seen := map[string]bool{}
+		stageInputSeen := map[string]bool{}
 		captureDeclared := false
 		for _, path := range row.Paths {
-			if taskID == "WK-EXE-06" && path.Locator == mutationHarnessLocator {
+			if taskID == "WK-EXE-06" && (path.Locator == mutationCorpusLocator || path.Locator == mutationHarnessLocator) {
 				if path.Access != "read" || path.Kind != "file" {
-					return bootstrapTaskContract{}, errors.New("WK-EXE-06 mutation harness staging contract is invalid")
+					return bootstrapTaskContract{}, errors.New("WK-EXE-06 mutation staging contract is invalid")
 				}
+				if stageInputSeen[path.Locator] {
+					return bootstrapTaskContract{}, errors.New("WK-EXE-06 mutation staging contract is duplicated")
+				}
+				stageInputSeen[path.Locator] = true
 				contract.stageInputs = append(contract.stageInputs, bootstrapOutputContract{locator: path.Locator, kind: path.Kind})
 				continue
 			}
@@ -220,8 +225,14 @@ func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, erro
 		if !captureDeclared || len(contract.outputs) == 0 {
 			return bootstrapTaskContract{}, errors.New("bootstrap task lacks a capture output or implementation outputs")
 		}
-		if taskID == "WK-EXE-06" && len(contract.stageInputs) != 1 {
-			return bootstrapTaskContract{}, errors.New("WK-EXE-06 mutation harness staging contract is absent")
+		if taskID == "WK-EXE-06" {
+			if len(contract.stageInputs) != 2 || !stageInputSeen[mutationCorpusLocator] || !stageInputSeen[mutationHarnessLocator] {
+				return bootstrapTaskContract{}, errors.New("WK-EXE-06 mutation staging contract is absent")
+			}
+			// recovery_worker.go is the harness's closed, immutable transitive
+			// source dependency. The canonical task-I/O declares the harness and
+			// corpus reads; stage their executable source closure with them.
+			contract.stageInputs = append(contract.stageInputs, bootstrapOutputContract{locator: mutationWorkerLocator, kind: "file"})
 		}
 		return contract, nil
 	}
