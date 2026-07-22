@@ -1,0 +1,22 @@
+{
+  "schema": "tetra.release.native-bootstrap-capture-receipt.v1",
+  "site_id": "amd",
+  "lease_id": "aliased-lease",
+  "attempt_id": "attempt-amd",
+  "capability_id": "CAP-NATIVE-SOURCE-CAPTURE-V1",
+  "capability_receipt_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+  "source_lock_sha256": "a43f45df31f21987dbe6eb05ea44205a467d73056805b48afaab96a9b8a3ff5a",
+  "authentication_matrix_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+  "proxy_only": true,
+  "single_attempt": true,
+  "fixture": false,
+  "rows": [
+    {
+      "source_id": "go-bootstrap",
+      "bytes": 4,
+      "sha256": "edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb",
+      "cas_path": "sha256/ed/eaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb",
+      "authentication_verdict": "PASS"
+    }
+  ]
+}
