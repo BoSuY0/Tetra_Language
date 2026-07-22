@@ -294,6 +294,23 @@ func TestRealPinnedRustArchiveReplay(t *testing.T) {
 		t.Fatalf("real replay failed: %v\n%s", err, output)
 	}
 	manifestRaw := readFromStart(t, manifest)
+	if outputPath := os.Getenv("TETRA_RUST_MANIFEST_OUT"); outputPath != "" {
+		output, err := os.OpenFile(outputPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := output.Write(manifestRaw); err != nil {
+			_ = output.Close()
+			t.Fatal(err)
+		}
+		if err := output.Sync(); err != nil {
+			_ = output.Close()
+			t.Fatal(err)
+		}
+		if err := output.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var value map[string]any
 	if err := json.Unmarshal(manifestRaw, &value); err != nil {
 		t.Fatal(err)
