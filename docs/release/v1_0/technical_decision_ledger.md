@@ -6418,3 +6418,22 @@ Status: `DECIDED`.
 - Nonclaims: no extraction, G0, capture, build, review, acceptance,
   publication, release, signing, legal, benchmark or performance evidence is
   inferred.
+
+## TD-024 — Native Toolchain V6 contextual symlink targets
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V6`.
+- Parent: `docs/architecture/native_toolchain_capsule_v5.md`, SHA-256
+  `7f229a62964568b65aa10cc4afea969dd30d33d01c84fe0f1ae167e88ac86db3`.
+- Successor: `docs/architecture/native_toolchain_capsule_v6.md`, SHA-256
+  `1928ddf48802f3022de69bb98ad4a7543a1b4fc87b400fb83940c27af459e0cb`.
+- Counterexample: 134 of the exact archive's 148 relative symlinks contain
+  `..`; none are absolute or escape, all resolve to existing non-symlink
+  members, but the active row schema rejects all such targets.
+- Decision: preserve raw relative targets and require contextual lexical
+  resolution beneath the stripped root to an existing directory or regular
+  member. Absolute, escaping, missing and symlink-chain targets reject.
+- ABI: retain `RUST_1_97_1_SOURCE_V2` and all command rows; advance only
+  schema semantics and mechanical V6 authority/receipt bindings.
+- Nonclaims: no extraction, G0, capture, build, review, acceptance,
+  publication, release, signing, legal, benchmark or performance evidence.
