@@ -38,7 +38,7 @@ class NativeToolchainV11SuccessorTest(unittest.TestCase):
         t1 = freeze.split("### T1 — native toolchain", 1)[1].split(
             "### R1 — packaging and release", 1
         )[0]
-        self.assertIn("docs/architecture/native_toolchain_capsule_v11.md", t1)
+        self.assertIn("docs/architecture/native_toolchain_capsule_v12.md", t1)
         self.assertNotIn("docs/architecture/native_toolchain_capsule_v10.md", t1)
         ledger = LEDGER.read_text(encoding="utf-8")
         self.assertIn("## TD-029 — Native Toolchain V11 noncyclic capture plan", ledger)
@@ -75,7 +75,7 @@ class NativeToolchainV11SuccessorTest(unittest.TestCase):
 
     def test_registry_has_exact_fd_only_pair_verifier_row(self):
         registry = json.loads(REGISTRY.read_text())
-        self.assertEqual(registry["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V11")
+        self.assertEqual(registry["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V12")
         self.assertEqual(registry["row_count"], 15)
         self.assertEqual(len(registry["rows"]), 15)
         row = registry["rows"][14]

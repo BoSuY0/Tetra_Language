@@ -34,6 +34,18 @@ type debianClosure struct {
 	Sources  []debianSourceArtifact
 }
 
+func decodeDebianIndex(raw []byte) ([]byte, error) {
+	reader, err := xz.NewReader(bytes.NewReader(raw), 1<<30)
+	if err != nil {
+		return nil, errors.New("Debian index is not the frozen XZ transport")
+	}
+	decoded, err := io.ReadAll(io.LimitReader(reader, 1<<30+1))
+	if err != nil || len(decoded) > 1<<30 {
+		return nil, errors.New("Debian index expansion exceeds limit")
+	}
+	return decoded, nil
+}
+
 type liveBootstrapArtifact struct {
 	Step, URL, Filename, SHA256 string
 }
@@ -276,7 +288,7 @@ func parseDebianDependencies(raw string) ([]debianDependency, error) {
 		for _, text := range alternatives {
 			alternative, err := parseDebianAlternative(text)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("dependency alternative %q: %w", strings.TrimSpace(text), err)
 			}
 			dependency.alternatives = append(dependency.alternatives, alternative)
 		}
@@ -298,8 +310,12 @@ func parseDebianAlternative(raw string) (debianAlternative, error) {
 		}
 		namePart, constraint = strings.TrimSpace(raw[:open]), strings.TrimSpace(raw[open+1:len(raw)-1])
 	}
-	namePart = strings.TrimSuffix(namePart, ":any")
-	namePart = strings.TrimSuffix(namePart, ":native")
+	if base, qualifier, found := strings.Cut(namePart, ":"); found {
+		if !validDebianArchitecture(qualifier) {
+			return debianAlternative{}, errors.New("dependency architecture qualifier invalid")
+		}
+		namePart = base
+	}
 	if !validDebianName(namePart) {
 		return debianAlternative{}, errors.New("dependency name invalid")
 	}
@@ -374,7 +390,11 @@ func debianSourceIdentity(artifact debianPackageArtifact) (string, string) {
 	return text, ""
 }
 
-func deriveLiveBootstrapClosure(repository []byte, manifestPath, stepsRoot, cutStep string) ([]liveBootstrapArtifact, error) {
+func deriveLiveBootstrapClosure(repository []byte, manifestPath, stepsRoot, cutStep, mirrorOrigin string) ([]liveBootstrapArtifact, error) {
+	mirror, err := url.Parse(mirrorOrigin)
+	if err != nil || mirror.Scheme != "https" || mirror.Host == "" || mirror.User != nil || mirror.Path != "" || mirror.RawQuery != "" || mirror.Fragment != "" {
+		return nil, errors.New("live-bootstrap mirror origin invalid")
+	}
 	files, err := readArchiveFiles(repository)
 	if err != nil {
 		return nil, err
@@ -391,10 +411,17 @@ func deriveLiveBootstrapClosure(repository []byte, manifestPath, stepsRoot, cutS
 			continue
 		}
 		key, value, ok := strings.Cut(line, ":")
-		if !ok || strings.TrimSpace(key) != "build" || strings.TrimSpace(value) == "" {
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if !ok || value == "" || !map[string]bool{"build": true, "define": true, "improve": true, "jump": true, "uninstall": true}[key] {
 			return nil, errors.New("live-bootstrap manifest directive invalid")
 		}
-		step := strings.TrimSpace(value)
+		if key != "build" {
+			continue
+		}
+		step := strings.Fields(value)[0]
+		if !validLiveBootstrapStep(step) {
+			return nil, errors.New("live-bootstrap build step invalid")
+		}
 		steps = append(steps, step)
 		if step == cutStep {
 			foundCut = true
@@ -411,43 +438,96 @@ func deriveLiveBootstrapClosure(repository []byte, manifestPath, stepsRoot, cutS
 		if !exists {
 			continue
 		}
-		candidates := make(map[string][]string)
 		order := make([]string, 0)
+		filenames := make(map[string]string)
 		for _, rawLine := range strings.Split(string(entry.raw), "\n") {
 			line := strings.TrimSpace(strings.SplitN(rawLine, "#", 2)[0])
 			if line == "" {
 				continue
 			}
 			parts := strings.Fields(line)
-			if len(parts) != 3 || parts[0] != "f" || !isSHA256(parts[2]) {
+			var sourceURL, digest, filename string
+			switch parts[0] {
+			case "f":
+				if len(parts) != 3 && len(parts) != 4 {
+					return nil, errors.New("live-bootstrap file source directive invalid")
+				}
+				sourceURL, digest = parts[1], parts[2]
+				if len(parts) == 4 {
+					filename = parts[3]
+				}
+			case "g":
+				if len(parts) != 4 && len(parts) != 5 {
+					return nil, errors.New("live-bootstrap Git source directive invalid")
+				}
+				repositoryURL, reference, found := strings.Cut(parts[1], "~")
+				if !found || reference == "" || !validHTTPSURL(repositoryURL) {
+					return nil, errors.New("live-bootstrap Git source identity invalid")
+				}
+				sourceURL, digest = parts[2], parts[3]
+				if len(parts) == 5 {
+					filename = parts[4]
+				}
+			default:
 				return nil, errors.New("live-bootstrap source directive invalid")
 			}
-			if _, present := candidates[parts[2]]; !present {
-				order = append(order, parts[2])
+			if !isSHA256(digest) {
+				return nil, errors.New("live-bootstrap source digest invalid")
 			}
-			candidates[parts[2]] = append(candidates[parts[2]], parts[1])
+			if sourceURL != "_" && !validHTTPSourceURL(sourceURL) {
+				return nil, errors.New("live-bootstrap source URL invalid")
+			}
+			if filename == "" {
+				if sourceURL == "_" {
+					return nil, errors.New("live-bootstrap generated Git source filename absent")
+				}
+				parsed, _ := url.Parse(sourceURL)
+				filename = path.Base(parsed.Path)
+			}
+			if path.Base(filename) != filename || filename == "." || filename == ".." {
+				return nil, errors.New("live-bootstrap source filename invalid")
+			}
+			if previous, present := filenames[digest]; present && previous != filename {
+				return nil, errors.New("live-bootstrap digest has conflicting filenames")
+			} else if !present {
+				order = append(order, digest)
+			}
+			filenames[digest] = filename
 		}
 		for _, digest := range order {
 			if _, duplicate := seen[digest]; duplicate {
 				continue
 			}
-			selected := ""
-			for _, candidate := range candidates[digest] {
-				parsed, err := url.Parse(candidate)
-				if err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == "" {
-					selected = candidate
-					break
-				}
-			}
-			if selected == "" {
-				return nil, errors.New("live-bootstrap HTTPS mirror absent")
-			}
-			parsed, _ := url.Parse(selected)
-			result = append(result, liveBootstrapArtifact{Step: step, URL: selected, Filename: path.Base(parsed.Path), SHA256: digest})
+			filename := filenames[digest]
+			result = append(result, liveBootstrapArtifact{Step: step, URL: mirrorOrigin + "/" + filename, Filename: filename, SHA256: digest})
 			seen[digest] = struct{}{}
 		}
 	}
 	return result, nil
+}
+
+func validHTTPSourceURL(value string) bool {
+	parsed, err := url.Parse(value)
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" && parsed.User == nil && parsed.Path != "" && parsed.RawQuery == "" && parsed.Fragment == ""
+}
+
+func validHTTPSURL(value string) bool {
+	parsed, err := url.Parse(value)
+	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == ""
+}
+
+func validLiveBootstrapStep(value string) bool {
+	if value == "" || value == "." || value == ".." {
+		return false
+	}
+	for _, character := range []byte(value) {
+		if character >= 'A' && character <= 'Z' || character >= 'a' && character <= 'z' ||
+			character >= '0' && character <= '9' || character == '-' || character == '_' || character == '.' || character == '+' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 type archiveFile struct {
@@ -944,6 +1024,19 @@ func validDebianName(value string) bool {
 	}
 	for index, character := range []byte(value) {
 		if character >= 'a' && character <= 'z' || character >= '0' && character <= '9' || (index > 0 && (character == '+' || character == '-' || character == '.')) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validDebianArchitecture(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, character := range []byte(value) {
+		if character >= 'a' && character <= 'z' || character >= '0' && character <= '9' || character == '-' {
 			continue
 		}
 		return false

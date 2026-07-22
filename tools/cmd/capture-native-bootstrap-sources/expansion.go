@@ -94,12 +94,19 @@ func derivePlanDescriptors(recipe recipeModel, staged []stagedObject, byDigest m
 		start := len(result)
 		switch stringValue(rule, "kind") {
 		case "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1":
-			closure, err := deriveDebianClosure(
-				rawByID[parameters["binary_all_source_id"]],
-				rawByID[parameters["binary_amd64_source_id"]],
-				rawByID[parameters["sources_source_id"]],
-				strings.Split(parameters["root_packages"], ","),
-			)
+			binaryAll, err := decodeDebianIndex(rawByID[parameters["binary_all_source_id"]])
+			if err != nil {
+				return nil, err
+			}
+			binaryAMD64, err := decodeDebianIndex(rawByID[parameters["binary_amd64_source_id"]])
+			if err != nil {
+				return nil, err
+			}
+			sources, err := decodeDebianIndex(rawByID[parameters["sources_source_id"]])
+			if err != nil {
+				return nil, err
+			}
+			closure, err := deriveDebianClosure(binaryAll, binaryAMD64, sources, strings.Split(parameters["root_packages"], ","))
 			if err != nil {
 				return nil, err
 			}
@@ -132,7 +139,7 @@ func derivePlanDescriptors(recipe recipeModel, staged []stagedObject, byDigest m
 			}
 		case "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1":
 			repositoryRoot := rootByID[parameters["repository_source_id"]]
-			artifacts, err := deriveLiveBootstrapClosure(rawByID[repositoryRoot.sourceID], parameters["manifest_path"], parameters["steps_root"], parameters["cut_step"])
+			artifacts, err := deriveLiveBootstrapClosure(rawByID[repositoryRoot.sourceID], parameters["manifest_path"], parameters["steps_root"], parameters["cut_step"], parameters["mirror_origin"])
 			if err != nil {
 				return nil, err
 			}

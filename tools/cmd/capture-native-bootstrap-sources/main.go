@@ -52,8 +52,8 @@ import (
 )
 
 const (
-	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V11"
-	commandRegistryID  = "b219e9d713689950f228692f2b1233b32796ab0971a1faa43cc6c4f60c92dd43"
+	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V12"
+	commandRegistryID  = "ff4682af8b5b32b0d3adb1d31143a7a7ae619fa69240cbcbcc930eaba4fec165"
 	commandRowID       = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
 	recipeSchema       = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json"
 	recipeByteLimit    = 256 << 20
@@ -309,7 +309,7 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 	if !ok || stringValue(registry, "decision_id") != decisionID ||
 		stringValue(registry, "registry_id") != commandRegistryID ||
 		objectID("tetra.release.native-command-source-registry.v1", registry, "registry_id") != commandRegistryID {
-		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: active V11 registry identity")
+		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: active V12 registry identity")
 	}
 	registryRows, ok := arrayValue(registry, "rows")
 	rowCount, countOK := uintValue(registry, "row_count", 15, 15)
@@ -436,7 +436,7 @@ func validateDerivationParameters(kind string, rawParameters, rawRoots []any) er
 	}
 	required := map[string][]string{
 		"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1":        {"binary_all_source_id", "binary_amd64_source_id", "sources_source_id", "snapshot_origin", "snapshot_prefix", "root_packages"},
-		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_policy"},
+		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_origin", "mirror_policy"},
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[kind]
 	if len(parameters) != len(required) {
@@ -462,8 +462,9 @@ func validateDerivationParameters(kind string, rawParameters, rawRoots []any) er
 			return errors.New("Debian snapshot authority mismatch")
 		}
 	}
-	if kind == "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1" && parameters["mirror_policy"] != "LEFTMOST_HTTPS_V1" {
-		return errors.New("live-bootstrap mirror policy mismatch")
+	if kind == "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1" &&
+		(parameters["mirror_policy"] != "EXACT_HTTPS_CONTENT_MIRROR_V1" || parameters["mirror_origin"] != "https://live-bootstrap.stikonas.eu") {
+		return errors.New("live-bootstrap mirror authority mismatch")
 	}
 	if kind == "NORMALIZED_GIT_ARCHIVE_V1" {
 		commitTime, err := strconv.ParseInt(parameters["commit_time_unix"], 10, 64)

@@ -44,7 +44,7 @@ class NativeToolchainV10SuccessorTest(unittest.TestCase):
         block = freeze.split("### T1 — native toolchain", 1)[1].split(
             "### R1 — packaging and release", 1
         )[0]
-        self.assertIn("docs/architecture/native_toolchain_capsule_v11.md", block)
+        self.assertIn("docs/architecture/native_toolchain_capsule_v12.md", block)
         self.assertNotIn("docs/architecture/native_toolchain_capsule_v10.md", block)
         self.assertNotIn("docs/architecture/native_toolchain_capsule_v9.md", block)
 

@@ -33,17 +33,14 @@ class ProductOrchestrationV11SuccessorTest(unittest.TestCase):
     def test_v10_predecessor_bytes_are_immutable(self):
         self.assertEqual(hashlib.sha256(V10_MANIFEST.read_bytes()).hexdigest(), V10_MANIFEST_SHA256)
 
-    def test_v11_validator_accepts_published_generation(self):
+    def test_v11_validator_rejects_after_live_authority_supersession(self):
         result = subprocess.run(
             [sys.executable, str(VALIDATOR), "--check"], cwd=ROOT,
             check=False, text=True, capture_output=True,
         )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual(report["status"], "PASS")
-        self.assertEqual(report["product_task_count"], 140)
-        self.assertEqual(report["bootstrap_task_count"], 6)
-        self.assertEqual(report["phase_cycle_count"], 0)
+        self.assertEqual(report["status"], "FAIL")
 
     def test_v11_generation_binds_capture_plan_boundary(self):
         module = load_module()

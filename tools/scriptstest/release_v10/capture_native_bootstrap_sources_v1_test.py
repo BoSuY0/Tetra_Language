@@ -15,8 +15,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT / "tools/cmd/capture-native-bootstrap-sources/main.go"
-COMMAND_ROW_ID = "3ebff1032eb13bcd05a104c2fa990142560027ec2fcd0ca63dcc317743f03037"
-DECISION_ID = "TD-010F-A8-PRODUCT-CAPSULE-V10"
+COMMAND_ROW_ID = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
+DECISION_ID = "TD-010F-A8-PRODUCT-CAPSULE-V12"
 
 
 def canonical(value: object) -> bytes:

@@ -1,4 +1,4 @@
-// Package nativebootstrapverify implements the source-disjoint V11 two-site verifier.
+// Package nativebootstrapverify implements the source-disjoint V12 two-site verifier.
 package nativebootstrapverify
 
 import (
@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	decisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V11"
+	decisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V12"
 	maxContractBytes = 256 << 20
 )
 
@@ -239,7 +239,7 @@ func validateDerivationRule(rule map[string]any, literals []any) error {
 	}
 	required := map[string][]string{
 		"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1":        {"binary_all_source_id", "binary_amd64_source_id", "sources_source_id", "snapshot_origin", "snapshot_prefix", "root_packages"},
-		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_policy"},
+		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_origin", "mirror_policy"},
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[stringValue(rule, "kind")]
 	if len(values) != len(required) {
@@ -263,8 +263,8 @@ func validateDerivationRule(rule map[string]any, literals []any) error {
 			return errors.New("Debian snapshot authority mismatch")
 		}
 	case "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1":
-		if values["mirror_policy"] != "LEFTMOST_HTTPS_V1" {
-			return errors.New("live-bootstrap mirror policy mismatch")
+		if values["mirror_policy"] != "EXACT_HTTPS_CONTENT_MIRROR_V1" || values["mirror_origin"] != "https://live-bootstrap.stikonas.eu" {
+			return errors.New("live-bootstrap mirror authority mismatch")
 		}
 	case "NORMALIZED_GIT_ARCHIVE_V1":
 		commitTime, err := strconv.ParseInt(values["commit_time_unix"], 10, 64)

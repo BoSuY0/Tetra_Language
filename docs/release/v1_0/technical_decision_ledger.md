@@ -6548,3 +6548,20 @@ Status: `DECIDED`.
   capture/site/capability evidence or promotion state.
 - Rejected: preinvented derived rows, a G0 final lock, the cyclic legacy V1
   receipt, an unregistered verifier and ambient path publication.
+
+## TD-030 — Native Toolchain V12 exact live-bootstrap content mirror
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v12.md`
+- Parent: `TD-029 — Native Toolchain V11 noncyclic capture plan`
+- Decision: preserve the authenticated live-bootstrap commit and all 283
+  reachable source digests, but acquire each derived filename from the exact
+  TLS 1.3 content mirror `https://live-bootstrap.stikonas.eu`.
+- Constraint: the authenticated repository, not the mirror, binds filename
+  and SHA-256; HTTP transport, ambient Git and pre-materialized derived rows
+  remain forbidden.
+- Invalidation: active Native decision identity, registry identity,
+  decision-bearing commands, static plan/recipe and Product Orchestration
+  generation advance mechanically to V12.
+- Nonclaims: the mirror preflight is not source capture, authentication, G0,
+  host qualification, capability, product acceptance or promotion evidence.

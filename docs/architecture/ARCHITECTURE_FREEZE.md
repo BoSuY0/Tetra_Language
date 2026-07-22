@@ -139,7 +139,7 @@ claim that the implementation already exists.
 
 ### T1 — native toolchain
 
-- `docs/architecture/native_toolchain_capsule_v11.md`
+- `docs/architecture/native_toolchain_capsule_v12.md`
 - `docs/architecture/authority_materialization_v3.md`
 - `docs/architecture/materialization_kernel_cell_producer_v3.md`
 

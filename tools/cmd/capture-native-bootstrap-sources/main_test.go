@@ -833,7 +833,7 @@ func minimalRecipe(t *testing.T) map[string]any {
 	rules := make([]any, 3)
 	ruleParameters := [][]any{
 		{"binary_all_source_id=SL-RUST-1_97_1", "binary_amd64_source_id=SL-RUST-1_97_1", "sources_source_id=SL-RUST-1_97_1", "snapshot_origin=https://snapshot.debian.org", "snapshot_prefix=/archive/debian/20260715T000000Z", "root_packages=bash"},
-		{"repository_source_id=SL-RUST-1_97_1", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0", "mirror_policy=LEFTMOST_HTTPS_V1"},
+		{"repository_source_id=SL-RUST-1_97_1", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0", "mirror_origin=https://live-bootstrap.stikonas.eu", "mirror_policy=EXACT_HTTPS_CONTENT_MIRROR_V1"},
 		{"repository_source_id=SL-RUST-1_97_1", "tag_ref=refs/tags/v1", "tag_object=8bab26f4f68e0e26f0bb7960be334d5b520ea452", "tag_target=8bab26f4f68e0e26f0bb7960be334d5b520ea452", "commit=8bab26f4f68e0e26f0bb7960be334d5b520ea452", "commit_time_unix=1783990773", "tree=80301eeea621f74e1f9eedb2aea738a3c9ffa590", "prefix=fixture/", "output_source_id=SL-FIXTURE-NORMALIZED", "output_sha256=0ed06fdaffd4722a7702e0b4eebfafc897ab8f513e8e1b247cdd7e5c6df6ded2", "project=fixture", "version=1"},
 	}
 	for index, kind := range []string{"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1", "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1", "NORMALIZED_GIT_ARCHIVE_V1"} {

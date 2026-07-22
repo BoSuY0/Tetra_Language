@@ -4,13 +4,13 @@ import (
 	"archive/tar"
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -32,6 +32,15 @@ func fixtureDigest(value any) string {
 func fixtureRawDigest(raw []byte) string {
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
+}
+
+func fixtureXZ(t *testing.T, encoded string) []byte {
+	t.Helper()
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
 
 func fixtureCanonicalNoTest(value any) []byte {
@@ -98,9 +107,9 @@ func newPairFixture(t *testing.T) pairFixture {
 
 	debPayload := []byte("debian-package\n")
 	debDigest := fixtureRawDigest(debPayload)
-	debAll := []byte("Package: docs\nVersion: 1\nArchitecture: all\nFilename: pool/docs_1_all.deb\nSize: 1\nSHA256: " + strings.Repeat("d", 64) + "\n\n")
-	debAMD64 := []byte("Package: root\nVersion: 1\nArchitecture: amd64\nFilename: pool/root_1_amd64.deb\nSize: " + strconv.Itoa(len(debPayload)) + "\nSHA256: " + debDigest + "\n\n")
-	debSources := []byte("Package: other\nVersion: 1\nDirectory: pool/o\nChecksums-Sha256:\n " + strings.Repeat("9", 64) + " 10 other_1.orig.tar.xz\n\n")
+	debAll := fixtureXZ(t, "/Td6WFoAAATm1rRGBMBhmwEhARYAAAAAAAAAAJiSL7LgAJoAWV0AKBhIZtvaMIX+FuGwWGwKhLVRZ5ooFtybzIav2FA7EtgM7cyO6Z3QFbtjsUNXOSTfA76XpaiHWF0CxJ7Rc/hVaOqjSH1f8qnur2BmZHuaQN46HrV03MLDAAAAAAAAGqmAIUe26q0AAX2bAQAAAKa7g2qxxGf7AgAAAAAEWVo=")
+	debAMD64 := fixtureXZ(t, "/Td6WFoAAATm1rRGBMCbAaABIQEWAAAAAAAAACuS0X/gAJ8Ak10AKBhIZtvaMIX+Fu6oLZ/4Oa1ztcCA1+Iz5Vp+IFSm+y3VjVH1emOi3TQcW3ZkOBRVYps8e6eOo4WQ9pys7QU4EXpCR2twQgOLl2NTvDq6c5uA8WPfZz0NC+ubtmuvjIY49ANs+DhwpSkAWuYZO4/ROIL82ONbIkDQPH6MJLDNfFYp6EfgiaOktD+PetyhZLr6zwAAAABL/4IvWKad6gABtwGgAQAAkq1TtbHEZ/sCAAAAAARZWg==")
+	debSources := fixtureXZ(t, "/Td6WFoAAATm1rRGBMBimAEhARYAAAAAAAAAAI3bhHPgAJcAWl0AKBhIZtvaMIX+FuvjshlzsnjuCTy7ULM9pK3+Zkj86AgKqIvt5UrjAIxI5eHGLBmLtB+XR7X3YA5ANZLgXtcPxmRVinLB2I4eYMneugzmLvul0ykZnOWjyLYAAAAAk3X0/zWJsVAAAX6YAQAAANizt6uxxGf7AgAAAAAEWVo=")
 	liveRepository := fixtureTar(t, map[string][]byte{"steps/manifest": []byte("build: gcc-10.5.0\n")})
 	gitRepository := fixtureTar(t, map[string][]byte{"README": []byte("tetra\n")})
 	gitTree, err := gitTreeSHA1(gitRepository)
@@ -152,7 +161,7 @@ func newPairFixture(t *testing.T) pairFixture {
 	}
 	ruleParameters := [][]any{
 		{"binary_all_source_id=DEB-ALL", "binary_amd64_source_id=DEB-AMD64", "sources_source_id=DEB-SOURCES", "snapshot_origin=https://snapshot.debian.org", "snapshot_prefix=/archive/debian/20260715T000000Z", "root_packages=root"},
-		{"repository_source_id=LIVE-REPO", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0", "mirror_policy=LEFTMOST_HTTPS_V1"},
+		{"repository_source_id=LIVE-REPO", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0", "mirror_origin=https://live-bootstrap.stikonas.eu", "mirror_policy=EXACT_HTTPS_CONTENT_MIRROR_V1"},
 		{"repository_source_id=GIT-REPO", "tag_ref=refs/tags/v1", "tag_object=" + tag, "tag_target=" + commit, "commit=" + commit, "commit_time_unix=946684800", "tree=" + gitTree, "prefix=fixture/", "output_source_id=SL-FIXTURE-NORMALIZED", "output_sha256=" + normalizedDigest, "project=fixture", "version=1"},
 	}
 	ruleRoots := [][]any{{"DEB-ALL", "DEB-AMD64", "DEB-SOURCES"}, {"LIVE-REPO"}, {"GIT-REPO"}}

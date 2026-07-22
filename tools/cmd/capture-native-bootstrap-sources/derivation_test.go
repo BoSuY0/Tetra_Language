@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,73 @@ import (
 	"testing"
 	"time"
 )
+
+func TestDecodeDebianIndexRequiresAndExpandsXZBytes(t *testing.T) {
+	compressed, err := base64.StdEncoding.DecodeString("/Td6WFoAAATm1rRGBMBflwEhARYAAAAAAAAAAFc62EjgAJYAV10AKBhIZtvaMIX+Fu6oLZ/4Oa1ztcCA1+Iz5Vp+IFSm+y3VjVH1emOi3TQcW3ZkOBRVYps8e6eOo4WQ9pyowJTre+ZaA25pJDQ87VYchB7FOwUEoN/Q7YEAAADTf9k/opaq4gABe5cBAAAAurUqebHEZ/sCAAAAAARZWg==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := decodeDebianIndex(compressed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(decoded, []byte("Package: root\n")) {
+		t.Fatalf("decoded index = %q", decoded)
+	}
+	if _, err := decodeDebianIndex([]byte("Package: uncompressed\n")); err == nil {
+		t.Fatal("uncompressed Debian index accepted")
+	}
+}
+
+func TestDeriveOfficialDebianClosureWhenRequested(t *testing.T) {
+	root := os.Getenv("TETRA_TEST_DEBIAN_ROOTS_DIR")
+	if root == "" {
+		t.Skip("official Debian roots not requested")
+	}
+	readIndex := func(name string) []byte {
+		raw, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := decodeDebianIndex(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decoded
+	}
+	closure, err := deriveDebianClosure(
+		readIndex("Packages-all.xz"), readIndex("Packages-amd64.xz"), readIndex("Sources.xz"),
+		strings.Fields("bash bc binutils bison build-essential bzip2 coreutils diffutils file findutils flex g++ gawk gcc grep gzip libssl-dev make patch perl pkgconf python3 qemu-system-x86 sed tar xz-utils"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(closure.Packages) != 197 || len(closure.Sources) != 414 {
+		t.Fatalf("official closure changed: packages=%d sources=%d", len(closure.Packages), len(closure.Sources))
+	}
+}
+
+func TestDeriveOfficialLiveBootstrapClosureWhenRequested(t *testing.T) {
+	archivePath := os.Getenv("TETRA_TEST_LIVE_BOOTSTRAP_ARCHIVE")
+	if archivePath == "" {
+		t.Skip("official live-bootstrap archive not requested")
+	}
+	raw, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := "live-bootstrap-9a268c4c39cae952b268bc86da342be2175f03d4"
+	closure, err := deriveLiveBootstrapClosure(raw, root+"/steps/manifest", root+"/steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(closure) != 283 || closure[len(closure)-1].Step != "gcc-10.5.0" {
+		t.Fatalf("official live-bootstrap closure rows=%d last=%#v", len(closure), closure[len(closure)-1])
+	}
+	if closure[0].URL != "https://live-bootstrap.stikonas.eu/mes-0.27.1.tar.gz" || closure[0].SHA256 != "183a40ea47ea49f8a1e3bd1b9d12e676374d64d63bc79e7bc1ae7d673dfdf25d" {
+		t.Fatalf("first official live-bootstrap row = %#v", closure[0])
+	}
+}
 
 func TestGitObservationTransportRejectsRequestsOutsideFrozenRepository(t *testing.T) {
 	request, err := http.NewRequest(http.MethodGet, "https://127.0.0.1:1/not-glibc/info/refs?service=git-upload-pack", nil)
@@ -62,18 +130,18 @@ func TestDeriveDebianClosureUsesFrozenDependencyPolicy(t *testing.T) {
 	}
 }
 
-func TestDeriveLiveBootstrapClosureStopsAtCutAndSelectsLeftmostHTTPS(t *testing.T) {
+func TestDeriveLiveBootstrapClosureStopsAtCutAndUsesExactHTTPSMirror(t *testing.T) {
 	repository := makeTar(t, map[string][]byte{
 		"steps/manifest":           []byte("build: seed\nbuild: gcc-10.5.0\nbuild: gcc-15.2.0\n"),
 		"steps/seed/sources":       []byte("f http://forbidden.invalid/a.tar " + testSHA('1') + "\nf https://mirror-a.invalid/a.tar " + testSHA('1') + "\nf https://mirror-b.invalid/a.tar " + testSHA('1') + "\n"),
 		"steps/gcc-10.5.0/sources": []byte("f https://mirror.invalid/gcc.tar.xz " + testSHA('2') + "\n"),
 		"steps/gcc-15.2.0/sources": []byte("f https://mirror.invalid/future.tar.xz " + testSHA('3') + "\n"),
 	})
-	got, err := deriveLiveBootstrapClosure(repository, "steps/manifest", "steps", "gcc-10.5.0")
+	got, err := deriveLiveBootstrapClosure(repository, "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].URL != "https://mirror-a.invalid/a.tar" || got[1].Filename != "gcc.tar.xz" {
+	if len(got) != 2 || got[0].URL != "https://live-bootstrap.stikonas.eu/a.tar" || got[1].Filename != "gcc.tar.xz" {
 		t.Fatalf("closure = %#v", got)
 	}
 }
@@ -262,8 +330,9 @@ func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
 	binaryAMD64 := []byte("Package: root\nVersion: 1\nArchitecture: amd64\nFilename: pool/root_1_amd64.deb\nSize: 4\nSHA256: " + testSHA('a') + "\n\n")
 	sources := []byte("Package: root\nVersion: 1\nDirectory: pool/r\nChecksums-Sha256:\n " + testSHA('9') + " 10 root_1.orig.tar.xz\n\n")
 	live := makeTar(t, map[string][]byte{
-		"steps/manifest":     []byte("build: seed\nbuild: gcc-10.5.0\n"),
-		"steps/seed/sources": []byte("f https://mirror.invalid/a.tar " + testSHA('1') + "\n"),
+		"steps/manifest": []byte("build: seed\nbuild: gcc-10.5.0\n"),
+		"steps/seed/sources": []byte("f http://legacy.invalid/a.tar " + strings.Repeat("1", 64) + "\n" +
+			"g https://git.invalid/project.git~v1 _ " + strings.Repeat("2", 64) + " project-v1.tar.gz\n"),
 	})
 	gitArchive := makeTar(t, map[string][]byte{"README": []byte("tetra\n")})
 	tree, err := gitTreeSHA1(gitArchive)
@@ -275,9 +344,14 @@ func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	rootBytes := map[string][]byte{
-		"DEB-ALL": binaryAll, "DEB-AMD64": binaryAMD64, "DEB-SOURCES": sources,
-		"LIVE-REPO": live, "GIT-REPO": gitArchive,
+		"DEB-ALL":     mustXZFixture(t, "/Td6WFoAAATm1rRGBMBhmwEhARYAAAAAAAAAAJiSL7LgAJoAWV0AKBhIZtvaMIX+FuGwWGwKhLVRZ5ooFtybzIav2FA7EtgM7cyO6Z3QFbtjsUNXOSTfA76XpaiHWF0CxJ7Rc/hVaOqjSH1f8srW7VLCm/eRFwEeLF6+P2RpvQAAAAAAJOP2Bhcd8ecAAX2bAQAAAKa7g2qxxGf7AgAAAAAEWVo="),
+		"DEB-AMD64":   mustXZFixture(t, "/Td6WFoAAATm1rRGBMBknwEhARYAAAAAAAAAAGOWNfbgAJ4AXF0AKBhIZtvaMIX+Fu6oLZ/4Oa1ztcCA1+Iz5Vp+IFSm+y3VjVH1emOi3TQcW3ZkOBRVYps8e6eOo4WQ9pys7QU4EXpCR2twQgOLl2NeQb5Qg7Up0CHg0Zysa8mjAAAAD6anvlO+5doAAYABnwEAAHByZASxxGf7AgAAAAAEWVo="),
+		"DEB-SOURCES": mustXZFixture(t, "/Td6WFoAAATm1rRGBMBilgEhARYAAAAAAAAAAD3XYongAJUAWl0AKBhIZtvaMIX+Fu6oLZ/4Oa1ztcCA1+Iz5Vp/R39ebbKEWFV2Yd4XqNoRAP0GewCpSczL5KI8JfVEt6AOYBgQ659o4uAE4TKqoWyZht9loZ+nuIjmcx9pWwAAAAAAVpKWVyWS0LIAAX6WAQAAALkNhxSxxGf7AgAAAAAEWVo="),
+		"LIVE-REPO":   live, "GIT-REPO": gitArchive,
 	}
+	_ = binaryAll
+	_ = binaryAMD64
+	_ = sources
 	model := recipeModel{}
 	staged := make([]stagedObject, 0, len(rootBytes))
 	byDigest := map[string]int{}
@@ -311,8 +385,9 @@ func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
 			"snapshot_origin=https://snapshot.debian.org", "snapshot_prefix=/archive/debian/snapshot", "root_packages=root",
 		}, 3),
 		testRule("LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1", []string{"LIVE-REPO"}, []string{
-			"repository_source_id=LIVE-REPO", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0", "mirror_policy=LEFTMOST_HTTPS_V1",
-		}, 1),
+			"repository_source_id=LIVE-REPO", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0",
+			"mirror_origin=https://live-bootstrap.stikonas.eu", "mirror_policy=EXACT_HTTPS_CONTENT_MIRROR_V1",
+		}, 2),
 		testRule("NORMALIZED_GIT_ARCHIVE_V1", []string{"GIT-REPO"}, []string{
 			"repository_source_id=GIT-REPO", "tag_ref=refs/tags/v1", "tag_object=" + strings.Repeat("a", 40), "tag_target=" + strings.Repeat("b", 40),
 			"commit=" + strings.Repeat("b", 40), "commit_time_unix=946684800", "tree=" + tree, "prefix=project-1/",
@@ -323,9 +398,13 @@ func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 4 || got[0].kind != "DEBIAN_BINARY_PACKAGE" || got[1].kind != "DEBIAN_SOURCE_ARCHIVE" ||
-		got[2].kind != "LIVE_BOOTSTRAP_SOURCE" || got[3].kind != "NORMALIZED_GIT_ARCHIVE" {
+	if len(got) != 5 || got[0].kind != "DEBIAN_BINARY_PACKAGE" || got[1].kind != "DEBIAN_SOURCE_ARCHIVE" ||
+		got[2].kind != "LIVE_BOOTSTRAP_SOURCE" || got[3].kind != "LIVE_BOOTSTRAP_SOURCE" || got[4].kind != "NORMALIZED_GIT_ARCHIVE" {
 		t.Fatalf("descriptors = %#v", got)
+	}
+	if got[2].origin != "https://live-bootstrap.stikonas.eu" || got[2].urlPath != "/a.tar" ||
+		got[3].urlPath != "/project-v1.tar.gz" {
+		t.Fatalf("live-bootstrap mirror descriptors = %#v, %#v", got[2], got[3])
 	}
 	for index := range got {
 		size := uint64(1)
@@ -341,6 +420,15 @@ func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
 	if _, err := derivePlanDescriptors(model, staged, byDigest); err == nil {
 		t.Fatal("derivation output limit mutation accepted")
 	}
+}
+
+func mustXZFixture(t *testing.T, encoded string) []byte {
+	t.Helper()
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
 
 func testRule(kind string, roots, parameters []string, maximum int) map[string]any {

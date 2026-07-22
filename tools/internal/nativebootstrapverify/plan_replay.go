@@ -94,6 +94,18 @@ func replayCandidateExpansion(rootFD int, recipe, candidate map[string]any) erro
 			if err != nil {
 				return err
 			}
+			all, err = decodeDebianIndex(all)
+			if err != nil {
+				return err
+			}
+			amd64, err = decodeDebianIndex(amd64)
+			if err != nil {
+				return err
+			}
+			sources, err = decodeDebianIndex(sources)
+			if err != nil {
+				return err
+			}
 			closure, err := deriveDebianClosure(all, amd64, sources, strings.Split(parameters["root_packages"], ","))
 			if err != nil {
 				return err
@@ -131,7 +143,7 @@ func replayCandidateExpansion(rootFD int, recipe, candidate map[string]any) erro
 			if err != nil {
 				return err
 			}
-			artifacts, err := deriveLiveBootstrapClosure(repository, parameters["manifest_path"], parameters["steps_root"], parameters["cut_step"])
+			artifacts, err := deriveLiveBootstrapClosure(repository, parameters["manifest_path"], parameters["steps_root"], parameters["cut_step"], parameters["mirror_origin"])
 			if err != nil {
 				return err
 			}
