@@ -108,10 +108,33 @@
       ]
     },
     "limits": {
-      "$ref": "limit-profile.v1.schema.json"
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "row_count",
+        "maximum_argv_profile_count",
+        "maximum_fd",
+        "maximum_environment_count"
+      ],
+      "properties": {
+        "row_count": { "const": 14 },
+        "maximum_argv_profile_count": { "const": 2 },
+        "maximum_fd": { "const": 17 },
+        "maximum_environment_count": { "const": 5 }
+      }
     },
     "nonclaims": {
-      "$ref": "nonclaim-set.v1.schema.json"
+      "type": "array",
+      "items": {
+        "enum": [
+          "NO_CURRENT_SOURCE_BYTES",
+          "NO_G0_BINDINGS",
+          "NO_RUNTIME_PASS_RECEIPTS"
+        ]
+      },
+      "minItems": 3,
+      "maxItems": 3,
+      "uniqueItems": true
     },
     "registry_id": {
       "type": "string",
