@@ -1,0 +1,144 @@
+{
+  "schema": "tetra.v1.roadmap.json-resolution.v5",
+  "producer_scope": "ALL_JSON_AND_EVIDENCE_ENVELOPE_ROWS_IN_OUTPUT_CONTENT_REGISTRY",
+  "schema_document_count": 77,
+  "product_domain_json_count": 199,
+  "bootstrap_json_count": 5,
+  "evidence_envelope_count": 146,
+  "resolution_order": [
+    "EVIDENCE_ENVELOPE_SCHEMA",
+    "DRAFT202012_SCHEMA_DOCUMENT",
+    "BOOTSTRAP_KERNEL_DEFINITION",
+    "NATIVE_PREFIX_TYPED_DUAL_ENGINE_VALIDATOR",
+    "PRODUCT_TASK_DOMAIN_VALIDATOR",
+    "REJECT_UNRESOLVED"
+  ],
+  "schema_document_policy": {
+    "resolver_class": "DRAFT202012_SCHEMA_DOCUMENT",
+    "schema_id": "https://json-schema.org/draft/2020-12/schema",
+    "dialect": "https://json-schema.org/draft/2020-12/schema",
+    "validator_engine_id": "tetra.p74.exact-draft2020-12-engine.v1",
+    "validator_source_path": "scripts/release/v1_0/p74_exact_draft202012_v1.py",
+    "validator_source_sha256": "b60794ed4e7fc9b2328c86e9e787fd264fd078886eb87354449f676cbe45c28f",
+    "proof_engine_role": "STRICT_SYNTAX_PLUS_CLOSED_PROFILE_COMPILE",
+    "external_ref_behavior": "REJECT"
+  },
+  "product_domain_policy": {
+    "resolver_class": "PRODUCT_TASK_DOMAIN_VALIDATOR",
+    "schema_id_algorithm": "urn:tetra:task-domain-json:v1:{task_id}:SHA256_UTF8_TASK_NUL_LOCATOR",
+    "eligible_task_class": "PRODUCT_V1_WITH_CLOSED_NATIVE_PREFIX_OVERRIDE",
+    "validator_command_class": "domain_validator",
+    "validator_command_id_rule": "{task_id}.domain_validator.0",
+    "validator_source_path": "tools/cmd/validate-task-domain",
+    "validator_source_producer_task": "V1-000",
+    "validator_source_digest_binding": "TASK_SEMANTIC_SHA256_PLUS_V1_000_VALIDATOR_TREE_SHA256",
+    "native_prefix_profile": "NATIVE_PREFIX_EVIDENCE_V1",
+    "native_prefix_task_ids": [
+      "V1-000A",
+      "V1-000H",
+      "V1-000B",
+      "V1-000"
+    ],
+    "native_prefix_domain_json_count": 29,
+    "native_prefix_capture_source_path": "tools/internal/v1roadmapexec/capture",
+    "native_prefix_engine_a_source_path": "tools/internal/v1roadmapexec/enginea",
+    "native_prefix_validator_source_path": "tools/roadmapexec/engine-b",
+    "native_prefix_agreement_source_path": "tools/internal/v1roadmapexec/controller",
+    "native_prefix_seal_source_path": "tools/internal/v1roadmapexec/seal",
+    "native_prefix_source_producer_task": "WK-EXE-03",
+    "native_prefix_trust_binding_task": "WK-EXE-06",
+    "native_prefix_verdict_policy": "DISJOINT_CAPTURE_DUAL_ENGINE_VECTOR_AGREEMENT_AND_GENERIC_SEAL_IGNORE_PRODUCER_PASS",
+    "native_prefix_proof_engine_role": "TYPED_STATIC_PROOF_REPLAY_AND_DUAL_ENGINE_VECTOR_AGREEMENT",
+    "native_prefix_schema_authority_policy": "GENERATED_SCHEMA_BYTES_COMPARED_AGAINST_WK_EXE_06_BOUND_STATIC_TYPED_PROOF_CASES_NEVER_SELF_AUTHORIZE",
+    "regular_product_proof_engine_role": "STRICT_SYNTAX_AND_NOMINAL_BINDING_ONLY",
+    "seal_requirement": "INDEPENDENT_TASK_UNIQUE_DOMAIN_VALIDATOR_PASS"
+  },
+  "bootstrap_schema_document": {
+    "path": "docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json",
+    "sha256": "58b532070b429da610e5a8e640bf7dc4e912f3aad671a60dc8bfaebf6bbb19fc",
+    "schema_id": "https://tetra.invalid/schema/v1/roadmap-execution-kernel.v2",
+    "validator_engine_id": "tetra.p74.exact-draft2020-12-engine.v1",
+    "validator_source_path": "scripts/release/v1_0/p74_exact_draft202012_v1.py",
+    "validator_source_sha256": "b60794ed4e7fc9b2328c86e9e787fd264fd078886eb87354449f676cbe45c28f"
+  },
+  "bootstrap_resolutions": [
+    {
+      "output_key": "WK-EXE-05|.workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/mutation-corpus.v1.json",
+      "schema_id": "urn:tetra:task-domain-json:v1:WK-EXE-05:6a186e82493497ac3b8d6e3c3909a667918d7ca20f4c7c8c9de60cb15b0c47c2",
+      "schema_fragment": "#/$defs/BootstrapMutationCorpusV1",
+      "validator_command_ids": [
+        "WK-EXE-05.proof_engine_a.0",
+        "WK-EXE-05.proof_engine_b.0"
+      ],
+      "validator_source_paths": [
+        "tools/internal/v1roadmapexec",
+        "tools/roadmapexec/engine-b"
+      ],
+      "proof_engine_role": "INDEPENDENT_SCHEMA_INSTANCE_VALIDATION_AND_VECTOR_AGREEMENT",
+      "seal_only_allowed": false
+    },
+    {
+      "output_key": "WK-EXE-06|.workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/source-digest-ledger.v1.json",
+      "schema_id": "urn:tetra:task-domain-json:v1:WK-EXE-06:25c32bb5f3329ade996819aedc73eecccbaa7d06e10d0359a230a5da2e7a73dc",
+      "schema_fragment": "#/$defs/BootstrapSourceDigestLedgerV1",
+      "validator_command_ids": [
+        "WK-EXE-06.proof_engine_a.0",
+        "WK-EXE-06.proof_engine_b.0"
+      ],
+      "validator_source_paths": [
+        "tools/internal/v1roadmapexec",
+        "tools/roadmapexec/engine-b"
+      ],
+      "proof_engine_role": "INDEPENDENT_SCHEMA_INSTANCE_VALIDATION_AND_VECTOR_AGREEMENT",
+      "seal_only_allowed": false
+    },
+    {
+      "output_key": "WK-EXE-06|.workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/tool-capsule.v1.json",
+      "schema_id": "urn:tetra:task-domain-json:v1:WK-EXE-06:9ccfae7e1fa146e888c0a3617dba311f04363222ac22fb1662c8f7102a21bb4d",
+      "schema_fragment": "#/$defs/ToolCapsuleV1",
+      "validator_command_ids": [
+        "WK-EXE-06.proof_engine_a.0",
+        "WK-EXE-06.proof_engine_b.0"
+      ],
+      "validator_source_paths": [
+        "tools/internal/v1roadmapexec",
+        "tools/roadmapexec/engine-b"
+      ],
+      "proof_engine_role": "INDEPENDENT_SCHEMA_INSTANCE_VALIDATION_AND_VECTOR_AGREEMENT",
+      "seal_only_allowed": false
+    },
+    {
+      "output_key": "WK-EXE-06|.workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/verification-report.v1.json",
+      "schema_id": "urn:tetra:task-domain-json:v1:WK-EXE-06:d1f0db8f99756edb7fc729aa9525a30dd3d74254e0e56113a2396d2748ca7478",
+      "schema_fragment": "#/$defs/BootstrapVerificationReportV1",
+      "validator_command_ids": [
+        "WK-EXE-06.proof_engine_a.0",
+        "WK-EXE-06.proof_engine_b.0"
+      ],
+      "validator_source_paths": [
+        "tools/internal/v1roadmapexec",
+        "tools/roadmapexec/engine-b"
+      ],
+      "proof_engine_role": "INDEPENDENT_SCHEMA_INSTANCE_VALIDATION_AND_VECTOR_AGREEMENT",
+      "seal_only_allowed": false
+    },
+    {
+      "output_key": "WK-EXE-06|.workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-06-freeze-receipt.v1.json",
+      "schema_id": "urn:tetra:task-domain-json:v1:WK-EXE-06:719e5eea8a2b58fb643673b2f96a0c6ae3e1eaa210efc075979d72d771147548",
+      "schema_fragment": "#/$defs/BootstrapFreezeReceiptV1",
+      "validator_command_ids": [
+        "WK-EXE-06.proof_engine_a.0",
+        "WK-EXE-06.proof_engine_b.0"
+      ],
+      "validator_source_paths": [
+        "tools/internal/v1roadmapexec",
+        "tools/roadmapexec/engine-b"
+      ],
+      "proof_engine_role": "INDEPENDENT_SCHEMA_INSTANCE_VALIDATION_AND_VECTOR_AGREEMENT",
+      "seal_only_allowed": false
+    }
+  ],
+  "unresolved_behavior": "REJECT_BEFORE_PROOF_EVALUATION",
+  "generation": "product-orchestration-v4",
+  "active_schema_store": "docs/contracts/release/v1-roadmap-schema-store.v3.json"
+}
