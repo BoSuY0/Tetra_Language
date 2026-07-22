@@ -30,6 +30,15 @@ class EngineBTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "TASK_CONTRACT_DIGEST_MISMATCH"):
                 ENGINE.validate_task_id(task)
 
+    def test_freeze_generation_commitment_vector_and_invalid_digest(self):
+        self.assertEqual(
+            ENGINE.generation_commitment("11" * 32, "22" * 32, "33" * 32, "44" * 32),
+            "05ea6fdb284fddaaa65244a90405de03c7d44861f475000c55e5d1a8cf1221c2",
+        )
+        for invalid in ("0" * 63, "GG" * 32, "AA" * 32):
+            with self.assertRaisesRegex(ValueError, "BOOTSTRAP_GENERATION_COMMITMENT_INPUT_INVALID"):
+                ENGINE.generation_commitment(invalid, "22" * 32, "33" * 32, "44" * 32)
+
 
 if __name__ == "__main__":
     unittest.main()

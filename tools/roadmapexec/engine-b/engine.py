@@ -31,6 +31,21 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def generation_commitment(ledger, capsule, report, vector):
+    preimage = bytearray(b"tetra-bootstrap-generation-commitment-v2\0")
+    for value in (ledger, capsule, report, vector):
+        if len(value) != 64 or value != value.lower():
+            raise ValueError("BOOTSTRAP_GENERATION_COMMITMENT_INPUT_INVALID")
+        try:
+            decoded = bytes.fromhex(value)
+        except ValueError as error:
+            raise ValueError("BOOTSTRAP_GENERATION_COMMITMENT_INPUT_INVALID") from error
+        if len(decoded) != 32:
+            raise ValueError("BOOTSTRAP_GENERATION_COMMITMENT_INPUT_INVALID")
+        preimage.extend(decoded)
+    return sha(bytes(preimage))
+
+
 def verify_object_bytes(row, data):
     if row.get("bytes_u64") != str(len(data)) or row.get("sha256") != sha(data):
         raise ValueError("RAW_OBJECT_DIGEST_MISMATCH")
