@@ -722,26 +722,23 @@ func replayRetrospective(ctx context.Context, repo, predecessorRawRoot, stage st
 	if err := os.MkdirAll(resultRoot, 0o700); err != nil {
 		return replayResult{}, err
 	}
-	rawRoot := filepath.Join(stage, "retrospective-raw")
-	if err := os.Mkdir(rawRoot, 0o700); err != nil {
-		return replayResult{}, err
-	}
-	if _, err := commandOutput(ctx, "", []string{"PATH=/usr/bin:/bin", "HOME=/nonexistent", "LC_ALL=C", "TZ=UTC", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}, executables["capture"].path, "capture", "--task", "WK-EXE-06", "--repo", repo, "--raw-root", rawRoot); err != nil {
-		return replayResult{}, err
-	}
+	// WK-EXE-06 is the activation boundary, not a new capture of mutable
+	// predecessor outputs. Replay the accepted immutable WK-EXE-05 raw receipt
+	// directly so later source changes cannot rewrite historical observations.
+	rawRoot := predecessorRawRoot
 	engineAPath := filepath.Join(resultRoot, "engine-a.json")
 	engineBPath := filepath.Join(resultRoot, "engine-b.json")
 	sealPath := filepath.Join(resultRoot, "seal.json")
-	if _, err := commandOutput(ctx, "", []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC"}, executables["engine-a"].path, "evaluate", "--task", "WK-EXE-06", "--raw-root", rawRoot, "--out", engineAPath); err != nil {
+	if _, err := commandOutput(ctx, "", []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC"}, executables["engine-a"].path, "evaluate", "--task", "WK-EXE-05", "--raw-root", rawRoot, "--out", engineAPath); err != nil {
 		return replayResult{}, err
 	}
 	engineBScript := filepath.Join(assembler.root, "bin/engine-b.py")
 	pythonLibrary := filepath.Join(assembler.root, "lib")
 	pythonEnvironment := []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC", "LD_LIBRARY_PATH=" + pythonLibrary, "PYTHONHASHSEED=0", "PYTHONDONTWRITEBYTECODE=1", "PYTHONNOUSERSITE=1", "PYTHONUTF8=1", "PYTHONSAFEPATH=1"}
-	if _, err := commandOutput(ctx, "", pythonEnvironment, pythonPath, "-I", "-S", engineBScript, "evaluate", "--task", "WK-EXE-06", "--raw-root", rawRoot, "--out", engineBPath); err != nil {
+	if _, err := commandOutput(ctx, "", pythonEnvironment, pythonPath, "-I", "-S", engineBScript, "evaluate", "--task", "WK-EXE-05", "--raw-root", rawRoot, "--out", engineBPath); err != nil {
 		return replayResult{}, err
 	}
-	if _, err := commandOutput(ctx, "", []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC"}, executables["proof-seal"].path, "verify-bootstrap", "--task", "WK-EXE-06", "--raw-root", rawRoot, "--engine-a", engineAPath, "--engine-b", engineBPath, "--out", sealPath); err != nil {
+	if _, err := commandOutput(ctx, "", []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC"}, executables["proof-seal"].path, "verify-bootstrap", "--task", "WK-EXE-05", "--raw-root", rawRoot, "--engine-a", engineAPath, "--engine-b", engineBPath, "--out", sealPath); err != nil {
 		return replayResult{}, err
 	}
 	var rawManifest struct {
@@ -765,9 +762,9 @@ func replayRetrospective(ctx context.Context, repo, predecessorRawRoot, stage st
 	bSHA, _, _ := digestRegularFile(engineBPath)
 	sealSHA, _, _ := digestRegularFile(sealPath)
 	for _, item := range []struct{ id, kind, source, destination string }{
-		{"replay-engine-a", "CONFIGURATION", engineAPath, "replay/wk-exe-06/engine-a.json"},
-		{"replay-engine-b", "CONFIGURATION", engineBPath, "replay/wk-exe-06/engine-b.json"},
-		{"replay-proof-seal", "CONFIGURATION", sealPath, "replay/wk-exe-06/seal.json"},
+		{"replay-engine-a", "CONFIGURATION", engineAPath, "replay/wk-exe-05/engine-a.json"},
+		{"replay-engine-b", "CONFIGURATION", engineBPath, "replay/wk-exe-05/engine-b.json"},
+		{"replay-proof-seal", "CONFIGURATION", sealPath, "replay/wk-exe-05/seal.json"},
 	} {
 		if _, err := assembler.copyObject(item.id, item.kind, item.source, item.destination, 0o444); err != nil {
 			return replayResult{}, err

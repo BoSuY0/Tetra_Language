@@ -199,7 +199,7 @@ func validateTransitiveTrustInputs(repoRoot string, inputs TrustInputsV1, seal p
 	if err := ValidateTrustInputs(inputs); err != nil {
 		return err
 	}
-	if seal.Schema != "tetra.v1.bootstrap-proof-seal.v1" || seal.TaskID != "WK-EXE-06" || seal.VectorSHA256 != inputs.Entries[3].SHA256 {
+	if seal.Schema != "tetra.v1.bootstrap-proof-seal.v1" || seal.TaskID != "WK-EXE-05" || seal.VectorSHA256 != inputs.Entries[3].SHA256 {
 		return errors.New("BOOTSTRAP_PROOF_VECTOR_MISMATCH")
 	}
 	if _, err := decodeDigest(seal.SealRootSHA256); err != nil || isZeroDigest(seal.SealRootSHA256) {

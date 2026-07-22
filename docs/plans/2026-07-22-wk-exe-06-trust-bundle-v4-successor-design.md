@@ -56,9 +56,12 @@ schema paths remain in the authority inventory but cannot authorize current
 production.
 
 WK-EXE-01..05 immutable evidence is replayed, not regenerated, while its source
-and producer digests remain unchanged. WK-EXE-06 must regenerate all affected
-freeze artifacts and acquire-validate the new pointer before V1-000A can become
-ready.
+and producer digests remain unchanged. The proof seal therefore retains
+`task_id=WK-EXE-05`: it attests the accepted predecessor raw receipt. The
+`proof-engine-vector:WK-EXE-06` trust-input row binds that agreed predecessor
+vector into the new activation generation; it does not relabel or recapture
+historical evidence. WK-EXE-06 must regenerate all affected freeze artifacts
+and acquire-validate the new pointer before V1-000A can become ready.
 
 ## Rejected alternatives
 

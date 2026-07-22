@@ -170,10 +170,18 @@ func TestPublishTrustReadyPointerIsLastAndAcquireValidatesTransitiveInputs(t *te
 	bundleSHA, _, _ := digestRegularFile(bundlePath)
 	sealPath := filepath.Join(verification, "seal.json")
 	writeCanonicalFreezeTestFile(t, sealPath, map[string]any{
-		"schema": "tetra.v1.bootstrap-proof-seal.v1", "task_id": "WK-EXE-06",
+		"schema": "tetra.v1.bootstrap-proof-seal.v1", "task_id": "WK-EXE-05",
 		"vector_sha256": vectorSHA, "seal_root_sha256": strings.Repeat("99", 32),
 	})
 	outPath := filepath.Join(verification, "freeze-receipt.json")
+	wrongTaskSealPath := filepath.Join(verification, "wrong-task-seal.json")
+	writeCanonicalFreezeTestFile(t, wrongTaskSealPath, map[string]any{
+		"schema": "tetra.v1.bootstrap-proof-seal.v1", "task_id": "WK-EXE-06",
+		"vector_sha256": vectorSHA, "seal_root_sha256": strings.Repeat("99", 32),
+	})
+	if _, err := ReleaseTrustReadyFiles(repo, inputsPath, bundlePath, wrongTaskSealPath, outPath); err == nil {
+		t.Fatal("activation accepted a seal that relabelled the predecessor replay")
+	}
 	if _, err := AcquireTrustReadyFiles(repo, inputsPath, bundlePath, sealPath, outPath); err == nil {
 		t.Fatal("dispatch acquired authority before pointer publication")
 	}
