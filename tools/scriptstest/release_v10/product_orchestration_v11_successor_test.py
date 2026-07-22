@@ -60,6 +60,10 @@ class ProductOrchestrationV11SuccessorTest(unittest.TestCase):
             "tools/cmd/verify-native-bootstrap-capture/main.go",
         ):
             self.assertIn(expected, locators)
+        build_locators = {path["locator"] for path in rows["V1-000B"]["paths"]}
+        self.assertIn("docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json", build_locators)
+        self.assertIn("docs/release/v1_0/native-bootstrap-recipe.v3.json", build_locators)
+        self.assertNotIn("docs/release/v1_0/native-bootstrap-recipe.v2.json", build_locators)
         manifest = json.loads((ROOT / module.ACTIVE_POINTER).read_text())
         self.assertEqual(manifest["manifest_version"], 11)
         self.assertEqual(manifest["predecessor"]["path"], module.V10_POINTER)

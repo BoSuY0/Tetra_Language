@@ -14,8 +14,8 @@
     },
     {
       "path": "docs/contracts/release/v1-roadmap-task-io.v11.json",
-      "bytes_u64": "4174902",
-      "sha256": "1474e7cf7b939ae92d639746aa92026cfa07a6945eb47b18d9f11d9dbb400508"
+      "bytes_u64": "4175622",
+      "sha256": "07e45cf369f96cd690e98872df8d7022a101da6b04e19bc4d46281b4d47f9343"
     },
     {
       "path": "docs/contracts/release/v1-external-capabilities.v11.json",
@@ -24,18 +24,18 @@
     },
     {
       "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v11.json",
-      "bytes_u64": "4556975",
-      "sha256": "96c4b66af8b371035caf96041d76bfd768f6e1d1adcec78a1e07bea46d8e0c0f"
+      "bytes_u64": "4559397",
+      "sha256": "435d9378602f84e3c401002997b18e718be42ca73a757b1621d8330d210d909b"
     },
     {
       "path": "docs/contracts/release/v1-roadmap-proof-modules.v11.json",
-      "bytes_u64": "9869811",
-      "sha256": "15e23548cc194acc382c6ef8c30aa3c8be2da6bf814d24d6c2f17faac0133b62"
+      "bytes_u64": "9872940",
+      "sha256": "d01ec2622fceab14b681d9b7eea8a479aa8bd995defb816f8c8b2aefd57e5e64"
     },
     {
       "path": "docs/contracts/release/v1-roadmap-proof-cases.v11.json",
-      "bytes_u64": "54532952",
-      "sha256": "a38156a1f338b5b98ddc2ef8e0d3371a48c29665e5f64fbf4ecd3456214a4931"
+      "bytes_u64": "54548777",
+      "sha256": "fc418edda087b2c26a0550f53615063d5da49b7ea0aaaacafbbd487d903159c4"
     },
     {
       "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v11.json",
@@ -54,8 +54,8 @@
     },
     {
       "path": "docs/contracts/release/v1-roadmap-output-content-registry.v11.json",
-      "bytes_u64": "236434",
-      "sha256": "15222ec03444feafb0baab89f817eb5613fa706587567af3612f3f1b272fa0fc"
+      "bytes_u64": "236626",
+      "sha256": "db9f387fc7ec664e395ce510a04730070ff55801271647c940f941d0bc2e542d"
     },
     {
       "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v11.schema.json",
@@ -64,8 +64,8 @@
     },
     {
       "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v11.json",
-      "bytes_u64": "337659",
-      "sha256": "3cd5754028e8c23d6af58288d6a87d3bae942d262ae902e46f732d5c13f2b064"
+      "bytes_u64": "337926",
+      "sha256": "b26fae3d61c5e9dc7709c4ada6845c3380c73d68cb3bd2203c5c22b669c0a90d"
     },
     {
       "path": "docs/contracts/release/v1-roadmap-json-resolution.v12.schema.json",
@@ -132,8 +132,8 @@
     },
     {
       "path": "scripts/release/v1_0/product_orchestration_v11.py",
-      "bytes_u64": "28202",
-      "sha256": "a3800288ea02e1d487a8481ca8684934fa1c9f2b32ce6f57eb2dcb5bfbda8cb9"
+      "bytes_u64": "28977",
+      "sha256": "1b31027b16ae5beb9e89538d61adf15b8f5add93de7912026b0c5010cc8de570"
     },
     {
       "path": "scripts/release/v1_0/validate-v1-roadmap-v11.py",
@@ -142,8 +142,8 @@
     },
     {
       "path": "tools/scriptstest/release_v10/product_orchestration_v11_successor_test.py",
-      "bytes_u64": "2911",
-      "sha256": "1ccba5c449b0858d3116cc17dc07ea88719957327e4974d5d3a99a007c663732"
+      "bytes_u64": "3277",
+      "sha256": "86694dc122d6c16f13bb66218b31b69da3da89327e722a3a30acfd20c45522e4"
     },
     {
       "path": "docs/architecture/ARCHITECTURE_FREEZE.md",

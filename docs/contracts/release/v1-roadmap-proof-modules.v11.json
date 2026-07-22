@@ -16491,7 +16491,7 @@
     {
       "schema": "tetra.v1.roadmap.task-proof-contract.v1",
       "task_id": "V1-000B",
-      "task_semantic_sha256": "e554039763412245d96e056822c6befb548261d08ec5a6d3faa0cd41030681fb",
+      "task_semantic_sha256": "53f7b817edc12928b8baff89b012c08cbbf4435be67974d9e30256f7b36c0aea",
       "proof_profile_sha256": "66dd5fa9efd97c75156185d516e4c5efad3fc7bf003db5fff328080b55a44498",
       "runner_binding": {
         "mode": "IN_TASK",
@@ -18132,6 +18132,74 @@
           ]
         },
         {
+          "claim_id": "TASK.V1-000B.OUTPUT.930be55230b50e346baadb82e870d85c288ffc130910fd2c319658341d964f0c",
+          "claim_kind": "DECLARED_OUTPUT",
+          "summary": "Exact declared output docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json is valid and producer-bound.",
+          "provenance_text_sha256": "3a60f651d53a52dc591590fa540dfe57167543c003f9745f221628f4093ab360",
+          "producer_command_ids": [
+            "V1-000B.implementation_producer.0"
+          ],
+          "input_locator_ids": [
+            "docs/architecture/native_toolchain_capsule_v3.md",
+            "docs/contracts/release/v1-roadmap-task-graph.v3.json",
+            "docs/contracts/release/v1-roadmap-task-io.v3.json",
+            "docs/contracts/release/v1-roadmap-evidence-contracts.v3.json",
+            "docs/contracts/release/v1-roadmap-proof-modules.v3.json",
+            "docs/contracts/release/v1-roadmap-proof-cases.v3.json",
+            "tools/roadmapexec/mutation-corpus"
+          ],
+          "output_locator_ids": [
+            "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json"
+          ],
+          "validator_binding_ids": [
+            "PROOF-ENGINE-A:WK-EXE-03.proof_engine_a.0",
+            "PROOF-ENGINE-B:WK-EXE-03.proof_engine_b.0",
+            "TASK-DOMAIN:V1-000B.domain_validator.0"
+          ],
+          "predicate_module_id": "DECLARED_JSON_OUTPUT_V1",
+          "predicate_parameters": {
+            "canonicalization_policy": "RFC8785",
+            "digest_rule": "sha256-exact-bytes",
+            "duplicate_key_policy": "REJECT_DUPLICATE_KEYS",
+            "locator": "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json",
+            "producer_command_id": "V1-000B.implementation_producer.0",
+            "schema_document_locator": "NONE",
+            "schema_fragment": "NONE",
+            "schema_id": "https://json-schema.org/draft/2020-12/schema",
+            "schema_resolution_class": "NATIVE_PREFIX_TYPED_DUAL_ENGINE_VALIDATOR",
+            "schema_resolution_id": "tetra.p74.exact-draft2020-12-engine.v1",
+            "schema_resolution_sha256": "BOUND_BY_OUTPUT_CONTENT_REGISTRY_V1",
+            "validator_command_ids": [
+              "V1-000B.domain_validator.0",
+              "V1-000B.seal_verifier.0"
+            ],
+            "validator_source_paths": [
+              "tools/internal/v1roadmapexec/controller",
+              "tools/internal/v1roadmapexec/seal"
+            ]
+          },
+          "expected_verdict": "PASS",
+          "invalidates_on": [
+            "source",
+            "toolchain",
+            "action",
+            "image",
+            "target",
+            "schema",
+            "ABI",
+            "runtime",
+            "decision",
+            "threshold",
+            "calibration",
+            "corpus",
+            "golden",
+            "asset",
+            "font",
+            "host",
+            "external-capability"
+          ]
+        },
+        {
           "claim_id": "TASK.V1-000B.OUTPUT.a5cb857b48846ff2b6233d770db54156453492a67f2fb95e42776467d308e7c3",
           "claim_kind": "DECLARED_OUTPUT",
           "summary": "Exact declared output docs/release/v1_0/native-bootstrap-patch-set.v1.json is valid and producer-bound.",
@@ -18268,10 +18336,10 @@
           ]
         },
         {
-          "claim_id": "TASK.V1-000B.OUTPUT.36efa12e3c427fd104308beed8e1089313e56498f5190ec3fc1630ee824d6f2d",
+          "claim_id": "TASK.V1-000B.OUTPUT.903f8f597015b50fd60130d905b1210dad5368f59c0ea12b7fc43cf2c7fe9eb6",
           "claim_kind": "DECLARED_OUTPUT",
-          "summary": "Exact declared output docs/release/v1_0/native-bootstrap-recipe.v2.json is valid and producer-bound.",
-          "provenance_text_sha256": "c5b14e7d5d344def6349a33b5e1f0f959029f118554c9a2f6744d0100e71d0c2",
+          "summary": "Exact declared output docs/release/v1_0/native-bootstrap-recipe.v3.json is valid and producer-bound.",
+          "provenance_text_sha256": "2c52503cd38a36626a9f6ad8ecfba63969787b9583c10e76b691800951b51e31",
           "producer_command_ids": [
             "V1-000B.implementation_producer.0"
           ],
@@ -18285,7 +18353,7 @@
             "tools/roadmapexec/mutation-corpus"
           ],
           "output_locator_ids": [
-            "docs/release/v1_0/native-bootstrap-recipe.v2.json"
+            "docs/release/v1_0/native-bootstrap-recipe.v3.json"
           ],
           "validator_binding_ids": [
             "PROOF-ENGINE-A:WK-EXE-03.proof_engine_a.0",
@@ -18297,7 +18365,7 @@
             "canonicalization_policy": "RFC8785",
             "digest_rule": "sha256-exact-bytes",
             "duplicate_key_policy": "REJECT_DUPLICATE_KEYS",
-            "locator": "docs/release/v1_0/native-bootstrap-recipe.v2.json",
+            "locator": "docs/release/v1_0/native-bootstrap-recipe.v3.json",
             "producer_command_id": "V1-000B.implementation_producer.0",
             "schema_document_locator": "NONE",
             "schema_fragment": "NONE",
@@ -19258,9 +19326,10 @@
             "docs/contracts/release/qualification.v2.schema.json",
             "docs/contracts/release/resource-usage.v1.schema.json",
             "docs/contracts/release/rust-bootstrap-binding.v2.schema.json",
+            "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json",
             "docs/release/v1_0/native-bootstrap-patch-set.v1.json",
             "docs/release/v1_0/native-bootstrap-phase-p-matrix.v3.json",
-            "docs/release/v1_0/native-bootstrap-recipe.v2.json",
+            "docs/release/v1_0/native-bootstrap-recipe.v3.json",
             "docs/release/v1_0/rust-repair-corpus.v1.json",
             "reports/v1_0/provenance/native-toolchain-v11/negative",
             "reports/v1_0/provenance/native-toolchain-v11/phase-c",
@@ -19298,7 +19367,6 @@
               "TASK.V1-000B.OUTPUT.2a322677beb8ea41d8bce9087df18efa3bae8fe43daabfe739f9e30ad992f196",
               "TASK.V1-000B.OUTPUT.31ea745ae7abe0ea832090ea19d0d3c9169607dbbed26c53beacc8a3c2fa4cac",
               "TASK.V1-000B.OUTPUT.33830cadc5efec013aa91354d1317cf42fb2357948138059f3777133adafbd7d",
-              "TASK.V1-000B.OUTPUT.36efa12e3c427fd104308beed8e1089313e56498f5190ec3fc1630ee824d6f2d",
               "TASK.V1-000B.OUTPUT.39bc710cb4a9a7172742f0cf42292da79e80e160bf15326e73fa58632cffca96",
               "TASK.V1-000B.OUTPUT.3bcad3f8c0d2e377e4cdc94fd43cc75e9ef8d6585493a558f6f9ffebdd8829ac",
               "TASK.V1-000B.OUTPUT.3bf205690c196e0a1be6db8644a750e14b12c6457223ab1bdcb1a11bba445263",
@@ -19317,6 +19385,8 @@
               "TASK.V1-000B.OUTPUT.7ba3d9f91ef9a54362907724927fc50f5ded7b91f35265d1abf1594f9dcded97",
               "TASK.V1-000B.OUTPUT.7d7ff174158631681b09333ddcc08717d1c80d5741f5baf9049be9b2c2e8bad2",
               "TASK.V1-000B.OUTPUT.84c93fdca002ac91fac47525fa4e7a598dd070837a54710574f3227a3f683514",
+              "TASK.V1-000B.OUTPUT.903f8f597015b50fd60130d905b1210dad5368f59c0ea12b7fc43cf2c7fe9eb6",
+              "TASK.V1-000B.OUTPUT.930be55230b50e346baadb82e870d85c288ffc130910fd2c319658341d964f0c",
               "TASK.V1-000B.OUTPUT.a343773fc99cd3453c5a201c66a12a6de8be9181f10b5ddbb94047cbbcb5698d",
               "TASK.V1-000B.OUTPUT.a4168d5335f2ae46a1ca99e1805559b20e7fcd12ca7147a8cdb9d3d1cb56fbf0",
               "TASK.V1-000B.OUTPUT.a5cb857b48846ff2b6233d770db54156453492a67f2fb95e42776467d308e7c3",
@@ -20272,7 +20342,7 @@
       ],
       "expanded_case_count": 211,
       "expanded_case_manifest_sha256": "9d2a26a688080fb2128724139ccedca61edb479f7bb09824ef0cd316933da547",
-      "proof_contract_sha256": "d79f786da11e38348d5eef0767513d05a6b738655d955bec3c2b9d9a83c9bd21",
+      "proof_contract_sha256": "a682849a9d90a33e2325ed6be860170f11428daf2d05c227a9e407fcbbc3ac53",
       "execution_phase": "evidence",
       "role_separation": "PRODUCER_VALIDATOR_SEAL_ROLES_DISJOINT"
     },

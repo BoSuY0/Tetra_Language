@@ -7671,6 +7671,23 @@
           "consumption_phase": "implementation"
         },
         {
+          "locator": "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json",
+          "kind": "file",
+          "role": "new",
+          "scope": "exact",
+          "access": "write",
+          "producer": "V1-000B",
+          "baseline_producer": null,
+          "output_owner": "V1-000B",
+          "producer_closure": [
+            "V1-000B"
+          ],
+          "baseline_state": "must_be_absent",
+          "digest_rule": "sha256-exact-bytes",
+          "availability_phase": "implementation",
+          "consumption_phase": "implementation"
+        },
+        {
           "locator": "docs/release/v1_0/native-bootstrap-patch-set.v1.json",
           "kind": "file",
           "role": "new",
@@ -7705,7 +7722,7 @@
           "consumption_phase": "implementation"
         },
         {
-          "locator": "docs/release/v1_0/native-bootstrap-recipe.v2.json",
+          "locator": "docs/release/v1_0/native-bootstrap-recipe.v3.json",
           "kind": "file",
           "role": "new",
           "scope": "exact",
@@ -8398,9 +8415,10 @@
         "docs/contracts/release/qualification.v2.schema.json",
         "docs/contracts/release/resource-usage.v1.schema.json",
         "docs/contracts/release/rust-bootstrap-binding.v2.schema.json",
+        "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json",
         "docs/release/v1_0/native-bootstrap-patch-set.v1.json",
         "docs/release/v1_0/native-bootstrap-phase-p-matrix.v3.json",
-        "docs/release/v1_0/native-bootstrap-recipe.v2.json",
+        "docs/release/v1_0/native-bootstrap-recipe.v3.json",
         "docs/release/v1_0/rust-repair-corpus.v1.json",
         "reports/v1_0/provenance/native-toolchain-v11/negative",
         "reports/v1_0/provenance/native-toolchain-v11/phase-c",
@@ -8440,9 +8458,10 @@
         "docs/contracts/release/qualification.v2.schema.json",
         "docs/contracts/release/resource-usage.v1.schema.json",
         "docs/contracts/release/rust-bootstrap-binding.v2.schema.json",
+        "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json",
         "docs/release/v1_0/native-bootstrap-patch-set.v1.json",
         "docs/release/v1_0/native-bootstrap-phase-p-matrix.v3.json",
-        "docs/release/v1_0/native-bootstrap-recipe.v2.json",
+        "docs/release/v1_0/native-bootstrap-recipe.v3.json",
         "docs/release/v1_0/rust-repair-corpus.v1.json",
         "reports/v1_0/provenance/native-toolchain-v11/negative",
         "reports/v1_0/provenance/native-toolchain-v11/phase-c",

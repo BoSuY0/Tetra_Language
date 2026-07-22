@@ -5872,9 +5872,10 @@
         "TASK.V1-000B.OUTPUT.166e2e223e4c5bf2ecbe8d12aab1f8588a5e127785816f1253f9a71850185d0c",
         "TASK.V1-000B.OUTPUT.a343773fc99cd3453c5a201c66a12a6de8be9181f10b5ddbb94047cbbcb5698d",
         "TASK.V1-000B.OUTPUT.2a322677beb8ea41d8bce9087df18efa3bae8fe43daabfe739f9e30ad992f196",
+        "TASK.V1-000B.OUTPUT.930be55230b50e346baadb82e870d85c288ffc130910fd2c319658341d964f0c",
         "TASK.V1-000B.OUTPUT.a5cb857b48846ff2b6233d770db54156453492a67f2fb95e42776467d308e7c3",
         "TASK.V1-000B.OUTPUT.ba7c50ee9da66536f0f10fe5513c8edd34eabeaa2a466b5c5d29c98c38bf0ac7",
-        "TASK.V1-000B.OUTPUT.36efa12e3c427fd104308beed8e1089313e56498f5190ec3fc1630ee824d6f2d",
+        "TASK.V1-000B.OUTPUT.903f8f597015b50fd60130d905b1210dad5368f59c0ea12b7fc43cf2c7fe9eb6",
         "TASK.V1-000B.OUTPUT.69d2cc2ed1b3e62f6c65b89e1e253ede343e78faf8a5696848e086eb00b68cd9",
         "TASK.V1-000B.OUTPUT.84c93fdca002ac91fac47525fa4e7a598dd070837a54710574f3227a3f683514",
         "TASK.V1-000B.OUTPUT.39bc710cb4a9a7172742f0cf42292da79e80e160bf15326e73fa58632cffca96",
@@ -5945,9 +5946,10 @@
         "docs/contracts/release/qualification.v2.schema.json",
         "docs/contracts/release/resource-usage.v1.schema.json",
         "docs/contracts/release/rust-bootstrap-binding.v2.schema.json",
+        "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json",
         "docs/release/v1_0/native-bootstrap-patch-set.v1.json",
         "docs/release/v1_0/native-bootstrap-phase-p-matrix.v3.json",
-        "docs/release/v1_0/native-bootstrap-recipe.v2.json",
+        "docs/release/v1_0/native-bootstrap-recipe.v3.json",
         "docs/release/v1_0/rust-repair-corpus.v1.json",
         "reports/v1_0/provenance/native-toolchain-v11/negative",
         "reports/v1_0/provenance/native-toolchain-v11/phase-c",
@@ -7027,6 +7029,50 @@
         },
         {
           "id": "V1-000B.claim-validator.24",
+          "claim_id": "TASK.V1-000B.OUTPUT.930be55230b50e346baadb82e870d85c288ffc130910fd2c319658341d964f0c",
+          "claim_contract_sha256": "f4144a94eecb213b1dab5ce7db492e26b6ec722f4faf2a6261a02159485c4a68",
+          "ordered_command_ids": [
+            "V1-000B.implementation_producer.0"
+          ],
+          "artifact_validators": [
+            {
+              "locator": "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json",
+              "content_contract_kind": "JSON",
+              "schema_id": "https://json-schema.org/draft/2020-12/schema",
+              "predicate_module_id": "DECLARED_JSON_OUTPUT_V1",
+              "predicate_parameters_sha256": "e8885bcd241ef8baf031fde76a27095622230b0f780c61ba33009490c2c49e20",
+              "validator_command_id": "V1-000B.domain_validator.0"
+            }
+          ],
+          "pass_predicate": {
+            "predicate_id": "DECLARED_JSON_OUTPUT_V1",
+            "predicate_parameters": {
+              "canonicalization_policy": "RFC8785",
+              "digest_rule": "sha256-exact-bytes",
+              "duplicate_key_policy": "REJECT_DUPLICATE_KEYS",
+              "locator": "docs/contracts/release/native-bootstrap-capsule.v1.schema.json",
+              "producer_command_id": "V1-000B.implementation_producer.0",
+              "schema_document_locator": "docs/contracts/release/native-bootstrap-capsule.v1.schema.json",
+              "schema_fragment": "#",
+              "schema_id": "https://json-schema.org/draft/2020-12/schema",
+              "schema_resolution_class": "NATIVE_PREFIX_TYPED_DUAL_ENGINE_VALIDATOR",
+              "schema_resolution_id": "tetra.p74.exact-draft2020-12-engine.v1",
+              "schema_resolution_sha256": "BOUND_BY_OUTPUT_CONTENT_REGISTRY_V1",
+              "validator_command_ids": [
+                "V1-000B.domain_validator.0",
+                "V1-000B.seal_verifier.0"
+              ],
+              "validator_source_paths": [
+                "tools/internal/v1roadmapexec/controller",
+                "tools/internal/v1roadmapexec/seal"
+              ]
+            },
+            "expected_verdict": "PASS",
+            "producer_verdict_visible": false
+          }
+        },
+        {
+          "id": "V1-000B.claim-validator.25",
           "claim_id": "TASK.V1-000B.OUTPUT.a5cb857b48846ff2b6233d770db54156453492a67f2fb95e42776467d308e7c3",
           "claim_contract_sha256": "9617d2f3b83b4eb85554a804c4106acd19354633db548d9ae62a0a0fcdc15300",
           "ordered_command_ids": [
@@ -7070,7 +7116,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.25",
+          "id": "V1-000B.claim-validator.26",
           "claim_id": "TASK.V1-000B.OUTPUT.ba7c50ee9da66536f0f10fe5513c8edd34eabeaa2a466b5c5d29c98c38bf0ac7",
           "claim_contract_sha256": "911ba3723f9ee8cabc49380c53ff2de9c9b682a7836146d1ed77077cbecc0341",
           "ordered_command_ids": [
@@ -7114,15 +7160,15 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.26",
-          "claim_id": "TASK.V1-000B.OUTPUT.36efa12e3c427fd104308beed8e1089313e56498f5190ec3fc1630ee824d6f2d",
-          "claim_contract_sha256": "0cc9750dcb9958e37bb24cc8555e20ed352ff54ec27c8d3d18b0643d8e879070",
+          "id": "V1-000B.claim-validator.27",
+          "claim_id": "TASK.V1-000B.OUTPUT.903f8f597015b50fd60130d905b1210dad5368f59c0ea12b7fc43cf2c7fe9eb6",
+          "claim_contract_sha256": "7ae81143f8fe34afdc38e1994fdd5c605882b26862f000748b0bfd7cd12e28b0",
           "ordered_command_ids": [
             "V1-000B.implementation_producer.0"
           ],
           "artifact_validators": [
             {
-              "locator": "docs/release/v1_0/native-bootstrap-recipe.v2.json",
+              "locator": "docs/release/v1_0/native-bootstrap-recipe.v3.json",
               "content_contract_kind": "JSON",
               "schema_id": "https://json-schema.org/draft/2020-12/schema",
               "predicate_module_id": "DECLARED_JSON_OUTPUT_V1",
@@ -7158,7 +7204,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.27",
+          "id": "V1-000B.claim-validator.28",
           "claim_id": "TASK.V1-000B.OUTPUT.69d2cc2ed1b3e62f6c65b89e1e253ede343e78faf8a5696848e086eb00b68cd9",
           "claim_contract_sha256": "f271a65b61c8ae12222978e7ab23c4e7aa478920d6ad34a51f1e7f014821cc87",
           "ordered_command_ids": [
@@ -7202,7 +7248,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.28",
+          "id": "V1-000B.claim-validator.29",
           "claim_id": "TASK.V1-000B.OUTPUT.84c93fdca002ac91fac47525fa4e7a598dd070837a54710574f3227a3f683514",
           "claim_contract_sha256": "b71467eb601014f95150bcbef63b9b0ae751a87b549239d7c1931475db0a4228",
           "ordered_command_ids": [
@@ -7246,7 +7292,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.29",
+          "id": "V1-000B.claim-validator.30",
           "claim_id": "TASK.V1-000B.OUTPUT.39bc710cb4a9a7172742f0cf42292da79e80e160bf15326e73fa58632cffca96",
           "claim_contract_sha256": "3098e7bcc494ce5a7ae56b9ca64b00fe9c49982939d449909b5c18c66f56dab6",
           "ordered_command_ids": [
@@ -7290,7 +7336,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.30",
+          "id": "V1-000B.claim-validator.31",
           "claim_id": "TASK.V1-000B.OUTPUT.27959e4f5ddcca6086477388464e960e3ea8cecef48ad0ba688cb097e44d7554",
           "claim_contract_sha256": "c164c7039940f8340f32b68ffd5576f7a71df843ee63669461f5b377f0e62f03",
           "ordered_command_ids": [
@@ -7334,7 +7380,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.31",
+          "id": "V1-000B.claim-validator.32",
           "claim_id": "TASK.V1-000B.OUTPUT.31ea745ae7abe0ea832090ea19d0d3c9169607dbbed26c53beacc8a3c2fa4cac",
           "claim_contract_sha256": "eaf0ee6d3b1942cce08b214e5f1390fa51d4d492a2ce3c2b60876c61a7eb0400",
           "ordered_command_ids": [
@@ -7378,7 +7424,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.32",
+          "id": "V1-000B.claim-validator.33",
           "claim_id": "TASK.V1-000B.OUTPUT.3bcad3f8c0d2e377e4cdc94fd43cc75e9ef8d6585493a558f6f9ffebdd8829ac",
           "claim_contract_sha256": "05a629d2b957909bb8dc7849e3bdfb5c34f8fd701e761d223e8b5268ff3f9aae",
           "ordered_command_ids": [
@@ -7422,7 +7468,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.33",
+          "id": "V1-000B.claim-validator.34",
           "claim_id": "TASK.V1-000B.OUTPUT.615cd4706aefa3b4d8be0eb66ff3468041584cc7c738fa6e83808ccd38b71608",
           "claim_contract_sha256": "e26a670cb431ea5cad56f44b2b6a841f860a95f28cacbc9c2cfdec9206b3d8ac",
           "ordered_command_ids": [
@@ -7466,7 +7512,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.34",
+          "id": "V1-000B.claim-validator.35",
           "claim_id": "TASK.V1-000B.OUTPUT.e62d851814db16b960712080a7998f4e2538c9fe4dab798997f4b1a830a6145f",
           "claim_contract_sha256": "4ccb7bafcb5e66d1cb67d4b481d8706a3c86babf5c4591fd4d959853b7483bfe",
           "ordered_command_ids": [
@@ -7510,7 +7556,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.35",
+          "id": "V1-000B.claim-validator.36",
           "claim_id": "TASK.V1-000B.OUTPUT.0abaf9b6f38dfcee3fac3b9e4fe49c8e72fead589dd93b61e1c99010fa4eb5b9",
           "claim_contract_sha256": "80c4b532f76133c7b9c527e3f9c42d597bac301173960545fac80347b83b5d63",
           "ordered_command_ids": [
@@ -7554,7 +7600,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.36",
+          "id": "V1-000B.claim-validator.37",
           "claim_id": "TASK.V1-000B.OUTPUT.aed1ca0ec495e0edf62b5562a30447598bb56499f1b75d785c1a4fbcbccca502",
           "claim_contract_sha256": "74c231eace2e81cb71bb4e8a431b69adaa7fb329c79dba308ce42ebc3c407e85",
           "ordered_command_ids": [
@@ -7598,7 +7644,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.37",
+          "id": "V1-000B.claim-validator.38",
           "claim_id": "TASK.V1-000B.OUTPUT.3e04af4733ac0251873adc65a8e7cc3f753dca29ff5adeaf4c3a526f14a28c59",
           "claim_contract_sha256": "5a88eb9e74dd8d4e6a7cfe24de1664bcf334a93cf83f068657be33ba5b2e9c68",
           "ordered_command_ids": [
@@ -7642,7 +7688,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.38",
+          "id": "V1-000B.claim-validator.39",
           "claim_id": "TASK.V1-000B.OUTPUT.a6bc6c468799087ffdd5865f6ba41e2ac146dfbde6f889f70b18e20e9c1f6411",
           "claim_contract_sha256": "b072a3def3efd99728505cc759b28d914dc5e017c502615fd5aff821d8cb498c",
           "ordered_command_ids": [
@@ -7686,7 +7732,7 @@
           }
         },
         {
-          "id": "V1-000B.claim-validator.39",
+          "id": "V1-000B.claim-validator.40",
           "claim_id": "TASK.V1-000B.OUTPUT.b723d5d2e2904eb139e9cfce090762836738baba0d51d8a81b372b816f013739",
           "claim_contract_sha256": "08e12a67bcc4338e01a4bc603919f58183f82cb9a8600184a087a69b18be82fa",
           "ordered_command_ids": [

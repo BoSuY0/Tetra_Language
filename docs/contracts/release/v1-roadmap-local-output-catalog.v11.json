@@ -2,11 +2,11 @@
   "schema": "tetra.v1.roadmap.local-output-contract-catalog.v11",
   "producer_scope": "ALL_UNIFIED_IMPLEMENTATION_AND_BOOTSTRAP_LOCAL_OUTPUTS",
   "unified_task_count": 146,
-  "local_output_count": 1340,
-  "local_output_topology_sha256": "cd9d109549f2581118b9acde078143dd620a5ea580b8b30f619b265a36ccd2d0",
+  "local_output_count": 1341,
+  "local_output_topology_sha256": "aed658fa4227d7cdfcb781e1b2ae0826b6800d9590f435205acba1bbe26e7d37",
   "ordering": "UNIFIED_TASK_ORDER_THEN_LOCATOR_UTF8",
   "contract_kind_counts": {
-    "BYTES": 1072,
+    "BYTES": 1073,
     "TREE": 268
   },
   "rows": [
@@ -948,6 +948,14 @@
     },
     {
       "task_id": "V1-000B",
+      "locator": "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json",
+      "locator_kind": "LOCAL_FILE",
+      "content_contract_kind": "BYTES",
+      "schema_id": null,
+      "availability_phase": "implementation"
+    },
+    {
+      "task_id": "V1-000B",
       "locator": "docs/release/v1_0/native-bootstrap-patch-set.v1.json",
       "locator_kind": "LOCAL_FILE",
       "content_contract_kind": "BYTES",
@@ -964,7 +972,7 @@
     },
     {
       "task_id": "V1-000B",
-      "locator": "docs/release/v1_0/native-bootstrap-recipe.v2.json",
+      "locator": "docs/release/v1_0/native-bootstrap-recipe.v3.json",
       "locator_kind": "LOCAL_FILE",
       "content_contract_kind": "BYTES",
       "schema_id": null,

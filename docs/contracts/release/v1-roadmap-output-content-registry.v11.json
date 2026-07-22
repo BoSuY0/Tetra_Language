@@ -706,6 +706,12 @@
     },
     {
       "task_id": "V1-000B",
+      "locator": "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json",
+      "availability_phase": "implementation",
+      "owner": "V1-000B"
+    },
+    {
+      "task_id": "V1-000B",
       "locator": "docs/release/v1_0/native-bootstrap-patch-set.v1.json",
       "availability_phase": "implementation",
       "owner": "V1-000B"
@@ -718,7 +724,7 @@
     },
     {
       "task_id": "V1-000B",
-      "locator": "docs/release/v1_0/native-bootstrap-recipe.v2.json",
+      "locator": "docs/release/v1_0/native-bootstrap-recipe.v3.json",
       "availability_phase": "implementation",
       "owner": "V1-000B"
     },
@@ -8043,5 +8049,5 @@
       "owner": "V1-146"
     }
   ],
-  "row_count": 1340
+  "row_count": 1341
 }

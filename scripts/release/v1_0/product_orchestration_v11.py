@@ -50,7 +50,13 @@ NATIVE_COMMAND_SOURCE_PATHS = (
     "tools/cmd/verify-native-bootstrap-capture/main.go",
 )
 NATIVE_PATCH_PATHS = tuple(_V10.NATIVE_PATCH_PATHS)
-NATIVE_STATIC_INSTANCE_PATHS = tuple(_V10.NATIVE_STATIC_INSTANCE_PATHS)
+NATIVE_STATIC_INSTANCE_PATHS = (
+    *(path.replace(
+        "docs/release/v1_0/native-bootstrap-recipe.v2.json",
+        "docs/release/v1_0/native-bootstrap-recipe.v3.json",
+    ) for path in _V10.NATIVE_STATIC_INSTANCE_PATHS),
+    "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json",
+)
 NATIVE_EVIDENCE_PATHS = tuple(
     path.replace("reports/v1_0/provenance/native-toolchain-v10/",
                  "reports/v1_0/provenance/native-toolchain-v11/")
@@ -137,7 +143,13 @@ def _replace(value: Any) -> Any:
 
 def _native_assignments() -> dict[str, tuple[str, ...]]:
     assignments = {
-        task_id: tuple(locators)
+        task_id: tuple(
+            locator.replace(
+                "docs/release/v1_0/native-bootstrap-recipe.v2.json",
+                "docs/release/v1_0/native-bootstrap-recipe.v3.json",
+            )
+            for locator in locators
+        )
         for task_id, locators in _V10._native_assignments().items()
     }
     assignments["V1-000A"] = (
@@ -146,6 +158,10 @@ def _native_assignments() -> dict[str, tuple[str, ...]]:
         "docs/contracts/release/native-bootstrap-recipe.v3.schema.json",
         "docs/contracts/release/capture-receipt.v2.schema.json",
         "tools/cmd/verify-native-bootstrap-capture/main.go",
+    )
+    assignments["V1-000B"] = (
+        *assignments["V1-000B"],
+        "docs/release/v1_0/native-bootstrap-acquisition-plan.v1.json",
     )
     return assignments
 
@@ -179,14 +195,19 @@ def _build_generation(root: Path) -> dict[str, Any]:
     }
     native_base = _V10._V9._V8._V7._V6._V5._V4._V3
     rows = {row["task_id"]: row for row in task_io["tasks"]}
-    root_row = rows["V1-000A"]
-    existing = {path["locator"] for path in root_row["paths"]}
-    for locator in _native_assignments()["V1-000A"]:
-        if locator not in existing:
-            root_row["paths"].append(native_base._owned_path("V1-000A", locator))
-    root_row["paths"].sort(key=lambda path: path["locator"].encode("utf-8"))
-    root_row["declared_output_locators"] = native_base._output_locators(task_io, "V1-000A")
-    root_row["generated_outputs"] = list(root_row["declared_output_locators"])
+    for task_id, locators in _native_assignments().items():
+        row = rows[task_id]
+        row["paths"] = [
+            path for path in row["paths"]
+            if path["locator"] != "docs/release/v1_0/native-bootstrap-recipe.v2.json"
+        ]
+        existing = {path["locator"] for path in row["paths"]}
+        for locator in locators:
+            if locator not in existing:
+                row["paths"].append(native_base._owned_path(task_id, locator))
+        row["paths"].sort(key=lambda path: path["locator"].encode("utf-8"))
+        row["declared_output_locators"] = native_base._output_locators(task_io, task_id)
+        row["generated_outputs"] = list(row["declared_output_locators"])
 
     catalog_rows = []
     task_order = {
