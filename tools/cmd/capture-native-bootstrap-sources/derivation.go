@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"crypto/sha1"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +18,119 @@ import (
 	"time"
 
 	"github.com/xi2/xz"
+	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
+
+func deriveSelectedAuthenticationRow(source sourceModel, object map[string]any, response []byte) ([]byte, error) {
+	canonicalResponse, err := canonical.CanonicalizeBounded(response, 16<<20)
+	if err != nil {
+		return nil, errors.New("selected-row API response is not strict JSON")
+	}
+	root, err := decodeObject(canonicalResponse)
+	if err != nil {
+		return nil, err
+	}
+	var selected map[string]any
+	switch stringValue(object, "kind") {
+	case "PYPI_SELECTED_ROW_V1":
+		selected, err = derivePyPIReleaseFileRow(source, root)
+	case "GITHUB_RELEASE_ASSET_ROW_V1":
+		selected, err = deriveGitHubReleaseAssetRow(source, root)
+	default:
+		return nil, errors.New("selected-row kind unsupported")
+	}
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(selected)
+	if err != nil {
+		return nil, err
+	}
+	row, err := canonical.Canonicalize(raw)
+	if err != nil {
+		return nil, err
+	}
+	expectedBytes, bytesOK := uintValue(object, "bytes", 1, 16<<20)
+	if !bytesOK || uint64(len(row)) != expectedBytes || digestBytes(row) != stringValue(object, "sha256") {
+		return nil, errors.New("selected-row identity mismatch")
+	}
+	return row, nil
+}
+
+func derivePyPIReleaseFileRow(source sourceModel, response map[string]any) (map[string]any, error) {
+	info, infoOK := response["info"].(map[string]any)
+	urls, urlsOK := response["urls"].([]any)
+	project, version, filename := stringValue(source.value, "project"), stringValue(source.value, "version"), stringValue(source.value, "filename")
+	if !infoOK || !urlsOK || stringValue(info, "name") != project || stringValue(info, "version") != version {
+		return nil, errors.New("PyPI project or version mismatch")
+	}
+	var match map[string]any
+	for _, value := range urls {
+		candidate, ok := value.(map[string]any)
+		if !ok || stringValue(candidate, "packagetype") != "sdist" || stringValue(candidate, "filename") != filename {
+			continue
+		}
+		if match != nil {
+			return nil, errors.New("PyPI selected row ambiguous")
+		}
+		match = candidate
+	}
+	if match == nil {
+		return nil, errors.New("PyPI selected row absent")
+	}
+	digests, ok := match["digests"].(map[string]any)
+	size, sizeOK := uintValue(match, "size", 1, 9007199254740991)
+	yanked, yankedOK := match["yanked"].(bool)
+	hasSignature, signatureOK := match["has_sig"].(bool)
+	if !ok || !sizeOK || !yankedOK || yanked || !signatureOK ||
+		(source.expectedBytes != 0 && size != source.expectedBytes) ||
+		(source.expectedSHA256 != "" && stringValue(digests, "sha256") != source.expectedSHA256) {
+		return nil, errors.New("PyPI selected row content mismatch")
+	}
+	return map[string]any{
+		"schema": "PyPIReleaseFileRowV1", "project": project, "version": version,
+		"filename": filename, "packagetype": "sdist", "python_version": stringValue(match, "python_version"),
+		"requires_python": match["requires_python"], "size": json.Number(strconv.FormatUint(size, 10)),
+		"sha256": stringValue(digests, "sha256"), "blake2b_256": stringValue(digests, "blake2b_256"),
+		"upload_time_iso_8601": stringValue(match, "upload_time_iso_8601"), "url": stringValue(match, "url"),
+		"yanked": yanked, "has_sig": hasSignature,
+	}, nil
+}
+
+func deriveGitHubReleaseAssetRow(source sourceModel, response map[string]any) (map[string]any, error) {
+	if source.sourceID != "SL-LLVM-22_1_8" || stringValue(response, "tag_name") != "llvmorg-22.1.8" ||
+		mustUint(response, "id") != 340179026 || response["immutable"] != false || response["draft"] != false || response["prerelease"] != false {
+		return nil, errors.New("GitHub release identity mismatch")
+	}
+	assets, ok := response["assets"].([]any)
+	if !ok {
+		return nil, errors.New("GitHub release assets absent")
+	}
+	var match map[string]any
+	for _, value := range assets {
+		candidate, candidateOK := value.(map[string]any)
+		if !candidateOK || stringValue(candidate, "name") != "llvm-project-22.1.8.src.tar.xz" || mustUint(candidate, "id") != 449271625 {
+			continue
+		}
+		if match != nil {
+			return nil, errors.New("GitHub release asset ambiguous")
+		}
+		match = candidate
+	}
+	if match == nil || stringValue(match, "node_id") != "RA_kwDOBITxeM4ax1dJ" ||
+		stringValue(match, "digest") != "sha256:922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888" ||
+		mustUint(match, "size") != 167061596 {
+		return nil, errors.New("GitHub release asset identity mismatch")
+	}
+	return map[string]any{
+		"schema": "GitHubReleaseAssetRowV1", "repository": "llvm/llvm-project", "release_id": json.Number("340179026"),
+		"tag_name": "llvmorg-22.1.8", "release_immutable": false, "draft": false, "prerelease": false,
+		"asset_id": json.Number("449271625"), "node_id": stringValue(match, "node_id"), "name": stringValue(match, "name"),
+		"content_type": stringValue(match, "content_type"), "state": stringValue(match, "state"),
+		"size": json.Number("167061596"), "digest": stringValue(match, "digest"), "created_at": stringValue(match, "created_at"),
+		"updated_at": stringValue(match, "updated_at"), "browser_download_url": stringValue(match, "browser_download_url"),
+	}, nil
+}
 
 type debianPackageArtifact struct {
 	Package, Version, Architecture, Filename, SHA256, Source string

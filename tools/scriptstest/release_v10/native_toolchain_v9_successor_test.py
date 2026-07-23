@@ -65,7 +65,7 @@ class NativeToolchainV9SuccessorTest(unittest.TestCase):
 
     def test_current_registry_preserves_v9_fd_profile(self):
         value = json.loads(REGISTRY.read_text())
-        self.assertEqual(value["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V13")
+        self.assertEqual(value["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V14")
         row = value["rows"][2]
         self.assertEqual(row["row_id"], "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a")
         self.assertEqual(row["fd_map"][0]["fd"], 3)
@@ -76,7 +76,7 @@ class NativeToolchainV9SuccessorTest(unittest.TestCase):
         t1 = freeze.split("### T1 — native toolchain", 1)[1].split(
             "### R1 — packaging and release", 1
         )[0]
-        self.assertIn("docs/architecture/native_toolchain_capsule_v13.md", t1)
+        self.assertIn("docs/architecture/native_toolchain_capsule_v14.md", t1)
         self.assertNotIn("docs/architecture/native_toolchain_capsule_v9.md", t1)
         ledger = LEDGER.read_text(encoding="utf-8")
         self.assertIn("## TD-027 — Native Toolchain V9 fd-only capture closure", ledger)

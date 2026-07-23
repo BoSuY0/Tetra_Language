@@ -48,13 +48,14 @@ import (
 	"github.com/google/certificate-transparency-go/x509util"
 	"github.com/transparency-dev/merkle/proof"
 	"github.com/transparency-dev/merkle/rfc6962"
+	"github.com/xi2/xz"
 	"golang.org/x/mod/sumdb/note"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
 
 const (
-	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V13"
-	commandRegistryID  = "9d1a295c6ee5176173679eec7b2644e72e8b79e5c4749bb5a95121e2404a27b0"
+	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V14"
+	commandRegistryID  = "98e9b73ffa16db58eeebad79f22abbda8bc1f17641d3b31f12b4475e3da35439"
 	commandRowID       = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
 	recipeSchema       = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json"
 	recipeByteLimit    = 256 << 20
@@ -976,7 +977,9 @@ func parseSource(row map[string]any, index int) (sourceModel, error) {
 		if objectBytes > aggregateByteLimit {
 			return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: authentication object identity")
 		}
-		if signedMode && stringValue(object, "signer_fingerprint") == "" {
+		unsignedDebianIndex := stringValue(row, "authentication_mode") == "OPENPGP_THRESHOLD_2_SIGNED_INDEX_V1" &&
+			stringValue(object, "kind") == "SOURCE_INDEX"
+		if signedMode && stringValue(object, "signer_fingerprint") == "" && !unsignedDebianIndex {
 			return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: signer identity absent")
 		}
 		objects = append(objects, object)
@@ -1040,7 +1043,9 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 			var stage stagedObject
 			var rows []map[string]any
 			var err error
-			if digest == keyringSHA && expectedBytes == uint64(len(keyring)) {
+			if kind := stringValue(object, "kind"); kind == "PYPI_SELECTED_ROW_V1" || kind == "GITHUB_RELEASE_ASSET_ROW_V1" {
+				stage, rows, err = downloadSelectedAuthenticationRow(ctx, o.casRootFD, roots, source, object)
+			} else if digest == keyringSHA && expectedBytes == uint64(len(keyring)) {
 				stage, err = stageBytes(o.casRootFD, keyring, source.sourceID, stringValue(object, "object_id"), stringValue(object, "kind"))
 			} else {
 				var terminalHost, terminalPath string
@@ -2199,14 +2204,13 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sou
 			if locationErr == nil {
 				location = request.URL.ResolveReference(location)
 			}
-			if !ok || locationErr != nil || location.Scheme != "https" || location.User != nil || location.RawQuery != "" || location.Fragment != "" ||
-				int(mustUint(expected, "status")) != response.StatusCode ||
-				stringValue(expected, "source_host") != request.URL.Hostname() ||
-				stringValue(expected, "destination_host") != location.Hostname() ||
-				stringValue(expected, "destination_path") != location.EscapedPath() {
+			if !ok || locationErr != nil || validateRedirectIdentity(sourceID, request.URL, location, response.StatusCode, expected) != nil {
 				return stagedObject{}, rows, errors.New("redirect identity mismatch")
 			}
 			currentOrigin, currentPath = location.Scheme+"://"+location.Host, location.EscapedPath()
+			if location.RawQuery != "" {
+				currentPath += "?" + location.RawQuery
+			}
 			continue
 		}
 		if redirectOrdinal != len(redirects) || response.StatusCode != http.StatusOK {
@@ -2228,6 +2232,74 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sou
 		rows = append(rows, observationRow(sourceID, redirectOrdinal, identity, response.StatusCode, stage.bytes, stage.sha256))
 		return stage, rows, nil
 	}
+}
+
+func downloadSelectedAuthenticationRow(ctx context.Context, rootFD int, roots *x509.CertPool, source sourceModel, object map[string]any) (stagedObject, []map[string]any, error) {
+	identity := &connectionIdentity{}
+	transport := &http.Transport{
+		Proxy: nil, DisableKeepAlives: true, ForceAttemptHTTP2: false,
+		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}, ResponseHeaderTimeout: 30 * time.Second,
+		TLSHandshakeTimeout: 30 * time.Second, MaxResponseHeaderBytes: 1 << 20,
+		DialTLSContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
+			return dialTLSOnce(dialCtx, network, address, roots, identity)
+		},
+	}
+	defer transport.CloseIdleConnections()
+	origin, urlPath := stringValue(object, "origin"), stringValue(object, "path")
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+urlPath, nil)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	request.Header.Set("Accept-Encoding", "identity")
+	request.Header.Set("Accept", "application/json")
+	client := &http.Client{Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || request.URL.Scheme != "https" || request.URL.Hostname() != hostFromOrigin(origin) || request.URL.EscapedPath() != urlPath {
+		return stagedObject{}, nil, errors.New("selected-row API terminal identity mismatch")
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 16<<20+1))
+	if err != nil || len(raw) > 16<<20 {
+		return stagedObject{}, nil, errors.New("selected-row API response byte limit")
+	}
+	selected, err := deriveSelectedAuthenticationRow(source, object, raw)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	stage, err := stageBytes(rootFD, selected, source.sourceID, stringValue(object, "object_id"), stringValue(object, "kind"))
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	row := observationRow(source.sourceID, 0, identity, response.StatusCode, uint64(len(raw)), digestBytes(raw))
+	return stage, []map[string]any{row}, nil
+}
+
+var githubReleaseAssetRedirects = map[string]string{
+	"SL-CMAKE-4_3_4":  "/github-production-release-asset/537699/24e5649f-3e31-4ebf-acd5-0fc89cedfe78",
+	"SL-MESON-1_11_2": "/github-production-release-asset/19784232/d340b87f-f1d7-4b71-a583-97d14241a1dd",
+	"SL-LIBFFI-3_7_1": "/github-production-release-asset/321154/ba67c7b1-b3a0-43a0-95e6-5df5e8a8a4cf",
+	"SL-PCRE2-10_47":  "/github-production-release-asset/398251321/87c8a789-7142-45f7-bc0d-54789f44820f",
+	"SL-LLVM-22_1_8":  "/github-production-release-asset/75821432/b02c4600-de28-4c0d-b8b9-1f470bd76abe",
+}
+
+func validateRedirectIdentity(sourceID string, requestURL, location *url.URL, status int, expected map[string]any) error {
+	if requestURL == nil || location == nil || location.Scheme != "https" || location.User != nil || location.Fragment != "" ||
+		int(mustUint(expected, "status")) != status || stringValue(expected, "source_host") != requestURL.Hostname() ||
+		stringValue(expected, "destination_host") != location.Hostname() || stringValue(expected, "destination_path") != location.EscapedPath() {
+		return errors.New("redirect identity mismatch")
+	}
+	if location.RawQuery == "" {
+		return nil
+	}
+	allowedPath, allowed := githubReleaseAssetRedirects[sourceID]
+	if !allowed || status != http.StatusFound || requestURL.Hostname() != "github.com" ||
+		location.Hostname() != "release-assets.githubusercontent.com" || location.EscapedPath() != allowedPath {
+		return errors.New("redirect query outside frozen release-asset tuple")
+	}
+	return nil
 }
 
 func downloadDigestBounded(ctx context.Context, rootFD int, roots *x509.CertPool, sourceID, origin, urlPath, terminalHost, expectedSHA string) (stagedObject, []map[string]any, error) {
@@ -2529,7 +2601,8 @@ func dialTLSOnce(ctx context.Context, network, address string, roots *x509.CertP
 	if err != nil {
 		return nil, err
 	}
-	tlsConn := tls.Client(raw, &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13, RootCAs: roots, ServerName: host})
+	minimum, maximum := tlsVersionBounds(host)
+	tlsConn := tls.Client(raw, &tls.Config{MinVersion: minimum, MaxVersion: maximum, RootCAs: roots, ServerName: host})
 	if err := tlsConn.HandshakeContext(ctx); err != nil {
 		_ = raw.Close()
 		return nil, err
@@ -2540,15 +2613,52 @@ func dialTLSOnce(ctx context.Context, network, address string, roots *x509.CertP
 		return nil, errors.New("selected and peer address differ")
 	}
 	state := tlsConn.ConnectionState()
-	if state.Version != tls.VersionTLS13 || len(state.PeerCertificates) == 0 {
+	if !validTLSState(host, state) || len(state.PeerCertificates) == 0 {
 		_ = tlsConn.Close()
-		return nil, errors.New("TLS 1.3 peer identity absent")
+		return nil, errors.New("TLS peer identity or cipher policy invalid")
 	}
 	spki := sha256.Sum256(state.PeerCertificates[0].RawSubjectPublicKeyInfo)
 	identity.dnsName, identity.selected, identity.peer = host, selected, peerHost
-	identity.tlsVersion, identity.spki = "TLS1_3", hex.EncodeToString(spki[:])
+	identity.tlsVersion, identity.spki = tlsVersionName(state.Version), hex.EncodeToString(spki[:])
 	identity.cnames, identity.answers = cnames, answers
 	return tlsConn, nil
+}
+
+func tlsVersionBounds(host string) (uint16, uint16) {
+	if host == "cdn.kernel.org" {
+		return tls.VersionTLS12, tls.VersionTLS13
+	}
+	return tls.VersionTLS13, tls.VersionTLS13
+}
+
+func validTLSState(host string, state tls.ConnectionState) bool {
+	if state.Version == tls.VersionTLS13 {
+		return true
+	}
+	if host != "cdn.kernel.org" || state.Version != tls.VersionTLS12 {
+		return false
+	}
+	switch state.CipherSuite {
+	case tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+		tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+		tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+		tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+		tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256:
+		return true
+	default:
+		return false
+	}
+}
+
+func tlsVersionName(version uint16) string {
+	if version == tls.VersionTLS12 {
+		return "TLS1_2"
+	}
+	if version == tls.VersionTLS13 {
+		return "TLS1_3"
+	}
+	return "UNKNOWN"
 }
 
 func observationRow(sourceID string, redirectOrdinal int, identity *connectionIdentity, status int, size uint64, digest string) map[string]any {
@@ -2721,7 +2831,7 @@ func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest ma
 		if !signatureOK || fingerprint == "" {
 			return errors.New("detached signature bytes absent")
 		}
-		if err := verifyDetachedOpenPGP(dataStage.file, signatureStage.file, pinnedKeyring.Bytes(), fingerprint); err != nil {
+		if err := verifyDetachedOpenPGPSource(source, signatureObject, dataStage.file, signatureStage.file, pinnedKeyring.Bytes(), fingerprint); err != nil {
 			return err
 		}
 		signers[fingerprint] = struct{}{}
@@ -2748,6 +2858,51 @@ func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest ma
 		}
 	}
 	return nil
+}
+
+func verifyDetachedOpenPGPSource(source sourceModel, signatureObject map[string]any, data, signature *os.File, keyring []byte, requiredFingerprint string) error {
+	signatureRaw, err := readStage(signature, 1<<20)
+	if err != nil {
+		return err
+	}
+	readerFactory := func() (io.Reader, error) {
+		if _, err := data.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		return data, nil
+	}
+	expectedSignedBytes := int64(source.expectedBytes)
+	if source.authenticationMode == "OPENPGP_DETACHED_XZ_TAR_KERNEL_V1" {
+		if source.sourceID != "SL-LINUX-6_18_38" || source.expectedBytes != 154507736 ||
+			source.expectedSHA256 != "ac26e508abd56e9f8b89872b6e10c49fc823bcc70d8068a5d8504c1a7c4ff045" ||
+			stringValue(signatureObject, "sha256") != "8a6f5151734c4a4838890c1bb806f66e920343fec0290e54f1ecb781ca04a007" ||
+			requiredFingerprint != "647F28654894E3BD457199BE38DBBDC86092693E" {
+			return errors.New("Linux XZ signature tuple mismatch")
+		}
+		expectedSignedBytes = 1609891840
+		readerFactory = func() (io.Reader, error) {
+			if _, err := data.Seek(0, io.SeekStart); err != nil {
+				return nil, err
+			}
+			reader, err := xz.NewReader(data, 1<<30)
+			if err != nil {
+				return nil, errors.New("Linux source is not the frozen XZ stream")
+			}
+			return reader, nil
+		}
+	}
+	return verifyDetachedOpenPGPReader(readerFactory, expectedSignedBytes, signatureRaw, keyring, requiredFingerprint, func(parsed pgpSignature) openPGPAuthorityPolicy {
+		return openPGPAuthorityPolicy{validateAuthority: true, allowPrimaryKeyExpiry: allowQEMUPostExpiry(source, signatureObject, parsed.creationTime)}
+	})
+}
+
+func allowQEMUPostExpiry(source sourceModel, signatureObject map[string]any, creationTime time.Time) bool {
+	return source.sourceID == "SL-QEMU-11_0_2" &&
+		source.expectedSHA256 == "3745f6ea88e2e87fe0dc838b2b1d4e0a770bf48e01a1d5a186842a1fff76ccf5" &&
+		source.authenticationMode == "OPENPGP_DETACHED_EXACT_POST_EXPIRY_V1" &&
+		stringValue(signatureObject, "sha256") == "90930d077385f63676da944f9e849767eca75a25657425d7bdae968af7aaf811" &&
+		stringValue(signatureObject, "signer_fingerprint") == "CEACC9E15534EBABB82D3FA03353C9CEF108B584" &&
+		creationTime.Equal(time.Unix(1782519246, 0).UTC())
 }
 
 func stageByDigest(staged []stagedObject, byDigest map[string]int, digest string) (stagedObject, bool) {
@@ -2808,7 +2963,16 @@ type pgpAuthorityEntity struct {
 	subkeys     []*pgpAuthoritySubkey
 }
 
+type openPGPAuthorityPolicy struct {
+	validateAuthority     bool
+	allowPrimaryKeyExpiry bool
+}
+
 func validateOpenPGPAuthority(keyring []byte, requiredFingerprint string, detached pgpSignature) error {
+	return validateOpenPGPAuthorityWithPolicy(keyring, requiredFingerprint, detached, openPGPAuthorityPolicy{validateAuthority: true})
+}
+
+func validateOpenPGPAuthorityWithPolicy(keyring []byte, requiredFingerprint string, detached pgpSignature, policy openPGPAuthorityPolicy) error {
 	if detached.creationTime.IsZero() {
 		return errors.New("OpenPGP signature creation time absent")
 	}
@@ -2826,7 +2990,7 @@ func validateOpenPGPAuthority(keyring []byte, requiredFingerprint string, detach
 	for _, entity := range entities {
 		primaryFingerprint := strings.ToUpper(hex.EncodeToString(entity.primary.Fingerprint[:]))
 		if primaryFingerprint == requiredFingerprint && openPGPKeyMatchesDetached(entity.primary, detached) {
-			if err := validateOpenPGPKeyAt(entity.primary, entity.certs, entity.revocations, detached.creationTime); err != nil {
+			if err := validateOpenPGPKeyAt(entity.primary, entity.certs, entity.revocations, detached.creationTime, policy.allowPrimaryKeyExpiry); err != nil {
 				return err
 			}
 			return nil
@@ -2836,7 +3000,7 @@ func validateOpenPGPAuthority(keyring []byte, requiredFingerprint string, detach
 			if fingerprint != requiredFingerprint || !openPGPKeyMatchesDetached(subkey.key, detached) {
 				continue
 			}
-			if err := validateOpenPGPKeyAt(entity.primary, entity.certs, entity.revocations, detached.creationTime); err != nil {
+			if err := validateOpenPGPKeyAt(entity.primary, entity.certs, entity.revocations, detached.creationTime, false); err != nil {
 				return err
 			}
 			binding := latestOpenPGPSignature(subkey.bindings, detached.creationTime)
@@ -2922,12 +3086,12 @@ func parseOpenPGPAuthorities(raw []byte) ([]*pgpAuthorityEntity, error) {
 	return entities, nil
 }
 
-func validateOpenPGPKeyAt(key *openpgppacket.PublicKey, certs, revocations []*openpgppacket.Signature, signingTime time.Time) error {
+func validateOpenPGPKeyAt(key *openpgppacket.PublicKey, certs, revocations []*openpgppacket.Signature, signingTime time.Time, allowExpiry bool) error {
 	if signingTime.Before(key.CreationTime) {
 		return errors.New("OpenPGP signature predates signing key")
 	}
 	cert := latestOpenPGPSignature(certs, signingTime)
-	if cert == nil || key.KeyExpired(cert, signingTime) {
+	if cert == nil || !allowExpiry && key.KeyExpired(cert, signingTime) {
 		return errors.New("OpenPGP primary key certification invalid at signing time")
 	}
 	if cert.FlagsValid && !cert.FlagSign {
@@ -2974,11 +3138,18 @@ func verifyDetachedOpenPGP(data, signature *os.File, keyring []byte, requiredFin
 	if err != nil {
 		return err
 	}
-	dataRaw, err := readStage(data, int64(aggregateByteLimit))
+	stat, err := data.Stat()
 	if err != nil {
 		return err
 	}
-	return verifyDetachedOpenPGPBytes(dataRaw, signatureRaw, keyring, requiredFingerprint)
+	return verifyDetachedOpenPGPReader(func() (io.Reader, error) {
+		if _, err := data.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		return data, nil
+	}, stat.Size(), signatureRaw, keyring, requiredFingerprint, func(pgpSignature) openPGPAuthorityPolicy {
+		return openPGPAuthorityPolicy{validateAuthority: true}
+	})
 }
 
 func verifyDetachedOpenPGPBytes(dataRaw, signatureRaw, keyring []byte, requiredFingerprint string) error {
@@ -2986,6 +3157,14 @@ func verifyDetachedOpenPGPBytes(dataRaw, signatureRaw, keyring []byte, requiredF
 }
 
 func verifyDetachedOpenPGPBytesWithPolicy(dataRaw, signatureRaw, keyring []byte, requiredFingerprint string, validateAuthority bool) error {
+	return verifyDetachedOpenPGPReader(func() (io.Reader, error) {
+		return bytes.NewReader(dataRaw), nil
+	}, int64(len(dataRaw)), signatureRaw, keyring, requiredFingerprint, func(pgpSignature) openPGPAuthorityPolicy {
+		return openPGPAuthorityPolicy{validateAuthority: validateAuthority}
+	})
+}
+
+func verifyDetachedOpenPGPReader(readerFactory func() (io.Reader, error), expectedBytes int64, signatureRaw, keyring []byte, requiredFingerprint string, policyForSignature func(pgpSignature) openPGPAuthorityPolicy) error {
 	signaturePackets, err := parsePGPPackets(dearmorPGP(signatureRaw))
 	if err != nil {
 		return err
@@ -3008,11 +3187,12 @@ func verifyDetachedOpenPGPBytesWithPolicy(dataRaw, signatureRaw, keyring []byte,
 			lastErr = errors.New("OpenPGP SHA-1 signature forbidden")
 			continue
 		}
+		policy := policyForSignature(parsedSignature)
 		if authorityErr := func() error {
-			if !validateAuthority {
+			if !policy.validateAuthority {
 				return nil
 			}
-			return validateOpenPGPAuthority(keyring, requiredFingerprint, parsedSignature)
+			return validateOpenPGPAuthorityWithPolicy(keyring, requiredFingerprint, parsedSignature, policy)
 		}(); authorityErr != nil {
 			if parsedSignature.issuerFingerprint == normalizedFingerprint {
 				return authorityErr
@@ -3020,7 +3200,11 @@ func verifyDetachedOpenPGPBytesWithPolicy(dataRaw, signatureRaw, keyring []byte,
 			lastErr = authorityErr
 			continue
 		}
-		if verifyErr := verifyParsedOpenPGP(dataRaw, keyring, requiredFingerprint, parsedSignature); verifyErr != nil {
+		reader, readerErr := readerFactory()
+		if readerErr != nil {
+			return readerErr
+		}
+		if verifyErr := verifyParsedOpenPGPReader(reader, expectedBytes, keyring, requiredFingerprint, parsedSignature); verifyErr != nil {
 			if parsedSignature.issuerFingerprint == normalizedFingerprint {
 				return verifyErr
 			}
@@ -3036,6 +3220,10 @@ func verifyDetachedOpenPGPBytesWithPolicy(dataRaw, signatureRaw, keyring []byte,
 }
 
 func verifyParsedOpenPGP(dataRaw, keyring []byte, requiredFingerprint string, parsedSignature pgpSignature) error {
+	return verifyParsedOpenPGPReader(bytes.NewReader(dataRaw), int64(len(dataRaw)), keyring, requiredFingerprint, parsedSignature)
+}
+
+func verifyParsedOpenPGPReader(data io.Reader, expectedBytes int64, keyring []byte, requiredFingerprint string, parsedSignature pgpSignature) error {
 	keyPackets, err := parsePGPPackets(dearmorPGP(keyring))
 	if err != nil {
 		return err
@@ -3076,16 +3264,20 @@ func verifyParsedOpenPGP(dataRaw, keyring []byte, requiredFingerprint string, pa
 	if err != nil {
 		return err
 	}
+	limited := &io.LimitedReader{R: data, N: expectedBytes + 1}
 	if parsedSignature.typeID == 0x01 {
-		if err := hashCanonicalText(hasher, bytes.NewReader(dataRaw)); err != nil {
+		if err := hashCanonicalText(hasher, limited); err != nil {
 			return err
 		}
 	} else if parsedSignature.typeID == 0x00 {
-		if _, err := hasher.Write(dataRaw); err != nil {
+		if _, err := io.Copy(hasher, limited); err != nil {
 			return err
 		}
 	} else {
 		return errors.New("OpenPGP signature type unsupported")
+	}
+	if consumed := expectedBytes + 1 - limited.N; consumed != expectedBytes {
+		return errors.New("OpenPGP signed payload size mismatch")
 	}
 	_, _ = hasher.Write(parsedSignature.hashedPrefix)
 	_, _ = hasher.Write([]byte{0x04, 0xff, byte(len(parsedSignature.hashedPrefix) >> 24), byte(len(parsedSignature.hashedPrefix) >> 16), byte(len(parsedSignature.hashedPrefix) >> 8), byte(len(parsedSignature.hashedPrefix))})

@@ -5,12 +5,15 @@ import (
 	"context"
 	"crypto"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -464,6 +467,106 @@ func TestVerifyOpenPGPProfileRejectsMultiplePinnedKeys(t *testing.T) {
 	byDigest := map[string]int{dataStage.sha256: 0, signatureOneStage.sha256: 1, signatureTwoStage.sha256: 2, keyOneStage.sha256: 3, keyTwoStage.sha256: 4}
 	if err := verifyOpenPGPProfile(source, stages, byDigest); err == nil {
 		t.Fatal("V13 accepted ambiguous non-Debian key authority")
+	}
+}
+
+func TestV14TLSBoundsAreHostExact(t *testing.T) {
+	minimum, maximum := tlsVersionBounds("cdn.kernel.org")
+	if minimum != tls.VersionTLS12 || maximum != tls.VersionTLS13 {
+		t.Fatalf("kernel TLS bounds = %#x..%#x", minimum, maximum)
+	}
+	for _, host := range []string{"kernel.org", "www.kernel.org", "example.invalid"} {
+		minimum, maximum = tlsVersionBounds(host)
+		if minimum != tls.VersionTLS13 || maximum != tls.VersionTLS13 {
+			t.Fatalf("%s TLS bounds = %#x..%#x", host, minimum, maximum)
+		}
+	}
+}
+
+func TestV14GitHubReleaseAssetQueryPolicyIsTupleExact(t *testing.T) {
+	requestURL, err := url.Parse("https://github.com/Kitware/CMake/releases/download/v4.3.4/cmake-4.3.4.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination, err := url.Parse("https://release-assets.githubusercontent.com/github-production-release-asset/537699/24e5649f-3e31-4ebf-acd5-0fc89cedfe78?sp=r&sig=ephemeral")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]any{
+		"status": json.Number("302"), "source_host": "github.com",
+		"destination_host": "release-assets.githubusercontent.com",
+		"destination_path": "/github-production-release-asset/537699/24e5649f-3e31-4ebf-acd5-0fc89cedfe78",
+	}
+	if err := validateRedirectIdentity("SL-CMAKE-4_3_4", requestURL, destination, http.StatusFound, expected); err != nil {
+		t.Fatalf("exact release-asset redirect rejected: %v", err)
+	}
+
+	mutations := []struct {
+		name     string
+		sourceID string
+		location string
+		status   int
+	}{
+		{"source", "SL-CMAKE-4_3_5", destination.String(), http.StatusFound},
+		{"host", "SL-CMAKE-4_3_4", "https://objects.githubusercontent.com" + destination.EscapedPath() + "?sig=x", http.StatusFound},
+		{"path", "SL-CMAKE-4_3_4", "https://release-assets.githubusercontent.com/github-production-release-asset/537699/changed?sig=x", http.StatusFound},
+		{"status", "SL-CMAKE-4_3_4", destination.String(), http.StatusTemporaryRedirect},
+	}
+	for _, mutation := range mutations {
+		t.Run(mutation.name, func(t *testing.T) {
+			location, parseErr := url.Parse(mutation.location)
+			if parseErr != nil {
+				t.Fatal(parseErr)
+			}
+			if err := validateRedirectIdentity(mutation.sourceID, requestURL, location, mutation.status, expected); err == nil {
+				t.Fatal("mutated query-bearing redirect accepted")
+			}
+		})
+	}
+
+	stable, err := url.Parse("https://codeload.github.com/ninja-build/ninja/tar.gz/refs/tags/v1.13.2?sig=forbidden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stableExpected := map[string]any{
+		"status": json.Number("302"), "source_host": "github.com", "destination_host": "codeload.github.com",
+		"destination_path": "/ninja-build/ninja/tar.gz/refs/tags/v1.13.2",
+	}
+	if err := validateRedirectIdentity("SL-NINJA-1_13_2", requestURL, stable, http.StatusFound, stableExpected); err == nil {
+		t.Fatal("query on non-release-asset redirect accepted")
+	}
+}
+
+func TestV14QEMUPostExpiryExceptionIsTupleExact(t *testing.T) {
+	source := sourceModel{
+		sourceID: "SL-QEMU-11_0_2", expectedSHA256: "3745f6ea88e2e87fe0dc838b2b1d4e0a770bf48e01a1d5a186842a1fff76ccf5",
+		authenticationMode: "OPENPGP_DETACHED_EXACT_POST_EXPIRY_V1",
+	}
+	signature := map[string]any{
+		"sha256":             "90930d077385f63676da944f9e849767eca75a25657425d7bdae968af7aaf811",
+		"signer_fingerprint": "CEACC9E15534EBABB82D3FA03353C9CEF108B584",
+	}
+	if !allowQEMUPostExpiry(source, signature, time.Unix(1782519246, 0).UTC()) {
+		t.Fatal("exact QEMU expiry exception rejected")
+	}
+	for _, mutation := range []func(*sourceModel, map[string]any, *time.Time){
+		func(value *sourceModel, _ map[string]any, _ *time.Time) { value.sourceID = "SL-QEMU-11_0_3" },
+		func(value *sourceModel, _ map[string]any, _ *time.Time) {
+			value.expectedSHA256 = strings.Repeat("0", 64)
+		},
+		func(_ *sourceModel, value map[string]any, _ *time.Time) { value["sha256"] = strings.Repeat("0", 64) },
+		func(_ *sourceModel, value map[string]any, _ *time.Time) {
+			value["signer_fingerprint"] = strings.Repeat("0", 40)
+		},
+		func(_ *sourceModel, _ map[string]any, value *time.Time) { *value = value.Add(time.Second) },
+	} {
+		candidateSource := source
+		candidateSignature := map[string]any{"sha256": signature["sha256"], "signer_fingerprint": signature["signer_fingerprint"]}
+		created := time.Unix(1782519246, 0).UTC()
+		mutation(&candidateSource, candidateSignature, &created)
+		if allowQEMUPostExpiry(candidateSource, candidateSignature, created) {
+			t.Fatal("mutated QEMU expiry exception accepted")
+		}
 	}
 }
 

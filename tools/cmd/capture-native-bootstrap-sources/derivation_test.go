@@ -234,6 +234,122 @@ func TestDebianKeyringCannotAuthorizeUpstreamReleaseSignatureWhenRequested(t *te
 	}
 }
 
+func TestVerifyOfficialLinuxXZSignatureWhenRequested(t *testing.T) {
+	archivePath := os.Getenv("TETRA_TEST_LINUX_ARCHIVE")
+	signaturePath := os.Getenv("TETRA_TEST_LINUX_SIGNATURE")
+	keyPath := os.Getenv("TETRA_TEST_LINUX_KEY")
+	if archivePath == "" || signaturePath == "" || keyPath == "" {
+		t.Skip("official Linux XZ signature replay not requested")
+	}
+	openStage := func(path, sha string, size uint64) stagedObject {
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stagedObject{capturedObject: capturedObject{bytes: size, sha256: sha}, file: file}
+	}
+	const archiveSHA = "ac26e508abd56e9f8b89872b6e10c49fc823bcc70d8068a5d8504c1a7c4ff045"
+	const signatureSHA = "8a6f5151734c4a4838890c1bb806f66e920343fec0290e54f1ecb781ca04a007"
+	const keySHA = "61b758f0d4a386fc83565b92cfd6c05879573df0e96d44b71a5a3e19e1a8581a"
+	staged := []stagedObject{
+		openStage(archivePath, archiveSHA, 154507736), openStage(signaturePath, signatureSHA, 991), openStage(keyPath, keySHA, 3576),
+	}
+	defer closeStages(staged)
+	byDigest := map[string]int{archiveSHA: 0, signatureSHA: 1, keySHA: 2}
+	source := sourceModel{
+		sourceID: "SL-LINUX-6_18_38", expectedBytes: 154507736, expectedSHA256: archiveSHA,
+		authenticationMode: "OPENPGP_DETACHED_XZ_TAR_KERNEL_V1",
+		authenticationObjects: []map[string]any{
+			{"kind": "SOURCE_ARCHIVE", "sha256": archiveSHA, "signer_fingerprint": "647F28654894E3BD457199BE38DBBDC86092693E"},
+			{"kind": "DETACHED_SIGNATURE", "sha256": signatureSHA, "signer_fingerprint": "647F28654894E3BD457199BE38DBBDC86092693E"},
+			{"kind": "KEY", "sha256": keySHA, "signer_fingerprint": "647F28654894E3BD457199BE38DBBDC86092693E"},
+		},
+	}
+	if err := verifyOpenPGPProfile(source, staged, byDigest); err != nil {
+		t.Fatalf("official Linux XZ signature replay: %v", err)
+	}
+}
+
+func TestVerifyOfficialQEMUPostExpirySignatureWhenRequested(t *testing.T) {
+	archivePath := os.Getenv("TETRA_TEST_QEMU_ARCHIVE")
+	signaturePath := os.Getenv("TETRA_TEST_QEMU_SIGNATURE")
+	keyPath := os.Getenv("TETRA_TEST_QEMU_KEY")
+	if archivePath == "" || signaturePath == "" || keyPath == "" {
+		t.Skip("official QEMU post-expiry signature replay not requested")
+	}
+	openStage := func(path, sha string, size uint64) stagedObject {
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stagedObject{capturedObject: capturedObject{bytes: size, sha256: sha}, file: file}
+	}
+	const archiveSHA = "3745f6ea88e2e87fe0dc838b2b1d4e0a770bf48e01a1d5a186842a1fff76ccf5"
+	const signatureSHA = "90930d077385f63676da944f9e849767eca75a25657425d7bdae968af7aaf811"
+	const keySHA = "0ce28d0b02f2e36286be047e1c76558421c8b6324f729462a753cf6cb20fe368"
+	staged := []stagedObject{
+		openStage(archivePath, archiveSHA, 141403712), openStage(signaturePath, signatureSHA, 310), openStage(keyPath, keySHA, 2317),
+	}
+	defer closeStages(staged)
+	byDigest := map[string]int{archiveSHA: 0, signatureSHA: 1, keySHA: 2}
+	source := sourceModel{
+		sourceID: "SL-QEMU-11_0_2", expectedBytes: 141403712, expectedSHA256: archiveSHA,
+		authenticationMode: "OPENPGP_DETACHED_EXACT_POST_EXPIRY_V1",
+		authenticationObjects: []map[string]any{
+			{"kind": "SOURCE_ARCHIVE", "sha256": archiveSHA, "signer_fingerprint": "CEACC9E15534EBABB82D3FA03353C9CEF108B584"},
+			{"kind": "DETACHED_SIGNATURE", "sha256": signatureSHA, "signer_fingerprint": "CEACC9E15534EBABB82D3FA03353C9CEF108B584"},
+			{"kind": "KEY", "sha256": keySHA, "signer_fingerprint": "CEACC9E15534EBABB82D3FA03353C9CEF108B584"},
+		},
+	}
+	if err := verifyOpenPGPProfile(source, staged, byDigest); err != nil {
+		t.Fatalf("official QEMU post-expiry signature replay: %v", err)
+	}
+	strict := source
+	strict.authenticationMode = "OPENPGP_DETACHED_V1"
+	if err := verifyOpenPGPProfile(strict, staged, byDigest); err == nil {
+		t.Fatal("official post-expiry QEMU signature unexpectedly passed strict lifetime policy")
+	}
+}
+
+func TestDeriveOfficialSelectedReleaseRowsWhenRequested(t *testing.T) {
+	fixtures := []struct {
+		name, environment, sourceID, project, version, filename, kind, sha string
+		size                                                               uint64
+	}{
+		{"Mako", "TETRA_TEST_PYPI_MAKO_API", "SL-MAKO-1_3_12", "Mako", "1.3.12", "mako-1.3.12.tar.gz", "PYPI_SELECTED_ROW_V1", "99e34eaafbae2ec4eeb6b1460ba7678c6e3a3d20f41272e5082bd55262baedaa", 564},
+		{"MarkupSafe", "TETRA_TEST_PYPI_MARKUPSAFE_API", "SL-MARKUPSAFE-3_0_3", "MarkupSafe", "3.0.3", "markupsafe-3.0.3.tar.gz", "PYPI_SELECTED_ROW_V1", "c0f8bca50593fca9755db0794e2e582baccee8b4772b3c5bc23274f0387f8419", 578},
+		{"PyYAML", "TETRA_TEST_PYPI_PYYAML_API", "SL-PYYAML-6_0_3", "PyYAML", "6.0.3", "pyyaml-6.0.3.tar.gz", "PYPI_SELECTED_ROW_V1", "2974da2e33e2c97a43b605bbb75256348264ca49756872841131aface8e32dc0", 567},
+		{"packaging", "TETRA_TEST_PYPI_PACKAGING_API", "SL-PACKAGING-26_2", "packaging", "26.2", "packaging-26.2.tar.gz", "PYPI_SELECTED_ROW_V1", "1eba3d3d4bc252bb13246f1e208f588d004ea48f365f38bdecf144d5a21069fc", 573},
+		{"LLVM", "TETRA_TEST_GITHUB_LLVM_RELEASE_API", "SL-LLVM-22_1_8", "LLVM", "22.1.8", "llvm-project-22.1.8.src.tar.xz", "GITHUB_RELEASE_ASSET_ROW_V1", "0977a8b84dfce5099a3c77246cdec030dc2f94062233329fcf5bb8d1bd1fa833", 623},
+	}
+	requested := false
+	for _, fixture := range fixtures {
+		path := os.Getenv(fixture.environment)
+		if path == "" {
+			continue
+		}
+		requested = true
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := sourceModel{sourceID: fixture.sourceID, expectedBytes: 0, value: map[string]any{
+			"project": fixture.project, "version": fixture.version, "filename": fixture.filename,
+		}}
+		object := map[string]any{"kind": fixture.kind, "bytes": json.Number(strconv.FormatUint(fixture.size, 10)), "sha256": fixture.sha}
+		selected, err := deriveSelectedAuthenticationRow(source, object, raw)
+		if err != nil {
+			t.Fatalf("%s: %v", fixture.name, err)
+		}
+		if uint64(len(selected)) != fixture.size || digestBytes(selected) != fixture.sha {
+			t.Fatalf("%s selected row = %d %s", fixture.name, len(selected), digestBytes(selected))
+		}
+	}
+	if !requested {
+		t.Skip("official selected release-row replay not requested")
+	}
+}
+
 func TestDeriveOfficialLiveBootstrapClosureWhenRequested(t *testing.T) {
 	archivePath := os.Getenv("TETRA_TEST_LIVE_BOOTSTRAP_ARCHIVE")
 	if archivePath == "" {

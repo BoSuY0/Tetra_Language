@@ -17,6 +17,8 @@ MODULE = ROOT / "scripts/release/v1_0/product_orchestration_v13.py"
 VALIDATOR = ROOT / "scripts/release/v1_0/validate-v1-roadmap-v13.py"
 V12_MANIFEST = ROOT / "docs/contracts/release/v1-authority-manifest.v12.json"
 V12_MANIFEST_SHA256 = "1c133f00a0d17ce12f42809f60bfaca9e16ec1a91b6676d8a1bcbf379d9cc520"
+V13_MANIFEST = ROOT / "docs/contracts/release/v1-authority-manifest.v13.json"
+V13_MANIFEST_SHA256 = "4a8a21f5fc6bc7defe74b88568292477ad35b9583cb4ed9a951f801d1664f544"
 
 
 def load_module():
@@ -33,17 +35,12 @@ class ProductOrchestrationV13SuccessorTest(unittest.TestCase):
     def test_v12_predecessor_bytes_are_immutable(self):
         self.assertEqual(hashlib.sha256(V12_MANIFEST.read_bytes()).hexdigest(), V12_MANIFEST_SHA256)
 
-    def test_v13_validator_accepts_published_generation(self):
-        result = subprocess.run(
-            [sys.executable, str(VALIDATOR), "--check"], cwd=ROOT,
-            check=False, text=True, capture_output=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        report = json.loads(result.stdout)
-        self.assertEqual(report["status"], "PASS")
-        self.assertEqual(report["product_task_count"], 140)
-        self.assertEqual(report["bootstrap_task_count"], 6)
-        self.assertEqual(report["phase_cycle_count"], 0)
+    def test_v13_manifest_is_immutable_historical_predecessor(self):
+        self.assertEqual(hashlib.sha256(V13_MANIFEST.read_bytes()).hexdigest(), V13_MANIFEST_SHA256)
+        manifest = json.loads(V13_MANIFEST.read_text())
+        self.assertEqual(manifest["generation"], "product-orchestration-v13")
+        self.assertEqual(manifest["manifest_version"], 13)
+        self.assertEqual(manifest["content_row_count"], 24)
 
     def test_v13_generation_binds_capture_plan_boundary(self):
         module = load_module()

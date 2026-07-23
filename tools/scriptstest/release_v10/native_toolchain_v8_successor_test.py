@@ -82,7 +82,7 @@ class NativeToolchainV8SuccessorTest(unittest.TestCase):
 
     def test_registry_advances_only_outer_decision_authority(self):
         registry = json.loads(REGISTRY.read_text())
-        self.assertEqual(registry["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V13")
+        self.assertEqual(registry["decision_id"], "TD-010F-A8-PRODUCT-CAPSULE-V14")
         row = registry["rows"][5]
         self.assertEqual(row["row_id"], "df2ea8638ae717c71855fadcaf5a9ed7b4ade584e15fb8f5ba8f7d106282be18")
         self.assertEqual(row["argv"][0]["argv"], [
@@ -100,7 +100,7 @@ class NativeToolchainV8SuccessorTest(unittest.TestCase):
         t1 = freeze.split("### T1 — native toolchain", 1)[1].split(
             "### R1 — packaging and release", 1
         )[0]
-        self.assertIn("docs/architecture/native_toolchain_capsule_v13.md", t1)
+        self.assertIn("docs/architecture/native_toolchain_capsule_v14.md", t1)
         self.assertNotIn("docs/architecture/native_toolchain_capsule_v8.md", t1)
         ledger = LEDGER.read_text(encoding="utf-8")
         self.assertIn("## TD-026 — Native Toolchain V8 exact vendored closure", ledger)

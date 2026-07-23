@@ -6583,3 +6583,22 @@ Status: `DECIDED`.
 - Nonclaims: no source capture, final source lock, G0 binding, site lease,
   capability, host qualification, build, acceptance or promotion evidence is
   inferred.
+
+## TD-032 — Native Toolchain V14 exact source-transport constructibility
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v14.md`
+- Parent: `TD-031 — Native Toolchain V13 exact OpenPGP authority separation`
+- Decision: retain all source archive identities while adding the exact Linux
+  TLS/XZ/WKD profile, one QEMU historical-lifetime exception, five exact
+  GitHub release-asset redirect paths, derived index-row acquisition and the
+  deterministic Phase-P alias-to-cell-ID mapping.
+- Constraint: every exception is source-, host-, path-, digest- and
+  fingerprint-scoped; no ambient TLS downgrade, redirect, key, query or API
+  response becomes authority.
+- Invalidation: active Native decision and registry identities,
+  decision-bearing producer/verifier bytes, static plan/recipe and Product
+  Orchestration generation advance mechanically to V14.
+- Nonclaims: no source capture, final source lock, G0 executable binding,
+  site lease, capability, host qualification, build, acceptance or promotion
+  evidence is inferred.
