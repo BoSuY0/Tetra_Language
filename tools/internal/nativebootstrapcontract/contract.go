@@ -20,8 +20,11 @@ import (
 const SchemaPrefix = "https://tetra-lang.org/schemas/release/"
 
 type identityRule struct {
-	Domain string `json:"domain"`
-	IDKey  string `json:"id_key"`
+	Domain     string   `json:"domain"`
+	IDKey      string   `json:"id_key"`
+	Required   []string `json:"required"`
+	Properties []string `json:"properties"`
+	Closed     bool     `json:"closed"`
 }
 
 //go:embed identity-registry.json
@@ -30,7 +33,7 @@ var identityRegistryBytes []byte
 var identityRegistry map[string]identityRule
 
 func init() {
-	if err := json.Unmarshal(identityRegistryBytes, &identityRegistry); err != nil || len(identityRegistry) != 92 {
+	if err := json.Unmarshal(identityRegistryBytes, &identityRegistry); err != nil || len(identityRegistry) != 95 {
 		panic("native bootstrap identity registry is invalid")
 	}
 }
@@ -91,6 +94,9 @@ func validateIdentityTree(value any, path string) error {
 	case map[string]any:
 		if schema, ok := current["schema"].(string); ok {
 			if rule, known := identityRegistry[schema]; known {
+				if err := validateClosedKeys(current, rule); err != nil {
+					return fmt.Errorf("%s: %w", path, err)
+				}
 				observed, ok := current[rule.IDKey].(string)
 				if !ok || !IsSHA256(observed) {
 					return fmt.Errorf("%s: %s absent", path, rule.IDKey)
@@ -116,6 +122,26 @@ func validateIdentityTree(value any, path string) error {
 		for index, child := range current {
 			if err := validateIdentityTree(child, fmt.Sprintf("%s/%d", path, index)); err != nil {
 				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validateClosedKeys(value map[string]any, rule identityRule) error {
+	for _, key := range rule.Required {
+		if _, ok := value[key]; !ok {
+			return fmt.Errorf("required field %s is absent", key)
+		}
+	}
+	if rule.Closed {
+		allowed := make(map[string]struct{}, len(rule.Properties))
+		for _, key := range rule.Properties {
+			allowed[key] = struct{}{}
+		}
+		for key := range value {
+			if _, ok := allowed[key]; !ok {
+				return fmt.Errorf("additional field %s is present", key)
 			}
 		}
 	}
@@ -320,4 +346,102 @@ func ExecutableSHA256() string {
 		return SHA256(nil)
 	}
 	return SHA256(raw)
+}
+
+func FindRustSignature(value any) (map[string]any, error) {
+	var matches []map[string]any
+	var walk func(any)
+	walk = func(current any) {
+		switch typed := current.(type) {
+		case map[string]any:
+			if typed["kind"] == "SIGNATURE" && typed["object_id"] == "AUTH-RUST-1971-SIGNATURE" {
+				required := []string{"ordinal", "object_id", "kind", "origin", "path", "bytes", "sha256", "authority_role", "signer_fingerprint", "verification_profile", "row_id"}
+				if hasExactKeys(typed, required) && typed["row_id"] == Identity("tetra.release.authentication-object.v1", typed, "row_id") {
+					matches = append(matches, typed)
+				}
+			}
+			for _, child := range typed {
+				walk(child)
+			}
+		case []any:
+			for _, child := range typed {
+				walk(child)
+			}
+		}
+	}
+	walk(value)
+	if len(matches) == 0 {
+		return nil, errors.New("terminal Rust signature is absent")
+	}
+	first := Canonical(matches[0])
+	for _, match := range matches[1:] {
+		if !bytes.Equal(first, Canonical(match)) {
+			return nil, errors.New("terminal Rust signature is inconsistent")
+		}
+	}
+	return matches[0], nil
+}
+
+func hasExactKeys(value map[string]any, keys []string) bool {
+	if len(value) != len(keys) {
+		return false
+	}
+	for _, key := range keys {
+		if _, ok := value[key]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func ObjectBinding(document Document, objectKind, path string, rustSignature map[string]any) map[string]any {
+	body := map[string]any{
+		"object_kind":    objectKind,
+		"schema":         SchemaPrefix + "object-binding.v1.schema.json",
+		"object_id":      document.ObjectID,
+		"path":           path,
+		"bytes":          len(document.Raw),
+		"sha256":         SHA256(document.Raw),
+		"rust_signature": rustSignature,
+	}
+	body["binding_id"] = ObjectID("tetra.release.object-binding.v1", body)
+	return body
+}
+
+func DeriveRecipeV2(recipeV3, sourceLock map[string]any) (map[string]any, error) {
+	if recipeV3["schema"] != SchemaPrefix+"native-bootstrap-recipe.v3.schema.json" ||
+		sourceLock["schema"] != SchemaPrefix+"native-bootstrap-source-lock.v2.schema.json" {
+		return nil, errors.New("recipe derivation input schema mismatch")
+	}
+	rows, err := Array(sourceLock, "rows")
+	if err != nil || len(rows) == 0 {
+		return nil, errors.New("source lock active rows are absent")
+	}
+	result := cloneMap(recipeV3)
+	delete(result, "recipe_id")
+	delete(result, "acquisition_plan")
+	result["schema"] = SchemaPrefix + "native-bootstrap-recipe.v2.schema.json"
+	result["source_rows"] = rows
+	result["recipe_id"] = ObjectID("tetra.release.native-bootstrap-recipe.v2", result)
+	return result, nil
+}
+
+func FailureReceipt(decisionID, producer, commandRowID, failureClass, inputSetID, message string) map[string]any {
+	if !IsSHA256(inputSetID) {
+		inputSetID = SHA256([]byte(inputSetID))
+	}
+	diagnostic := Canonical(map[string]any{"failure": failureClass, "message": message})
+	body := map[string]any{
+		"schema":      SchemaPrefix + "failure-receipt.v1.schema.json",
+		"decision_id": decisionID, "producer": producer,
+		"producer_sha256": ExecutableSHA256(), "command_row_id": commandRowID,
+		"attempt_id": SHA256(diagnostic), "failure_class": failureClass,
+		"exit_status": 1, "input_set_id": inputSetID,
+		"diagnostic_bytes": len(diagnostic), "diagnostic_sha256": SHA256(diagnostic),
+		"publication_state": "NO_PUBLICATION",
+		"limits":            LimitProfile("NATIVE_VALIDATION_FAILURE_V1", 1048576),
+		"nonclaims":         NonclaimSet([]string{"NO_ACCEPTING_ARTIFACT", "NO_EXTERNAL_PUBLICATION"}),
+	}
+	body["receipt_id"] = ObjectID("tetra.release.failure-receipt.v1", body)
+	return body
 }

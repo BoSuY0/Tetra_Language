@@ -1,6 +1,8 @@
 package nativebootstrapcontract
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -30,6 +32,43 @@ func TestValidateDocumentReplaysNestedIdentities(t *testing.T) {
 	mutated[index] = 'f'
 	if _, err := ValidateDocument(mutated, body["schema"].(string), 1<<20); err == nil {
 		t.Fatal("nested identity mutation accepted")
+	}
+}
+
+func TestFindRustSignatureFromV14Plan(t *testing.T) {
+	path := filepath.Join("..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-acquisition-plan.v1.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := ValidateDocument(raw, SchemaPrefix+"native-bootstrap-acquisition-plan.v1.schema.json", 16<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := FindRustSignature(document.Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signature["sha256"] != "14553bf89b963f1d1f0a92413b91510ed43f8d50c68fe665763747d815022017" {
+		t.Fatalf("unexpected Rust signature: %v", signature["sha256"])
+	}
+}
+
+func TestDeriveRecipeV2ReplacesPlanWithLockedRows(t *testing.T) {
+	recipe := map[string]any{"schema": SchemaPrefix + "native-bootstrap-recipe.v3.schema.json", "recipe_id": "old", "acquisition_plan": map[string]any{"plan_id": "plan"}, "decision_id": "D"}
+	lock := map[string]any{"schema": SchemaPrefix + "native-bootstrap-source-lock.v2.schema.json", "rows": []any{map[string]any{"source_id": "S"}}}
+	derived, err := DeriveRecipeV2(recipe, lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := derived["acquisition_plan"]; ok {
+		t.Fatal("acquisition plan retained in runtime recipe")
+	}
+	if derived["schema"] != SchemaPrefix+"native-bootstrap-recipe.v2.schema.json" {
+		t.Fatal("runtime recipe schema mismatch")
+	}
+	if !IsSHA256(derived["recipe_id"].(string)) {
+		t.Fatal("runtime recipe identity absent")
 	}
 }
 

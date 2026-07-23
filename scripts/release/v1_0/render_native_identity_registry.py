@@ -9,9 +9,13 @@ import re
 from pathlib import Path
 
 
-PATTERN = re.compile(
-    r"Identity domain (?P<domain>[a-z0-9_.-]+); outer ID key (?P<key>[a-z0-9_]+);"
-)
+PATTERN = re.compile(r"Identity domain (?P<domain>[a-z0-9_.-]+);")
+OUTER_KEY = re.compile(r"outer ID key (?P<key>[a-z0-9_]+);")
+ID_KEY_OVERRIDES = {
+    "capture-receipt.v2.schema.json": "receipt_id",
+    "native-bootstrap-acquisition-plan.v1.schema.json": "plan_id",
+    "native-bootstrap-recipe.v3.schema.json": "recipe_id",
+}
 OUTPUT = Path("tools/internal/nativebootstrapcontract/identity-registry.json")
 
 
@@ -19,17 +23,30 @@ def render(root: Path) -> bytes:
     rows: dict[str, dict[str, str]] = {}
     for path in sorted((root / "docs/contracts/release").glob("*.schema.json")):
         document = json.loads(path.read_bytes())
-        match = PATTERN.search(document.get("$comment", ""))
+        comment = document.get("$comment", "")
+        match = PATTERN.search(comment)
         if match is None:
             continue
+        key_match = OUTER_KEY.search(comment)
+        id_key = key_match.group("key") if key_match else ID_KEY_OVERRIDES.get(path.name)
+        if id_key is None:
+            raise ValueError(f"identity key is not declared: {path}")
         uri = document.get("$id")
         if not isinstance(uri, str) or uri in rows:
             raise ValueError(f"invalid or duplicate schema URI: {path}")
-        rows[uri] = {"domain": match.group("domain"), "id_key": match.group("key")}
-    # V3 freezes 90 identities; the V11 acquisition-plan successor adds the
-    # plan and derivation-rule layouts without altering any predecessor.
-    if len(rows) != 92:
-        raise ValueError(f"identity registry cardinality is {len(rows)}, expected 92")
+        required = document.get("required")
+        properties = document.get("properties")
+        if not isinstance(required, list) or not isinstance(properties, dict):
+            raise ValueError(f"identity schema lacks closed root keys: {path}")
+        rows[uri] = {
+            "domain": match.group("domain"),
+            "id_key": id_key,
+            "required": sorted(required),
+            "properties": sorted(properties),
+            "closed": document.get("additionalProperties") is False,
+        }
+    if len(rows) != 95:
+        raise ValueError(f"identity registry cardinality is {len(rows)}, expected 95")
     return json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
 
 
