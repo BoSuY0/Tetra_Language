@@ -33,7 +33,7 @@ var identityRegistryBytes []byte
 var identityRegistry map[string]identityRule
 
 func init() {
-	if err := json.Unmarshal(identityRegistryBytes, &identityRegistry); err != nil || len(identityRegistry) != 95 {
+	if err := json.Unmarshal(identityRegistryBytes, &identityRegistry); err != nil || len(identityRegistry) != 111 {
 		panic("native bootstrap identity registry is invalid")
 	}
 }

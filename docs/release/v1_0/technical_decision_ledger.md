@@ -6602,3 +6602,27 @@ Status: `DECIDED`.
 - Nonclaims: no source capture, final source lock, G0 executable binding,
   site lease, capability, host qualification, build, acceptance or promotion
   evidence is inferred.
+
+## TD-033 — Native Toolchain V15 descriptor-rooted P339 publication closure
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v15.md`
+- Parent: `TD-032 — Native Toolchain V14 exact source-transport constructibility`
+- Decision: retain the V14 source, capture, recipe and build boundaries while
+  replacing the incomplete row-7 publication surface with the exact P339
+  descriptor-rooted transaction: permanent no-follow OFD lock, capability and
+  descriptor identities, immutable ordinal index and WAL, crash reconciliation,
+  no-replace generation/claim/pointer installation, one `current.v1.json`
+  commit point, durable transaction receipt export, and terminal archive.
+- Contract repair: the P339 field set requires more descriptor roles than the
+  inherited four-role draft, and an indexed-only failed attempt cannot truthfully
+  carry candidate or generation evidence. V15 therefore closes descriptor roles
+  as bounded uppercase tokens and permits null candidate/generation only for
+  failure arms while successful receipts require all of them.
+- Invalidation: the active Native authority, row-7 registry identity,
+  publication schemas, publisher implementation, Product Orchestration
+  generation, Architecture Freeze pointer and downstream generated authority
+  roots advance to V15. V14 bytes remain immutable predecessor provenance.
+- Nonclaims: this decision does not fabricate source capture, G0 executable,
+  host-pair, architecture/production review, accepted product, public release,
+  signing, legal, benchmark or performance evidence.
