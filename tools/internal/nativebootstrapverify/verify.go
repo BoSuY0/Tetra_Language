@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	decisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V12"
+	decisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V13"
 	maxContractBytes = 256 << 20
 )
 

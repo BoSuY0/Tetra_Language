@@ -32,7 +32,7 @@ class NativeToolchainV12SuccessorTest(unittest.TestCase):
         t1 = FREEZE.read_text(encoding="utf-8").split(
             "### T1 — native toolchain", 1
         )[1].split("### R1 — packaging and release", 1)[0]
-        self.assertIn("docs/architecture/native_toolchain_capsule_v12.md", t1)
+        self.assertIn("docs/architecture/native_toolchain_capsule_v13.md", t1)
         self.assertNotIn("docs/architecture/native_toolchain_capsule_v11.md", t1)
         self.assertIn(
             "## TD-030 — Native Toolchain V12 exact live-bootstrap content mirror",

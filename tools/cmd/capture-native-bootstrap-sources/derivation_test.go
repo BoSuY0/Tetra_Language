@@ -65,6 +65,175 @@ func TestDeriveOfficialDebianClosureWhenRequested(t *testing.T) {
 	}
 }
 
+func TestVerifyOfficialDebianSignedIndexesWhenRequested(t *testing.T) {
+	root := os.Getenv("TETRA_TEST_DEBIAN_ROOTS_DIR")
+	keyringPath := os.Getenv("TETRA_TEST_DEBIAN_KEYRING")
+	if root == "" || keyringPath == "" {
+		t.Skip("official Debian signature replay not requested")
+	}
+	read := func(path string) []byte {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	inRelease := read(filepath.Join(root, "InRelease"))
+	keyring := read(keyringPath)
+	stage := func(raw []byte) stagedObject {
+		file, err := os.CreateTemp(t.TempDir(), "debian-auth")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+		return stagedObject{capturedObject: capturedObject{bytes: uint64(len(raw)), sha256: digestBytes(raw)}, file: file}
+	}
+	objects := func(source []byte) []map[string]any {
+		return []map[string]any{
+			{"kind": "SOURCE_INDEX", "bytes": json.Number(strconv.Itoa(len(source))), "sha256": digestBytes(source), "signer_fingerprint": ""},
+			{"kind": "INRELEASE", "bytes": json.Number(strconv.Itoa(len(inRelease))), "sha256": digestBytes(inRelease), "signer_fingerprint": "4CB50190207B4758A3F73A796ED0E7B82643E131"},
+			{"kind": "INRELEASE", "bytes": json.Number(strconv.Itoa(len(inRelease))), "sha256": digestBytes(inRelease), "signer_fingerprint": "4D64FEC119C2029067D6E791F8D2585B8783D481"},
+		}
+	}
+	for _, fixture := range []struct {
+		name, path, sha string
+		bytes           uint64
+	}{
+		{"Packages-all.xz", "/archive/debian/20260715T000000Z/dists/bookworm/main/binary-all/Packages.xz", "743228b0bd99db92c91c5c133952cea0ff0c93a2b5b47a058973f3cab40d6481", 4231936},
+		{"Packages-amd64.xz", "/archive/debian/20260715T000000Z/dists/bookworm/main/binary-amd64/Packages.xz", "9e0b5aabb2465b3d2e7a7fe27f9913846277833f7a2826e7767acccff5b588c5", 8790396},
+		{"Sources.xz", "/archive/debian/20260715T000000Z/dists/bookworm/main/source/Sources.xz", "92d11a035571df011f06f28c61cb9825130ef1d92abb2f2e0525e8674dc44af8", 9491888},
+	} {
+		sourceRaw := read(filepath.Join(root, fixture.name))
+		staged := []stagedObject{stage(sourceRaw), stage(inRelease)}
+		byDigest := map[string]int{digestBytes(sourceRaw): 0, digestBytes(inRelease): 1}
+		source := sourceModel{path: fixture.path, expectedBytes: fixture.bytes, expectedSHA256: fixture.sha, authenticationMode: "OPENPGP_THRESHOLD_2_SIGNED_INDEX_V1", authenticationObjects: objects(sourceRaw)}
+		if err := verifyDebianSignedIndex(source, staged, byDigest, keyring); err != nil {
+			t.Fatalf("%s: %v", fixture.name, err)
+		}
+	}
+
+	packageRaw := read(filepath.Join(root, "Packages-all.xz"))
+	staged := []stagedObject{stage(packageRaw), stage(inRelease), stage(keyring)}
+	byDigest := map[string]int{digestBytes(packageRaw): 0, digestBytes(inRelease): 1, digestBytes(keyring): 2}
+	valid := sourceModel{
+		path:                  "/archive/debian/20260715T000000Z/dists/bookworm/main/binary-all/Packages.xz",
+		expectedBytes:         4231936,
+		expectedSHA256:        "743228b0bd99db92c91c5c133952cea0ff0c93a2b5b47a058973f3cab40d6481",
+		authenticationMode:    "OPENPGP_THRESHOLD_2_SIGNED_INDEX_V1",
+		authenticationObjects: objects(packageRaw),
+	}
+	for _, mutation := range []struct {
+		name   string
+		mutate func(*sourceModel, []byte) []byte
+	}{
+		{"source digest", func(source *sourceModel, key []byte) []byte {
+			source.expectedSHA256 = strings.Repeat("0", 64)
+			return key
+		}},
+		{"source path", func(source *sourceModel, key []byte) []byte {
+			source.path = "/archive/debian/20260715T000000Z/dists/trixie/main/binary-all/Packages.xz"
+			return key
+		}},
+		{"keyring", func(_ *sourceModel, key []byte) []byte {
+			changed := append([]byte(nil), key...)
+			changed[0] ^= 1
+			return changed
+		}},
+	} {
+		t.Run("rejects "+mutation.name, func(t *testing.T) {
+			source := valid
+			candidateKeyring := mutation.mutate(&source, keyring)
+			if err := verifyDebianSignedIndex(source, staged, byDigest, candidateKeyring); err == nil {
+				t.Fatal("expected fail-closed signed-index rejection")
+			}
+		})
+	}
+	for _, mutation := range []struct {
+		name   string
+		mutate func(*sourceModel)
+	}{
+		{"extra key object", func(source *sourceModel) {
+			source.authenticationObjects = append(source.authenticationObjects, map[string]any{
+				"kind": "KEY", "bytes": json.Number(strconv.Itoa(len(keyring))), "sha256": digestBytes(keyring), "signer_fingerprint": "",
+			})
+		}},
+		{"divergent InRelease bytes", func(source *sourceModel) {
+			source.authenticationObjects[2]["bytes"] = json.Number(strconv.Itoa(len(keyring)))
+			source.authenticationObjects[2]["sha256"] = digestBytes(keyring)
+		}},
+	} {
+		t.Run("rejects "+mutation.name, func(t *testing.T) {
+			source := valid
+			source.authenticationObjects = append([]map[string]any(nil), valid.authenticationObjects...)
+			for index := range source.authenticationObjects {
+				clone := make(map[string]any, len(source.authenticationObjects[index]))
+				for key, value := range source.authenticationObjects[index] {
+					clone[key] = value
+				}
+				source.authenticationObjects[index] = clone
+			}
+			mutation.mutate(&source)
+			if err := verifyDebianSignedIndex(source, staged, byDigest, keyring); err == nil {
+				t.Fatal("expected exact Debian authentication closure rejection")
+			}
+		})
+	}
+}
+
+func TestDebianKeyringCannotAuthorizeUpstreamReleaseSignatureWhenRequested(t *testing.T) {
+	archivePath := os.Getenv("TETRA_TEST_UPSTREAM_ARCHIVE")
+	signaturePath := os.Getenv("TETRA_TEST_UPSTREAM_SIGNATURE")
+	pinnedKeyPath := os.Getenv("TETRA_TEST_UPSTREAM_KEY")
+	debianKeyringPath := os.Getenv("TETRA_TEST_DEBIAN_KEYRING")
+	if archivePath == "" || signaturePath == "" || pinnedKeyPath == "" || debianKeyringPath == "" {
+		t.Skip("upstream-versus-Debian OpenPGP counterexample not requested")
+	}
+	read := func(path string) []byte {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	archive := read(archivePath)
+	signature := read(signaturePath)
+	pinnedKey := read(pinnedKeyPath)
+	debianKeyring := read(debianKeyringPath)
+	const fingerprint = "34FF9526CFEF0E97A340E2E40FDE7BE0E88F5E48"
+	if err := verifyDetachedOpenPGPBytes(archive, signature, pinnedKey, fingerprint); err != nil {
+		t.Fatalf("exact upstream key rejected valid release signature: %v", err)
+	}
+	if err := verifyDetachedOpenPGPBytes(archive, signature, debianKeyring, fingerprint); err == nil {
+		t.Fatal("Debian archive keyring unexpectedly authorized the Freedesktop release signature")
+	}
+	stage := func(raw []byte) stagedObject {
+		file, err := os.CreateTemp(t.TempDir(), "openpgp-authority")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+		return stagedObject{capturedObject: capturedObject{bytes: uint64(len(raw)), sha256: digestBytes(raw)}, file: file}
+	}
+	staged := []stagedObject{stage(archive), stage(signature), stage(pinnedKey)}
+	byDigest := map[string]int{digestBytes(archive): 0, digestBytes(signature): 1, digestBytes(pinnedKey): 2}
+	source := sourceModel{
+		expectedBytes: uint64(len(archive)), expectedSHA256: digestBytes(archive),
+		authenticationMode: "OPENPGP_DETACHED_V1",
+		authenticationObjects: []map[string]any{
+			{"kind": "SOURCE_ARCHIVE", "sha256": digestBytes(archive), "signer_fingerprint": fingerprint},
+			{"kind": "DETACHED_SIGNATURE", "sha256": digestBytes(signature), "signer_fingerprint": fingerprint},
+			{"kind": "KEY", "sha256": digestBytes(pinnedKey), "signer_fingerprint": fingerprint},
+		},
+	}
+	if err := verifyOpenPGPProfile(source, staged, byDigest); err != nil {
+		t.Fatalf("V13 source-row key must authorize independently of Debian fd 5: %v", err)
+	}
+}
+
 func TestDeriveOfficialLiveBootstrapClosureWhenRequested(t *testing.T) {
 	archivePath := os.Getenv("TETRA_TEST_LIVE_BOOTSTRAP_ARCHIVE")
 	if archivePath == "" {

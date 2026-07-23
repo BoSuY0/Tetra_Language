@@ -6565,3 +6565,21 @@ Status: `DECIDED`.
   generation advance mechanically to V12.
 - Nonclaims: the mirror preflight is not source capture, authentication, G0,
   host qualification, capability, product acceptance or promotion evidence.
+
+## TD-031 — Native Toolchain V13 exact OpenPGP authority separation
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v13.md`
+- Parent: `TD-030 — Native Toolchain V12 exact live-bootstrap content mirror`
+- Decision: retain fd 5 as the exact Debian `InRelease` threshold authority;
+  verify every non-Debian OpenPGP row only under its exact pinned source-row
+  key object and freeze the four previously unnamed upstream key targets.
+- Constraint: the exact key bytes, fingerprint, lifecycle and detached
+  signature remain conjunctive; ambient key lookup and WebPKI-only downgrade
+  are forbidden.
+- Invalidation: active Native decision and registry identities,
+  decision-bearing producer/verifier bytes, static plan/recipe and Product
+  Orchestration generation advance mechanically to V13.
+- Nonclaims: no source capture, final source lock, G0 binding, site lease,
+  capability, host qualification, build, acceptance or promotion evidence is
+  inferred.

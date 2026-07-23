@@ -433,7 +433,7 @@ func TestVerifyDetachedOpenPGPRSAAndRejectMutation(t *testing.T) {
 	}
 }
 
-func TestVerifyOpenPGPThresholdRequiresTwoDistinctValidSigners(t *testing.T) {
+func TestVerifyOpenPGPProfileRejectsMultiplePinnedKeys(t *testing.T) {
 	data := []byte("threshold signed source\n")
 	keyOne, signatureOne, fingerprintOne := pgpRSAFixture(t, data)
 	keyTwo, signatureTwo, fingerprintTwo := pgpRSAFixture(t, data)
@@ -462,17 +462,8 @@ func TestVerifyOpenPGPThresholdRequiresTwoDistinctValidSigners(t *testing.T) {
 	}
 	stages := []stagedObject{dataStage, signatureOneStage, signatureTwoStage, keyOneStage, keyTwoStage}
 	byDigest := map[string]int{dataStage.sha256: 0, signatureOneStage.sha256: 1, signatureTwoStage.sha256: 2, keyOneStage.sha256: 3, keyTwoStage.sha256: 4}
-	if err := verifyOpenPGPProfile(source, stages, byDigest, append(keyOne, keyTwo...)); err != nil {
-		t.Fatal(err)
-	}
-	source.authenticationObjects[1]["signer_fingerprint"] = fingerprintTwo
-	if err := verifyOpenPGPProfile(source, stages, byDigest, append(keyOne, keyTwo...)); err == nil {
-		t.Fatal("threshold ignored an invalid declared signature")
-	}
-	source.authenticationObjects[1]["signer_fingerprint"] = fingerprintOne
-	source.authenticationObjects[2]["signer_fingerprint"] = fingerprintOne
-	if err := verifyOpenPGPProfile(source, stages, byDigest, append(keyOne, keyTwo...)); err == nil {
-		t.Fatal("threshold accepted one repeated signer identity")
+	if err := verifyOpenPGPProfile(source, stages, byDigest); err == nil {
+		t.Fatal("V13 accepted ambiguous non-Debian key authority")
 	}
 }
 

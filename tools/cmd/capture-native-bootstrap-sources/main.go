@@ -40,20 +40,21 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/ProtonMail/go-crypto/openpgp/clearsign"
+	openpgppacket "github.com/ProtonMail/go-crypto/openpgp/packet"
 	ct "github.com/google/certificate-transparency-go"
 	"github.com/google/certificate-transparency-go/ctutil"
 	ctx509 "github.com/google/certificate-transparency-go/x509"
 	"github.com/google/certificate-transparency-go/x509util"
 	"github.com/transparency-dev/merkle/proof"
 	"github.com/transparency-dev/merkle/rfc6962"
-	openpgppacket "golang.org/x/crypto/openpgp/packet"
 	"golang.org/x/mod/sumdb/note"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
 
 const (
-	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V12"
-	commandRegistryID  = "ff4682af8b5b32b0d3adb1d31143a7a7ae619fa69240cbcbcc930eaba4fec165"
+	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V13"
+	commandRegistryID  = "9d1a295c6ee5176173679eec7b2644e72e8b79e5c4749bb5a95121e2404a27b0"
 	commandRowID       = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
 	recipeSchema       = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json"
 	recipeByteLimit    = 256 << 20
@@ -61,6 +62,12 @@ const (
 	aggregateByteLimit = uint64(68719476736)
 	frozenCABytes      = 185859
 	frozenCASHA256     = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
+	frozenDebianKeyLen = 55918
+	frozenDebianKeySHA = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
+	frozenInReleaseLen = 151075
+	frozenInReleaseSHA = "77737fa4b34f2693e982cc9ee35736816c35a7778fc2d326cc1bbf5b301fe1aa"
+	debianSignerOne    = "4CB50190207B4758A3F73A796ED0E7B82643E131"
+	debianSignerTwo    = "4D64FEC119C2029067D6E791F8D2585B8783D481"
 	oTmpfile           = 0x410000
 	atEmptyPath        = 0x1000
 	fGetSeals          = 1034
@@ -1006,6 +1013,9 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 	}
 	keyringSum := sha256.Sum256(keyring)
 	keyringSHA := hex.EncodeToString(keyringSum[:])
+	if len(keyring) != frozenDebianKeyLen || keyringSHA != frozenDebianKeySHA {
+		return nil, nil, nil, classifiedError{"SOURCE_SIGNATURE_INVALID", errors.New("frozen Debian keyring identity mismatch")}
+	}
 	staged := make([]stagedObject, 0)
 	observations := make([]map[string]any, 0)
 	byDigest := make(map[string]int)
@@ -1156,8 +1166,10 @@ func verifyAuthentication(source sourceModel, staged []stagedObject, byDigest ma
 	}
 	mode := source.authenticationMode
 	switch {
+	case mode == "OPENPGP_THRESHOLD_2_SIGNED_INDEX_V1":
+		return verifyDebianSignedIndex(source, staged, byDigest, keyring)
 	case strings.Contains(mode, "OPENPGP") || strings.Contains(mode, "SIGNED_CHANNEL_MANIFEST"):
-		return verifyOpenPGPProfile(source, staged, byDigest, keyring)
+		return verifyOpenPGPProfile(source, staged, byDigest)
 	case strings.Contains(mode, "SIGSTORE"), strings.Contains(mode, "PEP_740"):
 		return verifyStructuredProvenance(source, staged, byDigest)
 	case strings.Contains(mode, "WEBPKI"):
@@ -2661,16 +2673,18 @@ func mustUint(value map[string]any, key string) uint64 {
 	return result
 }
 
-func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest map[string]int, keyring []byte) error {
+func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest map[string]int) error {
 	var dataObject map[string]any
 	signatureObjects := make([]map[string]any, 0)
 	var pinnedKeyring bytes.Buffer
+	pinnedKeyCount := 0
 	for _, object := range source.authenticationObjects {
 		kind := stringValue(object, "kind")
 		if strings.Contains(kind, "SIGNATURE") {
 			signatureObjects = append(signatureObjects, object)
 		}
 		if strings.Contains(kind, "KEY") && !strings.Contains(kind, "SIGSTORE") {
+			pinnedKeyCount++
 			stage, ok := stageByDigest(staged, byDigest, stringValue(object, "sha256"))
 			if !ok {
 				return errors.New("pinned OpenPGP key object absent")
@@ -2693,7 +2707,7 @@ func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest ma
 			}
 		}
 	}
-	if len(signatureObjects) == 0 || dataObject == nil || pinnedKeyring.Len() == 0 {
+	if len(signatureObjects) == 0 || dataObject == nil || pinnedKeyCount != 1 || pinnedKeyring.Len() == 0 {
 		return errors.New("detached signature or signed object absent")
 	}
 	dataStage, dataOK := stageByDigest(staged, byDigest, stringValue(dataObject, "sha256"))
@@ -2708,9 +2722,6 @@ func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest ma
 			return errors.New("detached signature bytes absent")
 		}
 		if err := verifyDetachedOpenPGP(dataStage.file, signatureStage.file, pinnedKeyring.Bytes(), fingerprint); err != nil {
-			return err
-		}
-		if err := verifyDetachedOpenPGP(dataStage.file, signatureStage.file, keyring, fingerprint); err != nil {
 			return err
 		}
 		signers[fingerprint] = struct{}{}
@@ -2769,6 +2780,7 @@ type pgpPublicKey struct {
 	algorithm   byte
 	rsa         *rsa.PublicKey
 	dsa         *dsa.PublicKey
+	ed25519     ed25519.PublicKey
 }
 
 type pgpSignature struct {
@@ -2780,6 +2792,7 @@ type pgpSignature struct {
 	signatureLifetime                      *uint32
 	rsa                                    []byte
 	dsaR, dsaS                             *big.Int
+	edR, edS                               []byte
 }
 
 type pgpAuthoritySubkey struct {
@@ -2827,7 +2840,7 @@ func validateOpenPGPAuthority(keyring []byte, requiredFingerprint string, detach
 				return err
 			}
 			binding := latestOpenPGPSignature(subkey.bindings, detached.creationTime)
-			if binding == nil || binding.CreationTime.Before(subkey.key.CreationTime) || binding.KeyExpired(detached.creationTime) {
+			if binding == nil || binding.CreationTime.Before(subkey.key.CreationTime) || subkey.key.KeyExpired(binding, detached.creationTime) {
 				return errors.New("OpenPGP subkey binding invalid at signing time")
 			}
 			if binding.FlagsValid && !binding.FlagSign {
@@ -2914,7 +2927,7 @@ func validateOpenPGPKeyAt(key *openpgppacket.PublicKey, certs, revocations []*op
 		return errors.New("OpenPGP signature predates signing key")
 	}
 	cert := latestOpenPGPSignature(certs, signingTime)
-	if cert == nil || cert.KeyExpired(signingTime) {
+	if cert == nil || key.KeyExpired(cert, signingTime) {
 		return errors.New("OpenPGP primary key certification invalid at signing time")
 	}
 	if cert.FlagsValid && !cert.FlagSign {
@@ -2961,31 +2974,68 @@ func verifyDetachedOpenPGP(data, signature *os.File, keyring []byte, requiredFin
 	if err != nil {
 		return err
 	}
+	dataRaw, err := readStage(data, int64(aggregateByteLimit))
+	if err != nil {
+		return err
+	}
+	return verifyDetachedOpenPGPBytes(dataRaw, signatureRaw, keyring, requiredFingerprint)
+}
+
+func verifyDetachedOpenPGPBytes(dataRaw, signatureRaw, keyring []byte, requiredFingerprint string) error {
+	return verifyDetachedOpenPGPBytesWithPolicy(dataRaw, signatureRaw, keyring, requiredFingerprint, true)
+}
+
+func verifyDetachedOpenPGPBytesWithPolicy(dataRaw, signatureRaw, keyring []byte, requiredFingerprint string, validateAuthority bool) error {
 	signaturePackets, err := parsePGPPackets(dearmorPGP(signatureRaw))
 	if err != nil {
 		return err
 	}
-	var parsedSignature pgpSignature
-	foundSignature := false
+	var lastErr error
+	normalizedFingerprint := strings.ToUpper(strings.ReplaceAll(requiredFingerprint, " ", ""))
 	for _, packet := range signaturePackets {
-		if packet.tag == 2 {
-			parsedSignature, err = parsePGPSignature(packet.body)
-			if err != nil {
-				return err
-			}
-			foundSignature = true
-			break
+		if packet.tag != 2 {
+			continue
 		}
+		parsedSignature, parseErr := parsePGPSignature(packet.body)
+		if parseErr != nil {
+			lastErr = parseErr
+			continue
+		}
+		if parsedSignature.issuerFingerprint != "" && parsedSignature.issuerFingerprint != normalizedFingerprint {
+			continue
+		}
+		if parsedSignature.hashAlgorithm == 2 {
+			lastErr = errors.New("OpenPGP SHA-1 signature forbidden")
+			continue
+		}
+		if authorityErr := func() error {
+			if !validateAuthority {
+				return nil
+			}
+			return validateOpenPGPAuthority(keyring, requiredFingerprint, parsedSignature)
+		}(); authorityErr != nil {
+			if parsedSignature.issuerFingerprint == normalizedFingerprint {
+				return authorityErr
+			}
+			lastErr = authorityErr
+			continue
+		}
+		if verifyErr := verifyParsedOpenPGP(dataRaw, keyring, requiredFingerprint, parsedSignature); verifyErr != nil {
+			if parsedSignature.issuerFingerprint == normalizedFingerprint {
+				return verifyErr
+			}
+			lastErr = verifyErr
+			continue
+		}
+		return nil
 	}
-	if !foundSignature {
-		return errors.New("OpenPGP signature packet absent")
+	if lastErr != nil {
+		return lastErr
 	}
-	if parsedSignature.hashAlgorithm == 2 {
-		return errors.New("OpenPGP SHA-1 signature forbidden")
-	}
-	if err := validateOpenPGPAuthority(keyring, requiredFingerprint, parsedSignature); err != nil {
-		return err
-	}
+	return errors.New("OpenPGP signature packet absent")
+}
+
+func verifyParsedOpenPGP(dataRaw, keyring []byte, requiredFingerprint string, parsedSignature pgpSignature) error {
 	keyPackets, err := parsePGPPackets(dearmorPGP(keyring))
 	if err != nil {
 		return err
@@ -3026,15 +3076,12 @@ func verifyDetachedOpenPGP(data, signature *os.File, keyring []byte, requiredFin
 	if err != nil {
 		return err
 	}
-	if _, err := data.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
 	if parsedSignature.typeID == 0x01 {
-		if err := hashCanonicalText(hasher, data); err != nil {
+		if err := hashCanonicalText(hasher, bytes.NewReader(dataRaw)); err != nil {
 			return err
 		}
 	} else if parsedSignature.typeID == 0x00 {
-		if _, err := io.Copy(hasher, data); err != nil {
+		if _, err := hasher.Write(dataRaw); err != nil {
 			return err
 		}
 	} else {
@@ -3063,10 +3110,106 @@ func verifyDetachedOpenPGP(data, signature *os.File, keyring []byte, requiredFin
 		if selected.dsa == nil || parsedSignature.dsaR == nil || parsedSignature.dsaS == nil || !dsa.Verify(selected.dsa, digest, parsedSignature.dsaR, parsedSignature.dsaS) {
 			return errors.New("OpenPGP DSA signature invalid")
 		}
+	case 22:
+		if len(selected.ed25519) != ed25519.PublicKeySize || len(parsedSignature.edR) != 32 || len(parsedSignature.edS) != 32 ||
+			!ed25519.Verify(selected.ed25519, digest, append(append([]byte(nil), parsedSignature.edR...), parsedSignature.edS...)) {
+			return errors.New("OpenPGP Ed25519 signature invalid")
+		}
 	default:
 		return errors.New("OpenPGP public-key algorithm unsupported")
 	}
 	return nil
+}
+
+func verifyDebianSignedIndex(source sourceModel, staged []stagedObject, byDigest map[string]int, keyring []byte) error {
+	var inRelease []byte
+	indexCount := 0
+	inReleaseCount := 0
+	signers := make([]string, 0, 2)
+	if len(source.authenticationObjects) != 3 {
+		return errors.New("Debian signed-index authentication closure cardinality")
+	}
+	for _, object := range source.authenticationObjects {
+		stage, ok := stageByDigest(staged, byDigest, stringValue(object, "sha256"))
+		if !ok || stage.bytes != mustUint(object, "bytes") {
+			return errors.New("Debian authentication object absent")
+		}
+		switch stringValue(object, "kind") {
+		case "SOURCE_INDEX":
+			indexCount++
+			if stage.bytes != source.expectedBytes || stage.sha256 != source.expectedSHA256 || stringValue(object, "signer_fingerprint") != "" {
+				return errors.New("Debian source-index authentication object mismatch")
+			}
+		case "INRELEASE":
+			inReleaseCount++
+			if stage.bytes != frozenInReleaseLen || stage.sha256 != frozenInReleaseSHA {
+				return errors.New("Debian InRelease identity mismatch")
+			}
+			if inRelease == nil {
+				var err error
+				inRelease, err = readStage(stage.file, 2<<20)
+				if err != nil {
+					return err
+				}
+			}
+			fingerprint := stringValue(object, "signer_fingerprint")
+			if fingerprint != "" {
+				signers = append(signers, fingerprint)
+			}
+		default:
+			return errors.New("Debian signed-index authentication object kind invalid")
+		}
+	}
+	if indexCount != 1 || inReleaseCount != 2 || len(inRelease) == 0 ||
+		len(keyring) != frozenDebianKeyLen || digestBytes(keyring) != frozenDebianKeySHA ||
+		len(signers) != 2 || signers[0] != debianSignerOne || signers[1] != debianSignerTwo {
+		return errors.New("Debian signed-index threshold closure invalid")
+	}
+	block, _ := clearsign.Decode(inRelease)
+	if block == nil || block.ArmoredSignature == nil {
+		return errors.New("Debian InRelease clearsign envelope invalid")
+	}
+	signatureRaw, err := io.ReadAll(io.LimitReader(block.ArmoredSignature.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	for _, fingerprint := range signers {
+		if err := verifyDetachedOpenPGPBytesWithPolicy(block.Bytes, signatureRaw, keyring, fingerprint, false); err != nil {
+			return err
+		}
+	}
+	const signedRoot = "/archive/debian/20260715T000000Z/dists/bookworm/"
+	logicalPath, ok := strings.CutPrefix(source.path, signedRoot)
+	if !ok || logicalPath == "" || strings.HasPrefix(logicalPath, "/") {
+		return errors.New("Debian source path outside signed snapshot root")
+	}
+	if !signedIndexContainsSHA256Tuple(block.Bytes, source.expectedSHA256, source.expectedBytes, logicalPath) {
+		return errors.New("Debian signed index omits source identity")
+	}
+	return nil
+}
+
+func signedIndexContainsSHA256Tuple(signed []byte, digest string, size uint64, path string) bool {
+	inSHA256 := false
+	matches := 0
+	for _, line := range strings.Split(string(signed), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if line == "SHA256:" {
+			inSHA256 = true
+			continue
+		}
+		if inSHA256 && line != "" && line[0] != ' ' {
+			inSHA256 = false
+		}
+		if !inSHA256 {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[0] == digest && fields[1] == strconv.FormatUint(size, 10) && fields[2] == path {
+			matches++
+		}
+	}
+	return matches == 1
 }
 
 func dearmorPGP(raw []byte) []byte {
@@ -3223,6 +3366,25 @@ func parsePGPPublicKey(body []byte) (pgpPublicKey, error) {
 			return pgpPublicKey{}, err
 		}
 		key.dsa = &dsa.PublicKey{Parameters: dsa.Parameters{P: p, Q: q, G: g}, Y: y}
+	case 22:
+		if offset >= len(body) {
+			return pgpPublicKey{}, errors.New("OpenPGP Ed25519 OID absent")
+		}
+		oidLength := int(body[offset])
+		offset++
+		if oidLength != 9 || offset+oidLength > len(body) || hex.EncodeToString(body[offset:offset+oidLength]) != "2b06010401da470f01" {
+			return pgpPublicKey{}, errors.New("OpenPGP Ed25519 curve invalid")
+		}
+		offset += oidLength
+		point, end, err := readMPI(body, offset)
+		if err != nil || end != len(body) {
+			return pgpPublicKey{}, errors.New("OpenPGP Ed25519 point invalid")
+		}
+		pointBytes := point.Bytes()
+		if len(pointBytes) != 33 || pointBytes[0] != 0x40 {
+			return pgpPublicKey{}, errors.New("OpenPGP Ed25519 point encoding invalid")
+		}
+		key.ed25519 = append(ed25519.PublicKey(nil), pointBytes[1:]...)
 	default:
 		return pgpPublicKey{}, errors.New("OpenPGP key algorithm unsupported")
 	}
@@ -3276,6 +3438,19 @@ func parsePGPSignature(body []byte) (pgpSignature, error) {
 			return pgpSignature{}, errors.New("OpenPGP DSA signature trailing bytes")
 		}
 		result.dsaR, result.dsaS = r, s
+	case 22:
+		r, next, err := readMPI(body, offset)
+		if err != nil {
+			return pgpSignature{}, err
+		}
+		s, end, err := readMPI(body, next)
+		if err != nil || end != len(body) {
+			return pgpSignature{}, errors.New("OpenPGP Ed25519 signature invalid")
+		}
+		if r.BitLen() > 256 || s.BitLen() > 256 {
+			return pgpSignature{}, errors.New("OpenPGP Ed25519 signature scalar oversized")
+		}
+		result.edR, result.edS = r.FillBytes(make([]byte, 32)), s.FillBytes(make([]byte, 32))
 	default:
 		return pgpSignature{}, errors.New("OpenPGP signature algorithm unsupported")
 	}
