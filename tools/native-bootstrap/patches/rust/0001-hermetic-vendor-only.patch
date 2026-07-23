@@ -1,0 +1,55 @@
+diff --git a/src/bootstrap/bootstrap.py b/src/bootstrap/bootstrap.py
+index e7e06b05f24..f105fd559c1 100644
+--- a/src/bootstrap/bootstrap.py
++++ b/src/bootstrap/bootstrap.py
+@@ -13,6 +13,39 @@ import tempfile
+ from time import time
+ from multiprocessing import Pool, cpu_count
+-
++
++
++def tetra_require_hermetic_vendor_only(build):
++    """Fail closed for the descriptor-bound Tetra native bootstrap."""
++    if os.environ.get("TETRA_NATIVE_BOOTSTRAP") != "1":
++        return
++    forbidden = (
++        "RUSTUP_DIST_SERVER",
++        "RUSTUP_UPDATE_ROOT",
++        "CARGO_REGISTRIES_CRATES_IO_INDEX",
++        "CARGO_NET_GIT_FETCH_WITH_CLI",
++        "http_proxy",
++        "https_proxy",
++        "HTTP_PROXY",
++        "HTTPS_PROXY",
++    )
++    present = [name for name in forbidden if os.environ.get(name)]
++    if present:
++        raise RuntimeError("Tetra hermetic bootstrap rejects acquisition variables: {}".format(",".join(present)))
++    if not build.use_vendored_sources or not build.use_locked_deps:
++        raise RuntimeError("Tetra hermetic bootstrap requires build.vendor=true and build.locked-deps=true")
++    if os.environ.get("CARGO_NET_OFFLINE") != "true" or os.environ.get("CARGO_HOME") != "/nonexistent":
++        raise RuntimeError("Tetra hermetic bootstrap requires offline Cargo with an empty home")
++    if build.get_toml("download-ci-llvm", "llvm") not in (None, "false"):
++        raise RuntimeError("Tetra hermetic bootstrap rejects downloaded LLVM")
++    if build.get_toml("download-rustc", "rust") not in (None, "false"):
++        raise RuntimeError("Tetra hermetic bootstrap rejects downloaded rustc")
++    vendor_fd = os.environ.get("TETRA_VENDOR_FD")
++    if vendor_fd is None or not vendor_fd.isdigit() or not os.path.isdir("/proc/self/fd/" + vendor_fd):
++        raise RuntimeError("Tetra hermetic bootstrap requires the sealed vendored closure fd")
++    vendor_path = os.path.join(build.rust_root, "vendor")
++    if not os.path.isdir(vendor_path) or not os.path.samefile(vendor_path, "/proc/self/fd/" + vendor_fd):
++        raise RuntimeError("Tetra hermetic bootstrap vendor path is not the descriptor-bound closure")
++
+ try:
+     import lzma
+ except ImportError:
+@@ -1364,6 +1397,7 @@ def main():
+-
++
+     # Configure initial bootstrap
+     build = RustBuild(config_toml, args)
++    tetra_require_hermetic_vendor_only(build)
+     build.check_vendored_status()
+-
++
+     if not os.path.exists(build.build_dir):

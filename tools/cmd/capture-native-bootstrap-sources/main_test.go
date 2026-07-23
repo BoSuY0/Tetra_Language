@@ -181,6 +181,23 @@ func TestParseRecipeVerifiesCompleteV11IdentityAndAcquisitionPlan(t *testing.T) 
 	}
 }
 
+func TestParseCurrentNativeV14StaticRecipe(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v3.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 1 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("static recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.sources[29].sourceID != "SL-RUST-1_97_1" {
+		t.Fatalf("terminal Rust source row = %q", recipe.sources[29].sourceID)
+	}
+}
+
 func TestParseRecipeRejectsMixedV11LiteralSourceRowUnionArms(t *testing.T) {
 	tests := map[string]func(map[string]any){
 		"selected row": func(row map[string]any) {

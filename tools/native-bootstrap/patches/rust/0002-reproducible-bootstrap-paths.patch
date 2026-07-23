@@ -1,0 +1,53 @@
+diff --git a/src/bootstrap/bootstrap.py b/src/bootstrap/bootstrap.py
+index f105fd559c1..b52902ed222 100644
+--- a/src/bootstrap/bootstrap.py
++++ b/src/bootstrap/bootstrap.py
+@@ -44,8 +44,38 @@ def tetra_require_hermetic_vendor_only(build):
+     vendor_fd = os.environ.get("TETRA_VENDOR_FD")
+     if vendor_fd is None or not vendor_fd.isdigit() or not os.path.isdir("/proc/self/fd/" + vendor_fd):
+         raise RuntimeError("Tetra hermetic bootstrap requires the sealed vendored closure fd")
+     vendor_path = os.path.join(build.rust_root, "vendor")
+     if not os.path.isdir(vendor_path) or not os.path.samefile(vendor_path, "/proc/self/fd/" + vendor_fd):
+         raise RuntimeError("Tetra hermetic bootstrap vendor path is not the descriptor-bound closure")
+-
++
++
++def tetra_require_reproducible_environment(build):
++    """Bind every host-sensitive input used by the Tetra build."""
++    if os.environ.get("TETRA_NATIVE_BOOTSTRAP") != "1":
++        return
++    required = {
++        "LC_ALL": "C",
++        "LANG": "C",
++        "TZ": "UTC",
++        "PYTHONHASHSEED": "0",
++        "SOURCE_DATE_EPOCH": "1783990773",
++        "ZERO_AR_DATE": "1",
++        "ARFLAGS": "crD",
++        "RANLIBFLAGS": "-D",
++        "TETRA_SORTED_OBJECTS": "1",
++        "TETRA_HOSTNAME": "tetra-bootstrap",
++        "TETRA_RANDOM_SEED": "tetra-rust-1.97.1",
++    }
++    mismatched = [name for name, value in required.items() if os.environ.get(name) != value]
++    if mismatched:
++        raise RuntimeError("Tetra reproducible environment mismatch: {}".format(",".join(mismatched)))
++    if str(build.jobs) != "1":
++        raise RuntimeError("Tetra reproducible bootstrap requires jobs=1")
++    if build.get_toml("remap-debuginfo", "rust") != "true":
++        raise RuntimeError("Tetra reproducible bootstrap requires rust.remap-debuginfo=true")
++    if os.environ.get("TETRA_SOURCE_PREFIX") != "/tetra/source":
++        raise RuntimeError("Tetra source path remap is absent")
++    if os.environ.get("TETRA_BUILD_PREFIX") != "/tetra/build":
++        raise RuntimeError("Tetra build path remap is absent")
++
+ try:
+@@ -1398,6 +1428,7 @@ def main():
+     # Configure initial bootstrap
+     build = RustBuild(config_toml, args)
+     tetra_require_hermetic_vendor_only(build)
++    tetra_require_reproducible_environment(build)
+     build.check_vendored_status()
+-
++
+     if not os.path.exists(build.build_dir):
