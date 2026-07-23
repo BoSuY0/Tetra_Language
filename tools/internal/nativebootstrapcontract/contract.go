@@ -43,6 +43,17 @@ type Document struct {
 	Canonical []byte
 	Value     map[string]any
 	ObjectID  string
+	Schema    string
+}
+
+func ValidateAnyDocument(raw []byte, maxBytes int) (Document, error) {
+	var header struct {
+		Schema string `json:"schema"`
+	}
+	if err := json.Unmarshal(raw, &header); err != nil || header.Schema == "" {
+		return Document{}, errors.New("document schema is absent")
+	}
+	return ValidateDocument(raw, header.Schema, maxBytes)
 }
 
 func ValidateDocument(raw []byte, expectedSchema string, maxBytes int) (Document, error) {
@@ -86,7 +97,7 @@ func ValidateDocument(raw []byte, expectedSchema string, maxBytes int) (Document
 	if !ok || !IsSHA256(id) {
 		return Document{}, errors.New("document object ID is absent")
 	}
-	return Document{Raw: append([]byte(nil), raw...), Canonical: canonical, Value: value, ObjectID: id}, nil
+	return Document{Raw: append([]byte(nil), raw...), Canonical: canonical, Value: value, ObjectID: id, Schema: schema}, nil
 }
 
 func validateIdentityTree(value any, path string) error {

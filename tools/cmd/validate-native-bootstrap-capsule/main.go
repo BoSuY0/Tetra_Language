@@ -201,7 +201,10 @@ func validatePhaseRoot(fd int, matrix map[string]any) error {
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		if !entry.IsDir() {
-			return errors.New("phase-P root contains a non-directory entry")
+			if entry.Name() == "capsule.v2.json" && entry.Type().IsRegular() {
+				continue
+			}
+			return errors.New("phase-P root contains an unexpected non-directory entry")
 		}
 		names = append(names, entry.Name())
 	}
