@@ -15,6 +15,26 @@ import (
 	"testing"
 )
 
+func TestValidateRecipeAcceptsActiveV16Topology(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0",
+		"native-bootstrap-recipe.v4.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, _, authority, err := validateRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !authority.active || authority.decisionID != activeDecisionID {
+		t.Fatalf("authority = %#v", authority)
+	}
+	if integerValue(recipe, "command_row_count") != 33 {
+		t.Fatal("active executable topology cardinality differs")
+	}
+}
+
 func fixtureCanonical(t *testing.T, value any) []byte {
 	t.Helper()
 	raw, err := json.Marshal(value)

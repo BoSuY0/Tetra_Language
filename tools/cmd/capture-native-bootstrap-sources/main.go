@@ -50,14 +50,19 @@ import (
 	"github.com/transparency-dev/merkle/rfc6962"
 	"github.com/xi2/xz"
 	"golang.org/x/mod/sumdb/note"
+	contract "tetra_language/tools/internal/nativebootstrapcontract"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
 
 const (
-	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V14"
-	commandRegistryID  = "98e9b73ffa16db58eeebad79f22abbda8bc1f17641d3b31f12b4475e3da35439"
-	commandRowID       = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
-	recipeSchema       = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json"
+	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V16"
+	commandRegistryID  = contract.CommandSourceRegistryV3ID
+	commandRowID       = "2e2ee7a8176e24709d1ee0c7e4d222c9d2f1189dca04bec61a571b8181f583ed"
+	recipeSchema       = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v4.schema.json"
+	legacyDecisionID   = "TD-010F-A8-PRODUCT-CAPSULE-V14"
+	legacyRegistryID   = "98e9b73ffa16db58eeebad79f22abbda8bc1f17641d3b31f12b4475e3da35439"
+	legacyCommandRowID = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
+	legacyRecipeSchema = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json"
 	recipeByteLimit    = 256 << 20
 	trustByteLimit     = 16 << 20
 	aggregateByteLimit = uint64(68719476736)
@@ -89,6 +94,8 @@ type recipeModel struct {
 	value      map[string]any
 	canonical  []byte
 	recipeID   string
+	decisionID string
+	commandRow string
 	generation uint64
 	registry   map[string]any
 	plan       map[string]any
@@ -225,7 +232,7 @@ func run(args []string) error {
 	if err != nil {
 		return emitFailure(o, raw, caBundle, nil, classifiedError{"SOURCE_ATTESTATION_INVALID", err})
 	}
-	recipe, err := parseRecipe(raw)
+	recipe, err := parseActiveRecipe(raw)
 	if err != nil {
 		return emitFailure(o, raw, caBundle, keyring, err)
 	}
@@ -291,6 +298,25 @@ func parseOptions(args []string) (options, error) {
 	return o, nil
 }
 
+type recipeAuthority struct {
+	decisionID, registryID, commandRowID string
+	registryDomain, recipeDomain         string
+	planDecisionID                       string
+	planGeneration                       uint64
+	executableTopology                   bool
+}
+
+func parseActiveRecipe(raw []byte) (recipeModel, error) {
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		return recipeModel{}, err
+	}
+	if recipe.decisionID != decisionID {
+		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: active recipe successor required")
+	}
+	return recipe, nil
+}
+
 func parseRecipe(raw []byte) (recipeModel, error) {
 	canonicalRaw, err := canonicalJSON(raw, recipeByteLimit)
 	if err != nil {
@@ -306,7 +332,29 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 	if err := exactKeys(root, strings.Fields("schema decision_id generation command_registry acquisition_plan patch_set deterministic_environment phase_c phase_p rust_chain go_chain command_row_count command_rows test_row_count test_rows lane_row_count lane_rows limits nonclaims recipe_id")); err != nil {
 		return recipeModel{}, fmt.Errorf("NATIVE_SCHEMA_MISMATCH: %w", err)
 	}
-	if stringValue(root, "schema") != recipeSchema || stringValue(root, "decision_id") != decisionID {
+	var authority recipeAuthority
+	switch stringValue(root, "schema") {
+	case recipeSchema:
+		authority = recipeAuthority{
+			decisionID: decisionID, registryID: commandRegistryID,
+			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v3",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v4",
+			planDecisionID: legacyDecisionID, planGeneration: 1,
+			executableTopology: true,
+		}
+	case legacyRecipeSchema:
+		authority = recipeAuthority{
+			decisionID: legacyDecisionID, registryID: legacyRegistryID,
+			commandRowID:   legacyCommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v1",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v3",
+			planDecisionID: legacyDecisionID, planGeneration: 1,
+		}
+	default:
+		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: recipe schema mismatch")
+	}
+	if stringValue(root, "decision_id") != authority.decisionID {
 		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: recipe authority mismatch")
 	}
 	generation, ok := uintValue(root, "generation", 1, 9007199254740991)
@@ -314,10 +362,10 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: generation invalid")
 	}
 	registry, ok := mapValue(root, "command_registry")
-	if !ok || stringValue(registry, "decision_id") != decisionID ||
-		stringValue(registry, "registry_id") != commandRegistryID ||
-		objectID("tetra.release.native-command-source-registry.v1", registry, "registry_id") != commandRegistryID {
-		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: active V12 registry identity")
+	if !ok || stringValue(registry, "decision_id") != authority.decisionID ||
+		stringValue(registry, "registry_id") != authority.registryID ||
+		objectID(authority.registryDomain, registry, "registry_id") != authority.registryID {
+		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: active registry identity")
 	}
 	registryRows, ok := arrayValue(registry, "rows")
 	rowCount, countOK := uintValue(registry, "row_count", 15, 15)
@@ -325,14 +373,16 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: row closure")
 	}
 	row2, ok := registryRows[2].(map[string]any)
-	if !ok || stringValue(row2, "row_id") != commandRowID || stringValue(row2, "executable_id") != "capture-native-bootstrap-sources" {
+	if !ok || stringValue(row2, "row_id") != authority.commandRowID || stringValue(row2, "executable_id") != "capture-native-bootstrap-sources" {
 		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: row 2 authority")
 	}
 	plan, ok := mapValue(root, "acquisition_plan")
 	if !ok {
 		return recipeModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: acquisition plan absent")
 	}
-	rawSources, rules, err := validateAcquisitionPlan(plan, generation)
+	rawSources, rules, err := validateAcquisitionPlan(
+		plan, authority.planDecisionID, authority.planGeneration,
+	)
 	if err != nil {
 		return recipeModel{}, err
 	}
@@ -368,20 +418,27 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 			return recipeModel{}, fmt.Errorf("NATIVE_SCHEMA_MISMATCH: %s cardinality", rowsKey)
 		}
 	}
-	if err := validateRecipeStaticClosure(root); err != nil {
+	if err := validateRecipeStaticClosure(root, authority, sources, rules); err != nil {
 		return recipeModel{}, fmt.Errorf("NATIVE_SCHEMA_MISMATCH: %w", err)
 	}
 	recipeID := stringValue(root, "recipe_id")
-	if !isSHA256(recipeID) || objectID("tetra.release.native-bootstrap-recipe.v3", root, "recipe_id") != recipeID {
+	if !isSHA256(recipeID) || objectID(authority.recipeDomain, root, "recipe_id") != recipeID {
 		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: recipe identity")
 	}
-	return recipeModel{value: root, canonical: canonicalRaw, recipeID: recipeID, generation: generation, registry: registry, plan: plan, rules: rules, sources: sources}, nil
+	return recipeModel{
+		value: root, canonical: canonicalRaw, recipeID: recipeID,
+		decisionID: authority.decisionID, commandRow: authority.commandRowID,
+		generation: generation, registry: registry, plan: plan,
+		rules: rules, sources: sources,
+	}, nil
 }
 
-func validateAcquisitionPlan(plan map[string]any, generation uint64) ([]any, []map[string]any, error) {
+func validateAcquisitionPlan(
+	plan map[string]any, expectedDecision string, generation uint64,
+) ([]any, []map[string]any, error) {
 	if exactKeys(plan, strings.Fields("schema decision_id generation literal_row_count literal_rows ordered_literal_rows_sha256 derivation_rule_count derivation_rules ordered_derivation_rules_sha256 limits nonclaims plan_id")) != nil ||
 		stringValue(plan, "schema") != "https://tetra-lang.org/schemas/release/native-bootstrap-acquisition-plan.v1.schema.json" ||
-		stringValue(plan, "decision_id") != decisionID {
+		stringValue(plan, "decision_id") != expectedDecision {
 		return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: acquisition plan authority")
 	}
 	planGeneration, generationOK := uintValue(plan, "generation", generation, generation)
@@ -550,7 +607,10 @@ func validateTerminalRustSource(sources []sourceModel) error {
 	return nil
 }
 
-func validateRecipeStaticClosure(root map[string]any) error {
+func validateRecipeStaticClosure(
+	root map[string]any, authority recipeAuthority,
+	sources []sourceModel, rules []map[string]any,
+) error {
 	for _, key := range []string{"phase_c", "phase_p", "go_chain"} {
 		values, ok := arrayValue(root, key)
 		if !ok || len(values) > 65535 || !validStringValues(values) {
@@ -570,18 +630,26 @@ func validateRecipeStaticClosure(root map[string]any) error {
 	if err := validatePatchSet(patchSet); err != nil {
 		return err
 	}
-	commandRows, _ := arrayValue(root, "command_rows")
-	for index, raw := range commandRows {
-		row, ok := raw.(map[string]any)
-		if !ok || validateRecipeCommandRow(row, index) != nil {
-			return errors.New("recipe command row invalid")
+	if authority.executableTopology {
+		if err := contract.ValidateExecutableRecipeV4(
+			root, projectedSourceLock(sources, rules),
+		); err != nil {
+			return fmt.Errorf("executable recipe closure: %w", err)
 		}
-	}
-	testRows, _ := arrayValue(root, "test_rows")
-	for index, raw := range testRows {
-		row, ok := raw.(map[string]any)
-		if !ok || validateRecipeTestRow(row, index) != nil {
-			return errors.New("recipe test row invalid")
+	} else {
+		commandRows, _ := arrayValue(root, "command_rows")
+		for index, raw := range commandRows {
+			row, ok := raw.(map[string]any)
+			if !ok || validateRecipeCommandRow(row, index) != nil {
+				return errors.New("recipe command row invalid")
+			}
+		}
+		testRows, _ := arrayValue(root, "test_rows")
+		for index, raw := range testRows {
+			row, ok := raw.(map[string]any)
+			if !ok || validateRecipeTestRow(row, index) != nil {
+				return errors.New("recipe test row invalid")
+			}
 		}
 	}
 	laneRows, _ := arrayValue(root, "lane_rows")
@@ -592,6 +660,44 @@ func validateRecipeStaticClosure(root map[string]any) error {
 		}
 	}
 	return nil
+}
+
+func projectedSourceLock(
+	sources []sourceModel, rules []map[string]any,
+) map[string]any {
+	rows := make([]any, 0, len(sources)+len(rules))
+	seen := make(map[string]struct{}, len(sources)+len(rules))
+	for _, source := range sources {
+		rows = append(rows, map[string]any{
+			"source_id": source.sourceID,
+			"sha256":    source.expectedSHA256,
+		})
+		seen[source.sourceID] = struct{}{}
+	}
+	for _, rule := range rules {
+		parameters, _ := arrayValue(rule, "parameters")
+		values := make(map[string]string, len(parameters))
+		for _, raw := range parameters {
+			value, _ := raw.(string)
+			parts := strings.SplitN(value, "=", 2)
+			if len(parts) == 2 {
+				values[parts[0]] = parts[1]
+			}
+		}
+		sourceID, digest := values["output_source_id"], values["output_sha256"]
+		if sourceID == "" || digest == "" {
+			continue
+		}
+		if _, duplicate := seen[sourceID]; duplicate {
+			continue
+		}
+		rows = append(rows, map[string]any{
+			"source_id": sourceID,
+			"sha256":    digest,
+		})
+		seen[sourceID] = struct{}{}
+	}
+	return map[string]any{"rows": rows}
 }
 
 func validateRecipeCommandRow(value map[string]any, index int) error {
@@ -4255,7 +4361,7 @@ func buildSuccessArtifacts(recipe recipeModel, site string, captured []capturedO
 	}
 	sourceDigestSet := map[string]any{
 		"schema":      "https://tetra-lang.org/schemas/release/source-digest-set.v1.schema.json",
-		"decision_id": decisionID, "rust_signature": rustSignature,
+		"decision_id": recipe.decisionID, "rust_signature": rustSignature,
 		"row_count": len(digestRows), "rows": digestRows,
 		"ordered_rows_sha256": orderedDigest("tetra.release.source-digest-set.v1.ordered-rows", digestRows),
 	}
@@ -4263,7 +4369,7 @@ func buildSuccessArtifacts(recipe recipeModel, site string, captured []capturedO
 	historicalRows := []any{}
 	candidateLock := map[string]any{
 		"schema":         "https://tetra-lang.org/schemas/release/native-bootstrap-source-lock.v2.schema.json",
-		"schema_version": 2, "decision_id": decisionID, "generation": recipe.generation,
+		"schema_version": 2, "decision_id": recipe.decisionID, "generation": recipe.generation,
 		"row_count": len(candidateRows), "rows": candidateRows,
 		"ordered_rows_sha256":  orderedDigest("tetra.release.native-bootstrap-source-lock.v2.ordered-rows", candidateRows),
 		"historical_row_count": 0, "historical_rows": historicalRows,
@@ -4273,7 +4379,7 @@ func buildSuccessArtifacts(recipe recipeModel, site string, captured []capturedO
 	candidateLock["lock_id"] = objectID("tetra.release.native-bootstrap-source-lock.v2", candidateLock, "lock_id")
 	receipt := map[string]any{
 		"schema":      "https://tetra-lang.org/schemas/release/capture-receipt.v2.schema.json",
-		"decision_id": decisionID, "site": site, "generation": recipe.generation,
+		"decision_id": recipe.decisionID, "site": site, "generation": recipe.generation,
 		"recipe": recipe.value, "command_registry": recipe.registry,
 		"source_row_count": len(captureRows), "source_rows": captureRows,
 		"transport_row_count": len(observationValues), "transport_rows": observationValues,

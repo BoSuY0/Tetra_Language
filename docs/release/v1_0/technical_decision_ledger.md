@@ -6626,3 +6626,28 @@ Status: `DECIDED`.
 - Nonclaims: this decision does not fabricate source capture, G0 executable,
   host-pair, architecture/production review, accepted product, public release,
   signing, legal, benchmark or performance evidence.
+
+## TD-034 — Native Toolchain V16 executable-recipe interface
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v16.md`
+- Parent: `TD-033 — Native Toolchain V15 descriptor-rooted P339 publication closure`
+- Counterexample: immutable recipe V3 has zero command/test rows and cannot
+  derive the nonempty frozen compiler graph; guessed future compiler digests,
+  recursive controller execution, ambient host tools and universal wrappers
+  are not valid repairs.
+- Decision: preserve V15 publication and V14 source identities while adding
+  recipe V4 with exactly 33 acyclic typed command rows and five lane tests.
+  References admit only current G0 command rows, source-lock members and prior
+  outputs; source and command identities are revalidated before runtime use.
+- Consumer migration: command registry V3 advances only row 2 source capture
+  and row 14 independent capture verification to recipe V4. Rows 1 and 11
+  retain the concrete V2 recipe contract until external source/CAS/G0 bindings
+  permit descriptor-rooted materialization.
+- Invalidation: active Native authority, recipe/registry schemas and instances,
+  capture producer/verifier bytes, Product Orchestration generation,
+  Architecture Freeze pointer and downstream authority roots advance to V16.
+- Nonclaims: no source capture, source lock, source CAS, G0 executable,
+  concrete runtime recipe, compiler build, host qualification, equality,
+  review, publication, release, credential, signature or legal evidence is
+  inferred.

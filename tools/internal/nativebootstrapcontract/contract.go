@@ -33,7 +33,7 @@ var identityRegistryBytes []byte
 var identityRegistry map[string]identityRule
 
 func init() {
-	if err := json.Unmarshal(identityRegistryBytes, &identityRegistry); err != nil || len(identityRegistry) != 111 {
+	if err := json.Unmarshal(identityRegistryBytes, &identityRegistry); err != nil || len(identityRegistry) != 118 {
 		panic("native bootstrap identity registry is invalid")
 	}
 }
@@ -168,11 +168,14 @@ func cloneMap(value map[string]any) map[string]any {
 }
 
 func Canonical(value any) []byte {
-	raw, err := json.Marshal(value)
+	var output bytes.Buffer
+	encoder := json.NewEncoder(&output)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(value)
 	if err != nil {
 		panic(err)
 	}
-	return raw
+	return bytes.TrimSuffix(output.Bytes(), []byte{'\n'})
 }
 
 func ObjectID(domain string, body map[string]any) string {

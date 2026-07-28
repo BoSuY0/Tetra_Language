@@ -93,7 +93,7 @@ func run(args []string) error {
 	if err != nil {
 		return fail(value, outputs, "NATIVE_SCHEMA_MISMATCH", err)
 	}
-	verified, err := nativebootstrapverify.Verify(nativebootstrapverify.Inputs{
+	verified, err := nativebootstrapverify.VerifyActive(nativebootstrapverify.Inputs{
 		IntelReceipt: intel, AMDReceipt: amd, Recipe: recipe,
 		IntelCASFD: value.intelCASRootFD, AMDCASFD: value.amdCASRootFD,
 	})
@@ -219,7 +219,7 @@ func fail(value options, outputs []int, class string, cause error) error {
 	}
 	receipt := map[string]any{
 		"schema":      "tetra.release.native-bootstrap-capture-verification-failure.v1",
-		"decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V14", "result": "FAIL",
+		"decision_id": "TD-010F-A8-PRODUCT-CAPSULE-V16", "result": "FAIL",
 		"failure_class": class, "diagnostic_sha256": digestString(message),
 		"publication_state": "NO_PUBLICATION",
 	}

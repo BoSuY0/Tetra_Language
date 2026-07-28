@@ -198,6 +198,23 @@ func TestParseCurrentNativeV14StaticRecipe(t *testing.T) {
 	}
 }
 
+func TestParseActiveCurrentNativeV16Recipe(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v4.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseActiveRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 2 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V16" {
+		t.Fatalf("active recipe decision = %q", recipe.decisionID)
+	}
+}
+
 func TestParseRecipeRejectsMixedV11LiteralSourceRowUnionArms(t *testing.T) {
 	tests := map[string]func(map[string]any){
 		"selected row": func(row map[string]any) {
@@ -961,7 +978,7 @@ func minimalRecipe(t *testing.T) map[string]any {
 	}
 	plan := map[string]any{
 		"schema":      "https://tetra-lang.org/schemas/release/native-bootstrap-acquisition-plan.v1.schema.json",
-		"decision_id": decisionID, "generation": json.Number("1"), "literal_row_count": json.Number("1"),
+		"decision_id": legacyDecisionID, "generation": json.Number("1"), "literal_row_count": json.Number("1"),
 		"literal_rows":                []any{row},
 		"ordered_literal_rows_sha256": orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-literal-rows", []any{row}),
 		"derivation_rule_count":       json.Number("3"), "derivation_rules": rules,
@@ -970,7 +987,7 @@ func minimalRecipe(t *testing.T) map[string]any {
 	}
 	plan["plan_id"] = objectID("tetra.release.native-bootstrap-acquisition-plan.v1", plan, "plan_id")
 	recipe := map[string]any{
-		"schema": recipeSchema, "decision_id": decisionID, "generation": json.Number("1"),
+		"schema": legacyRecipeSchema, "decision_id": legacyDecisionID, "generation": json.Number("1"),
 		"command_registry": registry, "acquisition_plan": plan, "patch_set": minimalPatchSet(),
 		"deterministic_environment": "V1", "phase_c": []any{}, "phase_p": []any{},
 		"rust_chain": "V1", "go_chain": []any{}, "command_row_count": json.Number("0"), "command_rows": []any{},

@@ -17,11 +17,13 @@ import (
 	"strings"
 	"syscall"
 
+	contract "tetra_language/tools/internal/nativebootstrapcontract"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
 
 const (
 	decisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V14"
+	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V16"
 	maxContractBytes = 256 << 20
 )
 
@@ -55,19 +57,43 @@ type receiptModel struct {
 	responseID   string
 }
 
+type recipeAuthority struct {
+	decisionID, planDecisionID                  string
+	recipeDomain, registryDomain, verifierRowID string
+	executableTopology, active                  bool
+}
+
 func Verify(inputs Inputs) (Outputs, error) {
+	return verify(inputs, false)
+}
+
+func VerifyActive(inputs Inputs) (Outputs, error) {
+	return verify(inputs, true)
+}
+
+func verify(inputs Inputs, requireActive bool) (Outputs, error) {
 	if inputs.IntelCASFD < 0 || inputs.AMDCASFD < 0 {
 		return Outputs{}, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS descriptor absent"))
 	}
-	recipe, recipeRaw, err := validateRecipe(inputs.Recipe)
+	recipe, recipeRaw, authority, err := validateRecipe(inputs.Recipe)
 	if err != nil {
 		return Outputs{}, err
 	}
-	intel, err := validateReceipt(inputs.IntelReceipt, "HOST_I", recipe, recipeRaw)
+	if requireActive && !authority.active {
+		return Outputs{}, classified(
+			"NATIVE_SCHEMA_MISMATCH",
+			errors.New("active V16 recipe successor required"),
+		)
+	}
+	intel, err := validateReceipt(
+		inputs.IntelReceipt, "HOST_I", recipe, recipeRaw, authority,
+	)
 	if err != nil {
 		return Outputs{}, err
 	}
-	amd, err := validateReceipt(inputs.AMDReceipt, "HOST_A", recipe, recipeRaw)
+	amd, err := validateReceipt(
+		inputs.AMDReceipt, "HOST_A", recipe, recipeRaw, authority,
+	)
 	if err != nil {
 		return Outputs{}, err
 	}
@@ -97,7 +123,7 @@ func Verify(inputs Inputs) (Outputs, error) {
 		return Outputs{}, err
 	}
 	matrix := buildAuthenticationMatrix(rows)
-	trustedRoot, err := buildTrustedRoot(rows)
+	trustedRoot, err := buildTrustedRoot(rows, authority.decisionID)
 	if err != nil {
 		return Outputs{}, err
 	}
@@ -106,7 +132,7 @@ func Verify(inputs Inputs) (Outputs, error) {
 	rootRaw := mustCanonical(trustedRoot)
 	receipt := map[string]any{
 		"schema":                       "tetra.release.native-bootstrap-capture-verification-receipt.v1",
-		"decision_id":                  decisionID,
+		"decision_id":                  authority.decisionID,
 		"result":                       "PASS",
 		"intel_receipt_id":             intel.receiptID,
 		"amd_receipt_id":               amd.receiptID,
@@ -125,49 +151,82 @@ func Verify(inputs Inputs) (Outputs, error) {
 	}, nil
 }
 
-func validateRecipe(raw []byte) (map[string]any, []byte, error) {
+func validateRecipe(
+	raw []byte,
+) (map[string]any, []byte, recipeAuthority, error) {
 	value, canonicalRaw, err := decodeCanonicalObject(raw)
 	if err != nil {
-		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", err)
+		return nil, nil, recipeAuthority{}, classified("NATIVE_SCHEMA_MISMATCH", err)
 	}
 	if err := requireKeys(value, strings.Fields("schema decision_id generation command_registry acquisition_plan patch_set deterministic_environment phase_c phase_p rust_chain go_chain command_row_count command_rows test_row_count test_rows lane_row_count lane_rows limits nonclaims recipe_id")); err != nil {
-		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", err)
+		return nil, nil, recipeAuthority{}, classified("NATIVE_SCHEMA_MISMATCH", err)
 	}
-	if stringValue(value, "schema") != "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json" ||
-		stringValue(value, "decision_id") != decisionID ||
-		objectID("tetra.release.native-bootstrap-recipe.v3", value, "recipe_id") != stringValue(value, "recipe_id") {
-		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", errors.New("recipe identity mismatch"))
+	var authority recipeAuthority
+	switch stringValue(value, "schema") {
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v4.schema.json":
+		authority = recipeAuthority{
+			decisionID: activeDecisionID, planDecisionID: decisionID,
+			recipeDomain:       "tetra.release.native-bootstrap-recipe.v4",
+			registryDomain:     "tetra.release.native-command-source-registry.v3",
+			verifierRowID:      "c2fe88fb9519372493eab7679b8c58e35a421ba8d16da2450ca7e3d149ca6de7",
+			executableTopology: true, active: true,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json":
+		authority = recipeAuthority{
+			decisionID: decisionID, planDecisionID: decisionID,
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v3",
+			registryDomain: "tetra.release.native-command-source-registry.v1",
+		}
+	default:
+		return nil, nil, recipeAuthority{}, classified(
+			"NATIVE_SCHEMA_MISMATCH", errors.New("recipe schema mismatch"),
+		)
+	}
+	if stringValue(value, "decision_id") != authority.decisionID ||
+		objectID(authority.recipeDomain, value, "recipe_id") != stringValue(value, "recipe_id") {
+		return nil, nil, recipeAuthority{}, classified("NATIVE_SCHEMA_MISMATCH", errors.New("recipe identity mismatch"))
 	}
 	registry, ok := mapValue(value, "command_registry")
-	if !ok || stringValue(registry, "decision_id") != decisionID ||
-		objectID("tetra.release.native-command-source-registry.v1", registry, "registry_id") != stringValue(registry, "registry_id") {
-		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", errors.New("command registry identity mismatch"))
+	if !ok || stringValue(registry, "decision_id") != authority.decisionID ||
+		objectID(authority.registryDomain, registry, "registry_id") != stringValue(registry, "registry_id") {
+		return nil, nil, recipeAuthority{}, classified("NATIVE_SCHEMA_MISMATCH", errors.New("command registry identity mismatch"))
 	}
 	registryRows, ok := arrayValue(registry, "rows")
 	if !ok || integerValue(registry, "row_count") != 15 || len(registryRows) != 15 {
-		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", errors.New("command registry row closure mismatch"))
+		return nil, nil, recipeAuthority{}, classified("NATIVE_SCHEMA_MISMATCH", errors.New("command registry row closure mismatch"))
 	}
 	verifierRow, ok := registryRows[14].(map[string]any)
 	if !ok || integerValue(verifierRow, "ordinal") != 14 || stringValue(verifierRow, "executable_id") != "verify-native-bootstrap-capture" ||
-		objectID("tetra.release.native-command-source-row.v1", verifierRow, "row_id") != stringValue(verifierRow, "row_id") {
-		return nil, nil, classified("NATIVE_SCHEMA_MISMATCH", errors.New("pair verifier registry row mismatch"))
+		objectID("tetra.release.native-command-source-row.v1", verifierRow, "row_id") != stringValue(verifierRow, "row_id") ||
+		(authority.verifierRowID != "" && stringValue(verifierRow, "row_id") != authority.verifierRowID) {
+		return nil, nil, recipeAuthority{}, classified("NATIVE_SCHEMA_MISMATCH", errors.New("pair verifier registry row mismatch"))
 	}
 	plan, ok := mapValue(value, "acquisition_plan")
 	if !ok {
-		return nil, nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("acquisition plan absent"))
+		return nil, nil, recipeAuthority{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("acquisition plan absent"))
 	}
-	if err := validatePlan(plan); err != nil {
-		return nil, nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", fmt.Errorf("acquisition plan invalid: %w", err))
+	if err := validatePlan(plan, authority.planDecisionID); err != nil {
+		return nil, nil, recipeAuthority{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", fmt.Errorf("acquisition plan invalid: %w", err))
 	}
-	return value, canonicalRaw, nil
+	if authority.executableTopology {
+		if err := contract.ValidateExecutableRecipeV4(
+			value, projectedSourceLock(plan),
+		); err != nil {
+			return nil, nil, recipeAuthority{}, classified(
+				"NATIVE_SCHEMA_MISMATCH",
+				fmt.Errorf("executable recipe closure: %w", err),
+			)
+		}
+	}
+	return value, canonicalRaw, authority, nil
 }
 
-func validatePlan(plan map[string]any) error {
+func validatePlan(plan map[string]any, expectedDecision string) error {
 	if err := requireKeys(plan, strings.Fields("schema decision_id generation literal_row_count literal_rows ordered_literal_rows_sha256 derivation_rule_count derivation_rules ordered_derivation_rules_sha256 limits nonclaims plan_id")); err != nil {
 		return err
 	}
 	if stringValue(plan, "schema") != "https://tetra-lang.org/schemas/release/native-bootstrap-acquisition-plan.v1.schema.json" ||
-		stringValue(plan, "decision_id") != decisionID ||
+		stringValue(plan, "decision_id") != expectedDecision ||
 		objectID("tetra.release.native-bootstrap-acquisition-plan.v1", plan, "plan_id") != stringValue(plan, "plan_id") {
 		return errors.New("plan identity mismatch")
 	}
@@ -200,6 +259,47 @@ func validatePlan(plan map[string]any) error {
 		}
 	}
 	return nil
+}
+
+func projectedSourceLock(plan map[string]any) map[string]any {
+	literals, _ := arrayValue(plan, "literal_rows")
+	rules, _ := arrayValue(plan, "derivation_rules")
+	rows := make([]any, 0, len(literals)+len(rules))
+	seen := make(map[string]struct{}, len(literals)+len(rules))
+	for _, raw := range literals {
+		row, _ := raw.(map[string]any)
+		sourceID, digest := stringValue(row, "source_id"), stringValue(row, "sha256")
+		rows = append(rows, map[string]any{
+			"source_id": sourceID,
+			"sha256":    digest,
+		})
+		seen[sourceID] = struct{}{}
+	}
+	for _, raw := range rules {
+		rule, _ := raw.(map[string]any)
+		parameters, _ := arrayValue(rule, "parameters")
+		values := make(map[string]string, len(parameters))
+		for _, parameterRaw := range parameters {
+			parameter, _ := parameterRaw.(string)
+			key, value, found := strings.Cut(parameter, "=")
+			if found {
+				values[key] = value
+			}
+		}
+		sourceID, digest := values["output_source_id"], values["output_sha256"]
+		if sourceID == "" || digest == "" {
+			continue
+		}
+		if _, duplicate := seen[sourceID]; duplicate {
+			continue
+		}
+		rows = append(rows, map[string]any{
+			"source_id": sourceID,
+			"sha256":    digest,
+		})
+		seen[sourceID] = struct{}{}
+	}
+	return map[string]any{"rows": rows}
 }
 
 func validateDerivationRule(rule map[string]any, literals []any) error {
@@ -278,7 +378,10 @@ func validateDerivationRule(rule map[string]any, literals []any) error {
 	return nil
 }
 
-func validateReceipt(raw []byte, expectedSite string, recipe map[string]any, recipeRaw []byte) (receiptModel, error) {
+func validateReceipt(
+	raw []byte, expectedSite string, recipe map[string]any, recipeRaw []byte,
+	authority recipeAuthority,
+) (receiptModel, error) {
 	value, canonicalRaw, err := decodeCanonicalObject(raw)
 	if err != nil {
 		return receiptModel{}, classified("NATIVE_SCHEMA_MISMATCH", err)
@@ -287,7 +390,7 @@ func validateReceipt(raw []byte, expectedSite string, recipe map[string]any, rec
 		return receiptModel{}, classified("NATIVE_SCHEMA_MISMATCH", err)
 	}
 	if stringValue(value, "schema") != "https://tetra-lang.org/schemas/release/capture-receipt.v2.schema.json" ||
-		stringValue(value, "decision_id") != decisionID || stringValue(value, "site") != expectedSite ||
+		stringValue(value, "decision_id") != authority.decisionID || stringValue(value, "site") != expectedSite ||
 		stringValue(value, "result") != "PASS" || value["failure"] != nil {
 		return receiptModel{}, classified("CAPTURE_SITE_IDENTITY_MISMATCH", errors.New("site receipt authority mismatch"))
 	}
@@ -303,7 +406,7 @@ func validateReceipt(raw []byte, expectedSite string, recipe map[string]any, rec
 	if !ok {
 		return receiptModel{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("candidate absent"))
 	}
-	candidateRows, err := validateCandidate(candidate, recipe)
+	candidateRows, err := validateCandidate(candidate, recipe, authority.decisionID)
 	if err != nil {
 		return receiptModel{}, err
 	}
@@ -359,12 +462,14 @@ func validateReceipt(raw []byte, expectedSite string, recipe map[string]any, rec
 	}, nil
 }
 
-func validateCandidate(candidate map[string]any, recipe map[string]any) ([]map[string]any, error) {
+func validateCandidate(
+	candidate map[string]any, recipe map[string]any, expectedDecision string,
+) ([]map[string]any, error) {
 	if err := requireKeys(candidate, strings.Fields("schema schema_version decision_id generation row_count rows ordered_rows_sha256 historical_row_count historical_rows historical_rows_sha256 limits nonclaims lock_id")); err != nil {
 		return nil, classified("NATIVE_SCHEMA_MISMATCH", err)
 	}
 	if stringValue(candidate, "schema") != "https://tetra-lang.org/schemas/release/native-bootstrap-source-lock.v2.schema.json" ||
-		integerValue(candidate, "schema_version") != 2 || stringValue(candidate, "decision_id") != decisionID || integerValue(candidate, "generation") != integerValue(recipe, "generation") ||
+		integerValue(candidate, "schema_version") != 2 || stringValue(candidate, "decision_id") != expectedDecision || integerValue(candidate, "generation") != integerValue(recipe, "generation") ||
 		objectID("tetra.release.native-bootstrap-source-lock.v2", candidate, "lock_id") != stringValue(candidate, "lock_id") {
 		return nil, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("candidate identity mismatch"))
 	}
@@ -577,7 +682,9 @@ func buildAuthenticationMatrix(rows []map[string]any) map[string]any {
 	return map[string]any{"schema": "tetra.release.source-authentication-matrix.v1", "rows": matrixRows}
 }
 
-func buildTrustedRoot(rows []map[string]any) (map[string]any, error) {
+func buildTrustedRoot(
+	rows []map[string]any, expectedDecision string,
+) (map[string]any, error) {
 	byID := map[string]map[string]any{}
 	for _, row := range rows {
 		objects, _ := arrayValue(row, "authentication_objects")
@@ -602,7 +709,7 @@ func buildTrustedRoot(rows []map[string]any) (map[string]any, error) {
 		objects[index] = byID[id]
 	}
 	value := map[string]any{
-		"schema": "tetra.release.sigstore-trusted-root.v1", "decision_id": decisionID,
+		"schema": "tetra.release.sigstore-trusted-root.v1", "decision_id": expectedDecision,
 		"object_count": len(objects), "objects": objects,
 		"ordered_objects_sha256": orderedDigest("tetra.release.sigstore-trusted-root.v1.ordered-rows", objects),
 	}
