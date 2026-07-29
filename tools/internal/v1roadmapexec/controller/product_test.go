@@ -183,6 +183,41 @@ func TestExecuteProductTaskStagesOverlappingTreeAndFileOnce(t *testing.T) {
 	}
 }
 
+func TestExecuteProductTaskStagesZeroOutputImplementation(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	stage := filepath.Join(t.TempDir(), "private-stage")
+	writeProductAuthorityFixture(t, repo)
+	taskIO := filepath.Join(repo, "task-io.json")
+	contents := `{
+		"schema":"tetra.v1.roadmap.task-io.v17",
+		"tasks":[{
+			"task_id":"V1-999",
+			"paths":[],
+			"commands":[{"id":"V1-999.implementation_producer.0","class":"implementation_producer","execution_phase":"implementation","shell":false}],
+			"command_output_edges":[]
+		}]
+	}`
+	if err := os.WriteFile(taskIO, []byte(contents), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	receipt, err := ExecuteProductTask(context.Background(), ProductTaskOptions{
+		RepoRoot: repo, TaskID: "V1-999",
+		GraphPath: filepath.Join(repo, "graph.json"), TaskIOPath: taskIO,
+		ProofPath: filepath.Join(repo, "proof.json"), PrivateStage: stage,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(receipt.Outputs) != 0 {
+		t.Fatalf("outputs = %+v", receipt.Outputs)
+	}
+	if _, err := os.Stat(filepath.Join(stage, ProductStageReceiptFilename)); err != nil {
+		t.Fatalf("stage receipt: %v", err)
+	}
+}
+
 func TestExecuteProductTaskFailsClosedWithoutDeclaredOutput(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()

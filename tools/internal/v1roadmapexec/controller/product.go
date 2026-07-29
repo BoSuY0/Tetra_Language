@@ -283,9 +283,6 @@ func loadProductTaskContract(taskID string, graphBytes, taskIOBytes, proofBytes 
 		seen[edge.Locator] = true
 		contract.outputs = append(contract.outputs, output)
 	}
-	if len(contract.outputs) == 0 {
-		return productTaskContract{}, errors.New("implementation producer has no declared outputs")
-	}
 	sort.Slice(contract.outputs, func(i, j int) bool { return contract.outputs[i].locator < contract.outputs[j].locator })
 	return contract, nil
 }
