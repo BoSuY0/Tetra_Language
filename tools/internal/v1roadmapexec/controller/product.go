@@ -69,12 +69,13 @@ type productTaskIORegistry struct {
 	Tasks  []struct {
 		TaskID string `json:"task_id"`
 		Paths  []struct {
-			Locator           string `json:"locator"`
-			Kind              string `json:"kind"`
-			Access            string `json:"access"`
-			Producer          string `json:"producer"`
-			OutputOwner       string `json:"output_owner"`
-			AvailabilityPhase string `json:"availability_phase"`
+			Locator           string   `json:"locator"`
+			Kind              string   `json:"kind"`
+			Access            string   `json:"access"`
+			Producer          string   `json:"producer"`
+			ProducerClosure   []string `json:"producer_closure"`
+			OutputOwner       string   `json:"output_owner"`
+			AvailabilityPhase string   `json:"availability_phase"`
 		} `json:"paths"`
 		Commands []struct {
 			ID             string `json:"id"`
@@ -252,7 +253,7 @@ func loadProductTaskContract(taskID string, graphBytes, taskIOBytes, proofBytes 
 	for _, path := range row.Paths {
 		if (path.Access != "write" && path.Access != "read_write") ||
 			path.AvailabilityPhase != "implementation" ||
-			path.Producer != taskID ||
+			(path.Producer != taskID && !containsString(path.ProducerClosure, taskID)) ||
 			path.OutputOwner != taskID {
 			continue
 		}
@@ -287,6 +288,15 @@ func loadProductTaskContract(taskID string, graphBytes, taskIOBytes, proofBytes 
 	}
 	sort.Slice(contract.outputs, func(i, j int) bool { return contract.outputs[i].locator < contract.outputs[j].locator })
 	return contract, nil
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 func countGraphTask(tasks []struct {

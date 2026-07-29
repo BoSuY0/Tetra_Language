@@ -91,6 +91,46 @@ func TestExecuteProductTaskStagesTaskOwnedReadWriteOutput(t *testing.T) {
 	}
 }
 
+func TestExecuteProductTaskAcceptsTaskInProducerClosure(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	stage := filepath.Join(t.TempDir(), "private-stage")
+	writeProductAuthorityFixture(t, repo)
+	taskIO := filepath.Join(repo, "task-io.json")
+	contents, err := os.ReadFile(taskIO)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents = []byte(strings.Replace(
+		string(contents),
+		`"producer":"V1-999"`,
+		`"producer":"authority-baseline","producer_closure":["authority-baseline","V1-999"]`,
+		1,
+	))
+	if err := os.WriteFile(taskIO, contents, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(repo, "out", "result.txt")
+	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(output, []byte("result\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	receipt, err := ExecuteProductTask(context.Background(), ProductTaskOptions{
+		RepoRoot: repo, TaskID: "V1-999",
+		GraphPath: filepath.Join(repo, "graph.json"), TaskIOPath: taskIO,
+		ProofPath: filepath.Join(repo, "proof.json"), PrivateStage: stage,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(receipt.Outputs) != 1 || receipt.Outputs[0].Locator != "out/result.txt" {
+		t.Fatalf("outputs = %+v", receipt.Outputs)
+	}
+}
+
 func TestExecuteProductTaskStagesOverlappingTreeAndFileOnce(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
