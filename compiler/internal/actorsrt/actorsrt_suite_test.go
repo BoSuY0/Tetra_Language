@@ -1671,6 +1671,16 @@ func TestLinuxRuntimeActorMemorySnapshotRecordsStackDomainFields(t *testing.T) {
 	}
 }
 
+func TestActorStackCoversTrustedNativeCallMinimum(t *testing.T) {
+	const trustedNativeStackMinimum = 128 * 1024
+	if stackSize < trustedNativeStackMinimum {
+		t.Fatalf("actor stack = %d bytes, want at least %d for trusted native calls", stackSize, trustedNativeStackMinimum)
+	}
+	if stackSize%4096 != 0 {
+		t.Fatalf("actor stack = %d bytes, want page-aligned reservation", stackSize)
+	}
+}
+
 func TestLinuxRuntimeActorMemorySnapshotSeparatesLiveCountFromRecordCount(t *testing.T) {
 	obj, err := BuildLinuxX64([]string{"main", "worker"})
 	if err != nil {
@@ -2605,6 +2615,27 @@ func TestLinuxRuntimeExportsSurfaceSymbols(t *testing.T) {
 		if !hasSymbol(obj.Symbols, name) {
 			t.Fatalf("linux runtime missing %s", name)
 		}
+	}
+}
+
+func TestLinuxSurfaceClockUsesKernelMonotonicTime(t *testing.T) {
+	obj, err := BuildLinuxX64([]string{"main"})
+	if err != nil {
+		t.Fatalf("build runtime: %v", err)
+	}
+	body, ok := symbolBody(obj, "__tetra_surface_now_ms")
+	if !ok {
+		t.Fatal("linux runtime missing __tetra_surface_now_ms")
+	}
+	if !containsFragmentsInOrder(
+		body,
+		[]byte{0xbf, 0x01, 0x00, 0x00, 0x00},             // mov edi, CLOCK_MONOTONIC
+		[]byte{0x48, 0x8d, 0x34, 0x24},                   // lea rsi, [rsp]
+		[]byte{0xb8, 0xe4, 0x00, 0x00, 0x00},             // mov eax, SYS_clock_gettime
+		[]byte{0x0f, 0x05},                               // syscall
+		[]byte{0x4d, 0x69, 0xc0, 0xe8, 0x03, 0x00, 0x00}, // imul r8 seconds by 1000
+	) {
+		t.Fatalf("surface monotonic clock body is still a stub: % x", bodyPrefix(body, 64))
 	}
 }
 

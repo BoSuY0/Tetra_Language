@@ -3,6 +3,7 @@ package compiler
 import (
 	"crypto/sha256"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,6 +32,7 @@ import (
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
 	ctarget "tetra_language/compiler/target"
+	"time"
 )
 
 // ---- buildapi_aliases.go ----
@@ -194,7 +196,44 @@ func qualifyObjectSymbol(module, name string) string {
 }
 
 func interfaceOnlyBuildStats(world *World) *BuildStats {
-	return &BuildStats{InterfaceModules: sortedInterfaceModules(world)}
+	stats := &BuildStats{InterfaceModules: sortedInterfaceModules(world)}
+	applyBuildSourceProvenance(stats, world)
+	return stats
+}
+
+func applyBuildSourceProvenance(stats *BuildStats, world *World) {
+	if stats == nil || world == nil {
+		return
+	}
+	units := make([]buildapi.BuildSourceUnit, 0, len(world.Files))
+	for _, file := range world.Files {
+		if file == nil {
+			continue
+		}
+		module := file.Module
+		if module == "" {
+			module = "__entry"
+		}
+		digest := sha256.Sum256(file.Src)
+		units = append(units, buildapi.BuildSourceUnit{
+			Module: module,
+			SHA256: fmt.Sprintf("%x", digest[:]),
+		})
+	}
+	sort.Slice(units, func(i, j int) bool {
+		if units[i].Module != units[j].Module {
+			return units[i].Module < units[j].Module
+		}
+		return units[i].SHA256 < units[j].SHA256
+	})
+	raw, err := json.Marshal(units)
+	if err != nil {
+		panic("compiler: source provenance JSON marshal failed: " + err.Error())
+	}
+	closure := sha256.Sum256(raw)
+	stats.CompilerVersion = version.CompilerVersion
+	stats.SourceClosureSHA256 = fmt.Sprintf("%x", closure[:])
+	stats.SourceUnits = units
 }
 
 func sortedInterfaceModules(world *World) []string {
@@ -281,6 +320,11 @@ func linkNativeExecutable(
 	netRuntimeUsage := collectNetRuntimeUsageProfile(checked)
 	netRuntimeUsed := netRuntimeUsage.used
 	surfaceRuntimeUsed, surfaceRuntimePos := collectSurfaceRuntimeUsagePosition(checked)
+	surfaceV2RuntimeUsed, surfaceV2RuntimePos := collectSurfaceV2RuntimeUsagePosition(checked)
+	surfaceHostV2RuntimeUsed, surfaceHostV2RuntimePos := collectSurfaceHostV2RuntimeUsagePosition(checked)
+	surfaceV2TextRuntimeUsed, _ := collectSurfaceV2TextRuntimeUsagePosition(checked)
+	surfaceV2AssetRuntimeUsed, _ := collectSurfaceV2AssetRuntimeUsagePosition(checked)
+	surfaceV2VulkanRuntimeUsed, surfaceV2VulkanRuntimePos := collectSurfaceV2VulkanRuntimeUsagePosition(checked)
 	distributedActorsUsed, distributedActorsPos := collectDistributedActorRuntimeUsagePosition(
 		checked,
 	)
@@ -290,19 +334,21 @@ func linkNativeExecutable(
 		opt.RuntimeObjectPath != "",
 		buildruntime.CapabilitiesForTarget(native.triple),
 		buildruntime.RuntimeObjectPlanUsage{
-			ActorsUsed:             actorsUsed,
-			ActorRuntimeUsed:       actorRuntimeUsed,
-			ActorSystemReceiveUsed: actorSystemReceiveUsed,
-			ActorStateUsed:         actorStateUsed,
-			TasksUsed:              tasksUsed,
-			TaskGroupsUsed:         taskGroupsUsed,
-			TypedTasksUsed:         typedTasksUsed,
-			TimeRuntimeUsed:        timeRuntimeUsed,
-			FilesystemRuntimeUsed:  filesystemRuntimeUsed,
-			NetRuntimeUsed:         netRuntimeUsed,
-			NetRuntimeSupported:    targetSupportsNetRuntimeUsage(native.triple, netRuntimeUsage),
-			SurfaceRuntimeUsed:     surfaceRuntimeUsed,
-			DistributedActorsUsed:  distributedActorsUsed,
+			ActorsUsed:               actorsUsed,
+			ActorRuntimeUsed:         actorRuntimeUsed,
+			ActorSystemReceiveUsed:   actorSystemReceiveUsed,
+			ActorStateUsed:           actorStateUsed,
+			TasksUsed:                tasksUsed,
+			TaskGroupsUsed:           taskGroupsUsed,
+			TypedTasksUsed:           typedTasksUsed,
+			TimeRuntimeUsed:          timeRuntimeUsed,
+			FilesystemRuntimeUsed:    filesystemRuntimeUsed,
+			NetRuntimeUsed:           netRuntimeUsed,
+			NetRuntimeSupported:      targetSupportsNetRuntimeUsage(native.triple, netRuntimeUsage),
+			SurfaceRuntimeUsed:       surfaceRuntimeUsed,
+			SurfaceV2RuntimeUsed:     surfaceV2RuntimeUsed,
+			SurfaceHostV2RuntimeUsed: surfaceHostV2RuntimeUsed,
+			DistributedActorsUsed:    distributedActorsUsed,
 		},
 	)
 	timeOnlyRuntime := runtimeObjectPlan.TimeOnlyRuntime
@@ -318,8 +364,17 @@ func linkNativeExecutable(
 	if filesystemRuntimeUsed && !runtimeCaps.filesystem {
 		return targetRuntimeDiagnostic(filesystemRuntimePos, native.triple, "filesystem")
 	}
+	if surfaceV2VulkanRuntimeUsed && native.triple != "linux-x64" {
+		return targetRuntimeDiagnostic(surfaceV2VulkanRuntimePos, native.triple, "Surface v2 Vulkan")
+	}
 	if surfaceRuntimeUsed && !runtimeCaps.surface {
 		return targetRuntimeDiagnostic(surfaceRuntimePos, native.triple, "surface")
+	}
+	if surfaceV2RuntimeUsed && native.triple != "linux-x64" {
+		return targetRuntimeDiagnostic(surfaceV2RuntimePos, native.triple, "Surface v2 trusted runtime")
+	}
+	if surfaceHostV2RuntimeUsed && native.triple != "linux-x64" {
+		return targetRuntimeDiagnostic(surfaceHostV2RuntimePos, native.triple, "Surface Host v2 trusted runtime")
 	}
 	if opt.SurfaceHostRequired {
 		if native.triple != "linux-x64" {
@@ -380,18 +435,98 @@ func linkNativeExecutable(
 		typedTaskMaxSlots > runtimeCaps.maxTypedTaskSlots {
 		return targetRuntimeDiagnostic(tasksPos, native.triple, "staged typed task")
 	}
-	runtimeUsed := runtimeObjectPlan.RuntimeUsed
-	if runtimeUsed && len(actorEntries) == 0 {
+	coreRuntimeUsed := runtimeObjectPlan.CoreRuntimeUsed
+	if coreRuntimeUsed && len(actorEntries) == 0 {
 		actorEntries = []string{checked.MainName}
 	}
 	mainName := checked.MainName
-	if opt.RuntimeObjectPath != "" && !runtimeUsed {
+	if opt.TrustedRuntimeBundleID != "" &&
+		opt.TrustedRuntimeBundleID != buildnative.CompilerOwnedSurfaceV2CoreBundleID {
+		return fmt.Errorf(
+			"unknown compiler-owned trusted runtime bundle %q",
+			opt.TrustedRuntimeBundleID,
+		)
+	}
+	if opt.TrustedRuntimeBundleID != "" &&
+		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" {
+		return fmt.Errorf("compiler-owned and unsafe testing runtime bundle selectors are mutually exclusive")
+	}
+	if (opt.TrustedRuntimeBundleID != "" ||
+		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "") &&
+		!runtimeObjectPlan.SurfaceV2Runtime {
+		return fmt.Errorf("trusted runtime bundle requires Surface v2 runtime usage")
+	}
+	if opt.RuntimeObjectPath != "" && !coreRuntimeUsed {
 		return fmt.Errorf(
 			("runtime object override requires runtime usage (no actor/task/" +
 				"time/filesystem/networking/surface/distributed actor builtins found)"),
 		)
 	}
-	if runtimeUsed {
+	if runtimeObjectPlan.SurfaceV2Runtime {
+		if opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" {
+			bundle, err := buildnative.LoadTrustedNativeBundle(
+				opt.UnsafeTrustedRuntimeBundleManifestPathForTesting,
+				native.triple,
+			)
+			if err != nil {
+				return err
+			}
+			objects = append(objects, bundle.Objects...)
+		} else {
+			if err := buildnative.ValidateCompilerOwnedSurfaceV2Inputs(
+				embeddedSurfaceV2TrustedNativeInputs,
+				embeddedSurfaceV2LinuxX64,
+			); err != nil {
+				return err
+			}
+			rt, err := buildEmbeddedSurfaceV2RuntimeObject(native.triple, native.codegen)
+			if err != nil {
+				return err
+			}
+			annotateRuntimeObjectSignatures(rt)
+			if err := validateSurfaceV2RuntimeObjectForTarget(rt, native.triple); err != nil {
+				return err
+			}
+			rt.Module = "__surface_v2rt"
+			objects = append(objects, rt)
+		}
+		// Text shaping/rasterization remains compiler-owned even when tests
+		// replace the core handshake object. Unsafe manifests therefore cannot
+		// expand the external relocation allowlist or substitute codec code.
+		if surfaceV2TextRuntimeUsed {
+			textRuntime, err := buildnative.BuildCompilerOwnedSurfaceV2TextObject()
+			if err != nil {
+				return err
+			}
+			objects = append(objects, textRuntime)
+		}
+		if surfaceV2AssetRuntimeUsed {
+			assetRuntime, err := buildnative.BuildCompilerOwnedSurfaceV2AssetsObject()
+			if err != nil {
+				return err
+			}
+			objects = append(objects, assetRuntime)
+		}
+		if surfaceV2VulkanRuntimeUsed {
+			vulkanRuntime, err := buildnative.BuildCompilerOwnedSurfaceV2VulkanObject()
+			if err != nil {
+				return err
+			}
+			objects = append(objects, vulkanRuntime)
+		}
+	}
+	if runtimeObjectPlan.SurfaceHostV2Runtime {
+		hostRuntime, err := buildnative.BuildCompilerOwnedSurfaceHostV2LinuxObject()
+		if err != nil {
+			return err
+		}
+		annotateRuntimeObjectSignatures(hostRuntime)
+		if err := buildruntime.ValidateSurfaceHostV2RuntimeObjectForTarget(hostRuntime, native.triple); err != nil {
+			return err
+		}
+		objects = append(objects, hostRuntime)
+	}
+	if coreRuntimeUsed {
 		runtimeObjectHandled := false
 		if timeOnlyRuntime {
 			rt, err := buildEmbeddedSelfHostTimeRuntimeObject(native.triple, native.codegen)
@@ -503,6 +638,12 @@ func linkNativeExecutable(
 						rt.Target,
 						native.triple,
 					)
+				}
+				if err := buildlink.RejectTrustedRuntimeOnlyRelocations(
+					rt,
+					opt.RuntimeObjectPath,
+				); err != nil {
+					return err
 				}
 			} else {
 				switch runtimeMode {
@@ -908,6 +1049,10 @@ func validateSurfaceRuntimeObject(rt *Object) error {
 	return buildruntime.ValidateSurfaceRuntimeObject(rt)
 }
 
+func validateSurfaceV2RuntimeObjectForTarget(rt *Object, target string) error {
+	return buildruntime.ValidateSurfaceV2RuntimeObjectForTarget(rt, target)
+}
+
 func validateTypedTaskRuntimeObject(rt *Object, maxSlots int) error {
 	return buildruntime.ValidateTypedTaskRuntimeObject(rt, maxSlots)
 }
@@ -1009,6 +1154,36 @@ func collectSurfaceRuntimeUsagePosition(
 	checked *semantics.CheckedProgram,
 ) (bool, frontend.Position) {
 	return buildruntime.CollectSurfaceRuntimeUsagePosition(checked)
+}
+
+func collectSurfaceV2RuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return buildruntime.CollectSurfaceV2RuntimeUsagePosition(checked)
+}
+
+func collectSurfaceV2TextRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return buildruntime.CollectSurfaceV2TextRuntimeUsagePosition(checked)
+}
+
+func collectSurfaceV2AssetRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return buildruntime.CollectSurfaceV2AssetRuntimeUsagePosition(checked)
+}
+
+func collectSurfaceV2VulkanRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return buildruntime.CollectSurfaceV2VulkanRuntimeUsagePosition(checked)
+}
+
+func collectSurfaceHostV2RuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return buildruntime.CollectSurfaceHostV2RuntimeUsagePosition(checked)
 }
 
 // ---- compiler_wasm_ui.go ----
@@ -1141,10 +1316,12 @@ func buildObjectFileWithStatsOpt(
 	if err := WriteObject(outputPath, obj); err != nil {
 		return nil, err
 	}
-	return &BuildStats{
+	stats := &BuildStats{
 		CompiledModules: []string{moduleName},
 		LoweredModules:  []string{moduleName},
-	}, nil
+	}
+	applyBuildSourceProvenance(stats, world)
+	return stats, nil
 }
 
 func buildWASM32WASIWithStatsOpt(
@@ -1160,6 +1337,10 @@ func buildWASM32WASIWithStatsOpt(
 	}
 	if opt.RuntimeObjectPath != "" {
 		return nil, fmt.Errorf("wasm32-wasi does not support --runtime-object in this wave")
+	}
+	if opt.TrustedRuntimeBundleID != "" ||
+		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" {
+		return nil, fmt.Errorf("wasm32-wasi does not support trusted native runtime bundles")
 	}
 	if len(opt.LinkObjectPaths) > 0 {
 		return nil, fmt.Errorf("wasm32-wasi does not support --link-object in this wave")
@@ -1196,6 +1377,13 @@ func buildWASM32WASIWithStatsOpt(
 		CompiledModules: make([]string, 0, len(modules)),
 		LoweredModules:  make([]string, 0, len(modules)),
 	}
+	applyBuildSourceProvenance(stats, world)
+	if checked.SurfaceApp != nil {
+		stats.SurfaceStateSlots = checked.SurfaceApp.StateSlots
+		stats.SurfaceStateSchemaSHA256 = checked.SurfaceApp.StateSchemaSHA256
+		stats.SurfaceActionCount = len(checked.SurfaceApp.Actions)
+		stats.SurfaceActionSchemaSHA256 = checked.SurfaceApp.ActionSchemaSHA256
+	}
 	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple)
 	if err != nil {
 		return nil, err
@@ -1204,10 +1392,17 @@ func buildWASM32WASIWithStatsOpt(
 	if err != nil {
 		return nil, err
 	}
+	var releaseReachable map[string]bool
+	if opt.ReleaseOptimize && opt.Emit == EmitExe {
+		releaseReachable = releaseReachableFunctionNames(loweringResult.Program)
+	}
 	for _, module := range modules {
 		moduleFuncs, err := loweringResult.ModuleFuncs(module)
 		if err != nil {
 			return nil, err
+		}
+		if releaseReachable != nil {
+			moduleFuncs = filterReleaseReachableFunctions(moduleFuncs, releaseReachable)
 		}
 		stats.LoweredModules = append(stats.LoweredModules, module)
 		stats.CompiledModules = append(stats.CompiledModules, module)
@@ -1255,6 +1450,13 @@ func buildWASM32WEBWithStatsOpt(
 	tgt ctarget.Target,
 	opt BuildOptions,
 ) (*BuildStats, error) {
+	phaseStarted := time.Now()
+	phaseDurations := make(map[string]int64, 8)
+	finishPhase := func(name string) {
+		now := time.Now()
+		phaseDurations[name] = now.Sub(phaseStarted).Milliseconds()
+		phaseStarted = now
+	}
 	if tgt.Triple != "wasm32-web" {
 		return nil, fmt.Errorf("internal error: unexpected target for wasm backend: %s", tgt.Triple)
 	}
@@ -1264,6 +1466,16 @@ func buildWASM32WEBWithStatsOpt(
 	if opt.RuntimeObjectPath != "" {
 		return nil, fmt.Errorf("wasm32-web does not support --runtime-object in this wave")
 	}
+	if opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" {
+		return nil, fmt.Errorf("wasm32-web does not support unsafe native runtime bundles")
+	}
+	if opt.TrustedRuntimeBundleID != "" &&
+		opt.TrustedRuntimeBundleID != buildnative.CompilerOwnedSurfaceV2CoreBundleID {
+		return nil, fmt.Errorf(
+			"unknown compiler-owned trusted runtime bundle %q",
+			opt.TrustedRuntimeBundleID,
+		)
+	}
 	if len(opt.LinkObjectPaths) > 0 {
 		return nil, fmt.Errorf("wasm32-web does not support --link-object in this wave")
 	}
@@ -1272,6 +1484,7 @@ func buildWASM32WEBWithStatsOpt(
 	if err != nil {
 		return nil, err
 	}
+	finishPhase("load")
 	checked, err := semantics.CheckWorldOpt(
 		world,
 		semantics.CheckOptions{RequireMain: !opt.InterfaceOnly},
@@ -1279,6 +1492,10 @@ func buildWASM32WEBWithStatsOpt(
 	if err != nil {
 		return nil, err
 	}
+	finishPhase("semantics")
+	surfaceV2TextRuntimeUsed, _ := collectSurfaceV2TextRuntimeUsagePosition(checked)
+	surfaceV2AssetRuntimeUsed, _ := collectSurfaceV2AssetRuntimeUsagePosition(checked)
+	surfaceV2SupportRuntimeUsed := surfaceV2TextRuntimeUsed || surfaceV2AssetRuntimeUsed
 	if opt.InterfaceOnly {
 		return interfaceOnlyBuildStats(world), nil
 	}
@@ -1296,21 +1513,38 @@ func buildWASM32WEBWithStatsOpt(
 	var dataPrefix [][]byte
 	globalOffset := 0
 	stats := &BuildStats{
-		CompiledModules: make([]string, 0, len(modules)),
-		LoweredModules:  make([]string, 0, len(modules)),
+		CompiledModules:  make([]string, 0, len(modules)),
+		LoweredModules:   make([]string, 0, len(modules)),
+		PhaseDurationsMS: phaseDurations,
+	}
+	applyBuildSourceProvenance(stats, world)
+	if checked.SurfaceApp != nil {
+		stats.SurfaceStateSlots = checked.SurfaceApp.StateSlots
+		stats.SurfaceStateSchemaSHA256 = checked.SurfaceApp.StateSchemaSHA256
+		stats.SurfaceActionCount = len(checked.SurfaceApp.Actions)
+		stats.SurfaceActionSchemaSHA256 = checked.SurfaceApp.ActionSchemaSHA256
 	}
 	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple)
 	if err != nil {
 		return nil, err
 	}
+	finishPhase("memory")
 	loweringResult, err := lowerMemoryStateForBuild(checked, memoryState, tgt.Triple, opt, nil)
 	if err != nil {
 		return nil, err
+	}
+	finishPhase("lower")
+	var releaseReachable map[string]bool
+	if opt.ReleaseOptimize && opt.Emit == EmitExe {
+		releaseReachable = releaseReachableFunctionNames(loweringResult.Program)
 	}
 	for _, module := range modules {
 		moduleFuncs, err := loweringResult.ModuleFuncs(module)
 		if err != nil {
 			return nil, err
+		}
+		if releaseReachable != nil {
+			moduleFuncs = filterReleaseReachableFunctions(moduleFuncs, releaseReachable)
 		}
 		stats.LoweredModules = append(stats.LoweredModules, module)
 		stats.CompiledModules = append(stats.CompiledModules, module)
@@ -1319,6 +1553,7 @@ func buildWASM32WEBWithStatsOpt(
 		dataPrefix = append(dataPrefix, moduleData...)
 		globalOffset += len(moduleData)
 	}
+	finishPhase("collect")
 	if err := validateWASMIRPolicy(tgt.Triple, funcs); err != nil {
 		return nil, err
 	}
@@ -1330,18 +1565,28 @@ func buildWASM32WEBWithStatsOpt(
 	if err != nil {
 		return nil, err
 	}
+	stats.WASMFunctionNames = wasm32_web.FunctionIndexNames(obj)
+	finishPhase("codegen")
 	wasmBytes, err := wasm32_web.LinkObject(obj)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(outputPath, wasmBytes, 0o755); err != nil {
-		return nil, err
+	finishPhase("link")
+	var textRuntime []byte
+	if surfaceV2SupportRuntimeUsed {
+		textRuntime, err = wasm32_web.VerifiedTextRuntimeModule()
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	loaderPath := wasmWebLoaderPath(outputPath)
 	loader := wasm32_web.LoaderModule(filepath.Base(outputPath))
-	if err := os.WriteFile(loaderPath, loader, 0o644); err != nil {
-		return nil, err
+	var surfacePage []byte
+	if checked.SurfaceApp != nil {
+		surfacePage = wasm32_web.SurfaceHTMLPage(
+			filepath.Base(outputPath),
+			filepath.Base(wasmWebLoaderPath(outputPath)),
+		)
 	}
 	if err := emitUIArtifacts(outputPath, tgt.Triple, checked); err != nil {
 		return nil, err
@@ -1356,11 +1601,245 @@ func buildWASM32WEBWithStatsOpt(
 	); err != nil {
 		return nil, err
 	}
+	if err := publishWASMWebArtifactSetWithRename(wasmWebArtifactSet{
+		OutputPath:     outputPath,
+		App:            wasmBytes,
+		Loader:         loader,
+		TextRuntime:    textRuntime,
+		HasTextRuntime: surfaceV2SupportRuntimeUsed,
+		SurfacePage:    surfacePage,
+		HasSurfacePage: checked.SurfaceApp != nil,
+		StateSlots:     stats.SurfaceStateSlots,
+		StateSchema:    stats.SurfaceStateSchemaSHA256,
+		ActionCount:    stats.SurfaceActionCount,
+		ActionSchema:   stats.SurfaceActionSchemaSHA256,
+	}, os.Rename); err != nil {
+		return nil, err
+	}
+	finishPhase("publish")
 	return stats, nil
 }
 
 func wasmWebLoaderPath(outputPath string) string {
 	return buildwasm.WebLoaderPath(outputPath)
+}
+
+const wasmWebGenerationManifestSchema = "tetra.wasm-web-generation.v1"
+
+type wasmWebArtifactSet struct {
+	OutputPath     string
+	App            []byte
+	Loader         []byte
+	TextRuntime    []byte
+	HasTextRuntime bool
+	SurfacePage    []byte
+	HasSurfacePage bool
+	StateSlots     int
+	StateSchema    string
+	ActionCount    int
+	ActionSchema   string
+}
+
+type wasmWebGenerationArtifact struct {
+	File   string `json:"file"`
+	SHA256 string `json:"sha256"`
+	Bytes  int    `json:"bytes"`
+}
+
+type wasmWebGenerationManifest struct {
+	Schema       string                     `json:"schema"`
+	Generation   string                     `json:"generation_sha256"`
+	App          wasmWebGenerationArtifact  `json:"app"`
+	Loader       wasmWebGenerationArtifact  `json:"loader"`
+	TextRuntime  *wasmWebGenerationArtifact `json:"text_runtime,omitempty"`
+	SurfacePage  *wasmWebGenerationArtifact `json:"surface_page,omitempty"`
+	StateSlots   int                        `json:"surface_state_slots,omitempty"`
+	StateSchema  string                     `json:"surface_state_schema_sha256,omitempty"`
+	ActionCount  int                        `json:"surface_action_count,omitempty"`
+	ActionSchema string                     `json:"surface_action_schema_sha256,omitempty"`
+}
+
+func wasmWebGenerationManifestPath(outputPath string) string {
+	return uiArtifactBasePath(outputPath) + ".wasm-web-generation.json"
+}
+
+func wasmWebSurfacePagePath(outputPath string) string {
+	return uiArtifactBasePath(outputPath) + ".surface.html"
+}
+
+func wasmWebArtifactDigest(raw []byte) string {
+	digest := sha256.Sum256(raw)
+	return fmt.Sprintf("%x", digest)
+}
+
+func wasmWebGenerationDigest(artifacts ...[]byte) string {
+	digest := sha256.New()
+	for _, artifact := range artifacts {
+		artifactDigest := sha256.Sum256(artifact)
+		_, _ = digest.Write(artifactDigest[:])
+	}
+	return fmt.Sprintf("%x", digest.Sum(nil))
+}
+
+func buildWASMWebGenerationManifest(set wasmWebArtifactSet) ([]byte, error) {
+	manifest := wasmWebGenerationManifest{
+		Schema: wasmWebGenerationManifestSchema,
+		App: wasmWebGenerationArtifact{
+			File: filepath.Base(set.OutputPath), SHA256: wasmWebArtifactDigest(set.App), Bytes: len(set.App),
+		},
+		Loader: wasmWebGenerationArtifact{
+			File: filepath.Base(wasmWebLoaderPath(set.OutputPath)), SHA256: wasmWebArtifactDigest(set.Loader), Bytes: len(set.Loader),
+		},
+		StateSlots:   set.StateSlots,
+		StateSchema:  set.StateSchema,
+		ActionCount:  set.ActionCount,
+		ActionSchema: set.ActionSchema,
+	}
+	if set.HasTextRuntime {
+		artifact := wasmWebGenerationArtifact{
+			File:   filepath.Base(wasm32_web.TextRuntimeSidecarPath(set.OutputPath)),
+			SHA256: wasmWebArtifactDigest(set.TextRuntime),
+			Bytes:  len(set.TextRuntime),
+		}
+		manifest.TextRuntime = &artifact
+		manifest.Generation = wasmWebGenerationDigest(set.App, set.Loader, set.TextRuntime)
+	} else {
+		manifest.Generation = wasmWebGenerationDigest(set.App, set.Loader)
+	}
+	if set.HasSurfacePage {
+		artifact := wasmWebGenerationArtifact{
+			File:   filepath.Base(wasmWebSurfacePagePath(set.OutputPath)),
+			SHA256: wasmWebArtifactDigest(set.SurfacePage),
+			Bytes:  len(set.SurfacePage),
+		}
+		manifest.SurfacePage = &artifact
+		if set.HasTextRuntime {
+			manifest.Generation = wasmWebGenerationDigest(set.App, set.Loader, set.TextRuntime, set.SurfacePage)
+		} else {
+			manifest.Generation = wasmWebGenerationDigest(set.App, set.Loader, set.SurfacePage)
+		}
+	}
+	raw, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(raw, '\n'), nil
+}
+
+type wasmWebPublishItem struct {
+	path    string
+	raw     []byte
+	mode    os.FileMode
+	present bool
+	staged  string
+	backup  string
+	hadOld  bool
+}
+
+func publishWASMWebArtifactSetWithRename(
+	set wasmWebArtifactSet,
+	rename func(string, string) error,
+) error {
+	if strings.TrimSpace(set.OutputPath) == "" || len(set.App) == 0 || len(set.Loader) == 0 {
+		return fmt.Errorf("wasm32-web artifact set is incomplete")
+	}
+	if set.HasTextRuntime && len(set.TextRuntime) == 0 {
+		return fmt.Errorf("wasm32-web text runtime artifact is empty")
+	}
+	if set.HasSurfacePage && len(set.SurfacePage) == 0 {
+		return fmt.Errorf("wasm32-web Surface page artifact is empty")
+	}
+	if rename == nil {
+		return fmt.Errorf("wasm32-web artifact rename function is missing")
+	}
+	manifest, err := buildWASMWebGenerationManifest(set)
+	if err != nil {
+		return fmt.Errorf("build wasm32-web generation manifest: %w", err)
+	}
+	directory := filepath.Dir(set.OutputPath)
+	staging, err := os.MkdirTemp(directory, ".tetra-web-generation-")
+	if err != nil {
+		return fmt.Errorf("create wasm32-web generation staging directory: %w", err)
+	}
+	defer os.RemoveAll(staging)
+	items := []wasmWebPublishItem{
+		{path: set.OutputPath, raw: set.App, mode: 0o755, present: true},
+		{path: wasm32_web.TextRuntimeSidecarPath(set.OutputPath), raw: set.TextRuntime, mode: 0o644, present: set.HasTextRuntime},
+		{path: wasmWebLoaderPath(set.OutputPath), raw: set.Loader, mode: 0o644, present: true},
+		{path: wasmWebSurfacePagePath(set.OutputPath), raw: set.SurfacePage, mode: 0o644, present: set.HasSurfacePage},
+		{path: wasmWebGenerationManifestPath(set.OutputPath), raw: manifest, mode: 0o644, present: true},
+	}
+	for index := range items {
+		items[index].staged = filepath.Join(staging, fmt.Sprintf("artifact-%d", index))
+		items[index].backup = filepath.Join(staging, fmt.Sprintf(".backup-%d", index))
+		if !items[index].present {
+			continue
+		}
+		file, openErr := os.OpenFile(items[index].staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, items[index].mode)
+		if openErr != nil {
+			return fmt.Errorf("stage wasm32-web artifact %s: %w", items[index].path, openErr)
+		}
+		_, writeErr := file.Write(items[index].raw)
+		if writeErr == nil {
+			writeErr = file.Sync()
+		}
+		closeErr := file.Close()
+		if writeErr != nil {
+			return fmt.Errorf("stage wasm32-web artifact %s: %w", items[index].path, writeErr)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("close staged wasm32-web artifact %s: %w", items[index].path, closeErr)
+		}
+	}
+
+	processed := 0
+	rollback := func() error {
+		var rollbackErr error
+		for index := processed - 1; index >= 0; index-- {
+			item := &items[index]
+			if removeErr := os.Remove(item.path); removeErr != nil && !os.IsNotExist(removeErr) && rollbackErr == nil {
+				rollbackErr = removeErr
+			}
+			if item.hadOld {
+				if restoreErr := rename(item.backup, item.path); restoreErr != nil && rollbackErr == nil {
+					rollbackErr = restoreErr
+				}
+			}
+		}
+		return rollbackErr
+	}
+
+	for index := range items {
+		item := &items[index]
+		if _, statErr := os.Stat(item.path); statErr == nil {
+			if err := rename(item.path, item.backup); err != nil {
+				if rollbackErr := rollback(); rollbackErr != nil {
+					return fmt.Errorf("backup wasm32-web artifact %s: %v; rollback: %w", item.path, err, rollbackErr)
+				}
+				return fmt.Errorf("backup wasm32-web artifact %s: %w", item.path, err)
+			}
+			item.hadOld = true
+		} else if !os.IsNotExist(statErr) {
+			if rollbackErr := rollback(); rollbackErr != nil {
+				return fmt.Errorf("inspect wasm32-web artifact %s: %v; rollback: %w", item.path, statErr, rollbackErr)
+			}
+			return fmt.Errorf("inspect wasm32-web artifact %s: %w", item.path, statErr)
+		}
+		processed = index + 1
+		if item.present {
+			if err := rename(item.staged, item.path); err != nil {
+				if rollbackErr := rollback(); rollbackErr != nil {
+					return fmt.Errorf("publish wasm32-web artifact %s: %v; rollback: %w", item.path, err, rollbackErr)
+				}
+				return fmt.Errorf("publish wasm32-web artifact %s: %w", item.path, err)
+			}
+		}
+	}
+	if directoryHandle, err := os.Open(directory); err == nil {
+		_ = directoryHandle.Sync()
+		_ = directoryHandle.Close()
+	}
+	return nil
 }
 
 func relocateWASMGlobalSlots(funcs []IRFunc, offset int) []IRFunc {
@@ -1833,6 +2312,21 @@ func buildEmbeddedSelfHostTimeRuntimeObject(
 	return buildEmbeddedSelfHostRuntimeObject(target, src, filename, codegen)
 }
 
+func buildEmbeddedSurfaceV2RuntimeObject(
+	target string,
+	codegen func([]IRFunc, [][]byte) (*Object, error),
+) (*Object, error) {
+	if target != "linux-x64" {
+		return nil, fmt.Errorf("Surface v2 trusted runtime not available for target %s", target)
+	}
+	return buildEmbeddedSelfHostRuntimeObject(
+		target,
+		embeddedSurfaceV2LinuxX64,
+		"<embedded selfhostrt surface_v2_linux_x64>",
+		codegen,
+	)
+}
+
 func buildEmbeddedSelfHostRuntimeObject(
 	target string,
 	src []byte,
@@ -1859,6 +2353,12 @@ var embeddedActorsI386 []byte
 
 //go:embed selfhostrt/time_ilp32.tetra
 var embeddedTimeILP32 []byte
+
+//go:embed selfhostrt/surface_v2_linux_x64.tetra
+var embeddedSurfaceV2LinuxX64 []byte
+
+//go:embed runtime/surface_v2/trusted-native-inputs.json
+var embeddedSurfaceV2TrustedNativeInputs []byte
 
 // ---- x86_filesystem_runtime.go ----
 

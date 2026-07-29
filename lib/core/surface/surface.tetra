@@ -32,6 +32,22 @@ struct Surface:
     width: Int
     height: Int
 
+struct FontHandle:
+    value: Int
+
+struct FontRegistration:
+    status: Int
+    font: FontHandle
+
+struct TextShapeResult:
+    status: Int
+    glyph_count: Int
+    required_words: Int
+
+struct GlyphRasterResult:
+    status: Int
+    required_bytes: Int
+
 struct Frame:
     surface: Surface
     width: Int
@@ -430,3 +446,86 @@ uses surface:
 func request_redraw(surface: borrow Surface) -> Int
 uses surface:
     return core.surface_request_redraw(surface.handle)
+
+// Surface v2 trusted runtime and caller-owned native text boundary.
+func runtime_abi_version() -> Int
+uses surface:
+    return core.surface_v2_abi_version()
+
+func text_capabilities() -> Int
+uses surface:
+    return core.surface_v2_text_capabilities()
+
+// Snapshot words: total backing allocation count/bytes and live logical
+// allocation count/requested bytes. Counters are monotonic/saturating; callers
+// compute per-operation deltas from caller-owned snapshots.
+func allocation_snapshot(out_words: inout []i32) -> Int
+uses mem, surface:
+    return core.surface_v2_allocation_snapshot(out_words)
+
+func text_status_ok() -> Int:
+    return 0
+
+func text_status_invalid_argument() -> Int:
+    return 1
+
+func text_status_invalid_utf8() -> Int:
+    return 2
+
+func text_status_invalid_direction() -> Int:
+    return 3
+
+func text_status_insufficient_capacity() -> Int:
+    return 4
+
+func text_status_invalid_font_handle() -> Int:
+    return 5
+
+func text_status_font_limit() -> Int:
+    return 6
+
+func text_status_backend_failure() -> Int:
+    return 7
+
+func text_style_word(size_26_6: Int, direction: Int) -> Int:
+    return size_26_6 + direction * 1048576
+
+func register_font(font_bytes: borrow []u8, face_index: Int, flags: Int, out_handle: inout []i32) -> FontRegistration
+uses mem, surface:
+    if out_handle.len < 1:
+        return FontRegistration(status: text_status_invalid_argument(), font: FontHandle(value: 0))
+    let status: Int = core.surface_v2_register_font(font_bytes, face_index, flags, out_handle)
+    if status != text_status_ok():
+        return FontRegistration(status: status, font: FontHandle(value: 0))
+    return FontRegistration(status: status, font: FontHandle(value: out_handle[0]))
+
+func register_font_pack(pack_id: Int, out_handle: inout []i32) -> FontRegistration
+uses mem, surface:
+    if out_handle.len < 1:
+        return FontRegistration(status: text_status_invalid_argument(), font: FontHandle(value: 0))
+    out_handle[0] = 0
+    let status: Int = core.surface_v2_register_font_pack(pack_id, out_handle)
+    if status != text_status_ok():
+        return FontRegistration(status: status, font: FontHandle(value: 0))
+    return FontRegistration(status: status, font: FontHandle(value: out_handle[0]))
+
+func release_font(font: FontHandle) -> Int
+uses mem, surface:
+    return core.surface_v2_release_font(font.value)
+
+func shape_utf8(font: FontHandle, text_bytes: borrow []u8, size_26_6: Int, direction: Int, out_glyph_words: inout []i32, required_storage: inout []i32) -> TextShapeResult
+uses mem, surface:
+    if required_storage.len < 1:
+        return TextShapeResult(status: text_status_invalid_argument(), glyph_count: 0, required_words: 0)
+    required_storage[0] = 0
+    let status: Int = core.surface_v2_shape_utf8(font.value, text_bytes, text_style_word(size_26_6, direction), out_glyph_words, required_storage, 0)
+    let required: Int = required_storage[0]
+    return TextShapeResult(status: status, glyph_count: required / 6, required_words: required)
+
+func raster_glyph(font: FontHandle, glyph_id: Int, size_26_6: Int, out_pixels: inout []u8, out_metrics: inout []i32, required_storage: inout []i32) -> GlyphRasterResult
+uses mem, surface:
+    if required_storage.len < 1:
+        return GlyphRasterResult(status: text_status_invalid_argument(), required_bytes: 0)
+    required_storage[0] = 0
+    let status: Int = core.surface_v2_raster_glyph(font.value, glyph_id, size_26_6, out_pixels, out_metrics, required_storage)
+    return GlyphRasterResult(status: status, required_bytes: required_storage[0])

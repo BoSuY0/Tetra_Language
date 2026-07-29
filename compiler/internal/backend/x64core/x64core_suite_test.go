@@ -2032,7 +2032,7 @@ func TestABIDiagnosticEmitSharedRejectsMissingSymAddrName(t *testing.T) {
 	}
 }
 
-func TestABIDiagnosticEmitSharedRejectsUnsupportedReturnSlots(t *testing.T) {
+func TestABIEmitSharedSupportsCallerOwnedLargeReturnBuffer(t *testing.T) {
 	emitFn := NewEmitFunc(x64abi.LinuxSysV())
 	e := &x64.Emitter{}
 	var dataBlobs [][]byte
@@ -2040,7 +2040,7 @@ func TestABIDiagnosticEmitSharedRejectsUnsupportedReturnSlots(t *testing.T) {
 	var callPatches []x64obj.CallPatch
 	var importPatches []x64obj.ImportPatch
 	err := emitFn(e, ir.IRFunc{
-		Name:        "__test_bad_return_slots",
+		Name:        "__test_large_return_slots",
 		ParamSlots:  0,
 		LocalSlots:  0,
 		ReturnSlots: 11,
@@ -2059,8 +2059,11 @@ func TestABIDiagnosticEmitSharedRejectsUnsupportedReturnSlots(t *testing.T) {
 			{Kind: ir.IRReturn},
 		},
 	}, &dataBlobs, &leaPatches, &callPatches, &importPatches, x64.CodegenOptions{})
-	if err == nil || !strings.Contains(err.Error(), "unsupported return slots") {
-		t.Fatalf("unexpected error: %v", err)
+	if err != nil {
+		t.Fatalf("large return emission failed: %v", err)
+	}
+	if len(e.Buf) == 0 {
+		t.Fatalf("large return emission produced no code")
 	}
 }
 

@@ -44,7 +44,7 @@ func allocationPlanIsPlannedOnly(plan *allocplan.Plan) bool {
 }
 
 func ValidateAllocationLowering(plan *allocplan.Plan, prog *ir.IRProgram) error {
-	return validateAllocationLowering(plan, prog, prog)
+	return validateAllocationLowering(plan, prog, prog, nil)
 }
 
 func ValidateAllocationLoweringWithSummaryProgram(
@@ -52,13 +52,29 @@ func ValidateAllocationLoweringWithSummaryProgram(
 	prog *ir.IRProgram,
 	summaryProg *ir.IRProgram,
 ) error {
-	return validateAllocationLowering(plan, prog, summaryProg)
+	return validateAllocationLowering(plan, prog, summaryProg, nil)
+}
+
+type AllocationSummaryCache struct {
+	stack map[string]stackCallSummary
+}
+
+func BuildAllocationSummaryCache(prog *ir.IRProgram, previous *AllocationSummaryCache, changedFunctions map[string]bool) *AllocationSummaryCache {
+	return &AllocationSummaryCache{stack: buildStackCallSummariesIncremental(prog, previous, changedFunctions)}
+}
+
+func ValidateAllocationLoweringWithSummaryCache(plan *allocplan.Plan, prog *ir.IRProgram, cache *AllocationSummaryCache) error {
+	if cache == nil {
+		return ValidateAllocationLowering(plan, prog)
+	}
+	return validateAllocationLowering(plan, prog, prog, cache.stack)
 }
 
 func validateAllocationLowering(
 	plan *allocplan.Plan,
 	prog *ir.IRProgram,
 	summaryProg *ir.IRProgram,
+	prebuiltStackSummaries map[string]stackCallSummary,
 ) error {
 	if err := ValidateAllocationPlan(plan); err != nil {
 		return err
@@ -299,7 +315,10 @@ func validateAllocationLowering(
 			}
 		}
 	}
-	stackCallSummaries := buildStackCallSummaries(summaryProg)
+	stackCallSummaries := prebuiltStackSummaries
+	if stackCallSummaries == nil {
+		stackCallSummaries = buildStackCallSummaries(summaryProg)
+	}
 	if err := validateStackAllocationsDoNotEscape(prog, stackAllocs, stackCallSummaries); err != nil {
 		return err
 	}
@@ -309,11 +328,16 @@ func validateAllocationLowering(
 	if err := validateFunctionTempRegionResets(prog, regionAllocs); err != nil {
 		return err
 	}
-	if err := validateExplicitIslandLifetimes(prog, summaryProg, expectedIsland); err != nil {
-		return err
+	if len(expectedIsland) > 0 {
+		if err := validateExplicitIslandLifetimes(prog, summaryProg, expectedIsland); err != nil {
+			return err
+		}
 	}
 	for fn, allocs := range expected {
 		for id, storage := range allocs {
+			if storage == allocplan.StorageEliminated {
+				continue
+			}
 			if !seen[fn][id] {
 				return fmt.Errorf(
 					("allocation lowering validation: %s allocation %q reports actual " +
@@ -1320,22 +1344,59 @@ func islandLifetimeStateKey(state islandLifetimeState) string {
 }
 
 func buildStackCallSummaries(prog *ir.IRProgram) map[string]stackCallSummary {
+	return buildStackCallSummariesIncremental(prog, nil, nil)
+}
+
+func buildStackCallSummariesIncremental(prog *ir.IRProgram, previous *AllocationSummaryCache, changedFunctions map[string]bool) map[string]stackCallSummary {
 	if prog == nil {
 		return nil
 	}
 	summaries := map[string]stackCallSummary{}
-	for changed := true; changed; {
-		changed = false
-		for _, fn := range prog.Funcs {
-			summary, ok := summarizeStackCall(fn, summaries)
-			if !ok {
+	functions := make(map[string]ir.IRFunc, len(prog.Funcs))
+	callers := make(map[string][]string, len(prog.Funcs))
+	queue := make([]string, 0, len(prog.Funcs))
+	queued := make(map[string]bool, len(prog.Funcs))
+	for _, fn := range prog.Funcs {
+		functions[fn.Name] = fn
+		if previous == nil || changedFunctions == nil || changedFunctions[fn.Name] {
+			queue = append(queue, fn.Name)
+			queued[fn.Name] = true
+		} else if cached, ok := previous.stack[fn.Name]; ok {
+			summaries[fn.Name] = cached
+		} else {
+			queue = append(queue, fn.Name)
+			queued[fn.Name] = true
+		}
+		seenCallee := map[string]bool{}
+		for _, instr := range fn.Instrs {
+			if instr.Kind != ir.IRCall || instr.Name == "" || seenCallee[instr.Name] {
 				continue
 			}
-			if existing, exists := summaries[fn.Name]; exists && stackCallSummaryEqual(existing, summary) {
-				continue
+			seenCallee[instr.Name] = true
+			callers[instr.Name] = append(callers[instr.Name], fn.Name)
+		}
+	}
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		queued[name] = false
+		fn, exists := functions[name]
+		if !exists {
+			continue
+		}
+		summary, ok := summarizeStackCall(fn, summaries)
+		if !ok {
+			continue
+		}
+		if existing, exists := summaries[name]; exists && stackCallSummaryEqual(existing, summary) {
+			continue
+		}
+		summaries[name] = summary
+		for _, caller := range callers[name] {
+			if !queued[caller] {
+				queue = append(queue, caller)
+				queued[caller] = true
 			}
-			summaries[fn.Name] = summary
-			changed = true
 		}
 	}
 	return summaries

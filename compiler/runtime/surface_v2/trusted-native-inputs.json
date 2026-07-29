@@ -1,0 +1,135 @@
+{
+  "schema": "tetra.surface.trusted-native-inputs.v1",
+  "abi": "tetra.surface.runtime.v2",
+  "build_profile": {
+    "toolchain": "hermetic-static-linux-x64",
+    "flags": [
+      "clang:22.1.5",
+      "clang++:22.1.5",
+      "cmake:4.2.1",
+      "gnu-ld:2.46.0",
+      "tar:1.35",
+      "two-pass-static-partial-link",
+      "canonical-et-rel",
+      "no-pkg-config",
+      "no-libc-syscall-shim"
+    ]
+  },
+  "boundary": {
+    "pointer_ownership": "caller-owned",
+    "borrow_duration": "until-return",
+    "callbacks": "forbidden",
+    "thread": "ui-thread-only"
+  },
+  "license": {
+    "path": "LICENSE",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  },
+  "source": {
+    "path": "selfhostrt/surface_v2_linux_x64.tetra",
+    "sha256": "d6c88ffb2bac9884784bf8690b577607a2b41d352df36e9c79819d37cc78b8ed"
+  },
+  "text_bridge": {
+    "path": "internal/buildnative/native/surface_v2_text_linux_x64.c",
+    "sha256": "847aa42bb11654aaa9c0db9c0b9436eefde81e51d35ff13b4d68915fb3baef8a"
+  },
+  "font_manifest": {
+    "path": "assets/surface/fonts/manifest.json",
+    "sha256": "1fd11f53e8bcb0bec9201f2f72d985ea6e288e0d94066eb44b581a5e4eb6984c"
+  },
+  "font_header": {
+    "path": "internal/buildnative/native/surface_v2_builtin_fonts.h",
+    "sha256": "64074e05512713bd046f2f59af766548b6de1976138784e5b3638a331f334f27"
+  },
+  "text_object_sha256": "f399569f5e3a2def6e3007fa8bebe59cba178cb0a824015c6daf83238c84f849",
+  "asset_bridge": {
+    "path": "internal/buildnative/native/surface_v2_assets.c",
+    "sha256": "e7857c971dadc8586da3966fb0ac74368558fde0f0d964b857a5f2b7fe3a5e46"
+  },
+  "asset_object_sha256": "d96613051b3883acd23f116e3f9957b18770d4eb337e65c4a1c95a8c2e0be5c7",
+  "dependencies": [
+    {
+      "name": "HarfBuzz",
+      "version": "14.2.0",
+      "source_path": "https://github.com/harfbuzz/harfbuzz/releases/download/14.2.0/harfbuzz-14.2.0.tar.xz",
+      "source_sha256": "94017020f96d025bb66ae91574e4cf334bcad23e8175a8a40565b3721bc2eaff",
+      "license": "MIT",
+      "license_path": "licenses/HARFBUZZ-COPYING",
+      "license_sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64",
+      "build": {
+        "toolchain": "cmake-static-two-pass-gnu-ld",
+        "flags": ["feature-minimal", "no-system-dependencies", "no-pkg-config"]
+      }
+    },
+    {
+      "name": "FreeType",
+      "version": "2.14.3",
+      "source_path": "https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz",
+      "source_sha256": "36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f",
+      "license": "FTL",
+      "license_path": "licenses/FREETYPE-FTL.TXT",
+      "license_sha256": "5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f",
+      "build": {
+        "toolchain": "cmake-static-two-pass-gnu-ld",
+        "flags": ["truetype", "sfnt", "smooth", "no-system-dependencies", "no-pkg-config"]
+      }
+    },
+    {
+      "name": "stb_image",
+      "version": "31c1ad37456438565541f4919958214b6e762fb4",
+      "source_path": "https://raw.githubusercontent.com/nothings/stb/31c1ad37456438565541f4919958214b6e762fb4/stb_image.h",
+      "source_sha256": "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3",
+      "license": "MIT",
+      "license_path": "licenses/STB-LICENSE",
+      "license_sha256": "bebfe904b14301657e4e5d655c811d51fd31b97c455b9cc2d8600d6bac6cff63",
+      "build": {
+        "toolchain": "clang-static-two-pass-gnu-ld",
+        "flags": ["png-jpeg-only", "no-stdio", "no-thread-locals", "no-system-dependencies"]
+      }
+    },
+    {
+      "name": "libwebp",
+      "version": "1.6.0",
+      "source_path": "https://chromium.googlesource.com/webm/libwebp/+archive/refs/tags/v1.6.0.tar.gz",
+      "source_sha256": "656ef54cc863800c8a06de7785f703a42102a32654bc36cc8832f5c90f953561",
+      "license": "BSD-3-Clause",
+      "license_path": "licenses/LIBWEBP-COPYING",
+      "license_sha256": "e293d1dddc9785200b1f58a4f5293543cf8566d9e0b8a3c02fad955035b19f42",
+      "build": {
+        "toolchain": "cmake-static-two-pass-gnu-ld",
+        "flags": ["decoder-only", "no-thread", "no-simd", "no-system-dependencies"]
+      }
+    }
+  ],
+  "excluded": [],
+  "sbom": {
+    "format": "spdx-2.3-json-input",
+    "namespace": "https://tetra.dev/sbom/surface-v2/native-inputs/v1",
+    "components": [
+      {
+        "name": "HarfBuzz",
+        "version": "14.2.0",
+        "sha256": "94017020f96d025bb66ae91574e4cf334bcad23e8175a8a40565b3721bc2eaff",
+        "license": "MIT"
+      },
+      {
+        "name": "FreeType",
+        "version": "2.14.3",
+        "sha256": "36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f",
+        "license": "FTL"
+      },
+      {
+        "name": "stb_image",
+        "version": "31c1ad37456438565541f4919958214b6e762fb4",
+        "sha256": "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3",
+        "license": "MIT"
+      },
+      {
+        "name": "libwebp",
+        "version": "1.6.0",
+        "sha256": "656ef54cc863800c8a06de7785f703a42102a32654bc36cc8832f5c90f953561",
+        "license": "BSD-3-Clause"
+      }
+    ]
+  }
+}

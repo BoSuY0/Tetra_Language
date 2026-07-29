@@ -8,9 +8,22 @@ import (
 )
 
 type Image struct {
-	Code        []byte
-	Data        []byte
-	EntryOffset uint64
+	Code              []byte
+	Data              []byte
+	EntryOffset       uint64
+	DynamicImports    []DynamicImport
+	DynamicCallRelocs []DynamicCallReloc
+}
+
+type DynamicImport struct {
+	Library string
+	Symbol  string
+}
+
+type DynamicCallReloc struct {
+	At      int
+	Library string
+	Symbol  string
 }
 
 const LinuxX64BaseVaddr = 0x400000
@@ -83,6 +96,9 @@ func LinuxX86Layout(codeSize, dataSize int) LinuxX86LayoutInfo {
 func WriteELF64LinuxX64(path string, img *Image) error {
 	if img == nil {
 		return fmt.Errorf("missing ELF image")
+	}
+	if len(img.DynamicImports) != 0 || len(img.DynamicCallRelocs) != 0 {
+		return writeELF64LinuxX64Dynamic(path, img)
 	}
 	if img.EntryOffset > uint64(len(img.Code)) {
 		return fmt.Errorf("entry offset out of range")

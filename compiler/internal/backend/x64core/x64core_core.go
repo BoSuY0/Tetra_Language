@@ -435,6 +435,9 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		if err != nil {
 			return fmt.Errorf("x64 backend: %w", err)
 		}
+		if x64abi.UsesCallerReturnBuffer(fn.ReturnSlots) {
+			opt.DisableMachinePaths = true
+		}
 
 		labelOffsets := make(map[int]int)
 		var patches []labelPatch
@@ -980,18 +983,22 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			return err
 		}
 
+		returnBufferSlots := 0
+		if x64abi.UsesCallerReturnBuffer(fn.ReturnSlots) {
+			returnBufferSlots = 1
+		}
 		functionTempRegionSlots := 0
 		var functionTempRegionBaseOffset int32
 		var functionTempRegionSizeOffset int32
 		if functionHasTempRegionIR(fn) {
 			functionTempRegionSlots = 2
-			functionTempRegionBaseOffset = -int32((fn.LocalSlots + 1) * 8)
-			functionTempRegionSizeOffset = -int32((fn.LocalSlots + 2) * 8)
+			functionTempRegionBaseOffset = -int32((fn.LocalSlots + returnBufferSlots + 1) * 8)
+			functionTempRegionSizeOffset = -int32((fn.LocalSlots + returnBufferSlots + 2) * 8)
 		}
 
 		e.PushRbp()
 		e.MovRbpRsp()
-		localSize := x64.AlignStackSize((fn.LocalSlots + functionTempRegionSlots) * 8)
+		localSize := x64.AlignStackSize((fn.LocalSlots + returnBufferSlots + functionTempRegionSlots) * 8)
 		if localSize > 0 {
 			e.SubRspImm32(int32(localSize))
 		}
@@ -1257,78 +1264,83 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				if err := pop(fn.ReturnSlots); err != nil {
 					return err
 				}
-				switch fn.ReturnSlots {
-				case 1:
-					e.PopRax()
-				case 2:
-					e.PopRdx()
-					e.PopRax()
-				case 3:
-					e.PopR8()
-					e.PopRdx()
-					e.PopRax()
-				case 4:
-					e.PopR9()
-					e.PopR8()
-					e.PopRdx()
-					e.PopRax()
-				case 5:
-					e.PopR10()
-					e.PopR9()
-					e.PopR8()
-					e.PopRdx()
-					e.PopRax()
-				case 6:
-					e.PopR11()
-					e.PopR10()
-					e.PopR9()
-					e.PopR8()
-					e.PopRdx()
-					e.PopRax()
-				case 7:
-					e.PopR12()
-					e.PopR11()
-					e.PopR10()
-					e.PopR9()
-					e.PopR8()
-					e.PopRdx()
-					e.PopRax()
-				case 8:
-					e.PopR13()
-					e.PopR12()
-					e.PopR11()
-					e.PopR10()
-					e.PopR9()
-					e.PopR8()
-					e.PopRdx()
-					e.PopRax()
-				case 9:
-					e.PopR14()
-					e.PopR13()
-					e.PopR12()
-					e.PopR11()
-					e.PopR10()
-					e.PopR9()
-					e.PopR8()
-					e.PopRdx()
-					e.PopRax()
-				case 10:
-					e.PopRbx()
-					e.PopR14()
-					e.PopR13()
-					e.PopR12()
-					e.PopR11()
-					e.PopR10()
-					e.PopR9()
-					e.PopR8()
-					e.PopRdx()
-					e.PopRax()
-				default:
-					return fmt.Errorf(
-						"unsupported return slots %d in function %q",
-						fn.ReturnSlots,
-						fn.Name,
-					)
+				if x64abi.UsesCallerReturnBuffer(fn.ReturnSlots) {
+					e.MovRdiFromRbpDisp(x64abi.CallerReturnBufferLocalOffset(fn))
+					for i := fn.ReturnSlots - 1; i >= 0; i-- {
+						e.PopRax()
+						e.MovMem64RdiDispRax(int32((fn.ReturnSlots - 1 - i) * 8))
+					}
+				} else {
+					switch fn.ReturnSlots {
+					case 0:
+					case 1:
+						e.PopRax()
+					case 2:
+						e.PopRdx()
+						e.PopRax()
+					case 3:
+						e.PopR8()
+						e.PopRdx()
+						e.PopRax()
+					case 4:
+						e.PopR9()
+						e.PopR8()
+						e.PopRdx()
+						e.PopRax()
+					case 5:
+						e.PopR10()
+						e.PopR9()
+						e.PopR8()
+						e.PopRdx()
+						e.PopRax()
+					case 6:
+						e.PopR11()
+						e.PopR10()
+						e.PopR9()
+						e.PopR8()
+						e.PopRdx()
+						e.PopRax()
+					case 7:
+						e.PopR12()
+						e.PopR11()
+						e.PopR10()
+						e.PopR9()
+						e.PopR8()
+						e.PopRdx()
+						e.PopRax()
+					case 8:
+						e.PopR13()
+						e.PopR12()
+						e.PopR11()
+						e.PopR10()
+						e.PopR9()
+						e.PopR8()
+						e.PopRdx()
+						e.PopRax()
+					case 9:
+						e.PopR14()
+						e.PopR13()
+						e.PopR12()
+						e.PopR11()
+						e.PopR10()
+						e.PopR9()
+						e.PopR8()
+						e.PopRdx()
+						e.PopRax()
+					case 10:
+						e.PopRbx()
+						e.PopR14()
+						e.PopR13()
+						e.PopR12()
+						e.PopR11()
+						e.PopR10()
+						e.PopR9()
+						e.PopR8()
+						e.PopRdx()
+						e.PopRax()
+					default:
+						return fmt.Errorf("internal error: direct return slots %d", fn.ReturnSlots)
+					}
 				}
 				if opt.EmitRuntimeHeapTelemetry && fn.Name == opt.RuntimeHeapTelemetryMain {
 					telemetry, err := ensureRuntimeHeapTelemetryState()

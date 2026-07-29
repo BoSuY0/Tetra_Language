@@ -440,6 +440,17 @@ type Fact struct {
 }
 
 func FromCheckedProgram(checked *semantics.CheckedProgram) (*Program, error) {
+	return FromCheckedProgramIncremental(checked, nil, nil)
+}
+
+// FromCheckedProgramIncremental reuses immutable PLIR functions only for
+// modules whose source and public dependency contracts were verified unchanged
+// by the caller. Changed functions use the exact full-build builder below.
+func FromCheckedProgramIncremental(
+	checked *semantics.CheckedProgram,
+	previous *Program,
+	changedModules map[string]bool,
+) (*Program, error) {
 	if checked == nil {
 		return nil, fmt.Errorf("plir: missing checked program")
 	}
@@ -447,7 +458,21 @@ func FromCheckedProgram(checked *semantics.CheckedProgram) (*Program, error) {
 	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
 	helperOffsetProofs := corerangeproof.CollectHelperOffsetProofs(checked)
+	previousByName := make(map[string]Function)
+	if previous != nil {
+		for _, fn := range previous.Funcs {
+			previousByName[fn.Name] = fn
+		}
+	}
 	for _, fn := range checked.Funcs {
+		if previous != nil && !changedModules[fn.Module] {
+			cached, ok := previousByName[fn.Name]
+			if !ok || cached.Module != fn.Module {
+				return nil, fmt.Errorf("plir: verified unchanged module %q is missing cached function %q", fn.Module, fn.Name)
+			}
+			out.Funcs = append(out.Funcs, cached)
+			continue
+		}
 		l := &builder{
 			fn:                      fn,
 			funcs:                   checked.FuncSigs,

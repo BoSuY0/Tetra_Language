@@ -628,7 +628,7 @@ func validateReportRow(index int, row ReportRow) []string {
 		issues = append(issues, prefix+": source_fact_id is required")
 	}
 	if strings.TrimSpace(row.SiteID) == "" {
-		issues = append(issues, prefix+": site_id is required")
+		issues = append(issues, fmt.Sprintf("%s: site_id is required for source_fact_id %q", prefix, row.SourceFactID))
 	}
 	if strings.TrimSpace(row.Claim) == "" {
 		issues = append(issues, prefix+": claim is required")

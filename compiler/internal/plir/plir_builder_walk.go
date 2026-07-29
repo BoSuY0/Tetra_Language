@@ -49,6 +49,11 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			}
 			assignmentWalked = true
 		}
+		if field, ok := s.Target.(*frontend.FieldAccessExpr); ok {
+			targetPath := exprPath(field)
+			b.walkExpr(s.Value, targetPath)
+			assignmentWalked = true
+		}
 		if !assignmentWalked {
 			b.walkExpr(s.Value, "")
 		}
@@ -79,6 +84,9 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 				b.rememberAliasMetadata(id.Name, s.Value)
 				b.invalidateActiveProofForLocal(id.Name)
 			}
+		}
+		if field, ok := s.Target.(*frontend.FieldAccessExpr); ok {
+			b.recordFieldAssignment(field, s.Value, s.At)
 		}
 	case *frontend.ReturnStmt:
 		b.walkExpr(s.Value, "$return")
@@ -490,6 +498,39 @@ func (b *builder) recordGlobalStore(name string, expr frontend.Expr, pos fronten
 			Note:    "global store",
 		},
 	)
+}
+
+func (b *builder) recordFieldAssignment(
+	target *frontend.FieldAccessExpr,
+	expr frontend.Expr,
+	pos frontend.Position,
+) {
+	targetPath := exprPath(target)
+	if targetPath == "" {
+		return
+	}
+	input := exprPath(expr)
+	inputs := []string{targetPath}
+	if input != "" && input != targetPath {
+		inputs = append([]string{input}, inputs...)
+	}
+	kind := OpAggregate
+	note := "aggregate field assignment"
+	root := targetPath
+	if dot := strings.IndexByte(root, '.'); dot >= 0 {
+		root = root[:dot]
+	}
+	if b.isGlobalName(root) {
+		kind = OpGlobalStore
+		note = "global field store"
+	}
+	b.addOperation(Operation{
+		Kind:    kind,
+		Source:  sourceString(pos),
+		Inputs:  inputs,
+		Outputs: []string{targetPath},
+		Note:    note,
+	})
 }
 
 func (b *builder) isGlobalName(name string) bool {

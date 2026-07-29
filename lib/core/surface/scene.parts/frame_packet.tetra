@@ -1,0 +1,151 @@
+// Versioned, flat Surface 2 renderer input. The packet contains only data
+// committed by the canonical ResolvedScene; it never derives fields from a
+// source path or reconstructs a parallel component topology.
+module lib.core.scene
+
+func frame_packet_magic() -> Int:
+    return 844318292
+
+func frame_packet_version() -> Int:
+    return 2
+
+func frame_packet_header_bytes() -> Int:
+    return 64
+
+func frame_packet_max_bytes() -> Int:
+    return 16777216
+
+func frame_packet_max_nodes() -> Int:
+    return 16384
+
+func frame_packet_max_records() -> Int:
+    return 131072
+
+func frame_packet_scene_is_current(arena: borrow SceneArena, scene: ResolvedScene) -> Bool:
+    return resolved_scene_valid(arena, scene) && scene.epoch == arena.epoch && scene.bank == arena.active_bank && scene.words_len == arena.active_words_len
+
+func frame_packet_validate_current(arena: borrow SceneArena, scene: ResolvedScene) -> Int:
+    if !frame_packet_scene_is_current(arena, scene):
+        return error_state()
+    let text_count: Int = active_text_count(arena)
+    if text_count < 0 || text_count > text_bank_capacity(arena):
+        return error_invalid()
+    let text_base: Int = active_text_base(arena)
+    if !text.validate_utf8(__method.borrow(arena.text.window(text_base, text_count))):
+        return error_invalid_utf8()
+    var cursor: Int = header_stride()
+    var nodes: Int = 0
+    var records: Int = 0
+    while cursor < scene.words_len:
+        let tag: Int = active_get(arena, cursor)
+        let stride: Int = record_stride(tag)
+        if stride <= 0 || !range_fits(cursor, stride, scene.words_len):
+            return error_invalid()
+        records = records + 1
+        if records > frame_packet_max_records():
+            return error_capacity()
+        if tag == tag_node():
+            nodes = nodes + 1
+            if nodes > frame_packet_max_nodes():
+                return error_capacity()
+        cursor = cursor + stride
+    if cursor != scene.words_len || nodes != resolved_node_count(arena, scene):
+        return error_invalid()
+    return error_ok()
+
+func frame_packet_required_bytes(arena: borrow SceneArena, scene: ResolvedScene) -> Int:
+    let validation: Int = frame_packet_validate_current(arena, scene)
+    if validation != error_ok():
+        return -validation
+    let words_count: Int = scene.words_len
+    let text_count: Int = active_text_count(arena)
+    if words_count <= 0 || words_count > (frame_packet_max_bytes() - frame_packet_header_bytes()) / 4:
+        return -error_capacity()
+    let scene_bytes: Int = words_count * 4
+    let total: Int = frame_packet_header_bytes() + scene_bytes + text_count
+    if scene_bytes / 4 != words_count || total < scene_bytes || total > frame_packet_max_bytes():
+        return -error_capacity()
+    return total
+
+func frame_packet_write_i32_le(out: inout []u8, start: Int, value: Int) -> Int
+uses mem:
+    if start < 0 || !range_fits(start, 4, out.len):
+        return -error_capacity()
+    if value == -2147483648:
+        out[start] = 0
+        out[start + 1] = 0
+        out[start + 2] = 0
+        out[start + 3] = 128
+        return start + 4
+    if value < 0:
+        let magnitude: Int = 0 - value - 1
+        out[start] = 255 - magnitude % 256
+        out[start + 1] = 255 - magnitude / 256 % 256
+        out[start + 2] = 255 - magnitude / 65536 % 256
+        out[start + 3] = 255 - magnitude / 16777216 % 256
+        return start + 4
+    out[start] = value % 256
+    out[start + 1] = value / 256 % 256
+    out[start + 2] = value / 65536 % 256
+    out[start + 3] = value / 16777216 % 256
+    return start + 4
+
+func write_frame_packet(arena: borrow SceneArena, scene: ResolvedScene, width_26_6: Int, height_26_6: Int, scale_26_6: Int, out: inout []u8) -> Int
+uses mem:
+    let required: Int = frame_packet_required_bytes(arena, scene)
+    if required <= 0:
+        return required
+    if width_26_6 <= 0 || height_26_6 <= 0 || scale_26_6 <= 0 || width_26_6 > 2147483647 || height_26_6 > 2147483647 || scale_26_6 > 2147483647:
+        return -error_invalid()
+    if out.len < required:
+        return -error_capacity()
+
+    let scene_offset: Int = frame_packet_header_bytes()
+    let text_offset: Int = scene_offset + scene.words_len * 4
+    let text_count: Int = active_text_count(arena)
+    let window_id: Int = scene.epoch / epoch_window_stride()
+    var offset: Int = 0
+    offset = frame_packet_write_i32_le(out, offset, frame_packet_magic())
+    offset = frame_packet_write_i32_le(out, offset, frame_packet_version())
+    offset = frame_packet_write_i32_le(out, offset, frame_packet_header_bytes())
+    offset = frame_packet_write_i32_le(out, offset, required)
+    offset = frame_packet_write_i32_le(out, offset, 0)
+    offset = frame_packet_write_i32_le(out, offset, window_id)
+    offset = frame_packet_write_i32_le(out, offset, scene.epoch)
+    offset = frame_packet_write_i32_le(out, offset, width_26_6)
+    offset = frame_packet_write_i32_le(out, offset, height_26_6)
+    offset = frame_packet_write_i32_le(out, offset, scale_26_6)
+    offset = frame_packet_write_i32_le(out, offset, scene_offset)
+    offset = frame_packet_write_i32_le(out, offset, scene.words_len)
+    offset = frame_packet_write_i32_le(out, offset, text_offset)
+    offset = frame_packet_write_i32_le(out, offset, text_count)
+    offset = frame_packet_write_i32_le(out, offset, resolved_node_count(arena, scene))
+    offset = frame_packet_write_i32_le(out, offset, canonical_scene_version())
+
+    var index: Int = 0
+    while index < header_stride():
+        var header_value: Int = active_get(arena, index)
+        if index == header_field_epoch():
+            header_value = canonical_scene_version()
+        offset = frame_packet_write_i32_le(out, offset, header_value)
+        index = index + 1
+
+    var cursor: Int = header_stride()
+    while cursor < scene.words_len:
+        let tag: Int = active_get(arena, cursor)
+        let stride: Int = record_stride(tag)
+        var field: Int = 0
+        while field < stride:
+            var record_value: Int = active_get(arena, cursor + field)
+            if tag == tag_node() && field == 4 && active_get(arena, cursor + 3) != -1:
+                record_value = canonical_scene_version()
+            offset = frame_packet_write_i32_le(out, offset, record_value)
+            field = field + 1
+        cursor = cursor + stride
+
+    let source_text_base: Int = active_text_base(arena)
+    index = 0
+    while index < text_count:
+        out[offset + index] = arena.text[source_text_base + index]
+        index = index + 1
+    return required

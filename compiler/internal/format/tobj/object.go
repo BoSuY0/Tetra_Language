@@ -12,7 +12,7 @@ import (
 
 const (
 	objectMagic   = "TOBJ"
-	objectVersion = 6
+	objectVersion = 7
 
 	ContractDigestPrefix = "sha256:"
 
@@ -59,6 +59,16 @@ const (
 	RelocFuncAddrDisp32 RelocKind = 4
 	RelocDataAbs32      RelocKind = 5
 	RelocFuncAddrAbs32  RelocKind = 6
+	// RelocImportCallRel32 is a direct call to a versioned, trusted dynamic
+	// import identity. It is emitted only by the trusted native loader; ordinary
+	// Tetra code cannot author external imports.
+	RelocImportCallRel32 RelocKind = 7
+	// RelocDataFuncDisp32 patches a PC-relative function address stored in Data.
+	RelocDataFuncDisp32 RelocKind = 8
+	// RelocDataFuncAbs64 patches an absolute function address stored in Data.
+	RelocDataFuncAbs64 RelocKind = 9
+	// RelocDataDataAbs64 patches an absolute data address stored in Data.
+	RelocDataDataAbs64 RelocKind = 10
 )
 
 type Reloc struct {
@@ -241,7 +251,7 @@ func readObject(r io.Reader) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if version != 2 && version != 3 && version != 4 && version != 5 && version != objectVersion {
+	if version != 2 && version != 3 && version != 4 && version != 5 && version != 6 && version != objectVersion {
 		if version > objectVersion {
 			return nil, fmt.Errorf(
 				"unsupported future object version %d (max %d)",
@@ -493,7 +503,7 @@ func zeroContractDigest(digest [32]byte) bool {
 
 func validateRelocRecord(reloc Reloc, codeLen, dataLen int) error {
 	switch reloc.Kind {
-	case RelocCallRel32:
+	case RelocCallRel32, RelocImportCallRel32:
 		if reloc.Name == "" {
 			return fmt.Errorf("call relocation with empty symbol name")
 		}
@@ -518,10 +528,22 @@ func validateRelocRecord(reloc Reloc, codeLen, dataLen int) error {
 		if reloc.Name != "" {
 			return fmt.Errorf("data relocation symbol name must be empty")
 		}
+	case RelocDataFuncDisp32, RelocDataFuncAbs64, RelocDataDataAbs64:
+		if reloc.Name != "" {
+			return fmt.Errorf("data-to-function relocation symbol name must be empty")
+		}
 	default:
 		return fmt.Errorf("unsupported relocation kind %d", reloc.Kind)
 	}
-	if uint64(reloc.At)+4 > uint64(codeLen) {
+	width := uint64(4)
+	if reloc.Kind == RelocDataFuncAbs64 || reloc.Kind == RelocDataDataAbs64 {
+		width = 8
+	}
+	locationSize := codeLen
+	if reloc.Kind == RelocDataFuncDisp32 || reloc.Kind == RelocDataFuncAbs64 || reloc.Kind == RelocDataDataAbs64 {
+		locationSize = dataLen
+	}
+	if uint64(reloc.At)+width > uint64(locationSize) {
 		return fmt.Errorf("relocation offset out of range for kind %d", reloc.Kind)
 	}
 	if reloc.Kind == RelocDataDisp32 || reloc.Kind == RelocDataAbs32 {
@@ -530,6 +552,16 @@ func validateRelocRecord(reloc Reloc, codeLen, dataLen int) error {
 		}
 		if uint64(reloc.Addend) >= uint64(dataLen) {
 			return fmt.Errorf("data relocation addend out of range")
+		}
+	}
+	if reloc.Kind == RelocDataFuncDisp32 || reloc.Kind == RelocDataFuncAbs64 {
+		if codeLen == 0 || uint64(reloc.Addend) >= uint64(codeLen) {
+			return fmt.Errorf("data-to-function relocation addend out of range")
+		}
+	}
+	if reloc.Kind == RelocDataDataAbs64 {
+		if dataLen == 0 || uint64(reloc.Addend) >= uint64(dataLen) {
+			return fmt.Errorf("data-to-data relocation addend out of range")
 		}
 	}
 	return nil

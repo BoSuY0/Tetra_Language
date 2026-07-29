@@ -190,6 +190,40 @@ func TestEmitCallReturnSlotLayout(t *testing.T) {
 	}
 }
 
+func TestEmitCallLargeReturnUsesCallerOwnedBuffer(t *testing.T) {
+	cases := []struct {
+		name string
+		abi  ABI
+	}{
+		{name: "sysv", abi: LinuxSysV()},
+		{name: "win64", abi: NewWin64()},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := &x64.Emitter{}
+			stackDepth := 0
+			var callPatches []x64obj.CallPatch
+			if err := tc.abi.EmitCall(e, ir.IRInstr{
+				Kind:     ir.IRCall,
+				Name:     "large_result",
+				RetSlots: 11,
+			}, &stackDepth, &callPatches); err != nil {
+				t.Fatalf("EmitCall: %v", err)
+			}
+			if stackDepth != 11 {
+				t.Fatalf("stack depth = %d, want 11", stackDepth)
+			}
+			if len(callPatches) != 1 || callPatches[0].Name != "large_result" {
+				t.Fatalf("call patches = %#v", callPatches)
+			}
+			if len(e.Buf) == 0 {
+				t.Fatalf("caller-owned return buffer emitted no code")
+			}
+		})
+	}
+}
+
 func TestEmitCallRejectsInvalidABIInputs(t *testing.T) {
 	cases := []struct {
 		name string
@@ -233,20 +267,6 @@ func TestEmitCallRejectsInvalidABIInputs(t *testing.T) {
 			if err == nil ||
 				!strings.Contains(err.Error(), `call "bad_return" has negative ABI slots`) {
 				t.Fatalf("expected negative return slots error, got %v", err)
-			}
-
-			err = tc.abi.EmitCall(
-				e,
-				ir.IRInstr{Kind: ir.IRCall, Name: "too_many_returns", RetSlots: 11},
-				&stackDepth,
-				&callPatches,
-			)
-			if err == nil ||
-				!strings.Contains(
-					err.Error(),
-					`call "too_many_returns" has unsupported return slots`,
-				) {
-				t.Fatalf("expected unsupported return slots error, got %v", err)
 			}
 
 			err = tc.abi.EmitCall(

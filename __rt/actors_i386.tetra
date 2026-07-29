@@ -716,13 +716,13 @@ func store_context_ptr_at(base: ptr, off: i32, value: ptr, mem: cap.mem) -> ptr:
 func build_actor_stack(slot: ptr) -> ptr:
     unsafe:
         var mem: cap.mem = core.cap_mem()
-        var stack: ptr = core.alloc_bytes(65536)
-        var sp: ptr = core.ptr_add(stack, 65516, mem)
-        var _ret: ptr = store_context_ptr_at(stack, 65532, core.sym_addr("__tetra_actor_trampoline"), mem)
-        var _ebx: ptr = store_context_ptr_at(stack, 65528, 0, mem)
-        var _ebp: ptr = store_context_ptr_at(stack, 65524, 0, mem)
-        var _esi: ptr = store_context_ptr_at(stack, 65520, 0, mem)
-        var _edi: ptr = store_context_ptr_at(stack, 65516, 0, mem)
+        var stack: ptr = core.alloc_bytes(131072)
+        var sp: ptr = core.ptr_add(stack, 131052, mem)
+        var _ret: ptr = store_context_ptr_at(stack, 131068, core.sym_addr("__tetra_actor_trampoline"), mem)
+        var _ebx: ptr = store_context_ptr_at(stack, 131064, 0, mem)
+        var _ebp: ptr = store_context_ptr_at(stack, 131060, 0, mem)
+        var _esi: ptr = store_context_ptr_at(stack, 131056, 0, mem)
+        var _edi: ptr = store_context_ptr_at(stack, 131052, 0, mem)
         var _set: ptr = store_context_ptr_at(slot, 0, sp, mem)
         return slot
     return slot

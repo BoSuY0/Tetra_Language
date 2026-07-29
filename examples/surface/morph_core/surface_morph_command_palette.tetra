@@ -12,9 +12,9 @@ struct MorphCommandPaletteApp:
     block_count: Int
     a11y_projection: Bool
 
-func root_block(rect: surface.Rect) -> block.Block:
+func root_block(rect: surface.Rect) -> block.LegacyBlock:
     let paint: block.PaintSpec = block.paint_stack2(block.paint_layer_fill_radius(morph.theme_dark(), 0), block.paint_layer_overlay(morph.accent(), 44, 0))
-    let props: block.BlockProps = block.props(block.layout_overlay(rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(16), block.asset_none())
+    let props: block.LegacyBlockProps = block.props(block.layout_overlay(rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(16), block.asset_none())
     return block.make(block.id(1), block.id_none(), props)
 
 func scene_recipe_checksum() -> Int:

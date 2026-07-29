@@ -1039,6 +1039,52 @@ func TestCodegenObjectLinuxX64SmallHeapLargeMakeSliceFallbackRuns(t *testing.T) 
 	}
 }
 
+func TestCodegenObjectLinuxX64LargeAggregateReturnRunsThroughCallerOwnedBuffer(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+
+	calleeInstrs := make([]ir.IRInstr, 0, 12)
+	for value := int32(1); value <= 11; value++ {
+		calleeInstrs = append(calleeInstrs, ir.IRInstr{Kind: ir.IRConstI32, Imm: value})
+	}
+	calleeInstrs = append(calleeInstrs, ir.IRInstr{Kind: ir.IRReturn})
+
+	mainInstrs := []ir.IRInstr{
+		{Kind: ir.IRCall, Name: "large_result", RetSlots: 11},
+		{Kind: ir.IRStoreLocal, Local: 0},
+	}
+	for i := 0; i < 10; i++ {
+		mainInstrs = append(mainInstrs, ir.IRInstr{Kind: ir.IRStoreLocal, Local: 1})
+	}
+	mainInstrs = append(mainInstrs,
+		ir.IRInstr{Kind: ir.IRLoadLocal, Local: 0},
+		ir.IRInstr{Kind: ir.IRReturn},
+	)
+
+	got := buildLinkRunLinuxX64(
+		t,
+		[]ir.IRFunc{
+			{
+				Name:        "large_result",
+				ReturnSlots: 11,
+				Instrs:      calleeInstrs,
+			},
+			{
+				Name:        "main",
+				LocalSlots:  2,
+				ReturnSlots: 1,
+				Instrs:      mainInstrs,
+			},
+		},
+		x64.CodegenOptions{DisableMachinePaths: true},
+		"large-aggregate-return",
+	)
+	if got != 11 {
+		t.Fatalf("large aggregate last slot = %d, want 11", got)
+	}
+}
+
 func buildLinkRunLinuxX64(
 	t *testing.T,
 	funcs []ir.IRFunc,

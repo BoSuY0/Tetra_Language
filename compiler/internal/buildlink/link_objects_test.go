@@ -1,6 +1,7 @@
 package buildlink
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -9,6 +10,27 @@ import (
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/semantics"
 )
+
+func TestReadLinkObjectsRejectsDynamicImportsOutsideTrustedRuntimePath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "untrusted-dynamic-import.tobj")
+	obj := &tobj.Object{
+		Target: "linux-x64",
+		Module: "app.untrusted",
+		Code:   []byte{0, 0, 0, 0},
+		Relocs: []tobj.Reloc{{
+			At:   0,
+			Kind: tobj.RelocImportCallRel32,
+			Name: "libc.so.6:write",
+		}},
+	}
+	if err := tobj.WriteObject(path, obj); err != nil {
+		t.Fatalf("WriteObject: %v", err)
+	}
+	if _, err := ReadLinkObjects([]string{path}, "linux-x64"); err == nil ||
+		!strings.Contains(err.Error(), "dynamic import relocations are trusted-runtime-only") {
+		t.Fatalf("ReadLinkObjects dynamic import error = %v", err)
+	}
+}
 
 func TestValidateInterfaceImplementationSymbolsContractDigest(t *testing.T) {
 	const (

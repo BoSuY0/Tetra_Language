@@ -1,0 +1,294 @@
+// Morph 2 recipes project typed tokens directly into the canonical scene.
+// They own no application state and never draw pixels.
+// Effects: mem
+module lib.core.morph
+
+func recipe_kind_shell() -> Int:
+    return 1
+func recipe_kind_panel() -> Int:
+    return 2
+func recipe_kind_toolbar() -> Int:
+    return 3
+func recipe_kind_rail() -> Int:
+    return 4
+func recipe_kind_tree() -> Int:
+    return 5
+func recipe_kind_tabs() -> Int:
+    return 6
+func recipe_kind_button() -> Int:
+    return 7
+func recipe_kind_textbox() -> Int:
+    return 8
+func recipe_kind_select() -> Int:
+    return 9
+func recipe_kind_menu() -> Int:
+    return 10
+func recipe_kind_dialog() -> Int:
+    return 11
+func recipe_kind_tooltip() -> Int:
+    return 12
+func recipe_kind_toast() -> Int:
+    return 13
+func recipe_kind_table() -> Int:
+    return 14
+func recipe_kind_list() -> Int:
+    return 15
+func recipe_kind_status() -> Int:
+    return 16
+func recipe_kind_progress() -> Int:
+    return 17
+func recipe_kind_empty() -> Int:
+    return 18
+func recipe_kind_error() -> Int:
+    return 19
+func recipe_kind_loading() -> Int:
+    return 20
+
+func recipe_bool(value: Bool) -> Int:
+    if value:
+        return 1
+    return 0
+
+func recipe_flag_reduced_motion() -> Int:
+    return 1
+
+func recipe_flag_inspector_metadata() -> Int:
+    return 2
+
+func recipe_has_flag(flags: Int, flag: Int) -> Bool:
+    if flags < 0 || flag <= 0:
+        return false
+    return flags / flag % 2 == 1
+
+func recipe_kind_valid(kind: Int) -> Bool:
+    return kind >= recipe_kind_shell() && kind <= recipe_kind_loading()
+
+func recipe_is_control(kind: Int) -> Bool:
+    return kind == recipe_kind_button() || kind == recipe_kind_textbox() || kind == recipe_kind_select() || kind == recipe_kind_tabs() || kind == recipe_kind_tree()
+
+func recipe_uses_control_fill(kind: Int) -> Bool:
+    return recipe_is_control(kind) || kind == recipe_kind_toolbar() || kind == recipe_kind_menu() || kind == recipe_kind_toast()
+
+func recipe_accepts_action(kind: Int) -> Bool:
+    return recipe_is_control(kind)
+
+func recipe_is_overlay(kind: Int) -> Bool:
+    return kind == recipe_kind_menu() || kind == recipe_kind_dialog() || kind == recipe_kind_tooltip() || kind == recipe_kind_toast()
+
+func recipe_is_structural_surface(kind: Int) -> Bool:
+    return kind == recipe_kind_shell() || kind == recipe_kind_toolbar() || kind == recipe_kind_rail() || kind == recipe_kind_tree() || kind == recipe_kind_table() || kind == recipe_kind_list() || kind == recipe_kind_status()
+
+func recipe_layout_mode(kind: Int) -> Int:
+    if kind == recipe_kind_toolbar() || kind == recipe_kind_tabs() || kind == recipe_kind_status() || kind == recipe_kind_tooltip() || kind == recipe_kind_toast():
+        return scene.layout_mode_row()
+    if kind == recipe_kind_tree() || kind == recipe_kind_table() || kind == recipe_kind_list():
+        return scene.layout_mode_scroll()
+    if kind == recipe_kind_shell() || kind == recipe_kind_panel() || kind == recipe_kind_rail() || kind == recipe_kind_menu() || kind == recipe_kind_dialog():
+        return scene.layout_mode_column()
+    return scene.layout_mode_overlay()
+
+func recipe_role(kind: Int) -> Int:
+    if kind == recipe_kind_toolbar():
+        return 2
+    if kind == recipe_kind_rail():
+        return 3
+    if kind == recipe_kind_tree():
+        return 4
+    if kind == recipe_kind_tabs():
+        return 5
+    if kind == recipe_kind_button():
+        return 7
+    if kind == recipe_kind_textbox():
+        return 8
+    if kind == recipe_kind_select():
+        return 9
+    if kind == recipe_kind_menu():
+        return 10
+    if kind == recipe_kind_dialog():
+        return 11
+    if kind == recipe_kind_progress():
+        return 12
+    if kind == recipe_kind_status():
+        return 13
+    if kind == recipe_kind_tooltip():
+        return 14
+    if kind == recipe_kind_table():
+        return 15
+    if kind == recipe_kind_list():
+        return 16
+    if kind == recipe_kind_error():
+        return 17
+    if kind == recipe_kind_toast():
+        return 13
+    if kind == recipe_kind_loading():
+        return 12
+    return 1
+
+func recipe_layout(tokens: borrow TokenTable, context: borrow TokenContext, kind: Int, width: Int, height: Int, layout_words: inout []i32) -> scene.LayoutConstraints
+uses mem:
+    if !recipe_kind_valid(kind) || layout_words.len != scene.layout_constraints_word_count():
+        return scene.LayoutConstraints(values: layout_words)
+    let resolved_context: TokenContext = TokenContext(theme: context.theme, contrast: context.contrast, density: context.density, variant: context.variant, state: context.state, text_scale_16_16: context.text_scale_16_16)
+    let control_height: TokenResolveResult = token_resolve(tokens, token_id_control_height(), resolved_context)
+    let text_line: TokenResolveResult = token_resolve(tokens, token_id_text_line_body(), resolved_context)
+    var accessible_control_height: Int = 0
+    if text_line.status == token_status_ok() && resolved_context.text_scale_16_16 >= 16384 && resolved_context.text_scale_16_16 <= 262144:
+        accessible_control_height = (text_line.value.a * resolved_context.text_scale_16_16 + 32768) / 65536 + 8 * 64
+    var width_kind: Int = scene.layout_size_fill()
+    var height_kind: Int = scene.layout_size_fixed()
+    var resolved_width: Int = width
+    var resolved_height: Int = height
+    let mode: Int = recipe_layout_mode(kind)
+    var gap_main: Int = 4 * 64
+    var gap_cross: Int = 4 * 64
+    var padding: Int = 4 * 64
+    var overflow_x: Int = scene.layout_overflow_clip()
+    var overflow_y: Int = scene.layout_overflow_clip()
+    var z_index: Int = 0
+    if kind == recipe_kind_shell():
+        height_kind = scene.layout_size_fill()
+        padding = 0
+    else if kind == recipe_kind_panel() || kind == recipe_kind_dialog():
+        height_kind = scene.layout_size_fill()
+        padding = 4 * 64
+        if kind == recipe_kind_dialog():
+            z_index = 20
+    else if kind == recipe_kind_toolbar() || kind == recipe_kind_tabs() || kind == recipe_kind_status():
+        if resolved_height <= 0 && control_height.status == token_status_ok():
+            resolved_height = control_height.value.a
+        if accessible_control_height > resolved_height:
+            resolved_height = accessible_control_height
+    else if kind == recipe_kind_rail():
+        if resolved_width <= 0:
+            resolved_width = 48 * 64
+        width_kind = scene.layout_size_fixed()
+        height_kind = scene.layout_size_fill()
+    else if kind == recipe_kind_tree() || kind == recipe_kind_table() || kind == recipe_kind_list():
+        height_kind = scene.layout_size_fill()
+        overflow_y = scene.layout_overflow_scroll()
+    else if kind == recipe_kind_menu():
+        height_kind = scene.layout_size_fit()
+        z_index = 30
+    else if kind == recipe_kind_tooltip() || kind == recipe_kind_toast():
+        height_kind = scene.layout_size_fit()
+        z_index = 40
+    else if kind == recipe_kind_progress():
+        if resolved_height <= 0:
+            resolved_height = 4 * 64
+        padding = 0
+    else if recipe_is_control(kind) && resolved_height <= 0 && control_height.status == token_status_ok():
+        resolved_height = control_height.value.a
+        if accessible_control_height > resolved_height:
+            resolved_height = accessible_control_height
+    else if resolved_height <= 0:
+        height_kind = scene.layout_size_fit()
+    if resolved_width > 0:
+        width_kind = scene.layout_size_fixed()
+    return scene.layout_constraints(layout_words, mode, 0, 0, width_kind, height_kind, resolved_width, resolved_height,
+        0, 0, 0, 0, gap_main, gap_cross, padding, padding, padding, padding, 0, 0, 0, 0,
+        0, 1, 0, scene.layout_align_stretch(), scene.layout_align_start(), scene.layout_justify_start(), scene.layout_wrap_none(),
+        overflow_x, overflow_y, 0, 0, z_index, 1, 1, 0, 0, 1, 1, scene.layout_dock_none(), 0, 0, 0)
+
+func recipe_draft(arena: inout scene.SceneArena, tokens: borrow TokenTable, context: borrow TokenContext, spec: borrow MorphRecipeSpec) -> scene.NodeRef
+uses mem:
+    if !recipe_kind_valid(spec.kind) || scene.layout_ref_is_none(spec.layout):
+        return scene.ref_none()
+    var resolved_state: Int = spec.state
+    if spec.kind == recipe_kind_error():
+        resolved_state = state_error_id()
+    else if spec.kind == recipe_kind_loading():
+        resolved_state = state_loading_id()
+    let resolved_context: TokenContext = TokenContext(theme: context.theme, contrast: context.contrast, density: context.density, variant: context.variant, state: resolved_state, text_scale_16_16: context.text_scale_16_16)
+    if resolved_context.text_scale_16_16 < 16384 || resolved_context.text_scale_16_16 > 262144:
+        return scene.ref_none()
+    let panel: TokenResolveResult = token_resolve(tokens, token_id_surface_panel(), resolved_context)
+    let canvas: TokenResolveResult = token_resolve(tokens, token_id_surface_canvas(), resolved_context)
+    let accent_value: TokenResolveResult = token_resolve(tokens, token_id_accent(), resolved_context)
+    let focus_value: TokenResolveResult = token_resolve(tokens, token_id_focus_ring(), resolved_context)
+    let text_value: TokenResolveResult = token_resolve(tokens, token_id_text_primary(), resolved_context)
+    let text_size: TokenResolveResult = token_resolve(tokens, token_id_text_size_body(), resolved_context)
+    let text_line: TokenResolveResult = token_resolve(tokens, token_id_text_line_body(), resolved_context)
+    let text_weight: TokenResolveResult = token_resolve(tokens, token_id_text_weight_body(), resolved_context)
+    var control_id: TokenID = token_id_control_fill()
+    if resolved_state == state_hover_id():
+        control_id = token_id_control_hover()
+    else if resolved_state == state_focus_id():
+        control_id = token_id_control_focus()
+    else if resolved_state == state_error_id():
+        control_id = token_id_control_error()
+    else if resolved_state == state_loading_id():
+        control_id = token_id_control_loading()
+    else if resolved_state == state_selected_id() && resolved_context.contrast != contrast_high_id() && (spec.kind == recipe_kind_tabs() || spec.kind == recipe_kind_tree() || spec.kind == recipe_kind_select()):
+        control_id = token_id_control_hover()
+    else if resolved_state == state_pressed_id() || resolved_state == state_selected_id():
+        control_id = token_id_accent()
+    let control_fill: TokenResolveResult = token_resolve(tokens, control_id, resolved_context)
+    var radius_id: TokenID = token_id_radius_medium()
+    if recipe_is_structural_surface(spec.kind):
+        radius_id = token_id_radius_none()
+    else if recipe_is_control(spec.kind):
+        radius_id = token_id_radius_small()
+    else if spec.kind == recipe_kind_panel() || spec.kind == recipe_kind_dialog():
+        radius_id = token_id_radius_large()
+    let radius_value: TokenResolveResult = token_resolve(tokens, radius_id, resolved_context)
+    let motion_value: TokenResolveResult = token_resolve(tokens, token_id_motion_normal(), resolved_context)
+    let motion_id: TokenID = token_id_motion_normal()
+    if panel.status != token_status_ok() || canvas.status != token_status_ok() || accent_value.status != token_status_ok() || focus_value.status != token_status_ok() || text_value.status != token_status_ok() || text_size.status != token_status_ok() || text_line.status != token_status_ok() || text_weight.status != token_status_ok() || control_fill.status != token_status_ok() || radius_value.status != token_status_ok() || motion_value.status != token_status_ok():
+        return scene.ref_none()
+    var fill: TokenValue = panel.value
+    var fill_id: TokenID = token_id_surface_panel()
+    var fill_stage: Int = panel.stage
+    if spec.kind == recipe_kind_shell():
+        fill = canvas.value
+        fill_id = token_id_surface_canvas()
+        fill_stage = canvas.stage
+    else if recipe_uses_control_fill(spec.kind) || spec.kind == recipe_kind_error() || spec.kind == recipe_kind_loading():
+        fill = control_fill.value
+        fill_id = control_id
+        fill_stage = control_fill.stage
+    else if spec.kind == recipe_kind_progress():
+        fill = accent_value.value
+        fill_id = token_id_accent()
+        fill_stage = accent_value.stage
+    var alpha: Int = fill.d
+    if resolved_state == state_disabled_id():
+        alpha = alpha / 2
+    var border_width: Int = 0
+    if resolved_state == state_focus_id() || resolved_state == state_error_id():
+        border_width = 2 * 64
+    let layer: scene.PaintLayer = scene.paint_layer(1, fill.a, fill.b, fill.c, alpha, radius_value.value.a, border_width, 0, 0, 0)
+    let radii: scene.CornerRadii = scene.corner_radii(radius_value.value.a, radius_value.value.a, radius_value.value.a, radius_value.value.a)
+    var shadow: scene.ShadowProps = scene.shadow_props_empty()
+    if resolved_state == state_focus_id():
+        let focus_rgba: Int = scene.display_pack_rgba(focus_value.value.a, focus_value.value.b, focus_value.value.c, focus_value.value.d)
+        shadow = scene.shadow_props(focus_rgba, 0, 0, 0, 2 * 64, 2, 255)
+    else if recipe_is_overlay(spec.kind):
+        shadow = scene.shadow_props(255, 0, 2 * 64, 8 * 64, 0, 2, 96)
+    let paint: scene.PaintRef = scene.draft_paint_style(arena, layer, radii, scene.gradient_props_empty(), shadow)
+    var action: Int = spec.action
+    if resolved_state == state_disabled_id() || resolved_state == state_loading_id() || !recipe_accepts_action(spec.kind):
+        action = 0
+    var tab_index: Int = -1
+    if action != 0:
+        tab_index = 0
+    let interaction: scene.InteractionRef = scene.draft_interaction(arena, scene.interaction_props(action, action, action, action, 1, spec.flags, tab_index, 0, scene.event_phase_mask_target(), scene.event_default_prevent()))
+    let state_ref: scene.StateRef = scene.draft_state(arena, scene.state_props(resolved_state, spec.flags, spec.key.hi, spec.key.lo, recipe_bool(resolved_state == state_selected_id()), recipe_bool(resolved_state == state_disabled_id()), recipe_bool(resolved_state == state_error_id()), recipe_bool(resolved_state == state_loading_id())))
+    var duration: Int = motion_value.value.a
+    if recipe_has_flag(spec.flags, recipe_flag_reduced_motion()):
+        duration = 0
+    let motion: scene.MotionRef = scene.draft_motion(arena, scene.motion_props(duration, 0, 1, spec.flags, 0, 0, 64, 64, 255, 255))
+    let text_rgba: Int = scene.display_pack_rgba(text_value.value.a, text_value.value.b, text_value.value.c, text_value.value.d)
+    let base_text_style: scene.TextStyleProps = scene.text_style_props(1, text_size.value.a, text_weight.value.a, 100, 0, text_rgba, 0, text_line.value.a, 0, scene.text_none(), 0, spec.flags)
+    let text_style: scene.TextStyleRef = scene.draft_text_style(arena, scene.text_style_scale_16_16(base_text_style, resolved_context.text_scale_16_16))
+    let accessibility: scene.AccessibilityRef = scene.draft_accessibility(arena, recipe_role(spec.kind), spec.content, scene.text_none(), scene.text_none(), scene.key_none(), scene.key_none(), action, false, 0, 0)
+    let node: scene.NodeRef = scene.draft_node_styled_accessible(arena, spec.key, spec.parent, spec.content, paint, spec.layout, interaction, state_ref, motion, scene.asset_none(), text_style, accessibility)
+    if scene.node_ref_is_none(node):
+        return node
+    if recipe_has_flag(spec.flags, recipe_flag_inspector_metadata()):
+        if scene.draft_token_provenance(arena, spec.key, fill_id.value, fill_stage, fill.kind, fill.a, fill.b, fill.c, fill.d) != scene.error_ok():
+            return scene.ref_none()
+        if scene.draft_token_provenance(arena, spec.key, radius_id.value, radius_value.stage, radius_value.value.kind, radius_value.value.a, radius_value.value.b, radius_value.value.c, radius_value.value.d) != scene.error_ok():
+            return scene.ref_none()
+        if scene.draft_token_provenance(arena, spec.key, motion_id.value, motion_value.stage, motion_value.value.kind, motion_value.value.a, motion_value.value.b, motion_value.value.c, motion_value.value.d) != scene.error_ok():
+            return scene.ref_none()
+    return node

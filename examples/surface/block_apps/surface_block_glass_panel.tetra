@@ -22,12 +22,12 @@ func glass_paint() -> block.PaintSpec:
 func capsule_paint(color: surface.Color) -> block.PaintSpec:
     return block.paint_stack4(block.paint_layer_fill_radius(surface.Color(r: color.r, g: color.g, b: color.b, a: 190), 999), block.paint_layer_border(theme_light(), 1, 999), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 72), 12, 0, 4), block.paint_layer_outline(color, 1, 999))
 
-func make_control(id_value: Int, parent_value: Int, x: Int, y: Int, label_len: Int, color: surface.Color, hash: Int) -> block.Block:
+func make_control(id_value: Int, parent_value: Int, x: Int, y: Int, label_len: Int, color: surface.Color, hash: Int) -> block.LegacyBlock:
     let rect: surface.Rect = surface.Rect(x: x, y: y, w: 118, h: 46)
     let icon: block.AssetRef = block.asset_icon(id_value, 18, 18, hash)
     let text: block.TextSpec = block.text_styled(label_len, theme_light(), block.text_family_ui(), 13, 700, 18, block.text_align_center(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255)
     let motion: block.MotionSpec = block.motion_transition(150, 0, block.motion_ease_standard(), true, true, true, 0, -2, 103)
-    let props: block.BlockProps = block.props(block.layout_row(rect, 8), capsule_paint(color), text, block.image_asset_tinted_scaled(icon, 18, 18, theme_light(), 1), block.input_clickable(), block.event_click(block.action_primary()), block.state_interactive(), motion, block.accessibility_button(label_len), icon)
+    let props: block.LegacyBlockProps = block.props(block.layout_row(rect, 8), capsule_paint(color), text, block.image_asset_tinted_scaled(icon, 18, 18, theme_light(), 1), block.input_clickable(), block.event_click(block.action_primary()), block.state_interactive(), motion, block.accessibility_button(label_len), icon)
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func scene_frame_checksum() -> Int:
@@ -54,10 +54,10 @@ uses alloc, mem:
     let status_rect: surface.Rect = surface.Rect(x: 58, y: 204, w: 290, h: 20)
     var tree: block.BlockTree = block.tree_init(9)
     let bg_asset: block.AssetRef = block.asset_image(1, 420, 280, 9301)
-    let root_props: block.BlockProps = block.props(block.layout_overlay(root_rect, 0), block.paint_stack3(block.paint_layer_fill_radius(theme_dark(), 0), block.paint_layer_linear_gradient(surface.Color(r: 18, g: 24, b: 34, a: 255), surface.Color(r: 28, g: 54, b: 68, a: 255), 0), block.paint_layer_overlay(sky(), 18, 0)), block.text_none(), block.image_asset(bg_asset, 420, 280), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(12), bg_asset)
-    let overlay_props: block.BlockProps = block.props(block.layout_overlay(overlay_rect, 3), glass_paint(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_transition(180, 0, block.motion_ease_standard(), true, true, true, 0, 10, 100), block.accessibility_text(13), block.asset_none())
-    let title_props: block.BlockProps = block.props(block.layout_fixed(title_rect), block.paint_empty(), block.text_styled(17, theme_light(), block.text_family_ui(), 19, 800, 24, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(17), block.asset_font(1, 9302))
-    let status_props: block.BlockProps = block.props(block.layout_fixed(status_rect), block.paint_empty(), block.text_styled(22, theme_light(), block.text_family_ui(), 13, 500, 18, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 210), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(22), block.asset_font(2, 9303))
+    let root_props: block.LegacyBlockProps = block.props(block.layout_overlay(root_rect, 0), block.paint_stack3(block.paint_layer_fill_radius(theme_dark(), 0), block.paint_layer_linear_gradient(surface.Color(r: 18, g: 24, b: 34, a: 255), surface.Color(r: 28, g: 54, b: 68, a: 255), 0), block.paint_layer_overlay(sky(), 18, 0)), block.text_none(), block.image_asset(bg_asset, 420, 280), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(12), bg_asset)
+    let overlay_props: block.LegacyBlockProps = block.props(block.layout_overlay(overlay_rect, 3), glass_paint(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_transition(180, 0, block.motion_ease_standard(), true, true, true, 0, 10, 100), block.accessibility_text(13), block.asset_none())
+    let title_props: block.LegacyBlockProps = block.props(block.layout_fixed(title_rect), block.paint_empty(), block.text_styled(17, theme_light(), block.text_family_ui(), 19, 800, 24, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(17), block.asset_font(1, 9302))
+    let status_props: block.LegacyBlockProps = block.props(block.layout_fixed(status_rect), block.paint_empty(), block.text_styled(22, theme_light(), block.text_family_ui(), 13, 500, 18, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 210), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(22), block.asset_font(2, 9303))
     let root: Int = block.tree_add_root(tree, block.make(block.id(1), block.id_none(), root_props), root_rect)
     let overlay: Int = block.tree_add_child(tree, block.id(1), block.make(block.id(2), block.id(1), overlay_props), overlay_rect)
     let title: Int = block.tree_add_child(tree, block.id(2), block.make(block.id(3), block.id(2), title_props), title_rect)

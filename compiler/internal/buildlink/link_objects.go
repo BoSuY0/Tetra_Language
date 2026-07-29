@@ -68,6 +68,9 @@ func ReadLinkObjects(paths []string, target string) ([]LinkedObject, error) {
 				path,
 			)
 		}
+		if err := RejectTrustedRuntimeOnlyRelocations(obj, path); err != nil {
+			return nil, err
+		}
 		current := LinkedObject{Path: path, Object: obj, ContentHash: sha256.Sum256(raw)}
 		if err := ValidateLinkedObjectSymbols(current, seenSymbols); err != nil {
 			return nil, err
@@ -75,6 +78,21 @@ func ReadLinkObjects(paths []string, target string) ([]LinkedObject, error) {
 		linked = append(linked, current)
 	}
 	return linked, nil
+}
+
+func RejectTrustedRuntimeOnlyRelocations(obj *tobj.Object, path string) error {
+	if obj == nil {
+		return nil
+	}
+	for _, reloc := range obj.Relocs {
+		if reloc.Kind == tobj.RelocImportCallRel32 {
+			return fmt.Errorf(
+				"link object dynamic import relocations are trusted-runtime-only: %s",
+				path,
+			)
+		}
+	}
+	return nil
 }
 
 func ValidateLinkedObjectSymbols(current LinkedObject, seen map[string]LinkedObject) error {

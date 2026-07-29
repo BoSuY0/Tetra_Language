@@ -1,0 +1,185 @@
+// Deterministic Host ABI v2 backend. It owns reusable caller-provided arenas
+// and presents through the same canonical CPU renderer as packaged targets.
+module lib.core.surface_headless_v2
+
+import lib.core.scene as scene
+import lib.core.surface_frame as frame
+import lib.core.surface_renderer as cpu
+import lib.core.surface_host_v2 as packet
+
+struct Host:
+    windows: []i32
+    pixels: []u8
+    scratch: []u8
+    clips: []i32
+
+func host_magic() -> Int:
+    return 843334728
+
+func host_header_words() -> Int:
+    return 8
+
+func window_record_words() -> Int:
+    return 16
+
+func init(windows: []i32, pixels: []u8, scratch: []u8, clips: []i32) -> Host
+uses mem:
+    var host: Host = Host(windows: windows, pixels: pixels, scratch: scratch, clips: clips)
+    var index: Int = 0
+    while index < host.windows.len:
+        host.windows[index] = 0
+        index = index + 1
+    if host.windows.len >= host_header_words() + window_record_words():
+        host.windows[0] = host_magic()
+        host.windows[1] = 2
+        host.windows[2] = (host.windows.len - host_header_words()) / window_record_words()
+        host.windows[4] = 1
+        index = 0
+        while index < host.windows[2]:
+            host.windows[host_header_words() + index * window_record_words() + 1] = 1
+            index = index + 1
+    return host
+
+func host_valid(host: borrow Host) -> Bool:
+    return host.windows.len >= host_header_words() + window_record_words() && host.windows[0] == host_magic() && host.windows[1] == 2 && host.windows[2] > 0 && host.windows[2] <= (host.windows.len - host_header_words()) / window_record_words()
+
+func record_base(slot: Int) -> Int:
+    return host_header_words() + slot * window_record_words()
+
+func handle_for(slot: Int, epoch: Int) -> Int:
+    return epoch * 64 + slot + 1
+
+func handle_slot(handle: Int) -> Int:
+    if handle <= 0:
+        return -1
+    return handle % 64 - 1
+
+func handle_epoch(handle: Int) -> Int:
+    if handle <= 0:
+        return -1
+    return handle / 64
+
+func lookup(host: borrow Host, handle: Int) -> Int:
+    if !host_valid(host):
+        return -1
+    let slot: Int = handle_slot(handle)
+    if slot < 0 || slot >= host.windows[2]:
+        return -1
+    let base: Int = record_base(slot)
+    if host.windows[base] != 1 || host.windows[base + 1] != handle_epoch(handle):
+        return -1
+    return base
+
+func ranges_overlap(left_start: Int, left_len: Int, right_start: Int, right_len: Int) -> Bool:
+    return left_start < right_start + right_len && right_start < left_start + left_len
+
+func spec_overlaps_live(host: borrow Host, pixel_start: Int, pixel_len: Int, scratch_start: Int, scratch_len: Int, clip_start: Int, clip_len: Int) -> Bool:
+    var slot: Int = 0
+    while slot < host.windows[2]:
+        let base: Int = record_base(slot)
+        if host.windows[base] == 1:
+            if ranges_overlap(pixel_start, pixel_len, host.windows[base + 5], host.windows[base + 6]) || ranges_overlap(scratch_start, scratch_len, host.windows[base + 7], host.windows[base + 8]) || ranges_overlap(clip_start, clip_len, host.windows[base + 9], host.windows[base + 10]):
+                return true
+        slot = slot + 1
+    return false
+
+func window_create(host: inout Host, spec: borrow []i32) -> Int
+uses mem:
+    if !host_valid(host) || spec.len < 8:
+        return -scene.error_capacity()
+    let width: Int = spec[0]
+    let height: Int = spec[1]
+    let pixel_start: Int = spec[2]
+    let pixel_len: Int = spec[3]
+    let scratch_start: Int = spec[4]
+    let scratch_len: Int = spec[5]
+    let clip_start: Int = spec[6]
+    let clip_len: Int = spec[7]
+    if width <= 0 || height <= 0 || width > 536870911 || height > 2147483647 / (width * 4) || pixel_start < 0 || pixel_len < width * 4 * height || pixel_start > host.pixels.len - pixel_len || scratch_start < 0 || scratch_len < 0 || scratch_start > host.scratch.len - scratch_len || clip_start < 0 || clip_len < 17 || clip_start > host.clips.len - clip_len:
+        return -scene.error_invalid()
+    if spec_overlaps_live(host, pixel_start, pixel_len, scratch_start, scratch_len, clip_start, clip_len):
+        return -scene.error_state()
+    var slot: Int = 0
+    while slot < host.windows[2] && host.windows[record_base(slot)] == 1:
+        slot = slot + 1
+    if slot >= host.windows[2] || slot >= 63:
+        return -scene.error_capacity()
+    let base: Int = record_base(slot)
+    let epoch: Int = host.windows[base + 1]
+    if epoch <= 0 || epoch > 33554430:
+        return -scene.error_epoch_overflow()
+    host.windows[base] = 1
+    host.windows[base + 2] = width
+    host.windows[base + 3] = height
+    host.windows[base + 4] = width * 4
+    host.windows[base + 5] = pixel_start
+    host.windows[base + 6] = pixel_len
+    host.windows[base + 7] = scratch_start
+    host.windows[base + 8] = scratch_len
+    host.windows[base + 9] = clip_start
+    host.windows[base + 10] = clip_len
+    host.windows[base + 11] = 0
+    host.windows[base + 12] = 0
+    host.windows[3] = host.windows[3] + 1
+    return handle_for(slot, epoch)
+
+func window_destroy(host: inout Host, handle: Int) -> Int
+uses mem:
+    let base: Int = lookup(host, handle)
+    if base < 0:
+        return scene.error_state()
+    host.windows[base] = 0
+    host.windows[base + 1] = host.windows[base + 1] + 1
+    host.windows[base + 11] = 0
+    host.windows[base + 12] = 0
+    host.windows[3] = host.windows[3] - 1
+    return scene.error_ok()
+
+func scaled_pixels(value_26_6: Int, scale_26_6: Int) -> Int:
+    if value_26_6 <= 0 || scale_26_6 <= 0 || value_26_6 > 2147480000 / scale_26_6:
+        return -1
+    return (value_26_6 * scale_26_6 + 4095) / 4096
+
+func present_damage(host: inout Host, handle: Int, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, host_packet: borrow []u8) -> Int
+uses mem:
+    let base: Int = lookup(host, handle)
+    if base < 0 || packet.validate_canonical_packet(host_packet) != scene.error_ok():
+        return scene.error_state()
+    let generation: Int = packet.get_i32(host_packet, 24)
+    let scale: Int = packet.get_i32(host_packet, 36)
+    if packet.get_i32(host_packet, 20) != handle || generation != scene.display_list_generation(list) || generation != plan.generation || scaled_pixels(packet.get_i32(host_packet, 28), scale) != host.windows[base + 2] || scaled_pixels(packet.get_i32(host_packet, 32), scale) != host.windows[base + 3]:
+        return scene.error_state()
+    let display_offset: Int = packet.packet_section_offset(host_packet, packet.section_display_list())
+    let display_length: Int = packet.packet_section_length(host_packet, packet.section_display_list())
+    let damage_offset: Int = packet.packet_section_offset(host_packet, packet.section_damage())
+    let damage_length: Int = packet.packet_section_length(host_packet, packet.section_damage())
+    if !packet.display_section_matches(__method.borrow(host_packet.window(display_offset, display_length)), list) || !packet.damage_section_matches(__method.borrow(host_packet.window(damage_offset, damage_length)), plan):
+        return scene.error_state()
+    var target: cpu.CpuSurface = cpu.init(host.pixels.window(host.windows[base + 5], host.windows[base + 6]), host.scratch.window(host.windows[base + 7], host.windows[base + 8]), host.clips.window(host.windows[base + 9], host.windows[base + 10]), host.windows[base + 2], host.windows[base + 3], host.windows[base + 4])
+    let rendered: Int = cpu.render_damage_at_scale(target, list, resources, plan, scale)
+    if rendered != scene.error_ok():
+        return rendered
+    host.windows[base + 11] = generation
+    host.windows[base + 12] = host.windows[base + 12] + 1
+    return scene.error_ok()
+
+func present_count(host: borrow Host, handle: Int) -> Int:
+    let base: Int = lookup(host, handle)
+    if base < 0:
+        return -1
+    return host.windows[base + 12]
+
+func wait_events(host: borrow Host, out: inout []i32, timeout_ms: Int) -> Int
+uses mem:
+    if !host_valid(host) || timeout_ms < 0:
+        return scene.error_invalid()
+    let required: Int = packet.event_packet_required_words(0, 0)
+    if out.len < required:
+        return scene.error_capacity()
+    let sequence: Int = host.windows[4]
+    return packet.event_packet_begin(out, 0, 0, sequence)
+
+func worker_wakeups(host: borrow Host) -> Int:
+    if !host_valid(host):
+        return -1
+    return host.windows[5]

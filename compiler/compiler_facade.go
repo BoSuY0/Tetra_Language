@@ -36,6 +36,7 @@ import (
 	optimizer "tetra_language/compiler/internal/opt"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/semantics"
+	"tetra_language/compiler/internal/surfaceassets"
 	"tetra_language/compiler/internal/t4iface"
 	"tetra_language/compiler/internal/validation"
 	"tetra_language/compiler/internal/version"
@@ -47,6 +48,7 @@ import (
 type Program = frontend.Program
 type FileAST = frontend.FileAST
 type CheckedProgram = semantics.CheckedProgram
+type StaticSurfaceAppConvention = semantics.StaticSurfaceAppConvention
 type IRProgram = ir.IRProgram
 type IRFunc = ir.IRFunc
 type PLIRProgram = plir.Program
@@ -78,6 +80,13 @@ func Parse(src []byte) (*Program, error) {
 
 func ParseFile(src []byte, filename string) (*FileAST, error) {
 	return frontend.ParseFile(src, filename)
+}
+
+// CompileSurfaceSVGPathBlob converts the bounded, geometry-only Surface SVG
+// subset into the canonical runtime-free PathBlob representation. Runtime
+// targets consume the blob and never parse XML/SVG themselves.
+func CompileSurfaceSVGPathBlob(src []byte) ([]byte, error) {
+	return surfaceassets.CompileSVGPathBlob(src, surfaceassets.DefaultSVGPathLimits())
 }
 
 func NormalizeFlowForMigration(src []byte, filename string) ([]byte, error) {
@@ -463,6 +472,12 @@ func BuildFileWithStatsOpt(
 	)
 	if err != nil {
 		return nil, err
+	}
+	if build.checked.SurfaceApp != nil {
+		stats.SurfaceStateSlots = build.checked.SurfaceApp.StateSlots
+		stats.SurfaceStateSchemaSHA256 = build.checked.SurfaceApp.StateSchemaSHA256
+		stats.SurfaceActionCount = len(build.checked.SurfaceApp.Actions)
+		stats.SurfaceActionSchemaSHA256 = build.checked.SurfaceApp.ActionSchemaSHA256
 	}
 	if profiler != nil {
 		workerMax := len(plan.ToCompile)
@@ -866,8 +881,21 @@ func lowerMemoryStateForBuild(
 	opt BuildOptions,
 	prepared *lower.ProgramResult,
 ) (*lower.ProgramResult, error) {
+	result, _, err := lowerMemoryStateForBuildWithSummaryCache(checked, state, target, opt, prepared, nil, nil)
+	return result, err
+}
+
+func lowerMemoryStateForBuildWithSummaryCache(
+	checked *semantics.CheckedProgram,
+	state *memorypipeline.State,
+	target string,
+	opt BuildOptions,
+	prepared *lower.ProgramResult,
+	previousCache *validation.AllocationSummaryCache,
+	changedFunctions map[string]bool,
+) (*lower.ProgramResult, *validation.AllocationSummaryCache, error) {
 	if state == nil {
-		return nil, fmt.Errorf("compiler: missing memory pipeline state")
+		return nil, nil, fmt.Errorf("compiler: missing memory pipeline state")
 	}
 	result := prepared
 	if result == nil {
@@ -878,25 +906,26 @@ func lowerMemoryStateForBuild(
 			lowerOptionsForBuild(target, opt),
 		)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if state.Phase != memorypipeline.PhaseLowered &&
 		state.Phase != memorypipeline.PhaseOptimized {
 		if err := state.ApplyLowering(result.Program, result.Evidence); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := optimizeMemoryStateForBuild(state, result, opt); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := validation.ValidateAllocationLowering(state.Plan, result.Program); err != nil {
-		return nil, err
+	cache := validation.BuildAllocationSummaryCache(result.Program, previousCache, changedFunctions)
+	if err := validation.ValidateAllocationLoweringWithSummaryCache(state.Plan, result.Program, cache); err != nil {
+		return nil, nil, err
 	}
 	if _, err := validation.CheckBoundsProofsWithPLIR(result.Program, state.PLIR); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return result, nil
+	return result, cache, nil
 }
 
 func optimizeMemoryStateForBuild(
@@ -922,7 +951,7 @@ func optimizeMemoryStateForBuild(
 	}
 	report, err := optimizer.NewManager().RunWithOptions(
 		result.Program,
-		optimizer.Options{MemoryFacts: snapshot},
+		optimizer.Options{MemoryFacts: snapshot, OmitDumps: true},
 		optimizer.RegisteredPasses()...,
 	)
 	if err != nil {
@@ -955,6 +984,7 @@ func planNativeModuleBuild(
 		return moduleBuildPlan{}, nil, err
 	}
 	stats := &BuildStats{InterfaceModules: sortedInterfaceModules(world)}
+	applyBuildSourceProvenance(stats, world)
 
 	modules := buildplan.SourceModules(world)
 	publicAPIHashes := make(map[string]string, len(modules))
@@ -1206,6 +1236,10 @@ func compileNativeModulePlan(
 	}
 
 	codegen := native.backend.codegen(nativeCodegenOptionsForTarget(native.target, opt))
+	var releaseReachable map[string]bool
+	if opt.ReleaseOptimize && opt.Emit == EmitExe {
+		releaseReachable = releaseReachableFunctionNames(loweringResult.Program)
+	}
 
 	worker := func() {
 		defer wg.Done()
@@ -1217,6 +1251,9 @@ func compileNativeModulePlan(
 			if err != nil {
 				setErr(err)
 				continue
+			}
+			if releaseReachable != nil {
+				funcs = filterReleaseReachableFunctions(funcs, releaseReachable)
 			}
 			if err := validateTargetAtomicIR(funcs, native.target); err != nil {
 				setErr(err)
@@ -5861,7 +5898,38 @@ func GenerateInterfaceFromCheckedProgram(
 	if err != nil {
 		return nil, err
 	}
-	return generateInterfaceFromAST(file, block)
+	interfaceCopy := *file
+	interfaceCopy.Funcs = make([]*frontend.FuncDecl, len(file.Funcs))
+	for index, fn := range file.Funcs {
+		if fn != nil {
+			fnCopy := *fn
+			interfaceCopy.Funcs[index] = &fnCopy
+		}
+	}
+	interfaceFile := &interfaceCopy
+	if len(file.Src) > 0 {
+		interfaceFile, err = frontend.ParseFile(file.Src, file.Path)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, fn := range interfaceFile.Funcs {
+		if fn == nil {
+			continue
+		}
+		name := interfaceCheckedFuncName(file.Module, fn)
+		if sig, ok := checked.FuncSigs[name]; ok {
+			contract, contractErr := semantics.ProjectFunctionContractV1(name, sig)
+			if contractErr != nil {
+				return nil, contractErr
+			}
+			fn.ReturnOwnership = contract.Result.Ownership
+			if fn.ReturnOwnership == "owned" {
+				fn.ReturnOwnership = ""
+			}
+		}
+	}
+	return generateInterfaceFromAST(interfaceFile, block)
 }
 
 func interfaceFingerprintFromCheckedProgram(

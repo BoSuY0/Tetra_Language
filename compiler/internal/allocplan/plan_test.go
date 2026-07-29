@@ -1395,6 +1395,60 @@ uses alloc, mem:
 	}
 }
 
+func TestPlannerKeepsAllocationStoredIntoInoutAggregateFieldOffStack(t *testing.T) {
+	prog, err := plir.FromCheckedProgram(checkedProgram(t, `
+struct Runtime:
+    bytes: []u8
+
+func initialize(runtime: inout Runtime) -> Int
+uses alloc, mem:
+    runtime.bytes = make_u8(64)
+    return runtime.bytes.len
+
+func main() -> Int
+uses alloc, mem:
+    var runtime: Runtime = Runtime(bytes: make_u8(0))
+    return initialize(runtime)
+`))
+	if err != nil {
+		t.Fatalf("FromCheckedProgram: %v", err)
+	}
+	foundFieldStore := false
+	for _, fn := range prog.Funcs {
+		if fn.Name != "initialize" {
+			continue
+		}
+		for _, op := range fn.Ops {
+			if op.Kind == plir.OpAggregate && len(op.Outputs) == 1 && op.Outputs[0] == "runtime.bytes" {
+				foundFieldStore = true
+			}
+		}
+	}
+	if !foundFieldStore {
+		t.Fatalf("PLIR omitted inout aggregate field store: %+v", prog)
+	}
+	plan, err := buildPlanFromProgram(prog, Options{EnableStackLowering: true})
+	if err != nil {
+		t.Fatalf("buildPlanFromProgram: %v", err)
+	}
+
+	var allocation Allocation
+	for _, fn := range plan.Functions {
+		if fn.Name == "initialize" && len(fn.Allocations) == 1 {
+			allocation = fn.Allocations[0]
+		}
+	}
+	if allocation.ID == "" {
+		t.Fatalf("missing initialize allocation: %+v", plan)
+	}
+	if allocation.Escape == EscapeNoEscape || allocation.Storage != StorageHeap {
+		t.Fatalf(
+			"inout aggregate field allocation = %+v, want conservative escaping Heap",
+			allocation,
+		)
+	}
+}
+
 func TestPlannerClassifiesSyntheticBoundaryEscapeKinds(t *testing.T) {
 	plan, err := buildPlanFromProgram(&plir.Program{Funcs: []plir.Function{
 		syntheticEscapeFunction(

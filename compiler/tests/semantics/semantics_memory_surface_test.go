@@ -1836,12 +1836,6 @@ func TestSurfaceMigrationExamplesCheck(t *testing.T) {
 			"surface_migration_ui_native_shell_smoke.tetra",
 		),
 		filepath.Join("examples", "surface", "migration", "surface_migration_dogfood_web_ui.tetra"),
-		filepath.Join(
-			"examples",
-			"surface",
-			"migration",
-			"surface_migration_tetra_control_center.tetra",
-		),
 	}
 
 	for _, rel := range examples {
@@ -1856,6 +1850,25 @@ func TestSurfaceMigrationExamplesCheck(t *testing.T) {
 				t.Fatalf("CheckWorld(%s): %v", filepath.ToSlash(entry), err)
 			}
 		})
+	}
+}
+
+func TestSurfaceMigrationTetraControlCenterRejectsRemovedMorphV1(t *testing.T) {
+	entry := testkit.RepoPath(
+		t,
+		"examples",
+		"surface",
+		"migration",
+		"surface_migration_tetra_control_center.tetra",
+	)
+	world, err := compiler.LoadWorld(entry)
+	if err != nil {
+		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
+	}
+	if _, err := compiler.CheckWorld(world); err == nil {
+		t.Fatal("historical Morph v1 control-center fixture unexpectedly passed checking")
+	} else if !strings.Contains(err.Error(), "unknown function 'lib.core.morph.theme_dark'") {
+		t.Fatalf("Morph v1 removal diagnostic changed: %v", err)
 	}
 }
 
@@ -2687,10 +2700,10 @@ uses alloc, mem:
     let copy_ok = lines >= 2 && out[0] == 72 && out[1] == 105
     let flags_ok = !composition.active && !cancel_me.active
     let text_api_ok = text.text_shaping_plan_v1() == 1 && text.multiline_storage_supported()
-    let planned_gaps = !text.full_rich_text_supported() && !text.full_bidi_supported()
-    let caret_gap = !text.grapheme_cluster_caret_supported()
+    let planned_gaps = !text.full_rich_text_supported()
+    let unicode_navigation = text.bidi_workspace_supported() && text.default_line_break_supported() && text.full_bidi_supported() && text.full_line_break_supported() && text.grapheme_cluster_caret_supported()
     let lifecycle_ok = edit_ok && composition_ok && invalid_ok && copy_ok
-    let storage_ok = flags_ok && text_api_ok && planned_gaps && caret_gap
+    let storage_ok = flags_ok && text_api_ok && planned_gaps && unicode_navigation
     if lifecycle_ok && storage_ok:
         return 0
     return 1
@@ -2829,7 +2842,7 @@ func main() -> Int:
     let a11y: block.AccessibilitySpec = block.accessibility_button(12)
     let asset: block.AssetRef = block.asset_none()
     let props = block.props(layout, paint, text, image, input, event, state, motion, a11y, asset)
-    let root: block.Block = block.make(id, block.id_none(), props)
+    let root: block.LegacyBlock = block.make(id, block.id_none(), props)
 
     let root_ok = block.id_value(root.id) == 7 && root.props.paint_layers == 1
     let props_ok = root.props.text_len == 12 && root.props.interaction_flags > 0
@@ -2853,7 +2866,7 @@ func main() -> Int:
 	}
 }
 
-func TestSurfaceMorphModuleDefinesP08RecipeAuthoringAPI(t *testing.T) {
+func TestSurfaceMorphV1AuthoringAPIIsRemoved(t *testing.T) {
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -2901,12 +2914,14 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("LoadWorldOpt: %v", err)
 	}
-	if _, err := compiler.CheckWorld(world); err != nil {
-		t.Fatalf("CheckWorld(lib.core.morph P08 consumer): %v", err)
+	if _, err := compiler.CheckWorld(world); err == nil {
+		t.Fatal("Morph v1 Capsule consumer unexpectedly passed Surface 2 checking")
+	} else if !strings.Contains(err.Error(), "unknown type 'lib.core.morph.Capsule'") {
+		t.Fatalf("Morph v1 removal diagnostic changed: %v", err)
 	}
 }
 
-func TestSurfaceMorphRecipeReferenceAppsLoadRecipeAuthoring(t *testing.T) {
+func TestHistoricalSurfaceMorphRecipeAppsRejectRemovedMorphV1(t *testing.T) {
 	for _, rel := range surfaceMorphRecipeExamplePaths() {
 		t.Run(rel, func(t *testing.T) {
 			entry := testkit.RepoPath(t, filepath.FromSlash(rel))
@@ -2934,14 +2949,22 @@ func TestSurfaceMorphRecipeReferenceAppsLoadRecipeAuthoring(t *testing.T) {
 					t.Fatalf("%s did not load module %s; modules=%v", rel, module, world.ByModule)
 				}
 			}
-			if _, err := compiler.CheckWorld(world); err != nil {
-				t.Fatalf("CheckWorld(%s): %v", rel, err)
+			_, err = compiler.CheckWorld(world)
+			if err == nil {
+				t.Fatalf("historical Morph v1 fixture %s unexpectedly passed checking", rel)
+			}
+			want := "unknown function 'lib.core.morph.theme_dark'"
+			if strings.HasSuffix(rel, "surface_morph_command_palette.tetra") {
+				want = "unknown type 'lib.core.morph.Capsule'"
+			}
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("Morph v1 removal diagnostic for %s changed: %v", rel, err)
 			}
 		})
 	}
 }
 
-func TestSurfaceReferenceAppsCompileAndRun(t *testing.T) {
+func TestHistoricalSurfaceReferenceAppsRejectRemovedMorphV1(t *testing.T) {
 	for _, rel := range surfaceReferenceExamplePaths() {
 		t.Run(rel, func(t *testing.T) {
 			entry := testkit.RepoPath(t, filepath.FromSlash(rel))
@@ -2986,22 +3009,12 @@ func TestSurfaceReferenceAppsCompileAndRun(t *testing.T) {
 					)
 				}
 			}
-			if _, err := compiler.CheckWorld(world); err != nil {
-				t.Fatalf("CheckWorld(%s): %v", rel, err)
+			_, err = compiler.CheckWorld(world)
+			if err == nil {
+				t.Fatalf("historical Morph v1 fixture %s unexpectedly passed checking", rel)
 			}
-			out := filepath.Join(t.TempDir(), strings.TrimSuffix(filepath.Base(rel), ".tetra"))
-			if _, err := compiler.BuildFileWithStatsOpt(
-				entry,
-				out,
-				"linux-x64",
-				compiler.BuildOptions{Jobs: 1},
-			); err != nil {
-				t.Fatalf("BuildFileWithStatsOpt(%s): %v", rel, err)
-			}
-			cmd := exec.Command(out)
-			output, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%s exited with %v\n%s", rel, err, output)
+			if !strings.Contains(err.Error(), "unknown type 'lib.core.morph.Capsule'") {
+				t.Fatalf("Morph v1 removal diagnostic for %s changed: %v", rel, err)
 			}
 		})
 	}
@@ -3483,8 +3496,8 @@ uses alloc, mem:
     let action_rect: surface.Rect = surface.Rect(x: 24, y: 120, w: 120, h: 44)
 
     var tree: block.BlockTree = block.tree_init(8)
-    let root: block.Block = block.make(block.id(1), block.id_none(), block.props_default(root_rect))
-    let panel: block.Block = block.make(block.id(2), block.id(1), block.props_default(panel_rect))
+    let root: block.LegacyBlock = block.make(block.id(1), block.id_none(), block.props_default(root_rect))
+    let panel: block.LegacyBlock = block.make(block.id(2), block.id(1), block.props_default(panel_rect))
     let p: block.PaintSpec = block.paint_empty()
     let img: block.ImageSpec = block.image_none()
     let st: block.StateSpec = block.state_interactive()
@@ -3501,7 +3514,7 @@ uses alloc, mem:
     let ie: block.EventSpec = block.event_text(primary)
     let ia: block.AccessibilitySpec = block.accessibility_text(4)
     let ip = block.props(il, p, it, img, ii, ie, st, fm, ia, ast)
-    let input: block.Block = block.make(block.id(4), block.id(2), ip)
+    let input: block.LegacyBlock = block.make(block.id(4), block.id(2), ip)
 
     let disabled_color: surface.Color = surface.Color(r: 160, g: 170, b: 180, a: 255)
     let dt: block.TextSpec = block.text_label(8, disabled_color)
@@ -3510,7 +3523,7 @@ uses alloc, mem:
     let de: block.EventSpec = block.event_click(primary)
     let da: block.AccessibilitySpec = block.accessibility_button(8)
     let dp = block.props(dl, p, dt, img, di, de, st, nm, da, ast)
-    let disabled: block.Block = block.make(block.id(5), block.id(2), dp)
+    let disabled: block.LegacyBlock = block.make(block.id(5), block.id(2), dp)
 
     let at: block.TextSpec = block.text_label(6, input_color)
     let al: block.LayoutSpec = block.layout_fixed(action_rect)
@@ -3518,7 +3531,7 @@ uses alloc, mem:
     let ae: block.EventSpec = block.event_click(secondary)
     let aa: block.AccessibilitySpec = block.accessibility_button(6)
     let ap = block.props(al, p, at, img, ai, ae, st, fm, aa, ast)
-    let action: block.Block = block.make(block.id(6), block.id(2), ap)
+    let action: block.LegacyBlock = block.make(block.id(6), block.id(2), ap)
 
     let _root_id: Int = block.tree_add_root(tree, root, root_rect)
     let _panel_id: Int = block.tree_add_child(tree, block.id(1), panel, panel_rect)

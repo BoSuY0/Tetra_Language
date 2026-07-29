@@ -2280,6 +2280,7 @@ type Options struct {
 	OnlyPass     string
 	ProfileInput *ProfileCollection
 	MemoryFacts  memoryfacts.Snapshot
+	OmitDumps    bool
 }
 
 type Report struct {
@@ -2596,7 +2597,9 @@ func (m Manager) runSelected(
 			return report, fmt.Errorf("%s input verification failed: %w", pass.Name, err)
 		}
 		row.VerifiedInput = true
-		row.BeforeDump = FormatProgram(prog)
+		if !opt.OmitDumps {
+			row.BeforeDump = FormatProgram(prog)
+		}
 		before := cloneProgram(prog)
 		passCtx := &PassContext{Program: prog, PassName: pass.Name, Memory: memoryCtx}
 		if err := pass.Run(passCtx); err != nil {
@@ -2611,7 +2614,9 @@ func (m Manager) runSelected(
 			report.Passes = append(report.Passes, row)
 			return report, fmt.Errorf("%s memory decision evidence failed: %w", pass.Name, err)
 		}
-		row.AfterDump = FormatProgram(prog)
+		if !opt.OmitDumps {
+			row.AfterDump = FormatProgram(prog)
+		}
 		if err := lower.VerifyProgram(prog); err != nil {
 			report.Passes = append(report.Passes, row)
 			return report, fmt.Errorf("%s output verification failed: %w", pass.Name, err)
@@ -3031,9 +3036,11 @@ func buildOptimizerMemoryDelta(passIndex int, row PassReport) memoryfacts.Delta 
 }
 
 func optimizerPassFact(passIndex int, row PassReport) memoryfacts.Fact {
+	identity := fmt.Sprintf("optimizer-pass:%03d:%s", passIndex, safeFactPart(row.Name))
 	return memoryfacts.Fact{
 		ID:              memoryfacts.FactID(fmt.Sprintf("optimizer:pass:%03d:%s", passIndex, safeFactPart(row.Name))),
 		FunctionID:      "",
+		SiteID:          identity,
 		SourceStage:     memoryfacts.StageOptimization,
 		Claim:           memoryfacts.ClaimOptimizerPass,
 		ProvenanceClass: memoryfacts.ProvenanceSafeKnown,

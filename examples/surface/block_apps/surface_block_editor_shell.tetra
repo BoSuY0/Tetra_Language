@@ -72,7 +72,7 @@ func code_text(n: Int, color: surface.Color) -> block.TextSpec:
     let overflow = block.text_overflow_ellipsis()
     return block.text_styled(n, color, mono, 13, 500, 18, align, wrap, overflow, 255)
 
-func make_tab(idv: Int, p: Int, x: Int, n: Int, active: Bool, hash: Int) -> block.Block:
+func make_tab(idv: Int, p: Int, x: Int, n: Int, active: Bool, hash: Int) -> block.LegacyBlock:
     let rect = tab_rect(x)
     let icon: block.AssetRef = block.asset_icon(idv, 14, 14, hash)
     let text = tab_text(n)
@@ -95,7 +95,7 @@ func code_line_paint() -> block.PaintSpec:
     let shadow = block.paint_layer_shadow(rgba(0, 0, 0, 20), 4, 0, 1)
     return block.paint_stack3(fill, border, shadow)
 
-func make_code_line(idv: Int, p: Int, y: Int, n: Int, selected: Bool) -> block.Block:
+func make_code_line(idv: Int, p: Int, y: Int, n: Int, selected: Bool) -> block.LegacyBlock:
     let rect = code_line_rect(y)
     var line_color: surface.Color = rgba(122, 166, 210, 255)
     if selected:
@@ -129,7 +129,7 @@ func scene_frame_checksum() -> Int:
 func scene_checksum() -> Int:
     return scene_frame_checksum()
 
-func make_root_props(rect: surface.Rect) -> block.BlockProps:
+func make_root_props(rect: surface.Rect) -> block.LegacyBlockProps:
     let layout = block.layout_row(rect, 12)
     let fill = block.paint_layer_fill_radius(theme_dark(), 0)
     let overlay = block.paint_layer_overlay(violet(), 24, 0)
@@ -144,7 +144,7 @@ func make_root_props(rect: surface.Rect) -> block.BlockProps:
     let asset = block.asset_none()
     return block.props(layout, paint, text, image, input, event, state, motion, a11y, asset)
 
-func make_shell_props(rect: surface.Rect, rail: Bool) -> block.BlockProps:
+func make_shell_props(rect: surface.Rect, rail: Bool) -> block.LegacyBlockProps:
     var layout: block.LayoutSpec = block.layout_column(rect, 10)
     var text: block.TextSpec = block.text_none()
     var a11y: block.AccessibilitySpec = block.accessibility_text(12)
@@ -173,7 +173,7 @@ func code_panel_paint() -> block.PaintSpec:
     let shadow = block.paint_layer_shadow(rgba(0, 0, 0, 64), 12, 0, 4)
     return block.paint_stack3(fill, border, shadow)
 
-func make_code_props(rect: surface.Rect) -> block.BlockProps:
+func make_code_props(rect: surface.Rect) -> block.LegacyBlockProps:
     let layout = code_scroll_layout(rect)
     let paint = code_panel_paint()
     let text = block.text_none()
@@ -186,10 +186,10 @@ func make_code_props(rect: surface.Rect) -> block.BlockProps:
     let asset = block.asset_none()
     return block.props(layout, paint, text, image, input, event, state, motion, a11y, asset)
 
-func add_root(tree: inout block.BlockTree, child: block.Block, bounds: surface.Rect) -> Int:
+func add_root(tree: inout block.BlockTree, child: block.LegacyBlock, bounds: surface.Rect) -> Int:
     return block.tree_add_root(tree, child, bounds)
 
-func add_child(t: inout block.BlockTree, p: Int, child: block.Block, r: surface.Rect) -> Int:
+func add_child(t: inout block.BlockTree, p: Int, child: block.LegacyBlock, r: surface.Rect) -> Int:
     return block.tree_add_child(t, block.id(p), child, r)
 
 func shell_ids_ok(root: Int, rail: Int, editor: Int, tab_a: Int, tab_b: Int) -> Bool:

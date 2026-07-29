@@ -1508,6 +1508,38 @@ func gSlotCount(typeName string, types map[string]*semantics.TypeInfo) int {
 
 // ---- lower_expr_calls.go ----
 
+func expressionMayBranch(expr frontend.Expr) bool {
+	switch value := expr.(type) {
+	case *frontend.BinaryExpr:
+		return value.Op == frontend.TokenAmpAmp || value.Op == frontend.TokenPipePipe || expressionMayBranch(value.Left) || expressionMayBranch(value.Right)
+	case *frontend.UnaryExpr:
+		return expressionMayBranch(value.X)
+	case *frontend.TryExpr:
+		return true
+	case *frontend.AwaitExpr:
+		return expressionMayBranch(value.X)
+	case *frontend.CallExpr:
+		for _, arg := range value.Args {
+			if expressionMayBranch(arg) {
+				return true
+			}
+		}
+	case *frontend.StructLitExpr:
+		for _, field := range value.Fields {
+			if expressionMayBranch(field.Value) {
+				return true
+			}
+		}
+	case *frontend.FieldAccessExpr:
+		return expressionMayBranch(value.Base)
+	case *frontend.IndexExpr:
+		return expressionMayBranch(value.Base) || expressionMayBranch(value.Index)
+	case *frontend.MatchExpr, *frontend.CatchExpr:
+		return true
+	}
+	return false
+}
+
 func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	if slots, ok, err := l.lowerEnumCaseConstructorCall(e, nil); ok {
 		return slots, err
@@ -1550,6 +1582,16 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return slots, err
 	}
 	switch e.Name {
+	case "core.surface_inspector_enabled":
+		if len(e.Args) != 0 {
+			return 0, fmt.Errorf("%s: core.surface_inspector_enabled expects no arguments", frontend.FormatPos(e.At))
+		}
+		value := int32(0)
+		if l.surfaceInspectorEnabled {
+			value = 1
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: value, Pos: e.At})
+		return 1, nil
 	case "core.surface_open":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_open", 4)
 	case "core.surface_close":
@@ -1582,6 +1624,82 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_now_ms", 0)
 	case "core.surface_request_redraw":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_request_redraw", 1)
+	case "core.surface_host_v2_abi_version":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_abi_version", 0)
+	case "core.surface_host_v2_window_create":
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_host_v2_window_create", 3, 1)
+	case "core.surface_host_v2_window_destroy":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_window_destroy", 1)
+	case "core.surface_host_v2_wait_events":
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_host_v2_wait_events", 4, 1)
+	case "core.surface_host_v2_acquire_frame":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_acquire_frame", 4)
+	case "core.surface_host_v2_frame_mapping":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_frame_mapping", 2)
+	case "core.surface_host_v2_cancel_frame":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_cancel_frame", 2)
+	case "core.surface_host_v2_resource_upload":
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_host_v2_resource_upload", 6, 3)
+	case "core.surface_host_v2_resource_release":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_resource_release", 2)
+	case "core.surface_host_v2_present_damage":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_present_damage", 3)
+	case "core.surface_host_v2_set_cursor":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_set_cursor", 2)
+	case "core.surface_host_v2_clipboard":
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_host_v2_clipboard", 5, 3)
+	case "core.surface_host_v2_settings":
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_host_v2_settings", 7, 4)
+	case "core.surface_host_v2_ime":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_ime", 6)
+	case "core.surface_host_v2_accessibility":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_accessibility", 4)
+	case "core.surface_host_v2_metrics":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_metrics", 4)
+	case "core.surface_v2_abi_version":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_abi_version", 0)
+	case "core.surface_v2_text_capabilities":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_text_capabilities", 0)
+	case "core.surface_v2_allocation_snapshot":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_allocation_snapshot", 2)
+	case "core.surface_v2_vulkan_abi_version":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_vulkan_abi_version", 0)
+	case "core.surface_v2_vulkan_probe":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_vulkan_probe", 2)
+	case "core.surface_v2_vulkan_device_create":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_vulkan_device_create", 2)
+	case "core.surface_v2_vulkan_device_destroy":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_vulkan_device_destroy", 2)
+	case "core.surface_v2_vulkan_submit_empty":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_vulkan_submit_empty", 2)
+	case "core.surface_v2_vulkan_shader_probe":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_vulkan_shader_probe", 2)
+	case "core.surface_v2_vulkan_compute_probe":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_vulkan_compute_probe", 4)
+	case "core.surface_v2_vulkan_fill_bgra":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_vulkan_fill_bgra", 6)
+	case "core.surface_v2_vulkan_fill_bgra_batch":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_vulkan_fill_bgra_batch", 6)
+	case "core.surface_v2_vulkan_stats":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_vulkan_stats", 4)
+	case "core.surface_v2_register_font":
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_v2_register_font", 5, 3)
+	case "core.surface_v2_register_font_pack":
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_v2_register_font_pack", 2, 1)
+	case "core.surface_v2_release_font":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_release_font", 1)
+	case "core.surface_v2_shape_utf8":
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_v2_shape_utf8", 8, 4)
+	case "core.surface_v2_raster_glyph":
+		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_v2_raster_glyph", 8, 5)
+	case "core.surface_v2_asset_capabilities":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_asset_capabilities", 0)
+	case "core.surface_v2_asset_sha256":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_asset_sha256", 4)
+	case "core.surface_v2_asset_probe":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_asset_probe", 10)
+	case "core.surface_v2_asset_decode":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_v2_asset_decode", 14)
 	case "core.spawn":
 		if len(e.Args) != 1 {
 			return 0, fmt.Errorf("%s: spawn expects 1 argument", frontend.FormatPos(e.At))
@@ -2205,6 +2323,18 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	}
 	total := 0
 	callSig, hasCallSig := l.funcs[e.Name]
+	spillArguments := false
+	for _, arg := range e.Args {
+		if expressionMayBranch(arg) {
+			spillArguments = true
+			break
+		}
+	}
+	type spilledArgument struct {
+		base  int
+		slots int
+	}
+	spilled := make([]spilledArgument, 0, len(e.Args))
 	for i, arg := range e.Args {
 		var slots int
 		var err error
@@ -2223,7 +2353,21 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		if spillArguments && slots > 0 {
+			base := l.allocScratchSlots(slots)
+			for slot := slots - 1; slot >= 0; slot-- {
+				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + slot, Pos: arg.Pos()})
+			}
+			spilled = append(spilled, spilledArgument{base: base, slots: slots})
+		}
 		total += slots
+	}
+	if spillArguments {
+		for _, arg := range spilled {
+			for slot := 0; slot < arg.slots; slot++ {
+				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: arg.base + slot, Pos: e.At})
+			}
+		}
 	}
 	if hasCallSig {
 		l.invalidateWhileRangeProofsForInoutArgs(e.Args, callSig.ParamOwnership)
@@ -5080,6 +5224,40 @@ func (l *lowerer) lowerSurfaceRuntimeCall(
 			e.Name,
 			total,
 			expectedArgSlots,
+		)
+	}
+	l.emit(ir.IRInstr{Kind: ir.IRCall, Name: runtimeName, ArgSlots: total, RetSlots: 1, Pos: e.At})
+	return 1, nil
+}
+
+func (l *lowerer) lowerSurfaceRuntimeCallWithPointerOnlySlice(
+	e *frontend.CallExpr,
+	runtimeName string,
+	expectedArgSlots int,
+	pointerOnlyArg int,
+) (int, error) {
+	total := 0
+	for index, arg := range e.Args {
+		slots, err := l.lowerExpr(arg)
+		if err != nil {
+			return 0, err
+		}
+		if index == pointerOnlyArg {
+			if slots != 2 {
+				return 0, fmt.Errorf(
+					"%s: %s pointer-only argument lowered %d slots, want 2",
+					frontend.FormatPos(e.At), e.Name, slots,
+				)
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: arg.Pos()})
+			slots--
+		}
+		total += slots
+	}
+	if total != expectedArgSlots {
+		return 0, fmt.Errorf(
+			"%s: %s lowered %d argument slots, want %d",
+			frontend.FormatPos(e.At), e.Name, total, expectedArgSlots,
 		)
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRCall, Name: runtimeName, ArgSlots: total, RetSlots: 1, Pos: e.At})

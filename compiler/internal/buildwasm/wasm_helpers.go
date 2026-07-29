@@ -106,10 +106,28 @@ func FirstBlockedIRPolicy(target string, funcs []ir.IRFunc) (frontend.Position, 
 			if !blocked {
 				continue
 			}
+			if trustedSurfacePresenterFunction(fn.Name) && trustedSurfacePresenterMappingIR(instr.Kind) {
+				continue
+			}
 			return instr.Pos, policy, true
 		}
 	}
 	return frontend.Position{}, IRPolicy{}, false
+}
+
+func trustedSurfacePresenterFunction(name string) bool {
+	return name == "lib.core.surface_presenter_v2.render_and_present_cpu" ||
+		name == "lib.core.surface_presenter_v2.render_and_present_cpu_cached" ||
+		name == "lib.core.surface_presenter_vulkan_v2.render_and_present_auto"
+}
+
+func trustedSurfacePresenterMappingIR(kind ir.IRInstrKind) bool {
+	switch kind {
+	case ir.IRCapMem, ir.IRPtrAdd, ir.IRMemReadPtr, ir.IRMemReadPtrOffset, ir.IRRawSliceFromParts:
+		return true
+	default:
+		return false
+	}
 }
 
 func BlockedIRPolicy(kind ir.IRInstrKind) (IRPolicy, bool) {

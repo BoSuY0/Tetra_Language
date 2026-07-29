@@ -886,7 +886,10 @@ func contains(values []string, value string) bool {
 func containsClaim(values []string, value string) bool {
 	value = normalizeClaim(value)
 	for _, candidate := range values {
-		if normalizeClaim(candidate) == value {
+		// Every caller supplies one of the compiler-owned canonical vocabularies;
+		// imported values are normalized once above. Re-normalizing the static
+		// candidates made whole-program validators repeatedly scan the same text.
+		if candidate == value {
 			return true
 		}
 	}

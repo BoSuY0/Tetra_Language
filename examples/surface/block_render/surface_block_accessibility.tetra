@@ -20,13 +20,13 @@ struct ActionBlock:
     labelled_by: Int
     action: Int
 
-func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, a11y: block.AccessibilitySpec, clickable: Bool) -> block.Block:
+func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, a11y: block.AccessibilitySpec, clickable: Bool) -> block.LegacyBlock:
     var input: block.InputSpec = block.input_none()
     var event: block.EventSpec = block.event_none()
     if clickable:
         input = block.input_clickable()
         event = block.event_click(a11y.actions)
-    let props: block.BlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), block.text_label(a11y.label_len, surface.Color(r: 238, g: 242, b: 247, a: 255)), block.image_none(), input, event, block.state_interactive(), block.motion_fast(), a11y, block.asset_none())
+    let props: block.LegacyBlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), block.text_label(a11y.label_len, surface.Color(r: 238, g: 242, b: 247, a: 255)), block.image_none(), input, event, block.state_interactive(), block.motion_fast(), a11y, block.asset_none())
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func main() -> Int
@@ -41,10 +41,10 @@ uses alloc, mem:
     let reset_a11y: block.AccessibilitySpec = block.accessibility_button(5)
     let unnamed_a11y: block.AccessibilitySpec = block.accessibility_button(0)
     var tree: block.BlockTree = block.tree_init(8)
-    let root_props: block.BlockProps = block.props(block.layout_fixed(root_rect), block.paint_empty(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_none(), block.asset_none())
-    let panel_props: block.BlockProps = block.props(block.layout_fixed(panel_rect), block.paint_empty(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_none(), block.asset_none())
-    let root_block: block.Block = block.make(block.id(1), block.id_none(), root_props)
-    let panel_block: block.Block = block.make(block.id(2), block.id(1), panel_props)
+    let root_props: block.LegacyBlockProps = block.props(block.layout_fixed(root_rect), block.paint_empty(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_none(), block.asset_none())
+    let panel_props: block.LegacyBlockProps = block.props(block.layout_fixed(panel_rect), block.paint_empty(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_none(), block.asset_none())
+    let root_block: block.LegacyBlock = block.make(block.id(1), block.id_none(), root_props)
+    let panel_block: block.LegacyBlock = block.make(block.id(2), block.id(1), panel_props)
     let root: Int = block.tree_add_root(tree, root_block, root_rect)
     let panel: Int = block.tree_add_child(tree, block.id(1), panel_block, panel_rect)
     let label: Int = block.tree_add_child(tree, block.id(2), make_block(3, 2, label_rect, label_a11y, false), label_rect)

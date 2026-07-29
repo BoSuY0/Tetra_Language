@@ -1,0 +1,24 @@
+{
+  "schema": "tetra.surface2.performance.action-trace.v1",
+  "workload_id": "studio-1280x800",
+  "steps": [
+    {
+      "sequence": 1,
+      "kind": "launch",
+      "target": "studio",
+      "value": ""
+    },
+    {
+      "sequence": 2,
+      "kind": "wait-ready",
+      "target": "studio",
+      "value": ""
+    },
+    {
+      "sequence": 3,
+      "kind": "wait-idle",
+      "target": "studio",
+      "value": "3000ms"
+    }
+  ]
+}

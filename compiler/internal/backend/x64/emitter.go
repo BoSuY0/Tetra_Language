@@ -107,6 +107,20 @@ func (e *Emitter) LeaRaxRbpDisp(disp int32) {
 	e.Emit(buf[:]...)
 }
 
+func (e *Emitter) LeaRdiRspDisp(disp int32) {
+	e.Emit(0x48, 0x8D, 0xBC, 0x24)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(disp))
+	e.Emit(buf[:]...)
+}
+
+func (e *Emitter) LeaRcxRspDisp(disp int32) {
+	e.Emit(0x48, 0x8D, 0x8C, 0x24)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(disp))
+	e.Emit(buf[:]...)
+}
+
 func (e *Emitter) LeaRdxRipDisp() int {
 	e.Emit(0x48, 0x8D, 0x15, 0x00, 0x00, 0x00, 0x00)
 	return len(e.Buf) - 4
@@ -370,6 +384,13 @@ func (e *Emitter) MovRaxFromRbpDisp(disp int32) {
 	e.Emit(buf[:]...)
 }
 
+func (e *Emitter) MovRdiFromRbpDisp(disp int32) {
+	e.Emit(0x48, 0x8B, 0xBD)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(disp))
+	e.Emit(buf[:]...)
+}
+
 func (e *Emitter) MovEaxFromRspDisp(disp int32) {
 	e.Emit(0x8B, 0x84, 0x24)
 	var buf [4]byte
@@ -440,6 +461,13 @@ func (e *Emitter) MovR9dFromRspDisp(disp int32) {
 
 func (e *Emitter) MovRcxFromRspDisp(disp int32) {
 	e.Emit(0x48, 0x8B, 0x8C, 0x24)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(disp))
+	e.Emit(buf[:]...)
+}
+
+func (e *Emitter) MovRsiFromRspDisp(disp int32) {
+	e.Emit(0x48, 0x8B, 0xB4, 0x24)
 	var buf [4]byte
 	binary.LittleEndian.PutUint32(buf[:], uint32(disp))
 	e.Emit(buf[:]...)

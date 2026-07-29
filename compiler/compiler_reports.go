@@ -162,6 +162,7 @@ func lowerOptionsForTarget(target string) lower.Options {
 func lowerOptionsForBuild(target string, opt BuildOptions) lower.Options {
 	out := lowerOptionsForTarget(target)
 	out.OwnedAllocDropLowering = opt.OwnedAllocDropLowering
+	out.SurfaceInspectorEnabled = opt.SurfaceInspectorEnabled || !opt.ReleaseOptimize
 	return out
 }
 
@@ -278,6 +279,13 @@ func emitExplainReports(
 			return err
 		}
 		if err := writeReport(outputPath+".alloc.json", allocReport); err != nil {
+			return err
+		}
+		allocationCalls := buildreports.BuildAllocationCallGraphReport(irProg, target)
+		if err := buildreports.ValidateAllocationCallGraphReport(irProg, allocationCalls); err != nil {
+			return err
+		}
+		if err := writeReport(outputPath+".alloc.calls.json", allocationCalls); err != nil {
 			return err
 		}
 		if err := os.WriteFile(

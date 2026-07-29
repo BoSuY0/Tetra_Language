@@ -4,7 +4,7 @@ module examples.surface.block_render.surface_block_tree
 import lib.core.surface as surface
 import lib.core.block as block
 
-func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, focusable: Bool, label_len: Int) -> block.Block:
+func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, focusable: Bool, label_len: Int) -> block.LegacyBlock:
     var input: block.InputSpec = block.input_none()
     var event: block.EventSpec = block.event_none()
     var a11y: block.AccessibilitySpec = block.accessibility_none()
@@ -14,7 +14,7 @@ func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, focusable:
         input = block.input_clickable()
         event = block.event_click(block.action_primary())
         a11y = block.accessibility_button(label_len)
-    let props: block.BlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), block.text_label(label_len, surface.Color(r: 240, g: 244, b: 248, a: 255)), block.image_none(), input, event, block.state_interactive(), block.motion_fast(), a11y, block.asset_none())
+    let props: block.LegacyBlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), block.text_label(label_len, surface.Color(r: 240, g: 244, b: 248, a: 255)), block.image_none(), input, event, block.state_interactive(), block.motion_fast(), a11y, block.asset_none())
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func main() -> Int

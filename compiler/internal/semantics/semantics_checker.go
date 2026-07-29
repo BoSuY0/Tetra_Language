@@ -52,6 +52,12 @@ func Check(prog *frontend.Program) (*CheckedProgram, error) {
 type CheckOptions struct {
 	RequireMain              bool
 	EnableILP32NativeScalars bool
+	// CachedFunctions are accepted only from a caller that has verified the
+	// exact function AST and every public dependency contract unchanged. They
+	// skip body analysis while declarations, whole-world topology and final app
+	// conventions are still checked from the current source world.
+	CachedFunctions map[string]CheckedFunc
+	CachedFuncSigs  map[string]FuncSig
 }
 
 func CheckWorld(world *module.World) (*CheckedProgram, error) {
@@ -1257,6 +1263,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if len(checked.FuncSigs) == 0 {
 		return nil, fmt.Errorf("no functions found")
 	}
+	for name, cached := range opt.CachedFuncSigs {
+		if _, ok := opt.CachedFunctions[name]; ok {
+			checked.FuncSigs[name] = cached
+		}
+	}
 
 	analysisFiles := worldFilesImportsFirst(world)
 	interproceduralPlan, interproceduralFuncs, err := buildSemanticInterproceduralPlan(
@@ -1265,389 +1276,430 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		checked.FuncSigs,
 		types,
 		checked.GlobalsByModule,
+		opt.CachedFunctions,
 	)
 	if err != nil {
 		return nil, err
 	}
 	functionReturnSecretTaint := make(map[string]bool)
 	functionParamSecretTaint := make(map[string]map[string]bool)
+	interproceduralNames := make([]string, 0, len(interproceduralFuncs))
 	for _, scc := range interproceduralPlan.SCCs {
-		for iter := 0; iter < semanticsflow.MaxInterproceduralSCCIterations; iter++ {
-			beforeDigests, err := semanticInterproceduralDigestVector(scc, checked.FuncSigs)
-			if err != nil {
-				return nil, err
-			}
-			beforeSideDigest := semanticInterproceduralSideDigest(
-				functionReturnSecretTaint,
-				functionParamSecretTaint,
-			)
-			for _, fullName := range scc {
-				ctx, ok := interproceduralFuncs[fullName]
-				if !ok {
-					continue
+		interproceduralNames = append(interproceduralNames, scc...)
+	}
+	interproceduralConverged := false
+	for globalIter := 0; globalIter < semanticsflow.MaxInterproceduralSCCIterations; globalIter++ {
+		beforeGlobalDigests, err := semanticInterproceduralDigestVector(
+			interproceduralNames,
+			checked.FuncSigs,
+		)
+		if err != nil {
+			return nil, err
+		}
+		beforeGlobalSideDigest := semanticInterproceduralSideDigest(
+			functionReturnSecretTaint,
+			functionParamSecretTaint,
+		)
+		for _, scc := range interproceduralPlan.SCCs {
+			for iter := 0; iter < semanticsflow.MaxInterproceduralSCCIterations; iter++ {
+				beforeDigests, err := semanticInterproceduralDigestVector(scc, checked.FuncSigs)
+				if err != nil {
+					return nil, err
 				}
-				fn := ctx.fn
-				module := ctx.module
-				interfaceModule := ctx.interfaceModule
-				imports := ctx.imports
-				globals := ctx.globals
-				if interfaceModule {
-					if interfaceContracts[module].hasBlock {
+				beforeSideDigest := semanticInterproceduralSideDigest(
+					functionReturnSecretTaint,
+					functionParamSecretTaint,
+				)
+				for _, fullName := range scc {
+					ctx, ok := interproceduralFuncs[fullName]
+					if !ok {
 						continue
 					}
-					sig := checked.FuncSigs[fullName]
-					updated, err := applyInterfaceFunctionReturnMetadata(
-						&sig,
-						fn,
+					fn := ctx.fn
+					module := ctx.module
+					interfaceModule := ctx.interfaceModule
+					imports := ctx.imports
+					globals := ctx.globals
+					if interfaceModule {
+						if interfaceContracts[module].hasBlock {
+							continue
+						}
+						sig := checked.FuncSigs[fullName]
+						updated, err := applyInterfaceFunctionReturnMetadata(
+							&sig,
+							fn,
+							globals,
+							checked.FuncSigs,
+							types,
+							module,
+							imports,
+						)
+						if err != nil {
+							return nil, err
+						}
+						if updated {
+							checked.FuncSigs[fullName] = sig
+						}
+						continue
+					}
+					if _, cached := opt.CachedFunctions[fullName]; cached {
+						continue
+					}
+					if len(fn.TypeParams) > 0 {
+						continue
+					}
+					if len(fn.Body) == 0 {
+						return nil, fmt.Errorf("function '%s' must have a body", fullName)
+					}
+
+					locals := make(map[string]LocalInfo)
+					scopeInfo := newScopeInfo()
+					slotIndex := 0
+					for _, param := range fn.Params {
+						if _, exists := locals[param.Name]; exists {
+							return nil, fmt.Errorf(
+								"%s: duplicate local '%s'",
+								frontend.FormatPos(param.At),
+								param.Name,
+							)
+						}
+						paramTypeName, err := resolveTypeName(&param.Type, module, imports)
+						if err != nil {
+							return nil, err
+						}
+						param.Type.Name = paramTypeName
+						info, err := buildType(paramTypeName)
+						if err != nil {
+							return nil, err
+						}
+						functionTypeValue := param.Type.Kind == frontend.TypeRefFunction
+						functionParamTypes := []string(nil)
+						functionParamOwnership := []string(nil)
+						functionReturnType := ""
+						functionReturnOwnership := ""
+						functionThrowsType := ""
+						functionEffects := []string(nil)
+						if functionTypeValue {
+							functionParamTypes, functionReturnType, functionEffects, err = functionTypeRefSignatureAndEffects(
+								param.Type,
+								module,
+								imports,
+							)
+							if err != nil {
+								return nil, err
+							}
+							functionParamOwnership = functionTypeRefParamOwnership(param.Type)
+							functionReturnOwnership = functionTypeRefReturnOwnership(param.Type)
+							functionThrowsType, err = functionTypeRefThrowsType(
+								param.Type,
+								module,
+								imports,
+							)
+							if err != nil {
+								return nil, err
+							}
+						}
+						locals[param.Name] = LocalInfo{
+							Base:              slotIndex,
+							SlotCount:         info.SlotCount,
+							TypeName:          paramTypeName,
+							Mutable:           param.Ownership == "inout",
+							FunctionTypeValue: functionTypeValue,
+							FunctionParamName: functionParamNameForParam(
+								param.Name,
+								functionTypeValue,
+							),
+							FunctionParamTypes:      functionParamTypes,
+							FunctionParamOwnership:  functionParamOwnership,
+							FunctionReturnType:      functionReturnType,
+							FunctionReturnOwnership: functionReturnOwnership,
+							FunctionThrowsType:      functionThrowsType,
+							FunctionEffects:         functionEffects,
+							FunctionFields: functionFieldsForStructParameter(
+								param.Name,
+								paramTypeName,
+								types,
+							),
+							EnumPayloadFunctions: enumPayloadFunctionsForEnumParameter(
+								param.Name,
+								paramTypeName,
+								types,
+							),
+							EnumPayloadFields: enumPayloadFieldsForStructParameter(
+								param.Name,
+								paramTypeName,
+								types,
+							),
+						}
+						scopeInfo.localScopes[param.Name] = regionNone
+						slotIndex += info.SlotCount
+					}
+					if fields, ok := actorStateFieldsByMethod[fullName]; ok {
+						if err := injectActorStateLocals(fields, locals, scopeInfo); err != nil {
+							return nil, err
+						}
+					}
+					if err := collectLocals(
+						fn.Body,
+						locals,
+						&slotIndex,
+						checked.FuncSigs,
+						types,
+						module,
+						imports,
+						scopeInfo,
+						globals,
+					); err != nil {
+						return nil, err
+					}
+					if !stmtListEndsWithReturnTyped(
+						fn.Body,
+						locals,
 						globals,
 						checked.FuncSigs,
 						types,
 						module,
 						imports,
-					)
-					if err != nil {
-						return nil, err
-					}
-					if updated {
-						checked.FuncSigs[fullName] = sig
-					}
-					continue
-				}
-				if len(fn.TypeParams) > 0 {
-					continue
-				}
-				if len(fn.Body) == 0 {
-					return nil, fmt.Errorf("function '%s' must have a body", fullName)
-				}
-
-				locals := make(map[string]LocalInfo)
-				scopeInfo := newScopeInfo()
-				slotIndex := 0
-				for _, param := range fn.Params {
-					if _, exists := locals[param.Name]; exists {
-						return nil, fmt.Errorf(
-							"%s: duplicate local '%s'",
-							frontend.FormatPos(param.At),
-							param.Name,
-						)
-					}
-					paramTypeName, err := resolveTypeName(&param.Type, module, imports)
-					if err != nil {
-						return nil, err
-					}
-					param.Type.Name = paramTypeName
-					info, err := buildType(paramTypeName)
-					if err != nil {
-						return nil, err
-					}
-					functionTypeValue := param.Type.Kind == frontend.TypeRefFunction
-					functionParamTypes := []string(nil)
-					functionParamOwnership := []string(nil)
-					functionReturnType := ""
-					functionReturnOwnership := ""
-					functionThrowsType := ""
-					functionEffects := []string(nil)
-					if functionTypeValue {
-						functionParamTypes, functionReturnType, functionEffects, err = functionTypeRefSignatureAndEffects(
-							param.Type,
-							module,
-							imports,
-						)
-						if err != nil {
+					) {
+						if err := reportStmtListMatchPayloadDiagnostics(fn.Body, module); err != nil {
 							return nil, err
 						}
-						functionParamOwnership = functionTypeRefParamOwnership(param.Type)
-						functionReturnOwnership = functionTypeRefReturnOwnership(param.Type)
-						functionThrowsType, err = functionTypeRefThrowsType(
-							param.Type,
-							module,
-							imports,
-						)
-						if err != nil {
-							return nil, err
-						}
+						return nil, fmt.Errorf("function '%s' must end with return", fullName)
 					}
-					locals[param.Name] = LocalInfo{
-						Base:              slotIndex,
-						SlotCount:         info.SlotCount,
-						TypeName:          paramTypeName,
-						Mutable:           param.Ownership == "inout",
-						FunctionTypeValue: functionTypeValue,
-						FunctionParamName: functionParamNameForParam(
-							param.Name,
-							functionTypeValue,
-						),
-						FunctionParamTypes:      functionParamTypes,
-						FunctionParamOwnership:  functionParamOwnership,
-						FunctionReturnType:      functionReturnType,
-						FunctionReturnOwnership: functionReturnOwnership,
-						FunctionThrowsType:      functionThrowsType,
-						FunctionEffects:         functionEffects,
-						FunctionFields: functionFieldsForStructParameter(
-							param.Name,
-							paramTypeName,
-							types,
-						),
-						EnumPayloadFunctions: enumPayloadFunctionsForEnumParameter(
-							param.Name,
-							paramTypeName,
-							types,
-						),
-						EnumPayloadFields: enumPayloadFieldsForStructParameter(
-							param.Name,
-							paramTypeName,
-							types,
-						),
-					}
-					scopeInfo.localScopes[param.Name] = regionNone
-					slotIndex += info.SlotCount
-				}
-				if fields, ok := actorStateFieldsByMethod[fullName]; ok {
-					if err := injectActorStateLocals(fields, locals, scopeInfo); err != nil {
-						return nil, err
-					}
-				}
-				if err := collectLocals(
-					fn.Body,
-					locals,
-					&slotIndex,
-					checked.FuncSigs,
-					types,
-					module,
-					imports,
-					scopeInfo,
-					globals,
-				); err != nil {
-					return nil, err
-				}
-				if !stmtListEndsWithReturnTyped(
-					fn.Body,
-					locals,
-					globals,
-					checked.FuncSigs,
-					types,
-					module,
-					imports,
-				) {
 					if err := reportStmtListMatchPayloadDiagnostics(fn.Body, module); err != nil {
 						return nil, err
 					}
-					return nil, fmt.Errorf("function '%s' must end with return", fullName)
-				}
-				if err := reportStmtListMatchPayloadDiagnostics(fn.Body, module); err != nil {
-					return nil, err
-				}
-				state := newRegionState(scopeInfo)
-				if fields, ok := actorStateFieldsByMethod[fullName]; ok {
-					state.actorStateFields = fields
-				}
-				initParamRegions(fn.Params, state, types)
-				sig := checked.FuncSigs[fullName]
-				state.throwType = sig.ThrowsType
-				state.async = sig.Async
-				effects := newEffectContext(
-					fullName,
-					sig.Effects,
-					fn.Uses,
-					strings.HasPrefix(module, "__"),
-				)
-				effects.capsulePerms = capsulePermissionsByModule[module]
-				borrowedParams := make(map[string]struct{})
-				inoutParams := make(map[string]struct{})
-				for _, param := range fn.Params {
-					if param.Ownership == "borrow" {
-						borrowedParams[param.Name] = struct{}{}
-					} else if param.Ownership == "inout" {
-						inoutParams[param.Name] = struct{}{}
+					state := newRegionState(scopeInfo)
+					if fields, ok := actorStateFieldsByMethod[fullName]; ok {
+						state.actorStateFields = fields
+					}
+					initParamRegions(fn.Params, state, types)
+					sig := checked.FuncSigs[fullName]
+					state.throwType = sig.ThrowsType
+					state.async = sig.Async
+					effects := newEffectContext(
+						fullName,
+						sig.Effects,
+						fn.Uses,
+						strings.HasPrefix(module, "__"),
+					)
+					effects.capsulePerms = capsulePermissionsByModule[module]
+					borrowedParams := make(map[string]struct{})
+					inoutParams := make(map[string]struct{})
+					for _, param := range fn.Params {
+						if param.Ownership == "borrow" {
+							borrowedParams[param.Name] = struct{}{}
+						} else if param.Ownership == "inout" {
+							inoutParams[param.Name] = struct{}{}
+						}
+					}
+					policy, err := parseFunctionClausePolicy(fn)
+					if err != nil {
+						return nil, err
+					}
+					analysis := newFunctionAnalysisState(
+						fn,
+						policy,
+						fullName,
+						functionReturnSecretTaint,
+						functionParamSecretTaint,
+						types,
+					)
+					if err := checkStmts(
+						fn.Body,
+						locals,
+						globals,
+						checked.FuncSigs,
+						types,
+						module,
+						imports,
+						sig.ReturnType,
+						borrowedParams,
+						inoutParams,
+						state,
+						effects,
+						analysis,
+					); err != nil {
+						return nil, err
+					}
+					newReturnParam := regionNone
+					newReturnRegionSummary := ReturnRegionSummary(nil)
+					if len(state.returnRegionSummary) > 0 {
+						newReturnRegionSummary = cloneReturnRegionSummary(state.returnRegionSummary)
+						commonParam := regionNone
+						for _, paramIndex := range newReturnRegionSummary {
+							if commonParam == regionNone {
+								commonParam = paramIndex
+								continue
+							}
+							if commonParam != paramIndex {
+								commonParam = regionUnknown
+								break
+							}
+						}
+						if commonParam >= 0 {
+							newReturnParam = commonParam
+						}
+					} else if state.returnRegionSet && state.returnRegion < regionNone {
+						idx, ok := state.paramRegionIndex[state.returnRegion]
+						if !ok {
+							return nil, fmt.Errorf(
+								"%s: return region does not match parameter",
+								frontend.FormatPos(fn.Pos),
+							)
+						}
+						newReturnParam = idx
+					}
+					if sig.ReturnRegionParam != newReturnParam ||
+						!returnRegionSummariesEqual(sig.ReturnRegionSummary, newReturnRegionSummary) {
+						sig.ReturnRegionParam = newReturnParam
+						sig.ReturnRegionSummary = newReturnRegionSummary
+						checked.FuncSigs[fullName] = sig
+					}
+					newReturnResourceParam := regionNone
+					newReturnResourcePath := ""
+					newReturnResourceSummary := ReturnResourceSummary(nil)
+					if typeContainsResourceHandle(sig.ReturnType, types) && state.returnResourceSet {
+						newReturnResourceParam = state.returnResourceParam
+						newReturnResourcePath = state.returnResourcePath
+						newReturnResourceSummary = cloneReturnResourceSummary(
+							state.returnResourceSummary,
+						)
+					} else if typeContainsResourceHandle(sig.ReturnType, types) && state.returnResourceUnknown {
+						newReturnResourceParam = regionUnknown
+					}
+					if sig.ReturnResourceParam != newReturnResourceParam ||
+						sig.ReturnResourcePath != newReturnResourcePath ||
+						!returnResourceSummariesEqual(
+							sig.ReturnResourceSummary,
+							newReturnResourceSummary,
+						) {
+						sig.ReturnResourceParam = newReturnResourceParam
+						sig.ReturnResourcePath = newReturnResourcePath
+						sig.ReturnResourceSummary = newReturnResourceSummary
+						checked.FuncSigs[fullName] = sig
+					}
+					newThrowResourceSummary := ReturnResourceSummary(nil)
+					if typeContainsResourceHandle(sig.ThrowsType, types) &&
+						len(state.throwResourceSummary) > 0 {
+						newThrowResourceSummary = cloneReturnResourceSummary(state.throwResourceSummary)
+					}
+					if !returnResourceSummariesEqual(
+						sig.ThrowResourceSummary,
+						newThrowResourceSummary,
+					) {
+						sig.ThrowResourceSummary = newThrowResourceSummary
+						checked.FuncSigs[fullName] = sig
+					}
+					if sig.TouchesMutableGlobals != analysis.touchesMutableGlobals {
+						sig.TouchesMutableGlobals = analysis.touchesMutableGlobals
+						checked.FuncSigs[fullName] = sig
+					}
+					if sig.ReturnFunctionSymbol != analysis.returnFunctionSymbol {
+						sig.ReturnFunctionSymbol = analysis.returnFunctionSymbol
+						checked.FuncSigs[fullName] = sig
+					}
+					if sig.ReturnFunctionParamName != analysis.returnFunctionParamName {
+						sig.ReturnFunctionParamName = analysis.returnFunctionParamName
+						checked.FuncSigs[fullName] = sig
+					}
+					if !closureCapturesEqual(
+						sig.ReturnFunctionCaptures,
+						analysis.returnFunctionCaptures,
+					) {
+						sig.ReturnFunctionCaptures = append(
+							[]frontend.ClosureCapture(nil),
+							analysis.returnFunctionCaptures...)
+						checked.FuncSigs[fullName] = sig
+					}
+					if sig.ReturnFunctionEscapeKind != analysis.returnFunctionEscapeKind {
+						sig.ReturnFunctionEscapeKind = analysis.returnFunctionEscapeKind
+						checked.FuncSigs[fullName] = sig
+					}
+					if sig.ReturnFunctionHandleValue != analysis.returnFunctionHandleValue {
+						sig.ReturnFunctionHandleValue = analysis.returnFunctionHandleValue
+						checked.FuncSigs[fullName] = sig
+					}
+					desiredReturnSlots := sig.ReturnSlots
+					if sig.ReturnFunctionHandleValue {
+						desiredReturnSlots = CallableHandleSlotCount
+					}
+					if sig.ReturnSlots != desiredReturnSlots {
+						sig.ReturnSlots = desiredReturnSlots
+						checked.FuncSigs[fullName] = sig
+					}
+					if sig.ReturnFunctionTouchesMutableGlobals != analysis.returnFunctionTouchesMutableGlobals {
+						sig.ReturnFunctionTouchesMutableGlobals = analysis.returnFunctionTouchesMutableGlobals
+						checked.FuncSigs[fullName] = sig
+					}
+					if !functionFieldMapsEqual(
+						sig.ReturnFunctionFields,
+						analysis.returnFunctionFields,
+					) {
+						sig.ReturnFunctionFields = cloneFunctionFieldMap(analysis.returnFunctionFields)
+						checked.FuncSigs[fullName] = sig
+					}
+					if !functionFieldMapsEqual(
+						sig.ReturnEnumPayloadFunctions,
+						analysis.returnEnumPayloadFunctions,
+					) {
+						sig.ReturnEnumPayloadFunctions = cloneFunctionFieldMap(
+							analysis.returnEnumPayloadFunctions,
+						)
+						checked.FuncSigs[fullName] = sig
+					}
+					if !functionFieldMapsEqual(
+						sig.ReturnEnumPayloadFields,
+						analysis.returnEnumPayloadFields,
+					) {
+						sig.ReturnEnumPayloadFields = cloneFunctionFieldMap(
+							analysis.returnEnumPayloadFields,
+						)
+						checked.FuncSigs[fullName] = sig
+					}
+					if functionReturnSecretTaint[fullName] != analysis.returnSecretTaint {
+						functionReturnSecretTaint[fullName] = analysis.returnSecretTaint
 					}
 				}
-				policy, err := parseFunctionClausePolicy(fn)
+				afterDigests, err := semanticInterproceduralDigestVector(scc, checked.FuncSigs)
 				if err != nil {
 					return nil, err
 				}
-				analysis := newFunctionAnalysisState(
-					fn,
-					policy,
-					fullName,
+				afterSideDigest := semanticInterproceduralSideDigest(
 					functionReturnSecretTaint,
 					functionParamSecretTaint,
-					types,
 				)
-				if err := checkStmts(
-					fn.Body,
-					locals,
-					globals,
-					checked.FuncSigs,
-					types,
-					module,
-					imports,
-					sig.ReturnType,
-					borrowedParams,
-					inoutParams,
-					state,
-					effects,
-					analysis,
-				); err != nil {
-					return nil, err
+				if reflect.DeepEqual(beforeDigests, afterDigests) &&
+					beforeSideDigest == afterSideDigest {
+					break
 				}
-				newReturnParam := regionNone
-				newReturnRegionSummary := ReturnRegionSummary(nil)
-				if len(state.returnRegionSummary) > 0 {
-					newReturnRegionSummary = cloneReturnRegionSummary(state.returnRegionSummary)
-					commonParam := regionNone
-					for _, paramIndex := range newReturnRegionSummary {
-						if commonParam == regionNone {
-							commonParam = paramIndex
-							continue
-						}
-						if commonParam != paramIndex {
-							commonParam = regionUnknown
-							break
-						}
-					}
-					if commonParam >= 0 {
-						newReturnParam = commonParam
-					}
-				} else if state.returnRegionSet && state.returnRegion < regionNone {
-					idx, ok := state.paramRegionIndex[state.returnRegion]
-					if !ok {
-						return nil, fmt.Errorf(
-							"%s: return region does not match parameter",
-							frontend.FormatPos(fn.Pos),
-						)
-					}
-					newReturnParam = idx
-				}
-				if sig.ReturnRegionParam != newReturnParam ||
-					!returnRegionSummariesEqual(sig.ReturnRegionSummary, newReturnRegionSummary) {
-					sig.ReturnRegionParam = newReturnParam
-					sig.ReturnRegionSummary = newReturnRegionSummary
-					checked.FuncSigs[fullName] = sig
-				}
-				newReturnResourceParam := regionNone
-				newReturnResourcePath := ""
-				newReturnResourceSummary := ReturnResourceSummary(nil)
-				if typeContainsResourceHandle(sig.ReturnType, types) && state.returnResourceSet {
-					newReturnResourceParam = state.returnResourceParam
-					newReturnResourcePath = state.returnResourcePath
-					newReturnResourceSummary = cloneReturnResourceSummary(
-						state.returnResourceSummary,
+				if iter == semanticsflow.MaxInterproceduralSCCIterations-1 {
+					return nil, fmt.Errorf(
+						"interprocedural semantic contract fixed point did not converge for SCC %s",
+						strings.Join(scc, ","),
 					)
-				} else if typeContainsResourceHandle(sig.ReturnType, types) && state.returnResourceUnknown {
-					newReturnResourceParam = regionUnknown
 				}
-				if sig.ReturnResourceParam != newReturnResourceParam ||
-					sig.ReturnResourcePath != newReturnResourcePath ||
-					!returnResourceSummariesEqual(
-						sig.ReturnResourceSummary,
-						newReturnResourceSummary,
-					) {
-					sig.ReturnResourceParam = newReturnResourceParam
-					sig.ReturnResourcePath = newReturnResourcePath
-					sig.ReturnResourceSummary = newReturnResourceSummary
-					checked.FuncSigs[fullName] = sig
-				}
-				newThrowResourceSummary := ReturnResourceSummary(nil)
-				if typeContainsResourceHandle(sig.ThrowsType, types) &&
-					len(state.throwResourceSummary) > 0 {
-					newThrowResourceSummary = cloneReturnResourceSummary(state.throwResourceSummary)
-				}
-				if !returnResourceSummariesEqual(
-					sig.ThrowResourceSummary,
-					newThrowResourceSummary,
-				) {
-					sig.ThrowResourceSummary = newThrowResourceSummary
-					checked.FuncSigs[fullName] = sig
-				}
-				if sig.TouchesMutableGlobals != analysis.touchesMutableGlobals {
-					sig.TouchesMutableGlobals = analysis.touchesMutableGlobals
-					checked.FuncSigs[fullName] = sig
-				}
-				if sig.ReturnFunctionSymbol != analysis.returnFunctionSymbol {
-					sig.ReturnFunctionSymbol = analysis.returnFunctionSymbol
-					checked.FuncSigs[fullName] = sig
-				}
-				if sig.ReturnFunctionParamName != analysis.returnFunctionParamName {
-					sig.ReturnFunctionParamName = analysis.returnFunctionParamName
-					checked.FuncSigs[fullName] = sig
-				}
-				if !closureCapturesEqual(
-					sig.ReturnFunctionCaptures,
-					analysis.returnFunctionCaptures,
-				) {
-					sig.ReturnFunctionCaptures = append(
-						[]frontend.ClosureCapture(nil),
-						analysis.returnFunctionCaptures...)
-					checked.FuncSigs[fullName] = sig
-				}
-				if sig.ReturnFunctionEscapeKind != analysis.returnFunctionEscapeKind {
-					sig.ReturnFunctionEscapeKind = analysis.returnFunctionEscapeKind
-					checked.FuncSigs[fullName] = sig
-				}
-				if sig.ReturnFunctionHandleValue != analysis.returnFunctionHandleValue {
-					sig.ReturnFunctionHandleValue = analysis.returnFunctionHandleValue
-					checked.FuncSigs[fullName] = sig
-				}
-				desiredReturnSlots := sig.ReturnSlots
-				if sig.ReturnFunctionHandleValue {
-					desiredReturnSlots = CallableHandleSlotCount
-				}
-				if sig.ReturnSlots != desiredReturnSlots {
-					sig.ReturnSlots = desiredReturnSlots
-					checked.FuncSigs[fullName] = sig
-				}
-				if sig.ReturnFunctionTouchesMutableGlobals != analysis.returnFunctionTouchesMutableGlobals {
-					sig.ReturnFunctionTouchesMutableGlobals = analysis.returnFunctionTouchesMutableGlobals
-					checked.FuncSigs[fullName] = sig
-				}
-				if !functionFieldMapsEqual(
-					sig.ReturnFunctionFields,
-					analysis.returnFunctionFields,
-				) {
-					sig.ReturnFunctionFields = cloneFunctionFieldMap(analysis.returnFunctionFields)
-					checked.FuncSigs[fullName] = sig
-				}
-				if !functionFieldMapsEqual(
-					sig.ReturnEnumPayloadFunctions,
-					analysis.returnEnumPayloadFunctions,
-				) {
-					sig.ReturnEnumPayloadFunctions = cloneFunctionFieldMap(
-						analysis.returnEnumPayloadFunctions,
-					)
-					checked.FuncSigs[fullName] = sig
-				}
-				if !functionFieldMapsEqual(
-					sig.ReturnEnumPayloadFields,
-					analysis.returnEnumPayloadFields,
-				) {
-					sig.ReturnEnumPayloadFields = cloneFunctionFieldMap(
-						analysis.returnEnumPayloadFields,
-					)
-					checked.FuncSigs[fullName] = sig
-				}
-				if functionReturnSecretTaint[fullName] != analysis.returnSecretTaint {
-					functionReturnSecretTaint[fullName] = analysis.returnSecretTaint
-				}
-			}
-			afterDigests, err := semanticInterproceduralDigestVector(scc, checked.FuncSigs)
-			if err != nil {
-				return nil, err
-			}
-			afterSideDigest := semanticInterproceduralSideDigest(
-				functionReturnSecretTaint,
-				functionParamSecretTaint,
-			)
-			if reflect.DeepEqual(beforeDigests, afterDigests) &&
-				beforeSideDigest == afterSideDigest {
-				break
-			}
-			if iter == semanticsflow.MaxInterproceduralSCCIterations-1 {
-				return nil, fmt.Errorf(
-					"interprocedural semantic contract fixed point did not converge for SCC %s",
-					strings.Join(scc, ","),
-				)
 			}
 		}
+		afterGlobalDigests, err := semanticInterproceduralDigestVector(
+			interproceduralNames,
+			checked.FuncSigs,
+		)
+		if err != nil {
+			return nil, err
+		}
+		afterGlobalSideDigest := semanticInterproceduralSideDigest(
+			functionReturnSecretTaint,
+			functionParamSecretTaint,
+		)
+		if reflect.DeepEqual(beforeGlobalDigests, afterGlobalDigests) &&
+			beforeGlobalSideDigest == afterGlobalSideDigest {
+			interproceduralConverged = true
+			break
+		}
+	}
+	if !interproceduralConverged {
+		return nil, fmt.Errorf("interprocedural semantic contract global fixed point did not converge")
 	}
 	for name, sig := range checked.FuncSigs {
 		if typeContainsResourceHandle(sig.ReturnType, types) &&
@@ -1732,6 +1784,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				}
 				checked.MainIndex = len(checked.Funcs)
 				checked.MainName = fullName
+			}
+			if cached, ok := opt.CachedFunctions[fullName]; ok {
+				checked.Funcs = append(checked.Funcs, cached)
+				continue
 			}
 			locals := make(map[string]LocalInfo)
 			scopeInfo := newScopeInfo()
@@ -1859,6 +1915,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				TouchesMutableGlobals: sig.TouchesMutableGlobals,
 			})
 		}
+	}
+
+	if err := validateStaticSurfaceAppConvention(&checked, world.EntryModule); err != nil {
+		return nil, err
 	}
 
 	if checked.MainIndex == -1 {
@@ -5502,6 +5562,7 @@ func buildSemanticInterproceduralPlan(
 	funcs map[string]FuncSig,
 	types map[string]*TypeInfo,
 	globalsByModule map[string]map[string]GlobalInfo,
+	cachedFunctions map[string]CheckedFunc,
 ) (semanticsflow.InterproceduralResult, map[string]semanticInterproceduralFunction, error) {
 	contexts := make(map[string]semanticInterproceduralFunction)
 	nodes := make([]semanticsflow.InterproceduralNode, 0, len(funcs))
@@ -5521,6 +5582,9 @@ func buildSemanticInterproceduralPlan(
 		globals := globalsByModule[moduleName]
 		for _, fn := range file.Funcs {
 			fullName := checkedFuncFullName(moduleName, fn)
+			if _, cached := cachedFunctions[fullName]; cached {
+				continue
+			}
 			sig, ok := funcs[fullName]
 			if !ok {
 				continue
@@ -15341,6 +15405,34 @@ func clearLocalFlowSnapshotTree(name string, vars map[string]int, flow *flowSnap
 			delete(flow.resourceVars, path)
 		}
 	}
+	pruneUnreferencedSnapshotResources(flow)
+}
+
+func pruneUnreferencedSnapshotResources(flow *flowSnapshot) {
+	if flow == nil {
+		return
+	}
+	live := make(map[int]struct{}, len(flow.resourceVars))
+	for _, id := range flow.resourceVars {
+		if id != 0 {
+			live[id] = struct{}{}
+		}
+	}
+	for id := range flow.consumedResources {
+		if _, ok := live[id]; !ok {
+			delete(flow.consumedResources, id)
+		}
+	}
+	for id := range flow.unknownResources {
+		if _, ok := live[id]; !ok {
+			delete(flow.unknownResources, id)
+		}
+	}
+	for id := range flow.finalizedResources {
+		if _, ok := live[id]; !ok {
+			delete(flow.finalizedResources, id)
+		}
+	}
 }
 
 func mergeLoopFlowExits(state *regionState, analysis *functionAnalysisState, exits []loopFlowExit) {
@@ -19292,11 +19384,15 @@ func checkStmts(
 				return err
 			}
 			restoreCanonicalFlowState(state, converged)
+			loopTaint := beforeTaint
+			if bodyTaint != nil {
+				loopTaint = mergeSecretTaintMaps(beforeTaint, bodyTaint)
+			}
 			exits := []loopFlowExit{{
 				label: "loop",
 				vars:  copyRegionVars(state.regionVars),
 				flow:  snapshotFlow(state),
-				taint: beforeTaint,
+				taint: loopTaint,
 			}}
 			exits = append(exits, loopFrame.breaks...)
 			mergeLoopFlowExits(state, analysis, exits)

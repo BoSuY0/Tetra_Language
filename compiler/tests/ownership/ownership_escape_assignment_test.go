@@ -298,8 +298,8 @@ func main() -> Int:
 `)
 }
 
-func TestOwnershipRejectsStructFieldAssignmentAfterWholeStructConsume(t *testing.T) {
-	testkit.RequireCheckErrorContains(t, `
+func TestOwnershipAllowsStructFieldReinitializationAfterWholeStructConsume(t *testing.T) {
+	testkit.RequireCheckOK(t, `
 struct Pair:
     left: Int
     right: Int
@@ -312,7 +312,7 @@ func main() -> Int:
     let moved: Int = take(pair)
     pair.left = 3
     return pair.left + moved
-`, "cannot use consumed value 'pair'")
+`)
 }
 
 func TestOwnershipRejectsEnumConstructorPayloadAfterPartialFieldConsume(t *testing.T) {

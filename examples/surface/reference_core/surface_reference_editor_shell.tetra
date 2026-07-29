@@ -38,7 +38,7 @@ uses alloc, mem:
     let secondary_rect: surface.Rect = surface.Rect(x: 32, y: 164, w: 344, h: 44)
     let status_rect: surface.Rect = surface.Rect(x: 32, y: 216, w: 344, h: 28)
     let paint: block.PaintSpec = block.paint_stack2(block.paint_layer_fill_radius(morph.theme_dark(), 0), block.paint_layer_overlay(morph.accent(), 34, 0))
-    let root_props: block.BlockProps = block.props(block.layout_overlay(root_rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_region(12), block.asset_none())
+    let root_props: block.LegacyBlockProps = block.props(block.layout_overlay(root_rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_region(12), block.asset_none())
     var tree: block.BlockTree = block.tree_init(8)
     let root: Int = block.tree_add_root(tree, block.make(block.id(1), block.id_none(), root_props), root_rect)
     let panel: Int = block.tree_add_child(tree, block.id(1), morph.expand_region_panel(2, 1, panel_rect, 12), panel_rect)

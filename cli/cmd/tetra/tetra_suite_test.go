@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -19,12 +20,15 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
+	"tetra_language/internal/surface2buildmanifest"
 	"tetra_language/internal/toon"
 	"tetra_language/tools/validators/surface"
+	"time"
 )
 
 // ---- actor_net_test.go ----
@@ -94,6 +98,224 @@ func TestBuildCommandJSONDiagnosticsForOptionValidation(t *testing.T) {
 		diag.Severity != "error" {
 		t.Fatalf("diagnostic = %#v", diag)
 	}
+}
+
+func TestBuildCommandWritesHashBoundReleaseManifest(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "main.t4")
+	binary := filepath.Join(dir, "app")
+	manifestPath := filepath.Join(dir, "app.build.json")
+	if err := os.WriteFile(input, []byte(`fun main(): i32 { return 0 }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{
+		"build", "--release", "--target", "linux-x64", "--build-manifest", manifestPath,
+		"-o", binary, input,
+	}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("release build code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	manifest, err := surface2buildmanifest.ReadAndVerify(manifestPath, binary, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Schema != surface2buildmanifest.SchemaV2 || manifest.Target != "linux-x64" || manifest.Emit != "exe" || !manifest.ReleaseOptimize ||
+		manifest.CompilerVersion == "" || manifest.CompilerSHA256 == "" || len(manifest.SourceUnits) != 1 ||
+		manifest.SourceUnits[0].Module != "__entry" || manifest.SourceClosureSHA256 == "" {
+		t.Fatalf("build manifest = %#v", manifest)
+	}
+}
+
+func TestBuildManifestRejectsUnprovenExternalObjectBeforeBuild(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "main.t4")
+	binary := filepath.Join(dir, "app")
+	manifestPath := filepath.Join(dir, "app.build.json")
+	if err := os.WriteFile(input, []byte(`fun main(): i32 { return 0 }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{
+		"build", "--release", "--target", "linux-x64", "--build-manifest", manifestPath,
+		"--link-object", filepath.Join(dir, "unproven.tobj"), "-o", binary, input,
+	}, &stdout, &stderr)
+	if code != 2 || !strings.Contains(stderr.String(), "exact consumed bytes") {
+		t.Fatalf("external object rejection code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if _, err := os.Stat(binary); !os.IsNotExist(err) {
+		t.Fatalf("rejected build emitted binary: %v", err)
+	}
+	if _, err := os.Stat(manifestPath); !os.IsNotExist(err) {
+		t.Fatalf("rejected build emitted manifest: %v", err)
+	}
+}
+
+func TestBuildCommandManifestBindsAtomicWebStudioOutputSet(t *testing.T) {
+	dir := t.TempDir()
+	appDir := filepath.Join(dir, "Studio")
+	var stdout, stderr bytes.Buffer
+	if code := runCLI([]string{"new", "surface-app", "--template", "studio", appDir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("new Studio code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	output := filepath.Join(dir, "studio.wasm")
+	manifestPath := filepath.Join(dir, "studio.build.json")
+	stdout.Reset()
+	stderr.Reset()
+	if code := runCLI([]string{
+		"build", "--release", "--target", "wasm32-web", "--build-manifest", manifestPath,
+		"-o", output, appDir,
+	}, &stdout, &stderr); code != 0 {
+		t.Fatalf("Web Studio build code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	manifest, err := surface2buildmanifest.ReadAndVerify(manifestPath, output, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRoles := []string{"app", "generation-manifest", "loader", "surface-page", "text-runtime"}
+	if len(manifest.OutputArtifacts) != len(wantRoles) {
+		t.Fatalf("Web output artifacts = %#v", manifest.OutputArtifacts)
+	}
+	for index, role := range wantRoles {
+		if manifest.OutputArtifacts[index].Role != role {
+			t.Fatalf("Web output artifact %d = %#v, want role %q", index, manifest.OutputArtifacts[index], role)
+		}
+	}
+	loaderPath := filepath.Join(filepath.Dir(output), manifest.OutputArtifacts[2].File)
+	if err := os.WriteFile(loaderPath, []byte("mutated loader"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := surface2buildmanifest.ReadAndVerify(manifestPath, output, true); err == nil {
+		t.Fatal("mutated packaged Web loader was accepted")
+	}
+}
+
+func TestStudioFrameViewUsesPreallocatedStorageAndEmitsMemoryEvidence(t *testing.T) {
+	dir := t.TempDir()
+	appDir := filepath.Join(dir, "Studio")
+	var stdout, stderr bytes.Buffer
+	if code := runCLI([]string{"new", "surface-app", "--template", "studio", appDir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("new Studio code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	output := filepath.Join(dir, "studio")
+	stdout.Reset()
+	stderr.Reset()
+	if code := runCLI([]string{
+		"build", "--release", "--target", "linux-x64", "--emit-memory-report", "--emit-alloc-report",
+		"-o", output, appDir,
+	}, &stdout, &stderr); code != 0 {
+		t.Fatalf("Studio evidence build code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	var report struct {
+		Functions []struct {
+			Name        string `json:"name"`
+			Allocations []any  `json:"allocations"`
+		} `json:"functions"`
+	}
+	raw, err := os.ReadFile(output + ".alloc.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
+	for _, function := range report.Functions {
+		if function.Name != "main.view_with_inspector" {
+			continue
+		}
+		if len(function.Allocations) != 0 {
+			t.Fatalf("frame view allocations = %#v", function.Allocations)
+		}
+	}
+	var memoryReport struct {
+		Rows []struct {
+			FunctionID string `json:"function_id"`
+		} `json:"rows"`
+	}
+	memoryRaw, err := os.ReadFile(output + ".memory.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(memoryRaw, &memoryReport); err != nil {
+		t.Fatal(err)
+	}
+	foundFrameView := false
+	for _, row := range memoryReport.Rows {
+		if row.FunctionID == "main.view_with_inspector" {
+			foundFrameView = true
+			break
+		}
+	}
+	if !foundFrameView {
+		t.Fatal("validated memory report omitted main.view_with_inspector facts")
+	}
+	var callGraph struct {
+		Kind      string `json:"kind"`
+		Functions []struct {
+			Function      string   `json:"function"`
+			InternalCalls []string `json:"internal_calls"`
+			ExternalCalls []string `json:"external_calls"`
+		} `json:"functions"`
+	}
+	callRaw, err := os.ReadFile(output + ".alloc.calls.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(callRaw, &callGraph); err != nil {
+		t.Fatal(err)
+	}
+	if callGraph.Kind != "allocation_call_graph" {
+		t.Fatalf("allocation call graph kind = %q", callGraph.Kind)
+	}
+	edges := make(map[string][]string, len(callGraph.Functions))
+	externalEdges := make(map[string][]string, len(callGraph.Functions))
+	for _, function := range callGraph.Functions {
+		edges[function.Function] = function.InternalCalls
+		externalEdges[function.Function] = function.ExternalCalls
+	}
+	const frameRoot = "main.build_studio_frame"
+	if _, ok := edges[frameRoot]; !ok {
+		t.Fatalf("allocation call graph omitted %s", frameRoot)
+	}
+	reachable := map[string]bool{}
+	work := []string{frameRoot}
+	for len(work) > 0 {
+		name := work[len(work)-1]
+		work = work[:len(work)-1]
+		if reachable[name] {
+			continue
+		}
+		reachable[name] = true
+		work = append(work, edges[name]...)
+	}
+	reachableAllocationFunctions := 0
+	reachableAllocationSites := 0
+	reachableExternalCalls := map[string]bool{}
+	for function := range reachable {
+		for _, external := range externalEdges[function] {
+			reachableExternalCalls[external] = true
+		}
+	}
+	for _, function := range report.Functions {
+		if !reachable[function.Name] || len(function.Allocations) == 0 {
+			continue
+		}
+		reachableAllocationFunctions++
+		reachableAllocationSites += len(function.Allocations)
+	}
+	externalNames := make([]string, 0, len(reachableExternalCalls))
+	for name := range reachableExternalCalls {
+		externalNames = append(externalNames, name)
+	}
+	sort.Strings(externalNames)
+	t.Logf(
+		"Studio frame allocation closure contains %d lowered functions, %d allocation functions, %d possible sites and %d distinct external runtime calls: %v",
+		len(reachable),
+		reachableAllocationFunctions,
+		reachableAllocationSites,
+		len(reachableExternalCalls),
+		externalNames,
+	)
 }
 
 func TestApplyRuntimeHeapTelemetryOptionsRequiresExplicitFlagAndLinuxX64(t *testing.T) {
@@ -16042,7 +16264,7 @@ func TestProjectInfoCommandJSON(t *testing.T) {
 
 // ---- new_surface_app_test.go ----
 
-func TestNewSurfaceAppScaffoldCreatesRunnableBlockMorphProject(t *testing.T) {
+func TestNewSurfaceAppScaffoldCreatesRunnableSurface2Project(t *testing.T) {
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
@@ -16050,7 +16272,7 @@ func TestNewSurfaceAppScaffoldCreatesRunnableBlockMorphProject(t *testing.T) {
 	appDir := filepath.Join(dir, "PaletteDesk")
 	var stdout, stderr bytes.Buffer
 	code := runCLI(
-		[]string{"new", "surface-app", "--template", "command-palette", appDir},
+		[]string{"new", "surface-app", "--template", "minimal", appDir},
 		&stdout,
 		&stderr,
 	)
@@ -16095,13 +16317,20 @@ func TestNewSurfaceAppScaffoldCreatesRunnableBlockMorphProject(t *testing.T) {
 	}
 	sourceText := string(sourceRaw)
 	for _, want := range []string{
-		"import lib.core.surface as surface",
-		"import lib.core.block as block",
+		"import lib.core.scene as scene",
 		"import lib.core.morph as morph",
-		"morph.expand_",
+		"func init() -> State",
+		"func update(state: inout State, action: Action) -> scene.UpdateResult",
+		"func view(state: borrow State, window: inout scene.WindowRuntime) -> Int",
+		"morph.recipe_draft",
 	} {
 		if !strings.Contains(sourceText, want) {
 			t.Fatalf("src/main.tetra missing %q:\n%s", want, sourceText)
+		}
+	}
+	for _, forbidden := range []string{"LegacyBlock", "morph.expand_", "morph.Capsule", "lib.core.block"} {
+		if strings.Contains(sourceText, forbidden) {
+			t.Fatalf("src/main.tetra retained legacy marker %q:\n%s", forbidden, sourceText)
 		}
 	}
 	assertSurfaceTemplateSourceHasNoForbiddenRuntime(t, sourceText)
@@ -16146,18 +16375,15 @@ func TestNewSurfaceAppScaffoldCreatesRunnableBlockMorphProject(t *testing.T) {
 	}
 }
 
-func TestNewSurfaceAppGeneratesAllP21TemplateKinds(t *testing.T) {
+func TestNewSurfaceAppGeneratesAllSurface2TemplateKinds(t *testing.T) {
 	if _, ok := hostTarget(); !ok {
 		t.Skip("host target unsupported")
 	}
 	for _, kind := range []string{
-		"command-palette",
-		"settings",
+		"minimal",
 		"dashboard",
-		"editor-shell",
-		"studio-shell",
-		"multi-window-notes",
-		"web-canvas",
+		"settings",
+		"studio",
 	} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()
@@ -16182,12 +16408,16 @@ func TestNewSurfaceAppGeneratesAllP21TemplateKinds(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !strings.Contains(string(metaRaw), `"template": "`+kind+`"`) ||
-				!strings.Contains(string(metaRaw), `"model": "surface-project-template-v1"`) {
+				!strings.Contains(string(metaRaw), `"model": "surface-project-template-v2"`) ||
+				!strings.Contains(string(metaRaw), `"canonical_scene_only": true`) {
 				t.Fatalf(
 					"surface-template.json missing template metadata for %s:\n%s",
 					kind,
 					string(metaRaw),
 				)
+			}
+			if kind == "studio" && !strings.Contains(string(metaRaw), `"lib.core.text"`) {
+				t.Fatalf("studio template metadata omitted text runtime dependency:\n%s", string(metaRaw))
 			}
 			sourceRaw, err := os.ReadFile(filepath.Join(appDir, "src", "main.tetra"))
 			if err != nil {
@@ -16195,44 +16425,338 @@ func TestNewSurfaceAppGeneratesAllP21TemplateKinds(t *testing.T) {
 			}
 			sourceText := string(sourceRaw)
 			for _, want := range []string{
-				"import lib.core.surface as surface",
-				"import lib.core.block as block",
+				"import lib.core.scene as scene",
 				"import lib.core.morph as morph",
+				"morph.precision_token_table",
+				"morph.recipe_draft",
 			} {
 				if !strings.Contains(sourceText, want) {
 					t.Fatalf("%s source missing %q:\n%s", kind, want, sourceText)
 				}
 			}
-			if (kind == "multi-window-notes" || kind == "studio-shell") &&
-				!strings.Contains(sourceText, "import lib.core.surface_app_shell as shell") {
-				t.Fatalf("%s source missing app shell import:\n%s", kind, sourceText)
+			for _, forbidden := range []string{"LegacyBlock", "morph.expand_", "morph.Capsule", "lib.core.block"} {
+				if strings.Contains(sourceText, forbidden) {
+					t.Fatalf("%s source retained legacy marker %q:\n%s", kind, forbidden, sourceText)
+				}
 			}
-			if kind == "studio-shell" {
+			if kind == "studio" {
 				for _, want := range []string{
-					"morph.recipe_app_shell()",
-					"morph.recipe_toolbar()",
-					"morph.recipe_split_pane()",
-					"morph.recipe_status_bar()",
+					"morph.recipe_kind_toolbar()", "morph.recipe_kind_rail()", "morph.recipe_kind_tree()",
+					"morph.recipe_kind_tabs()", "morph.recipe_kind_list()",
+					"morph.recipe_kind_status()", "Command palette", "Build succeeded",
+					"import lib.core.text as text", "editor: text.TextModel", "text.model_insert_bytes",
+					"palette_open: Bool", "workspace_width: Int", "case insert_text([]u8)",
+					"case undo", "case redo", "match action:", "text.model_undo", "text.model_redo",
+					"case backspace", "case delete_forward", "case move_left(Bool)", "case move_right(Bool)",
+					"case move_home(Bool)", "case move_end(Bool)", "case insert_newline",
+					"text.model_backspace", "text.model_delete", "text.model_move_left", "text.model_move_right",
+					"text.model_move_home", "text.model_move_end", "text.model_insert_string(state.editor, \"\\n\")",
+					"scene.draft_text_bytes(window.scene", "state.editor.bytes.prefix(text.model_len(state.editor))",
+					"kind: editor_kind, action: 2", "kind: morph.recipe_kind_button(), action: 1",
+					"func dispatch_editor_action", "scene.event_text_start(events, event_index)", ".window(start, count).copy()",
+					"scene.event_kind_key_down()", "scene.event_modifier_control()", "scene.event_modifier_meta()",
+					"import lib.core.surface_host_v2 as host_packet", "host_packet.drain_event_packet(events, packet)",
+					"case composition_start", "case composition_update([]u8)", "case composition_commit",
+					"text.model_composition_begin", "text.model_composition_replace_bytes", "text.model_composition_commit",
+					"func dispatch_next_editor_event", "scene.event_prepare_next(events, window.scene", "scene.event_mark_route_step_enqueued",
+					"scene.event_request_focus(runtime.events, runtime.window.scene", "step.action.lo == 2",
+					"import lib.core.surface_loop as surface_loop", "scene.event_finish_batch(events)",
+					"scene.event_take_deferred_rebuild_scope(runtime.events)", "surface_loop.scheduler_request_frame(runtime.scheduler",
+					"func dispatch_host_packet", "host_packet.event_packet_count(packet)",
+					"import lib.core.surface_host_runtime_v2 as host_runtime", "func wait_and_dispatch_host_packet",
+					"host_runtime.wait_events(host_words, required_words, timeout_ms)",
+					"host_runtime.wait_events(retry_words, required_words, timeout_ms)", "required_words[0] > retry_words.len",
+					"func open_studio_window", "host_runtime.window_create_configured(spec_words, out_handle",
+					"open_studio_window(runtime.spec_words, runtime.handle_words, runtime.width_26_6, runtime.height_26_6, runtime.scale_26_6)",
+					"scene.window_init(runtime.scene_words, runtime.scene_bytes, runtime.handle)",
+					"import lib.core.surface_gpu as gpu", "import lib.core.surface_presenter_vulkan_v2 as presenter", "func present_studio_frame",
+					"gpu_policy: gpu.GpuPolicy", "gpu_device: []i32", "gpu_command_scratch: []i32", "gpu_resource_packet: []i32", "gpu_backend: []i32", "gpu_probe_metrics: []i32",
+					"presenter.render_and_present_auto(gpu.gpu_active(policy) || probe_ready, probe_ready, handle, width_26_6, height_26_6, scale_26_6",
+					"gpu.observe_frame(runtime.gpu_policy", "core.surface_v2_vulkan_device_create(runtime.gpu_device)",
+					"if runtime.scheduler.animations == 0 && runtime.gpu_policy.state != gpu.state_probe_pending():", "core.surface_v2_vulkan_device_destroy(runtime.gpu_device)",
+					"import lib.core.surface_motion as motion", "motion_scheduler: motion.MotionScheduler", "motion_overrides: scene.MotionOverrides",
+					"motion.start(runtime.motion_scheduler, motion.key(11, 1)", "motion.sync_frame_scheduler(runtime.motion_scheduler, runtime.scheduler)",
+					"scene.motion_override_put(runtime.motion_overrides, scene.key(11, 1)",
+					"scene.display_list_build_animated(runtime.display", "@export(\"tetra_surface_web_animation_active\")",
+					"allocation_before: []i32", "allocation_after: []i32",
+					"surface.allocation_snapshot(runtime.allocation_before)",
+					"struct StudioRuntime:", "var studio_runtime: StudioRuntime", "view_tokens: morph.TokenTable",
+					"runtime.view_tokens = morph.precision_token_table(runtime.view_token_words)",
+					"func run_studio_application(max_event_batches: Int)", "run_studio_application(-1)",
+					"@export(\"tetra_surface_web_step\")", "func studio_web_step() -> Int",
+					"func verify_studio_close_route() -> Bool", "close_result.quit",
+					"func verify_studio_keyboard_route() -> Bool", "keyboard_result.revision_lo == 11",
+					"func verify_studio_state_round_trip() -> Bool", "serialize_studio_state", "restore_studio_state",
+					"func verify_studio_workspace_surfaces() -> Int", "case set_workspace_view(Int)", "case resize_workspace(Int)", "case scroll_diagnostics(Int)",
+					"DASHBOARD", "SETTINGS", "DIAGNOSTICS 5-8 / 16", "scene.event_capture_pointer",
+					"copied.diagnostic != scene.error_state()", "selection_after_rejection",
+					"func verify_studio_inspector_pointer_route() -> Int", "event_prepare_next_with_layout", "scene.event_inspector_hit_target_with_layout",
+					"struct StudioInspectorController:", "inspector_controller: StudioInspectorController", "inspector_controller.key_hi", "inspector_controller.key_lo",
+					"kind: morph.recipe_kind_button(), action: 3", "kind: morph.recipe_kind_dialog()", "inspector.capture(runtime.inspector_snapshot",
+					"func view_with_inspector", "inspector.format_snapshot_with_timeline(runtime.inspector_snapshot", "inspector.capture_renderer(runtime.inspector_snapshot", "Inspector · awaiting committed frame",
+					"inspector.timeline_sample_words() * 16", "inspector.timeline_push(runtime.inspector_timeline",
+					"host_runtime.settings(runtime.handle", "host_runtime.settings_save()", "host_runtime.settings_load()",
+					"while result == 0", "surface_loop.scheduler_should_wait(runtime.scheduler)",
+					"wait_and_dispatch_host_packet(runtime.state, runtime.inspector_controller, runtime.window, runtime.layout_cache, runtime.events", "present_studio_frame(runtime.handle",
+					"host_runtime.window_destroy(runtime.handle)", "event_result.quit",
+					"host_runtime.window_metrics_execution_model", "host_runtime.execution_model_cooperative()",
+					"text_scale_16_16: Int", "case cycle_text_scale", "Action.cycle_text_scale",
+					"func sync_studio_text_scale", "runtime.state.text_scale_16_16",
+					"var view_focused: scene.Key = scene.event_focused_key(runtime.events)",
+					"view_focused = scene.key(7, 1)",
+					"view_with_inspector(runtime.state, runtime.inspector_controller.open, view_focused, runtime.window, runtime.catalogs, inspector_content.borrow(), runtime.view_tokens, runtime.view_layout_words)",
+					"scene.window_set_metrics(runtime.window, scene.window_width_26_6(runtime.window), scene.window_height_26_6(runtime.window), scene.window_scale_26_6(runtime.window), runtime.state.text_scale_16_16)",
+					"scene.window_responsive_profile(window)", "scene.window_text_scale_16_16(window)",
+					"profile.kind == scene.layout_profile_compact()",
+					"scene.draft_layout_constraints", "scene.layout_cache_bind", "scene.layout_cache_compute",
+					"import lib.core.surface_text_frame as text_frame", "surface.register_font_pack(text.font_pack_common()",
+					"text_frame.build(runtime.text_builder", "scene.display_list_build_animated(runtime.display",
 				} {
 					if !strings.Contains(sourceText, want) {
-						t.Fatalf("studio-shell source missing %q:\n%s", want, sourceText)
+						t.Fatalf("studio source missing flagship topology %q:\n%s", want, sourceText)
 					}
 				}
-			}
-			if kind == "web-canvas" {
-				capsuleRaw, err := os.ReadFile(filepath.Join(appDir, "Capsule.t4"))
-				if err != nil {
-					t.Fatal(err)
+				if strings.Contains(sourceText, "scene.draft_layout(window.scene") {
+					t.Fatalf("studio source retained non-executable legacy LayoutProps path:\n%s", sourceText)
 				}
-				if !strings.Contains(string(capsuleRaw), `target "wasm32-web"`) {
-					t.Fatalf(
-						"web-canvas capsule missing wasm32-web target:\n%s",
-						string(capsuleRaw),
-					)
+				if strings.Contains(sourceText, "inspector_content: borrow []u8, token_words: inout []i32") {
+					t.Fatalf("studio view rebuilds the immutable Morph token table on every frame:\n%s", sourceText)
 				}
 			}
 			assertSurfaceTemplateSourceHasNoForbiddenRuntime(t, sourceText)
+
+			stdout.Reset()
+			stderr.Reset()
+			if code = runCLI([]string{"check", appDir}, &stdout, &stderr); code != 0 {
+				t.Fatalf("check %s exit code = %d, stdout=%q stderr=%q", kind, code, stdout.String(), stderr.String())
+			}
+
+			stdout.Reset()
+			stderr.Reset()
+			hostOutput := filepath.Join(dir, "surface-"+kind)
+			if code = runCLI([]string{"build", "--target", mustHostTarget(t), "-o", hostOutput, appDir}, &stdout, &stderr); code != 0 {
+				t.Fatalf("host build %s exit code = %d, stdout=%q stderr=%q", kind, code, stdout.String(), stderr.String())
+			}
+			hostBinary, err := os.ReadFile(hostOutput)
+			if err != nil {
+				t.Fatalf("read host binary for %s: %v", kind, err)
+			}
+			for _, forbidden := range [][]byte{[]byte("tetra.surface.inspector"), []byte("SnapshotFromReportRaw"), []byte("LegacyBlock"), []byte("ComponentTree")} {
+				if bytes.Contains(hostBinary, forbidden) {
+					t.Fatalf("release host binary for %s retained %q", kind, forbidden)
+				}
+			}
+			if kind == "studio" {
+				releaseOutput := filepath.Join(dir, "surface-studio-release")
+				stdout.Reset()
+				stderr.Reset()
+				if code = runCLI([]string{"build", "--release", "--target", mustHostTarget(t), "-o", releaseOutput, appDir}, &stdout, &stderr); code != 0 {
+					t.Fatalf("release host build %s exit code = %d, stdout=%q stderr=%q", kind, code, stdout.String(), stderr.String())
+				}
+				releaseBinary, readErr := os.ReadFile(releaseOutput)
+				if readErr != nil {
+					t.Fatalf("read release host binary for %s: %v", kind, readErr)
+				}
+				for _, forbidden := range [][]byte{[]byte("draft_studio_inspector_nodes"), []byte("initialize_studio_inspector"), []byte("prepare_studio_inspector"), []byte("capture_studio_inspector"), []byte("format_snapshot_with_timeline"), []byte("Inspector · awaiting committed frame"), []byte(" history="), []byte("src/main.tetra"), []byte("node=")} {
+					if bytes.Contains(releaseBinary, forbidden) {
+						t.Fatalf("release host binary retained Inspector devtool payload %q", forbidden)
+					}
+				}
+				releaseWebOutput := filepath.Join(dir, "surface-studio-release.wasm")
+				stdout.Reset()
+				stderr.Reset()
+				if code = runCLI([]string{"build", "--release", "--target", "wasm32-web", "-o", releaseWebOutput, appDir}, &stdout, &stderr); code != 0 {
+					t.Fatalf("release Web build %s exit code = %d, stdout=%q stderr=%q", kind, code, stdout.String(), stderr.String())
+				}
+				releaseWebBinary, readWebErr := os.ReadFile(releaseWebOutput)
+				if readWebErr != nil {
+					t.Fatalf("read release Web binary for %s: %v", kind, readWebErr)
+				}
+				for _, forbidden := range [][]byte{[]byte("Inspector · awaiting committed frame"), []byte(" history="), []byte("src/main.tetra"), []byte("node=")} {
+					if bytes.Contains(releaseWebBinary, forbidden) {
+						t.Fatalf("release Web binary retained Inspector devtool payload %q", forbidden)
+					}
+				}
+			}
+
+			stdout.Reset()
+			stderr.Reset()
+			if kind == "studio" {
+				testSource := strings.Replace(sourceText, "let app_status: Int = run_studio_application(-1)", "let workspace_verify: Int = verify_studio_workspace_surfaces()\n    if workspace_verify != 0:\n        return 120 + workspace_verify\n    let app_status: Int = run_studio_application(0)\n    if !verify_studio_close_route():\n        return 91\n    if !verify_studio_keyboard_route():\n        return 92\n    if !verify_studio_state_round_trip():\n        return 93\n    let clipboard_verify: Int = verify_studio_clipboard_effects()\n    if clipboard_verify != 0:\n        return 70 + clipboard_verify\n    let inspector_verify: Int = verify_studio_inspector_pointer_route()\n    if inspector_verify != 0:\n        return 100 + inspector_verify", 1)
+				if testSource == sourceText {
+					t.Fatal("studio production loop entry was not replaceable for bounded test execution")
+				}
+				if err := os.WriteFile(filepath.Join(appDir, "src", "main.tetra"), []byte(testSource), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if code = runCLI([]string{"run", "--target", mustHostTarget(t), appDir}, &stdout, &stderr); code != 0 {
+				t.Fatalf("host run %s exit code = %d, stdout=%q stderr=%q", kind, code, stdout.String(), stderr.String())
+			}
+			if kind == "studio" {
+				if err := os.WriteFile(filepath.Join(appDir, "src", "main.tetra"), sourceRaw, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			stdout.Reset()
+			stderr.Reset()
+			webOutput := filepath.Join(dir, "surface-"+kind+".wasm")
+			if code = runCLI([]string{"build", "--target", "wasm32-web", "-o", webOutput, appDir}, &stdout, &stderr); code != 0 {
+				t.Fatalf("web build %s exit code = %d, stdout=%q stderr=%q", kind, code, stdout.String(), stderr.String())
+			}
+			surfacePagePath := strings.TrimSuffix(webOutput, filepath.Ext(webOutput)) + ".surface.html"
+			surfacePage, err := os.ReadFile(surfacePagePath)
+			if err != nil {
+				t.Fatalf("read atomic Surface page for %s: %v", kind, err)
+			}
+			for _, want := range []string{"tetra-surface-root", "runTetra", "surfaceRoot: root"} {
+				if !bytes.Contains(surfacePage, []byte(want)) {
+					t.Fatalf("Surface page for %s missing %q:\n%s", kind, want, surfacePage)
+				}
+			}
+			for _, forbidden := range []string{"mountTetraUI", ".ui.web.mjs", "done.textContent"} {
+				if bytes.Contains(surfacePage, []byte(forbidden)) {
+					t.Fatalf("Surface page for %s retained DOM UI marker %q:\n%s", kind, forbidden, surfacePage)
+				}
+			}
+			manifestRaw, err := os.ReadFile(strings.TrimSuffix(webOutput, filepath.Ext(webOutput)) + ".wasm-web-generation.json")
+			if err != nil {
+				t.Fatalf("read Web generation manifest for %s: %v", kind, err)
+			}
+			var generation struct {
+				StateSlots   int    `json:"surface_state_slots"`
+				StateSchema  string `json:"surface_state_schema_sha256"`
+				ActionCount  int    `json:"surface_action_count"`
+				ActionSchema string `json:"surface_action_schema_sha256"`
+				SurfacePage  *struct {
+					File   string `json:"file"`
+					SHA256 string `json:"sha256"`
+					Bytes  int    `json:"bytes"`
+				} `json:"surface_page"`
+			}
+			if err := json.Unmarshal(manifestRaw, &generation); err != nil {
+				t.Fatalf("decode Web generation manifest for %s: %v", kind, err)
+			}
+			expectedStateSlots := 1
+			if kind == "studio" {
+				expectedStateSlots = 17
+			}
+			if generation.StateSlots != expectedStateSlots || len(generation.StateSchema) != 64 {
+				t.Fatalf("Web state schema for %s = %#v", kind, generation)
+			}
+			expectedActionCount := 1
+			if kind == "studio" {
+				expectedActionCount = 26
+			}
+			if generation.ActionCount != expectedActionCount || len(generation.ActionSchema) != 64 {
+				t.Fatalf("Web action schema for %s = %#v", kind, generation)
+			}
+			if generation.SurfacePage == nil || generation.SurfacePage.File != filepath.Base(surfacePagePath) ||
+				generation.SurfacePage.Bytes != len(surfacePage) || len(generation.SurfacePage.SHA256) != 64 {
+				t.Fatalf("Web Surface page generation for %s = %#v", kind, generation.SurfacePage)
+			}
 		})
+	}
+}
+
+func TestSurfaceStudioWebIMEAndKeyboardInteractionTrace(t *testing.T) {
+	dir := t.TempDir()
+	appDir := filepath.Join(dir, "SurfaceStudioWeb")
+	var stdout, stderr bytes.Buffer
+	if code := runCLI([]string{"new", "surface-app", "--template", "studio", appDir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("new Studio exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	webOutput := filepath.Join(dir, "surface-studio.wasm")
+	stdout.Reset()
+	stderr.Reset()
+	if code := runCLI([]string{"build", "--target", "wasm32-web", "-o", webOutput, appDir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("Web Studio build exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatalf("node is required for Studio Web interaction evidence: %v", err)
+	}
+	repoRoot, err := findRepoRoot()
+	if err != nil {
+		t.Fatalf("find repository root: %v", err)
+	}
+	tracePath := filepath.Join(dir, "surface-studio-interaction.json")
+	interactionContext, cancelInteraction := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancelInteraction()
+	interaction := exec.CommandContext(
+		interactionContext,
+		node,
+		"--no-warnings",
+		filepath.Join(repoRoot, "scripts", "tools", "web_run_module.mjs"),
+		"--surface-trace",
+		tracePath,
+		"--surface-ime",
+		"Привіт, Surface 👋",
+		"--surface-editor-keys",
+		webOutput,
+	)
+	if output, err := interaction.CombinedOutput(); err != nil {
+		partialTrace, _ := os.ReadFile(tracePath)
+		t.Fatalf("Studio Web IME/keyboard interaction failed: %v\n%s\ntrace=%s", err, output, partialTrace)
+	}
+	traceRaw, err := os.ReadFile(tracePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var trace struct {
+		Frames []struct {
+			Checksum string `json:"checksum"`
+		} `json:"frames"`
+		ApplicationSteps   []int    `json:"application_steps"`
+		AccessibilityTexts []string `json:"accessibility_texts"`
+		Profiles           [][]int  `json:"profiles"`
+		Settings           []struct {
+			Key          string `json:"key"`
+			EncodedBytes int    `json:"encoded_bytes"`
+			Checksum     string `json:"checksum"`
+		} `json:"settings"`
+	}
+	if err := json.Unmarshal(traceRaw, &trace); err != nil {
+		t.Fatalf("decode Studio Web interaction trace: %v", err)
+	}
+	if len(trace.Frames) != 7 || len(trace.ApplicationSteps) != 6 || len(trace.Profiles) != 6 {
+		t.Fatalf("Studio Web interaction lifecycle frames=%d steps=%v profiles=%v", len(trace.Frames), trace.ApplicationSteps, trace.Profiles)
+	}
+	for index, status := range trace.ApplicationSteps {
+		if status != 0 {
+			t.Fatalf("Studio Web application step %d status = %d, want 0", index, status)
+		}
+	}
+	for index := 1; index < len(trace.Frames); index++ {
+		if trace.Frames[index-1].Checksum == trace.Frames[index].Checksum {
+			t.Fatalf("Studio frame %d did not advance IME/keyboard/motion pixels: %#v", index, trace.Frames)
+		}
+	}
+	wantMotionClock := []int{32, 64, 96, 128, 160}
+	wantMotionSample := []int{0, 67, 135, 203, 255}
+	for index := 1; index < len(trace.Profiles); index++ {
+		profile := trace.Profiles[index]
+		if len(profile) != 35 {
+			t.Fatalf("Studio motion profile %d words = %d, want 35: %v", index, len(profile), profile)
+		}
+		motionIndex := index - 1
+		wantActive := 1
+		if index == len(trace.Profiles)-1 {
+			wantActive = 0
+		}
+		if profile[7] <= 0 || profile[30] != wantMotionClock[motionIndex] || profile[31] != wantActive ||
+			profile[32] != wantMotionSample[motionIndex] || profile[33] != 0 || profile[34] != 1 {
+			t.Fatalf("Studio motion profile %d = %v, want clock=%d active=%d sample=%d CPU policy/backend", index, profile, wantMotionClock[motionIndex], wantActive, wantMotionSample[motionIndex])
+		}
+	}
+	if len(trace.AccessibilityTexts) == 0 || !strings.Contains(trace.AccessibilityTexts[len(trace.AccessibilityTexts)-1], "ивіт, Surface 👋") ||
+		strings.Contains(trace.AccessibilityTexts[len(trace.AccessibilityTexts)-1], "ривіт, Surface 👋") {
+		t.Fatalf("Studio editor navigation/delete did not reach canonical accessibility: %#v", trace.AccessibilityTexts)
+	}
+	if len(trace.Settings) != 1 || trace.Settings[0].Key != "tetra.surface.v2.tetra.studio.state" ||
+		trace.Settings[0].EncodedBytes <= 43 || len(trace.Settings[0].Checksum) != 64 {
+		t.Fatalf("Studio Web interaction did not persist versioned state: %#v", trace.Settings)
 	}
 }
 
@@ -16260,6 +16784,55 @@ func TestNewSurfaceAppRejectsUnknownTemplateKind(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "unknown surface app template") {
 		t.Fatalf("stderr = %q, want unknown template diagnostic", stderr.String())
+	}
+}
+
+func TestSurfaceMigrateCheckReportsLegacyAuthoringWithSourceLocations(t *testing.T) {
+	dir := t.TempDir()
+	writeCLIProjectFile(t, dir, "src/main.tetra", `module main
+import lib.core.block as block
+import lib.core.morph as morph
+
+func main() -> Int:
+    let capsule: morph.Capsule = morph.capsule_default()
+    let tree: ComponentTree = component_tree_init()
+    present_rgba(0, 0, 0, 0)
+    return 0
+`)
+	writeCLIProjectFile(t, dir, "surface-template.json", `{"template":"editor-shell"}`)
+
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{"surface", "migrate", "--check", dir}, &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("surface migrate --check exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	for _, want := range []string{
+		"src/main.tetra:2:1: surface.migrate.block_v1",
+		"src/main.tetra:6:18: surface.migrate.morph_v1",
+		"src/main.tetra:7:15: surface.migrate.component_tree_v1",
+		"src/main.tetra:8:5: surface.migrate.manual_framebuffer",
+		"surface-template.json:1:13: surface.migrate.template_v1",
+		"5 legacy Surface authoring issue(s)",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("surface migrate output missing %q:\n%s", want, stdout.String())
+		}
+	}
+}
+
+func TestSurfaceMigrateCheckAcceptsGeneratedSurface2Project(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "CleanSurface")
+	var stdout, stderr bytes.Buffer
+	if code := runCLI([]string{"new", "surface-app", "--template", "minimal", dir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("new surface app exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runCLI([]string{"surface", "migrate", "--check", dir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("clean surface migrate --check exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Surface 2 migration check: clean") {
+		t.Fatalf("clean surface migrate output = %q", stdout.String())
 	}
 }
 
@@ -17112,6 +17685,17 @@ printf '<html><body><pre id="result">exit:7</pre></body></html>\n'
 	}
 }
 
+func TestSurfaceBrowserGPUFlagsPermitRealWebGPUProbe(t *testing.T) {
+	flags := surfaceBrowserGPUFlags()
+	joined := strings.Join(flags, " ")
+	if strings.Contains(joined, "--disable-gpu") {
+		t.Fatalf("Surface browser flags disable the GPU: %q", flags)
+	}
+	if !strings.Contains(joined, "--enable-unsafe-webgpu") {
+		t.Fatalf("Surface headless evidence cannot probe WebGPU: %q", flags)
+	}
+}
+
 func TestExecWebProgramWithNodeRunnerRunsSurfaceHostImports(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -17915,10 +18499,6 @@ func TestSmokeCommandListsCasesAsJSON(t *testing.T) {
 			src:          "examples/surface/migration/surface_migration_dogfood_web_ui.tetra",
 			expectedExit: 3,
 		},
-		"surface_migration_tetra_control_center": {
-			src:          "examples/surface/migration/surface_migration_tetra_control_center.tetra",
-			expectedExit: 5,
-		},
 	}
 	for _, c := range report.Cases {
 		if c.Name == "flow_hello" && c.SrcPath == "examples/flow/flow_hello.tetra" &&
@@ -18473,6 +19053,8 @@ func TestSurfaceDevCommandWritesFastRebuildReport(t *testing.T) {
 			DurationMS      int64    `json:"duration_ms"`
 			CompiledModules []string `json:"compiled_modules"`
 			CacheHits       []string `json:"cache_hits"`
+			StateSlots      int      `json:"state_slots"`
+			StateSchema     string   `json:"state_schema_sha256"`
 			Pass            bool     `json:"pass"`
 		} `json:"steps"`
 		SourceDiagnostics []struct {
@@ -18518,9 +19100,15 @@ func TestSurfaceDevCommandWritesFastRebuildReport(t *testing.T) {
 		cache    int
 		pass     bool
 	}{}
+	stateSchema := ""
 	for _, step := range report.Steps {
-		if step.DurationMS < 0 || !step.Pass {
+		if step.DurationMS < 0 || !step.Pass || step.StateSlots != 1 || len(step.StateSchema) != 64 {
 			t.Fatalf("bad step = %#v", step)
+		}
+		if stateSchema == "" {
+			stateSchema = step.StateSchema
+		} else if step.StateSchema != stateSchema {
+			t.Fatalf("state schema changed across compatible rebuild: %s != %s", step.StateSchema, stateSchema)
 		}
 		steps[step.Kind] = struct {
 			compiled int
@@ -18578,6 +19166,265 @@ func TestSurfaceDevCommandWritesFastRebuildReport(t *testing.T) {
 			"morph_to_pixels = %#v, want source-linked Morph-to-pixels chain",
 			report.MorphToPixels,
 		)
+	}
+}
+
+func TestSurfaceDevCommandWritesWebIncrementalGenerationReport(t *testing.T) {
+	dir := t.TempDir()
+	entry, tokens, recipes := writeSurfaceDevFixture(t, dir)
+	reportPath := filepath.Join(dir, "surface-dev-web.json")
+	outDir := filepath.Join(dir, "dist-web")
+	var stdout, stderr bytes.Buffer
+	code := runCLI([]string{
+		"surface", "dev", "--source", entry, "--target", "wasm32-web",
+		"--out-dir", outDir, "--report", reportPath,
+		"--change-file", "token:" + tokens,
+		"--change-file", "recipe:" + recipes,
+		"--change-file", "source:" + entry,
+	}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("surface dev web exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	var report struct {
+		Schema                 string `json:"schema"`
+		Target                 string `json:"target"`
+		Mode                   string `json:"mode"`
+		ReloadSemantics        string `json:"reload_semantics"`
+		ProcessRestartRequired bool   `json:"process_restart_required"`
+		HotReloadClaim         bool   `json:"hot_reload_claim"`
+		Pass                   bool   `json:"pass"`
+		Steps                  []struct {
+			Kind           string           `json:"kind"`
+			OutputPath     string           `json:"output_path"`
+			Compiled       []string         `json:"compiled_modules"`
+			CacheHits      []string         `json:"cache_hits"`
+			PhaseDurations map[string]int64 `json:"phase_durations_ms"`
+			Pass           bool             `json:"pass"`
+		} `json:"steps"`
+	}
+	raw, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Schema != "tetra.surface.dev-workflow.v2" || report.Target != "wasm32-web" ||
+		report.Mode != "incremental-generation" || report.ReloadSemantics != "candidate-first-frame-transaction" ||
+		report.ProcessRestartRequired || report.HotReloadClaim || !report.Pass {
+		t.Fatalf("unexpected Web incremental report: %#v", report)
+	}
+	if len(report.Steps) != 5 {
+		t.Fatalf("Web incremental steps = %#v", report.Steps)
+	}
+	for _, step := range report.Steps {
+		if !step.Pass || step.OutputPath == "" {
+			t.Fatalf("failed Web incremental step: %#v", step)
+		}
+		if _, err := os.Stat(step.OutputPath); err != nil {
+			t.Fatalf("missing Web generation %s: %v", step.OutputPath, err)
+		}
+		base := strings.TrimSuffix(step.OutputPath, ".wasm")
+		if _, err := os.Stat(base + ".wasm-web-generation.json"); err != nil {
+			t.Fatalf("missing atomic generation manifest for %s: %v", step.Kind, err)
+		}
+	}
+}
+
+func TestSurfaceWebDevWatchServesAndAtomicallyRebuildsLiveGeneration(t *testing.T) {
+	dir := t.TempDir()
+	entry, tokens, _ := writeSurfaceDevFixture(t, dir)
+	outDir := filepath.Join(dir, "watch-out")
+	reportPath := filepath.Join(dir, "watch-report.json")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reader, writer := io.Pipe()
+	result := make(chan int, 1)
+	go func() {
+		result <- runSurfaceWebDevWatch(ctx, entry, outDir, "127.0.0.1:0", 25*time.Millisecond,
+			compiler.BuildOptions{Jobs: 1, ProjectRoot: dir},
+			reportPath, writer, writer)
+		_ = writer.Close()
+	}()
+	lineResult := make(chan string, 1)
+	go func() {
+		scanner := bufio.NewScanner(reader)
+		if scanner.Scan() {
+			lineResult <- scanner.Text()
+		}
+		for scanner.Scan() {
+		}
+	}()
+	var line string
+	select {
+	case line = <-lineResult:
+	case <-time.After(15 * time.Second):
+		t.Fatal("surface Web watch did not publish its live URL")
+	}
+	liveURL := strings.TrimSpace(strings.TrimPrefix(line, "Surface dev live URL: "))
+	if !strings.HasPrefix(liveURL, "http://127.0.0.1:") {
+		t.Fatalf("unexpected live URL line %q", line)
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	response, err := client.Get(liveURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if err != nil || response.StatusCode != http.StatusOK || !bytes.Contains(page, []byte("watchTetraDevGenerations")) ||
+		!bytes.Contains(page, []byte("height:100%")) || !bytes.Contains(page, []byte("tetraLastStep")) {
+		t.Fatalf("live dev page status=%d err=%v page=%q", response.StatusCode, err, page)
+	}
+	manifestURL := liveURL + "app.wasm-web-generation.json"
+	readGeneration := func() string {
+		t.Helper()
+		response, err := client.Get(manifestURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		var manifest struct {
+			Generation string `json:"generation_sha256"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&manifest); err != nil {
+			t.Fatal(err)
+		}
+		return manifest.Generation
+	}
+	initialGeneration := readGeneration()
+	raw, err := os.ReadFile(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tokens, []byte("module broken\nfunc invalid(\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failedDeadline := time.Now().Add(10 * time.Second)
+	for {
+		reportRaw, readErr := os.ReadFile(reportPath)
+		if readErr == nil {
+			var failedReport struct {
+				Pass  bool             `json:"pass"`
+				Steps []surfaceDevStep `json:"steps"`
+			}
+			if json.Unmarshal(reportRaw, &failedReport) == nil && len(failedReport.Steps) >= 2 &&
+				!failedReport.Steps[len(failedReport.Steps)-1].Pass {
+				if failedReport.Pass {
+					t.Fatalf("rejected generation report still passes: %#v", failedReport)
+				}
+				break
+			}
+		}
+		if time.Now().After(failedDeadline) {
+			t.Fatal("watch loop did not record the rejected generation")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if got := readGeneration(); got != initialGeneration {
+		t.Fatalf("rejected build replaced active generation: got %s want %s", got, initialGeneration)
+	}
+	changed := bytes.Replace(raw, []byte("return 17"), []byte("return 18"), 1)
+	if bytes.Equal(changed, raw) {
+		t.Fatal("watch fixture token was not changed")
+	}
+	if err := os.WriteFile(tokens, changed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for readGeneration() == initialGeneration && time.Now().Before(deadline) {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if readGeneration() == initialGeneration {
+		t.Fatal("watch loop did not atomically publish a newer generation")
+	}
+	cancel()
+	select {
+	case code := <-result:
+		if code != 0 {
+			t.Fatalf("watch loop exit code = %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("watch loop did not shut down")
+	}
+	var report struct {
+		Mode           string           `json:"mode"`
+		HotReloadClaim bool             `json:"hot_reload_claim"`
+		Pass           bool             `json:"pass"`
+		Steps          []surfaceDevStep `json:"steps"`
+	}
+	reportRaw, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(reportRaw, &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Mode != "live-hot-reload" || !report.HotReloadClaim || !report.Pass || len(report.Steps) < 2 {
+		t.Fatalf("live watch report = %#v", report)
+	}
+	if len(report.Steps) < 3 || report.Steps[len(report.Steps)-2].Pass || !report.Steps[len(report.Steps)-1].Pass {
+		t.Fatalf("live watch did not preserve rejected-then-recovered evidence: %#v", report.Steps)
+	}
+}
+
+func TestSurfaceWebWatchFingerprintIncludesConfiguredDependencyRoots(t *testing.T) {
+	project := t.TempDir()
+	dependency := t.TempDir()
+	entry := filepath.Join(project, "app", "main.tetra")
+	writeCLIProjectFile(t, project, "app/main.tetra", "module app.main\nimport lib.theme as theme\nfunc main() -> Int:\n    return theme.tone()\n")
+	writeCLIProjectFile(t, dependency, "lib/theme.tetra", "module lib.theme\nfunc tone() -> Int:\n    return 1\n")
+	files, err := surfaceWebWatchFiles(entry, compiler.BuildOptions{
+		ProjectRoot:     project,
+		DependencyRoots: []compiler.ModuleRoot{{Root: dependency}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := surfaceWebWatchFingerprint(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCLIProjectFile(t, dependency, "lib/theme.tetra", "module lib.theme\nfunc tone() -> Int:\n    return 2\n")
+	after, err := surfaceWebWatchFingerprint(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before == after {
+		t.Fatal("dependency source edit did not invalidate Web watch fingerprint")
+	}
+}
+
+func TestGeneratedStudioExplicitSourceRunsThroughSurfaceDevWeb(t *testing.T) {
+	dir := t.TempDir()
+	appDir := filepath.Join(dir, "Studio")
+	var stdout, stderr bytes.Buffer
+	if code := runCLI([]string{"new", "surface-app", "--template", "studio", appDir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("new Studio exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	reportPath := filepath.Join(dir, "surface-dev.json")
+	code := runCLI([]string{
+		"surface", "dev",
+		"--source", filepath.Join(appDir, "src", "main.tetra"),
+		"--target", "wasm32-web",
+		"--out-dir", filepath.Join(dir, "out"),
+		"--report", reportPath,
+	}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("generated Studio surface dev exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	var report surfaceDevReport
+	raw, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
+	if !report.Pass || report.Target != "wasm32-web" || len(report.Steps) != 2 {
+		t.Fatalf("generated Studio dev report = %#v", report)
 	}
 }
 
@@ -18680,10 +19527,24 @@ func writeSurfaceDevFixture(
 	writeCLIProjectFile(
 		t,
 		dir,
+		"lib/core/scene.t4",
+		("module lib.core.scene\nstruct UpdateResult:\n    value: Int\n" +
+			"struct WindowRuntime:\n    nodes: Int\n" +
+			"func update_unchanged() -> UpdateResult:\n    return UpdateResult(value: 0)\n" +
+			"func window_node_count(window: borrow WindowRuntime) -> Int:\n    return window.nodes\n"),
+	)
+	writeCLIProjectFile(
+		t,
+		dir,
 		"app/main.tetra",
 		"module app.main\n// "+unique+("\nimport design.tokens as tokens\nimport design.recipes as "+
-			"recipes\nfunc main() -> Int:\n    return tokens.accent() + "+
-			"recipes.card()\n"),
+			"recipes\nimport lib.core.scene as scene\nstruct State:\n    revision: Int\n"+
+			"enum Action:\n    case reload\nfunc init() -> State:\n    return State(revision: 0)\n"+
+			"func update(state: inout State, action: Action) -> scene.UpdateResult:\n"+
+			"    state.revision = state.revision + 1\n    return scene.update_unchanged()\n"+
+			"func view(state: borrow State, window: inout scene.WindowRuntime) -> Int:\n"+
+			"    return tokens.accent() + recipes.card() + state.revision + scene.window_node_count(window)\n"+
+			"func main() -> Int:\n    return tokens.accent() + recipes.card()\n"),
 	)
 	return entry, tokens, recipes
 }
@@ -20989,16 +21850,6 @@ func stubNativeExec(fn func(string, io.Writer, io.Writer) int) func() {
 	execNativeProgram = fn
 	return func() {
 		execNativeProgram = old
-	}
-}
-
-func stubNativeSurfaceExec(
-	fn func(string, surfaceHostRunOptions, io.Writer, io.Writer) int,
-) func() {
-	old := execNativeSurfaceProgram
-	execNativeSurfaceProgram = fn
-	return func() {
-		execNativeSurfaceProgram = old
 	}
 }
 

@@ -123,9 +123,13 @@ return register. Runtime surfaces that need 3-slot returns, such as `actor.recv_
 that same register order; 4-slot direct returns are supported for the current typed runtime
 envelopes, 9-slot direct returns support the current eight-environment-slot `fnptr` callable payload
 slice, and 10-slot direct returns support the current enum tag plus nine-slot `fnptr` callable
-payload slice. Wider runtime results continue to use an explicit staged buffer protocol instead of
-additional return registers. The backend spills incoming arguments into Tetra local slots in
-declaration order before lowering the function body.
+payload slice. Wider internal results use a caller-owned return buffer instead of additional
+registers: the caller reserves the exact slot count on its evaluation stack, passes a hidden
+pointer in `rdi` on SysV or `rcx` on Win64, and the callee writes slots in canonical evaluation
+order. User parameters shift by one ABI argument position while retaining their source declaration
+order. This is an internal Tetra call convention; it does not expose borrowed aggregates across an
+external FFI boundary. The backend spills incoming arguments into Tetra local slots in declaration
+order before lowering the function body.
 
 Stack arguments begin after the register argument window:
 
