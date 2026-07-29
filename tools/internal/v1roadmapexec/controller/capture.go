@@ -585,6 +585,18 @@ func currentOutputDigests(repo string, contract bootstrapTaskContract) ([]Eviden
 	return outputs, nil
 }
 
+// DigestOutputPath exposes the frozen file/tree digest ABI to product evidence
+// tools without duplicating the bootstrap Merkle implementation.
+func DigestOutputPath(path, kind string) (string, uint64, error) {
+	return digestOutput(path, kind)
+}
+
+// InspectCleanGitSource exposes the bootstrap clean-source identity check to
+// product evidence capture.
+func InspectCleanGitSource(ctx context.Context, gitPath, repo string) (string, string, error) {
+	return inspectCleanGitSource(ctx, gitPath, repo)
+}
+
 func validateProvisionalReceipt(receipt ProvisionalBootstrapReceiptV1, contract bootstrapTaskContract, commit, sourceTree string) error {
 	if receipt.Schema != "tetra.v1.bootstrap-provisional-receipt.v1" || receipt.TaskID != contract.taskID || !receipt.SourceWorktreeClean {
 		return errors.New("provisional receipt identity is invalid")

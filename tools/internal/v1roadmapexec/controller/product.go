@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
 
@@ -204,21 +205,24 @@ func loadProductTaskContract(taskID string, graphBytes, taskIOBytes, proofBytes 
 		return productTaskContract{}, fmt.Errorf("unsupported product task %q", taskID)
 	}
 	var graph productGraphRegistry
-	if err := json.Unmarshal(graphBytes, &graph); err != nil || !versionedSchema(graph.Schema, "tetra.v1.roadmap.task-graph.v") {
+	if err := strictjson.DecodeExtensible(graphBytes, &graph, strictjson.DefaultLimits()); err != nil ||
+		!versionedSchema(graph.Schema, "tetra.v1.roadmap.task-graph.v") {
 		return productTaskContract{}, errors.New("task graph schema identity is invalid")
 	}
 	if countGraphTask(graph.Tasks, taskID) != 1 {
 		return productTaskContract{}, fmt.Errorf("product task %q is absent or duplicated in task graph", taskID)
 	}
 	var proof productProofRegistry
-	if err := json.Unmarshal(proofBytes, &proof); err != nil || !versionedSchema(proof.Schema, "tetra.v1.roadmap.proof-registry.v") {
+	if err := strictjson.DecodeExtensible(proofBytes, &proof, strictjson.DefaultLimits()); err != nil ||
+		!versionedSchema(proof.Schema, "tetra.v1.roadmap.proof-registry.v") {
 		return productTaskContract{}, errors.New("proof registry schema identity is invalid")
 	}
 	if countProofTask(proof.ProofContracts, taskID) != 1 {
 		return productTaskContract{}, fmt.Errorf("product task %q is absent or duplicated in proof registry", taskID)
 	}
 	var registry productTaskIORegistry
-	if err := json.Unmarshal(taskIOBytes, &registry); err != nil || !versionedSchema(registry.Schema, "tetra.v1.roadmap.task-io.v") {
+	if err := strictjson.DecodeExtensible(taskIOBytes, &registry, strictjson.DefaultLimits()); err != nil ||
+		!versionedSchema(registry.Schema, "tetra.v1.roadmap.task-io.v") {
 		return productTaskContract{}, errors.New("task-I/O schema identity is invalid")
 	}
 	var matching []int

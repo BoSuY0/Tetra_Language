@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/cmd/validate-evidence-envelope/envelope"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
@@ -142,7 +143,7 @@ func buildSeal(target string) (Seal, string, error) {
 		var identity struct {
 			Schema string `json:"schema"`
 		}
-		if err := json.Unmarshal(raw, &identity); err != nil {
+		if err := strictjson.DecodeExtensible(raw, &identity, strictjson.DefaultLimits()); err != nil {
 			return Seal{}, "", fmt.Errorf("decode JSON candidate %s: %w", path, err)
 		}
 		if identity.Schema != envelope.SchemaID {

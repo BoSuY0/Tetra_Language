@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
 
@@ -65,14 +65,9 @@ func Validate(raw []byte) (Document, error) {
 	if !bytes.Equal(raw, jcs) {
 		return Document{}, errors.New("evidence envelope is not RFC 8785 canonical JSON")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
 	var document Document
-	if err := decoder.Decode(&document); err != nil {
+	if err := strictjson.Decode(raw, &document, strictjson.DefaultLimits()); err != nil {
 		return Document{}, fmt.Errorf("decode evidence envelope: %w", err)
-	}
-	if err := requireEOF(decoder); err != nil {
-		return Document{}, err
 	}
 	if err := validateDocument(document, true); err != nil {
 		return Document{}, err
@@ -230,17 +225,6 @@ func rootSHA256(document Document) (string, error) {
 	}
 	digest := sha256.Sum256(append([]byte(rootDomain), jcs...))
 	return hex.EncodeToString(digest[:]), nil
-}
-
-func requireEOF(decoder *json.Decoder) error {
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("evidence envelope contains trailing JSON")
-		}
-		return fmt.Errorf("decode trailing evidence bytes: %w", err)
-	}
-	return nil
 }
 
 func boundedID(value string) bool {
