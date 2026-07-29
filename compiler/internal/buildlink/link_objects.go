@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/physicalabi"
@@ -70,11 +69,10 @@ func ReadLinkObjects(paths []string, target string) ([]LinkedObject, error) {
 				path,
 			)
 		}
-		current := LinkedObject{
-			Path:        path,
-			Object:      obj,
-			ContentHash: sha256.Sum256(raw),
+		if err := RejectTrustedRuntimeOnlyRelocations(obj, path); err != nil {
+			return nil, err
 		}
+		current := LinkedObject{Path: path, Object: obj, ContentHash: sha256.Sum256(raw)}
 		if err := ValidateLinkedObjectSymbols(current, seenSymbols); err != nil {
 			return nil, err
 		}
@@ -83,10 +81,22 @@ func ReadLinkObjects(paths []string, target string) ([]LinkedObject, error) {
 	return linked, nil
 }
 
-func ValidateLinkedObjectSymbols(
-	current LinkedObject,
-	seen map[string]LinkedObject,
-) error {
+func RejectTrustedRuntimeOnlyRelocations(obj *tobj.Object, path string) error {
+	if obj == nil {
+		return nil
+	}
+	for _, reloc := range obj.Relocs {
+		if reloc.Kind == tobj.RelocImportCallRel32 {
+			return fmt.Errorf(
+				"link object dynamic import relocations are trusted-runtime-only: %s",
+				path,
+			)
+		}
+	}
+	return nil
+}
+
+func ValidateLinkedObjectSymbols(current LinkedObject, seen map[string]LinkedObject) error {
 	if current.Object == nil {
 		return nil
 	}
@@ -96,11 +106,7 @@ func ValidateLinkedObjectSymbols(
 			return fmt.Errorf("link object has empty symbol name: %s", current.Path)
 		}
 		if _, exists := local[sym.Name]; exists {
-			return fmt.Errorf(
-				"duplicate symbol '%s' inside link object %s",
-				sym.Name,
-				current.Path,
-			)
+			return fmt.Errorf("duplicate symbol '%s' inside link object %s", sym.Name, current.Path)
 		}
 		local[sym.Name] = struct{}{}
 		if first, exists := seen[sym.Name]; exists {
@@ -499,10 +505,7 @@ func interfaceTrivialScalarType(typeName string) bool {
 	}
 }
 
-func UnsupportedInterfaceModuleGenericSymbols(
-	world *module.World,
-	moduleName string,
-) []string {
+func UnsupportedInterfaceModuleGenericSymbols(world *module.World, moduleName string) []string {
 	if world == nil || world.ByModule == nil {
 		return nil
 	}

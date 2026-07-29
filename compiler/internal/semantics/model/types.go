@@ -20,6 +20,27 @@ type CheckedProgram struct {
 	MainName           string
 	ReleaseABI         string
 	ReleaseDescriptors []releasecontract.ReleaseDescriptorV1
+	SurfaceApp         *StaticSurfaceAppConvention
+}
+
+type StaticSurfaceAppConvention struct {
+	InitName           string
+	UpdateName         string
+	ViewName           string
+	StateType          string
+	ActionType         string
+	StateSlots         int
+	StateSchemaSHA256  string
+	ActionSchemaSHA256 string
+	Actions            []SurfaceActionConvention
+}
+
+type SurfaceActionConvention struct {
+	Name         string
+	Ordinal      int32
+	PayloadSlots int
+	IDHi         int32
+	IDLo         int32
 }
 
 type CheckedFunc struct {

@@ -120,7 +120,7 @@ enum Msg:
     case text(String)
 `,
 				"app/main.tetra": `module app.main
-import lib.messages.{Msg}
+import lib.messages as messages
 
 func worker() -> Int:
     return 0
@@ -128,7 +128,7 @@ func worker() -> Int:
 func main() -> Int
 uses actors:
     let peer: actor = core.spawn("worker")
-    return core.send_typed(peer, Msg.text("remote"))
+    return core.send_typed(peer, messages.Msg.text("remote"))
 `,
 			},
 			wantErr: []string{"cannot cross actor boundary without copy", "<borrow>"},
@@ -142,7 +142,7 @@ enum Msg:
     case peer(actor)
 `,
 				"app/main.tetra": `module app.main
-import lib.messages.{Msg}
+import lib.messages as messages
 
 func worker() -> Int:
     return 0
@@ -150,7 +150,7 @@ func worker() -> Int:
 func main() -> Int
 uses actors:
     let peer: actor = core.spawn("worker")
-    return core.send_typed(peer, Msg.peer(peer))
+    return core.send_typed(peer, messages.Msg.peer(peer))
 `,
 			},
 			wantErr: []string{
@@ -167,7 +167,7 @@ enum Msg:
     case raw(ptr)
 `,
 				"app/main.tetra": `module app.main
-import lib.messages.{Msg}
+import lib.messages as messages
 
 func worker() -> Int:
     return 0
@@ -177,7 +177,7 @@ uses actors, alloc, mem:
     let peer: actor = core.spawn("worker")
     unsafe:
         let raw: ptr = core.alloc_bytes(4)
-        return core.send_typed(peer, Msg.raw(raw))
+        return core.send_typed(peer, messages.Msg.raw(raw))
 `,
 			},
 			wantErr: []string{"typed actor message payload must be value-only", "ptr"},
@@ -191,7 +191,7 @@ enum Msg:
     case token(cap.mem)
 `,
 				"app/main.tetra": `module app.main
-import lib.messages.{Msg}
+import lib.messages as messages
 
 func worker() -> Int:
     return 0
@@ -201,7 +201,7 @@ uses actors, mem, effects.cap.mem, effects.memory:
     let peer: actor = core.spawn("worker")
     unsafe:
         let token: cap.mem = core.cap_mem()
-        return core.send_typed(peer, Msg.token(token))
+        return core.send_typed(peer, messages.Msg.token(token))
 `,
 			},
 			wantErr: []string{
@@ -218,7 +218,7 @@ enum Msg:
     case ok(Int, Bool)
 `,
 				"app/main.tetra": `module app.main
-import lib.messages.{Msg}
+import lib.messages as messages
 
 func worker() -> Int:
     return 0
@@ -226,7 +226,7 @@ func worker() -> Int:
 func main() -> Int
 uses actors:
     let peer: actor = core.spawn("worker")
-    return core.send_typed(peer, Msg.ok(7, true))
+    return core.send_typed(peer, messages.Msg.ok(7, true))
 `,
 			},
 		},
@@ -239,7 +239,7 @@ enum Msg:
     case move(island)
 `,
 				"app/main.tetra": `module app.main
-import lib.messages.{Msg}
+import lib.messages as messages
 
 func worker() -> Int:
     return 0
@@ -249,7 +249,7 @@ uses actors, alloc, islands, mem:
     let peer: actor = core.spawn("worker")
     unsafe:
         let isl: island = core.island_new(8)
-        return core.send_typed(peer, Msg.move(isl))
+        return core.send_typed(peer, messages.Msg.move(isl))
 `,
 			},
 		},

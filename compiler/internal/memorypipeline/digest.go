@@ -24,22 +24,59 @@ func programIDForPLIR(
 	if prog == nil {
 		return "", fmt.Errorf("memorypipeline: missing PLIR program")
 	}
-	payload := struct {
-		Schema    string            `json:"schema"`
-		Target    string            `json:"target"`
-		AllocPlan allocplan.Options `json:"alloc_plan"`
-		PLIR      plir.Program      `json:"plir"`
-	}{
-		Schema:    memoryPipelineSchemaVersion,
-		Target:    target,
-		AllocPlan: opt,
-		PLIR:      normalizePLIR(prog),
+	digests, err := incrementalPLIRFunctionDigests(prog, nil, nil)
+	if err != nil {
+		return "", err
 	}
+	return programIDForFunctionDigests(target, opt, digests)
+}
+
+type canonicalFunctionDigest struct {
+	Name   string `json:"name"`
+	Digest string `json:"digest"`
+}
+
+func programIDForFunctionDigests(target string, opt allocplan.Options, digests map[string]string) (string, error) {
+	functions := make([]canonicalFunctionDigest, 0, len(digests))
+	for name, digest := range digests {
+		functions = append(functions, canonicalFunctionDigest{Name: name, Digest: digest})
+	}
+	sort.Slice(functions, func(i, j int) bool { return functions[i].Name < functions[j].Name })
+	payload := struct {
+		Schema    string                    `json:"schema"`
+		Target    string                    `json:"target"`
+		AllocPlan allocplan.Options         `json:"alloc_plan"`
+		Functions []canonicalFunctionDigest `json:"functions"`
+	}{memoryPipelineSchemaVersion, target, opt, functions}
 	sum, err := digestPayload(payload)
 	if err != nil {
 		return "", err
 	}
 	return "program:sha256:" + sum, nil
+}
+
+func incrementalPLIRFunctionDigests(prog *plir.Program, previous *State, changedModules map[string]bool) (map[string]string, error) {
+	if prog == nil {
+		return nil, fmt.Errorf("memorypipeline: missing PLIR program")
+	}
+	out := make(map[string]string, len(prog.Funcs))
+	for _, fn := range prog.Funcs {
+		name := functionKey(fn)
+		if previous != nil && !changedModules[fn.Module] {
+			if digest, ok := previous.functionDigests[name]; ok {
+				out[name] = digest
+				continue
+			}
+		}
+		normalized := cloneFunction(fn)
+		normalizeFunction(&normalized)
+		digest, err := digestPayload(normalized)
+		if err != nil {
+			return nil, err
+		}
+		out[name] = digest
+	}
+	return out, nil
 }
 
 func (s *State) ModulePlanDigest(module string) (string, error) {

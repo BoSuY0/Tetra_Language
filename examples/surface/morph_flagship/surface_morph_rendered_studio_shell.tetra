@@ -21,10 +21,10 @@ func flagship_paint() -> block.PaintSpec:
     let overlay: block.PaintLayer = block.paint_layer_overlay(morph.accent(), 42, 0)
     return block.paint_stack2(fill, overlay)
 
-func flagship_props(rect: surface.Rect, paint: block.PaintSpec) -> block.BlockProps:
+func flagship_props(rect: surface.Rect, paint: block.PaintSpec) -> block.LegacyBlockProps:
     let layout: block.LayoutSpec = block.layout_overlay(rect, 0)
     let access: block.AccessibilitySpec = block.accessibility_region(24)
-    var props: block.BlockProps = block.props_default(rect)
+    var props: block.LegacyBlockProps = block.props_default(rect)
     props.layout_mode = layout.mode
     props.paint_layers = paint.layer_count
     props.accessibility_role = access.role
@@ -69,9 +69,9 @@ func bad_ev(tree: borrow block.BlockTree, i: Int, s: Int, t: Int) -> Evidence:
     let n: Int = block.tree_len(tree)
     return Evidence(r: 0, b: n, p: 0, i: i, s: s, t: t, v: false, x: false, a: false)
 
-func flagship_root_block(rect: surface.Rect) -> block.Block:
+func flagship_root_block(rect: surface.Rect) -> block.LegacyBlock:
     let paint: block.PaintSpec = flagship_paint()
-    let props: block.BlockProps = flagship_props(rect, paint)
+    let props: block.LegacyBlockProps = flagship_props(rect, paint)
     return block.make(block.id(1), block.id_none(), props)
 
 func build_ev(a: Int, p: Int, d: Bool, r: Int, c: Bool, s: Int, l: Int, e: Int, b: Bool) -> Evidence

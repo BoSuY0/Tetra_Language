@@ -120,6 +120,14 @@ func RequiredSurfaceRuntimeSymbols() []string {
 	return runtimeabi.RequiredSurfaceSymbols()
 }
 
+func RequiredSurfaceV2RuntimeSymbols() []string {
+	return runtimeabi.RequiredSurfaceV2Symbols()
+}
+
+func RequiredSurfaceHostV2RuntimeSymbols() []string {
+	return runtimeabi.SurfaceHostV2Symbols()
+}
+
 type RuntimeObjectSlotSignature struct {
 	ParamSlots  int
 	ReturnSlots int
@@ -276,6 +284,113 @@ func ValidateSurfaceRuntimeObject(rt *tobj.Object) error {
 		"missing surface runtime object",
 		RequiredSurfaceRuntimeSymbols(),
 	)
+}
+
+func ValidateSurfaceV2RuntimeObject(rt *tobj.Object) error {
+	required := RequiredSurfaceV2RuntimeSymbols()
+	if err := ValidateRuntimeObjectSymbols(
+		rt,
+		"missing Surface v2 runtime object",
+		required,
+	); err != nil {
+		return err
+	}
+	counts := make(map[string]int, len(required))
+	for _, symbol := range rt.Symbols {
+		for _, name := range required {
+			if symbol.Name == name {
+				counts[name]++
+			}
+		}
+	}
+	for _, name := range required {
+		if counts[name] != 1 {
+			return fmt.Errorf("Surface v2 runtime object requires exactly one symbol '%s'", name)
+		}
+		for _, symbol := range rt.Symbols {
+			if symbol.Name != name {
+				continue
+			}
+			expected, ok := RuntimeObjectSignature(name)
+			if !ok || !symbol.HasSignature {
+				return fmt.Errorf("Surface v2 runtime object symbol '%s' is missing exact signature", name)
+			}
+			if symbol.ParamSlots != expected.ParamSlots || symbol.ReturnSlots != expected.ReturnSlots {
+				return fmt.Errorf(
+					"Surface v2 runtime object symbol '%s' signature mismatch: params=%d want=%d returns=%d want=%d",
+					name,
+					symbol.ParamSlots,
+					expected.ParamSlots,
+					symbol.ReturnSlots,
+					expected.ReturnSlots,
+				)
+			}
+		}
+	}
+	return nil
+}
+
+func ValidateSurfaceV2RuntimeObjectForTarget(rt *tobj.Object, target string) error {
+	if err := ValidateSurfaceV2RuntimeObject(rt); err != nil {
+		return err
+	}
+	if rt.Target == "" {
+		return fmt.Errorf("Surface v2 runtime object has no target")
+	}
+	if rt.Target != target {
+		return fmt.Errorf(
+			"Surface v2 runtime object target mismatch: got=%s want=%s",
+			rt.Target,
+			target,
+		)
+	}
+	return nil
+}
+
+func ValidateSurfaceHostV2RuntimeObject(rt *tobj.Object) error {
+	required := RequiredSurfaceHostV2RuntimeSymbols()
+	if err := ValidateRuntimeObjectSymbols(rt, "missing Surface Host v2 runtime object", required); err != nil {
+		return err
+	}
+	counts := make(map[string]int, len(required))
+	for _, symbol := range rt.Symbols {
+		for _, name := range required {
+			if symbol.Name == name {
+				counts[name]++
+			}
+		}
+	}
+	for _, name := range required {
+		if counts[name] != 1 {
+			return fmt.Errorf("Surface Host v2 runtime object requires exactly one symbol '%s'", name)
+		}
+		for _, symbol := range rt.Symbols {
+			if symbol.Name != name {
+				continue
+			}
+			expected, ok := RuntimeObjectSignature(name)
+			if !ok || !symbol.HasSignature {
+				return fmt.Errorf("Surface Host v2 runtime object symbol '%s' is missing exact signature", name)
+			}
+			if symbol.ParamSlots != expected.ParamSlots || symbol.ReturnSlots != expected.ReturnSlots {
+				return fmt.Errorf("Surface Host v2 runtime object symbol '%s' signature mismatch", name)
+			}
+		}
+	}
+	return nil
+}
+
+func ValidateSurfaceHostV2RuntimeObjectForTarget(rt *tobj.Object, target string) error {
+	if err := ValidateSurfaceHostV2RuntimeObject(rt); err != nil {
+		return err
+	}
+	if rt.Target == "" {
+		return fmt.Errorf("Surface Host v2 runtime object has no target")
+	}
+	if rt.Target != target {
+		return fmt.Errorf("Surface Host v2 runtime object target mismatch: got=%s want=%s", rt.Target, target)
+	}
+	return nil
 }
 
 func ValidateTypedTaskRuntimeObject(rt *tobj.Object, maxSlots int) error {

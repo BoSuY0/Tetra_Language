@@ -1,0 +1,130 @@
+// Surface 2 dirty-only frame scheduling. The host owns the actual wait and
+// persistent swapchain; this state machine only decides whether work exists.
+module lib.core.surface_loop
+
+struct FrameScheduler:
+    dirty: Int
+    animations: Int
+    phase: Int
+    rebuilds: Int
+    renders: Int
+    presents: Int
+    frame_acquires: Int
+    waits: Int
+
+func status_ok() -> Int:
+    return 0
+
+func status_frame() -> Int:
+    return 1
+
+func status_no_work() -> Int:
+    return 2
+
+func status_invalid() -> Int:
+    return 3
+
+func status_state() -> Int:
+    return 4
+
+func dirty_scene() -> Int:
+    return 1
+
+func dirty_layout() -> Int:
+    return 2
+
+func dirty_text() -> Int:
+    return 4
+
+func dirty_paint() -> Int:
+    return 8
+
+func dirty_accessibility() -> Int:
+    return 16
+
+func dirty_flag_valid(flag: Int) -> Bool:
+    return flag == dirty_scene() || flag == dirty_layout() || flag == dirty_text() || flag == dirty_paint() || flag == dirty_accessibility()
+
+func scheduler_init() -> FrameScheduler:
+    return FrameScheduler(dirty: dirty_scene(), animations: 0, phase: 0, rebuilds: 0, renders: 0, presents: 0, frame_acquires: 0, waits: 0)
+
+func scheduler_should_build(runtime: borrow FrameScheduler) -> Bool:
+    return runtime.phase == 0 && (runtime.dirty != 0 || runtime.animations > 0)
+
+func scheduler_should_wait(runtime: borrow FrameScheduler) -> Bool:
+    return runtime.phase == 0 && runtime.dirty == 0 && runtime.animations == 0
+
+func scheduler_dirty_has(runtime: borrow FrameScheduler, flag: Int) -> Bool:
+    if !dirty_flag_valid(flag):
+        return false
+    return runtime.dirty / flag % 2 == 1
+
+func scheduler_request_frame(runtime: inout FrameScheduler, flag: Int) -> Int:
+    if !dirty_flag_valid(flag):
+        return status_invalid()
+    if !scheduler_dirty_has(runtime, flag):
+        runtime.dirty = runtime.dirty + flag
+    return status_ok()
+
+func scheduler_start_animation(runtime: inout FrameScheduler) -> Int:
+    if runtime.animations < 0 || runtime.animations >= 1048576:
+        return status_state()
+    runtime.animations = runtime.animations + 1
+    return status_ok()
+
+func scheduler_stop_animation(runtime: inout FrameScheduler) -> Int:
+    if runtime.animations <= 0:
+        return status_state()
+    runtime.animations = runtime.animations - 1
+    return status_ok()
+
+func scheduler_begin_frame(runtime: inout FrameScheduler) -> Int:
+    if runtime.phase != 0:
+        return status_state()
+    if runtime.dirty == 0 && runtime.animations == 0:
+        return status_no_work()
+    runtime.phase = 1
+    runtime.frame_acquires = runtime.frame_acquires + 1
+    if runtime.dirty != 0:
+        runtime.rebuilds = runtime.rebuilds + 1
+    return status_frame()
+
+func scheduler_commit_frame(runtime: inout FrameScheduler, rendered: Bool, presented: Bool) -> Int:
+    if runtime.phase != 1:
+        return status_state()
+    if presented && !rendered:
+        return status_invalid()
+    if rendered:
+        runtime.renders = runtime.renders + 1
+    if presented:
+        runtime.presents = runtime.presents + 1
+    runtime.dirty = 0
+    runtime.phase = 0
+    return status_ok()
+
+func scheduler_abort_frame(runtime: inout FrameScheduler) -> Int:
+    if runtime.phase != 1:
+        return status_state()
+    runtime.phase = 0
+    return status_ok()
+
+func scheduler_host_waited(runtime: inout FrameScheduler) -> Int:
+    if !scheduler_should_wait(runtime):
+        return status_state()
+    runtime.waits = runtime.waits + 1
+    return status_ok()
+
+func scheduler_rebuild_count(runtime: borrow FrameScheduler) -> Int:
+    return runtime.rebuilds
+
+func scheduler_render_count(runtime: borrow FrameScheduler) -> Int:
+    return runtime.renders
+
+func scheduler_present_count(runtime: borrow FrameScheduler) -> Int:
+    return runtime.presents
+
+func scheduler_frame_acquire_count(runtime: borrow FrameScheduler) -> Int:
+    return runtime.frame_acquires
+
+func scheduler_wait_count(runtime: borrow FrameScheduler) -> Int:
+    return runtime.waits

@@ -94,18 +94,7 @@ func text_clamp_opacity(opacity: Int, fallback: Int) -> Int:
         return 255
     return opacity
 
-func text_styled(
-    text_len: Int,
-    color: surface.Color,
-    family: Int,
-    font_size: Int,
-    font_weight: Int,
-    line_height: Int,
-    align: Int,
-    wrap: Int,
-    overflow: Int,
-    opacity: Int
-) -> TextSpec:
+func text_styled(text_len: Int, color: surface.Color, family: Int, font_size: Int, font_weight: Int, line_height: Int, align: Int, wrap: Int, overflow: Int, opacity: Int) -> TextSpec:
     return TextSpec(
         text_len: text_len,
         r: color.r,
@@ -119,19 +108,7 @@ func text_styled(
         placeholder_len: 0,
     )
 
-func text_editable_styled(
-    text_len: Int,
-    placeholder_len: Int,
-    color: surface.Color,
-    family: Int,
-    font_size: Int,
-    font_weight: Int,
-    line_height: Int,
-    align: Int,
-    wrap: Int,
-    overflow: Int,
-    opacity: Int
-) -> TextSpec:
+func text_editable_styled(text_len: Int, placeholder_len: Int, color: surface.Color, family: Int, font_size: Int, font_weight: Int, line_height: Int, align: Int, wrap: Int, overflow: Int, opacity: Int) -> TextSpec:
     return TextSpec(
         text_len: text_len,
         r: color.r,
@@ -293,13 +270,7 @@ func image_asset(asset: AssetRef, width: Int, height: Int) -> ImageSpec:
         tint_a: 255,
     )
 
-func image_asset_tinted_scaled(
-    asset: AssetRef,
-    width: Int,
-    height: Int,
-    tint: surface.Color,
-    scale: Int
-) -> ImageSpec:
+func image_asset_tinted_scaled(asset: AssetRef, width: Int, height: Int, tint: surface.Color, scale: Int) -> ImageSpec:
     return ImageSpec(
         asset_kind: asset.kind,
         asset_index: asset.index,
@@ -495,15 +466,7 @@ func state_selector_none() -> StateSelector:
         loading: false,
     )
 
-func state_selector(
-    hovered: Bool,
-    pressed: Bool,
-    focused: Bool,
-    selected: Bool,
-    disabled: Bool,
-    error: Bool,
-    loading: Bool
-) -> StateSelector:
+func state_selector(hovered: Bool, pressed: Bool, focused: Bool, selected: Bool, disabled: Bool, error: Bool, loading: Bool) -> StateSelector:
     return StateSelector(
         hovered: hovered,
         pressed: pressed,
@@ -686,12 +649,7 @@ func state_resolve(base: StateSpec, override: StateSpec, active: StateSelector) 
         loading: loading,
     )
 
-func state_resolve_int(
-    base: Int,
-    override: Int,
-    active: StateSelector,
-    selector: StateSelector
-) -> Int:
+func state_resolve_int(base: Int, override: Int, active: StateSelector, selector: StateSelector) -> Int:
     if state_selector_matches(active, selector):
         return override
     return base
@@ -749,17 +707,7 @@ func motion_fast() -> MotionSpec:
         scale: 100,
     )
 
-func motion_transition(
-    duration_ms: Int,
-    delay_ms: Int,
-    easing: Int,
-    animate_opacity: Bool,
-    animate_color: Bool,
-    animate_transform: Bool,
-    translate_x: Int,
-    translate_y: Int,
-    scale: Int
-) -> MotionSpec:
+func motion_transition(duration_ms: Int, delay_ms: Int, easing: Int, animate_opacity: Bool, animate_color: Bool, animate_transform: Bool, translate_x: Int, translate_y: Int, scale: Int) -> MotionSpec:
     return MotionSpec(
         duration_ms: motion_clamp_nonnegative(duration_ms),
         delay_ms: motion_clamp_nonnegative(delay_ms),
@@ -822,12 +770,7 @@ func motion_resolve_opacity(start: Int, finish: Int, motion: MotionSpec, elapsed
         return start
     return motion_resolve_int(start, finish, motion, elapsed_ms)
 
-func motion_resolve_color_channel(
-    start: Int,
-    finish: Int,
-    motion: MotionSpec,
-    elapsed_ms: Int
-) -> Int:
+func motion_resolve_color_channel(start: Int, finish: Int, motion: MotionSpec, elapsed_ms: Int) -> Int:
     if !motion.animate_color:
         return start
     return motion_resolve_int(start, finish, motion, elapsed_ms)
@@ -930,11 +873,7 @@ func accessibility_label_for(label_len: Int, target_id: BlockID) -> Accessibilit
         hidden: false,
     )
 
-func accessibility_button_labelled_by(
-    label_len: Int,
-    label_id: BlockID,
-    action: Int
-) -> AccessibilitySpec:
+func accessibility_button_labelled_by(label_len: Int, label_id: BlockID, action: Int) -> AccessibilitySpec:
     return AccessibilitySpec(
         role: accessibility_role_button(),
         label_len: label_len,
@@ -1029,12 +968,7 @@ func accessibility_focusable_has_name(spec: AccessibilitySpec) -> Bool:
         return true
     return spec.label_len > 0 || id_value(spec.labelled_by) != id_value(id_none())
 
-func accessibility_relationship_matches(
-    label: AccessibilitySpec,
-    target: AccessibilitySpec,
-    label_id: BlockID,
-    target_id: BlockID
-) -> Bool:
+func accessibility_relationship_matches(label: AccessibilitySpec, target: AccessibilitySpec, label_id: BlockID, target_id: BlockID) -> Bool:
     let describes: Bool = id_value(label.described_by) == id_value(target_id)
     let labelled: Bool = id_value(target.labelled_by) == id_value(label_id)
     let label_exists: Bool = id_value(label_id) != id_value(id_none())
@@ -1044,17 +978,10 @@ func accessibility_relationship_matches(
 func accessibility_reading_order_matches(before: Int, after: Int) -> Bool:
     return before >= 0 && after > before
 
-func accessibility_metadata_claim_scoped(
-    platform_host_integration: Bool,
-    dom_aria_integration: Bool,
-    screen_reader_evidence: Bool
-) -> Bool:
+func accessibility_metadata_claim_scoped(platform_host_integration: Bool, dom_aria_integration: Bool, screen_reader_evidence: Bool) -> Bool:
     return !platform_host_integration && !dom_aria_integration && !screen_reader_evidence
 
-func accessibility_screen_reader_claim_allowed(
-    platform_host_integration: Bool,
-    screen_reader_evidence: Bool
-) -> Bool:
+func accessibility_screen_reader_claim_allowed(platform_host_integration: Bool, screen_reader_evidence: Bool) -> Bool:
     if screen_reader_evidence:
         return platform_host_integration
     return true
@@ -1073,23 +1000,12 @@ func input_flags(input: InputSpec) -> Int:
         flags = flags + 160
     return flags
 
-func props(
-    layout: LayoutSpec,
-    paint: PaintSpec,
-    text: TextSpec,
-    image: ImageSpec,
-    input: InputSpec,
-    event: EventSpec,
-    state: StateSpec,
-    motion: MotionSpec,
-    accessibility: AccessibilitySpec,
-    asset: AssetRef
-) -> BlockProps:
+func props(layout: LayoutSpec, paint: PaintSpec, text: TextSpec, image: ImageSpec, input: InputSpec, event: EventSpec, state: StateSpec, motion: MotionSpec, accessibility: AccessibilitySpec, asset: AssetRef) -> LegacyBlockProps:
     let click_text: Int = event.click_action + event.text_action
     let interaction: Int = input_flags(input) + click_text + event.submit_action
     let visual_asset: Int = image.asset_index + asset.hash - asset.hash
     let state_summary: Int = state.selector_flags + state.variant
-    return BlockProps(
+    return LegacyBlockProps(
         layout_mode: layout.mode,
         paint_layers: paint.layer_count,
         text_len: text.text_len,
@@ -1100,7 +1016,7 @@ func props(
         accessibility_role: accessibility.role,
     )
 
-func props_default(rect: surface.Rect) -> BlockProps:
+func props_default(rect: surface.Rect) -> LegacyBlockProps:
     let layout: LayoutSpec = layout_fixed(rect)
     let paint: PaintSpec = paint_empty()
     let text: TextSpec = text_none()
@@ -1112,20 +1028,20 @@ func props_default(rect: surface.Rect) -> BlockProps:
     let access: AccessibilitySpec = accessibility_none()
     return props(layout, paint, text, image, input, event, state, motion, access, asset_none())
 
-func make(id: BlockID, parent_id: BlockID, props: BlockProps) -> Block:
-    return Block(id: id, parent_id: parent_id, props: props)
+func make(id: BlockID, parent_id: BlockID, props: LegacyBlockProps) -> LegacyBlock:
+    return LegacyBlock(id: id, parent_id: parent_id, props: props)
 
-func with_paint(block: Block, paint: PaintSpec) -> Block:
-    var next: Block = block
+func with_paint(block: LegacyBlock, paint: PaintSpec) -> LegacyBlock:
+    var next: LegacyBlock = block
     next.props.paint_layers = paint.layer_count
     return next
 
-func with_text(block: Block, text: TextSpec) -> Block:
-    var next: Block = block
+func with_text(block: LegacyBlock, text: TextSpec) -> LegacyBlock:
+    var next: LegacyBlock = block
     next.props.text_len = text.text_len
     return next
 
-func with_accessibility(block: Block, accessibility: AccessibilitySpec) -> Block:
-    var next: Block = block
+func with_accessibility(block: LegacyBlock, accessibility: AccessibilitySpec) -> LegacyBlock:
+    var next: LegacyBlock = block
     next.props.accessibility_role = accessibility.role
     return next

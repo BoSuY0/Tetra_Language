@@ -44,7 +44,7 @@ func allocationPlanIsPlannedOnly(plan *allocplan.Plan) bool {
 }
 
 func ValidateAllocationLowering(plan *allocplan.Plan, prog *ir.IRProgram) error {
-	return validateAllocationLowering(plan, prog, prog)
+	return validateAllocationLowering(plan, prog, prog, nil)
 }
 
 func ValidateAllocationLoweringWithSummaryProgram(
@@ -52,13 +52,29 @@ func ValidateAllocationLoweringWithSummaryProgram(
 	prog *ir.IRProgram,
 	summaryProg *ir.IRProgram,
 ) error {
-	return validateAllocationLowering(plan, prog, summaryProg)
+	return validateAllocationLowering(plan, prog, summaryProg, nil)
+}
+
+type AllocationSummaryCache struct {
+	stack map[string]stackCallSummary
+}
+
+func BuildAllocationSummaryCache(prog *ir.IRProgram, previous *AllocationSummaryCache, changedFunctions map[string]bool) *AllocationSummaryCache {
+	return &AllocationSummaryCache{stack: buildStackCallSummariesIncremental(prog, previous, changedFunctions)}
+}
+
+func ValidateAllocationLoweringWithSummaryCache(plan *allocplan.Plan, prog *ir.IRProgram, cache *AllocationSummaryCache) error {
+	if cache == nil {
+		return ValidateAllocationLowering(plan, prog)
+	}
+	return validateAllocationLowering(plan, prog, prog, cache.stack)
 }
 
 func validateAllocationLowering(
 	plan *allocplan.Plan,
 	prog *ir.IRProgram,
 	summaryProg *ir.IRProgram,
+	prebuiltStackSummaries map[string]stackCallSummary,
 ) error {
 	if err := ValidateAllocationPlan(plan); err != nil {
 		return err
@@ -82,10 +98,7 @@ func validateAllocationLowering(
 		if summaryProg.MainName == "" {
 			for _, fn := range summaryProg.Funcs {
 				if err := lower.VerifyFunc(fn); err != nil {
-					return fmt.Errorf(
-						"allocation lowering validation: summary IR invalid: %w",
-						err,
-					)
+					return fmt.Errorf("allocation lowering validation: summary IR invalid: %w", err)
 				}
 			}
 		} else if err := lower.VerifyProgram(summaryProg); err != nil {
@@ -195,10 +208,7 @@ func validateAllocationLowering(
 		for i, instr := range fn.Instrs {
 			switch instr.Kind {
 			case ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
-				want, matchedName, ok := lookupStorageExpectation(
-					expected[fn.Name],
-					instr.Name,
-				)
+				want, matchedName, ok := lookupStorageExpectation(expected[fn.Name], instr.Name)
 				if !ok {
 					return fmt.Errorf(
 						("allocation lowering validation: %s instruction %d stack-lowers " +
@@ -227,9 +237,7 @@ func validateAllocationLowering(
 					seen[fn.Name] = map[string]bool{}
 				}
 				seen[fn.Name][matchedName] = true
-			case ir.IRRegionMakeSliceU8,
-				ir.IRRegionMakeSliceU16,
-				ir.IRRegionMakeSliceI32:
+			case ir.IRRegionMakeSliceU8, ir.IRRegionMakeSliceU16, ir.IRRegionMakeSliceI32:
 				want, ok := expectedRegion[fn.Name][instr.Name]
 				if !ok {
 					return fmt.Errorf(
@@ -262,9 +270,7 @@ func validateAllocationLowering(
 					)
 				}
 				seenRegion[fn.Name][instr.Name] = true
-			case ir.IRIslandMakeSliceU8,
-				ir.IRIslandMakeSliceU16,
-				ir.IRIslandMakeSliceI32:
+			case ir.IRIslandMakeSliceU8, ir.IRIslandMakeSliceU16, ir.IRIslandMakeSliceI32:
 				if strings.TrimSpace(instr.Name) == "" {
 					return fmt.Errorf(
 						("allocation lowering validation: %s instruction %d emits %s " +
@@ -309,7 +315,10 @@ func validateAllocationLowering(
 			}
 		}
 	}
-	stackCallSummaries := buildStackCallSummaries(summaryProg)
+	stackCallSummaries := prebuiltStackSummaries
+	if stackCallSummaries == nil {
+		stackCallSummaries = buildStackCallSummaries(summaryProg)
+	}
 	if err := validateStackAllocationsDoNotEscape(prog, stackAllocs, stackCallSummaries); err != nil {
 		return err
 	}
@@ -319,11 +328,16 @@ func validateAllocationLowering(
 	if err := validateFunctionTempRegionResets(prog, regionAllocs); err != nil {
 		return err
 	}
-	if err := validateExplicitIslandLifetimes(prog, summaryProg, expectedIsland); err != nil {
-		return err
+	if len(expectedIsland) > 0 {
+		if err := validateExplicitIslandLifetimes(prog, summaryProg, expectedIsland); err != nil {
+			return err
+		}
 	}
 	for fn, allocs := range expected {
 		for id, storage := range allocs {
+			if storage == allocplan.StorageEliminated {
+				continue
+			}
 			if !seen[fn][id] {
 				return fmt.Errorf(
 					("allocation lowering validation: %s allocation %q reports actual " +
@@ -450,10 +464,7 @@ func validateFunctionTempRegionResets(
 	return nil
 }
 
-func validateFunctionTempRegionResetsInFunc(
-	fn ir.IRFunc,
-	tracked map[string]bool,
-) error {
+func validateFunctionTempRegionResetsInFunc(fn ir.IRFunc, tracked map[string]bool) error {
 	labels := map[int]int{}
 	for i, instr := range fn.Instrs {
 		if instr.Kind == ir.IRLabel {
@@ -527,11 +538,7 @@ func stepFunctionTempRegionResetState(
 		return nil, nil
 	}
 
-	next := functionTempRegionResetState{
-		idx:     cur.idx + 1,
-		entered: entered,
-		active:  active,
-	}
+	next := functionTempRegionResetState{idx: cur.idx + 1, entered: entered, active: active}
 	switch instr.Kind {
 	case ir.IRJmp:
 		labelIdx, ok := labels[instr.Label]
@@ -601,13 +608,7 @@ func validateExplicitIslandLifetimes(
 				continue
 			}
 			seen[key] = true
-			next, err := stepExplicitIslandLifetimeState(
-				fn,
-				cur,
-				labels,
-				tracked,
-				summaries,
-			)
+			next, err := stepExplicitIslandLifetimeState(fn, cur, labels, tracked, summaries)
 			if err != nil {
 				return err
 			}
@@ -709,18 +710,9 @@ func stepExplicitIslandLifetimeState(
 				tag,
 			)
 		}
-		if decision := islandkernel.CanFreeIsland(
-			islandKernelTokenRequest(
-				fn.Name,
-				tag,
-				stack,
-				locals,
-			),
-		); decision.Decision !=
-			islandkernel.Accept {
+		if decision := islandkernel.CanFreeIsland(islandKernelTokenRequest(fn.Name, tag, stack, locals)); decision.Decision != islandkernel.Accept {
 			return nil, fmt.Errorf(
-				("allocation lowering validation: %s instruction %d explicit isl" +
-					"and free rejected by islandkernel: %s"),
+				"allocation lowering validation: %s instruction %d explicit island free rejected by islandkernel: %s",
 				fn.Name,
 				cur.idx,
 				decision.Reason.Code,
@@ -753,18 +745,9 @@ func stepExplicitIslandLifetimeState(
 				tag,
 			)
 		}
-		if decision := islandkernel.CanResetIsland(
-			islandKernelTokenRequest(
-				fn.Name,
-				tag,
-				stack,
-				locals,
-			),
-		); decision.Decision !=
-			islandkernel.Accept {
+		if decision := islandkernel.CanResetIsland(islandKernelTokenRequest(fn.Name, tag, stack, locals)); decision.Decision != islandkernel.Accept {
 			return nil, fmt.Errorf(
-				("allocation lowering validation: %s instruction %d explicit isl" +
-					"and reset rejected by islandkernel: %s"),
+				"allocation lowering validation: %s instruction %d explicit island reset rejected by islandkernel: %s",
 				fn.Name,
 				cur.idx,
 				decision.Reason.Code,
@@ -903,12 +886,7 @@ func stepExplicitIslandLifetimeState(
 		stack = pushEmptyTags(rest, push)
 	}
 
-	next := islandLifetimeState{
-		idx:    cur.idx + 1,
-		stack:  stack,
-		locals: locals,
-		freed:  freed,
-	}
+	next := islandLifetimeState{idx: cur.idx + 1, stack: stack, locals: locals, freed: freed}
 	switch instr.Kind {
 	case ir.IRJmp:
 		next.idx = labels[instr.Label]
@@ -928,18 +906,11 @@ func stepExplicitIslandLifetimeState(
 	}
 }
 
-func validateExplicitIslandStorageDecision(
-	functionName string,
-	alloc allocplan.Allocation,
-) error {
+func validateExplicitIslandStorageDecision(functionName string, alloc allocplan.Allocation) error {
 	req := islandKernelStorageRequest(alloc)
-	if decision := islandkernel.CanLowerAsExplicitIsland(
-		req,
-	); decision.Decision !=
-		islandkernel.Accept {
+	if decision := islandkernel.CanLowerAsExplicitIsland(req); decision.Decision != islandkernel.Accept {
 		return fmt.Errorf(
-			("allocation lowering validation: %s allocation %q explicit isla" +
-				"nd lowering rejected by islandkernel: %s"),
+			"allocation lowering validation: %s allocation %q explicit island lowering rejected by islandkernel: %s",
 			functionName,
 			alloc.ID,
 			decision.Reason.Code,
@@ -956,9 +927,7 @@ func validateExplicitIslandStorageDecision(
 	return nil
 }
 
-func islandKernelStorageRequest(
-	alloc allocplan.Allocation,
-) islandkernel.StorageRequest {
+func islandKernelStorageRequest(alloc allocplan.Allocation) islandkernel.StorageRequest {
 	epoch := uint64(1)
 	if alloc.Domain != nil && alloc.Domain.Epoch > 0 {
 		epoch = alloc.Domain.Epoch
@@ -1276,8 +1245,7 @@ func explicitIslandSliceTag(name string, islandTag string) string {
 
 func firstExplicitIslandHandleTag(tags []string) string {
 	for _, tag := range tags {
-		if strings.HasPrefix(tag, "island:") ||
-			strings.HasPrefix(tag, "island-param:") {
+		if strings.HasPrefix(tag, "island:") || strings.HasPrefix(tag, "island-param:") {
 			return tag
 		}
 	}
@@ -1297,8 +1265,7 @@ func explicitIslandMakeHandleOperandTag(popped []string) string {
 
 func firstExplicitIslandValueTag(tags []string) string {
 	for _, tag := range tags {
-		if strings.HasPrefix(tag, "island:") ||
-			strings.HasPrefix(tag, "island-param:") ||
+		if strings.HasPrefix(tag, "island:") || strings.HasPrefix(tag, "island-param:") ||
 			strings.HasPrefix(tag, "island-slice:") {
 			return tag
 		}
@@ -1344,8 +1311,7 @@ func firstFreedIslandUse(tags []string, freed map[string]bool) string {
 		if tag == "" {
 			continue
 		}
-		if strings.HasPrefix(tag, "island:") ||
-			strings.HasPrefix(tag, "island-param:") {
+		if strings.HasPrefix(tag, "island:") || strings.HasPrefix(tag, "island-param:") {
 			if freed[tag] {
 				return tag
 			}
@@ -1382,11 +1348,7 @@ func firstEscapingTrackedExplicitIslandSlice(
 	return ""
 }
 
-func firstLiveIslandSliceForHandle(
-	stack []string,
-	locals []string,
-	handleTag string,
-) string {
+func firstLiveIslandSliceForHandle(stack []string, locals []string, handleTag string) string {
 	for _, tags := range [][]string{stack, locals} {
 		for _, tag := range tags {
 			name, tagHandle, ok := islandSliceTagParts(tag)
@@ -1462,23 +1424,59 @@ func islandLifetimeStateKey(state islandLifetimeState) string {
 }
 
 func buildStackCallSummaries(prog *ir.IRProgram) map[string]stackCallSummary {
+	return buildStackCallSummariesIncremental(prog, nil, nil)
+}
+
+func buildStackCallSummariesIncremental(prog *ir.IRProgram, previous *AllocationSummaryCache, changedFunctions map[string]bool) map[string]stackCallSummary {
 	if prog == nil {
 		return nil
 	}
 	summaries := map[string]stackCallSummary{}
-	for changed := true; changed; {
-		changed = false
-		for _, fn := range prog.Funcs {
-			summary, ok := summarizeStackCall(fn, summaries)
-			if !ok {
+	functions := make(map[string]ir.IRFunc, len(prog.Funcs))
+	callers := make(map[string][]string, len(prog.Funcs))
+	queue := make([]string, 0, len(prog.Funcs))
+	queued := make(map[string]bool, len(prog.Funcs))
+	for _, fn := range prog.Funcs {
+		functions[fn.Name] = fn
+		if previous == nil || changedFunctions == nil || changedFunctions[fn.Name] {
+			queue = append(queue, fn.Name)
+			queued[fn.Name] = true
+		} else if cached, ok := previous.stack[fn.Name]; ok {
+			summaries[fn.Name] = cached
+		} else {
+			queue = append(queue, fn.Name)
+			queued[fn.Name] = true
+		}
+		seenCallee := map[string]bool{}
+		for _, instr := range fn.Instrs {
+			if instr.Kind != ir.IRCall || instr.Name == "" || seenCallee[instr.Name] {
 				continue
 			}
-			if existing, exists := summaries[fn.Name]; exists &&
-				stackCallSummaryEqual(existing, summary) {
-				continue
+			seenCallee[instr.Name] = true
+			callers[instr.Name] = append(callers[instr.Name], fn.Name)
+		}
+	}
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		queued[name] = false
+		fn, exists := functions[name]
+		if !exists {
+			continue
+		}
+		summary, ok := summarizeStackCall(fn, summaries)
+		if !ok {
+			continue
+		}
+		if existing, exists := summaries[name]; exists && stackCallSummaryEqual(existing, summary) {
+			continue
+		}
+		summaries[name] = summary
+		for _, caller := range callers[name] {
+			if !queued[caller] {
+				queue = append(queue, caller)
+				queued[caller] = true
 			}
-			summaries[fn.Name] = summary
-			changed = true
 		}
 	}
 	return summaries

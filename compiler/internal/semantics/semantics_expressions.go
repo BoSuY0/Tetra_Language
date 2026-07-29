@@ -4364,6 +4364,12 @@ func checkCallExprWithEffects(
 			return "", regionNone, err
 		}
 	}
+	if resolved == "core.surface_host_v2_frame_mapping" && module != "lib.core.surface_presenter_v2" && module != "lib.core.surface_presenter_vulkan_v2" {
+		return "", regionNone, fmt.Errorf(
+			"%s: core.surface_host_v2_frame_mapping is restricted to the compiler-owned scoped Surface presenter",
+			frontend.FormatPos(e.At),
+		)
+	}
 	if resolved == "core.send_typed" || resolved == "core.recv_typed" {
 		return checkTypedActorBuiltin(
 			e,

@@ -34,27 +34,13 @@ struct ActionBlock:
     labelled_by: Int
     action: Int
 
-func make_block(
-    id_value: Int,
-    parent_value: Int,
-    rect: surface.Rect,
-    a11y: block.AccessibilitySpec,
-    clickable: Bool
-) -> block.Block:
+func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, a11y: block.AccessibilitySpec, clickable: Bool) -> block.LegacyBlock:
     var input: block.InputSpec = block.input_none()
     var event: block.EventSpec = block.event_none()
     if clickable:
         input = block.input_clickable()
         event = block.event_click(a11y.actions)
-    let _0 = block.layout_fixed(rect)
-    let _1 = block.paint_empty()
-    let _2 = surface.Color(r: 238, g: 242, b: 247, a: 255)
-    let _3 = block.text_label(a11y.label_len, _2)
-    let _4 = block.image_none()
-    let _5 = block.state_interactive()
-    let _6 = block.motion_fast()
-    let _7 = block.asset_none()
-    let props: block.BlockProps = block.props(_0, _1, _3, _4, input, event, _5, _6, a11y, _7)
+    let props: block.LegacyBlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), block.text_label(a11y.label_len, surface.Color(r: 238, g: 242, b: 247, a: 255)), block.image_none(), input, event, block.state_interactive(), block.motion_fast(), a11y, block.asset_none())
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func draw_block_system_scene(focused: Bool, ctx: inout draw.DrawContext) -> Int
@@ -88,28 +74,16 @@ uses mem:
     let _______: Int = draw.rect_outline(ctx, submit_rect, fg)
     let ________: Int = draw.rect_outline(ctx, reset_rect, fg)
     let _________: Int = draw.rect(ctx, layout_rect, layout_fill)
-    let _8 = surface.Rect(x: layout_rect.x + 8, y: layout_rect.y + 8, w: 56, h: 12)
-    let __________: Int = draw.rect(ctx, _8, scroll_fill)
-    let _9 = surface.Rect(x: layout_rect.x + 8, y: layout_rect.y + 28, w: 56, h: 12)
-    let ___________: Int = draw.rect(ctx, _9, scroll_fill)
-    let _10 = surface.Rect(x: layout_rect.x + 8, y: layout_rect.y + 48, w: 56, h: 12)
-    let ____________: Int = draw.rect(ctx, _10, scroll_fill)
+    let __________: Int = draw.rect(ctx, surface.Rect(x: layout_rect.x + 8, y: layout_rect.y + 8, w: 56, h: 12), scroll_fill)
+    let ___________: Int = draw.rect(ctx, surface.Rect(x: layout_rect.x + 8, y: layout_rect.y + 28, w: 56, h: 12), scroll_fill)
+    let ____________: Int = draw.rect(ctx, surface.Rect(x: layout_rect.x + 8, y: layout_rect.y + 48, w: 56, h: 12), scroll_fill)
     let _____________: Int = draw.rect_outline(ctx, layout_rect, fg)
     if focused:
-        let _40 = submit_rect.x - 3
-        let _41 = submit_rect.y - 3
-        let _42 = submit_rect.w + 6
-        let _43 = submit_rect.h + 6
-        let focus_submit: surface.Rect = surface.Rect(x: _40, y: _41, w: _42, h: _43)
-        let _44 = layout_rect.x - 4
-        let _45 = layout_rect.y - 4
-        let _46 = layout_rect.w + 8
-        let _47 = layout_rect.h + 8
-        let focus_layout: surface.Rect = surface.Rect(x: _44, y: _45, w: _46, h: _47)
+        let focus_submit: surface.Rect = surface.Rect(x: submit_rect.x - 3, y: submit_rect.y - 3, w: submit_rect.w + 6, h: submit_rect.h + 6)
+        let focus_layout: surface.Rect = surface.Rect(x: layout_rect.x - 4, y: layout_rect.y - 4, w: layout_rect.w + 8, h: layout_rect.h + 8)
         let ______________: Int = draw.rect_outline(ctx, focus_submit, focus)
         let _______________: Int = draw.rect_outline(ctx, focus_layout, focus)
-        let _11 = surface.Rect(x: submit_rect.x + 16, y: submit_rect.y + 18, w: 64, h: 6)
-        let ________________: Int = draw.rect(ctx, _11, bg)
+        let ________________: Int = draw.rect(ctx, surface.Rect(x: submit_rect.x + 16, y: submit_rect.y + 18, w: 64, h: 6), bg)
     return 0
 
 func main() -> Int
@@ -121,73 +95,31 @@ uses alloc, mem, surface:
     let reset_rect: surface.Rect = surface.Rect(x: 152, y: 64, w: 120, h: 44)
     let scroll_rect: surface.Rect = surface.Rect(x: 236, y: 72, w: 72, h: 80)
     let label_a11y: block.AccessibilitySpec = block.accessibility_label_for(4, block.id(4))
-    let _12 = block.id(3)
-    let _13 = block.action_primary()
-    let submit_a11y: block.AccessibilitySpec = block.accessibility_button_labelled_by(6, _12, _13)
+    let submit_a11y: block.AccessibilitySpec = block.accessibility_button_labelled_by(6, block.id(3), block.action_primary())
     let reset_a11y: block.AccessibilitySpec = block.accessibility_button(5)
     let unnamed_a11y: block.AccessibilitySpec = block.accessibility_button(0)
     var tree: block.BlockTree = block.tree_init(8)
-    let _14 = block.layout_fixed(root_rect)
-    let _15 = block.paint_empty()
-    let _16 = block.text_none()
-    let _17 = block.image_none()
-    let _18 = block.input_none()
-    let _19 = block.event_none()
-    let _20 = block.state_base()
-    let _21 = block.motion_none()
-    let _22 = block.accessibility_none()
-    let _23 = block.asset_none()
-    let root_props: block.BlockProps = block.props(_14, _15, _16, _17, _18, _19, _20, _21, _22, _23)
-    let _24 = block.layout_fixed(panel_rect)
-    let _25 = block.paint_empty()
-    let _26 = block.text_none()
-    let _27 = block.image_none()
-    let _28 = block.input_none()
-    let _29 = block.event_none()
-    let _30 = block.state_base()
-    let _31 = block.motion_none()
-    let _32 = block.accessibility_none()
-    let _33 = block.asset_none()
-    let built_panel = block.props(_24, _25, _26, _27, _28, _29, _30, _31, _32, _33)
-    let panel_props: block.BlockProps = built_panel
-    let root_block: block.Block = block.make(block.id(1), block.id_none(), root_props)
-    let panel_block: block.Block = block.make(block.id(2), block.id(1), panel_props)
+    let root_props: block.LegacyBlockProps = block.props(block.layout_fixed(root_rect), block.paint_empty(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_none(), block.asset_none())
+    let panel_props: block.LegacyBlockProps = block.props(block.layout_fixed(panel_rect), block.paint_empty(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_none(), block.asset_none())
+    let root_block: block.LegacyBlock = block.make(block.id(1), block.id_none(), root_props)
+    let panel_block: block.LegacyBlock = block.make(block.id(2), block.id(1), panel_props)
     let root: Int = block.tree_add_root(tree, root_block, root_rect)
     let panel: Int = block.tree_add_child(tree, block.id(1), panel_block, panel_rect)
-    let _34 = block.id(2)
-    let _35 = make_block(3, 2, label_rect, label_a11y, false)
-    let label: Int = block.tree_add_child(tree, _34, _35, label_rect)
-    let _36 = block.id(2)
-    let _37 = make_block(4, 2, submit_rect, submit_a11y, true)
-    let submit: Int = block.tree_add_child(tree, _36, _37, submit_rect)
-    let _38 = block.id(2)
-    let _39 = make_block(5, 2, reset_rect, reset_a11y, true)
-    let reset: Int = block.tree_add_child(tree, _38, _39, reset_rect)
+    let label: Int = block.tree_add_child(tree, block.id(2), make_block(3, 2, label_rect, label_a11y, false), label_rect)
+    let submit: Int = block.tree_add_child(tree, block.id(2), make_block(4, 2, submit_rect, submit_a11y, true), submit_rect)
+    let reset: Int = block.tree_add_child(tree, block.id(2), make_block(5, 2, reset_rect, reset_a11y, true), reset_rect)
     let valid: Int = block.tree_validate(tree)
     let focus0: Int = block.id_value(block.tree_focus_order_at(tree, 0))
     let focus1: Int = block.id_value(block.tree_focus_order_at(tree, 1))
     let a11y0: Int = block.id_value(block.tree_accessibility_order_at(tree, 0))
     let a11y1: Int = block.id_value(block.tree_accessibility_order_at(tree, 1))
     let a11y2: Int = block.id_value(block.tree_accessibility_order_at(tree, 2))
-    let app: BlockSystemApp = BlockSystemApp(
-        focused_id: focus0,
-        reading_order_checked: block.accessibility_reading_order_matches(0, 1),
-        platform_claim: block.accessibility_metadata_claim_scoped(false, false, false),
-    )
+    let app: BlockSystemApp = BlockSystemApp(focused_id: focus0, reading_order_checked: block.accessibility_reading_order_matches(0, 1), platform_claim: block.accessibility_metadata_claim_scoped(false, false, false))
     let layout: BlockLayoutApp = BlockLayoutApp(width: 480, height: 260, scroll_y: 32)
     let panel_state: PanelBlock = PanelBlock(id: panel, child_count: 3)
     let scroll_state: ScrollBlock = ScrollBlock(id: 7, scroll_y: 32)
-    let label_state: LabelBlock = LabelBlock(
-        id: label,
-        text_len: label_a11y.label_len,
-        label_for: block.id_value(label_a11y.described_by),
-    )
-    let submit_state: ActionBlock = ActionBlock(
-        id: submit,
-        label_len: submit_a11y.label_len,
-        labelled_by: block.id_value(submit_a11y.labelled_by),
-        action: submit_a11y.actions,
-    )
+    let label_state: LabelBlock = LabelBlock(id: label, text_len: label_a11y.label_len, label_for: block.id_value(label_a11y.described_by))
+    let submit_state: ActionBlock = ActionBlock(id: submit, label_len: submit_a11y.label_len, labelled_by: block.id_value(submit_a11y.labelled_by), action: submit_a11y.actions)
     var win: surface.Surface = surface.open("Surface Block System", 320, 200)
     var before_frame: surface.Frame = surface.begin_frame(win)
     var before_ctx: draw.DrawContext = draw.DrawContext(frame: before_frame)
@@ -215,96 +147,6 @@ uses alloc, mem, surface:
     let after_draw: Int = draw_block_system_scene(browser_focused, after_ctx)
     let second_presented: Int = surface.present(after_ctx.frame)
     let closed: Int = surface.close(win)
-    var _48 = root == 1
-    if _48:
-        _48 = panel == 2
-    if _48:
-        _48 = label == 3
-    if _48:
-        _48 = submit == 4
-    if _48:
-        _48 = reset == 5
-    if _48:
-        let _49 = block.tree_error_ok()
-        _48 = valid == _49
-    if _48:
-        _48 = focus0 == 4
-    if _48:
-        _48 = focus1 == 5
-    if _48:
-        _48 = a11y0 == 3
-    if _48:
-        _48 = a11y1 == 4
-    if _48:
-        _48 = a11y2 == 5
-    if _48:
-        _48 = app.focused_id == 4
-    if _48:
-        _48 = app.reading_order_checked
-    if _48:
-        _48 = app.platform_claim
-    if _48:
-        _48 = layout.width == 480
-    if _48:
-        _48 = layout.height == 260
-    if _48:
-        _48 = layout.scroll_y == 32
-    if _48:
-        _48 = panel_state.id == 2
-    if _48:
-        _48 = panel_state.child_count == 3
-    if _48:
-        _48 = scroll_state.id == 7
-    if _48:
-        _48 = scroll_state.scroll_y == 32
-    if _48:
-        _48 = scroll_rect.w == 72
-    if _48:
-        _48 = scroll_rect.h == 80
-    if _48:
-        _48 = label_state.id == 3
-    if _48:
-        _48 = label_state.text_len == 4
-    if _48:
-        _48 = label_state.label_for == 4
-    if _48:
-        _48 = submit_state.id == 4
-    if _48:
-        _48 = submit_state.label_len == 6
-    if _48:
-        _48 = submit_state.labelled_by == 3
-    if _48:
-        let _50 = block.action_primary()
-        _48 = submit_state.action == _50
-    if _48:
-        let _51 = block.accessibility_focusable_has_name(submit_a11y)
-        _48 = _51
-    if _48:
-        let _52 = block.accessibility_focusable_has_name(unnamed_a11y)
-        _48 = !_52
-    if _48:
-        let _53 = block.id(3)
-        let _54 = block.id(4)
-        let _55 = block.accessibility_relationship_matches(label_a11y, submit_a11y, _53, _54)
-        _48 = _55
-    if _48:
-        let _56 = block.accessibility_screen_reader_claim_allowed(true, true)
-        _48 = _56
-    if _48:
-        let _57 = block.accessibility_screen_reader_claim_allowed(false, true)
-        _48 = !_57
-    if _48:
-        _48 = before_draw == 0
-    if _48:
-        _48 = after_draw == 0
-    if _48:
-        _48 = first_presented == 0
-    if _48:
-        _48 = second_presented == 0
-    if _48:
-        _48 = closed == 0
-    if _48:
-        _48 = host_text_len >= copied_text_len
-    if _48:
+    if root == 1 && panel == 2 && label == 3 && submit == 4 && reset == 5 && valid == block.tree_error_ok() && focus0 == 4 && focus1 == 5 && a11y0 == 3 && a11y1 == 4 && a11y2 == 5 && app.focused_id == 4 && app.reading_order_checked && app.platform_claim && layout.width == 480 && layout.height == 260 && layout.scroll_y == 32 && panel_state.id == 2 && panel_state.child_count == 3 && scroll_state.id == 7 && scroll_state.scroll_y == 32 && scroll_rect.w == 72 && scroll_rect.h == 80 && label_state.id == 3 && label_state.text_len == 4 && label_state.label_for == 4 && submit_state.id == 4 && submit_state.label_len == 6 && submit_state.labelled_by == 3 && submit_state.action == block.action_primary() && block.accessibility_focusable_has_name(submit_a11y) && !block.accessibility_focusable_has_name(unnamed_a11y) && block.accessibility_relationship_matches(label_a11y, submit_a11y, block.id(3), block.id(4)) && block.accessibility_screen_reader_claim_allowed(true, true) && !block.accessibility_screen_reader_claim_allowed(false, true) && before_draw == 0 && after_draw == 0 && first_presented == 0 && second_presented == 0 && closed == 0 && host_text_len >= copied_text_len:
         return 1
     return 0

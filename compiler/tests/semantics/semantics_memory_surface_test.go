@@ -17,9 +17,7 @@ import (
 
 // ---- allocation_length_contract_test.go ----
 
-func TestAllocationLengthMakeConstructorsZeroLengthAndZeroIterationLinuxX64(
-	t *testing.T,
-) {
+func TestAllocationLengthMakeConstructorsZeroLengthAndZeroIterationLinuxX64(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -105,10 +103,7 @@ func TestAllocationLengthMakeConstructorsRejectNegativeLengthLinuxX64(t *testing
 				t.Fatalf("stdout mismatch: %q", stdout)
 			}
 			if exitCode == 0 || exitCode == 42 {
-				t.Fatalf(
-					"negative allocation length exited %d, want trap/non-success",
-					exitCode,
-				)
+				t.Fatalf("negative allocation length exited %d, want trap/non-success", exitCode)
 			}
 		})
 	}
@@ -123,18 +118,9 @@ func TestAllocationLengthMakeConstructorsRejectByteSizeOverflowLinuxX64(t *testi
 		name string
 		body string
 	}{
-		{
-			name: "make_u16",
-			body: "var xs: []u16 = make_u16(1073741824)\n  return xs.len",
-		},
-		{
-			name: "make_i32",
-			body: "var xs: []i32 = make_i32(536870912)\n  return xs.len",
-		},
-		{
-			name: "make_bool",
-			body: "var xs: []bool = make_bool(536870912)\n  return xs.len",
-		},
+		{name: "make_u16", body: "var xs: []u16 = make_u16(1073741824)\n  return xs.len"},
+		{name: "make_i32", body: "var xs: []i32 = make_i32(536870912)\n  return xs.len"},
+		{name: "make_bool", body: "var xs: []bool = make_bool(536870912)\n  return xs.len"},
 		{
 			name: "island_make_u16",
 			body: ("island(64) as isl {\n    var xs: []u16 = " +
@@ -162,10 +148,7 @@ func TestAllocationLengthMakeConstructorsRejectByteSizeOverflowLinuxX64(t *testi
 				t.Fatalf("stdout mismatch: %q", stdout)
 			}
 			if exitCode == 0 || exitCode == 42 {
-				t.Fatalf(
-					"overflow allocation length exited %d, want trap/non-success",
-					exitCode,
-				)
+				t.Fatalf("overflow allocation length exited %d, want trap/non-success", exitCode)
 			}
 		})
 	}
@@ -1499,10 +1482,7 @@ func TestStringViewConstructorsRejectInvalidRangesBeforeConstruction(t *testing.
 				t.Fatalf("stdout mismatch: %q", stdout)
 			}
 			if exitCode == 0 || exitCode == 42 {
-				t.Fatalf(
-					"invalid String view exited %d, want trap/non-success",
-					exitCode,
-				)
+				t.Fatalf("invalid String view exited %d, want trap/non-success", exitCode)
 			}
 		})
 	}
@@ -1595,16 +1575,8 @@ func TestSurfaceReleaseTextInputExampleBuildsLinuxX64(t *testing.T) {
 	}
 }
 
-func TestSurfaceReleaseCounterExampleLoadsStableWidgetAccessibilityModules(
-	t *testing.T,
-) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"release",
-		"surface_release_counter.tetra",
-	)
+func TestSurfaceReleaseCounterExampleLoadsStableWidgetAccessibilityModules(t *testing.T) {
+	entry := testkit.RepoPath(t, "examples", "surface", "release", "surface_release_counter.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -1669,10 +1641,7 @@ uses alloc, mem, surface:
 		DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},
 		Jobs:            1,
 	}); err != nil {
-		t.Fatalf(
-			"BuildFileWithStatsOpt(lib.core.surface clipboard/IME consumer): %v",
-			err,
-		)
+		t.Fatalf("BuildFileWithStatsOpt(lib.core.surface clipboard/IME consumer): %v", err)
 	}
 }
 
@@ -1859,30 +1828,14 @@ func main() -> Int:
 
 func TestSurfaceMigrationExamplesCheck(t *testing.T) {
 	examples := []string{
-		filepath.Join(
-			"examples",
-			"surface",
-			"migration",
-			"surface_migration_ui_web_smoke.tetra",
-		),
+		filepath.Join("examples", "surface", "migration", "surface_migration_ui_web_smoke.tetra"),
 		filepath.Join(
 			"examples",
 			"surface",
 			"migration",
 			"surface_migration_ui_native_shell_smoke.tetra",
 		),
-		filepath.Join(
-			"examples",
-			"surface",
-			"migration",
-			"surface_migration_dogfood_web_ui.tetra",
-		),
-		filepath.Join(
-			"examples",
-			"surface",
-			"migration",
-			"surface_migration_tetra_control_center.tetra",
-		),
+		filepath.Join("examples", "surface", "migration", "surface_migration_dogfood_web_ui.tetra"),
 	}
 
 	for _, rel := range examples {
@@ -1897,6 +1850,25 @@ func TestSurfaceMigrationExamplesCheck(t *testing.T) {
 				t.Fatalf("CheckWorld(%s): %v", filepath.ToSlash(entry), err)
 			}
 		})
+	}
+}
+
+func TestSurfaceMigrationTetraControlCenterRejectsRemovedMorphV1(t *testing.T) {
+	entry := testkit.RepoPath(
+		t,
+		"examples",
+		"surface",
+		"migration",
+		"surface_migration_tetra_control_center.tetra",
+	)
+	world, err := compiler.LoadWorld(entry)
+	if err != nil {
+		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
+	}
+	if _, err := compiler.CheckWorld(world); err == nil {
+		t.Fatal("historical Morph v1 control-center fixture unexpectedly passed checking")
+	} else if !strings.Contains(err.Error(), "unknown function 'lib.core.morph.theme_dark'") {
+		t.Fatalf("Morph v1 removal diagnostic changed: %v", err)
 	}
 }
 
@@ -2499,11 +2471,7 @@ uses surface:
 	}, "cannot use consumed value 'win'")
 }
 
-func requireSurfaceCheckErrorContains(
-	t *testing.T,
-	files map[string]string,
-	want string,
-) {
+func requireSurfaceCheckErrorContains(t *testing.T, files map[string]string, want string) {
 	t.Helper()
 
 	tmp := t.TempDir()
@@ -2565,13 +2533,7 @@ func surfaceReferenceExamplePaths() []string {
 }
 
 func TestSurfaceCounterExampleLoadsCoreSurfaceAndDrawModules(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"runtime",
-		"surface_counter.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "runtime", "surface_counter.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -2579,11 +2541,7 @@ func TestSurfaceCounterExampleLoadsCoreSurfaceAndDrawModules(t *testing.T) {
 
 	for _, module := range []string{"lib.core.surface", "lib.core.draw"} {
 		if _, ok := world.ByModule[module]; !ok {
-			t.Fatalf(
-				"surface counter did not load module %s; modules=%v",
-				module,
-				world.ByModule,
-			)
+			t.Fatalf("surface counter did not load module %s; modules=%v", module, world.ByModule)
 		}
 	}
 
@@ -2621,13 +2579,7 @@ func TestSurfaceComponentCounterExampleLoadsStaticComponentAbilities(t *testing.
 }
 
 func TestSurfaceTextInputExampleLoadsTextBoxComponent(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"runtime",
-		"surface_text_input.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "runtime", "surface_text_input.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -2748,10 +2700,10 @@ uses alloc, mem:
     let copy_ok = lines >= 2 && out[0] == 72 && out[1] == 105
     let flags_ok = !composition.active && !cancel_me.active
     let text_api_ok = text.text_shaping_plan_v1() == 1 && text.multiline_storage_supported()
-    let planned_gaps = !text.full_rich_text_supported() && !text.full_bidi_supported()
-    let caret_gap = !text.grapheme_cluster_caret_supported()
+    let planned_gaps = !text.full_rich_text_supported()
+    let unicode_navigation = text.bidi_workspace_supported() && text.default_line_break_supported() && text.full_bidi_supported() && text.full_line_break_supported() && text.grapheme_cluster_caret_supported()
     let lifecycle_ok = edit_ok && composition_ok && invalid_ok && copy_ok
-    let storage_ok = flags_ok && text_api_ok && planned_gaps && caret_gap
+    let storage_ok = flags_ok && text_api_ok && planned_gaps && unicode_navigation
     if lifecycle_ok && storage_ok:
         return 0
     return 1
@@ -2842,21 +2794,12 @@ uses alloc, mem:
 		t.Fatalf("LoadWorldOpt: %v", err)
 	}
 	if _, err := compiler.CheckWorld(world); err != nil {
-		t.Fatalf(
-			"CheckWorld(lib.core.style/widgets production toolkit consumer): %v",
-			err,
-		)
+		t.Fatalf("CheckWorld(lib.core.style/widgets production toolkit consumer): %v", err)
 	}
 }
 
 func TestSurfaceBlockMinimalExampleLoadsBlockModel(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_core",
-		"surface_block_minimal.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_minimal.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -2899,7 +2842,7 @@ func main() -> Int:
     let a11y: block.AccessibilitySpec = block.accessibility_button(12)
     let asset: block.AssetRef = block.asset_none()
     let props = block.props(layout, paint, text, image, input, event, state, motion, a11y, asset)
-    let root: block.Block = block.make(id, block.id_none(), props)
+    let root: block.LegacyBlock = block.make(id, block.id_none(), props)
 
     let root_ok = block.id_value(root.id) == 7 && root.props.paint_layers == 1
     let props_ok = root.props.text_len == 12 && root.props.interaction_flags > 0
@@ -2923,7 +2866,7 @@ func main() -> Int:
 	}
 }
 
-func TestSurfaceMorphModuleDefinesP08RecipeAuthoringAPI(t *testing.T) {
+func TestSurfaceMorphV1AuthoringAPIIsRemoved(t *testing.T) {
 	tmp := t.TempDir()
 	testkit.WriteFiles(t, tmp, map[string]string{
 		"app/main.t4": `module app.main
@@ -2971,12 +2914,14 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("LoadWorldOpt: %v", err)
 	}
-	if _, err := compiler.CheckWorld(world); err != nil {
-		t.Fatalf("CheckWorld(lib.core.morph P08 consumer): %v", err)
+	if _, err := compiler.CheckWorld(world); err == nil {
+		t.Fatal("Morph v1 Capsule consumer unexpectedly passed Surface 2 checking")
+	} else if !strings.Contains(err.Error(), "unknown type 'lib.core.morph.Capsule'") {
+		t.Fatalf("Morph v1 removal diagnostic changed: %v", err)
 	}
 }
 
-func TestSurfaceMorphRecipeReferenceAppsLoadRecipeAuthoring(t *testing.T) {
+func TestHistoricalSurfaceMorphRecipeAppsRejectRemovedMorphV1(t *testing.T) {
 	for _, rel := range surfaceMorphRecipeExamplePaths() {
 		t.Run(rel, func(t *testing.T) {
 			entry := testkit.RepoPath(t, filepath.FromSlash(rel))
@@ -3001,22 +2946,25 @@ func TestSurfaceMorphRecipeReferenceAppsLoadRecipeAuthoring(t *testing.T) {
 			}
 			for _, module := range []string{"lib.core.surface", "lib.core.block", "lib.core.morph"} {
 				if _, ok := world.ByModule[module]; !ok {
-					t.Fatalf(
-						"%s did not load module %s; modules=%v",
-						rel,
-						module,
-						world.ByModule,
-					)
+					t.Fatalf("%s did not load module %s; modules=%v", rel, module, world.ByModule)
 				}
 			}
-			if _, err := compiler.CheckWorld(world); err != nil {
-				t.Fatalf("CheckWorld(%s): %v", rel, err)
+			_, err = compiler.CheckWorld(world)
+			if err == nil {
+				t.Fatalf("historical Morph v1 fixture %s unexpectedly passed checking", rel)
+			}
+			want := "unknown function 'lib.core.morph.theme_dark'"
+			if strings.HasSuffix(rel, "surface_morph_command_palette.tetra") {
+				want = "unknown type 'lib.core.morph.Capsule'"
+			}
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("Morph v1 removal diagnostic for %s changed: %v", rel, err)
 			}
 		})
 	}
 }
 
-func TestSurfaceReferenceAppsCompileAndRun(t *testing.T) {
+func TestHistoricalSurfaceReferenceAppsRejectRemovedMorphV1(t *testing.T) {
 	for _, rel := range surfaceReferenceExamplePaths() {
 		t.Run(rel, func(t *testing.T) {
 			entry := testkit.RepoPath(t, filepath.FromSlash(rel))
@@ -3041,10 +2989,7 @@ func TestSurfaceReferenceAppsCompileAndRun(t *testing.T) {
 			}
 			if rel != "examples/surface/reference_forms/surface_reference_migration.tetra" &&
 				strings.Contains(text, "lib.core.widgets") {
-				t.Fatalf(
-					"%s imports lib.core.widgets outside migration compatibility example",
-					rel,
-				)
+				t.Fatalf("%s imports lib.core.widgets outside migration compatibility example", rel)
 			}
 			world, err := compiler.LoadWorld(entry)
 			if err != nil {
@@ -3052,12 +2997,7 @@ func TestSurfaceReferenceAppsCompileAndRun(t *testing.T) {
 			}
 			for _, module := range []string{"lib.core.surface", "lib.core.block", "lib.core.morph"} {
 				if _, ok := world.ByModule[module]; !ok {
-					t.Fatalf(
-						"%s did not load module %s; modules=%v",
-						rel,
-						module,
-						world.ByModule,
-					)
+					t.Fatalf("%s did not load module %s; modules=%v", rel, module, world.ByModule)
 				}
 			}
 			if rel == "examples/surface/reference_forms/surface_reference_migration.tetra" {
@@ -3069,38 +3009,19 @@ func TestSurfaceReferenceAppsCompileAndRun(t *testing.T) {
 					)
 				}
 			}
-			if _, err := compiler.CheckWorld(world); err != nil {
-				t.Fatalf("CheckWorld(%s): %v", rel, err)
+			_, err = compiler.CheckWorld(world)
+			if err == nil {
+				t.Fatalf("historical Morph v1 fixture %s unexpectedly passed checking", rel)
 			}
-			out := filepath.Join(
-				t.TempDir(),
-				strings.TrimSuffix(filepath.Base(rel), ".tetra"),
-			)
-			if _, err := compiler.BuildFileWithStatsOpt(
-				entry,
-				out,
-				"linux-x64",
-				compiler.BuildOptions{Jobs: 1},
-			); err != nil {
-				t.Fatalf("BuildFileWithStatsOpt(%s): %v", rel, err)
-			}
-			cmd := exec.Command(out)
-			output, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%s exited with %v\n%s", rel, err, output)
+			if !strings.Contains(err.Error(), "unknown type 'lib.core.morph.Capsule'") {
+				t.Fatalf("Morph v1 removal diagnostic for %s changed: %v", rel, err)
 			}
 		})
 	}
 }
 
 func TestSurfaceBlockTreeExampleLoadsBlockGraphModel(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_render",
-		"surface_block_tree.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_render", "surface_block_tree.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -3122,13 +3043,7 @@ func TestSurfaceBlockTreeExampleLoadsBlockGraphModel(t *testing.T) {
 }
 
 func TestSurfaceBlockTreeExampleRunsGraphValidation(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_render",
-		"surface_block_tree.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_render", "surface_block_tree.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-tree")
 	if _, err := compiler.BuildFileWithStatsOpt(
 		entry,
@@ -3198,13 +3113,7 @@ func TestSurfaceBlockPaintLayersExampleRunsPaintValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockTextExampleLoadsTextModel(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_render",
-		"surface_block_text.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_render", "surface_block_text.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -3231,13 +3140,7 @@ func TestSurfaceBlockTextExampleLoadsTextModel(t *testing.T) {
 }
 
 func TestSurfaceBlockTextExampleRunsTextValidation(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_render",
-		"surface_block_text.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_render", "surface_block_text.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-text")
 	if _, err := compiler.BuildFileWithStatsOpt(
 		entry,
@@ -3255,13 +3158,7 @@ func TestSurfaceBlockTextExampleRunsTextValidation(t *testing.T) {
 }
 
 func TestSurfaceBlockInputExampleLoadsEditableTextModel(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_render",
-		"surface_block_input.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_render", "surface_block_input.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -3374,13 +3271,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceBlockLayoutExampleLoadsLayoutModel(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_core",
-		"surface_block_layout.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_layout.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -3402,13 +3293,7 @@ func TestSurfaceBlockLayoutExampleLoadsLayoutModel(t *testing.T) {
 }
 
 func TestSurfaceBlockLayoutExampleRunsLayoutValidation(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_core",
-		"surface_block_layout.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_layout.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-layout")
 	if _, err := compiler.BuildFileWithStatsOpt(
 		entry,
@@ -3549,13 +3434,7 @@ func main() -> Int:
 }
 
 func TestSurfaceBlockEventsExampleLoadsEventFocusModel(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_core",
-		"surface_block_events.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_events.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -3577,13 +3456,7 @@ func TestSurfaceBlockEventsExampleLoadsEventFocusModel(t *testing.T) {
 }
 
 func TestSurfaceBlockEventsExampleRunsEventFocusValidation(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_core",
-		"surface_block_events.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_events.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-events")
 	if _, err := compiler.BuildFileWithStatsOpt(
 		entry,
@@ -3623,8 +3496,8 @@ uses alloc, mem:
     let action_rect: surface.Rect = surface.Rect(x: 24, y: 120, w: 120, h: 44)
 
     var tree: block.BlockTree = block.tree_init(8)
-    let root: block.Block = block.make(block.id(1), block.id_none(), block.props_default(root_rect))
-    let panel: block.Block = block.make(block.id(2), block.id(1), block.props_default(panel_rect))
+    let root: block.LegacyBlock = block.make(block.id(1), block.id_none(), block.props_default(root_rect))
+    let panel: block.LegacyBlock = block.make(block.id(2), block.id(1), block.props_default(panel_rect))
     let p: block.PaintSpec = block.paint_empty()
     let img: block.ImageSpec = block.image_none()
     let st: block.StateSpec = block.state_interactive()
@@ -3641,7 +3514,7 @@ uses alloc, mem:
     let ie: block.EventSpec = block.event_text(primary)
     let ia: block.AccessibilitySpec = block.accessibility_text(4)
     let ip = block.props(il, p, it, img, ii, ie, st, fm, ia, ast)
-    let input: block.Block = block.make(block.id(4), block.id(2), ip)
+    let input: block.LegacyBlock = block.make(block.id(4), block.id(2), ip)
 
     let disabled_color: surface.Color = surface.Color(r: 160, g: 170, b: 180, a: 255)
     let dt: block.TextSpec = block.text_label(8, disabled_color)
@@ -3650,7 +3523,7 @@ uses alloc, mem:
     let de: block.EventSpec = block.event_click(primary)
     let da: block.AccessibilitySpec = block.accessibility_button(8)
     let dp = block.props(dl, p, dt, img, di, de, st, nm, da, ast)
-    let disabled: block.Block = block.make(block.id(5), block.id(2), dp)
+    let disabled: block.LegacyBlock = block.make(block.id(5), block.id(2), dp)
 
     let at: block.TextSpec = block.text_label(6, input_color)
     let al: block.LayoutSpec = block.layout_fixed(action_rect)
@@ -3658,7 +3531,7 @@ uses alloc, mem:
     let ae: block.EventSpec = block.event_click(secondary)
     let aa: block.AccessibilitySpec = block.accessibility_button(6)
     let ap = block.props(al, p, at, img, ai, ae, st, fm, aa, ast)
-    let action: block.Block = block.make(block.id(6), block.id(2), ap)
+    let action: block.LegacyBlock = block.make(block.id(6), block.id(2), ap)
 
     let _root_id: Int = block.tree_add_root(tree, root, root_rect)
     let _panel_id: Int = block.tree_add_child(tree, block.id(1), panel, panel_rect)
@@ -3709,13 +3582,7 @@ uses alloc, mem:
 }
 
 func TestSurfaceBlockStatesExampleLoadsSelectorResolver(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_core",
-		"surface_block_states.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_states.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -3737,13 +3604,7 @@ func TestSurfaceBlockStatesExampleLoadsSelectorResolver(t *testing.T) {
 }
 
 func TestSurfaceBlockStatesExampleRunsStateValidation(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_core",
-		"surface_block_states.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_states.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-states")
 	if _, err := compiler.BuildFileWithStatsOpt(
 		entry,
@@ -3825,13 +3686,7 @@ func main() -> Int:
 }
 
 func TestSurfaceBlockMotionExampleLoadsTransitionModel(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_core",
-		"surface_block_motion.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_motion.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -3853,13 +3708,7 @@ func TestSurfaceBlockMotionExampleLoadsTransitionModel(t *testing.T) {
 }
 
 func TestSurfaceBlockMotionExampleRunsTransitionValidation(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_core",
-		"surface_block_motion.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_motion.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-motion")
 	if _, err := compiler.BuildFileWithStatsOpt(
 		entry,
@@ -4102,22 +3951,12 @@ func TestSurfaceBlockAccessibilityExampleRunsMetadataValidation(t *testing.T) {
 	}
 	exit, ok := err.(*exec.ExitError)
 	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf(
-			"surface block accessibility exited with %v, want exit 1\n%s",
-			err,
-			output,
-		)
+		t.Fatalf("surface block accessibility exited with %v, want exit 1\n%s", err, output)
 	}
 }
 
 func TestSurfaceBlockSystemExampleLoadsHeadlessGoldenModel(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_core",
-		"surface_block_system.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_system.tetra")
 	world, err := compiler.LoadWorld(entry)
 	if err != nil {
 		t.Fatalf("LoadWorld(%s): %v", filepath.ToSlash(entry), err)
@@ -4139,13 +3978,7 @@ func TestSurfaceBlockSystemExampleLoadsHeadlessGoldenModel(t *testing.T) {
 }
 
 func TestSurfaceBlockSystemExampleRunsHeadlessGoldenValidation(t *testing.T) {
-	entry := testkit.RepoPath(
-		t,
-		"examples",
-		"surface",
-		"block_core",
-		"surface_block_system.tetra",
-	)
+	entry := testkit.RepoPath(t, "examples", "surface", "block_core", "surface_block_system.tetra")
 	out := filepath.Join(t.TempDir(), "surface-block-system")
 	if _, err := compiler.BuildFileWithStatsOpt(
 		entry,
@@ -4214,13 +4047,8 @@ func TestSurfaceBlockExamplesAreBlockOnlyBeautifulScenes(t *testing.T) {
 				"dom ui",
 				"user js",
 			} {
-				if strings.Contains(text, forbidden) ||
-					strings.Contains(lower, forbidden) {
-					t.Fatalf(
-						"%s contains forbidden non-Block marker %q",
-						rel,
-						forbidden,
-					)
+				if strings.Contains(text, forbidden) || strings.Contains(lower, forbidden) {
+					t.Fatalf("%s contains forbidden non-Block marker %q", rel, forbidden)
 				}
 			}
 
@@ -4230,22 +4058,14 @@ func TestSurfaceBlockExamplesAreBlockOnlyBeautifulScenes(t *testing.T) {
 			}
 			for _, module := range []string{"lib.core.surface", "lib.core.block"} {
 				if _, ok := world.ByModule[module]; !ok {
-					t.Fatalf(
-						"%s did not load module %s; modules=%v",
-						rel,
-						module,
-						world.ByModule,
-					)
+					t.Fatalf("%s did not load module %s; modules=%v", rel, module, world.ByModule)
 				}
 			}
 			if _, err := compiler.CheckWorld(world); err != nil {
 				t.Fatalf("CheckWorld(%s): %v", rel, err)
 			}
 
-			out := filepath.Join(
-				t.TempDir(),
-				strings.TrimSuffix(filepath.Base(rel), ".tetra"),
-			)
+			out := filepath.Join(t.TempDir(), strings.TrimSuffix(filepath.Base(rel), ".tetra"))
 			if _, err := compiler.BuildFileWithStatsOpt(
 				entry,
 				out,

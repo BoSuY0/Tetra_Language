@@ -136,9 +136,9 @@ func CollectDistributedActorRuntimeUsagePosition(
 					walkStmt(inner)
 				}
 			}
-		case *frontend.FreeStmt:
-			walkExpr(s.Value)
 		case *frontend.DropStmt:
+			walkExpr(s.Value)
+		case *frontend.FreeStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
@@ -168,9 +168,7 @@ func CollectTimeRuntimeUsage(checked *semantics.CheckedProgram) bool {
 	return used
 }
 
-func CollectTimeRuntimeUsagePosition(
-	checked *semantics.CheckedProgram,
-) (bool, frontend.Position) {
+func CollectTimeRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
 	if checked == nil {
 		return false, frontend.Position{}
 	}
@@ -194,11 +192,7 @@ func CollectTimeRuntimeUsagePosition(
 				name = builtin
 			}
 			switch name {
-			case "core.time_now_ms",
-				"core.sleep_ms",
-				"core.sleep_until",
-				"core.deadline_ms",
-				"core.timer_ready":
+			case "core.time_now_ms", "core.sleep_ms", "core.sleep_until", "core.deadline_ms", "core.timer_ready":
 				mark(e.At)
 			}
 			for _, arg := range e.Args {
@@ -302,9 +296,9 @@ func CollectTimeRuntimeUsagePosition(
 					walkStmt(inner)
 				}
 			}
-		case *frontend.FreeStmt:
-			walkExpr(s.Value)
 		case *frontend.DropStmt:
+			walkExpr(s.Value)
+		case *frontend.FreeStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
@@ -459,9 +453,9 @@ func CollectFilesystemRuntimeUsagePosition(
 					walkStmt(inner)
 				}
 			}
-		case *frontend.FreeStmt:
-			walkExpr(s.Value)
 		case *frontend.DropStmt:
+			walkExpr(s.Value)
+		case *frontend.FreeStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
@@ -490,9 +484,7 @@ func CollectNetRuntimeUsage(checked *semantics.CheckedProgram) bool {
 	return CollectNetRuntimeUsageProfile(checked).Used
 }
 
-func CollectNetRuntimeUsagePosition(
-	checked *semantics.CheckedProgram,
-) (bool, frontend.Position) {
+func CollectNetRuntimeUsagePosition(checked *semantics.CheckedProgram) (bool, frontend.Position) {
 	usage := CollectNetRuntimeUsageProfile(checked)
 	return usage.Used, usage.FirstPos
 }
@@ -516,9 +508,7 @@ func (u NetRuntimeUsageProfile) RequiredSymbols() []string {
 	return out
 }
 
-func CollectNetRuntimeUsageProfile(
-	checked *semantics.CheckedProgram,
-) NetRuntimeUsageProfile {
+func CollectNetRuntimeUsageProfile(checked *semantics.CheckedProgram) NetRuntimeUsageProfile {
 	if checked == nil {
 		return NetRuntimeUsageProfile{}
 	}
@@ -643,9 +633,9 @@ func CollectNetRuntimeUsageProfile(
 					walkStmt(inner)
 				}
 			}
-		case *frontend.FreeStmt:
-			walkExpr(s.Value)
 		case *frontend.DropStmt:
+			walkExpr(s.Value)
+		case *frontend.FreeStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
@@ -727,6 +717,48 @@ func CollectSurfaceRuntimeUsage(checked *semantics.CheckedProgram) bool {
 func CollectSurfaceRuntimeUsagePosition(
 	checked *semantics.CheckedProgram,
 ) (bool, frontend.Position) {
+	return collectSurfaceRuntimeUsagePosition(checked, isSurfaceV1RuntimeBuiltin)
+}
+
+func CollectSurfaceV2RuntimeUsage(checked *semantics.CheckedProgram) bool {
+	used, _ := CollectSurfaceV2RuntimeUsagePosition(checked)
+	return used
+}
+
+func CollectSurfaceV2RuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return collectSurfaceRuntimeUsagePosition(checked, isSurfaceV2RuntimeBuiltin)
+}
+
+func CollectSurfaceV2TextRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return collectSurfaceRuntimeUsagePosition(checked, isSurfaceV2TextRuntimeBuiltin)
+}
+
+func CollectSurfaceV2AssetRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return collectSurfaceRuntimeUsagePosition(checked, isSurfaceV2AssetRuntimeBuiltin)
+}
+
+func CollectSurfaceV2VulkanRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return collectSurfaceRuntimeUsagePosition(checked, isSurfaceV2VulkanRuntimeBuiltin)
+}
+
+func CollectSurfaceHostV2RuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return collectSurfaceRuntimeUsagePosition(checked, isSurfaceHostV2RuntimeBuiltin)
+}
+
+func collectSurfaceRuntimeUsagePosition(
+	checked *semantics.CheckedProgram,
+	matches func(string) bool,
+) (bool, frontend.Position) {
 	if checked == nil {
 		return false, frontend.Position{}
 	}
@@ -742,22 +774,7 @@ func CollectSurfaceRuntimeUsagePosition(
 			if builtin, ok := semantics.ResolveBuiltinAlias(name); ok {
 				name = builtin
 			}
-			switch name {
-			case "core.surface_open", "core.surface_close", ("core.surface_poll_even" +
-				"t_kind"), ("core.surface_poll_even" +
-				"t_x"),
-				("core.surface_poll_even" +
-					"t_y"), ("core.surface_poll_even" +
-					"t_button"), ("core.surface_poll_even" +
-					"t_into"), ("core.surface_poll_even" +
-					"t_text_len"), ("core.surface_poll_even" +
-					"t_text_into"),
-				("core.surface_clipboard" +
-					"_write_text"), ("core.surface_clipboard" +
-					"_read_text_into"), ("core.surface_poll_comp" +
-					"osition_into"), ("core.surface_begin_fra" +
-					"me"),
-				"core.surface_present_rgba", "core.surface_now_ms", "core.surface_request_redraw":
+			if matches(name) {
 				used = true
 				if pos.Line == 0 && pos.Col == 0 {
 					pos = e.At
@@ -864,9 +881,9 @@ func CollectSurfaceRuntimeUsagePosition(
 					walkStmt(inner)
 				}
 			}
-		case *frontend.FreeStmt:
-			walkExpr(s.Value)
 		case *frontend.DropStmt:
+			walkExpr(s.Value)
+		case *frontend.FreeStmt:
 			walkExpr(s.Value)
 		case *frontend.UnsafeStmt:
 			for _, inner := range s.Body {
@@ -889,4 +906,74 @@ func CollectSurfaceRuntimeUsagePosition(
 		}
 	}
 	return used, pos
+}
+
+func isSurfaceV1RuntimeBuiltin(name string) bool {
+	switch name {
+	case "core.surface_open", "core.surface_close", "core.surface_poll_event_kind", "core.surface_poll_event_x",
+		"core.surface_poll_event_y", "core.surface_poll_event_button", "core.surface_poll_event_into", "core.surface_poll_event_text_len", "core.surface_poll_event_text_into",
+		"core.surface_clipboard_write_text", "core.surface_clipboard_read_text_into", "core.surface_poll_composition_into", "core.surface_begin_frame",
+		"core.surface_present_rgba", "core.surface_now_ms", "core.surface_request_redraw":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSurfaceV2RuntimeBuiltin(name string) bool {
+	switch name {
+	case "core.surface_v2_abi_version", "core.surface_v2_text_capabilities",
+		"core.surface_v2_vulkan_abi_version", "core.surface_v2_vulkan_probe", "core.surface_v2_vulkan_device_create", "core.surface_v2_vulkan_device_destroy", "core.surface_v2_vulkan_submit_empty", "core.surface_v2_vulkan_shader_probe", "core.surface_v2_vulkan_compute_probe", "core.surface_v2_vulkan_fill_bgra", "core.surface_v2_vulkan_fill_bgra_batch", "core.surface_v2_vulkan_stats",
+		"core.surface_v2_register_font", "core.surface_v2_register_font_pack", "core.surface_v2_release_font",
+		"core.surface_v2_shape_utf8", "core.surface_v2_raster_glyph",
+		"core.surface_v2_asset_capabilities", "core.surface_v2_asset_sha256",
+		"core.surface_v2_asset_probe", "core.surface_v2_asset_decode":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSurfaceHostV2RuntimeBuiltin(name string) bool {
+	switch name {
+	case "core.surface_host_v2_abi_version", "core.surface_host_v2_window_create",
+		"core.surface_host_v2_window_destroy", "core.surface_host_v2_wait_events",
+		"core.surface_host_v2_acquire_frame", "core.surface_host_v2_resource_upload",
+		"core.surface_host_v2_resource_release", "core.surface_host_v2_present_damage",
+		"core.surface_host_v2_set_cursor", "core.surface_host_v2_clipboard", "core.surface_host_v2_settings",
+		"core.surface_host_v2_ime", "core.surface_host_v2_accessibility",
+		"core.surface_host_v2_metrics":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSurfaceV2AssetRuntimeBuiltin(name string) bool {
+	switch name {
+	case "core.surface_v2_asset_capabilities", "core.surface_v2_asset_sha256",
+		"core.surface_v2_asset_probe", "core.surface_v2_asset_decode":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSurfaceV2VulkanRuntimeBuiltin(name string) bool {
+	switch name {
+	case "core.surface_v2_vulkan_abi_version", "core.surface_v2_vulkan_probe", "core.surface_v2_vulkan_device_create", "core.surface_v2_vulkan_device_destroy", "core.surface_v2_vulkan_submit_empty", "core.surface_v2_vulkan_shader_probe", "core.surface_v2_vulkan_compute_probe", "core.surface_v2_vulkan_fill_bgra", "core.surface_v2_vulkan_fill_bgra_batch", "core.surface_v2_vulkan_stats":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSurfaceV2TextRuntimeBuiltin(name string) bool {
+	switch name {
+	case "core.surface_v2_text_capabilities", "core.surface_v2_register_font", "core.surface_v2_register_font_pack",
+		"core.surface_v2_release_font", "core.surface_v2_shape_utf8", "core.surface_v2_raster_glyph":
+		return true
+	default:
+		return false
+	}
 }

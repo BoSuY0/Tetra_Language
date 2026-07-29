@@ -17,80 +17,25 @@ func amber() -> surface.Color:
     return surface.Color(r: 244, g: 205, b: 92, a: 255)
 
 func panel_paint() -> block.PaintSpec:
-    let _0 = surface.Color(r: 28, g: 34, b: 42, a: 255)
-    let _1 = block.paint_layer_fill_radius(_0, 14)
-    let _2 = surface.Color(r: 72, g: 86, b: 102, a: 255)
-    let _3 = block.paint_layer_border(_2, 1, 14)
-    let _4 = surface.Color(r: 0, g: 0, b: 0, a: 88)
-    let _5 = block.paint_layer_shadow(_4, 16, 0, 6)
-    let _6 = surface.Color(r: 96, g: 174, b: 244, a: 255)
-    let _7 = block.paint_layer_outline(_6, 1, 16)
-    return block.paint_stack4(_1, _3, _5, _7)
+    return block.paint_stack4(block.paint_layer_fill_radius(surface.Color(r: 28, g: 34, b: 42, a: 255), 14), block.paint_layer_border(surface.Color(r: 72, g: 86, b: 102, a: 255), 1, 14), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 88), 16, 0, 6), block.paint_layer_outline(surface.Color(r: 96, g: 174, b: 244, a: 255), 1, 16))
 
 func metric_paint(accent_color: surface.Color) -> block.PaintSpec:
-    let _8 = surface.Color(r: 32, g: 40, b: 48, a: 255)
-    let _9 = block.paint_layer_fill_radius(_8, 12)
-    let _10 = surface.Color(r: 36, g: 46, b: 56, a: 255)
-    let _11 = surface.Color(r: 28, g: 34, b: 42, a: 255)
-    let _12 = block.paint_layer_linear_gradient(_10, _11, 12)
-    let _13 = surface.Color(r: 76, g: 92, b: 108, a: 255)
-    let _14 = block.paint_layer_border(_13, 1, 12)
-    let _15 = surface.Color(r: 0, g: 0, b: 0, a: 64)
-    let _16 = block.paint_layer_shadow(_15, 10, 0, 4)
-    let _17 = block.paint_layer_outline(accent_color, 1, 14)
-    return block.paint_stack5(_9, _12, _14, _16, _17)
+    return block.paint_stack5(block.paint_layer_fill_radius(surface.Color(r: 32, g: 40, b: 48, a: 255), 12), block.paint_layer_linear_gradient(surface.Color(r: 36, g: 46, b: 56, a: 255), surface.Color(r: 28, g: 34, b: 42, a: 255), 12), block.paint_layer_border(surface.Color(r: 76, g: 92, b: 108, a: 255), 1, 12), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 64), 10, 0, 4), block.paint_layer_outline(accent_color, 1, 14))
 
-func make_metric(
-    id_value: Int,
-    parent_value: Int,
-    x: Int,
-    y: Int,
-    w: Int,
-    h: Int,
-    label_len: Int,
-    accent_color: surface.Color,
-    hash: Int
-) -> block.Block:
+func make_metric(id_value: Int, parent_value: Int, x: Int, y: Int, w: Int, h: Int, label_len: Int, accent_color: surface.Color, hash: Int) -> block.LegacyBlock:
     let rect: surface.Rect = surface.Rect(x: x, y: y, w: w, h: h)
     let icon: block.AssetRef = block.asset_icon(id_value, 18, 18, hash)
     let image: block.ImageSpec = block.image_asset_tinted_scaled(icon, 18, 18, accent_color, 1)
-    let _18 = theme_light()
-    let _19 = block.text_family_ui()
-    let _20 = block.text_align_start()
-    let _21 = block.text_wrap_word()
-    let _22 = block.text_overflow_ellipsis()
-    let _23 = label_len
-    let text: block.TextSpec = block.text_styled(_23, _18, _19, 15, 700, 20, _20, _21, _22, 255)
-    let _24 = block.motion_ease_standard()
-    let _25 = 140
-    let _26 = 0
-    let _27 = true
-    let _28 = true
-    let _29 = true
-    let motion: block.MotionSpec = block.motion_transition(_25, _26, _24, _27, _28, _29, 0, -3, 103)
-    let _30 = block.layout_column(rect, 8)
-    let _31 = metric_paint(accent_color)
-    let _32 = block.input_clickable()
-    let _33 = block.action_primary()
-    let _34 = block.event_click(_33)
-    let _35 = block.state_interactive()
-    let _36 = block.accessibility_button(label_len)
-    let _37 = text
-    let _38 = image
-    let props: block.BlockProps = block.props(_30, _31, _37, _38, _32, _34, _35, motion, _36, icon)
+    let text: block.TextSpec = block.text_styled(label_len, theme_light(), block.text_family_ui(), 15, 700, 20, block.text_align_start(), block.text_wrap_word(), block.text_overflow_ellipsis(), 255)
+    let motion: block.MotionSpec = block.motion_transition(140, 0, block.motion_ease_standard(), true, true, true, 0, -3, 103)
+    let props: block.LegacyBlockProps = block.props(block.layout_column(rect, 8), metric_paint(accent_color), text, image, block.input_clickable(), block.event_click(block.action_primary()), block.state_interactive(), motion, block.accessibility_button(label_len), icon)
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func scene_frame_checksum() -> Int:
     let hover: block.StateSelector = block.state_selector_hover()
     let focus: block.StateSelector = block.state_selector_focused()
     let pressed: block.StateSelector = block.state_selector_pressed()
-    let _39 = block.motion_ease_standard()
-    let _40 = 140
-    let _41 = 0
-    let _42 = true
-    let _43 = true
-    let _44 = true
-    let motion: block.MotionSpec = block.motion_transition(_40, _41, _39, _42, _43, _44, 0, -3, 103)
+    let motion: block.MotionSpec = block.motion_transition(140, 0, block.motion_ease_standard(), true, true, true, 0, -3, 103)
     let paint: block.PaintSpec = metric_paint(green())
     let hover_fill: Int = block.state_resolve_int(32, 42, hover, hover)
     let focus_ring: Int = block.state_resolve_int(1, 3, focus, focus)
@@ -110,164 +55,24 @@ uses alloc, mem:
     let header_rect: surface.Rect = surface.Rect(x: 176, y: 34, w: 220, h: 30)
     let action_rect: surface.Rect = surface.Rect(x: 388, y: 34, w: 82, h: 30)
     var tree: block.BlockTree = block.tree_init(9)
-    let _45 = block.layout_dock_fill()
-    let _46 = block.layout_dock(root_rect, _45, 0)
-    let _47 = theme_dark()
-    let _48 = block.paint_layer_fill_radius(_47, 0)
-    let _49 = surface.Color(r: 96, g: 180, b: 132, a: 28)
-    let _50 = block.paint_layer_overlay(_49, 28, 0)
-    let _51 = block.paint_stack2(_48, _50)
-    let _52 = block.text_none()
-    let _53 = block.image_none()
-    let _54 = block.input_none()
-    let _55 = block.event_none()
-    let _56 = block.state_base()
-    let _57 = block.motion_none()
-    let _58 = block.accessibility_text(17)
-    let _59 = block.asset_none()
-    let root_props: block.BlockProps = block.props(_46, _51, _52, _53, _54, _55, _56, _57, _58, _59)
-    let _60 = block.layout_column(sidebar_rect, 10)
-    let _61 = panel_paint()
-    let _62 = theme_light()
-    let _63 = block.text_family_ui()
-    let _64 = block.text_align_start()
-    let _65 = block.text_wrap_word()
-    let _66 = block.text_overflow_ellipsis()
-    let _67 = block.text_styled(11, _62, _63, 14, 700, 18, _64, _65, _66, 255)
-    let _68 = block.image_none()
-    let _69 = block.input_none()
-    let _70 = block.event_none()
-    let _71 = block.state_base()
-    let _72 = block.motion_fast()
-    let _73 = block.accessibility_text(11)
-    let _74 = block.asset_font(1, 4101)
-    let built_sidebar = block.props(_60, _61, _67, _68, _69, _70, _71, _72, _73, _74)
-    let sidebar_props: block.BlockProps = built_sidebar
-    let _75 = block.layout_column(content_rect, 14)
-    let _76 = panel_paint()
-    let _77 = block.text_none()
-    let _78 = block.image_none()
-    let _79 = block.input_none()
-    let _80 = block.event_none()
-    let _81 = block.state_base()
-    let _82 = block.motion_fast()
-    let _83 = block.accessibility_text(14)
-    let _84 = block.asset_none()
-    let built_content = block.props(_75, _76, _77, _78, _79, _80, _81, _82, _83, _84)
-    let content_props: block.BlockProps = built_content
-    let _85 = block.layout_row(header_rect, 8)
-    let _86 = block.paint_empty()
-    let _87 = theme_light()
-    let _88 = block.text_family_ui()
-    let _89 = block.text_align_start()
-    let _90 = block.text_wrap_none()
-    let _91 = block.text_overflow_ellipsis()
-    let _92 = block.text_styled(18, _87, _88, 20, 800, 24, _89, _90, _91, 255)
-    let _93 = block.image_none()
-    let _94 = block.input_none()
-    let _95 = block.event_none()
-    let _96 = block.state_base()
-    let _97 = block.motion_none()
-    let _98 = block.accessibility_text(18)
-    let _99 = block.asset_none()
-    let built_header = block.props(_85, _86, _92, _93, _94, _95, _96, _97, _98, _99)
-    let header_props: block.BlockProps = built_header
+    let root_props: block.LegacyBlockProps = block.props(block.layout_dock(root_rect, block.layout_dock_fill(), 0), block.paint_stack2(block.paint_layer_fill_radius(theme_dark(), 0), block.paint_layer_overlay(surface.Color(r: 96, g: 180, b: 132, a: 28), 28, 0)), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(17), block.asset_none())
+    let sidebar_props: block.LegacyBlockProps = block.props(block.layout_column(sidebar_rect, 10), panel_paint(), block.text_styled(11, theme_light(), block.text_family_ui(), 14, 700, 18, block.text_align_start(), block.text_wrap_word(), block.text_overflow_ellipsis(), 255), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_fast(), block.accessibility_text(11), block.asset_font(1, 4101))
+    let content_props: block.LegacyBlockProps = block.props(block.layout_column(content_rect, 14), panel_paint(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_fast(), block.accessibility_text(14), block.asset_none())
+    let header_props: block.LegacyBlockProps = block.props(block.layout_row(header_rect, 8), block.paint_empty(), block.text_styled(18, theme_light(), block.text_family_ui(), 20, 800, 24, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(18), block.asset_none())
     let action_icon: block.AssetRef = block.asset_icon(8, 16, 16, 502)
-    let _100 = block.layout_row(action_rect, 6)
-    let _101 = surface.Color(r: 64, g: 112, b: 148, a: 255)
-    let _102 = block.paint_layer_fill_radius(_101, 9)
-    let _103 = surface.Color(r: 134, g: 196, b: 255, a: 255)
-    let _104 = block.paint_layer_border(_103, 1, 9)
-    let _105 = surface.Color(r: 0, g: 0, b: 0, a: 72)
-    let _106 = block.paint_layer_shadow(_105, 8, 0, 3)
-    let _107 = block.paint_stack3(_102, _104, _106)
-    let _108 = theme_light()
-    let _109 = block.text_family_ui()
-    let _110 = block.text_align_center()
-    let _111 = block.text_wrap_none()
-    let _112 = block.text_overflow_ellipsis()
-    let _113 = block.text_styled(6, _108, _109, 13, 700, 18, _110, _111, _112, 255)
-    let _114 = block.image_asset(action_icon, 16, 16)
-    let _115 = block.input_clickable()
-    let _116 = block.action_secondary()
-    let _117 = block.event_click(_116)
-    let _118 = block.state_interactive()
-    let _119 = block.motion_ease_standard()
-    let _120 = block.motion_transition(100, 0, _119, true, true, true, 0, 0, 98)
-    let _121 = block.accessibility_button(6)
-    let _122 = action_icon
-    let built_action = block.props(_100, _107, _113, _114, _115, _117, _118, _120, _121, _122)
-    let action_props: block.BlockProps = built_action
-    let _123 = block.id(1)
-    let _124 = block.id_none()
-    let _125 = block.make(_123, _124, root_props)
-    let root: Int = block.tree_add_root(tree, _125, root_rect)
-    let _126 = block.id(1)
-    let _127 = block.id(2)
-    let _128 = block.id(1)
-    let _129 = block.make(_127, _128, sidebar_props)
-    let sidebar: Int = block.tree_add_child(tree, _126, _129, sidebar_rect)
-    let _130 = block.id(1)
-    let _131 = block.id(3)
-    let _132 = block.id(1)
-    let _133 = block.make(_131, _132, content_props)
-    let content: Int = block.tree_add_child(tree, _130, _133, content_rect)
-    let _134 = block.id(3)
-    let _135 = block.id(4)
-    let _136 = block.id(3)
-    let _137 = block.make(_135, _136, header_props)
-    let header: Int = block.tree_add_child(tree, _134, _137, header_rect)
-    let _138 = block.id(3)
-    let _139 = green()
-    let _140 = make_metric(5, 3, 176, 76, 132, 82, 13, _139, 501)
-    let _141 = surface.Rect(x: 176, y: 76, w: 132, h: 82)
-    let builds: Int = block.tree_add_child(tree, _138, _140, _141)
-    let _142 = block.id(3)
-    let _143 = amber()
-    let _144 = make_metric(6, 3, 320, 76, 132, 82, 12, _143, 502)
-    let _145 = surface.Rect(x: 320, y: 76, w: 132, h: 82)
-    let latency: Int = block.tree_add_child(tree, _142, _144, _145)
-    let _146 = block.id(3)
-    let _147 = surface.Color(r: 96, g: 174, b: 244, a: 255)
-    let _148 = make_metric(7, 3, 176, 172, 276, 66, 12, _147, 503)
-    let _149 = surface.Rect(x: 176, y: 172, w: 276, h: 66)
-    let activity: Int = block.tree_add_child(tree, _146, _148, _149)
-    let _150 = block.id(3)
-    let _151 = block.id(8)
-    let _152 = block.id(3)
-    let _153 = block.make(_151, _152, action_props)
-    let action: Int = block.tree_add_child(tree, _150, _153, action_rect)
+    let action_props: block.LegacyBlockProps = block.props(block.layout_row(action_rect, 6), block.paint_stack3(block.paint_layer_fill_radius(surface.Color(r: 64, g: 112, b: 148, a: 255), 9), block.paint_layer_border(surface.Color(r: 134, g: 196, b: 255, a: 255), 1, 9), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 72), 8, 0, 3)), block.text_styled(6, theme_light(), block.text_family_ui(), 13, 700, 18, block.text_align_center(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255), block.image_asset(action_icon, 16, 16), block.input_clickable(), block.event_click(block.action_secondary()), block.state_interactive(), block.motion_transition(100, 0, block.motion_ease_standard(), true, true, true, 0, 0, 98), block.accessibility_button(6), action_icon)
+    let root: Int = block.tree_add_root(tree, block.make(block.id(1), block.id_none(), root_props), root_rect)
+    let sidebar: Int = block.tree_add_child(tree, block.id(1), block.make(block.id(2), block.id(1), sidebar_props), sidebar_rect)
+    let content: Int = block.tree_add_child(tree, block.id(1), block.make(block.id(3), block.id(1), content_props), content_rect)
+    let header: Int = block.tree_add_child(tree, block.id(3), block.make(block.id(4), block.id(3), header_props), header_rect)
+    let builds: Int = block.tree_add_child(tree, block.id(3), make_metric(5, 3, 176, 76, 132, 82, 13, green(), 501), surface.Rect(x: 176, y: 76, w: 132, h: 82))
+    let latency: Int = block.tree_add_child(tree, block.id(3), make_metric(6, 3, 320, 76, 132, 82, 12, amber(), 502), surface.Rect(x: 320, y: 76, w: 132, h: 82))
+    let activity: Int = block.tree_add_child(tree, block.id(3), make_metric(7, 3, 176, 172, 276, 66, 12, surface.Color(r: 96, g: 174, b: 244, a: 255), 503), surface.Rect(x: 176, y: 172, w: 276, h: 66))
+    let action: Int = block.tree_add_child(tree, block.id(3), block.make(block.id(8), block.id(3), action_props), action_rect)
     let valid: Int = block.tree_validate(tree)
     let focus0: Int = block.id_value(block.focus_order_at(tree, 0))
     let focus3: Int = block.id_value(block.focus_order_at(tree, 3))
     let next_focus: Int = block.id_value(block.focus_next(tree, block.id(5)))
-    var _154 = root == 1
-    if _154:
-        _154 = sidebar == 2
-    if _154:
-        _154 = content == 3
-    if _154:
-        _154 = header == 4
-    if _154:
-        _154 = builds == 5
-    if _154:
-        _154 = latency == 6
-    if _154:
-        _154 = activity == 7
-    if _154:
-        _154 = action == 8
-    if _154:
-        _154 = valid == block.tree_error_ok()
-    if _154:
-        _154 = focus0 == 5
-    if _154:
-        _154 = focus3 == 8
-    if _154:
-        _154 = next_focus == 6
-    if _154:
-        _154 = block.paint_validate_visual_grammar(metric_paint(green())) == block.paint_error_ok()
-    if _154:
-        _154 = scene_checksum() > 0
-    if _154:
+    if root == 1 && sidebar == 2 && content == 3 && header == 4 && builds == 5 && latency == 6 && activity == 7 && action == 8 && valid == block.tree_error_ok() && focus0 == 5 && focus3 == 8 && next_focus == 6 && block.paint_validate_visual_grammar(metric_paint(green())) == block.paint_error_ok() && scene_checksum() > 0:
         return 0
     return 1

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'none'">
+    <title>Tetra Studio</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main class="studio" aria-label="Tetra Studio">
+      <header class="titlebar"><span>TETRA</span><span class="slash">/</span><span>STUDIO</span></header>
+      <nav class="activity" aria-label="Activity">
+        <button type="button" aria-label="Files">FS</button>
+        <button type="button" aria-label="Projects">PR</button>
+        <button type="button" aria-label="Settings">ST</button>
+      </nav>
+      <aside class="project" aria-label="PROJECT">
+        <div class="section-title">PROJECT</div>
+        <div class="tree"><span>v tetra-surface</span><span class="child">&gt; main.tetra</span><span class="leaf">design</span><span class="leaf">tests</span></div>
+      </aside>
+      <div class="command-row">
+        <button id="command" type="button" aria-controls="palette" aria-expanded="false" data-tetra-target="command-palette"><span>Command palette</span><span>Ctrl+P</span></button>
+      </div>
+      <div class="tab" role="tab" aria-selected="true">main.tetra</div>
+      <section class="editor" aria-label="Editor" tabindex="0" data-tetra-target="editor"><div class="editor-text">Привіт, Surface 👋</div></section>
+      <section class="diagnostics" aria-label="Diagnostics">
+        <div class="diagnostic-tabs"><span>PROBLEMS&nbsp; 0</span><span>OUTPUT</span><span>TERMINAL</span></div>
+        <div class="diagnostic-empty">No problems detected</div>
+      </section>
+      <div class="toast" role="status"><span>OK</span><span>Build succeeded</span></div>
+      <footer class="statusbar">Ready</footer>
+      <section id="palette" class="palette" aria-label="Command palette" hidden>
+        <div class="palette-title">Command palette</div>
+        <div class="palette-item">Open file</div>
+        <div class="palette-item">Build project</div>
+      </section>
+    </main>
+    <script src="renderer.js"></script>
+  </body>
+</html>

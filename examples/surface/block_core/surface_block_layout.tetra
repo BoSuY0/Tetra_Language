@@ -49,187 +49,36 @@ func main() -> Int:
     let fit_rect: surface.Rect = surface.Rect(x: 32, y: 152, w: 0, h: 0)
     let aspect_rect: surface.Rect = surface.Rect(x: 164, y: 152, w: 96, h: 64)
     let fg: surface.Color = surface.Color(r: 238, g: 242, b: 247, a: 255)
-    let _0 = block.layout_mode_column()
-    let _1 = block.layout_size_fixed()
-    let _2 = block.layout_size_fixed()
-    let _3 = block.layout_align_stretch()
-    let _4 = block.layout_justify_start()
-    let _5 = block.layout_overflow_clip()
-    let _6 = root_rect
-    let _7 = 320
-    let _8 = 200
-    let _9 = 480
-    let _10 = 260
-    let _11 = 12
-    let _12 = 8
-    let _13 = 0
-    let r = block.layout_constrained(_0, _6, _1, _2, _7, _8, _9, _10, _11, _12, _3, _4, _5, _13)
-    let root_layout: block.LayoutSpec = r
-    let _14 = block.layout_mode_row()
-    let _15 = block.layout_size_fill()
-    let _16 = block.layout_size_fixed()
-    let _17 = block.layout_align_center()
-    let _18 = block.layout_justify_space_between()
-    let _19 = block.layout_overflow_visible()
-    let _20 = row_rect
-    let _21 = 160
-    let _22 = 40
-    let _23 = 296
-    let _24 = 64
-    let _25 = 6
-    let _26 = 6
-    let _27 = 1
-    let a = _14
-    let b = _20
-    let c = _15
-    let s = block.layout_constrained(a, b, c, _16, _21, _22, _23, _24, _25, _26, _17, _18, _19, _27)
-    let row_layout: block.LayoutSpec = s
+    let root_layout: block.LayoutSpec = block.layout_constrained(block.layout_mode_column(), root_rect, block.layout_size_fixed(), block.layout_size_fixed(), 320, 200, 480, 260, 12, 8, block.layout_align_stretch(), block.layout_justify_start(), block.layout_overflow_clip(), 0)
+    let row_layout: block.LayoutSpec = block.layout_constrained(block.layout_mode_row(), row_rect, block.layout_size_fill(), block.layout_size_fixed(), 160, 40, 296, 64, 6, 6, block.layout_align_center(), block.layout_justify_space_between(), block.layout_overflow_visible(), 1)
     let grid_layout: block.LayoutSpec = block.layout_grid(grid_rect, 2, 2, 6)
     let dock_layout: block.LayoutSpec = block.layout_dock(dock_rect, block.layout_dock_top(), 32)
     let overlay_layout: block.LayoutSpec = block.layout_overlay(overlay_rect, 4)
     let scroll_layout: block.LayoutSpec = block.layout_scroll(scroll_rect, 72, 160, 32)
-    let _28 = block.text_family_ui()
-    let _29 = block.text_align_start()
-    let _30 = block.text_wrap_none()
-    let _31 = block.text_overflow_clip()
-    let title_spec: block.TextSpec = block.text_styled(16, fg, _28, 16, 600, 20, _29, _30, _31, 255)
+    let title_spec: block.TextSpec = block.text_styled(16, fg, block.text_family_ui(), 16, 600, 20, block.text_align_start(), block.text_wrap_none(), block.text_overflow_clip(), 255)
     let measured: surface.Size = block.text_measure(title_spec, 160)
-    let _32 = block.layout_mode_absolute()
-    let _33 = block.layout_size_fit()
-    let _34 = block.layout_size_fit()
-    let _35 = block.layout_align_start()
-    let _36 = block.layout_justify_start()
-    let _37 = block.layout_overflow_clip()
-    let _38 = fit_rect
-    let _39 = 32
-    let _40 = 18
-    let _41 = 160
-    let _42 = 40
-    let _43 = 4
-    let _44 = 0
-    let _45 = 2
-    let d = _32
-    let e = _38
-    let f = _33
-    let t = block.layout_constrained(d, e, f, _34, _39, _40, _41, _42, _43, _44, _35, _36, _37, _45)
-    let fit_layout: block.LayoutSpec = t
+    let fit_layout: block.LayoutSpec = block.layout_constrained(block.layout_mode_absolute(), fit_rect, block.layout_size_fit(), block.layout_size_fit(), 32, 18, 160, 40, 4, 0, block.layout_align_start(), block.layout_justify_start(), block.layout_overflow_clip(), 2)
     let aspect_layout: block.LayoutSpec = block.layout_aspect_fit(aspect_rect, 16, 9)
-    let _46 = surface.Rect(x: 12, y: 12, w: 296, h: 176)
-    let stack_layout: block.LayoutSpec = block.layout_stack(_46, 8)
-    let _47 = root_layout
-    let row_resolved: surface.Rect = block.layout_resolve_child(_47, row_layout, 0, 2, measured)
-    let _48 = root_layout
-    let grid_cell: surface.Rect = block.layout_resolve_child(_48, grid_layout, 1, 4, measured)
+    let stack_layout: block.LayoutSpec = block.layout_stack(surface.Rect(x: 12, y: 12, w: 296, h: 176), 8)
+    let row_resolved: surface.Rect = block.layout_resolve_child(root_layout, row_layout, 0, 2, measured)
+    let grid_cell: surface.Rect = block.layout_resolve_child(root_layout, grid_layout, 1, 4, measured)
     let docked: surface.Rect = block.layout_resolve_child(root_layout, dock_layout, 0, 1, measured)
-    let _49 = root_layout
-    let overlayed: surface.Rect = block.layout_resolve_child(_49, overlay_layout, 0, 1, measured)
-    let _50 = root_layout
-    let scrolled: surface.Rect = block.layout_resolve_child(_50, scroll_layout, 0, 1, measured)
-    let _51 = root_layout
-    let fit_resolved: surface.Rect = block.layout_resolve_child(_51, fit_layout, 0, 1, measured)
+    let overlayed: surface.Rect = block.layout_resolve_child(root_layout, overlay_layout, 0, 1, measured)
+    let scrolled: surface.Rect = block.layout_resolve_child(root_layout, scroll_layout, 0, 1, measured)
+    let fit_resolved: surface.Rect = block.layout_resolve_child(root_layout, fit_layout, 0, 1, measured)
     let resized_root: block.LayoutSpec = block.layout_resize(root_layout, 480, 260)
-    let _52 = resized_root
-    let resized_row: surface.Rect = block.layout_resolve_child(_52, row_layout, 0, 2, measured)
-    let _75 = 1
-    let built_app = BlockLayoutApp(width: resized_root.w, height: resized_root.h, quality: _75)
-    let app: BlockLayoutApp = built_app
-    let _76 = block.layout_rect(root_layout)
-    let column_block: ColumnBlock = ColumnBlock(id: 1, rect: _76, layout: root_layout)
+    let resized_row: surface.Rect = block.layout_resolve_child(resized_root, row_layout, 0, 2, measured)
+    let app: BlockLayoutApp = BlockLayoutApp(width: resized_root.w, height: resized_root.h, quality: 1)
+    let column_block: ColumnBlock = ColumnBlock(id: 1, rect: block.layout_rect(root_layout), layout: root_layout)
     let row_block: RowBlock = RowBlock(id: 3, rect: row_resolved, layout: row_layout)
     let grid_block: GridBlock = GridBlock(id: 4, rect: grid_cell, layout: grid_layout)
     let dock_block: DockBlock = DockBlock(id: 5, rect: docked, layout: dock_layout)
     let overlay_block: OverlayBlock = OverlayBlock(id: 6, rect: overlayed, layout: overlay_layout)
     let scroll_block: ScrollBlock = ScrollBlock(id: 7, rect: scrolled, layout: scroll_layout)
-    let _53 = block.paint_empty()
-    let _54 = block.text_none()
-    let _55 = block.image_none()
-    let _56 = block.input_none()
-    let _57 = block.event_none()
-    let _58 = block.state_base()
-    let _59 = block.motion_none()
-    let _60 = block.accessibility_none()
-    let _61 = block.asset_none()
-    let _62 = root_layout
-    let root_props: block.BlockProps = block.props(_62, _53, _54, _55, _56, _57, _58, _59, _60, _61)
-    let _63 = block.paint_empty()
-    let _64 = block.image_none()
-    let _65 = block.input_clickable()
-    let _66 = block.action_primary()
-    let _67 = block.event_click(_66)
-    let _68 = block.state_interactive()
-    let _69 = block.motion_fast()
-    let _70 = block.accessibility_button(16)
-    let _71 = block.asset_none()
-    let _72 = row_layout
-    let _73 = title_spec
-    let row_props: block.BlockProps = block.props(_72, _63, _73, _64, _65, _67, _68, _69, _70, _71)
-    let root: block.Block = block.make(block.id(1), block.id_none(), root_props)
-    let row: block.Block = block.make(block.id(row_block.id), block.id(1), row_props)
-    var _74 = app.width == 480
-    if _74:
-        _74 = app.height == 260
-    if _74:
-        _74 = app.quality == 1
-    if _74:
-        _74 = block.id_value(root.id) == column_block.id
-    if _74:
-        _74 = block.id_value(row.parent_id) == 1
-    if _74:
-        _74 = root.props.layout_mode == block.layout_mode_column()
-    if _74:
-        _74 = row.props.layout_mode == block.layout_mode_row()
-    if _74:
-        _74 = block.layout_validate_constraints(root_layout) == block.layout_error_ok()
-    if _74:
-        _74 = block.layout_validate_constraints(row_layout) == block.layout_error_ok()
-    if _74:
-        _74 = block.layout_padding(root_layout) == 12
-    if _74:
-        _74 = block.layout_gap(root_layout) == 8
-    if _74:
-        _74 = block.layout_width_policy(row_layout) == block.layout_size_fill()
-    if _74:
-        _74 = block.layout_height_policy(fit_layout) == block.layout_size_fit()
-    if _74:
-        _74 = block.layout_align_value(root_layout) == block.layout_align_stretch()
-    if _74:
-        _74 = block.layout_justify_value(row_layout) == block.layout_justify_space_between()
-    if _74:
-        _74 = block.layout_overflow_value(scroll_layout) == block.layout_overflow_scroll()
-    if _74:
-        _74 = block.layout_z_index(overlay_block.layout) == 4
-    if _74:
-        _74 = row_block.rect.w > 0
-    if _74:
-        _74 = row_block.rect.h == 48
-    if _74:
-        _74 = grid_block.rect.w == 63
-    if _74:
-        _74 = grid_block.rect.h == 33
-    if _74:
-        _74 = dock_block.rect.h == 32
-    if _74:
-        _74 = overlay_block.rect.x == 220
-    if _74:
-        _74 = overlay_block.rect.y == 20
-    if _74:
-        _74 = scroll_block.rect.w == 72
-    if _74:
-        _74 = block.layout_scroll_offset_y(scroll_layout) == 32
-    if _74:
-        _74 = block.layout_scroll_max_offset(scroll_layout) == 80
-    if _74:
-        _74 = fit_resolved.w >= measured.w
-    if _74:
-        _74 = fit_resolved.h >= measured.h
-    if _74:
-        _74 = aspect_layout.w == 96
-    if _74:
-        _74 = aspect_layout.h == 54
-    if _74:
-        _74 = stack_layout.mode == block.layout_mode_stack()
-    if _74:
-        _74 = resized_row.w > row_block.rect.w
-    if _74:
+    let root_props: block.LegacyBlockProps = block.props(root_layout, block.paint_empty(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_none(), block.asset_none())
+    let row_props: block.LegacyBlockProps = block.props(row_layout, block.paint_empty(), title_spec, block.image_none(), block.input_clickable(), block.event_click(block.action_primary()), block.state_interactive(), block.motion_fast(), block.accessibility_button(16), block.asset_none())
+    let root: block.LegacyBlock = block.make(block.id(1), block.id_none(), root_props)
+    let row: block.LegacyBlock = block.make(block.id(row_block.id), block.id(1), row_props)
+    if app.width == 480 && app.height == 260 && app.quality == 1 && block.id_value(root.id) == column_block.id && block.id_value(row.parent_id) == 1 && root.props.layout_mode == block.layout_mode_column() && row.props.layout_mode == block.layout_mode_row() && block.layout_validate_constraints(root_layout) == block.layout_error_ok() && block.layout_validate_constraints(row_layout) == block.layout_error_ok() && block.layout_padding(root_layout) == 12 && block.layout_gap(root_layout) == 8 && block.layout_width_policy(row_layout) == block.layout_size_fill() && block.layout_height_policy(fit_layout) == block.layout_size_fit() && block.layout_align_value(root_layout) == block.layout_align_stretch() && block.layout_justify_value(row_layout) == block.layout_justify_space_between() && block.layout_overflow_value(scroll_layout) == block.layout_overflow_scroll() && block.layout_z_index(overlay_block.layout) == 4 && row_block.rect.w > 0 && row_block.rect.h == 48 && grid_block.rect.w == 63 && grid_block.rect.h == 33 && dock_block.rect.h == 32 && overlay_block.rect.x == 220 && overlay_block.rect.y == 20 && scroll_block.rect.w == 72 && block.layout_scroll_offset_y(scroll_layout) == 32 && block.layout_scroll_max_offset(scroll_layout) == 80 && fit_resolved.w >= measured.w && fit_resolved.h >= measured.h && aspect_layout.w == 96 && aspect_layout.h == 54 && stack_layout.mode == block.layout_mode_stack() && resized_row.w > row_block.rect.w:
         return 1
     return 0

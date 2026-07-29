@@ -1,0 +1,244 @@
+// Allocation-free 64x64 damage-tile planning over keyed layout diffs.
+// Effects: mem
+module lib.core.surface_frame
+
+import lib.core.scene as scene
+
+struct FramePlan:
+    tiles: []i32
+    generation: Int
+    active_bank: Int
+    count: Int
+    width: Int
+    height: Int
+    tile_size: Int
+
+func init(tiles: []i32) -> FramePlan:
+    return FramePlan(tiles: tiles, generation: 0, active_bank: 0, count: 0, width: 0, height: 0, tile_size: 64)
+
+func bank_capacity(plan: borrow FramePlan) -> Int:
+    return plan.tiles.len / 2
+
+func bank_base(bank: Int, capacity: Int) -> Int:
+    return bank * capacity
+
+func draft_bank(plan: borrow FramePlan) -> Int:
+    if plan.active_bank == 0:
+        return 1
+    return 0
+
+func draft_base(plan: borrow FramePlan) -> Int:
+    return bank_base(draft_bank(plan), bank_capacity(plan))
+
+func active_base(plan: borrow FramePlan) -> Int:
+    return bank_base(plan.active_bank, bank_capacity(plan))
+
+func begin(plan: inout FramePlan, generation: Int, width: Int, height: Int, tile_size: Int) -> Int:
+    if generation <= 0 || width <= 0 || height <= 0 || tile_size <= 0 || bank_capacity(plan) < 2:
+        return scene.error_invalid()
+    let base: Int = draft_base(plan)
+    plan.tiles[base] = 0
+    plan.tiles[base + 1] = scene.error_ok()
+    return scene.error_ok()
+
+func draft_fail(plan: inout FramePlan, code: Int) -> Int:
+    let base: Int = draft_base(plan)
+    if plan.tiles[base + 1] == scene.error_ok():
+        plan.tiles[base + 1] = code
+    return code
+
+func draft_has_tile(plan: borrow FramePlan, tile_x: Int, tile_y: Int) -> Bool:
+    let base: Int = draft_base(plan)
+    let count: Int = plan.tiles[base]
+    var index: Int = 0
+    while index < count:
+        if plan.tiles[base + 2 + index * 2] == tile_x && plan.tiles[base + 3 + index * 2] == tile_y:
+            return true
+        index = index + 1
+    return false
+
+func mark_tile(plan: inout FramePlan, tile_x: Int, tile_y: Int) -> Int:
+    let base: Int = draft_base(plan)
+    if plan.tiles[base + 1] != scene.error_ok():
+        return plan.tiles[base + 1]
+    if tile_x < 0 || tile_y < 0:
+        return draft_fail(plan, scene.error_invalid())
+    if draft_has_tile(plan, tile_x, tile_y):
+        return scene.error_ok()
+    let count: Int = plan.tiles[base]
+    let start: Int = 2 + count * 2
+    if start < 2 || start + 1 >= bank_capacity(plan):
+        return draft_fail(plan, scene.error_capacity())
+    plan.tiles[base + start] = tile_x
+    plan.tiles[base + start + 1] = tile_y
+    plan.tiles[base] = count + 1
+    return scene.error_ok()
+
+func fixed_floor(value: Int) -> Int:
+    var result: Int = value / 64
+    if value < 0 && value % 64 != 0:
+        result = result - 1
+    return result
+
+func fixed_ceil(value: Int) -> Int:
+    var result: Int = value / 64
+    if value > 0 && value % 64 != 0:
+        result = result + 1
+    return result
+
+func mark_rect(plan: inout FramePlan, x: Int, y: Int, width: Int, height: Int, viewport_width: Int, viewport_height: Int, tile_size: Int) -> Int:
+    if width < 0 || height < 0 || viewport_width <= 0 || viewport_height <= 0 || tile_size <= 0:
+        return draft_fail(plan, scene.error_invalid())
+    let right_fixed: scene.Fixed26_6 = scene.fixed_26_6_add(x, width)
+    let bottom_fixed: scene.Fixed26_6 = scene.fixed_26_6_add(y, height)
+    if right_fixed.error != scene.error_ok() || bottom_fixed.error != scene.error_ok():
+        return draft_fail(plan, scene.error_invalid())
+    var left: Int = fixed_floor(x)
+    var top: Int = fixed_floor(y)
+    var right: Int = fixed_ceil(right_fixed.value)
+    var bottom: Int = fixed_ceil(bottom_fixed.value)
+    if left < 0:
+        left = 0
+    if top < 0:
+        top = 0
+    if right > viewport_width:
+        right = viewport_width
+    if bottom > viewport_height:
+        bottom = viewport_height
+    if right <= left || bottom <= top:
+        return scene.error_ok()
+    let first_x: Int = left / tile_size
+    let first_y: Int = top / tile_size
+    let last_x: Int = (right - 1) / tile_size
+    let last_y: Int = (bottom - 1) / tile_size
+    var tile_y: Int = first_y
+    while tile_y <= last_y:
+        var tile_x: Int = first_x
+        while tile_x <= last_x:
+            if mark_tile(plan, tile_x, tile_y) != scene.error_ok():
+                return plan.tiles[draft_base(plan) + 1]
+            tile_x = tile_x + 1
+        tile_y = tile_y + 1
+    return scene.error_ok()
+
+func mark_layout_box(plan: inout FramePlan, value: scene.LayoutBox, viewport_width: Int, viewport_height: Int, tile_size: Int) -> Int:
+    return mark_rect(plan, value.x, value.y, value.width, value.height, viewport_width, viewport_height, tile_size)
+
+func display_command_paints_pixels(opcode: Int) -> Bool:
+    return opcode == scene.display_op_fill_rect() || opcode == scene.display_op_fill_rrect() ||
+        opcode == scene.display_op_fill_path() || opcode == scene.display_op_stroke_rect() ||
+        opcode == scene.display_op_stroke_rrect() || opcode == scene.display_op_stroke_path() ||
+        opcode == scene.display_op_gradient_rrect() || opcode == scene.display_op_border_rrect() ||
+        opcode == scene.display_op_shadow_rrect() || opcode == scene.display_op_glyph_run() ||
+        opcode == scene.display_op_image() || opcode == scene.display_op_icon()
+
+func display_command_affected_by_diff(opcode: Int, mask: Int) -> Bool:
+    if !display_command_paints_pixels(opcode):
+        return false
+    if mask == scene.diff_mask_text() || mask == scene.diff_mask_text() + scene.diff_mask_event() || mask == scene.diff_mask_text() + scene.diff_mask_accessibility() || mask == scene.diff_mask_text() + scene.diff_mask_event() + scene.diff_mask_accessibility():
+        return opcode == scene.display_op_glyph_run()
+    if mask == scene.diff_mask_event() || mask == scene.diff_mask_accessibility() || mask == scene.diff_mask_event() + scene.diff_mask_accessibility():
+        return false
+    return true
+
+func mark_display_span_for_diff(plan: inout FramePlan, list: borrow scene.DisplayList, span_index: Int, mask: Int, viewport_width: Int, viewport_height: Int, tile_size: Int) -> Int:
+    if span_index < 0:
+        return scene.error_ok()
+    let command_start: Int = scene.display_list_span_field_at(list, span_index, 2)
+    let command_count: Int = scene.display_list_span_field_at(list, span_index, 3)
+    if command_start < 0 || command_count <= 0 || command_start > scene.display_list_command_count(list) - command_count:
+        return draft_fail(plan, scene.error_invalid())
+    var index: Int = command_start
+    while index < command_start + command_count:
+        let opcode: Int = scene.display_list_command_opcode(list, index)
+        if display_command_affected_by_diff(opcode, mask):
+            let width: Int = scene.display_list_command_visual_width(list, index)
+            let height: Int = scene.display_list_command_visual_height(list, index)
+            if width < 0 || height < 0:
+                return draft_fail(plan, scene.error_invalid())
+            if width > 0 && height > 0:
+                if mark_rect(plan, scene.display_list_command_visual_x(list, index), scene.display_list_command_visual_y(list, index), width, height, viewport_width, viewport_height, tile_size) != scene.error_ok():
+                    return plan.tiles[draft_base(plan) + 1]
+        index = index + 1
+    return scene.error_ok()
+
+func mark_display_span(plan: inout FramePlan, list: borrow scene.DisplayList, span_index: Int, viewport_width: Int, viewport_height: Int, tile_size: Int) -> Int:
+    if span_index < 0:
+        return scene.error_ok()
+    let command_start: Int = scene.display_list_span_field_at(list, span_index, 2)
+    let command_count: Int = scene.display_list_span_field_at(list, span_index, 3)
+    if command_start < 0 || command_count <= 0 || command_start > scene.display_list_command_count(list) - command_count:
+        return draft_fail(plan, scene.error_invalid())
+    var index: Int = command_start
+    while index < command_start + command_count:
+        if display_command_paints_pixels(scene.display_list_command_opcode(list, index)):
+            let width: Int = scene.display_list_command_visual_width(list, index)
+            let height: Int = scene.display_list_command_visual_height(list, index)
+            if width < 0 || height < 0:
+                return draft_fail(plan, scene.error_invalid())
+            if width > 0 && height > 0:
+                if mark_rect(plan, scene.display_list_command_visual_x(list, index), scene.display_list_command_visual_y(list, index), width, height, viewport_width, viewport_height, tile_size) != scene.error_ok():
+                    return plan.tiles[draft_base(plan) + 1]
+        index = index + 1
+    return scene.error_ok()
+
+func build_from_display_diff(plan: inout FramePlan, generation: Int, viewport_width: Int, viewport_height: Int, tile_size: Int, old_list: borrow scene.DisplayList, new_list: borrow scene.DisplayList, entries: borrow []i32) -> Int:
+    if begin(plan, generation, viewport_width, viewport_height, tile_size) != scene.error_ok():
+        return scene.error_invalid()
+    if scene.display_list_generation(old_list) <= 0 || scene.display_list_generation(new_list) <= 0:
+        return draft_fail(plan, scene.error_state())
+    let count: Int = scene.diff_entry_count(entries)
+    if count < 0 || count > (entries.len - 1) / scene.diff_entry_stride():
+        return draft_fail(plan, scene.error_invalid())
+    var index: Int = 0
+    while index < count:
+        let mask: Int = scene.diff_entry_mask_at(entries, index)
+        if mask != scene.diff_unchanged():
+            let node_key: scene.Key = scene.key(scene.diff_entry_key_hi_at(entries, index), scene.diff_entry_key_lo_at(entries, index))
+            if scene.key_is_none(node_key):
+                return draft_fail(plan, scene.error_invalid())
+            if mark_display_span_for_diff(plan, old_list, scene.display_list_span_find(old_list, node_key), mask, viewport_width, viewport_height, tile_size) != scene.error_ok():
+                return plan.tiles[draft_base(plan) + 1]
+            if mark_display_span_for_diff(plan, new_list, scene.display_list_span_find(new_list, node_key), mask, viewport_width, viewport_height, tile_size) != scene.error_ok():
+                return plan.tiles[draft_base(plan) + 1]
+        index = index + 1
+    return scene.error_ok()
+
+func commit(plan: inout FramePlan, generation: Int, width: Int, height: Int, tile_size: Int) -> Int:
+    let base: Int = draft_base(plan)
+    let failed: Int = plan.tiles[base + 1]
+    if failed != scene.error_ok():
+        return failed
+    plan.active_bank = draft_bank(plan)
+    plan.generation = generation
+    plan.count = plan.tiles[bank_base(plan.active_bank, bank_capacity(plan))]
+    plan.width = width
+    plan.height = height
+    plan.tile_size = tile_size
+    return scene.error_ok()
+
+func tile_count(plan: borrow FramePlan) -> Int:
+    return plan.count
+
+func tile_x(plan: borrow FramePlan, index: Int) -> Int:
+    if index < 0 || index >= plan.count:
+        return -1
+    return plan.tiles[active_base(plan) + 2 + index * 2]
+
+func tile_y(plan: borrow FramePlan, index: Int) -> Int:
+    if index < 0 || index >= plan.count:
+        return -1
+    return plan.tiles[active_base(plan) + 3 + index * 2]
+
+func has_tile(plan: borrow FramePlan, value_x: Int, value_y: Int) -> Bool:
+    if value_x < 0 || value_y < 0:
+        return false
+    var index: Int = 0
+    while index < plan.count:
+        if tile_x(plan, index) == value_x && tile_y(plan, index) == value_y:
+            return true
+        index = index + 1
+    return false
+
+func has_damage(plan: borrow FramePlan) -> Bool:
+    return plan.count > 0

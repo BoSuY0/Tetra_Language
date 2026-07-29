@@ -54,6 +54,11 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 			}
 			assignmentWalked = true
 		}
+		if field, ok := s.Target.(*frontend.FieldAccessExpr); ok {
+			targetPath := exprPath(field)
+			b.walkExpr(s.Value, targetPath)
+			assignmentWalked = true
+		}
 		if !assignmentWalked {
 			b.walkExpr(s.Value, "")
 		}
@@ -89,6 +94,9 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 				b.rememberAliasMetadata(id.Name, s.Value)
 				b.invalidateActiveProofForLocal(id.Name)
 			}
+		}
+		if field, ok := s.Target.(*frontend.FieldAccessExpr); ok {
+			b.recordFieldAssignment(field, s.Value, s.At)
 		}
 	case *frontend.ReturnStmt:
 		b.walkExpr(s.Value, "$return")
@@ -654,6 +662,9 @@ func (b *builder) ensureCallResultValue(
 	if targetName == "$return" {
 		typeName = b.fn.ReturnType
 	}
+	if typeName == "" {
+		typeName = b.typeNameForValuePath(targetName)
+	}
 	if local, ok := b.fn.Locals[targetName]; ok && typeName == "" {
 		typeName = local.TypeName
 	}
@@ -686,6 +697,31 @@ func (b *builder) ensureCallResultValue(
 		Escape: EscapeNoEscape,
 	})
 	return id
+}
+
+func (b *builder) typeNameForValuePath(path string) string {
+	parts := strings.Split(path, ".")
+	if len(parts) == 0 || parts[0] == "" {
+		return ""
+	}
+	typeName := ""
+	if local, ok := b.fn.Locals[parts[0]]; ok {
+		typeName = local.TypeName
+	} else if global, ok := b.globals[parts[0]]; ok {
+		typeName = global.TypeName
+	}
+	for _, fieldName := range parts[1:] {
+		info, ok := b.types[typeName]
+		if !ok || info == nil {
+			return ""
+		}
+		field, ok := info.FieldMap[fieldName]
+		if !ok {
+			return ""
+		}
+		typeName = field.TypeName
+	}
+	return typeName
 }
 
 func (b *builder) recordLocalAssignment(
@@ -862,6 +898,39 @@ func (b *builder) recordGlobalStore(
 		Note:    "global store",
 	}
 	b.addOperation(op)
+}
+
+func (b *builder) recordFieldAssignment(
+	target *frontend.FieldAccessExpr,
+	expr frontend.Expr,
+	pos frontend.Position,
+) {
+	targetPath := exprPath(target)
+	if targetPath == "" {
+		return
+	}
+	input := exprPath(expr)
+	inputs := []string{targetPath}
+	if input != "" && input != targetPath {
+		inputs = append([]string{input}, inputs...)
+	}
+	kind := OpAggregate
+	note := "aggregate field assignment"
+	root := targetPath
+	if dot := strings.IndexByte(root, '.'); dot >= 0 {
+		root = root[:dot]
+	}
+	if b.isGlobalName(root) {
+		kind = OpGlobalStore
+		note = "global field store"
+	}
+	b.addOperation(Operation{
+		Kind:    kind,
+		Source:  sourceString(pos),
+		Inputs:  inputs,
+		Outputs: []string{targetPath},
+		Note:    note,
+	})
 }
 
 func (b *builder) isGlobalName(name string) bool {

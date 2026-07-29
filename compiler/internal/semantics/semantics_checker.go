@@ -53,6 +53,12 @@ func Check(prog *frontend.Program) (*CheckedProgram, error) {
 type CheckOptions struct {
 	RequireMain              bool
 	EnableILP32NativeScalars bool
+	// CachedFunctions are accepted only from a caller that has verified the
+	// exact function AST and every public dependency contract unchanged. They
+	// skip body analysis while declarations, whole-world topology and final app
+	// conventions are still checked from the current source world.
+	CachedFunctions map[string]CheckedFunc
+	CachedFuncSigs  map[string]FuncSig
 }
 
 func CheckWorld(world *module.World) (*CheckedProgram, error) {
@@ -1390,6 +1396,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if len(checked.FuncSigs) == 0 {
 		return nil, fmt.Errorf("no functions found")
 	}
+	for name, cached := range opt.CachedFuncSigs {
+		if _, ok := opt.CachedFunctions[name]; ok {
+			checked.FuncSigs[name] = cached
+		}
+	}
 
 	analysisFiles := worldFilesImportsFirst(world)
 	interproceduralPlan, interproceduralFuncs, err := buildSemanticInterproceduralPlan(
@@ -1398,6 +1409,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		checked.FuncSigs,
 		types,
 		checked.GlobalsByModule,
+		opt.CachedFunctions,
 	)
 	if err != nil {
 		return nil, err
@@ -2039,6 +2051,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				checked.MainIndex = len(checked.Funcs)
 				checked.MainName = fullName
 			}
+			if cached, ok := opt.CachedFunctions[fullName]; ok {
+				checked.Funcs = append(checked.Funcs, cached)
+				continue
+			}
 			locals := make(map[string]LocalInfo)
 			scopeInfo := newScopeInfo()
 			slotIndex := 0
@@ -2175,6 +2191,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				TouchesMutableGlobals: sig.TouchesMutableGlobals,
 			})
 		}
+	}
+
+	if err := validateStaticSurfaceAppConvention(&checked, world.EntryModule); err != nil {
+		return nil, err
 	}
 
 	if checked.MainIndex == -1 {
@@ -6139,6 +6159,7 @@ func buildSemanticInterproceduralPlan(
 	funcs map[string]FuncSig,
 	types map[string]*TypeInfo,
 	globalsByModule map[string]map[string]GlobalInfo,
+	cachedFunctions map[string]CheckedFunc,
 ) (semanticsflow.InterproceduralResult, map[string]semanticInterproceduralFunction, error) {
 	contexts := make(map[string]semanticInterproceduralFunction)
 	nodes := make([]semanticsflow.InterproceduralNode, 0, len(funcs))
@@ -6158,6 +6179,9 @@ func buildSemanticInterproceduralPlan(
 		globals := globalsByModule[moduleName]
 		for _, fn := range file.Funcs {
 			fullName := checkedFuncFullName(moduleName, fn)
+			if _, cached := cachedFunctions[fullName]; cached {
+				continue
+			}
 			sig, ok := funcs[fullName]
 			if !ok {
 				continue
@@ -12088,6 +12112,9 @@ func bindBorrowedPtrAliasFromExpr(
 	name string,
 	typeName string,
 	expr frontend.Expr,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
 	types map[string]*TypeInfo,
 	module string,
 	imports map[string]string,
@@ -12124,6 +12151,9 @@ func bindBorrowedPtrAliasFromExpr(
 			resourceElementPath(name),
 			info.ElemType,
 			expr,
+			locals,
+			globals,
+			funcs,
 			types,
 			module,
 			imports,
@@ -12172,6 +12202,9 @@ func bindBorrowedPtrAliasFromExpr(
 				resourceEnumPayloadPath(name, caseInfo.Ordinal, i),
 				caseInfo.PayloadTypes[i],
 				arg,
+				locals,
+				globals,
+				funcs,
 				types,
 				module,
 				imports,
@@ -12199,6 +12232,9 @@ func bindBorrowedPtrAliasFromExpr(
 				joinResourcePath(name, field.Name),
 				fieldType,
 				field.Value,
+				locals,
+				globals,
+				funcs,
 				types,
 				module,
 				imports,
@@ -12225,6 +12261,9 @@ func bindBorrowedPtrAliasFromExpr(
 			joinResourcePath(name, label),
 			fieldType,
 			arg,
+			locals,
+			globals,
+			funcs,
 			types,
 			module,
 			imports,
@@ -20935,6 +20974,9 @@ func checkStmts(
 				s.Name,
 				resolved,
 				s.Value,
+				locals,
+				globals,
+				funcs,
 				types,
 				module,
 				imports,
@@ -21743,6 +21785,9 @@ func checkStmts(
 					targetResourceName,
 					targetType,
 					s.Value,
+					locals,
+					globals,
+					funcs,
 					types,
 					module,
 					imports,

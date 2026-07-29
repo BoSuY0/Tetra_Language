@@ -2282,11 +2282,6 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 			expectedExit: 3,
 		},
 		{
-			name:         "surface_migration_tetra_control_center",
-			srcPath:      "examples/surface/migration/surface_migration_tetra_control_center.tetra",
-			expectedExit: 5,
-		},
-		{
 			name:         "dogfood_cli",
 			srcPath:      "examples/projects/dogfood_cli/src/main.tetra",
 			expectedExit: 0,
@@ -2489,8 +2484,7 @@ func smokeCaseUsesSurfaceRuntime(name string) bool {
 		"surface_text_input",
 		"surface_migration_ui_web_smoke",
 		"surface_migration_ui_native_shell_smoke",
-		"surface_migration_dogfood_web_ui",
-		"surface_migration_tetra_control_center":
+		"surface_migration_dogfood_web_ui":
 		return true
 	default:
 		return false

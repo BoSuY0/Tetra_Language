@@ -1,16 +1,25 @@
-// Experimental Surface Block System core data model.
+// Surface 2 canonical Block handle plus the explicitly historical Surface v1
+// value model. LegacyBlock remains available only for nonclaim fixtures until
+// Morph 2 replaces the experimental v1 recipes.
 // Effects: alloc, mem
 // ```tetra doctest
 // func block_doctest() -> Int:
 //     let rect: lib.core.surface.Rect = lib.core.surface.Rect(x: 0, y: 0, w: 100, h: 40)
 //     let id: lib.core.block.BlockID = lib.core.block.id(1)
-//     let props: lib.core.block.BlockProps = lib.core.block.props_default(rect)
-//     let root: lib.core.block.Block = lib.core.block.make(id, lib.core.block.id_none(), props)
+//     let props: lib.core.block.LegacyBlockProps = lib.core.block.props_default(rect)
+//     let root: lib.core.block.LegacyBlock = lib.core.block.make(id, lib.core.block.id_none(), props)
 //     return lib.core.block.id_value(root.id)
 // ```
 module lib.core.block
 
 import lib.core.surface as surface
+import lib.core.scene as scene
+
+// The canonical Block is only a typed handle. All lossless node data remains
+// in SceneArena/ResolvedScene, which is the source of pixels, hit testing and
+// accessibility.
+struct Block:
+    node: scene.NodeRef
 
 struct BlockID:
     value: Int
@@ -144,8 +153,8 @@ struct AccessibilitySpec:
     actions: Int
     hidden: Bool
 
-// Compact enough to keep Block returns inside the current 10-slot ABI limit.
-struct BlockProps:
+// Historical lossy summary retained only for LegacyBlock fixtures.
+struct LegacyBlockProps:
     layout_mode: Int
     paint_layers: Int
     text_len: Int
@@ -155,10 +164,10 @@ struct BlockProps:
     motion_ms: Int
     accessibility_role: Int
 
-struct Block:
+struct LegacyBlock:
     id: BlockID
     parent_id: BlockID
-    props: BlockProps
+    props: LegacyBlockProps
 
 struct BlockTree:
     storage: []i32
@@ -170,6 +179,22 @@ struct BlockTree:
 struct BlockGraph:
     tree: BlockTree
     schema_version: Int
+
+func from_node(node: scene.NodeRef) -> Block:
+    return Block(node: node)
+
+func empty() -> Block:
+    return from_node(scene.ref_none())
+
+func node_ref(block: Block) -> scene.NodeRef:
+    return block.node
+
+func draft(arena: inout scene.SceneArena, node_key: scene.Key, parent: scene.NodeRef, content: scene.TextRef, paint: scene.PaintRef, layout: scene.LayoutRef, interaction: scene.InteractionRef, state: scene.StateRef, motion: scene.MotionRef, asset: scene.AssetRef, accessibility: scene.AccessibilityRef) -> Block:
+    let node: scene.NodeRef = scene.draft_node_resolved_accessible(arena, node_key, parent, content, paint, layout, interaction, state, motion, asset, accessibility)
+    return from_node(node)
+
+func resolved_valid(arena: borrow scene.SceneArena, resolved: scene.ResolvedScene, block: Block) -> Bool:
+    return scene.resolved_ref_valid(arena, resolved, block.node)
 
 func id(value: Int) -> BlockID:
     return BlockID(value: value)

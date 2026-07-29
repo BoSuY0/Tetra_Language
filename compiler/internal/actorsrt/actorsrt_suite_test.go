@@ -85,11 +85,7 @@ func TestRecycleMessageNodeScrubsPayloadSlotsBeforeFreeList(t *testing.T) {
 	for slot := 0; slot < 8; slot++ {
 		off := msgPayload0 + int32(slot*msgSlotSize)
 		if !bytes.Contains(e.Buf, movMem64RdiDispRaxEncoding(off)) {
-			t.Fatalf(
-				"recycle node missing zero store for payload slot %d offset %d",
-				slot,
-				off,
-			)
+			t.Fatalf("recycle node missing zero store for payload slot %d offset %d", slot, off)
 		}
 	}
 }
@@ -103,11 +99,7 @@ func TestActorRuntimeV2IdentityLayoutIsStable(t *testing.T) {
 		)
 	}
 	if actorSize < actorGenerationOff+4 {
-		t.Fatalf(
-			"actorSize=%d does not cover generation offset %d",
-			actorSize,
-			actorGenerationOff,
-		)
+		t.Fatalf("actorSize=%d does not cover generation offset %d", actorSize, actorGenerationOff)
 	}
 }
 
@@ -236,22 +228,13 @@ func TestActorRuntimeSystemMessageQueueLayoutIsStable(t *testing.T) {
 		)
 	}
 	if actorSystemMailboxHeadOff%8 != 0 {
-		t.Fatalf(
-			"actorSystemMailboxHeadOff=%d must be u64-aligned",
-			actorSystemMailboxHeadOff,
-		)
+		t.Fatalf("actorSystemMailboxHeadOff=%d must be u64-aligned", actorSystemMailboxHeadOff)
 	}
 	if actorSystemMailboxTailOff != actorSystemMailboxHeadOff+8 {
-		t.Fatalf(
-			"actorSystemMailboxTailOff=%d, want after head",
-			actorSystemMailboxTailOff,
-		)
+		t.Fatalf("actorSystemMailboxTailOff=%d, want after head", actorSystemMailboxTailOff)
 	}
 	if actorSystemMailboxCountOff != actorSystemMailboxTailOff+8 {
-		t.Fatalf(
-			"actorSystemMailboxCountOff=%d, want after tail",
-			actorSystemMailboxCountOff,
-		)
+		t.Fatalf("actorSystemMailboxCountOff=%d, want after tail", actorSystemMailboxCountOff)
 	}
 	if actorSystemMailboxReservedCreditsOff != actorSystemMailboxCountOff+4 {
 		t.Fatalf(
@@ -260,10 +243,7 @@ func TestActorRuntimeSystemMessageQueueLayoutIsStable(t *testing.T) {
 		)
 	}
 	if actorSystemMailboxBytesOff != actorSystemMailboxReservedCreditsOff+4 {
-		t.Fatalf(
-			"actorSystemMailboxBytesOff=%d, want u64-aligned after reserved credits",
-			actorSystemMailboxBytesOff,
-		)
+		t.Fatalf("actorSystemMailboxBytesOff=%d, want u64-aligned after reserved credits", actorSystemMailboxBytesOff)
 	}
 	if actorSystemMailboxPeakBytesOff != actorSystemMailboxBytesOff+8 ||
 		actorSystemMailboxReclaimedBytesOff != actorSystemMailboxPeakBytesOff+8 ||
@@ -271,22 +251,13 @@ func TestActorRuntimeSystemMessageQueueLayoutIsStable(t *testing.T) {
 		t.Fatalf("system mailbox byte counters must remain densely packed")
 	}
 	if actorSystemRecvScratch0Off != actorSystemMailboxOverflowAttemptsOff+8 {
-		t.Fatalf(
-			"actorSystemRecvScratch0Off=%d, want after overflow attempts",
-			actorSystemRecvScratch0Off,
-		)
+		t.Fatalf("actorSystemRecvScratch0Off=%d, want after overflow attempts", actorSystemRecvScratch0Off)
 	}
 	if actorSystemRecvScratchCountOff != actorSystemRecvScratch0Off+7*8 {
-		t.Fatalf(
-			"actorSystemRecvScratchCountOff=%d, want after seven raw slots",
-			actorSystemRecvScratchCountOff,
-		)
+		t.Fatalf("actorSystemRecvScratchCountOff=%d, want after seven raw slots", actorSystemRecvScratchCountOff)
 	}
 	if actorSystemRecvScratchStatusOff != actorSystemRecvScratchCountOff+4 {
-		t.Fatalf(
-			"actorSystemRecvScratchStatusOff=%d, want after scratch count",
-			actorSystemRecvScratchStatusOff,
-		)
+		t.Fatalf("actorSystemRecvScratchStatusOff=%d, want after scratch count", actorSystemRecvScratchStatusOff)
 	}
 	if actorWaitKindOff != actorSystemRecvScratchStatusOff+4 {
 		t.Fatalf("actorWaitKindOff=%d, want after system recv status", actorWaitKindOff)
@@ -296,11 +267,7 @@ func TestActorRuntimeSystemMessageQueueLayoutIsStable(t *testing.T) {
 		t.Fatalf("terminal reason fields must remain densely packed after wait kind")
 	}
 	if actorSize < actorTerminalReasonCodeOff+4 {
-		t.Fatalf(
-			"actorSize=%d does not cover terminal reason code offset %d",
-			actorSize,
-			actorTerminalReasonCodeOff,
-		)
+		t.Fatalf("actorSize=%d does not cover terminal reason code offset %d", actorSize, actorTerminalReasonCodeOff)
 	}
 	if schedSystemEventBaseOff != schedMonitorTargetHigh0Off+maxActorMonitors*4 {
 		t.Fatalf(
@@ -321,16 +288,10 @@ func TestActorRuntimeSystemMessageQueueLayoutIsStable(t *testing.T) {
 		t.Fatalf("scheduler system-event pool fields must remain densely packed")
 	}
 	if schedRuntimeClosingOff != schedSystemEventReservedCreditsOff+8 {
-		t.Fatalf(
-			"schedRuntimeClosingOff=%d, want after system-event reserved credits",
-			schedRuntimeClosingOff,
-		)
+		t.Fatalf("schedRuntimeClosingOff=%d, want after system-event reserved credits", schedRuntimeClosingOff)
 	}
 	if schedSize != schedRuntimeClosingOff+8 {
-		t.Fatalf(
-			"schedSize=%d, want 8-byte-aligned size after runtime closing flag",
-			schedSize,
-		)
+		t.Fatalf("schedSize=%d, want 8-byte-aligned size after runtime closing flag", schedSize)
 	}
 }
 
@@ -340,19 +301,10 @@ func TestActorSystemLayoutReportCapturesRuntimeOwnedSystemLane(t *testing.T) {
 		t.Fatalf("schema = %q, want tetra.actor.system_layout.v1", report.Schema)
 	}
 	if report.Target != "linux-x64" || report.Runtime != "builtin-actor-runtime-v2" {
-		t.Fatalf(
-			"target/runtime = %s/%s, want linux-x64/builtin-actor-runtime-v2",
-			report.Target,
-			report.Runtime,
-		)
+		t.Fatalf("target/runtime = %s/%s, want linux-x64/builtin-actor-runtime-v2", report.Target, report.Runtime)
 	}
 	if report.Actor.Size != actorSize || report.Actor.Alignment != 64 {
-		t.Fatalf(
-			"actor size/alignment = %d/%d, want %d/64",
-			report.Actor.Size,
-			report.Actor.Alignment,
-			actorSize,
-		)
+		t.Fatalf("actor size/alignment = %d/%d, want %d/64", report.Actor.Size, report.Actor.Alignment, actorSize)
 	}
 	for _, field := range []string{
 		"system_mailbox_head",
@@ -376,11 +328,7 @@ func TestActorSystemLayoutReportCapturesRuntimeOwnedSystemLane(t *testing.T) {
 		}
 	}
 	if report.SystemEvent.Size != systemEventSize {
-		t.Fatalf(
-			"system event size = %d, want %d",
-			report.SystemEvent.Size,
-			systemEventSize,
-		)
+		t.Fatalf("system event size = %d, want %d", report.SystemEvent.Size, systemEventSize)
 	}
 	if !layoutReportHasField(report.SystemEvent.Fields, "node_epoch") {
 		t.Fatalf("system event layout report missing node_epoch")
@@ -413,8 +361,7 @@ func layoutReportHasField(fields []LayoutField, name string) bool {
 
 func layoutReportHasOpaqueRawType(types []RawTypeLayout, name string, slots int) bool {
 	for _, typ := range types {
-		if typ.Name == name && typ.Slots == slots && typ.RuntimeOwned &&
-			!typ.UserConstructible {
+		if typ.Name == name && typ.Slots == slots && typ.RuntimeOwned && !typ.UserConstructible {
 			return true
 		}
 	}
@@ -436,10 +383,7 @@ func TestLinuxRuntimeUserAndSystemMailboxWakeKindsAreSeparated(t *testing.T) {
 		t.Fatalf("build linux runtime: %v", err)
 	}
 
-	userWaitKindStore := movMem32RdiDispImm32Encoding(
-		actorWaitKindOff,
-		actorWaitKindUser,
-	)
+	userWaitKindStore := movMem32RdiDispImm32Encoding(actorWaitKindOff, actorWaitKindUser)
 	for _, name := range []string{
 		"__tetra_actor_recv",
 		"__tetra_actor_recv_msg",
@@ -475,10 +419,7 @@ func TestLinuxRuntimeUserAndSystemMailboxWakeKindsAreSeparated(t *testing.T) {
 			t.Fatalf("linux runtime missing %s", name)
 		}
 		if !containsFragmentsInOrder(body, userWakeFragments...) {
-			t.Fatalf(
-				"%s can wake a blocked actor without proving actorWaitKindUser",
-				name,
-			)
+			t.Fatalf("%s can wake a blocked actor without proving actorWaitKindUser", name)
 		}
 	}
 
@@ -510,10 +451,7 @@ func TestLinuxRuntimeSystemReceiveReturnsCanceledOnTaskGroupCancellation(t *test
 	}
 	canceledFragments := [][]byte{
 		cmpEaxImm32Encoding(taskGroupCanceled),
-		movMem32RdiDispImm32Encoding(
-			actorSystemRecvScratchStatusOff,
-			actorSystemRecvStatusCanceled,
-		),
+		movMem32RdiDispImm32Encoding(actorSystemRecvScratchStatusOff, actorSystemRecvStatusCanceled),
 		movMem32RdiDispImm32Encoding(actorSystemRecvScratchCountOff, 0),
 		movMem32RdiDispImm32Encoding(actorWaitKindOff, actorWaitKindNone),
 		movEaxImm32Encoding(actorSystemRecvStatusCanceled),
@@ -523,9 +461,7 @@ func TestLinuxRuntimeSystemReceiveReturnsCanceledOnTaskGroupCancellation(t *test
 	}
 }
 
-func TestLinuxRuntimeSystemReceiveReturnsRuntimeClosedOnSchedulerShutdown(
-	t *testing.T,
-) {
+func TestLinuxRuntimeSystemReceiveReturnsRuntimeClosedOnSchedulerShutdown(t *testing.T) {
 	source := readActorsRTCoreSource(t)
 	entrySource := functionSource(t, source, "emitEntry")
 	for _, snippet := range []string{
@@ -555,10 +491,7 @@ func TestLinuxRuntimeSystemReceiveReturnsRuntimeClosedOnSchedulerShutdown(
 		t.Fatalf("linux runtime missing __tetra_actor_recv_system_begin")
 	}
 	runtimeClosedFragments := [][]byte{
-		movMem32RdiDispImm32Encoding(
-			actorSystemRecvScratchStatusOff,
-			actorSystemRecvStatusRuntimeClosed,
-		),
+		movMem32RdiDispImm32Encoding(actorSystemRecvScratchStatusOff, actorSystemRecvStatusRuntimeClosed),
 		movMem32RdiDispImm32Encoding(actorSystemRecvScratchCountOff, 0),
 		movMem32RdiDispImm32Encoding(actorWaitKindOff, actorWaitKindNone),
 		movEaxImm32Encoding(actorSystemRecvStatusRuntimeClosed),
@@ -607,10 +540,7 @@ func TestLinuxRuntimeSystemEventReservationCreditsAreAccounted(t *testing.T) {
 			addRaxImm32Encoding(1),
 			movMem64RdiDispRaxEncoding(schedSystemEventReservedCreditsOff),
 		) {
-			t.Fatalf(
-				"%s missing bounded scheduler system-event credit reservation",
-				label,
-			)
+			t.Fatalf("%s missing bounded scheduler system-event credit reservation", label)
 		}
 		if !containsFragmentsInOrder(
 			body,
@@ -650,9 +580,7 @@ func TestLinuxRuntimeSystemEventReservationCreditsAreAccounted(t *testing.T) {
 		addRaxImm32Encoding(-systemEventSize),
 		movMem64RdiDispRaxEncoding(actorSystemMailboxBytesOff),
 	) {
-		t.Fatalf(
-			"__tetra_actor_recv_system_begin missing system mailbox byte return on consume",
-		)
+		t.Fatalf("__tetra_actor_recv_system_begin missing system mailbox byte return on consume")
 	}
 }
 
@@ -668,32 +596,17 @@ func TestLinuxRuntimeMonitorDownUsesUnforgeableSystemMessageLane(t *testing.T) {
 	}
 
 	for label, seq := range map[string][]byte{
-
-		"monitor table count scan": movEaxFromRdiDispEncoding(schedMonitorCountOff),
-
-		"monitor target ref table": addRaxImm32Encoding(schedMonitorTargetRef0Off),
-
-		"monitor owner ref table": addRaxImm32Encoding(schedMonitorOwnerRef0Off),
-
-		"monitor id table": addRaxImm32Encoding(schedMonitorID0Off),
-
-		"system DOWN kind store": movMem32RdiDispImm32Encoding(
-			systemEventKindOff,
-			actorSystemKindDown,
-		),
-
-		"system queue tail load": movRaxFromRdiDispEncoding(actorSystemMailboxTailOff),
-
-		"system queue head store": movMem64RdiDispRaxEncoding(actorSystemMailboxHeadOff),
-
-		"system queue tail store": movMem64RdiDispRaxEncoding(actorSystemMailboxTailOff),
-
-		"monitor count decrement": addEaxImm32Encoding(-1),
-
-		"monitor count write-back": movMem32RdiDispEaxEncoding(schedMonitorCountOff),
-
-		"monitor entry compaction": movMem32RaxPtrEcxEncoding(),
-
+		"monitor table count scan":     movEaxFromRdiDispEncoding(schedMonitorCountOff),
+		"monitor target ref table":     addRaxImm32Encoding(schedMonitorTargetRef0Off),
+		"monitor owner ref table":      addRaxImm32Encoding(schedMonitorOwnerRef0Off),
+		"monitor id table":             addRaxImm32Encoding(schedMonitorID0Off),
+		"system DOWN kind store":       movMem32RdiDispImm32Encoding(systemEventKindOff, actorSystemKindDown),
+		"system queue tail load":       movRaxFromRdiDispEncoding(actorSystemMailboxTailOff),
+		"system queue head store":      movMem64RdiDispRaxEncoding(actorSystemMailboxHeadOff),
+		"system queue tail store":      movMem64RdiDispRaxEncoding(actorSystemMailboxTailOff),
+		"monitor count decrement":      addEaxImm32Encoding(-1),
+		"monitor count write-back":     movMem32RdiDispEaxEncoding(schedMonitorCountOff),
+		"monitor entry compaction":     movMem32RaxPtrEcxEncoding(),
 		"blocked monitor owner wakeup": movMem32RdiDispImm32Encoding(actorStatusOff, statusReady),
 	} {
 		if !bytes.Contains(exit, seq) {
@@ -715,14 +628,8 @@ func TestLinuxRuntimeMonitorDownUsesUnforgeableSystemMessageLane(t *testing.T) {
 		if !bytes.Contains(body, userKindStore) {
 			t.Fatalf("%s does not reset msg.system_kind to actorSystemKindUser", name)
 		}
-		if bytes.Contains(
-			body,
-			movMem32RdiDispImm32Encoding(msgSystemKindOff, actorSystemKindDown),
-		) {
-			t.Fatalf(
-				"%s can forge actorSystemKindDown on the ordinary user message path",
-				name,
-			)
+		if bytes.Contains(body, movMem32RdiDispImm32Encoding(msgSystemKindOff, actorSystemKindDown)) {
+			t.Fatalf("%s can forge actorSystemKindDown on the ordinary user message path", name)
 		}
 	}
 }
@@ -739,22 +646,12 @@ func TestLinuxRuntimeTrapExitUsesUnforgeableSystemMessageLane(t *testing.T) {
 	}
 
 	for label, seq := range map[string][]byte{
-
-		"linked trap-exit check": movEaxFromRdiDispEncoding(actorTrapExitOff),
-
-		"system EXIT kind store": movMem32RdiDispImm32Encoding(
-			systemEventKindOff,
-			actorSystemKindExit,
-		),
-
-		"system queue tail load": movRaxFromRdiDispEncoding(actorSystemMailboxTailOff),
-
-		"system queue head store": movMem64RdiDispRaxEncoding(actorSystemMailboxHeadOff),
-
-		"system queue tail store": movMem64RdiDispRaxEncoding(actorSystemMailboxTailOff),
-
-		"blocked linked actor wake": movMem32RdiDispImm32Encoding(actorStatusOff, statusReady),
-
+		"linked trap-exit check":     movEaxFromRdiDispEncoding(actorTrapExitOff),
+		"system EXIT kind store":     movMem32RdiDispImm32Encoding(systemEventKindOff, actorSystemKindExit),
+		"system queue tail load":     movRaxFromRdiDispEncoding(actorSystemMailboxTailOff),
+		"system queue head store":    movMem64RdiDispRaxEncoding(actorSystemMailboxHeadOff),
+		"system queue tail store":    movMem64RdiDispRaxEncoding(actorSystemMailboxTailOff),
+		"blocked linked actor wake":  movMem32RdiDispImm32Encoding(actorStatusOff, statusReady),
 		"normal linked actor killed": movMem32RdiDispImm32Encoding(actorStatusOff, statusDone),
 	} {
 		if !bytes.Contains(exit, seq) {
@@ -772,14 +669,8 @@ func TestLinuxRuntimeTrapExitUsesUnforgeableSystemMessageLane(t *testing.T) {
 		if !ok {
 			t.Fatalf("linux runtime missing %s", name)
 		}
-		if bytes.Contains(
-			body,
-			movMem32RdiDispImm32Encoding(msgSystemKindOff, actorSystemKindExit),
-		) {
-			t.Fatalf(
-				"%s can forge actorSystemKindExit on the ordinary user message path",
-				name,
-			)
+		if bytes.Contains(body, movMem32RdiDispImm32Encoding(msgSystemKindOff, actorSystemKindExit)) {
+			t.Fatalf("%s can forge actorSystemKindExit on the ordinary user message path", name)
 		}
 	}
 }
@@ -796,28 +687,23 @@ func TestLinuxRuntimeNodeDownNotifiesRemoteMonitorOwners(t *testing.T) {
 	}
 
 	for label, seq := range map[string][]byte{
-		"node_down frame branch":    cmpEaxImm32Encoding(actorWireFrameNodeDown),
-		"monitor count scan":        movEaxFromRdiDispEncoding(schedMonitorCountOff),
-		"monitor target high table": addRaxImm32Encoding(schedMonitorTargetHigh0Off),
-		"remote target high mask":   andEaxImm32Encoding(actorRefRemoteHighMask),
-		"remote target high base":   cmpEaxImm32Encoding(actorRefRemoteHighBase),
-		"monitor target low table":  addRaxImm32Encoding(schedMonitorTargetRef0Off),
-		"monitor owner table":       addRaxImm32Encoding(schedMonitorOwnerRef0Off),
-		"monitor id table":          addRaxImm32Encoding(schedMonitorID0Off),
-		("system NODE_DOWN kind " +
-			"store"): movMem32RdiDispImm32Encoding(systemEventKindOff, actorSystemKindNodeDown),
-		"system queue tail load":   movRaxFromRdiDispEncoding(actorSystemMailboxTailOff),
-		"system queue head store":  movMem64RdiDispRaxEncoding(actorSystemMailboxHeadOff),
-		"system queue tail store":  movMem64RdiDispRaxEncoding(actorSystemMailboxTailOff),
-		"monitor entry compaction": movMem32RaxPtrEcxEncoding(),
-		"blocked owner wakeup":     movMem32RdiDispImm32Encoding(actorStatusOff, statusReady),
+		"node_down frame branch":      cmpEaxImm32Encoding(actorWireFrameNodeDown),
+		"monitor count scan":          movEaxFromRdiDispEncoding(schedMonitorCountOff),
+		"monitor target high table":   addRaxImm32Encoding(schedMonitorTargetHigh0Off),
+		"remote target high mask":     andEaxImm32Encoding(actorRefRemoteHighMask),
+		"remote target high base":     cmpEaxImm32Encoding(actorRefRemoteHighBase),
+		"monitor target low table":    addRaxImm32Encoding(schedMonitorTargetRef0Off),
+		"monitor owner table":         addRaxImm32Encoding(schedMonitorOwnerRef0Off),
+		"monitor id table":            addRaxImm32Encoding(schedMonitorID0Off),
+		"system NODE_DOWN kind store": movMem32RdiDispImm32Encoding(systemEventKindOff, actorSystemKindNodeDown),
+		"system queue tail load":      movRaxFromRdiDispEncoding(actorSystemMailboxTailOff),
+		"system queue head store":     movMem64RdiDispRaxEncoding(actorSystemMailboxHeadOff),
+		"system queue tail store":     movMem64RdiDispRaxEncoding(actorSystemMailboxTailOff),
+		"monitor entry compaction":    movMem32RaxPtrEcxEncoding(),
+		"blocked owner wakeup":        movMem32RdiDispImm32Encoding(actorStatusOff, statusReady),
 	} {
 		if !bytes.Contains(netPump, seq) {
-			t.Fatalf(
-				"__tetra_actor_net_pump missing remote monitor node_down %s sequence % x",
-				label,
-				seq,
-			)
+			t.Fatalf("__tetra_actor_net_pump missing remote monitor node_down %s sequence % x", label, seq)
 		}
 	}
 
@@ -830,14 +716,8 @@ func TestLinuxRuntimeNodeDownNotifiesRemoteMonitorOwners(t *testing.T) {
 		if !ok {
 			t.Fatalf("linux runtime missing %s", name)
 		}
-		if bytes.Contains(
-			body,
-			movMem32RdiDispImm32Encoding(msgSystemKindOff, actorSystemKindNodeDown),
-		) {
-			t.Fatalf(
-				"%s can forge actorSystemKindNodeDown on the ordinary user message path",
-				name,
-			)
+		if bytes.Contains(body, movMem32RdiDispImm32Encoding(msgSystemKindOff, actorSystemKindNodeDown)) {
+			t.Fatalf("%s can forge actorSystemKindNodeDown on the ordinary user message path", name)
 		}
 	}
 }
@@ -856,13 +736,8 @@ func TestLinuxRuntimeNodeDownPropagatesRemoteLinkEntries(t *testing.T) {
 		t.Fatalf("read actorsrt_core.go: %v", err)
 	}
 	netPumpSource := functionSource(t, string(raw), "emitActorNetPump")
-	if !strings.Contains(
-		netPumpSource,
-		"emitDeliverRemoteLinkedNodeDownFromRspFrame(e)",
-	) {
-		t.Fatalf(
-			"__tetra_actor_net_pump does not route node_down frames through remote link propagation",
-		)
+	if !strings.Contains(netPumpSource, "emitDeliverRemoteLinkedNodeDownFromRspFrame(e)") {
+		t.Fatalf("__tetra_actor_net_pump does not route node_down frames through remote link propagation")
 	}
 
 	obj, err := BuildLinuxX64([]string{"main", "worker"})
@@ -876,25 +751,20 @@ func TestLinuxRuntimeNodeDownPropagatesRemoteLinkEntries(t *testing.T) {
 	}
 
 	for label, seq := range map[string][]byte{
-		"node_down frame branch":        cmpEaxImm32Encoding(actorWireFrameNodeDown),
-		"remote link count scan":        movEaxFromRdiDispEncoding(actorLinkCountOff),
-		"remote link low lane scan":     addRaxImm32Encoding(actorLinkRef0Off),
-		"remote link high lane scan":    addRaxImm32Encoding(actorLinkHigh0Off),
-		"remote link high mask":         andEaxImm32Encoding(actorRefRemoteHighMask),
-		"remote link high base":         cmpEaxImm32Encoding(actorRefRemoteHighBase),
-		"remote linked trap-exit check": movEaxFromRdiDispEncoding(actorTrapExitOff),
-		("remote linked EXIT kin" +
-			"d store"): movMem32RdiDispImm32Encoding(systemEventKindOff, actorSystemKindExit),
+		"node_down frame branch":          cmpEaxImm32Encoding(actorWireFrameNodeDown),
+		"remote link count scan":          movEaxFromRdiDispEncoding(actorLinkCountOff),
+		"remote link low lane scan":       addRaxImm32Encoding(actorLinkRef0Off),
+		"remote link high lane scan":      addRaxImm32Encoding(actorLinkHigh0Off),
+		"remote link high mask":           andEaxImm32Encoding(actorRefRemoteHighMask),
+		"remote link high base":           cmpEaxImm32Encoding(actorRefRemoteHighBase),
+		"remote linked trap-exit check":   movEaxFromRdiDispEncoding(actorTrapExitOff),
+		"remote linked EXIT kind store":   movMem32RdiDispImm32Encoding(systemEventKindOff, actorSystemKindExit),
 		"remote linked node_down reason":  movMem32RdiDispImm32Encoding(systemEventReasonKindOff, 5),
 		"remote linked non-trap terminal": movMem32RdiDispImm32Encoding(actorStatusOff, statusDone),
 		"remote link removal write-back":  movMem32RdiDispEaxEncoding(actorLinkCountOff),
 	} {
 		if !bytes.Contains(netPump, seq) {
-			t.Fatalf(
-				"__tetra_actor_net_pump missing remote link node_down %s sequence % x",
-				label,
-				seq,
-			)
+			t.Fatalf("__tetra_actor_net_pump missing remote link node_down %s sequence % x", label, seq)
 		}
 	}
 }
@@ -1004,11 +874,7 @@ func TestLinuxRuntimeActorLinkUsesBidirectionalLinkTable(t *testing.T) {
 		"__tetra_actor_spawn": spawn,
 	} {
 		if !bytes.Contains(body, linkCountInit) {
-			t.Fatalf(
-				"%s missing actor link count initialization at offset %d",
-				name,
-				actorLinkCountOff,
-			)
+			t.Fatalf("%s missing actor link count initialization at offset %d", name, actorLinkCountOff)
 		}
 	}
 
@@ -1098,20 +964,13 @@ func TestLinuxRuntimeConstructsV2LocalActorRefs(t *testing.T) {
 		t.Fatalf("linux runtime missing __tetra_actor_sender")
 	}
 
-	generationInit := movMem32RdiDispImm32Encoding(
-		actorGenerationOff,
-		actorGenerationInitial,
-	)
+	generationInit := movMem32RdiDispImm32Encoding(actorGenerationOff, actorGenerationInitial)
 	for name, body := range map[string][]byte{
 		"__tetra_entry":       entry,
 		"__tetra_actor_spawn": spawn,
 	} {
 		if !bytes.Contains(body, generationInit) {
-			t.Fatalf(
-				"%s missing actor generation initialization at offset %d",
-				name,
-				actorGenerationOff,
-			)
+			t.Fatalf("%s missing actor generation initialization at offset %d", name, actorGenerationOff)
 		}
 	}
 
@@ -1125,20 +984,13 @@ func TestLinuxRuntimeConstructsV2LocalActorRefs(t *testing.T) {
 		"__tetra_actor_sender": sender,
 	} {
 		if !bytes.Contains(body, generationLoad) {
-			t.Fatalf(
-				"%s does not load actor generation from offset %d",
-				name,
-				actorGenerationOff,
-			)
+			t.Fatalf("%s does not load actor generation from offset %d", name, actorGenerationOff)
 		}
 		if !bytes.Contains(body, slotShift) {
 			t.Fatalf("%s does not shift actor slot into the v2 ref low word", name)
 		}
 		if !bytes.Contains(body, slotGenerationJoin) {
-			t.Fatalf(
-				"%s does not combine actor slot and generation in the v2 ref low word",
-				name,
-			)
+			t.Fatalf("%s does not combine actor slot and generation in the v2 ref low word", name)
 		}
 		if !bytes.Contains(body, localHigh) {
 			t.Fatalf("%s does not return the v2 local actor-ref high slot", name)
@@ -1146,9 +998,7 @@ func TestLinuxRuntimeConstructsV2LocalActorRefs(t *testing.T) {
 	}
 }
 
-func TestLinuxRuntimeSpawnReusesReclaimableSlotsWithIncrementedGeneration(
-	t *testing.T,
-) {
+func TestLinuxRuntimeSpawnReusesReclaimableSlotsWithIncrementedGeneration(t *testing.T) {
 	obj, err := BuildLinuxX64([]string{"main", "worker"})
 	if err != nil {
 		t.Fatalf("build linux runtime: %v", err)
@@ -1164,38 +1014,25 @@ func TestLinuxRuntimeSpawnReusesReclaimableSlotsWithIncrementedGeneration(
 		movEaxFromRdiDispEncoding(actorGenerationOff),
 		cmpEaxImm32Encoding(actorGenerationMax),
 	) {
-		t.Fatalf(
-			"__tetra_actor_spawn must gate slot reuse on reclaimable status before generation bump",
-		)
+		t.Fatalf("__tetra_actor_spawn must gate slot reuse on reclaimable status before generation bump")
 	}
 	if !bytes.Contains(body, movEdxImm32Encoding(actorRefLocalHighSlot)) {
 		t.Fatalf("__tetra_actor_spawn missing reused slot local high ref return")
 	}
 	generationBump := append([]byte{}, movEaxFromRdiDispEncoding(actorGenerationOff)...)
 	generationBump = append(generationBump, addEaxImm32Encoding(1)...)
-	generationBump = append(
-		generationBump,
-		movMem32RdiDispEaxEncoding(actorGenerationOff)...)
+	generationBump = append(generationBump, movMem32RdiDispEaxEncoding(actorGenerationOff)...)
 	if !bytes.Contains(body, generationBump) {
-		t.Fatalf(
-			"__tetra_actor_spawn missing contiguous generation bump sequence % x",
-			generationBump,
-		)
+		t.Fatalf("__tetra_actor_spawn missing contiguous generation bump sequence % x", generationBump)
 	}
 }
 
-func TestLinuxRuntimeSpawnReusedReclaimableSlotsReinitializeReleasedStacks(
-	t *testing.T,
-) {
+func TestLinuxRuntimeSpawnReusedReclaimableSlotsReinitializeReleasedStacks(t *testing.T) {
 	if actorStackInitRspOff%8 != 0 {
 		t.Fatalf("actorStackInitRspOff=%d must be u64-aligned", actorStackInitRspOff)
 	}
 	if actorSize < actorStackInitRspOff+8 {
-		t.Fatalf(
-			"actorSize=%d does not cover stack init rsp offset %d",
-			actorSize,
-			actorStackInitRspOff,
-		)
+		t.Fatalf("actorSize=%d does not cover stack init rsp offset %d", actorSize, actorStackInitRspOff)
 	}
 	obj, err := BuildLinuxX64([]string{"main", "worker"})
 	if err != nil {
@@ -1211,20 +1048,12 @@ func TestLinuxRuntimeSpawnReusedReclaimableSlotsReinitializeReleasedStacks(
 	}
 	storeInitRsp := movMem64RdiDispRaxEncoding(actorStackInitRspOff)
 	if !bytes.Contains(entry, storeInitRsp) {
-		t.Fatalf(
-			"__tetra_entry missing actor0 stored initial stack rsp at offset %d",
-			actorStackInitRspOff,
-		)
+		t.Fatalf("__tetra_entry missing actor0 stored initial stack rsp at offset %d", actorStackInitRspOff)
 	}
 	if !bytes.Contains(spawn, storeInitRsp) {
-		t.Fatalf(
-			"__tetra_actor_spawn missing new-slot stored initial stack rsp at offset %d",
-			actorStackInitRspOff,
-		)
+		t.Fatalf("__tetra_actor_spawn missing new-slot stored initial stack rsp at offset %d", actorStackInitRspOff)
 	}
-	releasedStackCheck := append(
-		[]byte{},
-		movRaxFromRdiDispEncoding(actorStackInitRspOff)...)
+	releasedStackCheck := append([]byte{}, movRaxFromRdiDispEncoding(actorStackInitRspOff)...)
 	releasedStackCheck = append(releasedStackCheck, []byte{0x48, 0x85, 0xC0}...)
 	if !bytes.Contains(spawn, releasedStackCheck) {
 		t.Fatalf(
@@ -1233,10 +1062,7 @@ func TestLinuxRuntimeSpawnReusedReclaimableSlotsReinitializeReleasedStacks(
 		)
 	}
 	if got := bytes.Count(spawn, movEaxImm32Encoding(9)); got < 2 {
-		t.Fatalf(
-			"__tetra_actor_spawn mmap syscall count = %d, want new-slot and released-reuse stack allocation",
-			got,
-		)
+		t.Fatalf("__tetra_actor_spawn mmap syscall count = %d, want new-slot and released-reuse stack allocation", got)
 	}
 }
 
@@ -1294,10 +1120,7 @@ func TestLinuxRuntimeSendEntrypointsRejectStoppingActors(t *testing.T) {
 			cmpEaxImm32Encoding(statusStopping),
 			movEaxImm32Encoding(0xFFFFFFFC),
 		) {
-			t.Fatalf(
-				"%s must reject reclaimable/stopping actors with the checked done-actor send failure",
-				name,
-			)
+			t.Fatalf("%s must reject reclaimable/stopping actors with the checked done-actor send failure", name)
 		}
 	}
 }
@@ -1322,10 +1145,7 @@ func TestLinuxRuntimeSendEntrypointsRejectCanceledGroupActors(t *testing.T) {
 			cmpEaxImm32Encoding(taskGroupCanceled),
 			movEaxImm32Encoding(0xFFFFFFFC),
 		) {
-			t.Fatalf(
-				"%s must reject canceled task-group actors with the checked done-actor send failure",
-				name,
-			)
+			t.Fatalf("%s must reject canceled task-group actors with the checked done-actor send failure", name)
 		}
 	}
 }
@@ -1345,9 +1165,7 @@ func TestLinuxRuntimeTaskGroupCloseTreatsReclaimableActorsAsDone(t *testing.T) {
 		cmpEaxImm32Encoding(statusDone),
 		cmpEaxImm32Encoding(statusReclaimable),
 	) {
-		t.Fatalf(
-			"__tetra_task_group_close must treat reclaimable group actors as terminal",
-		)
+		t.Fatalf("__tetra_task_group_close must treat reclaimable group actors as terminal")
 	}
 }
 
@@ -1369,11 +1187,7 @@ func TestLinuxRuntimeSpawnRemoteConstructsV2RemoteActorRefs(t *testing.T) {
 	}
 	for label, seq := range want {
 		if !bytes.Contains(body, seq) {
-			t.Fatalf(
-				"__tetra_actor_spawn_remote missing v2 remote ref %s sequence % x",
-				label,
-				seq,
-			)
+			t.Fatalf("__tetra_actor_spawn_remote missing v2 remote ref %s sequence % x", label, seq)
 		}
 	}
 }
@@ -1432,36 +1246,23 @@ func TestLinuxRuntimeSpawnRemoteUsesSpawnAckSlotAndGeneration(t *testing.T) {
 		t.Fatalf("linux runtime missing __tetra_actor_spawn_remote")
 	}
 
-	ackTypeCheck := append(
-		[]byte{},
-		movzxEaxWordRspDispEncoding(actorWireOffsetType)...)
+	ackTypeCheck := append([]byte{}, movzxEaxWordRspDispEncoding(actorWireOffsetType)...)
 	ackTypeCheck = append(ackTypeCheck, cmpEaxImm32Encoding(4)...)
 	if !bytes.Contains(body, ackTypeCheck) {
-		t.Fatalf(
-			"__tetra_actor_spawn_remote missing SpawnAck type check sequence % x",
-			ackTypeCheck,
-		)
+		t.Fatalf("__tetra_actor_spawn_remote missing SpawnAck type check sequence % x", ackTypeCheck)
 	}
 
 	ackStatusCheck := append([]byte{}, movEaxRspDispEncoding(actorWireOffsetStatus)...)
 	ackStatusCheck = append(ackStatusCheck, testEaxEaxEncoding()...)
 	if !bytes.Contains(body, ackStatusCheck) {
-		t.Fatalf(
-			"__tetra_actor_spawn_remote missing SpawnAck status check sequence % x",
-			ackStatusCheck,
-		)
+		t.Fatalf("__tetra_actor_spawn_remote missing SpawnAck status check sequence % x", ackStatusCheck)
 	}
 
 	ackSlotLoad := movzxEaxWordRspDispEncoding(actorWireOffsetActor)
 	if !bytes.Contains(body, ackSlotLoad) {
-		t.Fatalf(
-			"__tetra_actor_spawn_remote missing SpawnAck actor slot load sequence % x",
-			ackSlotLoad,
-		)
+		t.Fatalf("__tetra_actor_spawn_remote missing SpawnAck actor slot load sequence % x", ackSlotLoad)
 	}
-	ackGenerationLoad := append(
-		[]byte{},
-		movEaxRspDispEncoding(actorWireOffsetValue+8)...)
+	ackGenerationLoad := append([]byte{}, movEaxRspDispEncoding(actorWireOffsetValue+8)...)
 	ackGenerationLoad = append(ackGenerationLoad, andEaxImm32Encoding(0xFFFF)...)
 	ackGenerationLoad = append(ackGenerationLoad, testEaxEaxEncoding()...)
 	if !bytes.Contains(body, ackGenerationLoad) {
@@ -1470,9 +1271,7 @@ func TestLinuxRuntimeSpawnRemoteUsesSpawnAckSlotAndGeneration(t *testing.T) {
 			ackGenerationLoad,
 		)
 	}
-	ackNodeEpochLoad := append(
-		[]byte{},
-		movEaxRspDispEncoding(actorWireOffsetValue+4+8)...)
+	ackNodeEpochLoad := append([]byte{}, movEaxRspDispEncoding(actorWireOffsetValue+4+8)...)
 	ackNodeEpochLoad = append(ackNodeEpochLoad, andEaxImm32Encoding(0xFFFF)...)
 	ackNodeEpochLoad = append(ackNodeEpochLoad, testEaxEaxEncoding()...)
 	if !bytes.Contains(body, ackNodeEpochLoad) {
@@ -1482,10 +1281,7 @@ func TestLinuxRuntimeSpawnRemoteUsesSpawnAckSlotAndGeneration(t *testing.T) {
 		)
 	}
 	if bytes.Contains(body, movMem32RdiDispImm32Encoding(0, actorGenerationInitial)) {
-		t.Fatalf(
-			"__tetra_actor_spawn_remote still stores synthetic generation %d",
-			actorGenerationInitial,
-		)
+		t.Fatalf("__tetra_actor_spawn_remote still stores synthetic generation %d", actorGenerationInitial)
 	}
 }
 
@@ -1499,9 +1295,7 @@ func TestLinuxRuntimeRemoteRefsUseSchedulerNodeEpochTable(t *testing.T) {
 	if !ok {
 		t.Fatalf("linux runtime missing __tetra_actor_node_connect")
 	}
-	ackEpochValidation := append(
-		[]byte{},
-		movEaxRspDispEncoding(0x20+actorWireOffsetValue)...)
+	ackEpochValidation := append([]byte{}, movEaxRspDispEncoding(0x20+actorWireOffsetValue)...)
 	ackEpochValidation = append(ackEpochValidation, andEaxImm32Encoding(0xFFFF)...)
 	ackEpochValidation = append(ackEpochValidation, testEaxEaxEncoding()...)
 	if !bytes.Contains(nodeConnect, ackEpochValidation) {
@@ -1517,18 +1311,10 @@ func TestLinuxRuntimeRemoteRefsUseSchedulerNodeEpochTable(t *testing.T) {
 		)
 	}
 	if !bytes.Contains(nodeConnect, movMem32RdiDispEaxEncoding(0)) {
-		t.Fatalf(
-			"__tetra_actor_node_connect missing acknowledged node epoch table store",
-		)
+		t.Fatalf("__tetra_actor_node_connect missing acknowledged node epoch table store")
 	}
-	if bytes.Contains(
-		nodeConnect,
-		movMem32RdiDispImm32Encoding(0, actorNodeEpochInitial),
-	) {
-		t.Fatalf(
-			"__tetra_actor_node_connect still stores synthetic node epoch %d",
-			actorNodeEpochInitial,
-		)
+	if bytes.Contains(nodeConnect, movMem32RdiDispImm32Encoding(0, actorNodeEpochInitial)) {
+		t.Fatalf("__tetra_actor_node_connect still stores synthetic node epoch %d", actorNodeEpochInitial)
 	}
 
 	epochLoad := append([]byte{}, remoteNodeEpochPtrFromEaxToRdiEncoding()...)
@@ -1538,16 +1324,10 @@ func TestLinuxRuntimeRemoteRefsUseSchedulerNodeEpochTable(t *testing.T) {
 		t.Fatalf("linux runtime missing __tetra_actor_spawn_remote")
 	}
 	if !bytes.Contains(spawnRemote, epochLoad) {
-		t.Fatalf(
-			"__tetra_actor_spawn_remote missing scheduler node epoch table load sequence % x",
-			epochLoad,
-		)
+		t.Fatalf("__tetra_actor_spawn_remote missing scheduler node epoch table load sequence % x", epochLoad)
 	}
 	if !bytes.Contains(spawnRemote, orEdxEaxEncoding()) {
-		t.Fatalf(
-			"__tetra_actor_spawn_remote missing remote high-slot epoch join sequence % x",
-			orEdxEaxEncoding(),
-		)
+		t.Fatalf("__tetra_actor_spawn_remote missing remote high-slot epoch join sequence % x", orEdxEaxEncoding())
 	}
 
 	for _, name := range []string{
@@ -1560,11 +1340,7 @@ func TestLinuxRuntimeRemoteRefsUseSchedulerNodeEpochTable(t *testing.T) {
 			t.Fatalf("linux runtime missing %s", name)
 		}
 		if !bytes.Contains(body, epochLoad) {
-			t.Fatalf(
-				"%s missing scheduler node epoch table load sequence % x",
-				name,
-				epochLoad,
-			)
+			t.Fatalf("%s missing scheduler node epoch table load sequence % x", name, epochLoad)
 		}
 	}
 }
@@ -1595,12 +1371,7 @@ func TestLinuxRuntimeSendEntrypointsDecodeV2RemoteActorRefs(t *testing.T) {
 		}
 		for label, seq := range want {
 			if !bytes.Contains(body, seq) {
-				t.Fatalf(
-					"%s missing v2 remote actor-ref %s sequence % x",
-					name,
-					label,
-					seq,
-				)
+				t.Fatalf("%s missing v2 remote actor-ref %s sequence % x", name, label, seq)
 			}
 		}
 	}
@@ -1634,22 +1405,15 @@ func TestLinuxRuntimeActorWaitParksUntilTargetDone(t *testing.T) {
 	}
 
 	want := map[string][]byte{
-		"target done check":         cmpEaxImm32Encoding(statusDone),
-		"wait table target storage": addRaxImm32Encoding(schedActorWait0Off),
-		"park target slot from r12": movEaxR12dEncoding(),
-		"current actor waiting park": movMem32RdiDispImm32Encoding(
-			actorStatusOff,
-			statusWaiting,
-		),
-		"yield call": []byte{0xE8},
+		"target done check":          cmpEaxImm32Encoding(statusDone),
+		"wait table target storage":  addRaxImm32Encoding(schedActorWait0Off),
+		"park target slot from r12":  movEaxR12dEncoding(),
+		"current actor waiting park": movMem32RdiDispImm32Encoding(actorStatusOff, statusWaiting),
+		"yield call":                 []byte{0xE8},
 	}
 	for label, seq := range want {
 		if !bytes.Contains(body, seq) {
-			t.Fatalf(
-				"__tetra_actor_wait missing blocking wait %s sequence % x",
-				label,
-				seq,
-			)
+			t.Fatalf("__tetra_actor_wait missing blocking wait %s sequence % x", label, seq)
 		}
 	}
 }
@@ -1676,11 +1440,7 @@ func TestLinuxRuntimeActorWaitUntilUsesDeadlineTimeout(t *testing.T) {
 	}
 	for label, seq := range want {
 		if !bytes.Contains(body, seq) {
-			t.Fatalf(
-				"__tetra_actor_wait_until missing timeout %s sequence % x",
-				label,
-				seq,
-			)
+			t.Fatalf("__tetra_actor_wait_until missing timeout %s sequence % x", label, seq)
 		}
 	}
 }
@@ -1702,10 +1462,7 @@ func TestLinuxRuntimeActorWaitResultMapsDoneToPublicLifecycleStatus(t *testing.T
 			movEdxImm32Encoding(actorLifecycleStatusExitedNormal),
 			movEdxImm32Encoding(actorLifecycleStatusExitedError),
 		) {
-			t.Fatalf(
-				"%s must map done wait results to public exited lifecycle statuses",
-				name,
-			)
+			t.Fatalf("%s must map done wait results to public exited lifecycle statuses", name)
 		}
 	}
 }
@@ -1728,10 +1485,7 @@ func TestLinuxRuntimeActorWaitMarksDoneActorReclaimable(t *testing.T) {
 			movEdxImm32Encoding(actorLifecycleStatusExitedNormal),
 			movEdxImm32Encoding(actorLifecycleStatusExitedError),
 		) {
-			t.Fatalf(
-				"%s must mark done actors reclaimable before returning wait result",
-				name,
-			)
+			t.Fatalf("%s must mark done actors reclaimable before returning wait result", name)
 		}
 	}
 }
@@ -1755,11 +1509,7 @@ func TestLinuxRuntimeActorWaitInvalidAndStaleResultsUsePublicDeadStatus(t *testi
 				movEaxImm32Encoding(reason),
 				movEdxImm32Encoding(actorLifecycleStatusDead),
 			) {
-				t.Fatalf(
-					"%s must return public dead status for %s wait refs",
-					name,
-					label,
-				)
+				t.Fatalf("%s must return public dead status for %s wait refs", name, label)
 			}
 		}
 	}
@@ -1791,17 +1541,11 @@ func TestLinuxRuntimeInitializesActorByteCounters(t *testing.T) {
 			actorBackpressureEventsOff,
 		} {
 			if !bytes.Contains(body, movMem64RdiDispRaxEncoding(off)) {
-				t.Fatalf(
-					"runtime initializer missing zeroed actor counter offset %d",
-					off,
-				)
+				t.Fatalf("runtime initializer missing zeroed actor counter offset %d", off)
 			}
 		}
 		if !bytes.Contains(body, movMem64RdiDispRaxEncoding(actorByteBudgetOff)) {
-			t.Fatalf(
-				"runtime initializer missing actor byte budget offset %d",
-				actorByteBudgetOff,
-			)
+			t.Fatalf("runtime initializer missing actor byte budget offset %d", actorByteBudgetOff)
 		}
 	}
 	for _, off := range []int32{
@@ -1811,10 +1555,7 @@ func TestLinuxRuntimeInitializesActorByteCounters(t *testing.T) {
 		schedMsgPoolAllocFailuresOff,
 	} {
 		if !bytes.Contains(entry, movMem64RdiDispRaxEncoding(off)) {
-			t.Fatalf(
-				"__tetra_entry missing scheduler message-pool counter offset %d",
-				off,
-			)
+			t.Fatalf("__tetra_entry missing scheduler message-pool counter offset %d", off)
 		}
 	}
 }
@@ -1905,9 +1646,7 @@ func TestLinuxRuntimeActorMemorySnapshotRecordsStackDomainFields(t *testing.T) {
 		t.Fatalf("linux runtime missing __tetra_actor_memory_snapshot")
 	}
 	if !bytes.Contains(body, []byte{0x48, 0x6B, 0xD1, 104}) {
-		t.Fatalf(
-			"actor memory snapshot record stride missing stack-aware 104-byte record",
-		)
+		t.Fatalf("actor memory snapshot record stride missing stack-aware 104-byte record")
 	}
 	for label, seq := range map[string][]byte{
 		"status load":       movEaxFromRdiDispEncoding(actorStatusOff),
@@ -1927,18 +1666,22 @@ func TestLinuxRuntimeActorMemorySnapshotRecordsStackDomainFields(t *testing.T) {
 		"stack_released_bytes":  96,
 	} {
 		if !bytes.Contains(body, movMem64RdxDispRaxEncoding(off)) {
-			t.Fatalf(
-				"actor memory snapshot missing store for %s at record offset %d",
-				label,
-				off,
-			)
+			t.Fatalf("actor memory snapshot missing store for %s at record offset %d", label, off)
 		}
 	}
 }
 
-func TestLinuxRuntimeActorMemorySnapshotSeparatesLiveCountFromRecordCount(
-	t *testing.T,
-) {
+func TestActorStackCoversTrustedNativeCallMinimum(t *testing.T) {
+	const trustedNativeStackMinimum = 128 * 1024
+	if stackSize < trustedNativeStackMinimum {
+		t.Fatalf("actor stack = %d bytes, want at least %d for trusted native calls", stackSize, trustedNativeStackMinimum)
+	}
+	if stackSize%4096 != 0 {
+		t.Fatalf("actor stack = %d bytes, want page-aligned reservation", stackSize)
+	}
+}
+
+func TestLinuxRuntimeActorMemorySnapshotSeparatesLiveCountFromRecordCount(t *testing.T) {
 	obj, err := BuildLinuxX64([]string{"main", "worker"})
 	if err != nil {
 		t.Fatalf("build linux runtime: %v", err)
@@ -2093,13 +1836,8 @@ func TestLinuxRuntimeActorStopMarksStoppingAndSchedulerFinalizes(t *testing.T) {
 	if !ok {
 		t.Fatalf("linux runtime missing __tetra_actor_stop")
 	}
-	if !bytes.Contains(
-		stop,
-		movMem32RdiDispImm32Encoding(actorStatusOff, internalStatusStopping),
-	) {
-		t.Fatalf(
-			"__tetra_actor_stop must mark target as stopping before scheduler finalization",
-		)
+	if !bytes.Contains(stop, movMem32RdiDispImm32Encoding(actorStatusOff, internalStatusStopping)) {
+		t.Fatalf("__tetra_actor_stop must mark target as stopping before scheduler finalization")
 	}
 	entry, ok := symbolBody(obj, "__tetra_entry")
 	if !ok {
@@ -2111,9 +1849,7 @@ func TestLinuxRuntimeActorStopMarksStoppingAndSchedulerFinalizes(t *testing.T) {
 		cmpEaxImm32Encoding(internalStatusStopping),
 		movMem32RdiDispImm32Encoding(actorStatusOff, statusDone),
 	) {
-		t.Fatalf(
-			"__tetra_entry must finalize stopping actors to done during scheduler scan",
-		)
+		t.Fatalf("__tetra_entry must finalize stopping actors to done during scheduler scan")
 	}
 }
 
@@ -2127,10 +1863,7 @@ func TestLinuxRuntimeSpawnedActorsStartInStartingState(t *testing.T) {
 	if !ok {
 		t.Fatalf("linux runtime missing __tetra_actor_spawn")
 	}
-	if !bytes.Contains(
-		spawn,
-		movMem32RdiDispImm32Encoding(actorStatusOff, internalStatusStarting),
-	) {
+	if !bytes.Contains(spawn, movMem32RdiDispImm32Encoding(actorStatusOff, internalStatusStarting)) {
 		t.Fatalf("__tetra_actor_spawn missing starting status initialization")
 	}
 	entry, ok := symbolBody(obj, "__tetra_entry")
@@ -2157,10 +1890,7 @@ func TestLinuxRuntimeMarksRunningActorsAndRestoresReadyOnYield(t *testing.T) {
 	if !ok {
 		t.Fatalf("linux runtime missing __tetra_entry")
 	}
-	if !bytes.Contains(
-		entry,
-		movMem32RdiDispImm32Encoding(actorStatusOff, internalStatusRunning),
-	) {
+	if !bytes.Contains(entry, movMem32RdiDispImm32Encoding(actorStatusOff, internalStatusRunning)) {
 		t.Fatalf("__tetra_entry missing running status store before actor dispatch")
 	}
 	yield, ok := symbolBody(obj, "__tetra_actor_yield")
@@ -2189,9 +1919,7 @@ func TestLinuxSurfaceHostIPCRuntimeDoesNotUseMemfdSurfaceOpen(t *testing.T) {
 		t.Fatalf("surface host IPC runtime missing __tetra_surface_open")
 	}
 	if bytes.Contains(body, movEaxImm32Encoding(linuxSysMemfdCreate)) {
-		t.Fatalf(
-			"__tetra_surface_open still uses memfd_create in host-required runtime",
-		)
+		t.Fatalf("__tetra_surface_open still uses memfd_create in host-required runtime")
 	}
 	if !bytes.Contains(body, movEaxImm32Encoding(linuxSysSocket)) {
 		t.Fatalf("__tetra_surface_open does not attempt AF_UNIX socket creation")
@@ -2217,10 +1945,7 @@ func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForPresentAndPoll(t *testing.
 			t.Fatalf("surface host IPC runtime missing %s", name)
 		}
 		if bytes.Contains(body, movEaxImm32Encoding(linuxSysLseek)) {
-			t.Fatalf(
-				"%s still uses lseek/memfd cursor behavior in host-required runtime",
-				name,
-			)
+			t.Fatalf("%s still uses lseek/memfd cursor behavior in host-required runtime", name)
 		}
 		if !bytes.Contains(body, movEaxImm32Encoding(linuxSysWrite)) {
 			t.Fatalf("%s does not write a Surface host IPC request", name)
@@ -2234,9 +1959,7 @@ func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForPresentAndPoll(t *testing.
 	}
 }
 
-func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForScalarEventAccessors(
-	t *testing.T,
-) {
+func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForScalarEventAccessors(t *testing.T) {
 	obj, err := BuildLinuxX64WithSurfaceHostIPC([]string{"main"}, SurfaceHostIPCOptions{
 		SocketPath: "/tmp/tetra-surface-host.sock",
 	})
@@ -2265,9 +1988,7 @@ func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForScalarEventAccessors(
 	}
 }
 
-func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForTextClipboardAndComposition(
-	t *testing.T,
-) {
+func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForTextClipboardAndComposition(t *testing.T) {
 	obj, err := BuildLinuxX64WithSurfaceHostIPC([]string{"main"}, SurfaceHostIPCOptions{
 		SocketPath: "/tmp/tetra-surface-host.sock",
 	})
@@ -2368,9 +2089,7 @@ func TestLinuxSurfaceHostIPCPresentUsesStreamWriteLoop(t *testing.T) {
 	}
 	if !bytes.Contains(body, []byte{0x48, 0x01, 0xC6}) ||
 		!bytes.Contains(body, []byte{0x48, 0x29, 0xC2}) {
-		t.Fatalf(
-			"__tetra_surface_present_rgba missing stream pointer/remaining update loop",
-		)
+		t.Fatalf("__tetra_surface_present_rgba missing stream pointer/remaining update loop")
 	}
 }
 
@@ -2420,11 +2139,7 @@ func TestLinuxRuntimeAccountsMailboxBytesOnSendAndReceive(t *testing.T) {
 			schedMsgPoolReclaimedBytesOff,
 		} {
 			if !bytes.Contains(body, movMem64RdiDispRaxEncoding(off)) {
-				t.Fatalf(
-					"%s missing receive/reclaim accounting for offset %d",
-					name,
-					off,
-				)
+				t.Fatalf("%s missing receive/reclaim accounting for offset %d", name, off)
 			}
 		}
 	}
@@ -2446,10 +2161,7 @@ func TestLinuxRuntimeAccountsMessagePoolFailuresWithoutMailboxCounters(t *testin
 		if !ok {
 			t.Fatalf("linux runtime missing %s", name)
 		}
-		if !bytes.Contains(
-			body,
-			movMem64RdiDispRaxEncoding(schedMsgPoolAllocFailuresOff),
-		) {
+		if !bytes.Contains(body, movMem64RdiDispRaxEncoding(schedMsgPoolAllocFailuresOff)) {
 			t.Fatalf("%s missing message-pool allocation failure counter", name)
 		}
 	}
@@ -2472,11 +2184,7 @@ func TestLinuxRuntimeBackpressurePathsAccountBudgetCounters(t *testing.T) {
 		}
 		for _, off := range []int32{actorOverBudgetCountOff, actorBackpressureEventsOff} {
 			if !bytes.Contains(body, movMem64RdiDispRaxEncoding(off)) {
-				t.Fatalf(
-					"%s missing backpressure budget counter write for offset %d",
-					name,
-					off,
-				)
+				t.Fatalf("%s missing backpressure budget counter write for offset %d", name, off)
 			}
 		}
 	}
@@ -2910,6 +2618,27 @@ func TestLinuxRuntimeExportsSurfaceSymbols(t *testing.T) {
 	}
 }
 
+func TestLinuxSurfaceClockUsesKernelMonotonicTime(t *testing.T) {
+	obj, err := BuildLinuxX64([]string{"main"})
+	if err != nil {
+		t.Fatalf("build runtime: %v", err)
+	}
+	body, ok := symbolBody(obj, "__tetra_surface_now_ms")
+	if !ok {
+		t.Fatal("linux runtime missing __tetra_surface_now_ms")
+	}
+	if !containsFragmentsInOrder(
+		body,
+		[]byte{0xbf, 0x01, 0x00, 0x00, 0x00},             // mov edi, CLOCK_MONOTONIC
+		[]byte{0x48, 0x8d, 0x34, 0x24},                   // lea rsi, [rsp]
+		[]byte{0xb8, 0xe4, 0x00, 0x00, 0x00},             // mov eax, SYS_clock_gettime
+		[]byte{0x0f, 0x05},                               // syscall
+		[]byte{0x4d, 0x69, 0xc0, 0xe8, 0x03, 0x00, 0x00}, // imul r8 seconds by 1000
+	) {
+		t.Fatalf("surface monotonic clock body is still a stub: % x", bodyPrefix(body, 64))
+	}
+}
+
 func TestLinuxRuntimeExportsDistributedActorSymbols(t *testing.T) {
 	obj, err := BuildLinuxX64([]string{"main", "worker"})
 	if err != nil {
@@ -2949,8 +2678,7 @@ func TestActorNetPumpIsExportedButOnlyLinuxHasRuntimePump(t *testing.T) {
 			if !ok {
 				t.Fatalf("runtime missing __tetra_actor_net_pump")
 			}
-			isNoop := len(body) >= 3 && body[0] == 0x31 && body[1] == 0xC0 &&
-				body[2] == 0xC3
+			isNoop := len(body) >= 3 && body[0] == 0x31 && body[1] == 0xC0 && body[2] == 0xC3
 			if tt.wantNoop && !isNoop {
 				t.Fatalf(
 					"%s __tetra_actor_net_pump must be a no-op on non-Linux targets, body prefix=% x",
@@ -2959,10 +2687,7 @@ func TestActorNetPumpIsExportedButOnlyLinuxHasRuntimePump(t *testing.T) {
 				)
 			}
 			if tt.wantActive && isNoop {
-				t.Fatalf(
-					"%s __tetra_actor_net_pump must be active, got no-op body",
-					tt.name,
-				)
+				t.Fatalf("%s __tetra_actor_net_pump must be active, got no-op body", tt.name)
 			}
 		})
 	}
@@ -3127,14 +2852,8 @@ func TestActorRuntimeProductionBoundaryAuditCoversP18PlanList(t *testing.T) {
 	if report.FullProductionClaimed {
 		t.Fatalf("P18.0 audit must not claim a full production actor runtime")
 	}
-	if !hasActorBoundaryText(
-		report.NonClaims,
-		"full production actor runtime is not claimed",
-	) {
-		t.Fatalf(
-			"non-claims = %#v, want full production actor runtime non-claim",
-			report.NonClaims,
-		)
+	if !hasActorBoundaryText(report.NonClaims, "full production actor runtime is not claimed") {
+		t.Fatalf("non-claims = %#v, want full production actor runtime non-claim", report.NonClaims)
 	}
 
 	byID := map[ActorRuntimeBoundaryID]ActorRuntimeBoundaryRow{}
@@ -3201,11 +2920,7 @@ func TestActorRuntimeProductionBoundaryAuditCoversP18PlanList(t *testing.T) {
 		"non-timed actor receives do not expose a cancellation result",
 	} {
 		if !hasActorBoundaryText(limits.RequiredFacts, want) {
-			t.Fatalf(
-				"current limits row missing fact %q: %#v",
-				want,
-				limits.RequiredFacts,
-			)
+			t.Fatalf("current limits row missing fact %q: %#v", want, limits.RequiredFacts)
 		}
 	}
 	for _, want := range []string{
@@ -3278,17 +2993,10 @@ func TestActorRuntimeProductionBoundaryAuditCoversP18PlanList(t *testing.T) {
 		"bytes_copied=0",
 	} {
 		if !hasActorBoundaryText(prototype.RequiredFacts, want) {
-			t.Fatalf(
-				"scheduler prototype row missing fact %q: %#v",
-				want,
-				prototype.RequiredFacts,
-			)
+			t.Fatalf("scheduler prototype row missing fact %q: %#v", want, prototype.RequiredFacts)
 		}
 	}
-	if !strings.Contains(
-		prototype.Boundary,
-		"not a production multi-threaded actor scheduler",
-	) {
+	if !strings.Contains(prototype.Boundary, "not a production multi-threaded actor scheduler") {
 		t.Fatalf("scheduler prototype boundary = %q", prototype.Boundary)
 	}
 
@@ -3321,11 +3029,7 @@ func TestActorRuntimeProductionBoundaryAuditCoversP18PlanList(t *testing.T) {
 
 	blockers := byID[ActorRuntimeBoundaryFullClaimBlockers]
 	if blockers.Status != ActorRuntimeBoundaryBlocked {
-		t.Fatalf(
-			"blockers status = %q, want %q",
-			blockers.Status,
-			ActorRuntimeBoundaryBlocked,
-		)
+		t.Fatalf("blockers status = %q, want %q", blockers.Status, ActorRuntimeBoundaryBlocked)
 	}
 	for _, want := range []string{
 		"production multi-threaded actor scheduler",
@@ -3339,9 +3043,7 @@ func TestActorRuntimeProductionBoundaryAuditCoversP18PlanList(t *testing.T) {
 	}
 }
 
-func TestActorRuntimeProductionBoundaryAuditRejectsFakeFullProductionClaim(
-	t *testing.T,
-) {
+func TestActorRuntimeProductionBoundaryAuditRejectsFakeFullProductionClaim(t *testing.T) {
 	report, err := ActorRuntimeProductionBoundaryAudit()
 	if err != nil {
 		t.Fatal(err)
@@ -3368,9 +3070,7 @@ func TestActorRuntimeProductionBoundaryAuditRejectsFakeFullProductionClaim(
 	fakePromotion := cloneActorRuntimeBoundaryReport(report)
 	for i := range fakePromotion.Rows {
 		if fakePromotion.Rows[i].ID == ActorRuntimeBoundarySchedulerPrototype {
-			fakePromotion.Rows[i].Status = ActorRuntimeBoundaryStatus(
-				"production_ready",
-			)
+			fakePromotion.Rows[i].Status = ActorRuntimeBoundaryStatus("production_ready")
 		}
 	}
 	if err := ValidateActorRuntimeProductionBoundaryAudit(fakePromotion); err == nil ||
@@ -3395,9 +3095,7 @@ func hasActorBoundaryText(items []string, want string) bool {
 	return false
 }
 
-func cloneActorRuntimeBoundaryReport(
-	report ActorRuntimeBoundaryReport,
-) ActorRuntimeBoundaryReport {
+func cloneActorRuntimeBoundaryReport(report ActorRuntimeBoundaryReport) ActorRuntimeBoundaryReport {
 	clone := report
 	clone.Rows = append([]ActorRuntimeBoundaryRow(nil), report.Rows...)
 	clone.NonClaims = append([]string(nil), report.NonClaims...)
@@ -3456,10 +3154,7 @@ func TestSelfhostActorRuntimeSourcesMatchCanonicalRT(t *testing.T) {
 	for _, path := range selfhost {
 		name := filepath.Base(path)
 		if !canonicalNames[name] {
-			t.Fatalf(
-				"selfhost actor runtime source %s has no canonical __rt peer",
-				name,
-			)
+			t.Fatalf("selfhost actor runtime source %s has no canonical __rt peer", name)
 		}
 	}
 }
@@ -3495,10 +3190,7 @@ func TestActorRuntimePOCSourcesRemainHistoricalReferences(t *testing.T) {
 				t.Fatalf("read production runtime selection file: %v", err)
 			}
 			if bytes.Contains(raw, []byte("actors_poc")) {
-				t.Fatalf(
-					"%s promotes historical actors_poc runtime into production selection",
-					rel,
-				)
+				t.Fatalf("%s promotes historical actors_poc runtime into production selection", rel)
 			}
 		})
 	}
@@ -3597,18 +3289,13 @@ func TestEmitTaskJoinEntrypointsTreatReclaimableTargetsAsDone(t *testing.T) {
 				cmpEaxImm32Encoding(statusReclaimable),
 				tt.want,
 			) {
-				t.Fatalf(
-					"%s must treat reclaimable task targets as done terminal targets",
-					tt.name,
-				)
+				t.Fatalf("%s must treat reclaimable task targets as done terminal targets", tt.name)
 			}
 		})
 	}
 }
 
-func TestEmitTaskJoinEntrypointsMarkDoneTargetsReclaimableAfterResultRead(
-	t *testing.T,
-) {
+func TestEmitTaskJoinEntrypointsMarkDoneTargetsReclaimableAfterResultRead(t *testing.T) {
 	reclaimStore := movMem32RdiDispImm32Encoding(actorStatusOff, statusReclaimable)
 	tests := []struct {
 		name string
@@ -3704,10 +3391,7 @@ func TestEmitTaskJoinTypedSlotBounds(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected error for slot count %d", tt.slots)
 			}
-			if !strings.Contains(
-				err.Error(),
-				"unsupported typed task join slot count",
-			) {
+			if !strings.Contains(err.Error(), "unsupported typed task join slot count") {
 				t.Fatalf("error = %v", err)
 			}
 		})
@@ -3766,10 +3450,7 @@ func TestEmitTaskResultGetClearsCurrentStagedSlotAfterRead(t *testing.T) {
 	}
 	slotClear := movMem32RdiDispImm32Encoding(0, 0)
 	if got := bytes.Count(e.Buf, slotClear); got < 1 {
-		t.Fatalf(
-			"emitTaskResultGet slot clears = %d, want current staged slot clear",
-			got,
-		)
+		t.Fatalf("emitTaskResultGet slot clears = %d, want current staged slot clear", got)
 	}
 }
 
@@ -3799,21 +3480,14 @@ func TestEmitTaskJoinTypedWrapperWindowsX64SlotBounds(t *testing.T) {
 			)
 			if tt.ok {
 				if err != nil {
-					t.Fatalf(
-						"emitTaskJoinTypedWrapperWindowsX64(%d): %v",
-						tt.slots,
-						err,
-					)
+					t.Fatalf("emitTaskJoinTypedWrapperWindowsX64(%d): %v", tt.slots, err)
 				}
 				return
 			}
 			if err == nil {
 				t.Fatalf("expected error for slot count %d", tt.slots)
 			}
-			if !strings.Contains(
-				err.Error(),
-				"unsupported typed task join wrapper slots",
-			) {
+			if !strings.Contains(err.Error(), "unsupported typed task join wrapper slots") {
 				t.Fatalf("error = %v", err)
 			}
 		})

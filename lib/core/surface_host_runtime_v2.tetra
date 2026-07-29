@@ -1,0 +1,136 @@
+// Public in-process Host ABI v2 calls. Variable-size payloads remain
+// caller-owned for the complete call; no callback or application closure
+// crosses this boundary.
+module lib.core.surface_host_runtime_v2
+
+import lib.core.scene as scene
+import lib.core.surface_host_v2 as packet
+
+func metrics_window() -> Int:
+    return 0
+
+func metrics_presentation() -> Int:
+    return 1
+
+func metrics_correlated_presentation() -> Int:
+    return 2
+
+func presentation_metrics_word_count() -> Int:
+    return 10
+
+func correlated_presentation_metrics_word_count() -> Int:
+    return 18
+
+func window_metrics_word_count() -> Int:
+    return 12
+
+func execution_model_blocking() -> Int:
+    return 0
+
+func execution_model_cooperative() -> Int:
+    return 1
+
+func settings_save() -> Int:
+    return 1
+
+func settings_load() -> Int:
+    return 2
+
+func clipboard_write() -> Int:
+    return 1
+
+func clipboard_read() -> Int:
+    return 2
+
+func window_metrics_execution_model(metrics: borrow []i32) -> Int:
+    if metrics.len < window_metrics_word_count():
+        return -1
+    return metrics[11]
+
+func window_metrics_width_26_6(metrics: borrow []i32) -> Int:
+    if metrics.len < window_metrics_word_count():
+        return 0
+    return metrics[1]
+
+func window_metrics_height_26_6(metrics: borrow []i32) -> Int:
+    if metrics.len < window_metrics_word_count():
+        return 0
+    return metrics[2]
+
+func window_metrics_scale_26_6(metrics: borrow []i32) -> Int:
+    if metrics.len < window_metrics_word_count():
+        return 0
+    return metrics[3]
+
+func abi_version() -> Int
+uses surface:
+    return core.surface_host_v2_abi_version()
+
+func window_create(spec: borrow []i32, out_handle: inout []i32) -> Int
+uses mem, surface:
+    return core.surface_host_v2_window_create(spec, out_handle)
+
+func window_create_configured(spec: inout []i32, out_handle: inout []i32, width_26_6: Int, height_26_6: Int, scale_26_6: Int, flags: Int, parent: Int, title: borrow String) -> Int
+uses mem, surface:
+    if out_handle.len < 1:
+        return scene.error_capacity()
+    let required: Int = packet.window_spec_required_words(title)
+    if required < packet.window_spec_header_words() || required > spec.len:
+        return scene.error_capacity()
+    var exact: []i32 = spec.prefix(required)
+    let write_status: Int = packet.write_window_spec(exact, width_26_6, height_26_6, scale_26_6, flags, parent, title)
+    if write_status != scene.error_ok():
+        return write_status
+    return window_create(exact.borrow(), out_handle)
+
+func window_destroy(handle: Int) -> Int
+uses surface:
+    return core.surface_host_v2_window_destroy(handle)
+
+func wait_events(events: inout []i32, required_words: inout []i32, timeout_ms: Int) -> Int
+uses mem, surface:
+    return core.surface_host_v2_wait_events(events, required_words, timeout_ms)
+
+func acquire_frame(handle: Int, minimum_bytes: Int, out_lease: inout []i32) -> Int
+uses mem, surface:
+    return core.surface_host_v2_acquire_frame(handle, minimum_bytes, out_lease)
+
+func cancel_frame(handle: Int, lease: Int) -> Int
+uses surface:
+    return core.surface_host_v2_cancel_frame(handle, lease)
+
+func resource_upload(handle: Int, metadata: borrow []i32, bytes: borrow []u8, out_resource: inout []i32) -> Int
+uses mem, surface:
+    return core.surface_host_v2_resource_upload(handle, metadata, bytes, out_resource)
+
+func resource_release(handle: Int, resource: Int) -> Int
+uses surface:
+    return core.surface_host_v2_resource_release(handle, resource)
+
+func present_damage(handle: Int, packet: borrow []u8) -> Int
+uses mem, surface:
+    return core.surface_host_v2_present_damage(handle, packet)
+
+func set_cursor(handle: Int, cursor: Int) -> Int
+uses surface:
+    return core.surface_host_v2_set_cursor(handle, cursor)
+
+func clipboard(handle: Int, operation: Int, bytes: inout []u8, required: inout []i32) -> Int
+uses mem, surface:
+    return core.surface_host_v2_clipboard(handle, operation, bytes, required)
+
+func settings(handle: Int, operation: Int, key: borrow []u8, bytes: inout []u8, required: inout []i32) -> Int
+uses mem, surface:
+    return core.surface_host_v2_settings(handle, operation, key, bytes, required)
+
+func ime(handle: Int, operation: Int, payload: borrow []i32, text: borrow []u8) -> Int
+uses mem, surface:
+    return core.surface_host_v2_ime(handle, operation, payload, text)
+
+func accessibility(handle: Int, generation: Int, payload: borrow []u8) -> Int
+uses mem, surface:
+    return core.surface_host_v2_accessibility(handle, generation, payload)
+
+func metrics(handle: Int, flags: Int, out: inout []i32) -> Int
+uses mem, surface:
+    return core.surface_host_v2_metrics(handle, flags, out)

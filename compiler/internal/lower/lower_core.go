@@ -3969,6 +3969,7 @@ func lowerCheckedFuncWithOptions(
 		functionTempRegionLowering: opt.FunctionTempRegionLowering,
 		ownedAllocDropLowering:     opt.OwnedAllocDropLowering,
 		canonicalRelease:           canonicalRelease,
+		surfaceInspectorEnabled:    opt.SurfaceInspectorEnabled,
 		ownedLocalScopeDepth:       map[int]int{},
 		movedOwnedLocals:           map[int]int{},
 		nonOwnedEnumLocalTags:      map[int]int32{},
@@ -4431,6 +4432,20 @@ func (l *lowerer) lowerStmt(stmt frontend.Stmt) error {
 	err := l.lowerStmtPrepared(stmt)
 	l.preparedStringFields = old
 	return err
+}
+
+func (l *lowerer) surfaceInspectorCompileTimeCondition(expr frontend.Expr) (bool, bool) {
+	if call, ok := expr.(*frontend.CallExpr); ok &&
+		call.Name == "core.surface_inspector_enabled" && len(call.Args) == 0 {
+		return l.surfaceInspectorEnabled, true
+	}
+	if unary, ok := expr.(*frontend.UnaryExpr); ok && unary.Op == frontend.TokenBang {
+		if call, ok := unary.X.(*frontend.CallExpr); ok &&
+			call.Name == "core.surface_inspector_enabled" && len(call.Args) == 0 {
+			return !l.surfaceInspectorEnabled, true
+		}
+	}
+	return false, false
 }
 
 func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
@@ -5385,6 +5400,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			}
 		}
 	case *frontend.IfStmt:
+		if enabled, ok := l.surfaceInspectorCompileTimeCondition(s.Cond); ok {
+			if enabled {
+				return l.lowerBlock(s.Then, s.At)
+			}
+			return l.lowerBlock(s.Else, s.At)
+		}
 		elseLabel := l.newLabel()
 		endLabel := -1
 		if len(s.Else) > 0 {
@@ -5866,6 +5887,7 @@ type lowerer struct {
 	functionTempRegionEntered  bool
 	ownedAllocDropLowering     bool
 	canonicalRelease           *canonicalReleaseFunction
+	surfaceInspectorEnabled    bool
 	ownedCleanupScopeDepth     int
 	ownedAllocCleanups         []ownedAllocCleanup
 	ownedLocalScopeDepth       map[int]int

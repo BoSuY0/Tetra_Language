@@ -88,7 +88,7 @@ func label_text(n: Int) -> block.TextSpec:
     let overflow = block.text_overflow_ellipsis()
     return block.text_styled(n, theme_light(), ui, 12, 600, 16, align, wrap, overflow, 220)
 
-func make_field(idv: Int, p: Int, lbl: Int, y: Int, n: Int, focused: Bool) -> block.Block:
+func make_field(idv: Int, p: Int, lbl: Int, y: Int, n: Int, focused: Bool) -> block.LegacyBlock:
     let rect = field_rect(y)
     let font: block.AssetRef = block.asset_font(2, 6202)
     let text = field_text(n)
@@ -113,7 +113,7 @@ func action_paint(color: surface.Color) -> block.PaintSpec:
     let shadow = block.paint_layer_shadow(rgba(0, 0, 0, 68), 10, 0, 4)
     return block.paint_stack4(fill, grad, border, shadow)
 
-func make_action(idv: Int, p: Int, x: Int, n: Int, color: surface.Color, hash: Int) -> block.Block:
+func make_action(idv: Int, p: Int, x: Int, n: Int, color: surface.Color, hash: Int) -> block.LegacyBlock:
     let rect = action_rect(x)
     let icon: block.AssetRef = block.asset_icon(idv, 16, 16, hash)
     let text = button_text(n)
@@ -147,7 +147,7 @@ func scene_frame_checksum() -> Int:
 func scene_checksum() -> Int:
     return scene_frame_checksum()
 
-func make_root_props(rect: surface.Rect) -> block.BlockProps:
+func make_root_props(rect: surface.Rect) -> block.LegacyBlockProps:
     let layout = block.layout_row(rect, 12)
     let fill = block.paint_layer_fill_radius(theme_dark(), 0)
     let overlay = block.paint_layer_overlay(blue(), 22, 0)
@@ -162,7 +162,7 @@ func make_root_props(rect: surface.Rect) -> block.BlockProps:
     let asset = block.asset_none()
     return block.props(layout, paint, text, image, input, event, state, motion, a11y, asset)
 
-func make_panel_props(rect: surface.Rect, form: Bool) -> block.BlockProps:
+func make_panel_props(rect: surface.Rect, form: Bool) -> block.LegacyBlockProps:
     var layout: block.LayoutSpec = block.layout_column(rect, 8)
     var text: block.TextSpec = nav_text()
     if form:
@@ -179,7 +179,7 @@ func make_panel_props(rect: surface.Rect, form: Bool) -> block.BlockProps:
     let asset = block.asset_none()
     return block.props(layout, shell_paint(), text, image, input, event, state, motion, a11y, asset)
 
-func make_label_props(rect: surface.Rect, n: Int, target: Int) -> block.BlockProps:
+func make_label_props(rect: surface.Rect, n: Int, target: Int) -> block.LegacyBlockProps:
     let layout = block.layout_fixed(rect)
     let paint = block.paint_empty()
     let text = label_text(n)
@@ -192,10 +192,10 @@ func make_label_props(rect: surface.Rect, n: Int, target: Int) -> block.BlockPro
     let asset = block.asset_none()
     return block.props(layout, paint, text, image, input, event, state, motion, a11y, asset)
 
-func add_root(tree: inout block.BlockTree, child: block.Block, bounds: surface.Rect) -> Int:
+func add_root(tree: inout block.BlockTree, child: block.LegacyBlock, bounds: surface.Rect) -> Int:
     return block.tree_add_root(tree, child, bounds)
 
-func add_child(t: inout block.BlockTree, p: Int, child: block.Block, r: surface.Rect) -> Int:
+func add_child(t: inout block.BlockTree, p: Int, child: block.LegacyBlock, r: surface.Rect) -> Int:
     return block.tree_add_child(t, block.id(p), child, r)
 
 func shell_ids_ok(root: Int, nav: Int, form: Int, label: Int, field: Int) -> Bool:

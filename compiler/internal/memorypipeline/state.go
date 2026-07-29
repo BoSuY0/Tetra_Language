@@ -35,21 +35,53 @@ type State struct {
 	Plan      *allocplan.Plan
 	Phase     Phase
 
-	allocOptions allocplan.Options
+	allocOptions    allocplan.Options
+	functionDigests map[string]string
 }
 
 func Build(checked *semantics.CheckedProgram, opt Options) (*State, error) {
+	return build(checked, opt, nil, nil)
+}
+
+// BuildIncremental rebuilds the canonical graph and allocation plan while
+// reusing PLIR functions only for caller-verified unchanged modules.
+func BuildIncremental(
+	checked *semantics.CheckedProgram,
+	opt Options,
+	previous *State,
+	changedModules map[string]bool,
+) (*State, error) {
+	if previous == nil || previous.PLIR == nil || previous.Target != opt.Target || previous.allocOptions != opt.AllocPlan {
+		return Build(checked, opt)
+	}
+	return build(checked, opt, previous, changedModules)
+}
+
+func build(
+	checked *semantics.CheckedProgram,
+	opt Options,
+	previous *State,
+	changedModules map[string]bool,
+) (*State, error) {
 	if checked == nil {
 		return nil, fmt.Errorf("memorypipeline: missing checked program")
 	}
-	prog, err := plir.FromCheckedProgram(checked)
+	var previousPLIR *plir.Program
+	if previous != nil {
+		previousPLIR = previous.PLIR
+	}
+	prog, err := plir.FromCheckedProgramIncremental(checked, previousPLIR, changedModules)
 	if err != nil {
 		return nil, err
 	}
 	if err := plir.VerifyProgram(prog); err != nil {
 		return nil, err
 	}
-	programID, err := programIDForPLIR(opt.Target, opt.AllocPlan, prog)
+	functionDigests, err := incrementalPLIRFunctionDigests(prog, previous, changedModules)
+	if err != nil {
+		return nil, err
+	}
+	programID, err := programIDForFunctionDigests(opt.Target, opt.AllocPlan, functionDigests)
 	if err != nil {
 		return nil, err
 	}
@@ -80,13 +112,14 @@ func Build(checked *semantics.CheckedProgram, opt Options) (*State, error) {
 		return nil, err
 	}
 	return &State{
-		ProgramID:    programID,
-		Target:       opt.Target,
-		PLIR:         prog,
-		Graph:        graph,
-		Plan:         plan,
-		Phase:        PhasePlanned,
-		allocOptions: opt.AllocPlan,
+		ProgramID:       programID,
+		Target:          opt.Target,
+		PLIR:            prog,
+		Graph:           graph,
+		Plan:            plan,
+		Phase:           PhasePlanned,
+		allocOptions:    opt.AllocPlan,
+		functionDigests: functionDigests,
 	}, nil
 }
 

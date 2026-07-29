@@ -385,20 +385,18 @@ func set_task_result_slot(index: i32, value: i32) -> i32:
 func build_actor_stack(slot: ptr) -> ptr:
     unsafe:
         var mem: cap.mem = core.cap_mem()
-        var stack: ptr = core.alloc_bytes(65536)
-        var sp: ptr = core.ptr_add(stack, 65464, mem)
-        var context_ptr: ptr = core.ptr_add(stack, 65528, mem)
-        var trampoline: ptr = core.sym_addr("__tetra_actor_trampoline")
-        var _ret: ptr = core.store_ptr(context_ptr, trampoline, mem)
-        var _rbx: ptr = core.store_ptr(core.ptr_add(stack, 65520, mem), 0, mem)
-        var _rbp: ptr = core.store_ptr(core.ptr_add(stack, 65512, mem), 0, mem)
-        var _rdi: ptr = core.store_ptr(core.ptr_add(stack, 65504, mem), 0, mem)
-        var _rsi: ptr = core.store_ptr(core.ptr_add(stack, 65496, mem), 0, mem)
-        var _r12: ptr = core.store_ptr(core.ptr_add(stack, 65488, mem), 0, mem)
-        var _r13: ptr = core.store_ptr(core.ptr_add(stack, 65480, mem), 0, mem)
-        var _r14: ptr = core.store_ptr(core.ptr_add(stack, 65472, mem), 0, mem)
+        var stack: ptr = core.alloc_bytes(131072)
+        var sp: ptr = core.ptr_add(stack, 131000, mem)
+        var _ret: ptr = core.store_ptr(core.ptr_add(stack, 131064, mem), core.sym_addr("__tetra_actor_trampoline"), mem)
+        var _rbx: ptr = core.store_ptr(core.ptr_add(stack, 131056, mem), 0, mem)
+        var _rbp: ptr = core.store_ptr(core.ptr_add(stack, 131048, mem), 0, mem)
+        var _rdi: ptr = core.store_ptr(core.ptr_add(stack, 131040, mem), 0, mem)
+        var _rsi: ptr = core.store_ptr(core.ptr_add(stack, 131032, mem), 0, mem)
+        var _r12: ptr = core.store_ptr(core.ptr_add(stack, 131024, mem), 0, mem)
+        var _r13: ptr = core.store_ptr(core.ptr_add(stack, 131016, mem), 0, mem)
+        var _r14: ptr = core.store_ptr(core.ptr_add(stack, 131008, mem), 0, mem)
         // Win64 callee-saved set used by ctx_switch: rbx, rbp, rdi, rsi, r12-r15.
-        var _r15: ptr = core.store_ptr(core.ptr_add(stack, 65464, mem), 0, mem)
+        var _r15: ptr = core.store_ptr(core.ptr_add(stack, 131000, mem), 0, mem)
         var _set: ptr = core.store_ptr(slot, sp, mem)
         return slot
     return slot
@@ -761,9 +759,7 @@ func rt_task_join_typed_3(handle: i32, slot1: i32, error: i32) -> task_join_type
         status = rt_task_join_i32(handle, error)
     if status != 0:
         return task_join_typed_3(r0: 0, r1: status, r2: 1)
-    var r0: i32 = task_result_slot_value(0)
-    var r1: i32 = task_result_slot_value(1)
-    return task_join_typed_3(r0: r0, r1: r1, r2: 0)
+    return task_join_typed_3(r0: task_result_slot_value(0), r1: task_result_slot_value(1), r2: 0)
 
 @export("__tetra_task_join_typed_4")
 func rt_task_join_typed_4(handle: i32, slot1: i32, slot2: i32, error: i32) -> task_join_typed_4:
@@ -774,10 +770,7 @@ func rt_task_join_typed_4(handle: i32, slot1: i32, slot2: i32, error: i32) -> ta
         status = rt_task_join_i32(handle, error)
     if status != 0:
         return task_join_typed_4(r0: 0, r1: 0, r2: status, r3: 1)
-    var r0: i32 = task_result_slot_value(0)
-    var r1: i32 = task_result_slot_value(1)
-    var r2: i32 = task_result_slot_value(2)
-    return task_join_typed_4(r0: r0, r1: r1, r2: r2, r3: 0)
+    return task_join_typed_4(r0: task_result_slot_value(0), r1: task_result_slot_value(1), r2: task_result_slot_value(2), r3: 0)
 
 func staged_typed_join_status(handle: i32, error: i32, slots: i32) -> i32:
     var status: i32 = error
@@ -796,14 +789,7 @@ func rt_task_join_typed_5(handle: i32, slot1: i32, slot2: i32, slot3: i32, error
     return staged_typed_join_status(handle, error, 5)
 
 @export("__tetra_task_join_typed_6")
-func rt_task_join_typed_6(
-    handle: i32,
-    slot1: i32,
-    slot2: i32,
-    slot3: i32,
-    slot4: i32,
-    error: i32
-) -> i32:
+func rt_task_join_typed_6(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4: i32, error: i32) -> i32:
     var _unused1: i32 = slot1
     var _unused2: i32 = slot2
     var _unused3: i32 = slot3
@@ -811,15 +797,7 @@ func rt_task_join_typed_6(
     return staged_typed_join_status(handle, error, 6)
 
 @export("__tetra_task_join_typed_7")
-func rt_task_join_typed_7(
-    handle: i32,
-    slot1: i32,
-    slot2: i32,
-    slot3: i32,
-    slot4: i32,
-    slot5: i32,
-    error: i32
-) -> i32:
+func rt_task_join_typed_7(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4: i32, slot5: i32, error: i32) -> i32:
     var _unused1: i32 = slot1
     var _unused2: i32 = slot2
     var _unused3: i32 = slot3
@@ -828,16 +806,7 @@ func rt_task_join_typed_7(
     return staged_typed_join_status(handle, error, 7)
 
 @export("__tetra_task_join_typed_8")
-func rt_task_join_typed_8(
-    handle: i32,
-    slot1: i32,
-    slot2: i32,
-    slot3: i32,
-    slot4: i32,
-    slot5: i32,
-    slot6: i32,
-    error: i32
-) -> i32:
+func rt_task_join_typed_8(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4: i32, slot5: i32, slot6: i32, error: i32) -> i32:
     var _unused1: i32 = slot1
     var _unused2: i32 = slot2
     var _unused3: i32 = slot3

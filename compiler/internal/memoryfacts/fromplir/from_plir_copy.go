@@ -572,7 +572,11 @@ func addSliceViewBoundsCheckFact(
 		return nil
 	}
 	_, err := graph.DeriveFact(parent.ID, Fact{
-		ID:               derivedFactID(parent.ID, "bounds_check_retained_dynamic"),
+		ID: FactID(fmt.Sprintf(
+			"%s:%s:bounds_check_retained_dynamic",
+			parent.ID,
+			safeFactIDPart(op.ID),
+		)),
 		FunctionID:       parent.FunctionID,
 		ValueID:          parent.ValueID,
 		SiteID:           parent.SiteID,

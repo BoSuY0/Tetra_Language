@@ -15,63 +15,27 @@ func main() -> Int:
     let button_map: widgets.WidgetMigration = widgets.migration_button()
     let textbox_map: widgets.WidgetMigration = widgets.migration_textbox()
     let status_map: widgets.WidgetMigration = widgets.migration_status_text()
-    let panel_block: block.Block = widgets.migration_expand_panel_to_block(1, -1, root_rect, 12)
-    let button_block: block.Block = widgets.migration_expand_button_to_block(2, 1, button_rect, 6)
-    let _0 = 3
-    let _1 = 1
-    let _2 = 4
-    let _3 = field_rect
-    let textbox_block: block.Block = widgets.migration_expand_textbox_to_block(_0, _1, _2, _3, 0, 8)
-    let _4 = morph.recipe_control_action()
-    let _5 = block.id(2)
-    let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(_4, _5)
-    let _6 = morph.recipe_field_text()
-    let _7 = block.id(3)
-    let field_expansion: morph.RecipeExpansion = morph.recipe_expansion(_6, _7)
-    let _8 = widgets.widgets_are_compatibility_layer()
-    var _9 = _8
-    if _9:
-        let _10 = widgets.widgets_are_core_final_architecture()
-        _9 = !_10
-    if _9:
-        let _11 = widgets.migration_valid(panel_map)
-        _9 = _11
-    if _9:
-        let _12 = widgets.migration_valid(button_map)
-        _9 = _12
-    if _9:
-        let _13 = widgets.migration_valid(textbox_map)
-        _9 = _13
-    if _9:
-        let _14 = widgets.migration_valid(status_map)
-        _9 = _14
-    if _9:
-        let _15 = component.kind_panel()
-        _9 = panel_map.component_kind == _15
-    if _9:
-        let _16 = block.layout_mode_row()
-        _9 = button_map.block_layout_mode == _16
-    if _9:
-        let _17 = morph.recipe_field_text_hash()
-        _9 = textbox_map.recipe_hash == _17
-    if _9:
-        let _18 = morph.recipe_status_message_hash()
-        _9 = status_map.recipe_hash == _18
-    if _9:
-        let _19 = block.id_value(panel_block.id)
-        _9 = _19 == 1
-    if _9:
-        let _20 = block.id_value(button_block.id)
-        _9 = _20 == 2
-    if _9:
-        let _21 = block.id_value(textbox_block.id)
-        _9 = _21 == 3
-    if _9:
-        let _22 = morph.expansion_valid(action_expansion)
-        _9 = _22
-    if _9:
-        let _23 = morph.expansion_valid(field_expansion)
-        _9 = _23
-    if _9:
+
+    let panel_block: block.LegacyBlock = widgets.migration_expand_panel_to_block(1, -1, root_rect, 12)
+    let button_block: block.LegacyBlock = widgets.migration_expand_button_to_block(2, 1, button_rect, 6)
+    let textbox_block: block.LegacyBlock = widgets.migration_expand_textbox_to_block(3, 1, 4, field_rect, 0, 8)
+    let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(morph.recipe_control_action(), block.id(2))
+    let field_expansion: morph.RecipeExpansion = morph.recipe_expansion(morph.recipe_field_text(), block.id(3))
+
+    if widgets.widgets_are_compatibility_layer() &&
+       !widgets.widgets_are_core_final_architecture() &&
+       widgets.migration_valid(panel_map) &&
+       widgets.migration_valid(button_map) &&
+       widgets.migration_valid(textbox_map) &&
+       widgets.migration_valid(status_map) &&
+       panel_map.component_kind == component.kind_panel() &&
+       button_map.block_layout_mode == block.layout_mode_row() &&
+       textbox_map.recipe_hash == morph.recipe_field_text_hash() &&
+       status_map.recipe_hash == morph.recipe_status_message_hash() &&
+       block.id_value(panel_block.id) == 1 &&
+       block.id_value(button_block.id) == 2 &&
+       block.id_value(textbox_block.id) == 3 &&
+       morph.expansion_valid(action_expansion) &&
+       morph.expansion_valid(field_expansion):
         return 42
     return 1

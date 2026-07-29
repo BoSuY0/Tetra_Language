@@ -5,54 +5,24 @@ import lib.core.surface as surface
 import lib.core.block as block
 import lib.core.morph as morph
 
-func root_block(rect: surface.Rect) -> block.Block:
-    let _43 = surface.Color(r: 16, g: 19, b: 24, a: 255)
-    let _44 = block.paint_layer_fill_radius(_43, 0)
-    let _45 = surface.Color(r: 144, g: 126, b: 244, a: 255)
-    let _46 = block.paint_layer_overlay(_45, 28, 0)
-    let paint: block.PaintSpec = block.paint_stack2(_44, _46)
-    let _0 = block.layout_row(rect, 12)
-    let _1 = block.text_none()
-    let _2 = block.image_none()
-    let _3 = block.input_none()
-    let _4 = block.event_none()
-    let _5 = block.state_base()
-    let _6 = block.motion_none()
-    let _7 = block.accessibility_text(12)
-    let _8 = block.asset_none()
-    let props: block.BlockProps = block.props(_0, paint, _1, _2, _3, _4, _5, _6, _7, _8)
+func root_block(rect: surface.Rect) -> block.LegacyBlock:
+    let paint: block.PaintSpec = block.paint_stack2(
+        block.paint_layer_fill_radius(surface.Color(r: 16, g: 19, b: 24, a: 255), 0),
+        block.paint_layer_overlay(surface.Color(r: 144, g: 126, b: 244, a: 255), 28, 0)
+    )
+    let props: block.LegacyBlockProps = block.props(block.layout_row(rect, 12), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(12), block.asset_none())
     return block.make(block.id(1), block.id_none(), props)
 
-func code_line(id_value: Int, parent_value: Int, rect: surface.Rect, text_len: Int) -> block.Block:
-    let _9 = morph.accent()
-    let _10 = block.text_family_monospace()
-    let _11 = block.text_align_start()
-    let _12 = block.text_wrap_none()
-    let _13 = block.text_overflow_ellipsis()
-    let text: block.TextSpec = block.text_styled(text_len, _9, _10, 13, 500, 18, _11, _12, _13, 255)
-    let _14 = block.layout_row(rect, 6)
-    let _15 = block.paint_empty()
-    let _16 = block.image_none()
-    let _17 = block.input_none()
-    let _18 = block.event_none()
-    let _19 = block.state_base()
-    let _20 = block.motion_none()
-    let _21 = block.accessibility_text(text_len)
-    let _22 = block.asset_font(3, 8303)
-    let props: block.BlockProps = block.props(_14, _15, text, _16, _17, _18, _19, _20, _21, _22)
+func code_line(id_value: Int, parent_value: Int, rect: surface.Rect, text_len: Int) -> block.LegacyBlock:
+    let text: block.TextSpec = block.text_styled(text_len, morph.accent(), block.text_family_monospace(), 13, 500, 18, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255)
+    let props: block.LegacyBlockProps = block.props(block.layout_row(rect, 6), block.paint_empty(), text, block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(text_len), block.asset_font(3, 8303))
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func scene_checksum() -> Int:
     let hover: block.StateSelector = block.state_selector_hover()
     let focus: block.StateSelector = block.state_selector_focused()
     let pressed: block.StateSelector = block.state_selector_pressed()
-    let _23 = block.motion_ease_standard()
-    let _24 = 120
-    let _25 = 0
-    let _26 = true
-    let _27 = true
-    let _28 = true
-    let motion: block.MotionSpec = block.motion_transition(_24, _25, _23, _26, _27, _28, 0, -2, 102)
+    let motion: block.MotionSpec = block.motion_transition(120, 0, block.motion_ease_standard(), true, true, true, 0, -2, 102)
     let paint: block.PaintSpec = morph.control_paint(true)
     let hover_tint: Int = block.state_resolve_int(122, 160, hover, hover)
     let focus_outline: Int = block.state_resolve_int(1, 2, focus, focus)
@@ -71,79 +41,36 @@ uses alloc, mem:
     let code_rect: surface.Rect = surface.Rect(x: 174, y: 84, w: 288, h: 166)
     let line_a_rect: surface.Rect = surface.Rect(x: 184, y: 102, w: 260, h: 22)
     let line_b_rect: surface.Rect = surface.Rect(x: 184, y: 130, w: 260, h: 22)
+
     let capsule: morph.Capsule = morph.capsule_default()
     let panel_recipe: morph.Recipe = morph.recipe_region_panel()
     let tab_recipe: morph.Recipe = morph.recipe_control_action()
+
     var tree: block.BlockTree = block.tree_init(10)
     let root: Int = block.tree_add_root(tree, root_block(root_rect), root_rect)
-    let _29 = block.id(1)
-    let _30 = morph.expand_region_panel(2, 1, rail_rect, 13)
-    let rail: Int = block.tree_add_child(tree, _29, _30, rail_rect)
-    let _31 = block.id(1)
-    let _32 = morph.expand_region_panel(3, 1, editor_rect, 12)
-    let editor: Int = block.tree_add_child(tree, _31, _32, editor_rect)
-    let _33 = block.id(3)
-    let _34 = morph.expand_control_action(4, 3, tab_a_rect, 10, 801, true)
-    let tab_a: Int = block.tree_add_child(tree, _33, _34, tab_a_rect)
-    let _35 = block.id(3)
-    let _36 = morph.expand_control_action(5, 3, tab_b_rect, 9, 802, false)
-    let tab_b: Int = block.tree_add_child(tree, _35, _36, tab_b_rect)
-    let _37 = block.id(3)
-    let _38 = morph.expand_region_panel(6, 3, code_rect, 10)
-    let code_panel: Int = block.tree_add_child(tree, _37, _38, code_rect)
-    let _39 = block.id(6)
-    let _40 = code_line(7, 6, line_a_rect, 24)
-    let line_a: Int = block.tree_add_child(tree, _39, _40, line_a_rect)
-    let _41 = block.id(6)
-    let _42 = code_line(8, 6, line_b_rect, 32)
-    let line_b: Int = block.tree_add_child(tree, _41, _42, line_b_rect)
+    let rail: Int = block.tree_add_child(tree, block.id(1), morph.expand_region_panel(2, 1, rail_rect, 13), rail_rect)
+    let editor: Int = block.tree_add_child(tree, block.id(1), morph.expand_region_panel(3, 1, editor_rect, 12), editor_rect)
+    let tab_a: Int = block.tree_add_child(tree, block.id(3), morph.expand_control_action(4, 3, tab_a_rect, 10, 801, true), tab_a_rect)
+    let tab_b: Int = block.tree_add_child(tree, block.id(3), morph.expand_control_action(5, 3, tab_b_rect, 9, 802, false), tab_b_rect)
+    let code_panel: Int = block.tree_add_child(tree, block.id(3), morph.expand_region_panel(6, 3, code_rect, 10), code_rect)
+    let line_a: Int = block.tree_add_child(tree, block.id(6), code_line(7, 6, line_a_rect, 24), line_a_rect)
+    let line_b: Int = block.tree_add_child(tree, block.id(6), code_line(8, 6, line_b_rect, 32), line_b_rect)
+
     let rail_expansion: morph.RecipeExpansion = morph.recipe_expansion(panel_recipe, block.id(2))
     let editor_expansion: morph.RecipeExpansion = morph.recipe_expansion(panel_recipe, block.id(3))
     let tab_expansion: morph.RecipeExpansion = morph.recipe_expansion(tab_recipe, block.id(4))
     let valid: Int = block.tree_validate(tree)
     let focus0: Int = block.id_value(block.focus_order_at(tree, 0))
     let focus1: Int = block.id_value(block.focus_order_at(tree, 1))
-    var _47 = root == 1
-    if _47:
-        _47 = rail == 2
-    if _47:
-        _47 = editor == 3
-    if _47:
-        _47 = tab_a == 4
-    if _47:
-        _47 = tab_b == 5
-    if _47:
-        _47 = code_panel == 6
-    if _47:
-        _47 = line_a == 7
-    if _47:
-        _47 = line_b == 8
-    if _47:
-        let _48 = block.tree_error_ok()
-        _47 = valid == _48
-    if _47:
-        _47 = focus0 == 4
-    if _47:
-        _47 = focus1 == 5
-    if _47:
-        let _49 = morph.capsule_valid(capsule)
-        _47 = _49
-    if _47:
-        let _50 = morph.expansion_valid(rail_expansion)
-        _47 = _50
-    if _47:
-        let _51 = morph.expansion_valid(editor_expansion)
-        _47 = _51
-    if _47:
-        let _52 = morph.expansion_valid(tab_expansion)
-        _47 = _52
-    if _47:
-        let _53 = block.tree_len(tree)
-        let _54 = morph.memory_budget_ok(_53, 3, 500 * 300 * 4)
-        _47 = _54
-    if _47:
-        let _55 = scene_checksum()
-        _47 = _55 > 0
-    if _47:
+
+    if root == 1 && rail == 2 && editor == 3 && tab_a == 4 && tab_b == 5 && code_panel == 6 && line_a == 7 && line_b == 8 &&
+       valid == block.tree_error_ok() &&
+       focus0 == 4 && focus1 == 5 &&
+       morph.capsule_valid(capsule) &&
+       morph.expansion_valid(rail_expansion) &&
+       morph.expansion_valid(editor_expansion) &&
+       morph.expansion_valid(tab_expansion) &&
+       morph.memory_budget_ok(block.tree_len(tree), 3, 500 * 300 * 4) &&
+       scene_checksum() > 0:
         return 0
     return 1

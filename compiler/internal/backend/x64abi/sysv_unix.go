@@ -53,9 +53,17 @@ func MacSysV() *SysVUnix {
 }
 
 func (a *SysVUnix) SpillParams(e *x64.Emitter, fn ir.IRFunc) {
+	usesReturnBuffer := UsesCallerReturnBuffer(fn.ReturnSlots)
+	if usesReturnBuffer {
+		e.MovMem64RbpDispRdi(CallerReturnBufferLocalOffset(fn))
+	}
 	for i := 0; i < fn.ParamSlots; i++ {
 		off := -int32((i + 1) * 8)
-		switch i {
+		abiIndex := i
+		if usesReturnBuffer {
+			abiIndex++
+		}
+		switch abiIndex {
 		case 0:
 			e.MovMem64RbpDispRdi(off)
 		case 1:
@@ -69,7 +77,7 @@ func (a *SysVUnix) SpillParams(e *x64.Emitter, fn ir.IRFunc) {
 		case 5:
 			e.MovMem64RbpDispR9(off)
 		default:
-			stackOff := int32(16 + 8*(i-6))
+			stackOff := int32(16 + 8*(abiIndex-6))
 			e.MovRaxFromRbpDisp(stackOff)
 			e.MovMem64RbpDispRax(off)
 		}
@@ -96,18 +104,52 @@ func (a *SysVUnix) EmitCall(
 			instr.RetSlots,
 		)
 	}
-	if instr.RetSlots > maxCallReturnSlots {
-		return fmt.Errorf(
-			"call %q has unsupported return slots %d (max=%d)",
-			instr.Name,
-			instr.RetSlots,
-			maxCallReturnSlots,
-		)
-	}
 	if *stackDepth < instr.ArgSlots {
 		return fmt.Errorf("stack underflow in call to '%s'", instr.Name)
 	}
+	stackBefore := *stackDepth
 	*stackDepth -= instr.ArgSlots
+
+	if UsesCallerReturnBuffer(instr.RetSlots) {
+		extra := 0
+		if instr.ArgSlots > 5 {
+			extra = instr.ArgSlots - 5
+		}
+		outgoingBytes := int32(extra * 8)
+		returnBytes := int32(instr.RetSlots * 8)
+		alignBytes := int32(0)
+		if (stackBefore+extra+instr.RetSlots)%2 != 0 {
+			alignBytes = 8
+		}
+		frameBytes := outgoingBytes + alignBytes + returnBytes
+		e.SubRspImm32(frameBytes)
+
+		for i := 0; i < instr.ArgSlots; i++ {
+			srcOffset := frameBytes + int32(8*(instr.ArgSlots-1-i))
+			switch i {
+			case 0:
+				e.MovRsiFromRspDisp(srcOffset)
+			case 1:
+				e.MovRdxFromRspDisp(srcOffset)
+			case 2:
+				e.MovRcxFromRspDisp(srcOffset)
+			case 3:
+				e.MovR8FromRspDisp(srcOffset)
+			case 4:
+				e.MovR9FromRspDisp(srcOffset)
+			default:
+				e.MovRaxFromRspDisp(srcOffset)
+				e.MovMem64RspDispRax(int32(8 * (i - 5)))
+			}
+		}
+		returnOffset := outgoingBytes + alignBytes + int32(instr.ArgSlots*8)
+		e.LeaRdiRspDisp(returnOffset)
+		at := e.CallRel32()
+		*callPatches = append(*callPatches, x64obj.CallPatch{At: at, Name: instr.Name})
+		e.AddRspImm32(returnOffset)
+		*stackDepth += instr.RetSlots
+		return nil
+	}
 
 	extra := 0
 	if instr.ArgSlots > 6 {

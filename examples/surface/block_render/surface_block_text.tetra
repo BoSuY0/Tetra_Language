@@ -31,17 +31,12 @@ uses alloc, mem:
     let root_rect: surface.Rect = surface.Rect(x: 0, y: 0, w: 320, h: 200)
     let text_rect: surface.Rect = surface.Rect(x: 12, y: 10, w: 96, h: 40)
     let input_rect: surface.Rect = surface.Rect(x: 12, y: 58, w: 144, h: 36)
-    let _0 = block.text_family_ui()
-    let _1 = block.text_align_start()
-    let _2 = block.text_wrap_word()
-    let _3 = block.text_overflow_ellipsis()
-    let title_spec: block.TextSpec = block.text_styled(28, fg, _0, 16, 600, 20, _1, _2, _3, 255)
+    let title_spec: block.TextSpec = block.text_styled(28, fg, block.text_family_ui(), 16, 600, 20, block.text_align_start(), block.text_wrap_word(), block.text_overflow_ellipsis(), 255)
     let measured: surface.Size = block.text_measure(title_spec, text_rect.w)
     let line_count: Int = block.text_wrap_line_count(title_spec, text_rect.w)
     let ellipsis_len: Int = block.text_ellipsized_len(title_spec, text_rect.w)
     let fallback_len: Int = block.text_font_fallback_chain_len(title_spec)
-    let _4 = block.text_glyph_cache_budget_bytes()
-    let cache_status: Int = block.text_glyph_cache_validate(_4, 4096, 12)
+    let cache_status: Int = block.text_glyph_cache_validate(block.text_glyph_cache_budget_bytes(), 4096, 12)
     var storage: []u8 = core.make_u8(32)
     var input_state: text.EditableText = text.editable_empty(storage, 3)
     let focus_status: Int = text.editable_set_focus(input_state, true)
@@ -51,131 +46,25 @@ uses alloc, mem:
     payload[2] = 208
     payload[3] = 162
     let edit: text.TextEditResult = text.editable_text_input(input_state, payload)
-    let _5 = text.editable_len(input_state)
-    let _6 = block.text_family_ui()
-    let _7 = block.text_align_start()
-    let _8 = block.text_wrap_none()
-    let _9 = block.text_overflow_clip()
-    let _10 = 8
-    let _11 = fg
-    let _12 = 14
-    let _13 = 400
-    let _14 = 18
-    let _15 = 255
-    let built_spec = block.text_editable_styled(_5, _10, _11, _6, _12, _13, _14, _7, _8, _9, _15)
-    let input_spec: block.TextSpec = built_spec
+    let input_spec: block.TextSpec = block.text_editable_styled(text.editable_len(input_state), 8, fg, block.text_family_ui(), 14, 400, 18, block.text_align_start(), block.text_wrap_none(), block.text_overflow_clip(), 255)
     let app: BlockTextApp = BlockTextApp(focused_id: 3, quality: fallback_len)
-    let _55 = 2
-    let t0 = TextSurfaceBlock(id: _55, rect: text_rect, spec: title_spec, measured: measured)
-    let text_block: TextSurfaceBlock = t0
-    let _56 = 3
-    let i0 = EditableTextBlock(id: _56, rect: input_rect, spec: input_spec, state: input_state)
-    let input_block: EditableTextBlock = i0
-    let _16 = block.layout_fixed(root_rect)
-    let _17 = block.paint_empty()
-    let _18 = block.text_none()
-    let _19 = block.image_none()
-    let _20 = block.input_none()
-    let _21 = block.event_none()
-    let _22 = block.state_base()
-    let _23 = block.motion_none()
-    let _24 = block.accessibility_none()
-    let _25 = block.asset_none()
-    let root_props: block.BlockProps = block.props(_16, _17, _18, _19, _20, _21, _22, _23, _24, _25)
-    let _26 = block.layout_fixed(text_rect)
-    let _27 = block.paint_empty()
-    let _28 = block.image_none()
-    let _29 = block.input_none()
-    let _30 = block.event_none()
-    let _31 = block.state_base()
-    let _32 = block.motion_none()
-    let _33 = block.accessibility_text(28)
-    let _34 = block.asset_none()
-    let _35 = title_spec
-    let text_props: block.BlockProps = block.props(_26, _27, _35, _28, _29, _30, _31, _32, _33, _34)
-    let _36 = block.layout_fixed(input_rect)
-    let _37 = block.paint_empty()
-    let _38 = block.image_none()
-    let _39 = block.input_text()
-    let _40 = block.action_primary()
-    let _41 = block.event_text(_40)
-    let _42 = block.state_interactive()
-    let _43 = block.motion_fast()
-    let _44 = block.accessibility_text(8)
-    let _45 = block.asset_none()
-    let _46 = input_spec
-    let built_input = block.props(_36, _37, _46, _38, _39, _41, _42, _43, _44, _45)
-    let input_props: block.BlockProps = built_input
-    let root: block.Block = block.make(block.id(1), block.id_none(), root_props)
-    let title: block.Block = block.make(block.id(text_block.id), block.id(1), text_props)
-    let input: block.Block = block.make(block.id(input_block.id), block.id(1), input_props)
+    let text_block: TextSurfaceBlock = TextSurfaceBlock(id: 2, rect: text_rect, spec: title_spec, measured: measured)
+    let input_block: EditableTextBlock = EditableTextBlock(id: 3, rect: input_rect, spec: input_spec, state: input_state)
+    let root_props: block.LegacyBlockProps = block.props(block.layout_fixed(root_rect), block.paint_empty(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_none(), block.asset_none())
+    let text_props: block.LegacyBlockProps = block.props(block.layout_fixed(text_rect), block.paint_empty(), title_spec, block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(28), block.asset_none())
+    let input_props: block.LegacyBlockProps = block.props(block.layout_fixed(input_rect), block.paint_empty(), input_spec, block.image_none(), block.input_text(), block.event_text(block.action_primary()), block.state_interactive(), block.motion_fast(), block.accessibility_text(8), block.asset_none())
+    let root: block.LegacyBlock = block.make(block.id(1), block.id_none(), root_props)
+    let title: block.LegacyBlock = block.make(block.id(text_block.id), block.id(1), text_props)
+    let input: block.LegacyBlock = block.make(block.id(input_block.id), block.id(1), input_props)
     var pixels: []u8 = core.make_u8(root_rect.w * root_rect.h * 4)
-    let _57 = 0
-    let built_surface = surface.Surface(handle: _57, width: root_rect.w, height: root_rect.h)
-    let surface_ref: surface.Surface = built_surface
-    var frame: surface.Frame = surface.Frame(
-        surface: surface_ref,
-        width: root_rect.w,
-        height: root_rect.h,
-        stride: root_rect.w * 4,
-        pixels: pixels,
-    )
+    let surface_ref: surface.Surface = surface.Surface(handle: 0, width: root_rect.w, height: root_rect.h)
+    var frame: surface.Frame = surface.Frame(surface: surface_ref, width: root_rect.w, height: root_rect.h, stride: root_rect.w * 4, pixels: pixels)
     var ctx: draw.DrawContext = draw.DrawContext(frame: frame)
     let clear_ok: Int = draw.clear(ctx, bg)
     let panel_ok: Int = draw.rect(ctx, surface.Rect(x: 10, y: 8, w: 150, h: 96), panel)
-    let _47 = block.text_char_width(title_spec)
-    let _48 = block.text_effective_line_height(title_spec)
-    let render_ok: Int = draw.text_glyph_run(ctx, text_rect, title_spec.text_len, _47, _48, fg)
-    let _49 = surface.Rect(x: input_rect.x + 10, y: input_rect.y + 8, w: 100, h: 18)
-    let _50 = block.text_char_width(input_spec)
-    let _51 = block.text_effective_line_height(input_spec)
-    let input_render_ok: Int = draw.text_glyph_run(ctx, _49, input_spec.text_len, _50, _51, fg)
-    let _52 = input_rect.x + 10 + text.editable_caret(input_block.state) * 6
-    let _53 = input_rect.y + 6
-    let caret_ok: Int = draw.text_caret(ctx, _52, _53, 22, accent)
-    var _54 = block.id_value(root.id) == 1
-    if _54:
-        _54 = block.id_value(title.parent_id) == 1
-    if _54:
-        _54 = block.id_value(input.parent_id) == 1
-    if _54:
-        _54 = title.props.text_len == 28
-    if _54:
-        _54 = input.props.text_len == text.editable_len(input_block.state)
-    if _54:
-        _54 = measured.w == text_rect.w
-    if _54:
-        _54 = measured.h >= 20
-    if _54:
-        _54 = line_count >= 2
-    if _54:
-        _54 = ellipsis_len > 0
-    if _54:
-        _54 = ellipsis_len < title_spec.text_len
-    if _54:
-        _54 = fallback_len >= 2
-    if _54:
-        _54 = cache_status == block.text_cache_error_ok()
-    if _54:
-        _54 = edit.ok
-    if _54:
-        _54 = text.editable_validate(input_block.state) == text.error_none()
-    if _54:
-        _54 = block.text_is_editable(input_block.spec)
-    if _54:
-        _54 = focus_status == 1
-    if _54:
-        _54 = clear_ok == 0
-    if _54:
-        _54 = panel_ok == 0
-    if _54:
-        _54 = render_ok == draw.text_command_render()
-    if _54:
-        _54 = input_render_ok == draw.text_command_render()
-    if _54:
-        _54 = caret_ok == draw.text_command_caret()
-    if _54:
-        _54 = app.focused_id == 3
-    if _54:
+    let render_ok: Int = draw.text_glyph_run(ctx, text_rect, title_spec.text_len, block.text_char_width(title_spec), block.text_effective_line_height(title_spec), fg)
+    let input_render_ok: Int = draw.text_glyph_run(ctx, surface.Rect(x: input_rect.x + 10, y: input_rect.y + 8, w: 100, h: 18), input_spec.text_len, block.text_char_width(input_spec), block.text_effective_line_height(input_spec), fg)
+    let caret_ok: Int = draw.text_caret(ctx, input_rect.x + 10 + text.editable_caret(input_block.state) * 6, input_rect.y + 6, 22, accent)
+    if block.id_value(root.id) == 1 && block.id_value(title.parent_id) == 1 && block.id_value(input.parent_id) == 1 && title.props.text_len == 28 && input.props.text_len == text.editable_len(input_block.state) && measured.w == text_rect.w && measured.h >= 20 && line_count >= 2 && ellipsis_len > 0 && ellipsis_len < title_spec.text_len && fallback_len >= 2 && cache_status == block.text_cache_error_ok() && edit.ok && text.editable_validate(input_block.state) == text.error_none() && block.text_is_editable(input_block.spec) && focus_status == 1 && clear_ok == 0 && panel_ok == 0 && render_ok == draw.text_command_render() && input_render_ok == draw.text_command_render() && caret_ok == draw.text_command_caret() && app.focused_id == 3:
         return 0
     return 1

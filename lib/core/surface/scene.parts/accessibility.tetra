@@ -1,0 +1,332 @@
+// Canonical Surface 2 accessibility payload derived from the immutable scene
+// and the matching layout generation. Hosts consume this flat format; they do
+// not reconstruct semantics from pixels, component names or source files.
+// Effects: mem
+module lib.core.scene
+
+func accessibility_payload_magic() -> Int:
+    return 844644692
+
+func accessibility_payload_version() -> Int:
+    return 2
+
+func accessibility_payload_header_bytes() -> Int:
+    return 32
+
+func accessibility_payload_record_words() -> Int:
+    return 24
+
+func accessibility_payload_record_bytes() -> Int:
+    return accessibility_payload_record_words() * 4
+
+func accessibility_flag_hidden() -> Int:
+    return 1
+
+func accessibility_flag_disabled() -> Int:
+    return 2
+
+func accessibility_flag_selected() -> Int:
+    return 4
+
+func accessibility_flag_error() -> Int:
+    return 8
+
+func accessibility_flag_loading() -> Int:
+    return 16
+
+func accessibility_flag_focused() -> Int:
+    return 32
+
+func accessibility_payload_put_i32(out: inout []u8, offset: Int, value: Int) -> Int
+uses mem:
+    if offset < 0 || offset > out.len - 4:
+        return -error_capacity()
+    if value < 0:
+        let magnitude: Int = 0 - value - 1
+        out[offset] = 255 - magnitude % 256
+        out[offset + 1] = 255 - magnitude / 256 % 256
+        out[offset + 2] = 255 - magnitude / 65536 % 256
+        out[offset + 3] = 255 - magnitude / 16777216 % 256
+        return offset + 4
+    out[offset] = value % 256
+    out[offset + 1] = value / 256 % 256
+    out[offset + 2] = value / 65536 % 256
+    out[offset + 3] = value / 16777216 % 256
+    return offset + 4
+
+func accessibility_payload_get_i32(payload: borrow []u8, offset: Int) -> Int:
+    if offset < 0 || offset > payload.len - 4:
+        return -2147483648
+    if payload[offset + 3] >= 128:
+        let magnitude: Int = 255 - payload[offset] + (255 - payload[offset + 1]) * 256 + (255 - payload[offset + 2]) * 65536 + (255 - payload[offset + 3]) * 16777216
+        return 0 - magnitude - 1
+    return payload[offset] + payload[offset + 1] * 256 + payload[offset + 2] * 65536 + payload[offset + 3] * 16777216
+
+func accessibility_payload_required_bytes(arena: borrow SceneArena, scene: ResolvedScene) -> Int:
+    if !resolved_scene_valid(arena, scene):
+        return -error_state()
+    let count: Int = resolved_node_count(arena, scene)
+    let text_len: Int = active_text_count(arena)
+    if count <= 0 || text_len < 0 || count > (2147483647 - accessibility_payload_header_bytes() - text_len) / accessibility_payload_record_bytes():
+        return -error_capacity()
+    return accessibility_payload_header_bytes() + count * accessibility_payload_record_bytes() + text_len
+
+func accessibility_payload_text_offset(arena: borrow SceneArena, value: TextRef) -> Int:
+    if !active_text_ref_valid(arena, value):
+        return -1
+    return active_get(arena, value.slot + 1)
+
+func accessibility_payload_text_len(arena: borrow SceneArena, value: TextRef) -> Int:
+    if !active_text_ref_valid(arena, value):
+        return 0
+    return active_get(arena, value.slot + 2)
+
+func accessibility_payload_state_flags(arena: borrow SceneArena, node: NodeRef) -> Int:
+    var flags: Int = 0
+    if node_a11y_hidden(arena, node):
+        flags = flags + accessibility_flag_hidden()
+    let state: StateProps = state_at(arena, node_state(arena, node))
+    if state.disabled != 0:
+        flags = flags + accessibility_flag_disabled()
+    if state.selected != 0:
+        flags = flags + accessibility_flag_selected()
+    if state.error != 0:
+        flags = flags + accessibility_flag_error()
+    if state.loading != 0:
+        flags = flags + accessibility_flag_loading()
+    return flags
+
+func accessibility_payload_state_flags_with_focus(arena: borrow SceneArena, node: NodeRef, focused: Key) -> Int:
+    var flags: Int = accessibility_payload_state_flags(arena, node)
+    let node_key_value: Key = node_key(arena, node)
+    if !key_is_none(focused) && node_key_value.hi == focused.hi && node_key_value.lo == focused.lo:
+        flags = flags + accessibility_flag_focused()
+    return flags
+
+func serialize_accessibility_payload_with_focus(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, focused: Key, out: inout []u8) -> Int
+uses mem:
+    let required: Int = accessibility_payload_required_bytes(arena, scene)
+    if required <= 0:
+        return required
+    if out.len < required:
+        return -error_capacity()
+    let count: Int = resolved_node_count(arena, scene)
+    if cache.generation != scene.epoch || cache.count != count || cache.dirty_roots.len <= 0 || cache.dirty_roots[0] != 0:
+        return -error_state()
+    if !key_is_none(focused) && !resolved_ref_valid(arena, scene, resolved_find_key(arena, scene, focused)):
+        return -error_invalid()
+    var preflight: Int = 0
+    while preflight < count:
+        let preflight_node: NodeRef = resolved_node_at(arena, scene, preflight)
+        let preflight_key: Key = node_key(arena, preflight_node)
+        let preflight_box: LayoutBox = layout_box_for_key(cache, preflight_key)
+        if node_ref_is_none(preflight_node) || key_is_none(preflight_key) || preflight_box.width < 0 || preflight_box.height < 0:
+            return -error_invalid()
+        preflight = preflight + 1
+    var clear: Int = 0
+    while clear < required:
+        out[clear] = 0
+        clear = clear + 1
+    let text_offset: Int = accessibility_payload_header_bytes() + count * accessibility_payload_record_bytes()
+    let _magic: Int = accessibility_payload_put_i32(out, 0, accessibility_payload_magic())
+    let _version: Int = accessibility_payload_put_i32(out, 4, accessibility_payload_version())
+    let _generation: Int = accessibility_payload_put_i32(out, 8, scene.epoch)
+    let _count: Int = accessibility_payload_put_i32(out, 12, count)
+    let _stride: Int = accessibility_payload_put_i32(out, 16, accessibility_payload_record_words())
+    let _text_offset: Int = accessibility_payload_put_i32(out, 20, text_offset)
+    let _text_len: Int = accessibility_payload_put_i32(out, 24, active_text_count(arena))
+    let _total: Int = accessibility_payload_put_i32(out, 28, required)
+    var index: Int = 0
+    while index < count:
+        let node: NodeRef = resolved_node_at(arena, scene, index)
+        let node_key_value: Key = node_key(arena, node)
+        let parent: NodeRef = node_parent(arena, node)
+        var parent_key: Key = key_none()
+        if !node_ref_is_none(parent):
+            parent_key = node_key(arena, parent)
+        let label: TextRef = node_a11y_label(arena, node)
+        let description: TextRef = node_a11y_description(arena, node)
+        let value: TextRef = node_a11y_value(arena, node)
+        let labelled_by: Key = node_a11y_labelled_by(arena, node)
+        let described_by: Key = node_a11y_described_by(arena, node)
+        let bounds: LayoutBox = layout_box_for_key(cache, node_key_value)
+        let base: Int = accessibility_payload_header_bytes() + index * accessibility_payload_record_bytes()
+        let _key_hi: Int = accessibility_payload_put_i32(out, base, node_key_value.hi)
+        let _key_lo: Int = accessibility_payload_put_i32(out, base + 4, node_key_value.lo)
+        let _parent_hi: Int = accessibility_payload_put_i32(out, base + 8, parent_key.hi)
+        let _parent_lo: Int = accessibility_payload_put_i32(out, base + 12, parent_key.lo)
+        let _role: Int = accessibility_payload_put_i32(out, base + 16, node_a11y_role(arena, node))
+        let _flags: Int = accessibility_payload_put_i32(out, base + 20, accessibility_payload_state_flags_with_focus(arena, node, focused))
+        let _actions: Int = accessibility_payload_put_i32(out, base + 24, node_a11y_actions(arena, node))
+        let _name_offset: Int = accessibility_payload_put_i32(out, base + 28, accessibility_payload_text_offset(arena, label))
+        let _name_len: Int = accessibility_payload_put_i32(out, base + 32, accessibility_payload_text_len(arena, label))
+        let _description_offset: Int = accessibility_payload_put_i32(out, base + 36, accessibility_payload_text_offset(arena, description))
+        let _description_len: Int = accessibility_payload_put_i32(out, base + 40, accessibility_payload_text_len(arena, description))
+        let _value_offset: Int = accessibility_payload_put_i32(out, base + 44, accessibility_payload_text_offset(arena, value))
+        let _value_len: Int = accessibility_payload_put_i32(out, base + 48, accessibility_payload_text_len(arena, value))
+        let _x: Int = accessibility_payload_put_i32(out, base + 52, bounds.x)
+        let _y: Int = accessibility_payload_put_i32(out, base + 56, bounds.y)
+        let _width: Int = accessibility_payload_put_i32(out, base + 60, bounds.width)
+        let _height: Int = accessibility_payload_put_i32(out, base + 64, bounds.height)
+        let _labelled_hi: Int = accessibility_payload_put_i32(out, base + 68, labelled_by.hi)
+        let _labelled_lo: Int = accessibility_payload_put_i32(out, base + 72, labelled_by.lo)
+        let _described_hi: Int = accessibility_payload_put_i32(out, base + 76, described_by.hi)
+        let _described_lo: Int = accessibility_payload_put_i32(out, base + 80, described_by.lo)
+        let _focus_order: Int = accessibility_payload_put_i32(out, base + 84, node_a11y_focus_order(arena, node))
+        let _reading_order: Int = accessibility_payload_put_i32(out, base + 88, node_a11y_reading_order(arena, node))
+        let _reserved: Int = accessibility_payload_put_i32(out, base + 92, 0)
+        index = index + 1
+    let active_text_base_value: Int = active_text_base(arena)
+    var text_index: Int = 0
+    while text_index < active_text_count(arena):
+        out[text_offset + text_index] = arena.text[active_text_base_value + text_index]
+        text_index = text_index + 1
+    if accessibility_payload_validate(__method.borrow(out.window(0, required))) != error_ok():
+        return -error_invalid()
+    return required
+
+func serialize_accessibility_payload(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, out: inout []u8) -> Int
+uses mem:
+    return serialize_accessibility_payload_with_focus(arena, scene, cache, key_none(), out)
+
+func accessibility_payload_node_count(payload: borrow []u8) -> Int:
+    if payload.len < accessibility_payload_header_bytes():
+        return 0
+    return accessibility_payload_get_i32(payload, 12)
+
+func accessibility_payload_record_base(payload: borrow []u8, index: Int) -> Int:
+    let count: Int = accessibility_payload_node_count(payload)
+    if index < 0 || index >= count:
+        return -1
+    return accessibility_payload_header_bytes() + index * accessibility_payload_record_bytes()
+
+func accessibility_payload_key_exists(payload: borrow []u8, hi: Int, lo: Int) -> Bool:
+    if hi == -1 && lo == -1:
+        return true
+    var index: Int = 0
+    while index < accessibility_payload_node_count(payload):
+        let base: Int = accessibility_payload_record_base(payload, index)
+        if accessibility_payload_get_i32(payload, base) == hi && accessibility_payload_get_i32(payload, base + 4) == lo:
+            return true
+        index = index + 1
+    return false
+
+func accessibility_payload_key_index(payload: borrow []u8, hi: Int, lo: Int) -> Int:
+    var index: Int = 0
+    while index < accessibility_payload_node_count(payload):
+        let base: Int = accessibility_payload_record_base(payload, index)
+        if accessibility_payload_get_i32(payload, base) == hi && accessibility_payload_get_i32(payload, base + 4) == lo:
+            return index
+        index = index + 1
+    return -1
+
+func accessibility_payload_text_range_valid(payload: borrow []u8, base: Int, offset_field: Int) -> Bool:
+    let offset: Int = accessibility_payload_get_i32(payload, base + offset_field)
+    let len: Int = accessibility_payload_get_i32(payload, base + offset_field + 4)
+    let text_len: Int = accessibility_payload_get_i32(payload, 24)
+    if offset == -1:
+        return len == 0
+    if offset < 0 || len < 0 || offset > text_len - len:
+        return false
+    let text_offset: Int = accessibility_payload_get_i32(payload, 20)
+    return text.validate_utf8(__method.borrow(payload.window(text_offset + offset, len)))
+
+func accessibility_payload_validate(payload: borrow []u8) -> Int:
+    if payload.len < accessibility_payload_header_bytes() || accessibility_payload_get_i32(payload, 0) != accessibility_payload_magic() || accessibility_payload_get_i32(payload, 4) != accessibility_payload_version():
+        return error_invalid()
+    let generation: Int = accessibility_payload_get_i32(payload, 8)
+    let count: Int = accessibility_payload_get_i32(payload, 12)
+    let record_words: Int = accessibility_payload_get_i32(payload, 16)
+    let text_offset: Int = accessibility_payload_get_i32(payload, 20)
+    let text_len: Int = accessibility_payload_get_i32(payload, 24)
+    let total: Int = accessibility_payload_get_i32(payload, 28)
+    if generation <= 0 || count <= 0 || record_words != accessibility_payload_record_words() || text_len < 0 || total != payload.len:
+        return error_invalid()
+    if count > (payload.len - accessibility_payload_header_bytes()) / accessibility_payload_record_bytes() || text_offset != accessibility_payload_header_bytes() + count * accessibility_payload_record_bytes() || text_offset > payload.len - text_len:
+        return error_invalid()
+    var root_count: Int = 0
+    var index: Int = 0
+    while index < count:
+        let base: Int = accessibility_payload_record_base(payload, index)
+        let key_hi: Int = accessibility_payload_get_i32(payload, base)
+        let key_lo: Int = accessibility_payload_get_i32(payload, base + 4)
+        let parent_hi: Int = accessibility_payload_get_i32(payload, base + 8)
+        let parent_lo: Int = accessibility_payload_get_i32(payload, base + 12)
+        let flags: Int = accessibility_payload_get_i32(payload, base + 20)
+        let width: Int = accessibility_payload_get_i32(payload, base + 60)
+        let height: Int = accessibility_payload_get_i32(payload, base + 64)
+        let first_key_index: Int = accessibility_payload_key_index(payload, key_hi, key_lo)
+        let parent_index: Int = accessibility_payload_key_index(payload, parent_hi, parent_lo)
+        if parent_hi == -1 && parent_lo == -1:
+            root_count = root_count + 1
+        if key_hi == -1 && key_lo == -1 || first_key_index != index || flags < 0 || flags > 63 || width < 0 || height < 0:
+            return error_invalid()
+        if parent_hi != -1 || parent_lo != -1:
+            if parent_hi == -1 || parent_lo == -1 || parent_index < 0 || parent_index >= index:
+                return error_invalid()
+        if !accessibility_payload_text_range_valid(payload, base, 28) || !accessibility_payload_text_range_valid(payload, base, 36) || !accessibility_payload_text_range_valid(payload, base, 44):
+            return error_invalid()
+        if !accessibility_payload_key_exists(payload, accessibility_payload_get_i32(payload, base + 68), accessibility_payload_get_i32(payload, base + 72)) || !accessibility_payload_key_exists(payload, accessibility_payload_get_i32(payload, base + 76), accessibility_payload_get_i32(payload, base + 80)) || accessibility_payload_get_i32(payload, base + 92) != 0:
+            return error_invalid()
+        index = index + 1
+    if root_count != 1:
+        return error_invalid()
+    return error_ok()
+
+func accessibility_payload_role(payload: borrow []u8, index: Int) -> Int:
+    return accessibility_payload_get_i32(payload, accessibility_payload_record_base(payload, index) + 16)
+
+func accessibility_payload_flags(payload: borrow []u8, index: Int) -> Int:
+    return accessibility_payload_get_i32(payload, accessibility_payload_record_base(payload, index) + 20)
+
+func accessibility_payload_action(payload: borrow []u8, index: Int) -> Int:
+    return accessibility_payload_get_i32(payload, accessibility_payload_record_base(payload, index) + 24)
+
+func accessibility_payload_bounds(payload: borrow []u8, index: Int) -> LayoutBox:
+    let base: Int = accessibility_payload_record_base(payload, index)
+    if base < 0:
+        return layout_box_empty()
+    return LayoutBox(x: accessibility_payload_get_i32(payload, base + 52), y: accessibility_payload_get_i32(payload, base + 56), width: accessibility_payload_get_i32(payload, base + 60), height: accessibility_payload_get_i32(payload, base + 64), content_width: 0, content_height: 0, z_index: 0, flags: 1)
+
+func accessibility_payload_relationship_hi(payload: borrow []u8, index: Int, kind: Int) -> Int:
+    let base: Int = accessibility_payload_record_base(payload, index)
+    if kind == 0:
+        return accessibility_payload_get_i32(payload, base + 68)
+    return accessibility_payload_get_i32(payload, base + 76)
+
+func accessibility_payload_relationship_lo(payload: borrow []u8, index: Int, kind: Int) -> Int:
+    let base: Int = accessibility_payload_record_base(payload, index)
+    if kind == 0:
+        return accessibility_payload_get_i32(payload, base + 72)
+    return accessibility_payload_get_i32(payload, base + 80)
+
+func accessibility_payload_focus_order(payload: borrow []u8, index: Int) -> Int:
+    return accessibility_payload_get_i32(payload, accessibility_payload_record_base(payload, index) + 84)
+
+func accessibility_payload_reading_order(payload: borrow []u8, index: Int) -> Int:
+    return accessibility_payload_get_i32(payload, accessibility_payload_record_base(payload, index) + 88)
+
+func accessibility_payload_text_equals(payload: borrow []u8, index: Int, offset_field: Int, expected: borrow String) -> Bool:
+    if accessibility_payload_validate(payload) != error_ok():
+        return false
+    let base: Int = accessibility_payload_record_base(payload, index)
+    let start: Int = accessibility_payload_get_i32(payload, base + offset_field)
+    let len: Int = accessibility_payload_get_i32(payload, base + offset_field + 4)
+    if start < 0 || len != string_len(expected):
+        return false
+    let text_offset: Int = accessibility_payload_get_i32(payload, 20)
+    var cursor: Int = 0
+    for ch in expected:
+        if payload[text_offset + start + cursor] != ch:
+            return false
+        cursor = cursor + 1
+    return true
+
+func accessibility_payload_name_equals(payload: borrow []u8, index: Int, expected: borrow String) -> Bool:
+    return accessibility_payload_text_equals(payload, index, 28, expected)
+
+func accessibility_payload_description_equals(payload: borrow []u8, index: Int, expected: borrow String) -> Bool:
+    return accessibility_payload_text_equals(payload, index, 36, expected)
+
+func accessibility_payload_value_equals(payload: borrow []u8, index: Int, expected: borrow String) -> Bool:
+    return accessibility_payload_text_equals(payload, index, 44, expected)
