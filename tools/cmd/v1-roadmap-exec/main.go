@@ -44,6 +44,23 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return writeCanonical(stdout, stderr, receipt)
 	}
+	if len(argv) == 11 && argv[0] == "execute-task" && argv[1] == "--task" && argv[3] == "--graph" && argv[5] == "--task-io" && argv[7] == "--proof-registry" && argv[9] == "--private-stage" {
+		repo, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		receipt, err := controller.ExecuteProductTask(context.Background(), controller.ProductTaskOptions{
+			RepoRoot: repo, TaskID: argv[2], GraphPath: argv[4], TaskIOPath: argv[6],
+			ProofPath: argv[8], PrivateStage: argv[10],
+			InvocationArgv: append([]string{"v1-roadmap-exec"}, argv...),
+		})
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return writeCanonical(stdout, stderr, receipt)
+	}
 	if len(argv) == 7 && argv[0] == "capture-bootstrap" && argv[1] == "--task" && argv[3] == "--raw-root" && argv[5] == "--out" {
 		repo, err := os.Getwd()
 		if err != nil {
@@ -122,7 +139,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return writeCanonical(stdout, stderr, result)
 	}
-	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-0N --private-stage ABS --provisional-receipt ABS | capture-bootstrap --task WK-EXE-0N --raw-root ABS --out PATH | run-bootstrap-mutation-corpus --task WK-EXE-05|06 --corpus PATH --private-stage ABS --raw-result ABS | freeze --capsule PATH --verification-root PATH | release-bootstrap-trust-ready --trust-inputs ABS --trust-bundle ABS --proof-seal ABS --out ABS | acquire-bootstrap-trust-ready --trust-inputs ABS --trust-bundle ABS --proof-seal ABS --receipt ABS")
+	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-0N --private-stage ABS --provisional-receipt ABS | execute-task --task V1-NNN --graph PATH --task-io PATH --proof-registry PATH --private-stage ABS | capture-bootstrap --task WK-EXE-0N --raw-root ABS --out PATH | run-bootstrap-mutation-corpus --task WK-EXE-05|06 --corpus PATH --private-stage ABS --raw-result ABS | freeze --capsule PATH --verification-root PATH | release-bootstrap-trust-ready --trust-inputs ABS --trust-bundle ABS --proof-seal ABS --out ABS | acquire-bootstrap-trust-ready --trust-inputs ABS --trust-bundle ABS --proof-seal ABS --receipt ABS")
 	return 2
 }
 
