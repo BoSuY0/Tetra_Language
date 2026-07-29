@@ -701,6 +701,22 @@ func copyAndDigestTree(source, destination string) (string, uint64, error) {
 }
 
 func copyAndDigestOutput(source, destination, kind string) (string, uint64, error) {
+	if _, err := os.Lstat(destination); err == nil {
+		sourceDigest, sourceSize, err := digestOutput(source, kind)
+		if err != nil {
+			return "", 0, err
+		}
+		destinationDigest, destinationSize, err := digestOutput(destination, kind)
+		if err != nil {
+			return "", 0, err
+		}
+		if sourceDigest != destinationDigest || sourceSize != destinationSize {
+			return "", 0, errors.New("overlapping private stage output differs")
+		}
+		return sourceDigest, sourceSize, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", 0, err
+	}
 	if kind == "directory" {
 		return copyAndDigestTree(source, destination)
 	}

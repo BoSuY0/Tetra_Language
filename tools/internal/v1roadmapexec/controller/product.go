@@ -250,7 +250,10 @@ func loadProductTaskContract(taskID string, graphBytes, taskIOBytes, proofBytes 
 	}
 	pathByLocator := make(map[string]bootstrapOutputContract)
 	for _, path := range row.Paths {
-		if path.Access != "write" || path.AvailabilityPhase != "implementation" || path.Producer != taskID || path.OutputOwner != taskID {
+		if (path.Access != "write" && path.Access != "read_write") ||
+			path.AvailabilityPhase != "implementation" ||
+			path.Producer != taskID ||
+			path.OutputOwner != taskID {
 			continue
 		}
 		if err := validateRepositoryLocator(path.Locator); err != nil {
