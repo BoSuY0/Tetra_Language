@@ -6,9 +6,14 @@ This draft tracks the release-note shape for Tetra v1.0. The current public rele
 Canonical scope and release process:
 
 - `docs/spec/flow/v1_scope.md`
+- `docs/contracts/release/v1-scope.v1.json`
+- `docs/contracts/release/canonical-paths.v1.json`
 - `docs/checklists/v1_0_release_gate.md`
 - `docs/release/policy/artifact_policy.md`
 - `docs/release/policy/rc_process.md`
+
+Both registries consume typed A0 status `DECIDED`. They do not accept `approved`, reviewer names,
+or person-signoff fields as technical decision authority and do not authorize RC/final publication.
 
 ## Target Profile
 

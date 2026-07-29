@@ -72,6 +72,12 @@ Review date: 2026-06-03.
   - Inputs crossing boundary: reviewer signoff Markdown and artifact hashes.
   - Existing control: `scripts/release/v1_0/security-review.sh` and
     `tools/scriptstest/security_review_test.go`.
+- Boundary: Release truth path and scope selection
+  - Inputs crossing boundary: canonical path rows, superseded paths, A0 scope rows, and decision
+    status.
+  - Existing control: `docs/contracts/release/canonical-paths.v1.json` and
+    `docs/contracts/release/v1-scope.v1.json` require typed `DECIDED` authority and reject
+    duplicate, missing, narrowed, or person-signoff substitutions.
 
 ## Abuse Paths And Mitigations
 
@@ -107,6 +113,11 @@ Review date: 2026-06-03.
   - Mitigation evidence: `security-review.sh` validates current commit, reviewer fields,
     decision, evidence commands, artifact hashes, residual risks, and template-text rejection.
   - Residual risk: Human reviewer judgement remains required for final release decisions.
+- Abuse path: A duplicate path or forged `approved`/reviewer field silently narrows A0 scope.
+  - Mitigation evidence: canonical-path and v1-scope validators bind exact typed rows to
+    `DECIDED` authority and reject superseded live-manifest references.
+  - Residual risk: Historical documents remain searchable and must not be treated as current
+    release evidence.
 
 ## Open Questions For Future Evidence
 

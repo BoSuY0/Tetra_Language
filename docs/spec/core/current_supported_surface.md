@@ -8,6 +8,12 @@ the repository may describe as supported now, and what must still be described a
 `v1.0.0` is a future label. The future scope contract remains `docs/spec/flow/v1_scope.md`, but the
 current user-facing and release-facing truth is the `v0.4.0` local compiler/tooling profile.
 
+The typed release-truth path registry is
+`docs/contracts/release/canonical-paths.v1.json`, with closed schema
+`docs/contracts/release/canonical-paths.schema.json`. It is the executable uniqueness boundary for
+current release concepts; root-level historical duplicates and stale generated snapshots cannot
+satisfy current support or release claims.
+
 ## Current Minor Scope
 
 The current minor line is `v0.4.0`. Its release identity and verification surface are tracked here:

@@ -37,6 +37,8 @@ var (
 	verifyReleaseTruthDocs      = verifydocs.Testing.VerifyReleaseTruthDocs
 	currentReleaseTruthDocPaths = verifydocs.Testing.CurrentReleaseTruthDocPaths
 	verifySurfaceReleaseDocs    = verifydocs.Testing.VerifySurfaceReleaseDocs
+	validateV1ScopeRegistry     = verifydocs.Testing.ValidateV1ScopeRegistry
+	validateCanonicalPaths      = verifydocs.Testing.ValidateCanonicalPathsRegistry
 
 	verifyMemoryIslandsSurfaceReleaseDocs = verifydocs.Testing.VerifyMemoryIslandsSurfaceReleaseDocs
 

@@ -1,12 +1,312 @@
 package verifydocs
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 )
+
+const v1ScopeRegistrySchema = "https://tetra-lang.org/schemas/release/v1-scope.schema.json"
+
+type v1ScopeAuthority struct {
+	Status string `json:"status"`
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+}
+
+type v1ScopeRow struct {
+	Ordinal           int      `json:"ordinal"`
+	RowID             string   `json:"row_id"`
+	Area              string   `json:"area"`
+	Requirement       string   `json:"requirement"`
+	SourcePath        string   `json:"source_path"`
+	SourceAnchor      string   `json:"source_anchor"`
+	Owner             string   `json:"owner"`
+	Gates             []string `json:"gates"`
+	Artifacts         []string `json:"artifacts"`
+	TargetTier        string   `json:"target_tier"`
+	ResidualNonclaims []string `json:"residual_nonclaims"`
+}
+
+type v1ScopeRegistry struct {
+	Schema        string           `json:"schema"`
+	SchemaVersion int              `json:"schema_version"`
+	DecisionID    string           `json:"decision_id"`
+	Authority     v1ScopeAuthority `json:"authority"`
+	RowCount      int              `json:"row_count"`
+	Rows          []v1ScopeRow     `json:"rows"`
+	Nonclaims     []string         `json:"nonclaims"`
+}
+
+var requiredV1ScopeRows = map[string]string{
+	"actor-task-transfer":    "required_constrained",
+	"actors-runtime":         "required_constrained",
+	"async-functions":        "required_constrained",
+	"callable-level0":        "required_constrained",
+	"callable-level1":        "experimental",
+	"callable-level2":        "planned",
+	"capsule-metadata":       "required_constrained",
+	"cli-commands":           "required",
+	"core-type-contracts":    "required_constrained",
+	"docs-manifest":          "required",
+	"eco-local":              "required",
+	"effects-capabilities":   "required",
+	"flow-syntax":            "required",
+	"formatter":              "required",
+	"generic-functions":      "required_constrained",
+	"json-reports":           "required",
+	"lifetime-ssa":           "current",
+	"lsp":                    "required",
+	"native-actor-platform":  "required",
+	"ownership-markers":      "required_constrained",
+	"parser-diagnostics":     "required",
+	"privacy-consent-budget": "required_constrained",
+	"protocol-conformance":   "required_constrained",
+	"resource-lifetime":      "required_constrained",
+	"runtime-abi":            "required",
+	"safety-checks":          "required",
+	"task-runtime":           "required_constrained",
+	"ui-metadata":            "required_constrained",
+}
+
+var requiredV1ScopeRowOrder = []string{
+	"flow-syntax",
+	"parser-diagnostics",
+	"callable-level0",
+	"callable-level1",
+	"callable-level2",
+	"capsule-metadata",
+	"generic-functions",
+	"protocol-conformance",
+	"core-type-contracts",
+	"ownership-markers",
+	"resource-lifetime",
+	"actor-task-transfer",
+	"lifetime-ssa",
+	"safety-checks",
+	"effects-capabilities",
+	"privacy-consent-budget",
+	"async-functions",
+	"task-runtime",
+	"actors-runtime",
+	"native-actor-platform",
+	"runtime-abi",
+	"ui-metadata",
+	"cli-commands",
+	"formatter",
+	"docs-manifest",
+	"json-reports",
+	"lsp",
+	"eco-local",
+}
+
+// ValidateV1ScopeRegistry verifies the machine-readable A0 scope without
+// treating a person name or an "approved" string as decision authority.
+func ValidateV1ScopeRegistry(root, registryPath string) error {
+	registry, err := readV1ScopeRegistry(registryPath)
+	if err != nil {
+		return err
+	}
+	if registry.Schema != v1ScopeRegistrySchema {
+		return fmt.Errorf("v1 scope schema is %q", registry.Schema)
+	}
+	if registry.SchemaVersion != 1 || registry.DecisionID != "A0" {
+		return fmt.Errorf(
+			"v1 scope identity is version=%d decision=%q",
+			registry.SchemaVersion,
+			registry.DecisionID,
+		)
+	}
+	if registry.Authority.Status != "DECIDED" {
+		return fmt.Errorf(
+			"v1 scope authority status is %q, want DECIDED",
+			registry.Authority.Status,
+		)
+	}
+	if registry.Authority.Kind != "typed_decision" {
+		return fmt.Errorf(
+			"v1 scope authority kind is %q, want typed_decision",
+			registry.Authority.Kind,
+		)
+	}
+	if registry.Authority.Source != "docs/release/v1_0/v1_0_scope_decisions.md" {
+		return fmt.Errorf("v1 scope authority source is not canonical")
+	}
+	if registry.RowCount != len(registry.Rows) {
+		return fmt.Errorf(
+			"v1 scope row_count is %d, want %d",
+			registry.RowCount,
+			len(registry.Rows),
+		)
+	}
+	seen := make(map[string]struct{}, len(registry.Rows))
+	for index, row := range registry.Rows {
+		if row.Ordinal != index+1 {
+			return fmt.Errorf(
+				"v1 scope row %q ordinal is %d, want %d",
+				row.RowID,
+				row.Ordinal,
+				index+1,
+			)
+		}
+		if _, exists := seen[row.RowID]; exists {
+			return fmt.Errorf("duplicate row_id %q", row.RowID)
+		}
+		if index >= len(requiredV1ScopeRowOrder) ||
+			row.RowID != requiredV1ScopeRowOrder[index] {
+			want := "<no row>"
+			if index < len(requiredV1ScopeRowOrder) {
+				want = requiredV1ScopeRowOrder[index]
+			}
+			return fmt.Errorf(
+				"v1 scope ordinal %d row_id is %q, want %q",
+				index+1,
+				row.RowID,
+				want,
+			)
+		}
+		seen[row.RowID] = struct{}{}
+		expected, exists := requiredV1ScopeRows[row.RowID]
+		if !exists {
+			return fmt.Errorf("unexpected v1 scope row %q", row.RowID)
+		}
+		if row.Requirement != expected {
+			return fmt.Errorf(
+				"v1 scope row %q requirement is %q, want %q",
+				row.RowID,
+				row.Requirement,
+				expected,
+			)
+		}
+		expectedArea := expectedV1ScopeArea(index)
+		if row.Area != expectedArea {
+			return fmt.Errorf(
+				"v1 scope row %q area is %q, want %q",
+				row.RowID,
+				row.Area,
+				expectedArea,
+			)
+		}
+		if row.Owner == "" || row.SourceAnchor == "" {
+			return fmt.Errorf("v1 scope row %q has empty typed fields", row.RowID)
+		}
+		if row.SourcePath != "docs/spec/flow/v1_scope.md" {
+			return fmt.Errorf("v1 scope row %q uses noncanonical source path", row.RowID)
+		}
+		if len(row.Gates) == 0 || len(row.Artifacts) == 0 {
+			return fmt.Errorf("v1 scope row %q lacks gate or artifact", row.RowID)
+		}
+		expectedTier := expectedV1TargetTier(row.RowID)
+		if row.TargetTier != expectedTier {
+			return fmt.Errorf(
+				"v1 scope row %q target_tier is %q, want %q",
+				row.RowID,
+				row.TargetTier,
+				expectedTier,
+			)
+		}
+	}
+	for rowID := range requiredV1ScopeRows {
+		if _, exists := seen[rowID]; !exists {
+			return fmt.Errorf("missing mandatory row %q", rowID)
+		}
+	}
+	if len(registry.Nonclaims) == 0 {
+		return fmt.Errorf("v1 scope registry has no residual nonclaims")
+	}
+	if root != "" {
+		if err := verifyV1ScopeSources(root, registry); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readV1ScopeRegistry(path string) (v1ScopeRegistry, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return v1ScopeRegistry{}, err
+	}
+	var registry v1ScopeRegistry
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&registry); err != nil {
+		return v1ScopeRegistry{}, fmt.Errorf("decode v1 scope registry: %w", err)
+	}
+	if err := ensureJSONEOF(decoder); err != nil {
+		return v1ScopeRegistry{}, fmt.Errorf("decode v1 scope registry: %w", err)
+	}
+	return registry, nil
+}
+
+func ensureJSONEOF(decoder *json.Decoder) error {
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("multiple JSON values")
+		}
+		return err
+	}
+	return nil
+}
+
+func expectedV1ScopeArea(index int) string {
+	switch {
+	case index < 16:
+		return "language"
+	case index < 22:
+		return "runtime"
+	default:
+		return "tooling"
+	}
+}
+
+func expectedV1TargetTier(rowID string) string {
+	switch rowID {
+	case "actor-task-transfer", "native-actor-platform":
+		return "linux-x64-production"
+	case "callable-level1", "callable-level2", "lifetime-ssa",
+		"task-runtime", "actors-runtime", "ui-metadata", "eco-local":
+		return "registry-scoped"
+	default:
+		return "all-v1-targets"
+	}
+}
+
+func verifyV1ScopeSources(root string, registry v1ScopeRegistry) error {
+	decisionPath := filepath.Join(root, filepath.FromSlash(registry.Authority.Source))
+	decisionRaw, err := os.ReadFile(decisionPath)
+	if err != nil {
+		return fmt.Errorf("read A0 authority: %w", err)
+	}
+	decision := string(decisionRaw)
+	if !strings.Contains(decision, "Status: DECIDED") ||
+		!strings.Contains(decision, "Decision: A0") {
+		return fmt.Errorf("A0 authority is not typed DECIDED")
+	}
+	if strings.Contains(strings.ToLower(decision), "status: approved") {
+		return fmt.Errorf("A0 authority uses forbidden approved status")
+	}
+	scopePath := filepath.Join(root, filepath.FromSlash("docs/spec/flow/v1_scope.md"))
+	scopeRaw, err := os.ReadFile(scopePath)
+	if err != nil {
+		return fmt.Errorf("read canonical v1 scope: %w", err)
+	}
+	scope := string(scopeRaw)
+	for _, row := range registry.Rows {
+		if !strings.Contains(scope, row.SourceAnchor) {
+			return fmt.Errorf(
+				"v1 scope row %q source anchor is missing",
+				row.RowID,
+			)
+		}
+	}
+	return nil
+}
 
 type memoryProductionContractDocPaths struct {
 	RuntimeABI             string

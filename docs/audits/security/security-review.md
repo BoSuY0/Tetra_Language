@@ -8,6 +8,11 @@ Review date: 2026-06-03.
 This file is an input to future release review. It is not the named reviewer release signoff
 consumed by `scripts/release/v1_0/security-review.sh`.
 
+Release-truth selection is separately bound by
+`docs/contracts/release/canonical-paths.v1.json` under typed A0 status `DECIDED`. This audit cannot
+be promoted by an `approved` string, person identity, or reviewer field; candidate security signoff
+remains a distinct external release boundary.
+
 ## Scope
 
 P24.0 reviews the surfaces that can bypass normal safety, touch host or runtime capabilities, parse

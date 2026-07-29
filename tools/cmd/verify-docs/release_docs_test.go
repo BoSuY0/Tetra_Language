@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,6 +37,63 @@ func surfaceGateCommand() string {
 
 func surfaceProductGateCommand() string {
 	return "bash scripts/release/surface/product-gate.sh"
+}
+
+func TestCanonicalRegistriesValidateProduction(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	if err := validateV1ScopeRegistry(
+		root,
+		filepath.Join(root, "docs", "contracts", "release", "v1-scope.v1.json"),
+	); err != nil {
+		t.Fatalf("v1 scope registry: %v", err)
+	}
+	if err := validateCanonicalPaths(
+		root,
+		filepath.Join(
+			root,
+			"docs",
+			"contracts",
+			"release",
+			"canonical-paths.v1.json",
+		),
+		filepath.Join(root, "docs", "generated", "manifest.json"),
+	); err != nil {
+		t.Fatalf("canonical path registry: %v", err)
+	}
+}
+
+func TestDuplicateCanonicalConceptRejectedByDocsVerifier(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "docs", "contracts", "release",
+		"canonical-paths.v1.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var value map[string]any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		t.Fatal(err)
+	}
+	rows := value["rows"].([]any)
+	duplicate := make(map[string]any)
+	for key, item := range rows[0].(map[string]any) {
+		duplicate[key] = item
+	}
+	duplicate["ordinal"] = float64(len(rows) + 1)
+	value["rows"] = append(rows, duplicate)
+	value["row_count"] = float64(len(rows) + 1)
+	updated, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "canonical-paths.v1.json")
+	if err := os.WriteFile(path, updated, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = validateCanonicalPaths("", path, "")
+	if err == nil || !strings.Contains(err.Error(), "duplicate concept_id") {
+		t.Fatalf("want duplicate concept rejection, got %v", err)
+	}
 }
 
 func TestVerifyReleaseTruthDocsRejectsMisleadingCurrentReleaseLanguage(t *testing.T) {

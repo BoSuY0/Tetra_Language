@@ -6559,7 +6559,7 @@
       "name": "Full v1.0 language guarantees",
       "status": "planned",
       "scope": "complete v1.0 release contract after mandatory release-gate evidence",
-      "stability": "future label while repository remains on the v0.4.0 profile",
+      "stability": "future label while repository remains on the v0.4.0 profile; full scope rows and canonical release paths require typed DECIDED A0 validation",
       "docs": [
         "docs/spec/core/current_supported_surface.md",
         "docs/spec/flow/v1_scope.md"
