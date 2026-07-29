@@ -41,103 +41,71 @@
       "pattern": "^[A-Za-z0-9_-]{1,96}$"
     },
     "source_lock": {
-      "$ref": "native-bootstrap-source-lock.v2.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "recipe": {
-      "$ref": "native-bootstrap-recipe.v2.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "command_registry": {
-      "$ref": "native-command-source-registry.v1.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "patch_set": {
-      "$ref": "native-patch-set.v1.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "host_pair": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 4096
-      },
-      "maxItems": 65535
+      "$ref": "object-binding.v1.schema.json"
     },
     "phase_c": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 4096
-      },
-      "maxItems": 65535
+      "$ref": "object-binding.v1.schema.json"
     },
     "phase_p": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 4096
-      },
-      "maxItems": 65535
+      "$ref": "object-binding.v1.schema.json"
     },
     "build_receipts": {
       "type": "array",
       "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 4096
+        "$ref": "object-binding.v1.schema.json"
       },
-      "maxItems": 65535
+      "minItems": 8,
+      "maxItems": 8
     },
     "output_manifests": {
       "type": "array",
       "items": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 4096
+        "$ref": "object-binding.v1.schema.json"
       },
-      "maxItems": 65535
+      "minItems": 8,
+      "maxItems": 8
     },
     "equality": {
-      "$ref": "equality-receipt.v2.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "qualification": {
-      "$ref": "qualification.v2.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "acquire": {
-      "$ref": "native-bootstrap-acquire.v1.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "rust_terminal": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4096
+      "$ref": "object-binding.v1.schema.json"
     },
     "go_terminal": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4096
+      "$ref": "object-binding.v1.schema.json"
     },
     "python_terminal": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4096
+      "$ref": "object-binding.v1.schema.json"
     },
     "lane_set": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4096
+      "$ref": "object-binding.v1.schema.json"
     },
     "installed_tree": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4096
+      "$ref": "object-binding.v1.schema.json"
     },
     "merkle_dag": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4096
+      "$ref": "object-binding.v1.schema.json"
     },
     "toolchain_lock": {
-      "$ref": "toolchain-lock.v2.schema.json"
+      "$ref": "object-binding.v1.schema.json"
     },
     "source_digest_set": {
       "$ref": "source-digest-set.v1.schema.json"

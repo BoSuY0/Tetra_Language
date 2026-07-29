@@ -189,6 +189,41 @@ class NativeToolchainV3SchemaClosureTest(unittest.TestCase):
             self.assertFalse(schema["additionalProperties"])
             self.assertNotIn("unexpected", declared)
 
+    def test_capsule_uses_bindings_and_toolchain_lock_schema_is_finite(self):
+        by_type = {
+            str(row["type"]): json.loads(
+                (ROOT / str(row["path"])).read_text(encoding="utf-8")
+            )
+            for row in authority_rows()
+        }
+        binding = {"$ref": "object-binding.v1.schema.json"}
+        capsule = by_type["NativeBootstrapCapsuleV2"]
+        for field in (
+            "source_lock", "recipe", "command_registry", "patch_set", "host_pair",
+            "phase_c", "phase_p", "equality", "qualification", "acquire",
+            "rust_terminal", "go_terminal", "python_terminal", "lane_set",
+            "installed_tree", "merkle_dag", "toolchain_lock",
+        ):
+            self.assertEqual(capsule["properties"][field], binding, field)
+        for field in ("build_receipts", "output_manifests"):
+            self.assertEqual(
+                capsule["properties"][field],
+                {
+                    "type": "array",
+                    "items": binding,
+                    "minItems": 8,
+                    "maxItems": 8,
+                },
+                field,
+            )
+
+        lock = by_type["ToolchainLockV2"]
+        self.assertEqual(lock["properties"]["capsule"], binding)
+        self.assertEqual(lock["properties"]["schema_version"]["const"], 2)
+        self.assertEqual(lock["properties"]["lane_count"]["const"], 5)
+        self.assertEqual(lock["properties"]["lanes"]["minItems"], 5)
+        self.assertEqual(lock["properties"]["lanes"]["maxItems"], 5)
+
 
 if __name__ == "__main__":
     unittest.main()
