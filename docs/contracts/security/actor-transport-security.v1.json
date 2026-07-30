@@ -1,0 +1,170 @@
+{
+  "schema": "tetra.security.actor-transport-security.v1",
+  "decision": "TD-008-SP1",
+  "tls": {
+    "minimum_version": "TLS1.3",
+    "maximum_version": "TLS1.3",
+    "mutual_authentication": true,
+    "certificate_key_algorithm": "Ed25519",
+    "alpn": "tetra-actor-v1",
+    "zero_rtt": false,
+    "session_resumption": false,
+    "plaintext_fallback": false,
+    "leaf_uri_san_pattern": "^spiffe://tetra/cluster/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/node/(0|[1-9][0-9]{0,9})$",
+    "leaf_uri_san_count": 1,
+    "dns_san_count": 0,
+    "ip_san_count": 0,
+    "root_max_lifetime_days": 3653,
+    "intermediate_max_lifetime_days": 30,
+    "leaf_max_lifetime_hours": 24,
+    "clock_skew_seconds": 300
+  },
+  "authority_manifest": {
+    "schema": "ClusterAuthorityManifestV1",
+    "canonicalization": "RFC8785",
+    "maximum_bytes": 65536,
+    "maximum_validity_days": 366,
+    "exact_keys": [
+      "schema",
+      "cluster_uuid",
+      "bootstrap_epoch",
+      "bootstrap_jcs_sha256",
+      "authority_epoch",
+      "valid_from",
+      "valid_until",
+      "previous_digest",
+      "tls_root_cert_sha256",
+      "tls_root_spki_sha256",
+      "tls_intermediate_spki_sha256",
+      "membership_key_id",
+      "membership_ed25519_public_key",
+      "revocation_key_id",
+      "revocation_ed25519_public_key"
+    ],
+    "signature_preimage": "tetra.actor.cluster-authority.v1 NUL || SHA256(JCS(manifest))",
+    "epoch": "strictly_increasing_nonwrapping",
+    "rotation": "previous_digest_exact",
+    "key_domains_distinct": [
+      "tls",
+      "membership",
+      "revocation"
+    ],
+    "trust_on_first_use": false
+  },
+  "membership_snapshot": {
+    "schema": "MembershipSnapshotV1",
+    "canonicalization": "RFC8785",
+    "maximum_bytes": 1048576,
+    "maximum_rows": 10000,
+    "maximum_validity_hours": 24,
+    "exact_keys": [
+      "schema",
+      "cluster_uuid",
+      "version",
+      "valid_from",
+      "valid_until",
+      "authority_epoch",
+      "key_id",
+      "members"
+    ],
+    "row_keys": [
+      "node_id",
+      "node_epoch",
+      "spiffe_uri",
+      "leaf_spki_sha256",
+      "capability_digest",
+      "status"
+    ],
+    "row_order": "node_id_numeric_ascending",
+    "statuses": [
+      "ACTIVE",
+      "DRAINING"
+    ],
+    "signature_preimage": "tetra.actor.membership.v1 NUL || SHA256(JCS(snapshot))"
+  },
+  "revocation_snapshot": {
+    "schema": "RevocationSnapshotV1",
+    "canonicalization": "RFC8785",
+    "maximum_bytes": 1048576,
+    "maximum_rows": 10000,
+    "maximum_validity_hours": 24,
+    "exact_keys": [
+      "schema",
+      "cluster_uuid",
+      "version",
+      "valid_from",
+      "valid_until",
+      "authority_epoch",
+      "key_id",
+      "entries"
+    ],
+    "row_keys": [
+      "node_id",
+      "node_epoch",
+      "leaf_spki_sha256",
+      "reason",
+      "revoked_at"
+    ],
+    "row_order": "node_id,node_epoch,reason",
+    "reasons": [
+      { "id": 1, "name": "KEY_COMPROMISE" },
+      { "id": 2, "name": "NODE_RETIRED" },
+      { "id": 3, "name": "POLICY" }
+    ],
+    "signature_preimage": "tetra.actor.revocation.v1 NUL || SHA256(JCS(snapshot))",
+    "equal_version_policy": "byte_identical_jcs_and_signature_only"
+  },
+  "readiness": {
+    "recheck_max_interval_seconds": 60,
+    "recheck_on_every_hello": true,
+    "expired_authority_closes_sessions": true,
+    "expired_membership_closes_sessions": true,
+    "expired_revocation_closes_sessions": true,
+    "revoked_generation_notification": "exactly_one_NODE_DOWN",
+    "leaf_rotation": "drain_then_fresh_strictly_newer_node_epoch",
+    "dual_live_hot_key_swap": false
+  },
+  "credential_custody": {
+    "private_key_api": "OpaqueLockedEd25519SignerV1",
+    "required_controls": [
+      "mlock",
+      "MADV_DONTDUMP",
+      "MADV_WIPEONFORK",
+      "RLIMIT_CORE=0"
+    ],
+    "forbidden_locations": [
+      "argv",
+      "environment",
+      "pathname",
+      "log",
+      "report",
+      "generic key API"
+    ],
+    "launcher_adoption_operation": 6,
+    "sender_close_confirmation_operation": 7,
+    "ready_before_sender_close_confirmation": false
+  },
+  "remote_privacy_envelope": {
+    "bytes": 80,
+    "endian": "big",
+    "purpose_registry_version": 1,
+    "required_purpose": "actor.remote",
+    "credential_allowed": false,
+    "consent_token_transfer": false,
+    "message_value_max_bytes": 65456,
+    "spawn_state_max_bytes": 65136,
+    "validation_before_allocation": true,
+    "digest_preimage": "tetra.actor.remote-privacy-envelope.v1 NUL || exact_envelope_80_bytes"
+  },
+  "failure_codes": {
+    "TRANSPORT_CA_INVALID": 21249,
+    "TRANSPORT_SAN_INVALID": 21250,
+    "TRANSPORT_NODE_IDENTITY": 21251,
+    "TRANSPORT_PROTOCOL_DIGEST": 21252,
+    "TRANSPORT_REVOCATION_SIGNATURE": 21253,
+    "TRANSPORT_REVOCATION_ROLLBACK": 21254,
+    "TRANSPORT_REVOCATION_EXPIRED": 21255,
+    "TRANSPORT_SESSION_REVOKED": 21256,
+    "TRANSPORT_TLS_PROFILE": 21257
+  }
+}

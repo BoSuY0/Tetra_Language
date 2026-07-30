@@ -1,205 +1,163 @@
-# P24.0 Security Review
+# Tetra v1 Security Review
 
-Status: current-branch P24.0 audit artifact for schema `tetra.security.review_gate.v1` and scope
-`p24.0_security_review_gate`.
+Status: V1-101 design and contract review for the frozen TD-008-SP1 security
+and privacy architecture.
 
-Review date: 2026-06-03.
+This review records the controls and migration blockers visible in the current
+branch. It is not a release signoff, penetration test, certification, or claim
+that the runtime already implements the frozen architecture.
 
-This file is an input to future release review. It is not the named reviewer release signoff
-consumed by `scripts/release/v1_0/security-review.sh`.
+## Executive summary
 
-Release-truth selection is separately bound by
-`docs/contracts/release/canonical-paths.v1.json` under typed A0 status `DECIDED`. This audit cannot
-be promoted by an `approved` string, person identity, or reviewer field; candidate security signoff
-remains a distinct external release boundary.
+TD-008-SP1 defines the direct v1 path: bounded authenticated Unix
+`SOCK_SEQPACKET` for local IPC, compile-time information-flow checks plus a
+one-shot runtime privacy broker, and TLS 1.3 mutual authentication for actor
+transport. V1-101 materializes that path as strict machine-readable contracts
+and an independent validator.
 
-## Scope
+The current runtime remains incompatible with that path in three important
+places. The actor broker is an unauthenticated loopback TCP prototype, the
+surface protocol allocates peer-declared payload lengths before applying a
+profile cap, and `core.consent_token` lowers to a constant sentinel rather than
+an affine broker-issued authorization record. These are implementation
+blockers, not accepted v1 fallbacks.
 
-P24.0 reviews the surfaces that can bypass normal safety, touch host or runtime capabilities, parse
-external protocol bytes, or move package trust across local boundaries:
+## Critical findings
 
-- unsafe APIs
-- capabilities
-- memory allocator
-- network runtime
-- actor runtime
-- DB protocol
-- package/Eco system
-- build scripts
-- supply chain
+### SEC-001 — Actor identity is self-asserted on plaintext TCP
 
-## Evidence Summary
+- Severity: Critical if the prototype is exposed or treated as production
+  actor transport.
+- Owner: Node Agent actor-transport implementation.
+- Location: `cli/internal/actornet/broker.go:58-75`,
+  `cli/internal/actornet/broker.go:162-203`.
+- Evidence: `NewBroker` listens with `net.Listen("tcp", ...)`; `handleConn`
+  registers the node identifier supplied by the first `FrameHello`. There is
+  no TLS peer certificate, cluster membership proof, revocation check, or
+  transcript-bound identity in this path.
+- Impact: a process able to reach the listener can claim another node
+  identifier, receive traffic intended for it, inject frames, or force
+  disconnects. Loopback binding narrows reachability but does not authenticate
+  local processes.
+- Required remediation: replace this production path with the exact
+  `tetra-actor-v1` TLS 1.3 mTLS profile, authority manifest, membership
+  certificate, revocation snapshot, node-ID binding, epoch, sequence, and
+  readiness rules defined by TD-008-SP1. The prototype must remain explicitly
+  non-production until those controls and their negative tests are integrated.
 
-### Unsafe APIs
+## High-priority findings
 
-- Primary evidence: `docs/spec/runtime/unsafe.md`.
-- Primary evidence: `examples/flow/flow_unsafe_cap_mem_smoke.tetra`.
-- Primary evidence: `lib/core/base/capability.tetra`.
-- Current boundary: inventory and policy review; not proof that every unsafe
-  caller is memory safe.
+### SEC-002 — Surface payload allocation is controlled by peer length
 
-### Capabilities
+- Severity: High.
+- Owner: Execution Kernel reactor and Surface Host protocol.
+- Location: `tools/internal/surfacehost/protocol.go:90-113`,
+  `tools/internal/surfacehost/protocol.go:137-161`.
+- Evidence: both readers decode `payloadLen` and pass it directly to
+  `make([]byte, payloadLen)` before an operation-specific packet profile is
+  selected or a fixed receive buffer is used.
+- Impact: a malformed or compromised peer can cause excessive allocation or
+  process termination before semantic validation.
+- Required remediation: receive one complete record into the fixed
+  socket-selected staging buffer, reject `MSG_TRUNC`/`MSG_CTRUNC`, validate the
+  fixed header, then enforce the frozen operation-to-profile and payload caps.
+  Packet bytes must never select staging or ancillary capacity.
 
-- Primary evidence: `docs/spec/runtime/capabilities.md`.
-- Primary evidence: `docs/spec/runtime/effects_capabilities_privacy_v1.md`.
-- Current boundary: `uses` declarations audit effects and do not grant
-  `cap.mem` or `cap.io`.
+### SEC-003 — Consent tokens are constant sentinels
 
-### Memory Allocator
+- Severity: High.
+- Owner: compiler lowering and `PrivacyPolicyDomainV1`.
+- Location: `compiler/internal/lower/lower_expressions.go:3355-3368`.
+- Evidence: `core.consent_token` emits `consentTokenRuntimeSentinel` without
+  obtaining a token from a privacy broker or binding it to data, purpose,
+  sink, actor, policy epoch, expiry, limits, or nonce.
+- Impact: the value cannot establish informed consent, one-shot consumption,
+  revocation, replay resistance, or an auditable authorization decision.
+- Required remediation: lower consent acquisition and sink use to the frozen
+  256-byte affine token ABI and broker state machine. Reject unknown, expired,
+  revoked, consumed, wrong-binding, wrong-epoch, over-limit, and unauditable
+  operations with the TD-008-SP1 failure codes.
 
-- Primary evidence: `compiler/internal/runtimeabi/allocation_contract.go`.
-- Primary evidence: `compiler/internal/runtimeabi/raw_pointer_bounds.go`.
-- Current boundary: runtime ABI evidence with raw-pointer bounds metadata; not
-  a formal memory-safety proof.
+### SEC-004 — Local IPC consumers do not yet share the frozen physical ABI
 
-### Network Runtime
+- Severity: High.
+- Owner: Execution Kernel local-IPC implementation.
+- Location: current surface and actor prototype paths named above.
+- Evidence: the branch contains stream-oriented framing and independently
+  sized payload allocation; it does not yet expose the common packet profiles,
+  ancillary profiles, launcher tickets, transcript MAC, exact sequence state,
+  or affine received-FD guard specified by TD-008-SP1.
+- Impact: individual consumers can diverge on framing, credentials, descriptor
+  ownership, truncation, replay, and resource accounting.
+- Required remediation: integrate
+  `docs/contracts/security/local-ipc-physical-abi.v1.json` as the single
+  physical ABI authority for launcher, surface, privacy, and local actor
+  transports. The receiver must use exactly one destructive
+  `recvmsg(MSG_DONTWAIT|MSG_CMSG_CLOEXEC)`, immediately own every delivered
+  right, and return the process FD count to baseline on all outcomes.
 
-- Primary evidence: `compiler/internal/netrt/io_reactor_coverage.go`.
-- Primary evidence: `compiler/internal/netrt/netrt_linux.go`.
-- Current boundary: Linux epoll v1 and focused reactor evidence; no full
-  production web-stack or cross-platform parity claim.
+## Verified controls
 
-### Actor Runtime
+The following controls are verified at the V1-101 contract/validator boundary,
+not claimed as complete runtime integration:
 
-- Primary evidence: `compiler/internal/actorsrt/actorsrt_core.go`.
-- Primary evidence: `docs/spec/runtime/actors.md`.
-- Current boundary: current actor limits and scheduler prototype evidence; not
-  a production multi-threaded actor runtime.
+- The local IPC contract fixes six packet profiles, five ancillary profiles,
+  16 IPC operations, explicit resource limits, and failure codes
+  `0x5101..0x510e`.
+- The privacy contracts fix purpose IDs `0..23`, sink IDs `1..24`, provenance
+  schema limits, the 256-byte token layout, one-shot/revocation semantics, and
+  failure codes `0x5201..0x520f`.
+- The actor transport contract fixes TLS 1.3 mTLS, ALPN `tetra-actor-v1`,
+  authority/membership/revocation separation, readiness closure, and failure
+  codes `0x5301..0x5309`.
+- The validator strict-decodes every contract, checks exact TD-008-SP1 values
+  and semantic digests, and rejects unknown JSON fields.
+- Linux `SCM_RIGHTS` probes exercise 0, 1, 2, 3, and 253 rights against each
+  receive ancillary profile and require the process FD count to return to its
+  pre-receive baseline.
+- Receive-outcome probes exercise `EAGAIN`, `MSG_TRUNC`, and EOF. Deterministic
+  negatives cover operation 6/7 substitution, replay, wrong peer, token
+  double-consume, revocation, implicit flow, and resource cap plus one.
+- Source scanning rejects packet-selected receive primitives forbidden by
+  TD-008-SP1 in the declared V1-101 migration surfaces.
 
-### DB Protocol
+## Validation boundary
 
-- Primary evidence: `compiler/internal/pgrt/production_postgres_coverage.go`.
-- Primary evidence: `compiler/internal/pgrt/wire.go`.
-- Primary evidence: `compiler/internal/pgrt/scram.go`.
-- Primary evidence: `compiler/internal/pgrt/pool.go`.
-- Current boundary: local PostgreSQL wire-protocol evidence; no TLS, channel
-  binding, or external production database deployment claim.
+V1-101 proves that the frozen security/privacy model has complete, mutually
+linked contracts and executable negative probes. It does not prove that every
+runtime consumer has migrated to those contracts. Runtime replacement,
+cross-component integration, hostile syscall campaigns, and external evidence
+remain owned by their downstream roadmap tasks.
 
-### Package/Eco System
+The validator report is local diagnostic output until the release evidence
+phase creates and independently verifies the canonical
+`reports/v1_0/quality/security-model.json`. A local `passed` field, file
+presence, or named reviewer string is not release approval.
 
-- Primary evidence: `docs/spec/policy/eco_publishing_v1.md`.
-- Primary evidence: `cli/cmd/tetra/tetra_eco.go`.
-- Primary evidence: `tools/cmd/validate-eco-*`.
-- Current boundary: local lock/hash/trust metadata validation; no global
-  package trust network.
+## Residual risks
 
-### Build Scripts
+- SEC-001 through SEC-004 remain open until the production runtime paths are
+  replaced and exercised end to end.
+- Local credential checks depend on launcher ticket lifecycle, PID start-time
+  binding, filesystem ownership/mode, and fresh process state being implemented
+  exactly as specified.
+- Descriptor safety still requires every real consumer to install ownership
+  immediately after `recvmsg`; contract probes cannot prove ownership in code
+  that has not yet been migrated.
+- Privacy audit durability and fail-closed behavior require the production
+  privacy broker and append-only audit storage; V1-101 only fixes their ABI and
+  rejection rules.
+- Actor security still depends on protected offline/root keys, distinct online
+  membership and revocation keys, monotonic snapshots, trustworthy time, and
+  prompt session closure when readiness expires.
+- Deployment ownership for key rotation, incident response, and audit
+  retention is not established by this repository-local design review.
+- No claim is made for Windows, macOS, WASI, or browser parity; the frozen
+  physical local IPC ABI is Linux x86-64.
 
-- Primary evidence: `scripts/release/v1_0/security-review.sh`.
-- Primary evidence: `tools/scriptstest/security_review_test.go`.
-- Current boundary: release signoff validator exists separately from this
-  P24.0 audit artifact.
+## Review conclusion
 
-### Supply Chain
-
-- Primary evidence: `go.sum`.
-- Primary evidence: Eco lock/publish/vault/mirror/unpack validators.
-- Current boundary: local checksum and metadata validation; no SLSA, CVE-free,
-  or external registry trust claim.
-
-## Required Artifacts
-
-The security review gate requires these same-branch artifacts:
-
-- `docs/audits/security/security-review.md`
-- `docs/audits/security/threat-model.md`
-- `docs/audits/security/unsafe-surface-map.md`
-- `docs/audits/security/capability-surface-map.md`
-
-`BuildP24SecurityReviewGateV1Report` checks that all four files exist and
-`ValidateP24SecurityReviewGateV1Report` rejects missing artifacts.
-
-## Evidence Commands
-
-Focused gate:
-
-```sh
-CACHE="$PWD/.cache/go-build-ideal-plan"
-GOCACHE="$CACHE" \
-  go test ./compiler \
-    -run 'P24SecurityReviewGate' \
-    -count=1
-```
-
-Related runtime/package evidence:
-
-```sh
-CACHE="$PWD/.cache/go-build-ideal-plan"
-GOCACHE="$CACHE" \
-  go test \
-    ./compiler/internal/runtimeabi \
-    ./compiler/internal/netrt \
-    ./compiler/internal/actorsrt \
-    ./compiler/internal/parallelrt \
-    ./compiler/internal/pgrt \
-    -count=1
-GOCACHE="$CACHE" \
-  go test ./tools/scriptstest \
-    -run 'SecurityReview' \
-    -count=1
-GOCACHE="$CACHE" \
-  go test \
-    ./tools/cmd/validate-eco-lock \
-    ./tools/cmd/validate-eco-publish \
-    ./tools/cmd/validate-eco-vault \
-    ./tools/cmd/validate-eco-mirror \
-    ./tools/cmd/validate-eco-unpack \
-    -count=1
-GOCACHE="$CACHE" \
-  go test ./compiler/tests/semantics \
-    -run 'FeatureRegistry' \
-    -count=1
-GOCACHE="$CACHE" \
-  go run ./tools/cmd/verify-docs \
-    --manifest docs/generated/manifest.json
-GOCACHE="$CACHE" \
-  go run ./tools/cmd/validate-manifest \
-    --manifest docs/generated/manifest.json
-```
-
-## Residual Risks
-
-### Unsafe APIs
-
-- Residual risk: capability tokens authorize entry to raw operations but do not
-  prove pointer validity, lifetime, aliasing, or actor sendability.
-- Current mitigation: unsafe syntax, effects, capability arguments,
-  raw-pointer bounds metadata, and focused safety tests.
-
-### Network Runtime
-
-- Residual risk: Linux epoll coverage does not imply kqueue, IOCP, WASI/web
-  parity, or production network hardening.
-- Current mitigation: `netrt.IOReactorCoverage` records explicit platform
-  non-claims.
-
-### Actor Runtime
-
-- Residual risk: message-pool exhaustion/reclamation, full cancellation,
-  race-safety proof, and production scheduler integration remain incomplete.
-- Current mitigation: `actorsrt.ActorRuntimeProductionBoundaryAudit` records
-  blockers.
-
-### DB Protocol
-
-- Residual risk: local SCRAM and frame parsing evidence does not include TLS,
-  channel binding, or external production deployment review.
-- Current mitigation: `pgrt.ProductionPostgresCoverage` records protocol and
-  benchmark honesty boundaries.
-
-### Eco Supply Chain
-
-- Residual risk: local hashes and trust snapshots do not establish a global
-  trust federation.
-- Current mitigation: Eco validators reject unsafe paths, unknown fields, and
-  hash mismatches before local writes.
-
-## Non-Claims
-
-- Security certification is not claimed.
-- External penetration test is not claimed.
-- CVE-free status is not claimed.
-- Release security signoff is not claimed.
-- Runtime behavior does not change.
-- Safe-program semantics do not change.
-- No performance claim is made.
+The V1-101 model directly represents TD-008-SP1 and rejects the known unsafe
+substitutions at its contract boundary. The current runtime is not yet
+security/privacy-v1 complete because SEC-001 through SEC-004 require downstream
+implementation and end-to-end evidence.
