@@ -319,24 +319,14 @@ def backend_registry_schema() -> dict[str, Any]:
             {
                 "schema": {"const": "tetra.release.vmm-backend-registry.v1"},
                 "decision_id": {"const": DECISION},
-                "generation": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 4294967295,
-                },
-                "predecessor_registry_id": {
-                    "oneOf": [{"type": "null"}, HEX]
-                },
+                "generation": {"const": 1},
+                "predecessor_registry_id": {"type": "null"},
                 "append_only": {"const": True},
-                "row_count": {
-                    "type": "integer",
-                    "minimum": 2,
-                    "maximum": 65535,
-                },
+                "row_count": {"const": 2},
                 "rows": {
                     "type": "array",
                     "minItems": 2,
-                    "maxItems": 65535,
+                    "maxItems": 2,
                     "items": {"$ref": "#/$defs/backend"},
                 },
                 "registry_id": HEX,

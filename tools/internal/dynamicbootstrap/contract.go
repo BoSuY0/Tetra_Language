@@ -365,7 +365,7 @@ func DecodeRegistry(raw []byte, repositoryRoot string) (RegistryDocument, error)
 }
 
 func validateRegistry(value BackendRegistry, canonical []byte, repositoryRoot string) error {
-	if value.Schema != RegistrySchema || value.DecisionID != DecisionID || value.Generation != 1 || value.PredecessorRegistryID != nil || !value.AppendOnly || value.RowCount != uint64(len(value.Rows)) || len(value.Rows) < 2 {
+	if value.Schema != RegistrySchema || value.DecisionID != DecisionID || value.Generation != 1 || value.PredecessorRegistryID != nil || !value.AppendOnly || value.RowCount != 2 || len(value.Rows) != 2 {
 		return fmt.Errorf("BACKEND_REGISTRY_HEADER_INVALID")
 	}
 	expectedInitial := []BackendRow{

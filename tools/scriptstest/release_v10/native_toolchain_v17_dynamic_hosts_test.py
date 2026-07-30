@@ -139,6 +139,12 @@ class NativeToolchainV17DynamicHostsTest(unittest.TestCase):
             ["qemu-tcg-11.0.2", "bochs-3.0"],
         )
         self.assertEqual([row["ordinal"] for row in registry["rows"]], [0, 1])
+        schema = json.loads(
+            (SCHEMAS / "vmm-backend-registry.v1.schema.json").read_bytes()
+        )
+        self.assertEqual(schema["properties"]["generation"], {"const": 1})
+        self.assertEqual(schema["properties"]["row_count"], {"const": 2})
+        self.assertEqual(schema["properties"]["rows"]["maxItems"], 2)
         self.assertEqual(
             {row["source_archive"]["source_id"] for row in registry["rows"]},
             {"SL-QEMU-11_0_2", "SL-BOCHS-3_0"},

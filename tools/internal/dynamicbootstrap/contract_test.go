@@ -398,6 +398,39 @@ func TestRegistryAndCapabilityMutationsFailClosed(t *testing.T) {
 			t.Fatal("substituted observation digest accepted")
 		}
 	})
+	t.Run("lease-substitution", func(t *testing.T) {
+		binding, err := ExpectedCapabilityBindings(observations, registry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding["lease_pair_sha256"] = strings.Repeat("3", 64)
+		capability, err := DecodeCapability(capabilityRaw(t, binding, now.Add(-time.Hour), now.Add(time.Hour)), now, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := SelectPair(observations, registry, profile, capability); err == nil {
+			t.Fatal("substituted lease pair accepted")
+		}
+	})
+	t.Run("backend-registry-binding-substitution", func(t *testing.T) {
+		binding, err := ExpectedCapabilityBindings(observations, registry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding["backend_registry_sha256"] = strings.Repeat("4", 64)
+		capability, err := DecodeCapability(capabilityRaw(t, binding, now.Add(-time.Hour), now.Add(time.Hour)), now, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := SelectPair(observations, registry, profile, capability); err == nil {
+			t.Fatal("substituted backend registry binding accepted")
+		}
+	})
+	t.Run("selection-replay-after-lease-expiry", func(t *testing.T) {
+		if _, _, err := DecodeSelection(selection.Canonical, testRoot(t), now.Add(2*time.Hour), true); err == nil {
+			t.Fatal("selection replay after capability expiry accepted")
+		}
+	})
 	t.Run("registry-row-substitution", func(t *testing.T) {
 		var value map[string]any
 		if err := json.Unmarshal(registry.Canonical, &value); err != nil {
@@ -437,4 +470,61 @@ func TestRegistryAndCapabilityMutationsFailClosed(t *testing.T) {
 			t.Fatal("substituted backend accepted")
 		}
 	})
+}
+
+func TestInitialRegistryRejectsInPlaceBackendAppend(t *testing.T) {
+	_, registry := loadAuthorities(t)
+	value := registry.Value
+	row := BackendRow{
+		Ordinal:       2,
+		BackendID:     "unapproved-vmm-1.0",
+		Version:       "1.0",
+		ExecutionCore: "independent-interpreter",
+		SourceArchive: SourceArchive{
+			SourceID: "SL-UNAPPROVED-1_0",
+			URL:      "https://invalid.example/unapproved-vmm-1.0.tar.xz",
+			Bytes:    1234,
+			SHA256:   testDigest("unapproved-source"),
+		},
+		Patch: PatchBinding{
+			Path:   value.Rows[0].Patch.Path,
+			SHA256: value.Rows[0].Patch.SHA256,
+		},
+		Launcher: "UNAPPROVED_LAUNCHER",
+	}
+	var err error
+	row.SourceRootSHA256, err = backendSourceRoot(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rowRaw, err := canonicalValue(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row.RowID, err = identityFromRaw(
+		"tetra.release.vmm-backend-row.v1", rowRaw, "row_id",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value.Rows = append(value.Rows, row)
+	value.RowCount = uint64(len(value.Rows))
+	value.RegistryID = ""
+	raw, err := canonicalValue(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value.RegistryID, err = identityFromRaw(
+		RegistrySchema, raw, "registry_id",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err = canonicalValue(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeRegistry(raw, testRoot(t)); err == nil {
+		t.Fatal("initial registry accepted an in-place appended backend")
+	}
 }
