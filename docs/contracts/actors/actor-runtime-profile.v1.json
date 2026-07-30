@@ -1,0 +1,268 @@
+{
+  "authority_refs": [
+    {
+      "decision_id": "TD-001",
+      "path": "docs/release/v1_0/v1_0_scope_decisions.md",
+      "sha256": "7445e637c3531073ce2ac559096cbb803ca52cc1650b068b1d4dc9e4e32b25d7"
+    },
+    {
+      "decision_id": "TD-003-S",
+      "path": "docs/architecture/scalar_abi_v1.md",
+      "sha256": "0f969bdfbf2c1599c2e1b4302bb3542f677d77ee360ba3da4d7335e0e87e74bb"
+    },
+    {
+      "decision_id": "TD-005",
+      "path": "docs/architecture/actor_runtime_v1.md",
+      "sha256": "9299d077346270407d0666e9bc153680460cf1c586de4f3ba200fe2e1e6b29da"
+    },
+    {
+      "decision_id": "TD-008-SP1",
+      "path": "docs/architecture/security_privacy_v1.md",
+      "sha256": "aad873cafc2c8cfc77587a047b18bdaff909b3d20424422c040764931c89236c"
+    },
+    {
+      "decision_id": "TD-008-TB",
+      "path": "docs/architecture/trust_bootstrap_v1.md",
+      "sha256": "0df41139bc9d71e98dbfb70000b017e65a4d824da9d95a4f360dc7f43b366b4b"
+    }
+  ],
+  "delivery": {
+    "ack_after_receiver_allocation_and_mailbox_commit": true,
+    "active_nodes": 1024,
+    "active_streams_per_actor": 64,
+    "active_streams_per_route": 1024,
+    "active_streams_total_each_direction": 65536,
+    "at_most_once_mailbox_acceptance_in_dedup_window": true,
+    "automatic_retry_after_indeterminate_return": false,
+    "broker_buffers_bytes": 268435456,
+    "connection_queue_bytes": 8388608,
+    "connection_queue_frames": 256,
+    "connections_per_node": 2,
+    "connections_total": 2048,
+    "decoded_frame_bytes": 65792,
+    "dedup_bytes": 67108864,
+    "dedup_entries_global": 524288,
+    "dedup_entries_per_stream": 4096,
+    "dedup_rows_per_actor": 262144,
+    "dedup_seconds": 120,
+    "delivery_indeterminate_after_possible_commit": true,
+    "delivery_ttl_seconds": 30,
+    "down_seconds": 10,
+    "duplicate_committed_id_reenqueue": false,
+    "duplicate_committed_id_same_ack": true,
+    "exactly_once_execution": false,
+    "exactly_once_side_effects": false,
+    "frame_header_bytes": 256,
+    "heartbeat_seconds": 2,
+    "immutable_routes": 131071,
+    "inflight_messages_per_stream": 64,
+    "local_ordering_key": "sender_ref,destination_ref",
+    "node_agent_sessions": 256,
+    "payload_bytes": 65536,
+    "precommit_nack_definite": true,
+    "remote_copy_safe_required": true,
+    "remote_ordering_key": "source_ref,destination_ref,stream_epoch",
+    "reorder_gap_failure_seconds": 5,
+    "reorder_window": 64,
+    "retry_attempts": 10,
+    "retry_cap_ms": 5000,
+    "retry_elapsed_cap_seconds": 30,
+    "retry_factor": 2,
+    "retry_full_jitter": true,
+    "retry_initial_ms": 100,
+    "rounded_frame_credit_bytes": 66048,
+    "stream_entry_bytes": 128,
+    "stream_epoch": "nonzero-nonwrapping-u64",
+    "stream_reclaim_inactive_seconds": 120,
+    "stream_record_bytes": 65796,
+    "stream_table_bytes": 8388608,
+    "suspect_seconds": 6
+  },
+  "failure_policy": {
+    "all_bounds_checked_before_mutation": true,
+    "compatibility_default": false,
+    "narrowest_scope_rejected_or_closed": true,
+    "resource_class": "E_ACTOR_RESOURCE_CLASS_LIMIT",
+    "resource_count": "E_ACTOR_RESOURCE_COUNT",
+    "resource_process": "E_ACTOR_RESOURCE_PROCESS_LIMIT"
+  },
+  "kernel_topology": {
+    "blocking_workers": 4,
+    "cpu_workers_max": 64,
+    "reactors": 1,
+    "runtime_threads_formula": "P+5",
+    "runtime_threads_max": 69,
+    "second_scheduler_pool": false
+  },
+  "mailboxes": {
+    "algorithm": "bounded-sequence-ring",
+    "count_area_reserved_zero": true,
+    "emergency_terminal_credits": 4096,
+    "payload_bytes": 65536,
+    "payload_rounding_bytes": 16,
+    "physically_separate_user_and_system": true,
+    "serializer_decode_bytes": 262144,
+    "serializer_items": 4096,
+    "serializer_nesting_depth": 32,
+    "system_messages_per_actor": 512,
+    "system_pool_bytes": 16777216,
+    "system_pool_events": 262144,
+    "user_bytes_per_actor": 262144,
+    "user_messages_per_actor": 256,
+    "user_storage_process_bytes": 268435456
+  },
+  "profile_id": "actor-runtime-v1",
+  "relations_and_supervision": {
+    "backoff": "full-jitter-exponential",
+    "backoff_cap_ms": 5000,
+    "backoff_initial_ms": 100,
+    "child_shutdown_seconds": 5,
+    "deadline_failure": "exit_group(70)",
+    "force_reclaim": false,
+    "link_endpoints_process": 65536,
+    "links_per_actor": 32,
+    "monitors_per_actor": 128,
+    "monitors_process": 131072,
+    "node_watches_per_actor": 32,
+    "node_watches_process": 32768,
+    "restart_window_seconds": 10,
+    "restarts": 5,
+    "stable_reset_seconds": 60
+  },
+  "release_target": "linux-x64",
+  "residual_nonclaims": [
+    "No full Erlang/OTP replacement claim.",
+    "No exactly-once execution claim.",
+    "No exactly-once side-effects claim.",
+    "No zero-copy distributed pointer claim.",
+    "No all-platform distributed Actor claim.",
+    "No formal race-free runtime claim.",
+    "This profile freeze does not claim a production Actor campaign."
+  ],
+  "resource_governor": {
+    "child_release_before_parent": true,
+    "classes": [
+      {
+        "committed_cap_bytes": 536870912,
+        "id": "STACK",
+        "index": 0
+      },
+      {
+        "committed_cap_bytes": 536870912,
+        "id": "STATE_TASK_REGION",
+        "index": 1
+      },
+      {
+        "committed_cap_bytes": 268435456,
+        "id": "USER_MAILBOX",
+        "index": 2
+      },
+      {
+        "committed_cap_bytes": 268435456,
+        "id": "NETWORK_BROKER",
+        "index": 3
+      },
+      {
+        "committed_cap_bytes": 67108864,
+        "id": "DEDUP",
+        "index": 4
+      },
+      {
+        "committed_cap_bytes": 16777216,
+        "id": "SYSTEM_LANE",
+        "index": 5
+      },
+      {
+        "committed_cap_bytes": 268435456,
+        "id": "BLOCKING_IO",
+        "index": 6
+      },
+      {
+        "committed_cap_bytes": 67108864,
+        "id": "REACTOR_PAYLOAD",
+        "index": 7
+      }
+    ],
+    "committed_process_parent_bytes": 1073741824,
+    "mailbox_ring_metadata_bytes": 50855936,
+    "owned_region_component_bytes": 1048576,
+    "relation_metadata_bytes": 67108864,
+    "reserved_virtual_parent_bytes": 2147483648,
+    "simultaneous_committed_children_bounded_by_parent": true,
+    "state_task_dynamic_bytes": 422559744,
+    "state_task_fixed_reservation_bytes": 114311168,
+    "structured_scope_mapping_bytes": 46153728
+  },
+  "scalar_abi": {
+    "counter_encoding": "canonical-unsigned-decimal",
+    "resource_arithmetic": "checked-before-mutation",
+    "source_int": "i32"
+  },
+  "schema": "tetra.actor.runtime-profile.v1",
+  "slots_and_stacks": {
+    "activation_tickets": 4096,
+    "actor_slot_bytes": 512,
+    "actor_task_slot_record_alignment": 64,
+    "actor_task_slot_record_bytes": 896,
+    "normal_guard_bytes_each": 4096,
+    "normal_guard_count": 2,
+    "normal_stack_bytes": 65536,
+    "owned_region_bytes": 256,
+    "shadow_stack_bytes": 65536,
+    "shared_actor_task_slots": 4096,
+    "stack_pair_atomic_admission": true,
+    "state_or_task_dynamic_bytes_per_object": 8388608,
+    "task_join_waiter_bytes": 128,
+    "task_payload_bytes": 8388608,
+    "task_terminal_result_bytes": 8388608
+  },
+  "terminal_cleanup": {
+    "blocking_ops": 32,
+    "children": 4095,
+    "cleanup_classes": 11,
+    "deadline_timer": 1,
+    "dedup_rows_per_actor": 262144,
+    "delivery_streams": 64,
+    "filesystem_watches": 8192,
+    "inflight_delivery_rows": 4096,
+    "links": 32,
+    "monitors": 128,
+    "node_watches": 32,
+    "order": [
+      "close_admission",
+      "cancel_children",
+      "close_relations",
+      "drain_async_io_with_pins",
+      "drop_system_lane",
+      "drop_user_mailbox",
+      "drop_state_regions_domain",
+      "release_name",
+      "unmap_stack_last"
+    ],
+    "reactor_ops": 8,
+    "registry_name": 1,
+    "sum": 279605,
+    "system_mailbox": 512,
+    "task_result": 1,
+    "user_mailbox": 256
+  },
+  "transport_security": {
+    "ca_path_length_intermediate": 0,
+    "ca_path_length_root": 1,
+    "clock_skew_seconds": 300,
+    "expired_last_good_closes_readiness": true,
+    "identity_uri_san": "spiffe://tetra/cluster/<canonical-lowercase-uuidv4>/node/<node-u32>",
+    "intermediate_max_lifetime_days": 30,
+    "key_algorithm": "Ed25519",
+    "leaf_max_lifetime_hours": 24,
+    "plaintext_fallback": false,
+    "protocol": "TLS1.3-mTLS",
+    "revocation_encoding": "RFC8785-JSON",
+    "revocation_max_bytes": 1048576,
+    "revocation_max_entries": 10000,
+    "revocation_signature": "detached-Ed25519",
+    "revocation_validity_hours": 24,
+    "root_max_lifetime_days": 3650,
+    "zero_rtt": false
+  }
+}

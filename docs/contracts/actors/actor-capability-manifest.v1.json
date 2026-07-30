@@ -1,6 +1,6 @@
 {
   "schema": "tetra.actor.capability_manifest.v1",
-  "profile": "actor-runtime-foundation",
+  "profile": "actor-runtime-v1",
   "release_target": {
     "primary": "linux-x64",
     "full_production_targets": [
@@ -273,6 +273,10 @@
     {
       "id": "actorsystem",
       "path": "tools/validators/actorsystem"
+    },
+    {
+      "id": "validate-v1-profiles",
+      "path": "tools/cmd/validate-v1-profiles"
     }
   ],
   "gate_refs": [
@@ -332,7 +336,7 @@
     },
     {
       "id": "system-message-runtime-lane-linux-x64-contract",
-"path": "docs/contracts/actors/system-message-runtime-lane-linux-x64.release-contract.v1.json",
+      "path": "docs/contracts/actors/system-message-runtime-lane-linux-x64.release-contract.v1.json",
       "capability_id": "system_message_runtime_lane_linux_x64",
       "claim_check": true,
       "nonclaim_check": true,
@@ -369,10 +373,12 @@
         "no formal race proof claim"
       ],
       "evidence_refs": [
-        "docs/spec/actors.md"
+        "docs/spec/actors.md",
+        "docs/contracts/actors/actor-runtime-profile.v1.json"
       ],
       "validator_refs": [
-        "validate-actor-runtime-foundation"
+        "validate-actor-runtime-foundation",
+        "validate-v1-profiles"
       ],
       "docs_refs": [
         "docs/spec/actors.md",
@@ -839,8 +845,13 @@
       "supported_targets": [],
       "claims": [],
       "nonclaims": [],
-      "evidence_refs": [],
-      "validator_refs": [],
+      "evidence_refs": [
+        "docs/release/v1_0/version_policy_v1.json",
+        "docs/contracts/actors/actor-runtime-profile.v1.json"
+      ],
+      "validator_refs": [
+        "validate-v1-profiles"
+      ],
       "docs_refs": [
         "docs/checklists/v1_0_release_gate.md",
         "docs/spec/v1_scope.md",
