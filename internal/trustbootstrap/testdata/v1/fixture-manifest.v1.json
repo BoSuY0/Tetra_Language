@@ -1,0 +1,38 @@
+{
+  "schema": "tetra.security.trust-bootstrap-fixture-manifest.v1",
+  "fixtures": [
+    {
+      "path": "docs/contracts/security/node-tls-credential-public-projection.v1.schema.json",
+      "raw_bytes": 4094,
+      "jcs_bytes": 3057,
+      "raw_sha256": "b82b976d36a8753ec2bb25867df062f75e711ca04f771f4edcfc0fd6aed38003",
+      "jcs_sha256": "2da22aa9179df53f952b111dde21d4ee1e2fb7d0c8e8b8ba82217ca03c94b081"
+    },
+    {
+      "path": "docs/contracts/security/node-tls-credential-public-vector.v1.json",
+      "raw_bytes": 2810,
+      "jcs_bytes": 2688,
+      "raw_sha256": "bc9891b73157da48ad8418fed727dd1fb415aac31f74ad9b57b9f8adb9095982",
+      "jcs_sha256": "4e72abeee3fc06370aa4af560634a1149b92e41806b7122f22ae0ff968d9fca4"
+    },
+    {
+      "path": "docs/contracts/security/node-tls-credential-public-vector-context.v1.schema.json",
+      "raw_bytes": 12187,
+      "jcs_bytes": 8172,
+      "raw_sha256": "aa4e8517540c792455fbd6162a85d9a6122727297b2e4e31454226bab2dd4f43",
+      "jcs_sha256": "e1255d7e0a852b902f938aa2f2c4fb03899183a45d5ab92ea2bfc5cf8c807083"
+    },
+    {
+      "path": "docs/contracts/security/node-tls-credential-public-vector-context.v1.json",
+      "raw_bytes": 5622,
+      "jcs_bytes": 5096,
+      "raw_sha256": "97104c07d92cec60317801b04abc48fb3b1b358ba90befc1a3cfd0944eb973f6",
+      "jcs_sha256": "7a3655daf50aea0ef0d5a062770272fe4bb11f3a7b734a9ab53039ff8d667dd3"
+    }
+  ],
+  "validation_time": 1767268800,
+  "fixture_case_id": 1,
+  "public_bundle_digest": "f7a4b007186de791a02fb7e3417a4cadb78ab63607276f09b76bde3946809114",
+  "credential_profile_sha256": "cc8288f2d8f025a73208a0d9a36645a05b789e80c684606baf740c77655d24b0",
+  "contains_secret_material": false
+}
