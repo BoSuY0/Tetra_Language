@@ -6676,3 +6676,10 @@ Status: `DECIDED`.
 - Nonclaims: no host lease, observation, TPM quote, capability, qualification,
   source capture, G0 binding, build, review, publication or release evidence
   is inferred.
+
+## TD-010F-A8-PRODUCT-ORCHESTRATION-V20
+
+- Status: `DECIDED`.
+- Product V19 is immutable and remains replayable.
+- `V1-000#evidence -> V1-003#implementation` is noncausal because the toolchain lock verifies authored pins but does not produce the version or Actor policy documents.
+- Product V20 moves that single lock read and phase edge to `V1-003#evidence`, versions every direct authority consumer, and keeps all external evidence boundaries fail-closed.
