@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/surface/a11-input-lock.v1.schema.json",
+  "title": "Tetra Surface A11 input lock v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "profile_id",
+    "status",
+    "decision_authority",
+    "target",
+    "self_digest_rule",
+    "self_sha256",
+    "hardware",
+    "os_image",
+    "packages",
+    "runtime_files",
+    "forbidden_gpu_files",
+    "browser",
+    "electron",
+    "orca",
+    "dataset_inputs",
+    "action_trace",
+    "calibration_fixture",
+    "chrome_argv",
+    "argv_substitutions",
+    "environment",
+    "cgroup_v2",
+    "calibration",
+    "evidence_schemas",
+    "producer",
+    "failure",
+    "change_control"
+  ],
+  "properties": {
+    "schema": { "const": "tetra.surface.a11-input-lock.v1" },
+    "profile_id": { "const": "A11-LT1-N100-v1" },
+    "status": { "const": "DECIDED" },
+    "decision_authority": { "type": "string", "minLength": 1 },
+    "target": { "const": "linux-x64" },
+    "self_digest_rule": { "type": "string", "minLength": 1 },
+    "self_sha256": { "$ref": "#/$defs/sha256" },
+    "hardware": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpu",
+        "physical_cores",
+        "hardware_threads",
+        "memory_bytes",
+        "memory_type",
+        "gpu",
+        "discrete_gpu",
+        "numa_nodes",
+        "cpu_governor",
+        "turbo",
+        "max_package_temperature_c"
+      ],
+      "properties": {
+        "cpu": { "const": "Intel N100" },
+        "physical_cores": { "const": 4 },
+        "hardware_threads": { "const": 4 },
+        "memory_bytes": { "const": 17179869184 },
+        "memory_type": { "const": "DDR4-3200 single-channel" },
+        "gpu": { "const": "Intel UHD integrated" },
+        "discrete_gpu": { "const": "disabled" },
+        "numa_nodes": { "const": 1 },
+        "cpu_governor": { "const": "performance" },
+        "turbo": { "const": "disabled" },
+        "max_package_temperature_c": { "const": 80 }
+      }
+    },
+    "os_image": { "$ref": "#/$defs/pinnedArtifact" },
+    "packages": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "prefixItems": [
+        { "$ref": "#/$defs/package" },
+        { "$ref": "#/$defs/package" },
+        { "$ref": "#/$defs/package" },
+        { "$ref": "#/$defs/package" },
+        { "$ref": "#/$defs/package" },
+        { "$ref": "#/$defs/package" }
+      ],
+      "items": false
+    },
+    "runtime_files": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": { "$ref": "#/$defs/runtimeFile" }
+    },
+    "forbidden_gpu_files": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "browser": { "$ref": "#/$defs/browser" },
+    "electron": { "$ref": "#/$defs/electron" },
+    "orca": { "$ref": "#/$defs/orca" },
+    "dataset_inputs": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": { "$ref": "#/$defs/pathDigest" }
+    },
+    "action_trace": { "$ref": "#/$defs/pathBytesDigest" },
+    "calibration_fixture": { "$ref": "#/$defs/calibrationFixture" },
+    "chrome_argv": {
+      "type": "array",
+      "minItems": 23,
+      "maxItems": 23,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "argv_substitutions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["CHROME_EXE", "ATTEMPT_PROFILE_DIR", "LOOPBACK_PORT"],
+      "properties": {
+        "CHROME_EXE": { "type": "string", "minLength": 1 },
+        "ATTEMPT_PROFILE_DIR": { "type": "string", "minLength": 1 },
+        "LOOPBACK_PORT": { "type": "string", "minLength": 1 }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "LC_ALL",
+        "TZ",
+        "XDG_RUNTIME_DIR",
+        "WAYLAND_DISPLAY",
+        "DBUS_SESSION_BUS_ADDRESS"
+      ],
+      "properties": {
+        "LC_ALL": { "const": "C.UTF-8" },
+        "TZ": { "const": "UTC" },
+        "XDG_RUNTIME_DIR": { "type": "string", "minLength": 1 },
+        "WAYLAND_DISPLAY": { "type": "string", "minLength": 1 },
+        "DBUS_SESSION_BUS_ADDRESS": { "type": "string", "minLength": 1 }
+      }
+    },
+    "cgroup_v2": { "$ref": "#/$defs/cgroup" },
+    "calibration": { "$ref": "#/$defs/calibration" },
+    "evidence_schemas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tetra.surface.environment-profile.v1",
+        "tetra.surface.raw-trace-manifest.v1",
+        "tetra.surface.web-latency.v1",
+        "tetra.surface.soak.v1",
+        "tetra.surface.pairs.v2",
+        "tetra.surface.comparison.v1"
+      ],
+      "properties": {
+        "tetra.surface.environment-profile.v1": { "$ref": "#/$defs/fieldList" },
+        "tetra.surface.raw-trace-manifest.v1": { "$ref": "#/$defs/fieldList" },
+        "tetra.surface.web-latency.v1": { "$ref": "#/$defs/fieldList" },
+        "tetra.surface.soak.v1": { "$ref": "#/$defs/fieldList" },
+        "tetra.surface.pairs.v2": { "$ref": "#/$defs/fieldList" },
+        "tetra.surface.comparison.v1": { "$ref": "#/$defs/fieldList" }
+      }
+    },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task", "command", "output_schema"],
+      "properties": {
+        "task": { "const": "V1-004E" },
+        "command": { "type": "string", "minLength": 1 },
+        "output_schema": { "const": "tetra.surface.environment-profile.v1" }
+      }
+    },
+    "failure": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "change_control": { "type": "string", "minLength": 1 }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "positive": { "type": "integer", "minimum": 1 },
+    "ratio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["numerator", "denominator"],
+      "properties": {
+        "numerator": { "type": "integer", "minimum": 0 },
+        "denominator": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "pinnedArtifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "url", "sha256"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "pattern": "^https://" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "archive_bytes": { "$ref": "#/$defs/positive" },
+        "archive_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "runtimeFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^/" },
+        "bytes": { "$ref": "#/$defs/positive" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "digest_source": { "type": "string", "minLength": 1 }
+      },
+      "oneOf": [
+        { "required": ["bytes", "sha256"] },
+        { "required": ["digest_source"] }
+      ]
+    },
+    "browser": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["product", "version", "revision", "platform", "archive_sha256"],
+      "properties": {
+        "product": { "const": "Chrome for Testing" },
+        "version": { "const": "148.0.7778.97" },
+        "revision": { "const": 1610480 },
+        "platform": { "const": "linux64" },
+        "archive_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "electron": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "chromium", "platform", "archive_sha256"],
+      "properties": {
+        "version": { "const": "42.1.0" },
+        "chromium": { "const": "148.0.7778.97" },
+        "platform": { "const": "linux-x64" },
+        "archive_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "orca": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "source_sha256"],
+      "properties": {
+        "version": { "const": "50.2" },
+        "source_sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "pathDigest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "pathBytesDigest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "bytes", "sha256"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "bytes": { "$ref": "#/$defs/positive" },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "calibrationFixture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "bytes", "sha256", "expected_median_ns", "runs"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "bytes": { "$ref": "#/$defs/positive" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "expected_median_ns": { "const": 100000000 },
+        "runs": { "const": 21 }
+      }
+    },
+    "cgroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpuset_cpus",
+        "cpu_max",
+        "memory_max",
+        "memory_high",
+        "memory_swap_max",
+        "pids_max"
+      ],
+      "properties": {
+        "cpuset_cpus": { "const": "0-3" },
+        "cpu_max": { "const": "max 100000" },
+        "memory_max": { "const": 4294967296 },
+        "memory_high": { "const": 4294967296 },
+        "memory_swap_max": { "const": 0 },
+        "pids_max": { "const": 512 }
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sample_count",
+        "population_cv_max",
+        "median_ratio_min",
+        "median_ratio_max",
+        "reference_median_ns"
+      ],
+      "properties": {
+        "sample_count": { "const": 21 },
+        "population_cv_max": { "$ref": "#/$defs/ratio" },
+        "median_ratio_min": { "$ref": "#/$defs/ratio" },
+        "median_ratio_max": { "$ref": "#/$defs/ratio" },
+        "reference_median_ns": { "const": 100000000 }
+      }
+    },
+    "fieldList": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+    }
+  }
+}

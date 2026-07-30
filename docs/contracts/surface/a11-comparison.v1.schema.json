@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/surface/a11-comparison.v1.schema.json",
+  "title": "Tetra Surface A11 comparison verdict v1",
+  "$comment": "self_sha256 is SHA-256 of RFC 8785 canonical JSON after replacing self_sha256 with 64 lowercase zeroes; producer verdicts are non-authoritative and independent validators recompute every ratio.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "pairs_sha256", "steady_ratio", "peak_ratio", "idle_cpu_ratio", "recomputed_verdict", "self_sha256"],
+  "properties": {
+    "schema": { "const": "tetra.surface.comparison.v1" },
+    "pairs_sha256": { "$ref": "#/$defs/sha256" },
+    "steady_ratio": { "$ref": "#/$defs/ratio40" },
+    "peak_ratio": { "$ref": "#/$defs/ratio40" },
+    "idle_cpu_ratio": { "$ref": "#/$defs/ratio50" },
+    "recomputed_verdict": { "const": "PASS" },
+    "self_sha256": { "$ref": "#/$defs/sha256" }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "ratio40": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["numerator", "denominator"],
+      "properties": {
+        "numerator": { "type": "integer", "minimum": 0 },
+        "denominator": { "type": "integer", "minimum": 1 }
+      },
+      "x-tetra-maximum-ratio": "0.40"
+    },
+    "ratio50": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["numerator", "denominator"],
+      "properties": {
+        "numerator": { "type": "integer", "minimum": 0 },
+        "denominator": { "type": "integer", "minimum": 1 }
+      },
+      "x-tetra-maximum-ratio": "0.50"
+    }
+  }
+}
