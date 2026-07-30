@@ -167,9 +167,9 @@ func qualificationDigest(receipt qualificationReceipt) (string, error) {
 		return "", err
 	}
 	var value map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&value); err != nil {
+	if err := strictjson.DecodeUseNumber(
+		raw, &value, strictjson.DefaultLimits(),
+	); err != nil {
 		return "", err
 	}
 	delete(value, "receipt_sha256")

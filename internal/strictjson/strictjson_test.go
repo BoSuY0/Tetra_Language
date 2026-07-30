@@ -1,6 +1,7 @@
 package strictjson
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -118,6 +119,21 @@ func TestDecodeExtensiblePreservesStrictPreflight(t *testing.T) {
 		Limits{},
 	); err == nil {
 		t.Fatal("closed-schema Decode accepted an unknown field")
+	}
+}
+
+func TestDecodeUseNumberPreservesExactU64InGenericDocuments(t *testing.T) {
+	var value map[string]any
+	if err := DecodeUseNumber(
+		[]byte(`{"value":18446744073709551615}`),
+		&value,
+		DefaultLimits(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	number, ok := value["value"].(json.Number)
+	if !ok || number.String() != "18446744073709551615" {
+		t.Fatalf("generic integer lost precision: %#v", value["value"])
 	}
 }
 

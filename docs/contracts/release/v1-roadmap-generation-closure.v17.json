@@ -49,8 +49,8 @@
     },
     {
       "path": "docs/contracts/release/v1-roadmap-authority-registry.v18.json",
-      "bytes_u64": "7762",
-      "sha256": "8533446890f3eea96519d080f5f9bfdf2fc53f8a0f2e94f427daa1531a4edba1"
+      "bytes_u64": "8029",
+      "sha256": "ff5ee523479f729762938528bd12cbb69f7c5b9c890362d7fd2d62031fb640a9"
     },
     {
       "path": "docs/contracts/release/v1-roadmap-output-content-registry.v18.json",
@@ -132,8 +132,8 @@
     },
     {
       "path": "scripts/release/v1_0/product_orchestration_v19.py",
-      "bytes_u64": "62496",
-      "sha256": "468176f30463c9a4331350cc0e714ed211fdd551cb9b2312c205f094c2650293"
+      "bytes_u64": "62583",
+      "sha256": "4d99a3c9afef087d1a8c4b78187bbf384456fcb7b7215831f7104bc896fb6de9"
     },
     {
       "path": "scripts/release/v1_0/validate-v1-roadmap-v19.py",
@@ -206,9 +206,19 @@
       "sha256": "1b0c5200a589e3837700318069805d20a5e04203ae6d1a7a44a7485db6cbb9f6"
     },
     {
+      "path": "internal/strictjson/strictjson.go",
+      "bytes_u64": "8424",
+      "sha256": "4f2cde34ac368c3a7afc560ed564315c8eefe7117bb77f2ce28096557e8e2dcd"
+    },
+    {
+      "path": "internal/strictjson/strictjson_test.go",
+      "bytes_u64": "4950",
+      "sha256": "9bb821641c3c69fd2ad82d024e612699e1792c02b07c75a2c015cb4a33389a20"
+    },
+    {
       "path": "tools/internal/dynamicbootstrap/contract.go",
-      "bytes_u64": "33837",
-      "sha256": "bd3da07450d9d430f5f24bd3605a77512216fd88c75065bb61cb515995bf0cc3"
+      "bytes_u64": "33698",
+      "sha256": "2c9d7dd61400d2b231189497d14e798e9c13a1943de29789bf8bfc48c3c2db2f"
     },
     {
       "path": "tools/internal/dynamicbootstrap/contract_test.go",
@@ -227,8 +237,8 @@
     },
     {
       "path": "tools/cmd/qualify-heterogeneous-bootstrap-hosts/main.go",
-      "bytes_u64": "26117",
-      "sha256": "e85640b14dc98fdc09c983097e05d7cd7b2ba7356d2fd8258eedee30cbb825c2"
+      "bytes_u64": "26097",
+      "sha256": "432a107e1674658da4c44294215004d4a678e845e57de952218ee213c72fac1a"
     },
     {
       "path": "tools/cmd/qualify-heterogeneous-bootstrap-hosts/main_test.go",
@@ -236,5 +246,5 @@
       "sha256": "d32295170659c3888b18da68ea8d5af181feda12d95f7636135471f22d757bb0"
     }
   ],
-  "source_row_count": 23
+  "source_row_count": 25
 }

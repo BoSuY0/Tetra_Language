@@ -214,6 +214,16 @@
       "authority_class": "CONTENT_AUTHORITY"
     },
     {
+      "path": "internal/strictjson/strictjson.go",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "internal/strictjson/strictjson_test.go",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
       "path": "tools/internal/dynamicbootstrap/contract.go",
       "kind": "FILE",
       "authority_class": "CONTENT_AUTHORITY"

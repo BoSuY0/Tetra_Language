@@ -96,6 +96,8 @@ SOURCE_PATHS = (
     "docs/contracts/release/bootstrap-vmm-feasibility.v2.schema.json",
     "docs/release/v1_0/bootstrap-vmm-backend-registry.v1.json",
     "docs/release/v1_0/dynamic-heterogeneous-bootstrap-host-profile.v2.json",
+    "internal/strictjson/strictjson.go",
+    "internal/strictjson/strictjson_test.go",
     "tools/internal/dynamicbootstrap/contract.go",
     "tools/internal/dynamicbootstrap/contract_test.go",
     "tools/cmd/select-dynamic-bootstrap-host-pair/main.go",

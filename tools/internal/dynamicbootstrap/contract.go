@@ -771,13 +771,10 @@ func domainDigest(domain string, value any) string {
 }
 
 func canonicalRaw(raw []byte) ([]byte, error) {
-	if err := strictjson.Validate(raw, strictjson.DefaultLimits()); err != nil {
-		return nil, err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
 	var value any
-	if err := decoder.Decode(&value); err != nil {
+	if err := strictjson.DecodeUseNumber(
+		raw, &value, strictjson.DefaultLimits(),
+	); err != nil {
 		return nil, err
 	}
 	return json.Marshal(value)
@@ -866,9 +863,9 @@ func cloneMap(value map[string]any) map[string]any {
 		panic(err)
 	}
 	var result map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&result); err != nil {
+	if err := strictjson.DecodeUseNumber(
+		raw, &result, strictjson.DefaultLimits(),
+	); err != nil {
 		panic(err)
 	}
 	return result
