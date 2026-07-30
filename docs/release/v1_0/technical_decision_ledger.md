@@ -6651,3 +6651,28 @@ Status: `DECIDED`.
   concrete runtime recipe, compiler build, host qualification, equality,
   review, publication, release, credential, signature or legal evidence is
   inferred.
+
+## TD-035 — Native Toolchain V17 dynamic x86-64 bootstrap hosts
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v17.md`
+- Parent: `TD-034 — Native Toolchain V16 executable-recipe interface`
+- Counterexample: the immutable V1 host profile rejects physical x86-64 CPUs
+  solely because their vendor/family/model is not Intel N100 or AMD Zen 4 and
+  couples backend choice to those CPU-branded aliases.
+- Decision: accept every physical x86-64 observation with long mode, SSE2,
+  no CPUID hypervisor bit and the frozen TPM, IOMMU, RAM, measured-boot and
+  isolation gates. Preserve two independent hosts while allowing equal CPU
+  identities. Select `HOST_0`/`HOST_1` by canonical observation SHA-256 and
+  assign distinct source-independent VMMs by stable append-only registry
+  ordinal.
+- Contract: add runtime observation, dynamic profile v2, VMM registry,
+  deterministic selection and feasibility v2 schemas; publish
+  `CAP-NATIVE-BOOTSTRAP-HOST-PAIR-V2` with generic host-slot bindings.
+- Invalidation: active Native authority, host selector/qualifier, V1-000H/B
+  capability bindings, proof mutations, invalidation closure and Product
+  Orchestration advance to V17/V19. Native V16 and Product V18 remain
+  immutable predecessor provenance.
+- Nonclaims: no host lease, observation, TPM quote, capability, qualification,
+  source capture, G0 binding, build, review, publication or release evidence
+  is inferred.

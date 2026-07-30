@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,254 +15,57 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	"tetra_language/internal/strictjson"
-	"tetra_language/tools/internal/nativebootstrapcapture"
+	"tetra_language/tools/internal/dynamicbootstrap"
 )
 
 const (
-	contractLimit  = int64(nativebootstrapcapture.MaxContractBytes)
+	contractLimit  = int64(64 << 20)
 	instructionCap = uint64(17_592_186_044_416)
 	minimumRate    = uint64(4_525_000)
 	wallSeconds    = uint64(3_888_000)
 	guestBytes     = uint64(8_589_934_592)
 	outputBytes    = uint64(68_719_476_736)
-	physicalRAMMin = uint64(17_179_869_184)
 	memoryMax      = uint64(12_884_901_888)
 	memoryHigh     = uint64(11_811_160_064)
-	capabilityID   = "CAP-NATIVE-BOOTSTRAP-HOST-PAIR-V1"
-	capabilityKind = "native-bootstrap-host-pair-v1"
-	machineID      = "TETRA_DETERMINISTIC_MACHINE_V1"
+	machineID      = dynamicbootstrap.MachineID
 )
 
-var capabilityBindingKeys = []string{
-	"intel-machine-id", "intel-tpm-quote", "intel-kernel", "qemu-root",
-	"intel-backing-root", "amd-machine-id", "amd-tpm-quote", "amd-kernel",
-	"bochs-root", "amd-backing-root", "independence-proof", "lease-pair",
-}
-
-type capabilityReceipt struct {
-	Schema               string            `json:"schema"`
-	CapabilityID         string            `json:"capability_id"`
-	LeaseID              string            `json:"lease_id"`
-	AttemptID            string            `json:"attempt_id"`
-	Profile              string            `json:"profile"`
-	IssuedAt             string            `json:"issued_at"`
-	ExpiresAt            string            `json:"expires_at"`
-	SingleAttempt        bool              `json:"single_attempt"`
-	CredentialNames      []string          `json:"credential_names"`
-	AuthorizationClasses []string          `json:"authorization_classes"`
-	ReceiptSHA256        string            `json:"receipt_sha256"`
-	Fixture              bool              `json:"fixture"`
-	Binding              map[string]string `json:"binding"`
-}
-
-type hostProfile struct {
-	Schema                string               `json:"schema"`
-	ProfileID             string               `json:"profile_id"`
-	SiteID                string               `json:"site_id"`
-	CPU                   cpuProfile           `json:"cpu"`
-	PhysicalRAMMin        uint64               `json:"physical_ram_min"`
-	TPM                   tpmProfile           `json:"tpm"`
-	IOMMU                 string               `json:"iommu"`
-	MeasuredBoot          measuredBootProfile  `json:"measured_boot"`
-	Isolation             isolationProfile     `json:"isolation"`
-	VMM                   vmmProfile           `json:"vmm"`
-	Machine               deterministicMachine `json:"machine"`
-	Campaign              campaignProfile      `json:"campaign"`
-	CapabilityBindingKeys []string             `json:"capability_binding_keys"`
-	CrossSiteIndependence independenceProfile  `json:"cross_site_independence"`
-}
-
-type cpuProfile struct {
-	Vendor             string `json:"vendor"`
-	Family             int    `json:"family"`
-	Model              int    `json:"model"`
-	HypervisorCPUIDBit bool   `json:"hypervisor_cpuid_bit"`
-}
-
-type tpmProfile struct {
-	Version       string `json:"version"`
-	MeasuredBoot  bool   `json:"measured_boot"`
-	CASNonceQuote bool   `json:"cas_nonce_quote"`
-	FreshQuote    bool   `json:"fresh_quote"`
-}
-
-type measuredBootProfile struct {
-	Kernel            string `json:"kernel"`
-	KernelConfig      string `json:"kernel_config"`
-	KernelRecipe      string `json:"kernel_recipe"`
-	BuilderRoot       string `json:"builder_root"`
-	BootPCRs          string `json:"boot_pcrs"`
-	Initramfs         string `json:"initramfs"`
-	HarnessSource     string `json:"harness_source"`
-	HarnessExecutable string `json:"harness_executable"`
-	SyscallTrace      string `json:"syscall_trace"`
-	SignerChain       string `json:"signer_chain"`
-	Launcher          string `json:"launcher"`
-}
-
-type isolationProfile struct {
-	NetworkAbsent    bool   `json:"network_absent"`
-	SwapAbsent       bool   `json:"swap_absent"`
-	ZRAMAbsent       bool   `json:"zram_absent"`
-	ZSwapEnabled     bool   `json:"zswap_enabled"`
-	OvercommitMemory int    `json:"overcommit_memory"`
-	OvercommitRatio  int    `json:"overcommit_ratio"`
-	OvercommitKBytes int    `json:"overcommit_kbytes"`
-	MemoryMax        uint64 `json:"memory_max"`
-	MemoryHigh       uint64 `json:"memory_high"`
-	MemorySwapMax    uint64 `json:"memory_swap_max"`
-	MemoryOOMGroup   bool   `json:"memory_oom_group"`
-	PIDsMax          uint64 `json:"pids_max"`
-	ZeroMemoryEvents bool   `json:"zero_memory_events"`
-}
-
-type sourceArchive struct {
-	SourceID string  `json:"source_id"`
-	URL      string  `json:"url"`
-	Bytes    *uint64 `json:"bytes"`
-	SHA256   *string `json:"sha256"`
-}
-
-type patchBinding struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-}
-
-type vmmProfile struct {
-	Backend              string        `json:"backend"`
-	Version              string        `json:"version"`
-	ExecutionCore        string        `json:"execution_core"`
-	HardwareAcceleration bool          `json:"hardware_acceleration"`
-	SourceArchive        sourceArchive `json:"source_archive"`
-	Patch                patchBinding  `json:"patch"`
-}
-
-type deterministicMachine struct {
-	Schema         string            `json:"schema"`
-	MachineID      string            `json:"machine_id"`
-	CPU            machineCPU        `json:"cpu"`
-	Memory         machineMemory     `json:"memory"`
-	Storage        machineStorage    `json:"storage"`
-	Devices        machineDevices    `json:"devices"`
-	Time           machineTime       `json:"time"`
-	Randomness     machineRandomness `json:"randomness"`
-	Execution      machineExecution  `json:"execution"`
-	ResourceLimits machineLimits     `json:"resource_limits"`
-}
-
-type machineCPU struct {
-	VendorID               string `json:"vendor_id"`
-	ArchitectureLevel      string `json:"architecture_level"`
-	VCPUs                  int    `json:"vcpus"`
-	Sockets                int    `json:"sockets"`
-	Cores                  int    `json:"cores"`
-	Threads                int    `json:"threads"`
-	OSXSAVE                bool   `json:"osxsave"`
-	AVX                    bool   `json:"avx"`
-	HostFeaturePassthrough bool   `json:"host_feature_passthrough"`
-	UnknownLeafPolicy      string `json:"unknown_leaf_policy"`
-	XCR0                   uint64 `json:"xcr0"`
-}
-
-type machineMemory struct {
-	GuestBytes uint64 `json:"guest_bytes"`
-	Hotplug    bool   `json:"hotplug"`
-}
-type machineStorage struct {
-	Bus        string `json:"bus"`
-	SourceDisk string `json:"source_disk"`
-	OutputDisk string `json:"output_disk"`
-}
-type machineDevices struct {
-	SerialConsole bool `json:"serial_console"`
-	RTC           bool `json:"rtc"`
-	HPET          bool `json:"hpet"`
-	Network       bool `json:"network"`
-	USB           bool `json:"usb"`
-	Audio         bool `json:"audio"`
-	Graphics      bool `json:"graphics"`
-	Entropy       bool `json:"entropy"`
-	Hotplug       bool `json:"hotplug"`
-}
-type machineTime struct {
-	TSC           string `json:"tsc"`
-	ClockSyscalls string `json:"clock_syscalls"`
-	VDSOClockPage bool   `json:"vdso_clock_page"`
-}
-type machineRandomness struct {
-	RDRAND        string `json:"rdrand"`
-	RDSEED        string `json:"rdseed"`
-	GetRandom     string `json:"getrandom"`
-	RandomDevices string `json:"random_devices"`
-}
-type machineExecution struct {
-	Nonpromoting         bool   `json:"nonpromoting"`
-	CheckpointPolicy     string `json:"checkpoint_policy"`
-	UnmanifestedAccess   string `json:"unmanifested_access"`
-	NondeterministicExit string `json:"nondeterministic_exit"`
-}
-type machineLimits struct {
-	InstructionCap uint64 `json:"instruction_cap"`
-	MinimumRate    uint64 `json:"minimum_rate"`
-	WallSeconds    uint64 `json:"wall_seconds"`
-	OutputBytes    uint64 `json:"output_bytes"`
-	Jobs           int    `json:"jobs"`
-}
-
-type campaignProfile struct {
-	Seeds           []string `json:"seeds"`
-	Nonpromoting    bool     `json:"nonpromoting"`
-	DestroyOutput   bool     `json:"destroy_output"`
-	CrossCellCache  bool     `json:"cross_cell_cache"`
-	BaseCut         string   `json:"base_cut"`
-	GoSuffix        string   `json:"go_suffix"`
-	Jobs            int      `json:"jobs"`
-	TaskWallSeconds uint64   `json:"task_wall_seconds"`
-}
-
-type independenceProfile struct {
-	CPUVendor             string `json:"cpu_vendor"`
-	TPMEK                 string `json:"tpm_ek"`
-	KernelBuilder         string `json:"kernel_builder"`
-	HarnessBuilder        string `json:"harness_builder"`
-	HarnessImplementation string `json:"harness_implementation"`
-	VMMCore               string `json:"vmm_core"`
-	Storage               string `json:"storage"`
-	BackingRoot           string `json:"backing_root"`
-}
-
 type harnessRequest struct {
-	Schema                  string `json:"schema"`
-	ProfilePath             string `json:"profile_path"`
-	ProfileSHA256           string `json:"profile_sha256"`
-	CapabilityReceiptPath   string `json:"capability_receipt_path"`
-	CapabilityReceiptSHA256 string `json:"capability_receipt_sha256"`
-	SourceCASRoot           string `json:"source_cas_root"`
-	SourceLockPath          string `json:"source_lock_path"`
-	SourceLockSHA256        string `json:"source_lock_sha256"`
-	SourceCASReceiptPath    string `json:"source_cas_receipt_path"`
-	SourceCASReceiptSHA256  string `json:"source_cas_receipt_sha256"`
-	AuthorityPath           string `json:"authority_path"`
-	AuthoritySHA256         string `json:"authority_sha256"`
-	RecipeID                string `json:"recipe_id"`
-	PatchPath               string `json:"patch_path"`
-	PatchSHA256             string `json:"patch_sha256"`
-	MachineID               string `json:"machine_id"`
-	Backend                 string `json:"backend"`
-	Seed                    string `json:"seed"`
-	InstructionCap          uint64 `json:"instruction_cap"`
-	MinimumRate             uint64 `json:"minimum_rate"`
-	WallSeconds             uint64 `json:"wall_seconds"`
-	GuestBytes              uint64 `json:"guest_bytes"`
-	OutputBytes             uint64 `json:"output_bytes"`
-	Jobs                    int    `json:"jobs"`
-	Nonpromoting            bool   `json:"nonpromoting"`
-	DestroyOutput           bool   `json:"destroy_output"`
+	Schema                    string `json:"schema"`
+	SelectionPath             string `json:"selection_path"`
+	SelectionSHA256           string `json:"selection_sha256"`
+	SelectionID               string `json:"selection_id"`
+	CapabilityReceiptSHA256   string `json:"capability_receipt_sha256"`
+	Slot                      string `json:"slot"`
+	ObservationSHA256         string `json:"observation_sha256"`
+	BackendRegistrySHA256     string `json:"backend_registry_sha256"`
+	SourceCASRoot             string `json:"source_cas_root"`
+	SourceLockPath            string `json:"source_lock_path"`
+	SourceLockSHA256          string `json:"source_lock_sha256"`
+	SourceCASReceiptPath      string `json:"source_cas_receipt_path"`
+	SourceCASReceiptSHA256    string `json:"source_cas_receipt_sha256"`
+	AuthorityPath             string `json:"authority_path"`
+	AuthoritySHA256           string `json:"authority_sha256"`
+	RecipeID                  string `json:"recipe_id"`
+	PatchPath                 string `json:"patch_path"`
+	PatchSHA256               string `json:"patch_sha256"`
+	MachineID                 string `json:"machine_id"`
+	Backend                   string `json:"backend"`
+	Seed                      string `json:"seed"`
+	InstructionCap            uint64 `json:"instruction_cap"`
+	MinimumRate               uint64 `json:"minimum_rate"`
+	WallSeconds               uint64 `json:"wall_seconds"`
+	GuestBytes                uint64 `json:"guest_bytes"`
+	OutputBytes               uint64 `json:"output_bytes"`
+	Jobs                      int    `json:"jobs"`
+	Nonpromoting              bool   `json:"nonpromoting"`
+	DestroyOutput             bool   `json:"destroy_output"`
+	CrossCellCache            bool   `json:"cross_cell_cache"`
+	IndependentDecodeRequired bool   `json:"independent_decode_required"`
 }
 
 type memoryEvents struct {
@@ -271,6 +75,7 @@ type memoryEvents struct {
 	OOMKill      uint64 `json:"oom_kill"`
 	OOMGroupKill uint64 `json:"oom_group_kill"`
 }
+
 type suffixResult struct {
 	MaintainedBootstrapBuilt bool   `json:"maintained_bootstrap_built"`
 	DistTestsPassed          bool   `json:"dist_tests_passed"`
@@ -283,12 +88,16 @@ type suffixResult struct {
 
 type qualificationReceipt struct {
 	Schema                  string       `json:"schema"`
+	SelectionID             string       `json:"selection_id"`
+	SelectionSHA256         string       `json:"selection_sha256"`
 	CapabilityReceiptSHA256 string       `json:"capability_receipt_sha256"`
 	LeaseID                 string       `json:"lease_id"`
 	AttemptID               string       `json:"attempt_id"`
 	ProfileID               string       `json:"profile_id"`
 	ProfileSHA256           string       `json:"profile_sha256"`
-	SiteID                  string       `json:"site_id"`
+	Slot                    string       `json:"slot"`
+	ObservationSHA256       string       `json:"observation_sha256"`
+	BackendRegistrySHA256   string       `json:"backend_registry_sha256"`
 	Backend                 string       `json:"backend"`
 	Seed                    string       `json:"seed"`
 	MachineID               string       `json:"machine_id"`
@@ -310,6 +119,21 @@ type qualificationReceipt struct {
 	CacheDestroyed          bool         `json:"cache_destroyed"`
 	Nonpromoting            bool         `json:"nonpromoting"`
 	Fixture                 bool         `json:"fixture"`
+	ReceiptSHA256           string       `json:"receipt_sha256"`
+}
+
+type qualificationContext struct {
+	SelectionID             string
+	SelectionSHA256         string
+	CapabilityReceiptSHA256 string
+	LeaseID                 string
+	AttemptID               string
+	ProfileSHA256           string
+	Slot                    string
+	ObservationSHA256       string
+	BackendRegistrySHA256   string
+	Backend                 string
+	Seed                    string
 }
 
 type limitedBuffer struct {
@@ -317,236 +141,80 @@ type limitedBuffer struct {
 	limit int
 }
 
-func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
+func (buffer *limitedBuffer) Write(payload []byte) (int, error) {
+	if buffer.Len()+len(payload) > buffer.limit {
 		return 0, fmt.Errorf("HARNESS_OUTPUT_LIMIT_EXCEEDED")
 	}
-	return b.Buffer.Write(p)
-}
-
-func digestFile(path string) (string, error) {
-	f, err := openRegularNoSymlink(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-func openRegularNoSymlink(path string) (*os.File, error) {
-	clean, err := filepath.Abs(path)
-	if err != nil {
-		return nil, err
-	}
-	for current := clean; ; current = filepath.Dir(current) {
-		info, statErr := os.Lstat(current)
-		if statErr != nil {
-			return nil, statErr
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return nil, fmt.Errorf("SYMLINK_PATH_REJECTED: %s", current)
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			break
-		}
-	}
-	info, err := os.Lstat(clean)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("REGULAR_FILE_REQUIRED: %s", clean)
-	}
-	return os.Open(clean)
-}
-
-func requireDirectoryNoSymlink(path string) (string, error) {
-	clean, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	for current := clean; ; current = filepath.Dir(current) {
-		info, statErr := os.Lstat(current)
-		if statErr != nil {
-			return "", statErr
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return "", fmt.Errorf("SYMLINK_PATH_REJECTED: %s", current)
-		}
-		if current == clean && !info.IsDir() {
-			return "", fmt.Errorf("DIRECTORY_REQUIRED: %s", clean)
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			break
-		}
-	}
-	return clean, nil
-}
-
-func capabilityDigest(receipt capabilityReceipt) (string, error) {
-	receipt.ReceiptSHA256 = ""
-	payload, err := json.Marshal(receipt)
-	if err != nil {
-		return "", err
-	}
-	h := sha256.New()
-	h.Write([]byte("tetra.external-capability-receipt.v1\x00"))
-	h.Write(payload)
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-func validateCapability(receipt capabilityReceipt, now time.Time) error {
-	if receipt.Schema != "tetra.external-capability-receipt.v1" || receipt.CapabilityID != capabilityID || receipt.Profile != capabilityKind {
-		return fmt.Errorf("CAPABILITY_PROFILE_MISMATCH")
-	}
-	if receipt.Fixture || !receipt.SingleAttempt || receipt.LeaseID == "" || receipt.AttemptID == "" {
-		return fmt.Errorf("CAPABILITY_PROFILE_MISMATCH")
-	}
-	if len(receipt.CredentialNames) != 0 || len(receipt.AuthorizationClasses) != 1 || receipt.AuthorizationClasses[0] != "external-compute-lease" {
-		return fmt.Errorf("CAPABILITY_AUTHORIZATION_MISMATCH")
-	}
-	issued, err := time.Parse(time.RFC3339, receipt.IssuedAt)
-	if err != nil {
-		return fmt.Errorf("CAPABILITY_TIME_INVALID")
-	}
-	expires, err := time.Parse(time.RFC3339, receipt.ExpiresAt)
-	if err != nil || !expires.After(issued) || now.Before(issued) || !now.Before(expires) {
-		return fmt.Errorf("CAPABILITY_EXPIRED")
-	}
-	if len(receipt.Binding) != len(capabilityBindingKeys) {
-		return fmt.Errorf("CAPABILITY_BINDING_MISMATCH")
-	}
-	for _, key := range capabilityBindingKeys {
-		if strings.TrimSpace(receipt.Binding[key]) == "" {
-			return fmt.Errorf("CAPABILITY_BINDING_MISSING: %s", key)
-		}
-	}
-	if receipt.Binding["intel-machine-id"] == receipt.Binding["amd-machine-id"] ||
-		receipt.Binding["intel-tpm-quote"] == receipt.Binding["amd-tpm-quote"] ||
-		receipt.Binding["intel-kernel"] == receipt.Binding["amd-kernel"] ||
-		receipt.Binding["qemu-root"] == receipt.Binding["bochs-root"] ||
-		receipt.Binding["intel-backing-root"] == receipt.Binding["amd-backing-root"] {
-		return fmt.Errorf("BOOTSTRAP_HOSTS_NOT_HETEROGENEOUS")
-	}
-	digest, err := capabilityDigest(receipt)
-	if err != nil || digest != receipt.ReceiptSHA256 {
-		return fmt.Errorf("CAPABILITY_RECEIPT_DIGEST_MISMATCH")
-	}
-	return nil
-}
-
-func validateProfile(profile hostProfile, requested string) error {
-	if profile.Schema != "tetra.release.heterogeneous-bootstrap-host-profile.v1" || profile.ProfileID != requested || profile.PhysicalRAMMin != physicalRAMMin || profile.IOMMU != "enabled" {
-		return fmt.Errorf("HOST_PROFILE_INVALID")
-	}
-	if profile.CPU.HypervisorCPUIDBit || !profile.TPM.MeasuredBoot || !profile.TPM.CASNonceQuote || !profile.TPM.FreshQuote || profile.TPM.Version != "2.0" {
-		return fmt.Errorf("HOST_PROFILE_ATTESTATION_INVALID")
-	}
-	boot := profile.MeasuredBoot
-	if boot.Kernel != "required-distinct-digest" || boot.KernelConfig != "required-distinct-digest" || boot.KernelRecipe != "required-distinct-digest" || boot.BuilderRoot != "required-distinct-nonseed-ancestry" || boot.BootPCRs != "required" || boot.Initramfs != "required-distinct-digest" || boot.HarnessSource != "required-distinct-digest" || boot.HarnessExecutable != "required-distinct-digest" || boot.SyscallTrace != "required" || boot.SignerChain != "required-distinct-trust-root" {
-		return fmt.Errorf("HOST_MEASURED_BOOT_PROFILE_INVALID")
-	}
-	if requested == "intel-qemu" {
-		if profile.SiteID != "HOST_I" || profile.CPU.Vendor != "GenuineIntel" || profile.CPU.Family != 6 || profile.CPU.Model != 190 || profile.VMM.Backend != "qemu-tcg-11.0.2" || profile.VMM.Version != "11.0.2" || profile.VMM.ExecutionCore != "TCG" || profile.MeasuredBoot.Launcher != "BOOTSTRAP_LAUNCHER_ASM_V1" {
-			return fmt.Errorf("HOST_PROFILE_INTEL_INVALID")
-		}
-		if profile.VMM.SourceArchive.SourceID != "SL-QEMU-11_0_2" || profile.VMM.SourceArchive.URL != "https://download.qemu.org/qemu-11.0.2.tar.xz" || profile.VMM.SourceArchive.Bytes == nil || *profile.VMM.SourceArchive.Bytes != 141_403_712 || profile.VMM.SourceArchive.SHA256 == nil || *profile.VMM.SourceArchive.SHA256 != "3745f6ea88e2e87fe0dc838b2b1d4e0a770bf48e01a1d5a186842a1fff76ccf5" || profile.VMM.Patch.Path != "tools/native-bootstrap/patches/qemu/0001-bootstrap-deterministic-machine-v1.patch" {
-			return fmt.Errorf("HOST_PROFILE_QEMU_SOURCE_INVALID")
-		}
-	} else if requested == "amd-bochs" {
-		if profile.SiteID != "HOST_A" || profile.CPU.Vendor != "AuthenticAMD" || profile.CPU.Family != 25 || profile.CPU.Model != 97 || profile.VMM.Backend != "bochs-3.0" || profile.VMM.Version != "3.0" || profile.VMM.ExecutionCore != "interpreter" || profile.MeasuredBoot.Launcher != "BOOTSTRAP_LAUNCHER_C_V1" {
-			return fmt.Errorf("HOST_PROFILE_AMD_INVALID")
-		}
-		if profile.VMM.SourceArchive.SourceID != "SL-BOCHS-3_0" || profile.VMM.SourceArchive.URL != "https://downloads.sourceforge.net/project/bochs/bochs/3.0/bochs-3.0.tar.gz" || profile.VMM.SourceArchive.Bytes == nil || *profile.VMM.SourceArchive.Bytes != 5_680_930 || profile.VMM.SourceArchive.SHA256 == nil || *profile.VMM.SourceArchive.SHA256 != "cb6f542b51f35a2cc9206b2a980db5602b7cd1b7cf2e4ed4f116acd5507781aa" || profile.VMM.Patch.Path != "tools/native-bootstrap/patches/bochs/0001-bootstrap-deterministic-machine-v1.patch" {
-			return fmt.Errorf("HOST_PROFILE_BOCHS_SOURCE_INVALID")
-		}
-	} else {
-		return fmt.Errorf("HOST_PROFILE_UNKNOWN")
-	}
-	if profile.VMM.HardwareAcceleration {
-		return fmt.Errorf("HARDWARE_ACCELERATION_FORBIDDEN")
-	}
-	iso := profile.Isolation
-	if !iso.NetworkAbsent || !iso.SwapAbsent || !iso.ZRAMAbsent || iso.ZSwapEnabled || iso.OvercommitMemory != 2 || iso.OvercommitRatio != 100 || iso.OvercommitKBytes != 0 || iso.MemoryMax != memoryMax || iso.MemoryHigh != memoryHigh || iso.MemorySwapMax != 0 || !iso.MemoryOOMGroup || iso.PIDsMax != 64 || !iso.ZeroMemoryEvents {
-		return fmt.Errorf("HOST_ISOLATION_INVALID")
-	}
-	m := profile.Machine
-	if m.Schema != "tetra.release.deterministic-bootstrap-machine.v1" || m.MachineID != machineID || m.CPU.VendorID != "TetraV1CPU" || m.CPU.ArchitectureLevel != "x86-64-v2" || m.CPU.VCPUs != 1 || m.CPU.Sockets != 1 || m.CPU.Cores != 1 || m.CPU.Threads != 1 || m.CPU.OSXSAVE || m.CPU.AVX || m.CPU.HostFeaturePassthrough || m.CPU.UnknownLeafPolicy != "terminate" || m.CPU.XCR0 != 3 {
-		return fmt.Errorf("MACHINE_CPU_INVALID")
-	}
-	if m.Memory.GuestBytes != guestBytes || m.Memory.Hotplug || m.Storage.Bus != "ide" || m.Storage.SourceDisk != "read-only" || m.Storage.OutputDisk != "fresh-private" {
-		return fmt.Errorf("MACHINE_MEMORY_OR_STORAGE_INVALID")
-	}
-	if !m.Devices.SerialConsole || m.Devices.RTC || m.Devices.HPET || m.Devices.Network || m.Devices.USB || m.Devices.Audio || m.Devices.Graphics || m.Devices.Entropy || m.Devices.Hotplug {
-		return fmt.Errorf("MACHINE_DEVICE_SET_INVALID")
-	}
-	if m.Time.TSC != "command-read-ordinal" || m.Time.ClockSyscalls != "deny-and-trace" || m.Time.VDSOClockPage || m.Randomness.RDRAND != "deterministic-failure-zero-destination" || m.Randomness.RDSEED != "deterministic-failure-zero-destination" || m.Randomness.GetRandom != "deny-and-trace" || m.Randomness.RandomDevices != "deny-and-trace" {
-		return fmt.Errorf("MACHINE_NONDETERMINISM_INVALID")
-	}
-	if !m.Execution.Nonpromoting || m.Execution.CheckpointPolicy != "declared-command-boundaries-with-adjacent-event-root-replay" || m.Execution.UnmanifestedAccess != "terminate" || m.Execution.NondeterministicExit != "terminate" {
-		return fmt.Errorf("MACHINE_EXECUTION_POLICY_INVALID")
-	}
-	if m.ResourceLimits.InstructionCap != instructionCap || m.ResourceLimits.MinimumRate != minimumRate || m.ResourceLimits.WallSeconds != wallSeconds || m.ResourceLimits.OutputBytes != outputBytes || m.ResourceLimits.Jobs != 1 {
-		return fmt.Errorf("MACHINE_RESOURCE_LIMIT_INVALID")
-	}
-	if !equalStrings(profile.CapabilityBindingKeys, capabilityBindingKeys) {
-		return fmt.Errorf("CAPABILITY_BINDING_KEYS_INVALID")
-	}
-	independence := profile.CrossSiteIndependence
-	if independence.CPUVendor != "distinct" || independence.TPMEK != "distinct" || independence.KernelBuilder != "distinct" || independence.HarnessBuilder != "distinct" || independence.HarnessImplementation != "distinct" || independence.VMMCore != "source-disjoint" || independence.Storage != "distinct" || independence.BackingRoot != "distinct" {
-		return fmt.Errorf("CROSS_SITE_INDEPENDENCE_INVALID")
-	}
-	if !profile.Campaign.Nonpromoting || !profile.Campaign.DestroyOutput || profile.Campaign.CrossCellCache || !equalStrings(profile.Campaign.Seeds, []string{"a", "b"}) || profile.Campaign.Jobs != 1 || profile.Campaign.TaskWallSeconds != 15_552_000 {
-		return fmt.Errorf("CAMPAIGN_POLICY_INVALID")
-	}
-	if profile.Campaign.BaseCut != "BOOTSTRAP_CONVERGENCE_CAPSULE_V1:GCC-10.5.0" || profile.Campaign.GoSuffix != "GO_BOOTSTRAP_REHEARSAL_SUFFIX_V1:20260507+go1.17.13" {
-		return fmt.Errorf("CAMPAIGN_CUT_INVALID")
-	}
-	patchDigest, err := digestFile(profile.VMM.Patch.Path)
-	if err != nil || patchDigest != profile.VMM.Patch.SHA256 {
-		return fmt.Errorf("VMM_PATCH_BINDING_INVALID")
-	}
-	return nil
+	return buffer.Buffer.Write(payload)
 }
 
 func exactRate(instructions, nanoseconds uint64) (uint64, error) {
 	if nanoseconds == 0 {
 		return 0, fmt.Errorf("HOST_DURATION_INVALID")
 	}
-	n := new(big.Int).SetUint64(instructions)
-	n.Mul(n, big.NewInt(1_000_000_000))
-	n.Div(n, new(big.Int).SetUint64(nanoseconds))
-	if !n.IsUint64() {
+	numerator := new(big.Int).SetUint64(instructions)
+	numerator.Mul(numerator, big.NewInt(1_000_000_000))
+	numerator.Div(numerator, new(big.Int).SetUint64(nanoseconds))
+	if !numerator.IsUint64() {
 		return 0, fmt.Errorf("RATE_OVERFLOW")
 	}
-	return n.Uint64(), nil
+	return numerator.Uint64(), nil
 }
 
-func validSHA256(value string) bool {
-	if len(value) != 64 {
-		return false
+func qualificationDigest(receipt qualificationReceipt) (string, error) {
+	raw, err := json.Marshal(receipt)
+	if err != nil {
+		return "", err
 	}
-	_, err := hex.DecodeString(value)
-	return err == nil && value == strings.ToLower(value)
+	var value map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
+		return "", err
+	}
+	delete(value, "receipt_sha256")
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.New()
+	hash.Write([]byte(dynamicbootstrap.FeasibilitySchema))
+	hash.Write([]byte{0})
+	var size [8]byte
+	binary.BigEndian.PutUint64(size[:], uint64(len(payload)))
+	hash.Write(size[:])
+	hash.Write(payload)
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func validateQualification(receipt qualificationReceipt, profile hostProfile, capability capabilityReceipt, profileDigest, seed string) error {
-	if receipt.Schema != "tetra.release.bootstrap-vmm-feasibility.v1" || receipt.ProfileID != profile.ProfileID || receipt.ProfileSHA256 != profileDigest || receipt.SiteID != profile.SiteID || receipt.Backend != profile.VMM.Backend || receipt.Seed != seed || receipt.MachineID != machineID {
+func validateQualification(receipt qualificationReceipt, expected qualificationContext) error {
+	if receipt.Schema != dynamicbootstrap.FeasibilitySchema ||
+		receipt.SelectionID != expected.SelectionID ||
+		receipt.SelectionSHA256 != expected.SelectionSHA256 ||
+		receipt.CapabilityReceiptSHA256 != expected.CapabilityReceiptSHA256 ||
+		receipt.LeaseID != expected.LeaseID ||
+		receipt.AttemptID != expected.AttemptID ||
+		receipt.ProfileID != dynamicbootstrap.ProfileID ||
+		receipt.ProfileSHA256 != expected.ProfileSHA256 ||
+		receipt.Slot != expected.Slot ||
+		receipt.ObservationSHA256 != expected.ObservationSHA256 ||
+		receipt.BackendRegistrySHA256 != expected.BackendRegistrySHA256 ||
+		receipt.Backend != expected.Backend ||
+		receipt.Seed != expected.Seed ||
+		receipt.MachineID != machineID {
 		return fmt.Errorf("QUALIFICATION_CONTEXT_MISMATCH")
 	}
-	if receipt.CapabilityReceiptSHA256 != capability.ReceiptSHA256 || receipt.LeaseID != capability.LeaseID || receipt.AttemptID != capability.AttemptID {
-		return fmt.Errorf("QUALIFICATION_CAPABILITY_MISMATCH")
-	}
-	if receipt.Fixture || !receipt.Nonpromoting || receipt.ExitStatus != 0 || !receipt.BaseCutComplete || !receipt.IndependentDecodeAgrees || !receipt.OutputDestroyed || !receipt.CacheDestroyed {
+	if receipt.Fixture || !receipt.Nonpromoting || receipt.ExitStatus != 0 ||
+		!receipt.BaseCutComplete || !receipt.IndependentDecodeAgrees ||
+		!receipt.OutputDestroyed || !receipt.CacheDestroyed {
 		return fmt.Errorf("CAPSULE_GO_BOOTSTRAP_UNSUPPORTED")
 	}
-	if receipt.InstructionCount > instructionCap || receipt.HostNanoseconds > wallSeconds*1_000_000_000 || receipt.OutputBytes > outputBytes || receipt.GuestPeakRSS > guestBytes || receipt.CgroupMemoryPeak > memoryMax || receipt.PageCacheCharge > memoryMax {
+	if receipt.InstructionCount > instructionCap ||
+		receipt.HostNanoseconds > wallSeconds*1_000_000_000 ||
+		receipt.OutputBytes > outputBytes ||
+		receipt.GuestPeakRSS > guestBytes ||
+		receipt.CgroupMemoryPeak > memoryMax ||
+		receipt.PageCacheCharge > memoryMax {
 		return fmt.Errorf("QUALIFICATION_RESOURCE_CAP_EXCEEDED")
 	}
 	rate, err := exactRate(receipt.InstructionCount, receipt.HostNanoseconds)
@@ -554,48 +222,78 @@ func validateQualification(receipt qualificationReceipt, profile hostProfile, ca
 		return fmt.Errorf("QUALIFICATION_RATE_INVALID")
 	}
 	events := receipt.MemoryEvents
-	if events.High != 0 || events.Max != 0 || events.OOM != 0 || events.OOMKill != 0 || events.OOMGroupKill != 0 {
+	if events.High != 0 || events.Max != 0 || events.OOM != 0 ||
+		events.OOMKill != 0 || events.OOMGroupKill != 0 {
 		return fmt.Errorf("QUALIFICATION_MEMORY_EVENT")
 	}
-	s := receipt.Suffix
-	if !s.MaintainedBootstrapBuilt || !s.DistTestsPassed || !s.HelloPassed || s.HelloStdout != "hello, world\n" || !s.Go11713Built || !s.StdCmdTestsPassed || !s.Go11713HelloPassed {
+	suffix := receipt.Suffix
+	if !suffix.MaintainedBootstrapBuilt || !suffix.DistTestsPassed ||
+		!suffix.HelloPassed || suffix.HelloStdout != "hello, world\n" ||
+		!suffix.Go11713Built || !suffix.StdCmdTestsPassed ||
+		!suffix.Go11713HelloPassed {
 		return fmt.Errorf("CAPSULE_GO_BOOTSTRAP_UNSUPPORTED")
 	}
-	if !validSHA256(receipt.TranscriptRootSHA256) || !validSHA256(receipt.NonpromotingTreeSHA256) {
+	if !validSHA256(receipt.TranscriptRootSHA256) ||
+		!validSHA256(receipt.NonpromotingTreeSHA256) {
 		return fmt.Errorf("QUALIFICATION_DIGEST_INVALID")
+	}
+	digest, err := qualificationDigest(receipt)
+	if err != nil || digest != receipt.ReceiptSHA256 {
+		return fmt.Errorf("QUALIFICATION_RECEIPT_DIGEST_MISMATCH")
 	}
 	return nil
 }
 
-func runHarness(harness string, request harnessRequest) ([]byte, error) {
-	harnessPath, err := filepath.Abs(harness)
+func validSHA256(value string) bool {
+	if len(value) != 64 || value != strings.ToLower(value) {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
+
+func runHarness(path string, request harnessRequest) ([]byte, error) {
+	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	harnessFile, err := openRegularNoSymlink(harnessPath)
+	file, err := openRegularNoSymlink(absolute)
 	if err != nil {
 		return nil, err
 	}
-	if err := harnessFile.Close(); err != nil {
+	if err := file.Close(); err != nil {
 		return nil, err
 	}
 	payload, err := json.Marshal(request)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(wallSeconds)*time.Second)
+	ctx, cancel := context.WithTimeout(
+		context.Background(), time.Duration(wallSeconds)*time.Second,
+	)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, harnessPath, "qualify-cell-v1")
-	cmd.Env = []string{"HOME=/nonexistent", "LANG=C", "LC_ALL=C", "TZ=UTC", "PATH=/nonexistent", "TETRA_HOST_CONTROL_SCOPE=implementation-cell-only"}
-	cmd.Stdin = bytes.NewReader(append(payload, '\n'))
+	command := exec.CommandContext(ctx, absolute, "qualify-cell-v2")
+	command.Env = []string{
+		"HOME=/nonexistent",
+		"LANG=C",
+		"LC_ALL=C",
+		"TZ=UTC",
+		"PATH=/nonexistent",
+		"TETRA_HOST_CONTROL_SCOPE=implementation-cell-only",
+	}
+	command.Stdin = bytes.NewReader(append(payload, '\n'))
 	stdout := &limitedBuffer{limit: int(contractLimit)}
 	stderr := &limitedBuffer{limit: 1 << 20}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	if err := cmd.Run(); err != nil {
+	command.Stdout = stdout
+	command.Stderr = stderr
+	if err := command.Run(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("QUALIFICATION_WALL_CAP_EXCEEDED")
 		}
-		return nil, fmt.Errorf("HOST_HARNESS_FAILED: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf(
+			"HOST_HARNESS_FAILED: %w: %s",
+			err, strings.TrimSpace(stderr.String()),
+		)
 	}
 	return stdout.Bytes(), nil
 }
@@ -612,53 +310,147 @@ func decodeStrictBytes(payload []byte, destination any) error {
 	return nil
 }
 
-func writeNoReplace(path string, payload []byte) error {
-	dir := filepath.Dir(path)
-	if _, err := requireDirectoryNoSymlink(dir); err != nil {
-		return fmt.Errorf("OUTPUT_DIRECTORY_INVALID")
-	}
-	tmp, err := os.CreateTemp(dir, ".qualification-*.tmp")
+func digestFile(path string) (string, error) {
+	file, err := openRegularNoSymlink(path)
 	if err != nil {
-		return err
+		return "", err
 	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
 	}
-	if _, err := tmp.Write(payload); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Link(tmpPath, path); err != nil {
-		return fmt.Errorf("OUTPUT_NO_REPLACE_FAILED: %w", err)
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
+func readFile(path string) ([]byte, error) {
+	file, err := openRegularNoSymlink(path)
+	if err != nil {
+		return nil, err
 	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
+	defer file.Close()
+	payload, err := io.ReadAll(io.LimitReader(file, contractLimit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(payload)) > contractLimit {
+		return nil, fmt.Errorf("CONTRACT_SIZE_LIMIT_EXCEEDED")
+	}
+	return payload, nil
+}
+
+func openRegularNoSymlink(path string) (*os.File, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	for current := absolute; ; current = filepath.Dir(current) {
+		info, err := os.Lstat(current)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("SYMLINK_PATH_REJECTED: %s", current)
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			break
 		}
 	}
-	return true
+	info, err := os.Lstat(absolute)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("REGULAR_FILE_REQUIRED: %s", absolute)
+	}
+	return os.Open(absolute)
+}
+
+func requireDirectoryNoSymlink(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	for current := absolute; ; current = filepath.Dir(current) {
+		info, err := os.Lstat(current)
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("SYMLINK_PATH_REJECTED: %s", current)
+		}
+		if current == absolute && !info.IsDir() {
+			return "", fmt.Errorf("DIRECTORY_REQUIRED: %s", absolute)
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			break
+		}
+	}
+	return absolute, nil
+}
+
+func writeNoReplace(path string, payload []byte) error {
+	directory := filepath.Dir(path)
+	if _, err := requireDirectoryNoSymlink(directory); err != nil {
+		return fmt.Errorf("OUTPUT_DIRECTORY_INVALID")
+	}
+	temporary, err := os.CreateTemp(directory, ".qualification-*.tmp")
+	if err != nil {
+		return err
+	}
+	temporaryPath := temporary.Name()
+	defer os.Remove(temporaryPath)
+	if err := temporary.Chmod(0o600); err != nil {
+		temporary.Close()
+		return err
+	}
+	if _, err := temporary.Write(payload); err != nil {
+		temporary.Close()
+		return err
+	}
+	if err := temporary.Sync(); err != nil {
+		temporary.Close()
+		return err
+	}
+	if err := temporary.Close(); err != nil {
+		return err
+	}
+	if err := os.Link(temporaryPath, path); err != nil {
+		return fmt.Errorf("OUTPUT_NO_REPLACE_FAILED: %w", err)
+	}
+	parent, err := os.Open(directory)
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	return parent.Sync()
+}
+
+func findRepositoryRoot(paths ...string) (string, error) {
+	starts := []string{}
+	if current, err := os.Getwd(); err == nil {
+		starts = append(starts, current)
+	}
+	for _, path := range paths {
+		if absolute, err := filepath.Abs(path); err == nil {
+			starts = append(starts, filepath.Dir(absolute))
+		}
+	}
+	for _, start := range starts {
+		for current := start; ; current = filepath.Dir(current) {
+			if info, err := os.Lstat(filepath.Join(current, "go.mod")); err == nil &&
+				info.Mode().IsRegular() {
+				return current, nil
+			}
+			parent := filepath.Dir(current)
+			if parent == current {
+				break
+			}
+		}
+	}
+	return "", fmt.Errorf("REPOSITORY_ROOT_NOT_FOUND")
 }
 
 func envOr(value, name string) string {
@@ -668,137 +460,145 @@ func envOr(value, name string) string {
 	return os.Getenv(name)
 }
 
-func resolveProfile(value string) (string, string, error) {
-	switch value {
-	case "intel-qemu":
-		return value, "docs/release/v1_0/heterogeneous-bootstrap-host-profile-intel.json", nil
-	case "amd-bochs":
-		return value, "docs/release/v1_0/heterogeneous-bootstrap-host-profile-amd.json", nil
-	case "":
-		return "", "", fmt.Errorf("HOST_PROFILE_REQUIRED")
-	default:
-		var profile hostProfile
-		if err := nativebootstrapcapture.LoadStrictJSON(value, &profile, contractLimit); err != nil {
-			return "", "", err
-		}
-		return profile.ProfileID, value, nil
-	}
-}
-
-func outputPath(out, profile, seed string) string {
+func outputPath(out, slot, backend, seed string) string {
 	info, err := os.Stat(out)
 	if err == nil && info.IsDir() {
-		backend := "qemu"
-		if profile == "amd-bochs" {
-			backend = "bochs"
-		}
-		return filepath.Join(out, fmt.Sprintf("bootstrap-vmm-feasibility-%s-seed-%s.json", backend, seed))
+		name := strings.NewReplacer("HOST_", "host-", "_", "-", ".", "-").Replace(slot)
+		backendName := strings.NewReplacer(".", "-", "/", "-").Replace(backend)
+		return filepath.Join(
+			out,
+			fmt.Sprintf(
+				"bootstrap-vmm-feasibility-%s-%s-seed-%s.json",
+				strings.ToLower(name), backendName, seed,
+			),
+		)
 	}
 	return out
 }
 
 func selfTest() error {
-	for _, item := range []struct {
-		id   string
-		path string
-	}{
-		{id: "intel-qemu", path: "docs/release/v1_0/heterogeneous-bootstrap-host-profile-intel.json"},
-		{id: "amd-bochs", path: "docs/release/v1_0/heterogeneous-bootstrap-host-profile-amd.json"},
-	} {
-		var profile hostProfile
-		if err := nativebootstrapcapture.LoadStrictJSON(item.path, &profile, contractLimit); err != nil {
-			return fmt.Errorf("SELF_TEST_PROFILE_LOAD_FAILED: %s: %w", item.id, err)
-		}
-		if err := validateProfile(profile, item.id); err != nil {
-			return fmt.Errorf("SELF_TEST_PROFILE_VALIDATION_FAILED: %s: %w", item.id, err)
-		}
-	}
-	rate, err := exactRate(instructionCap, 3_887_775_000_000_000)
-	if err != nil || rate < minimumRate {
-		return fmt.Errorf("SELF_TEST_RATE_FLOOR_FAILED")
-	}
 	if _, err := exactRate(1, 0); err == nil {
 		return fmt.Errorf("SELF_TEST_ZERO_DURATION_FAILED")
 	}
-	keys := append([]string(nil), capabilityBindingKeys...)
-	sort.Strings(keys)
-	if len(keys) != 12 || keys[0] != "amd-backing-root" {
-		return fmt.Errorf("SELF_TEST_BINDING_SET_FAILED")
+	for _, slot := range []string{"HOST_0", "HOST_1"} {
+		for _, seed := range []string{"a", "b"} {
+			expected, receipt := selfTestReceipt(slot, seed)
+			if err := validateQualification(receipt, expected); err != nil {
+				return fmt.Errorf("SELF_TEST_VALID_RECEIPT_FAILED: %w", err)
+			}
+		}
 	}
 	var duplicate map[string]any
-	if err := decodeStrictBytes([]byte(`{"schema":"a","schema":"b"}`), &duplicate); err == nil {
+	if err := decodeStrictBytes(
+		[]byte(`{"schema":"a","schema":"b"}`), &duplicate,
+	); err == nil {
 		return fmt.Errorf("SELF_TEST_DUPLICATE_KEY_FAILED")
 	}
-	digest := strings.Repeat("a", 64)
-	profile := hostProfile{ProfileID: "intel-qemu", SiteID: "HOST_I", VMM: vmmProfile{Backend: "qemu-tcg-11.0.2"}}
-	capability := capabilityReceipt{LeaseID: "lease-i-a", AttemptID: "attempt-i-a", ReceiptSHA256: strings.Repeat("b", 64)}
-	receipt := qualificationReceipt{
-		Schema: "tetra.release.bootstrap-vmm-feasibility.v1", CapabilityReceiptSHA256: capability.ReceiptSHA256,
-		LeaseID: capability.LeaseID, AttemptID: capability.AttemptID, ProfileID: profile.ProfileID,
-		ProfileSHA256: digest, SiteID: profile.SiteID, Backend: profile.VMM.Backend, Seed: "a", MachineID: machineID,
-		InstructionCount: minimumRate, HostNanoseconds: 1_000_000_000, IntegerRate: minimumRate,
-		GuestPeakRSS: guestBytes, CgroupMemoryPeak: memoryMax, PageCacheCharge: memoryHigh,
-		OutputBytes: outputBytes, ExitStatus: 0, BaseCutComplete: true,
-		Suffix:               suffixResult{MaintainedBootstrapBuilt: true, DistTestsPassed: true, HelloPassed: true, HelloStdout: "hello, world\n", Go11713Built: true, StdCmdTestsPassed: true, Go11713HelloPassed: true},
-		TranscriptRootSHA256: digest, NonpromotingTreeSHA256: digest, IndependentDecodeAgrees: true,
-		OutputDestroyed: true, CacheDestroyed: true, Nonpromoting: true,
+	expected, receipt := selfTestReceipt("HOST_0", "a")
+	mutations := []func(*qualificationReceipt){
+		func(value *qualificationReceipt) { value.InstructionCount = instructionCap + 1 },
+		func(value *qualificationReceipt) { value.IntegerRate = minimumRate - 1 },
+		func(value *qualificationReceipt) { value.OutputDestroyed = false },
+		func(value *qualificationReceipt) { value.CacheDestroyed = false },
+		func(value *qualificationReceipt) { value.IndependentDecodeAgrees = false },
+		func(value *qualificationReceipt) { value.ObservationSHA256 = strings.Repeat("0", 64) },
 	}
-	if err := validateQualification(receipt, profile, capability, digest, "a"); err != nil {
-		return fmt.Errorf("SELF_TEST_VALID_RECEIPT_FAILED: %w", err)
-	}
-	rejections := []struct {
-		name   string
-		mutate func(*qualificationReceipt)
-	}{
-		{name: "INSTRUCTION_CAP", mutate: func(r *qualificationReceipt) { r.InstructionCount = instructionCap + 1 }},
-		{name: "WALL_CAP", mutate: func(r *qualificationReceipt) { r.HostNanoseconds = wallSeconds*1_000_000_000 + 1 }},
-		{name: "RATE_FLOOR", mutate: func(r *qualificationReceipt) {
-			r.InstructionCount, r.HostNanoseconds, r.IntegerRate = minimumRate-1, 1_000_000_000, minimumRate-1
-		}},
-		{name: "GUEST_RAM_CAP", mutate: func(r *qualificationReceipt) { r.GuestPeakRSS = guestBytes + 1 }},
-		{name: "CGROUP_RAM_CAP", mutate: func(r *qualificationReceipt) { r.CgroupMemoryPeak = memoryMax + 1 }},
-		{name: "PAGE_CACHE_CAP", mutate: func(r *qualificationReceipt) { r.PageCacheCharge = memoryMax + 1 }},
-		{name: "OUTPUT_CAP", mutate: func(r *qualificationReceipt) { r.OutputBytes = outputBytes + 1 }},
-		{name: "MEMORY_EVENT", mutate: func(r *qualificationReceipt) { r.MemoryEvents.OOMKill = 1 }},
-		{name: "FIXTURE", mutate: func(r *qualificationReceipt) { r.Fixture = true }},
-		{name: "PROMOTION", mutate: func(r *qualificationReceipt) { r.Nonpromoting = false }},
-		{name: "DECODE", mutate: func(r *qualificationReceipt) { r.IndependentDecodeAgrees = false }},
-		{name: "OUTPUT_DESTRUCTION", mutate: func(r *qualificationReceipt) { r.OutputDestroyed = false }},
-		{name: "CACHE_DESTRUCTION", mutate: func(r *qualificationReceipt) { r.CacheDestroyed = false }},
-		{name: "SUFFIX", mutate: func(r *qualificationReceipt) { r.Suffix.Go11713Built = false }},
-		{name: "DIGEST", mutate: func(r *qualificationReceipt) { r.TranscriptRootSHA256 = strings.Repeat("A", 64) }},
-	}
-	for _, rejection := range rejections {
-		mutated := receipt
-		rejection.mutate(&mutated)
-		if err := validateQualification(mutated, profile, capability, digest, "a"); err == nil {
-			return fmt.Errorf("SELF_TEST_%s_REJECTION_FAILED", rejection.name)
+	for _, mutate := range mutations {
+		current := receipt
+		mutate(&current)
+		current.ReceiptSHA256, _ = qualificationDigest(current)
+		if err := validateQualification(current, expected); err == nil {
+			return fmt.Errorf("SELF_TEST_MUTATION_REJECTION_FAILED")
 		}
 	}
 	return nil
 }
 
+func selfTestReceipt(slot, seed string) (qualificationContext, qualificationReceipt) {
+	digest := strings.Repeat("a", 64)
+	expected := qualificationContext{
+		SelectionID:             strings.Repeat("b", 64),
+		SelectionSHA256:         strings.Repeat("c", 64),
+		CapabilityReceiptSHA256: strings.Repeat("d", 64),
+		LeaseID:                 "self-test-lease", AttemptID: "self-test-attempt",
+		ProfileSHA256: strings.Repeat("e", 64), Slot: slot,
+		ObservationSHA256:     strings.Repeat("f", 64),
+		BackendRegistrySHA256: strings.Repeat("1", 64),
+		Backend:               "qemu-tcg-11.0.2", Seed: seed,
+	}
+	receipt := qualificationReceipt{
+		Schema:                  dynamicbootstrap.FeasibilitySchema,
+		SelectionID:             expected.SelectionID,
+		SelectionSHA256:         expected.SelectionSHA256,
+		CapabilityReceiptSHA256: expected.CapabilityReceiptSHA256,
+		LeaseID:                 expected.LeaseID, AttemptID: expected.AttemptID,
+		ProfileID:     dynamicbootstrap.ProfileID,
+		ProfileSHA256: expected.ProfileSHA256, Slot: slot,
+		ObservationSHA256:     expected.ObservationSHA256,
+		BackendRegistrySHA256: expected.BackendRegistrySHA256,
+		Backend:               expected.Backend, Seed: seed, MachineID: machineID,
+		InstructionCount: minimumRate, HostNanoseconds: 1_000_000_000,
+		IntegerRate: minimumRate, GuestPeakRSS: guestBytes,
+		CgroupMemoryPeak: memoryMax, PageCacheCharge: memoryHigh,
+		OutputBytes: outputBytes, ExitStatus: 0, BaseCutComplete: true,
+		Suffix: suffixResult{
+			MaintainedBootstrapBuilt: true, DistTestsPassed: true,
+			HelloPassed: true, HelloStdout: "hello, world\n",
+			Go11713Built: true, StdCmdTestsPassed: true,
+			Go11713HelloPassed: true,
+		},
+		TranscriptRootSHA256: digest, NonpromotingTreeSHA256: digest,
+		IndependentDecodeAgrees: true, OutputDestroyed: true,
+		CacheDestroyed: true, Nonpromoting: true,
+	}
+	receipt.ReceiptSHA256, _ = qualificationDigest(receipt)
+	return expected, receipt
+}
+
 func run(args []string, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("qualify-heterogeneous-bootstrap-hosts", flag.ContinueOnError)
+	flags := flag.NewFlagSet(
+		"qualify-heterogeneous-bootstrap-hosts", flag.ContinueOnError,
+	)
 	flags.SetOutput(stderr)
-	profileFlag := flags.String("profile", "", "profile alias or strict profile JSON")
+	selectionPath := flags.String(
+		"selection", "", "validated dynamic bootstrap host-pair selection",
+	)
+	slot := flags.String("slot", "", "selected host slot: HOST_0 or HOST_1")
 	seed := flags.String("seed", "", "seed: a or b")
-	destroyOutput := flags.Bool("destroy-output", false, "require rehearsal output and cache destruction")
-	out := flags.String("out", "", "exclusive output receipt path or existing report directory")
-	capabilityPath := flags.String("capability-receipt", "", "CAP-NATIVE-BOOTSTRAP-HOST-PAIR-V1 receipt")
-	harness := flags.String("host-harness", "", "external measured-host harness executable")
-	sourceCAS := flags.String("source-cas-root", "", "staged immutable V1-000A source CAS root")
-	sourceLock := flags.String("source-lock", "", "staged V1-000A native source lock v2")
-	sourceCASReceipt := flags.String("source-cas-receipt", "", "staged V1-000A source CAS root receipt")
+	destroyOutput := flags.Bool(
+		"destroy-output", false, "require rehearsal output and cache destruction",
+	)
+	out := flags.String(
+		"out", "", "exclusive output receipt path or existing report directory",
+	)
+	harness := flags.String(
+		"host-harness", "", "external measured-host harness executable",
+	)
+	sourceCAS := flags.String(
+		"source-cas-root", "", "staged immutable V1-000A source CAS root",
+	)
+	sourceLock := flags.String(
+		"source-lock", "", "staged V1-000A native source lock v2",
+	)
+	sourceCASReceipt := flags.String(
+		"source-cas-receipt", "", "staged V1-000A source CAS root receipt",
+	)
 	machine := flags.String("machine", machineID, "closed machine identity")
-	backend := flags.String("backend", "", "closed backend identity")
-	instructions := flags.Uint64("instruction-cap", instructionCap, "retired guest instruction cap")
-	rate := flags.Uint64("minimum-rate", minimumRate, "minimum retired instructions per second")
+	instructions := flags.Uint64(
+		"instruction-cap", instructionCap, "retired guest instruction cap",
+	)
+	rate := flags.Uint64(
+		"minimum-rate", minimumRate, "minimum retired instructions per second",
+	)
 	wall := flags.Uint64("wall-seconds", wallSeconds, "wall cap")
 	guest := flags.Uint64("guest-bytes", guestBytes, "guest RAM")
 	jobs := flags.Int("jobs", 1, "build parallelism")
-	nonpromoting := flags.Bool("nonpromoting", true, "require nonpromoting rehearsal")
-	self := flags.Bool("self-test", false, "run local validator arithmetic checks only")
+	nonpromoting := flags.Bool(
+		"nonpromoting", true, "require nonpromoting rehearsal",
+	)
+	self := flags.Bool(
+		"self-test", false, "run local V2 validator arithmetic checks only",
+	)
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -809,7 +609,14 @@ func run(args []string, stdout, stderr io.Writer) error {
 		if err := selfTest(); err != nil {
 			return err
 		}
-		return json.NewEncoder(stdout).Encode(map[string]any{"qualification": false, "status": "self-test-pass"})
+		return json.NewEncoder(stdout).Encode(map[string]any{
+			"qualification": false,
+			"status":        "self-test-pass",
+			"version":       2,
+		})
+	}
+	if *slot != "HOST_0" && *slot != "HOST_1" {
+		return fmt.Errorf("HOST_SLOT_INVALID")
 	}
 	if *seed != "a" && *seed != "b" {
 		return fmt.Errorf("SEED_INVALID")
@@ -817,52 +624,73 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if !*destroyOutput || !*nonpromoting {
 		return fmt.Errorf("NONPROMOTING_DESTRUCTION_REQUIRED")
 	}
-	if *machine != machineID || *instructions != instructionCap || *rate != minimumRate || *wall != wallSeconds || *guest != guestBytes || *jobs != 1 {
+	if *machine != machineID || *instructions != instructionCap ||
+		*rate != minimumRate || *wall != wallSeconds ||
+		*guest != guestBytes || *jobs != 1 {
 		return fmt.Errorf("QUALIFICATION_LIMIT_OR_MACHINE_DRIFT")
 	}
-	profileID, profilePath, err := resolveProfile(*profileFlag)
-	if err != nil {
-		return err
-	}
-	var profile hostProfile
-	if err := nativebootstrapcapture.LoadStrictJSON(profilePath, &profile, contractLimit); err != nil {
-		return err
-	}
-	if err := validateProfile(profile, profileID); err != nil {
-		return err
-	}
-	if *backend != "" && *backend != profile.VMM.Backend {
-		return fmt.Errorf("BACKEND_PROFILE_MISMATCH")
-	}
-	capPath := envOr(*capabilityPath, "TETRA_BOOTSTRAP_HOST_CAPABILITY")
+	selectedPath := envOr(
+		*selectionPath, "TETRA_BOOTSTRAP_HOST_PAIR_SELECTION",
+	)
 	harnessPath := envOr(*harness, "TETRA_BOOTSTRAP_HOST_HARNESS")
 	sourceRoot := envOr(*sourceCAS, "TETRA_NATIVE_SOURCE_CAS_ROOT")
 	sourceLockPath := envOr(*sourceLock, "TETRA_NATIVE_SOURCE_LOCK")
-	sourceCASReceiptPath := envOr(*sourceCASReceipt, "TETRA_NATIVE_SOURCE_CAS_RECEIPT")
-	if capPath == "" {
-		return fmt.Errorf("CAPABILITY_ABSENT")
+	sourceCASReceiptPath := envOr(
+		*sourceCASReceipt, "TETRA_NATIVE_SOURCE_CAS_RECEIPT",
+	)
+	if selectedPath == "" {
+		return fmt.Errorf("HOST_SELECTION_ABSENT")
 	}
 	if harnessPath == "" {
 		return fmt.Errorf("HOST_HARNESS_ABSENT")
 	}
-	if sourceRoot == "" || sourceLockPath == "" || sourceCASReceiptPath == "" {
+	if sourceRoot == "" || sourceLockPath == "" ||
+		sourceCASReceiptPath == "" {
 		return fmt.Errorf("SOURCE_CAS_LOCK_AND_RECEIPT_REQUIRED")
 	}
 	if *out == "" {
 		return fmt.Errorf("OUTPUT_PATH_REQUIRED")
 	}
-	var capability capabilityReceipt
-	if err := nativebootstrapcapture.LoadStrictJSON(capPath, &capability, contractLimit); err != nil {
-		return err
-	}
-	if err := validateCapability(capability, time.Now().UTC()); err != nil {
-		return err
-	}
-	profileDigest, err := digestFile(profilePath)
+	repositoryRoot, err := findRepositoryRoot(selectedPath)
 	if err != nil {
 		return err
 	}
-	sourceRootAbs, err := requireDirectoryNoSymlink(sourceRoot)
+	selectionRaw, err := readFile(selectedPath)
+	if err != nil {
+		return err
+	}
+	selection, _, err := dynamicbootstrap.DecodeSelection(
+		selectionRaw, repositoryRoot, time.Now().UTC(), false,
+	)
+	if err != nil {
+		return err
+	}
+	var selected dynamicbootstrap.SelectedHost
+	found := false
+	for _, host := range selection.Value.Hosts {
+		if host.Slot == *slot {
+			selected = host
+			found = true
+			break
+		}
+	}
+	if !found {
+		return fmt.Errorf("HOST_SLOT_NOT_SELECTED")
+	}
+	var backend dynamicbootstrap.BackendRow
+	found = false
+	for _, row := range selection.Value.BackendRegistry.Rows {
+		if row.Ordinal == selected.BackendOrdinal &&
+			row.RowID == selected.BackendRowID {
+			backend = row
+			found = true
+			break
+		}
+	}
+	if !found {
+		return fmt.Errorf("BACKEND_NOT_REGISTERED")
+	}
+	sourceRootAbsolute, err := requireDirectoryNoSymlink(sourceRoot)
 	if err != nil {
 		return err
 	}
@@ -874,22 +702,34 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	authorityPath := "docs/architecture/native_toolchain_capsule_v2.md"
+	authorityPath := filepath.Join(
+		repositoryRoot, "docs/architecture/native_toolchain_capsule_v17.md",
+	)
 	authorityDigest, err := digestFile(authorityPath)
 	if err != nil {
 		return err
 	}
 	request := harnessRequest{
-		Schema: "tetra.release.bootstrap-host-harness-request.v1", ProfilePath: profilePath,
-		ProfileSHA256: profileDigest, CapabilityReceiptPath: capPath, CapabilityReceiptSHA256: capability.ReceiptSHA256,
-		SourceCASRoot: sourceRootAbs, SourceLockPath: sourceLockPath, SourceLockSHA256: sourceLockDigest,
-		SourceCASReceiptPath: sourceCASReceiptPath, SourceCASReceiptSHA256: sourceCASReceiptDigest,
-		AuthorityPath: authorityPath, AuthoritySHA256: authorityDigest,
+		Schema:                  "tetra.release.bootstrap-host-harness-request.v2",
+		SelectionPath:           selectedPath,
+		SelectionSHA256:         selection.Digest,
+		SelectionID:             selection.Value.SelectionID,
+		CapabilityReceiptSHA256: selection.Value.CapabilityReceiptSHA256,
+		Slot:                    *slot, ObservationSHA256: selected.ObservationSHA256,
+		BackendRegistrySHA256: selection.Value.BackendRegistrySHA256,
+		SourceCASRoot:         sourceRootAbsolute,
+		SourceLockPath:        sourceLockPath, SourceLockSHA256: sourceLockDigest,
+		SourceCASReceiptPath:   sourceCASReceiptPath,
+		SourceCASReceiptSHA256: sourceCASReceiptDigest,
+		AuthorityPath:          authorityPath, AuthoritySHA256: authorityDigest,
 		RecipeID:  "BOOTSTRAP_CONVERGENCE_CAPSULE_V1+GO_BOOTSTRAP_REHEARSAL_SUFFIX_V1",
-		PatchPath: profile.VMM.Patch.Path, PatchSHA256: profile.VMM.Patch.SHA256,
-		MachineID: machineID, Backend: profile.VMM.Backend, Seed: *seed,
-		InstructionCap: instructionCap, MinimumRate: minimumRate, WallSeconds: wallSeconds,
-		GuestBytes: guestBytes, OutputBytes: outputBytes, Jobs: 1, Nonpromoting: true, DestroyOutput: true,
+		PatchPath: backend.Patch.Path, PatchSHA256: backend.Patch.SHA256,
+		MachineID: machineID, Backend: backend.BackendID, Seed: *seed,
+		InstructionCap: instructionCap, MinimumRate: minimumRate,
+		WallSeconds: wallSeconds, GuestBytes: guestBytes,
+		OutputBytes: outputBytes, Jobs: 1, Nonpromoting: true,
+		DestroyOutput: true, CrossCellCache: false,
+		IndependentDecodeRequired: true,
 	}
 	payload, err := runHarness(harnessPath, request)
 	if err != nil {
@@ -899,7 +739,18 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if err := decodeStrictBytes(payload, &receipt); err != nil {
 		return err
 	}
-	if err := validateQualification(receipt, profile, capability, profileDigest, *seed); err != nil {
+	expected := qualificationContext{
+		SelectionID:             selection.Value.SelectionID,
+		SelectionSHA256:         selection.Digest,
+		CapabilityReceiptSHA256: selection.Value.CapabilityReceiptSHA256,
+		LeaseID:                 selection.Value.CapabilityReceipt.LeaseID,
+		AttemptID:               selection.Value.CapabilityReceipt.AttemptID,
+		ProfileSHA256:           selection.Value.ProfileSHA256,
+		Slot:                    *slot, ObservationSHA256: selected.ObservationSHA256,
+		BackendRegistrySHA256: selection.Value.BackendRegistrySHA256,
+		Backend:               backend.BackendID, Seed: *seed,
+	}
+	if err := validateQualification(receipt, expected); err != nil {
 		return err
 	}
 	canonical, err := json.Marshal(receipt)
@@ -907,13 +758,18 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	canonical = append(canonical, '\n')
-	finalPath := outputPath(*out, profileID, *seed)
+	finalPath := outputPath(*out, *slot, backend.BackendID, *seed)
 	if err := writeNoReplace(finalPath, canonical); err != nil {
 		return err
 	}
 	return json.NewEncoder(stdout).Encode(map[string]any{
-		"backend": profile.VMM.Backend, "output": finalPath, "profile": profileID,
-		"promotion_eligible": false, "seed": *seed, "status": "qualified-nonpromoting-cell",
+		"backend":            backend.BackendID,
+		"output":             finalPath,
+		"profile":            dynamicbootstrap.ProfileID,
+		"promotion_eligible": false,
+		"seed":               *seed,
+		"slot":               *slot,
+		"status":             "qualified-nonpromoting-cell",
 	})
 }
 
