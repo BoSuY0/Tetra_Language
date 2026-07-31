@@ -1,0 +1,77 @@
+name: v1-trust-bootstrap-ci
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/v1-trust-bootstrap-ci.yml"
+      - "docs/contracts/security/**"
+      - "docs/fixtures/release/v1_0/trust-bootstrap/**"
+      - "internal/trustbootstrap/**"
+      - "internal/strictjson/**"
+      - "tools/cmd/tetra-trust-provision-v1/**"
+      - "tools/cmd/validate-trust-bootstrap-v1/**"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/v1-trust-bootstrap-ci.yml"
+      - "docs/contracts/security/**"
+      - "docs/fixtures/release/v1_0/trust-bootstrap/**"
+      - "internal/trustbootstrap/**"
+      - "internal/strictjson/**"
+      - "tools/cmd/tetra-trust-provision-v1/**"
+      - "tools/cmd/validate-trust-bootstrap-v1/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trust-bootstrap-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+
+      - name: Trust bootstrap race and CLI tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -race -buildvcs=false ./internal/trustbootstrap -count=1
+          go test -buildvcs=false \
+            ./tools/cmd/tetra-trust-provision-v1 \
+            ./tools/cmd/validate-trust-bootstrap-v1 \
+            -count=1
+
+      - name: Contracts and public fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          go run -buildvcs=false ./tools/cmd/validate-trust-bootstrap-v1 \
+            --contracts docs/contracts/security \
+            --fixtures internal/trustbootstrap/testdata/v1
+
+      - name: Private-key API exclusion
+        shell: bash
+        run: |
+          set -euo pipefail
+          go run -buildvcs=false ./tools/cmd/validate-trust-bootstrap-v1 \
+            --source-scan internal/trustbootstrap \
+            --forbid-go-private-key-identifiers-v1
+
+      - name: Vet
+        shell: bash
+        run: |
+          set -euo pipefail
+          go vet \
+            ./internal/trustbootstrap \
+            ./tools/cmd/tetra-trust-provision-v1 \
+            ./tools/cmd/validate-trust-bootstrap-v1
