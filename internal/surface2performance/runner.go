@@ -17,7 +17,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"tetra_language/internal/surface2buildmanifest"
 	"time"
 )
@@ -257,7 +256,9 @@ func collectRawPerformance(executable, packagePath, buildManifestPath string, ar
 	ctx, cancel := context.WithTimeout(context.Background(), warmupDuration+maxDuration)
 	defer cancel()
 	cmd := exec.Command(resolved, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := configureIsolatedProcessGroup(cmd); err != nil {
+		return rawPerformanceReport{}, err
+	}
 	var targetAckPath string
 	var actionCommandRead *os.File
 	var actionCommandWrite *os.File
@@ -306,7 +307,7 @@ func collectRawPerformance(executable, packagePath, buildManifestPath string, ar
 		actionReceiptWrite.Close()
 	}
 	pid := cmd.Process.Pid
-	processGroupID, groupErr := syscall.Getpgid(pid)
+	processGroupID, groupErr := isolatedProcessGroupID(pid)
 	if groupErr != nil || processGroupID != pid {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
@@ -405,19 +406,19 @@ sampling:
 				return rawPerformanceReport{}, fmt.Errorf("measured executable exceeded %s", maxDuration)
 			}
 			sample()
-			if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil {
+			if err := terminateProcessGroup(pid); err != nil {
 				killProcessGroup(pid)
 				<-done
 				return rawPerformanceReport{}, fmt.Errorf("stop measured executable with SIGTERM: %w", err)
 			}
 			select {
 			case waitErr := <-done:
-				status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
-				if waitErr == nil && ok && status.Exited() && status.ExitStatus() == 0 {
+				if waitErr == nil && cmd.ProcessState != nil &&
+					cmd.ProcessState.Exited() && cmd.ProcessState.ExitCode() == 0 {
 					termination = rawTerminationSamplerSIGTERMGraceful
 					break sampling
 				}
-				if !ok || !status.Signaled() || status.Signal() != syscall.SIGTERM {
+				if !processStateTerminatedBySamplerSignal(cmd.ProcessState) {
 					return rawPerformanceReport{}, fmt.Errorf("measured executable did not terminate from sampler SIGTERM: %v", waitErr)
 				}
 				termination = rawTerminationSamplerSIGTERM
@@ -963,12 +964,6 @@ func readProcessStatIdentity(pid int) (int, uint64, uint64, uint64, bool) {
 	system, errSystem := strconv.ParseUint(fields[12], 10, 64)
 	startTime, errStart := strconv.ParseUint(fields[19], 10, 64)
 	return group, user, system, startTime, errGroup == nil && errUser == nil && errSystem == nil && errStart == nil && group > 0 && startTime > 0
-}
-
-func killProcessGroup(processGroupID int) {
-	if processGroupID > 0 {
-		_ = syscall.Kill(-processGroupID, syscall.SIGKILL)
-	}
 }
 
 func readProcessRSSBytes(pid int) (uint64, bool) {

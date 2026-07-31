@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -733,8 +732,7 @@ func readRegularPerformanceFileAfterParentOpen(path string, afterParentOpen func
 	if !parentStable() {
 		return nil, fmt.Errorf("performance input %s changed during read", path)
 	}
-	fdPath := filepath.Join(fmt.Sprintf("/proc/self/fd/%d", directory.Fd()), filepath.Base(abs))
-	file, err := os.OpenFile(fdPath, os.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+	file, err := openPerformanceInputNoFollow(directory, filepath.Base(abs))
 	if err != nil {
 		return nil, err
 	}
