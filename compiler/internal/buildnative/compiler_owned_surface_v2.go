@@ -1,11 +1,10 @@
 package buildnative
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"slices"
+
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -55,17 +54,8 @@ func ValidateCompilerOwnedSurfaceV2Inputs(policyRaw, sourceRaw []byte) error {
 		return err
 	}
 	var input compilerOwnedSurfaceV2Inputs
-	decoder := json.NewDecoder(bytes.NewReader(policyRaw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil {
+	if err := strictjson.Decode(policyRaw, &input, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("decode compiler-owned Surface v2 inputs: %w", err)
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("compiler-owned Surface v2 inputs contain trailing JSON value")
-		}
-		return fmt.Errorf("decode compiler-owned Surface v2 trailing data: %w", err)
 	}
 	if input.Schema != compilerOwnedSurfaceV2InputsSchema || input.ABI != "tetra.surface.runtime.v2" {
 		return fmt.Errorf("compiler-owned Surface v2 input identity mismatch")

@@ -78,10 +78,8 @@ func CanonicalizeJCS(raw []byte, maximum int) ([]byte, error) {
 	if err := strictjson.Validate(raw, limits); err != nil {
 		return nil, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
 	var value any
-	if err := decoder.Decode(&value); err != nil {
+	if err := strictjson.DecodeUseNumber(raw, &value, limits); err != nil {
 		return nil, err
 	}
 	var output bytes.Buffer
@@ -190,9 +188,7 @@ func ParseClusterBootstrapEnvelope(
 		return ParsedBootstrap{}, errors.New("bootstrap document is not canonical JCS")
 	}
 	var document clusterBootstrap
-	decoder := json.NewDecoder(bytes.NewReader(jcs))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&document); err != nil {
+	if err := strictjson.Decode(jcs, &document, strictjson.DefaultLimits()); err != nil {
 		return ParsedBootstrap{}, err
 	}
 	if document.Schema != "tetra.actor.cluster-trust-bootstrap.v1" ||
@@ -265,9 +261,7 @@ func ParsePrivacyBootstrapEnvelope(
 		return ParsedBootstrap{}, err
 	}
 	var document privacyBootstrap
-	decoder := json.NewDecoder(bytes.NewReader(jcs))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&document); err != nil {
+	if err := strictjson.Decode(jcs, &document, strictjson.DefaultLimits()); err != nil {
 		return ParsedBootstrap{}, err
 	}
 	if document.Schema != "tetra.privacy.trust-bootstrap.v1" ||
@@ -332,9 +326,7 @@ func ParseAnchoredClusterBootstrap(
 		return ParsedBootstrap{}, err
 	}
 	var document clusterBootstrap
-	decoder := json.NewDecoder(bytes.NewReader(jcs))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&document); err != nil {
+	if err := strictjson.Decode(jcs, &document, strictjson.DefaultLimits()); err != nil {
 		return ParsedBootstrap{}, err
 	}
 	result, err := validateAnchoredPublicRoot(
@@ -368,9 +360,7 @@ func ParseAnchoredPrivacyBootstrap(
 		return ParsedBootstrap{}, err
 	}
 	var document privacyBootstrap
-	decoder := json.NewDecoder(bytes.NewReader(jcs))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&document); err != nil {
+	if err := strictjson.Decode(jcs, &document, strictjson.DefaultLimits()); err != nil {
 		return ParsedBootstrap{}, err
 	}
 	return validateAnchoredPublicRoot(

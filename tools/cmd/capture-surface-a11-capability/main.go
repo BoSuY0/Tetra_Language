@@ -730,7 +730,11 @@ func devtoolsRequest(
 			var header struct {
 				ID int `json:"id"`
 			}
-			if err := json.Unmarshal(raw, &header); err != nil {
+			if err := strictjson.DecodeExtensible(
+				raw,
+				&header,
+				strictjson.DefaultLimits(),
+			); err != nil {
 				failures <- err
 				return
 			}
@@ -742,7 +746,7 @@ func devtoolsRequest(
 	}()
 	select {
 	case raw := <-messages:
-		return json.Unmarshal(raw, output)
+		return strictjson.DecodeExtensible(raw, output, strictjson.DefaultLimits())
 	case err := <-failures:
 		return err
 	case <-exited:

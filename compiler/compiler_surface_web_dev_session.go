@@ -2,7 +2,6 @@ package compiler
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 
 	"tetra_language/compiler/internal/backend/wasm32_web"
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/internal/strictjson"
 )
 
 // SurfaceWebDevBuildSession retains a proven Web generation and applies
@@ -132,7 +132,11 @@ func (s *SurfaceWebDevBuildSession) refresh(outputPath string, stats *BuildStats
 		return err
 	}
 	var manifest wasmWebGenerationManifest
-	if err := json.Unmarshal(manifestRaw, &manifest); err != nil {
+	if err := strictjson.DecodeExtensible(
+		manifestRaw,
+		&manifest,
+		strictjson.DefaultLimits(),
+	); err != nil {
 		return err
 	}
 	s.previousSource = append([]byte(nil), source...)

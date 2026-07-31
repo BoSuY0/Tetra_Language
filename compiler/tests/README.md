@@ -41,8 +41,22 @@ Verification: `cd compiler && go test ./... -count=1`.
   before a public report command exists.
 - `compiler_build_helpers_test.go`: shared build helper coverage remains with
   package-private root compiler integration helpers.
+- `compiler_build_provenance_test.go`: native build provenance assertions use
+  package-private build-plan and emitted-artifact helpers.
 - `compiler_core_runtime_test.go`: core runtime build behavior is split from
   the root compiler suite but still exercises package-private helpers.
+- `compiler_incremental_session_test.go`: Surface 2 incremental-session tests
+  exercise package-private compiler session state and invalidation helpers.
+- `compiler_release_tree_shake_test.go`: release tree-shaking coverage inspects
+  package-private reachability and emitted-object state.
+- `compiler_runtime_object_security_test.go`: runtime-object tamper rejection
+  exercises package-private trusted-bundle loading and build diagnostics.
+- `compiler_surface_inspector_release_test.go`: Surface 2 inspector release
+  coverage uses package-private build metadata and artifact helpers.
+- `compiler_surface_v2_runtime_test.go`: Surface 2 runtime integration checks
+  package-private compiler-owned runtime selection and artifact wiring.
+- `compiler_surface_web_dev_session_test.go`: web development-session coverage
+  exercises package-private compiler session and manifest helpers.
 - `compiler_examples_microservices_test.go`: example and microservice compiler
   coverage uses root package helpers that are not public APIs.
 - `compiler_interface_only_callable_test.go`: interface-only callable build

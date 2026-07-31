@@ -25,6 +25,7 @@ import (
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/internal/outputformat"
+	"tetra_language/internal/strictjson"
 	"tetra_language/internal/surface2buildmanifest"
 	"time"
 )
@@ -1215,6 +1216,10 @@ func discoverWebRuntimeRunner(repoRoot string) (webRuntimeRunner, error) {
 }
 
 func probeWebRunner(runner string) error {
+	return probeWebRunnerWithTimeout(runner, 10*time.Second)
+}
+
+func probeWebRunnerWithTimeout(runner string, timeout time.Duration) error {
 	profileDir, err := os.MkdirTemp("", "tetra-chromium-probe-")
 	if err != nil {
 		return fmt.Errorf("create isolated browser probe profile: %w", err)
@@ -1235,14 +1240,31 @@ func probeWebRunner(runner string) error {
 	cmd.Stdout = io.Discard
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	configureWebProbeProcess(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Wait()
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		if err == nil {
+			return nil
+		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg != "" {
 			return fmt.Errorf("%w: %s", err, msg)
 		}
 		return err
+	case <-timer.C:
+		_ = terminateWebProbeProcess(cmd)
+		<-done
+		return fmt.Errorf("headless probe timed out after %s", timeout)
 	}
-	return nil
 }
 
 func execWASMProgram(path string, stdout io.Writer, stderr io.Writer) (int, error) {
@@ -1656,8 +1678,19 @@ func pollWebRunnerResultWithCDP(runner, pageURL, scenario string, stderr io.Writ
 		response, requestErr := client.Get("http://127.0.0.1:" + strconv.Itoa(debugPort) + "/json/list")
 		if requestErr == nil {
 			var targets []target
-			decodeErr := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&targets)
+			responseRaw, readErr := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
 			_ = response.Body.Close()
+			decodeErr := readErr
+			if decodeErr == nil && len(responseRaw) > 1<<20 {
+				decodeErr = fmt.Errorf("Chromium target response exceeds 1 MiB")
+			}
+			if decodeErr == nil {
+				decodeErr = strictjson.DecodeExtensible(
+					responseRaw,
+					&targets,
+					strictjson.DefaultLimits(),
+				)
+			}
 			if decodeErr == nil {
 				for _, candidate := range targets {
 					if candidate.Type == "page" && candidate.WebSocketDebuggerURL != "" && candidate.URL == "about:blank" {

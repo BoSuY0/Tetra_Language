@@ -157,6 +157,11 @@ CSS, DOM, Windows, macOS, GPU, rich-text, bidi, or full screen-reader claims.
   - **Target group:** native
   - **Expected behavior:** exits 0
 
+- **Example:** `examples/core/surface/core_block_scene_smoke.tetra`
+  - **Purpose:** Current Block scene assembly smoke through `lib.core.block`.
+  - **Target group:** native
+  - **Expected behavior:** exits 42 after deterministic scene validation
+
 - **Example:** `examples/core/surface/core_component_smoke.tetra`
   - **Purpose:** Planned Tetra Surface static component helper smoke.
   - **Target group:** native
@@ -192,6 +197,16 @@ CSS, DOM, Windows, macOS, GPU, rich-text, bidi, or full screen-reader claims.
   - **Purpose:** Surface app command/reducer helper smoke for caller-owned app state.
   - **Target group:** native
   - **Expected behavior:** exits 42
+
+- **Example:** `examples/core/surface_app/core_scene_smoke.tetra`
+  - **Purpose:** Surface 2 transactional scene, layout-cache, and hit-test smoke.
+  - **Target group:** native
+  - **Expected behavior:** exits 42; does not claim promotion evidence
+
+- **Example:** `examples/core/surface_app/core_surface_v2_app_smoke.tetra`
+  - **Purpose:** Surface 2 static app-convention and window-scene smoke.
+  - **Target group:** native
+  - **Expected behavior:** exits 42; does not claim promotion evidence
 
 - **Example:** `examples/core/surface_app/core_surface_smoke.tetra`
   - **Purpose:** Planned Tetra Surface core type-contract smoke for `Size`, `Rect`, and host

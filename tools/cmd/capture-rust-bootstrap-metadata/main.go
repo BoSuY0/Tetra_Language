@@ -466,10 +466,12 @@ func parseDocument(raw []byte, keys []string, idKey, domain, schema string) (doc
 	if err != nil {
 		return document{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(canonicalRaw))
-	decoder.UseNumber()
 	var value map[string]any
-	if err := decoder.Decode(&value); err != nil {
+	if err := strictjson.DecodeUseNumber(
+		canonicalRaw,
+		&value,
+		metadataJSONLimits(),
+	); err != nil {
 		return document{}, err
 	}
 	if !hasExactKeys(value, keys) {

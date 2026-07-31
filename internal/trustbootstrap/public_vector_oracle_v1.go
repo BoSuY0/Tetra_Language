@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"tetra_language/internal/strictjson"
 )
 
 type FixtureSpec struct {
@@ -117,9 +119,7 @@ func ParseCanonicalPublicProjection(raw []byte) (PublicProjection, error) {
 		return PublicProjection{}, errors.New("public projection is not canonical JCS")
 	}
 	var value PublicProjection
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&value); err != nil {
+	if err := strictjson.Decode(raw, &value, strictjson.DefaultLimits()); err != nil {
 		return PublicProjection{}, err
 	}
 	if value.Schema != "tetra.security.node-tls-credential-public-projection.v1" ||
@@ -226,9 +226,7 @@ func LoadPublicFixture(root string) (PublicFixture, error) {
 		} `json:"certificate_verify"`
 		PublicBundleLayout json.RawMessage `json:"public_bundle_layout"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(contextJCS))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&context); err != nil {
+	if err := strictjson.Decode(contextJCS, &context, strictjson.DefaultLimits()); err != nil {
 		return PublicFixture{}, err
 	}
 	if context.Schema != "tetra.security.node-tls-credential-public-vector-context.v1" ||
@@ -249,9 +247,11 @@ func LoadPublicFixture(root string) (PublicFixture, error) {
 		return PublicFixture{}, errors.New("fixture context profile mismatch")
 	}
 	var bootstrap clusterBootstrap
-	bootstrapDecoder := json.NewDecoder(bytes.NewReader(context.ClusterTrustBootstrap))
-	bootstrapDecoder.DisallowUnknownFields()
-	if err := bootstrapDecoder.Decode(&bootstrap); err != nil {
+	if err := strictjson.Decode(
+		context.ClusterTrustBootstrap,
+		&bootstrap,
+		strictjson.DefaultLimits(),
+	); err != nil {
 		return PublicFixture{}, err
 	}
 	rootDER, err := decodeCanonicalBase64(bootstrap.TLSRootCertificateDERBase64, 1, 4096)
@@ -313,9 +313,7 @@ func LoadPublicFixture(root string) (PublicFixture, error) {
 		RevocationKeyID           string `json:"revocation_key_id"`
 		RevocationPublicKey       string `json:"revocation_ed25519_public_key"`
 	}
-	authorityDecoder := json.NewDecoder(bytes.NewReader(authorityJCS))
-	authorityDecoder.DisallowUnknownFields()
-	if err := authorityDecoder.Decode(&authority); err != nil {
+	if err := strictjson.Decode(authorityJCS, &authority, strictjson.DefaultLimits()); err != nil {
 		return PublicFixture{}, err
 	}
 	if authority.Schema != "tetra.actor.cluster-authority.v1" ||
@@ -411,9 +409,7 @@ func validateFixtureMembership(raw json.RawMessage, projection PublicProjection)
 			Status           string `json:"status"`
 		} `json:"members"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&membership); err != nil {
+	if err := strictjson.Decode(raw, &membership, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	expectedURI := fmt.Sprintf(

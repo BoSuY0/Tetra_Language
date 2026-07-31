@@ -1,7 +1,6 @@
 package surface2golden
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -15,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/internal/surface2frame"
 )
 
@@ -521,15 +521,7 @@ func marshalManifest(value any) ([]byte, error) {
 }
 
 func decodeStrict(raw []byte, destination any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(destination); err != nil {
-		return err
-	}
-	if decoder.Decode(&struct{}{}) != io.EOF {
-		return errors.New("JSON artifact contains trailing values")
-	}
-	return nil
+	return strictjson.Decode(raw, destination, strictjson.DefaultLimits())
 }
 
 func currentGitHead() (string, error) {

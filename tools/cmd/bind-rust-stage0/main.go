@@ -60,7 +60,11 @@ func run(args []string) error {
 		return fail(o, manifestBytes, "NATIVE_SCHEMA_MISMATCH", err)
 	}
 	var sourceTreeID string
-	if err := json.Unmarshal(manifest["source_tree_id"], &sourceTreeID); err != nil || !isSHA256(sourceTreeID) {
+	if err := strictjson.DecodeExtensible(
+		manifest["source_tree_id"],
+		&sourceTreeID,
+		strictjson.DefaultLimits(),
+	); err != nil || !isSHA256(sourceTreeID) {
 		return fail(o, manifestBytes, "NATIVE_SCHEMA_MISMATCH", errors.New("source_tree_id mismatch"))
 	}
 	var stageRow struct {
@@ -68,7 +72,11 @@ func run(args []string) error {
 		Bytes  int    `json:"bytes"`
 		SHA256 string `json:"sha256"`
 	}
-	if err := json.Unmarshal(manifest["stage0_row"], &stageRow); err != nil || stageRow.Path != stage0Path || stageRow.Bytes != stage0Bytes || !isSHA256(stageRow.SHA256) {
+	if err := strictjson.Decode(
+		manifest["stage0_row"],
+		&stageRow,
+		strictjson.DefaultLimits(),
+	); err != nil || stageRow.Path != stage0Path || stageRow.Bytes != stage0Bytes || !isSHA256(stageRow.SHA256) {
 		return fail(o, manifestBytes, "RUST_STAGE0_MISMATCH", errors.New("stage0 manifest row mismatch"))
 	}
 	digestBytes, err := readBoundedFD(o.digestFD, 65)
@@ -95,7 +103,11 @@ func run(args []string) error {
 		return fail(o, manifestBytes, "RUST_STAGE0_MISMATCH", errors.New("frozen stage0 identity mismatch"))
 	}
 	var sourceTree any
-	if err := json.Unmarshal(manifestBytes, &sourceTree); err != nil {
+	if err := strictjson.DecodeUseNumber(
+		manifestBytes,
+		&sourceTree,
+		strictjson.DefaultLimits(),
+	); err != nil {
 		return fail(o, manifestBytes, "NATIVE_SCHEMA_MISMATCH", err)
 	}
 	limits := limitProfile()

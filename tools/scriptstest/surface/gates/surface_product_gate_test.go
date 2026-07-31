@@ -209,67 +209,22 @@ func TestSurfaceMorphRenderedBeautyGateRunsIntegratedEvidence(t *testing.T) {
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("read Surface Morph rendered beauty gate: %v", err)
+		t.Fatalf("read retired Surface v1 Morph gate: %v", err)
 	}
 	text := string(raw)
 	for _, want := range []string{
-		"Usage: bash scripts/release/surface/morph-rendered-beauty-gate.sh [--report-dir DIR]",
-		("surface_release_require_fresh_report_dir \"$report_dir_arg\" " +
-			"\"$repo_root\" \"surface_morph_rendered_beauty_gate:\""),
-		`source_path="examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"`,
-		("go run ./tools/cmd/validate-surface-morph-rendered-beauty --contract " +
-			"docs/spec/surface/morph/surface_morph_rendered_beauty_contract.json"),
-		("go run ./tools/cmd/validate-surface-block-contract --contract " +
-			"docs/spec/surface/surface_block_contract.json"),
-		`go run ./tools/cmd/surface-runtime-smoke --mode headless-morph`,
-		`go run ./tools/cmd/surface-visual-diff --runtime-report "$runtime_report"`,
-		`--morph-rendered-beauty-report "$mrb_report"`,
-		`--morph-to-pixels-chain-out "$morph_to_pixels_report"`,
-		`bash scripts/release/surface/surface-dev-workflow-smoke.sh --report-dir "$dev_dir"`,
-		`bash scripts/release/surface/surface-inspector-smoke.sh --report-dir "$inspector_dir"`,
-		`bash scripts/release/surface/surface-template-smoke.sh --report-dir "$template_dir"`,
-		`bash scripts/release/surface/surface-reference-apps-smoke.sh --report-dir "$reference_dir"`,
-		`bash scripts/release/surface/surface-docs-claims-gate.sh --report-dir "$report_dir"`,
-		`"schema": "tetra.surface.morph-rendered-beauty.gate.v1"`,
-		`gate_status="validated_with_target_blockers"`,
-		`"status": $(json_string "$gate_status")`,
-		`"product_claim": $product_claim`,
-		`"final_signoff": $final_signoff`,
-		`"target_blockers": []`,
-		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
-			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
+		"set -euo pipefail",
+		"is historical Surface v1 and cannot produce Surface 2 evidence",
+		"canonical capture -> human approve -> compare promotion workflow",
+		"exit 1",
 	} {
 		if !scriptTextContains(text, want) {
-			t.Fatalf("Surface Morph rendered beauty gate missing %q", want)
+			t.Fatalf("retired Surface v1 Morph gate missing %q", want)
 		}
 	}
-	assertOrderedFragments(t, text,
-		("validate-surface-morph-rendered-beauty --contract " +
-			"docs/spec/surface/morph/surface_morph_rendered_beauty_contract.json"),
-		`validate-surface-block-contract --contract docs/spec/surface/surface_block_contract.json`,
-		`surface-runtime-smoke --mode headless-morph`,
-		`surface-visual-diff --runtime-report "$runtime_report"`,
-		`--morph-rendered-beauty-report "$mrb_report"`,
-		`surface-dev-workflow-smoke.sh`,
-		`surface-inspector-smoke.sh`,
-		`surface-template-smoke.sh`,
-		`surface-reference-apps-smoke.sh`,
-		`surface-docs-claims-gate.sh`,
-		`cat > "$summary_path" <<JSON`,
-		`validate-artifact-hashes --write --root "$report_dir"`,
-	)
-	for _, forbidden := range []string{
-		"continue-on-error",
-		"|| true",
-		"set +e",
-		"GOCACHE=/tmp",
-		"GOTMPDIR=/tmp",
-	} {
+	for _, forbidden := range []string{"exit 0", "|| true", "set +e"} {
 		if scriptTextContains(text, forbidden) {
-			t.Fatalf(
-				"Surface Morph rendered beauty gate must not contain bypass or tmpfs cache marker %q",
-				forbidden,
-			)
+			t.Fatalf("retired Surface v1 Morph gate contains bypass %q", forbidden)
 		}
 	}
 }

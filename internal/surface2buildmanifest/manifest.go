@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"tetra_language/internal/strictjson"
 )
 
 const SchemaV2 = "tetra.surface2.build-manifest.v2"
@@ -275,8 +277,10 @@ func ReadAndVerify(path, binaryPath string, expectedRelease bool) (VerifiedManif
 		return VerifiedManifest{}, errors.New("build manifest is not a bounded regular file")
 	}
 	var manifest Manifest
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return VerifiedManifest{}, fmt.Errorf("decode build manifest: %w", err)
+	limits := strictjson.DefaultLimits()
+	limits.MaxInputBytes = maxBuildManifestBytes
+	if err := strictjson.Decode(raw, &manifest, limits); err != nil {
+		return VerifiedManifest{}, fmt.Errorf("decode noncanonical build manifest: %w", err)
 	}
 	if err := Validate(manifest); err != nil {
 		return VerifiedManifest{}, err
@@ -355,7 +359,11 @@ func collectOutputArtifacts(binaryPath, target string) ([]OutputArtifact, error)
 		return nil, fmt.Errorf("read Web output generation manifest: %w", err)
 	}
 	var generation wasmWebGeneration
-	if err := json.Unmarshal(raw, &generation); err != nil || generation.Schema != "tetra.wasm-web-generation.v1" {
+	if err := strictjson.Decode(
+		raw,
+		&generation,
+		strictjson.DefaultLimits(),
+	); err != nil || generation.Schema != "tetra.wasm-web-generation.v1" {
 		return nil, errors.New("invalid compiler-owned Web output generation manifest")
 	}
 	if generation.App.File != filepath.Base(binaryPath) {

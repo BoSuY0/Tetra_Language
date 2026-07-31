@@ -33,7 +33,11 @@ var identityRegistryBytes []byte
 var identityRegistry map[string]identityRule
 
 func init() {
-	if err := json.Unmarshal(identityRegistryBytes, &identityRegistry); err != nil || len(identityRegistry) != 118 {
+	if err := strictjson.Decode(
+		identityRegistryBytes,
+		&identityRegistry,
+		strictjson.DefaultLimits(),
+	); err != nil || len(identityRegistry) != 118 {
 		panic("native bootstrap identity registry is invalid")
 	}
 }
@@ -50,7 +54,7 @@ func ValidateAnyDocument(raw []byte, maxBytes int) (Document, error) {
 	var header struct {
 		Schema string `json:"schema"`
 	}
-	if err := json.Unmarshal(raw, &header); err != nil || header.Schema == "" {
+	if err := strictjson.DecodeExtensible(raw, &header, strictjson.DefaultLimits()); err != nil || header.Schema == "" {
 		return Document{}, errors.New("document schema is absent")
 	}
 	return ValidateDocument(raw, header.Schema, maxBytes)
@@ -69,14 +73,9 @@ func ValidateDocument(raw []byte, expectedSchema string, maxBytes int) (Document
 	if err := strictjson.Validate(raw, limits); err != nil {
 		return Document{}, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
 	var value map[string]any
-	if err := decoder.Decode(&value); err != nil {
+	if err := strictjson.DecodeUseNumber(raw, &value, limits); err != nil {
 		return Document{}, err
-	}
-	if token, err := decoder.Token(); err == nil || !errors.Is(err, io.EOF) || token != nil {
-		return Document{}, errors.New("document contains trailing data")
 	}
 	schema, ok := value["schema"].(string)
 	if !ok || schema != expectedSchema {

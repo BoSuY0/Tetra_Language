@@ -1,7 +1,6 @@
 package verifydocs
 
 import (
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -302,15 +301,7 @@ func readCanonicalPathsRegistry(path string) (canonicalPathsRegistry, error) {
 		return canonicalPathsRegistry{}, err
 	}
 	var registry canonicalPathsRegistry
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&registry); err != nil {
-		return canonicalPathsRegistry{}, fmt.Errorf(
-			"decode canonical paths registry: %w",
-			err,
-		)
-	}
-	if err := ensureJSONEOF(decoder); err != nil {
+	if err := strictjson.Decode(raw, &registry, strictjson.DefaultLimits()); err != nil {
 		return canonicalPathsRegistry{}, fmt.Errorf(
 			"decode canonical paths registry: %w",
 			err,

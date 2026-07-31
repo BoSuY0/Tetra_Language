@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"sort"
 	"strings"
+
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/validators/surface"
 )
@@ -397,15 +397,7 @@ func validateInspectorNonClaims(nonClaims []string) []string {
 }
 
 func decodeStrict(raw []byte, dst any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return err
-	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return errors.New("trailing data after JSON document")
-	}
-	return nil
+	return strictjson.Decode(raw, dst, strictjson.DefaultLimits())
 }
 
 func locationExists(locations map[string]SourceLocation, id string) bool {

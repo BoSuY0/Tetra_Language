@@ -25,6 +25,7 @@ import (
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/internal/outputformat"
+	"tetra_language/internal/strictjson"
 	"tetra_language/internal/surface2frame"
 	"tetra_language/internal/surface2golden"
 	"tetra_language/internal/surface2performance"
@@ -205,7 +206,7 @@ func manifestVersionCheck(root string) doctorCheck {
 	var manifest struct {
 		CompilerVersion string `json:"compiler_version"`
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
 		return failCheck("docs manifest version", err.Error())
 	}
 	if manifest.CompilerVersion != compiler.Version() {
@@ -240,7 +241,7 @@ func manifestSurfaceCheck(root string) doctorCheck {
 			TimeRequiredSymbols    []string `json:"time_required_symbols"`
 		} `json:"runtime_abi"`
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
 		return failCheck("docs manifest surface", err.Error())
 	}
 	formatKeys := map[string]bool{}
@@ -5090,7 +5091,7 @@ func loadSurfaceDevMorphToPixelsChain(
 		return nil, fmt.Errorf("validate Morph rendered beauty report %s: %w", path, err)
 	}
 	var report surface.MorphRenderedBeautyReport
-	if err := json.Unmarshal(raw, &report); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return nil, fmt.Errorf("decode Morph rendered beauty report %s: %w", path, err)
 	}
 	chain := surface.MorphToPixelsChainFromRenderedBeauty(filepath.ToSlash(path), report)

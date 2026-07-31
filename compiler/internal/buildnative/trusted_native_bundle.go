@@ -6,7 +6,6 @@ import (
 	"debug/elf"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +16,7 @@ import (
 
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/internal/strictjson"
 )
 
 const TrustedNativeRuntimeSchema = "tetra.trusted-native-runtime.v1"
@@ -198,29 +198,14 @@ func readTrustedNativeManifest(path string) (TrustedNativeManifest, string, erro
 		return TrustedNativeManifest{}, "", fmt.Errorf("read trusted native manifest: %w", err)
 	}
 	var manifest TrustedNativeManifest
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&manifest); err != nil {
+	if err := strictjson.Decode(raw, &manifest, strictjson.DefaultLimits()); err != nil {
 		return TrustedNativeManifest{}, "", fmt.Errorf("decode trusted native manifest: %w", err)
-	}
-	if err := rejectTrailingJSON(decoder); err != nil {
-		return TrustedNativeManifest{}, "", err
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return TrustedNativeManifest{}, "", fmt.Errorf("resolve trusted native manifest: %w", err)
 	}
 	return manifest, filepath.Dir(abs), nil
-}
-
-func rejectTrailingJSON(decoder *json.Decoder) error {
-	var extra any
-	if err := decoder.Decode(&extra); err == io.EOF {
-		return nil
-	} else if err != nil {
-		return fmt.Errorf("decode trusted native manifest trailing data: %w", err)
-	}
-	return fmt.Errorf("trusted native manifest contains trailing JSON value")
 }
 
 func validateTrustedNativeManifest(

@@ -1,13 +1,13 @@
 package verifydocs
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"tetra_language/internal/strictjson"
 )
 
 const v1ScopeRegistrySchema = "https://tetra-lang.org/schemas/release/v1-scope.schema.json"
@@ -232,26 +232,10 @@ func readV1ScopeRegistry(path string) (v1ScopeRegistry, error) {
 		return v1ScopeRegistry{}, err
 	}
 	var registry v1ScopeRegistry
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&registry); err != nil {
-		return v1ScopeRegistry{}, fmt.Errorf("decode v1 scope registry: %w", err)
-	}
-	if err := ensureJSONEOF(decoder); err != nil {
+	if err := strictjson.Decode(raw, &registry, strictjson.DefaultLimits()); err != nil {
 		return v1ScopeRegistry{}, fmt.Errorf("decode v1 scope registry: %w", err)
 	}
 	return registry, nil
-}
-
-func ensureJSONEOF(decoder *json.Decoder) error {
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("multiple JSON values")
-		}
-		return err
-	}
-	return nil
 }
 
 func expectedV1ScopeArea(index int) string {

@@ -6,11 +6,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
+
+	"tetra_language/internal/strictjson"
 )
 
 const ManifestPath = "assets/surface/fonts/manifest.json"
@@ -49,7 +50,7 @@ func Generate(repoRoot, outputPath string) error {
 		return fmt.Errorf("read Surface font manifest: %w", err)
 	}
 	var declared manifest
-	if err := json.Unmarshal(manifestRaw, &declared); err != nil {
+	if err := strictjson.Decode(manifestRaw, &declared, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("decode Surface font manifest: %w", err)
 	}
 	if declared.Schema != "tetra.surface.font-packs.v1" || len(declared.Packs) != len(requiredPacks) {

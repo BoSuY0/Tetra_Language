@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -758,15 +760,7 @@ func readRegularPerformanceFileAfterParentOpen(path string, afterParentOpen func
 	return raw, nil
 }
 func decodePerformanceStrict(raw []byte, out any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(out); err != nil {
-		return err
-	}
-	if decoder.Decode(&struct{}{}) != io.EOF {
-		return errors.New("performance JSON has trailing values")
-	}
-	return nil
+	return strictjson.Decode(raw, out, strictjson.DefaultLimits())
 }
 
 func decodeCanonicalRawPerformanceReport(raw []byte) (rawPerformanceReport, error) {

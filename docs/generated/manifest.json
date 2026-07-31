@@ -5046,6 +5046,269 @@
       "unsafe_policy": "never"
     },
     {
+      "name": "core.surface_host_v2_abi_version",
+      "aliases": [
+        "surface_host_v2_abi_version"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_accessibility",
+      "aliases": [
+        "surface_host_v2_accessibility"
+      ],
+      "param_types": [
+        "i32",
+        "i32",
+        "[]u8"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_acquire_frame",
+      "aliases": [
+        "surface_host_v2_acquire_frame"
+      ],
+      "param_types": [
+        "i32",
+        "i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_cancel_frame",
+      "aliases": [
+        "surface_host_v2_cancel_frame"
+      ],
+      "param_types": [
+        "i32",
+        "i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_clipboard",
+      "aliases": [
+        "surface_host_v2_clipboard"
+      ],
+      "param_types": [
+        "i32",
+        "i32",
+        "[]u8",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_frame_mapping",
+      "aliases": [
+        "surface_host_v2_frame_mapping"
+      ],
+      "param_types": [
+        "i32",
+        "i32"
+      ],
+      "return_type": "ptr",
+      "effects": [
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_ime",
+      "aliases": [
+        "surface_host_v2_ime"
+      ],
+      "param_types": [
+        "i32",
+        "i32",
+        "[]i32",
+        "[]u8"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_metrics",
+      "aliases": [
+        "surface_host_v2_metrics"
+      ],
+      "param_types": [
+        "i32",
+        "i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_present_damage",
+      "aliases": [
+        "surface_host_v2_present_damage"
+      ],
+      "param_types": [
+        "i32",
+        "[]u8"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_resource_release",
+      "aliases": [
+        "surface_host_v2_resource_release"
+      ],
+      "param_types": [
+        "i32",
+        "i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_resource_upload",
+      "aliases": [
+        "surface_host_v2_resource_upload"
+      ],
+      "param_types": [
+        "i32",
+        "[]i32",
+        "[]u8",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_set_cursor",
+      "aliases": [
+        "surface_host_v2_set_cursor"
+      ],
+      "param_types": [
+        "i32",
+        "i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_settings",
+      "aliases": [
+        "surface_host_v2_settings"
+      ],
+      "param_types": [
+        "i32",
+        "i32",
+        "[]u8",
+        "[]u8",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_wait_events",
+      "aliases": [
+        "surface_host_v2_wait_events"
+      ],
+      "param_types": [
+        "[]i32",
+        "[]i32",
+        "i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_window_create",
+      "aliases": [
+        "surface_host_v2_window_create"
+      ],
+      "param_types": [
+        "[]i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_host_v2_window_destroy",
+      "aliases": [
+        "surface_host_v2_window_destroy"
+      ],
+      "param_types": [
+        "i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_inspector_enabled",
+      "return_type": "bool",
+      "unsafe_policy": "never"
+    },
+    {
       "name": "core.surface_now_ms",
       "aliases": [
         "surface_now_ms"
@@ -5219,6 +5482,357 @@
       ],
       "return_type": "i32",
       "effects": [
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_abi_version",
+      "aliases": [
+        "surface_v2_abi_version"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_allocation_snapshot",
+      "aliases": [
+        "surface_v2_allocation_snapshot"
+      ],
+      "param_types": [
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_asset_capabilities",
+      "aliases": [
+        "surface_v2_asset_capabilities"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_asset_decode",
+      "aliases": [
+        "surface_v2_asset_decode"
+      ],
+      "param_types": [
+        "[]u8",
+        "i32",
+        "i32",
+        "i32",
+        "i32",
+        "i32",
+        "i32",
+        "[]u8",
+        "[]i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_asset_probe",
+      "aliases": [
+        "surface_v2_asset_probe"
+      ],
+      "param_types": [
+        "[]u8",
+        "i32",
+        "i32",
+        "i32",
+        "i32",
+        "i32",
+        "i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_asset_sha256",
+      "aliases": [
+        "surface_v2_asset_sha256"
+      ],
+      "param_types": [
+        "[]u8",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_raster_glyph",
+      "aliases": [
+        "surface_v2_raster_glyph"
+      ],
+      "param_types": [
+        "i32",
+        "i32",
+        "i32",
+        "[]u8",
+        "[]i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_register_font",
+      "aliases": [
+        "surface_v2_register_font"
+      ],
+      "param_types": [
+        "[]u8",
+        "i32",
+        "i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_register_font_pack",
+      "aliases": [
+        "surface_v2_register_font_pack"
+      ],
+      "param_types": [
+        "i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_release_font",
+      "aliases": [
+        "surface_v2_release_font"
+      ],
+      "param_types": [
+        "i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_shape_utf8",
+      "aliases": [
+        "surface_v2_shape_utf8"
+      ],
+      "param_types": [
+        "i32",
+        "[]u8",
+        "i32",
+        "[]i32",
+        "[]i32",
+        "i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_text_capabilities",
+      "aliases": [
+        "surface_v2_text_capabilities"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_vulkan_abi_version",
+      "aliases": [
+        "surface_v2_vulkan_abi_version"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_vulkan_compute_probe",
+      "aliases": [
+        "surface_v2_vulkan_compute_probe"
+      ],
+      "param_types": [
+        "[]i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_vulkan_device_create",
+      "aliases": [
+        "surface_v2_vulkan_device_create"
+      ],
+      "param_types": [
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_vulkan_device_destroy",
+      "aliases": [
+        "surface_v2_vulkan_device_destroy"
+      ],
+      "param_types": [
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_vulkan_fill_bgra",
+      "aliases": [
+        "surface_v2_vulkan_fill_bgra"
+      ],
+      "param_types": [
+        "[]i32",
+        "[]i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_vulkan_fill_bgra_batch",
+      "aliases": [
+        "surface_v2_vulkan_fill_bgra_batch"
+      ],
+      "param_types": [
+        "[]i32",
+        "[]i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_vulkan_probe",
+      "aliases": [
+        "surface_v2_vulkan_probe"
+      ],
+      "param_types": [
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_vulkan_shader_probe",
+      "aliases": [
+        "surface_v2_vulkan_shader_probe"
+      ],
+      "param_types": [
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_vulkan_stats",
+      "aliases": [
+        "surface_v2_vulkan_stats"
+      ],
+      "param_types": [
+        "[]i32",
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
+        "surface"
+      ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.surface_v2_vulkan_submit_empty",
+      "aliases": [
+        "surface_v2_vulkan_submit_empty"
+      ],
+      "param_types": [
+        "[]i32"
+      ],
+      "return_type": "i32",
+      "effects": [
+        "mem",
         "surface"
       ],
       "unsafe_policy": "never"
@@ -6559,7 +7173,7 @@
       "name": "Full v1.0 language guarantees",
       "status": "planned",
       "scope": "complete v1.0 release contract after mandatory release-gate evidence",
-      "stability": "future label while repository remains on the v0.4.0 profile; full scope rows and canonical release paths require typed DECIDED A0 validation",
+      "stability": "future label while repository remains on the v0.4.0 profile",
       "docs": [
         "docs/spec/core/current_supported_surface.md",
         "docs/spec/flow/v1_scope.md"

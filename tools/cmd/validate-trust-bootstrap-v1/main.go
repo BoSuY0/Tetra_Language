@@ -97,15 +97,23 @@ func validateContracts(directory string) error {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 		var object map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &object); err != nil {
+		if err := strictjson.DecodeExtensible(raw, &object, limits); err != nil {
 			return err
 		}
 		var actual string
 		if strings.HasSuffix(name, ".schema.json") {
-			if err := json.Unmarshal(object["$schema"], &actual); err != nil {
+			if err := strictjson.DecodeExtensible(
+				object["$schema"],
+				&actual,
+				strictjson.DefaultLimits(),
+			); err != nil {
 				return fmt.Errorf("%s lacks $schema", name)
 			}
-		} else if err := json.Unmarshal(object["schema"], &actual); err != nil {
+		} else if err := strictjson.DecodeExtensible(
+			object["schema"],
+			&actual,
+			strictjson.DefaultLimits(),
+		); err != nil {
 			return fmt.Errorf("%s lacks schema", name)
 		}
 		if actual != contractSchemas[name] {
@@ -141,9 +149,7 @@ func validateFixtures(directory string) error {
 		CredentialProfileSHA256 string `json:"credential_profile_sha256"`
 		ContainsSecretMaterial  bool   `json:"contains_secret_material"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&manifest); err != nil {
+	if err := strictjson.Decode(raw, &manifest, limits); err != nil {
 		return err
 	}
 	if manifest.Schema != "tetra.security.trust-bootstrap-fixture-manifest.v1" ||

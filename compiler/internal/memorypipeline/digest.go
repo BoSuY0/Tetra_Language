@@ -399,12 +399,10 @@ func normalizeFunction(fn *plir.Function) {
 	for i := range fn.ProofTerms {
 		sort.Strings(fn.ProofTerms[i].FactsUsed)
 	}
-	sort.Slice(fn.RangeFacts, func(i, j int) bool {
-		return rangeFactKey(fn.RangeFacts[i]) < rangeFactKey(fn.RangeFacts[j])
-	})
 	for i := range fn.RangeFacts {
 		sort.Strings(fn.RangeFacts[i].Derivation)
 	}
+	sortRangeFacts(fn.RangeFacts)
 }
 
 func normalizeSummary(summary *plir.FunctionSummary) {
@@ -576,10 +574,25 @@ func proofTermKey(term plir.ProofTerm) string {
 }
 
 func rangeFactKey(fact plir.RangeFact) string {
-	copy := fact
-	sort.Strings(copy.Derivation)
-	raw, _ := json.Marshal(copy)
+	raw, _ := json.Marshal(fact)
 	return string(raw)
+}
+
+func sortRangeFacts(facts []plir.RangeFact) {
+	type keyedRangeFact struct {
+		fact plir.RangeFact
+		key  string
+	}
+	keyed := make([]keyedRangeFact, len(facts))
+	for index, fact := range facts {
+		keyed[index] = keyedRangeFact{fact: fact, key: rangeFactKey(fact)}
+	}
+	sort.Slice(keyed, func(i, j int) bool {
+		return keyed[i].key < keyed[j].key
+	})
+	for index := range keyed {
+		facts[index] = keyed[index].fact
+	}
 }
 
 func allocationKey(alloc allocplan.Allocation) string {
