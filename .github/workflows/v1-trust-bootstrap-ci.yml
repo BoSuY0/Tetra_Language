@@ -14,6 +14,7 @@ on:
   push:
     branches:
       - main
+      - codex/tetra-v1-implementation
     paths:
       - ".github/workflows/v1-trust-bootstrap-ci.yml"
       - "docs/contracts/security/**"
