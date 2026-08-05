@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tetra.knowledge-graph-links.v1.schema.json",
+  "title": "Tetra explicit knowledge graph links v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "links"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.knowledge-graph-links.v1"
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/link"
+      }
+    }
+  },
+  "$defs": {
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "pattern": "^(?:/|[A-Za-z]:[\\\\/]|.*(?:^|/)\\.\\.(?:/|$))"
+          }
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "target",
+        "relation",
+        "rationale"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/endpoint"
+        },
+        "target": {
+          "$ref": "#/$defs/endpoint"
+        },
+        "relation": {
+          "enum": [
+            "implemented_by",
+            "validated_by",
+            "tests",
+            "evidence_for",
+            "references"
+          ]
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

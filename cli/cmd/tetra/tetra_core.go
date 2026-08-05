@@ -160,6 +160,8 @@ func runCLI(args []string, stdout io.Writer, stderr io.Writer) int {
 		return runTest(args[1:], stdout, stderr)
 	case "doc":
 		return runDoc(args[1:], stdout, stderr)
+	case "inspect":
+		return runInspect(args[1:], stdout, stderr)
 	case "clean":
 		return runClean(args[1:], stdout, stderr)
 	case "eco":
@@ -1810,7 +1812,7 @@ func printUsage(w io.Writer) {
 		w,
 		"  version targets features formats doctor actor-net project workspace new",
 	)
-	fmt.Fprintln(w, "  run smoke surface fmt test doc interface clean eco lsp")
+	fmt.Fprintln(w, "  run smoke surface fmt test doc inspect interface clean eco lsp")
 }
 
 // ---- project.go ----
