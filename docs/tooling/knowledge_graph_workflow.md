@@ -31,9 +31,11 @@ command = "sh"
 args = ["-lc", "exec ./.codegraph-tool/node_modules/.bin/codegraph serve --mcp"]
 ```
 
-The verified Graphify fork must remain pinned until its Tetra adapter is released
-upstream. During fork development, set `GRAPHIFY_TETRA_BIN` to a verified compiler
-binary. Normal user-facing operation remains exactly:
+The verified Graphify fork is pinned at
+`BoSuY0/graphify@fb20a642fba01ca2a5dc9bed5c3e8d6181db78e1` until
+[upstream PR #2491](https://github.com/Graphify-Labs/graphify/pull/2491) is released.
+During fork development, set `GRAPHIFY_TETRA_BIN` to a verified compiler binary.
+Normal user-facing operation remains exactly:
 
 ```sh
 graphify update .
