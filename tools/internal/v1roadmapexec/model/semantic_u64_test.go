@@ -90,7 +90,7 @@ func TestReceiptModelInventoryMatchesClosedSchemaUnion(t *testing.T) {
 	want := []string{
 		"ActorP05CohortAcceptanceV1", "ActorP05CohortMemberReceiptV1", "ActorP05SiblingAbsenceProofV1",
 		"AuthoringStageCopyReceiptV1", "AuthorizedLegalPolicyReceiptV1", "BootstrapTransitionV2",
-		"CandidateExitReceiptV1", "CapacityLeaseV1", "CapacitySnapshotV1", "ControllerLaunchReceiptV1",
+		"CandidateExitReceiptV1", "CapacityLeaseV2", "CapacitySnapshotV1", "ControllerLaunchReceiptV1",
 		"ControllerValidationAcceptanceV1", "DomainVerdictReceiptV1", "EvidenceSealReceiptV1",
 		"ExecutionAuthorityV1", "ExecutionGenerationV1", "GitHubDispatchRunReceiptV1",
 		"GitHubDispatcherIdentityV2", "LegalAuthorizationInputV2", "PathMutationTransactionV1",

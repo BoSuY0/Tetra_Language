@@ -18,7 +18,7 @@ import (
 var schemaPaths = []string{
 	"docs/contracts/release/v1-roadmap-bootstrap-trust-bundle.v1.schema.json",
 	"docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json",
-	"docs/contracts/release/v1-roadmap-execution-receipts.v2.schema.json",
+	"docs/contracts/release/v1-roadmap-execution-receipts.v3.schema.json",
 	"docs/contracts/release/v1-roadmap-proof-cases.v2.schema.json",
 	"docs/contracts/release/v1-roadmap-proof-registry.v2.schema.json",
 }
@@ -70,7 +70,7 @@ func ValidateSchemaSet(repoRoot string) (SchemaReport, error) {
 		if err := inspectSchemaNode(root, relative, &report); err != nil {
 			return SchemaReport{}, err
 		}
-		if strings.HasSuffix(relative, "execution-receipts.v2.schema.json") {
+		if strings.HasSuffix(relative, "execution-receipts.v3.schema.json") {
 			oneOf, ok := root["oneOf"].([]any)
 			if !ok {
 				return SchemaReport{}, fmt.Errorf("%s lacks receipt oneOf", relative)
