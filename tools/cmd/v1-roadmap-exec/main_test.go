@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -37,5 +38,13 @@ func TestCLIRecognizesCanonicalFutureBootstrapTaskSyntax(t *testing.T) {
 	code := run([]string{"execute-bootstrap-task", "--task", "WK-EXE-03", "--private-stage", "/stage", "--provisional-receipt", "/receipt"}, &stdout, &stderr)
 	if code == 2 {
 		t.Fatalf("future bootstrap command was rejected as syntax: %s", stderr.String())
+	}
+}
+
+func TestCLIDispatchesCanonicalMutationRunnerInterface(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"run-bootstrap-mutation-corpus", "--task", "WK-EXE-05", "--corpus", "/missing/corpus.json", "--private-stage", "/missing/stage", "--raw-result", "/missing/result.json"}, &stdout, &stderr)
+	if code != 1 || strings.Contains(stderr.String(), "usage:") {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
 	}
 }
