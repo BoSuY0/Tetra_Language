@@ -35,3 +35,16 @@ func TestEngineAProofParserBindsSnakeCaseClaims(t *testing.T) {
 		t.Fatalf("profile/contracts = %+v/%+v", profile, contracts)
 	}
 }
+
+func TestEngineAAcceptsBootstrapProofTaskRange(t *testing.T) {
+	for _, task := range []string{"WK-EXE-03", "WK-EXE-04", "WK-EXE-05", "WK-EXE-06"} {
+		if err := validateTaskID(task); err != nil {
+			t.Fatalf("%s rejected: %v", task, err)
+		}
+	}
+	for _, task := range []string{"WK-EXE-02", "WK-EXE-07", "wk-exe-04"} {
+		if err := validateTaskID(task); err == nil {
+			t.Fatalf("%s accepted", task)
+		}
+	}
+}

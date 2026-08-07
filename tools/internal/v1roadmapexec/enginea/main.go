@@ -97,8 +97,8 @@ func main() {
 }
 
 func Evaluate(taskID, rawRoot, out string) error {
-	if taskID != "WK-EXE-03" {
-		return errors.New("TASK_CONTRACT_DIGEST_MISMATCH")
+	if err := validateTaskID(taskID); err != nil {
+		return err
 	}
 	rawRoot = filepath.Clean(rawRoot)
 	out = filepath.Clean(out)
@@ -231,6 +231,13 @@ func Evaluate(taskID, rawRoot, out string) error {
 		return err
 	}
 	return os.WriteFile(out, append(encoded, '\n'), 0o600)
+}
+
+func validateTaskID(taskID string) error {
+	if len(taskID) != len("WK-EXE-03") || !strings.HasPrefix(taskID, "WK-EXE-0") || taskID[len(taskID)-1] < '3' || taskID[len(taskID)-1] > '6' {
+		return errors.New("TASK_CONTRACT_DIGEST_MISMATCH")
+	}
+	return nil
 }
 
 type proofClaim struct {

@@ -23,6 +23,13 @@ class EngineBTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "RAW_OBJECT_DIGEST_MISMATCH"):
             ENGINE.verify_object_bytes({"bytes_u64": "3", "sha256": "0" * 64}, b"abc")
 
+    def test_bootstrap_proof_task_range(self):
+        for task in ("WK-EXE-03", "WK-EXE-04", "WK-EXE-05", "WK-EXE-06"):
+            ENGINE.validate_task_id(task)
+        for task in ("WK-EXE-02", "WK-EXE-07", "wk-exe-04"):
+            with self.assertRaisesRegex(ValueError, "TASK_CONTRACT_DIGEST_MISMATCH"):
+                ENGINE.validate_task_id(task)
+
 
 if __name__ == "__main__":
     unittest.main()

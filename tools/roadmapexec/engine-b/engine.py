@@ -107,9 +107,13 @@ def invalidation_keys():
     return ["ABI", "action", "asset", "calibration", "corpus", "decision", "external-capability", "font", "golden", "host", "image", "runtime", "schema", "source", "target", "threshold", "toolchain"]
 
 
-def evaluate(task_id, raw_root, output):
-    if task_id != "WK-EXE-03":
+def validate_task_id(task_id):
+    if task_id not in ("WK-EXE-03", "WK-EXE-04", "WK-EXE-05", "WK-EXE-06"):
         raise ValueError("TASK_CONTRACT_DIGEST_MISMATCH")
+
+
+def evaluate(task_id, raw_root, output):
+    validate_task_id(task_id)
     raw_root = pathlib.Path(raw_root).resolve()
     output = pathlib.Path(output).resolve()
     if raw_root == output or raw_root in output.parents:
