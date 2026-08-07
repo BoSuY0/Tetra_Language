@@ -5712,6 +5712,37 @@ Decision authority:
 
 Status: `DECIDED`.
 
+## TD-021 — Cycle-free WK-EXE-06 bootstrap freeze successor
+
+- Status: `DECIDED`.
+- Decision ID: `WK-EXE-06-CYCLE-FREE-FREEZE-V2`.
+- Trigger: current-byte implementability counterexample. Active transaction
+  authority requires 51/33/1 checkpoints while execution-kernel v2 fixes
+  48/31/1; `BootstrapFreezeReceiptV1` also predicts the final capture-envelope
+  digest even though that envelope hashes the receipt as a declared output.
+- Selected design: preserve historical execution-kernel v2 bytes; introduce
+  execution-kernel v3, `BootstrapVerificationReportV2`,
+  `TransactionPolicyV4`, `BootstrapFreezeReceiptV2`, and the runtime-only
+  `BootstrapTrustReadyReceiptV1`.
+- Binding order: the pre-capture V2 receipt binds a framed generation
+  commitment over ledger, capsule, verification report, and engine vector.
+  The capture envelope then binds the V2 receipt. Only after dual-engine
+  agreement and the claim-blind seal does the runtime trust-ready receipt bind
+  the final envelope and seal roots and enable product dispatch.
+- Rejected: SHA-256 fixed-point search; silently changing the meaning of the V1
+  field; placeholders; dispatch after producer PASS but before the seal.
+- Compatibility: WK-EXE-01..05 v2 evidence stays byte-identical. Active
+  WK-EXE-06 and V1-000A consumers dispatch by V2/V1 runtime schema identities,
+  not by the historical filename or stale V1 projection.
+- Closed failures: `BOOTSTRAP_FREEZE_RECEIPT_VERSION_MISMATCH`,
+  `BOOTSTRAP_GENERATION_COMMITMENT_MISMATCH`,
+  `BOOTSTRAP_RELEASE_BEFORE_SEAL`, `BOOTSTRAP_PROOF_SEAL_MISMATCH`,
+  `BOOTSTRAP_TRUST_READY_ROOT_MISMATCH`, and
+  `BOOTSTRAP_CROSS_GENERATION_REUSE`.
+- Design: `docs/plans/2026-07-22-wk-exe-06-freeze-successor-design.md`.
+- Decision authority:
+  `user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra`.
+
 ## Successor TD-019-V4 — 162-row atomic evidence closure
 
 - Status: `DECIDED`.

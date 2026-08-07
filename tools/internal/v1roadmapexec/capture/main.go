@@ -185,7 +185,7 @@ func Capture(taskID, repo, rawRoot string) error {
 		{"proof-cases", "docs/contracts/release/v1-roadmap-proof-cases.v1.json"},
 		{"proof-registry-schema", "docs/contracts/release/v1-roadmap-proof-registry.v2.schema.json"},
 		{"proof-cases-schema", "docs/contracts/release/v1-roadmap-proof-cases.v2.schema.json"},
-		{"execution-kernel-schema", "docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json"},
+		{"execution-kernel-schema", executionKernelSchemaPath(taskID)},
 	}
 	for _, predecessor := range predecessors {
 		files = append(files, struct{ id, locator string }{predecessor.ObjectID, predecessor.Locator})
@@ -263,6 +263,13 @@ func Capture(taskID, repo, rawRoot string) error {
 	}
 	complete = true
 	return nil
+}
+
+func executionKernelSchemaPath(taskID string) string {
+	if taskID == "WK-EXE-06" {
+		return "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json"
+	}
+	return "docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json"
 }
 
 func predecessorSpecs(taskID string) ([]predecessorSpec, error) {

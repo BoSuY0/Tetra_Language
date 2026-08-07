@@ -10,6 +10,7 @@ import (
 
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 	"tetra_language/tools/internal/v1roadmapexec/controller"
+	"tetra_language/tools/internal/v1roadmapexec/freeze"
 	"tetra_language/tools/internal/v1roadmapexec/recovery"
 	"tetra_language/tools/internal/v1roadmapexec/runner"
 	"tetra_language/tools/internal/v1roadmapexec/scheduler"
@@ -73,7 +74,20 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return writeCanonical(stdout, stderr, result)
 	}
-	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-0N --private-stage ABS --provisional-receipt ABS | capture-bootstrap --task WK-EXE-0N --raw-root ABS --out PATH | run-bootstrap-mutation-corpus --task WK-EXE-05 --corpus PATH --private-stage ABS --raw-result ABS")
+	if len(argv) == 5 && argv[0] == "freeze" && argv[1] == "--capsule" && argv[3] == "--verification-root" {
+		repo, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		result, err := freeze.Run(context.Background(), freeze.Options{RepoRoot: repo, Capsule: argv[2], VerificationRoot: argv[4]})
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return writeCanonical(stdout, stderr, result)
+	}
+	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-0N --private-stage ABS --provisional-receipt ABS | capture-bootstrap --task WK-EXE-0N --raw-root ABS --out PATH | run-bootstrap-mutation-corpus --task WK-EXE-05 --corpus PATH --private-stage ABS --raw-result ABS | freeze --capsule PATH --verification-root PATH")
 	return 2
 }
 
