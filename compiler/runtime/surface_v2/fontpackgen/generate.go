@@ -17,15 +17,36 @@ import (
 const ManifestPath = "assets/surface/fonts/manifest.json"
 
 type manifest struct {
-	Schema string `json:"schema"`
-	Packs  []pack `json:"packs"`
+	Schema     string     `json:"schema"`
+	License    license    `json:"license"`
+	SubsetTool subsetTool `json:"subset_tool"`
+	Packs      []pack     `json:"packs"`
+}
+
+type license struct {
+	SPDX   string `json:"spdx"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+type subsetTool struct {
+	Name            string `json:"name"`
+	Version         string `json:"version"`
+	WheelSHA256     string `json:"wheel_sha256"`
+	SourceDateEpoch int    `json:"source_date_epoch"`
 }
 
 type pack struct {
-	ID     string `json:"id"`
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-	Bytes  int    `json:"bytes"`
+	ID            string `json:"id"`
+	Required      bool   `json:"required"`
+	Lazy          bool   `json:"lazy"`
+	Path          string `json:"path"`
+	SHA256        string `json:"sha256"`
+	Bytes         int    `json:"bytes"`
+	Source        string `json:"source"`
+	SourceSHA256  string `json:"source_sha256"`
+	UnicodeRanges string `json:"unicode_ranges"`
+	SubsetCommand string `json:"subset_command"`
 }
 
 type resolvedPack struct {
