@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra.invalid/schema/v1/roadmap-proof-cases.v2",
+  "$comment": "TD-015-PROOF materialized case authority; proof digests are excluded.",
+  "title": "Tetra v1 roadmap expanded proof-case manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "product_task_count",
+    "bootstrap_task_count",
+    "unified_task_count",
+    "expanded_case_count",
+    "task_case_manifests"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.v1.roadmap.proof-case-manifest.v2"
+    },
+    "product_task_count": {
+      "const": 140
+    },
+    "bootstrap_task_count": {
+      "const": 6
+    },
+    "unified_task_count": {
+      "const": 146
+    },
+    "expanded_case_count": {
+      "type": "integer",
+      "minimum": 146,
+      "maximum": 1048576
+    },
+    "task_case_manifests": {
+      "type": "array",
+      "minItems": 146,
+      "maxItems": 146,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/TaskCaseManifestV1"
+      }
+    }
+  },
+  "$defs": {
+    "TaskCaseManifestV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_id",
+        "task_semantic_sha256",
+        "expanded_case_count",
+        "expanded_case_manifest_sha256",
+        "cases"
+      ],
+      "properties": {
+        "task_id": {
+          "$ref": "roadmap-proof-registry.v2#/$defs/UnifiedTaskID"
+        },
+        "task_semantic_sha256": {
+          "$ref": "roadmap-proof-registry.v2#/$defs/Sha256"
+        },
+        "expanded_case_count": {
+          "$ref": "roadmap-proof-registry.v2#/$defs/PositiveCaseCount"
+        },
+        "expanded_case_manifest_sha256": {
+          "$ref": "roadmap-proof-registry.v2#/$defs/Sha256"
+        },
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1048576,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "roadmap-proof-registry.v2#/$defs/ExpandedProofCaseV1"
+          }
+        }
+      }
+    }
+  }
+}

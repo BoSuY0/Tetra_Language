@@ -1,0 +1,25 @@
+{
+  "schema": "tetra.v1.semantic-u64-vectors.v1",
+  "positive": [
+    {"text": "0", "binary_be_hex": "0000000000000000"},
+    {"text": "1", "binary_be_hex": "0000000000000001"},
+    {"text": "9007199254740991", "binary_be_hex": "001fffffffffffff"},
+    {"text": "9007199254740992", "binary_be_hex": "0020000000000000"},
+    {"text": "9223372036854775808", "binary_be_hex": "8000000000000000"},
+    {"text": "18446744073709551614", "binary_be_hex": "fffffffffffffffe"},
+    {"text": "18446744073709551615", "binary_be_hex": "ffffffffffffffff"}
+  ],
+  "negative": [
+    {"name": "empty", "json_value": "", "error_code": "JCS_U64_LEXICAL_INVALID"},
+    {"name": "leading zero", "json_value": "01", "error_code": "JCS_U64_LEADING_ZERO"},
+    {"name": "plus", "json_value": "+1", "error_code": "JCS_U64_LEXICAL_INVALID"},
+    {"name": "minus", "json_value": "-1", "error_code": "JCS_U64_LEXICAL_INVALID"},
+    {"name": "fraction", "json_value": "1.0", "error_code": "JCS_U64_LEXICAL_INVALID"},
+    {"name": "exponent", "json_value": "1e3", "error_code": "JCS_U64_LEXICAL_INVALID"},
+    {"name": "whitespace", "json_value": " 1", "error_code": "JCS_U64_LEXICAL_INVALID"},
+    {"name": "non ASCII digit", "json_value": "١", "error_code": "JCS_U64_LEXICAL_INVALID"},
+    {"name": "overflow", "json_value": "18446744073709551616", "error_code": "JCS_U64_OVERFLOW"},
+    {"name": "twenty one digits", "json_value": "100000000000000000000", "error_code": "JCS_U64_OVERFLOW"},
+    {"name": "JSON number", "json_value": 0, "error_code": "JCS_U64_TYPE_INVALID"}
+  ]
+}

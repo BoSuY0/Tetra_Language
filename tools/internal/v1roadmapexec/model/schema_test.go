@@ -1,0 +1,66 @@
+package model
+
+import (
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"testing"
+)
+
+func TestSchemaFamiliesAreClosedAndSemanticU64Bound(t *testing.T) {
+	t.Parallel()
+	_, file, _, _ := runtime.Caller(0)
+	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
+	report, err := ValidateSchemaSet(repoRoot)
+	if err != nil {
+		t.Fatalf("ValidateSchemaSet: %v", err)
+	}
+	if report.SchemaCount != 5 {
+		t.Fatalf("schema count = %d, want 5", report.SchemaCount)
+	}
+	if report.ObjectDefinitionCount != 174 || report.SemanticU64FieldCount != 146 {
+		t.Fatalf("schema inventory drift: objects=%d semantic-u64=%d, want 174/146", report.ObjectDefinitionCount, report.SemanticU64FieldCount)
+	}
+	if report.ReceiptDefinitionCount != 39 || len(ReceiptModelNames()) != 39 {
+		t.Fatalf("receipt definitions = %d, models = %d, want 39/39", report.ReceiptDefinitionCount, len(ReceiptModelNames()))
+	}
+	wantOpcodes := []string{
+		"A7_AUTHORIZED", "A7_INPUT_LOCATOR_EQUALS", "AGGREGATE_CONTAINS_STEP",
+		"AGGREGATE_DESTINATION_SET_EQUALS", "AGGREGATE_INPUT_LOCATOR_EQUALS", "ALL_TRUE",
+		"CAPABILITY_SET_VALID", "COMMAND_OUTPUT_BOUND", "EXTERNAL_COMMIT_STATE_EQUALS",
+		"EXTERNAL_DESTINATION_VALID", "EXTERNAL_REMOTE_IMMUTABLE", "EXTERNAL_SUBJECTS_MATCH",
+		"FIELD_STRING", "FILE_DIGEST_RULE_MATCH", "FILE_REGULAR_NO_SYMLINK",
+		"FORBIDDEN_OBSERVATION_ABSENT", "JSON_RESOLUTION_BOUND", "LOAD_INPUT", "LOAD_PARAMETER",
+		"LOOKUP_UNIQUE_BY_ID", "OBJECT_JCS_SHA256", "PRIVATE_STAGE_VALID", "RAW_INPUT_SHA256",
+		"RAW_RESULT_INPUT_LOCATOR_EQUALS", "REGISTRY_INPUT_LOCATOR_EQUALS", "RETURN",
+		"ROLLBACK_POSTCONDITION_VALID", "SHA256_EQUALS", "STATE_DIGEST_UNCHANGED",
+		"STEP_INPUT_LOCATOR_EQUALS", "STRICT_JSON_SYNTAX_VALID", "STRING_EQUALS",
+		"TASK_AGGREGATE_VALID", "TREE_MERKLE_VALID",
+	}
+	if !reflect.DeepEqual(report.ProofOpcodes, wantOpcodes) {
+		t.Fatalf("proof opcode registry drift:\n got: %v\nwant: %v", report.ProofOpcodes, wantOpcodes)
+	}
+}
+
+func TestSchemaInspectorRejectsOpenObjectNumericU64AndUnsupportedOpcode(t *testing.T) {
+	t.Parallel()
+	for name, fixture := range map[string]any{
+		"unknown member permitted": map[string]any{"type": "object", "additionalProperties": true},
+		"numeric semantic-u64": map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties": map[string]any{
+				"generation_u64": map[string]any{"type": "integer"},
+			},
+		},
+	} {
+		if err := inspectSchemaNode(fixture, "negative/"+name, &SchemaReport{}); err == nil {
+			t.Fatalf("%s fixture was accepted", name)
+		}
+	}
+
+	unsupported := append(append([]string(nil), proofOpcodes...), "EXEC_ARBITRARY_EXPRESSION")
+	if err := validateProofOpcodes(unsupported); err == nil {
+		t.Fatal("unsupported proof opcode was accepted")
+	}
+}
