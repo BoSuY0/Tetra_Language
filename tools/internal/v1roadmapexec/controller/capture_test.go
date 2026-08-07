@@ -131,6 +131,36 @@ func TestBootstrapProducerStagesCanonicalFileOutput(t *testing.T) {
 	}
 }
 
+func TestBootstrapProfileBindingsUseCanonicalTaskSpecificDestinationSet(t *testing.T) {
+	contract := bootstrapTaskContract{taskID: "WK-EXE-04", resourceProfile: "campaign", networkDestinationSet: "campaign-loopback-v1"}
+	bindings := profileBindings(contract, strings.Repeat("a", 64))
+	want := map[string]string{
+		"campaign": digestValue("campaign"),
+		"network-destination-set:campaign-loopback-v1": digestValue("campaign-loopback-v1"),
+		"P44-fd-capacity-profile-v1":                   strings.Repeat("a", 64),
+	}
+	if len(bindings) != len(want) {
+		t.Fatalf("bindings = %+v", bindings)
+	}
+	for _, binding := range bindings {
+		if want[binding.ID] != binding.SHA256 {
+			t.Fatalf("binding = %+v", binding)
+		}
+	}
+}
+
+func TestBootstrapContractLoadsTaskSpecificDestinationSet(t *testing.T) {
+	repo := bootstrapFixtureRepository(t)
+	writeBootstrapTaskIOFixture(t, repo, bootstrapTaskIOFixture("WK-EXE-04", []bootstrapFixturePath{{Locator: "tools/internal/v1roadmapexec/broker", Kind: "directory", Role: "new", Access: "write"}}))
+	contract, err := loadBootstrapTaskContract(repo, "WK-EXE-04")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contract.resourceProfile != "campaign" || contract.networkDestinationSet != "campaign-loopback-v1" {
+		t.Fatalf("contract profiles = %q/%q", contract.resourceProfile, contract.networkDestinationSet)
+	}
+}
+
 func TestBootstrapCaptureRejectsDirtySourceAndSymlinkedOutput(t *testing.T) {
 	t.Parallel()
 	t.Run("dirty", func(t *testing.T) {
@@ -264,22 +294,26 @@ func bootstrapTaskIOFixture(taskID string, extra []bootstrapFixturePath) []byte 
 	payload := struct {
 		Schema         string `json:"schema"`
 		BootstrapTasks []struct {
-			TaskID   string                 `json:"task_id"`
-			Paths    []bootstrapFixturePath `json:"paths"`
-			Commands []struct {
+			TaskID                string                 `json:"task_id"`
+			ResourceProfile       string                 `json:"resource_profile"`
+			NetworkDestinationSet string                 `json:"network_destination_set"`
+			Paths                 []bootstrapFixturePath `json:"paths"`
+			Commands              []struct {
 				Class string   `json:"class"`
 				Argv  []string `json:"argv"`
 			} `json:"commands"`
 		} `json:"bootstrap_tasks"`
 	}{Schema: "tetra.v1.roadmap.task-io.v1"}
 	row := struct {
-		TaskID   string                 `json:"task_id"`
-		Paths    []bootstrapFixturePath `json:"paths"`
-		Commands []struct {
+		TaskID                string                 `json:"task_id"`
+		ResourceProfile       string                 `json:"resource_profile"`
+		NetworkDestinationSet string                 `json:"network_destination_set"`
+		Paths                 []bootstrapFixturePath `json:"paths"`
+		Commands              []struct {
 			Class string   `json:"class"`
 			Argv  []string `json:"argv"`
 		} `json:"commands"`
-	}{TaskID: taskID, Paths: paths}
+	}{TaskID: taskID, ResourceProfile: "campaign", NetworkDestinationSet: bootstrapFixtureDestinationSet(taskID), Paths: paths}
 	row.Commands = append(row.Commands, struct {
 		Class string   `json:"class"`
 		Argv  []string `json:"argv"`
@@ -287,6 +321,13 @@ func bootstrapTaskIOFixture(taskID string, extra []bootstrapFixturePath) []byte 
 	payload.BootstrapTasks = append(payload.BootstrapTasks, row)
 	encoded, _ := json.Marshal(payload)
 	return append(encoded, '\n')
+}
+
+func bootstrapFixtureDestinationSet(taskID string) string {
+	if taskID == "WK-EXE-04" || taskID == "WK-EXE-05" || taskID == "WK-EXE-06" {
+		return "campaign-loopback-v1"
+	}
+	return "none"
 }
 
 func writeBootstrapTaskIOFixture(t *testing.T, repo string, content []byte) {
