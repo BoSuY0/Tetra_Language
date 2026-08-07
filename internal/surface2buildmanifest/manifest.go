@@ -337,11 +337,16 @@ type wasmWebArtifact struct {
 }
 
 type wasmWebGeneration struct {
-	Schema      string           `json:"schema"`
-	App         wasmWebArtifact  `json:"app"`
-	Loader      wasmWebArtifact  `json:"loader"`
-	TextRuntime *wasmWebArtifact `json:"text_runtime"`
-	SurfacePage *wasmWebArtifact `json:"surface_page"`
+	Schema       string           `json:"schema"`
+	Generation   string           `json:"generation_sha256"`
+	App          wasmWebArtifact  `json:"app"`
+	Loader       wasmWebArtifact  `json:"loader"`
+	TextRuntime  *wasmWebArtifact `json:"text_runtime"`
+	SurfacePage  *wasmWebArtifact `json:"surface_page"`
+	StateSlots   int              `json:"surface_state_slots"`
+	StateSchema  string           `json:"surface_state_schema_sha256"`
+	ActionCount  int              `json:"surface_action_count"`
+	ActionSchema string           `json:"surface_action_schema_sha256"`
 }
 
 func collectOutputArtifacts(binaryPath, target string) ([]OutputArtifact, error) {

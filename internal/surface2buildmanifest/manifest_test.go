@@ -155,9 +155,14 @@ func TestManifestBindsCompleteCompilerOwnedWebOutputSet(t *testing.T) {
 	appSHA, _ := fileSHA256(app)
 	loaderSHA, _ := fileSHA256(loader)
 	generation := map[string]any{
-		"schema": "tetra.wasm-web-generation.v1",
-		"app":    map[string]any{"file": "app.wasm", "sha256": appSHA, "bytes": 8},
-		"loader": map[string]any{"file": "app.mjs", "sha256": loaderSHA, "bytes": 6},
+		"schema":                       "tetra.wasm-web-generation.v1",
+		"generation_sha256":            strings.Repeat("f", 64),
+		"app":                          map[string]any{"file": "app.wasm", "sha256": appSHA, "bytes": 8},
+		"loader":                       map[string]any{"file": "app.mjs", "sha256": loaderSHA, "bytes": 6},
+		"surface_state_slots":          2,
+		"surface_state_schema_sha256":  strings.Repeat("a", 64),
+		"surface_action_count":         3,
+		"surface_action_schema_sha256": strings.Repeat("b", 64),
 	}
 	generationRaw, err := json.Marshal(generation)
 	if err != nil {
