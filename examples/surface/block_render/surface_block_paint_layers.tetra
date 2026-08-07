@@ -17,91 +17,26 @@ uses alloc, mem:
     let outline_color: surface.Color = surface.Color(r: 244, g: 205, b: 92, a: 255)
     let layout: block.LayoutSpec = block.layout_fixed(block_rect)
     let fill: block.PaintLayer = block.paint_layer_fill_radius(fill_color, 8)
-    let _0 = fill_color
-    let gradient: block.PaintLayer = block.paint_layer_linear_gradient(_0, gradient_color, 8)
+    let gradient: block.PaintLayer = block.paint_layer_linear_gradient(fill_color, gradient_color, 8)
     let border: block.PaintLayer = block.paint_layer_border(border_color, 1, 8)
     let shadow: block.PaintLayer = block.paint_layer_shadow(shadow_color, 12, 0, 4)
     let outline: block.PaintLayer = block.paint_layer_outline(outline_color, 2, 10)
     let paint: block.PaintSpec = block.paint_stack5(fill, gradient, border, shadow, outline)
-    let _1 = block.text_label(12, border_color)
-    let _2 = block.image_none()
-    let _3 = block.input_clickable()
-    let _4 = block.action_primary()
-    let _5 = block.event_click(_4)
-    let _6 = block.state_interactive()
-    let _7 = block.motion_fast()
-    let _8 = block.accessibility_button(12)
-    let _9 = block.asset_none()
-    let props: block.BlockProps = block.props(layout, paint, _1, _2, _3, _5, _6, _7, _8, _9)
-    let root: block.Block = block.make(block.id(1), block.id_none(), props)
+    let props: block.LegacyBlockProps = block.props(layout, paint, block.text_label(12, border_color), block.image_none(), block.input_clickable(), block.event_click(block.action_primary()), block.state_interactive(), block.motion_fast(), block.accessibility_button(12), block.asset_none())
+    let root: block.LegacyBlock = block.make(block.id(1), block.id_none(), props)
     var pixels: []u8 = core.make_u8(frame_rect.w * frame_rect.h * 4)
-    let _13 = 0
-    let built_surface = surface.Surface(handle: _13, width: frame_rect.w, height: frame_rect.h)
-    let surface_ref: surface.Surface = built_surface
-    var frame: surface.Frame = surface.Frame(
-        surface: surface_ref,
-        width: frame_rect.w,
-        height: frame_rect.h,
-        stride: frame_rect.w * 4,
-        pixels: pixels,
-    )
+    let surface_ref: surface.Surface = surface.Surface(handle: 0, width: frame_rect.w, height: frame_rect.h)
+    var frame: surface.Frame = surface.Frame(surface: surface_ref, width: frame_rect.w, height: frame_rect.h, stride: frame_rect.w * 4, pixels: pixels)
     var ctx: draw.DrawContext = draw.DrawContext(frame: frame)
     let clear_ok: Int = draw.clear(ctx, bg)
     let shadow_ok: Int = draw.box_shadow_approx(ctx, block_rect, 8, 12, 0, 4, shadow_color)
     let gradient_ok: Int = draw.linear_gradient_rect(ctx, block_rect, fill_color, gradient_color)
     let fill_ok: Int = draw.rounded_rect(ctx, block_rect, 8, fill_color)
     let border_ok: Int = draw.rounded_rect_outline(ctx, block_rect, 8, 1, border_color)
-    let _14 = block_rect.x - 2
-    let _15 = block_rect.y - 2
-    let _16 = block_rect.w + 4
-    let _17 = block_rect.h + 4
-    let _10 = surface.Rect(x: _14, y: _15, w: _16, h: _17)
-    let outline_ok: Int = draw.rounded_rect_outer_outline(ctx, _10, 10, 2, outline_color)
+    let outline_ok: Int = draw.rounded_rect_outer_outline(ctx, surface.Rect(x: block_rect.x - 2, y: block_rect.y - 2, w: block_rect.w + 4, h: block_rect.h + 4), 10, 2, outline_color)
     let flags: Int = block.paint_feature_flags(paint)
-    var _11 = block.paint_resolve_command(paint, 0) == block.paint_command_fill()
-    if _11:
-        _11 = block.paint_resolve_command(paint, 1) == block.paint_command_gradient()
-    if _11:
-        _11 = block.paint_resolve_command(paint, 2) == block.paint_command_border()
-    if _11:
-        _11 = block.paint_resolve_command(paint, 3) == block.paint_command_shadow()
-    if _11:
-        _11 = block.paint_resolve_command(paint, 4) == block.paint_command_outline()
-    let order_ok: Bool = _11
+    let order_ok: Bool = block.paint_resolve_command(paint, 0) == block.paint_command_fill() && block.paint_resolve_command(paint, 1) == block.paint_command_gradient() && block.paint_resolve_command(paint, 2) == block.paint_command_border() && block.paint_resolve_command(paint, 3) == block.paint_command_shadow() && block.paint_resolve_command(paint, 4) == block.paint_command_outline()
     let unsupported_blur: block.PaintSpec = block.paint_from_layer(block.paint_layer_blur(20))
-    var _12 = block.id_value(root.id) == 1
-    if _12:
-        _12 = root.props.paint_layers == 5
-    if _12:
-        _12 = block.paint_validate_visual_grammar(paint) == block.paint_error_ok()
-    if _12:
-        _12 = block.paint_validate(unsupported_blur) == block.paint_error_unsupported_blur()
-    if _12:
-        _12 = block.paint_has_feature(flags, block.paint_feature_fill())
-    if _12:
-        _12 = block.paint_has_feature(flags, block.paint_feature_border())
-    if _12:
-        _12 = block.paint_has_feature(flags, block.paint_feature_radius())
-    if _12:
-        _12 = block.paint_has_feature(flags, block.paint_feature_shadow())
-    if _12:
-        _12 = block.paint_has_feature(flags, block.paint_feature_outline())
-    if _12:
-        _12 = block.paint_has_feature(flags, block.paint_feature_gradient())
-    if _12:
-        _12 = order_ok
-    if _12:
-        _12 = clear_ok == 0
-    if _12:
-        _12 = shadow_ok == draw.paint_command_shadow()
-    if _12:
-        _12 = gradient_ok == draw.paint_command_gradient()
-    if _12:
-        _12 = fill_ok == draw.paint_command_fill()
-    if _12:
-        _12 = border_ok == draw.paint_command_border()
-    if _12:
-        _12 = outline_ok == draw.paint_command_outline()
-    if _12:
+    if block.id_value(root.id) == 1 && root.props.paint_layers == 5 && block.paint_validate_visual_grammar(paint) == block.paint_error_ok() && block.paint_validate(unsupported_blur) == block.paint_error_unsupported_blur() && block.paint_has_feature(flags, block.paint_feature_fill()) && block.paint_has_feature(flags, block.paint_feature_border()) && block.paint_has_feature(flags, block.paint_feature_radius()) && block.paint_has_feature(flags, block.paint_feature_shadow()) && block.paint_has_feature(flags, block.paint_feature_outline()) && block.paint_has_feature(flags, block.paint_feature_gradient()) && order_ok && clear_ok == 0 && shadow_ok == draw.paint_command_shadow() && gradient_ok == draw.paint_command_gradient() && fill_ok == draw.paint_command_fill() && border_ok == draw.paint_command_border() && outline_ok == draw.paint_command_outline():
         return 0
     return 1

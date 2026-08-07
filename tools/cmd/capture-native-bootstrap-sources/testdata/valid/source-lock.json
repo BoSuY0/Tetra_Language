@@ -1,0 +1,32 @@
+{
+  "schema": "tetra.release.native-bootstrap-source-lock.v2",
+  "schema_version": 2,
+  "rows": [
+    {
+      "source_id": "go-bootstrap",
+      "kind": "archive",
+      "project": "go",
+      "version": "6dea79a07ad81332253a1ea1d52bbdbb50a3ed2f",
+      "filename": "go-bootstrap.tar.gz",
+      "initial_url": "https://example.invalid/go-bootstrap.tar.gz",
+      "redirect_statuses": [],
+      "terminal_host": "example.invalid",
+      "terminal_normalized_path": "/go-bootstrap.tar.gz",
+      "expected_size": 4,
+      "sha256": "edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb",
+      "authentication_mode": "WEBPKI_PLUS_COUNCIL_SHA256_AND_DUAL_UPSTREAM_COMMIT",
+      "authentication_objects": ["council-digest"],
+      "index_url": null,
+      "selected_row_size": null,
+      "selected_row_sha256": null,
+      "vcs_repository": "https://go.googlesource.com/go",
+      "vcs_ref": "6dea79a07ad81332253a1ea1d52bbdbb50a3ed2f",
+      "tag_object": null,
+      "peeled_commit": "6dea79a07ad81332253a1ea1d52bbdbb50a3ed2f",
+      "tree": null,
+      "verification_level": "V1_000A_AUTHENTICATED",
+      "direct_consumers": ["V1-000H"],
+      "invalidation_descendants": ["V1-000H", "V1-000B"]
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/deterministic-bootstrap-machine.v1.schema.json",
+  "title": "Tetra deterministic bootstrap machine v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "machine_id",
+    "cpu",
+    "memory",
+    "storage",
+    "devices",
+    "time",
+    "randomness",
+    "execution",
+    "resource_limits"
+  ],
+  "properties": {
+    "schema": { "const": "tetra.release.deterministic-bootstrap-machine.v1" },
+    "machine_id": { "const": "TETRA_DETERMINISTIC_MACHINE_V1" },
+    "cpu": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "vendor_id",
+        "architecture_level",
+        "vcpus",
+        "sockets",
+        "cores",
+        "threads",
+        "osxsave",
+        "avx",
+        "host_feature_passthrough",
+        "unknown_leaf_policy",
+        "xcr0"
+      ],
+      "properties": {
+        "vendor_id": { "const": "TetraV1CPU" },
+        "architecture_level": { "const": "x86-64-v2" },
+        "vcpus": { "const": 1 },
+        "sockets": { "const": 1 },
+        "cores": { "const": 1 },
+        "threads": { "const": 1 },
+        "osxsave": { "const": false },
+        "avx": { "const": false },
+        "host_feature_passthrough": { "const": false },
+        "unknown_leaf_policy": { "const": "terminate" },
+        "xcr0": { "const": 3 }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["guest_bytes", "hotplug"],
+      "properties": {
+        "guest_bytes": { "const": 8589934592 },
+        "hotplug": { "const": false }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bus", "source_disk", "output_disk"],
+      "properties": {
+        "bus": { "const": "ide" },
+        "source_disk": { "const": "read-only" },
+        "output_disk": { "const": "fresh-private" }
+      }
+    },
+    "devices": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["serial_console", "rtc", "hpet", "network", "usb", "audio", "graphics", "entropy", "hotplug"],
+      "properties": {
+        "serial_console": { "const": true },
+        "rtc": { "const": false },
+        "hpet": { "const": false },
+        "network": { "const": false },
+        "usb": { "const": false },
+        "audio": { "const": false },
+        "graphics": { "const": false },
+        "entropy": { "const": false },
+        "hotplug": { "const": false }
+      }
+    },
+    "time": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tsc", "clock_syscalls", "vdso_clock_page"],
+      "properties": {
+        "tsc": { "const": "command-read-ordinal" },
+        "clock_syscalls": { "const": "deny-and-trace" },
+        "vdso_clock_page": { "const": false }
+      }
+    },
+    "randomness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rdrand", "rdseed", "getrandom", "random_devices"],
+      "properties": {
+        "rdrand": { "const": "deterministic-failure-zero-destination" },
+        "rdseed": { "const": "deterministic-failure-zero-destination" },
+        "getrandom": { "const": "deny-and-trace" },
+        "random_devices": { "const": "deny-and-trace" }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nonpromoting", "checkpoint_policy", "unmanifested_access", "nondeterministic_exit"],
+      "properties": {
+        "nonpromoting": { "const": true },
+        "checkpoint_policy": { "const": "declared-command-boundaries-with-adjacent-event-root-replay" },
+        "unmanifested_access": { "const": "terminate" },
+        "nondeterministic_exit": { "const": "terminate" }
+      }
+    },
+    "resource_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instruction_cap", "minimum_rate", "wall_seconds", "output_bytes", "jobs"],
+      "properties": {
+        "instruction_cap": { "const": 17592186044416 },
+        "minimum_rate": { "const": 4525000 },
+        "wall_seconds": { "const": 3888000 },
+        "output_bytes": { "const": 68719476736 },
+        "jobs": { "const": 1 }
+      }
+    }
+  }
+}

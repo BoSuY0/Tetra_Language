@@ -267,7 +267,7 @@ func Capture(taskID, repo, rawRoot string) error {
 
 func executionKernelSchemaPath(taskID string) string {
 	if taskID == "WK-EXE-06" {
-		return "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json"
+		return "docs/contracts/release/v1-roadmap-execution-kernel.v4.schema.json"
 	}
 	return "docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json"
 }

@@ -1,0 +1,37 @@
+{
+  "schema": "tetra.security.privacy-purpose-registry.v1",
+  "decision": "TD-008-SP1",
+  "version": 1,
+  "digest_algorithm": "SHA-256(\"tetra.privacy.purpose-registry.v1\\u0000\" || RFC8785(purposes))",
+  "registry_sha256": "222774298b18a64bff8e4967efb566ef7d58a375ebcdab49ffce3a2960822017",
+  "purposes": [
+    { "id": 0, "name": "local.compute" },
+    { "id": 1, "name": "local.display" },
+    { "id": 2, "name": "local.clipboard" },
+    { "id": 3, "name": "local.diagnostics.redacted" },
+    { "id": 4, "name": "local.telemetry.aggregate" },
+    { "id": 5, "name": "local.crash-report.redacted" },
+    { "id": 6, "name": "file.read.user-selected" },
+    { "id": 7, "name": "file.write.user-selected" },
+    { "id": 8, "name": "network.user-requested" },
+    { "id": 9, "name": "database.user-requested" },
+    { "id": 10, "name": "actor.local" },
+    { "id": 11, "name": "actor.remote" },
+    { "id": 12, "name": "export.user-requested" },
+    { "id": 13, "name": "authentication" },
+    { "id": 14, "name": "cryptographic-signing" },
+    { "id": 15, "name": "package.build" },
+    { "id": 16, "name": "notification.user-requested" },
+    { "id": 17, "name": "open-url.user-requested" },
+    { "id": 18, "name": "accessibility.local" },
+    { "id": 19, "name": "ime.local" },
+    { "id": 20, "name": "configuration.local" },
+    { "id": 21, "name": "update.verification" },
+    { "id": 22, "name": "release.evidence.redacted" },
+    { "id": 23, "name": "test.fixture", "production": false }
+  ],
+  "reserved_zero_bits": {
+    "first": 24,
+    "last": 255
+  }
+}

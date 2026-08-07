@@ -1,0 +1,7 @@
+items[2]:
+  -
+    id: 1
+    name: Alpha
+  -
+    id: 2
+    name: Beta

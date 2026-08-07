@@ -1,0 +1,410 @@
+package nativebootstrapcontract
+
+import (
+	"errors"
+	"fmt"
+)
+
+const (
+	ExecutableRecipeV4ID      = "80f1e28f5d6b6257d9702e9373c8182e231b4eeecb1af693239e300313a24483"
+	CommandSourceRegistryV3ID = "d01562feb25701f4bff20dd3cd22a58feef5e47203ba30dee5f966e0041e19bd"
+)
+
+var executableRecipeStages = map[string]map[string]struct{}{
+	"PHASE_C": stageSet(
+		"SEED_A_DEBIAN_SIGNED_CLOSURE",
+		"SEED_B_LIVE_BOOTSTRAP_TO_GCC_10_5_0",
+		"CONVERGE_GCC_16_1_BINUTILS_2_46_1_GLIBC_2_43",
+	),
+	"NATIVE": stageSet(
+		"LINUX_HEADERS", "MATH_LIBS", "BINUTILS_BOOTSTRAP",
+		"GCC_BOOTSTRAP", "GCC_STAGE_COMPARE", "GLIBC",
+		"FINAL_BINUTILS_GCC", "HOST_BUILD_TOOLS", "QEMU_TCG",
+		"INSTALL_DECLARED_OUTPUTS",
+	),
+	"RUST": stageSet(
+		"MRUSTC_0_12_0", "RUST_1_90_0", "RUST_1_91_1",
+		"RUST_1_92_0", "RUST_1_93_1", "RUST_1_94_1",
+		"RUST_1_95_0", "RUST_1_96_0", "RUST_1_97_1",
+	),
+	"GO": stageSet(
+		"GO_1_4_MAINTAINED", "GO_1_17_13", "GO_1_20_14",
+		"GO_1_22_12", "GO_1_24_6", "GO_1_26_5",
+	),
+	"LANE": stageSet(
+		"LANE_GO_RELEASE_TOOLS", "LANE_TETRA_NATIVE",
+		"LANE_LINUX_TRACE_KERNEL_NATIVE", "LANE_SURFACE_HOST_NATIVE",
+		"LANE_ACTOR_BROKER_NATIVE",
+	),
+}
+
+func stageSet(values ...string) map[string]struct{} {
+	result := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		result[value] = struct{}{}
+	}
+	return result
+}
+
+// ValidateExecutableRecipeV4 verifies the immutable topology against the
+// current source lock. It deliberately does not claim that runtime artifact
+// bindings or external host capabilities already exist.
+func ValidateExecutableRecipeV4(recipe, sourceLock map[string]any) error {
+	if recipe["schema"] != SchemaPrefix+"native-bootstrap-recipe.v4.schema.json" {
+		return errors.New("executable recipe schema mismatch")
+	}
+	if recipe["recipe_id"] != ExecutableRecipeV4ID {
+		return errors.New("executable recipe authority mismatch")
+	}
+	if err := VerifyCount(recipe, "command_row_count", "command_rows", 33); err != nil {
+		return fmt.Errorf("executable recipe command closure: %w", err)
+	}
+	if err := VerifyCount(recipe, "test_row_count", "test_rows", 5); err != nil {
+		return fmt.Errorf("executable recipe test closure: %w", err)
+	}
+	if hasNonclaim(recipe, "NO_COMPILER_BUILD") {
+		return errors.New("executable recipe retains NO_COMPILER_BUILD")
+	}
+	sourceRows, err := Array(sourceLock, "rows")
+	if err != nil {
+		return errors.New("source lock rows are absent")
+	}
+	sourceDigests := make(map[string]string, len(sourceRows))
+	for _, raw := range sourceRows {
+		row, ok := raw.(map[string]any)
+		if !ok {
+			return errors.New("source lock row is invalid")
+		}
+		sourceID, sourceErr := String(row, "source_id")
+		digest, digestErr := String(row, "sha256")
+		if sourceErr != nil || digestErr != nil || !IsSHA256(digest) {
+			return errors.New("source lock row identity is invalid")
+		}
+		if _, duplicate := sourceDigests[sourceID]; duplicate {
+			return errors.New("duplicate source lock member")
+		}
+		sourceDigests[sourceID] = digest
+	}
+	registry, err := Object(recipe, "command_registry")
+	if err != nil {
+		return errors.New("command registry is absent")
+	}
+	if registry["registry_id"] != CommandSourceRegistryV3ID {
+		return errors.New("command registry authority mismatch")
+	}
+	registryRows, err := Array(registry, "rows")
+	if err != nil {
+		return errors.New("command registry rows are absent")
+	}
+	commandSources := make(map[string]struct{}, len(registryRows))
+	for _, raw := range registryRows {
+		row, ok := raw.(map[string]any)
+		if !ok {
+			return errors.New("command registry row is invalid")
+		}
+		rowID, rowErr := String(row, "row_id")
+		if rowErr != nil || !IsSHA256(rowID) {
+			return errors.New("command registry row ID is invalid")
+		}
+		commandSources[rowID] = struct{}{}
+	}
+	commands, _ := Array(recipe, "command_rows")
+	seenRows := make(map[string]map[string]struct{}, len(commands))
+	observedStages := make(map[string]map[string]struct{}, len(executableRecipeStages))
+	laneRows := make(map[string]map[string]struct{}, 5)
+	for index, raw := range commands {
+		row, ok := raw.(map[string]any)
+		if !ok {
+			return errors.New("recipe command row is invalid")
+		}
+		ordinal, ordinalErr := Integer(row, "ordinal")
+		rowID, rowErr := String(row, "row_id")
+		phase, phaseErr := String(row, "phase")
+		stage, stageErr := String(row, "stage")
+		commandSource, sourceErr := String(row, "command_source_row_id")
+		if ordinalErr != nil || ordinal != index || rowErr != nil ||
+			!IsSHA256(rowID) || phaseErr != nil || stageErr != nil ||
+			sourceErr != nil {
+			return errors.New("recipe command scalar is invalid")
+		}
+		if _, duplicate := seenRows[rowID]; duplicate {
+			return errors.New("duplicate recipe command row ID")
+		}
+		if _, current := executableRecipeStages[phase]; !current {
+			return errors.New("recipe command phase is invalid")
+		}
+		if _, current := executableRecipeStages[phase][stage]; !current {
+			return fmt.Errorf("required compiler stage is absent or replaced: %s", stage)
+		}
+		if observedStages[phase] == nil {
+			observedStages[phase] = map[string]struct{}{}
+		}
+		if _, duplicate := observedStages[phase][stage]; duplicate {
+			return errors.New("duplicate recipe stage")
+		}
+		observedStages[phase][stage] = struct{}{}
+		if _, current := commandSources[commandSource]; !current {
+			return errors.New("stale command source row ID")
+		}
+		dependencies, dependencyErr := Array(row, "dependencies")
+		if dependencyErr != nil {
+			return dependencyErr
+		}
+		if err := verifyArrayCount(row, "dependency_count", len(dependencies)); err != nil {
+			return err
+		}
+		dependencySet := make(map[string]struct{}, len(dependencies))
+		for _, dependencyRaw := range dependencies {
+			dependency, ok := dependencyRaw.(string)
+			if !ok {
+				return errors.New("dependency ID is invalid")
+			}
+			if _, prior := seenRows[dependency]; !prior {
+				return errors.New("recipe dependency is missing, stale, or cyclic")
+			}
+			if _, duplicate := dependencySet[dependency]; duplicate {
+				return errors.New("duplicate recipe dependency")
+			}
+			dependencySet[dependency] = struct{}{}
+		}
+		outputs, outputErr := validateRecipeOutputs(row)
+		if outputErr != nil {
+			return outputErr
+		}
+		if err := validateExecutableReference(
+			row["executable"], commandSources, sourceDigests, seenRows,
+			dependencySet,
+		); err != nil {
+			return err
+		}
+		inputs, inputErr := Array(row, "inputs")
+		if inputErr != nil {
+			return inputErr
+		}
+		if err := verifyArrayCount(row, "input_count", len(inputs)); err != nil {
+			return err
+		}
+		for inputIndex, inputRaw := range inputs {
+			if err := validateObjectReference(
+				inputRaw, inputIndex, sourceDigests, seenRows, dependencySet,
+			); err != nil {
+				return err
+			}
+		}
+		seenRows[rowID] = outputs
+		if phase == "LANE" {
+			laneRows[rowID] = outputs
+		}
+	}
+	for phase, expected := range executableRecipeStages {
+		if len(observedStages[phase]) != len(expected) {
+			return fmt.Errorf("%s compiler topology is incomplete", phase)
+		}
+	}
+	tests, _ := Array(recipe, "test_rows")
+	testedLanes := make(map[string]struct{}, len(tests))
+	for index, raw := range tests {
+		row, ok := raw.(map[string]any)
+		if !ok {
+			return errors.New("recipe test row is invalid")
+		}
+		ordinal, ordinalErr := Integer(row, "ordinal")
+		commandRowID, commandErr := String(row, "command_row_id")
+		if ordinalErr != nil || ordinal != index || commandErr != nil {
+			return errors.New("recipe test scalar is invalid")
+		}
+		if _, lane := laneRows[commandRowID]; !lane {
+			return errors.New("recipe test does not bind a lane command")
+		}
+		if _, duplicate := testedLanes[commandRowID]; duplicate {
+			return errors.New("duplicate lane test")
+		}
+		inputs, inputErr := Array(row, "inputs")
+		if inputErr != nil || len(inputs) != 1 || inputs[0] != commandRowID {
+			return errors.New("recipe test input does not bind its lane command")
+		}
+		if err := verifyArrayCount(row, "input_count", len(inputs)); err != nil {
+			return err
+		}
+		expectedOutputs, outputErr := Array(row, "expected_outputs")
+		if outputErr != nil {
+			return outputErr
+		}
+		if err := verifyArrayCount(
+			row, "expected_output_count", len(expectedOutputs),
+		); err != nil {
+			return err
+		}
+		laneOutputs := laneRows[commandRowID]
+		if len(expectedOutputs) != len(laneOutputs) {
+			return errors.New("recipe test output closure differs from lane outputs")
+		}
+		for _, outputRaw := range expectedOutputs {
+			output, ok := outputRaw.(string)
+			if !ok {
+				return errors.New("recipe test output is invalid")
+			}
+			if _, found := laneOutputs[output]; !found {
+				return errors.New("recipe test output is not produced by its lane")
+			}
+		}
+		testedLanes[commandRowID] = struct{}{}
+	}
+	if len(testedLanes) != len(laneRows) {
+		return errors.New("lane test closure is incomplete")
+	}
+	return nil
+}
+
+func hasNonclaim(recipe map[string]any, target string) bool {
+	value, err := Object(recipe, "nonclaims")
+	if err != nil {
+		return false
+	}
+	claims, err := Array(value, "claims")
+	if err != nil {
+		return false
+	}
+	for _, raw := range claims {
+		if raw == target {
+			return true
+		}
+	}
+	return false
+}
+
+func verifyArrayCount(value map[string]any, key string, length int) error {
+	count, err := Integer(value, key)
+	if err != nil || count != length {
+		return fmt.Errorf("%s does not match array cardinality", key)
+	}
+	return nil
+}
+
+func validateRecipeOutputs(row map[string]any) (map[string]struct{}, error) {
+	outputs, err := Array(row, "outputs")
+	if err != nil || len(outputs) == 0 {
+		return nil, errors.New("recipe command outputs are absent")
+	}
+	if err := verifyArrayCount(row, "output_count", len(outputs)); err != nil {
+		return nil, err
+	}
+	result := make(map[string]struct{}, len(outputs))
+	for index, raw := range outputs {
+		output, ok := raw.(map[string]any)
+		if !ok {
+			return nil, errors.New("recipe output reference is invalid")
+		}
+		ordinal, ordinalErr := Integer(output, "ordinal")
+		name, nameErr := String(output, "name")
+		if ordinalErr != nil || ordinal != index || nameErr != nil {
+			return nil, errors.New("recipe output reference order is invalid")
+		}
+		if _, duplicate := result[name]; duplicate {
+			return nil, errors.New("duplicate recipe output")
+		}
+		result[name] = struct{}{}
+	}
+	return result, nil
+}
+
+func validateExecutableReference(
+	raw any, commandSources map[string]struct{}, sourceDigests map[string]string,
+	priorRows map[string]map[string]struct{}, dependencies map[string]struct{},
+) error {
+	value, ok := raw.(map[string]any)
+	if !ok {
+		return errors.New("executable reference is invalid")
+	}
+	kind, err := String(value, "kind")
+	if err != nil {
+		return err
+	}
+	switch kind {
+	case "G0_COMMAND_SOURCE":
+		rowID, ok := value["command_source_row_id"].(string)
+		if !ok {
+			return errors.New("G0 command source row is absent")
+		}
+		if _, current := commandSources[rowID]; !current {
+			return errors.New("stale G0 executable command row")
+		}
+	case "SOURCE_LOCK_MEMBER":
+		return validateSourceReference(value, sourceDigests)
+	case "PRIOR_COMMAND_OUTPUT":
+		return validatePriorReference(value, priorRows, dependencies)
+	default:
+		return errors.New("executable reference kind is invalid")
+	}
+	return nil
+}
+
+func validateObjectReference(
+	raw any, ordinal int, sourceDigests map[string]string,
+	priorRows map[string]map[string]struct{}, dependencies map[string]struct{},
+) error {
+	value, ok := raw.(map[string]any)
+	if !ok {
+		return errors.New("object reference is invalid")
+	}
+	observed, err := Integer(value, "ordinal")
+	if err != nil || observed != ordinal {
+		return errors.New("object reference order is invalid")
+	}
+	kind, err := String(value, "kind")
+	if err != nil {
+		return err
+	}
+	switch kind {
+	case "SOURCE_LOCK_MEMBER":
+		return validateSourceReference(value, sourceDigests)
+	case "PRIOR_COMMAND_OUTPUT":
+		return validatePriorReference(value, priorRows, dependencies)
+	default:
+		return errors.New("object reference kind is invalid")
+	}
+}
+
+func validateSourceReference(value map[string]any, sourceDigests map[string]string) error {
+	sourceID, ok := value["source_id"].(string)
+	if !ok {
+		return errors.New("source reference ID is absent")
+	}
+	expected, ok := value["expected_sha256"].(string)
+	if !ok || !IsSHA256(expected) {
+		return errors.New("source reference digest is absent")
+	}
+	actual, found := sourceDigests[sourceID]
+	if !found {
+		return fmt.Errorf("source lock member is absent: %s", sourceID)
+	}
+	if actual != expected {
+		return fmt.Errorf("compiler source digest mismatch: %s", sourceID)
+	}
+	return nil
+}
+
+func validatePriorReference(
+	value map[string]any, priorRows map[string]map[string]struct{},
+	dependencies map[string]struct{},
+) error {
+	producer, ok := value["producer_row_id"].(string)
+	if !ok {
+		return errors.New("prior output producer is absent")
+	}
+	output, ok := value["output_name"].(string)
+	if !ok {
+		return errors.New("prior output name is absent")
+	}
+	outputs, found := priorRows[producer]
+	if !found {
+		return errors.New("prior output producer is missing, stale, or cyclic")
+	}
+	if _, declared := dependencies[producer]; !declared {
+		return errors.New("prior output producer is not a dependency")
+	}
+	if _, found := outputs[output]; !found {
+		return errors.New("prior command output is absent")
+	}
+	return nil
+}

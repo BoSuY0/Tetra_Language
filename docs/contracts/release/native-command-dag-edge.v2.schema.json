@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/native-command-dag-edge.v2.schema.json",
+  "title": "CommandDagEdgeV2",
+  "$comment": "Identity domain tetra.release.native-command-dag-edge.v2; outer ID key edge_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ordinal",
+    "from_node_id",
+    "to_node_id",
+    "edge_kind",
+    "artifact_binding",
+    "edge_id"
+  ],
+  "properties": {
+    "ordinal": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "from_node_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "to_node_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "edge_kind": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "artifact_binding": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "edge_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

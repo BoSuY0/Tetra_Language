@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra.invalid/actors/generated-remote-entry-registry-v1",
+  "title": "GeneratedRemoteActorEntryRegistryV1 instance",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "target_id",
+    "actor_task_program_registry_digest",
+    "semantic_profile_digest",
+    "entry_count",
+    "entries"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.actor.generated-remote-entry-registry.v1"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "target_id": {
+      "const": 1
+    },
+    "actor_task_program_registry_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "semantic_profile_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "entry_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4096
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entry_id",
+        "remote_spawn_safe",
+        "entry_logical_digest",
+        "state_schema_digest",
+        "state_serializer_digest",
+        "message_schema_digest",
+        "runtime_config_digest",
+        "capability_digest",
+        "executable_digest",
+        "actor_task_program_registry_digest",
+        "semantic_profile_digest",
+        "entry_contract_digest",
+        "max_encoded_bytes",
+        "max_decoded_owned_bytes"
+      ],
+      "properties": {
+        "entry_id": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 8191
+        },
+        "remote_spawn_safe": {
+          "const": true
+        },
+        "entry_logical_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "state_schema_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "state_serializer_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "message_schema_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "runtime_config_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "capability_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "executable_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "actor_task_program_registry_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "semantic_profile_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "entry_contract_digest": {
+          "$ref": "#/$defs/digest"
+        },
+        "max_encoded_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65136
+        },
+        "max_decoded_owned_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65136
+        }
+      }
+    }
+  },
+  "x-tetra-instance-canonicalization": {
+    "encoding": "RFC8785_JCS_UTF8",
+    "duplicate_json_keys": "REJECT_BEFORE_PARSE",
+    "registry_digest_domain": "tetra.actor.generated-remote-entry-registry.v1\u0000",
+    "registry_digest": "SHA256_DOMAIN_THEN_EXACT_JCS_INSTANCE_BYTES",
+    "registry_digest_storage": "EXTERNAL_ONLY_NOT_AN_INSTANCE_FIELD"
+  },
+  "x-tetra-entry-contract-preimage": [
+    "DOMAIN_tetra.actor.remote-entry.v1_NUL",
+    "ENTRY_ID_U32BE",
+    "ENTRY_LOGICAL_DIGEST_RAW32",
+    "STATE_SCHEMA_DIGEST_RAW32",
+    "STATE_SERIALIZER_DIGEST_RAW32",
+    "MESSAGE_SCHEMA_DIGEST_RAW32",
+    "RUNTIME_CONFIG_DIGEST_RAW32",
+    "CAPABILITY_DIGEST_RAW32",
+    "EXECUTABLE_DIGEST_RAW32",
+    "ACTOR_TASK_PROGRAM_REGISTRY_DIGEST_RAW32"
+  ],
+  "x-tetra-semantic-rules": [
+    "ENTRY_CONTRACT_DIGEST_RECOMPUTES",
+    "ENTRY_COUNT_EQUALS_ENTRIES_LENGTH",
+    "ENTRY_IDS_STRICTLY_INCREASING",
+    "ENTRY_REGISTRY_DIGEST_EQUALS_TOP_LEVEL",
+    "ENTRY_SEMANTIC_PROFILE_EQUALS_TOP_LEVEL",
+    "ENTRY_ID_DOMAIN_IS_4096_TO_8191",
+    "REMOTE_SPAWN_SAFE_IS_TRUE",
+    "ALL_DIGESTS_NONZERO_LOWERCASE_HEX",
+    "MAXIMUMS_MATCH_GENERATED_STATE_DESCRIPTOR",
+    "NO_EXTRA_ENTRY_OR_TOP_LEVEL_KEYS",
+    "OUTER_REGISTRY_DIGEST_NOT_STORED_IN_ENTRY",
+    "DUPLICATE_JSON_KEYS_REJECT"
+  ],
+  "x-tetra-negative-fixtures": [
+    "ENTRY_COUNT_OFF_BY_ONE",
+    "DUPLICATE_OR_DESCENDING_ENTRY_ID",
+    "ENTRY_REGISTRY_DIGEST_MISMATCH",
+    "ENTRY_SEMANTIC_PROFILE_MISMATCH",
+    "ENTRY_CONTRACT_DIGEST_MISMATCH",
+    "ZERO_OR_UPPERCASE_DIGEST",
+    "ENTRY_ID_OUTSIDE_REMOTE_NAMESPACE",
+    "REMOTE_SPAWN_SAFE_FALSE",
+    "MAXIMUM_OUT_OF_RANGE",
+    "UNKNOWN_NESTED_OR_TOP_LEVEL_PROPERTY"
+  ]
+}

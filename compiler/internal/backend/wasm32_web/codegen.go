@@ -2,6 +2,7 @@ package wasm32_web
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"sort"
 	"strings"
@@ -19,6 +20,7 @@ const (
 
 type Function struct {
 	Name        string
+	ExportName  string
 	ParamSlots  int
 	LocalSlots  int
 	ReturnSlots int
@@ -26,10 +28,37 @@ type Function struct {
 }
 
 type Object struct {
-	Functions   []Function
-	MainName    string
-	GlobalSlots int
-	GlobalInits []int32
+	Functions              []Function
+	MainName               string
+	GlobalSlots            int
+	GlobalInits            []int32
+	ReserveDevStringGrowth bool
+}
+
+// FunctionIndexNames reports the exact function indices of the final WebAssembly
+// object. It is build-time diagnostic data; names are not embedded in the
+// release module and therefore do not affect runtime RSS or package size.
+func FunctionIndexNames(obj *Object) map[int]string {
+	if obj == nil {
+		return nil
+	}
+	base := len(wasmImportsForObject(obj.Functions))
+	names := make(map[int]string, len(obj.Functions))
+	for ordinal, function := range obj.Functions {
+		names[base+ordinal] = function.Name
+	}
+	return names
+}
+
+type devCodePatch struct {
+	Offset uint32
+	Value  int32
+}
+
+type devFunctionPatches struct {
+	Name    string
+	Ordinal uint32
+	Patches []devCodePatch
 }
 
 type wasmFunctionSignature struct {
@@ -50,6 +79,8 @@ func wasmImportsForObject(funcs []Function) []wasmImportSpec {
 		{Module: webImportModule, Name: "panic", ParamSlots: 3, ReturnSlots: 0},
 	}
 	usedSurface := make(map[string]struct{})
+	usedSurfaceV2 := make(map[string]struct{})
+	usedSurfaceHostV2 := make(map[string]struct{})
 	for _, fn := range funcs {
 		for _, instr := range fn.Instrs {
 			if instr.Kind != ir.IRCall {
@@ -57,6 +88,12 @@ func wasmImportsForObject(funcs []Function) []wasmImportSpec {
 			}
 			if _, ok := wasmSurfaceImportSignature(instr.Name); ok {
 				usedSurface[instr.Name] = struct{}{}
+			}
+			if _, ok := wasmSurfaceV2ImportSignature(instr.Name); ok {
+				usedSurfaceV2[instr.Name] = struct{}{}
+			}
+			if _, ok := wasmSurfaceHostV2ImportSignature(instr.Name); ok {
+				usedSurfaceHostV2[instr.Name] = struct{}{}
 			}
 		}
 	}
@@ -67,6 +104,30 @@ func wasmImportsForObject(funcs []Function) []wasmImportSpec {
 		sig, _ := wasmSurfaceImportSignature(name)
 		imports = append(imports, wasmImportSpec{
 			Module:      "tetra_surface_host_v1",
+			Name:        name,
+			ParamSlots:  sig.ParamSlots,
+			ReturnSlots: sig.ReturnSlots,
+		})
+	}
+	for _, name := range runtimeabi.SurfaceV2Symbols() {
+		if _, ok := usedSurfaceV2[name]; !ok {
+			continue
+		}
+		sig, _ := wasmSurfaceV2ImportSignature(name)
+		imports = append(imports, wasmImportSpec{
+			Module:      "tetra_surface_runtime_v2",
+			Name:        name,
+			ParamSlots:  sig.ParamSlots,
+			ReturnSlots: sig.ReturnSlots,
+		})
+	}
+	for _, name := range runtimeabi.SurfaceHostV2Symbols() {
+		if _, ok := usedSurfaceHostV2[name]; !ok {
+			continue
+		}
+		sig, _ := wasmSurfaceHostV2ImportSignature(name)
+		imports = append(imports, wasmImportSpec{
+			Module:      "tetra_surface_host_v2",
 			Name:        name,
 			ParamSlots:  sig.ParamSlots,
 			ReturnSlots: sig.ReturnSlots,
@@ -83,10 +144,29 @@ func wasmSurfaceImportSignature(name string) (wasmFunctionSignature, bool) {
 	if !ok {
 		return wasmFunctionSignature{}, false
 	}
-	return wasmFunctionSignature{
-		ParamSlots:  sig.ParamSlots,
-		ReturnSlots: sig.ReturnSlots,
-	}, true
+	return wasmFunctionSignature{ParamSlots: sig.ParamSlots, ReturnSlots: sig.ReturnSlots}, true
+}
+
+func wasmSurfaceV2ImportSignature(name string) (wasmFunctionSignature, bool) {
+	if !strings.HasPrefix(name, "__tetra_surface_v2_") {
+		return wasmFunctionSignature{}, false
+	}
+	sig, ok := runtimeabi.SignatureForSymbol(name)
+	if !ok {
+		return wasmFunctionSignature{}, false
+	}
+	return wasmFunctionSignature{ParamSlots: sig.ParamSlots, ReturnSlots: sig.ReturnSlots}, true
+}
+
+func wasmSurfaceHostV2ImportSignature(name string) (wasmFunctionSignature, bool) {
+	if !strings.HasPrefix(name, "__tetra_surface_host_v2_") {
+		return wasmFunctionSignature{}, false
+	}
+	sig, ok := runtimeabi.SignatureForSymbol(name)
+	if !ok {
+		return wasmFunctionSignature{}, false
+	}
+	return wasmFunctionSignature{ParamSlots: sig.ParamSlots, ReturnSlots: sig.ReturnSlots}, true
 }
 
 func CodegenObject(funcs []ir.IRFunc, mainName string) (*Object, error) {
@@ -97,6 +177,25 @@ func CodegenObjectWithDataPrefix(
 	funcs []ir.IRFunc,
 	mainName string,
 	dataPrefix [][]byte,
+) (*Object, error) {
+	return codegenObjectWithDataPrefix(funcs, mainName, dataPrefix, false)
+}
+
+// CodegenObjectWithDataPrefixDevSlots reserves bounded per-literal growth only
+// for an explicit incremental dev session. Production objects remain dense.
+func CodegenObjectWithDataPrefixDevSlots(
+	funcs []ir.IRFunc,
+	mainName string,
+	dataPrefix [][]byte,
+) (*Object, error) {
+	return codegenObjectWithDataPrefix(funcs, mainName, dataPrefix, true)
+}
+
+func codegenObjectWithDataPrefix(
+	funcs []ir.IRFunc,
+	mainName string,
+	dataPrefix [][]byte,
+	reserveDevStringGrowth bool,
 ) (*Object, error) {
 	if len(funcs) == 0 {
 		return nil, fmt.Errorf("wasm backend: no functions to compile")
@@ -121,6 +220,7 @@ func CodegenObjectWithDataPrefix(
 		}
 		out = append(out, Function{
 			Name:        fn.Name,
+			ExportName:  fn.ExportName,
 			ParamSlots:  fn.ParamSlots,
 			LocalSlots:  fn.LocalSlots,
 			ReturnSlots: fn.ReturnSlots,
@@ -161,10 +261,11 @@ func CodegenObjectWithDataPrefix(
 		return nil, err
 	}
 	return &Object{
-		Functions:   out,
-		MainName:    mainName,
-		GlobalSlots: globalSlots,
-		GlobalInits: globalInits,
+		Functions:              out,
+		MainName:               mainName,
+		GlobalSlots:            globalSlots,
+		GlobalInits:            globalInits,
+		ReserveDevStringGrowth: reserveDevStringGrowth,
 	}, nil
 }
 
@@ -176,6 +277,9 @@ func LinkObject(obj *Object) ([]byte, error) {
 		return nil, fmt.Errorf("wasm backend: missing functions")
 	}
 	if err := validateWasmObjectFunctions(obj.Functions); err != nil {
+		return nil, err
+	}
+	if err := validateWasmObjectExports(obj.Functions); err != nil {
 		return nil, err
 	}
 	if err := validateWasmObjectGlobalSlots(obj); err != nil {
@@ -248,22 +352,38 @@ func LinkObject(obj *Object) ([]byte, error) {
 			returnSlotsByName[mainName],
 		)
 	}
-
-	data := newDataBuilder()
-	codeBodies := make([][]byte, 0, len(obj.Functions))
-	const heapGlobalIndex = uint32(0)
+	explicitExports := make([]Function, 0)
 	for _, fn := range obj.Functions {
+		if fn.ExportName != "" {
+			explicitExports = append(explicitExports, fn)
+		}
+	}
+	sort.Slice(explicitExports, func(i, j int) bool {
+		return explicitExports[i].ExportName < explicitExports[j].ExportName
+	})
+
+	data := newDataBuilder(obj.ReserveDevStringGrowth)
+	codeBodies := make([][]byte, 0, len(obj.Functions))
+	devPatches := make([]devFunctionPatches, 0, len(obj.Functions))
+	const heapGlobalIndex = uint32(0)
+	for ordinal, fn := range obj.Functions {
+		var patches []devCodePatch
 		body, err := compileFunction(
 			fn,
 			data,
 			funcIndexByName,
 			int(consoleLogImport),
 			heapGlobalIndex,
+			obj.ReserveDevStringGrowth,
+			&patches,
 		)
 		if err != nil {
 			return nil, err
 		}
 		codeBodies = append(codeBodies, body)
+		if len(patches) > 0 {
+			devPatches = append(devPatches, devFunctionPatches{Name: fn.Name, Ordinal: uint32(ordinal), Patches: patches})
+		}
 	}
 
 	maxUsed := data.maxUsed()
@@ -334,7 +454,7 @@ func LinkObject(obj *Object) ([]byte, error) {
 	})
 
 	writeSection(&module, 7, func(sec *bytes.Buffer) {
-		writeULEB(sec, 2)
+		writeULEB(sec, uint32(3+len(explicitExports)))
 
 		writeName(sec, "memory")
 		sec.WriteByte(0x02) // export kind: memory
@@ -343,6 +463,16 @@ func LinkObject(obj *Object) ([]byte, error) {
 		writeName(sec, "tetra_main")
 		sec.WriteByte(0x00) // export kind: func
 		writeULEB(sec, mainFuncIdx)
+
+		writeName(sec, "__tetra_heap_cursor")
+		sec.WriteByte(0x03) // export kind: global
+		writeULEB(sec, heapGlobalIndex)
+
+		for _, fn := range explicitExports {
+			writeName(sec, fn.ExportName)
+			sec.WriteByte(0x00) // export kind: func
+			writeULEB(sec, funcIndexByName[fn.Name])
+		}
 	})
 
 	writeSection(&module, 10, func(sec *bytes.Buffer) {
@@ -365,6 +495,24 @@ func LinkObject(obj *Object) ([]byte, error) {
 		})
 	}
 
+	if len(devPatches) > 0 {
+		writeSection(&module, 0, func(sec *bytes.Buffer) {
+			writeName(sec, "tetra.dev.const.v1")
+			writeULEB(sec, uint32(len(devPatches)))
+			for _, function := range devPatches {
+				writeName(sec, function.Name)
+				writeULEB(sec, function.Ordinal)
+				writeULEB(sec, uint32(len(function.Patches)))
+				for _, patch := range function.Patches {
+					writeULEB(sec, patch.Offset)
+					var raw [4]byte
+					binary.LittleEndian.PutUint32(raw[:], uint32(patch.Value))
+					sec.Write(raw[:])
+				}
+			}
+		})
+	}
+
 	return module.Bytes(), nil
 }
 
@@ -372,9 +520,21 @@ func LoaderModule(wasmFileName string) []byte {
 	if wasmFileName == "" {
 		wasmFileName = "app.wasm"
 	}
+	textRuntimeFileName := escapeJSLiteral(textRuntimeFileName(wasmFileName))
 	wasmFileName = escapeJSLiteral(wasmFileName)
 	src := strings.Join([]string{
 		"const TETRA_WASM_URL = new URL(\"" + wasmFileName + "\", import.meta.url);",
+		"const TETRA_TEXT_RUNTIME_URL = new URL(\"" + textRuntimeFileName + "\", import.meta.url);",
+		"const TETRA_TEXT_RUNTIME_SHA256 = \"" + TextRuntimeWASMSHA256() + "\";",
+		"const TETRA_TEXT_RUNTIME_MAX_BYTES = 64 * 1024 * 1024;",
+		"const TETRA_TEXT_BRIDGE_MAX_BYTES = 8 * 1024 * 1024;",
+		"const TETRA_ASSET_BRIDGE_MAX_BYTES = 40 * 1024 * 1024;",
+		"const TETRA_ASSET_INPUT_MAX_BYTES = 16 * 1024 * 1024;",
+		"const TETRA_ASSET_OUTPUT_MAX_BYTES = 16 * 1024 * 1024;",
+		"const TETRA_TEXT_FONT_MAX_BYTES = 6 * 1024 * 1024;",
+		"const TETRA_TEXT_INPUT_MAX_BYTES = 1024 * 1024;",
+		"const TETRA_TEXT_SHAPE_OUTPUT_MAX_BYTES = 1024 * 1024;",
+		"const TETRA_TEXT_RASTER_OUTPUT_MAX_BYTES = 1024 * 1024;",
 		"",
 		"function memoryView(instance) {",
 		"  const memory = instance.exports.memory;",
@@ -383,6 +543,13 @@ func LoaderModule(wasmFileName string) []byte {
 		"  }",
 		"  return new Uint8Array(memory.buffer);",
 		"}",
+		"",
+		"function surfaceHostV2ImportUsed(module) {",
+		"  return WebAssembly.Module.imports(module).some((entry) =>",
+		"    entry.module === \"tetra_surface_host_v2\");",
+		"}",
+		"",
+		surfaceHostV2BrowserBridgeSource(),
 		"",
 		"function readUTF8(instance, ptr, len) {",
 		"  const view = memoryView(instance);",
@@ -519,7 +686,8 @@ func LoaderModule(wasmFileName string) []byte {
 		"      return 0;",
 		"    },",
 		"    __tetra_surface_now_ms() {",
-		"      return 0;",
+		"      const now = globalThis.performance && typeof globalThis.performance.now === \"function\" ? Math.floor(globalThis.performance.now()) : 0;",
+		"      return Math.max(0, Math.min(2147483647, now)) | 0;",
 		"    },",
 		"    __tetra_surface_request_redraw(handle) {",
 		"      return surfaces.has(handle | 0) ? 0 : 1;",
@@ -527,7 +695,375 @@ func LoaderModule(wasmFileName string) []byte {
 		"  };",
 		"}",
 		"",
-		"function createImports(instanceRef) {",
+		"function surfaceV2TextImportUsed(module) {",
+		"  const names = new Set([",
+		"    \"__tetra_surface_v2_text_capabilities\",",
+		"    \"__tetra_surface_v2_register_font_pack\",",
+		"    \"__tetra_surface_v2_register_font\",",
+		"    \"__tetra_surface_v2_release_font\",",
+		"    \"__tetra_surface_v2_shape_utf8\",",
+		"    \"__tetra_surface_v2_raster_glyph\",",
+		"    \"__tetra_surface_v2_allocation_snapshot\",",
+		"    \"__tetra_surface_v2_asset_capabilities\",",
+		"    \"__tetra_surface_v2_asset_sha256\",",
+		"    \"__tetra_surface_v2_asset_probe\",",
+		"    \"__tetra_surface_v2_asset_decode\",",
+		"  ]);",
+		"  return WebAssembly.Module.imports(module).some((entry) =>",
+		"    entry.module === \"tetra_surface_runtime_v2\" && names.has(entry.name));",
+		"}",
+		"",
+		"async function sha256Hex(bytes) {",
+		"  if (!globalThis.crypto || !globalThis.crypto.subtle) {",
+		"    throw new Error(\"tetra Surface v2: Web Crypto SHA-256 is unavailable\");",
+		"  }",
+		"  const digest = await globalThis.crypto.subtle.digest(\"SHA-256\", bytes);",
+		"  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, \"0\")).join(\"\");",
+		"}",
+		"",
+		"function createSurfaceV2WASI(runtimeRef) {",
+		"  const badFileDescriptor = () => 8;",
+		"  return {",
+		"    environ_sizes_get(countPtr, sizePtr) {",
+		"      const instance = runtimeRef.instance;",
+		"      if (!instance) throw new Error(\"tetra Surface v2: text runtime is not initialized\");",
+		"      const view = new DataView(instance.exports.memory.buffer);",
+		"      view.setUint32(countPtr >>> 0, 0, true);",
+		"      view.setUint32(sizePtr >>> 0, 0, true);",
+		"      return 0;",
+		"    },",
+		"    environ_get() { return 0; },",
+		"    fd_close: badFileDescriptor,",
+		"    fd_fdstat_get: badFileDescriptor,",
+		"    fd_fdstat_set_flags: badFileDescriptor,",
+		"    fd_prestat_get: badFileDescriptor,",
+		"    fd_prestat_dir_name: badFileDescriptor,",
+		"    fd_read: badFileDescriptor,",
+		"    fd_seek: badFileDescriptor,",
+		"    fd_write: badFileDescriptor,",
+		"    path_open: badFileDescriptor,",
+		"    proc_exit(code) { throw new Error(\"tetra Surface v2: text runtime exited with \" + (code | 0)); },",
+		"  };",
+		"}",
+		"",
+		"async function loadSurfaceV2TextRuntime(runtimeURL) {",
+		"  const response = await fetch(runtimeURL);",
+		"  if (!response.ok) {",
+		"    throw new Error(\"tetra Surface v2: text runtime fetch failed: \" + response.status);",
+		"  }",
+		"  const bytes = await response.arrayBuffer();",
+		"  const digest = await sha256Hex(bytes);",
+		"  if (digest !== TETRA_TEXT_RUNTIME_SHA256) {",
+		"    throw new Error(\"tetra Surface v2: text runtime SHA-256 mismatch: \" + digest);",
+		"  }",
+		"  const module = await WebAssembly.compile(bytes);",
+		"  const allowedWASI = new Set([",
+		"    \"environ_get\", \"environ_sizes_get\", \"fd_close\", \"fd_fdstat_get\",",
+		"    \"fd_fdstat_set_flags\", \"fd_prestat_get\", \"fd_prestat_dir_name\",",
+		"    \"fd_read\", \"fd_seek\", \"fd_write\", \"path_open\", \"proc_exit\",",
+		"  ]);",
+		"  for (const entry of WebAssembly.Module.imports(module)) {",
+		"    if (entry.module !== \"wasi_snapshot_preview1\" || entry.kind !== \"function\" || !allowedWASI.has(entry.name)) {",
+		"      throw new Error(\"tetra Surface v2: forbidden text runtime import \" + entry.module + \".\" + entry.name);",
+		"    }",
+		"  }",
+		"  const runtimeRef = { instance: null };",
+		"  const instance = await WebAssembly.instantiate(module, {",
+		"    wasi_snapshot_preview1: createSurfaceV2WASI(runtimeRef),",
+		"  });",
+		"  runtimeRef.instance = instance;",
+		"  const exports = instance.exports;",
+		"  if (!(exports.memory instanceof WebAssembly.Memory)) {",
+		"    throw new Error(\"tetra Surface v2: text runtime missing memory export\");",
+		"  }",
+		"  if (exports.memory.buffer.byteLength > TETRA_TEXT_RUNTIME_MAX_BYTES) {",
+		"    throw new Error(\"tetra Surface v2: support runtime exceeds the 64 MiB memory governor\");",
+		"  }",
+		"  const required = [",
+		"    \"__tetra_surface_v2_text_capabilities\",",
+		"    \"__tetra_surface_v2_text_alloc\", \"__tetra_surface_v2_text_free\",",
+		"    \"__tetra_surface_v2_register_font_pack\", \"__tetra_surface_v2_register_font\", \"__tetra_surface_v2_release_font\",",
+		"    \"__tetra_surface_v2_shape_utf8\", \"__tetra_surface_v2_raster_glyph\",",
+		"    \"__tetra_surface_v2_allocation_snapshot\",",
+		"    \"__tetra_surface_v2_asset_capabilities\", \"__tetra_surface_v2_asset_sha256\",",
+		"    \"__tetra_surface_v2_asset_probe\", \"__tetra_surface_v2_asset_decode\",",
+		"  ];",
+		"  for (const name of required) {",
+		"    if (typeof exports[name] !== \"function\") throw new Error(\"tetra Surface v2: text runtime missing function export \" + name);",
+		"  }",
+		"  if ((exports.__tetra_surface_v2_text_capabilities() | 0) !== 7) {",
+		"    throw new Error(\"tetra Surface v2: text runtime capability mismatch\");",
+		"  }",
+		"  if ((exports.__tetra_surface_v2_asset_capabilities() | 0) !== 15) {",
+		"    throw new Error(\"tetra Surface v2: asset runtime capability mismatch\");",
+		"  }",
+		"  return instance;",
+		"}",
+		"",
+		"function checkedSurfaceV2Bytes(instance, ptr, len, limit) {",
+		"  ptr |= 0; len |= 0;",
+		"  if (ptr < 0 || len < 0 || len > limit) return null;",
+		"  const view = memoryView(instance);",
+		"  const end = ptr + len;",
+		"  if (end < ptr || end > view.byteLength) return null;",
+		"  return view.subarray(ptr, end);",
+		"}",
+		"",
+		"function surfaceV2BridgeRequestFits(limit, ...lengths) {",
+		"  let total = 0;",
+		"  for (const length of lengths) {",
+		"    if (!Number.isSafeInteger(length) || length < 0 || length > limit - total) return false;",
+		"    total += length;",
+		"  }",
+		"  return true;",
+		"}",
+		"",
+		"function createSurfaceRuntimeV2(instanceRef, textRuntime) {",
+		"  const requireTextRuntime = () => {",
+		"    if (!textRuntime) throw new Error(\"tetra Surface v2: text runtime was not loaded\");",
+		"    if (textRuntime.exports.memory.buffer.byteLength > TETRA_TEXT_RUNTIME_MAX_BYTES) {",
+		"      throw new Error(\"tetra Surface v2: support runtime exceeded the 64 MiB memory governor\");",
+		"    }",
+		"    return textRuntime.exports;",
+		"  };",
+		"  const allocate = (exports, bytes) => {",
+		"    return exports.__tetra_surface_v2_text_alloc(Math.max(1, bytes | 0)) >>> 0;",
+		"  };",
+		"  let allocationSnapshotCopy = 0;",
+		"  return {",
+		"    __tetra_surface_v2_abi_version() {",
+		"      return 2;",
+		"    },",
+		"    __tetra_surface_v2_text_capabilities() {",
+		"      return requireTextRuntime().__tetra_surface_v2_text_capabilities() | 0;",
+		"    },",
+		"    __tetra_surface_v2_register_font_pack(packID, outHandlePtr) {",
+		"      const app = instanceRef.instance;",
+		"      const outHandle = app && checkedSurfaceV2Bytes(app, outHandlePtr, 4, 4);",
+		"      if (!outHandle) return 1;",
+		"      const runtime = requireTextRuntime();",
+		"      if (typeof runtime.__tetra_surface_v2_register_font_pack !== \"function\") return 8;",
+		"      let handleCopy = 0;",
+		"      try {",
+		"        handleCopy = allocate(runtime, 4);",
+		"        if (!handleCopy) return 7;",
+		"        new DataView(runtime.memory.buffer).setInt32(handleCopy, 0, true);",
+		"        const status = runtime.__tetra_surface_v2_register_font_pack(packID | 0, handleCopy) | 0;",
+		"        if (status === 0) outHandle.set(new Uint8Array(runtime.memory.buffer, handleCopy, 4), 0);",
+		"        return status;",
+		"      } finally {",
+		"        if (handleCopy) runtime.__tetra_surface_v2_text_free(handleCopy);",
+		"      }",
+		"    },",
+		"    __tetra_surface_v2_register_font(fontPtr, fontLen, faceIndex, flags, outHandlePtr) {",
+		"      const app = instanceRef.instance;",
+		"      const font = app && checkedSurfaceV2Bytes(app, fontPtr, fontLen, TETRA_TEXT_FONT_MAX_BYTES);",
+		"      const outHandle = app && checkedSurfaceV2Bytes(app, outHandlePtr, 4, 4);",
+		"      if (!font || !outHandle || !surfaceV2BridgeRequestFits(TETRA_TEXT_BRIDGE_MAX_BYTES, font.length, 4)) return 1;",
+		"      const runtime = requireTextRuntime();",
+		"      let fontCopy = 0;",
+		"      let handleCopy = 0;",
+		"      try {",
+		"        fontCopy = allocate(runtime, font.length);",
+		"        handleCopy = allocate(runtime, 4);",
+		"        if (!fontCopy || !handleCopy) return 7;",
+		"        new Uint8Array(runtime.memory.buffer, fontCopy, font.length).set(font);",
+		"        new DataView(runtime.memory.buffer).setInt32(handleCopy, 0, true);",
+		"        const status = runtime.__tetra_surface_v2_register_font(fontCopy, font.length, faceIndex | 0, flags | 0, handleCopy) | 0;",
+		"        if (status === 0) outHandle.set(new Uint8Array(runtime.memory.buffer, handleCopy, 4), 0);",
+		"        return status;",
+		"      } finally {",
+		"        if (handleCopy) runtime.__tetra_surface_v2_text_free(handleCopy);",
+		"        if (fontCopy) runtime.__tetra_surface_v2_text_free(fontCopy);",
+		"      }",
+		"    },",
+		"    __tetra_surface_v2_release_font(handle) {",
+		"      return requireTextRuntime().__tetra_surface_v2_release_font(handle | 0) | 0;",
+		"    },",
+		"    __tetra_surface_v2_allocation_snapshot(outPtr, outWordCap) {",
+		"      const outputWords = outWordCap | 0;",
+		"      if (outputWords < 4) return 4;",
+		"      const app = instanceRef.instance;",
+		"      const output = app && checkedSurfaceV2Bytes(app, outPtr, 16, 16);",
+		"      if (!output) return 1;",
+		"      const runtime = requireTextRuntime();",
+		"      if (!allocationSnapshotCopy) allocationSnapshotCopy = allocate(runtime, 16);",
+		"      if (!allocationSnapshotCopy) return 7;",
+		"      const status = runtime.__tetra_surface_v2_allocation_snapshot(allocationSnapshotCopy, 4) | 0;",
+		"      if (status === 0) output.set(new Uint8Array(runtime.memory.buffer, allocationSnapshotCopy, 16), 0);",
+		"      return status;",
+		"    },",
+		"    __tetra_surface_v2_shape_utf8(handle, textPtr, textLen, styleWord, outPtr, outWordCap, requiredPtr, flags) {",
+		"      const app = instanceRef.instance;",
+		"      const outputWords = outWordCap | 0;",
+		"      const outputBytes = outputWords >= 0 && outputWords <= TETRA_TEXT_SHAPE_OUTPUT_MAX_BYTES / 4 ? outputWords * 4 : -1;",
+		"      const text = app && checkedSurfaceV2Bytes(app, textPtr, textLen, TETRA_TEXT_INPUT_MAX_BYTES);",
+		"      const output = app && outputBytes >= 0 && checkedSurfaceV2Bytes(app, outPtr, outputBytes, TETRA_TEXT_SHAPE_OUTPUT_MAX_BYTES);",
+		"      const required = app && checkedSurfaceV2Bytes(app, requiredPtr, 4, 4);",
+		"      if (!text || !output || !required || !surfaceV2BridgeRequestFits(TETRA_TEXT_BRIDGE_MAX_BYTES, text.length, outputBytes, 4)) return 1;",
+		"      const runtime = requireTextRuntime();",
+		"      let textCopy = 0;",
+		"      let outputCopy = 0;",
+		"      let requiredCopy = 0;",
+		"      try {",
+		"        textCopy = allocate(runtime, text.length);",
+		"        outputCopy = allocate(runtime, outputBytes);",
+		"        requiredCopy = allocate(runtime, 4);",
+		"        if (!textCopy || !outputCopy || !requiredCopy) return 7;",
+		"        if (text.length > 0) new Uint8Array(runtime.memory.buffer, textCopy, text.length).set(text);",
+		"        new DataView(runtime.memory.buffer).setInt32(requiredCopy, 0, true);",
+		"        const status = runtime.__tetra_surface_v2_shape_utf8(handle | 0, textCopy, text.length, styleWord | 0, outputCopy, outputWords, requiredCopy, flags | 0) | 0;",
+		"        if (status === 0 || status === 4) {",
+		"          const requiredWords = new DataView(runtime.memory.buffer).getInt32(requiredCopy, true);",
+		"          if (requiredWords < 0 || (status === 0 && requiredWords > outputWords)) return 7;",
+		"          required.set(new Uint8Array(runtime.memory.buffer, requiredCopy, 4), 0);",
+		"          const written = requiredWords * 4;",
+		"          if (status === 0 && written > 0) output.set(new Uint8Array(runtime.memory.buffer, outputCopy, written), 0);",
+		"        }",
+		"        return status;",
+		"      } finally {",
+		"        if (requiredCopy) runtime.__tetra_surface_v2_text_free(requiredCopy);",
+		"        if (outputCopy) runtime.__tetra_surface_v2_text_free(outputCopy);",
+		"        if (textCopy) runtime.__tetra_surface_v2_text_free(textCopy);",
+		"      }",
+		"    },",
+		"    __tetra_surface_v2_raster_glyph(handle, glyphID, size26_6, pixelsPtr, pixelCap, metricsPtr, metricCap, requiredPtr) {",
+		"      const app = instanceRef.instance;",
+		"      const pixelBytes = pixelCap | 0;",
+		"      const pixels = app && checkedSurfaceV2Bytes(app, pixelsPtr, pixelBytes, TETRA_TEXT_RASTER_OUTPUT_MAX_BYTES);",
+		"      const metricWords = metricCap | 0;",
+		"      const metricBytes = metricWords >= 0 && metricWords <= 1024 ? metricWords * 4 : -1;",
+		"      const metrics = app && metricBytes >= 0 && checkedSurfaceV2Bytes(app, metricsPtr, metricBytes, 4096);",
+		"      const required = app && checkedSurfaceV2Bytes(app, requiredPtr, 4, 4);",
+		"      if (!pixels || !metrics || !required || !surfaceV2BridgeRequestFits(TETRA_TEXT_BRIDGE_MAX_BYTES, pixelBytes, metricBytes, 4)) return 1;",
+		"      const runtime = requireTextRuntime();",
+		"      let pixelsCopy = 0;",
+		"      let metricsCopy = 0;",
+		"      let requiredCopy = 0;",
+		"      try {",
+		"        pixelsCopy = allocate(runtime, pixelBytes);",
+		"        metricsCopy = allocate(runtime, metricBytes);",
+		"        requiredCopy = allocate(runtime, 4);",
+		"        if (!pixelsCopy || !metricsCopy || !requiredCopy) return 7;",
+		"        new DataView(runtime.memory.buffer).setInt32(requiredCopy, 0, true);",
+		"        const status = runtime.__tetra_surface_v2_raster_glyph(handle | 0, glyphID | 0, size26_6 | 0, pixelsCopy, pixelBytes, metricsCopy, metricWords, requiredCopy) | 0;",
+		"        if (status === 0 || status === 4) {",
+		"          const requiredBytes = new DataView(runtime.memory.buffer).getInt32(requiredCopy, true);",
+		"          if (requiredBytes < 0 || (status === 0 && requiredBytes > pixelBytes)) return 7;",
+		"          required.set(new Uint8Array(runtime.memory.buffer, requiredCopy, 4), 0);",
+		"          if (metricBytes > 0) metrics.set(new Uint8Array(runtime.memory.buffer, metricsCopy, metricBytes), 0);",
+		"          if (status === 0 && requiredBytes > 0) pixels.set(new Uint8Array(runtime.memory.buffer, pixelsCopy, requiredBytes), 0);",
+		"        }",
+		"        return status;",
+		"      } finally {",
+		"        if (requiredCopy) runtime.__tetra_surface_v2_text_free(requiredCopy);",
+		"        if (metricsCopy) runtime.__tetra_surface_v2_text_free(metricsCopy);",
+		"        if (pixelsCopy) runtime.__tetra_surface_v2_text_free(pixelsCopy);",
+		"      }",
+		"    },",
+		"    __tetra_surface_v2_asset_capabilities() {",
+		"      return requireTextRuntime().__tetra_surface_v2_asset_capabilities() | 0;",
+		"    },",
+		"    __tetra_surface_v2_asset_sha256(bytesPtr, bytesLen, outPtr, outWordCap) {",
+		"      const app = instanceRef.instance;",
+		"      const encoded = app && checkedSurfaceV2Bytes(app, bytesPtr, bytesLen, TETRA_ASSET_INPUT_MAX_BYTES);",
+		"      const outputWords = outWordCap | 0;",
+		"      const output = app && outputWords >= 8 && checkedSurfaceV2Bytes(app, outPtr, 32, 32);",
+		"      if (!encoded || !output || !surfaceV2BridgeRequestFits(TETRA_ASSET_BRIDGE_MAX_BYTES, encoded.length, 32)) return 1;",
+		"      const runtime = requireTextRuntime();",
+		"      let encodedCopy = 0;",
+		"      let outputCopy = 0;",
+		"      try {",
+		"        encodedCopy = allocate(runtime, encoded.length);",
+		"        outputCopy = allocate(runtime, 32);",
+		"        if (!encodedCopy || !outputCopy) return 6;",
+		"        if (encoded.length > 0) new Uint8Array(runtime.memory.buffer, encodedCopy, encoded.length).set(encoded);",
+		"        const status = runtime.__tetra_surface_v2_asset_sha256(encodedCopy, encoded.length, outputCopy, outputWords) | 0;",
+		"        if (status === 0) output.set(new Uint8Array(runtime.memory.buffer, outputCopy, 32), 0);",
+		"        return status;",
+		"      } finally {",
+		"        if (outputCopy) runtime.__tetra_surface_v2_text_free(outputCopy);",
+		"        if (encodedCopy) runtime.__tetra_surface_v2_text_free(encodedCopy);",
+		"      }",
+		"    },",
+		"    __tetra_surface_v2_asset_probe(bytesPtr, bytesLen, format, maxInput, maxWidth, maxHeight, maxDecoded, maxMillis, infoPtr, infoWordCap) {",
+		"      const app = instanceRef.instance;",
+		"      const encoded = app && checkedSurfaceV2Bytes(app, bytesPtr, bytesLen, TETRA_ASSET_INPUT_MAX_BYTES);",
+		"      const infoWords = infoWordCap | 0;",
+		"      const info = app && checkedSurfaceV2Bytes(app, infoPtr, 24, 24);",
+		"      if (!encoded || !info || !surfaceV2BridgeRequestFits(TETRA_ASSET_BRIDGE_MAX_BYTES, encoded.length, 24)) return 1;",
+		"      const runtime = requireTextRuntime();",
+		"      let encodedCopy = 0;",
+		"      let infoCopy = 0;",
+		"      try {",
+		"        encodedCopy = allocate(runtime, encoded.length);",
+		"        infoCopy = allocate(runtime, 24);",
+		"        if (!encodedCopy || !infoCopy) return 6;",
+		"        if (encoded.length > 0) new Uint8Array(runtime.memory.buffer, encodedCopy, encoded.length).set(encoded);",
+		"        const status = runtime.__tetra_surface_v2_asset_probe(encodedCopy, encoded.length, format | 0, maxInput | 0, maxWidth | 0, maxHeight | 0, maxDecoded | 0, maxMillis | 0, infoCopy, infoWords) | 0;",
+		"        if (status === 0) info.set(new Uint8Array(runtime.memory.buffer, infoCopy, 24), 0);",
+		"        return status;",
+		"      } finally {",
+		"        if (infoCopy) runtime.__tetra_surface_v2_text_free(infoCopy);",
+		"        if (encodedCopy) runtime.__tetra_surface_v2_text_free(encodedCopy);",
+		"      }",
+		"    },",
+		"    __tetra_surface_v2_asset_decode(bytesPtr, bytesLen, format, maxInput, maxWidth, maxHeight, maxDecoded, maxMillis, pixelsPtr, pixelCap, infoPtr, infoWordCap, requiredPtr, requiredWordCap) {",
+		"      const app = instanceRef.instance;",
+		"      const encoded = app && checkedSurfaceV2Bytes(app, bytesPtr, bytesLen, TETRA_ASSET_INPUT_MAX_BYTES);",
+		"      const pixelBytes = pixelCap | 0;",
+		"      const pixels = app && checkedSurfaceV2Bytes(app, pixelsPtr, pixelBytes, TETRA_ASSET_OUTPUT_MAX_BYTES);",
+		"      const infoWords = infoWordCap | 0;",
+		"      const info = app && checkedSurfaceV2Bytes(app, infoPtr, 24, 24);",
+		"      const requiredWords = requiredWordCap | 0;",
+		"      const required = app && checkedSurfaceV2Bytes(app, requiredPtr, 4, 4);",
+		"      if (!encoded || !pixels || !info || !required || !surfaceV2BridgeRequestFits(TETRA_ASSET_BRIDGE_MAX_BYTES, encoded.length, pixelBytes, 24, 4)) return 1;",
+		"      const runtime = requireTextRuntime();",
+		"      let encodedCopy = 0;",
+		"      let pixelsCopy = 0;",
+		"      let infoCopy = 0;",
+		"      let requiredCopy = 0;",
+		"      try {",
+		"        encodedCopy = allocate(runtime, encoded.length);",
+		"        pixelsCopy = allocate(runtime, pixelBytes);",
+		"        infoCopy = allocate(runtime, 24);",
+		"        requiredCopy = allocate(runtime, 4);",
+		"        if (!encodedCopy || !pixelsCopy || !infoCopy || !requiredCopy) return 6;",
+		"        if (encoded.length > 0) new Uint8Array(runtime.memory.buffer, encodedCopy, encoded.length).set(encoded);",
+		"        new DataView(runtime.memory.buffer).setInt32(requiredCopy, 0, true);",
+		"        const status = runtime.__tetra_surface_v2_asset_decode(encodedCopy, encoded.length, format | 0, maxInput | 0, maxWidth | 0, maxHeight | 0, maxDecoded | 0, maxMillis | 0, pixelsCopy, pixelBytes, infoCopy, infoWords, requiredCopy, requiredWords) | 0;",
+		"        if (status === 0 || status === 4) {",
+		"          const requiredBytes = new DataView(runtime.memory.buffer).getInt32(requiredCopy, true);",
+		"          if (requiredBytes < 0 || requiredBytes > TETRA_ASSET_OUTPUT_MAX_BYTES || (status === 0 && requiredBytes > pixelBytes)) return 6;",
+		"          info.set(new Uint8Array(runtime.memory.buffer, infoCopy, 24), 0);",
+		"          required.set(new Uint8Array(runtime.memory.buffer, requiredCopy, 4), 0);",
+		"          if (status === 0 && requiredBytes > 0) pixels.set(new Uint8Array(runtime.memory.buffer, pixelsCopy, requiredBytes), 0);",
+		"        }",
+		"        return status;",
+		"      } finally {",
+		"        if (requiredCopy) runtime.__tetra_surface_v2_text_free(requiredCopy);",
+		"        if (infoCopy) runtime.__tetra_surface_v2_text_free(infoCopy);",
+		"        if (pixelsCopy) runtime.__tetra_surface_v2_text_free(pixelsCopy);",
+		"        if (encodedCopy) runtime.__tetra_surface_v2_text_free(encodedCopy);",
+		"      }",
+		"    },",
+		"    // WebGPU presentation is owned by Surface Host v2. Vulkan is never",
+		"    // advertised or emulated in the app runtime; these target stubs keep",
+		"    // one portable presenter source fail-closed without touching outputs.",
+		"    __tetra_surface_v2_vulkan_abi_version() { return 0; },",
+		"    __tetra_surface_v2_vulkan_probe() { return 8; },",
+		"    __tetra_surface_v2_vulkan_device_create() { return 8; },",
+		"    __tetra_surface_v2_vulkan_device_destroy() { return 8; },",
+		"    __tetra_surface_v2_vulkan_submit_empty() { return 8; },",
+		"    __tetra_surface_v2_vulkan_shader_probe() { return 8; },",
+		"    __tetra_surface_v2_vulkan_compute_probe() { return 8; },",
+		"    __tetra_surface_v2_vulkan_fill_bgra() { return 8; },",
+		"    __tetra_surface_v2_vulkan_fill_bgra_batch() { return 8; },",
+		"    __tetra_surface_v2_vulkan_stats() { return 8; },",
+		"  };",
+		"}",
+		"",
+		"function createImports(instanceRef, textRuntime, surfaceHost, surfaceHostV2) {",
 		"  return {",
 		"    \"" + webImportModule + "\": {",
 		"      console_log(ptr, len) {",
@@ -546,29 +1082,233 @@ func LoaderModule(wasmFileName string) []byte {
 		"        throw new Error(\"tetra panic(\" + (code | 0) + \"): \" + message);",
 		"      },",
 		"    },",
-		"    tetra_surface_host_v1: createSurfaceHost(instanceRef),",
+		"    tetra_surface_host_v1: surfaceHost || createSurfaceHost(instanceRef),",
+		"    tetra_surface_host_v2: resolveSurfaceHostV2(instanceRef, surfaceHostV2),",
+		"    tetra_surface_runtime_v2: createSurfaceRuntimeV2(instanceRef, textRuntime),",
 		"  };",
 		"}",
 		"",
-		"export async function instantiateTetra(moduleURL = TETRA_WASM_URL) {",
-		"  const response = await fetch(moduleURL);",
-		"  if (!response.ok) {",
-		"    throw new Error(\"" + webImportModule + ": fetch failed: \" + response.status);",
+		"export async function instantiateTetra(moduleURL = TETRA_WASM_URL, textRuntimeURL = null, surfaceHost = null, surfaceHostV2 = null, verifiedModuleBytes = null) {",
+		"  const appURL = moduleURL instanceof URL ? moduleURL : new URL(moduleURL, import.meta.url);",
+		"  let bytes = verifiedModuleBytes;",
+		"  if (!(bytes instanceof ArrayBuffer)) {",
+		"    const response = await fetch(appURL);",
+		"    if (!response.ok) throw new Error(\"" + webImportModule + ": fetch failed: \" + response.status);",
+		"    bytes = await response.arrayBuffer();",
 		"  }",
-		"  const bytes = await response.arrayBuffer();",
+		"  const module = await WebAssembly.compile(bytes);",
+		"  if (surfaceHostV2ImportUsed(module) && !surfaceHostV2) {",
+		"    throw new Error(\"tetra Surface: a real surface Host ABI v2 bridge is required\");",
+		"  }",
+		"  let textRuntime = null;",
+		"  if (surfaceV2TextImportUsed(module)) {",
+		"    const resolvedTextRuntimeURL = textRuntimeURL || (appURL.href === TETRA_WASM_URL.href ? TETRA_TEXT_RUNTIME_URL : new URL(\"" + textRuntimeFileName + "\", appURL));",
+		"    textRuntime = await loadSurfaceV2TextRuntime(resolvedTextRuntimeURL);",
+		"  }",
 		"  const instanceRef = { instance: null };",
-		"  const result = await WebAssembly.instantiate(bytes, createImports(instanceRef));",
-		"  instanceRef.instance = result.instance;",
-		"  return result;",
+		"  const instance = await WebAssembly.instantiate(module, createImports(instanceRef, textRuntime, surfaceHost, surfaceHostV2));",
+		"  instanceRef.instance = instance;",
+		"  return { module, instance };",
 		"}",
 		"",
-		"export async function runTetra(moduleURL = TETRA_WASM_URL) {",
-		"  const { instance } = await instantiateTetra(moduleURL);",
+		"function createDefaultSurfaceHostV2Options(options) {",
+		"  const documentRef = globalThis.document;",
+		"  const root = options && options.surfaceRoot || (documentRef && documentRef.body);",
+		"  if (!documentRef || typeof documentRef.createElement !== \"function\" || !root || typeof root.appendChild !== \"function\") return null;",
+		"  return {",
+		"    lifecycleTarget: options && options.lifecycleTarget || globalThis,",
+		"    clipboard: options && options.clipboard || null,",
+		"    storage: options && options.storage || null,",
+		"    settingsSink: options && options.settingsSink || null,",
+		"    frameTimingSink: options && options.frameTimingSink || null,",
+		"    frameMetricsSink: options && options.frameMetricsSink || null,",
+		"    profileSink: options && options.profileSink || null,",
+		"    diagnosticSink: options && options.diagnosticSink || null,",
+		"    gpuStateSink: options && options.gpuStateSink || null,",
+		"    enableWebGPU: !(options && options.enableWebGPU === false),",
+		"    synchronousPresent: Boolean(options && options.synchronousPresent),",
+		"    onPresent: options && options.onPresent || null,",
+		"    removeCanvasOnDestroy: true,",
+		"    createCanvas(spec, handle) {",
+		"      const canvas = documentRef.createElement(\"canvas\");",
+		"      canvas.setAttribute(\"data-tetra-surface-window\", String(handle | 0));",
+		"      canvas.tabIndex = 0;",
+		"      if (canvas.style) {",
+		"        canvas.style.width = options && options.fitSurfaceRoot === false ? spec.width26_6 / 64 + \"px\" : \"100%\";",
+		"        canvas.style.height = options && options.fitSurfaceRoot === false ? spec.height26_6 / 64 + \"px\" : \"100%\";",
+		"        canvas.style.display = \"block\";",
+		"      }",
+		"      root.appendChild(canvas);",
+		"      return canvas;",
+		"    },",
+		"    onApplicationStep(status) {",
+		"      if (options && typeof options.onApplicationStep === \"function\") options.onApplicationStep(status | 0);",
+		"    },",
+		"    accessibilitySink(handle, generation, payload) {",
+		"      if (options && typeof options.accessibilitySink === \"function\") options.accessibilitySink(handle | 0, generation | 0, payload);",
+		"    },",
+		"  };",
+		"}",
+		"",
+		"export async function runTetra(moduleURL = TETRA_WASM_URL, options = null) {",
+		"  const surfaceHostV2 = createDefaultSurfaceHostV2Options(options);",
+		"  const textRuntimeURL = options && options.textRuntimeURL || null;",
+		"  const { instance } = await instantiateTetra(moduleURL, textRuntimeURL, null, surfaceHostV2);",
 		"  const tetraMain = instance.exports.tetra_main;",
 		"  if (typeof tetraMain !== \"function\") {",
 		"    throw new Error(\"" + webImportModule + ": missing tetra_main export\");",
 		"  }",
 		"  return tetraMain() | 0;",
+		"}",
+		"",
+		"function createSurfaceDevLifecycleTarget() {",
+		"  const listeners = new Map();",
+		"  return {",
+		"    addEventListener(name, listener) { listeners.set(name, listener); },",
+		"    removeEventListener(name, listener) { if (listeners.get(name) === listener) listeners.delete(name); },",
+		"    close() { const pagehide = listeners.get(\"pagehide\"); if (typeof pagehide === \"function\") pagehide({ timeStamp: 0 }); },",
+		"  };",
+		"}",
+		"",
+		"function validateSurfaceDevManifest(manifest) {",
+		"  if (!manifest || manifest.schema !== \"tetra.wasm-web-generation.v1\" ||",
+		"      typeof manifest.generation_sha256 !== \"string\" || !/^[0-9a-f]{64}$/.test(manifest.generation_sha256) ||",
+		"      !manifest.app || typeof manifest.app.file !== \"string\" || !manifest.app.file ||",
+		"      typeof manifest.app.sha256 !== \"string\" || !/^[0-9a-f]{64}$/.test(manifest.app.sha256) ||",
+		"      !Number.isInteger(manifest.app.bytes) || manifest.app.bytes <= 0 ||",
+		"      !Number.isInteger(manifest.surface_state_slots) || manifest.surface_state_slots <= 0 ||",
+		"      typeof manifest.surface_state_schema_sha256 !== \"string\" || !/^[0-9a-f]{64}$/.test(manifest.surface_state_schema_sha256))",
+		"    throw new Error(\"tetra Surface dev: invalid generation manifest\");",
+		"  return manifest;",
+		"}",
+		"",
+		"async function verifiedSurfaceDevAppBytes(moduleURL, manifest) {",
+		"  const response = await fetch(moduleURL, { cache: \"no-store\" });",
+		"  if (!response.ok) throw new Error(\"tetra Surface dev: app fetch failed: \" + response.status);",
+		"  const bytes = await response.arrayBuffer();",
+		"  if (bytes.byteLength !== manifest.app.bytes) throw new Error(\"tetra Surface dev: app byte length mismatch\");",
+		"  const digest = await sha256Hex(bytes);",
+		"  if (digest !== manifest.app.sha256) throw new Error(\"tetra Surface dev: app SHA-256 mismatch\");",
+		"  return bytes;",
+		"}",
+		"",
+		"function surfaceDevNowMS() {",
+		"  return globalThis.performance && typeof globalThis.performance.now === \"function\" ? globalThis.performance.now() : Date.now();",
+		"}",
+		"",
+		"async function instantiateSurfaceDevGeneration(moduleURL, manifest, options, root, lifecycleTarget, requireFirstPresent) {",
+		"  const startedMS = surfaceDevNowMS();",
+		"  const generation = validateSurfaceDevManifest(manifest);",
+		"  let firstPresentResolved = false;",
+		"  let resolveFirstPresent = null;",
+		"  let firstPresentTimer = 0;",
+		"  const firstPresent = new Promise((resolve) => { resolveFirstPresent = resolve; });",
+		"  const previousOnPresent = options && options.onPresent;",
+		"  const generationOptions = { ...(options || {}), surfaceRoot: root, lifecycleTarget, synchronousPresent: requireFirstPresent,",
+		"    onPresent(handle) {",
+		"      if (typeof previousOnPresent === \"function\") previousOnPresent(handle | 0);",
+		"      if (!firstPresentResolved) { firstPresentResolved = true; resolveFirstPresent(); }",
+		"    },",
+		"  };",
+		"  const surfaceHostV2 = createDefaultSurfaceHostV2Options(generationOptions);",
+		"  const textRuntimeURL = generationOptions.textRuntimeURL || null;",
+		"  const verifiedBytes = await verifiedSurfaceDevAppBytes(moduleURL, generation);",
+		"  const { instance } = await instantiateTetra(moduleURL, textRuntimeURL, null, surfaceHostV2, verifiedBytes);",
+		"  const instantiatedMS = surfaceDevNowMS();",
+		"  const tetraMain = instance.exports.tetra_main;",
+		"  if (typeof tetraMain !== \"function\") throw new Error(\"tetra Surface dev: candidate missing tetra_main\");",
+		"  const status = tetraMain() | 0;",
+		"  if (status !== 0) throw new Error(\"tetra Surface dev: candidate startup failed: \" + status);",
+		"  if (requireFirstPresent) {",
+		"    const configuredTimeout = Number(options && options.firstPresentTimeoutMS || 2000);",
+		"    const timeoutMS = Number.isFinite(configuredTimeout) ? Math.max(50, Math.min(10000, configuredTimeout)) : 2000;",
+		"    try {",
+		"      await Promise.race([firstPresent, new Promise((_, reject) => {",
+		"        firstPresentTimer = globalThis.setTimeout(() => reject(new Error(\"tetra Surface dev: candidate first present timed out\")), timeoutMS);",
+		"      })]);",
+		"    } finally { if (firstPresentTimer) globalThis.clearTimeout(firstPresentTimer); }",
+		"  }",
+		"  const presentedMS = surfaceDevNowMS();",
+		"  return { instance, manifest: generation, lifecycleTarget, timings: {",
+		"    instantiateMS: instantiatedMS - startedMS,",
+		"    startupAndFirstFrameMS: presentedMS - instantiatedMS,",
+		"  } };",
+		"}",
+		"",
+		"export async function createTetraDevSession(moduleURL, manifest, options = null) {",
+		"  const documentRef = globalThis.document;",
+		"  const root = options && options.surfaceRoot || (documentRef && documentRef.body);",
+		"  if (!documentRef || typeof documentRef.createElement !== \"function\" || !root ||",
+		"      typeof root.appendChild !== \"function\" || typeof root.replaceChildren !== \"function\")",
+		"    throw new Error(\"tetra Surface dev: transactional presentation root is required\");",
+		"  let activeLifecycle = createSurfaceDevLifecycleTarget();",
+		"  let active = await instantiateSurfaceDevGeneration(moduleURL, manifest, options, root, activeLifecycle, false);",
+		"  return {",
+		"    get instance() { return active.instance; },",
+		"    get manifest() { return active.manifest; },",
+		"    async reload(candidateURL, candidateManifest, candidateOptions = null) {",
+		"      const next = validateSurfaceDevManifest(candidateManifest);",
+		"      if (next.surface_state_slots !== active.manifest.surface_state_slots ||",
+		"          next.surface_state_schema_sha256 !== active.manifest.surface_state_schema_sha256)",
+		"        throw new Error(\"tetra Surface dev: surface state schema mismatch\");",
+		"      const candidateRoot = documentRef.createElement(\"div\");",
+		"      const candidateLifecycle = createSurfaceDevLifecycleTarget();",
+		"      try {",
+		"        const merged = { ...(options || {}), ...(candidateOptions || {}) };",
+		"        const candidate = await instantiateSurfaceDevGeneration(candidateURL, next, merged, candidateRoot, candidateLifecycle, true);",
+		"        const candidateChildren = Array.from(candidateRoot.children || []);",
+		"        if (candidateChildren.length === 0) throw new Error(\"tetra Surface dev: candidate produced no presentation resources\");",
+		"        root.replaceChildren(...candidateChildren);",
+		"        activeLifecycle.close();",
+		"        activeLifecycle = candidateLifecycle;",
+		"        active = candidate;",
+		"        return { status: \"committed\", generation: next.generation_sha256, firstFramePresented: true, timings: candidate.timings };",
+		"      } catch (error) {",
+		"        candidateLifecycle.close();",
+		"        throw error;",
+		"      }",
+		"    },",
+		"    close() { activeLifecycle.close(); },",
+		"  };",
+		"}",
+		"",
+		"function surfaceDevArtifactURL(manifestURL, file, generation) {",
+		"  const url = new URL(file, manifestURL);",
+		"  url.searchParams.set(\"generation\", generation);",
+		"  return url;",
+		"}",
+		"",
+		"export async function watchTetraDevGenerations(manifestURL, options = null) {",
+		"  const resolvedManifestURL = manifestURL instanceof URL ? manifestURL : new URL(manifestURL, import.meta.url);",
+		"  const readManifest = async () => {",
+		"    const response = await fetch(resolvedManifestURL, { cache: \"no-store\" });",
+		"    if (!response.ok) throw new Error(\"tetra Surface dev: manifest fetch failed: \" + response.status);",
+		"    return validateSurfaceDevManifest(await response.json());",
+		"  };",
+		"  const generationOptions = (manifest) => ({ ...(options || {}),",
+		"    textRuntimeURL: manifest.text_runtime ? surfaceDevArtifactURL(resolvedManifestURL, manifest.text_runtime.file, manifest.generation_sha256) : null,",
+		"  });",
+		"  let activeManifest = await readManifest();",
+		"  const initialURL = surfaceDevArtifactURL(resolvedManifestURL, activeManifest.app.file, activeManifest.generation_sha256);",
+		"  const session = await createTetraDevSession(initialURL, activeManifest, generationOptions(activeManifest));",
+		"  const interval = Math.max(50, Math.min(5000, Number(options && options.pollIntervalMS || 100)));",
+		"  let closed = false, timer = 0;",
+		"  const schedule = () => { if (!closed) timer = globalThis.setTimeout(poll, interval); };",
+		"  const poll = async () => {",
+		"    try {",
+		"      const next = await readManifest();",
+		"      if (next.generation_sha256 !== activeManifest.generation_sha256) {",
+		"        const candidateURL = surfaceDevArtifactURL(resolvedManifestURL, next.app.file, next.generation_sha256);",
+		"        const result = await session.reload(candidateURL, next, generationOptions(next));",
+		"        activeManifest = next;",
+		"        if (options && typeof options.onReload === \"function\") options.onReload(result);",
+		"      }",
+		"    } catch (error) {",
+		"      if (options && typeof options.onError === \"function\") options.onError(error);",
+		"    } finally { schedule(); }",
+		"  };",
+		"  schedule();",
+		"  return { session, close() { if (closed) return; closed = true; if (timer) globalThis.clearTimeout(timer); session.close(); } };",
 		"}",
 	}, "\n")
 	return []byte(src + "\n")
@@ -590,12 +1330,13 @@ type wasmFuncType struct {
 }
 
 type dataBuilder struct {
-	bytes []byte
-	seen  map[string]uint32
+	bytes         []byte
+	seen          map[string]uint32
+	reserveGrowth bool
 }
 
-func newDataBuilder() *dataBuilder {
-	return &dataBuilder{seen: make(map[string]uint32)}
+func newDataBuilder(reserveGrowth bool) *dataBuilder {
+	return &dataBuilder{seen: make(map[string]uint32), reserveGrowth: reserveGrowth}
 }
 
 func (d *dataBuilder) addString(raw []byte) uint32 {
@@ -605,8 +1346,19 @@ func (d *dataBuilder) addString(raw []byte) uint32 {
 	}
 	off := uint32(len(d.bytes))
 	d.bytes = append(d.bytes, raw...)
+	if d.reserveGrowth {
+		for len(d.bytes) < int(off)+dataStringSlotCapacity(len(raw)) {
+			d.bytes = append(d.bytes, 0)
+		}
+	}
 	d.seen[key] = off
 	return off
+}
+
+func dataStringSlotCapacity(length int) int {
+	const growthSlack = 8
+	const alignment = 8
+	return (length + growthSlack + alignment - 1) &^ (alignment - 1)
 }
 
 func (d *dataBuilder) maxUsed() uint32 {
@@ -616,9 +1368,7 @@ func (d *dataBuilder) maxUsed() uint32 {
 func alignedWASMHeapBase(maxUsed uint32) (uint32, error) {
 	const mask = wasmHeapAlign - 1
 	if maxUsed > ^uint32(0)-mask {
-		return 0, fmt.Errorf(
-			"wasm backend: static data exceeds addressable heap layout",
-		)
+		return 0, fmt.Errorf("wasm backend: static data exceeds addressable heap layout")
 	}
 	return (maxUsed + mask) &^ mask, nil
 }
@@ -640,11 +1390,15 @@ func emitHeapBumpAndGrow(
 ) {
 	body.WriteByte(0x23) // global.get heap
 	writeULEB(body, heapGlobalIndex)
+	writeI32Const(body, int32(wasmHeapAlign-1))
+	body.WriteByte(0x6a) // i32.add
+	writeI32Const(body, -int32(wasmHeapAlign))
+	body.WriteByte(0x71) // i32.and
 	body.WriteByte(0x21) // local.set tempPtr
 	writeULEB(body, uint32(tempPtr))
 
-	body.WriteByte(0x23) // global.get heap
-	writeULEB(body, heapGlobalIndex)
+	body.WriteByte(0x20) // local.get aligned pointer
+	writeULEB(body, uint32(tempPtr))
 	body.WriteByte(0x20) // local.get tempByteLen
 	writeULEB(body, uint32(tempByteLen))
 	body.WriteByte(0x6a) // i32.add
@@ -686,12 +1440,11 @@ func compileFunction(
 	funcIndexByName map[string]uint32,
 	consoleLogImport int,
 	heapGlobalIndex uint32,
+	devConstants bool,
+	devPatches *[]devCodePatch,
 ) ([]byte, error) {
 	if fn.LocalSlots < fn.ParamSlots {
-		return nil, fmt.Errorf(
-			"wasm backend: function '%s' has invalid local slots",
-			fn.Name,
-		)
+		return nil, fmt.Errorf("wasm backend: function '%s' has invalid local slots", fn.Name)
 	}
 
 	localDeclCount := fn.LocalSlots - fn.ParamSlots
@@ -714,8 +1467,7 @@ func compileFunction(
 
 	hasControlFlow := false
 	for _, instr := range fn.Instrs {
-		if instr.Kind == ir.IRLabel || instr.Kind == ir.IRJmp ||
-			instr.Kind == ir.IRJmpIfZero {
+		if instr.Kind == ir.IRLabel || instr.Kind == ir.IRJmp || instr.Kind == ir.IRJmpIfZero {
 			hasControlFlow = true
 			break
 		}
@@ -735,6 +1487,8 @@ func compileFunction(
 			tempByteLen,
 			pcLocal,
 			&body,
+			devConstants,
+			devPatches,
 		)
 	}
 
@@ -742,11 +1496,7 @@ func compileFunction(
 	terminated := false
 	pop := func(n int, opname string) error {
 		if stackDepth < n {
-			return fmt.Errorf(
-				"wasm backend: stack underflow in '%s' (%s)",
-				fn.Name,
-				opname,
-			)
+			return fmt.Errorf("wasm backend: stack underflow in '%s' (%s)", fn.Name, opname)
 		}
 		stackDepth -= n
 		return nil
@@ -761,7 +1511,7 @@ func compileFunction(
 			writeI32Const(&body, int32(len(instr.Str)))
 			push(2)
 		case ir.IRConstI32:
-			writeI32Const(&body, instr.Imm)
+			writeDevI32Const(&body, instr.Imm, devConstants, devPatches)
 			push(1)
 		case ir.IRLoadLocal:
 			body.WriteByte(0x20) // local.get
@@ -774,11 +1524,7 @@ func compileFunction(
 			body.WriteByte(0x21) // local.set
 			writeULEB(&body, uint32(instr.Local))
 		case ir.IRLoadGlobal:
-			globalIndex, err := wasmDataGlobalIndex(
-				fn.Name,
-				heapGlobalIndex,
-				instr.Local,
-			)
+			globalIndex, err := wasmDataGlobalIndex(fn.Name, heapGlobalIndex, instr.Local)
 			if err != nil {
 				return nil, err
 			}
@@ -789,11 +1535,7 @@ func compileFunction(
 			if err := pop(1, "store_global"); err != nil {
 				return nil, err
 			}
-			globalIndex, err := wasmDataGlobalIndex(
-				fn.Name,
-				heapGlobalIndex,
-				instr.Local,
-			)
+			globalIndex, err := wasmDataGlobalIndex(fn.Name, heapGlobalIndex, instr.Local)
 			if err != nil {
 				return nil, err
 			}
@@ -890,6 +1632,9 @@ func compileFunction(
 		case ir.IRSymAddr:
 			writeI32Const(&body, int32(wasmSymbolToken(instr.Name)))
 			push(1)
+		case ir.IRCapMem:
+			writeI32Const(&body, 0)
+			push(1)
 		case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
 			if err := pop(1, "make_slice"); err != nil {
 				return nil, err
@@ -934,6 +1679,25 @@ func compileFunction(
 			body.WriteByte(0x20) // local.get tempLen
 			writeULEB(&body, uint32(tempLen))
 			push(2)
+		case ir.IRMemReadPtrOffset:
+			if err := pop(3, "trusted_pointer_offset_load"); err != nil {
+				return nil, err
+			}
+			body.WriteByte(0x21) // discard cap.mem token
+			writeULEB(&body, uint32(tempByteLen))
+			body.WriteByte(0x21) // local.set byte offset
+			writeULEB(&body, uint32(tempIdx))
+			body.WriteByte(0x21) // local.set base pointer
+			writeULEB(&body, uint32(tempPtr))
+			body.WriteByte(0x20)
+			writeULEB(&body, uint32(tempPtr))
+			body.WriteByte(0x20)
+			writeULEB(&body, uint32(tempIdx))
+			body.WriteByte(0x6a) // i32.add
+			body.WriteByte(0x28) // i32.load (wasm32 pointer)
+			writeULEB(&body, 2)
+			writeULEB(&body, 0)
+			push(1)
 		case ir.IRSliceWindow, ir.IRSlicePrefix, ir.IRSliceSuffix:
 			popSlots := 3
 			if instr.Kind == ir.IRSliceWindow {
@@ -1008,8 +1772,7 @@ func compileFunction(
 			writeULEB(&body, uint32(tempLen))
 			body.WriteByte(0x21)
 			writeULEB(&body, uint32(tempPtr))
-			checked := instr.Kind == ir.IRIndexLoadI32 ||
-				instr.Kind == ir.IRIndexLoadU8 ||
+			checked := instr.Kind == ir.IRIndexLoadI32 || instr.Kind == ir.IRIndexLoadU8 ||
 				instr.Kind == ir.IRIndexLoadU16
 			if checked {
 				body.WriteByte(0x20)

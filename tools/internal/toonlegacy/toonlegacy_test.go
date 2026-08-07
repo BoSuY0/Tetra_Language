@@ -23,8 +23,8 @@ func TestConvertHistoricalListItemFormToCanonicalV33(t *testing.T) {
 	}
 }
 
-func TestAllHistoricalTOONReportsMigrateToStrictV33(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "reports", "toon-expanded-surfaces")
+func TestFrozenHistoricalTOONCorpusMigratesToStrictV33(t *testing.T) {
+	root := "testdata"
 	var paths []string
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -39,7 +39,7 @@ func TestAllHistoricalTOONReportsMigrateToStrictV33(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(paths) == 0 {
-		t.Fatal("no historical TOON reports discovered")
+		t.Fatal("no frozen historical TOON fixtures discovered")
 	}
 	for _, path := range paths {
 		t.Run(filepath.Base(path), func(t *testing.T) {

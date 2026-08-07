@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/accepted-a8-product-binding.v3.schema.json",
+  "title": "AcceptedA8ProductBindingV3",
+  "$comment": "Identity domain tetra.release.accepted-a8-product-binding.v3; outer ID key binding_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "gate_kind",
+    "decision",
+    "architecture",
+    "source_lock",
+    "recipe",
+    "command_registry",
+    "phase_p_matrix",
+    "source_capture_set",
+    "host_pair",
+    "qualification",
+    "capsule",
+    "output_manifest",
+    "toolchain_lock",
+    "five_lane_set",
+    "rust_terminal",
+    "go_terminal",
+    "python_terminal",
+    "source_digest_set",
+    "architecture_review_set",
+    "production_review_set",
+    "architecture_review_subject_id",
+    "production_review_subject_id",
+    "architecture_review_set_id",
+    "production_review_set_id",
+    "author_disjointness",
+    "mutation_receipt_set",
+    "limits",
+    "nonclaims",
+    "binding_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/accepted-a8-product-binding.v3.schema.json"
+    },
+    "gate_kind": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "decision": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "architecture": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "source_lock": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "recipe": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "command_registry": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "phase_p_matrix": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "source_capture_set": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "host_pair": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "qualification": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "capsule": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "output_manifest": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "toolchain_lock": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "five_lane_set": {
+      "type": "array",
+      "items": {
+        "$ref": "toolchain-lane-row.v2.schema.json"
+      },
+      "minItems": 5,
+      "maxItems": 5
+    },
+    "rust_terminal": {
+      "$ref": "native-bootstrap-source-row.v2.schema.json"
+    },
+    "go_terminal": {
+      "$ref": "native-bootstrap-source-row.v2.schema.json"
+    },
+    "python_terminal": {
+      "$ref": "native-bootstrap-source-row.v2.schema.json"
+    },
+    "source_digest_set": {
+      "$ref": "source-digest-set.v1.schema.json"
+    },
+    "architecture_review_set": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "production_review_set": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "architecture_review_subject_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "production_review_subject_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "architecture_review_set_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "production_review_set_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "author_disjointness": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "mutation_receipt_set": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "limits": {
+      "$ref": "limit-profile.v1.schema.json"
+    },
+    "nonclaims": {
+      "$ref": "nonclaim-set.v1.schema.json"
+    },
+    "binding_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

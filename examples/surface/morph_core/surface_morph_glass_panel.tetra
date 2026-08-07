@@ -10,22 +10,9 @@ struct MorphGlassPanelApp:
     block_count: Int
     a11y_projection: Bool
 
-func root_block(rect: surface.Rect) -> block.Block:
-    let _0 = morph.theme_dark()
-    let _1 = block.paint_layer_fill_radius(_0, 0)
-    let _2 = morph.accent()
-    let _3 = block.paint_layer_overlay(_2, 42, 0)
-    let paint: block.PaintSpec = block.paint_stack2(_1, _3)
-    let _4 = block.layout_overlay(rect, 0)
-    let _5 = block.text_none()
-    let _6 = block.image_none()
-    let _7 = block.input_none()
-    let _8 = block.event_none()
-    let _9 = block.state_base()
-    let _10 = block.motion_none()
-    let _11 = block.accessibility_dialog(15)
-    let _12 = block.asset_none()
-    let props: block.BlockProps = block.props(_4, paint, _5, _6, _7, _8, _9, _10, _11, _12)
+func root_block(rect: surface.Rect) -> block.LegacyBlock:
+    let paint: block.PaintSpec = block.paint_stack2(block.paint_layer_fill_radius(morph.theme_dark(), 0), block.paint_layer_overlay(morph.accent(), 42, 0))
+    let props: block.LegacyBlockProps = block.props(block.layout_overlay(rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_dialog(15), block.asset_none())
     return block.make(block.id(1), block.id_none(), props)
 
 func main() -> Int
@@ -43,65 +30,18 @@ uses alloc, mem:
     let panel_recipe: morph.Recipe = morph.recipe_region_panel()
     var tree: block.BlockTree = block.tree_init(8)
     let root: Int = block.tree_add_root(tree, root_block(root_rect), root_rect)
-    let _13 = block.id(1)
-    let _14 = morph.expand_region_panel(2, 1, panel_rect, 15)
-    let panel: Int = block.tree_add_child(tree, _13, _14, panel_rect)
-    let _15 = block.id(2)
-    let _16 = morph.expand_label(3, 2, 4, label_rect, 6)
-    let label: Int = block.tree_add_child(tree, _15, _16, label_rect)
-    let _17 = block.id(2)
-    let _18 = morph.expand_field_text(4, 2, 3, field_rect, 18, 8)
-    let field: Int = block.tree_add_child(tree, _17, _18, field_rect)
-    let _19 = block.id(2)
-    let _20 = morph.expand_control_action(5, 2, dialog_rect, 13, 701, true)
-    let dialog: Int = block.tree_add_child(tree, _19, _20, dialog_rect)
-    let _21 = block.id(2)
-    let _22 = morph.expand_control_action(6, 2, toast_rect, 15, 702, false)
-    let toast: Int = block.tree_add_child(tree, _21, _22, toast_rect)
-    let _23 = block.id(2)
-    let _24 = morph.expand_control_action(7, 2, action_rect, 12, 703, false)
-    let action: Int = block.tree_add_child(tree, _23, _24, action_rect)
+    let panel: Int = block.tree_add_child(tree, block.id(1), morph.expand_region_panel(2, 1, panel_rect, 15), panel_rect)
+    let label: Int = block.tree_add_child(tree, block.id(2), morph.expand_label(3, 2, 4, label_rect, 6), label_rect)
+    let field: Int = block.tree_add_child(tree, block.id(2), morph.expand_field_text(4, 2, 3, field_rect, 18, 8), field_rect)
+    let dialog: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(5, 2, dialog_rect, 13, 701, true), dialog_rect)
+    let toast: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(6, 2, toast_rect, 15, 702, false), toast_rect)
+    let action: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(7, 2, action_rect, 12, 703, false), action_rect)
     let dialog_expansion: morph.RecipeExpansion = morph.recipe_expansion(dialog_recipe, block.id(5))
     let toast_expansion: morph.RecipeExpansion = morph.recipe_expansion(toast_recipe, block.id(6))
     let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(action_recipe, block.id(7))
     let panel_expansion: morph.RecipeExpansion = morph.recipe_expansion(panel_recipe, block.id(2))
-    let app: MorphGlassPanelApp = MorphGlassPanelApp(
-        expanded_recipe_count: 4,
-        block_count: block.tree_len(tree),
-        a11y_projection: morph.accessibility_projection_ok(3, 4, 6),
-    )
+    let app: MorphGlassPanelApp = MorphGlassPanelApp(expanded_recipe_count: 4, block_count: block.tree_len(tree), a11y_projection: morph.accessibility_projection_ok(3, 4, 6))
     let valid: Int = block.tree_validate(tree)
-    var _25 = root == 1
-    if _25:
-        _25 = panel == 2
-    if _25:
-        _25 = label == 3
-    if _25:
-        _25 = field == 4
-    if _25:
-        _25 = dialog == 5
-    if _25:
-        _25 = toast == 6
-    if _25:
-        _25 = action == 7
-    if _25:
-        _25 = valid == block.tree_error_ok()
-    if _25:
-        _25 = app.expanded_recipe_count == 4
-    if _25:
-        _25 = app.block_count == 7
-    if _25:
-        _25 = app.a11y_projection
-    if _25:
-        _25 = morph.capsule_self_check()
-    if _25:
-        _25 = morph.expansion_valid(dialog_expansion)
-    if _25:
-        _25 = morph.expansion_valid(toast_expansion)
-    if _25:
-        _25 = morph.expansion_valid(action_expansion)
-    if _25:
-        _25 = morph.expansion_valid(panel_expansion)
-    if _25:
+    if root == 1 && panel == 2 && label == 3 && field == 4 && dialog == 5 && toast == 6 && action == 7 && valid == block.tree_error_ok() && app.expanded_recipe_count == 4 && app.block_count == 7 && app.a11y_projection && morph.capsule_self_check() && morph.expansion_valid(dialog_expansion) && morph.expansion_valid(toast_expansion) && morph.expansion_valid(action_expansion) && morph.expansion_valid(panel_expansion):
         return 0
     return 1

@@ -26,35 +26,35 @@ func body_text() -> surface.Color:
 func icon_soft() -> surface.Color:
     return surface.Color(r: 236, g: 238, b: 241, a: 255)
 
-func page_props(r: surface.Rect, paint: block.PaintSpec) -> block.BlockProps:
+func page_props(r: surface.Rect, paint: block.PaintSpec) -> block.LegacyBlockProps:
     let layout: block.LayoutSpec = block.layout_overlay(r, 0)
     let access: block.AccessibilitySpec = block.accessibility_region(25)
-    var props: block.BlockProps = block.props_default(r)
+    var props: block.LegacyBlockProps = block.props_default(r)
     props.layout_mode = layout.mode
     props.paint_layers = paint.layer_count
     props.accessibility_role = access.role
     return props
 
-func panel_props(r: surface.Rect, paint: block.PaintSpec, l: Int) -> block.BlockProps:
+func panel_props(r: surface.Rect, paint: block.PaintSpec, l: Int) -> block.LegacyBlockProps:
     let layout: block.LayoutSpec = block.layout_column(r, 0)
     let access: block.AccessibilitySpec = block.accessibility_region(l)
-    var props: block.BlockProps = block.props_default(r)
+    var props: block.LegacyBlockProps = block.props_default(r)
     props.layout_mode = layout.mode
     props.paint_layers = paint.layer_count
     props.motion_ms = 120
     props.accessibility_role = access.role
     return props
 
-func divider_props(r: surface.Rect, paint: block.PaintSpec) -> block.BlockProps:
+func divider_props(r: surface.Rect, paint: block.PaintSpec) -> block.LegacyBlockProps:
     let access: block.AccessibilitySpec = block.accessibility_region(1)
-    var props: block.BlockProps = block.props_default(r)
+    var props: block.LegacyBlockProps = block.props_default(r)
     props.paint_layers = paint.layer_count
     props.accessibility_role = access.role
     return props
 
-func text_props(r: surface.Rect, text: block.TextSpec, l: Int) -> block.BlockProps:
+func text_props(r: surface.Rect, text: block.TextSpec, l: Int) -> block.LegacyBlockProps:
     let access: block.AccessibilitySpec = block.accessibility_text(l)
-    var props: block.BlockProps = block.props_default(r)
+    var props: block.LegacyBlockProps = block.props_default(r)
     props.text_len = text.text_len
     props.accessibility_role = access.role
     return props
@@ -71,36 +71,36 @@ func guest_app(tree: borrow block.BlockTree) -> App:
     let a11y: Bool = morph.accessibility_projection_ok(4, 6, 21)
     return App(pc: 2, ec: 2, bc: block.tree_len(tree), a: a11y)
 
-func page_block(rect: surface.Rect) -> block.Block:
+func page_block(rect: surface.Rect) -> block.LegacyBlock:
     let paint: block.PaintSpec = block.paint_from_layer(block.paint_layer_fill(page_bg()))
-    let props: block.BlockProps = page_props(rect, paint)
+    let props: block.LegacyBlockProps = page_props(rect, paint)
     return block.make(block.id(1), block.id_none(), props)
 
-func panel_block(i: Int, p: Int, rect: surface.Rect, label_len: Int) -> block.Block:
+func panel_block(i: Int, p: Int, rect: surface.Rect, label_len: Int) -> block.LegacyBlock:
     let fill: block.PaintLayer = block.paint_layer_fill_radius(page_bg(), 6)
     let outline: block.PaintLayer = block.paint_layer_outline(panel_line(), 1, 6)
     let paint: block.PaintSpec = block.paint_stack2(fill, outline)
-    let props: block.BlockProps = panel_props(rect, paint, label_len)
+    let props: block.LegacyBlockProps = panel_props(rect, paint, label_len)
     return block.make(block.id(i), block.id(p), props)
 
-func divider_block(i: Int, p: Int, rect: surface.Rect) -> block.Block:
+func divider_block(i: Int, p: Int, rect: surface.Rect) -> block.LegacyBlock:
     let paint: block.PaintSpec = block.paint_from_layer(block.paint_layer_fill(panel_line()))
-    let props: block.BlockProps = divider_props(rect, paint)
+    let props: block.LegacyBlockProps = divider_props(rect, paint)
     return block.make(block.id(i), block.id(p), props)
 
-func tb(i: Int, p: Int, r: surface.Rect, l: Int, fs: Int, w: Int, c: surface.Color) -> block.Block:
+func tb(i: Int, p: Int, r: surface.Rect, l: Int, fs: Int, w: Int, c: surface.Color) -> block.LegacyBlock:
     let text: block.TextSpec = txt(l, c, fs, w)
-    let props: block.BlockProps = text_props(r, text, l)
+    let props: block.LegacyBlockProps = text_props(r, text, l)
     return block.make(block.id(i), block.id(p), props)
 
-func ib(i: Int, p: Int, rect: surface.Rect, label_len: Int, icon_hash: Int) -> block.Block:
+func ib(i: Int, p: Int, rect: surface.Rect, label_len: Int, icon_hash: Int) -> block.LegacyBlock:
     let icon: block.AssetRef = block.asset_icon(i, 32, 32, icon_hash)
     let image: block.ImageSpec = block.image_asset_tinted_scaled(icon, 32, 32, panel_line(), 1)
     let fill: block.PaintLayer = block.paint_layer_fill_radius(icon_soft(), 2)
     let outline: block.PaintLayer = block.paint_layer_outline(panel_line(), 1, 2)
     let paint: block.PaintSpec = block.paint_stack2(fill, outline)
     let access: block.AccessibilitySpec = block.accessibility_text(label_len)
-    var props: block.BlockProps = block.props_default(rect)
+    var props: block.LegacyBlockProps = block.props_default(rect)
     props.paint_layers = paint.layer_count
     props.visual_asset = image.asset_index
     props.accessibility_role = access.role

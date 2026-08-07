@@ -24,8 +24,18 @@ const (
 // Canonicalize parses one strict JSON value, rejects duplicate keys at every
 // depth, and returns its RFC 8785 representation without a trailing newline.
 func Canonicalize(input []byte) ([]byte, error) {
-	if len(input) > MaxInputBytes {
-		return nil, fmt.Errorf("canonical JSON exceeds %d bytes", MaxInputBytes)
+	return CanonicalizeBounded(input, MaxInputBytes)
+}
+
+// CanonicalizeBounded applies the same closed RFC 8785 profile with a caller-
+// selected finite byte ceiling. Large schema-authorized artifacts use this
+// route instead of weakening the default execution-kernel limit.
+func CanonicalizeBounded(input []byte, maxInputBytes int) ([]byte, error) {
+	if maxInputBytes <= 0 {
+		return nil, errors.New("canonical JSON byte limit must be positive")
+	}
+	if len(input) > maxInputBytes {
+		return nil, fmt.Errorf("canonical JSON exceeds %d bytes", maxInputBytes)
 	}
 	if !utf8.Valid(input) {
 		return nil, errors.New("canonical JSON is not valid UTF-8")

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/qualification-gate-row.v2.schema.json",
+  "title": "QualificationGateRowV2",
+  "$comment": "Identity domain tetra.release.qualification-gate-row.v2; outer ID key row_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ordinal",
+    "gate_kind",
+    "input_count",
+    "inputs",
+    "producer",
+    "command_row_id",
+    "result",
+    "failure_class",
+    "evidence_binding",
+    "row_id"
+  ],
+  "properties": {
+    "ordinal": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "gate_kind": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "input_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "producer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "command_row_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "result": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "failure_class": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "evidence_binding": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "row_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

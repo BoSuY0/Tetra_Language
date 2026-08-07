@@ -282,8 +282,12 @@ func bootstrapTaskIOFixture(taskID string, extra []bootstrapFixturePath) []byte 
 	if taskID == "WK-EXE-02" {
 		captureLocator = ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-02-controller-replay.v1.json"
 	}
+	captureRole := "generated"
+	if taskID == "WK-EXE-06" {
+		captureRole = "capture_output"
+	}
 	paths := []bootstrapFixturePath{
-		{Locator: captureLocator, Kind: "file", Role: "generated", Access: "write"},
+		{Locator: captureLocator, Kind: "file", Role: captureRole, Access: "write"},
 	}
 	if taskID == "WK-EXE-02" {
 		for _, locator := range WKEXE02OutputLocators() {
@@ -328,6 +332,69 @@ func bootstrapFixtureDestinationSet(taskID string) string {
 		return "campaign-loopback-v1"
 	}
 	return "none"
+}
+
+func TestExecuteBootstrapTaskStagesWKEXE06MutationHarnessClosure(t *testing.T) {
+	repo := bootstrapFixtureRepository(t)
+	harness := filepath.Join(repo, mutationHarnessLocator)
+	if err := os.MkdirAll(filepath.Dir(harness), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(harness, []byte("print('closed harness')\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	corpus := filepath.Join(repo, mutationCorpusLocator)
+	if err := os.MkdirAll(filepath.Dir(corpus), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(corpus, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	worker := filepath.Join(repo, "tools/roadmapexec/mutation-corpus/recovery_worker.go")
+	if err := os.MkdirAll(filepath.Dir(worker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(worker, []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	frozen := filepath.Join(repo, "verification/frozen.json")
+	if err := os.MkdirAll(filepath.Dir(frozen), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(frozen, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeBootstrapTaskIOFixture(t, repo, bootstrapTaskIOFixture("WK-EXE-06", []bootstrapFixturePath{
+		{Locator: "verification/frozen.json", Kind: "file", Role: "capture_member", Access: "write"},
+		{Locator: mutationCorpusLocator, Kind: "file", Role: "generated", Access: "read"},
+		{Locator: mutationHarnessLocator, Kind: "file", Role: "generated", Access: "read"},
+	}))
+	command(t, repo, "/usr/bin/git", "add", ".")
+	command(t, repo, "/usr/bin/git", "commit", "-q", "-m", "add freeze fixture")
+	stage := filepath.Join(t.TempDir(), "stage")
+	receipt := filepath.Join(t.TempDir(), "receipt.json")
+	if _, err := ExecuteBootstrapTask(context.Background(), BootstrapTaskOptions{RepoRoot: repo, GitPath: "/usr/bin/git", TaskID: "WK-EXE-06", PrivateStage: stage, ProvisionalReceipt: receipt}); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := os.ReadFile(filepath.Join(stage, filepath.FromSlash(mutationHarnessLocator)))
+	if err != nil {
+		t.Fatalf("staged mutation harness: %v", err)
+	}
+	if string(staged) != "print('closed harness')\n" {
+		t.Fatalf("staged harness = %q", staged)
+	}
+	for locator, want := range map[string]string{
+		mutationCorpusLocator: "{}\n",
+		"tools/roadmapexec/mutation-corpus/recovery_worker.go": "package main\n",
+	} {
+		staged, err := os.ReadFile(filepath.Join(stage, filepath.FromSlash(locator)))
+		if err != nil {
+			t.Fatalf("staged %s: %v", locator, err)
+		}
+		if string(staged) != want {
+			t.Fatalf("staged %s = %q", locator, staged)
+		}
+	}
 }
 
 func writeBootstrapTaskIOFixture(t *testing.T, repo string, content []byte) {

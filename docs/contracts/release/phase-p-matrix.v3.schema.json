@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/phase-p-matrix.v3.schema.json",
+  "title": "NativeBootstrapPhasePMatrixV3",
+  "$comment": "Identity domain tetra.release.phase-p-matrix.v3; outer ID key matrix_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "decision_id",
+    "row_count",
+    "rows",
+    "ordered_rows_sha256",
+    "limits",
+    "nonclaims",
+    "matrix_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/phase-p-matrix.v3.schema.json"
+    },
+    "decision_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "row_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "$ref": "phase-p-matrix-row.v3.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "ordered_rows_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "limits": {
+      "$ref": "limit-profile.v1.schema.json"
+    },
+    "nonclaims": {
+      "$ref": "nonclaim-set.v1.schema.json"
+    },
+    "matrix_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

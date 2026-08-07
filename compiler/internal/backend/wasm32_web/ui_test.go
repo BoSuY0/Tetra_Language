@@ -75,6 +75,24 @@ func TestUIHTMLPageMountsUIShellBeforeRunningWASM(t *testing.T) {
 	}
 }
 
+func TestSurfaceHTMLPageUsesOnlyEngineCanvasBootstrap(t *testing.T) {
+	html := string(wasm32_web.SurfaceHTMLPage("studio.wasm", "studio.mjs"))
+	for _, want := range []string{
+		`id="tetra-surface-root"`,
+		`import { runTetra } from "./studio.mjs"`,
+		`runTetra(new URL("./studio.wasm", import.meta.url), { surfaceRoot: root })`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("Surface HTML missing %q:\n%s", want, html)
+		}
+	}
+	for _, forbidden := range []string{"mountTetraUI", ".ui.web.mjs", "done.textContent", "tetra_main exit=0"} {
+		if strings.Contains(html, forbidden) {
+			t.Fatalf("Surface HTML retained DOM UI/overlay marker %q:\n%s", forbidden, html)
+		}
+	}
+}
+
 func TestLoweredUIJSONIsDeterministic(t *testing.T) {
 	src := `
 module app.main

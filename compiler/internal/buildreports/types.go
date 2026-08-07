@@ -3,6 +3,7 @@ package buildreports
 import (
 	"fmt"
 	"reflect"
+	"sort"
 
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/frontend"
@@ -96,6 +97,80 @@ type AllocationPlanReport struct {
 	Summary                allocplan.ReportSummary  `json:"summary"`
 	Totals                 allocplan.Totals         `json:"totals"`
 	Functions              []allocplan.FunctionPlan `json:"functions,omitempty"`
+}
+
+type AllocationCallGraphReport struct {
+	ReportEnvelope
+	Functions []AllocationCallGraphFunction `json:"functions"`
+}
+
+type AllocationCallGraphFunction struct {
+	Function      string   `json:"function"`
+	InternalCalls []string `json:"internal_calls,omitempty"`
+	ExternalCalls []string `json:"external_calls,omitempty"`
+}
+
+// BuildAllocationCallGraphReport records the exact post-lowering call edges
+// used to interpret allocation-plan rows transitively. Keeping this separate
+// from AllocationPlanReport preserves the stable allocation schema while
+// making hot-path closure claims independently verifiable.
+func BuildAllocationCallGraphReport(prog *ir.IRProgram, target string) AllocationCallGraphReport {
+	report := AllocationCallGraphReport{
+		ReportEnvelope: ReportEnvelope{SchemaVersion: 1, Kind: "allocation_call_graph", Target: target},
+	}
+	if prog == nil {
+		return report
+	}
+	defined := make(map[string]struct{}, len(prog.Funcs))
+	for _, fn := range prog.Funcs {
+		defined[fn.Name] = struct{}{}
+	}
+	for _, fn := range prog.Funcs {
+		internal := map[string]struct{}{}
+		external := map[string]struct{}{}
+		for _, instr := range fn.Instrs {
+			if instr.Kind != ir.IRCall || instr.Name == "" {
+				continue
+			}
+			if _, ok := defined[instr.Name]; ok {
+				internal[instr.Name] = struct{}{}
+			} else {
+				external[instr.Name] = struct{}{}
+			}
+		}
+		row := AllocationCallGraphFunction{Function: fn.Name}
+		for name := range internal {
+			row.InternalCalls = append(row.InternalCalls, name)
+		}
+		for name := range external {
+			row.ExternalCalls = append(row.ExternalCalls, name)
+		}
+		sort.Strings(row.InternalCalls)
+		sort.Strings(row.ExternalCalls)
+		report.Functions = append(report.Functions, row)
+	}
+	sort.Slice(report.Functions, func(i, j int) bool {
+		return report.Functions[i].Function < report.Functions[j].Function
+	})
+	return report
+}
+
+func ValidateAllocationCallGraphReport(
+	prog *ir.IRProgram,
+	report AllocationCallGraphReport,
+) error {
+	if report.SchemaVersion != 1 || report.Kind != "allocation_call_graph" {
+		return fmt.Errorf(
+			"allocation call graph mismatch: invalid envelope schema=%d kind=%q",
+			report.SchemaVersion,
+			report.Kind,
+		)
+	}
+	expected := BuildAllocationCallGraphReport(prog, report.Target)
+	if !reflect.DeepEqual(report, expected) {
+		return fmt.Errorf("allocation call graph mismatch: rows do not match lowered IR")
+	}
+	return nil
 }
 
 func BuildAllocReport(prog *ir.IRProgram, target string) AllocReport {

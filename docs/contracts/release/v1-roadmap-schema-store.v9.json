@@ -1,0 +1,21 @@
+{
+  "schema": "tetra.v1.roadmap.schema-store.v9",
+  "generation": "product-orchestration-v10",
+  "schemas": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-execution-kernel.v13.schema.json"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v10.schema.json"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-json-resolution.v11.schema.json"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-publication-effects.v10.schema.json"
+    },
+    {
+      "path": "docs/contracts/release/v1-authority-block-registry.v10.schema.json"
+    }
+  ]
+}

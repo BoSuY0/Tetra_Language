@@ -1,0 +1,117 @@
+{
+  "schema": "tetra.stdlib.classification.v1",
+  "release_line": "v1",
+  "decision_id": "TD-006-S1",
+  "decision_authority": "user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra",
+  "source_commit": "72d0c0f6646b8c0e08b45cac2852f735ffd28a09",
+  "source_tree": "300ee930075d23b3bb2ee1b5cfa7aeb5e2dfae9c",
+  "catalog_state": "canonical_post_v1_089",
+  "roots": [
+    {"path":"lib/core","namespace":"lib.core","public_import":true},
+    {"path":"lib/experimental","namespace":"lib.experimental","public_import":true},
+    {"path":"__rt","namespace":"__rt","public_import":false},
+    {"path":"compiler/selfhostrt","namespace":"__rt","public_import":false}
+  ],
+  "target_order": [
+    "linux-x64",
+    "windows-x64",
+    "macos-x64",
+    "wasm32-wasi",
+    "wasm32-web",
+    "linux-x86",
+    "linux-x32"
+  ],
+  "classifications": ["experimental", "internal", "stable_v1"],
+  "pre_migration_actions": [
+    {
+      "action_id":"STDLIB-MIG-001",
+      "kind":"semantic_merge_then_remove",
+      "source":"lib/core/i18n.tetra",
+      "destination":"lib/core/surface/i18n.tetra",
+      "invariant":"preserve Locale(language,region,direction) physical layout and merge every public flat-only API before removal"
+    },
+    {
+      "action_id":"STDLIB-MIG-002",
+      "kind":"semantic_compare_then_remove_orphan",
+      "source":"lib/core/block.parts/text_state.tetra",
+      "destination":"lib/core/block/block.parts/text_state.tetra",
+      "invariant":"prove normalized AST and public API parity before removing the orphan copy"
+    },
+    {
+      "action_id":"STDLIB-MIG-003",
+      "kind":"semantic_compare_then_remove_orphan",
+      "source":"lib/core/block.parts/tree.tetra",
+      "destination":"lib/core/block/block.parts/tree.tetra",
+      "invariant":"prove normalized AST and public API parity before removing the orphan copy"
+    }
+  ],
+  "identities": [
+    {"identity":"__rt.actors_i386","classification":"internal","canonical_source":"__rt/actors_i386.tetra","source_files":["__rt/actors_i386.tetra","compiler/selfhostrt/actors_i386.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_actor_i386"},
+    {"identity":"__rt.actors_poc_sysv","classification":"internal","canonical_source":"__rt/actors_poc_sysv.tetra","source_files":["__rt/actors_poc_sysv.tetra","compiler/selfhostrt/actors_poc_sysv.tetra"],"public_import":false,"replacement":null,"target_profile":"historical_actor_poc_sysv"},
+    {"identity":"__rt.actors_poc_win64","classification":"internal","canonical_source":"__rt/actors_poc_win64.tetra","source_files":["__rt/actors_poc_win64.tetra","compiler/selfhostrt/actors_poc_win64.tetra"],"public_import":false,"replacement":null,"target_profile":"historical_actor_poc_win64"},
+    {"identity":"__rt.actors_sysv","classification":"internal","canonical_source":"__rt/actors_sysv.tetra","source_files":["__rt/actors_sysv.tetra","compiler/selfhostrt/actors_sysv.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_actor_sysv"},
+    {"identity":"__rt.actors_win64","classification":"internal","canonical_source":"__rt/actors_win64.tetra","source_files":["__rt/actors_win64.tetra","compiler/selfhostrt/actors_win64.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_actor_win64"},
+    {"identity":"__rt.time_ilp32","classification":"internal","canonical_source":"compiler/selfhostrt/time_ilp32.tetra","source_files":["compiler/selfhostrt/time_ilp32.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_time_ilp32"},
+    {"identity":"lib.core.accessibility","classification":"stable_v1","canonical_source":"lib/core/surface/accessibility.tetra","source_files":["lib/core/surface/accessibility.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
+    {"identity":"lib.core.actors","classification":"stable_v1","canonical_source":"lib/core/actors/actors.tetra","source_files":["lib/core/actors/actors.tetra"],"public_import":true,"replacement":null,"target_profile":"actor_linux_x64"},
+    {"identity":"lib.core.async","classification":"stable_v1","canonical_source":"lib/core/async/async.tetra","source_files":["lib/core/async/async.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.block","classification":"stable_v1","canonical_source":"lib/core/block/block.tetra","source_files":["lib/core/block/block.tetra","lib/core/block/block.parts/text_state.tetra","lib/core/block/block.parts/tree.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
+    {"identity":"lib.core.capability","classification":"stable_v1","canonical_source":"lib/core/base/capability.tetra","source_files":["lib/core/base/capability.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.collections","classification":"stable_v1","canonical_source":"lib/core/data/collections.tetra","source_files":["lib/core/data/collections.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.component","classification":"stable_v1","canonical_source":"lib/core/surface/component.tetra","source_files":["lib/core/surface/component.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
+    {"identity":"lib.core.crypto","classification":"stable_v1","canonical_source":"lib/core/data/crypto.tetra","source_files":["lib/core/data/crypto.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.draw","classification":"stable_v1","canonical_source":"lib/core/surface/draw.tetra","source_files":["lib/core/surface/draw.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
+    {"identity":"lib.core.filesystem","classification":"stable_v1","canonical_source":"lib/core/io/filesystem.tetra","source_files":["lib/core/io/filesystem.tetra"],"public_import":true,"replacement":null,"target_profile":"linux_x64_runtime"},
+    {"identity":"lib.core.http","classification":"stable_v1","canonical_source":"lib/core/io/http.tetra","source_files":["lib/core/io/http.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.i18n","classification":"stable_v1","canonical_source":"lib/core/surface/i18n.tetra","source_files":["lib/core/surface/i18n.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
+    {"identity":"lib.core.io","classification":"stable_v1","canonical_source":"lib/core/io/io.tetra","source_files":["lib/core/io/io.tetra"],"public_import":true,"replacement":null,"target_profile":"linux_x64_runtime"},
+    {"identity":"lib.core.json","classification":"stable_v1","canonical_source":"lib/core/data/json.tetra","source_files":["lib/core/data/json.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.math","classification":"stable_v1","canonical_source":"lib/core/base/math.tetra","source_files":["lib/core/base/math.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.memory","classification":"stable_v1","canonical_source":"lib/core/memory/memory.tetra","source_files":["lib/core/memory/memory.tetra"],"public_import":true,"replacement":null,"target_profile":"linux_x64_runtime"},
+    {"identity":"lib.core.morph","classification":"stable_v1","canonical_source":"lib/core/morph/morph.tetra","source_files":["lib/core/morph/morph.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
+    {"identity":"lib.core.net","classification":"stable_v1","canonical_source":"lib/core/io/net.tetra","source_files":["lib/core/io/net.tetra"],"public_import":true,"replacement":null,"target_profile":"linux_x64_runtime"},
+    {"identity":"lib.core.networking","classification":"stable_v1","canonical_source":"lib/core/io/networking.tetra","source_files":["lib/core/io/networking.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.postgres","classification":"stable_v1","canonical_source":"lib/core/io/postgres.tetra","source_files":["lib/core/io/postgres.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.serialization","classification":"stable_v1","canonical_source":"lib/core/data/serialization.tetra","source_files":["lib/core/data/serialization.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.slices","classification":"stable_v1","canonical_source":"lib/core/data/slices.tetra","source_files":["lib/core/data/slices.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.strings","classification":"stable_v1","canonical_source":"lib/core/base/strings.tetra","source_files":["lib/core/base/strings.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.style","classification":"stable_v1","canonical_source":"lib/core/widgets/style.tetra","source_files":["lib/core/widgets/style.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
+    {"identity":"lib.core.surface","classification":"stable_v1","canonical_source":"lib/core/surface/surface.tetra","source_files":["lib/core/surface/surface.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
+    {"identity":"lib.core.surface_app","classification":"stable_v1","canonical_source":"lib/core/widgets/surface_app.tetra","source_files":["lib/core/widgets/surface_app.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
+    {"identity":"lib.core.surface_app_shell","classification":"stable_v1","canonical_source":"lib/core/widgets/surface_app_shell.tetra","source_files":["lib/core/widgets/surface_app_shell.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_shell"},
+    {"identity":"lib.core.sync","classification":"stable_v1","canonical_source":"lib/core/base/sync.tetra","source_files":["lib/core/base/sync.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.testing","classification":"stable_v1","canonical_source":"lib/core/base/testing.tetra","source_files":["lib/core/base/testing.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.text","classification":"stable_v1","canonical_source":"lib/core/surface/text.tetra","source_files":["lib/core/surface/text.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
+    {"identity":"lib.core.time","classification":"stable_v1","canonical_source":"lib/core/base/time.tetra","source_files":["lib/core/base/time.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},
+    {"identity":"lib.core.widgets","classification":"stable_v1","canonical_source":"lib/core/widgets/widgets.tetra","source_files":["lib/core/widgets/widgets.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
+    {"identity":"lib.experimental.async","classification":"experimental","canonical_source":"lib/experimental/async/async.tetra","source_files":["lib/experimental/async/async.tetra"],"public_import":true,"replacement":"lib.core.async","target_profile":"portable_runner"},
+    {"identity":"lib.experimental.collections","classification":"experimental","canonical_source":"lib/experimental/data/collections.tetra","source_files":["lib/experimental/data/collections.tetra"],"public_import":true,"replacement":"lib.core.collections","target_profile":"portable_runner"},
+    {"identity":"lib.experimental.crypto","classification":"experimental","canonical_source":"lib/experimental/data/crypto.tetra","source_files":["lib/experimental/data/crypto.tetra"],"public_import":true,"replacement":"lib.core.crypto","target_profile":"portable_runner"},
+    {"identity":"lib.experimental.filesystem","classification":"experimental","canonical_source":"lib/experimental/io/filesystem.tetra","source_files":["lib/experimental/io/filesystem.tetra"],"public_import":true,"replacement":"lib.core.filesystem","target_profile":"linux_x64_runtime"},
+    {"identity":"lib.experimental.io","classification":"experimental","canonical_source":"lib/experimental/io/io.tetra","source_files":["lib/experimental/io/io.tetra"],"public_import":true,"replacement":"lib.core.io","target_profile":"linux_x64_runtime"},
+    {"identity":"lib.experimental.math","classification":"experimental","canonical_source":"lib/experimental/base/math.tetra","source_files":["lib/experimental/base/math.tetra"],"public_import":true,"replacement":"lib.core.math","target_profile":"portable_runner"},
+    {"identity":"lib.experimental.memory","classification":"experimental","canonical_source":"lib/experimental/memory/memory.tetra","source_files":["lib/experimental/memory/memory.tetra"],"public_import":true,"replacement":"lib.core.memory","target_profile":"linux_x64_runtime"},
+    {"identity":"lib.experimental.networking","classification":"experimental","canonical_source":"lib/experimental/io/networking.tetra","source_files":["lib/experimental/io/networking.tetra"],"public_import":true,"replacement":"lib.core.networking","target_profile":"portable_runner"},
+    {"identity":"lib.experimental.serialization","classification":"experimental","canonical_source":"lib/experimental/data/serialization.tetra","source_files":["lib/experimental/data/serialization.tetra"],"public_import":true,"replacement":"lib.core.serialization","target_profile":"portable_runner"},
+    {"identity":"lib.experimental.slices","classification":"experimental","canonical_source":"lib/experimental/data/slices.tetra","source_files":["lib/experimental/data/slices.tetra"],"public_import":true,"replacement":"lib.core.slices","target_profile":"portable_runner"},
+    {"identity":"lib.experimental.strings","classification":"experimental","canonical_source":"lib/experimental/base/strings.tetra","source_files":["lib/experimental/base/strings.tetra"],"public_import":true,"replacement":"lib.core.strings","target_profile":"portable_runner"},
+    {"identity":"lib.experimental.sync","classification":"experimental","canonical_source":"lib/experimental/base/sync.tetra","source_files":["lib/experimental/base/sync.tetra"],"public_import":true,"replacement":"lib.core.sync","target_profile":"portable_runner"},
+    {"identity":"lib.experimental.testing","classification":"experimental","canonical_source":"lib/experimental/base/testing.tetra","source_files":["lib/experimental/base/testing.tetra"],"public_import":true,"replacement":"lib.core.testing","target_profile":"portable_runner"},
+    {"identity":"lib.experimental.time","classification":"experimental","canonical_source":"lib/experimental/base/time.tetra","source_files":["lib/experimental/base/time.tetra"],"public_import":true,"replacement":"lib.core.time","target_profile":"portable_runner"}
+  ],
+  "non_importable_files": [
+    {"path":"lib/core/i18n.tetra","role":"pre_migration_shadow_remove_in_v1_089"},
+    {"path":"lib/core/block.parts/text_state.tetra","role":"pre_migration_orphan_remove_in_v1_089"},
+    {"path":"lib/core/block.parts/tree.tetra","role":"pre_migration_orphan_remove_in_v1_089"}
+  ],
+  "set_digests": {
+    "classification_preimage_sha256":"862e90d59d4b7ad8206df2848828aa7e97894f7e5ec0e5397a07341d16322314",
+    "compatibility_alias_preimage_sha256":"bfeec53fd317b62c0f56dc7fc371bcde5702323fce3077e7d18a2d7e08377dc9"
+  },
+  "nonclaims": [
+    "stable_v1 classifies API identity and does not promote an unsupported runtime target",
+    "lexical import aliases are not catalog identities",
+    "compiler builtins and TOBJ runtime selectors are not catalog identities",
+    "historical_actor_poc profiles are fixture-only and never production runtime inputs"
+  ]
+}

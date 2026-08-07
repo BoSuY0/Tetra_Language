@@ -1,0 +1,246 @@
+package nativebootstrapcontract
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestValidateDocumentReplaysNestedIdentities(t *testing.T) {
+	limits := LimitProfile("TEST_V1", 1024)
+	nonclaims := NonclaimSet([]string{"NO_EXTERNAL_PUBLICATION"})
+	body := map[string]any{
+		"schema":    "https://tetra-lang.org/schemas/release/validation-report.v1.schema.json",
+		"validator": "test", "validator_sha256": strings.Repeat("0", 64),
+		"subject": "TEST", "subject_id": strings.Repeat("1", 64),
+		"input_set_id": strings.Repeat("2", 64), "check_count": 0,
+		"checks": []any{}, "mismatch_count": 0, "result": "PASS",
+		"failure": nil, "limits": limits, "nonclaims": nonclaims,
+	}
+	body["report_id"] = ObjectID("tetra.release.validation-report.v1", body)
+	raw := Canonical(body)
+	if _, err := ValidateDocument(raw, body["schema"].(string), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	mutated := append([]byte(nil), raw...)
+	needle := []byte(limits["limits_id"].(string))
+	index := strings.Index(string(mutated), string(needle))
+	if index < 0 {
+		t.Fatal("nested limits identity absent")
+	}
+	mutated[index] = 'f'
+	if _, err := ValidateDocument(mutated, body["schema"].(string), 1<<20); err == nil {
+		t.Fatal("nested identity mutation accepted")
+	}
+}
+
+func TestFindRustSignatureFromV14Plan(t *testing.T) {
+	path := filepath.Join("..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-acquisition-plan.v1.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := ValidateDocument(raw, SchemaPrefix+"native-bootstrap-acquisition-plan.v1.schema.json", 16<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := FindRustSignature(document.Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signature["sha256"] != "14553bf89b963f1d1f0a92413b91510ed43f8d50c68fe665763747d815022017" {
+		t.Fatalf("unexpected Rust signature: %v", signature["sha256"])
+	}
+}
+
+func TestDeriveRecipeV2ReplacesPlanWithLockedRows(t *testing.T) {
+	recipe := map[string]any{"schema": SchemaPrefix + "native-bootstrap-recipe.v3.schema.json", "recipe_id": "old", "acquisition_plan": map[string]any{"plan_id": "plan"}, "decision_id": "D"}
+	lock := map[string]any{"schema": SchemaPrefix + "native-bootstrap-source-lock.v2.schema.json", "rows": []any{map[string]any{"source_id": "S"}}}
+	derived, err := DeriveRecipeV2(recipe, lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := derived["acquisition_plan"]; ok {
+		t.Fatal("acquisition plan retained in runtime recipe")
+	}
+	if derived["schema"] != SchemaPrefix+"native-bootstrap-recipe.v2.schema.json" {
+		t.Fatal("runtime recipe schema mismatch")
+	}
+	if !IsSHA256(derived["recipe_id"].(string)) {
+		t.Fatal("runtime recipe identity absent")
+	}
+}
+
+func TestValidateDocumentRejectsDuplicateKey(t *testing.T) {
+	raw := []byte(`{"schema":"x","schema":"x"}`)
+	if _, err := ValidateDocument(raw, "x", 1024); err == nil {
+		t.Fatal("duplicate key accepted")
+	}
+}
+
+func TestCanonicalPreservesRFC8785HTMLCharacters(t *testing.T) {
+	raw := Canonical(map[string]any{"edge": "A->B", "comparison": "A<B&C"})
+	if string(raw) != `{"comparison":"A<B&C","edge":"A->B"}` {
+		t.Fatalf("canonical JSON = %s", raw)
+	}
+}
+
+func loadExecutableRecipeFixture(t *testing.T) map[string]any {
+	t.Helper()
+	path := filepath.Join("..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v4.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := ValidateDocument(raw, SchemaPrefix+"native-bootstrap-recipe.v4.schema.json", 4<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return document.Value
+}
+
+func cloneFixture(t *testing.T, value map[string]any) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]any
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.UseNumber()
+	if err := decoder.Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func sourceLockForRecipe(t *testing.T, recipe map[string]any) map[string]any {
+	t.Helper()
+	seen := map[string]string{}
+	commands, err := Array(recipe, "command_rows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range commands {
+		row := raw.(map[string]any)
+		inputs, _ := Array(row, "inputs")
+		for _, inputRaw := range inputs {
+			input := inputRaw.(map[string]any)
+			if input["kind"] == "SOURCE_LOCK_MEMBER" {
+				seen[input["source_id"].(string)] = input["expected_sha256"].(string)
+			}
+		}
+	}
+	rows := make([]any, 0, len(seen))
+	for sourceID, digest := range seen {
+		rows = append(rows, map[string]any{"source_id": sourceID, "sha256": digest})
+	}
+	return map[string]any{"rows": rows}
+}
+
+func TestValidateExecutableRecipeV4RejectsZeroCommands(t *testing.T) {
+	recipe := cloneFixture(t, loadExecutableRecipeFixture(t))
+	recipe["command_row_count"] = json.Number("0")
+	recipe["command_rows"] = []any{}
+	if err := ValidateExecutableRecipeV4(recipe, sourceLockForRecipe(t, loadExecutableRecipeFixture(t))); err == nil {
+		t.Fatal("zero-command recipe accepted")
+	}
+}
+
+func TestValidateExecutableRecipeV4RejectsMissingCompilerStage(t *testing.T) {
+	recipe := cloneFixture(t, loadExecutableRecipeFixture(t))
+	commands, _ := Array(recipe, "command_rows")
+	for _, raw := range commands {
+		row := raw.(map[string]any)
+		if row["stage"] == "RUST_1_96_0" {
+			row["stage"] = "RUST_1_96_0_MISSING"
+		}
+	}
+	if err := ValidateExecutableRecipeV4(recipe, sourceLockForRecipe(t, loadExecutableRecipeFixture(t))); err == nil {
+		t.Fatal("recipe missing a compiler stage accepted")
+	}
+}
+
+func TestValidateExecutableRecipeV4RejectsCompilerDigestMismatch(t *testing.T) {
+	original := loadExecutableRecipeFixture(t)
+	recipe := cloneFixture(t, original)
+	commands, _ := Array(recipe, "command_rows")
+	for _, raw := range commands {
+		row := raw.(map[string]any)
+		if row["phase"] != "RUST" {
+			continue
+		}
+		inputs, _ := Array(row, "inputs")
+		for _, inputRaw := range inputs {
+			input := inputRaw.(map[string]any)
+			if input["kind"] == "SOURCE_LOCK_MEMBER" {
+				input["expected_sha256"] = strings.Repeat("f", 64)
+				if err := ValidateExecutableRecipeV4(recipe, sourceLockForRecipe(t, original)); err == nil {
+					t.Fatal("compiler source digest mismatch accepted")
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("Rust source input fixture absent")
+}
+
+func TestValidateExecutableRecipeV4RejectsStaleCommandSourceRow(t *testing.T) {
+	recipe := cloneFixture(t, loadExecutableRecipeFixture(t))
+	commands, _ := Array(recipe, "command_rows")
+	commands[0].(map[string]any)["command_source_row_id"] = strings.Repeat("f", 64)
+	if err := ValidateExecutableRecipeV4(recipe, sourceLockForRecipe(t, loadExecutableRecipeFixture(t))); err == nil {
+		t.Fatal("stale command source row accepted")
+	}
+}
+
+func TestValidateExecutableRecipeV4RejectsAlternateSelfConsistentAuthority(t *testing.T) {
+	recipe := cloneFixture(t, loadExecutableRecipeFixture(t))
+	recipe["deterministic_environment"] = "ALTERNATE_SELF_CONSISTENT_AUTHORITY"
+	recipe["recipe_id"] = ObjectID(
+		"tetra.release.native-bootstrap-recipe.v4", recipe,
+	)
+	if err := ValidateExecutableRecipeV4(
+		recipe, sourceLockForRecipe(t, loadExecutableRecipeFixture(t)),
+	); err == nil {
+		t.Fatal("alternate self-consistent recipe authority accepted")
+	}
+}
+
+func TestValidateExecutableRecipeV4RejectsPriorOutputWithoutDependencyEdge(t *testing.T) {
+	recipe := cloneFixture(t, loadExecutableRecipeFixture(t))
+	commands, _ := Array(recipe, "command_rows")
+	row := commands[1].(map[string]any)
+	row["dependency_count"] = json.Number("0")
+	row["dependencies"] = []any{}
+	if err := ValidateExecutableRecipeV4(recipe, sourceLockForRecipe(t, loadExecutableRecipeFixture(t))); err == nil {
+		t.Fatal("prior output without dependency edge accepted")
+	}
+}
+
+func TestValidateExecutableRecipeV4RejectsDuplicateCommandIdentity(t *testing.T) {
+	recipe := cloneFixture(t, loadExecutableRecipeFixture(t))
+	commands, _ := Array(recipe, "command_rows")
+	commands[1].(map[string]any)["row_id"] = commands[0].(map[string]any)["row_id"]
+	if err := ValidateExecutableRecipeV4(recipe, sourceLockForRecipe(t, loadExecutableRecipeFixture(t))); err == nil {
+		t.Fatal("duplicate command identity accepted")
+	}
+}
+
+func TestValidateExecutableRecipeV4RejectsNonBindingLaneTest(t *testing.T) {
+	recipe := cloneFixture(t, loadExecutableRecipeFixture(t))
+	tests, _ := Array(recipe, "test_rows")
+	tests[0].(map[string]any)["inputs"] = []any{strings.Repeat("f", 64)}
+	if err := ValidateExecutableRecipeV4(recipe, sourceLockForRecipe(t, loadExecutableRecipeFixture(t))); err == nil {
+		t.Fatal("lane test with unrelated input accepted")
+	}
+}
+
+func TestValidateExecutableRecipeV4AcceptsFrozenTopology(t *testing.T) {
+	recipe := loadExecutableRecipeFixture(t)
+	if err := ValidateExecutableRecipeV4(recipe, sourceLockForRecipe(t, recipe)); err != nil {
+		t.Fatal(err)
+	}
+}

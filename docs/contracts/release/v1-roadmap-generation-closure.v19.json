@@ -1,0 +1,105 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v19",
+  "generation": "product-orchestration-v21",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v21.json",
+      "bytes_u64": "913381",
+      "sha256": "37add8dbc612f7b95328f0bc11e101eba06c89327acb5f5c07d50287ded1a494"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v21.json",
+      "bytes_u64": "4436840",
+      "sha256": "3917b0b0be44f373f6ed44738ef6be028ddae90dfbb0f3899b7c0cf9c27604d3"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v20.json",
+      "bytes_u64": "29315",
+      "sha256": "c32d9cfcdd0f3944ef94d433c14889b631206514e0441353cf21222709897fc9"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v20.json",
+      "bytes_u64": "4644127",
+      "sha256": "d566294151449861fc93cfe99e371eb81ba164b2b230189145bb8860b9ae1367"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v21.json",
+      "bytes_u64": "9989913",
+      "sha256": "e9dcb07526147852de87daf7c3449d648db2613174ef03e69b228a673dd8b129"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v21.json",
+      "bytes_u64": "55191054",
+      "sha256": "4709f02b35423ca5cc0404a5272110f16e19f5c30978a46df275677003dbf9b5"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v21.json",
+      "bytes_u64": "139092",
+      "sha256": "a3309a02bd08d4223f8a82b122eee8078451c29fcca8d82712ea7e00da9616df"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v21.json",
+      "bytes_u64": "87300",
+      "sha256": "4a8d2d8e2640277d9b71f468faa43222e706bbf10bcb57a3aaef97d29b98a2c0"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v20.json",
+      "bytes_u64": "347066",
+      "sha256": "0c9f895efa38c742347c520b12ab7fdd17592d6dbaba35f38b5154314be92427"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v20.json",
+      "bytes_u64": "3466",
+      "sha256": "de25c4efce53df3634e0aa1555aa2d327336f6745c2e9a1aa0a3a066f9e593c2"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v20.json",
+      "bytes_u64": "243199",
+      "sha256": "2402a932038191ffe8b055c52f18e12293461c989253f14c811c4a0193940fb9"
+    },
+    {
+      "path": "docs/plans/2026-07-30-tetra-v1-product-orchestration-v21-dependency-dag.md",
+      "bytes_u64": "453",
+      "sha256": "33513034ccad557a029332019cb2c65ca4e79dfd304c39b4ae767bc0a9cee9ee"
+    }
+  ],
+  "member_count": 12,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v20.json",
+      "bytes_u64": "6670",
+      "sha256": "654378268a54446632f0ba8f545b3a817310ff818f577dddff9e49afc214113b"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v20.py",
+      "bytes_u64": "33183",
+      "sha256": "7790c96b9b64bf6c9d1b4cf2453c755d5c12b0792bccdcb14821a4f4b3b2ff27"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v20.py",
+      "bytes_u64": "1889",
+      "sha256": "8f83558ad6f3149594dbcbe569bbe14b94c98a1a2d97232992ce550451fe9740"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v21.py",
+      "bytes_u64": "27339",
+      "sha256": "c6b8faa801a38fcdc82bfaceb328e1ed2b42f399c9755f3b526cffd72b288fef"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v21.py",
+      "bytes_u64": "2166",
+      "sha256": "c321cefb7afe506fdc54489c6c24519b970a7dc31ea1291eaa9d2050f0f42e1c"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v21_proof_binding_test.py",
+      "bytes_u64": "7013",
+      "sha256": "34d666d8a14b7372c6879aa56a6226459591111a88b950743e44d0b61f478d7a"
+    },
+    {
+      "path": "docs/plans/2026-07-20-tetra-v1-single-agent-implementation-prompt.md",
+      "bytes_u64": "19033",
+      "sha256": "04ebde14c9eb4f227501345faeb3b826e176408d8d80b4395283d92e14e08619"
+    }
+  ],
+  "source_row_count": 7
+}

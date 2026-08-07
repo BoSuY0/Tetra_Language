@@ -1,0 +1,37 @@
+{
+  "schema": "tetra.security.trust-locator-physical-abi.v1",
+  "decision": "TD-008-TB",
+  "name": "NodeTrustLocatorV1",
+  "path": "/etc/tetra/v1/trust/node-locator.v1",
+  "owner": "root:root",
+  "mode": "0444",
+  "bytes": 256,
+  "endian": "big",
+  "fields": [
+    {"offset": 0, "name": "magic", "type": "bytes8", "constant": "T4LOC001"},
+    {"offset": 8, "name": "version", "type": "u16", "constant": 1},
+    {"offset": 10, "name": "bytes", "type": "u16", "constant": 256},
+    {"offset": 12, "name": "flags", "type": "u32", "constant": 0},
+    {"offset": 16, "name": "locator_generation", "type": "u64", "constant": 1},
+    {"offset": 24, "name": "cluster_uuid", "type": "uuidv4_bytes16"},
+    {"offset": 40, "name": "privacy_domain_uuid", "type": "uuidv4_bytes16"},
+    {"offset": 56, "name": "deployment_id", "type": "uuidv4_bytes16"},
+    {"offset": 72, "name": "node_id", "type": "nonzero_u32"},
+    {"offset": 76, "name": "reserved_zero0", "type": "u32", "constant": 0},
+    {"offset": 80, "name": "cluster_genesis_bootstrap_jcs_sha256", "type": "bytes32"},
+    {"offset": 112, "name": "privacy_genesis_bootstrap_jcs_sha256", "type": "bytes32"},
+    {"offset": 144, "name": "cluster_offline_root_key_id", "type": "bytes32"},
+    {"offset": 176, "name": "privacy_offline_root_key_id", "type": "bytes32"},
+    {"offset": 208, "name": "reserved_zero1", "type": "bytes16", "constant": "all-zero"},
+    {"offset": 224, "name": "locator_sha256", "type": "bytes32"}
+  ],
+  "digest_domain": "tetra.trust-locator.v1\u0000",
+  "digest_zero_span": {"offset": 224, "bytes": 32},
+  "path_policy": {
+    "root_fd": "/",
+    "relative_trust_directory": "etc/tetra/v1/trust",
+    "open": "openat2",
+    "resolve": ["RESOLVE_BENEATH", "RESOLVE_NO_SYMLINKS", "RESOLVE_NO_MAGICLINKS", "RESOLVE_NO_XDEV"],
+    "fallbacks": "forbidden"
+  }
+}

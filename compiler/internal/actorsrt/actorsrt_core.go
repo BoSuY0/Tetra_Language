@@ -156,7 +156,7 @@ const (
 )
 
 const (
-	stackSize                  = 64 * 1024
+	stackSize                  = 128 * 1024
 	maxRetainedDoneActorStacks = 8
 	msgPoolSize                = 64 * 1024
 	systemEventPoolSize        = 64 * 1024
@@ -834,7 +834,7 @@ func buildSysVUnixX64(
 		if surfaceHost.enabled() {
 			return emitSurfaceNowMSHostIPC(e)
 		}
-		return emitSurfaceOK(e)
+		return emitSurfaceMonotonicNowMS(e)
 	}); err != nil {
 		return nil, err
 	}
@@ -6956,6 +6956,49 @@ func emitSurfaceNowMSHostIPC(e *x64.Emitter) error {
 	e.Leave()
 	e.Ret()
 	return nil
+}
+
+func emitSurfaceMonotonicNowMS(e *x64.Emitter) error {
+	const (
+		linuxClockMonotonic  = 1
+		linuxSysClockGettime = 228
+	)
+
+	e.PushRbp()
+	e.MovRbpRsp()
+	e.SubRspImm32(16) // struct timespec { i64 seconds; i64 nanoseconds }
+	e.MovEdiImm32(linuxClockMonotonic)
+	e.Emit(0x48, 0x8d, 0x34, 0x24) // lea rsi, [rsp]
+	e.MovEaxImm32(linuxSysClockGettime)
+	e.Syscall()
+	e.TestEaxEax()
+	failAt := e.JlRel32()
+
+	e.Emit(0x4c, 0x8b, 0x04, 0x24)                   // mov r8, [rsp]
+	e.Emit(0x4d, 0x69, 0xc0, 0xe8, 0x03, 0x00, 0x00) // imul r8, r8, 1000
+	e.Emit(0x48, 0x8b, 0x44, 0x24, 0x08)             // mov rax, [rsp+8]
+	e.Emit(0x31, 0xd2)                               // xor edx, edx
+	e.Emit(0xb9, 0x40, 0x42, 0x0f, 0x00)             // mov ecx, 1000000
+	e.Emit(0x48, 0xf7, 0xf1)                         // div rcx
+	e.Emit(0x4c, 0x01, 0xc0)                         // add rax, r8
+	e.CmpRaxImm32(0x7fffffff)
+	clampAt := e.JaRel32()
+	e.Leave()
+	e.Ret()
+
+	clampTo := len(e.Buf)
+	e.MovEaxImm32(0x7fffffff)
+	e.Leave()
+	e.Ret()
+
+	failTo := len(e.Buf)
+	e.XorEaxEax()
+	e.Leave()
+	e.Ret()
+	if err := x64.PatchRel32(e.Buf, clampAt, clampTo); err != nil {
+		return err
+	}
+	return x64.PatchRel32(e.Buf, failAt, failTo)
 }
 
 func emitSurfacePresentRGBAHostIPC(e *x64.Emitter) error {

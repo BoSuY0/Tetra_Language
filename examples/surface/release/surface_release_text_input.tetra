@@ -226,11 +226,12 @@ uses alloc, mem, surface:
     let planned_scope: Bool = line_count >= 2 && text.text_shaping_plan_v1() == 1
     let multiline_ok: Bool = text.multiline_storage_supported()
     let no_rich_text: Bool = !text.full_rich_text_supported()
-    let no_bidi: Bool = !text.full_bidi_supported()
-    let no_grapheme: Bool = !text.grapheme_cluster_caret_supported()
+    let bidi_ok: Bool = text.bidi_workspace_supported() && !text.full_bidi_supported()
+    let line_break_ok: Bool = text.default_line_break_supported() && !text.full_line_break_supported()
+    let grapheme_ok: Bool = text.grapheme_cluster_caret_supported()
     let supported_scope: Bool = multiline_ok && no_rich_text
-    let limited_scope: Bool = no_bidi && no_grapheme
-    let scope_ok: Bool = planned_scope && supported_scope && limited_scope
+    let unicode_scope: Bool = bidi_ok && line_break_ok && grapheme_ok
+    let scope_ok: Bool = planned_scope && supported_scope && unicode_scope
     let edit_ok: Bool = edits_ok && commit_ok && preview_only && cancelled
     let input_ok: Bool = text_ok && cursor_ok && clipboard_ok && host_composition_ok
     let frame_ok: Bool = first_presented == 0 && presented == 0 && closed == 0

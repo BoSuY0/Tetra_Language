@@ -1,0 +1,495 @@
+{
+  "$id": "urn:tetra:schema:broker-security-evidence-capture:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "architecture": {
+      "additionalProperties": false,
+      "properties": {
+        "authority_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "graph_schema_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "graph_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "graph_sha256",
+        "graph_schema_sha256",
+        "authority_sha256"
+      ],
+      "type": "object"
+    },
+    "attempt_id": {
+      "$ref": "#/$defs/sha256"
+    },
+    "campaigns": {
+      "items": false,
+      "maxItems": 8,
+      "minItems": 8,
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/campaign",
+          "properties": {
+            "class": {
+              "const": "BROKER_ADOPTION"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/campaign",
+          "properties": {
+            "class": {
+              "const": "FALSE_EVIDENCE"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/campaign",
+          "properties": {
+            "class": {
+              "const": "SECCOMP_MUTATION"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/campaign",
+          "properties": {
+            "class": {
+              "const": "SHUTDOWN_RACE"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/campaign",
+          "properties": {
+            "class": {
+              "const": "STACK_GEOMETRY"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/campaign",
+          "properties": {
+            "class": {
+              "const": "STALE_ABI"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/campaign",
+          "properties": {
+            "class": {
+              "const": "SURFACE_CAPABILITY"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/campaign",
+          "properties": {
+            "class": {
+              "const": "TRACE_ISOLATION"
+            }
+          }
+        }
+      ],
+      "type": "array",
+      "uniqueItems": true
+    },
+    "capture_generation": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "claim_scope": {
+      "const": "RUNTIME_INPUT_ONLY"
+    },
+    "environment": {
+      "additionalProperties": false,
+      "properties": {
+        "boot_identity_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "calibration_profile_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "cpu_capability_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "kernel_config_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "kernel_image_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "kernel_patch_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "kernel_release": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._+-]+$",
+          "type": "string"
+        },
+        "kernel_source_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "microcode_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "platform": {
+          "const": "linux-x64"
+        },
+        "systemd_executable_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "systemd_source_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "platform",
+        "boot_identity_sha256",
+        "kernel_release",
+        "kernel_source_sha256",
+        "kernel_config_sha256",
+        "kernel_patch_sha256",
+        "kernel_image_sha256",
+        "microcode_sha256",
+        "cpu_capability_sha256",
+        "systemd_source_sha256",
+        "systemd_executable_sha256",
+        "calibration_profile_sha256"
+      ],
+      "type": "object"
+    },
+    "images": {
+      "items": false,
+      "maxItems": 3,
+      "minItems": 3,
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/image",
+          "properties": {
+            "role": {
+              "const": "ACTOR_BROKER"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/image",
+          "properties": {
+            "role": {
+              "const": "NATIVE_TETRA"
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/image",
+          "properties": {
+            "role": {
+              "const": "SURFACE_HOST"
+            }
+          }
+        }
+      ],
+      "type": "array",
+      "uniqueItems": true
+    },
+    "invalidation": {
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "input_vector_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "state": {
+          "const": "CLOSED"
+        },
+        "supersedes_capture_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "generation",
+        "state",
+        "input_vector_sha256",
+        "supersedes_capture_sha256"
+      ],
+      "type": "object"
+    },
+    "producer": {
+      "additionalProperties": false,
+      "properties": {
+        "command_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "executable_closure_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "executable_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "source_closure_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "source_closure_sha256",
+        "executable_sha256",
+        "executable_closure_sha256",
+        "command_sha256"
+      ],
+      "type": "object"
+    },
+    "raw_evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_count": {
+          "maximum": 1048576,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "attempt_root": {
+          "$ref": "#/$defs/path"
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "merkle_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "storage_class": {
+          "const": "PRIVATE_IMMUTABLE_ATTEMPT_ROOT"
+        },
+        "total_bytes": {
+          "maximum": 1099511627776,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "storage_class",
+        "attempt_root",
+        "manifest_sha256",
+        "merkle_root_sha256",
+        "artifact_count",
+        "total_bytes"
+      ],
+      "type": "object"
+    },
+    "receipts": {
+      "additionalProperties": false,
+      "$comment": "receipts_root_sha256 is SHA-256 of ASCII TETRA_BROKER_SECURITY_RECEIPTS_ROOT_V1 followed by NUL, u32be(11), then the eleven lexically ordered rows u16be(label byte length), ASCII label, raw32 decoded digest; the exact labels are frozen by security_authority_graph_v1.md",
+      "properties": {
+        "actor_runtime_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "broker_allocator_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "broker_launch_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "broker_manager_adoption_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "control_seal_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "execution_kernel_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "memrt_binding_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "stack_geometry_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "surface_capability_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "tls_identity_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "trace_isolation_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "execution_kernel_root_sha256",
+        "memrt_binding_root_sha256",
+        "actor_runtime_root_sha256",
+        "trace_isolation_root_sha256",
+        "stack_geometry_root_sha256",
+        "broker_allocator_root_sha256",
+        "tls_identity_root_sha256",
+        "broker_launch_root_sha256",
+        "broker_manager_adoption_root_sha256",
+        "surface_capability_root_sha256",
+        "control_seal_root_sha256"
+      ],
+      "type": "object"
+    },
+    "schema": {
+      "const": "tetra.release.broker-security-evidence-capture.v1"
+    },
+    "seccomp": {
+      "additionalProperties": false,
+      "properties": {
+        "installed_filter_root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "object_bundle_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "program_count": {
+          "const": 20
+        },
+        "projection_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "projection_sha256",
+        "object_bundle_sha256",
+        "installed_filter_root_sha256",
+        "program_count"
+      ],
+      "type": "object"
+    },
+    "source": {
+      "additionalProperties": false,
+      "properties": {
+        "compiler_executable_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "compiler_source_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "git_commit": {
+          "pattern": "^[0-9a-f]{40}$",
+          "type": "string"
+        },
+        "index_state": {
+          "const": "CLEAN"
+        },
+        "linker_executable_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "source_tree_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "worktree_state": {
+          "const": "CLEAN"
+        }
+      },
+      "required": [
+        "git_commit",
+        "source_tree_sha256",
+        "compiler_source_sha256",
+        "compiler_executable_sha256",
+        "linker_executable_sha256",
+        "index_state",
+        "worktree_state"
+      ],
+      "type": "object"
+    },
+    "state": {
+      "const": "CAPTURED_NOT_VERIFIED"
+    }
+  },
+  "required": [
+    "schema",
+    "state",
+    "claim_scope",
+    "attempt_id",
+    "capture_generation",
+    "architecture",
+    "source",
+    "producer",
+    "images",
+    "environment",
+    "seccomp",
+    "receipts",
+    "campaigns",
+    "raw_evidence",
+    "invalidation"
+  ],
+  "type": "object",
+  "$defs": {
+    "campaign": {
+      "additionalProperties": false,
+      "properties": {
+        "case_count": {
+          "maximum": 1048576,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "class": {
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "type": "string"
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "root_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "class",
+        "case_count",
+        "root_sha256",
+        "manifest_sha256"
+      ],
+      "type": "object"
+    },
+    "image": {
+      "additionalProperties": false,
+      "properties": {
+        "build_manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "elf_note_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "image_closure_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "image_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "role": {
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "image_sha256",
+        "image_closure_sha256",
+        "build_manifest_sha256",
+        "elf_note_sha256"
+      ],
+      "type": "object"
+    },
+    "path": {
+      "maxLength": 1024,
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*//)(?!.*\\\\)[A-Za-z0-9._/-]+$",
+      "type": "string"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    }
+  }
+}

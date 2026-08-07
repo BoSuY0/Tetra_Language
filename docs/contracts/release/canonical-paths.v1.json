@@ -1,0 +1,115 @@
+{
+  "schema": "https://tetra-lang.org/schemas/release/canonical-paths.schema.json",
+  "schema_version": 1,
+  "decision_id": "A0",
+  "authority": {
+    "status": "DECIDED",
+    "kind": "typed_decision",
+    "source": "docs/release/v1_0/v1_0_scope_decisions.md"
+  },
+  "row_count": 14,
+  "rows": [
+    {
+      "ordinal": 1,
+      "concept_id": "v1-scope",
+      "kind": "markdown",
+      "canonical_path": "docs/spec/flow/v1_scope.md",
+      "superseded_paths": ["docs/spec/v1_scope.md"]
+    },
+    {
+      "ordinal": 2,
+      "concept_id": "current-supported-surface",
+      "kind": "markdown",
+      "canonical_path": "docs/spec/core/current_supported_surface.md",
+      "superseded_paths": ["docs/spec/current_supported_surface.md"]
+    },
+    {
+      "ordinal": 3,
+      "concept_id": "v1-release-checklist",
+      "kind": "markdown",
+      "canonical_path": "docs/checklists/v1_0_release_gate.md",
+      "superseded_paths": []
+    },
+    {
+      "ordinal": 4,
+      "concept_id": "artifact-policy",
+      "kind": "markdown",
+      "canonical_path": "docs/release/policy/artifact_policy.md",
+      "superseded_paths": ["docs/release/artifact_policy.md"]
+    },
+    {
+      "ordinal": 5,
+      "concept_id": "rc-policy",
+      "kind": "markdown",
+      "canonical_path": "docs/release/policy/rc_process.md",
+      "superseded_paths": []
+    },
+    {
+      "ordinal": 6,
+      "concept_id": "post-v1-promotion",
+      "kind": "markdown",
+      "canonical_path": "docs/release/policy/post_v1_promotion_checklist.md",
+      "superseded_paths": ["docs/release/post_v1_promotion_checklist.md"]
+    },
+    {
+      "ordinal": 7,
+      "concept_id": "release-cut-guide",
+      "kind": "markdown",
+      "canonical_path": "docs/release/v1_0/v1_0_release_cut_guide.md",
+      "superseded_paths": ["docs/release/v1_0_release_cut_guide.md"]
+    },
+    {
+      "ordinal": 8,
+      "concept_id": "release-handoff",
+      "kind": "markdown",
+      "canonical_path": "docs/release/v1_0/v1_0_final_handoff.md",
+      "superseded_paths": ["docs/release/v1_0_final_handoff.md"]
+    },
+    {
+      "ordinal": 9,
+      "concept_id": "pre-rc-release-notes",
+      "kind": "markdown",
+      "canonical_path": "docs/release-notes/drafts/v1_0_draft.md",
+      "superseded_paths": ["docs/release_notes_v1_0_draft.md"]
+    },
+    {
+      "ordinal": 10,
+      "concept_id": "final-release-notes",
+      "kind": "markdown",
+      "canonical_path": "docs/release-notes/v1_0.md",
+      "superseded_paths": []
+    },
+    {
+      "ordinal": 11,
+      "concept_id": "actor-capability-truth",
+      "kind": "json",
+      "canonical_path": "docs/contracts/actors/actor-capability-manifest.v1.json",
+      "superseded_paths": []
+    },
+    {
+      "ordinal": 12,
+      "concept_id": "architecture-truth",
+      "kind": "markdown",
+      "canonical_path": "docs/architecture/execution_kernel_v1.md",
+      "superseded_paths": []
+    },
+    {
+      "ordinal": 13,
+      "concept_id": "security-review",
+      "kind": "markdown",
+      "canonical_path": "docs/audits/security/security-review.md",
+      "superseded_paths": ["docs/audits/security-review.md"]
+    },
+    {
+      "ordinal": 14,
+      "concept_id": "threat-model",
+      "kind": "markdown",
+      "canonical_path": "docs/audits/security/threat-model.md",
+      "superseded_paths": ["docs/audits/threat-model.md"]
+    }
+  ],
+  "nonclaims": [
+    "Historical documents and generated snapshots are not current release truth.",
+    "DECIDED technical authority is not a human release or publication signoff."
+  ]
+}

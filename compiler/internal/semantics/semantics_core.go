@@ -135,6 +135,13 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 	}
 
 	specs := map[string]funcSigSpec{
+		"core.surface_inspector_enabled": {
+			ParamTypes:        nil,
+			ParamSlots:        0,
+			ReturnType:        "bool",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
 		"core.alloc_bytes": {
 			ParamTypes:        []string{"i32"},
 			ParamSlots:        1,
@@ -844,6 +851,185 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnType:        "i32",
 			ReturnSlots:       1,
 			ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_abi_version": {
+			ParamTypes:        nil,
+			ParamSlots:        0,
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_abi_version": {
+			ParamTypes: nil, ParamSlots: 0, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_window_create": {
+			ParamTypes: []string{sliceI32.Name, sliceI32.Name}, ParamSlots: sliceI32.SlotCount * 2,
+			ParamOwnership: []string{"borrow", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_window_destroy": {
+			ParamTypes: []string{"i32"}, ParamSlots: 1, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_wait_events": {
+			ParamTypes: []string{sliceI32.Name, sliceI32.Name, "i32"}, ParamSlots: sliceI32.SlotCount*2 + 1,
+			ParamOwnership: []string{"inout", "inout", ""}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_acquire_frame": {
+			ParamTypes: []string{"i32", "i32", sliceI32.Name}, ParamSlots: 2 + sliceI32.SlotCount,
+			ParamOwnership: []string{"", "", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_frame_mapping": {
+			ParamTypes: []string{"i32", "i32"}, ParamSlots: 2,
+			ParamOwnership: []string{"", ""}, ReturnType: "ptr", ReturnSlots: ptrInfo.SlotCount, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_cancel_frame": {
+			ParamTypes: []string{"i32", "i32"}, ParamSlots: 2,
+			ParamOwnership: []string{"", ""}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_resource_upload": {
+			ParamTypes: []string{"i32", sliceI32.Name, sliceU8.Name, sliceI32.Name}, ParamSlots: 1 + sliceI32.SlotCount + sliceU8.SlotCount + sliceI32.SlotCount,
+			ParamOwnership: []string{"", "borrow", "borrow", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_resource_release": {
+			ParamTypes: []string{"i32", "i32"}, ParamSlots: 2, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_present_damage": {
+			ParamTypes: []string{"i32", sliceU8.Name}, ParamSlots: 1 + sliceU8.SlotCount,
+			ParamOwnership: []string{"", "borrow"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_set_cursor": {
+			ParamTypes: []string{"i32", "i32"}, ParamSlots: 2, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_clipboard": {
+			ParamTypes: []string{"i32", "i32", sliceU8.Name, sliceI32.Name}, ParamSlots: 2 + sliceU8.SlotCount + sliceI32.SlotCount,
+			ParamOwnership: []string{"", "", "inout", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_settings": {
+			ParamTypes: []string{"i32", "i32", sliceU8.Name, sliceU8.Name, sliceI32.Name}, ParamSlots: 2 + sliceU8.SlotCount*2 + sliceI32.SlotCount,
+			ParamOwnership: []string{"", "", "borrow", "inout", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_ime": {
+			ParamTypes: []string{"i32", "i32", sliceI32.Name, sliceU8.Name}, ParamSlots: 2 + sliceI32.SlotCount + sliceU8.SlotCount,
+			ParamOwnership: []string{"", "", "borrow", "borrow"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_accessibility": {
+			ParamTypes: []string{"i32", "i32", sliceU8.Name}, ParamSlots: 2 + sliceU8.SlotCount,
+			ParamOwnership: []string{"", "", "borrow"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_metrics": {
+			ParamTypes: []string{"i32", "i32", sliceI32.Name}, ParamSlots: 2 + sliceI32.SlotCount,
+			ParamOwnership: []string{"", "", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_text_capabilities": {
+			ParamTypes:        nil,
+			ParamSlots:        0,
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_allocation_snapshot": {
+			ParamTypes:        []string{sliceI32.Name},
+			ParamSlots:        sliceI32.SlotCount,
+			ParamOwnership:    []string{"inout"},
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_vulkan_abi_version": {
+			ParamTypes: nil, ParamSlots: 0, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_vulkan_probe": {
+			ParamTypes: []string{sliceI32.Name}, ParamSlots: sliceI32.SlotCount,
+			ParamOwnership: []string{"inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_vulkan_device_create": {
+			ParamTypes: []string{sliceI32.Name}, ParamSlots: sliceI32.SlotCount,
+			ParamOwnership: []string{"inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_vulkan_device_destroy": {
+			ParamTypes: []string{sliceI32.Name}, ParamSlots: sliceI32.SlotCount,
+			ParamOwnership: []string{"inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_vulkan_submit_empty": {
+			ParamTypes: []string{sliceI32.Name}, ParamSlots: sliceI32.SlotCount,
+			ParamOwnership: []string{"inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_vulkan_shader_probe": {
+			ParamTypes: []string{sliceI32.Name}, ParamSlots: sliceI32.SlotCount,
+			ParamOwnership: []string{"inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_vulkan_compute_probe": {
+			ParamTypes: []string{sliceI32.Name, sliceI32.Name}, ParamSlots: sliceI32.SlotCount * 2,
+			ParamOwnership: []string{"inout", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_vulkan_fill_bgra": {
+			ParamTypes: []string{sliceI32.Name, sliceI32.Name, sliceI32.Name}, ParamSlots: sliceI32.SlotCount * 3,
+			ParamOwnership: []string{"inout", "borrow", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_vulkan_fill_bgra_batch": {
+			ParamTypes: []string{sliceI32.Name, sliceI32.Name, sliceI32.Name}, ParamSlots: sliceI32.SlotCount * 3,
+			ParamOwnership: []string{"inout", "borrow", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_vulkan_stats": {
+			ParamTypes: []string{sliceI32.Name, sliceI32.Name}, ParamSlots: sliceI32.SlotCount * 2,
+			ParamOwnership: []string{"inout", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_register_font": {
+			ParamTypes:        []string{sliceU8.Name, "i32", "i32", sliceI32.Name},
+			ParamSlots:        sliceU8.SlotCount + 2 + sliceI32.SlotCount,
+			ParamOwnership:    []string{"borrow", "", "", "inout"},
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_register_font_pack": {
+			ParamTypes:        []string{"i32", sliceI32.Name},
+			ParamSlots:        1 + sliceI32.SlotCount,
+			ParamOwnership:    []string{"", "inout"},
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_release_font": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_shape_utf8": {
+			ParamTypes:        []string{"i32", sliceU8.Name, "i32", sliceI32.Name, sliceI32.Name, "i32"},
+			ParamSlots:        1 + sliceU8.SlotCount + 1 + sliceI32.SlotCount + sliceI32.SlotCount + 1,
+			ParamOwnership:    []string{"", "borrow", "", "inout", "inout", ""},
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_raster_glyph": {
+			ParamTypes:        []string{"i32", "i32", "i32", sliceU8.Name, sliceI32.Name, sliceI32.Name},
+			ParamSlots:        3 + sliceU8.SlotCount + sliceI32.SlotCount + sliceI32.SlotCount,
+			ParamOwnership:    []string{"", "", "", "inout", "inout", "inout"},
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_asset_capabilities": {
+			ParamTypes: nil, ParamSlots: 0, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_asset_sha256": {
+			ParamTypes: []string{sliceU8.Name, sliceI32.Name}, ParamSlots: sliceU8.SlotCount + sliceI32.SlotCount,
+			ParamOwnership: []string{"borrow", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_asset_probe": {
+			ParamTypes:     []string{sliceU8.Name, "i32", "i32", "i32", "i32", "i32", "i32", sliceI32.Name},
+			ParamSlots:     sliceU8.SlotCount + 6 + sliceI32.SlotCount,
+			ParamOwnership: []string{"borrow", "", "", "", "", "", "", "inout"},
+			ReturnType:     "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.surface_v2_asset_decode": {
+			ParamTypes:     []string{sliceU8.Name, "i32", "i32", "i32", "i32", "i32", "i32", sliceU8.Name, sliceI32.Name, sliceI32.Name},
+			ParamSlots:     sliceU8.SlotCount + 6 + sliceU8.SlotCount + sliceI32.SlotCount + sliceI32.SlotCount,
+			ParamOwnership: []string{"borrow", "", "", "", "", "", "", "inout", "inout", "inout"},
+			ReturnType:     "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
 		},
 		"core.time_now_ms": {
 			ParamTypes:        nil,
@@ -1690,6 +1876,37 @@ func ResolveBuiltinAlias(name string) (string, bool) {
 		return "core.surface_now_ms", true
 	case "surface_request_redraw":
 		return "core.surface_request_redraw", true
+	case "surface_v2_abi_version":
+		return "core.surface_v2_abi_version", true
+	case "surface_host_v2_abi_version", "surface_host_v2_window_create", "surface_host_v2_window_destroy",
+		"surface_host_v2_wait_events", "surface_host_v2_acquire_frame", "surface_host_v2_frame_mapping", "surface_host_v2_cancel_frame", "surface_host_v2_resource_upload",
+		"surface_host_v2_resource_release", "surface_host_v2_present_damage", "surface_host_v2_set_cursor",
+		"surface_host_v2_clipboard", "surface_host_v2_settings", "surface_host_v2_ime", "surface_host_v2_accessibility", "surface_host_v2_metrics":
+		return "core." + name, true
+	case "surface_v2_text_capabilities":
+		return "core.surface_v2_text_capabilities", true
+	case "surface_v2_allocation_snapshot":
+		return "core.surface_v2_allocation_snapshot", true
+	case "surface_v2_vulkan_abi_version", "surface_v2_vulkan_probe", "surface_v2_vulkan_device_create", "surface_v2_vulkan_device_destroy", "surface_v2_vulkan_submit_empty", "surface_v2_vulkan_shader_probe", "surface_v2_vulkan_compute_probe", "surface_v2_vulkan_fill_bgra", "surface_v2_vulkan_fill_bgra_batch", "surface_v2_vulkan_stats":
+		return "core." + name, true
+	case "surface_v2_register_font":
+		return "core.surface_v2_register_font", true
+	case "surface_v2_register_font_pack":
+		return "core.surface_v2_register_font_pack", true
+	case "surface_v2_release_font":
+		return "core.surface_v2_release_font", true
+	case "surface_v2_shape_utf8":
+		return "core.surface_v2_shape_utf8", true
+	case "surface_v2_raster_glyph":
+		return "core.surface_v2_raster_glyph", true
+	case "surface_v2_asset_capabilities":
+		return "core.surface_v2_asset_capabilities", true
+	case "surface_v2_asset_sha256":
+		return "core.surface_v2_asset_sha256", true
+	case "surface_v2_asset_probe":
+		return "core.surface_v2_asset_probe", true
+	case "surface_v2_asset_decode":
+		return "core.surface_v2_asset_decode", true
 	case "time_now_ms":
 		return "core.time_now_ms", true
 	case "sleep_ms":
@@ -2788,6 +3005,44 @@ func DescribeBuiltins() ([]BuiltinManifest, error) {
 		"surface_present_rgba",
 		"surface_now_ms",
 		"surface_request_redraw",
+		"surface_v2_abi_version",
+		"surface_host_v2_abi_version",
+		"surface_host_v2_window_create",
+		"surface_host_v2_window_destroy",
+		"surface_host_v2_wait_events",
+		"surface_host_v2_acquire_frame",
+		"surface_host_v2_frame_mapping",
+		"surface_host_v2_cancel_frame",
+		"surface_host_v2_resource_upload",
+		"surface_host_v2_resource_release",
+		"surface_host_v2_present_damage",
+		"surface_host_v2_set_cursor",
+		"surface_host_v2_clipboard",
+		"surface_host_v2_settings",
+		"surface_host_v2_ime",
+		"surface_host_v2_accessibility",
+		"surface_host_v2_metrics",
+		"surface_v2_text_capabilities",
+		"surface_v2_allocation_snapshot",
+		"surface_v2_vulkan_abi_version",
+		"surface_v2_vulkan_probe",
+		"surface_v2_vulkan_device_create",
+		"surface_v2_vulkan_device_destroy",
+		"surface_v2_vulkan_submit_empty",
+		"surface_v2_vulkan_shader_probe",
+		"surface_v2_vulkan_compute_probe",
+		"surface_v2_vulkan_fill_bgra",
+		"surface_v2_vulkan_fill_bgra_batch",
+		"surface_v2_vulkan_stats",
+		"surface_v2_register_font",
+		"surface_v2_register_font_pack",
+		"surface_v2_release_font",
+		"surface_v2_shape_utf8",
+		"surface_v2_raster_glyph",
+		"surface_v2_asset_capabilities",
+		"surface_v2_asset_sha256",
+		"surface_v2_asset_probe",
+		"surface_v2_asset_decode",
 		"time_now_ms",
 		"sleep_ms",
 		"sleep_until",
@@ -3003,6 +3258,18 @@ func builtinEffects(name string) []string {
 		"core.surface_now_ms",
 		"core.surface_request_redraw":
 		effects = []string{"surface"}
+	case "core.surface_v2_abi_version", "core.surface_v2_text_capabilities", "core.surface_v2_asset_capabilities", "core.surface_v2_vulkan_abi_version":
+		effects = []string{"surface"}
+	case "core.surface_host_v2_abi_version", "core.surface_host_v2_window_destroy", "core.surface_host_v2_frame_mapping", "core.surface_host_v2_cancel_frame", "core.surface_host_v2_resource_release",
+		"core.surface_host_v2_set_cursor":
+		effects = []string{"surface"}
+	case "core.surface_host_v2_window_create", "core.surface_host_v2_wait_events", "core.surface_host_v2_acquire_frame",
+		"core.surface_host_v2_resource_upload", "core.surface_host_v2_present_damage", "core.surface_host_v2_clipboard", "core.surface_host_v2_settings",
+		"core.surface_host_v2_ime", "core.surface_host_v2_accessibility", "core.surface_host_v2_metrics":
+		effects = []string{"mem", "surface"}
+	case "core.surface_v2_allocation_snapshot", "core.surface_v2_vulkan_probe", "core.surface_v2_vulkan_device_create", "core.surface_v2_vulkan_device_destroy", "core.surface_v2_vulkan_submit_empty", "core.surface_v2_vulkan_shader_probe", "core.surface_v2_vulkan_compute_probe", "core.surface_v2_vulkan_fill_bgra", "core.surface_v2_vulkan_fill_bgra_batch", "core.surface_v2_vulkan_stats", "core.surface_v2_register_font", "core.surface_v2_register_font_pack", "core.surface_v2_release_font", "core.surface_v2_shape_utf8", "core.surface_v2_raster_glyph",
+		"core.surface_v2_asset_sha256", "core.surface_v2_asset_probe", "core.surface_v2_asset_decode":
+		effects = []string{"mem", "surface"}
 	case "core.surface_present_rgba",
 		"core.surface_poll_event_into",
 		"core.surface_poll_event_text_into",
@@ -3380,7 +3647,7 @@ func resolveEnumCaseExpr(
 	}
 	info, ok := types[typeName]
 	if !ok || info.Kind != TypeEnum {
-		if altName, altInfo, found := findUniqueEnumByShortName(ref.Name, types); found {
+		if altName, altInfo, found := findUniqueEnumByShortName(ref.Name, module, types); found {
 			typeName = altName
 			info = altInfo
 		} else {
@@ -3432,7 +3699,7 @@ func resolveEnumCasePattern(
 	}
 	info, ok := types[typeName]
 	if !ok || info.Kind != TypeEnum {
-		if altName, altInfo, found := findUniqueEnumByShortName(pattern.TypeName, types); found {
+		if altName, altInfo, found := findUniqueEnumByShortName(pattern.TypeName, module, types); found {
 			typeName = altName
 			info = altInfo
 		} else {
@@ -3477,7 +3744,7 @@ func resolveEnumCaseConstructorCall(
 	info, ok := types[typeName]
 	if !ok || info.Kind != TypeEnum {
 		shortName := strings.Join(parts[:len(parts)-1], ".")
-		if altName, altInfo, found := findUniqueEnumByShortName(shortName, types); found {
+		if altName, altInfo, found := findUniqueEnumByShortName(shortName, module, types); found {
 			typeName = altName
 			info = altInfo
 		} else {
@@ -3498,8 +3765,14 @@ func resolveEnumCaseConstructorCall(
 
 func findUniqueEnumByShortName(
 	shortName string,
+	module string,
 	types map[string]*TypeInfo,
 ) (string, *TypeInfo, bool) {
+	if localName := qualifyName(module, shortName); localName != shortName {
+		if info := types[localName]; info != nil && info.Kind == TypeEnum {
+			return localName, info, true
+		}
+	}
 	var foundName string
 	var foundInfo *TypeInfo
 	for name, info := range types {
@@ -4780,6 +5053,8 @@ func isSurfacePresentCallName(name string) bool {
 // ---- types.go ----
 
 type CheckedProgram = model.CheckedProgram
+type StaticSurfaceAppConvention = model.StaticSurfaceAppConvention
+type SurfaceActionConvention = model.SurfaceActionConvention
 type CheckedFunc = model.CheckedFunc
 type ActorStateField = model.ActorStateField
 type LocalInfo = model.LocalInfo

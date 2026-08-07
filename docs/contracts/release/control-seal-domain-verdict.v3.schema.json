@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra.invalid/schema/v1/control-seal-domain-verdict.v3",
+  "title": "Tetra v1 separate control-seal domain verdict v3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "protocol_abi",
+    "attempt_binding_sha256",
+    "execution_generation_id",
+    "validator_executable_binding_sha256",
+    "control_seal_capture_contract_sha256",
+    "control_seal_capture_receipt_sha256",
+    "control_seal_raw_evidence_receipt_sha256",
+    "trace_receipt_pair_sha256",
+    "capture_ready_sha256",
+    "proc_exchange_root_sha256",
+    "worker_proc_ready_sha256",
+    "controller_launch_receipt_sha256",
+    "control_seal_snapshot_receipt_sha256",
+    "candidate_exit_receipt_sha256",
+    "raw_evidence_root_sha256",
+    "raw_runtime_receipt_sha256",
+    "raw_bundle_sha256",
+    "raw_bundle_bytes_u64",
+    "raw_logical_bytes_u64",
+    "raw_object_count",
+    "source_tree_sha256",
+    "head_commit",
+    "dirty",
+    "plan_entry_count",
+    "plan_serialized_bytes",
+    "plan_tail_zero",
+    "proc_mem_fmode_bit",
+    "proc_mem_pread64_passes",
+    "proc_mem_pread64_successful_read_count",
+    "proc_mem_pread64_syscall_attempt_count",
+    "proc_mem_pread64_bytes_u64",
+    "proc_mem_pread64_retry",
+    "descriptor_close_proof_sha256",
+    "old_mm_revocation_probe_sha256",
+    "old_mm_revocation_replayed",
+    "proc_capability_live_at_verdict",
+    "candidate_control_channel_closed_before_receipt_use",
+    "direct_proc_channel_closed_before_activation",
+    "raw_evidence_sealed_before_verdict",
+    "verdict_generated_after_raw_evidence_receipt",
+    "claim_vector_sha256",
+    "verdict",
+    "failure_code",
+    "technical_promotion_eligible",
+    "external_publication_authorized",
+    "produced_monotonic_ns_u64"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.v1.control-seal-domain-verdict.v3"
+    },
+    "protocol_abi": {
+      "const": 3
+    },
+    "attempt_binding_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "execution_generation_id": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "validator_executable_binding_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "control_seal_capture_contract_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "control_seal_capture_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "control_seal_raw_evidence_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "trace_receipt_pair_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "capture_ready_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "proc_exchange_root_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "worker_proc_ready_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "controller_launch_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "control_seal_snapshot_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "candidate_exit_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "raw_evidence_root_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "raw_runtime_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "raw_bundle_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "raw_bundle_bytes_u64": {
+      "const": "3510272"
+    },
+    "raw_logical_bytes_u64": {
+      "$ref": "roadmap-execution-kernel#/$defs/SemanticU64"
+    },
+    "raw_object_count": {
+      "const": 14
+    },
+    "source_tree_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "head_commit": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "dirty": {
+      "const": false
+    },
+    "plan_entry_count": {
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 4104
+    },
+    "plan_serialized_bytes": {
+      "type": "integer",
+      "minimum": 320,
+      "maximum": 525376
+    },
+    "plan_tail_zero": {
+      "const": true
+    },
+    "proc_mem_fmode_bit": {
+      "const": 30
+    },
+    "proc_mem_pread64_passes": {
+      "const": 2
+    },
+    "proc_mem_pread64_successful_read_count": {
+      "const": 22
+    },
+    "proc_mem_pread64_syscall_attempt_count": {
+      "const": 22
+    },
+    "proc_mem_pread64_bytes_u64": {
+      "const": "1073152"
+    },
+    "proc_mem_pread64_retry": {
+      "const": "FORBIDDEN"
+    },
+    "descriptor_close_proof_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "old_mm_revocation_probe_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "old_mm_revocation_replayed": {
+      "const": true
+    },
+    "proc_capability_live_at_verdict": {
+      "const": false
+    },
+    "candidate_control_channel_closed_before_receipt_use": {
+      "const": true
+    },
+    "direct_proc_channel_closed_before_activation": {
+      "const": true
+    },
+    "raw_evidence_sealed_before_verdict": {
+      "const": true
+    },
+    "verdict_generated_after_raw_evidence_receipt": {
+      "const": true
+    },
+    "claim_vector_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "verdict": {
+      "enum": ["PASS", "FAIL"]
+    },
+    "failure_code": {
+      "enum": [
+        "NONE",
+        "CSE3001_TRACE_RECEIPT",
+        "CSE3002_CAPABILITY_ORDER",
+        "CSE3003_DELEGATED_PROC_FD",
+        "CSE3004_PROC_MEM_FMODE",
+        "CSE3005_PREAD_PROFILE",
+        "CSE3006_CLOSE_REVOCATION",
+        "CSE3007_RAW_BUNDLE",
+        "CSE3008_EQUALITY_EDGE",
+        "CSE3009_SCHEMA_TRANSLATION",
+        "CSE3010_RESTAMP"
+      ]
+    },
+    "technical_promotion_eligible": {
+      "type": "boolean"
+    },
+    "external_publication_authorized": {
+      "const": false
+    },
+    "produced_monotonic_ns_u64": {
+      "$ref": "roadmap-execution-kernel#/$defs/SemanticU64"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "verdict": {"const": "PASS"},
+        "failure_code": {"const": "NONE"},
+        "technical_promotion_eligible": {"const": true}
+      }
+    },
+    {
+      "properties": {
+        "verdict": {"const": "FAIL"},
+        "failure_code": {
+          "enum": [
+            "CSE3001_TRACE_RECEIPT",
+            "CSE3002_CAPABILITY_ORDER",
+            "CSE3003_DELEGATED_PROC_FD",
+            "CSE3004_PROC_MEM_FMODE",
+            "CSE3005_PREAD_PROFILE",
+            "CSE3006_CLOSE_REVOCATION",
+            "CSE3007_RAW_BUNDLE",
+            "CSE3008_EQUALITY_EDGE",
+            "CSE3009_SCHEMA_TRANSLATION",
+            "CSE3010_RESTAMP"
+          ]
+        },
+        "technical_promotion_eligible": {"const": false}
+      }
+    }
+  ]
+}

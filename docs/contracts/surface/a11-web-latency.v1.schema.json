@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/surface/a11-web-latency.v1.schema.json",
+  "title": "Tetra Surface A11 web latency report v1",
+  "$comment": "self_sha256 is SHA-256 of RFC 8785 canonical JSON after replacing self_sha256 with 64 lowercase zeroes; producer pass fields are non-authoritative and independent validators recompute every metric.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "raw_manifest_sha256", "warmups", "runs", "cold_ns", "warm_ns", "input_to_present_ns", "build_ns", "raster_ns", "recomputed_metrics", "self_sha256"],
+  "properties": {
+    "schema": { "const": "tetra.surface.web-latency.v1" },
+    "raw_manifest_sha256": { "$ref": "#/$defs/sha256" },
+    "warmups": { "const": 3 },
+    "runs": { "const": 30 },
+    "cold_ns": { "$ref": "#/$defs/samples30" },
+    "warm_ns": { "$ref": "#/$defs/samples30" },
+    "input_to_present_ns": { "$ref": "#/$defs/samples30" },
+    "build_ns": { "$ref": "#/$defs/samples30" },
+    "raster_ns": { "$ref": "#/$defs/samples30" },
+    "recomputed_metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nearest_rank_p95_index", "cold_p95_ns", "warm_p95_ns", "input_to_present_p95_ns", "build_p95_ns", "raster_p95_ns", "pass"],
+      "properties": {
+        "nearest_rank_p95_index": { "const": 29 },
+        "cold_p95_ns": { "type": "integer", "maximum": 150000000 },
+        "warm_p95_ns": { "type": "integer", "maximum": 80000000 },
+        "input_to_present_p95_ns": { "type": "integer", "maximum": 20000000 },
+        "build_p95_ns": { "type": "integer", "maximum": 8000000 },
+        "raster_p95_ns": { "type": "integer", "maximum": 8000000 },
+        "pass": { "const": true }
+      }
+    },
+    "self_sha256": { "$ref": "#/$defs/sha256" }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "samples30": {
+      "type": "array",
+      "minItems": 30,
+      "maxItems": 30,
+      "items": { "type": "integer", "minimum": 0 }
+    }
+  }
+}

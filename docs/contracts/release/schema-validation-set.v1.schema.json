@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/schema-validation-set.v1.schema.json",
+  "title": "SchemaValidationSetV1",
+  "$comment": "Identity domain tetra.release.schema-validation-set.v1; outer ID key set_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "decision_id",
+    "schema_count",
+    "schemas",
+    "vector_count",
+    "vectors",
+    "engine_a",
+    "engine_b",
+    "result_count",
+    "results",
+    "disagreement_count",
+    "limits",
+    "nonclaims",
+    "set_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/schema-validation-set.v1.schema.json"
+    },
+    "decision_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "schema_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "schemas": {
+      "type": "array",
+      "items": {
+        "$ref": "object-binding.v1.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "vector_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "vectors": {
+      "type": "array",
+      "items": {
+        "$ref": "schema-vector-row.v1.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "engine_a": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "engine_b": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "result_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "$ref": "schema-result-row.v1.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "disagreement_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "limits": {
+      "$ref": "limit-profile.v1.schema.json"
+    },
+    "nonclaims": {
+      "$ref": "nonclaim-set.v1.schema.json"
+    },
+    "set_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

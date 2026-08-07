@@ -31,7 +31,7 @@ type Result struct {
 	SourceDigestLedger SourceDigestLedgerV1 `json:"source_digest_ledger"`
 	ToolCapsule        ToolCapsuleV1        `json:"tool_capsule"`
 	VerificationReport VerificationReportV2 `json:"verification_report"`
-	FreezeReceipt      FreezeReceiptV2      `json:"freeze_receipt"`
+	TrustInputs        TrustInputsV1        `json:"trust_inputs"`
 }
 
 type buildSpec struct {
@@ -70,6 +70,8 @@ var ledgerPaths = []string{
 	"docs/architecture/ARCHITECTURE_FREEZE.md",
 	"docs/contracts/release/v1-roadmap-evidence-contracts.v1.json",
 	"docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json",
+	"docs/contracts/release/v1-roadmap-execution-kernel.v4.schema.json",
+	"docs/plans/2026-07-22-wk-exe-06-trust-bundle-v4-successor-design.md",
 	"docs/contracts/release/v1-roadmap-proof-cases.v1.json",
 	"docs/contracts/release/v1-roadmap-proof-modules.v1.json",
 	"docs/contracts/release/v1-roadmap-task-graph.v1.json",
@@ -95,7 +97,7 @@ var pythonModuleFiles = []string{
 	"re/_parser.py", "reprlib.py", "stat.py", "types.py", "zipimport.py",
 }
 
-var pythonExtensionPrefixes = []string{"_blake2.", "_hashlib.", "_json.", "_sha2.", "fcntl.", "grp."}
+var pythonExtensionPrefixes = []string{"_blake2.", "_hashlib.", "_json.", "_sha2.", "fcntl.", "grp.", "zlib."}
 
 func Run(ctx context.Context, options Options) (Result, error) {
 	repo, capsule, verification, err := validateOptions(options)
@@ -106,7 +108,7 @@ func Run(ctx context.Context, options Options) (Result, error) {
 		filepath.Join(verification, "source-digest-ledger.v1.json"),
 		filepath.Join(verification, "tool-capsule.v1.json"),
 		filepath.Join(verification, "verification-report.v1.json"),
-		filepath.Join(verification, "wk-exe-06-freeze-receipt.v1.json"),
+		filepath.Join(verification, "bootstrap-trust-inputs.v1.json"),
 		capsule,
 	}
 	for _, output := range outputs {
@@ -214,12 +216,12 @@ func Run(ctx context.Context, options Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	mutationSHA, _, err := digestRegularFile(filepath.Join(verification, "mutation-corpus.v1.json"))
+	mutationCorpusSHA, _, err := digestRegularFile(filepath.Join(verification, "mutation-corpus.v1.json"))
 	if err != nil {
 		return Result{}, err
 	}
 	report, err := finalizeReport(VerificationReportV2{
-		Schema: reportSchema, ProofProfileSHA256: replay.proofProfileSHA256, MutationCorpusSHA256: mutationSHA,
+		Schema: reportSchema, ProofProfileSHA256: replay.proofProfileSHA256, MutationCorpusSHA256: mutationCorpusSHA,
 		SourceDigestLedgerSHA256: ledgerSHA, ToolCapsuleSHA256: capsuleManifestSHA,
 		EngineA: replay.engineA, EngineB: replay.engineB, EngineDivergenceCount: 0,
 		ExceptionCheckpointCount: 51, PrecommitDeathCheckpointCount: 33, PostPointerDeathCaseCount: 1,
@@ -236,28 +238,25 @@ func Run(ctx context.Context, options Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	commitment, err := GenerationCommitment(ledgerSHA, capsuleManifestSHA, reportSHA, replay.engineA.VectorRootSHA256)
+	inputs, err := FinalizeTrustInputs("1", []TrustInputV1{
+		{SequenceU64: "1", Locator: trustInputOrder[0].Locator, Kind: trustInputOrder[0].Kind, SHA256: ledgerSHA},
+		{SequenceU64: "2", Locator: trustInputOrder[1].Locator, Kind: trustInputOrder[1].Kind, SHA256: capsuleManifestSHA},
+		{SequenceU64: "3", Locator: trustInputOrder[2].Locator, Kind: trustInputOrder[2].Kind, SHA256: reportSHA},
+		{SequenceU64: "4", Locator: trustInputOrder[3].Locator, Kind: trustInputOrder[3].Kind, SHA256: replay.engineA.VectorRootSHA256},
+		{SequenceU64: "5", Locator: trustInputOrder[4].Locator, Kind: trustInputOrder[4].Kind, SHA256: mutationCorpusSHA},
+		{SequenceU64: "6", Locator: trustInputOrder[5].Locator, Kind: trustInputOrder[5].Kind, SHA256: treeSHA},
+	})
 	if err != nil {
 		return Result{}, err
 	}
-	receipt := FreezeReceiptV2{
-		Schema: FreezeReceiptV2Schema, BoundaryState: FreezePrepared, ExecutionGenerationU64: "1",
-		SourceDigestLedgerSHA256: ledgerSHA, ToolCapsuleSHA256: capsuleManifestSHA,
-		VerificationReportSHA256: reportSHA, BootstrapGenerationCommitment: commitment,
-		EngineVectorRootSHA256: replay.engineA.VectorRootSHA256,
-		ReleaseSequenceU64:     "0", AcquireSequenceU64: "0", ProductDispatchEnabled: false,
-	}
-	if err := ValidateFreezeReceipt(receipt); err != nil {
-		return Result{}, err
-	}
-	receiptPath := filepath.Join(stageVerification, "wk-exe-06-freeze-receipt.v1.json")
-	if err := writeCanonicalNew(receiptPath, receipt, 0o644); err != nil {
+	inputsPath := filepath.Join(stageVerification, "bootstrap-trust-inputs.v1.json")
+	if err := writeCanonicalNew(inputsPath, inputs, 0o644); err != nil {
 		return Result{}, err
 	}
 	if err := publishFreezeOutputs(stageVerification, stageCapsule, verification, capsule); err != nil {
 		return Result{}, err
 	}
-	return Result{ledger, capsuleManifest, report, receipt}, nil
+	return Result{ledger, capsuleManifest, report, inputs}, nil
 }
 
 func validateOptions(options Options) (string, string, string, error) {
@@ -723,26 +722,23 @@ func replayRetrospective(ctx context.Context, repo, predecessorRawRoot, stage st
 	if err := os.MkdirAll(resultRoot, 0o700); err != nil {
 		return replayResult{}, err
 	}
-	rawRoot := filepath.Join(stage, "retrospective-raw")
-	if err := os.Mkdir(rawRoot, 0o700); err != nil {
-		return replayResult{}, err
-	}
-	if _, err := commandOutput(ctx, "", []string{"PATH=/usr/bin:/bin", "HOME=/nonexistent", "LC_ALL=C", "TZ=UTC", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"}, executables["capture"].path, "capture", "--task", "WK-EXE-06", "--repo", repo, "--raw-root", rawRoot); err != nil {
-		return replayResult{}, err
-	}
+	// WK-EXE-06 is the activation boundary, not a new capture of mutable
+	// predecessor outputs. Replay the accepted immutable WK-EXE-05 raw receipt
+	// directly so later source changes cannot rewrite historical observations.
+	rawRoot := predecessorRawRoot
 	engineAPath := filepath.Join(resultRoot, "engine-a.json")
 	engineBPath := filepath.Join(resultRoot, "engine-b.json")
 	sealPath := filepath.Join(resultRoot, "seal.json")
-	if _, err := commandOutput(ctx, "", []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC"}, executables["engine-a"].path, "evaluate", "--task", "WK-EXE-06", "--raw-root", rawRoot, "--out", engineAPath); err != nil {
+	if _, err := commandOutput(ctx, "", []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC"}, executables["engine-a"].path, "evaluate", "--task", "WK-EXE-05", "--raw-root", rawRoot, "--out", engineAPath); err != nil {
 		return replayResult{}, err
 	}
 	engineBScript := filepath.Join(assembler.root, "bin/engine-b.py")
 	pythonLibrary := filepath.Join(assembler.root, "lib")
 	pythonEnvironment := []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC", "LD_LIBRARY_PATH=" + pythonLibrary, "PYTHONHASHSEED=0", "PYTHONDONTWRITEBYTECODE=1", "PYTHONNOUSERSITE=1", "PYTHONUTF8=1", "PYTHONSAFEPATH=1"}
-	if _, err := commandOutput(ctx, "", pythonEnvironment, pythonPath, "-I", "-S", engineBScript, "evaluate", "--task", "WK-EXE-06", "--raw-root", rawRoot, "--out", engineBPath); err != nil {
+	if _, err := commandOutput(ctx, "", pythonEnvironment, pythonPath, "-I", "-S", engineBScript, "evaluate", "--task", "WK-EXE-05", "--raw-root", rawRoot, "--out", engineBPath); err != nil {
 		return replayResult{}, err
 	}
-	if _, err := commandOutput(ctx, "", []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC"}, executables["proof-seal"].path, "verify-bootstrap", "--task", "WK-EXE-06", "--raw-root", rawRoot, "--engine-a", engineAPath, "--engine-b", engineBPath, "--out", sealPath); err != nil {
+	if _, err := commandOutput(ctx, "", []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC"}, executables["proof-seal"].path, "verify-bootstrap", "--task", "WK-EXE-05", "--raw-root", rawRoot, "--engine-a", engineAPath, "--engine-b", engineBPath, "--out", sealPath); err != nil {
 		return replayResult{}, err
 	}
 	var rawManifest struct {
@@ -766,9 +762,9 @@ func replayRetrospective(ctx context.Context, repo, predecessorRawRoot, stage st
 	bSHA, _, _ := digestRegularFile(engineBPath)
 	sealSHA, _, _ := digestRegularFile(sealPath)
 	for _, item := range []struct{ id, kind, source, destination string }{
-		{"replay-engine-a", "CONFIGURATION", engineAPath, "replay/wk-exe-06/engine-a.json"},
-		{"replay-engine-b", "CONFIGURATION", engineBPath, "replay/wk-exe-06/engine-b.json"},
-		{"replay-proof-seal", "CONFIGURATION", sealPath, "replay/wk-exe-06/seal.json"},
+		{"replay-engine-a", "CONFIGURATION", engineAPath, "replay/wk-exe-05/engine-a.json"},
+		{"replay-engine-b", "CONFIGURATION", engineBPath, "replay/wk-exe-05/engine-b.json"},
+		{"replay-proof-seal", "CONFIGURATION", sealPath, "replay/wk-exe-05/seal.json"},
 	} {
 		if _, err := assembler.copyObject(item.id, item.kind, item.source, item.destination, 0o444); err != nil {
 			return replayResult{}, err
@@ -826,6 +822,7 @@ func executableBindings(assembler *capsuleAssembler, executables map[string]buil
 	config := append([]string(nil), closure.configurationIDs...)
 	static := func(id string, subprocess []string) runner.ExecutableBindingV1 {
 		item := executables[id]
+		subprocess = append([]string{}, subprocess...)
 		sort.Strings(subprocess)
 		return runner.ExecutableBindingV1{
 			ExecutableID: id, TargetOS: "linux", TargetArch: "x86_64",
@@ -890,7 +887,7 @@ func executableBindings(assembler *capsuleAssembler, executables map[string]buil
 func stringPointer(value string) *string { return &value }
 
 func publishFreezeOutputs(stageVerification, stageCapsule, verification, capsule string) error {
-	files := []string{"source-digest-ledger.v1.json", "tool-capsule.v1.json", "verification-report.v1.json", "wk-exe-06-freeze-receipt.v1.json"}
+	files := []string{"source-digest-ledger.v1.json", "tool-capsule.v1.json", "verification-report.v1.json", "bootstrap-trust-inputs.v1.json"}
 	var published []string
 	rollback := func() {
 		for index := len(published) - 1; index >= 0; index-- {
@@ -904,6 +901,10 @@ func publishFreezeOutputs(stageVerification, stageCapsule, verification, capsule
 		return err
 	}
 	published = append(published, capsule)
+	if err := syncDirectory(filepath.Dir(capsule)); err != nil {
+		rollback()
+		return err
+	}
 	for _, name := range files {
 		target := filepath.Join(verification, name)
 		if err := os.Rename(filepath.Join(stageVerification, name), target); err != nil {
@@ -911,8 +912,23 @@ func publishFreezeOutputs(stageVerification, stageCapsule, verification, capsule
 			return err
 		}
 		published = append(published, target)
+		// Every member rename is followed by a parent-directory fsync. The later
+		// capture phase durably writes the bundle before release can publish its
+		// activation pointer.
+		if err := syncDirectory(verification); err != nil {
+			rollback()
+			return err
+		}
 	}
 	return nil
+}
+
+func syncDirectory(path string) error {
+	directory, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(directory.Sync(), directory.Close())
 }
 
 func (assembler *capsuleAssembler) copyObject(id, kind, source, destination string, mode fs.FileMode) (CapsuleObjectV1, error) {

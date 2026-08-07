@@ -1,0 +1,72 @@
+{
+  "$id": "urn:tetra:schema:security-architecture-validation-report:v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "architecture_authority_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "architecture_graph_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "authority_count": {
+      "const": 18
+    },
+    "authority_edge_count": {
+      "const": 37
+    },
+    "capture_a_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "capture_b_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "claim_scope": {
+      "const": "ARCHITECTURE_ONLY"
+    },
+    "code": {
+      "const": "P75A200_PLAN_CONSISTENT"
+    },
+    "detail": {
+      "const": "ALL_18_AUTHORITIES_AND_37_EDGES_CONSISTENT"
+    },
+    "implementation_evidence": {
+      "const": "NOT_EVALUATED"
+    },
+    "input_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "runtime_evidence": {
+      "const": "NOT_EVALUATED"
+    },
+    "schema": {
+      "const": "tetra.release.security-architecture-validation-report.v2"
+    },
+    "status": {
+      "const": "PLAN_CONSISTENT"
+    }
+  },
+  "required": [
+    "schema",
+    "status",
+    "code",
+    "claim_scope",
+    "implementation_evidence",
+    "runtime_evidence",
+    "architecture_graph_sha256",
+    "architecture_authority_sha256",
+    "authority_count",
+    "authority_edge_count",
+    "capture_a_sha256",
+    "capture_b_sha256",
+    "input_sha256",
+    "detail"
+  ],
+  "type": "object",
+  "$defs": {
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    }
+  }
+}

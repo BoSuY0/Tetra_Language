@@ -44,6 +44,23 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return writeCanonical(stdout, stderr, receipt)
 	}
+	if len(argv) == 11 && argv[0] == "execute-task" && argv[1] == "--task" && argv[3] == "--graph" && argv[5] == "--task-io" && argv[7] == "--proof-registry" && argv[9] == "--private-stage" {
+		repo, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		receipt, err := controller.ExecuteProductTask(context.Background(), controller.ProductTaskOptions{
+			RepoRoot: repo, TaskID: argv[2], GraphPath: argv[4], TaskIOPath: argv[6],
+			ProofPath: argv[8], PrivateStage: argv[10],
+			InvocationArgv: append([]string{"v1-roadmap-exec"}, argv...),
+		})
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return writeCanonical(stdout, stderr, receipt)
+	}
 	if len(argv) == 7 && argv[0] == "capture-bootstrap" && argv[1] == "--task" && argv[3] == "--raw-root" && argv[5] == "--out" {
 		repo, err := os.Getwd()
 		if err != nil {
@@ -53,6 +70,15 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		out := argv[6]
 		if !filepath.IsAbs(out) {
 			out = filepath.Join(repo, filepath.FromSlash(out))
+		}
+		if argv[2] == "WK-EXE-06" {
+			inputs := filepath.Join(repo, ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/bootstrap-trust-inputs.v1.json")
+			bundle, err := freeze.CaptureTrustBundleFiles(context.Background(), repo, inputs, out)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			return writeCanonical(stdout, stderr, bundle)
 		}
 		envelope, err := controller.CaptureBootstrap(context.Background(), controller.CaptureBootstrapOptions{RepoRoot: repo, GitPath: "/usr/bin/git", TaskID: argv[2], RawRoot: argv[4], Out: out, Argv: append([]string{"v1-roadmap-exec"}, argv...)})
 		if err != nil {
@@ -87,7 +113,33 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		}
 		return writeCanonical(stdout, stderr, result)
 	}
-	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-0N --private-stage ABS --provisional-receipt ABS | capture-bootstrap --task WK-EXE-0N --raw-root ABS --out PATH | run-bootstrap-mutation-corpus --task WK-EXE-05 --corpus PATH --private-stage ABS --raw-result ABS | freeze --capsule PATH --verification-root PATH")
+	if len(argv) == 9 && argv[0] == "release-bootstrap-trust-ready" && argv[1] == "--trust-inputs" && argv[3] == "--trust-bundle" && argv[5] == "--proof-seal" && argv[7] == "--out" {
+		repo, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		result, err := freeze.ReleaseTrustReadyFiles(repo, argv[2], argv[4], argv[6], argv[8])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return writeCanonical(stdout, stderr, result)
+	}
+	if len(argv) == 9 && argv[0] == "acquire-bootstrap-trust-ready" && argv[1] == "--trust-inputs" && argv[3] == "--trust-bundle" && argv[5] == "--proof-seal" && argv[7] == "--receipt" {
+		repo, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		result, err := freeze.AcquireTrustReadyFiles(repo, argv[2], argv[4], argv[6], argv[8])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return writeCanonical(stdout, stderr, result)
+	}
+	fmt.Fprintln(stderr, "usage: v1-roadmap-exec policy | execute-bootstrap-task --task WK-EXE-0N --private-stage ABS --provisional-receipt ABS | execute-task --task V1-NNN --graph PATH --task-io PATH --proof-registry PATH --private-stage ABS | capture-bootstrap --task WK-EXE-0N --raw-root ABS --out PATH | run-bootstrap-mutation-corpus --task WK-EXE-05|06 --corpus PATH --private-stage ABS --raw-result ABS | freeze --capsule PATH --verification-root PATH | release-bootstrap-trust-ready --trust-inputs ABS --trust-bundle ABS --proof-seal ABS --out ABS | acquire-bootstrap-trust-ready --trust-inputs ABS --trust-bundle ABS --proof-seal ABS --receipt ABS")
 	return 2
 }
 

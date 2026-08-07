@@ -299,6 +299,36 @@ func TestLinkObjectWebMakeSliceLengthContractGuards(t *testing.T) {
 	}
 }
 
+func TestLinkObjectWebBumpAllocationsRealignAfterOddByteSlices(t *testing.T) {
+	obj, err := CodegenObject([]ir.IRFunc{{
+		Name: "main", LocalSlots: 4, ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 18},
+			{Kind: ir.IRMakeSliceU8},
+			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRStoreLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: 1},
+			{Kind: ir.IRMakeSliceI32},
+			{Kind: ir.IRStoreLocal, Local: 3},
+			{Kind: ir.IRStoreLocal, Local: 2},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}}, "main")
+	if err != nil {
+		t.Fatalf("CodegenObject: %v", err)
+	}
+	module, err := LinkObject(obj)
+	if err != nil {
+		t.Fatalf("LinkObject: %v", err)
+	}
+	// global.get heap; i32.const 15; i32.add; i32.const -16; i32.and
+	alignment := []byte{0x23, 0x00, 0x41, 0x0f, 0x6a, 0x41, 0x70, 0x71}
+	if got := bytes.Count(module, alignment); got < 2 {
+		t.Fatalf("web bump allocator alignment sequences = %d, want at least 2", got)
+	}
+}
+
 func TestLinkObjectWebRawSliceFromPartsBuildsScopedView(t *testing.T) {
 	obj, err := CodegenObject([]ir.IRFunc{{
 		Name:        "main",

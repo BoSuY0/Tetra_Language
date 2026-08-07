@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/rust-repair-corpus.v1.schema.json",
+  "title": "RustCompilerRepairCorpusV1",
+  "$comment": "Identity domain tetra.release.rust-repair-corpus.v1; outer ID key corpus_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "source_tree",
+    "repair_commit_set",
+    "llvm_gitlink",
+    "file_binding_count",
+    "file_bindings",
+    "test_row_count",
+    "test_rows",
+    "expected_output_set",
+    "limits",
+    "nonclaims",
+    "corpus_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/rust-repair-corpus.v1.schema.json"
+    },
+    "source_tree": {
+      "$ref": "rust-extracted-tree.v1.schema.json"
+    },
+    "repair_commit_set": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "llvm_gitlink": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "file_binding_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "file_bindings": {
+      "type": "array",
+      "items": {
+        "$ref": "source-file-binding.v1.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "test_row_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "test_rows": {
+      "type": "array",
+      "items": {
+        "$ref": "rust-repair-test-row.v1.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "expected_output_set": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "limits": {
+      "$ref": "limit-profile.v1.schema.json"
+    },
+    "nonclaims": {
+      "$ref": "nonclaim-set.v1.schema.json"
+    },
+    "corpus_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

@@ -1,0 +1,528 @@
+// Canonical bridge from committed scene text to shaped DisplayList runs and
+// generation-bound FreeType glyph-mask leases. All storage is caller-owned.
+// The second half of every arena is draft storage, so a failed build preserves
+// the previously committed frame resources exactly.
+// Effects: mem, surface
+module lib.core.surface_text_frame
+
+import lib.core.scene as scene
+import lib.core.surface as surface
+import lib.core.text as text
+import lib.core.surface_renderer as cpu
+
+struct TextFrameBuilder:
+    run_words: []i32
+    glyph_words: []i32
+    glyph_entries: []i32
+    glyph_pixels: []u8
+    active_run_count: Int
+    active_glyph_word_count: Int
+    active_resource_count: Int
+    active_pixel_count: Int
+    active_generation: Int
+    incremental_fast_paths: Int
+
+struct TextFrameProgress:
+    run_used: Int
+    glyph_word_used: Int
+    resource_used: Int
+    pixel_used: Int
+    pixel_copy_start: Int
+    reference_resources: Bool
+    pen_x: Int
+    line_origin_x: Int
+    line_origin_y: Int
+
+func init(run_words: []i32, glyph_words: []i32, glyph_entries: []i32, glyph_pixels: []u8) -> TextFrameBuilder:
+    return TextFrameBuilder(run_words: run_words, glyph_words: glyph_words, glyph_entries: glyph_entries, glyph_pixels: glyph_pixels, active_run_count: 0, active_glyph_word_count: 0, active_resource_count: 0, active_pixel_count: 0, active_generation: 0, incremental_fast_paths: 0)
+
+func run_stride() -> Int:
+    return 11
+
+func glyph_stride() -> Int:
+    return 6
+
+func glyph_entry_stride() -> Int:
+    return 11
+
+func text_min(left: Int, right: Int) -> Int:
+    if left < right:
+        return left
+    return right
+
+func text_max(left: Int, right: Int) -> Int:
+    if left > right:
+        return left
+    return right
+
+func run_count(builder: borrow TextFrameBuilder) -> Int:
+    return builder.active_run_count
+
+func glyph_count(builder: borrow TextFrameBuilder) -> Int:
+    return builder.active_glyph_word_count / glyph_stride()
+
+func resource_count(builder: borrow TextFrameBuilder) -> Int:
+    return builder.active_resource_count
+
+func generation(builder: borrow TextFrameBuilder) -> Int:
+    return builder.active_generation
+
+func incremental_fast_path_count(builder: borrow TextFrameBuilder) -> Int:
+    return builder.incremental_fast_paths
+
+func glyph_runs(builder: TextFrameBuilder) -> scene.GlyphRunTable:
+    return scene.glyph_run_table_with_bounds(builder.run_words, builder.glyph_words, builder.active_run_count)
+
+func frame_resources(builder: TextFrameBuilder) -> cpu.FrameResources:
+    return cpu.glyph_mask_table(builder.glyph_entries, builder.glyph_pixels, builder.active_resource_count)
+
+func storage_valid(builder: borrow TextFrameBuilder) -> Bool:
+    return builder.run_words.len % 2 == 0 && builder.glyph_words.len % 2 == 0 && builder.glyph_entries.len % 2 == 0 && builder.glyph_pixels.len % 2 == 0 && builder.run_words.len / 2 >= run_stride() && builder.glyph_words.len / 2 >= glyph_stride() && builder.glyph_entries.len / 2 >= glyph_entry_stride()
+
+func resource_find_draft(builder: borrow TextFrameBuilder, count: Int, font_handle: Int, glyph_id: Int, size_26_6: Int) -> Int:
+    let draft_base: Int = builder.glyph_entries.len / 2
+    var index: Int = 0
+    while index < count:
+        let base: Int = draft_base + index * glyph_entry_stride()
+        if builder.glyph_entries[base] == font_handle && builder.glyph_entries[base + 1] == glyph_id && builder.glyph_entries[base + 2] == size_26_6:
+            return index
+        index = index + 1
+    return -1
+
+func resource_find_active(builder: borrow TextFrameBuilder, font_handle: Int, glyph_id: Int, size_26_6: Int) -> Int:
+    var index: Int = 0
+    while index < builder.active_resource_count:
+        let base: Int = index * glyph_entry_stride()
+        if builder.glyph_entries[base] == font_handle && builder.glyph_entries[base + 1] == glyph_id && builder.glyph_entries[base + 2] == size_26_6:
+            return index
+        index = index + 1
+    return -1
+
+func reuse_active_resource(builder: inout TextFrameBuilder, active_index: Int, generation_value: Int, resource_used: Int, pixel_used: Int) -> Int
+uses mem:
+    if active_index < 0 || active_index >= builder.active_resource_count || resource_used < 0 || resource_used >= builder.glyph_entries.len / 2 / glyph_entry_stride() || pixel_used < 0:
+        return -scene.error_invalid()
+    let active_base: Int = active_index * glyph_entry_stride()
+    let source_offset: Int = builder.glyph_entries[active_base + 8]
+    let byte_count: Int = builder.glyph_entries[active_base + 9]
+    if source_offset < 0 || byte_count < 0 || source_offset > builder.glyph_pixels.len / 2 - byte_count || pixel_used > builder.glyph_pixels.len / 2 - byte_count:
+        return -scene.error_capacity()
+    let draft_base: Int = builder.glyph_entries.len / 2 + resource_used * glyph_entry_stride()
+    var field: Int = 0
+    while field < 8:
+        builder.glyph_entries[draft_base + field] = builder.glyph_entries[active_base + field]
+        field = field + 1
+    builder.glyph_entries[draft_base + 8] = pixel_used
+    builder.glyph_entries[draft_base + 9] = byte_count
+    builder.glyph_entries[draft_base + 10] = generation_value
+    let pixel_draft_base: Int = builder.glyph_pixels.len / 2
+    var byte_index: Int = 0
+    while byte_index < byte_count:
+        builder.glyph_pixels[pixel_draft_base + pixel_used + byte_index] = builder.glyph_pixels[source_offset + byte_index]
+        byte_index = byte_index + 1
+    return byte_count
+
+func reference_active_resource(builder: inout TextFrameBuilder, active_index: Int, generation_value: Int, resource_used: Int) -> Int
+uses mem:
+    if active_index < 0 || active_index >= builder.active_resource_count || resource_used < 0 || resource_used >= builder.glyph_entries.len / 2 / glyph_entry_stride():
+        return -scene.error_invalid()
+    let active_base: Int = active_index * glyph_entry_stride()
+    let source_offset: Int = builder.glyph_entries[active_base + 8]
+    let byte_count: Int = builder.glyph_entries[active_base + 9]
+    if source_offset < 0 || byte_count < 0 || source_offset > builder.active_pixel_count - byte_count || builder.active_pixel_count > builder.glyph_pixels.len / 2:
+        return -scene.error_state()
+    let draft_base: Int = builder.glyph_entries.len / 2 + resource_used * glyph_entry_stride()
+    var field: Int = 0
+    while field < 10:
+        builder.glyph_entries[draft_base + field] = builder.glyph_entries[active_base + field]
+        field = field + 1
+    builder.glyph_entries[draft_base + 10] = generation_value
+    return 0
+
+func reuse_active_node(builder: inout TextFrameBuilder, progress: inout TextFrameProgress, node_key: scene.Key, generation_value: Int) -> Int
+uses mem:
+    var active_run: Int = 0
+    while active_run < builder.active_run_count:
+        let candidate_base: Int = active_run * run_stride()
+        if builder.run_words[candidate_base] == node_key.hi && builder.run_words[candidate_base + 1] == node_key.lo:
+            break
+        active_run = active_run + 1
+    if active_run >= builder.active_run_count:
+        return 0
+    var copied_runs: Int = 0
+    while active_run < builder.active_run_count:
+        let active_base: Int = active_run * run_stride()
+        if builder.run_words[active_base] != node_key.hi || builder.run_words[active_base + 1] != node_key.lo:
+            break
+        if progress.run_used >= builder.run_words.len / 2 / run_stride():
+            return -scene.error_capacity()
+        let active_glyph_start: Int = builder.run_words[active_base + 2]
+        let active_glyph_count: Int = builder.run_words[active_base + 3]
+        if active_glyph_start < 0 || active_glyph_count < 0 || active_glyph_start > builder.active_glyph_word_count / glyph_stride() - active_glyph_count || progress.glyph_word_used > builder.glyph_words.len / 2 - active_glyph_count * glyph_stride():
+            return -scene.error_state()
+        let draft_run_base: Int = builder.run_words.len / 2 + progress.run_used * run_stride()
+        var field: Int = 0
+        while field < run_stride():
+            builder.run_words[draft_run_base + field] = builder.run_words[active_base + field]
+            field = field + 1
+        builder.run_words[draft_run_base + 2] = progress.glyph_word_used / glyph_stride()
+        var glyph_index: Int = 0
+        while glyph_index < active_glyph_count:
+            let active_glyph_base: Int = (active_glyph_start + glyph_index) * glyph_stride()
+            let draft_glyph_base: Int = builder.glyph_words.len / 2 + progress.glyph_word_used + glyph_index * glyph_stride()
+            field = 0
+            while field < glyph_stride():
+                builder.glyph_words[draft_glyph_base + field] = builder.glyph_words[active_glyph_base + field]
+                field = field + 1
+            let glyph_id: Int = builder.glyph_words[active_glyph_base]
+            let font_handle: Int = builder.run_words[active_base + 4]
+            let size_26_6: Int = builder.run_words[active_base + 5]
+            if resource_find_draft(builder, progress.resource_used, font_handle, glyph_id, size_26_6) < 0:
+                let active_resource: Int = resource_find_active(builder, font_handle, glyph_id, size_26_6)
+                if active_resource < 0:
+                    return -scene.error_state()
+                var reused_bytes: Int = 0
+                if progress.reference_resources:
+                    reused_bytes = reference_active_resource(builder, active_resource, generation_value, progress.resource_used)
+                else:
+                    reused_bytes = reuse_active_resource(builder, active_resource, generation_value, progress.resource_used, progress.pixel_used)
+                if reused_bytes < 0:
+                    return reused_bytes
+                progress.pixel_used = progress.pixel_used + reused_bytes
+                progress.resource_used = progress.resource_used + 1
+            glyph_index = glyph_index + 1
+        progress.glyph_word_used = progress.glyph_word_used + active_glyph_count * glyph_stride()
+        progress.run_used = progress.run_used + 1
+        copied_runs = copied_runs + 1
+        active_run = active_run + 1
+    return copied_runs
+
+func hard_break_cluster(value: borrow []u8) -> Bool:
+    if value.len == 1:
+        return value[0] == 10 || value[0] == 13
+    if value.len == 2:
+        return value[0] == 13 && value[1] == 10
+    if value.len == 3:
+        return value[0] == 226 && value[1] == 128 && (value[2] == 168 || value[2] == 169)
+    return false
+
+func contains_hard_break(value: borrow []u8) -> Bool:
+    var index: Int = 0
+    while index < value.len:
+        if value[index] == 10 || value[index] == 13:
+            return true
+        if index + 2 < value.len && value[index] == 226 && value[index + 1] == 128 && (value[index + 2] == 168 || value[index + 2] == 169):
+            return true
+        index = index + 1
+    return false
+
+func advance_hard_line(progress: inout TextFrameProgress, style: scene.TextStyleProps) -> Int:
+    if progress.pen_x == -2147483648:
+        return scene.error_invalid()
+    progress.line_origin_x = 0 - progress.pen_x
+    var line_height: Int = style.line_height_26_6
+    if line_height <= 0:
+        line_height = style.size_26_6
+    let next_y: scene.Fixed26_6 = scene.fixed_26_6_add(progress.line_origin_y, line_height)
+    if next_y.error != scene.error_ok():
+        return scene.error_invalid()
+    progress.line_origin_y = next_y.value
+    return scene.error_ok()
+
+func append_empty_run(builder: inout TextFrameBuilder, progress: inout TextFrameProgress, node_key: scene.Key, style: scene.TextStyleProps, font_handle: Int) -> Int:
+    if font_handle <= 0 || progress.run_used < 0 || progress.run_used >= builder.run_words.len / 2 / run_stride():
+        return scene.error_capacity()
+    let run_base: Int = builder.run_words.len / 2 + progress.run_used * run_stride()
+    builder.run_words[run_base] = node_key.hi
+    builder.run_words[run_base + 1] = node_key.lo
+    builder.run_words[run_base + 2] = progress.glyph_word_used / glyph_stride()
+    builder.run_words[run_base + 3] = 0
+    builder.run_words[run_base + 4] = font_handle
+    builder.run_words[run_base + 5] = style.size_26_6
+    builder.run_words[run_base + 6] = style.color_rgba
+    builder.run_words[run_base + 7] = 0
+    builder.run_words[run_base + 8] = 0
+    builder.run_words[run_base + 9] = 0
+    builder.run_words[run_base + 10] = 0
+    progress.run_used = progress.run_used + 1
+    return scene.error_ok()
+
+func rasterize_missing(builder: inout TextFrameBuilder, font: surface.FontHandle, glyph_id: Int, size_26_6: Int, generation_value: Int, resource_used: Int, pixel_used: Int, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+uses mem, surface:
+    if resource_used < 0 || resource_used >= builder.glyph_entries.len / 2 / glyph_entry_stride() || pixel_used < 0 || metrics.len < 8 || required.len < 1:
+        return -scene.error_capacity()
+    let raster: surface.GlyphRasterResult = surface.raster_glyph(font, glyph_id, size_26_6, raster_scratch, metrics, required)
+    if raster.status == surface.text_status_insufficient_capacity():
+        return -scene.error_capacity()
+    if raster.status != surface.text_status_ok() || raster.required_bytes < 0 || raster.required_bytes > builder.glyph_pixels.len / 2 - pixel_used:
+        return -scene.error_invalid()
+    let pixel_draft_base: Int = builder.glyph_pixels.len / 2
+    var byte_index: Int = 0
+    while byte_index < raster.required_bytes:
+        builder.glyph_pixels[pixel_draft_base + pixel_used + byte_index] = raster_scratch[byte_index]
+        byte_index = byte_index + 1
+    let entry_base: Int = builder.glyph_entries.len / 2 + resource_used * glyph_entry_stride()
+    builder.glyph_entries[entry_base] = font.value
+    builder.glyph_entries[entry_base + 1] = glyph_id
+    builder.glyph_entries[entry_base + 2] = size_26_6
+    builder.glyph_entries[entry_base + 3] = metrics[0]
+    builder.glyph_entries[entry_base + 4] = metrics[1]
+    builder.glyph_entries[entry_base + 5] = metrics[2]
+    builder.glyph_entries[entry_base + 6] = metrics[3]
+    builder.glyph_entries[entry_base + 7] = metrics[4]
+    builder.glyph_entries[entry_base + 8] = pixel_used
+    builder.glyph_entries[entry_base + 9] = raster.required_bytes
+    builder.glyph_entries[entry_base + 10] = generation_value
+    return raster.required_bytes
+
+func append_segment(builder: inout TextFrameBuilder, progress: inout TextFrameProgress, node_key: scene.Key, style: scene.TextStyleProps, font_handle: Int, segment: borrow []u8, final_segment: Bool, generation_value: Int, shape_scratch: inout []i32, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+uses mem, surface:
+    if font_handle <= 0 || segment.len <= 0 || progress.run_used < 0 || progress.glyph_word_used < 0 || progress.resource_used < 0 || progress.pixel_used < 0 || progress.run_used >= builder.run_words.len / 2 / run_stride():
+        return scene.error_capacity()
+    let shaped: surface.TextShapeResult = surface.shape_utf8(surface.FontHandle(value: font_handle), segment, style.size_26_6, style.direction, shape_scratch, required)
+    if shaped.status == surface.text_status_insufficient_capacity():
+        return scene.error_capacity()
+    if shaped.status != surface.text_status_ok() || shaped.required_words <= 0 || shaped.required_words % glyph_stride() != 0 || shaped.required_words > shape_scratch.len || shaped.required_words > builder.glyph_words.len / 2 - progress.glyph_word_used || !text.fallback_glyph_words_complete(shape_scratch, shaped.required_words):
+        return scene.error_unsupported()
+    let glyphs_in_run: Int = shaped.required_words / glyph_stride()
+    let glyph_draft_base: Int = builder.glyph_words.len / 2
+    var shaped_index: Int = 0
+    while shaped_index < shaped.required_words:
+        var word: Int = shape_scratch[shaped_index]
+        if shaped_index % glyph_stride() == 2 && (!final_segment || shaped_index / glyph_stride() + 1 < glyphs_in_run):
+            let advance: scene.Fixed26_6 = scene.fixed_26_6_add(word, style.letter_spacing_26_6)
+            if advance.error != scene.error_ok():
+                return scene.error_invalid()
+            word = advance.value
+        if shaped_index % glyph_stride() == 4:
+            let positioned_x: scene.Fixed26_6 = scene.fixed_26_6_add(word, progress.line_origin_x)
+            if positioned_x.error != scene.error_ok():
+                return scene.error_invalid()
+            word = positioned_x.value
+        if shaped_index % glyph_stride() == 5:
+            if progress.line_origin_y == -2147483648:
+                return scene.error_invalid()
+            let positioned_y: scene.Fixed26_6 = scene.fixed_26_6_add(word, 0 - progress.line_origin_y)
+            if positioned_y.error != scene.error_ok():
+                return scene.error_invalid()
+            word = positioned_y.value
+        builder.glyph_words[glyph_draft_base + progress.glyph_word_used + shaped_index] = word
+        if shaped_index % glyph_stride() == 2:
+            let next_pen: scene.Fixed26_6 = scene.fixed_26_6_add(progress.pen_x, word)
+            if next_pen.error != scene.error_ok():
+                return scene.error_invalid()
+            progress.pen_x = next_pen.value
+        shaped_index = shaped_index + 1
+    let run_base: Int = builder.run_words.len / 2 + progress.run_used * run_stride()
+    builder.run_words[run_base] = node_key.hi
+    builder.run_words[run_base + 1] = node_key.lo
+    builder.run_words[run_base + 2] = progress.glyph_word_used / glyph_stride()
+    builder.run_words[run_base + 3] = glyphs_in_run
+    builder.run_words[run_base + 4] = font_handle
+    builder.run_words[run_base + 5] = style.size_26_6
+    builder.run_words[run_base + 6] = style.color_rgba
+    var glyph_index: Int = 0
+    while glyph_index < glyphs_in_run:
+        let glyph_id: Int = shape_scratch[glyph_index * glyph_stride()]
+        if resource_find_draft(builder, progress.resource_used, font_handle, glyph_id, style.size_26_6) < 0:
+            let active_index: Int = resource_find_active(builder, font_handle, glyph_id, style.size_26_6)
+            var raster_bytes: Int = 0
+            if active_index >= 0:
+                if progress.reference_resources:
+                    raster_bytes = reference_active_resource(builder, active_index, generation_value, progress.resource_used)
+                else:
+                    raster_bytes = reuse_active_resource(builder, active_index, generation_value, progress.resource_used, progress.pixel_used)
+            else:
+                raster_bytes = rasterize_missing(builder, surface.FontHandle(value: font_handle), glyph_id, style.size_26_6, generation_value, progress.resource_used, progress.pixel_used, raster_scratch, metrics, required)
+            if raster_bytes < 0:
+                return 0 - raster_bytes
+            progress.pixel_used = progress.pixel_used + raster_bytes
+            progress.resource_used = progress.resource_used + 1
+        glyph_index = glyph_index + 1
+    var bounds_left: Int = 2147483647
+    var bounds_top: Int = 2147483647
+    var bounds_right: Int = -2147483647
+    var bounds_bottom: Int = -2147483647
+    var bounds_pen_x: Int = 0
+    var bounds_pen_y: Int = style.line_height_26_6
+    if bounds_pen_y <= 0:
+        bounds_pen_y = style.size_26_6
+    glyph_index = 0
+    while glyph_index < glyphs_in_run:
+        let glyph_word_base: Int = glyph_draft_base + progress.glyph_word_used + glyph_index * glyph_stride()
+        let bounds_glyph_id: Int = builder.glyph_words[glyph_word_base]
+        let resource_index: Int = resource_find_draft(builder, progress.resource_used, font_handle, bounds_glyph_id, style.size_26_6)
+        if resource_index < 0:
+            return scene.error_state()
+        let resource_base: Int = builder.glyph_entries.len / 2 + resource_index * glyph_entry_stride()
+        let glyph_x: Int = bounds_pen_x + builder.glyph_words[glyph_word_base + 4] + builder.glyph_entries[resource_base + 6] * 64
+        let glyph_y: Int = bounds_pen_y - builder.glyph_words[glyph_word_base + 5] - builder.glyph_entries[resource_base + 7] * 64
+        let glyph_right: Int = glyph_x + builder.glyph_entries[resource_base + 3] * 64
+        let glyph_bottom: Int = glyph_y + builder.glyph_entries[resource_base + 4] * 64
+        bounds_left = text_min(bounds_left, glyph_x)
+        bounds_top = text_min(bounds_top, glyph_y)
+        bounds_right = text_max(bounds_right, glyph_right)
+        bounds_bottom = text_max(bounds_bottom, glyph_bottom)
+        bounds_pen_x = bounds_pen_x + builder.glyph_words[glyph_word_base + 2]
+        bounds_pen_y = bounds_pen_y + builder.glyph_words[glyph_word_base + 3]
+        glyph_index = glyph_index + 1
+    if bounds_right <= bounds_left || bounds_bottom <= bounds_top:
+        return scene.error_invalid()
+    builder.run_words[run_base + 7] = bounds_left
+    builder.run_words[run_base + 8] = bounds_top
+    builder.run_words[run_base + 9] = bounds_right - bounds_left
+    builder.run_words[run_base + 10] = bounds_bottom - bounds_top
+    progress.glyph_word_used = progress.glyph_word_used + shaped.required_words
+    progress.run_used = progress.run_used + 1
+    return scene.error_ok()
+
+func append_text_content(builder: inout TextFrameBuilder, progress: inout TextFrameProgress, node_key: scene.Key, style: scene.TextStyleProps, exact_text: []u8, fallback: borrow text.FontFallbackChain, generation_value: Int, shape_scratch: inout []i32, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+uses mem, surface:
+    let byte_count: Int = exact_text.len
+    if byte_count <= 0 || style.size_26_6 <= 0:
+        return scene.error_invalid()
+    let text_buffer: text.TextBuffer = text.TextBuffer(bytes: exact_text, len: byte_count, capacity: byte_count)
+    progress.pen_x = 0
+    progress.line_origin_x = 0
+    progress.line_origin_y = 0
+    let node_run_start: Int = progress.run_used
+    var cluster_start: Int = 0
+    var segment_start: Int = 0
+    var segment_font: Int = 0
+    if !contains_hard_break(exact_text.borrow()):
+        let whole_shape: text.FallbackShapeResult = text.shape_fallback_cluster(fallback, exact_text.borrow(), style.size_26_6, style.direction, shape_scratch, required)
+        if whole_shape.status == text.fallback_status_ok():
+            let whole_status: Int = append_segment(builder, progress, node_key, style, whole_shape.font_handle, exact_text.borrow(), true, generation_value, shape_scratch, raster_scratch, metrics, required)
+            if whole_status != scene.error_ok():
+                return whole_status
+            cluster_start = byte_count
+            segment_start = byte_count
+    while cluster_start < byte_count:
+        let cluster_end: Int = text.next_grapheme_start(text_buffer, cluster_start)
+        if cluster_end <= cluster_start || cluster_end > byte_count:
+            return scene.error_invalid()
+        let cluster: []u8 = exact_text.window(cluster_start, cluster_end - cluster_start)
+        if hard_break_cluster(__method.borrow(cluster)):
+            if cluster_start > segment_start:
+                let line_segment_status: Int = append_segment(builder, progress, node_key, style, segment_font, __method.borrow(exact_text.window(segment_start, cluster_start - segment_start)), true, generation_value, shape_scratch, raster_scratch, metrics, required)
+                if line_segment_status != scene.error_ok():
+                    return line_segment_status
+            let line_status: Int = advance_hard_line(progress, style)
+            if line_status != scene.error_ok():
+                return line_status
+            segment_start = cluster_end
+            segment_font = 0
+            cluster_start = cluster_end
+            continue
+        let selected: text.FallbackShapeResult = text.shape_fallback_cluster(fallback, __method.borrow(exact_text.window(cluster_start, cluster_end - cluster_start)), style.size_26_6, style.direction, shape_scratch, required)
+        if selected.status != text.fallback_status_ok():
+            if selected.status == surface.text_status_insufficient_capacity():
+                return scene.error_capacity()
+            return scene.error_unsupported()
+        if segment_font == 0:
+            segment_font = selected.font_handle
+        else if selected.font_handle != segment_font:
+            let segment_status: Int = append_segment(builder, progress, node_key, style, segment_font, __method.borrow(exact_text.window(segment_start, cluster_start - segment_start)), false, generation_value, shape_scratch, raster_scratch, metrics, required)
+            if segment_status != scene.error_ok():
+                return segment_status
+            segment_start = cluster_start
+            segment_font = selected.font_handle
+        cluster_start = cluster_end
+    if segment_start < byte_count:
+        let final_status: Int = append_segment(builder, progress, node_key, style, segment_font, __method.borrow(exact_text.window(segment_start, byte_count - segment_start)), true, generation_value, shape_scratch, raster_scratch, metrics, required)
+        if final_status != scene.error_ok():
+            return final_status
+    if progress.run_used == node_run_start:
+        return append_empty_run(builder, progress, node_key, style, fallback.handles[0])
+    return scene.error_ok()
+
+func commit_draft(builder: inout TextFrameBuilder, run_used: Int, glyph_word_used: Int, resource_used: Int, pixel_used: Int, pixel_copy_start: Int, generation_value: Int) -> Int
+uses mem:
+    if pixel_copy_start < 0 || pixel_copy_start > pixel_used || pixel_used > builder.glyph_pixels.len / 2:
+        return scene.error_invalid()
+    var index: Int = 0
+    let run_word_count: Int = run_used * run_stride()
+    let run_draft_base: Int = builder.run_words.len / 2
+    while index < run_word_count:
+        builder.run_words[index] = builder.run_words[run_draft_base + index]
+        index = index + 1
+    index = 0
+    let glyph_draft_base: Int = builder.glyph_words.len / 2
+    while index < glyph_word_used:
+        builder.glyph_words[index] = builder.glyph_words[glyph_draft_base + index]
+        index = index + 1
+    index = 0
+    let entry_word_count: Int = resource_used * glyph_entry_stride()
+    let entry_draft_base: Int = builder.glyph_entries.len / 2
+    while index < entry_word_count:
+        builder.glyph_entries[index] = builder.glyph_entries[entry_draft_base + index]
+        index = index + 1
+    index = pixel_copy_start
+    let pixel_draft_base: Int = builder.glyph_pixels.len / 2
+    while index < pixel_used:
+        builder.glyph_pixels[index] = builder.glyph_pixels[pixel_draft_base + index]
+        index = index + 1
+    builder.active_run_count = run_used
+    builder.active_glyph_word_count = glyph_word_used
+    builder.active_resource_count = resource_used
+    builder.active_pixel_count = pixel_used
+    builder.active_generation = generation_value
+    return scene.error_ok()
+
+func build_with_previous(builder: inout TextFrameBuilder, arena: borrow scene.SceneArena, previous: scene.ResolvedScene, resolved: scene.ResolvedScene, reuse_previous: Bool, fallback: borrow text.FontFallbackChain, text_scratch: inout []u8, shape_scratch: inout []i32, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+uses mem, surface:
+    if !storage_valid(builder) || !scene.resolved_scene_valid(arena, resolved) || !text.font_fallback_chain_valid(fallback) || metrics.len < 8 || required.len < 1:
+        return scene.error_invalid()
+    let generation_value: Int = scene.resolved_scene_epoch(resolved)
+    let active_reusable: Bool = reuse_previous && builder.active_generation == scene.resolved_scene_epoch(previous) && scene.resolved_scene_valid(arena, previous)
+    let reference_resources: Bool = active_reusable && builder.active_pixel_count >= 0 && builder.active_pixel_count <= builder.glyph_pixels.len / 4
+    var initial_pixel_used: Int = 0
+    if reference_resources:
+        initial_pixel_used = builder.active_pixel_count
+    var progress: TextFrameProgress = TextFrameProgress(run_used: 0, glyph_word_used: 0, resource_used: 0, pixel_used: initial_pixel_used, pixel_copy_start: initial_pixel_used, reference_resources: reference_resources, pen_x: 0, line_origin_x: 0, line_origin_y: 0)
+    var node_index: Int = 0
+    while node_index < scene.resolved_node_count(arena, resolved):
+        let node: scene.NodeRef = scene.resolved_node_at(arena, resolved, node_index)
+        let content: scene.TextRef = scene.node_text(arena, node)
+        if !scene.text_ref_is_none(content):
+            let byte_count: Int = scene.text_byte_len(arena, content)
+            if byte_count < 0 || byte_count > text_scratch.len:
+                return scene.error_capacity()
+            if byte_count > 0:
+                let style_ref: scene.TextStyleRef = scene.node_text_style(arena, node)
+                if scene.text_style_ref_is_none(style_ref):
+                    return scene.error_invalid()
+                let style: scene.TextStyleProps = scene.text_style_at(arena, style_ref)
+                if style.size_26_6 <= 0:
+                    return scene.error_capacity()
+                if scene.copy_text_bytes(arena, content, text_scratch) != byte_count:
+                    return scene.error_invalid()
+                var exact_text: []u8 = text_scratch.prefix(byte_count)
+                let node_key: scene.Key = scene.node_key(arena, node)
+                if active_reusable:
+                    let old_index: Int = scene.resolved_find_index(arena, previous, node_key)
+                    if old_index >= 0:
+                        let old_node: scene.NodeRef = scene.resolved_node_at(arena, previous, old_index)
+                        let old_content_slot: Int = scene.resolved_get(arena, previous, old_node.slot + 5)
+                        let old_style_slot: Int = scene.resolved_get(arena, previous, old_node.slot + 13)
+                        if scene.resolved_text_slots_equal(arena, previous, old_content_slot, resolved, content.slot) && scene.resolved_text_style_slots_equal(arena, previous, old_style_slot, resolved, style_ref.slot):
+                            let reused_runs: Int = reuse_active_node(builder, progress, node_key, generation_value)
+                            if reused_runs < 0:
+                                return 0 - reused_runs
+                            if reused_runs > 0:
+                                node_index = node_index + 1
+                                continue
+                let append_status: Int = append_text_content(builder, progress, node_key, style, exact_text, fallback, generation_value, shape_scratch, raster_scratch, metrics, required)
+                if append_status != scene.error_ok():
+                    return append_status
+        node_index = node_index + 1
+    return commit_draft(builder, progress.run_used, progress.glyph_word_used, progress.resource_used, progress.pixel_used, progress.pixel_copy_start, generation_value)
+
+func build(builder: inout TextFrameBuilder, arena: borrow scene.SceneArena, resolved: scene.ResolvedScene, fallback: borrow text.FontFallbackChain, text_scratch: inout []u8, shape_scratch: inout []i32, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+uses mem, surface:
+    let empty_scene: scene.ResolvedScene = scene.ResolvedScene(epoch: 0, bank: 0, words_len: 0)
+    return build_with_previous(builder, arena, empty_scene, resolved, false, fallback, text_scratch, shape_scratch, raster_scratch, metrics, required)
+
+func build_incremental(builder: inout TextFrameBuilder, arena: borrow scene.SceneArena, previous: scene.ResolvedScene, resolved: scene.ResolvedScene, fallback: borrow text.FontFallbackChain, text_scratch: inout []u8, shape_scratch: inout []i32, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+uses mem, surface:
+    return build_with_previous(builder, arena, previous, resolved, true, fallback, text_scratch, shape_scratch, raster_scratch, metrics, required)

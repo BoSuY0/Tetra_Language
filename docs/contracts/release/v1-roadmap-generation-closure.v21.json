@@ -1,0 +1,105 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v21",
+  "generation": "product-orchestration-v23",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v23.json",
+      "bytes_u64": "913427",
+      "sha256": "7c2e879a60e77ab7cc8be73c47d9d57e0bc1a72132060ea5c6164b46e5923d3a"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v23.json",
+      "bytes_u64": "4437981",
+      "sha256": "41176df4378b1f1bfafed7b5aa1b28070c074dcea6dca877b2036dd3c2c72a46"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v22.json",
+      "bytes_u64": "29315",
+      "sha256": "642704551def31be70668cdd0e1eb3b1b45d55a34c6650ffb583cc46c0741eb5"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v22.json",
+      "bytes_u64": "4646070",
+      "sha256": "57152afdefda2dea828d08e4ca64a067df304a97e5c6788e206ff87acd3b2300"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v23.json",
+      "bytes_u64": "9992294",
+      "sha256": "584e59fedd65e5e9e96e8bf9c7509dbb7ecea0d9f8a7d3681c5a044a95820dba"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v23.json",
+      "bytes_u64": "55202172",
+      "sha256": "552b5465bf5e40d9170a826c4d517b355a0e45d9aca198cc415d9b2a57f4ad69"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v23.json",
+      "bytes_u64": "139092",
+      "sha256": "a8b1f18156a280ab4a07b1b96c4b19e94cd62b0d75a093a24e5e4e34f026b74b"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v23.json",
+      "bytes_u64": "87300",
+      "sha256": "37a673a903778ec4e9af4a0f8f75fe1eaa4d69b588bfb334d7cb893b8601cc88"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v22.json",
+      "bytes_u64": "347302",
+      "sha256": "1dcc58960df6ec0cbb9b7f1da69a2777cf195105fe1611ec8c1bbf9d9d3b3dbf"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v22.json",
+      "bytes_u64": "3471",
+      "sha256": "3ea8ef3e3a491998112a12fad318e341af432dc858384d283ca91159cd469260"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v22.json",
+      "bytes_u64": "243360",
+      "sha256": "d9111056da41998de1bcaf1be34fe80526fe9019f797ff357677a19f8579c034"
+    },
+    {
+      "path": "docs/plans/2026-07-30-tetra-v1-product-orchestration-v23-dependency-dag.md",
+      "bytes_u64": "456",
+      "sha256": "e1a70bb5790c0e2825ae0a945a44cbe229e8e7739b61603d34ffbebf71f92b71"
+    }
+  ],
+  "member_count": 12,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v22.json",
+      "bytes_u64": "4488",
+      "sha256": "672b641a4648f2f903f126f0718027139be34fb74c39330c0181b2be6031a322"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v22.py",
+      "bytes_u64": "31468",
+      "sha256": "683f996c2ef42aab73d4d6fb027d89e535cba50b9170696df71fe55cc2943407"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v22.py",
+      "bytes_u64": "2166",
+      "sha256": "172fbd40dad63018a79e870cfd17f1eb2fa641247bead58756294b5d60ddc49f"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v23.py",
+      "bytes_u64": "22017",
+      "sha256": "f74b36747c3cb7bb0fa16c71e04b8972d19e5b61915929a58a4773ff9f6a9ccd"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v23.py",
+      "bytes_u64": "2166",
+      "sha256": "8f07bac24ece6e884571ad0c297090c4b70b0e6359c272c3ed31ce5e2ff97be1"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v23_actionlint_binding_test.py",
+      "bytes_u64": "5379",
+      "sha256": "7a61a7fb7f43fcb38e2d0617da0903cd58143fb7a51eece515f85022570e93c2"
+    },
+    {
+      "path": "docs/plans/2026-07-20-tetra-v1-single-agent-implementation-prompt.md",
+      "bytes_u64": "19033",
+      "sha256": "04ebde14c9eb4f227501345faeb3b826e176408d8d80b4395283d92e14e08619"
+    }
+  ],
+  "source_row_count": 7
+}

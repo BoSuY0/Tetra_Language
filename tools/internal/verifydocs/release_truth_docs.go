@@ -14,6 +14,83 @@ import (
 	ctarget "tetra_language/compiler/target"
 )
 
+const (
+	canonicalPathsRegistrySchema = "https://tetra-lang.org/schemas/release/" +
+		"canonical-paths.schema.json"
+)
+
+type canonicalPathAuthority struct {
+	Status string `json:"status"`
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+}
+
+type canonicalPathRow struct {
+	Ordinal         int      `json:"ordinal"`
+	ConceptID       string   `json:"concept_id"`
+	Kind            string   `json:"kind"`
+	CanonicalPath   string   `json:"canonical_path"`
+	SupersededPaths []string `json:"superseded_paths"`
+}
+
+type canonicalPathsRegistry struct {
+	Schema        string                 `json:"schema"`
+	SchemaVersion int                    `json:"schema_version"`
+	DecisionID    string                 `json:"decision_id"`
+	Authority     canonicalPathAuthority `json:"authority"`
+	RowCount      int                    `json:"row_count"`
+	Rows          []canonicalPathRow     `json:"rows"`
+	Nonclaims     []string               `json:"nonclaims"`
+}
+
+var requiredCanonicalConcepts = map[string]struct {
+	kind string
+	path string
+}{
+	"actor-capability-truth": {
+		"json", "docs/contracts/actors/actor-capability-manifest.v1.json",
+	},
+	"architecture-truth": {
+		"markdown", "docs/architecture/execution_kernel_v1.md",
+	},
+	"artifact-policy": {
+		"markdown", "docs/release/policy/artifact_policy.md",
+	},
+	"current-supported-surface": {
+		"markdown", "docs/spec/core/current_supported_surface.md",
+	},
+	"final-release-notes": {
+		"markdown", "docs/release-notes/v1_0.md",
+	},
+	"post-v1-promotion": {
+		"markdown", "docs/release/policy/post_v1_promotion_checklist.md",
+	},
+	"pre-rc-release-notes": {
+		"markdown", "docs/release-notes/drafts/v1_0_draft.md",
+	},
+	"rc-policy": {
+		"markdown", "docs/release/policy/rc_process.md",
+	},
+	"release-cut-guide": {
+		"markdown", "docs/release/v1_0/v1_0_release_cut_guide.md",
+	},
+	"release-handoff": {
+		"markdown", "docs/release/v1_0/v1_0_final_handoff.md",
+	},
+	"security-review": {
+		"markdown", "docs/audits/security/security-review.md",
+	},
+	"threat-model": {
+		"markdown", "docs/audits/security/threat-model.md",
+	},
+	"v1-release-checklist": {
+		"markdown", "docs/checklists/v1_0_release_gate.md",
+	},
+	"v1-scope": {
+		"markdown", "docs/spec/flow/v1_scope.md",
+	},
+}
+
 type manifest struct {
 	Targets []struct {
 		Triple string `json:"triple"`
@@ -75,6 +152,238 @@ func Run(root, manifestPath string) error {
 	return run(manifestPath)
 }
 
+// ValidateCanonicalPathsRegistry verifies uniqueness, exact canonical
+// locations, typed decision authority, and absence of superseded paths from
+// the live generated manifest and production docs validators.
+func ValidateCanonicalPathsRegistry(root, registryPath, manifestPath string) error {
+	registry, err := readCanonicalPathsRegistry(registryPath)
+	if err != nil {
+		return err
+	}
+	if registry.Schema != canonicalPathsRegistrySchema {
+		return fmt.Errorf("canonical paths schema is %q", registry.Schema)
+	}
+	if registry.SchemaVersion != 1 || registry.DecisionID != "A0" {
+		return fmt.Errorf(
+			"canonical paths identity is version=%d decision=%q",
+			registry.SchemaVersion,
+			registry.DecisionID,
+		)
+	}
+	if registry.Authority.Status != "DECIDED" {
+		return fmt.Errorf(
+			"canonical paths authority status is %q, want DECIDED",
+			registry.Authority.Status,
+		)
+	}
+	if registry.Authority.Kind != "typed_decision" {
+		return fmt.Errorf(
+			"canonical paths authority kind is %q, want typed_decision",
+			registry.Authority.Kind,
+		)
+	}
+	if registry.Authority.Source != "docs/release/v1_0/v1_0_scope_decisions.md" {
+		return fmt.Errorf("canonical paths authority source is not canonical")
+	}
+	if registry.RowCount != len(registry.Rows) {
+		return fmt.Errorf(
+			"canonical paths row_count is %d, want %d",
+			registry.RowCount,
+			len(registry.Rows),
+		)
+	}
+	seenConcepts := make(map[string]struct{}, len(registry.Rows))
+	seenPaths := make(map[string]string, len(registry.Rows))
+	var superseded []string
+	for index, row := range registry.Rows {
+		if row.Ordinal != index+1 {
+			return fmt.Errorf(
+				"canonical concept %q ordinal is %d, want %d",
+				row.ConceptID,
+				row.Ordinal,
+				index+1,
+			)
+		}
+		if _, exists := seenConcepts[row.ConceptID]; exists {
+			return fmt.Errorf("duplicate concept_id %q", row.ConceptID)
+		}
+		seenConcepts[row.ConceptID] = struct{}{}
+		expected, exists := requiredCanonicalConcepts[row.ConceptID]
+		if !exists {
+			return fmt.Errorf("unexpected canonical concept %q", row.ConceptID)
+		}
+		if row.Kind != expected.kind || row.CanonicalPath != expected.path {
+			return fmt.Errorf(
+				"canonical concept %q binding is %q/%q, want %q/%q",
+				row.ConceptID,
+				row.Kind,
+				row.CanonicalPath,
+				expected.kind,
+				expected.path,
+			)
+		}
+		if !cleanRepositoryPath(row.CanonicalPath) {
+			return fmt.Errorf("canonical concept %q has unsafe path", row.ConceptID)
+		}
+		if prior, exists := seenPaths[row.CanonicalPath]; exists {
+			return fmt.Errorf(
+				"canonical path %q is shared by %q and %q",
+				row.CanonicalPath,
+				prior,
+				row.ConceptID,
+			)
+		}
+		seenPaths[row.CanonicalPath] = row.ConceptID
+		for _, oldPath := range row.SupersededPaths {
+			if !cleanRepositoryPath(oldPath) || oldPath == row.CanonicalPath {
+				return fmt.Errorf(
+					"canonical concept %q has invalid superseded path %q",
+					row.ConceptID,
+					oldPath,
+				)
+			}
+			if prior, exists := seenPaths[oldPath]; exists {
+				return fmt.Errorf(
+					"path %q is duplicated between %q and %q",
+					oldPath,
+					prior,
+					row.ConceptID,
+				)
+			}
+			seenPaths[oldPath] = row.ConceptID
+			superseded = append(superseded, oldPath)
+		}
+	}
+	for conceptID := range requiredCanonicalConcepts {
+		if _, exists := seenConcepts[conceptID]; !exists {
+			return fmt.Errorf("missing canonical concept %q", conceptID)
+		}
+	}
+	if len(registry.Nonclaims) == 0 {
+		return fmt.Errorf("canonical paths registry has no residual nonclaims")
+	}
+	if manifestPath != "" {
+		if err := rejectSupersededReferences(manifestPath, superseded); err != nil {
+			return err
+		}
+	}
+	if root != "" {
+		for _, row := range registry.Rows {
+			path := filepath.Join(root, filepath.FromSlash(row.CanonicalPath))
+			info, err := os.Stat(path)
+			if err != nil || !info.Mode().IsRegular() {
+				return fmt.Errorf(
+					"canonical concept %q path is missing: %s",
+					row.ConceptID,
+					row.CanonicalPath,
+				)
+			}
+		}
+		if err := verifyCanonicalAuthority(root, registry.Authority); err != nil {
+			return err
+		}
+		validatorPaths, err := canonicalValidatorProductionPaths(root)
+		if err != nil {
+			return err
+		}
+		for _, path := range validatorPaths {
+			if err := rejectSupersededReferences(path, superseded); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func readCanonicalPathsRegistry(path string) (canonicalPathsRegistry, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return canonicalPathsRegistry{}, err
+	}
+	var registry canonicalPathsRegistry
+	if err := strictjson.Decode(raw, &registry, strictjson.DefaultLimits()); err != nil {
+		return canonicalPathsRegistry{}, fmt.Errorf(
+			"decode canonical paths registry: %w",
+			err,
+		)
+	}
+	return registry, nil
+}
+
+func cleanRepositoryPath(path string) bool {
+	return path != "" &&
+		filepath.IsAbs(path) == false &&
+		filepath.ToSlash(filepath.Clean(path)) == path &&
+		path != "." &&
+		!strings.HasPrefix(path, "../")
+}
+
+func rejectSupersededReferences(path string, superseded []string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read canonical reference surface %s: %w", path, err)
+	}
+	text := string(raw)
+	for _, oldPath := range superseded {
+		if strings.Contains(text, oldPath) {
+			return fmt.Errorf(
+				"%s contains superseded path %s",
+				path,
+				oldPath,
+			)
+		}
+	}
+	return nil
+}
+
+func verifyCanonicalAuthority(root string, authority canonicalPathAuthority) error {
+	path := filepath.Join(root, filepath.FromSlash(authority.Source))
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read canonical path authority: %w", err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, "Status: DECIDED") ||
+		!strings.Contains(text, "Decision: A0") {
+		return fmt.Errorf("canonical path authority is not typed DECIDED")
+	}
+	if strings.Contains(strings.ToLower(text), "status: approved") {
+		return fmt.Errorf("canonical path authority uses forbidden approved status")
+	}
+	return nil
+}
+
+func canonicalValidatorProductionPaths(root string) ([]string, error) {
+	var paths []string
+	for _, directory := range []string{
+		"tools/cmd/verify-docs",
+		"tools/internal/verifydocs",
+	} {
+		err := filepath.WalkDir(
+			filepath.Join(root, filepath.FromSlash(directory)),
+			func(path string, entry fs.DirEntry, err error) error {
+				if err != nil || entry.IsDir() {
+					return err
+				}
+				if filepath.Ext(path) == ".go" &&
+					!strings.HasSuffix(path, "_test.go") {
+					paths = append(paths, path)
+				}
+				return nil
+			},
+		)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"scan canonical validator surface %s: %w",
+				directory,
+				err,
+			)
+		}
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
 func run(manifestPath string) error {
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {
@@ -86,6 +395,19 @@ func run(manifestPath string) error {
 	}
 
 	var errs []string
+	if err := ValidateV1ScopeRegistry(
+		".",
+		filepath.FromSlash("docs/contracts/release/v1-scope.v1.json"),
+	); err != nil {
+		errs = append(errs, err.Error())
+	}
+	if err := ValidateCanonicalPathsRegistry(
+		".",
+		filepath.FromSlash("docs/contracts/release/canonical-paths.v1.json"),
+		manifestPath,
+	); err != nil {
+		errs = append(errs, err.Error())
+	}
 	checkContains := func(path string, required []string) {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -303,6 +625,18 @@ func (testingHooks) VerifySurfaceBlockSystemFeatureBoundary(
 
 func (testingHooks) VerifyReleaseTruthDocs(paths []string) error {
 	return verifyReleaseTruthDocs(paths)
+}
+
+func (testingHooks) ValidateV1ScopeRegistry(root, path string) error {
+	return ValidateV1ScopeRegistry(root, path)
+}
+
+func (testingHooks) ValidateCanonicalPathsRegistry(
+	root,
+	registryPath,
+	manifestPath string,
+) error {
+	return ValidateCanonicalPathsRegistry(root, registryPath, manifestPath)
 }
 
 func (testingHooks) CurrentReleaseTruthDocPaths() []string {

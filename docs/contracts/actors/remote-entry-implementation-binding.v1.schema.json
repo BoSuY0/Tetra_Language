@@ -1,0 +1,333 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra.invalid/actors/remote-entry-implementation-binding-v1",
+  "title": "RemoteEntryImplementationBindingV1 evidence receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "target_id",
+    "entry_id",
+    "source_commit",
+    "producer_clean",
+    "validator_clean",
+    "executable_semantic_digest",
+    "semantic_profile_digest",
+    "canonical_artifact_sha256",
+    "closure_receipt_sha256",
+    "closure_schema_sha256",
+    "opcode_contract_sha256",
+    "function_contract_projection_sha256",
+    "actor_task_program_registry_digest",
+    "p68_plan_digest",
+    "p68_provider_directory_digest",
+    "p68_leaf_directory_digest",
+    "p68_target_note_digest",
+    "final_elf_load_segment_digest",
+    "semantic_origin_certificate_digest",
+    "semantic_origin_certificate_schema_digest",
+    "compiler_binary_digest",
+    "canonicalizer_binary_digest",
+    "independent_validator_binary_digest",
+    "toolchain_contract_digest",
+    "verdict"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.actor.remote-entry-implementation-binding.v1"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "target_id": {
+      "const": 1
+    },
+    "entry_id": {
+      "type": "integer",
+      "minimum": 4096,
+      "maximum": 8191
+    },
+    "source_commit": {
+      "type": "string",
+      "pattern": "^(?!0{40}$)[0-9a-f]{40}$"
+    },
+    "producer_clean": {
+      "const": true
+    },
+    "validator_clean": {
+      "const": true
+    },
+    "executable_semantic_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "semantic_profile_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "canonical_artifact_sha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "closure_receipt_sha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "closure_schema_sha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "opcode_contract_sha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "function_contract_projection_sha256": {
+      "$ref": "#/$defs/digest"
+    },
+    "actor_task_program_registry_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "p68_plan_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "p68_provider_directory_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "p68_leaf_directory_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "p68_target_note_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "final_elf_load_segment_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "semantic_origin_certificate_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "semantic_origin_certificate_schema_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "compiler_binary_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "canonicalizer_binary_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "independent_validator_binary_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "toolchain_contract_digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "verdict": {
+      "const": "PASS"
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+    }
+  },
+  "x-tetra-certificate-binary-contract": {
+    "magic_ascii": "T4REORV1",
+    "schema_version": 1,
+    "target_id": 1,
+    "header_bytes": 384,
+    "section_count": 4,
+    "directory_row_bytes": 64,
+    "first_payload_offset": 640,
+    "byte_order": "BIG_ENDIAN",
+    "section_payload": "U64BE_COUNT_THEN_U64BE_LENGTH_AND_RECORD_BYTES",
+    "header_fields": [
+      {
+        "offset": 0,
+        "name": "magic",
+        "type": "ASCII8"
+      },
+      {
+        "offset": 8,
+        "name": "schema_version",
+        "type": "U32BE_CONST_1"
+      },
+      {
+        "offset": 12,
+        "name": "target_id",
+        "type": "U32BE_CONST_1"
+      },
+      {
+        "offset": 16,
+        "name": "header_bytes",
+        "type": "U32BE_CONST_384"
+      },
+      {
+        "offset": 20,
+        "name": "section_count",
+        "type": "U32BE_CONST_4"
+      },
+      {
+        "offset": 24,
+        "name": "flags_and_reserved",
+        "type": "ZERO_BYTES_8"
+      },
+      {
+        "offset": 32,
+        "name": "total_bytes",
+        "type": "U64BE"
+      },
+      {
+        "offset": 40,
+        "name": "entry_id",
+        "type": "U32BE_4096_TO_8191"
+      },
+      {
+        "offset": 44,
+        "name": "reserved1",
+        "type": "U32BE_ZERO"
+      },
+      {
+        "offset": 48,
+        "name": "p74_root",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 80,
+        "name": "semantic_profile",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 112,
+        "name": "p61_registry",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 144,
+        "name": "p68_plan",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 176,
+        "name": "p68_provider_directory",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 208,
+        "name": "p68_leaf_directory",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 240,
+        "name": "p68_target_note",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 272,
+        "name": "final_elf_load_segment",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 304,
+        "name": "producer_binary",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 336,
+        "name": "section_directory_sha256",
+        "type": "RAW32_NONZERO"
+      },
+      {
+        "offset": 368,
+        "name": "reserved_tail",
+        "type": "ZERO_BYTES_16"
+      }
+    ],
+    "directory_fields": [
+      {
+        "offset": 0,
+        "name": "tag",
+        "type": "U16BE"
+      },
+      {
+        "offset": 2,
+        "name": "flags",
+        "type": "U16BE_ZERO"
+      },
+      {
+        "offset": 4,
+        "name": "ordinal",
+        "type": "U32BE_ZERO_BASED"
+      },
+      {
+        "offset": 8,
+        "name": "offset",
+        "type": "U64BE"
+      },
+      {
+        "offset": 16,
+        "name": "byte_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 24,
+        "name": "record_count",
+        "type": "U64BE"
+      },
+      {
+        "offset": 32,
+        "name": "payload_sha256",
+        "type": "RAW32_NONZERO"
+      }
+    ],
+    "section_tags": [
+      {
+        "tag": 1,
+        "name": "SEMANTIC_OBLIGATIONS"
+      },
+      {
+        "tag": 2,
+        "name": "MACHINE_RANGES_AND_EDGES"
+      },
+      {
+        "tag": 3,
+        "name": "ELIMINATION_PROOFS"
+      },
+      {
+        "tag": 4,
+        "name": "TRANSFORMATION_CATALOGUE_PROOFS"
+      }
+    ],
+    "digest_domain": "tetra.actor.semantic-origin-certificate.v1\u0000",
+    "directory_digest_domain":
+      "tetra.actor.semantic-origin-certificate-directory.v1\u0000",
+    "digest_rule": "SHA256_DOMAIN_THEN_EXACT_EXTERNAL_CERTIFICATE_BYTES",
+    "self_reference": "CERTIFICATE_DIGEST_IS_EXTERNAL_AND_NEVER_EMBEDDED"
+  },
+  "x-tetra-semantic-rules": [
+    "ALL_DIGESTS_RECOMPUTE_FROM_RETAINED_INPUTS",
+    "ARTIFACT_AND_RECEIPT_BIND_ONE_P74_ROOT",
+    "CLOSURE_SCHEMA_AND_OPCODE_HASHES_MATCH_ARTIFACT_HEADER",
+    "FUNCTION_PROJECTION_HASH_MATCHES_PROFILE_AND_ARTIFACT",
+    "CERTIFICATE_BINDS_SAME_P74_P61_AND_P68_IDENTITIES",
+    "EVERY_SEMANTIC_OBLIGATION_IMPLEMENTED_OR_VALIDLY_ELIMINATED",
+    "EVERY_MACHINE_RANGE_EDGE_AND_IMPORT_HAS_ALLOWED_ORIGINS",
+    "NO_UNCATALOGUED_TRANSFORMATION",
+    "CANONICALIZER_AND_COMPILER_ARE_DISTINCT_FROM_VALIDATOR",
+    "TOOLCHAIN_DIGEST_MATCHES_FROZEN_A8_CONTRACT",
+    "SOURCE_COMMIT_MATCHES_ALL_PRODUCERS_AND_INPUTS",
+    "PRODUCER_AND_VALIDATOR_WORKTREES_CLEAN",
+    "PASS_ONLY_AFTER_EXTERNAL_ARTIFACT_AND_CERTIFICATE_REPARSE",
+    "CERTIFICATE_SECTIONS_EXACT_ORDER_CONTIGUOUS_NO_TRAILING_BYTE",
+    "CERTIFICATE_COUNTS_AND_DIGESTS_RECOMPUTE",
+    "NO_RECEIPT_OR_CERTIFICATE_SELF_HASH"
+  ],
+  "x-tetra-negative-fixtures": [
+    "STALE_ARTIFACT_RECEIPT_SCHEMA_OR_OPCODE",
+    "P74_ROOT_OR_PROFILE_MISMATCH",
+    "P61_OR_ANY_P68_DIGEST_MISMATCH",
+    "DROPPED_SEMANTIC_ORIGIN",
+    "UNEXPLAINED_MACHINE_RANGE_EDGE_IMPORT_OR_RELOCATION",
+    "FORGED_OR_EMPTY_ORIGIN_SET",
+    "UNSUPPORTED_TRANSFORMATION",
+    "SAME_VALIDATOR_AS_PRODUCER",
+    "DIRTY_OR_COMMIT_MISMATCH",
+    "TOOLCHAIN_CONTRACT_MISMATCH",
+    "CERTIFICATE_TRUNCATION_REORDER_OVERLAP_OR_TRAILING_BYTE",
+    "UNKNOWN_PROPERTY_OR_ZERO_DIGEST"
+  ]
+}

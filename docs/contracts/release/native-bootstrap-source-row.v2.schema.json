@@ -1,0 +1,293 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/native-bootstrap-source-row.v2.schema.json",
+  "title": "SourceLockRowV2",
+  "$comment": "Identity domain tetra.release.native-bootstrap-source-row.v2; outer ID key row_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ordinal",
+    "source_id",
+    "kind",
+    "project",
+    "version",
+    "filename",
+    "initial_origin",
+    "initial_path",
+    "redirect_count",
+    "redirects",
+    "terminal_host",
+    "terminal_path",
+    "expected_size",
+    "sha256",
+    "authentication_mode",
+    "authentication_object_count",
+    "authentication_objects",
+    "index_origin",
+    "index_path",
+    "selected_row_size",
+    "selected_row_sha256",
+    "vcs_repository",
+    "vcs_ref",
+    "tag_object",
+    "peeled_commit",
+    "tree",
+    "verification_level",
+    "direct_consumer_count",
+    "direct_consumers",
+    "invalidation_descendant_count",
+    "invalidation_descendants",
+    "row_id"
+  ],
+  "properties": {
+    "ordinal": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "source_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "kind": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "project": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "filename": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "initial_origin": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "initial_path": {
+      "type": "string",
+      "pattern": "^(?!.*(?:^|/)\\.\\.?/)(?!.*\\x00).{1,4096}$"
+    },
+    "redirect_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "redirects": {
+      "type": "array",
+      "items": {
+        "$ref": "source-redirect-row.v1.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "terminal_host": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "terminal_path": {
+      "type": "string",
+      "pattern": "^(?!.*(?:^|/)\\.\\.?/)(?!.*\\x00).{1,4096}$"
+    },
+    "expected_size": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "authentication_mode": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "authentication_object_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "authentication_objects": {
+      "type": "array",
+      "items": {
+        "$ref": "authentication-object.v1.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "index_origin": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 4096
+    },
+    "index_path": {
+      "oneOf": [
+        { "const": "" },
+        {
+          "type": "string",
+          "pattern": "^(?!.*(?:^|/)\\.\\.?/)(?!.*\\x00).{1,4096}$"
+        }
+      ]
+    },
+    "selected_row_size": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      ]
+    },
+    "selected_row_sha256": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      ]
+    },
+    "vcs_repository": {
+      "oneOf": [
+        { "const": "" },
+        {
+          "type": "string",
+          "pattern": "^(?!.*(?:^|/)\\.\\.?/)(?!.*\\x00).{1,4096}$"
+        }
+      ]
+    },
+    "vcs_ref": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 4096
+    },
+    "tag_object": {
+      "oneOf": [
+        { "const": "" },
+        { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+      ]
+    },
+    "peeled_commit": {
+      "oneOf": [
+        { "const": "" },
+        { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+      ]
+    },
+    "tree": {
+      "oneOf": [
+        { "const": "" },
+        { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+      ]
+    },
+    "verification_level": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "direct_consumer_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "direct_consumers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "invalidation_descendant_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "invalidation_descendants": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "row_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "allOf": [
+    {
+      "oneOf": [
+        {
+          "properties": {
+            "selected_row_size": { "type": "null" },
+            "selected_row_sha256": { "type": "null" }
+          }
+        },
+        {
+          "properties": {
+            "selected_row_size": { "type": "integer" },
+            "selected_row_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        }
+      ]
+    },
+    {
+      "oneOf": [
+        {
+          "properties": {
+            "index_origin": { "const": "" },
+            "index_path": { "const": "" }
+          }
+        },
+        {
+          "properties": {
+            "index_origin": { "type": "string", "minLength": 1 },
+            "index_path": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    {
+      "oneOf": [
+        {
+          "properties": {
+            "vcs_repository": { "const": "" },
+            "vcs_ref": { "const": "" }
+          }
+        },
+        {
+          "properties": {
+            "vcs_repository": { "type": "string", "minLength": 1 },
+            "vcs_ref": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    {
+      "oneOf": [
+        {
+          "properties": {
+            "tag_object": { "const": "" },
+            "peeled_commit": { "const": "" },
+            "tree": { "const": "" }
+          }
+        },
+        {
+          "properties": {
+            "tag_object": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "peeled_commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "tree": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+          }
+        }
+      ]
+    }
+  ]
+}

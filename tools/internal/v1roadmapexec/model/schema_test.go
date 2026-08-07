@@ -40,8 +40,8 @@ func TestSchemaFamiliesAreClosedAndSemanticU64Bound(t *testing.T) {
 	if report.SchemaCount != 5 {
 		t.Fatalf("schema count = %d, want 5", report.SchemaCount)
 	}
-	if report.ObjectDefinitionCount != 179 || report.SemanticU64FieldCount != 152 {
-		t.Fatalf("schema inventory drift: objects=%d semantic-u64=%d, want 179/152", report.ObjectDefinitionCount, report.SemanticU64FieldCount)
+	if report.ObjectDefinitionCount != 181 || report.SemanticU64FieldCount != 152 {
+		t.Fatalf("schema inventory drift: objects=%d semantic-u64=%d, want 181/152", report.ObjectDefinitionCount, report.SemanticU64FieldCount)
 	}
 	if report.ReceiptDefinitionCount != 39 || len(ReceiptModelNames()) != 39 {
 		t.Fatalf("receipt definitions = %d, models = %d, want 39/39", report.ReceiptDefinitionCount, len(ReceiptModelNames()))

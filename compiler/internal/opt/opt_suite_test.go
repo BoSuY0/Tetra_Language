@@ -2939,6 +2939,29 @@ func TestManagerIncludesTranslationReportEvidence(t *testing.T) {
 	}
 }
 
+func TestManagerCompactReportOmitsOnlyTextDumps(t *testing.T) {
+	prog := validTinyProgram()
+	report, err := NewManager().RunWithOptions(
+		prog,
+		Options{OmitDumps: true},
+		p17ContractTestPass("compact-translation"),
+	)
+	if err != nil {
+		t.Fatalf("RunWithOptions compact report: %v", err)
+	}
+	if len(report.Passes) != 1 {
+		t.Fatalf("passes = %d, want 1", len(report.Passes))
+	}
+	row := report.Passes[0]
+	if row.BeforeDump != "" || row.AfterDump != "" {
+		t.Fatalf("compact report retained IR dumps: before=%q after=%q", row.BeforeDump, row.AfterDump)
+	}
+	if !row.VerifiedInput || !row.VerifiedOutput || !row.VerifiedProofs ||
+		!row.TranslationValidated || row.TranslationReport == nil || row.ValidationMetadata == nil {
+		t.Fatalf("compact report lost correctness evidence: %#v", row)
+	}
+}
+
 func TestManagerAcceptsProfileInputAsValidatedMetadataWithoutChangingIR(t *testing.T) {
 	prog := validTinyProgram()
 	before := FormatProgram(prog)

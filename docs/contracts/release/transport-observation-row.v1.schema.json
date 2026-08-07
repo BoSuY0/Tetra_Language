@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/transport-observation-row.v1.schema.json",
+  "title": "TransportObservationRowV1",
+  "$comment": "Identity domain tetra.release.transport-observation-row.v1; outer ID key row_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ordinal",
+    "source_id",
+    "attempt",
+    "dns_name",
+    "cname_count",
+    "cnames",
+    "answer_count",
+    "answers",
+    "selected_address",
+    "peer_address",
+    "tls_version",
+    "tls_peer_spki_sha256",
+    "http_status",
+    "redirect_ordinal",
+    "received_bytes",
+    "received_sha256",
+    "row_id"
+  ],
+  "properties": {
+    "ordinal": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "source_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "dns_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "cname_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "cnames": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "answer_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "selected_address": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "peer_address": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "tls_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "tls_peer_spki_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "http_status": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "redirect_ordinal": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "received_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "received_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "row_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

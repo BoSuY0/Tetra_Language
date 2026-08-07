@@ -7,6 +7,7 @@ type Options struct {
 	FunctionTempRegionLowering bool
 	OwnedAllocDropLowering     bool
 	CanonicalReleaseLowering   bool
+	SurfaceInspectorEnabled    bool
 }
 
 const UIBundleSchema = "tetra.ui.v0.4.0"

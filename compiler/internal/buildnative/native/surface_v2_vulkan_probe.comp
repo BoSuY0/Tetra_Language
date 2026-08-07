@@ -1,0 +1,1088 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+layout(set = 0, binding = 0, std430) buffer Output {
+    uint words[];
+} output_data;
+layout(push_constant) uniform Phase {
+    uint value;
+    uint shadow_index;
+    uint offset_x;
+    uint offset_y;
+    uint extent_width;
+    uint extent_height;
+    uint tile_size;
+    uint tile_columns;
+    uint damage_mask[16];
+    uint resource_words;
+} phase;
+int integer_sqrt(int value) {
+    if (value <= 0) return 0;
+    int current = value;
+    int next_value = value / 2 + 1;
+    while (next_value < current) {
+        current = next_value;
+        next_value = (current + value / current) / 2;
+    }
+    return current;
+}
+uint rounded_corner_coverage(int center_x, int center_y, int radius, int pixel_x, int pixel_y) {
+    if (radius <= 0) return 255u;
+    int sample_x = pixel_x * 64 + 32;
+    int sample_y = pixel_y * 64 + 32;
+    int dx = abs(sample_x - center_x);
+    int dy = abs(sample_y - center_y);
+    int magnitude = max(max(dx, dy), radius);
+    int scale = max(magnitude / 32767 + 1, 1);
+    int scaled_dx = dx / scale;
+    int scaled_dy = dy / scale;
+    int distance = integer_sqrt(scaled_dx * scaled_dx + scaled_dy * scaled_dy) * scale;
+    int signed_coverage = radius + 32 - distance;
+    if (signed_coverage <= 0) return 0u;
+    if (signed_coverage >= 64) return 255u;
+    return uint((signed_coverage * 255 + 32) / 64);
+}
+uint aligned_rrect_coverage(int left, int top, int right, int bottom, int radius_tl, int radius_tr, int radius_br, int radius_bl, int pixel_x, int pixel_y) {
+    int pixel_left = pixel_x * 64;
+    int pixel_top = pixel_y * 64;
+    if (pixel_left < left || pixel_top < top || pixel_left + 64 > right || pixel_top + 64 > bottom) return 0u;
+    int sample_x = pixel_left + 32;
+    int sample_y = pixel_top + 32;
+    if (radius_tl > 0 && sample_x < left + radius_tl && sample_y < top + radius_tl) return rounded_corner_coverage(left + radius_tl, top + radius_tl, radius_tl, pixel_x, pixel_y);
+    if (radius_tr > 0 && sample_x > right - radius_tr && sample_y < top + radius_tr) return rounded_corner_coverage(right - radius_tr, top + radius_tr, radius_tr, pixel_x, pixel_y);
+    if (radius_br > 0 && sample_x > right - radius_br && sample_y > bottom - radius_br) return rounded_corner_coverage(right - radius_br, bottom - radius_br, radius_br, pixel_x, pixel_y);
+    if (radius_bl > 0 && sample_x < left + radius_bl && sample_y > bottom - radius_bl) return rounded_corner_coverage(left + radius_bl, bottom - radius_bl, radius_bl, pixel_x, pixel_y);
+    return 255u;
+}
+int fixed_floor_64(int value) {
+    if (value >= 0) return value / 64;
+    return -((-value + 63) / 64);
+}
+int affine_divide_256(int numerator, int denominator) {
+    int quotient = numerator / denominator;
+    int remainder = numerator % denominator;
+    return quotient * 256 + (remainder * 256) / denominator;
+}
+uint blurred_aligned_rrect_coverage(int left, int top, int right, int bottom, int radius_tl, int radius_tr, int radius_br, int radius_bl, int blur_radius, int pixel_x, int pixel_y, int surface_width, int surface_height) {
+    if (blur_radius <= 0) return aligned_rrect_coverage(left, top, right, bottom, radius_tl, radius_tr, radius_br, radius_bl, pixel_x, pixel_y);
+    int work_left = max(left / 64 - blur_radius, 0);
+    int work_top = max(top / 64 - blur_radius, 0);
+    int work_right = min(right / 64 + blur_radius, surface_width);
+    int work_bottom = min(bottom / 64 + blur_radius, surface_height);
+    int kernel = blur_radius * 2 + 1;
+    uint vertical_sum = 0u;
+    for (int sample_y = pixel_y - blur_radius; sample_y <= pixel_y + blur_radius; sample_y++) {
+        if (sample_y < work_top || sample_y >= work_bottom) continue;
+        uint horizontal_sum = 0u;
+        for (int sample_x = pixel_x - blur_radius; sample_x <= pixel_x + blur_radius; sample_x++) {
+            if (sample_x < work_left || sample_x >= work_right) continue;
+            horizontal_sum += aligned_rrect_coverage(left, top, right, bottom, radius_tl, radius_tr, radius_br, radius_bl, sample_x, sample_y);
+        }
+        vertical_sum += (horizontal_sum + uint(kernel / 2)) / uint(kernel);
+    }
+    return (vertical_sum + uint(kernel / 2)) / uint(kernel);
+}
+uint large_shadow_horizontal_coverage(uint command_count, uint selected_shadow, int pixel_x, int pixel_y, int surface_width, int surface_height) {
+    uint large_shadow_index = 0u;
+    for (uint command = 0u; command < command_count; command++) {
+        uint base = 4u + command * 11u;
+        if (output_data.words[base] != 17u) continue;
+        uint shadow_blur_opacity = output_data.words[base + 10u];
+        int blur_radius = int(shadow_blur_opacity) / 256;
+        if (blur_radius <= 10) continue;
+        if (large_shadow_index != selected_shadow) {
+            large_shadow_index++;
+            continue;
+        }
+        int shadow_spread = int(output_data.words[base + 8u]);
+        int shadow_left = (int(output_data.words[base + 1u]) + int(output_data.words[base + 6u])) * 64 - shadow_spread;
+        int shadow_top = (int(output_data.words[base + 2u]) + int(output_data.words[base + 7u])) * 64 - shadow_spread;
+        int shadow_right = shadow_left + int(output_data.words[base + 3u]) * 64 + shadow_spread * 2;
+        int shadow_bottom = shadow_top + int(output_data.words[base + 4u]) * 64 + shadow_spread * 2;
+        uint shadow_radii = output_data.words[base + 9u];
+        int radius_tl = int(shadow_radii & 127u) * 64 + shadow_spread;
+        int radius_tr = int((shadow_radii >> 7u) & 127u) * 64 + shadow_spread;
+        int radius_br = int((shadow_radii >> 14u) & 127u) * 64 + shadow_spread;
+        int radius_bl = int((shadow_radii >> 21u) & 127u) * 64 + shadow_spread;
+        int work_left = max(shadow_left / 64 - blur_radius, 0);
+        int work_top = max(shadow_top / 64 - blur_radius, 0);
+        int work_right = min(shadow_right / 64 + blur_radius, surface_width);
+        int work_bottom = min(shadow_bottom / 64 + blur_radius, surface_height);
+        if (pixel_x < work_left || pixel_x >= work_right || pixel_y < work_top || pixel_y >= work_bottom) return 0u;
+        int kernel = blur_radius * 2 + 1;
+        uint horizontal_sum = 0u;
+        for (int sample_x = pixel_x - blur_radius; sample_x <= pixel_x + blur_radius; sample_x++) {
+            if (sample_x < work_left || sample_x >= work_right) continue;
+            horizontal_sum += aligned_rrect_coverage(shadow_left, shadow_top, shadow_right, shadow_bottom,
+                radius_tl, radius_tr, radius_br, radius_bl, sample_x, pixel_y);
+        }
+        return (horizontal_sum + uint(kernel / 2)) / uint(kernel);
+    }
+    return 0u;
+}
+uint blend_channel(uint source, uint coverage, uint destination) {
+    return (source * coverage + 127u) / 255u + (destination * (255u - coverage) + 127u) / 255u;
+}
+uint blend_opaque_coverage(uint source, uint coverage, uint destination) {
+    if (coverage == 255u) return source;
+    uint blue = blend_channel(source & 255u, coverage, destination & 255u);
+    uint green = blend_channel((source >> 8u) & 255u, coverage, (destination >> 8u) & 255u);
+    uint red = blend_channel((source >> 16u) & 255u, coverage, (destination >> 16u) & 255u);
+    uint alpha = coverage + (((destination >> 24u) & 255u) * (255u - coverage) + 127u) / 255u;
+    return blue | (green << 8u) | (red << 16u) | (alpha << 24u);
+}
+uint blend_premultiplied_coverage(uint source, uint coverage, uint destination) {
+    uint source_alpha = (source >> 24u) & 255u;
+    uint effective_alpha = (source_alpha * coverage + 127u) / 255u;
+    if (effective_alpha == 0u) return destination;
+    uint inverse = 255u - effective_alpha;
+    uint blue = ((source & 255u) * coverage + 127u) / 255u + ((destination & 255u) * inverse + 127u) / 255u;
+    uint green = (((source >> 8u) & 255u) * coverage + 127u) / 255u + (((destination >> 8u) & 255u) * inverse + 127u) / 255u;
+    uint red = (((source >> 16u) & 255u) * coverage + 127u) / 255u + (((destination >> 16u) & 255u) * inverse + 127u) / 255u;
+    uint alpha = effective_alpha + (((destination >> 24u) & 255u) * inverse + 127u) / 255u;
+    return blue | (green << 8u) | (red << 16u) | (alpha << 24u);
+}
+const int SRGB_LINEAR[33] = int[33](
+    0, 159, 340, 599, 947, 1391, 1937, 2592, 3360, 4247, 5257,
+    6395, 7666, 9072, 10619, 12309, 14146, 16135, 18277, 20577,
+    23038, 25662, 28452, 31412, 34544, 37852, 41337, 45002,
+    48850, 52884, 57105, 61517, 65535);
+int srgb_to_linear(int channel) {
+    if (channel <= 0) return 0;
+    if (channel >= 255) return 65535;
+    int segment = channel / 8;
+    int base_channel = segment * 8;
+    int channel_span = segment == 31 ? 7 : 8;
+    int lower = SRGB_LINEAR[segment];
+    int upper = SRGB_LINEAR[segment + 1];
+    return lower + (upper - lower) * (channel - base_channel) / channel_span;
+}
+int linear_to_srgb(int linear) {
+    if (linear <= 0) return 0;
+    if (linear >= 65535) return 255;
+    for (int segment = 0; segment < 32; segment++) {
+        int lower = SRGB_LINEAR[segment];
+        int upper = SRGB_LINEAR[segment + 1];
+        if (linear <= upper) {
+            int channel_span = segment == 31 ? 7 : 8;
+            return segment * 8 + (linear - lower) * channel_span / (upper - lower);
+        }
+    }
+    return 255;
+}
+int multiply_fixed_16(int value, int amount) {
+    int high = amount / 256;
+    int low = amount % 256;
+    return (value * high + value * low / 256) / 256;
+}
+int ratio_fixed_16(int numerator, int denominator) {
+    if (numerator <= 0) return 0;
+    if (numerator >= denominator) return 65536;
+    int scaled_numerator = numerator;
+    int scaled_denominator = denominator;
+    while (scaled_denominator > 65536) {
+        scaled_numerator /= 2;
+        scaled_denominator /= 2;
+    }
+    int first = scaled_numerator * 256;
+    int high = first / scaled_denominator;
+    int remainder = first % scaled_denominator;
+    return high * 256 + remainder * 256 / scaled_denominator;
+}
+int path_target_coordinate(int value, int view_start, int view_size, int target_start, int target_size) {
+    return target_start + multiply_fixed_16(target_size, ratio_fixed_16(value - view_start, view_size));
+}
+int path_edge_winding(int x1, int y1, int x2, int y2, int sample_x, int sample_y) {
+    if (y1 <= sample_y && y2 > sample_y) {
+        int amount = ratio_fixed_16(sample_y - y1, y2 - y1);
+        int crossing_x = x1 + multiply_fixed_16(x2 - x1, amount);
+        if (sample_x < crossing_x) return 1;
+    } else if (y2 <= sample_y && y1 > sample_y) {
+        int amount = ratio_fixed_16(sample_y - y2, y1 - y2);
+        int crossing_x = x2 + multiply_fixed_16(x1 - x2, amount);
+        if (sample_x < crossing_x) return -1;
+    }
+    return 0;
+}
+int path_lerp(int start, int finish, int amount) {
+    return start + multiply_fixed_16(finish - start, amount);
+}
+int path_quadratic_coordinate(int start, int control, int finish, int amount) {
+    int first = path_lerp(start, control, amount);
+    int second = path_lerp(control, finish, amount);
+    return path_lerp(first, second, amount);
+}
+int path_cubic_coordinate(int start, int control1, int control2, int finish, int amount) {
+    int first = path_lerp(start, control1, amount);
+    int second = path_lerp(control1, control2, amount);
+    int third = path_lerp(control2, finish, amount);
+    int left = path_lerp(first, second, amount);
+    int right = path_lerp(second, third, amount);
+    return path_lerp(left, right, amount);
+}
+bool path_contains_fill(uint resource_start, int target_x, int target_y, int target_width, int target_height, int fill_rule, int sample_x, int sample_y) {
+    int view_x = int(output_data.words[resource_start + 2u]);
+    int view_y = int(output_data.words[resource_start + 3u]);
+    int view_width = int(output_data.words[resource_start + 4u]);
+    int view_height = int(output_data.words[resource_start + 5u]);
+    uint path_command_count = output_data.words[resource_start + 6u];
+    int start_x = 0;
+    int start_y = 0;
+    int current_x = 0;
+    int current_y = 0;
+    bool has_subpath = false;
+    int winding = 0;
+    uint cursor = 8u;
+    for (uint path_command = 0u; path_command < path_command_count; path_command++) {
+        int opcode = int(output_data.words[resource_start + cursor]);
+        uint arg_count = output_data.words[resource_start + cursor + 1u];
+        if (opcode == 1) {
+            if (has_subpath) winding += path_edge_winding(current_x, current_y, start_x, start_y, sample_x, sample_y);
+            current_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 2u]), view_x, view_width, target_x, target_width);
+            current_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 3u]), view_y, view_height, target_y, target_height);
+            start_x = current_x;
+            start_y = current_y;
+            has_subpath = true;
+        } else if (opcode == 2) {
+            int next_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 2u]), view_x, view_width, target_x, target_width);
+            int next_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 3u]), view_y, view_height, target_y, target_height);
+            winding += path_edge_winding(current_x, current_y, next_x, next_y, sample_x, sample_y);
+            current_x = next_x;
+            current_y = next_y;
+        } else if (opcode == 3) {
+            int control_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 2u]), view_x, view_width, target_x, target_width);
+            int control_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 3u]), view_y, view_height, target_y, target_height);
+            int finish_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 4u]), view_x, view_width, target_x, target_width);
+            int finish_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 5u]), view_y, view_height, target_y, target_height);
+            int curve_start_x = current_x;
+            int curve_start_y = current_y;
+            int previous_x = current_x;
+            int previous_y = current_y;
+            for (int curve_step = 1; curve_step <= 16; curve_step++) {
+                int amount = curve_step * 4096;
+                int curve_x = path_quadratic_coordinate(curve_start_x, control_x, finish_x, amount);
+                int curve_y = path_quadratic_coordinate(curve_start_y, control_y, finish_y, amount);
+                winding += path_edge_winding(previous_x, previous_y, curve_x, curve_y, sample_x, sample_y);
+                previous_x = curve_x;
+                previous_y = curve_y;
+            }
+            current_x = finish_x;
+            current_y = finish_y;
+        } else if (opcode == 4) {
+            int control1_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 2u]), view_x, view_width, target_x, target_width);
+            int control1_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 3u]), view_y, view_height, target_y, target_height);
+            int control2_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 4u]), view_x, view_width, target_x, target_width);
+            int control2_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 5u]), view_y, view_height, target_y, target_height);
+            int finish_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 6u]), view_x, view_width, target_x, target_width);
+            int finish_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 7u]), view_y, view_height, target_y, target_height);
+            int curve_start_x = current_x;
+            int curve_start_y = current_y;
+            int previous_x = current_x;
+            int previous_y = current_y;
+            for (int curve_step = 1; curve_step <= 16; curve_step++) {
+                int amount = curve_step * 4096;
+                int curve_x = path_cubic_coordinate(curve_start_x, control1_x, control2_x, finish_x, amount);
+                int curve_y = path_cubic_coordinate(curve_start_y, control1_y, control2_y, finish_y, amount);
+                winding += path_edge_winding(previous_x, previous_y, curve_x, curve_y, sample_x, sample_y);
+                previous_x = curve_x;
+                previous_y = curve_y;
+            }
+            current_x = finish_x;
+            current_y = finish_y;
+        } else if (opcode == 6) {
+            winding += path_edge_winding(current_x, current_y, start_x, start_y, sample_x, sample_y);
+            current_x = start_x;
+            current_y = start_y;
+            has_subpath = false;
+        }
+        cursor += 2u + arg_count;
+    }
+    if (has_subpath) winding += path_edge_winding(current_x, current_y, start_x, start_y, sample_x, sample_y);
+    return fill_rule == 2 ? winding % 2 != 0 : winding != 0;
+}
+uint path_fill_coverage(uint resource_start, int target_x, int target_y, int target_width, int target_height, int fill_rule, int pixel_x, int pixel_y) {
+    uint covered = 0u;
+    for (int sample_y = 0; sample_y < 4; sample_y++) {
+        for (int sample_x = 0; sample_x < 4; sample_x++) {
+            if (path_contains_fill(resource_start, target_x, target_y, target_width, target_height, fill_rule,
+                pixel_x * 64 + 8 + sample_x * 16, pixel_y * 64 + 8 + sample_y * 16)) covered++;
+        }
+    }
+    return (covered * 255u + 8u) / 16u;
+}
+bool path_stroke_segment_hit(int x1, int y1, int x2, int y2, int sample_x, int sample_y, int half_width) {
+    int raw_dx = x2 - x1;
+    int raw_dy = y2 - y1;
+    int raw_relative_x = sample_x - x1;
+    int raw_relative_y = sample_y - y1;
+    int magnitude = max(max(abs(raw_dx), abs(raw_dy)), max(abs(raw_relative_x), abs(raw_relative_y)));
+    int scale = max(magnitude / 32767 + 1, 1);
+    int dx = raw_dx / scale;
+    int dy = raw_dy / scale;
+    int relative_x = raw_relative_x / scale;
+    int relative_y = raw_relative_y / scale;
+    int length_squared = dx * dx + dy * dy;
+    int amount = 0;
+    if (length_squared > 0) {
+        int projection = relative_x * dx + relative_y * dy;
+        if (projection >= length_squared) amount = 65536;
+        else if (projection > 0) amount = ratio_fixed_16(projection, length_squared);
+    }
+    int closest_x = x1 + multiply_fixed_16(raw_dx, amount);
+    int closest_y = y1 + multiply_fixed_16(raw_dy, amount);
+    int distance_x = sample_x - closest_x;
+    int distance_y = sample_y - closest_y;
+    int distance_magnitude = max(max(abs(distance_x), abs(distance_y)), half_width);
+    int distance_scale = max(distance_magnitude / 32767 + 1, 1);
+    int scaled_x = distance_x / distance_scale;
+    int scaled_y = distance_y / distance_scale;
+    int scaled_half = half_width / distance_scale;
+    return scaled_x * scaled_x + scaled_y * scaled_y <= scaled_half * scaled_half;
+}
+bool path_contains_stroke(uint resource_start, int target_x, int target_y, int target_width, int target_height, int half_width, int sample_x, int sample_y) {
+    int view_x = int(output_data.words[resource_start + 2u]);
+    int view_y = int(output_data.words[resource_start + 3u]);
+    int view_width = int(output_data.words[resource_start + 4u]);
+    int view_height = int(output_data.words[resource_start + 5u]);
+    uint path_command_count = output_data.words[resource_start + 6u];
+    int start_x = 0;
+    int start_y = 0;
+    int current_x = 0;
+    int current_y = 0;
+    bool has_subpath = false;
+    uint cursor = 8u;
+    for (uint path_command = 0u; path_command < path_command_count; path_command++) {
+        int opcode = int(output_data.words[resource_start + cursor]);
+        uint arg_count = output_data.words[resource_start + cursor + 1u];
+        if (opcode == 1) {
+            current_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 2u]), view_x, view_width, target_x, target_width);
+            current_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 3u]), view_y, view_height, target_y, target_height);
+            start_x = current_x;
+            start_y = current_y;
+            has_subpath = true;
+        } else if (opcode == 2) {
+            int next_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 2u]), view_x, view_width, target_x, target_width);
+            int next_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 3u]), view_y, view_height, target_y, target_height);
+            if (path_stroke_segment_hit(current_x, current_y, next_x, next_y, sample_x, sample_y, half_width)) return true;
+            current_x = next_x;
+            current_y = next_y;
+        } else if (opcode == 3) {
+            int control_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 2u]), view_x, view_width, target_x, target_width);
+            int control_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 3u]), view_y, view_height, target_y, target_height);
+            int finish_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 4u]), view_x, view_width, target_x, target_width);
+            int finish_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 5u]), view_y, view_height, target_y, target_height);
+            int curve_start_x = current_x;
+            int curve_start_y = current_y;
+            int previous_x = current_x;
+            int previous_y = current_y;
+            for (int curve_step = 1; curve_step <= 16; curve_step++) {
+                int amount = curve_step * 4096;
+                int curve_x = path_quadratic_coordinate(curve_start_x, control_x, finish_x, amount);
+                int curve_y = path_quadratic_coordinate(curve_start_y, control_y, finish_y, amount);
+                if (path_stroke_segment_hit(previous_x, previous_y, curve_x, curve_y, sample_x, sample_y, half_width)) return true;
+                previous_x = curve_x;
+                previous_y = curve_y;
+            }
+            current_x = finish_x;
+            current_y = finish_y;
+        } else if (opcode == 4) {
+            int control1_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 2u]), view_x, view_width, target_x, target_width);
+            int control1_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 3u]), view_y, view_height, target_y, target_height);
+            int control2_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 4u]), view_x, view_width, target_x, target_width);
+            int control2_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 5u]), view_y, view_height, target_y, target_height);
+            int finish_x = path_target_coordinate(int(output_data.words[resource_start + cursor + 6u]), view_x, view_width, target_x, target_width);
+            int finish_y = path_target_coordinate(int(output_data.words[resource_start + cursor + 7u]), view_y, view_height, target_y, target_height);
+            int curve_start_x = current_x;
+            int curve_start_y = current_y;
+            int previous_x = current_x;
+            int previous_y = current_y;
+            for (int curve_step = 1; curve_step <= 16; curve_step++) {
+                int amount = curve_step * 4096;
+                int curve_x = path_cubic_coordinate(curve_start_x, control1_x, control2_x, finish_x, amount);
+                int curve_y = path_cubic_coordinate(curve_start_y, control1_y, control2_y, finish_y, amount);
+                if (path_stroke_segment_hit(previous_x, previous_y, curve_x, curve_y, sample_x, sample_y, half_width)) return true;
+                previous_x = curve_x;
+                previous_y = curve_y;
+            }
+            current_x = finish_x;
+            current_y = finish_y;
+        } else if (opcode == 6 && has_subpath) {
+            if (path_stroke_segment_hit(current_x, current_y, start_x, start_y, sample_x, sample_y, half_width)) return true;
+            current_x = start_x;
+            current_y = start_y;
+            has_subpath = false;
+        }
+        cursor += 2u + arg_count;
+    }
+    return false;
+}
+uint path_stroke_coverage(uint resource_start, int target_x, int target_y, int target_width, int target_height, int half_width, int pixel_x, int pixel_y) {
+    uint covered = 0u;
+    for (int sample_y = 0; sample_y < 4; sample_y++) {
+        for (int sample_x = 0; sample_x < 4; sample_x++) {
+            if (path_contains_stroke(resource_start, target_x, target_y, target_width, target_height, half_width,
+                pixel_x * 64 + 8 + sample_x * 16, pixel_y * 64 + 8 + sample_y * 16)) covered++;
+        }
+    }
+    return (covered * 255u + 8u) / 16u;
+}
+int interpolate_linear_channel(int start, int finish, int amount) {
+    int start_linear = srgb_to_linear(start);
+    int finish_linear = srgb_to_linear(finish);
+    return linear_to_srgb(start_linear + multiply_fixed_16(finish_linear - start_linear, amount));
+}
+void main() {
+    uint mode = output_data.words[0];
+    if (mode == 3u) {
+        if (gl_GlobalInvocationID.x == 0u && gl_GlobalInvocationID.y == 0u) {
+            output_data.words[1] = 0x78563412u;
+        }
+        return;
+    }
+    uint width = output_data.words[1];
+    uint height = output_data.words[2];
+    if (gl_GlobalInvocationID.x >= phase.extent_width || gl_GlobalInvocationID.y >= phase.extent_height) {
+        return;
+    }
+    uint x = gl_GlobalInvocationID.x + phase.offset_x;
+    uint y = gl_GlobalInvocationID.y + phase.offset_y;
+    if (x >= width || y >= height) {
+        return;
+    }
+    if (phase.tile_columns > 0u) {
+        uint pixel_tile_x = x / phase.tile_size;
+        uint pixel_tile_y = y / phase.tile_size;
+        uint tile_index = pixel_tile_y * phase.tile_columns + pixel_tile_x;
+        uint mask_word = tile_index / 16u;
+        uint mask_divisor = 1u << (tile_index % 16u);
+        if (mask_word >= 16u || (phase.damage_mask[mask_word] / mask_divisor) % 2u == 0u) return;
+    }
+    if (mode == 1u) {
+        int rect_x = int(output_data.words[3]);
+        int rect_y = int(output_data.words[4]);
+        int rect_width = int(output_data.words[5]);
+        int rect_height = int(output_data.words[6]);
+        if (int(x) >= rect_x && int(x) < rect_x + rect_width &&
+            int(y) >= rect_y && int(y) < rect_y + rect_height) {
+            output_data.words[8u + y * width + x] = output_data.words[7];
+        }
+        return;
+    }
+    uint command_count = output_data.words[3];
+    uint resource_base = 4u + command_count * 11u;
+    uint pixel_base = resource_base + phase.resource_words;
+    if (phase.value == 1u) {
+        uint scratch_base = pixel_base + width * height * (1u + phase.shadow_index);
+        output_data.words[scratch_base + y * width + x] = large_shadow_horizontal_coverage(command_count, phase.shadow_index, int(x), int(y), int(width), int(height));
+        return;
+    }
+    int clip_left = 0;
+    int clip_top = 0;
+    int clip_right = int(width);
+    int clip_bottom = int(height);
+    int clip_left_stack[8];
+    int clip_top_stack[8];
+    int clip_right_stack[8];
+    int clip_bottom_stack[8];
+    int translate_x_stack[8];
+    int translate_y_stack[8];
+    int scale_x_stack[8];
+    int scale_y_stack[8];
+    int affine_a_stack[8];
+    int affine_b_stack[8];
+    int affine_c_stack[8];
+    int affine_d_stack[8];
+    int affine_tx_stack[8];
+    int affine_ty_stack[8];
+    bool affine_active_stack[8];
+    uint clip_coverage_stack[8];
+    uint clip_depth = 0u;
+    int translate_x = 0;
+    int translate_y = 0;
+    int scale_x = 1;
+    int scale_y = 1;
+    int affine_a = 1;
+    int affine_b = 0;
+    int affine_c = 0;
+    int affine_d = 1;
+    int affine_tx = 0;
+    int affine_ty = 0;
+    bool affine_active = false;
+    uint affine_sample_pixels[16];
+    uint affine_sample_coverage[16];
+    uint affine_sample_coverage_stack[128];
+    int affine_layer_x[16];
+    int affine_layer_y[16];
+    uint clip_coverage = 255u;
+    uint layer_parent_stack[8];
+    uint layer_opacity_stack[8];
+    int layer_clip_left_stack[8];
+    int layer_clip_top_stack[8];
+    int layer_clip_right_stack[8];
+    int layer_clip_bottom_stack[8];
+    int layer_translate_x_stack[8];
+    int layer_translate_y_stack[8];
+    int layer_scale_x_stack[8];
+    int layer_scale_y_stack[8];
+    uint layer_clip_coverage_stack[8];
+    uint layer_depth = 0u;
+    uint large_shadow_index = 0u;
+    for (uint command = 0u; command < command_count; command++) {
+        uint base = 4u + command * 11u;
+        uint opcode = output_data.words[base];
+        uint command_large_shadow_index = large_shadow_index;
+        if (opcode == 17u && int(output_data.words[base + 10u]) / 256 > 10) large_shadow_index++;
+        if (opcode == 3u && output_data.words[base + 10u] == 1u) {
+            int scope_left = int(output_data.words[base + 1u]);
+            int scope_top = int(output_data.words[base + 2u]);
+            int scope_right = scope_left + int(output_data.words[base + 3u]);
+            int scope_bottom = scope_top + int(output_data.words[base + 4u]);
+            if (int(x) < scope_left || int(x) >= scope_right || int(y) < scope_top || int(y) >= scope_bottom) {
+                large_shadow_index += output_data.words[base + 8u];
+                command = output_data.words[base + 9u];
+                continue;
+            }
+        }
+        if (opcode == 19u && output_data.words[base + 10u] == 1u) {
+            int chunk_left = int(output_data.words[base + 1u]);
+            int chunk_top = int(output_data.words[base + 2u]);
+            int chunk_width = int(output_data.words[base + 3u]);
+            int chunk_height = int(output_data.words[base + 4u]);
+            if (!affine_active) {
+                int chunk_draw_left = chunk_left * scale_x + translate_x;
+                int chunk_draw_top = chunk_top * scale_y + translate_y;
+                int chunk_draw_right = (chunk_left + chunk_width) * scale_x + translate_x;
+                int chunk_draw_bottom = (chunk_top + chunk_height) * scale_y + translate_y;
+                if (chunk_width <= 0 || chunk_height <= 0 || int(x) < chunk_draw_left || int(x) >= chunk_draw_right || int(y) < chunk_draw_top || int(y) >= chunk_draw_bottom) {
+                    command = output_data.words[base + 9u];
+                }
+            }
+            continue;
+        }
+        int rect_x = int(output_data.words[base + 1u]);
+        int rect_y = int(output_data.words[base + 2u]);
+        int rect_width = int(output_data.words[base + 3u]);
+        int rect_height = int(output_data.words[base + 4u]);
+        int draw_x = rect_x * scale_x + translate_x;
+        int draw_y = rect_y * scale_y + translate_y;
+        int draw_width = rect_width * scale_x;
+        int draw_height = rect_height * scale_y;
+        if (opcode == 15u && layer_depth < 8u) {
+            layer_parent_stack[layer_depth] = output_data.words[pixel_base + y * width + x];
+            layer_opacity_stack[layer_depth] = output_data.words[base + 1u];
+            layer_clip_left_stack[layer_depth] = clip_left;
+            layer_clip_top_stack[layer_depth] = clip_top;
+            layer_clip_right_stack[layer_depth] = clip_right;
+            layer_clip_bottom_stack[layer_depth] = clip_bottom;
+            layer_translate_x_stack[layer_depth] = translate_x;
+            layer_translate_y_stack[layer_depth] = translate_y;
+            layer_scale_x_stack[layer_depth] = scale_x;
+            layer_scale_y_stack[layer_depth] = scale_y;
+            layer_clip_coverage_stack[layer_depth] = clip_coverage;
+            output_data.words[pixel_base + y * width + x] = 0u;
+            layer_depth++;
+        } else if (opcode == 16u && layer_depth > 0u) {
+            layer_depth--;
+            uint layer_source = output_data.words[pixel_base + y * width + x];
+            clip_left = layer_clip_left_stack[layer_depth];
+            clip_top = layer_clip_top_stack[layer_depth];
+            clip_right = layer_clip_right_stack[layer_depth];
+            clip_bottom = layer_clip_bottom_stack[layer_depth];
+            translate_x = layer_translate_x_stack[layer_depth];
+            translate_y = layer_translate_y_stack[layer_depth];
+            scale_x = layer_scale_x_stack[layer_depth];
+            scale_y = layer_scale_y_stack[layer_depth];
+            clip_coverage = layer_clip_coverage_stack[layer_depth];
+            uint layer_coverage = (layer_opacity_stack[layer_depth] * clip_coverage + 127u) / 255u;
+            output_data.words[pixel_base + y * width + x] = blend_premultiplied_coverage(layer_source, layer_coverage, layer_parent_stack[layer_depth]);
+        } else if (opcode == 3u && clip_depth < 8u) {
+            clip_left_stack[clip_depth] = clip_left;
+            clip_top_stack[clip_depth] = clip_top;
+            clip_right_stack[clip_depth] = clip_right;
+            clip_bottom_stack[clip_depth] = clip_bottom;
+            translate_x_stack[clip_depth] = translate_x;
+            translate_y_stack[clip_depth] = translate_y;
+            scale_x_stack[clip_depth] = scale_x;
+            scale_y_stack[clip_depth] = scale_y;
+            affine_a_stack[clip_depth] = affine_a;
+            affine_b_stack[clip_depth] = affine_b;
+            affine_c_stack[clip_depth] = affine_c;
+            affine_d_stack[clip_depth] = affine_d;
+            affine_tx_stack[clip_depth] = affine_tx;
+            affine_ty_stack[clip_depth] = affine_ty;
+            affine_active_stack[clip_depth] = affine_active;
+            clip_coverage_stack[clip_depth] = clip_coverage;
+            if (affine_active) {
+                for (uint affine_sample = 0u; affine_sample < 16u; affine_sample++) {
+                    affine_sample_coverage_stack[clip_depth * 16u + affine_sample] = affine_sample_coverage[affine_sample];
+                }
+            }
+            clip_depth++;
+        } else if (opcode == 4u && clip_depth > 0u) {
+            bool affine_scope_ends = affine_active && !affine_active_stack[clip_depth - 1u];
+            bool affine_scope_continues = affine_active && affine_active_stack[clip_depth - 1u];
+            if (affine_scope_ends) {
+                uint affine_blue_sum = 0u;
+                uint affine_green_sum = 0u;
+                uint affine_red_sum = 0u;
+                uint affine_alpha_sum = 0u;
+                for (uint affine_sample = 0u; affine_sample < 16u; affine_sample++) {
+                    uint affine_pixel = affine_sample_pixels[affine_sample];
+                    affine_blue_sum += affine_pixel & 255u;
+                    affine_green_sum += (affine_pixel >> 8u) & 255u;
+                    affine_red_sum += (affine_pixel >> 16u) & 255u;
+                    affine_alpha_sum += (affine_pixel >> 24u) & 255u;
+                }
+                uint affine_source = ((affine_blue_sum + 8u) / 16u) |
+                    (((affine_green_sum + 8u) / 16u) << 8u) |
+                    (((affine_red_sum + 8u) / 16u) << 16u) |
+                    (((affine_alpha_sum + 8u) / 16u) << 24u);
+                uint affine_parent_coverage = clip_coverage_stack[clip_depth - 1u];
+                uint affine_destination = output_data.words[pixel_base + y * width + x];
+                output_data.words[pixel_base + y * width + x] = blend_premultiplied_coverage(affine_source, affine_parent_coverage, affine_destination);
+            }
+            clip_depth--;
+            clip_left = clip_left_stack[clip_depth];
+            clip_top = clip_top_stack[clip_depth];
+            clip_right = clip_right_stack[clip_depth];
+            clip_bottom = clip_bottom_stack[clip_depth];
+            translate_x = translate_x_stack[clip_depth];
+            translate_y = translate_y_stack[clip_depth];
+            scale_x = scale_x_stack[clip_depth];
+            scale_y = scale_y_stack[clip_depth];
+            affine_a = affine_a_stack[clip_depth];
+            affine_b = affine_b_stack[clip_depth];
+            affine_c = affine_c_stack[clip_depth];
+            affine_d = affine_d_stack[clip_depth];
+            affine_tx = affine_tx_stack[clip_depth];
+            affine_ty = affine_ty_stack[clip_depth];
+            affine_active = affine_active_stack[clip_depth];
+            clip_coverage = clip_coverage_stack[clip_depth];
+            if (affine_scope_continues) {
+                for (uint affine_sample = 0u; affine_sample < 16u; affine_sample++) {
+                    affine_sample_coverage[affine_sample] = affine_sample_coverage_stack[clip_depth * 16u + affine_sample];
+                }
+            }
+        } else if (opcode == 5u) {
+            int next_scale_x = int(output_data.words[base + 3u]);
+            int next_scale_y = int(output_data.words[base + 4u]);
+            translate_x = translate_x * next_scale_x + rect_x;
+            translate_y = translate_y * next_scale_y + rect_y;
+            scale_x *= next_scale_x;
+            scale_y *= next_scale_y;
+        } else if (opcode == 18u) {
+            affine_a = int(output_data.words[base + 1u]);
+            affine_b = int(output_data.words[base + 2u]);
+            affine_c = int(output_data.words[base + 3u]);
+            affine_d = int(output_data.words[base + 4u]);
+            affine_tx = int(output_data.words[base + 5u]);
+            affine_ty = int(output_data.words[base + 6u]);
+            affine_active = true;
+            int scaled_a = affine_a / 256;
+            int scaled_b = affine_b / 256;
+            int scaled_c = affine_c / 256;
+            int scaled_d = affine_d / 256;
+            int determinant = scaled_a * scaled_d - scaled_b * scaled_c;
+            for (uint affine_sample = 0u; affine_sample < 16u; affine_sample++) {
+                int affine_sample_x = int(affine_sample & 3u);
+                int affine_sample_y = int(affine_sample >> 2u);
+                int relative_fixed_x = int(x) * 64 + 8 + affine_sample_x * 16 - affine_tx * 64;
+                int relative_fixed_y = int(y) * 64 + 8 + affine_sample_y * 16 - affine_ty * 64;
+                int layer_fixed_x = affine_divide_256(scaled_d * relative_fixed_x - scaled_c * relative_fixed_y, determinant);
+                int layer_fixed_y = affine_divide_256(-scaled_b * relative_fixed_x + scaled_a * relative_fixed_y, determinant);
+                affine_layer_x[affine_sample] = fixed_floor_64(layer_fixed_x);
+                affine_layer_y[affine_sample] = fixed_floor_64(layer_fixed_y);
+                affine_sample_pixels[affine_sample] = 0u;
+                affine_sample_coverage[affine_sample] = 255u;
+            }
+        } else if (opcode == 2u) {
+            if (affine_active) {
+                for (uint affine_sample = 0u; affine_sample < 16u; affine_sample++) {
+                    uint shape = aligned_rrect_coverage(rect_x * 64, rect_y * 64,
+                        (rect_x + rect_width) * 64, (rect_y + rect_height) * 64,
+                        0, 0, 0, 0, affine_layer_x[affine_sample], affine_layer_y[affine_sample]);
+                    affine_sample_coverage[affine_sample] = (affine_sample_coverage[affine_sample] * shape + 127u) / 255u;
+                }
+            } else {
+                clip_left = max(clip_left, draw_x);
+                clip_top = max(clip_top, draw_y);
+                clip_right = min(clip_right, draw_x + draw_width);
+                clip_bottom = min(clip_bottom, draw_y + draw_height);
+            }
+        } else if (opcode == 7u) {
+            if (affine_active) {
+                for (uint affine_sample = 0u; affine_sample < 16u; affine_sample++) {
+                    uint shape = aligned_rrect_coverage(rect_x * 64, rect_y * 64,
+                        (rect_x + rect_width) * 64, (rect_y + rect_height) * 64,
+                        int(output_data.words[base + 6u]) * 64, int(output_data.words[base + 7u]) * 64,
+                        int(output_data.words[base + 8u]) * 64, int(output_data.words[base + 9u]) * 64,
+                        affine_layer_x[affine_sample], affine_layer_y[affine_sample]);
+                    affine_sample_coverage[affine_sample] = (affine_sample_coverage[affine_sample] * shape + 127u) / 255u;
+                }
+            } else {
+                int left = draw_x * 64;
+                int top = draw_y * 64;
+                uint shape = aligned_rrect_coverage(left, top, left + draw_width * 64, top + draw_height * 64,
+                    int(output_data.words[base + 6u]) * 64, int(output_data.words[base + 7u]) * 64,
+                    int(output_data.words[base + 8u]) * 64, int(output_data.words[base + 9u]) * 64, int(x), int(y));
+                clip_coverage = (clip_coverage * shape + 127u) / 255u;
+                clip_left = max(clip_left, draw_x);
+                clip_top = max(clip_top, draw_y);
+                clip_right = min(clip_right, draw_x + draw_width);
+                clip_bottom = min(clip_bottom, draw_y + draw_height);
+            }
+        } else if (opcode == 12u) {
+            if (affine_active) {
+                for (int affine_sample_y = 0; affine_sample_y < 4; affine_sample_y++) {
+                    for (int affine_sample_x = 0; affine_sample_x < 4; affine_sample_x++) {
+                        uint affine_sample_index = uint(affine_sample_y * 4 + affine_sample_x);
+                        int layer_x = affine_layer_x[affine_sample_index];
+                        int layer_y = affine_layer_y[affine_sample_index];
+                        uint shape = 0u;
+                        if (layer_x >= rect_x && layer_x < rect_x + rect_width && layer_y >= rect_y && layer_y < rect_y + rect_height) {
+                            shape = path_fill_coverage(resource_base + output_data.words[base + 7u],
+                                rect_x * 64, rect_y * 64, rect_width * 64, rect_height * 64,
+                                int(output_data.words[base + 6u]), layer_x, layer_y);
+                        }
+                        affine_sample_coverage[affine_sample_index] = (affine_sample_coverage[affine_sample_index] * shape + 127u) / 255u;
+                    }
+                }
+            } else {
+                uint shape = path_fill_coverage(resource_base + output_data.words[base + 7u],
+                    draw_x * 64, draw_y * 64, draw_width * 64, draw_height * 64,
+                    int(output_data.words[base + 6u]), int(x), int(y));
+                clip_coverage = (clip_coverage * shape + 127u) / 255u;
+                clip_left = max(clip_left, draw_x);
+                clip_top = max(clip_top, draw_y);
+                clip_right = min(clip_right, draw_x + draw_width);
+                clip_bottom = min(clip_bottom, draw_y + draw_height);
+            }
+        } else if ((opcode == 1u || opcode == 6u || opcode == 8u || opcode == 9u || opcode == 10u || opcode == 11u || opcode == 13u || opcode == 14u || opcode == 17u) && int(x) >= clip_left && int(x) < clip_right &&
+                   int(y) >= clip_top && int(y) < clip_bottom &&
+                   (((opcode == 8u || opcode == 9u || opcode == 10u || opcode == 11u || opcode == 13u || opcode == 14u || opcode == 17u) && affine_active) ||
+                    (opcode != 11u && opcode != 17u && int(x) >= draw_x && int(x) < draw_x + draw_width &&
+                     int(y) >= draw_y && int(y) < draw_y + draw_height) ||
+                    (opcode == 11u && int(x) >= draw_x - (int(output_data.words[base + 6u]) / 2 + 63) / 64 &&
+                     int(x) < draw_x + draw_width + (int(output_data.words[base + 6u]) / 2 + 63) / 64 &&
+                     int(y) >= draw_y - (int(output_data.words[base + 6u]) / 2 + 63) / 64 &&
+                     int(y) < draw_y + draw_height + (int(output_data.words[base + 6u]) / 2 + 63) / 64) ||
+                    (opcode == 17u && int(x) >= draw_x + int(output_data.words[base + 6u]) - ((int(output_data.words[base + 8u]) + 63) / 64 + int(output_data.words[base + 10u]) / 256) &&
+                     int(x) < draw_x + int(output_data.words[base + 6u]) + draw_width + ((int(output_data.words[base + 8u]) + 63) / 64 + int(output_data.words[base + 10u]) / 256) &&
+                     int(y) >= draw_y + int(output_data.words[base + 7u]) - ((int(output_data.words[base + 8u]) + 63) / 64 + int(output_data.words[base + 10u]) / 256) &&
+                     int(y) < draw_y + int(output_data.words[base + 7u]) + draw_height + ((int(output_data.words[base + 8u]) + 63) / 64 + int(output_data.words[base + 10u]) / 256)))) {
+            uint source = output_data.words[base + 5u];
+            if (opcode == 8u && !affine_active) {
+                int gradient_x0 = int(output_data.words[base + 5u]) + translate_x;
+                int gradient_x1 = int(output_data.words[base + 7u]) + translate_x;
+                int amount = ratio_fixed_16(int(x) * 64 + 32 - gradient_x0 * 64, (gradient_x1 - gradient_x0) * 64);
+                uint start_rgba = output_data.words[base + 9u];
+                uint end_rgba = output_data.words[base + 10u];
+                int red = interpolate_linear_channel(int((start_rgba >> 24u) & 255u), int((end_rgba >> 24u) & 255u), amount);
+                int green = interpolate_linear_channel(int((start_rgba >> 16u) & 255u), int((end_rgba >> 16u) & 255u), amount);
+                int blue = interpolate_linear_channel(int((start_rgba >> 8u) & 255u), int((end_rgba >> 8u) & 255u), amount);
+                source = uint(blue) | (uint(green) << 8u) | (uint(red) << 16u) | 0xff000000u;
+            }
+            if (opcode == 1u) {
+                uint destination = output_data.words[pixel_base + y * width + x];
+                output_data.words[pixel_base + y * width + x] = blend_opaque_coverage(source, clip_coverage, destination);
+            } else if (opcode == 17u && !affine_active) {
+                int shadow_spread = int(output_data.words[base + 8u]);
+                int shadow_left = (draw_x + int(output_data.words[base + 6u])) * 64 - shadow_spread;
+                int shadow_top = (draw_y + int(output_data.words[base + 7u])) * 64 - shadow_spread;
+                int shadow_right = shadow_left + draw_width * 64 + shadow_spread * 2;
+                int shadow_bottom = shadow_top + draw_height * 64 + shadow_spread * 2;
+                uint shadow_radii = output_data.words[base + 9u];
+                int shadow_radius_tl = int(shadow_radii & 127u) * 64 + shadow_spread;
+                int shadow_radius_tr = int((shadow_radii >> 7u) & 127u) * 64 + shadow_spread;
+                int shadow_radius_br = int((shadow_radii >> 14u) & 127u) * 64 + shadow_spread;
+                int shadow_radius_bl = int((shadow_radii >> 21u) & 127u) * 64 + shadow_spread;
+                uint shadow_blur_opacity = output_data.words[base + 10u];
+                int shadow_blur_radius = int(shadow_blur_opacity) / 256;
+                uint shadow_mask = 0u;
+                if (shadow_blur_radius > 10) {
+                    int work_top = max(shadow_top / 64 - shadow_blur_radius, 0);
+                    int work_bottom = min(shadow_bottom / 64 + shadow_blur_radius, int(height));
+                    int kernel = shadow_blur_radius * 2 + 1;
+                    uint vertical_sum = 0u;
+                    uint scratch_base = pixel_base + width * height * (1u + command_large_shadow_index);
+                    for (int sample_y = int(y) - shadow_blur_radius; sample_y <= int(y) + shadow_blur_radius; sample_y++) {
+                        if (sample_y < work_top || sample_y >= work_bottom) continue;
+                        vertical_sum += output_data.words[scratch_base + uint(sample_y) * width + x];
+                    }
+                    shadow_mask = (vertical_sum + uint(kernel / 2)) / uint(kernel);
+                } else {
+                    shadow_mask = blurred_aligned_rrect_coverage(shadow_left, shadow_top, shadow_right, shadow_bottom, shadow_radius_tl, shadow_radius_tr, shadow_radius_br, shadow_radius_bl, shadow_blur_radius, int(x), int(y), int(width), int(height));
+                }
+                uint shadow_rgba = output_data.words[base + 5u];
+                uint shadow_alpha = (((shadow_rgba & 255u) * (shadow_blur_opacity & 255u)) + 127u) / 255u;
+                uint shadow_blue = (shadow_rgba >> 8u) & 255u;
+                uint shadow_green = (shadow_rgba >> 16u) & 255u;
+                uint shadow_red = (shadow_rgba >> 24u) & 255u;
+                uint shadow_source = shadow_blue | (shadow_green << 8u) | (shadow_red << 16u) | 0xff000000u;
+                uint shadow_coverage = (shadow_mask * clip_coverage + 127u) / 255u;
+                uint shadow_effective_alpha = (shadow_alpha * shadow_coverage + 127u) / 255u;
+                if (shadow_effective_alpha > 0u) {
+                    uint destination = output_data.words[pixel_base + y * width + x];
+                    output_data.words[pixel_base + y * width + x] = blend_opaque_coverage(shadow_source, shadow_effective_alpha, destination);
+                }
+            } else if (opcode == 17u && affine_active) {
+                int shadow_spread = int(output_data.words[base + 8u]);
+                int shadow_left = (draw_x + int(output_data.words[base + 6u])) * 64 - shadow_spread;
+                int shadow_top = (draw_y + int(output_data.words[base + 7u])) * 64 - shadow_spread;
+                int shadow_right = shadow_left + draw_width * 64 + shadow_spread * 2;
+                int shadow_bottom = shadow_top + draw_height * 64 + shadow_spread * 2;
+                uint shadow_radii = output_data.words[base + 9u];
+                int shadow_radius_tl = int(shadow_radii & 127u) * 64 + shadow_spread;
+                int shadow_radius_tr = int((shadow_radii >> 7u) & 127u) * 64 + shadow_spread;
+                int shadow_radius_br = int((shadow_radii >> 14u) & 127u) * 64 + shadow_spread;
+                int shadow_radius_bl = int((shadow_radii >> 21u) & 127u) * 64 + shadow_spread;
+                uint shadow_blur_opacity = output_data.words[base + 10u];
+                int shadow_blur_radius = int(shadow_blur_opacity) / 256;
+                uint shadow_rgba = output_data.words[base + 5u];
+                uint shadow_alpha = (((shadow_rgba & 255u) * (shadow_blur_opacity & 255u)) + 127u) / 255u;
+                uint shadow_blue = (shadow_rgba >> 8u) & 255u;
+                uint shadow_green = (shadow_rgba >> 16u) & 255u;
+                uint shadow_red = (shadow_rgba >> 24u) & 255u;
+                uint shadow_source = shadow_blue | (shadow_green << 8u) | (shadow_red << 16u) | 0xff000000u;
+                for (int affine_sample_y = 0; affine_sample_y < 4; affine_sample_y++) {
+                    for (int affine_sample_x = 0; affine_sample_x < 4; affine_sample_x++) {
+                        uint affine_sample_index = uint(affine_sample_y * 4 + affine_sample_x);
+                        int layer_x = affine_layer_x[affine_sample_index];
+                        int layer_y = affine_layer_y[affine_sample_index];
+                        uint shadow_mask = 0u;
+                        if (layer_x >= 0 && layer_x < int(width) && layer_y >= 0 && layer_y < int(height)) {
+                            shadow_mask = blurred_aligned_rrect_coverage(shadow_left, shadow_top, shadow_right, shadow_bottom,
+                                shadow_radius_tl, shadow_radius_tr, shadow_radius_br, shadow_radius_bl,
+                                shadow_blur_radius, layer_x, layer_y, int(width), int(height));
+                        }
+                        uint shadow_coverage = (shadow_mask * affine_sample_coverage[affine_sample_index] + 127u) / 255u;
+                        uint shadow_effective_alpha = (shadow_alpha * shadow_coverage + 127u) / 255u;
+                        if (shadow_effective_alpha > 0u) {
+                            affine_sample_pixels[affine_sample_index] = blend_opaque_coverage(shadow_source, shadow_effective_alpha, affine_sample_pixels[affine_sample_index]);
+                        }
+                    }
+                }
+            } else if (opcode == 8u && affine_active) {
+                uint start_rgba = output_data.words[base + 9u];
+                uint end_rgba = output_data.words[base + 10u];
+                for (int affine_sample_y = 0; affine_sample_y < 4; affine_sample_y++) {
+                    for (int affine_sample_x = 0; affine_sample_x < 4; affine_sample_x++) {
+                        uint affine_sample_index = uint(affine_sample_y * 4 + affine_sample_x);
+                        int layer_x = affine_layer_x[affine_sample_index];
+                        int layer_y = affine_layer_y[affine_sample_index];
+                        uint shape_coverage = aligned_rrect_coverage(rect_x * 64, rect_y * 64,
+                            (rect_x + rect_width) * 64, (rect_y + rect_height) * 64,
+                            0, 0, 0, 0, layer_x, layer_y);
+                        int gradient_x0 = int(output_data.words[base + 5u]);
+                        int gradient_x1 = int(output_data.words[base + 7u]);
+                        int amount = ratio_fixed_16(layer_x * 64 + 32 - gradient_x0 * 64, (gradient_x1 - gradient_x0) * 64);
+                        int red = interpolate_linear_channel(int((start_rgba >> 24u) & 255u), int((end_rgba >> 24u) & 255u), amount);
+                        int green = interpolate_linear_channel(int((start_rgba >> 16u) & 255u), int((end_rgba >> 16u) & 255u), amount);
+                        int blue = interpolate_linear_channel(int((start_rgba >> 8u) & 255u), int((end_rgba >> 8u) & 255u), amount);
+                        uint gradient_source = uint(blue) | (uint(green) << 8u) | (uint(red) << 16u) | 0xff000000u;
+                        uint affine_gradient_coverage = (shape_coverage * affine_sample_coverage[affine_sample_index] + 127u) / 255u;
+                        affine_sample_pixels[affine_sample_index] = blend_opaque_coverage(gradient_source, affine_gradient_coverage, affine_sample_pixels[affine_sample_index]);
+                    }
+                }
+            } else if (opcode == 9u && affine_active) {
+                int left = rect_x * 64;
+                int top = rect_y * 64;
+                int right = left + rect_width * 64;
+                int bottom = top + rect_height * 64;
+                int radius_tl = int(output_data.words[base + 6u]) * 64;
+                int radius_tr = int(output_data.words[base + 7u]) * 64;
+                int radius_br = int(output_data.words[base + 8u]) * 64;
+                int radius_bl = int(output_data.words[base + 9u]) * 64;
+                int border_width = int(output_data.words[base + 10u]) * 64;
+                for (int affine_sample_y = 0; affine_sample_y < 4; affine_sample_y++) {
+                    for (int affine_sample_x = 0; affine_sample_x < 4; affine_sample_x++) {
+                        uint affine_sample_index = uint(affine_sample_y * 4 + affine_sample_x);
+                        int layer_x = affine_layer_x[affine_sample_index];
+                        int layer_y = affine_layer_y[affine_sample_index];
+                        uint outer = aligned_rrect_coverage(left, top, right, bottom, radius_tl, radius_tr, radius_br, radius_bl, layer_x, layer_y);
+                        uint inner = 0u;
+                        if (right - border_width > left + border_width && bottom - border_width > top + border_width) {
+                            inner = aligned_rrect_coverage(left + border_width, top + border_width, right - border_width, bottom - border_width,
+                                max(0, radius_tl - border_width), max(0, radius_tr - border_width), max(0, radius_br - border_width), max(0, radius_bl - border_width), layer_x, layer_y);
+                        }
+                        uint stroke = outer > inner ? outer - inner : 0u;
+                        uint affine_border_coverage = (stroke * affine_sample_coverage[affine_sample_index] + 127u) / 255u;
+                        affine_sample_pixels[affine_sample_index] = blend_opaque_coverage(source, affine_border_coverage, affine_sample_pixels[affine_sample_index]);
+                    }
+                }
+            } else if (opcode == 10u) {
+                if (affine_active) {
+                    if (output_data.words[base + 8u] == 0u) {
+                        for (int affine_sample_y = 0; affine_sample_y < 4; affine_sample_y++) {
+                            for (int affine_sample_x = 0; affine_sample_x < 4; affine_sample_x++) {
+                                uint affine_sample_index = uint(affine_sample_y * 4 + affine_sample_x);
+                                int layer_x = affine_layer_x[affine_sample_index];
+                                int layer_y = affine_layer_y[affine_sample_index];
+                                uint shape_coverage = aligned_rrect_coverage(rect_x * 64, rect_y * 64,
+                                    (rect_x + rect_width) * 64, (rect_y + rect_height) * 64,
+                                    int(output_data.words[base + 6u]) * 64, int(output_data.words[base + 7u]) * 64,
+                                    int(output_data.words[base + 9u]) * 64, int(output_data.words[base + 10u]) * 64,
+                                    layer_x, layer_y);
+                                uint affine_shape_coverage = (shape_coverage * affine_sample_coverage[affine_sample_index] + 127u) / 255u;
+                                affine_sample_pixels[affine_sample_index] = blend_opaque_coverage(source, affine_shape_coverage, affine_sample_pixels[affine_sample_index]);
+                            }
+                        }
+                    } else {
+                        for (int affine_sample_y = 0; affine_sample_y < 4; affine_sample_y++) {
+                            for (int affine_sample_x = 0; affine_sample_x < 4; affine_sample_x++) {
+                                uint affine_sample_index = uint(affine_sample_y * 4 + affine_sample_x);
+                                int layer_x = affine_layer_x[affine_sample_index];
+                                int layer_y = affine_layer_y[affine_sample_index];
+                                if (layer_x >= rect_x && layer_x < rect_x + rect_width && layer_y >= rect_y && layer_y < rect_y + rect_height) {
+                                    uint path_coverage = path_fill_coverage(resource_base + output_data.words[base + 7u],
+                                        rect_x * 64, rect_y * 64, rect_width * 64, rect_height * 64,
+                                        int(output_data.words[base + 6u]), layer_x, layer_y);
+                                    uint affine_path_coverage = (path_coverage * affine_sample_coverage[affine_sample_index] + 127u) / 255u;
+                                    affine_sample_pixels[affine_sample_index] = blend_opaque_coverage(source, affine_path_coverage, affine_sample_pixels[affine_sample_index]);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    uint path_coverage = path_fill_coverage(resource_base + output_data.words[base + 7u],
+                        draw_x * 64, draw_y * 64, draw_width * 64, draw_height * 64,
+                        int(output_data.words[base + 6u]), int(x), int(y));
+                    uint coverage = (path_coverage * clip_coverage + 127u) / 255u;
+                    if (coverage > 0u) {
+                        uint destination = output_data.words[pixel_base + y * width + x];
+                        output_data.words[pixel_base + y * width + x] = blend_opaque_coverage(source, coverage, destination);
+                    }
+                }
+            } else if (opcode == 13u) {
+                uint image_base = resource_base + output_data.words[base + 5u];
+                int source_width = int(output_data.words[base + 7u]);
+                int source_height = int(output_data.words[base + 8u]);
+                if (affine_active) {
+                    for (int affine_sample_y = 0; affine_sample_y < 4; affine_sample_y++) {
+                        for (int affine_sample_x = 0; affine_sample_x < 4; affine_sample_x++) {
+                            uint affine_sample_index = uint(affine_sample_y * 4 + affine_sample_x);
+                            int layer_x = affine_layer_x[affine_sample_index];
+                            int layer_y = affine_layer_y[affine_sample_index];
+                            if (layer_x >= rect_x && layer_x < rect_x + rect_width && layer_y >= rect_y && layer_y < rect_y + rect_height) {
+                                int relative_x = layer_x * 64 + 32 - rect_x * 64;
+                                int relative_y = layer_y * 64 + 32 - rect_y * 64;
+                                int source_x = multiply_fixed_16(source_width, ratio_fixed_16(relative_x, rect_width * 64));
+                                int source_y = multiply_fixed_16(source_height, ratio_fixed_16(relative_y, rect_height * 64));
+                                source_x = min(source_x, source_width - 1);
+                                source_y = min(source_y, source_height - 1);
+                                uint image_sample = output_data.words[image_base + 5u + uint(source_y * source_width + source_x)];
+                                affine_sample_pixels[affine_sample_index] = blend_premultiplied_coverage(image_sample, affine_sample_coverage[affine_sample_index], affine_sample_pixels[affine_sample_index]);
+                            }
+                        }
+                    }
+                } else {
+                    int relative_x = int(x) * 64 + 32 - draw_x * 64;
+                    int relative_y = int(y) * 64 + 32 - draw_y * 64;
+                    int source_x = multiply_fixed_16(source_width, ratio_fixed_16(relative_x, draw_width * 64));
+                    int source_y = multiply_fixed_16(source_height, ratio_fixed_16(relative_y, draw_height * 64));
+                    source_x = min(source_x, source_width - 1);
+                    source_y = min(source_y, source_height - 1);
+                    uint image_source = output_data.words[image_base + 5u + uint(source_y * source_width + source_x)];
+                    uint destination = output_data.words[pixel_base + y * width + x];
+                    output_data.words[pixel_base + y * width + x] = blend_premultiplied_coverage(image_source, clip_coverage, destination);
+                }
+            } else if (opcode == 14u) {
+                uint glyph_base = resource_base + output_data.words[base + 6u];
+                int mask_stride = int(output_data.words[base + 10u]);
+                if (affine_active) {
+                    for (int affine_sample_y = 0; affine_sample_y < 4; affine_sample_y++) {
+                        for (int affine_sample_x = 0; affine_sample_x < 4; affine_sample_x++) {
+                            uint affine_sample_index = uint(affine_sample_y * 4 + affine_sample_x);
+                            int layer_x = affine_layer_x[affine_sample_index];
+                            int layer_y = affine_layer_y[affine_sample_index];
+                            if (layer_x >= rect_x && layer_x < rect_x + rect_width && layer_y >= rect_y && layer_y < rect_y + rect_height) {
+                                int glyph_relative_x = layer_x - rect_x;
+                                int glyph_relative_y = layer_y - rect_y;
+                                int source_mask_x = glyph_relative_x * int(output_data.words[base + 8u]) / rect_width;
+                                int source_mask_y = glyph_relative_y * int(output_data.words[base + 9u]) / rect_height;
+                                uint mask_index = uint(source_mask_y * mask_stride + source_mask_x);
+                                uint mask_word = output_data.words[glyph_base + 7u + mask_index / 4u];
+                                uint mask = (mask_word >> ((mask_index & 3u) * 8u)) & 255u;
+                                uint affine_glyph_coverage = (mask * affine_sample_coverage[affine_sample_index] + 127u) / 255u;
+                                affine_sample_pixels[affine_sample_index] = blend_premultiplied_coverage(source, affine_glyph_coverage, affine_sample_pixels[affine_sample_index]);
+                            }
+                        }
+                    }
+                } else {
+                    int relative_x = int(x) - draw_x;
+                    int relative_y = int(y) - draw_y;
+                    int source_mask_x = relative_x * int(output_data.words[base + 8u]) / draw_width;
+                    int source_mask_y = relative_y * int(output_data.words[base + 9u]) / draw_height;
+                    uint mask_index = uint(source_mask_y * mask_stride + source_mask_x);
+                    uint mask_word = output_data.words[glyph_base + 7u + mask_index / 4u];
+                    uint mask = (mask_word >> ((mask_index & 3u) * 8u)) & 255u;
+                    uint coverage = (mask * clip_coverage + 127u) / 255u;
+                    if (coverage > 0u) {
+                        uint destination = output_data.words[pixel_base + y * width + x];
+                        output_data.words[pixel_base + y * width + x] = blend_premultiplied_coverage(source, coverage, destination);
+                    }
+                }
+            } else if (opcode == 11u) {
+                int half_width = (int(output_data.words[base + 6u]) + 1) / 2;
+                if (affine_active) {
+                    for (int affine_sample_y = 0; affine_sample_y < 4; affine_sample_y++) {
+                        for (int affine_sample_x = 0; affine_sample_x < 4; affine_sample_x++) {
+                            uint affine_sample_index = uint(affine_sample_y * 4 + affine_sample_x);
+                            int layer_x = affine_layer_x[affine_sample_index];
+                            int layer_y = affine_layer_y[affine_sample_index];
+                            uint stroke_coverage = path_stroke_coverage(resource_base + output_data.words[base + 7u],
+                                rect_x * 64, rect_y * 64, rect_width * 64, rect_height * 64,
+                                half_width, layer_x, layer_y);
+                            uint affine_stroke_coverage = (stroke_coverage * affine_sample_coverage[affine_sample_index] + 127u) / 255u;
+                            affine_sample_pixels[affine_sample_index] = blend_opaque_coverage(source, affine_stroke_coverage, affine_sample_pixels[affine_sample_index]);
+                        }
+                    }
+                } else {
+                    uint stroke_coverage = path_stroke_coverage(resource_base + output_data.words[base + 7u],
+                        draw_x * 64, draw_y * 64, draw_width * 64, draw_height * 64,
+                        half_width, int(x), int(y));
+                    uint coverage = (stroke_coverage * clip_coverage + 127u) / 255u;
+                    if (coverage > 0u) {
+                        uint destination = output_data.words[pixel_base + y * width + x];
+                        output_data.words[pixel_base + y * width + x] = blend_opaque_coverage(source, coverage, destination);
+                    }
+                }
+            } else if (opcode == 6u) {
+                int left = draw_x * 64;
+                int top = draw_y * 64;
+                uint shape_coverage = aligned_rrect_coverage(left, top, left + draw_width * 64, top + draw_height * 64,
+                    int(output_data.words[base + 6u]) * 64, int(output_data.words[base + 7u]) * 64,
+                    int(output_data.words[base + 8u]) * 64, int(output_data.words[base + 9u]) * 64, int(x), int(y));
+                uint coverage = (shape_coverage * clip_coverage + 127u) / 255u;
+                if (coverage > 0u) {
+                    uint destination = output_data.words[pixel_base + y * width + x];
+                    output_data.words[pixel_base + y * width + x] = blend_opaque_coverage(source, coverage, destination);
+                }
+            } else if (opcode == 9u) {
+                int left = draw_x * 64;
+                int top = draw_y * 64;
+                int right = left + draw_width * 64;
+                int bottom = top + draw_height * 64;
+                int radius_tl = int(output_data.words[base + 6u]) * 64;
+                int radius_tr = int(output_data.words[base + 7u]) * 64;
+                int radius_br = int(output_data.words[base + 8u]) * 64;
+                int radius_bl = int(output_data.words[base + 9u]) * 64;
+                int border_width = int(output_data.words[base + 10u]) * 64;
+                uint outer = aligned_rrect_coverage(left, top, right, bottom, radius_tl, radius_tr, radius_br, radius_bl, int(x), int(y));
+                uint inner = 0u;
+                if (right - border_width > left + border_width && bottom - border_width > top + border_width) {
+                    inner = aligned_rrect_coverage(left + border_width, top + border_width, right - border_width, bottom - border_width,
+                        max(0, radius_tl - border_width), max(0, radius_tr - border_width), max(0, radius_br - border_width), max(0, radius_bl - border_width), int(x), int(y));
+                }
+                uint stroke = outer > inner ? outer - inner : 0u;
+                uint coverage = (stroke * clip_coverage + 127u) / 255u;
+                if (coverage > 0u) {
+                    uint destination = output_data.words[pixel_base + y * width + x];
+                    output_data.words[pixel_base + y * width + x] = blend_opaque_coverage(source, coverage, destination);
+                }
+            } else {
+                uint destination = output_data.words[pixel_base + y * width + x];
+                output_data.words[pixel_base + y * width + x] = blend_opaque_coverage(source, clip_coverage, destination);
+            }
+        }
+    }
+}

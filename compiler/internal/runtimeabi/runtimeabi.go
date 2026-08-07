@@ -228,6 +228,80 @@ func RequiredSurfaceSymbols() []string {
 	}
 }
 
+// RequiredSurfaceV2Symbols returns the compiler-owned handshake exposed by the
+// trusted Surface v2 runtime bundle. Keep this boundary scalar-only until the
+// native and Web buffer ownership contract is versioned and verified.
+func RequiredSurfaceV2Symbols() []string {
+	return []string{
+		"__tetra_surface_v2_abi_version",
+		"__tetra_surface_v2_text_capabilities",
+	}
+}
+
+// SurfaceHostV2Symbols is the flat, caller-owned window/event/frame boundary.
+// It intentionally excludes the legacy poll/present_rgba symbols.
+func SurfaceHostV2Symbols() []string {
+	return []string{
+		"__tetra_surface_host_v2_abi_version",
+		"__tetra_surface_host_v2_window_create",
+		"__tetra_surface_host_v2_window_destroy",
+		"__tetra_surface_host_v2_wait_events",
+		"__tetra_surface_host_v2_acquire_frame",
+		"__tetra_surface_host_v2_frame_mapping",
+		"__tetra_surface_host_v2_cancel_frame",
+		"__tetra_surface_host_v2_resource_upload",
+		"__tetra_surface_host_v2_resource_release",
+		"__tetra_surface_host_v2_present_damage",
+		"__tetra_surface_host_v2_set_cursor",
+		"__tetra_surface_host_v2_clipboard",
+		"__tetra_surface_host_v2_settings",
+		"__tetra_surface_host_v2_ime",
+		"__tetra_surface_host_v2_accessibility",
+		"__tetra_surface_host_v2_metrics",
+	}
+}
+
+func SurfaceV2TextSymbols() []string {
+	return []string{
+		"__tetra_surface_v2_allocation_snapshot",
+		"__tetra_surface_v2_register_font_pack",
+		"__tetra_surface_v2_register_font",
+		"__tetra_surface_v2_release_font",
+		"__tetra_surface_v2_shape_utf8",
+		"__tetra_surface_v2_raster_glyph",
+	}
+}
+
+func SurfaceV2AssetSymbols() []string {
+	return []string{
+		"__tetra_surface_v2_asset_capabilities",
+		"__tetra_surface_v2_asset_sha256",
+		"__tetra_surface_v2_asset_probe",
+		"__tetra_surface_v2_asset_decode",
+	}
+}
+
+func SurfaceV2VulkanSymbols() []string {
+	return []string{
+		"__tetra_surface_v2_vulkan_abi_version",
+		"__tetra_surface_v2_vulkan_probe",
+		"__tetra_surface_v2_vulkan_device_create",
+		"__tetra_surface_v2_vulkan_device_destroy",
+		"__tetra_surface_v2_vulkan_submit_empty",
+		"__tetra_surface_v2_vulkan_shader_probe",
+		"__tetra_surface_v2_vulkan_compute_probe",
+		"__tetra_surface_v2_vulkan_fill_bgra",
+		"__tetra_surface_v2_vulkan_fill_bgra_batch",
+		"__tetra_surface_v2_vulkan_stats",
+	}
+}
+
+func SurfaceV2Symbols() []string {
+	symbols := append(RequiredSurfaceV2Symbols(), SurfaceV2TextSymbols()...)
+	symbols = append(symbols, SurfaceV2AssetSymbols()...)
+	return append(symbols, SurfaceV2VulkanSymbols()...)
+}
+
 func SignatureForSymbol(name string) (Signature, bool) {
 	if contract, ok := MemoryRuntimeV2SymbolContractForName(name); ok {
 		return Signature{
@@ -417,6 +491,53 @@ func SignatureForSymbol(name string) (Signature, bool) {
 		return Signature{ParamSlots: 6, ReturnSlots: 1}, true
 	case "__tetra_surface_now_ms":
 		return Signature{ParamSlots: 0, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_abi_version", "__tetra_surface_v2_text_capabilities", "__tetra_surface_v2_asset_capabilities", "__tetra_surface_v2_vulkan_abi_version":
+		return Signature{ParamSlots: 0, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_vulkan_probe", "__tetra_surface_v2_vulkan_device_create", "__tetra_surface_v2_vulkan_device_destroy", "__tetra_surface_v2_vulkan_submit_empty", "__tetra_surface_v2_vulkan_shader_probe":
+		return Signature{ParamSlots: 2, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_vulkan_compute_probe", "__tetra_surface_v2_vulkan_stats":
+		return Signature{ParamSlots: 4, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_vulkan_fill_bgra", "__tetra_surface_v2_vulkan_fill_bgra_batch":
+		return Signature{ParamSlots: 6, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_allocation_snapshot":
+		return Signature{ParamSlots: 2, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_register_font":
+		return Signature{ParamSlots: 5, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_register_font_pack":
+		return Signature{ParamSlots: 2, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_release_font":
+		return Signature{ParamSlots: 1, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_shape_utf8", "__tetra_surface_v2_raster_glyph":
+		return Signature{ParamSlots: 8, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_asset_sha256":
+		return Signature{ParamSlots: 4, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_asset_probe":
+		return Signature{ParamSlots: 10, ReturnSlots: 1}, true
+	case "__tetra_surface_v2_asset_decode":
+		return Signature{ParamSlots: 14, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_abi_version":
+		return Signature{ParamSlots: 0, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_window_create":
+		return Signature{ParamSlots: 3, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_window_destroy":
+		return Signature{ParamSlots: 1, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_wait_events", "__tetra_surface_host_v2_acquire_frame",
+		"__tetra_surface_host_v2_accessibility", "__tetra_surface_host_v2_metrics":
+		return Signature{ParamSlots: 4, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_frame_mapping", "__tetra_surface_host_v2_cancel_frame":
+		return Signature{ParamSlots: 2, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_resource_upload":
+		return Signature{ParamSlots: 6, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_resource_release", "__tetra_surface_host_v2_set_cursor":
+		return Signature{ParamSlots: 2, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_present_damage":
+		return Signature{ParamSlots: 3, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_clipboard":
+		return Signature{ParamSlots: 5, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_settings":
+		return Signature{ParamSlots: 7, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_ime":
+		return Signature{ParamSlots: 6, ReturnSlots: 1}, true
 	}
 
 	const typedJoinPrefix = "__tetra_task_join_typed_"

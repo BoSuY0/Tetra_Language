@@ -1,0 +1,61 @@
+{
+  "schema": "tetra.security.trust-bootstrap-profile.v1",
+  "decision": "TD-008-TB",
+  "version": 1,
+  "bootstrap": {
+    "encoding": "RFC8785-JCS",
+    "cluster_maximum_bytes": 16384,
+    "privacy_maximum_bytes": 4096,
+    "epoch_one_prior_signature_bytes": 0,
+    "rotation_prior_signature_bytes": 64,
+    "successor_signature_bytes": 64,
+    "epoch_transition": "exactly-plus-one",
+    "equal_epoch": "byte-identical-only"
+  },
+  "key_id_domains": [
+    "tetra.key-id.cluster-offline-authority-root.v1",
+    "tetra.key-id.actor-tls-root-ca.v1",
+    "tetra.key-id.actor-tls-intermediate-ca.v1",
+    "tetra.key-id.actor-membership-signing.v1",
+    "tetra.key-id.actor-revocation-signing.v1",
+    "tetra.key-id.actor-node-tls-leaf.v1",
+    "tetra.key-id.privacy-offline-root.v1",
+    "tetra.key-id.privacy-policy-signing.v1"
+  ],
+  "credential_profile_sha256": "cc8288f2d8f025a73208a0d9a36645a05b789e80c684606baf740c77655d24b0",
+  "x509": {
+    "algorithm": "id-Ed25519-with-absent-parameters",
+    "serial_der_content_bytes": 16,
+    "root_lifetime_max_seconds": 316224000,
+    "intermediate_lifetime_max_seconds": 2592000,
+    "leaf_lifetime_max_seconds": 86400,
+    "validation_skew_seconds": 300,
+    "leaf_uri_san": "spiffe://tetra/cluster/<uuidv4>/node/<nonzero-u32>"
+  },
+  "tls13": {
+    "cipher_suites": ["TLS_AES_128_GCM_SHA256"],
+    "groups": ["X25519"],
+    "signature_schemes": ["ed25519"],
+    "certificate_verify_scheme": 2055,
+    "certificate_verify_role": "server",
+    "certificate_verify_message_bytes": 130
+  },
+  "handoff": {
+    "operations": [2, 6, 7],
+    "request_generations": [1, 2, 3],
+    "operation_6_ancillary_profile": "RECEIVE_CREDENTIALS_AT_MOST_ONE_FD",
+    "operation_7_ancillary_profile": "CREDENTIALS_ONLY",
+    "operation_timeout_ns": 5000000000,
+    "tls_credential_valid_bit": 128,
+    "complete_ready_mask": 255
+  },
+  "forbidden": [
+    "TOFU",
+    "environment-trust-root",
+    "bundle-supplied-root",
+    "go-private-key-object",
+    "go-seed-parser",
+    "hot-private-key-swap",
+    "secret-bearing-evidence"
+  ]
+}

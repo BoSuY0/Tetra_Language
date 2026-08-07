@@ -1,0 +1,4519 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto"
+	"crypto/dsa"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/sha1"
+	"crypto/sha256"
+	_ "crypto/sha512"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/asn1"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"flag"
+	"fmt"
+	"hash"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode/utf8"
+	"unsafe"
+
+	"github.com/ProtonMail/go-crypto/openpgp/clearsign"
+	openpgppacket "github.com/ProtonMail/go-crypto/openpgp/packet"
+	ct "github.com/google/certificate-transparency-go"
+	"github.com/google/certificate-transparency-go/ctutil"
+	ctx509 "github.com/google/certificate-transparency-go/x509"
+	"github.com/google/certificate-transparency-go/x509util"
+	"github.com/transparency-dev/merkle/proof"
+	"github.com/transparency-dev/merkle/rfc6962"
+	"github.com/xi2/xz"
+	"golang.org/x/mod/sumdb/note"
+	contract "tetra_language/tools/internal/nativebootstrapcontract"
+	"tetra_language/tools/internal/v1roadmapexec/canonical"
+)
+
+const (
+	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V16"
+	commandRegistryID  = contract.CommandSourceRegistryV3ID
+	commandRowID       = "2e2ee7a8176e24709d1ee0c7e4d222c9d2f1189dca04bec61a571b8181f583ed"
+	recipeSchema       = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v4.schema.json"
+	legacyDecisionID   = "TD-010F-A8-PRODUCT-CAPSULE-V14"
+	legacyRegistryID   = "98e9b73ffa16db58eeebad79f22abbda8bc1f17641d3b31f12b4475e3da35439"
+	legacyCommandRowID = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
+	legacyRecipeSchema = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json"
+	recipeByteLimit    = 256 << 20
+	trustByteLimit     = 16 << 20
+	aggregateByteLimit = uint64(68719476736)
+	frozenCABytes      = 185859
+	frozenCASHA256     = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
+	frozenDebianKeyLen = 55918
+	frozenDebianKeySHA = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
+	frozenInReleaseLen = 151075
+	frozenInReleaseSHA = "77737fa4b34f2693e982cc9ee35736816c35a7778fc2d326cc1bbf5b301fe1aa"
+	debianSignerOne    = "4CB50190207B4758A3F73A796ED0E7B82643E131"
+	debianSignerTwo    = "4D64FEC119C2029067D6E791F8D2585B8783D481"
+	oTmpfile           = 0x410000
+	atEmptyPath        = 0x1000
+	fGetSeals          = 1034
+	fSealSeal          = 0x0001
+	fSealShrink        = 0x0002
+	fSealGrow          = 0x0004
+	fSealWrite         = 0x0008
+)
+
+type options struct {
+	recipeFD, caBundleFD, keyringFD int
+	casRootFD, receiptFD            int
+	responseSetFD                   int
+	site                            string
+}
+
+type recipeModel struct {
+	value      map[string]any
+	canonical  []byte
+	recipeID   string
+	decisionID string
+	commandRow string
+	generation uint64
+	registry   map[string]any
+	plan       map[string]any
+	rules      []map[string]any
+	sources    []sourceModel
+}
+
+type sourceModel struct {
+	value                  map[string]any
+	ordinal                int
+	sourceID, origin, path string
+	terminalHost           string
+	terminalPath           string
+	expectedBytes          uint64
+	expectedSHA256         string
+	authenticationMode     string
+	authenticationObjects  []map[string]any
+}
+
+type capturedObject struct {
+	sourceID, objectID, kind string
+	relativePath             string
+	bytes                    uint64
+	sha256                   string
+}
+
+type successArtifacts struct {
+	casManifest []byte
+	responseSet []byte
+	receipt     []byte
+}
+
+type stagedObject struct {
+	capturedObject
+	file *os.File
+}
+
+type connectionIdentity struct {
+	dnsName, selected, peer, tlsVersion, spki string
+	cnames, answers                           []string
+}
+
+type dnsCapture struct {
+	mu      sync.Mutex
+	packets [][]byte
+}
+
+type dnsCaptureConn struct {
+	net.Conn
+	capture *dnsCapture
+}
+
+type dnsCapturePacketConn struct {
+	*dnsCaptureConn
+	packet net.PacketConn
+}
+
+func (conn *dnsCaptureConn) Read(buffer []byte) (int, error) {
+	count, err := conn.Conn.Read(buffer)
+	if count > 0 {
+		packet := append([]byte(nil), buffer[:count]...)
+		if len(packet) >= 2 && int(binary.BigEndian.Uint16(packet[:2])) == len(packet)-2 {
+			packet = packet[2:]
+		}
+		if len(packet) >= 12 {
+			conn.capture.mu.Lock()
+			conn.capture.packets = append(conn.capture.packets, packet)
+			conn.capture.mu.Unlock()
+		}
+	}
+	return count, err
+}
+
+func (conn *dnsCapturePacketConn) ReadFrom(buffer []byte) (int, net.Addr, error) {
+	count, address, err := conn.packet.ReadFrom(buffer)
+	if count > 0 {
+		packet := append([]byte(nil), buffer[:count]...)
+		if len(packet) >= 12 {
+			conn.capture.mu.Lock()
+			conn.capture.packets = append(conn.capture.packets, packet)
+			conn.capture.mu.Unlock()
+		}
+	}
+	return count, address, err
+}
+
+func (conn *dnsCapturePacketConn) WriteTo(buffer []byte, address net.Addr) (int, error) {
+	return conn.packet.WriteTo(buffer, address)
+}
+
+type classifiedError struct {
+	class string
+	cause error
+}
+
+func (err classifiedError) Error() string { return err.class + ": " + err.cause.Error() }
+func (err classifiedError) Unwrap() error { return err.cause }
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	o, err := parseOptions(args)
+	if err != nil {
+		return err
+	}
+	if err := requireDirectoryFD(o.casRootFD); err != nil {
+		return err
+	}
+	for _, fd := range []int{o.recipeFD, o.caBundleFD, o.keyringFD} {
+		if err := requireSealedInputFD(fd); err != nil {
+			return err
+		}
+	}
+	if err := requireEmptyOutputFD(o.receiptFD); err != nil {
+		return err
+	}
+	if err := requireEmptyOutputFD(o.responseSetFD); err != nil {
+		return err
+	}
+	raw, err := readFD(o.recipeFD, recipeByteLimit)
+	if err != nil {
+		return emitFailure(o, nil, nil, nil, classifiedError{"NATIVE_SCHEMA_MISMATCH", err})
+	}
+	caBundle, err := readFD(o.caBundleFD, trustByteLimit)
+	if err != nil {
+		return emitFailure(o, raw, nil, nil, classifiedError{"SOURCE_ATTESTATION_INVALID", err})
+	}
+	keyring, err := readFD(o.keyringFD, trustByteLimit)
+	if err != nil {
+		return emitFailure(o, raw, caBundle, nil, classifiedError{"SOURCE_ATTESTATION_INVALID", err})
+	}
+	recipe, err := parseActiveRecipe(raw)
+	if err != nil {
+		return emitFailure(o, raw, caBundle, keyring, err)
+	}
+	staged, observations, signature, captureErr := captureAll(context.Background(), o, &recipe, caBundle, keyring)
+	if captureErr != nil {
+		closeStages(staged)
+		return emitFailure(o, raw, caBundle, keyring, captureErr)
+	}
+	defer closeStages(staged)
+	captured := make([]capturedObject, len(staged))
+	for index := range staged {
+		captured[index] = staged[index].capturedObject
+	}
+	artifacts, err := buildSuccessArtifacts(recipe, o.site, captured, observations, signature)
+	if err != nil {
+		return emitFailure(o, raw, caBundle, keyring, classifiedError{"SOURCE_ATTESTATION_INVALID", err})
+	}
+	installed, err := installCASObjects(o.casRootFD, staged)
+	if err != nil {
+		return emitFailure(o, raw, caBundle, keyring, classifiedError{"SOURCE_CAPTURE_PUBLICATION_FAILED", err})
+	}
+	rollback := true
+	defer func() {
+		if rollback {
+			rollbackCASObjects(o.casRootFD, installed)
+		}
+	}()
+	if err := publishBytesAt(o.casRootFD, "source-cas.v1.json", artifacts.casManifest); err != nil {
+		return emitFailure(o, raw, caBundle, keyring, classifiedError{"SOURCE_CAPTURE_PUBLICATION_FAILED", err})
+	}
+	installed = append(installed, "source-cas.v1.json")
+	if err := writeOutputFD(o.responseSetFD, artifacts.responseSet); err != nil {
+		return emitFailure(o, raw, caBundle, keyring, classifiedError{"SOURCE_CAPTURE_PUBLICATION_FAILED", err})
+	}
+	if err := writeOutputFD(o.receiptFD, artifacts.receipt); err != nil {
+		_ = syscall.Ftruncate(o.responseSetFD, 0)
+		_, _ = syscall.Seek(o.responseSetFD, 0, io.SeekStart)
+		return emitFailure(o, raw, caBundle, keyring, classifiedError{"SOURCE_CAPTURE_PUBLICATION_FAILED", err})
+	}
+	rollback = false
+	return nil
+}
+
+func parseOptions(args []string) (options, error) {
+	var o options
+	flags := flag.NewFlagSet("capture-native-bootstrap-sources", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.IntVar(&o.recipeFD, "recipe-fd", -1, "")
+	flags.IntVar(&o.caBundleFD, "ca-bundle-fd", -1, "")
+	flags.IntVar(&o.keyringFD, "keyring-fd", -1, "")
+	flags.StringVar(&o.site, "site", "", "")
+	flags.IntVar(&o.casRootFD, "cas-root-fd", -1, "")
+	flags.IntVar(&o.receiptFD, "receipt-fd", -1, "")
+	flags.IntVar(&o.responseSetFD, "response-set-fd", -1, "")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
+		return o, errors.New("NATIVE_SCHEMA_MISMATCH: invalid argument grammar")
+	}
+	if o.recipeFD != 3 || o.caBundleFD != 4 || o.keyringFD != 5 ||
+		o.casRootFD != 6 || o.receiptFD != 7 || o.responseSetFD != 8 ||
+		(o.site != "HOST_I" && o.site != "HOST_A") {
+		return o, errors.New("NATIVE_SCHEMA_MISMATCH: descriptor profile mismatch")
+	}
+	return o, nil
+}
+
+type recipeAuthority struct {
+	decisionID, registryID, commandRowID string
+	registryDomain, recipeDomain         string
+	planDecisionID                       string
+	planGeneration                       uint64
+	executableTopology                   bool
+}
+
+func parseActiveRecipe(raw []byte) (recipeModel, error) {
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		return recipeModel{}, err
+	}
+	if recipe.decisionID != decisionID {
+		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: active recipe successor required")
+	}
+	return recipe, nil
+}
+
+func parseRecipe(raw []byte) (recipeModel, error) {
+	canonicalRaw, err := canonicalJSON(raw, recipeByteLimit)
+	if err != nil {
+		return recipeModel{}, fmt.Errorf("NATIVE_SCHEMA_MISMATCH: %w", err)
+	}
+	if !bytes.Equal(canonicalRaw, raw) {
+		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: recipe is not RFC 8785 canonical JSON")
+	}
+	root, err := decodeObject(raw)
+	if err != nil {
+		return recipeModel{}, fmt.Errorf("NATIVE_SCHEMA_MISMATCH: %w", err)
+	}
+	if err := exactKeys(root, strings.Fields("schema decision_id generation command_registry acquisition_plan patch_set deterministic_environment phase_c phase_p rust_chain go_chain command_row_count command_rows test_row_count test_rows lane_row_count lane_rows limits nonclaims recipe_id")); err != nil {
+		return recipeModel{}, fmt.Errorf("NATIVE_SCHEMA_MISMATCH: %w", err)
+	}
+	var authority recipeAuthority
+	switch stringValue(root, "schema") {
+	case recipeSchema:
+		authority = recipeAuthority{
+			decisionID: decisionID, registryID: commandRegistryID,
+			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v3",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v4",
+			planDecisionID: legacyDecisionID, planGeneration: 1,
+			executableTopology: true,
+		}
+	case legacyRecipeSchema:
+		authority = recipeAuthority{
+			decisionID: legacyDecisionID, registryID: legacyRegistryID,
+			commandRowID:   legacyCommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v1",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v3",
+			planDecisionID: legacyDecisionID, planGeneration: 1,
+		}
+	default:
+		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: recipe schema mismatch")
+	}
+	if stringValue(root, "decision_id") != authority.decisionID {
+		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: recipe authority mismatch")
+	}
+	generation, ok := uintValue(root, "generation", 1, 9007199254740991)
+	if !ok {
+		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: generation invalid")
+	}
+	registry, ok := mapValue(root, "command_registry")
+	if !ok || stringValue(registry, "decision_id") != authority.decisionID ||
+		stringValue(registry, "registry_id") != authority.registryID ||
+		objectID(authority.registryDomain, registry, "registry_id") != authority.registryID {
+		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: active registry identity")
+	}
+	registryRows, ok := arrayValue(registry, "rows")
+	rowCount, countOK := uintValue(registry, "row_count", 15, 15)
+	if !ok || !countOK || rowCount != 15 || len(registryRows) != 15 {
+		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: row closure")
+	}
+	row2, ok := registryRows[2].(map[string]any)
+	if !ok || stringValue(row2, "row_id") != authority.commandRowID || stringValue(row2, "executable_id") != "capture-native-bootstrap-sources" {
+		return recipeModel{}, errors.New("COMMAND_REGISTRY_MISMATCH: row 2 authority")
+	}
+	plan, ok := mapValue(root, "acquisition_plan")
+	if !ok {
+		return recipeModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: acquisition plan absent")
+	}
+	rawSources, rules, err := validateAcquisitionPlan(
+		plan, authority.planDecisionID, authority.planGeneration,
+	)
+	if err != nil {
+		return recipeModel{}, err
+	}
+	if len(rawSources) == 0 || len(rawSources) > 65535 {
+		return recipeModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: literal source closure cardinality")
+	}
+	sources := make([]sourceModel, 0, len(rawSources))
+	seen := make(map[string]struct{}, len(rawSources))
+	for index, rawSource := range rawSources {
+		row, ok := rawSource.(map[string]any)
+		if !ok {
+			return recipeModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: row is not an object")
+		}
+		source, err := parseSource(row, index)
+		if err != nil {
+			return recipeModel{}, err
+		}
+		if _, exists := seen[source.sourceID]; exists {
+			return recipeModel{}, fmt.Errorf("SOURCE_ROW_IDENTITY_MISMATCH: duplicate %s", source.sourceID)
+		}
+		seen[source.sourceID] = struct{}{}
+		sources = append(sources, source)
+	}
+	if err := validateTerminalRustSource(sources); err != nil {
+		return recipeModel{}, fmt.Errorf("RUST_SOURCE_IDENTITY_MISMATCH: %w", err)
+	}
+	for countKey, rowsKey := range map[string]string{
+		"command_row_count": "command_rows", "test_row_count": "test_rows", "lane_row_count": "lane_rows",
+	} {
+		rows, rowsOK := arrayValue(root, rowsKey)
+		count, countOK := uintValue(root, countKey, 0, 4294967295)
+		if !rowsOK || !countOK || count != uint64(len(rows)) {
+			return recipeModel{}, fmt.Errorf("NATIVE_SCHEMA_MISMATCH: %s cardinality", rowsKey)
+		}
+	}
+	if err := validateRecipeStaticClosure(root, authority, sources, rules); err != nil {
+		return recipeModel{}, fmt.Errorf("NATIVE_SCHEMA_MISMATCH: %w", err)
+	}
+	recipeID := stringValue(root, "recipe_id")
+	if !isSHA256(recipeID) || objectID(authority.recipeDomain, root, "recipe_id") != recipeID {
+		return recipeModel{}, errors.New("NATIVE_SCHEMA_MISMATCH: recipe identity")
+	}
+	return recipeModel{
+		value: root, canonical: canonicalRaw, recipeID: recipeID,
+		decisionID: authority.decisionID, commandRow: authority.commandRowID,
+		generation: generation, registry: registry, plan: plan,
+		rules: rules, sources: sources,
+	}, nil
+}
+
+func validateAcquisitionPlan(
+	plan map[string]any, expectedDecision string, generation uint64,
+) ([]any, []map[string]any, error) {
+	if exactKeys(plan, strings.Fields("schema decision_id generation literal_row_count literal_rows ordered_literal_rows_sha256 derivation_rule_count derivation_rules ordered_derivation_rules_sha256 limits nonclaims plan_id")) != nil ||
+		stringValue(plan, "schema") != "https://tetra-lang.org/schemas/release/native-bootstrap-acquisition-plan.v1.schema.json" ||
+		stringValue(plan, "decision_id") != expectedDecision {
+		return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: acquisition plan authority")
+	}
+	planGeneration, generationOK := uintValue(plan, "generation", generation, generation)
+	literals, literalsOK := arrayValue(plan, "literal_rows")
+	literalCount, literalCountOK := uintValue(plan, "literal_row_count", 1, 65535)
+	if !generationOK || planGeneration != generation || !literalsOK || !literalCountOK || literalCount != uint64(len(literals)) ||
+		stringValue(plan, "ordered_literal_rows_sha256") != orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-literal-rows", literals) {
+		return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: literal plan closure")
+	}
+	rawRules, rulesOK := arrayValue(plan, "derivation_rules")
+	ruleCount, ruleCountOK := uintValue(plan, "derivation_rule_count", 3, 3)
+	expectedKinds := []string{"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1", "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1", "NORMALIZED_GIT_ARCHIVE_V1"}
+	if !rulesOK || !ruleCountOK || ruleCount != 3 || len(rawRules) != 3 ||
+		stringValue(plan, "ordered_derivation_rules_sha256") != orderedDigest("tetra.release.native-bootstrap-acquisition-plan.v1.ordered-derivation-rules", rawRules) {
+		return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: derivation rule closure")
+	}
+	rules := make([]map[string]any, 3)
+	for index, raw := range rawRules {
+		rule, ok := raw.(map[string]any)
+		if !ok || exactKeys(rule, strings.Fields("ordinal kind root_source_id_count root_source_ids parameter_count parameters maximum_output_rows direct_consumer_count direct_consumers invalidation_descendant_count invalidation_descendants row_id")) != nil {
+			return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: derivation rule shape")
+		}
+		ordinal, ordinalOK := uintValue(rule, "ordinal", uint64(index), uint64(index))
+		roots, rootsOK := arrayValue(rule, "root_source_ids")
+		rootCount, rootCountOK := uintValue(rule, "root_source_id_count", 1, 64)
+		parameters, parametersOK := arrayValue(rule, "parameters")
+		parameterCount, parameterCountOK := uintValue(rule, "parameter_count", 1, 256)
+		if !ordinalOK || ordinal != uint64(index) || stringValue(rule, "kind") != expectedKinds[index] ||
+			!rootsOK || !rootCountOK || rootCount != uint64(len(roots)) || !validStringValues(roots) ||
+			!parametersOK || !parameterCountOK || parameterCount != uint64(len(parameters)) || !validStringValues(parameters) ||
+			objectID("tetra.release.source-derivation-rule.v1", rule, "row_id") != stringValue(rule, "row_id") {
+			return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: derivation rule identity")
+		}
+		if err := validateDerivationParameters(expectedKinds[index], parameters, roots); err != nil {
+			return nil, nil, fmt.Errorf("SOURCE_ROW_IDENTITY_MISMATCH: %w", err)
+		}
+		rules[index] = rule
+	}
+	if objectID("tetra.release.native-bootstrap-acquisition-plan.v1", plan, "plan_id") != stringValue(plan, "plan_id") {
+		return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: acquisition plan identity")
+	}
+	return literals, rules, nil
+}
+
+func validateDerivationParameters(kind string, rawParameters, rawRoots []any) error {
+	parameters := make(map[string]string, len(rawParameters))
+	for _, raw := range rawParameters {
+		value, ok := raw.(string)
+		if !ok {
+			return errors.New("derivation parameter is not a string")
+		}
+		parts := strings.SplitN(value, "=", 2)
+		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+			return errors.New("derivation parameter grammar invalid")
+		}
+		if _, duplicate := parameters[parts[0]]; duplicate {
+			return errors.New("derivation parameter duplicated")
+		}
+		parameters[parts[0]] = parts[1]
+	}
+	required := map[string][]string{
+		"DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1":        {"binary_all_source_id", "binary_amd64_source_id", "sources_source_id", "snapshot_origin", "snapshot_prefix", "root_packages"},
+		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_origin", "mirror_policy"},
+		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
+	}[kind]
+	if len(parameters) != len(required) {
+		return errors.New("unknown or omitted derivation parameter")
+	}
+	for _, key := range required {
+		if parameters[key] == "" {
+			return fmt.Errorf("derivation parameter absent: %s", key)
+		}
+	}
+	roots := map[string]bool{}
+	for _, raw := range rawRoots {
+		root, _ := raw.(string)
+		roots[root] = true
+	}
+	for _, key := range []string{"binary_all_source_id", "binary_amd64_source_id", "sources_source_id", "repository_source_id"} {
+		if value := parameters[key]; value != "" && !roots[value] {
+			return fmt.Errorf("derivation source is not a declared root: %s", value)
+		}
+	}
+	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" {
+		if parameters["snapshot_origin"] != "https://snapshot.debian.org" || !strings.HasPrefix(parameters["snapshot_prefix"], "/archive/debian/") {
+			return errors.New("Debian snapshot authority mismatch")
+		}
+	}
+	if kind == "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1" &&
+		(parameters["mirror_policy"] != "EXACT_HTTPS_CONTENT_MIRROR_V1" || parameters["mirror_origin"] != "https://live-bootstrap.stikonas.eu") {
+		return errors.New("live-bootstrap mirror authority mismatch")
+	}
+	if kind == "NORMALIZED_GIT_ARCHIVE_V1" {
+		commitTime, err := strconv.ParseInt(parameters["commit_time_unix"], 10, 64)
+		if err != nil || commitTime <= 0 || !strings.HasPrefix(parameters["tag_ref"], "refs/tags/") ||
+			!isHexWidth(parameters["tag_object"], 40) || !isHexWidth(parameters["tag_target"], 40) ||
+			!isHexWidth(parameters["commit"], 40) || !isHexWidth(parameters["tree"], 40) ||
+			!isSHA256(parameters["output_sha256"]) || !strings.HasSuffix(parameters["prefix"], "/") {
+			return errors.New("normalized Git identity mismatch")
+		}
+	}
+	return nil
+}
+
+func validateTerminalRustSource(sources []sourceModel) error {
+	var terminal *sourceModel
+	for index := range sources {
+		if sources[index].sourceID != "SL-RUST-1_97_1" {
+			continue
+		}
+		if terminal != nil {
+			return errors.New("multiple terminal Rust rows")
+		}
+		terminal = &sources[index]
+	}
+	if terminal == nil {
+		return errors.New("terminal Rust row absent")
+	}
+	row := terminal.value
+	selectedSize, selectedSizeOK := uintValue(row, "selected_row_size", 242787896, 242787896)
+	redirects, redirectsOK := arrayValue(row, "redirects")
+	consumers, consumersOK := arrayValue(row, "direct_consumers")
+	descendants, descendantsOK := arrayValue(row, "invalidation_descendants")
+	descendantCount, descendantCountOK := uintValue(row, "invalidation_descendant_count", 0, 4294967295)
+	if terminal.expectedBytes != 242787896 || terminal.expectedSHA256 != "0ed06fdaffd4722a7702e0b4eebfafc897ab8f513e8e1b247cdd7e5c6df6ded2" ||
+		stringValue(row, "kind") != "ARCHIVE" || stringValue(row, "project") != "rust" ||
+		stringValue(row, "version") != "1.97.1" || stringValue(row, "filename") != "rustc-1.97.1-src.tar.xz" ||
+		terminal.origin != "https://static.rust-lang.org" || terminal.path != "/dist/2026-07-16/rustc-1.97.1-src.tar.xz" ||
+		terminal.terminalHost != "static.rust-lang.org" || terminal.terminalPath != "/dist/2026-07-16/rustc-1.97.1-src.tar.xz" ||
+		!redirectsOK || len(redirects) != 0 || stringValue(row, "authentication_mode") != "OPENPGP_SIGNED_CHANNEL_MANIFEST_PLUS_SOURCE_SHA256_V1" ||
+		stringValue(row, "index_origin") != "https://static.rust-lang.org" || stringValue(row, "index_path") != "/dist/channel-rust-1.97.1.toml" ||
+		!selectedSizeOK || selectedSize != 242787896 || stringValue(row, "selected_row_sha256") != terminal.expectedSHA256 ||
+		stringValue(row, "vcs_repository") != "https://github.com/rust-lang/rust" || stringValue(row, "vcs_ref") != "refs/tags/1.97.1" ||
+		stringValue(row, "tag_object") != "bd3cd8fdf9945e13d317642df03363bfa1b4c30e" ||
+		stringValue(row, "peeled_commit") != "8bab26f4f68e0e26f0bb7960be334d5b520ea452" ||
+		stringValue(row, "tree") != "80301eeea621f74e1f9eedb2aea738a3c9ffa590" ||
+		!consumersOK || len(consumers) != 2 || consumers[0] != "V1-000B" || consumers[1] != "V1-000" ||
+		!descendantsOK || !descendantCountOK || descendantCount != uint64(len(descendants)) {
+		return errors.New("frozen terminal Rust source row mismatch")
+	}
+	expectedIDs := []string{"AUTH-RUST-1971-MANIFEST", "AUTH-RUST-1971-SIGNATURE", "AUTH-RUST-RELEASE-KEY", "SL-RUST-1_97_1", "AUTH-RUST-1971-SIDECAR"}
+	expectedKinds := []string{"MANIFEST", "SIGNATURE", "KEY", "SOURCE_ARCHIVE", "SIDECAR"}
+	expectedPaths := []string{"/dist/channel-rust-1.97.1.toml", "/dist/channel-rust-1.97.1.toml.asc", "/rust-key.gpg.ascii", "/dist/2026-07-16/rustc-1.97.1-src.tar.xz", "/dist/2026-07-16/rustc-1.97.1-src.tar.xz.sha256"}
+	expectedBytes := []uint64{845916, 801, 5326, 242787896, 90}
+	expectedDigests := []string{
+		"03569b1886ceb5c05276b50c8431ab111de944cd6140fe1fa7d821dd8e0f29cf",
+		"14553bf89b963f1d1f0a92413b91510ed43f8d50c68fe665763747d815022017",
+		"e54b09a439647e006b4831eec9785cbaaf3e07ab371c3a6ee6a68e1bdb9fbc6b",
+		terminal.expectedSHA256,
+		"42bbd1473d90ff4c54f831ece8e0dae15b7d83c0a5f918a3e274fc780040b503",
+	}
+	if len(terminal.authenticationObjects) != len(expectedIDs) {
+		return errors.New("terminal Rust authentication closure mismatch")
+	}
+	for index, object := range terminal.authenticationObjects {
+		objectBytes, objectBytesOK := uintValue(object, "bytes", expectedBytes[index], expectedBytes[index])
+		if !objectBytesOK || objectBytes != expectedBytes[index] || stringValue(object, "object_id") != expectedIDs[index] ||
+			stringValue(object, "kind") != expectedKinds[index] || stringValue(object, "origin") != "https://static.rust-lang.org" ||
+			stringValue(object, "path") != expectedPaths[index] || stringValue(object, "sha256") != expectedDigests[index] ||
+			stringValue(object, "authority_role") != "RUST_RELEASE_AUTHORITY" ||
+			stringValue(object, "signer_fingerprint") != "108F66205EAEB0AAA8DD5E1C85AB96E6FA1BE5FE" ||
+			stringValue(object, "verification_profile") != "OPENPGP_V1" {
+			return fmt.Errorf("terminal Rust authentication object %d mismatch", index)
+		}
+	}
+	return nil
+}
+
+func validateRecipeStaticClosure(
+	root map[string]any, authority recipeAuthority,
+	sources []sourceModel, rules []map[string]any,
+) error {
+	for _, key := range []string{"phase_c", "phase_p", "go_chain"} {
+		values, ok := arrayValue(root, key)
+		if !ok || len(values) > 65535 || !validStringValues(values) {
+			return fmt.Errorf("%s invalid", key)
+		}
+	}
+	if !validBoundedString(stringValue(root, "deterministic_environment"), 1, 4096) ||
+		!validBoundedString(stringValue(root, "rust_chain"), 1, 4096) {
+		return errors.New("recipe scalar closure invalid")
+	}
+	limits, limitsOK := mapValue(root, "limits")
+	nonclaims, nonclaimsOK := mapValue(root, "nonclaims")
+	patchSet, patchSetOK := mapValue(root, "patch_set")
+	if !limitsOK || validateLimitProfile(limits) != nil || !nonclaimsOK || validateNonclaimSet(nonclaims) != nil || !patchSetOK {
+		return errors.New("recipe policy object invalid")
+	}
+	if err := validatePatchSet(patchSet); err != nil {
+		return err
+	}
+	if authority.executableTopology {
+		if err := contract.ValidateExecutableRecipeV4(
+			root, projectedSourceLock(sources, rules),
+		); err != nil {
+			return fmt.Errorf("executable recipe closure: %w", err)
+		}
+	} else {
+		commandRows, _ := arrayValue(root, "command_rows")
+		for index, raw := range commandRows {
+			row, ok := raw.(map[string]any)
+			if !ok || validateRecipeCommandRow(row, index) != nil {
+				return errors.New("recipe command row invalid")
+			}
+		}
+		testRows, _ := arrayValue(root, "test_rows")
+		for index, raw := range testRows {
+			row, ok := raw.(map[string]any)
+			if !ok || validateRecipeTestRow(row, index) != nil {
+				return errors.New("recipe test row invalid")
+			}
+		}
+	}
+	laneRows, _ := arrayValue(root, "lane_rows")
+	for index, raw := range laneRows {
+		row, ok := raw.(map[string]any)
+		if !ok || validateRecipeLaneRow(row, index) != nil {
+			return errors.New("recipe lane row invalid")
+		}
+	}
+	return nil
+}
+
+func projectedSourceLock(
+	sources []sourceModel, rules []map[string]any,
+) map[string]any {
+	rows := make([]any, 0, len(sources)+len(rules))
+	seen := make(map[string]struct{}, len(sources)+len(rules))
+	for _, source := range sources {
+		rows = append(rows, map[string]any{
+			"source_id": source.sourceID,
+			"sha256":    source.expectedSHA256,
+		})
+		seen[source.sourceID] = struct{}{}
+	}
+	for _, rule := range rules {
+		parameters, _ := arrayValue(rule, "parameters")
+		values := make(map[string]string, len(parameters))
+		for _, raw := range parameters {
+			value, _ := raw.(string)
+			parts := strings.SplitN(value, "=", 2)
+			if len(parts) == 2 {
+				values[parts[0]] = parts[1]
+			}
+		}
+		sourceID, digest := values["output_source_id"], values["output_sha256"]
+		if sourceID == "" || digest == "" {
+			continue
+		}
+		if _, duplicate := seen[sourceID]; duplicate {
+			continue
+		}
+		rows = append(rows, map[string]any{
+			"source_id": sourceID,
+			"sha256":    digest,
+		})
+		seen[sourceID] = struct{}{}
+	}
+	return map[string]any{"rows": rows}
+}
+
+func validateRecipeCommandRow(value map[string]any, index int) error {
+	if exactKeys(value, strings.Fields("ordinal stage executable command_source_row argv environment fd_map read_count reads write_count writes instruction_cap wall_seconds rss_bytes pids_max output_bytes failure_class row_id")) != nil {
+		return errors.New("command row shape")
+	}
+	ordinal, ordinalOK := uintValue(value, "ordinal", uint64(index), uint64(index))
+	executable, executableOK := mapValue(value, "executable")
+	argv, argvOK := arrayValue(value, "argv")
+	environment, environmentOK := arrayValue(value, "environment")
+	fdMap, fdMapOK := arrayValue(value, "fd_map")
+	reads, readsOK := arrayValue(value, "reads")
+	writes, writesOK := arrayValue(value, "writes")
+	readCount, readCountOK := uintValue(value, "read_count", 0, 4294967295)
+	writeCount, writeCountOK := uintValue(value, "write_count", 0, 4294967295)
+	if !ordinalOK || ordinal != uint64(index) || !validEnumToken(stringValue(value, "stage")) ||
+		!executableOK || validateArtifactBinding(executable) != nil ||
+		!validBoundedString(stringValue(value, "command_source_row"), 1, 4096) ||
+		!argvOK || len(argv) > 65535 || !validStringValues(argv) ||
+		!environmentOK || len(environment) > 65535 || validateEnvironmentRows(environment) != nil ||
+		!fdMapOK || len(fdMap) > 65535 || validateFDMapRows(fdMap) != nil ||
+		!readsOK || !writesOK || !readCountOK || readCount != uint64(len(reads)) || !writeCountOK || writeCount != uint64(len(writes)) ||
+		!validStringValues(reads) || !validStringValues(writes) || !validEnumToken(stringValue(value, "failure_class")) {
+		return errors.New("command row closure")
+	}
+	for _, key := range []string{"instruction_cap", "wall_seconds", "rss_bytes", "pids_max", "output_bytes"} {
+		if _, ok := uintValue(value, key, 0, 9007199254740991); !ok {
+			return errors.New("command resource scalar")
+		}
+	}
+	return validateRowIdentity(value, "tetra.release.native-recipe-command-row.v2")
+}
+
+func validateRecipeTestRow(value map[string]any, index int) error {
+	if exactKeys(value, strings.Fields("ordinal test_id owner command_row_id input_count inputs expected_exit expected_output_count expected_outputs failure_class row_id")) != nil {
+		return errors.New("test row shape")
+	}
+	ordinal, ordinalOK := uintValue(value, "ordinal", uint64(index), uint64(index))
+	inputs, inputsOK := arrayValue(value, "inputs")
+	outputs, outputsOK := arrayValue(value, "expected_outputs")
+	inputCount, inputCountOK := uintValue(value, "input_count", 0, 4294967295)
+	outputCount, outputCountOK := uintValue(value, "expected_output_count", 0, 4294967295)
+	_, exitOK := uintValue(value, "expected_exit", 0, 255)
+	if !ordinalOK || ordinal != uint64(index) || !validIdentifier(stringValue(value, "test_id")) ||
+		!validEnumToken(stringValue(value, "owner")) || !isSHA256(stringValue(value, "command_row_id")) ||
+		!inputsOK || !outputsOK || !inputCountOK || inputCount != uint64(len(inputs)) ||
+		!outputCountOK || outputCount != uint64(len(outputs)) || !validStringValues(inputs) || !validStringValues(outputs) ||
+		!exitOK || !validEnumToken(stringValue(value, "failure_class")) {
+		return errors.New("test row closure")
+	}
+	return validateRowIdentity(value, "tetra.release.native-recipe-test-row.v2")
+}
+
+func validateRecipeLaneRow(value map[string]any, index int) error {
+	if exactKeys(value, strings.Fields("ordinal lane_kind source_member_count source_members output_contract direct_consumer_count direct_consumers row_id")) != nil {
+		return errors.New("lane row shape")
+	}
+	ordinal, ordinalOK := uintValue(value, "ordinal", uint64(index), uint64(index))
+	members, membersOK := arrayValue(value, "source_members")
+	consumers, consumersOK := arrayValue(value, "direct_consumers")
+	memberCount, memberCountOK := uintValue(value, "source_member_count", 0, 4294967295)
+	consumerCount, consumerCountOK := uintValue(value, "direct_consumer_count", 0, 4294967295)
+	if !ordinalOK || ordinal != uint64(index) || !validEnumToken(stringValue(value, "lane_kind")) ||
+		!membersOK || !consumersOK || !memberCountOK || memberCount != uint64(len(members)) ||
+		!consumerCountOK || consumerCount != uint64(len(consumers)) || !validStringValues(members) || !validStringValues(consumers) ||
+		!validBoundedString(stringValue(value, "output_contract"), 1, 4096) {
+		return errors.New("lane row closure")
+	}
+	return validateRowIdentity(value, "tetra.release.native-recipe-lane-row.v2")
+}
+
+func validateArtifactBinding(value map[string]any) error {
+	if exactKeys(value, strings.Fields("kind path bytes sha256 producer producer_sha256 input_set_id rust_signature binding_id")) != nil ||
+		!validEnumToken(stringValue(value, "kind")) || !validRelativePath(stringValue(value, "path")) ||
+		!isSHA256(stringValue(value, "sha256")) || !validBoundedString(stringValue(value, "producer"), 1, 4096) ||
+		!isSHA256(stringValue(value, "producer_sha256")) || !isSHA256(stringValue(value, "input_set_id")) {
+		return errors.New("artifact binding shape")
+	}
+	if _, ok := uintValue(value, "bytes", 0, 9007199254740991); !ok {
+		return errors.New("artifact binding bytes")
+	}
+	signature, ok := mapValue(value, "rust_signature")
+	if !ok || validateAuthenticationObject(signature, -1) != nil {
+		return errors.New("artifact signature")
+	}
+	id := stringValue(value, "binding_id")
+	if !isSHA256(id) || objectID("tetra.release.artifact-binding.v1", value, "binding_id") != id {
+		return errors.New("artifact binding identity")
+	}
+	return nil
+}
+
+func validateAuthenticationObject(value map[string]any, expectedOrdinal int) error {
+	if exactKeys(value, strings.Fields("ordinal object_id kind origin path bytes sha256 authority_role signer_fingerprint verification_profile row_id")) != nil {
+		return errors.New("authentication object shape")
+	}
+	minimum, maximum := uint64(0), uint64(4294967295)
+	if expectedOrdinal >= 0 {
+		minimum, maximum = uint64(expectedOrdinal), uint64(expectedOrdinal)
+	}
+	ordinal, ordinalOK := uintValue(value, "ordinal", minimum, maximum)
+	_, bytesOK := uintValue(value, "bytes", 0, 9007199254740991)
+	if !ordinalOK || (expectedOrdinal >= 0 && ordinal != uint64(expectedOrdinal)) || !bytesOK ||
+		!validBoundedString(stringValue(value, "object_id"), 1, 4096) || !validEnumToken(stringValue(value, "kind")) ||
+		!validHTTPSOrigin(stringValue(value, "origin")) || !validURLPath(stringValue(value, "path")) ||
+		!isSHA256(stringValue(value, "sha256")) || !validEnumToken(stringValue(value, "authority_role")) ||
+		!validBoundedString(stringValue(value, "signer_fingerprint"), 0, 4096) || !validEnumToken(stringValue(value, "verification_profile")) {
+		return errors.New("authentication object closure")
+	}
+	return validateRowIdentity(value, "tetra.release.authentication-object.v1")
+}
+
+func validateEnvironmentRows(values []any) error {
+	for index, raw := range values {
+		value, ok := raw.(map[string]any)
+		if !ok || exactKeys(value, strings.Fields("ordinal name value row_id")) != nil {
+			return errors.New("environment row shape")
+		}
+		ordinal, ordinalOK := uintValue(value, "ordinal", uint64(index), uint64(index))
+		if !ordinalOK || ordinal != uint64(index) || !validBoundedString(stringValue(value, "name"), 1, 4096) ||
+			!validBoundedString(stringValue(value, "value"), 1, 4096) || validateRowIdentity(value, "tetra.release.environment-row.v1") != nil {
+			return errors.New("environment row identity")
+		}
+	}
+	return nil
+}
+
+func validateFDMapRows(values []any) error {
+	for _, raw := range values {
+		value, ok := raw.(map[string]any)
+		if !ok || exactKeys(value, strings.Fields("fd direction object_kind object_id required_seals access_mode row_id")) != nil {
+			return errors.New("fd-map row shape")
+		}
+		seals, sealsOK := arrayValue(value, "required_seals")
+		if _, fdOK := uintValue(value, "fd", 0, 65535); !fdOK || !validEnumToken(stringValue(value, "direction")) ||
+			!validEnumToken(stringValue(value, "object_kind")) || !isSHA256(stringValue(value, "object_id")) ||
+			!sealsOK || !validStringValues(seals) || !validEnumToken(stringValue(value, "access_mode")) ||
+			validateRowIdentity(value, "tetra.release.fd-map-row.v1") != nil {
+			return errors.New("fd-map row identity")
+		}
+	}
+	return nil
+}
+
+func validateRowIdentity(value map[string]any, domain string) error {
+	id := stringValue(value, "row_id")
+	if !isSHA256(id) || objectID(domain, value, "row_id") != id {
+		return errors.New("row identity mismatch")
+	}
+	return nil
+}
+
+func validatePatchSet(value map[string]any) error {
+	if exactKeys(value, strings.Fields("schema decision_id patch_count patches ordered_rows_sha256 limits nonclaims patch_set_id")) != nil ||
+		stringValue(value, "schema") != "https://tetra-lang.org/schemas/release/native-patch-set.v1.schema.json" ||
+		stringValue(value, "decision_id") != "TD-010F-A8-PRODUCT-CAPSULE-V3" {
+		return errors.New("patch set authority invalid")
+	}
+	patches, patchesOK := arrayValue(value, "patches")
+	count, countOK := uintValue(value, "patch_count", 3, 3)
+	if !patchesOK || !countOK || count != uint64(len(patches)) || len(patches) != 3 {
+		return errors.New("patch set cardinality invalid")
+	}
+	expectedPaths := []string{
+		"tools/native-bootstrap/patches/rust/0001-hermetic-vendor-only.patch",
+		"tools/native-bootstrap/patches/rust/0002-reproducible-bootstrap-paths.patch",
+		"tools/native-bootstrap/patches/rust/0003-causal-stage0-only.patch",
+	}
+	expectedContracts := []string{
+		"reject every dist, Cargo, Git, LLVM, and network acquisition and accept only the sealed vendored closure",
+		"remap every source and build path, sort object and archive generation, and remove wall clock, hostname, random, locale, and host-path influence",
+		"remove binary-stage0 acquisition and accept only sealed compiler and Cargo fds from the immediately preceding source-built stage",
+	}
+	for index, rawPatch := range patches {
+		patch, ok := rawPatch.(map[string]any)
+		if !ok || exactKeys(patch, strings.Fields("ordinal path target_stage bytes sha256 semantic_contract positive_test_count positive_tests negative_test_count negative_tests row_id")) != nil {
+			return errors.New("patch row shape invalid")
+		}
+		ordinal, ordinalOK := uintValue(patch, "ordinal", uint64(index), uint64(index))
+		bytesValue, bytesOK := uintValue(patch, "bytes", 1, 9007199254740991)
+		positive, positiveOK := arrayValue(patch, "positive_tests")
+		negative, negativeOK := arrayValue(patch, "negative_tests")
+		positiveCount, positiveCountOK := uintValue(patch, "positive_test_count", 1, 4294967295)
+		negativeCount, negativeCountOK := uintValue(patch, "negative_test_count", 1, 4294967295)
+		rowID := stringValue(patch, "row_id")
+		if !ordinalOK || ordinal != uint64(index) || !bytesOK || bytesValue == 0 || !isSHA256(stringValue(patch, "sha256")) ||
+			stringValue(patch, "path") != expectedPaths[index] || stringValue(patch, "semantic_contract") != expectedContracts[index] ||
+			!validEnumToken(stringValue(patch, "target_stage")) || !positiveOK || !negativeOK ||
+			!positiveCountOK || positiveCount != uint64(len(positive)) || !negativeCountOK || negativeCount != uint64(len(negative)) ||
+			!validStringValues(positive) || !validStringValues(negative) || !isSHA256(rowID) ||
+			objectID("tetra.release.native-patch-row.v1", patch, "row_id") != rowID {
+			return errors.New("patch row identity invalid")
+		}
+	}
+	limits, limitsOK := mapValue(value, "limits")
+	nonclaims, nonclaimsOK := mapValue(value, "nonclaims")
+	patchSetID := stringValue(value, "patch_set_id")
+	if stringValue(value, "ordered_rows_sha256") != orderedDigest("tetra.release.native-patch-set.v1.ordered-rows", patches) ||
+		!limitsOK || validateLimitProfile(limits) != nil || !nonclaimsOK || validateNonclaimSet(nonclaims) != nil ||
+		!isSHA256(patchSetID) || objectID("tetra.release.native-patch-set.v1", value, "patch_set_id") != patchSetID {
+		return errors.New("patch set identity invalid")
+	}
+	return nil
+}
+
+func validateLimitProfile(value map[string]any) error {
+	if exactKeys(value, strings.Fields("schema profile_kind cpu_max wall_seconds rss_bytes fd_max pids_max output_bytes log_bytes instruction_cap jobs swap_bytes limits_id")) != nil ||
+		stringValue(value, "schema") != "https://tetra-lang.org/schemas/release/limit-profile.v1.schema.json" ||
+		!validEnumToken(stringValue(value, "profile_kind")) {
+		return errors.New("limit profile shape invalid")
+	}
+	for _, key := range []string{"cpu_max", "wall_seconds", "rss_bytes", "fd_max", "pids_max", "output_bytes", "log_bytes", "instruction_cap", "jobs", "swap_bytes"} {
+		if _, ok := uintValue(value, key, 0, 9007199254740991); !ok {
+			return errors.New("limit profile scalar invalid")
+		}
+	}
+	id := stringValue(value, "limits_id")
+	if !isSHA256(id) || objectID("tetra.release.limit-profile.v1", value, "limits_id") != id {
+		return errors.New("limit profile identity invalid")
+	}
+	return nil
+}
+
+func validateNonclaimSet(value map[string]any) error {
+	if exactKeys(value, strings.Fields("schema claim_count claims ordered_claims_sha256 nonclaim_set_id")) != nil ||
+		stringValue(value, "schema") != "https://tetra-lang.org/schemas/release/nonclaim-set.v1.schema.json" {
+		return errors.New("nonclaim set shape invalid")
+	}
+	claims, claimsOK := arrayValue(value, "claims")
+	count, countOK := uintValue(value, "claim_count", 0, 4294967295)
+	id := stringValue(value, "nonclaim_set_id")
+	if !claimsOK || len(claims) > 65535 || !countOK || count != uint64(len(claims)) || !validStringValues(claims) ||
+		stringValue(value, "ordered_claims_sha256") != orderedDigest("tetra.release.nonclaim-set.v1.ordered-rows", claims) ||
+		!isSHA256(id) || objectID("tetra.release.nonclaim-set.v1", value, "nonclaim_set_id") != id {
+		return errors.New("nonclaim set identity invalid")
+	}
+	return nil
+}
+
+func validStringValues(values []any) bool {
+	for _, value := range values {
+		text, ok := value.(string)
+		if !ok || !validBoundedString(text, 1, 4096) {
+			return false
+		}
+	}
+	return true
+}
+
+func validBoundedString(value string, minimum, maximum int) bool {
+	return len(value) >= minimum && len(value) <= maximum
+}
+
+func validEnumToken(value string) bool {
+	if len(value) == 0 || len(value) > 96 || value[0] < 'A' || value[0] > 'Z' {
+		return false
+	}
+	for _, character := range []byte(value[1:]) {
+		if (character < 'A' || character > 'Z') && (character < '0' || character > '9') && character != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func validIdentifier(value string) bool {
+	if len(value) == 0 || len(value) > 96 || !isASCIIAlphanumeric(value[0]) {
+		return false
+	}
+	for _, character := range []byte(value[1:]) {
+		if !isASCIIAlphanumeric(character) && character != '_' && character != '.' && character != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIAlphanumeric(value byte) bool {
+	return value >= 'a' && value <= 'z' || value >= 'A' && value <= 'Z' || value >= '0' && value <= '9'
+}
+
+func validRelativePath(value string) bool {
+	if !validBoundedString(value, 1, 4096) || strings.ContainsRune(value, 0) || path.IsAbs(value) || path.Clean(value) != value || value == "." {
+		return false
+	}
+	for _, component := range strings.Split(value, "/") {
+		if component == "" || component == "." || component == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func parseSource(row map[string]any, index int) (sourceModel, error) {
+	keys := strings.Fields("ordinal source_id kind project version filename initial_origin initial_path redirect_count redirects terminal_host terminal_path expected_size sha256 authentication_mode authentication_object_count authentication_objects index_origin index_path selected_row_size selected_row_sha256 vcs_repository vcs_ref tag_object peeled_commit tree verification_level direct_consumer_count direct_consumers invalidation_descendant_count invalidation_descendants row_id")
+	if err := exactKeys(row, keys); err != nil {
+		return sourceModel{}, fmt.Errorf("SOURCE_ROW_IDENTITY_MISMATCH: %w", err)
+	}
+	ordinal, ok := uintValue(row, "ordinal", uint64(index), uint64(index))
+	if !ok || ordinal != uint64(index) {
+		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: ordinal")
+	}
+	rowID := stringValue(row, "row_id")
+	if !isSHA256(rowID) || objectID("tetra.release.native-bootstrap-source-row.v2", row, "row_id") != rowID {
+		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: row ID")
+	}
+	sourceID := stringValue(row, "source_id")
+	origin, initialPath := stringValue(row, "initial_origin"), stringValue(row, "initial_path")
+	terminalHost, terminalPath := stringValue(row, "terminal_host"), stringValue(row, "terminal_path")
+	parsedOrigin, err := url.Parse(origin)
+	if !validIdentifier(sourceID) || !validEnumToken(stringValue(row, "kind")) ||
+		!validBoundedString(stringValue(row, "project"), 1, 4096) || !validBoundedString(stringValue(row, "version"), 1, 4096) ||
+		!validBoundedString(stringValue(row, "filename"), 1, 4096) || !validEnumToken(stringValue(row, "authentication_mode")) ||
+		err != nil || parsedOrigin.Scheme != "https" || parsedOrigin.Host == "" ||
+		parsedOrigin.User != nil || parsedOrigin.Path != "" || parsedOrigin.RawQuery != "" || parsedOrigin.Fragment != "" ||
+		!validURLPath(initialPath) || canonicalDNSName(terminalHost) != terminalHost || !validURLPath(terminalPath) {
+		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: source locator")
+	}
+	redirects, redirectsOK := arrayValue(row, "redirects")
+	redirectCount, redirectCountOK := uintValue(row, "redirect_count", 0, 3)
+	if !redirectsOK || !redirectCountOK || redirectCount != uint64(len(redirects)) {
+		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: redirect closure")
+	}
+	for redirectIndex, rawRedirect := range redirects {
+		redirect, ok := rawRedirect.(map[string]any)
+		if !ok || exactKeys(redirect, strings.Fields("ordinal status source_host destination_host destination_path row_id")) != nil {
+			return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: redirect shape")
+		}
+		ordinal, ordinalOK := uintValue(redirect, "ordinal", uint64(redirectIndex), uint64(redirectIndex))
+		status, statusOK := uintValue(redirect, "status", 301, 308)
+		validStatus := status == 301 || status == 302 || status == 303 || status == 307 || status == 308
+		if !ordinalOK || ordinal != uint64(redirectIndex) || !statusOK || !validStatus ||
+			stringValue(redirect, "source_host") == "" || stringValue(redirect, "destination_host") == "" ||
+			!validURLPath(stringValue(redirect, "destination_path")) ||
+			objectID("tetra.release.source-redirect-row.v1", redirect, "row_id") != stringValue(redirect, "row_id") {
+			return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: redirect identity")
+		}
+	}
+	expectedBytes, bytesOK := uintValue(row, "expected_size", 1, 9007199254740991)
+	expectedSHA := stringValue(row, "sha256")
+	if !bytesOK || !isSHA256(expectedSHA) || stringValue(row, "verification_level") != "AUDIT_BYTES_VERIFIED" {
+		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: content identity")
+	}
+	selectedSizeNull, selectedDigestNull := row["selected_row_size"] == nil, row["selected_row_sha256"] == nil
+	if selectedSizeNull != selectedDigestNull {
+		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: mixed selected-row absence")
+	}
+	if !selectedSizeNull {
+		if _, ok := uintValue(row, "selected_row_size", 0, 9007199254740991); !ok || !isSHA256(stringValue(row, "selected_row_sha256")) {
+			return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: selected-row identity")
+		}
+	}
+	indexOrigin, indexPath := stringValue(row, "index_origin"), stringValue(row, "index_path")
+	if (indexOrigin == "") != (indexPath == "") || (indexOrigin != "" && (!validHTTPSOrigin(indexOrigin) || !validURLPath(indexPath))) {
+		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: mixed index absence")
+	}
+	vcsRepository, vcsRef := stringValue(row, "vcs_repository"), stringValue(row, "vcs_ref")
+	if (vcsRepository == "") != (vcsRef == "") || (vcsRepository != "" && !validHTTPSLocator(vcsRepository)) {
+		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: mixed VCS absence")
+	}
+	gitValues := []string{stringValue(row, "tag_object"), stringValue(row, "peeled_commit"), stringValue(row, "tree")}
+	gitEmpty := gitValues[0] == "" && gitValues[1] == "" && gitValues[2] == ""
+	gitComplete := isHexWidth(gitValues[0], 40) && isHexWidth(gitValues[1], 40) && isHexWidth(gitValues[2], 40)
+	if !gitEmpty && !gitComplete {
+		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: mixed Git absence")
+	}
+	rawObjects, objectsOK := arrayValue(row, "authentication_objects")
+	objectCount, countOK := uintValue(row, "authentication_object_count", 1, 65535)
+	if !objectsOK || !countOK || objectCount != uint64(len(rawObjects)) {
+		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: authentication closure")
+	}
+	objects := make([]map[string]any, 0, len(rawObjects))
+	signedMode := strings.Contains(stringValue(row, "authentication_mode"), "OPENPGP") ||
+		strings.Contains(stringValue(row, "authentication_mode"), "SIGNED") ||
+		strings.Contains(stringValue(row, "authentication_mode"), "SIGSTORE") ||
+		strings.Contains(stringValue(row, "authentication_mode"), "PEP_740")
+	for objectIndex, rawObject := range rawObjects {
+		object, ok := rawObject.(map[string]any)
+		if !ok || validateAuthenticationObject(object, objectIndex) != nil {
+			return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: authentication object shape")
+		}
+		objectBytes, _ := uintValue(object, "bytes", 0, 9007199254740991)
+		if objectBytes > aggregateByteLimit {
+			return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: authentication object identity")
+		}
+		unsignedDebianIndex := stringValue(row, "authentication_mode") == "OPENPGP_THRESHOLD_2_SIGNED_INDEX_V1" &&
+			stringValue(object, "kind") == "SOURCE_INDEX"
+		if signedMode && stringValue(object, "signer_fingerprint") == "" && !unsignedDebianIndex {
+			return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: signer identity absent")
+		}
+		objects = append(objects, object)
+	}
+	for countKey, rowsKey := range map[string]string{
+		"direct_consumer_count": "direct_consumers", "invalidation_descendant_count": "invalidation_descendants",
+	} {
+		values, valuesOK := arrayValue(row, rowsKey)
+		count, countOK := uintValue(row, countKey, 0, 4294967295)
+		if !valuesOK || len(values) > 65535 || !countOK || count != uint64(len(values)) {
+			return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: causal closure cardinality")
+		}
+		for _, value := range values {
+			if text, ok := value.(string); !ok || text == "" {
+				return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: causal closure value")
+			}
+		}
+	}
+	return sourceModel{
+		value: row, ordinal: index, sourceID: sourceID, origin: origin, path: initialPath,
+		terminalHost: terminalHost, terminalPath: terminalPath,
+		expectedBytes: expectedBytes, expectedSHA256: expectedSHA,
+		authenticationMode: stringValue(row, "authentication_mode"), authenticationObjects: objects,
+	}, nil
+}
+
+func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, keyring []byte) ([]stagedObject, []map[string]any, map[string]any, error) {
+	if len(caBundle) != frozenCABytes || digestBytes(caBundle) != frozenCASHA256 {
+		return nil, nil, nil, classifiedError{"SOURCE_ATTESTATION_INVALID", errors.New("frozen CA bundle identity mismatch")}
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caBundle) {
+		return nil, nil, nil, classifiedError{"SOURCE_SIGNATURE_INVALID", errors.New("frozen CA bundle invalid")}
+	}
+	keyringSum := sha256.Sum256(keyring)
+	keyringSHA := hex.EncodeToString(keyringSum[:])
+	if len(keyring) != frozenDebianKeyLen || keyringSHA != frozenDebianKeySHA {
+		return nil, nil, nil, classifiedError{"SOURCE_SIGNATURE_INVALID", errors.New("frozen Debian keyring identity mismatch")}
+	}
+	staged := make([]stagedObject, 0)
+	observations := make([]map[string]any, 0)
+	byDigest := make(map[string]int)
+	var aggregate uint64
+	var rustSignature map[string]any
+	for _, source := range recipe.sources {
+		for _, object := range source.authenticationObjects {
+			digest := stringValue(object, "sha256")
+			expectedBytes, _ := uintValue(object, "bytes", 0, aggregateByteLimit)
+			if source.authenticationMode == "GIT_SMART_HTTP_COMMIT_TREE_V1" && digest == source.expectedSHA256 {
+				continue
+			}
+			if existing, ok := byDigest[digest]; ok {
+				if staged[existing].bytes != expectedBytes {
+					return staged, observations, nil, classifiedError{"SOURCE_ARTIFACT_SIZE_MISMATCH", errors.New("duplicate digest has unequal size")}
+				}
+				continue
+			}
+			if aggregate > aggregateByteLimit-expectedBytes {
+				return staged, observations, nil, classifiedError{"SOURCE_ARTIFACT_SIZE_MISMATCH", errors.New("aggregate capture limit")}
+			}
+			var stage stagedObject
+			var rows []map[string]any
+			var err error
+			if kind := stringValue(object, "kind"); kind == "PYPI_SELECTED_ROW_V1" || kind == "GITHUB_RELEASE_ASSET_ROW_V1" {
+				stage, rows, err = downloadSelectedAuthenticationRow(ctx, o.casRootFD, roots, source, object)
+			} else if digest == keyringSHA && expectedBytes == uint64(len(keyring)) {
+				stage, err = stageBytes(o.casRootFD, keyring, source.sourceID, stringValue(object, "object_id"), stringValue(object, "kind"))
+			} else {
+				var terminalHost, terminalPath string
+				var redirectRows []any
+				if digest == source.expectedSHA256 {
+					terminalHost, terminalPath = source.terminalHost, source.terminalPath
+					redirectRows = source.value["redirects"].([]any)
+				}
+				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, source.sourceID,
+					stringValue(object, "object_id"), stringValue(object, "kind"),
+					stringValue(object, "origin"), stringValue(object, "path"), terminalHost, terminalPath, expectedBytes, digest, redirectRows)
+			}
+			if err != nil {
+				return staged, observations, nil, classifyCaptureError(source, object, err)
+			}
+			for _, row := range rows {
+				row["ordinal"] = len(observations)
+				row["attempt"] = len(observations)
+				row["row_id"] = objectID("tetra.release.transport-observation-row.v1", row, "row_id")
+				observations = append(observations, row)
+			}
+			byDigest[digest] = len(staged)
+			staged = append(staged, stage)
+			aggregate += expectedBytes
+			if stringValue(object, "object_id") == "AUTH-RUST-1971-SIGNATURE" {
+				rustSignature = object
+			}
+		}
+		mainIndex, exists := byDigest[source.expectedSHA256]
+		if !exists {
+			if aggregate > aggregateByteLimit-source.expectedBytes {
+				return staged, observations, nil, classifiedError{"SOURCE_ARTIFACT_SIZE_MISMATCH", errors.New("aggregate capture limit")}
+			}
+			var stage stagedObject
+			var rows []map[string]any
+			var err error
+			if source.authenticationMode == "GIT_SMART_HTTP_COMMIT_TREE_V1" {
+				rule, ruleErr := gitDerivationRule(recipe.rules, source.sourceID)
+				if ruleErr != nil {
+					return staged, observations, nil, classifiedError{"CAPTURE_PLAN_EXPANSION_MISMATCH", ruleErr}
+				}
+				var raw []byte
+				raw, rows, err = acquireGitSmartHTTPArchive(ctx, roots, source, rule)
+				if err == nil {
+					stage, err = stageBytes(o.casRootFD, raw, source.sourceID, source.sourceID, "SOURCE_ARCHIVE")
+				}
+			} else {
+				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, source.sourceID,
+					source.sourceID, "SOURCE_ARCHIVE", source.origin, source.path,
+					source.terminalHost, source.terminalPath, source.expectedBytes, source.expectedSHA256, source.value["redirects"].([]any))
+			}
+			if err != nil {
+				return staged, observations, nil, classifyCaptureError(source, nil, err)
+			}
+			for _, row := range rows {
+				row["ordinal"] = len(observations)
+				row["attempt"] = len(observations)
+				row["row_id"] = objectID("tetra.release.transport-observation-row.v1", row, "row_id")
+				observations = append(observations, row)
+			}
+			mainIndex = len(staged)
+			byDigest[source.expectedSHA256] = mainIndex
+			staged = append(staged, stage)
+			aggregate += source.expectedBytes
+		}
+		if err := requireSourceArchiveStage(source, staged, byDigest); err != nil {
+			return staged, observations, nil, classifiedError{"SOURCE_ARTIFACT_DIGEST_MISMATCH", err}
+		}
+		staged[mainIndex].sourceID = source.sourceID
+		if err := verifyAuthentication(source, staged, byDigest, keyring); err != nil {
+			return staged, observations, nil, classifyCaptureError(source, nil, err)
+		}
+	}
+	var derivationErr error
+	staged, observations, aggregate, derivationErr = materializeDerivedSources(ctx, o.casRootFD, roots, recipe, staged, observations, byDigest, aggregate)
+	if derivationErr != nil {
+		return staged, observations, nil, derivationErr
+	}
+	if rustSignature == nil {
+		return staged, observations, nil, classifiedError{"RUST_MANIFEST_SIGNATURE_INVALID", errors.New("terminal Rust signature object absent")}
+	}
+	return staged, observations, rustSignature, nil
+}
+
+func requireSourceArchiveStage(source sourceModel, staged []stagedObject, byDigest map[string]int) error {
+	index, ok := byDigest[source.expectedSHA256]
+	if !ok || index < 0 || index >= len(staged) {
+		return errors.New("source archive stage absent")
+	}
+	stage := staged[index]
+	if stage.sha256 != source.expectedSHA256 || stage.bytes != source.expectedBytes || stage.kind != "SOURCE_ARCHIVE" {
+		return errors.New("source archive stage identity mismatch")
+	}
+	return nil
+}
+
+func classifyCaptureError(source sourceModel, object map[string]any, err error) error {
+	var classified classifiedError
+	if errors.As(err, &classified) {
+		return err
+	}
+	if strings.Contains(err.Error(), "size") {
+		return classifiedError{"SOURCE_ARTIFACT_SIZE_MISMATCH", err}
+	}
+	if strings.Contains(err.Error(), "digest") {
+		return classifiedError{"SOURCE_ARTIFACT_DIGEST_MISMATCH", err}
+	}
+	if strings.HasPrefix(source.sourceID, "SL-RUST-") && (object == nil || strings.Contains(stringValue(object, "kind"), "SIGNATURE")) {
+		return classifiedError{"RUST_MANIFEST_SIGNATURE_INVALID", err}
+	}
+	if strings.Contains(source.authenticationMode, "SIGSTORE") || strings.Contains(source.authenticationMode, "PEP_740") {
+		return classifiedError{"SOURCE_ATTESTATION_INVALID", err}
+	}
+	return classifiedError{"SOURCE_SIGNATURE_INVALID", err}
+}
+
+func verifyAuthentication(source sourceModel, staged []stagedObject, byDigest map[string]int, keyring []byte) error {
+	for _, object := range source.authenticationObjects {
+		index, ok := byDigest[stringValue(object, "sha256")]
+		if !ok || staged[index].bytes != mustUint(object, "bytes") {
+			return errors.New("authentication object missing")
+		}
+	}
+	mode := source.authenticationMode
+	switch {
+	case mode == "OPENPGP_THRESHOLD_2_SIGNED_INDEX_V1":
+		return verifyDebianSignedIndex(source, staged, byDigest, keyring)
+	case strings.Contains(mode, "OPENPGP") || strings.Contains(mode, "SIGNED_CHANNEL_MANIFEST"):
+		return verifyOpenPGPProfile(source, staged, byDigest)
+	case strings.Contains(mode, "SIGSTORE"), strings.Contains(mode, "PEP_740"):
+		return verifyStructuredProvenance(source, staged, byDigest)
+	case strings.Contains(mode, "WEBPKI"):
+		return verifyWebPKIProfile(source, staged, byDigest)
+	case mode == "AUTHENTICATED_DERIVATION_V1":
+		for _, object := range source.authenticationObjects {
+			if stringValue(object, "kind") != "DERIVATION_ROOT" ||
+				stringValue(object, "authority_role") != "AUTHENTICATED_DERIVATION_ROOT" ||
+				!strings.HasPrefix(stringValue(object, "signer_fingerprint"), "SOURCE_ROW:") {
+				return errors.New("derivation root authentication invalid")
+			}
+		}
+		return nil
+	case mode == "GIT_SMART_HTTP_COMMIT_TREE_V1":
+		if stringValue(source.value, "vcs_repository") != source.origin+source.path ||
+			!strings.HasPrefix(stringValue(source.value, "vcs_ref"), "refs/tags/") ||
+			!isHexWidth(stringValue(source.value, "tag_object"), 40) ||
+			!isHexWidth(stringValue(source.value, "peeled_commit"), 40) ||
+			!isHexWidth(stringValue(source.value, "tree"), 40) {
+			return errors.New("Git smart-HTTP source identity invalid")
+		}
+		return nil
+	default:
+		return errors.New("authentication mode unsupported")
+	}
+}
+
+func verifyWebPKIProfile(source sourceModel, staged []stagedObject, byDigest map[string]int) error {
+	main, ok := stageByDigest(staged, byDigest, source.expectedSHA256)
+	if !ok || main.bytes != source.expectedBytes {
+		return errors.New("WebPKI source object mismatch")
+	}
+	requireVCS, requireSelected := false, false
+	switch source.authenticationMode {
+	case "WEBPKI_PLUS_COUNCIL_SHA256":
+	case "WEBPKI_PLUS_COUNCIL_SHA256_AND_DUAL_UPSTREAM_COMMIT",
+		"WEBPKI_PLUS_COUNCIL_SHA256_AND_VCS":
+		requireVCS = true
+	case "WEBPKI_PLUS_COUNCIL_SHA256_AND_ANNOTATED_TAG_RELEASE_ASSET_TREE":
+		requireVCS, requireSelected = true, true
+	default:
+		return errors.New("WebPKI authentication mode unsupported")
+	}
+	if requireVCS {
+		for _, key := range []string{"vcs_repository", "vcs_ref", "peeled_commit", "tree"} {
+			if stringValue(source.value, key) == "" {
+				return fmt.Errorf("WebPKI VCS identity missing: %s", key)
+			}
+		}
+	}
+	if requireSelected {
+		if source.value["selected_row_size"] == nil || source.value["selected_row_sha256"] == nil {
+			return errors.New("selected index row identity absent")
+		}
+	}
+	return nil
+}
+
+func verifyStructuredProvenance(source sourceModel, staged []stagedObject, byDigest map[string]int) error {
+	if strings.Contains(source.authenticationMode, "PEP_740") {
+		return verifyPEP740Provenance(source, staged, byDigest)
+	}
+	if strings.Contains(source.authenticationMode, "SIGSTORE") {
+		return verifySigstoreBundle(source, staged, byDigest)
+	}
+	return errors.New("structured provenance mode unsupported")
+}
+
+type sigstoreValidity struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
+type sigstorePublicKey struct {
+	RawBytes  string           `json:"rawBytes"`
+	KeyDetail string           `json:"keyDetails"`
+	ValidFor  sigstoreValidity `json:"validFor"`
+}
+
+type sigstoreLog struct {
+	BaseURL   string            `json:"baseUrl"`
+	PublicKey sigstorePublicKey `json:"publicKey"`
+	LogID     struct {
+		KeyID string `json:"keyId"`
+	} `json:"logId"`
+}
+
+type sigstoreCertificateAuthority struct {
+	CertChain struct {
+		Certificates []struct {
+			RawBytes string `json:"rawBytes"`
+		} `json:"certificates"`
+	} `json:"certChain"`
+	ValidFor sigstoreValidity `json:"validFor"`
+}
+
+type sigstoreTrustedRootDocument struct {
+	MediaType              string                         `json:"mediaType"`
+	CertificateAuthorities []sigstoreCertificateAuthority `json:"certificateAuthorities"`
+	CTLogs                 []sigstoreLog                  `json:"ctlogs"`
+	TLogs                  []sigstoreLog                  `json:"tlogs"`
+}
+
+type parsedSigstoreLog struct {
+	baseURL, keyID string
+	publicKey      any
+	start, end     time.Time
+}
+
+type parsedSigstoreTrust struct {
+	document sigstoreTrustedRootDocument
+	ctLogs   map[string]parsedSigstoreLog
+	tLogs    map[string]parsedSigstoreLog
+}
+
+type pep740Identity struct {
+	repository, workflow, environment, ref string
+}
+
+type sigstoreBundleIdentity struct {
+	fulcioSAN, oidcIssuer, serial, validityStart, validityEnd string
+	rekorLogID, rekorLogIndex, integratedTime, rekorKind      string
+}
+
+func verifySigstoreBundle(source sourceModel, staged []stagedObject, byDigest map[string]int) error {
+	var bundleObject, trustObject map[string]any
+	identityText := ""
+	for _, object := range source.authenticationObjects {
+		switch stringValue(object, "kind") {
+		case "SIGSTORE_BUNDLE":
+			if bundleObject != nil {
+				return errors.New("duplicate Sigstore bundle")
+			}
+			bundleObject = object
+			identityText = stringValue(object, "signer_fingerprint")
+		case "SIGSTORE_TRUST_ROOT":
+			if trustObject != nil {
+				return errors.New("duplicate Sigstore trust root")
+			}
+			trustObject = object
+		}
+	}
+	if bundleObject == nil || trustObject == nil || identityText == "" {
+		return errors.New("Sigstore bundle or pinned trust root absent")
+	}
+	for _, object := range source.authenticationObjects {
+		if stringValue(object, "kind") == "SIGSTORE_TRUST_ROOT" {
+			continue
+		}
+		fingerprint := stringValue(object, "signer_fingerprint")
+		if fingerprint != "" && fingerprint != identityText {
+			return errors.New("Sigstore publisher identity disagreement")
+		}
+	}
+	identity, err := parseSigstoreBundleIdentity(identityText)
+	if err != nil {
+		return err
+	}
+	bundleStage, ok := stageByDigest(staged, byDigest, stringValue(bundleObject, "sha256"))
+	if !ok {
+		return errors.New("Sigstore bundle bytes absent")
+	}
+	trustStage, ok := stageByDigest(staged, byDigest, stringValue(trustObject, "sha256"))
+	if !ok {
+		return errors.New("Sigstore trust root bytes absent")
+	}
+	bundleRaw, err := readStage(bundleStage.file, 16<<20)
+	if err != nil {
+		return err
+	}
+	if _, err := canonicalJSON(bundleRaw, 16<<20); err != nil {
+		return errors.New("Sigstore bundle JSON invalid")
+	}
+	trustRaw, err := readStage(trustStage.file, 4<<20)
+	if err != nil {
+		return err
+	}
+	trust, err := parseSigstoreTrustedRoot(trustRaw)
+	if err != nil {
+		return err
+	}
+	root, err := decodeObject(bundleRaw)
+	if err != nil || exactKeys(root, []string{"mediaType", "messageSignature", "verificationMaterial"}) != nil ||
+		stringValue(root, "mediaType") != "application/vnd.dev.sigstore.bundle.v0.3+json" {
+		return errors.New("Sigstore bundle shape invalid")
+	}
+	messageSignature, messageOK := mapValue(root, "messageSignature")
+	verification, verificationOK := mapValue(root, "verificationMaterial")
+	if !messageOK || exactKeys(messageSignature, []string{"messageDigest", "signature"}) != nil || !verificationOK ||
+		exactKeys(verification, []string{"certificate", "timestampVerificationData", "tlogEntries"}) != nil {
+		return errors.New("Sigstore bundle closure invalid")
+	}
+	messageDigest, ok := mapValue(messageSignature, "messageDigest")
+	if !ok || exactKeys(messageDigest, []string{"algorithm", "digest"}) != nil || stringValue(messageDigest, "algorithm") != "SHA2_256" {
+		return errors.New("Sigstore message digest profile invalid")
+	}
+	digestRaw, err := base64.StdEncoding.Strict().DecodeString(stringValue(messageDigest, "digest"))
+	if err != nil || len(digestRaw) != sha256.Size || hex.EncodeToString(digestRaw) != source.expectedSHA256 {
+		return errors.New("Sigstore message digest mismatch")
+	}
+	signature, err := base64.StdEncoding.Strict().DecodeString(stringValue(messageSignature, "signature"))
+	if err != nil || len(signature) == 0 {
+		return errors.New("Sigstore message signature invalid")
+	}
+	certificateObject, ok := mapValue(verification, "certificate")
+	if !ok || exactKeys(certificateObject, []string{"rawBytes"}) != nil {
+		return errors.New("Sigstore certificate shape invalid")
+	}
+	certificateDER, err := base64.StdEncoding.Strict().DecodeString(stringValue(certificateObject, "rawBytes"))
+	if err != nil {
+		return errors.New("Sigstore certificate encoding invalid")
+	}
+	leaf, err := x509.ParseCertificate(certificateDER)
+	if err != nil || leaf.IsCA {
+		return errors.New("Sigstore leaf certificate invalid")
+	}
+	entries, ok := arrayValue(verification, "tlogEntries")
+	if !ok || len(entries) != 1 {
+		return errors.New("Sigstore transparency entry cardinality")
+	}
+	entry, ok := entries[0].(map[string]any)
+	if !ok {
+		return errors.New("Sigstore transparency entry invalid")
+	}
+	if err := verifyFrozenSigstoreEntryIdentity(entry, identity); err != nil {
+		return err
+	}
+	integratedTime, err := verifyRekorTransparencyEntry(entry, trust, func(body map[string]any) error {
+		return verifyRekorHashedRekordBody(body, leaf, digestRaw, signature)
+	})
+	if err != nil {
+		return err
+	}
+	chains, err := verifySigstoreCertificateChain(leaf, trust.document.CertificateAuthorities, integratedTime)
+	if err != nil {
+		return err
+	}
+	if !verifyDigestSignature(leaf.PublicKey, digestRaw, signature) {
+		return errors.New("Sigstore artifact signature invalid")
+	}
+	if err := verifySigstoreBundleCertificateIdentity(leaf, identity); err != nil {
+		return err
+	}
+	if err := verifyFulcioSCT(chains, trust.ctLogs); err != nil {
+		return err
+	}
+	return nil
+}
+
+func parseSigstoreBundleIdentity(value string) (sigstoreBundleIdentity, error) {
+	parts := strings.Split(value, "|")
+	if len(parts) != 10 || parts[0] != "SIGSTORE_BUNDLE" {
+		return sigstoreBundleIdentity{}, errors.New("Sigstore bundle identity grammar")
+	}
+	fields := make(map[string]string, 9)
+	for _, part := range parts[1:] {
+		key, fieldValue, ok := strings.Cut(part, "=")
+		if !ok || key == "" || fieldValue == "" || fields[key] != "" {
+			return sigstoreBundleIdentity{}, errors.New("Sigstore bundle identity field")
+		}
+		fields[key] = fieldValue
+	}
+	required := []string{"fulcio_san", "oidc_issuer", "serial", "validity_start", "validity_end", "rekor_log_id", "rekor_log_index", "integrated_time", "rekor_kind"}
+	for _, key := range required {
+		if fields[key] == "" {
+			return sigstoreBundleIdentity{}, errors.New("Sigstore bundle identity closure")
+		}
+	}
+	if len(fields) != len(required) {
+		return sigstoreBundleIdentity{}, errors.New("Sigstore bundle identity unknown field")
+	}
+	return sigstoreBundleIdentity{
+		fulcioSAN: fields["fulcio_san"], oidcIssuer: fields["oidc_issuer"], serial: fields["serial"],
+		validityStart: fields["validity_start"], validityEnd: fields["validity_end"], rekorLogID: fields["rekor_log_id"],
+		rekorLogIndex: fields["rekor_log_index"], integratedTime: fields["integrated_time"], rekorKind: fields["rekor_kind"],
+	}, nil
+}
+
+func verifyFrozenSigstoreEntryIdentity(entry map[string]any, identity sigstoreBundleIdentity) error {
+	logID, logIDOK := mapValue(entry, "logId")
+	kindVersion, kindOK := mapValue(entry, "kindVersion")
+	kind, version, splitOK := strings.Cut(identity.rekorKind, "/")
+	if !logIDOK || stringValue(logID, "keyId") != identity.rekorLogID || stringValue(entry, "logIndex") != identity.rekorLogIndex ||
+		stringValue(entry, "integratedTime") != identity.integratedTime || !kindOK || !splitOK ||
+		stringValue(kindVersion, "kind") != kind || stringValue(kindVersion, "version") != version {
+		return errors.New("Sigstore frozen Rekor identity mismatch")
+	}
+	return nil
+}
+
+func verifyRekorHashedRekordBody(body map[string]any, leaf *x509.Certificate, digestRaw, signature []byte) error {
+	if exactKeys(body, []string{"apiVersion", "kind", "spec"}) != nil || stringValue(body, "apiVersion") != "0.0.1" || stringValue(body, "kind") != "hashedrekord" {
+		return errors.New("Rekor hashedrekord body shape invalid")
+	}
+	spec, ok := mapValue(body, "spec")
+	if !ok || exactKeys(spec, []string{"data", "signature"}) != nil {
+		return errors.New("Rekor hashedrekord spec invalid")
+	}
+	data, dataOK := mapValue(spec, "data")
+	signatureObject, signatureOK := mapValue(spec, "signature")
+	hashObject, hashOK := mapValue(data, "hash")
+	publicKeyObject, publicKeyOK := mapValue(signatureObject, "publicKey")
+	if !dataOK || !signatureOK || !hashOK || !publicKeyOK || exactKeys(hashObject, []string{"algorithm", "value"}) != nil ||
+		exactKeys(signatureObject, []string{"content", "publicKey"}) != nil || exactKeys(publicKeyObject, []string{"content"}) != nil ||
+		stringValue(hashObject, "algorithm") != "sha256" || stringValue(hashObject, "value") != hex.EncodeToString(digestRaw) ||
+		stringValue(signatureObject, "content") != base64.StdEncoding.EncodeToString(signature) {
+		return errors.New("Rekor hashedrekord binding mismatch")
+	}
+	verifierPEM, err := base64.StdEncoding.Strict().DecodeString(stringValue(publicKeyObject, "content"))
+	if err != nil {
+		return errors.New("Rekor hashedrekord public key encoding invalid")
+	}
+	block, rest := pem.Decode(verifierPEM)
+	if block == nil || len(bytes.TrimSpace(rest)) != 0 {
+		return errors.New("Rekor hashedrekord certificate invalid")
+	}
+	certificate, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || !bytes.Equal(certificate.Raw, leaf.Raw) {
+		return errors.New("Rekor hashedrekord certificate mismatch")
+	}
+	return nil
+}
+
+func verifyDigestSignature(publicKey any, digest, signature []byte) bool {
+	switch key := publicKey.(type) {
+	case *ecdsa.PublicKey:
+		return ecdsa.VerifyASN1(key, digest, signature)
+	case *rsa.PublicKey:
+		return rsa.VerifyPKCS1v15(key, crypto.SHA256, digest, signature) == nil || rsa.VerifyPSS(key, crypto.SHA256, digest, signature, nil) == nil
+	case ed25519.PublicKey:
+		return ed25519.Verify(key, digest, signature)
+	default:
+		return false
+	}
+}
+
+func verifySigstoreBundleCertificateIdentity(leaf *x509.Certificate, identity sigstoreBundleIdentity) error {
+	if strings.ToUpper(leaf.SerialNumber.Text(16)) != identity.serial || leaf.NotBefore.UTC().Format(time.RFC3339) != identity.validityStart ||
+		leaf.NotAfter.UTC().Format(time.RFC3339) != identity.validityEnd {
+		return errors.New("Sigstore certificate serial or validity mismatch")
+	}
+	foundSAN := false
+	for _, email := range leaf.EmailAddresses {
+		if email == identity.fulcioSAN {
+			foundSAN = true
+		}
+	}
+	if !foundSAN {
+		return errors.New("Sigstore Fulcio SAN mismatch")
+	}
+	issuer, err := certificateExtensionStringFlexible(leaf, "1.3.6.1.4.1.57264.1.1")
+	if err != nil || issuer != identity.oidcIssuer {
+		return errors.New("Sigstore OIDC issuer mismatch")
+	}
+	return nil
+}
+
+func verifyPEP740Provenance(source sourceModel, staged []stagedObject, byDigest map[string]int) error {
+	var provenanceObject, trustObject map[string]any
+	identityText := ""
+	for _, object := range source.authenticationObjects {
+		switch stringValue(object, "kind") {
+		case "PEP_740_PROVENANCE":
+			if provenanceObject != nil {
+				return errors.New("duplicate PEP 740 provenance object")
+			}
+			provenanceObject = object
+			identityText = stringValue(object, "signer_fingerprint")
+		case "SIGSTORE_TRUST_ROOT":
+			if trustObject != nil {
+				return errors.New("duplicate Sigstore trust root")
+			}
+			trustObject = object
+		}
+	}
+	if provenanceObject == nil || trustObject == nil || identityText == "" {
+		return errors.New("PEP 740 provenance or pinned trust root absent")
+	}
+	for _, object := range source.authenticationObjects {
+		if stringValue(object, "kind") == "SIGSTORE_TRUST_ROOT" {
+			continue
+		}
+		fingerprint := stringValue(object, "signer_fingerprint")
+		if fingerprint != "" && fingerprint != identityText {
+			return errors.New("PEP 740 publisher identity disagreement")
+		}
+	}
+	identity, err := parsePEP740Identity(identityText)
+	if err != nil {
+		return err
+	}
+	provenanceStage, ok := stageByDigest(staged, byDigest, stringValue(provenanceObject, "sha256"))
+	if !ok {
+		return errors.New("PEP 740 provenance bytes absent")
+	}
+	trustStage, ok := stageByDigest(staged, byDigest, stringValue(trustObject, "sha256"))
+	if !ok {
+		return errors.New("Sigstore trust root bytes absent")
+	}
+	provenanceRaw, err := readStage(provenanceStage.file, 16<<20)
+	if err != nil {
+		return err
+	}
+	if _, err := canonicalJSON(provenanceRaw, 16<<20); err != nil {
+		return errors.New("PEP 740 provenance JSON invalid")
+	}
+	trustRaw, err := readStage(trustStage.file, 4<<20)
+	if err != nil {
+		return err
+	}
+	trust, err := parseSigstoreTrustedRoot(trustRaw)
+	if err != nil {
+		return err
+	}
+	root, err := decodeObject(provenanceRaw)
+	if err != nil || exactKeys(root, []string{"attestation_bundles", "version"}) != nil || jsonInteger(root["version"]) != 1 {
+		return errors.New("PEP 740 provenance envelope invalid")
+	}
+	bundles, ok := arrayValue(root, "attestation_bundles")
+	if !ok || len(bundles) != 1 {
+		return errors.New("PEP 740 attestation bundle cardinality")
+	}
+	bundle, ok := bundles[0].(map[string]any)
+	if !ok || exactKeys(bundle, []string{"attestations", "publisher"}) != nil {
+		return errors.New("PEP 740 attestation bundle shape")
+	}
+	publisher, ok := mapValue(bundle, "publisher")
+	if !ok || exactKeys(publisher, []string{"environment", "kind", "repository", "workflow"}) != nil ||
+		stringValue(publisher, "kind") != "GitHub" || stringValue(publisher, "repository") != identity.repository ||
+		stringValue(publisher, "workflow") != identity.workflow || stringValue(publisher, "environment") != identity.environment {
+		return errors.New("PEP 740 publisher identity mismatch")
+	}
+	attestations, ok := arrayValue(bundle, "attestations")
+	if !ok || len(attestations) != 1 {
+		return errors.New("PEP 740 attestation cardinality")
+	}
+	attestation, ok := attestations[0].(map[string]any)
+	if !ok || exactKeys(attestation, []string{"envelope", "verification_material", "version"}) != nil || jsonInteger(attestation["version"]) != 1 {
+		return errors.New("PEP 740 attestation shape")
+	}
+	envelope, envelopeOK := mapValue(attestation, "envelope")
+	verification, verificationOK := mapValue(attestation, "verification_material")
+	if !envelopeOK || exactKeys(envelope, []string{"signature", "statement"}) != nil || !verificationOK ||
+		exactKeys(verification, []string{"certificate", "transparency_entries"}) != nil {
+		return errors.New("PEP 740 verification material shape")
+	}
+	statement, err := base64.StdEncoding.Strict().DecodeString(stringValue(envelope, "statement"))
+	if err != nil || len(statement) == 0 {
+		return errors.New("PEP 740 statement encoding invalid")
+	}
+	signature, err := base64.StdEncoding.Strict().DecodeString(stringValue(envelope, "signature"))
+	if err != nil || len(signature) == 0 {
+		return errors.New("PEP 740 signature encoding invalid")
+	}
+	if err := verifyPEP740Subject(statement, stringValue(source.value, "filename"), source.expectedSHA256); err != nil {
+		return err
+	}
+	certificateDER, err := base64.StdEncoding.Strict().DecodeString(stringValue(verification, "certificate"))
+	if err != nil {
+		return errors.New("PEP 740 certificate encoding invalid")
+	}
+	leaf, err := x509.ParseCertificate(certificateDER)
+	if err != nil || leaf.IsCA {
+		return errors.New("PEP 740 leaf certificate invalid")
+	}
+	entries, ok := arrayValue(verification, "transparency_entries")
+	if !ok || len(entries) != 1 {
+		return errors.New("PEP 740 transparency entry cardinality")
+	}
+	entry, ok := entries[0].(map[string]any)
+	if !ok {
+		return errors.New("PEP 740 transparency entry invalid")
+	}
+	integratedTime, err := verifyRekorTransparencyEntry(entry, trust, func(body map[string]any) error {
+		return verifyRekorDSSEBody(body, leaf, statement, signature)
+	})
+	if err != nil {
+		return err
+	}
+	chains, err := verifySigstoreCertificateChain(leaf, trust.document.CertificateAuthorities, integratedTime)
+	if err != nil {
+		return err
+	}
+	if !verifyPublicSignature(leaf.PublicKey, dssePAE("application/vnd.in-toto+json", statement), signature) {
+		return errors.New("PEP 740 DSSE signature invalid")
+	}
+	if err := verifyPEP740CertificateIdentity(leaf, identity); err != nil {
+		return err
+	}
+	if err := verifyFulcioSCT(chains, trust.ctLogs); err != nil {
+		return err
+	}
+	return nil
+}
+
+func parsePEP740Identity(value string) (pep740Identity, error) {
+	parts := strings.Split(value, "|")
+	if len(parts) != 5 || parts[0] != "PEP740_GITHUB" {
+		return pep740Identity{}, errors.New("PEP 740 publisher identity grammar")
+	}
+	fields := make(map[string]string, 4)
+	for _, part := range parts[1:] {
+		key, fieldValue, ok := strings.Cut(part, "=")
+		if !ok || key == "" || fieldValue == "" || fields[key] != "" {
+			return pep740Identity{}, errors.New("PEP 740 publisher identity field")
+		}
+		fields[key] = fieldValue
+	}
+	if len(fields) != 4 || fields["repository"] == "" || fields["workflow"] == "" || fields["environment"] == "" || fields["ref"] == "" {
+		return pep740Identity{}, errors.New("PEP 740 publisher identity closure")
+	}
+	return pep740Identity{repository: fields["repository"], workflow: fields["workflow"], environment: fields["environment"], ref: fields["ref"]}, nil
+}
+
+func parseSigstoreTrustedRoot(raw []byte) (parsedSigstoreTrust, error) {
+	if _, err := canonicalJSON(raw, 4<<20); err != nil {
+		return parsedSigstoreTrust{}, errors.New("Sigstore trust root JSON invalid")
+	}
+	var document sigstoreTrustedRootDocument
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if err := decoder.Decode(&document); err != nil {
+		return parsedSigstoreTrust{}, errors.New("Sigstore trust root shape invalid")
+	}
+	if document.MediaType != "application/vnd.dev.sigstore.trustedroot+json;version=0.1" ||
+		len(document.CertificateAuthorities) == 0 || len(document.CTLogs) == 0 || len(document.TLogs) == 0 {
+		return parsedSigstoreTrust{}, errors.New("Sigstore trust root closure invalid")
+	}
+	result := parsedSigstoreTrust{document: document, ctLogs: make(map[string]parsedSigstoreLog), tLogs: make(map[string]parsedSigstoreLog)}
+	parseLogs := func(rows []sigstoreLog, destination map[string]parsedSigstoreLog) error {
+		for _, row := range rows {
+			keyDER, err := base64.StdEncoding.Strict().DecodeString(row.PublicKey.RawBytes)
+			if err != nil {
+				return errors.New("Sigstore log public key encoding invalid")
+			}
+			publicKey, err := x509.ParsePKIXPublicKey(keyDER)
+			if err != nil {
+				return errors.New("Sigstore log public key invalid")
+			}
+			keyIDRaw, err := base64.StdEncoding.Strict().DecodeString(row.LogID.KeyID)
+			if err != nil || len(keyIDRaw) != sha256.Size {
+				return errors.New("Sigstore log ID invalid")
+			}
+			var expectedKeyID []byte
+			switch key := publicKey.(type) {
+			case *ecdsa.PublicKey:
+				keyHash := sha256.Sum256(keyDER)
+				expectedKeyID = keyHash[:]
+			case ed25519.PublicKey:
+				parsedURL, parseErr := url.Parse(row.BaseURL)
+				if parseErr != nil || parsedURL.Hostname() == "" {
+					return errors.New("Sigstore Ed25519 log URL invalid")
+				}
+				keyHash := sha256.Sum256(append(append([]byte(parsedURL.Hostname()+"\n"), byte(1)), key...))
+				expectedKeyID = keyHash[:]
+			default:
+				return errors.New("Sigstore log public key type unsupported")
+			}
+			if !bytes.Equal(expectedKeyID, keyIDRaw) {
+				return errors.New("Sigstore log ID does not bind public key")
+			}
+			start, end, err := parseValidity(row.PublicKey.ValidFor)
+			if err != nil || destination[row.LogID.KeyID].keyID != "" {
+				return errors.New("Sigstore log validity or uniqueness invalid")
+			}
+			destination[row.LogID.KeyID] = parsedSigstoreLog{baseURL: row.BaseURL, keyID: row.LogID.KeyID, publicKey: publicKey, start: start, end: end}
+		}
+		return nil
+	}
+	if err := parseLogs(document.CTLogs, result.ctLogs); err != nil {
+		return parsedSigstoreTrust{}, err
+	}
+	if err := parseLogs(document.TLogs, result.tLogs); err != nil {
+		return parsedSigstoreTrust{}, err
+	}
+	return result, nil
+}
+
+func parseValidity(value sigstoreValidity) (time.Time, time.Time, error) {
+	start, err := time.Parse(time.RFC3339Nano, value.Start)
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	var end time.Time
+	if value.End != "" {
+		end, err = time.Parse(time.RFC3339Nano, value.End)
+		if err != nil || !end.After(start) {
+			return time.Time{}, time.Time{}, errors.New("invalid validity end")
+		}
+	}
+	return start, end, nil
+}
+
+func jsonInteger(value any) int64 {
+	switch item := value.(type) {
+	case json.Number:
+		result, _ := item.Int64()
+		return result
+	case float64:
+		return int64(item)
+	case int:
+		return int64(item)
+	default:
+		return -1
+	}
+}
+
+func verifyPEP740Subject(statement []byte, filename, expectedDigest string) error {
+	root, err := decodeObject(statement)
+	if err != nil || exactKeys(root, []string{"_type", "predicate", "predicateType", "subject"}) != nil ||
+		stringValue(root, "_type") != "https://in-toto.io/Statement/v1" {
+		return errors.New("PEP 740 in-toto statement invalid")
+	}
+	subjects, ok := arrayValue(root, "subject")
+	if !ok || len(subjects) != 1 {
+		return errors.New("PEP 740 subject cardinality")
+	}
+	subject, ok := subjects[0].(map[string]any)
+	if !ok || exactKeys(subject, []string{"digest", "name"}) != nil || stringValue(subject, "name") != filename {
+		return errors.New("PEP 740 subject filename mismatch")
+	}
+	digest, ok := mapValue(subject, "digest")
+	if !ok || exactKeys(digest, []string{"sha256"}) != nil || stringValue(digest, "sha256") != expectedDigest {
+		return errors.New("PEP 740 subject digest mismatch")
+	}
+	if !validBoundedString(stringValue(root, "predicateType"), 1, 4096) {
+		return errors.New("PEP 740 predicate type invalid")
+	}
+	return nil
+}
+
+func verifyRekorTransparencyEntry(entry map[string]any, trust parsedSigstoreTrust, verifyBody func(map[string]any) error) (time.Time, error) {
+	if exactKeys(entry, []string{"canonicalizedBody", "inclusionPromise", "inclusionProof", "integratedTime", "kindVersion", "logId", "logIndex"}) != nil {
+		return time.Time{}, errors.New("Rekor transparency entry shape invalid")
+	}
+	kindVersion, kindOK := mapValue(entry, "kindVersion")
+	logIDObject, logIDOK := mapValue(entry, "logId")
+	inclusionPromise, promiseOK := mapValue(entry, "inclusionPromise")
+	inclusionProof, proofOK := mapValue(entry, "inclusionProof")
+	if !kindOK || exactKeys(kindVersion, []string{"kind", "version"}) != nil || !validBoundedString(stringValue(kindVersion, "kind"), 1, 96) || !validBoundedString(stringValue(kindVersion, "version"), 1, 32) ||
+		!logIDOK || exactKeys(logIDObject, []string{"keyId"}) != nil || !promiseOK || exactKeys(inclusionPromise, []string{"signedEntryTimestamp"}) != nil ||
+		!proofOK || exactKeys(inclusionProof, []string{"checkpoint", "hashes", "logIndex", "rootHash", "treeSize"}) != nil {
+		return time.Time{}, errors.New("Rekor transparency entry closure invalid")
+	}
+	logID := stringValue(logIDObject, "keyId")
+	trustedLog, ok := trust.tLogs[logID]
+	if !ok {
+		return time.Time{}, errors.New("Rekor log ID is not pinned")
+	}
+	integratedSeconds, err := parseUnsignedDecimal(stringValue(entry, "integratedTime"))
+	if err != nil || integratedSeconds > uint64(^uint64(0)>>1) {
+		return time.Time{}, errors.New("Rekor integrated time invalid")
+	}
+	integratedTime := time.Unix(int64(integratedSeconds), 0).UTC()
+	if integratedTime.Before(trustedLog.start) || (!trustedLog.end.IsZero() && integratedTime.After(trustedLog.end)) {
+		return time.Time{}, errors.New("Rekor key outside pinned validity")
+	}
+	logIndex, err := parseUnsignedDecimal(stringValue(entry, "logIndex"))
+	if err != nil {
+		return time.Time{}, errors.New("Rekor log index invalid")
+	}
+	bodyRaw, err := base64.StdEncoding.Strict().DecodeString(stringValue(entry, "canonicalizedBody"))
+	if err != nil || len(bodyRaw) == 0 {
+		return time.Time{}, errors.New("Rekor canonical body encoding invalid")
+	}
+	canonicalBody, err := canonicalJSON(bodyRaw, 4<<20)
+	if err != nil || !bytes.Equal(canonicalBody, bodyRaw) {
+		return time.Time{}, errors.New("Rekor body is not canonical JSON")
+	}
+	body, err := decodeObject(bodyRaw)
+	if err != nil {
+		return time.Time{}, errors.New("Rekor body invalid")
+	}
+	if err := verifyBody(body); err != nil {
+		return time.Time{}, err
+	}
+	logIDRaw, _ := base64.StdEncoding.Strict().DecodeString(logID)
+	payload := map[string]any{
+		"body": stringValue(entry, "canonicalizedBody"), "integratedTime": integratedSeconds, "logIndex": logIndex,
+		"logID": hex.EncodeToString(logIDRaw),
+	}
+	payloadRaw, err := canonicalValue(payload)
+	if err != nil {
+		return time.Time{}, err
+	}
+	setSignature, err := base64.StdEncoding.Strict().DecodeString(stringValue(inclusionPromise, "signedEntryTimestamp"))
+	if err != nil || !verifyPublicSignature(trustedLog.publicKey, payloadRaw, setSignature) {
+		return time.Time{}, errors.New("Rekor signed entry timestamp invalid")
+	}
+	proofIndex, err := parseUnsignedDecimal(stringValue(inclusionProof, "logIndex"))
+	if err != nil {
+		return time.Time{}, errors.New("Rekor inclusion proof index invalid")
+	}
+	treeSize, err := parseUnsignedDecimal(stringValue(inclusionProof, "treeSize"))
+	if err != nil || treeSize == 0 || proofIndex >= treeSize {
+		return time.Time{}, errors.New("Rekor inclusion proof tree bounds invalid")
+	}
+	rootHash, err := base64.StdEncoding.Strict().DecodeString(stringValue(inclusionProof, "rootHash"))
+	if err != nil || len(rootHash) != sha256.Size {
+		return time.Time{}, errors.New("Rekor inclusion root invalid")
+	}
+	hashValues, ok := arrayValue(inclusionProof, "hashes")
+	if !ok || len(hashValues) > 64 {
+		return time.Time{}, errors.New("Rekor inclusion hashes invalid")
+	}
+	hashes := make([][]byte, len(hashValues))
+	for index, rawHash := range hashValues {
+		value, ok := rawHash.(string)
+		if !ok {
+			return time.Time{}, errors.New("Rekor inclusion hash type invalid")
+		}
+		hashes[index], err = base64.StdEncoding.Strict().DecodeString(value)
+		if err != nil || len(hashes[index]) != sha256.Size {
+			return time.Time{}, errors.New("Rekor inclusion hash invalid")
+		}
+	}
+	leafHash := rfc6962.DefaultHasher.HashLeaf(bodyRaw)
+	if err := proof.VerifyInclusion(rfc6962.DefaultHasher, proofIndex, treeSize, leafHash, hashes, rootHash); err != nil {
+		return time.Time{}, errors.New("Rekor inclusion proof invalid")
+	}
+	checkpoint, ok := mapValue(inclusionProof, "checkpoint")
+	if !ok || exactKeys(checkpoint, []string{"envelope"}) != nil || verifyRekorCheckpoint(stringValue(checkpoint, "envelope"), trustedLog, treeSize, rootHash) != nil {
+		return time.Time{}, errors.New("Rekor checkpoint invalid")
+	}
+	return integratedTime, nil
+}
+
+func verifyRekorDSSEBody(body map[string]any, leaf *x509.Certificate, statement, signature []byte) error {
+	if exactKeys(body, []string{"apiVersion", "kind", "spec"}) != nil || stringValue(body, "apiVersion") != "0.0.1" || stringValue(body, "kind") != "dsse" {
+		return errors.New("Rekor DSSE body shape invalid")
+	}
+	spec, ok := mapValue(body, "spec")
+	if !ok || exactKeys(spec, []string{"envelopeHash", "payloadHash", "signatures"}) != nil {
+		return errors.New("Rekor DSSE spec invalid")
+	}
+	payloadHash, payloadOK := mapValue(spec, "payloadHash")
+	envelopeHash, envelopeOK := mapValue(spec, "envelopeHash")
+	if !payloadOK || !envelopeOK || exactKeys(payloadHash, []string{"algorithm", "value"}) != nil || exactKeys(envelopeHash, []string{"algorithm", "value"}) != nil ||
+		stringValue(payloadHash, "algorithm") != "sha256" || stringValue(envelopeHash, "algorithm") != "sha256" {
+		return errors.New("Rekor DSSE hash profile invalid")
+	}
+	payloadDigest := sha256.Sum256(statement)
+	if stringValue(payloadHash, "value") != hex.EncodeToString(payloadDigest[:]) {
+		return errors.New("Rekor DSSE payload hash mismatch")
+	}
+	// Rekor hashes the exact original DSSE envelope serialization. PEP 740
+	// retains the statement and signature but intentionally does not retain
+	// those original serialization bytes. The authenticated Rekor body still
+	// binds the payload hash, exact signature, and exact verifier certificate.
+	if !isSHA256(stringValue(envelopeHash, "value")) {
+		return errors.New("Rekor DSSE envelope hash invalid")
+	}
+	signatures, ok := arrayValue(spec, "signatures")
+	if !ok || len(signatures) != 1 {
+		return errors.New("Rekor DSSE signature cardinality")
+	}
+	row, ok := signatures[0].(map[string]any)
+	if !ok || exactKeys(row, []string{"signature", "verifier"}) != nil || stringValue(row, "signature") != base64.StdEncoding.EncodeToString(signature) {
+		return errors.New("Rekor DSSE signature binding mismatch")
+	}
+	verifierPEM, err := base64.StdEncoding.Strict().DecodeString(stringValue(row, "verifier"))
+	if err != nil {
+		return errors.New("Rekor DSSE verifier encoding invalid")
+	}
+	block, rest := pem.Decode(verifierPEM)
+	if block == nil || len(bytes.TrimSpace(rest)) != 0 {
+		return errors.New("Rekor DSSE verifier certificate invalid")
+	}
+	certificate, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || !bytes.Equal(certificate.Raw, leaf.Raw) {
+		return errors.New("Rekor DSSE verifier certificate mismatch")
+	}
+	return nil
+}
+
+func parseUnsignedDecimal(value string) (uint64, error) {
+	if value == "" || (len(value) > 1 && value[0] == '0') {
+		return 0, errors.New("noncanonical decimal")
+	}
+	return strconv.ParseUint(value, 10, 63)
+}
+
+type rekorNoteVerifier struct {
+	name      string
+	keyHash   uint32
+	publicKey any
+}
+
+func (verifier rekorNoteVerifier) Name() string    { return verifier.name }
+func (verifier rekorNoteVerifier) KeyHash() uint32 { return verifier.keyHash }
+func (verifier rekorNoteVerifier) Verify(message, signature []byte) bool {
+	return verifyPublicSignature(verifier.publicKey, message, signature)
+}
+
+func verifyRekorCheckpoint(envelope string, trustedLog parsedSigstoreLog, treeSize uint64, rootHash []byte) error {
+	parsedURL, err := url.Parse(trustedLog.baseURL)
+	if err != nil || parsedURL.Hostname() == "" {
+		return errors.New("Rekor base URL invalid")
+	}
+	name := parsedURL.Hostname()
+	keyDER, err := x509.MarshalPKIXPublicKey(trustedLog.publicKey)
+	if err != nil {
+		return err
+	}
+	keyHashRaw := sha256.Sum256(keyDER)
+	verifier := rekorNoteVerifier{name: name, keyHash: binary.BigEndian.Uint32(keyHashRaw[:4]), publicKey: trustedLog.publicKey}
+	opened, err := note.Open([]byte(envelope), note.VerifierList(verifier))
+	if err != nil || len(opened.Sigs) != 1 || len(opened.UnverifiedSigs) != 0 {
+		return errors.New("Rekor checkpoint signature invalid")
+	}
+	lines := strings.Split(strings.TrimSuffix(opened.Text, "\n"), "\n")
+	if len(lines) != 3 {
+		return errors.New("Rekor checkpoint text invalid")
+	}
+	checkpointSize, err := parseUnsignedDecimal(lines[1])
+	checkpointRoot, decodeErr := base64.StdEncoding.Strict().DecodeString(lines[2])
+	if err != nil || decodeErr != nil || checkpointSize != treeSize || !bytes.Equal(checkpointRoot, rootHash) || !strings.HasPrefix(lines[0], name+" - ") {
+		return errors.New("Rekor checkpoint root mismatch")
+	}
+	return nil
+}
+
+func verifySigstoreCertificateChain(leaf *x509.Certificate, authorities []sigstoreCertificateAuthority, verificationTime time.Time) ([][]*x509.Certificate, error) {
+	roots := x509.NewCertPool()
+	intermediates := x509.NewCertPool()
+	for _, authority := range authorities {
+		start, end, err := parseValidity(authority.ValidFor)
+		if err != nil || verificationTime.Before(start) || (!end.IsZero() && verificationTime.After(end)) {
+			continue
+		}
+		chain := make([]*x509.Certificate, 0, len(authority.CertChain.Certificates))
+		for _, encoded := range authority.CertChain.Certificates {
+			raw, err := base64.StdEncoding.Strict().DecodeString(encoded.RawBytes)
+			if err != nil {
+				return nil, errors.New("Fulcio trust certificate encoding invalid")
+			}
+			certificate, err := x509.ParseCertificate(raw)
+			if err != nil || !certificate.IsCA {
+				return nil, errors.New("Fulcio trust certificate invalid")
+			}
+			chain = append(chain, certificate)
+		}
+		if len(chain) == 0 {
+			continue
+		}
+		root := chain[len(chain)-1]
+		if !bytes.Equal(root.RawIssuer, root.RawSubject) || root.CheckSignatureFrom(root) != nil {
+			return nil, errors.New("Fulcio root is not self-signed")
+		}
+		roots.AddCert(root)
+		for _, intermediate := range chain[:len(chain)-1] {
+			intermediates.AddCert(intermediate)
+		}
+	}
+	if len(roots.Subjects()) == 0 {
+		return nil, errors.New("Fulcio trust root unavailable at integrated time")
+	}
+	chains, err := leaf.Verify(x509.VerifyOptions{
+		Roots: roots, Intermediates: intermediates, CurrentTime: verificationTime,
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning},
+	})
+	if err != nil {
+		return nil, errors.New("Fulcio certificate chain invalid")
+	}
+	return chains, nil
+}
+
+func verifyPEP740CertificateIdentity(leaf *x509.Certificate, identity pep740Identity) error {
+	expected := map[string]string{
+		"1.3.6.1.4.1.57264.1.8":  "https://token.actions.githubusercontent.com",
+		"1.3.6.1.4.1.57264.1.12": "https://github.com/" + identity.repository,
+		"1.3.6.1.4.1.57264.1.14": identity.ref,
+		"1.3.6.1.4.1.57264.1.18": "https://github.com/" + identity.repository + "/.github/workflows/" + identity.workflow + "@" + identity.ref,
+	}
+	for oid, expectedValue := range expected {
+		actual, err := certificateExtensionString(leaf, oid)
+		if err != nil || actual != expectedValue {
+			return fmt.Errorf("PEP 740 certificate identity mismatch at %s", oid)
+		}
+	}
+	expectedURI := expected["1.3.6.1.4.1.57264.1.18"]
+	for _, uri := range leaf.URIs {
+		if uri.String() == expectedURI {
+			return nil
+		}
+	}
+	return errors.New("PEP 740 certificate SAN mismatch")
+}
+
+func certificateExtensionString(certificate *x509.Certificate, oidText string) (string, error) {
+	var expectedOID asn1.ObjectIdentifier
+	for _, component := range strings.Split(oidText, ".") {
+		value, err := strconv.Atoi(component)
+		if err != nil {
+			return "", err
+		}
+		expectedOID = append(expectedOID, value)
+	}
+	for _, extension := range certificate.Extensions {
+		if !extension.Id.Equal(expectedOID) {
+			continue
+		}
+		var result string
+		if _, err := asn1.Unmarshal(extension.Value, &result); err != nil {
+			return "", err
+		}
+		return result, nil
+	}
+	return "", errors.New("certificate extension absent")
+}
+
+func certificateExtensionStringFlexible(certificate *x509.Certificate, oidText string) (string, error) {
+	value, err := certificateExtensionString(certificate, oidText)
+	if err == nil {
+		return value, nil
+	}
+	var expectedOID asn1.ObjectIdentifier
+	for _, component := range strings.Split(oidText, ".") {
+		parsed, parseErr := strconv.Atoi(component)
+		if parseErr != nil {
+			return "", parseErr
+		}
+		expectedOID = append(expectedOID, parsed)
+	}
+	for _, extension := range certificate.Extensions {
+		if extension.Id.Equal(expectedOID) && len(extension.Value) != 0 && utf8.Valid(extension.Value) {
+			return string(extension.Value), nil
+		}
+	}
+	return "", errors.New("certificate extension absent")
+}
+
+func verifyFulcioSCT(chains [][]*x509.Certificate, logs map[string]parsedSigstoreLog) error {
+	if len(chains) == 0 || len(chains[0]) < 2 {
+		return errors.New("Fulcio SCT chain incomplete")
+	}
+	scts, err := x509util.ParseSCTsFromCertificate(chains[0][0].Raw)
+	if err != nil || len(scts) == 0 {
+		return errors.New("Fulcio SCT absent")
+	}
+	for _, sct := range scts {
+		logID := base64.StdEncoding.EncodeToString(sct.LogID.KeyID[:])
+		trustedLog, ok := logs[logID]
+		if !ok {
+			continue
+		}
+		sctTime := time.UnixMilli(int64(sct.Timestamp)).UTC()
+		if sctTime.Before(trustedLog.start) || (!trustedLog.end.IsZero() && sctTime.After(trustedLog.end)) {
+			continue
+		}
+		for _, chain := range chains {
+			ctChain := make([]*ctx509.Certificate, 0, len(chain))
+			validChain := true
+			for _, certificate := range chain {
+				parsed, parseErr := ctx509.ParseCertificates(certificate.Raw)
+				if parseErr != nil || len(parsed) != 1 {
+					validChain = false
+					break
+				}
+				ctChain = append(ctChain, parsed[0])
+			}
+			if validChain && ctutil.VerifySCT(trustedLog.publicKey, ctChain, (*ct.SignedCertificateTimestamp)(sct), true) == nil {
+				return nil
+			}
+		}
+	}
+	return errors.New("Fulcio CT inclusion invalid")
+}
+
+func verifyPublicSignature(publicKey any, message, signature []byte) bool {
+	sum := sha256.Sum256(message)
+	switch key := publicKey.(type) {
+	case *ecdsa.PublicKey:
+		return ecdsa.VerifyASN1(key, sum[:], signature)
+	case *rsa.PublicKey:
+		return rsa.VerifyPKCS1v15(key, crypto.SHA256, sum[:], signature) == nil ||
+			rsa.VerifyPSS(key, crypto.SHA256, sum[:], signature, nil) == nil
+	case ed25519.PublicKey:
+		return ed25519.Verify(key, message, signature)
+	default:
+		return false
+	}
+}
+
+func dssePAE(payloadType string, payload []byte) []byte {
+	return []byte("DSSEv1 " + strconv.Itoa(len(payloadType)) + " " + payloadType + " " + strconv.Itoa(len(payload)) + " " + string(payload))
+}
+
+func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sourceID, objectIDValue, kind, origin, urlPath, terminalHost, terminalPath string, expectedBytes uint64, expectedSHA string, redirects []any) (stagedObject, []map[string]any, error) {
+	currentOrigin, currentPath := origin, urlPath
+	rows := make([]map[string]any, 0, len(redirects)+1)
+	for redirectOrdinal := 0; ; redirectOrdinal++ {
+		identity := &connectionIdentity{}
+		transport := &http.Transport{
+			Proxy: nil, DisableKeepAlives: true, ForceAttemptHTTP2: false,
+			TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{},
+			ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 30 * time.Second,
+			MaxResponseHeaderBytes: 1 << 20,
+			DialTLSContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
+				return dialTLSOnce(dialCtx, network, address, roots, identity)
+			},
+		}
+		client := &http.Client{Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, currentOrigin+currentPath, nil)
+		if err != nil {
+			return stagedObject{}, rows, err
+		}
+		request.Header.Set("Accept-Encoding", "identity")
+		response, err := client.Do(request)
+		if err != nil {
+			transport.CloseIdleConnections()
+			return stagedObject{}, rows, err
+		}
+		isRedirect := response.StatusCode >= 300 && response.StatusCode <= 399
+		if isRedirect {
+			body, readErr := io.ReadAll(io.LimitReader(response.Body, 65537))
+			_ = response.Body.Close()
+			transport.CloseIdleConnections()
+			if readErr != nil || len(body) > 65536 {
+				return stagedObject{}, rows, errors.New("redirect body size limit")
+			}
+			rows = append(rows, observationRow(sourceID, redirectOrdinal, identity, response.StatusCode, uint64(len(body)), digestBytes(body)))
+			if redirectOrdinal >= len(redirects) {
+				return stagedObject{}, rows, errors.New("unlisted redirect")
+			}
+			expected, ok := redirects[redirectOrdinal].(map[string]any)
+			location, locationErr := response.Location()
+			if locationErr == nil {
+				location = request.URL.ResolveReference(location)
+			}
+			if !ok || locationErr != nil || validateRedirectIdentity(sourceID, request.URL, location, response.StatusCode, expected) != nil {
+				return stagedObject{}, rows, errors.New("redirect identity mismatch")
+			}
+			currentOrigin, currentPath = location.Scheme+"://"+location.Host, location.EscapedPath()
+			if location.RawQuery != "" {
+				currentPath += "?" + location.RawQuery
+			}
+			continue
+		}
+		if redirectOrdinal != len(redirects) || response.StatusCode != http.StatusOK {
+			_ = response.Body.Close()
+			transport.CloseIdleConnections()
+			return stagedObject{}, rows, errors.New("HTTP terminal identity mismatch")
+		}
+		if terminalHost != "" && (request.URL.Hostname() != terminalHost || request.URL.EscapedPath() != terminalPath) {
+			_ = response.Body.Close()
+			transport.CloseIdleConnections()
+			return stagedObject{}, rows, errors.New("terminal source identity mismatch")
+		}
+		stage, err := stageReader(rootFD, response.Body, sourceID, objectIDValue, kind, expectedBytes, expectedSHA)
+		_ = response.Body.Close()
+		transport.CloseIdleConnections()
+		if err != nil {
+			return stagedObject{}, rows, err
+		}
+		rows = append(rows, observationRow(sourceID, redirectOrdinal, identity, response.StatusCode, stage.bytes, stage.sha256))
+		return stage, rows, nil
+	}
+}
+
+func downloadSelectedAuthenticationRow(ctx context.Context, rootFD int, roots *x509.CertPool, source sourceModel, object map[string]any) (stagedObject, []map[string]any, error) {
+	identity := &connectionIdentity{}
+	transport := &http.Transport{
+		Proxy: nil, DisableKeepAlives: true, ForceAttemptHTTP2: false,
+		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}, ResponseHeaderTimeout: 30 * time.Second,
+		TLSHandshakeTimeout: 30 * time.Second, MaxResponseHeaderBytes: 1 << 20,
+		DialTLSContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
+			return dialTLSOnce(dialCtx, network, address, roots, identity)
+		},
+	}
+	defer transport.CloseIdleConnections()
+	origin, urlPath := stringValue(object, "origin"), stringValue(object, "path")
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+urlPath, nil)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	request.Header.Set("Accept-Encoding", "identity")
+	request.Header.Set("Accept", "application/json")
+	client := &http.Client{Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || request.URL.Scheme != "https" || request.URL.Hostname() != hostFromOrigin(origin) || request.URL.EscapedPath() != urlPath {
+		return stagedObject{}, nil, errors.New("selected-row API terminal identity mismatch")
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 16<<20+1))
+	if err != nil || len(raw) > 16<<20 {
+		return stagedObject{}, nil, errors.New("selected-row API response byte limit")
+	}
+	selected, err := deriveSelectedAuthenticationRow(source, object, raw)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	stage, err := stageBytes(rootFD, selected, source.sourceID, stringValue(object, "object_id"), stringValue(object, "kind"))
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	row := observationRow(source.sourceID, 0, identity, response.StatusCode, uint64(len(raw)), digestBytes(raw))
+	return stage, []map[string]any{row}, nil
+}
+
+var githubReleaseAssetRedirects = map[string]string{
+	"SL-CMAKE-4_3_4":  "/github-production-release-asset/537699/24e5649f-3e31-4ebf-acd5-0fc89cedfe78",
+	"SL-MESON-1_11_2": "/github-production-release-asset/19784232/d340b87f-f1d7-4b71-a583-97d14241a1dd",
+	"SL-LIBFFI-3_7_1": "/github-production-release-asset/321154/ba67c7b1-b3a0-43a0-95e6-5df5e8a8a4cf",
+	"SL-PCRE2-10_47":  "/github-production-release-asset/398251321/87c8a789-7142-45f7-bc0d-54789f44820f",
+	"SL-LLVM-22_1_8":  "/github-production-release-asset/75821432/b02c4600-de28-4c0d-b8b9-1f470bd76abe",
+}
+
+func validateRedirectIdentity(sourceID string, requestURL, location *url.URL, status int, expected map[string]any) error {
+	if requestURL == nil || location == nil || location.Scheme != "https" || location.User != nil || location.Fragment != "" ||
+		int(mustUint(expected, "status")) != status || stringValue(expected, "source_host") != requestURL.Hostname() ||
+		stringValue(expected, "destination_host") != location.Hostname() || stringValue(expected, "destination_path") != location.EscapedPath() {
+		return errors.New("redirect identity mismatch")
+	}
+	if location.RawQuery == "" {
+		return nil
+	}
+	allowedPath, allowed := githubReleaseAssetRedirects[sourceID]
+	if !allowed || status != http.StatusFound || requestURL.Hostname() != "github.com" ||
+		location.Hostname() != "release-assets.githubusercontent.com" || location.EscapedPath() != allowedPath {
+		return errors.New("redirect query outside frozen release-asset tuple")
+	}
+	return nil
+}
+
+func downloadDigestBounded(ctx context.Context, rootFD int, roots *x509.CertPool, sourceID, origin, urlPath, terminalHost, expectedSHA string) (stagedObject, []map[string]any, error) {
+	identity := &connectionIdentity{}
+	transport := &http.Transport{
+		Proxy: nil, DisableKeepAlives: true, ForceAttemptHTTP2: false,
+		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{},
+		ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 30 * time.Second,
+		MaxResponseHeaderBytes: 1 << 20,
+		DialTLSContext: func(dialCtx context.Context, network, address string) (net.Conn, error) {
+			return dialTLSOnce(dialCtx, network, address, roots, identity)
+		},
+	}
+	defer transport.CloseIdleConnections()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+urlPath, nil)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	request.Header.Set("Accept-Encoding", "identity")
+	client := &http.Client{
+		Transport:     transport,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || request.URL.Hostname() != terminalHost || request.URL.EscapedPath() != urlPath {
+		return stagedObject{}, nil, errors.New("derived HTTP terminal identity mismatch")
+	}
+	stage, err := stageReaderDigestBounded(rootFD, response.Body, sourceID, sourceID, "SOURCE_ARCHIVE", expectedSHA)
+	if err != nil {
+		return stagedObject{}, nil, err
+	}
+	return stage, []map[string]any{observationRow(sourceID, 0, identity, response.StatusCode, stage.bytes, stage.sha256)}, nil
+}
+
+func resolveDNSOnce(ctx context.Context, host string, dial func(context.Context, string, string) (net.Conn, error)) ([]string, []string, error) {
+	capture := &dnsCapture{}
+	resolver := &net.Resolver{
+		PreferGo:     true,
+		StrictErrors: true,
+		Dial: func(dialContext context.Context, network, address string) (net.Conn, error) {
+			connection, err := dial(dialContext, network, address)
+			if err != nil {
+				return nil, err
+			}
+			wrapped := &dnsCaptureConn{Conn: connection, capture: capture}
+			if packet, ok := connection.(net.PacketConn); ok {
+				return &dnsCapturePacketConn{dnsCaptureConn: wrapped, packet: packet}, nil
+			}
+			return wrapped, nil
+		},
+	}
+	resolved, err := resolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, nil, err
+	}
+	capture.mu.Lock()
+	packets := make([][]byte, len(capture.packets))
+	for index, packet := range capture.packets {
+		packets[index] = append([]byte(nil), packet...)
+	}
+	capture.mu.Unlock()
+	cnames, answers, err := parseCapturedDNS(host, packets)
+	if err != nil {
+		return nil, nil, err
+	}
+	lookupAnswers := make([]string, 0, len(resolved))
+	for _, address := range resolved {
+		text, ok := canonicalGlobalIP(address.IP)
+		if !ok {
+			return nil, nil, fmt.Errorf("DNS answer is not global unicast: %s", address.IP)
+		}
+		lookupAnswers = append(lookupAnswers, text)
+	}
+	lookupAnswers = sortedUniqueAddresses(lookupAnswers)
+	if len(lookupAnswers) != len(answers) {
+		return nil, nil, errors.New("captured DNS answer set differs from resolver result")
+	}
+	for index := range answers {
+		if answers[index] != lookupAnswers[index] {
+			return nil, nil, errors.New("captured DNS answer set differs from resolver result")
+		}
+	}
+	return cnames, answers, nil
+}
+
+func parseCapturedDNS(host string, packets [][]byte) ([]string, []string, error) {
+	aliases := make(map[string]string)
+	addresses := make(map[string][]string)
+	if len(packets) == 0 {
+		return nil, nil, errors.New("DNS response capture absent")
+	}
+	for _, packet := range packets {
+		if err := collectDNSAnswers(packet, aliases, addresses); err != nil {
+			return nil, nil, err
+		}
+	}
+	current := canonicalDNSName(host)
+	if current == "" {
+		return nil, nil, errors.New("DNS input name invalid")
+	}
+	chain := make([]string, 0)
+	visited := map[string]struct{}{current: {}}
+	for {
+		next, ok := aliases[current]
+		if !ok {
+			break
+		}
+		if _, duplicate := visited[next]; duplicate || len(chain) >= 64 {
+			return nil, nil, errors.New("DNS CNAME chain invalid")
+		}
+		visited[next] = struct{}{}
+		chain = append(chain, next)
+		current = next
+	}
+	answerSet := sortedUniqueAddresses(addresses[current])
+	if len(answerSet) == 0 || len(answerSet) > 64 {
+		return nil, nil, errors.New("DNS answer cardinality invalid")
+	}
+	for _, answer := range answerSet {
+		if _, ok := canonicalGlobalIP(net.ParseIP(answer)); !ok {
+			return nil, nil, fmt.Errorf("DNS answer is not global unicast: %s", answer)
+		}
+	}
+	return chain, answerSet, nil
+}
+
+func collectDNSAnswers(packet []byte, aliases map[string]string, addresses map[string][]string) error {
+	if len(packet) < 12 || packet[2]&0x80 == 0 || packet[3]&0x0f != 0 {
+		return errors.New("DNS response header invalid")
+	}
+	questionCount := int(binary.BigEndian.Uint16(packet[4:6]))
+	answerCount := int(binary.BigEndian.Uint16(packet[6:8]))
+	offset := 12
+	for index := 0; index < questionCount; index++ {
+		_, next, err := decodeDNSName(packet, offset)
+		if err != nil || next+4 > len(packet) {
+			return errors.New("DNS question invalid")
+		}
+		offset = next + 4
+	}
+	for index := 0; index < answerCount; index++ {
+		owner, next, err := decodeDNSName(packet, offset)
+		if err != nil || next+10 > len(packet) {
+			return errors.New("DNS answer owner invalid")
+		}
+		recordType := binary.BigEndian.Uint16(packet[next : next+2])
+		recordClass := binary.BigEndian.Uint16(packet[next+2 : next+4])
+		length := int(binary.BigEndian.Uint16(packet[next+8 : next+10]))
+		dataOffset := next + 10
+		if recordClass != 1 || length < 0 || dataOffset+length > len(packet) {
+			return errors.New("DNS answer body invalid")
+		}
+		switch recordType {
+		case 1:
+			if length != net.IPv4len {
+				return errors.New("DNS A width invalid")
+			}
+			addresses[owner] = append(addresses[owner], net.IP(packet[dataOffset:dataOffset+length]).String())
+		case 28:
+			if length != net.IPv6len {
+				return errors.New("DNS AAAA width invalid")
+			}
+			addresses[owner] = append(addresses[owner], net.IP(packet[dataOffset:dataOffset+length]).String())
+		case 5:
+			target, targetEnd, targetErr := decodeDNSName(packet, dataOffset)
+			if targetErr != nil || targetEnd != dataOffset+length {
+				return errors.New("DNS CNAME body invalid")
+			}
+			if existing, exists := aliases[owner]; exists && existing != target {
+				return errors.New("DNS CNAME owner has conflicting targets")
+			}
+			aliases[owner] = target
+		}
+		offset = dataOffset + length
+	}
+	return nil
+}
+
+func decodeDNSName(packet []byte, offset int) (string, int, error) {
+	labels := make([]string, 0)
+	next := -1
+	visited := make(map[int]struct{})
+	for steps := 0; steps < 128; steps++ {
+		if offset < 0 || offset >= len(packet) {
+			return "", 0, errors.New("DNS name truncated")
+		}
+		if _, exists := visited[offset]; exists {
+			return "", 0, errors.New("DNS compression loop")
+		}
+		visited[offset] = struct{}{}
+		length := int(packet[offset])
+		switch {
+		case length&0xc0 == 0xc0:
+			if offset+1 >= len(packet) {
+				return "", 0, errors.New("DNS compression pointer truncated")
+			}
+			if next < 0 {
+				next = offset + 2
+			}
+			offset = ((length & 0x3f) << 8) | int(packet[offset+1])
+		case length == 0:
+			if next < 0 {
+				next = offset + 1
+			}
+			name := canonicalDNSName(strings.Join(labels, "."))
+			if name == "" {
+				return "", 0, errors.New("DNS canonical name invalid")
+			}
+			return name, next, nil
+		case length > 63 || length&0xc0 != 0 || offset+1+length > len(packet):
+			return "", 0, errors.New("DNS label invalid")
+		default:
+			labels = append(labels, string(packet[offset+1:offset+1+length]))
+			offset += 1 + length
+		}
+	}
+	return "", 0, errors.New("DNS name indirection limit")
+}
+
+func canonicalDNSName(value string) string {
+	value = strings.ToLower(strings.TrimSuffix(value, "."))
+	if len(value) == 0 || len(value) > 253 {
+		return ""
+	}
+	for _, label := range strings.Split(value, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return ""
+		}
+		for _, character := range []byte(label) {
+			if (character < 'a' || character > 'z') && (character < '0' || character > '9') && character != '-' {
+				return ""
+			}
+		}
+	}
+	return value
+}
+
+func canonicalGlobalIP(ip net.IP) (string, bool) {
+	if ip == nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
+		return "", false
+	}
+	if value := ip.To4(); value != nil {
+		return value.String(), true
+	}
+	value := ip.To16()
+	if value == nil {
+		return "", false
+	}
+	return value.String(), true
+}
+
+func sortedUniqueAddresses(values []string) []string {
+	unique := make(map[string]net.IP)
+	for _, value := range values {
+		ip := net.ParseIP(value)
+		if ip == nil {
+			continue
+		}
+		if ip4 := ip.To4(); ip4 != nil {
+			unique[ip4.String()] = append(net.IP(nil), ip4...)
+		} else if ip16 := ip.To16(); ip16 != nil {
+			unique[ip16.String()] = append(net.IP(nil), ip16...)
+		}
+	}
+	result := make([]string, 0, len(unique))
+	for value := range unique {
+		result = append(result, value)
+	}
+	sort.Slice(result, func(left, right int) bool {
+		leftIP, rightIP := unique[result[left]], unique[result[right]]
+		left4, right4 := leftIP.To4(), rightIP.To4()
+		if (left4 != nil) != (right4 != nil) {
+			return left4 != nil
+		}
+		if left4 != nil {
+			leftIP, rightIP = left4, right4
+		}
+		return bytes.Compare(leftIP, rightIP) < 0
+	})
+	return result
+}
+
+func dialTLSOnce(ctx context.Context, network, address string, roots *x509.CertPool, identity *connectionIdentity) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	dialer := &net.Dialer{Timeout: 30 * time.Second}
+	cnames, answers, err := resolveDNSOnce(ctx, host, dialer.DialContext)
+	if err != nil {
+		return nil, err
+	}
+	selected := answers[0]
+	raw, err := (&net.Dialer{Timeout: 30 * time.Second}).DialContext(ctx, network, net.JoinHostPort(selected, port))
+	if err != nil {
+		return nil, err
+	}
+	minimum, maximum := tlsVersionBounds(host)
+	tlsConn := tls.Client(raw, &tls.Config{MinVersion: minimum, MaxVersion: maximum, RootCAs: roots, ServerName: host})
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	peerHost, _, err := net.SplitHostPort(tlsConn.RemoteAddr().String())
+	if err != nil || peerHost != selected {
+		_ = tlsConn.Close()
+		return nil, errors.New("selected and peer address differ")
+	}
+	state := tlsConn.ConnectionState()
+	if !validTLSState(host, state) || len(state.PeerCertificates) == 0 {
+		_ = tlsConn.Close()
+		return nil, errors.New("TLS peer identity or cipher policy invalid")
+	}
+	spki := sha256.Sum256(state.PeerCertificates[0].RawSubjectPublicKeyInfo)
+	identity.dnsName, identity.selected, identity.peer = host, selected, peerHost
+	identity.tlsVersion, identity.spki = tlsVersionName(state.Version), hex.EncodeToString(spki[:])
+	identity.cnames, identity.answers = cnames, answers
+	return tlsConn, nil
+}
+
+func tlsVersionBounds(host string) (uint16, uint16) {
+	if host == "cdn.kernel.org" {
+		return tls.VersionTLS12, tls.VersionTLS13
+	}
+	return tls.VersionTLS13, tls.VersionTLS13
+}
+
+func validTLSState(host string, state tls.ConnectionState) bool {
+	if state.Version == tls.VersionTLS13 {
+		return true
+	}
+	if host != "cdn.kernel.org" || state.Version != tls.VersionTLS12 {
+		return false
+	}
+	switch state.CipherSuite {
+	case tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+		tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+		tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+		tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+		tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256:
+		return true
+	default:
+		return false
+	}
+}
+
+func tlsVersionName(version uint16) string {
+	if version == tls.VersionTLS12 {
+		return "TLS1_2"
+	}
+	if version == tls.VersionTLS13 {
+		return "TLS1_3"
+	}
+	return "UNKNOWN"
+}
+
+func observationRow(sourceID string, redirectOrdinal int, identity *connectionIdentity, status int, size uint64, digest string) map[string]any {
+	cnames := make([]any, len(identity.cnames))
+	for index, value := range identity.cnames {
+		cnames[index] = value
+	}
+	answers := make([]any, len(identity.answers))
+	for index, value := range identity.answers {
+		answers[index] = value
+	}
+	return map[string]any{
+		"ordinal": 0, "source_id": sourceID, "attempt": redirectOrdinal,
+		"dns_name": identity.dnsName, "cname_count": len(cnames), "cnames": cnames,
+		"answer_count": len(answers), "answers": answers, "selected_address": identity.selected,
+		"peer_address": identity.peer, "tls_version": identity.tlsVersion,
+		"tls_peer_spki_sha256": identity.spki, "http_status": status,
+		"redirect_ordinal": redirectOrdinal, "received_bytes": size, "received_sha256": digest,
+	}
+}
+
+func stageBytes(rootFD int, raw []byte, sourceID, objectIDValue, kind string) (stagedObject, error) {
+	return stageReader(rootFD, bytes.NewReader(raw), sourceID, objectIDValue, kind, uint64(len(raw)), digestBytes(raw))
+}
+
+func stageReader(rootFD int, reader io.Reader, sourceID, objectIDValue, kind string, expectedBytes uint64, expectedSHA string) (stagedObject, error) {
+	fd, err := syscall.Openat(rootFD, ".", oTmpfile|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		return stagedObject{}, err
+	}
+	file := os.NewFile(uintptr(fd), "capture-stage")
+	committed := false
+	defer func() {
+		if !committed {
+			_ = file.Close()
+		}
+	}()
+	hasher := sha256.New()
+	written, err := io.Copy(io.MultiWriter(file, hasher), io.LimitReader(reader, int64(expectedBytes)+1))
+	if err != nil {
+		return stagedObject{}, err
+	}
+	digest := hex.EncodeToString(hasher.Sum(nil))
+	if uint64(written) != expectedBytes {
+		return stagedObject{}, errors.New("source artifact size mismatch")
+	}
+	if digest != expectedSHA {
+		return stagedObject{}, errors.New("source artifact digest mismatch")
+	}
+	if err := file.Sync(); err != nil {
+		return stagedObject{}, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return stagedObject{}, err
+	}
+	rehash := sha256.New()
+	rechecked, err := io.Copy(rehash, io.LimitReader(file, int64(expectedBytes)+1))
+	if err != nil || uint64(rechecked) != expectedBytes || hex.EncodeToString(rehash.Sum(nil)) != expectedSHA {
+		return stagedObject{}, errors.New("staged source reread mismatch")
+	}
+	committed = true
+	return stagedObject{capturedObject: capturedObject{
+		sourceID: sourceID, objectID: objectIDValue, kind: kind,
+		relativePath: "sha256/" + digest[:2] + "/" + digest,
+		bytes:        expectedBytes, sha256: digest,
+	}, file: file}, nil
+}
+
+func stageReaderDigestBounded(rootFD int, reader io.Reader, sourceID, objectIDValue, kind, expectedSHA string) (stagedObject, error) {
+	fd, err := syscall.Openat(rootFD, ".", oTmpfile|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		return stagedObject{}, err
+	}
+	file := os.NewFile(uintptr(fd), "capture-derived-stage")
+	committed := false
+	defer func() {
+		if !committed {
+			_ = file.Close()
+		}
+	}()
+	hasher := sha256.New()
+	written, err := io.Copy(io.MultiWriter(file, hasher), io.LimitReader(reader, int64(aggregateByteLimit)+1))
+	if err != nil || written < 0 || uint64(written) > aggregateByteLimit {
+		return stagedObject{}, errors.New("derived source artifact size limit")
+	}
+	digest := hex.EncodeToString(hasher.Sum(nil))
+	if digest != expectedSHA {
+		return stagedObject{}, errors.New("derived source artifact digest mismatch")
+	}
+	if err := file.Sync(); err != nil {
+		return stagedObject{}, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return stagedObject{}, err
+	}
+	committed = true
+	return stagedObject{
+		capturedObject: capturedObject{
+			sourceID: sourceID, objectID: objectIDValue, kind: kind,
+			relativePath: "sha256/" + digest[:2] + "/" + digest,
+			bytes:        uint64(written), sha256: digest,
+		},
+		file: file,
+	}, nil
+}
+
+func closeStages(stages []stagedObject) {
+	for _, stage := range stages {
+		if stage.file != nil {
+			_ = stage.file.Close()
+		}
+	}
+}
+
+func digestBytes(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func mustUint(value map[string]any, key string) uint64 {
+	result, _ := uintValue(value, key, 0, 9007199254740991)
+	return result
+}
+
+func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest map[string]int) error {
+	var dataObject map[string]any
+	signatureObjects := make([]map[string]any, 0)
+	var pinnedKeyring bytes.Buffer
+	pinnedKeyCount := 0
+	for _, object := range source.authenticationObjects {
+		kind := stringValue(object, "kind")
+		if strings.Contains(kind, "SIGNATURE") {
+			signatureObjects = append(signatureObjects, object)
+		}
+		if strings.Contains(kind, "KEY") && !strings.Contains(kind, "SIGSTORE") {
+			pinnedKeyCount++
+			stage, ok := stageByDigest(staged, byDigest, stringValue(object, "sha256"))
+			if !ok {
+				return errors.New("pinned OpenPGP key object absent")
+			}
+			raw, err := readStage(stage.file, trustByteLimit)
+			if err != nil {
+				return err
+			}
+			_, _ = pinnedKeyring.Write(raw)
+		}
+		if strings.Contains(source.authenticationMode, "SIGNED_CHANNEL_MANIFEST") && strings.Contains(kind, "MANIFEST") {
+			dataObject = object
+		}
+	}
+	if dataObject == nil {
+		for _, object := range source.authenticationObjects {
+			if stringValue(object, "sha256") == source.expectedSHA256 {
+				dataObject = object
+				break
+			}
+		}
+	}
+	if len(signatureObjects) == 0 || dataObject == nil || pinnedKeyCount != 1 || pinnedKeyring.Len() == 0 {
+		return errors.New("detached signature or signed object absent")
+	}
+	dataStage, dataOK := stageByDigest(staged, byDigest, stringValue(dataObject, "sha256"))
+	if !dataOK {
+		return errors.New("detached signature bytes absent")
+	}
+	signers := make(map[string]struct{}, len(signatureObjects))
+	for _, signatureObject := range signatureObjects {
+		signatureStage, signatureOK := stageByDigest(staged, byDigest, stringValue(signatureObject, "sha256"))
+		fingerprint := stringValue(signatureObject, "signer_fingerprint")
+		if !signatureOK || fingerprint == "" {
+			return errors.New("detached signature bytes absent")
+		}
+		if err := verifyDetachedOpenPGPSource(source, signatureObject, dataStage.file, signatureStage.file, pinnedKeyring.Bytes(), fingerprint); err != nil {
+			return err
+		}
+		signers[fingerprint] = struct{}{}
+	}
+	if strings.Contains(source.authenticationMode, "THRESHOLD_2") && len(signers) < 2 {
+		return errors.New("OpenPGP threshold requires two distinct signers")
+	}
+	if strings.Contains(source.authenticationMode, "SIGNED_CHANNEL_MANIFEST") {
+		manifest, err := readStage(dataStage.file, 2<<20)
+		if err != nil || !bytes.Contains(manifest, []byte(source.expectedSHA256)) || !bytes.Contains(manifest, []byte(source.value["filename"].(string))) {
+			return errors.New("signed channel manifest omits source identity")
+		}
+		for _, object := range source.authenticationObjects {
+			if strings.Contains(stringValue(object, "kind"), "SIDECAR") {
+				stage, ok := stageByDigest(staged, byDigest, stringValue(object, "sha256"))
+				if !ok {
+					return errors.New("source digest sidecar absent")
+				}
+				sidecar, err := readStage(stage.file, 4096)
+				if err != nil || !bytes.Contains(sidecar, []byte(source.expectedSHA256)) || !bytes.Contains(sidecar, []byte(source.value["filename"].(string))) {
+					return errors.New("source digest sidecar mismatch")
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func verifyDetachedOpenPGPSource(source sourceModel, signatureObject map[string]any, data, signature *os.File, keyring []byte, requiredFingerprint string) error {
+	signatureRaw, err := readStage(signature, 1<<20)
+	if err != nil {
+		return err
+	}
+	readerFactory := func() (io.Reader, error) {
+		if _, err := data.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		return data, nil
+	}
+	expectedSignedBytes := int64(source.expectedBytes)
+	if source.authenticationMode == "OPENPGP_DETACHED_XZ_TAR_KERNEL_V1" {
+		if source.sourceID != "SL-LINUX-6_18_38" || source.expectedBytes != 154507736 ||
+			source.expectedSHA256 != "ac26e508abd56e9f8b89872b6e10c49fc823bcc70d8068a5d8504c1a7c4ff045" ||
+			stringValue(signatureObject, "sha256") != "8a6f5151734c4a4838890c1bb806f66e920343fec0290e54f1ecb781ca04a007" ||
+			requiredFingerprint != "647F28654894E3BD457199BE38DBBDC86092693E" {
+			return errors.New("Linux XZ signature tuple mismatch")
+		}
+		expectedSignedBytes = 1609891840
+		readerFactory = func() (io.Reader, error) {
+			if _, err := data.Seek(0, io.SeekStart); err != nil {
+				return nil, err
+			}
+			reader, err := xz.NewReader(data, 1<<30)
+			if err != nil {
+				return nil, errors.New("Linux source is not the frozen XZ stream")
+			}
+			return reader, nil
+		}
+	}
+	return verifyDetachedOpenPGPReader(readerFactory, expectedSignedBytes, signatureRaw, keyring, requiredFingerprint, func(parsed pgpSignature) openPGPAuthorityPolicy {
+		return openPGPAuthorityPolicy{validateAuthority: true, allowPrimaryKeyExpiry: allowQEMUPostExpiry(source, signatureObject, parsed.creationTime)}
+	})
+}
+
+func allowQEMUPostExpiry(source sourceModel, signatureObject map[string]any, creationTime time.Time) bool {
+	return source.sourceID == "SL-QEMU-11_0_2" &&
+		source.expectedSHA256 == "3745f6ea88e2e87fe0dc838b2b1d4e0a770bf48e01a1d5a186842a1fff76ccf5" &&
+		source.authenticationMode == "OPENPGP_DETACHED_EXACT_POST_EXPIRY_V1" &&
+		stringValue(signatureObject, "sha256") == "90930d077385f63676da944f9e849767eca75a25657425d7bdae968af7aaf811" &&
+		stringValue(signatureObject, "signer_fingerprint") == "CEACC9E15534EBABB82D3FA03353C9CEF108B584" &&
+		creationTime.Equal(time.Unix(1782519246, 0).UTC())
+}
+
+func stageByDigest(staged []stagedObject, byDigest map[string]int, digest string) (stagedObject, bool) {
+	index, ok := byDigest[digest]
+	if !ok || index < 0 || index >= len(staged) {
+		return stagedObject{}, false
+	}
+	return staged[index], true
+}
+
+func readStage(file *os.File, limit int64) ([]byte, error) {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || int64(len(raw)) > limit {
+		return nil, errors.New("staged object byte limit")
+	}
+	return raw, nil
+}
+
+type pgpPacket struct {
+	tag  int
+	body []byte
+}
+
+type pgpPublicKey struct {
+	fingerprint string
+	keyID       string
+	algorithm   byte
+	rsa         *rsa.PublicKey
+	dsa         *dsa.PublicKey
+	ed25519     ed25519.PublicKey
+}
+
+type pgpSignature struct {
+	typeID, publicAlgorithm, hashAlgorithm byte
+	hashedPrefix                           []byte
+	left                                   []byte
+	issuerFingerprint, issuerKeyID         string
+	creationTime                           time.Time
+	signatureLifetime                      *uint32
+	rsa                                    []byte
+	dsaR, dsaS                             *big.Int
+	edR, edS                               []byte
+}
+
+type pgpAuthoritySubkey struct {
+	key         *openpgppacket.PublicKey
+	bindings    []*openpgppacket.Signature
+	revocations []*openpgppacket.Signature
+}
+
+type pgpAuthorityEntity struct {
+	primary     *openpgppacket.PublicKey
+	certs       []*openpgppacket.Signature
+	revocations []*openpgppacket.Signature
+	subkeys     []*pgpAuthoritySubkey
+}
+
+type openPGPAuthorityPolicy struct {
+	validateAuthority     bool
+	allowPrimaryKeyExpiry bool
+}
+
+func validateOpenPGPAuthority(keyring []byte, requiredFingerprint string, detached pgpSignature) error {
+	return validateOpenPGPAuthorityWithPolicy(keyring, requiredFingerprint, detached, openPGPAuthorityPolicy{validateAuthority: true})
+}
+
+func validateOpenPGPAuthorityWithPolicy(keyring []byte, requiredFingerprint string, detached pgpSignature, policy openPGPAuthorityPolicy) error {
+	if detached.creationTime.IsZero() {
+		return errors.New("OpenPGP signature creation time absent")
+	}
+	if detached.signatureLifetime != nil && *detached.signatureLifetime == 0 {
+		return errors.New("OpenPGP signature lifetime invalid")
+	}
+	requiredFingerprint = strings.ToUpper(strings.ReplaceAll(requiredFingerprint, " ", ""))
+	if !isHexWidth(strings.ToLower(requiredFingerprint), 40) {
+		return errors.New("OpenPGP required fingerprint invalid")
+	}
+	entities, err := parseOpenPGPAuthorities(dearmorPGP(keyring))
+	if err != nil {
+		return err
+	}
+	for _, entity := range entities {
+		primaryFingerprint := strings.ToUpper(hex.EncodeToString(entity.primary.Fingerprint[:]))
+		if primaryFingerprint == requiredFingerprint && openPGPKeyMatchesDetached(entity.primary, detached) {
+			if err := validateOpenPGPKeyAt(entity.primary, entity.certs, entity.revocations, detached.creationTime, policy.allowPrimaryKeyExpiry); err != nil {
+				return err
+			}
+			return nil
+		}
+		for _, subkey := range entity.subkeys {
+			fingerprint := strings.ToUpper(hex.EncodeToString(subkey.key.Fingerprint[:]))
+			if fingerprint != requiredFingerprint || !openPGPKeyMatchesDetached(subkey.key, detached) {
+				continue
+			}
+			if err := validateOpenPGPKeyAt(entity.primary, entity.certs, entity.revocations, detached.creationTime, false); err != nil {
+				return err
+			}
+			binding := latestOpenPGPSignature(subkey.bindings, detached.creationTime)
+			if binding == nil || binding.CreationTime.Before(subkey.key.CreationTime) || subkey.key.KeyExpired(binding, detached.creationTime) {
+				return errors.New("OpenPGP subkey binding invalid at signing time")
+			}
+			if binding.FlagsValid && !binding.FlagSign {
+				return errors.New("OpenPGP subkey is not signing-capable")
+			}
+			if openPGPRevokedAt(subkey.revocations, detached.creationTime) {
+				return errors.New("OpenPGP subkey revoked at signing time")
+			}
+			return nil
+		}
+	}
+	return errors.New("OpenPGP signer fingerprint mismatch")
+}
+
+func parseOpenPGPAuthorities(raw []byte) ([]*pgpAuthorityEntity, error) {
+	reader := openpgppacket.NewReader(bytes.NewReader(raw))
+	entities := make([]*pgpAuthorityEntity, 0)
+	var current *pgpAuthorityEntity
+	var currentUser *openpgppacket.UserId
+	var currentSubkey *pgpAuthoritySubkey
+	for {
+		value, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("OpenPGP authority packet invalid: %w", err)
+		}
+		switch packet := value.(type) {
+		case *openpgppacket.PublicKey:
+			currentUser = nil
+			if !packet.IsSubkey {
+				current = &pgpAuthorityEntity{primary: packet}
+				entities = append(entities, current)
+				currentSubkey = nil
+				continue
+			}
+			if current == nil {
+				return nil, errors.New("OpenPGP subkey without primary key")
+			}
+			currentSubkey = &pgpAuthoritySubkey{key: packet}
+			current.subkeys = append(current.subkeys, currentSubkey)
+		case *openpgppacket.UserId:
+			if current == nil {
+				return nil, errors.New("OpenPGP user ID without primary key")
+			}
+			currentUser, currentSubkey = packet, nil
+		case *openpgppacket.Signature:
+			if current == nil {
+				return nil, errors.New("OpenPGP authority signature without key")
+			}
+			switch packet.SigType {
+			case openpgppacket.SigTypeGenericCert, openpgppacket.SigTypePersonaCert,
+				openpgppacket.SigTypeCasualCert, openpgppacket.SigTypePositiveCert:
+				if currentUser != nil && current.primary.VerifyUserIdSignature(currentUser.Id, current.primary, packet) == nil {
+					current.certs = append(current.certs, packet)
+				}
+			case openpgppacket.SigTypeKeyRevocation:
+				if current.primary.VerifyRevocationSignature(packet) != nil {
+					return nil, errors.New("OpenPGP key revocation signature invalid")
+				}
+				current.revocations = append(current.revocations, packet)
+			case openpgppacket.SigTypeSubkeyBinding:
+				if currentSubkey == nil || current.primary.VerifyKeySignature(currentSubkey.key, packet) != nil {
+					return nil, errors.New("OpenPGP subkey binding signature invalid")
+				}
+				currentSubkey.bindings = append(currentSubkey.bindings, packet)
+			case openpgppacket.SigTypeSubkeyRevocation:
+				if currentSubkey == nil || current.primary.VerifyKeySignature(currentSubkey.key, packet) != nil {
+					return nil, errors.New("OpenPGP subkey revocation signature invalid")
+				}
+				currentSubkey.revocations = append(currentSubkey.revocations, packet)
+			}
+		}
+	}
+	if len(entities) == 0 {
+		return nil, errors.New("OpenPGP authority key absent")
+	}
+	return entities, nil
+}
+
+func validateOpenPGPKeyAt(key *openpgppacket.PublicKey, certs, revocations []*openpgppacket.Signature, signingTime time.Time, allowExpiry bool) error {
+	if signingTime.Before(key.CreationTime) {
+		return errors.New("OpenPGP signature predates signing key")
+	}
+	cert := latestOpenPGPSignature(certs, signingTime)
+	if cert == nil || !allowExpiry && key.KeyExpired(cert, signingTime) {
+		return errors.New("OpenPGP primary key certification invalid at signing time")
+	}
+	if cert.FlagsValid && !cert.FlagSign {
+		return errors.New("OpenPGP primary key is not signing-capable")
+	}
+	if openPGPRevokedAt(revocations, signingTime) {
+		return errors.New("OpenPGP primary key revoked at signing time")
+	}
+	return nil
+}
+
+func latestOpenPGPSignature(signatures []*openpgppacket.Signature, at time.Time) *openpgppacket.Signature {
+	var latest *openpgppacket.Signature
+	for _, signature := range signatures {
+		if signature.CreationTime.After(at) || latest != nil && !signature.CreationTime.After(latest.CreationTime) {
+			continue
+		}
+		latest = signature
+	}
+	return latest
+}
+
+func openPGPRevokedAt(revocations []*openpgppacket.Signature, at time.Time) bool {
+	for _, revocation := range revocations {
+		if !revocation.CreationTime.After(at) {
+			return true
+		}
+	}
+	return false
+}
+
+func openPGPKeyMatchesDetached(key *openpgppacket.PublicKey, detached pgpSignature) bool {
+	if detached.issuerKeyID != "" && fmt.Sprintf("%016X", key.KeyId) != detached.issuerKeyID {
+		return false
+	}
+	if detached.issuerFingerprint != "" && strings.ToUpper(hex.EncodeToString(key.Fingerprint[:])) != detached.issuerFingerprint {
+		return false
+	}
+	return true
+}
+
+func verifyDetachedOpenPGP(data, signature *os.File, keyring []byte, requiredFingerprint string) error {
+	signatureRaw, err := readStage(signature, 1<<20)
+	if err != nil {
+		return err
+	}
+	stat, err := data.Stat()
+	if err != nil {
+		return err
+	}
+	return verifyDetachedOpenPGPReader(func() (io.Reader, error) {
+		if _, err := data.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		return data, nil
+	}, stat.Size(), signatureRaw, keyring, requiredFingerprint, func(pgpSignature) openPGPAuthorityPolicy {
+		return openPGPAuthorityPolicy{validateAuthority: true}
+	})
+}
+
+func verifyDetachedOpenPGPBytes(dataRaw, signatureRaw, keyring []byte, requiredFingerprint string) error {
+	return verifyDetachedOpenPGPBytesWithPolicy(dataRaw, signatureRaw, keyring, requiredFingerprint, true)
+}
+
+func verifyDetachedOpenPGPBytesWithPolicy(dataRaw, signatureRaw, keyring []byte, requiredFingerprint string, validateAuthority bool) error {
+	return verifyDetachedOpenPGPReader(func() (io.Reader, error) {
+		return bytes.NewReader(dataRaw), nil
+	}, int64(len(dataRaw)), signatureRaw, keyring, requiredFingerprint, func(pgpSignature) openPGPAuthorityPolicy {
+		return openPGPAuthorityPolicy{validateAuthority: validateAuthority}
+	})
+}
+
+func verifyDetachedOpenPGPReader(readerFactory func() (io.Reader, error), expectedBytes int64, signatureRaw, keyring []byte, requiredFingerprint string, policyForSignature func(pgpSignature) openPGPAuthorityPolicy) error {
+	signaturePackets, err := parsePGPPackets(dearmorPGP(signatureRaw))
+	if err != nil {
+		return err
+	}
+	var lastErr error
+	normalizedFingerprint := strings.ToUpper(strings.ReplaceAll(requiredFingerprint, " ", ""))
+	for _, packet := range signaturePackets {
+		if packet.tag != 2 {
+			continue
+		}
+		parsedSignature, parseErr := parsePGPSignature(packet.body)
+		if parseErr != nil {
+			lastErr = parseErr
+			continue
+		}
+		if parsedSignature.issuerFingerprint != "" && parsedSignature.issuerFingerprint != normalizedFingerprint {
+			continue
+		}
+		if parsedSignature.hashAlgorithm == 2 {
+			lastErr = errors.New("OpenPGP SHA-1 signature forbidden")
+			continue
+		}
+		policy := policyForSignature(parsedSignature)
+		if authorityErr := func() error {
+			if !policy.validateAuthority {
+				return nil
+			}
+			return validateOpenPGPAuthorityWithPolicy(keyring, requiredFingerprint, parsedSignature, policy)
+		}(); authorityErr != nil {
+			if parsedSignature.issuerFingerprint == normalizedFingerprint {
+				return authorityErr
+			}
+			lastErr = authorityErr
+			continue
+		}
+		reader, readerErr := readerFactory()
+		if readerErr != nil {
+			return readerErr
+		}
+		if verifyErr := verifyParsedOpenPGPReader(reader, expectedBytes, keyring, requiredFingerprint, parsedSignature); verifyErr != nil {
+			if parsedSignature.issuerFingerprint == normalizedFingerprint {
+				return verifyErr
+			}
+			lastErr = verifyErr
+			continue
+		}
+		return nil
+	}
+	if lastErr != nil {
+		return lastErr
+	}
+	return errors.New("OpenPGP signature packet absent")
+}
+
+func verifyParsedOpenPGP(dataRaw, keyring []byte, requiredFingerprint string, parsedSignature pgpSignature) error {
+	return verifyParsedOpenPGPReader(bytes.NewReader(dataRaw), int64(len(dataRaw)), keyring, requiredFingerprint, parsedSignature)
+}
+
+func verifyParsedOpenPGPReader(data io.Reader, expectedBytes int64, keyring []byte, requiredFingerprint string, parsedSignature pgpSignature) error {
+	keyPackets, err := parsePGPPackets(dearmorPGP(keyring))
+	if err != nil {
+		return err
+	}
+	keys := make([]pgpPublicKey, 0)
+	for _, packet := range keyPackets {
+		if packet.tag != 6 && packet.tag != 14 {
+			continue
+		}
+		key, keyErr := parsePGPPublicKey(packet.body)
+		if keyErr == nil {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return errors.New("OpenPGP public key absent")
+	}
+	requiredFingerprint = strings.ToUpper(strings.ReplaceAll(requiredFingerprint, " ", ""))
+	var selected *pgpPublicKey
+	for index := range keys {
+		key := &keys[index]
+		if requiredFingerprint != "" && key.fingerprint != requiredFingerprint {
+			continue
+		}
+		if parsedSignature.issuerFingerprint != "" && key.fingerprint != parsedSignature.issuerFingerprint {
+			continue
+		}
+		if parsedSignature.issuerKeyID != "" && key.keyID != parsedSignature.issuerKeyID {
+			continue
+		}
+		selected = key
+		break
+	}
+	if selected == nil {
+		return errors.New("OpenPGP signer fingerprint mismatch")
+	}
+	hashID, hasher, err := pgpHasher(parsedSignature.hashAlgorithm)
+	if err != nil {
+		return err
+	}
+	limited := &io.LimitedReader{R: data, N: expectedBytes + 1}
+	if parsedSignature.typeID == 0x01 {
+		if err := hashCanonicalText(hasher, limited); err != nil {
+			return err
+		}
+	} else if parsedSignature.typeID == 0x00 {
+		if _, err := io.Copy(hasher, limited); err != nil {
+			return err
+		}
+	} else {
+		return errors.New("OpenPGP signature type unsupported")
+	}
+	if consumed := expectedBytes + 1 - limited.N; consumed != expectedBytes {
+		return errors.New("OpenPGP signed payload size mismatch")
+	}
+	_, _ = hasher.Write(parsedSignature.hashedPrefix)
+	_, _ = hasher.Write([]byte{0x04, 0xff, byte(len(parsedSignature.hashedPrefix) >> 24), byte(len(parsedSignature.hashedPrefix) >> 16), byte(len(parsedSignature.hashedPrefix) >> 8), byte(len(parsedSignature.hashedPrefix))})
+	digest := hasher.Sum(nil)
+	if len(parsedSignature.left) != 2 || !bytes.Equal(digest[:2], parsedSignature.left) {
+		return errors.New("OpenPGP hash prefix mismatch")
+	}
+	switch parsedSignature.publicAlgorithm {
+	case 1, 2, 3:
+		if selected.rsa == nil {
+			return errors.New("OpenPGP RSA key mismatch")
+		}
+		signatureBytes := make([]byte, (selected.rsa.N.BitLen()+7)/8)
+		if len(parsedSignature.rsa) > len(signatureBytes) {
+			return errors.New("OpenPGP RSA signature width")
+		}
+		copy(signatureBytes[len(signatureBytes)-len(parsedSignature.rsa):], parsedSignature.rsa)
+		if err := rsa.VerifyPKCS1v15(selected.rsa, hashID, digest, signatureBytes); err != nil {
+			return errors.New("OpenPGP RSA signature invalid")
+		}
+	case 17:
+		if selected.dsa == nil || parsedSignature.dsaR == nil || parsedSignature.dsaS == nil || !dsa.Verify(selected.dsa, digest, parsedSignature.dsaR, parsedSignature.dsaS) {
+			return errors.New("OpenPGP DSA signature invalid")
+		}
+	case 22:
+		if len(selected.ed25519) != ed25519.PublicKeySize || len(parsedSignature.edR) != 32 || len(parsedSignature.edS) != 32 ||
+			!ed25519.Verify(selected.ed25519, digest, append(append([]byte(nil), parsedSignature.edR...), parsedSignature.edS...)) {
+			return errors.New("OpenPGP Ed25519 signature invalid")
+		}
+	default:
+		return errors.New("OpenPGP public-key algorithm unsupported")
+	}
+	return nil
+}
+
+func verifyDebianSignedIndex(source sourceModel, staged []stagedObject, byDigest map[string]int, keyring []byte) error {
+	var inRelease []byte
+	indexCount := 0
+	inReleaseCount := 0
+	signers := make([]string, 0, 2)
+	if len(source.authenticationObjects) != 3 {
+		return errors.New("Debian signed-index authentication closure cardinality")
+	}
+	for _, object := range source.authenticationObjects {
+		stage, ok := stageByDigest(staged, byDigest, stringValue(object, "sha256"))
+		if !ok || stage.bytes != mustUint(object, "bytes") {
+			return errors.New("Debian authentication object absent")
+		}
+		switch stringValue(object, "kind") {
+		case "SOURCE_INDEX":
+			indexCount++
+			if stage.bytes != source.expectedBytes || stage.sha256 != source.expectedSHA256 || stringValue(object, "signer_fingerprint") != "" {
+				return errors.New("Debian source-index authentication object mismatch")
+			}
+		case "INRELEASE":
+			inReleaseCount++
+			if stage.bytes != frozenInReleaseLen || stage.sha256 != frozenInReleaseSHA {
+				return errors.New("Debian InRelease identity mismatch")
+			}
+			if inRelease == nil {
+				var err error
+				inRelease, err = readStage(stage.file, 2<<20)
+				if err != nil {
+					return err
+				}
+			}
+			fingerprint := stringValue(object, "signer_fingerprint")
+			if fingerprint != "" {
+				signers = append(signers, fingerprint)
+			}
+		default:
+			return errors.New("Debian signed-index authentication object kind invalid")
+		}
+	}
+	if indexCount != 1 || inReleaseCount != 2 || len(inRelease) == 0 ||
+		len(keyring) != frozenDebianKeyLen || digestBytes(keyring) != frozenDebianKeySHA ||
+		len(signers) != 2 || signers[0] != debianSignerOne || signers[1] != debianSignerTwo {
+		return errors.New("Debian signed-index threshold closure invalid")
+	}
+	block, _ := clearsign.Decode(inRelease)
+	if block == nil || block.ArmoredSignature == nil {
+		return errors.New("Debian InRelease clearsign envelope invalid")
+	}
+	signatureRaw, err := io.ReadAll(io.LimitReader(block.ArmoredSignature.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	for _, fingerprint := range signers {
+		if err := verifyDetachedOpenPGPBytesWithPolicy(block.Bytes, signatureRaw, keyring, fingerprint, false); err != nil {
+			return err
+		}
+	}
+	const signedRoot = "/archive/debian/20260715T000000Z/dists/bookworm/"
+	logicalPath, ok := strings.CutPrefix(source.path, signedRoot)
+	if !ok || logicalPath == "" || strings.HasPrefix(logicalPath, "/") {
+		return errors.New("Debian source path outside signed snapshot root")
+	}
+	if !signedIndexContainsSHA256Tuple(block.Bytes, source.expectedSHA256, source.expectedBytes, logicalPath) {
+		return errors.New("Debian signed index omits source identity")
+	}
+	return nil
+}
+
+func signedIndexContainsSHA256Tuple(signed []byte, digest string, size uint64, path string) bool {
+	inSHA256 := false
+	matches := 0
+	for _, line := range strings.Split(string(signed), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if line == "SHA256:" {
+			inSHA256 = true
+			continue
+		}
+		if inSHA256 && line != "" && line[0] != ' ' {
+			inSHA256 = false
+		}
+		if !inSHA256 {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[0] == digest && fields[1] == strconv.FormatUint(size, 10) && fields[2] == path {
+			matches++
+		}
+	}
+	return matches == 1
+}
+
+func dearmorPGP(raw []byte) []byte {
+	text := string(raw)
+	begin := strings.Index(text, "-----BEGIN PGP ")
+	if begin < 0 {
+		return raw
+	}
+	lines := strings.Split(text[begin:], "\n")
+	inBody := false
+	var encoded strings.Builder
+	for _, line := range lines[1:] {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "-----END PGP ") {
+			break
+		}
+		if !inBody {
+			if line == "" {
+				inBody = true
+			}
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, "=") {
+			continue
+		}
+		encoded.WriteString(line)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(encoded.String())
+	if err != nil {
+		return nil
+	}
+	return decoded
+}
+
+func parsePGPPackets(raw []byte) ([]pgpPacket, error) {
+	packets := make([]pgpPacket, 0)
+	for offset := 0; offset < len(raw); {
+		header := raw[offset]
+		offset++
+		if header&0x80 == 0 {
+			return nil, errors.New("OpenPGP packet header invalid")
+		}
+		tag := 0
+		var body []byte
+		if header&0x40 != 0 {
+			tag = int(header & 0x3f)
+			var err error
+			body, offset, err = readPGPNewBody(raw, offset)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			tag = int((header >> 2) & 0x0f)
+			lengthType := header & 0x03
+			lengthBytes := 1 << lengthType
+			if lengthType == 3 {
+				body = append([]byte(nil), raw[offset:]...)
+				offset = len(raw)
+			} else {
+				if offset+lengthBytes > len(raw) {
+					return nil, errors.New("OpenPGP packet length truncated")
+				}
+				length := 0
+				for _, value := range raw[offset : offset+lengthBytes] {
+					length = length<<8 | int(value)
+				}
+				offset += lengthBytes
+				if length < 0 || offset+length > len(raw) {
+					return nil, errors.New("OpenPGP packet body truncated")
+				}
+				body = append([]byte(nil), raw[offset:offset+length]...)
+				offset += length
+			}
+		}
+		packets = append(packets, pgpPacket{tag: tag, body: body})
+	}
+	return packets, nil
+}
+
+func readPGPNewBody(raw []byte, offset int) ([]byte, int, error) {
+	result := make([]byte, 0)
+	for {
+		if offset >= len(raw) {
+			return nil, offset, errors.New("OpenPGP new length absent")
+		}
+		first := raw[offset]
+		offset++
+		length, partial := 0, false
+		switch {
+		case first < 192:
+			length = int(first)
+		case first <= 223:
+			if offset >= len(raw) {
+				return nil, offset, errors.New("OpenPGP two-octet length truncated")
+			}
+			length = (int(first)-192)<<8 + int(raw[offset]) + 192
+			offset++
+		case first == 255:
+			if offset+4 > len(raw) {
+				return nil, offset, errors.New("OpenPGP five-octet length truncated")
+			}
+			length = int(binary.BigEndian.Uint32(raw[offset : offset+4]))
+			offset += 4
+		default:
+			length = 1 << (first & 0x1f)
+			partial = true
+		}
+		if length < 0 || offset+length > len(raw) {
+			return nil, offset, errors.New("OpenPGP partial body truncated")
+		}
+		result = append(result, raw[offset:offset+length]...)
+		offset += length
+		if !partial {
+			return result, offset, nil
+		}
+	}
+}
+
+func parsePGPPublicKey(body []byte) (pgpPublicKey, error) {
+	if len(body) < 6 || body[0] != 4 || len(body) > 65535 {
+		return pgpPublicKey{}, errors.New("OpenPGP v4 public key required")
+	}
+	fingerprintPreimage := append([]byte{0x99, byte(len(body) >> 8), byte(len(body))}, body...)
+	fingerprintBytes := sha1.Sum(fingerprintPreimage)
+	fingerprint := strings.ToUpper(hex.EncodeToString(fingerprintBytes[:]))
+	key := pgpPublicKey{fingerprint: fingerprint, keyID: fingerprint[len(fingerprint)-16:], algorithm: body[5]}
+	offset := 6
+	switch body[5] {
+	case 1, 2, 3:
+		n, next, err := readMPI(body, offset)
+		if err != nil {
+			return pgpPublicKey{}, err
+		}
+		e, _, err := readMPI(body, next)
+		if err != nil || !e.IsInt64() || e.Int64() < 3 {
+			return pgpPublicKey{}, errors.New("OpenPGP RSA exponent invalid")
+		}
+		key.rsa = &rsa.PublicKey{N: n, E: int(e.Int64())}
+	case 17:
+		p, next, err := readMPI(body, offset)
+		if err != nil {
+			return pgpPublicKey{}, err
+		}
+		q, next, err := readMPI(body, next)
+		if err != nil {
+			return pgpPublicKey{}, err
+		}
+		g, next, err := readMPI(body, next)
+		if err != nil {
+			return pgpPublicKey{}, err
+		}
+		y, _, err := readMPI(body, next)
+		if err != nil {
+			return pgpPublicKey{}, err
+		}
+		key.dsa = &dsa.PublicKey{Parameters: dsa.Parameters{P: p, Q: q, G: g}, Y: y}
+	case 22:
+		if offset >= len(body) {
+			return pgpPublicKey{}, errors.New("OpenPGP Ed25519 OID absent")
+		}
+		oidLength := int(body[offset])
+		offset++
+		if oidLength != 9 || offset+oidLength > len(body) || hex.EncodeToString(body[offset:offset+oidLength]) != "2b06010401da470f01" {
+			return pgpPublicKey{}, errors.New("OpenPGP Ed25519 curve invalid")
+		}
+		offset += oidLength
+		point, end, err := readMPI(body, offset)
+		if err != nil || end != len(body) {
+			return pgpPublicKey{}, errors.New("OpenPGP Ed25519 point invalid")
+		}
+		pointBytes := point.Bytes()
+		if len(pointBytes) != 33 || pointBytes[0] != 0x40 {
+			return pgpPublicKey{}, errors.New("OpenPGP Ed25519 point encoding invalid")
+		}
+		key.ed25519 = append(ed25519.PublicKey(nil), pointBytes[1:]...)
+	default:
+		return pgpPublicKey{}, errors.New("OpenPGP key algorithm unsupported")
+	}
+	return key, nil
+}
+
+func parsePGPSignature(body []byte) (pgpSignature, error) {
+	if len(body) < 10 || body[0] != 4 {
+		return pgpSignature{}, errors.New("OpenPGP v4 signature required")
+	}
+	hashedLength := int(binary.BigEndian.Uint16(body[4:6]))
+	if 6+hashedLength+2 > len(body) {
+		return pgpSignature{}, errors.New("OpenPGP hashed subpackets truncated")
+	}
+	result := pgpSignature{typeID: body[1], publicAlgorithm: body[2], hashAlgorithm: body[3], hashedPrefix: append([]byte(nil), body[:6+hashedLength]...)}
+	if err := parsePGPSubpackets(body[6:6+hashedLength], true, &result); err != nil {
+		return pgpSignature{}, err
+	}
+	offset := 6 + hashedLength
+	unhashedLength := int(binary.BigEndian.Uint16(body[offset : offset+2]))
+	offset += 2
+	if offset+unhashedLength+2 > len(body) {
+		return pgpSignature{}, errors.New("OpenPGP unhashed subpackets truncated")
+	}
+	if err := parsePGPSubpackets(body[offset:offset+unhashedLength], false, &result); err != nil {
+		return pgpSignature{}, err
+	}
+	offset += unhashedLength
+	result.left = append([]byte(nil), body[offset:offset+2]...)
+	offset += 2
+	switch result.publicAlgorithm {
+	case 1, 2, 3:
+		value, next, err := readMPI(body, offset)
+		if err != nil {
+			return pgpSignature{}, err
+		}
+		if next != len(body) {
+			return pgpSignature{}, errors.New("OpenPGP RSA signature trailing bytes")
+		}
+		result.rsa = value.Bytes()
+	case 17:
+		r, next, err := readMPI(body, offset)
+		if err != nil {
+			return pgpSignature{}, err
+		}
+		s, end, err := readMPI(body, next)
+		if err != nil {
+			return pgpSignature{}, err
+		}
+		if end != len(body) {
+			return pgpSignature{}, errors.New("OpenPGP DSA signature trailing bytes")
+		}
+		result.dsaR, result.dsaS = r, s
+	case 22:
+		r, next, err := readMPI(body, offset)
+		if err != nil {
+			return pgpSignature{}, err
+		}
+		s, end, err := readMPI(body, next)
+		if err != nil || end != len(body) {
+			return pgpSignature{}, errors.New("OpenPGP Ed25519 signature invalid")
+		}
+		if r.BitLen() > 256 || s.BitLen() > 256 {
+			return pgpSignature{}, errors.New("OpenPGP Ed25519 signature scalar oversized")
+		}
+		result.edR, result.edS = r.FillBytes(make([]byte, 32)), s.FillBytes(make([]byte, 32))
+	default:
+		return pgpSignature{}, errors.New("OpenPGP signature algorithm unsupported")
+	}
+	if result.creationTime.IsZero() {
+		return pgpSignature{}, errors.New("OpenPGP signature creation time absent")
+	}
+	return result, nil
+}
+
+func parsePGPSubpackets(raw []byte, hashed bool, signature *pgpSignature) error {
+	for offset := 0; offset < len(raw); {
+		length, headerBytes := pgpSubpacketLength(raw[offset:])
+		if length < 1 || headerBytes < 1 || offset+headerBytes+length > len(raw) {
+			return errors.New("OpenPGP signature subpacket truncated")
+		}
+		packet := raw[offset+headerBytes : offset+headerBytes+length]
+		typeID := packet[0] & 0x7f
+		critical := packet[0]&0x80 != 0
+		body := packet[1:]
+		switch typeID {
+		case 2:
+			if !hashed || len(body) != 4 || !signature.creationTime.IsZero() {
+				return errors.New("OpenPGP signature creation-time subpacket invalid")
+			}
+			signature.creationTime = time.Unix(int64(binary.BigEndian.Uint32(body)), 0).UTC()
+		case 3:
+			if !hashed || len(body) != 4 || signature.signatureLifetime != nil {
+				return errors.New("OpenPGP signature lifetime subpacket invalid")
+			}
+			lifetime := binary.BigEndian.Uint32(body)
+			signature.signatureLifetime = &lifetime
+		case 16:
+			if len(body) != 8 {
+				return errors.New("OpenPGP issuer key ID subpacket invalid")
+			}
+			signature.issuerKeyID = strings.ToUpper(hex.EncodeToString(body))
+		case 33:
+			if len(body) != 21 || body[0] != 4 {
+				return errors.New("OpenPGP issuer fingerprint subpacket invalid")
+			}
+			signature.issuerFingerprint = strings.ToUpper(hex.EncodeToString(body[1:]))
+		default:
+			if critical && !knownOpenPGPSignatureSubpacket(typeID) {
+				return fmt.Errorf("OpenPGP unknown critical signature subpacket: %d", typeID)
+			}
+		}
+		offset += headerBytes + length
+	}
+	return nil
+}
+
+func knownOpenPGPSignatureSubpacket(typeID byte) bool {
+	switch typeID {
+	case 4, 5, 6, 7, 9, 11, 12, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 35, 37, 38:
+		return true
+	default:
+		return false
+	}
+}
+
+func pgpSubpacketLength(raw []byte) (int, int) {
+	if len(raw) == 0 {
+		return 0, 0
+	}
+	if raw[0] < 192 {
+		return int(raw[0]), 1
+	}
+	if raw[0] <= 223 && len(raw) >= 2 {
+		return (int(raw[0])-192)<<8 + int(raw[1]) + 192, 2
+	}
+	if raw[0] == 255 && len(raw) >= 5 {
+		return int(binary.BigEndian.Uint32(raw[1:5])), 5
+	}
+	return 0, 0
+}
+
+func readMPI(raw []byte, offset int) (*big.Int, int, error) {
+	if offset+2 > len(raw) {
+		return nil, offset, errors.New("OpenPGP MPI length truncated")
+	}
+	bits := int(binary.BigEndian.Uint16(raw[offset : offset+2]))
+	bytesCount := (bits + 7) / 8
+	offset += 2
+	if bits == 0 || offset+bytesCount > len(raw) {
+		return nil, offset, errors.New("OpenPGP MPI body truncated")
+	}
+	value := new(big.Int).SetBytes(raw[offset : offset+bytesCount])
+	if value.Sign() == 0 || value.BitLen() > bits || (value.BitLen()+7)/8 != bytesCount {
+		return nil, offset, errors.New("OpenPGP MPI noncanonical")
+	}
+	return value, offset + bytesCount, nil
+}
+
+func pgpHasher(algorithm byte) (crypto.Hash, hash.Hash, error) {
+	var hashID crypto.Hash
+	switch algorithm {
+	case 2:
+		hashID = crypto.SHA1
+	case 8:
+		hashID = crypto.SHA256
+	case 9:
+		hashID = crypto.SHA384
+	case 10:
+		hashID = crypto.SHA512
+	case 11:
+		hashID = crypto.SHA224
+	default:
+		return 0, nil, errors.New("OpenPGP hash algorithm unsupported")
+	}
+	if !hashID.Available() {
+		return 0, nil, errors.New("OpenPGP hash implementation unavailable")
+	}
+	return hashID, hashID.New(), nil
+}
+
+func hashCanonicalText(hasher hash.Hash, reader io.Reader) error {
+	buffered := bufio.NewReader(reader)
+	for {
+		value, err := buffered.ReadByte()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if value == '\r' {
+			next, peekErr := buffered.Peek(1)
+			if peekErr == nil && next[0] == '\n' {
+				_, _ = buffered.ReadByte()
+			}
+			_, _ = hasher.Write([]byte{'\r', '\n'})
+			continue
+		}
+		if value == '\n' {
+			_, _ = hasher.Write([]byte{'\r', '\n'})
+			continue
+		}
+		_, _ = hasher.Write([]byte{value})
+	}
+}
+
+func requireDirectoryFD(fd int) error {
+	var stat syscall.Stat_t
+	if err := syscall.Fstat(fd, &stat); err != nil || stat.Mode&syscall.S_IFMT != syscall.S_IFDIR {
+		return errors.New("CAS_ROOT_IDENTITY_INVALID")
+	}
+	duplicate, err := syscall.Dup(fd)
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(duplicate), "cas-root")
+	if file == nil {
+		_ = syscall.Close(duplicate)
+		return errors.New("CAS_ROOT_IDENTITY_INVALID")
+	}
+	defer file.Close()
+	names, err := file.Readdirnames(1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if len(names) != 0 {
+		return errors.New("CAS_ROOT_NOT_EMPTY")
+	}
+	return nil
+}
+
+func requireSealedInputFD(fd int) error {
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFL, 0)
+	if errno != 0 || int(flags)&syscall.O_ACCMODE != syscall.O_RDONLY {
+		return errors.New("SEALED_INPUT_ACCESS_INVALID")
+	}
+	seals, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), fGetSeals, 0)
+	required := uintptr(fSealSeal | fSealShrink | fSealGrow | fSealWrite)
+	if errno != 0 || seals&required != required {
+		return errors.New("SEALED_INPUT_REQUIRED")
+	}
+	return nil
+}
+
+func requireEmptyOutputFD(fd int) error {
+	var stat syscall.Stat_t
+	if err := syscall.Fstat(fd, &stat); err != nil || stat.Mode&syscall.S_IFMT != syscall.S_IFREG || stat.Size != 0 {
+		return errors.New("OUTPUT_DESCRIPTOR_NOT_NEW")
+	}
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFL, 0)
+	if errno != 0 || int(flags)&syscall.O_ACCMODE != syscall.O_WRONLY {
+		return errors.New("OUTPUT_DESCRIPTOR_ACCESS_INVALID")
+	}
+	return nil
+}
+
+func installCASObjects(rootFD int, stages []stagedObject) ([]string, error) {
+	if err := mkdirAt(rootFD, "sha256"); err != nil {
+		return nil, err
+	}
+	shaFD, err := syscall.Openat(rootFD, "sha256", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer syscall.Close(shaFD)
+	installed := make([]string, 0, len(stages))
+	for _, stage := range stages {
+		prefix := stage.sha256[:2]
+		if err := mkdirAt(shaFD, prefix); err != nil {
+			rollbackCASObjects(rootFD, installed)
+			return nil, err
+		}
+		prefixFD, err := syscall.Openat(shaFD, prefix, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		if err != nil {
+			rollbackCASObjects(rootFD, installed)
+			return nil, err
+		}
+		if err := linkAnonymous(int(stage.file.Fd()), prefixFD, stage.sha256); err != nil {
+			syscall.Close(prefixFD)
+			rollbackCASObjects(rootFD, installed)
+			return nil, err
+		}
+		if err := syscall.Fsync(prefixFD); err != nil {
+			_ = syscall.Unlinkat(prefixFD, stage.sha256)
+			syscall.Close(prefixFD)
+			rollbackCASObjects(rootFD, installed)
+			return nil, err
+		}
+		syscall.Close(prefixFD)
+		installed = append(installed, stage.relativePath)
+	}
+	if err := syscall.Fsync(shaFD); err != nil {
+		rollbackCASObjects(rootFD, installed)
+		return nil, err
+	}
+	if err := syscall.Fsync(rootFD); err != nil {
+		rollbackCASObjects(rootFD, installed)
+		return nil, err
+	}
+	return installed, nil
+}
+
+func mkdirAt(parentFD int, name string) error {
+	err := syscall.Mkdirat(parentFD, name, 0o755)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, syscall.EEXIST) {
+		return err
+	}
+	fd, openErr := syscall.Openat(parentFD, name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if openErr != nil {
+		return openErr
+	}
+	return syscall.Close(fd)
+}
+
+func linkAnonymous(sourceFD, destinationFD int, name string) error {
+	empty, err := syscall.BytePtrFromString("")
+	if err != nil {
+		return err
+	}
+	target, err := syscall.BytePtrFromString(name)
+	if err != nil {
+		return err
+	}
+	_, _, errno := syscall.Syscall6(
+		syscall.SYS_LINKAT, uintptr(sourceFD), uintptr(unsafe.Pointer(empty)),
+		uintptr(destinationFD), uintptr(unsafe.Pointer(target)), uintptr(atEmptyPath), 0,
+	)
+	if errno != 0 {
+		return errno
+	}
+	return nil
+}
+
+func publishBytesAt(rootFD int, name string, raw []byte) error {
+	stage, err := stageBytes(rootFD, raw, "", name, "SOURCE_CAS")
+	if err != nil {
+		return err
+	}
+	defer stage.file.Close()
+	if err := linkAnonymous(int(stage.file.Fd()), rootFD, name); err != nil {
+		return err
+	}
+	if err := syscall.Fsync(rootFD); err != nil {
+		_ = syscall.Unlinkat(rootFD, name)
+		return err
+	}
+	return nil
+}
+
+func rollbackCASObjects(rootFD int, installed []string) {
+	for index := len(installed) - 1; index >= 0; index-- {
+		parts := strings.Split(installed[index], "/")
+		if len(parts) == 1 {
+			_ = syscall.Unlinkat(rootFD, parts[0])
+			continue
+		}
+		if len(parts) != 3 || parts[0] != "sha256" {
+			continue
+		}
+		shaFD, err := syscall.Openat(rootFD, "sha256", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		if err != nil {
+			continue
+		}
+		prefixFD, err := syscall.Openat(shaFD, parts[1], syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		if err == nil {
+			_ = syscall.Unlinkat(prefixFD, parts[2])
+			_ = syscall.Fsync(prefixFD)
+			syscall.Close(prefixFD)
+		}
+		_ = unlinkDirectoryAt(shaFD, parts[1])
+		syscall.Close(shaFD)
+	}
+	cleanupEmptyCASDirectories(rootFD)
+	_ = unlinkDirectoryAt(rootFD, "sha256")
+	_ = syscall.Fsync(rootFD)
+}
+
+func cleanupEmptyCASDirectories(rootFD int) {
+	shaFD, err := syscall.Openat(rootFD, "sha256", syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return
+	}
+	defer syscall.Close(shaFD)
+	duplicate, err := syscall.Dup(shaFD)
+	if err != nil {
+		return
+	}
+	directory := os.NewFile(uintptr(duplicate), "cas-prefixes")
+	if directory == nil {
+		_ = syscall.Close(duplicate)
+		return
+	}
+	names, readErr := directory.Readdirnames(-1)
+	_ = directory.Close()
+	if readErr != nil {
+		return
+	}
+	for _, name := range names {
+		if len(name) == 2 && isHexWidth(name, 2) {
+			_ = unlinkDirectoryAt(shaFD, name)
+		}
+	}
+	_ = syscall.Fsync(shaFD)
+}
+
+func unlinkDirectoryAt(parentFD int, name string) error {
+	raw, err := syscall.BytePtrFromString(name)
+	if err != nil {
+		return err
+	}
+	const atRemovedir = 0x200
+	_, _, errno := syscall.Syscall(syscall.SYS_UNLINKAT, uintptr(parentFD), uintptr(unsafe.Pointer(raw)), atRemovedir)
+	if errno != 0 {
+		return errno
+	}
+	return nil
+}
+
+func writeOutputFD(fd int, raw []byte) error {
+	if err := requireEmptyOutputFD(fd); err != nil {
+		return err
+	}
+	duplicate, duplicateErr := syscall.Dup(fd)
+	if duplicateErr != nil {
+		return duplicateErr
+	}
+	file := os.NewFile(uintptr(duplicate), "output")
+	if file == nil {
+		_ = syscall.Close(duplicate)
+		return errors.New("output descriptor unavailable")
+	}
+	defer file.Close()
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	if _, err := file.Write(raw); err != nil {
+		_ = syscall.Ftruncate(fd, 0)
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = syscall.Ftruncate(fd, 0)
+		return err
+	}
+	return nil
+}
+
+func emitFailure(o options, recipeRaw, caBundle, keyring []byte, cause error) error {
+	if requireEmptyOutputFD(o.receiptFD) != nil {
+		return cause
+	}
+	class := "RUST_SOURCE_IDENTITY_MISMATCH"
+	var classified classifiedError
+	if errors.As(cause, &classified) {
+		class = classified.class
+	}
+	allowed := map[string]bool{
+		"RUST_MANIFEST_SIGNATURE_INVALID": true, "RUST_SOURCE_IDENTITY_MISMATCH": true,
+		"SOURCE_ARTIFACT_DIGEST_MISMATCH": true, "SOURCE_ARTIFACT_SIZE_MISMATCH": true,
+		"SOURCE_SIGNATURE_INVALID": true, "SOURCE_ATTESTATION_INVALID": true,
+		"SOURCE_CAPTURE_PUBLICATION_FAILED": true,
+	}
+	if !allowed[class] {
+		class = "RUST_SOURCE_IDENTITY_MISMATCH"
+	}
+	diagnostic, _ := canonicalValue(map[string]any{"failure": class, "message": cause.Error()})
+	if len(diagnostic) > 65536 {
+		diagnostic, _ = canonicalValue(map[string]any{"failure": class, "message": "diagnostic truncated"})
+	}
+	inputRows := []any{}
+	for index, input := range [][]byte{recipeRaw, caBundle, keyring} {
+		if input == nil {
+			continue
+		}
+		inputRows = append(inputRows, map[string]any{"ordinal": index, "bytes": len(input), "sha256": digestBytes(input)})
+	}
+	inputSetID := orderedDigest("tetra.release.capture-input-set.v1.ordered-rows", inputRows)
+	producerSHA := selfSHA256()
+	attemptID := orderedDigest("tetra.release.capture-attempt.v1.ordered-rows", []any{o.site, inputSetID, producerSHA})
+	limits := defaultLimitProfile()
+	body := map[string]any{
+		"schema":      "https://tetra-lang.org/schemas/release/failure-receipt.v1.schema.json",
+		"decision_id": decisionID, "producer": "capture-native-bootstrap-sources",
+		"producer_sha256": producerSHA, "command_row_id": commandRowID, "attempt_id": attemptID,
+		"failure_class": class, "exit_status": 1, "input_set_id": inputSetID,
+		"diagnostic_bytes": len(diagnostic), "diagnostic_sha256": digestBytes(diagnostic),
+		"publication_state": "NO_PUBLICATION", "limits": limits, "nonclaims": captureNonclaims(),
+	}
+	body["receipt_id"] = objectID("tetra.release.failure-receipt.v1", body, "receipt_id")
+	raw, err := canonicalValue(body)
+	if err == nil {
+		err = writeOutputFD(o.receiptFD, raw)
+	}
+	if err != nil {
+		return fmt.Errorf("%w; failure receipt: %v", cause, err)
+	}
+	return cause
+}
+
+func defaultLimitProfile() map[string]any {
+	body := map[string]any{
+		"schema":       "https://tetra-lang.org/schemas/release/limit-profile.v1.schema.json",
+		"profile_kind": "NATIVE_SOURCE_CAPTURE_V1", "cpu_max": 1, "wall_seconds": 3600,
+		"rss_bytes": 1073741824, "fd_max": 1024, "pids_max": 64,
+		"output_bytes": aggregateByteLimit, "log_bytes": 65536,
+		"instruction_cap": 0, "jobs": 1, "swap_bytes": 0,
+	}
+	body["limits_id"] = objectID("tetra.release.limit-profile.v1", body, "limits_id")
+	return body
+}
+
+func selfSHA256() string {
+	file, err := os.Open("/proc/self/exe")
+	if err != nil {
+		return strings.Repeat("0", 64)
+	}
+	defer file.Close()
+	hasher := sha256.New()
+	if _, err := io.Copy(hasher, file); err != nil {
+		return strings.Repeat("0", 64)
+	}
+	return hex.EncodeToString(hasher.Sum(nil))
+}
+
+func canonicalJSON(raw []byte, limit int) ([]byte, error) {
+	return canonical.CanonicalizeBounded(raw, limit)
+}
+
+func objectID(domain string, value map[string]any, idKey string) string {
+	copyValue := make(map[string]any, len(value)-1)
+	for key, item := range value {
+		if key != idKey {
+			copyValue[key] = item
+		}
+	}
+	raw, err := json.Marshal(copyValue)
+	if err != nil {
+		return ""
+	}
+	canonicalRaw, err := canonicalJSON(raw, recipeByteLimit)
+	if err != nil {
+		return ""
+	}
+	hasher := sha256.New()
+	_, _ = io.WriteString(hasher, domain)
+	_, _ = hasher.Write([]byte{0})
+	var length [8]byte
+	binary.BigEndian.PutUint64(length[:], uint64(len(canonicalRaw)))
+	_, _ = hasher.Write(length[:])
+	_, _ = hasher.Write(canonicalRaw)
+	return hex.EncodeToString(hasher.Sum(nil))
+}
+
+func orderedDigest(domain string, rows any) string {
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		return ""
+	}
+	canonicalRaw, err := canonicalJSON(raw, recipeByteLimit)
+	if err != nil {
+		return ""
+	}
+	hasher := sha256.New()
+	_, _ = io.WriteString(hasher, domain)
+	_, _ = hasher.Write([]byte{0})
+	var length [8]byte
+	binary.BigEndian.PutUint64(length[:], uint64(len(canonicalRaw)))
+	_, _ = hasher.Write(length[:])
+	_, _ = hasher.Write(canonicalRaw)
+	return hex.EncodeToString(hasher.Sum(nil))
+}
+
+func buildSuccessArtifacts(recipe recipeModel, site string, captured []capturedObject, observations []map[string]any, rustSignature map[string]any) (successArtifacts, error) {
+	if site != "HOST_I" && site != "HOST_A" {
+		return successArtifacts{}, errors.New("CAPTURE_SITE_INVALID")
+	}
+	if len(captured) == 0 || len(captured) > 65535 || len(observations) > 16384 {
+		return successArtifacts{}, errors.New("SOURCE_CAPTURE_CARDINALITY_INVALID")
+	}
+	if objectID("tetra.release.authentication-object.v1", rustSignature, "row_id") != stringValue(rustSignature, "row_id") {
+		return successArtifacts{}, errors.New("RUST_MANIFEST_SIGNATURE_INVALID")
+	}
+	objects := append([]capturedObject(nil), captured...)
+	sort.Slice(objects, func(left, right int) bool {
+		if objects[left].sha256 != objects[right].sha256 {
+			return objects[left].sha256 < objects[right].sha256
+		}
+		return objects[left].relativePath < objects[right].relativePath
+	})
+	bindings := make([]any, 0, len(objects))
+	bySource := make(map[string]map[string]any, len(recipe.sources))
+	digestRows := make([]any, 0, len(objects))
+	for index, object := range objects {
+		if !isSHA256(object.sha256) || object.relativePath != "sha256/"+object.sha256[:2]+"/"+object.sha256 {
+			return successArtifacts{}, errors.New("SOURCE_ARTIFACT_DIGEST_MISMATCH")
+		}
+		binding := map[string]any{
+			"object_kind": object.kind, "schema": "https://tetra-lang.org/schemas/release/object-binding.v1.schema.json",
+			"object_id": object.sha256, "path": object.relativePath, "bytes": object.bytes,
+			"sha256": object.sha256, "rust_signature": rustSignature,
+		}
+		binding["binding_id"] = objectID("tetra.release.object-binding.v1", binding, "binding_id")
+		bindings = append(bindings, binding)
+		for _, source := range recipe.sources {
+			if source.expectedSHA256 == object.sha256 {
+				bySource[source.sourceID] = binding
+			}
+		}
+		row := map[string]any{
+			"ordinal": index, "role": "SOURCE_OBJECT", "path": object.relativePath,
+			"bytes": object.bytes, "sha256": object.sha256, "object_id": object.sha256,
+		}
+		row["row_id"] = objectID("tetra.release.source-digest-row.v1", row, "row_id")
+		digestRows = append(digestRows, row)
+	}
+	if len(bySource) != len(recipe.sources) {
+		return successArtifacts{}, errors.New("SOURCE_CAPTURE_SET_MISMATCH")
+	}
+	limits := recipe.value["limits"]
+	nonclaims := captureNonclaims()
+	cas := map[string]any{
+		"schema": "https://tetra-lang.org/schemas/release/source-cas.v1.schema.json",
+		"site":   site, "object_count": len(bindings), "objects": bindings,
+		"ordered_objects_sha256": orderedDigest("tetra.release.source-cas.v1.ordered-rows", bindings),
+		"limits":                 limits, "nonclaims": nonclaims,
+	}
+	cas["cas_id"] = objectID("tetra.release.source-cas.v1", cas, "cas_id")
+	casRaw, err := canonicalValue(cas)
+	if err != nil {
+		return successArtifacts{}, err
+	}
+	casSHA := sha256.Sum256(casRaw)
+	casBinding := map[string]any{
+		"object_kind": "SOURCE_CAS", "schema": "https://tetra-lang.org/schemas/release/object-binding.v1.schema.json",
+		"object_id": cas["cas_id"], "path": "source-cas.v1.json", "bytes": len(casRaw),
+		"sha256": hex.EncodeToString(casSHA[:]), "rust_signature": rustSignature,
+	}
+	casBinding["binding_id"] = objectID("tetra.release.object-binding.v1", casBinding, "binding_id")
+
+	for index, observation := range observations {
+		ordinal, ok := uintValue(observation, "ordinal", uint64(index), uint64(index))
+		if !ok || ordinal != uint64(index) || objectID("tetra.release.transport-observation-row.v1", observation, "row_id") != stringValue(observation, "row_id") {
+			return successArtifacts{}, errors.New("TRANSPORT_OBSERVATION_MISMATCH")
+		}
+	}
+	observationValues := make([]any, len(observations))
+	for index, row := range observations {
+		observationValues[index] = row
+	}
+	responseSet := map[string]any{
+		"schema": "https://tetra-lang.org/schemas/release/http-response-set.v1.schema.json",
+		"site":   site, "row_count": len(observations), "rows": observationValues,
+		"ordered_rows_sha256": orderedDigest("tetra.release.http-response-set.v1.ordered-rows", observationValues),
+		"limits":              limits, "nonclaims": nonclaims,
+	}
+	responseSet["response_set_id"] = objectID("tetra.release.http-response-set.v1", responseSet, "response_set_id")
+	responseRaw, err := canonicalValue(responseSet)
+	if err != nil {
+		return successArtifacts{}, err
+	}
+
+	captureRows := make([]any, 0, len(recipe.sources))
+	candidateRows := make([]any, 0, len(recipe.sources))
+	for index, source := range recipe.sources {
+		candidateRows = append(candidateRows, source.value)
+		row := map[string]any{
+			"ordinal": index, "source_lock_row": source.value, "object_binding": bySource[source.sourceID],
+			"authentication_result": "PASS", "extraction_manifest": nil,
+			"verification_level": "AUDIT_BYTES_VERIFIED",
+		}
+		row["row_id"] = objectID("tetra.release.capture-source-row.v1", row, "row_id")
+		captureRows = append(captureRows, row)
+	}
+	sourceDigestSet := map[string]any{
+		"schema":      "https://tetra-lang.org/schemas/release/source-digest-set.v1.schema.json",
+		"decision_id": recipe.decisionID, "rust_signature": rustSignature,
+		"row_count": len(digestRows), "rows": digestRows,
+		"ordered_rows_sha256": orderedDigest("tetra.release.source-digest-set.v1.ordered-rows", digestRows),
+	}
+	sourceDigestSet["set_id"] = objectID("tetra.release.source-digest-set.v1", sourceDigestSet, "set_id")
+	historicalRows := []any{}
+	candidateLock := map[string]any{
+		"schema":         "https://tetra-lang.org/schemas/release/native-bootstrap-source-lock.v2.schema.json",
+		"schema_version": 2, "decision_id": recipe.decisionID, "generation": recipe.generation,
+		"row_count": len(candidateRows), "rows": candidateRows,
+		"ordered_rows_sha256":  orderedDigest("tetra.release.native-bootstrap-source-lock.v2.ordered-rows", candidateRows),
+		"historical_row_count": 0, "historical_rows": historicalRows,
+		"historical_rows_sha256": orderedDigest("tetra.release.native-bootstrap-source-lock.v2.historical-rows", historicalRows),
+		"limits":                 recipe.value["limits"], "nonclaims": nonclaims,
+	}
+	candidateLock["lock_id"] = objectID("tetra.release.native-bootstrap-source-lock.v2", candidateLock, "lock_id")
+	receipt := map[string]any{
+		"schema":      "https://tetra-lang.org/schemas/release/capture-receipt.v2.schema.json",
+		"decision_id": recipe.decisionID, "site": site, "generation": recipe.generation,
+		"recipe": recipe.value, "command_registry": recipe.registry,
+		"source_row_count": len(captureRows), "source_rows": captureRows,
+		"transport_row_count": len(observationValues), "transport_rows": observationValues,
+		"response_set_id": responseSet["response_set_id"], "cas_root": casBinding, "candidate_source_lock": candidateLock,
+		"rust_signature": rustSignature, "source_digest_set": sourceDigestSet,
+		"result": "PASS", "failure": nil, "limits": limits, "nonclaims": nonclaims,
+	}
+	receipt["receipt_id"] = objectID("tetra.release.capture-receipt.v2", receipt, "receipt_id")
+	receiptRaw, err := canonicalValue(receipt)
+	if err != nil {
+		return successArtifacts{}, err
+	}
+	return successArtifacts{casManifest: casRaw, responseSet: responseRaw, receipt: receiptRaw}, nil
+}
+
+func captureNonclaims() map[string]any {
+	claims := []any{"NO_COMPILER_BUILD", "NO_EXTERNAL_PUBLICATION", "NO_HOST_QUALIFICATION", "NO_PRODUCT_QUALIFICATION"}
+	body := map[string]any{
+		"schema":      "https://tetra-lang.org/schemas/release/nonclaim-set.v1.schema.json",
+		"claim_count": len(claims), "claims": claims,
+		"ordered_claims_sha256": orderedDigest("tetra.release.nonclaim-set.v1.ordered-rows", claims),
+	}
+	body["nonclaim_set_id"] = objectID("tetra.release.nonclaim-set.v1", body, "nonclaim_set_id")
+	return body
+}
+
+func canonicalValue(value any) ([]byte, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	return canonicalJSON(raw, recipeByteLimit)
+}
+
+func readFD(fd, limit int) ([]byte, error) {
+	duplicate, err := syscall.Dup(fd)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(duplicate), "input")
+	if file == nil {
+		_ = syscall.Close(duplicate)
+		return nil, errors.New("descriptor unavailable")
+	}
+	defer file.Close()
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 || len(raw) > limit {
+		return nil, errors.New("descriptor byte limit")
+	}
+	return raw, nil
+}
+
+func decodeObject(raw []byte) (map[string]any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var value map[string]any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, err
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("trailing JSON data")
+	}
+	return value, nil
+}
+
+func exactKeys(value map[string]any, keys []string) error {
+	if len(value) != len(keys) {
+		return errors.New("object key cardinality")
+	}
+	for _, key := range keys {
+		if _, ok := value[key]; !ok {
+			return fmt.Errorf("missing key %s", key)
+		}
+	}
+	return nil
+}
+
+func mapValue(value map[string]any, key string) (map[string]any, bool) {
+	result, ok := value[key].(map[string]any)
+	return result, ok
+}
+
+func arrayValue(value map[string]any, key string) ([]any, bool) {
+	result, ok := value[key].([]any)
+	return result, ok
+}
+
+func stringValue(value map[string]any, key string) string {
+	result, _ := value[key].(string)
+	return result
+}
+
+func uintValue(value map[string]any, key string, minimum, maximum uint64) (uint64, bool) {
+	number, ok := value[key].(json.Number)
+	if !ok {
+		return 0, false
+	}
+	raw := string(number)
+	if raw == "" || (len(raw) > 1 && raw[0] == '0') || strings.ContainsAny(raw, ".eE+-") {
+		return 0, false
+	}
+	parsed, err := strconv.ParseUint(raw, 10, 64)
+	return parsed, err == nil && parsed >= minimum && parsed <= maximum
+}
+
+func isSHA256(value string) bool {
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == sha256.Size && value == strings.ToLower(value)
+}
+
+func validURLPath(value string) bool {
+	return strings.HasPrefix(value, "/") && !strings.ContainsRune(value, 0) &&
+		!strings.Contains(value, "?") && !strings.Contains(value, "#") &&
+		path.Clean(value) == value && !strings.Contains(value, "/../")
+}
+
+func validHTTPSOrigin(value string) bool {
+	parsed, err := url.Parse(value)
+	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil &&
+		parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == ""
+}
+
+func validHTTPSLocator(value string) bool {
+	parsed, err := url.Parse(value)
+	return err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil && parsed.Fragment == ""
+}
+
+func isHexWidth(value string, width int) bool {
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(value) == width && len(decoded)*2 == width && value == strings.ToLower(value)
+}

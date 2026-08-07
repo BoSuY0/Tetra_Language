@@ -234,21 +234,33 @@ def load_canonical_json(path):
     return value, hashlib.sha256(payload).hexdigest()
 
 
+def classify_freeze_output_set(present):
+    member_keys = {"ledger", "capsule", "report", "inputs", "capsule_tree"}
+    if not any(present.values()):
+        return "ABSENT_PRE_INTEGRATION"
+    if all(present.get(key, False) for key in member_keys) and not present.get("bundle", False):
+        return "MEMBERS_DURABLE_PRE_CAPTURE"
+    if all(present.values()):
+        return "COMPLETE"
+    raise CampaignFailure("FREEZE_OUTPUT_SET_PARTIAL")
+
+
 def run_freeze_suite(repo_root):
-    schema_path = repo_root / "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json"
+    schema_path = repo_root / "docs/contracts/release/v1-roadmap-execution-kernel.v4.schema.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicates)
     definitions = schema.get("$defs", {})
     report = definitions.get("BootstrapVerificationReportV2", {}).get("properties", {})
     receipt = definitions.get("BootstrapFreezeReceiptV2", {}).get("properties", {})
-    ready = definitions.get("BootstrapTrustReadyReceiptV1", {}).get("properties", {})
+    inputs_schema = definitions.get("BootstrapTrustInputsV1", {}).get("properties", {})
+    bundle_schema = definitions.get("BootstrapTrustBundleV2", {}).get("properties", {})
     if (
         report.get("exception_checkpoint_count", {}).get("const") != 51
         or report.get("precommit_death_checkpoint_count", {}).get("const") != 33
         or report.get("post_pointer_death_case_count", {}).get("const") != 1
-        or receipt.get("boundary_state", {}).get("const") != "BOOTSTRAP_FREEZE_PREPARED"
-        or receipt.get("product_dispatch_enabled", {}).get("const") is not False
-        or ready.get("boundary_state", {}).get("const") != "BOOTSTRAP_TRUST_READY"
-        or ready.get("product_dispatch_enabled", {}).get("const") is not True
+        or receipt.get("boundary_state", {}).get("const") != "BOOTSTRAP_TRUST_READY"
+        or receipt.get("product_dispatch_enabled", {}).get("const") is not True
+        or inputs_schema.get("schema", {}).get("const") != "tetra.v1.roadmap-bootstrap-trust-inputs.v1"
+        or bundle_schema.get("schema", {}).get("const") != "tetra.v1.roadmap-bootstrap-trust-bundle.v2"
     ):
         raise CampaignFailure("FREEZE_SUCCESSOR_SCHEMA_MISMATCH")
     vector = generation_commitment("11" * 32, "22" * 32, "33" * 32, "44" * 32)
@@ -260,20 +272,20 @@ def run_freeze_suite(repo_root):
         "ledger": root / "source-digest-ledger.v1.json",
         "capsule": root / "tool-capsule.v1.json",
         "report": root / "verification-report.v1.json",
-        "receipt": root / "wk-exe-06-freeze-receipt.v1.json",
+        "inputs": root / "bootstrap-trust-inputs.v1.json",
+        "bundle": root / "bootstrap-trust-bundle.v2.json",
     }
     present = {key: path.exists() for key, path in paths.items()}
     capsule_tree = repo_root / "tools/roadmapexec/capsule"
     present["capsule_tree"] = capsule_tree.exists()
-    if any(present.values()) and not all(present.values()):
-        raise CampaignFailure("FREEZE_OUTPUT_SET_PARTIAL")
-    if not all(present.values()):
-        return {"artifact_state": "ABSENT_PRE_INTEGRATION", "schema": "tetra.v1.bootstrap-freeze-test-summary.v1", "verdict": "PASS"}
+    artifact_state = classify_freeze_output_set(present)
+    if artifact_state == "ABSENT_PRE_INTEGRATION":
+        return {"artifact_state": artifact_state, "schema": "tetra.v1.bootstrap-freeze-test-summary.v1", "verdict": "PASS"}
 
     ledger, ledger_sha = load_canonical_json(paths["ledger"])
     capsule, capsule_sha = load_canonical_json(paths["capsule"])
     verification, report_sha = load_canonical_json(paths["report"])
-    frozen, _ = load_canonical_json(paths["receipt"])
+    inputs, inputs_sha = load_canonical_json(paths["inputs"])
     if (
         ledger.get("schema") != "tetra.v1.roadmap-bootstrap-source-digest-ledger.v1"
         or capsule.get("schema") != "tetra.v1.tool-capsule.v1"
@@ -281,21 +293,16 @@ def run_freeze_suite(repo_root):
         or verification.get("schema") != "tetra.v1.roadmap-bootstrap-verification-report.v2"
         or verification.get("source_digest_ledger_sha256") != ledger_sha
         or verification.get("tool_capsule_sha256") != capsule_sha
-        or frozen.get("schema") != "tetra.v1.roadmap-bootstrap-freeze-receipt.v2"
-        or frozen.get("source_digest_ledger_sha256") != ledger_sha
-        or frozen.get("tool_capsule_sha256") != capsule_sha
-        or frozen.get("verification_report_sha256") != report_sha
-        or frozen.get("product_dispatch_enabled") is not False
+        or inputs.get("schema") != "tetra.v1.roadmap-bootstrap-trust-inputs.v1"
     ):
         raise CampaignFailure("FREEZE_OUTPUT_BINDING_MISMATCH")
-    want = generation_commitment(
-        ledger_sha,
-        capsule_sha,
-        report_sha,
-        frozen.get("engine_vector_root_sha256"),
-    )
-    if frozen.get("bootstrap_generation_commitment_sha256") != want:
-        raise CampaignFailure("FREEZE_COMMITMENT_MISMATCH")
+    entries = inputs.get("entries", [])
+    if len(entries) != 6 or [row.get("sequence_u64") for row in entries] != ["1", "2", "3", "4", "5", "6"]:
+        raise CampaignFailure("FREEZE_TRUST_INPUT_ORDER_MISMATCH")
+    if [row.get("sha256") for row in entries[:3]] != [ledger_sha, capsule_sha, report_sha]:
+        raise CampaignFailure("FREEZE_TRUST_INPUT_BINDING_MISMATCH")
+    if any("freeze-receipt" in row.get("locator", "") for row in entries):
+        raise CampaignFailure("FREEZE_FUTURE_POINTER_INPUT_FORBIDDEN")
     object_ids = {row.get("object_id") for row in capsule.get("objects", [])}
     if len(object_ids) != len(capsule.get("objects", [])):
         raise CampaignFailure("FREEZE_CAPSULE_OBJECT_DUPLICATE")
@@ -310,7 +317,17 @@ def run_freeze_suite(repo_root):
             closure.append(executable["interpreter_or_loader_id"])
         if any(item not in object_ids for item in closure):
             raise CampaignFailure("FREEZE_CAPSULE_CLOSURE_MISSING")
-    return {"artifact_state": "COMPLETE", "schema": "tetra.v1.bootstrap-freeze-test-summary.v1", "verdict": "PASS"}
+    if artifact_state == "MEMBERS_DURABLE_PRE_CAPTURE":
+        return {"artifact_state": artifact_state, "schema": "tetra.v1.bootstrap-freeze-test-summary.v1", "verdict": "PASS"}
+
+    bundle, _ = load_canonical_json(paths["bundle"])
+    if (
+        bundle.get("schema") != "tetra.v1.roadmap-bootstrap-trust-bundle.v2"
+        or bundle.get("trust_inputs_sha256") != inputs_sha
+        or bundle.get("trust_input_root_sha256") != inputs.get("trust_input_root_sha256")
+    ):
+        raise CampaignFailure("FREEZE_OUTPUT_BINDING_MISMATCH")
+    return {"artifact_state": artifact_state, "schema": "tetra.v1.bootstrap-freeze-test-summary.v1", "verdict": "PASS"}
 
 
 def build_recovery_worker(stage_root, repo_root):

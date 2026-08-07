@@ -23,6 +23,8 @@ func compileFunctionWithControlFlow(
 	tempByteLen int,
 	pcLocal int,
 	body *bytes.Buffer,
+	devConstants bool,
+	devPatches *[]devCodePatch,
 ) ([]byte, error) {
 	labels, heights, err := verifyControlFlowStackModel(fn)
 	if err != nil {
@@ -191,6 +193,8 @@ func compileFunctionWithControlFlow(
 					tempVal,
 					tempByteLen,
 					stackDepth,
+					devConstants,
+					devPatches,
 				)
 				if err != nil {
 					return nil, err
@@ -249,6 +253,8 @@ func emitWebNonControlInstr(
 	tempVal int,
 	tempByteLen int,
 	stackDepth int,
+	devConstants bool,
+	devPatches *[]devCodePatch,
 ) (int, error) {
 	pop := func(n int, opname string) error {
 		if stackDepth < n {
@@ -270,7 +276,7 @@ func emitWebNonControlInstr(
 		writeI32Const(body, int32(len(instr.Str)))
 		push(2)
 	case ir.IRConstI32:
-		writeI32Const(body, instr.Imm)
+		writeDevI32Const(body, instr.Imm, devConstants, devPatches)
 		push(1)
 	case ir.IRLoadLocal:
 		body.WriteByte(0x20)
@@ -426,6 +432,9 @@ func emitWebNonControlInstr(
 		}
 		emitWasmZeroSliceSentinel(body)
 		push(2)
+	case ir.IRCapMem:
+		writeI32Const(body, 0)
+		push(1)
 	case ir.IRRawSliceFromParts:
 		if err := pop(3, "raw_slice_from_parts"); err != nil {
 			return 0, err
@@ -441,6 +450,25 @@ func emitWebNonControlInstr(
 		body.WriteByte(0x20)
 		writeULEB(body, uint32(tempLen))
 		push(2)
+	case ir.IRMemReadPtrOffset:
+		if err := pop(3, "trusted_pointer_offset_load"); err != nil {
+			return 0, err
+		}
+		body.WriteByte(0x21)
+		writeULEB(body, uint32(tempByteLen))
+		body.WriteByte(0x21)
+		writeULEB(body, uint32(tempIdx))
+		body.WriteByte(0x21)
+		writeULEB(body, uint32(tempPtr))
+		body.WriteByte(0x20)
+		writeULEB(body, uint32(tempPtr))
+		body.WriteByte(0x20)
+		writeULEB(body, uint32(tempIdx))
+		body.WriteByte(0x6a)
+		body.WriteByte(0x28)
+		writeULEB(body, 2)
+		writeULEB(body, 0)
+		push(1)
 	case ir.IRSliceWindow, ir.IRSlicePrefix, ir.IRSliceSuffix:
 		popSlots := 3
 		if instr.Kind == ir.IRSliceWindow {
@@ -696,7 +724,7 @@ func wasmStackEffect(instr ir.IRInstr) (int, int, bool) {
 		return 2, 0, true
 	case ir.IRStrLit:
 		return 0, 2, true
-	case ir.IRConstI32, ir.IRLoadLocal, ir.IRLoadGlobal, ir.IRSymAddr:
+	case ir.IRConstI32, ir.IRLoadLocal, ir.IRLoadGlobal, ir.IRSymAddr, ir.IRCapMem:
 		return 0, 1, true
 	case ir.IRStoreLocal, ir.IRStoreGlobal:
 		return 1, 0, true
@@ -872,6 +900,33 @@ func validateWasmObjectGlobalSlots(obj *Object) error {
 	return nil
 }
 
+func validateWasmObjectExports(funcs []Function) error {
+	reserved := map[string]struct{}{
+		"memory":              {},
+		"tetra_main":          {},
+		"__tetra_heap_cursor": {},
+	}
+	seen := make(map[string]string)
+	for _, fn := range funcs {
+		if fn.ExportName == "" {
+			continue
+		}
+		if _, exists := reserved[fn.ExportName]; exists {
+			return fmt.Errorf("wasm backend: function '%s' uses reserved Web ABI export '%s'", fn.Name, fn.ExportName)
+		}
+		if other, exists := seen[fn.ExportName]; exists {
+			return fmt.Errorf(
+				"wasm backend: duplicate explicit export '%s' for functions '%s' and '%s'",
+				fn.ExportName,
+				other,
+				fn.Name,
+			)
+		}
+		seen[fn.ExportName] = fn.Name
+	}
+	return nil
+}
+
 func validateWasmObjectLabels(funcs []Function) error {
 	for _, fn := range funcs {
 		if err := validateWasmLabelMetadata(fn.Name, fn.Instrs); err != nil {
@@ -993,6 +1048,9 @@ func validateWasmCallMetadata(
 	sig, ok := functionSigs[instr.Name]
 	if !ok {
 		sig, ok = wasmSurfaceImportSignature(instr.Name)
+		if !ok {
+			sig, ok = wasmSurfaceV2ImportSignature(instr.Name)
+		}
 		if !ok {
 			return fmt.Errorf(
 				"wasm backend: function '%s' calls unsupported symbol '%s'",
@@ -1236,6 +1294,28 @@ func writeName(dst *bytes.Buffer, s string) {
 func writeI32Const(dst *bytes.Buffer, v int32) {
 	dst.WriteByte(0x41)
 	writeSLEB32(dst, v)
+}
+
+func writeDevI32Const(dst *bytes.Buffer, value int32, enabled bool, patches *[]devCodePatch) {
+	if !enabled {
+		writeI32Const(dst, value)
+		return
+	}
+	dst.WriteByte(0x41)
+	offset := dst.Len()
+	unsigned := uint32(value)
+	for index := 0; index < 4; index++ {
+		dst.WriteByte(byte(unsigned&0x7f) | 0x80)
+		unsigned >>= 7
+	}
+	last := byte(unsigned & 0x0f)
+	if value < 0 {
+		last |= 0x70
+	}
+	dst.WriteByte(last)
+	if patches != nil {
+		*patches = append(*patches, devCodePatch{Offset: uint32(offset), Value: value})
+	}
 }
 
 func writeULEB(dst *bytes.Buffer, v uint32) {

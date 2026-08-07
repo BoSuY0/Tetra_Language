@@ -4,6 +4,12 @@ Status: pre-release scope contract. This document defines what must be true befo
 labeled `v1.0.0`; it is not a claim that the current `v0.4.0` profile, or any separately gated
 post-v0.4 production evidence, already satisfies the scope.
 
+The executable A0 row set is `docs/contracts/release/v1-scope.v1.json`; its closed schema is
+`docs/contracts/release/v1-scope.schema.json`. The registry binds every row below to one typed
+requirement, owner, source anchor, gate, artifact, target tier, and residual nonclaim. Its authority
+status is `DECIDED`: a person name, reviewer field, or prose value such as `approved` cannot replace
+that typed decision and does not grant release or publication authority.
+
 The current release gate is `scripts/release/v0_4_0/gate.sh`, with separate post-v0.4 Linux-x64
 Memory/Parallelism/UI gates under `scripts/release/post_v0_4/`. A true `v1.0.0` gate remains
 `scripts/release/v1_0/gate.sh` and must close from this contract when the version is promoted to

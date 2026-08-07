@@ -1,0 +1,168 @@
+// Caller-owned transactional state migration for Surface 2 hot reload.
+// A candidate generation never mutates active state before an exact ticketed
+// commit. Schema changes require explicitly supplied migrated state.
+module lib.core.surface_reload
+
+struct ReloadRuntime:
+    states: []i32
+    schemas: []i32
+    active_bank: Int
+    active_slots: Int
+    generation: Int
+    candidate_ticket: Int
+
+func status_ok() -> Int:
+    return 0
+
+func status_capacity() -> Int:
+    return 1
+
+func status_invalid() -> Int:
+    return 2
+
+func status_stale() -> Int:
+    return 3
+
+func status_schema_mismatch() -> Int:
+    return 4
+
+func status_state() -> Int:
+    return 6
+
+func schema_words() -> Int:
+    return 8
+
+func runtime(states: []i32, schemas: []i32) -> ReloadRuntime:
+    return ReloadRuntime(states: states, schemas: schemas, active_bank: 0, active_slots: 0, generation: 0, candidate_ticket: 0)
+
+func state_capacity(value: borrow ReloadRuntime) -> Int:
+    return value.states.len / 2
+
+func schema_valid(schema: borrow []i32) -> Bool:
+    if schema.len != schema_words():
+        return false
+    var nonzero: Bool = false
+    var index: Int = 0
+    while index < schema_words():
+        if schema[index] != 0:
+            nonzero = true
+        index = index + 1
+    return nonzero
+
+func schema_matches_active(value: borrow ReloadRuntime, schema: borrow []i32) -> Bool:
+    if !schema_valid(schema) || value.generation <= 0:
+        return false
+    var index: Int = 0
+    while index < schema_words():
+        if value.schemas[index] != schema[index]:
+            return false
+        index = index + 1
+    return true
+
+func install_initial(value: inout ReloadRuntime, schema: borrow []i32, state: borrow []i32) -> Int
+uses mem:
+    let capacity: Int = state_capacity(value)
+    if value.generation != 0 || value.candidate_ticket != 0:
+        return status_state()
+    if !schema_valid(schema) || state.len <= 0:
+        return status_invalid()
+    if capacity <= 0 || state.len > capacity || value.schemas.len < schema_words() * 2 + 2:
+        return status_capacity()
+    var index: Int = 0
+    while index < state.len:
+        value.states[index] = state[index]
+        index = index + 1
+    index = 0
+    while index < schema_words():
+        value.schemas[index] = schema[index]
+        index = index + 1
+    value.active_bank = 0
+    value.active_slots = state.len
+    value.generation = 1
+    return status_ok()
+
+func stage_compatible(value: inout ReloadRuntime, schema: borrow []i32, slots: Int) -> Int
+uses mem:
+    if value.candidate_ticket != 0:
+        return -status_state()
+    if !schema_matches_active(value, schema) || slots != value.active_slots:
+        return -status_schema_mismatch()
+    let capacity: Int = state_capacity(value)
+    let active_base: Int = value.active_bank * capacity
+    let candidate_bank: Int = 1 - value.active_bank
+    let candidate_base: Int = candidate_bank * capacity
+    var index: Int = 0
+    while index < slots:
+        value.states[candidate_base + index] = value.states[active_base + index]
+        index = index + 1
+    index = 0
+    while index < schema_words():
+        value.schemas[schema_words() + index] = schema[index]
+        index = index + 1
+    let ticket: Int = value.schemas[schema_words() * 2] + 1
+    value.schemas[schema_words() * 2] = ticket
+    value.candidate_ticket = ticket
+    value.schemas[schema_words() * 2 + 1] = slots
+    return ticket
+
+func stage_migration(value: inout ReloadRuntime, schema: borrow []i32, slots: Int) -> Int
+uses mem:
+    if value.generation <= 0 || value.candidate_ticket != 0:
+        return -status_state()
+    let capacity: Int = state_capacity(value)
+    if !schema_valid(schema) || slots <= 0:
+        return -status_invalid()
+    if slots > capacity || value.schemas.len < schema_words() * 2 + 2:
+        return -status_capacity()
+    let candidate_bank: Int = 1 - value.active_bank
+    let candidate_base: Int = candidate_bank * capacity
+    var index: Int = 0
+    while index < slots:
+        value.states[candidate_base + index] = 0
+        index = index + 1
+    index = 0
+    while index < schema_words():
+        value.schemas[schema_words() + index] = schema[index]
+        index = index + 1
+    let ticket: Int = value.schemas[schema_words() * 2] + 1
+    value.schemas[schema_words() * 2] = ticket
+    value.candidate_ticket = ticket
+    value.schemas[schema_words() * 2 + 1] = slots
+    return ticket
+
+func candidate_put(value: inout ReloadRuntime, ticket: Int, index: Int, state_word: Int) -> Int:
+    if ticket <= 0 || ticket != value.candidate_ticket:
+        return status_stale()
+    let slots: Int = value.schemas[schema_words() * 2 + 1]
+    if index < 0 || index >= slots:
+        return status_invalid()
+    let candidate_bank: Int = 1 - value.active_bank
+    value.states[candidate_bank * state_capacity(value) + index] = state_word
+    return status_ok()
+
+func commit(value: inout ReloadRuntime, ticket: Int) -> Int
+uses mem:
+    if ticket <= 0 || ticket != value.candidate_ticket:
+        return status_stale()
+    value.active_bank = 1 - value.active_bank
+    value.active_slots = value.schemas[schema_words() * 2 + 1]
+    value.generation = value.generation + 1
+    var index: Int = 0
+    while index < schema_words():
+        value.schemas[index] = value.schemas[schema_words() + index]
+        index = index + 1
+    value.candidate_ticket = 0
+    value.schemas[schema_words() * 2 + 1] = 0
+    return status_ok()
+
+func reject(value: inout ReloadRuntime, ticket: Int) -> Int:
+    if ticket <= 0 || ticket != value.candidate_ticket:
+        return status_stale()
+    value.candidate_ticket = 0
+    value.schemas[schema_words() * 2 + 1] = 0
+    return status_ok()
+
+func active_state_at(value: borrow ReloadRuntime, index: Int) -> Int:
+    if index < 0 || index >= value.active_slots:
+        return 0
+    return value.states[value.active_bank * state_capacity(value) + index]

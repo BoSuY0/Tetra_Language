@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/equality-receipt.v2.schema.json",
+  "title": "NativeBootstrapEqualityReceiptV2",
+  "$comment": "Identity domain tetra.release.equality-receipt.v2; outer ID key receipt_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "matrix",
+    "source_digest_set",
+    "build_receipts",
+    "stage_equality_count",
+    "stage_equalities",
+    "same_cell_count",
+    "same_cell_equalities",
+    "cross_host_count",
+    "cross_host_equalities",
+    "cross_lineage_count",
+    "cross_lineage_equalities",
+    "global_equality",
+    "repair_equalities",
+    "mismatch_count",
+    "comparator",
+    "limits",
+    "nonclaims",
+    "receipt_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/equality-receipt.v2.schema.json"
+    },
+    "matrix": {
+      "$ref": "phase-p-matrix.v3.schema.json"
+    },
+    "source_digest_set": {
+      "$ref": "source-digest-set.v1.schema.json"
+    },
+    "build_receipts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "stage_equality_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "stage_equalities": {
+      "type": "array",
+      "items": {
+        "$ref": "equality-row.v2.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "same_cell_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "same_cell_equalities": {
+      "type": "array",
+      "items": {
+        "$ref": "equality-row.v2.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "cross_host_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "cross_host_equalities": {
+      "type": "array",
+      "items": {
+        "$ref": "equality-row.v2.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "cross_lineage_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "cross_lineage_equalities": {
+      "type": "array",
+      "items": {
+        "$ref": "equality-row.v2.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "global_equality": {
+      "type": "boolean"
+    },
+    "repair_equalities": {
+      "type": "array",
+      "items": {
+        "$ref": "equality-row.v2.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "mismatch_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "comparator": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "limits": {
+      "$ref": "limit-profile.v1.schema.json"
+    },
+    "nonclaims": {
+      "$ref": "nonclaim-set.v1.schema.json"
+    },
+    "receipt_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

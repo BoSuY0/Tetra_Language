@@ -767,6 +767,28 @@ uses alloc, mem:
 	}
 }
 
+func TestAllocatedSliceLiteralZeroProofSurvivesInoutNativeContentCall(t *testing.T) {
+	checked := checkedProgram(t, `
+func main() -> Int
+uses alloc, mem, surface:
+    var device: []i32 = core.make_i32(4)
+    var stats: []i32 = core.make_i32(2)
+    let status: Int = core.surface_v2_vulkan_stats(device, stats)
+    return stats[0] + status
+`)
+	prog, err := FromCheckedProgram(checked)
+	if err != nil {
+		t.Fatalf("FromCheckedProgram: %v", err)
+	}
+	fn := findFunction(t, prog, "main")
+	for _, guard := range fn.ProofGuards {
+		if strings.HasPrefix(guard.ID, "proof:allocation-zero:literal0:stats:") {
+			return
+		}
+	}
+	t.Fatalf("missing post-inout allocation-zero proof guard: %#v", fn.ProofGuards)
+}
+
 func TestP50HashTableLookupRecordsCallBoundaryProofUses(t *testing.T) {
 	prog := checkedFilePLIRProgram(t, `
 module p25.hash_table

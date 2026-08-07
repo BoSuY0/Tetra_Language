@@ -1,0 +1,102 @@
+{
+  "schema": "tetra.surface.web-text-inputs.v1",
+  "abi": "tetra.surface.runtime.v2",
+  "target": "wasm32-web",
+  "boundary": {
+    "pointer_ownership": "caller-owned",
+    "borrow_duration": "until-return",
+    "callbacks": "forbidden",
+    "thread": "ui-thread-only",
+    "bridge": "bounded-copy-between-wasm-memories",
+    "allocation_lifecycle": "per-call-copy-freed-on-return;allocation-snapshot-copy-persistent-for-loader-lifetime",
+    "font_cache_lifecycle": "register-until-release-with-generation-handles",
+    "runtime_memory_max_bytes": 67108864,
+    "bridge_copy_budget_bytes": 41943040,
+    "font_cache_max_bytes": 16777216,
+    "font_request_max_bytes": 6291456,
+    "text_request_max_bytes": 1048576,
+    "output_request_max_bytes": 1048576
+  },
+  "toolchain": {
+    "clang": "22.1.5",
+    "cmake": "4.2.1",
+    "tar": "1.35",
+    "target": "wasm32-wasip1",
+    "sysroot": "/usr/share/wasi-sysroot"
+  },
+  "generator": {
+    "path": "cmd/gentextweb/main.go",
+    "sha256": "980a220934866a2fde97c949875c0761a5995657ac0720d7e3cfb86d373856b4"
+  },
+  "bridge": {
+    "path": "native/surface_v2_text_web.c",
+    "sha256": "b6d17579ef2c3ce55caad7356576fe1f7f6cdad62e40d13a90a514e7cf0319eb"
+  },
+  "font_manifest": {
+    "path": "../../../assets/surface/fonts/manifest.json",
+    "sha256": "1fd11f53e8bcb0bec9201f2f72d985ea6e288e0d94066eb44b581a5e4eb6984c"
+  },
+  "font_header": {
+    "path": "../../internal/buildnative/native/surface_v2_builtin_fonts.h",
+    "sha256": "64074e05512713bd046f2f59af766548b6de1976138784e5b3638a331f334f27"
+  },
+  "asset_bridge": {
+    "path": "../../internal/buildnative/native/surface_v2_assets.c",
+    "sha256": "e7857c971dadc8586da3966fb0ac74368558fde0f0d964b857a5f2b7fe3a5e46"
+  },
+  "artifact": {
+    "path": "surface_v2_text_web.wasm",
+    "sha256": "a31064a6644a5cce6fbf78b2850b362e18aa63dc13c8390c297f39ad552c3089"
+  },
+  "dependencies": [
+    {
+      "name": "HarfBuzz",
+      "version": "14.2.0",
+      "source": "https://github.com/harfbuzz/harfbuzz/releases/download/14.2.0/harfbuzz-14.2.0.tar.xz",
+      "sha256": "94017020f96d025bb66ae91574e4cf334bcad23e8175a8a40565b3721bc2eaff",
+      "license": "MIT",
+      "license_path": "licenses/HARFBUZZ-COPYING",
+      "license_sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64"
+    },
+    {
+      "name": "FreeType",
+      "version": "2.14.3",
+      "source": "https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz",
+      "sha256": "36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f",
+      "license": "FTL",
+      "license_path": "licenses/FREETYPE-FTL.TXT",
+      "license_sha256": "5a5ee54c5001bbad1cdc1a57cc3dd4c42199b2da09d39c7ee41fab002d02967f"
+    },
+    {
+      "name": "stb_image",
+      "version": "31c1ad37456438565541f4919958214b6e762fb4",
+      "source": "https://raw.githubusercontent.com/nothings/stb/31c1ad37456438565541f4919958214b6e762fb4/stb_image.h",
+      "sha256": "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3",
+      "license": "MIT",
+      "license_path": "licenses/STB-LICENSE",
+      "license_sha256": "bebfe904b14301657e4e5d655c811d51fd31b97c455b9cc2d8600d6bac6cff63"
+    },
+    {
+      "name": "libwebp",
+      "version": "1.6.0",
+      "source": "https://chromium.googlesource.com/webm/libwebp/+archive/refs/tags/v1.6.0.tar.gz",
+      "sha256": "656ef54cc863800c8a06de7785f703a42102a32654bc36cc8832f5c90f953561",
+      "license": "BSD-3-Clause",
+      "license_path": "licenses/LIBWEBP-COPYING",
+      "license_sha256": "e293d1dddc9785200b1f58a4f5293543cf8566d9e0b8a3c02fad955035b19f42"
+    }
+  ],
+  "features": {
+    "harfbuzz_shape": true,
+    "freetype_gray_raster": true,
+    "filesystem_fonts": false,
+    "font_cache": true,
+    "builtin_font_packs": true,
+    "sha256": true,
+    "png_decode": true,
+    "jpeg_decode": true,
+    "webp_decode": true,
+    "runtime_callbacks": false,
+    "lazy_load": "only-when-reachable-text-or-asset-abi-imported"
+  }
+}

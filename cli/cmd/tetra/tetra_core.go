@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -24,6 +25,8 @@ import (
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/internal/outputformat"
+	"tetra_language/internal/strictjson"
+	"tetra_language/internal/surface2buildmanifest"
 	"time"
 )
 
@@ -36,10 +39,7 @@ func runActorNet(args []string, stdout io.Writer, stderr io.Writer) int {
 	report := fs.String("report", "", "optional JSON runtime report path")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
-			fmt.Fprintln(
-				stdout,
-				"usage: tetra actor-net [--addr 127.0.0.1:PORT] [--report PATH]",
-			)
+			fmt.Fprintln(stdout, "usage: tetra actor-net [--addr 127.0.0.1:PORT] [--report PATH]")
 			return 0
 		}
 		return 2
@@ -59,11 +59,7 @@ func runActorNet(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	defer broker.Close()
 
-	ctx, stop := signal.NotifyContext(
-		context.Background(),
-		os.Interrupt,
-		syscall.SIGTERM,
-	)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	fmt.Fprintf(stdout, "Actor network broker listening on %s\n", broker.Addr())
 	if err := broker.Serve(ctx); err != nil && !errors.Is(err, context.Canceled) {
@@ -78,7 +74,6 @@ func runActorNet(args []string, stdout io.Writer, stderr io.Writer) int {
 var commandLookPath = exec.LookPath
 var webRunnerProbe = probeWebRunner
 var execNativeProgram = execProgram
-var execNativeSurfaceProgram = execSurfaceHostedProgram
 var linuxX86HostSupport = canRunLinuxX86OnHost
 var linuxX32HostSupport = canRunLinuxX32OnHost
 
@@ -186,26 +181,20 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		"target triple ("+supportedTargetsHelp+"); defaults to Capsule.t4 first target, then host",
 	)
 	out := fs.String("o", "", "output path")
-	allTargets := fs.Bool(
-		"all-targets",
-		false,
-		"build every target listed in Capsule.t4",
-	)
+	allTargets := fs.Bool("all-targets", false, "build every target listed in Capsule.t4")
 	interfaceOnly := fs.Bool(
 		"interface-only",
 		false,
 		"type-check interface/API graph without emitting executable code",
 	)
-	islandsDebug := fs.Bool(
-		"islands-debug",
-		false,
-		"enable islands debug runtime checks",
-	)
+	islandsDebug := fs.Bool("islands-debug", false, "enable islands debug runtime checks")
 	memoryRuntimeV2 := fs.Bool(
 		"memory-runtime-v2",
 		false,
 		"enable authenticated linux-x64 memory runtime v2",
 	)
+	release := fs.Bool("release", false, "enable release optimization and compile-time devtool stripping")
+	buildManifest := fs.String("build-manifest", "", "write a hash-bound Surface 2 build identity manifest")
 	emit := fs.String("emit", "exe", "emit mode: exe, object, or library")
 	explain := fs.Bool(
 		"explain",
@@ -215,11 +204,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	emitPLIR := fs.Bool("emit-plir", false, "write PLIR JSON and text reports")
 	emitProof := fs.Bool("emit-proof", false, "write proof report")
 	emitAllocReport := fs.Bool("emit-alloc-report", false, "write allocation report")
-	emitBoundsReport := fs.Bool(
-		"emit-bounds-report",
-		false,
-		"write bounds-check report",
-	)
+	emitBoundsReport := fs.Bool("emit-bounds-report", false, "write bounds-check report")
 	emitMemoryReport := fs.Bool(
 		"emit-memory-report",
 		false,
@@ -261,23 +246,11 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		"fail build if RAM contract budget exceeds bytes; supports b, kb, mb, gb suffixes",
 	)
 	ramContractFile := fs.String("ram-contract", "", "optional JSON RAM contract file")
-	runtimeMode := fs.String(
-		"runtime",
-		"auto",
-		"actors runtime: auto, selfhost, or builtin",
-	)
+	runtimeMode := fs.String("runtime", "auto", "actors runtime: auto, selfhost, or builtin")
 	runtimeObject := fs.String("runtime-object", "", "actors runtime object override")
 	jobs := fs.Int("jobs", 1, "parallel module build jobs")
-	artifactsMode := fs.String(
-		"artifacts",
-		"strict",
-		"artifact handling: strict or auto",
-	)
-	diagnostics := fs.String(
-		"diagnostics",
-		"text",
-		"diagnostics format: text, json, or toon",
-	)
+	artifactsMode := fs.String("artifacts", "strict", "artifact handling: strict or auto")
+	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
 	var linkObjects multiFlag
 	fs.Var(&linkObjects, "link-object", "extra TOBJ object to link")
 	if err := fs.Parse(args); err != nil {
@@ -290,11 +263,15 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if *artifactsMode != "strict" && *artifactsMode != "auto" {
-		writeValidationDiagnostic(
-			stderr,
-			*diagnostics,
-			"build --artifacts must be strict or auto",
-		)
+		writeValidationDiagnostic(stderr, *diagnostics, "build --artifacts must be strict or auto")
+		return 2
+	}
+	if *allTargets && strings.TrimSpace(*buildManifest) != "" {
+		writeValidationDiagnostic(stderr, *diagnostics, "build --build-manifest requires one explicit target")
+		return 2
+	}
+	if strings.TrimSpace(*buildManifest) != "" && (*interfaceOnly || *emit != "exe") {
+		writeValidationDiagnostic(stderr, *diagnostics, "build --build-manifest requires emitted executable output")
 		return 2
 	}
 
@@ -303,11 +280,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		input = fs.Arg(0)
 	}
 	if fs.NArg() > 1 {
-		writeValidationDiagnostic(
-			stderr,
-			*diagnostics,
-			"build accepts at most one input path",
-		)
+		writeValidationDiagnostic(stderr, *diagnostics, "build accepts at most one input path")
 		return 2
 	}
 	requestedInput := input
@@ -347,11 +320,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 		if *memoryRuntimeV2 {
 			for _, rawTarget := range targets {
-				tgt, ok := parseBuildTargetOrReport(
-					rawTarget,
-					*diagnostics,
-					stderr,
-				)
+				tgt, ok := parseBuildTargetOrReport(rawTarget, *diagnostics, stderr)
 				if !ok {
 					return 2
 				}
@@ -367,11 +336,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 				}
 			}
 		}
-		targetLinkObjects, err := projectLinkObjects(
-			projectCtx,
-			"",
-			[]string(linkObjects),
-		)
+		targetLinkObjects, err := projectLinkObjects(projectCtx, "", []string(linkObjects))
 		if err != nil {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 1
@@ -388,6 +353,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 2
 		}
+		opt.ReleaseOptimize = *release
 		applyBuildReportOptions(
 			&opt,
 			*explain,
@@ -450,12 +416,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 				return 1
 			}
 			if *interfaceOnly {
-				fmt.Fprintf(
-					stdout,
-					"Interface-only build checked: %s (%s)\n",
-					input,
-					tgt.Triple,
-				)
+				fmt.Fprintf(stdout, "Interface-only build checked: %s (%s)\n", input, tgt.Triple)
 			} else {
 				fmt.Fprintf(stdout, "Built: %s\n", output)
 			}
@@ -481,14 +442,15 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 1
 	}
 
-	targetLinkObjects, err := projectLinkObjects(
-		projectCtx,
-		tgt.Triple,
-		[]string(linkObjects),
-	)
+	targetLinkObjects, err := projectLinkObjects(projectCtx, tgt.Triple, []string(linkObjects))
 	if err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
+	}
+	if strings.TrimSpace(*buildManifest) != "" &&
+		(strings.TrimSpace(*runtimeObject) != "" || len(targetLinkObjects) != 0) {
+		writeValidationDiagnostic(stderr, *diagnostics, "build --build-manifest rejects external runtime and link objects until their exact consumed bytes are compiler-proven")
+		return 2
 	}
 	opt, err := buildOptions(
 		*emit,
@@ -502,6 +464,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 2
 	}
+	opt.ReleaseOptimize = *release
 	applyBuildReportOptions(
 		&opt,
 		*explain,
@@ -547,9 +510,52 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
 	opt.InterfaceOnly = *interfaceOnly
-	if _, err := compiler.BuildFileWithStatsOpt(input, output, tgt.Triple, opt); err != nil {
+	vcsIdentity := surface2buildmanifest.VCSIdentity{Kind: "none"}
+	if strings.TrimSpace(*buildManifest) != "" {
+		vcsIdentity, err = surface2buildmanifest.CaptureVCS(input)
+		if err != nil {
+			writeDiagnostic(stderr, *diagnostics, err)
+			return 1
+		}
+	}
+	stats, err := compiler.BuildFileWithStatsOpt(input, output, tgt.Triple, opt)
+	if err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
+	}
+	if strings.TrimSpace(*buildManifest) != "" {
+		compilerPath := "/proc/self/exe"
+		if runtime.GOOS != "linux" {
+			compilerPath, err = os.Executable()
+			if err != nil {
+				writeDiagnostic(stderr, *diagnostics, err)
+				return 1
+			}
+		}
+		sourceUnits := make([]surface2buildmanifest.SourceUnit, len(stats.SourceUnits))
+		for index, unit := range stats.SourceUnits {
+			sourceUnits[index] = surface2buildmanifest.SourceUnit{Module: unit.Module, SHA256: unit.SHA256}
+		}
+		manifest, err := surface2buildmanifest.Create(input, output, tgt.Triple, *emit, *release, surface2buildmanifest.Provenance{
+			CompilerVersion:     stats.CompilerVersion,
+			CompilerPath:        compilerPath,
+			SourceClosureSHA256: stats.SourceClosureSHA256,
+			SourceUnits:         sourceUnits,
+			VCS:                 vcsIdentity,
+		})
+		if err != nil {
+			writeDiagnostic(stderr, *diagnostics, err)
+			return 1
+		}
+		raw, err := surface2buildmanifest.Marshal(manifest)
+		if err != nil {
+			writeDiagnostic(stderr, *diagnostics, err)
+			return 1
+		}
+		if err := writeSurfaceArtifactAtomic(*buildManifest, raw); err != nil {
+			writeDiagnostic(stderr, *diagnostics, err)
+			return 1
+		}
 	}
 	if *interfaceOnly {
 		fmt.Fprintf(stdout, "Interface-only build checked: %s\n", input)
@@ -713,30 +719,18 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	surfaceHost := fs.String(
 		"surface-host",
 		"",
-		"native Surface host backend; current supported value is wayland",
+		"removed Surface 1 IPC sidecar option (always rejected)",
 	)
 	surfaceHostReport := fs.String(
 		"surface-host-report",
 		"",
-		"write native Surface host evidence report to path",
+		"removed Surface 1 sidecar report option (always rejected)",
 	)
-	islandsDebug := fs.Bool(
-		"islands-debug",
-		false,
-		"enable islands debug runtime checks",
-	)
-	runtimeMode := fs.String(
-		"runtime",
-		"auto",
-		"actors runtime: auto, selfhost, or builtin",
-	)
+	islandsDebug := fs.Bool("islands-debug", false, "enable islands debug runtime checks")
+	runtimeMode := fs.String("runtime", "auto", "actors runtime: auto, selfhost, or builtin")
 	runtimeObject := fs.String("runtime-object", "", "actors runtime object override")
 	jobs := fs.Int("jobs", 1, "parallel module build jobs")
-	diagnostics := fs.String(
-		"diagnostics",
-		"text",
-		"diagnostics format: text, json, or toon",
-	)
+	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
 	var linkObjects multiFlag
 	fs.Var(&linkObjects, "link-object", "extra TOBJ object to link")
 	if err := fs.Parse(args); err != nil {
@@ -753,11 +747,7 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		input = fs.Arg(0)
 	}
 	if fs.NArg() > 1 {
-		writeValidationDiagnostic(
-			stderr,
-			*diagnostics,
-			"run accepts at most one input path",
-		)
+		writeValidationDiagnostic(stderr, *diagnostics, "run accepts at most one input path")
 		return 2
 	}
 	input, worldOpt, projectCtx, err := resolveCLIInput(input)
@@ -776,37 +766,18 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	isWASI := tgt.Triple == "wasm32-wasi"
 	isWeb := tgt.Triple == "wasm32-web"
 	if strings.TrimSpace(*surfaceHost) != "" {
-		if *surfaceHost != "wayland" {
-			writeValidationDiagnostic(
-				stderr,
-				*diagnostics,
-				fmt.Sprintf(
-					"unsupported --surface-host %q; current supported value is wayland",
-					*surfaceHost,
-				),
-			)
-			return 2
-		}
-		if tgt.Triple != "linux-x64" {
-			writeValidationDiagnostic(
-				stderr,
-				*diagnostics,
-				"surface-host wayland requires linux-x64 target",
-			)
-			return 2
-		}
-	}
-	if strings.TrimSpace(*surfaceHostReport) != "" &&
-		strings.TrimSpace(*surfaceHost) == "" {
 		writeValidationDiagnostic(
 			stderr,
 			*diagnostics,
-			"--surface-host-report requires --surface-host",
+			"--surface-host was removed with the IPC v1/Go sidecar; Surface 2 applications link Host ABI v2 in-process",
 		)
 		return 2
 	}
-	if ctarget.IsBuildOnlyTarget(tgt.Triple) && !isWASI &&
-		!canRunBuildOnlyNativeTargetOnHost(tgt) {
+	if strings.TrimSpace(*surfaceHostReport) != "" {
+		writeValidationDiagnostic(stderr, *diagnostics, "--surface-host-report was removed; use canonical Surface 2 provenance artifacts")
+		return 2
+	}
+	if ctarget.IsBuildOnlyTarget(tgt.Triple) && !isWASI && !canRunBuildOnlyNativeTargetOnHost(tgt) {
 		writeTargetRuntimeDiagnostic(
 			stderr,
 			*diagnostics,
@@ -845,36 +816,11 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		defer os.RemoveAll(tmpDir)
 		output = filepath.Join(tmpDir, defaultOutput(tgt, "exe"))
 	}
-	var surfaceRunOpt surfaceHostRunOptions
-	surfaceHostTmpDir := ""
-	if strings.TrimSpace(*surfaceHost) != "" {
-		surfaceRunOpt = newSurfaceHostRunOptions(*surfaceHost)
-		socketDir := tmpDir
-		if socketDir == "" {
-			var err error
-			surfaceHostTmpDir, err = os.MkdirTemp("", "tetra-surface-host-run-*")
-			if err != nil {
-				writeDiagnostic(stderr, *diagnostics, err)
-				return 1
-			}
-			defer os.RemoveAll(surfaceHostTmpDir)
-			socketDir = surfaceHostTmpDir
-		}
-		surfaceRunOpt.SocketPath = filepath.Join(socketDir, "surface-host.sock")
-		surfaceRunOpt.ReportPath = filepath.Join(socketDir, "surface-host-report.json")
-		if strings.TrimSpace(*surfaceHostReport) != "" {
-			surfaceRunOpt.ReportPath = *surfaceHostReport
-		}
-	}
 	if err := validateDiscoveredProjectLock(projectCtx, tgt.Triple); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
 	}
-	targetLinkObjects, err := projectLinkObjects(
-		projectCtx,
-		tgt.Triple,
-		[]string(linkObjects),
-	)
+	targetLinkObjects, err := projectLinkObjects(projectCtx, tgt.Triple, []string(linkObjects))
 	if err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -894,12 +840,6 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	opt.ProjectRoot = worldOpt.Root
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
-	if strings.TrimSpace(*surfaceHost) != "" {
-		opt.SurfaceHostRequired = true
-		opt.SurfaceHostDriver = surfaceRunOpt.Backend
-		opt.SurfaceHostProtocol = surfaceRunOpt.Protocol
-		opt.SurfaceHostSocketPath = surfaceRunOpt.SocketPath
-	}
 	if _, err := compiler.BuildFileWithStatsOpt(input, output, tgt.Triple, opt); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -919,9 +859,6 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 1
 		}
 		return exit
-	}
-	if strings.TrimSpace(*surfaceHost) != "" {
-		return execNativeSurfaceProgram(output, surfaceRunOpt, stdout, stderr)
 	}
 	return execNativeProgram(output, stdout, stderr)
 }
@@ -1039,8 +976,7 @@ func canRunNativeExecutableTargetOnHost(tgt ctarget.Target) bool {
 }
 
 func canRunLinuxX86OnHost() bool {
-	if runtime.GOOS != "linux" ||
-		(runtime.GOARCH != "amd64" && runtime.GOARCH != "386") {
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "386") {
 		return false
 	}
 	linuxX86ProbeOnce.Do(func() {
@@ -1192,187 +1128,6 @@ func execProgram(path string, stdout io.Writer, stderr io.Writer) int {
 	return 0
 }
 
-const surfaceHostProtocol = "tetra.surface.host-ipc.v1"
-
-type surfaceHostRunOptions struct {
-	Backend     string
-	Protocol    string
-	SocketPath  string
-	ReportPath  string
-	HostBinary  string
-	RequiredEnv map[string]string
-}
-
-func newSurfaceHostRunOptions(backend string) surfaceHostRunOptions {
-	return surfaceHostRunOptions{
-		Backend:  backend,
-		Protocol: surfaceHostProtocol,
-		RequiredEnv: map[string]string{
-			"TETRA_SURFACE_HOST":          backend,
-			"TETRA_SURFACE_HOST_REQUIRED": "1",
-			"TETRA_SURFACE_HOST_PROTOCOL": surfaceHostProtocol,
-		},
-	}
-}
-
-func execSurfaceHostedProgram(
-	path string,
-	opt surfaceHostRunOptions,
-	stdout io.Writer,
-	stderr io.Writer,
-) int {
-	hostBinary := strings.TrimSpace(opt.HostBinary)
-	if hostBinary == "" {
-		var err error
-		hostBinary, err = resolveSurfaceHostBinary()
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-	}
-	tmpDir, err := os.MkdirTemp("", "tetra-surface-host-*")
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	defer os.RemoveAll(tmpDir)
-	socketPath := strings.TrimSpace(opt.SocketPath)
-	if socketPath == "" {
-		socketPath = filepath.Join(tmpDir, "host.sock")
-	}
-	reportPath := strings.TrimSpace(opt.ReportPath)
-	if reportPath == "" {
-		reportPath = filepath.Join(tmpDir, "host-report.json")
-	}
-	hostCmd := exec.Command(
-		hostBinary,
-		"--backend",
-		opt.Backend,
-		"--socket",
-		socketPath,
-		"--report",
-		reportPath,
-	)
-	hostCmd.Stdout = stderr
-	hostCmd.Stderr = stderr
-	if err := hostCmd.Start(); err != nil {
-		fmt.Fprintf(stderr, "start Surface host: %v\n", err)
-		return 1
-	}
-	hostDone := make(chan error, 1)
-	go func() { hostDone <- hostCmd.Wait() }()
-	if err := waitForSurfaceHostSocket(socketPath, hostDone, 2*time.Second); err != nil {
-		stopSurfaceHostProcess(hostCmd, hostDone)
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	defer stopSurfaceHostProcess(hostCmd, hostDone)
-
-	cmd := exec.Command(path)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	cmd.Env = surfaceHostEnv(os.Environ(), opt, socketPath, reportPath)
-	if err := cmd.Run(); err != nil {
-		if exit, ok := err.(*exec.ExitError); ok {
-			return exit.ExitCode()
-		}
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	return 0
-}
-
-func resolveSurfaceHostBinary() (string, error) {
-	if env := strings.TrimSpace(os.Getenv("TETRA_SURFACE_HOST_BIN")); env != "" {
-		return env, nil
-	}
-	if path, err := commandLookPath("tetra-surface-host"); err == nil {
-		return path, nil
-	}
-	exe, err := os.Executable()
-	if err == nil {
-		candidate := filepath.Join(filepath.Dir(exe), "tetra-surface-host")
-		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
-			return candidate, nil
-		}
-	}
-	return "", fmt.Errorf(
-		"tetra-surface-host not found; install it next to tetra or set TETRA_SURFACE_HOST_BIN",
-	)
-}
-
-func surfaceHostEnv(
-	base []string,
-	opt surfaceHostRunOptions,
-	socketPath string,
-	reportPath string,
-) []string {
-	env := append([]string(nil), base...)
-	values := map[string]string{}
-	for key, value := range opt.RequiredEnv {
-		values[key] = value
-	}
-	values["TETRA_SURFACE_HOST_SOCKET"] = socketPath
-	values["TETRA_SURFACE_HOST_REPORT"] = reportPath
-	for key, value := range values {
-		env = setEnvValue(env, key, value)
-	}
-	return env
-}
-
-func setEnvValue(env []string, key string, value string) []string {
-	prefix := key + "="
-	for i, entry := range env {
-		if strings.HasPrefix(entry, prefix) {
-			env[i] = prefix + value
-			return env
-		}
-	}
-	return append(env, prefix+value)
-}
-
-func waitForSurfaceHostSocket(
-	socketPath string,
-	hostDone <-chan error,
-	timeout time.Duration,
-) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		select {
-		case err := <-hostDone:
-			if err != nil {
-				return fmt.Errorf(
-					"Surface host exited before socket was ready: %w",
-					err,
-				)
-			}
-			return fmt.Errorf("Surface host exited before socket was ready")
-		default:
-		}
-		if info, err := os.Stat(socketPath); err == nil && !info.IsDir() {
-			return nil
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	return fmt.Errorf("timed out waiting for Surface host socket %s", socketPath)
-}
-
-func stopSurfaceHostProcess(cmd *exec.Cmd, done <-chan error) {
-	if cmd.Process == nil {
-		return
-	}
-	if cmd.ProcessState != nil {
-		return
-	}
-	_ = cmd.Process.Signal(os.Interrupt)
-	select {
-	case <-done:
-	case <-time.After(500 * time.Millisecond):
-		_ = cmd.Process.Kill()
-		<-done
-	}
-}
-
 type wasiRunner struct {
 	Name   string
 	Path   string
@@ -1426,6 +1181,13 @@ func discoverWebRunner() (string, error) {
 	)
 }
 
+// surfaceBrowserGPUFlags keeps the production browser runner capable of
+// exercising the lazy WebGPU path. Headless Chromium otherwise exposes no
+// adapter on some release channels even when WebGPU is implemented.
+func surfaceBrowserGPUFlags() []string {
+	return []string{"--enable-unsafe-webgpu"}
+}
+
 type webRuntimeRunner struct {
 	Name   string
 	Path   string
@@ -1454,6 +1216,15 @@ func discoverWebRuntimeRunner(repoRoot string) (webRuntimeRunner, error) {
 }
 
 func probeWebRunner(runner string) error {
+	return probeWebRunnerWithTimeout(runner, 10*time.Second)
+}
+
+func probeWebRunnerWithTimeout(runner string, timeout time.Duration) error {
+	profileDir, err := os.MkdirTemp("", "tetra-chromium-probe-")
+	if err != nil {
+		return fmt.Errorf("create isolated browser probe profile: %w", err)
+	}
+	defer os.RemoveAll(profileDir)
 	cmd := exec.Command(
 		runner,
 		"--headless",
@@ -1462,20 +1233,38 @@ func probeWebRunner(runner string) error {
 		"--disable-dev-shm-usage",
 		"--disable-crash-reporter",
 		"--disable-breakpad",
+		"--user-data-dir="+profileDir,
 		"--dump-dom",
 		"about:blank",
 	)
 	cmd.Stdout = io.Discard
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	configureWebProbeProcess(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Wait()
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		if err == nil {
+			return nil
+		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg != "" {
 			return fmt.Errorf("%w: %s", err, msg)
 		}
 		return err
+	case <-timer.C:
+		_ = terminateWebProbeProcess(cmd)
+		<-done
+		return fmt.Errorf("headless probe timed out after %s", timeout)
 	}
-	return nil
 }
 
 func execWASMProgram(path string, stdout io.Writer, stderr io.Writer) (int, error) {
@@ -1580,15 +1369,20 @@ func execWebProgramWithBrowserRunner(
 <html>
   <body>
     <pre id="result">pending</pre>
-    <script type="module">
-      import { runTetra } from './%s';
+    <script>
       const el = document.getElementById('result');
-      try {
-        const code = await runTetra(new URL('./%s', import.meta.url));
+      el.textContent = 'started';
+      globalThis.__tetraBrowserEvidence = { presents: 0, frameMetrics: [], profiles: [] };
+      import('./%s').then(async ({ runTetra }) => {
+        const code = await runTetra(new URL('./%s', document.baseURI), {
+          onPresent() { globalThis.__tetraBrowserEvidence.presents++; },
+          frameMetricsSink(handle, metrics) { globalThis.__tetraBrowserEvidence.frameMetrics.push({ handle: handle | 0, ...metrics }); },
+          profileSink(values) { globalThis.__tetraBrowserEvidence.profiles.push(values); },
+        });
         el.textContent = 'exit:' + (code | 0);
-      } catch (err) {
+      }).catch(err => {
         el.textContent = 'error:' + String(err && err.message ? err.message : err);
-      }
+      });
     </script>
   </body>
 </html>
@@ -1611,10 +1405,7 @@ func execWebProgramWithBrowserRunner(
 	server.Stdout = io.Discard
 	server.Stderr = io.Discard
 	if err := server.Start(); err != nil {
-		return 0, fmt.Errorf(
-			"cannot run target wasm32-web: start local HTTP server: %w",
-			err,
-		)
+		return 0, fmt.Errorf("cannot run target wasm32-web: start local HTTP server: %w", err)
 	}
 	defer func() {
 		if server.Process != nil {
@@ -1625,23 +1416,20 @@ func execWebProgramWithBrowserRunner(
 	time.Sleep(300 * time.Millisecond)
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/%s", port, filepath.Base(runnerHTML))
-	cmd := exec.Command(
-		runner,
-		"--headless",
-		"--disable-gpu",
+	browserArgs := append([]string{}, surfaceBrowserGPUFlags()...)
+	browserArgs = append(browserArgs, "--headless")
+	browserArgs = append(browserArgs,
 		"--no-sandbox",
 		"--virtual-time-budget=12000",
 		"--dump-dom",
 		url,
 	)
+	cmd := exec.Command(runner, browserArgs...)
 	var dom bytes.Buffer
 	cmd.Stdout = &dom
 	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
-		return 0, fmt.Errorf(
-			"cannot run target wasm32-web: browser runner failed: %w",
-			err,
-		)
+		return 0, fmt.Errorf("cannot run target wasm32-web: browser runner failed: %w", err)
 	}
 	result := extractWebRunnerResult(dom.String())
 	if strings.HasPrefix(result, "exit:") {
@@ -1660,9 +1448,276 @@ func execWebProgramWithBrowserRunner(
 			strings.TrimPrefix(result, "error:"),
 		)
 	}
-	return 1, fmt.Errorf(
-		"cannot run target wasm32-web: browser did not report an exit result",
+	if result == "pending" || result == "started" {
+		asyncResult, asyncErr := pollWebRunnerResultWithCDP(runner, url, "", stderr)
+		if asyncErr != nil {
+			return 1, fmt.Errorf("cannot run target wasm32-web: %w", asyncErr)
+		}
+		if strings.HasPrefix(asyncResult, "exit:") {
+			code, parseErr := strconv.Atoi(strings.TrimPrefix(asyncResult, "exit:"))
+			if parseErr != nil {
+				return 1, fmt.Errorf("cannot run target wasm32-web: invalid async browser exit result %q", asyncResult)
+			}
+			return code & 0xff, nil
+		}
+		return 1, fmt.Errorf("cannot run target wasm32-web: %s", strings.TrimPrefix(asyncResult, "error:"))
+	}
+	domDiagnostic := dom.String()
+	if len(domDiagnostic) > 2048 {
+		domDiagnostic = domDiagnostic[:2048] + "..."
+	}
+	return 1, fmt.Errorf("cannot run target wasm32-web: browser did not report an exit result; DOM=%q", domDiagnostic)
+}
+
+func execWebProgramWithBrowserScenario(path, runner, scenario string, stderr io.Writer) (string, error) {
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(absPath)
+	wasmFile := filepath.Base(absPath)
+	loaderFile := strings.TrimSuffix(wasmFile, filepath.Ext(wasmFile)) + ".mjs"
+	if !fileExists(filepath.Join(dir, loaderFile)) {
+		return "", fmt.Errorf("missing web loader %s", filepath.Join(dir, loaderFile))
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		return "", err
+	}
+	controlledWebGPUPrelude := ""
+	if scenario == "studio-webgpu-controlled" {
+		controlledWebGPUPrelude = `
+globalThis.__tetraControlledWebGPU={submissions:0,draws:0,lastVertexCount:0,cpuPresents:0,states:[],diagnostics:[],shaderCode:'',destroyedBuffers:0};
+{
+  const controlled=globalThis.__tetraControlledWebGPU;
+  const originalPutImageData=CanvasRenderingContext2D.prototype.putImageData;
+  CanvasRenderingContext2D.prototype.putImageData=function(...args){controlled.cpuPresents++; return originalPutImageData.apply(this,args);};
+  const pendingLoss=new Promise(() => {});
+  const device={
+    lost:pendingLoss,
+    createShaderModule(descriptor){controlled.shaderCode+='\n'+String(descriptor&&descriptor.code||''); return {descriptor};},
+    createRenderPipeline(){return {getBindGroupLayout(){return {};}};},
+    createBuffer(descriptor){return {descriptor,destroy(){controlled.destroyedBuffers++;}};},
+    createTexture(descriptor){return {descriptor,createView(){return {descriptor};},destroy(){}};},
+    createSampler(descriptor){return {descriptor};},
+    createBindGroup(descriptor){return {descriptor};},
+    createCommandEncoder(){return {
+      beginRenderPass(){return {setPipeline(){},setBindGroup(){},setVertexBuffer(){},draw(){controlled.draws++;},end(){}};},
+      finish(){return {};}
+    };},
+    queue:{writeBuffer(buffer,offset,data){if(buffer&&buffer.descriptor&&buffer.descriptor.label==='tetra-surface-webgpu-vertices') controlled.lastVertexCount=(data.byteLength/72)|0;},submit(){controlled.submissions++;}}
+  };
+  const gpu={
+    async requestAdapter(){return {async requestDevice(){return device;}};},
+    getPreferredCanvasFormat(){return 'bgra8unorm';}
+  };
+  Object.defineProperty(globalThis.navigator,'gpu',{configurable:true,value:gpu});
+  Object.defineProperty(globalThis,'GPUBufferUsage',{configurable:true,value:{COPY_DST:8,VERTEX:32,STORAGE:128}});
+  Object.defineProperty(globalThis,'GPUTextureUsage',{configurable:true,value:{TEXTURE_BINDING:4,RENDER_ATTACHMENT:16}});
+  const originalGetContext=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(kind,...args){
+    if(kind==='webgpu') return {configure(){},getCurrentTexture(){return {createView(){return {};}};}};
+    return originalGetContext.call(this,kind,...args);
+  };
+}
+`
+	} else if scenario == "studio-webgpu-real" {
+		controlledWebGPUPrelude = `
+globalThis.__tetraRealWebGPU={states:[],diagnostics:[],cpuPresents:0,deviceRequested:false,device:null,releaseDevice:null,lastTexture:null,format:'',usage:0,width:0,height:0,submissions:0,readbackPromise:null};
+{
+  const real=globalThis.__tetraRealWebGPU;
+  const originalPutImageData=CanvasRenderingContext2D.prototype.putImageData;
+  CanvasRenderingContext2D.prototype.putImageData=function(...args){real.cpuPresents++; return originalPutImageData.apply(this,args);};
+  if(globalThis.GPUAdapter&&GPUAdapter.prototype.requestDevice){
+    const nativeRequestDevice=GPUAdapter.prototype.requestDevice;
+    Object.defineProperty(GPUAdapter.prototype,'requestDevice',{configurable:true,value:async function(descriptor){
+      real.deviceRequested=true;
+      const device=await nativeRequestDevice.call(this,descriptor);
+      real.device=device;
+      device.addEventListener('uncapturederror',event=>real.diagnostics.push(String(event&&event.error&&event.error.message||'uncaptured WebGPU error')));
+      await new Promise(resolve=>{real.releaseDevice=resolve;});
+      return device;
+    }});
+  } else real.diagnostics.push('GPUAdapter.requestDevice unavailable');
+  if(globalThis.GPUQueue&&GPUQueue.prototype.submit){
+    const nativeSubmit=GPUQueue.prototype.submit;
+    Object.defineProperty(GPUQueue.prototype,'submit',{configurable:true,value:function(commands){
+      real.submissions++;
+      const submitted=nativeSubmit.call(this,commands);
+      if(real.device&&real.lastTexture&&real.width>0&&real.height>0&&(real.usage&GPUTextureUsage.COPY_SRC)){
+        try{
+          const bytesPerRow=(real.width*4+255)&~255;
+          const buffer=real.device.createBuffer({size:bytesPerRow*real.height,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+          const encoder=real.device.createCommandEncoder();
+          encoder.copyTextureToBuffer({texture:real.lastTexture},{buffer,bytesPerRow},{width:real.width,height:real.height,depthOrArrayLayers:1});
+          nativeSubmit.call(this,[encoder.finish()]);
+          const width=real.width,height=real.height,format=real.format;
+          real.readbackPromise=buffer.mapAsync(GPUMapMode.READ).then(()=>{
+            const mapped=new Uint8Array(buffer.getMappedRange()),pixels=new Uint8Array(width*height*4);
+            for(let y=0;y<height;y++) pixels.set(mapped.subarray(y*bytesPerRow,y*bytesPerRow+width*4),y*width*4);
+            buffer.unmap(); buffer.destroy();
+            return {width,height,format,pixels};
+          },error=>{try{buffer.destroy();}catch(_){} real.diagnostics.push(String(error&&error.message||error)); return null;});
+        }catch(error){real.diagnostics.push(String(error&&error.message||error));}
+      }
+      return submitted;
+    }});
+  }
+  const originalGetContext=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(kind,...args){
+    const context=originalGetContext.call(this,kind,...args);
+    if(kind!=='webgpu'||!context) return context;
+    const gpuCanvas=this;
+    return {
+      configure(configuration){real.format=String(configuration&&configuration.format||''); real.usage=Number(configuration&&configuration.usage||0); real.width=gpuCanvas.width|0; real.height=gpuCanvas.height|0; return context.configure(configuration);},
+      getCurrentTexture(){real.lastTexture=context.getCurrentTexture(); return real.lastTexture;}
+    };
+  };
+}
+`
+	}
+	runnerHTML := filepath.Join(dir, ".tetra-web-scenario-runner.html")
+	html := fmt.Sprintf(`<!doctype html><html><head><style>html,body{margin:0;width:100%%;height:100%%;overflow:hidden}canvas{outline:none}</style></head><body><pre id="result">pending</pre><script>
+const el=document.getElementById('result'); el.textContent='started';
+globalThis.__tetraBrowserEvidence={presents:0,frameMetrics:[],profiles:[],applicationSteps:[]};
+%s
+import('./%s').then(async ({runTetra}) => {
+  const code=await runTetra(new URL('./%s',document.baseURI),{
+    onPresent(){globalThis.__tetraBrowserEvidence.presents++;},
+    frameMetricsSink(handle,metrics){globalThis.__tetraBrowserEvidence.frameMetrics.push({handle:handle|0,...metrics});},
+    profileSink(values){globalThis.__tetraBrowserEvidence.profiles.push(values);},
+    gpuStateSink(value){const controlled=globalThis.__tetraControlledWebGPU; if(controlled){controlled.states.push(String(value&&value.state||'')); controlled.diagnostics.push(String(value&&value.diagnostic||''));} const real=globalThis.__tetraRealWebGPU; if(real){real.states.push(String(value&&value.state||'')); real.diagnostics.push(String(value&&value.diagnostic||''));}},
+    onApplicationStep(status){globalThis.__tetraBrowserEvidence.applicationSteps.push(status|0);}
+  }); el.textContent='exit:'+(code|0);
+}).catch(err => {el.textContent='error:'+String(err&&err.message?err.message:err);});
+</script></body></html>
+`, controlledWebGPUPrelude, loaderFile, wasmFile)
+	if err := os.WriteFile(runnerHTML, []byte(html), 0o644); err != nil {
+		return "", err
+	}
+	defer os.Remove(runnerHTML)
+	server := exec.Command("python3", "-m", "http.server", strconv.Itoa(port), "--bind", "127.0.0.1", "--directory", dir)
+	server.Stdout, server.Stderr = io.Discard, io.Discard
+	if err := server.Start(); err != nil {
+		return "", err
+	}
+	defer func() {
+		if server.Process != nil {
+			_ = server.Process.Kill()
+			_, _ = server.Process.Wait()
+		}
+	}()
+	time.Sleep(300 * time.Millisecond)
+	pageURL := fmt.Sprintf("http://127.0.0.1:%d/%s", port, filepath.Base(runnerHTML))
+	return pollWebRunnerResultWithCDP(runner, pageURL, scenario, stderr)
+}
+
+func pollWebRunnerResultWithCDP(runner, pageURL, scenario string, stderr io.Writer) (string, error) {
+	node, err := commandLookPath("node")
+	if err != nil {
+		return "", errors.New("async browser completion requires the compiler-owned Node CDP helper")
+	}
+	repoRoot, err := findRepoRoot()
+	if err != nil {
+		return "", err
+	}
+	helper := filepath.Join(repoRoot, "scripts", "tools", "chromium_wait_result.mjs")
+	if !fileExists(helper) {
+		return "", fmt.Errorf("missing compiler-owned CDP helper %s", helper)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	debugPort := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		return "", err
+	}
+	profileDir, err := os.MkdirTemp("", "tetra-chromium-profile-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(profileDir)
+	browserArgs := append([]string{}, surfaceBrowserGPUFlags()...)
+	if scenario == "studio-webgpu-real" {
+		browserArgs = append(browserArgs, "--ozone-platform=wayland", "--enable-logging=stderr")
+	} else {
+		browserArgs = append(browserArgs, "--headless")
+	}
+	browserArgs = append(browserArgs,
+		"--disable-dev-shm-usage", "--no-sandbox",
+		"--window-size=800,600", "--force-device-scale-factor=1",
+		"--remote-debugging-port="+strconv.Itoa(debugPort), "--user-data-dir="+profileDir, "about:blank",
 	)
+	browser := exec.Command(runner, browserArgs...)
+	browser.Stdout = io.Discard
+	var browserDiagnostics bytes.Buffer
+	browser.Stderr = &browserDiagnostics
+	if err := browser.Start(); err != nil {
+		return "", err
+	}
+	defer func() {
+		if browser.Process != nil {
+			_ = browser.Process.Kill()
+			_, _ = browser.Process.Wait()
+		}
+	}()
+	type target struct {
+		Type                 string `json:"type"`
+		URL                  string `json:"url"`
+		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+	}
+	client := &http.Client{Timeout: 250 * time.Millisecond}
+	deadline := time.Now().Add(5 * time.Second)
+	endpoint := ""
+	for endpoint == "" && time.Now().Before(deadline) {
+		response, requestErr := client.Get("http://127.0.0.1:" + strconv.Itoa(debugPort) + "/json/list")
+		if requestErr == nil {
+			var targets []target
+			responseRaw, readErr := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
+			_ = response.Body.Close()
+			decodeErr := readErr
+			if decodeErr == nil && len(responseRaw) > 1<<20 {
+				decodeErr = fmt.Errorf("Chromium target response exceeds 1 MiB")
+			}
+			if decodeErr == nil {
+				decodeErr = strictjson.DecodeExtensible(
+					responseRaw,
+					&targets,
+					strictjson.DefaultLimits(),
+				)
+			}
+			if decodeErr == nil {
+				for _, candidate := range targets {
+					if candidate.Type == "page" && candidate.WebSocketDebuggerURL != "" && candidate.URL == "about:blank" {
+						endpoint = candidate.WebSocketDebuggerURL
+						break
+					}
+				}
+			}
+		}
+		if endpoint == "" {
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+	if endpoint == "" {
+		return "", fmt.Errorf("Chromium CDP page target did not become ready: %s", strings.TrimSpace(browserDiagnostics.String()))
+	}
+	waiter := exec.Command(node, "--no-warnings", helper, endpoint, "12000", scenario, pageURL)
+	var output bytes.Buffer
+	waiter.Stdout = &output
+	waiter.Stderr = stderr
+	if err := waiter.Run(); err != nil {
+		return "", fmt.Errorf("Chromium CDP result polling failed: %w", err)
+	}
+	if scenario == "studio-webgpu-real" && browserDiagnostics.Len() > 0 && stderr != nil {
+		_, _ = io.WriteString(stderr, browserDiagnostics.String())
+	}
+	return strings.TrimSpace(output.String()), nil
 }
 
 func extractWebRunnerResult(dom string) string {
@@ -1680,8 +1735,7 @@ func findRepoRoot() (string, error) {
 		return "", err
 	}
 	for {
-		if fileExists(filepath.Join(dir, "go.work")) &&
-			fileExists(filepath.Join(dir, "examples")) {
+		if fileExists(filepath.Join(dir, "go.work")) && fileExists(filepath.Join(dir, "examples")) {
 			return dir, nil
 		}
 		parent := filepath.Dir(dir)
@@ -1806,10 +1860,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  build    validate source and emit or link artifacts")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "tooling commands:")
-	fmt.Fprintln(
-		w,
-		"  version targets features formats doctor actor-net project workspace new",
-	)
+	fmt.Fprintln(w, "  version targets features formats doctor actor-net project workspace new")
 	fmt.Fprintln(w, "  run smoke surface fmt test doc interface clean eco lsp")
 }
 
@@ -1827,19 +1878,9 @@ type cliProjectContext struct {
 	DependencyRoots []compiler.ModuleRoot
 }
 
-var defaultProjectSourceRoots = []string{
-	"src",
-	"ui",
-	"tests",
-	"drivers",
-	"kernel",
-	"game",
-	".",
-}
+var defaultProjectSourceRoots = []string{"src", "ui", "tests", "drivers", "kernel", "game", "."}
 
-func resolveCLIInput(
-	input string,
-) (string, compiler.WorldOptions, *cliProjectContext, error) {
+func resolveCLIInput(input string) (string, compiler.WorldOptions, *cliProjectContext, error) {
 	startDir, err := cliProjectStartDir(input)
 	if err != nil {
 		return "", compiler.WorldOptions{}, nil, err
@@ -1859,16 +1900,34 @@ func resolveCLIInput(
 	if input != "" && !projectReference {
 		entry, err := filepath.Abs(input)
 		if err != nil {
-			return "", compiler.WorldOptions{}, nil, fmt.Errorf(
-				"resolve input path: %w",
-				err,
-			)
+			return "", compiler.WorldOptions{}, nil, fmt.Errorf("resolve input path: %w", err)
 		}
 		return entry, compiler.WorldOptions{}, nil, nil
 	}
 
 	entry := ctx.EntryPath
 	opt := compiler.WorldOptions{
+		Root:            ctx.Root,
+		SourceRoots:     append([]string(nil), ctx.SourceRoots...),
+		DependencyRoots: append([]compiler.ModuleRoot(nil), ctx.DependencyRoots...),
+	}
+	return entry, opt, ctx, nil
+}
+
+func resolveCLIProjectInput(input string) (string, compiler.WorldOptions, *cliProjectContext, error) {
+	entry, opt, ctx, err := resolveCLIInput(input)
+	if err != nil || strings.TrimSpace(input) == "" || (ctx != nil && ctx.Found) {
+		return entry, opt, ctx, err
+	}
+	startDir, err := cliProjectStartDir(input)
+	if err != nil {
+		return "", compiler.WorldOptions{}, nil, err
+	}
+	ctx, err = discoverCLIProject(startDir)
+	if err != nil || ctx == nil || !ctx.Found {
+		return entry, opt, ctx, err
+	}
+	opt = compiler.WorldOptions{
 		Root:            ctx.Root,
 		SourceRoots:     append([]string(nil), ctx.SourceRoots...),
 		DependencyRoots: append([]compiler.ModuleRoot(nil), ctx.DependencyRoots...),
@@ -2038,13 +2097,7 @@ func projectArtifactInterfaceRoots(
 	}
 	sort.Slice(roots, func(i, j int) bool {
 		if roots[i].Root == roots[j].Root {
-			return strings.Join(
-				roots[i].SourceRoots,
-				",",
-			) < strings.Join(
-				roots[j].SourceRoots,
-				",",
-			)
+			return strings.Join(roots[i].SourceRoots, ",") < strings.Join(roots[j].SourceRoots, ",")
 		}
 		return roots[i].Root < roots[j].Root
 	})
@@ -2082,10 +2135,7 @@ func interfaceArtifactSourceRoot(root string, relPath string) (string, error) {
 	}
 	moduleName := interfaceArtifactModuleName(raw)
 	if moduleName == "" {
-		return "", fmt.Errorf(
-			"artifact interface %s: missing module declaration",
-			relPath,
-		)
+		return "", fmt.Errorf("artifact interface %s: missing module declaration", relPath)
 	}
 	moduleRel := filepath.ToSlash(
 		moduleRelPathWithExtension(moduleName, compiler.T4InterfaceExtension),
@@ -2201,12 +2251,7 @@ func validateDiscoveredProjectLock(ctx *cliProjectContext, target string) error 
 			projectSyncRepairCommand(ctx.Root, target, false),
 		)
 	}
-	issues, err := checkDeclaredCapsuleArtifacts(
-		ctx.CapsulePath,
-		target,
-		ctx.LockPath,
-		false,
-	)
+	issues, err := checkDeclaredCapsuleArtifacts(ctx.CapsulePath, target, ctx.LockPath, false)
 	if err != nil {
 		return fmt.Errorf("%s: %w", ctx.LockPath, err)
 	}
@@ -2228,14 +2273,7 @@ func validateDiscoveredProjectLock(ctx *cliProjectContext, target string) error 
 				repair,
 			)
 		}
-		return fmt.Errorf(
-			"%s: %s at %s%s%s",
-			ctx.LockPath,
-			issue.Kind,
-			issue.Path,
-			detail,
-			repair,
-		)
+		return fmt.Errorf("%s: %s at %s%s%s", ctx.LockPath, issue.Kind, issue.Path, detail, repair)
 	}
 	raw, err := os.ReadFile(ctx.LockPath)
 	if err != nil {
@@ -2283,11 +2321,7 @@ func projectLinkObjects(
 	if ctx == nil || !ctx.Found {
 		return append([]string(nil), explicit...), nil
 	}
-	projectObjects, err := projectArtifactObjectPaths(
-		ctx.Root,
-		ctx.Manifest.Artifacts,
-		target,
-	)
+	projectObjects, err := projectArtifactObjectPaths(ctx.Root, ctx.Manifest.Artifacts, target)
 	if err != nil {
 		return nil, err
 	}
@@ -2339,12 +2373,7 @@ func projectDependencyGraph(
 		}
 		depRoot, err := resolveDependencyProjectRoot(root, dep.Path)
 		if err != nil {
-			return nil, nil, fmt.Errorf(
-				"%s: dependency %s: %w",
-				manifest.Path,
-				dep.ID,
-				err,
-			)
+			return nil, nil, fmt.Errorf("%s: dependency %s: %w", manifest.Path, dep.ID, err)
 		}
 		switch state[depRoot] {
 		case projectDependencyVisiting:
@@ -2359,12 +2388,7 @@ func projectDependencyGraph(
 		state[depRoot] = projectDependencyVisiting
 		capsulePath, err := findCapsulePath(depRoot)
 		if err != nil {
-			return nil, nil, fmt.Errorf(
-				"%s: dependency %s: %w",
-				manifest.Path,
-				dep.ID,
-				err,
-			)
+			return nil, nil, fmt.Errorf("%s: dependency %s: %w", manifest.Path, dep.ID, err)
 		}
 		depManifest, err := parseCapsule(capsulePath)
 		if err != nil {
@@ -2374,10 +2398,7 @@ func projectDependencyGraph(
 			Root:        depRoot,
 			SourceRoots: projectSourceRoots(depManifest),
 		})
-		artifactRoots, err := projectArtifactInterfaceRoots(
-			depRoot,
-			depManifest.Artifacts,
-		)
+		artifactRoots, err := projectArtifactInterfaceRoots(depRoot, depManifest.Artifacts)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -2529,17 +2550,11 @@ type projectDependencyReport struct {
 
 func runProjectDeps(args []string, stdout io.Writer, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(
-			stderr,
-			"usage: tetra project deps <list|add|remove|check> [options]",
-		)
+		fmt.Fprintln(stderr, "usage: tetra project deps <list|add|remove|check> [options]")
 		return 2
 	}
 	if isHelpArgs(args) {
-		fmt.Fprintln(
-			stdout,
-			"usage: tetra project deps <list|add|remove|check> [options]",
-		)
+		fmt.Fprintln(stdout, "usage: tetra project deps <list|add|remove|check> [options]")
 		return 0
 	}
 	switch args[0] {
@@ -2711,11 +2726,7 @@ func runProjectDepsRemove(args []string, stdout io.Writer, stderr io.Writer) int
 		return 1
 	}
 	if version == "" && len(matches) > 1 {
-		fmt.Fprintf(
-			stderr,
-			"dependency %s has multiple versions; remove requires --version\n",
-			id,
-		)
+		fmt.Fprintf(stderr, "dependency %s has multiple versions; remove requires --version\n", id)
 		return 2
 	}
 	removed, err := removeDependencyFromCapsule(ctx.CapsulePath, id, version)
@@ -2776,10 +2787,7 @@ func runProjectDepsCheck(args []string, stdout io.Writer, stderr io.Writer) int 
 		)
 		if err != nil {
 			status = "fail"
-			issues = append(
-				issues,
-				projectDependencyReport{Status: "fail", Detail: err.Error()},
-			)
+			issues = append(issues, projectDependencyReport{Status: "fail", Detail: err.Error()})
 		} else {
 			manifests := append([]capsuleManifest{ctx.Manifest}, depManifests...)
 			if err := validateCapsuleGraph(manifests, ""); err != nil {
@@ -2862,11 +2870,7 @@ func runProjectInfo(args []string, stdout io.Writer, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "Lock: %s\n", report.LockPath)
 		}
 		fmt.Fprintf(stdout, "Entry: %s\n", report.EntryPath)
-		fmt.Fprintf(
-			stdout,
-			"Source roots: %s\n",
-			strings.Join(report.SourceRoots, ", "),
-		)
+		fmt.Fprintf(stdout, "Source roots: %s\n", strings.Join(report.SourceRoots, ", "))
 		fmt.Fprintf(stdout, "Targets: %s\n", strings.Join(report.Targets, ", "))
 		return 0
 	case "json":
@@ -2889,11 +2893,7 @@ func runProjectInfo(args []string, stdout io.Writer, stderr io.Writer) int {
 func runProjectSync(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("project sync", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	targetFlag := fs.String(
-		"target",
-		"",
-		"native target triple for generated .tobj artifacts",
-	)
+	targetFlag := fs.String("target", "", "native target triple for generated .tobj artifacts")
 	checkOnly := fs.Bool(
 		"check",
 		false,
@@ -2912,10 +2912,7 @@ func runProjectSync(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if *targetFlag != "" && *allTargets {
-		fmt.Fprintln(
-			stderr,
-			"project sync accepts either --target or --all-targets, not both",
-		)
+		fmt.Fprintln(stderr, "project sync accepts either --target or --all-targets, not both")
 		return 2
 	}
 	if fs.NArg() > 1 {
@@ -2943,11 +2940,7 @@ func runProjectSync(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 1
 		}
 		for i := range issues {
-			issues[i].Repair = projectSyncRepairCommand(
-				ctx.Root,
-				*targetFlag,
-				*allTargets,
-			)
+			issues[i].Repair = projectSyncRepairCommand(ctx.Root, *targetFlag, *allTargets)
 		}
 		if len(issues) > 0 {
 			writeArtifactIssues(stdout, issues, true)
@@ -3000,11 +2993,7 @@ func checkProjectSync(
 	lockPath string,
 	allTargets bool,
 ) ([]artifactIssue, error) {
-	useArtifactBuilder, err := projectSyncUsesArtifactBuilder(
-		ctx.Manifest,
-		targetFlag,
-		allTargets,
-	)
+	useArtifactBuilder, err := projectSyncUsesArtifactBuilder(ctx.Manifest, targetFlag, allTargets)
 	if err != nil {
 		return nil, err
 	}
@@ -3053,10 +3042,7 @@ func isWASMTargetTriple(triple string) bool {
 	return false
 }
 
-func checkProjectLockOnly(
-	lockPath string,
-	manifests []capsuleManifest,
-) ([]artifactIssue, error) {
+func checkProjectLockOnly(lockPath string, manifests []capsuleManifest) ([]artifactIssue, error) {
 	if _, err := os.Stat(lockPath); err != nil {
 		if os.IsNotExist(err) {
 			return []artifactIssue{{
@@ -3074,11 +3060,7 @@ func checkProjectLockOnly(
 	lock, err := decodeEcoLock(raw)
 	if err != nil {
 		return []artifactIssue{
-			{
-				Kind:   "invalid lock",
-				Path:   filepath.ToSlash(lockPath),
-				Detail: err.Error(),
-			},
+			{Kind: "invalid lock", Path: filepath.ToSlash(lockPath), Detail: err.Error()},
 		}, nil
 	}
 	current, err := buildEcoLockWithArtifactHashes(manifests)
@@ -3115,11 +3097,7 @@ func discoverProjectDepsContext(start string) (projectDepsContext, error) {
 	if err != nil {
 		return projectDepsContext{}, err
 	}
-	return projectDepsContext{
-		Root:        root,
-		CapsulePath: capsulePath,
-		Manifest:    manifest,
-	}, nil
+	return projectDepsContext{Root: root, CapsulePath: capsulePath, Manifest: manifest}, nil
 }
 
 func buildProjectDepsReport(ctx projectDepsContext) projectDepsReport {
@@ -3129,18 +3107,12 @@ func buildProjectDepsReport(ctx projectDepsContext) projectDepsReport {
 		Dependencies: []projectDependencyReport{},
 	}
 	for _, dep := range ctx.Manifest.Dependencies {
-		report.Dependencies = append(
-			report.Dependencies,
-			describeProjectDependency(ctx.Root, dep),
-		)
+		report.Dependencies = append(report.Dependencies, describeProjectDependency(ctx.Root, dep))
 	}
 	return report
 }
 
-func describeProjectDependency(
-	root string,
-	dep capsuleDependency,
-) projectDependencyReport {
+func describeProjectDependency(root string, dep capsuleDependency) projectDependencyReport {
 	item := projectDependencyReport{
 		ID:      dep.ID,
 		Version: dep.Version,
@@ -3217,14 +3189,7 @@ func writeProjectDependencyIssues(w io.Writer, issues []projectDependencyReport)
 			path = "-"
 		}
 		if issue.Detail != "" {
-			fmt.Fprintf(
-				w,
-				"%s %s %s: %s\n",
-				issue.ID,
-				issue.Version,
-				path,
-				issue.Detail,
-			)
+			fmt.Fprintf(w, "%s %s %s: %s\n", issue.ID, issue.Version, path, issue.Detail)
 		} else {
 			fmt.Fprintf(w, "%s %s %s: %s\n", issue.ID, issue.Version, path, issue.Status)
 		}
@@ -3306,9 +3271,7 @@ func appendDependencyToCapsule(path string, dep capsuleDependency) error {
 	line := formatCapsuleDependencyLine(dep)
 	if _, end, indent, ok := findCapsuleDepsSection(lines); ok {
 		depIndent := indent + "    "
-		lines = append(
-			lines[:end],
-			append([]string{depIndent + line}, lines[end:]...)...)
+		lines = append(lines[:end], append([]string{depIndent + line}, lines[end:]...)...)
 		return writeCapsuleText(path, lines, finalNewline)
 	}
 	if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) != "" {
@@ -3329,8 +3292,7 @@ func removeDependencyFromCapsule(path string, id string, version string) (int, e
 	removed := 0
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "//") ||
-			strings.HasPrefix(trimmed, "#") {
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
 			out = append(out, line)
 			continue
 		}
@@ -3400,8 +3362,7 @@ func findCapsuleDepsSection(lines []string) (int, int, string, bool) {
 	indent := ""
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "//") ||
-			strings.HasPrefix(trimmed, "#") {
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
 		if nextSection, ok := capsuleSectionHeader(trimmed); ok {
@@ -3476,11 +3437,7 @@ func runDoc(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doc", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	outPath := fs.String("o", "", "output markdown path; stdout when empty")
-	diagnostics := fs.String(
-		"diagnostics",
-		"text",
-		"diagnostics format: text, json, or toon",
-	)
+	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -3530,11 +3487,7 @@ func runCheck(args []string, stdout io.Writer, stderr io.Writer) int {
 		false,
 		"check interface/API surface without requiring executable output",
 	)
-	diagnostics := fs.String(
-		"diagnostics",
-		"text",
-		"diagnostics format: text, json, or toon",
-	)
+	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -3549,11 +3502,7 @@ func runCheck(args []string, stdout io.Writer, stderr io.Writer) int {
 		input = fs.Arg(0)
 	}
 	if fs.NArg() > 1 {
-		writeValidationDiagnostic(
-			stderr,
-			*diagnostics,
-			"check accepts at most one input path",
-		)
+		writeValidationDiagnostic(stderr, *diagnostics, "check accepts at most one input path")
 		return 2
 	}
 	input, worldOpt, projectCtx, err := resolveCLIInput(input)
@@ -3587,11 +3536,7 @@ func runFmt(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	check := fs.Bool("check", false, "check whether files are formatted")
 	write := fs.Bool("write", false, "rewrite files in place")
-	diagnostics := fs.String(
-		"diagnostics",
-		"text",
-		"diagnostics format: text, json, or toon",
-	)
+	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -3611,11 +3556,7 @@ func runFmt(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	paths := fs.Args()
 	if len(paths) == 0 {
-		writeValidationDiagnostic(
-			stderr,
-			*diagnostics,
-			"fmt requires at least one path",
-		)
+		writeValidationDiagnostic(stderr, *diagnostics, "fmt requires at least one path")
 		return 2
 	}
 	files, err := collectTetraFiles(paths)
@@ -3624,11 +3565,7 @@ func runFmt(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 1
 	}
 	if !*check && !*write && len(files) != 1 {
-		writeValidationDiagnostic(
-			stderr,
-			*diagnostics,
-			"fmt stdout mode accepts exactly one file",
-		)
+		writeValidationDiagnostic(stderr, *diagnostics, "fmt stdout mode accepts exactly one file")
 		return 2
 	}
 	dirty := false
@@ -3828,9 +3765,7 @@ func runnerSourcePathForModuleFile(
 ) (string, []byte, error) {
 	module := modulePathFromSource(src)
 	if module == "" {
-		return "", nil, fmt.Errorf(
-			"runner source has imports but no module declaration",
-		)
+		return "", nil, fmt.Errorf("runner source has imports but no module declaration")
 	}
 	root, err := moduleRootFromEntry(entryPath, module)
 	if err != nil {
@@ -3926,10 +3861,7 @@ func runWorkspaceInit(args []string, stdout io.Writer, stderr io.Writer) int {
 }
 
 func runWorkspaceAdd(args []string, stdout io.Writer, stderr io.Writer) int {
-	memberPath, workspaceStart, code, err := parseWorkspaceMemberMutationArgs(
-		"workspace add",
-		args,
-	)
+	memberPath, workspaceStart, code, err := parseWorkspaceMemberMutationArgs("workspace add", args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return code
@@ -4153,11 +4085,7 @@ func runWorkspaceGraph(args []string, stdout io.Writer, stderr io.Writer) int {
 func runWorkspaceSync(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("workspace sync", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	targetFlag := fs.String(
-		"target",
-		"",
-		"native target triple for generated .tobj artifacts",
-	)
+	targetFlag := fs.String("target", "", "native target triple for generated .tobj artifacts")
 	checkOnly := fs.Bool(
 		"check",
 		false,
@@ -4176,10 +4104,7 @@ func runWorkspaceSync(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if *targetFlag != "" && *allTargets {
-		fmt.Fprintln(
-			stderr,
-			"workspace sync accepts either --target or --all-targets, not both",
-		)
+		fmt.Fprintln(stderr, "workspace sync accepts either --target or --all-targets, not both")
 		return 2
 	}
 	if fs.NArg() > 1 {
@@ -4214,9 +4139,7 @@ func runWorkspaceSync(args []string, stdout io.Writer, stderr io.Writer) int {
 				return 1
 			}
 			for i := range issues {
-				issues[i].Repair = "tetra workspace sync " + filepath.ToSlash(
-					graph.Workspace.Root,
-				)
+				issues[i].Repair = "tetra workspace sync " + filepath.ToSlash(graph.Workspace.Root)
 			}
 			if len(issues) > 0 {
 				writeArtifactIssues(stdout, issues, true)
@@ -4255,29 +4178,13 @@ func runWorkspaceBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		false,
 		"type-check interface/API graph without emitting executable code",
 	)
-	islandsDebug := fs.Bool(
-		"islands-debug",
-		false,
-		"enable islands debug runtime checks",
-	)
+	islandsDebug := fs.Bool("islands-debug", false, "enable islands debug runtime checks")
 	emit := fs.String("emit", "exe", "emit mode: exe, object, or library")
-	runtimeMode := fs.String(
-		"runtime",
-		"auto",
-		"actors runtime: auto, selfhost, or builtin",
-	)
+	runtimeMode := fs.String("runtime", "auto", "actors runtime: auto, selfhost, or builtin")
 	runtimeObject := fs.String("runtime-object", "", "actors runtime object override")
 	jobs := fs.Int("jobs", 1, "parallel module build jobs")
-	artifactsMode := fs.String(
-		"artifacts",
-		"strict",
-		"artifact handling: strict or auto",
-	)
-	diagnostics := fs.String(
-		"diagnostics",
-		"text",
-		"diagnostics format: text, json, or toon",
-	)
+	artifactsMode := fs.String("artifacts", "strict", "artifact handling: strict or auto")
+	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
 	format := fs.String("format", "text", "workspace report format: text or json")
 	outDir := ""
 	fs.StringVar(&outDir, "o", "", "workspace output directory")
@@ -4313,11 +4220,7 @@ func runWorkspaceBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() > 1 {
-		writeValidationDiagnostic(
-			stderr,
-			*diagnostics,
-			"workspace build accepts at most one path",
-		)
+		writeValidationDiagnostic(stderr, *diagnostics, "workspace build accepts at most one path")
 		return 2
 	}
 	start := "."
@@ -4495,18 +4398,10 @@ func workspaceBuildOutputPath(
 func runWorkspaceTest(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("workspace test", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	target := fs.String(
-		"target",
-		defaultTarget(),
-		"target triple ("+supportedTargetsHelp+")",
-	)
+	target := fs.String("target", defaultTarget(), "target triple ("+supportedTargetsHelp+")")
 	failFast := fs.Bool("fail-fast", false, "stop after the first failed member")
 	format := fs.String("format", "text", "workspace report format: text or json")
-	diagnostics := fs.String(
-		"diagnostics",
-		"text",
-		"diagnostics format: text, json, or toon",
-	)
+	diagnostics := fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -4520,11 +4415,7 @@ func runWorkspaceTest(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() > 1 {
-		writeValidationDiagnostic(
-			stderr,
-			*diagnostics,
-			"workspace test accepts at most one path",
-		)
+		writeValidationDiagnostic(stderr, *diagnostics, "workspace test accepts at most one path")
 		return 2
 	}
 	start := "."
@@ -4659,19 +4550,11 @@ func runWorkspaceRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	}
 	member, ok := workspaceFindMember(graph, memberRel)
 	if !ok {
-		writeValidationDiagnostic(
-			stderr,
-			opt.Diagnostics,
-			"workspace member not found: "+memberRel,
-		)
+		writeValidationDiagnostic(stderr, opt.Diagnostics, "workspace member not found: "+memberRel)
 		return 2
 	}
 	if member.Status != "ok" {
-		writeDiagnostic(
-			stderr,
-			opt.Diagnostics,
-			fmt.Errorf("%s: %s", member.Path, member.Detail),
-		)
+		writeDiagnostic(stderr, opt.Diagnostics, fmt.Errorf("%s: %s", member.Path, member.Detail))
 		return 1
 	}
 	if opt.ArtifactsMode == "auto" {
@@ -4786,9 +4669,7 @@ func parseWorkspaceRunArgs(args []string) (workspaceRunOptions, int, error) {
 			return opt, 2, fmt.Errorf("unknown workspace run option %q", arg)
 		default:
 			if opt.Member != "" {
-				return opt, 2, fmt.Errorf(
-					"workspace run accepts exactly one member path",
-				)
+				return opt, 2, fmt.Errorf("workspace run accepts exactly one member path")
 			}
 			opt.Member = arg
 		}
@@ -4806,10 +4687,7 @@ func workspaceRunValue(args []string, index int, flagName string) (string, int, 
 	return args[index+1], index + 1, nil
 }
 
-func workspaceRunMemberArgs(
-	member workspaceMemberReport,
-	opt workspaceRunOptions,
-) []string {
+func workspaceRunMemberArgs(member workspaceMemberReport, opt workspaceRunOptions) []string {
 	args := []string{}
 	if opt.Target != "" {
 		args = append(args, "--target", opt.Target)
@@ -4869,10 +4747,7 @@ func workspaceBlockedDependency(
 	return "", false
 }
 
-func workspaceFindMember(
-	graph workspaceGraph,
-	memberPath string,
-) (workspaceMemberReport, bool) {
+func workspaceFindMember(graph workspaceGraph, memberPath string) (workspaceMemberReport, bool) {
 	for _, member := range graph.Nodes {
 		if member.Path == memberPath {
 			return member, true
@@ -4983,10 +4858,7 @@ func workspaceExecutionExitCode(report workspaceExecutionReport) int {
 	return 1
 }
 
-func parseWorkspaceMemberMutationArgs(
-	command string,
-	args []string,
-) (string, string, int, error) {
+func parseWorkspaceMemberMutationArgs(command string, args []string) (string, string, int, error) {
 	workspaceStart := "."
 	var member string
 	for i := 0; i < len(args); i++ {
@@ -5069,8 +4941,7 @@ func parseWorkspace(path string, root string) (workspaceManifest, error) {
 	sawWorkspace := false
 	for i, line := range strings.Split(string(raw), "\n") {
 		content := strings.TrimSpace(line)
-		if content == "" || strings.HasPrefix(content, "#") ||
-			strings.HasPrefix(content, "//") {
+		if content == "" || strings.HasPrefix(content, "#") || strings.HasPrefix(content, "//") {
 			continue
 		}
 		if strings.HasPrefix(content, "workspace ") {
@@ -5126,17 +4997,10 @@ func parseWorkspace(path string, root string) (workspaceManifest, error) {
 			workspace.Members = append(workspace.Members, member)
 			continue
 		}
-		return workspaceManifest{}, fmt.Errorf(
-			"%s:%d: unknown workspace field",
-			path,
-			i+1,
-		)
+		return workspaceManifest{}, fmt.Errorf("%s:%d: unknown workspace field", path, i+1)
 	}
 	if !sawWorkspace {
-		return workspaceManifest{}, fmt.Errorf(
-			"%s: missing workspace declaration",
-			path,
-		)
+		return workspaceManifest{}, fmt.Errorf("%s: missing workspace declaration", path)
 	}
 	return workspace, nil
 }
@@ -5195,10 +5059,7 @@ func buildWorkspaceGraph(start string) (workspaceGraph, error) {
 	if err != nil {
 		return workspaceGraph{}, err
 	}
-	graph := workspaceGraph{
-		Workspace: workspace,
-		ByRoot:    map[string]workspaceMemberReport{},
-	}
+	graph := workspaceGraph{Workspace: workspace, ByRoot: map[string]workspaceMemberReport{}}
 	graph.Nodes = describeWorkspaceMembers(workspace)
 	var issues []workspaceMemberReport
 	byID := map[string]workspaceMemberReport{}
@@ -5213,11 +5074,7 @@ func buildWorkspaceGraph(start string) (workspaceGraph, error) {
 			issues = append(issues, workspaceMemberReport{
 				Path:   node.Path,
 				Status: "fail",
-				Detail: fmt.Sprintf(
-					"duplicate capsule id %s (also %s)",
-					node.CapsuleID,
-					prev.Path,
-				),
+				Detail: fmt.Sprintf("duplicate capsule id %s (also %s)", node.CapsuleID, prev.Path),
 			})
 		} else {
 			byID[node.CapsuleID] = node
@@ -5231,11 +5088,7 @@ func buildWorkspaceGraph(start string) (workspaceGraph, error) {
 		if err != nil {
 			issues = append(
 				issues,
-				workspaceMemberReport{
-					Path:   node.Path,
-					Status: "invalid",
-					Detail: err.Error(),
-				},
+				workspaceMemberReport{Path: node.Path, Status: "invalid", Detail: err.Error()},
 			)
 			continue
 		}
@@ -5285,11 +5138,7 @@ func buildWorkspaceGraph(start string) (workspaceGraph, error) {
 		if err != nil {
 			issues = append(
 				issues,
-				workspaceMemberReport{
-					Path:   node.Path,
-					Status: "fail",
-					Detail: err.Error(),
-				},
+				workspaceMemberReport{Path: node.Path, Status: "fail", Detail: err.Error()},
 			)
 			continue
 		}
@@ -5297,11 +5146,7 @@ func buildWorkspaceGraph(start string) (workspaceGraph, error) {
 		if err := validateCapsuleGraph(manifests, ""); err != nil {
 			issues = append(
 				issues,
-				workspaceMemberReport{
-					Path:   node.Path,
-					Status: "fail",
-					Detail: err.Error(),
-				},
+				workspaceMemberReport{Path: node.Path, Status: "fail", Detail: err.Error()},
 			)
 		}
 	}
@@ -5422,11 +5267,7 @@ func syncWorkspaceProject(
 	jobs int,
 ) error {
 	lockPath := filepath.Join(ctx.Root, compiler.SemanticLockFileName)
-	useArtifactBuilder, err := projectSyncUsesArtifactBuilder(
-		ctx.Manifest,
-		targetFlag,
-		allTargets,
-	)
+	useArtifactBuilder, err := projectSyncUsesArtifactBuilder(ctx.Manifest, targetFlag, allTargets)
 	if err != nil {
 		return err
 	}

@@ -385,6 +385,9 @@ func validateToolCapsule(value ToolCapsuleV1) error {
 		objects[object.ObjectID] = object
 	}
 	for _, binding := range value.Executables {
+		if binding.DependencyObjectIDs == nil || binding.SubprocessExecutableIDs == nil || binding.ConfigurationObjectIDs == nil {
+			return errors.New("TOOL_CAPSULE_CLOSURE_NULL")
+		}
 		object, ok := objects[binding.ExecutableID]
 		if !ok || object.SHA256 != binding.ObjectSHA256 || binding.CapsuleTreeSHA256 != value.TreeSHA256 || binding.ProducerReceiptSHA256 != value.ProducerReceiptSHA256 {
 			return errors.New("TOOL_CAPSULE_EXECUTABLE_BINDING_MISMATCH")

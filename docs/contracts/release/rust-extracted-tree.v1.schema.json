@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/rust-extracted-tree.v1.schema.json",
+  "title": "RustExtractedTreeManifestV1",
+  "$comment": "Identity domain tetra.release.rust-extracted-tree.v1; outer ID key source_tree_id; RFC 8785, the frozen Native Toolchain V3 section 9.2 preimage, and the active Native Toolchain V6 terminal-Rust overrides are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "source_row",
+    "archive_binding",
+    "root_name",
+    "archive_profile",
+    "entry_count",
+    "directory_count",
+    "regular_count",
+    "symlink_count",
+    "hardlink_group_count",
+    "expanded_bytes",
+    "rows",
+    "ordered_rows_sha256",
+    "stage0_row",
+    "limits",
+    "nonclaims",
+    "source_tree_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/rust-extracted-tree.v1.schema.json"
+    },
+    "source_row": {
+      "$ref": "native-bootstrap-source-row.v2.schema.json"
+    },
+    "archive_binding": {
+      "$ref": "artifact-binding.v1.schema.json"
+    },
+    "root_name": {
+      "const": "rustc-1.97.1-src"
+    },
+    "archive_profile": {
+      "const": "RUST_1_97_1_SOURCE_V2"
+    },
+    "entry_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "const": 323914
+    },
+    "directory_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "const": 42427
+    },
+    "regular_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "const": 281339
+    },
+    "symlink_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "const": 148
+    },
+    "hardlink_group_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "const": 0
+    },
+    "expanded_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "$ref": "rust-tree-entry-row.v1.schema.json"
+      },
+      "minItems": 323914,
+      "maxItems": 323914
+    },
+    "ordered_rows_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "stage0_row": {
+      "$ref": "rust-tree-entry-row.v1.schema.json"
+    },
+    "limits": {
+      "$ref": "limit-profile.v1.schema.json"
+    },
+    "nonclaims": {
+      "$ref": "nonclaim-set.v1.schema.json"
+    },
+    "source_tree_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

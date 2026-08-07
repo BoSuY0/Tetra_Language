@@ -79,8 +79,74 @@ func TestLinkObjectWebImportExportShape(t *testing.T) {
 	if exports["tetra_main"] != 0x00 {
 		t.Fatalf("tetra_main export kind = 0x%x, want func", exports["tetra_main"])
 	}
+	if exports["__tetra_heap_cursor"] != 0x03 {
+		t.Fatalf("heap cursor export kind = 0x%x, want global", exports["__tetra_heap_cursor"])
+	}
 	if _, ok := exports["_start"]; ok {
 		t.Fatalf("web module exported _start: %#v", exports)
+	}
+}
+
+func TestLinkObjectExportsExplicitTetraFunctionName(t *testing.T) {
+	obj, err := CodegenObject([]ir.IRFunc{
+		{
+			Name:        "main",
+			ParamSlots:  0,
+			LocalSlots:  0,
+			ReturnSlots: 1,
+			Instrs: []ir.IRInstr{
+				{Kind: ir.IRConstI32, Imm: 0},
+				{Kind: ir.IRReturn},
+			},
+		},
+		{
+			Name:        "surface_web_step",
+			ExportName:  "tetra_surface_web_step",
+			ParamSlots:  0,
+			LocalSlots:  0,
+			ReturnSlots: 1,
+			Instrs: []ir.IRInstr{
+				{Kind: ir.IRConstI32, Imm: 7},
+				{Kind: ir.IRReturn},
+			},
+		},
+	}, "main")
+	if err != nil {
+		t.Fatalf("CodegenObject: %v", err)
+	}
+	mod, err := LinkObject(obj)
+	if err != nil {
+		t.Fatalf("LinkObject: %v", err)
+	}
+	exports := wasmExports(t, mod)
+	if exports["tetra_surface_web_step"] != 0x00 {
+		t.Fatalf("explicit Tetra export kind = 0x%x, want func; exports=%#v", exports["tetra_surface_web_step"], exports)
+	}
+}
+
+func TestLinkObjectRejectsExplicitExportCollisionWithGeneratedWebABI(t *testing.T) {
+	obj := &Object{
+		MainName: "main",
+		Functions: []Function{
+			{
+				Name:        "main",
+				ParamSlots:  0,
+				LocalSlots:  0,
+				ReturnSlots: 1,
+				Instrs:      []ir.IRInstr{{Kind: ir.IRConstI32, Imm: 0}, {Kind: ir.IRReturn}},
+			},
+			{
+				Name:        "step",
+				ExportName:  "tetra_main",
+				ParamSlots:  0,
+				LocalSlots:  0,
+				ReturnSlots: 1,
+				Instrs:      []ir.IRInstr{{Kind: ir.IRConstI32, Imm: 0}, {Kind: ir.IRReturn}},
+			},
+		},
+	}
+	if _, err := LinkObject(obj); err == nil || !strings.Contains(err.Error(), "reserved Web ABI export 'tetra_main'") {
+		t.Fatalf("LinkObject collision error = %v", err)
 	}
 }
 
@@ -128,11 +194,129 @@ func TestLinkObjectImportsSurfaceHostABI(t *testing.T) {
 	}
 }
 
+func TestLinkObjectImportsSurfaceHostABIV2WithoutLegacyHost(t *testing.T) {
+	obj, err := CodegenObject([]ir.IRFunc{{
+		Name: "main", ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRCall, Name: "__tetra_surface_host_v2_abi_version", ArgSlots: 0, RetSlots: 1},
+			{Kind: ir.IRReturn},
+		},
+	}}, "main")
+	if err != nil {
+		t.Fatalf("CodegenObject: %v", err)
+	}
+	mod, err := LinkObject(obj)
+	if err != nil {
+		t.Fatalf("LinkObject: %v", err)
+	}
+	imports := wasmImports(t, mod)
+	if got := imports["tetra_surface_host_v2"]; !stringSetHas(got, "__tetra_surface_host_v2_abi_version") {
+		t.Fatalf("Surface Host v2 imports = %#v", imports)
+	}
+	if _, legacy := imports["tetra_surface_host_v1"]; legacy {
+		t.Fatalf("Surface Host v2 module imported legacy host: %#v", imports)
+	}
+}
+
+func TestLoaderRequiresExplicitRealSurfaceHostV2Bridge(t *testing.T) {
+	src := string(LoaderModule("app.wasm"))
+	for _, want := range []string{
+		`entry.module === "tetra_surface_host_v2"`,
+		"surface Host ABI v2 bridge is required",
+		"resolveSurfaceHostV2(instanceRef, surfaceHostV2)",
+		"surfaceHostV2 = null",
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("loader missing Host v2 boundary %q:\n%s", want, src)
+		}
+	}
+}
+
+func TestLoaderProvidesCanonicalBrowserSurfaceHostV2(t *testing.T) {
+	src := string(LoaderModule("app.wasm"))
+	for _, want := range []string{
+		"export function createSurfaceHostV2BrowserBridge(instanceRef, options)",
+		"__tetra_surface_host_v2_window_create(specPtr, specLen, outHandlePtr)",
+		"__tetra_surface_host_v2_wait_events(eventsPtr, eventsLen, requiredPtr, timeoutMS)",
+		"__tetra_surface_host_v2_acquire_frame(handle, minimumBytes, outLeasePtr, outLeaseLen)",
+		"__tetra_surface_host_v2_present_damage(handle, packetPtr, packetLen)",
+		"window.context.putImageData(image, 0, 0, dirty.left, dirty.top",
+		"on(\"compositionupdate\"",
+		"on(\"pointermove\"",
+		"requestAnimationFrame",
+		"PACKET_MAGIC = 843600724",
+		"DAMAGE_MAGIC = 843924564",
+		"packet.commandCount > 256",
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("loader missing browser Host v2 contract %q:\n%s", want, src)
+		}
+	}
+}
+
+func TestLoaderRunTetraCreatesDefaultBrowserSurfaceHostV2(t *testing.T) {
+	src := string(LoaderModule("app.wasm"))
+	for _, want := range []string{
+		"function createDefaultSurfaceHostV2Options(options)",
+		"lifecycleTarget: options && options.lifecycleTarget || globalThis",
+		"clipboard: options && options.clipboard || null",
+		"storage: options && options.storage || null",
+		"settingsSink: options && options.settingsSink || null",
+		"removeCanvasOnDestroy: true",
+		"documentRef.createElement(\"canvas\")",
+		"canvas.setAttribute(\"data-tetra-surface-window\"",
+		"canvas.style.width = options && options.fitSurfaceRoot === false ? spec.width26_6 / 64 + \"px\" : \"100%\"",
+		"canvas.style.height = options && options.fitSurfaceRoot === false ? spec.height26_6 / 64 + \"px\" : \"100%\"",
+		"root.appendChild(canvas)",
+		"export async function runTetra(moduleURL = TETRA_WASM_URL, options = null)",
+		"createDefaultSurfaceHostV2Options(options)",
+		"instantiateTetra(moduleURL, textRuntimeURL, null, surfaceHostV2)",
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("loader missing default Surface Host v2 bootstrap %q:\n%s", want, src)
+		}
+	}
+	page := string(UIHTMLPage("app.wasm", "app.mjs", "app.ui.web.mjs"))
+	if !strings.Contains(page, "await runTetra(new URL(\"./app.wasm\", import.meta.url), { surfaceRoot: root })") {
+		t.Fatalf("browser page did not pass its engine presentation root to runTetra:\n%s", page)
+	}
+}
+
+func TestLoaderProvidesTransactionalSurfaceDevSession(t *testing.T) {
+	src := string(LoaderModule("app.wasm"))
+	for _, want := range []string{
+		"export async function createTetraDevSession(",
+		"surface state schema mismatch",
+		"tetra Surface dev: app SHA-256 mismatch",
+		"manifest.app.bytes",
+		"synchronousPresent: requireFirstPresent",
+		"frameTimingSink: options && options.frameTimingSink || null",
+		"frameMetricsSink: options && options.frameMetricsSink || null",
+		"profileSink: options && options.profileSink || null",
+		"gpuStateSink: options && options.gpuStateSink || null",
+		"enableWebGPU: !(options && options.enableWebGPU === false)",
+		"candidate first present timed out",
+		"globalThis.clearTimeout(firstPresentTimer)",
+		"candidateRoot.children",
+		"root.replaceChildren(...candidateChildren)",
+		"activeLifecycle.close()",
+		"candidateLifecycle.close()",
+		"firstFramePresented: true",
+		"status: \"committed\"",
+		"export async function watchTetraDevGenerations(",
+		"cache: \"no-store\"",
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("loader missing transactional Surface dev session %q:\n%s", want, src)
+		}
+	}
+}
+
 func TestLoaderModuleProvidesCompilerOwnedSurfaceHostABI(t *testing.T) {
 	src := string(LoaderModule("app.wasm"))
 	for _, want := range []string{
 		"function createSurfaceHost(instanceRef)",
-		"tetra_surface_host_v1: createSurfaceHost(instanceRef)",
+		"tetra_surface_host_v1: surfaceHost || createSurfaceHost(instanceRef)",
 		"__tetra_surface_open(titlePtr, titleLen, width, height)",
 		"__tetra_surface_poll_event_x(handle)",
 		"__tetra_surface_poll_event_y(handle)",
@@ -145,6 +329,7 @@ func TestLoaderModuleProvidesCompilerOwnedSurfaceHostABI(t *testing.T) {
 		"__tetra_surface_poll_composition_into(handle, eventPtr, eventLen)",
 		"__tetra_surface_present_rgba(handle, pixelsPtr, pixelsLen, width, height, stride)",
 		"__tetra_surface_now_ms()",
+		"Math.floor(globalThis.performance.now())",
 	} {
 		if !strings.Contains(src, want) {
 			t.Fatalf("loader missing %q:\n%s", want, src)
@@ -344,6 +529,21 @@ func TestCodegenObjectWebRejectsInvalidFunctionMetadata(t *testing.T) {
 				t.Fatalf("error = %v, want substring %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestFunctionIndexNamesUseFinalImportOffset(t *testing.T) {
+	obj, err := CodegenObject([]ir.IRFunc{
+		{Name: "app.first", LocalSlots: 0, ReturnSlots: 0},
+		{Name: "app.second", LocalSlots: 0, ReturnSlots: 0},
+	}, "app.first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := len(wasmImportsForObject(obj.Functions))
+	names := FunctionIndexNames(obj)
+	if len(names) != 2 || names[base] != "app.first" || names[base+1] != "app.second" {
+		t.Fatalf("function index names = %#v, import base=%d", names, base)
 	}
 }
 

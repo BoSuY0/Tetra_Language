@@ -179,6 +179,18 @@ func Decode(raw []byte, output any, limits Limits) error {
 	return decoder.Decode(output)
 }
 
+// DecodeUseNumber applies closed-schema strict decoding while preserving every
+// generic JSON number as json.Number for exact canonical re-encoding.
+func DecodeUseNumber(raw []byte, output any, limits Limits) error {
+	if err := Validate(raw, limits); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(output)
+}
+
 // DecodeExtensible applies the same bounded RFC 8259 preflight as Decode while
 // allowing unknown fields in typed destinations intended as extensible schemas.
 func DecodeExtensible(raw []byte, output any, limits Limits) error {

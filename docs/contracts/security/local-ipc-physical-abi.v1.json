@@ -1,0 +1,404 @@
+{
+  "schema": "tetra.security.local-ipc-physical-abi.v1",
+  "decision": "TD-008-SP1",
+  "platform": "linux-x64",
+  "transport": {
+    "family": "AF_UNIX",
+    "type": "SOCK_SEQPACKET",
+    "socket_flags": [
+      "SOCK_CLOEXEC",
+      "SOCK_NONBLOCK"
+    ],
+    "wire_endian": "big",
+    "packet_formula": "header[48] || payload || auth_tag[32]",
+    "header_bytes": 48,
+    "auth_tag_bytes": 32,
+    "receive_syscall": "recvmsg",
+    "receive_count_per_record": 1,
+    "receive_flags": [
+      "MSG_DONTWAIT",
+      "MSG_CMSG_CLOEXEC"
+    ]
+  },
+  "frozen_details": {
+    "header": {
+      "name": "LocalIPCHeaderV1",
+      "bytes": 48,
+      "endian": "big",
+      "fields": [
+        {"offset": 0, "name": "magic", "type": "bytes8", "constant": "TETRAIPC"},
+        {"offset": 8, "name": "version", "type": "u16", "constant": "1"},
+        {"offset": 10, "name": "header_bytes", "type": "u16", "constant": "48"},
+        {"offset": 12, "name": "channel_kind", "type": "u16"},
+        {"offset": 14, "name": "message_type", "type": "u16"},
+        {"offset": 16, "name": "flags", "type": "u32"},
+        {"offset": 20, "name": "payload_bytes", "type": "u32"},
+        {"offset": 24, "name": "connection_epoch", "type": "u64"},
+        {"offset": 32, "name": "sequence", "type": "u64"},
+        {"offset": 40, "name": "request_id", "type": "u64"}
+      ]
+    },
+    "application_prefix": {
+      "name": "ApplicationPrefixV1",
+      "bytes": 32,
+      "endian": "big",
+      "body_bytes_rule": "payload_bytes_minus_32",
+      "fields": [
+        {"offset": 0, "name": "op_id", "type": "u32"},
+        {"offset": 4, "name": "status_code", "type": "u32"},
+        {"offset": 8, "name": "absolute_monotonic_deadline_ns", "type": "u64"},
+        {"offset": 16, "name": "object_handle", "type": "u64"},
+        {"offset": 24, "name": "body_bytes", "type": "u32"},
+        {"offset": 28, "name": "reserved_zero", "type": "u32", "constant": "0"}
+      ]
+    },
+    "channel_kinds": [
+      {"id": 1, "name": "SURFACE"},
+      {"id": 2, "name": "NODE_AGENT"},
+      {"id": 3, "name": "LAUNCHER_CONTROL"}
+    ],
+    "message_types": [
+      {"id": 1, "name": "CLIENT_HELLO"},
+      {"id": 2, "name": "SERVER_CHALLENGE"},
+      {"id": 3, "name": "CLIENT_FINISH"},
+      {"id": 4, "name": "SERVER_FINISH"},
+      {"id": 5, "name": "REQUEST"},
+      {"id": 6, "name": "RESPONSE"},
+      {"id": 7, "name": "EVENT"},
+      {"id": 8, "name": "CANCEL"},
+      {"id": 9, "name": "CLOSE"},
+      {"id": 10, "name": "ERROR"}
+    ],
+    "flag_bits": [
+      {"id": 1, "name": "HAS_FD"},
+      {"id": 2, "name": "RESPONSE_FINAL"},
+      {"id": 4, "name": "ERROR_REDACTED"}
+    ],
+    "launcher_ticket": {
+      "name": "LauncherTicketV1",
+      "bytes": 192,
+      "endian": "little",
+      "creation_flags": ["MFD_ALLOW_SEALING", "MFD_CLOEXEC"],
+      "required_seals": ["F_SEAL_WRITE", "F_SEAL_GROW", "F_SEAL_SHRINK", "F_SEAL_SEAL"],
+      "ttl_max_ms": 5000,
+      "secret_forbidden_locations": ["argv", "environment", "pathname", "persistent_storage"],
+      "fields": [
+        {"offset": 0, "name": "magic", "type": "bytes8", "constant": "T4TICK01"},
+        {"offset": 8, "name": "version", "type": "u16", "constant": "1"},
+        {"offset": 10, "name": "bytes", "type": "u16", "constant": "192"},
+        {"offset": 12, "name": "channel", "type": "u16"},
+        {"offset": 14, "name": "flags", "type": "u16", "constant": "0"},
+        {"offset": 16, "name": "ticket_id", "type": "bytes16"},
+        {"offset": 32, "name": "session_secret", "type": "bytes32"},
+        {"offset": 64, "name": "local_process_epoch", "type": "bytes16"},
+        {"offset": 80, "name": "expected_peer_process_epoch", "type": "bytes16"},
+        {"offset": 96, "name": "protocol_digest", "type": "bytes32"},
+        {"offset": 128, "name": "expected_peer_binding_digest", "type": "bytes32"},
+        {"offset": 160, "name": "issued_mono_ns", "type": "u64"},
+        {"offset": 168, "name": "expires_mono_ns", "type": "u64"},
+        {"offset": 176, "name": "reserved_zero", "type": "bytes16", "constant": "all-zero"}
+      ]
+    },
+    "endpoint_policy": {
+      "surface": "inherited_AF_UNIX_SOCK_SEQPACKET_socketpair_only",
+      "node_agent_path": "${XDG_RUNTIME_DIR}/tetra/v1/node-agent.sock",
+      "tmp_fallback": false,
+      "directory_mode": "0700",
+      "socket_mode": "0600",
+      "path_creation": "descriptor_relative_no_follow",
+      "existing_path_removal": "only_exact_type_uid_mode_device_inode_instance_registry_match",
+      "pathname_peer_check": "SO_PEERCRED_plus_exactly_one_SCM_CREDENTIALS",
+      "identity_binding": [
+        "launcher_pid_registry",
+        "pidfd",
+        "proc_starttime",
+        "executable_sha256",
+        "process_epoch",
+        "ticket",
+        "protocol_digest"
+      ]
+    },
+    "peer_binding": {
+      "bytes": 216,
+      "endian": "big",
+      "fields": [
+        "client_uid_u32",
+        "client_gid_u32",
+        "client_pid_u32",
+        "server_uid_u32",
+        "server_gid_u32",
+        "server_pid_u32",
+        "client_starttime_u64",
+        "server_starttime_u64",
+        "client_process_epoch_16",
+        "server_process_epoch_16",
+        "client_executable_sha256_32",
+        "server_executable_sha256_32",
+        "ticket_id_16",
+        "protocol_digest_32",
+        "launcher_registry_digest_32"
+      ]
+    },
+    "handshake": {
+      "messages": [
+        {"name": "ClientHelloV1", "message_type": 1, "payload_bytes": 96, "epoch": "zero", "sequence": 1, "request_id": 0, "flags": 0},
+        {"name": "ServerChallengeV1", "message_type": 2, "payload_bytes": 144, "epoch": "chosen_random_nonzero", "sequence": 1, "request_id": 0, "flags": 0},
+        {"name": "ClientFinishV1", "message_type": 3, "payload_bytes": 64, "epoch": "chosen", "sequence": 2, "request_id": 0, "flags": 0},
+        {"name": "ServerFinishV1", "message_type": 4, "payload_bytes": 64, "epoch": "chosen", "sequence": 2, "request_id": 0, "flags": 0}
+      ],
+      "client_hello_fields": ["client_nonce_32", "protocol_digest_32", "client_process_epoch_16", "launcher_ticket_id_16"],
+      "server_challenge_fields": ["echoed_client_nonce_32", "server_nonce_32", "protocol_digest_32", "server_process_epoch_16", "connection_epoch_u64", "ticket_id_16", "reserved_zero_8"],
+      "finish_fields": ["transcript_digest_32", "peer_binding_digest_32"],
+      "application_first_sequence": 3,
+      "cryptography": {
+        "client_hello_tag": "HMAC-SHA256(secret, client-hello NUL || raw_client_header || client_payload || expected_peer_binding_digest)",
+        "transcript": "SHA256(tetra.ipc.auth.v1 NUL || peer_binding_bytes || raw_client_header || client_payload || raw_challenge_header || challenge_payload)",
+        "challenge_tag": "HMAC-SHA256(secret, server-challenge NUL || raw_challenge_header || challenge_payload || transcript)",
+        "c2s": "HKDF-SHA256(secret, client_nonce || server_nonce, tetra.ipc.c2s.v1 NUL || transcript)",
+        "s2c": "HKDF-SHA256(secret, client_nonce || server_nonce, tetra.ipc.s2c.v1 NUL || transcript)",
+        "client_finish_tag": "HMAC-SHA256(c2s, client-finish NUL || raw_client_finish_header || client_finish_payload)",
+        "server_finish_tag": "HMAC-SHA256(s2c, server-finish NUL || raw_server_finish_header || server_finish_payload)",
+        "data_tag": "HMAC-SHA256(direction_key, tetra.ipc.packet.v1 NUL || header || payload)"
+      }
+    },
+    "ticket_lifecycle": {
+      "states": ["ISSUED", "RESERVED", "CONSUMED", "REVOKED"],
+      "reserve": "valid_client_hello_tag_and_peer_binding_CAS_ISSUED_to_RESERVED_before_allocation_or_response",
+      "consume": "server_finish_CAS_RESERVED_to_CONSUMED",
+      "revoke": "timeout_parse_or_MAC_error_peer_death_or_shutdown_CAS_to_REVOKED",
+      "backward_transition": false,
+      "second_client_hello_response": false
+    },
+    "connection_lifecycle": {
+      "states": ["NEW", "PEER_VERIFIED", "CHALLENGE_SENT", "AUTHENTICATED", "DRAINING", "CLOSED"],
+      "sequence_policy": "exact_next_no_replay_window",
+      "sequence_exhaustion": "close",
+      "connection_epoch": "random_nonzero_not_reused",
+      "request_id_range": "1..0x7fffffffffffffff",
+      "server_event_bit": 63,
+      "zero_request_id": "handshake_only",
+      "owner": "one_Kernel_reactor",
+      "completion_publish": "release",
+      "completion_consume": "acquire"
+    },
+    "deadlines_ms": {
+      "connect": 5000,
+      "handshake_leg": 1000,
+      "complete_handshake": 5000,
+      "control": 5000,
+      "long_operation": 30000,
+      "idle": 30000,
+      "clock": "CLOCK_MONOTONIC",
+      "encoding": "absolute_nanoseconds"
+    },
+    "surface_frame_lease": {
+      "name": "SurfaceFrameLeaseWireV1",
+      "bytes": 128,
+      "endian": "big",
+      "pixel_format": "BGRA8_PREMULTIPLIED_SRGB",
+      "pixel_format_id": 1,
+      "logical_cap_bytes": 67108864,
+      "required_seals": ["F_SEAL_WRITE", "F_SEAL_GROW", "F_SEAL_SHRINK", "F_SEAL_SEAL"],
+      "future_write_seal_substitute": false,
+      "transient_authority_registry_install": false,
+      "send_syscall": "sendmsg(MSG_DONTWAIT|MSG_NOSIGNAL)",
+      "send_count": 1,
+      "ack_after": "host_read_only_unmap_and_close",
+      "fields": [
+        {"offset": 0, "name": "version", "type": "u16", "constant": "1"},
+        {"offset": 2, "name": "bytes", "type": "u16", "constant": "128"},
+        {"offset": 4, "name": "flags", "type": "u32", "constant": "0"},
+        {"offset": 8, "name": "window_slot", "type": "u32"},
+        {"offset": 12, "name": "window_generation", "type": "u32"},
+        {"offset": 16, "name": "lease_id", "type": "u64"},
+        {"offset": 24, "name": "lease_generation", "type": "u64"},
+        {"offset": 32, "name": "width", "type": "u32"},
+        {"offset": 36, "name": "height", "type": "u32"},
+        {"offset": 40, "name": "stride", "type": "u32"},
+        {"offset": 44, "name": "pixel_format", "type": "u32", "constant": "1"},
+        {"offset": 48, "name": "pixel_bytes", "type": "u64"},
+        {"offset": 56, "name": "mapping_bytes", "type": "u64"},
+        {"offset": 64, "name": "content_sha256", "type": "bytes32"},
+        {"offset": 96, "name": "privacy_descriptor_sha256", "type": "bytes32"}
+      ]
+    }
+  },
+  "packet_profiles": [
+    {
+      "id": 0,
+      "name": "NONE",
+      "body_bytes": 0,
+      "packet_bytes": 0,
+      "staging_bytes": 0
+    },
+    {
+      "id": 1,
+      "name": "HANDSHAKE",
+      "body_bytes": 144,
+      "packet_bytes": 224,
+      "staging_bytes": 256
+    },
+    {
+      "id": 2,
+      "name": "SURFACE_CONTROL",
+      "body_bytes": 4096,
+      "packet_bytes": 4208,
+      "staging_bytes": 8192
+    },
+    {
+      "id": 3,
+      "name": "SURFACE_BULK",
+      "body_bytes": 1048576,
+      "packet_bytes": 1048688,
+      "staging_bytes": 1052672
+    },
+    {
+      "id": 4,
+      "name": "ACTOR_LOCAL",
+      "body_bytes": 65796,
+      "packet_bytes": 65908,
+      "staging_bytes": 66048
+    },
+    {
+      "id": 5,
+      "name": "LAUNCHER_CONTROL",
+      "body_bytes": 128,
+      "packet_bytes": 240,
+      "staging_bytes": 256
+    }
+  ],
+  "ancillary_layout": {
+    "cmsghdr_bytes": 16,
+    "ucred_bytes": 12,
+    "int_bytes": 4,
+    "cmsg_space_ucred": 32,
+    "cmsg_len_int": 20,
+    "cmsg_space_int": 24
+  },
+  "ancillary_profiles": [
+    {
+      "id": 0,
+      "name": "NONE",
+      "direction": "receive",
+      "control_bytes": 0,
+      "credentials": "forbidden",
+      "rights": "forbidden",
+      "maximum_installed_rights": 0
+    },
+    {
+      "id": 1,
+      "name": "RECEIVE_CREDENTIALS_ONLY",
+      "direction": "receive",
+      "control_bytes": 32,
+      "credentials": "exactly_one",
+      "rights": "forbidden",
+      "maximum_installed_rights": 0
+    },
+    {
+      "id": 2,
+      "name": "RECEIVE_CREDENTIALS_AT_MOST_ONE_FD",
+      "direction": "receive",
+      "control_bytes": 52,
+      "credentials": "exactly_one",
+      "rights": "zero_or_one",
+      "maximum_installed_rights": 1
+    },
+    {
+      "id": 3,
+      "name": "RECEIVE_EXACT_ONE_FD_ONLY",
+      "direction": "receive",
+      "control_bytes": 20,
+      "credentials": "forbidden",
+      "rights": "exactly_one",
+      "maximum_installed_rights": 1
+    },
+    {
+      "id": 4,
+      "name": "SEND_EXACT_ONE_FD",
+      "direction": "send",
+      "control_bytes": 20,
+      "credentials": "forbidden",
+      "rights": "exactly_one",
+      "maximum_installed_rights": 1
+    }
+  ],
+  "received_fd_guard": {
+    "name": "ReceivedFdGuardV1",
+    "ownership_point": "immediately_after_nonnegative_recvmsg_before_header_or_mac",
+    "ownership": "affine",
+    "success_dispositions": [
+      "typed_consumer_adopt",
+      "close_once"
+    ],
+    "close_retry_after_eintr": false,
+    "authority_registry_install_before_ready_only": true,
+    "transient_sealed_data_registry_install": false
+  },
+  "validation_order": [
+    "output_flags",
+    "exact_record_length",
+    "header_enums_caps_deadline",
+    "credentials",
+    "peer_binding",
+    "mac",
+    "epoch",
+    "sequence_request_replay",
+    "queue_credits"
+  ],
+  "launcher_operations": [
+    {
+      "operation": 2,
+      "name": "INSTALL_AUTHORITY_BUNDLE",
+      "rights": "exactly_one_guarded_sealed_bundle"
+    },
+    {
+      "operation": 6,
+      "name": "INSTALL_TLS_CREDENTIAL_ADOPT",
+      "rights": "exactly_one_guarded_credential_fd"
+    },
+    {
+      "operation": 7,
+      "name": "CONFIRM_TLS_CREDENTIAL_SENDER_CLOSED",
+      "rights": "forbidden"
+    }
+  ],
+  "resource_limits": {
+    "surface_queue_messages": 128,
+    "surface_queue_bytes": 134217728,
+    "surface_transient_leases": 24,
+    "node_sessions": 256,
+    "node_pending_handshakes": 64,
+    "node_queue_records": 256,
+    "node_queue_bytes": 8388608,
+    "launcher_sessions": 8,
+    "launcher_authority_bundles": 8
+  },
+  "forbidden_primitives": [
+    "MSG_PEEK",
+    "input MSG_TRUNC",
+    "MSG_WAITALL",
+    "FIONREAD",
+    "SIOCINQ",
+    "recvmmsg",
+    "packet-selected staging profile",
+    "packet-selected ancillary profile",
+    "retry close after EINTR",
+    "post-READY transient fd authority registration"
+  ],
+  "failure_codes": {
+    "IPC_PATH_INVALID": 20737,
+    "IPC_PEER_CREDENTIAL": 20738,
+    "IPC_PID_REUSED": 20739,
+    "IPC_TICKET_UNKNOWN": 20740,
+    "IPC_TRANSCRIPT_MISMATCH": 20741,
+    "IPC_BAD_MAC": 20742,
+    "IPC_REPLAY": 20743,
+    "IPC_OUT_OF_ORDER": 20744,
+    "IPC_SIZE_LIMIT": 20745,
+    "IPC_SCHEMA_MISMATCH": 20746,
+    "IPC_DEADLINE": 20747,
+    "IPC_RESOURCE_LIMIT": 20748,
+    "IPC_FD_INVALID": 20749,
+    "IPC_CLOSED": 20750
+  }
+}

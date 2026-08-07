@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/toolchain-lock.v2.schema.json",
+  "title": "ToolchainLockV2",
+  "$comment": "Identity domain tetra.release.toolchain-lock.v2; outer ID key lock_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "schema_version",
+    "decision_id",
+    "capsule_generation",
+    "capsule",
+    "source_lock",
+    "qualification",
+    "lane_count",
+    "lanes",
+    "ordered_rows_sha256",
+    "limits",
+    "nonclaims",
+    "lock_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/toolchain-lock.v2.schema.json"
+    },
+    "schema_version": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "const": 2
+    },
+    "decision_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "capsule_generation": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "capsule": {
+      "$ref": "object-binding.v1.schema.json"
+    },
+    "source_lock": {
+      "$ref": "native-bootstrap-source-lock.v2.schema.json"
+    },
+    "qualification": {
+      "$ref": "qualification.v2.schema.json"
+    },
+    "lane_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "const": 5
+    },
+    "lanes": {
+      "type": "array",
+      "items": {
+        "$ref": "toolchain-lane-row.v2.schema.json"
+      },
+      "minItems": 5,
+      "maxItems": 5
+    },
+    "ordered_rows_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "limits": {
+      "$ref": "limit-profile.v1.schema.json"
+    },
+    "nonclaims": {
+      "$ref": "nonclaim-set.v1.schema.json"
+    },
+    "lock_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

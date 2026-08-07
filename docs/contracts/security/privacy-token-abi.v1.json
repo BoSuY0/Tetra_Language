@@ -1,0 +1,193 @@
+{
+  "schema": "tetra.security.privacy-token-abi.v1",
+  "decision": "TD-008-SP1",
+  "consent_token": {
+    "bytes": 16,
+    "alignment": 8,
+    "all_zero_valid": false,
+    "ownership": "move-only",
+    "sendable": false,
+    "remote_copy_safe": false,
+    "forbidden_storage": [
+      "global",
+      "actor_state",
+      "ffi",
+      "export",
+      "serialization",
+      "fork",
+      "exec"
+    ]
+  },
+  "record": {
+    "name": "PrivacyTokenRecordV1",
+    "bytes": 256,
+    "alignment": 64,
+    "endian": "little",
+    "fields": [
+      { "offset": 0, "name": "token_id", "type": "bytes16" },
+      { "offset": 16, "name": "state", "type": "atomic_u32" },
+      { "offset": 20, "name": "issuer_kind", "type": "u16" },
+      { "offset": 22, "name": "source_class", "type": "u8" },
+      { "offset": 23, "name": "target_class", "type": "u8" },
+      { "offset": 24, "name": "purpose_id", "type": "u32" },
+      { "offset": 28, "name": "sink_id", "type": "u32" },
+      { "offset": 32, "name": "process_epoch", "type": "bytes16" },
+      { "offset": 48, "name": "policy_epoch", "type": "u64" },
+      { "offset": 56, "name": "issued_mono_ns", "type": "u64" },
+      { "offset": 64, "name": "expires_mono_ns", "type": "u64" },
+      { "offset": 72, "name": "subject_id", "type": "bytes16" },
+      { "offset": 88, "name": "provenance_digest", "type": "bytes32" },
+      { "offset": 120, "name": "purpose_registry_digest", "type": "bytes32" },
+      { "offset": 152, "name": "sink_policy_digest", "type": "bytes32" },
+      { "offset": 184, "name": "authorization_digest", "type": "bytes32" },
+      { "offset": 216, "name": "audit_sequence", "type": "u64" },
+      { "offset": 224, "name": "caller_actor_slot", "type": "u32" },
+      { "offset": 228, "name": "caller_route_index", "type": "u32" },
+      { "offset": 232, "name": "caller_actor_generation", "type": "u64" },
+      { "offset": 240, "name": "reserved_zero", "type": "bytes16" }
+    ]
+  },
+  "states": [
+    { "id": 0, "name": "FREE" },
+    { "id": 1, "name": "ISSUED" },
+    { "id": 2, "name": "CONSUMED" },
+    { "id": 3, "name": "REVOKED" },
+    { "id": 4, "name": "EXPIRED" },
+    { "id": 5, "name": "RETIRED" }
+  ],
+  "issuers": [
+    { "id": 1, "name": "AUTHENTICATED_HOST_USER_GESTURE", "production": true },
+    { "id": 2, "name": "SIGNED_DEPLOYMENT_POLICY", "production": true },
+    { "id": 3, "name": "NON_PROMOTING_TEST_FIXTURE", "production": false }
+  ],
+  "authorization_and_policy": {
+    "issuance": {
+      "manifest_allowlist_required": true,
+      "host_gesture_authenticated": true,
+      "host_gesture_max_age_ms": 5000,
+      "deployment_policy_signature_required": true,
+      "other_issuers_allowed": false
+    },
+    "deployment_policy": {
+      "schema": "DeploymentPrivacyPolicyV1",
+      "canonicalization": "RFC8785",
+      "maximum_bytes": 1048576,
+      "maximum_rules": 4096,
+      "maximum_validity_hours": 24,
+      "exact_keys": [
+        "schema",
+        "policy_id",
+        "version",
+        "valid_from",
+        "valid_until",
+        "process_executable_sha256",
+        "process_epoch",
+        "purpose_registry_sha256",
+        "sink_registry_sha256",
+        "policy_root_epoch",
+        "policy_root_manifest_sha256",
+        "privacy_bootstrap_jcs_sha256",
+        "rules"
+      ],
+      "rule_keys": [
+        "sink_id",
+        "purpose_id",
+        "subject_selector_sha256",
+        "source_class",
+        "target_class",
+        "required_capability",
+        "authorization_scope_sha256"
+      ],
+      "rule_order": "sink_id,purpose_id,subject_selector_sha256",
+      "duplicate_selectors": "reject",
+      "equal_version_different_digest": "reject",
+      "rollback": "reject",
+      "signature_preimage": "tetra.privacy.deployment-policy.v1 NUL || SHA256(JCS(policy))"
+    },
+    "privacy_policy_root": {
+      "schema": "PrivacyPolicyRootManifestV1",
+      "canonicalization": "RFC8785",
+      "maximum_bytes": 65536,
+      "maximum_validity_days": 366,
+      "exact_keys": [
+        "schema",
+        "bootstrap_epoch",
+        "bootstrap_jcs_sha256",
+        "root_epoch",
+        "valid_from",
+        "valid_until",
+        "previous_digest",
+        "keys"
+      ],
+      "key_rows": "1..8",
+      "key_row_order": "lowercase_key_id_64_hex",
+      "key_row_keys": ["key_id", "ed25519_public_key", "not_before", "not_after"],
+      "epoch": "strictly_increasing",
+      "equal_epoch": "byte_identical_jcs_only",
+      "rotation": "previous_digest_and_dual_signature",
+      "trust_on_first_use": false,
+      "environment_or_pem_fallback": false,
+      "policy_supplied_root": false,
+      "bootstrap_rotation": "privileged_provisioning_and_fresh_process_epoch"
+    },
+    "authorization_digests": {
+      "host_gesture": "SHA256(tetra.privacy.host-gesture.v1 NUL || connection_epoch_u64be || request_id_u64be || gesture_sequence_u64be || subject_id_16 || sink_id_u32be || purpose_id_u32be || monotonic_time_u64be)",
+      "deployment_rule": "SHA256(tetra.privacy.deployment-rule.v1 NUL || policy_jcs_sha256 || rule_index_u32be || subject_id_16 || process_epoch_16)"
+    },
+    "non_bypassable_controls": [
+      "purpose",
+      "capability",
+      "os_permission",
+      "tls",
+      "RemoteCopySafe",
+      "serializer_schema",
+      "sink_policy"
+    ],
+    "generic_credential_sink": "deny",
+    "credential_sinks": ["authentication", "cryptographic-signing"]
+  },
+  "domain_limits": {
+    "shards": 64,
+    "slots_per_shard": 64,
+    "live_tokens": 4096,
+    "fixed_token_storage_bytes": 1048576,
+    "audit_events": 4096,
+    "issuance_requests": 128,
+    "ttl_min_ms": 1,
+    "ttl_max_ms": 300000,
+    "collision_retries": 4
+  },
+  "consume_order": [
+    "reserve_audit_credit",
+    "validate_all_bindings_under_shard_lock",
+    "acquire_policy_epoch_before",
+    "cas_issued_to_consumed_acq_rel",
+    "acquire_policy_epoch_after",
+    "release_publish_redacted_audit",
+    "invoke_sink_exactly_once"
+  ],
+  "revocation": {
+    "policy_epoch_increment_order": "release_before_issued_to_revoked",
+    "restores_consumed_token": false,
+    "sink_failure_restores_token": false,
+    "shutdown_revokes_all_issued": true,
+    "audit_unavailable_denies_before_consume": true
+  },
+  "failure_codes": {
+    "PRIVACY_CLASS_DENIED": 20993,
+    "PRIVACY_PURPOSE_DENIED": 20994,
+    "PRIVACY_PROVENANCE_UNKNOWN": 20995,
+    "PRIVACY_TOKEN_UNKNOWN": 20996,
+    "PRIVACY_TOKEN_EXPIRED": 20997,
+    "PRIVACY_TOKEN_REVOKED": 20998,
+    "PRIVACY_TOKEN_CONSUMED": 20999,
+    "PRIVACY_TOKEN_BINDING": 21000,
+    "PRIVACY_POLICY_EPOCH": 21001,
+    "PRIVACY_TOKEN_LIMIT": 21002,
+    "PRIVACY_ENTROPY": 21003,
+    "PRIVACY_SINK_DENIED": 21004,
+    "PRIVACY_REGISTRY_MISMATCH": 21005,
+    "PRIVACY_PROVENANCE_LIMIT": 21006,
+    "PRIVACY_AUDIT_UNAVAILABLE": 21007
+  }
+}

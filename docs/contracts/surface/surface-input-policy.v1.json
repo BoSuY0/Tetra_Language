@@ -1,0 +1,41 @@
+{
+  "authority_content_sha256": "5fa7a8f28f560265183bcd69ce8835c5e8a196e9ab65e16ff501f69d0425f97f",
+  "classification_policy": {
+    "default": "SOURCE",
+    "excluded_classes": [
+      "WORKFLOW_STATE"
+    ],
+    "test_rules": [
+      "suffix:_test.go",
+      "component:testdata",
+      "prefix:benchmarks/"
+    ],
+    "versioned_doc_prefixes": [
+      "docs/"
+    ],
+    "workflow_state": [
+      "GOAL.md"
+    ]
+  },
+  "classified_row_count": 415,
+  "excluded_classes": [
+    "WORKFLOW_STATE"
+  ],
+  "fail_closed_rules": [
+    "REJECT_UNCLASSIFIED_PATH",
+    "REJECT_SYMLINK_OR_SYMLINKED_ANCESTOR",
+    "REJECT_SOURCE_IDENTITY_DRIFT",
+    "REJECT_UPSERT_DIGEST_OR_MODE_DRIFT",
+    "REJECT_DELETE_TERMINAL_STATE_DRIFT",
+    "REJECT_PROTECTED_PATH_REPLAY"
+  ],
+  "included_classes": [
+    "SOURCE",
+    "TEST",
+    "VERSIONED_DOC"
+  ],
+  "protected_paths": [
+    "GOAL.md"
+  ],
+  "schema": "tetra.v1.surface-input-policy.v1"
+}

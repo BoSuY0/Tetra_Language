@@ -4,13 +4,7 @@ module examples.surface.block_render.surface_block_tree
 import lib.core.surface as surface
 import lib.core.block as block
 
-func make_block(
-    id_value: Int,
-    parent_value: Int,
-    rect: surface.Rect,
-    focusable: Bool,
-    label_len: Int
-) -> block.Block:
+func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, focusable: Bool, label_len: Int) -> block.LegacyBlock:
     var input: block.InputSpec = block.input_none()
     var event: block.EventSpec = block.event_none()
     var a11y: block.AccessibilitySpec = block.accessibility_none()
@@ -20,15 +14,7 @@ func make_block(
         input = block.input_clickable()
         event = block.event_click(block.action_primary())
         a11y = block.accessibility_button(label_len)
-    let _0 = block.layout_fixed(rect)
-    let _1 = block.paint_empty()
-    let _2 = surface.Color(r: 240, g: 244, b: 248, a: 255)
-    let _3 = block.text_label(label_len, _2)
-    let _4 = block.image_none()
-    let _5 = block.state_interactive()
-    let _6 = block.motion_fast()
-    let _7 = block.asset_none()
-    let props: block.BlockProps = block.props(_0, _1, _3, _4, input, event, _5, _6, a11y, _7)
+    let props: block.LegacyBlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), block.text_label(label_len, surface.Color(r: 240, g: 244, b: 248, a: 255)), block.image_none(), input, event, block.state_interactive(), block.motion_fast(), a11y, block.asset_none())
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func main() -> Int
@@ -39,29 +25,14 @@ uses alloc, mem:
     let submit_rect: surface.Rect = surface.Rect(x: 24, y: 64, w: 120, h: 44)
     let reset_rect: surface.Rect = surface.Rect(x: 152, y: 64, w: 120, h: 44)
     var tree: block.BlockTree = block.tree_init(8)
-    let _8 = block.id_none()
-    let _9 = block.id_value(_8)
-    let _10 = make_block(1, _9, root_rect, false, 0)
-    let root: Int = block.tree_add_root(tree, _10, root_rect)
-    let _11 = block.id(1)
-    let _12 = make_block(2, 1, panel_rect, false, 0)
-    let panel: Int = block.tree_add_child(tree, _11, _12, panel_rect)
-    let _13 = block.id(2)
-    let _14 = make_block(3, 2, label_rect, false, 4)
-    let label: Int = block.tree_add_child(tree, _13, _14, label_rect)
-    let _15 = block.id(2)
-    let _16 = make_block(4, 2, submit_rect, true, 6)
-    let submit: Int = block.tree_add_child(tree, _15, _16, submit_rect)
-    let _17 = block.id(2)
-    let _18 = make_block(5, 2, reset_rect, true, 5)
-    let reset: Int = block.tree_add_child(tree, _17, _18, reset_rect)
-    let _19 = block.id(2)
-    let _20 = make_block(4, 2, submit_rect, true, 6)
-    let duplicate: Int = block.tree_add_child(tree, _19, _20, submit_rect)
+    let root: Int = block.tree_add_root(tree, make_block(1, block.id_value(block.id_none()), root_rect, false, 0), root_rect)
+    let panel: Int = block.tree_add_child(tree, block.id(1), make_block(2, 1, panel_rect, false, 0), panel_rect)
+    let label: Int = block.tree_add_child(tree, block.id(2), make_block(3, 2, label_rect, false, 4), label_rect)
+    let submit: Int = block.tree_add_child(tree, block.id(2), make_block(4, 2, submit_rect, true, 6), submit_rect)
+    let reset: Int = block.tree_add_child(tree, block.id(2), make_block(5, 2, reset_rect, true, 5), reset_rect)
+    let duplicate: Int = block.tree_add_child(tree, block.id(2), make_block(4, 2, submit_rect, true, 6), submit_rect)
     let duplicate_error: Int = block.tree_last_error(tree)
-    let _21 = block.id(99)
-    let _22 = make_block(6, 99, submit_rect, true, 6)
-    let missing: Int = block.tree_add_child(tree, _21, _22, submit_rect)
+    let missing: Int = block.tree_add_child(tree, block.id(99), make_block(6, 99, submit_rect, true, 6), submit_rect)
     let missing_error: Int = block.tree_last_error(tree)
     let cycle_error: Int = block.tree_validate_link(tree, block.id(5), block.id(2))
     let valid: Int = block.tree_validate(tree)
@@ -77,59 +48,6 @@ uses alloc, mem:
     let a11y0: Int = block.id_value(block.tree_accessibility_order_at(tree, 0))
     let a11y1: Int = block.id_value(block.tree_accessibility_order_at(tree, 1))
     let a11y2: Int = block.id_value(block.tree_accessibility_order_at(tree, 2))
-    var _23 = root == 1
-    if _23:
-        _23 = panel == 2
-    if _23:
-        _23 = label == 3
-    if _23:
-        _23 = submit == 4
-    if _23:
-        _23 = reset == 5
-    if _23:
-        _23 = duplicate == block.tree_error_duplicate()
-    if _23:
-        _23 = duplicate_error == block.tree_error_duplicate()
-    if _23:
-        _23 = missing == block.tree_error_missing_parent()
-    if _23:
-        _23 = missing_error == block.tree_error_missing_parent()
-    if _23:
-        _23 = cycle_error == block.tree_error_cycle()
-    if _23:
-        _23 = valid == block.tree_error_ok()
-    if _23:
-        _23 = child0 == 3
-    if _23:
-        _23 = child1 == 4
-    if _23:
-        _23 = child2 == 5
-    if _23:
-        _23 = focus0 == 4
-    if _23:
-        _23 = focus1 == 5
-    if _23:
-        _23 = a11y0 == 3
-    if _23:
-        _23 = a11y1 == 4
-    if _23:
-        _23 = a11y2 == 5
-    if _23:
-        _23 = hit_len == 3
-    if _23:
-        _23 = hit_path[0] == 1
-    if _23:
-        _23 = hit_path[1] == 2
-    if _23:
-        _23 = hit_path[2] == 5
-    if _23:
-        _23 = dispatch_len == 3
-    if _23:
-        _23 = dispatch_path[0] == 1
-    if _23:
-        _23 = dispatch_path[1] == 2
-    if _23:
-        _23 = dispatch_path[2] == 4
-    if _23:
+    if root == 1 && panel == 2 && label == 3 && submit == 4 && reset == 5 && duplicate == block.tree_error_duplicate() && duplicate_error == block.tree_error_duplicate() && missing == block.tree_error_missing_parent() && missing_error == block.tree_error_missing_parent() && cycle_error == block.tree_error_cycle() && valid == block.tree_error_ok() && child0 == 3 && child1 == 4 && child2 == 5 && focus0 == 4 && focus1 == 5 && a11y0 == 3 && a11y1 == 4 && a11y2 == 5 && hit_len == 3 && hit_path[0] == 1 && hit_path[1] == 2 && hit_path[2] == 5 && dispatch_len == 3 && dispatch_path[0] == 1 && dispatch_path[1] == 2 && dispatch_path[2] == 4:
         return 0
     return 1

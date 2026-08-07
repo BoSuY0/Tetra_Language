@@ -193,3 +193,7 @@ The native-host validator must reject:
 
 The older `linux-x64-real-window` level remains valid as probe evidence only. It must not be used to
 claim a live native Tetra Surface app.
+> Historical/nonclaim Surface 1 document. The IPC sidecar command and
+> `tetra-surface-host` launcher were removed from the CLI delivery path in
+> Surface 2. Production applications statically link Host ABI v2 in-process;
+> `--surface-host` and `--surface-host-report` now fail with migration guidance.

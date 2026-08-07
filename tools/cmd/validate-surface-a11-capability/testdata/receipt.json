@@ -1,0 +1,6 @@
+{
+  "schema": "tetra.surface.a11-negative-fixture.v1",
+  "category": "receipt",
+  "mutation": "fixture_receipt",
+  "expected_diagnostic": "A11_RECEIPT_FIXTURE"
+}

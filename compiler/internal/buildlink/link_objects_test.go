@@ -1,6 +1,7 @@
 package buildlink
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,53 +24,49 @@ func TestValidateInterfaceSymbolCallABIDigest(t *testing.T) {
 		CallABIDigest:    wantBytes,
 	}
 	current := &tobj.Object{Version: tobj.CurrentObjectVersion()}
-	if err := validateInterfaceSymbolCallABIDigest(
-		"lib",
-		"lib.relay",
-		expectation,
-		base,
-		current,
-		"lib.tobj",
-	); err != nil {
+	if err := validateInterfaceSymbolCallABIDigest("lib", "lib.relay", expectation, base, current, "lib.tobj"); err != nil {
 		t.Fatalf("matching call ABI digest: %v", err)
 	}
 
 	missing := base
 	missing.HasCallABIDigest = false
-	if err := validateInterfaceSymbolCallABIDigest(
-		"lib",
-		"lib.relay",
-		expectation,
-		missing,
-		current,
-		"lib.tobj",
-	); err == nil || !strings.Contains(err.Error(), "missing call ABI digest") {
+	if err := validateInterfaceSymbolCallABIDigest("lib", "lib.relay", expectation, missing, current, "lib.tobj"); err == nil ||
+		!strings.Contains(err.Error(), "missing call ABI digest") {
 		t.Fatalf("missing call ABI digest error = %v", err)
 	}
 
 	tampered := base
 	tampered.CallABIDigest[0] ^= 0xff
-	if err := validateInterfaceSymbolCallABIDigest(
-		"lib",
-		"lib.relay",
-		expectation,
-		tampered,
-		current,
-		"lib.tobj",
-	); err == nil || !strings.Contains(err.Error(), "call ABI digest mismatch") {
+	if err := validateInterfaceSymbolCallABIDigest("lib", "lib.relay", expectation, tampered, current, "lib.tobj"); err == nil ||
+		!strings.Contains(err.Error(), "call ABI digest mismatch") {
 		t.Fatalf("tampered call ABI digest error = %v", err)
 	}
 
 	previous := &tobj.Object{Version: 6}
-	if err := validateInterfaceSymbolCallABIDigest(
-		"lib",
-		"lib.relay",
-		expectation,
-		base,
-		previous,
-		"lib.tobj",
-	); err == nil || !strings.Contains(err.Error(), "previous-version object") {
+	if err := validateInterfaceSymbolCallABIDigest("lib", "lib.relay", expectation, base, previous, "lib.tobj"); err == nil ||
+		!strings.Contains(err.Error(), "previous-version object") {
 		t.Fatalf("previous-version call ABI error = %v", err)
+	}
+}
+
+func TestReadLinkObjectsRejectsDynamicImportsOutsideTrustedRuntimePath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "untrusted-dynamic-import.tobj")
+	obj := &tobj.Object{
+		Target: "linux-x64",
+		Module: "app.untrusted",
+		Code:   []byte{0, 0, 0, 0},
+		Relocs: []tobj.Reloc{{
+			At:   0,
+			Kind: tobj.RelocImportCallRel32,
+			Name: "libc.so.6:write",
+		}},
+	}
+	if err := tobj.WriteObject(path, obj); err != nil {
+		t.Fatalf("WriteObject: %v", err)
+	}
+	if _, err := ReadLinkObjects([]string{path}, "linux-x64"); err == nil ||
+		!strings.Contains(err.Error(), "dynamic import relocations are trusted-runtime-only") {
+		t.Fatalf("ReadLinkObjects dynamic import error = %v", err)
 	}
 }
 
@@ -199,21 +196,13 @@ func TestValidateLinkedObjectSymbolsRejectsDigestAmbiguity(t *testing.T) {
 					Name:              "math.core.borrow_id",
 					Offset:            0,
 					HasContractDigest: true,
-					ContractDigest: contractDigestBytes(
-						t,
-						"math.core.borrow_id",
-						borrowReturnSig(),
-					),
+					ContractDigest:    contractDigestBytes(t, "math.core.borrow_id", borrowReturnSig()),
 				},
 				{
 					Name:              "math.core.borrow_id",
 					Offset:            0,
 					HasContractDigest: true,
-					ContractDigest: contractDigestBytes(
-						t,
-						"math.core.borrow_id",
-						trivialSig(),
-					),
+					ContractDigest:    contractDigestBytes(t, "math.core.borrow_id", trivialSig()),
 				},
 			},
 		},

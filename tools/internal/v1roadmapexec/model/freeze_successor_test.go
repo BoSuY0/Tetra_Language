@@ -70,8 +70,48 @@ func TestExecutionKernelV3ClosesWKEXE06Counterexamples(t *testing.T) {
 	if slices.Contains(names, "bootstrap_trust_bundle_sha256") {
 		t.Fatal("V2 receipt retains the cyclic final trust-bundle digest")
 	}
-	if !slices.Contains(schemaPaths, "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json") {
-		t.Fatal("active schema set does not select execution-kernel v3")
+	if slices.Contains(schemaPaths, "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json") {
+		t.Fatal("historical execution-kernel v3 remains active")
+	}
+}
+
+func TestExecutionKernelV4SelectsTrustInputBundlePointerChain(t *testing.T) {
+	t.Parallel()
+	_, file, _, _ := runtime.Caller(0)
+	repo := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
+	v3Path := filepath.Join(repo, "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json")
+	v3, err := os.ReadFile(v3Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fmt.Sprintf("%x", sha256.Sum256(v3)), "8690d10a376181d9ba47966a8b12ff91d851224f6d8ee837f17710719c14767e"; got != want {
+		t.Fatalf("historical v3 digest = %s, want %s", got, want)
+	}
+	v4Path := filepath.Join(repo, "docs/contracts/release/v1-roadmap-execution-kernel.v4.schema.json")
+	v4, err := os.ReadFile(v4Path)
+	if err != nil {
+		t.Fatalf("read active v4 schema: %v", err)
+	}
+	var root struct {
+		ID   string                    `json:"$id"`
+		Defs map[string]map[string]any `json:"$defs"`
+	}
+	if err := json.Unmarshal(v4, &root); err != nil {
+		t.Fatal(err)
+	}
+	if root.ID != "https://tetra.invalid/schema/v1/roadmap-execution-kernel.v4" {
+		t.Fatalf("v4 schema id = %q", root.ID)
+	}
+	for _, name := range []string{"BootstrapTrustInputsV1", "BootstrapTrustBundleV2", "BootstrapFreezeReceiptV2"} {
+		requiredObject(t, root.Defs, name)
+	}
+	receipt := requiredObject(t, root.Defs, "BootstrapFreezeReceiptV2")
+	requireConst(t, receipt, "boundary_state", "BOOTSTRAP_TRUST_READY")
+	requireConst(t, receipt, "release_sequence_u64", "1")
+	requireConst(t, receipt, "acquire_sequence_u64", "2")
+	requireConst(t, receipt, "product_dispatch_enabled", true)
+	if !slices.Contains(schemaPaths, "docs/contracts/release/v1-roadmap-execution-kernel.v4.schema.json") || slices.Contains(schemaPaths, "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json") {
+		t.Fatal("active schema set does not select v4 exclusively")
 	}
 }
 

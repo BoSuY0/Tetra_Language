@@ -1,0 +1,160 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v9",
+  "generation": "product-orchestration-v10",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-execution-kernel.v13.schema.json",
+      "bytes_u64": "2338",
+      "sha256": "0ab0b66c35c66bbd77ee969e84bd20292c7424c34e6399ce746cdfe5676c7317"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v10.json",
+      "bytes_u64": "913951",
+      "sha256": "f46e3f0fc6a7adf1022509cbf750501c29777ad6e5eca66deb6ab8a5c16f5082"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v10.json",
+      "bytes_u64": "4172028",
+      "sha256": "d4ef83456221f3b093dac204d8314e9343fda0c91727b3a8b6007d426469a064"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v10.json",
+      "bytes_u64": "29026",
+      "sha256": "b6967466d7a72ea5ed13c7c65b226bc0651ec960c0645e6a3e2ae5120a3b176d"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v10.json",
+      "bytes_u64": "4547226",
+      "sha256": "1a9fd3eca1d0537b7bc77932213c9567ed822647df503ddd0f690fc6431f1cb7"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v10.json",
+      "bytes_u64": "9857139",
+      "sha256": "f62f737f64ed2c3404290b6e2dbc617d309a62b2b05775f9cbabeb98b4a6824b"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v10.json",
+      "bytes_u64": "54473948",
+      "sha256": "31ac086d80785ae0158baebc826ef0c22e4d20de9c03d2c8fbd5bbb8b5bdc4f6"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v10.json",
+      "bytes_u64": "138976",
+      "sha256": "f0792f36549947dc7e1b64ea972a8f5ae3c0682ea74270fb52e5200dfccb8eb1"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v11.json",
+      "bytes_u64": "87299",
+      "sha256": "700f7bccb841c7f242218afd07fcaa0bbd988005fadfad5f82e96a3f73607069"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v10.json",
+      "bytes_u64": "5188",
+      "sha256": "d6d1994e7485d871b912dd9798b46a09cda63207c5e72e50ce573ff8df4df901"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v10.json",
+      "bytes_u64": "235668",
+      "sha256": "7c76a19c6015aea993d167eeb235b8f0603f42f7d24c0952248013b2a03dbc5e"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v10.schema.json",
+      "bytes_u64": "308",
+      "sha256": "fe8960abbe7aab84fbf25b2b7727f4bc80ecfd5d12ab0153cccc654b9243b477"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v10.json",
+      "bytes_u64": "336593",
+      "sha256": "9f31136cbbc17d0c7313b9fe3173eacd51269f3b8a7317052736020bf8bc8d0f"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-json-resolution.v11.schema.json",
+      "bytes_u64": "289",
+      "sha256": "84e2dfb875159c042faf7038942bb59be92c6de3109ab8f7ded7c38595419a4a"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-json-resolution.v11.json",
+      "bytes_u64": "7092",
+      "sha256": "6d3a0440cca432e1ec41c1bbd54b50856decfc696f1754482f1ec70cf9185061"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-publication-effects.v10.schema.json",
+      "bytes_u64": "297",
+      "sha256": "965f7fbe568aec60faa7b7c55cc9c4ef918ba249921802a7be580a832d3e2e83"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-publication-effects.v10.json",
+      "bytes_u64": "28721",
+      "sha256": "d4856d09f7c146acee05b3702e09f346a182e4806b390b634177c4715af1938e"
+    },
+    {
+      "path": "docs/contracts/release/v1-authority-block-registry.v10.schema.json",
+      "bytes_u64": "291",
+      "sha256": "8f62bfc2e68310136bf054989667a62f524e161f6eee5fcc64db40e8fc48ebec"
+    },
+    {
+      "path": "docs/contracts/release/v1-authority-block-registry.v10.json",
+      "bytes_u64": "49157",
+      "sha256": "877904bcf830db943ee1944d0638cd1340fd38b5efb9b0372bc127a6058d2eb7"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-schema-store.v9.json",
+      "bytes_u64": "601",
+      "sha256": "02b05399798d46c767cf5c9dfb3f1a596679226eaf90f9fc6491aa4ce194e2b3"
+    },
+    {
+      "path": "docs/plans/2026-07-22-tetra-v1-product-orchestration-v10-dependency-dag.md",
+      "bytes_u64": "805",
+      "sha256": "f85b2a3115b08536157dbd9a2a677b96dd71e1dbcab1eefba525a0d0968b079b"
+    },
+    {
+      "path": "docs/plans/2026-07-13-tetra-v1-release-state-master-roadmap.md",
+      "bytes_u64": "2809704",
+      "sha256": "d909cb2113757cf4b6f1ed78eb3482cbf39a70423a369fb9f0a04ba9ddd8a31f"
+    },
+    {
+      "path": "docs/release/v1_0/technical_decision_ledger.md",
+      "bytes_u64": "351948",
+      "sha256": "467ffa25bd8eb6fa64a271cdabec07e8d32abc1e47d591b14c0904f657d301a0"
+    }
+  ],
+  "member_count": 23,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v9.json",
+      "bytes_u64": "6284",
+      "sha256": "26493c2cf5b3a60298111009c2ab3bf00c84aae5def5756467b6cfe44b94f5ce"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v9.py",
+      "bytes_u64": "27691",
+      "sha256": "1474bdc42b8dda66b5e5d95fcaab8123cf529a50b22e734b6f67e23263a62437"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v10.py",
+      "bytes_u64": "27470",
+      "sha256": "3ca975945a771f5bbfc01c3012857dd34651050fc4e1f1500bede27e21eca22e"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v10.py",
+      "bytes_u64": "6016",
+      "sha256": "4d7fc9b4df2d500ffbb5f6ff51f9a7634b78787895c462b53f9b34082a302fd6"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v10_successor_test.py",
+      "bytes_u64": "4427",
+      "sha256": "73a30bca2b8a22dea0118fc8ccb99834b0312331515aa4b8271f53a1035e336d"
+    },
+    {
+      "path": "docs/architecture/ARCHITECTURE_FREEZE.md",
+      "bytes_u64": "13910",
+      "sha256": "1f3319aff400555f4dac88a25f10615aa5ac8e989164e1a30861c4d8b0f5d7b4"
+    },
+    {
+      "path": "docs/architecture/native_toolchain_capsule_v10.md",
+      "bytes_u64": "7626",
+      "sha256": "42cccf9b04ab9fedb098902b168c9a8c02b5d3007dc7f3fd350f742378f0ea28"
+    }
+  ],
+  "source_row_count": 7
+}

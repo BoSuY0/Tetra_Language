@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/native-command-source-row.v1.schema.json",
+  "title": "NativeCommandSourceRowV1",
+  "$comment": "Identity domain tetra.release.native-command-source-row.v1; outer ID key row_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ordinal",
+    "executable_id",
+    "role",
+    "binding_union",
+    "source",
+    "executable",
+    "argv",
+    "cwd",
+    "environment",
+    "mount_mirror",
+    "fd_map",
+    "inputs",
+    "outputs",
+    "transport_bindings",
+    "schema_roles",
+    "failure_classes",
+    "row_id"
+  ],
+  "properties": {
+    "ordinal": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "executable_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,95}$"
+    },
+    "role": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "binding_union": {
+      "enum": [
+        "GO",
+        "PYTHON"
+      ]
+    },
+    "source": {
+      "$ref": "native-command-source-registry.v1.schema.json#/$defs/CommandSourceRuleV1"
+    },
+    "executable": {
+      "$ref": "native-command-source-registry.v1.schema.json#/$defs/CommandExecutableRuleV1"
+    },
+    "argv": {
+      "type": "array",
+      "items": {
+        "$ref": "argv-profile.v1.schema.json"
+      },
+      "minItems": 1,
+      "maxItems": 2
+    },
+    "cwd": {
+      "type": "string",
+      "pattern": "^(?!.*(?:^|/)\\.\\.?/)(?!.*\\x00).{1,4096}$"
+    },
+    "environment": {
+      "type": "array",
+      "items": {
+        "$ref": "environment-row.v1.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "mount_mirror": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "fd_map": {
+      "type": "array",
+      "items": {
+        "$ref": "fd-map-row.v1.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "$ref": "command-io-row.v1.schema.json"
+      },
+      "maxItems": 64
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "$ref": "command-io-row.v1.schema.json"
+      },
+      "maxItems": 64
+    },
+    "transport_bindings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TransportBindingV1"
+      },
+      "maxItems": 2
+    },
+    "schema_roles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "maxItems": 90,
+      "uniqueItems": true
+    },
+    "failure_classes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+      },
+      "maxItems": 128,
+      "uniqueItems": true
+    },
+    "row_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "$defs": {
+    "TransportBindingV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile_id",
+        "arm_count",
+        "arms",
+        "binding_id"
+      ],
+      "properties": {
+        "profile_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+        },
+        "arm_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "arms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TransportArmV1"
+          },
+          "minItems": 1,
+          "maxItems": 18
+        },
+        "binding_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "TransportArmV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "fd",
+        "direction",
+        "access_mode",
+        "object_kinds",
+        "arm_id"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+        },
+        "fd": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "direction": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+        },
+        "access_mode": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+        },
+        "object_kinds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+          },
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "arm_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

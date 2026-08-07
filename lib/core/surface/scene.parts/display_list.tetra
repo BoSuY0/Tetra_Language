@@ -1,0 +1,1344 @@
+// Canonical caller-owned Surface 2 DisplayList.
+// Commands are contiguous typed records; node spans make keyed reuse explicit.
+// Effects: mem
+module lib.core.scene
+
+func display_magic() -> Int:
+    return 1145850956
+
+func display_header_stride() -> Int:
+    return 11
+
+func display_command_header_stride() -> Int:
+    // opcode, record length, NodeRef, structural hash, visual x/y/w/h,
+    // plus two save-snapshot words for the off-axis matrix terms.
+    return 12
+
+func display_span_header_stride() -> Int:
+    return 2
+
+func display_span_stride() -> Int:
+    return 6
+
+func display_command_index_magic() -> Int:
+    return 1145654089
+
+func display_op_save() -> Int:
+    return 1
+
+func display_op_restore() -> Int:
+    return 2
+
+func display_op_transform() -> Int:
+    return 3
+
+func display_op_clip_rect() -> Int:
+    return 4
+
+func display_op_clip_rrect() -> Int:
+    return 5
+
+func display_op_clip_path() -> Int:
+    return 6
+
+func display_op_fill_rect() -> Int:
+    return 7
+
+func display_op_fill_rrect() -> Int:
+    return 8
+
+func display_op_fill_path() -> Int:
+    return 9
+
+func display_op_stroke_rect() -> Int:
+    return 10
+
+func display_op_stroke_rrect() -> Int:
+    return 11
+
+func display_op_stroke_path() -> Int:
+    return 12
+
+func display_op_gradient_rrect() -> Int:
+    return 13
+
+func display_op_border_rrect() -> Int:
+    return 14
+
+func display_op_shadow_rrect() -> Int:
+    return 15
+
+func display_op_glyph_run() -> Int:
+    return 16
+
+func display_op_image() -> Int:
+    return 17
+
+func display_op_icon() -> Int:
+    return 18
+
+func display_op_push_opacity() -> Int:
+    return 19
+
+func display_op_pop_layer() -> Int:
+    return 20
+
+func display_list_init(words: []i32, spans: []i32) -> DisplayList:
+    return DisplayList(words: words, spans: spans, generation: 0, active_bank: 0, active_words_len: 0, active_span_len: 0)
+
+func glyph_run_table(runs: []i32, glyphs: []i32, count: Int) -> GlyphRunTable:
+    return GlyphRunTable(runs: runs, glyphs: glyphs, count: count, stride: 7)
+
+func glyph_run_table_with_bounds(runs: []i32, glyphs: []i32, count: Int) -> GlyphRunTable:
+    return GlyphRunTable(runs: runs, glyphs: glyphs, count: count, stride: 11)
+
+func display_words_bank_capacity(list: borrow DisplayList) -> Int:
+    return list.words.len / 2
+
+func display_spans_bank_capacity(list: borrow DisplayList) -> Int:
+    return list.spans.len / 2
+
+func display_bank_base(bank: Int, capacity: Int) -> Int:
+    return bank * capacity
+
+func display_draft_bank(list: borrow DisplayList) -> Int:
+    if list.active_bank == 0:
+        return 1
+    return 0
+
+func display_active_words_base(list: borrow DisplayList) -> Int:
+    return display_bank_base(list.active_bank, display_words_bank_capacity(list))
+
+func display_draft_words_base(list: borrow DisplayList) -> Int:
+    return display_bank_base(display_draft_bank(list), display_words_bank_capacity(list))
+
+func display_active_spans_base(list: borrow DisplayList) -> Int:
+    return display_bank_base(list.active_bank, display_spans_bank_capacity(list))
+
+func display_draft_spans_base(list: borrow DisplayList) -> Int:
+    return display_bank_base(display_draft_bank(list), display_spans_bank_capacity(list))
+
+func display_draft_get(list: borrow DisplayList, field: Int) -> Int:
+    if field < 0 || field >= display_words_bank_capacity(list):
+        return -1
+    return list.words[display_draft_words_base(list) + field]
+
+func display_draft_put(list: inout DisplayList, field: Int, value: Int) -> Int:
+    if field < 0 || field >= display_words_bank_capacity(list):
+        return error_capacity()
+    list.words[display_draft_words_base(list) + field] = value
+    return error_ok()
+
+func display_draft_fail(list: inout DisplayList, code: Int) -> Int:
+    if display_draft_get(list, 4) == error_ok():
+        let _put: Int = display_draft_put(list, 4, code)
+    return code
+
+func display_hash_mix(current: Int, value: Int) -> Int:
+    var result: Int = current + value % 65521
+    result = result % 65521
+    if result < 0:
+        result = result + 65521
+    return result
+
+func display_list_begin(list: inout DisplayList, generation: Int) -> Int:
+    if generation <= 0 || display_words_bank_capacity(list) < display_header_stride() || display_spans_bank_capacity(list) < display_span_header_stride():
+        return error_capacity()
+    let _magic: Int = display_draft_put(list, 0, display_magic())
+    let _generation: Int = display_draft_put(list, 1, generation)
+    let _used: Int = display_draft_put(list, 2, display_header_stride())
+    let _count: Int = display_draft_put(list, 3, 0)
+    let _error: Int = display_draft_put(list, 4, error_ok())
+    let _translate_x: Int = display_draft_put(list, 5, 0)
+    let _translate_y: Int = display_draft_put(list, 6, 0)
+    let _scale_x: Int = display_draft_put(list, 7, 65536)
+    let _scale_y: Int = display_draft_put(list, 8, 65536)
+    let _matrix_b: Int = display_draft_put(list, 9, 0)
+    let _matrix_c: Int = display_draft_put(list, 10, 0)
+    let span_base: Int = display_draft_spans_base(list)
+    list.spans[span_base] = display_magic()
+    list.spans[span_base + 1] = 0
+    return error_ok()
+
+func display_payload_value(index: Int, p0: Int, p1: Int, p2: Int, p3: Int, p4: Int, p5: Int, p6: Int, p7: Int, p8: Int, p9: Int, p10: Int, p11: Int, p12: Int, p13: Int) -> Int:
+    if index == 0:
+        return p0
+    if index == 1:
+        return p1
+    if index == 2:
+        return p2
+    if index == 3:
+        return p3
+    if index == 4:
+        return p4
+    if index == 5:
+        return p5
+    if index == 6:
+        return p6
+    if index == 7:
+        return p7
+    if index == 8:
+        return p8
+    if index == 9:
+        return p9
+    if index == 10:
+        return p10
+    if index == 11:
+        return p11
+    if index == 12:
+        return p12
+    return p13
+
+func display_draft_restore_translation_axis(list: borrow DisplayList, current_start: Int, visual_field: Int) -> Int:
+    var depth: Int = 0
+    var cursor: Int = display_header_stride()
+    while cursor < current_start:
+        let opcode: Int = list.words[display_draft_words_base(list) + cursor]
+        if opcode == display_op_save():
+            depth = depth + 1
+        else if opcode == display_op_restore():
+            depth = depth - 1
+        cursor = cursor + list.words[display_draft_words_base(list) + cursor + 1]
+    let wanted_depth: Int = depth
+    depth = 0
+    cursor = display_header_stride()
+    var restored: Int = 0
+    while cursor < current_start:
+        let restore_scan_opcode: Int = list.words[display_draft_words_base(list) + cursor]
+        if restore_scan_opcode == display_op_save():
+            depth = depth + 1
+            if depth == wanted_depth:
+                restored = list.words[display_draft_words_base(list) + cursor + visual_field]
+        else if restore_scan_opcode == display_op_restore():
+            depth = depth - 1
+        cursor = cursor + list.words[display_draft_words_base(list) + cursor + 1]
+    return restored
+
+func display_multiply_fixed_16(value: Int, amount: Int) -> Int:
+    let high: Int = amount / 256
+    let low: Int = amount % 256
+    return (value * high + value * low / 256) / 256
+
+func display_min(left: Int, right: Int) -> Int:
+    if left < right:
+        return left
+    return right
+
+func display_max(left: Int, right: Int) -> Int:
+    if left > right:
+        return left
+    return right
+
+func display_draft_update_translation(list: inout DisplayList, base: Int, opcode: Int, payload_count: Int) -> Int:
+    if opcode == display_op_transform() && payload_count == 6:
+        let next_a: Int = list.words[base + display_command_header_stride()]
+        let next_b: Int = list.words[base + display_command_header_stride() + 1]
+        let next_c: Int = list.words[base + display_command_header_stride() + 2]
+        let next_d: Int = list.words[base + display_command_header_stride() + 3]
+        let current_a: Int = display_draft_get(list, 7)
+        let current_b: Int = display_draft_get(list, 9)
+        let current_c: Int = display_draft_get(list, 10)
+        let current_d: Int = display_draft_get(list, 8)
+        let composed_a: Int = display_multiply_fixed_16(next_a, current_a) + display_multiply_fixed_16(next_c, current_b)
+        let composed_b: Int = display_multiply_fixed_16(next_b, current_a) + display_multiply_fixed_16(next_d, current_b)
+        let composed_c: Int = display_multiply_fixed_16(next_a, current_c) + display_multiply_fixed_16(next_c, current_d)
+        let composed_d: Int = display_multiply_fixed_16(next_b, current_c) + display_multiply_fixed_16(next_d, current_d)
+        let translated_x: Fixed26_6 = fixed_26_6_add(display_multiply_fixed_16(display_draft_get(list, 5), next_a) + display_multiply_fixed_16(display_draft_get(list, 6), next_c), list.words[base + display_command_header_stride() + 4])
+        let translated_y: Fixed26_6 = fixed_26_6_add(display_multiply_fixed_16(display_draft_get(list, 5), next_b) + display_multiply_fixed_16(display_draft_get(list, 6), next_d), list.words[base + display_command_header_stride() + 5])
+        if translated_x.error != error_ok() || translated_y.error != error_ok():
+            return error_invalid()
+        let _translate_x: Int = display_draft_put(list, 5, translated_x.value)
+        let _translate_y: Int = display_draft_put(list, 6, translated_y.value)
+        let _matrix_a: Int = display_draft_put(list, 7, composed_a)
+        let _matrix_d: Int = display_draft_put(list, 8, composed_d)
+        let _matrix_b: Int = display_draft_put(list, 9, composed_b)
+        let _matrix_c: Int = display_draft_put(list, 10, composed_c)
+    else if opcode == display_op_restore():
+        let current_start: Int = base - display_draft_words_base(list)
+        let _restore_translate_x: Int = display_draft_put(list, 5, display_draft_restore_translation_axis(list, current_start, 6))
+        let _restore_translate_y: Int = display_draft_put(list, 6, display_draft_restore_translation_axis(list, current_start, 7))
+        let _restore_scale_x: Int = display_draft_put(list, 7, display_draft_restore_translation_axis(list, current_start, 8))
+        let _restore_scale_y: Int = display_draft_put(list, 8, display_draft_restore_translation_axis(list, current_start, 9))
+        let _restore_matrix_b: Int = display_draft_put(list, 9, display_draft_restore_translation_axis(list, current_start, 10))
+        let _restore_matrix_c: Int = display_draft_put(list, 10, display_draft_restore_translation_axis(list, current_start, 11))
+    return error_ok()
+
+func display_list_append_payload(list: inout DisplayList, opcode: Int, node: NodeRef, payload_count: Int, p0: Int, p1: Int, p2: Int, p3: Int, p4: Int, p5: Int, p6: Int, p7: Int, p8: Int, p9: Int, p10: Int, p11: Int, p12: Int, p13: Int) -> Int:
+    if display_draft_get(list, 0) != display_magic():
+        return error_state()
+    if display_draft_get(list, 4) != error_ok():
+        return display_draft_get(list, 4)
+    if opcode < display_op_save() || opcode > display_op_pop_layer() || payload_count < 0 || payload_count > 14:
+        return display_draft_fail(list, error_invalid())
+    let start: Int = display_draft_get(list, 2)
+    let length: Int = display_command_header_stride() + payload_count
+    if !range_fits(start, length, display_words_bank_capacity(list)):
+        return display_draft_fail(list, error_capacity())
+    let base: Int = display_draft_words_base(list) + start
+    var hash_hi: Int = display_hash_mix(17, opcode)
+    hash_hi = display_hash_mix(hash_hi, node.slot)
+    // Generation is carried in the typed NodeRef header, but excluded from the
+    // structural hash so unchanged keyed spans remain reusable across commits.
+    var hash_lo: Int = 31
+    var index: Int = 0
+    while index < payload_count:
+        let value: Int = display_payload_value(index, p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13)
+        hash_hi = display_hash_mix(hash_hi, value)
+        hash_lo = display_hash_mix(hash_lo, value)
+        hash_lo = display_hash_mix(hash_lo, index)
+        list.words[base + display_command_header_stride() + index] = value
+        index = index + 1
+    list.words[base] = opcode
+    list.words[base + 1] = length
+    list.words[base + 2] = node.slot
+    list.words[base + 3] = node.epoch
+    list.words[base + 4] = hash_hi
+    list.words[base + 5] = hash_lo
+    let visual_result: Int = display_draft_write_visual_bounds(list, base, opcode, payload_count)
+    if visual_result != error_ok():
+        return display_draft_fail(list, visual_result)
+    let transform_result: Int = display_draft_update_translation(list, base, opcode, payload_count)
+    if transform_result != error_ok():
+        return display_draft_fail(list, transform_result)
+    let _used: Int = display_draft_put(list, 2, start + length)
+    let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
+    return error_ok()
+
+func display_list_append_words(list: inout DisplayList, opcode: Int, node: NodeRef, payload: borrow []i32) -> Int:
+    if display_draft_get(list, 0) != display_magic():
+        return error_state()
+    if display_draft_get(list, 4) != error_ok():
+        return display_draft_get(list, 4)
+    if opcode < display_op_save() || opcode > display_op_pop_layer():
+        return display_draft_fail(list, error_invalid())
+    let start: Int = display_draft_get(list, 2)
+    let length: Int = display_command_header_stride() + payload.len
+    if length < display_command_header_stride() || !range_fits(start, length, display_words_bank_capacity(list)):
+        return display_draft_fail(list, error_capacity())
+    let base: Int = display_draft_words_base(list) + start
+    var hash_hi: Int = display_hash_mix(17, opcode)
+    hash_hi = display_hash_mix(hash_hi, node.slot)
+    var hash_lo: Int = 31
+    var index: Int = 0
+    while index < payload.len:
+        let value: Int = payload[index]
+        hash_hi = display_hash_mix(hash_hi, value)
+        hash_lo = display_hash_mix(hash_lo, value)
+        hash_lo = display_hash_mix(hash_lo, index)
+        list.words[base + display_command_header_stride() + index] = value
+        index = index + 1
+    list.words[base] = opcode
+    list.words[base + 1] = length
+    list.words[base + 2] = node.slot
+    list.words[base + 3] = node.epoch
+    list.words[base + 4] = hash_hi
+    list.words[base + 5] = hash_lo
+    let visual_result: Int = display_draft_write_visual_bounds(list, base, opcode, payload.len)
+    if visual_result != error_ok():
+        return display_draft_fail(list, visual_result)
+    let transform_result: Int = display_draft_update_translation(list, base, opcode, payload.len)
+    if transform_result != error_ok():
+        return display_draft_fail(list, transform_result)
+    let _used: Int = display_draft_put(list, 2, start + length)
+    let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
+    return error_ok()
+
+func display_image_payload_value(arena: borrow SceneArena, scene: ResolvedScene, asset_slot: Int, box: LayoutBox, index: Int) -> Int:
+    if index == 0:
+        return box.x
+    if index == 1:
+        return box.y
+    if index == 2:
+        return box.width
+    if index == 3:
+        return box.height
+    // Asset records are tag + kind + 8 SHA-256 words + dimensions, flags,
+    // encoded byte length and content type. The tag is implicit in the opcode.
+    return resolved_get(arena, scene, asset_slot + index - 3)
+
+func display_list_append_image(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, asset_slot: Int, box: LayoutBox) -> Int:
+    if display_draft_get(list, 0) != display_magic():
+        return error_state()
+    if display_draft_get(list, 4) != error_ok():
+        return display_draft_get(list, 4)
+    if asset_slot < header_stride() || resolved_record_tag_at(arena, scene, asset_slot) != tag_asset():
+        return display_draft_fail(list, error_invalid())
+    let payload_count: Int = 18
+    let start: Int = display_draft_get(list, 2)
+    let length: Int = display_command_header_stride() + payload_count
+    if !range_fits(start, length, display_words_bank_capacity(list)):
+        return display_draft_fail(list, error_capacity())
+    let base: Int = display_draft_words_base(list) + start
+    var hash_hi: Int = display_hash_mix(17, display_op_image())
+    hash_hi = display_hash_mix(hash_hi, node.slot)
+    var hash_lo: Int = 31
+    var index: Int = 0
+    while index < payload_count:
+        let value: Int = display_image_payload_value(arena, scene, asset_slot, box, index)
+        hash_hi = display_hash_mix(hash_hi, value)
+        hash_lo = display_hash_mix(hash_lo, value)
+        hash_lo = display_hash_mix(hash_lo, index)
+        list.words[base + display_command_header_stride() + index] = value
+        index = index + 1
+    list.words[base] = display_op_image()
+    list.words[base + 1] = length
+    list.words[base + 2] = node.slot
+    list.words[base + 3] = node.epoch
+    list.words[base + 4] = hash_hi
+    list.words[base + 5] = hash_lo
+    let visual_result: Int = display_draft_write_visual_bounds(list, base, display_op_image(), payload_count)
+    if visual_result != error_ok():
+        return display_draft_fail(list, visual_result)
+    let _used: Int = display_draft_put(list, 2, start + length)
+    let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
+    return error_ok()
+
+func display_pack_rgba(red: Int, green: Int, blue: Int, alpha: Int) -> Int:
+    let low: Int = green * 65536 + blue * 256 + alpha
+    if red >= 128:
+        return low - (256 - red) * 16777216
+    return low + red * 16777216
+
+func display_path_payload_value(arena: borrow SceneArena, scene: ResolvedScene, asset_slot: Int, paint_slot: Int, box: LayoutBox, index: Int) -> Int:
+    if index == 0:
+        return box.x
+    if index == 1:
+        return box.y
+    if index == 2:
+        return box.width
+    if index == 3:
+        return box.height
+    if index >= 4 && index <= 11:
+        return resolved_get(arena, scene, asset_slot + index - 2)
+    if index == 12:
+        return display_pack_rgba(display_resolved_paint_value(arena, scene, paint_slot, 1), display_resolved_paint_value(arena, scene, paint_slot, 2), display_resolved_paint_value(arena, scene, paint_slot, 3), display_resolved_paint_value(arena, scene, paint_slot, 4))
+    if index == 13:
+        if resolved_get(arena, scene, asset_slot + 12) == 2:
+            return 2
+        return 1
+    if index == 14 || index == 15:
+        return 0
+    if index == 16:
+        return resolved_get(arena, scene, asset_slot + 10) * 64
+    return resolved_get(arena, scene, asset_slot + 11) * 64
+
+func display_list_append_fill_path(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, asset_slot: Int, paint_slot: Int, box: LayoutBox) -> Int:
+    if display_draft_get(list, 0) != display_magic():
+        return error_state()
+    if display_draft_get(list, 4) != error_ok():
+        return display_draft_get(list, 4)
+    if asset_slot < header_stride() || resolved_record_tag_at(arena, scene, asset_slot) != tag_asset() || resolved_get(arena, scene, asset_slot + 1) != 4 || resolved_get(arena, scene, asset_slot + 14) != 4:
+        return display_draft_fail(list, error_invalid())
+    let view_width: Fixed26_6 = fixed_26_6_from_pixels(resolved_get(arena, scene, asset_slot + 10))
+    let view_height: Fixed26_6 = fixed_26_6_from_pixels(resolved_get(arena, scene, asset_slot + 11))
+    if view_width.error != error_ok() || view_height.error != error_ok() || view_width.value <= 0 || view_height.value <= 0 || resolved_get(arena, scene, asset_slot + 13) <= 0:
+        return display_draft_fail(list, error_invalid())
+    let payload_count: Int = 18
+    let start: Int = display_draft_get(list, 2)
+    let length: Int = display_command_header_stride() + payload_count
+    if !range_fits(start, length, display_words_bank_capacity(list)):
+        return display_draft_fail(list, error_capacity())
+    let base: Int = display_draft_words_base(list) + start
+    var hash_hi: Int = display_hash_mix(17, display_op_fill_path())
+    hash_hi = display_hash_mix(hash_hi, node.slot)
+    var hash_lo: Int = 31
+    var index: Int = 0
+    while index < payload_count:
+        let value: Int = display_path_payload_value(arena, scene, asset_slot, paint_slot, box, index)
+        hash_hi = display_hash_mix(hash_hi, value)
+        hash_lo = display_hash_mix(hash_lo, value)
+        hash_lo = display_hash_mix(hash_lo, index)
+        list.words[base + display_command_header_stride() + index] = value
+        index = index + 1
+    list.words[base] = display_op_fill_path()
+    list.words[base + 1] = length
+    list.words[base + 2] = node.slot
+    list.words[base + 3] = node.epoch
+    list.words[base + 4] = hash_hi
+    list.words[base + 5] = hash_lo
+    let visual_result: Int = display_draft_write_visual_bounds(list, base, display_op_fill_path(), payload_count)
+    if visual_result != error_ok():
+        return display_draft_fail(list, visual_result)
+    let _used: Int = display_draft_put(list, 2, start + length)
+    let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
+    return error_ok()
+
+func display_path_stroke_payload_value(arena: borrow SceneArena, scene: ResolvedScene, asset_slot: Int, paint_slot: Int, box: LayoutBox, stroke_width: Int, index: Int) -> Int:
+    if index == 13:
+        return stroke_width
+    return display_path_payload_value(arena, scene, asset_slot, paint_slot, box, index)
+
+func display_list_append_stroke_path(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, asset_slot: Int, paint_slot: Int, box: LayoutBox, stroke_width: Int) -> Int:
+    if display_draft_get(list, 0) != display_magic():
+        return error_state()
+    if display_draft_get(list, 4) != error_ok():
+        return display_draft_get(list, 4)
+    if stroke_width <= 0 || stroke_width > 65536 || asset_slot < header_stride() || resolved_record_tag_at(arena, scene, asset_slot) != tag_asset() || resolved_get(arena, scene, asset_slot + 1) != 4 || resolved_get(arena, scene, asset_slot + 14) != 4:
+        return display_draft_fail(list, error_invalid())
+    let payload_count: Int = 18
+    let start: Int = display_draft_get(list, 2)
+    let length: Int = display_command_header_stride() + payload_count
+    if !range_fits(start, length, display_words_bank_capacity(list)):
+        return display_draft_fail(list, error_capacity())
+    let base: Int = display_draft_words_base(list) + start
+    var hash_hi: Int = display_hash_mix(17, display_op_stroke_path())
+    hash_hi = display_hash_mix(hash_hi, node.slot)
+    var hash_lo: Int = 31
+    var index: Int = 0
+    while index < payload_count:
+        let value: Int = display_path_stroke_payload_value(arena, scene, asset_slot, paint_slot, box, stroke_width, index)
+        hash_hi = display_hash_mix(hash_hi, value)
+        hash_lo = display_hash_mix(hash_lo, value)
+        hash_lo = display_hash_mix(hash_lo, index)
+        list.words[base + display_command_header_stride() + index] = value
+        index = index + 1
+    list.words[base] = display_op_stroke_path()
+    list.words[base + 1] = length
+    list.words[base + 2] = node.slot
+    list.words[base + 3] = node.epoch
+    list.words[base + 4] = hash_hi
+    list.words[base + 5] = hash_lo
+    let visual_result: Int = display_draft_write_visual_bounds(list, base, display_op_stroke_path(), payload_count)
+    if visual_result != error_ok():
+        return display_draft_fail(list, visual_result)
+    let _used: Int = display_draft_put(list, 2, start + length)
+    let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
+    return error_ok()
+
+func display_list_append_clip_path(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, asset_slot: Int, paint_slot: Int, box: LayoutBox) -> Int:
+    if display_draft_get(list, 0) != display_magic():
+        return error_state()
+    if display_draft_get(list, 4) != error_ok():
+        return display_draft_get(list, 4)
+    if asset_slot < header_stride() || resolved_record_tag_at(arena, scene, asset_slot) != tag_asset() || resolved_get(arena, scene, asset_slot + 1) != 4 || resolved_get(arena, scene, asset_slot + 14) != 4:
+        return display_draft_fail(list, error_invalid())
+    let payload_count: Int = 18
+    let start: Int = display_draft_get(list, 2)
+    let length: Int = display_command_header_stride() + payload_count
+    if !range_fits(start, length, display_words_bank_capacity(list)):
+        return display_draft_fail(list, error_capacity())
+    let base: Int = display_draft_words_base(list) + start
+    var hash_hi: Int = display_hash_mix(17, display_op_clip_path())
+    hash_hi = display_hash_mix(hash_hi, node.slot)
+    var hash_lo: Int = 31
+    var index: Int = 0
+    while index < payload_count:
+        let value: Int = display_path_payload_value(arena, scene, asset_slot, paint_slot, box, index)
+        hash_hi = display_hash_mix(hash_hi, value)
+        hash_lo = display_hash_mix(hash_lo, value)
+        hash_lo = display_hash_mix(hash_lo, index)
+        list.words[base + display_command_header_stride() + index] = value
+        index = index + 1
+    list.words[base] = display_op_clip_path()
+    list.words[base + 1] = length
+    list.words[base + 2] = node.slot
+    list.words[base + 3] = node.epoch
+    list.words[base + 4] = hash_hi
+    list.words[base + 5] = hash_lo
+    let visual_result: Int = display_draft_write_visual_bounds(list, base, display_op_clip_path(), payload_count)
+    if visual_result != error_ok():
+        return display_draft_fail(list, visual_result)
+    let _used: Int = display_draft_put(list, 2, start + length)
+    let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
+    return error_ok()
+
+func display_list_append(list: inout DisplayList, opcode: Int, node: NodeRef, p0: Int, p1: Int, p2: Int, p3: Int, p4: Int, p5: Int, p6: Int, p7: Int) -> Int:
+    var payload_count: Int = 8
+    if opcode == display_op_save() || opcode == display_op_restore() || opcode == display_op_pop_layer():
+        payload_count = 0
+    return display_list_append_payload(list, opcode, node, payload_count, p0, p1, p2, p3, p4, p5, p6, p7, 0, 0, 0, 0, 0, 0)
+
+func display_list_append_span(list: inout DisplayList, node_key: Key, command_start: Int, command_count: Int, hash_hi: Int, hash_lo: Int) -> Int:
+    if display_draft_get(list, 4) != error_ok() || key_is_none(node_key) || command_start < 0 || command_count <= 0 || command_start > display_draft_get(list, 3) - command_count:
+        return display_draft_fail(list, error_invalid())
+    let span_base: Int = display_draft_spans_base(list)
+    let count: Int = list.spans[span_base + 1]
+    let start: Int = display_span_header_stride() + count * display_span_stride()
+    if !range_fits(start, display_span_stride(), display_spans_bank_capacity(list)):
+        return display_draft_fail(list, error_capacity())
+    list.spans[span_base + start] = node_key.hi
+    list.spans[span_base + start + 1] = node_key.lo
+    list.spans[span_base + start + 2] = command_start
+    list.spans[span_base + start + 3] = command_count
+    list.spans[span_base + start + 4] = hash_hi
+    list.spans[span_base + start + 5] = hash_lo
+    list.spans[span_base + 1] = count + 1
+    return error_ok()
+
+func display_draft_build_command_index(list: inout DisplayList) -> Int:
+    let span_base: Int = display_draft_spans_base(list)
+    let span_length: Int = display_span_header_stride() + list.spans[span_base + 1] * display_span_stride()
+    let command_count: Int = display_draft_get(list, 3)
+    let required: Int = 2 + command_count
+    if !range_fits(span_length, required, display_spans_bank_capacity(list)):
+        if span_length < display_spans_bank_capacity(list):
+            list.spans[span_base + span_length] = 0
+        return error_ok()
+    list.spans[span_base + span_length] = display_command_index_magic()
+    list.spans[span_base + span_length + 1] = command_count
+    let words_base: Int = display_draft_words_base(list)
+    let words_length: Int = display_draft_get(list, 2)
+    var command_start: Int = display_header_stride()
+    var command_index: Int = 0
+    while command_index < command_count:
+        if !range_fits(command_start, display_command_header_stride(), words_length):
+            return error_invalid()
+        let command_length: Int = list.words[words_base + command_start + 1]
+        if command_length < display_command_header_stride() || !range_fits(command_start, command_length, words_length):
+            return error_invalid()
+        list.spans[span_base + span_length + 2 + command_index] = command_start
+        command_start = command_start + command_length
+        command_index = command_index + 1
+    if command_start != words_length:
+        return error_invalid()
+    return error_ok()
+
+func display_list_commit(list: inout DisplayList) -> Int:
+    if display_draft_get(list, 0) != display_magic():
+        return error_state()
+    let failed: Int = display_draft_get(list, 4)
+    if failed != error_ok():
+        return failed
+    let command_index_status: Int = display_draft_build_command_index(list)
+    if command_index_status != error_ok():
+        return command_index_status
+    let next_bank: Int = display_draft_bank(list)
+    list.active_bank = next_bank
+    list.generation = list.words[display_bank_base(next_bank, display_words_bank_capacity(list)) + 1]
+    list.active_words_len = list.words[display_bank_base(next_bank, display_words_bank_capacity(list)) + 2]
+    list.active_span_len = display_span_header_stride() + list.spans[display_bank_base(next_bank, display_spans_bank_capacity(list)) + 1] * display_span_stride()
+    return error_ok()
+
+func display_list_generation(list: borrow DisplayList) -> Int:
+    return list.generation
+
+func display_list_command_count(list: borrow DisplayList) -> Int:
+    if list.active_words_len < display_header_stride():
+        return 0
+    return list.words[display_active_words_base(list) + 3]
+
+func display_list_span_count(list: borrow DisplayList) -> Int:
+    if list.active_span_len < display_span_header_stride():
+        return 0
+    return list.spans[display_active_spans_base(list) + 1]
+
+func display_list_span_field_at(list: borrow DisplayList, index: Int, field: Int) -> Int:
+    if index < 0 || index >= display_list_span_count(list) || field < 0 || field >= display_span_stride():
+        return 0
+    return list.spans[display_active_spans_base(list) + display_span_header_stride() + index * display_span_stride() + field]
+
+func display_list_span_find(list: borrow DisplayList, wanted: Key) -> Int:
+    var index: Int = 0
+    while index < display_list_span_count(list):
+        if display_list_span_field_at(list, index, 0) == wanted.hi && display_list_span_field_at(list, index, 1) == wanted.lo:
+            return index
+        index = index + 1
+    return -1
+
+func display_list_has_command_index(list: borrow DisplayList) -> Bool:
+    let command_count: Int = display_list_command_count(list)
+    if list.active_span_len < display_span_header_stride() || !range_fits(list.active_span_len, 2 + command_count, display_spans_bank_capacity(list)):
+        return false
+    let base: Int = display_active_spans_base(list) + list.active_span_len
+    return list.spans[base] == display_command_index_magic() && list.spans[base + 1] == command_count
+
+func display_list_command_start(list: borrow DisplayList, wanted: Int) -> Int:
+    if wanted < 0 || wanted >= display_list_command_count(list):
+        return -1
+    if display_list_has_command_index(list):
+        let indexed_start: Int = list.spans[display_active_spans_base(list) + list.active_span_len + 2 + wanted]
+        if range_fits(indexed_start, display_command_header_stride(), list.active_words_len):
+            return indexed_start
+        return -1
+    var start: Int = display_header_stride()
+    var index: Int = 0
+    while index < wanted:
+        let length: Int = list.words[display_active_words_base(list) + start + 1]
+        if length < display_command_header_stride() || !range_fits(start, length, list.active_words_len):
+            return -1
+        start = start + length
+        index = index + 1
+    return start
+
+func display_list_command_opcode(list: borrow DisplayList, index: Int) -> Int:
+    let start: Int = display_list_command_start(list, index)
+    if start < 0:
+        return 0
+    return list.words[display_active_words_base(list) + start]
+
+func display_list_command_node_slot(list: borrow DisplayList, index: Int) -> Int:
+    let start: Int = display_list_command_start(list, index)
+    if start < 0:
+        return -1
+    return list.words[display_active_words_base(list) + start + 2]
+
+func display_list_command_payload_at(list: borrow DisplayList, index: Int, payload_index: Int) -> Int:
+    let start: Int = display_list_command_start(list, index)
+    if start < 0 || payload_index < 0:
+        return 0
+    let length: Int = list.words[display_active_words_base(list) + start + 1]
+    if payload_index >= length - display_command_header_stride():
+        return 0
+    return list.words[display_active_words_base(list) + start + display_command_header_stride() + payload_index]
+
+func display_draft_payload_at(list: borrow DisplayList, base: Int, payload_count: Int, index: Int) -> Int:
+    if index < 0 || index >= payload_count:
+        return 0
+    return list.words[base + display_command_header_stride() + index]
+
+func display_opcode_has_rect_visual_bounds(opcode: Int) -> Bool:
+    return opcode == display_op_fill_rect() || opcode == display_op_fill_rrect() ||
+        opcode == display_op_stroke_rect() || opcode == display_op_stroke_rrect() ||
+        opcode == display_op_border_rrect() ||
+        opcode == display_op_glyph_run() || opcode == display_op_image() || opcode == display_op_icon() || opcode == display_op_fill_path()
+
+func display_draft_write_visual_bounds(list: inout DisplayList, base: Int, opcode: Int, payload_count: Int) -> Int:
+    var x: Int = 0
+    var y: Int = 0
+    var width: Int = 0
+    var height: Int = 0
+    if opcode == display_op_stroke_path():
+        if payload_count != 18:
+            return error_invalid()
+        let stroke_width: Int = display_draft_payload_at(list, base, payload_count, 13)
+        if stroke_width <= 0:
+            return error_invalid()
+        let half_width: Int = (stroke_width + 1) / 2
+        let stroke_left: Fixed26_6 = fixed_26_6_add(display_draft_payload_at(list, base, payload_count, 0), -half_width)
+        let stroke_top: Fixed26_6 = fixed_26_6_add(display_draft_payload_at(list, base, payload_count, 1), -half_width)
+        let expanded_width: Fixed26_6 = fixed_26_6_add(display_draft_payload_at(list, base, payload_count, 2), half_width * 2)
+        let expanded_height: Fixed26_6 = fixed_26_6_add(display_draft_payload_at(list, base, payload_count, 3), half_width * 2)
+        if stroke_left.error != error_ok() || stroke_top.error != error_ok() || expanded_width.error != error_ok() || expanded_height.error != error_ok():
+            return error_invalid()
+        x = stroke_left.value
+        y = stroke_top.value
+        width = expanded_width.value
+        height = expanded_height.value
+    else if display_opcode_has_rect_visual_bounds(opcode):
+        if payload_count < 4:
+            return error_invalid()
+        x = display_draft_payload_at(list, base, payload_count, 0)
+        y = display_draft_payload_at(list, base, payload_count, 1)
+        width = display_draft_payload_at(list, base, payload_count, 2)
+        height = display_draft_payload_at(list, base, payload_count, 3)
+    else if opcode == display_op_gradient_rrect():
+        if payload_count < 5:
+            return error_invalid()
+        x = display_draft_payload_at(list, base, payload_count, 1)
+        y = display_draft_payload_at(list, base, payload_count, 2)
+        width = display_draft_payload_at(list, base, payload_count, 3)
+        height = display_draft_payload_at(list, base, payload_count, 4)
+    else if opcode == display_op_shadow_rrect():
+        if payload_count < 11:
+            return error_invalid()
+        let source_x: Int = display_draft_payload_at(list, base, payload_count, 0)
+        let source_y: Int = display_draft_payload_at(list, base, payload_count, 1)
+        let source_width: Int = display_draft_payload_at(list, base, payload_count, 2)
+        let source_height: Int = display_draft_payload_at(list, base, payload_count, 3)
+        let offset_x: Int = display_draft_payload_at(list, base, payload_count, 5)
+        let offset_y: Int = display_draft_payload_at(list, base, payload_count, 6)
+        let blur: Int = display_draft_payload_at(list, base, payload_count, 7)
+        let spread: Int = display_draft_payload_at(list, base, payload_count, 8)
+        if source_width < 0 || source_height < 0 || blur < 0 || spread < 0:
+            return error_invalid()
+        let outset_value: Fixed26_6 = fixed_26_6_add(blur, spread)
+        let shifted_x: Fixed26_6 = fixed_26_6_add(source_x, offset_x)
+        let shifted_y: Fixed26_6 = fixed_26_6_add(source_y, offset_y)
+        if outset_value.error != error_ok() || shifted_x.error != error_ok() || shifted_y.error != error_ok():
+            return error_invalid()
+        let left: Fixed26_6 = fixed_26_6_add(shifted_x.value, -outset_value.value)
+        let top: Fixed26_6 = fixed_26_6_add(shifted_y.value, -outset_value.value)
+        let source_right: Fixed26_6 = fixed_26_6_add(shifted_x.value, source_width)
+        let source_bottom: Fixed26_6 = fixed_26_6_add(shifted_y.value, source_height)
+        if left.error != error_ok() || top.error != error_ok() || source_right.error != error_ok() || source_bottom.error != error_ok():
+            return error_invalid()
+        let right: Fixed26_6 = fixed_26_6_add(source_right.value, outset_value.value)
+        let bottom: Fixed26_6 = fixed_26_6_add(source_bottom.value, outset_value.value)
+        if right.error != error_ok() || bottom.error != error_ok():
+            return error_invalid()
+        let visual_width: Fixed26_6 = fixed_26_6_add(right.value, -left.value)
+        let visual_height: Fixed26_6 = fixed_26_6_add(bottom.value, -top.value)
+        if visual_width.error != error_ok() || visual_height.error != error_ok():
+            return error_invalid()
+        x = left.value
+        y = top.value
+        width = visual_width.value
+        height = visual_height.value
+    list.words[base + 10] = 0
+    list.words[base + 11] = 0
+    if opcode == display_op_save():
+        x = display_draft_get(list, 5)
+        y = display_draft_get(list, 6)
+        width = display_draft_get(list, 7)
+        height = display_draft_get(list, 8)
+        list.words[base + 10] = display_draft_get(list, 9)
+        list.words[base + 11] = display_draft_get(list, 10)
+    else if opcode != display_op_restore() && opcode != display_op_transform():
+        let local_right: Fixed26_6 = fixed_26_6_add(x, width)
+        let local_bottom: Fixed26_6 = fixed_26_6_add(y, height)
+        if local_right.error != error_ok() || local_bottom.error != error_ok():
+            return error_invalid()
+        let matrix_a: Int = display_draft_get(list, 7)
+        let matrix_b: Int = display_draft_get(list, 9)
+        let matrix_c: Int = display_draft_get(list, 10)
+        let matrix_d: Int = display_draft_get(list, 8)
+        let corner0_x: Fixed26_6 = fixed_26_6_add(display_multiply_fixed_16(x, matrix_a) + display_multiply_fixed_16(y, matrix_c), display_draft_get(list, 5))
+        let corner0_y: Fixed26_6 = fixed_26_6_add(display_multiply_fixed_16(x, matrix_b) + display_multiply_fixed_16(y, matrix_d), display_draft_get(list, 6))
+        let corner1_x: Fixed26_6 = fixed_26_6_add(display_multiply_fixed_16(local_right.value, matrix_a) + display_multiply_fixed_16(y, matrix_c), display_draft_get(list, 5))
+        let corner1_y: Fixed26_6 = fixed_26_6_add(display_multiply_fixed_16(local_right.value, matrix_b) + display_multiply_fixed_16(y, matrix_d), display_draft_get(list, 6))
+        let corner2_x: Fixed26_6 = fixed_26_6_add(display_multiply_fixed_16(x, matrix_a) + display_multiply_fixed_16(local_bottom.value, matrix_c), display_draft_get(list, 5))
+        let corner2_y: Fixed26_6 = fixed_26_6_add(display_multiply_fixed_16(x, matrix_b) + display_multiply_fixed_16(local_bottom.value, matrix_d), display_draft_get(list, 6))
+        let corner3_x: Fixed26_6 = fixed_26_6_add(display_multiply_fixed_16(local_right.value, matrix_a) + display_multiply_fixed_16(local_bottom.value, matrix_c), display_draft_get(list, 5))
+        let corner3_y: Fixed26_6 = fixed_26_6_add(display_multiply_fixed_16(local_right.value, matrix_b) + display_multiply_fixed_16(local_bottom.value, matrix_d), display_draft_get(list, 6))
+        if corner0_x.error != error_ok() || corner0_y.error != error_ok() || corner1_x.error != error_ok() || corner1_y.error != error_ok() || corner2_x.error != error_ok() || corner2_y.error != error_ok() || corner3_x.error != error_ok() || corner3_y.error != error_ok():
+            return error_invalid()
+        let transformed_left: Int = display_min(display_min(corner0_x.value, corner1_x.value), display_min(corner2_x.value, corner3_x.value))
+        let transformed_top: Int = display_min(display_min(corner0_y.value, corner1_y.value), display_min(corner2_y.value, corner3_y.value))
+        let transformed_right: Int = display_max(display_max(corner0_x.value, corner1_x.value), display_max(corner2_x.value, corner3_x.value))
+        let transformed_bottom: Int = display_max(display_max(corner0_y.value, corner1_y.value), display_max(corner2_y.value, corner3_y.value))
+        x = transformed_left
+        y = transformed_top
+        width = transformed_right - transformed_left
+        height = transformed_bottom - transformed_top
+    if width < 0 || height < 0:
+        return error_invalid()
+    list.words[base + 6] = x
+    list.words[base + 7] = y
+    list.words[base + 8] = width
+    list.words[base + 9] = height
+    return error_ok()
+
+func display_list_command_visual_x(list: borrow DisplayList, index: Int) -> Int:
+    let start: Int = display_list_command_start(list, index)
+    if start < 0:
+        return 0
+    return list.words[display_active_words_base(list) + start + 6]
+
+func display_list_command_visual_y(list: borrow DisplayList, index: Int) -> Int:
+    let start: Int = display_list_command_start(list, index)
+    if start < 0:
+        return 0
+    return list.words[display_active_words_base(list) + start + 7]
+
+func display_list_command_visual_width(list: borrow DisplayList, index: Int) -> Int:
+    let start: Int = display_list_command_start(list, index)
+    if start < 0:
+        return 0
+    return list.words[display_active_words_base(list) + start + 8]
+
+func display_list_command_visual_height(list: borrow DisplayList, index: Int) -> Int:
+    let start: Int = display_list_command_start(list, index)
+    if start < 0:
+        return 0
+    return list.words[display_active_words_base(list) + start + 9]
+
+func display_list_hash(list: borrow DisplayList) -> DisplayHash:
+    var hi: Int = 7
+    var lo: Int = 13
+    var index: Int = 0
+    while index < display_list_command_count(list):
+        let start: Int = display_list_command_start(list, index)
+        hi = display_hash_mix(hi, list.words[display_active_words_base(list) + start + 4])
+        lo = display_hash_mix(lo, list.words[display_active_words_base(list) + start + 5])
+        index = index + 1
+    return DisplayHash(hi: hi, lo: lo)
+
+func display_list_words_equal(left: borrow DisplayList, right: borrow DisplayList) -> Bool:
+    if left.active_words_len != right.active_words_len || display_list_span_count(left) != display_list_span_count(right):
+        return false
+    var index: Int = display_header_stride()
+    while index < left.active_words_len:
+        if left.words[display_active_words_base(left) + index] != right.words[display_active_words_base(right) + index]:
+            return false
+        index = index + 1
+    index = display_span_header_stride()
+    while index < left.active_span_len:
+        if left.spans[display_active_spans_base(left) + index] != right.spans[display_active_spans_base(right) + index]:
+            return false
+        index = index + 1
+    return true
+
+func glyph_run_find_from(table: borrow GlyphRunTable, wanted: Key, start: Int) -> Int:
+    if table.stride < 7 || table.count < 0 || table.count > table.runs.len / table.stride:
+        return -1
+    var index: Int = start
+    if index < 0:
+        index = 0
+    while index < table.count:
+        let base: Int = index * table.stride
+        if table.runs[base] == wanted.hi && table.runs[base + 1] == wanted.lo:
+            let glyph_start: Int = table.runs[base + 2]
+            let glyph_count: Int = table.runs[base + 3]
+            if glyph_start < 0 || glyph_count < 0 || glyph_start > 2147483647 / 6 || glyph_count > 2147483647 / 6 || !range_fits(glyph_start * 6, glyph_count * 6, table.glyphs.len):
+                return -1
+            return index
+        index = index + 1
+    return -1
+
+func glyph_run_find(table: borrow GlyphRunTable, wanted: Key) -> Int:
+    return glyph_run_find_from(table, wanted, 0)
+
+func glyph_run_advance(table: borrow GlyphRunTable, run_index: Int, field: Int) -> Fixed26_6:
+    if run_index < 0 || run_index >= table.count || (field != 2 && field != 3):
+        return Fixed26_6(value: 0, error: error_invalid())
+    let run_base: Int = run_index * table.stride
+    let glyph_start: Int = table.runs[run_base + 2]
+    let glyph_count: Int = table.runs[run_base + 3]
+    if glyph_start < 0 || glyph_count < 0 || glyph_start > 2147483647 / 6 || !range_fits(glyph_start * 6, glyph_count * 6, table.glyphs.len):
+        return Fixed26_6(value: 0, error: error_invalid())
+    var total: Int = 0
+    var glyph_index: Int = 0
+    while glyph_index < glyph_count:
+        let next: Fixed26_6 = fixed_26_6_add(total, table.glyphs[(glyph_start + glyph_index) * 6 + field])
+        if next.error != error_ok():
+            return next
+        total = next.value
+        glyph_index = glyph_index + 1
+    return Fixed26_6(value: total, error: error_ok())
+
+func display_resolved_paint_value(arena: borrow SceneArena, scene: ResolvedScene, slot: Int, field: Int) -> Int:
+    let tag: Int = resolved_record_tag_at(arena, scene, slot)
+    if tag == tag_paint_style() && field >= 0 && field < paint_style_stride() - 1:
+        return resolved_get(arena, scene, slot + 1 + field)
+    if tag == tag_paint() && field >= 0 && field < 10:
+        return resolved_get(arena, scene, slot + 2 + field)
+    return 0
+
+func display_gradient_payload_value(index: Int, arena: borrow SceneArena, scene: ResolvedScene, paint_slot: Int, box: LayoutBox, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int) -> Int:
+    if index == 0:
+        return display_resolved_paint_value(arena, scene, paint_slot, 14)
+    if index == 1:
+        return box.x
+    if index == 2:
+        return box.y
+    if index == 3:
+        return box.width
+    if index == 4:
+        return box.height
+    if index >= 5 && index <= 13:
+        return display_resolved_paint_value(arena, scene, paint_slot, index + 10)
+    if index == 14:
+        return radius_tl
+    if index == 15:
+        return radius_tr
+    if index == 16:
+        return radius_br
+    return radius_bl
+
+func display_list_append_gradient_rrect(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, paint_slot: Int, box: LayoutBox, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int) -> Int:
+    if display_draft_get(list, 0) != display_magic():
+        return error_state()
+    if display_draft_get(list, 4) != error_ok():
+        return display_draft_get(list, 4)
+    let payload_count: Int = 18
+    let start: Int = display_draft_get(list, 2)
+    let length: Int = display_command_header_stride() + payload_count
+    if !range_fits(start, length, display_words_bank_capacity(list)):
+        return display_draft_fail(list, error_capacity())
+    let base: Int = display_draft_words_base(list) + start
+    var hash_hi: Int = display_hash_mix(17, display_op_gradient_rrect())
+    hash_hi = display_hash_mix(hash_hi, node.slot)
+    var hash_lo: Int = 31
+    var index: Int = 0
+    while index < payload_count:
+        let value: Int = display_gradient_payload_value(index, arena, scene, paint_slot, box, radius_tl, radius_tr, radius_br, radius_bl)
+        hash_hi = display_hash_mix(hash_hi, value)
+        hash_lo = display_hash_mix(hash_lo, value)
+        hash_lo = display_hash_mix(hash_lo, index)
+        list.words[base + display_command_header_stride() + index] = value
+        index = index + 1
+    list.words[base] = display_op_gradient_rrect()
+    list.words[base + 1] = length
+    list.words[base + 2] = node.slot
+    list.words[base + 3] = node.epoch
+    list.words[base + 4] = hash_hi
+    list.words[base + 5] = hash_lo
+    let visual_result: Int = display_draft_write_visual_bounds(list, base, display_op_gradient_rrect(), payload_count)
+    if visual_result != error_ok():
+        return display_draft_fail(list, visual_result)
+    let _used: Int = display_draft_put(list, 2, start + length)
+    let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
+    return error_ok()
+
+func display_shadow_payload_value(index: Int, box: LayoutBox, rgba: Int, offset_x: Int, offset_y: Int, blur: Int, spread: Int, flags: Int, opacity: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int) -> Int:
+    if index == 0:
+        return box.x
+    if index == 1:
+        return box.y
+    if index == 2:
+        return box.width
+    if index == 3:
+        return box.height
+    if index == 4:
+        return rgba
+    if index == 5:
+        return offset_x
+    if index == 6:
+        return offset_y
+    if index == 7:
+        return blur
+    if index == 8:
+        return spread
+    if index == 9:
+        return flags
+    if index == 10:
+        return opacity
+    if index == 11:
+        return radius_tl
+    if index == 12:
+        return radius_tr
+    if index == 13:
+        return radius_br
+    return radius_bl
+
+func display_list_append_shadow_rrect(list: inout DisplayList, node: NodeRef, box: LayoutBox, rgba: Int, offset_x: Int, offset_y: Int, blur: Int, spread: Int, flags: Int, opacity: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int) -> Int:
+    if display_draft_get(list, 0) != display_magic():
+        return error_state()
+    if display_draft_get(list, 4) != error_ok():
+        return display_draft_get(list, 4)
+    let payload_count: Int = 15
+    let start: Int = display_draft_get(list, 2)
+    let length: Int = display_command_header_stride() + payload_count
+    if !range_fits(start, length, display_words_bank_capacity(list)):
+        return display_draft_fail(list, error_capacity())
+    let base: Int = display_draft_words_base(list) + start
+    var hash_hi: Int = display_hash_mix(17, display_op_shadow_rrect())
+    hash_hi = display_hash_mix(hash_hi, node.slot)
+    var hash_lo: Int = 31
+    var index: Int = 0
+    while index < payload_count:
+        let value: Int = display_shadow_payload_value(index, box, rgba, offset_x, offset_y, blur, spread, flags, opacity, radius_tl, radius_tr, radius_br, radius_bl)
+        hash_hi = display_hash_mix(hash_hi, value)
+        hash_lo = display_hash_mix(hash_lo, value)
+        hash_lo = display_hash_mix(hash_lo, index)
+        list.words[base + display_command_header_stride() + index] = value
+        index = index + 1
+    list.words[base] = display_op_shadow_rrect()
+    list.words[base + 1] = length
+    list.words[base + 2] = node.slot
+    list.words[base + 3] = node.epoch
+    list.words[base + 4] = hash_hi
+    list.words[base + 5] = hash_lo
+    let visual_result: Int = display_draft_write_visual_bounds(list, base, display_op_shadow_rrect(), payload_count)
+    if visual_result != error_ok():
+        return display_draft_fail(list, visual_result)
+    let _used: Int = display_draft_put(list, 2, start + length)
+    let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
+    return error_ok()
+
+func display_list_append_glyph_run(list: inout DisplayList, node: NodeRef, box: LayoutBox, text_slot: Int, table: borrow GlyphRunTable, run_index: Int) -> Int:
+    if display_draft_get(list, 0) != display_magic() || run_index < 0 || run_index >= table.count:
+        return error_state()
+    if display_draft_get(list, 4) != error_ok():
+        return display_draft_get(list, 4)
+    let run_base: Int = run_index * table.stride
+    let glyph_start: Int = table.runs[run_base + 2]
+    let glyph_count: Int = table.runs[run_base + 3]
+    if table.runs[run_base + 5] <= 0 || glyph_start < 0 || glyph_count < 0 || glyph_start > 2147483647 / 6 || glyph_count > (2147483647 - 9) / 6:
+        return display_draft_fail(list, error_invalid())
+    let glyph_word_start: Int = glyph_start * 6
+    let glyph_word_count: Int = glyph_count * 6
+    if !range_fits(glyph_word_start, glyph_word_count, table.glyphs.len):
+        return display_draft_fail(list, error_invalid())
+    let payload_count: Int = 9 + glyph_word_count
+    let start: Int = display_draft_get(list, 2)
+    let length: Int = display_command_header_stride() + payload_count
+    if !range_fits(start, length, display_words_bank_capacity(list)):
+        return display_draft_fail(list, error_capacity())
+    let base: Int = display_draft_words_base(list) + start
+    var hash_hi: Int = display_hash_mix(17, display_op_glyph_run())
+    hash_hi = display_hash_mix(hash_hi, node.slot)
+    var hash_lo: Int = 31
+    var index: Int = 0
+    while index < payload_count:
+        var value: Int = 0
+        if index == 0:
+            value = box.x
+        else if index == 1:
+            value = box.y
+        else if index == 2:
+            value = box.width
+        else if index == 3:
+            value = box.height
+        else if index == 4:
+            value = table.runs[run_base + 4]
+        else if index == 5:
+            value = table.runs[run_base + 5]
+        else if index == 6:
+            value = table.runs[run_base + 6]
+        else if index == 7:
+            value = text_slot
+        else if index == 8:
+            value = glyph_count
+        else:
+            value = table.glyphs[glyph_word_start + index - 9]
+        hash_hi = display_hash_mix(hash_hi, value)
+        hash_lo = display_hash_mix(hash_lo, value)
+        hash_lo = display_hash_mix(hash_lo, index)
+        list.words[base + display_command_header_stride() + index] = value
+        index = index + 1
+    list.words[base] = display_op_glyph_run()
+    list.words[base + 1] = length
+    list.words[base + 2] = node.slot
+    list.words[base + 3] = node.epoch
+    list.words[base + 4] = hash_hi
+    list.words[base + 5] = hash_lo
+    let visual_result: Int = display_draft_write_visual_bounds(list, base, display_op_glyph_run(), payload_count)
+    if visual_result != error_ok():
+        return display_draft_fail(list, visual_result)
+    if table.stride >= 11 && glyph_count > 0:
+        let visual_x: Fixed26_6 = fixed_26_6_add(box.x, table.runs[run_base + 7])
+        let visual_y: Fixed26_6 = fixed_26_6_add(box.y, table.runs[run_base + 8])
+        if visual_x.error != error_ok() || visual_y.error != error_ok() || table.runs[run_base + 9] <= 0 || table.runs[run_base + 10] <= 0:
+            return display_draft_fail(list, error_invalid())
+        list.words[base + 6] = visual_x.value
+        list.words[base + 7] = visual_y.value
+        list.words[base + 8] = table.runs[run_base + 9]
+        list.words[base + 9] = table.runs[run_base + 10]
+    let _used: Int = display_draft_put(list, 2, start + length)
+    let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
+    return error_ok()
+
+func display_next_paint_index(cache: borrow LayoutCache, previous_z: Int, previous_index: Int) -> Int:
+    var candidate: Int = -1
+    var candidate_z: Int = 2147483647
+    var index: Int = 0
+    while index < cache.count:
+        let z: Int = layout_cache_entry_get(cache, index, layout_entry_z())
+        let follows_previous: Bool = z > previous_z || z == previous_z && index > previous_index
+        if follows_previous && (candidate < 0 || z < candidate_z || z == candidate_z && index < candidate):
+            candidate = index
+            candidate_z = z
+        index = index + 1
+    return candidate
+
+func display_ancestor_index(cache: borrow LayoutCache, index: Int, steps: Int) -> Int:
+    var current: Int = index
+    var remaining: Int = steps
+    while remaining > 0 && current >= 0:
+        current = layout_cache_entry_get(cache, current, layout_entry_parent())
+        remaining = remaining - 1
+    return current
+
+func motion_override_stride() -> Int:
+    return 8
+
+func motion_overrides(words: []i32, generation: Int) -> MotionOverrides:
+    return MotionOverrides(words: words, count: 0, generation: generation)
+
+func motion_override_find_words(words: borrow []i32, count: Int, wanted: Key) -> Int:
+    var index: Int = 0
+    while index < count:
+        let base: Int = index * motion_override_stride()
+        if words[base] == wanted.hi && words[base + 1] == wanted.lo:
+            return index
+        index = index + 1
+    return -1
+
+func motion_override_put(overrides: inout MotionOverrides, wanted: Key, translate_x: Int, translate_y: Int, scale_x: Int, scale_y: Int, opacity: Int) -> Int:
+    if overrides.generation <= 0 || key_is_none(wanted) || scale_x <= 0 || scale_y <= 0 || scale_x > 262144 || scale_y > 262144 || opacity < 0 || opacity > 255:
+        return error_invalid()
+    var index: Int = motion_override_find_words(overrides.words, overrides.count, wanted)
+    if index < 0:
+        if overrides.count >= overrides.words.len / motion_override_stride():
+            return error_capacity()
+        index = overrides.count
+        overrides.count = overrides.count + 1
+    let base: Int = index * motion_override_stride()
+    overrides.words[base] = wanted.hi
+    overrides.words[base + 1] = wanted.lo
+    overrides.words[base + 2] = translate_x
+    overrides.words[base + 3] = translate_y
+    overrides.words[base + 4] = scale_x
+    overrides.words[base + 5] = scale_y
+    overrides.words[base + 6] = opacity
+    overrides.words[base + 7] = 0
+    return error_ok()
+
+func display_list_append_clip_for_index(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, index: Int) -> Int:
+    if index < 0 || index >= cache.count:
+        return error_invalid()
+    let node: NodeRef = resolved_node_at(arena, scene, index)
+    let layout_slot: Int = resolved_get(arena, scene, node.slot + 7)
+    if resolved_layout_constraint_value_at(arena, scene, layout_slot, 28) == layout_overflow_visible() && resolved_layout_constraint_value_at(arena, scene, layout_slot, 29) == layout_overflow_visible():
+        return error_ok()
+    let paint_slot: Int = resolved_get(arena, scene, node.slot + 6)
+    let box: LayoutBox = layout_box_at(cache, index)
+    let asset_slot: Int = resolved_get(arena, scene, node.slot + 11)
+    if asset_slot >= header_stride() && resolved_record_tag_at(arena, scene, asset_slot) == tag_asset() && resolved_get(arena, scene, asset_slot + 1) == 4:
+        return display_list_append_clip_path(list, arena, scene, node, asset_slot, paint_slot, box)
+    return display_list_append_payload(list, display_op_clip_rrect(), node, 8, box.x, box.y, box.width, box.height, display_resolved_paint_value(arena, scene, paint_slot, 10), display_resolved_paint_value(arena, scene, paint_slot, 11), display_resolved_paint_value(arena, scene, paint_slot, 12), display_resolved_paint_value(arena, scene, paint_slot, 13), 0, 0, 0, 0, 0, 0)
+
+func display_list_build_with_motion(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, runs: borrow GlyphRunTable, override_words: borrow []i32, override_count: Int, override_generation: Int) -> Int:
+    if !resolved_scene_valid(arena, scene) || cache.generation != scene.epoch || cache.count != resolved_node_count(arena, scene):
+        return error_state()
+    if override_count < 0 || override_count > override_words.len / motion_override_stride() || override_count > 0 && override_generation != scene.epoch:
+        return error_state()
+    if display_list_begin(list, scene.epoch) != error_ok():
+        return error_capacity()
+    var paint_order: Int = 0
+    var previous_z: Int = -2147483648
+    var previous_index: Int = -1
+    while paint_order < cache.count:
+        let node_index: Int = display_next_paint_index(cache, previous_z, previous_index)
+        if node_index < 0:
+            let _order_error: Int = display_draft_fail(list, error_invalid())
+            return display_list_commit(list)
+        let node: NodeRef = resolved_node_at(arena, scene, node_index)
+        let node_key: Key = resolved_node_key(arena, scene, node)
+        let box: LayoutBox = layout_box_at(cache, node_index)
+        let paint_slot: Int = resolved_get(arena, scene, node.slot + 6)
+        let layout_slot: Int = resolved_get(arena, scene, node.slot + 7)
+        let text_slot: Int = resolved_get(arena, scene, node.slot + 5)
+        let asset_slot: Int = resolved_get(arena, scene, node.slot + 11)
+        var asset_kind: Int = 0
+        if asset_slot >= header_stride() && resolved_record_tag_at(arena, scene, asset_slot) == tag_asset():
+            asset_kind = resolved_get(arena, scene, asset_slot + 1)
+        let path_asset: Bool = asset_kind == 4
+        let command_start: Int = display_draft_get(list, 3)
+        let command_word_start: Int = display_draft_get(list, 2)
+        var span_hi: Int = 0
+        var span_lo: Int = 0
+        if display_list_append_payload(list, display_op_save(), node, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) != error_ok():
+            return display_list_commit(list)
+        let override_index: Int = motion_override_find_words(override_words, override_count, node_key)
+        var override_opacity: Int = 255
+        if override_index >= 0:
+            let override_base: Int = override_index * motion_override_stride()
+            let translate_x: Int = override_words[override_base + 2]
+            let translate_y: Int = override_words[override_base + 3]
+            let scale_x: Int = override_words[override_base + 4]
+            let scale_y: Int = override_words[override_base + 5]
+            override_opacity = override_words[override_base + 6]
+            if scale_x <= 0 || scale_y <= 0 || scale_x > 262144 || scale_y > 262144 || override_opacity < 0 || override_opacity > 255:
+                let _override_invalid: Int = display_draft_fail(list, error_invalid())
+                return display_list_commit(list)
+            if translate_x != 0 || translate_y != 0 || scale_x != 65536 || scale_y != 65536:
+                if display_list_append_payload(list, display_op_transform(), node, 6, scale_x, 0, 0, scale_y, translate_x, translate_y, 0, 0, 0, 0, 0, 0, 0, 0) != error_ok():
+                    return display_list_commit(list)
+            if override_opacity < 255:
+                if display_list_append_payload(list, display_op_push_opacity(), node, 1, override_opacity, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) != error_ok():
+                    return display_list_commit(list)
+        // MotionProps describes the recipe transition contract. The scheduler
+        // publishes active transform/opacity values separately; merely having
+        // static motion metadata must not make the canonical scene unpaintable.
+        if display_resolved_paint_value(arena, scene, paint_slot, 7) != 0 || display_resolved_paint_value(arena, scene, paint_slot, 8) != 0 || display_resolved_paint_value(arena, scene, paint_slot, 9) != 0:
+            let _layer_effect_unsupported: Int = display_draft_fail(list, error_unsupported())
+            return display_list_commit(list)
+        let radius_tl: Int = display_resolved_paint_value(arena, scene, paint_slot, 10)
+        let radius_tr: Int = display_resolved_paint_value(arena, scene, paint_slot, 11)
+        let radius_br: Int = display_resolved_paint_value(arena, scene, paint_slot, 12)
+        let radius_bl: Int = display_resolved_paint_value(arena, scene, paint_slot, 13)
+        var ancestor_depth: Int = 0
+        var ancestor: Int = layout_cache_entry_get(cache, node_index, layout_entry_parent())
+        while ancestor >= 0:
+            ancestor_depth = ancestor_depth + 1
+            ancestor = layout_cache_entry_get(cache, ancestor, layout_entry_parent())
+        while ancestor_depth > 0:
+            let ancestor_index: Int = display_ancestor_index(cache, node_index, ancestor_depth)
+            if display_list_append_clip_for_index(list, arena, scene, cache, ancestor_index) != error_ok():
+                return display_list_commit(list)
+            ancestor_depth = ancestor_depth - 1
+        let shadow_rgba: Int = display_resolved_paint_value(arena, scene, paint_slot, 24)
+        let shadow_opacity: Int = display_resolved_paint_value(arena, scene, paint_slot, 30)
+        if path_asset && shadow_rgba != 0 && shadow_opacity > 0:
+            let _path_shadow_unsupported: Int = display_draft_fail(list, error_unsupported())
+            return display_list_commit(list)
+        if shadow_rgba != 0 && shadow_opacity > 0:
+            if display_list_append_shadow_rrect(list, node, box, shadow_rgba, display_resolved_paint_value(arena, scene, paint_slot, 25), display_resolved_paint_value(arena, scene, paint_slot, 26), display_resolved_paint_value(arena, scene, paint_slot, 27), display_resolved_paint_value(arena, scene, paint_slot, 28), display_resolved_paint_value(arena, scene, paint_slot, 29), shadow_opacity, radius_tl, radius_tr, radius_br, radius_bl) != error_ok():
+                return display_list_commit(list)
+        if display_list_append_clip_for_index(list, arena, scene, cache, node_index) != error_ok():
+            return display_list_commit(list)
+        let gradient_kind: Int = display_resolved_paint_value(arena, scene, paint_slot, 14)
+        if path_asset && gradient_kind != 0:
+            let _path_gradient_unsupported: Int = display_draft_fail(list, error_unsupported())
+            return display_list_commit(list)
+        if gradient_kind != 0:
+            if display_list_append_gradient_rrect(list, arena, scene, node, paint_slot, box, radius_tl, radius_tr, radius_br, radius_bl) != error_ok():
+                return display_list_commit(list)
+        else if !path_asset && display_resolved_paint_value(arena, scene, paint_slot, 4) > 0:
+            if display_list_append_payload(list, display_op_fill_rrect(), node, 13, box.x, box.y, box.width, box.height, display_resolved_paint_value(arena, scene, paint_slot, 0), display_resolved_paint_value(arena, scene, paint_slot, 1), display_resolved_paint_value(arena, scene, paint_slot, 2), display_resolved_paint_value(arena, scene, paint_slot, 3), display_resolved_paint_value(arena, scene, paint_slot, 4), radius_tl, radius_tr, radius_br, radius_bl, 0) != error_ok():
+                return display_list_commit(list)
+        let border_width: Int = display_resolved_paint_value(arena, scene, paint_slot, 6)
+        if !path_asset && border_width > 0:
+            if display_list_append_payload(list, display_op_border_rrect(), node, 13, box.x, box.y, box.width, box.height, border_width, display_resolved_paint_value(arena, scene, paint_slot, 1), display_resolved_paint_value(arena, scene, paint_slot, 2), display_resolved_paint_value(arena, scene, paint_slot, 3), display_resolved_paint_value(arena, scene, paint_slot, 4), radius_tl, radius_tr, radius_br, radius_bl, 0) != error_ok():
+                return display_list_commit(list)
+        let run_index: Int = glyph_run_find(runs, node_key)
+        if text_slot >= header_stride() && resolved_record_tag_at(arena, scene, text_slot) == tag_text() && resolved_get(arena, scene, text_slot + 2) > 0:
+            if run_index < 0:
+                let _missing_text_run: Int = display_draft_fail(list, error_unsupported())
+                return display_list_commit(list)
+            let text_style_slot: Int = resolved_get(arena, scene, node.slot + 13)
+            if text_style_slot < header_stride() || resolved_record_tag_at(arena, scene, text_style_slot) != tag_text_style():
+                let _missing_text_style: Int = display_draft_fail(list, error_invalid())
+                return display_list_commit(list)
+            var next_run: Int = run_index
+            let text_origin_x: Fixed26_6 = fixed_26_6_add(box.x, resolved_layout_constraint_value_at(arena, scene, layout_slot, 13))
+            let text_origin_y: Fixed26_6 = fixed_26_6_add(box.y, resolved_layout_constraint_value_at(arena, scene, layout_slot, 14))
+            if text_origin_x.error != error_ok() || text_origin_y.error != error_ok():
+                let _text_origin_invalid: Int = display_draft_fail(list, error_invalid())
+                return display_list_commit(list)
+            var run_x: Int = text_origin_x.value
+            var run_y: Int = text_origin_y.value
+            let run_line_height: Int = resolved_get(arena, scene, text_style_slot + 8)
+            if run_line_height <= 0:
+                let _text_line_height_invalid: Int = display_draft_fail(list, error_invalid())
+                return display_list_commit(list)
+            while next_run >= 0:
+                let run_base: Int = next_run * runs.stride
+                if runs.runs[run_base + 5] != resolved_get(arena, scene, text_style_slot + 2) || runs.runs[run_base + 6] != resolved_get(arena, scene, text_style_slot + 6):
+                    let _text_style_mismatch: Int = display_draft_fail(list, error_invalid())
+                    return display_list_commit(list)
+                let run_box: LayoutBox = LayoutBox(x: run_x, y: run_y, width: box.content_width, height: run_line_height, content_width: box.content_width, content_height: box.content_height, z_index: box.z_index, flags: box.flags)
+                if display_list_append_glyph_run(list, node, run_box, text_slot, runs, next_run) != error_ok():
+                    return display_list_commit(list)
+                let advance_x: Fixed26_6 = glyph_run_advance(runs, next_run, 2)
+                let advance_y: Fixed26_6 = glyph_run_advance(runs, next_run, 3)
+                if advance_x.error != error_ok() || advance_y.error != error_ok():
+                    let _text_advance_invalid: Int = display_draft_fail(list, error_invalid())
+                    return display_list_commit(list)
+                let next_x: Fixed26_6 = fixed_26_6_add(run_x, advance_x.value)
+                let next_y: Fixed26_6 = fixed_26_6_add(run_y, advance_y.value)
+                if next_x.error != error_ok() || next_y.error != error_ok():
+                    let _text_position_overflow: Int = display_draft_fail(list, error_invalid())
+                    return display_list_commit(list)
+                run_x = next_x.value
+                run_y = next_y.value
+                next_run = glyph_run_find_from(runs, node_key, next_run + 1)
+        if asset_slot >= header_stride() && resolved_record_tag_at(arena, scene, asset_slot) == tag_asset():
+            if path_asset:
+                if display_list_append_fill_path(list, arena, scene, node, asset_slot, paint_slot, box) != error_ok():
+                    return display_list_commit(list)
+                if border_width > 0 && display_list_append_stroke_path(list, arena, scene, node, asset_slot, paint_slot, box, border_width) != error_ok():
+                    return display_list_commit(list)
+            else if asset_kind == 2 || asset_kind == 3:
+                if display_list_append_image(list, arena, scene, node, asset_slot, box) != error_ok():
+                    return display_list_commit(list)
+            else:
+                let _asset_kind_unsupported: Int = display_draft_fail(list, error_unsupported())
+                return display_list_commit(list)
+        if override_opacity < 255:
+            if display_list_append_payload(list, display_op_pop_layer(), node, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) != error_ok():
+                return display_list_commit(list)
+        if display_list_append_payload(list, display_op_restore(), node, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) != error_ok():
+            return display_list_commit(list)
+        let command_count: Int = display_draft_get(list, 3) - command_start
+        var command_word: Int = command_word_start
+        while command_word < display_draft_get(list, 2):
+            // The draft command stream is contiguous; each span is hashed in
+            // one linear pass regardless of the number of earlier nodes.
+            span_hi = display_hash_mix(span_hi, list.words[display_draft_words_base(list) + command_word + 4])
+            span_lo = display_hash_mix(span_lo, list.words[display_draft_words_base(list) + command_word + 5])
+            command_word = command_word + list.words[display_draft_words_base(list) + command_word + 1]
+        if display_list_append_span(list, node_key, command_start, command_count, span_hi, span_lo) != error_ok():
+            return display_list_commit(list)
+        previous_z = layout_cache_entry_get(cache, node_index, layout_entry_z())
+        previous_index = node_index
+        paint_order = paint_order + 1
+    return display_list_commit(list)
+
+func display_list_build(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, runs: borrow GlyphRunTable) -> Int:
+    return display_list_build_with_motion(list, arena, scene, cache, runs, runs.runs, 0, scene.epoch)
+
+func display_list_build_animated(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, runs: borrow GlyphRunTable, overrides: borrow MotionOverrides) -> Int:
+    return display_list_build_with_motion(list, arena, scene, cache, runs, overrides.words, overrides.count, overrides.generation)

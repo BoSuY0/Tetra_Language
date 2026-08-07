@@ -6339,3 +6339,347 @@ Decision authority:
 `user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra`.
 
 Status: `DECIDED`.
+<!-- PRODUCT_ORCHESTRATION_V2_BEGIN -->
+## TD-017 — Product Orchestration phase successor
+
+- **Provenance:** authorized repair prompt SHA-256 `c88e1cf22b0df8f672140db8374f87f6ae4078dabf14b59b3f81f8af39414642`.
+- **Decision:** activate a versioned phase DAG with command-scoped capabilities and immutable historical replay.
+- **Ownership:** `V1-000A#implementation` owns the shared external-capability receipt schema; `V1-004` consumes it.
+- **Invariant:** local readiness never depends on external evidence capability; promotion requires accepted evidence ancestry.
+- **Compatibility:** public 140-product and six-bootstrap task identities are unchanged.
+- **Historical G8:** retained as `DEFERRED_AUTHORING_PROJECTION`; it grants no active gate.
+- **Migration:** successor files are published as one generation and `v1-authority-manifest.v2.json` is replaced last.
+- **Rejected:** task-wide capability locks, fixture promotion, same-version byte edits, and bootstrap substitution through `V1-000`.
+- **Negative proof:** mutation tests reject wrong owner, local capability binding, local-only promotion, phase-set drift, and non-scheduler transitions.
+<!-- PRODUCT_ORCHESTRATION_V2_END -->
+
+## TD-022 — Native Toolchain V4 Rust archive profile
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V4`.
+- Parent decision: `TD-010F-A8-PRODUCT-CAPSULE-V3`.
+- Decision authority: `user-delegated autonomous technical adjudication under
+  the implementation prompt architecture-reopen rule`.
+- Problem: the exact selected Rust 1.97.1 archive has 323,914 extractable
+  entries, while V3 requires `LARGE_SOURCE_V1` with an exact 262,144-entry
+  cap, so every conforming terminal extraction must fail.
+- Parent source:
+  `docs/architecture/native_toolchain_capsule_v3.md`, SHA-256
+  `91d26921ffe945ed877abb7f44832d2ccd74a8ac5930880de77a445c14351694`.
+- Successor source:
+  `docs/architecture/native_toolchain_capsule_v4.md`, SHA-256
+  `3e299a5c6470e188d7822452f38c123612bb293e0c2857a0839b76bc1fdd935d`.
+- Exact input: 242,787,896 bytes, SHA-256
+  `0ed06fdaffd4722a7702e0b4eebfafc897ab8f513e8e1b247cdd7e5c6df6ded2`;
+  281,339 regular files, 42,427 directories, 148 symlinks, zero hardlinks;
+  LF-delimited archive-order path-list SHA-256
+  `a0e326ac8fb1bc5aefa7748c0dcb86b1bbb76fff72d007d5f66d6c155c63c02b`.
+- Selected design: add source-specific `RUST_1_97_1_SOURCE_V1` with exact
+  323,914 entries, path 240, one-file 2,147,483,648 and expanded
+  34,359,738,368 byte bounds. V3 profiles keep their old meanings.
+- Rejected: widening `LARGE_SOURCE_V1` and reusing `LIVE_BOOTSTRAP_V1` because
+  both enlarge or mix unrelated source-family authority.
+- ABI: command row 4 changes only its archive-profile token; the expanded row,
+  registry aggregates and active authority identities are recomputed in the
+  forward V4 generation.
+- Failure: any different source identity, inventory, path/type/counter tuple,
+  ordered digest or source-tree ID fails closed and retains no accepting tree.
+- Migration: V3 and Product Orchestration V3 remain immutable history; V4
+  authority, generated consumers, schemas, registry, Go extractor and
+  independent Python replay are integrated before any G0 evidence.
+- Nonclaims: no extraction, G0 binding, capture, build, convergence, review,
+  product acceptance, publication, release, signing, legal, benchmark or
+  performance evidence is inferred from this decision.
+
+## TD-023 — Native Toolchain V5 exact collision and root-row profile
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V5`.
+- Parent decision: `TD-010F-A8-PRODUCT-CAPSULE-V4`.
+- Parent source: `docs/architecture/native_toolchain_capsule_v4.md`, SHA-256
+  `3e299a5c6470e188d7822452f38c123612bb293e0c2857a0839b76bc1fdd935d`.
+- Successor source: `docs/architecture/native_toolchain_capsule_v5.md`,
+  SHA-256
+  `7f229a62964568b65aa10cc4afea969dd30d33d01c84fe0f1ae167e88ac86db3`.
+- Problem: the exact Rust 1.97.1 archive contains ten distinct raw-path pairs
+  with equal case-fold keys, while inherited V3/V4 rules reject every such
+  collision. Its stripped top-level directory also needs one row to preserve
+  the exact 323,914/42,427 total/directory counts.
+- Exact collision-table JCS SHA-256:
+  `dbab6c15eb7718bf6900b5b0a64fc322f947f72209bde0248860aa212a3e8a4b`.
+- Selected design: `RUST_1_97_1_SOURCE_V2` admits only the exact ten-pair set,
+  requires distinct destination inode identities, rejects every other
+  normalization/case collision, and maps the stripped root member to reserved
+  directory row `.` without passing it to a child-path syscall.
+- Rejected: removing case-fold protection globally or permitting arbitrary
+  terminal-Rust collisions.
+- Migration: Product Orchestration V5, schema/registry/rows 0/3, Go row 4 and
+  independent Python row 13 are invalidated before any G0 acceptance.
+- Nonclaims: no extraction, G0, capture, build, review, acceptance,
+  publication, release, signing, legal, benchmark or performance evidence is
+  inferred.
+
+## TD-024 — Native Toolchain V6 contextual symlink targets
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V6`.
+- Parent: `docs/architecture/native_toolchain_capsule_v5.md`, SHA-256
+  `7f229a62964568b65aa10cc4afea969dd30d33d01c84fe0f1ae167e88ac86db3`.
+- Successor: `docs/architecture/native_toolchain_capsule_v6.md`, SHA-256
+  `1928ddf48802f3022de69bb98ad4a7543a1b4fc87b400fb83940c27af459e0cb`.
+- Counterexample: 134 of the exact archive's 148 relative symlinks contain
+  `..`; none are absolute or escape, all resolve to existing non-symlink
+  members, but the active row schema rejects all such targets.
+- Decision: preserve raw relative targets and require contextual lexical
+  resolution beneath the stripped root to an existing directory or regular
+  member. Absolute, escaping, missing and symlink-chain targets reject.
+- ABI: retain `RUST_1_97_1_SOURCE_V2` and all command rows; advance only
+  schema semantics and mechanical V6 authority/receipt bindings.
+- Nonclaims: no extraction, G0, capture, build, review, acceptance,
+  publication, release, signing, legal, benchmark or performance evidence.
+
+## TD-025 — Native Toolchain V7 DecisionId scalar repair
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V7`.
+- Parent: `docs/architecture/native_toolchain_capsule_v6.md`, SHA-256
+  `1928ddf48802f3022de69bb98ad4a7543a1b4fc87b400fb83940c27af459e0cb`.
+- Successor: `docs/architecture/native_toolchain_capsule_v7.md`, SHA-256
+  `8e1eb2d05c96b390f6024215cf28df2ec603b82e22d5eddb2ff8af6631239b0d`.
+- Counterexample: the common ABI defines `DecisionId` as a bounded ASCII
+  token and V6 instances contain `TD-010F-A8-PRODUCT-CAPSULE-V6`, while 21
+  active Native schemas incorrectly require a 64-lowercase-hex Sha256 value.
+- Selected design: preserve all domains, layouts, argv, runtime semantics and
+  external waits; correct only those 21 properties to
+  `^[A-Za-z0-9_-]{1,96}$` and mechanically migrate active decision-bearing
+  identities to V7.
+- Rejected: per-producer hash substitution and an unbounded arbitrary string.
+- Invalidation: active Native schema-byte bindings, authority pointer,
+  decision-bearing instances, command producer constants and downstream
+  orchestration roots; V6 and historical evidence remain immutable.
+- Nonclaims: no G0, source capture, host pair, build, acceptance, product,
+  publication, release or external-capability evidence is inferred.
+
+## TD-026 — Native Toolchain V8 exact vendored closure
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V8`.
+- Parent: `docs/architecture/native_toolchain_capsule_v7.md`, SHA-256
+  `8e1eb2d05c96b390f6024215cf28df2ec603b82e22d5eddb2ff8af6631239b0d`.
+- Successor: `docs/architecture/native_toolchain_capsule_v8.md`, SHA-256
+  `054e066cae1bb905b8e4794936517921952b16f13a6db2869d0a98993a96b2a5`.
+- Counterexample: the exact Rust 1.97.1 vendor tree contains 1,975 package
+  checksum manifests, 118,053 per-file checksum rows and 312 build scripts,
+  while the active checksum array cap is 65,535. Inherited prose and schema
+  also disagree on build-script declaration types, and no exact forbidden
+  lookup token/errno set exists.
+- Selected design: retain per-file checksums and the historical row 5 fd/argv
+  ABI; select exact 1,975/312/118,053/0/5 counters, string declaration arrays,
+  an empty row-5 patch array, and the closed five-row lookup policy. Every
+  checksum is replayed against the accepted tree manifest and descriptor-only
+  tree bytes.
+- Rejected: sampling at 65,535, per-package checksum aggregation, and a new
+  sharded ABI. Sampling and aggregation weaken byte-level closure; sharding is
+  unnecessary under existing U32 counts and the 256 MiB bounded output.
+- Invalidation: active Native authority/schema bindings, decision-bearing
+  producers and registry, row 4 producer binding, independent row 13 report,
+  and downstream generated authority roots. V7 evidence remains immutable
+  predecessor provenance.
+- Nonclaims: no G0, source capture, build, host qualification, acceptance,
+  publication, release or external-capability evidence is inferred.
+
+## TD-027 — Native Toolchain V9 fd-only capture closure
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V9`.
+- Parent: `docs/architecture/native_toolchain_capsule_v8.md`, SHA-256
+  `054e066cae1bb905b8e4794936517921952b16f13a6db2869d0a98993a96b2a5`.
+- Successor: `docs/architecture/native_toolchain_capsule_v9.md`, SHA-256
+  `ffd342bd597cd88029debcb8563a04d21328c0c88e3ec25de4181a73bdc49011`.
+- Counterexample: row 2 has no repository or source-lock fd, but its recipe
+  contains only arbitrary source-row strings and lacks the generation and
+  command registry required by its success receipt. The active receipt/source
+  row schemas also contradict their ObjectBinding semantics and the declared
+  HTTP response-set schema is absent.
+- Selected design: retain argv and fd roles; make the complete ordered source
+  rows, generation and registry part of the recipe; publish a canonical
+  descriptor-rooted SourceCAS manifest, response set, and receipt last;
+  represent extraction as null until row 4 actually extracts.
+- Rejected: ambient repository resolution and an always-failing capture stub.
+- Invalidation: four amended/new capture schema surfaces, active Native
+  authority, outer registry DecisionId, decision-bearing producer bytes,
+  Product Orchestration authority and downstream generated roots. V8 row4,
+  row13 and row5 evidence remains immutable predecessor provenance.
+- Nonclaims: the decision itself provides no network capture, G0, host-pair,
+  product acceptance, publication, release, signing, legal or external
+  capability evidence.
+
+## TD-028 — Native Toolchain V10 source-row absence unions
+
+- Status: `DECIDED`.
+- Decision ID: `TD-010F-A8-PRODUCT-CAPSULE-V10`.
+- Parent: `docs/architecture/native_toolchain_capsule_v9.md`, SHA-256
+  `ffd342bd597cd88029debcb8563a04d21328c0c88e3ec25de4181a73bdc49011`.
+- Successor: `docs/architecture/native_toolchain_capsule_v10.md`, SHA-256
+  `67c17c900bce86624f1714707ee8f318b1c287d57d208d9cceed955dd0ab0967`.
+- Counterexample: frozen source rows require coupled null selected-index arms
+  and coupled empty index/VCS/Git arms, while the active schemas rejected all
+  such absence values; signer-free authentication objects were also rejected.
+- Selected design: preserve fields and IDs, encode only the already-frozen
+  null/empty unions, and reject every mixed arm.
+- Rejected: sentinel digests, fabricated index/VCS identities, and weakening
+  the recipe to arbitrary strings.
+- Invalidation: two schema bytes, active Native authority, outer registry
+  decision, decision-bearing producer bytes, Product Orchestration authority,
+  and generated roots. Fourteen command row IDs remain fixed.
+- Nonclaims: no capture, G0, external capability, host qualification, product
+  acceptance, publication, release, signing or legal evidence is inferred.
+
+## TD-029 — Native Toolchain V11 noncyclic capture plan
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v11.md`
+- Parent: `TD-028 — Native Toolchain V10 source-row union and strict provenance`
+- Decision: separate the static acquisition plan and derived-closure rules
+  from per-site candidate locks and the final two-site authenticated source
+  lock; register the fd-only independent capture verifier as row 14 of a
+  fifteen-row Native command registry.
+- Constraint: V11 does not materialize source bytes, a final source lock,
+  capture/site/capability evidence or promotion state.
+- Rejected: preinvented derived rows, a G0 final lock, the cyclic legacy V1
+  receipt, an unregistered verifier and ambient path publication.
+
+## TD-030 — Native Toolchain V12 exact live-bootstrap content mirror
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v12.md`
+- Parent: `TD-029 — Native Toolchain V11 noncyclic capture plan`
+- Decision: preserve the authenticated live-bootstrap commit and all 283
+  reachable source digests, but acquire each derived filename from the exact
+  TLS 1.3 content mirror `https://live-bootstrap.stikonas.eu`.
+- Constraint: the authenticated repository, not the mirror, binds filename
+  and SHA-256; HTTP transport, ambient Git and pre-materialized derived rows
+  remain forbidden.
+- Invalidation: active Native decision identity, registry identity,
+  decision-bearing commands, static plan/recipe and Product Orchestration
+  generation advance mechanically to V12.
+- Nonclaims: the mirror preflight is not source capture, authentication, G0,
+  host qualification, capability, product acceptance or promotion evidence.
+
+## TD-031 — Native Toolchain V13 exact OpenPGP authority separation
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v13.md`
+- Parent: `TD-030 — Native Toolchain V12 exact live-bootstrap content mirror`
+- Decision: retain fd 5 as the exact Debian `InRelease` threshold authority;
+  verify every non-Debian OpenPGP row only under its exact pinned source-row
+  key object and freeze the four previously unnamed upstream key targets.
+- Constraint: the exact key bytes, fingerprint, lifecycle and detached
+  signature remain conjunctive; ambient key lookup and WebPKI-only downgrade
+  are forbidden.
+- Invalidation: active Native decision and registry identities,
+  decision-bearing producer/verifier bytes, static plan/recipe and Product
+  Orchestration generation advance mechanically to V13.
+- Nonclaims: no source capture, final source lock, G0 binding, site lease,
+  capability, host qualification, build, acceptance or promotion evidence is
+  inferred.
+
+## TD-032 — Native Toolchain V14 exact source-transport constructibility
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v14.md`
+- Parent: `TD-031 — Native Toolchain V13 exact OpenPGP authority separation`
+- Decision: retain all source archive identities while adding the exact Linux
+  TLS/XZ/WKD profile, one QEMU historical-lifetime exception, five exact
+  GitHub release-asset redirect paths, derived index-row acquisition and the
+  deterministic Phase-P alias-to-cell-ID mapping.
+- Constraint: every exception is source-, host-, path-, digest- and
+  fingerprint-scoped; no ambient TLS downgrade, redirect, key, query or API
+  response becomes authority.
+- Invalidation: active Native decision and registry identities,
+  decision-bearing producer/verifier bytes, static plan/recipe and Product
+  Orchestration generation advance mechanically to V14.
+- Nonclaims: no source capture, final source lock, G0 executable binding,
+  site lease, capability, host qualification, build, acceptance or promotion
+  evidence is inferred.
+
+## TD-033 — Native Toolchain V15 descriptor-rooted P339 publication closure
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v15.md`
+- Parent: `TD-032 — Native Toolchain V14 exact source-transport constructibility`
+- Decision: retain the V14 source, capture, recipe and build boundaries while
+  replacing the incomplete row-7 publication surface with the exact P339
+  descriptor-rooted transaction: permanent no-follow OFD lock, capability and
+  descriptor identities, immutable ordinal index and WAL, crash reconciliation,
+  no-replace generation/claim/pointer installation, one `current.v1.json`
+  commit point, durable transaction receipt export, and terminal archive.
+- Contract repair: the P339 field set requires more descriptor roles than the
+  inherited four-role draft, and an indexed-only failed attempt cannot truthfully
+  carry candidate or generation evidence. V15 therefore closes descriptor roles
+  as bounded uppercase tokens and permits null candidate/generation only for
+  failure arms while successful receipts require all of them.
+- Invalidation: the active Native authority, row-7 registry identity,
+  publication schemas, publisher implementation, Product Orchestration
+  generation, Architecture Freeze pointer and downstream generated authority
+  roots advance to V15. V14 bytes remain immutable predecessor provenance.
+- Nonclaims: this decision does not fabricate source capture, G0 executable,
+  host-pair, architecture/production review, accepted product, public release,
+  signing, legal, benchmark or performance evidence.
+
+## TD-034 — Native Toolchain V16 executable-recipe interface
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v16.md`
+- Parent: `TD-033 — Native Toolchain V15 descriptor-rooted P339 publication closure`
+- Counterexample: immutable recipe V3 has zero command/test rows and cannot
+  derive the nonempty frozen compiler graph; guessed future compiler digests,
+  recursive controller execution, ambient host tools and universal wrappers
+  are not valid repairs.
+- Decision: preserve V15 publication and V14 source identities while adding
+  recipe V4 with exactly 33 acyclic typed command rows and five lane tests.
+  References admit only current G0 command rows, source-lock members and prior
+  outputs; source and command identities are revalidated before runtime use.
+- Consumer migration: command registry V3 advances only row 2 source capture
+  and row 14 independent capture verification to recipe V4. Rows 1 and 11
+  retain the concrete V2 recipe contract until external source/CAS/G0 bindings
+  permit descriptor-rooted materialization.
+- Invalidation: active Native authority, recipe/registry schemas and instances,
+  capture producer/verifier bytes, Product Orchestration generation,
+  Architecture Freeze pointer and downstream authority roots advance to V16.
+- Nonclaims: no source capture, source lock, source CAS, G0 executable,
+  concrete runtime recipe, compiler build, host qualification, equality,
+  review, publication, release, credential, signature or legal evidence is
+  inferred.
+
+## TD-035 — Native Toolchain V17 dynamic x86-64 bootstrap hosts
+
+- Status: `DECIDED`
+- Authority: `docs/architecture/native_toolchain_capsule_v17.md`
+- Parent: `TD-034 — Native Toolchain V16 executable-recipe interface`
+- Counterexample: the immutable V1 host profile rejects physical x86-64 CPUs
+  solely because their vendor/family/model is not Intel N100 or AMD Zen 4 and
+  couples backend choice to those CPU-branded aliases.
+- Decision: accept every physical x86-64 observation with long mode, SSE2,
+  no CPUID hypervisor bit and the frozen TPM, IOMMU, RAM, measured-boot and
+  isolation gates. Preserve two independent hosts while allowing equal CPU
+  identities. Select `HOST_0`/`HOST_1` by canonical observation SHA-256 and
+  assign distinct source-independent VMMs by stable append-only registry
+  ordinal.
+- Contract: add runtime observation, dynamic profile v2, VMM registry,
+  deterministic selection and feasibility v2 schemas; publish
+  `CAP-NATIVE-BOOTSTRAP-HOST-PAIR-V2` with generic host-slot bindings.
+- Invalidation: active Native authority, host selector/qualifier, V1-000H/B
+  capability bindings, proof mutations, invalidation closure and Product
+  Orchestration advance to V17/V19. Native V16 and Product V18 remain
+  immutable predecessor provenance.
+- Nonclaims: no host lease, observation, TPM quote, capability, qualification,
+  source capture, G0 binding, build, review, publication or release evidence
+  is inferred.
+
+## TD-010F-A8-PRODUCT-ORCHESTRATION-V20
+
+- Status: `DECIDED`.
+- Product V19 is immutable and remains replayable.
+- `V1-000#evidence -> V1-003#implementation` is noncausal because the toolchain lock verifies authored pins but does not produce the version or Actor policy documents.
+- Product V20 moves that single lock read and phase edge to `V1-003#evidence`, versions every direct authority consumer, and keeps all external evidence boundaries fail-closed.

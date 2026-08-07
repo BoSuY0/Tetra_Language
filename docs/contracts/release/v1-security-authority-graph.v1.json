@@ -1,0 +1,374 @@
+{
+  "architecture_state": "DECIDED",
+  "claim_scope": "ARCHITECTURE_ONLY",
+  "edges": [
+    {
+      "consumer": "ACTOR_DISTRIBUTION",
+      "producer": "ACTOR_CREDENTIAL_RUNTIME",
+      "purpose": "NODE_CREDENTIAL_RUNTIME"
+    },
+    {
+      "consumer": "BROKER_READINESS",
+      "producer": "ACTOR_CREDENTIAL_RUNTIME",
+      "purpose": "CREDENTIAL_AUTHORITY"
+    },
+    {
+      "consumer": "SUPPLY_CHAIN",
+      "producer": "ACTOR_CREDENTIAL_RUNTIME",
+      "purpose": "RELEASE_TRUST"
+    },
+    {
+      "consumer": "BROKER_READINESS",
+      "producer": "ACTOR_DISTRIBUTION",
+      "purpose": "ACTOR_ABI"
+    },
+    {
+      "consumer": "BROKER_READINESS",
+      "producer": "BROKER_ALLOCATOR",
+      "purpose": "ALLOCATOR_AUTHORITY"
+    },
+    {
+      "consumer": "BROKER_SUPERVISION",
+      "producer": "BROKER_READINESS",
+      "purpose": "READY_PRECONDITION"
+    },
+    {
+      "consumer": "SUPPLY_CHAIN",
+      "producer": "BROKER_READINESS",
+      "purpose": "BROKER_IMAGE"
+    },
+    {
+      "consumer": "SUPPLY_CHAIN",
+      "producer": "BROKER_SUPERVISION",
+      "purpose": "MANAGER_ADOPTION"
+    },
+    {
+      "consumer": "SUPPLY_CHAIN",
+      "producer": "CONTROL_SEAL_EVIDENCE",
+      "purpose": "TERMINAL_EVIDENCE"
+    },
+    {
+      "consumer": "KERNEL_MEMRT_COMBINED",
+      "producer": "EXECUTION_KERNEL_SECURITY",
+      "purpose": "KERNEL_PARENT"
+    },
+    {
+      "consumer": "ACTOR_DISTRIBUTION",
+      "producer": "KERNEL_MEMRT_COMBINED",
+      "purpose": "ACTOR_EXECUTION_ROOT"
+    },
+    {
+      "consumer": "CONTROL_SEAL_EVIDENCE",
+      "producer": "KERNEL_MEMRT_COMBINED",
+      "purpose": "LIFECYCLE_STATE"
+    },
+    {
+      "consumer": "BROKER_READINESS",
+      "producer": "LINUX_CONTROL_FLOW",
+      "purpose": "PROCESS_BOUNDARY"
+    },
+    {
+      "consumer": "CONTROL_SEAL_EVIDENCE",
+      "producer": "LINUX_CONTROL_FLOW",
+      "purpose": "CAPTURE_ENFORCEMENT"
+    },
+    {
+      "consumer": "EXECUTION_KERNEL_SECURITY",
+      "producer": "LINUX_CONTROL_FLOW",
+      "purpose": "PLATFORM_SECURITY_SUBSTRATE"
+    },
+    {
+      "consumer": "SURFACE_HOST_CAPABILITY",
+      "producer": "LINUX_CONTROL_FLOW",
+      "purpose": "HOST_PROCESS_BOUNDARY"
+    },
+    {
+      "consumer": "KERNEL_MEMRT_COMBINED",
+      "producer": "MEMRT_BINDING_SECURITY",
+      "purpose": "MEMRT_PARENT"
+    },
+    {
+      "consumer": "CONTROL_SEAL_EVIDENCE",
+      "producer": "RUNTIME_OBJECT_TRUST",
+      "purpose": "PRIVILEGED_SITE_AUTHORITY"
+    },
+    {
+      "consumer": "KERNEL_MEMRT_COMBINED",
+      "producer": "RUNTIME_OBJECT_TRUST",
+      "purpose": "PRIVILEGED_OBJECT_FORMAT"
+    },
+    {
+      "consumer": "SUPPLY_CHAIN",
+      "producer": "RUNTIME_OBJECT_TRUST",
+      "purpose": "TOOLCHAIN_TRUST_ROOT"
+    },
+    {
+      "consumer": "BROKER_READINESS",
+      "producer": "SECCOMP_COMPILER",
+      "purpose": "BROKER_SYSCALL_BOUNDARY"
+    },
+    {
+      "consumer": "LINUX_CONTROL_FLOW",
+      "producer": "SECCOMP_COMPILER",
+      "purpose": "SYSCALL_BOUNDARY"
+    },
+    {
+      "consumer": "SURFACE_HOST_CAPABILITY",
+      "producer": "SECCOMP_COMPILER",
+      "purpose": "HOST_SYSCALL_BOUNDARY"
+    },
+    {
+      "consumer": "ACTOR_DISTRIBUTION",
+      "producer": "SECURITY_PRIVACY",
+      "purpose": "ACTOR_SECURITY_POLICY"
+    },
+    {
+      "consumer": "BROKER_READINESS",
+      "producer": "SECURITY_PRIVACY",
+      "purpose": "PRIVACY_POLICY"
+    },
+    {
+      "consumer": "CONTROL_SEAL_EVIDENCE",
+      "producer": "SECURITY_PRIVACY",
+      "purpose": "EVIDENCE_PRIVACY_POLICY"
+    },
+    {
+      "consumer": "EXECUTION_KERNEL_SECURITY",
+      "producer": "SECURITY_PRIVACY",
+      "purpose": "KERNEL_SECURITY_POLICY"
+    },
+    {
+      "consumer": "SUPPLY_CHAIN",
+      "producer": "SECURITY_PRIVACY",
+      "purpose": "RELEASE_POLICY"
+    },
+    {
+      "consumer": "SURFACE_HOST_CAPABILITY",
+      "producer": "SECURITY_PRIVACY",
+      "purpose": "HOST_PRIVACY_POLICY"
+    },
+    {
+      "consumer": "TRUST_BOOTSTRAP_PUBLIC",
+      "producer": "SECURITY_PRIVACY",
+      "purpose": "CREDENTIAL_POLICY"
+    },
+    {
+      "consumer": "BROKER_READINESS",
+      "producer": "STACK_GEOMETRY",
+      "purpose": "STACK_AUTHORITY"
+    },
+    {
+      "consumer": "SURFACE_HOST_CAPABILITY",
+      "producer": "STACK_GEOMETRY",
+      "purpose": "HOST_STACK_AUTHORITY"
+    },
+    {
+      "consumer": "SUPPLY_CHAIN",
+      "producer": "SURFACE_HOST_CAPABILITY",
+      "purpose": "HOST_IMAGE"
+    },
+    {
+      "consumer": "BROKER_SUPERVISION",
+      "producer": "TRACE_ISOLATION_BUNDLE",
+      "purpose": "ADOPTION_IDENTITY"
+    },
+    {
+      "consumer": "LINUX_CONTROL_FLOW",
+      "producer": "TRACE_ISOLATION_BUNDLE",
+      "purpose": "TRACE_BOUNDARY"
+    },
+    {
+      "consumer": "SURFACE_HOST_CAPABILITY",
+      "producer": "TRACE_ISOLATION_BUNDLE",
+      "purpose": "HOST_IDENTITY"
+    },
+    {
+      "consumer": "ACTOR_CREDENTIAL_RUNTIME",
+      "producer": "TRUST_BOOTSTRAP_PUBLIC",
+      "purpose": "BOOTSTRAP_PROFILE_PARENT"
+    }
+  ],
+  "nodes": [
+    {
+      "decision_id": "TD-008-TB",
+      "id": "ACTOR_CREDENTIAL_RUNTIME",
+      "implementation_owner_task": "V1-073",
+      "marker": "ACTOR_CREDENTIAL_RUNTIME_SECURITY_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/trust_bootstrap_v1.md",
+      "projection_bytes": 1154,
+      "projection_sha256": "b426a7582f2aebbfe0c98fcdd937e452e962fbe4e86bd4f2eafa67d3b52d25c4"
+    },
+    {
+      "decision_id": "TD-005-D",
+      "id": "ACTOR_DISTRIBUTION",
+      "implementation_owner_task": "V1-073R",
+      "marker": "ACTOR_DISTRIBUTION_SECURITY_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/actor_distribution_v1.md",
+      "projection_bytes": 1210,
+      "projection_sha256": "c5f245562357cd2a31d9f2f1376c7ef455275cacf904b720fbfcaa21bdf26784"
+    },
+    {
+      "decision_id": "ADR-BROKER-ALLOCATOR-V2",
+      "id": "BROKER_ALLOCATOR",
+      "implementation_owner_task": "V1-069C",
+      "marker": "BROKER_ALLOCATOR_V2",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/broker_allocator_v2.md",
+      "projection_bytes": 5449,
+      "projection_sha256": "d85098285b8c82e90079eafda1d94cf1a66fa9e6463ebe7310a27cb81b84d3be"
+    },
+    {
+      "decision_id": "ADR-BROKER-READINESS-V1",
+      "id": "BROKER_READINESS",
+      "implementation_owner_task": "V1-074",
+      "marker": "BROKER_READINESS_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/broker_launch_manager_adoption_v1.md",
+      "projection_bytes": 1456,
+      "projection_sha256": "c55a30ed4a9d72f80c0380a6e8d89c4d446e04e67b0ef3603932cef7a4b86455"
+    },
+    {
+      "decision_id": "ADR-BROKER-SUPERVISION-V1",
+      "id": "BROKER_SUPERVISION",
+      "implementation_owner_task": "V1-074",
+      "marker": "BROKER_SUPERVISION_V1",
+      "owner_output_ordinal": 2,
+      "path": "docs/architecture/broker_launch_manager_adoption_v1.md",
+      "projection_bytes": 1009,
+      "projection_sha256": "27db207f289000c16aab3f76f58545228e39228dcc1b00cca670607e0e321bef"
+    },
+    {
+      "decision_id": "ADR-CONTROL-SEAL-EVIDENCE-V1",
+      "id": "CONTROL_SEAL_EVIDENCE",
+      "implementation_owner_task": "V1-042S",
+      "marker": "CONTROL_SEAL_EVIDENCE_SECURITY_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/execution_kernel_memrt_binding_v1.md",
+      "projection_bytes": 1358,
+      "projection_sha256": "df7c628c97ba7f39db6d73db42bc489d1298cf0d95165bfcbd7c0400d7d07684"
+    },
+    {
+      "decision_id": "TD-002",
+      "id": "EXECUTION_KERNEL_SECURITY",
+      "implementation_owner_task": "V1-041",
+      "marker": "EXECUTION_KERNEL_SECURITY_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/execution_kernel_v1.md",
+      "projection_bytes": 964,
+      "projection_sha256": "1ff25e7fa994d93445f92ade46b84b7fda7180d87e3b2d428d60fbcabcb7dd88"
+    },
+    {
+      "decision_id": "ADR-KERNEL-MEMRT-COMBINED-V1",
+      "id": "KERNEL_MEMRT_COMBINED",
+      "implementation_owner_task": "V1-042",
+      "marker": "KERNEL_MEMRT_COMBINED_SECURITY_V1",
+      "owner_output_ordinal": 2,
+      "path": "docs/architecture/execution_kernel_memrt_binding_v1.md",
+      "projection_bytes": 1139,
+      "projection_sha256": "d015c60ada41b606d32ad928fadf7d452181355c67361a57097871adbd6bf474"
+    },
+    {
+      "decision_id": "P75-LINUX-X64-CET-PROFILE-V1",
+      "id": "LINUX_CONTROL_FLOW",
+      "implementation_owner_task": "V1-041S",
+      "marker": "LINUX_CONTROL_FLOW_SECURITY_V1",
+      "owner_output_ordinal": 2,
+      "path": "docs/architecture/linux_x64_control_flow_security_profile_v1.md",
+      "projection_bytes": 851,
+      "projection_sha256": "9a542e6e9f4304f60d82a6a94994aeb5d4795acbacfa2d4fcdcd7a0e35776dd0"
+    },
+    {
+      "decision_id": "TD-004",
+      "id": "MEMRT_BINDING_SECURITY",
+      "implementation_owner_task": "V1-042",
+      "marker": "MEMRT_BINDING_SECURITY_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/execution_kernel_memrt_binding_v1.md",
+      "projection_bytes": 713,
+      "projection_sha256": "28fddaa2083afaa7c7e4a769657b58f02ae70f6af6c19a202e23d2c30d4b5a1c"
+    },
+    {
+      "decision_id": "TD-003-RTM",
+      "id": "RUNTIME_OBJECT_TRUST",
+      "implementation_owner_task": "V1-032R",
+      "marker": "RUNTIME_OBJECT_TRUST_SECURITY_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/runtime_object_trust_manifest_v1.md",
+      "projection_bytes": 753,
+      "projection_sha256": "d922e050b19b0400fc03592b3410312c67fe4971df665d0f6d89940ea9f2dc26"
+    },
+    {
+      "decision_id": "ADR-SECCOMP-COMPILER-V2",
+      "id": "SECCOMP_COMPILER",
+      "implementation_owner_task": "V1-041P",
+      "marker": "SECCOMP_POLICY_COMPILER_V2",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/seccomp_policy_compiler_v2.md",
+      "projection_bytes": 2100,
+      "projection_sha256": "a0c48b544c05279546c8cc17b50cec1e789acfb2ce21038949f6b8f7bbfc943f"
+    },
+    {
+      "decision_id": "TD-008-SP1",
+      "id": "SECURITY_PRIVACY",
+      "implementation_owner_task": "V1-101",
+      "marker": "SECURITY_PRIVACY_AUTHORITY_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/security_privacy_v1.md",
+      "projection_bytes": 765,
+      "projection_sha256": "0a3f63b8587006fb0553d554f757349f92d0c9f2fcb4c3bc949eff9590d1384d"
+    },
+    {
+      "decision_id": "ADR-NATIVE-THREAD-STACK-GEOMETRY-V1",
+      "id": "STACK_GEOMETRY",
+      "implementation_owner_task": "V1-041S",
+      "marker": "NATIVE_THREAD_STACK_GEOMETRY_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/native_thread_stack_geometry_v1.md",
+      "projection_bytes": 608,
+      "projection_sha256": "166778d5fb1c9806005294d793737cd98108723ec0b4d7ff6c1be5e5deac75f6"
+    },
+    {
+      "decision_id": "TD-013-P",
+      "id": "SUPPLY_CHAIN",
+      "implementation_owner_task": "V1-104",
+      "marker": "SUPPLY_CHAIN_SECURITY_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/security_supply_chain_v1.md",
+      "projection_bytes": 1534,
+      "projection_sha256": "68293311d04dede607f263fac802be61e7100d519295b4e8170a20429ad6028c"
+    },
+    {
+      "decision_id": "ADR-SURFACE-HOST-CAPABILITY-V1",
+      "id": "SURFACE_HOST_CAPABILITY",
+      "implementation_owner_task": "V1-075",
+      "marker": "SURFACE_HOST_CAPABILITY_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/surface_host_capability_bootstrap_v1.md",
+      "projection_bytes": 2239,
+      "projection_sha256": "776f2bdeb0e83bb80cab8d1438ea571d0206149350e1b330540fee11c3f4074f"
+    },
+    {
+      "decision_id": "ADR-TRACE-ISO-V1",
+      "id": "TRACE_ISOLATION_BUNDLE",
+      "implementation_owner_task": "V1-041T",
+      "marker": "TRACE_ISOLATION_BUNDLE_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/linux_trace_isolation_v1.md",
+      "projection_bytes": 679,
+      "projection_sha256": "ca94b0b1bca2eafaaf9a1a468779a0f85a36bfcbe4bf3c343f094435bf679c7c"
+    },
+    {
+      "decision_id": "TD-008-TB",
+      "id": "TRUST_BOOTSTRAP_PUBLIC",
+      "implementation_owner_task": "V1-101T",
+      "marker": "TRUST_BOOTSTRAP_PUBLIC_SECURITY_V1",
+      "owner_output_ordinal": 1,
+      "path": "docs/architecture/trust_bootstrap_v1.md",
+      "projection_bytes": 1253,
+      "projection_sha256": "9609c59e0a66f7174440b6860128a62c196ef1ca08711616b69f9c79e3e2cb36"
+    }
+  ],
+  "schema": "tetra.v1.security-authority-graph.v2"
+}

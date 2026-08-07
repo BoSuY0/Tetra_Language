@@ -116,6 +116,7 @@ type CaptureBootstrapOptions struct {
 type bootstrapTaskContract struct {
 	taskID, captureOutput, resourceProfile, networkDestinationSet string
 	outputs                                                       []bootstrapOutputContract
+	stageInputs                                                   []bootstrapOutputContract
 }
 
 type bootstrapOutputContract struct {
@@ -131,6 +132,7 @@ type bootstrapTaskIORegistry struct {
 		Paths                 []struct {
 			Locator string `json:"locator"`
 			Kind    string `json:"kind"`
+			Role    string `json:"role"`
 			Access  string `json:"access"`
 		} `json:"paths"`
 		Commands []struct {
@@ -185,10 +187,42 @@ func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, erro
 			return bootstrapTaskContract{}, fmt.Errorf("capture output: %w", err)
 		}
 		seen := map[string]bool{}
+		stageInputSeen := map[string]bool{}
 		captureDeclared := false
 		for _, path := range row.Paths {
+			if taskID == "WK-EXE-06" && (path.Locator == mutationCorpusLocator || path.Locator == mutationHarnessLocator) {
+				if path.Access != "read" || path.Kind != "file" {
+					return bootstrapTaskContract{}, errors.New("WK-EXE-06 mutation staging contract is invalid")
+				}
+				if stageInputSeen[path.Locator] {
+					return bootstrapTaskContract{}, errors.New("WK-EXE-06 mutation staging contract is duplicated")
+				}
+				stageInputSeen[path.Locator] = true
+				contract.stageInputs = append(contract.stageInputs, bootstrapOutputContract{locator: path.Locator, kind: path.Kind})
+				continue
+			}
 			if path.Access != "write" {
 				continue
+			}
+			if taskID == "WK-EXE-06" {
+				switch path.Role {
+				case "post_capture_activation_pointer":
+					if path.Kind != "file" {
+						return bootstrapTaskContract{}, errors.New("WK-EXE-06 activation pointer must be a file")
+					}
+					continue
+				case "capture_output":
+					if path.Locator != contract.captureOutput || path.Kind != "file" {
+						return bootstrapTaskContract{}, errors.New("WK-EXE-06 capture output contract is invalid")
+					}
+					captureDeclared = true
+					continue
+				case "capture_member":
+					// Continue below: these are the only implementation outputs
+					// staged and transitively bound before bundle capture.
+				default:
+					return bootstrapTaskContract{}, fmt.Errorf("WK-EXE-06 writable path has invalid publication role %q", path.Role)
+				}
 			}
 			if err := validateRepositoryLocator(path.Locator); err != nil {
 				return bootstrapTaskContract{}, fmt.Errorf("output %q: %w", path.Locator, err)
@@ -211,6 +245,15 @@ func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, erro
 		}
 		if !captureDeclared || len(contract.outputs) == 0 {
 			return bootstrapTaskContract{}, errors.New("bootstrap task lacks a capture output or implementation outputs")
+		}
+		if taskID == "WK-EXE-06" {
+			if len(contract.stageInputs) != 2 || !stageInputSeen[mutationCorpusLocator] || !stageInputSeen[mutationHarnessLocator] {
+				return bootstrapTaskContract{}, errors.New("WK-EXE-06 mutation staging contract is absent")
+			}
+			// recovery_worker.go is the harness's closed, immutable transitive
+			// source dependency. The canonical task-I/O declares the harness and
+			// corpus reads; stage their executable source closure with them.
+			contract.stageInputs = append(contract.stageInputs, bootstrapOutputContract{locator: mutationWorkerLocator, kind: "file"})
 		}
 		return contract, nil
 	}
@@ -297,6 +340,13 @@ func ExecuteBootstrapTask(ctx context.Context, options BootstrapTaskOptions) (Pr
 			return ProvisionalBootstrapReceiptV1{}, fmt.Errorf("stage %s: %w", output.locator, err)
 		}
 		outputs = append(outputs, EvidenceOutputDigestV1{Locator: output.locator, Kind: evidenceOutputKind(output.kind), BytesU64: strconv.FormatUint(size, 10), SHA256: digest})
+	}
+	for _, input := range contract.stageInputs {
+		source := filepath.Join(repo, filepath.FromSlash(input.locator))
+		destination := filepath.Join(stage, filepath.FromSlash(input.locator))
+		if _, _, err := copyAndDigestOutput(source, destination, input.kind); err != nil {
+			return ProvisionalBootstrapReceiptV1{}, fmt.Errorf("stage input %s: %w", input.locator, err)
+		}
 	}
 	producerDigest, err := executableDigest()
 	if err != nil {
@@ -452,8 +502,16 @@ type bindingGroups struct {
 }
 
 func evidenceBindings(repo, rawRoot, rawDigest string, contract bootstrapTaskContract) (bindingGroups, error) {
-	byPath := make(map[string]string, len(wkEXE02BindingPaths))
-	for _, relative := range wkEXE02BindingPaths {
+	bindingPaths := append([]string(nil), wkEXE02BindingPaths...)
+	if contract.taskID == "WK-EXE-06" {
+		bindingPaths = append(bindingPaths,
+			"docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json",
+			"docs/contracts/release/v1-roadmap-execution-kernel.v4.schema.json",
+			"docs/plans/2026-07-22-wk-exe-06-trust-bundle-v4-successor-design.md",
+		)
+	}
+	byPath := make(map[string]string, len(bindingPaths))
+	for _, relative := range bindingPaths {
 		digest, err := digestFile(filepath.Join(repo, filepath.FromSlash(relative)))
 		if err != nil {
 			return bindingGroups{}, fmt.Errorf("bind %s: %w", relative, err)
@@ -476,10 +534,13 @@ func evidenceBindings(repo, rawRoot, rawDigest string, contract bootstrapTaskCon
 			"docs/contracts/release/v1-roadmap-execution-receipts.v2.schema.json",
 			"docs/contracts/release/v1-roadmap-execution-receipts.v3.schema.json",
 		}),
-		schema: pathBindings(byPath, []string{
-			"docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json",
-			"docs/contracts/release/v1-roadmap-task-io.v1.json",
-		}),
+		schema: pathBindings(byPath, func() []string {
+			paths := []string{"docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json", "docs/contracts/release/v1-roadmap-task-io.v1.json"}
+			if contract.taskID == "WK-EXE-06" {
+				paths = append(paths, "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json", "docs/contracts/release/v1-roadmap-execution-kernel.v4.schema.json")
+			}
+			return paths
+		}()),
 		toolchain: []EvidenceDigestBindingV1{
 			{ID: "go-runtime-version", SHA256: digestValue(runtime.Version())},
 		},
@@ -522,6 +583,18 @@ func currentOutputDigests(repo string, contract bootstrapTaskContract) ([]Eviden
 		outputs = append(outputs, EvidenceOutputDigestV1{Locator: output.locator, Kind: evidenceOutputKind(output.kind), BytesU64: strconv.FormatUint(size, 10), SHA256: digest})
 	}
 	return outputs, nil
+}
+
+// DigestOutputPath exposes the frozen file/tree digest ABI to product evidence
+// tools without duplicating the bootstrap Merkle implementation.
+func DigestOutputPath(path, kind string) (string, uint64, error) {
+	return digestOutput(path, kind)
+}
+
+// InspectCleanGitSource exposes the bootstrap clean-source identity check to
+// product evidence capture.
+func InspectCleanGitSource(ctx context.Context, gitPath, repo string) (string, string, error) {
+	return inspectCleanGitSource(ctx, gitPath, repo)
 }
 
 func validateProvisionalReceipt(receipt ProvisionalBootstrapReceiptV1, contract bootstrapTaskContract, commit, sourceTree string) error {
@@ -628,6 +701,22 @@ func copyAndDigestTree(source, destination string) (string, uint64, error) {
 }
 
 func copyAndDigestOutput(source, destination, kind string) (string, uint64, error) {
+	if _, err := os.Lstat(destination); err == nil {
+		sourceDigest, sourceSize, err := digestOutput(source, kind)
+		if err != nil {
+			return "", 0, err
+		}
+		destinationDigest, destinationSize, err := digestOutput(destination, kind)
+		if err != nil {
+			return "", 0, err
+		}
+		if sourceDigest != destinationDigest || sourceSize != destinationSize {
+			return "", 0, errors.New("overlapping private stage output differs")
+		}
+		return sourceDigest, sourceSize, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", 0, err
+	}
 	if kind == "directory" {
 		return copyAndDigestTree(source, destination)
 	}

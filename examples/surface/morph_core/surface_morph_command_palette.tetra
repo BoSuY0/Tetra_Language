@@ -12,22 +12,9 @@ struct MorphCommandPaletteApp:
     block_count: Int
     a11y_projection: Bool
 
-func root_block(rect: surface.Rect) -> block.Block:
-    let _0 = morph.theme_dark()
-    let _1 = block.paint_layer_fill_radius(_0, 0)
-    let _2 = morph.accent()
-    let _3 = block.paint_layer_overlay(_2, 44, 0)
-    let paint: block.PaintSpec = block.paint_stack2(_1, _3)
-    let _4 = block.layout_overlay(rect, 0)
-    let _5 = block.text_none()
-    let _6 = block.image_none()
-    let _7 = block.input_none()
-    let _8 = block.event_none()
-    let _9 = block.state_base()
-    let _10 = block.motion_none()
-    let _11 = block.accessibility_text(16)
-    let _12 = block.asset_none()
-    let props: block.BlockProps = block.props(_4, paint, _5, _6, _7, _8, _9, _10, _11, _12)
+func root_block(rect: surface.Rect) -> block.LegacyBlock:
+    let paint: block.PaintSpec = block.paint_stack2(block.paint_layer_fill_radius(morph.theme_dark(), 0), block.paint_layer_overlay(morph.accent(), 44, 0))
+    let props: block.LegacyBlockProps = block.props(block.layout_overlay(rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(16), block.asset_none())
     return block.make(block.id(1), block.id_none(), props)
 
 func scene_recipe_checksum() -> Int:
@@ -36,16 +23,7 @@ func scene_recipe_checksum() -> Int:
     let field: morph.Recipe = morph.recipe_field_text()
     let panel: morph.Recipe = morph.recipe_region_panel()
     let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(action, block.id(5))
-    var _25 = morph.capsule_valid(capsule)
-    if _25:
-        _25 = morph.recipe_expands_to_block(action)
-    if _25:
-        _25 = morph.recipe_expands_to_block(field)
-    if _25:
-        _25 = morph.recipe_expands_to_block(panel)
-    if _25:
-        _25 = morph.expansion_valid(action_expansion)
-    if _25:
+    if morph.capsule_valid(capsule) && morph.recipe_expands_to_block(action) && morph.recipe_expands_to_block(field) && morph.recipe_expands_to_block(panel) && morph.expansion_valid(action_expansion):
         return capsule.token_graph_hash + action.name_hash + field.name_hash + panel.name_hash
     return 0
 
@@ -65,86 +43,21 @@ uses alloc, mem:
     let action_recipe: morph.Recipe = morph.recipe_control_action()
     var tree: block.BlockTree = block.tree_init(8)
     let root: Int = block.tree_add_root(tree, root_block(root_rect), root_rect)
-    let _13 = block.id(1)
-    let _14 = morph.expand_region_panel(2, 1, panel_rect, 15)
-    let panel: Int = block.tree_add_child(tree, _13, _14, panel_rect)
-    let _15 = block.id(2)
-    let _16 = morph.expand_label(3, 2, 4, label_rect, 6)
-    let label: Int = block.tree_add_child(tree, _15, _16, label_rect)
-    let _17 = block.id(2)
-    let _18 = morph.expand_field_text(4, 2, 3, field_rect, 18, 8)
-    let field: Int = block.tree_add_child(tree, _17, _18, field_rect)
-    let _19 = block.id(2)
-    let _20 = morph.expand_control_action(5, 2, first_rect, 13, 301, true)
-    let first: Int = block.tree_add_child(tree, _19, _20, first_rect)
-    let _21 = block.id(2)
-    let _22 = morph.expand_control_action(6, 2, second_rect, 17, 302, false)
-    let second: Int = block.tree_add_child(tree, _21, _22, second_rect)
-    let _23 = block.id(2)
-    let _24 = morph.expand_control_action(7, 2, third_rect, 12, 303, false)
-    let third: Int = block.tree_add_child(tree, _23, _24, third_rect)
+    let panel: Int = block.tree_add_child(tree, block.id(1), morph.expand_region_panel(2, 1, panel_rect, 15), panel_rect)
+    let label: Int = block.tree_add_child(tree, block.id(2), morph.expand_label(3, 2, 4, label_rect, 6), label_rect)
+    let field: Int = block.tree_add_child(tree, block.id(2), morph.expand_field_text(4, 2, 3, field_rect, 18, 8), field_rect)
+    let first: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(5, 2, first_rect, 13, 301, true), first_rect)
+    let second: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(6, 2, second_rect, 17, 302, false), second_rect)
+    let third: Int = block.tree_add_child(tree, block.id(2), morph.expand_control_action(7, 2, third_rect, 12, 303, false), third_rect)
     let panel_expansion: morph.RecipeExpansion = morph.recipe_expansion(panel_recipe, block.id(2))
     let field_expansion: morph.RecipeExpansion = morph.recipe_expansion(field_recipe, block.id(4))
     let item_expansion: morph.RecipeExpansion = morph.recipe_expansion(item_recipe, block.id(5))
     let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(action_recipe, block.id(6))
-    let app: MorphCommandPaletteApp = MorphCommandPaletteApp(
-        capsule_hash: morph.schema_v1(),
-        token_graph_hash: capsule.token_graph_hash,
-        expanded_recipe_count: 4,
-        block_count: block.tree_len(tree),
-        a11y_projection: morph.accessibility_projection_ok(3, 4, 6),
-    )
+    let app: MorphCommandPaletteApp = MorphCommandPaletteApp(capsule_hash: morph.schema_v1(), token_graph_hash: capsule.token_graph_hash, expanded_recipe_count: 4, block_count: block.tree_len(tree), a11y_projection: morph.accessibility_projection_ok(3, 4, 6))
     let valid: Int = block.tree_validate(tree)
     let focus0: Int = block.id_value(block.focus_order_at(tree, 0))
     let focus1: Int = block.id_value(block.focus_order_at(tree, 1))
     let a11y0: Int = block.id_value(block.tree_accessibility_order_at(tree, 0))
-    var _26 = root == 1
-    if _26:
-        _26 = panel == 2
-    if _26:
-        _26 = label == 3
-    if _26:
-        _26 = field == 4
-    if _26:
-        _26 = first == 5
-    if _26:
-        _26 = second == 6
-    if _26:
-        _26 = third == 7
-    if _26:
-        _26 = valid == block.tree_error_ok()
-    if _26:
-        _26 = focus0 == 4
-    if _26:
-        _26 = focus1 == 5
-    if _26:
-        _26 = a11y0 == 1
-    if _26:
-        _26 = app.capsule_hash == morph.schema_v1()
-    if _26:
-        _26 = app.token_graph_hash > 0
-    if _26:
-        _26 = app.expanded_recipe_count == 4
-    if _26:
-        _26 = app.block_count == 7
-    if _26:
-        _26 = app.a11y_projection
-    if _26:
-        _26 = morph.capsule_self_check()
-    if _26:
-        _26 = morph.capsule_valid(capsule)
-    if _26:
-        _26 = morph.expansion_valid(panel_expansion)
-    if _26:
-        _26 = morph.expansion_valid(field_expansion)
-    if _26:
-        _26 = morph.expansion_valid(item_expansion)
-    if _26:
-        _26 = morph.expansion_valid(action_expansion)
-    if _26:
-        _26 = morph.memory_budget_ok(app.block_count, 3, 400 * 260 * 4)
-    if _26:
-        _26 = scene_recipe_checksum() > 0
-    if _26:
+    if root == 1 && panel == 2 && label == 3 && field == 4 && first == 5 && second == 6 && third == 7 && valid == block.tree_error_ok() && focus0 == 4 && focus1 == 5 && a11y0 == 1 && app.capsule_hash == morph.schema_v1() && app.token_graph_hash > 0 && app.expanded_recipe_count == 4 && app.block_count == 7 && app.a11y_projection && morph.capsule_self_check() && morph.capsule_valid(capsule) && morph.expansion_valid(panel_expansion) && morph.expansion_valid(field_expansion) && morph.expansion_valid(item_expansion) && morph.expansion_valid(action_expansion) && morph.memory_budget_ok(app.block_count, 3, 400 * 260 * 4) && scene_recipe_checksum() > 0:
         return 0
     return 1

@@ -1,0 +1,353 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/native-command-source-registry.v1.schema.json",
+  "title": "NativeCommandSourceRegistryV1",
+  "$comment": "Identity domain tetra.release.native-command-source-registry.v1; outer ID key registry_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "decision_id",
+    "row_count",
+    "rows",
+    "ordered_rows_sha256",
+    "executable_id_set_sha256",
+    "source_path_set_sha256",
+    "pair_map_sha256",
+    "g0_producer",
+    "g0_authority",
+    "evidence_state",
+    "evidence_count",
+    "evidences",
+    "source_digest_set",
+    "limits",
+    "nonclaims",
+    "registry_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/native-command-source-registry.v1.schema.json"
+    },
+    "decision_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "row_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "$ref": "native-command-source-row.v1.schema.json"
+      },
+      "minItems": 15,
+      "maxItems": 15
+    },
+    "ordered_rows_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "executable_id_set_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source_path_set_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "pair_map_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "g0_producer": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "object-binding.v1.schema.json"
+        }
+      ]
+    },
+    "g0_authority": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "object-binding.v1.schema.json"
+        }
+      ]
+    },
+    "evidence_state": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+    },
+    "evidence_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "evidences": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CommandBindingEvidenceV1"
+      },
+      "maxItems": 15
+    },
+    "source_digest_set": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "source-digest-set.v1.schema.json"
+        }
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "row_count",
+        "maximum_argv_profile_count",
+        "maximum_fd",
+        "maximum_environment_count"
+      ],
+      "properties": {
+        "row_count": { "const": 15 },
+        "maximum_argv_profile_count": { "const": 2 },
+        "maximum_fd": { "const": 17 },
+        "maximum_environment_count": { "const": 5 }
+      }
+    },
+    "nonclaims": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "NO_CURRENT_SOURCE_BYTES",
+          "NO_G0_BINDINGS",
+          "NO_RUNTIME_PASS_RECEIPTS"
+        ]
+      },
+      "minItems": 3,
+      "maxItems": 3,
+      "uniqueItems": true
+    },
+    "registry_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "$defs": {
+    "CommandSourceRuleV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_entry",
+        "kind",
+        "mode",
+        "materialization_state"
+      ],
+      "properties": {
+        "source_entry": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "kind": {
+          "const": "REGULAR_FILE"
+        },
+        "mode": {
+          "const": 420
+        },
+        "materialization_state": {
+          "const": "G0_REQUIRED"
+        }
+      }
+    },
+    "CommandExecutableRuleV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "executable_kind",
+        "executable_path",
+        "authority_kind",
+        "go",
+        "python"
+      ],
+      "properties": {
+        "executable_kind": {
+          "enum": [
+            "GO_EXECUTABLE",
+            "PYTHON_SOURCE"
+          ]
+        },
+        "executable_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "authority_kind": {
+          "enum": [
+            "A8_AUTHORING_GO_BUILD",
+            "A8_AUTHORING_PYTHON"
+          ]
+        },
+        "go": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "source_entry",
+                "package_path",
+                "builder_role",
+                "builder_fd",
+                "output_fd",
+                "build_argv",
+                "build_environment",
+                "network_policy",
+                "workspace_policy",
+                "materialization_state"
+              ],
+              "properties": {
+                "source_entry": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "package_path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "builder_role": {
+                  "const": "ACCEPTED_A8_AUTHORING_GO_BUILDER"
+                },
+                "builder_fd": {
+                  "const": 3
+                },
+                "output_fd": {
+                  "const": 4
+                },
+                "build_argv": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 9
+                },
+                "build_environment": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "environment-row.v1.schema.json"
+                  },
+                  "maxItems": 5
+                },
+                "network_policy": {
+                  "const": "DENY"
+                },
+                "workspace_policy": {
+                  "const": "EMPTY"
+                },
+                "materialization_state": {
+                  "const": "G0_REQUIRED"
+                }
+              }
+            }
+          ]
+        },
+        "python": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "source_entry",
+                "interpreter_role",
+                "interpreter_fd",
+                "verifier_source_fd",
+                "exec_kind",
+                "isolation_flags",
+                "environment",
+                "network_policy",
+                "materialization_state"
+              ],
+              "properties": {
+                "source_entry": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "interpreter_role": {
+                  "const": "ACCEPTED_A8_AUTHORING_PYTHON"
+                },
+                "interpreter_fd": {
+                  "const": 3
+                },
+                "verifier_source_fd": {
+                  "const": 4
+                },
+                "exec_kind": {
+                  "const": "EXECVEAT_EMPTY_PATH"
+                },
+                "isolation_flags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "environment": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "environment-row.v1.schema.json"
+                  },
+                  "maxItems": 5
+                },
+                "network_policy": {
+                  "const": "DENY"
+                },
+                "materialization_state": {
+                  "const": "G0_REQUIRED"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "CommandBindingEvidenceV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command_row_id",
+        "source_binding",
+        "executable_binding",
+        "build_receipt"
+      ],
+      "properties": {
+        "command_row_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source_binding": {
+          "$ref": "source-file-binding.v1.schema.json"
+        },
+        "executable_binding": {
+          "$ref": "object-binding.v1.schema.json"
+        },
+        "build_receipt": {
+          "$ref": "object-binding.v1.schema.json"
+        }
+      }
+    }
+  }
+}

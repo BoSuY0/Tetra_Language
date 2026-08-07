@@ -49,12 +49,55 @@ func TestCLIDispatchesCanonicalMutationRunnerInterface(t *testing.T) {
 	}
 }
 
+func TestCLIDispatchesCanonicalProductTaskInterface(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{
+		"execute-task",
+		"--task", "V1-000",
+		"--graph", "docs/contracts/release/v1-roadmap-task-graph.v16.json",
+		"--task-io", "docs/contracts/release/v1-roadmap-task-io.v16.json",
+		"--proof-registry", "docs/contracts/release/v1-roadmap-proof-modules.v17.json",
+		"--private-stage", "/missing/private-stage",
+	}, &stdout, &stderr)
+	if code != 1 || strings.Contains(stderr.String(), "usage:") {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+}
+
 func TestCLIDispatchesCanonicalFreezeInterface(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{
 		"freeze",
 		"--capsule", "/missing/capsule",
 		"--verification-root", "/missing/verification-root",
+	}, &stdout, &stderr)
+	if code != 1 || strings.Contains(stderr.String(), "usage:") {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+}
+
+func TestCLIDispatchesTrustReadyReleaseInterface(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{
+		"release-bootstrap-trust-ready",
+		"--trust-inputs", "/missing/inputs.json",
+		"--trust-bundle", "/missing/trust.json",
+		"--proof-seal", "/missing/seal.json",
+		"--out", "/missing/ready.json",
+	}, &stdout, &stderr)
+	if code != 1 || strings.Contains(stderr.String(), "usage:") {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+}
+
+func TestCLIDispatchesTrustReadyAcquireInterface(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{
+		"acquire-bootstrap-trust-ready",
+		"--trust-inputs", "/missing/inputs.json",
+		"--trust-bundle", "/missing/trust.json",
+		"--proof-seal", "/missing/seal.json",
+		"--receipt", "/missing/ready.json",
 	}, &stdout, &stderr)
 	if code != 1 || strings.Contains(stderr.String(), "usage:") {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())

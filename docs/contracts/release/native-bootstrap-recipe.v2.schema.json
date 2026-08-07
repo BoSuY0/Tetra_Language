@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v2.schema.json",
+  "title": "NativeBootstrapRecipeV2",
+  "$comment": "Identity domain tetra.release.native-bootstrap-recipe.v2; outer ID key recipe_id; RFC 8785 and the frozen Native Toolchain V3 section 9.2 preimage are normative.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "decision_id",
+    "generation",
+    "command_registry",
+    "source_rows",
+    "patch_set",
+    "deterministic_environment",
+    "phase_c",
+    "phase_p",
+    "rust_chain",
+    "go_chain",
+    "command_row_count",
+    "command_rows",
+    "test_row_count",
+    "test_rows",
+    "lane_row_count",
+    "lane_rows",
+    "limits",
+    "nonclaims",
+    "recipe_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v2.schema.json"
+    },
+    "decision_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "command_registry": {
+      "$ref": "native-command-source-registry.v1.schema.json"
+    },
+    "source_rows": {
+      "type": "array",
+      "items": {
+        "$ref": "native-bootstrap-source-row.v2.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "patch_set": {
+      "$ref": "native-patch-set.v1.schema.json"
+    },
+    "deterministic_environment": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "phase_c": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "phase_p": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "rust_chain": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "go_chain": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "maxItems": 65535
+    },
+    "command_row_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "command_rows": {
+      "type": "array",
+      "items": {
+        "$ref": "native-recipe-command-row.v2.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "test_row_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "test_rows": {
+      "type": "array",
+      "items": {
+        "$ref": "native-recipe-test-row.v2.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "lane_row_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "lane_rows": {
+      "type": "array",
+      "items": {
+        "$ref": "native-recipe-lane-row.v2.schema.json"
+      },
+      "maxItems": 65535
+    },
+    "limits": {
+      "$ref": "limit-profile.v1.schema.json"
+    },
+    "nonclaims": {
+      "$ref": "nonclaim-set.v1.schema.json"
+    },
+    "recipe_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

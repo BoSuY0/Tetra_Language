@@ -17,90 +17,30 @@ func muted() -> surface.Color:
     return surface.Color(r: 126, g: 144, b: 163, a: 255)
 
 func palette_paint() -> block.PaintSpec:
-    let _0 = surface.Color(r: 24, g: 31, b: 38, a: 255)
-    let _1 = block.paint_layer_fill_radius(_0, 18)
-    let _2 = surface.Color(r: 28, g: 38, b: 48, a: 255)
-    let _3 = surface.Color(r: 38, g: 54, b: 66, a: 255)
-    let _4 = block.paint_layer_linear_gradient(_2, _3, 18)
-    let _5 = surface.Color(r: 82, g: 104, b: 124, a: 255)
-    let _6 = block.paint_layer_border(_5, 1, 18)
-    let _7 = surface.Color(r: 0, g: 0, b: 0, a: 128)
-    let _8 = block.paint_layer_shadow(_7, 24, 0, 10)
-    let _9 = accent()
-    let _10 = block.paint_layer_outline(_9, 1, 20)
-    return block.paint_stack5(_1, _4, _6, _8, _10)
+    return block.paint_stack5(block.paint_layer_fill_radius(surface.Color(r: 24, g: 31, b: 38, a: 255), 18), block.paint_layer_linear_gradient(surface.Color(r: 28, g: 38, b: 48, a: 255), surface.Color(r: 38, g: 54, b: 66, a: 255), 18), block.paint_layer_border(surface.Color(r: 82, g: 104, b: 124, a: 255), 1, 18), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 128), 24, 0, 10), block.paint_layer_outline(accent(), 1, 20))
 
 func item_paint(selected: Bool) -> block.PaintSpec:
     if selected:
-        let _11 = surface.Color(r: 44, g: 70, b: 92, a: 255)
-        let _12 = block.paint_layer_fill_radius(_11, 12)
-        let _13 = surface.Color(r: 52, g: 92, b: 126, a: 255)
-        let _14 = surface.Color(r: 44, g: 72, b: 96, a: 255)
-        let _15 = block.paint_layer_linear_gradient(_13, _14, 12)
-        let _16 = accent()
-        let _17 = block.paint_layer_border(_16, 1, 12)
-        let _18 = surface.Color(r: 0, g: 0, b: 0, a: 72)
-        let _19 = block.paint_layer_shadow(_18, 10, 0, 3)
-        return block.paint_stack4(_12, _15, _17, _19)
-    let _20 = surface.Color(r: 30, g: 38, b: 46, a: 255)
-    let _21 = block.paint_layer_fill_radius(_20, 12)
-    let _22 = surface.Color(r: 50, g: 62, b: 74, a: 255)
-    let _23 = block.paint_layer_border(_22, 1, 12)
-    let _24 = surface.Color(r: 0, g: 0, b: 0, a: 48)
-    let _25 = block.paint_layer_shadow(_24, 8, 0, 2)
-    return block.paint_stack3(_21, _23, _25)
+        return block.paint_stack4(block.paint_layer_fill_radius(surface.Color(r: 44, g: 70, b: 92, a: 255), 12), block.paint_layer_linear_gradient(surface.Color(r: 52, g: 92, b: 126, a: 255), surface.Color(r: 44, g: 72, b: 96, a: 255), 12), block.paint_layer_border(accent(), 1, 12), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 72), 10, 0, 3))
+    return block.paint_stack3(block.paint_layer_fill_radius(surface.Color(r: 30, g: 38, b: 46, a: 255), 12), block.paint_layer_border(surface.Color(r: 50, g: 62, b: 74, a: 255), 1, 12), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 48), 8, 0, 2))
 
-func make_item(
-    id_value: Int,
-    parent_value: Int,
-    y: Int,
-    label_len: Int,
-    icon_hash: Int,
-    selected: Bool
-) -> block.Block:
+func make_item(id_value: Int, parent_value: Int, y: Int, label_len: Int, icon_hash: Int, selected: Bool) -> block.LegacyBlock:
     let rect: surface.Rect = surface.Rect(x: 28, y: y, w: 344, h: 44)
     let icon: block.AssetRef = block.asset_icon(id_value, 16, 16, icon_hash)
     let image: block.ImageSpec = block.image_asset_tinted_scaled(icon, 16, 16, accent(), 1)
-    let _26 = theme_light()
-    let _27 = block.text_family_ui()
-    let _28 = block.text_align_start()
-    let _29 = block.text_wrap_none()
-    let _30 = block.text_overflow_ellipsis()
-    let _31 = label_len
-    let text: block.TextSpec = block.text_styled(_31, _26, _27, 14, 600, 18, _28, _29, _30, 255)
+    let text: block.TextSpec = block.text_styled(label_len, theme_light(), block.text_family_ui(), 14, 600, 18, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255)
     var state: block.StateSpec = block.state_interactive()
     if selected:
         state = block.state_with_selector(block.state_selector_focused(), 2)
-    let _32 = block.motion_ease_standard()
-    let _33 = 120
-    let _34 = 0
-    let _35 = true
-    let _36 = true
-    let _37 = true
-    let motion: block.MotionSpec = block.motion_transition(_33, _34, _32, _35, _36, _37, 0, -2, 102)
-    let _38 = block.layout_row(rect, 10)
-    let _39 = item_paint(selected)
-    let _40 = block.input_clickable()
-    let _41 = block.action_primary()
-    let _42 = block.event_click(_41)
-    let _43 = block.accessibility_button(label_len)
-    let _44 = text
-    let _45 = image
-    let _46 = state
-    let props: block.BlockProps = block.props(_38, _39, _44, _45, _40, _42, _46, motion, _43, icon)
+    let motion: block.MotionSpec = block.motion_transition(120, 0, block.motion_ease_standard(), true, true, true, 0, -2, 102)
+    let props: block.LegacyBlockProps = block.props(block.layout_row(rect, 10), item_paint(selected), text, image, block.input_clickable(), block.event_click(block.action_primary()), state, motion, block.accessibility_button(label_len), icon)
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func scene_frame_checksum() -> Int:
     let hover: block.StateSelector = block.state_selector_hover()
     let focus: block.StateSelector = block.state_selector_focused()
     let pressed: block.StateSelector = block.state_selector_pressed()
-    let _47 = block.motion_ease_standard()
-    let _48 = 120
-    let _49 = 0
-    let _50 = true
-    let _51 = true
-    let _52 = true
-    let motion: block.MotionSpec = block.motion_transition(_48, _49, _47, _50, _51, _52, 0, -2, 102)
+    let motion: block.MotionSpec = block.motion_transition(120, 0, block.motion_ease_standard(), true, true, true, 0, -2, 102)
     let paint: block.PaintSpec = palette_paint()
     let hover_alpha: Int = block.state_resolve_int(180, 220, hover, hover)
     let focus_width: Int = block.state_resolve_int(1, 2, focus, focus)
@@ -121,135 +61,21 @@ uses alloc, mem:
     let field_label_id: block.BlockID = block.id(3)
     let field_id: block.BlockID = block.id(4)
     var tree: block.BlockTree = block.tree_init(8)
-    let _53 = block.layout_overlay(root_rect, 0)
-    let _54 = theme_dark()
-    let _55 = block.paint_layer_fill_radius(_54, 0)
-    let _56 = surface.Color(r: 96, g: 174, b: 244, a: 44)
-    let _57 = block.paint_layer_overlay(_56, 44, 0)
-    let _58 = block.paint_stack2(_55, _57)
-    let _59 = block.text_none()
-    let _60 = block.image_none()
-    let _61 = block.input_none()
-    let _62 = block.event_none()
-    let _63 = block.state_base()
-    let _64 = block.motion_none()
-    let _65 = block.accessibility_text(16)
-    let _66 = block.asset_none()
-    let root_props: block.BlockProps = block.props(_53, _58, _59, _60, _61, _62, _63, _64, _65, _66)
-    let _67 = block.layout_column(panel_rect, 10)
-    let _68 = palette_paint()
-    let _69 = block.text_none()
-    let _70 = block.image_none()
-    let _71 = block.input_none()
-    let _72 = block.event_none()
-    let _73 = block.state_base()
-    let _74 = block.motion_ease_standard()
-    let _75 = block.motion_transition(180, 0, _74, true, true, true, 0, 8, 100)
-    let _76 = block.accessibility_text(15)
-    let _77 = block.asset_none()
-    let built_panel = block.props(_67, _68, _69, _70, _71, _72, _73, _75, _76, _77)
-    let panel_props: block.BlockProps = built_panel
-    let _78 = surface.Rect(x: 32, y: 24, w: 120, h: 18)
-    let _79 = block.layout_fixed(_78)
-    let _80 = block.paint_empty()
-    let _81 = muted()
-    let _82 = block.text_family_ui()
-    let _83 = block.text_align_start()
-    let _84 = block.text_wrap_none()
-    let _85 = block.text_overflow_ellipsis()
-    let _86 = block.text_styled(6, _81, _82, 12, 500, 16, _83, _84, _85, 255)
-    let _87 = block.image_none()
-    let _88 = block.input_none()
-    let _89 = block.event_none()
-    let _90 = block.state_base()
-    let _91 = block.motion_none()
-    let _92 = block.accessibility_label_for(6, field_id)
-    let _93 = block.asset_none()
-    let built_label = block.props(_79, _80, _86, _87, _88, _89, _90, _91, _92, _93)
-    let label_props: block.BlockProps = built_label
-    let _94 = block.layout_row(field_rect, 8)
-    let _95 = surface.Color(r: 12, g: 16, b: 20, a: 255)
-    let _96 = block.paint_layer_fill_radius(_95, 12)
-    let _97 = surface.Color(r: 76, g: 92, b: 108, a: 255)
-    let _98 = block.paint_layer_border(_97, 1, 12)
-    let _99 = accent()
-    let _100 = block.paint_layer_outline(_99, 1, 14)
-    let _101 = block.paint_stack3(_96, _98, _100)
-    let _102 = theme_light()
-    let _103 = block.text_family_ui()
-    let _104 = block.text_align_start()
-    let _105 = block.text_wrap_none()
-    let _106 = block.text_overflow_ellipsis()
-    let _107 = block.text_editable_styled(18, 8, _102, _103, 15, 500, 20, _104, _105, _106, 255)
-    let _108 = block.image_none()
-    let _109 = block.input_text()
-    let _110 = block.action_primary()
-    let _111 = block.event_text(_110)
-    let _112 = block.state_interactive()
-    let _113 = block.motion_fast()
-    let _114 = block.accessibility_textbox_labelled_by(18, field_label_id)
-    let _115 = block.asset_font(1, 9001)
-    let built_field = block.props(_94, _101, _107, _108, _109, _111, _112, _113, _114, _115)
-    let field_props: block.BlockProps = built_field
-    let _116 = block.id(1)
-    let _117 = block.id_none()
-    let _118 = block.make(_116, _117, root_props)
-    let root: Int = block.tree_add_root(tree, _118, root_rect)
-    let _119 = block.id(1)
-    let _120 = block.id(2)
-    let _121 = block.id(1)
-    let _122 = block.make(_120, _121, panel_props)
-    let panel: Int = block.tree_add_child(tree, _119, _122, panel_rect)
-    let _123 = block.id(2)
-    let _124 = block.id(2)
-    let _125 = block.make(field_label_id, _124, label_props)
-    let _126 = surface.Rect(x: 32, y: 24, w: 120, h: 18)
-    let label: Int = block.tree_add_child(tree, _123, _125, _126)
-    let _127 = block.id(2)
-    let _128 = block.id(2)
-    let _129 = block.make(field_id, _128, field_props)
-    let field: Int = block.tree_add_child(tree, _127, _129, field_rect)
-    let _130 = block.id(2)
-    let _131 = make_item(5, 2, 88, 13, 301, true)
-    let _132 = surface.Rect(x: 28, y: 88, w: 344, h: 44)
-    let first: Int = block.tree_add_child(tree, _130, _131, _132)
-    let _133 = block.id(2)
-    let _134 = make_item(6, 2, 138, 17, 302, false)
-    let _135 = surface.Rect(x: 28, y: 138, w: 344, h: 44)
-    let second: Int = block.tree_add_child(tree, _133, _134, _135)
-    let _136 = block.id(2)
-    let _137 = make_item(7, 2, 188, 12, 303, false)
-    let _138 = surface.Rect(x: 28, y: 188, w: 344, h: 28)
-    let third: Int = block.tree_add_child(tree, _136, _137, _138)
+    let root_props: block.LegacyBlockProps = block.props(block.layout_overlay(root_rect, 0), block.paint_stack2(block.paint_layer_fill_radius(theme_dark(), 0), block.paint_layer_overlay(surface.Color(r: 96, g: 174, b: 244, a: 44), 44, 0)), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(16), block.asset_none())
+    let panel_props: block.LegacyBlockProps = block.props(block.layout_column(panel_rect, 10), palette_paint(), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_transition(180, 0, block.motion_ease_standard(), true, true, true, 0, 8, 100), block.accessibility_text(15), block.asset_none())
+    let label_props: block.LegacyBlockProps = block.props(block.layout_fixed(surface.Rect(x: 32, y: 24, w: 120, h: 18)), block.paint_empty(), block.text_styled(6, muted(), block.text_family_ui(), 12, 500, 16, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_label_for(6, field_id), block.asset_none())
+    let field_props: block.LegacyBlockProps = block.props(block.layout_row(field_rect, 8), block.paint_stack3(block.paint_layer_fill_radius(surface.Color(r: 12, g: 16, b: 20, a: 255), 12), block.paint_layer_border(surface.Color(r: 76, g: 92, b: 108, a: 255), 1, 12), block.paint_layer_outline(accent(), 1, 14)), block.text_editable_styled(18, 8, theme_light(), block.text_family_ui(), 15, 500, 20, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255), block.image_none(), block.input_text(), block.event_text(block.action_primary()), block.state_interactive(), block.motion_fast(), block.accessibility_textbox_labelled_by(18, field_label_id), block.asset_font(1, 9001))
+    let root: Int = block.tree_add_root(tree, block.make(block.id(1), block.id_none(), root_props), root_rect)
+    let panel: Int = block.tree_add_child(tree, block.id(1), block.make(block.id(2), block.id(1), panel_props), panel_rect)
+    let label: Int = block.tree_add_child(tree, block.id(2), block.make(field_label_id, block.id(2), label_props), surface.Rect(x: 32, y: 24, w: 120, h: 18))
+    let field: Int = block.tree_add_child(tree, block.id(2), block.make(field_id, block.id(2), field_props), field_rect)
+    let first: Int = block.tree_add_child(tree, block.id(2), make_item(5, 2, 88, 13, 301, true), surface.Rect(x: 28, y: 88, w: 344, h: 44))
+    let second: Int = block.tree_add_child(tree, block.id(2), make_item(6, 2, 138, 17, 302, false), surface.Rect(x: 28, y: 138, w: 344, h: 44))
+    let third: Int = block.tree_add_child(tree, block.id(2), make_item(7, 2, 188, 12, 303, false), surface.Rect(x: 28, y: 188, w: 344, h: 28))
     let valid: Int = block.tree_validate(tree)
     let focus0: Int = block.id_value(block.focus_order_at(tree, 0))
     let focus1: Int = block.id_value(block.focus_order_at(tree, 1))
     let a11y0: Int = block.id_value(block.tree_accessibility_order_at(tree, 0))
-    var _139 = root == 1
-    if _139:
-        _139 = panel == 2
-    if _139:
-        _139 = label == 3
-    if _139:
-        _139 = field == 4
-    if _139:
-        _139 = first == 5
-    if _139:
-        _139 = second == 6
-    if _139:
-        _139 = third == 7
-    if _139:
-        _139 = valid == block.tree_error_ok()
-    if _139:
-        _139 = focus0 == 4
-    if _139:
-        _139 = focus1 == 5
-    if _139:
-        _139 = a11y0 == 1
-    if _139:
-        _139 = block.paint_validate_visual_grammar(palette_paint()) == block.paint_error_ok()
-    if _139:
-        _139 = scene_checksum() > 0
-    if _139:
+    if root == 1 && panel == 2 && label == 3 && field == 4 && first == 5 && second == 6 && third == 7 && valid == block.tree_error_ok() && focus0 == 4 && focus1 == 5 && a11y0 == 1 && block.paint_validate_visual_grammar(palette_paint()) == block.paint_error_ok() && scene_checksum() > 0:
         return 0
     return 1
