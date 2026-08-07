@@ -83,3 +83,10 @@ When an active Codex `/goal` objective references `GOAL.md`, `GOAL.md` is canoni
 - Only call `update_goal { status: "complete" }` when every `GOAL.md` requirement is checked off with evidence. Budget exhaustion, local success, or plausible progress is not completion.
 - Optional `.goal-loop/` SQLite is only a machine-readable mirror. If it disagrees with `GOAL.md`, `GOAL.md` wins.
 - If the same fix fails twice, stop and write the blocker into `GOAL.md`; do not try a third variant without new evidence.
+
+## Knowledge graph routing
+
+- Use project-local CodeGraph for live Go callers, call paths, impact, and affected tests.
+- Use Graphify for documentation, contracts, Tetra sources, release evidence, and cross-domain links.
+- Treat `tetra inspect symbols --format=json` as the canonical Tetra symbol source.
+- Verify critical graph conclusions against the referenced source file.

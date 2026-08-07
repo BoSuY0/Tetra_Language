@@ -1,0 +1,106 @@
+{
+  "schema": "tetra.knowledge-graph-baseline.v1",
+  "baseline": {
+    "commit": "72d0c0f6646b8c0e08b45cac2852f735ffd28a09",
+    "graph_bytes": 66102149,
+    "nodes": 45684,
+    "edges": 113066,
+    "source_extensions": {
+      ".go": 28065,
+      ".md": 13709,
+      ".sh": 850,
+      ".json": 549,
+      ".mjs": 120,
+      ".yml": 67,
+      ".py": 63,
+      ".tetra": 0,
+      ".t4": 0
+    }
+  },
+  "queries": [
+    {
+      "id": "go-callers-parse-file",
+      "tool": "codegraph",
+      "category": "go_call_impact",
+      "argv": ["callers", "ParseFile", "--json"],
+      "expected_anchors": ["cli/cmd/tetra/tetra_eco.go"]
+    },
+    {
+      "id": "go-callees-lower",
+      "tool": "codegraph",
+      "category": "go_call_impact",
+      "argv": ["callees", "Lower", "--json"],
+      "expected_anchors": ["compiler/internal/lower/lower_core.go"]
+    },
+    {
+      "id": "go-impact-lower",
+      "tool": "codegraph",
+      "category": "go_call_impact",
+      "argv": ["impact", "Lower", "--depth", "2", "--json"],
+      "expected_anchors": ["compiler/compiler_facade.go", "compiler/internal/lower/lower_core.go"]
+    },
+    {
+      "id": "go-callers-build-file-with-stats",
+      "tool": "codegraph",
+      "category": "go_call_impact",
+      "argv": ["callers", "BuildFileWithStatsOpt", "--json"],
+      "expected_anchors": ["cli/cmd/tetra/tetra_core.go"]
+    },
+    {
+      "id": "go-tests-compiler-facade",
+      "tool": "codegraph",
+      "category": "affected_tests",
+      "argv": ["affected", "compiler/compiler_facade.go", "--json"],
+      "expected_anchors": ["compiler/tests/lowering/lowering_public_api_test.go"]
+    },
+    {
+      "id": "go-tests-frontend",
+      "tool": "codegraph",
+      "category": "affected_tests",
+      "argv": ["affected", "compiler/internal/frontend/frontend_core.go", "--json"],
+      "expected_anchors": ["compiler/tests/frontend/diagnostics_test.go"]
+    },
+    {
+      "id": "go-tests-cli-dispatch",
+      "tool": "codegraph",
+      "category": "affected_tests",
+      "argv": ["callers", "runCLI", "--json"],
+      "expected_anchors": ["cli/cmd/tetra/tetra_suite_test.go"]
+    },
+    {
+      "id": "contract-cli-to-dispatch",
+      "tool": "graphify",
+      "category": "cross_domain",
+      "argv": ["path", "docs_spec_policy_cli_contracts", "cli_cmd_tetra_tetra_core_runcli"],
+      "expected_anchors": ["policy/cli_contracts.md", "runCLI()", "implemented_by"]
+    },
+    {
+      "id": "spec-surface-to-parser",
+      "tool": "graphify",
+      "category": "cross_domain",
+      "argv": ["path", "docs_spec_core_current_supported_surface", "compiler_internal_frontend_frontend_core_parsefile"],
+      "expected_anchors": ["current_supported_surface.md", "ParseFile()", "implemented_by"]
+    },
+    {
+      "id": "release-audit-to-tests",
+      "tool": "graphify",
+      "category": "cross_domain",
+      "argv": ["path", "docs_release_v1_0_v1_0_integration_audit", "compiler_compiler_suite_test"],
+      "expected_anchors": ["v1_0_integration_audit.md", "compiler_suite_test.go", "validated_by"]
+    },
+    {
+      "id": "tetra-flow-to-frontend",
+      "tool": "graphify",
+      "category": "tetra_graph",
+      "argv": ["path", "tetra_file_examples_flow_flow_grammar_surface_smoke_tetra", "compiler_internal_frontend_frontend_core"],
+      "expected_anchors": ["flow_grammar_surface_smoke.tetra", "frontend_core.go", "implemented_by"]
+    },
+    {
+      "id": "tetra-actor-spawn-send",
+      "tool": "graphify",
+      "category": "tetra_graph",
+      "argv": ["path", "tetra_builtin_core_send", "tetra_file_examples_actors_actors_decl_spawn_tetra"],
+      "expected_anchors": ["core.send()", "sends", "examples/actors/actors_decl_spawn.tetra"]
+    }
+  ]
+}

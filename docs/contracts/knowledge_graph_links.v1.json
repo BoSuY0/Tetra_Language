@@ -1,0 +1,58 @@
+{
+  "schema": "tetra.knowledge-graph-links.v1",
+  "links": [
+    {
+      "source": {
+        "path": "docs/spec/core/current_supported_surface.md"
+      },
+      "target": {
+        "path": "compiler/internal/frontend/frontend_core.go",
+        "symbol": "ParseFile()"
+      },
+      "relation": "implemented_by",
+      "rationale": "The canonical frontend parser implements the supported Tetra syntax surface."
+    },
+    {
+      "source": {
+        "path": "docs/spec/policy/cli_contracts.md"
+      },
+      "target": {
+        "path": "cli/cmd/tetra/tetra_core.go",
+        "symbol": "runCLI()"
+      },
+      "relation": "implemented_by",
+      "rationale": "runCLI is the top-level dispatcher for the documented command contract."
+    },
+    {
+      "source": {
+        "path": "compiler/compiler_facade.go",
+        "symbol": "Lower()"
+      },
+      "target": {
+        "path": "compiler/compiler_suite_test.go"
+      },
+      "relation": "validated_by",
+      "rationale": "The compiler suite covers the public facade and lowering pipeline."
+    },
+    {
+      "source": {
+        "path": "docs/release/v1_0/v1_0_integration_audit.md"
+      },
+      "target": {
+        "path": "compiler/compiler_suite_test.go"
+      },
+      "relation": "validated_by",
+      "rationale": "Compiler integration tests provide executable evidence for the v1 integration audit."
+    },
+    {
+      "source": {
+        "path": "examples/flow/flow_grammar_surface_smoke.tetra"
+      },
+      "target": {
+        "path": "compiler/internal/frontend/frontend_core.go"
+      },
+      "relation": "implemented_by",
+      "rationale": "The Flow grammar smoke is parsed by the canonical frontend implementation."
+    }
+  ]
+}

@@ -72,6 +72,9 @@ Command records:
 - `doc`:
   - Behavior: generate API docs for files, directories, or capsule roots.
   - Structured output: Markdown; diagnostics JSON/TOON on failure.
+- `inspect`:
+  - Behavior: export compiler-derived tooling views; `inspect symbols` emits the canonical symbol graph.
+  - Structured output: deterministic `tetra.symbol-graph.v1` JSON.
 - `interface`:
   - Behavior: generate a `.t4i` interface file or verify it with `--check`.
   - Structured output: T4 interface text; diagnostics JSON/TOON on failure.
