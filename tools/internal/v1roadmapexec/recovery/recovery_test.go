@@ -8,6 +8,47 @@ import (
 	"testing"
 )
 
+func TestRecoveryCampaignExposesExactClosedFaultTransitions(t *testing.T) {
+	t.Parallel()
+	paths := ActiveOutputPaths()
+	root := t.TempDir()
+	outputs := seedOutputs(t, root, paths)
+	manager := Manager{Root: root, TransactionRoot: filepath.Join(t.TempDir(), "transaction"), SourceIdentity: stableSourceIdentity}
+	var got []Checkpoint
+	if err := manager.Publish(outputs, func(checkpoint Checkpoint) error {
+		got = append(got, checkpoint)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 51 {
+		t.Fatalf("fault transitions = %d, want 51", len(got))
+	}
+	precommit := 0
+	for _, checkpoint := range got {
+		if checkpoint.PrecommitDeath {
+			precommit++
+		}
+	}
+	if precommit != 33 {
+		t.Fatalf("precommit-death transitions = %d, want 33", precommit)
+	}
+	for index := 1; index <= 16; index++ {
+		if got[index-1].Phase != PhaseStage || got[index-1].Index != index {
+			t.Fatalf("stage transition %d = %+v", index, got[index-1])
+		}
+	}
+	if got[16].Phase != PhasePreparedJournal {
+		t.Fatalf("prepared-journal transition = %+v", got[16])
+	}
+	if got[48].Phase != PhasePointerBefore || got[49].Phase != PhasePointerAfter || !got[49].PointerPublished {
+		t.Fatalf("pointer transitions = %+v / %+v", got[48], got[49])
+	}
+	if got[50].Phase != PhasePostReplace || got[50].Index != 16 || !got[50].PointerPublished {
+		t.Fatalf("final transition = %+v", got[50])
+	}
+}
+
 func TestRecoveryAllOldForEveryPrePointerFaultAndAllNewAfterPointer(t *testing.T) {
 	t.Parallel()
 	paths := ActiveOutputPaths()
