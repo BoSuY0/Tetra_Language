@@ -344,6 +344,50 @@ func CanPlanExplicitIsland(req StoragePlanRequest) Result {
 	)
 }
 
+func CanPlanExplicitIsland(req StoragePlanRequest) Result {
+	if unsafeOrExternal(req.Ref) {
+		return reject(
+			"plan.unsafe_external",
+			"unsafe or external memory cannot authorize explicit island planning",
+		)
+	}
+	if req.Escape != "" && req.Escape != memoryfacts.EscapeNoEscape {
+		return reject(
+			"plan.escape_not_island",
+			"explicit island storage requires no-escape allocation evidence",
+		)
+	}
+	if req.Ref.Provenance != memoryfacts.ProvenanceSafeOwned &&
+		req.Ref.Provenance != memoryfacts.ProvenanceSafeKnown {
+		return conservative(
+			"plan.provenance_required",
+			"explicit island storage requires owned/safe provenance evidence",
+		)
+	}
+	if req.Ref.BaseID == "" || req.Ref.IslandID == "" || req.Ref.Epoch == 0 ||
+		req.Ref.OwnerID == "" {
+		return conservative(
+			"plan.missing_identity",
+			"explicit island storage requires base, island, epoch, and owner evidence",
+		)
+	}
+	if !proofMatches(
+		req.StorageProof,
+		req.Ref,
+		memoryfacts.ProofStorage,
+		OperationExplicitIslandStorage,
+	) {
+		return conservative(
+			"plan.storage_proof_required",
+			"explicit island storage requires a verified storage proof for this island epoch",
+		)
+	}
+	return accept(
+		"plan.explicit_island",
+		"owned no-escape allocation has exact island identity, epoch, owner, and storage proof",
+	)
+}
+
 func CanLowerAsExplicitIsland(req StorageRequest) Result {
 	if unsafeOrExternal(req.Ref) {
 		return reject(

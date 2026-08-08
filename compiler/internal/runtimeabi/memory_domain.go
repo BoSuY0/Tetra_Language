@@ -295,6 +295,12 @@ func ValidateMemoryDomain(domain MemoryDomain) error {
 			domain.DomainID,
 		)
 	}
+	if domain.BudgetBytes > 0 && domain.CurrentBytes > domain.BudgetBytes {
+		return fmt.Errorf("memory domain %s: budget exceeded", domain.DomainID)
+	}
+	if domain.CurrentBytes > domain.CommittedBytes || domain.CommittedBytes > domain.ReservedBytes {
+		return fmt.Errorf("memory domain %s: accounting invariant current <= committed <= reserved", domain.DomainID)
+	}
 	if domain.BytesCopied > 0 && domain.CopyCount == 0 {
 		return fmt.Errorf(
 			"memory domain %s: bytes_copied requires copy_count",

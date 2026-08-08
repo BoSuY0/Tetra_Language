@@ -1584,6 +1584,14 @@ func buildWASM32WEBWithStatsOpt(
 	if opt.ReleaseOptimize && opt.Emit == EmitExe {
 		releaseReachable = releaseReachableFunctionNames(loweringResult.Program)
 	}
+	memoryState, err := buildMemoryStateForTarget(checked, tgt.Triple)
+	if err != nil {
+		return nil, err
+	}
+	loweringResult, err := lowerMemoryStateForBuild(checked, memoryState, tgt.Triple, opt, nil)
+	if err != nil {
+		return nil, err
+	}
 	for _, module := range modules {
 		moduleFuncs, err := loweringResult.ModuleFuncs(module)
 		if err != nil {
