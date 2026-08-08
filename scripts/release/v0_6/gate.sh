@@ -5,6 +5,19 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../../.." && pwd)"
 cd "$repo_root"
 
+usage() {
+  cat << 'USAGE'
+Usage: bash scripts/release/v0_6/gate.sh
+
+Runs the v0.6.0 release verification gate from the repository root.
+USAGE
+}
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
+
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 

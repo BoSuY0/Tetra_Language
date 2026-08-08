@@ -104,7 +104,7 @@ if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
 
-go run -buildvcs=false ./cli/cmd/tetra new surface-app --template surface-dashboard "$scaffold_dir"
+go run -buildvcs=false ./cli/cmd/tetra new surface-app --template dashboard "$scaffold_dir"
 go run -buildvcs=false ./cli/cmd/tetra surface check "$scaffold_dir"
 
 mkdir -p \
@@ -114,7 +114,7 @@ mkdir -p \
   "$package_root/bin"
 cp "$scaffold_dir/Capsule.t4" "$package_root/app/SurfaceDesk/Capsule.t4"
 cp -R "$scaffold_dir/src" "$package_root/app/SurfaceDesk/src"
-cp "$scaffold_dir/surface.template.json" "$package_root/app/SurfaceDesk/surface.template.json"
+cp "$scaffold_dir/surface-template.json" "$package_root/app/SurfaceDesk/surface-template.json"
 cp "$scaffold_dir/README.md" "$package_root/app/SurfaceDesk/README.md"
 
 go run -buildvcs=false ./cli/cmd/tetra surface package "$scaffold_dir" -o \

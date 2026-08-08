@@ -80,76 +80,53 @@ struct Spacer:
 
 func role_label() -> Int:
     return component.accessibility_role_label()
-
 func role_status() -> Int:
     return 3
-
 func action_submit() -> Int:
     return 1
-
 func action_reset() -> Int:
     return 2
-
 func action_save() -> Int:
     return 3
-
 func action_cancel() -> Int:
     return 4
-
 func action_changed() -> Int:
     return 5
-
 func default_padding() -> Int:
     return 8
-
 func default_gap() -> Int:
     return 8
-
 func label_height() -> Int:
     return 24
-
 func textbox_height() -> Int:
     return 44
-
 func button_height() -> Int:
     return 44
 
 func add_panel(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_panel(), false, bounds)
-
 func add_column(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_column(), false, bounds)
-
 func add_text(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
-
 func add_label(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
-
 func add_status_text(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
-
 func add_textbox(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_textbox(), true, bounds)
-
 func add_checkbox(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_button(), true, bounds)
-
 func add_row(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_row(), false, bounds)
-
 func add_stack(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_panel(), false, bounds)
-
 func add_scroll(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_panel(), false, bounds)
-
 func add_spacer(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
-
 func add_button(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_button(), true, bounds)
-
 func add_accessible_textbox(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect, labelled_by: Int) -> Int:
     let role: Int = accessibility.role_textbox()
     return component.tree_add_child(tree, parent_id, component.kind_textbox(), true, bounds) + role - role + labelled_by - labelled_by
@@ -293,51 +270,39 @@ func row_child_bounds(row: borrow Row, child_index: Int) -> surface.Rect:
 func text_set_rect(text: inout Text, rect: surface.Rect) -> Int:
     text.rect = rect
     return rect.w
-
 func textbox_set_rect(box: inout TextBox, rect: surface.Rect) -> Int:
     box.rect = rect
     return rect.w
-
 func row_set_rect(row: inout Row, rect: surface.Rect) -> Int:
     row.rect = rect
     return rect.w
-
 func column_set_rect(column: inout Column, rect: surface.Rect) -> Int:
     column.rect = rect
     return rect.w
-
 func panel_set_rect(panel: inout Panel, rect: surface.Rect) -> Int:
     panel.rect = rect
     return rect.w
-
 func button_set_rect(button: inout Button, rect: surface.Rect) -> Int:
     button.rect = rect
     return rect.w
-
 func label_set_rect(label: inout Label, rect: surface.Rect) -> Int:
     label.rect = rect
     return rect.w
-
 func status_text_set_rect(status: inout StatusText, rect: surface.Rect) -> Int:
     status.rect = rect
     return rect.w
-
 func checkbox_set_rect(checkbox: inout Checkbox, rect: surface.Rect) -> Int:
     checkbox.rect = rect
     return rect.w
-
 func stack_set_rect(stack: inout Stack, rect: surface.Rect) -> Int:
     stack.rect = rect
     return rect.w
-
 func scroll_set_rect(scroll: inout Scroll, rect: surface.Rect) -> Int:
     scroll.rect = rect
     return rect.w
-
 func spacer_set_rect(spacer: inout Spacer, rect: surface.Rect) -> Int:
     spacer.rect = rect
     return rect.w
-
 func text_set_status(text: inout Text, status_code: Int) -> Int:
     text.status_code = status_code
     return status_code

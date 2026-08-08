@@ -11,7 +11,7 @@ optimization patch and does not claim the final zero-heap goal is achieved.
   `reports/benchmark-vnext-memory-baseline/tier1-after-actor-track/report.json`
 - Cross-check report: `reports/benchmark-vnext-memory-baseline/tier1-after-hash-track/report.json`
 - Previous memory audit: `docs/audits/memory/zero-heap-final/benchmark-vnext-memory-baseline.md`
-- Canonical plan: `docs/plan/2026-06-16-tetra-memory-zero-heap-optimization-plan.md`
+- Canonical plan: `docs/plans/2026-06/memory/2026-06-16-tetra-memory-zero-heap-optimization-plan.md`
 
 ## Validation
 

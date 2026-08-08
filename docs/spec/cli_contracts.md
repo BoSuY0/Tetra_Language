@@ -247,10 +247,10 @@ TOON mirror or input.
   fuzz, and passing runner reports must carry matching top-level `target`
   identity. Passing Linux native runner reports must include the release runner
   smoke results `runner arithmetic`, `runner alloc memory`, `runner filesystem`,
-  `runner stderr fd`, `runner time`, `runner network socket`, and
-  `runner network options`, and `runner task join`, so a runnable report proves more than a trivial
-  arithmetic executable. Blocked x86/x32 runner diagnostics must
-  include the target, host identity, probe command, and no-host-fallback reason.
+  `runner stderr fd`, `runner time`, `runner network socket`,
+  `runner network options`, and `runner task join`, so a runnable report proves
+  more than a trivial arithmetic executable. Blocked x86/x32 runner diagnostics
+  must include the target, host identity, probe command, and no-host-fallback reason.
   Runner evidence must agree with target metadata: a passing runner report is
   valid only when `run_supported` is true for that target, while a no-host
   diagnostic is valid only when the same `targets.json` records
@@ -275,7 +275,8 @@ TOON mirror or input.
   It is broker evidence only; production distributed actor promotion still
   requires the executable `tetra.actors.distributed-runtime.v1` report accepted
   by `tools/cmd/validate-distributed-actor-runtime`.
-- `test --report=json` and `test --report=toon` emit `total`, `passed`, `failed`, `duration_ms`,
+- `test --report=json` and `test --report=toon` emit `total`, `passed`, `failed`,
+  `duration_ms`,
   `files`, and `results`; single-target reports also include canonical
   `target` identity such as `linux-x64`, `linux-x86`, or `linux-x32`.
   Validate JSON or TOON with `tools/cmd/validate-test-report`.

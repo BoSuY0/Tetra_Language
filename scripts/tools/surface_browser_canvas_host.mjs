@@ -1,12 +1,6 @@
-export async function runSurfaceBrowserCanvas({ wasmURL, canvas, scenario = "counter" }) {
-  if (!(canvas instanceof HTMLCanvasElement)) {
-    throw new Error("surface_browser_canvas: canvas element is required");
-  }
-  canvas.tabIndex = 0;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) {
-    throw new Error("surface_browser_canvas: 2d canvas context unavailable");
-  }
+// Usage: import { runSurfaceBrowserCanvas } from "./surface_browser_canvas_host.mjs";
+//
+// Browser smoke harness module for running a Tetra wasm Surface canvas scenario.
 
   const trace = {
     schema: "tetra.surface.browser-canvas-trace.v1",

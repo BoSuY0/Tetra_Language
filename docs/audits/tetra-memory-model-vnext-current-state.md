@@ -1,7 +1,7 @@
 # Tetra Memory Model vNext Current-State Audit
 
 Status: current-state audit for
-`docs/plans/2026-06-13-tetra-memory-model-vnext.md` Task 1.
+`docs/plans/2026-06/actors-memory/root/2026-06-13-tetra-memory-model-vnext.md` Task 1.
 
 This audit records what the repository currently proves before the vNext memory
 work starts. It is deliberately conservative: implemented behavior, report-only

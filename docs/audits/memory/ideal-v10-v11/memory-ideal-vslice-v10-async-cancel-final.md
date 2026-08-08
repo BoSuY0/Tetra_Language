@@ -174,7 +174,7 @@ GOTELEMETRY=off GOCACHE="$CORR_CACHE" \
   go run ./tools/cmd/validate-memory-correlation --file "$CORR"
 GOTELEMETRY=off GOCACHE="$REG_CACHE" \
   bash -lc '
-    for f in docs/audits/memory-ideal-vslice-v*-correlation.md; do
+    for f in docs/audits/memory/ideal-v*/memory-ideal-vslice-v*-correlation.md; do
       go run ./tools/cmd/validate-memory-correlation --file "$f"
     done
   '

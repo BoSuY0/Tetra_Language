@@ -1,0 +1,195 @@
+# Usage: sourced by scripts/ci/test-all.sh; do not execute directly.
+
+check_report_dir_fresh() {
+  local find_report_dir="$report_dir"
+  if [[ "$find_report_dir" == -* ]]; then
+    find_report_dir="./$find_report_dir"
+  fi
+
+  if [[ -L "$find_report_dir" ]]; then
+    if [[ -d "$find_report_dir" ]]; then
+      local symlink_entry
+      symlink_entry="$(find -H -- "$find_report_dir" -mindepth 1 -print -quit)"
+      if [[ -n "$symlink_entry" ]]; then
+        echo "refusing to reuse non-empty report directory: $report_dir" >&2
+        echo "choose a fresh --report-dir so stale reports cannot be reused" >&2
+        exit 2
+      fi
+    fi
+    echo "refusing to use symlink report directory: $report_dir" >&2
+    echo "choose a real fresh --report-dir so reports cannot escape the selected directory" >&2
+    exit 2
+  fi
+
+  if [[ (-e "$find_report_dir" || -L "$find_report_dir") && ! -d "$find_report_dir" ]]; then
+    echo "refusing to use non-directory report path: $report_dir" >&2
+    echo "choose a fresh --report-dir directory" >&2
+    exit 2
+  fi
+  if [[ ! -d "$find_report_dir" ]]; then
+    return 0
+  fi
+  local first_entry
+  first_entry="$(find -H -- "$find_report_dir" -mindepth 1 -print -quit)"
+  if [[ -n "$first_entry" ]]; then
+    echo "refusing to reuse non-empty report directory: $report_dir" >&2
+    echo "choose a fresh --report-dir so stale reports cannot be reused" >&2
+    exit 2
+  fi
+}
+json_escape() {
+  local s="${1-}"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  printf '%s' "$s"
+}
+
+wants_toon_summary() {
+  [[ "$report_format" == "toon" || "$report_format" == "both" ]]
+}
+
+write_summary() {
+  local status="$1"
+  local ended_at
+  ended_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+  {
+    echo "# Tetra $release_version Test Report"
+    echo
+    echo "- mode: \`$mode\`"
+    echo "- status: \`$status\`"
+    echo "- started_at: \`$started_at\`"
+    echo "- ended_at: \`$ended_at\`"
+    echo "- step_count: \`$step_count\`"
+    echo "- failed_count: \`$failed_count\`"
+    echo "- release_version: \`$release_version\`"
+    echo "- release_artifact: \`$release_artifact\`"
+    echo
+    echo "## Steps"
+    echo
+    cat -- "$tmp_dir/steps.md"
+  } > "$summary_md"
+
+  {
+    echo "{"
+    printf '  "mode": "%s",\n' "$(json_escape "$mode")"
+    printf '  "status": "%s",\n' "$(json_escape "$status")"
+    printf '  "started_at": "%s",\n' "$(json_escape "$started_at")"
+    printf '  "ended_at": "%s",\n' "$(json_escape "$ended_at")"
+    printf '  "step_count": %s,\n' "$step_count"
+    printf '  "failed_count": %s,\n' "$failed_count"
+    printf '  "release_version": "%s",\n' "$(json_escape "$release_version")"
+    printf '  "release_artifact": "%s",\n' "$(json_escape "$release_artifact")"
+    echo '  "steps": ['
+    awk '
+      NR > 1 { printf ",\n" }
+      { printf "    %s", $0 }
+      END { if (NR > 0) printf "\n" }
+    ' "$tmp_dir/steps.jsonl"
+    echo '  ]'
+    echo "}"
+  } > "$summary_json"
+
+  if wants_toon_summary; then
+    go run ./tools/cmd/json-to-toon --in "$summary_json" --out "$summary_toon"
+  fi
+}
+
+validate_summary() {
+  local failures=0
+  go run ./tools/cmd/validate-test-all-summary \
+    --summary "$summary_json" \
+    --report-dir "$report_dir" \
+    --format=json || failures=1
+  if wants_toon_summary; then
+    go run ./tools/cmd/validate-test-all-summary \
+      --summary "$summary_toon" \
+      --report-dir "$report_dir" \
+      --format=toon || failures=1
+  fi
+  return "$failures"
+}
+
+validate_summary_best_effort() {
+  if ! validate_summary; then
+    printf 'warning: summary validation failed; preserving original test failure\n' >&2
+  fi
+}
+
+record_step() {
+  local name="$1"
+  local status="$2"
+  local seconds="$3"
+  local exit_code="$4"
+  local log_rel="$5"
+  local command="$6"
+
+  printf -- \
+    '- `%s`: `%s` in %ss, exit `%s`, command `%s` ([%s](%s))\n' \
+    "$name" "$status" "$seconds" "$exit_code" "$command" \
+    "$log_rel" "$log_rel" >> "$tmp_dir/steps.md"
+  printf \
+    '{"name":"%s","status":"%s","duration_seconds":%s,"exit_code":%s,"command":"%s","log":"%s"}\n' \
+    "$(json_escape "$name")" \
+    "$(json_escape "$status")" \
+    "$seconds" \
+    "$exit_code" \
+    "$(json_escape "$command")" \
+    "$(json_escape "$log_rel")" >> "$tmp_dir/steps.jsonl"
+}
+
+slugify() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//'
+}
+
+run_step() {
+  local name="$1"
+  shift
+  step_count=$((step_count + 1))
+
+  local step_id
+  local slug
+  local log_rel
+  local log_path
+  local command
+  step_id="$(printf '%02d' "$step_count")"
+  slug="$(slugify "$name")"
+  log_rel="logs/${step_id}-${slug}.log"
+  log_path="$report_dir/$log_rel"
+  command="$*"
+
+  if [[ "$json_only" != true ]]; then
+    printf '== [%s] %s ==\n' "$step_id" "$name"
+  fi
+  local start_s
+  local end_s
+  start_s="$(date +%s)"
+
+  if "$@" > "$log_path" 2>&1; then
+    end_s="$(date +%s)"
+    record_step "$name" "pass" "$((end_s - start_s))" 0 "$log_rel" "$command"
+    if [[ "$json_only" != true ]]; then
+      printf '   pass (%ss)\n' "$((end_s - start_s))"
+    fi
+  else
+    local exit_code="$?"
+    end_s="$(date +%s)"
+    record_step "$name" "fail" "$((end_s - start_s))" "$exit_code" "$log_rel" "$command"
+    failed_count=$((failed_count + 1))
+    if [[ "$json_only" != true ]]; then
+      printf '   fail (%ss). Last log lines:\n' "$((end_s - start_s))" >&2
+      tail -n 80 "$log_path" >&2 || true
+    fi
+    if [[ "$keep_going" != true ]]; then
+      write_summary "fail"
+      validate_summary_best_effort
+      if [[ "$json_only" == true ]]; then
+        cat -- "$summary_json"
+      else
+        printf '\nFull report: %s\n' "$summary_md" >&2
+      fi
+      exit 1
+    fi
+  fi
+}

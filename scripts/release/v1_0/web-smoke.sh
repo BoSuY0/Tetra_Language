@@ -23,6 +23,8 @@ fi
 mkdir -p "$GOCACHE"
 export GOCACHE
 
+source "$(dirname "${BASH_SOURCE[0]}")/web-smoke/helpers.sh"
+
 usage() {
   cat <<'USAGE'
 Usage: bash scripts/release/v1_0/web-smoke.sh [--report PATH]

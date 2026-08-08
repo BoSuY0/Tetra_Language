@@ -52,44 +52,9 @@ if [[ -z "$report_dir" ]]; then
   report_dir="reports/release-v1.0.0-gate-$(date -u +%Y%m%d-%H%M%S)"
 fi
 
-normalize_relative_dash_leading_path() {
-  local path="$1"
-  if [[ "$path" == -* ]]; then
-    printf './%s' "$path"
-  else
-    printf '%s' "$path"
-  fi
-}
+source "$script_dir/gate/helpers.sh"
 
 report_dir="$(normalize_relative_dash_leading_path "$report_dir")"
-
-check_report_dir_fresh() {
-  if [[ -L "$report_dir" && -d "$report_dir" ]]; then
-    echo "release/v1_0/gate: refusing to use symlink report path: $report_dir" >&2
-    echo "release/v1_0/gate: choose a fresh --report-dir directory" >&2
-    exit 2
-  fi
-  if [[ (-e "$report_dir" || -L "$report_dir") && ! -d "$report_dir" ]]; then
-    echo "release/v1_0/gate: refusing to use non-directory report path: $report_dir" >&2
-    echo "release/v1_0/gate: choose a fresh --report-dir directory" >&2
-    exit 2
-  fi
-  if [[ ! -d "$report_dir" ]]; then
-    return 0
-  fi
-  local first_entry
-  local find_report_dir="$report_dir"
-  if [[ "$find_report_dir" == -* ]]; then
-    find_report_dir="./$find_report_dir"
-  fi
-  first_entry="$(find -H "$find_report_dir" -mindepth 1 -print -quit)"
-  if [[ -n "$first_entry" ]]; then
-    echo "release/v1_0/gate: refusing to reuse non-empty report directory: $report_dir" >&2
-    echo "release/v1_0/gate: choose a fresh --report-dir so stale reports cannot be reused" >&2
-    exit 2
-  fi
-}
-
 check_report_dir_fresh
 
 logs_dir="$report_dir/logs"
@@ -98,7 +63,7 @@ summary_json="$report_dir/summary.json"
 artifacts_dir="$report_dir/artifacts"
 tmp_dir="$(mktemp -d)"
 generated_state_before="$tmp_dir/generated-artifacts.before"
-trap 'rm -rf "$tmp_dir"' EXIT
+trap cleanup_gate_tmp EXIT
 
 mkdir -p -- "$logs_dir" "$artifacts_dir"
 : >"$tmp_dir/steps.md"

@@ -88,6 +88,8 @@ done
 
 cd "$repo_root"
 source "$script_dir/report-dir-guard.sh"
+# shellcheck source=scripts/release/surface/surface-package-smoke/helpers.sh
+source "$script_dir/surface-package-smoke/helpers.sh"
 if [[ -z "${GOCACHE:-}" ]]; then
   export GOCACHE="$repo_root/.cache/go-build-surface-package"
 fi
@@ -312,10 +314,12 @@ web_root="$work_dir/wasm32-web/$web_package_name"
 web_manifest="$work_dir/wasm32-web/package-manifest.json"
 web_entry="$work_dir/wasm32-web/index.html"
 web_canvas_host="$web_root/surface-browser-canvas-host.mjs"
-mkdir -p "$web_root" "$web_root/assets"
+web_canvas_host_helpers="$web_root/surface_browser_canvas_host"
+mkdir -p "$web_root" "$web_root/assets" "$web_canvas_host_helpers"
 cp "$wasm_binary" "$web_root/$app_binary_name.wasm"
 cp "$wasm_loader" "$web_root/$app_binary_name.mjs"
 cp scripts/tools/surface_browser_canvas_host.mjs "$web_canvas_host"
+cp scripts/tools/surface_browser_canvas_host/*.mjs "$web_canvas_host_helpers/"
 cp "$icon_asset" "$theme_asset" "$asset_manifest" "$web_root/assets/"
 cat >"$web_entry" <<HTML
 <!doctype html>

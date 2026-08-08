@@ -24,7 +24,15 @@ func localized_scene(locale: i18n.Locale, resource: i18n.LocaleResource) -> Int
 uses alloc, mem:
     let title_id: i18n.StringID = i18n.string_id(1, 10)
     let status_id: i18n.StringID = i18n.string_id(1, 11)
-    let policy: i18n.LocalizationPolicy = i18n.localization_policy(3, true, true, false, false, locale.direction, false)
+    let policy: i18n.LocalizationPolicy = i18n.localization_policy(
+        3,
+        true,
+        true,
+        false,
+        false,
+        locale.direction,
+        false
+    )
     let formats: i18n.FormatPolicy = i18n.format_policy(true, true, true, false)
     let title_len: Int = i18n.localized_text_len(resource, title_id, 12)
     let status_len: Int = i18n.localized_text_len(resource, status_id, 12)
@@ -47,9 +55,27 @@ uses alloc, mem:
 
 func main() -> Int
 uses alloc, mem:
-    let english: i18n.LocaleResource = i18n.locale_resource(i18n.locale_en_us(), 5, 4101, true, true)
-    let spanish: i18n.LocaleResource = i18n.locale_resource(i18n.locale_es_es(), 5, 4102, true, true)
-    let arabic: i18n.LocaleResource = i18n.locale_resource(i18n.locale_ar_eg(), 5, 4103, true, true)
+    let english: i18n.LocaleResource = i18n.locale_resource(
+        i18n.locale_en_us(),
+        5,
+        4101,
+        true,
+        true
+    )
+    let spanish: i18n.LocaleResource = i18n.locale_resource(
+        i18n.locale_es_es(),
+        5,
+        4102,
+        true,
+        true
+    )
+    let arabic: i18n.LocaleResource = i18n.locale_resource(
+        i18n.locale_ar_eg(),
+        5,
+        4103,
+        true,
+        true
+    )
     let en_score: Int = localized_scene(i18n.locale_en_us(), english)
     let es_score: Int = localized_scene(i18n.locale_es_es(), spanish)
     let ar_score: Int = localized_scene(i18n.locale_ar_eg(), arabic)

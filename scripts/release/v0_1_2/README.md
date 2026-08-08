@@ -4,3 +4,6 @@
 
 Keep v0.1.2-specific release behavior in this directory. Do not add
 root-level compatibility wrappers under `scripts/`.
+
+`helpers.sh` contains sourced report step and summary helpers. Keep `gate.sh`
+as the canonical executable orchestration path.

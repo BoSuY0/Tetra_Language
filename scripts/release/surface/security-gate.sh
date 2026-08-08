@@ -99,6 +99,8 @@ command_line="bash scripts/release/surface/security-gate.sh"
 if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
+runtime_nonclaim="No user JavaScript, remote code execution, Electron, React, DOM UI, "
+runtime_nonclaim+="or browser plugin sandbox."
 
 cat >"$permissions_path" <<'JSON'
 {

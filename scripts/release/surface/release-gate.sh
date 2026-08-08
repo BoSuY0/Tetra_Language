@@ -156,93 +156,11 @@ fi
 macos_target_host_status_path="$report_dir/surface-macos-x64-target-host-status.json"
 windows_target_host_status_path="$report_dir/surface-windows-x64-target-host-status.json"
 
-cat >"$macos_target_host_status_path" <<JSON
-{
-  "schema": "tetra.surface.target-host-status.v1",
-  "target": "macos-x64",
-  "status": "unsupported",
-  "tier": "UNSUPPORTED",
-  "release_scope": "surface-v1-linux-web",
-  "source": "scripts/release/surface/release-gate.sh",
-  "host_os": $(json_string "$host_os"),
-  "host_arch": $(json_string "$host_arch"),
-  "reason": "macOS target-host Surface v1 evidence is missing; build-only evidence is excluded",
-  "production_claim": false,
-  "experimental": false,
-  "target_host_evidence": false,
-  "build_only_evidence": false,
-  "build_only_promotion": false,
-  "linux_substitute": false,
-  "ci_artifact_required": true,
-  "required_evidence": {
-    "real_window": false,
-    "native_input": false,
-    "clipboard": false,
-    "dpi_scaling": false,
-    "accessibility_snapshot": false,
-    "app_shell": false
-  },
-  "unsupported_claims": [
-    "macos-real-window-surface",
-    "macos-production-surface-nonclaim",
-    "macos-target-host-runtime",
-    "build-only-macos-surface-runtime",
-    "linux-substitute-macos-surface-runtime"
-  ],
-  "negative_guards": {
-    "no_linux_substitute": true,
-    "no_build_only_promotion": true,
-    "no_production_claim": true,
-    "no_docs_only_evidence": true,
-    "no_copied_report": true,
-    "ci_artifact_required": true
-  }
-}
-JSON
-
-cat >"$windows_target_host_status_path" <<JSON
-{
-  "schema": "tetra.surface.target-host-status.v1",
-  "target": "windows-x64",
-  "status": "unsupported",
-  "tier": "UNSUPPORTED",
-  "release_scope": "surface-v1-linux-web",
-  "source": "scripts/release/surface/release-gate.sh",
-  "host_os": $(json_string "$host_os"),
-  "host_arch": $(json_string "$host_arch"),
-  "reason": "Windows target-host Surface v1 evidence is missing; build-only evidence is excluded",
-  "production_claim": false,
-  "experimental": false,
-  "target_host_evidence": false,
-  "build_only_evidence": false,
-  "build_only_promotion": false,
-  "linux_substitute": false,
-  "ci_artifact_required": true,
-  "required_evidence": {
-    "real_window": false,
-    "native_input": false,
-    "clipboard": false,
-    "dpi_scaling": false,
-    "accessibility_snapshot": false,
-    "app_shell": false
-  },
-  "unsupported_claims": [
-    "windows-real-window-surface",
-    "windows-production-surface-nonclaim",
-    "windows-target-host-runtime",
-    "build-only-windows-surface-runtime",
-    "linux-substitute-windows-surface-runtime"
-  ],
-  "negative_guards": {
-    "no_linux_substitute": true,
-    "no_build_only_promotion": true,
-    "no_production_claim": true,
-    "no_docs_only_evidence": true,
-    "no_copied_report": true,
-    "ci_artifact_required": true
-  }
-}
-JSON
+write_surface_target_host_status_reports \
+	"$macos_target_host_status_path" \
+	"$windows_target_host_status_path" \
+	"$host_os" \
+	"$host_arch"
 
 cat >"$summary_path" <<JSON
 {

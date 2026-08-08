@@ -15,7 +15,7 @@ goal is achieved.
 - Previous memory audit:
   `docs/audits/benchmark-vnext-memory-baseline.md`
 - Canonical plan:
-  `docs/plan/2026-06-16-tetra-memory-zero-heap-optimization-plan.md`
+  `docs/plans/2026-06/memory/2026-06-16-tetra-memory-zero-heap-optimization-plan.md`
 
 ## Validation
 

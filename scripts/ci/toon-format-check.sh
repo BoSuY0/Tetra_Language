@@ -5,6 +5,19 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
 cd "$repo_root"
 
+usage() {
+  cat << 'USAGE'
+Usage: bash scripts/ci/toon-format-check.sh
+
+Verifies JSON and TOON output parity for maintained Tetra CLI reports.
+USAGE
+}
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
+
 export GOTELEMETRY="${GOTELEMETRY:-off}"
 default_go_cache="${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-toon-format-check"
 export GOCACHE="${GOCACHE:-$default_go_cache}"
