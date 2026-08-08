@@ -246,6 +246,36 @@ func knownStatus(status Status) bool {
 	}
 }
 
+// BoundsSubject returns the canonical proof subject shared by the PLIR and
+// validation adapters. Keep the individual values in the identifier so a
+// proof cannot be reused for a different function, base, index, or operation.
+func BoundsSubject(
+	function string,
+	base string,
+	index string,
+	operation string,
+	rangeText string,
+) Subject {
+	parts := []string{
+		nonEmptyPart(function, "unknown_function"),
+		nonEmptyPart(base, "unknown_base"),
+		nonEmptyPart(index, "unknown_index"),
+		nonEmptyPart(operation, "unknown_operation"),
+	}
+	if strings.TrimSpace(rangeText) != "" {
+		parts = append(parts, strings.TrimSpace(rangeText))
+	}
+	return Subject{Kind: "plir.bounds", ID: strings.Join(parts, ":")}
+}
+
+func nonEmptyPart(value string, fallback string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return fallback
+	}
+	return value
+}
+
 func termContainsUnsafeUnknown(term Term) bool {
 	for _, value := range append(append([]string(nil), term.Assumptions...), term.DerivationRule) {
 		if strings.Contains(strings.ToLower(value), "unsafe_unknown") {
