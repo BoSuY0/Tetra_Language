@@ -2208,37 +2208,27 @@ func (s *regionState) checkNoConsumedProperDescendants(
 				formatOwnershipJoinState(conflict.rightConsumed, conflict.rightPos),
 			)
 		}
-		if !found || consumedDescendantDiagnosticBefore(candidate, selected) {
-			selected = candidate
-			found = true
+		if conflict, maybe := s.maybeConsumedVars[reportName]; maybe {
+			return ownershipDiagnosticf(
+				pos,
+				("cannot use consumed value '%s': value '%s' may have been " +
+					"consumed after ownership join (%s: %s, %s: %s)"),
+				reportName,
+				reportName,
+				conflict.leftLabel,
+				formatOwnershipJoinState(conflict.leftConsumed, conflict.leftPos),
+				conflict.rightLabel,
+				formatOwnershipJoinState(conflict.rightConsumed, conflict.rightPos),
+			)
 		}
+		return ownershipDiagnosticf(
+			pos,
+			"cannot use consumed value '%s' (consumed at %s)",
+			reportName,
+			frontend.FormatPos(consumedAt),
+		)
 	}
-	return selected, found
-}
-
-func consumedDescendantDiagnosticBefore(
-	left consumedDescendantDiagnostic,
-	right consumedDescendantDiagnostic,
-) bool {
-	if left.reportName != right.reportName {
-		return left.reportName < right.reportName
-	}
-	if left.canonicalName != right.canonicalName {
-		return left.canonicalName < right.canonicalName
-	}
-	return left.consumedName < right.consumedName
-}
-
-func nearestOwnershipDescendant(ancestor string, path string) string {
-	if ancestor == "" || path == "" || ancestor == path {
-		return path
-	}
-	for candidate := path; candidate != ""; candidate = ownershipPathParent(candidate) {
-		if ownershipPathParent(candidate) == ancestor {
-			return candidate
-		}
-	}
-	return path
+	return nil
 }
 
 func (s *regionState) sortedConsumedDescendantPaths(

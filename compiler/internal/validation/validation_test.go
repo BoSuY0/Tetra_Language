@@ -623,27 +623,6 @@ func TestValidateAllocationLoweringAcceptsEliminatedEmptyAllocationWithoutIRBack
 	}
 }
 
-func TestValidateAllocationLoweringAcceptsEliminatedEmptyAllocationWithoutIRBacking(t *testing.T) {
-	plan := &allocplan.Plan{Functions: []allocplan.FunctionPlan{{
-		Name: "main.view",
-		Allocations: []allocplan.Allocation{{
-			ID: "empty_inspector", SiteID: "allocsite:main.view:empty_inspector:line_1_1",
-			ValueID: "alloc_intent:empty_inspector", Builtin: "core.make_u8",
-			ElementType: "u8", ElementSize: 1, LengthExpr: "0",
-			LengthStatus: allocplan.LengthStatusValidEmpty,
-			Escape:       allocplan.EscapeNoEscape, Storage: allocplan.StorageStack,
-			PlannedStorage:        allocplan.StorageStack,
-			ActualLoweringStorage: allocplan.StorageEliminated,
-			ValidationStatus:      "validated_no_escape", LoweringStatus: "eliminated_lowering",
-			Reason: "constant empty allocation has no runtime backing",
-		}},
-	}}}
-	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{Name: "main.view", Instrs: []ir.IRInstr{{Kind: ir.IRReturn}}}}}
-	if err := ValidateAllocationLowering(plan, prog); err != nil {
-		t.Fatalf("ValidateAllocationLowering rejected IR-free eliminated allocation: %v", err)
-	}
-}
-
 func TestValidateAllocationLoweringRejectsReturnedStackAllocation(t *testing.T) {
 	plan := stackU8ValidationPlan("bad")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{

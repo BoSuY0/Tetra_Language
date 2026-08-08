@@ -232,29 +232,6 @@ func TestLinkX64ObjectsKeepsEveryObjectDataBaseSixteenByteAligned(t *testing.T) 
 	}
 }
 
-func TestLinkX64ObjectsKeepsEveryObjectDataBaseSixteenByteAligned(t *testing.T) {
-	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
-	first := &tobj.Object{
-		Target: "linux-x64", Module: "a", Code: []byte{0xC3}, Data: make([]byte, 8),
-		Symbols: []tobj.Symbol{{Name: "main", Offset: 0}},
-	}
-	second := &tobj.Object{
-		Target: "linux-x64", Module: "b", Code: []byte{0x48, 0x8D, 0x05, 0, 0, 0, 0, 0xC3}, Data: make([]byte, 16),
-		Symbols: []tobj.Symbol{{Name: "aligned_data_user", Offset: 0}},
-		Relocs:  []tobj.Reloc{{Kind: tobj.RelocDataDisp32, At: 3, Addend: 0}},
-	}
-	res, err := LinkX64Objects([]*tobj.Object{second, first}, "main", stub, 1, 0)
-	if err != nil {
-		t.Fatalf("LinkX64Objects: %v", err)
-	}
-	if len(res.DataRelocs) != 1 || res.DataRelocs[0].TargetOff != 16 {
-		t.Fatalf("second object data relocation = %#v, want 16-byte base", res.DataRelocs)
-	}
-	if len(res.Data) != 32 {
-		t.Fatalf("linked data size = %d, want 8 bytes + 8-byte alignment pad + 16 bytes", len(res.Data))
-	}
-}
-
 func TestLinkX64ObjectsCollectsAbsoluteDataRelocs(t *testing.T) {
 	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
 	stubCallAt := 1
