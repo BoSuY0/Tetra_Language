@@ -1,6 +1,7 @@
 package surfacerenderer
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -60,54 +61,82 @@ func requireRendererIssue(t *testing.T, err error, want string) {
 }
 
 func validSurfaceRendererReport() string {
-	return `{
-  "schema": "tetra.surface.renderer-backend.v1",
-  "status": "pass",
-  "decision": "software-only-prod-go-gpu-experimental",
-  "scope": "surface-prod-scoped-linux-web",
-  "producer": "tools/cmd/validate-surface-renderer-report",
-  "git_head": "0123456789abcdef0123456789abcdef01234567",
-  "software_baseline": {
-    "backend": "software-rgba",
-    "production_path": true,
-    "evidence_schema": "tetra.surface.software-renderer.v1",
-    "release_gate": "scripts/release/surface/release-gate.sh",
-    "report": "reports/surface-release-v1-p06-rerun/block-system/headless/surface-headless-block-system.json"
-  },
-  "gpu_compositor": {
-    "status": "experimental",
-    "production_claim": false,
-    "required_capabilities": [
-      "layer_compositing",
-      "transforms",
-      "clipping",
-      "texture_atlas",
-      "vsync_frame_timing"
-    ],
-    "target_host_backend_reports": [],
-    "fallback": "software-rgba",
-    "same_scene_equivalence": false
-  },
-  "target_host_requirements": [
-    "linux target-host GPU smoke",
-    "web compositor/canvas evidence",
-    "Windows/macOS target-host GPU evidence if claimed"
-  ],
-  "nonclaims": [
-    "GPU renderer production",
-    "GPU compositor production",
-    "Windows/macOS GPU backend parity"
-  ],
-  "negative_guards": {
-    "gpu_production_without_backend_reports_rejected": true,
-    "docs_gpu_production_rejected": true,
-    "software_only_prod_stable_allowed": true
-  },
-  "cases": [
-    {"name":"software-only scoped production go decision","kind":"positive","ran":true,"pass":true},
-    {"name":"gpu production without target-host backend reports rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"docs gpu renderer production overclaim rejected","kind":"negative","ran":true,"pass":true}
-  ]
+	raw, err := json.MarshalIndent(validSurfaceRendererReportValue(), "", "  ")
+	if err != nil {
+		panic(err)
+	}
+	return string(raw) + "\n"
 }
-`
+
+func validSurfaceRendererReportValue() Report {
+	return Report{
+		Schema:                 SchemaV1,
+		Status:                 "pass",
+		Decision:               rendererDecision,
+		Scope:                  ScopeSurfaceProdScopedLinuxWeb,
+		Producer:               rendererProducer,
+		GitHead:                "0123456789abcdef0123456789abcdef01234567",
+		SoftwareBaseline:       validRendererSoftwareBaseline(),
+		GPUCompositor:          validRendererGPUCompositor(),
+		TargetHostRequirements: validRendererTargetHostRequirements(),
+		NonClaims:              validRendererNonClaims(),
+		NegativeGuards: NegativeGuardsReport{
+			GPUProdNoBackendReportsRejected: true,
+			DocsGPUProductionRejected:       true,
+			SoftwareOnlyProdStableAllowed:   true,
+		},
+		Cases: validRendererCases(),
+	}
+}
+
+func validRendererSoftwareBaseline() SoftwareBaselineReport {
+	return SoftwareBaselineReport{
+		Backend:        "software-rgba",
+		ProductionPath: true,
+		EvidenceSchema: softwareRendererSchema,
+		ReleaseGate:    "scripts/release/surface/release-gate.sh",
+		Report: "reports/surface-release-v1-p06-rerun/block-system/headless/" +
+			"surface-headless-block-system.json",
+	}
+}
+
+func validRendererGPUCompositor() GPUCompositorReport {
+	return GPUCompositorReport{
+		Status:          "experimental",
+		ProductionClaim: false,
+		RequiredCapabilities: []string{
+			"layer_compositing",
+			"transforms",
+			"clipping",
+			"texture_atlas",
+			"vsync_frame_timing",
+		},
+		TargetHostBackendReports: []TargetHostBackendReport{},
+		Fallback:                 "software-rgba",
+		SameSceneEquivalence:     false,
+	}
+}
+
+func validRendererTargetHostRequirements() []string {
+	return []string{
+		"linux target-host GPU smoke",
+		"web compositor/canvas evidence",
+		"Windows/macOS target-host GPU evidence if claimed",
+	}
+}
+
+func validRendererNonClaims() []string {
+	return []string{
+		"GPU renderer production",
+		"GPU compositor production",
+		"Windows/macOS GPU backend parity",
+	}
+}
+
+func validRendererCases() []CaseReport {
+	return []CaseReport{
+		{Name: caseSoftwareOnlyProdGo, Kind: "positive", Ran: true, Pass: true},
+		{Name: caseGPUProdWithoutBackend, Kind: "negative", Ran: true, Pass: true},
+		{Name: caseDocsGPUProductionOverclaim, Kind: "negative", Ran: true, Pass: true},
+	}
 }

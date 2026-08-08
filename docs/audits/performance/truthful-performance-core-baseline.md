@@ -162,7 +162,13 @@ go run ./tools/cmd/validate-manifest \
 
 ### Dump Creation
 
-- Command: `go run ./create_dumps.go`.
+- Command:
+
+```bash
+bash scripts/dev/dump-project.sh --all --no-summary --clean-output-dir \
+  --split-max-bytes 5242880 --out dumps/project_dump.md
+```
+
 - Required result: creates current dump artifacts.
 
 ### Dump Visibility

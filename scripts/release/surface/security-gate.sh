@@ -51,7 +51,12 @@ fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 report_dir_arg="${report_dir%/}"
-report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_security_gate:")"
+report_dir="$(
+  surface_release_require_fresh_report_dir \
+    "$report_dir_arg" \
+    "$repo_root" \
+    "surface_security_gate:"
+)"
 permissions_path="$report_dir/surface-permissions.json"
 report_path="$report_dir/surface-security-report.json"
 
@@ -82,7 +87,9 @@ json_string() {
 
 git_head="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 git_dirty=false
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+if ! git diff --quiet 2>/dev/null ||
+  ! git diff --cached --quiet 2>/dev/null ||
+  [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
   git_dirty=true
 fi
 version="$(go list -m 2>/dev/null | sed -n '1p' || true)"
@@ -97,6 +104,8 @@ command_line="bash scripts/release/surface/security-gate.sh"
 if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
+runtime_nonclaim="No user JavaScript, remote code execution, Electron, React, DOM UI, "
+runtime_nonclaim+="or browser plugin sandbox."
 
 cat > "$permissions_path" <<'JSON'
 {
@@ -134,19 +143,83 @@ cat > "$report_path" <<JSON
       "size": $perm_size
     },
     "declared": [
-      {"name":"filesystem","mode":"app-bundle-readonly","granted":true,"scope":"app-bundle","evidence":"read-only package root"},
-      {"name":"network","mode":"denied","granted":false,"scope":"none","evidence":"no network host calls"},
-      {"name":"clipboard","mode":"host-gated","granted":true,"scope":"user-gesture","evidence":"host diagnostic required"},
-      {"name":"window","mode":"host-gated","granted":true,"scope":"surface-window","evidence":"target-host trace"},
-      {"name":"open-url","mode":"denied","granted":false,"scope":"none","evidence":"no default external URL launch"},
-      {"name":"notifications","mode":"denied","granted":false,"scope":"none","evidence":"no notification permission"}
+      {
+        "name":"filesystem",
+        "mode":"app-bundle-readonly",
+        "granted":true,
+        "scope":"app-bundle",
+        "evidence":"read-only package root"
+      },
+      {
+        "name":"network",
+        "mode":"denied",
+        "granted":false,
+        "scope":"none",
+        "evidence":"no network host calls"
+      },
+      {
+        "name":"clipboard",
+        "mode":"host-gated",
+        "granted":true,
+        "scope":"user-gesture",
+        "evidence":"host diagnostic required"
+      },
+      {
+        "name":"window",
+        "mode":"host-gated",
+        "granted":true,
+        "scope":"surface-window",
+        "evidence":"target-host trace"
+      },
+      {
+        "name":"open-url",
+        "mode":"denied",
+        "granted":false,
+        "scope":"none",
+        "evidence":"no default external URL launch"
+      },
+      {
+        "name":"notifications",
+        "mode":"denied",
+        "granted":false,
+        "scope":"none",
+        "evidence":"no notification permission"
+      }
     ]
   },
   "host_calls": [
-    {"id":"host.fs.bundle.read","kind":"filesystem","permission":"filesystem","operation":"read-app-bundle","allowed":true,"evidence":"app-bundle-readonly"},
-    {"id":"host.clipboard.write","kind":"clipboard","permission":"clipboard","operation":"write-text","allowed":true,"evidence":"host-gated user gesture"},
-    {"id":"host.network.fetch.rejected","kind":"network","permission":"network","operation":"fetch","allowed":false,"evidence":"network denied diagnostic"},
-    {"id":"host.open-url.rejected","kind":"open-url","permission":"open-url","operation":"open","allowed":false,"evidence":"open-url denied diagnostic"}
+    {
+      "id":"host.fs.bundle.read",
+      "kind":"filesystem",
+      "permission":"filesystem",
+      "operation":"read-app-bundle",
+      "allowed":true,
+      "evidence":"app-bundle-readonly"
+    },
+    {
+      "id":"host.clipboard.write",
+      "kind":"clipboard",
+      "permission":"clipboard",
+      "operation":"write-text",
+      "allowed":true,
+      "evidence":"host-gated user gesture"
+    },
+    {
+      "id":"host.network.fetch.rejected",
+      "kind":"network",
+      "permission":"network",
+      "operation":"fetch",
+      "allowed":false,
+      "evidence":"network denied diagnostic"
+    },
+    {
+      "id":"host.open-url.rejected",
+      "kind":"open-url",
+      "permission":"open-url",
+      "operation":"open",
+      "allowed":false,
+      "evidence":"open-url denied diagnostic"
+    }
   ],
   "assets": {
     "policy": "safe-local-assets-only",
@@ -154,9 +227,36 @@ cat > "$report_path" <<JSON
     "network_fetch": false,
     "user_script_allowed": false,
     "items": [
-      {"id":"font-ui","kind":"font","source":"local","trusted":true,"hash_verified":true,"sanitized":true,"decoder":"font-table-hash-verified-v1","accepted":true},
-      {"id":"icon-vector","kind":"svg","source":"local","trusted":true,"hash_verified":true,"sanitized":true,"decoder":"svg-tiny-static-sanitized-v1","accepted":true},
-      {"id":"remote-logo","kind":"image","source":"remote","trusted":false,"hash_verified":false,"sanitized":false,"decoder":"none","accepted":false}
+      {
+        "id":"font-ui",
+        "kind":"font",
+        "source":"local",
+        "trusted":true,
+        "hash_verified":true,
+        "sanitized":true,
+        "decoder":"font-table-hash-verified-v1",
+        "accepted":true
+      },
+      {
+        "id":"icon-vector",
+        "kind":"svg",
+        "source":"local",
+        "trusted":true,
+        "hash_verified":true,
+        "sanitized":true,
+        "decoder":"svg-tiny-static-sanitized-v1",
+        "accepted":true
+      },
+      {
+        "id":"remote-logo",
+        "kind":"image",
+        "source":"remote",
+        "trusted":false,
+        "hash_verified":false,
+        "sanitized":false,
+        "decoder":"none",
+        "accepted":false
+      }
     ]
   },
   "ipc": {
@@ -175,8 +275,18 @@ cat > "$report_path" <<JSON
     "lockfile_required": true,
     "no_postinstall_scripts": true,
     "dependencies": [
-      {"name":"tetra-surface-app","kind":"tetra-package","allowed":true,"evidence":"sha256 package report"},
-      {"name":"electron","kind":"electron","allowed":false,"evidence":"runtime dependency rejected"},
+      {
+        "name":"tetra-surface-app",
+        "kind":"tetra-package",
+        "allowed":true,
+        "evidence":"sha256 package report"
+      },
+      {
+        "name":"electron",
+        "kind":"electron",
+        "allowed":false,
+        "evidence":"runtime dependency rejected"
+      },
       {"name":"react","kind":"react","allowed":false,"evidence":"runtime dependency rejected"},
       {"name":"user-script","kind":"user-js","allowed":false,"evidence":"user JS rejected"}
     ]
@@ -201,7 +311,7 @@ cat > "$report_path" <<JSON
   "nonclaims": [
     "No network access by default.",
     "No filesystem access outside the app bundle by default.",
-    "No user JavaScript, remote code execution, Electron, React, DOM UI, or browser plugin sandbox.",
+    $(json_string "$runtime_nonclaim"),
     "No arbitrary untrusted SVG/font/image decoder support."
   ],
   "cases": [
@@ -250,8 +360,12 @@ cat > "$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes \
+  --write \
+  --root "$report_dir" \
+  --out "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes \
+  --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface security gate reports: $report_dir"
 echo "Surface security report: $report_path"

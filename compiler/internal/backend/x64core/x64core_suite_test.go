@@ -237,6 +237,92 @@ func TestAtomicPointerCompareExchangeHonorsConfiguredPointerWidth(t *testing.T) 
 	)
 }
 
+func TestReleaseAllocationIRDispatchEmitsLinuxMunmap(t *testing.T) {
+	fn := ir.IRFunc{
+		Name:        "__test_release_allocation",
+		ParamSlots:  0,
+		LocalSlots:  0,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRAllocBytes, Name: "owned_bytes"},
+			{
+				Kind:            ir.IRDropOwned,
+				LayoutID:        "layout:owned_bytes",
+				OwnershipDomain: ir.IROwnershipDomainHeap,
+				ReleaseKind:     ir.IRReleaseKindLinuxMmap,
+			},
+			{
+				Kind:            ir.IRReleaseAllocation,
+				LayoutID:        "layout:owned_bytes",
+				OwnershipDomain: ir.IROwnershipDomainHeap,
+				ReleaseKind:     ir.IRReleaseKindLinuxMmap,
+			},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+
+	code := emitOneFunc(t, x64abi.LinuxSysV(), fn)
+	assertContainsBytes(t, "release allocation reads alloc_bytes header", code, []byte{0x8B, 0x77, 0xF8})
+	assertContainsBytes(
+		t,
+		"release allocation adjusts munmap length",
+		code,
+		[]byte{0x48, 0x81, 0xC6, 0x08, 0x00, 0x00, 0x00},
+	)
+	assertContainsBytes(
+		t,
+		"release allocation adjusts munmap base",
+		code,
+		[]byte{0x48, 0x81, 0xC7, 0xF8, 0xFF, 0xFF, 0xFF},
+	)
+	assertContainsBytes(
+		t,
+		"release allocation emits munmap syscall",
+		code,
+		[]byte{0xB8, 0x0B, 0x00, 0x00, 0x00, 0x0F, 0x05},
+	)
+}
+
+func TestReleaseAllocationIRDispatchRejectsUnsupportedReleaseKind(t *testing.T) {
+	fn := ir.IRFunc{
+		Name:        "__test_release_allocation_unsupported_kind",
+		ParamSlots:  0,
+		LocalSlots:  0,
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 64},
+			{Kind: ir.IRAllocBytes, Name: "owned_bytes"},
+			{
+				Kind:            ir.IRDropOwned,
+				LayoutID:        "layout:owned_bytes",
+				OwnershipDomain: ir.IROwnershipDomainHeap,
+				ReleaseKind:     ir.IRReleaseKindProcessBumpNoRelease,
+			},
+			{
+				Kind:            ir.IRReleaseAllocation,
+				LayoutID:        "layout:owned_bytes",
+				OwnershipDomain: ir.IROwnershipDomainHeap,
+				ReleaseKind:     ir.IRReleaseKindProcessBumpNoRelease,
+			},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRReturn},
+		},
+	}
+
+	emitFn := NewEmitFunc(x64abi.LinuxSysV())
+	e := &x64.Emitter{}
+	var dataBlobs [][]byte
+	var leaPatches []x64obj.LeaPatch
+	var callPatches []x64obj.CallPatch
+	var importPatches []x64obj.ImportPatch
+	err := emitFn(e, fn, &dataBlobs, &leaPatches, &callPatches, &importPatches, x64.CodegenOptions{})
+	if err == nil || !strings.Contains(err.Error(), "unsupported release kind") {
+		t.Fatalf("emit error = %v, want unsupported release kind", err)
+	}
+}
+
 func TestAtomicPointerFetchAddHonorsConfiguredPointerWidth(t *testing.T) {
 	fn := ir.IRFunc{
 		Name:        "__test_atomic_fetch_add_ptr",

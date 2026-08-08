@@ -177,7 +177,7 @@ func verifyNetworkingRuntimeBoundaryDocs(paths networkingRuntimeBoundaryDocPaths
 		}
 		text := string(raw)
 		for _, want := range requirement.Required {
-			if !strings.Contains(text, want) {
+			if !docContainsRequiredText(text, want) {
 				errs = append(
 					errs,
 					fmt.Sprintf(
@@ -194,6 +194,29 @@ func verifyNetworkingRuntimeBoundaryDocs(paths networkingRuntimeBoundaryDocPaths
 		return fmt.Errorf("%s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+func docContainsRequiredText(text string, want string) bool {
+	if strings.Contains(text, want) {
+		return true
+	}
+	normalizedText := normalizeRequiredDocText(text, true)
+	normalizedWant := normalizeRequiredDocText(want, true)
+	if strings.Contains(normalizedText, normalizedWant) {
+		return true
+	}
+	codeNeutralText := normalizeRequiredDocText(text, false)
+	codeNeutralWant := normalizeRequiredDocText(want, false)
+	return strings.Contains(codeNeutralText, codeNeutralWant)
+}
+
+func normalizeRequiredDocText(text string, keepCodeTicks bool) string {
+	text = strings.ReplaceAll(text, "\\\r\n", " ")
+	text = strings.ReplaceAll(text, "\\\n", " ")
+	if !keepCodeTicks {
+		text = strings.ReplaceAll(text, "`", "")
+	}
+	return strings.Join(strings.Fields(text), " ")
 }
 
 func verifyFeatureRegistry(features []featureManifest) error {

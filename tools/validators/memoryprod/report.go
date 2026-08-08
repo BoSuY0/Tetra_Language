@@ -307,161 +307,208 @@ func validateBenchmarks(benchmarks []BenchmarkReport) []string {
 	}
 	seen := map[string]bool{}
 	for _, b := range benchmarks {
-		name := strings.TrimSpace(b.Name)
+		name, identityIssues := validateBenchmarkIdentity(b, seen, required)
+		issues = append(issues, identityIssues...)
 		if name == "" {
-			issues = append(issues, "benchmark name is required")
 			continue
 		}
-		if seen[name] {
-			issues = append(issues, fmt.Sprintf("duplicate benchmark %s", name))
-		}
-		seen[name] = true
-		if _, ok := required[name]; ok {
-			required[name] = true
-		}
-		if b.Kind != "allocator" {
-			issues = append(
-				issues,
-				fmt.Sprintf("benchmark %s kind is %q, want allocator", name, b.Kind),
-			)
-		}
-		for _, issue := range forbiddenPerformanceClaimIssues(
-			"benchmark "+name,
-			b.Name,
-			b.Kind,
-			b.Metric,
-			b.Unit,
-			b.Evidence,
-		) {
-			issues = append(issues, issue)
-		}
-		if strings.TrimSpace(b.Metric) == "" {
-			issues = append(issues, fmt.Sprintf("benchmark %s metric is required", name))
-		}
-		if strings.TrimSpace(b.Unit) == "" {
-			issues = append(issues, fmt.Sprintf("benchmark %s unit is required", name))
-		}
-		issues = append(issues, validateBenchmarkEvidenceClassification(name, b)...)
-		if !b.Ran {
-			issues = append(issues, fmt.Sprintf("benchmark %s did not run", name))
-		}
-		if !b.Pass {
-			issues = append(issues, fmt.Sprintf("benchmark %s did not pass", name))
-		}
-		if b.BaselineValue <= 0 {
-			issues = append(
-				issues,
-				fmt.Sprintf(
-					"benchmark %s baseline_value = %d, want positive",
-					name,
-					b.BaselineValue,
-				),
-			)
-		}
-		if b.MeasuredValue <= 0 {
-			issues = append(
-				issues,
-				fmt.Sprintf(
-					"benchmark %s measured_value = %d, want positive",
-					name,
-					b.MeasuredValue,
-				),
-			)
-		}
-		if b.BaselineValue > 0 && b.MeasuredValue > 0 && b.MeasuredValue >= b.BaselineValue {
-			issues = append(
-				issues,
-				fmt.Sprintf(
-					"benchmark %s measured_value = %d, want less than baseline_value %d",
-					name,
-					b.MeasuredValue,
-					b.BaselineValue,
-				),
-			)
-		}
-		if b.ImprovementRatio <= 1 {
-			issues = append(
-				issues,
-				fmt.Sprintf(
-					"benchmark %s improvement_ratio = %.3f, want > 1",
-					name,
-					b.ImprovementRatio,
-				),
-			)
-		}
-		evidence := strings.TrimSpace(b.Evidence)
-		if evidence == "" {
-			issues = append(issues, fmt.Sprintf("benchmark %s evidence is required", name))
-		}
-		if name == "small heap allocation syscall reduction" {
-			if b.EvidenceClass != "allocation_report_estimate" {
-				issues = append(
-					issues,
-					fmt.Sprintf(
-						"benchmark %s evidence_class is %q, want allocation_report_estimate",
-						name,
-						b.EvidenceClass,
-					),
-				)
-			}
-			if b.Metric != "estimated_os_syscalls" {
-				issues = append(
-					issues,
-					fmt.Sprintf(
-						"benchmark %s metric is %q, want estimated_os_syscalls",
-						name,
-						b.Metric,
-					),
-				)
-			}
-			if b.Unit != "syscalls" {
-				issues = append(
-					issues,
-					fmt.Sprintf("benchmark %s unit is %q, want syscalls", name, b.Unit),
-				)
-			}
-			for _, marker := range []string{"per_core_small_heap"} {
-				if !strings.Contains(evidence, marker) {
-					issues = append(
-						issues,
-						fmt.Sprintf("benchmark %s evidence must mention %s", name, marker),
-					)
-				}
-			}
-			for _, marker := range []string{"allocation report schema v2", "64KiB chunk refill"} {
-				if !strings.Contains(evidence, marker) {
-					issues = append(
-						issues,
-						fmt.Sprintf(
-							"benchmark %s evidence must mention scoped local artifact marker %s",
-							name,
-							marker,
-						),
-					)
-				}
-			}
-			for _, marker := range []string{
-				"same_core_same_size_class_free_list",
-				"free-list",
-				"free list",
-				"reuse policy",
-			} {
-				if strings.Contains(strings.ToLower(evidence), marker) {
-					issues = append(
-						issues,
-						fmt.Sprintf(
-							"benchmark %s contains runtime free-list wording %q without runtime_measured evidence",
-							name,
-							marker,
-						),
-					)
-				}
-			}
-		}
+		issues = append(issues, validateBenchmarkCommonFields(name, b)...)
+		issues = append(issues, validateBenchmarkNumericFields(name, b)...)
+		issues = append(issues, validateSmallHeapBenchmark(name, b)...)
 	}
 	for name, ok := range required {
 		if !ok {
 			issues = append(issues, fmt.Sprintf("missing required benchmark %q", name))
+		}
+	}
+	return issues
+}
+
+func validateBenchmarkIdentity(
+	benchmark BenchmarkReport,
+	seen map[string]bool,
+	required map[string]bool,
+) (string, []string) {
+	name := strings.TrimSpace(benchmark.Name)
+	if name == "" {
+		return "", []string{"benchmark name is required"}
+	}
+	var issues []string
+	if seen[name] {
+		issues = append(issues, fmt.Sprintf("duplicate benchmark %s", name))
+	}
+	seen[name] = true
+	if _, ok := required[name]; ok {
+		required[name] = true
+	}
+	return name, issues
+}
+
+func validateBenchmarkCommonFields(name string, benchmark BenchmarkReport) []string {
+	var issues []string
+	if benchmark.Kind != "allocator" {
+		issues = append(
+			issues,
+			fmt.Sprintf("benchmark %s kind is %q, want allocator", name, benchmark.Kind),
+		)
+	}
+	issues = append(issues, forbiddenPerformanceClaimIssues(
+		"benchmark "+name,
+		benchmark.Name,
+		benchmark.Kind,
+		benchmark.Metric,
+		benchmark.Unit,
+		benchmark.Evidence,
+	)...)
+	if strings.TrimSpace(benchmark.Metric) == "" {
+		issues = append(issues, fmt.Sprintf("benchmark %s metric is required", name))
+	}
+	if strings.TrimSpace(benchmark.Unit) == "" {
+		issues = append(issues, fmt.Sprintf("benchmark %s unit is required", name))
+	}
+	issues = append(issues, validateBenchmarkEvidenceClassification(name, benchmark)...)
+	if !benchmark.Ran {
+		issues = append(issues, fmt.Sprintf("benchmark %s did not run", name))
+	}
+	if !benchmark.Pass {
+		issues = append(issues, fmt.Sprintf("benchmark %s did not pass", name))
+	}
+	if strings.TrimSpace(benchmark.Evidence) == "" {
+		issues = append(issues, fmt.Sprintf("benchmark %s evidence is required", name))
+	}
+	return issues
+}
+
+func validateBenchmarkNumericFields(name string, benchmark BenchmarkReport) []string {
+	var issues []string
+	if benchmark.BaselineValue <= 0 {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"benchmark %s baseline_value = %d, want positive",
+				name,
+				benchmark.BaselineValue,
+			),
+		)
+	}
+	if benchmark.MeasuredValue <= 0 {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"benchmark %s measured_value = %d, want positive",
+				name,
+				benchmark.MeasuredValue,
+			),
+		)
+	}
+	if benchmark.BaselineValue > 0 &&
+		benchmark.MeasuredValue > 0 &&
+		benchmark.MeasuredValue >= benchmark.BaselineValue {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"benchmark %s measured_value = %d, want less than baseline_value %d",
+				name,
+				benchmark.MeasuredValue,
+				benchmark.BaselineValue,
+			),
+		)
+	}
+	if benchmark.ImprovementRatio <= 1 {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"benchmark %s improvement_ratio = %.3f, want > 1",
+				name,
+				benchmark.ImprovementRatio,
+			),
+		)
+	}
+	return issues
+}
+
+func validateSmallHeapBenchmark(name string, benchmark BenchmarkReport) []string {
+	if name != "small heap allocation syscall reduction" {
+		return nil
+	}
+	var issues []string
+	if benchmark.EvidenceClass != "allocation_report_estimate" {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"benchmark %s evidence_class is %q, want allocation_report_estimate",
+				name,
+				benchmark.EvidenceClass,
+			),
+		)
+	}
+	if benchmark.Metric != "estimated_os_syscalls" {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"benchmark %s metric is %q, want estimated_os_syscalls",
+				name,
+				benchmark.Metric,
+			),
+		)
+	}
+	if benchmark.Unit != "syscalls" {
+		issues = append(
+			issues,
+			fmt.Sprintf("benchmark %s unit is %q, want syscalls", name, benchmark.Unit),
+		)
+	}
+	evidence := strings.TrimSpace(benchmark.Evidence)
+	issues = append(issues, validateSmallHeapEvidenceMarkers(name, evidence)...)
+	issues = append(issues, validateSmallHeapRuntimeClaimWording(name, evidence)...)
+	return issues
+}
+
+func validateSmallHeapEvidenceMarkers(name string, evidence string) []string {
+	var issues []string
+	for _, marker := range []string{"process_bump_small_heap_v0"} {
+		if !strings.Contains(evidence, marker) {
+			issues = append(
+				issues,
+				fmt.Sprintf("benchmark %s evidence must mention %s", name, marker),
+			)
+		}
+	}
+	for _, marker := range []string{"allocation report schema v2", "64KiB chunk refill"} {
+		if !strings.Contains(evidence, marker) {
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"benchmark %s evidence must mention scoped local artifact marker %s",
+					name,
+					marker,
+				),
+			)
+		}
+	}
+	return issues
+}
+
+func validateSmallHeapRuntimeClaimWording(name string, evidence string) []string {
+	var issues []string
+	lowerEvidence := strings.ToLower(evidence)
+	for _, marker := range []string{
+		"per_core_small_heap",
+		"same_core_same_size_class_free_list",
+		"free-list",
+		"free list",
+		"reuse policy",
+	} {
+		if strings.Contains(lowerEvidence, marker) {
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					("benchmark %s contains runtime allocator capability wording %q "+
+						"without runtime_measured evidence"),
+					name,
+					marker,
+				),
+			)
 		}
 	}
 	return issues

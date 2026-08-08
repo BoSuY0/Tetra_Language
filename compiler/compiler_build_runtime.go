@@ -27,6 +27,7 @@ import (
 	"tetra_language/compiler/internal/cache"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
 	ctarget "tetra_language/compiler/target"
@@ -1019,7 +1020,11 @@ func buildObjectFileWithStatsOpt(
 		return nil, err
 	}
 
-	funcs, err := LowerModule(checked, world.EntryModule)
+	funcs, err := lower.LowerModuleWithOptions(
+		checked,
+		world.EntryModule,
+		lowerOptionsForTarget(tgt.Triple),
+	)
 	if err != nil {
 		return nil, err
 	}

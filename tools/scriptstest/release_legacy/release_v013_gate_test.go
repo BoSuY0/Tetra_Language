@@ -18,9 +18,14 @@ func TestReleaseV013GateIsCanonicalPatchGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read v0.1.3 release gate: %v", err)
 	}
-	text := string(raw)
+	helperRaw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "v0_1_3", "helpers.sh"))
+	if err != nil {
+		t.Fatalf("read v0.1.3 release gate helpers: %v", err)
+	}
+	text := string(raw) + "\n" + string(helperRaw)
 	for _, want := range []string{
 		"Usage: bash scripts/release/v0_1_3/gate.sh [--report-dir DIR]",
+		`source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"`,
 		`release_version="${TETRA_RELEASE_GATE_VERSION:-v0.1.3}"`,
 		`release_artifact="${TETRA_RELEASE_GATE_ARTIFACT:-tetra.release.v0_1_3.gate-report.v1}"`,
 		`release_gate_command="${TETRA_RELEASE_GATE_COMMAND:-bash scripts/release/v0_1_3/gate.sh}"`,
@@ -52,6 +57,40 @@ func TestReleaseV013GateValidatesPerformanceEvidenceArtifact(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("v0.1.3 release gate missing %q", want)
 		}
+	}
+}
+
+func TestReleaseV013GateScriptsStayUnderHardCeiling(t *testing.T) {
+	root := repoRoot(t)
+	paths := []string{filepath.Join(root, "scripts", "release", "v0_1_3", "gate.sh")}
+	matches, err := filepath.Glob(filepath.Join(root, "scripts", "release", "v0_1_3", "*.sh"))
+	if err != nil {
+		t.Fatalf("glob v0.1.3 release gate helper scripts: %v", err)
+	}
+	for _, path := range matches {
+		if filepath.Base(path) != "gate.sh" {
+			paths = append(paths, path)
+		}
+	}
+
+	var oversized []string
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read v0.1.3 release gate script %s: %v", path, err)
+		}
+		if physicalLineCount(string(raw)) <= 400 {
+			continue
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			t.Fatalf("relativize v0.1.3 release gate script %s: %v", path, err)
+		}
+		oversized = append(oversized, filepath.ToSlash(rel))
+	}
+	if len(oversized) > 0 {
+		t.Fatalf("v0.1.3 release gate scripts must stay under 400 lines: %s",
+			strings.Join(oversized, ", "))
 	}
 }
 

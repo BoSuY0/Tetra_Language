@@ -68,98 +68,264 @@ func TestValidateReportRejectsUserJSAndRemoteCodeExecution(t *testing.T) {
 
 func validSecurityReport() Report {
 	return Report{
-		Schema:       SchemaV1,
-		Status:       "pass",
-		Level:        LevelSecuritySandboxV1,
-		Scope:        "surface-v1-scoped-linux-web-security",
-		ReleaseScope: "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
-		Permissions: PermissionModel{
-			Policy: "explicit-deny-by-default",
-			Manifest: ArtifactRef{
-				Path:   "surface-permissions.json",
-				SHA256: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-				Size:   128,
-			},
-			Declared: []Permission{
-				{Name: "filesystem", Mode: "app-bundle-readonly", Granted: true, Scope: "app-bundle", Evidence: "read-only package root"},
-				{Name: "network", Mode: "denied", Granted: false, Scope: "none", Evidence: "no network host calls"},
-				{Name: "clipboard", Mode: "host-gated", Granted: true, Scope: "user-gesture", Evidence: "host diagnostic required"},
-				{Name: "window", Mode: "host-gated", Granted: true, Scope: "surface-window", Evidence: "target-host trace"},
-				{Name: "open-url", Mode: "denied", Granted: false, Scope: "none", Evidence: "no default external URL launch"},
-				{Name: "notifications", Mode: "denied", Granted: false, Scope: "none", Evidence: "no notification permission"},
-			},
-		},
-		HostCalls: []HostCall{
-			{ID: "host.fs.bundle.read", Kind: "filesystem", Permission: "filesystem", Operation: "read-app-bundle", Allowed: true, Evidence: "app-bundle-readonly"},
-			{ID: "host.clipboard.write", Kind: "clipboard", Permission: "clipboard", Operation: "write-text", Allowed: true, Evidence: "host-gated user gesture"},
-			{ID: "host.network.fetch.rejected", Kind: "network", Permission: "network", Operation: "fetch", Allowed: false, Evidence: "network denied diagnostic"},
-		},
-		Assets: AssetSandbox{
-			Policy:            "safe-local-assets-only",
-			DecodeBeforeHash:  false,
-			NetworkFetch:      false,
-			UserScriptAllowed: false,
-			Items: []AssetItem{
-				{ID: "font-ui", Kind: "font", Source: "local", Trusted: true, HashVerified: true, Sanitized: true, Decoder: "font-table-hash-verified-v1", Accepted: true},
-				{ID: "icon-vector", Kind: "svg", Source: "local", Trusted: true, HashVerified: true, Sanitized: true, Decoder: "svg-tiny-static-sanitized-v1", Accepted: true},
-				{ID: "remote-logo", Kind: "image", Source: "remote", Trusted: false, HashVerified: false, Sanitized: false, Decoder: "none", Accepted: false},
-			},
-		},
-		IPC: IPCModel{
-			Policy:              "typed-host-abi-only",
-			UserJSBridge:        false,
-			RawEval:             false,
-			RemoteCodeExecution: false,
-			Channels: []IPCChannel{
-				{Name: "surface.host.window", Direction: "host", Typed: true, Authenticated: true},
-				{Name: "surface.host.clipboard", Direction: "host", Typed: true, Authenticated: true},
-			},
-		},
-		SupplyChain: SupplyChain{
-			CapsuleVerified:       true,
-			PackageHashesVerified: true,
-			LockfileRequired:      true,
-			NoPostinstallScripts:  true,
-			Dependencies: []Dependency{
-				{Name: "tetra-surface-app", Kind: "tetra-package", Allowed: true, Evidence: "sha256 package report"},
-				{Name: "electron", Kind: "electron", Allowed: false, Evidence: "runtime dependency rejected"},
-				{Name: "react", Kind: "react", Allowed: false, Evidence: "runtime dependency rejected"},
-				{Name: "user-script", Kind: "user-js", Allowed: false, Evidence: "user JS rejected"},
-			},
-		},
-		Operations: []Operation{
-			{Name: "permissions manifest validated", Kind: "permissions", Ran: true, Pass: true},
-			{Name: "asset sandbox validated", Kind: "asset-sandbox", Ran: true, Pass: true},
-			{Name: "ipc policy validated", Kind: "ipc", Ran: true, Pass: true},
-			{Name: "supply-chain policy validated", Kind: "supply-chain", Ran: true, Pass: true},
-		},
-		NegativeGuards: NegativeGuards{
-			FilesystemWithoutPermissionRejected: true,
-			NetworkWithoutPermissionRejected:    true,
-			ClipboardWithoutPermissionRejected:  true,
-			UnsafeSVGRejected:                   true,
-			UntrustedFontRejected:               true,
-			UserJSRejected:                      true,
-			RemoteCodeExecutionRejected:         true,
-			PackageWithoutHashesRejected:        true,
-			IPCUntypedRejected:                  true,
-		},
-		NonClaims: []string{
-			"No network access by default.",
-			"No filesystem access outside the app bundle by default.",
-			"No user JavaScript, remote code execution, Electron, React, DOM UI, or browser plugin sandbox.",
-			"No arbitrary untrusted SVG/font/image decoder support.",
-		},
-		Cases: []CaseReport{
-			{Name: "network without permission rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "filesystem without permission rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "clipboard without permission rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "untrusted SVG rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "user JS rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "package without hashes rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "typed IPC only", Kind: "positive", Ran: true, Pass: true},
+		Schema:         SchemaV1,
+		Status:         "pass",
+		Level:          LevelSecuritySandboxV1,
+		Scope:          "surface-v1-scoped-linux-web-security",
+		ReleaseScope:   "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+		Permissions:    securityPermissions(),
+		HostCalls:      securityHostCalls(),
+		Assets:         securityAssets(),
+		IPC:            securityIPC(),
+		SupplyChain:    securitySupplyChain(),
+		Operations:     securityOperations(),
+		NegativeGuards: securityNegativeGuards(),
+		NonClaims:      securityNonClaims(),
+		Cases:          securityCases(),
+	}
+}
+
+func securityPermissions() PermissionModel {
+	return PermissionModel{
+		Policy:   "explicit-deny-by-default",
+		Manifest: securityArtifact("surface-permissions.json", 128),
+		Declared: []Permission{
+			securityPermission(
+				"filesystem",
+				"app-bundle-readonly",
+				true,
+				"app-bundle",
+				"read-only package root",
+			),
+			securityPermission("network", "denied", false, "none", "no network host calls"),
+			securityPermission(
+				"clipboard",
+				"host-gated",
+				true,
+				"user-gesture",
+				"host diagnostic required",
+			),
+			securityPermission("window", "host-gated", true, "surface-window", "target-host trace"),
+			securityPermission(
+				"open-url",
+				"denied",
+				false,
+				"none",
+				"no default external URL launch",
+			),
+			securityPermission(
+				"notifications",
+				"denied",
+				false,
+				"none",
+				"no notification permission",
+			),
 		},
 	}
+}
+
+func securityArtifact(path string, size int64) ArtifactRef {
+	return ArtifactRef{
+		Path:   path,
+		SHA256: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		Size:   size,
+	}
+}
+
+func securityPermission(
+	name string,
+	mode string,
+	granted bool,
+	scope string,
+	evidence string,
+) Permission {
+	return Permission{
+		Name:     name,
+		Mode:     mode,
+		Granted:  granted,
+		Scope:    scope,
+		Evidence: evidence,
+	}
+}
+
+func securityHostCalls() []HostCall {
+	return []HostCall{
+		securityHostCall(
+			"host.fs.bundle.read",
+			"filesystem",
+			"filesystem",
+			"read-app-bundle",
+			true,
+			"app-bundle-readonly",
+		),
+		securityHostCall(
+			"host.clipboard.write",
+			"clipboard",
+			"clipboard",
+			"write-text",
+			true,
+			"host-gated user gesture",
+		),
+		securityHostCall(
+			"host.network.fetch.rejected",
+			"network",
+			"network",
+			"fetch",
+			false,
+			"network denied diagnostic",
+		),
+	}
+}
+
+func securityHostCall(
+	id string,
+	kind string,
+	permission string,
+	operation string,
+	allowed bool,
+	evidence string,
+) HostCall {
+	return HostCall{
+		ID:         id,
+		Kind:       kind,
+		Permission: permission,
+		Operation:  operation,
+		Allowed:    allowed,
+		Evidence:   evidence,
+	}
+}
+
+func securityAssets() AssetSandbox {
+	return AssetSandbox{
+		Policy:            "safe-local-assets-only",
+		DecodeBeforeHash:  false,
+		NetworkFetch:      false,
+		UserScriptAllowed: false,
+		Items: []AssetItem{
+			securityAsset("font-ui", "font", "local", true, true, true, "font-table-hash-verified-v1", true),
+			securityAsset(
+				"icon-vector",
+				"svg",
+				"local",
+				true,
+				true,
+				true,
+				"svg-tiny-static-sanitized-v1",
+				true,
+			),
+			securityAsset("remote-logo", "image", "remote", false, false, false, "none", false),
+		},
+	}
+}
+
+func securityAsset(
+	id string,
+	kind string,
+	source string,
+	trusted bool,
+	hashVerified bool,
+	sanitized bool,
+	decoder string,
+	accepted bool,
+) AssetItem {
+	return AssetItem{
+		ID:           id,
+		Kind:         kind,
+		Source:       source,
+		Trusted:      trusted,
+		HashVerified: hashVerified,
+		Sanitized:    sanitized,
+		Decoder:      decoder,
+		Accepted:     accepted,
+	}
+}
+
+func securityIPC() IPCModel {
+	return IPCModel{
+		Policy:              "typed-host-abi-only",
+		UserJSBridge:        false,
+		RawEval:             false,
+		RemoteCodeExecution: false,
+		Channels: []IPCChannel{
+			securityIPCChannel("surface.host.window"),
+			securityIPCChannel("surface.host.clipboard"),
+		},
+	}
+}
+
+func securityIPCChannel(name string) IPCChannel {
+	return IPCChannel{Name: name, Direction: "host", Typed: true, Authenticated: true}
+}
+
+func securitySupplyChain() SupplyChain {
+	return SupplyChain{
+		CapsuleVerified:       true,
+		PackageHashesVerified: true,
+		LockfileRequired:      true,
+		NoPostinstallScripts:  true,
+		Dependencies: []Dependency{
+			securityDependency("tetra-surface-app", "tetra-package", true, "sha256 package report"),
+			securityDependency("electron", "electron", false, "runtime dependency rejected"),
+			securityDependency("react", "react", false, "runtime dependency rejected"),
+			securityDependency("user-script", "user-js", false, "user JS rejected"),
+		},
+	}
+}
+
+func securityDependency(name string, kind string, allowed bool, evidence string) Dependency {
+	return Dependency{Name: name, Kind: kind, Allowed: allowed, Evidence: evidence}
+}
+
+func securityOperations() []Operation {
+	return []Operation{
+		securityOperation("permissions manifest validated", "permissions"),
+		securityOperation("asset sandbox validated", "asset-sandbox"),
+		securityOperation("ipc policy validated", "ipc"),
+		securityOperation("supply-chain policy validated", "supply-chain"),
+	}
+}
+
+func securityOperation(name string, kind string) Operation {
+	return Operation{Name: name, Kind: kind, Ran: true, Pass: true}
+}
+
+func securityNegativeGuards() NegativeGuards {
+	return NegativeGuards{
+		FilesystemWithoutPermissionRejected: true,
+		NetworkWithoutPermissionRejected:    true,
+		ClipboardWithoutPermissionRejected:  true,
+		UnsafeSVGRejected:                   true,
+		UntrustedFontRejected:               true,
+		UserJSRejected:                      true,
+		RemoteCodeExecutionRejected:         true,
+		PackageWithoutHashesRejected:        true,
+		IPCUntypedRejected:                  true,
+	}
+}
+
+func securityNonClaims() []string {
+	return []string{
+		"No network access by default.",
+		"No filesystem access outside the app bundle by default.",
+		"No user JavaScript, remote code execution, Electron, React, DOM UI, or browser plugin sandbox.",
+		"No arbitrary untrusted SVG/font/image decoder support.",
+	}
+}
+
+func securityCases() []CaseReport {
+	return []CaseReport{
+		securityCase("network without permission rejected", "negative"),
+		securityCase("filesystem without permission rejected", "negative"),
+		securityCase("clipboard without permission rejected", "negative"),
+		securityCase("untrusted SVG rejected", "negative"),
+		securityCase("user JS rejected", "negative"),
+		securityCase("package without hashes rejected", "negative"),
+		securityCase("typed IPC only", "positive"),
+	}
+}
+
+func securityCase(name string, kind string) CaseReport {
+	return CaseReport{Name: name, Kind: kind, Ran: true, Pass: true}
 }
 
 func mustJSON(t *testing.T, value any) []byte {

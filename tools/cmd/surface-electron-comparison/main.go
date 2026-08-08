@@ -21,9 +21,21 @@ func runSurfaceElectronComparison(args []string, stdout io.Writer, stderr io.Wri
 	fs := flag.NewFlagSet("surface-electron-comparison", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	outPath := fs.String("out", "", "output Surface-vs-Electron comparison report JSON")
-	claimOfficial := fs.Bool("claim-official-benchmark", false, "intentionally request an unsupported official benchmark claim")
-	claimFaster := fs.Bool("claim-faster-than-electron", false, "intentionally request an unsupported faster-than-Electron claim")
-	sampleCount := fs.Int("sample-count", 7, "sample count to record in the deterministic comparison report")
+	claimOfficial := fs.Bool(
+		"claim-official-benchmark",
+		false,
+		"intentionally request an unsupported official benchmark claim",
+	)
+	claimFaster := fs.Bool(
+		"claim-faster-than-electron",
+		false,
+		"intentionally request an unsupported faster-than-Electron claim",
+	)
+	sampleCount := fs.Int(
+		"sample-count",
+		7,
+		"sample count to record in the deterministic comparison report",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0

@@ -16,11 +16,7 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 	root := repoRoot(t)
 	contract := loadMemory100Contract(t, root)
 	path := filepath.Join(root, "scripts", "release", "post_v0_4", "memory-100-prod-stable-gate.sh")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read Memory100 production stable gate: %v", err)
-	}
-	text := string(raw)
+	entryText, text := readMemory100GateEntryAndBundle(t, root, path)
 
 	if contract.ID != "memory-100-prod-stable-linux-x64-v1" {
 		t.Fatalf("Memory100 contract id = %q", contract.ID)
@@ -133,7 +129,7 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 
 	assertOrderedFragments(
 		t,
-		text,
+		entryText,
 		`gate_contract="scripts/release/post_v0_4/contracts/memory-100-prod-stable-linux-x64.json"`,
 		`go run ./tools/cmd/run-gate \
   --contract "$gate_contract" \
@@ -146,7 +142,7 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 		`memory-production-linux-x64-smoke.sh`,
 		`ram-contract-linux-x64-smoke.sh`,
 		`memory-islands-surface-production-gate.sh`,
-		`cat > "$aggregate_manifest_path" << MANIFEST`,
+		`memory100_write_manifest`,
 		`go run ./tools/cmd/validate-artifact-hashes \
   --write \
   --root "$report_dir" \
@@ -159,6 +155,62 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 	for _, forbidden := range []string{"continue-on-error", "|| true", "set +e"} {
 		if strings.Contains(text, forbidden) {
 			t.Fatalf("Memory100 gate must not contain bypass marker %q", forbidden)
+		}
+	}
+}
+
+func TestReleasePostV04Memory100ProdStableGateSourcesHelperBundleBelowHardCeiling(t *testing.T) {
+	root := repoRoot(t)
+	scriptPath := filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"post_v0_4",
+		"memory-100-prod-stable-gate.sh",
+	)
+	raw, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatalf("read Memory100 production stable gate: %v", err)
+	}
+	entry := string(raw)
+	assertPhysicalLineCeiling(t, scriptPath, entry, 400)
+
+	helperSource := `source "$script_dir/memory-100-prod-stable-gate/helpers.sh"`
+	if !strings.Contains(entry, helperSource) {
+		t.Fatalf("Memory100 production stable gate missing helper source %q", helperSource)
+	}
+
+	var helperText strings.Builder
+	for _, helper := range memory100GateHelperPaths(t, root) {
+		raw, err := os.ReadFile(helper)
+		if err != nil {
+			t.Fatalf("read Memory100 helper %s: %v", helper, err)
+		}
+		text := string(raw)
+		assertPhysicalLineCeiling(t, helper, text, 400)
+		helperText.WriteString(text)
+		helperText.WriteByte('\n')
+	}
+	bundle := helperText.String()
+
+	for _, want := range []string{
+		"memory100_write_raw_memory_contract",
+		"memory100_write_allocation_lowering_report",
+		"memory100_copy_proof_store_summary",
+		"memory100_write_proof_transition_report",
+		"memory100_write_runtime_memory_contract",
+		"memory100_run_fuzz_reports",
+		"memory100_prepare_commands",
+		"memory100_write_semantic_safety_matrix",
+		"memory100_write_leak_resource_report",
+		"memory100_write_claim_policy",
+		"memory100_write_manifest",
+	} {
+		if !strings.Contains(entry, want) {
+			t.Fatalf("Memory100 gate entry missing helper call %q", want)
+		}
+		if !strings.Contains(bundle, want+"()") {
+			t.Fatalf("Memory100 helper bundle missing function %q", want)
 		}
 	}
 }
@@ -214,6 +266,12 @@ func memory100GateFakeRoot(t *testing.T) string {
 	for _, dir := range []string{
 		"bin",
 		filepath.Join("scripts", "release", "post_v0_4"),
+		filepath.Join(
+			"scripts",
+			"release",
+			"post_v0_4",
+			"memory-100-prod-stable-gate",
+		),
 		filepath.Join("scripts", "release", "surface"),
 	} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
@@ -237,6 +295,7 @@ func memory100GateFakeRoot(t *testing.T) string {
 			t.Fatalf("copy %s: %v", filepath.Base(copy.src), err)
 		}
 	}
+	copyMemory100GateHelperBundle(t, repo, root)
 	writeMemory100GateStubGo(t, root)
 	return root
 }
@@ -488,6 +547,86 @@ func memory100StepIDs(t *testing.T, contract gatecontract.Contract) []string {
 		ids = append(ids, step.ID)
 	}
 	return ids
+}
+
+func readMemory100GateEntryAndBundle(
+	t *testing.T,
+	root string,
+	path string,
+) (string, string) {
+	t.Helper()
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read Memory100 production stable gate: %v", err)
+	}
+	entryText := string(raw)
+	return entryText, entryText + "\n" + readMemory100GateHelperBundle(t, root)
+}
+
+func readMemory100GateHelperBundle(t *testing.T, root string) string {
+	t.Helper()
+
+	var builder strings.Builder
+	for _, helper := range memory100GateHelperPaths(t, root) {
+		raw, err := os.ReadFile(helper)
+		if err != nil {
+			t.Fatalf("read Memory100 helper %s: %v", helper, err)
+		}
+		builder.Write(raw)
+		builder.WriteByte('\n')
+	}
+	return builder.String()
+}
+
+func copyMemory100GateHelperBundle(t *testing.T, repo string, root string) {
+	t.Helper()
+
+	dstDir := memory100GateHelperDir(root)
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		t.Fatalf("mkdir Memory100 helper bundle: %v", err)
+	}
+	for _, src := range memory100GateHelperPaths(t, repo) {
+		dst := filepath.Join(dstDir, filepath.Base(src))
+		if err := copyFile(src, dst, 0o755); err != nil {
+			t.Fatalf("copy Memory100 helper %s: %v", filepath.Base(src), err)
+		}
+	}
+}
+
+func memory100GateHelperPaths(t *testing.T, root string) []string {
+	t.Helper()
+
+	helperDir := memory100GateHelperDir(root)
+	helpers, err := filepath.Glob(filepath.Join(helperDir, "*.sh"))
+	if err != nil {
+		t.Fatalf("glob Memory100 helper bundle: %v", err)
+	}
+	if len(helpers) == 0 {
+		t.Fatalf("Memory100 helper bundle is empty at %s", helperDir)
+	}
+	return helpers
+}
+
+func memory100GateHelperDir(root string) string {
+	return filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"post_v0_4",
+		"memory-100-prod-stable-gate",
+	)
+}
+
+func assertPhysicalLineCeiling(t *testing.T, path string, text string, ceiling int) {
+	t.Helper()
+	lineCount := strings.Count(text, "\n")
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		lineCount++
+	}
+	if lineCount > ceiling {
+		t.Fatalf("%s has %d physical lines, want <= %d", path, lineCount, ceiling)
+	}
 }
 
 func writeMemory100GateStubGo(t *testing.T, root string) {

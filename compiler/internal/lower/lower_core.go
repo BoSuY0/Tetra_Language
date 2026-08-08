@@ -152,6 +152,8 @@ var budgetChargeTable = []budgetCharge{
 	{kind: ir.IRIslandMakeSliceI32, cost: 1},
 	{kind: ir.IRIslandFree, cost: 1},
 	{kind: ir.IRIslandReset, cost: 1},
+	{kind: ir.IRDropOwned, cost: 1},
+	{kind: ir.IRReleaseAllocation, cost: 1},
 	{kind: ir.IRCapIO, cost: 1},
 	{kind: ir.IRCapMem, cost: 1},
 	{kind: ir.IRMemReadI32, cost: 1},
@@ -265,6 +267,7 @@ func LowerWithOptions(checked *semantics.CheckedProgram, opt Options) (*ir.IRPro
 	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
 	helperOffsetProofs := corerangeproof.CollectHelperOffsetProofs(checked)
+	ownedReturnSummaries := collectOwnedReturnSummaries(checked, opt)
 
 	prog := ir.IRProgram{MainIndex: checked.MainIndex, MainName: checked.MainName}
 	wrappers := collectTypedTaskWrappers(checked, "")
@@ -278,6 +281,7 @@ func LowerWithOptions(checked *semantics.CheckedProgram, opt Options) (*ir.IRPro
 			checked.GlobalsByModule[fn.Module],
 			stagedTargets[fn.Name],
 			callableTargets[fn.Name],
+			ownedReturnSummaries,
 			opt,
 			allocationsByFunction[fn.Name],
 			callBoundaryProofs[fn.Name],
@@ -335,6 +339,7 @@ func LowerModuleWithOptions(
 	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
 	helperOffsetProofs := corerangeproof.CollectHelperOffsetProofs(checked)
+	ownedReturnSummaries := collectOwnedReturnSummaries(checked, opt)
 	var out []ir.IRFunc
 	wrappers := collectTypedTaskWrappers(checked, module)
 	stagedTargets := collectStagedTypedTaskTargets(wrappers)
@@ -350,6 +355,7 @@ func LowerModuleWithOptions(
 			checked.GlobalsByModule[fn.Module],
 			stagedTargets[fn.Name],
 			callableTargets[fn.Name],
+			ownedReturnSummaries,
 			opt,
 			allocationsByFunction[fn.Name],
 			callBoundaryProofs[fn.Name],
@@ -400,6 +406,158 @@ func allocationPlannerOptions(opt Options) allocplan.Options {
 	}
 }
 
+func collectOwnedReturnSummaries(
+	checked *semantics.CheckedProgram,
+	opt Options,
+) map[string]ownedReturnSummary {
+	if checked == nil || !opt.OwnedAllocDropLowering {
+		return nil
+	}
+	out := map[string]ownedReturnSummary{}
+	changed := true
+	for changed {
+		changed = false
+		for _, fn := range checked.Funcs {
+			if _, exists := out[fn.Name]; exists {
+				continue
+			}
+			summary, ok := ownedReturnSummaryForCheckedFunc(fn, checked.FuncSigs, out)
+			if !ok {
+				continue
+			}
+			out[fn.Name] = summary
+			changed = true
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func ownedReturnSummaryForCheckedFunc(
+	fn semantics.CheckedFunc,
+	funcs map[string]semantics.FuncSig,
+	known map[string]ownedReturnSummary,
+) (ownedReturnSummary, bool) {
+	if fn.Decl == nil ||
+		fn.ReturnType != "ptr" ||
+		fn.ReturnOwnership == "borrow" ||
+		fn.ReturnSlots != 1 ||
+		fn.ThrowsType != "" ||
+		fn.Async {
+		return ownedReturnSummary{}, false
+	}
+	allocLocals := map[string]bool{}
+	returnedSource := ""
+	returnCount := 0
+	valid := true
+	collectDirectOwnedReturnInfo(
+		fn.Decl.Body,
+		fn,
+		funcs,
+		known,
+		allocLocals,
+		&returnedSource,
+		&returnCount,
+		&valid,
+	)
+	if !valid || returnCount == 0 || returnedSource == "" {
+		return ownedReturnSummary{}, false
+	}
+	return ownedReturnSummary{
+		layoutID:    fmt.Sprintf("layout:return:%s:%s", fn.Name, returnedSource),
+		domain:      ir.IROwnershipDomainHeap,
+		releaseKind: ir.IRReleaseKindLinuxMmap,
+	}, true
+}
+
+func collectDirectOwnedReturnInfo(
+	stmts []frontend.Stmt,
+	fn semantics.CheckedFunc,
+	funcs map[string]semantics.FuncSig,
+	known map[string]ownedReturnSummary,
+	allocLocals map[string]bool,
+	returnedSource *string,
+	returnCount *int,
+	valid *bool,
+) {
+	if !*valid {
+		return
+	}
+	for _, stmt := range stmts {
+		switch s := stmt.(type) {
+		case *frontend.LetStmt:
+			info, ok := fn.Locals[s.Name]
+			if ok && info.TypeName == "ptr" && info.SlotCount == 1 {
+				if isDirectAllocBytesCall(s.Value) {
+					allocLocals[s.Name] = true
+					continue
+				}
+				if _, ok := directOwnedReturnSource(s.Value, funcs, known, allocLocals); ok {
+					allocLocals[s.Name] = true
+				}
+			}
+		case *frontend.ReturnStmt:
+			*returnCount++
+			source, ok := directOwnedReturnSource(s.Value, funcs, known, allocLocals)
+			if !ok {
+				*valid = false
+				return
+			}
+			if *returnedSource == "" {
+				*returnedSource = source
+			} else if *returnedSource != source {
+				*valid = false
+				return
+			}
+		case *frontend.UnsafeStmt:
+			collectDirectOwnedReturnInfo(
+				s.Body,
+				fn,
+				funcs,
+				known,
+				allocLocals,
+				returnedSource,
+				returnCount,
+				valid,
+			)
+		}
+	}
+}
+
+func directOwnedReturnSource(
+	expr frontend.Expr,
+	funcs map[string]semantics.FuncSig,
+	known map[string]ownedReturnSummary,
+	allocLocals map[string]bool,
+) (string, bool) {
+	if id, ok := expr.(*frontend.IdentExpr); ok {
+		if allocLocals[id.Name] {
+			return id.Name, true
+		}
+		return "", false
+	}
+	call, ok := expr.(*frontend.CallExpr)
+	if !ok || call == nil {
+		return "", false
+	}
+	call = lowerCallExprWithBuiltinAlias(call)
+	if _, ok := known[call.Name]; !ok {
+		return "", false
+	}
+	sig, ok := funcs[call.Name]
+	if !ok || sig.ReturnSlots != 1 || sig.ThrowsType != "" {
+		return "", false
+	}
+	for _, ownership := range sig.ParamOwnership {
+		if ownership == "inout" {
+			return "", false
+		}
+	}
+	return "call:" + call.Name, true
+}
+
 func LowerModules(checked *semantics.CheckedProgram) (map[string][]ir.IRFunc, error) {
 	if checked == nil {
 		return nil, fmt.Errorf("missing checked program")
@@ -411,6 +569,7 @@ func LowerModules(checked *semantics.CheckedProgram) (map[string][]ir.IRFunc, er
 	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
 	helperOffsetProofs := corerangeproof.CollectHelperOffsetProofs(checked)
+	ownedReturnSummaries := collectOwnedReturnSummaries(checked, Options{})
 	for _, fn := range checked.Funcs {
 		irFunc, err := lowerCheckedFuncWithOptions(
 			fn,
@@ -419,6 +578,7 @@ func LowerModules(checked *semantics.CheckedProgram) (map[string][]ir.IRFunc, er
 			checked.GlobalsByModule[fn.Module],
 			stagedTargets[fn.Name],
 			callableTargets[fn.Name],
+			ownedReturnSummaries,
 			Options{},
 			nil,
 			callBoundaryProofs[fn.Name],
@@ -461,6 +621,7 @@ func lowerCheckedFunc(
 		globals,
 		stagedTarget,
 		callableParamTargets,
+		nil,
 		Options{},
 		nil,
 		corerangeproof.CallBoundaryLenProof{},
@@ -476,6 +637,7 @@ func lowerCheckedFuncWithOptions(
 	globals map[string]semantics.GlobalInfo,
 	stagedTarget typedTaskStagedTarget,
 	callableParamTargets map[string][]string,
+	ownedReturnSummaries map[string]ownedReturnSummary,
 	opt Options,
 	allocationPlan map[string]allocplan.Allocation,
 	callBoundaryProof corerangeproof.CallBoundaryLenProof,
@@ -549,9 +711,12 @@ func lowerCheckedFuncWithOptions(
 		budgetScratchBase:          -1,
 		stagedTaskTarget:           stagedTarget,
 		callableParamTargets:       callableParamTargets,
+		ownedReturnSummaries:       ownedReturnSummaries,
 		allocationPlan:             allocationPlan,
 		stackAllocationLowering:    opt.StackAllocationLowering,
 		functionTempRegionLowering: opt.FunctionTempRegionLowering,
+		ownedAllocDropLowering:     opt.OwnedAllocDropLowering,
+		ownedLocalScopeDepth:       map[int]int{},
 		scalarSlices:               map[string]scalarSliceLocal{},
 		rawPtrOffsetLocals:         map[int]rawPtrOffsetLocal{},
 		zeroLocals:                 map[string]bool{},
@@ -593,6 +758,12 @@ func lowerCheckedFuncWithOptions(
 		l.emitRaw(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: fn.Decl.Pos})
 		l.emitRaw(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: l.policyFailLabel, Pos: fn.Decl.Pos})
 	}
+	for _, param := range fn.Decl.Params {
+		if info, ok := l.locals[param.Name]; ok {
+			l.rememberOwnedLocalScopeDepth(info)
+			l.rememberOwnedAllocCleanupForConsumedParam(fn.Name, param, info)
+		}
+	}
 	if err := l.lowerBlock(fn.Decl.Body, fn.Decl.Pos); err != nil {
 		return ir.IRFunc{}, err
 	}
@@ -616,6 +787,7 @@ func lowerCheckedFuncWithOptions(
 		ParamSlots:  fn.ParamSlots,
 		LocalSlots:  l.localSlots,
 		ReturnSlots: l.abiReturnSlots,
+		OwnedParams: append([]ir.IROwnedParam(nil), l.ownedParams...),
 		Policy:      irPolicy,
 		Instrs:      l.instrs,
 	}, nil
@@ -629,19 +801,57 @@ func lowerCheckedFuncWithOptions(
 
 func (l *lowerer) lowerBlock(stmts []frontend.Stmt, pos frontend.Position) error {
 	frameIndex := len(l.deferFrames)
+	previousOwnedCleanupScopeDepth := l.ownedCleanupScopeDepth
+	currentOwnedCleanupScopeDepth := previousOwnedCleanupScopeDepth + 1
+	l.ownedCleanupScopeDepth = currentOwnedCleanupScopeDepth
 	l.deferFrames = append(l.deferFrames, deferFrame{})
 	for _, stmt := range stmts {
 		if err := l.lowerStmt(stmt); err != nil {
 			l.deferFrames = l.deferFrames[:frameIndex]
+			l.forgetOwnedAllocCleanupsFromScope(currentOwnedCleanupScopeDepth)
+			l.ownedCleanupScopeDepth = previousOwnedCleanupScopeDepth
 			return err
 		}
 	}
 	if err := l.emitDeferredFrame(frameIndex, pos); err != nil {
 		l.deferFrames = l.deferFrames[:frameIndex]
+		l.forgetOwnedAllocCleanupsFromScope(currentOwnedCleanupScopeDepth)
+		l.ownedCleanupScopeDepth = previousOwnedCleanupScopeDepth
 		return err
 	}
+	if blockMayFallthrough(stmts) {
+		l.emitOwnedAllocCleanupFromScope(currentOwnedCleanupScopeDepth, pos)
+	}
+	l.forgetOwnedAllocCleanupsFromScope(currentOwnedCleanupScopeDepth)
 	l.deferFrames = l.deferFrames[:frameIndex]
+	l.ownedCleanupScopeDepth = previousOwnedCleanupScopeDepth
 	return nil
+}
+
+func blockMayFallthrough(stmts []frontend.Stmt) bool {
+	if len(stmts) == 0 {
+		return true
+	}
+	return stmtMayFallthrough(stmts[len(stmts)-1])
+}
+
+func stmtMayFallthrough(stmt frontend.Stmt) bool {
+	switch s := stmt.(type) {
+	case *frontend.ReturnStmt, *frontend.ThrowStmt:
+		return false
+	case *frontend.IfStmt:
+		if len(s.Else) == 0 {
+			return true
+		}
+		return blockMayFallthrough(s.Then) || blockMayFallthrough(s.Else)
+	case *frontend.IfLetStmt:
+		if len(s.Else) == 0 {
+			return true
+		}
+		return blockMayFallthrough(s.Then) || blockMayFallthrough(s.Else)
+	default:
+		return true
+	}
 }
 
 func (l *lowerer) emitDeferredFrame(frameIndex int, pos frontend.Position) error {
@@ -824,6 +1034,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRIslandFree, Pos: s.At})
 	case *frontend.ReturnStmt:
+		returnedOwnedLocal, hasReturnedOwnedLocal := l.returnedOwnedAllocLocal(s.Value)
 		if l.stagedTaskTarget.SlotCount > 4 {
 			valueSlots, err := l.lowerExprAs(s.Value, l.returnType)
 			if err != nil {
@@ -847,6 +1058,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				return err
 			}
 			l.emitCleanup(s.At)
+			l.emitOwnedAllocCleanupExcept(s.At, returnedOwnedLocal, hasReturnedOwnedLocal)
 			l.emitFunctionTempRegionReset(s.At)
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRReturn, Pos: s.At})
@@ -902,12 +1114,14 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return err
 		}
 		l.emitCleanup(s.At)
+		l.emitOwnedAllocCleanupExcept(s.At, returnedOwnedLocal, hasReturnedOwnedLocal)
 		if l.throwsType == "" {
 			l.emitInoutReturnSlots(s.At)
 		}
 		l.emitFunctionTempRegionReset(s.At)
 		l.emit(ir.IRInstr{Kind: ir.IRReturn, Pos: s.At})
 	case *frontend.ThrowStmt:
+		thrownOwnedLocal, hasThrownOwnedLocal := l.returnedOwnedAllocLocal(s.Value)
 		if l.stagedTaskTarget.SlotCount > 4 {
 			if l.throwsType == "" {
 				return fmt.Errorf("%s: throw is only allowed in throwing functions", frontend.FormatPos(s.At))
@@ -936,6 +1150,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				return err
 			}
 			l.emitCleanup(s.At)
+			l.emitOwnedAllocCleanupExcept(s.At, thrownOwnedLocal, hasThrownOwnedLocal)
 			l.emitFunctionTempRegionReset(s.At)
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 1, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRReturn, Pos: s.At})
@@ -959,6 +1174,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return err
 		}
 		l.emitCleanup(s.At)
+		l.emitOwnedAllocCleanupExcept(s.At, thrownOwnedLocal, hasThrownOwnedLocal)
 		l.emitFunctionTempRegionReset(s.At)
 		l.emit(ir.IRInstr{Kind: ir.IRReturn, Pos: s.At})
 	case *frontend.DeferStmt:
@@ -976,6 +1192,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return err
 		}
 		l.emitCleanupSince(loop.cleanupDepth, s.At)
+		l.emitOwnedAllocCleanupFromScope(loop.ownedScopeDepth, s.At)
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: loop.breakLabel, Pos: s.At})
 	case *frontend.ContinueStmt:
 		loop, ok := l.currentLoop()
@@ -986,6 +1203,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return err
 		}
 		l.emitCleanupSince(loop.cleanupDepth, s.At)
+		l.emitOwnedAllocCleanupFromScope(loop.ownedScopeDepth, s.At)
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: loop.continueLabel, Pos: s.At})
 	case *frontend.IslandStmt:
 		slots, err := l.lowerExpr(s.Size)
@@ -1127,6 +1345,8 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		for i := info.SlotCount - 1; i >= 0; i-- {
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base + i, Pos: s.At})
 		}
+		l.rememberOwnedLocalScopeDepth(info)
+		l.rememberOwnedAllocCleanupForLet(s.Name, info, s.Value)
 		l.rememberRangeMetadataForLocal(s.Name, s.Value)
 		if info.SlotCount == 1 {
 			l.rememberRawPtrOffsetAlias(info.Base, s.Value)
@@ -1200,6 +1420,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		if id, ok := s.Target.(*frontend.IdentExpr); ok {
 			if g, ok := l.globals[id.Name]; ok {
+				transferredOwnedLocal, hasTransferredOwnedLocal := l.ownedAllocCleanupLocalForExpr(s.Value)
 				var slots int
 				var err error
 				if g.FunctionTypeValue {
@@ -1220,6 +1441,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				}
 				for i := slotCount - 1; i >= 0; i-- {
 					l.emit(ir.IRInstr{Kind: ir.IRStoreGlobal, Local: g.DataIndex + i, Pos: s.At})
+				}
+				if hasTransferredOwnedLocal {
+					l.forgetOwnedAllocCleanupLocal(transferredOwnedLocal)
 				}
 				return nil
 			}
@@ -1271,6 +1495,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err != nil {
 			return err
 		}
+		transferredCleanup, hasTransferredCleanup := l.ownedAllocCleanupForExpr(s.Value)
 		slots, err := l.lowerExprAs(s.Value, target.TypeName)
 		if err != nil {
 			return err
@@ -1284,6 +1509,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		for i := target.SlotCount - 1; i >= 0; i-- {
 			l.emit(ir.IRInstr{Kind: storeKind, Local: target.Base + i, Pos: s.At})
+		}
+		if !target.Global && target.SlotCount == 1 && hasTransferredCleanup {
+			l.transferOwnedAllocCleanupToLocal(transferredCleanup, target.Base)
 		}
 		if !target.Global && target.SlotCount == 1 {
 			if id, ok := s.Target.(*frontend.IdentExpr); ok {
@@ -1725,6 +1953,12 @@ type lowerer struct {
 	stackAllocationLowering    bool
 	functionTempRegionLowering bool
 	functionTempRegionEntered  bool
+	ownedAllocDropLowering     bool
+	ownedCleanupScopeDepth     int
+	ownedAllocCleanups         []ownedAllocCleanup
+	ownedLocalScopeDepth       map[int]int
+	ownedReturnSummaries       map[string]ownedReturnSummary
+	ownedParams                []ir.IROwnedParam
 	scalarSlices               map[string]scalarSliceLocal
 	rawPtrOffsetLocals         map[int]rawPtrOffsetLocal
 	preparedStringFields       map[string]bool
@@ -1748,6 +1982,20 @@ type scalarSliceLocal struct {
 	elemType    string
 	length      int64
 	elementBase int
+}
+
+type ownedAllocCleanup struct {
+	local       int
+	scopeDepth  int
+	layoutID    string
+	domain      ir.IROwnershipDomain
+	releaseKind ir.IRReleaseKind
+}
+
+type ownedReturnSummary struct {
+	layoutID    string
+	domain      ir.IROwnershipDomain
+	releaseKind ir.IRReleaseKind
 }
 
 type whileRangeProof struct {
@@ -1857,10 +2105,11 @@ func throwingReturnSlotCount(successSlots, errorSlots int) int {
 }
 
 type loopLabels struct {
-	continueLabel int
-	breakLabel    int
-	cleanupDepth  int
-	deferDepth    int
+	continueLabel   int
+	breakLabel      int
+	cleanupDepth    int
+	ownedScopeDepth int
+	deferDepth      int
 }
 
 type deferFrame struct {
@@ -1969,6 +2218,285 @@ func (l *lowerer) emitCleanupRawSince(start int, pos frontend.Position) {
 	}
 }
 
+func (l *lowerer) emitOwnedAllocCleanup(pos frontend.Position) {
+	l.emitOwnedAllocCleanupFromScope(1, pos)
+}
+
+func (l *lowerer) emitOwnedAllocCleanupExcept(
+	pos frontend.Position,
+	skipLocal int,
+	hasSkip bool,
+) {
+	l.emitOwnedAllocCleanupFromScopeExcept(1, pos, skipLocal, hasSkip)
+}
+
+func (l *lowerer) emitOwnedAllocCleanupFromScope(minScopeDepth int, pos frontend.Position) {
+	l.emitOwnedAllocCleanupFromScopeExcept(minScopeDepth, pos, -1, false)
+}
+
+func (l *lowerer) emitOwnedAllocCleanupFromScopeExcept(minScopeDepth int, pos frontend.Position, skipLocal int, hasSkip bool) {
+	for i := len(l.ownedAllocCleanups) - 1; i >= 0; i-- {
+		cleanup := l.ownedAllocCleanups[i]
+		scopeDepth := cleanup.scopeDepth
+		if scopeDepth == 0 {
+			scopeDepth = 1
+		}
+		if scopeDepth < minScopeDepth {
+			continue
+		}
+		if hasSkip && cleanup.local == skipLocal {
+			continue
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.local, Pos: pos})
+		l.emit(ir.IRInstr{
+			Kind:            ir.IRDropOwned,
+			LayoutID:        cleanup.layoutID,
+			OwnershipDomain: cleanup.domain,
+			ReleaseKind:     cleanup.releaseKind,
+			Pos:             pos,
+		})
+		l.emit(ir.IRInstr{
+			Kind:            ir.IRReleaseAllocation,
+			LayoutID:        cleanup.layoutID,
+			OwnershipDomain: cleanup.domain,
+			ReleaseKind:     cleanup.releaseKind,
+			Pos:             pos,
+		})
+	}
+}
+
+func (l *lowerer) emitOwnedAllocCleanupRaw(pos frontend.Position) {
+	for i := len(l.ownedAllocCleanups) - 1; i >= 0; i-- {
+		cleanup := l.ownedAllocCleanups[i]
+		l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.local, Pos: pos})
+		l.emitRaw(ir.IRInstr{
+			Kind:            ir.IRDropOwned,
+			LayoutID:        cleanup.layoutID,
+			OwnershipDomain: cleanup.domain,
+			ReleaseKind:     cleanup.releaseKind,
+			Pos:             pos,
+		})
+		l.emitRaw(ir.IRInstr{
+			Kind:            ir.IRReleaseAllocation,
+			LayoutID:        cleanup.layoutID,
+			OwnershipDomain: cleanup.domain,
+			ReleaseKind:     cleanup.releaseKind,
+			Pos:             pos,
+		})
+	}
+}
+
+func (l *lowerer) rememberOwnedLocalScopeDepth(info semantics.LocalInfo) {
+	if !l.ownedAllocDropLowering || info.SlotCount != 1 {
+		return
+	}
+	l.ownedLocalScopeDepth[info.Base] = l.currentOwnedCleanupScopeDepth()
+}
+
+func (l *lowerer) currentOwnedCleanupScopeDepth() int {
+	if l.ownedCleanupScopeDepth > 0 {
+		return l.ownedCleanupScopeDepth
+	}
+	return 1
+}
+
+func (l *lowerer) ownedLocalScopeDepthForLocal(local int) int {
+	if scopeDepth, ok := l.ownedLocalScopeDepth[local]; ok && scopeDepth > 0 {
+		return scopeDepth
+	}
+	return l.currentOwnedCleanupScopeDepth()
+}
+
+func (l *lowerer) returnedOwnedAllocLocal(expr frontend.Expr) (int, bool) {
+	return l.ownedAllocCleanupLocalForExpr(expr)
+}
+
+func (l *lowerer) ownedAllocCleanupLocalForExpr(expr frontend.Expr) (int, bool) {
+	id, ok := expr.(*frontend.IdentExpr)
+	if !ok {
+		return -1, false
+	}
+	info, ok := l.locals[id.Name]
+	if !ok {
+		return -1, false
+	}
+	for _, cleanup := range l.ownedAllocCleanups {
+		if cleanup.local == info.Base {
+			return cleanup.local, true
+		}
+	}
+	return -1, false
+}
+
+func (l *lowerer) forgetOwnedAllocCleanupLocal(local int) {
+	out := l.ownedAllocCleanups[:0]
+	for _, cleanup := range l.ownedAllocCleanups {
+		if cleanup.local != local {
+			out = append(out, cleanup)
+		}
+	}
+	l.ownedAllocCleanups = out
+}
+
+func (l *lowerer) consumedOwnedAllocLocals(
+	args []frontend.Expr,
+	paramOwnership []string,
+) []int {
+	if !l.ownedAllocDropLowering {
+		return nil
+	}
+	locals := []int(nil)
+	for i, arg := range args {
+		if i >= len(paramOwnership) || paramOwnership[i] != "consume" {
+			continue
+		}
+		local, ok := l.ownedAllocCleanupLocalForExpr(arg)
+		if !ok {
+			continue
+		}
+		locals = append(locals, local)
+	}
+	return locals
+}
+
+func (l *lowerer) forgetOwnedAllocCleanupsFromScope(minScopeDepth int) {
+	out := l.ownedAllocCleanups[:0]
+	for _, cleanup := range l.ownedAllocCleanups {
+		scopeDepth := cleanup.scopeDepth
+		if scopeDepth == 0 {
+			scopeDepth = 1
+		}
+		if scopeDepth < minScopeDepth {
+			out = append(out, cleanup)
+		}
+	}
+	l.ownedAllocCleanups = out
+}
+
+func (l *lowerer) transferOwnedAllocCleanupToLocal(cleanup ownedAllocCleanup, local int) {
+	l.forgetOwnedAllocCleanupLocal(cleanup.local)
+	if cleanup.local != local {
+		l.forgetOwnedAllocCleanupLocal(local)
+	}
+	cleanup.local = local
+	cleanup.scopeDepth = l.ownedLocalScopeDepthForLocal(local)
+	l.ownedAllocCleanups = append(l.ownedAllocCleanups, cleanup)
+}
+
+func (l *lowerer) rememberOwnedAllocCleanupForLet(
+	name string,
+	info semantics.LocalInfo,
+	value frontend.Expr,
+) {
+	if !l.ownedAllocDropLowering || info.TypeName != "ptr" || info.SlotCount != 1 {
+		return
+	}
+	if sourceCleanup, ok := l.ownedAllocCleanupForExpr(value); ok {
+		l.transferOwnedAllocCleanupToLocal(sourceCleanup, info.Base)
+		return
+	}
+	if summary, ok := l.ownedReturnSummaryForCallExpr(value); ok {
+		l.ownedAllocCleanups = append(l.ownedAllocCleanups, ownedAllocCleanup{
+			local:       info.Base,
+			scopeDepth:  l.ownedLocalScopeDepthForLocal(info.Base),
+			layoutID:    summary.layoutID,
+			domain:      summary.domain,
+			releaseKind: summary.releaseKind,
+		})
+		return
+	}
+	if !isDirectAllocBytesCall(value) {
+		return
+	}
+	l.ownedAllocCleanups = append(l.ownedAllocCleanups, ownedAllocCleanup{
+		local:       info.Base,
+		scopeDepth:  l.ownedLocalScopeDepthForLocal(info.Base),
+		layoutID:    "layout:core.alloc_bytes:" + name,
+		domain:      ir.IROwnershipDomainHeap,
+		releaseKind: ir.IRReleaseKindLinuxMmap,
+	})
+}
+
+func (l *lowerer) rememberOwnedAllocCleanupForConsumedParam(
+	fnName string,
+	param frontend.ParamDecl,
+	info semantics.LocalInfo,
+) {
+	if !l.ownedAllocDropLowering ||
+		param.Ownership != "consume" ||
+		info.TypeName != "ptr" ||
+		info.SlotCount != 1 {
+		return
+	}
+	layoutID := fmt.Sprintf("layout:consume_param:%s:%s", fnName, param.Name)
+	cleanup := ownedAllocCleanup{
+		local:       info.Base,
+		scopeDepth:  l.ownedLocalScopeDepthForLocal(info.Base),
+		layoutID:    layoutID,
+		domain:      ir.IROwnershipDomainHeap,
+		releaseKind: ir.IRReleaseKindLinuxMmap,
+	}
+	l.forgetOwnedAllocCleanupLocal(info.Base)
+	l.ownedAllocCleanups = append(l.ownedAllocCleanups, cleanup)
+	l.ownedParams = append(l.ownedParams, ir.IROwnedParam{
+		Local:           info.Base,
+		LayoutID:        cleanup.layoutID,
+		OwnershipDomain: cleanup.domain,
+		ReleaseKind:     cleanup.releaseKind,
+	})
+}
+
+func (l *lowerer) ownedAllocCleanupForExpr(expr frontend.Expr) (ownedAllocCleanup, bool) {
+	local, ok := l.ownedAllocCleanupLocalForExpr(expr)
+	if !ok {
+		return ownedAllocCleanup{}, false
+	}
+	for _, cleanup := range l.ownedAllocCleanups {
+		if cleanup.local == local {
+			return cleanup, true
+		}
+	}
+	return ownedAllocCleanup{}, false
+}
+
+func (l *lowerer) ownedReturnSummaryForCallExpr(expr frontend.Expr) (ownedReturnSummary, bool) {
+	if !l.ownedAllocDropLowering {
+		return ownedReturnSummary{}, false
+	}
+	call, ok := expr.(*frontend.CallExpr)
+	if !ok || call == nil {
+		return ownedReturnSummary{}, false
+	}
+	call = lowerCallExprWithBuiltinAlias(call)
+	sig, ok := l.funcs[call.Name]
+	if !ok || sig.ReturnSlots != 1 || sig.ThrowsType != "" {
+		return ownedReturnSummary{}, false
+	}
+	for _, ownership := range sig.ParamOwnership {
+		if ownership == "inout" {
+			return ownedReturnSummary{}, false
+		}
+	}
+	return l.ownedReturnSummaryForCallName(call.Name)
+}
+
+func (l *lowerer) ownedReturnSummaryForCallName(name string) (ownedReturnSummary, bool) {
+	if !l.ownedAllocDropLowering || len(l.ownedReturnSummaries) == 0 {
+		return ownedReturnSummary{}, false
+	}
+	summary, ok := l.ownedReturnSummaries[name]
+	return summary, ok
+}
+
+func isDirectAllocBytesCall(expr frontend.Expr) bool {
+	call, ok := expr.(*frontend.CallExpr)
+	if !ok {
+		return false
+	}
+	call = lowerCallExprWithBuiltinAlias(call)
+	return call.Name == "core.alloc_bytes"
+}
+
 func (l *lowerer) emitZeroSlots(count int, pos frontend.Position) {
 	for i := 0; i < count; i++ {
 		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
@@ -2051,6 +2579,7 @@ func (l *lowerer) emitPolicyFailureHandler(pos frontend.Position) {
 			pos,
 		); err == nil {
 			l.emitCleanupRaw(pos)
+			l.emitOwnedAllocCleanupRaw(pos)
 			l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: policyFailureStatusTrap, Pos: pos})
 			l.emitRaw(ir.IRInstr{Kind: ir.IRReturn, Pos: pos})
 			return
@@ -2068,6 +2597,7 @@ func (l *lowerer) emitPolicyFailureHandler(pos frontend.Position) {
 		l.emitZeroSlotsRaw(l.abiReturnSlots, pos)
 	}
 	l.emitCleanupRaw(pos)
+	l.emitOwnedAllocCleanupRaw(pos)
 	l.emitRaw(ir.IRInstr{Kind: ir.IRReturn, Pos: pos})
 }
 
@@ -2557,10 +3087,11 @@ func isThrowIntLike(typeName string) bool {
 
 func (l *lowerer) pushLoop(continueLabel, breakLabel int) {
 	l.loopStack = append(l.loopStack, loopLabels{
-		continueLabel: continueLabel,
-		breakLabel:    breakLabel,
-		cleanupDepth:  len(l.cleanupIslands),
-		deferDepth:    len(l.deferFrames),
+		continueLabel:   continueLabel,
+		breakLabel:      breakLabel,
+		cleanupDepth:    len(l.cleanupIslands),
+		ownedScopeDepth: l.currentOwnedCleanupScopeDepth() + 1,
+		deferDepth:      len(l.deferFrames),
 	})
 }
 
@@ -2657,6 +3188,24 @@ func VerifyFunc(fn ir.IRFunc) error {
 			fn.ParamSlots,
 			fn.LocalSlots,
 		)
+	}
+	for i, param := range fn.OwnedParams {
+		if param.Local < 0 || param.Local >= fn.LocalSlots {
+			return irVerifierError(
+				"ir verifier: %s owned param local %d out of range (index=%d locals=%d)",
+				fn.Name,
+				param.Local,
+				i,
+				fn.LocalSlots,
+			)
+		}
+		if param.LayoutID == "" || param.OwnershipDomain == "" || param.ReleaseKind == "" {
+			return irVerifierError(
+				"ir verifier: %s owned param local %d missing typed release metadata",
+				fn.Name,
+				param.Local,
+			)
+		}
 	}
 	labels := make(map[int]int)
 	for i, instr := range fn.Instrs {
@@ -2775,6 +3324,27 @@ func VerifyFunc(fn ir.IRFunc) error {
 					sig.ParamSlots,
 					sig.ReturnSlots,
 				)
+			}
+			hasOwnedReturnMetadata := instr.LayoutID != "" ||
+				instr.OwnershipDomain != "" ||
+				instr.ReleaseKind != ""
+			if hasOwnedReturnMetadata {
+				if instr.RetSlots != 1 {
+					return verifyError(
+						fn,
+						i,
+						"call %q owned return metadata requires one return slot",
+						instr.Name,
+					)
+				}
+				if instr.LayoutID == "" || instr.OwnershipDomain == "" || instr.ReleaseKind == "" {
+					return verifyError(
+						fn,
+						i,
+						"call %q owned return metadata is incomplete",
+						instr.Name,
+					)
+				}
 			}
 		case ir.IRSymAddr:
 			if instr.Name == "" {
@@ -3170,6 +3740,10 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 	case ir.IRIslandReset:
 		return 1, 1, true
 	case ir.IRIslandFree:
+		return 1, 0, true
+	case ir.IRDropOwned:
+		return 1, 1, true
+	case ir.IRReleaseAllocation:
 		return 1, 0, true
 	case ir.IRCapIO, ir.IRCapMem, ir.IRSymAddr:
 		return 0, 1, true

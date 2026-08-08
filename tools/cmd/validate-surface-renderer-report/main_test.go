@@ -58,7 +58,8 @@ func validSurfaceRendererReportJSON() string {
     "production_path": true,
     "evidence_schema": "tetra.surface.software-renderer.v1",
     "release_gate": "scripts/release/surface/release-gate.sh",
-    "report": "reports/surface-release-v1-p06-rerun/block-system/headless/surface-headless-block-system.json"
+    "report": "reports/surface-release-v1-p06-rerun/block-system/headless/` +
+		`surface-headless-block-system.json"
   },
   "gpu_compositor": {
     "status": "experimental",
@@ -90,9 +91,24 @@ func validSurfaceRendererReportJSON() string {
     "software_only_prod_stable_allowed": true
   },
   "cases": [
-    {"name":"software-only scoped production go decision","kind":"positive","ran":true,"pass":true},
-    {"name":"gpu production without target-host backend reports rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"docs gpu renderer production overclaim rejected","kind":"negative","ran":true,"pass":true}
+    {
+      "name":"software-only scoped production go decision",
+      "kind":"positive",
+      "ran":true,
+      "pass":true
+    },
+    {
+      "name":"gpu production without target-host backend reports rejected",
+      "kind":"negative",
+      "ran":true,
+      "pass":true
+    },
+    {
+      "name":"docs gpu renderer production overclaim rejected",
+      "kind":"negative",
+      "ran":true,
+      "pass":true
+    }
   ]
 }
 `

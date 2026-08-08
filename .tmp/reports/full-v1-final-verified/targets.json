@@ -1,0 +1,12 @@
+{
+  "supported": [
+    "linux-x64",
+    "windows-x64",
+    "macos-x64"
+  ],
+  "build_only": [
+    "wasm32-wasi",
+    "wasm32-web"
+  ],
+  "planned": []
+}

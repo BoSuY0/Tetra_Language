@@ -92,5 +92,12 @@ worktree:
 | `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json` | pass |
 | `git diff --check` | pass |
 | `graphify update .` | pass after registry/code edits |
-| `go run ./create_dumps.go` | creates current dump artifacts |
+| Current `scripts/dev/dump-project.sh` command | creates current dump artifacts |
 | `rg -n "truthful-performance-core-baseline|tetra.truthful-performance-core.baseline.20260602.v1" dumps` | proves dump visibility |
+
+Current dump creation command:
+
+```bash
+bash scripts/dev/dump-project.sh --all --no-summary --clean-output-dir \
+  --split-max-bytes 5242880 --out dumps/project_dump.md
+```

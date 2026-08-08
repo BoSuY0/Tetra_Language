@@ -108,13 +108,13 @@ type ElectronComparison struct {
 }
 
 type NegativeGuards struct {
-	MissingBaselineRejected               bool `json:"missing_baseline_rejected"`
-	MissingEnvironmentRejected            bool `json:"missing_environment_rejected"`
-	ImpossibleNumbersRejected             bool `json:"impossible_numbers_rejected"`
-	UnboundedCacheRejected                bool `json:"unbounded_cache_rejected"`
-	UnsupportedElectronSpeedClaimRejected bool `json:"unsupported_electron_speed_claim_rejected"`
-	FastestUIFrameworkClaimRejected       bool `json:"fastest_ui_framework_claim_rejected"`
-	ZeroMemoryOverheadClaimRejected       bool `json:"zero_memory_overhead_claim_rejected"`
+	MissingBaselineRejected          bool `json:"missing_baseline_rejected"`
+	MissingEnvironmentRejected       bool `json:"missing_environment_rejected"`
+	ImpossibleNumbersRejected        bool `json:"impossible_numbers_rejected"`
+	UnboundedCacheRejected           bool `json:"unbounded_cache_rejected"`
+	UnsupportedElectronSpeedRejected bool `json:"unsupported_electron_speed_claim_rejected"`
+	FastestUIFrameworkClaimRejected  bool `json:"fastest_ui_framework_claim_rejected"`
+	ZeroMemoryOverheadClaimRejected  bool `json:"zero_memory_overhead_claim_rejected"`
 }
 
 type CaseReport struct {
@@ -186,10 +186,16 @@ func validateIdentity(report Report) []string {
 		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelSurfacePerfV1))
 	}
 	if report.Scope != "surface-v1-scoped-linux-web-performance-memory" {
-		issues = append(issues, fmt.Sprintf("scope is %q, want surface-v1-scoped-linux-web-performance-memory", report.Scope))
+		issues = append(issues, fmt.Sprintf(
+			"scope is %q, want surface-v1-scoped-linux-web-performance-memory",
+			report.Scope,
+		))
 	}
 	if report.ReleaseScope != "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI", report.ReleaseScope))
+		issues = append(issues, fmt.Sprintf(
+			"release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+			report.ReleaseScope,
+		))
 	}
 	if !validGitHead(report.GitHead) {
 		issues = append(issues, "git_head must be a 40-hex same-commit revision")
@@ -240,10 +246,16 @@ func validateTargets(targets []TargetEvidence) []string {
 		}
 		if target.ProductionClaim {
 			if target.Target != "linux-x64" && target.Target != "wasm32-web" {
-				issues = append(issues, fmt.Sprintf("target %s performance production claim is unsupported", target.Target))
+				issues = append(issues, fmt.Sprintf(
+					"target %s performance production claim is unsupported",
+					target.Target,
+				))
 			}
 			if !target.SmokeRan || !target.Pass {
-				issues = append(issues, fmt.Sprintf("target %s production performance claim requires passing smoke", target.Target))
+				issues = append(issues, fmt.Sprintf(
+					"target %s production performance claim requires passing smoke",
+					target.Target,
+				))
 			}
 		}
 		if target.SmokeRan && !target.Pass {
@@ -252,7 +264,10 @@ func validateTargets(targets []TargetEvidence) []string {
 	}
 	for target, ok := range required {
 		if !ok {
-			issues = append(issues, fmt.Sprintf("target %s requires scoped production performance smoke", target))
+			issues = append(issues, fmt.Sprintf(
+				"target %s requires scoped production performance smoke",
+				target,
+			))
 		}
 	}
 	return issues
@@ -354,14 +369,28 @@ func validateBudgets(budgets []BudgetMeasurement) []string {
 		switch budget.Comparator {
 		case "", "less_or_equal":
 			if budget.Budget > 0 && budget.Observed > budget.Budget {
-				issues = append(issues, fmt.Sprintf("budget %s observed %.3f exceeds budget %.3f", name, budget.Observed, budget.Budget))
+				issues = append(issues, fmt.Sprintf(
+					"budget %s observed %.3f exceeds budget %.3f",
+					name,
+					budget.Observed,
+					budget.Budget,
+				))
 			}
 		case "greater_or_equal":
 			if budget.Budget > 0 && budget.Observed < budget.Budget {
-				issues = append(issues, fmt.Sprintf("budget %s observed %.3f below minimum %.3f", name, budget.Observed, budget.Budget))
+				issues = append(issues, fmt.Sprintf(
+					"budget %s observed %.3f below minimum %.3f",
+					name,
+					budget.Observed,
+					budget.Budget,
+				))
 			}
 		default:
-			issues = append(issues, fmt.Sprintf("budget %s comparator is %q, want less_or_equal or greater_or_equal", name, budget.Comparator))
+			issues = append(issues, fmt.Sprintf(
+				"budget %s comparator is %q, want less_or_equal or greater_or_equal",
+				name,
+				budget.Comparator,
+			))
 		}
 	}
 	for name, ok := range required {
@@ -377,7 +406,12 @@ func validateCaches(caches CacheEvidence) []string {
 	if !caches.Bounded {
 		issues = append(issues, "bounded cache evidence is required")
 	}
-	for _, cache := range []CacheBudget{caches.LayoutCacheBytes, caches.GlyphCacheBytes, caches.AssetCacheBytes} {
+	cacheBudgets := []CacheBudget{
+		caches.LayoutCacheBytes,
+		caches.GlyphCacheBytes,
+		caches.AssetCacheBytes,
+	}
+	for _, cache := range cacheBudgets {
 		name := strings.TrimSpace(cache.Name)
 		if name == "" {
 			issues = append(issues, "cache budget name is required")
@@ -393,9 +427,16 @@ func validateCaches(caches CacheEvidence) []string {
 			issues = append(issues, fmt.Sprintf("cache %s observed value must be positive", name))
 		}
 		if cache.Limit > 0 && cache.Observed > cache.Limit {
-			issues = append(issues, fmt.Sprintf("cache %s observed %.3f exceeds limit %.3f", name, cache.Observed, cache.Limit))
+			issues = append(issues, fmt.Sprintf(
+				"cache %s observed %.3f exceeds limit %.3f",
+				name,
+				cache.Observed,
+				cache.Limit,
+			))
 		}
-		if !strings.Contains(strings.ToLower(cache.EvictionPolicy), "bounded") && !strings.Contains(strings.ToLower(cache.EvictionPolicy), "lru") {
+		evictionPolicy := strings.ToLower(cache.EvictionPolicy)
+		if !strings.Contains(evictionPolicy, "bounded") &&
+			!strings.Contains(evictionPolicy, "lru") {
 			issues = append(issues, fmt.Sprintf("cache %s requires bounded eviction policy", name))
 		}
 	}
@@ -426,8 +467,11 @@ func validateElectronComparison(comparison ElectronComparison) []string {
 		issues = append(issues, "Electron comparison decision is required")
 	}
 	if comparison.FasterThanElectronClaim {
-		if !comparison.StatisticallySupported || comparison.SampleCount < 5 || !comparison.SameAppShape || !comparison.SameOSTarget || !comparison.SameColdWarmState || !comparison.HardwareEnvironment {
-			issues = append(issues, "faster-than-Electron claim requires fair statistically supported comparison with at least 5 samples")
+		if !fairElectronComparison(comparison) {
+			issues = append(issues,
+				"faster-than-Electron claim requires fair statistically supported "+
+					"comparison with at least 5 samples",
+			)
 		}
 	}
 	if comparison.FastestUIFrameworkClaim {
@@ -436,13 +480,25 @@ func validateElectronComparison(comparison ElectronComparison) []string {
 	if comparison.ZeroMemoryOverheadClaim {
 		issues = append(issues, "zero memory overhead claim is rejected")
 	}
-	if strings.Contains(strings.ToLower(comparison.Decision), "fastest ui framework") && !strings.Contains(strings.ToLower(comparison.Decision), "no fastest") {
+	decision := strings.ToLower(comparison.Decision)
+	if strings.Contains(decision, "fastest ui framework") &&
+		!strings.Contains(decision, "no fastest") {
 		issues = append(issues, "fastest UI framework decision claim is rejected")
 	}
-	if strings.Contains(strings.ToLower(comparison.Decision), "zero memory overhead") && !strings.Contains(strings.ToLower(comparison.Decision), "no zero") {
+	if strings.Contains(decision, "zero memory overhead") &&
+		!strings.Contains(decision, "no zero") {
 		issues = append(issues, "zero memory overhead decision claim is rejected")
 	}
 	return issues
+}
+
+func fairElectronComparison(comparison ElectronComparison) bool {
+	return comparison.StatisticallySupported &&
+		comparison.SampleCount >= 5 &&
+		comparison.SameAppShape &&
+		comparison.SameOSTarget &&
+		comparison.SameColdWarmState &&
+		comparison.HardwareEnvironment
 }
 
 func validateNegativeGuards(guards NegativeGuards) []string {
@@ -451,7 +507,7 @@ func validateNegativeGuards(guards NegativeGuards) []string {
 		"missing environment rejected":              guards.MissingEnvironmentRejected,
 		"impossible numbers rejected":               guards.ImpossibleNumbersRejected,
 		"unbounded cache rejected":                  guards.UnboundedCacheRejected,
-		"unsupported Electron speed claim rejected": guards.UnsupportedElectronSpeedClaimRejected,
+		"unsupported Electron speed claim rejected": guards.UnsupportedElectronSpeedRejected,
 		"fastest UI framework claim rejected":       guards.FastestUIFrameworkClaimRejected,
 		"zero memory overhead claim rejected":       guards.ZeroMemoryOverheadClaimRejected,
 	}
@@ -465,7 +521,12 @@ func validateNegativeGuards(guards NegativeGuards) []string {
 }
 
 func validateNonClaims(nonclaims []string) []string {
-	required := []string{"fastest UI framework", "faster-than-Electron", "zero memory overhead", "cross-platform desktop performance"}
+	required := []string{
+		"fastest UI framework",
+		"faster-than-Electron",
+		"zero memory overhead",
+		"cross-platform desktop performance",
+	}
 	haystack := strings.Join(nonclaims, "\n")
 	var issues []string
 	for _, want := range required {
@@ -513,7 +574,10 @@ func validateSafeRelPath(path string) error {
 		return fmt.Errorf("absolute path is forbidden")
 	}
 	clean := filepath.ToSlash(filepath.Clean(path))
-	if clean == "." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") || clean == ".." {
+	if clean == "." ||
+		strings.HasPrefix(clean, "../") ||
+		strings.Contains(clean, "/../") ||
+		clean == ".." {
 		return fmt.Errorf("path must stay inside report root")
 	}
 	return nil

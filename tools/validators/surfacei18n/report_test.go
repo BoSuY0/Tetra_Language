@@ -71,123 +71,218 @@ func TestValidateReportRejectsUnsupportedHostLocaleClaim(t *testing.T) {
 
 func validI18nReport() Report {
 	return Report{
-		Schema:       SchemaV1,
-		Status:       "pass",
-		Level:        LevelSurfaceI18nV1,
-		Scope:        "surface-v1-scoped-linux-web-i18n",
-		ReleaseScope: "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
-		GitHead:      "0123456789abcdef0123456789abcdef01234567",
-		SameCommit:   true,
-		Policy: LocalePolicy{
-			Name:                       "surface-i18n-l10n-hooks-v1",
-			DefaultLocale:              "en-US",
-			FallbackPolicy:             "diagnostic-required",
-			StringIDsRequired:          true,
-			FormattingHooksRequired:    true,
-			TranslationAssetPackaging:  true,
-			MissingFallbackDiagnostics: true,
-			SilentFallbackAllowed:      false,
-			FullICUClaim:               false,
-			FullUnicodeEditorClaim:     false,
-		},
-		Formatters: []FormatterHook{
-			{Name: "number", Strategy: "deterministic-decimal-v1", LocaleAware: true, FullICUClaim: false},
-			{Name: "date", Strategy: "iso-date-locale-pattern-v1", LocaleAware: true, FullICUClaim: false},
-			{Name: "plural", Strategy: "one-other-plural-v1", LocaleAware: true, FullICUClaim: false},
-		},
-		TextScope: TextScope{
-			UTF8Storage:           true,
-			ShapingTier:           "tier1-latin-simple-plus-direction-metadata",
-			LayoutDirection:       "ltr-rtl-layout-metadata-v1",
-			LTRLayoutEvidence:     true,
-			RTLLayoutEvidence:     true,
-			FullBidiClaim:         false,
-			BidiShapingEvidence:   "nonclaim: full bidi shaping stays outside P30",
-			ComplexScriptNonclaim: true,
-		},
-		Package: TranslationPackage{
-			Manifest:                    ArtifactRef{Path: "locales/surface-locales.manifest.json", SHA256: validSHA("11"), Size: 256},
-			TranslationAssetsPackaged:   true,
-			LocaleResourceHashesPresent: true,
-			SameCommit:                  true,
-		},
-		Locales: []LocaleResource{
-			{
-				Locale:              "en-US",
-				Direction:           "ltr",
-				ResourcePath:        "locales/en-US.json",
-				SHA256:              validSHA("22"),
-				Size:                320,
-				StringIDs:           []string{"app.title", "nav.settings", "action.save", "count.files.one", "count.files.other"},
-				RequiredStringIDs:   []string{"app.title", "nav.settings", "action.save", "count.files.one", "count.files.other"},
-				ResourcePresent:     true,
-				DiagnosticOnMissing: true,
-				SilentFallback:      false,
-				Packaged:            true,
-				Default:             true,
-			},
-			{
-				Locale:              "es-ES",
-				Direction:           "ltr",
-				ResourcePath:        "locales/es-ES.json",
-				SHA256:              validSHA("33"),
-				Size:                328,
-				StringIDs:           []string{"app.title", "nav.settings", "action.save", "count.files.one", "count.files.other"},
-				RequiredStringIDs:   []string{"app.title", "nav.settings", "action.save", "count.files.one", "count.files.other"},
-				ResourcePresent:     true,
-				DiagnosticOnMissing: true,
-				SilentFallback:      false,
-				Packaged:            true,
-			},
-			{
-				Locale:              "ar-EG",
-				Direction:           "rtl",
-				ResourcePath:        "locales/ar-EG.json",
-				SHA256:              validSHA("44"),
-				Size:                336,
-				StringIDs:           []string{"app.title", "nav.settings", "action.save", "count.files.one", "count.files.other"},
-				RequiredStringIDs:   []string{"app.title", "nav.settings", "action.save", "count.files.one", "count.files.other"},
-				ResourcePresent:     true,
-				DiagnosticOnMissing: true,
-				SilentFallback:      false,
-				Packaged:            true,
-			},
-		},
-		Targets: []TargetLocaleStatus{
-			{Target: "linux-x64", Tier: "production", ProductionClaim: true, LocaleResourceSmoke: true, LayoutDirectionSmoke: true, Evidence: "linux-x64 localized surface app render smoke"},
-			{Target: "wasm32-web", Tier: "production", ProductionClaim: true, LocaleResourceSmoke: true, LayoutDirectionSmoke: true, Evidence: "wasm32-web browser-canvas localized render smoke"},
-			{Target: "windows-x64", Tier: "nonclaim", ProductionClaim: false, LocaleResourceSmoke: false, LayoutDirectionSmoke: false, Evidence: "blocked until target-host locale packaging evidence exists"},
-			{Target: "macos-x64", Tier: "nonclaim", ProductionClaim: false, LocaleResourceSmoke: false, LayoutDirectionSmoke: false, Evidence: "blocked until target-host locale packaging evidence exists"},
-		},
-		Operations: []Operation{
-			{Name: "localized app build", Kind: "build", Ran: true, Pass: true},
-			{Name: "localized app render", Kind: "render", Ran: true, Pass: true},
-			{Name: "locale resource packaging", Kind: "package", Ran: true, Pass: true},
-			{Name: "missing locale diagnostics", Kind: "diagnostic", Ran: true, Pass: true},
-		},
-		NegativeGuards: NegativeGuards{
-			FullBidiWithoutShapingRejected: true,
-			MissingLocaleResourceRejected:  true,
-			SilentFallbackRejected:         true,
-			MissingStringIDRejected:        true,
-			UnpackagedTranslationRejected:  true,
-			UnsupportedHostLocaleRejected:  true,
-			FullICUClaimRejected:           true,
-		},
-		NonClaims: []string{
-			"No full bidi production shaping beyond scoped layout direction metadata.",
-			"No full ICU or CLDR database claim.",
-			"No full Unicode editor-grade localization semantics.",
-			"No platform-native localization framework parity claim.",
-		},
-		Cases: []CaseReport{
-			{Name: "basic localized Surface app builds", Kind: "positive", Ran: true, Pass: true},
-			{Name: "basic localized Surface app renders", Kind: "positive", Ran: true, Pass: true},
-			{Name: "full bidi claim without shaping evidence rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "missing locale resource silent fallback rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "unpackaged translation asset rejected", Kind: "negative", Ran: true, Pass: true},
-		},
+		Schema:         SchemaV1,
+		Status:         "pass",
+		Level:          LevelSurfaceI18nV1,
+		Scope:          "surface-v1-scoped-linux-web-i18n",
+		ReleaseScope:   "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+		GitHead:        "0123456789abcdef0123456789abcdef01234567",
+		SameCommit:     true,
+		Policy:         i18nPolicy(),
+		Formatters:     i18nFormatters(),
+		TextScope:      i18nTextScope(),
+		Package:        i18nPackage(),
+		Locales:        i18nLocales(),
+		Targets:        i18nTargets(),
+		Operations:     i18nOperations(),
+		NegativeGuards: i18nNegativeGuards(),
+		NonClaims:      i18nNonClaims(),
+		Cases:          i18nCases(),
 	}
+}
+
+func i18nPolicy() LocalePolicy {
+	return LocalePolicy{
+		Name:                       "surface-i18n-l10n-hooks-v1",
+		DefaultLocale:              "en-US",
+		FallbackPolicy:             "diagnostic-required",
+		StringIDsRequired:          true,
+		FormattingHooksRequired:    true,
+		TranslationAssetPackaging:  true,
+		MissingFallbackDiagnostics: true,
+		SilentFallbackAllowed:      false,
+		FullICUClaim:               false,
+		FullUnicodeEditorClaim:     false,
+	}
+}
+
+func i18nFormatters() []FormatterHook {
+	return []FormatterHook{
+		i18nFormatter("number", "deterministic-decimal-v1"),
+		i18nFormatter("date", "iso-date-locale-pattern-v1"),
+		i18nFormatter("plural", "one-other-plural-v1"),
+	}
+}
+
+func i18nFormatter(name string, strategy string) FormatterHook {
+	return FormatterHook{
+		Name:         name,
+		Strategy:     strategy,
+		LocaleAware:  true,
+		FullICUClaim: false,
+	}
+}
+
+func i18nTextScope() TextScope {
+	return TextScope{
+		UTF8Storage:           true,
+		ShapingTier:           "tier1-latin-simple-plus-direction-metadata",
+		LayoutDirection:       "ltr-rtl-layout-metadata-v1",
+		LTRLayoutEvidence:     true,
+		RTLLayoutEvidence:     true,
+		FullBidiClaim:         false,
+		BidiShapingEvidence:   "nonclaim: full bidi shaping stays outside P30",
+		ComplexScriptNonclaim: true,
+	}
+}
+
+func i18nPackage() TranslationPackage {
+	return TranslationPackage{
+		Manifest:                    i18nArtifact("locales/surface-locales.manifest.json", "11", 256),
+		TranslationAssetsPackaged:   true,
+		LocaleResourceHashesPresent: true,
+		SameCommit:                  true,
+	}
+}
+
+func i18nArtifact(path string, hashPair string, size int64) ArtifactRef {
+	return ArtifactRef{Path: path, SHA256: validSHA(hashPair), Size: size}
+}
+
+func i18nLocales() []LocaleResource {
+	return []LocaleResource{
+		i18nLocale("en-US", "ltr", "locales/en-US.json", "22", 320, true),
+		i18nLocale("es-ES", "ltr", "locales/es-ES.json", "33", 328, false),
+		i18nLocale("ar-EG", "rtl", "locales/ar-EG.json", "44", 336, false),
+	}
+}
+
+func i18nLocale(
+	locale string,
+	direction string,
+	path string,
+	hashPair string,
+	size int64,
+	defaultLocale bool,
+) LocaleResource {
+	ids := i18nRequiredIDs()
+	return LocaleResource{
+		Locale:              locale,
+		Direction:           direction,
+		ResourcePath:        path,
+		SHA256:              validSHA(hashPair),
+		Size:                size,
+		StringIDs:           ids,
+		RequiredStringIDs:   ids,
+		ResourcePresent:     true,
+		DiagnosticOnMissing: true,
+		SilentFallback:      false,
+		Packaged:            true,
+		Default:             defaultLocale,
+	}
+}
+
+func i18nRequiredIDs() []string {
+	return []string{
+		"app.title",
+		"nav.settings",
+		"action.save",
+		"count.files.one",
+		"count.files.other",
+	}
+}
+
+func i18nTargets() []TargetLocaleStatus {
+	return []TargetLocaleStatus{
+		i18nTarget(
+			"linux-x64",
+			"production",
+			true,
+			"linux-x64 localized surface app render smoke",
+		),
+		i18nTarget(
+			"wasm32-web",
+			"production",
+			true,
+			"wasm32-web browser-canvas localized render smoke",
+		),
+		i18nTarget(
+			"windows-x64",
+			"nonclaim",
+			false,
+			"blocked until target-host locale packaging evidence exists",
+		),
+		i18nTarget(
+			"macos-x64",
+			"nonclaim",
+			false,
+			"blocked until target-host locale packaging evidence exists",
+		),
+	}
+}
+
+func i18nTarget(
+	target string,
+	tier string,
+	production bool,
+	evidence string,
+) TargetLocaleStatus {
+	return TargetLocaleStatus{
+		Target:               target,
+		Tier:                 tier,
+		ProductionClaim:      production,
+		LocaleResourceSmoke:  production,
+		LayoutDirectionSmoke: production,
+		Evidence:             evidence,
+	}
+}
+
+func i18nOperations() []Operation {
+	return []Operation{
+		i18nOperation("localized app build", "build"),
+		i18nOperation("localized app render", "render"),
+		i18nOperation("locale resource packaging", "package"),
+		i18nOperation("missing locale diagnostics", "diagnostic"),
+	}
+}
+
+func i18nOperation(name string, kind string) Operation {
+	return Operation{Name: name, Kind: kind, Ran: true, Pass: true}
+}
+
+func i18nNegativeGuards() NegativeGuards {
+	return NegativeGuards{
+		FullBidiWithoutShapingRejected: true,
+		MissingLocaleResourceRejected:  true,
+		SilentFallbackRejected:         true,
+		MissingStringIDRejected:        true,
+		UnpackagedTranslationRejected:  true,
+		UnsupportedHostLocaleRejected:  true,
+		FullICUClaimRejected:           true,
+	}
+}
+
+func i18nNonClaims() []string {
+	return []string{
+		"No full bidi production shaping beyond scoped layout direction metadata.",
+		"No full ICU or CLDR database claim.",
+		"No full Unicode editor-grade localization semantics.",
+		"No platform-native localization framework parity claim.",
+	}
+}
+
+func i18nCases() []CaseReport {
+	return []CaseReport{
+		i18nCase("basic localized Surface app builds", "positive"),
+		i18nCase("basic localized Surface app renders", "positive"),
+		i18nCase("full bidi claim without shaping evidence rejected", "negative"),
+		i18nCase("missing locale resource silent fallback rejected", "negative"),
+		i18nCase("unpackaged translation asset rejected", "negative"),
+	}
+}
+
+func i18nCase(name string, kind string) CaseReport {
+	return CaseReport{Name: name, Kind: kind, Ran: true, Pass: true}
 }
 
 func mustReportJSON(t *testing.T, report Report) []byte {

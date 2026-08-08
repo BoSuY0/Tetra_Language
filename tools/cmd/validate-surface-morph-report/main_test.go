@@ -125,7 +125,10 @@ func TestMorphReportCLIRecipeAuthoringRejectsIncompleteProductionFamilyLibrary(t
 	morph.Authoring.PolishedRecipeCount = len(morph.Recipes)
 	err := surface.ValidateMorphStyleTokenBoundary(morph)
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "recipe_count") {
-		t.Fatalf("ValidateMorphStyleTokenBoundary err = %v, want missing stable recipe family rejection", err)
+		t.Fatalf(
+			"ValidateMorphStyleTokenBoundary err = %v, want missing stable recipe family rejection",
+			err,
+		)
 	}
 }
 
@@ -140,14 +143,14 @@ func stableMorphBoundaryForCLITest() *surface.MorphReport {
 			Version:                        "1",
 			CSSReplacementLevel:            "typed-style-graph-candidate-v1",
 			VocabularyFrozen:               true,
-			TokenCategories:                []string{"color", "space", "spacing", "radius", "border", "elevation", "opacity", "typography", "type", "motion", "z", "assets", "density"},
+			TokenCategories:                morphTokenCategoriesForCLITest(),
 			MaterialSlots:                  []string{"fill", "border", "radius", "shadow", "overlay"},
-			AffordanceRoles:                []string{"action", "field.text", "toggle", "navigation", "region", "overlay", "status"},
+			AffordanceRoles:                morphAffordanceRolesForCLITest(),
 			RecipeOutputs:                  []string{"Block"},
-			StateSelectors:                 []string{"hover", "pressed", "focusVisible", "selected", "disabled", "error", "loading"},
+			StateSelectors:                 morphStateSelectorsForCLITest(),
 			MotionProperties:               []string{"fill", "opacity", "transform"},
-			OverrideOrder:                  []string{"capsule", "tokens", "materials", "affordances", "state_lenses", "motion", "recipes", "accessibility_safety"},
-			ConflictDiagnostics:            []string{"alias_cycle", "duplicate_recipe", "duplicate_token_source", "unresolved_token", "raw_literal", "unsupported_css_cascade", "forbidden_runtime_import", "global_style_leak", "specificity_ambiguity", "raw_css_runtime_import"},
+			OverrideOrder:                  morphOverrideOrderForCLITest(),
+			ConflictDiagnostics:            morphConflictDiagnosticsForCLITest(),
 			ImportAllowlist:                []string{"lib.core.block", "lib.core.morph"},
 			CSSCascadeImportsRejected:      true,
 			DOMRuntimeImportsRejected:      true,
@@ -173,29 +176,184 @@ func stableMorphBoundaryForCLITest() *surface.MorphReport {
 			DesignerTokenInputs:      true,
 			GeneratedBlockPropsOnly:  true,
 			RawLiteralStylesRejected: true,
-			NonClaims:                []string{"raw 80-field Block authoring", "CSS cascade", "selector engine", "specificity scoring"},
+			NonClaims:                morphAuthoringNonClaimsForCLITest(),
 		},
 		Recipes: stableMorphRecipesForCLITest(),
 	}
 }
 
-func stableMorphRecipesForCLITest() []surface.MorphRecipeReport {
-	return []surface.MorphRecipeReport{
-		stableMorphRecipeForCLITest("control.action@1", "control.action", []string{"label", "icon"}, []string{"text", "action", "variant"}, []string{"pressed", "focused"}, []string{"role:button", "name", "action"}),
-		stableMorphRecipeForCLITest("field.text@1", "field.text", []string{"label", "control"}, []string{"value", "on_text"}, []string{"focused", "error"}, []string{"role:textbox", "labelled_by", "value"}),
-		stableMorphRecipeForCLITest("control.toggle@1", "control.toggle", []string{"label", "control"}, []string{"checked", "on_toggle"}, []string{"checked", "focused"}, []string{"role:checkbox", "checked", "name"}),
-		stableMorphRecipeForCLITest("command.item@1", "command.item", []string{"icon", "title", "subtitle"}, []string{"title", "subtitle", "icon", "selected"}, []string{"selected", "focused"}, []string{"role:button", "selected", "description"}),
-		stableMorphRecipeForCLITest("navigation.item@1", "navigation.item", []string{"label", "badge"}, []string{"route", "selected"}, []string{"selected", "focused"}, []string{"role:navigation", "current", "name"}),
-		stableMorphRecipeForCLITest("region.panel@1", "region.panel", []string{"header", "body", "actions"}, []string{"title"}, []string{"expanded", "loading"}, []string{"role:region", "labelled_by", "bounds"}),
-		stableMorphRecipeForCLITest("overlay.dialog@1", "overlay.dialog", []string{"title", "body", "actions"}, []string{"open", "dismiss"}, []string{"open", "focus_trap"}, []string{"role:dialog", "modal", "name"}),
-		stableMorphRecipeForCLITest("navigation.tabs@1", "navigation.tabs", []string{"tab", "panel"}, []string{"items", "active"}, []string{"active", "focused"}, []string{"role:tablist", "selected", "controls"}),
-		stableMorphRecipeForCLITest("collection.list@1", "collection.list", []string{"item", "empty"}, []string{"items", "selected"}, []string{"selected", "empty"}, []string{"role:list", "item_count", "selected"}),
-		stableMorphRecipeForCLITest("collection.table-lite@1", "collection.table-lite", []string{"header", "row", "cell"}, []string{"rows", "columns"}, []string{"sorted", "selected"}, []string{"role:table", "row_count", "column_count"}),
-		stableMorphRecipeForCLITest("status.message@1", "status.message", []string{"icon", "message"}, []string{"kind", "text"}, []string{"severity", "live"}, []string{"role:status", "live", "name"}),
+func morphTokenCategoriesForCLITest() []string {
+	return []string{
+		"color",
+		"space",
+		"spacing",
+		"radius",
+		"border",
+		"elevation",
+		"opacity",
+		"typography",
+		"type",
+		"motion",
+		"z",
+		"assets",
+		"density",
 	}
 }
 
-func stableMorphRecipeForCLITest(name string, family string, slots []string, inputs []string, state []string, a11y []string) surface.MorphRecipeReport {
+func morphAffordanceRolesForCLITest() []string {
+	return []string{
+		"action",
+		"field.text",
+		"toggle",
+		"navigation",
+		"region",
+		"overlay",
+		"status",
+	}
+}
+
+func morphStateSelectorsForCLITest() []string {
+	return []string{"hover", "pressed", "focusVisible", "selected", "disabled", "error", "loading"}
+}
+
+func morphOverrideOrderForCLITest() []string {
+	return []string{
+		"capsule",
+		"tokens",
+		"materials",
+		"affordances",
+		"state_lenses",
+		"motion",
+		"recipes",
+		"accessibility_safety",
+	}
+}
+
+func morphConflictDiagnosticsForCLITest() []string {
+	return []string{
+		"alias_cycle",
+		"duplicate_recipe",
+		"duplicate_token_source",
+		"unresolved_token",
+		"raw_literal",
+		"unsupported_css_cascade",
+		"forbidden_runtime_import",
+		"global_style_leak",
+		"specificity_ambiguity",
+		"raw_css_runtime_import",
+	}
+}
+
+func morphAuthoringNonClaimsForCLITest() []string {
+	return []string{
+		"raw 80-field Block authoring",
+		"CSS cascade",
+		"selector engine",
+		"specificity scoring",
+	}
+}
+
+func stableMorphRecipesForCLITest() []surface.MorphRecipeReport {
+	return []surface.MorphRecipeReport{
+		stableMorphRecipeForCLITest(
+			"control.action@1",
+			"control.action",
+			[]string{"label", "icon"},
+			[]string{"text", "action", "variant"},
+			[]string{"pressed", "focused"},
+			[]string{"role:button", "name", "action"},
+		),
+		stableMorphRecipeForCLITest(
+			"field.text@1",
+			"field.text",
+			[]string{"label", "control"},
+			[]string{"value", "on_text"},
+			[]string{"focused", "error"},
+			[]string{"role:textbox", "labelled_by", "value"},
+		),
+		stableMorphRecipeForCLITest(
+			"control.toggle@1",
+			"control.toggle",
+			[]string{"label", "control"},
+			[]string{"checked", "on_toggle"},
+			[]string{"checked", "focused"},
+			[]string{"role:checkbox", "checked", "name"},
+		),
+		stableMorphRecipeForCLITest(
+			"command.item@1",
+			"command.item",
+			[]string{"icon", "title", "subtitle"},
+			[]string{"title", "subtitle", "icon", "selected"},
+			[]string{"selected", "focused"},
+			[]string{"role:button", "selected", "description"},
+		),
+		stableMorphRecipeForCLITest(
+			"navigation.item@1",
+			"navigation.item",
+			[]string{"label", "badge"},
+			[]string{"route", "selected"},
+			[]string{"selected", "focused"},
+			[]string{"role:navigation", "current", "name"},
+		),
+		stableMorphRecipeForCLITest(
+			"region.panel@1",
+			"region.panel",
+			[]string{"header", "body", "actions"},
+			[]string{"title"},
+			[]string{"expanded", "loading"},
+			[]string{"role:region", "labelled_by", "bounds"},
+		),
+		stableMorphRecipeForCLITest(
+			"overlay.dialog@1",
+			"overlay.dialog",
+			[]string{"title", "body", "actions"},
+			[]string{"open", "dismiss"},
+			[]string{"open", "focus_trap"},
+			[]string{"role:dialog", "modal", "name"},
+		),
+		stableMorphRecipeForCLITest(
+			"navigation.tabs@1",
+			"navigation.tabs",
+			[]string{"tab", "panel"},
+			[]string{"items", "active"},
+			[]string{"active", "focused"},
+			[]string{"role:tablist", "selected", "controls"},
+		),
+		stableMorphRecipeForCLITest(
+			"collection.list@1",
+			"collection.list",
+			[]string{"item", "empty"},
+			[]string{"items", "selected"},
+			[]string{"selected", "empty"},
+			[]string{"role:list", "item_count", "selected"},
+		),
+		stableMorphRecipeForCLITest(
+			"collection.table-lite@1",
+			"collection.table-lite",
+			[]string{"header", "row", "cell"},
+			[]string{"rows", "columns"},
+			[]string{"sorted", "selected"},
+			[]string{"role:table", "row_count", "column_count"},
+		),
+		stableMorphRecipeForCLITest(
+			"status.message@1",
+			"status.message",
+			[]string{"icon", "message"},
+			[]string{"kind", "text"},
+			[]string{"severity", "live"},
+			[]string{"role:status", "live", "name"},
+		),
+	}
+}
+
+func stableMorphRecipeForCLITest(
+	name string,
+	family string,
+	slots []string,
+	inputs []string,
+	state []string,
+	a11y []string,
+) surface.MorphRecipeReport {
 	return surface.MorphRecipeReport{
 		Name:                name,
 		Family:              family,

@@ -7,18 +7,54 @@ import (
 	"testing"
 )
 
-func TestReleaseV030GateUsesDedicatedV030Boundary(t *testing.T) {
+func normalizedShellText(text string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(text, "\\\n", " ")), " ")
+}
+
+func readReleaseV030GateBundle(t *testing.T) string {
+	t.Helper()
 	root := repoRoot(t)
+	paths := []string{
+		filepath.Join(root, "scripts", "release", "v0_3_0", "gate.sh"),
+	}
+	helperPaths, err := filepath.Glob(
+		filepath.Join(root, "scripts", "release", "v0_3_0", "gate", "*.sh"),
+	)
+	if err != nil {
+		t.Fatalf("glob v0.3.0 gate helpers: %v", err)
+	}
+	paths = append(paths, helperPaths...)
+
+	var parts []string
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read v0.3.0 gate bundle file %s: %v", path, err)
+		}
+		parts = append(parts, string(raw))
+	}
+	return strings.Join(parts, "\n")
+}
+
+func physicalLineCount(text string) int {
+	if text == "" {
+		return 0
+	}
+	lines := strings.Count(text, "\n")
+	if !strings.HasSuffix(text, "\n") {
+		lines++
+	}
+	return lines
+}
+
+func TestReleaseV030GateUsesDedicatedV030Boundary(t *testing.T) {
 	assertLegacyFileRemoved(
 		t,
 		"scripts/release_v0_3_0_gate.sh",
 		"scripts/release/v0_3_0/gate.sh directly",
 	)
-	raw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "v0_3_0", "gate.sh"))
-	if err != nil {
-		t.Fatalf("read v0.3.0 release gate: %v", err)
-	}
-	text := string(raw)
+	text := readReleaseV030GateBundle(t)
+	normalized := normalizedShellText(text)
 	for _, want := range []string{
 		"Usage: bash scripts/release/v0_3_0/gate.sh [--report-dir DIR] [--require-clean]",
 		`release_version="v0.3.0"`,
@@ -28,8 +64,6 @@ func TestReleaseV030GateUsesDedicatedV030Boundary(t *testing.T) {
 		`if [[ "$version" != "$release_version" ]]`,
 		`expected ./tetra version to be $release_version`,
 		`TETRA_TEST_ALL_RELEASE_VERSION="$release_version"`,
-		`bash scripts/ci/test-all.sh --stabilization --keep-going`,
-		`bash scripts/dev/fuzz-nightly.sh --short`,
 		`go run ./tools/cmd/validate-fuzz-summary --report-dir "$artifacts_dir/fuzz-short"`,
 		`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`,
 		`TETRA_MACOS_RUNTIME_SMOKE_REPORT`,
@@ -41,6 +75,46 @@ func TestReleaseV030GateUsesDedicatedV030Boundary(t *testing.T) {
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("v0.3.0 release gate missing %q", want)
+		}
+	}
+	if !strings.Contains(normalized, `bash scripts/ci/test-all.sh --stabilization --keep-going`) {
+		t.Fatalf("v0.3.0 release gate missing stabilization test-all command")
+	}
+	if !strings.Contains(normalized, `bash scripts/dev/fuzz-nightly.sh --short`) {
+		t.Fatalf("v0.3.0 release gate missing short fuzz command")
+	}
+}
+
+func TestReleaseV030GateScriptsStayUnderHardCeiling(t *testing.T) {
+	root := repoRoot(t)
+	entryPath := filepath.Join(root, "scripts", "release", "v0_3_0", "gate.sh")
+	paths := []string{entryPath}
+	helperPaths, err := filepath.Glob(
+		filepath.Join(root, "scripts", "release", "v0_3_0", "gate", "*.sh"),
+	)
+	if err != nil {
+		t.Fatalf("glob v0.3.0 gate helpers: %v", err)
+	}
+	if len(helperPaths) == 0 {
+		t.Fatalf("v0.3.0 gate split must keep helpers under scripts/release/v0_3_0/gate")
+	}
+	paths = append(paths, helperPaths...)
+
+	entryRaw, err := os.ReadFile(entryPath)
+	if err != nil {
+		t.Fatalf("read v0.3.0 gate entry script: %v", err)
+	}
+	want := `source "$script_dir/gate/helpers.sh"`
+	if !strings.Contains(string(entryRaw), want) {
+		t.Fatalf("v0.3.0 gate entry script missing helper source %q", want)
+	}
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read v0.3.0 gate script %s: %v", path, err)
+		}
+		if lines := physicalLineCount(string(raw)); lines > 400 {
+			t.Fatalf("v0.3.0 gate script %s has %d lines, want <= 400", path, lines)
 		}
 	}
 }
@@ -60,9 +134,10 @@ func TestReleaseV030ChecklistIsNonClaimingAndVersionScoped(t *testing.T) {
 		t.Fatalf("read v0.3.0 checklist: %v", err)
 	}
 	text := string(raw)
+	normalized := normalizedShellText(text)
 	for _, want := range []string{
 		"# v0.3.0 Release Gate Checklist",
-		"docs/spec/flow/v0_3_scope.md",
+		"docs/spec/v0_3_scope.md",
 		"tetra.release.v0_3_0.gate-report.v1",
 		"bash scripts/release/v0_3_0/gate.sh --report-dir <report-dir>",
 		"bash scripts/release/v0_3_0/gate.sh --report-dir <report-dir> --require-clean",
@@ -70,7 +145,6 @@ func TestReleaseV030ChecklistIsNonClaimingAndVersionScoped(t *testing.T) {
 		"bash scripts/dev/fuzz-nightly.sh --short",
 		"git diff --check",
 		"git status --porcelain --untracked-files=all",
-		"validates both host-gated reports before archiving either runtime evidence artifact",
 		"`go test packages` step clears release input environment variables",
 		"historical release-gate checklist",
 		"active release profile has moved past this version",
@@ -79,6 +153,12 @@ func TestReleaseV030ChecklistIsNonClaimingAndVersionScoped(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("v0.3.0 checklist missing %q", want)
 		}
+	}
+	if !strings.Contains(
+		normalized,
+		"validates both host-gated reports before archiving either runtime evidence artifact",
+	) {
+		t.Fatalf("v0.3.0 checklist missing host-gated runtime archival statement")
 	}
 }
 
@@ -97,6 +177,7 @@ func TestReleaseV030ChecklistAndGateRequireSecuritySignoff(t *testing.T) {
 		t.Fatalf("read v0.3.0 checklist: %v", err)
 	}
 	checklist := string(checklistRaw)
+	normalizedChecklist := normalizedShellText(checklist)
 	for _, want := range []string{
 		"Security review gate: `docs/checklists/security_review_gate.md`.",
 		"Security signoff evidence is mandatory",
@@ -105,21 +186,27 @@ func TestReleaseV030ChecklistAndGateRequireSecuritySignoff(t *testing.T) {
 		"<report-dir>/artifacts/security-review.md",
 		"<report-dir>/artifacts/security-review.md.sha256",
 		"cycle-safe",
-		"release-state records not-yet-archived signoff evidence as `deferred`",
-		("final source of truth for signoff validity is `bash scripts/" +
-			"release/v0_3_0/security-review.sh --signoff <report-dir>/artifacts/" +
-			"security-review.md`"),
 	} {
 		if !strings.Contains(checklist, want) {
 			t.Fatalf("v0.3.0 checklist missing security signoff evidence requirement %q", want)
 		}
 	}
-
-	gateRaw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
-	if err != nil {
-		t.Fatalf("read v0.3.0 release gate: %v", err)
+	if !strings.Contains(
+		normalizedChecklist,
+		"release-state records not-yet-archived signoff evidence as `deferred`",
+	) {
+		t.Fatalf("v0.3.0 checklist missing deferred security signoff release-state note")
 	}
-	gate := string(gateRaw)
+	if !strings.Contains(
+		normalizedChecklist,
+		("final source of truth for signoff validity is `bash scripts/" +
+			"release/v0_3_0/security-review.sh --signoff <report-dir>/artifacts/" +
+			"security-review.md`"),
+	) {
+		t.Fatalf("v0.3.0 checklist missing final security signoff source-of-truth note")
+	}
+
+	gate := readReleaseV030GateBundle(t)
 	for _, want := range []string{
 		`check_security_review_signoff()`,
 		`write_final_security_review_signoff()`,
@@ -140,11 +227,7 @@ func TestReleaseV030ChecklistAndGateRequireSecuritySignoff(t *testing.T) {
 }
 
 func TestReleaseV030GateGoTestStepUnsetsReleaseInputEnv(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
-	if err != nil {
-		t.Fatalf("read v0.3.0 release gate: %v", err)
-	}
-	gate := string(raw)
+	gate := readReleaseV030GateBundle(t)
 	for _, want := range []string{
 		`-u TETRA_SECURITY_REVIEW_SIGNOFF \`,
 		`-u TETRA_RELEASE_GATE_CI_ALLOW_MISSING_SECURITY_SIGNOFF \`,

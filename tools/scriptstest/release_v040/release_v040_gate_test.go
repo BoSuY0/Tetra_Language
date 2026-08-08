@@ -20,9 +20,14 @@ func TestReleaseV040GateUsesDedicatedReadinessPreflight(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read v0.4.0 release gate: %v", err)
 	}
-	text := string(raw)
+	helperRaw, err := os.ReadFile(filepath.Join(root, "scripts", "release", "v0_4_0", "helpers.sh"))
+	if err != nil {
+		t.Fatalf("read v0.4.0 release gate helpers: %v", err)
+	}
+	text := string(raw) + "\n" + string(helperRaw)
 	for _, want := range []string{
 		"Usage: bash scripts/release/v0_4_0/gate.sh [--report-dir DIR] [--require-clean]",
+		`source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"`,
 		`release_version="v0.4.0"`,
 		`release_artifact="tetra.release.v0_4_0.gate-report.v1"`,
 		`release_gate_command="bash scripts/release/v0_4_0/gate.sh"`,
@@ -94,13 +99,7 @@ func TestReleaseV040GateWritesBlockedSummaryOnReadinessFailure(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "scripts", "release", "v0_4_0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyFile(
-		filepath.Join(repoRoot(t), "scripts", "release/v0_4_0/gate.sh"),
-		filepath.Join(root, "scripts", "release/v0_4_0/gate.sh"),
-		0o755,
-	); err != nil {
-		t.Fatal(err)
-	}
+	copyReleaseV040GateScripts(t, root)
 	tetra := `#!/usr/bin/env bash
 set -euo pipefail
 case "${1:-}" in

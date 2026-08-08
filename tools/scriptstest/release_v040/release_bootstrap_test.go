@@ -26,3 +26,31 @@ func TestBootstrapBuildsTetraAndTAlias(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseV040ScriptsStayUnderHardCeiling(t *testing.T) {
+	root := repoRoot(t)
+	matches, err := filepath.Glob(filepath.Join(root, "scripts", "release", "v0_4_0", "*.sh"))
+	if err != nil {
+		t.Fatalf("glob v0.4.0 release scripts: %v", err)
+	}
+
+	var oversized []string
+	for _, path := range matches {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read v0.4.0 release script %s: %v", path, err)
+		}
+		if physicalLineCount(string(raw)) <= 400 {
+			continue
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			t.Fatalf("relativize v0.4.0 release script %s: %v", path, err)
+		}
+		oversized = append(oversized, filepath.ToSlash(rel))
+	}
+	if len(oversized) > 0 {
+		t.Fatalf("v0.4.0 release scripts must stay under 400 lines: %s",
+			strings.Join(oversized, ", "))
+	}
+}

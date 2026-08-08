@@ -94,9 +94,9 @@ func validExampleSuiteReport() Report {
 			validAccessibilityExample(),
 		},
 		Targets: []TargetEvidence{
-			{Target: "headless", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-headless.json"},
-			{Target: "linux-x64", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-linux-x64.json"},
-			{Target: "wasm32-web", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-wasm32-web.json"},
+			validTarget("headless", "surface-prod-examples-headless.json"),
+			validTarget("linux-x64", "surface-prod-examples-linux-x64.json"),
+			validTarget("wasm32-web", "surface-prod-examples-wasm32-web.json"),
 		},
 		Ecosystem: EcosystemSeed{
 			TemplateCount:        6,
@@ -116,7 +116,8 @@ func validExampleSuiteReport() Report {
 		},
 		NonClaims: []string{
 			"Production examples do not claim broad cross-platform parity.",
-			"Production examples do not require React, Electron, DOM runtime UI, external CSS, or platform widgets.",
+			"Production examples do not require React, Electron, DOM runtime UI, " +
+				"external CSS, or platform widgets.",
 			"Screenshot-only demos are not production example evidence.",
 		},
 		Cases: []CaseReport{
@@ -126,6 +127,16 @@ func validExampleSuiteReport() Report {
 			{Name: "React/Electron/DOM runtime examples rejected", Kind: "negative", Ran: true, Pass: true},
 			{Name: "widgets where Block/Morph required rejected", Kind: "negative", Ran: true, Pass: true},
 		},
+	}
+}
+
+func validTarget(target string, artifact string) TargetEvidence {
+	return TargetEvidence{
+		Target:       target,
+		ExampleCount: 10,
+		Ran:          true,
+		Pass:         true,
+		Artifact:     artifact,
 	}
 }
 
@@ -152,7 +163,10 @@ func validLocalizedExample() ExampleEvidence {
 }
 
 func validAccessibilityExample() ExampleEvidence {
-	example := validExample("examples/surface_prod_accessibility_heavy_form.tetra", "accessibility_heavy_form")
+	example := validExample(
+		"examples/surface_prod_accessibility_heavy_form.tetra",
+		"accessibility_heavy_form",
+	)
 	example.HasAccessibilityStress = true
 	return example
 }

@@ -1,0 +1,57 @@
+--- FAIL: TestSelfHostRuntimeObjectsExportRequiredSymbols (0.00s)
+    --- FAIL: TestSelfHostRuntimeObjectsExportRequiredSymbols/sysv-linux (0.00s)
+        actors_test.go:206: build runtime object: /home/tetra/Desktop/Projects/Tetra_Language/__rt/actors_sysv.tetra:256:8: unknown function 'actor.msg'
+    --- FAIL: TestSelfHostRuntimeObjectsExportRequiredSymbols/sysv-macos (0.00s)
+        actors_test.go:206: build runtime object: /home/tetra/Desktop/Projects/Tetra_Language/__rt/actors_sysv.tetra:256:8: unknown function 'actor.msg'
+    --- FAIL: TestSelfHostRuntimeObjectsExportRequiredSymbols/win64 (0.00s)
+        actors_test.go:206: build runtime object: /home/tetra/Desktop/Projects/Tetra_Language/__rt/actors_win64.tetra:255:8: unknown function 'actor.msg'
+FAIL
+FAIL	tetra_language/compiler	0.108s
+?   	tetra_language/compiler/internal/actorsrt	[no test files]
+?   	tetra_language/compiler/internal/backend/linux_x64	[no test files]
+?   	tetra_language/compiler/internal/backend/macos_x64	[no test files]
+ok  	tetra_language/compiler/internal/backend/wasm32_wasi	(cached)
+ok  	tetra_language/compiler/internal/backend/wasm32_web	(cached)
+?   	tetra_language/compiler/internal/backend/windows_x64	[no test files]
+?   	tetra_language/compiler/internal/backend/x64	[no test files]
+?   	tetra_language/compiler/internal/backend/x64abi	[no test files]
+ok  	tetra_language/compiler/internal/backend/x64core	0.002s
+?   	tetra_language/compiler/internal/backend/x64obj	[no test files]
+?   	tetra_language/compiler/internal/cache	[no test files]
+?   	tetra_language/compiler/internal/deps	[no test files]
+?   	tetra_language/compiler/internal/format/elf	[no test files]
+?   	tetra_language/compiler/internal/format/macho	[no test files]
+?   	tetra_language/compiler/internal/format/pe	[no test files]
+?   	tetra_language/compiler/internal/format/tobj	[no test files]
+ok  	tetra_language/compiler/internal/frontend	0.004s
+?   	tetra_language/compiler/internal/ir	[no test files]
+?   	tetra_language/compiler/internal/linker	[no test files]
+ok  	tetra_language/compiler/internal/linker/linkcore	0.002s
+?   	tetra_language/compiler/internal/lower	[no test files]
+?   	tetra_language/compiler/internal/module	[no test files]
+?   	tetra_language/compiler/internal/semantics	[no test files]
+?   	tetra_language/compiler/internal/version	[no test files]
+ok  	tetra_language/compiler/target	(cached)
+ok  	tetra_language/cli/cmd/tetra	0.222s
+?   	tetra_language/tools/cmd/dump-project	[no test files]
+?   	tetra_language/tools/cmd/gen-docs	[no test files]
+?   	tetra_language/tools/cmd/gen-manifest	[no test files]
+ok  	tetra_language/tools/cmd/smoke-report-to-checklist	(cached)
+ok  	tetra_language/tools/cmd/validate-api-docs	(cached)
+ok  	tetra_language/tools/cmd/validate-diagnostic	(cached)
+ok  	tetra_language/tools/cmd/validate-doctor	(cached)
+ok  	tetra_language/tools/cmd/validate-eco-lock	0.361s
+ok  	tetra_language/tools/cmd/validate-eco-publish	0.071s
+ok  	tetra_language/tools/cmd/validate-eco-unpack	0.344s
+ok  	tetra_language/tools/cmd/validate-eco-vault	(cached)
+ok  	tetra_language/tools/cmd/validate-flow-only	(cached)
+ok  	tetra_language/tools/cmd/validate-lsp-smoke	(cached)
+ok  	tetra_language/tools/cmd/validate-lsp-stdio	(cached)
+ok  	tetra_language/tools/cmd/validate-manifest	(cached)
+ok  	tetra_language/tools/cmd/validate-smoke-list	(cached)
+ok  	tetra_language/tools/cmd/validate-targets	(cached)
+ok  	tetra_language/tools/cmd/validate-test-all-summary	(cached)
+ok  	tetra_language/tools/cmd/validate-test-report	(cached)
+ok  	tetra_language/tools/cmd/verify-docs	0.002s
+ok  	tetra_language/tools/scriptstest	(cached)
+FAIL

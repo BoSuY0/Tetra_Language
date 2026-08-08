@@ -62,34 +62,10 @@ func commandPerfReport() surfaceperf.Report {
 			ColdWarmState:   "cold-and-warm",
 			MeasurementTool: "surface-perf-smoke deterministic harness",
 		},
-		Targets: []surfaceperf.TargetEvidence{
-			{Target: "linux-x64", Tier: "production", ProductionClaim: true, SmokeRan: true, Pass: true, Evidence: "linux perf smoke"},
-			{Target: "wasm32-web", Tier: "production", ProductionClaim: true, SmokeRan: true, Pass: true, Evidence: "web perf smoke"},
-		},
-		Baselines: []surfaceperf.Baseline{
-			{Name: "surface-v1-linux-cold", Target: "linux-x64", Commit: "0123456789abcdef0123456789abcdef01234567", SameAppShape: true, SameOSTarget: true, SameColdWarmState: true, EnvironmentCaptured: true, Artifact: "baselines/surface-v1-linux-cold.json"},
-			{Name: "surface-v1-web-warm", Target: "wasm32-web", Commit: "0123456789abcdef0123456789abcdef01234567", SameAppShape: true, SameOSTarget: true, SameColdWarmState: true, EnvironmentCaptured: true, Artifact: "baselines/surface-v1-web-warm.json"},
-		},
-		Budgets: []surfaceperf.BudgetMeasurement{
-			{Name: "startup_time", Unit: "ms", Budget: 250, Observed: 120, Pass: true},
-			{Name: "first_frame_time", Unit: "ms", Budget: 120, Observed: 64, Pass: true},
-			{Name: "steady_frame_time_p95", Unit: "ms", Budget: 16.7, Observed: 11.2, Pass: true},
-			{Name: "peak_rss", Unit: "mb", Budget: 160, Observed: 78, Pass: true},
-			{Name: "frame_allocations", Unit: "allocs/frame", Budget: 12, Observed: 4, Pass: true},
-			{Name: "layout_cache_bytes", Unit: "bytes", Budget: 1048576, Observed: 262144, Pass: true},
-			{Name: "glyph_cache_bytes", Unit: "bytes", Budget: 1048576, Observed: 196608, Pass: true},
-			{Name: "asset_cache_bytes", Unit: "bytes", Budget: 4194304, Observed: 1048576, Pass: true},
-			{Name: "binary_size", Unit: "bytes", Budget: 52428800, Observed: 9437184, Pass: true},
-			{Name: "cpu_idle_power_proxy", Unit: "percent", Budget: 85, Observed: 92, Comparator: "greater_or_equal", Pass: true},
-			{Name: "input_latency_p95", Unit: "ms", Budget: 50, Observed: 18, Pass: true},
-			{Name: "animation_frame_jitter_p95", Unit: "ms", Budget: 4, Observed: 1.4, Pass: true},
-		},
-		Caches: surfaceperf.CacheEvidence{
-			Bounded:          true,
-			LayoutCacheBytes: surfaceperf.CacheBudget{Name: "layout", Limit: 1048576, Observed: 262144, Bounded: true, EvictionPolicy: "bounded-lru"},
-			GlyphCacheBytes:  surfaceperf.CacheBudget{Name: "glyph", Limit: 1048576, Observed: 196608, Bounded: true, EvictionPolicy: "bounded-lru"},
-			AssetCacheBytes:  surfaceperf.CacheBudget{Name: "asset", Limit: 4194304, Observed: 1048576, Bounded: true, EvictionPolicy: "bounded-lru"},
-		},
+		Targets:   commandPerfTargets(),
+		Baselines: commandPerfBaselines(),
+		Budgets:   commandPerfBudgets(),
+		Caches:    commandPerfCaches(),
 		ElectronComparison: surfaceperf.ElectronComparison{
 			Enabled:                 true,
 			SameAppShape:            true,
@@ -104,13 +80,13 @@ func commandPerfReport() surfaceperf.Report {
 			Decision:                "no faster-than-Electron claim; fair comparison harness shape recorded",
 		},
 		NegativeGuards: surfaceperf.NegativeGuards{
-			MissingBaselineRejected:               true,
-			MissingEnvironmentRejected:            true,
-			ImpossibleNumbersRejected:             true,
-			UnboundedCacheRejected:                true,
-			UnsupportedElectronSpeedClaimRejected: true,
-			FastestUIFrameworkClaimRejected:       true,
-			ZeroMemoryOverheadClaimRejected:       true,
+			MissingBaselineRejected:          true,
+			MissingEnvironmentRejected:       true,
+			ImpossibleNumbersRejected:        true,
+			UnboundedCacheRejected:           true,
+			UnsupportedElectronSpeedRejected: true,
+			FastestUIFrameworkClaimRejected:  true,
+			ZeroMemoryOverheadClaimRejected:  true,
 		},
 		NonClaims: []string{
 			"No fastest UI framework claim.",
@@ -128,6 +104,105 @@ func commandPerfReport() surfaceperf.Report {
 		},
 	}
 	return report
+}
+
+func commandPerfTargets() []surfaceperf.TargetEvidence {
+	return []surfaceperf.TargetEvidence{
+		commandPerfTarget("linux-x64", "linux perf smoke"),
+		commandPerfTarget("wasm32-web", "web perf smoke"),
+	}
+}
+
+func commandPerfTarget(target string, evidence string) surfaceperf.TargetEvidence {
+	return surfaceperf.TargetEvidence{
+		Target:          target,
+		Tier:            "production",
+		ProductionClaim: true,
+		SmokeRan:        true,
+		Pass:            true,
+		Evidence:        evidence,
+	}
+}
+
+func commandPerfBaselines() []surfaceperf.Baseline {
+	return []surfaceperf.Baseline{
+		commandPerfBaseline(
+			"surface-v1-linux-cold",
+			"linux-x64",
+			"baselines/surface-v1-linux-cold.json",
+		),
+		commandPerfBaseline(
+			"surface-v1-web-warm",
+			"wasm32-web",
+			"baselines/surface-v1-web-warm.json",
+		),
+	}
+}
+
+func commandPerfBaseline(name string, target string, artifact string) surfaceperf.Baseline {
+	return surfaceperf.Baseline{
+		Name:                name,
+		Target:              target,
+		Commit:              "0123456789abcdef0123456789abcdef01234567",
+		SameAppShape:        true,
+		SameOSTarget:        true,
+		SameColdWarmState:   true,
+		EnvironmentCaptured: true,
+		Artifact:            artifact,
+	}
+}
+
+func commandPerfBudgets() []surfaceperf.BudgetMeasurement {
+	return []surfaceperf.BudgetMeasurement{
+		commandPerfBudget("startup_time", "ms", 250, 120, ""),
+		commandPerfBudget("first_frame_time", "ms", 120, 64, ""),
+		commandPerfBudget("steady_frame_time_p95", "ms", 16.7, 11.2, ""),
+		commandPerfBudget("peak_rss", "mb", 160, 78, ""),
+		commandPerfBudget("frame_allocations", "allocs/frame", 12, 4, ""),
+		commandPerfBudget("layout_cache_bytes", "bytes", 1048576, 262144, ""),
+		commandPerfBudget("glyph_cache_bytes", "bytes", 1048576, 196608, ""),
+		commandPerfBudget("asset_cache_bytes", "bytes", 4194304, 1048576, ""),
+		commandPerfBudget("binary_size", "bytes", 52428800, 9437184, ""),
+		commandPerfBudget("cpu_idle_power_proxy", "percent", 85, 92, "greater_or_equal"),
+		commandPerfBudget("input_latency_p95", "ms", 50, 18, ""),
+		commandPerfBudget("animation_frame_jitter_p95", "ms", 4, 1.4, ""),
+	}
+}
+
+func commandPerfBudget(
+	name string,
+	unit string,
+	budget float64,
+	observed float64,
+	comparator string,
+) surfaceperf.BudgetMeasurement {
+	return surfaceperf.BudgetMeasurement{
+		Name:       name,
+		Unit:       unit,
+		Budget:     budget,
+		Observed:   observed,
+		Comparator: comparator,
+		Pass:       true,
+	}
+}
+
+func commandPerfCaches() surfaceperf.CacheEvidence {
+	return surfaceperf.CacheEvidence{
+		Bounded:          true,
+		LayoutCacheBytes: commandPerfCache("layout", 1048576, 262144),
+		GlyphCacheBytes:  commandPerfCache("glyph", 1048576, 196608),
+		AssetCacheBytes:  commandPerfCache("asset", 4194304, 1048576),
+	}
+}
+
+func commandPerfCache(name string, limit float64, observed float64) surfaceperf.CacheBudget {
+	return surfaceperf.CacheBudget{
+		Name:           name,
+		Limit:          limit,
+		Observed:       observed,
+		Bounded:        true,
+		EvictionPolicy: "bounded-lru",
+	}
 }
 
 func writePerfJSON(t *testing.T, path string, value any) {

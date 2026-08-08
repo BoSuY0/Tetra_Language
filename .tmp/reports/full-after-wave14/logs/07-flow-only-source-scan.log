@@ -1,0 +1,9 @@
+compiler/selfhostrt/actors_sysv.tetra:213:33: legacy brace token; Flow syntax uses indentation blocks
+compiler/selfhostrt/actors_sysv.tetra:213:58: legacy brace token; Flow syntax uses indentation blocks
+compiler/selfhostrt/actors_sysv.tetra:216:21: legacy brace token; Flow syntax uses indentation blocks
+compiler/selfhostrt/actors_sysv.tetra:216:40: legacy brace token; Flow syntax uses indentation blocks
+compiler/selfhostrt/actors_win64.tetra:213:33: legacy brace token; Flow syntax uses indentation blocks
+compiler/selfhostrt/actors_win64.tetra:213:58: legacy brace token; Flow syntax uses indentation blocks
+compiler/selfhostrt/actors_win64.tetra:216:21: legacy brace token; Flow syntax uses indentation blocks
+compiler/selfhostrt/actors_win64.tetra:216:40: legacy brace token; Flow syntax uses indentation blocks
+exit status 1

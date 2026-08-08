@@ -145,10 +145,16 @@ func Validate(report Report) error {
 		}
 	}
 	if !IsRequiredTemplate(report.Template) {
-		issues = append(issues, fmt.Sprintf("template %q is not one of required Surface templates", report.Template))
+		issues = append(
+			issues,
+			fmt.Sprintf("template %q is not one of required Surface templates", report.Template),
+		)
 	}
 	if report.ReleaseScope != "surface-v1-linux-web" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want surface-v1-linux-web", report.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf("release_scope is %q, want surface-v1-linux-web", report.ReleaseScope),
+		)
 	}
 	issues = append(issues, validateReloads(report.Reloads)...)
 	issues = append(issues, validateOperations(report.Operations)...)
@@ -171,15 +177,24 @@ func validateReloads(reloads []ReloadTrace) []string {
 	for i, reload := range reloads {
 		prefix := fmt.Sprintf("reloads[%d]", i)
 		if reload.Kind != "source-change-reload" {
-			issues = append(issues, fmt.Sprintf("%s kind is %q, want source-change-reload", prefix, reload.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s kind is %q, want source-change-reload", prefix, reload.Kind),
+			)
 		}
 		if strings.TrimSpace(reload.Source) == "" {
 			issues = append(issues, prefix+" source is required")
 		}
 		if !isSHA256Hex(reload.PreviousSHA256) || !isSHA256Hex(reload.CurrentSHA256) {
-			issues = append(issues, prefix+" source change trace requires 64-hex previous_sha256 and current_sha256")
+			issues = append(
+				issues,
+				prefix+" source change trace requires 64-hex previous_sha256 and current_sha256",
+			)
 		} else if reload.PreviousSHA256 == reload.CurrentSHA256 {
-			issues = append(issues, prefix+" source change trace requires different previous_sha256 and current_sha256")
+			issues = append(
+				issues,
+				prefix+" source change trace requires different previous_sha256 and current_sha256",
+			)
 		} else if reload.ChangeDetected {
 			validChangeTrace = true
 		}
@@ -200,7 +215,14 @@ func validateReloads(reloads []ReloadTrace) []string {
 			}
 		}
 		if strings.TrimSpace(reload.ErrorOverlay) != "surface-inspector-diagnostics" {
-			issues = append(issues, fmt.Sprintf("%s error_overlay is %q, want surface-inspector-diagnostics", prefix, reload.ErrorOverlay))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"%s error_overlay is %q, want surface-inspector-diagnostics",
+					prefix,
+					reload.ErrorOverlay,
+				),
+			)
 		}
 	}
 	if !validChangeTrace {
@@ -261,10 +283,19 @@ func validateTemplateSmoke(smoke TemplateSmoke) []string {
 func validateStatePreservation(state StatePreservation) []string {
 	var issues []string
 	if state.Policy != "schema-compatible-owned-state-only" {
-		issues = append(issues, fmt.Sprintf("state_preservation.policy is %q, want schema-compatible-owned-state-only", state.Policy))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"state_preservation.policy is %q, want schema-compatible-owned-state-only",
+				state.Policy,
+			),
+		)
 	}
 	if state.Decision != "preserve" && state.Decision != "reset" {
-		issues = append(issues, fmt.Sprintf("state_preservation.decision is %q, want preserve or reset", state.Decision))
+		issues = append(
+			issues,
+			fmt.Sprintf("state_preservation.decision is %q, want preserve or reset", state.Decision),
+		)
 	}
 	if strings.TrimSpace(state.Reason) == "" {
 		issues = append(issues, "state_preservation.reason is required")

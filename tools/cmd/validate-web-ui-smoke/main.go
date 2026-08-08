@@ -19,6 +19,9 @@ const webUISmokeSchema = "tetra.web-ui-smoke.v1alpha1"
 const uiEventDispatchBoundaryTrace = "ui-event-dispatch:web-command-dispatch"
 const defaultUIBundleSchemaArtifactPath = "docs/schemas/tetra.ui.v0.4.0.schema.json"
 const defaultMaxWebUISmokeAge = 7 * 24 * time.Hour
+const acceptedUISchemaDescription = "tetra.ui.v1 or tetra.ui.v0.4.0"
+const acceptedUISchemaArtifactIDDescription = "tetra.ui.v1.schema.json or " +
+	"tetra.ui.v0.4.0.schema.json"
 
 type webUISmokeReport struct {
 	Schema             string `json:"schema"`
@@ -206,7 +209,7 @@ func validateWebUISmokeReportAt(
 		return fmt.Errorf("web UI smoke missing automation")
 	}
 	if report.UISchema != "" && !platformui.AcceptedUISchemas[report.UISchema] {
-		return fmt.Errorf("web UI smoke ui_schema = %q, want tetra.ui.v1 or tetra.ui.v0.4.0", report.UISchema)
+		return uiSchemaError("web UI smoke ui_schema", report.UISchema)
 	}
 	switch report.Status {
 	case "pass":
@@ -223,7 +226,7 @@ func validateWebUISmokeReportAt(
 			return err
 		}
 		if !platformui.AcceptedUISchemas[report.UISchema] {
-			return fmt.Errorf("web UI smoke pass ui_schema = %q, want tetra.ui.v1 or tetra.ui.v0.4.0", report.UISchema)
+			return uiSchemaError("web UI smoke pass ui_schema", report.UISchema)
 		}
 		if report.UIBundlePath == "" || !strings.HasSuffix(report.UIBundlePath, ".ui.json") {
 			return fmt.Errorf("web UI smoke pass must include ui_bundle_path ending with .ui.json")
@@ -305,6 +308,23 @@ func validateRuntimeTrace(trace string) error {
 	return nil
 }
 
+func uiSchemaError(field string, schema string) error {
+	return fmt.Errorf("%s = %q, want %s", field, schema, acceptedUISchemaDescription)
+}
+
+func uiSchemaArtifactIDError(path string, id string) error {
+	return fmt.Errorf(
+		"%s $id = %q, want %s",
+		path,
+		id,
+		acceptedUISchemaArtifactIDDescription,
+	)
+}
+
+func strictUIBundleMetadataError(err error) error {
+	return fmt.Errorf("web UI smoke ui_bundle_path is not strict tetra.ui metadata: %w", err)
+}
+
 func resolveUIBundleSchemaArtifactPath(path string) string {
 	if path != defaultUIBundleSchemaArtifactPath {
 		return path
@@ -345,7 +365,7 @@ func validateUIBundleSchemaArtifact(path string) error {
 		return fmt.Errorf("%s missing $schema", path)
 	}
 	if !acceptedUIBundleSchemaArtifactID(schema.ID) {
-		return fmt.Errorf("%s $id = %q, want tetra.ui.v1.schema.json or tetra.ui.v0.4.0.schema.json", path, schema.ID)
+		return uiSchemaArtifactIDError(path, schema.ID)
 	}
 	if schema.Type != "object" {
 		return fmt.Errorf("%s root type = %q, want object", path, schema.Type)
@@ -399,10 +419,10 @@ func validateUIBundleArtifact(path string) (uiBundleArtifact, error) {
 	}
 	var bundle uiBundleArtifact
 	if err := decodeStrictJSON(raw, &bundle); err != nil {
-		return uiBundleArtifact{}, fmt.Errorf("web UI smoke ui_bundle_path is not strict tetra.ui metadata: %w", err)
+		return uiBundleArtifact{}, strictUIBundleMetadataError(err)
 	}
 	if !platformui.AcceptedUISchemas[bundle.Schema] {
-		return uiBundleArtifact{}, fmt.Errorf("web UI smoke ui bundle schema = %q, want tetra.ui.v1 or tetra.ui.v0.4.0", bundle.Schema)
+		return uiBundleArtifact{}, uiSchemaError("web UI smoke ui bundle schema", bundle.Schema)
 	}
 	if len(bundle.Views) == 0 {
 		return uiBundleArtifact{}, fmt.Errorf(

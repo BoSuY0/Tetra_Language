@@ -19,7 +19,11 @@ artifact upload directory also writes `surface-prod-gate-summary.json` and
 
 The validator command is:
 
-`go run -buildvcs=false ./tools/cmd/validate-surface-release-state --report-dir <surface-release-v1> --scope PROD_STABLE_SCOPED_LINUX_WEB_APP_UI`
+```sh
+go run -buildvcs=false ./tools/cmd/validate-surface-release-state \
+  --report-dir <surface-release-v1> \
+  --scope PROD_STABLE_SCOPED_LINUX_WEB_APP_UI
+```
 
 That production scope remains invalid unless `surface-release-summary.json`,
 Linux/web release target reports, Morph evidence, artifact hashes, docs

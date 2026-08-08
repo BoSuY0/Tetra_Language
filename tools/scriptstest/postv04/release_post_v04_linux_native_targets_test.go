@@ -102,7 +102,7 @@ func TestReleasePostV04LinuxNativeTargetScriptsDefaultToCurrentSourceCLI(t *test
 			text := string(raw)
 			for _, want := range []string{
 				`if [[ -n "${TETRA_CMD:-}" ]]; then`,
-				`read -r -a tetra_cmd <<<"$TETRA_CMD"`,
+				`read -r -a tetra_cmd <<< "$TETRA_CMD"`,
 				`tetra_cmd=(go run ./cli/cmd/tetra)`,
 			} {
 				if !strings.Contains(text, want) {

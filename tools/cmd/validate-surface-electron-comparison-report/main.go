@@ -13,7 +13,11 @@ func main() {
 	os.Exit(runValidateSurfaceElectronComparisonReport(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-func runValidateSurfaceElectronComparisonReport(args []string, stdout io.Writer, stderr io.Writer) int {
+func runValidateSurfaceElectronComparisonReport(
+	args []string,
+	stdout io.Writer,
+	stderr io.Writer,
+) int {
 	fs := flag.NewFlagSet("validate-surface-electron-comparison-report", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	reportPath := fs.String("report", "", "Surface-vs-Electron comparison report JSON")
@@ -24,7 +28,10 @@ func runValidateSurfaceElectronComparisonReport(args []string, stdout io.Writer,
 		return 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "validate-surface-electron-comparison-report does not accept positional arguments")
+		fmt.Fprintln(
+			stderr,
+			"validate-surface-electron-comparison-report does not accept positional arguments",
+		)
 		return 2
 	}
 	if *reportPath == "" {

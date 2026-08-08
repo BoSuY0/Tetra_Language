@@ -1,6 +1,7 @@
 package surfacemacos
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -69,57 +70,154 @@ func requireIssue(t *testing.T, err error, want string) {
 }
 
 func validMacOSNonClaimBoundaryReport() string {
-	return `{
-  "schema":"tetra.surface.macos-target.v1",
-  "status":"nonclaim",
-  "target":"macos-x64",
-  "host":"linux-x64",
-  "support_level":"unsupported",
-  "evidence_kind":"nonclaim-boundary",
-  "surface_schema":"tetra.surface.v1",
-  "app_shell_abi":"tetra.surface.app-shell.v1",
-  "production_claim":false,
-  "beta_claim":false,
-  "blocked_reason":"macOS Surface target-host evidence requires a real macOS x64 host",
-  "capabilities":{"native_window":false,"native_input":false,"clipboard":false,"ime":false,"dpi":false,"menu_bar":false,"dialogs":false,"notifications":false,"accessibility_bridge":false,"screen_reader_bridge":false,"app_shell":false},
-  "packaging":{"scope":"nonclaim-boundary","signed":false,"notarized":false,"distribution_claim":false},
-  "processes":[{"name":"macOS surface target boundary","kind":"validator","path":"tools/cmd/validate-surface-macos-target","ran":true,"pass":true,"exit_code":0}],
-  "negative_guards":{"build_only_rejected":true,"linux_host_synthetic_rejected":true,"production_without_full_dod_rejected":true,"generic_ui_runtime_rejected":true,"non_notarized_production_rejected":true,"accessibility_without_screen_reader_bridge_rejected":true},
-  "nonclaims":["macOS Surface production target","build-only macOS UI runtime","linux-host synthetic macOS report","generic tetra.ui.v1 platform UI runtime","non-notarized production distribution","full accessibility without screen-reader bridge"],
-  "cases":[
-    {"name":"macOS surface target remains unsupported without target-host evidence","kind":"positive","ran":true,"pass":true},
-    {"name":"macOS build-only target rejected as Surface UI runtime","kind":"negative","ran":true,"pass":true},
-    {"name":"linux-host synthetic macOS report rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"non-notarized production distribution rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"full accessibility without screen-reader bridge rejected","kind":"negative","ran":true,"pass":true}
-  ]
-}`
+	return mustReportJSON(validMacOSNonClaimBoundary())
 }
 
 func validMacOSBetaTargetHostBoundaryReport() string {
-	return `{
-  "schema":"tetra.surface.macos-target.v1",
-  "status":"beta",
-  "target":"macos-x64",
-  "host":"macos-x64",
-  "support_level":"beta-target-host",
-  "evidence_kind":"target-host-surface-beta",
-  "surface_schema":"tetra.surface.v1",
-  "app_shell_abi":"tetra.surface.app-shell.v1",
-  "production_claim":false,
-  "beta_claim":true,
-  "blocked_reason":"",
-  "capabilities":{"native_window":true,"native_input":true,"clipboard":true,"ime":true,"dpi":true,"menu_bar":true,"dialogs":true,"notifications":true,"accessibility_bridge":true,"screen_reader_bridge":true,"app_shell":true},
-  "packaging":{"scope":"beta-not-production-distribution","signed":false,"notarized":false,"distribution_claim":false},
-  "processes":[{"name":"macOS surface target-host smoke","kind":"runtime","path":"surface-macos-target-host-smoke","ran":true,"pass":true,"exit_code":0}],
-  "negative_guards":{"build_only_rejected":true,"linux_host_synthetic_rejected":true,"production_without_full_dod_rejected":true,"generic_ui_runtime_rejected":true,"non_notarized_production_rejected":true,"accessibility_without_screen_reader_bridge_rejected":true},
-  "nonclaims":["macOS Surface production target","build-only macOS UI runtime","linux-host synthetic macOS report","generic tetra.ui.v1 platform UI runtime","non-notarized production distribution","full accessibility without screen-reader bridge"],
-  "cases":[
-    {"name":"macOS beta target-host native window input clipboard ime dpi menu bar shell","kind":"positive","ran":true,"pass":true},
-    {"name":"macOS build-only target rejected as Surface UI runtime","kind":"negative","ran":true,"pass":true},
-    {"name":"linux-host synthetic macOS report rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"non-notarized production distribution rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"full accessibility without screen-reader bridge rejected","kind":"negative","ran":true,"pass":true}
-  ]
-}`
+	return mustReportJSON(validMacOSBetaTargetHostBoundary())
+}
+
+func mustReportJSON(report Report) string {
+	raw, err := json.Marshal(report)
+	if err != nil {
+		panic(err)
+	}
+	return string(raw)
+}
+
+func validMacOSNonClaimBoundary() Report {
+	report := macOSBaseReport()
+	report.Status = "nonclaim"
+	report.Host = "linux-x64"
+	report.SupportLevel = "unsupported"
+	report.EvidenceKind = "nonclaim-boundary"
+	report.BlockedReason = "macOS Surface target-host evidence requires a real macOS x64 host"
+	report.Capabilities = CapabilityReport{}
+	report.Packaging = PackagingReport{Scope: "nonclaim-boundary"}
+	report.Processes = []ProcessReport{
+		process("macOS surface target boundary", "validator", "tools/cmd/validate-surface-macos-target"),
+	}
+	report.Cases = append([]CaseReport{
+		{
+			Name: "macOS surface target remains unsupported without target-host evidence",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+	}, negativeMacOSCases()...)
+	return report
+}
+
+func validMacOSBetaTargetHostBoundary() Report {
+	report := macOSBaseReport()
+	report.Status = "beta"
+	report.Host = "macos-x64"
+	report.SupportLevel = "beta-target-host"
+	report.EvidenceKind = "target-host-surface-beta"
+	report.BetaClaim = true
+	report.Capabilities = fullMacOSCapabilities()
+	report.Packaging = PackagingReport{Scope: "beta-not-production-distribution"}
+	report.Processes = []ProcessReport{
+		process("macOS surface target-host smoke", "runtime", "surface-macos-target-host-smoke"),
+	}
+	report.Cases = append([]CaseReport{
+		{
+			Name: "macOS beta target-host native window input clipboard ime dpi menu bar shell",
+			Kind: "positive",
+			Ran:  true,
+			Pass: true,
+		},
+	}, negativeMacOSCases()...)
+	return report
+}
+
+func macOSBaseReport() Report {
+	return Report{
+		Schema:          SchemaV1,
+		Target:          "macos-x64",
+		SurfaceSchema:   "tetra.surface.v1",
+		AppShellABI:     "tetra.surface.app-shell.v1",
+		NegativeGuards:  validMacOSNegativeGuards(),
+		NonClaims:       validMacOSNonClaims(),
+		ProductionClaim: false,
+	}
+}
+
+func fullMacOSCapabilities() CapabilityReport {
+	return CapabilityReport{
+		NativeWindow:        true,
+		NativeInput:         true,
+		Clipboard:           true,
+		IME:                 true,
+		DPI:                 true,
+		MenuBar:             true,
+		Dialogs:             true,
+		Notifications:       true,
+		AccessibilityBridge: true,
+		ScreenReaderBridge:  true,
+		AppShell:            true,
+	}
+}
+
+func process(name string, kind string, path string) ProcessReport {
+	exitCode := 0
+	return ProcessReport{
+		Name:     name,
+		Kind:     kind,
+		Path:     path,
+		Ran:      true,
+		Pass:     true,
+		ExitCode: &exitCode,
+	}
+}
+
+func validMacOSNegativeGuards() NegativeGuardsReport {
+	return NegativeGuardsReport{
+		BuildOnlyRejected:                true,
+		LinuxHostSyntheticRejected:       true,
+		ProductionWithoutFullDoDRejected: true,
+		GenericUIRuntimeRejected:         true,
+		NonNotarizedProductionRejected:   true,
+		A11yNoScreenReaderRejected:       true,
+	}
+}
+
+func validMacOSNonClaims() []string {
+	return []string{
+		"macOS Surface production target",
+		"build-only macOS UI runtime",
+		"linux-host synthetic macOS report",
+		"generic tetra.ui.v1 platform UI runtime",
+		"non-notarized production distribution",
+		"full accessibility without screen-reader bridge",
+	}
+}
+
+func negativeMacOSCases() []CaseReport {
+	return []CaseReport{
+		{
+			Name: "macOS build-only target rejected as Surface UI runtime",
+			Kind: "negative",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "linux-host synthetic macOS report rejected",
+			Kind: "negative",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "non-notarized production distribution rejected",
+			Kind: "negative",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "full accessibility without screen-reader bridge rejected",
+			Kind: "negative",
+			Ran:  true,
+			Pass: true,
+		},
+	}
 }

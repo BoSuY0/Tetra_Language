@@ -58,11 +58,7 @@ exit 2
 }
 
 func TestReleaseV030GateValidatesFuzzArtifactsAfterShortFuzz(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
-	if err != nil {
-		t.Fatalf("read v0.3.0 release gate: %v", err)
-	}
-	text := string(raw)
+	text := readReleaseV030GateBundle(t)
 	shortFuzz := `run_step "short fuzz smoke" bash scripts/dev/fuzz-nightly.sh --short --out-dir "$artifacts_dir/fuzz-short"`
 	validateFuzz := `run_step "fuzz artifact validation" check_short_fuzz_summary`
 	if !strings.Contains(text, `check_short_fuzz_summary()`) {
@@ -77,11 +73,7 @@ func TestReleaseV030GateValidatesFuzzArtifactsAfterShortFuzz(t *testing.T) {
 }
 
 func TestReleaseV030GateRefreshesReleaseStateAfterFinalSummaryWrite(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
-	if err != nil {
-		t.Fatalf("read v0.3.0 release gate: %v", err)
-	}
-	text := string(raw)
+	text := readReleaseV030GateBundle(t)
 	if !finalReleaseStateRefreshFollowsSummary(text) {
 		t.Fatalf(
 			("v0.3.0 release gate must refresh release-state after the final " +
@@ -99,11 +91,7 @@ validate_summary`
 }
 
 func TestReleaseV030GateWritesBlockedReleaseStateBeforeCIMissingSignoffExit(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
-	if err != nil {
-		t.Fatalf("read v0.3.0 release gate: %v", err)
-	}
-	text := string(raw)
+	text := readReleaseV030GateBundle(t)
 	summaryBeforeCIBranch := `if [[ "$failed_count" -eq 0 && "$ci_missing_security_signoff" -eq 0 ]]; then
   write_summary "pass"
 else
@@ -145,15 +133,12 @@ if [[ "$failed_count" -eq 0 && "$ci_missing_security_signoff" -eq 1 ]]; then`
 }
 
 func TestReleaseV030GateValidatesGateSummaryArtifacts(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
-	if err != nil {
-		t.Fatalf("read v0.3.0 release gate: %v", err)
-	}
-	text := string(raw)
-	wantFunction := `validate_summary() {
-  go run ./tools/cmd/validate-release-gate-summary --summary "$summary_json" --report-dir "$report_dir"
-}`
-	if !strings.Contains(text, wantFunction) {
+	text := readReleaseV030GateBundle(t)
+	normalized := normalizedShellText(text)
+	wantSummaryValidator := `validate_summary() { go run ./tools/cmd/` +
+		`validate-release-gate-summary --summary "$summary_json" ` +
+		`--report-dir "$report_dir" }`
+	if !strings.Contains(normalized, wantSummaryValidator) {
 		t.Fatalf("v0.3.0 release gate missing summary validator function")
 	}
 	if !strings.Contains(text, `write_summary "pass"
@@ -172,16 +157,13 @@ if check_release_state; then`) {
 }
 
 func TestReleaseV030GateHashesEntireReportDirectory(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"))
-	if err != nil {
-		t.Fatalf("read v0.3.0 release gate: %v", err)
-	}
-	text := string(raw)
+	text := readReleaseV030GateBundle(t)
+	normalized := normalizedShellText(text)
 	for _, want := range []string{
 		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
 		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 	} {
-		if !strings.Contains(text, want) {
+		if !strings.Contains(normalized, want) {
 			t.Fatalf("v0.3.0 release gate must hash the full report directory, missing %q", want)
 		}
 	}

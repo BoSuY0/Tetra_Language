@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -31,4 +32,15 @@ func assertLegacyFileRemoved(t *testing.T, rel, mustUse string) {
 	} else if !os.IsNotExist(err) {
 		t.Fatalf("stat %s: %v", rel, err)
 	}
+}
+
+func physicalLineCount(text string) int {
+	if text == "" {
+		return 0
+	}
+	lines := strings.Count(text, "\n")
+	if !strings.HasSuffix(text, "\n") {
+		lines++
+	}
+	return lines
 }

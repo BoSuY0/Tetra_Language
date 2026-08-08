@@ -1347,6 +1347,23 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				if err := abi.EmitAllocBytes(e, &stackDepth, opt, importPatches); err != nil {
 					return err
 				}
+			case ir.IRDropOwned:
+				// Typed lifecycle marker: release lowering consumes the token next.
+			case ir.IRReleaseAllocation:
+				if instr.LayoutID == "" || instr.OwnershipDomain == "" || instr.ReleaseKind == "" {
+					return fmt.Errorf("x64 backend: release_allocation is missing typed metadata")
+				}
+				if instr.OwnershipDomain != ir.IROwnershipDomainHeap ||
+					instr.ReleaseKind != ir.IRReleaseKindLinuxMmap {
+					return fmt.Errorf(
+						"x64 backend: unsupported release kind %q for ownership domain %q",
+						instr.ReleaseKind,
+						instr.OwnershipDomain,
+					)
+				}
+				if err := abi.EmitReleaseAllocation(e, &stackDepth, opt, importPatches); err != nil {
+					return err
+				}
 			case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
 				if emitSmallHeapMakeSliceEnabled(abi, opt, pointerWidthBytes) {
 					stateIndex := ensureSmallHeapState()

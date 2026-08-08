@@ -66,9 +66,9 @@ func validExampleSuiteCommandReport() surfaceexamples.Report {
 		GitHead:      "0123456789abcdef0123456789abcdef01234567",
 		SameCommit:   true,
 		Targets: []surfaceexamples.TargetEvidence{
-			{Target: "headless", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-headless.json"},
-			{Target: "linux-x64", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-linux-x64.json"},
-			{Target: "wasm32-web", ExampleCount: 10, Ran: true, Pass: true, Artifact: "surface-prod-examples-wasm32-web.json"},
+			validExampleSuiteTarget("headless", "surface-prod-examples-headless.json"),
+			validExampleSuiteTarget("linux-x64", "surface-prod-examples-linux-x64.json"),
+			validExampleSuiteTarget("wasm32-web", "surface-prod-examples-wasm32-web.json"),
 		},
 		Ecosystem: surfaceexamples.EcosystemSeed{
 			TemplateCount:        6,
@@ -88,7 +88,8 @@ func validExampleSuiteCommandReport() surfaceexamples.Report {
 		},
 		NonClaims: []string{
 			"Production examples do not claim broad cross-platform parity.",
-			"Production examples do not require React, Electron, DOM runtime UI, external CSS, or platform widgets.",
+			"Production examples do not require React, Electron, DOM runtime UI, " +
+				"external CSS, or platform widgets.",
 			"Screenshot-only demos are not production example evidence.",
 		},
 		Cases: []surfaceexamples.CaseReport{
@@ -136,4 +137,14 @@ func validExampleSuiteCommandReport() surfaceexamples.Report {
 		report.Examples = append(report.Examples, example)
 	}
 	return report
+}
+
+func validExampleSuiteTarget(target string, artifact string) surfaceexamples.TargetEvidence {
+	return surfaceexamples.TargetEvidence{
+		Target:       target,
+		ExampleCount: 10,
+		Ran:          true,
+		Pass:         true,
+		Artifact:     artifact,
+	}
 }

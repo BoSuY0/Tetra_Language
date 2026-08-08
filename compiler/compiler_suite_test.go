@@ -5473,9 +5473,10 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		}
 	}
 
-	raw, err := os.ReadFile(filepath.Join(root, "Tetra_BUGS.md"))
+	bugLedgerRel := filepath.Join("docs", "project", "issues", "tetra-bugs-fixed-ledger.md")
+	raw, err := os.ReadFile(filepath.Join(root, bugLedgerRel))
 	if err != nil {
-		t.Fatalf("read Tetra_BUGS.md: %v", err)
+		t.Fatalf("read %s: %v", bugLedgerRel, err)
 	}
 	text := string(raw)
 	for _, want := range []string{
@@ -5864,7 +5865,7 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		"Added backend PostgreSQL embedded-NUL C-string guard microservice example;",
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("Tetra_BUGS.md missing %q", want)
+			t.Fatalf("%s missing %q", bugLedgerRel, want)
 		}
 	}
 }

@@ -15,7 +15,11 @@ audit document remain truthful for the exact commit that contains it.
 Run the strict promotion check in the clean final checkout after the final
 evidence bundle exists:
 
-`go run -buildvcs=false ./tools/cmd/validate-surface-prod-audit --audit docs/release/surface_prod_release_audit.md --expected-status PROD_STABLE_SCOPED`
+```bash
+go run -buildvcs=false ./tools/cmd/validate-surface-prod-audit \
+  --audit docs/release/surface_prod_release_audit.md \
+  --expected-status PROD_STABLE_SCOPED
+```
 
 ```json surface-prod-audit
 {

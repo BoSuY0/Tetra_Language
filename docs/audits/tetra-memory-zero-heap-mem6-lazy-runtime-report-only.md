@@ -53,12 +53,26 @@ Fresh report facts:
 
 Simple zero-heap-required rows:
 
-| Row | heap_allocations | heap total alloc bytes | heap allocation count | runtime_features_required |
-|---|---:|---:|---:|---|
-| `integer_loops_tetra` | 0 | 0 | 0 | empty |
-| `function_calls_tetra` | 0 | 0 | 0 | empty |
-| `hash_table_tetra` | 0 | 0 | 0 | empty |
-| `startup_time_tetra` | 0 | 0 | 0 | empty |
+- Row: `integer_loops_tetra`
+  - heap allocations: 0
+  - heap total alloc bytes: 0
+  - heap allocation count: 0
+  - runtime features required: empty
+- Row: `function_calls_tetra`
+  - heap allocations: 0
+  - heap total alloc bytes: 0
+  - heap allocation count: 0
+  - runtime features required: empty
+- Row: `hash_table_tetra`
+  - heap allocations: 0
+  - heap total alloc bytes: 0
+  - heap allocation count: 0
+  - runtime features required: empty
+- Row: `startup_time_tetra`
+  - heap allocations: 0
+  - heap total alloc bytes: 0
+  - heap allocation count: 0
+  - runtime features required: empty
 
 Representative runtime feature rows:
 

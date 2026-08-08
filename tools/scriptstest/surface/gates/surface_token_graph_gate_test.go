@@ -144,7 +144,7 @@ func readSurfaceMorphGateScript(t *testing.T, root string) string {
 	if err != nil {
 		t.Fatalf("read Surface Morph gate: %v", err)
 	}
-	return string(raw)
+	return normalizeShellContractText(string(raw))
 }
 
 func assertSurfaceMorphRequiredReports(

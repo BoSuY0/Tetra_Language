@@ -3320,7 +3320,7 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModuleLifetimeBorrowPtrOptionalAssignmentGlobalEscapeCodes(
+func TestCheckJSONDiagForXModLifetimeBorrowPtrOptionalGlobalEscapeCodes(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -4953,7 +4953,7 @@ func main() -> Int:
 
 // ---- check_diagnostics_ownership_borrow_function_typed_test.go ----
 
-func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateFunctionTypedParameterCallEscapeCodes(
+func TestCheckJSONDiagForOwnershipBorrowSliceAggregateFnTypedParamCallEscapeCodes(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -5042,7 +5042,7 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes(
+func TestCheckJSONDiagForOwnershipBorrowSliceAggregateFnTypedStructFieldCallCodes(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -5140,7 +5140,7 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes(
+func TestCheckJSONDiagForXModOwnershipBorrowSliceAggregateFnTypedStructFieldCallCodes(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -5262,7 +5262,7 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes(
+func TestCheckJSONDiagForOwnershipBorrowSliceAggregateFnTypedEnumPayloadCallCodes(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -5370,7 +5370,7 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes(
+func TestCheckJSONDiagForXModOwnershipBorrowSliceAggregateFnTypedEnumPayloadCallCodes(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -5676,7 +5676,7 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowOptionalPtrFunctionTypedCallbackCodes(
+func TestCheckJSONDiagForXModOwnershipBorrowOptionalPtrFnTypedCallbackCodes(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -6024,7 +6024,7 @@ func main() -> Int:
 	)
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowPtrOptionalPayloadOwnedCallEscapeCode(
+func TestCheckJSONDiagForXModOwnershipBorrowPtrOptionalPayloadOwnedCallCode(
 	t *testing.T,
 ) {
 	dir := t.TempDir()
@@ -6121,7 +6121,7 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowPtrOptionalPayloadConsumeInoutCallEscapeCodes(
+func TestCheckJSONDiagForXModOwnershipBorrowPtrOptionalPayloadConsumeInoutCallCodes(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -6272,7 +6272,7 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceOptionalPayloadBindingEscapeCodes(
+func TestCheckJSONDiagForXModOwnershipBorrowSliceOptionalPayloadBindingEscapeCodes(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -7122,7 +7122,7 @@ func main() -> Int:
 	}
 }
 
-func TestCheckCommandJSONDiagnosticsForCrossModuleOwnershipBorrowSliceAggregateGenericCallEscapeCodes(
+func TestCheckJSONDiagForXModOwnershipBorrowSliceAggregateGenericCallEscapeCodes(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -18918,11 +18918,7 @@ func surfaceDevTestSHA(seed int) string {
 // ---- test_all_script_test.go ----
 
 func TestTestAllScriptInterface(t *testing.T) {
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := filepath.Clean(filepath.Join(wd, "..", "..", ".."))
+	root := testAllScriptRepoRoot(t)
 	script := filepath.Join(root, "scripts", "ci", "test-all.sh")
 
 	if out, err := exec.Command("bash", "-n", script).CombinedOutput(); err != nil {
@@ -18959,11 +18955,7 @@ func TestTestAllScriptInterface(t *testing.T) {
 }
 
 func TestTestAllScriptKeepGoingJSONOnly(t *testing.T) {
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := filepath.Clean(filepath.Join(wd, "..", "..", ".."))
+	root := testAllScriptRepoRoot(t)
 	scriptRaw, err := os.ReadFile(filepath.Join(root, "scripts", "ci", "test-all.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -18986,6 +18978,7 @@ func TestTestAllScriptKeepGoingJSONOnly(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	copyTestAllHelperBundle(t, root, dir)
 	if err := os.WriteFile(
 		filepath.Join(dir, "scripts", "ci", "test.sh"),
 		[]byte("#!/usr/bin/env bash\nset -euo pipefail\nexit 1\n"),
@@ -19487,6 +19480,42 @@ esac
 	}
 	if _, err := os.Stat(filepath.Join(reportDir, "summary.md")); err != nil {
 		t.Fatalf("missing summary.md: %v", err)
+	}
+}
+
+func testAllScriptRepoRoot(t *testing.T) string {
+	t.Helper()
+
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Clean(filepath.Join(wd, "..", "..", ".."))
+}
+
+func copyTestAllHelperBundle(t *testing.T, root string, dir string) {
+	t.Helper()
+
+	srcDir := filepath.Join(root, "scripts", "ci", "test-all")
+	dstDir := filepath.Join(dir, "scripts", "ci", "test-all")
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(srcDir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dstDir, entry.Name()), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

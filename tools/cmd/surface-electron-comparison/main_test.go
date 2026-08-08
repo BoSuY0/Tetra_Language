@@ -33,7 +33,11 @@ func TestSurfaceElectronComparisonCommandRejectsOfficialBenchmarkFlag(t *testing
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
-	code := runSurfaceElectronComparison([]string{"--out", reportPath, "--claim-official-benchmark"}, &stdout, &stderr)
+	code := runSurfaceElectronComparison(
+		[]string{"--out", reportPath, "--claim-official-benchmark"},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
 		t.Fatalf("expected command rejection, stdout=%s stderr=%s", stdout.String(), stderr.String())
 	}

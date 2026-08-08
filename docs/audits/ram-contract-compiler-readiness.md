@@ -31,12 +31,53 @@ publication proof.
 The broad P15 suite supplied the RAM Contract unit, integration, workflow, and
 quick CI coverage:
 
-- `go test -buildvcs=false ./tools/cmd/validate-ram-contract-release -run 'CrossFile|Heap|Copy|Grade|Row' -count=1`
-- `go test -buildvcs=false ./compiler/internal/ramcontract ./tools/cmd/validate-ram-contract-report -run 'RAMContract|Blocker|Enforce|Report' -count=1`
-- `go test -buildvcs=false ./compiler/internal/proof ./compiler/internal/ramcontract -count=1`
-- `go test -buildvcs=false ./tools/cmd/validate-ram-contract-report ./tools/cmd/validate-memory-grade-report ./tools/cmd/validate-proof-store-summary ./tools/cmd/validate-validation-pipeline-coverage ./tools/cmd/validate-heap-blockers ./tools/cmd/validate-copy-blockers ./tools/cmd/validate-ram-contract-release ./tools/cmd/ram-contract-fuzz-short ./tools/cmd/validate-ram-contract-fuzz-oracle -count=1`
-- `go test -buildvcs=false ./tools/scriptstest -run 'RAMContract|ReleasePackages|CIWorkflow|TestAll' -count=1`
-- `go test -buildvcs=false ./compiler ./cli/cmd/tetra -run 'RAMContract|FailIfHeap|EmitRAM|RAMContractFlags|MemoryBudget|TETRA4100' -count=1`
+- RAM contract release cross-file/heap/copy/grade/row tests:
+  ```sh
+  go test -buildvcs=false ./tools/cmd/validate-ram-contract-release \
+    -run 'CrossFile|Heap|Copy|Grade|Row' \
+    -count=1
+  ```
+- RAM contract package and report tests:
+  ```sh
+  go test -buildvcs=false \
+    ./compiler/internal/ramcontract \
+    ./tools/cmd/validate-ram-contract-report \
+    -run 'RAMContract|Blocker|Enforce|Report' \
+    -count=1
+  ```
+- Proof plus RAM contract tests:
+  ```sh
+  go test -buildvcs=false \
+    ./compiler/internal/proof \
+    ./compiler/internal/ramcontract \
+    -count=1
+  ```
+- RAM contract report-family validator tests:
+  ```sh
+  go test -buildvcs=false \
+    ./tools/cmd/validate-ram-contract-report \
+    ./tools/cmd/validate-memory-grade-report \
+    ./tools/cmd/validate-proof-store-summary \
+    ./tools/cmd/validate-validation-pipeline-coverage \
+    ./tools/cmd/validate-heap-blockers \
+    ./tools/cmd/validate-copy-blockers \
+    ./tools/cmd/validate-ram-contract-release \
+    ./tools/cmd/ram-contract-fuzz-short \
+    ./tools/cmd/validate-ram-contract-fuzz-oracle \
+    -count=1
+  ```
+- Script/workflow tests:
+  ```sh
+  go test -buildvcs=false ./tools/scriptstest \
+    -run 'RAMContract|ReleasePackages|CIWorkflow|TestAll' \
+    -count=1
+  ```
+- Compiler and CLI RAM contract tests:
+  ```sh
+  go test -buildvcs=false ./compiler ./cli/cmd/tetra \
+    -run 'RAMContract|FailIfHeap|EmitRAM|RAMContractFlags|MemoryBudget|TETRA4100' \
+    -count=1
+  ```
 - `bash scripts/ci/test-all.sh --quick --keep-going --report-dir reports/ci-test-all-quick-p10`
 
 The P08 contract-runner-core PR hardening dry-run workflow refresh reran the
@@ -44,8 +85,20 @@ release smoke on clean branch HEAD. The default release report path remains
 `reports/ram-contract-release`; this refresh used a fresh scoped report
 directory to avoid stale artifact reuse:
 
-- `GOCACHE="$PWD/.cache/go-build-p08-ram-refresh" GOTMPDIR="$PWD/.cache/go-tmp-p08-ram-refresh" bash scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh --report-dir reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31`
-- `GOCACHE="$PWD/.cache/go-build-p08-doc-refresh" GOTMPDIR="$PWD/.cache/go-tmp-p08-doc-refresh" go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+- RAM release smoke:
+  ```sh
+  GOCACHE="$PWD/.cache/go-build-p08-ram-refresh" \
+    GOTMPDIR="$PWD/.cache/go-tmp-p08-ram-refresh" \
+    bash scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh \
+    --report-dir reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31
+  ```
+- Docs verification:
+  ```sh
+  GOCACHE="$PWD/.cache/go-build-p08-doc-refresh" \
+    GOTMPDIR="$PWD/.cache/go-tmp-p08-doc-refresh" \
+    go run ./tools/cmd/verify-docs \
+    --manifest docs/generated/manifest.json
+  ```
 - `git diff --check`
 
 ## Artifact Evidence
@@ -53,12 +106,15 @@ directory to avoid stale artifact reuse:
 - `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/ram-contract-report.json`
 - `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/memory-grade-report.json`
 - `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/proof-store-summary.json`
-- `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/validation-pipeline-coverage.json`
+- `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/`
+  `validation-pipeline-coverage.json`
 - `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/heap-blockers.json`
 - `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/copy-blockers.json`
-- `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/fuzz/ram-contract-fuzz-oracle.json`
+- `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/fuzz/`
+  `ram-contract-fuzz-oracle.json`
 - `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/artifact-hashes.json`
-- `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/ram-contract-release-manifest.json`
+- `reports/contract-refactor-pr-hardening/P08-ram-contract-c622aa31/`
+  `ram-contract-release-manifest.json`
 
 ## Nonclaims
 

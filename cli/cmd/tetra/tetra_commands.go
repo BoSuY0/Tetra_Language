@@ -1986,6 +1986,8 @@ func runSurface(args []string, stdout io.Writer, stderr io.Writer) int {
 		return runSurfaceDev(args[1:], stdout, stderr)
 	case "inspect":
 		return runSurfaceInspectCommand(args[1:], stdout, stderr)
+	case "package":
+		return runSurfacePackage(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown surface command %q\n", args[0])
 		printSurfaceUsage(stderr)
@@ -1994,13 +1996,77 @@ func runSurface(args []string, stdout io.Writer, stderr io.Writer) int {
 }
 
 func printSurfaceUsage(w io.Writer) {
-	fmt.Fprintln(w, "usage: tetra surface <check|run|dev|inspect> [options]")
+	fmt.Fprintln(w, "usage: tetra surface <check|run|dev|inspect|package> [options]")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "commands:")
 	fmt.Fprintln(w, "  check  run Surface-related semantic checks")
 	fmt.Fprintln(w, "  run    run a native Surface app through the Wayland host")
 	fmt.Fprintln(w, "  dev    run the scoped Surface fast rebuild developer loop")
 	fmt.Fprintln(w, "  inspect  build a Surface inspector snapshot from a runtime report")
+	fmt.Fprintln(w, "  package  pack a Surface project as a .tdx project bundle")
+}
+
+func runSurfacePackage(args []string, stdout io.Writer, stderr io.Writer) int {
+	if isHelpArgs(args) {
+		fmt.Fprintln(stdout, "usage: tetra surface package <dir> [-o PATH]")
+		return 0
+	}
+	projectPath, outPath, err := parseSurfacePackageArgs(args)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	capsulePath, err := surfacePackageCapsulePath(projectPath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	packArgs := []string{"--project", capsulePath}
+	if outPath != "" {
+		packArgs = append(packArgs, "-o", outPath)
+	}
+	return runEcoPack(packArgs, stdout, stderr)
+}
+
+func parseSurfacePackageArgs(args []string) (projectPath string, outPath string, err error) {
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "-o", "--out":
+			i++
+			if i >= len(args) {
+				return "", "", fmt.Errorf("%s requires a value", args[i-1])
+			}
+			outPath = args[i]
+		default:
+			if strings.HasPrefix(args[i], "-") {
+				return "", "", fmt.Errorf("unknown surface package option %s", args[i])
+			}
+			if projectPath != "" {
+				return "", "", fmt.Errorf("surface package accepts one project path")
+			}
+			projectPath = args[i]
+		}
+	}
+	if projectPath == "" {
+		return "", "", fmt.Errorf("surface package requires a project path")
+	}
+	return projectPath, outPath, nil
+}
+
+func surfacePackageCapsulePath(projectPath string) (string, error) {
+	cleanPath := filepath.Clean(projectPath)
+	info, err := os.Stat(cleanPath)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return cleanPath, nil
+	}
+	capsulePath := filepath.Join(cleanPath, "Capsule.t4")
+	if _, err := os.Stat(capsulePath); err != nil {
+		return "", err
+	}
+	return capsulePath, nil
 }
 
 func runSurfaceInspectCommand(args []string, stdout io.Writer, stderr io.Writer) int {

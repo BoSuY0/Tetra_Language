@@ -39,11 +39,18 @@ The count fields must be derived from the tree in the same report:
 
 ## Target Evidence
 
-| Target | Inspector | Required bridge evidence |
-|---|---|---|
-| `headless` | `deterministic-accessibility-tree-inspector-v1` | deterministic tree export only; no target-host bridge claim |
-| `linux-x64` | `linux-accessibility-platform-probe-v1` | `linux_accessibility_host_bridge_v1`, host bridge evidence, platform probe artifact |
-| `wasm32-web` | `browser-accessibility-snapshot-mirror-v1` | browser canvas target evidence, browser accessibility snapshot, browser accessibility mirror |
+- `headless`
+  - Inspector: `deterministic-accessibility-tree-inspector-v1`.
+  - Required bridge evidence: deterministic tree export only; no target-host
+    bridge claim.
+- `linux-x64`
+  - Inspector: `linux-accessibility-platform-probe-v1`.
+  - Required bridge evidence: `linux_accessibility_host_bridge_v1`, host bridge
+    evidence, platform probe artifact.
+- `wasm32-web`
+  - Inspector: `browser-accessibility-snapshot-mirror-v1`.
+  - Required bridge evidence: browser canvas target evidence, browser
+    accessibility snapshot, browser accessibility mirror.
 
 Linux and web evidence are target-specific. A browser snapshot cannot prove a
 desktop Linux bridge, and Linux host evidence cannot prove the browser mirror.

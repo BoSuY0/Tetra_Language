@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Usage: source scripts/release/surface/report-dir-guard.sh
+#
+# Provides surface_release_require_fresh_report_dir for release scripts that
+# need a fresh repo-relative --report-dir and must reject unsafe paths.
+
 surface_release_guard_reject() {
 	local prefix="$1"
 	local message="$2"

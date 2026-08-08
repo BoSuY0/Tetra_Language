@@ -154,7 +154,7 @@ func verifyRAMContractCompilerDocs(
 		}
 		text := string(raw)
 		for _, want := range requirement.Required {
-			if !strings.Contains(text, want) {
+			if !docContainsRequiredText(text, want) {
 				errs = append(
 					errs,
 					fmt.Sprintf(

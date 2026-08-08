@@ -46,7 +46,14 @@ func buildBenchmarkSpecs(outDir string) []benchmarkSpec {
 	return specs
 }
 
-func executeSpec(spec benchmarkSpec, opt options, env []string, versions map[string]string, tetraTool string, optimizerArtifact string) benchmarkRow {
+func executeSpec(
+	spec benchmarkSpec,
+	opt options,
+	env []string,
+	versions map[string]string,
+	tetraTool string,
+	optimizerArtifact string,
+) benchmarkRow {
 	sourcePath := spec.SourceRelPath
 	binaryPath := spec.BinaryRelPath
 	buildStdout := filepath.Join(opt.OutDir, "artifacts", "raw", spec.Name+".build.stdout.txt")
@@ -93,17 +100,16 @@ func executeSpec(spec benchmarkSpec, opt options, env []string, versions map[str
 	if info, err := os.Stat(binaryPath); err == nil {
 		row.BinarySizeBytes = info.Size()
 	}
-	var heapEvidence *runtimeHeapEvidence
-	var rssEvidence *runtimeRSSEvidence
-	var heapArtifacts []string
-	var measurements []float64
-	var runErr error
-	if spec.Language == "tetra" {
-		measurements, heapEvidence, rssEvidence, heapArtifacts, runErr = runIterationsWithHeapTelemetry(opt.Timeout, runCommand, env, opt.Iterations, runStdout, runStderr, heapTelemetryDir, spec.Name, opt.OutDir)
-		row.RawOutputArtifacts = append(row.RawOutputArtifacts, heapArtifacts...)
-	} else {
-		measurements, runErr = runIterations(opt.Timeout, runCommand, env, opt.Iterations, runStdout, runStderr)
-	}
+	measurements, heapEvidence, rssEvidence, heapArtifacts, runErr := runSpecMeasurements(
+		spec,
+		opt,
+		env,
+		runCommand,
+		runStdout,
+		runStderr,
+		heapTelemetryDir,
+	)
+	row.RawOutputArtifacts = append(row.RawOutputArtifacts, heapArtifacts...)
 	row.RunMeasurementsMS = measurements
 	row.MedianRuntimeMS = median(measurements)
 	if runErr != nil {
@@ -111,12 +117,54 @@ func executeSpec(spec benchmarkSpec, opt options, env []string, versions map[str
 		row.Error = runErr.Error()
 	}
 	if spec.Language == "tetra" {
-		row.TetraMetadata = collectTetraMetadata(spec.Name, binaryPath, optimizerArtifact, heapEvidence, rssEvidence)
+		row.TetraMetadata = collectTetraMetadata(
+			spec.Name,
+			binaryPath,
+			optimizerArtifact,
+			heapEvidence,
+			rssEvidence,
+		)
 		if row.Status != "measured" {
-			row.TetraMetadata.MemoryEvidence = blockedMemoryEvidence("Tetra benchmark run failed before runtime heap telemetry could be trusted: " + row.Error)
+			row.TetraMetadata.MemoryEvidence = blockedMemoryEvidence(
+				"Tetra benchmark run failed before runtime heap telemetry could be trusted: " +
+					row.Error,
+			)
 		}
 	}
 	return row
+}
+
+func runSpecMeasurements(
+	spec benchmarkSpec,
+	opt options,
+	env []string,
+	runCommand []string,
+	runStdout string,
+	runStderr string,
+	heapTelemetryDir string,
+) ([]float64, *runtimeHeapEvidence, *runtimeRSSEvidence, []string, error) {
+	if spec.Language == "tetra" {
+		return runIterationsWithHeapTelemetry(
+			opt.Timeout,
+			runCommand,
+			env,
+			opt.Iterations,
+			runStdout,
+			runStderr,
+			heapTelemetryDir,
+			spec.Name,
+			opt.OutDir,
+		)
+	}
+	measurements, err := runIterations(
+		opt.Timeout,
+		runCommand,
+		env,
+		opt.Iterations,
+		runStdout,
+		runStderr,
+	)
+	return measurements, nil, nil, nil, err
 }
 
 func buildCommand(spec benchmarkSpec, tetraTool string, heapTelemetryDir string) []string {
@@ -124,7 +172,9 @@ func buildCommand(spec benchmarkSpec, tetraTool string, heapTelemetryDir string)
 	case "tetra":
 		return []string{
 			tetraTool, "build", "--target", "linux-x64", "--explain",
-			"--emit-runtime-heap-telemetry", "--runtime-heap-telemetry-dir", heapTelemetryDir,
+			"--emit-runtime-heap-telemetry",
+			"--runtime-heap-telemetry-dir",
+			heapTelemetryDir,
 			"-o", spec.BinaryRelPath, spec.SourceRelPath,
 		}
 	case "c":

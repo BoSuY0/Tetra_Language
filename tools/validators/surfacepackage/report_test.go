@@ -33,7 +33,7 @@ func TestValidateReportRejectsUnsignedMacOSProductionClaim(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected unsigned macOS production package claim to be rejected")
 	}
-	if !strings.Contains(err.Error(), "macOS") || !strings.Contains(err.Error(), "signed") || !strings.Contains(err.Error(), "notarized") {
+	if !errorContainsAll(err, "macOS", "signed", "notarized") {
 		t.Fatalf("error = %q, want macOS signing/notarization rejection", err.Error())
 	}
 }
@@ -60,9 +60,18 @@ func TestValidateReportRejectsUpdaterClaimWithoutChannelSignature(t *testing.T) 
 	if err == nil {
 		t.Fatal("expected updater production claim without channel/signature verification to be rejected")
 	}
-	if !strings.Contains(err.Error(), "update") || !strings.Contains(err.Error(), "channel") || !strings.Contains(err.Error(), "signature") {
+	if !errorContainsAll(err, "update", "channel", "signature") {
 		t.Fatalf("error = %q, want updater channel/signature rejection", err.Error())
 	}
+}
+
+func errorContainsAll(err error, terms ...string) bool {
+	for _, term := range terms {
+		if !strings.Contains(err.Error(), term) {
+			return false
+		}
+	}
+	return true
 }
 
 func writePackageFixture(t *testing.T, includeAssetManifestInArchive bool) (string, Report) {
@@ -72,11 +81,16 @@ func writePackageFixture(t *testing.T, includeAssetManifestInArchive bool) (stri
 		"app/SurfaceDesk/Capsule.t4":  []byte("package SurfaceDesk\n"),
 		"app/SurfaceDesk/src/main.t4": []byte("fn main() -> i32 { return 0 }\n"),
 		"package/surface-desk.tdx":    []byte("surface tdx bytes\n"),
-		"assets/surface-assets.json":  []byte(`{"schema":"tetra.surface.assets.v1","assets":[]}` + "\n"),
-		"permissions.json":            []byte(`{"schema":"tetra.surface.permissions.v1","allow":[]}` + "\n"),
-		"host-adapter.json":           []byte(`{"schema":"tetra.surface.host-adapter.v1","target":"linux-x64"}` + "\n"),
-		"surface-package.json":        []byte(`{"schema":"tetra.surface.package.manifest.v1","entry":"app/SurfaceDesk/Capsule.t4"}` + "\n"),
-		"bin/surface-run.sh":          []byte("#!/usr/bin/env bash\nset -euo pipefail\necho surface package launcher smoke\n"),
+		"assets/surface-assets.json":  jsonLine(`{"schema":"tetra.surface.assets.v1","assets":[]}`),
+		"permissions.json":            jsonLine(`{"schema":"tetra.surface.permissions.v1","allow":[]}`),
+		"host-adapter.json": jsonLine(
+			`{"schema":"tetra.surface.host-adapter.v1","target":"linux-x64"}`,
+		),
+		"surface-package.json": jsonLine(
+			`{"schema":"tetra.surface.package.manifest.v1",` +
+				`"entry":"app/SurfaceDesk/Capsule.t4"}`,
+		),
+		"bin/surface-run.sh": launcherScript(),
 	}
 	for rel, raw := range files {
 		path := filepath.Join(root, filepath.FromSlash(rel))
@@ -100,6 +114,15 @@ func writePackageFixture(t *testing.T, includeAssetManifestInArchive bool) (stri
 		t.Fatal(err)
 	}
 
+	return root, packageReportFixture(
+		archiveRel,
+		archiveRaw,
+		files,
+		packageFileReports(files),
+	)
+}
+
+func packageFileReports(files map[string][]byte) []PackagedFile {
 	packagedFiles := make([]PackagedFile, 0, len(files))
 	for _, rel := range []string{
 		"app/SurfaceDesk/Capsule.t4",
@@ -111,30 +134,42 @@ func writePackageFixture(t *testing.T, includeAssetManifestInArchive bool) (stri
 		"surface-package.json",
 		"bin/surface-run.sh",
 	} {
-		role := "source"
-		switch rel {
-		case "package/surface-desk.tdx":
-			role = "surface-app-package"
-		case "assets/surface-assets.json":
-			role = "asset-manifest"
-		case "permissions.json":
-			role = "permissions-manifest"
-		case "host-adapter.json":
-			role = "host-adapter-metadata"
-		case "surface-package.json":
-			role = "package-manifest"
-		case "bin/surface-run.sh":
-			role = "linux-launcher"
-		}
 		packagedFiles = append(packagedFiles, PackagedFile{
 			Path:   rel,
-			Role:   role,
+			Role:   packageFileRole(rel),
 			SHA256: sha256Hex(files[rel]),
 			Size:   int64(len(files[rel])),
 		})
 	}
+	return packagedFiles
+}
 
-	return root, Report{
+func packageFileRole(rel string) string {
+	switch rel {
+	case "package/surface-desk.tdx":
+		return "surface-app-package"
+	case "assets/surface-assets.json":
+		return "asset-manifest"
+	case "permissions.json":
+		return "permissions-manifest"
+	case "host-adapter.json":
+		return "host-adapter-metadata"
+	case "surface-package.json":
+		return "package-manifest"
+	case "bin/surface-run.sh":
+		return "linux-launcher"
+	default:
+		return "source"
+	}
+}
+
+func packageReportFixture(
+	archiveRel string,
+	archiveRaw []byte,
+	files map[string][]byte,
+	packagedFiles []PackagedFile,
+) Report {
+	return Report{
 		Schema:       SchemaV1,
 		Status:       "pass",
 		Level:        LevelSurfacePackageDistributionV1,
@@ -164,24 +199,7 @@ func writePackageFixture(t *testing.T, includeAssetManifestInArchive bool) (stri
 				Verification:     "artifact-hashes",
 			},
 		},
-		Targets: []TargetStatus{
-			{
-				Target:          "windows-x64",
-				Tier:            "beta-nonclaim",
-				ProductionClaim: false,
-				Signed:          false,
-				Notarized:       false,
-				Evidence:        "blocked until Windows installer signing and target-host evidence exist",
-			},
-			{
-				Target:          "macos-x64",
-				Tier:            "beta-nonclaim",
-				ProductionClaim: false,
-				Signed:          false,
-				Notarized:       false,
-				Evidence:        "blocked until macOS bundle signing and notarization evidence exist",
-			},
-		},
+		Targets: packageTargets(),
 		Update: UpdateStrategy{
 			Tier:                  "separate-tier-nonclaim",
 			ProductionClaim:       false,
@@ -190,11 +208,7 @@ func writePackageFixture(t *testing.T, includeAssetManifestInArchive bool) (stri
 			SignatureVerification: false,
 			Evidence:              "auto-update is not production until a signed channel manifest exists",
 		},
-		Operations: []Operation{
-			{Name: "surface package", Kind: "package", Path: "package/surface-desk.tdx", Ran: true, Pass: true},
-			{Name: "linux install smoke", Kind: "install", Path: archiveRel, Ran: true, Pass: true},
-			{Name: "linux launcher smoke", Kind: "run-smoke", Path: "bin/surface-run.sh", Ran: true, Pass: true},
-		},
+		Operations: packageOperations(archiveRel),
 		NegativeGuards: NegativeGuards{
 			UnsignedMacOSProductionRejected:       true,
 			OmittedAssetRejected:                  true,
@@ -208,14 +222,67 @@ func writePackageFixture(t *testing.T, includeAssetManifestInArchive bool) (stri
 			"macOS package distribution is beta/nonclaim until signed and notarized bundle evidence exists.",
 			"Auto-update production is not claimed without a signed update channel manifest.",
 		},
-		Cases: []CaseReport{
-			{Name: "linux package install smoke", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux package launcher smoke", Kind: "positive", Ran: true, Pass: true},
-			{Name: "unsigned macOS production rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "omitted package asset rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "updater without channel signature rejected", Kind: "negative", Ran: true, Pass: true},
+		Cases: packageCases(),
+	}
+}
+
+func packageTargets() []TargetStatus {
+	return []TargetStatus{
+		{
+			Target:          "windows-x64",
+			Tier:            "beta-nonclaim",
+			ProductionClaim: false,
+			Signed:          false,
+			Notarized:       false,
+			Evidence:        "blocked until Windows installer signing and target-host evidence exist",
+		},
+		{
+			Target:          "macos-x64",
+			Tier:            "beta-nonclaim",
+			ProductionClaim: false,
+			Signed:          false,
+			Notarized:       false,
+			Evidence:        "blocked until macOS bundle signing and notarization evidence exist",
 		},
 	}
+}
+
+func packageOperations(archiveRel string) []Operation {
+	return []Operation{
+		{
+			Name: "surface package",
+			Kind: "package",
+			Path: "package/surface-desk.tdx",
+			Ran:  true,
+			Pass: true,
+		},
+		{Name: "linux install smoke", Kind: "install", Path: archiveRel, Ran: true, Pass: true},
+		{
+			Name: "linux launcher smoke",
+			Kind: "run-smoke",
+			Path: "bin/surface-run.sh",
+			Ran:  true,
+			Pass: true,
+		},
+	}
+}
+
+func packageCases() []CaseReport {
+	return []CaseReport{
+		{Name: "linux package install smoke", Kind: "positive", Ran: true, Pass: true},
+		{Name: "linux package launcher smoke", Kind: "positive", Ran: true, Pass: true},
+		{Name: "unsigned macOS production rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "omitted package asset rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "updater without channel signature rejected", Kind: "negative", Ran: true, Pass: true},
+	}
+}
+
+func jsonLine(raw string) []byte {
+	return []byte(raw + "\n")
+}
+
+func launcherScript() []byte {
+	return []byte("#!/usr/bin/env bash\nset -euo pipefail\necho surface package launcher smoke\n")
 }
 
 func makeTarGz(t *testing.T, files map[string][]byte) []byte {

@@ -48,85 +48,159 @@ func TestValidateSurfaceIPCReportCommandRejectsSurfaceFrameTransfer(t *testing.T
 
 func commandIPCReport() surfaceipc.Report {
 	return surfaceipc.Report{
-		Schema:       surfaceipc.SchemaV1,
-		Status:       "pass",
-		Level:        surfaceipc.LevelIPCLifecycleV1,
-		Scope:        "surface-v1-scoped-linux-web-ipc-lifecycle",
-		ReleaseScope: "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
-		App: surfaceipc.AppModel{
-			Main:               "surface-app-main",
-			UIIsolate:          "surface-ui-isolate",
-			UIThreadPolicy:     "single-owner-ui-dispatcher-v1",
-			BackgroundServices: []string{"asset-indexer", "settings-loader"},
-			Lifecycle: []surfaceipc.LifecycleStep{
-				{Name: "launch", Phase: "start", UIThread: true, DispatcherRouted: true, Evidence: "app main starts UI isolate"},
-				{Name: "suspend-background", Phase: "suspend", UIThread: false, DispatcherRouted: true, Evidence: "background services quiesced through dispatcher"},
-				{Name: "shutdown", Phase: "stop", UIThread: true, DispatcherRouted: true, Evidence: "owned shutdown order"},
-			},
-		},
-		Messages: []surfaceipc.Message{
+		Schema:         surfaceipc.SchemaV1,
+		Status:         "pass",
+		Level:          surfaceipc.LevelIPCLifecycleV1,
+		Scope:          "surface-v1-scoped-linux-web-ipc-lifecycle",
+		ReleaseScope:   "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+		App:            commandAppModel(),
+		Messages:       commandMessages(),
+		UIUpdates:      commandUIUpdates(),
+		CrashIsolation: commandCrashIsolation(),
+		Operations:     commandOperations(),
+		NegativeGuards: commandNegativeGuards(),
+		NonClaims:      commandNonClaims(),
+		Cases:          commandCases(),
+	}
+}
+
+func commandAppModel() surfaceipc.AppModel {
+	return surfaceipc.AppModel{
+		Main:               "surface-app-main",
+		UIIsolate:          "surface-ui-isolate",
+		UIThreadPolicy:     "single-owner-ui-dispatcher-v1",
+		BackgroundServices: []string{"asset-indexer", "settings-loader"},
+		Lifecycle: []surfaceipc.LifecycleStep{
 			{
-				Name:             "settings-loaded",
-				Direction:        "background-to-ui",
-				PayloadKind:      "owned-snapshot",
-				OwnedData:        true,
+				Name:             "launch",
+				Phase:            "start",
+				UIThread:         true,
 				DispatcherRouted: true,
-				Typed:            true,
-				Accepted:         true,
-				Evidence:         "owned settings snapshot delivered through UI dispatcher",
+				Evidence:         "app main starts UI isolate",
 			},
 			{
-				Name:                  "surface-handle-transfer-rejected",
-				Direction:             "ui-to-background",
-				PayloadKind:           "surface-handle",
-				ContainsSurfaceHandle: true,
-				Typed:                 true,
-				Accepted:              false,
-				Evidence:              "Surface handle cannot leave UI isolate",
+				Name:             "suspend-background",
+				Phase:            "suspend",
+				DispatcherRouted: true,
+				Evidence:         "background services quiesced through dispatcher",
 			},
-		},
-		UIUpdates: []surfaceipc.UIUpdate{
-			{Name: "apply-settings", Source: "background-task", Target: "settings-panel", MutatesUI: true, DispatcherRouted: true, Allowed: true, Evidence: "dispatcher applies owned snapshot"},
-			{Name: "direct-background-mutation-rejected", Source: "background-task", Target: "settings-panel", MutatesUI: true, DispatcherRouted: false, Allowed: false, Evidence: "background direct UI mutation rejected"},
-		},
-		CrashIsolation: surfaceipc.CrashIsolation{
-			Strategy:                 "supervised-background-services-v1",
-			UIStatePreserved:         true,
-			BackgroundServiceRestart: true,
-			CrashReport:              true,
-			Evidence:                 "background service crash reported and restarted",
-		},
-		Operations: []surfaceipc.Operation{
-			{Name: "app lifecycle validated", Kind: "lifecycle", Ran: true, Pass: true},
-			{Name: "owned message passing validated", Kind: "ipc", Ran: true, Pass: true},
-			{Name: "dispatcher UI updates validated", Kind: "dispatcher", Ran: true, Pass: true},
-			{Name: "crash isolation strategy validated", Kind: "crash-isolation", Ran: true, Pass: true},
-		},
-		NegativeGuards: surfaceipc.NegativeGuards{
-			SurfaceHandleActorTransferRejected:            true,
-			SurfaceFrameActorMessageRejected:              true,
-			SurfaceEventActorMessageRejected:              true,
-			BackgroundUIMutationWithoutDispatcherRejected: true,
-			BorrowedPayloadRejected:                       true,
-			UntypedChannelRejected:                        true,
-			CrashIsolationRequired:                        true,
-		},
-		NonClaims: []string{
-			"No unsafe shared Surface handles across actor/task boundaries.",
-			"No Electron main/renderer parity claim.",
-			"No process sandbox parity claim beyond the scoped Surface security report.",
-			"No automatic crash recovery claim beyond supervised background services.",
-		},
-		Cases: []surfaceipc.CaseReport{
-			{Name: "owned background message dispatch", Kind: "positive", Ran: true, Pass: true},
-			{Name: "surface handle actor transfer rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "surface frame actor message rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "surface event actor message rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "background UI mutation without dispatcher rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "borrowed payload rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "untyped IPC channel rejected", Kind: "negative", Ran: true, Pass: true},
+			{
+				Name:             "shutdown",
+				Phase:            "stop",
+				UIThread:         true,
+				DispatcherRouted: true,
+				Evidence:         "owned shutdown order",
+			},
 		},
 	}
+}
+
+func commandMessages() []surfaceipc.Message {
+	return []surfaceipc.Message{
+		{
+			Name:             "settings-loaded",
+			Direction:        "background-to-ui",
+			PayloadKind:      "owned-snapshot",
+			OwnedData:        true,
+			DispatcherRouted: true,
+			Typed:            true,
+			Accepted:         true,
+			Evidence:         "owned settings snapshot delivered through UI dispatcher",
+		},
+		{
+			Name:                  "surface-handle-transfer-rejected",
+			Direction:             "ui-to-background",
+			PayloadKind:           "surface-handle",
+			ContainsSurfaceHandle: true,
+			Typed:                 true,
+			Accepted:              false,
+			Evidence:              "Surface handle cannot leave UI isolate",
+		},
+	}
+}
+
+func commandUIUpdates() []surfaceipc.UIUpdate {
+	return []surfaceipc.UIUpdate{
+		{
+			Name:             "apply-settings",
+			Source:           "background-task",
+			Target:           "settings-panel",
+			MutatesUI:        true,
+			DispatcherRouted: true,
+			Allowed:          true,
+			Evidence:         "dispatcher applies owned snapshot",
+		},
+		{
+			Name:             "direct-background-mutation-rejected",
+			Source:           "background-task",
+			Target:           "settings-panel",
+			MutatesUI:        true,
+			DispatcherRouted: false,
+			Allowed:          false,
+			Evidence:         "background direct UI mutation rejected",
+		},
+	}
+}
+
+func commandCrashIsolation() surfaceipc.CrashIsolation {
+	return surfaceipc.CrashIsolation{
+		Strategy:                 "supervised-background-services-v1",
+		UIStatePreserved:         true,
+		BackgroundServiceRestart: true,
+		CrashReport:              true,
+		Evidence:                 "background service crash reported and restarted",
+	}
+}
+
+func commandOperations() []surfaceipc.Operation {
+	return []surfaceipc.Operation{
+		{Name: "app lifecycle validated", Kind: "lifecycle", Ran: true, Pass: true},
+		{Name: "owned message passing validated", Kind: "ipc", Ran: true, Pass: true},
+		{Name: "dispatcher UI updates validated", Kind: "dispatcher", Ran: true, Pass: true},
+		{
+			Name: "crash isolation strategy validated",
+			Kind: "crash-isolation",
+			Ran:  true,
+			Pass: true,
+		},
+	}
+}
+
+func commandNegativeGuards() surfaceipc.NegativeGuards {
+	return surfaceipc.NegativeGuards{
+		SurfaceHandleActorTransferRejected: true,
+		SurfaceFrameActorMessageRejected:   true,
+		SurfaceEventActorMessageRejected:   true,
+		BackgroundUIMutationRejected:       true,
+		BorrowedPayloadRejected:            true,
+		UntypedChannelRejected:             true,
+		CrashIsolationRequired:             true,
+	}
+}
+
+func commandNonClaims() []string {
+	return []string{
+		"No unsafe shared Surface handles across actor/task boundaries.",
+		"No Electron main/renderer parity claim.",
+		"No process sandbox parity claim beyond the scoped Surface security report.",
+		"No automatic crash recovery claim beyond supervised background services.",
+	}
+}
+
+func commandCases() []surfaceipc.CaseReport {
+	return []surfaceipc.CaseReport{
+		commandCase("owned background message dispatch", "positive"),
+		commandCase("surface handle actor transfer rejected", "negative"),
+		commandCase("surface frame actor message rejected", "negative"),
+		commandCase("surface event actor message rejected", "negative"),
+		commandCase("background UI mutation without dispatcher rejected", "negative"),
+		commandCase("borrowed payload rejected", "negative"),
+		commandCase("untyped IPC channel rejected", "negative"),
+	}
+}
+
+func commandCase(name string, kind string) surfaceipc.CaseReport {
+	return surfaceipc.CaseReport{Name: name, Kind: kind, Ran: true, Pass: true}
 }
 
 func writeJSON(t *testing.T, path string, value any) {

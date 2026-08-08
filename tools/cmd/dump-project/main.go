@@ -23,12 +23,29 @@ type dumpOptions struct {
 	root            string
 	outputPath      string
 	maxFileBytes    int64
+	splitMaxBytes   int64
 	fileListPath    string
 	includeDumps    bool
 	includeDotenv   bool
+	cleanOutputDir  bool
 	onlyRelPrefixes []string
 	excludePrefixes []string
 	writeSummary    bool
+}
+
+type dumpFlagValues struct {
+	root          *string
+	output        *string
+	fileList      *string
+	maxFileBytes  *int64
+	splitMaxBytes *int64
+	all           *bool
+	includeDumps  *bool
+	includeDotenv *bool
+	cleanOutput   *bool
+	noSummary     *bool
+	only          multiValue
+	exclude       multiValue
 }
 
 const dumpArtifact = "tetra.release.v0_3_0.project-dump.v1"
@@ -138,88 +155,133 @@ var secretLiteralPatterns = []*regexp.Regexp{
 func main() {
 	rootDefault := defaultProjectRoot()
 	if err := rejectDisabledDumpFlags(os.Args[1:]); err != nil {
-		fmt.Fprintf(os.Stderr, "dump failed: %v\n", err)
-		os.Exit(1)
+		exitDump(err)
 	}
 
-	var (
-		rootFlag = flag.String("root", "", "Root directory to dump (default: project root)")
-		outFlag  = flag.String(
-			"out",
-			"",
-			"Output file path (default: dumps/<name>_dump_<timestamp>.txt)",
-		)
-		fileListFlag = flag.String(
-			"file-list",
-			"",
-			"Text file with rel paths to include (one per line)",
-		)
-		maxFileBytesFlag = flag.Int64("max-file-bytes", 1_000_000, "Max file size to include")
-		allFlag          = flag.Bool(
-			"all",
-			false,
-			"Include all files (disables default --only prefixes)",
-		)
-		includeDumpsFlag = flag.Bool("include-dumps", false, "Include dumps/ directory contents")
-		includeDotenv    = flag.Bool("include-dotenv", false, "Include .env and .env.* files")
-		noSummary        = flag.Bool("no-summary", false, "Do not write _summary.txt")
-	)
-	var onlyArgs multiValue
-	flag.Var(&onlyArgs, "only", "Include only paths under this prefix (repeatable)")
-	var excludeArgs multiValue
-	flag.Var(&excludeArgs, "exclude-prefix", "Exclude paths under this prefix (repeatable)")
+	flags := defineDumpFlags()
 	flag.Parse()
 
+	opts, err := buildDumpOptions(rootDefault, flags)
+	if err != nil {
+		exitDump(err)
+	}
+	if err := runDump(opts); err != nil {
+		exitDump(err)
+	}
+}
+
+func defineDumpFlags() *dumpFlagValues {
+	values := &dumpFlagValues{}
+	values.root = flag.String("root", "", "Root directory to dump (default: project root)")
+	values.output = flag.String(
+		"out",
+		"",
+		"Output file path (default: dumps/<name>_dump_<timestamp>.txt)",
+	)
+	values.fileList = flag.String(
+		"file-list",
+		"",
+		"Text file with rel paths to include (one per line)",
+	)
+	values.maxFileBytes = flag.Int64("max-file-bytes", 1_000_000, "Max file size to include")
+	values.splitMaxBytes = flag.Int64(
+		"split-max-bytes",
+		0,
+		"Split generated dump into Markdown chunks no larger than this many bytes",
+	)
+	values.all = flag.Bool("all", false, "Include all files (disables default --only prefixes)")
+	values.includeDumps = flag.Bool("include-dumps", false, "Include dumps/ directory contents")
+	values.includeDotenv = flag.Bool("include-dotenv", false, "Include .env and .env.* files")
+	values.cleanOutput = flag.Bool(
+		"clean-output-dir",
+		false,
+		"Remove existing top-level files in the output directory before writing",
+	)
+	values.noSummary = flag.Bool("no-summary", false, "Do not write _summary.txt")
+	flag.Var(&values.only, "only", "Include only paths under this prefix (repeatable)")
+	flag.Var(&values.exclude, "exclude-prefix", "Exclude paths under this prefix (repeatable)")
+	return values
+}
+
+func buildDumpOptions(rootDefault string, values *dumpFlagValues) (dumpOptions, error) {
 	root := rootDefault
-	if *rootFlag != "" {
-		root = resolvePath(rootDefault, *rootFlag)
+	if *values.root != "" {
+		root = resolvePath(rootDefault, *values.root)
 	}
 
 	outputPath := ""
-	if *outFlag == "" {
+	if *values.output == "" {
 		outputPath = defaultOutputPath(root)
 	} else {
-		outputPath = resolvePath(root, *outFlag)
+		outputPath = resolvePath(root, *values.output)
 	}
 
 	fileListPath := ""
-	if *fileListFlag != "" {
-		fileListPath = resolvePath(root, *fileListFlag)
+	if *values.fileList != "" {
+		fileListPath = resolvePath(root, *values.fileList)
+	}
+	if *values.splitMaxBytes < 0 {
+		return dumpOptions{}, fmt.Errorf("--split-max-bytes must be non-negative")
 	}
 
-	onlyPrefixes := normalizePrefixes(root, onlyArgs)
-	if fileListPath == "" && len(onlyPrefixes) == 0 && !*allFlag {
+	onlyPrefixes := normalizePrefixes(root, values.only)
+	if fileListPath == "" && len(onlyPrefixes) == 0 && !*values.all {
 		onlyPrefixes = defaultOnlyPrefixes()
 	}
-	excludePrefixes := normalizePrefixes(root, excludeArgs)
-	excludePrefixes = append(excludePrefixes, defaultExcludePrefixes(*includeDumpsFlag)...)
+	excludePrefixes := normalizePrefixes(root, values.exclude)
+	excludePrefixes = append(excludePrefixes, defaultExcludePrefixes(*values.includeDumps)...)
 	excludePrefixes = uniqueSorted(excludePrefixes)
 
-	opts := dumpOptions{
+	return dumpOptions{
 		root:            root,
 		outputPath:      outputPath,
-		maxFileBytes:    *maxFileBytesFlag,
+		maxFileBytes:    *values.maxFileBytes,
+		splitMaxBytes:   *values.splitMaxBytes,
 		fileListPath:    fileListPath,
-		includeDumps:    *includeDumpsFlag,
-		includeDotenv:   *includeDotenv,
+		includeDumps:    *values.includeDumps,
+		includeDotenv:   *values.includeDotenv,
+		cleanOutputDir:  *values.cleanOutput,
 		onlyRelPrefixes: onlyPrefixes,
 		excludePrefixes: excludePrefixes,
-		writeSummary:    !*noSummary,
+		writeSummary:    !*values.noSummary,
+	}, nil
+}
+
+func runDump(opts dumpOptions) error {
+	if opts.cleanOutputDir {
+		if _, err := removePreviousDumpFiles(filepath.Dir(opts.outputPath)); err != nil {
+			return err
+		}
 	}
 
 	included, skippedBinary, skippedLarge, err := buildDump(opts)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "dump failed: %v\n", err)
-		os.Exit(1)
+		return err
 	}
-
-	fmt.Printf("Dump created: %s\n", opts.outputPath)
+	outputPaths, err := dumpOutputPaths(opts)
+	if err != nil {
+		return err
+	}
+	printDumpResult(outputPaths, opts.splitMaxBytes)
 	fmt.Printf(
 		"Included: %d; skipped (binary): %d; skipped (too large): %d\n",
 		included,
 		skippedBinary,
 		skippedLarge,
 	)
+	return nil
+}
+
+func dumpOutputPaths(opts dumpOptions) ([]string, error) {
+	if opts.splitMaxBytes <= 0 {
+		return []string{opts.outputPath}, nil
+	}
+	return splitDumpFile(opts.outputPath, opts.splitMaxBytes)
+}
+
+func exitDump(err error) {
+	fmt.Fprintf(os.Stderr, "dump failed: %v\n", err)
+	os.Exit(1)
 }
 
 func rejectDisabledDumpFlags(args []string) error {

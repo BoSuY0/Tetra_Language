@@ -117,3 +117,32 @@ func assertOrderedFragments(t *testing.T, text string, fragments ...string) {
 		last = idx
 	}
 }
+
+func normalizeShellContractText(text string) string {
+	var out []string
+	var current string
+	for _, line := range strings.Split(text, "\n") {
+		trimmedRight := strings.TrimRight(line, " \t")
+		continued := strings.HasSuffix(trimmedRight, "\\")
+		if continued {
+			trimmedRight = strings.TrimRight(strings.TrimSuffix(trimmedRight, "\\"), " \t")
+		}
+		part := strings.TrimSpace(trimmedRight)
+		if current == "" {
+			current = part
+		} else if part != "" {
+			current += " " + part
+		}
+		if !continued {
+			out = append(out, current)
+			current = ""
+		}
+	}
+	if current != "" {
+		out = append(out, current)
+	}
+	normalized := strings.Join(out, "\n")
+	normalized = strings.ReplaceAll(normalized, `>"$`, `> "$`)
+	normalized = strings.ReplaceAll(normalized, `> "$`, `> "$`)
+	return normalized
+}

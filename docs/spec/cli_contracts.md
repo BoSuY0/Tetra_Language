@@ -14,29 +14,91 @@ source without writing artifacts, and `build` applies the same language safety
 contract while emitting or linking artifacts. The remaining commands are
 release-covered tooling around that workflow, not optional safety levels.
 
-| Command | Primary behavior | Structured output |
-| --- | --- | --- |
-| `version` | Print the compiler version. | Text only. |
-| `targets` | Print supported, build-only, and planned targets. | `--format=json`; `--format=toon`. |
-| `features` | Print the machine-readable current, experimental, planned, and post-v1 feature registry. | `--format=json`; `--format=toon`. |
-| `formats` | Print the official T4 source, package, lock, and artifact format family. | `--format=json`; `--format=toon`. |
-| `doctor` | Check local release-critical metadata and source files, or project structure when given a project path. | `--format=json`; `--format=toon`. |
-| `actor-net` | Run the loopback TCP broker used by Linux-x64 distributed actor runtime smokes. | Optional `--report <path>` JSON runtime report. |
-| `project` | Inspect, sync, or edit local dependencies for a discovered `Capsule.t4` project. | `project info --format=json`; `project deps list/check --format=json`; sync/deps text output. |
-| `workspace` | Manage a local `Tetra.workspace` member list and run multi-capsule check/sync/build/test/run workflows. | `workspace list/check/graph/build/test --format=json`; sync/run text output. |
-| `new` | Scaffold a local T4 app project, optionally with `--lock`. | Text only. |
-| `check` | Load and type-check one input, defaulting to `Capsule.t4` `entry` or `main.t4`/`main.tetra`; a project directory argument uses the capsule entry; `--interface-only` checks an API graph without requiring `main`. | `--diagnostics=json`; `--diagnostics=toon` on failure. |
-| `build` | Build one input, defaulting to `Capsule.t4` `entry` or `main.t4`/`main.tetra`; a project directory argument uses the capsule entry; `--interface-only` validates the graph without emitting an artifact; `--artifacts=auto` repairs project artifacts before compiling. | `--diagnostics=json`; `--diagnostics=toon` on failure. |
-| `run` | Build and execute one host-runnable input or project directory, returning the program exit code. | `--diagnostics=json`; `--diagnostics=toon` on failure. |
-| `fmt` | Format one file to stdout, rewrite with `--write`, or verify with `--check`. | `--diagnostics=json`; `--diagnostics=toon` on failure. |
-| `test` | Discover top-level `test "name":` blocks and run them on the host target; project directories use discovered source roots. | `--report=json`; `--report=toon`; `--format=json|toon` alias for reports; `--diagnostics=json|toon` on command failure. |
-| `surface` | Run scoped Surface developer workflows such as `surface dev`, currently a fast rebuild loop rather than hot reload. | `surface dev --report <path>` emits `tetra.surface.dev-workflow.v1`; `--diagnostics=json`; `--diagnostics=toon` on failure. |
-| `doc` | Generate API docs for files/directories, or discovered `Capsule.t4` source roots when no paths are given. | Markdown output; `--diagnostics=json`; `--diagnostics=toon` on failure. |
-| `interface` | Generate a `.t4i` interface file from one source file, or verify it with `--check`. | T4 interface output; `--diagnostics=json`; `--diagnostics=toon` on failure. |
-| `smoke` | Build and optionally run the canonical smoke matrix. | `--list --format=json|toon`; `--report <path> --report-format=json|toon|both`. |
-| `clean` | Remove local Tetra cache directories. | Text only. |
-| `eco` | Run local capsule/package workflows. | Command-specific text/JSON/TOON report files. |
-| `lsp` | Run stdio LSP or one-shot stdio smoke analysis. | JSON-RPC frames for stdio; `--stdio-smoke --format=json|toon`. |
+- `version`
+  - Primary behavior: Print the compiler version.
+  - Structured output: Text only.
+- `targets`
+  - Primary behavior: Print supported, build-only, and planned targets.
+  - Structured output: `--format=json`; `--format=toon`.
+- `features`
+  - Primary behavior: Print the machine-readable current, experimental, planned, and post-v1
+    feature registry.
+  - Structured output: `--format=json`; `--format=toon`.
+- `formats`
+  - Primary behavior: Print the official T4 source, package, lock, and artifact format family.
+  - Structured output: `--format=json`; `--format=toon`.
+- `doctor`
+  - Primary behavior: Check local release-critical metadata and source files, or project
+    structure when given a project path.
+  - Structured output: `--format=json`; `--format=toon`.
+- `actor-net`
+  - Primary behavior: Run the loopback TCP broker used by Linux-x64 distributed actor runtime
+    smokes.
+  - Structured output: Optional `--report <path>` JSON runtime report.
+- `project`
+  - Primary behavior: Inspect, sync, or edit local dependencies for a discovered `Capsule.t4`
+    project.
+  - Structured output: `project info --format=json`;
+    `project deps list/check --format=json`; sync/deps text output.
+- `workspace`
+  - Primary behavior: Manage a local `Tetra.workspace` member list and run multi-capsule
+    check/sync/build/test/run workflows.
+  - Structured output: `workspace list/check/graph/build/test --format=json`; sync/run text
+    output.
+- `new`
+  - Primary behavior: Scaffold a local T4 app project, optionally with `--lock`.
+  - Structured output: Text only.
+- `check`
+  - Primary behavior: Load and type-check one input, defaulting to `Capsule.t4` `entry` or
+    `main.t4`/`main.tetra`; a project directory argument uses the capsule entry;
+    `--interface-only` checks an API graph without requiring `main`.
+  - Structured output: `--diagnostics=json`; `--diagnostics=toon` on failure.
+- `build`
+  - Primary behavior: Build one input, defaulting to `Capsule.t4` `entry` or
+    `main.t4`/`main.tetra`; a project directory argument uses the capsule entry;
+    `--interface-only` validates the graph without emitting an artifact; `--artifacts=auto`
+    repairs project artifacts before compiling.
+  - Structured output: `--diagnostics=json`; `--diagnostics=toon` on failure.
+- `run`
+  - Primary behavior: Build and execute one host-runnable input or project directory, returning
+    the program exit code.
+  - Structured output: `--diagnostics=json`; `--diagnostics=toon` on failure.
+- `fmt`
+  - Primary behavior: Format one file to stdout, rewrite with `--write`, or verify with
+    `--check`.
+  - Structured output: `--diagnostics=json`; `--diagnostics=toon` on failure.
+- `test`
+  - Primary behavior: Discover top-level `test "name":` blocks and run them on the host target;
+    project directories use discovered source roots.
+  - Structured output: `--report=json`; `--report=toon`; `--format=json|toon` alias for
+    reports; `--diagnostics=json|toon` on command failure.
+- `surface`
+  - Primary behavior: Run scoped Surface developer workflows such as `surface dev`, currently a
+    fast rebuild loop rather than hot reload.
+  - Structured output: `surface dev --report <path>` emits `tetra.surface.dev-workflow.v1`;
+    `--diagnostics=json`; `--diagnostics=toon` on failure.
+- `doc`
+  - Primary behavior: Generate API docs for files/directories, or discovered `Capsule.t4`
+    source roots when no paths are given.
+  - Structured output: Markdown output; `--diagnostics=json`; `--diagnostics=toon` on failure.
+- `interface`
+  - Primary behavior: Generate a `.t4i` interface file from one source file, or verify it with
+    `--check`.
+  - Structured output: T4 interface output; `--diagnostics=json`; `--diagnostics=toon` on
+    failure.
+- `smoke`
+  - Primary behavior: Build and optionally run the canonical smoke matrix.
+  - Structured output: `--list --format=json|toon`;
+    `--report <path> --report-format=json|toon|both`.
+- `clean`
+  - Primary behavior: Remove local Tetra cache directories.
+  - Structured output: Text only.
+- `eco`
+  - Primary behavior: Run local capsule/package workflows.
+  - Structured output: Command-specific text/JSON/TOON report files.
+- `lsp`
+  - Primary behavior: Run stdio LSP or one-shot stdio smoke analysis.
+  - Structured output: JSON-RPC frames for stdio; `--stdio-smoke --format=json|toon`.
 
 The `lsp --stdio` contract is intentionally an editor-tooling baseline, not a
 complete language server. Release transcripts must cover initialize,
@@ -160,18 +222,20 @@ TOON mirror or input.
   fuzz, and passing runner reports must carry matching top-level `target`
   identity. Passing Linux native runner reports must include the release runner
   smoke results `runner arithmetic`, `runner alloc memory`, `runner filesystem`,
-  `runner stderr fd`, `runner time`, `runner network socket`, and
-  `runner network options`, and `runner task join`, so a runnable report proves more than a trivial
-  arithmetic executable. Blocked x86/x32 runner diagnostics must
-  include the target, host identity, probe command, and no-host-fallback reason.
+  `runner stderr fd`, `runner time`, `runner network socket`,
+  `runner network options`, and `runner task join`, so a runnable report proves
+  more than a trivial arithmetic executable. Blocked x86/x32 runner diagnostics
+  must include the target, host identity, probe command, and no-host-fallback reason.
   Runner evidence must agree with target metadata: a passing runner report is
   valid only when `run_supported` is true for that target, while a no-host
   diagnostic is valid only when the same `targets.json` records
   `run_supported: false`.
-- `features --format=json` and `features --format=toon` emit `schema`, `version`, and `features` entries
+- `features --format=json` and `features --format=toon` emit `schema`, `version`, and
+  `features` entries
   with `id`, `name`, `status`, `scope`, `stability`, and `docs`. Status is one
   of `current`, `experimental`, `planned`, or `post-v1`.
-- `formats --format=json` and `formats --format=toon` emit a top-level `formats` array. Each entry has
+- `formats --format=json` and `formats --format=toon` emit a top-level `formats` array. Each
+  entry has
   `name`, `role`, `description`, either `extension` or `file_name`, and optional
   `primary`/`legacy` booleans. The entries match the manifest `formats` schema
   validated by `tools/cmd/validate-manifest`.
@@ -186,7 +250,8 @@ TOON mirror or input.
   It is broker evidence only; production distributed actor promotion still
   requires the executable `tetra.actors.distributed-runtime.v1` report accepted
   by `tools/cmd/validate-distributed-actor-runtime`.
-- `test --report=json` and `test --report=toon` emit `total`, `passed`, `failed`, `duration_ms`,
+- `test --report=json` and `test --report=toon` emit `total`, `passed`, `failed`,
+  `duration_ms`,
   `files`, and `results`; single-target reports also include canonical
   `target` identity such as `linux-x64`, `linux-x86`, or `linux-x32`.
   Validate JSON or TOON with `tools/cmd/validate-test-report`.

@@ -419,7 +419,7 @@ uses alloc, mem:
 	}
 	if alloc.Summary.StorageClasses["FunctionTempRegion"] == 0 ||
 		alloc.Summary.ActualLoweringStorageClasses["FunctionTempRegion"] == 0 ||
-		alloc.Summary.RuntimePaths["region"] == 0 {
+		alloc.Summary.RuntimePaths["scoped_single_mapping_v0"] == 0 {
 		t.Fatalf("function-temp region summary missing storage/runtime counts: %+v", alloc.Summary)
 	}
 	if len(alloc.Summary.Regions) == 0 {
@@ -429,7 +429,7 @@ uses alloc, mem:
 		if region.RegionID == "region:main:temp" &&
 			region.Lifetime == "function:main" &&
 			region.StorageClass == "FunctionTempRegion" &&
-			region.RuntimePath == "region" &&
+			region.RuntimePath == "scoped_single_mapping_v0" &&
 			region.AllocationCount == 1 {
 			goto foundRegion
 		}
@@ -454,7 +454,7 @@ foundRegion:
 					site,
 				)
 			}
-			if site.RuntimePath != "region" || site.AllocatorClass != "function_temp_region" || site.RegionID != "region:main:temp" || site.Lifetime != "function:main" {
+			if site.RuntimePath != "scoped_single_mapping_v0" || site.AllocatorClass != "function_temp_region" || site.RegionID != "region:main:temp" || site.Lifetime != "function:main" {
 				t.Fatalf("function-temp runtime report site = %+v, want region evidence", site)
 			}
 			text, err := os.ReadFile(outPath + ".alloc.txt")
@@ -465,7 +465,7 @@ foundRegion:
 				"planned_storage: FunctionTempRegion",
 				"actual_lowering_storage: FunctionTempRegion",
 				"lowering_status: function_temp_region_lowering",
-				"runtime_path: region",
+				"runtime_path: scoped_single_mapping_v0",
 				"allocator_class: function_temp_region",
 				"region_id: region:main:temp",
 				"lifetime: function:main",

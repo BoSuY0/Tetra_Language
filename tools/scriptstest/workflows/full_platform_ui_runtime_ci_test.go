@@ -32,16 +32,17 @@ func TestFullPlatformUIRuntimeWorkflowProducesTargetHostReports(t *testing.T) {
 		"os: macos-15-intel",
 		"target: macos-x64",
 		"report: macos-ui-runtime.json",
-		("go run ./tools/cmd/platform-ui-runtime-smoke --target \"${{ " +
-			"matrix.target }}\" --report \"${{ matrix.report }}\""),
+		"go run ./tools/cmd/platform-ui-runtime-smoke \\",
+		"--target \"${{ matrix.target }}\" \\",
+		"--report \"${{ matrix.report }}\"",
 		"expected_version=\"$(go run ./cli/cmd/tetra version)\"",
 		"expected_git_head=\"$(git rev-parse HEAD)\"",
-		("go run ./tools/cmd/validate-windows-ui-runtime --report windows-" +
-			"ui-runtime.json --expected-version \"$expected_version\" --expected-git-" +
-			"head \"$expected_git_head\""),
-		("go run ./tools/cmd/validate-macos-ui-runtime --report macos-ui-" +
-			"runtime.json --expected-version \"$expected_version\" --expected-git-head " +
-			"\"$expected_git_head\""),
+		"go run ./tools/cmd/validate-windows-ui-runtime \\",
+		"--report windows-ui-runtime.json \\",
+		"--expected-version \"$expected_version\" \\",
+		"--expected-git-head \"$expected_git_head\"",
+		"go run ./tools/cmd/validate-macos-ui-runtime \\",
+		"--report macos-ui-runtime.json \\",
 		"uses: actions/upload-artifact@v4",
 		"name: tetra-full-platform-ui-runtime-${{ github.sha }}-${{ matrix.target }}",
 	} {
@@ -77,12 +78,17 @@ func TestFullPlatformUIRuntimeWorkflowFetchesHistoryForDocVerification(t *testin
 		t.Fatalf("read full-platform UI runtime workflow: %v", err)
 	}
 	text := string(raw)
-	if !strings.Contains(text, "target-host-ui-runtime:") || !strings.Contains(text, "fetch-depth: 2") {
-		t.Fatalf("full-platform UI runtime target-host jobs must fetch HEAD^ for report git-head checks")
+	if !strings.Contains(text, "target-host-ui-runtime:") ||
+		!strings.Contains(text, "fetch-depth: 2") {
+		t.Fatalf(
+			"full-platform UI runtime target-host jobs must fetch HEAD^ for report git-head checks",
+		)
 	}
 	gateSection := workflowJobSection(text, "full-platform-ui-runtime-gate-linux:")
 	if !strings.Contains(gateSection, "fetch-depth: 0") {
-		t.Fatalf("full-platform UI runtime Linux aggregation gate must fetch full history for docs verification")
+		t.Fatalf(
+			"full-platform UI runtime Linux aggregation gate must fetch full history for docs verification",
+		)
 	}
 }
 
@@ -108,8 +114,8 @@ func TestFullPlatformUIRuntimeWorkflowAggregatesTargetHostReports(t *testing.T) 
 		"go build -o ./tetra ./cli/cmd/tetra",
 		"pattern: tetra-full-platform-ui-runtime-${{ github.sha }}-*",
 		"path: reports/full-platform-ui-runtime-targets",
-		("bash scripts/release/full_platform/ui-runtime-gate.sh --report-" +
-			"dir reports/full-platform-ui-runtime"),
+		"bash scripts/release/full_platform/ui-runtime-gate.sh \\",
+		"--report-dir reports/full-platform-ui-runtime",
 		"name: tetra-full-platform-ui-runtime-${{ github.sha }}-gate",
 		"path: reports/full-platform-ui-runtime",
 	} {
@@ -146,16 +152,17 @@ func TestMainCIWorkflowRunsFullPlatformUIRuntimeFanIn(t *testing.T) {
 		"target: windows-x64",
 		"os: macos-15-intel",
 		"target: macos-x64",
-		("go run ./tools/cmd/platform-ui-runtime-smoke --target \"${{ " +
-			"matrix.target }}\" --report \"${{ matrix.report }}\""),
+		"go run ./tools/cmd/platform-ui-runtime-smoke \\",
+		"--target \"${{ matrix.target }}\" \\",
+		"--report \"${{ matrix.report }}\"",
 		"expected_version=\"$(go run ./cli/cmd/tetra version)\"",
 		"expected_git_head=\"$(git rev-parse HEAD)\"",
-		("go run ./tools/cmd/validate-windows-ui-runtime --report windows-" +
-			"ui-runtime.json --expected-version \"$expected_version\" --expected-git-" +
-			"head \"$expected_git_head\""),
-		("go run ./tools/cmd/validate-macos-ui-runtime --report macos-ui-" +
-			"runtime.json --expected-version \"$expected_version\" --expected-git-head " +
-			"\"$expected_git_head\""),
+		"go run ./tools/cmd/validate-windows-ui-runtime \\",
+		"--report windows-ui-runtime.json \\",
+		"--expected-version \"$expected_version\" \\",
+		"--expected-git-head \"$expected_git_head\"",
+		"go run ./tools/cmd/validate-macos-ui-runtime \\",
+		"--report macos-ui-runtime.json \\",
 		("TETRA_WINDOWS_UI_RUNTIME_REPORT: reports/full-platform-ui-" +
 			"runtime-targets/tetra-full-platform-ui-runtime-${{ github.sha }}-" +
 			"windows-x64/windows-ui-runtime.json"),
@@ -164,8 +171,8 @@ func TestMainCIWorkflowRunsFullPlatformUIRuntimeFanIn(t *testing.T) {
 			"macos-ui-runtime.json"),
 		"Build CLI for aggregation gate",
 		"go build -o ./tetra ./cli/cmd/tetra",
-		("bash scripts/release/full_platform/ui-runtime-gate.sh --report-" +
-			"dir reports/full-platform-ui-runtime"),
+		"bash scripts/release/full_platform/ui-runtime-gate.sh \\",
+		"--report-dir reports/full-platform-ui-runtime",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("CI workflow missing full-platform UI runtime detail %q", want)

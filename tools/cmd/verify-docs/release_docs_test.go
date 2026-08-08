@@ -125,6 +125,25 @@ func TestVerifyReleaseTruthDocsRejectsMemory100FormalProofAndLeakClaims(t *testi
 	}
 }
 
+func TestVerifyReleaseTruthDocsAllowsListedFullFormalProofNonClaim(t *testing.T) {
+	dir := t.TempDir()
+	doc := filepath.Join(dir, "release_notes.md")
+	body := strings.Join([]string{
+		"# Release Notes",
+		"",
+		"This is evidence infrastructure, not a public source",
+		"interpreter mode, backend selector, full self-hosting claim,",
+		"or full formal proof of Tetra.",
+	}, "\n")
+	if err := os.WriteFile(doc, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := verifyReleaseTruthDocs([]string{doc}); err != nil {
+		t.Fatalf("verifyReleaseTruthDocs: %v", err)
+	}
+}
+
 func TestVerifyReleaseTruthDocsRejectsProductionPersistentObjectMemoryClaim(t *testing.T) {
 	dir := t.TempDir()
 	doc := filepath.Join(dir, "release_notes.md")
@@ -278,6 +297,36 @@ func TestVerifySurfaceReleaseDocsRejectsFakePromotionClaims(t *testing.T) {
 				t.Fatalf("error = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestVerifySurfaceReleaseDocsAllowsWrappedNonClaimClauses(t *testing.T) {
+	doc := writeSurfaceReleaseDoc(
+		t,
+		testDocLines(
+			surfaceScopeSentence()+" "+surfaceClaimTierSentence(),
+			"",
+			("The security gate reuses allocation contracts, raw-pointer bounds metadata, "+
+				"IO reactor coverage, and actor production boundaries as audit inputs."),
+			("Renderer evidence records explicit rejection of unsupported"),
+			("GPU, blur, and backdrop-blur production claims."),
+			("These helpers are library code, not compiler-known"),
+			("widgets, platform widgets, DOM widgets, user JavaScript, or a production "+
+				"toolkit claim."),
+			("The toolkit proves changed frames without DOM UI, user JS, platform "+
+				"widgets, or production toolkit claims."),
+			("This remains experimental helper evidence, not a production widget toolkit, "+
+				"final"),
+			("trait-object child list, the stricter production-text-input-v1 gate, "+
+				"rich text, bidi shaping, or platform accessibility tree."),
+			"",
+			surfaceGateCommand(),
+			surfaceProductGateCommand(),
+		),
+	)
+
+	if err := verifySurfaceReleaseDocs([]string{doc}); err != nil {
+		t.Fatalf("verifySurfaceReleaseDocs: %v", err)
 	}
 }
 
@@ -741,6 +790,28 @@ func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffAcceptsScopedPreconditions
 	}
 }
 
+func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffAcceptsWrappedRequiredPhrases(
+	t *testing.T,
+) {
+	body := validMemoryIslandsFinalActorBenchmarkHandoffBody()
+	body = strings.Replace(
+		body,
+		"separate Actor Runtime Production Foundation plan",
+		"separate Actor Runtime Production Foundation\nplan",
+		1,
+	)
+	body = strings.Replace(
+		body,
+		"fake-evidence rejection",
+		"fake-evidence\nrejection",
+		1,
+	)
+	doc := writeMemoryIslandsFinalActorBenchmarkHandoff(t, body)
+	if err := verifyMemoryIslandsFinalActorBenchmarkHandoff([]string{doc}); err != nil {
+		t.Fatalf("verifyMemoryIslandsFinalActorBenchmarkHandoff: %v", err)
+	}
+}
+
 func TestVerifyActorRuntimeFoundationDocsRejectsBroadActorProductionClaim(t *testing.T) {
 	doc := writeActorRuntimeFoundationDoc(
 		t,
@@ -875,6 +946,48 @@ func TestVerifyActorRuntimeFoundationDocsAcceptsScopedGateEvidence(t *testing.T)
 	}
 }
 
+func TestVerifyActorRuntimeFoundationDocsAcceptsPaddedTargetMatrix(t *testing.T) {
+	paddedMatrix := strings.Join([]string{
+		"Distributed Runtime Target Matrix",
+		("| Target        | Distributed actor runtime status | Current evidence" +
+			"                                                                  | Promotion requirement" +
+			"                                                                 |"),
+		("| ------------- | -------------------------------- |" +
+			" --------------------------------------------------------------------------------- |" +
+			" ------------------------------------------------------------------------------------- |"),
+		("| `linux-x64`   | current scoped                   | executable " +
+			"`tetra.actors.distributed-runtime.v1` smoke plus actor foundation gate |" +
+			" keep same-commit distributed smoke, artifact hashes, and foundation validator green   |"),
+		("| `macos-x64`   | unsupported / nonclaim           | no distributed actor symbols;" +
+			" actor net pump is no-op                             | add target runtime, smoke," +
+			" validator, docs, and package gate before any support claim |"),
+		("| `windows-x64` | unsupported / nonclaim           | no distributed actor symbols;" +
+			" actor net pump is no-op                             | add target runtime, smoke," +
+			" validator, docs, and package gate before any support claim |"),
+		("| `wasm32-wasi` | unsupported / nonclaim           | no distributed actor runtime gate" +
+			"                                                 | add target runtime, smoke, validator," +
+			" docs, and package gate before any support claim |"),
+		("| `wasm32-web`  | unsupported / nonclaim           | no distributed actor runtime gate" +
+			"                                                 | add target runtime, smoke, validator," +
+			" docs, and package gate before any support claim |"),
+	}, "\n")
+	doc := writeActorRuntimeFoundationDoc(
+		t,
+		strings.Replace(
+			validActorRuntimeFoundationDocBody(),
+			distributedRuntimeTargetMatrixDocBody(),
+			paddedMatrix,
+			1,
+		),
+	)
+	if err := verifyActorRuntimeFoundationDocs(
+		[]string{doc},
+		validActorRuntimeFoundationFeatures(),
+	); err != nil {
+		t.Fatalf("verifyActorRuntimeFoundationDocs: %v", err)
+	}
+}
+
 func TestDefaultActorRuntimeFoundationDocPathsIncludeHistoricalFinalAudit(t *testing.T) {
 	paths := defaultActorRuntimeFoundationDocPaths()
 	want := filepath.FromSlash(
@@ -918,6 +1031,22 @@ func TestVerifyRAMContractCompilerDocsRejectsForbiddenClaim(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "zero heap for all programs") {
 		t.Fatalf("expected zero heap claim in error, got %v", err)
+	}
+}
+
+func TestVerifyRAMContractCompilerDocsAcceptsWrappedParityNonClaim(t *testing.T) {
+	body := strings.Replace(
+		validRAMContractDocsBody(),
+		"no all-target RAM parity claim",
+		"no all-target RAM parity\nclaim",
+		1,
+	)
+	paths := writeRAMContractDocsSet(t, body)
+	if err := verifyRAMContractCompilerDocs(
+		paths,
+		[]featureManifest{validVerifyDocsRAMContractFeature()},
+	); err != nil {
+		t.Fatalf("verifyRAMContractCompilerDocs: %v", err)
 	}
 }
 

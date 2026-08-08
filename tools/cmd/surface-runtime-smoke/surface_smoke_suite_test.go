@@ -225,6 +225,30 @@ func TestBrowserCanvasRunnerDataURLInlinesHostAndWASM(t *testing.T) {
 	}
 }
 
+func TestReadBrowserCanvasHostSourceBundlesSplitModules(t *testing.T) {
+	root, err := repoRootForCommands()
+	if err != nil {
+		t.Fatalf("repo root: %v", err)
+	}
+	source, err := readBrowserCanvasHostSource(root)
+	if err != nil {
+		t.Fatalf("readBrowserCanvasHostSource: %v", err)
+	}
+	for _, want := range []string{
+		"export async function runSurfaceBrowserCanvas",
+		"function dispatchStudioShellBrowserInput(context, surface)",
+		"clientX: 720",
+		"clientY: 336",
+	} {
+		if !strings.Contains(source, want) {
+			t.Fatalf("bundled browser canvas host missing %q", want)
+		}
+	}
+	if strings.Contains(source, "\nimport ") || strings.Contains(source, "\nexport function ") {
+		t.Fatalf("bundled browser canvas host must be inlineable, got import/export helper source")
+	}
+}
+
 func TestBrowserCanvasRunnerFileURLAvoidsLocalhostAndCleansUp(t *testing.T) {
 	dir := t.TempDir()
 	artifactDir := filepath.Join(dir, "surface-artifacts")

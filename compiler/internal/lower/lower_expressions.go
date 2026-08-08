@@ -2946,6 +2946,7 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		if !ok {
 			return 0, fmt.Errorf("%s: unknown function '%s'", frontend.FormatPos(e.At), e.Name)
 		}
+		consumedOwnedLocals := l.consumedOwnedAllocLocals(e.Args, sig.ParamOwnership)
 		writebacks := []inoutWriteback(nil)
 		if sig.ThrowsType == "" {
 			var err error
@@ -2955,16 +2956,25 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			}
 		}
 		abiReturnSlots := sig.ReturnSlots + inoutWritebackSlotCount(writebacks)
+		callInstr := ir.IRInstr{
+			Kind:     ir.IRCall,
+			Name:     e.Name,
+			ArgSlots: total,
+			RetSlots: abiReturnSlots,
+			Pos:      e.At,
+		}
+		if summary, ok := l.ownedReturnSummaryForCallName(e.Name); ok && abiReturnSlots == 1 {
+			callInstr.LayoutID = summary.layoutID
+			callInstr.OwnershipDomain = summary.domain
+			callInstr.ReleaseKind = summary.releaseKind
+		}
 		l.emit(
-			ir.IRInstr{
-				Kind:     ir.IRCall,
-				Name:     e.Name,
-				ArgSlots: total,
-				RetSlots: abiReturnSlots,
-				Pos:      e.At,
-			},
+			callInstr,
 		)
 		l.emitInoutWritebacks(writebacks, e.At)
+		for _, local := range consumedOwnedLocals {
+			l.forgetOwnedAllocCleanupLocal(local)
+		}
 		return sig.ReturnSlots, nil
 	}
 }

@@ -80,10 +80,12 @@ func TestLineLengthCommandBaselineAndStrictMode(t *testing.T) {
 	fixtureRepo := t.TempDir()
 	baselinePath := filepath.Join(fixtureRepo, "line-length-baseline.json")
 
-	for _, name := range []string{"README.md", "baseline.json"} {
-		if _, err := os.Stat(filepath.Join(validatorDir, name)); err != nil {
-			t.Fatalf("line-length validator missing %s: %v", name, err)
-		}
+	if _, err := os.Stat(filepath.Join(validatorDir, "baseline.json")); err != nil {
+		t.Fatalf("line-length validator missing baseline.json: %v", err)
+	}
+	docsPath := filepath.Join(root, "docs", "tools", "line-length-validator.md")
+	if _, err := os.Stat(docsPath); err != nil {
+		t.Fatalf("line-length validator docs missing: %v", err)
 	}
 
 	writeFixtureFileContent(

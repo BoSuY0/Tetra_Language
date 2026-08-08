@@ -60,10 +60,10 @@ That gate runs the Surface release evidence, claim scanner, manifest validator,
 and docs verifier. It is not the P29 final audit and must not be used as a
 standalone final `PROD_STABLE_SCOPED` signoff.
 
-The Surface v1 docs/gate contract is mirrored by
-`scripts/release/surface/contracts/surface-release-v1.json`; for an empty
-report directory, the dry-run plan is
-`go run ./tools/cmd/run-gate --contract scripts/release/surface/contracts/surface-release-v1.json --report-dir reports/surface-product-v1 --dry-run --json`.
+Contract JSON: `scripts/release/surface/contracts/surface-release-v1.json`.
+For an empty report directory, dry-run with `go run ./tools/cmd/run-gate --contract`
+`scripts/release/surface/contracts/surface-release-v1.json --report-dir reports/surface-product-v1`
+`--dry-run --json`.
 The shell gates still produce evidence, and the dry-run path does not execute
 the gate, prove remote CI execution, or promote macOS/Windows runtime support.
 

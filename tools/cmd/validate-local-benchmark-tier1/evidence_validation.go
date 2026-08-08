@@ -560,7 +560,7 @@ func validateMemoryBackendClassForRuntimePath(
 	backendClass string,
 ) error {
 	switch runtimePath {
-	case "per_core_small_heap", "small_heap_bump":
+	case "process_bump_small_heap_v0", "per_core_small_heap", "small_heap_bump":
 		if backendClass != "small_heap" {
 			return fmt.Errorf(
 				"%s backend_class = %q, want small_heap for %s",
@@ -577,7 +577,7 @@ func validateMemoryBackendClassForRuntimePath(
 				backendClass,
 			)
 		}
-	case "explicit_island", "region":
+	case "explicit_island", "scoped_single_mapping_v0", "region":
 		if backendClass != "region" {
 			return fmt.Errorf(
 				"%s backend_class = %q, want region for %s",
@@ -651,7 +651,7 @@ func allocationReportRowUsesHeap(
 		}
 	}
 	switch runtimePath {
-	case "heap", "per_core_small_heap", "large_mmap":
+	case "heap", "process_bump_small_heap_v0", "per_core_small_heap", "large_mmap":
 		return true
 	default:
 		return false

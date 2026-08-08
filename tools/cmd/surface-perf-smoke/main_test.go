@@ -37,7 +37,11 @@ func TestSurfacePerfSmokeRejectsUnsupportedSpeedClaimMode(t *testing.T) {
 	reportPath := filepath.Join(dir, "surface-perf-report.json")
 
 	var stdout, stderr bytes.Buffer
-	code := runSurfacePerfSmoke([]string{"--out", reportPath, "--claim-faster-than-electron"}, &stdout, &stderr)
+	code := runSurfacePerfSmoke(
+		[]string{"--out", reportPath, "--claim-faster-than-electron"},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
 		t.Fatalf("expected nonzero exit, stdout=%q stderr=%q", stdout.String(), stderr.String())
 	}

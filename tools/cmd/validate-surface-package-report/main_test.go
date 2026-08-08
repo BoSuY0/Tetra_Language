@@ -34,7 +34,8 @@ func TestValidateSurfacePackageReportCommandRejectsTamperedPackage(t *testing.T)
 	root, report := writeCommandPackageFixture(t)
 	reportPath := filepath.Join(root, "surface-package-report.json")
 	tampered := bytes.Repeat([]byte("x"), int(report.Linux.Package.Size))
-	if err := os.WriteFile(filepath.Join(root, report.Linux.Package.Path), tampered, 0o644); err != nil {
+	packagePath := filepath.Join(root, report.Linux.Package.Path)
+	if err := os.WriteFile(packagePath, tampered, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	writeJSON(t, reportPath, report)
@@ -42,7 +43,11 @@ func TestValidateSurfacePackageReportCommandRejectsTamperedPackage(t *testing.T)
 	var stdout, stderr bytes.Buffer
 	code := runValidateSurfacePackageReport([]string{"--report", reportPath}, &stdout, &stderr)
 	if code == 0 {
-		t.Fatalf("expected nonzero exit for tampered package, stdout=%q stderr=%q", stdout.String(), stderr.String())
+		t.Fatalf(
+			"expected nonzero exit for tampered package, stdout=%q stderr=%q",
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(stderr.String(), "sha256") {
 		t.Fatalf("stderr = %q, want package hash mismatch", stderr.String())
@@ -56,11 +61,20 @@ func writeCommandPackageFixture(t *testing.T) (string, surfacepackage.Report) {
 		"app/SurfaceDesk/Capsule.t4":  []byte("package SurfaceDesk\n"),
 		"app/SurfaceDesk/src/main.t4": []byte("fn main() -> i32 { return 0 }\n"),
 		"package/surface-desk.tdx":    []byte("surface tdx bytes\n"),
-		"assets/surface-assets.json":  []byte(`{"schema":"tetra.surface.assets.v1","assets":[]}` + "\n"),
-		"permissions.json":            []byte(`{"schema":"tetra.surface.permissions.v1","allow":[]}` + "\n"),
-		"host-adapter.json":           []byte(`{"schema":"tetra.surface.host-adapter.v1","target":"linux-x64"}` + "\n"),
-		"surface-package.json":        []byte(`{"schema":"tetra.surface.package.manifest.v1","entry":"app/SurfaceDesk/Capsule.t4"}` + "\n"),
-		"bin/surface-run.sh":          []byte("#!/usr/bin/env bash\nset -euo pipefail\necho surface package launcher smoke\n"),
+		"assets/surface-assets.json": commandJSONLine(
+			`{"schema":"tetra.surface.assets.v1","assets":[]}`,
+		),
+		"permissions.json": commandJSONLine(
+			`{"schema":"tetra.surface.permissions.v1","allow":[]}`,
+		),
+		"host-adapter.json": commandJSONLine(
+			`{"schema":"tetra.surface.host-adapter.v1","target":"linux-x64"}`,
+		),
+		"surface-package.json": commandJSONLine(
+			`{"schema":"tetra.surface.package.manifest.v1",` +
+				`"entry":"app/SurfaceDesk/Capsule.t4"}`,
+		),
+		"bin/surface-run.sh": commandLauncherScript(),
 	}
 	for rel, raw := range files {
 		path := filepath.Join(root, filepath.FromSlash(rel))
@@ -77,7 +91,16 @@ func writeCommandPackageFixture(t *testing.T) (string, surfacepackage.Report) {
 		t.Fatal(err)
 	}
 
-	var packagedFiles []surfacepackage.PackagedFile
+	return root, commandPackageReport(
+		archiveRel,
+		archiveRaw,
+		files,
+		commandPackagedFiles(files),
+	)
+}
+
+func commandPackagedFiles(files map[string][]byte) []surfacepackage.PackagedFile {
+	packagedFiles := make([]surfacepackage.PackagedFile, 0, len(files))
 	for _, rel := range []string{
 		"app/SurfaceDesk/Capsule.t4",
 		"app/SurfaceDesk/src/main.t4",
@@ -88,30 +111,42 @@ func writeCommandPackageFixture(t *testing.T) (string, surfacepackage.Report) {
 		"surface-package.json",
 		"bin/surface-run.sh",
 	} {
-		role := "source"
-		switch rel {
-		case "package/surface-desk.tdx":
-			role = "surface-app-package"
-		case "assets/surface-assets.json":
-			role = "asset-manifest"
-		case "permissions.json":
-			role = "permissions-manifest"
-		case "host-adapter.json":
-			role = "host-adapter-metadata"
-		case "surface-package.json":
-			role = "package-manifest"
-		case "bin/surface-run.sh":
-			role = "linux-launcher"
-		}
 		packagedFiles = append(packagedFiles, surfacepackage.PackagedFile{
 			Path:   rel,
-			Role:   role,
+			Role:   commandPackageFileRole(rel),
 			SHA256: commandSHA256(files[rel]),
 			Size:   int64(len(files[rel])),
 		})
 	}
+	return packagedFiles
+}
 
-	return root, surfacepackage.Report{
+func commandPackageFileRole(rel string) string {
+	switch rel {
+	case "package/surface-desk.tdx":
+		return "surface-app-package"
+	case "assets/surface-assets.json":
+		return "asset-manifest"
+	case "permissions.json":
+		return "permissions-manifest"
+	case "host-adapter.json":
+		return "host-adapter-metadata"
+	case "surface-package.json":
+		return "package-manifest"
+	case "bin/surface-run.sh":
+		return "linux-launcher"
+	default:
+		return "source"
+	}
+}
+
+func commandPackageReport(
+	archiveRel string,
+	archiveRaw []byte,
+	files map[string][]byte,
+	packagedFiles []surfacepackage.PackagedFile,
+) surfacepackage.Report {
+	return surfacepackage.Report{
 		Schema:       surfacepackage.SchemaV1,
 		Status:       "pass",
 		Level:        surfacepackage.LevelSurfacePackageDistributionV1,
@@ -124,12 +159,14 @@ func writeCommandPackageFixture(t *testing.T) (string, surfacepackage.Report) {
 			InstallSmoke: true,
 			RunSmoke:     true,
 			SameCommit:   true,
-			Package:      surfacepackage.ArtifactRef{Path: archiveRel, SHA256: commandSHA256(archiveRaw), Size: int64(len(archiveRaw))},
-			Manifest:     surfacepackage.ArtifactRef{Path: "surface-package.json", SHA256: commandSHA256(files["surface-package.json"]), Size: int64(len(files["surface-package.json"]))},
-			AssetManifest: surfacepackage.ArtifactRef{
-				Path: "assets/surface-assets.json", SHA256: commandSHA256(files["assets/surface-assets.json"]), Size: int64(len(files["assets/surface-assets.json"]))},
-			PermissionsManifest: surfacepackage.ArtifactRef{Path: "permissions.json", SHA256: commandSHA256(files["permissions.json"]), Size: int64(len(files["permissions.json"]))},
-			HostAdapterMetadata: surfacepackage.ArtifactRef{Path: "host-adapter.json", SHA256: commandSHA256(files["host-adapter.json"]), Size: int64(len(files["host-adapter.json"]))},
+			Package:      commandArtifactRef(archiveRel, archiveRaw),
+			Manifest:     commandArtifactRef("surface-package.json", files["surface-package.json"]),
+			AssetManifest: commandArtifactRef(
+				"assets/surface-assets.json",
+				files["assets/surface-assets.json"],
+			),
+			PermissionsManifest: commandArtifactRef("permissions.json", files["permissions.json"]),
+			HostAdapterMetadata: commandArtifactRef("host-adapter.json", files["host-adapter.json"]),
 			Files:               packagedFiles,
 			Signature: surfacepackage.SignatureState{
 				Kind:             "sha256-checksum-manifest",
@@ -138,17 +175,37 @@ func writeCommandPackageFixture(t *testing.T) (string, surfacepackage.Report) {
 			},
 		},
 		Targets: []surfacepackage.TargetStatus{
-			{Target: "windows-x64", Tier: "beta-nonclaim", Evidence: "blocked until signed installer evidence exists"},
-			{Target: "macos-x64", Tier: "beta-nonclaim", Evidence: "blocked until signing and notarization evidence exists"},
+			{
+				Target:   "windows-x64",
+				Tier:     "beta-nonclaim",
+				Evidence: "blocked until signed installer evidence exists",
+			},
+			{
+				Target:   "macos-x64",
+				Tier:     "beta-nonclaim",
+				Evidence: "blocked until signing and notarization evidence exists",
+			},
 		},
 		Update: surfacepackage.UpdateStrategy{
 			Tier:     "separate-tier-nonclaim",
 			Evidence: "auto-update is not production until signed channel manifest exists",
 		},
 		Operations: []surfacepackage.Operation{
-			{Name: "surface package", Kind: "package", Path: "package/surface-desk.tdx", Ran: true, Pass: true},
+			{
+				Name: "surface package",
+				Kind: "package",
+				Path: "package/surface-desk.tdx",
+				Ran:  true,
+				Pass: true,
+			},
 			{Name: "linux install smoke", Kind: "install", Path: archiveRel, Ran: true, Pass: true},
-			{Name: "linux launcher smoke", Kind: "run-smoke", Path: "bin/surface-run.sh", Ran: true, Pass: true},
+			{
+				Name: "linux launcher smoke",
+				Kind: "run-smoke",
+				Path: "bin/surface-run.sh",
+				Ran:  true,
+				Pass: true,
+			},
 		},
 		NegativeGuards: surfacepackage.NegativeGuards{
 			UnsignedMacOSProductionRejected:       true,
@@ -170,6 +227,22 @@ func writeCommandPackageFixture(t *testing.T) (string, surfacepackage.Report) {
 			{Name: "omitted package asset rejected", Kind: "negative", Ran: true, Pass: true},
 			{Name: "updater without channel signature rejected", Kind: "negative", Ran: true, Pass: true},
 		},
+	}
+}
+
+func commandJSONLine(raw string) []byte {
+	return []byte(raw + "\n")
+}
+
+func commandLauncherScript() []byte {
+	return []byte("#!/usr/bin/env bash\nset -euo pipefail\necho surface package launcher smoke\n")
+}
+
+func commandArtifactRef(path string, raw []byte) surfacepackage.ArtifactRef {
+	return surfacepackage.ArtifactRef{
+		Path:   path,
+		SHA256: commandSHA256(raw),
+		Size:   int64(len(raw)),
 	}
 }
 

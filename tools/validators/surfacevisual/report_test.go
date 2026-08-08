@@ -35,8 +35,8 @@ func TestValidateReportRejectsScreenshotOnlyWithoutSceneHash(t *testing.T) {
 
 func TestValidateReportRejectsGoldenUpdateWithoutReviewMarker(t *testing.T) {
 	report := validVisualReport()
-	report.Scenes[0].CurrentFrameSHA256 = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	report.Scenes[0].CurrentPNG.SHA256 = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	report.Scenes[0].CurrentFrameSHA256 = "sha256:" + strings.Repeat("b", 64)
+	report.Scenes[0].CurrentPNG.SHA256 = "sha256:" + strings.Repeat("c", 64)
 	report.Scenes[0].PixelDelta = 32
 	report.Scenes[0].MaxChannelDelta = 8
 	report.Scenes[0].Status = "changed"

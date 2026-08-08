@@ -16,7 +16,7 @@ func TestSurfaceVisualGateRunsBlockSystemVisualEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read Surface visual gate: %v", err)
 	}
-	text := string(raw)
+	text := normalizeShellContractText(string(raw))
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/visual-gate.sh [--report-dir DIR]",
 		`source "$script_dir/report-dir-guard.sh"`,
@@ -27,8 +27,10 @@ func TestSurfaceVisualGateRunsBlockSystemVisualEvidence(t *testing.T) {
 		`go run ./tools/cmd/surface-visual-diff`,
 		`--block-examples-report "$report_dir/block-system/headless/surface-block-examples.json"`,
 		`--runtime-report "$report_dir/block-system/headless/surface-headless-block-system.json"`,
-		`--runtime-report "$report_dir/block-system/linux-x64-real-window/surface-block-system-linux-x64.json"`,
-		`--runtime-report "$report_dir/block-system/wasm32-web-browser-canvas/surface-block-system-wasm32-web.json"`,
+		`linux_visual_runtime="$report_dir/block-system/linux-x64-real-window"`,
+		`--runtime-report "$linux_visual_runtime"`,
+		`wasm_visual_runtime="$report_dir/block-system/wasm32-web-browser-canvas"`,
+		`--runtime-report "$wasm_visual_runtime"`,
 		`--required-target headless`,
 		`--required-target linux-x64-real-window`,
 		`--required-target wasm32-web-browser-canvas`,

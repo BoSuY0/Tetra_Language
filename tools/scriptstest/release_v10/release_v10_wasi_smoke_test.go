@@ -51,7 +51,7 @@ func TestReleaseV10WASISmokeScriptChecksNodePrerequisiteBeforeParsingSmokeList(t
 	guard := strings.Index(text, "command -v node")
 	smokeList := strings.Index(
 		text,
-		`./tetra smoke --list --target wasm32-wasi --format=json >"$smoke_list"`,
+		`./tetra smoke --list --target wasm32-wasi --format=json > "$smoke_list"`,
 	)
 	if guard < 0 || smokeList < 0 || guard > smokeList {
 		t.Fatalf("wasi smoke must check node before parsing the smoke list")
@@ -67,7 +67,7 @@ func TestReleaseV10WASISmokeScriptRejectsUISidecarsForDogfood(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
-		`./tetra smoke --list --target wasm32-wasi --format=json >"$smoke_list"`,
+		`./tetra smoke --list --target wasm32-wasi --format=json > "$smoke_list"`,
 		`smoke_source_for_case "$smoke_list" "dogfood_wasi"`,
 		`unexpected UI sidecar for WASI dogfood`,
 		`smoke_source_for_case "$smoke_list" "ui_web_smoke"`,

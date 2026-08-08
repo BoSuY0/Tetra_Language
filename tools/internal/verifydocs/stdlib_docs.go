@@ -424,23 +424,79 @@ func parseStdlibGuideStableRows(text string) map[string]stdlibGuideStableRow {
 		if len(cells) != 4 {
 			continue
 		}
-		importCell := strings.ReplaceAll(cells[1], "`", "")
-		importStart := strings.Index(importCell, "import lib.core.")
-		if importStart == -1 {
+		importKey, ok := stdlibGuideImportKey(cells[1])
+		if !ok {
 			continue
 		}
-		importText := importCell[importStart:]
-		asIndex := strings.Index(importText, " as ")
-		if asIndex == -1 {
-			continue
-		}
-		importKey := importText[:asIndex+4]
 		rows[importKey] = stdlibGuideStableRow{
 			example: cells[2],
 			effects: cells[3],
 		}
 	}
+	parseStdlibGuideStableBulletRows(text, rows)
 	return rows
+}
+
+func parseStdlibGuideStableBulletRows(text string, rows map[string]stdlibGuideStableRow) {
+	var entry stdlibGuideStableRow
+	var importKey string
+	inStableSection := false
+
+	flush := func() {
+		if importKey == "" || entry.example == "" || entry.effects == "" {
+			return
+		}
+		if _, exists := rows[importKey]; !exists {
+			rows[importKey] = entry
+		}
+	}
+
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "## ") {
+			flush()
+			inStableSection = strings.HasPrefix(trimmed, "## Stable Module Choices")
+			entry = stdlibGuideStableRow{}
+			importKey = ""
+			continue
+		}
+		if !inStableSection {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(trimmed, "- Need:"):
+			flush()
+			entry = stdlibGuideStableRow{}
+			importKey = ""
+		case strings.HasPrefix(trimmed, "- Import:"):
+			raw := strings.TrimSpace(strings.TrimPrefix(trimmed, "- Import:"))
+			key, ok := stdlibGuideImportKey(raw)
+			if ok {
+				importKey = key
+			}
+		case strings.HasPrefix(trimmed, "- Example:"):
+			entry.example = strings.TrimSpace(strings.TrimPrefix(trimmed, "- Example:"))
+		case strings.HasPrefix(trimmed, "- Effects:"):
+			entry.effects = strings.TrimSpace(strings.TrimPrefix(trimmed, "- Effects:"))
+		case entry.example != "" && entry.effects == "" && strings.HasPrefix(line, "    "):
+			entry.example += " " + trimmed
+		}
+	}
+	flush()
+}
+
+func stdlibGuideImportKey(cell string) (string, bool) {
+	importCell := strings.ReplaceAll(cell, "`", "")
+	importStart := strings.Index(importCell, "import lib.core.")
+	if importStart == -1 {
+		return "", false
+	}
+	importText := importCell[importStart:]
+	asIndex := strings.Index(importText, " as ")
+	if asIndex == -1 {
+		return "", false
+	}
+	return importText[:asIndex+4], true
 }
 
 func splitMarkdownTableRow(row string) []string {

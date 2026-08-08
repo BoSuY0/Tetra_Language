@@ -191,13 +191,23 @@ func validateIdentity(report Report) []string {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Level != LevelSurfacePackageDistributionV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelSurfacePackageDistributionV1))
+		issues = append(issues, fmt.Sprintf(
+			"level is %q, want %q",
+			report.Level,
+			LevelSurfacePackageDistributionV1,
+		))
 	}
 	if report.Scope != "surface-v1-scoped-linux-web-package" {
-		issues = append(issues, fmt.Sprintf("scope is %q, want surface-v1-scoped-linux-web-package", report.Scope))
+		issues = append(issues, fmt.Sprintf(
+			"scope is %q, want surface-v1-scoped-linux-web-package",
+			report.Scope,
+		))
 	}
 	if report.ReleaseScope != "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI", report.ReleaseScope))
+		issues = append(issues, fmt.Sprintf(
+			"release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+			report.ReleaseScope,
+		))
 	}
 	return issues
 }
@@ -208,10 +218,16 @@ func validateLinuxPackage(linux LinuxPackage) []string {
 		issues = append(issues, fmt.Sprintf("linux target is %q, want linux-x64", linux.Target))
 	}
 	if linux.SupportLevel != "production" {
-		issues = append(issues, fmt.Sprintf("linux support_level is %q, want production", linux.SupportLevel))
+		issues = append(issues, fmt.Sprintf(
+			"linux support_level is %q, want production",
+			linux.SupportLevel,
+		))
 	}
 	if linux.Format != "tar.gz" && linux.Format != "surface-linux-tar-v1" {
-		issues = append(issues, fmt.Sprintf("linux package format is %q, want tar.gz or surface-linux-tar-v1", linux.Format))
+		issues = append(issues, fmt.Sprintf(
+			"linux package format is %q, want tar.gz or surface-linux-tar-v1",
+			linux.Format,
+		))
 	}
 	if !linux.InstallSmoke || !linux.RunSmoke || !linux.SameCommit {
 		issues = append(issues, "linux package requires install_smoke, run_smoke, and same_commit")
@@ -219,8 +235,12 @@ func validateLinuxPackage(linux LinuxPackage) []string {
 	issues = append(issues, validateArtifactRef("linux package", linux.Package, false)...)
 	issues = append(issues, validateArtifactRef("package manifest", linux.Manifest, false)...)
 	issues = append(issues, validateArtifactRef("asset manifest", linux.AssetManifest, false)...)
-	issues = append(issues, validateArtifactRef("permissions manifest", linux.PermissionsManifest, false)...)
-	issues = append(issues, validateArtifactRef("host adapter metadata", linux.HostAdapterMetadata, false)...)
+	issues = append(issues,
+		validateArtifactRef("permissions manifest", linux.PermissionsManifest, false)...,
+	)
+	issues = append(issues,
+		validateArtifactRef("host adapter metadata", linux.HostAdapterMetadata, false)...,
+	)
 	issues = append(issues, validatePackagedFiles(linux)...)
 	issues = append(issues, validateSignature(linux.Signature)...)
 	return issues
@@ -278,16 +298,28 @@ func validatePackagedFiles(linux LinuxPackage) []string {
 		}
 	}
 	if !seen[linux.Manifest.Path] {
-		issues = append(issues, fmt.Sprintf("linux package file list is missing package manifest %s", linux.Manifest.Path))
+		issues = append(issues, fmt.Sprintf(
+			"linux package file list is missing package manifest %s",
+			linux.Manifest.Path,
+		))
 	}
 	if !seen[linux.AssetManifest.Path] {
-		issues = append(issues, fmt.Sprintf("linux package file list is missing asset manifest %s", linux.AssetManifest.Path))
+		issues = append(issues, fmt.Sprintf(
+			"linux package file list is missing asset manifest %s",
+			linux.AssetManifest.Path,
+		))
 	}
 	if !seen[linux.PermissionsManifest.Path] {
-		issues = append(issues, fmt.Sprintf("linux package file list is missing permissions manifest %s", linux.PermissionsManifest.Path))
+		issues = append(issues, fmt.Sprintf(
+			"linux package file list is missing permissions manifest %s",
+			linux.PermissionsManifest.Path,
+		))
 	}
 	if !seen[linux.HostAdapterMetadata.Path] {
-		issues = append(issues, fmt.Sprintf("linux package file list is missing host adapter metadata %s", linux.HostAdapterMetadata.Path))
+		issues = append(issues, fmt.Sprintf(
+			"linux package file list is missing host adapter metadata %s",
+			linux.HostAdapterMetadata.Path,
+		))
 	}
 	return issues
 }
@@ -295,7 +327,10 @@ func validatePackagedFiles(linux LinuxPackage) []string {
 func validateSignature(sig SignatureState) []string {
 	var issues []string
 	if sig.Kind != "sha256-checksum-manifest" && sig.Kind != "signed-artifact" {
-		issues = append(issues, fmt.Sprintf("signature kind is %q, want sha256-checksum-manifest or signed-artifact", sig.Kind))
+		issues = append(issues, fmt.Sprintf(
+			"signature kind is %q, want sha256-checksum-manifest or signed-artifact",
+			sig.Kind,
+		))
 	}
 	if !sig.ChecksumManifest {
 		issues = append(issues, "package signature evidence requires checksum_manifest")
@@ -331,7 +366,9 @@ func validateTargets(targets []TargetStatus) []string {
 		switch target.Target {
 		case "linux-x64":
 			if production && !target.Signed && target.Tier != "production-checksum-scoped" {
-				issues = append(issues, "linux production package evidence must be scoped to checksum artifacts or signed packages")
+				issues = append(issues,
+					"linux production package evidence must be scoped to checksum artifacts or signed packages",
+				)
 			}
 		case "windows-x64":
 			if production && !target.Signed {
@@ -353,7 +390,10 @@ func validateTargets(targets []TargetStatus) []string {
 	}
 	for _, required := range []string{"windows-x64", "macos-x64"} {
 		if !seen[required] {
-			issues = append(issues, fmt.Sprintf("package report requires %s target nonclaim/signing status", required))
+			issues = append(issues, fmt.Sprintf(
+				"package report requires %s target nonclaim/signing status",
+				required,
+			))
 		}
 	}
 	return issues
@@ -376,7 +416,11 @@ func validateUpdate(update UpdateStrategy) []string {
 		}
 		issues = append(issues, validateArtifactRef("update manifest", update.Manifest, false)...)
 	} else if update.Tier != "separate-tier-nonclaim" && update.Tier != "beta-nonclaim" {
-		issues = append(issues, fmt.Sprintf("update tier is %q, want separate-tier-nonclaim or beta-nonclaim until signed channel evidence exists", update.Tier))
+		issues = append(issues, fmt.Sprintf(
+			"update tier is %q, want separate-tier-nonclaim or "+
+				"beta-nonclaim until signed channel evidence exists",
+			update.Tier,
+		))
 	}
 	return issues
 }
@@ -438,7 +482,10 @@ func validateNonClaims(nonClaims []string) []string {
 	var issues []string
 	for _, required := range []string{"windows", "macos", "update"} {
 		if !strings.Contains(joined, required) {
-			issues = append(issues, fmt.Sprintf("package report nonclaims must mention %s boundary", required))
+			issues = append(issues, fmt.Sprintf(
+				"package report nonclaims must mention %s boundary",
+				required,
+			))
 		}
 	}
 	if strings.Contains(joined, "electron replacement") && !strings.Contains(joined, "scoped") {
@@ -575,10 +622,22 @@ func validateArtifactFile(root string, name string, ref ArtifactRef) error {
 	actualSize := int64(len(raw))
 	actualSHA := hashBytes(raw)
 	if actualSize != ref.Size {
-		return fmt.Errorf("%s %s size mismatch: got %d want %d", name, ref.Path, actualSize, ref.Size)
+		return fmt.Errorf(
+			"%s %s size mismatch: got %d want %d",
+			name,
+			ref.Path,
+			actualSize,
+			ref.Size,
+		)
 	}
 	if actualSHA != ref.SHA256 {
-		return fmt.Errorf("%s %s sha256 mismatch: got %s want %s", name, ref.Path, actualSHA, ref.SHA256)
+		return fmt.Errorf(
+			"%s %s sha256 mismatch: got %s want %s",
+			name,
+			ref.Path,
+			actualSHA,
+			ref.SHA256,
+		)
 	}
 	return nil
 }
@@ -631,10 +690,20 @@ func validateTarPackageContents(root string, linux LinuxPackage) error {
 			return fmt.Errorf("linux package archive file %s read failed: %v", name, err)
 		}
 		if int64(len(body)) != want.Size {
-			return fmt.Errorf("linux package archive file %s size mismatch: got %d want %d", name, len(body), want.Size)
+			return fmt.Errorf(
+				"linux package archive file %s size mismatch: got %d want %d",
+				name,
+				len(body),
+				want.Size,
+			)
 		}
 		if got := hashBytes(body); got != want.SHA256 {
-			return fmt.Errorf("linux package archive file %s sha256 mismatch: got %s want %s", name, got, want.SHA256)
+			return fmt.Errorf(
+				"linux package archive file %s sha256 mismatch: got %s want %s",
+				name,
+				got,
+				want.SHA256,
+			)
 		}
 	}
 	for _, file := range linux.Files {
@@ -656,7 +725,9 @@ func validateSafeRelPath(path string) error {
 	if clean == "." || clean != path {
 		return fmt.Errorf("path must be normalized")
 	}
-	if strings.HasPrefix(clean, "../") || clean == ".." || strings.Contains(clean, "/../") {
+	if strings.HasPrefix(clean, "../") ||
+		clean == ".." ||
+		strings.Contains(clean, "/../") {
 		return fmt.Errorf("parent traversal is not allowed")
 	}
 	return nil
@@ -675,7 +746,8 @@ func safeJoin(root string, rel string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if cleanPath != cleanRoot && !strings.HasPrefix(cleanPath, cleanRoot+string(os.PathSeparator)) {
+	if cleanPath != cleanRoot &&
+		!strings.HasPrefix(cleanPath, cleanRoot+string(os.PathSeparator)) {
 		return "", fmt.Errorf("path escapes artifact root")
 	}
 	return cleanPath, nil

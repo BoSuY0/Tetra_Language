@@ -1,0 +1,17 @@
+{
+  "timestamp": "2026-04-26T20:12:29Z",
+  "target": "linux-x64",
+  "host": "linux-x86_64",
+  "version": "v1.0.0",
+  "git_head": "8ec0721",
+  "islands_debug": false,
+  "total": 4,
+  "passed": 4,
+  "failed": 0,
+  "cases": [
+    {"name":"flow_hello","src_path":"examples/flow_hello.tetra","expected_exit":0,"actual_exit":0,"ran":true,"pass":true},
+    {"name":"flow_struct_smoke","src_path":"examples/flow_struct_smoke.tetra","expected_exit":42,"actual_exit":42,"ran":true,"pass":true},
+    {"name":"flow_islands_smoke","src_path":"examples/flow_islands_smoke.tetra","expected_exit":0,"actual_exit":0,"ran":true,"pass":true},
+    {"name":"flow_unsafe_cap_mem_smoke","src_path":"examples/flow_unsafe_cap_mem_smoke.tetra","expected_exit":42,"actual_exit":42,"ran":true,"pass":true}
+  ]
+}

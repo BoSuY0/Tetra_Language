@@ -14,7 +14,7 @@ func TestSurfaceReleaseGateScriptDocumentsGuardAndMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read Surface release gate: %v", err)
 	}
-	gate := string(raw)
+	gate := normalizeShellContractText(string(raw))
 	for _, want := range []string{
 		"source \"$script_dir/report-dir-guard.sh\"",
 		("surface_release_require_fresh_report_dir \"$report_dir\" \"$repo_" +
@@ -32,6 +32,51 @@ func TestSurfaceReleaseGateScriptDocumentsGuardAndMetadata(t *testing.T) {
 			t.Fatalf("Surface release gate missing %q", want)
 		}
 	}
+}
+
+func TestSurfaceReleaseGateScriptsStayUnderHardCeiling(t *testing.T) {
+	root := repoRoot(t)
+	paths := []string{filepath.Join(root, "scripts", "release", "surface", "release-gate.sh")}
+	matches, err := filepath.Glob(
+		filepath.Join(root, "scripts", "release", "surface", "release-gate", "*.sh"),
+	)
+	if err != nil {
+		t.Fatalf("glob Surface release gate helper scripts: %v", err)
+	}
+	paths = append(paths, matches...)
+
+	var oversized []string
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read Surface release gate script %s: %v", path, err)
+		}
+		if surfaceReleasePhysicalLineCount(string(raw)) <= 400 {
+			continue
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			t.Fatalf("relativize Surface release gate script %s: %v", path, err)
+		}
+		oversized = append(oversized, filepath.ToSlash(rel))
+	}
+	if len(oversized) > 0 {
+		t.Fatalf(
+			"Surface release gate scripts must stay under 400 lines: %s",
+			strings.Join(oversized, ", "),
+		)
+	}
+}
+
+func surfaceReleasePhysicalLineCount(text string) int {
+	if text == "" {
+		return 0
+	}
+	lines := strings.Count(text, "\n")
+	if !strings.HasSuffix(text, "\n") {
+		lines++
+	}
+	return lines
 }
 
 func TestSurfaceReleaseGateRejectsStaleReportDir(t *testing.T) {

@@ -148,6 +148,45 @@ func lowerFunctionTempRegionProgram(t *testing.T, src string) *ir.IRProgram {
 	return out
 }
 
+func lowerOwnedAllocDropProgram(t *testing.T, src string) *ir.IRProgram {
+	t.Helper()
+	prog, err := frontend.Parse([]byte(src))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := semantics.Check(prog)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	out, err := LowerWithOptions(checked, Options{OwnedAllocDropLowering: true})
+	if err != nil {
+		t.Fatalf("LowerWithOptions: %v", err)
+	}
+	return out
+}
+
+func lowerOwnedAllocDropFileProgram(t *testing.T, src string) *ir.IRProgram {
+	t.Helper()
+	file, err := frontend.ParseFile([]byte(src), "owned_alloc_drop.tetra")
+	if err != nil {
+		t.Fatalf("ParseFile: %v", err)
+	}
+	world := &module.World{
+		EntryModule: "",
+		Files:       []*frontend.FileAST{file},
+		ByModule:    map[string]*frontend.FileAST{"": file},
+	}
+	checked, err := semantics.CheckWorld(world)
+	if err != nil {
+		t.Fatalf("CheckWorld: %v", err)
+	}
+	out, err := LowerWithOptions(checked, Options{OwnedAllocDropLowering: true})
+	if err != nil {
+		t.Fatalf("LowerWithOptions: %v", err)
+	}
+	return out
+}
+
 func TestLowerStackAllocationForFixedNoEscapeSlice(t *testing.T) {
 	prog := lowerStackAllocationProgram(t, `
 func main() -> Int
@@ -459,6 +498,312 @@ func main() -> Int:
 		t.Fatalf("fail missing function-temp region enter/make evidence: %#v", fn.Instrs)
 	}
 	assertRegionResetImmediatelyBeforeEveryReturn(t, fn)
+}
+
+func TestLowerOwnedAllocBytesDropsBeforeReturn(t *testing.T) {
+	prog := lowerOwnedAllocDropProgram(t, `
+func main() -> Int
+uses alloc, capability, mem:
+    unsafe:
+        let mem: cap.mem = core.cap_mem()
+        let p: ptr = core.alloc_bytes(16)
+        let _stored: Int = core.store_i32(p, 42, mem)
+    return 0
+`)
+	fn := findIRFunc(t, prog, "main")
+
+	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
+		t.Fatalf("main alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+	}
+	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf("main missing owned drop/release before return: %#v", fn.Instrs)
+	}
+	assertOwnedReleaseBeforeFirstReturnValue(t, fn)
+}
+
+func TestLowerOwnedAllocBytesInBranchDropsBeforeJoin(t *testing.T) {
+	prog := lowerOwnedAllocDropProgram(t, `
+func maybe(flag: Bool) -> Int
+uses alloc, capability, mem:
+    if flag:
+        unsafe:
+            let mem: cap.mem = core.cap_mem()
+            let p: ptr = core.alloc_bytes(16)
+            let _stored: Int = core.store_i32(p, 42, mem)
+    return 0
+
+func main() -> Int
+uses alloc, capability, mem:
+    return maybe(false)
+`)
+	fn := findIRFunc(t, prog, "maybe")
+	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
+		t.Fatalf("maybe alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+	}
+	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf("maybe missing owned drop/release in branch: %#v", fn.Instrs)
+	}
+	assertOwnedReleaseBeforeFirstJmpIfZeroTarget(t, fn)
+}
+
+func TestLowerOwnedAllocBytesSuppressesDropForReturnedPointer(t *testing.T) {
+	prog := lowerOwnedAllocDropProgram(t, `
+func ret() -> ptr
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        return p
+
+func main() -> Int:
+    return 0
+`)
+	fn := findIRFunc(t, prog, "ret")
+	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
+		t.Fatalf("ret alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+	}
+	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf("returned owned pointer must not be dropped in callee: %#v", fn.Instrs)
+	}
+}
+
+func TestLowerOwnedAllocBytesSuppressesDropForThrownPointer(t *testing.T) {
+	prog := lowerOwnedAllocDropProgram(t, `
+func fail() -> Int throws ptr
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        throw p
+
+func main() -> Int:
+    return 0
+`)
+	fn := findIRFunc(t, prog, "fail")
+	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
+		t.Fatalf("fail alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+	}
+	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf("thrown owned pointer must not be dropped in throwing callee: %#v", fn.Instrs)
+	}
+}
+
+func TestLowerOwnedAllocBytesSuppressesDropAfterLocalMoveReturn(t *testing.T) {
+	prog := lowerOwnedAllocDropProgram(t, `
+func ret() -> ptr
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        let q: ptr = p
+        return q
+
+func main() -> Int:
+    return 0
+`)
+	fn := findIRFunc(t, prog, "ret")
+	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
+		t.Fatalf("ret alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+	}
+	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf("moved returned owned pointer must not be dropped in callee: %#v", fn.Instrs)
+	}
+}
+
+func TestLowerOwnedAllocBytesSuppressesDropAfterLocalStoreReturn(t *testing.T) {
+	prog := lowerOwnedAllocDropProgram(t, `
+func ret() -> ptr
+uses alloc, mem:
+    var q: ptr = 0
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        q = p
+    return q
+
+func main() -> Int:
+    return 0
+`)
+	fn := findIRFunc(t, prog, "ret")
+	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
+		t.Fatalf("ret alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+	}
+	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf("locally stored returned owned pointer must not be dropped in callee: %#v", fn.Instrs)
+	}
+}
+
+func TestLowerOwnedAllocBytesSuppressesDropAfterGlobalStore(t *testing.T) {
+	prog := lowerOwnedAllocDropFileProgram(t, `
+var leaked: ptr = 0
+
+func store() -> Int
+uses alloc, capability, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        leaked = p
+    return 0
+
+func main() -> Int
+uses alloc, capability, mem:
+    return store()
+`)
+	fn := findIRFunc(t, prog, "store")
+	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
+		t.Fatalf("store alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+	}
+	if countInstrKind(fn, ir.IRStoreGlobal) == 0 {
+		t.Fatalf("store must write the transferred pointer to global storage: %#v", fn.Instrs)
+	}
+	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf("global-stored owned pointer must not be dropped in source scope: %#v", fn.Instrs)
+	}
+}
+
+func TestLowerOwnedAllocBytesSuppressesCallerDropAfterConsumeCall(t *testing.T) {
+	prog := lowerOwnedAllocDropProgram(t, `
+func sink(raw: consume ptr) -> Int:
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        return sink(p)
+`)
+	fn := findIRFunc(t, prog, "main")
+	if countInstrKind(fn, ir.IRAllocBytes) != 1 {
+		t.Fatalf("main alloc_bytes count = %d, want 1: %#v", countInstrKind(fn, ir.IRAllocBytes), fn.Instrs)
+	}
+	if countCallsNamed(fn.Instrs, "sink") != 1 {
+		t.Fatalf("main must pass the owned pointer to sink: %#v", fn.Instrs)
+	}
+	if countInstrKind(fn, ir.IRDropOwned) != 0 || countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf("consume-call transferred owned pointer must not be dropped in caller: %#v", fn.Instrs)
+	}
+}
+
+func TestLowerOwnedAllocBytesDropsConsumeParamInCallee(t *testing.T) {
+	prog := lowerOwnedAllocDropProgram(t, `
+func sink(raw: consume ptr) -> Int:
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        return sink(p)
+`)
+	fn := findIRFunc(t, prog, "sink")
+	if len(fn.OwnedParams) != 1 {
+		t.Fatalf("sink owned params = %#v, want one consume ptr param", fn.OwnedParams)
+	}
+	if countInstrKind(fn, ir.IRDropOwned) != 1 || countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf("consume ptr parameter must be dropped/released by callee: %#v", fn.Instrs)
+	}
+}
+
+func TestLowerOwnedAllocBytesDropsReturnedOwnedCallResultInCaller(t *testing.T) {
+	prog := lowerOwnedAllocDropProgram(t, `
+func make() -> ptr
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        return p
+
+func main() -> Int
+uses alloc, mem:
+    unsafe:
+        let q: ptr = make()
+    return 0
+`)
+	makeFn := findIRFunc(t, prog, "make")
+	if countInstrKind(makeFn, ir.IRAllocBytes) != 1 {
+		t.Fatalf("make alloc_bytes count = %d, want 1: %#v", countInstrKind(makeFn, ir.IRAllocBytes), makeFn.Instrs)
+	}
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf("returned owned pointer must not be dropped in callee: %#v", makeFn.Instrs)
+	}
+	mainFn := findIRFunc(t, prog, "main")
+	if countCallsNamed(mainFn.Instrs, "make") != 1 {
+		t.Fatalf("main must call make once: %#v", mainFn.Instrs)
+	}
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf("caller-owned returned pointer must be dropped in caller: %#v", mainFn.Instrs)
+	}
+}
+
+func TestLowerOwnedAllocBytesDropsRelayedReturnedOwnedCallResultInCaller(t *testing.T) {
+	prog := lowerOwnedAllocDropProgram(t, `
+func make() -> ptr
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        return p
+
+func relay() -> ptr
+uses alloc, mem:
+    return make()
+
+func main() -> Int
+uses alloc, mem:
+    unsafe:
+        let q: ptr = relay()
+    return 0
+`)
+	makeFn := findIRFunc(t, prog, "make")
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf("direct factory must not drop returned owned pointer in callee: %#v", makeFn.Instrs)
+	}
+	relayFn := findIRFunc(t, prog, "relay")
+	if countCallsNamed(relayFn.Instrs, "make") != 1 {
+		t.Fatalf("relay must call make once: %#v", relayFn.Instrs)
+	}
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf("relay must not drop owned pointer it returns to caller: %#v", relayFn.Instrs)
+	}
+	mainFn := findIRFunc(t, prog, "main")
+	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
+		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
+	}
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf("caller-owned relayed pointer must be dropped in caller: %#v", mainFn.Instrs)
+	}
+}
+
+func TestLowerOwnedAllocBytesDropsLocalRelayedReturnedOwnedCallResultInCaller(t *testing.T) {
+	prog := lowerOwnedAllocDropProgram(t, `
+func make() -> ptr
+uses alloc, mem:
+    unsafe:
+        let p: ptr = core.alloc_bytes(16)
+        return p
+
+func relay() -> ptr
+uses alloc, mem:
+    let q: ptr = make()
+    return q
+
+func main() -> Int
+uses alloc, mem:
+    unsafe:
+        let r: ptr = relay()
+    return 0
+`)
+	makeFn := findIRFunc(t, prog, "make")
+	if countInstrKind(makeFn, ir.IRDropOwned) != 0 || countInstrKind(makeFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf("direct factory must not drop returned owned pointer in callee: %#v", makeFn.Instrs)
+	}
+	relayFn := findIRFunc(t, prog, "relay")
+	if countCallsNamed(relayFn.Instrs, "make") != 1 {
+		t.Fatalf("relay must call make once: %#v", relayFn.Instrs)
+	}
+	if countInstrKind(relayFn, ir.IRDropOwned) != 0 || countInstrKind(relayFn, ir.IRReleaseAllocation) != 0 {
+		t.Fatalf("relay must not drop owned pointer stored in q and returned: %#v", relayFn.Instrs)
+	}
+	mainFn := findIRFunc(t, prog, "main")
+	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
+		t.Fatalf("main must call relay once: %#v", mainFn.Instrs)
+	}
+	if countInstrKind(mainFn, ir.IRDropOwned) != 1 || countInstrKind(mainFn, ir.IRReleaseAllocation) != 1 {
+		t.Fatalf("caller-owned local-relayed pointer must be dropped in caller: %#v", mainFn.Instrs)
+	}
 }
 
 func TestLowerExplicitIslandMakeSliceCarriesAllocationName(t *testing.T) {
@@ -1475,6 +1820,82 @@ func assertRegionResetImmediatelyBeforeEveryReturn(t *testing.T, fn ir.IRFunc) {
 			fn.Name,
 			got,
 			returns,
+			fn.Instrs,
+		)
+	}
+}
+
+func assertOwnedReleaseBeforeFirstReturnValue(t *testing.T, fn ir.IRFunc) {
+	t.Helper()
+	releaseIndex := -1
+	returnIndex := -1
+	for i, instr := range fn.Instrs {
+		if instr.Kind == ir.IRReleaseAllocation && releaseIndex < 0 {
+			releaseIndex = i
+		}
+		if instr.Kind == ir.IRReturn {
+			returnIndex = i
+			break
+		}
+	}
+	if releaseIndex < 0 {
+		t.Fatalf("%s has no IRReleaseAllocation: %#v", fn.Name, fn.Instrs)
+	}
+	if returnIndex < 0 {
+		t.Fatalf("%s has no IRReturn: %#v", fn.Name, fn.Instrs)
+	}
+	returnValueIndex := -1
+	for i := releaseIndex + 1; i < returnIndex; i++ {
+		if fn.Instrs[i].Kind == ir.IRConstI32 && fn.Instrs[i].Imm == 0 {
+			returnValueIndex = i
+			break
+		}
+	}
+	if returnValueIndex < 0 {
+		t.Fatalf(
+			"%s release index %d must precede a following return value before return %d: %#v",
+			fn.Name,
+			releaseIndex,
+			returnIndex,
+			fn.Instrs,
+		)
+	}
+}
+
+func assertOwnedReleaseBeforeFirstJmpIfZeroTarget(t *testing.T, fn ir.IRFunc) {
+	t.Helper()
+	target := -1
+	for _, instr := range fn.Instrs {
+		if instr.Kind == ir.IRJmpIfZero {
+			target = instr.Label
+			break
+		}
+	}
+	if target < 0 {
+		t.Fatalf("%s has no IRJmpIfZero: %#v", fn.Name, fn.Instrs)
+	}
+	targetIndex := -1
+	releaseIndex := -1
+	for i, instr := range fn.Instrs {
+		if instr.Kind == ir.IRReleaseAllocation && releaseIndex < 0 {
+			releaseIndex = i
+		}
+		if instr.Kind == ir.IRLabel && instr.Label == target {
+			targetIndex = i
+		}
+	}
+	if releaseIndex < 0 {
+		t.Fatalf("%s has no IRReleaseAllocation: %#v", fn.Name, fn.Instrs)
+	}
+	if targetIndex < 0 {
+		t.Fatalf("%s has no label %d: %#v", fn.Name, target, fn.Instrs)
+	}
+	if releaseIndex >= targetIndex {
+		t.Fatalf(
+			"%s release index %d must be before branch join label index %d: %#v",
+			fn.Name,
+			releaseIndex,
+			targetIndex,
 			fn.Instrs,
 		)
 	}
@@ -8011,6 +8432,22 @@ func TestVerifyFuncRejectsInvalidSlotMetadata(t *testing.T) {
 			fn:   ir.IRFunc{Name: "bad_locals", ParamSlots: 2, LocalSlots: 1},
 			want: "param slots 2 exceed locals 1",
 		},
+		{
+			name: "owned_param_local_out_of_range",
+			fn: ir.IRFunc{
+				Name:       "bad_owned_param",
+				LocalSlots: 1,
+				OwnedParams: []ir.IROwnedParam{
+					{
+						Local:           1,
+						LayoutID:        "layout:consume_param:bad_owned_param:raw",
+						OwnershipDomain: ir.IROwnershipDomainHeap,
+						ReleaseKind:     ir.IRReleaseKindLinuxMmap,
+					},
+				},
+			},
+			want: "owned param local 1 out of range",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -8727,6 +9164,8 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRIslandMakeSliceI32:       1,
 		ir.IRIslandFree:               1,
 		ir.IRIslandReset:              1,
+		ir.IRDropOwned:                1,
+		ir.IRReleaseAllocation:        1,
 		ir.IRCapIO:                    1,
 		ir.IRCapMem:                   1,
 		ir.IRMemReadI32:               1,

@@ -14,6 +14,7 @@ import (
 func releaseV030FakeRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
+	releaseGateDir := filepath.Join(root, "scripts", "release", "v0_3_0", "gate")
 	if err := os.MkdirAll(filepath.Join(root, "scripts", "dev"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -26,12 +27,26 @@ func releaseV030FakeRepo(t *testing.T) string {
 	if err := os.MkdirAll(filepath.Join(root, "scripts", "release", "v0_3_0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyFile(
-		filepath.Join(repoRoot(t), "scripts", "release/v0_3_0/gate.sh"),
-		filepath.Join(root, "scripts", "release/v0_3_0/gate.sh"),
-		0o755,
-	); err != nil {
+	if err := os.MkdirAll(releaseGateDir, 0o755); err != nil {
 		t.Fatal(err)
+	}
+	for _, rel := range []string{
+		"scripts/release/v0_3_0/gate.sh",
+		"scripts/release/v0_3_0/gate/helpers.sh",
+		"scripts/release/v0_3_0/gate/preflight.sh",
+		"scripts/release/v0_3_0/gate/reporting.sh",
+		"scripts/release/v0_3_0/gate/checks.sh",
+		"scripts/release/v0_3_0/gate/residual_risks.sh",
+		"scripts/release/v0_3_0/gate/runtime_smoke.sh",
+		"scripts/release/v0_3_0/gate/security.sh",
+	} {
+		if err := copyFile(
+			filepath.Join(repoRoot(t), filepath.FromSlash(rel)),
+			filepath.Join(root, filepath.FromSlash(rel)),
+			0o755,
+		); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := copyFile(
 		filepath.Join(repoRoot(t), "scripts", "release", "v0_3_0", "security-review.sh"),

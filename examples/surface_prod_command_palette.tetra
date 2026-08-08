@@ -17,9 +17,23 @@ uses alloc, mem:
     let item_rect: surface.Rect = surface.Rect(x: 28, y: 34, w: 364, h: 44)
     let field_rect: surface.Rect = surface.Rect(x: 28, y: 92, w: 364, h: 42)
     var tree: block.BlockTree = block.tree_init(4)
-    let root: Int = block.tree_add_root(tree, morph.expand_region_panel(1, -1, root_rect, 15), root_rect)
-    let item: Int = block.tree_add_child(tree, block.id(1), morph.expand_control_action(2, 1, item_rect, 17, 9101, true), item_rect)
-    let field: Int = block.tree_add_child(tree, block.id(1), morph.expand_field_text(3, 1, 4, field_rect, 22, 9), field_rect)
+    let root: Int = block.tree_add_root(
+        tree,
+        morph.expand_region_panel(1, -1, root_rect, 15),
+        root_rect
+    )
+    let item: Int = block.tree_add_child(
+        tree,
+        block.id(1),
+        morph.expand_control_action(2, 1, item_rect, 17, 9101, true),
+        item_rect
+    )
+    let field: Int = block.tree_add_child(
+        tree,
+        block.id(1),
+        morph.expand_field_text(3, 1, 4, field_rect, 22, 9),
+        field_rect
+    )
     let recipe: morph.Recipe = morph.recipe_command_item()
     let expansion: morph.RecipeExpansion = morph.recipe_expansion(recipe, block.id(2))
     let event: block.EventSpec = block.event_click(block.action_primary())

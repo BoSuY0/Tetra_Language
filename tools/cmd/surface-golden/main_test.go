@@ -44,9 +44,18 @@ func TestSurfaceGoldenWritesValidatedVisualReportAndScenePNGs(t *testing.T) {
 func TestSurfaceGoldenRejectsMissingSceneDirectory(t *testing.T) {
 	outDir := filepath.Join(t.TempDir(), "golden")
 	var stdout, stderr bytes.Buffer
-	code := runSurfaceGolden([]string{"--out", outDir, "--scene-dir", filepath.Join(t.TempDir(), "missing")}, &stdout, &stderr)
+	code := runSurfaceGolden(
+		[]string{"--out", outDir, "--scene-dir", filepath.Join(t.TempDir(), "missing")},
+		&stdout,
+		&stderr,
+	)
 	if code == 0 {
-		t.Fatalf("exit code = %d, stdout=%q stderr=%q; want missing scene-dir rejection", code, stdout.String(), stderr.String())
+		t.Fatalf(
+			"exit code = %d, stdout=%q stderr=%q; want missing scene-dir rejection",
+			code,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if !strings.Contains(strings.ToLower(stderr.String()), "scene directory") {
 		t.Fatalf("stderr = %q, want scene directory rejection", stderr.String())

@@ -1,0 +1,26 @@
+{
+  "total": 1,
+  "passed": 1,
+  "failed": 0,
+  "duration_ms": 1,
+  "files": [
+    {
+      "filename": "examples/tooling_tests.tetra",
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "duration_ms": 1
+    }
+  ],
+  "results": [
+    {
+      "name": "math",
+      "filename": "examples/tooling_tests.tetra",
+      "index": 0,
+      "function_name": "__tetra_test_0_math",
+      "exit_code": 0,
+      "passed": true,
+      "duration_ms": 1
+    }
+  ]
+}

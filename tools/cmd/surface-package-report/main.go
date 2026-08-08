@@ -23,7 +23,11 @@ func runSurfacePackageReport(args []string, stdout io.Writer, stderr io.Writer) 
 	fs := flag.NewFlagSet("surface-package-report", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	root := fs.String("root", "", "package artifact root")
-	archive := fs.String("archive", "surface-desk-linux-x64.tar.gz", "package archive path relative to root")
+	archive := fs.String(
+		"archive",
+		"surface-desk-linux-x64.tar.gz",
+		"package archive path relative to root",
+	)
 	out := fs.String("out", "", "write Surface package report JSON")
 	producer := fs.String("producer", "tools/cmd/surface-package-report", "report producer")
 	gitHead := fs.String("git-head", "", "git commit used for same-commit evidence")
@@ -69,7 +73,13 @@ func runSurfacePackageReport(args []string, stdout io.Writer, stderr io.Writer) 
 	return 0
 }
 
-func buildReport(root string, archiveRel string, producer string, gitHead string, version string) (surfacepackage.Report, error) {
+func buildReport(
+	root string,
+	archiveRel string,
+	producer string,
+	gitHead string,
+	version string,
+) (surfacepackage.Report, error) {
 	root = filepath.Clean(root)
 	if info, err := os.Lstat(root); err != nil {
 		return surfacepackage.Report{}, err
@@ -135,58 +145,101 @@ func buildReport(root string, archiveRel string, producer string, gitHead string
 				Verification:     "artifact-hashes",
 			},
 		},
-		Targets: []surfacepackage.TargetStatus{
-			{
-				Target:          "windows-x64",
-				Tier:            "beta-nonclaim",
-				ProductionClaim: false,
-				Signed:          false,
-				Notarized:       false,
-				Evidence:        "blocked until Windows installer signing and target-host evidence exist",
-			},
-			{
-				Target:          "macos-x64",
-				Tier:            "beta-nonclaim",
-				ProductionClaim: false,
-				Signed:          false,
-				Notarized:       false,
-				Evidence:        "blocked until macOS bundle signing and notarization evidence exist",
-			},
-		},
-		Update: surfacepackage.UpdateStrategy{
-			Tier:                  "separate-tier-nonclaim",
-			ProductionClaim:       false,
-			Channel:               "",
-			ChannelDefined:        false,
-			SignatureVerification: false,
-			Evidence:              "auto-update is not production until a signed update channel manifest exists",
-		},
-		Operations: []surfacepackage.Operation{
-			{Name: "surface package", Kind: "package", Path: "package/surface-desk.tdx", Ran: true, Pass: true},
-			{Name: "linux install smoke", Kind: "install", Path: archiveRel, Ran: true, Pass: true},
-			{Name: "linux launcher smoke", Kind: "run-smoke", Path: "bin/surface-run.sh", Ran: true, Pass: true},
-		},
-		NegativeGuards: surfacepackage.NegativeGuards{
-			UnsignedMacOSProductionRejected:       true,
-			OmittedAssetRejected:                  true,
-			UpdaterWithoutChannelSigRejected:      true,
-			WindowsMacOSNonclaimUntilSigningProof: true,
-			PackageHashesRequired:                 true,
-			LinuxInstallRunSmokeRequired:          true,
-		},
-		NonClaims: []string{
-			"Windows package distribution is beta/nonclaim until signed installer evidence exists.",
-			"macOS package distribution is beta/nonclaim until signed and notarized bundle evidence exists.",
-			"Auto-update production is not claimed without a signed update channel manifest.",
-		},
-		Cases: []surfacepackage.CaseReport{
-			{Name: "linux package install smoke", Kind: "positive", Ran: true, Pass: true},
-			{Name: "linux package launcher smoke", Kind: "positive", Ran: true, Pass: true},
-			{Name: "unsigned macOS production rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "omitted package asset rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "updater without channel signature rejected", Kind: "negative", Ran: true, Pass: true},
-		},
+		Targets:        packageTargets(),
+		Update:         packageUpdateStrategy(),
+		Operations:     packageOperations(archiveRel),
+		NegativeGuards: packageNegativeGuards(),
+		NonClaims:      packageNonClaims(),
+		Cases:          packageCases(),
 	}, nil
+}
+
+func packageTargets() []surfacepackage.TargetStatus {
+	return []surfacepackage.TargetStatus{
+		{
+			Target:          "windows-x64",
+			Tier:            "beta-nonclaim",
+			ProductionClaim: false,
+			Signed:          false,
+			Notarized:       false,
+			Evidence:        "blocked until Windows installer signing and target-host evidence exist",
+		},
+		{
+			Target:          "macos-x64",
+			Tier:            "beta-nonclaim",
+			ProductionClaim: false,
+			Signed:          false,
+			Notarized:       false,
+			Evidence:        "blocked until macOS bundle signing and notarization evidence exist",
+		},
+	}
+}
+
+func packageUpdateStrategy() surfacepackage.UpdateStrategy {
+	return surfacepackage.UpdateStrategy{
+		Tier:                  "separate-tier-nonclaim",
+		ProductionClaim:       false,
+		Channel:               "",
+		ChannelDefined:        false,
+		SignatureVerification: false,
+		Evidence: "auto-update is not production until a signed update " +
+			"channel manifest exists",
+	}
+}
+
+func packageOperations(archiveRel string) []surfacepackage.Operation {
+	return []surfacepackage.Operation{
+		{
+			Name: "surface package",
+			Kind: "package",
+			Path: "package/surface-desk.tdx",
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "linux install smoke",
+			Kind: "install",
+			Path: archiveRel,
+			Ran:  true,
+			Pass: true,
+		},
+		{
+			Name: "linux launcher smoke",
+			Kind: "run-smoke",
+			Path: "bin/surface-run.sh",
+			Ran:  true,
+			Pass: true,
+		},
+	}
+}
+
+func packageNegativeGuards() surfacepackage.NegativeGuards {
+	return surfacepackage.NegativeGuards{
+		UnsignedMacOSProductionRejected:       true,
+		OmittedAssetRejected:                  true,
+		UpdaterWithoutChannelSigRejected:      true,
+		WindowsMacOSNonclaimUntilSigningProof: true,
+		PackageHashesRequired:                 true,
+		LinuxInstallRunSmokeRequired:          true,
+	}
+}
+
+func packageNonClaims() []string {
+	return []string{
+		"Windows package distribution is beta/nonclaim until signed installer evidence exists.",
+		"macOS package distribution is beta/nonclaim until signed and notarized bundle evidence exists.",
+		"Auto-update production is not claimed without a signed update channel manifest.",
+	}
+}
+
+func packageCases() []surfacepackage.CaseReport {
+	return []surfacepackage.CaseReport{
+		{Name: "linux package install smoke", Kind: "positive", Ran: true, Pass: true},
+		{Name: "linux package launcher smoke", Kind: "positive", Ran: true, Pass: true},
+		{Name: "unsigned macOS production rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "omitted package asset rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "updater without channel signature rejected", Kind: "negative", Ran: true, Pass: true},
+	}
 }
 
 func collectPackagedFiles(root string, archiveRel string) ([]surfacepackage.PackagedFile, error) {
@@ -288,7 +341,9 @@ func validateSafeRelPath(path string) error {
 	if clean == "." || clean != path {
 		return fmt.Errorf("path must be normalized")
 	}
-	if clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") {
+	if clean == ".." ||
+		strings.HasPrefix(clean, "../") ||
+		strings.Contains(clean, "/../") {
 		return fmt.Errorf("parent traversal is not allowed")
 	}
 	return nil

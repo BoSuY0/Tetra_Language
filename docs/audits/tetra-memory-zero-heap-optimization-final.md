@@ -11,7 +11,9 @@ verification evidence recorded in the workflow kernel.
 - Final Tier 1 summary:
   `reports/benchmark-vnext-memory-baseline/tier1-after-memory-zero-heap-optimization/summary.md`
 - Host-pinned local RSS budget policy:
-  `reports/benchmark-vnext-memory-baseline/tier1-after-memory-zero-heap-optimization/rss-budget-policy.local.json`
+  ```text
+  reports/benchmark-vnext-memory-baseline/tier1-after-memory-zero-heap-optimization/rss-budget-policy.local.json
+  ```
 - Report generated at: `2026-06-16T16:18:13Z`.
 - Host: linux/amd64, 32 CPUs,
   `Intel(R) Core(TM) i9-14900HX`.
@@ -38,20 +40,67 @@ The report validates with `tools/cmd/validate-local-benchmark-tier1`.
 These Tetra rows have runtime-measured heap total bytes `0`, heap allocation
 count `0`, and heap peak bytes `0` in the final report:
 
-| Category | Tetra row | Classification | Backend path | Remaining blocker |
-| --- | --- | --- | --- | --- |
-| integer loops | `integer_loops_tetra` | blocked by fallback backend | fallback | `unsupported_control_flow` |
-| function calls | `function_calls_tetra` | faster than C/C++/Rust locally | register | none in backend report |
-| recursion | `recursion_tetra` | blocked by fallback backend | fallback | `unsupported_control_flow` |
-| matrix multiply | `matrix_multiply_tetra` | blocked by bounds check | fallback | `unsupported_effect_runtime_call`; 7 bounds checks left |
-| hash table | `hash_table_tetra` | blocked by fallback backend | fallback | `unsupported_control_flow`, `unsupported_effect_runtime_call` |
-| allocation | `allocation_tetra` | blocked by fallback backend | fallback | `unsupported_effect_runtime_call` |
-| region/island allocation | `region_island_allocation_tetra` | blocked by fallback backend | fallback | `unsupported_effect_runtime_call` |
-| actor ping-pong | `actor_ping_pong_tetra` | blocked by actor/runtime limitation | fallback | bounded actor runtime evidence only |
-| parallel map/reduce | `parallel_map_reduce_tetra` | blocked by actor/runtime limitation | fallback | bounded task runtime evidence only |
-| startup time | `startup_time_tetra` | faster than C/C++/Rust locally | register | none in backend report |
-| binary size | `binary_size_tetra` | comparable | register | none in backend report |
-| compile time | `compile_time_tetra` | faster than C/C++/Rust locally | fallback | `unsupported_control_flow` |
+- integer loops
+  - Tetra row: `integer_loops_tetra`
+  - Classification: blocked by fallback backend
+  - Backend path: fallback
+  - Remaining blocker: `unsupported_control_flow`
+- function calls
+  - Tetra row: `function_calls_tetra`
+  - Classification: faster than C/C++/Rust locally
+  - Backend path: register
+  - Remaining blocker: none in backend report
+- recursion
+  - Tetra row: `recursion_tetra`
+  - Classification: blocked by fallback backend
+  - Backend path: fallback
+  - Remaining blocker: `unsupported_control_flow`
+- matrix multiply
+  - Tetra row: `matrix_multiply_tetra`
+  - Classification: blocked by bounds check
+  - Backend path: fallback
+  - Remaining blocker: `unsupported_effect_runtime_call`; 7 bounds checks left
+- hash table
+  - Tetra row: `hash_table_tetra`
+  - Classification: blocked by fallback backend
+  - Backend path: fallback
+  - Remaining blocker:
+    `unsupported_control_flow`, `unsupported_effect_runtime_call`
+- allocation
+  - Tetra row: `allocation_tetra`
+  - Classification: blocked by fallback backend
+  - Backend path: fallback
+  - Remaining blocker: `unsupported_effect_runtime_call`
+- region/island allocation
+  - Tetra row: `region_island_allocation_tetra`
+  - Classification: blocked by fallback backend
+  - Backend path: fallback
+  - Remaining blocker: `unsupported_effect_runtime_call`
+- actor ping-pong
+  - Tetra row: `actor_ping_pong_tetra`
+  - Classification: blocked by actor/runtime limitation
+  - Backend path: fallback
+  - Remaining blocker: bounded actor runtime evidence only
+- parallel map/reduce
+  - Tetra row: `parallel_map_reduce_tetra`
+  - Classification: blocked by actor/runtime limitation
+  - Backend path: fallback
+  - Remaining blocker: bounded task runtime evidence only
+- startup time
+  - Tetra row: `startup_time_tetra`
+  - Classification: faster than C/C++/Rust locally
+  - Backend path: register
+  - Remaining blocker: none in backend report
+- binary size
+  - Tetra row: `binary_size_tetra`
+  - Classification: comparable
+  - Backend path: register
+  - Remaining blocker: none in backend report
+- compile time
+  - Tetra row: `compile_time_tetra`
+  - Classification: faster than C/C++/Rust locally
+  - Backend path: fallback
+  - Remaining blocker: `unsupported_control_flow`
 
 Important: zero Tetra heap is not zero RSS and not a universal zero-heap claim.
 Several zero-heap rows still have fallback backend, bounds-check, or actor/task
@@ -62,13 +111,31 @@ runtime limitations.
 These Tetra rows still allocate runtime heap in the final report. Every heap row
 has explicit heap reason codes.
 
-| Category | Tetra row | Heap total bytes | Heap count | Heap reason codes |
-| --- | --- | ---: | ---: | --- |
-| slice sum | `slice_sum_tetra` | 16384 | 1 | `heap.required_large_object` |
-| bounds-check loops | `bounds_check_loops_tetra` | 16384 | 1 | `heap.required_large_object` |
-| JSON parse/stringify | `json_parse_stringify_tetra` | 128 | 1 | `heap.required_unknown_call` |
-| HTTP plaintext/json | `http_plaintext_json_tetra` | 384 | 2 | `heap.required_unknown_call` |
-| PostgreSQL single/multiple/update | `postgresql_single_multiple_update_tetra` | 64 | 1 | `heap.required_unknown_call` |
+- slice sum
+  - Tetra row: `slice_sum_tetra`
+  - Heap total bytes: `16384`
+  - Heap count: `1`
+  - Heap reason codes: `heap.required_large_object`
+- bounds-check loops
+  - Tetra row: `bounds_check_loops_tetra`
+  - Heap total bytes: `16384`
+  - Heap count: `1`
+  - Heap reason codes: `heap.required_large_object`
+- JSON parse/stringify
+  - Tetra row: `json_parse_stringify_tetra`
+  - Heap total bytes: `128`
+  - Heap count: `1`
+  - Heap reason codes: `heap.required_unknown_call`
+- HTTP plaintext/json
+  - Tetra row: `http_plaintext_json_tetra`
+  - Heap total bytes: `384`
+  - Heap count: `2`
+  - Heap reason codes: `heap.required_unknown_call`
+- PostgreSQL single/multiple/update
+  - Tetra row: `postgresql_single_multiple_update_tetra`
+  - Heap total bytes: `64`
+  - Heap count: `1`
+  - Heap reason codes: `heap.required_unknown_call`
 
 Current total runtime-measured Tetra heap allocation across these five rows is
 `33344` bytes and `6` allocations.

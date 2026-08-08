@@ -64,3 +64,64 @@ func repoRoot(t *testing.T) string {
 	}
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", ".."))
 }
+
+func readReleaseV10WebSmokeBundle(t *testing.T) string {
+	t.Helper()
+	root := repoRoot(t)
+	paths := []string{
+		filepath.Join(root, "scripts", "release", "v1_0", "web-smoke.sh"),
+	}
+	helperPaths, err := filepath.Glob(
+		filepath.Join(root, "scripts", "release", "v1_0", "web-smoke", "*.sh"),
+	)
+	if err != nil {
+		t.Fatalf("glob v1.0 web smoke helpers: %v", err)
+	}
+	paths = append(paths, helperPaths...)
+
+	var parts []string
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read v1.0 web smoke bundle file %s: %v", path, err)
+		}
+		parts = append(parts, string(raw))
+	}
+	return strings.Join(parts, "\n")
+}
+
+func readReleaseV10GateBundle(t *testing.T) string {
+	t.Helper()
+	root := repoRoot(t)
+	paths := []string{
+		filepath.Join(root, "scripts", "release", "v1_0", "gate.sh"),
+	}
+	helperPaths, err := filepath.Glob(
+		filepath.Join(root, "scripts", "release", "v1_0", "gate", "*.sh"),
+	)
+	if err != nil {
+		t.Fatalf("glob v1.0 gate helpers: %v", err)
+	}
+	paths = append(paths, helperPaths...)
+
+	var parts []string
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read v1.0 gate bundle file %s: %v", path, err)
+		}
+		parts = append(parts, string(raw))
+	}
+	return strings.Join(parts, "\n")
+}
+
+func physicalLineCount(text string) int {
+	if text == "" {
+		return 0
+	}
+	lines := strings.Count(text, "\n")
+	if !strings.HasSuffix(text, "\n") {
+		lines++
+	}
+	return lines
+}

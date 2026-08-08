@@ -135,11 +135,14 @@ mailbox-drain shutdown. Other blocked, sleeping, or waiting actors continue acco
 message, timer, and task-wait readiness rules when one actor exits. In particular, nonzero actor
 entry returns become the same user-visible `done` state as zero returns: later local sends return
 `-4`, and there is no separate actor failure channel.
-In one line: message already queued in another actor's mailbox remains receivable after the sender is done.
-In one line: Pending mailbox entries are not drained or delivered after the actor reaches `done`; this is a bounded local completion state.
+In one line: message already queued in another actor's mailbox remains
+receivable after the sender is done.
+In one line: Pending mailbox entries are not drained or delivered after the
+actor reaches `done`; this is a bounded local completion state.
 
-There is currently no shutdown API, no actor close handle, and no actor status, actor join, actor
-exit-code, supervision, or restart API. In one line: no actor join, actor exit-code, supervision, or restart API.
+There is currently no shutdown API, no actor close handle, and no actor status,
+actor join, actor exit-code, supervision, or restart API.
+In one line: no actor join, actor exit-code, supervision, or restart API.
 There is also no supervision, restart, linking, or OTP-style
 lifecycle guarantee.
 In one line: no supervision, restart, linking, or OTP-style lifecycle guarantee.

@@ -23,7 +23,39 @@ func runPlatformWindowProbe(target string) (platformWindowProbeResult, error) {
 	defer os.RemoveAll(tmpDir)
 	sourcePath := filepath.Join(tmpDir, "probe.swift")
 	binPath := filepath.Join(tmpDir, "probe")
-	source := `import AppKit
+	source := platformProbeSwiftSource()
+	if err := os.WriteFile(sourcePath, []byte(source), 0o644); err != nil {
+		return platformWindowProbeResult{}, err
+	}
+	if out, err := exec.Command("swiftc", "-o", binPath, sourcePath).CombinedOutput(); err != nil {
+		return platformWindowProbeResult{}, fmt.Errorf(
+			"swiftc AppKit probe failed: %w: %s",
+			err,
+			string(out),
+		)
+	}
+	if out, err := exec.Command(binPath).CombinedOutput(); err != nil {
+		return platformWindowProbeResult{}, fmt.Errorf(
+			"AppKit probe failed: %w: %s",
+			err,
+			string(out),
+		)
+	}
+	return platformWindowProbeResult{
+		API: "cocoa-appkit",
+		Markers: []string{
+			"platform-window-create:cocoa-appkit",
+			"platform-widget-tree:ok",
+			"platform-event-dispatch:ok",
+			"platform-timer:ok",
+			"platform-redraw:ok",
+			"platform-window-close:cocoa-appkit",
+		},
+	}, nil
+}
+
+func platformProbeSwiftSource() string {
+	return `import AppKit
 import Darwin
 
 let app = NSApplication.shared
@@ -81,39 +113,21 @@ while !timerFired && Date() < until {
     }
     RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
 }
-if !actionSent || !handler.clicked || !timerFired || input.stringValue != "tetra-ui" || list.titleOfSelectedItem != "item-2" {
-    fputs("AppKit UI runtime probe did not dispatch expected state changes actionSent=\(actionSent) clicked=\(handler.clicked) timerFired=\(timerFired) input=\(input.stringValue) selected=\(list.titleOfSelectedItem ?? "nil")\n", stderr)
+let selected = list.titleOfSelectedItem ?? "nil"
+if !actionSent ||
+    !handler.clicked ||
+    !timerFired ||
+    input.stringValue != "tetra-ui" ||
+    selected != "item-2" {
+    fputs(
+        "AppKit UI runtime probe did not dispatch expected state changes " +
+        "actionSent=\(actionSent) clicked=\(handler.clicked) " +
+        "timerFired=\(timerFired) input=\(input.stringValue) selected=\(selected)\n",
+        stderr
+    )
     exit(1)
 }
 window.close()
 print("ok")
 `
-	if err := os.WriteFile(sourcePath, []byte(source), 0o644); err != nil {
-		return platformWindowProbeResult{}, err
-	}
-	if out, err := exec.Command("swiftc", "-o", binPath, sourcePath).CombinedOutput(); err != nil {
-		return platformWindowProbeResult{}, fmt.Errorf(
-			"swiftc AppKit probe failed: %w: %s",
-			err,
-			string(out),
-		)
-	}
-	if out, err := exec.Command(binPath).CombinedOutput(); err != nil {
-		return platformWindowProbeResult{}, fmt.Errorf(
-			"AppKit probe failed: %w: %s",
-			err,
-			string(out),
-		)
-	}
-	return platformWindowProbeResult{
-		API: "cocoa-appkit",
-		Markers: []string{
-			"platform-window-create:cocoa-appkit",
-			"platform-widget-tree:ok",
-			"platform-event-dispatch:ok",
-			"platform-timer:ok",
-			"platform-redraw:ok",
-			"platform-window-close:cocoa-appkit",
-		},
-	}, nil
 }

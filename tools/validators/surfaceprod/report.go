@@ -115,10 +115,20 @@ func validateIdentity(report ClaimReport) []string {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.ClaimTier != ClaimTierProdStableScopedLinuxWebApp {
-		issues = append(issues, fmt.Sprintf("claim_tier is %q, want %q", report.ClaimTier, ClaimTierProdStableScopedLinuxWebApp))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"claim_tier is %q, want %q",
+				report.ClaimTier,
+				ClaimTierProdStableScopedLinuxWebApp,
+			),
+		)
 	}
 	if report.Scope != ScopeSurfaceProdScopedLinuxWeb {
-		issues = append(issues, fmt.Sprintf("scope is %q, want %q", report.Scope, ScopeSurfaceProdScopedLinuxWeb))
+		issues = append(
+			issues,
+			fmt.Sprintf("scope is %q, want %q", report.Scope, ScopeSurfaceProdScopedLinuxWeb),
+		)
 	}
 	if strings.TrimSpace(report.Summary) == "" {
 		issues = append(issues, "summary is required")
@@ -142,13 +152,28 @@ func rejectBroadSummaryOverclaims(summary string) []string {
 		needle string
 		issue  string
 	}{
-		{needle: "fully replaces electron", issue: "summary contains fake broad Electron replacement claim"},
-		{needle: "complete electron replacement", issue: "summary contains fake broad Electron replacement claim"},
-		{needle: "drop in electron replacement", issue: "summary contains fake broad Electron replacement claim"},
+		{
+			needle: "fully replaces electron",
+			issue:  "summary contains fake broad Electron replacement claim",
+		},
+		{
+			needle: "complete electron replacement",
+			issue:  "summary contains fake broad Electron replacement claim",
+		},
+		{
+			needle: "drop in electron replacement",
+			issue:  "summary contains fake broad Electron replacement claim",
+		},
 		{needle: "all electron apps", issue: "summary contains fake broad Electron replacement claim"},
 		{needle: "all production ui", issue: "summary contains all production UI overclaim"},
-		{needle: "cross platform production parity", issue: "summary contains cross-platform production parity overclaim"},
-		{needle: "full accessibility parity", issue: "summary contains full accessibility parity overclaim"},
+		{
+			needle: "cross platform production parity",
+			issue:  "summary contains cross-platform production parity overclaim",
+		},
+		{
+			needle: "full accessibility parity",
+			issue:  "summary contains full accessibility parity overclaim",
+		},
 		{needle: "gpu production", issue: "summary contains GPU production overclaim"},
 	} {
 		if strings.Contains(normalized, rule.needle) {
@@ -183,7 +208,13 @@ func validateRuntimeDependencyPolicy(policy RuntimeDependencyPolicy) []string {
 func validateCapabilities(claims CapabilityClaims) []string {
 	var issues []string
 	if claims.Renderer != "software-rgba" {
-		issues = append(issues, fmt.Sprintf("renderer is %q, want software-rgba until GPU production evidence exists", claims.Renderer))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"renderer is %q, want software-rgba until GPU production evidence exists",
+				claims.Renderer,
+			),
+		)
 	}
 	if claims.GPUProduction {
 		issues = append(issues, "gpu_production must be false without target-host GPU backend evidence")
@@ -192,17 +223,30 @@ func validateCapabilities(claims CapabilityClaims) []string {
 		issues = append(issues, "cross_platform_desktop_parity must be false for scoped Linux/web claim")
 	}
 	if claims.AccessibilityLevel != "scoped-platform-bridge-v1" {
-		issues = append(issues, fmt.Sprintf("accessibility_level is %q, want scoped-platform-bridge-v1", claims.AccessibilityLevel))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"accessibility_level is %q, want scoped-platform-bridge-v1",
+				claims.AccessibilityLevel,
+			),
+		)
 	}
 	if claims.FullAccessibilityParity {
-		issues = append(issues, "full_accessibility_parity must be false without full platform accessibility evidence")
+		issues = append(
+			issues,
+			"full_accessibility_parity must be false without full platform accessibility evidence",
+		)
 	}
 	return issues
 }
 
 func validateTargets(supported []TargetClaim, unsupported []string) []string {
 	requiredProduction := map[string]bool{"linux-x64": false, "wasm32-web": false}
-	requiredUnsupported := map[string]bool{"macos-x64": false, "windows-x64": false, "wasm32-wasi": false}
+	requiredUnsupported := map[string]bool{
+		"macos-x64":   false,
+		"windows-x64": false,
+		"wasm32-wasi": false,
+	}
 	unsupportedSet := map[string]bool{}
 	for _, target := range unsupported {
 		target = strings.TrimSpace(target)
@@ -222,10 +266,16 @@ func validateTargets(supported []TargetClaim, unsupported []string) []string {
 			continue
 		}
 		if unsupportedSet[name] {
-			issues = append(issues, fmt.Sprintf("target %s is listed as both supported and unsupported", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("target %s is listed as both supported and unsupported", name),
+			)
 		}
 		if _, blocked := requiredUnsupported[name]; blocked {
-			issues = append(issues, fmt.Sprintf("unsupported target %s cannot be claimed as supported production", name))
+			issues = append(
+				issues,
+				fmt.Sprintf("unsupported target %s cannot be claimed as supported production", name),
+			)
 		}
 		if strings.TrimSpace(target.SupportLevel) == "" {
 			issues = append(issues, fmt.Sprintf("target %s support_level is required", name))
@@ -236,7 +286,14 @@ func validateTargets(supported []TargetClaim, unsupported []string) []string {
 		if _, ok := requiredProduction[name]; ok {
 			requiredProduction[name] = true
 			if target.SupportLevel != "production" {
-				issues = append(issues, fmt.Sprintf("target %s support_level is %q, want production", name, target.SupportLevel))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"target %s support_level is %q, want production",
+						name,
+						target.SupportLevel,
+					),
+				)
 			}
 		}
 	}
@@ -304,10 +361,16 @@ func validateTargetHostEvidence(evidence []TargetHostEvidence) []string {
 func validateLinuxHostEvidence(evidence TargetHostEvidence) []string {
 	var issues []string
 	if evidence.Host != "linux-x64" {
-		issues = append(issues, fmt.Sprintf("linux-x64 target-host host is %q, want linux-x64", evidence.Host))
+		issues = append(
+			issues,
+			fmt.Sprintf("linux-x64 target-host host is %q, want linux-x64", evidence.Host),
+		)
 	}
 	if evidence.Level != "target-host" {
-		issues = append(issues, fmt.Sprintf("linux-x64 target-host level is %q, want target-host", evidence.Level))
+		issues = append(
+			issues,
+			fmt.Sprintf("linux-x64 target-host level is %q, want target-host", evidence.Level),
+		)
 	}
 	if !evidence.RealWindow {
 		issues = append(issues, "linux-x64 target-host evidence requires real_window")
@@ -327,7 +390,10 @@ func validateLinuxHostEvidence(evidence TargetHostEvidence) []string {
 func validateWebHostEvidence(evidence TargetHostEvidence) []string {
 	var issues []string
 	if evidence.Level != "browser-canvas" {
-		issues = append(issues, fmt.Sprintf("wasm32-web target-host level is %q, want browser-canvas", evidence.Level))
+		issues = append(
+			issues,
+			fmt.Sprintf("wasm32-web target-host level is %q, want browser-canvas", evidence.Level),
+		)
 	}
 	if !evidence.BrowserCanvas {
 		issues = append(issues, "wasm32-web target-host evidence requires browser_canvas")
@@ -358,7 +424,10 @@ func validateGateEvidence(gates []GateEvidence) []string {
 			required[name] = true
 		}
 		if gate.Status != "pass" {
-			issues = append(issues, fmt.Sprintf("gate evidence %s status is %q, want pass", name, gate.Status))
+			issues = append(
+				issues,
+				fmt.Sprintf("gate evidence %s status is %q, want pass", name, gate.Status),
+			)
 		}
 		if strings.TrimSpace(gate.Evidence) == "" {
 			issues = append(issues, fmt.Sprintf("gate evidence %s evidence is required", name))
@@ -392,7 +461,10 @@ func validateCases(cases []CaseReport) []string {
 			required[name] = true
 		}
 		if c.Kind != "negative" && c.Kind != "positive" && c.Kind != "stress" {
-			issues = append(issues, fmt.Sprintf("case %s kind is %q, want negative, positive, or stress", name, c.Kind))
+			issues = append(
+				issues,
+				fmt.Sprintf("case %s kind is %q, want negative, positive, or stress", name, c.Kind),
+			)
 		}
 		if !c.Ran {
 			issues = append(issues, fmt.Sprintf("case %s did not run", name))
@@ -424,7 +496,13 @@ func rejectPaperEvidence(report ClaimReport) []string {
 	var issues []string
 	for _, marker := range []string{"docs-only", "mock", "fake/", "\"fake\"", "placeholder"} {
 		if strings.Contains(text, marker) {
-			issues = append(issues, fmt.Sprintf("claim evidence contains forbidden paper evidence marker %q", strings.Trim(marker, "\"/")))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"claim evidence contains forbidden paper evidence marker %q",
+					strings.Trim(marker, "\"/"),
+				),
+			)
 		}
 	}
 	return issues
@@ -444,6 +522,14 @@ func decodeStrict(raw []byte, out any) error {
 
 func normalizeClaimText(text string) string {
 	lower := strings.ToLower(text)
-	replacer := strings.NewReplacer(",", " ", ".", " ", ";", " ", ":", " ", "-", " ", "_", " ", "/", " ")
+	replacer := strings.NewReplacer(
+		",", " ",
+		".", " ",
+		";", " ",
+		":", " ",
+		"-", " ",
+		"_", " ",
+		"/", " ",
+	)
 	return strings.Join(strings.Fields(replacer.Replace(lower)), " ")
 }

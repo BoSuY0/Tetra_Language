@@ -68,86 +68,155 @@ func TestValidateReportRejectsUnsurfacedError(t *testing.T) {
 
 func validCrashReport() Report {
 	return Report{
-		Schema:       SchemaV1,
-		Status:       "pass",
-		Level:        LevelCrashDiagnosticsV1,
-		Scope:        "surface-v1-scoped-linux-web-crash-diagnostics",
-		ReleaseScope: "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
-		GitHead:      "0123456789abcdef0123456789abcdef01234567",
-		SameCommit:   true,
-		Policy: CrashPolicy{
-			Name:                  "crash-safe-diagnostics-v1",
-			RestartPolicy:         "supervised-restart-opt-in-v1",
-			DevOverlay:            true,
-			ProductionErrorHook:   true,
-			ProductionDevOverlay:  false,
-			SecretScrubbing:       true,
-			ExpectedCrashBoundary: true,
+		Schema:         SchemaV1,
+		Status:         "pass",
+		Level:          LevelCrashDiagnosticsV1,
+		Scope:          "surface-v1-scoped-linux-web-crash-diagnostics",
+		ReleaseScope:   "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+		GitHead:        "0123456789abcdef0123456789abcdef01234567",
+		SameCommit:     true,
+		Policy:         validCrashPolicy(),
+		Crashes:        validCrashEntries(),
+		Operations:     validCrashOperations(),
+		NegativeGuards: validCrashNegativeGuards(),
+		NonClaims:      validCrashNonClaims(),
+		Cases:          validCrashCases(),
+	}
+}
+
+func validCrashPolicy() CrashPolicy {
+	return CrashPolicy{
+		Name:                  "crash-safe-diagnostics-v1",
+		RestartPolicy:         "supervised-restart-opt-in-v1",
+		DevOverlay:            true,
+		ProductionErrorHook:   true,
+		ProductionDevOverlay:  false,
+		SecretScrubbing:       true,
+		ExpectedCrashBoundary: true,
+	}
+}
+
+func validCrashEntries() []CrashEntry {
+	return []CrashEntry{
+		{
+			ID:             "panic-command",
+			Kind:           "panic",
+			Status:         "recovered",
+			SurfacedToUser: true,
+			RecoveryAction: "show-error-boundary-and-restart-background-service",
+			ExitCode:       70,
+			Source: crashSource(
+				"examples/surface_crash_demo.tetra",
+				12,
+				5,
+				"run",
+			),
+			Diagnostic: crashDiagnostic(
+				"SURFACE5001",
+				"Surface command panic recovered and reported",
+				"open the diagnostic bundle",
+			),
+			Bundle: crashBundle(
+				"crash/panic-command-diagnostic.json",
+				"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			),
+			SecretScan: secretScan("env", "clipboard"),
 		},
-		Crashes: []CrashEntry{
-			{
-				ID:             "panic-command",
-				Kind:           "panic",
-				Status:         "recovered",
-				Expected:       false,
-				Swallowed:      false,
-				SurfacedToUser: true,
-				RecoveryAction: "show-error-boundary-and-restart-background-service",
-				ExitCode:       70,
-				Source:         SourceLocation{File: "examples/surface_crash_demo.tetra", Line: 12, Column: 5, Function: "run"},
-				Diagnostic:     Diagnostic{Code: "SURFACE5001", Severity: "error", Message: "Surface command panic recovered and reported", Hint: "open the diagnostic bundle"},
-				Bundle:         ArtifactRef{Path: "crash/panic-command-diagnostic.json", SHA256: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Size: 256},
-				SecretScan:     SecretScan{Scanned: true, ContainsSecrets: false, RedactedFields: []string{"env", "clipboard"}},
-			},
-			{
-				ID:             "expected-negative",
-				Kind:           "expected-negative",
-				Status:         "diagnostic",
-				Expected:       true,
-				Swallowed:      false,
-				SurfacedToUser: true,
-				RecoveryAction: "report-negative-case-without-crash-promotion",
-				ExitCode:       1,
-				Source:         SourceLocation{File: "examples/surface_crash_demo.tetra", Line: 21, Column: 9, Function: "negative_case"},
-				Diagnostic:     Diagnostic{Code: "SURFACE5002", Severity: "error", Message: "Expected negative case reported separately", Hint: "negative case did not count as runtime crash"},
-				Bundle:         ArtifactRef{Path: "crash/expected-negative-diagnostic.json", SHA256: "sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd", Size: 256},
-				SecretScan:     SecretScan{Scanned: true, ContainsSecrets: false, RedactedFields: []string{"env"}},
-			},
-		},
-		Operations: []Operation{
-			{Name: "crash report schema validated", Kind: "schema", Ran: true, Pass: true},
-			{Name: "secret scrubbing validated", Kind: "security", Ran: true, Pass: true},
-			{Name: "source locations validated", Kind: "diagnostic", Ran: true, Pass: true},
-			{Name: "error surfacing validated", Kind: "diagnostic", Ran: true, Pass: true},
-			{Name: "expected negative cases separated from crashes", Kind: "recovery", Ran: true, Pass: true},
-		},
-		NegativeGuards: NegativeGuards{
-			CrashSwallowedAsPassRejected:     true,
-			SecretLeakRejected:               true,
-			MissingSourceLocationRejected:    true,
-			MissingDiagnosticBundleRejected:  true,
-			UnsurfacedErrorRejected:          true,
-			ExpectedNegativeCrashSeparation:  true,
-			ProductionDevOverlayRejected:     true,
-			SameCommitCrashArtifactsRequired: true,
-		},
-		NonClaims: []string{
-			"No automatic crash recovery beyond the scoped restart policy.",
-			"No telemetry upload or external crash reporter.",
-			"No secret capture in production error reports.",
-			"No Electron crash reporter compatibility claim.",
-		},
-		Cases: []CaseReport{
-			{Name: "failing app produces useful diagnostics", Kind: "positive", Ran: true, Pass: true},
-			{Name: "crash swallowed as pass rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "error report includes secrets rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "missing source location rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "missing diagnostic bundle rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "unsurfaced error rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "expected negative separated from crash", Kind: "negative", Ran: true, Pass: true},
-			{Name: "production dev overlay rejected", Kind: "negative", Ran: true, Pass: true},
+		{
+			ID:             "expected-negative",
+			Kind:           "expected-negative",
+			Status:         "diagnostic",
+			Expected:       true,
+			SurfacedToUser: true,
+			RecoveryAction: "report-negative-case-without-crash-promotion",
+			ExitCode:       1,
+			Source: crashSource(
+				"examples/surface_crash_demo.tetra",
+				21,
+				9,
+				"negative_case",
+			),
+			Diagnostic: crashDiagnostic(
+				"SURFACE5002",
+				"Expected negative case reported separately",
+				"negative case did not count as runtime crash",
+			),
+			Bundle: crashBundle(
+				"crash/expected-negative-diagnostic.json",
+				"sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd",
+			),
+			SecretScan: secretScan("env"),
 		},
 	}
+}
+
+func crashSource(file string, line int, column int, function string) SourceLocation {
+	return SourceLocation{File: file, Line: line, Column: column, Function: function}
+}
+
+func crashDiagnostic(code string, message string, hint string) Diagnostic {
+	return Diagnostic{Code: code, Severity: "error", Message: message, Hint: hint}
+}
+
+func crashBundle(path string, sha string) ArtifactRef {
+	return ArtifactRef{Path: path, SHA256: sha, Size: 256}
+}
+
+func secretScan(fields ...string) SecretScan {
+	return SecretScan{Scanned: true, ContainsSecrets: false, RedactedFields: fields}
+}
+
+func validCrashOperations() []Operation {
+	return []Operation{
+		{Name: "crash report schema validated", Kind: "schema", Ran: true, Pass: true},
+		{Name: "secret scrubbing validated", Kind: "security", Ran: true, Pass: true},
+		{Name: "source locations validated", Kind: "diagnostic", Ran: true, Pass: true},
+		{Name: "error surfacing validated", Kind: "diagnostic", Ran: true, Pass: true},
+		operation("expected negative cases separated from crashes", "recovery"),
+	}
+}
+
+func operation(name string, kind string) Operation {
+	return Operation{Name: name, Kind: kind, Ran: true, Pass: true}
+}
+
+func validCrashNegativeGuards() NegativeGuards {
+	return NegativeGuards{
+		CrashSwallowedAsPassRejected:     true,
+		SecretLeakRejected:               true,
+		MissingSourceLocationRejected:    true,
+		MissingDiagnosticBundleRejected:  true,
+		UnsurfacedErrorRejected:          true,
+		ExpectedNegativeCrashSeparation:  true,
+		ProductionDevOverlayRejected:     true,
+		SameCommitCrashArtifactsRequired: true,
+	}
+}
+
+func validCrashNonClaims() []string {
+	return []string{
+		"No automatic crash recovery beyond the scoped restart policy.",
+		"No telemetry upload or external crash reporter.",
+		"No secret capture in production error reports.",
+		"No Electron crash reporter compatibility claim.",
+	}
+}
+
+func validCrashCases() []CaseReport {
+	return []CaseReport{
+		caseReport("failing app produces useful diagnostics", "positive"),
+		caseReport("crash swallowed as pass rejected", "negative"),
+		caseReport("error report includes secrets rejected", "negative"),
+		caseReport("missing source location rejected", "negative"),
+		caseReport("missing diagnostic bundle rejected", "negative"),
+		caseReport("unsurfaced error rejected", "negative"),
+		caseReport("expected negative separated from crash", "negative"),
+		caseReport("production dev overlay rejected", "negative"),
+	}
+}
+
+func caseReport(name string, kind string) CaseReport {
+	return CaseReport{Name: name, Kind: kind, Ran: true, Pass: true}
 }
 
 func mustMarshal(t *testing.T, value any) []byte {

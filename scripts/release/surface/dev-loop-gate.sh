@@ -11,8 +11,9 @@ usage() {
 Usage: bash scripts/release/surface/dev-loop-gate.sh [--report-dir DIR]
 
 Runs the deterministic Surface developer-loop evidence gate:
-template scaffold, compiler check, baseline state, real source edit, reload
-report, dev-loop validator, package wrapper, and artifact hashes.
+template scaffold, compiler check, real token/recipe/source fast rebuild
+report, dev-workflow validator, package wrapper, and artifact hashes.
+This is fast rebuild evidence with no hot reload claim.
 USAGE
 }
 
@@ -50,11 +51,18 @@ fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 report_dir_arg="${report_dir%/}"
-report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_dev_loop_gate:")"
+report_dir="$(
+  surface_release_require_fresh_report_dir \
+    "$report_dir_arg" \
+    "$repo_root" \
+    "surface_dev_loop_gate:"
+)"
 scaffold_dir="$report_dir/scaffold/SurfaceDesk"
-state_path="$scaffold_dir/.tetra/surface-dev-state.json"
-warmup_report="$scaffold_dir/.tetra/surface-dev-warmup.json"
-reload_report="$report_dir/surface-dev-report.json"
+report_path="$report_dir/surface-dev-workflow.json"
+artifact_dir="$report_dir/dev-artifacts"
+source_path="examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
+tokens_path="lib/core/morph/morph.tetra"
+recipes_path="lib/core/morph/morph.tetra"
 package_path="$report_dir/surface-desk.tdx"
 
 format_command() {
@@ -84,7 +92,9 @@ json_string() {
 
 git_head="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 git_dirty=false
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+if ! git diff --quiet 2>/dev/null ||
+  ! git diff --cached --quiet 2>/dev/null ||
+  [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
   git_dirty=true
 fi
 version="$(go list -m 2>/dev/null || echo tetra_language)"
@@ -97,20 +107,25 @@ if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
 
-go run -buildvcs=false ./cli/cmd/tetra new surface-app --template surface-dashboard "$scaffold_dir"
+go run -buildvcs=false ./cli/cmd/tetra new surface-app --template dashboard "$scaffold_dir"
 go run -buildvcs=false ./cli/cmd/tetra check "$scaffold_dir"
-go run -buildvcs=false ./cli/cmd/tetra surface dev --project "$scaffold_dir" --once --state "$state_path" --report "$warmup_report"
-printf '\n// reload-change: dev-loop-gate\n' >> "$scaffold_dir/src/main.t4"
-go run -buildvcs=false ./cli/cmd/tetra surface dev --project "$scaffold_dir" --once --state "$state_path" --report "$reload_report"
-go run -buildvcs=false ./tools/cmd/validate-surface-dev-report --report "$reload_report"
+go run -buildvcs=false ./cli/cmd/tetra surface dev \
+  --source "$source_path" \
+  --target linux-x64 \
+  --out-dir "$artifact_dir" \
+  --report "$report_path" \
+  --change-file "token:$tokens_path" \
+  --change-file "recipe:$recipes_path" \
+  --change-file "source:$source_path"
+go run -buildvcs=false ./tools/cmd/validate-surface-dev-workflow --report "$report_path"
 go run -buildvcs=false ./cli/cmd/tetra surface package "$scaffold_dir" -o "$package_path"
 
 summary_path="$report_dir/surface-dev-loop-gate-summary.json"
 cat > "$summary_path" <<JSON
 {
-  "schema": "tetra.surface.dev-loop.gate.v1",
+  "schema": "tetra.surface.dev-workflow.gate.v1",
   "status": "current",
-  "release_scope": "surface-dev-loop-experimental",
+  "release_scope": "surface-v1-linux-web",
   "producer": "scripts/release/surface/dev-loop-gate.sh",
   "git_head": $(json_string "$git_head"),
   "version": $(json_string "$version"),
@@ -119,11 +134,14 @@ cat > "$summary_path" <<JSON
   "host_arch": $(json_string "$host_arch"),
   "generated_at_utc": $(json_string "$generated_at_utc"),
   "command_line": $(json_string "$command_line"),
-  "template": "surface-dashboard",
-  "schema_under_test": "tetra.surface.dev-loop.v1",
-  "level": "surface-fast-dev-loop-v1",
+  "template": "dashboard",
+  "schema_under_test": "tetra.surface.dev-workflow.v1",
+  "level": "surface-dev-workflow-v1",
   "scaffold": "scaffold/SurfaceDesk",
-  "reload_report": "surface-dev-report.json",
+  "source": $(json_string "$source_path"),
+  "token_path": $(json_string "$tokens_path"),
+  "recipe_path": $(json_string "$recipes_path"),
+  "dev_workflow_report": "surface-dev-workflow.json",
   "package": "surface-desk.tdx",
   "same_commit_validated": true,
   "source_change_trace_required": true,
@@ -138,10 +156,14 @@ cat > "$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes \
+  --write \
+  --root "$report_dir" \
+  --out "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes \
+  --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface dev-loop gate reports: $report_dir"
-echo "Surface dev-loop report: $reload_report"
+echo "Surface dev-loop report: $report_path"
 echo "Surface dev-loop package: $package_path"
 echo "Surface dev-loop artifact hashes: $report_dir/artifact-hashes.json"

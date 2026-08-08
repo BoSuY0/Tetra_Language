@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"tetra_language/tools/validators/surface"
+	"tetra_language/tools/validators/surfacesecurity"
 )
 
 func TestRunValidatesSurfaceSecurityPermissionReport(t *testing.T) {
@@ -15,6 +16,21 @@ func TestRunValidatesSurfaceSecurityPermissionReport(t *testing.T) {
 	if err := os.WriteFile(
 		reportPath,
 		securityPermissionRuntimeReportJSON(nil),
+		0o644,
+	); err != nil {
+		t.Fatalf("write report: %v", err)
+	}
+
+	if err := run([]string{"--report", reportPath}); err != nil {
+		t.Fatalf("run failed: %v", err)
+	}
+}
+
+func TestRunValidatesSurfaceSecuritySandboxReport(t *testing.T) {
+	reportPath := filepath.Join(t.TempDir(), "surface-security-report.json")
+	if err := os.WriteFile(
+		reportPath,
+		securitySandboxReportJSON(),
 		0o644,
 	); err != nil {
 		t.Fatalf("write report: %v", err)
@@ -68,6 +84,207 @@ func securityPermissionRuntimeReportJSON(mutate func(*surface.Report)) []byte {
 		panic(err)
 	}
 	return append(raw, '\n')
+}
+
+func securitySandboxReportJSON() []byte {
+	report := validSecuritySandboxReport()
+	raw, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		panic(err)
+	}
+	return append(raw, '\n')
+}
+
+func validSecuritySandboxReport() surfacesecurity.Report {
+	return surfacesecurity.Report{
+		Schema:         surfacesecurity.SchemaV1,
+		Status:         "pass",
+		Level:          surfacesecurity.LevelSecuritySandboxV1,
+		Scope:          "surface-v1-scoped-linux-web-security",
+		ReleaseScope:   "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+		Permissions:    securitySandboxPermissions(),
+		HostCalls:      securitySandboxHostCalls(),
+		Assets:         securitySandboxAssets(),
+		IPC:            securitySandboxIPC(),
+		SupplyChain:    securitySandboxSupplyChain(),
+		Operations:     securitySandboxOperations(),
+		NegativeGuards: securitySandboxNegativeGuards(),
+		NonClaims:      securitySandboxNonClaims(),
+		Cases:          securitySandboxCases(),
+	}
+}
+
+func securitySandboxPermissions() surfacesecurity.PermissionModel {
+	return surfacesecurity.PermissionModel{
+		Policy: "explicit-deny-by-default",
+		Manifest: surfacesecurity.ArtifactRef{
+			Path:   "surface-permissions.json",
+			SHA256: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			Size:   128,
+		},
+		Declared: []surfacesecurity.Permission{
+			securitySandboxPermission("filesystem", "app-bundle-readonly", true),
+			securitySandboxPermission("network", "denied", false),
+			securitySandboxPermission("clipboard", "host-gated", true),
+			securitySandboxPermission("window", "host-gated", true),
+			securitySandboxPermission("open-url", "denied", false),
+			securitySandboxPermission("notifications", "denied", false),
+		},
+	}
+}
+
+func securitySandboxPermission(name string, mode string, granted bool) surfacesecurity.Permission {
+	scope := "none"
+	if granted {
+		scope = "host-gated"
+	}
+	if name == "filesystem" {
+		scope = "app-bundle"
+	}
+	return surfacesecurity.Permission{
+		Name:     name,
+		Mode:     mode,
+		Granted:  granted,
+		Scope:    scope,
+		Evidence: "test evidence",
+	}
+}
+
+func securitySandboxHostCalls() []surfacesecurity.HostCall {
+	return []surfacesecurity.HostCall{
+		securitySandboxHostCall("host.fs.bundle.read", "filesystem", "read-app-bundle", true),
+		securitySandboxHostCall("host.clipboard.write", "clipboard", "write-text", true),
+		securitySandboxHostCall("host.network.fetch.rejected", "network", "fetch", false),
+	}
+}
+
+func securitySandboxHostCall(
+	id string,
+	permission string,
+	operation string,
+	allowed bool,
+) surfacesecurity.HostCall {
+	return surfacesecurity.HostCall{
+		ID:         id,
+		Kind:       permission,
+		Permission: permission,
+		Operation:  operation,
+		Allowed:    allowed,
+		Evidence:   "test evidence",
+	}
+}
+
+func securitySandboxAssets() surfacesecurity.AssetSandbox {
+	return surfacesecurity.AssetSandbox{
+		Policy:            "safe-local-assets-only",
+		DecodeBeforeHash:  false,
+		NetworkFetch:      false,
+		UserScriptAllowed: false,
+		Items: []surfacesecurity.AssetItem{
+			securitySandboxAsset("font-ui", "font", true, true),
+			securitySandboxAsset("icon-vector", "svg", true, true),
+			securitySandboxAsset("remote-logo", "image", false, false),
+		},
+	}
+}
+
+func securitySandboxAsset(
+	id string,
+	kind string,
+	trusted bool,
+	accepted bool,
+) surfacesecurity.AssetItem {
+	source := "local"
+	decoder := "none"
+	if kind == "font" {
+		decoder = "font-table-hash-verified-v1"
+	}
+	if kind == "svg" {
+		decoder = "svg-tiny-static-sanitized-v1"
+	}
+	if !trusted {
+		source = "remote"
+	}
+	return surfacesecurity.AssetItem{
+		ID:           id,
+		Kind:         kind,
+		Source:       source,
+		Trusted:      trusted,
+		HashVerified: trusted,
+		Sanitized:    trusted,
+		Decoder:      decoder,
+		Accepted:     accepted,
+	}
+}
+
+func securitySandboxIPC() surfacesecurity.IPCModel {
+	return surfacesecurity.IPCModel{
+		Policy:              "typed-host-abi-only",
+		UserJSBridge:        false,
+		RawEval:             false,
+		RemoteCodeExecution: false,
+		Channels: []surfacesecurity.IPCChannel{
+			{Name: "surface.host.window", Direction: "host", Typed: true, Authenticated: true},
+		},
+	}
+}
+
+func securitySandboxSupplyChain() surfacesecurity.SupplyChain {
+	return surfacesecurity.SupplyChain{
+		CapsuleVerified:       true,
+		PackageHashesVerified: true,
+		LockfileRequired:      true,
+		NoPostinstallScripts:  true,
+		Dependencies: []surfacesecurity.Dependency{
+			{Name: "tetra-surface-app", Kind: "tetra-package", Allowed: true, Evidence: "hashes"},
+			{Name: "electron", Kind: "electron", Allowed: false, Evidence: "rejected"},
+			{Name: "react", Kind: "react", Allowed: false, Evidence: "rejected"},
+		},
+	}
+}
+
+func securitySandboxOperations() []surfacesecurity.Operation {
+	return []surfacesecurity.Operation{
+		{Name: "permissions manifest validated", Kind: "permissions", Ran: true, Pass: true},
+		{Name: "asset sandbox validated", Kind: "asset-sandbox", Ran: true, Pass: true},
+		{Name: "ipc policy validated", Kind: "ipc", Ran: true, Pass: true},
+		{Name: "supply-chain policy validated", Kind: "supply-chain", Ran: true, Pass: true},
+	}
+}
+
+func securitySandboxNegativeGuards() surfacesecurity.NegativeGuards {
+	return surfacesecurity.NegativeGuards{
+		FilesystemWithoutPermissionRejected: true,
+		NetworkWithoutPermissionRejected:    true,
+		ClipboardWithoutPermissionRejected:  true,
+		UnsafeSVGRejected:                   true,
+		UntrustedFontRejected:               true,
+		UserJSRejected:                      true,
+		RemoteCodeExecutionRejected:         true,
+		PackageWithoutHashesRejected:        true,
+		IPCUntypedRejected:                  true,
+	}
+}
+
+func securitySandboxNonClaims() []string {
+	return []string{
+		"No network access by default.",
+		"No filesystem access outside the app bundle by default.",
+		"No user JavaScript or remote code execution.",
+		"No arbitrary untrusted SVG/font/image decoder support.",
+	}
+}
+
+func securitySandboxCases() []surfacesecurity.CaseReport {
+	return []surfacesecurity.CaseReport{
+		{Name: "network without permission rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "filesystem without permission rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "clipboard without permission rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "untrusted SVG rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "user JS rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "package without hashes rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "typed IPC only", Kind: "positive", Ran: true, Pass: true},
+	}
 }
 
 func validSecurityPermissionRuntimeReport() surface.Report {

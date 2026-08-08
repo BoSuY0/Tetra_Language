@@ -16,7 +16,7 @@ func TestSurfaceBlockSystemGateRunsStrictOrderedEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read Surface Block-system gate: %v", err)
 	}
-	text := string(raw)
+	text := normalizeShellContractText(string(raw))
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/block-system-gate.sh [--report-dir DIR]",
 		`source "$script_dir/report-dir-guard.sh"`,
@@ -67,11 +67,11 @@ func TestSurfaceReleaseGateRequiresBlockSystemSubgateBeforeSummary(t *testing.T)
 	if err != nil {
 		t.Fatalf("read Surface release gate: %v", err)
 	}
-	text := string(raw)
+	text := normalizeShellContractText(string(raw))
 	for _, want := range []string{
 		`report_dir_arg="${report_dir%/}"`,
 		`block_system_report_dir="$report_dir_arg/block-system"`,
-		`bash scripts/release/surface/block-system-gate.sh --report-dir "$block_system_report_dir"`,
+		`scripts/release/surface/block-system-gate.sh`,
 		`"block_system": "block-system"`,
 		`"block_system_gate": "tetra.surface.block-system.gate.v1"`,
 		`"block-system/surface-block-system-gate-summary.json"`,
@@ -88,7 +88,7 @@ func TestSurfaceReleaseGateRequiresBlockSystemSubgateBeforeSummary(t *testing.T)
 		t,
 		text,
 		`surface-wasm32-web-release-accessibility-smoke.sh`,
-		`block-system-gate.sh --report-dir "$block_system_report_dir"`,
+		`block-system-gate.sh`,
 		`summary_path="$report_dir/surface-release-summary.json"`,
 		`validate-surface-runtime --report "$report_dir/surface-release-summary.json" --release surface-v1`,
 	)

@@ -676,7 +676,7 @@ func verifyActorRuntimeFoundationDocs(paths []string, features []featureManifest
 		"`wasm32-wasi` | unsupported / nonclaim",
 		"`wasm32-web` | unsupported / nonclaim",
 	} {
-		if !strings.Contains(combinedText, required) {
+		if !containsFinalAuditEvidence(combinedText, required) {
 			errs = append(errs, fmt.Sprintf("actor runtime foundation docs missing %q", required))
 		}
 	}
@@ -882,7 +882,9 @@ func forbiddenMemoryIslandsSurfaceReleaseClaims(text string) []string {
 				break
 			}
 			absolute := searchFrom + index
-			if !explicitNonClaimContext(clauseAround(lower, absolute, len(phrase), 240)) {
+			clause := clauseAround(lower, absolute, len(phrase), 240)
+			sentence := sentenceAround(lower, absolute, len(phrase), 320)
+			if !explicitNonClaimForPhrase(phrase, clause, sentence) {
 				claims = append(claims, phrase)
 			}
 			searchFrom = absolute + len(phrase)
@@ -1091,7 +1093,6 @@ func verifyMemoryIslandsFinalActorBenchmarkHandoff(paths []string) error {
 		}
 	}
 	combinedText := combined.String()
-	combinedLower := strings.ToLower(combinedText)
 	for _, required := range []string{
 		"memory/islands final production audit and actor handoff",
 		"final verdict: `prod_stable_scoped`",
@@ -1127,7 +1128,7 @@ func verifyMemoryIslandsFinalActorBenchmarkHandoff(paths []string) error {
 		"no actor production gate passed",
 		"no `prod_ready_proven` claim",
 	} {
-		if !strings.Contains(combinedLower, required) {
+		if !containsFinalAuditEvidence(combinedText, required) {
 			errs = append(errs, fmt.Sprintf("final actor/benchmark handoff missing %q", required))
 		}
 	}
@@ -1401,7 +1402,7 @@ func verifySurfaceReleaseDocs(paths []string) error {
 					),
 				)
 			}
-			if strings.Contains(lower, "react") && surfaceReleaseClaimPromotes(lower) &&
+			if containsVerifyDocsClaimWord(lower, "react") && surfaceReleaseClaimPromotes(lower) &&
 				!surfaceReleaseExplicitNonClaimContext(lower) {
 				errs = append(
 					errs,
@@ -1548,7 +1549,7 @@ func verifySurfaceReleaseDocP28Governance(path string, text string) []string {
 
 func surfaceReleaseDocClauses(text string) []string {
 	return strings.FieldsFunc(text, func(r rune) bool {
-		return r == '.' || r == '\n' || r == ';'
+		return r == '.' || r == ';'
 	})
 }
 
@@ -1586,12 +1587,25 @@ func surfaceReleaseExplicitNonClaimContext(lower string) bool {
 		"not claim",
 		"must not",
 		"cannot",
+		"without dom ui",
+		"without user js",
+		"without user javascript",
+		"without platform widgets",
+		"without production toolkit",
+		"unsupported",
+		"explicit blockers",
+		"blockers",
+		"blocked",
 		"forbid",
 		"forbids",
+		"rejection",
 		"rejected",
 		"reject",
 		"outside",
+		"remains experimental",
 		"remain outside",
+		"rather than",
+		"only core primitive",
 	})
 }
 

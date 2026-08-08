@@ -80,23 +80,9 @@ func commandI18nReport() surfacei18n.Report {
 			BidiShapingEvidence:   "nonclaim: full bidi shaping stays outside P30",
 			ComplexScriptNonclaim: true,
 		},
-		Package: surfacei18n.TranslationPackage{
-			Manifest:                    surfacei18n.ArtifactRef{Path: "locales/surface-locales.manifest.json", SHA256: validI18nSHA("11"), Size: 256},
-			TranslationAssetsPackaged:   true,
-			LocaleResourceHashesPresent: true,
-			SameCommit:                  true,
-		},
-		Locales: []surfacei18n.LocaleResource{
-			{Locale: "en-US", Direction: "ltr", ResourcePath: "locales/en-US.json", SHA256: validI18nSHA("22"), Size: 320, StringIDs: requiredCommandIDs(), RequiredStringIDs: requiredCommandIDs(), ResourcePresent: true, DiagnosticOnMissing: true, SilentFallback: false, Packaged: true, Default: true},
-			{Locale: "es-ES", Direction: "ltr", ResourcePath: "locales/es-ES.json", SHA256: validI18nSHA("33"), Size: 328, StringIDs: requiredCommandIDs(), RequiredStringIDs: requiredCommandIDs(), ResourcePresent: true, DiagnosticOnMissing: true, SilentFallback: false, Packaged: true},
-			{Locale: "ar-EG", Direction: "rtl", ResourcePath: "locales/ar-EG.json", SHA256: validI18nSHA("44"), Size: 336, StringIDs: requiredCommandIDs(), RequiredStringIDs: requiredCommandIDs(), ResourcePresent: true, DiagnosticOnMissing: true, SilentFallback: false, Packaged: true},
-		},
-		Targets: []surfacei18n.TargetLocaleStatus{
-			{Target: "linux-x64", Tier: "production", ProductionClaim: true, LocaleResourceSmoke: true, LayoutDirectionSmoke: true, Evidence: "linux localized render smoke"},
-			{Target: "wasm32-web", Tier: "production", ProductionClaim: true, LocaleResourceSmoke: true, LayoutDirectionSmoke: true, Evidence: "web localized render smoke"},
-			{Target: "windows-x64", Tier: "nonclaim", ProductionClaim: false, Evidence: "blocked until target-host evidence exists"},
-			{Target: "macos-x64", Tier: "nonclaim", ProductionClaim: false, Evidence: "blocked until target-host evidence exists"},
-		},
+		Package: commandI18nPackage(),
+		Locales: commandI18nLocales(),
+		Targets: commandI18nTargets(),
 		Operations: []surfacei18n.Operation{
 			{Name: "localized app build", Kind: "build", Ran: true, Pass: true},
 			{Name: "localized app render", Kind: "render", Ran: true, Pass: true},
@@ -117,14 +103,111 @@ func commandI18nReport() surfacei18n.Report {
 			"No full Unicode editor-grade localization semantics.",
 			"No platform-native localization framework parity claim.",
 		},
-		Cases: []surfacei18n.CaseReport{
-			{Name: "basic localized Surface app builds", Kind: "positive", Ran: true, Pass: true},
-			{Name: "basic localized Surface app renders", Kind: "positive", Ran: true, Pass: true},
-			{Name: "full bidi claim without shaping evidence rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "missing locale resource silent fallback rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "unpackaged translation asset rejected", Kind: "negative", Ran: true, Pass: true},
-		},
+		Cases: commandI18nCases(),
 	}
+}
+
+func commandI18nPackage() surfacei18n.TranslationPackage {
+	return surfacei18n.TranslationPackage{
+		Manifest: commandI18nArtifact(
+			"locales/surface-locales.manifest.json",
+			"11",
+			256,
+		),
+		TranslationAssetsPackaged:   true,
+		LocaleResourceHashesPresent: true,
+		SameCommit:                  true,
+	}
+}
+
+func commandI18nArtifact(path string, hashPair string, size int64) surfacei18n.ArtifactRef {
+	return surfacei18n.ArtifactRef{
+		Path:   path,
+		SHA256: validI18nSHA(hashPair),
+		Size:   size,
+	}
+}
+
+func commandI18nLocales() []surfacei18n.LocaleResource {
+	return []surfacei18n.LocaleResource{
+		commandI18nLocale("en-US", "ltr", "locales/en-US.json", "22", 320, true),
+		commandI18nLocale("es-ES", "ltr", "locales/es-ES.json", "33", 328, false),
+		commandI18nLocale("ar-EG", "rtl", "locales/ar-EG.json", "44", 336, false),
+	}
+}
+
+func commandI18nLocale(
+	locale string,
+	direction string,
+	path string,
+	hashPair string,
+	size int64,
+	defaultLocale bool,
+) surfacei18n.LocaleResource {
+	ids := requiredCommandIDs()
+	return surfacei18n.LocaleResource{
+		Locale:              locale,
+		Direction:           direction,
+		ResourcePath:        path,
+		SHA256:              validI18nSHA(hashPair),
+		Size:                size,
+		StringIDs:           ids,
+		RequiredStringIDs:   ids,
+		ResourcePresent:     true,
+		DiagnosticOnMissing: true,
+		SilentFallback:      false,
+		Packaged:            true,
+		Default:             defaultLocale,
+	}
+}
+
+func commandI18nTargets() []surfacei18n.TargetLocaleStatus {
+	return []surfacei18n.TargetLocaleStatus{
+		commandI18nTarget("linux-x64", "production", true, "linux localized render smoke"),
+		commandI18nTarget("wasm32-web", "production", true, "web localized render smoke"),
+		commandI18nTarget(
+			"windows-x64",
+			"nonclaim",
+			false,
+			"blocked until target-host evidence exists",
+		),
+		commandI18nTarget(
+			"macos-x64",
+			"nonclaim",
+			false,
+			"blocked until target-host evidence exists",
+		),
+	}
+}
+
+func commandI18nTarget(
+	target string,
+	tier string,
+	production bool,
+	evidence string,
+) surfacei18n.TargetLocaleStatus {
+	return surfacei18n.TargetLocaleStatus{
+		Target:               target,
+		Tier:                 tier,
+		ProductionClaim:      production,
+		LocaleResourceSmoke:  production,
+		LayoutDirectionSmoke: production,
+		Evidence:             evidence,
+	}
+}
+
+func commandI18nCases() []surfacei18n.CaseReport {
+	return []surfacei18n.CaseReport{
+		commandI18nCase("basic localized Surface app builds", "positive"),
+		commandI18nCase("basic localized Surface app renders", "positive"),
+		commandI18nCase("full bidi claim without shaping evidence rejected", "negative"),
+		commandI18nCase("missing locale resource silent fallback rejected", "negative"),
+		commandI18nCase("unpackaged translation asset rejected", "negative"),
+	}
+}
+
+func commandI18nCase(name string, kind string) surfacei18n.CaseReport {
+	return surfacei18n.CaseReport{Name: name, Kind: kind, Ran: true, Pass: true}
 }
 
 func requiredCommandIDs() []string {

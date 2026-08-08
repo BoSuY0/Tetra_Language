@@ -16,7 +16,7 @@ func TestSurfaceProductGateRunsScopedProductEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read Surface product gate: %v", err)
 	}
-	text := string(raw)
+	text := normalizeShellContractText(string(raw))
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/product-gate.sh [--report-dir DIR]",
 		`source "$script_dir/report-dir-guard.sh"`,
@@ -60,7 +60,7 @@ func TestSurfaceProductGateRunsScopedProductEvidence(t *testing.T) {
 		`verify-docs --manifest docs/generated/manifest.json`,
 		`cat > "$summary_path" <<JSON`,
 		`cat > "$product_summary_path" <<JSON`,
-		`write_product_category_summary \`,
+		`"visual" "$report_dir/visual/visual-summary.json"`,
 		`validate-artifact-hashes --write --root "$report_dir"`,
 		`validate-surface-product-summary --report-dir "$report_dir"`,
 	)
@@ -87,11 +87,11 @@ func TestSurfaceProductGateWritesP29RequiredSummaryAliases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read Surface product gate: %v", err)
 	}
-	text := string(raw)
+	text := normalizeShellContractText(string(raw))
 	for _, want := range []string{
 		`final_verdict="BLOCKED_DIRTY_CHECKOUT"`,
 		`product_summary_status="product_gate_passed_clean_same_commit_blocked"`,
-		`write_product_category_summary \`,
+		`"visual" "$report_dir/visual/visual-summary.json"`,
 		`"$report_dir/visual/visual-summary.json"`,
 		`"$report_dir/accessibility/accessibility-summary.json"`,
 		`"$report_dir/performance/performance-budget.json"`,
@@ -112,7 +112,7 @@ func TestSurfaceProductGateWritesP29RequiredSummaryAliases(t *testing.T) {
 	}
 	assertOrderedFragments(t, text,
 		`cat > "$product_summary_path" <<JSON`,
-		`write_product_category_summary \`,
+		`"visual" "$report_dir/visual/visual-summary.json"`,
 		`validate-artifact-hashes --write --root "$report_dir"`,
 	)
 }
@@ -124,7 +124,7 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read Surface product-slice gate: %v", err)
 	}
-	text := string(raw)
+	text := normalizeShellContractText(string(raw))
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/surface-product-slice-gate.sh [--report-dir DIR]",
 		`surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_product_slice_gate:"`,
@@ -132,10 +132,10 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 		`go run ./tools/cmd/surface-runtime-smoke --mode headless-block-system --source "$flagship_source"`,
 		`go run ./tools/cmd/surface-runtime-smoke --mode linux-x64-real-window-block-system --source "$flagship_source"`,
 		`go run ./tools/cmd/surface-runtime-smoke --mode wasm32-web-browser-canvas-block-system --source "$flagship_source"`,
-		`go run ./cli/cmd/tetra surface dev \`,
+		`go run ./cli/cmd/tetra surface dev`,
 		`--change-file "token:lib/core/morph/morph.tetra"`,
 		`--change-file "recipe:lib/core/morph/morph.tetra"`,
-		`bash scripts/release/surface/surface-package-smoke.sh \`,
+		`bash scripts/release/surface/surface-package-smoke.sh`,
 		`--app-id studio-shell`,
 		`--expected-exit-code 0`,
 		`bash scripts/release/surface/morph-rendered-beauty-gate.sh --report-dir "$mrb_gate_dir"`,
@@ -193,18 +193,26 @@ func TestSurfaceMorphRenderedBeautyGateRunsIntegratedEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read Surface Morph rendered beauty gate: %v", err)
 	}
-	text := string(raw)
+	text := normalizeShellContractText(string(raw))
+	helperRaw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "surface", "morph-rendered-beauty-gate", "helpers.sh"),
+	)
+	if err != nil {
+		t.Fatalf("read Surface Morph rendered beauty gate helper script: %v", err)
+	}
+	contractText := text + "\n" + normalizeShellContractText(string(helperRaw))
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/morph-rendered-beauty-gate.sh [--report-dir DIR]",
+		`source "$script_dir/morph-rendered-beauty-gate/helpers.sh"`,
 		`surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_morph_rendered_beauty_gate:"`,
 		`source_path="examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"`,
-		`go run ./tools/cmd/validate-surface-morph-rendered-beauty \`,
+		`go run ./tools/cmd/validate-surface-morph-rendered-beauty`,
 		`--contract docs/spec/surface/morph/surface_morph_rendered_beauty_contract.json`,
-		`go run ./tools/cmd/validate-surface-block-contract \`,
+		`go run ./tools/cmd/validate-surface-block-contract`,
 		`--contract docs/spec/surface/surface_block_contract.json`,
-		`go run ./tools/cmd/surface-runtime-smoke \`,
+		`go run ./tools/cmd/surface-runtime-smoke`,
 		`--mode headless-morph`,
-		`go run ./tools/cmd/surface-visual-diff \`,
+		`go run ./tools/cmd/surface-visual-diff`,
 		`--morph-rendered-beauty-report "$mrb_report"`,
 		`--morph-to-pixels-chain-out "$morph_to_pixels_report"`,
 		`bash scripts/release/surface/surface-dev-workflow-smoke.sh --report-dir "$dev_dir"`,
@@ -220,22 +228,24 @@ func TestSurfaceMorphRenderedBeautyGateRunsIntegratedEvidence(t *testing.T) {
 		`"target_blockers": []`,
 		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
 	} {
-		if !strings.Contains(text, want) {
+		if !strings.Contains(contractText, want) {
 			t.Fatalf("Surface Morph rendered beauty gate missing %q", want)
 		}
 	}
 	assertOrderedFragments(t, text,
-		`validate-surface-morph-rendered-beauty \`,
-		`validate-surface-block-contract \`,
-		`surface-runtime-smoke \`,
-		`surface-visual-diff \`,
+		`validate-surface-morph-rendered-beauty`,
+		`validate-surface-block-contract`,
+		`surface-runtime-smoke`,
+		`surface-visual-diff`,
 		`--morph-rendered-beauty-report "$mrb_report"`,
 		`surface-dev-workflow-smoke.sh`,
 		`surface-inspector-smoke.sh`,
 		`surface-template-smoke.sh`,
 		`surface-reference-apps-smoke.sh`,
 		`surface-docs-claims-gate.sh`,
-		`cat > "$summary_path" <<JSON`,
+		`prepare_morph_rendered_beauty_gate_summary_state`,
+		`write_morph_rendered_beauty_gate_summary`,
+		`validate_morph_rendered_beauty_gate_required_reports`,
 		`validate-artifact-hashes --write --root "$report_dir"`,
 	)
 	for _, forbidden := range []string{
@@ -251,6 +261,42 @@ func TestSurfaceMorphRenderedBeautyGateRunsIntegratedEvidence(t *testing.T) {
 				forbidden,
 			)
 		}
+	}
+}
+
+func TestSurfaceMorphRenderedBeautyGateScriptsStayUnderHardCeiling(t *testing.T) {
+	root := repoRoot(t)
+	paths := []string{
+		filepath.Join(root, "scripts", "release", "surface", "morph-rendered-beauty-gate.sh"),
+	}
+	matches, err := filepath.Glob(
+		filepath.Join(root, "scripts", "release", "surface", "morph-rendered-beauty-gate", "*.sh"),
+	)
+	if err != nil {
+		t.Fatalf("glob Surface Morph rendered beauty gate helper scripts: %v", err)
+	}
+	paths = append(paths, matches...)
+
+	var oversized []string
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read Surface Morph rendered beauty gate script %s: %v", path, err)
+		}
+		if surfaceReleasePhysicalLineCount(string(raw)) <= 400 {
+			continue
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			t.Fatalf("relativize Surface Morph rendered beauty gate script %s: %v", path, err)
+		}
+		oversized = append(oversized, filepath.ToSlash(rel))
+	}
+	if len(oversized) > 0 {
+		t.Fatalf(
+			"Surface Morph rendered beauty gate scripts must stay under 400 lines: %s",
+			strings.Join(oversized, ", "),
+		)
 	}
 }
 

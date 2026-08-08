@@ -144,13 +144,25 @@ func validateIdentity(report Report) []string {
 		issues = append(issues, fmt.Sprintf("status is %q, want pass", report.Status))
 	}
 	if report.Level != LevelSurfaceMigrationV1 {
-		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelSurfaceMigrationV1))
+		issues = append(
+			issues,
+			fmt.Sprintf("level is %q, want %q", report.Level, LevelSurfaceMigrationV1),
+		)
 	}
 	if report.Scope != "surface-v1-widget-compat-to-block-morph" {
-		issues = append(issues, fmt.Sprintf("scope is %q, want surface-v1-widget-compat-to-block-morph", report.Scope))
+		issues = append(
+			issues,
+			fmt.Sprintf("scope is %q, want surface-v1-widget-compat-to-block-morph", report.Scope),
+		)
 	}
 	if report.ReleaseScope != "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI", report.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+				report.ReleaseScope,
+			),
+		)
 	}
 	if !validGitHead(report.GitHead) {
 		issues = append(issues, "git_head must be a 40-hex same-commit revision")
@@ -214,7 +226,10 @@ func validateMappings(mappings []WidgetMapping) []string {
 			issues = append(issues, fmt.Sprintf("mapping %s morph_recipe is required", widget))
 		}
 		if !mapping.CompatibilityLayer {
-			issues = append(issues, fmt.Sprintf("mapping %s must preserve widget compatibility layer", widget))
+			issues = append(
+				issues,
+				fmt.Sprintf("mapping %s must preserve widget compatibility layer", widget),
+			)
 		}
 		if !mapping.BlockEquivalent {
 			issues = append(issues, fmt.Sprintf("mapping %s requires Block equivalent", widget))
@@ -314,7 +329,12 @@ func validateNegativeGuards(guards NegativeGuards) []string {
 }
 
 func validateNonClaims(nonclaims []string) []string {
-	required := []string{"not the core final architecture", "No deprecation", "No breaking Surface v1 examples", "Block/Morph recipes"}
+	required := []string{
+		"not the core final architecture",
+		"No deprecation",
+		"No breaking Surface v1 examples",
+		"Block/Morph recipes",
+	}
 	haystack := strings.Join(nonclaims, "\n")
 	var issues []string
 	for _, want := range required {
@@ -360,7 +380,10 @@ func validateSafeRelPath(path string) error {
 		return fmt.Errorf("absolute path is forbidden")
 	}
 	clean := filepath.ToSlash(filepath.Clean(path))
-	if clean == "." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") || clean == ".." {
+	if clean == "." ||
+		strings.HasPrefix(clean, "../") ||
+		strings.Contains(clean, "/../") ||
+		clean == ".." {
 		return fmt.Errorf("path must stay inside repo/report root")
 	}
 	return nil

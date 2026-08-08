@@ -48,7 +48,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       HOMEBREW_TAP_REPOSITORY: ${{ inputs.homebrew_tap_repository || 'BoSuY0/homebrew-tetra' }}
       UPDATE_HOMEBREW_TAP: ${{ inputs.update_homebrew_tap && 'true' || 'false' }}
-      RELEASE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }} # line-length: ignore
+      RELEASE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }} # line-length: ignore owner=ci reason=github-expression expires=2026-12-31
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,7 +74,10 @@ jobs:
           esac
           image_owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
           image="ghcr.io/${image_owner}/tetra-language"
-          publish_container="${{ github.event_name != 'workflow_dispatch' || inputs.publish_container }}"
+          publish_container="${{ inputs.publish_container }}"
+          if [[ "${GITHUB_EVENT_NAME}" != "workflow_dispatch" ]]; then
+            publish_container="true"
+          fi
           {
             echo "version=${version}"
             echo "image_version=${version#v}"
@@ -156,7 +159,9 @@ jobs:
         run: |
           set -euo pipefail
           report_dir="${{ steps.meta.outputs.out_dir }}/surface-experimental-regression"
-          bash scripts/ci/with-headless-wayland.sh --socket wayland-surface-experimental-release -- \
+          bash scripts/ci/with-headless-wayland.sh \
+            --socket wayland-surface-experimental-release \
+            -- \
             bash scripts/release/surface/gate.sh --report-dir "$report_dir"
 
       - name: Safe view lifetime gate
@@ -205,8 +210,11 @@ jobs:
         run: |
           set -euo pipefail
           report_dir="${{ steps.meta.outputs.out_dir }}/memory-islands-surface-production"
-          bash scripts/ci/with-headless-wayland.sh --socket wayland-memory-islands-surface-release -- \
-            bash scripts/release/post_v0_4/memory-islands-surface-production-gate.sh --report-dir "$report_dir"
+          bash scripts/ci/with-headless-wayland.sh \
+            --socket wayland-memory-islands-surface-release \
+            -- \
+            bash scripts/release/post_v0_4/memory-islands-surface-production-gate.sh \
+              --report-dir "$report_dir"
 
       - name: RAM contract release gate
         shell: bash
@@ -274,7 +282,12 @@ jobs:
           notes="$out_dir/release-notes.md"
           release_image="${{ steps.meta.outputs.image }}"
           release_image_version="${{ steps.meta.outputs.image_version }}"
-          VERSION="$version" NOTES="$notes" RELEASE_IMAGE="$release_image" RELEASE_IMAGE_VERSION="$release_image_version" PUBLISH_CONTAINER="${{ steps.meta.outputs.publish_container }}" python - <<'PY'
+          VERSION="$version" \
+            NOTES="$notes" \
+            RELEASE_IMAGE="$release_image" \
+            RELEASE_IMAGE_VERSION="$release_image_version" \
+            PUBLISH_CONTAINER="${{ steps.meta.outputs.publish_container }}" \
+            python - <<'PY'
           import os
           import textwrap
           from pathlib import Path
@@ -293,7 +306,10 @@ jobs:
           ```
           """
           else:
-              container_section = "Container publishing was not requested for this manual workflow run.\n"
+              container_section = (
+                  "Container publishing was not requested for this manual "
+                  "workflow run.\n"
+              )
           notes = Path(os.environ["NOTES"])
           notes.write_text(textwrap.dedent(f"""\
           Tetra Language {version}
@@ -355,7 +371,9 @@ jobs:
           zero-cost performance claim is made by these package notes.
           """), encoding="utf-8")
           PY
-          go run ./tools/cmd/validate-actor-capabilities --manifest docs/contracts/actors/actor-capability-manifest.v1.json --release-notes "$notes"
+          go run ./tools/cmd/validate-actor-capabilities \
+            --manifest docs/contracts/actors/actor-capability-manifest.v1.json \
+            --release-notes "$notes"
           if gh release view "$version" >/dev/null 2>&1; then
             existing_target="$(
               gh release view "$version" --json targetCommitish -q .targetCommitish

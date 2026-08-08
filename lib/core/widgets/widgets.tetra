@@ -114,8 +114,17 @@ func widgets_are_core_final_architecture() -> Bool:
 func migration_diagnostic_for_core_final_claim() -> Int:
     return migration_error_core_final_architecture_claim()
 
-func migration_mapping(widget_kind: Int, component_kind: Int, block_layout_mode: Int, recipe_hash: Int) -> WidgetMigration:
-    return WidgetMigration(widget_kind: widget_kind, component_kind: component_kind, block_layout_mode: block_layout_mode, recipe_hash: recipe_hash, compatibility_layer: true, block_equivalent: true, morph_recommended: true, deprecated: false, diagnostic_code: migration_error_ok())
+func migration_mapping(
+    widget_kind: Int, component_kind: Int,
+    block_layout_mode: Int, recipe_hash: Int
+) -> WidgetMigration:
+    return WidgetMigration(
+        widget_kind: widget_kind, component_kind: component_kind,
+        block_layout_mode: block_layout_mode, recipe_hash: recipe_hash,
+        compatibility_layer: true, block_equivalent: true,
+        morph_recommended: true, deprecated: false,
+        diagnostic_code: migration_error_ok()
+    )
 
 func migration_valid(mapping: WidgetMigration) -> Bool:
     return mapping.widget_kind > 0 &&
@@ -130,115 +139,115 @@ func migration_valid(mapping: WidgetMigration) -> Bool:
 
 func widget_kind_panel() -> Int:
     return 1
-
 func widget_kind_button() -> Int:
     return 2
-
 func widget_kind_textbox() -> Int:
     return 3
-
 func widget_kind_status_text() -> Int:
     return 4
-
 func widget_kind_label() -> Int:
     return 5
 
 func migration_panel() -> WidgetMigration:
-    return migration_mapping(widget_kind_panel(), component.kind_panel(), block.layout_mode_column(), morph.recipe_region_panel_hash())
+    return migration_mapping(
+        widget_kind_panel(), component.kind_panel(),
+        block.layout_mode_column(), morph.recipe_region_panel_hash()
+    )
 
 func migration_button() -> WidgetMigration:
-    return migration_mapping(widget_kind_button(), component.kind_button(), block.layout_mode_row(), morph.recipe_control_action_hash())
+    return migration_mapping(
+        widget_kind_button(), component.kind_button(),
+        block.layout_mode_row(), morph.recipe_control_action_hash()
+    )
 
 func migration_textbox() -> WidgetMigration:
-    return migration_mapping(widget_kind_textbox(), component.kind_textbox(), block.layout_mode_row(), morph.recipe_field_text_hash())
+    return migration_mapping(
+        widget_kind_textbox(), component.kind_textbox(),
+        block.layout_mode_row(), morph.recipe_field_text_hash()
+    )
 
 func migration_status_text() -> WidgetMigration:
-    return migration_mapping(widget_kind_status_text(), component.kind_text(), block.layout_mode_fixed(), morph.recipe_status_message_hash())
+    return migration_mapping(
+        widget_kind_status_text(), component.kind_text(),
+        block.layout_mode_fixed(), morph.recipe_status_message_hash()
+    )
 
 func migration_label() -> WidgetMigration:
-    return migration_mapping(widget_kind_label(), component.kind_text(), block.layout_mode_fixed(), morph.recipe_status_message_hash())
+    return migration_mapping(
+        widget_kind_label(), component.kind_text(),
+        block.layout_mode_fixed(), morph.recipe_status_message_hash()
+    )
 
-func migration_expand_button_to_block(id_value: Int, parent_value: Int, rect: surface.Rect, label_len: Int) -> block.Block:
+func migration_expand_button_to_block(
+    id_value: Int, parent_value: Int,
+    rect: surface.Rect, label_len: Int
+) -> block.Block:
     return morph.expand_control_action(id_value, parent_value, rect, label_len, 9101, false)
 
-func migration_expand_textbox_to_block(id_value: Int, parent_value: Int, label_id_value: Int, rect: surface.Rect, text_len: Int, placeholder_len: Int) -> block.Block:
-    return morph.expand_field_text(id_value, parent_value, label_id_value, rect, text_len, placeholder_len)
+func migration_expand_textbox_to_block(
+    id_value: Int, parent_value: Int, label_id_value: Int,
+    rect: surface.Rect, text_len: Int, placeholder_len: Int
+) -> block.Block:
+    return morph.expand_field_text(
+        id_value, parent_value, label_id_value,
+        rect, text_len, placeholder_len
+    )
 
-func migration_expand_panel_to_block(id_value: Int, parent_value: Int, rect: surface.Rect, label_len: Int) -> block.Block:
+func migration_expand_panel_to_block(
+    id_value: Int, parent_value: Int,
+    rect: surface.Rect, label_len: Int
+) -> block.Block:
     return morph.expand_region_panel(id_value, parent_value, rect, label_len)
 
 func role_label() -> Int:
     return component.accessibility_role_label()
-
 func role_status() -> Int:
     return 3
-
 func action_submit() -> Int:
     return 1
-
 func action_reset() -> Int:
     return 2
-
 func action_save() -> Int:
     return 3
-
 func action_cancel() -> Int:
     return 4
-
 func action_changed() -> Int:
     return 5
-
 func default_padding() -> Int:
     return 8
-
 func default_gap() -> Int:
     return 8
-
 func label_height() -> Int:
     return 24
-
 func textbox_height() -> Int:
     return 44
-
 func button_height() -> Int:
     return 44
 
 func add_panel(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_panel(), false, bounds)
-
 func add_column(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_column(), false, bounds)
-
 func add_text(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
-
 func add_label(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
-
 func add_status_text(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
-
 func add_textbox(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_textbox(), true, bounds)
-
 func add_checkbox(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_button(), true, bounds)
-
 func add_row(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_row(), false, bounds)
-
 func add_stack(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_panel(), false, bounds)
-
 func add_scroll(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_panel(), false, bounds)
-
 func add_spacer(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_text(), false, bounds)
-
 func add_button(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect) -> Int:
     return component.tree_add_child(tree, parent_id, component.kind_button(), true, bounds)
-
 func add_accessible_textbox(tree: inout component.ComponentTree, parent_id: Int, bounds: surface.Rect, labelled_by: Int) -> Int:
     let role: Int = accessibility.role_textbox()
     return component.tree_add_child(tree, parent_id, component.kind_textbox(), true, bounds) + role - role + labelled_by - labelled_by
@@ -382,51 +391,39 @@ func row_child_bounds(row: borrow Row, child_index: Int) -> surface.Rect:
 func text_set_rect(text: inout Text, rect: surface.Rect) -> Int:
     text.rect = rect
     return rect.w
-
 func textbox_set_rect(box: inout TextBox, rect: surface.Rect) -> Int:
     box.rect = rect
     return rect.w
-
 func row_set_rect(row: inout Row, rect: surface.Rect) -> Int:
     row.rect = rect
     return rect.w
-
 func column_set_rect(column: inout Column, rect: surface.Rect) -> Int:
     column.rect = rect
     return rect.w
-
 func panel_set_rect(panel: inout Panel, rect: surface.Rect) -> Int:
     panel.rect = rect
     return rect.w
-
 func button_set_rect(button: inout Button, rect: surface.Rect) -> Int:
     button.rect = rect
     return rect.w
-
 func label_set_rect(label: inout Label, rect: surface.Rect) -> Int:
     label.rect = rect
     return rect.w
-
 func status_text_set_rect(status: inout StatusText, rect: surface.Rect) -> Int:
     status.rect = rect
     return rect.w
-
 func checkbox_set_rect(checkbox: inout Checkbox, rect: surface.Rect) -> Int:
     checkbox.rect = rect
     return rect.w
-
 func stack_set_rect(stack: inout Stack, rect: surface.Rect) -> Int:
     stack.rect = rect
     return rect.w
-
 func scroll_set_rect(scroll: inout Scroll, rect: surface.Rect) -> Int:
     scroll.rect = rect
     return rect.w
-
 func spacer_set_rect(spacer: inout Spacer, rect: surface.Rect) -> Int:
     spacer.rect = rect
     return rect.w
-
 func text_set_status(text: inout Text, status_code: Int) -> Int:
     text.status_code = status_code
     return status_code

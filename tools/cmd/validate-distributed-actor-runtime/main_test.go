@@ -29,10 +29,16 @@ func TestValidateDistributedActorRuntimeReportRequiresCurrentGitHeadMatch(t *tes
 		t.Fatalf("write report: %v", err)
 	}
 	const reportHead = "e2c19b8ee276158f8eb2c54cf61e11bd84952893"
-	if err := validateDistributedActorRuntimeReportWithCurrentHead(reportPath, reportHead); err != nil {
+	if err := validateDistributedActorRuntimeReportWithCurrentHead(
+		reportPath,
+		reportHead,
+	); err != nil {
 		t.Fatalf("validateDistributedActorRuntimeReportWithCurrentHead matching head failed: %v", err)
 	}
-	err := validateDistributedActorRuntimeReportWithCurrentHead(reportPath, "0000000000000000000000000000000000000000")
+	err := validateDistributedActorRuntimeReportWithCurrentHead(
+		reportPath,
+		"0000000000000000000000000000000000000000",
+	)
 	if err == nil {
 		t.Fatalf("expected current-git-head mismatch failure")
 	}

@@ -16,6 +16,20 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	return os.WriteFile(dst, raw, mode)
 }
 
+func copyReleaseV040GateScripts(t *testing.T, root string) {
+	t.Helper()
+	dstDir := filepath.Join(root, "scripts", "release", "v0_4_0")
+	for _, name := range []string{"gate.sh", "helpers.sh"} {
+		if err := copyFile(
+			filepath.Join(repoRoot(t), "scripts", "release", "v0_4_0", name),
+			filepath.Join(dstDir, name),
+			0o755,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func assertLegacyFileRemoved(t *testing.T, rel, mustUse string) {
 	t.Helper()
 	if _, err := os.Stat(filepath.Join(repoRoot(t), filepath.FromSlash(rel))); err == nil {
@@ -39,4 +53,15 @@ func repoRoot(t *testing.T) string {
 		t.Fatal("runtime.Caller failed")
 	}
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", ".."))
+}
+
+func physicalLineCount(text string) int {
+	if text == "" {
+		return 0
+	}
+	lines := strings.Count(text, "\n")
+	if !strings.HasSuffix(text, "\n") {
+		lines++
+	}
+	return lines
 }

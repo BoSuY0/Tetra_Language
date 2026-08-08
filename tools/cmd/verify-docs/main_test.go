@@ -325,6 +325,100 @@ func TestVerifyMemoryProductionContractDocsAcceptsRequiredContract(t *testing.T)
 	}
 }
 
+func TestVerifyMemoryProductionContractDocsAcceptsWrappedRequiredContract(t *testing.T) {
+	dir := t.TempDir()
+	paths := memoryProductionContractDocPaths{
+		RuntimeABI:             filepath.Join(dir, "runtime_abi.md"),
+		Ownership:              filepath.Join(dir, "ownership_v1.md"),
+		Unsafe:                 filepath.Join(dir, "unsafe.md"),
+		Capabilities:           filepath.Join(dir, "capabilities.md"),
+		Stdlib:                 filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:            filepath.Join(dir, "standard_library_guide.md"),
+		CoreMemory:             filepath.Join(dir, "memory.tetra"),
+		TargetCapabilityMatrix: filepath.Join(dir, "memory-target-capability-matrix.md"),
+		MemoryCostModel:        filepath.Join(dir, "memory_cost_model.md"),
+		MemoryFuzzOracle:       filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
+		MemoryProductionFinal:  filepath.Join(dir, "memory-production-core-v1-final.md"),
+		MemoryProductionMap:    filepath.Join(dir, "memory-production-core-v1-artifact-map.md"),
+		MemoryProductionClaims: filepath.Join(dir, "memory-production-core-v1-nonclaims.md"),
+	}
+	for _, requirement := range memoryProductionContractRequirements(paths) {
+		body := strings.Join(requirement.Required, "\n")
+		switch requirement.Path {
+		case paths.RuntimeABI:
+			body = strings.Replace(
+				body,
+				"no cross-target memory production claim",
+				"no cross-target memory\nproduction claim",
+				1,
+			)
+		case paths.Ownership:
+			body = strings.Replace(
+				body,
+				"heap, slices, structs, closures",
+				"heap,\nslices, structs, closures",
+				1,
+			)
+		case paths.Stdlib:
+			body = appendTestDocLines(
+				body,
+				"It makes no official",
+				"TechEmpower result claim.",
+				"The gate records no",
+				"official TechEmpower result, no external production claim.",
+			)
+		case paths.TargetCapabilityMatrix:
+			body = memoryProductionPaddedTargetMatrixFixture()
+		case paths.MemoryFuzzOracle:
+			body = appendTestDocLines(
+				body,
+				"These oracle rows make no",
+				`"Memory 100%" claim.`,
+			)
+		case paths.MemoryProductionMap:
+			body = strings.Replace(
+				body,
+				"scripts/ci/test-all.sh --quick --keep-going",
+				"scripts/ci/test-all.sh \\\n  --quick \\\n  --keep-going",
+				1,
+			)
+		}
+		if err := os.WriteFile(requirement.Path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := verifyMemoryProductionContractDocs(paths); err != nil {
+		t.Fatalf("verifyMemoryProductionContractDocs: %v", err)
+	}
+}
+
+func memoryProductionPaddedTargetMatrixFixture() string {
+	return strings.Join([]string{
+		("Target | Build | Lower | Run | Raw diagnostics | Region lowering |" +
+			" Alignment semantics | Claim level"),
+		("| Target      | Build | Lower | Run                        | Raw diagnostics |" +
+			" Region lowering | Alignment semantics | Claim level                 |"),
+		("| ----------- | ----- | ----- | -------------------------- | --------------- |" +
+			" --------------- | ------------------- | --------------------------- |"),
+		("| linux-x64   | yes   | yes   | yes                        | yes             |" +
+			" yes/partial     | yes                 | production/host_runtime     |"),
+		("| linux-x86   | yes   | yes   | no/host-dependent          | partial         |" +
+			" partial         | partial             | build_lower_only            |"),
+		("| linux-x32   | yes   | yes   | no/host-dependent          | partial         |" +
+			" partial         | special             | build_lower_only            |"),
+		("| macos-x64   | yes   | yes   | host-required              | host-required   |" +
+			" host-required   | host-required       | build_lower_only unless run |"),
+		("| windows-x64 | yes   | yes   | host-required              | host-required   |" +
+			" host-required   | host-required       | build_lower_only unless run |"),
+		("| wasm32-wasi | yes   | yes   | runner-smoke if available  | safe-only       |" +
+			" limited         | wasm rules          | artifact/runtime tiered     |"),
+		("| wasm32-web  | yes   | yes   | browser-smoke if available | safe-only       |" +
+			" limited         | wasm rules          | artifact/runtime tiered     |"),
+		"no cross-target memory production claim without target evidence",
+	}, "\n")
+}
+
 func TestVerifyMemoryProductionContractDocsRequiresTargetCapabilityMatrix(t *testing.T) {
 	dir := t.TempDir()
 	paths := memoryProductionContractDocPaths{
@@ -693,6 +787,40 @@ func TestVerifyNetworkingRuntimeBoundaryDocsAcceptsRequiredBoundary(t *testing.T
 	if err := verifyNetworkingRuntimeBoundaryDocs(paths); err != nil {
 		t.Fatalf("verifyNetworkingRuntimeBoundaryDocs: %v", err)
 	}
+}
+
+func TestVerifyNetworkingRuntimeBoundaryDocsAcceptsWrappedRequiredBoundary(t *testing.T) {
+	dir := t.TempDir()
+	paths := networkingRuntimeBoundaryDocPaths{
+		CurrentSurface: filepath.Join(dir, "current_supported_surface.md"),
+		Stdlib:         filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:    filepath.Join(dir, "standard_library_guide.md"),
+		CoreNet:        filepath.Join(dir, "net.tetra"),
+		CoreNetworking: filepath.Join(dir, "networking.tetra"),
+	}
+	for _, requirement := range networkingRuntimeBoundaryRequirements(paths) {
+		var lines []string
+		for _, want := range requirement.Required {
+			lines = append(lines, wrapNetworkingRequirementForTest(want))
+		}
+		body := []byte(strings.Join(lines, "\n"))
+		if err := os.WriteFile(requirement.Path, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := verifyNetworkingRuntimeBoundaryDocs(paths); err != nil {
+		t.Fatalf("verifyNetworkingRuntimeBoundaryDocs: %v", err)
+	}
+}
+
+func wrapNetworkingRequirementForTest(want string) string {
+	words := strings.Fields(want)
+	if len(words) < 4 {
+		return want
+	}
+	split := len(words) / 2
+	return strings.Join(words[:split], " ") + "\n" + strings.Join(words[split:], " ")
 }
 
 func TestVerifyFeatureRegistryAcceptsRequiredStatuses(t *testing.T) {

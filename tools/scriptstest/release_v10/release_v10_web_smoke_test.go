@@ -8,18 +8,12 @@ import (
 )
 
 func TestReleaseV10WebSmokeWorkflowLivesInVersionedReleaseScript(t *testing.T) {
-	root := repoRoot(t)
-	versionedPath := filepath.Join(root, "scripts", "release", "v1_0", "web-smoke.sh")
 	assertLegacyFileRemoved(
 		t,
 		"scripts/release_v1_0_web_smoke.sh",
 		"scripts/release/v1_0/web-smoke.sh directly",
 	)
-	raw, err := os.ReadFile(versionedPath)
-	if err != nil {
-		t.Fatalf("read versioned web smoke script: %v", err)
-	}
-	text := string(raw)
+	text := readReleaseV10WebSmokeBundle(t)
 	for _, want := range []string{
 		"Usage: bash scripts/release/v1_0/web-smoke.sh",
 		`go run ./tools/cmd/validate-web-ui-smoke --report "$report_path"`,
@@ -38,14 +32,42 @@ func TestReleaseV10WebSmokeWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 	)
 }
 
-func TestReleaseV10WebSmokeScriptValidatesReportBeforeExit(t *testing.T) {
-	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
+func TestReleaseV10WebSmokeScriptsStayUnderHardCeiling(t *testing.T) {
+	root := repoRoot(t)
+	entryPath := filepath.Join(root, "scripts", "release", "v1_0", "web-smoke.sh")
+	paths := []string{entryPath}
+	helperPaths, err := filepath.Glob(
+		filepath.Join(root, "scripts", "release", "v1_0", "web-smoke", "*.sh"),
 	)
 	if err != nil {
-		t.Fatalf("read web smoke script: %v", err)
+		t.Fatalf("glob v1.0 web smoke helpers: %v", err)
 	}
-	text := string(raw)
+	if len(helperPaths) == 0 {
+		t.Fatalf("v1.0 web smoke split must keep helpers under scripts/release/v1_0/web-smoke")
+	}
+	paths = append(paths, helperPaths...)
+
+	entryRaw, err := os.ReadFile(entryPath)
+	if err != nil {
+		t.Fatalf("read v1.0 web smoke entry script: %v", err)
+	}
+	want := `source "$(dirname "${BASH_SOURCE[0]}")/web-smoke/helpers.sh"`
+	if !strings.Contains(string(entryRaw), want) {
+		t.Fatalf("v1.0 web smoke entry script missing helper source %q", want)
+	}
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read v1.0 web smoke script %s: %v", path, err)
+		}
+		if lines := physicalLineCount(string(raw)); lines > 400 {
+			t.Fatalf("v1.0 web smoke script %s has %d lines, want <= 400", path, lines)
+		}
+	}
+}
+
+func TestReleaseV10WebSmokeScriptValidatesReportBeforeExit(t *testing.T) {
+	text := readReleaseV10WebSmokeBundle(t)
 	for _, want := range []string{
 		`go run ./tools/cmd/validate-web-ui-smoke --report "$report_path"`,
 		`status="blocked"`,
@@ -58,13 +80,7 @@ func TestReleaseV10WebSmokeScriptValidatesReportBeforeExit(t *testing.T) {
 }
 
 func TestReleaseV10WebSmokeScriptCapturesUISchemaEvidence(t *testing.T) {
-	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
-	)
-	if err != nil {
-		t.Fatalf("read web smoke script: %v", err)
-	}
-	text := string(raw)
+	text := readReleaseV10WebSmokeBundle(t)
 	for _, want := range []string{
 		`mountTetraUI`,
 		`ui_schema`,
@@ -79,13 +95,7 @@ func TestReleaseV10WebSmokeScriptCapturesUISchemaEvidence(t *testing.T) {
 }
 
 func TestReleaseV10WebSmokeScriptCapturesRuntimeSignals(t *testing.T) {
-	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
-	)
-	if err != nil {
-		t.Fatalf("read web smoke script: %v", err)
-	}
-	text := string(raw)
+	text := readReleaseV10WebSmokeBundle(t)
 	for _, want := range []string{
 		`runtime_trace`,
 		`web_runtime_probe.tetra`,
@@ -102,13 +112,7 @@ func TestReleaseV10WebSmokeScriptCapturesRuntimeSignals(t *testing.T) {
 }
 
 func TestReleaseV10WebSmokeScriptWritesUTCGeneratedAt(t *testing.T) {
-	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
-	)
-	if err != nil {
-		t.Fatalf("read web smoke script: %v", err)
-	}
-	text := string(raw)
+	text := readReleaseV10WebSmokeBundle(t)
 	if !strings.Contains(text, `date -u +%Y-%m-%dT%H:%M:%SZ`) {
 		t.Fatalf("web smoke script must write UTC generated_at timestamps")
 	}
@@ -118,13 +122,8 @@ func TestReleaseV10WebSmokeScriptWritesUTCGeneratedAt(t *testing.T) {
 }
 
 func TestReleaseV10WebSmokeScript_bindHTTPServerToLoopback(t *testing.T) {
-	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
-	)
-	if err != nil {
-		t.Fatalf("read web smoke script: %v", err)
-	}
-	text := string(raw)
+	text := readReleaseV10WebSmokeBundle(t)
+	text = strings.ReplaceAll(text, " \\\n          ", " ")
 	want := `python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$tmp_dir"`
 	if !strings.Contains(text, want) {
 		t.Fatalf("web smoke script must bind http.server to loopback, missing %q", want)
@@ -132,13 +131,7 @@ func TestReleaseV10WebSmokeScript_bindHTTPServerToLoopback(t *testing.T) {
 }
 
 func TestReleaseV10WebSmokeScriptUsesEphemeralPortAndTrapCleanup(t *testing.T) {
-	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
-	)
-	if err != nil {
-		t.Fatalf("read web smoke script: %v", err)
-	}
-	text := string(raw)
+	text := readReleaseV10WebSmokeBundle(t)
 	for _, want := range []string{
 		`cleanup_web_smoke()`,
 		`trap cleanup_web_smoke EXIT`,

@@ -101,16 +101,7 @@ int main(void) {
 }
 `
 	case "HTTP plaintext/json":
-		return `int main(void) {
-  char buf[256];
-  int64_t total = 0;
-  for (int i = 0; i < 20000; i++) {
-    int n = snprintf(buf, sizeof(buf), "HTTP/1.1 200 OK\r\nServer: Tetra\r\nContent-Length: 13\r\n\r\nHello, World!");
-    total += n + (buf[0] == 'H' ? 1 : 0);
-  }
-  return done(total);
-}
-`
+		return cHTTPPlaintextJSONBody()
 	case "PostgreSQL single/multiple/update":
 		return `int main(void) {
   unsigned char frame[64];
@@ -152,4 +143,22 @@ int main(void) {
 }
 `
 	}
+}
+
+func cHTTPPlaintextJSONBody() string {
+	return `int main(void) {
+  char buf[256];
+  int64_t total = 0;
+  for (int i = 0; i < 20000; i++) {
+    int n = snprintf(buf, sizeof(buf),
+      "HTTP/1.1 200 OK\r\n"
+      "Server: Tetra\r\n"
+      "Content-Length: 13\r\n"
+      "\r\n"
+      "Hello, World!");
+    total += n + (buf[0] == 'H' ? 1 : 0);
+  }
+  return done(total);
+}
+`
 }

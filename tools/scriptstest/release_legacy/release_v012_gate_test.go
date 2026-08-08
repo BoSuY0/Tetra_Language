@@ -34,6 +34,40 @@ func TestReleaseV012GateArchivesReleaseStateWithExpectedVersion(t *testing.T) {
 	}
 }
 
+func TestReleaseV012GateScriptsStayUnderHardCeiling(t *testing.T) {
+	root := repoRoot(t)
+	paths := []string{filepath.Join(root, "scripts", "release", "v0_1_2", "gate.sh")}
+	matches, err := filepath.Glob(filepath.Join(root, "scripts", "release", "v0_1_2", "*.sh"))
+	if err != nil {
+		t.Fatalf("glob v0.1.2 release gate helper scripts: %v", err)
+	}
+	for _, path := range matches {
+		if filepath.Base(path) != "gate.sh" {
+			paths = append(paths, path)
+		}
+	}
+
+	var oversized []string
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read v0.1.2 release gate script %s: %v", path, err)
+		}
+		if physicalLineCount(string(raw)) <= 400 {
+			continue
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			t.Fatalf("relativize v0.1.2 release gate script %s: %v", path, err)
+		}
+		oversized = append(oversized, filepath.ToSlash(rel))
+	}
+	if len(oversized) > 0 {
+		t.Fatalf("v0.1.2 release gate scripts must stay under 400 lines: %s",
+			strings.Join(oversized, ", "))
+	}
+}
+
 func TestReleaseV012GateRejectsMissingReportDirArgument(t *testing.T) {
 	root := releaseOldGateMinimalRoot(t, "scripts/release/v0_1_2/gate.sh")
 

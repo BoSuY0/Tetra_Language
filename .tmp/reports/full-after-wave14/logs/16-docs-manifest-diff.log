@@ -1,0 +1,141 @@
+--- docs/generated/manifest.json	2026-04-25 14:00:29.344943870 +0300
++++ /tmp/tmp.eczgijEWsV/manifest.json	2026-04-26 22:34:45.876123941 +0300
+@@ -275,6 +275,17 @@
+       "unsafe_policy": "never"
+     },
+     {
++      "name": "core.recv_msg",
++      "aliases": [
++        "recv_msg"
++      ],
++      "return_type": "actor.msg",
++      "effects": [
++        "actors"
++      ],
++      "unsafe_policy": "never"
++    },
++    {
+       "name": "core.self",
+       "return_type": "actor",
+       "effects": [
+@@ -295,6 +306,22 @@
+       "unsafe_policy": "never"
+     },
+     {
++      "name": "core.send_msg",
++      "aliases": [
++        "send_msg"
++      ],
++      "param_types": [
++        "actor",
++        "i32",
++        "i32"
++      ],
++      "return_type": "i32",
++      "effects": [
++        "actors"
++      ],
++      "unsafe_policy": "never"
++    },
++    {
+       "name": "core.sender",
+       "return_type": "actor",
+       "effects": [
+@@ -370,9 +397,51 @@
+       "unsafe_policy": "always"
+     },
+     {
++      "name": "core.task_group_cancel",
++      "aliases": [
++        "task_group_cancel"
++      ],
++      "param_types": [
++        "task.group"
++      ],
++      "return_type": "task.group",
++      "effects": [
++        "runtime"
++      ],
++      "unsafe_policy": "never"
++    },
++    {
++      "name": "core.task_group_close",
++      "aliases": [
++        "task_group_close"
++      ],
++      "param_types": [
++        "task.group"
++      ],
++      "return_type": "i32",
++      "effects": [
++        "runtime"
++      ],
++      "unsafe_policy": "never"
++    },
++    {
++      "name": "core.task_group_open",
++      "aliases": [
++        "task_group_open"
++      ],
++      "return_type": "task.group",
++      "effects": [
++        "runtime"
++      ],
++      "unsafe_policy": "never"
++    },
++    {
+       "name": "core.task_join_i32",
++      "aliases": [
++        "task_join_i32"
++      ],
+       "param_types": [
+-        "i32"
++        "task.i32"
+       ],
+       "return_type": "i32",
+       "effects": [
+@@ -381,11 +450,43 @@
+       "unsafe_policy": "never"
+     },
+     {
++      "name": "core.task_join_result_i32",
++      "aliases": [
++        "task_join_result_i32"
++      ],
++      "param_types": [
++        "task.i32"
++      ],
++      "return_type": "task.result_i32",
++      "effects": [
++        "runtime"
++      ],
++      "unsafe_policy": "never"
++    },
++    {
++      "name": "core.task_spawn_group_i32",
++      "aliases": [
++        "task_spawn_group_i32"
++      ],
++      "param_types": [
++        "task.group",
++        "str"
++      ],
++      "return_type": "task.i32",
++      "effects": [
++        "runtime"
++      ],
++      "unsafe_policy": "never"
++    },
++    {
+       "name": "core.task_spawn_i32",
++      "aliases": [
++        "task_spawn_i32"
++      ],
+       "param_types": [
+         "str"
+       ],
+-      "return_type": "i32",
++      "return_type": "task.i32",
+       "effects": [
+         "runtime"
+       ],

@@ -1,7 +1,7 @@
 # Memory Domains vNext
 
 Status: vNext report/runtime substrate contract for
-`docs/plans/2026-06-13-tetra-memory-model-vnext.md`.
+`docs/plans/2026-06/actors-memory/root/2026-06-13-tetra-memory-model-vnext.md`.
 
 This document extends the current Tetra Memory Model. It does not replace
 ownership, islands, allocation planning, runtime allocation contracts, or RAM
@@ -22,7 +22,7 @@ evidence.
 
 | Kind | Meaning |
 | --- | --- |
-| `process` | Default process-wide domain for ordinary heap, stack, static, or eliminated allocation rows. |
+| `process` | Default domain for ordinary heap, stack, static,<br>or eliminated allocation rows. |
 | `task` | Task-owned lifetime region or task runtime accounting scope. |
 | `actor` | Actor-owned memory scope for owned regions, message slabs, and mailbox pools. |
 | `island` | Explicit island scope with island lifetime evidence. |

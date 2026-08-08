@@ -25,7 +25,15 @@ dumps/
 bin/
 dist/
 out/
-reports/
+reports/*
+!reports/smoke/
+reports/smoke/*
+!reports/smoke/runtime/
+!reports/smoke/runtime/*.json
+!reports/stabilization/
+reports/stabilization/*
+!reports/stabilization/tetra-ram-p0-baseline-*/
+!reports/stabilization/tetra-ram-p0-baseline-*/**
 /app
 /app.exe
 /app.wasm

@@ -23,6 +23,8 @@ fi
 mkdir -p "$GOCACHE"
 export GOCACHE
 
+source "$(dirname "${BASH_SOURCE[0]}")/web-smoke/helpers.sh"
+
 usage() {
   cat << 'USAGE'
 Usage: bash scripts/release/v1_0/web-smoke.sh [--report PATH]
@@ -122,96 +124,6 @@ ui_module_artifact_path=""
 dom_path="${report_path%.json}.dom.html"
 chromium_err_path="${report_path%.json}.chromium.err"
 
-json_string() {
-  local value="${1:-}"
-  value="${value//\\/\\\\}"
-  value="${value//\"/\\\"}"
-  value="${value//$'\n'/\\n}"
-  value="${value//$'\r'/\\r}"
-  value="${value//$'\t'/\\t}"
-  printf '"%s"' "$value"
-}
-
-json_bool() {
-  if [[ "${1:-}" == "true" ]]; then
-    printf 'true'
-  else
-    printf 'false'
-  fi
-}
-
-is_supported_ui_schema() {
-  case "${1:-}" in
-    tetra.ui.v1|tetra.ui.v0.4.0)
-      return 0
-      ;;
-    *)
-      return 1
-      ;;
-  esac
-}
-
-write_web_smoke_report() {
-  local generated_at
-  if command -v date > /dev/null 2>&1; then
-    generated_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" || generated_at="1970-01-01T00:00:00Z"
-  else
-    generated_at="1970-01-01T00:00:00Z"
-  fi
-  {
-    printf '{\n'
-    printf '  "schema": '
-    json_string 'tetra.web-ui-smoke.v1alpha1'
-    printf ',\n'
-    printf '  "generated_at": '
-    json_string "$generated_at"
-    printf ',\n'
-    printf '  "target": '
-    json_string 'wasm32-web'
-    printf ',\n'
-    printf '  "ui_scope_active": '
-    json_bool "$scope_active"
-    printf ',\n'
-    printf '  "source": '
-    json_string "$source_path"
-    printf ',\n'
-    printf '  "used_fallback_source": '
-    json_bool "$used_fallback"
-    printf ',\n'
-    printf '  "automation": '
-    json_string "$automation"
-    printf ',\n'
-    printf '  "status": '
-    json_string "$status"
-    printf ',\n'
-    printf '  "result": '
-    json_string "$result"
-    printf ',\n'
-    printf '  "runtime_trace": '
-    json_string "$runtime_trace"
-    printf ',\n'
-    printf '  "blocker": '
-    json_string "$blocker"
-    printf ',\n'
-    printf '  "dom_snapshot": '
-    json_string "$dom_path"
-    printf ',\n'
-    printf '  "chromium_stderr": '
-    json_string "$chromium_err_path"
-    printf ',\n'
-    printf '  "ui_schema": '
-    json_string "$ui_schema"
-    printf ',\n'
-    printf '  "ui_bundle_path": '
-    json_string "$ui_bundle_path"
-    printf ',\n'
-    printf '  "ui_module_path": '
-    json_string "$ui_module_path"
-    printf '\n'
-    printf '}\n'
-  } > "$report_path"
-}
-
 if ! command -v node > /dev/null 2>&1; then
   source_path="${source_override:-examples/flow/flow_hello.tetra}"
   blocker="runtime prerequisite unavailable: node"
@@ -221,98 +133,14 @@ if ! command -v node > /dev/null 2>&1; then
   exit 1
 fi
 
-probe_browser_runner() {
-  local runner="$1"
-  local probe_out="$tmp_dir/browser-probe.dom"
-  local probe_err="$tmp_dir/browser-probe.err"
-  "$runner" "${browser_flags[@]}" --dump-dom about:blank > "$probe_out" 2> "$probe_err"
-}
-
-discover_browser() {
-  if [[ -n "$browser_override" ]]; then
-    browser_runner="$browser_override"
-    automation="${browser_runner} ${browser_flags[*]} --dump-dom"
-    if command -v "$browser_runner" > /dev/null 2>&1 && probe_browser_runner "$browser_runner"; then
-      return 0
-    fi
-    blocker="browser runner unavailable: ${browser_runner} failed headless probe"
-    return 1
-  fi
-
-  local candidate
-  local probe_failure=""
-  for candidate in "${browser_candidates[@]}"; do
-    if command -v "$candidate" > /dev/null 2>&1; then
-      browser_runner="$candidate"
-      automation="${browser_runner} ${browser_flags[*]} --dump-dom"
-      if probe_browser_runner "$browser_runner"; then
-        return 0
-      fi
-      probe_failure="${browser_runner} failed headless probe"
-    fi
-  done
-
-  if [[ -n "$probe_failure" ]]; then
-    blocker="browser runner unavailable: ${probe_failure}"
-    return 1
-  fi
-  blocker="browser runner unavailable; searched: ${browser_candidates[*]}"
-  return 1
-}
-
 tmp_dir="$(mktemp -d)"
 server_pid=""
 
-stop_web_smoke_server() {
-  if [[ -n "${server_pid:-}" ]]; then
-    kill "$server_pid" > /dev/null 2>&1 || true
-    wait "$server_pid" > /dev/null 2>&1 || true
-    server_pid=""
-  fi
-}
-
-cleanup_web_smoke() {
-  stop_web_smoke_server
-  rm -rf "$tmp_dir"
-}
 trap cleanup_web_smoke EXIT
-
-smoke_source_for_case() {
-  local list_path="$1"
-  local case_name="$2"
-  node - "$list_path" "$case_name" << 'JS'
-const fs = require('fs');
-const listPath = process.argv[2];
-const caseName = process.argv[3];
-const report = JSON.parse(fs.readFileSync(listPath, 'utf8'));
-const found = (report.cases || []).find((item) => item.name === caseName);
-if (!found || !found.src_path) {
-  process.exit(1);
-}
-process.stdout.write(found.src_path);
-JS
-}
 
 smoke_list="$tmp_dir/wasm32-web-smoke-list.json"
 ./tetra smoke --list --target wasm32-web --format=json > "$smoke_list"
 go run ./tools/cmd/validate-smoke-list --report "$smoke_list"
-
-wait_for_server_port() {
-  local log_path="$1"
-  local observed
-  for _ in {1..50}; do
-    observed="$(sed -n 's/.* port \([0-9][0-9]*\) .*/\1/p' "$log_path" | head -n 1)"
-    if [[ -n "$observed" ]]; then
-      port="$observed"
-      return 0
-    fi
-    if ! kill -0 "$server_pid" > /dev/null 2>&1; then
-      return 1
-    fi
-    sleep 0.1
-  done
-  return 1
-}
 
 if [[ -n "$source_override" ]]; then
   source_path="$source_override"
@@ -412,231 +240,9 @@ JS
     if [[ "$status" == "fail" ]]; then
       :
     elif [[ "$scope_active" == "true" ]]; then
-      cat > "$tmp_dir/index.html" << 'HTML'
-<!doctype html>
-<html>
-  <body>
-    <pre id="result">pending</pre>
-    <pre id="runtime-trace"></pre>
-    <script type="module">
-      import { runTetra, instantiateTetra } from './web_smoke.mjs';
-      import { runTetra as runMainProbe } from './web_main_probe.mjs';
-      import {
-        runTetra as runRuntimeProbe,
-        instantiateTetra as instantiateRuntimeProbe,
-      } from './web_runtime_probe.mjs';
-      import { mountTetraUI } from './web_smoke.ui.web.mjs';
-      const el = document.getElementById('result');
-      const traceEl = document.getElementById('runtime-trace');
-      const trace = [];
-      const logs = [];
-      const originalLog = console.log.bind(console);
-      console.log = (...args) => {
-        logs.push(args.map(String).join(' '));
-        originalLog(...args);
-      };
-      function mark(name, ok, detail = '') {
-        trace.push(`${name}:${ok ? 'ok' : `fail:${detail}`}`);
-        traceEl.textContent = trace.join(';');
-        if (!ok) {
-          throw new Error(`runtime-${name}:${detail}`);
-        }
-      }
-      try {
-        const bundle = await mountTetraUI(document.body);
-        if (!bundle || !['tetra.ui.v1', 'tetra.ui.v0.4.0'].includes(bundle.schema)) {
-          throw new Error(`ui-schema:${String(bundle && bundle.schema)}`);
-        }
-        const host = document.querySelector('[data-tetra-ui="v1"]');
-        mark(
-          'window-mount',
-          typeof window === 'object' && typeof document === 'object',
-          'missing browser globals',
-        );
-        mark('root-mount', !!host && document.body.contains(host), 'missing mounted root');
-        const rect = host.getBoundingClientRect();
-        const layoutOK =
-          rect.width >= 0 &&
-          rect.height >= 0 &&
-          host.style.minWidth === '320px';
-        mark('layout', layoutOK, `rect=${rect.width}x${rect.height}`);
-        mark('panel', host.getAttribute('data-tetra-widget') === 'panel', 'missing panel widget');
-        const binding = host.querySelector('[data-tetra-binding]');
-        const hasBoundText =
-          !!binding && host.textContent.includes('Tetra UI Shell');
-        mark('text', hasBoundText, 'missing text/binding node');
-        const button = host.querySelector('button');
-        mark('button', !!button && button.textContent.includes('event'), 'missing button widget');
-        const input = host.querySelector('input[data-tetra-widget="input"]');
-        mark('input', !!input, 'missing input widget');
-        const select = host.querySelector('select[data-tetra-widget="list"]');
-        mark('list', !!select, 'missing list/select widget');
-        input.focus();
-        mark('focus', document.activeElement === input, 'input did not focus');
-        input.value = '5';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        mark('input-event', binding.textContent.includes('5'), binding.textContent);
-        input.value = '6';
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-        mark('change', binding.textContent.includes('6'), binding.textContent);
-        select.value = 'item-2';
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-        const selectedItem = host.getAttribute('data-tetra-selected');
-        mark('select', selectedItem === 'item-2', selectedItem || 'missing');
-        const beforeClick = binding.textContent;
-        button.click();
-        const clickChanged = binding.textContent !== beforeClick;
-        mark('click', clickChanged, `${beforeClick} -> ${binding.textContent}`);
-        await Promise.resolve();
-        const asyncState = host.getAttribute('data-tetra-async');
-        mark('async-command', asyncState === 'complete', asyncState || 'missing');
-        await new Promise((resolve) => setTimeout(resolve, 25));
-        const timerState = host.getAttribute('data-tetra-timer');
-        mark('timer', timerState === 'tick', timerState || 'missing');
-        const redrawCount = host.getAttribute('data-tetra-redraw-count') || '0';
-        mark('redraw-update', Number.parseInt(redrawCount, 10) >= 3, redrawCount);
-        const invalidUIURL = URL.createObjectURL(
-          new Blob(['{"schema":"tetra.ui.invalid"}'], {
-            type: 'application/json',
-          }),
-        );
-        try {
-          await mountTetraUI(document.body, invalidUIURL);
-          mark('error-recovery', false, 'missing UI metadata unexpectedly mounted');
-        } catch (err) {
-          const recoveryError = String(err && err.message ? err.message : err);
-          mark('error-recovery', document.body.contains(host), recoveryError);
-        } finally {
-          URL.revokeObjectURL(invalidUIURL);
-        }
-        trace.push('ui-event-dispatch:web-command-dispatch');
-        const code = await runMainProbe();
-        mark('main-exit', code === 0, `exit=${code}`);
-        const stdoutStart = logs.length;
-        const probeCode = await runRuntimeProbe();
-        const sawStdout = logs
-          .slice(stdoutStart)
-          .some((line) => line.includes('web runtime smoke stdout'));
-        mark('stdout', sawStdout, 'missing console output');
-        mark('nonzero-exit', probeCode === 7, `exit=${probeCode}`);
-        try {
-          await runTetra(new URL('./missing-web-smoke.wasm', import.meta.url));
-          mark('failure-propagation', false, 'missing module resolved');
-        } catch (err) {
-          const message = String(err && err.message ? err.message : err);
-          const failurePropagated =
-            message.includes('fetch failed') || message.includes('404');
-          mark('failure-propagation', failurePropagated, message);
-        }
-        const firstProbe = await instantiateRuntimeProbe();
-        const secondProbe = await instantiateRuntimeProbe();
-        mark(
-          'repeated-instantiation',
-          firstProbe &&
-            secondProbe &&
-            firstProbe.instance &&
-            secondProbe.instance &&
-            firstProbe.instance !== secondProbe.instance,
-          'instances were not distinct',
-        );
-        const firstMain = await instantiateTetra();
-        const mainExports =
-          firstMain && firstMain.instance && firstMain.instance.exports;
-        mark(
-          'main-instantiation',
-          mainExports && typeof mainExports.tetra_main === 'function',
-          'missing tetra_main',
-        );
-        const views = Array.isArray(bundle.views) ? bundle.views.length : 0;
-        el.textContent = `ok:${code}:ui=${views}:runtime=ok`;
-      } catch (err) {
-        el.textContent = `error:${String(err)}`;
-      } finally {
-        traceEl.textContent = trace.join(';');
-        console.log = originalLog;
-      }
-    </script>
-  </body>
-</html>
-HTML
+      write_web_smoke_ui_index_html
     else
-      cat > "$tmp_dir/index.html" << 'HTML'
-<!doctype html>
-<html>
-  <body>
-    <pre id="result">pending</pre>
-    <pre id="runtime-trace"></pre>
-    <script type="module">
-      import { runTetra, instantiateTetra } from './web_smoke.mjs';
-      import { runTetra as runMainProbe } from './web_main_probe.mjs';
-      import {
-        runTetra as runRuntimeProbe,
-        instantiateTetra as instantiateRuntimeProbe,
-      } from './web_runtime_probe.mjs';
-      const el = document.getElementById('result');
-      const traceEl = document.getElementById('runtime-trace');
-      const trace = [];
-      const logs = [];
-      const originalLog = console.log.bind(console);
-      console.log = (...args) => {
-        logs.push(args.map(String).join(' '));
-        originalLog(...args);
-      };
-      function mark(name, ok, detail = '') {
-        trace.push(`${name}:${ok ? 'ok' : `fail:${detail}`}`);
-        if (!ok) {
-          throw new Error(`runtime-${name}:${detail}`);
-        }
-      }
-      try {
-        const code = await runMainProbe();
-        mark('main-exit', code === 0, `exit=${code}`);
-        const stdoutStart = logs.length;
-        const probeCode = await runRuntimeProbe();
-        const sawStdout = logs
-          .slice(stdoutStart)
-          .some((line) => line.includes('web runtime smoke stdout'));
-        mark('stdout', sawStdout, 'missing console output');
-        mark('nonzero-exit', probeCode === 7, `exit=${probeCode}`);
-        try {
-          await runTetra(new URL('./missing-web-smoke.wasm', import.meta.url));
-          mark('failure-propagation', false, 'missing module resolved');
-        } catch (err) {
-          const message = String(err && err.message ? err.message : err);
-          const failurePropagated =
-            message.includes('fetch failed') || message.includes('404');
-          mark('failure-propagation', failurePropagated, message);
-        }
-        const firstProbe = await instantiateRuntimeProbe();
-        const secondProbe = await instantiateRuntimeProbe();
-        mark(
-          'repeated-instantiation',
-          firstProbe &&
-            secondProbe &&
-            firstProbe.instance &&
-            secondProbe.instance &&
-            firstProbe.instance !== secondProbe.instance,
-          'instances were not distinct',
-        );
-        const firstMain = await instantiateTetra();
-        const mainExports =
-          firstMain && firstMain.instance && firstMain.instance.exports;
-        mark(
-          'main-instantiation',
-          mainExports && typeof mainExports.tetra_main === 'function',
-          'missing tetra_main',
-        );
-        el.textContent = `ok:${code}:runtime=ok`;
-      } catch (err) {
-        el.textContent = `error:${String(err)}`;
-      } finally {
-        traceEl.textContent = trace.join(';');
-        console.log = originalLog;
-      }
-    </script>
-  </body>
-</html>
-HTML
+      write_web_smoke_runtime_index_html
     fi
 
     if [[ "$status" != "fail" ]]; then
@@ -645,7 +251,10 @@ HTML
         blocker="runtime prerequisite unavailable: python3 -m http.server"
         status="blocked"
       else
-        python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$tmp_dir" >"$tmp_dir/server.log" 2>&1 &
+        python3 -u -m http.server "$port" \
+          --bind 127.0.0.1 \
+          --directory "$tmp_dir" \
+          >"$tmp_dir/server.log" 2>&1 &
         server_pid=$!
         if ! wait_for_server_port "$tmp_dir/server.log"; then
           blocker="unable to allocate local HTTP port"

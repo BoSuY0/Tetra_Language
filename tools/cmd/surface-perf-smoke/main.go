@@ -22,7 +22,11 @@ func runSurfacePerfSmoke(args []string, stdout io.Writer, stderr io.Writer) int 
 	fs := flag.NewFlagSet("surface-perf-smoke", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	outPath := fs.String("out", "", "Surface performance/memory report output path")
-	claimFaster := fs.Bool("claim-faster-than-electron", false, "intentionally request an unsupported faster-than-Electron claim")
+	claimFaster := fs.Bool(
+		"claim-faster-than-electron",
+		false,
+		"intentionally request an unsupported faster-than-Electron claim",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -86,36 +90,10 @@ func buildReport() surfaceperf.Report {
 			ColdWarmState:   "cold-and-warm",
 			MeasurementTool: "surface-perf-smoke deterministic harness",
 		},
-		Targets: []surfaceperf.TargetEvidence{
-			{Target: "linux-x64", Tier: "production", ProductionClaim: true, SmokeRan: true, Pass: true, Evidence: "linux-x64 real-window Surface perf smoke with deterministic budget samples"},
-			{Target: "wasm32-web", Tier: "production", ProductionClaim: true, SmokeRan: true, Pass: true, Evidence: "wasm32-web browser-canvas Surface perf smoke with deterministic budget samples"},
-			{Target: "windows-x64", Tier: "nonclaim", ProductionClaim: false, SmokeRan: false, Pass: true, Evidence: "blocked until Windows target-host perf evidence exists"},
-			{Target: "macos-x64", Tier: "nonclaim", ProductionClaim: false, SmokeRan: false, Pass: true, Evidence: "blocked until macOS target-host perf evidence exists"},
-		},
-		Baselines: []surfaceperf.Baseline{
-			{Name: "surface-v1-linux-cold", Target: "linux-x64", Commit: gitHead, SameAppShape: true, SameOSTarget: true, SameColdWarmState: true, EnvironmentCaptured: true, Artifact: "baselines/surface-v1-linux-cold.json"},
-			{Name: "surface-v1-web-warm", Target: "wasm32-web", Commit: gitHead, SameAppShape: true, SameOSTarget: true, SameColdWarmState: true, EnvironmentCaptured: true, Artifact: "baselines/surface-v1-web-warm.json"},
-		},
-		Budgets: []surfaceperf.BudgetMeasurement{
-			{Name: "startup_time", Unit: "ms", Budget: 250, Observed: 120, Pass: true},
-			{Name: "first_frame_time", Unit: "ms", Budget: 120, Observed: 64, Pass: true},
-			{Name: "steady_frame_time_p95", Unit: "ms", Budget: 16.7, Observed: 11.2, Pass: true},
-			{Name: "peak_rss", Unit: "mb", Budget: 160, Observed: 78, Pass: true},
-			{Name: "frame_allocations", Unit: "allocs/frame", Budget: 12, Observed: 4, Pass: true},
-			{Name: "layout_cache_bytes", Unit: "bytes", Budget: 1048576, Observed: 262144, Pass: true},
-			{Name: "glyph_cache_bytes", Unit: "bytes", Budget: 1048576, Observed: 196608, Pass: true},
-			{Name: "asset_cache_bytes", Unit: "bytes", Budget: 4194304, Observed: 1048576, Pass: true},
-			{Name: "binary_size", Unit: "bytes", Budget: 52428800, Observed: 9437184, Pass: true},
-			{Name: "cpu_idle_power_proxy", Unit: "percent", Budget: 85, Observed: 92, Comparator: "greater_or_equal", Pass: true},
-			{Name: "input_latency_p95", Unit: "ms", Budget: 50, Observed: 18, Pass: true},
-			{Name: "animation_frame_jitter_p95", Unit: "ms", Budget: 4, Observed: 1.4, Pass: true},
-		},
-		Caches: surfaceperf.CacheEvidence{
-			Bounded:          true,
-			LayoutCacheBytes: surfaceperf.CacheBudget{Name: "layout", Limit: 1048576, Observed: 262144, Bounded: true, EvictionPolicy: "bounded-lru"},
-			GlyphCacheBytes:  surfaceperf.CacheBudget{Name: "glyph", Limit: 1048576, Observed: 196608, Bounded: true, EvictionPolicy: "bounded-lru"},
-			AssetCacheBytes:  surfaceperf.CacheBudget{Name: "asset", Limit: 4194304, Observed: 1048576, Bounded: true, EvictionPolicy: "bounded-lru"},
-		},
+		Targets:   surfacePerfTargets(),
+		Baselines: surfacePerfBaselines(gitHead),
+		Budgets:   surfacePerfBudgets(),
+		Caches:    surfacePerfCaches(),
 		ElectronComparison: surfaceperf.ElectronComparison{
 			Enabled:                 true,
 			SameAppShape:            true,
@@ -131,13 +109,13 @@ func buildReport() surfaceperf.Report {
 			Decision:                "no faster-than-Electron claim; fair comparison harness shape recorded",
 		},
 		NegativeGuards: surfaceperf.NegativeGuards{
-			MissingBaselineRejected:               true,
-			MissingEnvironmentRejected:            true,
-			ImpossibleNumbersRejected:             true,
-			UnboundedCacheRejected:                true,
-			UnsupportedElectronSpeedClaimRejected: true,
-			FastestUIFrameworkClaimRejected:       true,
-			ZeroMemoryOverheadClaimRejected:       true,
+			MissingBaselineRejected:          true,
+			MissingEnvironmentRejected:       true,
+			ImpossibleNumbersRejected:        true,
+			UnboundedCacheRejected:           true,
+			UnsupportedElectronSpeedRejected: true,
+			FastestUIFrameworkClaimRejected:  true,
+			ZeroMemoryOverheadClaimRejected:  true,
 		},
 		NonClaims: []string{
 			"No fastest UI framework claim.",
@@ -145,14 +123,120 @@ func buildReport() surfaceperf.Report {
 			"No zero memory overhead claim.",
 			"No cross-platform desktop performance parity claim.",
 		},
-		Cases: []surfaceperf.CaseReport{
-			{Name: "surface startup and first-frame budgets pass", Kind: "positive", Ran: true, Pass: true},
-			{Name: "surface steady frame and jitter budgets pass", Kind: "positive", Ran: true, Pass: true},
-			{Name: "missing baseline environment rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "impossible performance numbers rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "unbounded cache rejected", Kind: "negative", Ran: true, Pass: true},
-			{Name: "unsupported Electron speed claim rejected", Kind: "negative", Ran: true, Pass: true},
+		Cases: surfacePerfCases(),
+	}
+}
+
+func surfacePerfTargets() []surfaceperf.TargetEvidence {
+	return []surfaceperf.TargetEvidence{
+		{
+			Target:          "linux-x64",
+			Tier:            "production",
+			ProductionClaim: true,
+			SmokeRan:        true,
+			Pass:            true,
+			Evidence:        "linux-x64 real-window Surface perf smoke with deterministic budget samples",
 		},
+		{
+			Target:          "wasm32-web",
+			Tier:            "production",
+			ProductionClaim: true,
+			SmokeRan:        true,
+			Pass:            true,
+			Evidence: "wasm32-web browser-canvas Surface perf smoke " +
+				"with deterministic budget samples",
+		},
+		{
+			Target:   "windows-x64",
+			Tier:     "nonclaim",
+			Pass:     true,
+			Evidence: "blocked until Windows target-host perf evidence exists",
+		},
+		{
+			Target:   "macos-x64",
+			Tier:     "nonclaim",
+			Pass:     true,
+			Evidence: "blocked until macOS target-host perf evidence exists",
+		},
+	}
+}
+
+func surfacePerfBaselines(gitHead string) []surfaceperf.Baseline {
+	return []surfaceperf.Baseline{
+		{
+			Name:                "surface-v1-linux-cold",
+			Target:              "linux-x64",
+			Commit:              gitHead,
+			SameAppShape:        true,
+			SameOSTarget:        true,
+			SameColdWarmState:   true,
+			EnvironmentCaptured: true,
+			Artifact:            "baselines/surface-v1-linux-cold.json",
+		},
+		{
+			Name:                "surface-v1-web-warm",
+			Target:              "wasm32-web",
+			Commit:              gitHead,
+			SameAppShape:        true,
+			SameOSTarget:        true,
+			SameColdWarmState:   true,
+			EnvironmentCaptured: true,
+			Artifact:            "baselines/surface-v1-web-warm.json",
+		},
+	}
+}
+
+func surfacePerfBudgets() []surfaceperf.BudgetMeasurement {
+	return []surfaceperf.BudgetMeasurement{
+		{Name: "startup_time", Unit: "ms", Budget: 250, Observed: 120, Pass: true},
+		{Name: "first_frame_time", Unit: "ms", Budget: 120, Observed: 64, Pass: true},
+		{Name: "steady_frame_time_p95", Unit: "ms", Budget: 16.7, Observed: 11.2, Pass: true},
+		{Name: "peak_rss", Unit: "mb", Budget: 160, Observed: 78, Pass: true},
+		{Name: "frame_allocations", Unit: "allocs/frame", Budget: 12, Observed: 4, Pass: true},
+		{Name: "layout_cache_bytes", Unit: "bytes", Budget: 1048576, Observed: 262144, Pass: true},
+		{Name: "glyph_cache_bytes", Unit: "bytes", Budget: 1048576, Observed: 196608, Pass: true},
+		{Name: "asset_cache_bytes", Unit: "bytes", Budget: 4194304, Observed: 1048576, Pass: true},
+		{Name: "binary_size", Unit: "bytes", Budget: 52428800, Observed: 9437184, Pass: true},
+		{
+			Name:       "cpu_idle_power_proxy",
+			Unit:       "percent",
+			Budget:     85,
+			Observed:   92,
+			Comparator: "greater_or_equal",
+			Pass:       true,
+		},
+		{Name: "input_latency_p95", Unit: "ms", Budget: 50, Observed: 18, Pass: true},
+		{Name: "animation_frame_jitter_p95", Unit: "ms", Budget: 4, Observed: 1.4, Pass: true},
+	}
+}
+
+func surfacePerfCaches() surfaceperf.CacheEvidence {
+	return surfaceperf.CacheEvidence{
+		Bounded:          true,
+		LayoutCacheBytes: surfacePerfCacheBudget("layout", 1048576, 262144),
+		GlyphCacheBytes:  surfacePerfCacheBudget("glyph", 1048576, 196608),
+		AssetCacheBytes:  surfacePerfCacheBudget("asset", 4194304, 1048576),
+	}
+}
+
+func surfacePerfCacheBudget(name string, limit float64, observed float64) surfaceperf.CacheBudget {
+	return surfaceperf.CacheBudget{
+		Name:           name,
+		Limit:          limit,
+		Observed:       observed,
+		Bounded:        true,
+		EvictionPolicy: "bounded-lru",
+	}
+}
+
+func surfacePerfCases() []surfaceperf.CaseReport {
+	return []surfaceperf.CaseReport{
+		{Name: "surface startup and first-frame budgets pass", Kind: "positive", Ran: true, Pass: true},
+		{Name: "surface steady frame and jitter budgets pass", Kind: "positive", Ran: true, Pass: true},
+		{Name: "missing baseline environment rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "impossible performance numbers rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "unbounded cache rejected", Kind: "negative", Ran: true, Pass: true},
+		{Name: "unsupported Electron speed claim rejected", Kind: "negative", Ran: true, Pass: true},
 	}
 }
 

@@ -39,10 +39,22 @@ func main() {
 func runSurfaceGolden(args []string, stdout io.Writer, stderr io.Writer) int {
 	fs := flag.NewFlagSet("surface-golden", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	outDir := fs.String("out", "reports/surface-prod/P25-visual-golden", "directory for visual golden artifacts")
-	sceneDir := fs.String("scene-dir", defaultSceneDir(), "directory containing Surface golden scene JSON files")
+	outDir := fs.String(
+		"out",
+		"reports/surface-prod/P25-visual-golden",
+		"directory for visual golden artifacts",
+	)
+	sceneDir := fs.String(
+		"scene-dir",
+		defaultSceneDir(),
+		"directory containing Surface golden scene JSON files",
+	)
 	target := fs.String("target", "headless", "Surface target")
-	rendererVersion := fs.String("renderer-version", "surface-software-rgba-golden-v1", "renderer version evidence string")
+	rendererVersion := fs.String(
+		"renderer-version",
+		"surface-software-rgba-golden-v1",
+		"renderer version evidence string",
+	)
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -77,41 +89,113 @@ func runSurfaceGolden(args []string, stdout io.Writer, stderr io.Writer) int {
 	return 0
 }
 
-func writeSurfaceGolden(outDir string, sceneDir string, target string, rendererVersion string) (string, error) {
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
+func writeSurfaceGolden(
+	outDir string,
+	sceneDir string,
+	target string,
+	rendererVersion string,
+) (string, error) {
+	if err := prepareSurfaceGoldenDirs(outDir); err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Join(outDir, "scenes"), 0o755); err != nil {
+
+	fontManifest, err := writeSurfaceGoldenFontManifest(outDir)
+	if err != nil {
 		return "", err
+	}
+	assetManifest, err := writeSurfaceGoldenAssetManifest(outDir)
+	if err != nil {
+		return "", err
+	}
+
+	report := newSurfaceGoldenReport(target, rendererVersion, fontManifest, assetManifest)
+	if err := appendSurfaceGoldenScenes(
+		&report,
+		outDir,
+		sceneDir,
+		target,
+		rendererVersion,
+		fontManifest,
+		assetManifest,
+	); err != nil {
+		return "", err
+	}
+
+	raw, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	raw = append(raw, '\n')
+	if err := surfacevisual.ValidateReportWithRoot(raw, outDir); err != nil {
+		return "", fmt.Errorf("generated visual report failed validation: %w", err)
+	}
+	reportPath := filepath.Join(outDir, "surface-visual-report.json")
+	if err := os.WriteFile(reportPath, raw, 0o644); err != nil {
+		return "", err
+	}
+	return reportPath, nil
+}
+
+func prepareSurfaceGoldenDirs(outDir string) error {
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(outDir, "scenes"), 0o755); err != nil {
+		return err
 	}
 	for _, dir := range []string{"baselines", "current", "diff", "manifests"} {
 		if err := os.MkdirAll(filepath.Join(outDir, dir), 0o755); err != nil {
-			return "", err
+			return err
 		}
 	}
+	return nil
+}
 
-	fontManifest, err := writeJSONArtifact(filepath.Join(outDir, "manifests", "fonts.json"), map[string]any{
+func writeSurfaceGoldenFontManifest(outDir string) (surfacevisual.ArtifactRef, error) {
+	return writeJSONArtifact(filepath.Join(outDir, "manifests", "fonts.json"), map[string]any{
 		"schema": "tetra.surface.visual-font-manifest.v1",
 		"fonts": []map[string]any{
-			{"id": "tetra-ui-regular", "family": "Tetra UI", "source": "embedded:tetra-ui-regular", "weight": 400},
-			{"id": "noto-sans-fallback", "family": "Noto Sans", "source": "system:fontconfig/noto-sans", "weight": 400},
+			{
+				"id":     "tetra-ui-regular",
+				"family": "Tetra UI",
+				"source": "embedded:tetra-ui-regular",
+				"weight": 400,
+			},
+			{
+				"id":     "noto-sans-fallback",
+				"family": "Noto Sans",
+				"source": "system:fontconfig/noto-sans",
+				"weight": 400,
+			},
 		},
 	})
-	if err != nil {
-		return "", err
-	}
-	assetManifest, err := writeJSONArtifact(filepath.Join(outDir, "manifests", "assets.json"), map[string]any{
+}
+
+func writeSurfaceGoldenAssetManifest(outDir string) (surfacevisual.ArtifactRef, error) {
+	return writeJSONArtifact(filepath.Join(outDir, "manifests", "assets.json"), map[string]any{
 		"schema": "tetra.surface.visual-asset-manifest.v1",
 		"assets": []map[string]any{
-			{"id": "icon-command", "kind": "icon", "source": "embedded:surface/icon-command"},
-			{"id": "panel-noise", "kind": "image", "source": "embedded:surface/panel-noise"},
+			{
+				"id":     "icon-command",
+				"kind":   "icon",
+				"source": "embedded:surface/icon-command",
+			},
+			{
+				"id":     "panel-noise",
+				"kind":   "image",
+				"source": "embedded:surface/panel-noise",
+			},
 		},
 	})
-	if err != nil {
-		return "", err
-	}
+}
 
-	report := surfacevisual.Report{
+func newSurfaceGoldenReport(
+	target string,
+	rendererVersion string,
+	fontManifest surfacevisual.ArtifactRef,
+	assetManifest surfacevisual.ArtifactRef,
+) surfacevisual.Report {
+	return surfacevisual.Report{
 		Schema:          surfacevisual.SchemaV1,
 		Status:          "pass",
 		Level:           surfacevisual.LevelVisualGoldenV1,
@@ -121,7 +205,10 @@ func writeSurfaceGolden(outDir string, sceneDir string, target string, rendererV
 		BaselineRoot:    ".",
 		DiffPolicy:      "fail-on-change-without-review",
 		Tolerance:       surfacevisual.VisualTolerance{PixelDelta: 0, MaxChannelDelta: 0},
-		Assets:          surfacevisual.AssetEvidence{FontManifest: fontManifest, AssetManifest: assetManifest},
+		Assets: surfacevisual.AssetEvidence{
+			FontManifest:  fontManifest,
+			AssetManifest: assetManifest,
+		},
 		Operations: []surfacevisual.Operation{
 			{Name: "render baselines", Kind: "render", Ran: true, Pass: true},
 			{Name: "compare visual diffs", Kind: "diff", Ran: true, Pass: true},
@@ -147,29 +234,39 @@ func writeSurfaceGolden(outDir string, sceneDir string, target string, rendererV
 			{Name: "screenshot without scene hash rejected", Kind: "negative", Ran: true, Pass: true},
 		},
 	}
+}
 
+func appendSurfaceGoldenScenes(
+	report *surfacevisual.Report,
+	outDir string,
+	sceneDir string,
+	target string,
+	rendererVersion string,
+	fontManifest surfacevisual.ArtifactRef,
+	assetManifest surfacevisual.ArtifactRef,
+) error {
 	for i, id := range surfacevisual.RequiredScenes() {
 		sceneBytes, source, err := readSceneSource(sceneDir, id)
 		if err != nil {
-			return "", err
+			return err
 		}
 		frame := renderSceneFrame(source, i)
 		sceneOut := filepath.Join(outDir, "scenes", id+".json")
 		if err := os.WriteFile(sceneOut, sceneBytes, 0o644); err != nil {
-			return "", err
+			return err
 		}
 		baseline, err := writePNGArtifact(filepath.Join(outDir, "baselines", id+".png"), frame)
 		if err != nil {
-			return "", err
+			return err
 		}
 		current, err := writePNGArtifact(filepath.Join(outDir, "current", id+".png"), frame)
 		if err != nil {
-			return "", err
+			return err
 		}
 		diffFrame := blankDiffFrame(frame.Width, frame.Height)
 		diff, err := writePNGArtifact(filepath.Join(outDir, "diff", id+".png"), diffFrame)
 		if err != nil {
-			return "", err
+			return err
 		}
 		frameSHA := checksumBytes(frame.Pixels)
 		report.Scenes = append(report.Scenes, surfacevisual.SceneReport{
@@ -199,20 +296,7 @@ func writeSurfaceGolden(outDir string, sceneDir string, target string, rendererV
 			AssetManifestSHA256: assetManifest.SHA256,
 		})
 	}
-
-	raw, err := json.MarshalIndent(report, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	raw = append(raw, '\n')
-	if err := surfacevisual.ValidateReportWithRoot(raw, outDir); err != nil {
-		return "", fmt.Errorf("generated visual report failed validation: %w", err)
-	}
-	reportPath := filepath.Join(outDir, "surface-visual-report.json")
-	if err := os.WriteFile(reportPath, raw, 0o644); err != nil {
-		return "", err
-	}
-	return reportPath, nil
+	return nil
 }
 
 func readSceneSource(sceneDir string, id string) ([]byte, sceneSource, error) {
@@ -288,8 +372,18 @@ func renderSceneFrame(source sceneSource, index int) rgbaFrame {
 		{R: 226, G: 238, B: 224, A: 255},
 	}
 	clear(frame, palette[index%len(palette)])
-	panel := color.RGBA{R: uint8(42 + index*17), G: uint8(52 + index*13), B: uint8(64 + index*11), A: 255}
-	accent := color.RGBA{R: uint8(224 - index*19), G: uint8(144 + index*9), B: uint8(78 + index*21), A: 255}
+	panel := color.RGBA{
+		R: uint8(42 + index*17),
+		G: uint8(52 + index*13),
+		B: uint8(64 + index*11),
+		A: 255,
+	}
+	accent := color.RGBA{
+		R: uint8(224 - index*19),
+		G: uint8(144 + index*9),
+		B: uint8(78 + index*21),
+		A: 255,
+	}
 	soft := color.RGBA{R: 234, G: 238, B: 226, A: 255}
 	rect(frame, 22, 20, 316, 176, panel)
 	rect(frame, 22, 20, 316, 12, accent)

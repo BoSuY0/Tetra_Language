@@ -80,10 +80,10 @@ func validDevLoopReport() Report {
 			},
 		},
 		Operations: []Operation{
-			{Name: "template check", Kind: "check", Ran: true, Pass: true, Detail: "compiler check passed"},
-			{Name: "headless dev run", Kind: "run", Ran: true, Pass: true, Detail: "reload scheduler applied frame"},
-			{Name: "inspector snapshot", Kind: "inspect", Ran: true, Pass: true, Detail: "source locations present"},
-			{Name: "dev package", Kind: "package", Ran: true, Pass: true, Detail: "project package command resolved"},
+			validDevOperation("template check", "check", "compiler check passed"),
+			validDevOperation("headless dev run", "run", "reload scheduler applied frame"),
+			validDevOperation("inspector snapshot", "inspect", "source locations present"),
+			validDevOperation("dev package", "package", "project package command resolved"),
 		},
 		TemplateSmoke: TemplateSmoke{
 			Templates:      RequiredTemplates(),
@@ -115,4 +115,8 @@ func validDevLoopReport() Report {
 			"state preservation across incompatible schemas",
 		},
 	}
+}
+
+func validDevOperation(name string, kind string, detail string) Operation {
+	return Operation{Name: name, Kind: kind, Ran: true, Pass: true, Detail: detail}
 }

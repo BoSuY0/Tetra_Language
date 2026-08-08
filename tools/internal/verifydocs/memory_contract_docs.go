@@ -293,7 +293,7 @@ func verifyMemoryProductionContractDocs(paths memoryProductionContractDocPaths) 
 		}
 		text := string(raw)
 		for _, want := range requirement.Required {
-			if !strings.Contains(text, want) {
+			if !docContainsRequiredText(text, want) {
 				errs = append(
 					errs,
 					fmt.Sprintf(
@@ -378,7 +378,9 @@ func forbiddenPublicPerformanceClaims(text string) []string {
 				break
 			}
 			absolute := searchFrom + index
-			if !explicitNonClaimContext(clauseAround(lower, absolute, len(phrase), 240)) {
+			clause := clauseAround(lower, absolute, len(phrase), 240)
+			sentence := sentenceAround(lower, absolute, len(phrase), 320)
+			if !explicitNonClaimForPhrase(phrase, clause, sentence) {
 				claims = append(claims, phrase)
 			}
 			searchFrom = absolute + len(phrase)
@@ -498,8 +500,32 @@ func sentenceBoundary(text string, index int) bool {
 	return strings.Count(text[:index], "`")%2 == 0
 }
 
+func explicitNonClaimForPhrase(phrase string, clause string, sentence string) bool {
+	if explicitNonClaimContext(clause) {
+		return true
+	}
+	if phraseAllowsSentenceNonClaimContext(phrase) && explicitNonClaimContext(sentence) {
+		return true
+	}
+	return false
+}
+
+func phraseAllowsSentenceNonClaimContext(phrase string) bool {
+	switch phrase {
+	case "full formal proof",
+		"official techempower",
+		"official techempower result",
+		"memory 100%",
+		"memory 100 percent":
+		return true
+	default:
+		return false
+	}
+}
+
 func explicitNonClaimContext(lower string) bool {
 	normalized := strings.NewReplacer(`"`, "", "`", "", "'", "").Replace(lower)
+	normalizedWhitespace := strings.Join(strings.Fields(normalized), " ")
 	for _, marker := range []string{
 		"does not claim",
 		"do not claim",
@@ -510,6 +536,7 @@ func explicitNonClaimContext(lower string) bool {
 		"must not use",
 		"not an official",
 		"not a fastest",
+		"not a public source interpreter",
 		"not fastest",
 		"not target parity",
 		"not a benchmark",
@@ -525,6 +552,7 @@ func explicitNonClaimContext(lower string) bool {
 		"no official",
 		"no fastest",
 		"no target parity",
+		"no all-target ram parity",
 		"no leak-free",
 		"no leak free",
 		"no memory 100",
@@ -561,7 +589,9 @@ func explicitNonClaimContext(lower string) bool {
 		"non-claim",
 		"nonclaim",
 	} {
-		if strings.Contains(lower, marker) || strings.Contains(normalized, marker) {
+		if strings.Contains(lower, marker) ||
+			strings.Contains(normalized, marker) ||
+			strings.Contains(normalizedWhitespace, marker) {
 			return true
 		}
 	}

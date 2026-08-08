@@ -89,7 +89,7 @@ docs/user/surface_guide.md
 docs/user/examples_index.md
 docs/release/surface_v1_release_contract.md
 docs/release/surface_v1_release_audit.md
-docs/plans/2026-06-10-gpt-55-pro-tetra-surface-beauty-analysis-prompt.md
+docs/plans/2026-06/prompts/2026-06-10-gpt-55-pro-tetra-surface-beauty-analysis-prompt.md
 docs/plans/2026-05-22-full-platform-ui-runtime.md
 lib/core/surface.tetra
 lib/core/block.tetra

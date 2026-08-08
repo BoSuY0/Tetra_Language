@@ -179,8 +179,9 @@ func SnapshotFromReport(report surface.Report, generatedFrom string) Snapshot {
 	counters := performanceCountersFromReport(report, blocks, layout, paint, accessibility, &builder)
 	morph := morphResolutionFromReport(report, &builder)
 	diagnostics := []Diagnostic{{
-		Code:             "surface.inspector.snapshot",
-		Message:          "developer inspector snapshot captures Surface tree, style resolution, layout boxes, paint layers, events, focus, accessibility, and counters",
+		Code: "surface.inspector.snapshot",
+		Message: "developer inspector snapshot captures Surface tree, style resolution, " +
+			"layout boxes, paint layers, events, focus, accessibility, and counters",
 		SourceLocationID: builder.add("diagnostic", "snapshot"),
 	}}
 	snapshot := Snapshot{
@@ -251,14 +252,37 @@ func ValidateSnapshot(raw []byte) error {
 	if strings.TrimSpace(snapshot.Source) == "" {
 		issues = append(issues, "source is required")
 	}
-	if snapshot.Target != "headless" && snapshot.Target != "linux-x64" && snapshot.Target != "wasm32-web" {
-		issues = append(issues, fmt.Sprintf("target is %q, want headless, linux-x64, or wasm32-web", snapshot.Target))
+	if snapshot.Target != "headless" &&
+		snapshot.Target != "linux-x64" &&
+		snapshot.Target != "wasm32-web" {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"target is %q, want headless, linux-x64, or wasm32-web",
+				snapshot.Target,
+			),
+		)
 	}
-	if snapshot.Runtime != "surface-headless" && snapshot.Runtime != "surface-linux-x64" && snapshot.Runtime != "surface-wasm32-web" {
-		issues = append(issues, fmt.Sprintf("runtime is %q, want surface-headless, surface-linux-x64, or surface-wasm32-web", snapshot.Runtime))
+	if snapshot.Runtime != "surface-headless" &&
+		snapshot.Runtime != "surface-linux-x64" &&
+		snapshot.Runtime != "surface-wasm32-web" {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"runtime is %q, want surface-headless, surface-linux-x64, or surface-wasm32-web",
+				snapshot.Runtime,
+			),
+		)
 	}
 	if snapshot.ReleaseScope != ReleaseScopeSurfaceV1LinuxWeb {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want %q", snapshot.ReleaseScope, ReleaseScopeSurfaceV1LinuxWeb))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want %q",
+				snapshot.ReleaseScope,
+				ReleaseScopeSurfaceV1LinuxWeb,
+			),
+		)
 	}
 	if strings.TrimSpace(snapshot.GeneratedFrom) == "" {
 		issues = append(issues, "generated_from is required")
@@ -310,7 +334,10 @@ func (b *sourceLocationBuilder) add(kind string, ref string) string {
 	return id
 }
 
-func blockTreeFromReport(report surface.Report, builder *sourceLocationBuilder) ([]BlockNode, map[int]string) {
+func blockTreeFromReport(
+	report surface.Report,
+	builder *sourceLocationBuilder,
+) ([]BlockNode, map[int]string) {
 	numericNames := map[int]string{}
 	for i, component := range report.Components {
 		numericNames[i+1] = component.ID
@@ -387,12 +414,20 @@ func layoutBoxesFromBlocks(blocks []BlockNode, builder *sourceLocationBuilder) [
 	return boxes
 }
 
-func paintLayersFromReport(report surface.Report, blocks []BlockNode, numericNames map[int]string, builder *sourceLocationBuilder) []PaintLayer {
+func paintLayersFromReport(
+	report surface.Report,
+	blocks []BlockNode,
+	numericNames map[int]string,
+	builder *sourceLocationBuilder,
+) []PaintLayer {
 	if len(report.PaintCommands) > 0 {
 		layers := make([]PaintLayer, 0, len(report.PaintCommands))
 		for _, command := range report.PaintCommands {
 			id := fallbackString(command.LayerID, fmt.Sprintf("paint-%d", command.Order))
-			blockID := fallbackString(numericNames[command.BlockID], fmt.Sprintf("block-%d", command.BlockID))
+			blockID := fallbackString(
+				numericNames[command.BlockID],
+				fmt.Sprintf("block-%d", command.BlockID),
+			)
 			layers = append(layers, PaintLayer{
 				ID:               id,
 				BlockID:          blockID,
@@ -406,7 +441,10 @@ func paintLayersFromReport(report surface.Report, blocks []BlockNode, numericNam
 	if len(report.PaintLayers) > 0 {
 		layers := make([]PaintLayer, 0, len(report.PaintLayers))
 		for _, layer := range report.PaintLayers {
-			blockID := fallbackString(numericNames[layer.BlockID], fmt.Sprintf("block-%d", layer.BlockID))
+			blockID := fallbackString(
+				numericNames[layer.BlockID],
+				fmt.Sprintf("block-%d", layer.BlockID),
+			)
 			layers = append(layers, PaintLayer{
 				ID:               fallbackString(layer.ID, "paint-"+blockID),
 				BlockID:          blockID,
@@ -445,7 +483,12 @@ func eventsFromReport(report surface.Report, builder *sourceLocationBuilder) []E
 	return events
 }
 
-func focusFromReport(report surface.Report, blocks []BlockNode, numericNames map[int]string, builder *sourceLocationBuilder) Focus {
+func focusFromReport(
+	report surface.Report,
+	blocks []BlockNode,
+	numericNames map[int]string,
+	builder *sourceLocationBuilder,
+) Focus {
 	order := []string{}
 	if report.BlockGraph != nil {
 		for _, id := range report.BlockGraph.FocusOrder {
@@ -456,7 +499,8 @@ func focusFromReport(report surface.Report, blocks []BlockNode, numericNames map
 	}
 	if len(order) == 0 {
 		for _, component := range report.Components {
-			if strings.EqualFold(component.State["focused"], "true") || containsString(component.Abilities, "focus") {
+			if strings.EqualFold(component.State["focused"], "true") ||
+				containsString(component.Abilities, "focus") {
 				order = append(order, component.ID)
 			}
 		}
@@ -474,14 +518,26 @@ func focusFromReport(report surface.Report, blocks []BlockNode, numericNames map
 			break
 		}
 	}
-	return Focus{Order: order, FocusedID: focused, SourceLocationID: builder.add("focus", fallbackString(focused, "surface"))}
+	return Focus{
+		Order:            order,
+		FocusedID:        focused,
+		SourceLocationID: builder.add("focus", fallbackString(focused, "surface")),
+	}
 }
 
-func accessibilityFromReport(report surface.Report, blocks []BlockNode, numericNames map[int]string, builder *sourceLocationBuilder) []AccessibilityNode {
+func accessibilityFromReport(
+	report surface.Report,
+	blocks []BlockNode,
+	numericNames map[int]string,
+	builder *sourceLocationBuilder,
+) []AccessibilityNode {
 	if report.BlockAccessibilityTree != nil && len(report.BlockAccessibilityTree.Nodes) > 0 {
 		nodes := make([]AccessibilityNode, 0, len(report.BlockAccessibilityTree.Nodes))
 		for _, node := range report.BlockAccessibilityTree.Nodes {
-			blockID := fallbackString(numericNames[node.BlockID], fmt.Sprintf("block-%d", node.BlockID))
+			blockID := fallbackString(
+				numericNames[node.BlockID],
+				fmt.Sprintf("block-%d", node.BlockID),
+			)
 			nodes = append(nodes, AccessibilityNode{
 				ID:               fmt.Sprintf("a11y-%d", node.ID),
 				Role:             fallbackString(node.Role, "group"),
@@ -524,14 +580,51 @@ func accessibilityFromReport(report surface.Report, blocks []BlockNode, numericN
 	return nodes
 }
 
-func performanceCountersFromReport(report surface.Report, blocks []BlockNode, layout []LayoutBox, paint []PaintLayer, accessibility []AccessibilityNode, builder *sourceLocationBuilder) []PerformanceCounter {
+func performanceCountersFromReport(
+	report surface.Report,
+	blocks []BlockNode,
+	layout []LayoutBox,
+	paint []PaintLayer,
+	accessibility []AccessibilityNode,
+	builder *sourceLocationBuilder,
+) []PerformanceCounter {
 	counters := []PerformanceCounter{
-		{Name: "component_count", Value: len(blocks), Unit: "count", SourceLocationID: builder.add("performance", "component-count")},
-		{Name: "layout_box_count", Value: len(layout), Unit: "count", SourceLocationID: builder.add("performance", "layout-box-count")},
-		{Name: "paint_layer_count", Value: len(paint), Unit: "count", SourceLocationID: builder.add("performance", "paint-layer-count")},
-		{Name: "event_count", Value: len(report.Events), Unit: "count", SourceLocationID: builder.add("performance", "event-count")},
-		{Name: "frame_count", Value: len(report.Frames), Unit: "count", SourceLocationID: builder.add("performance", "frame-count")},
-		{Name: "accessibility_node_count", Value: len(accessibility), Unit: "count", SourceLocationID: builder.add("performance", "accessibility-node-count")},
+		{
+			Name:             "component_count",
+			Value:            len(blocks),
+			Unit:             "count",
+			SourceLocationID: builder.add("performance", "component-count"),
+		},
+		{
+			Name:             "layout_box_count",
+			Value:            len(layout),
+			Unit:             "count",
+			SourceLocationID: builder.add("performance", "layout-box-count"),
+		},
+		{
+			Name:             "paint_layer_count",
+			Value:            len(paint),
+			Unit:             "count",
+			SourceLocationID: builder.add("performance", "paint-layer-count"),
+		},
+		{
+			Name:             "event_count",
+			Value:            len(report.Events),
+			Unit:             "count",
+			SourceLocationID: builder.add("performance", "event-count"),
+		},
+		{
+			Name:             "frame_count",
+			Value:            len(report.Frames),
+			Unit:             "count",
+			SourceLocationID: builder.add("performance", "frame-count"),
+		},
+		{
+			Name:             "accessibility_node_count",
+			Value:            len(accessibility),
+			Unit:             "count",
+			SourceLocationID: builder.add("performance", "accessibility-node-count"),
+		},
 	}
 	if report.BlockSystem != nil && report.BlockSystem.MemoryBudget != nil {
 		budget := report.BlockSystem.MemoryBudget
@@ -539,20 +632,29 @@ func performanceCountersFromReport(report surface.Report, blocks []BlockNode, la
 		if value == 0 {
 			value = budget.EstimatedAllocationBytes
 		}
-		counters = append(counters, PerformanceCounter{Name: "memory_budget_bytes", Value: value, Unit: "bytes", SourceLocationID: builder.add("performance", "memory-budget")})
+		counters = append(counters, PerformanceCounter{
+			Name:             "memory_budget_bytes",
+			Value:            value,
+			Unit:             "bytes",
+			SourceLocationID: builder.add("performance", "memory-budget"),
+		})
 	}
 	return counters
 }
 
-func morphResolutionFromReport(report surface.Report, builder *sourceLocationBuilder) MorphResolution {
+func morphResolutionFromReport(
+	report surface.Report,
+	builder *sourceLocationBuilder,
+) MorphResolution {
 	locationID := builder.add("morph", "resolution")
 	if report.Morph == nil {
 		return MorphResolution{
-			Present:              false,
-			Schema:               "block-only",
-			Capsule:              "none",
-			SourceLocationID:     locationID,
-			ResolutionDiagnostic: "no Morph capsule in runtime report; inspector recorded Block-only style boundary",
+			Present:          false,
+			Schema:           "block-only",
+			Capsule:          "none",
+			SourceLocationID: locationID,
+			ResolutionDiagnostic: "no Morph capsule in runtime report; " +
+				"inspector recorded Block-only style boundary",
 		}
 	}
 	schema := report.Morph.Schema
@@ -603,14 +705,38 @@ func validateInspectorCounts(snapshot Snapshot) []string {
 		got  int
 		want int
 	}{
-		{"summary.component_count", snapshot.Summary.ComponentCount, len(snapshot.BlockTree)},
-		{"summary.layout_box_count", snapshot.Summary.LayoutBoxCount, len(snapshot.LayoutBoxes)},
-		{"summary.paint_layer_count", snapshot.Summary.PaintLayerCount, len(snapshot.PaintLayers)},
+		{
+			"summary.component_count",
+			snapshot.Summary.ComponentCount,
+			len(snapshot.BlockTree),
+		},
+		{
+			"summary.layout_box_count",
+			snapshot.Summary.LayoutBoxCount,
+			len(snapshot.LayoutBoxes),
+		},
+		{
+			"summary.paint_layer_count",
+			snapshot.Summary.PaintLayerCount,
+			len(snapshot.PaintLayers),
+		},
 		{"summary.event_count", snapshot.Summary.EventCount, len(snapshot.Events)},
 		{"summary.focus_count", snapshot.Summary.FocusCount, len(snapshot.Focus.Order)},
-		{"summary.accessibility_node_count", snapshot.Summary.AccessibilityNodeCount, len(snapshot.Accessibility)},
-		{"summary.performance_counter_count", snapshot.Summary.PerformanceCounterCount, len(snapshot.PerformanceCounters)},
-		{"summary.source_location_count", snapshot.Summary.SourceLocationCount, len(snapshot.SourceLocations)},
+		{
+			"summary.accessibility_node_count",
+			snapshot.Summary.AccessibilityNodeCount,
+			len(snapshot.Accessibility),
+		},
+		{
+			"summary.performance_counter_count",
+			snapshot.Summary.PerformanceCounterCount,
+			len(snapshot.PerformanceCounters),
+		},
+		{
+			"summary.source_location_count",
+			snapshot.Summary.SourceLocationCount,
+			len(snapshot.SourceLocations),
+		},
 	}
 	for _, check := range checks {
 		if check.got != check.want {
@@ -632,10 +758,19 @@ func validateSourceLocations(locations []SourceLocation) (map[string]SourceLocat
 			issues = append(issues, fmt.Sprintf("source_locations id %q is duplicated", location.ID))
 		}
 		if strings.TrimSpace(location.Path) == "" {
-			issues = append(issues, fmt.Sprintf("source_locations[%s].path is required", location.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("source_locations[%s].path is required", location.ID),
+			)
 		}
 		if location.Line <= 0 || location.Column <= 0 {
-			issues = append(issues, fmt.Sprintf("source_locations[%s] must have positive line and column", location.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"source_locations[%s] must have positive line and column",
+					location.ID,
+				),
+			)
 		}
 		if strings.TrimSpace(location.Kind) == "" {
 			issues = append(issues, fmt.Sprintf("source_locations[%s].kind is required", location.ID))
@@ -647,13 +782,46 @@ func validateSourceLocations(locations []SourceLocation) (map[string]SourceLocat
 
 func validateInspectorViews(snapshot Snapshot, locations map[string]SourceLocation) []string {
 	var issues []string
-	blockIDs := map[string]bool{}
-	layoutIDs := map[string]bool{}
-	for _, box := range snapshot.LayoutBoxes {
+	blockIDs := inspectorBlockIDs(snapshot.BlockTree)
+	layoutIDs := inspectorLayoutIDs(snapshot.LayoutBoxes)
+	issues = append(issues, validateBlockTreeView(snapshot.BlockTree, locations, layoutIDs)...)
+	issues = append(issues, validateMorphResolutionView(snapshot.MorphResolution, locations)...)
+	issues = append(issues, validateLayoutBoxViews(snapshot.LayoutBoxes, locations, blockIDs)...)
+	issues = append(issues, validatePaintLayerViews(snapshot.PaintLayers, locations, blockIDs)...)
+	issues = append(issues, validateEventViews(snapshot.Events, locations, blockIDs)...)
+	issues = append(issues, validateFocusView(snapshot.Focus, locations, blockIDs)...)
+	issues = append(issues, validateAccessibilityViews(snapshot.Accessibility, locations)...)
+	issues = append(
+		issues,
+		validatePerformanceCounterViews(snapshot.PerformanceCounters, locations)...,
+	)
+	issues = append(issues, validateDiagnosticViews(snapshot.Diagnostics, locations)...)
+	return issues
+}
+
+func inspectorBlockIDs(blocks []BlockNode) map[string]bool {
+	blockIDs := make(map[string]bool, len(blocks))
+	for _, block := range blocks {
+		blockIDs[block.ID] = true
+	}
+	return blockIDs
+}
+
+func inspectorLayoutIDs(boxes []LayoutBox) map[string]bool {
+	layoutIDs := make(map[string]bool, len(boxes))
+	for _, box := range boxes {
 		layoutIDs[box.ID] = true
 	}
-	for _, block := range snapshot.BlockTree {
-		blockIDs[block.ID] = true
+	return layoutIDs
+}
+
+func validateBlockTreeView(
+	blocks []BlockNode,
+	locations map[string]SourceLocation,
+	layoutIDs map[string]bool,
+) []string {
+	var issues []string
+	for _, block := range blocks {
 		if strings.TrimSpace(block.ID) == "" || strings.TrimSpace(block.Type) == "" {
 			issues = append(issues, "block_tree nodes require id and type")
 		}
@@ -661,73 +829,208 @@ func validateInspectorViews(snapshot Snapshot, locations map[string]SourceLocati
 			issues = append(issues, fmt.Sprintf("block_tree[%s].path is required", block.ID))
 		}
 		if !locationExists(locations, block.SourceLocationID) {
-			issues = append(issues, fmt.Sprintf("block_tree[%s] source_location_id is missing or unknown", block.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("block_tree[%s] source_location_id is missing or unknown", block.ID),
+			)
 		}
 		if !layoutIDs[block.LayoutBoxID] {
-			issues = append(issues, fmt.Sprintf("block_tree[%s] layout_box_id %q is missing", block.ID, block.LayoutBoxID))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"block_tree[%s] layout_box_id %q is missing",
+					block.ID,
+					block.LayoutBoxID,
+				),
+			)
 		}
 	}
-	if !locationExists(locations, snapshot.MorphResolution.SourceLocationID) {
+	return issues
+}
+
+func validateMorphResolutionView(
+	resolution MorphResolution,
+	locations map[string]SourceLocation,
+) []string {
+	var issues []string
+	if !locationExists(locations, resolution.SourceLocationID) {
 		issues = append(issues, "morph_resolution source_location_id is missing or unknown")
 	}
-	if snapshot.MorphResolution.Present && (strings.TrimSpace(snapshot.MorphResolution.Schema) == "" || strings.TrimSpace(snapshot.MorphResolution.Capsule) == "") {
+	if resolution.Present &&
+		(strings.TrimSpace(resolution.Schema) == "" ||
+			strings.TrimSpace(resolution.Capsule) == "") {
 		issues = append(issues, "morph_resolution present snapshots require schema and capsule")
 	}
-	if !snapshot.MorphResolution.Present && strings.TrimSpace(snapshot.MorphResolution.ResolutionDiagnostic) == "" {
+	if !resolution.Present && strings.TrimSpace(resolution.ResolutionDiagnostic) == "" {
 		issues = append(issues, "morph_resolution absent snapshots require a diagnostic")
 	}
-	for _, box := range snapshot.LayoutBoxes {
-		if strings.TrimSpace(box.ID) == "" || !blockIDs[box.BlockID] || strings.TrimSpace(box.Mode) == "" {
-			issues = append(issues, fmt.Sprintf("layout_boxes[%s] must reference a known block and mode", box.ID))
+	return issues
+}
+
+func validateLayoutBoxViews(
+	boxes []LayoutBox,
+	locations map[string]SourceLocation,
+	blockIDs map[string]bool,
+) []string {
+	var issues []string
+	for _, box := range boxes {
+		if strings.TrimSpace(box.ID) == "" ||
+			!blockIDs[box.BlockID] ||
+			strings.TrimSpace(box.Mode) == "" {
+			issues = append(
+				issues,
+				fmt.Sprintf("layout_boxes[%s] must reference a known block and mode", box.ID),
+			)
 		}
 		if !locationExists(locations, box.SourceLocationID) {
-			issues = append(issues, fmt.Sprintf("layout_boxes[%s] source_location_id is missing or unknown", box.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("layout_boxes[%s] source_location_id is missing or unknown", box.ID),
+			)
 		}
 	}
-	for _, layer := range snapshot.PaintLayers {
-		if strings.TrimSpace(layer.ID) == "" || !blockIDs[layer.BlockID] || strings.TrimSpace(layer.Kind) == "" {
-			issues = append(issues, fmt.Sprintf("paint_layers[%s] must reference a known block and kind", layer.ID))
+	return issues
+}
+
+func validatePaintLayerViews(
+	layers []PaintLayer,
+	locations map[string]SourceLocation,
+	blockIDs map[string]bool,
+) []string {
+	var issues []string
+	for _, layer := range layers {
+		if strings.TrimSpace(layer.ID) == "" ||
+			!blockIDs[layer.BlockID] ||
+			strings.TrimSpace(layer.Kind) == "" {
+			issues = append(
+				issues,
+				fmt.Sprintf("paint_layers[%s] must reference a known block and kind", layer.ID),
+			)
 		}
 		if !strings.HasPrefix(layer.Checksum, "sha256:") {
-			issues = append(issues, fmt.Sprintf("paint_layers[%s].checksum must be sha256-prefixed", layer.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("paint_layers[%s].checksum must be sha256-prefixed", layer.ID),
+			)
 		}
 		if !locationExists(locations, layer.SourceLocationID) {
-			issues = append(issues, fmt.Sprintf("paint_layers[%s] source_location_id is missing or unknown", layer.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("paint_layers[%s] source_location_id is missing or unknown", layer.ID),
+			)
 		}
 	}
-	for _, event := range snapshot.Events {
-		if event.Order <= 0 || strings.TrimSpace(event.Kind) == "" || !blockIDs[event.TargetComponent] {
-			issues = append(issues, fmt.Sprintf("events[%d] must reference a known target component and kind", event.Order))
+	return issues
+}
+
+func validateEventViews(
+	events []Event,
+	locations map[string]SourceLocation,
+	blockIDs map[string]bool,
+) []string {
+	var issues []string
+	for _, event := range events {
+		if event.Order <= 0 ||
+			strings.TrimSpace(event.Kind) == "" ||
+			!blockIDs[event.TargetComponent] {
+			issues = append(
+				issues,
+				fmt.Sprintf("events[%d] must reference a known target component and kind", event.Order),
+			)
 		}
 		if !locationExists(locations, event.SourceLocationID) {
-			issues = append(issues, fmt.Sprintf("events[%d] source_location_id is missing or unknown", event.Order))
+			issues = append(
+				issues,
+				fmt.Sprintf("events[%d] source_location_id is missing or unknown", event.Order),
+			)
 		}
 	}
-	if strings.TrimSpace(snapshot.Focus.FocusedID) == "" || !blockIDs[snapshot.Focus.FocusedID] {
+	return issues
+}
+
+func validateFocusView(
+	focus Focus,
+	locations map[string]SourceLocation,
+	blockIDs map[string]bool,
+) []string {
+	var issues []string
+	if strings.TrimSpace(focus.FocusedID) == "" || !blockIDs[focus.FocusedID] {
 		issues = append(issues, "focus.focused_id must reference a known block")
 	}
-	if !locationExists(locations, snapshot.Focus.SourceLocationID) {
+	if !locationExists(locations, focus.SourceLocationID) {
 		issues = append(issues, "focus source_location_id is missing or unknown")
 	}
-	for _, node := range snapshot.Accessibility {
-		if strings.TrimSpace(node.ID) == "" || strings.TrimSpace(node.Role) == "" || strings.TrimSpace(node.Name) == "" {
-			issues = append(issues, fmt.Sprintf("accessibility[%s] requires id, role, and name", node.ID))
+	return issues
+}
+
+func validateAccessibilityViews(
+	nodes []AccessibilityNode,
+	locations map[string]SourceLocation,
+) []string {
+	var issues []string
+	for _, node := range nodes {
+		if strings.TrimSpace(node.ID) == "" ||
+			strings.TrimSpace(node.Role) == "" ||
+			strings.TrimSpace(node.Name) == "" {
+			issues = append(
+				issues,
+				fmt.Sprintf("accessibility[%s] requires id, role, and name", node.ID),
+			)
 		}
 		if !locationExists(locations, node.SourceLocationID) {
-			issues = append(issues, fmt.Sprintf("accessibility[%s] source_location_id is missing or unknown", node.ID))
+			issues = append(
+				issues,
+				fmt.Sprintf("accessibility[%s] source_location_id is missing or unknown", node.ID),
+			)
 		}
 	}
-	for _, counter := range snapshot.PerformanceCounters {
-		if strings.TrimSpace(counter.Name) == "" || strings.TrimSpace(counter.Unit) == "" || counter.Value < 0 {
-			issues = append(issues, fmt.Sprintf("performance_counters[%s] requires name, unit, and non-negative value", counter.Name))
+	return issues
+}
+
+func validatePerformanceCounterViews(
+	counters []PerformanceCounter,
+	locations map[string]SourceLocation,
+) []string {
+	var issues []string
+	for _, counter := range counters {
+		if strings.TrimSpace(counter.Name) == "" ||
+			strings.TrimSpace(counter.Unit) == "" ||
+			counter.Value < 0 {
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"performance_counters[%s] requires name, unit, and non-negative value",
+					counter.Name,
+				),
+			)
 		}
 		if !locationExists(locations, counter.SourceLocationID) {
-			issues = append(issues, fmt.Sprintf("performance_counters[%s] source_location_id is missing or unknown", counter.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"performance_counters[%s] source_location_id is missing or unknown",
+					counter.Name,
+				),
+			)
 		}
 	}
-	for _, diagnostic := range snapshot.Diagnostics {
+	return issues
+}
+
+func validateDiagnosticViews(
+	diagnostics []Diagnostic,
+	locations map[string]SourceLocation,
+) []string {
+	var issues []string
+	for _, diagnostic := range diagnostics {
 		if !locationExists(locations, diagnostic.SourceLocationID) {
-			issues = append(issues, fmt.Sprintf("diagnostics[%s] source_location_id is missing or unknown", diagnostic.Code))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"diagnostics[%s] source_location_id is missing or unknown",
+					diagnostic.Code,
+				),
+			)
 		}
 	}
 	return issues
@@ -758,7 +1061,12 @@ func validateInspectorNegativeGuards(guards NegativeGuards) []string {
 }
 
 func validateInspectorNonClaims(nonClaims []string) []string {
-	required := []string{"interactive devtools UI", "perfect source maps", "production profiler", "browser devtools parity"}
+	required := []string{
+		"interactive devtools UI",
+		"perfect source maps",
+		"production profiler",
+		"browser devtools parity",
+	}
 	var issues []string
 	for _, want := range required {
 		if !containsString(nonClaims, want) {

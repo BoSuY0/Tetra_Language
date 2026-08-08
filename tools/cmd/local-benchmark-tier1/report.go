@@ -26,7 +26,10 @@ func writeJSON(path string, data any) error {
 func writeSummary(path string, report tier1Report) error {
 	var b strings.Builder
 	b.WriteString("# Local Benchmark Tier 1 V1\n\n")
-	b.WriteString("Status: local measured evidence only. No fastest-language, official benchmark, cross-machine, TechEmpower, or production claim is made.\n\n")
+	b.WriteString(
+		"Status: local measured evidence only. No fastest-language, official benchmark, " +
+			"cross-machine, TechEmpower, or production claim is made.\n\n",
+	)
 	b.WriteString("| Category | Classification | Primary metric | Tetra | C | C++ | Rust |\n")
 	b.WriteString("| --- | --- | --- | ---: | ---: | ---: | ---: |\n")
 	for _, result := range report.Results {
@@ -51,15 +54,30 @@ func writeAudit(path string, report tier1Report, outDir string) error {
 	var b strings.Builder
 	b.WriteString("# Local Benchmark Tier 1 V1 Audit\n\n")
 	b.WriteString("Status: P25.0 local benchmark evidence artifact.\n\n")
-	b.WriteString("This audit records a local-only execution of the P20 matrix. It does not claim Tetra is the fastest language, does not claim an official benchmark result, does not claim cross-machine reproduction, does not claim TechEmpower publication, and does not claim production readiness.\n\n")
+	b.WriteString(
+		"This audit records a local-only execution of the P20 matrix. It does not claim Tetra " +
+			"is the fastest language, does not claim an official benchmark result, does not " +
+			"claim cross-machine reproduction, does not claim TechEmpower publication, " +
+			"and does not claim production readiness.\n\n",
+	)
 	fmt.Fprintf(&b, "Primary artifact: `%s`.\n\n", filepath.Join(outDir, "report.json"))
 	fmt.Fprintf(&b, "Summary artifact: `%s`.\n\n", filepath.Join(outDir, "summary.md"))
 	b.WriteString("## Classifications\n\n")
 	for _, result := range report.Results {
-		fmt.Fprintf(&b, "- `%s`: `%s` — %s\n", result.Category, result.Classification, result.ClassificationReason)
+		fmt.Fprintf(
+			&b,
+			"- `%s`: `%s` — %s\n",
+			result.Category,
+			result.Classification,
+			result.ClassificationReason,
+		)
 	}
 	b.WriteString("\n## Required Verification\n\n")
-	fmt.Fprintf(&b, "- `go run ./tools/cmd/validate-local-benchmark-tier1 --report %s`\n", filepath.Join(outDir, "report.json"))
+	fmt.Fprintf(
+		&b,
+		"- `go run ./tools/cmd/validate-local-benchmark-tier1 --report %s`\n",
+		filepath.Join(outDir, "report.json"),
+	)
 	b.WriteString("- `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`\n")
 	b.WriteString("- `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`\n")
 	b.WriteString("- `git diff --check`\n")
@@ -133,7 +151,12 @@ func measuredCompetitorMedians(rows []benchmarkRow) []float64 {
 
 func heapSensitiveCategory(category string) bool {
 	switch category {
-	case "hash table", "allocation", "region/island allocation", "JSON parse/stringify", "HTTP plaintext/json", "PostgreSQL single/multiple/update":
+	case "hash table",
+		"allocation",
+		"region/island allocation",
+		"JSON parse/stringify",
+		"HTTP plaintext/json",
+		"PostgreSQL single/multiple/update":
 		return true
 	default:
 		return false
@@ -142,7 +165,12 @@ func heapSensitiveCategory(category string) bool {
 
 func boundsSensitiveCategory(category string) bool {
 	switch category {
-	case "slice sum", "bounds-check loops", "matrix multiply", "JSON parse/stringify", "HTTP plaintext/json", "PostgreSQL single/multiple/update":
+	case "slice sum",
+		"bounds-check loops",
+		"matrix multiply",
+		"JSON parse/stringify",
+		"HTTP plaintext/json",
+		"PostgreSQL single/multiple/update":
 		return true
 	default:
 		return false
@@ -201,5 +229,6 @@ func slug(value string) string {
 }
 
 func inputDescription(category string) string {
-	return "deterministic P25.0 local Tier 1 " + category + " workload with identical intent across Tetra, C, C++, and Rust"
+	return "deterministic P25.0 local Tier 1 " + category +
+		" workload with identical intent across Tetra, C, C++, and Rust"
 }

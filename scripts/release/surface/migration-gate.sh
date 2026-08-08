@@ -52,7 +52,12 @@ fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 report_dir_arg="${report_dir%/}"
-report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_migration_gate:")"
+report_dir="$(
+  surface_release_require_fresh_report_dir \
+    "$report_dir_arg" \
+    "$repo_root" \
+    "surface_migration_gate:"
+)"
 report_path="$report_dir/surface-migration-report.json"
 
 format_command() {
@@ -82,7 +87,9 @@ json_string() {
 
 git_head="$(git rev-parse HEAD 2>/dev/null || echo 0123456789abcdef0123456789abcdef01234567)"
 git_dirty=false
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+if ! git diff --quiet 2>/dev/null ||
+  ! git diff --cached --quiet 2>/dev/null ||
+  [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
   git_dirty=true
 fi
 version="$(go list -m 2>/dev/null | sed -n '1p' || true)"
@@ -97,8 +104,16 @@ command_line="bash scripts/release/surface/migration-gate.sh"
 if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
+diagnostic_block_morph="new production UI should prefer Block/Morph recipes"
+diagnostic_widgets_final="widgets remain compatibility helpers and are not the "
+diagnostic_widgets_final+="core final architecture"
 
-go test -buildvcs=false ./compiler/tests/semantics ./tools/validators/surfacemigration ./tools/cmd/validate-surface-migration-report -run 'Surface.*Widget|Surface.*Migration|Surface.*Toolkit' -count=1
+go test -buildvcs=false \
+  ./compiler/tests/semantics \
+  ./tools/validators/surfacemigration \
+  ./tools/cmd/validate-surface-migration-report \
+  -run 'Surface.*Widget|Surface.*Migration|Surface.*Toolkit' \
+  -count=1
 
 cat > "$report_path" <<JSON
 {
@@ -120,19 +135,87 @@ cat > "$report_path" <<JSON
     "migration_diagnostics_available": true
   },
   "mappings": [
-    {"widget":"Panel","component_kind":"panel","block_layout":"column","morph_recipe":"region_panel","compatibility_layer":true,"block_equivalent":true,"morph_recommended":true,"deprecated":false},
-    {"widget":"Button","component_kind":"button","block_layout":"row","morph_recipe":"control_action","compatibility_layer":true,"block_equivalent":true,"morph_recommended":true,"deprecated":false},
-    {"widget":"TextBox","component_kind":"textbox","block_layout":"row","morph_recipe":"field_text","compatibility_layer":true,"block_equivalent":true,"morph_recommended":true,"deprecated":false},
-    {"widget":"StatusText","component_kind":"text","block_layout":"fixed","morph_recipe":"status_message","compatibility_layer":true,"block_equivalent":true,"morph_recommended":true,"deprecated":false}
+    {
+      "widget": "Panel",
+      "component_kind": "panel",
+      "block_layout": "column",
+      "morph_recipe": "region_panel",
+      "compatibility_layer": true,
+      "block_equivalent": true,
+      "morph_recommended": true,
+      "deprecated": false
+    },
+    {
+      "widget": "Button",
+      "component_kind": "button",
+      "block_layout": "row",
+      "morph_recipe": "control_action",
+      "compatibility_layer": true,
+      "block_equivalent": true,
+      "morph_recommended": true,
+      "deprecated": false
+    },
+    {
+      "widget": "TextBox",
+      "component_kind": "textbox",
+      "block_layout": "row",
+      "morph_recipe": "field_text",
+      "compatibility_layer": true,
+      "block_equivalent": true,
+      "morph_recommended": true,
+      "deprecated": false
+    },
+    {
+      "widget": "StatusText",
+      "component_kind": "text",
+      "block_layout": "fixed",
+      "morph_recipe": "status_message",
+      "compatibility_layer": true,
+      "block_equivalent": true,
+      "morph_recommended": true,
+      "deprecated": false
+    }
   ],
   "examples": [
-    {"path":"examples/surface_toolkit_form.tetra","kind":"v1-widget","ran":true,"pass":true,"uses_widgets":true,"uses_block":false,"uses_morph":false},
-    {"path":"examples/surface_toolkit_settings.tetra","kind":"v1-widget","ran":true,"pass":true,"uses_widgets":true,"uses_block":false,"uses_morph":false},
-    {"path":"examples/surface_migration_widgets_to_block.tetra","kind":"migration","ran":true,"pass":true,"uses_widgets":true,"uses_block":true,"uses_morph":true}
+    {
+      "path": "examples/surface_toolkit_form.tetra",
+      "kind": "v1-widget",
+      "ran": true,
+      "pass": true,
+      "uses_widgets": true,
+      "uses_block": false,
+      "uses_morph": false
+    },
+    {
+      "path": "examples/surface_toolkit_settings.tetra",
+      "kind": "v1-widget",
+      "ran": true,
+      "pass": true,
+      "uses_widgets": true,
+      "uses_block": false,
+      "uses_morph": false
+    },
+    {
+      "path": "examples/surface_migration_widgets_to_block.tetra",
+      "kind": "migration",
+      "ran": true,
+      "pass": true,
+      "uses_widgets": true,
+      "uses_block": true,
+      "uses_morph": true
+    }
   ],
   "diagnostics": [
-    {"code":"surface.migration.use_block_morph","message":"new production UI should prefer Block/Morph recipes","emitted":true},
-    {"code":"surface.migration.widgets_not_final_core","message":"widgets remain compatibility helpers and are not the core final architecture","emitted":true}
+    {
+      "code": "surface.migration.use_block_morph",
+      "message": $(json_string "$diagnostic_block_morph"),
+      "emitted": true
+    },
+    {
+      "code": "surface.migration.widgets_not_final_core",
+      "message": $(json_string "$diagnostic_widgets_final"),
+      "emitted": true
+    }
   ],
   "negative_guards": {
     "widgets_core_final_rejected": true,
@@ -148,10 +231,30 @@ cat > "$report_path" <<JSON
     "New production UI should prefer Block/Morph recipes."
   ],
   "cases": [
-    {"name":"existing Surface v1 widget examples still pass","kind":"positive","ran":true,"pass":true},
-    {"name":"widgets map to Block/Morph recipes","kind":"positive","ran":true,"pass":true},
-    {"name":"widgets as core final architecture rejected","kind":"negative","ran":true,"pass":true},
-    {"name":"breaking v1 examples without migration rejected","kind":"negative","ran":true,"pass":true}
+    {
+      "name": "existing Surface v1 widget examples still pass",
+      "kind": "positive",
+      "ran": true,
+      "pass": true
+    },
+    {
+      "name": "widgets map to Block/Morph recipes",
+      "kind": "positive",
+      "ran": true,
+      "pass": true
+    },
+    {
+      "name": "widgets as core final architecture rejected",
+      "kind": "negative",
+      "ran": true,
+      "pass": true
+    },
+    {
+      "name": "breaking v1 examples without migration rejected",
+      "kind": "negative",
+      "ran": true,
+      "pass": true
+    }
   ]
 }
 JSON
@@ -186,8 +289,12 @@ cat > "$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes \
+  --write \
+  --root "$report_dir" \
+  --out "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes \
+  --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface migration gate reports: $report_dir"
 echo "Surface migration report: $report_path"

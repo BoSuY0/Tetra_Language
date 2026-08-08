@@ -37,7 +37,14 @@ The current Memory Production Core release-gate entrypoint is
 `bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir <dir>`.
 It writes `memory-production-linux-x64.json` and `ram-measurement.json`, then
 runs
-`go run ./tools/cmd/memory-production-smoke --report <path> --ram-measurement-report <dir>/ram-measurement.json`,
+the memory production smoke validator:
+
+```sh
+go run ./tools/cmd/memory-production-smoke \
+  --report <path> \
+  --ram-measurement-report <dir>/ram-measurement.json
+```
+
 followed by
 `go run ./tools/cmd/validate-memory-production --report <path>`,
 `go run ./cli/cmd/tetra targets --format=json > <dir>/targets.json`,

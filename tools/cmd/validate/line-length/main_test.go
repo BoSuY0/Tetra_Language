@@ -2,11 +2,11 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/repohealth"
 )
 
 func TestRunPassesShortFiles(t *testing.T) {
@@ -116,7 +116,8 @@ func TestRunAllowsURLAndChecksumExceptions(t *testing.T) {
 
 func TestRunAllowsManualIgnoreAndReportsCount(t *testing.T) {
 	dir := t.TempDir()
-	line := strings.Repeat("x", 110) + " // line-length: ignore\n"
+	line := strings.Repeat("x", 110) +
+		" // line-length: ignore owner=tools reason=test-fixture expires=2999-01-01\n"
 	writeFile(t, dir, filepath.Join("tools", "fixture.go"), "package tools\n"+line)
 
 	var stdout, stderr bytes.Buffer
@@ -139,29 +140,14 @@ func TestRunAllowsManualIgnoreAndReportsCount(t *testing.T) {
 	}
 }
 
-func TestBaselineAllowsKnownLongLineButRejectsNewDebt(t *testing.T) {
+func TestRunRejectsManualIgnoreWithoutMetadata(t *testing.T) {
 	dir := t.TempDir()
-	knownLine := strings.Repeat("k", 101)
-	newLine := strings.Repeat("n", 102)
-	writeFile(t, dir, filepath.Join("docs", "known.md"), knownLine+"\n")
-	writeFile(t, dir, filepath.Join("docs", "new.md"), newLine+"\n")
-	baselinePath := filepath.Join(dir, "baseline.json")
-	writeLineBaseline(t, baselinePath, lineBaselineFile{
-		Schema: baselineSchema,
-		Max:    100,
-		Allowances: []baselineAllowance{
-			{
-				Path:     "docs/known.md",
-				LineHash: hashLine(knownLine),
-				Length:   101,
-				Reason:   "existing debt",
-			},
-		},
-	})
+	line := strings.Repeat("x", 110) + " // line-length: ignore\n"
+	writeFile(t, dir, filepath.Join("tools", "fixture.go"), "package tools\n"+line)
 
 	var stdout, stderr bytes.Buffer
 	exitCode := runLineLength(
-		[]string{"--root", "docs", "--max", "100", "--baseline", baselinePath},
+		[]string{"--root", "tools", "--max", "100"},
 		&stdout,
 		&stderr,
 		dir,
@@ -174,23 +160,94 @@ func TestBaselineAllowsKnownLongLineButRejectsNewDebt(t *testing.T) {
 			stderr.String(),
 		)
 	}
-	if strings.Contains(stderr.String(), "docs/known.md") {
-		t.Fatalf("known baseline debt should not be reported:\n%s", stderr.String())
+	if !strings.Contains(stderr.String(), "manual ignore policy violations") {
+		t.Fatalf("stderr missing manual ignore policy header:\n%s", stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "docs/new.md:1: line is 102 chars, max 100") {
-		t.Fatalf("new debt should be reported:\n%s", stderr.String())
+	if !strings.Contains(stderr.String(), "missing owner") ||
+		!strings.Contains(stderr.String(), "missing reason") ||
+		!strings.Contains(stderr.String(), "missing expires or review") {
+		t.Fatalf("stderr missing metadata diagnostics:\n%s", stderr.String())
 	}
 }
 
-func TestRunWritesDeterministicBaseline(t *testing.T) {
+func TestRunRejectsExpiredManualIgnore(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, dir, filepath.Join("docs", "a.md"), strings.Repeat("a", 101)+"\n")
-	writeFile(t, dir, filepath.Join("docs", "b.md"), strings.Repeat("b", 102)+"\n")
-	baselinePath := filepath.Join(dir, "baseline.json")
+	line := strings.Repeat("x", 110) +
+		" // line-length: ignore owner=tools reason=test-fixture expires=2000-01-01\n"
+	writeFile(t, dir, filepath.Join("tools", "fixture.go"), "package tools\n"+line)
 
 	var stdout, stderr bytes.Buffer
 	exitCode := runLineLength(
-		[]string{"--root", "docs", "--max", "100", "--write-baseline", baselinePath},
+		[]string{"--root", "tools", "--max", "100"},
+		&stdout,
+		&stderr,
+		dir,
+	)
+	if exitCode != 1 {
+		t.Fatalf(
+			"exit = %d, want 1; stdout=%q stderr=%q",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if !strings.Contains(stderr.String(), "expired expires date 2000-01-01") {
+		t.Fatalf("stderr missing expired-date diagnostic:\n%s", stderr.String())
+	}
+}
+
+func TestRunRejectsInvalidManualIgnoreDate(t *testing.T) {
+	dir := t.TempDir()
+	line := strings.Repeat("x", 110) +
+		" // line-length: ignore owner=tools reason=test-fixture expires=soon\n"
+	writeFile(t, dir, filepath.Join("tools", "fixture.go"), "package tools\n"+line)
+
+	var stdout, stderr bytes.Buffer
+	exitCode := runLineLength(
+		[]string{"--root", "tools", "--max", "100"},
+		&stdout,
+		&stderr,
+		dir,
+	)
+	if exitCode != 1 {
+		t.Fatalf(
+			"exit = %d, want 1; stdout=%q stderr=%q",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if !strings.Contains(stderr.String(), `invalid expires date "soon"`) {
+		t.Fatalf("stderr missing invalid-date diagnostic:\n%s", stderr.String())
+	}
+}
+
+func TestExplainReportsBaselineExemption(t *testing.T) {
+	dir := t.TempDir()
+	longLine := strings.Repeat("baseline-debt-", 8)
+	writeFile(t, dir, filepath.Join("docs", "guide.md"), longLine+"\n")
+	baselinePath := filepath.Join(dir, "baseline.json")
+	writeLineBaseline(t, baselinePath, lineBaselineFile{
+		Schema: baselineSchema,
+		Max:    100,
+		Allowances: []baselineAllowance{
+			{
+				Path:     "docs/guide.md",
+				LineHash: repohealth.HashLine(longLine),
+				Length:   len(longLine),
+				Reason:   "existing debt",
+			},
+		},
+	})
+
+	var stdout, stderr bytes.Buffer
+	exitCode := runLineLength(
+		[]string{
+			"--root", "docs",
+			"--max", "100",
+			"--baseline", baselinePath,
+			"--explain", "docs/guide.md:1",
+		},
 		&stdout,
 		&stderr,
 		dir,
@@ -203,34 +260,65 @@ func TestRunWritesDeterministicBaseline(t *testing.T) {
 			stderr.String(),
 		)
 	}
-	loaded := readLineBaselineFixture(t, baselinePath)
-	if len(loaded.Allowances) != 2 {
-		t.Fatalf("allowances = %d, want 2", len(loaded.Allowances))
-	}
-	if loaded.Allowances[0].Path != "docs/a.md" || loaded.Allowances[1].Path != "docs/b.md" {
-		t.Fatalf("baseline order is not deterministic: %#v", loaded.Allowances)
+	for _, want := range []string{
+		"path: docs/guide.md",
+		"line: 1",
+		"status: baseline-exempt",
+		"reason: baseline allowance",
+		repohealth.HashLine(longLine),
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("stdout missing %q:\n%s", want, stdout.String())
+		}
 	}
 }
 
-func TestStrictRejectsNonEmptyBaseline(t *testing.T) {
+func TestExplainReportsAutomaticURLException(t *testing.T) {
 	dir := t.TempDir()
-	baselinePath := filepath.Join(dir, "baseline.json")
-	writeLineBaseline(t, baselinePath, lineBaselineFile{
-		Schema: baselineSchema,
-		Max:    100,
-		Allowances: []baselineAllowance{
-			{
-				Path:     "docs/known.md",
-				LineHash: hashLine(strings.Repeat("x", 101)),
-				Length:   101,
-				Reason:   "existing debt",
-			},
-		},
-	})
+	longURL := "see https://example.com/" + strings.Repeat("a", 110)
+	writeFile(t, dir, filepath.Join("docs", "links.md"), longURL+"\n")
 
 	var stdout, stderr bytes.Buffer
 	exitCode := runLineLength(
-		[]string{"--root", "docs", "--max", "100", "--strict", "--baseline", baselinePath},
+		[]string{
+			"--root", "docs",
+			"--max", "100",
+			"--explain", "docs/links.md:1",
+		},
+		&stdout,
+		&stderr,
+		dir,
+	)
+	if exitCode != 0 {
+		t.Fatalf(
+			"exit = %d, want 0; stdout=%q stderr=%q",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	for _, want := range []string{
+		"status: automatic-exception",
+		"reason: url",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("stdout missing %q:\n%s", want, stdout.String())
+		}
+	}
+}
+
+func TestExplainReportsManualIgnorePolicyIssue(t *testing.T) {
+	dir := t.TempDir()
+	line := strings.Repeat("x", 110) + " // line-length: ignore\n"
+	writeFile(t, dir, filepath.Join("tools", "fixture.go"), "package tools\n"+line)
+
+	var stdout, stderr bytes.Buffer
+	exitCode := runLineLength(
+		[]string{
+			"--root", "tools",
+			"--max", "100",
+			"--explain", "tools/fixture.go:2",
+		},
 		&stdout,
 		&stderr,
 		dir,
@@ -243,42 +331,14 @@ func TestStrictRejectsNonEmptyBaseline(t *testing.T) {
 			stderr.String(),
 		)
 	}
-	if !strings.Contains(stderr.String(), "strict mode does not allow baseline allowances") {
-		t.Fatalf("stderr missing strict baseline error:\n%s", stderr.String())
+	for _, want := range []string{
+		"status: manual-ignore-policy-violation",
+		"problem: missing owner",
+		"problem: missing reason",
+		"problem: missing expires or review",
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("stdout missing %q:\n%s", want, stdout.String())
+		}
 	}
-}
-
-func writeFile(t *testing.T, root, rel, content string) {
-	t.Helper()
-	path := filepath.Join(root, rel)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", rel, err)
-	}
-}
-
-func writeLineBaseline(t *testing.T, path string, baseline lineBaselineFile) {
-	t.Helper()
-	raw, err := json.Marshal(baseline)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func readLineBaselineFixture(t *testing.T, path string) lineBaselineFile {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var baseline lineBaselineFile
-	if err := json.Unmarshal(raw, &baseline); err != nil {
-		t.Fatal(err)
-	}
-	return baseline
 }

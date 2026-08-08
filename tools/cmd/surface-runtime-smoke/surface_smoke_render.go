@@ -6147,12 +6147,10 @@ func runBrowserCanvasTrace(
 	wasmPath string,
 	scenarioName string,
 ) (browserCanvasTrace, string, int, error) {
-	hostPath := filepath.Join(root, "scripts", "tools", "surface_browser_canvas_host.mjs")
-	hostSource, err := os.ReadFile(hostPath)
+	hostSource, err := readBrowserCanvasHostSource(root)
 	if err != nil {
 		return browserCanvasTrace{}, "", -1, fmt.Errorf(
-			"read browser canvas Surface host %s: %w",
-			hostPath,
+			"read browser canvas Surface host: %w",
 			err,
 		)
 	}
@@ -6237,6 +6235,77 @@ func runBrowserCanvasTrace(
 		"browser canvas Surface trace was not populated after retries: %w",
 		lastTraceErr,
 	)
+}
+
+func readBrowserCanvasHostSource(root string) (string, error) {
+	entryPath := filepath.Join(root, "scripts", "tools", "surface_browser_canvas_host.mjs")
+	entrySource, err := os.ReadFile(entryPath)
+	if err != nil {
+		return "", fmt.Errorf("read browser canvas Surface host entry %s: %w", entryPath, err)
+	}
+	helperDir := filepath.Join(root, "scripts", "tools", "surface_browser_canvas_host")
+	corePath := filepath.Join(helperDir, "core.mjs")
+	if _, err := os.Stat(corePath); err != nil {
+		if os.IsNotExist(err) {
+			return string(entrySource), nil
+		}
+		return "", fmt.Errorf("stat browser canvas Surface host core %s: %w", corePath, err)
+	}
+	if !strings.Contains(string(entrySource), `./surface_browser_canvas_host/core.mjs`) {
+		return "", fmt.Errorf("browser canvas Surface host entry does not import core helper")
+	}
+	return bundleBrowserCanvasHostSource(helperDir)
+}
+
+func bundleBrowserCanvasHostSource(helperDir string) (string, error) {
+	modules := []struct {
+		name          string
+		keepRunExport bool
+	}{
+		{name: "trace.mjs"},
+		{name: "events.mjs"},
+		{name: "primary_inputs.mjs"},
+		{name: "release_inputs.mjs"},
+		{name: "core.mjs", keepRunExport: true},
+	}
+	var bundled strings.Builder
+	for _, module := range modules {
+		path := filepath.Join(helperDir, module.name)
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("read browser canvas Surface host module %s: %w", path, err)
+		}
+		bundled.WriteString(browserCanvasHostBundleModuleSource(string(raw), module.keepRunExport))
+		bundled.WriteString("\n")
+	}
+	return bundled.String(), nil
+}
+
+func browserCanvasHostBundleModuleSource(source string, keepRunExport bool) string {
+	var lines []string
+	skippingImport := false
+	for _, line := range strings.Split(source, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if skippingImport {
+			if strings.HasSuffix(trimmed, ";") {
+				skippingImport = false
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "import ") {
+			if !strings.HasSuffix(trimmed, ";") {
+				skippingImport = true
+			}
+			continue
+		}
+		lines = append(lines, line)
+	}
+	out := strings.Join(lines, "\n")
+	out = strings.ReplaceAll(out, "export function ", "function ")
+	if !keepRunExport {
+		out = strings.ReplaceAll(out, "export async function ", "async function ")
+	}
+	return out
 }
 
 func browserCanvasRunnerDataURL(

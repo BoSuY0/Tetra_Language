@@ -90,13 +90,13 @@ type Operation struct {
 }
 
 type NegativeGuards struct {
-	SurfaceHandleActorTransferRejected            bool `json:"surface_handle_actor_transfer_rejected"`
-	SurfaceFrameActorMessageRejected              bool `json:"surface_frame_actor_message_rejected"`
-	SurfaceEventActorMessageRejected              bool `json:"surface_event_actor_message_rejected"`
-	BackgroundUIMutationWithoutDispatcherRejected bool `json:"background_ui_mutation_without_dispatcher_rejected"`
-	BorrowedPayloadRejected                       bool `json:"borrowed_payload_rejected"`
-	UntypedChannelRejected                        bool `json:"untyped_channel_rejected"`
-	CrashIsolationRequired                        bool `json:"crash_isolation_required"`
+	SurfaceHandleActorTransferRejected bool `json:"surface_handle_actor_transfer_rejected"`
+	SurfaceFrameActorMessageRejected   bool `json:"surface_frame_actor_message_rejected"`
+	SurfaceEventActorMessageRejected   bool `json:"surface_event_actor_message_rejected"`
+	BackgroundUIMutationRejected       bool `json:"background_ui_mutation_without_dispatcher_rejected"`
+	BorrowedPayloadRejected            bool `json:"borrowed_payload_rejected"`
+	UntypedChannelRejected             bool `json:"untyped_channel_rejected"`
+	CrashIsolationRequired             bool `json:"crash_isolation_required"`
 }
 
 type CaseReport struct {
@@ -167,10 +167,19 @@ func validateIdentity(report Report) []string {
 		issues = append(issues, fmt.Sprintf("level is %q, want %q", report.Level, LevelIPCLifecycleV1))
 	}
 	if report.Scope != "surface-v1-scoped-linux-web-ipc-lifecycle" {
-		issues = append(issues, fmt.Sprintf("scope is %q, want surface-v1-scoped-linux-web-ipc-lifecycle", report.Scope))
+		issues = append(
+			issues,
+			fmt.Sprintf("scope is %q, want surface-v1-scoped-linux-web-ipc-lifecycle", report.Scope),
+		)
 	}
 	if report.ReleaseScope != "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI" {
-		issues = append(issues, fmt.Sprintf("release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI", report.ReleaseScope))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"release_scope is %q, want PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
+				report.ReleaseScope,
+			),
+		)
 	}
 	return issues
 }
@@ -184,7 +193,13 @@ func validateApp(app AppModel) []string {
 		issues = append(issues, "app UI isolate is required")
 	}
 	if app.UIThreadPolicy != "single-owner-ui-dispatcher-v1" {
-		issues = append(issues, fmt.Sprintf("ui_thread_policy is %q, want single-owner-ui-dispatcher-v1", app.UIThreadPolicy))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"ui_thread_policy is %q, want single-owner-ui-dispatcher-v1",
+				app.UIThreadPolicy,
+			),
+		)
 	}
 	if len(app.BackgroundServices) == 0 {
 		issues = append(issues, "background services are required")
@@ -214,7 +229,13 @@ func validateApp(app AppModel) []string {
 			issues = append(issues, "lifecycle start must establish the UI isolate on the UI thread")
 		}
 		if !step.UIThread && !step.DispatcherRouted {
-			issues = append(issues, fmt.Sprintf("lifecycle step %s crosses background boundary without dispatcher routing", step.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf(
+					"lifecycle step %s crosses background boundary without dispatcher routing",
+					step.Name,
+				),
+			)
 		}
 	}
 	for phase, ok := range required {
@@ -234,29 +255,52 @@ func validateMessages(messages []Message) []string {
 	rejectedSurfaceTransfer := false
 	for i, msg := range messages {
 		prefix := fmt.Sprintf("messages[%d]", i)
-		if strings.TrimSpace(msg.Name) == "" || strings.TrimSpace(msg.Direction) == "" || strings.TrimSpace(msg.PayloadKind) == "" {
+		if strings.TrimSpace(msg.Name) == "" ||
+			strings.TrimSpace(msg.Direction) == "" ||
+			strings.TrimSpace(msg.PayloadKind) == "" {
 			issues = append(issues, prefix+" requires name, direction, and payload_kind")
 		}
 		if strings.TrimSpace(msg.Evidence) == "" {
 			issues = append(issues, prefix+" evidence is required")
 		}
-		if msg.ContainsSurfaceHandle || strings.Contains(strings.ToLower(msg.PayloadKind), "surface-handle") {
+		if msg.ContainsSurfaceHandle ||
+			strings.Contains(strings.ToLower(msg.PayloadKind), "surface-handle") {
 			if msg.Accepted {
-				issues = append(issues, fmt.Sprintf("message %s surface handle cannot cross actor/task boundary", msg.Name))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"message %s surface handle cannot cross actor/task boundary",
+						msg.Name,
+					),
+				)
 			} else {
 				rejectedSurfaceTransfer = true
 			}
 		}
-		if msg.ContainsSurfaceFrame || strings.Contains(strings.ToLower(msg.PayloadKind), "surface-frame") {
+		if msg.ContainsSurfaceFrame ||
+			strings.Contains(strings.ToLower(msg.PayloadKind), "surface-frame") {
 			if msg.Accepted {
-				issues = append(issues, fmt.Sprintf("message %s surface frame cannot cross actor/task boundary", msg.Name))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"message %s surface frame cannot cross actor/task boundary",
+						msg.Name,
+					),
+				)
 			} else {
 				rejectedSurfaceTransfer = true
 			}
 		}
-		if msg.ContainsSurfaceEvent || strings.Contains(strings.ToLower(msg.PayloadKind), "surface-event") {
+		if msg.ContainsSurfaceEvent ||
+			strings.Contains(strings.ToLower(msg.PayloadKind), "surface-event") {
 			if msg.Accepted {
-				issues = append(issues, fmt.Sprintf("message %s surface event cannot cross actor/task boundary", msg.Name))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"message %s surface event cannot cross actor/task boundary",
+						msg.Name,
+					),
+				)
 			} else {
 				rejectedSurfaceTransfer = true
 			}
@@ -269,7 +313,13 @@ func validateMessages(messages []Message) []string {
 				issues = append(issues, fmt.Sprintf("message %s accepted payload without owned data", msg.Name))
 			}
 			if msg.Direction == "background-to-ui" && !msg.DispatcherRouted {
-				issues = append(issues, fmt.Sprintf("message %s background-to-ui IPC requires dispatcher routing", msg.Name))
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"message %s background-to-ui IPC requires dispatcher routing",
+						msg.Name,
+					),
+				)
 			}
 			if msg.OwnedData && msg.Typed && msg.DispatcherRouted && msg.Direction == "background-to-ui" {
 				acceptedOwnedDispatcher = true
@@ -294,15 +344,20 @@ func validateUIUpdates(updates []UIUpdate) []string {
 	rejectedDirectBackgroundUpdate := false
 	for i, update := range updates {
 		prefix := fmt.Sprintf("ui_updates[%d]", i)
-		if strings.TrimSpace(update.Name) == "" || strings.TrimSpace(update.Source) == "" || strings.TrimSpace(update.Target) == "" {
+		if strings.TrimSpace(update.Name) == "" ||
+			strings.TrimSpace(update.Source) == "" ||
+			strings.TrimSpace(update.Target) == "" {
 			issues = append(issues, prefix+" requires name, source, and target")
 		}
 		if strings.TrimSpace(update.Evidence) == "" {
 			issues = append(issues, prefix+" evidence is required")
 		}
-		background := strings.Contains(update.Source, "background") || strings.Contains(update.Source, "task") || strings.Contains(update.Source, "service")
+		background := isBackgroundUISource(update.Source)
 		if update.Allowed && update.MutatesUI && !update.DispatcherRouted {
-			issues = append(issues, fmt.Sprintf("UI update %s mutates UI without dispatcher routing", update.Name))
+			issues = append(
+				issues,
+				fmt.Sprintf("UI update %s mutates UI without dispatcher routing", update.Name),
+			)
 		}
 		if update.Allowed && update.MutatesUI && background && update.DispatcherRouted {
 			allowedDispatcherUpdate = true
@@ -315,15 +370,30 @@ func validateUIUpdates(updates []UIUpdate) []string {
 		issues = append(issues, "dispatcher-routed background UI update evidence is required")
 	}
 	if !rejectedDirectBackgroundUpdate {
-		issues = append(issues, "background UI mutation without dispatcher rejection evidence is required")
+		issues = append(
+			issues,
+			"background UI mutation without dispatcher rejection evidence is required",
+		)
 	}
 	return issues
+}
+
+func isBackgroundUISource(source string) bool {
+	return strings.Contains(source, "background") ||
+		strings.Contains(source, "task") ||
+		strings.Contains(source, "service")
 }
 
 func validateCrashIsolation(crash CrashIsolation) []string {
 	var issues []string
 	if crash.Strategy != "supervised-background-services-v1" {
-		issues = append(issues, fmt.Sprintf("crash isolation strategy is %q, want supervised-background-services-v1", crash.Strategy))
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"crash isolation strategy is %q, want supervised-background-services-v1",
+				crash.Strategy,
+			),
+		)
 	}
 	if !crash.UIStatePreserved {
 		issues = append(issues, "crash isolation requires UI state preservation evidence")
@@ -372,7 +442,7 @@ func validateNegativeGuards(guards NegativeGuards) []string {
 		"surface handle actor transfer rejection":             guards.SurfaceHandleActorTransferRejected,
 		"surface frame actor message rejection":               guards.SurfaceFrameActorMessageRejected,
 		"surface event actor message rejection":               guards.SurfaceEventActorMessageRejected,
-		"background UI mutation without dispatcher rejection": guards.BackgroundUIMutationWithoutDispatcherRejected,
+		"background UI mutation without dispatcher rejection": guards.BackgroundUIMutationRejected,
 		"borrowed payload rejection":                          guards.BorrowedPayloadRejected,
 		"untyped IPC channel rejection":                       guards.UntypedChannelRejected,
 		"crash isolation requirement":                         guards.CrashIsolationRequired,
@@ -394,7 +464,10 @@ func validateNonClaims(nonClaims []string) []string {
 	var issues []string
 	for _, required := range []string{"surface handles", "electron", "process sandbox", "crash"} {
 		if !strings.Contains(joined, required) {
-			issues = append(issues, fmt.Sprintf("IPC/lifecycle nonclaims must mention %s boundary", required))
+			issues = append(
+				issues,
+				fmt.Sprintf("IPC/lifecycle nonclaims must mention %s boundary", required),
+			)
 		}
 	}
 	return issues

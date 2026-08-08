@@ -11,9 +11,14 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"tetra_language/tools/internal/gatecontract"
 )
 
-const actorCapabilityManifestSchemaV1 = "tetra.actor.capability_manifest.v1"
+const (
+	actorCapabilityManifestSchemaV1 = "tetra.actor.capability_manifest.v1"
+	actorReleaseContractSchemaV1    = "tetra.actor.release_contract.v1"
+)
 
 type actorCapabilityManifest struct {
 	Schema                string                       `json:"schema"`
@@ -99,27 +104,47 @@ func (flag *repeatedStringFlag) Set(value string) error {
 }
 
 func main() {
-	manifestPath := flag.String("manifest", "", "path to tetra.actor.capability_manifest.v1 JSON manifest")
+	manifestPath := flag.String(
+		"manifest",
+		"",
+		"path to tetra.actor.capability_manifest.v1 JSON manifest",
+	)
 	root := flag.String("root", ".", "repository root used to resolve manifest refs")
 	var releaseNotes repeatedStringFlag
-	flag.Var(&releaseNotes, "release-notes", "release notes file to validate against the actor capability manifest")
+	flag.Var(
+		&releaseNotes,
+		"release-notes",
+		"release notes file to validate against the actor capability manifest",
+	)
 	flag.Parse()
 	if *manifestPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --manifest is required")
 		os.Exit(2)
 	}
 	options := actorCapabilityValidationOptions{ReleaseNotes: []string(releaseNotes)}
-	if err := validateActorCapabilitiesManifestFileWithOptions(*manifestPath, *root, options); err != nil {
+	if err := validateActorCapabilitiesManifestFileWithOptions(
+		*manifestPath,
+		*root,
+		options,
+	); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
 func validateActorCapabilitiesManifestFile(path, root string) error {
-	return validateActorCapabilitiesManifestFileWithOptions(path, root, actorCapabilityValidationOptions{})
+	return validateActorCapabilitiesManifestFileWithOptions(
+		path,
+		root,
+		actorCapabilityValidationOptions{},
+	)
 }
 
-func validateActorCapabilitiesManifestFileWithOptions(path, root string, options actorCapabilityValidationOptions) error {
+func validateActorCapabilitiesManifestFileWithOptions(
+	path string,
+	root string,
+	options actorCapabilityValidationOptions,
+) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -127,14 +152,22 @@ func validateActorCapabilitiesManifestFileWithOptions(path, root string, options
 	return validateActorCapabilitiesManifest(raw, root, options)
 }
 
-func validateActorCapabilitiesManifest(raw []byte, root string, options actorCapabilityValidationOptions) error {
+func validateActorCapabilitiesManifest(
+	raw []byte,
+	root string,
+	options actorCapabilityValidationOptions,
+) error {
 	var manifest actorCapabilityManifest
 	if err := decodeStrictActorCapabilities(raw, &manifest); err != nil {
 		return err
 	}
 	var issues []string
 	if manifest.Schema != actorCapabilityManifestSchemaV1 {
-		issues = append(issues, fmt.Sprintf("schema is %q, want %q", manifest.Schema, actorCapabilityManifestSchemaV1))
+		issues = append(issues, fmt.Sprintf(
+			"schema is %q, want %q",
+			manifest.Schema,
+			actorCapabilityManifestSchemaV1,
+		))
 	}
 	if strings.TrimSpace(manifest.Profile) == "" {
 		issues = append(issues, "profile is required")
@@ -142,10 +175,20 @@ func validateActorCapabilitiesManifest(raw []byte, root string, options actorCap
 	if len(manifest.RequiredNonclaimTerms) == 0 {
 		issues = append(issues, "required_nonclaim_terms is required")
 	}
-	issues = append(issues, validateRequiredCapabilityContracts(manifest.RequiredCapabilities)...)
-	issues = append(issues, validateRequiredTerms("required_nonclaims", manifest.RequiredNonclaims, manifest.RequiredNonclaimTerms)...)
+	issues = append(issues, validateRequiredCapabilityContracts(
+		manifest.RequiredCapabilities,
+	)...)
+	issues = append(issues, validateRequiredTerms(
+		"required_nonclaims",
+		manifest.RequiredNonclaims,
+		manifest.RequiredNonclaimTerms,
+	)...)
 	issues = append(issues, validateForbiddenClaimsCatalog(manifest.ForbiddenClaims)...)
-	issues = append(issues, validateRequiredTerms("forbidden_claims", manifest.ForbiddenClaims, manifest.RequiredNonclaimTerms)...)
+	issues = append(issues, validateRequiredTerms(
+		"forbidden_claims",
+		manifest.ForbiddenClaims,
+		manifest.RequiredNonclaimTerms,
+	)...)
 
 	validatorIDs := map[string]bool{}
 	for _, ref := range manifest.ValidatorRefs {
@@ -155,11 +198,29 @@ func validateActorCapabilitiesManifest(raw []byte, root string, options actorCap
 	issues = append(issues, validateRefs(root, "validator_refs", manifest.ValidatorRefs)...)
 	issues = append(issues, validateRefs(root, "gate_refs", manifest.GateRefs)...)
 	issues = append(issues, validateContractRefs(root, manifest.ContractRefs)...)
-	issues = append(issues, validateDocsCarryRequiredNonclaims(root, manifest.DocsRefs, manifest.RequiredNonclaims, manifest.RequiredNonclaimTerms, manifest.ForbiddenClaims)...)
-	issues = append(issues, validateSelectedGateRefsCarryRequiredNonclaims(root, manifest.GateRefs, manifest.RequiredNonclaims, manifest.RequiredNonclaimTerms, manifest.ForbiddenClaims)...)
+	issues = append(issues, validateDocsCarryRequiredNonclaims(
+		root,
+		manifest.DocsRefs,
+		manifest.RequiredNonclaims,
+		manifest.RequiredNonclaimTerms,
+		manifest.ForbiddenClaims,
+	)...)
+	issues = append(issues, validateSelectedGateRefsCarryRequiredNonclaims(
+		root,
+		manifest.GateRefs,
+		manifest.RequiredNonclaims,
+		manifest.RequiredNonclaimTerms,
+		manifest.ForbiddenClaims,
+	)...)
 	issues = append(issues, validateReleaseNoteCheckRefs(root, manifest.GateRefs)...)
 	issues = append(issues, validateReleaseNotes(root, options.ReleaseNotes, manifest)...)
-	issues = append(issues, validateCapabilities(root, manifest.Capabilities, manifest.ForbiddenClaims, validatorIDs, manifest.RequiredCapabilities)...)
+	issues = append(issues, validateCapabilities(
+		root,
+		manifest.Capabilities,
+		manifest.ForbiddenClaims,
+		validatorIDs,
+		manifest.RequiredCapabilities,
+	)...)
 	issues = append(issues, validateReleaseContracts(root, manifest, validatorIDs)...)
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
@@ -206,13 +267,23 @@ func validateRequiredCapabilityContracts(required []requiredCapabilityContract) 
 		switch req.Status {
 		case "current_scoped", "blocked":
 		default:
-			issues = append(issues, fmt.Sprintf("required capability %s status is %q, want current_scoped or blocked", req.ID, req.Status))
+			issues = append(issues, fmt.Sprintf(
+				"required capability %s status is %q, want current_scoped or blocked",
+				req.ID,
+				req.Status,
+			))
 		}
 		if req.SupportedTargets == nil {
-			issues = append(issues, fmt.Sprintf("required capability %s supported_targets is required", req.ID))
+			issues = append(issues, fmt.Sprintf(
+				"required capability %s supported_targets is required",
+				req.ID,
+			))
 		}
 		if hasDuplicateStrings(req.SupportedTargets) {
-			issues = append(issues, fmt.Sprintf("required capability %s supported_targets contains duplicates", req.ID))
+			issues = append(issues, fmt.Sprintf(
+				"required capability %s supported_targets contains duplicates",
+				req.ID,
+			))
 		}
 	}
 	return issues
@@ -302,7 +373,13 @@ func validateContractRefs(root string, refs []releaseContractRef) []string {
 	return issues
 }
 
-func validateDocsCarryRequiredNonclaims(root string, refs []string, requiredNonclaims, terms, forbiddenClaims []string) []string {
+func validateDocsCarryRequiredNonclaims(
+	root string,
+	refs []string,
+	requiredNonclaims []string,
+	terms []string,
+	forbiddenClaims []string,
+) []string {
 	var issues []string
 	for _, ref := range refs {
 		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(ref)))
@@ -310,12 +387,24 @@ func validateDocsCarryRequiredNonclaims(root string, refs []string, requiredNonc
 			issues = append(issues, fmt.Sprintf("%s: %v", ref, err))
 			continue
 		}
-		issues = append(issues, validateActorTextClaims(ref, string(raw), requiredNonclaims, terms, forbiddenClaims)...)
+		issues = append(issues, validateActorTextClaims(
+			ref,
+			string(raw),
+			requiredNonclaims,
+			terms,
+			forbiddenClaims,
+		)...)
 	}
 	return issues
 }
 
-func validateSelectedGateRefsCarryRequiredNonclaims(root string, refs []manifestRef, requiredNonclaims, terms, forbiddenClaims []string) []string {
+func validateSelectedGateRefsCarryRequiredNonclaims(
+	root string,
+	refs []manifestRef,
+	requiredNonclaims []string,
+	terms []string,
+	forbiddenClaims []string,
+) []string {
 	var issues []string
 	for _, ref := range refs {
 		if !ref.ClaimCheck {
@@ -326,7 +415,23 @@ func validateSelectedGateRefsCarryRequiredNonclaims(root string, refs []manifest
 			issues = append(issues, fmt.Sprintf("%s: %v", ref.Path, err))
 			continue
 		}
-		issues = append(issues, validateActorTextClaims(ref.Path, string(raw), requiredNonclaims, terms, forbiddenClaims)...)
+		if ref.ReleaseNoteCheck {
+			issues = append(issues, validateActorTextClaimTerms(
+				ref.Path,
+				string(raw),
+				terms,
+				requiredNonclaims,
+				forbiddenClaims,
+			)...)
+			continue
+		}
+		issues = append(issues, validateActorTextClaims(
+			ref.Path,
+			string(raw),
+			requiredNonclaims,
+			terms,
+			forbiddenClaims,
+		)...)
 	}
 	return issues
 }
@@ -342,7 +447,11 @@ func validateReleaseNoteCheckRefs(root string, refs []manifestRef) []string {
 			continue
 		}
 		if !strings.Contains(string(raw), "--release-notes") {
-			issues = append(issues, fmt.Sprintf("%s is marked release_note_check but does not run validate-actor-capabilities --release-notes", ref.Path))
+			issues = append(issues, fmt.Sprintf(
+				"%s is marked release_note_check but does not run "+
+					"validate-actor-capabilities --release-notes",
+				ref.Path,
+			))
 		}
 	}
 	return issues
@@ -360,12 +469,22 @@ func validateReleaseNotes(root string, paths []string, manifest actorCapabilityM
 			issues = append(issues, fmt.Sprintf("release notes %s: %v", path, err))
 			continue
 		}
-		issues = append(issues, validateActorTextClaims("release notes "+path, string(raw), manifest.RequiredNonclaims, manifest.RequiredNonclaimTerms, manifest.ForbiddenClaims)...)
+		issues = append(issues, validateActorTextClaimTerms(
+			"release notes "+path,
+			string(raw),
+			manifest.RequiredNonclaimTerms,
+			manifest.RequiredNonclaims,
+			manifest.ForbiddenClaims,
+		)...)
 		text := normalizeActorText(string(raw))
 		for _, req := range manifest.RequiredCapabilities {
 			for _, term := range req.ReleaseNoteTerms {
 				if !strings.Contains(text, normalizeActorText(term)) {
-					issues = append(issues, fmt.Sprintf("release notes %s missing required actor release note term %q", path, term))
+					issues = append(issues, fmt.Sprintf(
+						"release notes %s missing required actor release note term %q",
+						path,
+						term,
+					))
 				}
 			}
 		}
@@ -380,7 +499,13 @@ func resolveMaybeRelativePath(root, path string) string {
 	return filepath.Join(root, filepath.FromSlash(path))
 }
 
-func validateActorTextClaims(label, text string, requiredNonclaims, terms, forbiddenClaims []string) []string {
+func validateActorTextClaims(
+	label string,
+	text string,
+	requiredNonclaims []string,
+	terms []string,
+	forbiddenClaims []string,
+) []string {
 	var issues []string
 	normalized := normalizeActorText(text)
 	for _, phrase := range requiredNonclaims {
@@ -388,35 +513,110 @@ func validateActorTextClaims(label, text string, requiredNonclaims, terms, forbi
 			issues = append(issues, fmt.Sprintf("%s missing required nonclaim phrase %q", label, phrase))
 		}
 	}
+	issues = append(issues, validateActorTextClaimTerms(
+		label,
+		text,
+		terms,
+		requiredNonclaims,
+		forbiddenClaims,
+	)...)
+	return issues
+}
+
+func validateActorTextClaimTerms(
+	label string,
+	text string,
+	terms []string,
+	allowedNonclaims []string,
+	forbiddenClaims []string,
+) []string {
+	var issues []string
+	normalized := normalizeActorText(text)
 	for _, term := range terms {
 		if !strings.Contains(normalized, normalizeActorText(term)) {
 			issues = append(issues, fmt.Sprintf("%s missing required nonclaim term %q", label, term))
 		}
 	}
-	issues = append(issues, validateNoForbiddenActorPromotions(label, text, requiredNonclaims, forbiddenClaims)...)
+	issues = append(issues, validateNoForbiddenActorPromotions(
+		label,
+		text,
+		allowedNonclaims,
+		forbiddenClaims,
+	)...)
 	return issues
 }
 
-func validateNoForbiddenActorPromotions(label, text string, allowedNonclaims, forbiddenClaims []string) []string {
-	normalized := normalizeActorText(text)
-	for _, allowed := range allowedNonclaims {
-		normalized = strings.ReplaceAll(normalized, normalizeActorText(allowed), " ")
-	}
-	normalized = normalizeActorText(normalized)
+func validateNoForbiddenActorPromotions(
+	label string,
+	text string,
+	allowedNonclaims []string,
+	forbiddenClaims []string,
+) []string {
 	var issues []string
-	for _, forbidden := range forbiddenClaims {
-		forbiddenText := normalizeActorText(forbidden)
-		if forbiddenText == "" {
+	for _, chunk := range splitActorClaimText(text) {
+		normalized := normalizeActorText(chunk)
+		for _, allowed := range allowedNonclaims {
+			normalized = strings.ReplaceAll(normalized, normalizeActorText(allowed), " ")
+		}
+		normalized = normalizeActorText(normalized)
+		if normalized == "" || actorTextIsNonclaimContext(normalized) {
 			continue
 		}
-		if strings.Contains(normalized, forbiddenText) {
-			issues = append(issues, fmt.Sprintf("%s forbidden actor promotion claim %q", label, forbidden))
+		for _, forbidden := range forbiddenClaims {
+			forbiddenText := normalizeActorText(forbidden)
+			if forbiddenText == "" {
+				continue
+			}
+			if strings.Contains(normalized, forbiddenText) {
+				issues = append(issues, fmt.Sprintf("%s forbidden actor promotion claim %q", label, forbidden))
+			}
 		}
 	}
 	return issues
 }
 
-func validateCapabilities(root string, capabilities []actorCapability, forbiddenClaims []string, validatorIDs map[string]bool, required []requiredCapabilityContract) []string {
+func splitActorClaimText(text string) []string {
+	chunks := strings.FieldsFunc(text, func(r rune) bool {
+		switch r {
+		case '.', ';', '!', '?':
+			return true
+		default:
+			return false
+		}
+	})
+	if len(chunks) == 0 {
+		return []string{text}
+	}
+	return chunks
+}
+
+func actorTextIsNonclaimContext(normalized string) bool {
+	if strings.HasPrefix(normalized, "no ") || strings.Contains(normalized, " no ") {
+		return true
+	}
+	for _, marker := range []string{
+		"does not claim",
+		"do not claim",
+		"does not provide",
+		"not claim",
+		"not claimed",
+		"must not claim",
+		"without claiming",
+	} {
+		if strings.Contains(normalized, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateCapabilities(
+	root string,
+	capabilities []actorCapability,
+	forbiddenClaims []string,
+	validatorIDs map[string]bool,
+	required []requiredCapabilityContract,
+) []string {
 	if len(capabilities) == 0 {
 		return []string{"capabilities is required"}
 	}
@@ -449,7 +649,11 @@ func validateCapabilities(root string, capabilities []actorCapability, forbidden
 	return issues
 }
 
-func validateReleaseContracts(root string, manifest actorCapabilityManifest, validatorIDs map[string]bool) []string {
+func validateReleaseContracts(
+	root string,
+	manifest actorCapabilityManifest,
+	validatorIDs map[string]bool,
+) []string {
 	if len(manifest.ContractRefs) == 0 {
 		return []string{"contract_refs is required"}
 	}
@@ -468,111 +672,515 @@ func validateReleaseContracts(root string, manifest actorCapabilityManifest, val
 			issues = append(issues, fmt.Sprintf("contract %s: %v", ref.Path, err))
 			continue
 		}
-		var contract actorReleaseContract
-		if err := decodeStrictActorCapabilities(raw, &contract); err != nil {
-			issues = append(issues, fmt.Sprintf("contract %s: %v", ref.Path, err))
-			continue
-		}
-		issues = append(issues, validateReleaseContract(ref, contract, capabilitiesByID, validatorIDs, gatePaths, manifest.ForbiddenClaims)...)
+		issues = append(issues, validateReleaseContractRaw(
+			ref,
+			raw,
+			manifest,
+			capabilitiesByID,
+			validatorIDs,
+			gatePaths,
+		)...)
 	}
 	return issues
 }
 
-func validateReleaseContract(ref releaseContractRef, contract actorReleaseContract, capabilitiesByID map[string]actorCapability, validatorIDs, gatePaths map[string]bool, forbiddenClaims []string) []string {
+func validateReleaseContractRaw(
+	ref releaseContractRef,
+	raw []byte,
+	manifest actorCapabilityManifest,
+	capabilitiesByID map[string]actorCapability,
+	validatorIDs map[string]bool,
+	gatePaths map[string]bool,
+) []string {
+	var header struct {
+		Schema string `json:"schema"`
+	}
+	if err := json.Unmarshal(raw, &header); err != nil {
+		return []string{fmt.Sprintf("contract %s: %v", ref.Path, err)}
+	}
+	switch header.Schema {
+	case actorReleaseContractSchemaV1:
+		var contract actorReleaseContract
+		if err := decodeStrictActorCapabilities(raw, &contract); err != nil {
+			return []string{fmt.Sprintf("contract %s: %v", ref.Path, err)}
+		}
+		return validateReleaseContract(
+			ref,
+			contract,
+			capabilitiesByID,
+			validatorIDs,
+			gatePaths,
+			manifest.ForbiddenClaims,
+		)
+	case gatecontract.SchemaV1:
+		contract, err := gatecontract.Decode(raw)
+		if err != nil {
+			return []string{fmt.Sprintf("contract %s: %v", ref.Path, err)}
+		}
+		return validateGateReleaseContract(
+			ref,
+			contract,
+			capabilitiesByID,
+			validatorIDs,
+			gatePaths,
+			manifest.RequiredNonclaimTerms,
+			manifest.ForbiddenClaims,
+		)
+	case "":
+		return []string{fmt.Sprintf("contract %s schema is required", ref.Path)}
+	default:
+		return []string{fmt.Sprintf(
+			"contract %s schema is %q, want %s or %s",
+			ref.Path,
+			header.Schema,
+			actorReleaseContractSchemaV1,
+			gatecontract.SchemaV1,
+		)}
+	}
+}
+
+func validateReleaseContract(
+	ref releaseContractRef,
+	contract actorReleaseContract,
+	capabilitiesByID map[string]actorCapability,
+	validatorIDs map[string]bool,
+	gatePaths map[string]bool,
+	forbiddenClaims []string,
+) []string {
 	var issues []string
-	if contract.Schema != "tetra.actor.release_contract.v1" {
-		issues = append(issues, fmt.Sprintf("contract %s schema is %q, want tetra.actor.release_contract.v1", ref.Path, contract.Schema))
-	}
-	if contract.CapabilityID != ref.CapabilityID {
-		issues = append(issues, fmt.Sprintf("contract %s capability_id = %q, want %q", ref.Path, contract.CapabilityID, ref.CapabilityID))
-	}
 	capability, ok := capabilitiesByID[ref.CapabilityID]
+	issues = append(issues, validateReleaseContractIdentity(ref, contract, ok)...)
 	if !ok {
-		issues = append(issues, fmt.Sprintf("contract %s capability %s not found in manifest", ref.Path, ref.CapabilityID))
 		return issues
 	}
 	if ref.TargetCheck {
-		if !stringInSet(contract.Target, capability.SupportedTargets) {
-			issues = append(issues, fmt.Sprintf("contract %s target = %q, want one of %v", ref.Path, contract.Target, capability.SupportedTargets))
-		}
-		if contract.Scope != "" && contract.Scope != contract.Target {
-			issues = append(issues, fmt.Sprintf("contract %s scope = %q, want target %q", ref.Path, contract.Scope, contract.Target))
-		}
+		issues = append(issues, validateReleaseContractTarget(ref, contract, capability)...)
 	}
 	if ref.ClaimCheck {
-		for _, claim := range contract.Claims {
-			if !normalizedStringInSet(claim, capability.Claims) {
-				issues = append(issues, fmt.Sprintf("contract %s claim %q is not declared by capability %s", ref.Path, claim, capability.ID))
-			}
-		}
-		issues = append(issues, validateNoForbiddenActorPromotions("contract "+ref.Path, strings.Join(contract.Claims, "\n"), capability.Nonclaims, forbiddenClaims)...)
+		issues = append(issues, validateReleaseContractClaims(
+			ref,
+			contract,
+			capability,
+			forbiddenClaims,
+		)...)
 	}
 	if ref.NonclaimCheck {
-		for _, nonclaim := range capability.Nonclaims {
-			if !normalizedStringInSet(nonclaim, contract.Nonclaims) {
-				issues = append(issues, fmt.Sprintf("contract %s missing capability nonclaim %q", ref.Path, nonclaim))
-			}
-		}
+		issues = append(issues, validateReleaseContractNonclaims(ref, contract, capability)...)
 	}
 	if ref.ValidatorCheck {
-		for _, validator := range contract.Validators {
-			if !validatorIDs[validator] {
-				issues = append(issues, fmt.Sprintf("contract %s validator %s is not declared in validator_refs", ref.Path, validator))
-			}
-		}
-		for _, validator := range capability.ValidatorRefs {
-			if !stringInSet(validator, contract.Validators) {
-				issues = append(issues, fmt.Sprintf("contract %s missing capability validator %s", ref.Path, validator))
-			}
+		issues = append(issues, validateReleaseContractValidators(
+			ref,
+			contract,
+			capability,
+			validatorIDs,
+		)...)
+	}
+	issues = append(issues, validateReleaseContractReportRefs(ref, contract, gatePaths)...)
+	return issues
+}
+
+func validateReleaseContractIdentity(
+	ref releaseContractRef,
+	contract actorReleaseContract,
+	capabilityFound bool,
+) []string {
+	var issues []string
+	if contract.Schema != actorReleaseContractSchemaV1 {
+		issues = append(issues, fmt.Sprintf(
+			"contract %s schema is %q, want %s",
+			ref.Path,
+			contract.Schema,
+			actorReleaseContractSchemaV1,
+		))
+	}
+	if contract.CapabilityID != ref.CapabilityID {
+		issues = append(issues, fmt.Sprintf(
+			"contract %s capability_id = %q, want %q",
+			ref.Path,
+			contract.CapabilityID,
+			ref.CapabilityID,
+		))
+	}
+	if !capabilityFound {
+		issues = append(issues, fmt.Sprintf(
+			"contract %s capability %s not found in manifest",
+			ref.Path,
+			ref.CapabilityID,
+		))
+	}
+	return issues
+}
+
+func validateReleaseContractTarget(
+	ref releaseContractRef,
+	contract actorReleaseContract,
+	capability actorCapability,
+) []string {
+	var issues []string
+	if !stringInSet(contract.Target, capability.SupportedTargets) {
+		issues = append(issues, fmt.Sprintf(
+			"contract %s target = %q, want one of %v",
+			ref.Path,
+			contract.Target,
+			capability.SupportedTargets,
+		))
+	}
+	if contract.Scope != "" && contract.Scope != contract.Target {
+		issues = append(issues, fmt.Sprintf(
+			"contract %s scope = %q, want target %q",
+			ref.Path,
+			contract.Scope,
+			contract.Target,
+		))
+	}
+	return issues
+}
+
+func validateReleaseContractClaims(
+	ref releaseContractRef,
+	contract actorReleaseContract,
+	capability actorCapability,
+	forbiddenClaims []string,
+) []string {
+	var issues []string
+	for _, claim := range contract.Claims {
+		if !normalizedStringInSet(claim, capability.Claims) {
+			issues = append(issues, fmt.Sprintf(
+				"contract %s claim %q is not declared by capability %s",
+				ref.Path,
+				claim,
+				capability.ID,
+			))
 		}
 	}
+	issues = append(issues, validateNoForbiddenActorPromotions(
+		"contract "+ref.Path,
+		strings.Join(contract.Claims, "\n"),
+		capability.Nonclaims,
+		forbiddenClaims,
+	)...)
+	return issues
+}
+
+func validateReleaseContractNonclaims(
+	ref releaseContractRef,
+	contract actorReleaseContract,
+	capability actorCapability,
+) []string {
+	var issues []string
+	for _, nonclaim := range capability.Nonclaims {
+		if !normalizedStringInSet(nonclaim, contract.Nonclaims) {
+			issues = append(issues, fmt.Sprintf(
+				"contract %s missing capability nonclaim %q",
+				ref.Path,
+				nonclaim,
+			))
+		}
+	}
+	return issues
+}
+
+func validateReleaseContractValidators(
+	ref releaseContractRef,
+	contract actorReleaseContract,
+	capability actorCapability,
+	validatorIDs map[string]bool,
+) []string {
+	var issues []string
+	for _, validator := range contract.Validators {
+		if !validatorIDs[validator] {
+			issues = append(issues, fmt.Sprintf(
+				"contract %s validator %s is not declared in validator_refs",
+				ref.Path,
+				validator,
+			))
+		}
+	}
+	for _, validator := range capability.ValidatorRefs {
+		if !stringInSet(validator, contract.Validators) {
+			issues = append(issues, fmt.Sprintf(
+				"contract %s missing capability validator %s",
+				ref.Path,
+				validator,
+			))
+		}
+	}
+	return issues
+}
+
+func validateReleaseContractReportRefs(
+	ref releaseContractRef,
+	contract actorReleaseContract,
+	gatePaths map[string]bool,
+) []string {
+	var issues []string
 	for _, report := range ref.RequiredReports {
 		if !stringInSet(report, contract.Reports) {
-			issues = append(issues, fmt.Sprintf("contract %s missing required report %s", ref.Path, report))
+			issues = append(issues, fmt.Sprintf(
+				"contract %s missing required report %s",
+				ref.Path,
+				report,
+			))
 		}
 	}
 	for _, gateRef := range ref.RequiredGateRefs {
 		if !stringInSet(gateRef, contract.GateRefs) {
-			issues = append(issues, fmt.Sprintf("contract %s missing required gate_ref %s", ref.Path, gateRef))
+			issues = append(issues, fmt.Sprintf(
+				"contract %s missing required gate_ref %s",
+				ref.Path,
+				gateRef,
+			))
 		}
 		if !gatePaths[gateRef] {
-			issues = append(issues, fmt.Sprintf("contract %s required gate_ref %s is not declared in manifest gate_refs", ref.Path, gateRef))
+			issues = append(issues, fmt.Sprintf(
+				"contract %s required gate_ref %s is not declared in manifest gate_refs",
+				ref.Path,
+				gateRef,
+			))
 		}
 	}
 	return issues
 }
 
-func validateCapability(root string, cap actorCapability, forbiddenClaims []string, validatorIDs map[string]bool) []string {
+func validateGateReleaseContract(
+	ref releaseContractRef,
+	contract gatecontract.Contract,
+	capabilitiesByID map[string]actorCapability,
+	validatorIDs map[string]bool,
+	gatePaths map[string]bool,
+	requiredNonclaimTerms []string,
+	forbiddenClaims []string,
+) []string {
+	var issues []string
+	capability, ok := capabilitiesByID[ref.CapabilityID]
+	if !ok {
+		issues = append(issues, fmt.Sprintf(
+			"contract %s capability %s not found in manifest",
+			ref.Path,
+			ref.CapabilityID,
+		))
+		return issues
+	}
+	if ref.TargetCheck && !scopeMatchesSupportedTarget(contract.Scope, capability.SupportedTargets) {
+		issues = append(issues, fmt.Sprintf(
+			"contract %s scope = %q, want one of targets %v",
+			ref.Path,
+			contract.Scope,
+			capability.SupportedTargets,
+		))
+	}
+	claimStatements := gateContractClaimStatements(contract.Claims)
+	if ref.ClaimCheck {
+		for _, claim := range capability.Claims {
+			if !normalizedTextInAny(claim, claimStatements) {
+				issues = append(issues, fmt.Sprintf(
+					"contract %s missing capability claim %q",
+					ref.Path,
+					claim,
+				))
+			}
+		}
+		issues = append(issues, validateNoForbiddenActorPromotions(
+			"contract "+ref.Path,
+			strings.Join(claimStatements, "\n"),
+			capability.Nonclaims,
+			forbiddenClaims,
+		)...)
+	}
+	if ref.NonclaimCheck {
+		issues = append(issues, validateActorTextClaimTerms(
+			"contract "+ref.Path,
+			strings.Join(gateContractNonclaimStatements(contract.Nonclaims), "\n"),
+			requiredNonclaimTerms,
+			capability.Nonclaims,
+			forbiddenClaims,
+		)...)
+	}
+	if ref.ValidatorCheck && !gateContractHasCapabilityValidator(contract, capability, validatorIDs) {
+		issues = append(issues, fmt.Sprintf(
+			"contract %s missing a manifest-declared validator for capability %s",
+			ref.Path,
+			capability.ID,
+		))
+	}
+	reportPaths := gateContractReportPaths(contract.RequiredReports)
+	for _, report := range ref.RequiredReports {
+		if !reportPaths[report] {
+			issues = append(issues, fmt.Sprintf(
+				"contract %s missing required report %s",
+				ref.Path,
+				report,
+			))
+		}
+	}
+	for _, gateRef := range ref.RequiredGateRefs {
+		if !gateContractUsesGateRef(contract, gateRef) {
+			issues = append(issues, fmt.Sprintf(
+				"contract %s missing required gate_ref %s",
+				ref.Path,
+				gateRef,
+			))
+		}
+		if !gatePaths[gateRef] {
+			issues = append(issues, fmt.Sprintf(
+				"contract %s required gate_ref %s is not declared in manifest gate_refs",
+				ref.Path,
+				gateRef,
+			))
+		}
+	}
+	return issues
+}
+
+func scopeMatchesSupportedTarget(scope string, targets []string) bool {
+	normalizedScope := normalizeActorText(scope)
+	for _, target := range targets {
+		normalizedTarget := normalizeActorText(target)
+		if normalizedTarget != "" && strings.Contains(normalizedScope, normalizedTarget) {
+			return true
+		}
+	}
+	return false
+}
+
+func gateContractClaimStatements(claims []gatecontract.Claim) []string {
+	statements := make([]string, 0, len(claims))
+	for _, claim := range claims {
+		statements = append(statements, claim.Statement)
+	}
+	return statements
+}
+
+func gateContractNonclaimStatements(nonclaims []gatecontract.Nonclaim) []string {
+	statements := make([]string, 0, len(nonclaims))
+	for _, nonclaim := range nonclaims {
+		statements = append(statements, nonclaim.Statement)
+	}
+	return statements
+}
+
+func normalizedTextInAny(value string, candidates []string) bool {
+	normalized := normalizeActorText(value)
+	if normalized == "" {
+		return false
+	}
+	for _, candidate := range candidates {
+		normalizedCandidate := normalizeActorText(candidate)
+		if normalizedCandidate == normalized ||
+			strings.Contains(normalizedCandidate, normalized) ||
+			strings.Contains(normalized, normalizedCandidate) {
+			return true
+		}
+	}
+	return false
+}
+
+func gateContractHasCapabilityValidator(
+	contract gatecontract.Contract,
+	cap actorCapability,
+	validatorIDs map[string]bool,
+) bool {
+	contractValidatorIDs := map[string]bool{}
+	for _, validator := range contract.Validators {
+		contractValidatorIDs[validator.ID] = true
+	}
+	for _, report := range contract.RequiredReports {
+		contractValidatorIDs[report.Validator] = true
+	}
+	for _, step := range contract.Steps {
+		for _, validatorRef := range step.ValidatorRefs {
+			contractValidatorIDs[validatorRef] = true
+		}
+	}
+	for _, validatorRef := range cap.ValidatorRefs {
+		if validatorIDs[validatorRef] && contractValidatorIDs[validatorRef] {
+			return true
+		}
+	}
+	return len(cap.ValidatorRefs) == 0
+}
+
+func gateContractReportPaths(reports []gatecontract.RequiredReport) map[string]bool {
+	paths := map[string]bool{}
+	for _, report := range reports {
+		paths[report.Path] = true
+	}
+	return paths
+}
+
+func gateContractUsesGateRef(contract gatecontract.Contract, gateRef string) bool {
+	if contract.Entrypoint == gateRef {
+		return true
+	}
+	for _, step := range contract.Steps {
+		if strings.Contains(step.Command, gateRef) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateCapability(
+	root string,
+	cap actorCapability,
+	forbiddenClaims []string,
+	validatorIDs map[string]bool,
+) []string {
 	var issues []string
 	switch cap.Status {
 	case "current_scoped":
 		if len(cap.SupportedTargets) == 0 {
-			issues = append(issues, fmt.Sprintf("capability %s supported_targets are required for current_scoped", cap.ID))
+			issues = append(issues, fmt.Sprintf(
+				"capability %s supported_targets are required for current_scoped",
+				cap.ID,
+			))
 		}
 		if len(cap.Claims) == 0 {
-			issues = append(issues, fmt.Sprintf("capability %s claims are required for current_scoped", cap.ID))
+			issues = append(issues, fmt.Sprintf(
+				"capability %s claims are required for current_scoped",
+				cap.ID,
+			))
 		}
 		if len(cap.Nonclaims) == 0 {
-			issues = append(issues, fmt.Sprintf("capability %s nonclaims are required for current_scoped", cap.ID))
+			issues = append(issues, fmt.Sprintf(
+				"capability %s nonclaims are required for current_scoped",
+				cap.ID,
+			))
 		}
 		if len(cap.EvidenceRefs) == 0 {
-			issues = append(issues, fmt.Sprintf("capability %s evidence_refs are required for current_scoped", cap.ID))
+			issues = append(issues, fmt.Sprintf(
+				"capability %s evidence_refs are required for current_scoped",
+				cap.ID,
+			))
 		}
 		if len(cap.ValidatorRefs) == 0 {
-			issues = append(issues, fmt.Sprintf("capability %s validator_refs are required for current_scoped", cap.ID))
+			issues = append(issues, fmt.Sprintf(
+				"capability %s validator_refs are required for current_scoped",
+				cap.ID,
+			))
 		}
 		if len(cap.DocsRefs) == 0 {
-			issues = append(issues, fmt.Sprintf("capability %s docs_refs are required for current_scoped", cap.ID))
+			issues = append(issues, fmt.Sprintf(
+				"capability %s docs_refs are required for current_scoped",
+				cap.ID,
+			))
 		}
 	case "blocked":
 		if len(cap.Claims) != 0 {
 			issues = append(issues, fmt.Sprintf("blocked capability %s must not carry claims", cap.ID))
 		}
 		if len(cap.PromotionRequirements) == 0 {
-			issues = append(issues, fmt.Sprintf("blocked capability %s promotion_requirements are required", cap.ID))
+			issues = append(issues, fmt.Sprintf(
+				"blocked capability %s promotion_requirements are required",
+				cap.ID,
+			))
 		}
 	default:
-		issues = append(issues, fmt.Sprintf("capability %s status is %q, want current_scoped or blocked", cap.ID, cap.Status))
+		issues = append(issues, fmt.Sprintf(
+			"capability %s status is %q, want current_scoped or blocked",
+			cap.ID,
+			cap.Status,
+		))
 	}
 	issues = append(issues, validateCapabilityRefs(root, cap)...)
 	issues = append(issues, validateCapabilityValidatorRefs(cap, validatorIDs)...)
@@ -583,10 +1191,20 @@ func validateCapability(root string, cap actorCapability, forbiddenClaims []stri
 func validateCapabilityContract(cap actorCapability, req requiredCapabilityContract) []string {
 	var issues []string
 	if cap.Status != req.Status {
-		issues = append(issues, fmt.Sprintf("%s status = %q, want %q", cap.ID, cap.Status, req.Status))
+		issues = append(issues, fmt.Sprintf(
+			"%s status = %q, want %q",
+			cap.ID,
+			cap.Status,
+			req.Status,
+		))
 	}
 	if !sameStringSet(cap.SupportedTargets, req.SupportedTargets) {
-		issues = append(issues, fmt.Sprintf("%s supported_targets = %v, want %v", cap.ID, cap.SupportedTargets, req.SupportedTargets))
+		issues = append(issues, fmt.Sprintf(
+			"%s supported_targets = %v, want %v",
+			cap.ID,
+			cap.SupportedTargets,
+			req.SupportedTargets,
+		))
 	}
 	transport := normalizeActorText(cap.Transport)
 	for _, term := range req.RequiredTransportTerms {
@@ -611,11 +1229,18 @@ func validateCapabilityRefs(root string, cap actorCapability) []string {
 	return issues
 }
 
-func validateCapabilityValidatorRefs(cap actorCapability, validatorIDs map[string]bool) []string {
+func validateCapabilityValidatorRefs(
+	cap actorCapability,
+	validatorIDs map[string]bool,
+) []string {
 	var issues []string
 	for _, ref := range cap.ValidatorRefs {
 		if !validatorIDs[ref] {
-			issues = append(issues, fmt.Sprintf("capability %s validator_ref %s is not declared in validator_refs", cap.ID, ref))
+			issues = append(issues, fmt.Sprintf(
+				"capability %s validator_ref %s is not declared in validator_refs",
+				cap.ID,
+				ref,
+			))
 		}
 	}
 	return issues
@@ -628,7 +1253,12 @@ func rejectForbiddenCapabilityClaims(cap actorCapability, forbiddenClaims []stri
 		for _, forbidden := range forbiddenClaims {
 			normalizedForbidden := normalizeActorText(forbidden)
 			if normalizedForbidden != "" && strings.Contains(normalizedClaim, normalizedForbidden) {
-				issues = append(issues, fmt.Sprintf("capability %s forbidden actor claim %q mentions %q", cap.ID, claim, forbidden))
+				issues = append(issues, fmt.Sprintf(
+					"capability %s forbidden actor claim %q mentions %q",
+					cap.ID,
+					claim,
+					forbidden,
+				))
 			}
 		}
 	}

@@ -53,7 +53,12 @@ fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 report_dir_arg="${report_dir%/}"
-report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_perf_gate:")"
+report_dir="$(
+  surface_release_require_fresh_report_dir \
+    "$report_dir_arg" \
+    "$repo_root" \
+    "surface_perf_gate:"
+)"
 baseline_dir="$report_dir/baselines"
 comparison_dir="$report_dir/comparisons"
 mkdir -p "$baseline_dir" "$comparison_dir"
@@ -86,7 +91,10 @@ json_string() {
 
 git_head="$(git rev-parse HEAD 2>/dev/null || echo 0123456789abcdef0123456789abcdef01234567)"
 git_dirty=false
-if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n "$(git ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+untracked_files="$(git ls-files --others --exclude-standard 2>/dev/null || true)"
+if ! git diff --quiet 2>/dev/null ||
+  ! git diff --cached --quiet 2>/dev/null ||
+  [[ -n "$untracked_files" ]]; then
   git_dirty=true
 fi
 version="$(go list -m 2>/dev/null | sed -n '1p' || true)"
@@ -126,7 +134,12 @@ cat > "$baseline_dir/surface-v1-web-warm.json" <<JSON
   "same_os_target": true,
   "same_cold_warm_state": true,
   "environment_captured": true,
-  "budgets": ["steady_frame_time_p95", "frame_allocations", "input_latency_p95", "animation_frame_jitter_p95"]
+  "budgets": [
+    "steady_frame_time_p95",
+    "frame_allocations",
+    "input_latency_p95",
+    "animation_frame_jitter_p95"
+  ]
 }
 JSON
 
@@ -146,7 +159,12 @@ cat > "$comparison_dir/electron-fairness-nonclaim.json" <<JSON
 }
 JSON
 
-go test -buildvcs=false ./tools/validators/surfaceperf ./tools/cmd/validate-surface-perf-report ./tools/cmd/surface-perf-smoke -run 'Surface.*Perf|Memory|Budget|RSS|Frame' -count=1
+go test -buildvcs=false \
+  ./tools/validators/surfaceperf \
+  ./tools/cmd/validate-surface-perf-report \
+  ./tools/cmd/surface-perf-smoke \
+  -run 'Surface.*Perf|Memory|Budget|RSS|Frame' \
+  -count=1
 go run -buildvcs=false ./tools/cmd/surface-perf-smoke --out "$report_path"
 go run -buildvcs=false ./tools/cmd/validate-surface-perf-report --report "$report_path"
 
@@ -184,8 +202,12 @@ cat > "$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes \
+  --write \
+  --root "$report_dir" \
+  --out "$report_dir/artifact-hashes.json"
+go run -buildvcs=false ./tools/cmd/validate-artifact-hashes \
+  --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface performance gate reports: $report_dir"
 echo "Surface performance report: $report_path"

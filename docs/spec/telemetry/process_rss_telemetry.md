@@ -19,10 +19,22 @@ RSS sidecars use:
 tetra.local_benchmark.process_rss_telemetry.v1
 ```
 
+P0 phase-aligned sidecars use:
+
+```text
+tetra.local_benchmark.process_rss_telemetry.v2
+```
+
 The current sidecar method is:
 
 ```text
 linux_procfs_wait4_rss_sampler_v1
+```
+
+The P0 v2 sidecar method is:
+
+```text
+linux_procfs_phase_rss_sampler_v2
 ```
 
 Metric-level methods are:
@@ -59,10 +71,35 @@ linux
 - `samples`: optional capped live RSS samples.
 - `notes`: optional limitations or implementation notes.
 
+## V2 Phase-Aligned Fields
+
+`tetra.local_benchmark.process_rss_telemetry.v2` adds phase-aligned RSS evidence for steady-state
+memory work:
+
+- `workload_kind`: use `steady_state` for allocation/deallocation churn workloads.
+- `mapping_count`: current process mapping count when sampled.
+- each `samples[]` entry may include `phase`; Linux v2 phase samples must include
+  `mapping_count`.
+- Linux harnesses should keep raw `/proc/<pid>/smaps_rollup` snapshots beside the sidecar when
+  that procfs file is available.
+
+For `workload_kind == steady_state`, the sidecar must contain this ordered phase sequence:
+
+```text
+startup
+post_warmup
+steady_round_N
+post_drain
+pre_exit
+```
+
+`steady_round_N` means at least one numbered steady-state round such as `steady_round_1`.
+
 ## Invariants
 
 - `target_os == linux`.
-- `method == linux_procfs_wait4_rss_sampler_v1`.
+- v1 `method == linux_procfs_wait4_rss_sampler_v1`.
+- v2 `method == linux_procfs_phase_rss_sampler_v2`.
 - `program` must be non-empty.
 - `pid` must be non-negative.
 - `exit_status` must be non-negative for normally observed child exits.
@@ -72,7 +109,17 @@ linux
 - `rss_peak_bytes > 0` is required for successful measured linux rows unless the RSS metric is
   `blocked`.
 - every sample item must have a positive RSS byte value.
+- Linux v2 sidecars must include top-level `mapping_count` and per-sample `mapping_count`.
+- v2 steady-state workloads must include the required phase sequence.
 - sidecar paths used by benchmark reports must resolve inside the report artifact root.
+
+## P0 Baseline Harness
+
+`tools/cmd/ram-p0-baseline` generates a `tetra.local_benchmark.process_rss_telemetry.v2`
+sidecar under `reports/stabilization/tetra-ram-p0-baseline-<sha>/` with host fingerprint,
+command manifest, raw phase samples, optional `smaps_rollup` snapshots, validator output, and
+artifact hashes. It is a baseline harness only; it does not claim allocator reuse, release, target
+parity, or performance improvement.
 
 ## Evidence Mapping
 

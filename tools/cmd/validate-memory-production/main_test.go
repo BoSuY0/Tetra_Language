@@ -747,7 +747,7 @@ func TestValidateMemoryProductionReleaseManifestRejectsMemStatsRSSMeasuredClaim(
 }
 
 func validMemoryProductionReport() string {
-	return strings.Join([]string{
+	lines := []string{
 		"",
 		"{",
 		"  \"schema\": \"tetra.memory.production.v1\",",
@@ -756,6 +756,18 @@ func validMemoryProductionReport() string {
 		"  \"host\": \"linux-x64\",",
 		"  \"runtime\": \"memory-linux-x64\",",
 		"  \"source\": \"examples/core/memory/core_memory_smoke.tetra\",",
+	}
+	lines = append(lines, validMemoryProductionProcessLines()...)
+	lines = append(lines, validMemoryProductionBenchmarkLines()...)
+	lines = append(lines, validMemoryProductionContractLines()...)
+	lines = append(lines, validMemoryProductionCaseLines()...)
+	lines = append(lines, validMemoryProductionAuditLines()...)
+	lines = append(lines, "}", "")
+	return strings.Join(lines, "\n")
+}
+
+func validMemoryProductionProcessLines() []string {
+	return []string{
 		"  \"processes\": [",
 		("    {\"name\":\"tetra build\",\"kind\":\"build\",\"path\":\"/tmp/tetra\"," +
 			"\"ran\":true,\"pass\":true,\"exit_code\":0},"),
@@ -772,16 +784,27 @@ func validMemoryProductionReport() string {
 			"^(TestTaskHandleFinalization|TestTaskGroupFinalization|TestIslandFin" +
 			"alization) -count=1\",\"ran\":true,\"pass\":true,\"exit_code\":0}"),
 		"  ],",
+	}
+}
+
+func validMemoryProductionBenchmarkLines() []string {
+	return []string{
 		"  \"benchmarks\": [",
 		("    {\"name\":\"small heap allocation syscall reduction\",\"kind\":\"alloc" +
 			"ator\",\"metric\":\"estimated_os_syscalls\",\"unit\":\"syscalls\",\"eviden" +
 			"ce_class\":\"allocation_report_estimate\",\"method\":\"allocation_report_s" +
 			"ummary\",\"baseline_value\":64,\"measured_value\":1,\"improvement_ratio\":" +
-			"64.0,\"evidence\":\"allocation report schema v2 estimates 64 per_core_s" +
-			"mall_heap allocation intents inside one 64KiB chunk refill; allocati" +
-			"on_report_estimate only, not a runtime measurement\",\"ran\":true,\"pass" +
+			"64.0,\"evidence\":\"allocation report schema v2 estimates 64 process_b" +
+			"ump_small_heap_v0 allocation intents inside one 64KiB chunk refill; " +
+			"allocation_report_estimate only, not a runtime measurement or reuse " +
+			"claim\",\"ran\":true,\"pass" +
 			"\":true}"),
 		"  ],",
+	}
+}
+
+func validMemoryProductionContractLines() []string {
+	return []string{
 		"  \"contracts\": [",
 		("    {\"name\":\"allocator runtime model\",\"status\":\"pass\",\"evidence\"" +
 			":\"allocator lifecycle returns deterministic handles and failure stat" +
@@ -809,6 +832,11 @@ func validMemoryProductionReport() string {
 			"\":\"memory-bearing values cannot cross actor/task boundaries without " +
 			"checked transfer\"}"),
 		"  ],",
+	}
+}
+
+func validMemoryProductionCaseLines() []string {
+	return []string{
 		"  \"cases\": [",
 		("    {\"name\":\"allocator alloc/free lifecycle\",\"kind\":\"positive\",\"r" +
 			"an\":true,\"pass\":true},"),
@@ -876,6 +904,11 @@ func validMemoryProductionReport() string {
 		("    {\"name\":\"deterministic memcpy/memset fuzz\",\"kind\":\"stress\",\"r" +
 			"an\":true,\"pass\":true}"),
 		"  ],",
+	}
+}
+
+func validMemoryProductionAuditLines() []string {
+	return []string{
 		"  \"audit\": [",
 		("    {\"requirement\":\"stable allocator/runtime memory model\",\"artifact" +
 			"\":\"lib/core/memory/memory.tetra; compiler/internal/actorsrt/actorsrt" +
@@ -956,9 +989,7 @@ func validMemoryProductionReport() string {
 			"trypoint writes memory-production-linux-x64.json and runs memory-pro" +
 			"duction-smoke plus validate-memory-production\",\"result\":\"pass\"}"),
 		"  ]",
-		"}",
-		"",
-	}, "\n")
+	}
 }
 
 func validIslandProofVerifierReport() string {
