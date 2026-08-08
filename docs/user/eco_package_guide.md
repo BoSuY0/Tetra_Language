@@ -188,8 +188,8 @@ only validates and reports stale declared artifacts.
 
 ## Gate Evidence
 
-`bash scripts/ci/test-all.sh --full --keep-going` includes an `eco graph bundle
-vault` step that exercises:
+`bash scripts/ci/test-all.sh --full --keep-going` includes an `eco dependency
+bundle vault` step that exercises:
 
 - verify + lock
 - seed export/import

@@ -164,7 +164,7 @@ go run ./tools/cmd/validate-api-docs --docs "$tmp_dir/tetra-docs.md"
 go run ./tools/cmd/gen-docs examples >"$tmp_dir/api-docs.md"
 go run ./tools/cmd/validate-api-docs --docs "$tmp_dir/api-docs.md"
 
-echo "== Eco graph, bundle, and local Todex vault =="
+echo "== Eco dependency lock, bundle, and local Todex vault =="
 mkdir -p "$tmp_dir/project/src"
 cat >"$tmp_dir/project/Tetra.capsule" <<'CAPSULE'
 capsule App:

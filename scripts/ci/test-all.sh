@@ -1153,7 +1153,7 @@ if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "lsp json-rpc stdio" check_lsp_stdio
   run_step "tetra doc examples" check_tetra_doc
   run_step "generated api docs" check_generated_api_docs
-  run_step "eco graph bundle vault" check_eco_suite
+  run_step "eco dependency bundle vault" check_eco_suite
   run_step "cross-target build smoke" check_cross_target_smoke
   run_step "wasm32-wasi smoke schema" \
     check_wasm_smoke_schema "wasm32-wasi"

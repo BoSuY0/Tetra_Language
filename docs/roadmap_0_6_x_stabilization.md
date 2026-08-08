@@ -71,7 +71,7 @@ The full wrapper currently covers:
 - LSP `--stdio-smoke` JSON validation and framed stdio JSON-RPC transcript
   validation.
 - Generated API docs smoke with Markdown shape validation.
-- Local Eco graph with lock JSON validation, project bundle unpack validation,
+- Local Eco dependency lock with JSON validation, project bundle unpack validation,
   and vault store validation.
 - Native host smoke plus build-only smoke for `linux-x64`, `macos-x64`, and
   `windows-x64`.
