@@ -98,6 +98,29 @@ if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/memory-fuzz-short" ]]; then
   fi
   exit 0
 fi
+if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/ram-contract-fuzz-short" ]]; then
+  report_dir=""
+  shift 2
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --report-dir)
+        report_dir="$2"
+        shift 2
+        ;;
+      *)
+        shift
+        ;;
+    esac
+  done
+  if [[ -n "$report_dir" ]]; then
+    mkdir -p -- "$report_dir"
+    printf '{"schema_version":"tetra.ram-contract-fuzz-oracle.v1","observations":[{"mutation":"mutated_proof_id","rejected":true,"validator":"fake","reason":"fake"}],"summary":{"mutations":1,"rejected":1},"non_claims":["no Memory 100%% claim"],"generated_at":"2026-06-10T00:00:00Z"}\n' >"$report_dir/ram-contract-fuzz-oracle.json"
+    printf '{"schema_version":"tetra.ram-contract-report.v1","target":"linux-x64","generated_by":"fake","rows":[],"proofs":[],"summary":{"row_count":0,"artifact_grade":"M0","heap_rows":0,"copy_rows":0,"unbounded_rows":0,"budget_bytes":0},"non_claims":["no Memory 100%% claim"]}\n' >"$report_dir/ram-contract-report.json"
+    printf '{"schema_version":"tetra.ram-contract-fuzz-short.summary.v1","status":"pass","artifacts":{"artifact_hashes":"artifact-hashes.json","oracle_report":"ram-contract-fuzz-oracle.json","summary_md":"ram-contract-fuzz-summary.md","summary_json":"summary.json"},"commands":[{"name":"ram-contract-fuzz-short","command":"go run ./tools/cmd/ram-contract-fuzz-short --report-dir <artifact-dir>","status":"pass"},{"name":"validate-ram-contract-fuzz-oracle","command":"go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report <artifact-dir>/ram-contract-fuzz-oracle.json --artifact-dir <artifact-dir>","status":"pass"}]}\n' >"$report_dir/summary.json"
+    printf '{"schema":"tetra.release-artifact-hashes.v1alpha1","root":".","artifacts":[{"path":"ram-contract-fuzz-oracle.json","sha256":"sha256:0000000000000000000000000000000000000000000000000000000000000000","size":1}]}\n' >"$report_dir/artifact-hashes.json"
+  fi
+  exit 0
+fi
 if [[ "${1:-}" == "test" ]]; then
   pkg="${2:-}"
   shift 2 || true
@@ -142,6 +165,33 @@ if [[ "${1:-}" == "test" ]]; then
         ;;
       ./tools/cmd/memory-fuzz-short)
         printf '%s\n' TestRunMemoryFuzzShortWritesValidatedArtifacts TestRunMemoryFuzzShortRejectsUnsupportedTier TestRunMemoryFuzzShortRejectsStaleReportDir
+        ;;
+      ./tools/cmd/ram-contract-fuzz-short)
+        printf '%s\n' \
+          TestRunRAMContractFuzzShortWritesValidatedArtifacts \
+          TestRunRAMContractFuzzShortRejectsStaleReportDir \
+          TestRAMContractFuzzRejectsMutatedProofID \
+          TestRAMContractFuzzRejectsMutatedProofHash \
+          TestRAMContractFuzzRejectsPlacementDrift \
+          TestRAMContractFuzzRejectsWidenedGrade \
+          TestRAMContractFuzzRejectsMissingBlocker \
+          TestRAMContractFuzzRejectsBudgetDrift \
+          TestRAMContractFuzzRejectsGitHeadDrift \
+          TestRAMContractFuzzRejectsArtifactHashDrift \
+          TestRAMContractFuzzRejectsForbiddenNonclaimText
+        ;;
+      ./tools/cmd/validate-ram-contract-fuzz-oracle)
+        printf '%s\n' \
+          TestValidateRAMContractFuzzOracleAcceptsArtifactBundle \
+          TestValidateRAMContractFuzzOracleRejectsMissingReport \
+          TestValidateRAMContractFuzzOracleRejectsMissingMutation \
+          TestValidateRAMContractFuzzOracleRejectsMutationWithoutArtifactEvidence
+        ;;
+      ./tools/cmd/validate-ram-contract-report)
+        printf '%s\n' TestValidateRAMContractReportAcceptsValidReport TestValidateRAMContractReportRejectsMissingBlocker
+        ;;
+      ./compiler/internal/ramcontract)
+        printf '%s\n' TestBuildReportFromAllocPlanPreservesSourceFactIDAndPlacementProof TestValidateRAMContractReportRejectsHeapFallbackWithoutBlocker TestRAMContractRejectsPlacementProofStableHashMismatch
         ;;
       ./cli/internal/actornet)
         printf '%s\n' TestBrokerCloseWithoutCancelStopsServeWatcher TestBrokerRoutesFramesBetweenLoopbackNodesAndWritesReport TestBrokerReportsNodeDownForMissingDestination
@@ -226,7 +276,7 @@ esac
 	if err := json.Unmarshal(out, &summary); err != nil {
 		t.Fatalf("summary JSON: %v\n%s", err, string(out))
 	}
-	if summary.Status != "fail" || len(summary.Steps) != 17 {
+	if summary.Status != "fail" || len(summary.Steps) != 18 {
 		t.Fatalf("summary = %#v", summary)
 	}
 	if summary.Steps[0].Name != "go test all packages" || summary.Steps[0].Status != "fail" {
@@ -241,8 +291,11 @@ esac
 	if summary.Steps[3].Name != "memory fuzz oracle artifact gate" || summary.Steps[3].Status != "pass" {
 		t.Fatalf("memory fuzz oracle gate step = %#v", summary.Steps[3])
 	}
-	if summary.Steps[4].Name != "host leak blocker suite" || summary.Steps[4].Status != "pass" {
-		t.Fatalf("host leak blocker step = %#v", summary.Steps[4])
+	if summary.Steps[4].Name != "RAM contract fuzz oracle artifact gate" || summary.Steps[4].Status != "pass" {
+		t.Fatalf("RAM contract fuzz oracle gate step = %#v", summary.Steps[4])
+	}
+	if summary.Steps[5].Name != "host leak blocker suite" || summary.Steps[5].Status != "pass" {
+		t.Fatalf("host leak blocker step = %#v", summary.Steps[5])
 	}
 	if summary.Steps[len(summary.Steps)-1].Name != "host smoke linux-x64" || summary.Steps[len(summary.Steps)-1].Status != "pass" {
 		t.Fatalf("last step = %#v", summary.Steps[len(summary.Steps)-1])

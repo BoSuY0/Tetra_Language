@@ -30,6 +30,26 @@ func TestValidateSurfaceReleaseStateAcceptsCurrentLinuxWebScope(t *testing.T) {
 	}
 }
 
+func TestValidateSurfaceReleaseStateRejectsCurrentMorphCapsuleClaim(t *testing.T) {
+	dir := t.TempDir()
+	writeSurfaceReleaseStateFixture(t, dir)
+	manifestPath := filepath.Join(dir, "manifest.json")
+	manifest := strings.Replace(surfaceReleaseStateManifestJSON(), `{"id":"ui.surface-morph-capsule","status":"experimental"}`, `{"id":"ui.surface-morph-capsule","status":"current"}`, 1)
+	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+
+	err := validateSurfaceReleaseState(surfaceReleaseStateOptions{
+		ReportDir:      dir,
+		ExpectedStatus: "current",
+		Scope:          "surface-v1-linux-web",
+		ManifestPath:   manifestPath,
+	})
+	if err == nil || !strings.Contains(err.Error(), "ui.surface-morph-capsule") || !strings.Contains(err.Error(), "want \"experimental\"") {
+		t.Fatalf("validateSurfaceReleaseState error = %v, want Morph experimental-status rejection", err)
+	}
+}
+
 func TestValidateSurfaceReleaseStateRejectsManifestMissingSurfaceFeatureRegistry(t *testing.T) {
 	dir := t.TempDir()
 	writeSurfaceReleaseStateFixture(t, dir)
@@ -132,7 +152,7 @@ func surfaceReleaseStateManifestJSON() string {
     {"id":"ui.surface-toolkit-v1","status":"current"},
     {"id":"ui.surface-text-input-v1","status":"current"},
     {"id":"ui.surface-accessibility-v1","status":"current"},
-    {"id":"ui.surface-morph-capsule","status":"current"},
+    {"id":"ui.surface-morph-capsule","status":"experimental"},
     {"id":"ui.surface-macos-x64","status":"unsupported"},
     {"id":"ui.surface-windows-x64","status":"unsupported"},
     {"id":"ui.surface-wasm32-wasi","status":"unsupported"}

@@ -2771,6 +2771,56 @@ func (l *lowerer) lowerExplicitIslandAllocationLet(name string, info semantics.L
 	return true, 2, nil
 }
 
+func (l *lowerer) lowerExplicitIslandAllocationField(expr frontend.Expr) (bool, int, error) {
+	call, ok := expr.(*frontend.CallExpr)
+	if !ok || call == nil {
+		return false, 0, nil
+	}
+	call = lowerCallExprWithBuiltinAlias(call)
+	if len(call.Args) != 2 {
+		return false, 0, nil
+	}
+	kind, ok := islandSliceKindByBuiltin(call.Name)
+	if !ok {
+		return false, 0, nil
+	}
+	alloc, ok := l.explicitIslandAllocationForCall(call)
+	if !ok {
+		return false, 0, nil
+	}
+	islandSlots, err := l.lowerExpr(call.Args[0])
+	if err != nil {
+		return false, 0, err
+	}
+	if islandSlots != 1 {
+		return false, 0, fmt.Errorf("%s: %s expects island handle argument", frontend.FormatPos(call.At), call.Name)
+	}
+	lengthSlots, err := l.lowerExpr(call.Args[1])
+	if err != nil {
+		return false, 0, err
+	}
+	if lengthSlots != 1 {
+		return false, 0, fmt.Errorf("%s: %s expects length argument", frontend.FormatPos(call.At), call.Name)
+	}
+	l.emit(ir.IRInstr{Kind: kind, Name: alloc.ID, Pos: call.At})
+	return true, 2, nil
+}
+
+func (l *lowerer) explicitIslandAllocationForCall(call *frontend.CallExpr) (allocplan.Allocation, bool) {
+	if call == nil {
+		return allocplan.Allocation{}, false
+	}
+	source := frontend.FormatPos(call.At)
+	for _, alloc := range l.allocationPlan {
+		if alloc.Source == source &&
+			alloc.Builtin == call.Name &&
+			alloc.ActualLoweringStorage == allocplan.StorageExplicitIsland {
+			return alloc, true
+		}
+	}
+	return allocplan.Allocation{}, false
+}
+
 func (l *lowerer) ensureFunctionTempRegion(pos frontend.Position) {
 	if l.functionTempRegionEntered {
 		return
@@ -6617,7 +6667,14 @@ func (l *lowerer) lowerStructConstructorCall(e *frontend.CallExpr, functionField
 		}
 		if slots == 0 {
 			var err error
-			if field.FunctionTypeValue {
+			var lowered bool
+			lowered, slots, err = l.lowerExplicitIslandAllocationField(expr)
+			if err != nil {
+				return 0, true, err
+			}
+			if lowered {
+				// handled
+			} else if field.FunctionTypeValue {
 				slots, err = l.lowerExprAs(expr, field.TypeName)
 			} else {
 				slots, err = l.lowerExprAs(expr, field.TypeName)
@@ -6715,7 +6772,14 @@ func (l *lowerer) lowerStructLiteralExpr(e *frontend.StructLitExpr, functionFiel
 		}
 		if slots == 0 {
 			var err error
-			if field.FunctionTypeValue {
+			var lowered bool
+			lowered, slots, err = l.lowerExplicitIslandAllocationField(expr)
+			if err != nil {
+				return 0, err
+			}
+			if lowered {
+				// handled
+			} else if field.FunctionTypeValue {
 				slots, err = l.lowerExprAs(expr, field.TypeName)
 			} else {
 				slots, err = l.lowerExprAs(expr, field.TypeName)

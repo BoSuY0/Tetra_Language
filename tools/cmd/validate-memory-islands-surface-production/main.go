@@ -70,6 +70,13 @@ var requiredManifestArtifacts = []requiredIntegratedArtifact{
 	{Path: "memory/island-proof-verifier.json", Kind: "island_proof_verifier_report", Schema: "tetra.island.proof.v1"},
 	{Path: "memory/island-proof-memory-report.json", Kind: "island_proof_memory_report", Schema: "tetra.memory-report.v1"},
 	{Path: "memory/memory-fuzz-tier1/island-proof-fuzz-summary.json", Kind: "island_proof_fuzz_summary", Schema: "tetra.island-proof-fuzz-summary.v1"},
+	{Path: "memory/ram-contract/ram-contract-report.json", Kind: "ram_contract_report", Schema: "tetra.ram-contract-report.v1"},
+	{Path: "memory/ram-contract/memory-grade-report.json", Kind: "ram_memory_grade_report", Schema: "tetra.memory-grade-report.v1"},
+	{Path: "memory/ram-contract/proof-store-summary.json", Kind: "ram_proof_store_summary", Schema: "tetra.proof-store-summary.v1"},
+	{Path: "memory/ram-contract/validation-pipeline-coverage.json", Kind: "ram_validation_pipeline_coverage", Schema: "tetra.validation-pipeline-coverage.v1"},
+	{Path: "memory/ram-contract/heap-blockers.json", Kind: "ram_heap_blockers", Schema: "tetra.ram-blockers.v1"},
+	{Path: "memory/ram-contract/copy-blockers.json", Kind: "ram_copy_blockers", Schema: "tetra.ram-blockers.v1"},
+	{Path: "memory/ram-contract/fuzz/ram-contract-fuzz-oracle.json", Kind: "ram_contract_fuzz_oracle", Schema: "tetra.ram-contract-fuzz-oracle.v1"},
 	{Path: "islands-debug-smoke.json", Kind: "islands_debug_smoke_report", Schema: "tetra.release.v0_2_0.smoke-report.v1"},
 	{Path: "surface-release-v1/surface-release-summary.json", Kind: "surface_release_summary", Schema: "tetra.surface.release.v1"},
 	{Path: "surface-experimental-regression/artifact-hashes.json", Kind: "surface_experimental_hash_manifest", Schema: "tetra.release-artifact-hashes.v1alpha1"},
@@ -86,6 +93,14 @@ var requiredHashArtifacts = []string{
 	"memory/island-proof-verifier.json",
 	"memory/island-proof-memory-report.json",
 	"memory/memory-fuzz-tier1/island-proof-fuzz-summary.json",
+	"memory/ram-contract/ram-contract-report.json",
+	"memory/ram-contract/memory-grade-report.json",
+	"memory/ram-contract/proof-store-summary.json",
+	"memory/ram-contract/validation-pipeline-coverage.json",
+	"memory/ram-contract/heap-blockers.json",
+	"memory/ram-contract/copy-blockers.json",
+	"memory/ram-contract/fuzz/ram-contract-fuzz-oracle.json",
+	"memory/ram-contract/artifact-hashes.json",
 	"islands-debug-smoke.json",
 	"surface-release-v1/surface-release-summary.json",
 	"surface-release-v1/artifact-hashes.json",
@@ -338,6 +353,7 @@ func validateRequiredEvidence(reportDir string, gitHead string) []string {
 		}
 	}
 
+	issues = append(issues, validateRAMContractEvidence(filepath.Join(reportDir, "memory", "ram-contract"), gitHead)...)
 	issues = append(issues, validateIslandsDebugSmoke(filepath.Join(reportDir, "islands-debug-smoke.json"), gitHead)...)
 	issues = append(issues, validateSurfaceReleaseSummary(filepath.Join(reportDir, "surface-release-v1", "surface-release-summary.json"), gitHead)...)
 	issues = append(issues, validateHashManifestEnvelope(filepath.Join(reportDir, "memory", "artifact-hashes.json"), "memory hash manifest")...)
@@ -345,6 +361,46 @@ func validateRequiredEvidence(reportDir string, gitHead string) []string {
 	issues = append(issues, validateHashManifestEnvelope(filepath.Join(reportDir, "surface-experimental-regression", "artifact-hashes.json"), "surface experimental hash manifest")...)
 	issues = append(issues, validateSafeViewSummary(filepath.Join(reportDir, "safe-view-lifetime", "safe-view-lifetime-summary.json"))...)
 	issues = append(issues, validateSurfaceAPISummary(filepath.Join(reportDir, "surface-api-stability-v1", "surface-api-stability-summary.json"))...)
+	return issues
+}
+
+func validateRAMContractEvidence(ramDir string, gitHead string) []string {
+	var issues []string
+	for _, artifact := range []struct {
+		Path   string
+		Label  string
+		Schema string
+		Kind   string
+	}{
+		{Path: "ram-contract-report.json", Label: "ram contract report", Schema: "tetra.ram-contract-report.v1"},
+		{Path: "memory-grade-report.json", Label: "RAM memory grade report", Schema: "tetra.memory-grade-report.v1"},
+		{Path: "proof-store-summary.json", Label: "RAM proof store summary", Schema: "tetra.proof-store-summary.v1"},
+		{Path: "validation-pipeline-coverage.json", Label: "RAM validation pipeline coverage", Schema: "tetra.validation-pipeline-coverage.v1"},
+		{Path: "heap-blockers.json", Label: "RAM heap blockers", Schema: "tetra.ram-blockers.v1", Kind: "heap"},
+		{Path: "copy-blockers.json", Label: "RAM copy blockers", Schema: "tetra.ram-blockers.v1", Kind: "copy"},
+		{Path: filepath.Join("fuzz", "ram-contract-fuzz-oracle.json"), Label: "RAM contract fuzz oracle", Schema: "tetra.ram-contract-fuzz-oracle.v1"},
+	} {
+		var envelope struct {
+			Schema        string `json:"schema"`
+			SchemaVersion string `json:"schema_version"`
+			GitHead       string `json:"git_head"`
+			Kind          string `json:"kind"`
+		}
+		if err := readJSON(filepath.Join(ramDir, artifact.Path), &envelope); err != nil {
+			issues = append(issues, fmt.Sprintf("%s missing or invalid: %v", artifact.Label, err))
+			continue
+		}
+		if schemaOf(schemaEnvelope{Schema: envelope.Schema, SchemaVersion: envelope.SchemaVersion}) != artifact.Schema {
+			issues = append(issues, fmt.Sprintf("%s schema is %q, want %s", artifact.Label, schemaOf(schemaEnvelope{Schema: envelope.Schema, SchemaVersion: envelope.SchemaVersion}), artifact.Schema))
+		}
+		if artifact.Kind != "" && envelope.Kind != artifact.Kind {
+			issues = append(issues, fmt.Sprintf("%s kind is %q, want %s", artifact.Label, envelope.Kind, artifact.Kind))
+		}
+		if envelope.GitHead != "" && !sameGitHead(envelope.GitHead, gitHead) {
+			issues = append(issues, fmt.Sprintf("%s git_head %s does not match integrated git_head %s", artifact.Label, envelope.GitHead, gitHead))
+		}
+	}
+	issues = append(issues, validateHashManifestEnvelope(filepath.Join(ramDir, "artifact-hashes.json"), "RAM contract hash manifest")...)
 	return issues
 }
 

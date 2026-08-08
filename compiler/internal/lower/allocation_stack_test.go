@@ -260,6 +260,36 @@ uses alloc, islands, mem:
 	t.Fatalf("main missing island make slice: %#v", fn.Instrs)
 }
 
+func TestLowerExplicitIslandStructReturnCarriesAllocationNames(t *testing.T) {
+	prog := lowerStackAllocationProgram(t, `
+struct PairBuf:
+    left: []u8
+    right: []u8
+
+func make_pair(a: island, b: island) -> PairBuf
+uses alloc, islands, mem:
+    return PairBuf(left: core.island_make_u8(a, 1), right: core.island_make_u8(b, 1))
+
+func main() -> Int:
+    return 0
+`)
+	fn := findIRFunc(t, prog, "make_pair")
+	var names []string
+	for _, instr := range fn.Instrs {
+		if instr.Kind == ir.IRIslandMakeSliceU8 {
+			names = append(names, instr.Name)
+		}
+	}
+	if len(names) != 2 {
+		t.Fatalf("make_pair island slice count = %d, want 2: %#v", len(names), fn.Instrs)
+	}
+	for _, name := range names {
+		if name == "" {
+			t.Fatalf("make_pair emitted island slice without allocation name: %#v", fn.Instrs)
+		}
+	}
+}
+
 func TestLowerCopyIntoChecksDestinationBeforeWriting(t *testing.T) {
 	prog := lowerStackAllocationProgram(t, `
 func main() -> Int

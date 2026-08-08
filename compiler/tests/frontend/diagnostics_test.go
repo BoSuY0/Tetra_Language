@@ -485,7 +485,8 @@ func TestDiagnosticFromUnstructuredErrorBoundary(t *testing.T) {
 
 func TestDiagnosticFromNilErrorBoundary(t *testing.T) {
 	diag := compiler.DiagnosticFromError(nil)
-	if diag != (compiler.Diagnostic{}) {
+	if diag.Code != "" || diag.Message != "" || diag.File != "" || diag.Line != 0 ||
+		diag.Column != 0 || diag.Severity != "" || diag.Hint != "" || len(diag.Details) != 0 {
 		t.Fatalf("compiler.DiagnosticFromError(nil) = %#v, want zero-value diagnostic", diag)
 	}
 }

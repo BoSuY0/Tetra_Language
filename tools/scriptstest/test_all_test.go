@@ -233,10 +233,34 @@ func TestTestAllRunsRAMContractFuzzOracleGate(t *testing.T) {
 		`go run ./tools/cmd/validate-ram-contract-report --report "$fuzz_dir/ram-contract-report.json"`,
 		`TestRunRAMContractFuzzShortWritesValidatedArtifacts`,
 		`TestValidateRAMContractFuzzOracleAcceptsArtifactBundle`,
-		`TestRAMContractEnforcementFailsForHeap`,
+		`TestValidateRAMContractReportRejectsHeapFallbackWithoutBlocker`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("scripts/ci/test-all.sh missing RAM contract fuzz oracle gate requirement %q", want)
+		}
+	}
+}
+
+func TestTestAllRunsRAMContractFuzzGate(t *testing.T) {
+	raw, err := readTestAllScript(t)
+	if err != nil {
+		t.Fatalf("read test-all script: %v", err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		`TestRAMContractFuzzRejectsMutatedProofID`,
+		`TestRAMContractFuzzRejectsMutatedProofHash`,
+		`TestRAMContractFuzzRejectsPlacementDrift`,
+		`TestRAMContractFuzzRejectsWidenedGrade`,
+		`TestRAMContractFuzzRejectsMissingBlocker`,
+		`TestRAMContractFuzzRejectsBudgetDrift`,
+		`TestRAMContractFuzzRejectsGitHeadDrift`,
+		`TestRAMContractFuzzRejectsArtifactHashDrift`,
+		`TestRAMContractFuzzRejectsForbiddenNonclaimText`,
+		`TestValidateRAMContractFuzzOracleRejectsMutationWithoutArtifactEvidence`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("scripts/ci/test-all.sh missing RAM contract fuzz gate requirement %q", want)
 		}
 	}
 }

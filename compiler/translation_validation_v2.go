@@ -149,7 +149,7 @@ func BuildP23TranslationValidationV2() (TranslationValidationV2Report, error) {
 				[]string{
 					"opt.RegisteredPasses returns every current optimizer pass and opt.ValidatePassContract requires translation_validation plus validation.ValidateTranslation.",
 					"RegisteredPasses witness runs NewManager over all registered passes and requires validation metadata on every pass report.",
-					"compiler/internal/opt/manager.go stores translation reports, validation metadata, before dumps, after dumps, and profile_input_policy rows.",
+					"compiler/internal/opt/manager.go stores translation reports, validation metadata, before dumps, after dumps, profile_input_policy rows, and proof transition rows.",
 				},
 				[]string{
 					"go test ./compiler -run 'P23TranslationValidationV2|ValidateP23TranslationValidationV2'",
@@ -196,6 +196,7 @@ func BuildP23TranslationValidationV2() (TranslationValidationV2Report, error) {
 			p23TranslationRow(TranslationValidationV2BoundsProofPreservation, "Bounds proof preservation", "current_supported_subset",
 				[]string{
 					"validation.ValidateTranslation validates input/output proof facts through CheckBoundsProofs and validateProofFactMultiset.",
+					"Optimization validation metadata records proof transition rows for preserved, invalidated, refined, new, and rechecked facts.",
 					"Proof witness preserves a proof-tagged unchecked i32 load and records proof facts compared.",
 					"Negative witness rejects an unchecked bounds load whose proof id disappears after transformation.",
 				},
@@ -357,7 +358,7 @@ func buildP23RegisteredPassesWitness() (TranslationValidationV2Witness, error) {
 			metadata = false
 			break
 		}
-		if row.ValidationMetadata.BeforeHash == "" || row.ValidationMetadata.AfterHash == "" {
+		if row.ValidationMetadata.BeforeHash == "" || row.ValidationMetadata.AfterHash == "" || len(row.ValidationMetadata.ProofTransitions) == 0 {
 			metadata = false
 			break
 		}
@@ -530,6 +531,8 @@ func buildP23HashWitness() (TranslationValidationV2Witness, error) {
 		RequiredFacts:             []string{string(opt.FactIRVerified)},
 		PreservedFacts:            []string{string(opt.FactBoundsProofs)},
 		InvalidatedFacts:          []string{string(opt.FactLiveness)},
+		RequiresRecheck:           []string{string(opt.FactIRVerified)},
+		ProofTransitions:          opt.StandardProofTransitions(),
 		ProofRule:                 string(opt.ProofRulePreserveBoundsInvalidateLiveness),
 		TranslationValidationHook: opt.TranslationHookValidateTranslation,
 		ReportRows:                opt.RequiredP17ReportRows(),

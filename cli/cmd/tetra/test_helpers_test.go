@@ -41,13 +41,14 @@ func stubNativeExec(fn func(string, io.Writer, io.Writer) int) func() {
 }
 
 type cliJSONDiagnostic struct {
-	Code     string `json:"code"`
-	Message  string `json:"message"`
-	File     string `json:"file"`
-	Line     int    `json:"line"`
-	Column   int    `json:"column"`
-	Hint     string `json:"hint"`
-	Severity string `json:"severity"`
+	Code     string                     `json:"code"`
+	Message  string                     `json:"message"`
+	File     string                     `json:"file"`
+	Line     int                        `json:"line"`
+	Column   int                        `json:"column"`
+	Hint     string                     `json:"hint"`
+	Severity string                     `json:"severity"`
+	Details  map[string]json.RawMessage `json:"details"`
 }
 
 func runCLIJSONDiagnostic(t *testing.T, args []string, wantExit int) cliJSONDiagnostic {

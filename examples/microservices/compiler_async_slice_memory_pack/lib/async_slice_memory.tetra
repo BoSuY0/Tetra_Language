@@ -6,22 +6,27 @@ enum SliceErr:
 struct SliceBox:
     bytes: []u8
 
-async func pass(bytes: []u8) -> []u8:
-    return bytes
+async func pass(bytes: []u8) -> []u8
+uses alloc, mem:
+    return bytes.copy()
 
-async func pass_throw(bytes: []u8, fail: Bool) -> []u8 throws SliceErr:
+async func pass_throw(bytes: []u8, fail: Bool) -> []u8 throws SliceErr
+uses alloc, mem:
     if fail:
         throw SliceErr.failed
-    return bytes
+    return bytes.copy()
 
-async func box(bytes: []u8) -> SliceBox:
-    return SliceBox(bytes: bytes)
+async func box(bytes: []u8) -> SliceBox
+uses alloc, mem:
+    return SliceBox(bytes: bytes.copy())
 
-async func sum_local(bytes: []u8) -> Int:
+async func sum_local(bytes: []u8) -> Int
+uses alloc, mem:
     let out: []u8 = await pass(bytes)
     return out[0] + out[1] + out[2]
 
-async func sum_throw_local(bytes: []u8) -> Int throws SliceErr:
+async func sum_throw_local(bytes: []u8) -> Int throws SliceErr
+uses alloc, mem:
     let out: []u8 = try await pass_throw(bytes, false)
     return out[0] + out[1] + out[2]
 

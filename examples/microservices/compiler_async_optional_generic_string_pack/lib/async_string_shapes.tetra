@@ -6,14 +6,16 @@ enum StringShapeErr:
 struct Box<T>:
     value: T
 
-async func maybe_text(text: String) -> String?:
-    let out: String? = text
+async func maybe_text(text: String) -> String?
+uses alloc, mem:
+    let out: String? = text.copy()
     return out
 
-async func maybe_text_throw(text: String, fail: Bool) -> String? throws StringShapeErr:
+async func maybe_text_throw(text: String, fail: Bool) -> String? throws StringShapeErr
+uses alloc, mem:
     if fail:
         throw StringShapeErr.failed
-    let out: String? = text
+    let out: String? = text.copy()
     return out
 
 async func id<T>(value: T) -> T:
@@ -24,31 +26,50 @@ async func id_throw<T>(value: T, fail: Bool) -> T throws StringShapeErr:
         throw StringShapeErr.failed
     return value
 
+async func copy_text(text: String) -> String
+uses alloc, mem:
+    return text.copy()
+
+async func copy_text_throw(text: String, fail: Bool) -> String throws StringShapeErr
+uses alloc, mem:
+    if fail:
+        throw StringShapeErr.failed
+    return text.copy()
+
 async func wrap<T>(value: T) -> Box<T>:
     return Box<T>(value: value)
 
-async func score_optional_local(text: String) -> Int:
+async func wrap_text(text: String) -> Box<String>
+uses alloc, mem:
+    return Box<String>(value: text.copy())
+
+async func score_optional_local(text: String) -> Int
+uses alloc, mem:
     let maybe: String? = await maybe_text(text)
     if let unwrapped = maybe:
         return unwrapped.len
     return 0
 
-async func score_optional_throw_local(text: String) -> Int throws StringShapeErr:
+async func score_optional_throw_local(text: String) -> Int throws StringShapeErr
+uses alloc, mem:
     let maybe: String? = try await maybe_text_throw(text, false)
     if let unwrapped = maybe:
         return unwrapped.len
     return 0
 
-async func score_generic_local(text: String) -> Int:
-    let out: String = await id(text)
+async func score_generic_local(text: String) -> Int
+uses alloc, mem:
+    let out: String = await copy_text(text)
     return out.len
 
-async func score_generic_throw_local(text: String) -> Int throws StringShapeErr:
-    let out: String = try await id_throw(text, false)
+async func score_generic_throw_local(text: String) -> Int throws StringShapeErr
+uses alloc, mem:
+    let out: String = try await copy_text_throw(text, false)
     return out.len
 
-async func score_box_local(text: String) -> Int:
-    let boxed: Box<String> = await wrap(text)
+async func score_box_local(text: String) -> Int
+uses alloc, mem:
+    let boxed: Box<String> = await wrap_text(text)
     return boxed.value.len
 
 async func relay_int(value: Int) -> Int:

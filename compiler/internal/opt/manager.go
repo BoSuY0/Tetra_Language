@@ -6,6 +6,7 @@ import (
 
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/lower"
+	"tetra_language/compiler/internal/proof"
 	"tetra_language/compiler/internal/validation"
 )
 
@@ -62,7 +63,11 @@ type Pass struct {
 	OutputVerifier            string
 	RequiredFacts             []Fact
 	PreservedFacts            []Fact
+	RefinedFacts              []Fact
 	InvalidatedFacts          []Fact
+	NewFacts                  []Fact
+	RequiresRecheck           []Fact
+	ProofTransitions          []proof.Transition
 	ProofRule                 ProofRule
 	ValidationStrategy        ValidationStrategy
 	TranslationValidationHook string
@@ -93,7 +98,11 @@ type PassReport struct {
 	OutputVerifier            string                                     `json:"output_verifier"`
 	RequiredFacts             []Fact                                     `json:"required_facts,omitempty"`
 	PreservedFacts            []Fact                                     `json:"preserved_facts,omitempty"`
+	RefinedFacts              []Fact                                     `json:"refined_facts,omitempty"`
 	InvalidatedFacts          []Fact                                     `json:"invalidated_facts,omitempty"`
+	NewFacts                  []Fact                                     `json:"new_facts,omitempty"`
+	RequiresRecheck           []Fact                                     `json:"requires_recheck,omitempty"`
+	ProofTransitions          []proof.Transition                         `json:"proof_transitions,omitempty"`
 	ProofRule                 ProofRule                                  `json:"proof_rule"`
 	ValidationStrategy        ValidationStrategy                         `json:"validation_strategy"`
 	TranslationValidationHook string                                     `json:"translation_validation_hook"`
@@ -197,7 +206,11 @@ func (m Manager) runSelected(prog *ir.IRProgram, profileEvidence *OptimizerProfi
 				ValidationStrategy:        string(pass.ValidationStrategy),
 				RequiredFacts:             factStrings(pass.RequiredFacts),
 				PreservedFacts:            factStrings(pass.PreservedFacts),
+				RefinedFacts:              factStrings(pass.RefinedFacts),
 				InvalidatedFacts:          factStrings(pass.InvalidatedFacts),
+				NewFacts:                  factStrings(pass.NewFacts),
+				RequiresRecheck:           factStrings(pass.RequiresRecheck),
+				ProofTransitions:          proof.CopyTransitions(pass.ProofTransitions),
 				ProofRule:                 string(pass.ProofRule),
 				TranslationValidationHook: pass.TranslationValidationHook,
 				ReportRows:                append([]string(nil), pass.ReportRows...),
@@ -236,6 +249,36 @@ func factStrings(facts []Fact) []string {
 		out[i] = string(fact)
 	}
 	return out
+}
+
+func StandardRequiresRecheckFacts() []Fact {
+	return []Fact{FactIRVerified}
+}
+
+func StandardProofTransitions() []proof.Transition {
+	return []proof.Transition{
+		{
+			Fact:           string(FactIRVerified),
+			Kind:           proof.TransitionRechecked,
+			BeforeProofIDs: []string{VerifierLowerVerifyProgram + ":input"},
+			AfterProofIDs:  []string{VerifierLowerVerifyProgram + ":output"},
+			Recheck:        VerifierLowerVerifyProgram,
+			Reason:         "output verifier rechecks IR validity after optimization",
+		},
+		{
+			Fact:           string(FactBoundsProofs),
+			Kind:           proof.TransitionPreserved,
+			BeforeProofIDs: []string{"validation.CheckBoundsProofs:input"},
+			AfterProofIDs:  []string{"validation.CheckBoundsProofs:output"},
+			Reason:         "translation validation preserves the bounds proof multiset",
+		},
+		{
+			Fact:           string(FactLiveness),
+			Kind:           proof.TransitionInvalidated,
+			BeforeProofIDs: []string{"optimizer.input:liveness"},
+			Reason:         "stack IR rewrites invalidate local liveness facts",
+		},
+	}
 }
 
 func selectPassesForRun(opt Options, passes []Pass) ([]Pass, error) {
@@ -288,6 +331,12 @@ func ValidatePassContract(pass Pass) error {
 	}
 	if err := validateProofRule(pass); err != nil {
 		return err
+	}
+	if len(pass.ProofTransitions) == 0 {
+		return fmt.Errorf("optimizer pass %q missing proof transition rows", pass.Name)
+	}
+	if err := proof.ValidateTransitions(factStrings(pass.RequiredFacts), factStrings(pass.PreservedFacts), factStrings(pass.RefinedFacts), factStrings(pass.InvalidatedFacts), factStrings(pass.NewFacts), factStrings(pass.RequiresRecheck), pass.ProofTransitions); err != nil {
+		return fmt.Errorf("optimizer pass %q proof transitions invalid: %w", pass.Name, err)
 	}
 	if pass.ValidationStrategy == "" {
 		return fmt.Errorf("optimizer pass %q missing validation strategy", pass.Name)
@@ -347,6 +396,7 @@ func RequiredP17ReportRows() []string {
 		"before_dump",
 		"after_dump",
 		"profile_input_policy",
+		"proof_transitions",
 	}
 }
 
@@ -421,7 +471,11 @@ func newPassReport(pass Pass, profileEvidence *OptimizerProfileInputEvidence) Pa
 		OutputVerifier:            pass.OutputVerifier,
 		RequiredFacts:             append([]Fact(nil), pass.RequiredFacts...),
 		PreservedFacts:            append([]Fact(nil), pass.PreservedFacts...),
+		RefinedFacts:              append([]Fact(nil), pass.RefinedFacts...),
 		InvalidatedFacts:          append([]Fact(nil), pass.InvalidatedFacts...),
+		NewFacts:                  append([]Fact(nil), pass.NewFacts...),
+		RequiresRecheck:           append([]Fact(nil), pass.RequiresRecheck...),
+		ProofTransitions:          proof.CopyTransitions(pass.ProofTransitions),
 		ProofRule:                 pass.ProofRule,
 		ValidationStrategy:        pass.ValidationStrategy,
 		TranslationValidationHook: pass.TranslationValidationHook,

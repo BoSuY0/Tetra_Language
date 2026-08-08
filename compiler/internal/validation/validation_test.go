@@ -215,6 +215,89 @@ func TestCheckBoundsProofsWithPLIRRejectsTypedProofBaseMismatch(t *testing.T) {
 	}
 }
 
+func TestInferIslandReturnSummariesFromPLIRRecordsIslandParamPassThrough(t *testing.T) {
+	prog := &plir.Program{Funcs: []plir.Function{{
+		Name:   "lib.regions.pass_region__T_island",
+		Module: "lib.regions",
+		Summary: &plir.FunctionSummary{
+			ParamNames: []string{"box"},
+			ParamTypes: []string{"lib.regions.Box<island>"},
+			ReturnType: "lib.regions.Box<island>",
+		},
+		Values: []plir.Value{{
+			ID:         "param:box",
+			Kind:       plir.ValueParam,
+			Type:       "lib.regions.Box<island>",
+			Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "box"},
+		}},
+		Ops: []plir.Operation{{
+			ID:     "return_box",
+			Kind:   plir.OpReturn,
+			Inputs: []string{"box"},
+		}},
+	}, {
+		Name:   "lib.math.id_i32",
+		Module: "lib.math",
+		Summary: &plir.FunctionSummary{
+			ParamNames: []string{"value"},
+			ParamTypes: []string{"i32"},
+			ReturnType: "i32",
+		},
+		Values: []plir.Value{{
+			ID:         "param:value",
+			Kind:       plir.ValueParam,
+			Type:       "i32",
+			Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "value"},
+		}},
+		Ops: []plir.Operation{{
+			ID:     "return_value",
+			Kind:   plir.OpReturn,
+			Inputs: []string{"value"},
+		}},
+	}, {
+		Name:   "app.wrap_region",
+		Module: "app",
+		Summary: &plir.FunctionSummary{
+			ParamNames: []string{"region"},
+			ParamTypes: []string{"island"},
+			ReturnType: "app.IslandBox",
+			ReturnResourceSummary: map[string][]plir.ResourceProvenance{
+				"region": {{ParamIndex: 0}},
+			},
+		},
+		Values: []plir.Value{{
+			ID:         "param:region",
+			Kind:       plir.ValueParam,
+			Type:       "island",
+			Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "region"},
+		}},
+		Ops: []plir.Operation{{
+			ID:     "return_box",
+			Kind:   plir.OpReturn,
+			Inputs: []string{"IslandBox.region"},
+		}},
+	}}}
+
+	summaries := InferIslandReturnSummariesFromPLIR(prog)
+	summary, ok := summaries["lib.regions.pass_region__T_island"]
+	if !ok {
+		t.Fatalf("missing island pass-through summary")
+	}
+	if len(summary.retTags) != 1 || summary.retTags[0] != "island-param:0" {
+		t.Fatalf("island summary tags = %#v, want island-param:0", summary.retTags)
+	}
+	if _, ok := summaries["lib.math.id_i32"]; ok {
+		t.Fatalf("non-island i32 pass-through unexpectedly produced summary")
+	}
+	summary, ok = summaries["app.wrap_region"]
+	if !ok {
+		t.Fatalf("missing aggregate island resource summary")
+	}
+	if len(summary.retTags) != 1 || summary.retTags[0] != "island-param:0" {
+		t.Fatalf("aggregate island summary tags = %#v, want island-param:0", summary.retTags)
+	}
+}
+
 func TestCheckBoundsProofsWithPLIRRejectsProofWithoutUse(t *testing.T) {
 	irProg := &ir.IRProgram{Funcs: []ir.IRFunc{{
 		Name: "main",

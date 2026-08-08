@@ -136,6 +136,37 @@ func TestBuildCacheAddingUnusedExportDoesNotRebuildConsumer(t *testing.T) {
 	testkit.AssertModules(t, stats2.CacheHits, []string{"app.game"})
 }
 
+func TestBuildCacheInvalidatesGenericProducerWhenSpecializationSetChanges(t *testing.T) {
+	tmp := t.TempDir()
+	files := map[string]string{
+		"lib/generic.tetra": "module lib.generic\nfun id<T>(value: T): T {\n  return value\n}\nfun forty(): i32 {\n  return 40\n}\n",
+		"app/one.tetra":     "module app.one\nimport lib.generic as g\nfun main(): i32 {\n  return g.forty() + 1\n}\n",
+		"app/two.tetra":     "module app.two\nimport lib.generic as g\nfun main(): i32 {\n  return g.id(42)\n}\n",
+	}
+	writeTestFiles(t, tmp, files)
+	outPath := filepath.Join(tmp, "out", "app")
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	entryOne := filepath.Join(tmp, filepath.FromSlash("app/one.tetra"))
+	stats1, err := compiler.BuildFileWithStats(entryOne, outPath, "linux-x64")
+	if err != nil {
+		t.Fatalf("build first entry: %v", err)
+	}
+	testkit.AssertModules(t, stats1.CompiledModules, []string{"app.one", "lib.generic"})
+
+	entryTwo := filepath.Join(tmp, filepath.FromSlash("app/two.tetra"))
+	stats2, err := compiler.BuildFileWithStats(entryTwo, outPath, "linux-x64")
+	if err != nil {
+		t.Fatalf("build second entry with generic specialization: %v", err)
+	}
+	testkit.AssertModules(t, stats2.CompiledModules, []string{"app.two", "lib.generic"})
+	if containsModule(stats2.CacheHits, "lib.generic") {
+		t.Fatalf("lib.generic cache hit despite changed specialization set: hits=%#v", stats2.CacheHits)
+	}
+}
+
 func TestBuildCacheTransitiveDoesNotRebuildRoot(t *testing.T) {
 	tmp := t.TempDir()
 	files := map[string]string{
@@ -373,4 +404,13 @@ func writeTestFiles(t *testing.T, base string, files map[string]string) {
 			t.Fatalf("write source: %v", err)
 		}
 	}
+}
+
+func containsModule(modules []string, want string) bool {
+	for _, module := range modules {
+		if module == want {
+			return true
+		}
+	}
+	return false
 }

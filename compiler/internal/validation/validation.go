@@ -11,6 +11,7 @@ import (
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/proof"
 )
 
 type Stage string
@@ -84,7 +85,11 @@ type OptimizationMetadataOptions struct {
 	ValidationStrategy        string
 	RequiredFacts             []string
 	PreservedFacts            []string
+	RefinedFacts              []string
 	InvalidatedFacts          []string
+	NewFacts                  []string
+	RequiresRecheck           []string
+	ProofTransitions          []proof.Transition
 	ProofRule                 string
 	TranslationValidationHook string
 	ReportRows                []string
@@ -95,27 +100,31 @@ type OptimizationMetadataOptions struct {
 }
 
 type OptimizationValidationMetadata struct {
-	SchemaVersion             string            `json:"schema_version"`
-	PassName                  string            `json:"pass_name"`
-	InputKind                 string            `json:"input_ir_kind"`
-	OutputKind                string            `json:"output_ir_kind"`
-	InputVerifier             string            `json:"input_verifier"`
-	OutputVerifier            string            `json:"output_verifier"`
-	ValidationStrategy        string            `json:"validation_strategy"`
-	RequiredFacts             []string          `json:"required_facts,omitempty"`
-	PreservedFacts            []string          `json:"preserved_facts,omitempty"`
-	InvalidatedFacts          []string          `json:"invalidated_facts,omitempty"`
-	ProofRule                 string            `json:"proof_rule"`
-	TranslationValidationHook string            `json:"translation_validation_hook"`
-	ReportRows                []string          `json:"report_rows"`
-	NegativeTestMarker        string            `json:"negative_test_marker"`
-	ProfileInputPolicy        string            `json:"profile_input_policy"`
-	ProfileInputDigest        string            `json:"profile_input_digest,omitempty"`
-	ProfileInputSchemaVersion string            `json:"profile_input_schema_version,omitempty"`
-	BeforeHash                string            `json:"before_hash"`
-	AfterHash                 string            `json:"after_hash"`
-	Functions                 []string          `json:"functions"`
-	Translation               TranslationReport `json:"translation"`
+	SchemaVersion             string             `json:"schema_version"`
+	PassName                  string             `json:"pass_name"`
+	InputKind                 string             `json:"input_ir_kind"`
+	OutputKind                string             `json:"output_ir_kind"`
+	InputVerifier             string             `json:"input_verifier"`
+	OutputVerifier            string             `json:"output_verifier"`
+	ValidationStrategy        string             `json:"validation_strategy"`
+	RequiredFacts             []string           `json:"required_facts,omitempty"`
+	PreservedFacts            []string           `json:"preserved_facts,omitempty"`
+	RefinedFacts              []string           `json:"refined_facts,omitempty"`
+	InvalidatedFacts          []string           `json:"invalidated_facts,omitempty"`
+	NewFacts                  []string           `json:"new_facts,omitempty"`
+	RequiresRecheck           []string           `json:"requires_recheck,omitempty"`
+	ProofTransitions          []proof.Transition `json:"proof_transitions,omitempty"`
+	ProofRule                 string             `json:"proof_rule"`
+	TranslationValidationHook string             `json:"translation_validation_hook"`
+	ReportRows                []string           `json:"report_rows"`
+	NegativeTestMarker        string             `json:"negative_test_marker"`
+	ProfileInputPolicy        string             `json:"profile_input_policy"`
+	ProfileInputDigest        string             `json:"profile_input_digest,omitempty"`
+	ProfileInputSchemaVersion string             `json:"profile_input_schema_version,omitempty"`
+	BeforeHash                string             `json:"before_hash"`
+	AfterHash                 string             `json:"after_hash"`
+	Functions                 []string           `json:"functions"`
+	Translation               TranslationReport  `json:"translation"`
 }
 
 func VerifierMap() []StageVerifier {
@@ -298,7 +307,35 @@ func ValidateAllocationPlan(plan *allocplan.Plan) error {
 	return nil
 }
 
+type IslandReturnSummaries map[string]islandReturnSummary
+
+func InferIslandReturnSummaries(prog *ir.IRProgram) IslandReturnSummaries {
+	return inferIslandReturnSummaries(prog)
+}
+
+func InferIslandReturnSummariesFromPLIR(prog *plir.Program) IslandReturnSummaries {
+	summaries := IslandReturnSummaries{}
+	if prog == nil {
+		return summaries
+	}
+	for _, fn := range prog.Funcs {
+		summary, ok := inferIslandReturnSummaryFromPLIR(fn)
+		if ok {
+			summaries[fn.Name] = summary
+		}
+	}
+	return summaries
+}
+
 func ValidateAllocationLowering(plan *allocplan.Plan, prog *ir.IRProgram) error {
+	return validateAllocationLowering(plan, prog, nil)
+}
+
+func ValidateAllocationLoweringWithIslandSummaries(plan *allocplan.Plan, prog *ir.IRProgram, summaries IslandReturnSummaries) error {
+	return validateAllocationLowering(plan, prog, summaries)
+}
+
+func validateAllocationLowering(plan *allocplan.Plan, prog *ir.IRProgram, summaries IslandReturnSummaries) error {
 	if err := ValidateAllocationPlan(plan); err != nil {
 		return err
 	}
@@ -446,7 +483,7 @@ func ValidateAllocationLowering(plan *allocplan.Plan, prog *ir.IRProgram) error 
 	if err := validateFunctionTempRegionResets(prog, regionAllocs); err != nil {
 		return err
 	}
-	if err := validateExplicitIslandLifetimes(prog, expectedIsland); err != nil {
+	if err := validateExplicitIslandLifetimes(prog, expectedIsland, summaries); err != nil {
 		return err
 	}
 	for fn, allocs := range expected {
@@ -606,8 +643,10 @@ func stepFunctionTempRegionResetState(fn ir.IRFunc, cur functionTempRegionResetS
 	}
 }
 
-func validateExplicitIslandLifetimes(prog *ir.IRProgram, expected map[string]map[string]islandExpectation) error {
-	summaries := inferIslandReturnSummaries(prog)
+func validateExplicitIslandLifetimes(prog *ir.IRProgram, expected map[string]map[string]islandExpectation, summaries IslandReturnSummaries) error {
+	if summaries == nil {
+		summaries = inferIslandReturnSummaries(prog)
+	}
 	for _, fn := range prog.Funcs {
 		tracked := expected[fn.Name]
 		if len(tracked) == 0 {
@@ -790,8 +829,8 @@ func stepExplicitIslandLifetimeState(fn ir.IRFunc, cur islandLifetimeState, labe
 	}
 }
 
-func inferIslandReturnSummaries(prog *ir.IRProgram) map[string]islandReturnSummary {
-	summaries := map[string]islandReturnSummary{}
+func inferIslandReturnSummaries(prog *ir.IRProgram) IslandReturnSummaries {
+	summaries := IslandReturnSummaries{}
 	for _, fn := range prog.Funcs {
 		summary, ok := inferIslandReturnSummary(fn)
 		if ok {
@@ -799,6 +838,194 @@ func inferIslandReturnSummaries(prog *ir.IRProgram) map[string]islandReturnSumma
 		}
 	}
 	return summaries
+}
+
+func inferIslandReturnSummaryFromPLIR(fn plir.Function) (islandReturnSummary, bool) {
+	if summary, ok := inferIslandReturnSummaryFromPLIRResourceSummary(fn); ok {
+		return summary, true
+	}
+	if fn.Summary == nil || !plirIslandBearingReturnType(fn.Summary.ReturnType) || len(fn.Summary.ParamNames) == 0 {
+		return islandReturnSummary{}, false
+	}
+	values := plirValuesByID(fn.Values)
+	var merged []string
+	for _, op := range fn.Ops {
+		if op.Kind != plir.OpReturn {
+			continue
+		}
+		ret, ok := plirIslandReturnTags(fn, op, values)
+		if !ok {
+			return islandReturnSummary{}, false
+		}
+		merged = mergeIslandReturnSources(merged, ret)
+	}
+	if !islandSummaryHasTag(merged) {
+		return islandReturnSummary{}, false
+	}
+	return islandReturnSummary{retTags: merged}, true
+}
+
+func inferIslandReturnSummaryFromPLIRResourceSummary(fn plir.Function) (islandReturnSummary, bool) {
+	if fn.Summary == nil || len(fn.Summary.ParamNames) == 0 || len(fn.Summary.ReturnResourceSummary) != 1 {
+		return islandReturnSummary{}, false
+	}
+	if plirSliceLikeReturnType(fn.Summary.ReturnType) {
+		return islandReturnSummary{}, false
+	}
+	for _, provenances := range fn.Summary.ReturnResourceSummary {
+		if len(provenances) != 1 {
+			return islandReturnSummary{}, false
+		}
+		provenance := provenances[0]
+		if provenance.ParamIndex < 0 || provenance.ParamIndex >= len(fn.Summary.ParamNames) {
+			return islandReturnSummary{}, false
+		}
+		if !plirIslandBearingReturnType(fn.Summary.ReturnType) && !plirIslandBearingParamType(fn.Summary, provenance.ParamIndex) {
+			return islandReturnSummary{}, false
+		}
+		return islandReturnSummary{retTags: []string{islandParamTag(provenance.ParamIndex)}}, true
+	}
+	return islandReturnSummary{}, false
+}
+
+func plirIslandReturnTags(fn plir.Function, op plir.Operation, values map[string]plir.Value) ([]string, bool) {
+	if len(op.Inputs) == 0 {
+		return nil, false
+	}
+	tags := make([]string, len(op.Inputs))
+	for i, input := range op.Inputs {
+		returnValues := plirSummaryValuesForPath(input, values)
+		if len(returnValues) == 0 {
+			return nil, false
+		}
+		for _, value := range returnValues {
+			if !plirIslandBearingReturnType(value.Type) && !plirIslandBearingReturnType(fn.Summary.ReturnType) {
+				continue
+			}
+			if slot := plirParamIndexForReturnedValue(fn, value); slot >= 0 {
+				tags[i] = islandParamTag(slot)
+				break
+			}
+		}
+	}
+	return tags, true
+}
+
+func plirValuesByID(values []plir.Value) map[string]plir.Value {
+	out := map[string]plir.Value{}
+	for _, value := range values {
+		out[value.ID] = value
+	}
+	return out
+}
+
+func plirSummaryValuesForPath(path string, values map[string]plir.Value) []plir.Value {
+	if strings.TrimSpace(path) == "" {
+		return nil
+	}
+	if value, ok := values[path]; ok {
+		return []plir.Value{value}
+	}
+	owner := plirIslandSummaryOwnerPath(path)
+	candidates := []string{owner}
+	for _, prefix := range []string{"view:", "alloc_intent:", "local:", "param:"} {
+		candidates = append(candidates, prefix+owner)
+	}
+	if owner != path {
+		candidates = append(candidates, path)
+		for _, prefix := range []string{"view:", "alloc_intent:", "local:", "param:"} {
+			candidates = append(candidates, prefix+path)
+		}
+	}
+	out := []plir.Value(nil)
+	seen := map[string]bool{}
+	for _, candidate := range candidates {
+		if candidate == "" || seen[candidate] {
+			continue
+		}
+		seen[candidate] = true
+		if value, ok := values[candidate]; ok {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func plirParamIndexForReturnedValue(fn plir.Function, value plir.Value) int {
+	if value.Kind != plir.ValueParam && value.Provenance.Kind != plir.ProvenanceParam {
+		return -1
+	}
+	for _, root := range []string{value.ID, value.Provenance.Root, value.Lifetime.Owner} {
+		if index := plirParamIndexForOwner(fn.Summary.ParamNames, root); index >= 0 {
+			return index
+		}
+	}
+	return -1
+}
+
+func plirParamIndexForOwner(paramNames []string, owner string) int {
+	owner = plirIslandSummaryOwnerPath(owner)
+	if dot := strings.Index(owner, "."); dot >= 0 {
+		owner = owner[:dot]
+	}
+	for i, name := range paramNames {
+		if name == owner {
+			return i
+		}
+	}
+	return -1
+}
+
+func plirIslandSummaryOwnerPath(path string) string {
+	path = strings.TrimSpace(path)
+	for {
+		next := path
+		for _, prefix := range []string{"view:", "alloc_intent:", "local:", "param:", "derived:"} {
+			next = strings.TrimPrefix(next, prefix)
+		}
+		if next == path {
+			return path
+		}
+		path = next
+	}
+}
+
+func plirIslandBearingReturnType(typeName string) bool {
+	simple := strings.ToLower(plirIslandSummarySimpleTypeName(typeName))
+	return simple == "island" ||
+		strings.Contains(simple, "<island") ||
+		strings.Contains(simple, "island>") ||
+		strings.Contains(simple, "__t_island") ||
+		strings.Contains(simple, "_island")
+}
+
+func plirIslandBearingParamType(summary *plir.FunctionSummary, index int) bool {
+	if summary == nil || index < 0 || index >= len(summary.ParamTypes) {
+		return false
+	}
+	return plirIslandBearingReturnType(summary.ParamTypes[index])
+}
+
+func plirSliceLikeReturnType(typeName string) bool {
+	typeName = strings.TrimSpace(typeName)
+	return strings.HasPrefix(typeName, "[]") || typeName == "String" || typeName == "str"
+}
+
+func plirIslandSummarySimpleTypeName(typeName string) string {
+	typeName = strings.TrimSpace(typeName)
+	if dot := strings.LastIndex(typeName, "."); dot >= 0 {
+		return strings.TrimSpace(typeName[dot+1:])
+	}
+	return typeName
+}
+
+func islandSummaryHasTag(tags []string) bool {
+	for _, tag := range tags {
+		if tag != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func inferIslandReturnSummary(fn ir.IRFunc) (islandReturnSummary, bool) {
@@ -1558,7 +1785,11 @@ func BuildOptimizationValidationMetadata(before *ir.IRProgram, after *ir.IRProgr
 		ValidationStrategy:        options.ValidationStrategy,
 		RequiredFacts:             append([]string(nil), options.RequiredFacts...),
 		PreservedFacts:            append([]string(nil), options.PreservedFacts...),
+		RefinedFacts:              append([]string(nil), options.RefinedFacts...),
 		InvalidatedFacts:          append([]string(nil), options.InvalidatedFacts...),
+		NewFacts:                  append([]string(nil), options.NewFacts...),
+		RequiresRecheck:           append([]string(nil), options.RequiresRecheck...),
+		ProofTransitions:          proof.CopyTransitions(options.ProofTransitions),
 		ProofRule:                 options.ProofRule,
 		TranslationValidationHook: options.TranslationValidationHook,
 		ReportRows:                append([]string(nil), options.ReportRows...),
@@ -1595,6 +1826,12 @@ func ValidateOptimizationValidationMetadata(meta OptimizationValidationMetadata)
 	}
 	if strings.TrimSpace(meta.ProofRule) == "" {
 		return fmt.Errorf("translation validation metadata: missing proof rule")
+	}
+	if len(meta.ProofTransitions) == 0 {
+		return fmt.Errorf("translation validation metadata: missing proof transition rows")
+	}
+	if err := proof.ValidateTransitions(meta.RequiredFacts, meta.PreservedFacts, meta.RefinedFacts, meta.InvalidatedFacts, meta.NewFacts, meta.RequiresRecheck, meta.ProofTransitions); err != nil {
+		return fmt.Errorf("translation validation metadata: %w", err)
 	}
 	if strings.TrimSpace(meta.TranslationValidationHook) == "" {
 		return fmt.Errorf("translation validation metadata: missing translation validation hook")

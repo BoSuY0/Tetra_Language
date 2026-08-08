@@ -89,6 +89,17 @@ func TestValidateIntegratedReportDirRejectsMissingHashEntry(t *testing.T) {
 	}
 }
 
+func TestIntegratedGateRejectsMissingRAMContractReport(t *testing.T) {
+	reportDir := writeIntegratedFixture(t)
+	_ = os.Remove(filepath.Join(reportDir, "memory", "ram-contract", "ram-contract-report.json"))
+	writeIntegratedHashManifest(t, reportDir, nil)
+
+	err := validateIntegratedReportDir(reportDir, integratedTestHead)
+	if err == nil || !strings.Contains(err.Error(), "ram contract report") {
+		t.Fatalf("validateIntegratedReportDir error = %v, want missing RAM contract report rejection", err)
+	}
+}
+
 func writeIntegratedFixture(t *testing.T) string {
 	t.Helper()
 
@@ -129,6 +140,7 @@ func writeIntegratedFixture(t *testing.T) string {
 		"root":      ".",
 		"artifacts": []any{map[string]any{"path": "memory-production-linux-x64.json", "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 1}},
 	})
+	writeIntegratedRAMContractFixture(t, reportDir, generatedAt)
 	writeJSONFile(t, filepath.Join(reportDir, "islands-debug-smoke.json"), map[string]any{
 		"timestamp":     generatedAt,
 		"target":        "linux-x64",
@@ -203,6 +215,13 @@ func writeIntegratedFixture(t *testing.T) string {
 			map[string]any{"path": "memory/island-proof-verifier.json", "kind": "island_proof_verifier_report", "schema": "tetra.island.proof.v1"},
 			map[string]any{"path": "memory/island-proof-memory-report.json", "kind": "island_proof_memory_report", "schema": "tetra.memory-report.v1"},
 			map[string]any{"path": "memory/memory-fuzz-tier1/island-proof-fuzz-summary.json", "kind": "island_proof_fuzz_summary", "schema": "tetra.island-proof-fuzz-summary.v1"},
+			map[string]any{"path": "memory/ram-contract/ram-contract-report.json", "kind": "ram_contract_report", "schema": "tetra.ram-contract-report.v1"},
+			map[string]any{"path": "memory/ram-contract/memory-grade-report.json", "kind": "ram_memory_grade_report", "schema": "tetra.memory-grade-report.v1"},
+			map[string]any{"path": "memory/ram-contract/proof-store-summary.json", "kind": "ram_proof_store_summary", "schema": "tetra.proof-store-summary.v1"},
+			map[string]any{"path": "memory/ram-contract/validation-pipeline-coverage.json", "kind": "ram_validation_pipeline_coverage", "schema": "tetra.validation-pipeline-coverage.v1"},
+			map[string]any{"path": "memory/ram-contract/heap-blockers.json", "kind": "ram_heap_blockers", "schema": "tetra.ram-blockers.v1"},
+			map[string]any{"path": "memory/ram-contract/copy-blockers.json", "kind": "ram_copy_blockers", "schema": "tetra.ram-blockers.v1"},
+			map[string]any{"path": "memory/ram-contract/fuzz/ram-contract-fuzz-oracle.json", "kind": "ram_contract_fuzz_oracle", "schema": "tetra.ram-contract-fuzz-oracle.v1"},
 			map[string]any{"path": "islands-debug-smoke.json", "kind": "islands_debug_smoke_report", "schema": "tetra.release.v0_2_0.smoke-report.v1"},
 			map[string]any{"path": "surface-release-v1/surface-release-summary.json", "kind": "surface_release_summary", "schema": "tetra.surface.release.v1"},
 			map[string]any{"path": "surface-experimental-regression/artifact-hashes.json", "kind": "surface_experimental_hash_manifest", "schema": "tetra.release-artifact-hashes.v1alpha1"},
@@ -213,6 +232,53 @@ func writeIntegratedFixture(t *testing.T) string {
 	})
 
 	return reportDir
+}
+
+func writeIntegratedRAMContractFixture(t *testing.T, reportDir string, generatedAt string) {
+	t.Helper()
+	ramDir := filepath.Join(reportDir, "memory", "ram-contract")
+	writeJSONFile(t, filepath.Join(ramDir, "ram-contract-report.json"), map[string]any{
+		"schema_version": "tetra.ram-contract-report.v1",
+		"git_head":       integratedTestHead,
+		"target":         "linux-x64",
+	})
+	writeJSONFile(t, filepath.Join(ramDir, "memory-grade-report.json"), map[string]any{
+		"schema_version": "tetra.memory-grade-report.v1",
+		"git_head":       integratedTestHead,
+		"target":         "linux-x64",
+	})
+	writeJSONFile(t, filepath.Join(ramDir, "proof-store-summary.json"), map[string]any{
+		"schema_version": "tetra.proof-store-summary.v1",
+		"git_head":       integratedTestHead,
+		"target":         "linux-x64",
+	})
+	writeJSONFile(t, filepath.Join(ramDir, "validation-pipeline-coverage.json"), map[string]any{
+		"schema_version": "tetra.validation-pipeline-coverage.v1",
+		"git_head":       integratedTestHead,
+		"target":         "linux-x64",
+	})
+	writeJSONFile(t, filepath.Join(ramDir, "heap-blockers.json"), map[string]any{
+		"schema_version": "tetra.ram-blockers.v1",
+		"kind":           "heap",
+		"git_head":       integratedTestHead,
+		"target":         "linux-x64",
+	})
+	writeJSONFile(t, filepath.Join(ramDir, "copy-blockers.json"), map[string]any{
+		"schema_version": "tetra.ram-blockers.v1",
+		"kind":           "copy",
+		"git_head":       integratedTestHead,
+		"target":         "linux-x64",
+	})
+	writeJSONFile(t, filepath.Join(ramDir, "fuzz", "ram-contract-fuzz-oracle.json"), map[string]any{
+		"schema_version": "tetra.ram-contract-fuzz-oracle.v1",
+		"git_head":       integratedTestHead,
+		"generated_at":   generatedAt,
+	})
+	writeJSONFile(t, filepath.Join(ramDir, "artifact-hashes.json"), map[string]any{
+		"schema":    "tetra.release-artifact-hashes.v1alpha1",
+		"root":      ".",
+		"artifacts": []any{map[string]any{"path": "ram-contract-report.json", "sha256": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "size": 1}},
+	})
 }
 
 func writeJSONFile(t *testing.T, path string, value any) {

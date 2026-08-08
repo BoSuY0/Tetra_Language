@@ -365,6 +365,7 @@ func emitExplainReports(outputPath string, target string, checked *semantics.Che
 			return err
 		}
 	}
+	var memoryReportForRAM *memoryfacts.Report
 	if opt.EmitMemoryReport {
 		graph, err := memoryfacts.FromPLIRAndAllocPlan(target, plirProg, allocPlan)
 		if err != nil {
@@ -374,12 +375,24 @@ func emitExplainReports(outputPath string, target string, checked *semantics.Che
 		if err := validateMemoryReportForEmission(graph, report); err != nil {
 			return err
 		}
+		memoryReportForRAM = &report
 		if err := writeReport(outputPath+".memory.json", report); err != nil {
 			return err
 		}
 	}
 	if opt.Explain || opt.EmitRAMContractReport || ramContractEnforcementRequested(opt) {
-		ramReport := ramcontract.BuildReportFromAllocPlan(allocPlan, target, reportGitHead(), "tetra-compiler")
+		if memoryReportForRAM == nil {
+			graph, err := memoryfacts.FromPLIRAndAllocPlan(target, plirProg, allocPlan)
+			if err != nil {
+				return err
+			}
+			report := memoryfacts.BuildReportFromGraph(graph)
+			if err := validateMemoryReportForEmission(graph, report); err != nil {
+				return err
+			}
+			memoryReportForRAM = &report
+		}
+		ramReport := ramcontract.BuildReportFromAllocPlanAndMemoryReport(allocPlan, *memoryReportForRAM, target, reportGitHead(), "tetra-compiler")
 		if err := ramcontract.ValidateReport(ramReport); err != nil {
 			return fmt.Errorf("validate RAM contract report: %w", err)
 		}
@@ -391,7 +404,7 @@ func emitExplainReports(outputPath string, target string, checked *semantics.Che
 		if err := ramcontract.ValidateProofStoreSummary(proofStore); err != nil {
 			return fmt.Errorf("validate proof store summary: %w", err)
 		}
-		pipeline := ramcontract.BuildPipelineCoverage(target, ramReport.GitHead, "tetra-compiler", buildEntrypointForOptions(opt), outputPath, []string{
+		pipeline := ramcontract.BuildPipelineCoverage(target, ramReport.GitHead, "tetra-compiler", buildEntrypointForOptions(target, opt), outputPath, []string{
 			"plir.VerifyProgram",
 			"allocplan.VerifyPlan",
 			"validation.ValidateAllocationLowering",
@@ -425,7 +438,11 @@ func emitExplainReports(outputPath string, target string, checked *semantics.Che
 					return err
 				}
 			}
-			if err := os.WriteFile(outputPath+".ram-contract.txt", []byte(formatRAMContractText(ramReport)), 0o644); err != nil {
+			ramContractText, err := ramcontract.FormatExplanation(ramReport)
+			if err != nil {
+				return fmt.Errorf("format RAM contract explanation: %w", err)
+			}
+			if err := os.WriteFile(outputPath+".ram-contract.txt", []byte(ramContractText), 0o644); err != nil {
 				return err
 			}
 		}
@@ -474,9 +491,33 @@ func ramContractEnforcementRequested(opt BuildOptions) bool {
 	return opt.FailIfHeap || opt.FailIfCopy || opt.FailIfUnbounded || opt.MemoryBudgetBytes > 0 || strings.TrimSpace(opt.RAMContractFile) != ""
 }
 
-func buildEntrypointForOptions(opt BuildOptions) string {
+func emitInterfaceOnlyPipelineCoverage(outputPath string, target string, opt BuildOptions) error {
+	if !opt.Explain && !opt.EmitRAMContractReport && !ramContractEnforcementRequested(opt) {
+		return nil
+	}
+	pipeline := ramcontract.BuildPipelineCoverageForEntry(target, reportGitHead(), "tetra-compiler", ramcontract.PipelineEntry{
+		Entrypoint: "InterfaceOnly",
+		Status:     "formal_exemption_with_reason",
+		Exemption:  "interface-only build type-checks the API graph and emits no code artifact",
+	})
+	if err := ramcontract.ValidatePipelineCoverage(pipeline); err != nil {
+		return fmt.Errorf("validate pipeline coverage: %w", err)
+	}
+	if opt.Explain || opt.EmitRAMContractReport {
+		return writeReport(outputPath+".validation-pipeline-coverage.json", pipeline)
+	}
+	return nil
+}
+
+func buildEntrypointForOptions(target string, opt BuildOptions) string {
 	if opt.InterfaceOnly {
 		return "InterfaceOnly"
+	}
+	switch target {
+	case "wasm32-wasi":
+		return "buildWASM32WASIWithStatsOpt"
+	case "wasm32-web":
+		return "buildWASM32WEBWithStatsOpt"
 	}
 	switch opt.Emit {
 	case EmitObject:
@@ -499,29 +540,6 @@ func reportGitHead() string {
 		return "unknown"
 	}
 	return head
-}
-
-func formatRAMContractText(report ramcontract.Report) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "RAM contract report\n")
-	fmt.Fprintf(&b, "target: %s\n", report.Target)
-	fmt.Fprintf(&b, "artifact grade: %s\n", report.Summary.ArtifactGrade)
-	fmt.Fprintf(&b, "rows: %d heap: %d copy: %d unbounded: %d budget_bytes: %d\n",
-		report.Summary.RowCount, report.Summary.HeapRows, report.Summary.CopyRows, report.Summary.UnboundedRows, report.Summary.BudgetBytes)
-	for _, row := range report.Rows {
-		fmt.Fprintf(&b, "%s %s %s grade=%s placement=%s", row.Function, row.SiteID, row.Intent, row.ContractGrade, row.Placement)
-		if len(row.ProofIDs) > 0 {
-			fmt.Fprintf(&b, " proof_ids=%s", strings.Join(row.ProofIDs, ","))
-		}
-		if len(row.Blockers) > 0 {
-			fmt.Fprintf(&b, " blockers=%s", strings.Join(row.Blockers, ","))
-		}
-		if row.CopyReason != "" {
-			fmt.Fprintf(&b, " copy_reason=%s", row.CopyReason)
-		}
-		b.WriteByte('\n')
-	}
-	return b.String()
 }
 
 func validateMemoryReportForEmission(graph *memoryfacts.Graph, report memoryfacts.Report) error {

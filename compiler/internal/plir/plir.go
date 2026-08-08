@@ -468,8 +468,12 @@ func (b *builder) build() error {
 				borrow = BorrowMut
 			case "consume":
 				borrow = BorrowMove
-			default:
+			case "borrow":
 				borrow = BorrowImm
+			default:
+				if isMemoryBackedType(info.TypeName) {
+					borrow = BorrowImm
+				}
 			}
 			break
 		}

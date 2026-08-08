@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/proof"
 )
 
 func TestManagerVerifiesBeforeAndAfterPass(t *testing.T) {
@@ -253,6 +254,33 @@ func TestManagerRejectsProfileGuidedRewritePolicyUntilValidationExists(t *testin
 	}
 }
 
+func TestOptimizerRequiresProofTransitionRows(t *testing.T) {
+	pass := p17ContractTestPass("missing-proof-transition-evidence")
+	pass.ReportRows = removeManagerTestString(pass.ReportRows, "proof_transitions")
+	_, err := NewManager().Run(validTinyProgram(), pass)
+	if err == nil || !strings.Contains(err.Error(), "proof_transitions") {
+		t.Fatalf("Run error = %v, want missing proof_transitions row", err)
+	}
+
+	pass = p17ContractTestPass("missing-proof-transition-rows")
+	pass.ProofTransitions = nil
+	_, err = NewManager().Run(validTinyProgram(), pass)
+	if err == nil || !strings.Contains(err.Error(), "missing proof transition rows") {
+		t.Fatalf("Run error = %v, want missing proof transition rows", err)
+	}
+}
+
+func TestOptimizerRejectsInvalidatedFactConsumption(t *testing.T) {
+	pass := p17ContractTestPass("invalidated-fact-consumer")
+	pass.RequiredFacts = append(pass.RequiredFacts, FactLiveness)
+	pass.RequiresRecheck = removeFact(pass.RequiresRecheck, FactLiveness)
+	pass.ProofTransitions = append([]proof.Transition(nil), pass.ProofTransitions...)
+	_, err := NewManager().Run(validTinyProgram(), pass)
+	if err == nil || !strings.Contains(err.Error(), "consumes invalidated fact") {
+		t.Fatalf("Run error = %v, want invalidated fact consumption rejection", err)
+	}
+}
+
 func TestRegisteredOptimizerPassesExposeP17ContractEvidence(t *testing.T) {
 	passes := RegisteredPasses()
 	wantNames := map[string]bool{
@@ -301,6 +329,12 @@ func TestRegisteredOptimizerPassesExposeP17ContractEvidence(t *testing.T) {
 		if row.ProfileInputPolicy != ProfileInputUnused {
 			t.Fatalf("%s profile input policy = %q, want %q", row.Name, row.ProfileInputPolicy, ProfileInputUnused)
 		}
+		if !containsFact(row.RequiresRecheck, FactIRVerified) {
+			t.Fatalf("%s requires_recheck missing %q: %#v", row.Name, FactIRVerified, row)
+		}
+		if len(row.ProofTransitions) == 0 {
+			t.Fatalf("%s proof transitions missing: %#v", row.Name, row)
+		}
 		for _, want := range RequiredP17ReportRows() {
 			if !containsString(row.ReportRows, want) {
 				t.Fatalf("%s report rows missing %q: %#v", row.Name, want, row.ReportRows)
@@ -320,6 +354,12 @@ func TestRegisteredOptimizerPassesExposeP17ContractEvidence(t *testing.T) {
 		}
 		if row.ValidationMetadata.ProfileInputPolicy != string(ProfileInputUnused) {
 			t.Fatalf("%s validation profile metadata = %+v", row.Name, row.ValidationMetadata)
+		}
+		if !containsString(row.ValidationMetadata.RequiresRecheck, string(FactIRVerified)) {
+			t.Fatalf("%s validation metadata requires_recheck missing %q: %+v", row.Name, FactIRVerified, row.ValidationMetadata)
+		}
+		if len(row.ValidationMetadata.ProofTransitions) == 0 {
+			t.Fatalf("%s validation metadata proof transitions missing: %+v", row.Name, row.ValidationMetadata)
 		}
 	}
 }
@@ -423,6 +463,8 @@ func p17ContractTestPass(name string) Pass {
 		RequiredFacts:             []Fact{FactIRVerified},
 		PreservedFacts:            []Fact{FactBoundsProofs},
 		InvalidatedFacts:          []Fact{FactLiveness},
+		RequiresRecheck:           StandardRequiresRecheckFacts(),
+		ProofTransitions:          StandardProofTransitions(),
 		ProofRule:                 ProofRulePreserveBoundsInvalidateLiveness,
 		ValidationStrategy:        ValidationTranslation,
 		TranslationValidationHook: TranslationHookValidateTranslation,
@@ -456,4 +498,33 @@ func containsString(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func containsFact(values []Fact, want Fact) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
+func removeManagerTestString(values []string, remove string) []string {
+	out := values[:0]
+	for _, value := range values {
+		if value != remove {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func removeFact(values []Fact, remove Fact) []Fact {
+	out := values[:0]
+	for _, value := range values {
+		if value != remove {
+			out = append(out, value)
+		}
+	}
+	return out
 }

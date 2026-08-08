@@ -35,7 +35,7 @@ func TestP23TranslationValidationV2CoversSupportedOptimizerSubset(t *testing.T) 
 	p23AssertTranslationRow(t, rows[TranslationValidationV2RegisteredPasses], []string{"RegisteredPasses", "translation_validation", "validation metadata"})
 	p23AssertTranslationRow(t, rows[TranslationValidationV2SymbolicScalar], []string{"symbolic", "scalar arithmetic", "semantic local equivalence"})
 	p23AssertTranslationRow(t, rows[TranslationValidationV2MemoryEquivalence], []string{"i32 slice", "memory", "backend matrix"})
-	p23AssertTranslationRow(t, rows[TranslationValidationV2BoundsProofPreservation], []string{"proof facts", "missing proof id", "bounds proof"})
+	p23AssertTranslationRow(t, rows[TranslationValidationV2BoundsProofPreservation], []string{"proof facts", "missing proof id", "bounds proof", "proof transition"})
 	p23AssertTranslationRow(t, rows[TranslationValidationV2AllocationPlanPreservation], []string{"ValidateAllocationLowering", "allocation plan"})
 	p23AssertTranslationRow(t, rows[TranslationValidationV2MachineCheckableHashes], []string{"sha256", "before", "after"})
 

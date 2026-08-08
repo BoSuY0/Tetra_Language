@@ -6,29 +6,35 @@ enum StringErr:
 struct StringBox:
     text: String
 
-async func pass(text: String) -> String:
-    return text
+async func pass(text: String) -> String
+uses alloc, mem:
+    return text.copy()
 
-async func pass_throw(text: String, fail: Bool) -> String throws StringErr:
+async func pass_throw(text: String, fail: Bool) -> String throws StringErr
+uses alloc, mem:
     if fail:
         throw StringErr.failed
-    return text
+    return text.copy()
 
-async func box(text: String) -> StringBox:
-    return StringBox(text: text)
+async func box(text: String) -> StringBox
+uses alloc, mem:
+    return StringBox(text: text.copy())
 
 async func pass_int(value: Int) -> Int:
     return value
 
-async func score_local(text: String) -> Int:
+async func score_local(text: String) -> Int
+uses alloc, mem:
     let out: String = await pass(text)
     return out.len
 
-async func score_throw_local(text: String) -> Int throws StringErr:
+async func score_throw_local(text: String) -> Int throws StringErr
+uses alloc, mem:
     let out: String = try await pass_throw(text, false)
     return out.len
 
-async func score_box_local(text: String) -> Int:
+async func score_box_local(text: String) -> Int
+uses alloc, mem:
     let boxed: StringBox = await box(text)
     return boxed.text.len
 

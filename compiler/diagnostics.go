@@ -10,13 +10,14 @@ import (
 )
 
 type Diagnostic struct {
-	Code     string `json:"code"`
-	Message  string `json:"message"`
-	File     string `json:"file,omitempty"`
-	Line     int    `json:"line,omitempty"`
-	Column   int    `json:"column,omitempty"`
-	Severity string `json:"severity"`
-	Hint     string `json:"hint,omitempty"`
+	Code     string         `json:"code"`
+	Message  string         `json:"message"`
+	File     string         `json:"file,omitempty"`
+	Line     int            `json:"line,omitempty"`
+	Column   int            `json:"column,omitempty"`
+	Severity string         `json:"severity"`
+	Hint     string         `json:"hint,omitempty"`
+	Details  map[string]any `json:"details,omitempty"`
 }
 
 const (
@@ -99,11 +100,15 @@ func DiagnosticFromError(err error) Diagnostic {
 		return Diagnostic{}
 	}
 	if coded, ok := err.(interface{ DiagnosticCode() string }); ok {
-		return Diagnostic{
+		diag := Diagnostic{
 			Code:     defaultString(coded.DiagnosticCode(), DiagnosticCodeParse),
 			Message:  err.Error(),
 			Severity: "error",
 		}
+		if detailed, ok := err.(interface{ DiagnosticDetails() map[string]any }); ok {
+			diag.Details = detailed.DiagnosticDetails()
+		}
+		return diag
 	}
 	if info, ok := frontend.DiagnosticForError(err); ok {
 		return Diagnostic{

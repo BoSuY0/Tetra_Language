@@ -1235,10 +1235,52 @@ func TestVerifyRAMContractCompilerDocsRejectsForbiddenClaim(t *testing.T) {
 	}
 }
 
+func TestRAMContractAuditRejectsForbiddenClaim(t *testing.T) {
+	paths := writeRAMContractDocsSet(t, validRAMContractDocsBody())
+	body := validRAMContractDocsBody() + "\nThis audit proves Memory 100% and is a clean release-candidate checkout.\n"
+	if err := os.WriteFile(paths.Readiness, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := verifyRAMContractCompilerDocs(paths, []featureManifest{validVerifyDocsRAMContractFeature()})
+	if err == nil {
+		t.Fatalf("expected RAM contract final audit forbidden claim failure")
+	}
+	lower := strings.ToLower(err.Error())
+	for _, want := range []string{"memory 100", "clean release-candidate"} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("expected %q in error, got %v", want, err)
+		}
+	}
+}
+
 func TestVerifyRAMContractCompilerDocsAcceptsScopedEvidence(t *testing.T) {
 	paths := writeRAMContractDocsSet(t, validRAMContractDocsBody())
 	if err := verifyRAMContractCompilerDocs(paths, []featureManifest{validVerifyDocsRAMContractFeature()}); err != nil {
 		t.Fatalf("verifyRAMContractCompilerDocs: %v", err)
+	}
+}
+
+func TestReleaseNotesPreserveRAMNonclaims(t *testing.T) {
+	raw, err := os.ReadFile(filepath.FromSlash("../../../docs/release-notes/v0_4_0.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"RAM Contract Compiler",
+		"scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh",
+		"no zero heap for all programs claim",
+		"no zero-copy for all programs claim",
+		"no full formal proof claim",
+		"no all-target RAM parity claim",
+		"no performance claim",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("release notes missing RAM contract nonclaim/evidence phrase %q", want)
+		}
+	}
+	if claims := forbiddenRAMContractClaims(text); len(claims) > 0 {
+		t.Fatalf("release notes contain forbidden RAM contract claims: %v", claims)
 	}
 }
 
@@ -1281,6 +1323,13 @@ func validRAMContractDocsBody() string {
 		"tetra.proof-store-summary.v1",
 		"tetra.validation-pipeline-coverage.v1",
 		"tetra.ram-blockers.v1",
+		"schema_version",
+		"generated_by",
+		"contract_grade",
+		"placement",
+		"validation_status",
+		"proof_ids",
+		"proofs",
 		"compiler-owned facts",
 		"MemoryFactGraph",
 		"AllocPlan",
@@ -1306,6 +1355,9 @@ func validRAMContractDocsBody() string {
 		"validate-heap-blockers",
 		"validate-copy-blockers",
 		"validate-ram-contract-fuzz-oracle",
+		"not benchmark evidence",
+		"not performance evidence",
+		"not proof completeness evidence",
 		"validate-ram-contract-release",
 		"scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh",
 		".github/workflows/ci.yml",

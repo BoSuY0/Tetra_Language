@@ -670,11 +670,12 @@ uses alloc, mem:
 		t.Fatalf("write source: %v", err)
 	}
 	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
-		Jobs:             1,
-		EmitPLIR:         true,
-		EmitProof:        true,
-		EmitAllocReport:  true,
-		EmitMemoryReport: true,
+		Jobs:                  1,
+		EmitPLIR:              true,
+		EmitProof:             true,
+		EmitAllocReport:       true,
+		EmitMemoryReport:      true,
+		EmitRAMContractReport: true,
 	}); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt: %v", err)
 	}
@@ -707,6 +708,76 @@ uses alloc, mem:
 	}
 	if !strings.Contains(string(memoryRaw), `"claim": "copy_into_destination_fact_id"`) {
 		t.Fatalf("memory report missing copy_into destination fact:\n%s", memoryRaw)
+	}
+
+	ramRaw, err := os.ReadFile(outPath + ".ram-contract.json")
+	if err != nil {
+		t.Fatalf("read RAM contract report: %v", err)
+	}
+	if !strings.Contains(string(ramRaw), `"intent": "copy_into_no_allocation"`) ||
+		strings.Contains(string(ramRaw), `"value_id": "alloc_intent:n"`) {
+		t.Fatalf("RAM contract report missing copy_into_no_allocation or treats copy_into as allocation:\n%s", ramRaw)
+	}
+
+	copyBlockersRaw, err := os.ReadFile(outPath + ".copy-blockers.json")
+	if err != nil {
+		t.Fatalf("read copy blockers report: %v", err)
+	}
+	if !strings.Contains(string(copyBlockersRaw), `"copy_reason": "copy_into_no_allocation`) {
+		t.Fatalf("copy blockers report missing copy_into reason:\n%s", copyBlockersRaw)
+	}
+}
+
+func TestBuildExplainRAMContractTextShowsActionableRows(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+
+	dir := t.TempDir()
+	srcPath := filepath.Join(dir, "app.tetra")
+	outPath := filepath.Join(dir, "app")
+	src := `
+func main() -> Int
+uses alloc, mem:
+    var small: []i32 = make_i32(2)
+    var large: []i32 = make_i32(2048)
+    small[0] = 1
+    large[0] = 2
+    return small[0] + large[0]
+`
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
+		Jobs:                  1,
+		Explain:               true,
+		EmitRAMContractReport: true,
+	}); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+
+	textRaw, err := os.ReadFile(outPath + ".ram-contract.txt")
+	if err != nil {
+		t.Fatalf("read RAM contract text: %v", err)
+	}
+	text := string(textRaw)
+	for _, want := range []string{
+		"RAM contract explanation",
+		"JSON reports remain canonical",
+		"Function grades",
+		"function=main",
+		"placement=heap_bounded",
+		"grade=M4",
+		"proof_ids=proof:ram:",
+		"blockers=",
+		"next_fix=",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("RAM contract text missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(strings.ToLower(text), "optimized") {
+		t.Fatalf("RAM contract text must not claim optimized for conservative rows:\n%s", text)
 	}
 }
 

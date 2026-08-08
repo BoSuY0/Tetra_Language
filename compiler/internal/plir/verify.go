@@ -661,27 +661,34 @@ func summaryReturnIsBorrowed(value Value) bool {
 	if value.Borrow != BorrowNone {
 		return true
 	}
-	if value.Provenance.Kind == ProvenanceParam && strings.TrimSpace(value.Provenance.Root) != "" {
-		return true
-	}
 	return strings.Contains(summaryOwnerPath(value.Provenance.Root), ".")
 }
 
 func memoryBearingSummaryType(typeName string) bool {
 	typeName = strings.TrimSpace(typeName)
+	simple := strings.ToLower(summarySimpleTypeName(typeName))
 	return typeName == "ptr" ||
 		typeName == "String" ||
 		typeName == "island" ||
 		strings.HasPrefix(typeName, "[]") ||
-		strings.Contains(strings.ToLower(typeName), "resource")
+		strings.Contains(simple, "resource")
 }
 
 func borrowedRegionSummaryType(typeName string) bool {
 	typeName = strings.TrimSpace(typeName)
+	simple := strings.ToLower(summarySimpleTypeName(typeName))
 	return typeName == "String" ||
 		typeName == "island" ||
 		strings.HasPrefix(typeName, "[]") ||
-		strings.Contains(strings.ToLower(typeName), "resource")
+		strings.Contains(simple, "resource")
+}
+
+func summarySimpleTypeName(typeName string) string {
+	typeName = strings.TrimSpace(typeName)
+	if dot := strings.LastIndex(typeName, "."); dot >= 0 {
+		return strings.TrimSpace(typeName[dot+1:])
+	}
+	return typeName
 }
 
 func isTaskSummaryOperation(op Operation) bool {

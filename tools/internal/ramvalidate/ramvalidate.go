@@ -1,6 +1,8 @@
 package ramvalidate
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -186,8 +188,26 @@ func ValidateReport(report Report) error {
 		issues = append(issues, "rows are required")
 	}
 	proofs := map[string]ProofSummary{}
-	for _, proof := range report.Proofs {
+	for i, proof := range report.Proofs {
+		if strings.TrimSpace(proof.ProofID) == "" {
+			issues = append(issues, fmt.Sprintf("proof %d: proof_id is required", i))
+			continue
+		}
+		if _, ok := proofs[proof.ProofID]; ok {
+			issues = append(issues, fmt.Sprintf("proof %d: duplicate proof_id %q", i, proof.ProofID))
+		}
 		proofs[proof.ProofID] = proof
+		if strings.TrimSpace(proof.Kind) == "" || strings.TrimSpace(proof.Subject) == "" || strings.TrimSpace(proof.StableHash) == "" {
+			issues = append(issues, fmt.Sprintf("proof %s: kind, subject, and stable_hash are required", proof.ProofID))
+		}
+		switch proof.Status {
+		case "proven", "conservative", "rejected", "unknown":
+		default:
+			issues = append(issues, fmt.Sprintf("proof %s: unknown status %q", proof.ProofID, proof.Status))
+		}
+		if proofPromotesReportOnlyTruth(proof) {
+			issues = append(issues, fmt.Sprintf("proof %s: report-only or unsafe_unknown proof cannot be promoted as proven RAM evidence", proof.ProofID))
+		}
 	}
 	for i, row := range report.Rows {
 		issues = append(issues, validateRow(i, row, proofs)...)
@@ -221,11 +241,53 @@ func ValidateGradeReportFile(path string) error {
 	if report.Summary.ArtifactGrade != report.ArtifactGrade {
 		issues = append(issues, "summary artifact_grade must match artifact_grade")
 	}
+	if report.Summary.UnboundedRows > report.Summary.RowCount {
+		issues = append(issues, "summary unbounded_rows cannot exceed row_count")
+	}
+	if rank(report.Summary.ArtifactGrade) >= rank("M5") && report.Summary.UnboundedRows == 0 {
+		issues = append(issues, fmt.Sprintf("summary unbounded_rows is 0 but artifact_grade is %s", report.Summary.ArtifactGrade))
+	}
+	for i, fn := range report.Functions {
+		if strings.TrimSpace(fn.Function) == "" || !knownGrade(fn.Grade) {
+			issues = append(issues, fmt.Sprintf("function %d has invalid name or grade", i))
+		}
+		if fn.RowCount < 0 || fn.HeapRows < 0 || fn.CopyRows < 0 || fn.BudgetBytes < 0 {
+			issues = append(issues, fmt.Sprintf("function %d has negative summary counts", i))
+		}
+	}
+	issues = append(issues, validateGradeFunctionSummary(report)...)
 	issues = append(issues, validateNonClaims(report.NonClaims)...)
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
 	}
 	return nil
+}
+
+func validateGradeFunctionSummary(report GradeReport) []string {
+	expected := summarizeFunctionRows(report.Functions)
+	if expected.RowCount != report.Summary.RowCount ||
+		expected.ArtifactGrade != report.Summary.ArtifactGrade ||
+		expected.HeapRows != report.Summary.HeapRows ||
+		expected.CopyRows != report.Summary.CopyRows ||
+		expected.BudgetBytes != report.Summary.BudgetBytes {
+		return []string{fmt.Sprintf("functions summary mismatch: got %+v want aggregate %+v", report.Summary, expected)}
+	}
+	return nil
+}
+
+func summarizeFunctionRows(functions []FunctionRow) Summary {
+	summary := Summary{ArtifactGrade: "M0"}
+	for _, fn := range functions {
+		summary.RowCount += fn.RowCount
+		summary.ArtifactGrade = MaxGrade(summary.ArtifactGrade, fn.Grade)
+		summary.HeapRows += fn.HeapRows
+		summary.CopyRows += fn.CopyRows
+		if fn.Grade == "M5" || fn.Grade == "M6" {
+			summary.UnboundedRows++
+		}
+		summary.BudgetBytes += fn.BudgetBytes
+	}
+	return summary
 }
 
 func ValidateProofStoreSummaryFile(path string) error {
@@ -239,6 +301,49 @@ func ValidateProofStoreSummaryFile(path string) error {
 	}
 	if report.Summary.ProofCount != len(report.Proofs) {
 		issues = append(issues, "proof_count must match proofs length")
+	}
+	seen := map[string]bool{}
+	counts := struct {
+		proven       int
+		conservative int
+		rejected     int
+		unknown      int
+	}{}
+	for i, proof := range report.Proofs {
+		prefix := fmt.Sprintf("proof %d", i)
+		if strings.TrimSpace(proof.ProofID) == "" {
+			issues = append(issues, prefix+": proof_id is required")
+		} else if seen[proof.ProofID] {
+			issues = append(issues, prefix+": duplicate proof_id "+proof.ProofID)
+		}
+		seen[proof.ProofID] = true
+		if strings.TrimSpace(proof.Kind) == "" || strings.TrimSpace(proof.Subject) == "" || strings.TrimSpace(proof.StableHash) == "" {
+			issues = append(issues, prefix+": kind, subject, and stable_hash are required")
+		}
+		switch proof.Status {
+		case "proven":
+			counts.proven++
+		case "conservative":
+			counts.conservative++
+		case "rejected":
+			counts.rejected++
+		case "unknown":
+			counts.unknown++
+		default:
+			issues = append(issues, fmt.Sprintf("%s: unknown status %q", prefix, proof.Status))
+		}
+	}
+	if report.Summary.Proven != counts.proven {
+		issues = append(issues, fmt.Sprintf("proven count is %d, want %d", report.Summary.Proven, counts.proven))
+	}
+	if report.Summary.Conservative != counts.conservative {
+		issues = append(issues, fmt.Sprintf("conservative count is %d, want %d", report.Summary.Conservative, counts.conservative))
+	}
+	if report.Summary.Rejected != counts.rejected {
+		issues = append(issues, fmt.Sprintf("rejected count is %d, want %d", report.Summary.Rejected, counts.rejected))
+	}
+	if report.Summary.Unknown != counts.unknown {
+		issues = append(issues, fmt.Sprintf("unknown count is %d, want %d", report.Summary.Unknown, counts.unknown))
 	}
 	issues = append(issues, validateNonClaims(report.NonClaims)...)
 	if len(issues) > 0 {
@@ -263,16 +368,27 @@ func ValidatePipelineCoverageFile(path string) error {
 		if strings.TrimSpace(entry.Entrypoint) == "" {
 			issues = append(issues, fmt.Sprintf("entry %d missing entrypoint", i))
 		}
+		artifactPath := strings.TrimSpace(entry.ArtifactPath)
 		switch entry.Status {
 		case "validated_by_pipeline":
+			if artifactPath == "" {
+				issues = append(issues, fmt.Sprintf("entry %d missing artifact_path for validated_by_pipeline", i))
+			}
 			if len(entry.Validators) == 0 {
 				issues = append(issues, fmt.Sprintf("entry %d validated_by_pipeline requires validators", i))
 			}
 		case "formal_exemption_with_reason":
+			if artifactPath != "" {
+				issues = append(issues, fmt.Sprintf("entry %d artifact_path is not allowed for formal exemption", i))
+			}
 			if strings.TrimSpace(entry.Exemption) == "" {
 				issues = append(issues, fmt.Sprintf("entry %d missing exemption reason", i))
 			}
-		case "not_artifact_producing", "legacy_untrusted_path_blocked":
+		case "not_artifact_producing":
+			if artifactPath != "" {
+				issues = append(issues, fmt.Sprintf("entry %d artifact_path is not allowed for not_artifact_producing", i))
+			}
+		case "legacy_untrusted_path_blocked":
 		default:
 			issues = append(issues, fmt.Sprintf("entry %d unknown status %q", i, entry.Status))
 		}
@@ -340,9 +456,20 @@ func validateRow(i int, row Row, proofs map[string]ProofSummary) []string {
 	if isCopy(row.Intent) && row.CopyReason == "" {
 		issues = append(issues, prefix+": copy row requires copy_reason")
 	}
+	if strings.TrimSpace(row.SourceFactID) == "" {
+		issues = append(issues, prefix+": source_fact_id is required")
+	}
+	if isCopyIntoSourceFact(row.SourceFactID) && row.Intent != "copy_into_no_allocation" {
+		issues = append(issues, prefix+": copy_into source fact must be projected as copy_into_no_allocation")
+	}
+	if row.Intent == "copy_into_no_allocation" && row.Placement != "eliminated" {
+		issues = append(issues, prefix+": copy_into_no_allocation must use eliminated placement")
+	}
+	issues = append(issues, validateCurrentRuntimeUnsupportedPlacements(prefix, row)...)
 	if trusted(row.Placement) && row.ValidationStatus == "validated" && len(row.ProofIDs) == 0 {
 		issues = append(issues, prefix+": proof_ids are required for validated trusted placement")
 	}
+	hasPlacementProof := false
 	for _, proofID := range row.ProofIDs {
 		proof, ok := proofs[proofID]
 		if !ok {
@@ -352,8 +479,104 @@ func validateRow(i int, row Row, proofs map[string]ProofSummary) []string {
 		if proof.Status == "rejected" || proof.Status == "unknown" {
 			issues = append(issues, fmt.Sprintf("%s: proof_id %q has unusable status %s", prefix, proofID, proof.Status))
 		}
+		if proof.Kind == "allocation_placement" {
+			hasPlacementProof = true
+			issues = append(issues, validateAllocationPlacementProof(prefix, row, proof)...)
+		}
+	}
+	if trusted(row.Placement) && row.ValidationStatus == "validated" && !hasPlacementProof {
+		issues = append(issues, prefix+": validated trusted placement requires allocation_placement proof")
 	}
 	return issues
+}
+
+func validateCurrentRuntimeUnsupportedPlacements(prefix string, row Row) []string {
+	var issues []string
+	if row.Placement == "static" {
+		if row.ValidationStatus == "validated" {
+			issues = append(issues, prefix+": static placement requires blocker static_rodata_requires_immutable_literal until immutable literal rodata support is implemented")
+		}
+		if !hasBlocker(row.Blockers, "static_rodata_requires_immutable_literal") {
+			issues = append(issues, prefix+": static placement requires blocker static_rodata_requires_immutable_literal")
+		}
+	}
+	if row.Intent == "intern" || row.Placement == "interned" {
+		if row.ValidationStatus == "validated" {
+			issues = append(issues, prefix+": interning requires blocker interning_not_supported_current_runtime until runtime support is implemented")
+		}
+		if !hasBlocker(row.Blockers, "interning_not_supported_current_runtime") {
+			issues = append(issues, prefix+": interning requires blocker interning_not_supported_current_runtime")
+		}
+	}
+	return issues
+}
+
+func hasBlocker(blockers []string, want string) bool {
+	for _, blocker := range blockers {
+		if blocker == want {
+			return true
+		}
+	}
+	return false
+}
+
+func validateAllocationPlacementProof(prefix string, row Row, proof ProofSummary) []string {
+	var issues []string
+	if proof.Status != "proven" {
+		issues = append(issues, fmt.Sprintf("%s: allocation_placement proof %s must be proven, got %s", prefix, proof.ProofID, proof.Status))
+	}
+	if want := allocationPlacementSubject(row); proof.Subject != want {
+		issues = append(issues, fmt.Sprintf("%s: allocation_placement proof %s subject mismatch: got %q want %q", prefix, proof.ProofID, proof.Subject, want))
+	}
+	if want := stableProofHash(proof.Kind, proof.Subject, "allocplan.VerifyPlan"); proof.StableHash != want {
+		issues = append(issues, fmt.Sprintf("%s: allocation_placement proof %s stable_hash mismatch: got %q want %q", prefix, proof.ProofID, proof.StableHash, want))
+	}
+	return issues
+}
+
+func allocationPlacementSubject(row Row) string {
+	return strings.Join([]string{
+		"allocplan.placement",
+		defaultString(row.Function, "<unknown>"),
+		defaultString(row.ValueID, "<unknown>"),
+		row.Placement,
+		defaultString(row.SourceFactID, "unknown_source_fact"),
+		allocationPlacementEvidence(row),
+	}, ":")
+}
+
+func allocationPlacementEvidence(row Row) string {
+	switch row.Placement {
+	case "eliminated":
+		if row.RequestedBytes == 0 {
+			return "allocation_length_guard"
+		}
+		return "scalar_replacement"
+	case "register", "stack":
+		return "no_escape"
+	case "region":
+		return "region_scope"
+	case "island":
+		return "explicit_island_scope"
+	default:
+		return "conservative"
+	}
+}
+
+func stableProofHash(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func isCopyIntoSourceFact(sourceFactID string) bool {
+	return strings.Contains(strings.ToLower(sourceFactID), "copy_into")
+}
+
+func defaultString(value string, fallback string) string {
+	if strings.TrimSpace(value) != "" {
+		return value
+	}
+	return fallback
 }
 
 func SummarizeRows(rows []Row) Summary {
@@ -468,9 +691,86 @@ func validateNonClaims(nonClaims []string) []string {
 	}
 	var issues []string
 	for i, claim := range nonClaims {
-		if strings.TrimSpace(claim) == "" {
+		trimmed := strings.TrimSpace(claim)
+		if trimmed == "" {
 			issues = append(issues, fmt.Sprintf("non_claim %d is empty", i))
+			continue
+		}
+		if forbiddenClaimWithoutNegation(trimmed) {
+			issues = append(issues, fmt.Sprintf("non_claim %d contains forbidden public claim %q", i, trimmed))
 		}
 	}
 	return issues
+}
+
+func forbiddenClaimWithoutNegation(text string) bool {
+	lower := strings.ToLower(text)
+	for _, phrase := range []string{
+		"memory 100%",
+		"prod_ready_proven",
+		"full formal proof",
+		"full target parity",
+		"production actor runtime",
+		"official benchmark",
+		"fastest-language",
+		"fastest language",
+		"faster than c",
+		"faster than rust",
+		"faster-than-c",
+		"faster-than-rust",
+		"c/rust parity",
+		"broad zero-cost performance",
+		"production object memory",
+		"production persistent memory",
+		"arbitrary unsafe external pointer safety",
+		"all-target surface support",
+		"performance benchmark",
+	} {
+		searchFrom := 0
+		for {
+			index := strings.Index(lower[searchFrom:], phrase)
+			if index < 0 {
+				break
+			}
+			absolute := searchFrom + index
+			if !claimHasNegationContext(lower, absolute) {
+				return true
+			}
+			searchFrom = absolute + len(phrase)
+		}
+	}
+	return false
+}
+
+func claimHasNegationContext(lower string, phraseIndex int) bool {
+	start := 0
+	for _, boundary := range []string{"\n", ".", ";"} {
+		if idx := strings.LastIndex(lower[:phraseIndex], boundary); idx >= start {
+			start = idx + len(boundary)
+		}
+	}
+	prefix := strings.TrimSpace(lower[start:phraseIndex])
+	if prefix == "" {
+		return false
+	}
+	if prefix == "no" || prefix == "not" || prefix == "without" {
+		return true
+	}
+	if strings.HasPrefix(prefix, "no ") || strings.HasPrefix(prefix, "not ") || strings.HasPrefix(prefix, "without ") {
+		return true
+	}
+	for _, marker := range []string{" no ", " not ", " without ", "makes no", "nonclaim", "non-claim"} {
+		if strings.Contains(prefix, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func proofPromotesReportOnlyTruth(proof ProofSummary) bool {
+	if proof.Status != "proven" {
+		return false
+	}
+	text := strings.ToLower(proof.Kind + " " + proof.Subject)
+	return strings.Contains(text, "report_only") || strings.Contains(text, "report-only") || strings.Contains(text, "unsafe_unknown")
 }

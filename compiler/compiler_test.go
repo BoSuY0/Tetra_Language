@@ -1415,6 +1415,21 @@ func TestBuildCoreCryptoSmoke(t *testing.T) {
 	}
 }
 
+func TestBuildCoreMorphSmoke(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+
+	root := projectRoot(t)
+	stdout, exitCode := buildAndRunFile(t, filepath.Join(root, "examples", "core_morph_smoke.tetra"))
+	if stdout != "" {
+		t.Fatalf("stdout mismatch: %q", stdout)
+	}
+	if exitCode != 42 {
+		t.Fatalf("exit code mismatch: got %d, want 42", exitCode)
+	}
+}
+
 func TestBuildExtensionSmoke(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
@@ -2235,6 +2250,21 @@ func TestExampleHello(t *testing.T) {
 	root := projectRoot(t)
 	stdout, exitCode := buildAndRunFile(t, filepath.Join(root, "examples", "hello.tetra"))
 	if stdout != "Hello from Tetra!\n" {
+		t.Fatalf("stdout mismatch: %q", stdout)
+	}
+	if exitCode != 0 {
+		t.Fatalf("exit code mismatch: %d", exitCode)
+	}
+}
+
+func TestExampleCompilerIslandGenericPack(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+
+	root := projectRoot(t)
+	stdout, exitCode := buildAndRunFile(t, filepath.Join(root, "examples", "microservices", filepath.FromSlash("compiler_island_generic_pack/app/main.tetra")))
+	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
 	if exitCode != 0 {

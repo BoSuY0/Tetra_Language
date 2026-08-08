@@ -62,3 +62,46 @@ func TestProofStoreRejectsUnsafeUnknownPromotion(t *testing.T) {
 		t.Fatalf("Validate error = %v, want unsafe_unknown promotion rejection", err)
 	}
 }
+
+func TestProofStoreRejectsUnsupportedProofPromotion(t *testing.T) {
+	term := NewTerm(Term{
+		ID:             "proof:report-only",
+		Kind:           Kind("report_only"),
+		Subject:        Subject{Kind: "allocation", ID: "alloc:main:report"},
+		DerivationRule: "external_report_only",
+		ProducerPass:   "report-import",
+		Status:         StatusProven,
+	})
+	store := NewStore(term)
+	err := store.Validate()
+	if err == nil || !strings.Contains(err.Error(), "unsupported proof kind") {
+		t.Fatalf("Validate error = %v, want unsupported proof kind promotion rejection", err)
+	}
+}
+
+func TestStableHashCoversProofBodyNotIDOrStatus(t *testing.T) {
+	base := Term{
+		ID:             "proof:bounds:a",
+		Kind:           KindBounds,
+		Subject:        Subject{Kind: "plir.bounds", ID: "main:xs:i:index_load"},
+		Assumptions:    []string{"len_stable", "index_in_range"},
+		DerivationRule: "plir.bounds_check",
+		SourceSpan:     "examples/core_slices_smoke.tetra:12:5",
+		PLIROpID:       "op.load",
+		IROpID:         "ir.load",
+		ProducerPass:   "plir",
+		Status:         StatusProven,
+	}
+	sameBody := base
+	sameBody.ID = "proof:bounds:b"
+	sameBody.Status = StatusConservative
+	if StableHash(base) != StableHash(sameBody) {
+		t.Fatalf("stable hash changed for proof ID/status-only edit: %s vs %s", StableHash(base), StableHash(sameBody))
+	}
+
+	changedBody := base
+	changedBody.PLIROpID = "op.other"
+	if StableHash(base) == StableHash(changedBody) {
+		t.Fatalf("stable hash did not change when proof body PLIROpID changed")
+	}
+}

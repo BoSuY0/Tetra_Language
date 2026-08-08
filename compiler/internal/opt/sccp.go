@@ -21,6 +21,8 @@ func SCCPPass() Pass {
 		RequiredFacts:             []Fact{FactIRVerified},
 		PreservedFacts:            []Fact{FactBoundsProofs},
 		InvalidatedFacts:          []Fact{FactLiveness},
+		RequiresRecheck:           StandardRequiresRecheckFacts(),
+		ProofTransitions:          StandardProofTransitions(),
 		ProofRule:                 ProofRulePreserveBoundsInvalidateLiveness,
 		ValidationStrategy:        ValidationTranslation,
 		TranslationValidationHook: TranslationHookValidateTranslation,

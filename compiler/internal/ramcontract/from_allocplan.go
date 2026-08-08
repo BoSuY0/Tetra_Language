@@ -8,9 +8,14 @@ import (
 	"strings"
 
 	"tetra_language/compiler/internal/allocplan"
+	"tetra_language/compiler/internal/memoryfacts"
 )
 
 func BuildReportFromAllocPlan(plan *allocplan.Plan, target string, gitHead string, generatedBy string) Report {
+	return BuildReportFromAllocPlanAndMemoryReport(plan, memoryfacts.Report{}, target, gitHead, generatedBy)
+}
+
+func BuildReportFromAllocPlanAndMemoryReport(plan *allocplan.Plan, memory memoryfacts.Report, target string, gitHead string, generatedBy string) Report {
 	report := Report{
 		SchemaVersion: ReportSchemaV1,
 		GitHead:       defaultString(gitHead, "unknown"),
@@ -19,20 +24,19 @@ func BuildReportFromAllocPlan(plan *allocplan.Plan, target string, gitHead strin
 		GeneratedAt:   nowRFC3339(),
 		NonClaims:     DefaultNonClaims(),
 	}
-	if plan == nil {
-		report.Summary = SummarizeRows(nil)
-		return report
-	}
 	proofs := map[string]ProofSummary{}
-	for _, fn := range plan.Functions {
-		for _, alloc := range fn.Allocations {
-			row, proof := rowFromAllocation(fn.Name, alloc)
-			if proof.ProofID != "" {
-				proofs[proof.ProofID] = proof
+	if plan != nil {
+		for _, fn := range plan.Functions {
+			for _, alloc := range fn.Allocations {
+				row, proof := rowFromAllocation(fn.Name, alloc)
+				if proof.ProofID != "" {
+					proofs[proof.ProofID] = proof
+				}
+				report.Rows = append(report.Rows, row)
 			}
-			report.Rows = append(report.Rows, row)
 		}
 	}
+	appendCopyIntoRowsFromMemoryReport(&report, memory)
 	if len(report.Rows) == 0 {
 		return EmptyM0Report(target, gitHead, generatedBy)
 	}
@@ -74,7 +78,7 @@ func rowFromAllocation(function string, alloc allocplan.Allocation) (Row, ProofS
 		FreePoint:        freePointFromAllocation(alloc, function),
 		ContractGrade:    GradeForPlacement(placement),
 		ValidationStatus: validationStatusFromAllocation(alloc, placement),
-		SourceFactID:     "fact:ram:" + sanitizeID(alloc.SiteID),
+		SourceFactID:     sourceFactIDForAllocation(function, alloc),
 	}
 	if trustedPlacement(placement) && row.ValidationStatus == ValidationValidated {
 		proof := proofForAllocation(function, alloc, row)
@@ -214,14 +218,47 @@ func blockersFromAllocation(alloc allocplan.Allocation, placement Placement) []s
 
 func proofForAllocation(function string, alloc allocplan.Allocation, row Row) ProofSummary {
 	id := "proof:ram:" + sanitizeID(row.SiteID)
-	subject := function + "/" + alloc.ValueID
-	stable := stableProofHash(id, "allocation_placement", subject, alloc.ValidationStatus, string(row.Placement))
+	subject := allocationPlacementSubject(row)
+	stable := stableProofHash("allocation_placement", subject, "allocplan.VerifyPlan")
 	return ProofSummary{
 		ProofID:    id,
 		Kind:       "allocation_placement",
 		Subject:    subject,
 		StableHash: stable,
 		Status:     "proven",
+	}
+}
+
+func sourceFactIDForAllocation(function string, alloc allocplan.Allocation) string {
+	return "allocplan:" + sanitizeID(function) + ":" + sanitizeID(defaultString(alloc.ID, alloc.ValueID))
+}
+
+func allocationPlacementSubject(row Row) string {
+	return strings.Join([]string{
+		"allocplan.placement",
+		defaultString(row.Function, "<unknown>"),
+		defaultString(row.ValueID, "<unknown>"),
+		string(row.Placement),
+		defaultString(row.SourceFactID, "unknown_source_fact"),
+		allocationPlacementEvidence(row),
+	}, ":")
+}
+
+func allocationPlacementEvidence(row Row) string {
+	switch row.Placement {
+	case PlacementEliminated:
+		if row.RequestedBytes == 0 {
+			return "allocation_length_guard"
+		}
+		return "scalar_replacement"
+	case PlacementRegister, PlacementStack:
+		return "no_escape"
+	case PlacementRegion:
+		return "region_scope"
+	case PlacementIsland:
+		return "explicit_island_scope"
+	default:
+		return "conservative"
 	}
 }
 
@@ -256,18 +293,22 @@ func BuildProofStoreSummary(report Report) ProofStoreSummary {
 }
 
 func BuildPipelineCoverage(target string, gitHead string, generatedBy string, entrypoint string, artifactPath string, validators []string) PipelineCoverageReport {
+	return BuildPipelineCoverageForEntry(target, gitHead, generatedBy, PipelineEntry{
+		Entrypoint:   entrypoint,
+		ArtifactPath: artifactPath,
+		Status:       "validated_by_pipeline",
+		Validators:   append([]string(nil), validators...),
+	})
+}
+
+func BuildPipelineCoverageForEntry(target string, gitHead string, generatedBy string, entry PipelineEntry) PipelineCoverageReport {
 	return PipelineCoverageReport{
 		SchemaVersion: PipelineCoverageSchemaV1,
 		GitHead:       defaultString(gitHead, "unknown"),
 		Target:        target,
 		GeneratedBy:   defaultString(generatedBy, "tetra-compiler"),
-		Entries: []PipelineEntry{{
-			Entrypoint:   entrypoint,
-			ArtifactPath: artifactPath,
-			Status:       "validated_by_pipeline",
-			Validators:   append([]string(nil), validators...),
-		}},
-		NonClaims: DefaultNonClaims(),
+		Entries:       []PipelineEntry{entry},
+		NonClaims:     DefaultNonClaims(),
 	}
 }
 
@@ -305,6 +346,62 @@ func BuildCopyBlockerReport(report Report) BlockerReport {
 		out.Rows = append(out.Rows, blockerRowFromRAMRow(row))
 	}
 	return out
+}
+
+func appendCopyIntoRowsFromMemoryReport(report *Report, memory memoryfacts.Report) {
+	if report == nil {
+		return
+	}
+	for _, memoryRow := range memory.Rows {
+		if memoryRow.Claim != "copy_into_operation" {
+			continue
+		}
+		report.Rows = append(report.Rows, rowFromCopyIntoMemoryFact(memoryRow))
+	}
+}
+
+func rowFromCopyIntoMemoryFact(memoryRow memoryfacts.ReportRow) Row {
+	function := defaultString(memoryRow.FunctionID, "<unknown>")
+	owner := defaultString(memoryRow.OwnerID, "function:"+function)
+	return Row{
+		SiteID:           defaultString(defaultString(memoryRow.SiteID, memoryRow.SourceSpan), string(memoryRow.SourceFactID)),
+		ValueID:          defaultString(defaultString(memoryRow.ValueID, memoryRow.OwnerID), string(memoryRow.SourceFactID)),
+		Function:         function,
+		SourceSpan:       memoryRow.SourceSpan,
+		Intent:           IntentCopyIntoNoAllocation,
+		RequestedBytes:   0,
+		Bounded:          true,
+		Owner:            owner,
+		Lifetime:         "function:" + function,
+		EscapeStatus:     EscapeNoEscape,
+		Placement:        PlacementEliminated,
+		CopyReason:       copyIntoNoAllocationReason(memoryRow),
+		FreePoint:        "not_applicable",
+		ContractGrade:    GradeForPlacement(PlacementEliminated),
+		ValidationStatus: copyIntoValidationStatus(memoryRow),
+		SourceFactID:     string(memoryRow.SourceFactID),
+	}
+}
+
+func copyIntoNoAllocationReason(memoryRow memoryfacts.ReportRow) string {
+	reason := "copy_into_no_allocation"
+	if strings.TrimSpace(memoryRow.Reason) != "" {
+		reason += ": " + strings.TrimSpace(memoryRow.Reason)
+	}
+	return reason
+}
+
+func copyIntoValidationStatus(memoryRow memoryfacts.ReportRow) ValidationStatus {
+	switch memoryRow.ClaimLevel {
+	case memoryfacts.ClaimRejected:
+		return ValidationRejected
+	case memoryfacts.ClaimConservative:
+		return ValidationConservative
+	case memoryfacts.ClaimValidated:
+		return ValidationValidated
+	default:
+		return ValidationConservative
+	}
 }
 
 func blockerRowFromRAMRow(row Row) BlockerRow {

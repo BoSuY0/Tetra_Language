@@ -352,15 +352,17 @@ func findRepoRoot() (string, error) {
 	}
 	var moduleRoot string
 	for {
+		_, hasGoMod := os.Stat(filepath.Join(wd, "go.mod"))
 		if _, err := os.Stat(filepath.Join(wd, "AGENTS.md")); err == nil {
 			if _, err := os.Stat(filepath.Join(wd, "graphify-out")); err == nil {
 				return wd, nil
 			}
-		}
-		if moduleRoot == "" {
-			if _, err := os.Stat(filepath.Join(wd, "go.mod")); err == nil {
-				moduleRoot = wd
+			if hasGoMod == nil {
+				return wd, nil
 			}
+		}
+		if hasGoMod == nil {
+			moduleRoot = wd
 		}
 		parent := filepath.Dir(wd)
 		if parent == wd {

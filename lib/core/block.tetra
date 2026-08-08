@@ -582,7 +582,6 @@ func layout_resolve_child(parent: LayoutSpec, child: LayoutSpec, index: Int, chi
     var height: Int = layout_effective_height(child, measured, available_h)
     var x: Int = parent.x + parent_padding + child.x
     var y: Int = parent.y + parent_padding + child.y
-
     if parent.mode == layout_mode_row():
         if layout_width_policy(child) == layout_size_fill():
             width = available_w / safe_count
@@ -1203,10 +1202,7 @@ func event_route_rejected_not_editable() -> Int:
     return 5
 
 func event_kind_is_pointer(kind: Int) -> Bool:
-    return kind == event_kind_pointer_enter() || kind == event_kind_pointer_leave() ||
-           kind == event_kind_pointer_move() || kind == event_kind_pointer_down() ||
-           kind == event_kind_pointer_up() || kind == event_kind_click() ||
-           kind == event_kind_double_click()
+    return kind == event_kind_pointer_enter() || kind == event_kind_pointer_leave() || kind == event_kind_pointer_move() || kind == event_kind_pointer_down() || kind == event_kind_pointer_up() || kind == event_kind_click() || kind == event_kind_double_click()
 
 func event_dispatch_status(input: InputSpec, kind: Int, focused: Bool) -> Int:
     if input.disabled:
@@ -1449,10 +1445,10 @@ func motion_progress(motion: MotionSpec, elapsed_ms: Int) -> Int:
     let local_ms: Int = elapsed_ms - motion.delay_ms
     if local_ms >= motion.duration_ms:
         return 1000
-    return (local_ms * 1000) / motion.duration_ms
+    return local_ms * 1000 / motion.duration_ms
 
 func motion_lerp_int(start: Int, finish: Int, progress: Int) -> Int:
-    return start + ((finish - start) * progress) / 1000
+    return start + (finish - start) * progress / 1000
 
 func motion_resolve_int(start: Int, finish: Int, motion: MotionSpec, elapsed_ms: Int) -> Int:
     return motion_lerp_int(start, finish, motion_progress(motion, elapsed_ms))

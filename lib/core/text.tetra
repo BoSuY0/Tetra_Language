@@ -76,7 +76,7 @@ func editable_set_focus(editable: inout EditableText, focused: Bool) -> Int:
 func editable_validate(editable: borrow EditableText) -> Int:
     if editable.len < 0 || editable.len > editable.capacity:
         return error_invalid_range()
-    if !validate_utf8(editable.bytes.window(0, editable.len).borrow()):
+    if !validate_utf8(__method.borrow(editable.bytes.window(0, editable.len))):
         return error_invalid_utf8()
     return error_none()
 

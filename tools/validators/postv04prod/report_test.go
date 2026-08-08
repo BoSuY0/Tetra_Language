@@ -78,6 +78,44 @@ func TestBuildReportRejectsMissingChecklistArtifactReference(t *testing.T) {
 	}
 }
 
+func TestFindRepoRootPrefersOuterAgentsRootWithoutGraphifyOut(t *testing.T) {
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chdir(oldWD); err != nil {
+			t.Fatalf("restore cwd: %v", err)
+		}
+	}()
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("# test repo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module test_repo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(root, "tools", "validators", "postv04prod")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "tools", "go.mod"), []byte("module test_repo/tools\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(nested); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := findRepoRoot()
+	if err != nil {
+		t.Fatalf("findRepoRoot: %v", err)
+	}
+	if got != root {
+		t.Fatalf("findRepoRoot() = %s, want %s", got, root)
+	}
+}
+
 func TestValidateReportRejectsMissingPromptChecklistRequirement(t *testing.T) {
 	dir := writeValidReportDir(t)
 	report, err := BuildReport(dir)

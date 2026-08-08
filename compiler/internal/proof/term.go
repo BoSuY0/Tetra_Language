@@ -98,6 +98,9 @@ func (s Store) Validate() error {
 		if !knownStatus(term.Status) {
 			issues = append(issues, fmt.Sprintf("%s: unknown status %q", prefix, term.Status))
 		}
+		if term.Status == StatusProven && !knownKind(term.Kind) {
+			issues = append(issues, fmt.Sprintf("%s: unsupported proof kind %q cannot be promoted to proven proof %s", prefix, term.Kind, term.ID))
+		}
 		if term.StableHash == "" {
 			issues = append(issues, prefix+": missing stable_hash")
 		} else if want := StableHash(term); term.StableHash != want {
@@ -152,7 +155,6 @@ func (s Store) ValidateReferences(refs []Reference) error {
 
 func StableHash(term Term) string {
 	canonical := struct {
-		ID             string   `json:"id"`
 		Kind           Kind     `json:"kind"`
 		Subject        Subject  `json:"subject"`
 		Assumptions    []string `json:"assumptions,omitempty"`
@@ -162,9 +164,7 @@ func StableHash(term Term) string {
 		PLIROpID       string   `json:"plir_op_id,omitempty"`
 		IROpID         string   `json:"ir_op_id,omitempty"`
 		ProducerPass   string   `json:"producer_pass"`
-		Status         Status   `json:"status"`
 	}{
-		ID:             term.ID,
 		Kind:           term.Kind,
 		Subject:        term.Subject,
 		Assumptions:    sortedCopy(term.Assumptions),
@@ -174,7 +174,6 @@ func StableHash(term Term) string {
 		PLIROpID:       term.PLIROpID,
 		IROpID:         term.IROpID,
 		ProducerPass:   term.ProducerPass,
-		Status:         term.Status,
 	}
 	raw, _ := json.Marshal(canonical)
 	sum := sha256.Sum256(raw)
@@ -194,6 +193,36 @@ func knownStatus(status Status) bool {
 	default:
 		return false
 	}
+}
+
+func knownKind(kind Kind) bool {
+	switch kind {
+	case KindAllocationPlacement, KindBounds, KindCopyNecessity, KindTranslationWitness:
+		return true
+	default:
+		return false
+	}
+}
+
+func BoundsSubject(function string, base string, index string, operation string, rangeText string) Subject {
+	parts := []string{
+		nonEmptyPart(function, "unknown_function"),
+		nonEmptyPart(base, "unknown_base"),
+		nonEmptyPart(index, "unknown_index"),
+		nonEmptyPart(operation, "unknown_operation"),
+	}
+	if strings.TrimSpace(rangeText) != "" {
+		parts = append(parts, strings.TrimSpace(rangeText))
+	}
+	return Subject{Kind: "plir.bounds", ID: strings.Join(parts, ":")}
+}
+
+func nonEmptyPart(value string, fallback string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return fallback
+	}
+	return value
 }
 
 func termContainsUnsafeUnknown(term Term) bool {

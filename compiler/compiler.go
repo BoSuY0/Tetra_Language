@@ -153,6 +153,9 @@ func BuildFileWithStatsOpt(inputPath, outputPath, target string, opt BuildOption
 		return nil, translateTargetExportedFFISemanticError(err, native.triple)
 	}
 	if opt.InterfaceOnly {
+		if err := emitInterfaceOnlyPipelineCoverage(outputPath, native.triple, opt); err != nil {
+			return nil, err
+		}
 		return interfaceOnlyBuildStats(build.world), nil
 	}
 	if err := validateTargetExportedFFIABI(build.checked, native.triple); err != nil {
@@ -459,11 +462,18 @@ func planNativeModuleBuild(world *World, checked *semantics.CheckedProgram, targ
 		}
 		srcHash := sha256.Sum256(file.Src)
 		depSet := depsByModule[module]
+		if depSet == nil {
+			depSet = map[string]struct{}{}
+		}
+		typeSet := typeDepsByModule[module]
+		if typeSet == nil {
+			typeSet = map[string]struct{}{}
+		}
+		addModuleOwnedCacheInputs(module, checked, depSet, typeSet)
 		var callees []string
 		for name := range depSet {
 			callees = append(callees, name)
 		}
-		typeSet := typeDepsByModule[module]
 		var typeDeps []string
 		for name := range typeSet {
 			typeDeps = append(typeDeps, name)
@@ -494,12 +504,34 @@ func planNativeModuleBuild(world *World, checked *semantics.CheckedProgram, targ
 	}, stats, nil
 }
 
+func addModuleOwnedCacheInputs(module string, checked *semantics.CheckedProgram, funcs map[string]struct{}, types map[string]struct{}) {
+	if checked == nil {
+		return
+	}
+	for _, fn := range checked.Funcs {
+		if fn.Module == module && fn.Name != "" {
+			funcs[fn.Name] = struct{}{}
+		}
+	}
+	for _, st := range checked.Structs {
+		if st.Module == module && st.Name != "" {
+			types[st.Name] = struct{}{}
+		}
+	}
+	for _, en := range checked.Enums {
+		if en.Module == module && en.Name != "" {
+			types[en.Name] = struct{}{}
+		}
+	}
+}
+
 func compileNativeModulePlan(world *World, checked *semantics.CheckedProgram, native nativeBuildTarget, opt BuildOptions, plan moduleBuildPlan, stats *BuildStats) error {
 	if len(plan.toCompile) == 0 {
 		sortBuildStats(stats)
 		return nil
 	}
 	var allocationPlan *allocplan.Plan
+	var islandReturnSummaries validation.IslandReturnSummaries
 	if targetSupportsStackAllocationLowering(native.triple) {
 		plirProg, err := plir.FromCheckedProgram(checked)
 		if err != nil {
@@ -512,6 +544,7 @@ func compileNativeModulePlan(world *World, checked *semantics.CheckedProgram, na
 		if err != nil {
 			return err
 		}
+		islandReturnSummaries = validation.InferIslandReturnSummariesFromPLIR(plirProg)
 	}
 	jobs := opt.Jobs
 	if jobs <= 0 {
@@ -563,7 +596,7 @@ func compileNativeModulePlan(world *World, checked *semantics.CheckedProgram, na
 				continue
 			}
 			if allocationPlan != nil {
-				if err := validation.ValidateAllocationLowering(allocationPlanForIRFuncs(allocationPlan, funcs), &ir.IRProgram{Funcs: funcs}); err != nil {
+				if err := validation.ValidateAllocationLoweringWithIslandSummaries(allocationPlanForIRFuncs(allocationPlan, funcs), &ir.IRProgram{Funcs: funcs}, islandReturnSummaries); err != nil {
 					setErr(err)
 					continue
 				}
@@ -1375,6 +1408,9 @@ func buildObjectFileWithStatsOpt(inputPath, outputPath string, tgt ctarget.Targe
 		return nil, translateTargetExportedFFISemanticError(err, tgt.Triple)
 	}
 	if opt.InterfaceOnly {
+		if err := emitInterfaceOnlyPipelineCoverage(outputPath, tgt.Triple, opt); err != nil {
+			return nil, err
+		}
 		return interfaceOnlyBuildStats(world), nil
 	}
 	if err := rejectInterfaceModulesForCodegen(world); err != nil {
@@ -1438,6 +1474,9 @@ func buildObjectFileWithStatsOpt(inputPath, outputPath string, tgt ctarget.Targe
 	if err := WriteObject(outputPath, obj); err != nil {
 		return nil, err
 	}
+	if err := emitExplainReports(outputPath, tgt.Triple, checked, opt); err != nil {
+		return nil, err
+	}
 	return &BuildStats{
 		CompiledModules: []string{moduleName},
 		LoweredModules:  []string{moduleName},
@@ -1467,6 +1506,9 @@ func buildWASM32WASIWithStatsOpt(inputPath, outputPath string, tgt ctarget.Targe
 		return nil, err
 	}
 	if opt.InterfaceOnly {
+		if err := emitInterfaceOnlyPipelineCoverage(outputPath, tgt.Triple, opt); err != nil {
+			return nil, err
+		}
 		return interfaceOnlyBuildStats(world), nil
 	}
 	if err := rejectInterfaceModulesForCodegen(world); err != nil {
@@ -1548,6 +1590,9 @@ func buildWASM32WEBWithStatsOpt(inputPath, outputPath string, tgt ctarget.Target
 		return nil, err
 	}
 	if opt.InterfaceOnly {
+		if err := emitInterfaceOnlyPipelineCoverage(outputPath, tgt.Triple, opt); err != nil {
+			return nil, err
+		}
 		return interfaceOnlyBuildStats(world), nil
 	}
 	if err := rejectInterfaceModulesForCodegen(world); err != nil {

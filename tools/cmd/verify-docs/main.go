@@ -236,6 +236,13 @@ func ramContractCompilerRequirements(paths ramContractCompilerDocPaths) []ramCon
 				"tetra.proof-store-summary.v1",
 				"tetra.validation-pipeline-coverage.v1",
 				"tetra.ram-blockers.v1",
+				"schema_version",
+				"generated_by",
+				"contract_grade",
+				"placement",
+				"validation_status",
+				"proof_ids",
+				"proofs",
 				"ram-contract-fuzz-oracle.json",
 				"validate-ram-contract-report",
 				"validate-memory-grade-report",
@@ -244,6 +251,9 @@ func ramContractCompilerRequirements(paths ramContractCompilerDocPaths) []ramCon
 				"validate-heap-blockers",
 				"validate-copy-blockers",
 				"validate-ram-contract-fuzz-oracle",
+				"not benchmark evidence",
+				"not performance evidence",
+				"not proof completeness evidence",
 			},
 		},
 		{
@@ -403,6 +413,9 @@ func forbiddenRAMContractClaims(text string) []string {
 		"proof complete",
 		"proof-complete",
 		"prod_ready_proven",
+		"clean release-candidate",
+		"clean release candidate",
+		"clean checkout",
 	} {
 		searchFrom := 0
 		for {
@@ -412,8 +425,7 @@ func forbiddenRAMContractClaims(text string) []string {
 			}
 			absolute := searchFrom + index
 			clause := clauseAround(lower, absolute, len(phrase), 260)
-			sentence := sentenceAround(lower, absolute, len(phrase), 320)
-			if !explicitNonClaimContext(clause) && !explicitNonClaimContext(sentence) {
+			if !explicitRAMContractNonClaimContext(clause) {
 				claims = append(claims, phrase)
 			}
 			searchFrom = absolute + len(phrase)
@@ -421,6 +433,29 @@ func forbiddenRAMContractClaims(text string) []string {
 	}
 	sort.Strings(claims)
 	return compactStrings(claims)
+}
+
+func explicitRAMContractNonClaimContext(lower string) bool {
+	if explicitNonClaimContext(lower) {
+		return true
+	}
+	normalized := strings.NewReplacer(`"`, "", "`", "", "'", "").Replace(lower)
+	for _, marker := range []string{
+		"no zero heap",
+		"no zero-heap",
+		"no zero copy",
+		"no zero-copy",
+		"no heap-free",
+		"no copy-free",
+		"no all-target ram parity",
+		"no all target ram parity",
+		"no ram parity across all targets",
+	} {
+		if strings.Contains(normalized, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func verifyWASMBackendPlan(path string, plannedTargets []string) error {
@@ -906,6 +941,8 @@ func explicitNonClaimContext(lower string) bool {
 		"not a benchmark",
 		"not a full",
 		"not full",
+		"not proof completeness",
+		"not proof-complete",
 		"not a runtime measurement",
 		"not complete",
 		"not leak-free",

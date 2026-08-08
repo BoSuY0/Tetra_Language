@@ -110,6 +110,38 @@ uses alloc, mem:
 	}
 }
 
+func TestFromCheckedProgramTreatsDefaultIslandParamAsOwnedPassThrough(t *testing.T) {
+	checked := checkedProgram(t, `
+func alias_region(region: island) -> island:
+    return region
+
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let region: island = core.island_new(128)
+        let returned: island = alias_region(region)
+        free(returned)
+        return 0
+    return 1
+`)
+
+	prog, err := FromCheckedProgram(checked)
+	if err != nil {
+		t.Fatalf("FromCheckedProgram: %v", err)
+	}
+	if err := VerifyProgram(prog); err != nil {
+		t.Fatalf("VerifyProgram: %v\n%s", err, FormatText(prog))
+	}
+	fn := findFunction(t, prog, "alias_region")
+	param := findValue(t, fn, "param:region")
+	if param.Borrow != BorrowNone {
+		t.Fatalf("param:region borrow = %q, want default island handle pass-through to stay owned", param.Borrow)
+	}
+	if hasFactForValue(fn, FactBorrowedImm, "param:region") {
+		t.Fatalf("alias_region should not emit borrowed_imm for default island handle:\n%s", FormatText(prog))
+	}
+}
+
 func TestFromCheckedProgramDoesNotClaimNoAliasAfterRawInoutExposure(t *testing.T) {
 	checked := checkedProgram(t, `
 func expose(xs: inout []u8) -> Int
@@ -397,6 +429,34 @@ func TestVerifyFunctionRejectsModuleBoundaryBorrowedReturnWithoutRegionSummary(t
 	})
 	if err == nil || !strings.Contains(err.Error(), "summary completeness") || !strings.Contains(err.Error(), "return_region_summary") {
 		t.Fatalf("VerifyFunction error = %v, want borrowed return summary completeness rejection", err)
+	}
+}
+
+func TestVerifyFunctionDoesNotTreatResourceModuleNameAsBorrowedRegionReturn(t *testing.T) {
+	err := VerifyFunction(Function{
+		Name:   "pass",
+		Module: "lib.resources",
+		Summary: &FunctionSummary{
+			Public:              true,
+			ParamNames:          []string{"msg"},
+			ParamTypes:          []string{"lib.resources.MoveMsg"},
+			ReturnType:          "lib.resources.MoveMsg",
+			ReturnRegionUnknown: false,
+		},
+		Values: []Value{{
+			ID:         "param:msg",
+			Kind:       ValueParam,
+			Type:       "lib.resources.MoveMsg",
+			Source:     "lib/resources.tetra:16:11",
+			Region:     "fn:pass",
+			Provenance: Provenance{Kind: ProvenanceParam, Root: "msg"},
+			Lifetime:   Lifetime{Birth: "entry", Death: "return", Owner: "msg"},
+			Escape:     EscapeReturn,
+		}},
+		Ops: []Operation{{ID: "return_msg", Kind: OpReturn, Source: "lib/resources.tetra:17:5", Inputs: []string{"msg"}}},
+	})
+	if err != nil {
+		t.Fatalf("VerifyFunction error = %v, want module name 'resources' not to imply borrowed region return", err)
 	}
 }
 

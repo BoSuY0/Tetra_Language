@@ -107,6 +107,28 @@ func validRAMContractFeature() featureManifest {
 	}
 }
 
+func TestManifestIncludesRAMContractDocs(t *testing.T) {
+	feature := validRAMContractFeature()
+	for _, want := range []string{
+		"docs/design/ram_contract_compiler.md",
+		"docs/spec/ram_contract_report_schema.md",
+		"docs/user/ram_contracts.md",
+		"docs/audits/ram-contract-compiler-readiness.md",
+		"docs/audits/ram-contract-compiler-handoff.md",
+	} {
+		found := false
+		for _, got := range feature.Docs {
+			if got == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("compiler.ram-contracts docs missing %s: %#v", want, feature.Docs)
+		}
+	}
+}
+
 func TestValidateFeaturesRequiresMemoryProductionFinalAuditDocs(t *testing.T) {
 	raw, err := os.ReadFile(filepath.FromSlash("../../../docs/generated/manifest.json"))
 	if err != nil {

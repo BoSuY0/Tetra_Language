@@ -534,17 +534,28 @@ check_ram_contract_fuzz_oracle_gate() {
 
   require_ram_contract_go_test_names ./tools/cmd/ram-contract-fuzz-short 'RAMContract|Fuzz|ReportDir' \
     TestRunRAMContractFuzzShortWritesValidatedArtifacts \
-    TestRunRAMContractFuzzShortRejectsStaleReportDir || return 1
+    TestRunRAMContractFuzzShortRejectsStaleReportDir \
+    TestRAMContractFuzzRejectsMutatedProofID \
+    TestRAMContractFuzzRejectsMutatedProofHash \
+    TestRAMContractFuzzRejectsPlacementDrift \
+    TestRAMContractFuzzRejectsWidenedGrade \
+    TestRAMContractFuzzRejectsMissingBlocker \
+    TestRAMContractFuzzRejectsBudgetDrift \
+    TestRAMContractFuzzRejectsGitHeadDrift \
+    TestRAMContractFuzzRejectsArtifactHashDrift \
+    TestRAMContractFuzzRejectsForbiddenNonclaimText || return 1
   require_ram_contract_go_test_names ./tools/cmd/validate-ram-contract-fuzz-oracle 'RAMContract|Fuzz|Oracle' \
     TestValidateRAMContractFuzzOracleAcceptsArtifactBundle \
-    TestValidateRAMContractFuzzOracleRejectsMissingReport || return 1
+    TestValidateRAMContractFuzzOracleRejectsMissingReport \
+    TestValidateRAMContractFuzzOracleRejectsMissingMutation \
+    TestValidateRAMContractFuzzOracleRejectsMutationWithoutArtifactEvidence || return 1
   require_ram_contract_go_test_names ./tools/cmd/validate-ram-contract-report 'RAMContract|Blocker|Missing' \
-    TestValidateRAMContractReportFileAcceptsCompilerReport \
+    TestValidateRAMContractReportAcceptsValidReport \
     TestValidateRAMContractReportRejectsMissingBlocker || return 1
   require_ram_contract_go_test_names ./compiler/internal/ramcontract 'RAMContract|Enforce|Report' \
-    TestRAMContractFromAllocPlanTracksRowsAndBlockers \
-    TestRAMContractRejectsMissingBlockerExplanation \
-    TestRAMContractEnforcementFailsForHeap || return 1
+    TestBuildReportFromAllocPlanPreservesSourceFactIDAndPlacementProof \
+    TestValidateRAMContractReportRejectsHeapFallbackWithoutBlocker \
+    TestRAMContractRejectsPlacementProofStableHashMismatch || return 1
 
   go test ./compiler/internal/ramcontract ./tools/cmd/validate-ram-contract-report ./tools/cmd/ram-contract-fuzz-short ./tools/cmd/validate-ram-contract-fuzz-oracle -run 'RAMContract|Fuzz|Blocker|Enforce' -count=1 || return 1
   go run ./tools/cmd/ram-contract-fuzz-short --report-dir "$fuzz_dir" || return 1
@@ -556,7 +567,9 @@ check_ram_contract_fuzz_oracle_gate() {
   go run ./tools/cmd/validate-heap-blockers --report "$fuzz_dir/heap-blockers.json" || return 1
   go run ./tools/cmd/validate-copy-blockers --report "$fuzz_dir/copy-blockers.json" || return 1
   test -s "$fuzz_dir/ram-contract-fuzz-oracle.json" || return 1
-  test -s "$fuzz_dir/ram-contract-report.json"
+  test -s "$fuzz_dir/ram-contract-report.json" || return 1
+  test -s "$fuzz_dir/artifact-hashes.json" || return 1
+  test -s "$fuzz_dir/summary.json"
 }
 
 check_host_leak_blockers() {

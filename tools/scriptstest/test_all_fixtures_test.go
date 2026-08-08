@@ -149,9 +149,11 @@ if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/ram-contract-fuzz-short" ]];
     printf '{"schema_version":"tetra.ram-contract-report.v1","entrypoint":"main","target":"linux-x64","git_head":"e2c19b8ee276158f8eb2c54cf61e11bd84952893","rows":[],"blockers":[],"summary":{"total_heap_bytes":0,"total_copy_bytes":0,"unbounded_rows":0,"heap_blockers":0,"copy_blockers":0}}\n' >"$report_dir/ram-contract-report.json"
     printf '{"schema_version":"tetra.memory-grade-report.v1","grade":"M0","reasons":["no heap or copy blockers"],"ram_contract_report":"ram-contract-report.json"}\n' >"$report_dir/memory-grade-report.json"
     printf '{"schema_version":"tetra.proof-store-summary.v1","proofs":[],"invalid_references":[]}\n' >"$report_dir/proof-store-summary.json"
-    printf '{"schema_version":"tetra.validation-pipeline-coverage.v1","stages":[{"name":"ram-contract","status":"pass"}]}\n' >"$report_dir/validation-pipeline-coverage.json"
+    printf '{"schema_version":"tetra.validation-pipeline-coverage.v1","git_head":"e2c19b8ee276158f8eb2c54cf61e11bd84952893","target":"linux-x64","generated_by":"test-all-fixture","entries":[{"entrypoint":"BuildFileWithStatsOpt","artifact_path":"ram-contract-fixture","status":"validated_by_pipeline","validators":["ramcontract.ValidateReport"]}],"non_claims":["pipeline coverage is not proof completeness"]}\n' >"$report_dir/validation-pipeline-coverage.json"
     printf '{"schema_version":"tetra.ram-blockers.v1","kind":"heap","blockers":[]}\n' >"$report_dir/heap-blockers.json"
     printf '{"schema_version":"tetra.ram-blockers.v1","kind":"copy","blockers":[]}\n' >"$report_dir/copy-blockers.json"
+    printf '{"schema_version":"tetra.ram-contract-fuzz-short.summary.v1","status":"pass","artifacts":{"artifact_hashes":"artifact-hashes.json","oracle_report":"ram-contract-fuzz-oracle.json","summary_md":"ram-contract-fuzz-summary.md","summary_json":"summary.json"},"commands":[{"name":"ram-contract-fuzz-short","command":"go run ./tools/cmd/ram-contract-fuzz-short --report-dir <artifact-dir>","status":"pass"},{"name":"validate-ram-contract-fuzz-oracle","command":"go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report <artifact-dir>/ram-contract-fuzz-oracle.json --artifact-dir <artifact-dir>","status":"pass"}]}\n' >"$report_dir/summary.json"
+    printf '{"schema":"tetra.release-artifact-hashes.v1alpha1","root":".","artifacts":[{"path":"ram-contract-fuzz-oracle.json","sha256":"sha256:0000000000000000000000000000000000000000000000000000000000000000","size":1}]}\n' >"$report_dir/artifact-hashes.json"
   fi
   exit 0
 fi
@@ -267,23 +269,34 @@ if [[ "${1:-}" == "test" ]]; then
       ./tools/cmd/ram-contract-fuzz-short)
         printf '%s\n' \
           TestRunRAMContractFuzzShortWritesValidatedArtifacts \
-          TestRunRAMContractFuzzShortRejectsStaleReportDir
+          TestRunRAMContractFuzzShortRejectsStaleReportDir \
+          TestRAMContractFuzzRejectsMutatedProofID \
+          TestRAMContractFuzzRejectsMutatedProofHash \
+          TestRAMContractFuzzRejectsPlacementDrift \
+          TestRAMContractFuzzRejectsWidenedGrade \
+          TestRAMContractFuzzRejectsMissingBlocker \
+          TestRAMContractFuzzRejectsBudgetDrift \
+          TestRAMContractFuzzRejectsGitHeadDrift \
+          TestRAMContractFuzzRejectsArtifactHashDrift \
+          TestRAMContractFuzzRejectsForbiddenNonclaimText
         ;;
       ./tools/cmd/validate-ram-contract-fuzz-oracle)
         printf '%s\n' \
           TestValidateRAMContractFuzzOracleAcceptsArtifactBundle \
-          TestValidateRAMContractFuzzOracleRejectsMissingReport
+          TestValidateRAMContractFuzzOracleRejectsMissingReport \
+          TestValidateRAMContractFuzzOracleRejectsMissingMutation \
+          TestValidateRAMContractFuzzOracleRejectsMutationWithoutArtifactEvidence
         ;;
       ./tools/cmd/validate-ram-contract-report)
         printf '%s\n' \
-          TestValidateRAMContractReportFileAcceptsCompilerReport \
+          TestValidateRAMContractReportAcceptsValidReport \
           TestValidateRAMContractReportRejectsMissingBlocker
         ;;
       ./compiler/internal/ramcontract)
         printf '%s\n' \
-          TestRAMContractFromAllocPlanTracksRowsAndBlockers \
-          TestRAMContractRejectsMissingBlockerExplanation \
-          TestRAMContractEnforcementFailsForHeap
+          TestBuildReportFromAllocPlanPreservesSourceFactIDAndPlacementProof \
+          TestValidateRAMContractReportRejectsHeapFallbackWithoutBlocker \
+          TestRAMContractRejectsPlacementProofStableHashMismatch
         ;;
       ./cli/internal/actornet)
         printf '%s\n' \
