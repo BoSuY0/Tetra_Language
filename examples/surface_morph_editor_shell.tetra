@@ -5,17 +5,17 @@ import lib.core.surface as surface
 import lib.core.block as block
 import lib.core.morph as morph
 
-func root_block(rect: surface.Rect) -> block.Block:
+func root_block(rect: surface.Rect) -> block.LegacyBlock:
     let paint: block.PaintSpec = block.paint_stack2(
         block.paint_layer_fill_radius(surface.Color(r: 16, g: 19, b: 24, a: 255), 0),
         block.paint_layer_overlay(surface.Color(r: 144, g: 126, b: 244, a: 255), 28, 0)
     )
-    let props: block.BlockProps = block.props(block.layout_row(rect, 12), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(12), block.asset_none())
+    let props: block.LegacyBlockProps = block.props(block.layout_row(rect, 12), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(12), block.asset_none())
     return block.make(block.id(1), block.id_none(), props)
 
-func code_line(id_value: Int, parent_value: Int, rect: surface.Rect, text_len: Int) -> block.Block:
+func code_line(id_value: Int, parent_value: Int, rect: surface.Rect, text_len: Int) -> block.LegacyBlock:
     let text: block.TextSpec = block.text_styled(text_len, morph.accent(), block.text_family_monospace(), 13, 500, 18, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255)
-    let props: block.BlockProps = block.props(block.layout_row(rect, 6), block.paint_empty(), text, block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(text_len), block.asset_font(3, 8303))
+    let props: block.LegacyBlockProps = block.props(block.layout_row(rect, 6), block.paint_empty(), text, block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(text_len), block.asset_font(3, 8303))
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func scene_checksum() -> Int:

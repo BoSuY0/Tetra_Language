@@ -716,15 +716,15 @@ func store_context_ptr_at(base: ptr, off: i32, value: ptr, mem: cap.mem) -> ptr:
 func build_actor_stack(slot: ptr) -> ptr:
     unsafe:
         var mem: cap.mem = core.cap_mem()
-        var stack: ptr = core.alloc_bytes(65536)
-        var sp: ptr = core.ptr_add(stack, 65480, mem)
-        var _ret: ptr = store_context_ptr_at(stack, 65528, core.sym_addr("__tetra_actor_trampoline"), mem)
-        var _rbx: ptr = store_context_ptr_at(stack, 65520, 0, mem)
-        var _rbp: ptr = store_context_ptr_at(stack, 65512, 0, mem)
-        var _r12: ptr = store_context_ptr_at(stack, 65504, 0, mem)
-        var _r13: ptr = store_context_ptr_at(stack, 65496, 0, mem)
-        var _r14: ptr = store_context_ptr_at(stack, 65488, 0, mem)
-        var _r15: ptr = store_context_ptr_at(stack, 65480, 0, mem)
+        var stack: ptr = core.alloc_bytes(131072)
+        var sp: ptr = core.ptr_add(stack, 131016, mem)
+        var _ret: ptr = store_context_ptr_at(stack, 131064, core.sym_addr("__tetra_actor_trampoline"), mem)
+        var _rbx: ptr = store_context_ptr_at(stack, 131056, 0, mem)
+        var _rbp: ptr = store_context_ptr_at(stack, 131048, 0, mem)
+        var _r12: ptr = store_context_ptr_at(stack, 131040, 0, mem)
+        var _r13: ptr = store_context_ptr_at(stack, 131032, 0, mem)
+        var _r14: ptr = store_context_ptr_at(stack, 131024, 0, mem)
+        var _r15: ptr = store_context_ptr_at(stack, 131016, 0, mem)
         var _set: ptr = store_context_ptr_at(slot, 0, sp, mem)
         return slot
     return slot

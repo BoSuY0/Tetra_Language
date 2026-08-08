@@ -163,8 +163,8 @@ func TestLinkLinuxX32DataRelocsUseELF32X32Layout(t *testing.T) {
 	}
 }
 
-func TestLinkLinuxX64RejectsAbsoluteDataRelocs(t *testing.T) {
-	_, err := LinkLinuxX64([]*tobj.Object{{
+func TestLinkLinuxX64PatchesAbsoluteDataRelocs(t *testing.T) {
+	img, err := LinkLinuxX64([]*tobj.Object{{
 		Target:  "linux-x64",
 		Module:  "main",
 		Code:    []byte{0xA1, 0, 0, 0, 0, 0xC3},
@@ -172,27 +172,67 @@ func TestLinkLinuxX64RejectsAbsoluteDataRelocs(t *testing.T) {
 		Symbols: []tobj.Symbol{{Name: "main", Offset: 0}},
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocDataAbs32, At: 1}},
 	}}, "main")
-	if err == nil {
-		t.Fatalf("expected absolute data relocation rejection")
+	if err != nil {
+		t.Fatalf("link x64 absolute data relocation: %v", err)
 	}
-	if !strings.Contains(err.Error(), "absolute data relocation") {
-		t.Fatalf("unexpected error: %v", err)
+	loadAt := bytes.IndexByte(img.Code, 0xA1)
+	if loadAt < 0 || loadAt+5 > len(img.Code) {
+		t.Fatalf("missing absolute test load in linked code: % x", img.Code)
+	}
+	got := binary.LittleEndian.Uint32(img.Code[loadAt+1 : loadAt+5])
+	layout := elf.LinuxX64Layout(len(img.Code), len(img.Data))
+	want := uint32(elf.LinuxX64BaseVaddr + layout.DataOffset)
+	if got != want {
+		t.Fatalf("absolute data address = %#x, want %#x", got, want)
 	}
 }
 
-func TestLinkLinuxX64RejectsAbsoluteFunctionAddressRelocs(t *testing.T) {
-	_, err := LinkLinuxX64([]*tobj.Object{{
+func TestLinkLinuxX64PatchesStaticRuntimeDataToCodeRelocs(t *testing.T) {
+	img, err := LinkLinuxX64([]*tobj.Object{{
+		Target:  "linux-x64",
+		Module:  "main",
+		Code:    []byte{0xC3},
+		Data:    make([]byte, 28),
+		Symbols: []tobj.Symbol{{Name: "main", Offset: 0}},
+		Relocs: []tobj.Reloc{
+			{Kind: tobj.RelocDataFuncDisp32, At: 0, Addend: 0},
+			{Kind: tobj.RelocDataFuncAbs64, At: 4, Addend: 0},
+			{Kind: tobj.RelocDataDataAbs64, At: 12, Addend: 20},
+		},
+	}}, "main")
+	if err != nil {
+		t.Fatalf("link x64 static runtime data-to-code relocations: %v", err)
+	}
+	layout := elf.LinuxX64Layout(len(img.Code), len(img.Data))
+	stub, _ := emitEntryStubSysVUnixX64(60)
+	target := uint64(elf.LinuxX64BaseVaddr + layout.CodeOffset + len(stub))
+	source := uint64(elf.LinuxX64BaseVaddr + layout.DataOffset)
+	if got, want := int32(binary.LittleEndian.Uint32(img.Data[:4])), int32(target-(source+4)); got != want {
+		t.Fatalf("data-to-code disp32 = %d, want %d", got, want)
+	}
+	if got := binary.LittleEndian.Uint64(img.Data[4:12]); got != target {
+		t.Fatalf("data-to-code abs64 = %#x, want %#x", got, target)
+	}
+	if got, want := binary.LittleEndian.Uint64(img.Data[12:20]), source+20; got != want {
+		t.Fatalf("data-to-data abs64 = %#x, want %#x", got, want)
+	}
+}
+
+func TestLinkLinuxX64PatchesAbsoluteFunctionAddressRelocs(t *testing.T) {
+	img, err := LinkLinuxX64([]*tobj.Object{{
 		Target:  "linux-x64",
 		Module:  "main",
 		Code:    []byte{0xB8, 0, 0, 0, 0, 0xC3},
 		Symbols: []tobj.Symbol{{Name: "main", Offset: 0}},
 		Relocs:  []tobj.Reloc{{Kind: tobj.RelocFuncAddrAbs32, At: 1, Name: "main"}},
 	}}, "main")
-	if err == nil {
-		t.Fatalf("expected absolute function address relocation rejection")
+	if err != nil {
+		t.Fatalf("link x64 absolute function address relocation: %v", err)
 	}
-	if !strings.Contains(err.Error(), "absolute function address relocation") {
-		t.Fatalf("unexpected error: %v", err)
+	stub, _ := emitEntryStubSysVUnixX64(60)
+	address := uint32(elf.LinuxX64BaseVaddr + elf.LinuxX64Layout(len(img.Code), len(img.Data)).CodeOffset + len(stub))
+	if !containsMovEaxImm32LinkerTest(img.Code, address) {
+		t.Fatalf("missing patched absolute function address %#x", address)
 	}
 }
 

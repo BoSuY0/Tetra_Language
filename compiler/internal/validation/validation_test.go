@@ -554,6 +554,27 @@ func TestValidateAllocationLoweringRejectsMissingStackIR(t *testing.T) {
 	}
 }
 
+func TestValidateAllocationLoweringAcceptsEliminatedEmptyAllocationWithoutIRBacking(t *testing.T) {
+	plan := &allocplan.Plan{Functions: []allocplan.FunctionPlan{{
+		Name: "main.view",
+		Allocations: []allocplan.Allocation{{
+			ID: "empty_inspector", SiteID: "allocsite:main.view:empty_inspector:line_1_1",
+			ValueID: "alloc_intent:empty_inspector", Builtin: "core.make_u8",
+			ElementType: "u8", ElementSize: 1, LengthExpr: "0",
+			LengthStatus: allocplan.LengthStatusValidEmpty,
+			Escape:       allocplan.EscapeNoEscape, Storage: allocplan.StorageStack,
+			PlannedStorage:        allocplan.StorageStack,
+			ActualLoweringStorage: allocplan.StorageEliminated,
+			ValidationStatus:      "validated_no_escape", LoweringStatus: "eliminated_lowering",
+			Reason: "constant empty allocation has no runtime backing",
+		}},
+	}}}
+	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{Name: "main.view", Instrs: []ir.IRInstr{{Kind: ir.IRReturn}}}}}
+	if err := ValidateAllocationLowering(plan, prog); err != nil {
+		t.Fatalf("ValidateAllocationLowering rejected IR-free eliminated allocation: %v", err)
+	}
+}
+
 func TestValidateAllocationLoweringRejectsReturnedStackAllocation(t *testing.T) {
 	plan := stackU8ValidationPlan("bad")
 	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{
@@ -719,6 +740,57 @@ func TestValidateAllocationLoweringRejectsReturnedStackAllocationThroughCallSumm
 			"ValidateAllocationLowering error = %v, want call-summary return escape rejection",
 			err,
 		)
+	}
+}
+
+func TestAllocationSummaryCachePropagatesChangedCalleeToUnchangedCaller(t *testing.T) {
+	identity := ir.IRFunc{
+		Name:        "identity_slice",
+		ParamSlots:  2,
+		LocalSlots:  2,
+		ReturnSlots: 2,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRReturn},
+		},
+	}
+	wrapper := ir.IRFunc{
+		Name:        "wrapper",
+		ParamSlots:  2,
+		LocalSlots:  2,
+		ReturnSlots: 2,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRCall, Name: "identity_slice", ArgSlots: 2, RetSlots: 2},
+			{Kind: ir.IRReturn},
+		},
+	}
+	initial := &ir.IRProgram{Funcs: []ir.IRFunc{identity, wrapper}}
+	previous := BuildAllocationSummaryCache(initial, nil, nil)
+
+	constant := identity
+	constant.Instrs = []ir.IRInstr{
+		{Kind: ir.IRConstI32, Imm: 0},
+		{Kind: ir.IRConstI32, Imm: 0},
+		{Kind: ir.IRReturn},
+	}
+	changed := &ir.IRProgram{Funcs: []ir.IRFunc{constant, wrapper}}
+	incremental := BuildAllocationSummaryCache(changed, previous, map[string]bool{
+		"identity_slice": true,
+	})
+	full := BuildAllocationSummaryCache(changed, nil, nil)
+
+	for _, name := range []string{"identity_slice", "wrapper"} {
+		got, gotOK := incremental.stack[name]
+		want, wantOK := full.stack[name]
+		if gotOK != wantOK || !stackCallSummaryEqual(got, want) {
+			t.Fatalf("incremental summary %q = %#v/%v, want full %#v/%v", name, got, gotOK, want, wantOK)
+		}
+	}
+	if stackCallSummaryEqual(previous.stack["wrapper"], incremental.stack["wrapper"]) {
+		t.Fatalf("unchanged caller retained stale callee-dependent summary: %#v", incremental.stack["wrapper"])
 	}
 }
 

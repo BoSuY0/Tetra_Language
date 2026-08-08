@@ -1921,107 +1921,127 @@ func (s *regionState) checkNotConsumed(name string, pos frontend.Position) error
 }
 
 func (s *regionState) checkNoConsumedDescendants(name string, pos frontend.Position) error {
-	if s == nil || name == "" {
-		return nil
-	}
-	queryName := name
-	if source, ok := s.ownershipAliasSource(name); ok {
-		queryName = source
-	}
-	for consumedName, consumedAt := range s.consumedVars {
-		reportName := consumedName
-		if source, ok := s.ownershipAliasSource(consumedName); ok {
-			reportName = source
-		}
-		if reportName != queryName && !ownershipPathPrefix(queryName, reportName) {
-			continue
-		}
-		if conflict, maybe := s.maybeConsumedVars[consumedName]; maybe {
-			return ownershipDiagnosticf(
-				pos,
-				("cannot use consumed value '%s': value '%s' may have been " +
-					"consumed after ownership join (%s: %s, %s: %s)"),
-				reportName,
-				reportName,
-				conflict.leftLabel,
-				formatOwnershipJoinState(conflict.leftConsumed, conflict.leftPos),
-				conflict.rightLabel,
-				formatOwnershipJoinState(conflict.rightConsumed, conflict.rightPos),
-			)
-		}
-		if conflict, maybe := s.maybeConsumedVars[reportName]; maybe {
-			return ownershipDiagnosticf(
-				pos,
-				("cannot use consumed value '%s': value '%s' may have been " +
-					"consumed after ownership join (%s: %s, %s: %s)"),
-				reportName,
-				reportName,
-				conflict.leftLabel,
-				formatOwnershipJoinState(conflict.leftConsumed, conflict.leftPos),
-				conflict.rightLabel,
-				formatOwnershipJoinState(conflict.rightConsumed, conflict.rightPos),
-			)
-		}
-		return ownershipDiagnosticf(
-			pos,
-			"cannot use consumed value '%s' (consumed at %s)",
-			reportName,
-			frontend.FormatPos(consumedAt),
-		)
-	}
-	return nil
+	return s.checkNoConsumedDescendant(name, pos, false)
 }
 
 func (s *regionState) checkNoConsumedProperDescendants(name string, pos frontend.Position) error {
+	return s.checkNoConsumedDescendant(name, pos, true)
+}
+
+func (s *regionState) checkNoConsumedDescendant(
+	name string,
+	pos frontend.Position,
+	proper bool,
+) error {
 	if s == nil || name == "" {
 		return nil
+	}
+	candidate, ok := s.consumedDescendantDiagnostic(name, proper)
+	if !ok {
+		return nil
+	}
+	if conflict, maybe := s.maybeConsumedVars[candidate.consumedName]; maybe {
+		return ownershipDiagnosticf(
+			pos,
+			("cannot use consumed value '%s': value '%s' may have been " +
+				"consumed after ownership join (%s: %s, %s: %s)"),
+			candidate.reportName,
+			candidate.reportName,
+			conflict.leftLabel,
+			formatOwnershipJoinState(conflict.leftConsumed, conflict.leftPos),
+			conflict.rightLabel,
+			formatOwnershipJoinState(conflict.rightConsumed, conflict.rightPos),
+		)
+	}
+	if conflict, maybe := s.maybeConsumedVars[candidate.canonicalName]; maybe {
+		return ownershipDiagnosticf(
+			pos,
+			("cannot use consumed value '%s': value '%s' may have been " +
+				"consumed after ownership join (%s: %s, %s: %s)"),
+			candidate.reportName,
+			candidate.reportName,
+			conflict.leftLabel,
+			formatOwnershipJoinState(conflict.leftConsumed, conflict.leftPos),
+			conflict.rightLabel,
+			formatOwnershipJoinState(conflict.rightConsumed, conflict.rightPos),
+		)
+	}
+	return ownershipDiagnosticf(
+		pos,
+		"cannot use consumed value '%s' (consumed at %s)",
+		candidate.reportName,
+		frontend.FormatPos(candidate.consumedAt),
+	)
+}
+
+type consumedDescendantDiagnostic struct {
+	consumedName  string
+	canonicalName string
+	reportName    string
+	consumedAt    frontend.Position
+}
+
+// consumedDescendantDiagnostic preserves leaf-granular ownership state while
+// selecting the nearest user-facing subtree independently of Go map order.
+func (s *regionState) consumedDescendantDiagnostic(
+	name string,
+	proper bool,
+) (consumedDescendantDiagnostic, bool) {
+	if s == nil || name == "" {
+		return consumedDescendantDiagnostic{}, false
 	}
 	queryName := name
 	if source, ok := s.ownershipAliasSource(name); ok {
 		queryName = source
 	}
+	var selected consumedDescendantDiagnostic
+	found := false
 	for consumedName, consumedAt := range s.consumedVars {
-		reportName := consumedName
+		canonicalName := consumedName
 		if source, ok := s.ownershipAliasSource(consumedName); ok {
-			reportName = source
+			canonicalName = source
 		}
-		if reportName == queryName || !ownershipPathPrefix(queryName, reportName) {
+		if (proper && canonicalName == queryName) ||
+			(canonicalName != queryName && !ownershipPathPrefix(queryName, canonicalName)) {
 			continue
 		}
-		if conflict, maybe := s.maybeConsumedVars[consumedName]; maybe {
-			return ownershipDiagnosticf(
-				pos,
-				("cannot use consumed value '%s': value '%s' may have been " +
-					"consumed after ownership join (%s: %s, %s: %s)"),
-				reportName,
-				reportName,
-				conflict.leftLabel,
-				formatOwnershipJoinState(conflict.leftConsumed, conflict.leftPos),
-				conflict.rightLabel,
-				formatOwnershipJoinState(conflict.rightConsumed, conflict.rightPos),
-			)
+		candidate := consumedDescendantDiagnostic{
+			consumedName:  consumedName,
+			canonicalName: canonicalName,
+			reportName:    nearestOwnershipDescendant(queryName, canonicalName),
+			consumedAt:    consumedAt,
 		}
-		if conflict, maybe := s.maybeConsumedVars[reportName]; maybe {
-			return ownershipDiagnosticf(
-				pos,
-				("cannot use consumed value '%s': value '%s' may have been " +
-					"consumed after ownership join (%s: %s, %s: %s)"),
-				reportName,
-				reportName,
-				conflict.leftLabel,
-				formatOwnershipJoinState(conflict.leftConsumed, conflict.leftPos),
-				conflict.rightLabel,
-				formatOwnershipJoinState(conflict.rightConsumed, conflict.rightPos),
-			)
+		if !found || consumedDescendantDiagnosticBefore(candidate, selected) {
+			selected = candidate
+			found = true
 		}
-		return ownershipDiagnosticf(
-			pos,
-			"cannot use consumed value '%s' (consumed at %s)",
-			reportName,
-			frontend.FormatPos(consumedAt),
-		)
 	}
-	return nil
+	return selected, found
+}
+
+func consumedDescendantDiagnosticBefore(
+	left consumedDescendantDiagnostic,
+	right consumedDescendantDiagnostic,
+) bool {
+	if left.reportName != right.reportName {
+		return left.reportName < right.reportName
+	}
+	if left.canonicalName != right.canonicalName {
+		return left.canonicalName < right.canonicalName
+	}
+	return left.consumedName < right.consumedName
+}
+
+func nearestOwnershipDescendant(ancestor string, path string) string {
+	if ancestor == "" || path == "" || ancestor == path {
+		return path
+	}
+	for candidate := path; candidate != ""; candidate = ownershipPathParent(candidate) {
+		if ownershipPathParent(candidate) == ancestor {
+			return candidate
+		}
+	}
+	return path
 }
 
 func (s *regionState) consumedPath(
@@ -3773,8 +3793,41 @@ func (s *regionState) clearLocalFlowTree(name string) {
 			delete(s.resourceVars, path)
 		}
 	}
-	for id, path := range s.resourceParamPath {
-		if scopedLocalPath(name, path) {
+	s.pruneUnreferencedResourceState()
+}
+
+func (s *regionState) pruneUnreferencedResourceState() {
+	if s == nil {
+		return
+	}
+	live := make(map[int]struct{}, len(s.resourceVars))
+	for _, id := range s.resourceVars {
+		if id != 0 {
+			live[id] = struct{}{}
+		}
+	}
+	for id := range s.consumedResources {
+		if _, ok := live[id]; !ok {
+			delete(s.consumedResources, id)
+		}
+	}
+	for id := range s.unknownResources {
+		if _, ok := live[id]; !ok {
+			delete(s.unknownResources, id)
+		}
+	}
+	for id := range s.finalizedResources {
+		if _, ok := live[id]; !ok {
+			delete(s.finalizedResources, id)
+		}
+	}
+	for id := range s.resourceParamIndex {
+		if _, ok := live[id]; !ok {
+			delete(s.resourceParamIndex, id)
+		}
+	}
+	for id := range s.resourceParamPath {
+		if _, ok := live[id]; !ok {
 			delete(s.resourceParamPath, id)
 		}
 	}

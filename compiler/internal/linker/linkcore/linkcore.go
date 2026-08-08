@@ -23,7 +23,27 @@ type FuncAbs32Reloc struct {
 	TargetOff int
 }
 
+type DataFuncDisp32Reloc struct {
+	At        int
+	TargetOff int
+}
+
+type DataFuncAbs64Reloc struct {
+	At        int
+	TargetOff int
+}
+
+type DataDataAbs64Reloc struct {
+	At        int
+	TargetOff int
+}
+
 type IATDisp32Reloc struct {
+	At   int
+	Name string
+}
+
+type ImportCallRel32Reloc struct {
 	At   int
 	Name string
 }
@@ -32,12 +52,22 @@ type Result struct {
 	Text []byte
 	Data []byte
 
-	Symbols       map[string]int
-	DataRelocs    []DataDisp32Reloc
-	DataAbsRelocs []DataAbs32Reloc
-	FuncAbsRelocs []FuncAbs32Reloc
-	IATRelocs     []IATDisp32Reloc
-	EntryOffset   int
+	Symbols            map[string]int
+	DataRelocs         []DataDisp32Reloc
+	DataAbsRelocs      []DataAbs32Reloc
+	FuncAbsRelocs      []FuncAbs32Reloc
+	DataFuncDispRelocs []DataFuncDisp32Reloc
+	DataFuncAbsRelocs  []DataFuncAbs64Reloc
+	DataDataAbsRelocs  []DataDataAbs64Reloc
+	IATRelocs          []IATDisp32Reloc
+	ImportCalls        []ImportCallRel32Reloc
+	EntryOffset        int
+}
+
+const objectDataAlignment = 16
+
+func alignObjectData(value int) int {
+	return (value + objectDataAlignment - 1) &^ (objectDataAlignment - 1)
 }
 
 func LinkX64Objects(
@@ -89,7 +119,9 @@ func LinkX64Objects(
 	dataSize := 0
 	for _, obj := range objs {
 		textSize += len(obj.Code)
-		dataSize += len(obj.Data)
+		if len(obj.Data) > 0 {
+			dataSize = alignObjectData(dataSize) + len(obj.Data)
+		}
 	}
 
 	text := make([]byte, 0, textSize)
@@ -105,6 +137,10 @@ func LinkX64Objects(
 	for _, obj := range objs {
 		textBase := textOffset
 		dataBase := dataOffset
+		if len(obj.Data) > 0 {
+			dataBase = alignObjectData(dataOffset)
+			data = append(data, make([]byte, dataBase-dataOffset)...)
+		}
 		objTextBases[obj] = textBase
 		objDataBases[obj] = dataBase
 		for _, sym := range obj.Symbols {
@@ -129,7 +165,7 @@ func LinkX64Objects(
 		text = append(text, obj.Code...)
 		data = append(data, obj.Data...)
 		textOffset += len(obj.Code)
-		dataOffset += len(obj.Data)
+		dataOffset = dataBase + len(obj.Data)
 	}
 
 	mainOffset, ok := symbols[mainName]
@@ -151,7 +187,11 @@ func LinkX64Objects(
 	var dataRelocs []DataDisp32Reloc
 	var dataAbsRelocs []DataAbs32Reloc
 	var funcAbsRelocs []FuncAbs32Reloc
+	var dataFuncDispRelocs []DataFuncDisp32Reloc
+	var dataFuncAbsRelocs []DataFuncAbs64Reloc
+	var dataDataAbsRelocs []DataDataAbs64Reloc
 	var iatRelocs []IATDisp32Reloc
+	var importCalls []ImportCallRel32Reloc
 
 	for _, obj := range objs {
 		textBase := objTextBases[obj]
@@ -285,6 +325,33 @@ func LinkX64Objects(
 					At:        at,
 					TargetOff: dataBase + int(reloc.Addend),
 				})
+			case tobj.RelocDataFuncDisp32:
+				if reloc.Name != "" || int(reloc.At)+4 > len(obj.Data) ||
+					int(reloc.Addend) >= len(obj.Code) {
+					return nil, fmt.Errorf("data-to-function disp32 relocation out of range in '%s'", obj.Module)
+				}
+				dataFuncDispRelocs = append(dataFuncDispRelocs, DataFuncDisp32Reloc{
+					At:        dataBase + int(reloc.At),
+					TargetOff: textBase + int(reloc.Addend),
+				})
+			case tobj.RelocDataFuncAbs64:
+				if reloc.Name != "" || int(reloc.At)+8 > len(obj.Data) ||
+					int(reloc.Addend) >= len(obj.Code) {
+					return nil, fmt.Errorf("data-to-function abs64 relocation out of range in '%s'", obj.Module)
+				}
+				dataFuncAbsRelocs = append(dataFuncAbsRelocs, DataFuncAbs64Reloc{
+					At:        dataBase + int(reloc.At),
+					TargetOff: textBase + int(reloc.Addend),
+				})
+			case tobj.RelocDataDataAbs64:
+				if reloc.Name != "" || int(reloc.At)+8 > len(obj.Data) ||
+					int(reloc.Addend) >= len(obj.Data) {
+					return nil, fmt.Errorf("data-to-data abs64 relocation out of range in '%s'", obj.Module)
+				}
+				dataDataAbsRelocs = append(dataDataAbsRelocs, DataDataAbs64Reloc{
+					At:        dataBase + int(reloc.At),
+					TargetOff: dataBase + int(reloc.Addend),
+				})
 			case tobj.RelocIATDisp32:
 				if reloc.Name == "" {
 					return nil, fmt.Errorf(
@@ -303,6 +370,24 @@ func LinkX64Objects(
 					return nil, fmt.Errorf("IAT relocation out of range for '%s'", reloc.Name)
 				}
 				iatRelocs = append(iatRelocs, IATDisp32Reloc{At: at, Name: reloc.Name})
+			case tobj.RelocImportCallRel32:
+				if reloc.Name == "" {
+					return nil, fmt.Errorf(
+						"dynamic import call with empty identity in module '%s'",
+						obj.Module,
+					)
+				}
+				if reloc.Addend != 0 {
+					return nil, fmt.Errorf(
+						"dynamic import call addend must be zero in module '%s'",
+						obj.Module,
+					)
+				}
+				at := textBase + int(reloc.At)
+				if at < 0 || at+4 > len(text) {
+					return nil, fmt.Errorf("dynamic import call out of range for '%s'", reloc.Name)
+				}
+				importCalls = append(importCalls, ImportCallRel32Reloc{At: at, Name: reloc.Name})
 			default:
 				return nil, fmt.Errorf("unsupported relocation kind %d", reloc.Kind)
 			}
@@ -310,14 +395,18 @@ func LinkX64Objects(
 	}
 
 	return &Result{
-		Text:          text,
-		Data:          data,
-		Symbols:       symbols,
-		DataRelocs:    dataRelocs,
-		DataAbsRelocs: dataAbsRelocs,
-		FuncAbsRelocs: funcAbsRelocs,
-		IATRelocs:     iatRelocs,
-		EntryOffset:   entryOffset,
+		Text:               text,
+		Data:               data,
+		Symbols:            symbols,
+		DataRelocs:         dataRelocs,
+		DataAbsRelocs:      dataAbsRelocs,
+		FuncAbsRelocs:      funcAbsRelocs,
+		DataFuncDispRelocs: dataFuncDispRelocs,
+		DataFuncAbsRelocs:  dataFuncAbsRelocs,
+		DataDataAbsRelocs:  dataDataAbsRelocs,
+		IATRelocs:          iatRelocs,
+		ImportCalls:        importCalls,
+		EntryOffset:        entryOffset,
 	}, nil
 }
 

@@ -93,6 +93,47 @@ func TestProgramIDDeterministicPermutationInvariantAndOptionSensitive(t *testing
 	}
 }
 
+func TestIncrementalFunctionDigestsMatchFullRecomputation(t *testing.T) {
+	initial := &plir.Program{Funcs: []plir.Function{
+		{Name: "alpha", Module: "lib.alpha", Ops: []plir.Operation{{ID: "op0", Kind: plir.OpAssign, Note: "one"}}},
+		{Name: "beta", Module: "app.beta", Ops: []plir.Operation{{ID: "op0", Kind: plir.OpAssign, Note: "one"}}},
+	}}
+	initialDigests, err := incrementalPLIRFunctionDigests(initial, nil, nil)
+	if err != nil {
+		t.Fatalf("initial digests: %v", err)
+	}
+	previous := &State{functionDigests: initialDigests}
+
+	changed := &plir.Program{Funcs: []plir.Function{
+		initial.Funcs[0],
+		{Name: "beta", Module: "app.beta", Ops: []plir.Operation{{ID: "op0", Kind: plir.OpAssign, Note: "two"}}},
+	}}
+	incremental, err := incrementalPLIRFunctionDigests(changed, previous, map[string]bool{"app.beta": true})
+	if err != nil {
+		t.Fatalf("incremental digests: %v", err)
+	}
+	full, err := incrementalPLIRFunctionDigests(changed, nil, nil)
+	if err != nil {
+		t.Fatalf("full digests: %v", err)
+	}
+	if !reflect.DeepEqual(incremental, full) {
+		t.Fatalf("incremental digests = %#v, want full recomputation %#v", incremental, full)
+	}
+
+	options := allocplan.Options{EnableStackLowering: true}
+	incrementalID, err := programIDForFunctionDigests("wasm32-web", options, incremental)
+	if err != nil {
+		t.Fatalf("incremental ProgramID: %v", err)
+	}
+	fullID, err := programIDForPLIR("wasm32-web", options, changed)
+	if err != nil {
+		t.Fatalf("full ProgramID: %v", err)
+	}
+	if incrementalID != fullID {
+		t.Fatalf("incremental ProgramID = %q, want full %q", incrementalID, fullID)
+	}
+}
+
 func TestModulePlanDigestDeterministicOptionSensitiveAndPhaseGuarded(t *testing.T) {
 	state, err := Build(checkedProgram(t, memoryPipelineFixture), Options{
 		Target: "linux-x64",

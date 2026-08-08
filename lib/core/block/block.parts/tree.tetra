@@ -130,13 +130,13 @@ func tree_node_contains(tree: borrow BlockTree, index: Int, x: Int, y: Int) -> B
     let rect: surface.Rect = surface.Rect(x: tree_get(tree, index, tree_field_x()), y: tree_get(tree, index, tree_field_y()), w: tree_get(tree, index, tree_field_w()), h: tree_get(tree, index, tree_field_h()))
     return tree_contains_rect(rect, x, y)
 
-func tree_flags_for_block(block: Block) -> Int:
+func tree_flags_for_block(block: LegacyBlock) -> Int:
     var flags: Int = 0
     if block.props.interaction_flags > 0 && block.props.interaction_flags < 160:
         flags = flags + tree_flag_focusable()
     return flags
 
-func tree_write_node(tree: inout BlockTree, index: Int, block: Block, parent_id: BlockID, bounds: surface.Rect) -> Int:
+func tree_write_node(tree: inout BlockTree, index: Int, block: LegacyBlock, parent_id: BlockID, bounds: surface.Rect) -> Int:
     let block_value: Int = id_value(block.id)
     let parent_value: Int = id_value(parent_id)
     let flags: Int = tree_flags_for_block(block)
@@ -155,7 +155,7 @@ func tree_write_node(tree: inout BlockTree, index: Int, block: Block, parent_id:
     let _role: Int = tree_put(tree, index, tree_field_accessibility_role(), role)
     return _id + _parent - _parent + _first - _first + _last - _last + _next - _next + _count - _count + _flags - _flags + _x - _x + _y - _y + _w - _w + _h - _h + _role - _role
 
-func tree_add_root(tree: inout BlockTree, block: Block, bounds: surface.Rect) -> Int:
+func tree_add_root(tree: inout BlockTree, block: LegacyBlock, bounds: surface.Rect) -> Int:
     if tree.len != 0:
         return tree_set_error(tree, tree_error_invalid())
     if tree.capacity <= 0 || tree.storage.len < tree_node_stride():
@@ -170,7 +170,7 @@ func tree_add_root(tree: inout BlockTree, block: Block, bounds: surface.Rect) ->
     tree.last_error = tree_error_ok() + written - written
     return tree.root_id
 
-func tree_add_child(tree: inout BlockTree, parent_id: BlockID, block: Block, bounds: surface.Rect) -> Int:
+func tree_add_child(tree: inout BlockTree, parent_id: BlockID, block: LegacyBlock, bounds: surface.Rect) -> Int:
     let parent_value: Int = id_value(parent_id)
     let child_value: Int = id_value(block.id)
     if tree.root_id == tree_none() || parent_value == tree_none() || child_value == tree_none():

@@ -12,13 +12,13 @@ import (
 )
 
 func TestObjectVersionBumpedForContractDigests(t *testing.T) {
-	const previousObjectVersion = 5
+	const previousObjectVersion = 6
 	if objectVersion != previousObjectVersion+1 {
 		t.Fatalf("objectVersion = %d, want %d", objectVersion, previousObjectVersion+1)
 	}
 }
 
-func TestObjectRoundTripPreservesV6MetadataSymbolsDigestsAndRelocs(t *testing.T) {
+func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T) {
 	digest := sampleContractDigest(0x42)
 	obj := &Object{
 		Version:              objectVersion,

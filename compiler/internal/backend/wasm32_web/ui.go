@@ -364,12 +364,49 @@ func UIHTMLPage(wasmFileName string, loaderFileName string, uiModuleFileName str
 		"    const root = document.getElementById(\"app\");",
 		"    try {",
 		"      await mountTetraUI(root);",
-		"      const exitCode = await runTetra(new URL(\"./" + wasmFileName + "\", import.meta.url));",
+		"      const exitCode = await runTetra(new URL(\"./" + wasmFileName + "\", import.meta.url), { surfaceRoot: root });",
 		"      const done = document.createElement(\"div\");",
 		"      done.textContent = \"tetra_main exit=\" + (exitCode | 0);",
 		"      root.appendChild(done);",
 		"    } catch (err) {",
 		"      root.textContent = String(err);",
+		"    }",
+		"  </script>",
+		"</body>",
+		"</html>",
+	}, "\n")
+	return []byte(html + "\n")
+}
+
+func SurfaceHTMLPage(wasmFileName string, loaderFileName string) []byte {
+	if wasmFileName == "" {
+		wasmFileName = "app.wasm"
+	}
+	if loaderFileName == "" {
+		loaderFileName = "app.mjs"
+	}
+	wasmFileName = escapeJSLiteral(wasmFileName)
+	loaderFileName = escapeJSLiteral(loaderFileName)
+	html := strings.Join([]string{
+		"<!doctype html>",
+		"<html lang=\"en\">",
+		"<head>",
+		"  <meta charset=\"utf-8\">",
+		"  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+		"  <title>Tetra Surface</title>",
+		"  <style>html,body,#tetra-surface-root{margin:0;width:100%;height:100%;overflow:hidden}canvas{outline:none}</style>",
+		"</head>",
+		"<body>",
+		"  <main id=\"tetra-surface-root\" aria-label=\"Tetra Surface\"></main>",
+		"  <script type=\"module\">",
+		"    import { runTetra } from \"./" + loaderFileName + "\";",
+		"    const root = document.getElementById(\"tetra-surface-root\");",
+		"    try {",
+		"      const status = await runTetra(new URL(\"./" + wasmFileName + "\", import.meta.url), { surfaceRoot: root });",
+		"      if ((status | 0) !== 0) throw new Error(\"tetra_main exit=\" + (status | 0));",
+		"    } catch (error) {",
+		"      root.textContent = String(error);",
+		"      root.setAttribute(\"role\", \"alert\");",
 		"    }",
 		"  </script>",
 		"</body>",

@@ -1000,12 +1000,12 @@ func input_flags(input: InputSpec) -> Int:
         flags = flags + 160
     return flags
 
-func props(layout: LayoutSpec, paint: PaintSpec, text: TextSpec, image: ImageSpec, input: InputSpec, event: EventSpec, state: StateSpec, motion: MotionSpec, accessibility: AccessibilitySpec, asset: AssetRef) -> BlockProps:
+func props(layout: LayoutSpec, paint: PaintSpec, text: TextSpec, image: ImageSpec, input: InputSpec, event: EventSpec, state: StateSpec, motion: MotionSpec, accessibility: AccessibilitySpec, asset: AssetRef) -> LegacyBlockProps:
     let click_text: Int = event.click_action + event.text_action
     let interaction: Int = input_flags(input) + click_text + event.submit_action
     let visual_asset: Int = image.asset_index + asset.hash - asset.hash
     let state_summary: Int = state.selector_flags + state.variant
-    return BlockProps(
+    return LegacyBlockProps(
         layout_mode: layout.mode,
         paint_layers: paint.layer_count,
         text_len: text.text_len,
@@ -1016,7 +1016,7 @@ func props(layout: LayoutSpec, paint: PaintSpec, text: TextSpec, image: ImageSpe
         accessibility_role: accessibility.role,
     )
 
-func props_default(rect: surface.Rect) -> BlockProps:
+func props_default(rect: surface.Rect) -> LegacyBlockProps:
     let layout: LayoutSpec = layout_fixed(rect)
     let paint: PaintSpec = paint_empty()
     let text: TextSpec = text_none()
@@ -1028,20 +1028,20 @@ func props_default(rect: surface.Rect) -> BlockProps:
     let access: AccessibilitySpec = accessibility_none()
     return props(layout, paint, text, image, input, event, state, motion, access, asset_none())
 
-func make(id: BlockID, parent_id: BlockID, props: BlockProps) -> Block:
-    return Block(id: id, parent_id: parent_id, props: props)
+func make(id: BlockID, parent_id: BlockID, props: LegacyBlockProps) -> LegacyBlock:
+    return LegacyBlock(id: id, parent_id: parent_id, props: props)
 
-func with_paint(block: Block, paint: PaintSpec) -> Block:
-    var next: Block = block
+func with_paint(block: LegacyBlock, paint: PaintSpec) -> LegacyBlock:
+    var next: LegacyBlock = block
     next.props.paint_layers = paint.layer_count
     return next
 
-func with_text(block: Block, text: TextSpec) -> Block:
-    var next: Block = block
+func with_text(block: LegacyBlock, text: TextSpec) -> LegacyBlock:
+    var next: LegacyBlock = block
     next.props.text_len = text.text_len
     return next
 
-func with_accessibility(block: Block, accessibility: AccessibilitySpec) -> Block:
-    var next: Block = block
+func with_accessibility(block: LegacyBlock, accessibility: AccessibilitySpec) -> LegacyBlock:
+    var next: LegacyBlock = block
     next.props.accessibility_role = accessibility.role
     return next

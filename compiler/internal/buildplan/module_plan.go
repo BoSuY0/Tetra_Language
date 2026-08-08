@@ -55,6 +55,9 @@ func BuildTagFromOptions(opt buildapi.BuildOptions, linkedObjects []buildlink.Li
 	if opt.ReleaseOptimize {
 		tags = append(tags, "release-opt")
 	}
+	if opt.SurfaceInspectorEnabled {
+		tags = append(tags, "surface-inspector")
+	}
 	if opt.InterfaceOnly {
 		tags = append(tags, "interface-only")
 	}

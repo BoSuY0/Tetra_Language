@@ -1,25 +1,30 @@
 package buildruntime
 
 type RuntimeObjectPlanUsage struct {
-	ActorsUsed             bool
-	ActorRuntimeUsed       bool
-	ActorSystemReceiveUsed bool
-	ActorStateUsed         bool
-	TasksUsed              bool
-	TaskGroupsUsed         bool
-	TypedTasksUsed         bool
-	TimeRuntimeUsed        bool
-	FilesystemRuntimeUsed  bool
-	NetRuntimeUsed         bool
-	NetRuntimeSupported    bool
-	SurfaceRuntimeUsed     bool
-	DistributedActorsUsed  bool
+	ActorsUsed               bool
+	ActorRuntimeUsed         bool
+	ActorSystemReceiveUsed   bool
+	ActorStateUsed           bool
+	TasksUsed                bool
+	TaskGroupsUsed           bool
+	TypedTasksUsed           bool
+	TimeRuntimeUsed          bool
+	FilesystemRuntimeUsed    bool
+	NetRuntimeUsed           bool
+	NetRuntimeSupported      bool
+	SurfaceRuntimeUsed       bool
+	SurfaceV2RuntimeUsed     bool
+	SurfaceHostV2RuntimeUsed bool
+	DistributedActorsUsed    bool
 }
 
 type RuntimeObjectPlanDecision struct {
-	RuntimeUsed         bool
-	TimeOnlyRuntime     bool
-	LinuxMinimalRuntime bool
+	RuntimeUsed          bool
+	CoreRuntimeUsed      bool
+	SurfaceV2Runtime     bool
+	SurfaceHostV2Runtime bool
+	TimeOnlyRuntime      bool
+	LinuxMinimalRuntime  bool
 }
 
 func DecideRuntimeObjectPlan(
@@ -28,7 +33,7 @@ func DecideRuntimeObjectPlan(
 	caps Capabilities,
 	usage RuntimeObjectPlanUsage,
 ) RuntimeObjectPlanDecision {
-	runtimeUsed := usage.ActorsUsed ||
+	coreRuntimeUsed := usage.ActorsUsed ||
 		usage.ActorRuntimeUsed ||
 		usage.ActorSystemReceiveUsed ||
 		usage.ActorStateUsed ||
@@ -40,6 +45,7 @@ func DecideRuntimeObjectPlan(
 		usage.NetRuntimeUsed ||
 		usage.SurfaceRuntimeUsed ||
 		usage.DistributedActorsUsed
+	runtimeUsed := coreRuntimeUsed || usage.SurfaceV2RuntimeUsed || usage.SurfaceHostV2RuntimeUsed
 
 	timeOnlyRuntime := caps.TimeOnlyWithoutScheduler &&
 		!runtimeObjectOverride &&
@@ -71,8 +77,11 @@ func DecideRuntimeObjectPlan(
 		!usage.DistributedActorsUsed
 
 	return RuntimeObjectPlanDecision{
-		RuntimeUsed:         runtimeUsed,
-		TimeOnlyRuntime:     timeOnlyRuntime,
-		LinuxMinimalRuntime: linuxMinimalRuntime,
+		RuntimeUsed:          runtimeUsed,
+		CoreRuntimeUsed:      coreRuntimeUsed,
+		SurfaceV2Runtime:     usage.SurfaceV2RuntimeUsed,
+		SurfaceHostV2Runtime: usage.SurfaceHostV2RuntimeUsed,
+		TimeOnlyRuntime:      timeOnlyRuntime,
+		LinuxMinimalRuntime:  linuxMinimalRuntime,
 	}
 }

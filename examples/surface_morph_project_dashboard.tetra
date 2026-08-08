@@ -5,12 +5,12 @@ import lib.core.surface as surface
 import lib.core.block as block
 import lib.core.morph as morph
 
-func root_block(rect: surface.Rect) -> block.Block:
+func root_block(rect: surface.Rect) -> block.LegacyBlock:
     let paint: block.PaintSpec = block.paint_stack2(
         block.paint_layer_fill_radius(morph.theme_dark(), 0),
         block.paint_layer_overlay(surface.Color(r: 96, g: 180, b: 132, a: 32), 32, 0)
     )
-    let props: block.BlockProps = block.props(block.layout_dock(rect, block.layout_dock_fill(), 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(17), block.asset_none())
+    let props: block.LegacyBlockProps = block.props(block.layout_dock(rect, block.layout_dock_fill(), 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(17), block.asset_none())
     return block.make(block.id(1), block.id_none(), props)
 
 func scene_checksum() -> Int:

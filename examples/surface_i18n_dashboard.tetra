@@ -12,12 +12,12 @@ func panel_color() -> surface.Color:
 func accent_color() -> surface.Color:
     return surface.Color(r: 72, g: 165, b: 255, a: 255)
 
-func make_label(id_value: Int, parent_value: Int, rect: surface.Rect, text_len: Int, direction: Int) -> block.Block:
+func make_label(id_value: Int, parent_value: Int, rect: surface.Rect, text_len: Int, direction: Int) -> block.LegacyBlock:
     var align: Int = block.text_align_start()
     if direction == i18n.direction_rtl():
         align = block.text_align_end()
     let text: block.TextSpec = block.text_styled(text_len, surface.Color(r: 244, g: 247, b: 250, a: 255), block.text_family_ui(), 16, 700, 22, align, block.text_wrap_none(), block.text_overflow_ellipsis(), 255)
-    let props: block.BlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), text, block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(text_len), block.asset_none())
+    let props: block.LegacyBlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), text, block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(text_len), block.asset_none())
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func localized_scene(locale: i18n.Locale, resource: i18n.LocaleResource) -> Int
@@ -32,7 +32,7 @@ uses alloc, mem:
     let title_rect: surface.Rect = surface.Rect(x: 28, y: 28, w: 364, h: 32)
     let status_rect: surface.Rect = surface.Rect(x: 28, y: 74, w: 364, h: 28)
     var tree: block.BlockTree = block.tree_init(4)
-    let root_props: block.BlockProps = block.props(block.layout_column(root_rect, 12), block.paint_stack3(block.paint_layer_fill_radius(panel_color(), 12), block.paint_layer_border(accent_color(), 1, 12), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 64), 14, 0, 6)), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(18), block.asset_none())
+    let root_props: block.LegacyBlockProps = block.props(block.layout_column(root_rect, 12), block.paint_stack3(block.paint_layer_fill_radius(panel_color(), 12), block.paint_layer_border(accent_color(), 1, 12), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 64), 14, 0, 6)), block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(18), block.asset_none())
     let root: Int = block.tree_add_root(tree, block.make(block.id(1), block.id_none(), root_props), root_rect)
     let title: Int = block.tree_add_child(tree, block.id(1), make_label(2, 1, title_rect, title_len, locale.direction), title_rect)
     let status: Int = block.tree_add_child(tree, block.id(1), make_label(3, 1, status_rect, status_len, locale.direction), status_rect)

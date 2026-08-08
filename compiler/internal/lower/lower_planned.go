@@ -40,13 +40,49 @@ func LowerPlannedProgram(
 	if err := allocplan.VerifyPlanned(plan); err != nil {
 		return nil, err
 	}
-	return lowerWithVerifiedPlan(checked, plan, opt)
+	return lowerWithVerifiedPlan(checked, plan, opt, nil, nil, nil)
+}
+
+// LowerPlannedProgramIncremental reuses IR only for modules whose source and
+// dependency contracts were verified unchanged by the caller. The merged
+// program and evidence still pass the same whole-program verification.
+func LowerPlannedProgramIncremental(
+	checked *semantics.CheckedProgram,
+	plan *allocplan.Plan,
+	opt Options,
+	previous *ProgramResult,
+	changedModules map[string]bool,
+) (*ProgramResult, error) {
+	return LowerPlannedProgramIncrementalFunctions(checked, plan, opt, previous, changedModules, nil)
+}
+
+// LowerPlannedProgramIncrementalFunctions reuses caller-verified immutable IR
+// for unchanged functions even when another function in the same module
+// changed. A nil function set preserves conservative module-level behavior.
+func LowerPlannedProgramIncrementalFunctions(
+	checked *semantics.CheckedProgram,
+	plan *allocplan.Plan,
+	opt Options,
+	previous *ProgramResult,
+	changedModules map[string]bool,
+	changedFunctions map[string]bool,
+) (*ProgramResult, error) {
+	if previous == nil || previous.Program == nil {
+		return LowerPlannedProgram(checked, plan, opt)
+	}
+	if err := allocplan.VerifyPlanned(plan); err != nil {
+		return nil, err
+	}
+	return lowerWithVerifiedPlan(checked, plan, opt, previous, changedModules, changedFunctions)
 }
 
 func lowerWithVerifiedPlan(
 	checked *semantics.CheckedProgram,
 	plan *allocplan.Plan,
 	opt Options,
+	previous *ProgramResult,
+	changedModules map[string]bool,
+	changedFunctions map[string]bool,
 ) (*ProgramResult, error) {
 	allocationsByFunction := allocationPlanByFunction(plan)
 	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
@@ -62,11 +98,25 @@ func lowerWithVerifiedPlan(
 		prog.Funcs = append(prog.Funcs, irFunc)
 		moduleIndex[module] = append(moduleIndex[module], index)
 	}
+	previousByName := map[string]ir.IRFunc{}
+	if previous != nil && previous.Program != nil {
+		for _, fn := range previous.Program.Funcs {
+			previousByName[fn.Name] = cloneIRFunc(fn)
+		}
+	}
 
 	wrappers := collectTypedTaskWrappers(checked, "")
 	stagedTargets := collectStagedTypedTaskTargets(wrappers)
 	callableTargets := collectFunctionTypedParamTargets(checked, "")
 	for _, fn := range checked.Funcs {
+		if previous != nil && (!changedModules[fn.Module] || changedFunctions != nil && !changedFunctions[fn.Name]) {
+			cached, ok := previousByName[fn.Name]
+			if !ok {
+				return nil, fmt.Errorf("lower: verified unchanged module %q is missing cached function %q", fn.Module, fn.Name)
+			}
+			recordFunc(fn.Module, cached)
+			continue
+		}
 		irFunc, err := lowerCheckedFuncWithOptions(
 			fn,
 			checked.Types,
@@ -91,6 +141,14 @@ func lowerWithVerifiedPlan(
 		recordFunc(fn.Module, irFunc)
 	}
 	for _, wrapper := range wrappers {
+		if previous != nil && !changedModules[wrapper.Module] {
+			cached, ok := previousByName[wrapper.Name]
+			if !ok {
+				return nil, fmt.Errorf("lower: verified unchanged module %q is missing cached wrapper %q", wrapper.Module, wrapper.Name)
+			}
+			recordFunc(wrapper.Module, cached)
+			continue
+		}
 		irFunc, err := lowerTypedTaskWrapper(wrapper)
 		if err != nil {
 			return nil, err

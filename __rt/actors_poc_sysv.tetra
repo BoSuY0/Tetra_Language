@@ -229,15 +229,15 @@ func mailbox_last_sender(idx: i32) -> i32:
 func build_actor_stack(slot: ptr) -> ptr:
     unsafe:
         var mem: cap.mem = core.cap_mem()
-        var stack: ptr = core.alloc_bytes(65536)
-        var sp: ptr = core.ptr_add(stack, 65480, mem)
-        var _ret: ptr = core.store_ptr(core.ptr_add(stack, 65528, mem), core.sym_addr("__tetra_actor_trampoline"), mem)
-        var _rbx: ptr = core.store_ptr(core.ptr_add(stack, 65520, mem), 0, mem)
-        var _rbp: ptr = core.store_ptr(core.ptr_add(stack, 65512, mem), 0, mem)
-        var _r12: ptr = core.store_ptr(core.ptr_add(stack, 65504, mem), 0, mem)
-        var _r13: ptr = core.store_ptr(core.ptr_add(stack, 65496, mem), 0, mem)
-        var _r14: ptr = core.store_ptr(core.ptr_add(stack, 65488, mem), 0, mem)
-        var _r15: ptr = core.store_ptr(core.ptr_add(stack, 65480, mem), 0, mem)
+        var stack: ptr = core.alloc_bytes(131072)
+        var sp: ptr = core.ptr_add(stack, 131016, mem)
+        var _ret: ptr = core.store_ptr(core.ptr_add(stack, 131064, mem), core.sym_addr("__tetra_actor_trampoline"), mem)
+        var _rbx: ptr = core.store_ptr(core.ptr_add(stack, 131056, mem), 0, mem)
+        var _rbp: ptr = core.store_ptr(core.ptr_add(stack, 131048, mem), 0, mem)
+        var _r12: ptr = core.store_ptr(core.ptr_add(stack, 131040, mem), 0, mem)
+        var _r13: ptr = core.store_ptr(core.ptr_add(stack, 131032, mem), 0, mem)
+        var _r14: ptr = core.store_ptr(core.ptr_add(stack, 131024, mem), 0, mem)
+        var _r15: ptr = core.store_ptr(core.ptr_add(stack, 131016, mem), 0, mem)
         var _set: ptr = core.store_ptr(slot, sp, mem)
         return slot
     return slot

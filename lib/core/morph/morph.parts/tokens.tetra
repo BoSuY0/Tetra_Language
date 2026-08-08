@@ -1,0 +1,319 @@
+// Surface 2 Morph token table. Entries are caller-owned, typed and resolved
+// in one deterministic order without hashes, strings, cascades or allocation.
+// Effects: mem
+module lib.core.morph
+
+func token_status_ok() -> Int:
+    return 0
+
+func token_status_invalid() -> Int:
+    return 1
+
+func token_status_capacity() -> Int:
+    return 2
+
+func token_status_duplicate() -> Int:
+    return 3
+
+func token_status_missing() -> Int:
+    return 4
+
+func token_status_sealed() -> Int:
+    return 5
+
+func token_stage_base() -> Int:
+    return 0
+
+func token_stage_theme() -> Int:
+    return 1
+
+func token_stage_contrast() -> Int:
+    return 2
+
+func token_stage_density() -> Int:
+    return 3
+
+func token_stage_variant() -> Int:
+    return 4
+
+func token_stage_state() -> Int:
+    return 5
+
+func token_stage_local() -> Int:
+    return 6
+
+func token_value_color() -> Int:
+    return 1
+
+func token_value_length() -> Int:
+    return 2
+
+func token_value_duration() -> Int:
+    return 3
+
+func token_value_integer() -> Int:
+    return 4
+
+func theme_light_id() -> Int:
+    return 1
+
+func theme_graphite_id() -> Int:
+    return 2
+
+func contrast_standard_id() -> Int:
+    return 1
+
+func contrast_high_id() -> Int:
+    return 2
+
+func density_compact_id() -> Int:
+    return 1
+
+func density_normal_id() -> Int:
+    return 2
+
+func density_comfortable_id() -> Int:
+    return 3
+
+func state_default_id() -> Int:
+    return 0
+
+func state_hover_id() -> Int:
+    return 1
+
+func state_pressed_id() -> Int:
+    return 2
+
+func state_focus_id() -> Int:
+    return 3
+
+func state_selected_id() -> Int:
+    return 4
+
+func state_disabled_id() -> Int:
+    return 5
+
+func state_error_id() -> Int:
+    return 6
+
+func state_loading_id() -> Int:
+    return 7
+
+func token_id_surface_canvas() -> TokenID:
+    return TokenID(value: 100)
+
+func token_id_surface_panel() -> TokenID:
+    return TokenID(value: 101)
+
+func token_id_text_primary() -> TokenID:
+    return TokenID(value: 102)
+
+func token_id_accent() -> TokenID:
+    return TokenID(value: 103)
+
+func token_id_focus_ring() -> TokenID:
+    return TokenID(value: 104)
+
+func token_id_control_fill() -> TokenID:
+    return TokenID(value: 105)
+
+func token_id_control_hover() -> TokenID:
+    return TokenID(value: 106)
+
+func token_id_control_focus() -> TokenID:
+    return TokenID(value: 107)
+
+func token_id_control_error() -> TokenID:
+    return TokenID(value: 108)
+
+func token_id_control_loading() -> TokenID:
+    return TokenID(value: 109)
+
+func token_id_space_unit() -> TokenID:
+    return TokenID(value: 200)
+
+func token_id_control_height() -> TokenID:
+    return TokenID(value: 201)
+
+func token_id_radius_small() -> TokenID:
+    return TokenID(value: 300)
+
+func token_id_radius_medium() -> TokenID:
+    return TokenID(value: 301)
+
+func token_id_radius_large() -> TokenID:
+    return TokenID(value: 302)
+
+func token_id_radius_none() -> TokenID:
+    return TokenID(value: 303)
+
+func token_id_motion_fast() -> TokenID:
+    return TokenID(value: 400)
+
+func token_id_motion_normal() -> TokenID:
+    return TokenID(value: 401)
+
+func token_id_motion_slow() -> TokenID:
+    return TokenID(value: 402)
+
+func token_id_text_size_body() -> TokenID:
+    return TokenID(value: 500)
+
+func token_id_text_line_body() -> TokenID:
+    return TokenID(value: 501)
+
+func token_id_text_weight_body() -> TokenID:
+    return TokenID(value: 502)
+
+func token_color_value(r: Int, g: Int, b: Int, a: Int) -> TokenValue:
+    return TokenValue(kind: token_value_color(), a: r, b: g, c: b, d: a)
+
+func token_length_value(value_26_6: Int) -> TokenValue:
+    return TokenValue(kind: token_value_length(), a: value_26_6, b: 0, c: 0, d: 0)
+
+func token_duration_value(milliseconds: Int) -> TokenValue:
+    return TokenValue(kind: token_value_duration(), a: milliseconds, b: 0, c: 0, d: 0)
+
+func token_integer_value(value: Int) -> TokenValue:
+    return TokenValue(kind: token_value_integer(), a: value, b: 0, c: 0, d: 0)
+
+func token_value_valid(value: TokenValue) -> Bool:
+    if value.kind == token_value_color():
+        return value.a >= 0 && value.a <= 255 && value.b >= 0 && value.b <= 255 && value.c >= 0 && value.c <= 255 && value.d >= 0 && value.d <= 255
+    if value.kind == token_value_length():
+        return value.a >= 0 && value.a <= 65536
+    if value.kind == token_value_duration():
+        return value.a >= 0 && value.a <= 10000
+    return value.kind == token_value_integer()
+
+func token_entry_stride() -> Int:
+    return 8
+
+func precision_token_word_count() -> Int:
+    return 44 * token_entry_stride()
+
+func token_table(words: []i32) -> TokenTable:
+    return TokenTable(words: words, count: 0, sealed: false)
+
+func token_context(theme: Int, contrast: Int, density: Int, variant: Int, state: Int) -> TokenContext:
+    return TokenContext(theme: theme, contrast: contrast, density: density, variant: variant, state: state, text_scale_16_16: 65536)
+
+func token_context_scaled(theme: Int, contrast: Int, density: Int, variant: Int, state: Int, text_scale_16_16: Int) -> TokenContext:
+    return TokenContext(theme: theme, contrast: contrast, density: density, variant: variant, state: state, text_scale_16_16: text_scale_16_16)
+
+func token_stage_qualifier(context: TokenContext, stage: Int) -> Int:
+    if stage == token_stage_theme():
+        return context.theme
+    if stage == token_stage_contrast():
+        return context.contrast
+    if stage == token_stage_density():
+        return context.density
+    if stage == token_stage_variant():
+        return context.variant
+    if stage == token_stage_state():
+        return context.state
+    return 0
+
+func token_table_add(table: inout TokenTable, id: TokenID, stage: Int, qualifier: Int, value: TokenValue) -> Int:
+    if table.sealed:
+        return token_status_sealed()
+    if id.value <= 0 || stage < token_stage_base() || stage > token_stage_local() || qualifier < 0 || !token_value_valid(value):
+        return token_status_invalid()
+    let unqualified_stage: Bool = stage == token_stage_base() || stage == token_stage_local()
+    if unqualified_stage && qualifier != 0:
+        return token_status_invalid()
+    var index: Int = 0
+    while index < table.count:
+        let existing_base: Int = index * token_entry_stride()
+        if table.words[existing_base] == id.value && table.words[existing_base + 1] == stage && table.words[existing_base + 2] == qualifier:
+            return token_status_duplicate()
+        index = index + 1
+    if table.count >= table.words.len / token_entry_stride():
+        return token_status_capacity()
+    let insertion_base: Int = table.count * token_entry_stride()
+    table.words[insertion_base] = id.value
+    table.words[insertion_base + 1] = stage
+    table.words[insertion_base + 2] = qualifier
+    table.words[insertion_base + 3] = value.kind
+    table.words[insertion_base + 4] = value.a
+    table.words[insertion_base + 5] = value.b
+    table.words[insertion_base + 6] = value.c
+    table.words[insertion_base + 7] = value.d
+    table.count = table.count + 1
+    return token_status_ok()
+
+func token_table_seal(table: inout TokenTable) -> Int:
+    if table.sealed || table.count <= 0:
+        return token_status_invalid()
+    table.sealed = true
+    return token_status_ok()
+
+func token_missing_value() -> TokenValue:
+    return TokenValue(kind: 0, a: 0, b: 0, c: 0, d: 0)
+
+func token_resolve(table: borrow TokenTable, id: TokenID, context: TokenContext) -> TokenResolveResult:
+    if !table.sealed || id.value <= 0:
+        return TokenResolveResult(status: token_status_invalid(), value: token_missing_value(), stage: -1)
+    var resolved: TokenValue = token_missing_value()
+    var resolved_stage: Int = -1
+    var index: Int = 0
+    while index < table.count:
+        let base: Int = index * token_entry_stride()
+        let stage: Int = table.words[base + 1]
+        if table.words[base] == id.value && stage >= token_stage_base() && stage <= token_stage_local() && stage >= resolved_stage && table.words[base + 2] == token_stage_qualifier(context, stage):
+            resolved = TokenValue(kind: table.words[base + 3], a: table.words[base + 4], b: table.words[base + 5], c: table.words[base + 6], d: table.words[base + 7])
+            resolved_stage = stage
+        index = index + 1
+    if resolved_stage < 0:
+        return TokenResolveResult(status: token_status_missing(), value: token_missing_value(), stage: -1)
+    return TokenResolveResult(status: token_status_ok(), value: resolved, stage: resolved_stage)
+
+func precision_token_table(words: []i32) -> TokenTable
+uses mem:
+    var table: TokenTable = token_table(words)
+    if words.len < precision_token_word_count():
+        return table
+    let _canvas_base: Int = token_table_add(table, token_id_surface_canvas(), token_stage_base(), 0, token_color_value(247, 248, 250, 255))
+    let _canvas_dark: Int = token_table_add(table, token_id_surface_canvas(), token_stage_theme(), theme_graphite_id(), token_color_value(18, 21, 27, 255))
+    let _canvas_hc: Int = token_table_add(table, token_id_surface_canvas(), token_stage_contrast(), contrast_high_id(), token_color_value(0, 0, 0, 255))
+    let _panel: Int = token_table_add(table, token_id_surface_panel(), token_stage_base(), 0, token_color_value(255, 255, 255, 255))
+    let _panel_dark: Int = token_table_add(table, token_id_surface_panel(), token_stage_theme(), theme_graphite_id(), token_color_value(28, 33, 43, 255))
+    let _panel_high: Int = token_table_add(table, token_id_surface_panel(), token_stage_contrast(), contrast_high_id(), token_color_value(0, 0, 0, 255))
+    let _text: Int = token_table_add(table, token_id_text_primary(), token_stage_base(), 0, token_color_value(28, 32, 40, 255))
+    let _text_dark: Int = token_table_add(table, token_id_text_primary(), token_stage_theme(), theme_graphite_id(), token_color_value(238, 241, 247, 255))
+    let _text_high: Int = token_table_add(table, token_id_text_primary(), token_stage_contrast(), contrast_high_id(), token_color_value(255, 255, 255, 255))
+    let _accent: Int = token_table_add(table, token_id_accent(), token_stage_base(), 0, token_color_value(64, 99, 238, 255))
+    let _accent_high: Int = token_table_add(table, token_id_accent(), token_stage_contrast(), contrast_high_id(), token_color_value(255, 230, 0, 255))
+    let _focus: Int = token_table_add(table, token_id_focus_ring(), token_stage_base(), 0, token_color_value(74, 120, 255, 255))
+    let _focus_high: Int = token_table_add(table, token_id_focus_ring(), token_stage_contrast(), contrast_high_id(), token_color_value(255, 255, 0, 255))
+    let _control: Int = token_table_add(table, token_id_control_fill(), token_stage_base(), 0, token_color_value(242, 244, 248, 255))
+    let _control_dark: Int = token_table_add(table, token_id_control_fill(), token_stage_theme(), theme_graphite_id(), token_color_value(31, 36, 47, 255))
+    let _control_high: Int = token_table_add(table, token_id_control_fill(), token_stage_contrast(), contrast_high_id(), token_color_value(0, 0, 0, 255))
+    let _hover: Int = token_table_add(table, token_id_control_hover(), token_stage_base(), 0, token_color_value(226, 232, 248, 255))
+    let _hover_dark: Int = token_table_add(table, token_id_control_hover(), token_stage_theme(), theme_graphite_id(), token_color_value(31, 39, 63, 255))
+    let _hover_high: Int = token_table_add(table, token_id_control_hover(), token_stage_contrast(), contrast_high_id(), token_color_value(0, 0, 0, 255))
+    let _focus_fill: Int = token_table_add(table, token_id_control_focus(), token_stage_base(), 0, token_color_value(238, 242, 252, 255))
+    let _focus_dark: Int = token_table_add(table, token_id_control_focus(), token_stage_theme(), theme_graphite_id(), token_color_value(35, 41, 54, 255))
+    let _focus_high_fill: Int = token_table_add(table, token_id_control_focus(), token_stage_contrast(), contrast_high_id(), token_color_value(255, 255, 0, 255))
+    let _error_fill: Int = token_table_add(table, token_id_control_error(), token_stage_base(), 0, token_color_value(196, 48, 64, 255))
+    let _error_dark: Int = token_table_add(table, token_id_control_error(), token_stage_theme(), theme_graphite_id(), token_color_value(198, 40, 40, 255))
+    let _error_high: Int = token_table_add(table, token_id_control_error(), token_stage_contrast(), contrast_high_id(), token_color_value(255, 255, 255, 255))
+    let _loading_fill: Int = token_table_add(table, token_id_control_loading(), token_stage_base(), 0, token_color_value(224, 229, 244, 255))
+    let _loading_dark: Int = token_table_add(table, token_id_control_loading(), token_stage_theme(), theme_graphite_id(), token_color_value(33, 43, 76, 255))
+    let _loading_high: Int = token_table_add(table, token_id_control_loading(), token_stage_contrast(), contrast_high_id(), token_color_value(0, 0, 0, 255))
+    let _space: Int = token_table_add(table, token_id_space_unit(), token_stage_base(), 0, token_length_value(4 * 64))
+    let _compact: Int = token_table_add(table, token_id_control_height(), token_stage_density(), density_compact_id(), token_length_value(28 * 64))
+    let _normal: Int = token_table_add(table, token_id_control_height(), token_stage_density(), density_normal_id(), token_length_value(32 * 64))
+    let _comfortable: Int = token_table_add(table, token_id_control_height(), token_stage_density(), density_comfortable_id(), token_length_value(40 * 64))
+    let _radius_small: Int = token_table_add(table, token_id_radius_small(), token_stage_base(), 0, token_length_value(6 * 64))
+    let _radius_medium: Int = token_table_add(table, token_id_radius_medium(), token_stage_base(), 0, token_length_value(10 * 64))
+    let _radius_large: Int = token_table_add(table, token_id_radius_large(), token_stage_base(), 0, token_length_value(14 * 64))
+    let _radius_none: Int = token_table_add(table, token_id_radius_none(), token_stage_base(), 0, token_length_value(0))
+    let _motion_fast: Int = token_table_add(table, token_id_motion_fast(), token_stage_base(), 0, token_duration_value(90))
+    let _motion_normal: Int = token_table_add(table, token_id_motion_normal(), token_stage_base(), 0, token_duration_value(160))
+    let _motion_slow: Int = token_table_add(table, token_id_motion_slow(), token_stage_base(), 0, token_duration_value(240))
+    let _text_size: Int = token_table_add(table, token_id_text_size_body(), token_stage_base(), 0, token_length_value(14 * 64))
+    let _text_line: Int = token_table_add(table, token_id_text_line_body(), token_stage_base(), 0, token_length_value(20 * 64))
+    let _text_weight: Int = token_table_add(table, token_id_text_weight_body(), token_stage_base(), 0, token_integer_value(400))
+    let _sealed: Int = token_table_seal(table)
+    return table

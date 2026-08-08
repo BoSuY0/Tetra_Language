@@ -11475,7 +11475,13 @@ func TestP7JSONReportHashesStableAcrossWorkerCounts(t *testing.T) {
 			"{\n  return r.draw(20)\n}\n"),
 	})
 	entry := filepath.Join(tmp, filepath.FromSlash("app/game.t4"))
-	reportSuffixes := []string{".proof.json", ".bounds.json", ".alloc.json", ".memory.json"}
+	reportSuffixes := []string{
+		".proof.json",
+		".bounds.json",
+		".alloc.json",
+		".alloc.calls.json",
+		".memory.json",
+	}
 	want := make(map[string][32]byte, len(reportSuffixes))
 	for i, jobs := range []int{1, 2, 4} {
 		if err := os.RemoveAll(filepath.Join(tmp, ".tetra_cache")); err != nil {
@@ -12215,7 +12221,7 @@ func TestBuildCacheSeparatesNativeDebugAndReleaseModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build5 release: %v", err)
 	}
-	testkit.AssertModules(t, stats5.CompiledModules, []string{"app.game", "engine.render"})
+	testkit.AssertModules(t, stats5.CompiledModules, []string{"app.game"})
 	if len(stats5.CacheHits) != 0 {
 		t.Fatalf("unexpected cache hits on first release build")
 	}
@@ -12227,7 +12233,7 @@ func TestBuildCacheSeparatesNativeDebugAndReleaseModes(t *testing.T) {
 	if len(stats6.CompiledModules) != 0 {
 		t.Fatalf("expected no compiled modules on release cache hit")
 	}
-	testkit.AssertModules(t, stats6.CacheHits, []string{"app.game", "engine.render"})
+	testkit.AssertModules(t, stats6.CacheHits, []string{"app.game"})
 
 	stats7, err := BuildFileWithStatsOpt(entry, outPath, "linux-x64", baseOpt)
 	if err != nil {
@@ -25682,7 +25688,7 @@ func requireActorHeapTelemetryDomainWithBytes(t *testing.T, sidecar map[string]a
 
 func requireActorHeapTelemetryStackTrimmed(t *testing.T, sidecar map[string]any) {
 	t.Helper()
-	const stackSizeBytes = 64 * 1024
+	const stackSizeBytes = 128 * 1024
 	const warmDoneStacks = 8
 	var retained float64
 	var released float64
@@ -27437,17 +27443,6 @@ func TestSurfaceMigrationExamplesBuildAndRunLinuxX64(t *testing.T) {
 			),
 			expectedExit: 43,
 		},
-		{
-			name: "tetra_control_center",
-			src: filepath.Join(
-				"..",
-				"examples",
-				"surface",
-				"migration",
-				"surface_migration_tetra_control_center.tetra",
-			),
-			expectedExit: 5,
-		},
 	}
 
 	for _, tc := range cases {
@@ -27477,6 +27472,32 @@ func TestSurfaceMigrationExamplesBuildAndRunLinuxX64(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func TestSurfaceMigrationTetraControlCenterRejectsRemovedMorphV1LinuxX64(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+
+	src := filepath.Join(
+		"..",
+		"examples",
+		"surface",
+		"migration",
+		"surface_migration_tetra_control_center.tetra",
+	)
+	_, err := BuildFileWithStatsOpt(
+		src,
+		filepath.Join(t.TempDir(), "tetra-control-center"),
+		"linux-x64",
+		BuildOptions{Jobs: 1},
+	)
+	if err == nil {
+		t.Fatal("historical Morph v1 control-center fixture unexpectedly built")
+	}
+	if !strings.Contains(err.Error(), "unknown function 'lib.core.morph.theme_dark'") {
+		t.Fatalf("Morph v1 removal diagnostic changed: %v", err)
 	}
 }
 

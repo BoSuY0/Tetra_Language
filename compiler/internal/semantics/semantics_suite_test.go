@@ -106,6 +106,20 @@ uses actors:
 	}
 }
 
+func TestSurfaceHostFrameMappingIsRestrictedToCompilerOwnedPresenter(t *testing.T) {
+	prog, err := frontend.Parse([]byte(`func main() -> Int
+uses surface:
+    let mapping: ptr = core.surface_host_v2_frame_mapping(1, 1)
+    return 0
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "restricted to the compiler-owned scoped Surface presenter") {
+		t.Fatalf("frame mapping restriction error = %v", err)
+	}
+}
+
 func TestCheckActorStateSupportsExtendedScalarTypes(t *testing.T) {
 	src := []byte(`
 actor Worker:
@@ -3193,6 +3207,47 @@ func TestCheckNoConsumedDescendantsCanonicalizesAliasPaths(t *testing.T) {
 	})
 }
 
+func TestConsumedDescendantDiagnosticsReportStableNearestPath(t *testing.T) {
+	checks := []struct {
+		name  string
+		check func(*regionState) error
+	}{
+		{
+			name: "descendants",
+			check: func(state *regionState) error {
+				return state.checkNoConsumedDescendants("root", frontend.Position{})
+			},
+		},
+		{
+			name: "proper descendants",
+			check: func(state *regionState) error {
+				return state.checkNoConsumedProperDescendants("root", frontend.Position{})
+			},
+		},
+	}
+
+	for _, tc := range checks {
+		t.Run(tc.name, func(t *testing.T) {
+			for iteration := 0; iteration < 32; iteration++ {
+				state := newRegionState(nil)
+				state.consumedVars = map[string]frontend.Position{
+					"root.panel.value":  {Line: 7, Col: 3},
+					"root.frame.width":  {Line: 5, Col: 9},
+					"root.frame.height": {Line: 5, Col: 9},
+				}
+
+				err := tc.check(state)
+				if err == nil {
+					t.Fatal("expected consumed descendant error, got nil")
+				}
+				if !strings.Contains(err.Error(), "cannot use consumed value 'root.frame'") {
+					t.Fatalf("error = %q, want stable nearest path 'root.frame'", err.Error())
+				}
+			}
+		})
+	}
+}
+
 func TestCheckNotConsumedCanonicalizesAliasPaths(t *testing.T) {
 	state := newRegionState(nil)
 	state.bindOwnershipAlias("raw", "msg")
@@ -3284,6 +3339,82 @@ func TestClearConsumedTreeClearsAliasForConsumedBasePath(t *testing.T) {
 	}
 	if _, ok := state.consumedVars["msg"]; ok {
 		t.Fatalf("expected canonical key 'msg' to be cleared")
+	}
+}
+
+func TestClearLocalFlowTreePrunesUnreferencedResourceState(t *testing.T) {
+	state := newRegionState(nil)
+	state.resourceVars["loop_task"] = 1
+	state.resourceVars["persistent_alias"] = 1
+	state.consumedResources[1] = frontend.Position{Line: 10, Col: 3}
+	state.consumedResources[2] = frontend.Position{Line: 11, Col: 3}
+	state.unknownResources[1] = true
+	state.unknownResources[2] = true
+	state.finalizedResources[1] = resourceFinalization{state: "joined"}
+	state.finalizedResources[2] = resourceFinalization{state: "joined"}
+	state.resourceParamIndex[1] = 0
+	state.resourceParamPath[1] = "loop_task"
+	state.resourceParamIndex[2] = 1
+	state.resourceParamPath[2] = "orphan"
+
+	state.clearLocalFlowTree("loop_task")
+
+	if _, ok := state.resourceVars["loop_task"]; ok {
+		t.Fatalf("loop-local resource binding was not cleared")
+	}
+	if _, ok := state.consumedResources[1]; !ok || !state.unknownResources[1] {
+		t.Fatalf("metadata for a resource with a live alias was pruned")
+	}
+	if _, ok := state.finalizedResources[1]; !ok {
+		t.Fatalf("finalization for a resource with a live alias was pruned")
+	}
+	if got := state.resourceParamPath[1]; got != "loop_task" {
+		t.Fatalf("parameter provenance for a resource with a live alias = %q", got)
+	}
+	if _, ok := state.consumedResources[2]; ok || state.unknownResources[2] {
+		t.Fatalf("unreferenced resource metadata was not pruned")
+	}
+	if _, ok := state.finalizedResources[2]; ok {
+		t.Fatalf("unreferenced finalization metadata was not pruned")
+	}
+	if _, ok := state.resourceParamIndex[2]; ok || state.resourceParamPath[2] != "" {
+		t.Fatalf("unreferenced parameter provenance was not pruned")
+	}
+}
+
+func TestClearLocalFlowSnapshotTreePrunesUnreferencedResourceState(t *testing.T) {
+	flow := flowSnapshot{
+		resourceVars: map[string]int{
+			"loop_task":       1,
+			"persistent_task": 2,
+		},
+		consumedResources: map[int]frontend.Position{
+			1: {Line: 10, Col: 3},
+			2: {Line: 11, Col: 3},
+		},
+		unknownResources: map[int]bool{1: true, 2: true},
+		finalizedResources: map[int]resourceFinalization{
+			1: {state: "joined"},
+			2: {state: "joined"},
+		},
+	}
+
+	clearLocalFlowSnapshotTree("loop_task", nil, &flow)
+
+	if _, ok := flow.consumedResources[1]; ok {
+		t.Fatalf("snapshot retained unreferenced consumed resource metadata")
+	}
+	if flow.unknownResources[1] {
+		t.Fatalf("snapshot retained unreferenced unknown resource metadata")
+	}
+	if _, ok := flow.finalizedResources[1]; ok {
+		t.Fatalf("snapshot retained unreferenced finalization metadata")
+	}
+	if _, ok := flow.consumedResources[2]; !ok || !flow.unknownResources[2] {
+		t.Fatalf("snapshot pruned metadata for a still-referenced resource")
+	}
+	if _, ok := flow.finalizedResources[2]; !ok {
+		t.Fatalf("snapshot pruned finalization for a still-referenced resource")
 	}
 }
 

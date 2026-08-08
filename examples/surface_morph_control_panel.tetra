@@ -5,19 +5,19 @@ import lib.core.surface as surface
 import lib.core.block as block
 import lib.core.morph as morph
 
-func root_block(rect: surface.Rect) -> block.Block:
+func root_block(rect: surface.Rect) -> block.LegacyBlock:
     let bg_asset: block.AssetRef = block.asset_image(1, 420, 280, 9301)
     let paint: block.PaintSpec = block.paint_stack3(
         block.paint_layer_fill_radius(surface.Color(r: 10, g: 14, b: 18, a: 255), 0),
         block.paint_layer_linear_gradient(surface.Color(r: 18, g: 24, b: 34, a: 255), surface.Color(r: 28, g: 54, b: 68, a: 255), 0),
         block.paint_layer_overlay(morph.accent(), 24, 0)
     )
-    let props: block.BlockProps = block.props(block.layout_overlay(rect, 0), paint, block.text_none(), block.image_asset(bg_asset, 420, 280), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(13), bg_asset)
+    let props: block.LegacyBlockProps = block.props(block.layout_overlay(rect, 0), paint, block.text_none(), block.image_asset(bg_asset, 420, 280), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(13), bg_asset)
     return block.make(block.id(1), block.id_none(), props)
 
-func heading_block(rect: surface.Rect) -> block.Block:
+func heading_block(rect: surface.Rect) -> block.LegacyBlock:
     let text: block.TextSpec = block.text_styled(16, morph.theme_light(), block.text_family_ui(), 18, 800, 24, block.text_align_start(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255)
-    let props: block.BlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), text, block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(16), block.asset_font(1, 9302))
+    let props: block.LegacyBlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), text, block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(16), block.asset_font(1, 9302))
     return block.make(block.id(3), block.id(2), props)
 
 func scene_checksum() -> Int:

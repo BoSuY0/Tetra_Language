@@ -685,6 +685,53 @@ func TestBuildGraphFromPLIRAndPlanProjectsSliceViewDynamicBoundsChecks(t *testin
 	}
 }
 
+func TestBuildGraphFromPLIRAndPlanKeepsDerivedFactsAttachedToDuplicateKindValueParents(t *testing.T) {
+	prog := &plir.Program{Funcs: []plir.Function{{
+		Name: "main",
+		Values: []plir.Value{{
+			ID:         "view:shared",
+			Kind:       plir.ValueView,
+			Type:       "[]u8",
+			Source:     "test.tetra:4:22",
+			Region:     "fn:main",
+			Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "derived:xs"},
+			Lifetime:   plir.Lifetime{Birth: "test.tetra:4:22", Death: "return", Owner: "shared"},
+			Borrow:     plir.BorrowImm,
+			Escape:     plir.EscapeNoEscape,
+		}},
+		Ops: []plir.Operation{{
+			ID:      "op_shared_window",
+			Kind:    plir.OpSliceWindow,
+			Source:  "test.tetra:4:22",
+			Inputs:  []string{"xs", "0", "1"},
+			Outputs: []string{"view:shared"},
+			Note:    "core.slice_prefix range xs[0..1] elem_width:1 elem_shift:0 bounds_check:normal_build",
+		}},
+		Facts: []plir.Fact{
+			{ID: "f_window_first", Kind: plir.FactDerivedWindow, ValueID: "view:shared", Source: "test.tetra:4:22", Reason: "first validation fact"},
+			{ID: "f_window_second", Kind: plir.FactDerivedWindow, ValueID: "view:shared", Source: "test.tetra:4:22", Reason: "second validation fact"},
+		},
+	}}}
+
+	graph, err := BuildGraphFromPLIRAndPlan("program", prog, nil)
+	if err != nil {
+		t.Fatalf("BuildGraphFromPLIRAndPlan duplicate kind/value facts: %v", err)
+	}
+	report := BuildReportFromGraph(graph)
+	if got := countReportClaim(report, "bounds_check_retained_dynamic"); got != 2 {
+		t.Fatalf("bounds_check_retained_dynamic rows = %d, want 2:\n%+v", got, report.Rows)
+	}
+	parents := map[string]bool{}
+	for _, row := range report.Rows {
+		if row.Claim == "bounds_check_retained_dynamic" {
+			parents[string(row.ParentFactID)] = true
+		}
+	}
+	if !parents["plir:main:f_window_first"] || !parents["plir:main:f_window_second"] {
+		t.Fatalf("derived bounds facts lost exact PLIR parents: %+v", parents)
+	}
+}
+
 func TestBuildGraphFromPLIRAndPlanDoesNotValidateStackHeapFallback(t *testing.T) {
 	plan := &allocplan.Plan{Functions: []allocplan.FunctionPlan{{
 		Name: "main",

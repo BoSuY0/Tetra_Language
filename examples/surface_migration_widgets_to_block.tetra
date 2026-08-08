@@ -16,9 +16,9 @@ func main() -> Int:
     let textbox_map: widgets.WidgetMigration = widgets.migration_textbox()
     let status_map: widgets.WidgetMigration = widgets.migration_status_text()
 
-    let panel_block: block.Block = widgets.migration_expand_panel_to_block(1, -1, root_rect, 12)
-    let button_block: block.Block = widgets.migration_expand_button_to_block(2, 1, button_rect, 6)
-    let textbox_block: block.Block = widgets.migration_expand_textbox_to_block(3, 1, 4, field_rect, 0, 8)
+    let panel_block: block.LegacyBlock = widgets.migration_expand_panel_to_block(1, -1, root_rect, 12)
+    let button_block: block.LegacyBlock = widgets.migration_expand_button_to_block(2, 1, button_rect, 6)
+    let textbox_block: block.LegacyBlock = widgets.migration_expand_textbox_to_block(3, 1, 4, field_rect, 0, 8)
     let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(morph.recipe_control_action(), block.id(2))
     let field_expansion: morph.RecipeExpansion = morph.recipe_expansion(morph.recipe_field_text(), block.id(3))
 

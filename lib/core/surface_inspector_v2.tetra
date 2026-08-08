@@ -1,0 +1,457 @@
+// Transactional live Surface 2 Inspector data derived only from canonical
+// runtime state. This module renders no pixels and owns no hidden state.
+module lib.core.surface_inspector_v2
+
+import lib.core.scene as scene
+import lib.core.surface_frame as frame
+import lib.core.surface_loop as loop
+
+struct InspectorSnapshot:
+    words: []i32
+    active_bank: Int
+    generation: Int
+
+struct InspectorTimeline:
+    words: []i32
+    capacity: Int
+    count: Int
+    next: Int
+    last_generation: Int
+
+func snapshot_words() -> Int:
+    return 58
+
+func timeline_sample_words() -> Int:
+    return 8
+
+func timeline_init(words: []i32) -> InspectorTimeline:
+    return InspectorTimeline(words: words, capacity: words.len / timeline_sample_words(), count: 0, next: 0, last_generation: 0)
+
+func timeline_count(timeline: borrow InspectorTimeline) -> Int:
+    return timeline.count
+
+func timeline_last_generation(timeline: borrow InspectorTimeline) -> Int:
+    return timeline.last_generation
+
+func timeline_physical_index(timeline: borrow InspectorTimeline, index: Int) -> Int:
+    if timeline.capacity <= 0 || index < 0 || index >= timeline.count:
+        return -1
+    var oldest: Int = 0
+    if timeline.count == timeline.capacity:
+        oldest = timeline.next
+    return (oldest + index) % timeline.capacity
+
+func timeline_word(timeline: borrow InspectorTimeline, index: Int, field: Int) -> Int:
+    let physical: Int = timeline_physical_index(timeline, index)
+    if physical < 0 || field < 0 || field >= timeline_sample_words():
+        return -1
+    return timeline.words[physical * timeline_sample_words() + field]
+
+func timeline_push(timeline: inout InspectorTimeline, snapshot: borrow InspectorSnapshot) -> Int:
+    if !core.surface_inspector_enabled():
+        return scene.error_unsupported()
+    if timeline.capacity <= 0 || timeline.capacity > timeline.words.len / timeline_sample_words() || snapshot.generation < timeline.last_generation || snapshot.generation <= 0:
+        return scene.error_state()
+    let base: Int = timeline.next * timeline_sample_words()
+    timeline.words[base] = snapshot.generation
+    timeline.words[base + 1] = snapshot_word(snapshot, 3)
+    timeline.words[base + 2] = snapshot_word(snapshot, 4)
+    timeline.words[base + 3] = snapshot_word(snapshot, 25)
+    timeline.words[base + 4] = snapshot_word(snapshot, 27)
+    timeline.words[base + 5] = snapshot_word(snapshot, 28)
+    timeline.words[base + 6] = snapshot_word(snapshot, 29)
+    timeline.words[base + 7] = snapshot_word(snapshot, 30)
+    timeline.next = (timeline.next + 1) % timeline.capacity
+    if timeline.count < timeline.capacity:
+        timeline.count = timeline.count + 1
+    timeline.last_generation = snapshot.generation
+    return scene.error_ok()
+
+func snapshot_init(words: []i32) -> InspectorSnapshot:
+    return InspectorSnapshot(words: words, active_bank: 0, generation: 0)
+
+func snapshot_bank_capacity(snapshot: borrow InspectorSnapshot) -> Int:
+    return snapshot.words.len / 2
+
+func snapshot_base(snapshot: borrow InspectorSnapshot, bank: Int) -> Int:
+    return bank * snapshot_bank_capacity(snapshot)
+
+func snapshot_draft_bank(snapshot: borrow InspectorSnapshot) -> Int:
+    if snapshot.active_bank == 0:
+        return 1
+    return 0
+
+func snapshot_word(snapshot: borrow InspectorSnapshot, index: Int) -> Int:
+    if snapshot.generation <= 0 || index < 0 || index >= snapshot_words() || snapshot_bank_capacity(snapshot) < snapshot_words():
+        return -1
+    return snapshot.words[snapshot_base(snapshot, snapshot.active_bank) + index]
+
+func snapshot_source_path(snapshot: borrow InspectorSnapshot, arena: borrow scene.SceneArena) -> scene.TextRef:
+    let slot: Int = snapshot_word(snapshot, 17)
+    if slot < 0:
+        return scene.text_none()
+    return scene.TextRef(slot: slot, epoch: snapshot.generation)
+
+func format_append_literal(out: inout []u8, cursor: Int, value: String) -> Int
+uses mem:
+    if cursor < 0 || cursor > out.len:
+        return -scene.error_capacity()
+    var next: Int = cursor
+    for ch in value:
+        if next >= out.len:
+            return -scene.error_capacity()
+        out[next] = ch
+        next = next + 1
+    return next
+
+func format_append_int(out: inout []u8, cursor: Int, value: Int) -> Int
+uses mem:
+    if value == -2147483648:
+        return format_append_literal(out, cursor, "-2147483648")
+    var amount: Int = value
+    var next: Int = cursor
+    if amount < 0:
+        next = format_append_literal(out, next, "-")
+        if next < 0:
+            return next
+        amount = 0 - amount
+    var divisor: Int = 1
+    while amount / divisor >= 10:
+        divisor = divisor * 10
+    while divisor > 0:
+        if next < 0 || next >= out.len:
+            return -scene.error_capacity()
+        out[next] = 48 + amount / divisor
+        next = next + 1
+        amount = amount % divisor
+        divisor = divisor / 10
+    return next
+
+func format_append_source_path(snapshot: borrow InspectorSnapshot, arena: borrow scene.SceneArena, out: inout []u8, cursor: Int) -> Int
+uses mem:
+    let path: scene.TextRef = snapshot_source_path(snapshot, arena)
+    if scene.text_ref_is_none(path):
+        return format_append_literal(out, cursor, "-")
+    let count: Int = scene.text_byte_len(arena, path)
+    if count < 0 || cursor < 0 || cursor > out.len || count > out.len - cursor:
+        return -scene.error_capacity()
+    var target: []u8 = out.window(cursor, count)
+    let copied: Int = scene.copy_text_bytes(arena, path, target)
+    if copied != count:
+        return -scene.error_invalid()
+    return cursor + count
+
+func format_snapshot(snapshot: borrow InspectorSnapshot, arena: borrow scene.SceneArena, out: inout []u8) -> Int
+uses mem:
+    if !core.surface_inspector_enabled():
+        return -scene.error_unsupported()
+    if snapshot.generation <= 0 || snapshot_bank_capacity(snapshot) < snapshot_words():
+        return -scene.error_state()
+    var cursor: Int = format_append_literal(out, 0, "node=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 3))
+    cursor = format_append_literal(out, cursor, ":")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 4))
+    cursor = format_append_literal(out, cursor, " bounds=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 7))
+    cursor = format_append_literal(out, cursor, ",")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 8))
+    cursor = format_append_literal(out, cursor, " ")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 9))
+    cursor = format_append_literal(out, cursor, "x")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 10))
+    cursor = format_append_literal(out, cursor, " source=")
+    cursor = format_append_source_path(snapshot, arena, out, cursor)
+    cursor = format_append_literal(out, cursor, ":")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 14))
+    cursor = format_append_literal(out, cursor, ":")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 15))
+    cursor = format_append_literal(out, cursor, " tokens=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 18))
+    cursor = format_append_literal(out, cursor, " first=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 19))
+    cursor = format_append_literal(out, cursor, "@")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 20))
+    cursor = format_append_literal(out, cursor, " paint=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 13))
+    cursor = format_append_literal(out, cursor, " a11y=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 21))
+    cursor = format_append_literal(out, cursor, " events=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 22))
+    cursor = format_append_literal(out, cursor, " focus=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 23))
+    cursor = format_append_literal(out, cursor, ":")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 24))
+    cursor = format_append_literal(out, cursor, " damage=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 25))
+    cursor = format_append_literal(out, cursor, " cache=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 26))
+    cursor = format_append_literal(out, cursor, " frame=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 27))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 28))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 29))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 30))
+    cursor = format_append_literal(out, cursor, " renderer=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 31))
+    cursor = format_append_literal(out, cursor, " cpu_us=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 32))
+    cursor = format_append_literal(out, cursor, " gpu_us=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 33))
+    cursor = format_append_literal(out, cursor, " equivalent=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 34))
+    cursor = format_append_literal(out, cursor, " device=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 35))
+    cursor = format_append_literal(out, cursor, " probe=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 36))
+    cursor = format_append_literal(out, cursor, " probe_status=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 37))
+    cursor = format_append_literal(out, cursor, " policy=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 38))
+    cursor = format_append_literal(out, cursor, " streak=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 39))
+    cursor = format_append_literal(out, cursor, " gpu_phase=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 53))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 54))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 55))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 56))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 57))
+    cursor = format_append_literal(out, cursor, " ops=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 43))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 44))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 45))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 46))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 47))
+    cursor = format_append_literal(out, cursor, " extra=")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 49))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 50))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 51))
+    cursor = format_append_literal(out, cursor, "/")
+    cursor = format_append_int(out, cursor, snapshot_word(snapshot, 52))
+    if cursor < 0:
+        return cursor
+    return cursor
+
+func format_snapshot_with_timeline(snapshot: borrow InspectorSnapshot, arena: borrow scene.SceneArena, timeline: borrow InspectorTimeline, out: inout []u8) -> Int
+uses mem:
+    if !core.surface_inspector_enabled():
+        return -scene.error_unsupported()
+    var cursor: Int = format_snapshot(snapshot, arena, out)
+    if cursor < 0:
+        return cursor
+    cursor = format_append_literal(out, cursor, " history=")
+    cursor = format_append_int(out, cursor, timeline.count)
+    if timeline.count > 0:
+        let latest: Int = timeline.count - 1
+        cursor = format_append_literal(out, cursor, " latest=")
+        cursor = format_append_int(out, cursor, timeline_word(timeline, latest, 0))
+        cursor = format_append_literal(out, cursor, ":")
+        cursor = format_append_int(out, cursor, timeline_word(timeline, latest, 3))
+        cursor = format_append_literal(out, cursor, "/")
+        cursor = format_append_int(out, cursor, timeline_word(timeline, latest, 4))
+        cursor = format_append_literal(out, cursor, "/")
+        cursor = format_append_int(out, cursor, timeline_word(timeline, latest, 5))
+        cursor = format_append_literal(out, cursor, "/")
+        cursor = format_append_int(out, cursor, timeline_word(timeline, latest, 6))
+        cursor = format_append_literal(out, cursor, "/")
+        cursor = format_append_int(out, cursor, timeline_word(timeline, latest, 7))
+    return cursor
+
+func formatted_contains(value: borrow []u8, len: Int, expected: String) -> Bool:
+    if len < 0 || len > value.len:
+        return false
+    var expected_len: Int = 0
+    for ignored in expected:
+        expected_len = expected_len + 1
+    if expected_len == 0 || expected_len > len:
+        return false
+    var start: Int = 0
+    while start <= len - expected_len:
+        var matched: Bool = true
+        var offset: Int = 0
+        for ch in expected:
+            if value[start + offset] != ch:
+                matched = false
+            offset = offset + 1
+        if matched:
+            return true
+        start = start + 1
+    return false
+
+func capture_renderer(snapshot: inout InspectorSnapshot, backend: Int, cpu_us: Int, gpu_us: Int, equivalent: Bool, device_created: Bool, probe_status: Int, policy_state: Int, benefit_streak: Int) -> Int:
+    if !core.surface_inspector_enabled():
+        return scene.error_unsupported()
+    if snapshot.generation <= 0 || snapshot_bank_capacity(snapshot) < snapshot_words() || backend < 0 || backend > 2 || cpu_us < 0 || gpu_us < 0:
+        return scene.error_state()
+    let base: Int = snapshot_base(snapshot, snapshot.active_bank)
+    snapshot.words[base + 31] = backend
+    snapshot.words[base + 32] = cpu_us
+    snapshot.words[base + 33] = gpu_us
+    snapshot.words[base + 34] = 0
+    if equivalent:
+        snapshot.words[base + 34] = 1
+    snapshot.words[base + 35] = 0
+    if device_created:
+        snapshot.words[base + 35] = 1
+    snapshot.words[base + 36] = 0
+    if backend == 2 && equivalent:
+        snapshot.words[base + 36] = 1
+    snapshot.words[base + 37] = probe_status
+    snapshot.words[base + 38] = policy_state
+    snapshot.words[base + 39] = benefit_streak
+    return scene.error_ok()
+
+func capture_renderer_phases(snapshot: inout InspectorSnapshot, phases: borrow []i32) -> Int:
+    if !core.surface_inspector_enabled():
+        return scene.error_unsupported()
+    if snapshot.generation <= 0 || snapshot_bank_capacity(snapshot) < snapshot_words() || phases.len < 5 || phases[0] < 0 || phases[1] < 0 || phases[2] < 0 || phases[3] < 0 || phases[4] < 0 || phases[0] + phases[1] + phases[2] + phases[3] != phases[4]:
+        return scene.error_state()
+    let base: Int = snapshot_base(snapshot, snapshot.active_bank)
+    var phase: Int = 0
+    while phase < 5:
+        snapshot.words[base + 53 + phase] = phases[phase]
+        phase = phase + 1
+    return scene.error_ok()
+
+func capture(snapshot: inout InspectorSnapshot, arena: borrow scene.SceneArena, resolved: scene.ResolvedScene, cache: borrow scene.LayoutCache, display: borrow scene.DisplayList, events: borrow scene.EventRuntime, damage: borrow frame.FramePlan, scheduler: borrow loop.FrameScheduler, selected: scene.Key) -> Int:
+    if !core.surface_inspector_enabled():
+        return scene.error_unsupported()
+    if snapshot_bank_capacity(snapshot) < snapshot_words() || !scene.resolved_scene_valid(arena, resolved) || cache.generation != resolved.epoch || scene.display_list_generation(display) != resolved.epoch || damage.generation != resolved.epoch:
+        return scene.error_state()
+    let node: scene.NodeRef = scene.resolved_find_key(arena, resolved, selected)
+    if !scene.resolved_ref_valid(arena, resolved, node):
+        return scene.error_invalid()
+    let layout_index: Int = scene.layout_cache_find_index(cache, selected)
+    if layout_index < 0:
+        return scene.error_state()
+    let box: scene.LayoutBox = scene.layout_box_at(cache, layout_index)
+    let span_index: Int = scene.display_list_span_find(display, selected)
+    var command_start: Int = -1
+    var command_count: Int = 0
+    if span_index >= 0:
+        command_start = scene.display_list_span_field_at(display, span_index, 2)
+        command_count = scene.display_list_span_field_at(display, span_index, 3)
+    var source_line: Int = 0
+    var source_column: Int = 0
+    var source_kind: Int = 0
+    var source_path_slot: Int = -1
+    var token_count: Int = 0
+    var first_token_id: Int = 0
+    var first_token_layer: Int = 0
+    var cursor: Int = scene.header_stride()
+    while cursor < resolved.words_len:
+        let tag: Int = scene.resolved_record_tag_at(arena, resolved, cursor)
+        let stride: Int = scene.record_stride(tag)
+        if stride <= 0 || cursor > resolved.words_len - stride:
+            return scene.error_invalid()
+        if tag == scene.tag_source_location() && scene.resolved_get(arena, resolved, cursor + 1) == selected.hi && scene.resolved_get(arena, resolved, cursor + 2) == selected.lo:
+            source_path_slot = scene.resolved_get(arena, resolved, cursor + 3)
+            source_line = scene.resolved_get(arena, resolved, cursor + 4)
+            source_column = scene.resolved_get(arena, resolved, cursor + 5)
+            source_kind = scene.resolved_get(arena, resolved, cursor + 6)
+        if tag == scene.tag_token_provenance() && scene.resolved_get(arena, resolved, cursor + 1) == selected.hi && scene.resolved_get(arena, resolved, cursor + 2) == selected.lo:
+            if token_count == 0:
+                first_token_id = scene.resolved_get(arena, resolved, cursor + 3)
+                first_token_layer = scene.resolved_get(arena, resolved, cursor + 4)
+            token_count = token_count + 1
+        cursor = cursor + stride
+    let focused: scene.Key = scene.event_focused_key(events)
+    let base: Int = snapshot_base(snapshot, snapshot_draft_bank(snapshot))
+    snapshot.words[base] = 844645449
+    snapshot.words[base + 1] = 2
+    snapshot.words[base + 2] = resolved.epoch
+    snapshot.words[base + 3] = selected.hi
+    snapshot.words[base + 4] = selected.lo
+    snapshot.words[base + 5] = node.slot
+    snapshot.words[base + 6] = layout_index
+    snapshot.words[base + 7] = box.x
+    snapshot.words[base + 8] = box.y
+    snapshot.words[base + 9] = box.width
+    snapshot.words[base + 10] = box.height
+    snapshot.words[base + 11] = span_index
+    snapshot.words[base + 12] = command_start
+    snapshot.words[base + 13] = command_count
+    snapshot.words[base + 14] = source_line
+    snapshot.words[base + 15] = source_column
+    snapshot.words[base + 16] = source_kind
+    snapshot.words[base + 17] = source_path_slot
+    snapshot.words[base + 18] = token_count
+    snapshot.words[base + 19] = first_token_id
+    snapshot.words[base + 20] = first_token_layer
+    snapshot.words[base + 21] = scene.node_a11y_role(arena, node)
+    snapshot.words[base + 22] = scene.event_route_count(events)
+    snapshot.words[base + 23] = focused.hi
+    snapshot.words[base + 24] = focused.lo
+    snapshot.words[base + 25] = frame.tile_count(damage)
+    snapshot.words[base + 26] = cache.count
+    snapshot.words[base + 27] = loop.scheduler_rebuild_count(scheduler)
+    snapshot.words[base + 28] = loop.scheduler_render_count(scheduler)
+    snapshot.words[base + 29] = loop.scheduler_present_count(scheduler)
+    snapshot.words[base + 30] = loop.scheduler_wait_count(scheduler)
+    snapshot.words[base + 31] = 0
+    snapshot.words[base + 32] = 0
+    snapshot.words[base + 33] = 0
+    snapshot.words[base + 34] = 0
+    snapshot.words[base + 35] = 0
+    snapshot.words[base + 36] = 0
+    snapshot.words[base + 37] = 0
+    snapshot.words[base + 38] = 0
+    snapshot.words[base + 39] = 0
+    let inspector_command_count: Int = scene.display_list_command_count(display)
+    snapshot.words[base + 40] = inspector_command_count
+    snapshot.words[base + 41] = 0
+    snapshot.words[base + 42] = 0
+    snapshot.words[base + 43] = 0
+    snapshot.words[base + 44] = 0
+    snapshot.words[base + 45] = 0
+    snapshot.words[base + 46] = 0
+    snapshot.words[base + 47] = 0
+    snapshot.words[base + 48] = inspector_command_count
+    snapshot.words[base + 49] = 0
+    snapshot.words[base + 50] = 0
+    snapshot.words[base + 51] = 0
+    snapshot.words[base + 52] = 0
+    var inspector_command: Int = 0
+    while inspector_command < inspector_command_count:
+        let inspector_opcode: Int = scene.display_list_command_opcode(display, inspector_command)
+        if inspector_opcode == scene.display_op_fill_rect() || inspector_opcode == scene.display_op_fill_rrect():
+            snapshot.words[base + 41] = snapshot.words[base + 41] + 1
+            if inspector_opcode == scene.display_op_fill_rect():
+                snapshot.words[base + 49] = snapshot.words[base + 49] + 1
+            var inspector_alpha_index: Int = 7
+            if inspector_opcode == scene.display_op_fill_rrect():
+                inspector_alpha_index = 8
+            if scene.display_list_command_payload_at(display, inspector_command, inspector_alpha_index) != 255:
+                snapshot.words[base + 42] = snapshot.words[base + 42] + 1
+        else if inspector_opcode == scene.display_op_gradient_rrect():
+            snapshot.words[base + 43] = snapshot.words[base + 43] + 1
+        else if inspector_opcode == scene.display_op_border_rrect():
+            snapshot.words[base + 44] = snapshot.words[base + 44] + 1
+        else if inspector_opcode == scene.display_op_shadow_rrect():
+            snapshot.words[base + 45] = snapshot.words[base + 45] + 1
+        else if inspector_opcode == scene.display_op_glyph_run():
+            snapshot.words[base + 46] = snapshot.words[base + 46] + 1
+            snapshot.words[base + 48] = snapshot.words[base + 48] + scene.display_list_command_payload_at(display, inspector_command, 8) - 1
+        else if inspector_opcode == scene.display_op_push_opacity():
+            snapshot.words[base + 47] = snapshot.words[base + 47] + 1
+        else if inspector_opcode == scene.display_op_transform():
+            snapshot.words[base + 50] = snapshot.words[base + 50] + 1
+        else if inspector_opcode == scene.display_op_clip_rect() || inspector_opcode == scene.display_op_clip_rrect() || inspector_opcode == scene.display_op_clip_path():
+            snapshot.words[base + 51] = snapshot.words[base + 51] + 1
+        else if inspector_opcode != scene.display_op_save() && inspector_opcode != scene.display_op_restore() && inspector_opcode != scene.display_op_pop_layer():
+            snapshot.words[base + 52] = snapshot.words[base + 52] + 1
+        inspector_command = inspector_command + 1
+    snapshot.active_bank = snapshot_draft_bank(snapshot)
+    snapshot.generation = resolved.epoch
+    return scene.error_ok()

@@ -9,8 +9,31 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/t4iface"
 )
+
+func TestCheckedInterfaceMaterializesInferredBorrowedResultOwnership(t *testing.T) {
+	file, err := ParseFile([]byte("module lib.resources\npub func frame_resources(builder: FrameResources) -> FrameResources:\n    return builder\n"), "resources.tetra")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "lib.resources.frame_resources"
+	checked := &semantics.CheckedProgram{
+		Funcs: []semantics.CheckedFunc{{Name: name, Module: file.Module, Decl: file.Funcs[0]}},
+		FuncSigs: map[string]semantics.FuncSig{name: {
+			Public: true, ParamNames: []string{"builder"}, ParamTypes: []string{"FrameResources"}, ParamOwnership: []string{""}, ParamSlots: 1,
+			ReturnType: "FrameResources", ReturnSlots: 1, ReturnRegionSummary: semantics.ReturnRegionSummary{"pixels": 0},
+		}},
+	}
+	raw, err := GenerateInterfaceFromCheckedProgram(file, checked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte("-> borrow FrameResources:")) {
+		t.Fatalf("inferred borrowed result was not materialized in interface:\n%s", raw)
+	}
+}
 
 func TestT4IGenerationContainsContractBlockAndHashCoversIt(t *testing.T) {
 	src := []byte(`module lib.views

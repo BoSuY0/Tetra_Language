@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -24,6 +25,7 @@ import (
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/internal/outputformat"
+	"tetra_language/internal/surface2buildmanifest"
 	"time"
 )
 
@@ -71,7 +73,6 @@ func runActorNet(args []string, stdout io.Writer, stderr io.Writer) int {
 var commandLookPath = exec.LookPath
 var webRunnerProbe = probeWebRunner
 var execNativeProgram = execProgram
-var execNativeSurfaceProgram = execSurfaceHostedProgram
 var linuxX86HostSupport = canRunLinuxX86OnHost
 var linuxX32HostSupport = canRunLinuxX32OnHost
 
@@ -186,6 +187,8 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		"type-check interface/API graph without emitting executable code",
 	)
 	islandsDebug := fs.Bool("islands-debug", false, "enable islands debug runtime checks")
+	release := fs.Bool("release", false, "enable release optimization and compile-time devtool stripping")
+	buildManifest := fs.String("build-manifest", "", "write a hash-bound Surface 2 build identity manifest")
 	emit := fs.String("emit", "exe", "emit mode: exe, object, or library")
 	explain := fs.Bool(
 		"explain",
@@ -257,6 +260,14 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		writeValidationDiagnostic(stderr, *diagnostics, "build --artifacts must be strict or auto")
 		return 2
 	}
+	if *allTargets && strings.TrimSpace(*buildManifest) != "" {
+		writeValidationDiagnostic(stderr, *diagnostics, "build --build-manifest requires one explicit target")
+		return 2
+	}
+	if strings.TrimSpace(*buildManifest) != "" && (*interfaceOnly || *emit != "exe") {
+		writeValidationDiagnostic(stderr, *diagnostics, "build --build-manifest requires emitted executable output")
+		return 2
+	}
 
 	input := ""
 	if fs.NArg() > 0 {
@@ -318,6 +329,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 			writeDiagnostic(stderr, *diagnostics, err)
 			return 2
 		}
+		opt.ReleaseOptimize = *release
 		applyBuildReportOptions(
 			&opt,
 			*explain,
@@ -410,6 +422,11 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
 	}
+	if strings.TrimSpace(*buildManifest) != "" &&
+		(strings.TrimSpace(*runtimeObject) != "" || len(targetLinkObjects) != 0) {
+		writeValidationDiagnostic(stderr, *diagnostics, "build --build-manifest rejects external runtime and link objects until their exact consumed bytes are compiler-proven")
+		return 2
+	}
 	opt, err := buildOptions(
 		*emit,
 		*runtimeMode,
@@ -422,6 +439,7 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 2
 	}
+	opt.ReleaseOptimize = *release
 	applyBuildReportOptions(
 		&opt,
 		*explain,
@@ -458,9 +476,52 @@ func runBuild(args []string, stdout io.Writer, stderr io.Writer) int {
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
 	opt.InterfaceOnly = *interfaceOnly
-	if _, err := compiler.BuildFileWithStatsOpt(input, output, tgt.Triple, opt); err != nil {
+	vcsIdentity := surface2buildmanifest.VCSIdentity{Kind: "none"}
+	if strings.TrimSpace(*buildManifest) != "" {
+		vcsIdentity, err = surface2buildmanifest.CaptureVCS(input)
+		if err != nil {
+			writeDiagnostic(stderr, *diagnostics, err)
+			return 1
+		}
+	}
+	stats, err := compiler.BuildFileWithStatsOpt(input, output, tgt.Triple, opt)
+	if err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
+	}
+	if strings.TrimSpace(*buildManifest) != "" {
+		compilerPath := "/proc/self/exe"
+		if runtime.GOOS != "linux" {
+			compilerPath, err = os.Executable()
+			if err != nil {
+				writeDiagnostic(stderr, *diagnostics, err)
+				return 1
+			}
+		}
+		sourceUnits := make([]surface2buildmanifest.SourceUnit, len(stats.SourceUnits))
+		for index, unit := range stats.SourceUnits {
+			sourceUnits[index] = surface2buildmanifest.SourceUnit{Module: unit.Module, SHA256: unit.SHA256}
+		}
+		manifest, err := surface2buildmanifest.Create(input, output, tgt.Triple, *emit, *release, surface2buildmanifest.Provenance{
+			CompilerVersion:     stats.CompilerVersion,
+			CompilerPath:        compilerPath,
+			SourceClosureSHA256: stats.SourceClosureSHA256,
+			SourceUnits:         sourceUnits,
+			VCS:                 vcsIdentity,
+		})
+		if err != nil {
+			writeDiagnostic(stderr, *diagnostics, err)
+			return 1
+		}
+		raw, err := surface2buildmanifest.Marshal(manifest)
+		if err != nil {
+			writeDiagnostic(stderr, *diagnostics, err)
+			return 1
+		}
+		if err := writeSurfaceArtifactAtomic(*buildManifest, raw); err != nil {
+			writeDiagnostic(stderr, *diagnostics, err)
+			return 1
+		}
 	}
 	if *interfaceOnly {
 		fmt.Fprintf(stdout, "Interface-only build checked: %s\n", input)
@@ -602,12 +663,12 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	surfaceHost := fs.String(
 		"surface-host",
 		"",
-		"native Surface host backend; current supported value is wayland",
+		"removed Surface 1 IPC sidecar option (always rejected)",
 	)
 	surfaceHostReport := fs.String(
 		"surface-host-report",
 		"",
-		"write native Surface host evidence report to path",
+		"removed Surface 1 sidecar report option (always rejected)",
 	)
 	islandsDebug := fs.Bool("islands-debug", false, "enable islands debug runtime checks")
 	runtimeMode := fs.String("runtime", "auto", "actors runtime: auto, selfhost, or builtin")
@@ -649,32 +710,15 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	isWASI := tgt.Triple == "wasm32-wasi"
 	isWeb := tgt.Triple == "wasm32-web"
 	if strings.TrimSpace(*surfaceHost) != "" {
-		if *surfaceHost != "wayland" {
-			writeValidationDiagnostic(
-				stderr,
-				*diagnostics,
-				fmt.Sprintf(
-					"unsupported --surface-host %q; current supported value is wayland",
-					*surfaceHost,
-				),
-			)
-			return 2
-		}
-		if tgt.Triple != "linux-x64" {
-			writeValidationDiagnostic(
-				stderr,
-				*diagnostics,
-				"surface-host wayland requires linux-x64 target",
-			)
-			return 2
-		}
-	}
-	if strings.TrimSpace(*surfaceHostReport) != "" && strings.TrimSpace(*surfaceHost) == "" {
 		writeValidationDiagnostic(
 			stderr,
 			*diagnostics,
-			"--surface-host-report requires --surface-host",
+			"--surface-host was removed with the IPC v1/Go sidecar; Surface 2 applications link Host ABI v2 in-process",
 		)
+		return 2
+	}
+	if strings.TrimSpace(*surfaceHostReport) != "" {
+		writeValidationDiagnostic(stderr, *diagnostics, "--surface-host-report was removed; use canonical Surface 2 provenance artifacts")
 		return 2
 	}
 	if ctarget.IsBuildOnlyTarget(tgt.Triple) && !isWASI && !canRunBuildOnlyNativeTargetOnHost(tgt) {
@@ -716,27 +760,6 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 		defer os.RemoveAll(tmpDir)
 		output = filepath.Join(tmpDir, defaultOutput(tgt, "exe"))
 	}
-	var surfaceRunOpt surfaceHostRunOptions
-	surfaceHostTmpDir := ""
-	if strings.TrimSpace(*surfaceHost) != "" {
-		surfaceRunOpt = newSurfaceHostRunOptions(*surfaceHost)
-		socketDir := tmpDir
-		if socketDir == "" {
-			var err error
-			surfaceHostTmpDir, err = os.MkdirTemp("", "tetra-surface-host-run-*")
-			if err != nil {
-				writeDiagnostic(stderr, *diagnostics, err)
-				return 1
-			}
-			defer os.RemoveAll(surfaceHostTmpDir)
-			socketDir = surfaceHostTmpDir
-		}
-		surfaceRunOpt.SocketPath = filepath.Join(socketDir, "surface-host.sock")
-		surfaceRunOpt.ReportPath = filepath.Join(socketDir, "surface-host-report.json")
-		if strings.TrimSpace(*surfaceHostReport) != "" {
-			surfaceRunOpt.ReportPath = *surfaceHostReport
-		}
-	}
 	if err := validateDiscoveredProjectLock(projectCtx, tgt.Triple); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -761,12 +784,6 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	opt.ProjectRoot = worldOpt.Root
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
-	if strings.TrimSpace(*surfaceHost) != "" {
-		opt.SurfaceHostRequired = true
-		opt.SurfaceHostDriver = surfaceRunOpt.Backend
-		opt.SurfaceHostProtocol = surfaceRunOpt.Protocol
-		opt.SurfaceHostSocketPath = surfaceRunOpt.SocketPath
-	}
 	if _, err := compiler.BuildFileWithStatsOpt(input, output, tgt.Triple, opt); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1
@@ -786,9 +803,6 @@ func runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 1
 		}
 		return exit
-	}
-	if strings.TrimSpace(*surfaceHost) != "" {
-		return execNativeSurfaceProgram(output, surfaceRunOpt, stdout, stderr)
 	}
 	return execNativeProgram(output, stdout, stderr)
 }
@@ -1058,184 +1072,6 @@ func execProgram(path string, stdout io.Writer, stderr io.Writer) int {
 	return 0
 }
 
-const surfaceHostProtocol = "tetra.surface.host-ipc.v1"
-
-type surfaceHostRunOptions struct {
-	Backend     string
-	Protocol    string
-	SocketPath  string
-	ReportPath  string
-	HostBinary  string
-	RequiredEnv map[string]string
-}
-
-func newSurfaceHostRunOptions(backend string) surfaceHostRunOptions {
-	return surfaceHostRunOptions{
-		Backend:  backend,
-		Protocol: surfaceHostProtocol,
-		RequiredEnv: map[string]string{
-			"TETRA_SURFACE_HOST":          backend,
-			"TETRA_SURFACE_HOST_REQUIRED": "1",
-			"TETRA_SURFACE_HOST_PROTOCOL": surfaceHostProtocol,
-		},
-	}
-}
-
-func execSurfaceHostedProgram(
-	path string,
-	opt surfaceHostRunOptions,
-	stdout io.Writer,
-	stderr io.Writer,
-) int {
-	hostBinary := strings.TrimSpace(opt.HostBinary)
-	if hostBinary == "" {
-		var err error
-		hostBinary, err = resolveSurfaceHostBinary()
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-	}
-	tmpDir, err := os.MkdirTemp("", "tetra-surface-host-*")
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	defer os.RemoveAll(tmpDir)
-	socketPath := strings.TrimSpace(opt.SocketPath)
-	if socketPath == "" {
-		socketPath = filepath.Join(tmpDir, "host.sock")
-	}
-	reportPath := strings.TrimSpace(opt.ReportPath)
-	if reportPath == "" {
-		reportPath = filepath.Join(tmpDir, "host-report.json")
-	}
-	hostCmd := exec.Command(
-		hostBinary,
-		"--backend",
-		opt.Backend,
-		"--socket",
-		socketPath,
-		"--report",
-		reportPath,
-	)
-	hostCmd.Stdout = stderr
-	hostCmd.Stderr = stderr
-	if err := hostCmd.Start(); err != nil {
-		fmt.Fprintf(stderr, "start Surface host: %v\n", err)
-		return 1
-	}
-	hostDone := make(chan error, 1)
-	go func() { hostDone <- hostCmd.Wait() }()
-	if err := waitForSurfaceHostSocket(socketPath, hostDone, 2*time.Second); err != nil {
-		stopSurfaceHostProcess(hostCmd, hostDone)
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	defer stopSurfaceHostProcess(hostCmd, hostDone)
-
-	cmd := exec.Command(path)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	cmd.Env = surfaceHostEnv(os.Environ(), opt, socketPath, reportPath)
-	if err := cmd.Run(); err != nil {
-		if exit, ok := err.(*exec.ExitError); ok {
-			return exit.ExitCode()
-		}
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	return 0
-}
-
-func resolveSurfaceHostBinary() (string, error) {
-	if env := strings.TrimSpace(os.Getenv("TETRA_SURFACE_HOST_BIN")); env != "" {
-		return env, nil
-	}
-	if path, err := commandLookPath("tetra-surface-host"); err == nil {
-		return path, nil
-	}
-	exe, err := os.Executable()
-	if err == nil {
-		candidate := filepath.Join(filepath.Dir(exe), "tetra-surface-host")
-		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
-			return candidate, nil
-		}
-	}
-	return "", fmt.Errorf(
-		"tetra-surface-host not found; install it next to tetra or set TETRA_SURFACE_HOST_BIN",
-	)
-}
-
-func surfaceHostEnv(
-	base []string,
-	opt surfaceHostRunOptions,
-	socketPath string,
-	reportPath string,
-) []string {
-	env := append([]string(nil), base...)
-	values := map[string]string{}
-	for key, value := range opt.RequiredEnv {
-		values[key] = value
-	}
-	values["TETRA_SURFACE_HOST_SOCKET"] = socketPath
-	values["TETRA_SURFACE_HOST_REPORT"] = reportPath
-	for key, value := range values {
-		env = setEnvValue(env, key, value)
-	}
-	return env
-}
-
-func setEnvValue(env []string, key string, value string) []string {
-	prefix := key + "="
-	for i, entry := range env {
-		if strings.HasPrefix(entry, prefix) {
-			env[i] = prefix + value
-			return env
-		}
-	}
-	return append(env, prefix+value)
-}
-
-func waitForSurfaceHostSocket(
-	socketPath string,
-	hostDone <-chan error,
-	timeout time.Duration,
-) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		select {
-		case err := <-hostDone:
-			if err != nil {
-				return fmt.Errorf("Surface host exited before socket was ready: %w", err)
-			}
-			return fmt.Errorf("Surface host exited before socket was ready")
-		default:
-		}
-		if info, err := os.Stat(socketPath); err == nil && !info.IsDir() {
-			return nil
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	return fmt.Errorf("timed out waiting for Surface host socket %s", socketPath)
-}
-
-func stopSurfaceHostProcess(cmd *exec.Cmd, done <-chan error) {
-	if cmd.Process == nil {
-		return
-	}
-	if cmd.ProcessState != nil {
-		return
-	}
-	_ = cmd.Process.Signal(os.Interrupt)
-	select {
-	case <-done:
-	case <-time.After(500 * time.Millisecond):
-		_ = cmd.Process.Kill()
-		<-done
-	}
-}
-
 type wasiRunner struct {
 	Name   string
 	Path   string
@@ -1289,6 +1125,13 @@ func discoverWebRunner() (string, error) {
 	)
 }
 
+// surfaceBrowserGPUFlags keeps the production browser runner capable of
+// exercising the lazy WebGPU path. Headless Chromium otherwise exposes no
+// adapter on some release channels even when WebGPU is implemented.
+func surfaceBrowserGPUFlags() []string {
+	return []string{"--enable-unsafe-webgpu"}
+}
+
 type webRuntimeRunner struct {
 	Name   string
 	Path   string
@@ -1317,6 +1160,11 @@ func discoverWebRuntimeRunner(repoRoot string) (webRuntimeRunner, error) {
 }
 
 func probeWebRunner(runner string) error {
+	profileDir, err := os.MkdirTemp("", "tetra-chromium-probe-")
+	if err != nil {
+		return fmt.Errorf("create isolated browser probe profile: %w", err)
+	}
+	defer os.RemoveAll(profileDir)
 	cmd := exec.Command(
 		runner,
 		"--headless",
@@ -1325,6 +1173,7 @@ func probeWebRunner(runner string) error {
 		"--disable-dev-shm-usage",
 		"--disable-crash-reporter",
 		"--disable-breakpad",
+		"--user-data-dir="+profileDir,
 		"--dump-dom",
 		"about:blank",
 	)
@@ -1443,15 +1292,20 @@ func execWebProgramWithBrowserRunner(
 <html>
   <body>
     <pre id="result">pending</pre>
-    <script type="module">
-      import { runTetra } from './%s';
+    <script>
       const el = document.getElementById('result');
-      try {
-        const code = await runTetra(new URL('./%s', import.meta.url));
+      el.textContent = 'started';
+      globalThis.__tetraBrowserEvidence = { presents: 0, frameMetrics: [], profiles: [] };
+      import('./%s').then(async ({ runTetra }) => {
+        const code = await runTetra(new URL('./%s', document.baseURI), {
+          onPresent() { globalThis.__tetraBrowserEvidence.presents++; },
+          frameMetricsSink(handle, metrics) { globalThis.__tetraBrowserEvidence.frameMetrics.push({ handle: handle | 0, ...metrics }); },
+          profileSink(values) { globalThis.__tetraBrowserEvidence.profiles.push(values); },
+        });
         el.textContent = 'exit:' + (code | 0);
-      } catch (err) {
+      }).catch(err => {
         el.textContent = 'error:' + String(err && err.message ? err.message : err);
-      }
+      });
     </script>
   </body>
 </html>
@@ -1485,15 +1339,15 @@ func execWebProgramWithBrowserRunner(
 	time.Sleep(300 * time.Millisecond)
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/%s", port, filepath.Base(runnerHTML))
-	cmd := exec.Command(
-		runner,
-		"--headless",
-		"--disable-gpu",
+	browserArgs := append([]string{}, surfaceBrowserGPUFlags()...)
+	browserArgs = append(browserArgs, "--headless")
+	browserArgs = append(browserArgs,
 		"--no-sandbox",
 		"--virtual-time-budget=12000",
 		"--dump-dom",
 		url,
 	)
+	cmd := exec.Command(runner, browserArgs...)
 	var dom bytes.Buffer
 	cmd.Stdout = &dom
 	cmd.Stderr = stderr
@@ -1517,7 +1371,265 @@ func execWebProgramWithBrowserRunner(
 			strings.TrimPrefix(result, "error:"),
 		)
 	}
-	return 1, fmt.Errorf("cannot run target wasm32-web: browser did not report an exit result")
+	if result == "pending" || result == "started" {
+		asyncResult, asyncErr := pollWebRunnerResultWithCDP(runner, url, "", stderr)
+		if asyncErr != nil {
+			return 1, fmt.Errorf("cannot run target wasm32-web: %w", asyncErr)
+		}
+		if strings.HasPrefix(asyncResult, "exit:") {
+			code, parseErr := strconv.Atoi(strings.TrimPrefix(asyncResult, "exit:"))
+			if parseErr != nil {
+				return 1, fmt.Errorf("cannot run target wasm32-web: invalid async browser exit result %q", asyncResult)
+			}
+			return code & 0xff, nil
+		}
+		return 1, fmt.Errorf("cannot run target wasm32-web: %s", strings.TrimPrefix(asyncResult, "error:"))
+	}
+	domDiagnostic := dom.String()
+	if len(domDiagnostic) > 2048 {
+		domDiagnostic = domDiagnostic[:2048] + "..."
+	}
+	return 1, fmt.Errorf("cannot run target wasm32-web: browser did not report an exit result; DOM=%q", domDiagnostic)
+}
+
+func execWebProgramWithBrowserScenario(path, runner, scenario string, stderr io.Writer) (string, error) {
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(absPath)
+	wasmFile := filepath.Base(absPath)
+	loaderFile := strings.TrimSuffix(wasmFile, filepath.Ext(wasmFile)) + ".mjs"
+	if !fileExists(filepath.Join(dir, loaderFile)) {
+		return "", fmt.Errorf("missing web loader %s", filepath.Join(dir, loaderFile))
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		return "", err
+	}
+	controlledWebGPUPrelude := ""
+	if scenario == "studio-webgpu-controlled" {
+		controlledWebGPUPrelude = `
+globalThis.__tetraControlledWebGPU={submissions:0,draws:0,lastVertexCount:0,cpuPresents:0,states:[],diagnostics:[],shaderCode:'',destroyedBuffers:0};
+{
+  const controlled=globalThis.__tetraControlledWebGPU;
+  const originalPutImageData=CanvasRenderingContext2D.prototype.putImageData;
+  CanvasRenderingContext2D.prototype.putImageData=function(...args){controlled.cpuPresents++; return originalPutImageData.apply(this,args);};
+  const pendingLoss=new Promise(() => {});
+  const device={
+    lost:pendingLoss,
+    createShaderModule(descriptor){controlled.shaderCode+='\n'+String(descriptor&&descriptor.code||''); return {descriptor};},
+    createRenderPipeline(){return {getBindGroupLayout(){return {};}};},
+    createBuffer(descriptor){return {descriptor,destroy(){controlled.destroyedBuffers++;}};},
+    createTexture(descriptor){return {descriptor,createView(){return {descriptor};},destroy(){}};},
+    createSampler(descriptor){return {descriptor};},
+    createBindGroup(descriptor){return {descriptor};},
+    createCommandEncoder(){return {
+      beginRenderPass(){return {setPipeline(){},setBindGroup(){},setVertexBuffer(){},draw(){controlled.draws++;},end(){}};},
+      finish(){return {};}
+    };},
+    queue:{writeBuffer(buffer,offset,data){if(buffer&&buffer.descriptor&&buffer.descriptor.label==='tetra-surface-webgpu-vertices') controlled.lastVertexCount=(data.byteLength/72)|0;},submit(){controlled.submissions++;}}
+  };
+  const gpu={
+    async requestAdapter(){return {async requestDevice(){return device;}};},
+    getPreferredCanvasFormat(){return 'bgra8unorm';}
+  };
+  Object.defineProperty(globalThis.navigator,'gpu',{configurable:true,value:gpu});
+  Object.defineProperty(globalThis,'GPUBufferUsage',{configurable:true,value:{COPY_DST:8,VERTEX:32,STORAGE:128}});
+  Object.defineProperty(globalThis,'GPUTextureUsage',{configurable:true,value:{TEXTURE_BINDING:4,RENDER_ATTACHMENT:16}});
+  const originalGetContext=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(kind,...args){
+    if(kind==='webgpu') return {configure(){},getCurrentTexture(){return {createView(){return {};}};}};
+    return originalGetContext.call(this,kind,...args);
+  };
+}
+`
+	} else if scenario == "studio-webgpu-real" {
+		controlledWebGPUPrelude = `
+globalThis.__tetraRealWebGPU={states:[],diagnostics:[],cpuPresents:0,deviceRequested:false,device:null,releaseDevice:null,lastTexture:null,format:'',usage:0,width:0,height:0,submissions:0,readbackPromise:null};
+{
+  const real=globalThis.__tetraRealWebGPU;
+  const originalPutImageData=CanvasRenderingContext2D.prototype.putImageData;
+  CanvasRenderingContext2D.prototype.putImageData=function(...args){real.cpuPresents++; return originalPutImageData.apply(this,args);};
+  if(globalThis.GPUAdapter&&GPUAdapter.prototype.requestDevice){
+    const nativeRequestDevice=GPUAdapter.prototype.requestDevice;
+    Object.defineProperty(GPUAdapter.prototype,'requestDevice',{configurable:true,value:async function(descriptor){
+      real.deviceRequested=true;
+      const device=await nativeRequestDevice.call(this,descriptor);
+      real.device=device;
+      device.addEventListener('uncapturederror',event=>real.diagnostics.push(String(event&&event.error&&event.error.message||'uncaptured WebGPU error')));
+      await new Promise(resolve=>{real.releaseDevice=resolve;});
+      return device;
+    }});
+  } else real.diagnostics.push('GPUAdapter.requestDevice unavailable');
+  if(globalThis.GPUQueue&&GPUQueue.prototype.submit){
+    const nativeSubmit=GPUQueue.prototype.submit;
+    Object.defineProperty(GPUQueue.prototype,'submit',{configurable:true,value:function(commands){
+      real.submissions++;
+      const submitted=nativeSubmit.call(this,commands);
+      if(real.device&&real.lastTexture&&real.width>0&&real.height>0&&(real.usage&GPUTextureUsage.COPY_SRC)){
+        try{
+          const bytesPerRow=(real.width*4+255)&~255;
+          const buffer=real.device.createBuffer({size:bytesPerRow*real.height,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+          const encoder=real.device.createCommandEncoder();
+          encoder.copyTextureToBuffer({texture:real.lastTexture},{buffer,bytesPerRow},{width:real.width,height:real.height,depthOrArrayLayers:1});
+          nativeSubmit.call(this,[encoder.finish()]);
+          const width=real.width,height=real.height,format=real.format;
+          real.readbackPromise=buffer.mapAsync(GPUMapMode.READ).then(()=>{
+            const mapped=new Uint8Array(buffer.getMappedRange()),pixels=new Uint8Array(width*height*4);
+            for(let y=0;y<height;y++) pixels.set(mapped.subarray(y*bytesPerRow,y*bytesPerRow+width*4),y*width*4);
+            buffer.unmap(); buffer.destroy();
+            return {width,height,format,pixels};
+          },error=>{try{buffer.destroy();}catch(_){} real.diagnostics.push(String(error&&error.message||error)); return null;});
+        }catch(error){real.diagnostics.push(String(error&&error.message||error));}
+      }
+      return submitted;
+    }});
+  }
+  const originalGetContext=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(kind,...args){
+    const context=originalGetContext.call(this,kind,...args);
+    if(kind!=='webgpu'||!context) return context;
+    const gpuCanvas=this;
+    return {
+      configure(configuration){real.format=String(configuration&&configuration.format||''); real.usage=Number(configuration&&configuration.usage||0); real.width=gpuCanvas.width|0; real.height=gpuCanvas.height|0; return context.configure(configuration);},
+      getCurrentTexture(){real.lastTexture=context.getCurrentTexture(); return real.lastTexture;}
+    };
+  };
+}
+`
+	}
+	runnerHTML := filepath.Join(dir, ".tetra-web-scenario-runner.html")
+	html := fmt.Sprintf(`<!doctype html><html><head><style>html,body{margin:0;width:100%%;height:100%%;overflow:hidden}canvas{outline:none}</style></head><body><pre id="result">pending</pre><script>
+const el=document.getElementById('result'); el.textContent='started';
+globalThis.__tetraBrowserEvidence={presents:0,frameMetrics:[],profiles:[],applicationSteps:[]};
+%s
+import('./%s').then(async ({runTetra}) => {
+  const code=await runTetra(new URL('./%s',document.baseURI),{
+    onPresent(){globalThis.__tetraBrowserEvidence.presents++;},
+    frameMetricsSink(handle,metrics){globalThis.__tetraBrowserEvidence.frameMetrics.push({handle:handle|0,...metrics});},
+    profileSink(values){globalThis.__tetraBrowserEvidence.profiles.push(values);},
+    gpuStateSink(value){const controlled=globalThis.__tetraControlledWebGPU; if(controlled){controlled.states.push(String(value&&value.state||'')); controlled.diagnostics.push(String(value&&value.diagnostic||''));} const real=globalThis.__tetraRealWebGPU; if(real){real.states.push(String(value&&value.state||'')); real.diagnostics.push(String(value&&value.diagnostic||''));}},
+    onApplicationStep(status){globalThis.__tetraBrowserEvidence.applicationSteps.push(status|0);}
+  }); el.textContent='exit:'+(code|0);
+}).catch(err => {el.textContent='error:'+String(err&&err.message?err.message:err);});
+</script></body></html>
+`, controlledWebGPUPrelude, loaderFile, wasmFile)
+	if err := os.WriteFile(runnerHTML, []byte(html), 0o644); err != nil {
+		return "", err
+	}
+	defer os.Remove(runnerHTML)
+	server := exec.Command("python3", "-m", "http.server", strconv.Itoa(port), "--bind", "127.0.0.1", "--directory", dir)
+	server.Stdout, server.Stderr = io.Discard, io.Discard
+	if err := server.Start(); err != nil {
+		return "", err
+	}
+	defer func() {
+		if server.Process != nil {
+			_ = server.Process.Kill()
+			_, _ = server.Process.Wait()
+		}
+	}()
+	time.Sleep(300 * time.Millisecond)
+	pageURL := fmt.Sprintf("http://127.0.0.1:%d/%s", port, filepath.Base(runnerHTML))
+	return pollWebRunnerResultWithCDP(runner, pageURL, scenario, stderr)
+}
+
+func pollWebRunnerResultWithCDP(runner, pageURL, scenario string, stderr io.Writer) (string, error) {
+	node, err := commandLookPath("node")
+	if err != nil {
+		return "", errors.New("async browser completion requires the compiler-owned Node CDP helper")
+	}
+	repoRoot, err := findRepoRoot()
+	if err != nil {
+		return "", err
+	}
+	helper := filepath.Join(repoRoot, "scripts", "tools", "chromium_wait_result.mjs")
+	if !fileExists(helper) {
+		return "", fmt.Errorf("missing compiler-owned CDP helper %s", helper)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	debugPort := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		return "", err
+	}
+	profileDir, err := os.MkdirTemp("", "tetra-chromium-profile-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(profileDir)
+	browserArgs := append([]string{}, surfaceBrowserGPUFlags()...)
+	if scenario == "studio-webgpu-real" {
+		browserArgs = append(browserArgs, "--ozone-platform=wayland", "--enable-logging=stderr")
+	} else {
+		browserArgs = append(browserArgs, "--headless")
+	}
+	browserArgs = append(browserArgs,
+		"--disable-dev-shm-usage", "--no-sandbox",
+		"--window-size=800,600", "--force-device-scale-factor=1",
+		"--remote-debugging-port="+strconv.Itoa(debugPort), "--user-data-dir="+profileDir, "about:blank",
+	)
+	browser := exec.Command(runner, browserArgs...)
+	browser.Stdout = io.Discard
+	var browserDiagnostics bytes.Buffer
+	browser.Stderr = &browserDiagnostics
+	if err := browser.Start(); err != nil {
+		return "", err
+	}
+	defer func() {
+		if browser.Process != nil {
+			_ = browser.Process.Kill()
+			_, _ = browser.Process.Wait()
+		}
+	}()
+	type target struct {
+		Type                 string `json:"type"`
+		URL                  string `json:"url"`
+		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+	}
+	client := &http.Client{Timeout: 250 * time.Millisecond}
+	deadline := time.Now().Add(5 * time.Second)
+	endpoint := ""
+	for endpoint == "" && time.Now().Before(deadline) {
+		response, requestErr := client.Get("http://127.0.0.1:" + strconv.Itoa(debugPort) + "/json/list")
+		if requestErr == nil {
+			var targets []target
+			decodeErr := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&targets)
+			_ = response.Body.Close()
+			if decodeErr == nil {
+				for _, candidate := range targets {
+					if candidate.Type == "page" && candidate.WebSocketDebuggerURL != "" && candidate.URL == "about:blank" {
+						endpoint = candidate.WebSocketDebuggerURL
+						break
+					}
+				}
+			}
+		}
+		if endpoint == "" {
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+	if endpoint == "" {
+		return "", fmt.Errorf("Chromium CDP page target did not become ready: %s", strings.TrimSpace(browserDiagnostics.String()))
+	}
+	waiter := exec.Command(node, "--no-warnings", helper, endpoint, "12000", scenario, pageURL)
+	var output bytes.Buffer
+	waiter.Stdout = &output
+	waiter.Stderr = stderr
+	if err := waiter.Run(); err != nil {
+		return "", fmt.Errorf("Chromium CDP result polling failed: %w", err)
+	}
+	if scenario == "studio-webgpu-real" && browserDiagnostics.Len() > 0 && stderr != nil {
+		_, _ = io.WriteString(stderr, browserDiagnostics.String())
+	}
+	return strings.TrimSpace(output.String()), nil
 }
 
 func extractWebRunnerResult(dom string) string {
@@ -1701,6 +1813,15 @@ func resolveCLIInput(input string) (string, compiler.WorldOptions, *cliProjectCo
 		entry, err := filepath.Abs(input)
 		if err != nil {
 			return "", compiler.WorldOptions{}, nil, fmt.Errorf("resolve input path: %w", err)
+		}
+		relative, relErr := filepath.Rel(ctx.Root, entry)
+		if relErr == nil && relative != ".." && !filepath.IsAbs(relative) &&
+			!strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return entry, compiler.WorldOptions{
+				Root:            ctx.Root,
+				SourceRoots:     append([]string(nil), ctx.SourceRoots...),
+				DependencyRoots: append([]compiler.ModuleRoot(nil), ctx.DependencyRoots...),
+			}, ctx, nil
 		}
 		return entry, compiler.WorldOptions{}, nil, nil
 	}

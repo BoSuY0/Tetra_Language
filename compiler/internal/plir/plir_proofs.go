@@ -365,7 +365,14 @@ func (b *builder) invalidateActiveProofsForMutableCallArgs(
 		if path == "" {
 			continue
 		}
+		// An inout slice call can change elements, not the caller's pointer+length
+		// descriptor. Preserve a compile-time allocation length while invalidating
+		// content-derived and alias proofs.
+		allocationLength, hasAllocationLength := b.allocationConstLengthForBase(path)
 		b.invalidateActiveProofForLocal(path)
+		if hasAllocationLength {
+			b.constIntLocals[allocationConstLengthKey(path)] = allocationLength
+		}
 	}
 }
 
@@ -644,7 +651,11 @@ func (b *builder) activeAllocationLiteralZeroProofForIndex(
 	if !ok || !strings.HasPrefix(info.TypeName, "[]") {
 		return rangeProof{}, false
 	}
-	if b.externalLocals[base] || b.invalidLocals[base] {
+	// Inout/native calls may mutate slice contents, but the slice descriptor is
+	// passed as pointer+length values and cannot rebind the caller's allocation.
+	// Keep the allocation-length proof; only a local descriptor invalidation
+	// makes the literal-zero bound unknown.
+	if b.invalidLocals[base] {
 		return rangeProof{}, false
 	}
 	length, ok := b.allocationConstLengthForBase(base)

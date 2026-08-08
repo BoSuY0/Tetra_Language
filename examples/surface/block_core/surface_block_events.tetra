@@ -26,8 +26,8 @@ struct ActionBlock:
     id: Int
     rect: surface.Rect
 
-func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, input: block.InputSpec, event: block.EventSpec, label_len: Int) -> block.Block:
-    let props: block.BlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), block.text_label(label_len, surface.Color(r: 238, g: 242, b: 247, a: 255)), block.image_none(), input, event, block.state_interactive(), block.motion_fast(), block.accessibility_text(label_len), block.asset_none())
+func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, input: block.InputSpec, event: block.EventSpec, label_len: Int) -> block.LegacyBlock:
+    let props: block.LegacyBlockProps = block.props(block.layout_fixed(rect), block.paint_empty(), block.text_label(label_len, surface.Color(r: 238, g: 242, b: 247, a: 255)), block.image_none(), input, event, block.state_interactive(), block.motion_fast(), block.accessibility_text(label_len), block.asset_none())
     return block.make(block.id(id_value), block.id(parent_value), props)
 
 func main() -> Int

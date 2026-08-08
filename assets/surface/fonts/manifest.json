@@ -1,0 +1,50 @@
+{
+  "schema": "tetra.surface.font-packs.v1",
+  "license": {
+    "spdx": "OFL-1.1-no-RFN",
+    "path": "assets/surface/fonts/OFL.txt",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  },
+  "subset_tool": {
+    "name": "fonttools",
+    "version": "4.59.1",
+    "wheel_sha256": "57a3708ca6bfccb790f585fa6d8f29432ec329618a09ff94c16bcb3c55994643",
+    "source_date_epoch": 0
+  },
+  "packs": [
+    {
+      "id": "common-latin-cyrillic",
+      "required": true,
+      "lazy": false,
+      "path": "assets/surface/fonts/NotoSans-UI.ttf",
+      "sha256": "fbc0a971e182ee7b0135d1087d48935b175b7a7245c837ac80d9cbf46456fa1f",
+      "bytes": 383668,
+      "source": "assets/surface/fonts/NotoSans-Regular.ttf",
+      "source_sha256": "478c558ea716033cd60c03438f628dfa75694dcf6b5f6d505a2f05fd2b4f3823",
+      "unicode_ranges": "U+0020-024F,U+0300-036F,U+0370-052F,U+1AB0-1AFF,U+1C80-1C8F,U+1D00-1DFF,U+2000-206F,U+20A0-20CF,U+20D0-20FF,U+2100-214F,U+2190-21FF,U+2200-22FF,U+2300-23FF,U+2460-24FF,U+2500-257F,U+25A0-25FF,U+2600-26FF,U+2C60-2C7F,U+2DE0-2DFF,U+A640-A69F,U+FE00-FE0F,U+FE20-FE2F"
+    },
+    {
+      "id": "arabic",
+      "required": false,
+      "lazy": true,
+      "path": "assets/surface/fonts/packs/NotoSansArabic-UI.ttf",
+      "sha256": "16034e8459e23bf64de34b49f9ec3065e66b97eaa05f561d47f4bb3eb05c808b",
+      "bytes": 214888,
+      "source": "noto-fonts-1:2026.05.01-1/NotoSansArabic-Regular.ttf",
+      "source_sha256": "bdff3e5659d67e67def05b33f749683b9376ae819d65d3dd62ac4640b3aaef48",
+      "unicode_ranges": "U+0020-007E,U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200F,U+202A-202E,U+2066-2069,U+FB50-FDFF,U+FE70-FEFF"
+    },
+    {
+      "id": "emoji-ui",
+      "required": false,
+      "lazy": true,
+      "path": "assets/surface/fonts/packs/NotoEmoji-UI.ttf",
+      "sha256": "6992103a8fb346f706c43e1d033b286d785fc2c19a2cef668c77847138328a1a",
+      "bytes": 883008,
+      "source": "google/fonts@ec0464b978de222073645d6d3366f3fdf03376d8/ofl/notoemoji/NotoEmoji[wght].ttf",
+      "source_sha256": "de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551",
+      "unicode_ranges": "U+0023,U+002A,U+0030-0039,U+200D,U+20E3,U+2190-21FF,U+2300-23FF,U+2500-25FF,U+2600-27BF,U+2B00-2BFF,U+FE0E-FE0F,U+1F000-1FAFF,U+E0020-E007F",
+      "subset_command": "fonttools-4.59.1 varLib.instancer wght=400; fonttools-4.59.1 subset --unicodes=U+0023,U+002A,U+0030-0039,U+200D,U+20E3,U+2190-21FF,U+2300-23FF,U+2500-25FF,U+2600-27BF,U+2B00-2BFF,U+FE0E-FE0F,U+1F000-1FAFF,U+E0020-E007F --layout-features=* --glyph-names --symbol-cmap --legacy-cmap --notdef-glyph --notdef-outline --recommended-glyphs --name-IDs=* --name-legacy --name-languages=* --drop-tables+=DSIG"
+    }
+  ]
+}

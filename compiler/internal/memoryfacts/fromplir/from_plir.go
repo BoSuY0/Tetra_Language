@@ -106,6 +106,7 @@ func addPLIRFacts(graph *Graph, prog *plir.Program) error {
 			}
 		}
 		factIDs := map[plirFactKey]FactID{}
+		factIDsByPLIRID := map[string]FactID{}
 		for _, pf := range fn.Facts {
 			value, ok := values[pf.ValueID]
 			if !ok && (pf.ValueID != "" || plirFactRequiresValue(pf.Kind)) {
@@ -146,10 +147,11 @@ func addPLIRFacts(graph *Graph, prog *plir.Program) error {
 				return err
 			}
 			factIDs[plirFactKey{kind: pf.Kind, valueID: pf.ValueID}] = id
+			factIDsByPLIRID[pf.ID] = id
 		}
 		for _, pf := range fn.Facts {
 			value := values[pf.ValueID]
-			parentID := factIDs[plirFactKey{kind: pf.Kind, valueID: pf.ValueID}]
+			parentID := factIDsByPLIRID[pf.ID]
 			parent, ok := graph.Fact(parentID)
 			if !ok {
 				continue

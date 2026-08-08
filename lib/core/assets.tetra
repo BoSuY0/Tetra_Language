@@ -1,0 +1,384 @@
+// Surface 2 caller-owned, SHA-256-addressed asset state and cache governor.
+// Effects: none
+module lib.core.assets
+
+struct ContentHash256:
+    h0: Int
+    h1: Int
+    h2: Int
+    h3: Int
+    h4: Int
+    h5: Int
+    h6: Int
+    h7: Int
+
+struct DecodeLimits:
+    max_input_bytes: Int
+    max_width: Int
+    max_height: Int
+    max_decoded_bytes: Int
+    max_millis: Int
+
+struct AssetStore:
+    words: []i32
+    count: Int
+    budget_bytes: Int
+    used_bytes: Int
+    clock: Int
+
+struct AssetDeclareResult:
+    status: Int
+    index: Int
+    deduplicated: Bool
+
+struct AssetLoadTicket:
+    index: Int
+    generation: Int
+    valid: Bool
+
+struct NativeDecodeResult:
+    status: Int
+    width: Int
+    height: Int
+    required_bytes: Int
+
+func content_hash256(h0: Int, h1: Int, h2: Int, h3: Int, h4: Int, h5: Int, h6: Int, h7: Int) -> ContentHash256:
+    return ContentHash256(h0: h0, h1: h1, h2: h2, h3: h3, h4: h4, h5: h5, h6: h6, h7: h7)
+
+func content_hash256_valid(hash: ContentHash256) -> Bool:
+    return hash.h0 != 0 || hash.h1 != 0 || hash.h2 != 0 || hash.h3 != 0 || hash.h4 != 0 || hash.h5 != 0 || hash.h6 != 0 || hash.h7 != 0
+
+func content_hash256_equal(left: ContentHash256, right: ContentHash256) -> Bool:
+    return left.h0 == right.h0 && left.h1 == right.h1 && left.h2 == right.h2 && left.h3 == right.h3 && left.h4 == right.h4 && left.h5 == right.h5 && left.h6 == right.h6 && left.h7 == right.h7
+
+func decode_limits(max_input_bytes: Int, max_width: Int, max_height: Int, max_decoded_bytes: Int, max_millis: Int) -> DecodeLimits:
+    return DecodeLimits(max_input_bytes: max_input_bytes, max_width: max_width, max_height: max_height, max_decoded_bytes: max_decoded_bytes, max_millis: max_millis)
+
+func decode_limits_valid(limits: DecodeLimits) -> Bool:
+    if limits.max_input_bytes <= 0 || limits.max_input_bytes > 16777216:
+        return false
+    if limits.max_width <= 0 || limits.max_width > 32768 || limits.max_height <= 0 || limits.max_height > 32768:
+        return false
+    if limits.max_decoded_bytes <= 0 || limits.max_decoded_bytes > 16777216:
+        return false
+    return limits.max_millis > 0 && limits.max_millis <= 1000
+
+func asset_decode_request_valid(limits: DecodeLimits, input_bytes: Int, width: Int, height: Int, decoded_bytes: Int) -> Bool:
+    if !decode_limits_valid(limits) || input_bytes <= 0 || input_bytes > limits.max_input_bytes:
+        return false
+    if width <= 0 || width > limits.max_width || height <= 0 || height > limits.max_height:
+        return false
+    if height > 0 && width > 536870911 / height:
+        return false
+    return decoded_bytes == width * height * 4 && decoded_bytes <= limits.max_decoded_bytes
+
+func asset_kind_font() -> Int:
+    return 1
+
+func asset_kind_image() -> Int:
+    return 2
+
+func asset_kind_icon() -> Int:
+    return 3
+
+func asset_kind_path() -> Int:
+    return 4
+
+func content_type_png() -> Int:
+    return 1
+
+func content_type_jpeg() -> Int:
+    return 2
+
+func content_type_webp() -> Int:
+    return 3
+
+func content_type_path_blob() -> Int:
+    return 4
+
+func asset_state_missing() -> Int:
+    return 0
+
+func asset_state_loading() -> Int:
+    return 1
+
+func asset_state_ready() -> Int:
+    return 2
+
+func asset_result_ok() -> Int:
+    return 0
+
+func asset_result_invalid() -> Int:
+    return 1
+
+func asset_result_capacity() -> Int:
+    return 2
+
+func asset_result_missing() -> Int:
+    return 3
+
+func asset_result_stale() -> Int:
+    return 4
+
+func asset_result_hash_mismatch() -> Int:
+    return 5
+
+func asset_result_budget() -> Int:
+    return 6
+
+func asset_result_busy() -> Int:
+    return 7
+
+func asset_result_hash_collision() -> Int:
+    return 8
+
+func asset_entry_stride() -> Int:
+    return 22
+
+func asset_store(words: []i32, budget_bytes: Int) -> AssetStore:
+    return AssetStore(words: words, count: 0, budget_bytes: budget_bytes, used_bytes: 0, clock: 0)
+
+func asset_store_valid(store: borrow AssetStore) -> Bool:
+    return store.count >= 0 && store.count <= store.words.len / asset_entry_stride() && store.budget_bytes > 0 && store.budget_bytes <= 67108864 && store.used_bytes >= 0 && store.used_bytes <= store.budget_bytes
+
+func asset_hash_at(store: borrow AssetStore, index: Int) -> ContentHash256:
+    if index < 0 || index >= store.count:
+        return content_hash256(0, 0, 0, 0, 0, 0, 0, 0)
+    let base: Int = index * asset_entry_stride()
+    return content_hash256(store.words[base], store.words[base + 1], store.words[base + 2], store.words[base + 3], store.words[base + 4], store.words[base + 5], store.words[base + 6], store.words[base + 7])
+
+func asset_find(store: borrow AssetStore, hash: ContentHash256) -> Int:
+    var index: Int = 0
+    while index < store.count:
+        if content_hash256_equal(asset_hash_at(store, index), hash):
+            return index
+        index = index + 1
+    return -1
+
+func asset_declare_result(status: Int, index: Int, deduplicated: Bool) -> AssetDeclareResult:
+    return AssetDeclareResult(status: status, index: index, deduplicated: deduplicated)
+
+func asset_declare(store: inout AssetStore, hash: ContentHash256, kind: Int, content_type: Int, encoded_bytes: Int) -> AssetDeclareResult:
+    if !asset_store_valid(store) || !content_hash256_valid(hash) || kind < asset_kind_font() || kind > asset_kind_path() || content_type < content_type_png() || content_type > content_type_path_blob() || encoded_bytes <= 0 || encoded_bytes > 16777216:
+        return asset_declare_result(asset_result_invalid(), -1, false)
+    let existing: Int = asset_find(store, hash)
+    if existing >= 0:
+        let base_existing: Int = existing * asset_entry_stride()
+        if store.words[base_existing + 8] != kind || store.words[base_existing + 9] != content_type || store.words[base_existing + 10] != encoded_bytes:
+            return asset_declare_result(asset_result_hash_collision(), existing, false)
+        return asset_declare_result(asset_result_ok(), existing, true)
+    if store.count >= store.words.len / asset_entry_stride():
+        return asset_declare_result(asset_result_capacity(), -1, false)
+    let base: Int = store.count * asset_entry_stride()
+    store.words[base] = hash.h0
+    store.words[base + 1] = hash.h1
+    store.words[base + 2] = hash.h2
+    store.words[base + 3] = hash.h3
+    store.words[base + 4] = hash.h4
+    store.words[base + 5] = hash.h5
+    store.words[base + 6] = hash.h6
+    store.words[base + 7] = hash.h7
+    store.words[base + 8] = kind
+    store.words[base + 9] = content_type
+    store.words[base + 10] = encoded_bytes
+    var offset: Int = 11
+    while offset < asset_entry_stride():
+        store.words[base + offset] = 0
+        offset = offset + 1
+    let index: Int = store.count
+    store.count = store.count + 1
+    return asset_declare_result(asset_result_ok(), index, false)
+
+func asset_invalid_ticket() -> AssetLoadTicket:
+    return AssetLoadTicket(index: -1, generation: 0, valid: false)
+
+func asset_begin_load(store: inout AssetStore, index: Int) -> AssetLoadTicket:
+    if index < 0 || index >= store.count:
+        return asset_invalid_ticket()
+    let base: Int = index * asset_entry_stride()
+    var generation: Int = store.words[base + 16]
+    if store.words[base + 17] > generation:
+        generation = store.words[base + 17]
+    if generation >= 2147483646:
+        return asset_invalid_ticket()
+    generation = generation + 1
+    store.words[base + 17] = generation
+    store.words[base + 18] = 1
+    store.words[base + 21] = 0
+    return AssetLoadTicket(index: index, generation: generation, valid: true)
+
+func asset_ticket_current(store: borrow AssetStore, ticket: AssetLoadTicket) -> Bool:
+    if !ticket.valid || ticket.index < 0 || ticket.index >= store.count:
+        return false
+    let base: Int = ticket.index * asset_entry_stride()
+    return store.words[base + 18] == 1 && store.words[base + 17] == ticket.generation
+
+func asset_commit_load(store: inout AssetStore, ticket: AssetLoadTicket, actual_hash: ContentHash256, resource_id: Int, width: Int, height: Int, decoded_bytes: Int) -> Int:
+    if !asset_ticket_current(store, ticket):
+        return asset_result_stale()
+    let base: Int = ticket.index * asset_entry_stride()
+    if !content_hash256_equal(asset_hash_at(store, ticket.index), actual_hash):
+        store.words[base + 18] = 0
+        store.words[base + 21] = asset_result_hash_mismatch()
+        return asset_result_hash_mismatch()
+    if resource_id <= 0 || width <= 0 || height <= 0 || height > 0 && width > 536870911 / height || decoded_bytes != width * height * 4 || decoded_bytes <= 0:
+        store.words[base + 18] = 0
+        store.words[base + 21] = asset_result_invalid()
+        return asset_result_invalid()
+    var previous_bytes: Int = 0
+    if store.words[base + 13] == asset_state_ready():
+        previous_bytes = store.words[base + 15]
+        if store.words[base + 19] > 0:
+            return asset_result_busy()
+    if decoded_bytes > store.budget_bytes - store.used_bytes + previous_bytes:
+        store.words[base + 18] = 0
+        store.words[base + 21] = asset_result_budget()
+        return asset_result_budget()
+    store.used_bytes = store.used_bytes - previous_bytes + decoded_bytes
+    store.clock = store.clock + 1
+    store.words[base + 11] = width
+    store.words[base + 12] = height
+    store.words[base + 13] = asset_state_ready()
+    store.words[base + 14] = resource_id
+    store.words[base + 15] = decoded_bytes
+    store.words[base + 16] = ticket.generation
+    store.words[base + 18] = 0
+    store.words[base + 20] = store.clock
+    store.words[base + 21] = 0
+    return asset_result_ok()
+
+func asset_fail_load(store: inout AssetStore, ticket: AssetLoadTicket, diagnostic: Int) -> Int:
+    if !asset_ticket_current(store, ticket):
+        return asset_result_stale()
+    let base: Int = ticket.index * asset_entry_stride()
+    store.words[base + 18] = 0
+    if diagnostic <= 0:
+        store.words[base + 21] = asset_result_invalid()
+    else:
+        store.words[base + 21] = diagnostic
+    return asset_result_ok()
+
+func asset_state(store: borrow AssetStore, index: Int) -> Int:
+    if index < 0 || index >= store.count:
+        return asset_state_missing()
+    let base: Int = index * asset_entry_stride()
+    if store.words[base + 13] == asset_state_ready():
+        return asset_state_ready()
+    if store.words[base + 18] == 1:
+        return asset_state_loading()
+    return asset_state_missing()
+
+func asset_resource_id(store: borrow AssetStore, index: Int) -> Int:
+    if index < 0 || index >= store.count || asset_state(store, index) != asset_state_ready():
+        return 0
+    return store.words[index * asset_entry_stride() + 14]
+
+func asset_diagnostic(store: borrow AssetStore, index: Int) -> Int:
+    if index < 0 || index >= store.count:
+        return asset_result_missing()
+    return store.words[index * asset_entry_stride() + 21]
+
+func asset_touch(store: inout AssetStore, index: Int) -> Int:
+    if index < 0 || index >= store.count || asset_state(store, index) != asset_state_ready():
+        return asset_result_missing()
+    if store.clock >= 2147483646:
+        store.clock = 0
+    store.clock = store.clock + 1
+    store.words[index * asset_entry_stride() + 20] = store.clock
+    return asset_result_ok()
+
+func asset_acquire(store: inout AssetStore, index: Int) -> Int:
+    if index < 0 || index >= store.count || asset_state(store, index) != asset_state_ready():
+        return asset_result_missing()
+    let base: Int = index * asset_entry_stride()
+    if store.words[base + 19] >= 2147483646:
+        return asset_result_capacity()
+    store.words[base + 19] = store.words[base + 19] + 1
+    return asset_touch(store, index)
+
+func asset_release(store: inout AssetStore, index: Int) -> Int:
+    if index < 0 || index >= store.count:
+        return asset_result_missing()
+    let base: Int = index * asset_entry_stride()
+    if store.words[base + 19] <= 0:
+        return asset_result_invalid()
+    store.words[base + 19] = store.words[base + 19] - 1
+    return asset_result_ok()
+
+func asset_select_eviction(store: borrow AssetStore) -> Int:
+    var selected: Int = -1
+    var selected_clock: Int = 2147483647
+    var index: Int = 0
+    while index < store.count:
+        let base: Int = index * asset_entry_stride()
+        if store.words[base + 13] == asset_state_ready() && store.words[base + 19] == 0 && store.words[base + 18] == 0:
+            if selected < 0 || store.words[base + 20] < selected_clock:
+                selected = index
+                selected_clock = store.words[base + 20]
+        index = index + 1
+    return selected
+
+func asset_evict(store: inout AssetStore, index: Int) -> Int:
+    if index < 0 || index >= store.count:
+        return 0
+    let base: Int = index * asset_entry_stride()
+    if store.words[base + 13] != asset_state_ready() || store.words[base + 19] != 0 || store.words[base + 18] != 0:
+        return 0
+    let resource_id: Int = store.words[base + 14]
+    store.used_bytes = store.used_bytes - store.words[base + 15]
+    store.words[base + 11] = 0
+    store.words[base + 12] = 0
+    store.words[base + 13] = asset_state_missing()
+    store.words[base + 14] = 0
+    store.words[base + 15] = 0
+    store.words[base + 20] = 0
+    return resource_id
+
+func asset_store_used_bytes(store: borrow AssetStore) -> Int:
+    return store.used_bytes
+
+func native_status_ok() -> Int:
+    return 0
+
+func native_status_invalid_argument() -> Int:
+    return 1
+
+func native_status_unsupported_format() -> Int:
+    return 2
+
+func native_status_invalid_data() -> Int:
+    return 3
+
+func native_status_insufficient_capacity() -> Int:
+    return 4
+
+func native_status_limit_exceeded() -> Int:
+    return 5
+
+func native_status_backend_failure() -> Int:
+    return 6
+
+func native_asset_capabilities() -> Int
+uses surface:
+    return core.surface_v2_asset_capabilities()
+
+func native_sha256(encoded: borrow []u8, out_hash_words: inout []i32) -> Int
+uses mem, surface:
+    return core.surface_v2_asset_sha256(encoded, out_hash_words)
+
+func native_probe(encoded: borrow []u8, content_type: Int, limits: DecodeLimits, out_info: inout []i32) -> Int
+uses mem, surface:
+    return core.surface_v2_asset_probe(encoded, content_type, limits.max_input_bytes, limits.max_width, limits.max_height, limits.max_decoded_bytes, limits.max_millis, out_info)
+
+func native_decode_result(status: Int, info: borrow []i32, required: borrow []i32) -> NativeDecodeResult:
+    if info.len < 6 || required.len < 1:
+        return NativeDecodeResult(status: native_status_invalid_argument(), width: 0, height: 0, required_bytes: 0)
+    return NativeDecodeResult(status: status, width: info[0], height: info[1], required_bytes: required[0])
+
+func native_decode(encoded: borrow []u8, content_type: Int, limits: DecodeLimits, out_pixels: inout []u8, out_info: inout []i32, out_required: inout []i32) -> NativeDecodeResult
+uses mem, surface:
+    if out_info.len < 6 || out_required.len < 1:
+        return native_decode_result(native_status_invalid_argument(), out_info, out_required)
+    out_required[0] = 0
+    let status: Int = core.surface_v2_asset_decode(encoded, content_type, limits.max_input_bytes, limits.max_width, limits.max_height, limits.max_decoded_bytes, limits.max_millis, out_pixels, out_info, out_required)
+    return native_decode_result(status, out_info, out_required)

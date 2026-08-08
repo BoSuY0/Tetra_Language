@@ -163,7 +163,7 @@ func coreStdlibBucket(name string) string {
 		return "async"
 	case "actors":
 		return "actors"
-	case "accessibility", "component", "draw", "i18n", "surface", "text":
+	case "accessibility", "component", "draw", "i18n", "scene", "surface", "text":
 		return "surface"
 	case "style", "surface_app", "surface_app_shell", "widgets":
 		return "widgets"

@@ -36,6 +36,60 @@ func lowerTestProgramWithOptions(
 	return result.Program, nil
 }
 
+func TestLowerSurfaceInspectorBuildFeatureIsACompileTimeConstant(t *testing.T) {
+	checked := checkCallableProgram(t, `
+func inspector_feature() -> Bool:
+    return core.surface_inspector_enabled()
+
+func main() -> Int:
+    return 0
+`)
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+		want    int32
+	}{
+		{name: "release", enabled: false, want: 0},
+		{name: "devtools", enabled: true, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prog, err := lowerTestProgramWithOptions(checked, Options{SurfaceInspectorEnabled: tc.enabled})
+			if err != nil {
+				t.Fatalf("Lower: %v", err)
+			}
+			featureFn := findIRFuncByName(t, prog.Funcs, "inspector_feature")
+			if !containsConstI32(featureFn.Instrs, tc.want) {
+				t.Fatalf("feature instructions = %#v, want compile-time const %d", featureFn.Instrs, tc.want)
+			}
+			if hasIRCallName(featureFn, "core.surface_inspector_enabled") || hasIRCallName(featureFn, "__tetra_surface_inspector_enabled") {
+				t.Fatalf("build feature lowered as runtime call: %#v", featureFn.Instrs)
+			}
+		})
+	}
+}
+
+func TestLowerSurfaceInspectorBuildFeatureElidesDisabledBranchIR(t *testing.T) {
+	checked := checkCallableProgram(t, `
+func inspector_payload() -> String:
+    if core.surface_inspector_enabled():
+        return "inspector-only-payload"
+    return "release-payload"
+
+func main() -> Int:
+    return 0
+`)
+	prog, err := lowerTestProgramWithOptions(checked, Options{SurfaceInspectorEnabled: false})
+	if err != nil {
+		t.Fatalf("Lower release feature branch: %v", err)
+	}
+	featureFn := findIRFuncByName(t, prog.Funcs, "inspector_payload")
+	for _, instr := range featureFn.Instrs {
+		if instr.Kind == ir.IRStrLit && string(instr.Str) == "inspector-only-payload" {
+			t.Fatalf("release IR retained disabled Inspector payload: %#v", featureFn.Instrs)
+		}
+	}
+}
+
 // ---- actor_state_test.go ----
 
 func TestLowerActorStateUsesRuntimeLoadStore(t *testing.T) {
@@ -13949,6 +14003,70 @@ uses surface, alloc, mem:
 				tc.rets,
 				mainFn.Instrs,
 			)
+		}
+	}
+}
+
+func TestLowerSurfaceHostV2BuiltinsCallVersionedRuntimeABI(t *testing.T) {
+	checked := checkCallableProgram(t, `
+func main() -> Int
+uses surface, alloc, mem:
+    var spec: []i32 = core.make_i32(8)
+    var handle_out: []i32 = core.make_i32(1)
+    let created: Int = core.surface_host_v2_window_create(spec, handle_out)
+    let handle: Int = 1
+    var events: []i32 = core.make_i32(64)
+    var event_required: []i32 = core.make_i32(1)
+    let waited: Int = core.surface_host_v2_wait_events(events, event_required, 1000)
+    var frame_out: []i32 = core.make_i32(4)
+    let acquired: Int = core.surface_host_v2_acquire_frame(handle, 4096, frame_out)
+    let cancelled: Int = core.surface_host_v2_cancel_frame(handle, 1)
+    var metadata: []i32 = core.make_i32(16)
+    var bytes: []u8 = core.make_u8(4)
+    var resource_out: []i32 = core.make_i32(1)
+    let uploaded: Int = core.surface_host_v2_resource_upload(handle, metadata, bytes, resource_out)
+    let released: Int = core.surface_host_v2_resource_release(handle, 2)
+    let presented: Int = core.surface_host_v2_present_damage(handle, bytes)
+    let cursor: Int = core.surface_host_v2_set_cursor(handle, 3)
+    var required: []i32 = core.make_i32(1)
+    let clipboard: Int = core.surface_host_v2_clipboard(handle, 1, bytes, required)
+    var key: []u8 = core.make_u8(8)
+    let settings: Int = core.surface_host_v2_settings(handle, 1, key, bytes, required)
+    let ime: Int = core.surface_host_v2_ime(handle, 1, metadata, bytes)
+    let accessibility: Int = core.surface_host_v2_accessibility(handle, 7, bytes)
+    let metrics: Int = core.surface_host_v2_metrics(handle, 0, metadata)
+    let destroyed: Int = core.surface_host_v2_window_destroy(handle)
+    return core.surface_host_v2_abi_version() + created + waited + acquired + cancelled + uploaded + released + presented + cursor + clipboard + settings + ime + accessibility + metrics + destroyed
+`)
+
+	prog, err := lowerTestProgram(checked)
+	if err != nil {
+		t.Fatalf("Lower: %v", err)
+	}
+	mainFn := findIRFuncByName(t, prog.Funcs, "main")
+	want := []struct {
+		name string
+		args int
+	}{
+		{"__tetra_surface_host_v2_abi_version", 0},
+		{"__tetra_surface_host_v2_window_create", 3},
+		{"__tetra_surface_host_v2_window_destroy", 1},
+		{"__tetra_surface_host_v2_wait_events", 4},
+		{"__tetra_surface_host_v2_acquire_frame", 4},
+		{"__tetra_surface_host_v2_cancel_frame", 2},
+		{"__tetra_surface_host_v2_resource_upload", 6},
+		{"__tetra_surface_host_v2_resource_release", 2},
+		{"__tetra_surface_host_v2_present_damage", 3},
+		{"__tetra_surface_host_v2_set_cursor", 2},
+		{"__tetra_surface_host_v2_clipboard", 5},
+		{"__tetra_surface_host_v2_settings", 7},
+		{"__tetra_surface_host_v2_ime", 6},
+		{"__tetra_surface_host_v2_accessibility", 4},
+		{"__tetra_surface_host_v2_metrics", 4},
+	}
+	for _, tc := range want {
+		if countSurfaceRuntimeCall(mainFn.Instrs, tc.name, tc.args, 1) != 1 {
+			t.Fatalf("main missing one %s(%d)->1 call", tc.name, tc.args)
 		}
 	}
 }

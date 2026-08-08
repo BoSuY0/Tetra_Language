@@ -1,0 +1,1913 @@
+// Backend-neutral lazy GPU promotion policy for Surface 2.
+// This module never changes scene/layout/effect semantics. Until a real Vulkan
+// or WebGPU backend reports ready, every frame remains canonical CPU output.
+module lib.core.surface_gpu
+
+import lib.core.scene as scene
+import lib.core.surface_renderer as cpu
+
+struct GpuPolicy:
+    backend: Int
+    state: Int
+    benefit_streak: Int
+    promoted_layers: Int
+    cache_bytes: Int
+    cache_limit: Int
+    generation: Int
+    diagnostic: Int
+
+func backend_none() -> Int:
+    return 0
+
+func backend_vulkan() -> Int:
+    return 1
+
+func backend_webgpu() -> Int:
+    return 2
+
+func state_cpu() -> Int:
+    return 0
+
+func state_probe_pending() -> Int:
+    return 1
+
+func state_gpu_ready() -> Int:
+    return 2
+
+func state_device_lost() -> Int:
+    return 3
+
+func status_ok() -> Int:
+    return 0
+
+func status_invalid() -> Int:
+    return 2
+
+func status_budget() -> Int:
+    return 4
+
+func status_state() -> Int:
+    return 6
+
+func status_unsupported() -> Int:
+    return 8
+
+func policy(cache_limit: Int) -> GpuPolicy:
+    return GpuPolicy(backend: backend_none(), state: state_cpu(), benefit_streak: 0, promoted_layers: 0, cache_bytes: 0, cache_limit: cache_limit, generation: 0, diagnostic: 0)
+
+func benefit_threshold() -> Int:
+    return 3
+
+func max_promoted_layers() -> Int:
+    return 64
+
+func unmeasured_probe_cpu_threshold_us() -> Int:
+    // Do not initialize a backend for work that already meets the canonical
+    // 8 ms frame budget. Three eligible misses may schedule one measured probe.
+    return 8000
+
+func observe_frame(value: inout GpuPolicy, animated_transform_layers: Int, animated_opacity_layers: Int, animated_filter_layers: Int, cpu_time_us: Int, gpu_estimate_us: Int) -> Int:
+    if animated_transform_layers < 0 || animated_opacity_layers < 0 || animated_filter_layers < 0 || cpu_time_us < 0 || gpu_estimate_us < 0:
+        return status_invalid()
+    if value.diagnostic == status_unsupported():
+        value.benefit_streak = 0
+        return status_ok()
+    let layers: Int = animated_transform_layers + animated_opacity_layers + animated_filter_layers
+    if layers <= 0:
+        value.benefit_streak = 0
+        return status_ok()
+    var beneficial: Bool = false
+    if gpu_estimate_us == 0:
+        beneficial = cpu_time_us >= unmeasured_probe_cpu_threshold_us()
+    else:
+        var required_reduction: Int = cpu_time_us / 10
+        if cpu_time_us % 10 != 0:
+            required_reduction = required_reduction + 1
+        beneficial = gpu_estimate_us <= cpu_time_us - required_reduction
+    if !beneficial:
+        value.benefit_streak = 0
+        return status_ok()
+    value.benefit_streak = value.benefit_streak + 1
+    if value.state == state_cpu() && value.benefit_streak >= benefit_threshold():
+        value.state = state_probe_pending()
+    return status_ok()
+
+func begin_backend(value: inout GpuPolicy, backend: Int) -> Int:
+    if value.state != state_probe_pending() || backend < backend_vulkan() || backend > backend_webgpu():
+        return status_state()
+    value.backend = backend
+    return status_ok()
+
+func commit_backend_ready(value: inout GpuPolicy, backend: Int, generation: Int) -> Int:
+    if value.state != state_probe_pending() || value.backend != backend || generation <= value.generation:
+        return status_state()
+    value.state = state_gpu_ready()
+    value.generation = generation
+    value.diagnostic = 0
+    return status_ok()
+
+func promote_layers(value: inout GpuPolicy, count: Int, bytes: Int) -> Int:
+    if value.state != state_gpu_ready():
+        return status_state()
+    if count < 0 || count > max_promoted_layers() || bytes < 0:
+        return status_invalid()
+    if value.cache_limit < 0 || bytes > value.cache_limit - value.cache_bytes:
+        return status_budget()
+    value.promoted_layers = count
+    value.cache_bytes = value.cache_bytes + bytes
+    return status_ok()
+
+func evict_cache(value: inout GpuPolicy, bytes: Int) -> Int:
+    if bytes < 0:
+        return status_invalid()
+    if bytes >= value.cache_bytes:
+        value.cache_bytes = 0
+    else:
+        value.cache_bytes = value.cache_bytes - bytes
+    return status_ok()
+
+func device_lost(value: inout GpuPolicy, diagnostic: Int) -> Int:
+    if value.state != state_gpu_ready() && value.state != state_probe_pending():
+        return status_state()
+    value.state = state_device_lost()
+    value.backend = backend_none()
+    value.promoted_layers = 0
+    value.cache_bytes = 0
+    value.benefit_streak = 0
+    value.diagnostic = diagnostic
+    return status_ok()
+
+func fallback_cpu(value: inout GpuPolicy) -> Int:
+    if value.state != state_device_lost():
+        return status_state()
+    value.state = state_cpu()
+    return status_ok()
+
+func gpu_active(value: borrow GpuPolicy) -> Bool:
+    return value.state == state_gpu_ready() && value.backend != backend_none()
+
+func path_resource_packet_magic() -> Int:
+    return 1347568468
+
+func image_resource_packet_magic() -> Int:
+    return 1229801298
+
+func glyph_resource_packet_magic() -> Int:
+    return 1196181831
+
+func mixed_resource_packet_magic() -> Int:
+    return 1297302605
+
+func mixed_command_limit() -> Int:
+    return 1024
+
+func mixed_resource_word_limit() -> Int:
+    return 65536
+
+func mixed_glyph_chunk_size() -> Int:
+    return 8
+
+func mixed_glyph_chunk_count(glyph_count: Int) -> Int:
+    if glyph_count <= 0:
+        return 0
+    return (glyph_count - 1) / mixed_glyph_chunk_size() + 1
+
+func packed_rgba_channel(packed: Int, channel: Int) -> Int:
+    var divisor: Int = 1
+    if channel == 0:
+        divisor = 16777216
+    else if channel == 1:
+        divisor = 65536
+    else if channel == 2:
+        divisor = 256
+    var quotient: Int = packed / divisor
+    if packed < 0 && packed % divisor != 0:
+        quotient = quotient - 1
+    var result: Int = quotient % 256
+    if result < 0:
+        result = result + 256
+    return result
+
+func fixed_floor_26_6(value: Int) -> Int:
+    if value >= 0:
+        return value / 64
+    return (value - 63) / 64
+
+func fixed_ceil_26_6(value: Int) -> Int:
+    if value <= 0:
+        return value / 64
+    return (value + 63) / 64
+
+func mixed_command_paints_pixels(opcode: Int) -> Bool:
+    return opcode == scene.display_op_fill_rrect() || opcode == scene.display_op_gradient_rrect() || opcode == scene.display_op_border_rrect() || opcode == scene.display_op_shadow_rrect() || opcode == scene.display_op_image() || opcode == scene.display_op_fill_path() || opcode == scene.display_op_stroke_path() || opcode == scene.display_op_glyph_run()
+
+func packed_premultiplied_bgra(packed_rgba: Int) -> Int:
+    let alpha: Int = packed_rgba_channel(packed_rgba, 3)
+    let blue: Int = (packed_rgba_channel(packed_rgba, 2) * alpha + 127) / 255
+    let green: Int = (packed_rgba_channel(packed_rgba, 1) * alpha + 127) / 255
+    let red: Int = (packed_rgba_channel(packed_rgba, 0) * alpha + 127) / 255
+    let low: Int = blue + green * 256 + red * 65536
+    if alpha >= 128:
+        return low - (256 - alpha) * 16777216
+    return low + alpha * 16777216
+
+func resource_byte_word_padded(bytes: borrow []u8, byte_start: Int, byte_length: Int, word_index: Int) -> Int:
+    let relative: Int = word_index * 4
+    var low: Int = 0
+    if relative < byte_length:
+        low = bytes[byte_start + relative]
+    if relative + 1 < byte_length:
+        low = low + bytes[byte_start + relative + 1] * 256
+    if relative + 2 < byte_length:
+        low = low + bytes[byte_start + relative + 2] * 65536
+    var high: Int = 0
+    if relative + 3 < byte_length:
+        high = bytes[byte_start + relative + 3]
+    if high >= 128:
+        return low - (256 - high) * 16777216
+    return low + high * 16777216
+
+func pack_path_resources_vulkan(list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, out: inout []i32) -> Int
+uses mem, surface:
+    if list.generation <= 0:
+        return status_state()
+    var required_words: Int = 4
+    var path_count: Int = 0
+    var command: Int = 0
+    while command < scene.display_list_command_count(list):
+        let opcode: Int = scene.display_list_command_opcode(list, command)
+        if opcode == scene.display_op_fill_path() || opcode == scene.display_op_clip_path() || opcode == scene.display_op_stroke_path():
+            let resource_index: Int = cpu.path_resource_find(resources, list, command)
+            if resource_index == -2:
+                return status_state()
+            if resource_index < 0:
+                return status_invalid()
+            let resource_base: Int = resource_index * cpu.image_entry_stride()
+            let byte_start: Int = resources.image_entries[resource_base + 12]
+            let word_count: Int = cpu.resource_byte_word(resources.image_pixels, byte_start, 7)
+            if word_count <= 0 || word_count > 1024 || required_words > 4096 - 2 - word_count:
+                return status_budget()
+            required_words = required_words + 2 + word_count
+            path_count = path_count + 1
+        command = command + 1
+    if out.len < required_words:
+        return status_invalid()
+    out[0] = path_resource_packet_magic()
+    out[1] = list.generation
+    out[2] = path_count
+    out[3] = required_words
+    var cursor: Int = 4
+    command = 0
+    while command < scene.display_list_command_count(list):
+        let pack_opcode: Int = scene.display_list_command_opcode(list, command)
+        if pack_opcode == scene.display_op_fill_path() || pack_opcode == scene.display_op_clip_path() || pack_opcode == scene.display_op_stroke_path():
+            let pack_resource_index: Int = cpu.path_resource_find(resources, list, command)
+            let pack_resource_base: Int = pack_resource_index * cpu.image_entry_stride()
+            let pack_byte_start: Int = resources.image_entries[pack_resource_base + 12]
+            let pack_word_count: Int = cpu.resource_byte_word(resources.image_pixels, pack_byte_start, 7)
+            out[cursor] = command
+            out[cursor + 1] = pack_word_count
+            var resource_word: Int = 0
+            while resource_word < pack_word_count:
+                out[cursor + 2 + resource_word] = cpu.resource_byte_word(resources.image_pixels, pack_byte_start, resource_word)
+                resource_word = resource_word + 1
+            cursor = cursor + 2 + pack_word_count
+        command = command + 1
+    return status_ok()
+
+func pack_image_resources_vulkan(list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, out: inout []i32) -> Int
+uses mem, surface:
+    if list.generation <= 0:
+        return status_state()
+    var required_words: Int = 4
+    var image_count: Int = 0
+    var command: Int = 0
+    while command < scene.display_list_command_count(list):
+        if scene.display_list_command_opcode(list, command) != scene.display_op_image():
+            return status_unsupported()
+        let resource_index: Int = cpu.image_resource_find(resources, list, command)
+        if resource_index == -2:
+            return status_state()
+        if resource_index < 0:
+            return status_invalid()
+        let resource_base: Int = resource_index * cpu.image_entry_stride()
+        let source_width: Int = resources.image_entries[resource_base + 9]
+        let source_height: Int = resources.image_entries[resource_base + 10]
+        let source_stride: Int = resources.image_entries[resource_base + 11]
+        let byte_length: Int = resources.image_entries[resource_base + 13]
+        if source_stride != source_width * 4 || byte_length != source_stride * source_height || byte_length % 4 != 0:
+            return status_unsupported()
+        let pixel_words: Int = byte_length / 4
+        let record_words: Int = 5 + pixel_words
+        if record_words > 1024 || required_words > 4096 - 2 - record_words:
+            return status_budget()
+        required_words = required_words + 2 + record_words
+        image_count = image_count + 1
+        command = command + 1
+    if out.len < required_words:
+        return status_invalid()
+    out[0] = image_resource_packet_magic()
+    out[1] = list.generation
+    out[2] = image_count
+    out[3] = required_words
+    var cursor: Int = 4
+    command = 0
+    while command < scene.display_list_command_count(list):
+        let pack_index: Int = cpu.image_resource_find(resources, list, command)
+        let pack_base: Int = pack_index * cpu.image_entry_stride()
+        let pack_width: Int = resources.image_entries[pack_base + 9]
+        let pack_height: Int = resources.image_entries[pack_base + 10]
+        let pack_stride: Int = resources.image_entries[pack_base + 11]
+        let pack_start: Int = resources.image_entries[pack_base + 12]
+        let pack_length: Int = resources.image_entries[pack_base + 13]
+        let pack_pixels: Int = pack_length / 4
+        let pack_words: Int = 5 + pack_pixels
+        out[cursor] = command
+        out[cursor + 1] = pack_words
+        out[cursor + 2] = image_resource_packet_magic()
+        out[cursor + 3] = pack_width
+        out[cursor + 4] = pack_height
+        out[cursor + 5] = pack_stride
+        out[cursor + 6] = pack_length
+        var pixel_word: Int = 0
+        while pixel_word < pack_pixels:
+            out[cursor + 7 + pixel_word] = cpu.resource_byte_word(resources.image_pixels, pack_start, pixel_word)
+            pixel_word = pixel_word + 1
+        cursor = cursor + 2 + pack_words
+        command = command + 1
+    return status_ok()
+
+func pack_glyph_resources_vulkan(list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, out: inout []i32) -> Int
+uses mem, surface:
+    if list.generation <= 0:
+        return status_state()
+    var required_words: Int = 4
+    var glyph_count: Int = 0
+    var command: Int = 0
+    while command < scene.display_list_command_count(list):
+        if scene.display_list_command_opcode(list, command) != scene.display_op_glyph_run():
+            return status_unsupported()
+        let command_glyph_count: Int = scene.display_list_command_payload_at(list, command, 8)
+        if command_glyph_count <= 0 || command_glyph_count > 256 - glyph_count:
+            return status_budget()
+        var glyph: Int = 0
+        while glyph < command_glyph_count:
+            let payload_base: Int = 9 + glyph * 6
+            let glyph_index: Int = cpu.glyph_mask_find(resources, scene.display_list_command_payload_at(list, command, 4), scene.display_list_command_payload_at(list, command, payload_base), scene.display_list_command_payload_at(list, command, 5), list.generation)
+            if glyph_index == -2:
+                return status_state()
+            if glyph_index < 0:
+                return status_invalid()
+            let glyph_base: Int = glyph_index * cpu.glyph_entry_stride()
+            let glyph_width: Int = resources.entries[glyph_base + 3]
+            let glyph_height: Int = resources.entries[glyph_base + 4]
+            let glyph_stride: Int = resources.entries[glyph_base + 5]
+            let byte_length: Int = resources.entries[glyph_base + 9]
+            if glyph_width < 0 || glyph_height < 0 || glyph_stride < glyph_width || glyph_height > 0 && glyph_stride > 2147483647 / glyph_height || byte_length < glyph_stride * glyph_height:
+                return status_unsupported()
+            let pixel_words: Int = (byte_length + 3) / 4
+            let record_words: Int = 7 + pixel_words
+            if record_words > 1024 || required_words > 4096 - 2 - record_words:
+                return status_budget()
+            required_words = required_words + 2 + record_words
+            glyph_count = glyph_count + 1
+            glyph = glyph + 1
+        command = command + 1
+    if out.len < required_words:
+        return status_invalid()
+    out[0] = glyph_resource_packet_magic()
+    out[1] = list.generation
+    out[2] = glyph_count
+    out[3] = required_words
+    var cursor: Int = 4
+    command = 0
+    while command < scene.display_list_command_count(list):
+        let pack_command_glyph_count: Int = scene.display_list_command_payload_at(list, command, 8)
+        var pack_glyph: Int = 0
+        while pack_glyph < pack_command_glyph_count:
+            let pack_payload_base: Int = 9 + pack_glyph * 6
+            let pack_index: Int = cpu.glyph_mask_find(resources, scene.display_list_command_payload_at(list, command, 4), scene.display_list_command_payload_at(list, command, pack_payload_base), scene.display_list_command_payload_at(list, command, 5), list.generation)
+            let pack_base: Int = pack_index * cpu.glyph_entry_stride()
+            let pack_width: Int = resources.entries[pack_base + 3]
+            let pack_height: Int = resources.entries[pack_base + 4]
+            let pack_stride: Int = resources.entries[pack_base + 5]
+            let pack_start: Int = resources.entries[pack_base + 8]
+            let pack_length: Int = resources.entries[pack_base + 9]
+            let pack_pixels: Int = (pack_length + 3) / 4
+            let pack_words: Int = 7 + pack_pixels
+            out[cursor] = command
+            out[cursor + 1] = pack_words
+            out[cursor + 2] = glyph_resource_packet_magic()
+            out[cursor + 3] = pack_width
+            out[cursor + 4] = pack_height
+            out[cursor + 5] = pack_stride
+            out[cursor + 6] = resources.entries[pack_base + 6]
+            out[cursor + 7] = resources.entries[pack_base + 7]
+            out[cursor + 8] = pack_length
+            var pixel_word: Int = 0
+            while pixel_word < pack_pixels:
+                out[cursor + 9 + pixel_word] = resource_byte_word_padded(resources.pixels, pack_start, pack_length, pixel_word)
+                pixel_word = pixel_word + 1
+            cursor = cursor + 2 + pack_words
+            pack_glyph = pack_glyph + 1
+        command = command + 1
+    return status_ok()
+
+func render_glyph_display_list_vulkan(device: inout []i32, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, pixels: inout []i32, command_scratch: inout []i32, resource_packet: inout []i32, width: Int, height: Int) -> Int
+uses mem, surface:
+    if width <= 0 || height <= 0 || width > 4096 || height > 4096 || height > 2147483647 / width || pixels.len < width * height:
+        return status_invalid()
+    let packet_status: Int = pack_glyph_resources_vulkan(list, resources, resource_packet)
+    if packet_status != status_ok():
+        return packet_status
+    let display_command_count: Int = scene.display_list_command_count(list)
+    let command_count: Int = resource_packet[2]
+    if display_command_count <= 0 || command_count <= 0 || command_count > 256:
+        return status_budget()
+    var resource_words: Int = 0
+    var packet_cursor: Int = 4
+    var display_command: Int = 0
+    var expanded_commands: Int = 0
+    while display_command < display_command_count:
+        let glyph_count: Int = scene.display_list_command_payload_at(list, display_command, 8)
+        var pen_x: Int = scene.display_list_command_payload_at(list, display_command, 0)
+        let baseline: scene.Fixed26_6 = scene.fixed_26_6_add(scene.display_list_command_payload_at(list, display_command, 1), scene.display_list_command_payload_at(list, display_command, 3))
+        if baseline.error != scene.error_ok():
+            return status_invalid()
+        var pen_y: Int = baseline.value
+        var glyph: Int = 0
+        while glyph < glyph_count:
+            if packet_cursor > resource_packet[3] - 9 || resource_packet[packet_cursor] != display_command:
+                return status_invalid()
+            let record_words: Int = resource_packet[packet_cursor + 1]
+            let record_base: Int = packet_cursor + 2
+            if record_words < 7 || packet_cursor > resource_packet[3] - 2 - record_words || resource_packet[record_base] != glyph_resource_packet_magic():
+                return status_invalid()
+            let mask_width: Int = resource_packet[record_base + 1]
+            let mask_height: Int = resource_packet[record_base + 2]
+            let mask_stride: Int = resource_packet[record_base + 3]
+            let mask_length: Int = resource_packet[record_base + 6]
+            if mask_width < 0 || mask_height < 0 || mask_stride < mask_width || mask_height > 0 && mask_stride > 2147483647 / mask_height || mask_length < mask_stride * mask_height || record_words != 7 + (mask_length + 3) / 4:
+                return status_invalid()
+            let payload_base: Int = 9 + glyph * 6
+            let glyph_x: Int = pen_x + scene.display_list_command_payload_at(list, display_command, payload_base + 4) + resource_packet[record_base + 4] * 64
+            let glyph_y: Int = pen_y - scene.display_list_command_payload_at(list, display_command, payload_base + 5) - resource_packet[record_base + 5] * 64
+            if resource_words > 4096 - record_words:
+                return status_budget()
+            resource_words = resource_words + record_words
+            let next_x: scene.Fixed26_6 = scene.fixed_26_6_add(pen_x, scene.display_list_command_payload_at(list, display_command, payload_base + 2))
+            let next_y: scene.Fixed26_6 = scene.fixed_26_6_add(pen_y, scene.display_list_command_payload_at(list, display_command, payload_base + 3))
+            if next_x.error != scene.error_ok() || next_y.error != scene.error_ok():
+                return status_invalid()
+            pen_x = next_x.value
+            pen_y = next_y.value
+            packet_cursor = packet_cursor + 2 + record_words
+            expanded_commands = expanded_commands + 1
+            glyph = glyph + 1
+        display_command = display_command + 1
+    if expanded_commands != command_count:
+        return status_invalid()
+    let command_words: Int = command_count * 11
+    if packet_cursor != resource_packet[3] || command_scratch.len < 3 + command_words + resource_words:
+        return status_invalid()
+    command_scratch[0] = width
+    command_scratch[1] = height
+    command_scratch[2] = command_count
+    display_command = 0
+    packet_cursor = 4
+    var resource_cursor: Int = 0
+    var expanded_command: Int = 0
+    while display_command < display_command_count:
+        let pack_glyph_count: Int = scene.display_list_command_payload_at(list, display_command, 8)
+        var pack_pen_x: Int = scene.display_list_command_payload_at(list, display_command, 0)
+        var pack_pen_y: Int = scene.display_list_command_payload_at(list, display_command, 1) + scene.display_list_command_payload_at(list, display_command, 3)
+        var pack_glyph: Int = 0
+        while pack_glyph < pack_glyph_count:
+            let pack_payload_base: Int = 9 + pack_glyph * 6
+            let base: Int = 3 + expanded_command * 11
+            let pack_record_words: Int = resource_packet[packet_cursor + 1]
+            let pack_record_base: Int = packet_cursor + 2
+            command_scratch[base] = 14
+            command_scratch[base + 1] = fixed_floor_26_6(pack_pen_x + scene.display_list_command_payload_at(list, display_command, pack_payload_base + 4) + resource_packet[pack_record_base + 4] * 64)
+            command_scratch[base + 2] = fixed_floor_26_6(pack_pen_y - scene.display_list_command_payload_at(list, display_command, pack_payload_base + 5) - resource_packet[pack_record_base + 5] * 64)
+            command_scratch[base + 3] = resource_packet[pack_record_base + 1]
+            command_scratch[base + 4] = resource_packet[pack_record_base + 2]
+            command_scratch[base + 5] = packed_premultiplied_bgra(scene.display_list_command_payload_at(list, display_command, 6))
+            command_scratch[base + 6] = resource_cursor
+            command_scratch[base + 7] = pack_record_words
+            command_scratch[base + 8] = resource_packet[pack_record_base + 1]
+            command_scratch[base + 9] = resource_packet[pack_record_base + 2]
+            command_scratch[base + 10] = resource_packet[pack_record_base + 3]
+            var copy_word: Int = 0
+            while copy_word < pack_record_words:
+                command_scratch[3 + command_words + resource_cursor + copy_word] = resource_packet[pack_record_base + copy_word]
+                copy_word = copy_word + 1
+            resource_cursor = resource_cursor + pack_record_words
+            packet_cursor = packet_cursor + 2 + pack_record_words
+            pack_pen_x = pack_pen_x + scene.display_list_command_payload_at(list, display_command, pack_payload_base + 2)
+            pack_pen_y = pack_pen_y + scene.display_list_command_payload_at(list, display_command, pack_payload_base + 3)
+            expanded_command = expanded_command + 1
+            pack_glyph = pack_glyph + 1
+        display_command = display_command + 1
+    return core.surface_v2_vulkan_fill_bgra_batch(device, command_scratch, pixels)
+
+func pack_mixed_image_glyph_resources_vulkan(list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, out: inout []i32) -> Int
+uses mem, surface:
+    if list.generation <= 0:
+        return status_state()
+    var required_words: Int = 4
+    var expanded_count: Int = 0
+    var mixed_scope_depth: Int = 0
+    var mixed_opacity_depth: Int = 0
+    var mixed_scale_scope_depth: Int = 0
+    var mixed_scale_seen: Bool = false
+    var mixed_affine_scope_depth: Int = 0
+    var mixed_affine_seen: Bool = false
+    var mixed_large_shadow_count: Int = 0
+    var command: Int = 0
+    while command < scene.display_list_command_count(list):
+        let opcode: Int = scene.display_list_command_opcode(list, command)
+        if opcode == scene.display_op_save() || opcode == scene.display_op_restore():
+            if mixed_opacity_depth != 0:
+                return status_unsupported()
+            let scope_start: Int = scene.display_list_command_start(list, command)
+            if scope_start < 0 || list.words[scene.display_active_words_base(list) + scope_start + 1] != scene.display_command_header_stride():
+                return status_invalid()
+            if opcode == scene.display_op_save():
+                if mixed_scope_depth >= 8:
+                    return status_budget()
+                mixed_scope_depth = mixed_scope_depth + 1
+            else:
+                if mixed_scope_depth <= 0:
+                    return status_invalid()
+                mixed_scope_depth = mixed_scope_depth - 1
+                if mixed_scale_scope_depth > mixed_scope_depth:
+                    mixed_scale_scope_depth = 0
+                if mixed_affine_scope_depth > mixed_scope_depth:
+                    mixed_affine_scope_depth = 0
+            if expanded_count >= mixed_command_limit():
+                return status_budget()
+            expanded_count = expanded_count + 1
+        else if opcode == scene.display_op_push_opacity() || opcode == scene.display_op_pop_layer():
+            if mixed_scale_scope_depth != 0 || mixed_affine_scope_depth != 0:
+                return status_unsupported()
+            let layer_start: Int = scene.display_list_command_start(list, command)
+            var layer_payload_words: Int = 0
+            if opcode == scene.display_op_push_opacity():
+                layer_payload_words = 1
+            if layer_start < 0 || list.words[scene.display_active_words_base(list) + layer_start + 1] != scene.display_command_header_stride() + layer_payload_words:
+                return status_invalid()
+            if opcode == scene.display_op_push_opacity():
+                let layer_opacity: Int = scene.display_list_command_payload_at(list, command, 0)
+                if layer_opacity < 0 || layer_opacity > 255:
+                    return status_unsupported()
+                if mixed_opacity_depth >= 8:
+                    return status_budget()
+                mixed_opacity_depth = mixed_opacity_depth + 1
+            else:
+                if mixed_opacity_depth <= 0:
+                    return status_invalid()
+                mixed_opacity_depth = mixed_opacity_depth - 1
+            if expanded_count >= mixed_command_limit():
+                return status_budget()
+            expanded_count = expanded_count + 1
+        else if opcode == scene.display_op_fill_rrect():
+            let rounded_start: Int = scene.display_list_command_start(list, command)
+            if rounded_start < 0 || list.words[scene.display_active_words_base(list) + rounded_start + 1] != scene.display_command_header_stride() + 13:
+                return status_invalid()
+            let rounded_x: Int = scene.display_list_command_payload_at(list, command, 0)
+            let rounded_y: Int = scene.display_list_command_payload_at(list, command, 1)
+            let rounded_width: Int = scene.display_list_command_payload_at(list, command, 2)
+            let rounded_height: Int = scene.display_list_command_payload_at(list, command, 3)
+            if rounded_x % 64 != 0 || rounded_y % 64 != 0 || rounded_width <= 0 || rounded_height <= 0 || rounded_width % 64 != 0 || rounded_height % 64 != 0 || scene.display_list_command_payload_at(list, command, 4) != 1 || scene.display_list_command_payload_at(list, command, 8) != 255:
+                return status_unsupported()
+            let rounded_radius_tl: Int = scene.display_list_command_payload_at(list, command, 9)
+            let rounded_radius_tr: Int = scene.display_list_command_payload_at(list, command, 10)
+            let rounded_radius_br: Int = scene.display_list_command_payload_at(list, command, 11)
+            let rounded_radius_bl: Int = scene.display_list_command_payload_at(list, command, 12)
+            if rounded_radius_tl < 0 || rounded_radius_tl > 262144 || rounded_radius_tl % 64 != 0 || rounded_radius_tr < 0 || rounded_radius_tr > 262144 || rounded_radius_tr % 64 != 0 || rounded_radius_br < 0 || rounded_radius_br > 262144 || rounded_radius_br % 64 != 0 || rounded_radius_bl < 0 || rounded_radius_bl > 262144 || rounded_radius_bl % 64 != 0:
+                return status_unsupported()
+            if expanded_count >= mixed_command_limit():
+                return status_budget()
+            expanded_count = expanded_count + 1
+        else if opcode == scene.display_op_gradient_rrect():
+            let gradient_start: Int = scene.display_list_command_start(list, command)
+            if gradient_start < 0 || list.words[scene.display_active_words_base(list) + gradient_start + 1] != scene.display_command_header_stride() + 18:
+                return status_invalid()
+            let gradient_x: Int = scene.display_list_command_payload_at(list, command, 1)
+            let gradient_y: Int = scene.display_list_command_payload_at(list, command, 2)
+            let gradient_width: Int = scene.display_list_command_payload_at(list, command, 3)
+            let gradient_height: Int = scene.display_list_command_payload_at(list, command, 4)
+            let gradient_x0: Int = scene.display_list_command_payload_at(list, command, 5)
+            let gradient_y0: Int = scene.display_list_command_payload_at(list, command, 6)
+            let gradient_x1: Int = scene.display_list_command_payload_at(list, command, 7)
+            let gradient_y1: Int = scene.display_list_command_payload_at(list, command, 8)
+            if gradient_x % 64 != 0 || gradient_y % 64 != 0 || gradient_width <= 0 || gradient_height <= 0 || gradient_width % 64 != 0 || gradient_height % 64 != 0 || scene.display_list_command_payload_at(list, command, 0) != 2 || gradient_x0 % 64 != 0 || gradient_y0 % 64 != 0 || gradient_x1 % 64 != 0 || gradient_y1 % 64 != 0 || gradient_y0 != gradient_y1 || gradient_x1 <= gradient_x0 || packed_rgba_channel(scene.display_list_command_payload_at(list, command, 9), 3) != 255 || scene.display_list_command_payload_at(list, command, 10) != 0 || packed_rgba_channel(scene.display_list_command_payload_at(list, command, 11), 3) != 255 || scene.display_list_command_payload_at(list, command, 12) != 65536 || scene.display_list_command_payload_at(list, command, 13) != 1:
+                return status_unsupported()
+            var gradient_radius_index: Int = 14
+            while gradient_radius_index < 18:
+                if scene.display_list_command_payload_at(list, command, gradient_radius_index) != 0:
+                    return status_unsupported()
+                gradient_radius_index = gradient_radius_index + 1
+            if expanded_count >= mixed_command_limit():
+                return status_budget()
+            expanded_count = expanded_count + 1
+        else if opcode == scene.display_op_border_rrect():
+            let border_start: Int = scene.display_list_command_start(list, command)
+            if border_start < 0 || list.words[scene.display_active_words_base(list) + border_start + 1] != scene.display_command_header_stride() + 13:
+                return status_invalid()
+            let border_x: Int = scene.display_list_command_payload_at(list, command, 0)
+            let border_y: Int = scene.display_list_command_payload_at(list, command, 1)
+            let border_width: Int = scene.display_list_command_payload_at(list, command, 2)
+            let border_height: Int = scene.display_list_command_payload_at(list, command, 3)
+            let border_stroke_width: Int = scene.display_list_command_payload_at(list, command, 4)
+            if border_x % 64 != 0 || border_y % 64 != 0 || border_width <= 0 || border_height <= 0 || border_width % 64 != 0 || border_height % 64 != 0 || border_stroke_width < 0 || border_stroke_width > 262144 || border_stroke_width % 64 != 0 || scene.display_list_command_payload_at(list, command, 8) != 255:
+                return status_unsupported()
+            var border_radius_index: Int = 9
+            while border_radius_index < 13:
+                let border_radius: Int = scene.display_list_command_payload_at(list, command, border_radius_index)
+                if border_radius < 0 || border_radius > 262144 || border_radius % 64 != 0:
+                    return status_unsupported()
+                border_radius_index = border_radius_index + 1
+            if expanded_count >= mixed_command_limit():
+                return status_budget()
+            expanded_count = expanded_count + 1
+        else if opcode == scene.display_op_shadow_rrect():
+            if mixed_scale_scope_depth != 0:
+                return status_unsupported()
+            let shadow_start: Int = scene.display_list_command_start(list, command)
+            if shadow_start < 0 || list.words[scene.display_active_words_base(list) + shadow_start + 1] != scene.display_command_header_stride() + 15:
+                return status_invalid()
+            let shadow_x: Int = scene.display_list_command_payload_at(list, command, 0)
+            let shadow_y: Int = scene.display_list_command_payload_at(list, command, 1)
+            let shadow_width: Int = scene.display_list_command_payload_at(list, command, 2)
+            let shadow_height: Int = scene.display_list_command_payload_at(list, command, 3)
+            let shadow_offset_x: Int = scene.display_list_command_payload_at(list, command, 5)
+            let shadow_offset_y: Int = scene.display_list_command_payload_at(list, command, 6)
+            let shadow_blur: Int = scene.display_list_command_payload_at(list, command, 7)
+            let shadow_spread: Int = scene.display_list_command_payload_at(list, command, 8)
+            let shadow_flags: Int = scene.display_list_command_payload_at(list, command, 9)
+            let shadow_opacity: Int = scene.display_list_command_payload_at(list, command, 10)
+            let shadow_radius_tl: Int = scene.display_list_command_payload_at(list, command, 11)
+            let shadow_radius_tr: Int = scene.display_list_command_payload_at(list, command, 12)
+            let shadow_radius_br: Int = scene.display_list_command_payload_at(list, command, 13)
+            let shadow_radius_bl: Int = scene.display_list_command_payload_at(list, command, 14)
+            if mixed_affine_scope_depth != 0 && shadow_blur > 0:
+                return status_unsupported()
+            if shadow_x % 64 != 0 || shadow_y % 64 != 0 || shadow_width <= 0 || shadow_height <= 0 || shadow_width % 64 != 0 || shadow_height % 64 != 0 || shadow_offset_x % 64 != 0 || shadow_offset_y % 64 != 0 || shadow_blur < 0 || shadow_blur > 4096 || shadow_spread < 0 || shadow_spread > 262144 || shadow_spread % 64 != 0 || shadow_flags != 2 || shadow_opacity < 0 || shadow_opacity > 255 || shadow_radius_tl < 0 || shadow_radius_tl > 8128 || shadow_radius_tl % 64 != 0 || shadow_radius_tr < 0 || shadow_radius_tr > 8128 || shadow_radius_tr % 64 != 0 || shadow_radius_br < 0 || shadow_radius_br > 8128 || shadow_radius_br % 64 != 0 || shadow_radius_bl < 0 || shadow_radius_bl > 8128 || shadow_radius_bl % 64 != 0:
+                return status_unsupported()
+            if shadow_blur > 640:
+                mixed_large_shadow_count = mixed_large_shadow_count + 1
+                if mixed_large_shadow_count > 4:
+                    return status_unsupported()
+            if expanded_count >= mixed_command_limit():
+                return status_budget()
+            expanded_count = expanded_count + 1
+        else if opcode == scene.display_op_clip_rect() || opcode == scene.display_op_clip_rrect():
+            if mixed_scale_scope_depth != 0 && opcode == scene.display_op_clip_rrect():
+                return status_unsupported()
+            let clip_start: Int = scene.display_list_command_start(list, command)
+            var clip_payload_words: Int = 4
+            if opcode == scene.display_op_clip_rrect():
+                clip_payload_words = 8
+            if clip_start < 0 || list.words[scene.display_active_words_base(list) + clip_start + 1] != scene.display_command_header_stride() + clip_payload_words:
+                return status_invalid()
+            let clip_x: Int = scene.display_list_command_payload_at(list, command, 0)
+            let clip_y: Int = scene.display_list_command_payload_at(list, command, 1)
+            let clip_width: Int = scene.display_list_command_payload_at(list, command, 2)
+            let clip_height: Int = scene.display_list_command_payload_at(list, command, 3)
+            if clip_x % 64 != 0 || clip_y % 64 != 0 || clip_width < 0 || clip_height < 0 || clip_width % 64 != 0 || clip_height % 64 != 0:
+                return status_unsupported()
+            if opcode == scene.display_op_clip_rrect():
+                var clip_radius_index: Int = 4
+                while clip_radius_index < 8:
+                    let clip_radius: Int = scene.display_list_command_payload_at(list, command, clip_radius_index)
+                    if clip_radius < 0 || clip_radius > 262144 || clip_radius % 64 != 0:
+                        return status_unsupported()
+                    clip_radius_index = clip_radius_index + 1
+            if expanded_count >= mixed_command_limit():
+                return status_budget()
+            expanded_count = expanded_count + 1
+        else if opcode == scene.display_op_transform():
+            let transform_start: Int = scene.display_list_command_start(list, command)
+            if transform_start < 0 || list.words[scene.display_active_words_base(list) + transform_start + 1] != scene.display_command_header_stride() + 6:
+                return status_invalid()
+            let transform_scale_x: Int = scene.display_list_command_payload_at(list, command, 0)
+            let transform_b: Int = scene.display_list_command_payload_at(list, command, 1)
+            let transform_c: Int = scene.display_list_command_payload_at(list, command, 2)
+            let transform_scale_y: Int = scene.display_list_command_payload_at(list, command, 3)
+            let transform_x: Int = scene.display_list_command_payload_at(list, command, 4)
+            let transform_y: Int = scene.display_list_command_payload_at(list, command, 5)
+            let transform_off_axis: Bool = transform_b != 0 || transform_c != 0
+            let transform_scaled_a: Int = transform_scale_x / 256
+            let transform_scaled_b: Int = transform_b / 256
+            let transform_scaled_c: Int = transform_c / 256
+            let transform_scaled_d: Int = transform_scale_y / 256
+            let transform_determinant: Int = transform_scaled_a * transform_scaled_d - transform_scaled_b * transform_scaled_c
+            let transform_affine_valid: Bool = transform_off_axis && transform_scale_x >= -131072 && transform_scale_x <= 131072 && transform_b >= -131072 && transform_b <= 131072 && transform_c >= -131072 && transform_c <= 131072 && transform_scale_y >= -131072 && transform_scale_y <= 131072 && transform_determinant != 0
+            let transform_diagonal: Bool = transform_scale_x >= 65536 && transform_scale_x <= 524288 && transform_scale_x % 65536 == 0 && transform_scale_y >= 65536 && transform_scale_y <= 524288 && transform_scale_y % 65536 == 0 && transform_b == 0 && transform_c == 0
+            if !transform_diagonal && !transform_affine_valid:
+                return status_unsupported()
+            if transform_x % 64 != 0 || transform_y % 64 != 0 || transform_x < -67108864 || transform_x > 67108864 || transform_y < -67108864 || transform_y > 67108864 || mixed_scale_scope_depth != 0 || mixed_affine_scope_depth != 0:
+                return status_unsupported()
+            if transform_off_axis:
+                if mixed_affine_seen || mixed_scale_seen || mixed_scope_depth <= 0 || mixed_opacity_depth != 0:
+                    return status_unsupported()
+                mixed_affine_seen = true
+                mixed_affine_scope_depth = mixed_scope_depth
+            else if transform_scale_x != 65536 || transform_scale_y != 65536:
+                if mixed_scale_seen || mixed_scope_depth <= 0:
+                    return status_unsupported()
+                mixed_scale_seen = true
+                mixed_scale_scope_depth = mixed_scope_depth
+            if expanded_count >= mixed_command_limit():
+                return status_budget()
+            expanded_count = expanded_count + 1
+        else if opcode == scene.display_op_image():
+            let image_index: Int = cpu.image_resource_find(resources, list, command)
+            if image_index == -2:
+                return status_state()
+            if image_index < 0:
+                return status_invalid()
+            let image_base: Int = image_index * cpu.image_entry_stride()
+            let image_width: Int = resources.image_entries[image_base + 9]
+            let image_height: Int = resources.image_entries[image_base + 10]
+            let image_stride: Int = resources.image_entries[image_base + 11]
+            let image_length: Int = resources.image_entries[image_base + 13]
+            if image_stride != image_width * 4 || image_length != image_stride * image_height || image_length % 4 != 0:
+                return status_unsupported()
+            let image_record_words: Int = 5 + image_length / 4
+            if expanded_count >= mixed_command_limit() || image_record_words > 1024 || required_words > mixed_resource_word_limit() - 2 - image_record_words:
+                return status_budget()
+            required_words = required_words + 2 + image_record_words
+            expanded_count = expanded_count + 1
+        else if opcode == scene.display_op_fill_path() || opcode == scene.display_op_clip_path() || opcode == scene.display_op_stroke_path():
+            let path_index: Int = cpu.path_resource_find(resources, list, command)
+            if path_index == -2:
+                return status_state()
+            if path_index < 0:
+                return status_invalid()
+            let path_base: Int = path_index * cpu.image_entry_stride()
+            let path_start: Int = resources.image_entries[path_base + 12]
+            let path_words: Int = cpu.resource_byte_word(resources.image_pixels, path_start, 7)
+            if expanded_count >= mixed_command_limit() || path_words < 8 || path_words > 1024 || required_words > mixed_resource_word_limit() - 2 - path_words:
+                return status_budget()
+            required_words = required_words + 2 + path_words
+            expanded_count = expanded_count + 1
+        else if opcode == scene.display_op_glyph_run():
+            let command_glyph_count: Int = scene.display_list_command_payload_at(list, command, 8)
+            let command_glyph_chunks: Int = mixed_glyph_chunk_count(command_glyph_count)
+            if command_glyph_count <= 0 || command_glyph_chunks > mixed_command_limit() - expanded_count || command_glyph_count > mixed_command_limit() - expanded_count - command_glyph_chunks:
+                return status_budget()
+            expanded_count = expanded_count + command_glyph_chunks
+            var glyph: Int = 0
+            while glyph < command_glyph_count:
+                let glyph_payload_base: Int = 9 + glyph * 6
+                let glyph_index: Int = cpu.glyph_mask_find(resources, scene.display_list_command_payload_at(list, command, 4), scene.display_list_command_payload_at(list, command, glyph_payload_base), scene.display_list_command_payload_at(list, command, 5), list.generation)
+                if glyph_index == -2:
+                    return status_state()
+                if glyph_index < 0:
+                    return status_invalid()
+                let glyph_base: Int = glyph_index * cpu.glyph_entry_stride()
+                let glyph_width: Int = resources.entries[glyph_base + 3]
+                let glyph_height: Int = resources.entries[glyph_base + 4]
+                let glyph_stride: Int = resources.entries[glyph_base + 5]
+                let glyph_length: Int = resources.entries[glyph_base + 9]
+                if glyph_width < 0 || glyph_height < 0 || glyph_stride < glyph_width || glyph_height > 0 && glyph_stride > 2147483647 / glyph_height || glyph_length < glyph_stride * glyph_height:
+                    return status_unsupported()
+                let glyph_record_words: Int = 7 + (glyph_length + 3) / 4
+                if glyph_record_words > 1024 || required_words > mixed_resource_word_limit() - 2 - glyph_record_words:
+                    return status_budget()
+                required_words = required_words + 2 + glyph_record_words
+                expanded_count = expanded_count + 1
+                glyph = glyph + 1
+        else:
+            return status_unsupported()
+        command = command + 1
+    if mixed_scope_depth != 0 || mixed_opacity_depth != 0 || expanded_count <= 0 || out.len < required_words:
+        return status_invalid()
+    out[0] = mixed_resource_packet_magic()
+    out[1] = list.generation
+    out[2] = expanded_count
+    out[3] = required_words
+    var cursor: Int = 4
+    command = 0
+    while command < scene.display_list_command_count(list):
+        let pack_opcode: Int = scene.display_list_command_opcode(list, command)
+        if pack_opcode == scene.display_op_save() || pack_opcode == scene.display_op_restore() || pack_opcode == scene.display_op_clip_rect() || pack_opcode == scene.display_op_clip_rrect() || pack_opcode == scene.display_op_transform() || pack_opcode == scene.display_op_push_opacity() || pack_opcode == scene.display_op_pop_layer() || pack_opcode == scene.display_op_fill_rrect() || pack_opcode == scene.display_op_gradient_rrect() || pack_opcode == scene.display_op_border_rrect() || pack_opcode == scene.display_op_shadow_rrect():
+            let ignored_scope_opcode: Int = pack_opcode
+        else if pack_opcode == scene.display_op_image():
+            let pack_image_index: Int = cpu.image_resource_find(resources, list, command)
+            let pack_image_base: Int = pack_image_index * cpu.image_entry_stride()
+            let pack_image_width: Int = resources.image_entries[pack_image_base + 9]
+            let pack_image_height: Int = resources.image_entries[pack_image_base + 10]
+            let pack_image_stride: Int = resources.image_entries[pack_image_base + 11]
+            let pack_image_start: Int = resources.image_entries[pack_image_base + 12]
+            let pack_image_length: Int = resources.image_entries[pack_image_base + 13]
+            let pack_image_pixel_words: Int = pack_image_length / 4
+            let pack_image_words: Int = 5 + pack_image_pixel_words
+            out[cursor] = command
+            out[cursor + 1] = pack_image_words
+            out[cursor + 2] = image_resource_packet_magic()
+            out[cursor + 3] = pack_image_width
+            out[cursor + 4] = pack_image_height
+            out[cursor + 5] = pack_image_stride
+            out[cursor + 6] = pack_image_length
+            var image_word: Int = 0
+            while image_word < pack_image_pixel_words:
+                out[cursor + 7 + image_word] = cpu.resource_byte_word(resources.image_pixels, pack_image_start, image_word)
+                image_word = image_word + 1
+            cursor = cursor + 2 + pack_image_words
+        else if pack_opcode == scene.display_op_fill_path() || pack_opcode == scene.display_op_clip_path() || pack_opcode == scene.display_op_stroke_path():
+            let pack_path_index: Int = cpu.path_resource_find(resources, list, command)
+            let pack_path_base: Int = pack_path_index * cpu.image_entry_stride()
+            let pack_path_start: Int = resources.image_entries[pack_path_base + 12]
+            let pack_path_words: Int = cpu.resource_byte_word(resources.image_pixels, pack_path_start, 7)
+            out[cursor] = command
+            out[cursor + 1] = pack_path_words
+            var path_word: Int = 0
+            while path_word < pack_path_words:
+                out[cursor + 2 + path_word] = cpu.resource_byte_word(resources.image_pixels, pack_path_start, path_word)
+                path_word = path_word + 1
+            cursor = cursor + 2 + pack_path_words
+        else:
+            let pack_glyph_count: Int = scene.display_list_command_payload_at(list, command, 8)
+            var pack_glyph: Int = 0
+            while pack_glyph < pack_glyph_count:
+                let pack_glyph_payload_base: Int = 9 + pack_glyph * 6
+                let pack_glyph_index: Int = cpu.glyph_mask_find(resources, scene.display_list_command_payload_at(list, command, 4), scene.display_list_command_payload_at(list, command, pack_glyph_payload_base), scene.display_list_command_payload_at(list, command, 5), list.generation)
+                let pack_glyph_base: Int = pack_glyph_index * cpu.glyph_entry_stride()
+                let pack_glyph_width: Int = resources.entries[pack_glyph_base + 3]
+                let pack_glyph_height: Int = resources.entries[pack_glyph_base + 4]
+                let pack_glyph_stride: Int = resources.entries[pack_glyph_base + 5]
+                let pack_glyph_start: Int = resources.entries[pack_glyph_base + 8]
+                let pack_glyph_length: Int = resources.entries[pack_glyph_base + 9]
+                let pack_glyph_pixel_words: Int = (pack_glyph_length + 3) / 4
+                let pack_glyph_words: Int = 7 + pack_glyph_pixel_words
+                out[cursor] = command
+                out[cursor + 1] = pack_glyph_words
+                out[cursor + 2] = glyph_resource_packet_magic()
+                out[cursor + 3] = pack_glyph_width
+                out[cursor + 4] = pack_glyph_height
+                out[cursor + 5] = pack_glyph_stride
+                out[cursor + 6] = resources.entries[pack_glyph_base + 6]
+                out[cursor + 7] = resources.entries[pack_glyph_base + 7]
+                out[cursor + 8] = pack_glyph_length
+                var glyph_word: Int = 0
+                while glyph_word < pack_glyph_pixel_words:
+                    out[cursor + 9 + glyph_word] = resource_byte_word_padded(resources.pixels, pack_glyph_start, pack_glyph_length, glyph_word)
+                    glyph_word = glyph_word + 1
+                cursor = cursor + 2 + pack_glyph_words
+                pack_glyph = pack_glyph + 1
+        command = command + 1
+    return status_ok()
+
+func render_mixed_image_glyph_display_list_vulkan(device: inout []i32, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, pixels: inout []i32, command_scratch: inout []i32, resource_packet: inout []i32, width: Int, height: Int) -> Int
+uses mem, surface:
+    if width <= 0 || height <= 0 || width > 4096 || height > 4096 || height > 2147483647 / width || pixels.len < width * height:
+        return status_invalid()
+    let packet_status: Int = pack_mixed_image_glyph_resources_vulkan(list, resources, resource_packet)
+    if packet_status != status_ok():
+        return packet_status
+    let display_count: Int = scene.display_list_command_count(list)
+    let expanded_count: Int = resource_packet[2]
+    if display_count <= 0 || expanded_count <= 0 || expanded_count > mixed_command_limit():
+        return status_budget()
+    var resource_words: Int = 0
+    var packet_cursor: Int = 4
+    var display_command: Int = 0
+    var verified_expanded: Int = 0
+    var verified_scope_depth: Int = 0
+    var verified_opacity_depth: Int = 0
+    while display_command < display_count:
+        let opcode: Int = scene.display_list_command_opcode(list, display_command)
+        if opcode == scene.display_op_save() || opcode == scene.display_op_restore():
+            if verified_opacity_depth != 0:
+                return status_unsupported()
+            if opcode == scene.display_op_save():
+                if verified_scope_depth >= 8:
+                    return status_budget()
+                verified_scope_depth = verified_scope_depth + 1
+            else:
+                if verified_scope_depth <= 0:
+                    return status_invalid()
+                verified_scope_depth = verified_scope_depth - 1
+            verified_expanded = verified_expanded + 1
+        else if opcode == scene.display_op_push_opacity() || opcode == scene.display_op_pop_layer():
+            if opcode == scene.display_op_push_opacity():
+                if verified_opacity_depth >= 8:
+                    return status_budget()
+                verified_opacity_depth = verified_opacity_depth + 1
+            else:
+                if verified_opacity_depth <= 0:
+                    return status_invalid()
+                verified_opacity_depth = verified_opacity_depth - 1
+            verified_expanded = verified_expanded + 1
+        else if opcode == scene.display_op_fill_rrect():
+            let rounded_x: Int = scene.display_list_command_payload_at(list, display_command, 0)
+            let rounded_y: Int = scene.display_list_command_payload_at(list, display_command, 1)
+            let rounded_width: Int = scene.display_list_command_payload_at(list, display_command, 2)
+            let rounded_height: Int = scene.display_list_command_payload_at(list, display_command, 3)
+            if rounded_x % 64 != 0 || rounded_y % 64 != 0 || rounded_width <= 0 || rounded_height <= 0 || rounded_width % 64 != 0 || rounded_height % 64 != 0 || scene.display_list_command_payload_at(list, display_command, 4) != 1 || scene.display_list_command_payload_at(list, display_command, 8) != 255:
+                return status_unsupported()
+            let rounded_radius_tl: Int = scene.display_list_command_payload_at(list, display_command, 9)
+            let rounded_radius_tr: Int = scene.display_list_command_payload_at(list, display_command, 10)
+            let rounded_radius_br: Int = scene.display_list_command_payload_at(list, display_command, 11)
+            let rounded_radius_bl: Int = scene.display_list_command_payload_at(list, display_command, 12)
+            if rounded_radius_tl < 0 || rounded_radius_tl > 262144 || rounded_radius_tl % 64 != 0 || rounded_radius_tr < 0 || rounded_radius_tr > 262144 || rounded_radius_tr % 64 != 0 || rounded_radius_br < 0 || rounded_radius_br > 262144 || rounded_radius_br % 64 != 0 || rounded_radius_bl < 0 || rounded_radius_bl > 262144 || rounded_radius_bl % 64 != 0:
+                return status_unsupported()
+            verified_expanded = verified_expanded + 1
+        else if opcode == scene.display_op_gradient_rrect() || opcode == scene.display_op_border_rrect():
+            verified_expanded = verified_expanded + 1
+        else if opcode == scene.display_op_shadow_rrect():
+            verified_expanded = verified_expanded + 1
+        else if opcode == scene.display_op_clip_rect() || opcode == scene.display_op_clip_rrect():
+            verified_expanded = verified_expanded + 1
+        else if opcode == scene.display_op_transform():
+            verified_expanded = verified_expanded + 1
+        else if opcode == scene.display_op_image():
+            if packet_cursor > resource_packet[3] - 7 || resource_packet[packet_cursor] != display_command:
+                return status_invalid()
+            let image_record_words: Int = resource_packet[packet_cursor + 1]
+            let image_record_base: Int = packet_cursor + 2
+            if image_record_words < 6 || packet_cursor > resource_packet[3] - 2 - image_record_words || resource_packet[image_record_base] != image_resource_packet_magic():
+                return status_invalid()
+            let image_source_width: Int = resource_packet[image_record_base + 1]
+            let image_source_height: Int = resource_packet[image_record_base + 2]
+            let image_source_stride: Int = resource_packet[image_record_base + 3]
+            let image_byte_length: Int = resource_packet[image_record_base + 4]
+            let image_target_x: Int = scene.display_list_command_payload_at(list, display_command, 0)
+            let image_target_y: Int = scene.display_list_command_payload_at(list, display_command, 1)
+            let image_target_width: Int = scene.display_list_command_payload_at(list, display_command, 2)
+            let image_target_height: Int = scene.display_list_command_payload_at(list, display_command, 3)
+            if image_source_width <= 0 || image_source_height <= 0 || image_source_stride != image_source_width * 4 || image_byte_length != image_source_stride * image_source_height || image_record_words != 5 + image_byte_length / 4 || image_target_x % 64 != 0 || image_target_y % 64 != 0 || image_target_width <= 0 || image_target_height <= 0 || image_target_width % 64 != 0 || image_target_height % 64 != 0:
+                return status_unsupported()
+            if resource_words > mixed_resource_word_limit() - image_record_words:
+                return status_budget()
+            resource_words = resource_words + image_record_words
+            packet_cursor = packet_cursor + 2 + image_record_words
+            verified_expanded = verified_expanded + 1
+        else if opcode == scene.display_op_fill_path() || opcode == scene.display_op_clip_path() || opcode == scene.display_op_stroke_path():
+            if packet_cursor > resource_packet[3] - 2 || resource_packet[packet_cursor] != display_command:
+                return status_invalid()
+            let path_record_words: Int = resource_packet[packet_cursor + 1]
+            let path_record_base: Int = packet_cursor + 2
+            if path_record_words < 8 || packet_cursor > resource_packet[3] - 2 - path_record_words || resource_packet[path_record_base] != 826429524 || resource_packet[path_record_base + 1] != 1 || resource_packet[path_record_base + 7] != path_record_words:
+                return status_invalid()
+            let path_blob_commands: Int = resource_packet[path_record_base + 6]
+            if path_blob_commands <= 0 || path_blob_commands > 256:
+                return status_invalid()
+            var path_blob_cursor: Int = 8
+            var path_blob_command: Int = 0
+            while path_blob_command < path_blob_commands:
+                if path_blob_cursor > path_record_words - 2:
+                    return status_invalid()
+                let path_blob_opcode: Int = resource_packet[path_record_base + path_blob_cursor]
+                let path_blob_args: Int = resource_packet[path_record_base + path_blob_cursor + 1]
+                if path_blob_opcode == 1 || path_blob_opcode == 2:
+                    if path_blob_args != 2:
+                        return status_invalid()
+                if path_blob_opcode == 3 && path_blob_args != 4:
+                    return status_invalid()
+                if path_blob_opcode == 4 && path_blob_args != 6:
+                    return status_invalid()
+                if path_blob_opcode == 6 && path_blob_args != 0:
+                    return status_invalid()
+                if path_blob_opcode != 1 && path_blob_opcode != 2 && path_blob_opcode != 3 && path_blob_opcode != 4 && path_blob_opcode != 6:
+                    return status_unsupported()
+                path_blob_cursor = path_blob_cursor + 2 + path_blob_args
+                path_blob_command = path_blob_command + 1
+            if path_blob_cursor != path_record_words:
+                return status_invalid()
+            let path_target_x: Int = scene.display_list_command_payload_at(list, display_command, 0)
+            let path_target_y: Int = scene.display_list_command_payload_at(list, display_command, 1)
+            let path_target_width: Int = scene.display_list_command_payload_at(list, display_command, 2)
+            let path_target_height: Int = scene.display_list_command_payload_at(list, display_command, 3)
+            let path_mode: Int = scene.display_list_command_payload_at(list, display_command, 13)
+            let path_alpha: Int = packed_rgba_channel(scene.display_list_command_payload_at(list, display_command, 12), 3)
+            if path_target_x % 64 != 0 || path_target_y % 64 != 0 || path_target_width <= 0 || path_target_height <= 0 || path_target_width % 64 != 0 || path_target_height % 64 != 0:
+                return status_unsupported()
+            if opcode == scene.display_op_fill_path() || opcode == scene.display_op_clip_path():
+                if path_mode < 1 || path_mode > 2:
+                    return status_unsupported()
+            if opcode == scene.display_op_stroke_path():
+                if path_mode <= 0 || path_mode > 65536:
+                    return status_unsupported()
+            if opcode == scene.display_op_fill_path() || opcode == scene.display_op_stroke_path():
+                if path_alpha != 255:
+                    return status_unsupported()
+            if resource_words > mixed_resource_word_limit() - path_record_words:
+                return status_budget()
+            resource_words = resource_words + path_record_words
+            packet_cursor = packet_cursor + 2 + path_record_words
+            verified_expanded = verified_expanded + 1
+        else if opcode == scene.display_op_glyph_run():
+            let glyph_count: Int = scene.display_list_command_payload_at(list, display_command, 8)
+            verified_expanded = verified_expanded + mixed_glyph_chunk_count(glyph_count)
+            var pen_x: Int = scene.display_list_command_payload_at(list, display_command, 0)
+            let baseline: scene.Fixed26_6 = scene.fixed_26_6_add(scene.display_list_command_payload_at(list, display_command, 1), scene.display_list_command_payload_at(list, display_command, 3))
+            if baseline.error != scene.error_ok():
+                return status_invalid()
+            var pen_y: Int = baseline.value
+            var glyph: Int = 0
+            while glyph < glyph_count:
+                if packet_cursor > resource_packet[3] - 9 || resource_packet[packet_cursor] != display_command:
+                    return status_invalid()
+                let glyph_record_words: Int = resource_packet[packet_cursor + 1]
+                let glyph_record_base: Int = packet_cursor + 2
+                if glyph_record_words < 7 || packet_cursor > resource_packet[3] - 2 - glyph_record_words || resource_packet[glyph_record_base] != glyph_resource_packet_magic():
+                    return status_invalid()
+                let glyph_width: Int = resource_packet[glyph_record_base + 1]
+                let glyph_height: Int = resource_packet[glyph_record_base + 2]
+                let glyph_stride: Int = resource_packet[glyph_record_base + 3]
+                let glyph_length: Int = resource_packet[glyph_record_base + 6]
+                let glyph_payload_base: Int = 9 + glyph * 6
+                let glyph_x: Int = pen_x + scene.display_list_command_payload_at(list, display_command, glyph_payload_base + 4) + resource_packet[glyph_record_base + 4] * 64
+                let glyph_y: Int = pen_y - scene.display_list_command_payload_at(list, display_command, glyph_payload_base + 5) - resource_packet[glyph_record_base + 5] * 64
+                if glyph_width < 0 || glyph_height < 0 || glyph_stride < glyph_width || glyph_height > 0 && glyph_stride > 2147483647 / glyph_height || glyph_length < glyph_stride * glyph_height || glyph_record_words != 7 + (glyph_length + 3) / 4:
+                    return status_unsupported()
+                if resource_words > mixed_resource_word_limit() - glyph_record_words:
+                    return status_budget()
+                let next_x: scene.Fixed26_6 = scene.fixed_26_6_add(pen_x, scene.display_list_command_payload_at(list, display_command, glyph_payload_base + 2))
+                let next_y: scene.Fixed26_6 = scene.fixed_26_6_add(pen_y, scene.display_list_command_payload_at(list, display_command, glyph_payload_base + 3))
+                if next_x.error != scene.error_ok() || next_y.error != scene.error_ok():
+                    return status_invalid()
+                pen_x = next_x.value
+                pen_y = next_y.value
+                resource_words = resource_words + glyph_record_words
+                packet_cursor = packet_cursor + 2 + glyph_record_words
+                verified_expanded = verified_expanded + 1
+                glyph = glyph + 1
+        else:
+            return status_unsupported()
+        display_command = display_command + 1
+    let command_words: Int = expanded_count * 11
+    if verified_scope_depth != 0 || verified_opacity_depth != 0 || verified_expanded != expanded_count || packet_cursor != resource_packet[3] || command_scratch.len < 3 + command_words + resource_words:
+        return status_invalid()
+    command_scratch[0] = width
+    command_scratch[1] = height
+    command_scratch[2] = expanded_count
+    packet_cursor = 4
+    display_command = 0
+    var expanded_command: Int = 0
+    var resource_cursor: Int = 0
+    var pack_scope_depth: Int = 0
+    var pack_affine_scope_depth: Int = 0
+    while display_command < display_count:
+        let pack_opcode: Int = scene.display_list_command_opcode(list, display_command)
+        if pack_opcode == scene.display_op_save() || pack_opcode == scene.display_op_restore():
+            let pack_scope_base: Int = 3 + expanded_command * 11
+            if pack_opcode == scene.display_op_save():
+                command_scratch[pack_scope_base] = 3
+            else:
+                command_scratch[pack_scope_base] = 4
+            var pack_scope_field: Int = 1
+            while pack_scope_field < 11:
+                command_scratch[pack_scope_base + pack_scope_field] = 0
+                pack_scope_field = pack_scope_field + 1
+            if pack_opcode == scene.display_op_save():
+                var bounds_scan: Int = display_command + 1
+                var bounds_depth: Int = 1
+                var bounds_left: Int = width
+                var bounds_top: Int = height
+                var bounds_right: Int = 0
+                var bounds_bottom: Int = 0
+                var bounds_expanded_inside: Int = 0
+                var bounds_large_shadows: Int = 0
+                while bounds_scan < display_count && bounds_depth > 0:
+                    let bounds_opcode: Int = scene.display_list_command_opcode(list, bounds_scan)
+                    if bounds_opcode == scene.display_op_save():
+                        bounds_depth = bounds_depth + 1
+                    else if bounds_opcode == scene.display_op_restore():
+                        bounds_depth = bounds_depth - 1
+                    else if bounds_depth > 0 && mixed_command_paints_pixels(bounds_opcode):
+                        let visual_x: Int = scene.display_list_command_visual_x(list, bounds_scan)
+                        let visual_y: Int = scene.display_list_command_visual_y(list, bounds_scan)
+                        let visual_width: Int = scene.display_list_command_visual_width(list, bounds_scan)
+                        let visual_height: Int = scene.display_list_command_visual_height(list, bounds_scan)
+                        let visual_right_fixed: scene.Fixed26_6 = scene.fixed_26_6_add(visual_x, visual_width)
+                        let visual_bottom_fixed: scene.Fixed26_6 = scene.fixed_26_6_add(visual_y, visual_height)
+                        if visual_right_fixed.error != scene.error_ok() || visual_bottom_fixed.error != scene.error_ok():
+                            return status_invalid()
+                        var visual_left: Int = fixed_floor_26_6(visual_x)
+                        var visual_top: Int = fixed_floor_26_6(visual_y)
+                        var visual_right: Int = fixed_ceil_26_6(visual_right_fixed.value)
+                        var visual_bottom: Int = fixed_ceil_26_6(visual_bottom_fixed.value)
+                        if visual_left < 0:
+                            visual_left = 0
+                        if visual_top < 0:
+                            visual_top = 0
+                        if visual_right > width:
+                            visual_right = width
+                        if visual_bottom > height:
+                            visual_bottom = height
+                        if visual_left < bounds_left:
+                            bounds_left = visual_left
+                        if visual_top < bounds_top:
+                            bounds_top = visual_top
+                        if visual_right > bounds_right:
+                            bounds_right = visual_right
+                        if visual_bottom > bounds_bottom:
+                            bounds_bottom = visual_bottom
+                    if bounds_depth > 0:
+                        if bounds_opcode == scene.display_op_glyph_run():
+                            let bounds_glyph_count: Int = scene.display_list_command_payload_at(list, bounds_scan, 8)
+                            bounds_expanded_inside = bounds_expanded_inside + bounds_glyph_count + mixed_glyph_chunk_count(bounds_glyph_count)
+                        else:
+                            bounds_expanded_inside = bounds_expanded_inside + 1
+                        if bounds_opcode == scene.display_op_shadow_rrect() && scene.display_list_command_payload_at(list, bounds_scan, 7) > 640:
+                            bounds_large_shadows = bounds_large_shadows + 1
+                    bounds_scan = bounds_scan + 1
+                if bounds_depth == 0 && bounds_left < bounds_right && bounds_top < bounds_bottom:
+                    command_scratch[pack_scope_base + 1] = bounds_left
+                    command_scratch[pack_scope_base + 2] = bounds_top
+                    command_scratch[pack_scope_base + 3] = bounds_right - bounds_left
+                    command_scratch[pack_scope_base + 4] = bounds_bottom - bounds_top
+                    command_scratch[pack_scope_base + 8] = bounds_large_shadows
+                    command_scratch[pack_scope_base + 9] = expanded_command + 1 + bounds_expanded_inside
+                    command_scratch[pack_scope_base + 10] = 1
+                pack_scope_depth = pack_scope_depth + 1
+            else:
+                if pack_affine_scope_depth == pack_scope_depth:
+                    pack_affine_scope_depth = 0
+                pack_scope_depth = pack_scope_depth - 1
+            expanded_command = expanded_command + 1
+        else if pack_opcode == scene.display_op_push_opacity() || pack_opcode == scene.display_op_pop_layer():
+            let pack_layer_base: Int = 3 + expanded_command * 11
+            if pack_opcode == scene.display_op_push_opacity():
+                command_scratch[pack_layer_base] = 15
+                command_scratch[pack_layer_base + 1] = scene.display_list_command_payload_at(list, display_command, 0)
+            else:
+                command_scratch[pack_layer_base] = 16
+                command_scratch[pack_layer_base + 1] = 0
+            var pack_layer_field: Int = 2
+            while pack_layer_field < 11:
+                command_scratch[pack_layer_base + pack_layer_field] = 0
+                pack_layer_field = pack_layer_field + 1
+            expanded_command = expanded_command + 1
+        else if pack_opcode == scene.display_op_fill_rrect():
+            let pack_rounded_base: Int = 3 + expanded_command * 11
+            if pack_affine_scope_depth != 0:
+                command_scratch[pack_rounded_base] = 10
+            else:
+                command_scratch[pack_rounded_base] = 6
+            command_scratch[pack_rounded_base + 1] = scene.display_list_command_payload_at(list, display_command, 0) / 64
+            command_scratch[pack_rounded_base + 2] = scene.display_list_command_payload_at(list, display_command, 1) / 64
+            command_scratch[pack_rounded_base + 3] = scene.display_list_command_payload_at(list, display_command, 2) / 64
+            command_scratch[pack_rounded_base + 4] = scene.display_list_command_payload_at(list, display_command, 3) / 64
+            command_scratch[pack_rounded_base + 5] = scene.display_list_command_payload_at(list, display_command, 7) + scene.display_list_command_payload_at(list, display_command, 6) * 256 + scene.display_list_command_payload_at(list, display_command, 5) * 65536 - 16777216
+            command_scratch[pack_rounded_base + 6] = scene.display_list_command_payload_at(list, display_command, 9) / 64
+            command_scratch[pack_rounded_base + 7] = scene.display_list_command_payload_at(list, display_command, 10) / 64
+            if pack_affine_scope_depth != 0:
+                command_scratch[pack_rounded_base + 8] = 0
+                command_scratch[pack_rounded_base + 9] = scene.display_list_command_payload_at(list, display_command, 11) / 64
+                command_scratch[pack_rounded_base + 10] = scene.display_list_command_payload_at(list, display_command, 12) / 64
+            else:
+                command_scratch[pack_rounded_base + 8] = scene.display_list_command_payload_at(list, display_command, 11) / 64
+                command_scratch[pack_rounded_base + 9] = scene.display_list_command_payload_at(list, display_command, 12) / 64
+                command_scratch[pack_rounded_base + 10] = 0
+            expanded_command = expanded_command + 1
+        else if pack_opcode == scene.display_op_gradient_rrect():
+            let pack_gradient_base: Int = 3 + expanded_command * 11
+            command_scratch[pack_gradient_base] = 8
+            command_scratch[pack_gradient_base + 1] = scene.display_list_command_payload_at(list, display_command, 1) / 64
+            command_scratch[pack_gradient_base + 2] = scene.display_list_command_payload_at(list, display_command, 2) / 64
+            command_scratch[pack_gradient_base + 3] = scene.display_list_command_payload_at(list, display_command, 3) / 64
+            command_scratch[pack_gradient_base + 4] = scene.display_list_command_payload_at(list, display_command, 4) / 64
+            command_scratch[pack_gradient_base + 5] = scene.display_list_command_payload_at(list, display_command, 5) / 64
+            command_scratch[pack_gradient_base + 6] = scene.display_list_command_payload_at(list, display_command, 6) / 64
+            command_scratch[pack_gradient_base + 7] = scene.display_list_command_payload_at(list, display_command, 7) / 64
+            command_scratch[pack_gradient_base + 8] = scene.display_list_command_payload_at(list, display_command, 8) / 64
+            command_scratch[pack_gradient_base + 9] = scene.display_list_command_payload_at(list, display_command, 9)
+            command_scratch[pack_gradient_base + 10] = scene.display_list_command_payload_at(list, display_command, 11)
+            expanded_command = expanded_command + 1
+        else if pack_opcode == scene.display_op_border_rrect():
+            let pack_border_base: Int = 3 + expanded_command * 11
+            command_scratch[pack_border_base] = 9
+            command_scratch[pack_border_base + 1] = scene.display_list_command_payload_at(list, display_command, 0) / 64
+            command_scratch[pack_border_base + 2] = scene.display_list_command_payload_at(list, display_command, 1) / 64
+            command_scratch[pack_border_base + 3] = scene.display_list_command_payload_at(list, display_command, 2) / 64
+            command_scratch[pack_border_base + 4] = scene.display_list_command_payload_at(list, display_command, 3) / 64
+            command_scratch[pack_border_base + 5] = scene.display_list_command_payload_at(list, display_command, 7) + scene.display_list_command_payload_at(list, display_command, 6) * 256 + scene.display_list_command_payload_at(list, display_command, 5) * 65536 - 16777216
+            command_scratch[pack_border_base + 6] = scene.display_list_command_payload_at(list, display_command, 9) / 64
+            command_scratch[pack_border_base + 7] = scene.display_list_command_payload_at(list, display_command, 10) / 64
+            command_scratch[pack_border_base + 8] = scene.display_list_command_payload_at(list, display_command, 11) / 64
+            command_scratch[pack_border_base + 9] = scene.display_list_command_payload_at(list, display_command, 12) / 64
+            command_scratch[pack_border_base + 10] = scene.display_list_command_payload_at(list, display_command, 4) / 64
+            expanded_command = expanded_command + 1
+        else if pack_opcode == scene.display_op_shadow_rrect():
+            let pack_shadow_base: Int = 3 + expanded_command * 11
+            command_scratch[pack_shadow_base] = 17
+            command_scratch[pack_shadow_base + 1] = scene.display_list_command_payload_at(list, display_command, 0) / 64
+            command_scratch[pack_shadow_base + 2] = scene.display_list_command_payload_at(list, display_command, 1) / 64
+            command_scratch[pack_shadow_base + 3] = scene.display_list_command_payload_at(list, display_command, 2) / 64
+            command_scratch[pack_shadow_base + 4] = scene.display_list_command_payload_at(list, display_command, 3) / 64
+            command_scratch[pack_shadow_base + 5] = scene.display_list_command_payload_at(list, display_command, 4)
+            command_scratch[pack_shadow_base + 6] = scene.display_list_command_payload_at(list, display_command, 5) / 64
+            command_scratch[pack_shadow_base + 7] = scene.display_list_command_payload_at(list, display_command, 6) / 64
+            command_scratch[pack_shadow_base + 8] = scene.display_list_command_payload_at(list, display_command, 8)
+            let pack_shadow_radius_tl: Int = scene.display_list_command_payload_at(list, display_command, 11) / 64
+            let pack_shadow_radius_tr: Int = scene.display_list_command_payload_at(list, display_command, 12) / 64
+            let pack_shadow_radius_br: Int = scene.display_list_command_payload_at(list, display_command, 13) / 64
+            let pack_shadow_radius_bl: Int = scene.display_list_command_payload_at(list, display_command, 14) / 64
+            command_scratch[pack_shadow_base + 9] = pack_shadow_radius_tl + pack_shadow_radius_tr * 128 + pack_shadow_radius_br * 16384 + pack_shadow_radius_bl * 2097152
+            let pack_shadow_blur_radius: Int = (scene.display_list_command_payload_at(list, display_command, 7) + 63) / 64
+            command_scratch[pack_shadow_base + 10] = pack_shadow_blur_radius * 256 + scene.display_list_command_payload_at(list, display_command, 10)
+            expanded_command = expanded_command + 1
+        else if pack_opcode == scene.display_op_clip_rect() || pack_opcode == scene.display_op_clip_rrect():
+            let pack_clip_base: Int = 3 + expanded_command * 11
+            if pack_opcode == scene.display_op_clip_rect():
+                command_scratch[pack_clip_base] = 2
+            else:
+                command_scratch[pack_clip_base] = 7
+            command_scratch[pack_clip_base + 1] = scene.display_list_command_payload_at(list, display_command, 0) / 64
+            command_scratch[pack_clip_base + 2] = scene.display_list_command_payload_at(list, display_command, 1) / 64
+            command_scratch[pack_clip_base + 3] = scene.display_list_command_payload_at(list, display_command, 2) / 64
+            command_scratch[pack_clip_base + 4] = scene.display_list_command_payload_at(list, display_command, 3) / 64
+            command_scratch[pack_clip_base + 5] = 0
+            if pack_opcode == scene.display_op_clip_rrect():
+                command_scratch[pack_clip_base + 6] = scene.display_list_command_payload_at(list, display_command, 4) / 64
+                command_scratch[pack_clip_base + 7] = scene.display_list_command_payload_at(list, display_command, 5) / 64
+                command_scratch[pack_clip_base + 8] = scene.display_list_command_payload_at(list, display_command, 6) / 64
+                command_scratch[pack_clip_base + 9] = scene.display_list_command_payload_at(list, display_command, 7) / 64
+            else:
+                command_scratch[pack_clip_base + 6] = 0
+                command_scratch[pack_clip_base + 7] = 0
+                command_scratch[pack_clip_base + 8] = 0
+                command_scratch[pack_clip_base + 9] = 0
+            command_scratch[pack_clip_base + 10] = 0
+            expanded_command = expanded_command + 1
+        else if pack_opcode == scene.display_op_transform():
+            let pack_transform_base: Int = 3 + expanded_command * 11
+            let pack_transform_b: Int = scene.display_list_command_payload_at(list, display_command, 1)
+            let pack_transform_c: Int = scene.display_list_command_payload_at(list, display_command, 2)
+            var pack_transform_field: Int = 0
+            if pack_transform_b != 0 || pack_transform_c != 0:
+                command_scratch[pack_transform_base] = 18
+                command_scratch[pack_transform_base + 1] = scene.display_list_command_payload_at(list, display_command, 0)
+                command_scratch[pack_transform_base + 2] = pack_transform_b
+                command_scratch[pack_transform_base + 3] = pack_transform_c
+                command_scratch[pack_transform_base + 4] = scene.display_list_command_payload_at(list, display_command, 3)
+                command_scratch[pack_transform_base + 5] = scene.display_list_command_payload_at(list, display_command, 4) / 64
+                command_scratch[pack_transform_base + 6] = scene.display_list_command_payload_at(list, display_command, 5) / 64
+                pack_affine_scope_depth = pack_scope_depth
+                pack_transform_field = 7
+            else:
+                command_scratch[pack_transform_base] = 5
+                command_scratch[pack_transform_base + 1] = scene.display_list_command_payload_at(list, display_command, 4) / 64
+                command_scratch[pack_transform_base + 2] = scene.display_list_command_payload_at(list, display_command, 5) / 64
+                command_scratch[pack_transform_base + 3] = scene.display_list_command_payload_at(list, display_command, 0) / 65536
+                command_scratch[pack_transform_base + 4] = scene.display_list_command_payload_at(list, display_command, 3) / 65536
+                pack_transform_field = 5
+            while pack_transform_field < 11:
+                command_scratch[pack_transform_base + pack_transform_field] = 0
+                pack_transform_field = pack_transform_field + 1
+            expanded_command = expanded_command + 1
+        else if pack_opcode == scene.display_op_image():
+            let pack_image_base: Int = 3 + expanded_command * 11
+            let pack_image_record_words: Int = resource_packet[packet_cursor + 1]
+            let pack_image_record_base: Int = packet_cursor + 2
+            command_scratch[pack_image_base] = 13
+            command_scratch[pack_image_base + 1] = scene.display_list_command_payload_at(list, display_command, 0) / 64
+            command_scratch[pack_image_base + 2] = scene.display_list_command_payload_at(list, display_command, 1) / 64
+            command_scratch[pack_image_base + 3] = scene.display_list_command_payload_at(list, display_command, 2) / 64
+            command_scratch[pack_image_base + 4] = scene.display_list_command_payload_at(list, display_command, 3) / 64
+            command_scratch[pack_image_base + 5] = resource_cursor
+            command_scratch[pack_image_base + 6] = pack_image_record_words
+            command_scratch[pack_image_base + 7] = resource_packet[pack_image_record_base + 1]
+            command_scratch[pack_image_base + 8] = resource_packet[pack_image_record_base + 2]
+            command_scratch[pack_image_base + 9] = resource_packet[pack_image_record_base + 3]
+            command_scratch[pack_image_base + 10] = 0
+            var pack_image_word: Int = 0
+            while pack_image_word < pack_image_record_words:
+                command_scratch[3 + command_words + resource_cursor + pack_image_word] = resource_packet[pack_image_record_base + pack_image_word]
+                pack_image_word = pack_image_word + 1
+            resource_cursor = resource_cursor + pack_image_record_words
+            packet_cursor = packet_cursor + 2 + pack_image_record_words
+            expanded_command = expanded_command + 1
+        else if pack_opcode == scene.display_op_fill_path() || pack_opcode == scene.display_op_clip_path() || pack_opcode == scene.display_op_stroke_path():
+            let pack_path_command_base: Int = 3 + expanded_command * 11
+            let pack_path_record_words: Int = resource_packet[packet_cursor + 1]
+            let pack_path_record_base: Int = packet_cursor + 2
+            let pack_path_rgba: Int = scene.display_list_command_payload_at(list, display_command, 12)
+            let pack_path_blue: Int = packed_rgba_channel(pack_path_rgba, 2)
+            let pack_path_green: Int = packed_rgba_channel(pack_path_rgba, 1)
+            let pack_path_red: Int = packed_rgba_channel(pack_path_rgba, 0)
+            if pack_opcode == scene.display_op_fill_path():
+                command_scratch[pack_path_command_base] = 10
+            else if pack_opcode == scene.display_op_stroke_path():
+                command_scratch[pack_path_command_base] = 11
+            else:
+                command_scratch[pack_path_command_base] = 12
+            command_scratch[pack_path_command_base + 1] = scene.display_list_command_payload_at(list, display_command, 0) / 64
+            command_scratch[pack_path_command_base + 2] = scene.display_list_command_payload_at(list, display_command, 1) / 64
+            command_scratch[pack_path_command_base + 3] = scene.display_list_command_payload_at(list, display_command, 2) / 64
+            command_scratch[pack_path_command_base + 4] = scene.display_list_command_payload_at(list, display_command, 3) / 64
+            command_scratch[pack_path_command_base + 5] = pack_path_blue + pack_path_green * 256 + pack_path_red * 65536 - 16777216
+            command_scratch[pack_path_command_base + 6] = scene.display_list_command_payload_at(list, display_command, 13)
+            command_scratch[pack_path_command_base + 7] = resource_cursor
+            command_scratch[pack_path_command_base + 8] = pack_path_record_words
+            command_scratch[pack_path_command_base + 9] = 0
+            command_scratch[pack_path_command_base + 10] = 0
+            var pack_path_word: Int = 0
+            while pack_path_word < pack_path_record_words:
+                command_scratch[3 + command_words + resource_cursor + pack_path_word] = resource_packet[pack_path_record_base + pack_path_word]
+                pack_path_word = pack_path_word + 1
+            resource_cursor = resource_cursor + pack_path_record_words
+            packet_cursor = packet_cursor + 2 + pack_path_record_words
+            expanded_command = expanded_command + 1
+        else:
+            let pack_glyph_count: Int = scene.display_list_command_payload_at(list, display_command, 8)
+            var pack_pen_x: Int = scene.display_list_command_payload_at(list, display_command, 0)
+            var pack_pen_y: Int = scene.display_list_command_payload_at(list, display_command, 1) + scene.display_list_command_payload_at(list, display_command, 3)
+            var pack_glyph: Int = 0
+            while pack_glyph < pack_glyph_count:
+                var pack_chunk_end: Int = pack_glyph + mixed_glyph_chunk_size()
+                if pack_chunk_end > pack_glyph_count:
+                    pack_chunk_end = pack_glyph_count
+                let pack_chunk_base: Int = 3 + expanded_command * 11
+                command_scratch[pack_chunk_base] = 19
+                var pack_chunk_field: Int = 1
+                while pack_chunk_field < 11:
+                    command_scratch[pack_chunk_base + pack_chunk_field] = 0
+                    pack_chunk_field = pack_chunk_field + 1
+                var pack_chunk_left: Int = width
+                var pack_chunk_top: Int = height
+                var pack_chunk_right: Int = 0
+                var pack_chunk_bottom: Int = 0
+                expanded_command = expanded_command + 1
+                while pack_glyph < pack_chunk_end:
+                    let pack_glyph_payload_base: Int = 9 + pack_glyph * 6
+                    let pack_glyph_base: Int = 3 + expanded_command * 11
+                    let pack_glyph_record_words: Int = resource_packet[packet_cursor + 1]
+                    let pack_glyph_record_base: Int = packet_cursor + 2
+                    let pack_glyph_x: Int = fixed_floor_26_6(pack_pen_x + scene.display_list_command_payload_at(list, display_command, pack_glyph_payload_base + 4) + resource_packet[pack_glyph_record_base + 4] * 64)
+                    let pack_glyph_y: Int = fixed_floor_26_6(pack_pen_y - scene.display_list_command_payload_at(list, display_command, pack_glyph_payload_base + 5) - resource_packet[pack_glyph_record_base + 5] * 64)
+                    let pack_glyph_width: Int = resource_packet[pack_glyph_record_base + 1]
+                    let pack_glyph_height: Int = resource_packet[pack_glyph_record_base + 2]
+                    command_scratch[pack_glyph_base] = 14
+                    command_scratch[pack_glyph_base + 1] = pack_glyph_x
+                    command_scratch[pack_glyph_base + 2] = pack_glyph_y
+                    command_scratch[pack_glyph_base + 3] = pack_glyph_width
+                    command_scratch[pack_glyph_base + 4] = pack_glyph_height
+                    command_scratch[pack_glyph_base + 5] = packed_premultiplied_bgra(scene.display_list_command_payload_at(list, display_command, 6))
+                    command_scratch[pack_glyph_base + 6] = resource_cursor
+                    command_scratch[pack_glyph_base + 7] = pack_glyph_record_words
+                    command_scratch[pack_glyph_base + 8] = pack_glyph_width
+                    command_scratch[pack_glyph_base + 9] = pack_glyph_height
+                    command_scratch[pack_glyph_base + 10] = resource_packet[pack_glyph_record_base + 3]
+                    var pack_visible_left: Int = pack_glyph_x
+                    var pack_visible_top: Int = pack_glyph_y
+                    var pack_visible_right: Int = pack_glyph_x + pack_glyph_width
+                    var pack_visible_bottom: Int = pack_glyph_y + pack_glyph_height
+                    if pack_visible_left < 0:
+                        pack_visible_left = 0
+                    if pack_visible_top < 0:
+                        pack_visible_top = 0
+                    if pack_visible_right > width:
+                        pack_visible_right = width
+                    if pack_visible_bottom > height:
+                        pack_visible_bottom = height
+                    if pack_visible_left < pack_visible_right && pack_visible_top < pack_visible_bottom:
+                        if pack_visible_left < pack_chunk_left:
+                            pack_chunk_left = pack_visible_left
+                        if pack_visible_top < pack_chunk_top:
+                            pack_chunk_top = pack_visible_top
+                        if pack_visible_right > pack_chunk_right:
+                            pack_chunk_right = pack_visible_right
+                        if pack_visible_bottom > pack_chunk_bottom:
+                            pack_chunk_bottom = pack_visible_bottom
+                    var pack_glyph_word: Int = 0
+                    while pack_glyph_word < pack_glyph_record_words:
+                        command_scratch[3 + command_words + resource_cursor + pack_glyph_word] = resource_packet[pack_glyph_record_base + pack_glyph_word]
+                        pack_glyph_word = pack_glyph_word + 1
+                    resource_cursor = resource_cursor + pack_glyph_record_words
+                    packet_cursor = packet_cursor + 2 + pack_glyph_record_words
+                    pack_pen_x = pack_pen_x + scene.display_list_command_payload_at(list, display_command, pack_glyph_payload_base + 2)
+                    pack_pen_y = pack_pen_y + scene.display_list_command_payload_at(list, display_command, pack_glyph_payload_base + 3)
+                    expanded_command = expanded_command + 1
+                    pack_glyph = pack_glyph + 1
+                if pack_chunk_left < pack_chunk_right && pack_chunk_top < pack_chunk_bottom:
+                    command_scratch[pack_chunk_base + 1] = pack_chunk_left
+                    command_scratch[pack_chunk_base + 2] = pack_chunk_top
+                    command_scratch[pack_chunk_base + 3] = pack_chunk_right - pack_chunk_left
+                    command_scratch[pack_chunk_base + 4] = pack_chunk_bottom - pack_chunk_top
+                command_scratch[pack_chunk_base + 9] = expanded_command - 1
+                command_scratch[pack_chunk_base + 10] = 1
+        display_command = display_command + 1
+    return core.surface_v2_vulkan_fill_bgra_batch(device, command_scratch, pixels)
+
+func render_resource_display_list_vulkan(device: inout []i32, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, pixels: inout []i32, command_scratch: inout []i32, resource_packet: inout []i32, width: Int, height: Int) -> Int
+uses mem, surface:
+    if scene.display_list_command_count(list) <= 0:
+        return status_invalid()
+    var has_image: Bool = false
+    var has_glyph: Bool = false
+    var has_path: Bool = false
+    var has_state: Bool = false
+    var has_shadow: Bool = false
+    var has_transform: Bool = false
+    var opaque_only: Bool = true
+    var command_kind_index: Int = 0
+    while command_kind_index < scene.display_list_command_count(list):
+        let command_kind: Int = scene.display_list_command_opcode(list, command_kind_index)
+        if command_kind == scene.display_op_image():
+            has_image = true
+        else if command_kind == scene.display_op_glyph_run():
+            has_glyph = true
+        else if command_kind == scene.display_op_fill_path() || command_kind == scene.display_op_clip_path() || command_kind == scene.display_op_stroke_path():
+            has_path = true
+        else if command_kind == scene.display_op_shadow_rrect():
+            has_shadow = true
+        else if command_kind == scene.display_op_transform():
+            has_transform = true
+            has_state = true
+        else:
+            has_state = true
+        if command_kind != scene.display_op_fill_rect() && command_kind != scene.display_op_fill_rrect() && command_kind != scene.display_op_border_rrect() && command_kind != scene.display_op_gradient_rrect() && command_kind != scene.display_op_clip_rect() && command_kind != scene.display_op_clip_rrect() && command_kind != scene.display_op_save() && command_kind != scene.display_op_restore() && command_kind != scene.display_op_transform():
+            opaque_only = false
+        command_kind_index = command_kind_index + 1
+    if opaque_only:
+        return render_opaque_fill_display_list_vulkan(device, list, pixels, command_scratch, width, height)
+    if has_shadow:
+        return render_mixed_image_glyph_display_list_vulkan(device, list, resources, pixels, command_scratch, resource_packet, width, height)
+    if has_path && has_transform:
+        return render_mixed_image_glyph_display_list_vulkan(device, list, resources, pixels, command_scratch, resource_packet, width, height)
+    if has_image || has_glyph:
+        if has_state || has_path || has_image && has_glyph:
+            return render_mixed_image_glyph_display_list_vulkan(device, list, resources, pixels, command_scratch, resource_packet, width, height)
+    if scene.display_list_command_opcode(list, 0) == scene.display_op_glyph_run():
+        return render_glyph_display_list_vulkan(device, list, resources, pixels, command_scratch, resource_packet, width, height)
+    if scene.display_list_command_opcode(list, 0) != scene.display_op_image():
+        return render_path_display_list_vulkan(device, list, resources, pixels, command_scratch, resource_packet, width, height)
+    if width <= 0 || height <= 0 || width > 4096 || height > 4096 || height > 2147483647 / width || pixels.len < width * height:
+        return status_invalid()
+    let packet_status: Int = pack_image_resources_vulkan(list, resources, resource_packet)
+    if packet_status != status_ok():
+        return packet_status
+    let command_count: Int = scene.display_list_command_count(list)
+    if command_count > 256 || resource_packet[2] != command_count:
+        return status_budget()
+    var resource_words: Int = 0
+    var packet_cursor: Int = 4
+    var command: Int = 0
+    while command < command_count:
+        if packet_cursor > resource_packet[3] - 7 || resource_packet[packet_cursor] != command:
+            return status_invalid()
+        let record_words: Int = resource_packet[packet_cursor + 1]
+        let record_base: Int = packet_cursor + 2
+        if record_words < 6 || packet_cursor > resource_packet[3] - 2 - record_words || resource_packet[record_base] != image_resource_packet_magic():
+            return status_invalid()
+        let source_width: Int = resource_packet[record_base + 1]
+        let source_height: Int = resource_packet[record_base + 2]
+        let source_stride: Int = resource_packet[record_base + 3]
+        let byte_length: Int = resource_packet[record_base + 4]
+        if source_width <= 0 || source_height <= 0 || source_stride != source_width * 4 || byte_length != source_stride * source_height || record_words != 5 + byte_length / 4:
+            return status_invalid()
+        let target_x: Int = scene.display_list_command_payload_at(list, command, 0)
+        let target_y: Int = scene.display_list_command_payload_at(list, command, 1)
+        let target_width: Int = scene.display_list_command_payload_at(list, command, 2)
+        let target_height: Int = scene.display_list_command_payload_at(list, command, 3)
+        if target_x % 64 != 0 || target_y % 64 != 0 || target_width <= 0 || target_height <= 0 || target_width % 64 != 0 || target_height % 64 != 0:
+            return status_unsupported()
+        if resource_words > 4096 - record_words:
+            return status_budget()
+        resource_words = resource_words + record_words
+        packet_cursor = packet_cursor + 2 + record_words
+        command = command + 1
+    let command_words: Int = command_count * 11
+    if packet_cursor != resource_packet[3] || command_scratch.len < 3 + command_words + resource_words:
+        return status_invalid()
+    command_scratch[0] = width
+    command_scratch[1] = height
+    command_scratch[2] = command_count
+    command = 0
+    packet_cursor = 4
+    var resource_cursor: Int = 0
+    while command < command_count:
+        let base: Int = 3 + command * 11
+        let pack_record_words: Int = resource_packet[packet_cursor + 1]
+        let pack_record_base: Int = packet_cursor + 2
+        command_scratch[base] = 13
+        command_scratch[base + 1] = scene.display_list_command_payload_at(list, command, 0) / 64
+        command_scratch[base + 2] = scene.display_list_command_payload_at(list, command, 1) / 64
+        command_scratch[base + 3] = scene.display_list_command_payload_at(list, command, 2) / 64
+        command_scratch[base + 4] = scene.display_list_command_payload_at(list, command, 3) / 64
+        command_scratch[base + 5] = resource_cursor
+        command_scratch[base + 6] = pack_record_words
+        command_scratch[base + 7] = resource_packet[pack_record_base + 1]
+        command_scratch[base + 8] = resource_packet[pack_record_base + 2]
+        command_scratch[base + 9] = resource_packet[pack_record_base + 3]
+        command_scratch[base + 10] = 0
+        var copy_word: Int = 0
+        while copy_word < pack_record_words:
+            command_scratch[3 + command_words + resource_cursor + copy_word] = resource_packet[pack_record_base + copy_word]
+            copy_word = copy_word + 1
+        resource_cursor = resource_cursor + pack_record_words
+        packet_cursor = packet_cursor + 2 + pack_record_words
+        command = command + 1
+    return core.surface_v2_vulkan_fill_bgra_batch(device, command_scratch, pixels)
+
+func render_path_display_list_vulkan(device: inout []i32, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, pixels: inout []i32, command_scratch: inout []i32, resource_packet: inout []i32, width: Int, height: Int) -> Int
+uses mem, surface:
+    if width <= 0 || height <= 0 || width > 4096 || height > 4096 || height > 2147483647 / width || pixels.len < width * height:
+        return status_invalid()
+    let packet_status: Int = pack_path_resources_vulkan(list, resources, resource_packet)
+    if packet_status != status_ok():
+        return packet_status
+    let command_count: Int = scene.display_list_command_count(list)
+    if command_count <= 0 || command_count > 256:
+        return status_unsupported()
+    var resource_words: Int = 0
+    var packet_cursor: Int = 4
+    var path_count: Int = 0
+    var scope_depth: Int = 0
+    var command: Int = 0
+    while command < command_count:
+        let display_opcode: Int = scene.display_list_command_opcode(list, command)
+        if display_opcode == scene.display_op_save():
+            scope_depth = scope_depth + 1
+            if scope_depth > 8:
+                return status_budget()
+        else if display_opcode == scene.display_op_restore():
+            if scope_depth <= 0:
+                return status_invalid()
+            scope_depth = scope_depth - 1
+        else if display_opcode != scene.display_op_fill_path() && display_opcode != scene.display_op_stroke_path() && display_opcode != scene.display_op_clip_path():
+            return status_unsupported()
+        else:
+            if packet_cursor > resource_packet[3] - 2 || resource_packet[packet_cursor] != command:
+                return status_invalid()
+            let blob_words: Int = resource_packet[packet_cursor + 1]
+            if blob_words < 8 || packet_cursor > resource_packet[3] - 2 - blob_words:
+                return status_invalid()
+            let blob_base: Int = packet_cursor + 2
+            let blob_commands: Int = resource_packet[blob_base + 6]
+            if resource_packet[blob_base + 7] != blob_words || blob_commands <= 0 || blob_commands > 256:
+                return status_invalid()
+            var blob_cursor: Int = 8
+            var blob_command: Int = 0
+            while blob_command < blob_commands:
+                if blob_cursor > blob_words - 2:
+                    return status_invalid()
+                let path_opcode: Int = resource_packet[blob_base + blob_cursor]
+                let path_args: Int = resource_packet[blob_base + blob_cursor + 1]
+                if path_opcode == 1 || path_opcode == 2:
+                    if path_args != 2:
+                        return status_invalid()
+                if path_opcode == 3 && path_args != 4:
+                    return status_invalid()
+                if path_opcode == 4 && path_args != 6:
+                    return status_invalid()
+                if path_opcode == 6 && path_args != 0:
+                    return status_invalid()
+                if path_opcode != 1 && path_opcode != 2 && path_opcode != 3 && path_opcode != 4 && path_opcode != 6:
+                    return status_unsupported()
+                blob_cursor = blob_cursor + 2 + path_args
+                blob_command = blob_command + 1
+            if blob_cursor != blob_words:
+                return status_invalid()
+            let path_x: Int = scene.display_list_command_payload_at(list, command, 0)
+            let path_y: Int = scene.display_list_command_payload_at(list, command, 1)
+            let path_width: Int = scene.display_list_command_payload_at(list, command, 2)
+            let path_height: Int = scene.display_list_command_payload_at(list, command, 3)
+            let path_rgba: Int = scene.display_list_command_payload_at(list, command, 12)
+            var path_alpha: Int = path_rgba % 256
+            if path_alpha < 0:
+                path_alpha = path_alpha + 256
+            let path_mode: Int = scene.display_list_command_payload_at(list, command, 13)
+            if path_x % 64 != 0 || path_y % 64 != 0 || path_width <= 0 || path_height <= 0 || path_width % 64 != 0 || path_height % 64 != 0:
+                return status_unsupported()
+            if display_opcode != scene.display_op_clip_path() && path_alpha != 255:
+                return status_unsupported()
+            if display_opcode == scene.display_op_fill_path() || display_opcode == scene.display_op_clip_path():
+                if path_mode < 1 || path_mode > 2:
+                    return status_unsupported()
+            if display_opcode == scene.display_op_stroke_path() && (path_mode <= 0 || path_mode > 65536):
+                return status_unsupported()
+            if resource_words > 4096 - blob_words:
+                return status_budget()
+            resource_words = resource_words + blob_words
+            packet_cursor = packet_cursor + 2 + blob_words
+            path_count = path_count + 1
+        command = command + 1
+    if scope_depth != 0 || path_count != resource_packet[2] || packet_cursor != resource_packet[3]:
+        return status_invalid()
+    let command_words: Int = command_count * 11
+    if command_scratch.len < 3 + command_words + resource_words:
+        return status_invalid()
+    command_scratch[0] = width
+    command_scratch[1] = height
+    command_scratch[2] = command_count
+    command = 0
+    packet_cursor = 4
+    var resource_cursor: Int = 0
+    while command < command_count:
+        let command_base: Int = 3 + command * 11
+        let pack_display_opcode: Int = scene.display_list_command_opcode(list, command)
+        if pack_display_opcode == scene.display_op_save() || pack_display_opcode == scene.display_op_restore():
+            if pack_display_opcode == scene.display_op_save():
+                command_scratch[command_base] = 3
+            else:
+                command_scratch[command_base] = 4
+            var empty_field: Int = 1
+            while empty_field < 11:
+                command_scratch[command_base + empty_field] = 0
+                empty_field = empty_field + 1
+        else:
+            let packet_blob_words: Int = resource_packet[packet_cursor + 1]
+            let packet_blob_base: Int = packet_cursor + 2
+            let path_rgba_value: Int = scene.display_list_command_payload_at(list, command, 12)
+            var path_alpha_value: Int = path_rgba_value % 256
+            if path_alpha_value < 0:
+                path_alpha_value = path_alpha_value + 256
+            var path_remaining: Int = (path_rgba_value - path_alpha_value) / 256
+            var path_blue: Int = path_remaining % 256
+            if path_blue < 0:
+                path_blue = path_blue + 256
+            path_remaining = (path_remaining - path_blue) / 256
+            var path_green: Int = path_remaining % 256
+            if path_green < 0:
+                path_green = path_green + 256
+            path_remaining = (path_remaining - path_green) / 256
+            var path_red: Int = path_remaining % 256
+            if path_red < 0:
+                path_red = path_red + 256
+            if pack_display_opcode == scene.display_op_fill_path():
+                command_scratch[command_base] = 10
+            else if pack_display_opcode == scene.display_op_stroke_path():
+                command_scratch[command_base] = 11
+            else:
+                command_scratch[command_base] = 12
+            command_scratch[command_base + 1] = scene.display_list_command_payload_at(list, command, 0) / 64
+            command_scratch[command_base + 2] = scene.display_list_command_payload_at(list, command, 1) / 64
+            command_scratch[command_base + 3] = scene.display_list_command_payload_at(list, command, 2) / 64
+            command_scratch[command_base + 4] = scene.display_list_command_payload_at(list, command, 3) / 64
+            command_scratch[command_base + 5] = path_blue + path_green * 256 + path_red * 65536 - 16777216
+            command_scratch[command_base + 6] = scene.display_list_command_payload_at(list, command, 13)
+            command_scratch[command_base + 7] = resource_cursor
+            command_scratch[command_base + 8] = packet_blob_words
+            command_scratch[command_base + 9] = 0
+            command_scratch[command_base + 10] = 0
+            var copy_word: Int = 0
+            while copy_word < packet_blob_words:
+                command_scratch[3 + command_words + resource_cursor + copy_word] = resource_packet[packet_blob_base + copy_word]
+                copy_word = copy_word + 1
+            resource_cursor = resource_cursor + packet_blob_words
+            packet_cursor = packet_cursor + 2 + packet_blob_words
+        command = command + 1
+    return core.surface_v2_vulkan_fill_bgra_batch(device, command_scratch, pixels)
+
+func render_opaque_fill_display_list_vulkan(device: inout []i32, list: borrow scene.DisplayList, pixels: inout []i32, command_scratch: inout []i32, width: Int, height: Int) -> Int
+uses mem, surface:
+    if width <= 0 || height <= 0 || width > 4096 || height > 4096 || height > 2147483647 / width || pixels.len < width * height:
+        return status_invalid()
+    if list.generation <= 0:
+        return status_state()
+    let command_count: Int = scene.display_list_command_count(list)
+    if command_count < 0 || command_count > 256 || command_scratch.len < 3 + command_count * 11:
+        return status_invalid()
+    var command: Int = 0
+    var scope_depth: Int = 0
+    var affine_scope_depth: Int = 0
+    var affine_seen: Bool = false
+    while command < command_count:
+        let opcode: Int = scene.display_list_command_opcode(list, command)
+        if opcode != scene.display_op_fill_rect() && opcode != scene.display_op_fill_rrect() && opcode != scene.display_op_border_rrect() && opcode != scene.display_op_gradient_rrect() && opcode != scene.display_op_clip_rect() && opcode != scene.display_op_clip_rrect() && opcode != scene.display_op_save() && opcode != scene.display_op_restore() && opcode != scene.display_op_transform():
+            return status_unsupported()
+        let start: Int = scene.display_list_command_start(list, command)
+        if start < 0:
+            return status_invalid()
+        let payload_count: Int = list.words[scene.display_active_words_base(list) + start + 1] - scene.display_command_header_stride()
+        if opcode == scene.display_op_fill_rect() && payload_count != 8:
+            return status_invalid()
+        if opcode == scene.display_op_fill_rrect() && payload_count != 13:
+            return status_invalid()
+        if opcode == scene.display_op_gradient_rrect() && payload_count != 18:
+            return status_invalid()
+        if opcode == scene.display_op_border_rrect() && payload_count != 13:
+            return status_invalid()
+        if opcode == scene.display_op_clip_rect() && payload_count != 4:
+            return status_invalid()
+        if opcode == scene.display_op_clip_rrect() && payload_count != 8:
+            return status_invalid()
+        if opcode == scene.display_op_transform() && payload_count != 6:
+            return status_invalid()
+        if opcode == scene.display_op_save() || opcode == scene.display_op_restore():
+            if payload_count != 0:
+                return status_invalid()
+        if affine_scope_depth != 0 && opcode != scene.display_op_gradient_rrect() && opcode != scene.display_op_border_rrect() && opcode != scene.display_op_restore():
+            return status_unsupported()
+        if opcode == scene.display_op_save():
+            if scope_depth >= 8:
+                return status_unsupported()
+            scope_depth = scope_depth + 1
+        else if opcode == scene.display_op_restore():
+            if scope_depth <= 0:
+                return status_invalid()
+            scope_depth = scope_depth - 1
+            if affine_scope_depth > scope_depth:
+                affine_scope_depth = 0
+        else if opcode == scene.display_op_transform():
+            let matrix_a: Int = scene.display_list_command_payload_at(list, command, 0)
+            let matrix_b: Int = scene.display_list_command_payload_at(list, command, 1)
+            let matrix_c: Int = scene.display_list_command_payload_at(list, command, 2)
+            let matrix_d: Int = scene.display_list_command_payload_at(list, command, 3)
+            let translate_x: Int = scene.display_list_command_payload_at(list, command, 4)
+            let translate_y: Int = scene.display_list_command_payload_at(list, command, 5)
+            let matrix_off_axis: Bool = matrix_b != 0 || matrix_c != 0
+            let matrix_scaled_a: Int = matrix_a / 256
+            let matrix_scaled_b: Int = matrix_b / 256
+            let matrix_scaled_c: Int = matrix_c / 256
+            let matrix_scaled_d: Int = matrix_d / 256
+            let matrix_determinant: Int = matrix_scaled_a * matrix_scaled_d - matrix_scaled_b * matrix_scaled_c
+            let matrix_affine_valid: Bool = matrix_off_axis && matrix_a >= -131072 && matrix_a <= 131072 && matrix_b >= -131072 && matrix_b <= 131072 && matrix_c >= -131072 && matrix_c <= 131072 && matrix_d >= -131072 && matrix_d <= 131072 && matrix_determinant != 0
+            if translate_x % 64 != 0 || translate_y % 64 != 0 || translate_x < -67108864 || translate_x > 67108864 || translate_y < -67108864 || translate_y > 67108864:
+                return status_unsupported()
+            if matrix_off_axis:
+                if !matrix_affine_valid || affine_seen || scope_depth <= 0 || affine_scope_depth != 0:
+                    return status_unsupported()
+                affine_seen = true
+                affine_scope_depth = scope_depth
+            else if matrix_a != 65536 || matrix_d != 65536:
+                return status_unsupported()
+        else:
+            var geometry_base: Int = 0
+            if opcode == scene.display_op_gradient_rrect():
+                geometry_base = 1
+            let x: Int = scene.display_list_command_payload_at(list, command, geometry_base)
+            let y: Int = scene.display_list_command_payload_at(list, command, geometry_base + 1)
+            let rect_width: Int = scene.display_list_command_payload_at(list, command, geometry_base + 2)
+            let rect_height: Int = scene.display_list_command_payload_at(list, command, geometry_base + 3)
+            if x % 64 != 0 || y % 64 != 0 || rect_width < 0 || rect_height < 0 || rect_width % 64 != 0 || rect_height % 64 != 0:
+                return status_unsupported()
+            if opcode == scene.display_op_fill_rect() || opcode == scene.display_op_fill_rrect():
+                var color_base: Int = 4
+                if opcode == scene.display_op_fill_rrect():
+                    if scene.display_list_command_payload_at(list, command, 4) != 1:
+                        return status_unsupported()
+                    color_base = 5
+                    var radius_index: Int = 9
+                    while radius_index < 13:
+                        let radius: Int = scene.display_list_command_payload_at(list, command, radius_index)
+                        if radius < 0 || radius > 262144 || radius % 64 != 0:
+                            return status_unsupported()
+                        radius_index = radius_index + 1
+                let red: Int = scene.display_list_command_payload_at(list, command, color_base)
+                let green: Int = scene.display_list_command_payload_at(list, command, color_base + 1)
+                let blue: Int = scene.display_list_command_payload_at(list, command, color_base + 2)
+                let alpha: Int = scene.display_list_command_payload_at(list, command, color_base + 3)
+                if red < 0 || red > 255 || green < 0 || green > 255 || blue < 0 || blue > 255 || alpha != 255:
+                    return status_unsupported()
+            else if opcode == scene.display_op_clip_rrect():
+                var clip_radius_index: Int = 4
+                while clip_radius_index < 8:
+                    let clip_radius: Int = scene.display_list_command_payload_at(list, command, clip_radius_index)
+                    if clip_radius < 0 || clip_radius > 262144 || clip_radius % 64 != 0:
+                        return status_unsupported()
+                    clip_radius_index = clip_radius_index + 1
+            else if opcode == scene.display_op_gradient_rrect():
+                let gradient_x0: Int = scene.display_list_command_payload_at(list, command, 5)
+                let gradient_y0: Int = scene.display_list_command_payload_at(list, command, 6)
+                let gradient_x1: Int = scene.display_list_command_payload_at(list, command, 7)
+                let gradient_y1: Int = scene.display_list_command_payload_at(list, command, 8)
+                var start_alpha: Int = scene.display_list_command_payload_at(list, command, 9) % 256
+                var end_alpha: Int = scene.display_list_command_payload_at(list, command, 11) % 256
+                if start_alpha < 0:
+                    start_alpha = start_alpha + 256
+                if end_alpha < 0:
+                    end_alpha = end_alpha + 256
+                if scene.display_list_command_payload_at(list, command, 0) != 2 || gradient_x0 % 64 != 0 || gradient_y0 % 64 != 0 || gradient_x1 % 64 != 0 || gradient_y1 % 64 != 0 || gradient_y0 != gradient_y1 || gradient_x1 <= gradient_x0 || start_alpha != 255 || end_alpha != 255 || scene.display_list_command_payload_at(list, command, 10) != 0 || scene.display_list_command_payload_at(list, command, 12) != 65536 || scene.display_list_command_payload_at(list, command, 13) != 1:
+                    return status_unsupported()
+                var gradient_radius_index: Int = 14
+                while gradient_radius_index < 18:
+                    if scene.display_list_command_payload_at(list, command, gradient_radius_index) != 0:
+                        return status_unsupported()
+                    gradient_radius_index = gradient_radius_index + 1
+            else if opcode == scene.display_op_border_rrect():
+                let border_width: Int = scene.display_list_command_payload_at(list, command, 4)
+                let border_red: Int = scene.display_list_command_payload_at(list, command, 5)
+                let border_green: Int = scene.display_list_command_payload_at(list, command, 6)
+                let border_blue: Int = scene.display_list_command_payload_at(list, command, 7)
+                let border_alpha: Int = scene.display_list_command_payload_at(list, command, 8)
+                if border_width < 0 || border_width > 262144 || border_width % 64 != 0 || border_red < 0 || border_red > 255 || border_green < 0 || border_green > 255 || border_blue < 0 || border_blue > 255 || border_alpha != 255:
+                    return status_unsupported()
+                var border_radius_index: Int = 9
+                while border_radius_index < 13:
+                    let border_radius: Int = scene.display_list_command_payload_at(list, command, border_radius_index)
+                    if border_radius < 0 || border_radius > 262144 || border_radius % 64 != 0:
+                        return status_unsupported()
+                    border_radius_index = border_radius_index + 1
+        command = command + 1
+    if scope_depth != 0 || affine_scope_depth != 0:
+        return status_invalid()
+    if command_count == 0:
+        return status_ok()
+    command_scratch[0] = width
+    command_scratch[1] = height
+    command_scratch[2] = command_count
+    command = 0
+    while command < command_count:
+        let base: Int = 3 + command * 11
+        let pack_opcode: Int = scene.display_list_command_opcode(list, command)
+        if pack_opcode == scene.display_op_fill_rect():
+            command_scratch[base] = 1
+        else if pack_opcode == scene.display_op_fill_rrect():
+            command_scratch[base] = 6
+        else if pack_opcode == scene.display_op_clip_rect():
+            command_scratch[base] = 2
+        else if pack_opcode == scene.display_op_clip_rrect():
+            command_scratch[base] = 7
+        else if pack_opcode == scene.display_op_gradient_rrect():
+            command_scratch[base] = 8
+        else if pack_opcode == scene.display_op_border_rrect():
+            command_scratch[base] = 9
+        else if pack_opcode == scene.display_op_save():
+            command_scratch[base] = 3
+        else if pack_opcode == scene.display_op_restore():
+            command_scratch[base] = 4
+        else:
+            let pack_transform_b: Int = scene.display_list_command_payload_at(list, command, 1)
+            let pack_transform_c: Int = scene.display_list_command_payload_at(list, command, 2)
+            if pack_transform_b != 0 || pack_transform_c != 0:
+                command_scratch[base] = 18
+            else:
+                command_scratch[base] = 5
+        if pack_opcode == scene.display_op_fill_rect() || pack_opcode == scene.display_op_fill_rrect() || pack_opcode == scene.display_op_border_rrect():
+            command_scratch[base + 1] = scene.display_list_command_payload_at(list, command, 0) / 64
+            command_scratch[base + 2] = scene.display_list_command_payload_at(list, command, 1) / 64
+            command_scratch[base + 3] = scene.display_list_command_payload_at(list, command, 2) / 64
+            command_scratch[base + 4] = scene.display_list_command_payload_at(list, command, 3) / 64
+        else if pack_opcode == scene.display_op_clip_rect() || pack_opcode == scene.display_op_clip_rrect():
+            command_scratch[base + 1] = scene.display_list_command_payload_at(list, command, 0) / 64
+            command_scratch[base + 2] = scene.display_list_command_payload_at(list, command, 1) / 64
+            command_scratch[base + 3] = scene.display_list_command_payload_at(list, command, 2) / 64
+            command_scratch[base + 4] = scene.display_list_command_payload_at(list, command, 3) / 64
+        else if pack_opcode == scene.display_op_transform():
+            let pack_matrix_b: Int = scene.display_list_command_payload_at(list, command, 1)
+            let pack_matrix_c: Int = scene.display_list_command_payload_at(list, command, 2)
+            if pack_matrix_b != 0 || pack_matrix_c != 0:
+                command_scratch[base + 1] = scene.display_list_command_payload_at(list, command, 0)
+                command_scratch[base + 2] = pack_matrix_b
+                command_scratch[base + 3] = pack_matrix_c
+                command_scratch[base + 4] = scene.display_list_command_payload_at(list, command, 3)
+            else:
+                command_scratch[base + 1] = scene.display_list_command_payload_at(list, command, 4) / 64
+                command_scratch[base + 2] = scene.display_list_command_payload_at(list, command, 5) / 64
+                command_scratch[base + 3] = scene.display_list_command_payload_at(list, command, 0) / 65536
+                command_scratch[base + 4] = scene.display_list_command_payload_at(list, command, 3) / 65536
+        else if pack_opcode == scene.display_op_gradient_rrect():
+            command_scratch[base + 1] = scene.display_list_command_payload_at(list, command, 1) / 64
+            command_scratch[base + 2] = scene.display_list_command_payload_at(list, command, 2) / 64
+            command_scratch[base + 3] = scene.display_list_command_payload_at(list, command, 3) / 64
+            command_scratch[base + 4] = scene.display_list_command_payload_at(list, command, 4) / 64
+        else:
+            command_scratch[base + 1] = 0
+            command_scratch[base + 2] = 0
+            command_scratch[base + 3] = 0
+            command_scratch[base + 4] = 0
+        command_scratch[base + 6] = 0
+        command_scratch[base + 7] = 0
+        command_scratch[base + 8] = 0
+        command_scratch[base + 9] = 0
+        command_scratch[base + 10] = 0
+        if pack_opcode == scene.display_op_fill_rect():
+            command_scratch[base + 5] = scene.display_list_command_payload_at(list, command, 6) + scene.display_list_command_payload_at(list, command, 5) * 256 + scene.display_list_command_payload_at(list, command, 4) * 65536 - 16777216
+        else if pack_opcode == scene.display_op_fill_rrect():
+            command_scratch[base + 5] = scene.display_list_command_payload_at(list, command, 7) + scene.display_list_command_payload_at(list, command, 6) * 256 + scene.display_list_command_payload_at(list, command, 5) * 65536 - 16777216
+            command_scratch[base + 6] = scene.display_list_command_payload_at(list, command, 9) / 64
+            command_scratch[base + 7] = scene.display_list_command_payload_at(list, command, 10) / 64
+            command_scratch[base + 8] = scene.display_list_command_payload_at(list, command, 11) / 64
+            command_scratch[base + 9] = scene.display_list_command_payload_at(list, command, 12) / 64
+        else if pack_opcode == scene.display_op_clip_rrect():
+            command_scratch[base + 5] = 0
+            command_scratch[base + 6] = scene.display_list_command_payload_at(list, command, 4) / 64
+            command_scratch[base + 7] = scene.display_list_command_payload_at(list, command, 5) / 64
+            command_scratch[base + 8] = scene.display_list_command_payload_at(list, command, 6) / 64
+            command_scratch[base + 9] = scene.display_list_command_payload_at(list, command, 7) / 64
+        else if pack_opcode == scene.display_op_gradient_rrect():
+            command_scratch[base + 5] = scene.display_list_command_payload_at(list, command, 5) / 64
+            command_scratch[base + 6] = scene.display_list_command_payload_at(list, command, 6) / 64
+            command_scratch[base + 7] = scene.display_list_command_payload_at(list, command, 7) / 64
+            command_scratch[base + 8] = scene.display_list_command_payload_at(list, command, 8) / 64
+            command_scratch[base + 9] = scene.display_list_command_payload_at(list, command, 9)
+            command_scratch[base + 10] = scene.display_list_command_payload_at(list, command, 11)
+        else if pack_opcode == scene.display_op_transform():
+            let pack_affine_b: Int = scene.display_list_command_payload_at(list, command, 1)
+            let pack_affine_c: Int = scene.display_list_command_payload_at(list, command, 2)
+            if pack_affine_b != 0 || pack_affine_c != 0:
+                command_scratch[base + 5] = scene.display_list_command_payload_at(list, command, 4) / 64
+                command_scratch[base + 6] = scene.display_list_command_payload_at(list, command, 5) / 64
+            else:
+                command_scratch[base + 5] = 0
+        else if pack_opcode == scene.display_op_border_rrect():
+            command_scratch[base + 5] = scene.display_list_command_payload_at(list, command, 7) + scene.display_list_command_payload_at(list, command, 6) * 256 + scene.display_list_command_payload_at(list, command, 5) * 65536 - 16777216
+            command_scratch[base + 6] = scene.display_list_command_payload_at(list, command, 9) / 64
+            command_scratch[base + 7] = scene.display_list_command_payload_at(list, command, 10) / 64
+            command_scratch[base + 8] = scene.display_list_command_payload_at(list, command, 11) / 64
+            command_scratch[base + 9] = scene.display_list_command_payload_at(list, command, 12) / 64
+            command_scratch[base + 10] = scene.display_list_command_payload_at(list, command, 4) / 64
+        else:
+            command_scratch[base + 5] = 0
+        command = command + 1
+    return core.surface_v2_vulkan_fill_bgra_batch(device, command_scratch, pixels)

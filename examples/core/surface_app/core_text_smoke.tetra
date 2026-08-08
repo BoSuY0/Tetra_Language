@@ -42,6 +42,6 @@ uses alloc, mem:
     let invalid_insert: text.TextEditResult = text.insert_bytes(buf, cursor, invalid)
     if !preview.active || !committed.ok || composition.active || !cancelled.ok || cancel_composition.active || invalid_insert.ok:
         return 40
-    if text.full_rich_text_supported() || text.full_bidi_supported() || text.grapheme_cluster_caret_supported() || !text.multiline_storage_supported() || text.text_shaping_plan_v1() != 1:
+    if text.full_rich_text_supported() || text.full_bidi_supported() || text.full_line_break_supported() || !text.bidi_workspace_supported() || !text.default_line_break_supported() || !text.grapheme_cluster_caret_supported() || !text.multiline_storage_supported() || text.text_shaping_plan_v1() != 1:
         return 41
     return 42

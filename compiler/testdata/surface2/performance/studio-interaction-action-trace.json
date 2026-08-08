@@ -1,0 +1,36 @@
+{
+  "schema": "tetra.surface2.performance.action-trace.v1",
+  "workload_id": "studio-1280x800-interaction",
+  "steps": [
+    {
+      "sequence": 1,
+      "kind": "launch",
+      "target": "studio",
+      "value": ""
+    },
+    {
+      "sequence": 2,
+      "kind": "wait-ready",
+      "target": "studio",
+      "value": ""
+    },
+    {
+      "sequence": 3,
+      "kind": "key",
+      "target": "editor",
+      "value": "ctrl+p"
+    },
+    {
+      "sequence": 4,
+      "kind": "key",
+      "target": "command-palette",
+      "value": "escape"
+    },
+    {
+      "sequence": 5,
+      "kind": "close",
+      "target": "studio",
+      "value": ""
+    }
+  ]
+}

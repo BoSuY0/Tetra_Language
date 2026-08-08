@@ -8,6 +8,14 @@ import (
 
 const maxCallReturnSlots = 10
 
+func UsesCallerReturnBuffer(returnSlots int) bool {
+	return returnSlots > maxCallReturnSlots
+}
+
+func CallerReturnBufferLocalOffset(fn ir.IRFunc) int32 {
+	return -int32((fn.LocalSlots + 1) * 8)
+}
+
 const allocationLengthTrapExitCode int32 = 2
 const maxI32AllocationBytes int32 = 1<<31 - 1
 
