@@ -5937,6 +5937,40 @@ func (l *lowerer) lowerSurfaceRuntimeCallWithPointerOnlySlice(
 	return 1, nil
 }
 
+func (l *lowerer) lowerSurfaceRuntimeCallWithPointerOnlySlice(
+	e *frontend.CallExpr,
+	runtimeName string,
+	expectedArgSlots int,
+	pointerOnlyArg int,
+) (int, error) {
+	total := 0
+	for index, arg := range e.Args {
+		slots, err := l.lowerExpr(arg)
+		if err != nil {
+			return 0, err
+		}
+		if index == pointerOnlyArg {
+			if slots != 2 {
+				return 0, fmt.Errorf(
+					"%s: %s pointer-only argument lowered %d slots, want 2",
+					frontend.FormatPos(e.At), e.Name, slots,
+				)
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: arg.Pos()})
+			slots--
+		}
+		total += slots
+	}
+	if total != expectedArgSlots {
+		return 0, fmt.Errorf(
+			"%s: %s lowered %d argument slots, want %d",
+			frontend.FormatPos(e.At), e.Name, total, expectedArgSlots,
+		)
+	}
+	l.emit(ir.IRInstr{Kind: ir.IRCall, Name: runtimeName, ArgSlots: total, RetSlots: 1, Pos: e.At})
+	return 1, nil
+}
+
 func (l *lowerer) lowerRawOffsetCall(e *frontend.CallExpr) (int, bool, error) {
 	switch e.Name {
 	case "core.load_i32", "core.load_u8", "core.load_ptr":

@@ -933,6 +933,39 @@ func (b *builder) recordFieldAssignment(
 	})
 }
 
+func (b *builder) recordFieldAssignment(
+	target *frontend.FieldAccessExpr,
+	expr frontend.Expr,
+	pos frontend.Position,
+) {
+	targetPath := exprPath(target)
+	if targetPath == "" {
+		return
+	}
+	input := exprPath(expr)
+	inputs := []string{targetPath}
+	if input != "" && input != targetPath {
+		inputs = append([]string{input}, inputs...)
+	}
+	kind := OpAggregate
+	note := "aggregate field assignment"
+	root := targetPath
+	if dot := strings.IndexByte(root, '.'); dot >= 0 {
+		root = root[:dot]
+	}
+	if b.isGlobalName(root) {
+		kind = OpGlobalStore
+		note = "global field store"
+	}
+	b.addOperation(Operation{
+		Kind:    kind,
+		Source:  sourceString(pos),
+		Inputs:  inputs,
+		Outputs: []string{targetPath},
+		Note:    note,
+	})
+}
+
 func (b *builder) isGlobalName(name string) bool {
 	if name == "" || b.globals == nil {
 		return false

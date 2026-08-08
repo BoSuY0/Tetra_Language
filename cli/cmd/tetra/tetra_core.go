@@ -1904,6 +1904,15 @@ func resolveCLIInput(input string) (string, compiler.WorldOptions, *cliProjectCo
 		if err != nil {
 			return "", compiler.WorldOptions{}, nil, fmt.Errorf("resolve input path: %w", err)
 		}
+		relative, relErr := filepath.Rel(ctx.Root, entry)
+		if relErr == nil && relative != ".." && !filepath.IsAbs(relative) &&
+			!strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return entry, compiler.WorldOptions{
+				Root:            ctx.Root,
+				SourceRoots:     append([]string(nil), ctx.SourceRoots...),
+				DependencyRoots: append([]compiler.ModuleRoot(nil), ctx.DependencyRoots...),
+			}, ctx, nil
+		}
 		return entry, compiler.WorldOptions{}, nil, nil
 	}
 
