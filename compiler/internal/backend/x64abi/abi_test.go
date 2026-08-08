@@ -10,6 +10,7 @@ import (
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64obj"
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 func TestSysVSpillParamsZeroThroughTenArgs(t *testing.T) {
@@ -255,7 +256,7 @@ func TestEmitIslandNewDebugInitializesDebugHeader(t *testing.T) {
 				t.Fatalf("debug island header size not emitted\n got=% x\nwant contains=% x", e.Buf, header.Buf)
 			}
 			freedMarkerClear := &x64.Emitter{}
-			freedMarkerClear.MovMem32RaxPtrImm32(12, 0)
+			freedMarkerClear.MovMem32RaxPtrImm32(runtimeabi.IslandDebugHeaderLiveStateOffset, 0)
 			if !bytes.Contains(e.Buf, freedMarkerClear.Buf) {
 				t.Fatalf("debug island freed marker clear not emitted\n got=% x\nwant contains=% x", e.Buf, freedMarkerClear.Buf)
 			}
@@ -307,7 +308,7 @@ func TestEmitIslandFreeDebugEmitsDoubleFreeGuard(t *testing.T) {
 			}
 
 			freedCheck := &x64.Emitter{}
-			freedCheck.MovEaxFromRdiDisp(12)
+			freedCheck.MovEaxFromRdiDisp(runtimeabi.IslandDebugHeaderLiveStateOffset)
 			freedCheck.TestEaxEax()
 			if !bytes.Contains(e.Buf, freedCheck.Buf) {
 				t.Fatalf("debug island freed check not emitted\n got=% x\nwant contains=% x", e.Buf, freedCheck.Buf)
@@ -317,7 +318,7 @@ func TestEmitIslandFreeDebugEmitsDoubleFreeGuard(t *testing.T) {
 			}
 			freedMarkerSet := &x64.Emitter{}
 			freedMarkerSet.MovRaxRdi()
-			freedMarkerSet.MovMem32RaxPtrImm32(12, 1)
+			freedMarkerSet.MovMem32RaxPtrImm32(runtimeabi.IslandDebugHeaderLiveStateOffset, 1)
 			if !bytes.Contains(e.Buf, freedMarkerSet.Buf) {
 				t.Fatalf("debug island freed marker set not emitted\n got=% x\nwant contains=% x", e.Buf, freedMarkerSet.Buf)
 			}
@@ -372,7 +373,7 @@ func TestEmitIslandResetDebugChecksFreedMarkerAndReturnsHandle(t *testing.T) {
 			}
 
 			freedCheck := &x64.Emitter{}
-			freedCheck.MovEaxFromRdiDisp(12)
+			freedCheck.MovEaxFromRdiDisp(runtimeabi.IslandDebugHeaderLiveStateOffset)
 			freedCheck.TestEaxEax()
 			if !bytes.Contains(e.Buf, freedCheck.Buf) {
 				t.Fatalf("debug island reset freed check not emitted\n got=% x\nwant contains=% x", e.Buf, freedCheck.Buf)

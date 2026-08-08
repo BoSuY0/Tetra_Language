@@ -6,6 +6,7 @@ import (
 
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/memoryvocab"
 )
 
 func FromPLIRAndAllocPlan(programID string, prog *plir.Program, plan *allocplan.Plan) (*Graph, error) {
@@ -462,7 +463,7 @@ func addFFIExternalPointerUnknownFact(graph *Graph, parentID FactID, functionID 
 		TypeName:        value.Type,
 		SourceStage:     StagePLIR,
 		ProvenanceClass: ProvenanceUnsafeUnknown,
-		UnsafeClass:     UnsafeUnknown,
+		UnsafeClass:     unsafeUnknownClassForPLIRValue(value),
 		RegionID:        value.Region,
 		OwnerID:         ownerForPLIRValue(value),
 		BorrowState:     borrowStateForPLIRValue(value),
@@ -485,7 +486,7 @@ func addExternalPointerProvenanceRejectedFact(graph *Graph, parentID FactID, fun
 		TypeName:        value.Type,
 		SourceStage:     StagePLIR,
 		ProvenanceClass: ProvenanceUnsafeUnknown,
-		UnsafeClass:     UnsafeUnknown,
+		UnsafeClass:     unsafeUnknownClassForPLIRValue(value),
 		RegionID:        value.Region,
 		OwnerID:         ownerForPLIRValue(value),
 		EscapeState:     EscapeConservative,
@@ -592,7 +593,7 @@ func addSafeWrapperPromotionRejectionFact(graph *Graph, functionID string, op pl
 			TypeName:        value.Type,
 			SourceStage:     StagePLIR,
 			ProvenanceClass: ProvenanceUnsafeUnknown,
-			UnsafeClass:     UnsafeUnknown,
+			UnsafeClass:     unsafeUnknownClassForPLIRValue(value),
 			RegionID:        value.Region,
 			OwnerID:         ownerForPLIRValue(value),
 			EscapeState:     EscapeConservative,
@@ -645,7 +646,7 @@ func addFactKindSummaryFacts(graph *Graph, fn plir.Function, values map[string]p
 			if value.Kind == plir.ValueParam || value.Borrow == plir.BorrowMut {
 				provenance, unsafeClass := summaryClassesForPLIRValue(value, factIDs, ProvenanceSafeKnown)
 				alias := AliasMutableExclusive
-				if unsafeClass == UnsafeUnknown {
+				if hasUnsafeUnknownClass(provenance, unsafeClass) {
 					alias = AliasUnknownConservative
 				}
 				if _, err := graph.AddFact(functionSummaryFact(fn.Name, pf.ID, "may_mutate_inout", pf.Source, value, provenance, unsafeClass, escapeStateForPLIRValue(value), alias, ownerForPLIRValue(value), "inout parameter may be mutated under exclusive-borrow evidence")); err != nil {
@@ -888,9 +889,16 @@ func paramIndexPtr(index int) *int {
 
 func summaryClassesForPLIRValue(value plir.Value, factIDs map[plirFactKey]FactID, safe ProvenanceClass) (ProvenanceClass, UnsafeClass) {
 	if plirValueIsUnsafeUnknown(value, factIDs) {
-		return ProvenanceUnsafeUnknown, UnsafeUnknown
+		return ProvenanceUnsafeUnknown, unsafeUnknownClassForPLIRValue(value)
 	}
 	return safe, UnsafeSafe
+}
+
+func unsafeUnknownClassForPLIRValue(value plir.Value) UnsafeClass {
+	if value.Provenance.Kind == plir.ProvenanceExternal {
+		return UnsafeExternalUnsafeIsland
+	}
+	return UnsafeUnknown
 }
 
 func valueHasAnyFact(valueID string, factIDs map[plirFactKey]FactID, kinds ...plir.FactKind) bool {
@@ -1105,28 +1113,35 @@ func addAllocPlanFacts(graph *Graph, plan *allocplan.Plan, refs map[string]alloc
 				validationState = ValidationPass
 				validatorName = "allocation_lowering_validator"
 			}
+			storageProof := storageProofMetadata(graph.ProgramID(), fn.Name, alloc, ref, claim, loweredArtifactID, validated)
 			id, err := graph.AddFact(Fact{
-				ID:                    FactID(fmt.Sprintf("allocplan:%s:%s", fn.Name, alloc.ID)),
-				FunctionID:            fn.Name,
-				ValueID:               alloc.ValueID,
-				IslandID:              ref.IslandID,
-				Epoch:                 ref.Epoch,
-				BaseID:                ref.BaseID,
-				SiteID:                nonEmpty(alloc.SiteID, fmt.Sprintf("%s:%s", fn.Name, alloc.ID)),
-				SourceSpan:            alloc.Source,
-				SourceStage:           StageAllocPlan,
-				TypeName:              alloc.ElementType,
-				ProvenanceClass:       provenance,
-				UnsafeClass:           unsafeClass,
-				AllocationSiteID:      alloc.ID,
-				StoragePlan:           StorageClass(alloc.PlannedStorage),
-				ActualLoweringStorage: StorageClass(alloc.ActualLoweringStorage),
-				ValidationState:       validationState,
-				Claim:                 claim,
-				LoweredArtifactID:     loweredArtifactID,
-				ValidatorName:         validatorName,
-				CostClass:             costClassForAllocFact(claim, alloc),
-				Reason:                alloc.Reason,
+				ID:                     FactID(fmt.Sprintf("allocplan:%s:%s", fn.Name, alloc.ID)),
+				FunctionID:             fn.Name,
+				ValueID:                alloc.ValueID,
+				IslandID:               ref.IslandID,
+				Epoch:                  ref.Epoch,
+				BaseID:                 ref.BaseID,
+				SiteID:                 nonEmpty(alloc.SiteID, fmt.Sprintf("%s:%s", fn.Name, alloc.ID)),
+				SourceSpan:             alloc.Source,
+				SourceStage:            StageAllocPlan,
+				TypeName:               alloc.ElementType,
+				ProvenanceClass:        provenance,
+				UnsafeClass:            unsafeClass,
+				AllocationSiteID:       alloc.ID,
+				StoragePlan:            StorageClass(alloc.PlannedStorage),
+				ActualLoweringStorage:  StorageClass(alloc.ActualLoweringStorage),
+				ProofID:                storageProof.ID,
+				ProofKind:              storageProof.Kind,
+				ProofSubjectBaseID:     storageProof.SubjectBaseID,
+				ProofOperation:         storageProof.Operation,
+				ProofLoweredArtifactID: storageProof.LoweredArtifactID,
+				ProofTarget:            storageProof.Target,
+				ValidationState:        validationState,
+				Claim:                  claim,
+				LoweredArtifactID:      loweredArtifactID,
+				ValidatorName:          validatorName,
+				CostClass:              costClassForAllocFact(claim, alloc),
+				Reason:                 alloc.Reason,
 			})
 			if err != nil {
 				return err
@@ -1139,6 +1154,33 @@ func addAllocPlanFacts(graph *Graph, plan *allocplan.Plan, refs map[string]alloc
 		}
 	}
 	return nil
+}
+
+type storageProof struct {
+	ID                string
+	Kind              string
+	SubjectBaseID     string
+	Operation         string
+	LoweredArtifactID string
+	Target            string
+}
+
+func storageProofMetadata(target string, functionName string, alloc allocplan.Allocation, ref allocMemoryRef, claim string, loweredArtifactID string, validated bool) storageProof {
+	if !validated {
+		return storageProof{}
+	}
+	if !memoryvocab.TrustedStorageProofRequired(claim, string(ClaimValidated), string(alloc.PlannedStorage), string(alloc.ActualLoweringStorage)) {
+		return storageProof{}
+	}
+	subject := nonEmpty(alloc.ID, ref.BaseID, alloc.ValueID)
+	return storageProof{
+		ID:                fmt.Sprintf("proof:storage:%s:%s:%s", functionName, alloc.ID, alloc.ActualLoweringStorage),
+		Kind:              memoryvocab.ProofKindStorage,
+		SubjectBaseID:     subject,
+		Operation:         claim,
+		LoweredArtifactID: loweredArtifactID,
+		Target:            nonEmpty(target, "compiler-owned-target"),
+	}
 }
 
 func allocMemoryRefKey(functionName string, valueID string) string {
@@ -2171,9 +2213,12 @@ func unsafeClassForPLIRFact(fact plir.Fact, value plir.Value) UnsafeClass {
 	}
 	switch fact.Kind {
 	case plir.FactProvenanceUnknown:
-		return UnsafeUnknown
+		return unsafeUnknownClassForPLIRValue(value)
 	default:
-		if value.Provenance.Kind == plir.ProvenanceExternal || value.Provenance.Kind == plir.ProvenanceUnknown {
+		if value.Provenance.Kind == plir.ProvenanceExternal {
+			return UnsafeExternalUnsafeIsland
+		}
+		if value.Provenance.Kind == plir.ProvenanceUnknown {
 			return UnsafeUnknown
 		}
 		return UnsafeSafe
@@ -2411,9 +2456,9 @@ func unsafeOperationClaim(op plir.Operation) (string, ProvenanceClass, UnsafeCla
 	case strings.Contains(note, "derived_allocation_offset"):
 		return "derived_allocation_offset", ProvenanceUnsafeChecked, UnsafeChecked, true
 	case strings.Contains(note, "checked_external_unknown"):
-		return "checked_external_unknown", ProvenanceUnsafeUnknown, UnsafeUnknown, true
+		return "checked_external_unknown", ProvenanceUnsafeUnknown, UnsafeExternalUnsafeIsland, true
 	case strings.Contains(note, "external-provenance view"):
-		return "external_unknown", ProvenanceUnsafeUnknown, UnsafeUnknown, true
+		return "external_unknown", ProvenanceUnsafeUnknown, UnsafeExternalUnsafeIsland, true
 	default:
 		return "", "", "", false
 	}
@@ -2456,7 +2501,7 @@ func finalizeUnsafeOperationFact(graph *Graph, id FactID, claim string, provenan
 			return err
 		}
 	}
-	if provenance == ProvenanceUnsafeUnknown || unsafeClass == UnsafeUnknown {
+	if hasUnsafeUnknownClass(provenance, unsafeClass) {
 		parent, ok := graph.Fact(id)
 		if !ok {
 			return fmt.Errorf("memoryfacts: unsafe operation fact %q was not recorded", id)
@@ -2510,7 +2555,7 @@ func addUnsafeUnknownRejectedSafeFacts(graph *Graph, parent Fact) error {
 		TypeName:        parent.TypeName,
 		SourceStage:     parent.SourceStage,
 		ProvenanceClass: ProvenanceUnsafeUnknown,
-		UnsafeClass:     UnsafeUnknown,
+		UnsafeClass:     parent.UnsafeClass,
 		EscapeState:     EscapeConservative,
 		Claim:           "unsafe_unknown_rejected_safe_facts",
 		ValidationState: ValidationFail,
@@ -2522,7 +2567,7 @@ func addUnsafeUnknownRejectedSafeFacts(graph *Graph, parent Fact) error {
 }
 
 func costClassForUnsafeOperationClaim(claim string, provenance ProvenanceClass, unsafeClass UnsafeClass) CostClass {
-	if provenance == ProvenanceUnsafeUnknown || unsafeClass == UnsafeUnknown {
+	if hasUnsafeUnknownClass(provenance, unsafeClass) {
 		return CostConservativeFallback
 	}
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(claim)), "rejected_") {

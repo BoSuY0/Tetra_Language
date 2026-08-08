@@ -61,9 +61,34 @@ func TestRequiredPassingCasesIncludeMemoryProductionEdgeCases(t *testing.T) {
 		"allocation island negative length",
 		"allocation island byte-size overflow",
 		"allocation length contract report",
+		"island_sanitize_wrong_id",
+		"island_sanitize_stale_epoch",
+		"island_sanitize_use_after_reset",
+		"island_sanitize_cross_island_pointer",
+		"island_sanitize_proof_erasure_requires_proof",
+		"island_sanitize_storage_mismatch",
 	} {
 		if !hasCase(cases, want) {
 			t.Fatalf("requiredPassingCases missing %q", want)
+		}
+	}
+}
+
+func TestIslandSanitizerMetadataCasesCoverP10Traps(t *testing.T) {
+	cases, err := islandSanitizerMetadataCases()
+	if err != nil {
+		t.Fatalf("islandSanitizerMetadataCases: %v", err)
+	}
+	for _, want := range []string{
+		"island_sanitize_wrong_id",
+		"island_sanitize_stale_epoch",
+		"island_sanitize_use_after_reset",
+		"island_sanitize_cross_island_pointer",
+		"island_sanitize_proof_erasure_requires_proof",
+		"island_sanitize_storage_mismatch",
+	} {
+		if !hasCase(cases, want) {
+			t.Fatalf("island sanitizer cases missing %q: %#v", want, cases)
 		}
 	}
 }
@@ -350,8 +375,8 @@ func correlatedRawBoundsMemoryReport(includeChecks bool) string {
 		rawMemoryReportRow("fact:width-store-ptr", "", "rejected_access_width_overflow", "evidence_only", "unsafe_checked", "unsafe_checked", "unsupported_rejected", false, "raw_bounds_validator"),
 		rawMemoryReportRow("fact:width-store-i32", "", "rejected_access_width_overflow", "evidence_only", "unsafe_checked", "unsafe_checked", "unsupported_rejected", false, "raw_bounds_validator"),
 		rawMemoryReportRow("fact:width-load-ptr", "", "rejected_access_width_overflow", "evidence_only", "unsafe_checked", "unsafe_checked", "unsupported_rejected", false, "raw_bounds_validator"),
-		rawMemoryReportRow("fact:unknown", "", "checked_external_unknown", "conservative", "unsafe_unknown", "unsafe_unknown", "conservative_fallback", false, "raw_bounds_validator"),
-		rawMemoryReportRow("fact:external-slice", "", "external_unknown", "conservative", "unsafe_unknown", "unsafe_unknown", "conservative_fallback", false, "raw_bounds_validator"),
+		rawMemoryReportRow("fact:unknown", "", "checked_external_unknown", "conservative", "unsafe_unknown", "external_unsafe_island", "conservative_fallback", false, "raw_bounds_validator"),
+		rawMemoryReportRow("fact:external-slice", "", "external_unknown", "conservative", "unsafe_unknown", "external_unsafe_island", "conservative_fallback", false, "raw_bounds_validator"),
 		rawMemoryReportRow("fact:raw-slice-root", "", "raw_slice_verified_allocation_root", "evidence_only", "unsafe_checked", "unsafe_checked", "dynamic_check_required", true, "raw_bounds_validator"),
 		rawMemoryReportRow("fact:raw-slice-negative", "", "rejected_negative_length", "evidence_only", "unsafe_checked", "unsafe_checked", "unsupported_rejected", false, "raw_bounds_validator"),
 		rawMemoryReportRow("fact:raw-slice-overflow", "", "rejected_length_overflow", "evidence_only", "unsafe_checked", "unsafe_checked", "unsupported_rejected", false, "raw_bounds_validator"),

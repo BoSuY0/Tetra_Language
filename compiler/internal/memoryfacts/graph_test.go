@@ -127,6 +127,47 @@ func TestMemoryFactsRejectsUnsafeUnknownNoAliasAndBoundsProofClaims(t *testing.T
 	}
 }
 
+func TestMemoryFactsAcceptsExternalUnsafeIslandConservativeRoot(t *testing.T) {
+	graph := NewGraph("program")
+	_, err := graph.AddFact(Fact{
+		ID:              "fact:external-unsafe-island",
+		FunctionID:      "ffi",
+		ValueID:         "param:external",
+		SiteID:          "ffi:external:1",
+		SourceStage:     StagePLIR,
+		ProvenanceClass: ProvenanceUnsafeUnknown,
+		UnsafeClass:     UnsafeClass("external_unsafe_island"),
+		EscapeState:     EscapeConservative,
+		AliasState:      AliasUnknownConservative,
+		Claim:           "external_unknown",
+		ValidatorName:   "external_pointer_provenance_validator",
+		CostClass:       CostConservativeFallback,
+		Reason:          "external pointer remains quarantined as ExternalUnsafeIsland",
+	})
+	if err != nil {
+		t.Fatalf("AddFact external unsafe island root: %v", err)
+	}
+}
+
+func TestMemoryFactsRejectsExternalUnsafeIslandSafePromotion(t *testing.T) {
+	graph := NewGraph("program")
+	_, err := graph.AddFact(Fact{
+		ID:              "fact:external-unsafe-safe-known",
+		FunctionID:      "ffi",
+		ValueID:         "param:external",
+		SiteID:          "ffi:external:2",
+		SourceStage:     StagePLIR,
+		ProvenanceClass: ProvenanceSafeKnown,
+		UnsafeClass:     UnsafeClass("external_unsafe_island"),
+		Claim:           "safe_known",
+		CostClass:       CostInstrumentationOnly,
+		Reason:          "forged safe promotion from ExternalUnsafeIsland",
+	})
+	if err == nil || !strings.Contains(err.Error(), "unsafe_unknown") {
+		t.Fatalf("AddFact error = %v, want external unsafe island unsafe_unknown rejection", err)
+	}
+}
+
 func TestMemoryFactsRejectsValidatedBoundsProofWithoutTypedProofFields(t *testing.T) {
 	graph := NewGraph("program")
 	_, err := graph.AddFact(Fact{
@@ -366,6 +407,66 @@ func TestMemoryFactsRejectsValidatedTaskActorRegionStorageWithoutRuntimeProof(t 
 				t.Fatalf("AddFact error = %v, want runtime proof rejection", err)
 			}
 		})
+	}
+}
+
+func TestMemoryFactsRejectsValidatedStorageLoweringWithoutTypedStorageProof(t *testing.T) {
+	graph := NewGraph("program")
+	_, err := graph.AddFact(Fact{
+		ID:                    "island-storage-without-proof",
+		FunctionID:            "main",
+		ValueID:               "island:alloc",
+		IslandID:              "island:main:0",
+		Epoch:                 1,
+		BaseID:                "alloc:main:0",
+		SiteID:                "alloc:main:island",
+		SourceStage:           StageAllocPlan,
+		ProvenanceClass:       ProvenanceSafeOwned,
+		UnsafeClass:           UnsafeSafe,
+		AllocationSiteID:      "island_alloc:0",
+		StoragePlan:           StorageExplicitIsland,
+		ActualLoweringStorage: StorageExplicitIsland,
+		ValidationState:       ValidationPass,
+		ValidatorName:         "allocation_lowering_validator",
+		LoweredArtifactID:     "ir:main:island_alloc:0:ExplicitIsland",
+		Claim:                 "storage_lowering",
+		CostClass:             CostZeroCostProven,
+	})
+	if err == nil || !strings.Contains(err.Error(), "typed storage proof fields") || !strings.Contains(err.Error(), "proof_target") {
+		t.Fatalf("AddFact error = %v, want typed storage proof rejection", err)
+	}
+}
+
+func TestMemoryFactsAcceptsValidatedStorageLoweringWithTypedStorageProof(t *testing.T) {
+	graph := NewGraph("program")
+	_, err := graph.AddFact(Fact{
+		ID:                     "island-storage-with-proof",
+		FunctionID:             "main",
+		ValueID:                "island:alloc",
+		IslandID:               "island:main:0",
+		Epoch:                  1,
+		BaseID:                 "alloc:main:0",
+		SiteID:                 "alloc:main:island",
+		SourceStage:            StageAllocPlan,
+		ProvenanceClass:        ProvenanceSafeOwned,
+		UnsafeClass:            UnsafeSafe,
+		AllocationSiteID:       "island_alloc:0",
+		StoragePlan:            StorageExplicitIsland,
+		ActualLoweringStorage:  StorageExplicitIsland,
+		ValidationState:        ValidationPass,
+		ValidatorName:          "allocation_lowering_validator",
+		LoweredArtifactID:      "ir:main:island_alloc:0:ExplicitIsland",
+		ProofID:                "proof:storage:main:island_alloc:0",
+		ProofKind:              "storage",
+		ProofSubjectBaseID:     "island_alloc:0",
+		ProofOperation:         "storage_lowering",
+		ProofLoweredArtifactID: "ir:main:island_alloc:0:ExplicitIsland",
+		ProofTarget:            "linux-x64",
+		Claim:                  "storage_lowering",
+		CostClass:              CostZeroCostProven,
+	})
+	if err != nil {
+		t.Fatalf("AddFact validated storage proof: %v", err)
 	}
 }
 

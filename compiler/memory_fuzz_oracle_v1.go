@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	MemoryFuzzOracleSchemaV1   = "tetra.memory-fuzz.oracle.v1"
-	MemoryFuzzOracleScopeMPC15 = "memory_production_core_v1_mpc15"
+	MemoryFuzzOracleSchemaV1            = "tetra.memory-fuzz.oracle.v1"
+	MemoryFuzzOracleScopeMPC15          = "memory_production_core_v1_mpc15"
+	MemoryFuzzSliceIslandProofMutations = "island_proof_mutations"
 )
 
 type MemoryFuzzOracleCategory string
@@ -52,6 +53,7 @@ const (
 	MemoryFuzzInvariantNoStackRegionStorageWhenEscaped MemoryFuzzInvariantID = "no_stack_region_storage_if_escape_exists"
 	MemoryFuzzInvariantReportsValidateAgainstFactGraph MemoryFuzzInvariantID = "reports_validate_against_memory_fact_graph"
 	MemoryFuzzInvariantReportsPreserveMemoryCostModel  MemoryFuzzInvariantID = "reports_preserve_memory_cost_model"
+	MemoryFuzzInvariantNoIslandProofReuse              MemoryFuzzInvariantID = "no_island_proof_reuse_across_identity_or_epoch"
 )
 
 type MemoryFuzzGeneratorSurfaceTier string
@@ -80,6 +82,11 @@ const (
 	MemoryFuzzBlockingBoundsCheckWithoutProofID    MemoryFuzzBlockingCaseID = "bounds_check_eliminated_without_proof_id"
 	MemoryFuzzBlockingTrustedStorageUnderEscape    MemoryFuzzBlockingCaseID = "trusted_storage_under_escape"
 	MemoryFuzzBlockingReportValidationFailure      MemoryFuzzBlockingCaseID = "report_validation_failure"
+	MemoryFuzzBlockingIslandProofBaseReuse         MemoryFuzzBlockingCaseID = "island_proof_base_reuse"
+	MemoryFuzzBlockingIslandProofEpochReuse        MemoryFuzzBlockingCaseID = "island_proof_epoch_reuse"
+	MemoryFuzzBlockingNoAliasAfterCallback         MemoryFuzzBlockingCaseID = "noalias_proof_after_callback"
+	MemoryFuzzBlockingStorageProofHeapFallback     MemoryFuzzBlockingCaseID = "storage_proof_heap_fallback"
+	MemoryFuzzBlockingActorBoundaryBorrowedView    MemoryFuzzBlockingCaseID = "actor_boundary_borrowed_view_mutation"
 )
 
 type MemoryFuzzObservation struct {
@@ -246,7 +253,7 @@ func BuildMemoryFuzzOracleReport() (MemoryFuzzOracleReport, error) {
 	return MemoryFuzzOracleReport{
 		SchemaVersion:                        MemoryFuzzOracleSchemaV1,
 		Scope:                                MemoryFuzzOracleScopeMPC15,
-		Tier1ShortCISmokeCases:               12,
+		Tier1ShortCISmokeCases:               17,
 		Tier2NightlyBoundaryRecorded:         true,
 		Tier3ReleaseBlockingBoundaryRecorded: true,
 		Requirements: []MemoryFuzzRequirementRow{
@@ -259,9 +266,9 @@ func BuildMemoryFuzzOracleReport() (MemoryFuzzOracleReport, error) {
 				"go test ./compiler -run 'MemoryFuzzOracle.*V12|ValidateMemoryFuzzOracleReportRejectsV12' -count=1",
 				"artifact discipline is release evidence only and does not claim full program correctness"),
 			memoryFuzzRequirementRow(MemoryFuzzRequirementBlockingMemoryFailures, memoryvocab.FuzzStatusReleaseBlocking,
-				"unsafe_unknown optimized as safe, missing bounds proof id, trusted storage under escape, and report validation failure block release promotion",
-				"go test ./compiler/internal/memoryfacts ./tools/cmd/validate-memory-report -run 'Unsafe|Bounds|Storage|Validate' -count=1",
-				"blocking cases preserve MemoryFactGraph truth and do not replace validators"),
+				"unsafe_unknown optimized as safe, missing bounds proof id, trusted storage under escape, report validation failure, and forged island proof mutations block release promotion",
+				"go test ./compiler/internal/memoryfacts ./tools/cmd/validate-memory-report ./tools/cmd/validate-island-proof ./tools/validators/islandproof -run 'Unsafe|Bounds|Storage|Validate|IslandProof' -count=1",
+				"blocking cases preserve MemoryFactGraph and island proof verifier truth and do not replace validators"),
 			memoryFuzzRequirementRow(MemoryFuzzRequirementTier2NightlySeedTriage, memoryvocab.FuzzStatusBoundaryRecorded,
 				"Tier 2 nightly fuzz preserves seeds, unstable triage, and minimized repro expectations",
 				"bash scripts/dev/fuzz-nightly.sh --short --out-dir reports/fuzz-nightly-smoke",
@@ -310,9 +317,10 @@ func BuildMemoryFuzzOracleReport() (MemoryFuzzOracleReport, error) {
 			memoryFuzzInvariantRow(MemoryFuzzInvariantNoStackRegionStorageWhenEscaped, "stack/region storage claims are rejected when escape evidence forces heap or conservative fallback", "go test ./compiler/internal/memoryfacts ./compiler/internal/validation -run 'Storage|Escape|Region|HeapFallback' -count=1"),
 			memoryFuzzInvariantRow(MemoryFuzzInvariantReportsValidateAgainstFactGraph, "memory reports validate against MemoryFactGraph during compiler report emission and CLI validation", "go test ./compiler/internal/memoryfacts ./tools/cmd/validate-memory-report -count=1"),
 			memoryFuzzInvariantRow(MemoryFuzzInvariantReportsPreserveMemoryCostModel, "memory report rows preserve cost_class and normal_build_check rules from the MPC-14 cost model", "go test ./compiler/internal/memoryfacts ./tools/cmd/validate-memory-report -run 'Cost|Dynamic|Unsafe' -count=1"),
+			memoryFuzzInvariantRow(MemoryFuzzInvariantNoIslandProofReuse, "island proof artifacts cannot be reused across base id, epoch, callback/noalias, storage lowering, or actor boundary mutations", "go test ./tools/cmd/validate-island-proof ./tools/validators/islandproof ./tools/cmd/validate-memory-fuzz-oracle -run 'IslandProof|MemoryFuzz|Oracle' -count=1"),
 		},
 		GeneratorSurfaces: []MemoryFuzzGeneratorSurfaceRow{
-			{Tier: MemoryFuzzGeneratorTier1SupportedNow, Status: memoryvocab.FuzzStatusCovered, Surface: []string{"slices", "Strings", "borrow/copy", "simple structs/enums/optionals", "safe views", "make_*", "explicit islands"}, Boundaries: []string{"Tier 1 short CI smoke uses deterministic generated samples only"}},
+			{Tier: MemoryFuzzGeneratorTier1SupportedNow, Status: memoryvocab.FuzzStatusCovered, Surface: []string{"slices", "Strings", "borrow/copy", "simple structs/enums/optionals", "safe views", "make_*", "explicit islands", "island proof mutation corpus"}, Boundaries: []string{"Tier 1 short CI smoke uses deterministic generated samples only"}},
 			{Tier: MemoryFuzzGeneratorTier2SupportedNarrow, Status: memoryvocab.FuzzStatusBoundaryRecorded, Surface: []string{"generics", "function-typed borrowed returns", "async/task boundary smoke", "raw verified roots"}, Boundaries: []string{"Tier 2 nightly fuzz may expand these narrow supported surfaces with bounded seeds"}},
 			{Tier: MemoryFuzzGeneratorTier3ConservativeRejected, Status: memoryvocab.FuzzStatusBoundaryRecorded, Surface: []string{"arbitrary unsafe pointers", "unknown external calls", "unsupported target behavior"}, Boundaries: []string{"Tier 3 records conservative/rejected outcomes instead of upgrading safety claims"}},
 			{Tier: MemoryFuzzGeneratorTier4Future, Status: memoryvocab.FuzzStatusFuture, Surface: []string{"full FFI lifetime", "full actor zero-copy runtime", "generic lifetimes"}, Boundaries: []string{"future-only scope is not a current production claim"}},
@@ -334,6 +342,26 @@ func BuildMemoryFuzzOracleReport() (MemoryFuzzOracleReport, error) {
 				"memory report validation failure remains release-blocking before artifact promotion",
 				"go test ./compiler/internal/memoryfacts ./tools/cmd/validate-memory-report -run 'ValidateMemoryReport|Cost|Unsafe' -count=1",
 				"report rows are projections and cannot reconstruct MemoryFactGraph truth"),
+			memoryFuzzBlockingCaseRow(MemoryFuzzBlockingIslandProofBaseReuse,
+				"proof for base A reused for base B remains release-blocking and must be rejected by validate-island-proof",
+				"go test ./tools/cmd/validate-island-proof ./tools/validators/islandproof -run 'IslandProof|ProofID|IslandID' -count=1",
+				"island proof artifacts are bound to base_id and cannot be reused across memory identities"),
+			memoryFuzzBlockingCaseRow(MemoryFuzzBlockingIslandProofEpochReuse,
+				"proof for epoch N reused for epoch N+1 remains release-blocking and must be rejected by validate-island-proof",
+				"go test ./tools/cmd/validate-island-proof ./tools/validators/islandproof -run 'IslandProof|Epoch' -count=1",
+				"free/reset epoch changes invalidate old proof artifacts"),
+			memoryFuzzBlockingCaseRow(MemoryFuzzBlockingNoAliasAfterCallback,
+				"noalias proof after callback mutation remains release-blocking and must stay conservative or rejected",
+				"go test ./compiler/internal/memoryfacts ./tools/cmd/validate-memory-fuzz-oracle -run 'NoAlias|MemoryFuzz|Oracle' -count=1",
+				"callback boundaries invalidate broad noalias proof reuse"),
+			memoryFuzzBlockingCaseRow(MemoryFuzzBlockingStorageProofHeapFallback,
+				"storage proof for heap fallback mutation remains release-blocking and must not validate trusted storage",
+				"go test ./compiler/internal/memoryfacts ./tools/cmd/validate-memory-report ./tools/cmd/validate-memory-fuzz-oracle -run 'Storage|HeapFallback|MemoryFuzz|Oracle' -count=1",
+				"heap fallback cannot be laundered into trusted storage proof evidence"),
+			memoryFuzzBlockingCaseRow(MemoryFuzzBlockingActorBoundaryBorrowedView,
+				"actor boundary borrowed view mutation remains release-blocking and must reject or keep boundary evidence conservative",
+				"go test ./compiler/internal/actorsafety ./compiler/internal/memoryfacts ./tools/cmd/validate-memory-fuzz-oracle -run 'Actor|Borrow|MemoryFuzz|Oracle' -count=1",
+				"borrowed views cannot cross actor/task/request boundaries as validated proof artifacts"),
 		},
 		TierPolicies: []MemoryFuzzTierPolicyRow{
 			{
@@ -362,7 +390,7 @@ func BuildMemoryFuzzOracleReport() (MemoryFuzzOracleReport, error) {
 				MinimizedReproducerRequired:            true,
 				ReleasePromotionBlockedUntilClassified: true,
 				Evidence:                               []string{"Tier 3 focused memory fuzz must pass or classify every failure before release promotion"},
-				Tests:                                  []string{"go run ./tools/cmd/validate-memory-fuzz-oracle --report reports/memory-fuzz-short/v12/memory-fuzz-oracle.json"},
+				Tests:                                  []string{"go run ./tools/cmd/validate-memory-fuzz-oracle --report reports/memory-fuzz-short/v12/memory-fuzz-oracle.json", "go test ./tools/cmd/validate-island-proof ./tools/validators/islandproof -run IslandProof -count=1"},
 				Boundaries:                             []string{"Tier 3 release blocking is classification evidence, not target parity or runtime ABI proof"},
 			},
 		},
@@ -373,6 +401,8 @@ func BuildMemoryFuzzOracleReport() (MemoryFuzzOracleReport, error) {
 			{Path: "reports/memory-fuzz-short/<slice>/reproducers/compiler-crash/", Kind: "compiler_crash_reproducer", Required: true},
 			{Path: "reports/memory-fuzz-short/<slice>/reproducers/miscompile/", Kind: "miscompile_reproducer", Required: true},
 			{Path: "reports/memory-fuzz-short/<slice>/reducers/miscompile/", Kind: "miscompile_reducer", Required: true},
+			{Path: "reports/memory-fuzz-short/<slice>/corpus/island-proof-mutations/", Kind: "island_proof_mutation_corpus", Required: true},
+			{Path: "reports/memory-fuzz-short/<slice>/reducers/island-proof-mutations/metadata.json", Kind: "proof_mutation_reducer_metadata", Required: true},
 			{Path: "docs/audits/memory-fuzz-oracle-v1.md", Kind: "audit_contract", Required: true},
 		},
 		NonClaims: []string{
@@ -475,6 +505,16 @@ func memoryFuzzSliceCoverageRows() []MemoryFuzzSliceCoverageRow {
 			[]MemoryFuzzOracleCategory{MemoryFuzzOracleCheckerRejectExpected, MemoryFuzzOracleUnsafeUnknownOptimizedAsSafeBug},
 			[]MemoryFuzzInvariantID{MemoryFuzzInvariantNoBorrowedEscape, MemoryFuzzInvariantNoUnsafeUnknownToSafeKnown},
 			"go test ./compiler/internal/memoryfacts ./compiler/internal/memorymodel -run 'Dynamic|Protocol|Witness|Conformance' -count=1"),
+		{
+			SliceID:          MemoryFuzzSliceIslandProofMutations,
+			Status:           memoryvocab.FuzzStatusCovered,
+			Surface:          []string{"island proof mutation corpus", "proof base reuse", "proof epoch reuse", "noalias callback invalidation", "storage heap fallback", "actor boundary borrowed view mutation"},
+			OracleCategories: []MemoryFuzzOracleCategory{MemoryFuzzOracleCheckerRejectExpected, MemoryFuzzOracleReportValidationFailureBug},
+			Invariants:       []MemoryFuzzInvariantID{MemoryFuzzInvariantNoIslandProofReuse, MemoryFuzzInvariantReportsValidateAgainstFactGraph, MemoryFuzzInvariantNoBorrowedEscape},
+			Evidence:         []string{"deterministic Tier 1 island proof mutation corpus is recorded for forged proof artifacts and memory report drift"},
+			Tests:            []string{"go test ./tools/cmd/validate-island-proof ./tools/validators/islandproof ./tools/cmd/validate-memory-fuzz-oracle ./compiler -run 'IslandProof|MemoryFuzz|Oracle' -count=1"},
+			Boundaries:       []string{"not exhaustive formal proof", "deterministic short Tier 1 mutation corpus only"},
+		},
 	}
 }
 
@@ -915,7 +955,7 @@ func memoryFuzzRequirementIDs() []MemoryFuzzRequirementID {
 }
 
 func memoryFuzzSliceIDs() []string {
-	return []string{"v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11"}
+	return []string{"v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", MemoryFuzzSliceIslandProofMutations}
 }
 
 func memoryFuzzInvariantIDs() []MemoryFuzzInvariantID {
@@ -927,6 +967,7 @@ func memoryFuzzInvariantIDs() []MemoryFuzzInvariantID {
 		MemoryFuzzInvariantNoStackRegionStorageWhenEscaped,
 		MemoryFuzzInvariantReportsValidateAgainstFactGraph,
 		MemoryFuzzInvariantReportsPreserveMemoryCostModel,
+		MemoryFuzzInvariantNoIslandProofReuse,
 	}
 }
 
@@ -936,6 +977,11 @@ func memoryFuzzBlockingCaseIDs() []MemoryFuzzBlockingCaseID {
 		MemoryFuzzBlockingBoundsCheckWithoutProofID,
 		MemoryFuzzBlockingTrustedStorageUnderEscape,
 		MemoryFuzzBlockingReportValidationFailure,
+		MemoryFuzzBlockingIslandProofBaseReuse,
+		MemoryFuzzBlockingIslandProofEpochReuse,
+		MemoryFuzzBlockingNoAliasAfterCallback,
+		MemoryFuzzBlockingStorageProofHeapFallback,
+		MemoryFuzzBlockingActorBoundaryBorrowedView,
 	}
 }
 
@@ -956,6 +1002,8 @@ func memoryFuzzRequiredArtifactKinds() []string {
 		"compiler_crash_reproducer",
 		"miscompile_reproducer",
 		"miscompile_reducer",
+		"island_proof_mutation_corpus",
+		"proof_mutation_reducer_metadata",
 		"audit_contract",
 	}
 }

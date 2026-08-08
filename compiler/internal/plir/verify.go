@@ -577,7 +577,7 @@ func verifySummaryReturnMetadata(fn Function, values map[string]Value) error {
 		}
 		for _, input := range op.Inputs {
 			for _, value := range summaryValuesForPath(input, values) {
-				if !borrowedRegionSummaryType(value.Type) || !summaryReturnIsBorrowed(value) {
+				if !borrowedRegionSummaryType(value.Type) || !summaryReturnIsBorrowed(value, fn.Summary) {
 					continue
 				}
 				if fn.Summary.ReturnOwnership != "borrow" {
@@ -657,11 +657,14 @@ func summaryParamNameForValue(value Value) string {
 	return name
 }
 
-func summaryReturnIsBorrowed(value Value) bool {
-	if value.Borrow != BorrowNone {
+func summaryReturnIsBorrowed(value Value, summary *FunctionSummary) bool {
+	if summary != nil && summary.ReturnOwnership == "borrow" && value.Provenance.Kind == ProvenanceParam {
 		return true
 	}
-	if value.Provenance.Kind == ProvenanceParam && strings.TrimSpace(value.Provenance.Root) != "" {
+	if value.Kind == ValueView && (value.Borrow == BorrowImm || value.Borrow == BorrowMut) {
+		return true
+	}
+	if strings.HasPrefix(strings.TrimSpace(value.Provenance.Root), "derived:") {
 		return true
 	}
 	return strings.Contains(summaryOwnerPath(value.Provenance.Root), ".")
@@ -673,15 +676,22 @@ func memoryBearingSummaryType(typeName string) bool {
 		typeName == "String" ||
 		typeName == "island" ||
 		strings.HasPrefix(typeName, "[]") ||
-		strings.Contains(strings.ToLower(typeName), "resource")
+		resourceHandleSummaryType(typeName)
 }
 
 func borrowedRegionSummaryType(typeName string) bool {
 	typeName = strings.TrimSpace(typeName)
 	return typeName == "String" ||
-		typeName == "island" ||
-		strings.HasPrefix(typeName, "[]") ||
-		strings.Contains(strings.ToLower(typeName), "resource")
+		strings.HasPrefix(typeName, "[]")
+}
+
+func resourceHandleSummaryType(typeName string) bool {
+	switch strings.TrimSpace(typeName) {
+	case "actor", "task.group", "task.i32", "lib.core.surface.Surface":
+		return true
+	default:
+		return strings.HasPrefix(typeName, "task.i32.throws.")
+	}
 }
 
 func isTaskSummaryOperation(op Operation) bool {

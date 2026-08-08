@@ -98,6 +98,33 @@ if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/memory-fuzz-short" ]]; then
   fi
   exit 0
 fi
+if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/validate-memory-fuzz-oracle" ]]; then
+  report=""
+  artifact_dir=""
+  shift 2
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --report)
+        report="$2"
+        shift 2
+        ;;
+      --artifact-dir)
+        artifact_dir="$2"
+        shift 2
+        ;;
+      *)
+        shift
+        ;;
+    esac
+  done
+  if [[ -z "$report" || ! -s "$report" ]]; then
+    exit 1
+  fi
+  if [[ -n "$artifact_dir" && ( ! -s "$artifact_dir/summary.md" || ! -s "$artifact_dir/summary.json" ) ]]; then
+    exit 1
+  fi
+  exit 0
+fi
 if [[ "${1:-}" == "test" ]]; then
   pkg="${2:-}"
   shift 2 || true
@@ -126,7 +153,7 @@ if [[ "${1:-}" == "test" ]]; then
         printf '%s\n' TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaim TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotion TestValidateMemoryReportRejectsUnsafeUnknownZeroCost TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaim TestValidateMemoryReportRejectsUnsafeUnknownTrustedStorage TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID
         ;;
       ./compiler)
-        printf '%s\n' TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants TestClassifyMemoryFuzzOracleObservation TestValidateMemoryFuzzOracleReportRejectsDrift TestMemoryFuzzOracleReportCoversV12ReleaseEvidence TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift TestBuildBoundsAndProofReportsShowWhileRangeReason
+        printf '%s\n' TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants TestClassifyMemoryFuzzOracleObservation TestValidateMemoryFuzzOracleReportRejectsDrift TestMemoryFuzzOracleReportCoversV12ReleaseEvidence TestMemoryFuzzOracleReportCoversIslandProofMutationCases TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift TestBuildBoundsAndProofReportsShowWhileRangeReason
         ;;
       ./compiler/internal/validation)
         printf '%s\n' TestCheckBoundsProofsRejectsRemovedCheckWithoutProofID TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof TestValidateTranslationRejectsMissingProofIDAfterTransform
@@ -138,10 +165,10 @@ if [[ "${1:-}" == "test" ]]; then
         printf '%s\n' TestForSliceLoopUsesProofTaggedUncheckedIndexLoad TestWhileLessThanLenUsesProofTaggedUncheckedIndexLoad TestCopyLoopSourceLoadUsesProofTaggedUncheckedIndexLoad
         ;;
       ./tools/cmd/validate-memory-fuzz-oracle)
-        printf '%s\n' TestValidateMemoryFuzzOracleReportFileAcceptsCompilerReport TestValidateMemoryFuzzOracleReportFileAcceptsTier1ArtifactBundle TestValidateMemoryFuzzOracleReportFileRejectsInvalidReport TestValidateMemoryFuzzOracleReportFileRejectsMissingV12ReleaseEvidence TestValidateMemoryFuzzOracleReportFileRejectsMissingArtifactSummary TestValidateMemoryFuzzOracleReportFileRejectsMissingValidatorProvenance
+        printf '%s\n' TestValidateMemoryFuzzOracleReportFileAcceptsCompilerReport TestValidateMemoryFuzzOracleReportFileAcceptsTier1ArtifactBundle TestValidateMemoryFuzzOracleReportFileRejectsInvalidReport TestValidateMemoryFuzzOracleReportFileRejectsMissingV12ReleaseEvidence TestValidateMemoryFuzzOracleReportFileRejectsMissingIslandProofMutationCase TestValidateMemoryFuzzOracleReportFileRejectsMissingArtifactSummary TestValidateMemoryFuzzOracleReportFileRejectsMissingValidatorProvenance
         ;;
       ./tools/cmd/memory-fuzz-short)
-        printf '%s\n' TestRunMemoryFuzzShortWritesValidatedArtifacts TestRunMemoryFuzzShortRejectsUnsupportedTier TestRunMemoryFuzzShortRejectsStaleReportDir
+        printf '%s\n' TestRunMemoryFuzzShortWritesValidatedArtifacts TestRunMemoryFuzzShortIncludesIslandProofMutationCoverage TestRunMemoryFuzzShortRejectsUnsupportedTier TestRunMemoryFuzzShortRejectsStaleReportDir
         ;;
       ./cli/internal/actornet)
         printf '%s\n' TestBrokerCloseWithoutCancelStopsServeWatcher TestBrokerRoutesFramesBetweenLoopbackNodesAndWritesReport TestBrokerReportsNodeDownForMissingDestination

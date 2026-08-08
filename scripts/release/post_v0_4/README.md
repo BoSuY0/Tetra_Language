@@ -6,6 +6,9 @@ Parallelism, Compiler, UI, and Linux native target-family evidence.
 This directory owns the ordered production gates:
 
 - `memory-production-linux-x64-smoke.sh`
+- `memory-island-proof-gate.sh`
+- `memory-leak-soak-gate.sh`
+- `memory-runtime-latency-gate.sh`
 - `parallel-production-linux-x64-smoke.sh`
 - `compiler-production-linux-x64-smoke.sh`
 - `memory-parallel-compiler-production-linux-x64-gate.sh`
@@ -51,6 +54,19 @@ provenance with `go run ./tools/cmd/validate-memory-fuzz-oracle --artifact-dir`,
 and includes those fuzz artifacts in the same hash manifest. Tier 2 nightly
 seed triage and Tier 3 release-blocking focused fuzz remain scheduled/release
 policy boundaries, not exhaustive fuzz proof.
+Island proof release evidence is emitted by `memory-island-proof-gate.sh` and
+then included by the Linux-x64 memory production gate under `island-proof/`.
+It writes `tetra.island.proof.v1`, `tetra.memory-report.v1`,
+`tetra.island.sanitizer.v1`, and `tetra.island.proof-artifact.v1` artifacts,
+validates the proof with `go run ./tools/cmd/validate-island-proof`, and keeps
+the proof artifact hash in the release artifact hash manifest. This is a
+release attestation for the supported proof fixture, not a full formal proof.
+Memory leak-soak evidence is separate from runtime latency/cost evidence:
+`memory-leak-soak-gate.sh` writes `tetra.memory.leak-soak.v1` correctness
+evidence with pprof, FD, and RSS artifacts, while
+`memory-runtime-latency-gate.sh` writes `tetra.memory.runtime-latency.v1`
+canary evidence with explicit nonclaims. Latency canary reports are not leak
+proof and are not official performance claims.
 Quick evidence is useful for local iteration only; it is not full,
 stabilization, nightly, or release proof unless the corresponding full gate and
 validators ran for that artifact set.

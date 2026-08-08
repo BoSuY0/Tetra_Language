@@ -14,7 +14,9 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
+		"pull_request:",
 		"workflow_dispatch:",
+		"schedule:",
 		"test-all-quick-linux:",
 		"github.event_name != 'schedule'",
 		"bash scripts/ci/test-all.sh --quick --keep-going --report-dir reports/ci-test-all-quick",
@@ -41,11 +43,9 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 	}
 	for _, blocked := range []string{
 		"  push:",
-		"  pull_request:",
-		"  schedule:",
 	} {
 		if strings.Contains(text, blocked) {
-			t.Fatalf("ci workflow must not auto-trigger while GitHub Actions billing is locked; found %q", blocked)
+			t.Fatalf("ci workflow must not push-trigger while release gating is explicit; found %q", blocked)
 		}
 	}
 }
@@ -68,6 +68,8 @@ func TestCIWorkflowHasLeastPrivilegeConcurrencyAndTimeouts(t *testing.T) {
 	for _, job := range []string{
 		"test:",
 		"test-all-quick-linux:",
+		"memory-leak-soak-linux:",
+		"memory-runtime-latency-linux:",
 		"stabilization-linux:",
 		"coverage-linux:",
 		"race-linux:",
@@ -227,6 +229,8 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 	want := []string{
 		"tetra-v0.4.0-${{ github.sha }}-smoke-${{ runner.os }}",
 		"tetra-v0.4.0-${{ github.sha }}-test-all-quick-linux",
+		"tetra-v0.4.0-${{ github.sha }}-memory-leak-soak-linux",
+		"tetra-v0.4.0-${{ github.sha }}-memory-runtime-latency-linux",
 		"tetra-v0.4.0-${{ github.sha }}-test-all-stabilization-linux",
 		"tetra-v0.4.0-${{ github.sha }}-release-readiness-linux",
 		"tetra-v0.4.0-${{ github.sha }}-coverage-linux",

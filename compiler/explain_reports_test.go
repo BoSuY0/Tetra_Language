@@ -1888,6 +1888,77 @@ uses alloc, mem:
 	t.Fatalf("alloc report missing main/xs stack allocation: %+v", alloc.Functions)
 }
 
+func TestBuildMemoryReportStorageProofLinksTargetAndArtifact(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+
+	dir := t.TempDir()
+	srcPath := filepath.Join(dir, "app.tetra")
+	outPath := filepath.Join(dir, "app")
+	src := `
+func main() -> Int
+uses alloc, mem:
+    var xs: []i32 = make_i32(4)
+    xs[0] = 10
+    xs[1] = 11
+    xs[2] = 12
+    xs[3] = 9
+    return xs[0] + xs[1] + xs[2] + xs[3]
+`
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
+		Jobs:             1,
+		EmitAllocReport:  true,
+		EmitMemoryReport: true,
+	}); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	}
+
+	var alloc struct {
+		Target string `json:"target"`
+	}
+	allocRaw, err := os.ReadFile(outPath + ".alloc.json")
+	if err != nil {
+		t.Fatalf("read alloc report: %v", err)
+	}
+	if err := json.Unmarshal(allocRaw, &alloc); err != nil {
+		t.Fatalf("parse alloc report: %v", err)
+	}
+	if alloc.Target != "linux-x64" {
+		t.Fatalf("alloc target = %q, want linux-x64", alloc.Target)
+	}
+
+	memoryRaw, err := os.ReadFile(outPath + ".memory.json")
+	if err != nil {
+		t.Fatalf("read memory report: %v", err)
+	}
+	if err := memoryfacts.ValidateReportJSON(memoryRaw); err != nil {
+		t.Fatalf("ValidateReportJSON: %v\n%s", err, memoryRaw)
+	}
+	var report memoryfacts.Report
+	if err := json.Unmarshal(memoryRaw, &report); err != nil {
+		t.Fatalf("parse memory report: %v", err)
+	}
+	for _, row := range report.Rows {
+		if row.Claim != "storage_lowering" || row.PlannedStorage != memoryfacts.StorageStack || row.ActualLoweringStorage != memoryfacts.StorageStack {
+			continue
+		}
+		if row.ProofID == "" ||
+			row.ProofKind != "storage" ||
+			row.ProofOperation != "storage_lowering" ||
+			row.ProofSubjectBaseID != row.AllocationSiteID ||
+			row.ProofLoweredArtifactID != row.LoweredArtifactID ||
+			row.ProofTarget != alloc.Target {
+			t.Fatalf("storage proof linkage row = %+v, alloc target %q", row, alloc.Target)
+		}
+		return
+	}
+	t.Fatalf("memory report missing stack storage proof row:\n%s", memoryRaw)
+}
+
 func TestBuildAllocReportScopesStackStorageEvidencePerTarget(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")

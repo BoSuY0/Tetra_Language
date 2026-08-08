@@ -99,6 +99,34 @@ func TestRuntimeAllocationContractDistinguishesAllocBytesAndIsland(t *testing.T)
 	if !island.HasDebugInstrumentation(AllocationDebugDoubleFree) || !island.HasDebugInstrumentation(AllocationDebugUseAfterFree) {
 		t.Fatalf("island_make_i32 debug instrumentation = %v, want double-free and use-after-free hooks", island.DebugInstrumentation)
 	}
+	for _, hook := range RequiredIslandAllocationReportHooks() {
+		if !island.HasReportHook(hook) {
+			t.Fatalf("island_make_i32 contract missing island metadata report hook %s", hook)
+		}
+	}
+}
+
+func TestRuntimeAllocationContractsExposeIslandMetadataHooks(t *testing.T) {
+	for _, api := range []string{"core.island_new", "core.island_make_u8", "core.island_make_i32"} {
+		contract, ok := RuntimeAllocationContractForAPI(api)
+		if !ok {
+			t.Fatalf("missing %s contract", api)
+		}
+		if contract.RuntimePath != AllocationPathExplicitIsland {
+			t.Fatalf("%s runtime path = %q, want explicit island", api, contract.RuntimePath)
+		}
+		for _, hook := range []AllocationReportHook{
+			AllocationReportIslandID,
+			AllocationReportIslandEpoch,
+			AllocationReportIslandBounds,
+			AllocationReportIslandLiveState,
+			AllocationReportIslandAccounting,
+		} {
+			if !contract.HasReportHook(hook) {
+				t.Fatalf("%s missing report hook %s", api, hook)
+			}
+		}
+	}
 }
 
 func TestRuntimeAllocationContractValidationRejectsWeakSpecs(t *testing.T) {

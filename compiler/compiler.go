@@ -506,6 +506,13 @@ func compileNativeModulePlan(world *World, checked *semantics.CheckedProgram, na
 		if err != nil {
 			return err
 		}
+		irProg, err := lower.LowerWithOptions(checked, lowerOptionsForTarget(native.triple))
+		if err != nil {
+			return err
+		}
+		if err := validation.ValidateAllocationLowering(allocationPlan, irProg); err != nil {
+			return err
+		}
 	}
 	jobs := opt.Jobs
 	if jobs <= 0 {
@@ -555,12 +562,6 @@ func compileNativeModulePlan(world *World, checked *semantics.CheckedProgram, na
 			if err := validateTargetAtomicIR(funcs, native.target); err != nil {
 				setErr(err)
 				continue
-			}
-			if allocationPlan != nil {
-				if err := validation.ValidateAllocationLowering(allocationPlanForIRFuncs(allocationPlan, funcs), &ir.IRProgram{Funcs: funcs}); err != nil {
-					setErr(err)
-					continue
-				}
 			}
 			mu.Lock()
 			stats.LoweredModules = append(stats.LoweredModules, job.module)

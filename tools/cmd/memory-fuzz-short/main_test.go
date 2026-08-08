@@ -30,14 +30,23 @@ func TestRunMemoryFuzzShortWritesValidatedArtifacts(t *testing.T) {
 	if len(report.Requirements) != 5 {
 		t.Fatalf("requirements count = %d, want 5: %#v", len(report.Requirements), report.Requirements)
 	}
-	if len(report.SliceCoverage) != 12 {
-		t.Fatalf("slice coverage count = %d, want v0-v11 coverage: %#v", len(report.SliceCoverage), report.SliceCoverage)
+	if len(report.SliceCoverage) != 13 {
+		t.Fatalf("slice coverage count = %d, want v0-v11 plus island proof mutation coverage: %#v", len(report.SliceCoverage), report.SliceCoverage)
+	}
+	var sawIslandProofMutationCoverage bool
+	for _, row := range report.SliceCoverage {
+		if row.SliceID == compiler.MemoryFuzzSliceIslandProofMutations {
+			sawIslandProofMutationCoverage = true
+		}
+	}
+	if !sawIslandProofMutationCoverage {
+		t.Fatalf("memory fuzz short report missing island proof mutation coverage: %#v", report.SliceCoverage)
 	}
 	summary, err := os.ReadFile(filepath.Join(dir, "summary.md"))
 	if err != nil {
 		t.Fatalf("read summary: %v", err)
 	}
-	for _, want := range []string{"# Memory Fuzz Short Summary", "tetra.memory-fuzz.oracle.v1", "Tier 1", "memory-fuzz-oracle.json", "MEM-FUZZ-001", "v0-v11"} {
+	for _, want := range []string{"# Memory Fuzz Short Summary", "tetra.memory-fuzz.oracle.v1", "Tier 1", "memory-fuzz-oracle.json", "MEM-FUZZ-001", "v0-v11", "island proof mutation"} {
 		if !strings.Contains(string(summary), want) {
 			t.Fatalf("summary missing %q:\n%s", want, summary)
 		}
@@ -81,6 +90,27 @@ func TestRunMemoryFuzzShortWritesValidatedArtifacts(t *testing.T) {
 	if !sawRunner || !sawValidator {
 		t.Fatalf("summary json commands missing runner/validator provenance: %#v", summaryJSON.Commands)
 	}
+}
+
+func TestRunMemoryFuzzShortIncludesIslandProofMutationCoverage(t *testing.T) {
+	dir := t.TempDir()
+	if err := runMemoryFuzzShort(memoryFuzzShortOptions{Tier: "1", ReportDir: dir}); err != nil {
+		t.Fatalf("runMemoryFuzzShort: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "memory-fuzz-oracle.json"))
+	if err != nil {
+		t.Fatalf("read report: %v", err)
+	}
+	var report compiler.MemoryFuzzOracleReport
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatalf("parse report: %v\n%s", err, raw)
+	}
+	for _, row := range report.SliceCoverage {
+		if row.SliceID == compiler.MemoryFuzzSliceIslandProofMutations {
+			return
+		}
+	}
+	t.Fatalf("memory fuzz short report missing island proof mutation coverage: %#v", report.SliceCoverage)
 }
 
 func TestRunMemoryFuzzShortRejectsUnsupportedTier(t *testing.T) {

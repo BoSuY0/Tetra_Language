@@ -250,6 +250,49 @@ func TestMemoryFuzzOracleReportCoversV12ReleaseEvidence(t *testing.T) {
 	}
 }
 
+func TestMemoryFuzzOracleReportCoversIslandProofMutationCases(t *testing.T) {
+	report, err := BuildMemoryFuzzOracleReport()
+	if err != nil {
+		t.Fatalf("BuildMemoryFuzzOracleReport: %v", err)
+	}
+	if err := ValidateMemoryFuzzOracleReport(report); err != nil {
+		t.Fatalf("ValidateMemoryFuzzOracleReport: %v", err)
+	}
+
+	coverage := map[string]MemoryFuzzSliceCoverageRow{}
+	for _, row := range report.SliceCoverage {
+		coverage[row.SliceID] = row
+	}
+	islandProof, ok := coverage[MemoryFuzzSliceIslandProofMutations]
+	if !ok {
+		t.Fatalf("missing island proof mutation slice coverage: %#v", report.SliceCoverage)
+	}
+	if islandProof.Status != "covered" || !memoryFuzzHasString(islandProof.Surface, "island proof mutation corpus") || !memoryFuzzHasString(islandProof.Boundaries, "not exhaustive formal proof") {
+		t.Fatalf("island proof mutation coverage incomplete: %#v", islandProof)
+	}
+
+	for _, id := range []MemoryFuzzBlockingCaseID{
+		MemoryFuzzBlockingIslandProofBaseReuse,
+		MemoryFuzzBlockingIslandProofEpochReuse,
+		MemoryFuzzBlockingNoAliasAfterCallback,
+		MemoryFuzzBlockingStorageProofHeapFallback,
+		MemoryFuzzBlockingActorBoundaryBorrowedView,
+	} {
+		row := report.BlockingCase(id)
+		if row.ID != id || row.Status != "blocks_release" || !row.BlocksRelease {
+			t.Fatalf("blocking case %s incomplete: %#v", id, row)
+		}
+		if !memoryFuzzHasSubstring(row.Tests, "validate-island-proof") && !memoryFuzzHasSubstring(row.Tests, "validate-memory-fuzz-oracle") {
+			t.Fatalf("blocking case %s missing verifier test evidence: %#v", id, row)
+		}
+	}
+	for _, kind := range []string{"island_proof_mutation_corpus", "proof_mutation_reducer_metadata"} {
+		if !memoryFuzzHasArtifactKind(report.Artifacts, kind) {
+			t.Fatalf("missing P12 artifact kind %q: %#v", kind, report.Artifacts)
+		}
+	}
+}
+
 func TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift(t *testing.T) {
 	base, err := BuildMemoryFuzzOracleReport()
 	if err != nil {
@@ -309,6 +352,27 @@ func TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift(t *testing
 			},
 			want: "Tier 3 release-blocking memory fuzz",
 		},
+		{
+			name: "missing island proof base reuse blocker",
+			mutate: func(report *MemoryFuzzOracleReport) {
+				report.BlockingCases = removeMemoryFuzzBlockingCase(report.BlockingCases, MemoryFuzzBlockingIslandProofBaseReuse)
+			},
+			want: string(MemoryFuzzBlockingIslandProofBaseReuse),
+		},
+		{
+			name: "missing island proof mutation slice",
+			mutate: func(report *MemoryFuzzOracleReport) {
+				report.SliceCoverage = removeMemoryFuzzSliceCoverage(report.SliceCoverage, MemoryFuzzSliceIslandProofMutations)
+			},
+			want: MemoryFuzzSliceIslandProofMutations,
+		},
+		{
+			name: "missing island proof mutation corpus artifact",
+			mutate: func(report *MemoryFuzzOracleReport) {
+				report.Artifacts = removeMemoryFuzzArtifactKind(report.Artifacts, "island_proof_mutation_corpus")
+			},
+			want: "island_proof_mutation_corpus",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -344,6 +408,15 @@ func memoryFuzzHasArtifactKind(artifacts []MemoryFuzzArtifact, kind string) bool
 	return false
 }
 
+func memoryFuzzHasSubstring(values []string, want string) bool {
+	for _, value := range values {
+		if strings.Contains(value, want) {
+			return true
+		}
+	}
+	return false
+}
+
 func removeMemoryFuzzArtifactKind(artifacts []MemoryFuzzArtifact, kind string) []MemoryFuzzArtifact {
 	var kept []MemoryFuzzArtifact
 	for _, artifact := range artifacts {
@@ -358,6 +431,16 @@ func removeMemoryFuzzSliceCoverage(rows []MemoryFuzzSliceCoverageRow, sliceID st
 	var kept []MemoryFuzzSliceCoverageRow
 	for _, row := range rows {
 		if row.SliceID != sliceID {
+			kept = append(kept, row)
+		}
+	}
+	return kept
+}
+
+func removeMemoryFuzzBlockingCase(rows []MemoryFuzzBlockingCaseRow, id MemoryFuzzBlockingCaseID) []MemoryFuzzBlockingCaseRow {
+	var kept []MemoryFuzzBlockingCaseRow
+	for _, row := range rows {
+		if row.ID != id {
 			kept = append(kept, row)
 		}
 	}

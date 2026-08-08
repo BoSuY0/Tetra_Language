@@ -179,6 +179,29 @@ func TestValidateSmokeReportShapeAcceptsNativeRequiredProfile(t *testing.T) {
 	}
 }
 
+func TestValidateSmokeReportRejectsIslandsDebugWithoutSanitizerCases(t *testing.T) {
+	report := nativeSmokeReportForTest("")
+	report.IslandsDebug = true
+	err := validateSmokeReport(report)
+	if err == nil || !strings.Contains(err.Error(), "island_sanitize_wrong_id") {
+		t.Fatalf("validate islands-debug report error = %v, want missing sanitizer case", err)
+	}
+}
+
+func TestValidateSmokeReportAcceptsIslandsDebugSanitizerCases(t *testing.T) {
+	report := nativeSmokeReportForTest("")
+	report.IslandsDebug = true
+	report.Cases = append(report.Cases, islandSanitizerSmokeCasesForTest()...)
+	total := len(report.Cases)
+	report.Total = &total
+	report.Passed = &total
+	failed := 0
+	report.Failed = &failed
+	if err := validateSmokeReport(report); err != nil {
+		t.Fatalf("validate islands-debug sanitizer report: %v", err)
+	}
+}
+
 func TestValidateSmokeReportShapeRejectsMissingCoreStdlibCase(t *testing.T) {
 	err := validateSmokeReport(nativeSmokeReportForTest("core_crypto_smoke"))
 	if err == nil {
@@ -296,6 +319,30 @@ func TestValidateSmokeReportShapeRejectsWASMMissingDogfoodProfile(t *testing.T) 
 	if err == nil || !strings.Contains(err.Error(), "missing required smoke profile") {
 		t.Fatalf("expected missing dogfood profile error, got %v", err)
 	}
+}
+
+func islandSanitizerSmokeCasesForTest() []smokeCaseReport {
+	names := []string{
+		"island_sanitize_wrong_id",
+		"island_sanitize_stale_epoch",
+		"island_sanitize_use_after_reset",
+		"island_sanitize_cross_island_pointer",
+		"island_sanitize_proof_erasure_requires_proof",
+		"island_sanitize_storage_mismatch",
+	}
+	out := make([]smokeCaseReport, 0, len(names))
+	for _, name := range names {
+		exit := 2
+		out = append(out, smokeCaseReport{
+			Name:         name,
+			SrcPath:      "examples/" + name + ".tetra",
+			ExpectedExit: exit,
+			ActualExit:   &exit,
+			Ran:          true,
+			Pass:         true,
+		})
+	}
+	return out
 }
 
 func TestValidateSmokeReportShapeRejectsStaleBuildOnlyFlagForSupportedWASMTarget(t *testing.T) {

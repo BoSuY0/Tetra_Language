@@ -21,10 +21,11 @@ const (
 )
 
 const (
-	UnsafeSafe         = "safe"
-	UnsafeUnknown      = "unsafe_unknown"
-	UnsafeChecked      = "unsafe_checked"
-	UnsafeVerifiedRoot = "unsafe_verified_root"
+	UnsafeSafe                 = "safe"
+	UnsafeUnknown              = "unsafe_unknown"
+	UnsafeExternalUnsafeIsland = "external_unsafe_island"
+	UnsafeChecked              = "unsafe_checked"
+	UnsafeVerifiedRoot         = "unsafe_verified_root"
 )
 
 const (
@@ -201,6 +202,8 @@ const (
 )
 
 const (
+	ProofKindStorage = "storage"
+
 	FuzzStatusCovered          = "covered"
 	FuzzStatusValidatedNarrow  = "validated_narrow"
 	FuzzStatusBoundaryRecorded = "boundary_recorded"
@@ -230,6 +233,7 @@ var provenanceClasses = []string{
 var unsafeClasses = []string{
 	UnsafeSafe,
 	UnsafeUnknown,
+	UnsafeExternalUnsafeIsland,
 	UnsafeChecked,
 	UnsafeVerifiedRoot,
 }
@@ -667,7 +671,9 @@ func SafeProvenanceClass(value string) bool {
 }
 
 func UnsafeUnknownRow(provenanceClass string, unsafeClass string) bool {
-	return provenanceClass == ProvenanceUnsafeUnknown || unsafeClass == UnsafeUnknown
+	return provenanceClass == ProvenanceUnsafeUnknown ||
+		unsafeClass == UnsafeUnknown ||
+		unsafeClass == UnsafeExternalUnsafeIsland
 }
 
 func UnsafeUnknownOptimizationClaim(claim string, aliasState string) bool {
@@ -764,6 +770,51 @@ func RuntimeProofRequiredStorage(planned string, actual string) bool {
 	return contains(runtimeProofRequiredStorageClasses, planned) || contains(runtimeProofRequiredStorageClasses, actual)
 }
 
+func TrustedStorageProofRequired(claim string, claimLevel string, planned string, actual string) bool {
+	if claimLevel != ClaimValidated {
+		return false
+	}
+	if !storageProofRequiredClaim(claim) {
+		return false
+	}
+	return contains(trustedStorageClasses, planned) || contains(trustedStorageClasses, actual)
+}
+
+func MissingStorageProofFields(proofID string, proofKind string, proofSubjectBaseID string, proofOperation string, loweredArtifactID string, proofLoweredArtifactID string, proofTarget string) []string {
+	var missing []string
+	if strings.TrimSpace(proofID) == "" {
+		missing = append(missing, "proof_id")
+	}
+	if strings.TrimSpace(proofKind) == "" {
+		missing = append(missing, "proof_kind")
+	}
+	if strings.TrimSpace(proofSubjectBaseID) == "" {
+		missing = append(missing, "proof_subject_base_id")
+	}
+	if strings.TrimSpace(proofOperation) == "" {
+		missing = append(missing, "proof_operation")
+	}
+	if strings.TrimSpace(loweredArtifactID) == "" {
+		missing = append(missing, "lowered_artifact_id")
+	}
+	if strings.TrimSpace(proofLoweredArtifactID) == "" {
+		missing = append(missing, "proof_lowered_artifact_id")
+	}
+	if strings.TrimSpace(proofTarget) == "" {
+		missing = append(missing, "proof_target")
+	}
+	return missing
+}
+
+func StorageProofOperationAllowed(operation string) bool {
+	switch normalizeClaim(operation) {
+	case ClaimStorageLowering, ClaimTrustedStorage, "explicit_island_storage":
+		return true
+	default:
+		return false
+	}
+}
+
 func ZeroCostValidationRequiredClaim(claim string) bool {
 	switch normalizeClaim(claim) {
 	case ClaimAllocationBaseMetadata, ClaimUnsafeVerifiedRootAllocationBase, ClaimStorageLowering:
@@ -837,6 +888,15 @@ func InferredCostClass(claim string, plannedStorage string, actualLoweringStorag
 		return CostConservativeFallback
 	}
 	return CostInstrumentationOnly
+}
+
+func storageProofRequiredClaim(claim string) bool {
+	switch normalizeClaim(claim) {
+	case ClaimStorageLowering, ClaimTrustedStorage:
+		return true
+	default:
+		return false
+	}
 }
 
 func copyStrings(values []string) []string {

@@ -27,10 +27,11 @@ const (
 type UnsafeClass string
 
 const (
-	UnsafeSafe         UnsafeClass = "safe"
-	UnsafeUnknown      UnsafeClass = "unsafe_unknown"
-	UnsafeChecked      UnsafeClass = "unsafe_checked"
-	UnsafeVerifiedRoot UnsafeClass = "unsafe_verified_root"
+	UnsafeSafe                 UnsafeClass = "safe"
+	UnsafeUnknown              UnsafeClass = "unsafe_unknown"
+	UnsafeExternalUnsafeIsland UnsafeClass = "external_unsafe_island"
+	UnsafeChecked              UnsafeClass = "unsafe_checked"
+	UnsafeVerifiedRoot         UnsafeClass = "unsafe_verified_root"
 )
 
 type BorrowState string
@@ -123,44 +124,46 @@ const (
 )
 
 type Fact struct {
-	ID                    FactID          `json:"fact_id"`
-	ProgramID             string          `json:"program_id,omitempty"`
-	FunctionID            string          `json:"function_id,omitempty"`
-	BlockID               string          `json:"block_id,omitempty"`
-	ValueID               string          `json:"value_id,omitempty"`
-	IslandID              string          `json:"island_id,omitempty"`
-	Epoch                 int             `json:"epoch,omitempty"`
-	BaseID                string          `json:"base_id,omitempty"`
-	SiteID                string          `json:"site_id,omitempty"`
-	SourceSpan            string          `json:"source_span,omitempty"`
-	TypeName              string          `json:"type_name,omitempty"`
-	ProvenanceClass       ProvenanceClass `json:"provenance_class,omitempty"`
-	RegionID              string          `json:"region_id,omitempty"`
-	OwnerID               string          `json:"owner_id,omitempty"`
-	ParamIndex            *int            `json:"param_index,omitempty"`
-	ParamPath             string          `json:"param_path,omitempty"`
-	BorrowState           BorrowState     `json:"borrow_state,omitempty"`
-	EscapeState           EscapeState     `json:"escape_state,omitempty"`
-	AliasState            AliasState      `json:"alias_state,omitempty"`
-	MutabilityState       string          `json:"mutability_state,omitempty"`
-	AllocationSiteID      string          `json:"allocation_site_id,omitempty"`
-	UnsafeClass           UnsafeClass     `json:"unsafe_class,omitempty"`
-	StoragePlan           StorageClass    `json:"storage_plan,omitempty"`
-	ActualLoweringStorage StorageClass    `json:"actual_lowering_storage,omitempty"`
-	ProofID               string          `json:"proof_id,omitempty"`
-	ProofKind             string          `json:"proof_kind,omitempty"`
-	ProofSubjectBaseID    string          `json:"proof_subject_base_id,omitempty"`
-	ProofIndexValueID     string          `json:"proof_index_value_id,omitempty"`
-	ProofOperation        string          `json:"proof_operation,omitempty"`
-	ProofRange            string          `json:"proof_range,omitempty"`
-	ValidationState       ValidationState `json:"validation_state,omitempty"`
-	SourceStage           SourceStage     `json:"source_stage,omitempty"`
-	ParentFactID          FactID          `json:"parent_fact_id,omitempty"`
-	DerivedFactIDs        []FactID        `json:"derived_fact_ids,omitempty"`
-	LoweredArtifactID     string          `json:"lowered_artifact_id,omitempty"`
-	Claim                 string          `json:"claim,omitempty"`
-	Reason                string          `json:"reason,omitempty"`
-	ValidatorName         string          `json:"validator_name,omitempty"`
-	CostClass             CostClass       `json:"cost_class,omitempty"`
-	NormalBuildCheck      bool            `json:"normal_build_check,omitempty"`
+	ID                     FactID          `json:"fact_id"`
+	ProgramID              string          `json:"program_id,omitempty"`
+	FunctionID             string          `json:"function_id,omitempty"`
+	BlockID                string          `json:"block_id,omitempty"`
+	ValueID                string          `json:"value_id,omitempty"`
+	IslandID               string          `json:"island_id,omitempty"`
+	Epoch                  int             `json:"epoch,omitempty"`
+	BaseID                 string          `json:"base_id,omitempty"`
+	SiteID                 string          `json:"site_id,omitempty"`
+	SourceSpan             string          `json:"source_span,omitempty"`
+	TypeName               string          `json:"type_name,omitempty"`
+	ProvenanceClass        ProvenanceClass `json:"provenance_class,omitempty"`
+	RegionID               string          `json:"region_id,omitempty"`
+	OwnerID                string          `json:"owner_id,omitempty"`
+	ParamIndex             *int            `json:"param_index,omitempty"`
+	ParamPath              string          `json:"param_path,omitempty"`
+	BorrowState            BorrowState     `json:"borrow_state,omitempty"`
+	EscapeState            EscapeState     `json:"escape_state,omitempty"`
+	AliasState             AliasState      `json:"alias_state,omitempty"`
+	MutabilityState        string          `json:"mutability_state,omitempty"`
+	AllocationSiteID       string          `json:"allocation_site_id,omitempty"`
+	UnsafeClass            UnsafeClass     `json:"unsafe_class,omitempty"`
+	StoragePlan            StorageClass    `json:"storage_plan,omitempty"`
+	ActualLoweringStorage  StorageClass    `json:"actual_lowering_storage,omitempty"`
+	ProofID                string          `json:"proof_id,omitempty"`
+	ProofKind              string          `json:"proof_kind,omitempty"`
+	ProofSubjectBaseID     string          `json:"proof_subject_base_id,omitempty"`
+	ProofIndexValueID      string          `json:"proof_index_value_id,omitempty"`
+	ProofOperation         string          `json:"proof_operation,omitempty"`
+	ProofRange             string          `json:"proof_range,omitempty"`
+	ProofLoweredArtifactID string          `json:"proof_lowered_artifact_id,omitempty"`
+	ProofTarget            string          `json:"proof_target,omitempty"`
+	ValidationState        ValidationState `json:"validation_state,omitempty"`
+	SourceStage            SourceStage     `json:"source_stage,omitempty"`
+	ParentFactID           FactID          `json:"parent_fact_id,omitempty"`
+	DerivedFactIDs         []FactID        `json:"derived_fact_ids,omitempty"`
+	LoweredArtifactID      string          `json:"lowered_artifact_id,omitempty"`
+	Claim                  string          `json:"claim,omitempty"`
+	Reason                 string          `json:"reason,omitempty"`
+	ValidatorName          string          `json:"validator_name,omitempty"`
+	CostClass              CostClass       `json:"cost_class,omitempty"`
+	NormalBuildCheck       bool            `json:"normal_build_check,omitempty"`
 }

@@ -68,6 +68,11 @@ const (
 	AllocationReportRawPointerBounds      AllocationReportHook = "raw_pointer_bounds"
 	AllocationReportRawPointerBase        AllocationReportHook = "raw_pointer_base"
 	AllocationReportRawPointerSlicePolicy AllocationReportHook = "raw_pointer_slice_policy"
+	AllocationReportIslandID              AllocationReportHook = "island_id"
+	AllocationReportIslandEpoch           AllocationReportHook = "island_epoch"
+	AllocationReportIslandBounds          AllocationReportHook = "island_bounds"
+	AllocationReportIslandLiveState       AllocationReportHook = "island_live_state"
+	AllocationReportIslandAccounting      AllocationReportHook = "island_accounting"
 )
 
 type RuntimeAllocationContract struct {
@@ -98,7 +103,7 @@ func RuntimeAllocationContracts() []RuntimeAllocationContract {
 			OverflowBehavior:     AllocationRejectBeforeAllocator,
 			FailureBehavior:      AllocationFailureTrapOrStatus,
 			DebugInstrumentation: []AllocationDebugInstrumentation{AllocationDebugDoubleFree, AllocationDebugUseAfterFree},
-			ReportHooks:          RequiredAllocationReportHooks(),
+			ReportHooks:          RequiredIslandAllocationReportHooks(),
 		},
 		islandMakeContract("core.island_make_u8"),
 		islandMakeContract("core.island_make_u16"),
@@ -144,6 +149,18 @@ func RequiredAllocationReportHooks() []AllocationReportHook {
 	}
 }
 
+func RequiredIslandAllocationReportHooks() []AllocationReportHook {
+	hooks := append([]AllocationReportHook{}, RequiredAllocationReportHooks()...)
+	hooks = append(hooks,
+		AllocationReportIslandID,
+		AllocationReportIslandEpoch,
+		AllocationReportIslandBounds,
+		AllocationReportIslandLiveState,
+		AllocationReportIslandAccounting,
+	)
+	return hooks
+}
+
 func ValidateRuntimeAllocationContract(contract RuntimeAllocationContract) error {
 	if contract.API == "" {
 		return fmt.Errorf("runtime allocation contract: api is required")
@@ -169,6 +186,13 @@ func ValidateRuntimeAllocationContract(contract RuntimeAllocationContract) error
 	for _, hook := range RequiredAllocationReportHooks() {
 		if !contract.HasReportHook(hook) {
 			return fmt.Errorf("runtime allocation contract %s: missing report hook %s", contract.API, hook)
+		}
+	}
+	if contract.RuntimePath == AllocationPathExplicitIsland {
+		for _, hook := range RequiredIslandAllocationReportHooks() {
+			if !contract.HasReportHook(hook) {
+				return fmt.Errorf("runtime allocation contract %s: missing island report hook %s", contract.API, hook)
+			}
 		}
 	}
 	return nil
@@ -232,7 +256,7 @@ func islandMakeContract(api string) RuntimeAllocationContract {
 		OverflowBehavior:     AllocationRejectBeforeMetadata,
 		FailureBehavior:      AllocationFailureTrapOrStatus,
 		DebugInstrumentation: []AllocationDebugInstrumentation{AllocationDebugDoubleFree, AllocationDebugUseAfterFree},
-		ReportHooks:          RequiredAllocationReportHooks(),
+		ReportHooks:          RequiredIslandAllocationReportHooks(),
 	}
 }
 

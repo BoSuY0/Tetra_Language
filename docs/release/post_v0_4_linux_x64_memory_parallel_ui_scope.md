@@ -42,6 +42,12 @@ It writes `memory-production-linux-x64.json` and runs
 `go run ./tools/cmd/validate-targets --report <dir>/targets.json`,
 `go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir <dir>/memory-fuzz-tier1`,
 `go run ./tools/cmd/validate-memory-fuzz-oracle --report <dir>/memory-fuzz-tier1/memory-fuzz-oracle.json --artifact-dir <dir>/memory-fuzz-tier1`,
+`bash scripts/release/post_v0_4/memory-island-proof-gate.sh --report-dir <dir>/island-proof`,
+`go run ./tools/cmd/validate-island-proof --report <dir>/island-proof/island-proof.json`,
+`bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir <dir>/memory-leak-soak`,
+`go run ./tools/cmd/validate-memory-gates --kind leak --report <dir>/memory-leak-soak/memory-leak-soak.json --report-dir <dir>/memory-leak-soak`,
+`bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh --report-dir <dir>/memory-runtime-latency`,
+`go run ./tools/cmd/validate-memory-gates --kind bench --report <dir>/memory-runtime-latency/memory-runtime-latency.json --report-dir <dir>/memory-runtime-latency`,
 and
 `go run ./tools/cmd/validate-artifact-hashes --manifest <dir>/artifact-hashes.json`,
 then
@@ -60,6 +66,16 @@ and `summary.json`; the validator checks those generated artifacts and command
 provenance in addition to the oracle JSON. Tier 2 nightly seed triage and Tier
 3 release-blocking focused fuzz remain policy boundaries for scheduled/release
 evidence, not an exhaustive fuzz proof.
+The island proof step is `memory-island-proof-gate.sh`. The release evidence
+bundle includes `island-proof/island-proof.json`,
+`island-proof/memory-report.json`, `island-proof/island-sanitizer.json`,
+`island-proof/proof-artifact.json`,
+`memory-leak-soak/memory-leak-soak.json`,
+`memory-runtime-latency/memory-runtime-latency.json`,
+`memory-fuzz-tier1/memory-fuzz-oracle.json`, and `artifact-hashes.json` as
+same-run validator inputs. This is validator-backed Linux-x64 release evidence,
+not a full formal proof, target parity, arbitrary unsafe external pointer
+safety, or runtime-wide memory safety for arbitrary external memory.
 Its required memory evidence includes a deterministic `memcpy_u8`/`memset_u8`
 fuzz-like length sweep in addition to positive, negative, and stress cases. The
 gate also builds and runs checked-in memory examples for core memory,

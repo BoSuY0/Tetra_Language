@@ -1791,8 +1791,11 @@ func TestFromPLIRAndAllocPlanKeepsUnsafeUnknownSummaryFactsConservative(t *testi
 			if row.Claim != claim {
 				continue
 			}
-			if row.ProvenanceClass != ProvenanceUnsafeUnknown || row.UnsafeClass != UnsafeUnknown || row.ClaimLevel != ClaimConservative {
+			if row.ProvenanceClass != ProvenanceUnsafeUnknown || !hasUnsafeUnknownClass(row.ProvenanceClass, row.UnsafeClass) || row.ClaimLevel != ClaimConservative {
 				t.Fatalf("%s row = %+v, want unsafe_unknown/conservative", claim, row)
+			}
+			if claim == "may_mutate_inout" && row.UnsafeClass != UnsafeExternalUnsafeIsland {
+				t.Fatalf("%s row = %+v, want external unsafe island for external inout", claim, row)
 			}
 		}
 	}
@@ -1910,13 +1913,13 @@ func TestFromPLIRAndAllocPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 	}{
 		{claim: "allocation_base_metadata", provenance: ProvenanceUnsafeVerifiedRoot, unsafe: UnsafeVerifiedRoot, level: ClaimValidated, cost: CostZeroCostProven},
 		{claim: "derived_allocation_offset", provenance: ProvenanceUnsafeChecked, unsafe: UnsafeChecked, level: ClaimEvidenceOnly, cost: CostDynamicCheckRequired},
-		{claim: "checked_external_unknown", provenance: ProvenanceUnsafeUnknown, unsafe: UnsafeUnknown, level: ClaimConservative, cost: CostConservativeFallback},
+		{claim: "checked_external_unknown", provenance: ProvenanceUnsafeUnknown, unsafe: UnsafeExternalUnsafeIsland, level: ClaimConservative, cost: CostConservativeFallback},
 		{claim: "raw_memory_access_checked", provenance: ProvenanceUnsafeChecked, unsafe: UnsafeChecked, level: ClaimEvidenceOnly, cost: CostDynamicCheckRequired},
 		{claim: "raw_memory_access_unknown", provenance: ProvenanceUnsafeUnknown, unsafe: UnsafeUnknown, level: ClaimConservative, cost: CostConservativeFallback},
 		{claim: "rejected_negative_offset", provenance: ProvenanceUnsafeChecked, unsafe: UnsafeChecked, level: ClaimEvidenceOnly, cost: CostUnsupportedRejected},
 		{claim: "rejected_upper_bound", provenance: ProvenanceUnsafeChecked, unsafe: UnsafeChecked, level: ClaimEvidenceOnly, cost: CostUnsupportedRejected},
 		{claim: "rejected_access_width_overflow", provenance: ProvenanceUnsafeChecked, unsafe: UnsafeChecked, level: ClaimEvidenceOnly, cost: CostUnsupportedRejected},
-		{claim: "external_unknown", provenance: ProvenanceUnsafeUnknown, unsafe: UnsafeUnknown, level: ClaimConservative, cost: CostConservativeFallback},
+		{claim: "external_unknown", provenance: ProvenanceUnsafeUnknown, unsafe: UnsafeExternalUnsafeIsland, level: ClaimConservative, cost: CostConservativeFallback},
 		{claim: "raw_slice_verified_allocation_root", provenance: ProvenanceUnsafeChecked, unsafe: UnsafeChecked, level: ClaimEvidenceOnly, cost: CostDynamicCheckRequired},
 		{claim: "rejected_negative_length", provenance: ProvenanceUnsafeChecked, unsafe: UnsafeChecked, level: ClaimEvidenceOnly, cost: CostUnsupportedRejected},
 		{claim: "rejected_length_overflow", provenance: ProvenanceUnsafeChecked, unsafe: UnsafeChecked, level: ClaimEvidenceOnly, cost: CostUnsupportedRejected},
@@ -2032,7 +2035,7 @@ func TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts(t *testing.T) {
 		cost       CostClass
 	}{
 		{claim: "unsafe_verified_root_allocation_base", validator: "unsafe_verified_root_bounds_validator", provenance: ProvenanceUnsafeVerifiedRoot, unsafe: UnsafeVerifiedRoot, level: ClaimValidated, cost: CostZeroCostProven},
-		{claim: "unsafe_unknown_rejected_safe_facts", validator: "unsafe_unknown_fact_validator", provenance: ProvenanceUnsafeUnknown, unsafe: UnsafeUnknown, level: ClaimRejected, cost: CostUnsupportedRejected},
+		{claim: "unsafe_unknown_rejected_safe_facts", validator: "unsafe_unknown_fact_validator", provenance: ProvenanceUnsafeUnknown, unsafe: UnsafeExternalUnsafeIsland, level: ClaimRejected, cost: CostUnsupportedRejected},
 		{claim: "unsafe_contract_runtime_checkable", validator: "unsafe_runtime_contract_validator", provenance: ProvenanceUnsafeChecked, unsafe: UnsafeChecked, level: ClaimValidated, cost: CostDynamicCheckRequired},
 		{claim: "unsafe_contract_static_untrusted", validator: "unsafe_static_contract_validator", provenance: ProvenanceUnsafeUnknown, unsafe: UnsafeUnknown, level: ClaimConservative, cost: CostConservativeFallback},
 	} {
@@ -2053,7 +2056,7 @@ func TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts(t *testing.T) {
 	}
 	for _, forbidden := range []string{"safe_known", "provenance_known", "no_alias"} {
 		for _, row := range report.Rows {
-			if row.UnsafeClass == UnsafeUnknown && row.Claim == forbidden {
+			if hasUnsafeUnknownClass(row.ProvenanceClass, row.UnsafeClass) && row.Claim == forbidden {
 				t.Fatalf("unsafe_unknown emitted forbidden safe/noalias claim %q: %+v", forbidden, row)
 			}
 		}
@@ -2120,23 +2123,27 @@ func TestMemoryIdealV7ProjectsFFICallExternalFacts(t *testing.T) {
 		cost      CostClass
 		alias     AliasState
 		parent    bool
+		unsafe    UnsafeClass
 	}{
-		{claim: "ffi_pointer_external_unknown", validator: "external_pointer_provenance_validator", level: ClaimConservative, cost: CostConservativeFallback},
+		{claim: "ffi_pointer_external_unknown", validator: "external_pointer_provenance_validator", level: ClaimConservative, cost: CostConservativeFallback, unsafe: UnsafeClass("external_unsafe_island")},
 		{claim: "ffi_call_may_retain_borrow", validator: "ffi_lifetime_conservative_validator", level: ClaimConservative, cost: CostConservativeFallback, parent: true},
 		{claim: "ffi_noalias_invalidated_by_external_call", validator: "ffi_noalias_conservative_validator", level: ClaimConservative, cost: CostConservativeFallback, alias: AliasInvalidatedByCall, parent: true},
-		{claim: "safe_wrapper_promotion_rejected_without_contract", validator: "safe_wrapper_promotion_validator", level: ClaimRejected, cost: CostUnsupportedRejected, parent: true},
-		{claim: "external_pointer_provenance_rejected", validator: "external_pointer_provenance_validator", level: ClaimRejected, cost: CostUnsupportedRejected, parent: true},
+		{claim: "safe_wrapper_promotion_rejected_without_contract", validator: "safe_wrapper_promotion_validator", level: ClaimRejected, cost: CostUnsupportedRejected, parent: true, unsafe: UnsafeClass("external_unsafe_island")},
+		{claim: "external_pointer_provenance_rejected", validator: "external_pointer_provenance_validator", level: ClaimRejected, cost: CostUnsupportedRejected, parent: true, unsafe: UnsafeClass("external_unsafe_island")},
 	} {
+		if tc.unsafe == "" {
+			tc.unsafe = UnsafeUnknown
+		}
 		row, ok := reportRowByClaim(report, tc.claim)
 		if !ok {
 			t.Fatalf("memory report missing v7 claim %q:\n%+v", tc.claim, report.Rows)
 		}
 		if row.ValidatorName != tc.validator ||
 			row.ProvenanceClass != ProvenanceUnsafeUnknown ||
-			row.UnsafeClass != UnsafeUnknown ||
+			row.UnsafeClass != tc.unsafe ||
 			row.ClaimLevel != tc.level ||
 			row.CostClass != tc.cost {
-			t.Fatalf("%s row = %+v, want validator %s unsafe_unknown level %s cost %s", tc.claim, row, tc.validator, tc.level, tc.cost)
+			t.Fatalf("%s row = %+v, want validator %s unsafe %s level %s cost %s", tc.claim, row, tc.validator, tc.unsafe, tc.level, tc.cost)
 		}
 		if tc.alias != "" && row.AliasState != tc.alias {
 			t.Fatalf("%s row = %+v, want alias %s", tc.claim, row, tc.alias)
@@ -2147,7 +2154,7 @@ func TestMemoryIdealV7ProjectsFFICallExternalFacts(t *testing.T) {
 	}
 	for _, forbidden := range []string{"safe_known", "provenance_known", "no_alias", "bounds_check_eliminated", "index_in_range"} {
 		for _, row := range report.Rows {
-			if row.UnsafeClass == UnsafeUnknown && row.Claim == forbidden {
+			if hasUnsafeUnknownClass(row.ProvenanceClass, row.UnsafeClass) && row.Claim == forbidden {
 				t.Fatalf("external/unsafe pointer emitted forbidden claim %q: %+v", forbidden, row)
 			}
 		}

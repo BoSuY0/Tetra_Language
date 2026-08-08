@@ -71,14 +71,14 @@ goal-forge, goal-loop, and define-goal discipline.
 
 ## Latest Batch
 
-latest_completed: `MEM-ISLAND-P05` BCE typed proof IR slice
-latest_evidence: RED/GREEN added PLIR `ProofTerm` metadata for bounds-check
-proofs, typed term verifier checks for subject base/index/range plus island
-epoch/base fields, validation `ProofReport` propagation, memoryfacts/report/CLI
-typed proof fields, and explicit-island allocplan identity projection from
-PLIR; latest P05 package sweep, compiler report sweep, `git diff --check`, and
-`graphify update .` passed with `21934 nodes`, `68314 edges`,
-`1191 communities`
-next_recommended: start `MEM-ISLAND-P06` storage/lowering truth; keep noalias,
-storage, and island-move proof terms explicit, sanitizer traps for P10,
-independent verifier for P11, and release attestation for P16
+latest_completed: `MEM-ISLAND-P18` final production audit evidence stack
+latest_evidence: P18 added
+`docs/audits/tetra-memory-islands-production-final.md` with DOD-01..DOD-23,
+live `.git` and HEAD evidence, `MEM-ISLAND-P14` exclusion, final Linux-x64
+artifact paths, exact command evidence, and conservative nonclaims. Final
+focused compiler/validator gates, broad package sweep, `scripts/ci/test.sh`,
+release smoke, short fuzz, `verify-docs`, and `validate-manifest` passed after
+bounded short-fuzz stabilization (`--short` now uses `5s`; manifest/capsule
+fuzz targets reject oversized inputs).
+next_recommended: final status/diff audit, then mark the active goal complete;
+every retained `GOAL.md done_when` item is proven in the final audit evidence.

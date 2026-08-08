@@ -400,6 +400,85 @@ func TestVerifyFunctionRejectsModuleBoundaryBorrowedReturnWithoutRegionSummary(t
 	}
 }
 
+func TestVerifyFunctionDoesNotRequireBorrowOwnershipForOwnedParamReturn(t *testing.T) {
+	err := VerifyFunction(Function{
+		Name:   "pass",
+		Module: "lib.async_slice_memory",
+		Summary: &FunctionSummary{
+			ParamNames: []string{"bytes"},
+			ParamTypes: []string{"[]u8"},
+			ReturnType: "[]u8",
+		},
+		Values: []Value{{
+			ID:         "param:bytes",
+			Kind:       ValueParam,
+			Type:       "[]u8",
+			Region:     "fn:pass",
+			Provenance: Provenance{Kind: ProvenanceParam, Root: "bytes"},
+			Lifetime:   Lifetime{Birth: "entry", Death: "return", Owner: "bytes"},
+			Borrow:     BorrowImm,
+			Escape:     EscapeReturn,
+		}},
+		Ops: []Operation{{ID: "return_bytes", Kind: OpReturn, Source: "async_slice_memory.tetra:10:5", Inputs: []string{"bytes"}}},
+	})
+	if err != nil {
+		t.Fatalf("VerifyFunction: %v", err)
+	}
+}
+
+func TestVerifyFunctionDoesNotTreatResourceModuleNameAsBorrowedMemoryReturn(t *testing.T) {
+	err := VerifyFunction(Function{
+		Name:   "lib.resources.pass",
+		Module: "lib.resources",
+		Summary: &FunctionSummary{
+			ParamNames: []string{"msg"},
+			ParamTypes: []string{"lib.resources.MoveMsg"},
+			ReturnType: "lib.resources.MoveMsg",
+		},
+		Values: []Value{{
+			ID:         "param:msg",
+			Kind:       ValueParam,
+			Type:       "lib.resources.MoveMsg",
+			Region:     "fn:pass",
+			Provenance: Provenance{Kind: ProvenanceParam, Root: "msg"},
+			Lifetime:   Lifetime{Birth: "entry", Death: "return", Owner: "msg"},
+			Escape:     EscapeReturn,
+		}},
+		Ops: []Operation{{ID: "return_msg", Kind: OpReturn, Source: "resources.tetra:17:5", Inputs: []string{"msg"}}},
+	})
+	if err != nil {
+		t.Fatalf("VerifyFunction: %v", err)
+	}
+}
+
+func TestVerifyFunctionDoesNotRequireBorrowOwnershipForIslandHandleReturn(t *testing.T) {
+	err := VerifyFunction(Function{
+		Name:   "alias_region",
+		Module: "examples.microservices.memory_island_alias_region_service",
+		Summary: &FunctionSummary{
+			ParamNames: []string{"region"},
+			ParamTypes: []string{"island"},
+			ReturnType: "island",
+			ReturnResourceSummary: map[string][]ResourceProvenance{
+				"": {{ParamIndex: 0}},
+			},
+		},
+		Values: []Value{{
+			ID:         "param:region",
+			Kind:       ValueParam,
+			Type:       "island",
+			Region:     "fn:alias_region",
+			Provenance: Provenance{Kind: ProvenanceParam, Root: "region"},
+			Lifetime:   Lifetime{Birth: "entry", Death: "return", Owner: "region"},
+			Escape:     EscapeReturn,
+		}},
+		Ops: []Operation{{ID: "return_region", Kind: OpReturn, Source: "region.tetra:8:5", Inputs: []string{"region"}}},
+	})
+	if err != nil {
+		t.Fatalf("VerifyFunction: %v", err)
+	}
+}
+
 func TestFromCheckedProgramRecordsWhileRangeCFGAndProofUse(t *testing.T) {
 	checked := checkedProgram(t, `
 func sum(xs: []i32) -> Int

@@ -20,42 +20,44 @@ type Report struct {
 }
 
 type ReportRow struct {
-	ProgramID             string          `json:"program_id,omitempty"`
-	FunctionID            string          `json:"function_id,omitempty"`
-	ValueID               string          `json:"value_id,omitempty"`
-	IslandID              string          `json:"island_id,omitempty"`
-	Epoch                 int             `json:"epoch,omitempty"`
-	BaseID                string          `json:"base_id,omitempty"`
-	SiteID                string          `json:"site_id,omitempty"`
-	SourceSpan            string          `json:"source_span,omitempty"`
-	SourceFactID          FactID          `json:"source_fact_id,omitempty"`
-	ParentFactID          FactID          `json:"parent_fact_id,omitempty"`
-	LoweredArtifactID     string          `json:"lowered_artifact_id,omitempty"`
-	SourceStage           SourceStage     `json:"source_stage,omitempty"`
-	Claim                 string          `json:"claim,omitempty"`
-	ClaimLevel            ClaimLevel      `json:"claim_level,omitempty"`
-	ProvenanceClass       ProvenanceClass `json:"provenance_class,omitempty"`
-	OwnerID               string          `json:"owner_id,omitempty"`
-	ParamIndex            *int            `json:"param_index,omitempty"`
-	ParamPath             string          `json:"param_path,omitempty"`
-	BorrowState           BorrowState     `json:"borrow_state,omitempty"`
-	EscapeState           EscapeState     `json:"escape_state,omitempty"`
-	AliasState            AliasState      `json:"alias_state,omitempty"`
-	UnsafeClass           UnsafeClass     `json:"unsafe_class,omitempty"`
-	AllocationSiteID      string          `json:"allocation_site_id,omitempty"`
-	PlannedStorage        StorageClass    `json:"planned_storage,omitempty"`
-	ActualLoweringStorage StorageClass    `json:"actual_lowering_storage,omitempty"`
-	ProofID               string          `json:"proof_id,omitempty"`
-	ProofKind             string          `json:"proof_kind,omitempty"`
-	ProofSubjectBaseID    string          `json:"proof_subject_base_id,omitempty"`
-	ProofIndexValueID     string          `json:"proof_index_value_id,omitempty"`
-	ProofOperation        string          `json:"proof_operation,omitempty"`
-	ProofRange            string          `json:"proof_range,omitempty"`
-	ValidatorName         string          `json:"validator_name,omitempty"`
-	ValidatorStatus       ValidatorStatus `json:"validator_status,omitempty"`
-	CostClass             CostClass       `json:"cost_class,omitempty"`
-	NormalBuildCheck      bool            `json:"normal_build_check,omitempty"`
-	Reason                string          `json:"reason,omitempty"`
+	ProgramID              string          `json:"program_id,omitempty"`
+	FunctionID             string          `json:"function_id,omitempty"`
+	ValueID                string          `json:"value_id,omitempty"`
+	IslandID               string          `json:"island_id,omitempty"`
+	Epoch                  int             `json:"epoch,omitempty"`
+	BaseID                 string          `json:"base_id,omitempty"`
+	SiteID                 string          `json:"site_id,omitempty"`
+	SourceSpan             string          `json:"source_span,omitempty"`
+	SourceFactID           FactID          `json:"source_fact_id,omitempty"`
+	ParentFactID           FactID          `json:"parent_fact_id,omitempty"`
+	LoweredArtifactID      string          `json:"lowered_artifact_id,omitempty"`
+	SourceStage            SourceStage     `json:"source_stage,omitempty"`
+	Claim                  string          `json:"claim,omitempty"`
+	ClaimLevel             ClaimLevel      `json:"claim_level,omitempty"`
+	ProvenanceClass        ProvenanceClass `json:"provenance_class,omitempty"`
+	OwnerID                string          `json:"owner_id,omitempty"`
+	ParamIndex             *int            `json:"param_index,omitempty"`
+	ParamPath              string          `json:"param_path,omitempty"`
+	BorrowState            BorrowState     `json:"borrow_state,omitempty"`
+	EscapeState            EscapeState     `json:"escape_state,omitempty"`
+	AliasState             AliasState      `json:"alias_state,omitempty"`
+	UnsafeClass            UnsafeClass     `json:"unsafe_class,omitempty"`
+	AllocationSiteID       string          `json:"allocation_site_id,omitempty"`
+	PlannedStorage         StorageClass    `json:"planned_storage,omitempty"`
+	ActualLoweringStorage  StorageClass    `json:"actual_lowering_storage,omitempty"`
+	ProofID                string          `json:"proof_id,omitempty"`
+	ProofKind              string          `json:"proof_kind,omitempty"`
+	ProofSubjectBaseID     string          `json:"proof_subject_base_id,omitempty"`
+	ProofIndexValueID      string          `json:"proof_index_value_id,omitempty"`
+	ProofOperation         string          `json:"proof_operation,omitempty"`
+	ProofRange             string          `json:"proof_range,omitempty"`
+	ProofLoweredArtifactID string          `json:"proof_lowered_artifact_id,omitempty"`
+	ProofTarget            string          `json:"proof_target,omitempty"`
+	ValidatorName          string          `json:"validator_name,omitempty"`
+	ValidatorStatus        ValidatorStatus `json:"validator_status,omitempty"`
+	CostClass              CostClass       `json:"cost_class,omitempty"`
+	NormalBuildCheck       bool            `json:"normal_build_check,omitempty"`
+	Reason                 string          `json:"reason,omitempty"`
 }
 
 func BuildReportFromGraph(graph *Graph) Report {
@@ -145,6 +147,7 @@ func compareReportRows(a ReportRow, b ReportRow) int {
 		{fmt.Sprintf("%010d", a.Epoch), fmt.Sprintf("%010d", b.Epoch)},
 		{a.BaseID, b.BaseID},
 		{a.ProofID, b.ProofID},
+		{a.ProofTarget, b.ProofTarget},
 		{a.SiteID, b.SiteID},
 		{a.ValueID, b.ValueID},
 		{a.Claim, b.Claim},
@@ -219,42 +222,44 @@ func rowFromFact(fact Fact) ReportRow {
 		status = ValidatorFail
 	}
 	return ReportRow{
-		ProgramID:             fact.ProgramID,
-		FunctionID:            fact.FunctionID,
-		ValueID:               fact.ValueID,
-		IslandID:              fact.IslandID,
-		Epoch:                 fact.Epoch,
-		BaseID:                fact.BaseID,
-		SiteID:                fact.SiteID,
-		SourceSpan:            fact.SourceSpan,
-		SourceFactID:          fact.ID,
-		ParentFactID:          fact.ParentFactID,
-		LoweredArtifactID:     fact.LoweredArtifactID,
-		SourceStage:           fact.SourceStage,
-		Claim:                 fact.Claim,
-		ClaimLevel:            level,
-		ProvenanceClass:       fact.ProvenanceClass,
-		OwnerID:               fact.OwnerID,
-		ParamIndex:            fact.ParamIndex,
-		ParamPath:             fact.ParamPath,
-		BorrowState:           fact.BorrowState,
-		EscapeState:           fact.EscapeState,
-		AliasState:            fact.AliasState,
-		UnsafeClass:           fact.UnsafeClass,
-		AllocationSiteID:      fact.AllocationSiteID,
-		PlannedStorage:        fact.StoragePlan,
-		ActualLoweringStorage: fact.ActualLoweringStorage,
-		ProofID:               fact.ProofID,
-		ProofKind:             fact.ProofKind,
-		ProofSubjectBaseID:    fact.ProofSubjectBaseID,
-		ProofIndexValueID:     fact.ProofIndexValueID,
-		ProofOperation:        fact.ProofOperation,
-		ProofRange:            fact.ProofRange,
-		ValidatorName:         fact.ValidatorName,
-		ValidatorStatus:       status,
-		CostClass:             fact.CostClass,
-		NormalBuildCheck:      fact.NormalBuildCheck,
-		Reason:                fact.Reason,
+		ProgramID:              fact.ProgramID,
+		FunctionID:             fact.FunctionID,
+		ValueID:                fact.ValueID,
+		IslandID:               fact.IslandID,
+		Epoch:                  fact.Epoch,
+		BaseID:                 fact.BaseID,
+		SiteID:                 fact.SiteID,
+		SourceSpan:             fact.SourceSpan,
+		SourceFactID:           fact.ID,
+		ParentFactID:           fact.ParentFactID,
+		LoweredArtifactID:      fact.LoweredArtifactID,
+		SourceStage:            fact.SourceStage,
+		Claim:                  fact.Claim,
+		ClaimLevel:             level,
+		ProvenanceClass:        fact.ProvenanceClass,
+		OwnerID:                fact.OwnerID,
+		ParamIndex:             fact.ParamIndex,
+		ParamPath:              fact.ParamPath,
+		BorrowState:            fact.BorrowState,
+		EscapeState:            fact.EscapeState,
+		AliasState:             fact.AliasState,
+		UnsafeClass:            fact.UnsafeClass,
+		AllocationSiteID:       fact.AllocationSiteID,
+		PlannedStorage:         fact.StoragePlan,
+		ActualLoweringStorage:  fact.ActualLoweringStorage,
+		ProofID:                fact.ProofID,
+		ProofKind:              fact.ProofKind,
+		ProofSubjectBaseID:     fact.ProofSubjectBaseID,
+		ProofIndexValueID:      fact.ProofIndexValueID,
+		ProofOperation:         fact.ProofOperation,
+		ProofRange:             fact.ProofRange,
+		ProofLoweredArtifactID: fact.ProofLoweredArtifactID,
+		ProofTarget:            fact.ProofTarget,
+		ValidatorName:          fact.ValidatorName,
+		ValidatorStatus:        status,
+		CostClass:              fact.CostClass,
+		NormalBuildCheck:       fact.NormalBuildCheck,
+		Reason:                 fact.Reason,
 	}
 }
 
@@ -300,6 +305,8 @@ func validateReportProjectionRow(index int, row ReportRow, expected ReportRow) [
 	issues = appendProjectionMismatch(issues, index, "proof_index_value_id", row.ProofIndexValueID, expected.ProofIndexValueID)
 	issues = appendProjectionMismatch(issues, index, "proof_operation", row.ProofOperation, expected.ProofOperation)
 	issues = appendProjectionMismatch(issues, index, "proof_range", row.ProofRange, expected.ProofRange)
+	issues = appendProjectionMismatch(issues, index, "proof_lowered_artifact_id", row.ProofLoweredArtifactID, expected.ProofLoweredArtifactID)
+	issues = appendProjectionMismatch(issues, index, "proof_target", row.ProofTarget, expected.ProofTarget)
 	issues = appendProjectionMismatch(issues, index, "validator_name", row.ValidatorName, expected.ValidatorName)
 	issues = appendProjectionMismatch(issues, index, "validator_status", row.ValidatorStatus, expected.ValidatorStatus)
 	issues = appendProjectionMismatch(issues, index, "cost_class", row.CostClass, expected.CostClass)
@@ -330,7 +337,7 @@ func optionalIntValue(value *int) any {
 }
 
 func isConservativeUnknownFact(fact Fact) bool {
-	if fact.ProvenanceClass != ProvenanceUnsafeUnknown && fact.UnsafeClass != UnsafeUnknown {
+	if !hasUnsafeUnknownClass(fact.ProvenanceClass, fact.UnsafeClass) {
 		return false
 	}
 	return true
@@ -469,6 +476,9 @@ func validateReportRow(index int, row ReportRow) []string {
 	if row.ClaimLevel == ClaimValidated && runtimeProofRequiredStorage(row.PlannedStorage, row.ActualLoweringStorage) {
 		issues = append(issues, fmt.Sprintf("%s: validated runtime boundary storage %q/%q requires production runtime proof", prefix, row.PlannedStorage, row.ActualLoweringStorage))
 	}
+	if row.ClaimLevel == ClaimValidated && storageTypedProofRequired(row.Claim, row.PlannedStorage, row.ActualLoweringStorage) {
+		issues = append(issues, validateTypedStorageProofFields(prefix, row.Claim, row.ProofID, row.ProofKind, row.ProofSubjectBaseID, row.ProofOperation, row.AllocationSiteID, row.BaseID, row.ValueID, row.LoweredArtifactID, row.ProofLoweredArtifactID, row.ProofTarget)...)
+	}
 	if trustedStorageHeapFallback(row.PlannedStorage, row.ActualLoweringStorage) && strings.TrimSpace(row.Reason) == "" {
 		issues = append(issues, prefix+": heap/conservative fallback requires reason")
 	}
@@ -523,4 +533,25 @@ func missingTypedProofFields(proofID string, proofKind string, subjectBaseID str
 		missing = append(missing, "proof_range")
 	}
 	return missing
+}
+
+func validateTypedStorageProofFields(prefix string, claim string, proofID string, proofKind string, subjectBaseID string, operation string, allocationSiteID string, baseID string, valueID string, loweredArtifactID string, proofLoweredArtifactID string, proofTarget string) []string {
+	var issues []string
+	if missing := missingTypedStorageProofFields(proofID, proofKind, subjectBaseID, operation, loweredArtifactID, proofLoweredArtifactID, proofTarget); len(missing) > 0 {
+		issues = append(issues, fmt.Sprintf("%s: validated storage claim %q requires typed storage proof fields: %s", prefix, claim, strings.Join(missing, ", ")))
+	}
+	if strings.TrimSpace(proofKind) != "" && proofKind != memoryvocab.ProofKindStorage {
+		issues = append(issues, fmt.Sprintf("%s: validated storage claim %q requires proof_kind %q, got %q", prefix, claim, memoryvocab.ProofKindStorage, proofKind))
+	}
+	if strings.TrimSpace(operation) != "" && !memoryvocab.StorageProofOperationAllowed(operation) {
+		issues = append(issues, fmt.Sprintf("%s: validated storage claim %q has unsupported proof_operation %q", prefix, claim, operation))
+	}
+	expectedSubject := nonEmpty(allocationSiteID, baseID, valueID)
+	if expectedSubject != "" && strings.TrimSpace(subjectBaseID) != "" && subjectBaseID != expectedSubject {
+		issues = append(issues, fmt.Sprintf("%s: proof_subject_base_id %q does not match storage subject %q", prefix, subjectBaseID, expectedSubject))
+	}
+	if strings.TrimSpace(loweredArtifactID) != "" && strings.TrimSpace(proofLoweredArtifactID) != "" && proofLoweredArtifactID != loweredArtifactID {
+		issues = append(issues, fmt.Sprintf("%s: proof_lowered_artifact_id %q does not match lowered_artifact_id %q", prefix, proofLoweredArtifactID, loweredArtifactID))
+	}
+	return issues
 }

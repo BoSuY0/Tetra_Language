@@ -3,11 +3,11 @@ package memoryfacts
 import "tetra_language/compiler/memoryvocab"
 
 func isUnsafeUnknown(f Fact) bool {
-	return f.ProvenanceClass == ProvenanceUnsafeUnknown || f.UnsafeClass == UnsafeUnknown
+	return memoryvocab.UnsafeUnknownRow(string(f.ProvenanceClass), string(f.UnsafeClass))
 }
 
 func hasUnsafeUnknownClass(provenance ProvenanceClass, unsafe UnsafeClass) bool {
-	return provenance == ProvenanceUnsafeUnknown || unsafe == UnsafeUnknown
+	return memoryvocab.UnsafeUnknownRow(string(provenance), string(unsafe))
 }
 
 func isSafeProvenance(p ProvenanceClass) bool {
@@ -15,7 +15,7 @@ func isSafeProvenance(p ProvenanceClass) bool {
 }
 
 func hasSafeProvenanceFromUnsafeUnknown(provenance ProvenanceClass, unsafe UnsafeClass) bool {
-	return isSafeProvenance(provenance) && unsafe == UnsafeUnknown
+	return isSafeProvenance(provenance) && memoryvocab.UnsafeUnknownRow("", string(unsafe))
 }
 
 func requiresLoweredArtifact(f Fact) bool {
@@ -58,7 +58,7 @@ func inferCostClass(f Fact) CostClass {
 		string(f.StoragePlan),
 		string(f.ActualLoweringStorage),
 		f.ClaimLevelRejected(),
-		isUnsafeUnknown(f) || f.ProvenanceClass == ProvenanceUnsafeUnknown || f.UnsafeClass == UnsafeUnknown,
+		isUnsafeUnknown(f),
 		string(f.EscapeState),
 		string(f.AliasState),
 	))
@@ -114,6 +114,14 @@ func validatedTrustedStorageHeapFallback(planned, actual StorageClass) bool {
 
 func runtimeProofRequiredStorage(planned, actual StorageClass) bool {
 	return memoryvocab.RuntimeProofRequiredStorage(string(planned), string(actual))
+}
+
+func storageTypedProofRequired(claim string, planned StorageClass, actual StorageClass) bool {
+	return memoryvocab.TrustedStorageProofRequired(claim, string(ClaimValidated), string(planned), string(actual))
+}
+
+func missingTypedStorageProofFields(proofID string, proofKind string, subjectBaseID string, operation string, loweredArtifactID string, proofLoweredArtifactID string, proofTarget string) []string {
+	return memoryvocab.MissingStorageProofFields(proofID, proofKind, subjectBaseID, operation, loweredArtifactID, proofLoweredArtifactID, proofTarget)
 }
 
 func trustedStorageHeapFallback(planned, actual StorageClass) bool {

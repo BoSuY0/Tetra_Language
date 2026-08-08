@@ -21,47 +21,50 @@ type memoryReport struct {
 }
 
 type memoryReportRow struct {
-	ProgramID             string `json:"program_id,omitempty"`
-	FunctionID            string `json:"function_id,omitempty"`
-	ValueID               string `json:"value_id,omitempty"`
-	IslandID              string `json:"island_id,omitempty"`
-	Epoch                 int    `json:"epoch,omitempty"`
-	BaseID                string `json:"base_id,omitempty"`
-	SiteID                string `json:"site_id,omitempty"`
-	SourceSpan            string `json:"source_span,omitempty"`
-	SourceFactID          string `json:"source_fact_id,omitempty"`
-	ParentFactID          string `json:"parent_fact_id,omitempty"`
-	LoweredArtifactID     string `json:"lowered_artifact_id,omitempty"`
-	SourceStage           string `json:"source_stage,omitempty"`
-	Claim                 string `json:"claim,omitempty"`
-	ClaimLevel            string `json:"claim_level,omitempty"`
-	ProvenanceClass       string `json:"provenance_class,omitempty"`
-	OwnerID               string `json:"owner_id,omitempty"`
-	ParamIndex            *int   `json:"param_index,omitempty"`
-	ParamPath             string `json:"param_path,omitempty"`
-	BorrowState           string `json:"borrow_state,omitempty"`
-	EscapeState           string `json:"escape_state,omitempty"`
-	AliasState            string `json:"alias_state,omitempty"`
-	UnsafeClass           string `json:"unsafe_class,omitempty"`
-	AllocationSiteID      string `json:"allocation_site_id,omitempty"`
-	PlannedStorage        string `json:"planned_storage,omitempty"`
-	ActualLoweringStorage string `json:"actual_lowering_storage,omitempty"`
-	ProofID               string `json:"proof_id,omitempty"`
-	ProofKind             string `json:"proof_kind,omitempty"`
-	ProofSubjectBaseID    string `json:"proof_subject_base_id,omitempty"`
-	ProofIndexValueID     string `json:"proof_index_value_id,omitempty"`
-	ProofOperation        string `json:"proof_operation,omitempty"`
-	ProofRange            string `json:"proof_range,omitempty"`
-	ValidatorName         string `json:"validator_name,omitempty"`
-	ValidatorStatus       string `json:"validator_status,omitempty"`
-	CostClass             string `json:"cost_class,omitempty"`
-	NormalBuildCheck      bool   `json:"normal_build_check,omitempty"`
-	Reason                string `json:"reason,omitempty"`
+	ProgramID              string `json:"program_id,omitempty"`
+	FunctionID             string `json:"function_id,omitempty"`
+	ValueID                string `json:"value_id,omitempty"`
+	IslandID               string `json:"island_id,omitempty"`
+	Epoch                  int    `json:"epoch,omitempty"`
+	BaseID                 string `json:"base_id,omitempty"`
+	SiteID                 string `json:"site_id,omitempty"`
+	SourceSpan             string `json:"source_span,omitempty"`
+	SourceFactID           string `json:"source_fact_id,omitempty"`
+	ParentFactID           string `json:"parent_fact_id,omitempty"`
+	LoweredArtifactID      string `json:"lowered_artifact_id,omitempty"`
+	SourceStage            string `json:"source_stage,omitempty"`
+	Claim                  string `json:"claim,omitempty"`
+	ClaimLevel             string `json:"claim_level,omitempty"`
+	ProvenanceClass        string `json:"provenance_class,omitempty"`
+	OwnerID                string `json:"owner_id,omitempty"`
+	ParamIndex             *int   `json:"param_index,omitempty"`
+	ParamPath              string `json:"param_path,omitempty"`
+	BorrowState            string `json:"borrow_state,omitempty"`
+	EscapeState            string `json:"escape_state,omitempty"`
+	AliasState             string `json:"alias_state,omitempty"`
+	UnsafeClass            string `json:"unsafe_class,omitempty"`
+	AllocationSiteID       string `json:"allocation_site_id,omitempty"`
+	PlannedStorage         string `json:"planned_storage,omitempty"`
+	ActualLoweringStorage  string `json:"actual_lowering_storage,omitempty"`
+	ProofID                string `json:"proof_id,omitempty"`
+	ProofKind              string `json:"proof_kind,omitempty"`
+	ProofSubjectBaseID     string `json:"proof_subject_base_id,omitempty"`
+	ProofIndexValueID      string `json:"proof_index_value_id,omitempty"`
+	ProofOperation         string `json:"proof_operation,omitempty"`
+	ProofRange             string `json:"proof_range,omitempty"`
+	ProofLoweredArtifactID string `json:"proof_lowered_artifact_id,omitempty"`
+	ProofTarget            string `json:"proof_target,omitempty"`
+	ValidatorName          string `json:"validator_name,omitempty"`
+	ValidatorStatus        string `json:"validator_status,omitempty"`
+	CostClass              string `json:"cost_class,omitempty"`
+	NormalBuildCheck       bool   `json:"normal_build_check,omitempty"`
+	Reason                 string `json:"reason,omitempty"`
 }
 
 type allocationPlanReport struct {
 	SchemaVersion int                        `json:"schema_version"`
 	Kind          string                     `json:"kind"`
+	Target        string                     `json:"target,omitempty"`
 	Functions     []allocationReportFunction `json:"functions,omitempty"`
 }
 
@@ -161,6 +164,7 @@ func readAllocationReport(path string) (allocationPlanReport, error) {
 }
 
 type allocationArtifact struct {
+	target       string
 	functionName string
 	allocation   allocationReportAllocation
 }
@@ -178,7 +182,7 @@ func validateLoweredArtifactsAgainstAllocationReport(report memoryReport, allocR
 			}
 			issues = append(issues, validateAllocationArtifactContract(fmt.Sprintf("allocation report %s/%s", fn.Name, alloc.ID), alloc)...)
 			id := fmt.Sprintf("ir:%s:%s:%s", fn.Name, alloc.ID, alloc.ActualLoweringStorage)
-			artifacts[id] = allocationArtifact{functionName: fn.Name, allocation: alloc}
+			artifacts[id] = allocationArtifact{target: allocReport.Target, functionName: fn.Name, allocation: alloc}
 		}
 	}
 	for i, row := range report.Rows {
@@ -314,6 +318,9 @@ func validateRowAgainstAllocationArtifact(index int, row memoryReportRow, artifa
 	}
 	if row.ActualLoweringStorage != "" && row.ActualLoweringStorage != alloc.ActualLoweringStorage {
 		issues = append(issues, fmt.Sprintf("%s: actual_lowering_storage %q does not match allocation report actual_lowering_storage %q for lowered_artifact_id %q", prefix, row.ActualLoweringStorage, alloc.ActualLoweringStorage, row.LoweredArtifactID))
+	}
+	if row.ProofTarget != "" && artifact.target != "" && row.ProofTarget != artifact.target {
+		issues = append(issues, fmt.Sprintf("%s: proof_target %q does not match allocation report target %q for lowered_artifact_id %q", prefix, row.ProofTarget, artifact.target, row.LoweredArtifactID))
 	}
 	return issues
 }
@@ -451,7 +458,7 @@ func validateRow(index int, row memoryReportRow) []string {
 	if row.ClaimLevel == "validated" && memoryvocab.IslandKernelClaimValidatorMismatch(row.Claim, row.ValidatorName) {
 		issues = append(issues, fmt.Sprintf("%s: validated island claim %q requires validator_name %q", prefix, row.Claim, memoryvocab.RequiredIslandKernelClaimValidator(row.Claim)))
 	}
-	if safeProvenance(row.ProvenanceClass) && row.UnsafeClass == "unsafe_unknown" {
+	if safeProvenance(row.ProvenanceClass) && unsafeUnknownRow(row) {
 		issues = append(issues, fmt.Sprintf("%s: %s claim cannot be sourced from unsafe_unknown", prefix, row.ProvenanceClass))
 	}
 	if unsafeUnknownRow(row) && unsafeUnknownOptimizationClaim(row.Claim, row.AliasState) {
@@ -505,6 +512,9 @@ func validateRow(index int, row memoryReportRow) []string {
 	}
 	if row.ClaimLevel == "validated" && runtimeProofRequiredStorage(row.PlannedStorage, row.ActualLoweringStorage) {
 		issues = append(issues, fmt.Sprintf("%s: validated runtime boundary storage %q/%q requires production runtime proof", prefix, row.PlannedStorage, row.ActualLoweringStorage))
+	}
+	if row.ClaimLevel == "validated" && storageTypedProofRequired(row.Claim, row.PlannedStorage, row.ActualLoweringStorage) {
+		issues = append(issues, validateTypedStorageProofFields(prefix, row.Claim, row.ProofID, row.ProofKind, row.ProofSubjectBaseID, row.ProofOperation, row.AllocationSiteID, row.BaseID, row.ValueID, row.LoweredArtifactID, row.ProofLoweredArtifactID, row.ProofTarget)...)
 	}
 	return issues
 }
@@ -627,6 +637,14 @@ func runtimeProofRequiredStorage(planned string, actual string) bool {
 	return memoryvocab.RuntimeProofRequiredStorage(planned, actual)
 }
 
+func storageTypedProofRequired(claim string, planned string, actual string) bool {
+	return memoryvocab.TrustedStorageProofRequired(claim, "validated", planned, actual)
+}
+
+func missingTypedStorageProofFields(proofID string, proofKind string, subjectBaseID string, operation string, loweredArtifactID string, proofLoweredArtifactID string, proofTarget string) []string {
+	return memoryvocab.MissingStorageProofFields(proofID, proofKind, subjectBaseID, operation, loweredArtifactID, proofLoweredArtifactID, proofTarget)
+}
+
 func trustedStorageForUnsafeUnknown(value string) bool {
 	return memoryvocab.UnsafeUnknownTrustedStorage(value, "")
 }
@@ -661,4 +679,34 @@ func islandBackedReportRow(row memoryReportRow) bool {
 
 func rowRequiresArtifact(row memoryReportRow) bool {
 	return memoryvocab.RowRequiresArtifact(row.PlannedStorage, row.ActualLoweringStorage, row.Claim)
+}
+
+func validateTypedStorageProofFields(prefix string, claim string, proofID string, proofKind string, subjectBaseID string, operation string, allocationSiteID string, baseID string, valueID string, loweredArtifactID string, proofLoweredArtifactID string, proofTarget string) []string {
+	var issues []string
+	if missing := missingTypedStorageProofFields(proofID, proofKind, subjectBaseID, operation, loweredArtifactID, proofLoweredArtifactID, proofTarget); len(missing) > 0 {
+		issues = append(issues, fmt.Sprintf("%s: validated storage claim %q requires typed storage proof fields: %s", prefix, claim, strings.Join(missing, ", ")))
+	}
+	if strings.TrimSpace(proofKind) != "" && proofKind != memoryvocab.ProofKindStorage {
+		issues = append(issues, fmt.Sprintf("%s: validated storage claim %q requires proof_kind %q, got %q", prefix, claim, memoryvocab.ProofKindStorage, proofKind))
+	}
+	if strings.TrimSpace(operation) != "" && !memoryvocab.StorageProofOperationAllowed(operation) {
+		issues = append(issues, fmt.Sprintf("%s: validated storage claim %q has unsupported proof_operation %q", prefix, claim, operation))
+	}
+	expectedSubject := firstNonEmpty(allocationSiteID, baseID, valueID)
+	if expectedSubject != "" && strings.TrimSpace(subjectBaseID) != "" && subjectBaseID != expectedSubject {
+		issues = append(issues, fmt.Sprintf("%s: proof_subject_base_id %q does not match storage subject %q", prefix, subjectBaseID, expectedSubject))
+	}
+	if strings.TrimSpace(loweredArtifactID) != "" && strings.TrimSpace(proofLoweredArtifactID) != "" && proofLoweredArtifactID != loweredArtifactID {
+		issues = append(issues, fmt.Sprintf("%s: proof_lowered_artifact_id %q does not match lowered_artifact_id %q", prefix, proofLoweredArtifactID, loweredArtifactID))
+	}
+	return issues
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }

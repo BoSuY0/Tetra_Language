@@ -1308,7 +1308,7 @@ func emitIslandNew(e *emitter, pop func(int) error, push func(int), opt x64.Code
 	e.movMemEaxPtrImm32(uint32(headerSize))
 	e.movMemEaxDispEcx(4)
 	e.movMemEaxDispEcx(8)
-	e.movMemEaxDispImm32(12, 0)
+	e.movMemEaxDispImm32(byte(runtimeabi.IslandDebugHeaderLiveStateOffset), 0)
 	e.pushEax()
 	push(1)
 	return patchExitBranches(e, []int{negativeAt, overflowAt, failAt}, 2)
@@ -1397,7 +1397,7 @@ func emitIslandFree(e *emitter, pop func(int) error, opt x64.CodegenOptions) err
 	}
 	e.popEbx()
 	if opt.IslandsDebug {
-		e.movEaxFromEbxDisp(12)
+		e.movEaxFromEbxDisp(byte(runtimeabi.IslandDebugHeaderLiveStateOffset))
 		e.testEaxEax()
 		okAt := e.jzRel32()
 		emitExit(e, 2)
@@ -1405,7 +1405,7 @@ func emitIslandFree(e *emitter, pop func(int) error, opt x64.CodegenOptions) err
 		if err := e.patchRel32(okAt, okOff); err != nil {
 			return err
 		}
-		e.movMemEbxDispImm32(12, 1)
+		e.movMemEbxDispImm32(byte(runtimeabi.IslandDebugHeaderLiveStateOffset), 1)
 		e.movEcxFromEbxDisp(8)
 		e.subEcxImm32(x64.IslandsDebugPageSize)
 		e.addEbxImm32(x64.IslandsDebugPageSize)
@@ -1426,7 +1426,7 @@ func emitIslandReset(e *emitter, pop func(int) error, push func(int), opt x64.Co
 	}
 	e.popEbx()
 	if opt.IslandsDebug {
-		e.movEaxFromEbxDisp(12)
+		e.movEaxFromEbxDisp(byte(runtimeabi.IslandDebugHeaderLiveStateOffset))
 		e.testEaxEax()
 		okAt := e.jzRel32()
 		emitExit(e, 2)

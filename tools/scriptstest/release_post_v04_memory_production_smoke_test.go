@@ -66,6 +66,65 @@ func TestReleasePostV04MemoryProductionSmokeScriptRunsExecutableValidator(t *tes
 	}
 }
 
+func TestReleasePostV04MemoryProductionSmokeRunsIslandProofAttestationGate(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "post_v0_4", "memory-production-linux-x64-smoke.sh"))
+	if err != nil {
+		t.Fatalf("read memory production smoke script: %v", err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		`memory_island_proof_dir="$report_dir/island-proof"`,
+		`bash scripts/release/post_v0_4/memory-island-proof-gate.sh --report-dir "$memory_island_proof_dir"`,
+		`go run ./tools/cmd/validate-island-proof --report "$memory_island_proof_dir/island-proof.json"`,
+		`"name": "memory-island-proof"`,
+		`"name": "validate-island-proof"`,
+		`island-proof/island-proof.json`,
+		`island-proof/memory-report.json`,
+		`island-proof/island-sanitizer.json`,
+		`island-proof/proof-artifact.json`,
+		`tetra.island.proof.v1`,
+		`tetra.island.sanitizer.v1`,
+		`tetra.island.proof-artifact.v1`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("memory production smoke script missing P16 island proof requirement %q", want)
+		}
+	}
+	proofIdx := strings.Index(text, `bash scripts/release/post_v0_4/memory-island-proof-gate.sh --report-dir "$memory_island_proof_dir"`)
+	validateIdx := strings.Index(text, `go run ./tools/cmd/validate-island-proof --report "$memory_island_proof_dir/island-proof.json"`)
+	hashIdx := strings.Index(text, `go run ./tools/cmd/validate-artifact-hashes --write`)
+	if proofIdx < 0 || validateIdx < 0 || hashIdx < 0 || proofIdx > hashIdx || validateIdx > hashIdx {
+		t.Fatalf("memory island proof and validator must run before artifact hashes")
+	}
+}
+
+func TestReleasePostV04MemoryIslandProofGateScriptNamesSchemasValidatorAndHashes(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "release", "post_v0_4", "memory-island-proof-gate.sh"))
+	if err != nil {
+		t.Fatalf("read memory island proof gate script: %v", err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"tetra.island.proof.v1",
+		"tetra.memory-report.v1",
+		"tetra.island.sanitizer.v1",
+		"tetra.island.proof-artifact.v1",
+		"island-proof.json",
+		"memory-report.json",
+		"island-sanitizer.json",
+		"proof-artifact.json",
+		"sha256sum",
+		"go run ./tools/cmd/validate-island-proof --report",
+		"island_sanitize_wrong_id",
+		"island_sanitize_storage_mismatch",
+		"not a full formal proof",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("memory island proof gate script missing %q", want)
+		}
+	}
+}
+
 func TestReleasePostV04MemoryProductionSmokeRejectsStaleReportDir(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("bash release script test")

@@ -191,6 +191,16 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingHashEntry(t *testi
 	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, nil)
 	writeMemoryReleaseTestHashManifest(t, reportDir, []string{
 		"memory-production-linux-x64.json",
+		"island-proof/island-proof.json",
+		"island-proof/memory-report.json",
+		"island-proof/island-sanitizer.json",
+		"island-proof/proof-artifact.json",
+		"memory-leak-soak/memory-leak-soak.json",
+		"memory-leak-soak/pprof/goroutine-pprof.txt",
+		"memory-leak-soak/fd-summary.json",
+		"memory-leak-soak/rss-summary.json",
+		"memory-runtime-latency/memory-runtime-latency.json",
+		"memory-runtime-latency/bench-summary.json",
 		"memory-fuzz-tier1/memory-fuzz-oracle.json",
 		"memory-fuzz-tier1/summary.json",
 		"memory-release-manifest.json",
@@ -201,6 +211,84 @@ func TestValidateMemoryProductionReleaseManifestRejectsMissingHashEntry(t *testi
 	}
 	if !strings.Contains(err.Error(), "missing hash manifest entry for targets.json") {
 		t.Fatalf("error = %v, want missing targets hash entry", err)
+	}
+}
+
+func TestValidateMemoryProductionReleaseManifestRejectsMissingIslandProofArtifact(t *testing.T) {
+	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, func(manifest *memoryReleaseTestManifest) {
+		manifest.Artifacts = removeMemoryReleaseTestArtifactKind(manifest.Artifacts, "island_proof_report")
+	})
+	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir)
+	if err == nil {
+		t.Fatalf("expected missing island proof artifact to fail")
+	}
+	if !strings.Contains(err.Error(), "island_proof_report") {
+		t.Fatalf("error = %v, want island_proof_report rejection", err)
+	}
+}
+
+func TestValidateMemoryProductionReleaseManifestRejectsMissingIslandProofHashEntry(t *testing.T) {
+	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, nil)
+	writeMemoryReleaseTestHashManifest(t, reportDir, []string{
+		"memory-production-linux-x64.json",
+		"targets.json",
+		"island-proof/memory-report.json",
+		"island-proof/island-sanitizer.json",
+		"island-proof/proof-artifact.json",
+		"memory-leak-soak/memory-leak-soak.json",
+		"memory-leak-soak/pprof/goroutine-pprof.txt",
+		"memory-leak-soak/fd-summary.json",
+		"memory-leak-soak/rss-summary.json",
+		"memory-runtime-latency/memory-runtime-latency.json",
+		"memory-runtime-latency/bench-summary.json",
+		"memory-fuzz-tier1/memory-fuzz-oracle.json",
+		"memory-fuzz-tier1/summary.json",
+		"memory-release-manifest.json",
+	})
+	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir)
+	if err == nil {
+		t.Fatalf("expected missing island proof hash entry to fail")
+	}
+	if !strings.Contains(err.Error(), "missing hash manifest entry for island-proof/island-proof.json") {
+		t.Fatalf("error = %v, want missing island proof hash entry", err)
+	}
+}
+
+func TestValidateMemoryProductionReleaseManifestRejectsFakeIslandSanitizerPass(t *testing.T) {
+	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, nil)
+	sanitizerPath := filepath.Join(reportDir, "island-proof", "island-sanitizer.json")
+	raw := strings.Replace(validMemoryReleaseIslandSanitizerReport(), `"trap": "wrong_island_id"`, `"trap": "pass_without_trap"`, 1)
+	if err := os.MkdirAll(filepath.Dir(sanitizerPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sanitizerPath, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeMemoryReleaseTestHashManifest(t, reportDir, memoryReleaseFixtureHashPaths())
+	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir)
+	if err == nil {
+		t.Fatalf("expected fake island sanitizer pass to fail")
+	}
+	if !strings.Contains(err.Error(), "island_sanitize_wrong_id") || !strings.Contains(err.Error(), "wrong_island_id") {
+		t.Fatalf("error = %v, want island sanitizer trap rejection", err)
+	}
+}
+
+func TestValidateMemoryProductionReleaseManifestRejectsWrongTargetIslandProof(t *testing.T) {
+	reportDir, reportPath, manifestPath := writeMemoryProductionReleaseFixture(t, nil)
+	proofPath := filepath.Join(reportDir, "island-proof", "island-proof.json")
+	proofSHA := memoryReleaseTestSHA256Hex([]byte(validMemoryReleaseProofArtifactFile()))
+	raw := strings.Replace(validMemoryReleaseIslandProofReport(proofSHA), `"target": "linux-x64"`, `"target": "macos-x64"`, 1)
+	if err := os.WriteFile(proofPath, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeMemoryReleaseTestHashManifest(t, reportDir, memoryReleaseFixtureHashPaths())
+	err := validateMemoryProductionReleaseManifest(reportPath, manifestPath, reportDir)
+	if err == nil {
+		t.Fatalf("expected wrong-target island proof to fail")
+	}
+	if !strings.Contains(err.Error(), "macos-x64") || !strings.Contains(err.Error(), "linux-x64") {
+		t.Fatalf("error = %v, want target mismatch rejection", err)
 	}
 }
 
@@ -316,6 +404,18 @@ func writeMemoryProductionReleaseFixture(t *testing.T, mutate func(*memoryReleas
 	t.Helper()
 	reportDir := t.TempDir()
 	fuzzDir := filepath.Join(reportDir, "memory-fuzz-tier1")
+	islandProofDir := filepath.Join(reportDir, "island-proof")
+	leakDir := filepath.Join(reportDir, "memory-leak-soak")
+	latencyDir := filepath.Join(reportDir, "memory-runtime-latency")
+	if err := os.MkdirAll(islandProofDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(leakDir, "pprof"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(latencyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(fuzzDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -334,6 +434,25 @@ func writeMemoryProductionReleaseFixture(t *testing.T, mutate func(*memoryReleas
 	if err := os.WriteFile(filepath.Join(fuzzDir, "summary.json"), []byte(`{"schema_version":"tetra.memory-fuzz-short.summary.v1","tier":1,"status":"pass"}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	writeMemoryReleaseIslandProofFixture(t, islandProofDir)
+	if err := os.WriteFile(filepath.Join(leakDir, "memory-leak-soak.json"), []byte(validMemoryReleaseLeakGateReport()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(leakDir, "pprof", "goroutine-pprof.txt"), []byte("goroutine pprof evidence\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(leakDir, "fd-summary.json"), []byte(`{"open_fd_count":4}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(leakDir, "rss-summary.json"), []byte(`{"rss_bytes":123456}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(latencyDir, "memory-runtime-latency.json"), []byte(validMemoryReleaseLatencyGateReport()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(latencyDir, "bench-summary.json"), []byte(`{"schema":"tetra.memory.runtime-latency-summary.v1","latency_canary":"pass"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	manifest := memoryReleaseTestManifest{
 		Schema:       "tetra.memory.release-manifest.v1",
 		Target:       "linux-x64",
@@ -347,6 +466,12 @@ func writeMemoryProductionReleaseFixture(t *testing.T, mutate func(*memoryReleas
 			{Name: "validate-targets", Command: "go run ./tools/cmd/validate-targets --report $targets_path"},
 			{Name: "memory-fuzz-short", Command: "go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir $memory_fuzz_dir"},
 			{Name: "validate-memory-fuzz-oracle", Command: "go run ./tools/cmd/validate-memory-fuzz-oracle --report $memory_fuzz_dir/memory-fuzz-oracle.json --artifact-dir $memory_fuzz_dir"},
+			{Name: "memory-island-proof", Command: "bash scripts/release/post_v0_4/memory-island-proof-gate.sh --report-dir $memory_island_proof_dir"},
+			{Name: "validate-island-proof", Command: "go run ./tools/cmd/validate-island-proof --report $memory_island_proof_dir/island-proof.json"},
+			{Name: "memory-leak-soak", Command: "bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir $memory_leak_dir"},
+			{Name: "validate-memory-leak-soak", Command: "go run ./tools/cmd/validate-memory-gates --kind leak --report $memory_leak_dir/memory-leak-soak.json --report-dir $memory_leak_dir"},
+			{Name: "memory-runtime-latency", Command: "bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh --report-dir $memory_latency_dir"},
+			{Name: "validate-memory-runtime-latency", Command: "go run ./tools/cmd/validate-memory-gates --kind bench --report $memory_latency_dir/memory-runtime-latency.json --report-dir $memory_latency_dir"},
 			{Name: "artifact-hashes-write", Command: "go run ./tools/cmd/validate-artifact-hashes --write --root $report_dir --out $report_dir/artifact-hashes.json"},
 			{Name: "artifact-hashes-validate", Command: "go run ./tools/cmd/validate-artifact-hashes --manifest $report_dir/artifact-hashes.json"},
 		},
@@ -355,6 +480,16 @@ func writeMemoryProductionReleaseFixture(t *testing.T, mutate func(*memoryReleas
 			{Path: "targets.json", Kind: "target_report", Target: "linux-x64", Command: "go run ./cli/cmd/tetra targets --format=json > $targets_path"},
 			{Path: "memory-fuzz-tier1/memory-fuzz-oracle.json", Kind: "memory_fuzz_oracle_report", Schema: "tetra.memory-fuzz.oracle.v1", Target: "linux-x64", Command: "go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir $memory_fuzz_dir"},
 			{Path: "memory-fuzz-tier1/summary.json", Kind: "memory_fuzz_summary", Schema: "tetra.memory-fuzz-short.summary.v1", Target: "linux-x64", Command: "go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir $memory_fuzz_dir"},
+			{Path: "island-proof/island-proof.json", Kind: "island_proof_report", Schema: "tetra.island.proof.v1", Target: "linux-x64", Command: "bash scripts/release/post_v0_4/memory-island-proof-gate.sh --report-dir $memory_island_proof_dir"},
+			{Path: "island-proof/memory-report.json", Kind: "island_memory_report", Schema: "tetra.memory-report.v1", Target: "linux-x64", Command: "bash scripts/release/post_v0_4/memory-island-proof-gate.sh --report-dir $memory_island_proof_dir"},
+			{Path: "island-proof/island-sanitizer.json", Kind: "island_sanitizer_report", Schema: "tetra.island.sanitizer.v1", Target: "linux-x64", Command: "bash scripts/release/post_v0_4/memory-island-proof-gate.sh --report-dir $memory_island_proof_dir"},
+			{Path: "island-proof/proof-artifact.json", Kind: "island_proof_artifact", Schema: "tetra.island.proof-artifact.v1", Target: "linux-x64", Command: "bash scripts/release/post_v0_4/memory-island-proof-gate.sh --report-dir $memory_island_proof_dir"},
+			{Path: "memory-leak-soak/memory-leak-soak.json", Kind: "memory_leak_soak_report", Schema: "tetra.memory.leak-soak.v1", Target: "linux-x64", Command: "bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir $memory_leak_dir"},
+			{Path: "memory-leak-soak/pprof/goroutine-pprof.txt", Kind: "memory_leak_pprof_report", Target: "linux-x64", Command: "bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir $memory_leak_dir"},
+			{Path: "memory-leak-soak/fd-summary.json", Kind: "memory_leak_fd_summary", Target: "linux-x64", Command: "bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir $memory_leak_dir"},
+			{Path: "memory-leak-soak/rss-summary.json", Kind: "memory_leak_rss_summary", Target: "linux-x64", Command: "bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir $memory_leak_dir"},
+			{Path: "memory-runtime-latency/memory-runtime-latency.json", Kind: "memory_runtime_latency_report", Schema: "tetra.memory.runtime-latency.v1", Target: "linux-x64", Command: "bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh --report-dir $memory_latency_dir"},
+			{Path: "memory-runtime-latency/bench-summary.json", Kind: "memory_runtime_latency_summary", Target: "linux-x64", Command: "bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh --report-dir $memory_latency_dir"},
 			{Path: "artifact-hashes.json", Kind: "artifact_hash_manifest", Schema: "tetra.release-artifact-hashes.v1alpha1", Target: "linux-x64", Command: "go run ./tools/cmd/validate-artifact-hashes --write --root $report_dir --out $report_dir/artifact-hashes.json"},
 		},
 	}
@@ -370,14 +505,243 @@ func writeMemoryProductionReleaseFixture(t *testing.T, mutate func(*memoryReleas
 	if err := os.WriteFile(manifestPath, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeMemoryReleaseTestHashManifest(t, reportDir, []string{
+	writeMemoryReleaseTestHashManifest(t, reportDir, memoryReleaseFixtureHashPaths())
+	return reportDir, reportPath, manifestPath
+}
+
+func memoryReleaseFixtureHashPaths() []string {
+	return []string{
 		"memory-production-linux-x64.json",
 		"targets.json",
+		"island-proof/island-proof.json",
+		"island-proof/memory-report.json",
+		"island-proof/island-sanitizer.json",
+		"island-proof/proof-artifact.json",
+		"memory-leak-soak/memory-leak-soak.json",
+		"memory-leak-soak/pprof/goroutine-pprof.txt",
+		"memory-leak-soak/fd-summary.json",
+		"memory-leak-soak/rss-summary.json",
+		"memory-runtime-latency/memory-runtime-latency.json",
+		"memory-runtime-latency/bench-summary.json",
 		"memory-fuzz-tier1/memory-fuzz-oracle.json",
 		"memory-fuzz-tier1/summary.json",
 		"memory-release-manifest.json",
-	})
-	return reportDir, reportPath, manifestPath
+	}
+}
+
+func removeMemoryReleaseTestArtifactKind(artifacts []memoryReleaseTestArtifact, kind string) []memoryReleaseTestArtifact {
+	var kept []memoryReleaseTestArtifact
+	for _, artifact := range artifacts {
+		if artifact.Kind != kind {
+			kept = append(kept, artifact)
+		}
+	}
+	return kept
+}
+
+func writeMemoryReleaseIslandProofFixture(t *testing.T, dir string) {
+	t.Helper()
+	proofArtifactRaw := []byte(validMemoryReleaseProofArtifactFile())
+	if err := os.WriteFile(filepath.Join(dir, "proof-artifact.json"), proofArtifactRaw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	proofSHA := memoryReleaseTestSHA256Hex(proofArtifactRaw)
+	if err := os.WriteFile(filepath.Join(dir, "memory-report.json"), []byte(validMemoryReleaseIslandMemoryReport()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "island-sanitizer.json"), []byte(validMemoryReleaseIslandSanitizerReport()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "island-proof.json"), []byte(validMemoryReleaseIslandProofReport(proofSHA)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func memoryReleaseTestSHA256Hex(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func validMemoryReleaseIslandMemoryReport() string {
+	return `{
+  "schema_version": "tetra.memory-report.v1",
+  "rows": [
+    {
+      "program_id": "program",
+      "function_id": "main",
+      "site_id": "main.tetra:7:5",
+      "source_fact_id": "fact:island:proof:release:0",
+      "source_stage": "validation",
+      "claim": "island_proof_verified",
+      "claim_level": "validated",
+      "provenance_class": "safe_owned",
+      "unsafe_class": "safe",
+      "island_id": "island:release:0",
+      "epoch": 1,
+      "base_id": "alloc:island:release:0",
+      "proof_id": "proof:island:release:bounds:0",
+      "proof_kind": "bounds_check",
+      "proof_subject_base_id": "alloc:island:release:0",
+      "proof_index_value_id": "i",
+      "proof_operation": "load_u8",
+      "proof_range": "i in [0, xs.len)",
+      "proof_target": "linux-x64",
+      "validator_name": "validate-island-proof",
+      "validator_status": "pass",
+      "cost_class": "zero_cost_proven",
+      "normal_build_check": true,
+      "reason": "release island proof artifact validated before hashing"
+    }
+  ]
+}`
+}
+
+func validMemoryReleaseProofArtifactFile() string {
+	return `{
+  "schema": "tetra.island.proof-artifact.v1",
+  "artifact_id": "artifact:island-proof:release:0",
+  "source_fact_id": "fact:island:proof:release:0",
+  "proof_id": "proof:island:release:bounds:0",
+  "proof_kind": "bounds_check",
+  "island_id": "island:release:0",
+  "epoch": 1,
+  "base_id": "alloc:island:release:0",
+  "subject_base_id": "alloc:island:release:0",
+  "index_value_id": "i",
+  "operation": "load_u8",
+  "range": "i in [0, xs.len)",
+  "target": "linux-x64",
+  "non_claims": [
+    "not a full formal proof"
+  ]
+}`
+}
+
+func validMemoryReleaseIslandSanitizerReport() string {
+	return `{
+  "schema": "tetra.island.sanitizer.v1",
+  "target": "linux-x64",
+  "passed": true,
+  "cases": [
+    {"name": "island_sanitize_wrong_id", "ran": true, "pass": true, "trap": "wrong_island_id", "island_id": "island:release:0", "epoch": 1},
+    {"name": "island_sanitize_stale_epoch", "ran": true, "pass": true, "trap": "stale_epoch", "island_id": "island:release:0", "epoch": 1},
+    {"name": "island_sanitize_use_after_reset", "ran": true, "pass": true, "trap": "use_after_reset", "island_id": "island:release:0", "epoch": 1},
+    {"name": "island_sanitize_cross_island_pointer", "ran": true, "pass": true, "trap": "cross_island_pointer", "island_id": "island:release:0", "epoch": 1},
+    {"name": "island_sanitize_proof_erasure_requires_proof", "ran": true, "pass": true, "trap": "validated proof is required", "island_id": "island:release:0", "epoch": 1},
+    {"name": "island_sanitize_storage_mismatch", "ran": true, "pass": true, "trap": "storage_mismatch", "island_id": "island:release:0", "epoch": 1}
+  ]
+}`
+}
+
+func validMemoryReleaseIslandProofReport(proofSHA string) string {
+	return `{
+  "schema": "tetra.island.proof.v1",
+  "target": "linux-x64",
+  "memory_report": {
+    "schema_version": "tetra.memory-report.v1",
+    "rows": [
+      {
+        "program_id": "program",
+        "function_id": "main",
+        "site_id": "main.tetra:7:5",
+        "source_fact_id": "fact:island:proof:release:0",
+        "source_stage": "validation",
+        "claim": "island_proof_verified",
+        "claim_level": "validated",
+        "provenance_class": "safe_owned",
+        "unsafe_class": "safe",
+        "island_id": "island:release:0",
+        "epoch": 1,
+        "base_id": "alloc:island:release:0",
+        "proof_id": "proof:island:release:bounds:0",
+        "proof_kind": "bounds_check",
+        "proof_subject_base_id": "alloc:island:release:0",
+        "proof_index_value_id": "i",
+        "proof_operation": "load_u8",
+        "proof_range": "i in [0, xs.len)",
+        "proof_target": "linux-x64",
+        "validator_name": "validate-island-proof",
+        "validator_status": "pass",
+        "cost_class": "zero_cost_proven",
+        "normal_build_check": true,
+        "reason": "release island proof artifact validated before hashing"
+      }
+    ]
+  },
+  "proof_artifact": {
+    "artifact_id": "artifact:island-proof:release:0",
+    "source_fact_id": "fact:island:proof:release:0",
+    "proof_id": "proof:island:release:bounds:0",
+    "proof_kind": "bounds_check",
+    "island_id": "island:release:0",
+    "epoch": 1,
+    "base_id": "alloc:island:release:0",
+    "subject_base_id": "alloc:island:release:0",
+    "index_value_id": "i",
+    "operation": "load_u8",
+    "range": "i in [0, xs.len)",
+    "target": "linux-x64",
+    "sha256": "` + proofSHA + `"
+  },
+  "sanitizer_report": {
+    "schema": "tetra.island.sanitizer.v1",
+    "target": "linux-x64",
+    "passed": true,
+    "cases": [
+      {"name": "island_sanitize_wrong_id", "ran": true, "pass": true, "trap": "wrong_island_id", "island_id": "island:release:0", "epoch": 1},
+      {"name": "island_sanitize_stale_epoch", "ran": true, "pass": true, "trap": "stale_epoch", "island_id": "island:release:0", "epoch": 1},
+      {"name": "island_sanitize_use_after_reset", "ran": true, "pass": true, "trap": "use_after_reset", "island_id": "island:release:0", "epoch": 1},
+      {"name": "island_sanitize_cross_island_pointer", "ran": true, "pass": true, "trap": "cross_island_pointer", "island_id": "island:release:0", "epoch": 1},
+      {"name": "island_sanitize_proof_erasure_requires_proof", "ran": true, "pass": true, "trap": "validated proof is required", "island_id": "island:release:0", "epoch": 1},
+      {"name": "island_sanitize_storage_mismatch", "ran": true, "pass": true, "trap": "storage_mismatch", "island_id": "island:release:0", "epoch": 1}
+    ]
+  },
+  "artifact_hashes": [
+    {"path": "proof-artifact.json", "sha256": "` + proofSHA + `"}
+  ]
+}`
+}
+
+func validMemoryReleaseLeakGateReport() string {
+	return `{
+  "schema": "tetra.memory.leak-soak.v1",
+  "target": "linux-x64",
+  "status": "pass",
+  "gate_type": "correctness_leak_soak",
+  "blocks_release": true,
+  "commands": [
+    "go test ./cli/internal/actornet -run 'Leak|CloseWithoutCancel|Broker' -count=1"
+  ],
+  "artifacts": {
+    "pprof_report": "pprof/goroutine-pprof.txt",
+    "fd_summary": "fd-summary.json",
+    "rss_summary": "rss-summary.json"
+  },
+  "non_claims": [
+    "not a latency benchmark",
+    "not proof of global host leak impossibility"
+  ]
+}`
+}
+
+func validMemoryReleaseLatencyGateReport() string {
+	return `{
+  "schema": "tetra.memory.runtime-latency.v1",
+  "target": "linux-x64",
+  "status": "pass",
+  "gate_type": "latency_cost_canary",
+  "blocks_release": false,
+  "commands": [
+    "go test ./tools/cmd/memory-production-smoke -run 'Benchmark|RequiredPassingBenchmarks' -count=1"
+  ],
+  "artifacts": {
+    "bench_summary": "bench-summary.json"
+  },
+  "non_claims": [
+    "latency-only report is not leak proof",
+    "not an official performance claim"
+  ]
+}`
 }
 
 func writeMemoryReleaseTestHashManifest(t *testing.T, root string, paths []string) {

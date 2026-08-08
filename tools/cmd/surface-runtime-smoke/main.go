@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -22,6 +23,8 @@ import (
 	"tetra_language/compiler"
 	"tetra_language/tools/validators/surface"
 )
+
+const browserCanvasRunnerTimeout = 25 * time.Second
 
 type smokeOptions struct {
 	ReportPath       string
@@ -1295,14 +1298,20 @@ func discoverBrowserRunner() (string, error) {
 		if err != nil {
 			continue
 		}
-		cmd := exec.Command(runner, "--headless", "--no-sandbox", "--disable-gpu", "--dump-dom", "about:blank")
+		ctx, cancel := context.WithTimeout(context.Background(), browserCanvasRunnerTimeout)
+		cmd := exec.CommandContext(ctx, runner, "--headless", "--no-sandbox", "--disable-gpu", "--dump-dom", "about:blank")
 		cmd.Stdout = io.Discard
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
+			if ctx.Err() == context.DeadlineExceeded {
+				err = fmt.Errorf("timed out after %s", browserCanvasRunnerTimeout)
+			}
+			cancel()
 			probeFailure = fmt.Sprintf("%s failed headless probe: %v: %s", runner, err, strings.TrimSpace(stderr.String()))
 			continue
 		}
+		cancel()
 		return runner, nil
 	}
 	if probeFailure != "" {
@@ -1368,8 +1377,14 @@ func runBrowserCanvasTrace(root string, browserPath string, wasmPath string, sce
 	processPath := browserPath + " " + strings.Join(args, " ")
 	var lastTraceErr error
 	for attempt := 1; attempt <= 3; attempt++ {
-		cmd := exec.Command(browserPath, args...)
+		ctx, cancel := context.WithTimeout(context.Background(), browserCanvasRunnerTimeout)
+		cmd := exec.CommandContext(ctx, browserPath, args...)
 		stdout, stderr, exit, err := runCommand(cmd)
+		if ctx.Err() == context.DeadlineExceeded {
+			cancel()
+			return browserCanvasTrace{}, processPath, exit, fmt.Errorf("browser canvas Surface runner timed out after %s", browserCanvasRunnerTimeout)
+		}
+		cancel()
 		if err != nil {
 			return browserCanvasTrace{}, processPath, exit, fmt.Errorf("run wasm32-web browser canvas Surface app: %w stderr=%q", err, stderr)
 		}

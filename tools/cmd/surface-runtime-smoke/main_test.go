@@ -1318,6 +1318,9 @@ func TestCollectWASM32WebBrowserCanvasProcessEvidenceRecordsBrowserTrace(t *test
 	}
 	evidence, err := collectWASM32WebBrowserCanvasProcessEvidence(source, t.TempDir(), "counter")
 	if err != nil {
+		if browserCanvasRunnerUnavailable(err) {
+			t.Skipf("browser runner is required for wasm32-web browser canvas Surface evidence: %v", err)
+		}
 		t.Fatalf("collectWASM32WebBrowserCanvasProcessEvidence: %v", err)
 	}
 	if len(evidence.Frames) < 2 {
@@ -1344,6 +1347,14 @@ func TestCollectWASM32WebBrowserCanvasProcessEvidenceRecordsBrowserTrace(t *test
 			t.Fatalf("browser trace missing %q:\n%s", want, raw)
 		}
 	}
+}
+
+func browserCanvasRunnerUnavailable(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "browser runner unavailable") || strings.Contains(msg, "browser canvas Surface runner timed out")
 }
 
 func TestRunBrowserCanvasTraceRetriesPendingTrace(t *testing.T) {

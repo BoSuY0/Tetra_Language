@@ -75,6 +75,13 @@ green `scripts/release/v0_4_0/gate.sh` report and matching handoff evidence.
   be reviewed through the resulting diff.
 - Native build/smoke coverage for `linux-x64`, plus build-only coverage for
   `macos-x64` and `windows-x64`.
+- Memory + IslandKernel evidence tier: Linux-x64 release evidence for the
+  active memory/island line is gated by
+  `scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh`, including
+  `validate-island-proof`, target validation, Tier 1 memory fuzz, leak-soak,
+  latency canary, artifact hashing, and release manifest validation. This is a
+  supported Linux-x64 release-evidence tier only: no cross-target memory production claim,
+  not a full formal proof, and not arbitrary unsafe external pointer safety.
 - Linux native target-family promotion is tracked by
   `docs/plans/linux_x86_x64_x32_full_support_plan.md`. The current strict
   matrix is: `linux-x64` is the supported production Linux baseline;

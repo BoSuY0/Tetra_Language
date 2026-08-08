@@ -11,10 +11,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
 
+	"tetra_language/tools/validators/islandproof"
 	"tetra_language/tools/validators/memoryprod"
 )
 
@@ -66,6 +68,23 @@ type requiredMemoryReleaseArtifact struct {
 	Schema          string
 	CommandFragment string
 	RequireHash     bool
+}
+
+type memoryReleaseIslandProofArtifactFile struct {
+	Schema        string   `json:"schema"`
+	ArtifactID    string   `json:"artifact_id"`
+	SourceFactID  string   `json:"source_fact_id"`
+	ProofID       string   `json:"proof_id"`
+	ProofKind     string   `json:"proof_kind"`
+	IslandID      string   `json:"island_id"`
+	Epoch         int      `json:"epoch"`
+	BaseID        string   `json:"base_id"`
+	SubjectBaseID string   `json:"subject_base_id"`
+	IndexValueID  string   `json:"index_value_id"`
+	Operation     string   `json:"operation"`
+	Range         string   `json:"range"`
+	Target        string   `json:"target"`
+	NonClaims     []string `json:"non_claims,omitempty"`
 }
 
 func main() {
@@ -149,6 +168,7 @@ func validateMemoryProductionReleaseManifest(reportPath string, manifestPath str
 	issues = append(issues, validateMemoryReleaseCommands(manifest.Commands)...)
 	required := requiredMemoryReleaseArtifacts()
 	issues = append(issues, validateMemoryReleaseArtifacts(reportDirAbs, manifest, required)...)
+	issues = append(issues, validateMemoryReleaseIslandProofArtifacts(reportDirAbs)...)
 	issues = append(issues, validateMemoryReleaseHashManifest(reportDirAbs, manifest.HashManifest, required)...)
 	if len(issues) > 0 {
 		return errors.New(strings.Join(issues, "; "))
@@ -181,13 +201,19 @@ func validateMemoryReleaseManifestEnvelope(manifest memoryReleaseManifest) []str
 
 func validateMemoryReleaseCommands(commands []memoryReleaseCommand) []string {
 	required := map[string]string{
-		"memory-production-smoke":     "go run ./tools/cmd/memory-production-smoke",
-		"target-report":               "go run ./cli/cmd/tetra targets",
-		"validate-targets":            "go run ./tools/cmd/validate-targets",
-		"memory-fuzz-short":           "go run ./tools/cmd/memory-fuzz-short",
-		"validate-memory-fuzz-oracle": "go run ./tools/cmd/validate-memory-fuzz-oracle",
-		"artifact-hashes-write":       "go run ./tools/cmd/validate-artifact-hashes --write",
-		"artifact-hashes-validate":    "go run ./tools/cmd/validate-artifact-hashes --manifest",
+		"memory-production-smoke":         "go run ./tools/cmd/memory-production-smoke",
+		"target-report":                   "go run ./cli/cmd/tetra targets",
+		"validate-targets":                "go run ./tools/cmd/validate-targets",
+		"memory-fuzz-short":               "go run ./tools/cmd/memory-fuzz-short",
+		"validate-memory-fuzz-oracle":     "go run ./tools/cmd/validate-memory-fuzz-oracle",
+		"memory-island-proof":             "bash scripts/release/post_v0_4/memory-island-proof-gate.sh",
+		"validate-island-proof":           "go run ./tools/cmd/validate-island-proof",
+		"memory-leak-soak":                "bash scripts/release/post_v0_4/memory-leak-soak-gate.sh",
+		"validate-memory-leak-soak":       "go run ./tools/cmd/validate-memory-gates --kind leak",
+		"memory-runtime-latency":          "bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh",
+		"validate-memory-runtime-latency": "go run ./tools/cmd/validate-memory-gates --kind bench",
+		"artifact-hashes-write":           "go run ./tools/cmd/validate-artifact-hashes --write",
+		"artifact-hashes-validate":        "go run ./tools/cmd/validate-artifact-hashes --manifest",
 	}
 	seen := map[string]string{}
 	var issues []string
@@ -282,6 +308,116 @@ func validateMemoryReleaseArtifacts(reportDir string, manifest memoryReleaseMani
 		}
 	}
 	return issues
+}
+
+func validateMemoryReleaseIslandProofArtifacts(reportDir string) []string {
+	proofReportPath := filepath.Join(reportDir, "island-proof", "island-proof.json")
+	rawProof, err := os.ReadFile(proofReportPath)
+	if err != nil {
+		return []string{fmt.Sprintf("read island proof report: %v", err)}
+	}
+	var issues []string
+	if err := islandproof.ValidateReport(rawProof); err != nil {
+		issues = append(issues, fmt.Sprintf("island proof report: %v", err))
+	}
+	var proofReport islandproof.Report
+	if err := decodeMemoryReleaseStrictJSON(rawProof, &proofReport); err != nil {
+		issues = append(issues, fmt.Sprintf("decode island proof report: %v", err))
+		return issues
+	}
+
+	memoryReportPath := filepath.Join(reportDir, "island-proof", "memory-report.json")
+	rawMemory, err := os.ReadFile(memoryReportPath)
+	if err != nil {
+		issues = append(issues, fmt.Sprintf("read island memory report: %v", err))
+	} else {
+		var memoryReport islandproof.MemoryReport
+		if err := decodeMemoryReleaseStrictJSON(rawMemory, &memoryReport); err != nil {
+			issues = append(issues, fmt.Sprintf("decode island memory report: %v", err))
+		} else if !reflect.DeepEqual(memoryReport, proofReport.MemoryReport) {
+			issues = append(issues, "island memory report artifact does not match island proof embedded memory_report")
+		}
+	}
+
+	sanitizerPath := filepath.Join(reportDir, "island-proof", "island-sanitizer.json")
+	rawSanitizer, err := os.ReadFile(sanitizerPath)
+	if err != nil {
+		issues = append(issues, fmt.Sprintf("read island sanitizer report: %v", err))
+	} else {
+		if err := islandproof.ValidateStandaloneSanitizerReport(rawSanitizer, proofReport.ProofArtifact, proofReport.Target); err != nil {
+			issues = append(issues, fmt.Sprintf("island sanitizer report: %v", err))
+		}
+		var sanitizerReport islandproof.SanitizerReport
+		if err := decodeMemoryReleaseStrictJSON(rawSanitizer, &sanitizerReport); err != nil {
+			issues = append(issues, fmt.Sprintf("decode island sanitizer report: %v", err))
+		} else if !reflect.DeepEqual(sanitizerReport, proofReport.SanitizerReport) {
+			issues = append(issues, "island sanitizer artifact does not match island proof embedded sanitizer_report")
+		}
+	}
+
+	proofArtifactPath := filepath.Join(reportDir, "island-proof", "proof-artifact.json")
+	rawArtifact, err := os.ReadFile(proofArtifactPath)
+	if err != nil {
+		issues = append(issues, fmt.Sprintf("read island proof artifact: %v", err))
+	} else {
+		var artifact memoryReleaseIslandProofArtifactFile
+		if err := decodeMemoryReleaseStrictJSON(rawArtifact, &artifact); err != nil {
+			issues = append(issues, fmt.Sprintf("decode island proof artifact: %v", err))
+		} else {
+			issues = append(issues, validateMemoryReleaseIslandProofArtifactFile(artifact, proofReport.ProofArtifact)...)
+		}
+		sum := sha256.Sum256(rawArtifact)
+		actual := hex.EncodeToString(sum[:])
+		if proofReport.ProofArtifact.SHA256 != actual {
+			issues = append(issues, fmt.Sprintf("island proof artifact sha256 %s does not match island proof report %s", actual, proofReport.ProofArtifact.SHA256))
+		}
+	}
+	return issues
+}
+
+func validateMemoryReleaseIslandProofArtifactFile(file memoryReleaseIslandProofArtifactFile, report islandproof.ProofArtifact) []string {
+	var issues []string
+	if file.Schema != "tetra.island.proof-artifact.v1" {
+		issues = append(issues, fmt.Sprintf("island proof artifact schema is %q, want tetra.island.proof-artifact.v1", file.Schema))
+	}
+	compare := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"artifact_id", file.ArtifactID, report.ArtifactID},
+		{"source_fact_id", file.SourceFactID, report.SourceFactID},
+		{"proof_id", file.ProofID, report.ProofID},
+		{"proof_kind", file.ProofKind, report.ProofKind},
+		{"island_id", file.IslandID, report.IslandID},
+		{"base_id", file.BaseID, report.BaseID},
+		{"subject_base_id", file.SubjectBaseID, report.SubjectBaseID},
+		{"index_value_id", file.IndexValueID, report.IndexValueID},
+		{"operation", file.Operation, report.Operation},
+		{"range", file.Range, report.Range},
+		{"target", file.Target, report.Target},
+	}
+	for _, field := range compare {
+		if field.got != field.want {
+			issues = append(issues, fmt.Sprintf("island proof artifact %s is %q, want %q", field.name, field.got, field.want))
+		}
+	}
+	if file.Epoch != report.Epoch {
+		issues = append(issues, fmt.Sprintf("island proof artifact epoch is %d, want %d", file.Epoch, report.Epoch))
+	}
+	if !memoryReleaseHasString(file.NonClaims, "not a full formal proof") {
+		issues = append(issues, "island proof artifact must include nonclaim \"not a full formal proof\"")
+	}
+	return issues
+}
+
+func memoryReleaseHasString(values []string, want string) bool {
+	for _, value := range values {
+		if strings.Contains(value, want) {
+			return true
+		}
+	}
+	return false
 }
 
 func validateMemoryReleaseHashManifest(reportDir string, manifestRel string, required []requiredMemoryReleaseArtifact) []string {
@@ -394,6 +530,72 @@ func requiredMemoryReleaseArtifacts() []requiredMemoryReleaseArtifact {
 			Path:            "memory-fuzz-tier1/summary.json",
 			Schema:          "tetra.memory-fuzz-short.summary.v1",
 			CommandFragment: "go run ./tools/cmd/memory-fuzz-short",
+			RequireHash:     true,
+		},
+		{
+			Kind:            "island_proof_report",
+			Path:            "island-proof/island-proof.json",
+			Schema:          islandproof.SchemaV1,
+			CommandFragment: "bash scripts/release/post_v0_4/memory-island-proof-gate.sh",
+			RequireHash:     true,
+		},
+		{
+			Kind:            "island_memory_report",
+			Path:            "island-proof/memory-report.json",
+			Schema:          "tetra.memory-report.v1",
+			CommandFragment: "bash scripts/release/post_v0_4/memory-island-proof-gate.sh",
+			RequireHash:     true,
+		},
+		{
+			Kind:            "island_sanitizer_report",
+			Path:            "island-proof/island-sanitizer.json",
+			Schema:          "tetra.island.sanitizer.v1",
+			CommandFragment: "bash scripts/release/post_v0_4/memory-island-proof-gate.sh",
+			RequireHash:     true,
+		},
+		{
+			Kind:            "island_proof_artifact",
+			Path:            "island-proof/proof-artifact.json",
+			Schema:          "tetra.island.proof-artifact.v1",
+			CommandFragment: "bash scripts/release/post_v0_4/memory-island-proof-gate.sh",
+			RequireHash:     true,
+		},
+		{
+			Kind:            "memory_leak_soak_report",
+			Path:            "memory-leak-soak/memory-leak-soak.json",
+			Schema:          "tetra.memory.leak-soak.v1",
+			CommandFragment: "bash scripts/release/post_v0_4/memory-leak-soak-gate.sh",
+			RequireHash:     true,
+		},
+		{
+			Kind:            "memory_leak_pprof_report",
+			Path:            "memory-leak-soak/pprof/goroutine-pprof.txt",
+			CommandFragment: "bash scripts/release/post_v0_4/memory-leak-soak-gate.sh",
+			RequireHash:     true,
+		},
+		{
+			Kind:            "memory_leak_fd_summary",
+			Path:            "memory-leak-soak/fd-summary.json",
+			CommandFragment: "bash scripts/release/post_v0_4/memory-leak-soak-gate.sh",
+			RequireHash:     true,
+		},
+		{
+			Kind:            "memory_leak_rss_summary",
+			Path:            "memory-leak-soak/rss-summary.json",
+			CommandFragment: "bash scripts/release/post_v0_4/memory-leak-soak-gate.sh",
+			RequireHash:     true,
+		},
+		{
+			Kind:            "memory_runtime_latency_report",
+			Path:            "memory-runtime-latency/memory-runtime-latency.json",
+			Schema:          "tetra.memory.runtime-latency.v1",
+			CommandFragment: "bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh",
+			RequireHash:     true,
+		},
+		{
+			Kind:            "memory_runtime_latency_summary",
+			Path:            "memory-runtime-latency/bench-summary.json",
+			CommandFragment: "bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh",
 			RequireHash:     true,
 		},
 		{

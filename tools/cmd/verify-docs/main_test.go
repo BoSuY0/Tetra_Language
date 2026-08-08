@@ -404,14 +404,87 @@ func TestForbiddenPublicPerformanceClaimsRejectsIslandKernelAndMemoryOverclaims(
 	}
 }
 
+func TestForbiddenPublicPerformanceClaimsRejectsIslandFormalAndTargetOverclaims(t *testing.T) {
+	text := strings.Join([]string{
+		"The release now provides a full formal proof of Tetra memory.",
+		"Memory production has cross-target memory production parity.",
+		"Tetra has runtime-wide memory safety for arbitrary external memory.",
+	}, "\n")
+
+	claims := strings.Join(forbiddenPublicPerformanceClaims(text), ",")
+	for _, want := range []string{"full formal proof", "cross-target memory production", "runtime-wide memory safety"} {
+		if !strings.Contains(claims, want) {
+			t.Fatalf("forbiddenPublicPerformanceClaims() = %q, missing %q", claims, want)
+		}
+	}
+}
+
 func TestForbiddenPublicPerformanceClaimsAllowsIslandKernelNonClaims(t *testing.T) {
 	text := strings.Join([]string{
 		"IslandKernel is not complete and remains model-only until validate-island-proof evidence exists.",
 		"This does not claim Memory 100%, leak-free host tooling, or arbitrary unsafe pointer safety.",
+		"The release docs make no cross-target memory production claim.",
+		"The supported tier is not runtime-wide memory safety for arbitrary external memory.",
 	}, "\n")
 
 	if claims := forbiddenPublicPerformanceClaims(text); len(claims) != 0 {
 		t.Fatalf("forbiddenPublicPerformanceClaims() = %#v, want no claims", claims)
+	}
+}
+
+func TestVerifyMemoryIslandProductionDocsRequiresClaimTierEvidence(t *testing.T) {
+	dir := t.TempDir()
+	paths := memoryIslandProductionDocPaths{
+		CurrentSurface:         filepath.Join(dir, "current_supported_surface.md"),
+		ReleaseScope:           filepath.Join(dir, "post_v0_4_linux_x64_memory_parallel_ui_scope.md"),
+		ReleasePackageWorkflow: filepath.Join(dir, "release-packages.yml"),
+		ClaimTiers:             filepath.Join(dir, "memory-islands-production-claim-tiers.md"),
+		FinalAudit:             filepath.Join(dir, "tetra-memory-islands-production-final.md"),
+	}
+	for _, path := range []string{paths.CurrentSurface, paths.ReleaseScope, paths.ReleasePackageWorkflow, paths.ClaimTiers, paths.FinalAudit} {
+		if err := os.WriteFile(path, []byte("memory island docs\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := verifyMemoryIslandProductionDocs(paths)
+	if err == nil {
+		t.Fatalf("expected incomplete memory island docs failure")
+	}
+	for _, want := range []string{"current_supported_surface.md", "validate-island-proof", "memory-island-proof-gate.sh"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("expected %q in error, got %v", want, err)
+		}
+	}
+}
+
+func TestVerifyMemoryIslandProductionDocsRequiresFinalAuditCommandEvidence(t *testing.T) {
+	dir := t.TempDir()
+	paths := memoryIslandProductionDocPaths{
+		CurrentSurface:         filepath.Join(dir, "current_supported_surface.md"),
+		ReleaseScope:           filepath.Join(dir, "post_v0_4_linux_x64_memory_parallel_ui_scope.md"),
+		ReleasePackageWorkflow: filepath.Join(dir, "release-packages.yml"),
+		ClaimTiers:             filepath.Join(dir, "memory-islands-production-claim-tiers.md"),
+		FinalAudit:             filepath.Join(dir, "tetra-memory-islands-production-final.md"),
+	}
+	for _, requirement := range memoryIslandProductionRequirements(paths) {
+		body := strings.Join(requirement.Required, "\n")
+		if requirement.Path == paths.FinalAudit {
+			body = "Tetra Memory + IslandKernel Production Final Audit\nStatus: achieved\n"
+		}
+		if err := os.WriteFile(requirement.Path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := verifyMemoryIslandProductionDocs(paths)
+	if err == nil {
+		t.Fatalf("expected missing final audit command evidence failure")
+	}
+	for _, want := range []string{"tetra-memory-islands-production-final.md", "go test ./compiler/... ./cli/... ./tools/... -count=1"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("expected %q in error, got %v", want, err)
+		}
 	}
 }
 

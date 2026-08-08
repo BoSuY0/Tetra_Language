@@ -154,6 +154,9 @@ func main() {
 	if err := verifyMemoryProductionContractDocs(defaultMemoryProductionContractDocPaths()); err != nil {
 		errs = append(errs, err.Error())
 	}
+	if err := verifyMemoryIslandProductionDocs(defaultMemoryIslandProductionDocPaths()); err != nil {
+		errs = append(errs, err.Error())
+	}
 
 	if len(errs) > 0 {
 		for _, e := range errs {
@@ -209,6 +212,14 @@ type memoryProductionContractDocPaths struct {
 	MemoryProductionClaims string
 }
 
+type memoryIslandProductionDocPaths struct {
+	CurrentSurface         string
+	ReleaseScope           string
+	ReleasePackageWorkflow string
+	ClaimTiers             string
+	FinalAudit             string
+}
+
 type memoryProductionContractRequirement struct {
 	Name     string
 	Path     string
@@ -230,6 +241,16 @@ func defaultMemoryProductionContractDocPaths() memoryProductionContractDocPaths 
 		MemoryProductionFinal:  filepath.FromSlash("docs/audits/memory-production-core-v1-final.md"),
 		MemoryProductionMap:    filepath.FromSlash("docs/audits/memory-production-core-v1-artifact-map.md"),
 		MemoryProductionClaims: filepath.FromSlash("docs/audits/memory-production-core-v1-nonclaims.md"),
+	}
+}
+
+func defaultMemoryIslandProductionDocPaths() memoryIslandProductionDocPaths {
+	return memoryIslandProductionDocPaths{
+		CurrentSurface:         filepath.FromSlash("docs/spec/current_supported_surface.md"),
+		ReleaseScope:           filepath.FromSlash("docs/release/post_v0_4_linux_x64_memory_parallel_ui_scope.md"),
+		ReleasePackageWorkflow: filepath.FromSlash(".github/workflows/release-packages.yml"),
+		ClaimTiers:             filepath.FromSlash("docs/audits/memory-islands-production-claim-tiers.md"),
+		FinalAudit:             filepath.FromSlash("docs/audits/tetra-memory-islands-production-final.md"),
 	}
 }
 
@@ -447,6 +468,128 @@ func memoryProductionContractRequirements(paths memoryProductionContractDocPaths
 	}
 }
 
+func memoryIslandProductionRequirements(paths memoryIslandProductionDocPaths) []memoryProductionContractRequirement {
+	return []memoryProductionContractRequirement{
+		{
+			Name: "current supported surface memory island claim tier",
+			Path: paths.CurrentSurface,
+			Required: []string{
+				"Memory + IslandKernel evidence tier",
+				"`validate-island-proof`",
+				"`scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh`",
+				"Linux-x64 release evidence",
+				"no cross-target memory production claim",
+				"not a full formal proof",
+				"not arbitrary unsafe external pointer safety",
+			},
+		},
+		{
+			Name: "post-v0.4 release scope memory island artifacts",
+			Path: paths.ReleaseScope,
+			Required: []string{
+				"`memory-island-proof-gate.sh`",
+				"`go run ./tools/cmd/validate-island-proof --report <dir>/island-proof/island-proof.json`",
+				"`island-proof/island-proof.json`",
+				"`island-proof/memory-report.json`",
+				"`island-proof/island-sanitizer.json`",
+				"`island-proof/proof-artifact.json`",
+				"`memory-leak-soak/memory-leak-soak.json`",
+				"`memory-runtime-latency/memory-runtime-latency.json`",
+				"`memory-fuzz-tier1/memory-fuzz-oracle.json`",
+				"`artifact-hashes.json`",
+				"not a full formal proof",
+			},
+		},
+		{
+			Name: "release package notes memory island artifacts",
+			Path: paths.ReleasePackageWorkflow,
+			Required: []string{
+				"memory-production-linux-x64.json",
+				"island-proof/island-proof.json",
+				"memory-leak-soak/memory-leak-soak.json",
+				"memory-runtime-latency/memory-runtime-latency.json",
+				"memory-fuzz-tier1/memory-fuzz-oracle.json",
+				"artifact-hashes.json",
+				"No full formal proof",
+			},
+		},
+		{
+			Name: "memory island claim tiers",
+			Path: paths.ClaimTiers,
+			Required: []string{
+				"Memory + IslandKernel Production Claim Tiers",
+				"tetra.memory.release-manifest.v1",
+				"tetra.island.proof.v1",
+				"tetra.memory.leak-soak.v1",
+				"tetra.memory.runtime-latency.v1",
+				"validate-island-proof evidence",
+				"validator-backed release evidence",
+				"model-only IslandKernel decisions",
+				"Linux-x64",
+				"not a full formal proof",
+				"no target parity",
+				"no arbitrary unsafe external pointer safety",
+			},
+		},
+		{
+			Name: "memory island final audit",
+			Path: paths.FinalAudit,
+			Required: []string{
+				"Tetra Memory + IslandKernel Production Final Audit",
+				"Status: achieved",
+				"Live repo with .git: yes",
+				"Git HEAD:",
+				"`MEM-ISLAND-P14` excluded",
+				"DOD-01",
+				"DOD-02",
+				"DOD-03",
+				"DOD-04",
+				"DOD-05",
+				"DOD-06",
+				"DOD-07",
+				"DOD-08",
+				"DOD-09",
+				"DOD-10",
+				"DOD-11",
+				"DOD-12",
+				"DOD-13",
+				"DOD-14",
+				"DOD-15",
+				"DOD-16",
+				"DOD-17",
+				"DOD-18",
+				"DOD-19",
+				"DOD-20",
+				"DOD-21",
+				"DOD-22",
+				"DOD-23",
+				"reports/memory-islands-production/final-linux-x64/memory-production-linux-x64.json",
+				"reports/memory-islands-production/final-linux-x64/memory-release-manifest.json",
+				"reports/memory-islands-production/final-linux-x64/artifact-hashes.json",
+				"reports/memory-islands-production/final-linux-x64/island-proof/island-proof.json",
+				"reports/memory-islands-production/final-linux-x64/memory-leak-soak/memory-leak-soak.json",
+				"reports/memory-islands-production/final-linux-x64/memory-runtime-latency/memory-runtime-latency.json",
+				"reports/memory-islands-production/final-linux-x64/memory-fuzz-tier1/memory-fuzz-oracle.json",
+				"GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go test ./compiler/internal/islandkernel ./compiler/internal/memoryfacts ./compiler/internal/plir ./compiler/internal/validation ./compiler/internal/allocplan ./compiler/internal/lower -count=1",
+				"GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go test ./tools/cmd/validate-memory-report ./tools/cmd/validate-memory-correlation ./tools/cmd/validate-memory-production ./tools/cmd/validate-island-proof -count=1",
+				"GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go test ./compiler/... ./cli/... ./tools/... -count=1",
+				"GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final bash scripts/ci/test.sh",
+				"GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir reports/memory-islands-production/final-linux-x64",
+				"GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final bash scripts/dev/fuzz-nightly.sh --short --out-dir reports/memory-islands-production/fuzz-short",
+				"GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
+				"GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json",
+				"git diff --check",
+				"graphify update .",
+				"not a full formal proof",
+				"no target parity",
+				"no arbitrary unsafe external pointer safety",
+				"no runtime-wide memory safety",
+				"no official benchmark result",
+			},
+		},
+	}
+}
+
 func verifyMemoryProductionContractDocs(paths memoryProductionContractDocPaths) error {
 	var errs []string
 	for _, requirement := range memoryProductionContractRequirements(paths) {
@@ -465,6 +608,30 @@ func verifyMemoryProductionContractDocs(paths memoryProductionContractDocPaths) 
 			for _, claim := range forbiddenPublicPerformanceClaims(text) {
 				errs = append(errs, fmt.Sprintf("%s: forbidden %s claim in %s memory production contract", requirement.Path, claim, requirement.Name))
 			}
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+func verifyMemoryIslandProductionDocs(paths memoryIslandProductionDocPaths) error {
+	var errs []string
+	for _, requirement := range memoryIslandProductionRequirements(paths) {
+		raw, err := os.ReadFile(requirement.Path)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", requirement.Path, err))
+			continue
+		}
+		text := string(raw)
+		for _, want := range requirement.Required {
+			if !strings.Contains(text, want) {
+				errs = append(errs, fmt.Sprintf("%s: missing %q for %s memory island production docs", requirement.Path, want, requirement.Name))
+			}
+		}
+		for _, claim := range forbiddenPublicPerformanceClaims(text) {
+			errs = append(errs, fmt.Sprintf("%s: forbidden %s claim in %s memory island production docs", requirement.Path, claim, requirement.Name))
 		}
 	}
 	if len(errs) > 0 {
@@ -498,6 +665,11 @@ func forbiddenPublicPerformanceClaims(text string) []string {
 		"island kernel is complete",
 		"full islandkernel",
 		"full island kernel",
+		"full formal proof",
+		"cross-target memory production",
+		"cross target memory production",
+		"runtime-wide memory safety",
+		"runtime wide memory safety",
 		"arbitrary unsafe pointer safety",
 		"arbitrary external pointer safety",
 	} {
@@ -572,6 +744,10 @@ func explicitNonClaimContext(lower string) bool {
 		"not a fastest",
 		"not fastest",
 		"not target parity",
+		"not arbitrary unsafe",
+		"not arbitrary external",
+		"not runtime-wide",
+		"not runtime wide",
 		"not a benchmark",
 		"not a full",
 		"not full",
@@ -583,6 +759,12 @@ func explicitNonClaimContext(lower string) bool {
 		"no official",
 		"no fastest",
 		"no target parity",
+		"no cross-target",
+		"no cross target",
+		"no arbitrary unsafe",
+		"no arbitrary external",
+		"no runtime-wide",
+		"no runtime wide",
 		"no leak-free",
 		"no leak free",
 		"no memory 100",

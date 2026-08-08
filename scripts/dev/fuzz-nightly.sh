@@ -23,7 +23,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --short)
       short=true
-      fuzztime="2s"
+      fuzztime="5s"
       shift
       ;;
     --fuzztime)
@@ -437,6 +437,7 @@ run_step "postgres-wire" go test ./compiler/internal/pgrt -run '^$' -fuzz=FuzzRe
 run_step "validate-manifest" go test ./tools/cmd/validate-manifest -run '^$' -fuzz=. "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "eco-capsule" go test ./cli/cmd/tetra -run '^$' -fuzz=FuzzParseCapsuleDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "property-stress-regressions" go test ./compiler/... ./cli/... ./tools/cmd/validate-manifest -run 'Fuzz|Property|Stress' -count=1
+run_step "island-proof-mutation-regressions" go test ./compiler ./tools/cmd/validate-island-proof ./tools/validators/islandproof ./tools/cmd/validate-memory-fuzz-oracle -run 'MemoryFuzz|IslandProof|Oracle' -count=1
 
 if [[ "$failed" -ne 0 ]]; then
   write_crasher_inventory_json

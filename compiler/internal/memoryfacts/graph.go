@@ -268,6 +268,11 @@ func (g *Graph) validateFact(f Fact) error {
 	if f.ValidationState == ValidationPass && runtimeProofRequiredStorage(f.StoragePlan, f.ActualLoweringStorage) {
 		return fmt.Errorf("memoryfacts: validated runtime boundary storage %q/%q for fact %q requires production runtime proof", f.StoragePlan, f.ActualLoweringStorage, f.ID)
 	}
+	if f.ValidationState == ValidationPass && storageTypedProofRequired(f.Claim, f.StoragePlan, f.ActualLoweringStorage) {
+		if issues := validateTypedStorageProofFields("memoryfacts: fact "+string(f.ID), f.Claim, f.ProofID, f.ProofKind, f.ProofSubjectBaseID, f.ProofOperation, f.AllocationSiteID, f.BaseID, f.ValueID, f.LoweredArtifactID, f.ProofLoweredArtifactID, f.ProofTarget); len(issues) > 0 {
+			return fmt.Errorf("%s", strings.Join(issues, "; "))
+		}
+	}
 	if f.ValidationState == ValidationPass && strings.Contains(f.Claim, "no_alias") && !validatedNoAliasState(f.AliasState) {
 		return fmt.Errorf("memoryfacts: validated no_alias fact %q requires unique or mutable_exclusive alias state, got unknown alias %q", f.ID, f.AliasState)
 	}

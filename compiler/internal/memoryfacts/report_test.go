@@ -239,6 +239,54 @@ func TestValidateMemoryReportRejectsValidatedBoundsProofWithoutTypedProofFields(
 	}
 }
 
+func TestValidateMemoryReportRejectsValidatedStorageWithoutTypedStorageProof(t *testing.T) {
+	report := validMemoryReport()
+	report.Rows[0].SourceStage = StageAllocPlan
+	report.Rows[0].Claim = "storage_lowering"
+	report.Rows[0].ValueID = "island:alloc"
+	report.Rows[0].IslandID = "island:main:0"
+	report.Rows[0].Epoch = 1
+	report.Rows[0].BaseID = "alloc:main:0"
+	report.Rows[0].AllocationSiteID = "island_alloc:0"
+	report.Rows[0].PlannedStorage = StorageExplicitIsland
+	report.Rows[0].ActualLoweringStorage = StorageExplicitIsland
+	report.Rows[0].LoweredArtifactID = "ir:main:island_alloc:0:ExplicitIsland"
+	report.Rows[0].ValidatorName = "allocation_lowering_validator"
+	report.Rows[0].CostClass = CostZeroCostProven
+
+	err := ValidateReport(report)
+	if err == nil || !strings.Contains(err.Error(), "typed storage proof fields") || !strings.Contains(err.Error(), "proof_target") {
+		t.Fatalf("ValidateReport error = %v, want typed storage proof rejection", err)
+	}
+}
+
+func TestValidateMemoryReportAcceptsValidatedStorageWithTypedStorageProof(t *testing.T) {
+	report := validMemoryReport()
+	row := &report.Rows[0]
+	row.SourceStage = StageAllocPlan
+	row.Claim = "storage_lowering"
+	row.ValueID = "island:alloc"
+	row.IslandID = "island:main:0"
+	row.Epoch = 1
+	row.BaseID = "alloc:main:0"
+	row.AllocationSiteID = "island_alloc:0"
+	row.PlannedStorage = StorageExplicitIsland
+	row.ActualLoweringStorage = StorageExplicitIsland
+	row.LoweredArtifactID = "ir:main:island_alloc:0:ExplicitIsland"
+	row.ValidatorName = "allocation_lowering_validator"
+	row.CostClass = CostZeroCostProven
+	row.ProofID = "proof:storage:main:island_alloc:0"
+	row.ProofKind = "storage"
+	row.ProofSubjectBaseID = "island_alloc:0"
+	row.ProofOperation = "storage_lowering"
+	row.ProofLoweredArtifactID = "ir:main:island_alloc:0:ExplicitIsland"
+	row.ProofTarget = "linux-x64"
+
+	if err := ValidateReport(report); err != nil {
+		t.Fatalf("ValidateReport valid storage proof: %v", err)
+	}
+}
+
 func TestMemoryReportRejectsUnsafeUnknownZeroCostTrustedClaim(t *testing.T) {
 	report := validMemoryReport()
 	report.Rows[0].ProvenanceClass = ProvenanceUnsafeUnknown
@@ -466,6 +514,60 @@ func TestValidateMemoryReportAcceptsConservativeUnknownRawPointer(t *testing.T) 
 	}
 	if err := ValidateReport(report); err != nil {
 		t.Fatalf("ValidateReport conservative unknown raw pointer: %v", err)
+	}
+}
+
+func TestValidateMemoryReportAcceptsExternalUnsafeIslandConservativeRoot(t *testing.T) {
+	report := Report{
+		SchemaVersion: ReportSchemaV1,
+		Rows: []ReportRow{{
+			ProgramID:       "program",
+			FunctionID:      "ffi",
+			ValueID:         "param:external",
+			SiteID:          "ffi:external:1",
+			SourceSpan:      "ffi.tetra:2:17",
+			SourceFactID:    "fact:ffi:external",
+			SourceStage:     StagePLIR,
+			Claim:           "ffi_pointer_external_unknown",
+			ClaimLevel:      ClaimConservative,
+			ProvenanceClass: ProvenanceUnsafeUnknown,
+			UnsafeClass:     UnsafeClass("external_unsafe_island"),
+			EscapeState:     EscapeConservative,
+			AliasState:      AliasUnknownConservative,
+			CostClass:       CostConservativeFallback,
+			ValidatorName:   "external_pointer_provenance_validator",
+			ValidatorStatus: ValidatorNotApplicable,
+			Reason:          "external pointer remains quarantined as ExternalUnsafeIsland",
+		}},
+	}
+	if err := ValidateReport(report); err != nil {
+		t.Fatalf("ValidateReport external unsafe island root: %v", err)
+	}
+}
+
+func TestValidateMemoryReportRejectsExternalUnsafeIslandNoAlias(t *testing.T) {
+	report := Report{
+		SchemaVersion: ReportSchemaV1,
+		Rows: []ReportRow{{
+			ProgramID:       "program",
+			FunctionID:      "ffi",
+			ValueID:         "param:external",
+			SiteID:          "ffi:external:2",
+			SourceFactID:    "fact:ffi:noalias",
+			SourceStage:     StagePLIR,
+			Claim:           "no_alias",
+			ClaimLevel:      ClaimEvidenceOnly,
+			ProvenanceClass: ProvenanceUnsafeChecked,
+			UnsafeClass:     UnsafeClass("external_unsafe_island"),
+			AliasState:      AliasMutableExclusive,
+			CostClass:       CostConservativeFallback,
+			ValidatorStatus: ValidatorNotApplicable,
+			Reason:          "forged noalias from ExternalUnsafeIsland",
+		}},
+	}
+	err := ValidateReport(report)
+	if err == nil || !strings.Contains(err.Error(), "unsafe_unknown") {
+		t.Fatalf("ValidateReport error = %v, want external unsafe island noalias rejection", err)
 	}
 }
 

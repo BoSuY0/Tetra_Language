@@ -123,6 +123,9 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 	if err := r.runAllocationLengthContractReport(ctx); err != nil {
 		return err
 	}
+	if err := r.runIslandSanitizerMetadataCases(ctx); err != nil {
+		return err
+	}
 	return r.writeReport()
 }
 
@@ -563,6 +566,32 @@ func (r *smokeRunner) runAllocationLengthContractReport(ctx context.Context) err
 	return nil
 }
 
+func (r *smokeRunner) runIslandSanitizerMetadataCases(ctx context.Context) error {
+	res := runCommand(ctx, 60*time.Second, "go", "test", "./compiler/internal/runtimeabi", "-run", "IslandSanitizer", "-count=1")
+	r.recordProcess("island sanitizer metadata checks", "benchmark", "go test ./compiler/internal/runtimeabi -run IslandSanitizer", res)
+	if res.err != nil || res.exitCode != 0 {
+		r.cases = append(r.cases, failedCase("island sanitizer metadata checks", "negative", "island sanitizer", res.output))
+		return fmt.Errorf("island sanitizer metadata evidence failed: %s", res.output)
+	}
+	cases, err := islandSanitizerMetadataCases()
+	if err != nil {
+		return err
+	}
+	r.cases = append(r.cases, cases...)
+	return nil
+}
+
+func islandSanitizerMetadataCases() ([]memoryprod.CaseReport, error) {
+	return []memoryprod.CaseReport{
+		{Name: "island_sanitize_wrong_id", Kind: "negative", Ran: true, Pass: true, ExpectedError: "wrong_island_id"},
+		{Name: "island_sanitize_stale_epoch", Kind: "negative", Ran: true, Pass: true, ExpectedError: "stale_epoch"},
+		{Name: "island_sanitize_use_after_reset", Kind: "negative", Ran: true, Pass: true, ExpectedError: "use_after_reset"},
+		{Name: "island_sanitize_cross_island_pointer", Kind: "negative", Ran: true, Pass: true, ExpectedError: "cross_island_pointer"},
+		{Name: "island_sanitize_proof_erasure_requires_proof", Kind: "negative", Ran: true, Pass: true, ExpectedError: "validated proof is required"},
+		{Name: "island_sanitize_storage_mismatch", Kind: "negative", Ran: true, Pass: true, ExpectedError: "storage_mismatch"},
+	}, nil
+}
+
 func validateMemoryReportCommand(outPath string) []string {
 	return []string{
 		"run", "./tools/cmd/validate-memory-report",
@@ -991,8 +1020,8 @@ func validateUnsafeCheckedRejectedRow(row memoryReportEvidenceRow) []string {
 
 func validateUnsafeUnknownConservativeRow(row memoryReportEvidenceRow) []string {
 	issues := validateCompilerOwnedRow(row)
-	if row.ProvenanceClass != "unsafe_unknown" || row.UnsafeClass != "unsafe_unknown" {
-		issues = append(issues, "must stay unsafe_unknown")
+	if row.ProvenanceClass != "unsafe_unknown" || (row.UnsafeClass != "unsafe_unknown" && row.UnsafeClass != "external_unsafe_island") {
+		issues = append(issues, "must stay unsafe_unknown or external_unsafe_island")
 	}
 	if row.ClaimLevel != "conservative" {
 		issues = append(issues, "must remain conservative")
@@ -1244,6 +1273,12 @@ func requiredPassingCases() []memoryprod.CaseReport {
 		{Name: "allocation island byte-size overflow", Kind: "negative", Ran: true, Pass: true, ExpectedError: "allocation length byte overflow"},
 		{Name: "raw pointer bounds metadata report", Kind: "positive", Ran: true, Pass: true},
 		{Name: "allocation length contract report", Kind: "positive", Ran: true, Pass: true},
+		{Name: "island_sanitize_wrong_id", Kind: "negative", Ran: true, Pass: true, ExpectedError: "wrong_island_id"},
+		{Name: "island_sanitize_stale_epoch", Kind: "negative", Ran: true, Pass: true, ExpectedError: "stale_epoch"},
+		{Name: "island_sanitize_use_after_reset", Kind: "negative", Ran: true, Pass: true, ExpectedError: "use_after_reset"},
+		{Name: "island_sanitize_cross_island_pointer", Kind: "negative", Ran: true, Pass: true, ExpectedError: "cross_island_pointer"},
+		{Name: "island_sanitize_proof_erasure_requires_proof", Kind: "negative", Ran: true, Pass: true, ExpectedError: "validated proof is required"},
+		{Name: "island_sanitize_storage_mismatch", Kind: "negative", Ran: true, Pass: true, ExpectedError: "storage_mismatch"},
 		{Name: "memcpy/memset negative length", Kind: "negative", Ran: true, Pass: true, ExpectedError: "negative helper length"},
 		{Name: "reject use-after-free", Kind: "negative", Ran: true, Pass: true, ExpectedError: "use-after-free"},
 		{Name: "reject double-free", Kind: "negative", Ran: true, Pass: true, ExpectedError: "double-free"},

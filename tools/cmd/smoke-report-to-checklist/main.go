@@ -295,7 +295,49 @@ func validateSmokeReport(report *smokeReport) error {
 	if err := validateRequiredSmokeCases(report.Target, seenNames); err != nil {
 		return err
 	}
+	if report.IslandsDebug && report.Target == "linux-x64" {
+		if err := validateIslandSanitizerSmokeCases(report.Cases); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func validateIslandSanitizerSmokeCases(cases []smokeCaseReport) error {
+	byName := map[string]smokeCaseReport{}
+	for _, c := range cases {
+		byName[c.Name] = c
+	}
+	for _, name := range requiredIslandSanitizerSmokeCases() {
+		c, ok := byName[name]
+		if !ok {
+			return fmt.Errorf("islands-debug smoke report missing required sanitizer case %s", name)
+		}
+		if c.Unsupported {
+			return fmt.Errorf("islands-debug sanitizer case %s must be a runtime trap case, not unsupported", name)
+		}
+		if !c.Ran || !c.Pass {
+			return fmt.Errorf("islands-debug sanitizer case %s must run and pass", name)
+		}
+		if c.ExpectedExit != 2 {
+			return fmt.Errorf("islands-debug sanitizer case %s expected_exit = %d, want 2", name, c.ExpectedExit)
+		}
+		if c.ActualExit == nil || *c.ActualExit != 2 {
+			return fmt.Errorf("islands-debug sanitizer case %s actual_exit = %v, want 2", name, c.ActualExit)
+		}
+	}
+	return nil
+}
+
+func requiredIslandSanitizerSmokeCases() []string {
+	return []string{
+		"island_sanitize_wrong_id",
+		"island_sanitize_stale_epoch",
+		"island_sanitize_use_after_reset",
+		"island_sanitize_cross_island_pointer",
+		"island_sanitize_proof_erasure_requires_proof",
+		"island_sanitize_storage_mismatch",
+	}
 }
 
 func validateRequiredSmokeCases(target string, seen map[string]bool) error {

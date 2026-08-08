@@ -80,6 +80,8 @@ func TestFuzzNightlyWrapperDocumentsBoundedCommands(t *testing.T) {
 		"FuzzReadFrameDoesNotPanic",
 		"FuzzParseCapsuleDoesNotPanic",
 		"property-stress-regressions",
+		"island-proof-mutation-regressions",
+		"validate-island-proof",
 		"crasher_archive_path",
 		"unstable-seeds.md",
 	} {
@@ -234,10 +236,10 @@ printf 'fake go %s\n' "$*" >&2
 	if err := json.Unmarshal(raw, &summary); err != nil {
 		t.Fatalf("unmarshal summary.json: %v\n%s", err, raw)
 	}
-	if summary.Mode != "short" || summary.Status != "pass" || summary.ExitCode != 0 || summary.Fuzztime != "2s" {
+	if summary.Mode != "short" || summary.Status != "pass" || summary.ExitCode != 0 || summary.Fuzztime != "5s" {
 		t.Fatalf("unexpected top-level summary fields: %+v", summary)
 	}
-	if summary.StepCount != 11 || summary.FailedCount != 0 || len(summary.Steps) != summary.StepCount {
+	if summary.StepCount != 12 || summary.FailedCount != 0 || len(summary.Steps) != summary.StepCount {
 		t.Fatalf("unexpected summary counts: step_count=%d failed_count=%d len=%d", summary.StepCount, summary.FailedCount, len(summary.Steps))
 	}
 	if summary.Artifacts.SummaryMD != filepath.Join(outDir, "summary.md") ||

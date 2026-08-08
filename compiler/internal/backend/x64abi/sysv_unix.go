@@ -367,7 +367,7 @@ func (a *SysVUnix) EmitIslandNew(e *x64.Emitter, stackDepth *int, opt x64.Codege
 	e.MovMem32RaxPtrImm32(0, headerSize)
 	e.MovMem32Disp32RaxPtrEcx(4)
 	e.MovMem32Disp32RaxPtrEcx(8)
-	e.MovMem32RaxPtrImm32(12, 0)
+	e.MovMem32RaxPtrImm32(runtimeabi.IslandDebugHeaderLiveStateOffset, 0)
 	e.PushRax()
 	*stackDepth++
 	doneAt := e.JmpRel32()
@@ -500,7 +500,7 @@ func (a *SysVUnix) EmitIslandFree(e *x64.Emitter, stackDepth *int, opt x64.Codeg
 	*stackDepth--
 	e.PopRdi()
 	if opt.IslandsDebug {
-		e.MovEaxFromRdiDisp(12)
+		e.MovEaxFromRdiDisp(runtimeabi.IslandDebugHeaderLiveStateOffset)
 		e.TestEaxEax()
 		okAt := e.JzRel32()
 		if err := a.EmitExit(e, 2, *stackDepth, nil); err != nil {
@@ -511,7 +511,7 @@ func (a *SysVUnix) EmitIslandFree(e *x64.Emitter, stackDepth *int, opt x64.Codeg
 			return err
 		}
 		e.MovRaxRdi()
-		e.MovMem32RaxPtrImm32(12, 1)
+		e.MovMem32RaxPtrImm32(runtimeabi.IslandDebugHeaderLiveStateOffset, 1)
 		e.MovEaxFromRdiDisp(8)
 		e.SubEaxImm32(x64.IslandsDebugPageSize)
 		e.MovRsiRax()
@@ -538,7 +538,7 @@ func (a *SysVUnix) EmitIslandReset(e *x64.Emitter, stackDepth *int, opt x64.Code
 	*stackDepth--
 	e.PopRdi()
 	if opt.IslandsDebug {
-		e.MovEaxFromRdiDisp(12)
+		e.MovEaxFromRdiDisp(runtimeabi.IslandDebugHeaderLiveStateOffset)
 		e.TestEaxEax()
 		okAt := e.JzRel32()
 		if err := a.EmitExit(e, 2, *stackDepth, nil); err != nil {

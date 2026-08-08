@@ -183,6 +183,75 @@ func TestValidateMemoryReportRejectsValidatedTaskActorRegionStorageWithoutRuntim
 	}
 }
 
+func TestValidateMemoryReportRejectsValidatedStorageWithoutTypedStorageProof(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory-report.json")
+	raw := explicitIslandStorageMemoryReport("")
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := validateMemoryReport(path)
+	if err == nil || !strings.Contains(err.Error(), "typed storage proof fields") || !strings.Contains(err.Error(), "proof_target") {
+		t.Fatalf("validateMemoryReport error = %v, want typed storage proof rejection", err)
+	}
+}
+
+func TestValidateMemoryReportWithAllocReportRejectsStorageProofWrongTarget(t *testing.T) {
+	dir := t.TempDir()
+	reportPath := filepath.Join(dir, "memory-report.json")
+	if err := os.WriteFile(reportPath, []byte(explicitIslandStorageMemoryReport("windows-x64")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	allocPath := filepath.Join(dir, "alloc-report.json")
+	if err := os.WriteFile(allocPath, []byte(explicitIslandAllocationReport()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	err := validateMemoryReportWithAllocReport(reportPath, allocPath)
+	if err == nil || !strings.Contains(err.Error(), "proof_target") || !strings.Contains(err.Error(), "linux-x64") {
+		t.Fatalf("validateMemoryReportWithAllocReport error = %v, want proof_target rejection", err)
+	}
+}
+
+func TestValidateMemoryReportWithAllocReportAcceptsStorageProofTarget(t *testing.T) {
+	dir := t.TempDir()
+	reportPath := filepath.Join(dir, "memory-report.json")
+	if err := os.WriteFile(reportPath, []byte(explicitIslandStorageMemoryReport("linux-x64")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	allocPath := filepath.Join(dir, "alloc-report.json")
+	if err := os.WriteFile(allocPath, []byte(explicitIslandAllocationReport()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := validateMemoryReportWithAllocReport(reportPath, allocPath); err != nil {
+		t.Fatalf("validateMemoryReportWithAllocReport valid storage proof: %v", err)
+	}
+}
+
+func TestValidateMemoryReportAcceptsExternalUnsafeIslandConservativeRoot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory-report.json")
+	if err := os.WriteFile(path, []byte(memoryIdealP07ExternalUnsafeIslandReport()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateMemoryReport(path); err != nil {
+		t.Fatalf("validateMemoryReport external unsafe island root: %v", err)
+	}
+}
+
+func TestValidateMemoryReportRejectsExternalUnsafeIslandNoAlias(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "memory-report.json")
+	raw := strings.Replace(memoryIdealP07ExternalUnsafeIslandReport(), `"claim": "ffi_pointer_external_unknown"`, `"claim": "no_alias"`, 1)
+	raw = strings.Replace(raw, `"claim_level": "conservative"`, `"claim_level": "evidence_only"`, 1)
+	raw = strings.Replace(raw, `"alias_state": "unknown_alias"`, `"alias_state": "mutable_exclusive"`, 1)
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := validateMemoryReport(path)
+	if err == nil || !strings.Contains(err.Error(), "unsafe_unknown") {
+		t.Fatalf("validateMemoryReport error = %v, want external unsafe island noalias rejection", err)
+	}
+}
+
 func TestValidateMemoryReportRejectsValidatedClaimWithoutValidatorName(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(validSchemaV1MemoryReport(), `"validator_name": "raw_bounds_validator"`, `"validator_name": ""`, 1)
@@ -868,6 +937,29 @@ func validSchemaV1MemoryReport() string {
 }`
 }
 
+func explicitIslandStorageMemoryReport(proofTarget string) string {
+	raw := strings.Replace(validSchemaV1MemoryReport(), `"source_fact_id": "fact:raw:root"`, `"value_id": "island:alloc",`+"\n      "+`"island_id": "island:main:0",`+"\n      "+`"epoch": 1,`+"\n      "+`"base_id": "alloc:main:0",`+"\n      "+`"source_fact_id": "fact:raw:root"`, 1)
+	raw = strings.Replace(raw, `"source_stage": "validation"`, `"source_stage": "allocplan"`, 1)
+	raw = strings.Replace(raw, `"claim": "allocation_base_metadata"`, `"claim": "storage_lowering"`, 1)
+	raw = strings.Replace(raw, `"provenance_class": "unsafe_verified_root"`, `"provenance_class": "safe_owned"`, 1)
+	raw = strings.Replace(raw, `"unsafe_class": "unsafe_verified_root"`, `"unsafe_class": "safe"`, 1)
+	raw = strings.Replace(raw, `"planned_storage": "Heap"`, `"allocation_site_id": "island_alloc:0",`+"\n      "+`"planned_storage": "ExplicitIsland"`, 1)
+	raw = strings.Replace(raw, `"actual_lowering_storage": "Heap"`, `"actual_lowering_storage": "ExplicitIsland"`, 1)
+	raw = strings.Replace(raw, `"lowered_artifact_id": "ir:main:alloc_bytes:0"`, `"lowered_artifact_id": "ir:main:island_alloc:0:ExplicitIsland"`, 1)
+	raw = strings.Replace(raw, `"validator_name": "raw_bounds_validator"`, `"validator_name": "allocation_lowering_validator"`, 1)
+	if strings.TrimSpace(proofTarget) == "" {
+		return raw
+	}
+	proofFields := `"proof_id": "proof:storage:main:island_alloc:0",` + "\n      " +
+		`"proof_kind": "storage",` + "\n      " +
+		`"proof_subject_base_id": "island_alloc:0",` + "\n      " +
+		`"proof_operation": "storage_lowering",` + "\n      " +
+		`"proof_lowered_artifact_id": "ir:main:island_alloc:0:ExplicitIsland",` + "\n      " +
+		`"proof_target": "` + proofTarget + `",` + "\n      " +
+		`"validator_name": "allocation_lowering_validator"`
+	return strings.Replace(raw, `"validator_name": "allocation_lowering_validator"`, proofFields, 1)
+}
+
 func validSchemaV2AllocationReport() string {
 	return `{
   "schema_version": 2,
@@ -890,6 +982,35 @@ func validSchemaV2AllocationReport() string {
           "validation_status": "validated_heap_runtime",
           "lowering_status": "heap_runtime",
           "reason": "fixture allocation report row"
+        }
+      ]
+    }
+  ]
+}`
+}
+
+func explicitIslandAllocationReport() string {
+	return `{
+  "schema_version": 2,
+  "kind": "allocation_plan",
+  "target": "linux-x64",
+  "functions": [
+    {
+      "name": "main",
+      "allocations": [
+        {
+          "id": "island_alloc:0",
+          "site_id": "alloc:main:1:1",
+          "builtin": "core.island_new",
+          "length_status": "normal_allocation",
+          "zero_guard_status": "valid_empty_no_allocator",
+          "negative_guard_status": "reject_before_allocation",
+          "overflow_guard_status": "reject_before_allocation",
+          "planned_storage": "ExplicitIsland",
+          "actual_lowering_storage": "ExplicitIsland",
+          "validation_status": "validated_explicit_island",
+          "lowering_status": "explicit_island_lowering",
+          "reason": "fixture explicit island allocation report row"
         }
       ]
     }
@@ -1143,6 +1264,32 @@ func memoryIdealV7FFIReport() string {
       "validator_name": "external_pointer_provenance_validator",
       "validator_status": "fail",
       "reason": "external pointer cannot become provenance_known without compiler-owned proof"
+    }
+  ]
+}`
+}
+
+func memoryIdealP07ExternalUnsafeIslandReport() string {
+	return `{
+  "schema_version": "tetra.memory-report.v1",
+  "rows": [
+    {
+      "program_id": "program",
+      "function_id": "ffiP07",
+      "value_id": "param:external",
+      "site_id": "ffi:external:1",
+      "source_fact_id": "fact:ffi:external",
+      "source_stage": "plir",
+      "claim": "ffi_pointer_external_unknown",
+      "claim_level": "conservative",
+      "provenance_class": "unsafe_unknown",
+      "unsafe_class": "external_unsafe_island",
+      "escape_state": "unknown",
+      "alias_state": "unknown_alias",
+      "cost_class": "conservative_fallback",
+      "validator_name": "external_pointer_provenance_validator",
+      "validator_status": "not_applicable",
+      "reason": "external pointer remains quarantined as ExternalUnsafeIsland"
     }
   ]
 }`

@@ -51,7 +51,7 @@ func TestReleasePackagesWorkflowReleaseNotesDeclarePerformanceNonClaims(t *testi
 	}
 	text := string(raw)
 	for _, want := range []string{
-		"No fastest-language, official benchmark, target parity, or broad zero-cost performance claim is made by these package notes.",
+		"No full formal proof, fastest-language, official benchmark, target parity, broad zero-cost performance, or arbitrary unsafe external pointer safety claim is made by these package notes.",
 		"Memory production evidence remains Linux-x64 scoped unless a target-specific runtime gate says otherwise.",
 	} {
 		if !strings.Contains(text, want) {

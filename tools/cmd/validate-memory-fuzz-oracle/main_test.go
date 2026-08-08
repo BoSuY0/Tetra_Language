@@ -77,6 +77,26 @@ func TestValidateMemoryFuzzOracleReportFileRejectsMissingV12ReleaseEvidence(t *t
 	}
 }
 
+func TestValidateMemoryFuzzOracleReportFileRejectsMissingIslandProofMutationCase(t *testing.T) {
+	report, err := compiler.BuildMemoryFuzzOracleReport()
+	if err != nil {
+		t.Fatalf("BuildMemoryFuzzOracleReport: %v", err)
+	}
+	report.BlockingCases = removeMemoryFuzzOracleBlockingCase(report.BlockingCases, compiler.MemoryFuzzBlockingIslandProofEpochReuse)
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "memory-fuzz-oracle.json")
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = validateMemoryFuzzOracleReportFile(path)
+	if err == nil || !strings.Contains(err.Error(), string(compiler.MemoryFuzzBlockingIslandProofEpochReuse)) {
+		t.Fatalf("validateMemoryFuzzOracleReportFile error = %v, want island proof mutation blocker rejection", err)
+	}
+}
+
 func TestValidateMemoryFuzzOracleReportFileRejectsMissingArtifactSummary(t *testing.T) {
 	dir := t.TempDir()
 	writeTier1ArtifactBundle(t, dir)
@@ -107,6 +127,16 @@ func TestValidateMemoryFuzzOracleReportFileRejectsMissingValidatorProvenance(t *
 	if err == nil || !strings.Contains(err.Error(), "validate-memory-fuzz-oracle") {
 		t.Fatalf("validateMemoryFuzzOracleReportFile error = %v, want validator command provenance rejection", err)
 	}
+}
+
+func removeMemoryFuzzOracleBlockingCase(rows []compiler.MemoryFuzzBlockingCaseRow, id compiler.MemoryFuzzBlockingCaseID) []compiler.MemoryFuzzBlockingCaseRow {
+	var kept []compiler.MemoryFuzzBlockingCaseRow
+	for _, row := range rows {
+		if row.ID != id {
+			kept = append(kept, row)
+		}
+	}
+	return kept
 }
 
 func writeTier1ArtifactBundle(t *testing.T, dir string) {

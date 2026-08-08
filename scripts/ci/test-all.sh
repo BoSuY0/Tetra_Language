@@ -500,6 +500,7 @@ check_memory_fuzz_oracle_gate() {
 
   require_memory_fuzz_go_test_names ./tools/cmd/memory-fuzz-short 'MemoryFuzzShort|Tier|ReportDir' \
     TestRunMemoryFuzzShortWritesValidatedArtifacts \
+    TestRunMemoryFuzzShortIncludesIslandProofMutationCoverage \
     TestRunMemoryFuzzShortRejectsUnsupportedTier \
     TestRunMemoryFuzzShortRejectsStaleReportDir || return 1
   require_memory_fuzz_go_test_names ./tools/cmd/validate-memory-fuzz-oracle 'MemoryFuzzOracle|Artifact|Provenance' \
@@ -507,6 +508,7 @@ check_memory_fuzz_oracle_gate() {
     TestValidateMemoryFuzzOracleReportFileAcceptsTier1ArtifactBundle \
     TestValidateMemoryFuzzOracleReportFileRejectsInvalidReport \
     TestValidateMemoryFuzzOracleReportFileRejectsMissingV12ReleaseEvidence \
+    TestValidateMemoryFuzzOracleReportFileRejectsMissingIslandProofMutationCase \
     TestValidateMemoryFuzzOracleReportFileRejectsMissingArtifactSummary \
     TestValidateMemoryFuzzOracleReportFileRejectsMissingValidatorProvenance || return 1
   require_memory_fuzz_go_test_names ./compiler 'MemoryFuzzOracle' \
@@ -514,6 +516,7 @@ check_memory_fuzz_oracle_gate() {
     TestClassifyMemoryFuzzOracleObservation \
     TestValidateMemoryFuzzOracleReportRejectsDrift \
     TestMemoryFuzzOracleReportCoversV12ReleaseEvidence \
+    TestMemoryFuzzOracleReportCoversIslandProofMutationCases \
     TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift || return 1
 
   go test ./compiler -run MemoryFuzzOracle -count=1 || return 1

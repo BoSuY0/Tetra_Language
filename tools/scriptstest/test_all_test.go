@@ -196,8 +196,11 @@ func TestTestAllRunsMemoryFuzzOracleGate(t *testing.T) {
 		`go run ./tools/cmd/validate-memory-fuzz-oracle --report "$fuzz_dir/memory-fuzz-oracle.json" --artifact-dir "$fuzz_dir"`,
 		`require_memory_fuzz_go_test_names ./tools/cmd/memory-fuzz-short 'MemoryFuzzShort|Tier|ReportDir'`,
 		`TestRunMemoryFuzzShortWritesValidatedArtifacts`,
+		`TestRunMemoryFuzzShortIncludesIslandProofMutationCoverage`,
 		`TestRunMemoryFuzzShortRejectsStaleReportDir`,
 		`TestValidateMemoryFuzzOracleReportFileAcceptsTier1ArtifactBundle`,
+		`TestValidateMemoryFuzzOracleReportFileRejectsMissingIslandProofMutationCase`,
+		`TestMemoryFuzzOracleReportCoversIslandProofMutationCases`,
 		`TestValidateMemoryFuzzOracleReportFileRejectsMissingArtifactSummary`,
 	} {
 		if !strings.Contains(text, want) {

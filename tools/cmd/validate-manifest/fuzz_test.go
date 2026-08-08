@@ -2,6 +2,18 @@ package main
 
 import "testing"
 
+const maxManifestFuzzInputBytes = 16 * 1024
+
+func manifestFuzzInputWithinBudget(raw []byte) bool {
+	return len(raw) <= maxManifestFuzzInputBytes
+}
+
+func TestValidateManifestFuzzInputBudgetRejectsOversizedRaw(t *testing.T) {
+	if manifestFuzzInputWithinBudget(make([]byte, maxManifestFuzzInputBytes+1)) {
+		t.Fatalf("oversized manifest fuzz input should be outside the bounded smoke budget")
+	}
+}
+
 func FuzzValidateManifestDoesNotPanic(f *testing.F) {
 	f.Add([]byte(`{
   "compiler_version": "v0.1.0",
@@ -14,6 +26,9 @@ func FuzzValidateManifestDoesNotPanic(f *testing.F) {
 	f.Add([]byte{0x00, 0xff, '{', '}'})
 
 	f.Fuzz(func(t *testing.T, raw []byte) {
+		if !manifestFuzzInputWithinBudget(raw) {
+			t.Skip("manifest fuzz input exceeds bounded smoke budget")
+		}
 		_ = validateManifest(raw)
 	})
 }

@@ -2959,6 +2959,13 @@ func islandSliceKindByBuiltin(name string) (ir.IRInstrKind, bool) {
 	}
 }
 
+func syntheticAllocationName(call *frontend.CallExpr) string {
+	if call == nil || (call.At.Line == 0 && call.At.Col == 0) {
+		return "alloc"
+	}
+	return fmt.Sprintf("alloc_%d_%d", call.At.Line, call.At.Col)
+}
+
 func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 	info, ok := l.locals[e.ScrutineeLocal]
 	if !ok {
@@ -4495,25 +4502,25 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			if total != 2 {
 				return 0, fmt.Errorf("%s: island_make_u8 expects 2 arguments", frontend.FormatPos(e.At))
 			}
-			l.emit(ir.IRInstr{Kind: ir.IRIslandMakeSliceU8, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: ir.IRIslandMakeSliceU8, Name: syntheticAllocationName(e), Pos: e.At})
 			return 2, nil
 		case "core.island_make_u16":
 			if total != 2 {
 				return 0, fmt.Errorf("%s: island_make_u16 expects 2 arguments", frontend.FormatPos(e.At))
 			}
-			l.emit(ir.IRInstr{Kind: ir.IRIslandMakeSliceU16, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: ir.IRIslandMakeSliceU16, Name: syntheticAllocationName(e), Pos: e.At})
 			return 2, nil
 		case "core.island_make_i32":
 			if total != 2 {
 				return 0, fmt.Errorf("%s: island_make_i32 expects 2 arguments", frontend.FormatPos(e.At))
 			}
-			l.emit(ir.IRInstr{Kind: ir.IRIslandMakeSliceI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: ir.IRIslandMakeSliceI32, Name: syntheticAllocationName(e), Pos: e.At})
 			return 2, nil
 		case "core.island_make_bool":
 			if total != 2 {
 				return 0, fmt.Errorf("%s: island_make_bool expects 2 arguments", frontend.FormatPos(e.At))
 			}
-			l.emit(ir.IRInstr{Kind: ir.IRIslandMakeSliceI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: ir.IRIslandMakeSliceI32, Name: syntheticAllocationName(e), Pos: e.At})
 			return 2, nil
 		case "core.island_reset":
 			if total != 1 {
