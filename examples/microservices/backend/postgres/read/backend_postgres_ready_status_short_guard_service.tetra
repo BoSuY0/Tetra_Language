@@ -1,5 +1,4 @@
 // Backend PostgreSQL ReadyForQuery status short-buffer guard microservice.
-// line-length: ignore-next-line
 module examples.microservices.backend.postgres.read.backend_postgres_ready_status_short_guard_service
 
 import lib.core.postgres as pg

@@ -193,7 +193,6 @@ func TestValidateMemoryProductionReportRejectsMissingCallableMutableCaptureHeapE
 	}
 }
 
-// line-length: ignore-next-line
 func TestValidateMemoryProductionReportRejectsMissingFunctionTypedSliceAggregateBorrowEscapeCoverageCase(
 
 	t *testing.T,

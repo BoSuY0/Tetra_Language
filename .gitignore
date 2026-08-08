@@ -4,6 +4,10 @@
 *.test
 *.out
 
+# Python bytecode/cache artifacts
+__pycache__/
+*.py[cod]
+
 # Tetra build/cache artifacts
 .tetra_cache/
 tetra_cache/

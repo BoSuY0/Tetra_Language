@@ -33,7 +33,10 @@ Override the install directory or version with:
 
 ```sh
 TETRA_INSTALL_DIR="$HOME/bin" TETRA_VERSION=v0.4.0 \
-  bash -c "$(curl -fsSL https://github.com/BoSuY0/Tetra_Language/releases/download/v0.4.0/install.sh)"
+  bash -c "$(
+    curl -fsSL \
+      https://github.com/BoSuY0/Tetra_Language/releases/download/v0.4.0/install.sh
+  )"
 ```
 
 ## Container Image

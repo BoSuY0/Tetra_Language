@@ -34,11 +34,12 @@ var (
 
 	verifySurfaceBlockBoundary = verifydocs.Testing.VerifySurfaceBlockSystemFeatureBoundary
 
-	verifyReleaseTruthDocs      = verifydocs.Testing.VerifyReleaseTruthDocs
-	currentReleaseTruthDocPaths = verifydocs.Testing.CurrentReleaseTruthDocPaths
-	verifySurfaceReleaseDocs    = verifydocs.Testing.VerifySurfaceReleaseDocs
-	validateV1ScopeRegistry     = verifydocs.Testing.ValidateV1ScopeRegistry
-	validateCanonicalPaths      = verifydocs.Testing.ValidateCanonicalPathsRegistry
+	verifyReleaseTruthDocs       = verifydocs.Testing.VerifyReleaseTruthDocs
+	currentReleaseTruthDocPaths  = verifydocs.Testing.CurrentReleaseTruthDocPaths
+	verifySurfaceReleaseDocs     = verifydocs.Testing.VerifySurfaceReleaseDocs
+	validateV1ScopeRegistry      = verifydocs.Testing.ValidateV1ScopeRegistry
+	validateCanonicalPaths       = verifydocs.Testing.ValidateCanonicalPathsRegistry
+	verifyV10ScopeDecisionRecord = verifydocs.Testing.VerifyV10ScopeDecisionRecord
 
 	verifyMemoryIslandsSurfaceReleaseDocs = verifydocs.Testing.VerifyMemoryIslandsSurfaceReleaseDocs
 
@@ -376,6 +377,49 @@ func TestVerifyMemoryProductionContractDocsAcceptsRequiredContract(t *testing.T)
 
 	if err := verifyMemoryProductionContractDocs(paths); err != nil {
 		t.Fatalf("verifyMemoryProductionContractDocs: %v", err)
+	}
+}
+
+func TestVerifyMemoryProductionContractDocsAcceptsTargetRecordForm(t *testing.T) {
+	dir := t.TempDir()
+	paths := memoryProductionContractDocPaths{
+		RuntimeABI:   filepath.Join(dir, "runtime_abi.md"),
+		Ownership:    filepath.Join(dir, "ownership_v1.md"),
+		Unsafe:       filepath.Join(dir, "unsafe.md"),
+		Capabilities: filepath.Join(dir, "capabilities.md"),
+		Stdlib:       filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:  filepath.Join(dir, "standard_library_guide.md"),
+		CoreMemory:   filepath.Join(dir, "memory.tetra"),
+		TargetCapabilityMatrix: filepath.Join(
+			dir,
+			"memory-target-capability-matrix.md",
+		),
+		MemoryCostModel:  filepath.Join(dir, "memory_cost_model.md"),
+		MemoryFuzzOracle: filepath.Join(dir, "memory-fuzz-oracle-v1.md"),
+		MemoryProductionFinal: filepath.Join(
+			dir,
+			"memory-production-core-v1-final.md",
+		),
+		MemoryProductionMap: filepath.Join(
+			dir,
+			"memory-production-core-v1-artifact-map.md",
+		),
+		MemoryProductionClaims: filepath.Join(
+			dir,
+			"memory-production-core-v1-nonclaims.md",
+		),
+	}
+	for _, requirement := range memoryProductionContractRequirements(paths) {
+		body := strings.Join(requirement.Required, "\n")
+		if requirement.Path == paths.TargetCapabilityMatrix {
+			body = validMemoryTargetCapabilityRecordBody()
+		}
+		if err := os.WriteFile(requirement.Path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := verifyMemoryProductionContractDocs(paths); err != nil {
+		t.Fatalf("verify target capability record form: %v", err)
 	}
 }
 
@@ -850,6 +894,87 @@ func TestVerifyNetworkingRuntimeBoundaryDocsAcceptsRequiredBoundary(t *testing.T
 	if err := verifyNetworkingRuntimeBoundaryDocs(paths); err != nil {
 		t.Fatalf("verifyNetworkingRuntimeBoundaryDocs: %v", err)
 	}
+}
+
+func TestVerifyNetworkingRuntimeBoundaryDocsAcceptsWrappedEvidence(t *testing.T) {
+	dir := t.TempDir()
+	paths := networkingRuntimeBoundaryDocPaths{
+		CurrentSurface: filepath.Join(dir, "current_supported_surface.md"),
+		Stdlib:         filepath.Join(dir, "stdlib.md"),
+		StdlibGuide:    filepath.Join(dir, "standard_library_guide.md"),
+		CoreNet:        filepath.Join(dir, "net.tetra"),
+		CoreNetworking: filepath.Join(dir, "networking.tetra"),
+	}
+	for _, requirement := range networkingRuntimeBoundaryRequirements(paths) {
+		body := strings.Join(requirement.Required, "\n")
+		body = strings.ReplaceAll(body, "full event-loop abstraction", "full event-loop\nabstraction")
+		body = strings.ReplaceAll(body, "request-head framing", "request-head\nframing")
+		body = strings.ReplaceAll(body, "param_type_oids: []i32", "param_type_oids:`<!--\n-->` []i32")
+		if err := os.WriteFile(requirement.Path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := verifyNetworkingRuntimeBoundaryDocs(paths); err != nil {
+		t.Fatalf("verify wrapped networking evidence: %v", err)
+	}
+}
+
+func validMemoryTargetCapabilityRecordBody() string {
+	return strings.Join([]string{
+		"Target | Build | Lower | Run | Raw diagnostics | Region lowering | " +
+			"Alignment semantics | Claim level",
+		memoryTargetRecord(
+			"linux-x64", "yes", "yes", "yes", "yes", "yes/partial", "yes",
+			"production/host_runtime",
+		),
+		memoryTargetRecord(
+			"linux-x86", "yes", "yes", "no/host-dependent", "partial", "partial",
+			"partial", "build_lower_only",
+		),
+		memoryTargetRecord(
+			"linux-x32", "yes", "yes", "no/host-dependent", "partial", "partial",
+			"special", "build_lower_only",
+		),
+		memoryTargetRecord(
+			"macos-x64", "yes", "yes", "host-required", "host-required",
+			"host-required", "host-required", "build_lower_only unless run",
+		),
+		memoryTargetRecord(
+			"windows-x64", "yes", "yes", "host-required", "host-required",
+			"host-required", "host-required", "build_lower_only unless run",
+		),
+		memoryTargetRecord(
+			"wasm32-wasi", "yes", "yes", "runner-smoke if available", "safe-only",
+			"limited", "wasm rules", "artifact/runtime tiered",
+		),
+		memoryTargetRecord(
+			"wasm32-web", "yes", "yes", "browser-smoke if available", "safe-only",
+			"limited", "wasm rules", "artifact/runtime tiered",
+		),
+		"no cross-target memory production claim without target evidence",
+	}, "\n")
+}
+
+func memoryTargetRecord(
+	target string,
+	build string,
+	lower string,
+	run string,
+	raw string,
+	region string,
+	alignment string,
+	claim string,
+) string {
+	return strings.Join([]string{
+		"- **Target:** " + target,
+		"  - **Build:** " + build,
+		"  - **Lower:** " + lower,
+		"  - **Run:** " + run,
+		"  - **Raw diagnostics:** " + raw,
+		"  - **Region lowering:** " + region,
+		"  - **Alignment semantics:** " + alignment,
+		"  - **Claim level:** " + claim,
+	}, "\n")
 }
 
 func TestVerifyFeatureRegistryAcceptsRequiredStatuses(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -579,7 +580,11 @@ func verifyMemoryProductionContractDocs(paths memoryProductionContractDocPaths) 
 		}
 		text := string(raw)
 		for _, want := range requirement.Required {
-			if !strings.Contains(text, want) {
+			contains := containsDocEvidence(text, want)
+			if requirement.Path == paths.TargetCapabilityMatrix {
+				contains = containsMemoryTargetMatrixEvidence(text, want)
+			}
+			if !contains {
 				errs = append(
 					errs,
 					fmt.Sprintf(
@@ -620,6 +625,77 @@ func verifyMemoryProductionContractDocs(paths memoryProductionContractDocPaths) 
 		return fmt.Errorf("%s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+var docHTMLCommentPattern = regexp.MustCompile(`(?s)<!--.*?-->`)
+
+func containsDocEvidence(text string, required string) bool {
+	if strings.Contains(text, required) {
+		return true
+	}
+	return strings.Contains(
+		normalizeDocEvidence(text),
+		normalizeDocEvidence(required),
+	)
+}
+
+func normalizeDocEvidence(text string) string {
+	text = docHTMLCommentPattern.ReplaceAllString(text, "")
+	text = strings.ReplaceAll(text, `\|`, "|")
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		for _, prefix := range []string{"- ", "* ", "+ "} {
+			line = strings.TrimPrefix(line, prefix)
+		}
+		lines = append(lines, line)
+	}
+	text = strings.Join(lines, " ")
+	text = strings.NewReplacer("`", "", "**", "", "|", " ").Replace(text)
+	return strings.Join(strings.Fields(strings.ToLower(text)), " ")
+}
+
+func containsMemoryTargetMatrixEvidence(text string, required string) bool {
+	if containsDocEvidence(text, required) {
+		return true
+	}
+	trimmed := strings.TrimSpace(required)
+	if strings.HasPrefix(trimmed, "Target | Build | Lower | Run |") {
+		for _, field := range []string{
+			"Target:",
+			"Build:",
+			"Lower:",
+			"Run:",
+			"Raw diagnostics:",
+			"Region lowering:",
+			"Alignment semantics:",
+			"Claim level:",
+		} {
+			if !containsDocEvidence(text, field) {
+				return false
+			}
+		}
+		return true
+	}
+	cells := splitMarkdownTableRow(trimmed)
+	if len(cells) != 8 {
+		return false
+	}
+	labels := []string{
+		"Target",
+		"Build",
+		"Lower",
+		"Run",
+		"Raw diagnostics",
+		"Region lowering",
+		"Alignment semantics",
+		"Claim level",
+	}
+	parts := make([]string, 0, len(labels))
+	for i, label := range labels {
+		parts = append(parts, label+": "+cells[i])
+	}
+	return containsDocEvidence(text, strings.Join(parts, " "))
 }
 
 func forbiddenPublicPerformanceClaims(text string) []string {

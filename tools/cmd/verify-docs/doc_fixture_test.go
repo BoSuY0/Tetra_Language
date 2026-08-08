@@ -212,6 +212,32 @@ func distributedRuntimeTargetMatrixDocBody() string {
 	}, "\n")
 }
 
+func distributedRuntimeTargetRecordBody() string {
+	return strings.Join([]string{
+		"Distributed Runtime Target Matrix",
+		"- **Target:** `linux-x64`",
+		"  - **Distributed actor runtime status:** current scoped",
+		"  - **Current evidence:** executable smoke",
+		"  - **Promotion requirement:** same-commit gate",
+		"- **Target:** `macos-x64`",
+		"  - **Distributed actor runtime status:** unsupported / nonclaim",
+		"  - **Current evidence:** no distributed runtime",
+		"  - **Promotion requirement:** target runtime and gate",
+		"- **Target:** `windows-x64`",
+		"  - **Distributed actor runtime status:** unsupported / nonclaim",
+		"  - **Current evidence:** no distributed runtime",
+		"  - **Promotion requirement:** target runtime and gate",
+		"- **Target:** `wasm32-wasi`",
+		"  - **Distributed actor runtime status:** unsupported / nonclaim",
+		"  - **Current evidence:** no distributed runtime",
+		"  - **Promotion requirement:** target runtime and gate",
+		"- **Target:** `wasm32-web`",
+		"  - **Distributed actor runtime status:** unsupported / nonclaim",
+		"  - **Current evidence:** no distributed runtime",
+		"  - **Promotion requirement:** target runtime and gate",
+	}, "\n")
+}
+
 func validActorRuntimeFoundationFeatures() []featureManifest {
 	return []featureManifest{
 		{

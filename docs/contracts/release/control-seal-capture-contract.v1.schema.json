@@ -1,0 +1,622 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra.invalid/schema/v1/control-seal-capture-contract",
+  "title": "Tetra v1 terminal control-seal capture contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "decision_authority",
+    "profile",
+    "target",
+    "attempt_binding_sha256",
+    "execution_generation_id",
+    "head_commit",
+    "dirty",
+    "controller_executable_binding_sha256",
+    "capture_worker_executable_binding_sha256",
+    "candidate_executable_sha256",
+    "capture_profile_sha256",
+    "calibration_sha256",
+    "rtm_manifest_sha256",
+    "rtm_link_evidence_sha256",
+    "object_contract_registry_schema_sha256",
+    "execution_kernel_sha256",
+    "memrt_binding_sha256",
+    "release_evidence_sha256",
+    "security_privacy_sha256",
+    "snapshot_receipt_schema_sha256",
+    "capture_receipt_schema_sha256",
+    "domain_verdict_schema_sha256",
+    "producer_argv",
+    "validator_argv",
+    "producer_fd_table",
+    "validator_fd_table",
+    "capture_worker_fd_table",
+    "candidate_fd_transition",
+    "raw_sink_lifecycle",
+    "activation_record_layout",
+    "runtime_receipt_layout",
+    "snapshot_container_layout",
+    "capture_worker_sandbox",
+    "capture_protocol",
+    "observation_digest_domains",
+    "no_writable_alias_policy",
+    "evidence_dependencies",
+    "raw_retention_policy",
+    "public_projection_policy",
+    "resource_limits",
+    "invalidation_policy"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.v1.control-seal-capture-contract.v1"
+    },
+    "decision_authority": {
+      "const": "user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra"
+    },
+    "profile": {
+      "const": "KERNEL_COMBINED_EVIDENCE_REQUIRED"
+    },
+    "target": {
+      "const": "linux-x64"
+    },
+    "attempt_binding_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "execution_generation_id": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "head_commit": {
+      "$ref": "roadmap-execution-kernel#/$defs/GitOidSha1"
+    },
+    "dirty": {
+      "const": false
+    },
+    "controller_executable_binding_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "capture_worker_executable_binding_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "candidate_executable_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "capture_profile_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "calibration_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "rtm_manifest_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "rtm_link_evidence_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "object_contract_registry_schema_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "execution_kernel_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "memrt_binding_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "release_evidence_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "security_privacy_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "snapshot_receipt_schema_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "capture_receipt_schema_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "domain_verdict_schema_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "producer_argv": {
+      "const": [
+        "tools/cmd/capture-terminal-seal",
+        "--contract-fd=3",
+        "--candidate-fd=4",
+        "--raw-root-fd=5",
+        "--capture-report-fd=6"
+      ]
+    },
+    "validator_argv": {
+      "const": [
+        "tools/cmd/validate-terminal-seal",
+        "--contract-fd=3",
+        "--raw-root-fd=4",
+        "--producer-report-fd=5",
+        "--report-fd=6"
+      ]
+    },
+    "producer_fd_table": {
+      "const": [
+        {
+          "fd": 3,
+          "role": "CAPTURE_CONTRACT",
+          "file_type": "REGULAR",
+          "access": "O_RDONLY",
+          "mode": "0400"
+        },
+        {
+          "fd": 4,
+          "role": "CANDIDATE_ELF",
+          "file_type": "REGULAR",
+          "access": "O_RDONLY",
+          "mode": "0555",
+          "launch": "execveat_AT_EMPTY_PATH_SAME_FD"
+        },
+        {
+          "fd": 5,
+          "role": "RAW_ROOT",
+          "file_type": "DIRECTORY",
+          "access": "O_RDONLY|O_DIRECTORY",
+          "mode": "0700"
+        },
+        {
+          "fd": 6,
+          "role": "CAPTURE_REPORT",
+          "file_type": "MEMFD_REGULAR",
+          "access": "O_RDWR",
+          "mode": "0600",
+          "initial_size": 0,
+          "initial_seals": 0,
+          "create_flags": "MFD_ALLOW_SEALING|MFD_CLOEXEC"
+        }
+      ]
+    },
+    "validator_fd_table": {
+      "const": [
+        {
+          "fd": 3,
+          "role": "CAPTURE_CONTRACT",
+          "file_type": "REGULAR",
+          "access": "O_RDONLY",
+          "mode": "0400"
+        },
+        {
+          "fd": 4,
+          "role": "RAW_ROOT",
+          "file_type": "DIRECTORY",
+          "access": "O_RDONLY|O_DIRECTORY",
+          "mode": "0700"
+        },
+        {
+          "fd": 5,
+          "role": "PRODUCER_REPORT",
+          "file_type": "MEMFD_REGULAR",
+          "access": "O_RDONLY",
+          "mode": "0600",
+          "required_seals": "WRITE|GROW|SHRINK|SEAL"
+        },
+        {
+          "fd": 6,
+          "role": "DOMAIN_VERDICT_REPORT",
+          "file_type": "MEMFD_REGULAR",
+          "access": "O_RDWR",
+          "mode": "0600",
+          "initial_size": 0,
+          "initial_seals": 0,
+          "create_flags": "MFD_ALLOW_SEALING|MFD_CLOEXEC"
+        }
+      ]
+    },
+    "capture_worker_fd_table": {
+      "const": [
+        {
+          "fd": 192,
+          "role": "RAW_RUNTIME_RECEIPT",
+          "file_type": "MEMFD_REGULAR",
+          "access": "O_RDONLY",
+          "mode": "0600",
+          "fd_flags": "FD_CLOEXEC"
+        },
+        {
+          "fd": 193,
+          "role": "CANDIDATE_ELF",
+          "file_type": "REGULAR",
+          "access": "O_RDONLY",
+          "mode": "0555",
+          "fd_flags": "FD_CLOEXEC"
+        },
+        {
+          "fd": 194,
+          "role": "CAPTURE_CONTRACT_AND_LINK_EVIDENCE",
+          "file_type": "REGULAR",
+          "access": "O_RDONLY",
+          "mode": "0400",
+          "fd_flags": "FD_CLOEXEC"
+        },
+        {
+          "fd": 195,
+          "role": "PROCFS_ROOT",
+          "file_type": "DIRECTORY",
+          "access": "O_PATH|O_DIRECTORY",
+          "mode": "0555",
+          "fd_flags": "FD_CLOEXEC"
+        },
+        {
+          "fd": 196,
+          "role": "ACTIVATION_PIPE_READ",
+          "file_type": "PIPE",
+          "access": "O_RDONLY",
+          "mode": "NOT_APPLICABLE",
+          "fd_flags": "FD_CLOEXEC"
+        },
+        {
+          "fd": 197,
+          "role": "SNAPSHOT_CONTAINER",
+          "file_type": "MEMFD_REGULAR",
+          "access": "O_RDWR",
+          "mode": "0600",
+          "fd_flags": "FD_CLOEXEC"
+        },
+        {
+          "fd": 198,
+          "role": "SNAPSHOT_RECEIPT",
+          "file_type": "MEMFD_REGULAR",
+          "access": "O_RDWR",
+          "mode": "0600",
+          "fd_flags": "FD_CLOEXEC"
+        }
+      ]
+    },
+    "candidate_fd_transition": {
+      "const": {
+        "ingress_fd": 198,
+        "ingress_access": "O_RDWR",
+        "ingress_fd_flags": 0,
+        "private_fd": 199,
+        "private_access": "O_RDWR",
+        "private_fd_flags": "FD_CLOEXEC",
+        "dup_operation": "dup3(198,199,O_CLOEXEC)",
+        "same_open_file_description": true,
+        "ingress_closed_before_ready": true,
+        "registry_ownership": "ONE_LIFECYCLE_FD_CREDIT_OUTSIDE_FD_REGISTRY"
+      }
+    },
+    "raw_sink_lifecycle": {
+      "const": {
+        "creation_order": "BEFORE_CAPTURE_WORKER_AND_CANDIDATE",
+        "create_flags": "MFD_ALLOW_SEALING|MFD_CLOEXEC",
+        "effective_mode": "0600",
+        "creator_access": "O_RDWR",
+        "initial_nlink": 0,
+        "initial_size": 0,
+        "initial_seals": 0,
+        "readonly_reopen": "/proc/self/fd/<creator-fd>",
+        "readonly_reopen_access": "O_RDONLY|O_CLOEXEC",
+        "readonly_reopen_owner": "LOCKED_CONTROLLER_CREATOR_THREAD_ONLY",
+        "identity_equality": "EXACT_DEVICE_AND_INODE",
+        "candidate_receives_same_object": true,
+        "controller_closes_all_rdwr_after_candidate_spawn": true,
+        "controller_retains_readonly_description": true,
+        "worker_fd_192_is_distinct_readonly_description": true,
+        "runtime_final_size": 160,
+        "runtime_final_seals": "WRITE|GROW|SHRINK|SEAL"
+      }
+    },
+    "activation_record_layout": {
+      "const": {
+        "name": "CaptureWorkerStartV1",
+        "endianness": "LITTLE_ENDIAN",
+        "record_bytes": 256,
+        "abi": {"offset": 0, "bytes": 4, "value": 1},
+        "bytes": {"offset": 4, "bytes": 4, "value": 256},
+        "attempt_binding_sha256": {"offset": 8, "bytes": 32},
+        "execution_generation_id": {"offset": 40, "bytes": 32},
+        "target_pid": {"offset": 72, "bytes": 4},
+        "controller_pid": {"offset": 76, "bytes": 4},
+        "target_starttime": {"offset": 80, "bytes": 8},
+        "target_pidfd_identity_sha256": {"offset": 88, "bytes": 32},
+        "stop_observation_sha256": {"offset": 120, "bytes": 32},
+        "candidate_executable_sha256": {"offset": 152, "bytes": 32},
+        "capture_worker_identity_sha256": {"offset": 184, "bytes": 32},
+        "capture_deadline_monotonic_ns": {"offset": 216, "bytes": 8},
+        "controller_real_uid": {"offset": 224, "bytes": 4},
+        "worker_real_uid": {"offset": 228, "bytes": 4},
+        "reserved_zero": {"offset": 232, "bytes": 24, "value": 0}
+      }
+    },
+    "runtime_receipt_layout": {
+      "const": {
+        "name": "MemrtControlSealReceiptV1",
+        "endianness": "LITTLE_ENDIAN",
+        "alignment": 8,
+        "record_bytes": 160,
+        "abi": {"offset": 0, "bytes": 4, "value": 1},
+        "bytes": {"offset": 4, "bytes": 4, "value": 160},
+        "lifecycle_generation": {"offset": 8, "bytes": 8, "value": 1},
+        "memory_root_generation": {"offset": 16, "bytes": 8, "value": 1},
+        "terminal_control": {
+          "offset": 24,
+          "bytes": 8,
+          "value_hex": "0x000000000001000c"
+        },
+        "control_page_base": {"offset": 32, "bytes": 8},
+        "control_page_extent": {"offset": 40, "bytes": 8, "value": 4096},
+        "flags": {"offset": 48, "bytes": 4, "value": 15},
+        "reserved_zero": {"offset": 52, "bytes": 4, "value": 0},
+        "terminal_evidence_sequence": {
+          "offset": 56,
+          "bytes": 8,
+          "constraint": "NONZERO_EVEN"
+        },
+        "control_page_digest": {"offset": 64, "bytes": 32},
+        "evidence_page_digest": {"offset": 96, "bytes": 32},
+        "plan_page_extent_digest": {"offset": 128, "bytes": 32},
+        "self_digest": "ABSENT"
+      }
+    },
+    "snapshot_container_layout": {
+      "const": {
+        "name": "ControlSealSnapshotContainerV1",
+        "magic": "T4CSSNP1",
+        "abi": 1,
+        "header_bytes": 4096,
+        "container_bytes": 3178496,
+        "object_count": 9,
+        "index_entry_bytes": 64,
+        "header_zero_ranges": [[192, 255], [832, 4095]],
+        "index_rows": [
+          [1, "MAPS1", 4096, 1048576, "1..1048576"],
+          [2, "MAPS2", 1052672, 1048576, "1..1048576"],
+          [3, "RAW_RECEIPT", 2101248, 4096, 160],
+          [4, "CONTROL1", 2105344, 4096, 4096],
+          [5, "EVIDENCE1", 2109440, 4096, 4096],
+          [6, "PLAN1", 2113536, 528384, 528384],
+          [7, "CONTROL2", 2641920, 4096, 4096],
+          [8, "EVIDENCE2", 2646016, 4096, 4096],
+          [9, "PLAN2", 2650112, 528384, 528384]
+        ],
+        "end_offset": 3178496,
+        "unused_bytes": "EXACT_ZERO",
+        "seal_set": "WRITE|GROW|SHRINK|SEAL",
+        "readback": "EXACT_FULL_OBJECT",
+        "manifest_digest": "SHA256_EXACT_3178496_BYTES"
+      }
+    },
+    "capture_worker_sandbox": {
+      "const": {
+        "no_new_privs": true,
+        "allowed_cross_process_memory_operation": "process_vm_readv",
+        "allowed_proc_open": "EXACT_TWO_OPENAT2_TARGET_PID_MAPS",
+        "denied_operations": [
+          "process_vm_writev",
+          "ptrace",
+          "PROC_PID_MEM",
+          "signal_candidate",
+          "exec",
+          "network",
+          "fork",
+          "clone",
+          "clone3"
+        ],
+        "result_authority": "FDS_197_AND_198_ONLY",
+        "continue_or_kill_authority": "NONE",
+        "deadline_escape": "CONTROLLER_PIDFD_KILL_AND_REAP"
+      }
+    },
+    "capture_protocol": {
+      "const": {
+        "creator_thread": "LOCKED_BEFORE_OBJECTS_THROUGH_BOTH_REAPS",
+        "child_launch_order": ["CAPTURE_WORKER", "CANDIDATE"],
+        "pdeathsig": "SIGKILL",
+        "parent_race_recheck": "PRE_EXEC_AND_FIRST_POST_EXEC",
+        "yama_profile": "SCOPE_1_EXACT_PR_SET_PTRACER_WORKER",
+        "candidate_dumpable": 1,
+        "initial_stop_waitid_flags": ["WSTOPPED", "WNOWAIT"],
+        "initial_stop_event_consumed": false,
+        "initial_stop_code": "CLD_STOPPED",
+        "initial_stop_signal": 19,
+        "pre_cont_waitid_flags": ["WSTOPPED", "WNOHANG", "WNOWAIT"],
+        "pre_cont_proc_state": "T",
+        "pre_cont_forbidden_events": ["WCONTINUED", "WEXITED"],
+        "stop_consume_waitid_flags": ["WSTOPPED", "WNOHANG"],
+        "stop_event_consume_count": 1,
+        "stop_consume_before_cont": true,
+        "cont_operation": "pidfd_send_signal(pidfd,SIGCONT,NULL,0)",
+        "cont_sender_code": "SI_USER",
+        "cont_observation": "WCONTINUED",
+        "capture_deadline_clock": "CLOCK_MONOTONIC",
+        "capture_deadline_ns": 30000000000,
+        "capture_deadline_start": "AUTHENTICATED_WSTOPPED",
+        "timerfd_mode": "ABSOLUTE",
+        "timerfd_rearm": "FORBIDDEN",
+        "target_task_count": 1,
+        "capture_worker_kind": "PROCESS",
+        "capture_worker_count": 1,
+        "maps_open_count": 2,
+        "maps_open": {
+          "dirfd": 195,
+          "path": "<target_pid>/maps",
+          "flags": "O_RDONLY|O_CLOEXEC",
+          "mode": 0,
+          "resolve": "RESOLVE_BENEATH|RESOLVE_NO_MAGICLINKS|RESOLVE_NO_SYMLINKS",
+          "maximum_bytes": 1048576
+        },
+        "cross_process_read": "process_vm_readv_ONLY",
+        "process_vm_readv_retry": "FORBIDDEN",
+        "snapshot_passes": 2,
+        "reads_per_pass": 11,
+        "bytes_per_pass": 536576,
+        "successful_reads_total": 22,
+        "syscall_attempts_total": 22,
+        "bytes_total": 1073152,
+        "snapshot_s_before_cont": true,
+        "capture_x_after_candidate_exit": true
+      }
+    },
+    "observation_digest_domains": {
+      "const": {
+        "integer_encoding": "LITTLE_ENDIAN",
+        "sha256_field_encoding": "RAW_32_BYTES",
+        "sigcont_sender": {
+          "domain": "tetra.control-seal.sigcont-sender.v1\u0000",
+          "fields": [
+            "attempt_binding_sha256",
+            "execution_generation_id",
+            "controller_pid_u32",
+            "controller_real_uid_u32",
+            "controller_starttime_u64",
+            "controller_creator_tid_u32",
+            "controller_executable_sha256",
+            "controller_launch_receipt_sha256",
+            "candidate_pidfd_identity_sha256"
+          ]
+        },
+        "capture_worker_exit": {
+          "domain": "tetra.control-seal.worker-exit.v1\u0000",
+          "fields": [
+            "attempt_binding_sha256",
+            "worker_pid_u32",
+            "worker_starttime_u64",
+            "worker_pidfd_identity_sha256",
+            "CLD_EXITED_u32",
+            "exit_code_zero_u32",
+            "exit_signal_zero_u32",
+            "process_dead_one_u32",
+            "observed_monotonic_ns_u64"
+          ]
+        },
+        "sigcont_observation": {
+          "domain": "tetra.control-seal.sigcont-observation.v1\u0000",
+          "fields": [
+            "attempt_binding_sha256",
+            "stop_observation_sha256",
+            "pre_cont_stopped_state_sha256",
+            "sigcont_sender_identity_sha256",
+            "pidfd_send_monotonic_ns_u64",
+            "syscall_return_zero_i32",
+            "waitid_wcontinued_observation_sha256",
+            "candidate_exit_receipt_sha256"
+          ]
+        },
+        "x_digest_or_bytes_in_preimage": "FORBIDDEN"
+      }
+    },
+    "no_writable_alias_policy": {
+      "const": {
+        "receipt_flag_alone": "INSUFFICIENT",
+        "required_inputs": [
+          "TWO_IDENTICAL_LIVE_MAPS_SNAPSHOTS",
+          "SAME_COMMIT_RTM_MANIFEST",
+          "RTM_LINK_EVIDENCE",
+          "CLOSED_MMAP_MPROTECT_PKEY_MREMAP_CALLSITES",
+          "CLOSED_PROC_MEM_PROCESS_VM_WRITEV_PTRACE_CALLSITES",
+          "CAPTURE_WORKER_SECCOMP_PROFILE",
+          "ONE_CANDIDATE_TASK",
+          "NO_SURVIVING_PROCESS_CREATION_PATH",
+          "MEMFD_SEAL_AND_DESCRIPTOR_CLOSURE"
+        ],
+        "dynamic_maps_claim": "CURRENT_VIRTUAL_BYTES_AND_PERMISSIONS_ONLY",
+        "same_pfn_portable_claim": "NOT_MADE"
+      }
+    },
+    "evidence_dependencies": {
+      "const": {
+        "ordered_nodes": ["L", "M", "S", "E", "X", "Y", "V"],
+        "x_consumes": ["L", "S", "E"],
+        "y_declared_output_receipts": ["M", "S", "X"],
+        "y_consumes_additionally": ["FROZEN_RAW_ROOT"],
+        "y_excludes": ["Y", "RAW_ROOT_DIGEST_AS_MEMBER", "L", "E"],
+        "v_consumes": ["Y", "RTM", "CALLSITE", "SECCOMP"],
+        "public_consumes": ["Y_REDACTED", "V"],
+        "backedges": "FORBIDDEN"
+      }
+    },
+    "raw_retention_policy": {
+      "const": {
+        "root_mode": "0700",
+        "object_mode": "0600",
+        "creation": "DIRFD_NOFOLLOW_EXCLUSIVE_TEMP_FSYNC_RENAME_NOREPLACE",
+        "directory_fsync": true,
+        "full_readback": true,
+        "ordered_objects": [
+          "memrt-control-seal-receipt.bin",
+          "maps-pass-1.txt",
+          "maps-pass-2.txt",
+          "control-pass-1.bin",
+          "evidence-pass-1.bin",
+          "plan-pass-1.bin",
+          "control-pass-2.bin",
+          "evidence-pass-2.bin",
+          "plan-pass-2.bin",
+          "controller-launch-receipt.json",
+          "candidate-exit-receipt.json",
+          "control-seal-snapshot-receipt.json",
+          "control-seal-capture-receipt.json"
+        ],
+        "object_count": 13,
+        "raw_object_manifest_source": "FD197_SNAPSHOT_CONTAINER_SHA256",
+        "raw_evidence_declared_receipt_order": ["M", "S", "X"],
+        "raw_evidence_excludes": ["Y", "RAW_ROOT_DIGEST", "L", "E"],
+        "retention": "NONDESTRUCTIVE_ATTEMPT_SCOPED_RESTRICTED"
+      }
+    },
+    "public_projection_policy": {
+      "const": {
+        "direct_inputs": ["REDACTED_Y", "V"],
+        "forbidden_direct_inputs": ["M", "S", "E", "X", "RAW_ROOT"],
+        "forbidden_content": [
+          "ASLR_ADDRESS",
+          "PID_OR_TID",
+          "MAPS_BYTES",
+          "RAW_RECEIPT_BYTES",
+          "CONTROL_PAGE_BYTES",
+          "EVIDENCE_PAGE_BYTES",
+          "PLAN_PAGE_BYTES"
+        ],
+        "external_publication_authority": "SEPARATE_HUMAN_GO_NO_GO"
+      }
+    },
+    "resource_limits": {
+      "const": {
+        "raw_receipt_bytes": 160,
+        "activation_record_bytes": 256,
+        "maps_snapshot_max_bytes_each": 1048576,
+        "snapshot_container_bytes": 3178496,
+        "snapshot_receipt_min_bytes": 1,
+        "snapshot_receipt_max_bytes": 65536,
+        "control_extent_bytes": 4096,
+        "evidence_extent_bytes": 4096,
+        "plan_logical_buffer_bytes": 525376,
+        "plan_serialized_bytes_min": 320,
+        "plan_serialized_bytes_max": 525376,
+        "plan_serialized_bytes_relation": "64+plan_entry_count*128",
+        "plan_page_extent_bytes": 528384,
+        "plan_tail_bytes": 3008,
+        "scratch_bytes": 65536,
+        "capture_deadline_ns": 30000000000,
+        "runtime_receipt_eintr_retries_max": 8,
+        "capture_read_retries_max": 0
+      }
+    },
+    "invalidation_policy": {
+      "const": {
+        "inputs": [
+          "HEAD_AND_DIRTY_STATE",
+          "ATTEMPT_AND_EXECUTION_GENERATION",
+          "CONTROLLER_WORKER_AND_CANDIDATE_EXECUTABLES",
+          "CAPTURE_PROFILE_AND_CALIBRATION",
+          "EXECUTION_KERNEL_AND_MEMRT_BINDING",
+          "RTM_MANIFEST_AND_LINK_EVIDENCE",
+          "OBJECT_CONTRACT_REGISTRY",
+          "RELEASE_AND_SECURITY_ARCHITECTURE",
+          "ALL_FOUR_CONTROL_SEAL_SCHEMAS",
+          "CLOSED_CALLSITE_AND_SECCOMP_PROOFS"
+        ],
+        "change_rule": "ANY_INPUT_BYTE_CHANGE_REQUIRES_NEW_GENERATION_AND_CAPTURE",
+        "historical_report_reuse": "FORBIDDEN",
+        "future_run_claim": "NOT_CURRENT_IMPLEMENTATION_EVIDENCE"
+      }
+    }
+  }
+}

@@ -14,6 +14,10 @@ The typed release-truth path registry is
 current release concepts; root-level historical duplicates and stale generated snapshots cannot
 satisfy current support or release claims.
 
+The approved future-v1 A0 scope and target-tier decisions live in
+`docs/release/v1_0/v1_0_scope_decisions.md`. They do not promote the current
+`v0.4.0` profile or authorize an RC/final publish.
+
 ## Current Minor Scope
 
 The current minor line is `v0.4.0`. Its release identity and verification surface are tracked here:

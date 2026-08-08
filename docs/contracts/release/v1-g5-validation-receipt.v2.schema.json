@@ -1,0 +1,154 @@
+{
+  "$defs": {
+    "artifact": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes_u64": {"minimum": 1, "type": "integer"},
+        "path": {
+          "maxLength": 512,
+          "minLength": 1,
+          "pattern": "^[ -~]+$",
+          "type": "string"
+        },
+        "sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "required": ["bytes_u64", "path", "sha256"],
+      "type": "object"
+    },
+    "check_id": {
+      "enum": [
+        "DAG_TOPOLOGY",
+        "DOCS_MANIFEST",
+        "FORWARD_DEPENDENCIES",
+        "GIT_DIFF_CHECK",
+        "GRAPHIFY_SAME_HEAD",
+        "GRAPHIFY_UPDATE",
+        "HUMAN_GATE_ALLOWLIST",
+        "MANDATORY_SCOPE",
+        "OPEN_TECHNICAL_DECISIONS",
+        "PATH_CLASSIFICATION",
+        "PLACEHOLDER_SCAN",
+        "PROTECTED_OVERLAY_RECAPTURE",
+        "STRICT_LINE_LENGTH",
+        "TASK_COVERAGE",
+        "UNRESOLVED_P0_P1",
+        "VALIDATE_MANIFEST",
+        "VALIDATOR_MUTATIONS",
+        "VERIFY_DOCS"
+      ]
+    },
+    "command": {
+      "items": {
+        "maxLength": 2048,
+        "minLength": 1,
+        "pattern": "^[ -~]+$",
+        "type": "string"
+      },
+      "maxItems": 16,
+      "minItems": 1,
+      "type": "array"
+    },
+    "sha256": {"pattern": "^[0-9a-f]{64}$", "type": "string"}
+  },
+  "$id": "tetra.workflow.g5-validation-receipt.v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "blocker_burndown": {"$ref": "#/$defs/artifact"},
+    "checks": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "check_id": {"$ref": "#/$defs/check_id"},
+          "evidence_sha256": {"$ref": "#/$defs/sha256"},
+          "status": {"const": "PASS"}
+        },
+        "required": ["check_id", "evidence_sha256", "status"],
+        "type": "object"
+      },
+      "maxItems": 18,
+      "minItems": 18,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "contract": {
+      "additionalProperties": false,
+      "properties": {
+        "producer": {"$ref": "#/$defs/artifact"},
+        "schema": {"$ref": "#/$defs/artifact"}
+      },
+      "required": ["producer", "schema"],
+      "type": "object"
+    },
+    "contract_version_u64": {"const": 2},
+    "evidence_set_sha256": {"$ref": "#/$defs/sha256"},
+    "executions": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "check_id": {"$ref": "#/$defs/check_id"},
+          "command_argv": {"$ref": "#/$defs/command"},
+          "evidence": {"$ref": "#/$defs/artifact"},
+          "evidence_schema": {"const": "tetra.workflow.g5-check-evidence.v2"},
+          "exit_code_u64": {"const": 0},
+          "provenance_sha256": {"$ref": "#/$defs/sha256"}
+        },
+        "required": [
+          "check_id",
+          "command_argv",
+          "evidence",
+          "evidence_schema",
+          "exit_code_u64",
+          "provenance_sha256"
+        ],
+        "type": "object"
+      },
+      "maxItems": 18,
+      "minItems": 18,
+      "type": "array"
+    },
+    "gate": {"const": "G5"},
+    "invalidation": {
+      "items": {"maxLength": 160, "minLength": 1, "type": "string"},
+      "maxItems": 10,
+      "minItems": 6,
+      "type": "array"
+    },
+    "nonclaims": {
+      "items": {"maxLength": 160, "minLength": 1, "type": "string"},
+      "maxItems": 8,
+      "minItems": 4,
+      "type": "array"
+    },
+    "repository": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {"const": "main"},
+        "head_sha1": {"pattern": "^[0-9a-f]{40}$", "type": "string"}
+      },
+      "required": ["branch", "head_sha1"],
+      "type": "object"
+    },
+    "schema": {"const": "tetra.workflow.g5-validation-receipt.v2"},
+    "status": {"const": "PASS"},
+    "unresolved_p0_u64": {"const": "0"},
+    "unresolved_p1_u64": {"const": "0"}
+  },
+  "required": [
+    "blocker_burndown",
+    "checks",
+    "contract",
+    "contract_version_u64",
+    "evidence_set_sha256",
+    "executions",
+    "gate",
+    "invalidation",
+    "nonclaims",
+    "repository",
+    "schema",
+    "status",
+    "unresolved_p0_u64",
+    "unresolved_p1_u64"
+  ],
+  "type": "object"
+}

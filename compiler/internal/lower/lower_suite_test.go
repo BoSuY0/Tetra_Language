@@ -2108,7 +2108,6 @@ uses alloc, mem:
 	}
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedLocalEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -2306,7 +2305,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocal(t, mainFn, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsNonZeroFallbackMixedMatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3002,7 +3000,6 @@ uses alloc, mem:
 	}
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsMixedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3072,7 +3069,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocal(t, mainFn, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsNonZeroFallbackMixedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3142,7 +3138,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsConditionalOwnedCallRecoveryNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3240,7 +3235,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3319,7 +3313,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3396,7 +3389,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsMatchAssignedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3480,7 +3472,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3552,7 +3543,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsGuardedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3627,7 +3617,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsGuardedOwnedRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3709,7 +3698,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesRelaysGuardedOwnedErrorPayloadIntoMixedCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3787,7 +3775,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsGuardedConditionalOwnedCallRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3891,7 +3878,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsGuardedOwnedCallRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -3989,7 +3975,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsGuardedOwnedCallRecoveryMultiCaseMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -4095,7 +4080,6 @@ uses alloc, mem:
 	assertOwnedReleaseGuardedByLocalEq(t, mainFn, 0, 0)
 }
 
-// line-length: ignore-next-line
 func TestLowerOwnedAllocBytesDropsMultiCaseMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
 
 	t *testing.T,
@@ -11442,7 +11426,6 @@ func main() -> Int:
 	}
 }
 
-// line-length: ignore-next-line
 func TestLowerCallableCapturedReturnedStructEnumPayloadGlobalAssignmentPropagatesTargetAcrossFuncsIR(
 
 	t *testing.T,

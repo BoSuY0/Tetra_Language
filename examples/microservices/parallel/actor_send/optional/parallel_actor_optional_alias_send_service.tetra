@@ -2,7 +2,6 @@
 //
 // The service unwraps an optional actor payload, sends the handle through a
 // non-generic alias helper, and sends a request through the returned handle.
-// line-length: ignore-next-line
 module examples.microservices.parallel.actor_send.optional.parallel_actor_optional_alias_send_service
 
 func worker() -> Int

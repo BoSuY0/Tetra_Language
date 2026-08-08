@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// line-length: ignore-next-line
 func TestBuildFunctionTypedCapturedClosureImportedReturnedStructEnumPayloadMutableGlobalSnapshotSmoke(
 
 	t *testing.T,
@@ -191,7 +190,6 @@ func main() -> Int:
 	}
 }
 
-// line-length: ignore-next-line
 func TestBuildFunctionTypedCapturedClosureMutableGlobalCrossModuleReturnMutableLocalReassignmentSmoke(
 
 	t *testing.T,

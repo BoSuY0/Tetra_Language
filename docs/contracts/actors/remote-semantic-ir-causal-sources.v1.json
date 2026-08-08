@@ -1,0 +1,85 @@
+{
+  "schema": "tetra.actor.remote-semantic-ir-causal-sources.v1",
+  "schema_version": 1,
+  "decision_id": "P157-P74-CURRENT-AUTHORITY-VERIFIER-V2",
+  "digest_domain": "tetra.p74.structural-causal-set.v2\\u0000",
+  "path_prefixes": {
+    "DECISIONS": ".workflow/tetra-v1-roadmap-ultra-rearchitecture/decisions",
+    "RESULTS": ".workflow/tetra-v1-roadmap-ultra-rearchitecture/results"
+  },
+  "required_paths": [
+    {
+      "prefix_id": "DECISIONS",
+      "leaf": "P157-p74-current-authority-verifier-v2.md"
+    },
+    {
+      "prefix_id": "DECISIONS",
+      "leaf": "P74-remote-entry-executable-closure-v1.md"
+    },
+    ".workflow/tetra-v1-roadmap-ultra-rearchitecture/render_remote_semantic_contracts.py",
+    ".workflow/tetra-v1-roadmap-ultra-rearchitecture/render_roadmap.py",
+    ".workflow/tetra-v1-roadmap-ultra-rearchitecture/verify_remote_semantic_contracts.py",
+    "compiler/internal/frontend/frontend_core.go",
+    "compiler/internal/releasecontract/descriptor.go",
+    "compiler/internal/releasecontract/types.go",
+    "compiler/internal/semantics/model/function_contract.go",
+    "compiler/internal/semantics/model/remote_entry_contract_projection_test.go",
+    "compiler/internal/semantics/model/types.go",
+    "docs/architecture/actor_distribution_v1.md",
+    "docs/architecture/actor_language_api_v1.md",
+    "docs/architecture/actor_relations_supervision_v1.md",
+    "docs/architecture/actor_runtime_integrated_v1.md",
+    "docs/architecture/actor_runtime_v1.md",
+    "docs/architecture/actor_structured_scope_v1.md",
+    "docs/architecture/actor_task_composite_layout_v1.md",
+    "docs/architecture/actor_task_entry_abi_v1.md",
+    "docs/architecture/actor_task_program_dispatch_v1.md",
+    "docs/architecture/actor_task_program_registry_v1.md",
+    "docs/architecture/actor_wire_v1.md",
+    "docs/architecture/execution_kernel_memrt_binding_v1.md",
+    "docs/architecture/execution_kernel_v1.md",
+    "docs/architecture/linux_x64_control_flow_security_profile_v1.md",
+    "docs/architecture/remote_entry_executable_closure_v1.md",
+    "docs/architecture/remote_entry_executable_evidence_v1.md",
+    "docs/architecture/security_supply_chain_v1.md",
+    "docs/architecture/supervisor_factory_registry_v1.md",
+    "docs/architecture/trust_bootstrap_v1.md",
+    "docs/contracts/actors/generated-remote-actor-entry-registry.v1.json",
+    "docs/contracts/actors/remote-entry-executable-closure.v1.schema.json",
+    "docs/contracts/actors/remote-entry-implementation-binding.v1.schema.json",
+    "docs/contracts/actors/remote-semantic-ir-causal-sources.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-goldens.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-opcodes.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-schema-engine.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.schema.json",
+    "scripts/release/v1_0/p74_exact_draft202012_v1.py",
+    "scripts/release/v1_0/test_validate_remote_semantic_contracts.py",
+    "scripts/release/v1_0/validate-remote-semantic-contracts.py",
+    "tools/scriptstest/release_v10/remote_entry_executable_closure_contract_test.go"
+  ],
+  "optional_join": {
+    "path": {
+      "prefix_id": "RESULTS",
+      "leaf": "P31-actor-successor-stable-handoff.md"
+    },
+    "schema": "tetra.p31.actor-kernel-semantic-handoff.v2",
+    "source_count": 18,
+    "absent_state": "ABSENT_PLANNED_NOT_IMPLEMENTED",
+    "present_state": "BOUND_CURRENT_GENERATION_V2"
+  },
+  "capture": {
+    "root": "ONE_RETAINED_DIRECTORY_DESCRIPTOR",
+    "path_resolution": "COMPONENT_WISE_O_NOFOLLOW_BENEATH_ROOT",
+    "file_type": "REGULAR_LINK_COUNT_ONE_CURRENT_UID_NOT_GROUP_OR_OTHER_WRITABLE",
+    "read": "ONE_READ_PER_DESCRIPTOR_PARSE_AND_HASH_SAME_BYTES",
+    "framing": "UTF8_NO_BOM_NUL_CR_EXACTLY_ONE_FINAL_LF",
+    "stability": "TWO_COMPLETE_SETS_EQUAL_THEN_RETAINED_DESCRIPTOR_AND_PATH_REPLAY"
+  },
+  "limits": {
+    "causal_files": 64,
+    "one_file_bytes": 33554432,
+    "captured_bytes": 268435456
+  },
+  "result_scope": "STRUCTURAL_BASELINE_NONPROMOTABLE"
+}

@@ -48,7 +48,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       HOMEBREW_TAP_REPOSITORY: ${{ inputs.homebrew_tap_repository || 'BoSuY0/homebrew-tetra' }}
       UPDATE_HOMEBREW_TAP: ${{ inputs.update_homebrew_tap && 'true' || 'false' }}
-      RELEASE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }} # line-length: ignore
+      RELEASE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch'
+        && inputs.dry_run
+        && 'true'
+        || 'false' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -127,7 +130,8 @@ jobs:
             echo "missing source archive checksum for $source_archive" >&2
             exit 1
           fi
-          source_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${version}/${source_archive}"
+          release_root="https://github.com/${GITHUB_REPOSITORY}/releases/download"
+          source_url="${release_root}/${version}/${source_archive}"
           bash scripts/release/packages/render-homebrew-formula.sh \
             --version "$version" \
             --source-url "$source_url" \

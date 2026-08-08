@@ -480,7 +480,73 @@ func parseStdlibGuideStableRows(text string) map[string]stdlibGuideStableRow {
 			effects: cells[3],
 		}
 	}
+	for key, row := range parseStdlibGuideStableRecordRows(text) {
+		rows[key] = row
+	}
 	return rows
+}
+
+func parseStdlibGuideStableRecordRows(text string) map[string]stdlibGuideStableRow {
+	rows := map[string]stdlibGuideStableRow{}
+	inStableSection := false
+	var importText string
+	var example string
+	var effects string
+	flush := func() {
+		importCell := strings.ReplaceAll(importText, "`", "")
+		importStart := strings.Index(importCell, "import lib.core.")
+		if importStart == -1 {
+			importText, example, effects = "", "", ""
+			return
+		}
+		importValue := importCell[importStart:]
+		asIndex := strings.Index(importValue, " as ")
+		if asIndex != -1 && example != "" && effects != "" {
+			rows[importValue[:asIndex+4]] = stdlibGuideStableRow{
+				example: example,
+				effects: effects,
+			}
+		}
+		importText, example, effects = "", "", ""
+	}
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "## Stable Module Choices" {
+			inStableSection = true
+			continue
+		}
+		if strings.HasPrefix(trimmed, "## ") {
+			flush()
+			inStableSection = false
+			continue
+		}
+		if !inStableSection {
+			continue
+		}
+		if strings.HasPrefix(line, "- **Need:**") {
+			flush()
+			continue
+		}
+		if value, ok := stdlibGuideRecordValue(trimmed, "Import"); ok {
+			importText = value
+		}
+		if value, ok := stdlibGuideRecordValue(trimmed, "Example"); ok {
+			example = value
+		}
+		if value, ok := stdlibGuideRecordValue(trimmed, "Effects"); ok {
+			effects = value
+		}
+	}
+	flush()
+	return rows
+}
+
+func stdlibGuideRecordValue(line string, field string) (string, bool) {
+	prefix := "- **" + field + ":**"
+	if !strings.HasPrefix(line, prefix) {
+		return "", false
+	}
+	return strings.TrimSpace(strings.TrimPrefix(line, prefix)), true
 }
 
 func splitMarkdownTableRow(row string) []string {

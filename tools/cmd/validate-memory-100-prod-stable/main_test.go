@@ -1201,7 +1201,6 @@ func TestValidateMemory100ReportDirRejectsUnexpectedIntegratedManifestArtifactRe
 	}
 }
 
-// line-length: ignore-next-line
 func TestValidateMemory100ReportDirRejectsMissingIntegratedMemoryReleaseDeclaredArtifactHashCoverage(
 
 	t *testing.T,

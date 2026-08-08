@@ -2,7 +2,6 @@
 //
 // The service carries a generic actor box through an optional payload and sends
 // a request through the unwrapped generic field.
-// line-length: ignore-next-line
 module examples.microservices.parallel.actor_send.optional.parallel_actor_optional_generic_box_send_service
 
 struct Box<T>:

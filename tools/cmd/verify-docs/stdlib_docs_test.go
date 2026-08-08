@@ -410,6 +410,48 @@ func TestVerifyStdlibGuideAcceptsStableAndExperimentalMirrors(t *testing.T) {
 	}
 }
 
+func TestVerifyStdlibGuideAcceptsStableRecordForm(t *testing.T) {
+	dir := t.TempDir()
+	coreDir := filepath.Join(dir, "lib", "core")
+	if err := os.MkdirAll(coreDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	modulePath := filepath.Join(coreDir, "strings.tetra")
+	module := strings.Join([]string{
+		"// Stable docs.",
+		"// Effects: none",
+		"// ```tetra doctest",
+		"// func strings_doctest() -> Int:",
+		"//     return lib.core.strings.ascii_len(\"x\")",
+		"// ```",
+		"module lib.core.strings",
+		"",
+		"func ascii_len(text: String) -> Int:",
+		"    return 0",
+	}, "\n")
+	if err := os.WriteFile(modulePath, []byte(module), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	guidePath := filepath.Join(dir, "standard_library_guide.md")
+	guide := strings.Join([]string{
+		"# Standard Library Guide",
+		"",
+		"## Stable Module Choices",
+		"",
+		"- **Need:** String helpers",
+		"  - **Import:** `import lib.core.strings as strings`",
+		"  - **Example:** `examples/core/data/core_strings_smoke.tetra`",
+		"  - **Effects:** none",
+	}, "\n")
+	if err := os.WriteFile(guidePath, []byte(guide), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := verifyStdlibGuide(guidePath, []string{modulePath}, nil); err != nil {
+		t.Fatalf("verifyStdlibGuide record form: %v", err)
+	}
+}
+
 func TestVerifyExperimentalModuleMirrorsRejectsMissingPromotionNote(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "lib", "experimental", "math.tetra")

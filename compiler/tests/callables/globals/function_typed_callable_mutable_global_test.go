@@ -224,7 +224,6 @@ func main() -> Int:
 	}
 }
 
-// line-length: ignore-next-line
 func TestBuildFunctionTypedCapturedClosureReturnMutableLocalMutableGlobalReassignmentDirectCallSmoke(
 
 	t *testing.T,
@@ -332,7 +331,6 @@ func main() -> Int:
 	}
 }
 
-// line-length: ignore-next-line
 func TestBuildFunctionTypedCapturedClosureReturnNestedStructFieldMutableGlobalReassignmentDirectCallSmoke(
 
 	t *testing.T,
@@ -445,7 +443,6 @@ func main() -> Int:
 	}
 }
 
-// line-length: ignore-next-line
 func TestBuildFunctionTypedCapturedClosureReturnWholeNestedStructMutableGlobalReassignmentDirectCallSmoke(
 
 	t *testing.T,

@@ -11,8 +11,8 @@
 // `lib.core.http`; JSON byte-buffer helpers live in `lib.core.json`.
 // ```tetra doctest
 // func networking_doctest() -> Int:
-// let selected: Int = lib.core.networking.choose_port(8080,
-// lib.core.networking.default_port_https())
+//     let https_port: Int = lib.core.networking.default_port_https()
+//     let selected: Int = lib.core.networking.choose_port(8080, https_port)
 //     let backoff: Int = lib.core.networking.retry_backoff_ms(3, 7, 42)
 //     if selected == 8080 && backoff == 42:
 //         return 1

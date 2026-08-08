@@ -1,0 +1,32 @@
+{
+  "schema": "tetra.v1.roadmap.advanced-abi-v2-golden.v1",
+  "rows": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json",
+      "definition_set_id": "8c45fbe534839a1f60f1659d2500b08efccb6274c9b6373102e0f0fb7258beb7"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-execution-receipts.v2.schema.json",
+      "definition_set_id": "b1ffa76afa145d95bc6d912802c193e0b50b80da24ba73bdcfc86583e7fa150a"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-json-resolution.v2.schema.json",
+      "definition_set_id": "f2a6c5ac53752d6f3b8b3013bdee458abf001f203a2b42b3313cc5b200aee7b0"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v2.schema.json",
+      "definition_set_id": "9c79a4f662f63b5baa1c0b874a7505969c77ea684c07b0f7c2a176f2e78ef92c"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v2.schema.json",
+      "definition_set_id": "24e5d1f87e4f7d218667f5b640a312572e617f137af90048ce85fd1e3c2a487d"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-registry.v2.schema.json",
+      "definition_set_id": "89dd6d5a517a2e4ef4e261ff1e6a0a3cb178695945be40f29c459c873fedcae3"
+    }
+  ],
+  "admitted_delta": "ONLY_P258_SECTIONS_13_1_THROUGH_13_5",
+  "compatibility_result": "PASS",
+  "golden_id": "1aa2f18635123b2715018a79448f0ce660b53cb37fe12ddc238705ee24b45571"
+}

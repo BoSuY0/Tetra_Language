@@ -1,0 +1,77 @@
+{
+  "schema": "tetra.test.control-seal-successor-mutations.v3",
+  "external_cases": [
+    {
+      "mutation": "l1_jcs_trailing_lf",
+      "expected_code": "CSE2001_LAUNCH_RECEIPT"
+    },
+    {
+      "mutation": "l1_jcs_noncanonical_order",
+      "expected_code": "CSE2001_LAUNCH_RECEIPT"
+    },
+    {
+      "mutation": "l1_jcs_duplicate_key",
+      "expected_code": "CSE2001_LAUNCH_RECEIPT"
+    },
+    {
+      "mutation": "l1_jcs_bom",
+      "expected_code": "CSE2001_LAUNCH_RECEIPT"
+    },
+    {
+      "mutation": "l1_jcs_float_integer",
+      "expected_code": "CSE2001_LAUNCH_RECEIPT"
+    },
+    {
+      "mutation": "l1_jcs_invalid_utf8",
+      "expected_code": "CSE2001_LAUNCH_RECEIPT"
+    },
+    {
+      "mutation": "candidate_executable_substitution",
+      "expected_code": "CSE2002_PROCESS_IDENTITY"
+    },
+    {
+      "mutation": "ofd_invented_descriptor_matrix",
+      "expected_code": "CSE2003_DESCRIPTOR_OFD"
+    },
+    {
+      "mutation": "lifecycle_device_cross_substitution",
+      "expected_code": "CSE2004_RESULT_SEAL_LIFECYCLE"
+    },
+    {
+      "mutation": "raw_bundle_magic_flip",
+      "expected_code": "CSE2005_RAW_BUNDLE_ABI"
+    },
+    {
+      "mutation": "raw_bundle_payload_flip",
+      "expected_code": "CSE2006_RAW_BUNDLE_DIGEST"
+    },
+    {
+      "mutation": "raw_bundle_m1_type_stale",
+      "expected_code": "CSE2007_EQUALITY_EDGE"
+    },
+    {
+      "mutation": "coherent_transform_substitution",
+      "expected_code": "CSE2007_EQUALITY_EDGE"
+    },
+    {
+      "mutation": "attacker_chosen_equality_table",
+      "expected_code": "CSE2007_EQUALITY_EDGE"
+    },
+    {
+      "mutation": "mapping_runtime_overlap",
+      "expected_code": "CSE2008_MAPPING_RANGE"
+    },
+    {
+      "mutation": "raw_root_descendant_cycle",
+      "expected_code": "CSE2009_RAW_ROOT_CYCLE"
+    },
+    {
+      "mutation": "schema_pin_substitution",
+      "expected_code": "CSE2010_GOLDEN_DRIFT"
+    }
+  ],
+  "exhaustive_profiles": {
+    "l1_authority_leaf_mutations": "ALL_CONSTRAINED_IDENTITY_FD_LIFECYCLE_LEAVES",
+    "ofd_row_mutations": "EACH_OF_66_ROWS_WITH_RECOMPUTED_MATRIX_DIGEST"
+  }
+}

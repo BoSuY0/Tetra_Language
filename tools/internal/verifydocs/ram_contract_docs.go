@@ -154,7 +154,7 @@ func verifyRAMContractCompilerDocs(
 		}
 		text := string(raw)
 		for _, want := range requirement.Required {
-			if !strings.Contains(text, want) {
+			if !containsDocEvidence(text, want) {
 				errs = append(
 					errs,
 					fmt.Sprintf(
@@ -360,7 +360,8 @@ func forbiddenRAMContractClaims(text string) []string {
 			absolute := searchFrom + index
 			clause := clauseAround(lower, absolute, len(phrase), 260)
 			sentence := sentenceAround(lower, absolute, len(phrase), 320)
-			if ramContractPhraseAllowedAsExactNonClaim(phrase, clause) {
+			nearby := excerptAround(lower, absolute, len(phrase), 48)
+			if ramContractPhraseAllowedAsExactNonClaim(phrase, clause, nearby) {
 				searchFrom = absolute + len(phrase)
 				continue
 			}
@@ -400,10 +401,9 @@ func explicitRAMContractPromotionContext(lower string) bool {
 }
 
 func ramContractPhraseAllowedAsExactNonClaim(phrase string, contexts ...string) bool {
-	normalizedPhrase := strings.ReplaceAll(phrase, " ", "-")
+	normalizedPhrase := strings.ReplaceAll(normalizeDocEvidence(phrase), " ", "-")
 	for _, context := range contexts {
-		normalized := strings.NewReplacer(`"`, "", "`", "", "'", "").Replace(context)
-		normalized = strings.ReplaceAll(normalized, " ", "-")
+		normalized := strings.ReplaceAll(normalizeDocEvidence(context), " ", "-")
 		if strings.Contains(normalized, "no-"+normalizedPhrase+"-claim") {
 			return true
 		}

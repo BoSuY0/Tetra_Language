@@ -1,5 +1,4 @@
 // Backend PostgreSQL text writer bounds guard microservice.
-// line-length: ignore-next-line
 module examples.microservices.backend.postgres.write.backend_postgres_text_write_bounds_guard_service
 
 import lib.core.postgres as pg

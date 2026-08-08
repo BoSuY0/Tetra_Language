@@ -3,8 +3,8 @@
 // ```tetra doctest
 // func style_doctest() -> Int:
 //     let theme: lib.core.style.Theme = lib.core.style.default_theme()
-// let colors: lib.core.style.WidgetColors = lib.core.style.style_for_state(theme.button,
-// lib.core.style.state_focused())
+//     let state: Int = lib.core.style.state_focused()
+//     let colors = lib.core.style.style_for_state(theme.button, state)
 //     return colors.bg + colors.border.r
 // ```
 module lib.core.style

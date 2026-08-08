@@ -4,8 +4,8 @@
 // func i18n_doctest() -> Int:
 //     let primary: lib.core.i18n.StringTable = lib.core.i18n.table_uk_ua()
 //     let fallback: lib.core.i18n.StringTable = lib.core.i18n.table_en_us()
-// let result: lib.core.i18n.StringLookupResult = lib.core.i18n.lookup_with_fallback(primary,
-// fallback, lib.core.i18n.key_form_secondary())
+//     let key: Int = lib.core.i18n.key_form_secondary()
+//     let result = lib.core.i18n.lookup_with_fallback(primary, fallback, key)
 //     if result.ok && result.fallback_used && lib.core.i18n.rtl_placeholder_nonclaim():
 //         return 1
 //     return 0

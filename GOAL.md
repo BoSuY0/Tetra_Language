@@ -1,9 +1,15 @@
 <active_goal_pointer>
 Current active goal for this session lives in
-`.workflow/line-length-limit/GOAL.md`.
+`.workflow/tetra-v1-release-state-master-roadmap/GOAL.md`.
+
+The active implementation source is
+`docs/plans/2026-07-13-tetra-v1-release-state-master-roadmap.md`.
 
 The completed six-file directory structure goal lives in
 `.workflow/six-file-directory-structure/GOAL.md`.
+
+The completed line-length limit goal lives in
+`.workflow/line-length-limit/GOAL.md`.
 
 The older Morph Rendered Beauty goal text below is preserved as historical
 context and is not the active line-length limit goal.
