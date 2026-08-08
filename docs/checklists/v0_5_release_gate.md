@@ -42,7 +42,7 @@ Use this checklist before labeling a build or branch as v0.5 Integrated Alpha.
 - [x] `tetra eco vault add/list/verify` stores and verifies local Todex records.
 - [x] v0.5 MVP examples and tests cover ownership markers, typed errors, async
       syntax, extensions, protocol declarations, generic signatures, local
-      Capsule/Todex graphing, generated docs, and LSP diagnostics.
+      Capsule/Todex lock validation, generated docs, and LSP diagnostics.
 - [x] Build-only smoke passes for `linux-x64`, `macos-x64`, and `windows-x64`;
       smoke JSON reports are validated, and native execution is verified only
       when host and target match.

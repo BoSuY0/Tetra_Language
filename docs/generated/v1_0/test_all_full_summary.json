@@ -27,7 +27,7 @@
     {"name":"lsp json-rpc stdio","status":"pass","duration_seconds":0,"exit_code":0,"command":"check_lsp_stdio","log":"logs/19-lsp-json-rpc-stdio.log"},
     {"name":"tetra doc examples","status":"pass","duration_seconds":0,"exit_code":0,"command":"check_tetra_doc","log":"logs/20-tetra-doc-examples.log"},
     {"name":"generated api docs","status":"pass","duration_seconds":0,"exit_code":0,"command":"check_generated_api_docs","log":"logs/21-generated-api-docs.log"},
-    {"name":"eco graph bundle vault","status":"pass","duration_seconds":0,"exit_code":0,"command":"check_eco_suite","log":"logs/22-eco-graph-bundle-vault.log"},
+    {"name":"eco dependency bundle vault","status":"pass","duration_seconds":0,"exit_code":0,"command":"check_eco_suite","log":"logs/22-eco-dependency-bundle-vault.log"},
     {"name":"cross-target build smoke","status":"pass","duration_seconds":0,"exit_code":0,"command":"check_cross_target_smoke","log":"logs/23-cross-target-build-smoke.log"}
   ]
 }

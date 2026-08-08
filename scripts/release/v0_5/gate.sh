@@ -46,7 +46,7 @@ go run ./tools/cmd/validate-lsp-smoke --report "$tmp_dir/lsp.json"
 go run ./tools/cmd/gen-docs examples >"$tmp_dir/api-docs.md"
 go run ./tools/cmd/validate-api-docs --docs "$tmp_dir/api-docs.md"
 
-echo "== Eco graph and local Todex vault =="
+echo "== Eco dependency lock and local Todex vault =="
 cat >"$tmp_dir/Core.capsule" <<'CAPSULE'
 capsule Core:
   id "tetra://core"
