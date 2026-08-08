@@ -90,8 +90,8 @@ func TestSurfaceProductGateWritesP29RequiredSummaryAliases(t *testing.T) {
 		`"$report_dir/package/package-summary.json"`,
 		`"$report_dir/reference-apps/reference-apps-summary.json"`,
 		`"$report_dir/claim-governance/claims-summary.json"`,
-		`"macos-surface-production-nonclaim"`,
-		`"windows-surface-production-nonclaim"`,
+		`"nonclaim-macos-surface-production-support"`,
+		`"nonclaim-windows-surface-production-support"`,
 		`"wasm32-wasi-surface-ui-runtime"`,
 		`"dom-authored-application-ui"`,
 		`"user-javascript-application-logic"`,
@@ -106,6 +106,62 @@ func TestSurfaceProductGateWritesP29RequiredSummaryAliases(t *testing.T) {
 		`write_product_category_summary \`,
 		`validate-artifact-hashes --write --root "$report_dir"`,
 	)
+}
+
+func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
+	root := repoRoot(t)
+	path := filepath.Join(root, "scripts", "release", "surface", "surface-product-slice-gate.sh")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read Surface product-slice gate: %v", err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"Usage: bash scripts/release/surface/surface-product-slice-gate.sh [--report-dir DIR]",
+		`surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_product_slice_gate:"`,
+		`flagship_source="examples/surface_migration_tetra_control_center.tetra"`,
+		`go run ./tools/cmd/surface-runtime-smoke --mode headless-block-system --source "$flagship_source"`,
+		`go run ./tools/cmd/surface-runtime-smoke --mode linux-x64-real-window-block-system --source "$flagship_source"`,
+		`go run ./tools/cmd/surface-runtime-smoke --mode wasm32-web-browser-canvas-block-system --source "$flagship_source"`,
+		`go run ./cli/cmd/tetra surface dev \`,
+		`--change-file "token:lib/core/morph.tetra"`,
+		`--change-file "recipe:lib/core/morph.tetra"`,
+		`bash scripts/release/surface/surface-package-smoke.sh \`,
+		`--app-id studio-shell`,
+		`--expected-exit-code 5`,
+		`go run ./tools/cmd/validate-surface-claims --root "$repo_root" --report-dir "$report_dir"`,
+		`go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`,
+		`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`,
+		`"schema": "tetra.surface.product-slice-summary.v1"`,
+		`"flagship_source": $(json_string "$flagship_source")`,
+		`"category_flagship_runtime": "categories/flagship-runtime.json"`,
+		`"no-electron-api-compatibility"`,
+		`go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/validate-surface-product-slice --report-dir "$report_dir"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("Surface product-slice gate missing %q", want)
+		}
+	}
+	assertOrderedFragments(t, text,
+		`surface_release_require_fresh_report_dir "$report_dir_arg"`,
+		`surface-runtime-smoke --mode headless-block-system`,
+		`surface-runtime-smoke --mode linux-x64-real-window-block-system`,
+		`surface-runtime-smoke --mode wasm32-web-browser-canvas-block-system`,
+		`go run ./cli/cmd/tetra surface dev`,
+		`surface-package-smoke.sh`,
+		`validate-surface-claims --root "$repo_root" --report-dir "$report_dir"`,
+		`validate-manifest --manifest docs/generated/manifest.json`,
+		`verify-docs --manifest docs/generated/manifest.json`,
+		`cat > "$summary_path" <<JSON`,
+		`validate-artifact-hashes --write --root "$report_dir"`,
+		`validate-surface-product-slice --report-dir "$report_dir"`,
+	)
+	for _, forbidden := range []string{"continue-on-error", "|| true", "GOCACHE=/tmp", "GOTMPDIR=/tmp"} {
+		if strings.Contains(text, forbidden) {
+			t.Fatalf("Surface product-slice gate must not contain bypass or tmpfs cache marker %q", forbidden)
+		}
+	}
 }
 
 func TestSurfaceProductGateRejectsStaleReportDir(t *testing.T) {
