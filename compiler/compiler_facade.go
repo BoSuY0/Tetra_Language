@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/backend/linux_x64"
 	"tetra_language/compiler/internal/backend/linux_x86"
 	"tetra_language/compiler/internal/backend/macos_x64"

@@ -581,10 +581,10 @@ func compileFunction(
 		case ir.IRSymAddr:
 			writeI32Const(&body, int32(wasmSymbolToken(instr.Name)))
 			push(1)
-			case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
-				if err := pop(1, "make_slice"); err != nil {
-					return nil, err
-				}
+		case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
+			if err := pop(1, "make_slice"); err != nil {
+				return nil, err
+			}
 			body.WriteByte(0x21) // local.set tempLen
 			writeULEB(&body, uint32(tempLen))
 			emitWasmMakeSliceContract(
@@ -1273,10 +1273,10 @@ func emitWASINonControlInstr(
 		body.WriteByte(0x10)
 		writeULEB(body, uint32(fdWriteImport))
 		body.WriteByte(0x1a) // drop errno
-		case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
-			if err := pop(1, "make_slice"); err != nil {
-				return 0, err
-			}
+	case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
+		if err := pop(1, "make_slice"); err != nil {
+			return 0, err
+		}
 		body.WriteByte(0x21)
 		writeULEB(body, uint32(tempLen))
 		emitWasmMakeSliceContract(

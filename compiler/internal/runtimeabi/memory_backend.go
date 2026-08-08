@@ -25,15 +25,6 @@ const (
 	MemoryBackendFootprintSymbol = "__tetra_memory_footprint_v1"
 )
 
-const (
-	MemoryBackendReserveSymbol   = "__tetra_memory_reserve_v1"
-	MemoryBackendCommitSymbol    = "__tetra_memory_commit_v1"
-	MemoryBackendDecommitSymbol  = "__tetra_memory_decommit_v1"
-	MemoryBackendReleaseSymbol   = "__tetra_memory_release_v1"
-	MemoryBackendTrimSymbol      = "__tetra_memory_trim_v1"
-	MemoryBackendFootprintSymbol = "__tetra_memory_footprint_v1"
-)
-
 type MemoryBackendOperation string
 
 type MemoryRuntimeV1SymbolContract struct {

@@ -243,18 +243,18 @@ func ValidateDangerousDecisionRoutes(
 		if route.KernelFunction != decision {
 			issues = append(
 				issues,
-				fmt.Sprintf("%s: kernel function %q must match decision", decision, route.KernelFunction),
+				fmt.Sprintf(
+					"%s: kernel function %q must match decision",
+					decision,
+					route.KernelFunction,
+				),
 			)
 		}
 		if !knownRouteStrategy(route.Strategy) {
-			issues = append(issues, fmt.Sprintf("%s: unknown route strategy %q", decision, route.Strategy))
-		}
-		if _, ok := required[decision]; ok && route.Strategy != RouteThroughIslandKernel {
-			issues = append(issues, fmt.Sprintf("%s: must route through islandkernel", decision))
-		}
-		if route.Strategy == RouteNotApplicable &&
-			strings.TrimSpace(route.NonApplicableReason) == "" {
-			issues = append(issues, fmt.Sprintf("%s: non-applicable route needs reason", decision))
+			issues = append(
+				issues,
+				fmt.Sprintf("%s: unknown route strategy %q", decision, route.Strategy),
+			)
 		}
 		if _, ok := required[decision]; ok &&
 			route.Strategy != RouteThroughIslandKernel {
