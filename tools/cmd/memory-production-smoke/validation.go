@@ -10,7 +10,7 @@ import (
 
 func validateMemoryReportCommand(outPath string) []string {
 	return []string{
-		"run", "./tools/cmd/validate-memory-report",
+		"run", "./compiler/cmd/validate-memory-report",
 		"--report", outPath + ".memory.json",
 		"--alloc-report", outPath + ".alloc.json",
 	}

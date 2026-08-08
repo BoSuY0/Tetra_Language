@@ -1,78 +1,33 @@
-package memoryvocab
+package memoryfacts
 
 import "strings"
 
-const (
-	StageSemantics             = "semantics"
-	StageUnsafeGatewayLowering = "unsafe_gateway_lowering"
-	StagePLIR                  = "plir"
-	StageAllocPlan             = "allocplan"
-	StageLowering              = "lowering"
-	StageValidation            = "validation"
-)
+type Claim = string
+type ProofKind = string
+
+type ValueKey struct {
+	FunctionID string
+	ValueID    string
+}
+
+type AllocationKey struct {
+	FunctionID       string
+	AllocationSiteID string
+}
+
+type ProofKey struct {
+	FunctionID string
+	ProofID    string
+}
 
 const (
-	ProvenanceSafeKnown          = "safe_known"
-	ProvenanceSafeBorrowed       = "safe_borrowed"
-	ProvenanceSafeOwned          = "safe_owned"
-	ProvenanceUnsafeUnknown      = "unsafe_unknown"
-	ProvenanceUnsafeChecked      = "unsafe_checked"
-	ProvenanceUnsafeVerifiedRoot = "unsafe_verified_root"
-)
-
-const (
-	UnsafeSafe         = "safe"
-	UnsafeUnknown      = "unsafe_unknown"
-	UnsafeChecked      = "unsafe_checked"
-	UnsafeVerifiedRoot = "unsafe_verified_root"
-)
-
-const (
-	AliasUnknown             = ""
-	AliasUnique              = "unique"
-	AliasSharedReadonly      = "shared_readonly"
-	AliasMutableExclusive    = "mutable_exclusive"
-	AliasMaybe               = "maybe_alias"
-	AliasUnknownConservative = "unknown_alias"
-	AliasInvalidatedByCall   = "invalidated_by_call"
-)
-
-const (
-	StorageUnknownConservative = "UnknownConservative"
-	StorageEliminated          = "Eliminated"
-	StorageRegister            = "Register"
-	StorageHeap                = "Heap"
-	StorageStack               = "Stack"
-	StorageRegion              = "Region"
-	StorageExplicitIsland      = "ExplicitIsland"
-	StorageFunctionTempRegion  = "FunctionTempRegion"
-	StorageTaskRegion          = "TaskRegion"
-	StorageActorMoveRegion     = "ActorMoveRegion"
-	StorageLargeMmap           = "LargeMmap"
-	StorageExternal            = "External"
-)
-
-const (
-	ClaimValidated    = "validated"
-	ClaimEvidenceOnly = "evidence_only"
-	ClaimConservative = "conservative"
-	ClaimRejected     = "rejected"
-	ClaimFuture       = "future"
-)
-
-const (
-	ValidatorPass          = "pass"
-	ValidatorFail          = "fail"
-	ValidatorNotApplicable = "not_applicable"
-	ValidatorNotRun        = "not_run"
-)
-
-const (
-	CostZeroCostProven       = "zero_cost_proven"
-	CostDynamicCheckRequired = "dynamic_check_required"
-	CostInstrumentationOnly  = "instrumentation_only"
-	CostUnsupportedRejected  = "unsupported_rejected"
-	CostConservativeFallback = "conservative_fallback"
+	ProofBounds      ProofKind = "bounds"
+	ProofNoAlias     ProofKind = "noalias"
+	ProofStorage     ProofKind = "storage"
+	ProofNoEscape    ProofKind = "no_escape"
+	ProofRegionAlive ProofKind = "region_alive"
+	ProofBorrow      ProofKind = "borrow"
+	ProofDomainMove  ProofKind = "domain_move"
 )
 
 const (
@@ -200,6 +155,9 @@ const (
 	ClaimIslandEpochValidated         = "island_epoch_validated"
 	ClaimIslandSanitizeRuntimeChecked = "island_sanitize_runtime_checked"
 	ClaimIslandProofVerified          = "island_proof_verified"
+
+	ClaimOptimizerPass     = "optimizer_pass"
+	ClaimOptimizerDecision = "optimizer_decision"
 )
 
 const (
@@ -212,76 +170,93 @@ const (
 )
 
 var sourceStages = []string{
-	StageSemantics,
-	StageUnsafeGatewayLowering,
-	StagePLIR,
-	StageAllocPlan,
-	StageLowering,
-	StageValidation,
+	string(StageSemantics),
+	string(StageUnsafeGatewayLowering),
+	string(StagePLIR),
+	string(StageAllocPlan),
+	string(StageLowering),
+	string(StageOptimization),
+	string(StageValidation),
 }
 
 var provenanceClasses = []string{
-	ProvenanceSafeKnown,
-	ProvenanceSafeBorrowed,
-	ProvenanceSafeOwned,
-	ProvenanceUnsafeUnknown,
-	ProvenanceUnsafeChecked,
-	ProvenanceUnsafeVerifiedRoot,
+	string(ProvenanceSafeKnown),
+	string(ProvenanceSafeBorrowed),
+	string(ProvenanceSafeOwned),
+	string(ProvenanceUnsafeUnknown),
+	string(ProvenanceUnsafeChecked),
+	string(ProvenanceUnsafeVerifiedRoot),
 }
 
 var unsafeClasses = []string{
-	UnsafeSafe,
-	UnsafeUnknown,
-	UnsafeChecked,
-	UnsafeVerifiedRoot,
+	string(UnsafeSafe),
+	string(UnsafeUnknown),
+	string(UnsafeChecked),
+	string(UnsafeVerifiedRoot),
 }
 
 var aliasStates = []string{
-	AliasUnknown,
-	AliasUnique,
-	AliasSharedReadonly,
-	AliasMutableExclusive,
-	AliasMaybe,
-	AliasUnknownConservative,
-	AliasInvalidatedByCall,
+	string(AliasUnknown),
+	string(AliasUnique),
+	string(AliasSharedReadonly),
+	string(AliasMutableExclusive),
+	string(AliasMaybe),
+	string(AliasUnknownConservative),
+	string(AliasInvalidatedByCall),
 }
 
 var storageClasses = []string{
-	StorageUnknownConservative,
-	StorageEliminated,
-	StorageRegister,
-	StorageHeap,
-	StorageStack,
-	StorageRegion,
-	StorageExplicitIsland,
-	StorageFunctionTempRegion,
-	StorageTaskRegion,
-	StorageActorMoveRegion,
-	StorageLargeMmap,
-	StorageExternal,
+	string(StorageUnknownConservative),
+	string(StorageEliminated),
+	string(StorageRegister),
+	string(StorageHeap),
+	string(StorageStack),
+	string(StorageRegion),
+	string(StorageExplicitIsland),
+	string(StorageFunctionTempRegion),
+	string(StorageTaskRegion),
+	string(StorageActorMoveRegion),
+	string(StorageLargeMmap),
+	string(StorageExternal),
+}
+
+var domainKinds = []string{
+	string(DomainProcess),
+	string(DomainTask),
+	string(DomainActor),
+	string(DomainIsland),
+	string(DomainRequest),
+	string(DomainExternal),
+}
+
+var transferKinds = []string{
+	string(TransferMove),
+	string(TransferCopy),
+	string(TransferBorrowed),
+	string(TransferUnsafe),
 }
 
 var claimLevels = []string{
-	ClaimValidated,
-	ClaimEvidenceOnly,
-	ClaimConservative,
-	ClaimRejected,
-	ClaimFuture,
+	string(ClaimValidated),
+	string(ClaimEvidenceOnly),
+	string(ClaimConservative),
+	string(ClaimRejected),
+	string(ClaimFuture),
 }
 
 var validatorStatuses = []string{
-	ValidatorPass,
-	ValidatorFail,
-	ValidatorNotApplicable,
-	ValidatorNotRun,
+	string(ValidatorPass),
+	string(ValidatorFail),
+	string(ValidatorNotApplicable),
+	string(ValidatorNotRun),
 }
 
 var costClasses = []string{
-	CostZeroCostProven,
-	CostDynamicCheckRequired,
-	CostInstrumentationOnly,
-	CostUnsupportedRejected,
-	CostConservativeFallback,
+	string(CostZeroCostProven),
+	string(CostDynamicCheckRequired),
+	string(CostInstrumentationOnly),
+	string(CostUnsupportedRejected),
+	string(CostConservativeFallback),
 }
 
 var reportClaims = []string{
@@ -399,6 +374,8 @@ var reportClaims = []string{
 	ClaimIslandEpochValidated,
 	ClaimIslandSanitizeRuntimeChecked,
 	ClaimIslandProofVerified,
+	ClaimOptimizerPass,
+	ClaimOptimizerDecision,
 }
 
 var islandKernelEvidenceClaims = []string{
@@ -555,7 +532,7 @@ var unsafeCheckedAllowedClaims = []string{
 }
 
 var capMemProofPromotionClaims = []string{
-	ProvenanceSafeKnown,
+	string(ProvenanceSafeKnown),
 	ClaimProvenanceKnown,
 	ClaimNoAlias,
 	ClaimIndexInRange,
@@ -565,9 +542,9 @@ var capMemProofPromotionClaims = []string{
 }
 
 var safeProvenanceClasses = []string{
-	ProvenanceSafeKnown,
-	ProvenanceSafeBorrowed,
-	ProvenanceSafeOwned,
+	string(ProvenanceSafeKnown),
+	string(ProvenanceSafeBorrowed),
+	string(ProvenanceSafeOwned),
 }
 
 var unsafeUnknownOptimizationClaims = []string{
@@ -576,9 +553,9 @@ var unsafeUnknownOptimizationClaims = []string{
 	ClaimIndexInRange,
 	ClaimBoundsCheckEliminated,
 	ClaimTrustedStorage,
-	ProvenanceSafeKnown,
-	ProvenanceSafeBorrowed,
-	ProvenanceSafeOwned,
+	string(ProvenanceSafeKnown),
+	string(ProvenanceSafeBorrowed),
+	string(ProvenanceSafeOwned),
 }
 
 var unsafeVerifiedRootAllowedClaims = []string{
@@ -595,19 +572,19 @@ var conservativeNoaliasBoundaryClaims = []string{
 }
 
 var trustedStorageClasses = []string{
-	StorageEliminated,
-	StorageRegister,
-	StorageStack,
-	StorageRegion,
-	StorageExplicitIsland,
-	StorageFunctionTempRegion,
-	StorageTaskRegion,
-	StorageActorMoveRegion,
+	string(StorageEliminated),
+	string(StorageRegister),
+	string(StorageStack),
+	string(StorageRegion),
+	string(StorageExplicitIsland),
+	string(StorageFunctionTempRegion),
+	string(StorageTaskRegion),
+	string(StorageActorMoveRegion),
 }
 
 var runtimeProofRequiredStorageClasses = []string{
-	StorageTaskRegion,
-	StorageActorMoveRegion,
+	string(StorageTaskRegion),
+	string(StorageActorMoveRegion),
 }
 
 var memoryFuzzStatuses = []string{
@@ -639,6 +616,8 @@ func KnownProvenanceClass(value string) bool  { return contains(provenanceClasse
 func KnownUnsafeClass(value string) bool      { return contains(unsafeClasses, value) }
 func KnownAliasState(value string) bool       { return contains(aliasStates, value) }
 func KnownStorageClass(value string) bool     { return contains(storageClasses, value) }
+func KnownDomainKind(value string) bool       { return value == "" || contains(domainKinds, value) }
+func KnownTransferKind(value string) bool     { return value == "" || contains(transferKinds, value) }
 func KnownClaimLevel(value string) bool       { return contains(claimLevels, value) }
 func KnownValidatorStatus(value string) bool  { return contains(validatorStatuses, value) }
 func KnownCostClass(value string) bool        { return contains(costClasses, value) }
@@ -669,16 +648,16 @@ func SafeProvenanceClass(value string) bool {
 }
 
 func UnsafeUnknownRow(provenanceClass string, unsafeClass string) bool {
-	return provenanceClass == ProvenanceUnsafeUnknown || unsafeClass == UnsafeUnknown
+	return provenanceClass == string(ProvenanceUnsafeUnknown) || unsafeClass == string(UnsafeUnknown)
 }
 
 func UnsafeExternalRoot(provenanceClass string, unsafeClass string) bool {
 	switch provenanceClass {
-	case ProvenanceUnsafeUnknown, ProvenanceUnsafeChecked, ProvenanceUnsafeVerifiedRoot:
+	case string(ProvenanceUnsafeUnknown), string(ProvenanceUnsafeChecked), string(ProvenanceUnsafeVerifiedRoot):
 		return true
 	}
 	switch unsafeClass {
-	case UnsafeUnknown, UnsafeChecked, UnsafeVerifiedRoot:
+	case string(UnsafeUnknown), string(UnsafeChecked), string(UnsafeVerifiedRoot):
 		return true
 	default:
 		return false
@@ -690,7 +669,7 @@ func UnsafeUnknownOptimizationClaim(claim string, aliasState string) bool {
 	if containsClaim(unsafeUnknownOptimizationClaims, claim) {
 		return true
 	}
-	return aliasState == AliasUnique || aliasState == AliasMutableExclusive
+	return aliasState == string(AliasUnique) || aliasState == string(AliasMutableExclusive)
 }
 
 func MemoryOptimizationClaim(claim string, aliasState string) bool {
@@ -710,14 +689,14 @@ func DynamicRawRuntimeCheckClaim(claim string) bool {
 }
 
 func DynamicRawRuntimeCheckCostDisallowed(claim string, costClass string) bool {
-	return DynamicRawRuntimeCheckClaim(claim) && costClass != CostDynamicCheckRequired
+	return DynamicRawRuntimeCheckClaim(claim) && costClass != string(CostDynamicCheckRequired)
 }
 
 func UnsafeCheckedDisallowedClaim(provenanceClass string, unsafeClass string, claim string) bool {
-	if provenanceClass != ProvenanceUnsafeChecked && unsafeClass != UnsafeChecked {
+	if provenanceClass != string(ProvenanceUnsafeChecked) && unsafeClass != string(UnsafeChecked) {
 		return false
 	}
-	if provenanceClass != ProvenanceUnsafeChecked || unsafeClass != UnsafeChecked {
+	if provenanceClass != string(ProvenanceUnsafeChecked) || unsafeClass != string(UnsafeChecked) {
 		return true
 	}
 	return !containsClaim(unsafeCheckedAllowedClaims, claim)
@@ -728,7 +707,7 @@ func UnsafeVerifiedRootDisallowedClaim(
 	unsafeClass string,
 	claim string,
 ) bool {
-	if provenanceClass != ProvenanceUnsafeVerifiedRoot && unsafeClass != UnsafeVerifiedRoot {
+	if provenanceClass != string(ProvenanceUnsafeVerifiedRoot) && unsafeClass != string(UnsafeVerifiedRoot) {
 		return false
 	}
 	return !containsClaim(unsafeVerifiedRootAllowedClaims, claim)
@@ -768,7 +747,7 @@ func ClaimRequiresParentFactID(claim string) bool {
 }
 
 func ValidatedNoAliasState(value string) bool {
-	return value == AliasUnique || value == AliasMutableExclusive
+	return value == string(AliasUnique) || value == string(AliasMutableExclusive)
 }
 
 func UnsafeUnknownTrustedStorage(planned string, actual string) bool {
@@ -786,7 +765,7 @@ func UnsafeExternalRootTrustedStorage(
 }
 
 func ValidatedTrustedStorageHeapFallback(planned string, actual string) bool {
-	return actual == StorageHeap && contains(trustedStorageClasses, planned)
+	return actual == string(StorageHeap) && contains(trustedStorageClasses, planned)
 }
 
 func RuntimeProofRequiredStorage(planned string, actual string) bool {
@@ -810,31 +789,31 @@ func ZeroCostProvenClaimDisallowed(
 	costClass string,
 	claimLevel string,
 	plannedStorage string,
-	actualLoweringStorage string,
+	loweringStorageActual string,
 ) bool {
-	if costClass != CostZeroCostProven {
+	if costClass != string(CostZeroCostProven) {
 		return false
 	}
 	switch claimLevel {
-	case ClaimConservative, ClaimRejected, ClaimFuture:
+	case string(ClaimConservative), string(ClaimRejected), string(ClaimFuture):
 		return true
 	}
 	claim = normalizeClaim(claim)
-	if ZeroCostValidationRequiredClaim(claim) && claimLevel != ClaimValidated {
+	if ZeroCostValidationRequiredClaim(claim) && claimLevel != string(ClaimValidated) {
 		return true
 	}
 	if claim == ClaimStorageLowering {
-		if RuntimeProofRequiredStorage(plannedStorage, actualLoweringStorage) {
+		if RuntimeProofRequiredStorage(plannedStorage, loweringStorageActual) {
 			return true
 		}
-		return actualLoweringStorage == StorageHeap && plannedStorage != "" &&
-			plannedStorage != StorageHeap
+		return loweringStorageActual == string(StorageHeap) && plannedStorage != "" &&
+			plannedStorage != string(StorageHeap)
 	}
 	return !containsClaim(zeroCostProvenClaims, claim)
 }
 
-func RowRequiresArtifact(plannedStorage string, actualLoweringStorage string, claim string) bool {
-	if plannedStorage != "" || actualLoweringStorage != "" {
+func RowRequiresArtifact(plannedStorage string, loweringStorageActual string, claim string) bool {
+	if plannedStorage != "" || loweringStorageActual != "" {
 		return true
 	}
 	claim = normalizeClaim(claim)
@@ -844,7 +823,7 @@ func RowRequiresArtifact(plannedStorage string, actualLoweringStorage string, cl
 func InferredCostClass(
 	claim string,
 	plannedStorage string,
-	actualLoweringStorage string,
+	loweringStorageActual string,
 	claimLevelRejected bool,
 	unsafeUnknown bool,
 	escapeState string,
@@ -852,39 +831,39 @@ func InferredCostClass(
 ) string {
 	claim = normalizeClaim(claim)
 	if strings.HasPrefix(claim, "rejected_") || claimLevelRejected {
-		return CostUnsupportedRejected
+		return string(CostUnsupportedRejected)
 	}
 	if unsafeUnknown {
-		return CostConservativeFallback
+		return string(CostConservativeFallback)
 	}
-	if RuntimeProofRequiredStorage(plannedStorage, actualLoweringStorage) {
-		return CostConservativeFallback
+	if RuntimeProofRequiredStorage(plannedStorage, loweringStorageActual) {
+		return string(CostConservativeFallback)
 	}
 	if containsClaim(dynamicCheckRequiredClaims, claim) {
-		return CostDynamicCheckRequired
+		return string(CostDynamicCheckRequired)
 	}
 	if containsClaim(zeroCostProvenClaims, claim) {
-		return CostZeroCostProven
+		return string(CostZeroCostProven)
 	}
 	if containsClaim(conservativeFallbackClaims, claim) {
-		return CostConservativeFallback
+		return string(CostConservativeFallback)
 	}
 	if containsClaim(unsupportedRejectedClaims, claim) {
-		return CostUnsupportedRejected
+		return string(CostUnsupportedRejected)
 	}
 	if claim == ClaimStorageLowering {
-		if actualLoweringStorage == StorageHeap && plannedStorage != "" &&
-			plannedStorage != StorageHeap {
-			return CostConservativeFallback
+		if loweringStorageActual == string(StorageHeap) && plannedStorage != "" &&
+			plannedStorage != string(StorageHeap) {
+			return string(CostConservativeFallback)
 		}
-		return CostZeroCostProven
+		return string(CostZeroCostProven)
 	}
 	if strings.Contains(claim, "unknown") || escapeState == "unknown" ||
-		aliasState == AliasUnknownConservative ||
-		plannedStorage == StorageUnknownConservative {
-		return CostConservativeFallback
+		aliasState == string(AliasUnknownConservative) ||
+		plannedStorage == string(StorageUnknownConservative) {
+		return string(CostConservativeFallback)
 	}
-	return CostInstrumentationOnly
+	return string(CostInstrumentationOnly)
 }
 
 func copyStrings(values []string) []string {

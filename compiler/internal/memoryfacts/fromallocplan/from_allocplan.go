@@ -1,13 +1,11 @@
-package fromplir
+package fromallocplan
 
 import (
 	"fmt"
 	"strings"
 
 	"tetra_language/compiler/internal/allocplan"
-	. "tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/plir"
-	"tetra_language/compiler/memoryvocab"
 )
 
 type plirFactKey struct {
@@ -46,7 +44,42 @@ type allocMemoryRef struct {
 	BaseID   string
 }
 
-func allocMemoryRefsFromPLIR(prog *plir.Program) map[string]allocMemoryRef {
+func AddFacts(graph *Graph, prog *plir.Program, plan *allocplan.Plan) error {
+	if graph == nil {
+		return fmt.Errorf("memoryfacts/fromallocplan: nil graph")
+	}
+	if plan == nil {
+		return nil
+	}
+	delta, err := Delta(prog, plan)
+	if err != nil {
+		return err
+	}
+	if err := graph.Apply(delta); err != nil {
+		return err
+	}
+	return graph.Validate()
+}
+
+func Delta(prog *plir.Program, plan *allocplan.Plan) (MemoryDelta, error) {
+	if plan == nil {
+		return MemoryDelta{Stage: StageAllocPlan}, nil
+	}
+	graph := NewGraph("memoryfacts/fromallocplan:delta")
+	if err := addAllocPlanFacts(graph, plan, allocMemoryRefsFromProgram(prog)); err != nil {
+		return MemoryDelta{}, err
+	}
+	facts := graph.Facts()
+	for i := range facts {
+		facts[i].ProgramID = ""
+	}
+	return MemoryDelta{
+		Stage: StageAllocPlan,
+		Add:   facts,
+	}, nil
+}
+
+func allocMemoryRefsFromProgram(prog *plir.Program) map[string]allocMemoryRef {
 	refs := map[string]allocMemoryRef{}
 	if prog == nil {
 		return refs
@@ -238,7 +271,7 @@ func allocPlanRuntimeProofRequiredStorage(
 	planned allocplan.StorageClass,
 	actual allocplan.StorageClass,
 ) bool {
-	return memoryvocab.RuntimeProofRequiredStorage(string(planned), string(actual))
+	return RuntimeProofRequiredStorage(string(planned), string(actual))
 }
 
 func allocPlanTrustedStorageHeapFallback(
@@ -256,4 +289,77 @@ func allocPlanTrustedStorageHeapFallback(
 	default:
 		return false
 	}
+}
+
+func costClassForAllocFact(claim string, alloc allocplan.Allocation) CostClass {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(claim)), "rejected_") {
+		return CostUnsupportedRejected
+	}
+	if allocPlanRuntimeProofRequiredStorage(alloc.PlannedStorage, alloc.ActualLoweringStorage) {
+		return CostConservativeFallback
+	}
+	if alloc.ActualLoweringStorage == allocplan.StorageHeap &&
+		alloc.PlannedStorage != "" &&
+		alloc.PlannedStorage != allocplan.StorageHeap {
+		return CostConservativeFallback
+	}
+	if !allocPlanValidationPasses(alloc) {
+		return CostInstrumentationOnly
+	}
+	if alloc.Builtin == "core.alloc_bytes" && claim == "allocation_base_metadata" {
+		return CostZeroCostProven
+	}
+	switch claim {
+	case "storage_lowering":
+		return CostZeroCostProven
+	default:
+		return CostInstrumentationOnly
+	}
+}
+
+func islandIDForPLIRFact(fact plir.Fact, value plir.Value) string {
+	if fact.IslandID != "" {
+		return fact.IslandID
+	}
+	if value.Provenance.Kind != plir.ProvenanceIsland {
+		return ""
+	}
+	root := value.Provenance.Root
+	if root == "" {
+		root = "unknown"
+	}
+	return "island:" + root
+}
+
+func epochForPLIRFact(fact plir.Fact, value plir.Value) int {
+	if fact.Epoch != 0 {
+		return fact.Epoch
+	}
+	if islandIDForPLIRFact(fact, value) != "" {
+		return 1
+	}
+	return 0
+}
+
+func baseIDForPLIRFact(fact plir.Fact, value plir.Value) string {
+	if fact.BaseID != "" {
+		return fact.BaseID
+	}
+	if islandIDForPLIRFact(fact, value) != "" {
+		return value.ID
+	}
+	return ""
+}
+
+func derivedFactID(parentID FactID, suffix string) FactID {
+	return FactID(fmt.Sprintf("%s:%s", parentID, suffix))
+}
+
+func nonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }

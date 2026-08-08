@@ -1,4 +1,4 @@
-package memoryfacts
+package fromvalidation
 
 import (
 	"fmt"

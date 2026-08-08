@@ -10,7 +10,7 @@ import (
 	"os"
 	"strings"
 
-	"tetra_language/compiler/memoryvocab"
+	memoryfacts "tetra_language/compiler/internal/memoryfacts"
 )
 
 const reportSchemaV1 = "tetra.memory-report.v1"
@@ -226,7 +226,7 @@ func validateLoweredArtifactsAgainstAllocationReport(
 		}
 	}
 	for i, row := range report.Rows {
-		if !rowRequiresArtifact(row) || strings.TrimSpace(row.LoweredArtifactID) == "" {
+		if !memoryfacts.RowRequiresArtifact(row.PlannedStorage, row.ActualLoweringStorage, row.Claim) || strings.TrimSpace(row.LoweredArtifactID) == "" {
 			continue
 		}
 		artifact, ok := artifacts[row.LoweredArtifactID]
@@ -771,7 +771,7 @@ func validateRow(index int, row memoryReportRow) []string {
 	if strings.TrimSpace(row.IslandID) != "" && strings.TrimSpace(row.BaseID) == "" {
 		issues = append(issues, prefix+": island_id requires base_id")
 	}
-	if dynamicRawRuntimeCheckCostDisallowed(row.Claim, row.CostClass) {
+	if memoryfacts.DynamicRawRuntimeCheckCostDisallowed(row.Claim, row.CostClass) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -782,7 +782,7 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if memoryvocab.ZeroCostProvenClaimDisallowed(
+	if memoryfacts.ZeroCostProvenClaimDisallowed(
 		row.Claim,
 		row.CostClass,
 		row.ClaimLevel,
@@ -830,14 +830,14 @@ func validateRow(index int, row memoryReportRow) []string {
 		}
 	}
 	if row.ClaimLevel == "validated" &&
-		memoryvocab.IslandKernelClaimValidatorMismatch(row.Claim, row.ValidatorName) {
+		memoryfacts.IslandKernelClaimValidatorMismatch(row.Claim, row.ValidatorName) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
 				"%s: validated island claim %q requires validator_name %q",
 				prefix,
 				row.Claim,
-				memoryvocab.RequiredIslandKernelClaimValidator(row.Claim),
+				memoryfacts.RequiredIslandKernelClaimValidator(row.Claim),
 			),
 		)
 	}
@@ -851,7 +851,7 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if unsafeUnknownRow(row) && unsafeUnknownOptimizationClaim(row.Claim, row.AliasState) {
+	if unsafeUnknownRow(row) && memoryfacts.UnsafeUnknownOptimizationClaim(row.Claim, row.AliasState) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -861,13 +861,13 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if broadNoAliasClaim(row.Claim) {
+	if memoryfacts.BroadNoAliasClaim(row.Claim) {
 		issues = append(
 			issues,
 			fmt.Sprintf("%s: broad noalias claim %q is outside Memory Ideal v0", prefix, row.Claim),
 		)
 	}
-	if row.ClaimLevel == "validated" && conservativeNoAliasBoundaryClaim(row.Claim) {
+	if row.ClaimLevel == "validated" && memoryfacts.ConservativeNoAliasBoundaryClaim(row.Claim) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -893,7 +893,7 @@ func validateRow(index int, row memoryReportRow) []string {
 		)
 	}
 	if row.CostClass == "dynamic_check_required" &&
-		memoryOptimizationClaim(row.Claim, row.AliasState) &&
+		memoryfacts.MemoryOptimizationClaim(row.Claim, row.AliasState) &&
 		!row.NormalBuildCheck {
 		issues = append(
 			issues,
@@ -904,7 +904,7 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if bareBoundsCheckEliminatedClaim(row.Claim) {
+	if memoryfacts.BareBoundsCheckEliminatedClaim(row.Claim) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -914,7 +914,7 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if unsafeVerifiedRootDisallowedClaim(row.ProvenanceClass, row.UnsafeClass, row.Claim) {
+	if memoryfacts.UnsafeVerifiedRootDisallowedClaim(row.ProvenanceClass, row.UnsafeClass, row.Claim) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -924,7 +924,7 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if unsafeCheckedDisallowedClaim(row.ProvenanceClass, row.UnsafeClass, row.Claim) {
+	if memoryfacts.UnsafeCheckedDisallowedClaim(row.ProvenanceClass, row.UnsafeClass, row.Claim) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -934,7 +934,7 @@ func validateRow(index int, row memoryReportRow) []string {
 			),
 		)
 	}
-	if capMemDisallowedProofClaim(row.Claim, row.ValidatorName, row.Reason) {
+	if memoryfacts.CapMemDisallowedProofClaim(row.Claim, row.ValidatorName, row.Reason) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -947,7 +947,7 @@ func validateRow(index int, row memoryReportRow) []string {
 		)
 	}
 	if row.ClaimLevel == "validated" &&
-		unsafeExternalRootTrustedStorage(
+		memoryfacts.UnsafeExternalRootTrustedStorage(
 			row.ProvenanceClass,
 			row.UnsafeClass,
 			row.PlannedStorage,
@@ -980,18 +980,18 @@ func validateRow(index int, row memoryReportRow) []string {
 		issues = append(issues, fmt.Sprintf("%s: negative param_index %d", prefix, *row.ParamIndex))
 	}
 	issues = append(issues, validateRowStorage(index, row)...)
-	if rowRequiresArtifact(row) && row.LoweredArtifactID == "" {
+	if memoryfacts.RowRequiresArtifact(row.PlannedStorage, row.ActualLoweringStorage, row.Claim) && row.LoweredArtifactID == "" {
 		issues = append(issues, prefix+": storage/lowering claim requires lowered_artifact_id")
 	}
 	if row.ClaimLevel == "validated" &&
-		validatedTrustedStorageHeapFallback(row.PlannedStorage, row.ActualLoweringStorage) {
+		memoryfacts.ValidatedTrustedStorageHeapFallback(row.PlannedStorage, row.ActualLoweringStorage) {
 		issues = append(
 			issues,
 			fmt.Sprintf("%s: validated %s claim cannot lower as Heap", prefix, row.PlannedStorage),
 		)
 	}
 	if row.ClaimLevel == "validated" &&
-		runtimeProofRequiredStorage(row.PlannedStorage, row.ActualLoweringStorage) {
+		memoryfacts.RuntimeProofRequiredStorage(row.PlannedStorage, row.ActualLoweringStorage) {
 		issues = append(
 			issues,
 			fmt.Sprintf(
@@ -1068,133 +1068,59 @@ func missingTypedProofFields(
 }
 
 func knownSourceStage(value string) bool {
-	return memoryvocab.KnownSourceStage(value)
+	return memoryfacts.KnownSourceStage(value)
 }
 
 func knownProvenance(value string) bool {
-	return memoryvocab.KnownProvenanceClass(value)
+	return memoryfacts.KnownProvenanceClass(value)
 }
 
 func safeProvenance(value string) bool {
-	return memoryvocab.SafeProvenanceClass(value)
+	return memoryfacts.SafeProvenanceClass(value)
 }
 
 func unsafeUnknownRow(row memoryReportRow) bool {
-	return memoryvocab.UnsafeUnknownRow(row.ProvenanceClass, row.UnsafeClass)
-}
-
-func unsafeUnknownOptimizationClaim(claim string, aliasState string) bool {
-	return memoryvocab.UnsafeUnknownOptimizationClaim(claim, aliasState)
-}
-
-func memoryOptimizationClaim(claim string, aliasState string) bool {
-	return memoryvocab.MemoryOptimizationClaim(claim, aliasState)
-}
-
-func bareBoundsCheckEliminatedClaim(claim string) bool {
-	return memoryvocab.BareBoundsCheckEliminatedClaim(claim)
-}
-
-func dynamicRawRuntimeCheckCostDisallowed(claim string, costClass string) bool {
-	return memoryvocab.DynamicRawRuntimeCheckCostDisallowed(claim, costClass)
-}
-
-func unsafeCheckedDisallowedClaim(provenanceClass string, unsafeClass string, claim string) bool {
-	return memoryvocab.UnsafeCheckedDisallowedClaim(provenanceClass, unsafeClass, claim)
-}
-
-func capMemDisallowedProofClaim(claim string, validatorName string, reason string) bool {
-	return memoryvocab.CapMemDisallowedProofClaim(claim, validatorName, reason)
-}
-
-func broadNoAliasClaim(claim string) bool {
-	return memoryvocab.BroadNoAliasClaim(claim)
-}
-
-func conservativeNoAliasBoundaryClaim(claim string) bool {
-	return memoryvocab.ConservativeNoAliasBoundaryClaim(claim)
+	return memoryfacts.UnsafeUnknownRow(row.ProvenanceClass, row.UnsafeClass)
 }
 
 func claimRequiresParentFactID(claim string) bool {
-	return memoryvocab.ClaimRequiresParentFactID(claim)
+	return memoryfacts.ClaimRequiresParentFactID(claim)
 }
 
 func knownCostClass(value string) bool {
-	return memoryvocab.KnownCostClass(value)
+	return memoryfacts.KnownCostClass(value)
 }
 
 func knownReportClaim(value string) bool {
-	return memoryvocab.KnownReportClaim(value)
-}
-
-func unsafeVerifiedRootDisallowedClaim(
-	provenanceClass string,
-	unsafeClass string,
-	claim string,
-) bool {
-	return memoryvocab.UnsafeVerifiedRootDisallowedClaim(provenanceClass, unsafeClass, claim)
-}
-
-func unsafeUnknownTrustedStorage(planned string, actual string) bool {
-	return memoryvocab.UnsafeUnknownTrustedStorage(planned, actual)
-}
-
-func unsafeExternalRootTrustedStorage(
-	provenanceClass string,
-	unsafeClass string,
-	planned string,
-	actual string,
-) bool {
-	return memoryvocab.UnsafeExternalRootTrustedStorage(
-		provenanceClass,
-		unsafeClass,
-		planned,
-		actual,
-	)
-}
-
-func validatedTrustedStorageHeapFallback(planned string, actual string) bool {
-	return memoryvocab.ValidatedTrustedStorageHeapFallback(planned, actual)
-}
-
-func runtimeProofRequiredStorage(planned string, actual string) bool {
-	return memoryvocab.RuntimeProofRequiredStorage(planned, actual)
-}
-
-func trustedStorageForUnsafeUnknown(value string) bool {
-	return memoryvocab.UnsafeUnknownTrustedStorage(value, "")
+	return memoryfacts.KnownReportClaim(value)
 }
 
 func knownStorage(value string) bool {
-	return memoryvocab.KnownStorageClass(value)
+	return memoryfacts.KnownStorageClass(value)
 }
 
 func knownAliasState(value string) bool {
-	return memoryvocab.KnownAliasState(value)
+	return memoryfacts.KnownAliasState(value)
 }
 
 func validatedNoAliasState(value string) bool {
-	return memoryvocab.ValidatedNoAliasState(value)
+	return memoryfacts.ValidatedNoAliasState(value)
 }
 
 func knownUnsafe(value string) bool {
-	return memoryvocab.KnownUnsafeClass(value)
+	return memoryfacts.KnownUnsafeClass(value)
 }
 
 func knownClaimLevel(value string) bool {
-	return memoryvocab.KnownClaimLevel(value)
+	return memoryfacts.KnownClaimLevel(value)
 }
 
 func knownValidatorStatus(value string) bool {
-	return memoryvocab.KnownValidatorStatus(value)
+	return memoryfacts.KnownValidatorStatus(value)
 }
 
 func islandBackedReportRow(row memoryReportRow) bool {
 	return strings.TrimSpace(row.IslandID) != "" ||
-		row.PlannedStorage == memoryvocab.StorageExplicitIsland ||
-		row.ActualLoweringStorage == memoryvocab.StorageExplicitIsland
-}
-
-func rowRequiresArtifact(row memoryReportRow) bool {
-	return memoryvocab.RowRequiresArtifact(row.PlannedStorage, row.ActualLoweringStorage, row.Claim)
+		row.PlannedStorage == string(memoryfacts.StorageExplicitIsland) ||
+		row.ActualLoweringStorage == string(memoryfacts.StorageExplicitIsland)
 }

@@ -6,31 +6,31 @@ import (
 	"strings"
 	"testing"
 
-	"tetra_language/compiler/memoryvocab"
+	memoryfacts "tetra_language/compiler/internal/memoryfacts"
 )
 
 func TestValidateMemoryReportVocabularyMatchesRegistry(t *testing.T) {
-	for _, stage := range memoryvocab.SourceStages() {
+	for _, stage := range memoryfacts.SourceStages() {
 		if !knownSourceStage(stage) {
 			t.Fatalf("CLI validator rejects registered source stage %q", stage)
 		}
 	}
-	for _, class := range memoryvocab.CostClasses() {
+	for _, class := range memoryfacts.CostClasses() {
 		if !knownCostClass(class) {
 			t.Fatalf("CLI validator rejects registered cost class %q", class)
 		}
 	}
-	for _, level := range memoryvocab.ClaimLevels() {
+	for _, level := range memoryfacts.ClaimLevels() {
 		if !knownClaimLevel(level) {
 			t.Fatalf("CLI validator rejects registered claim level %q", level)
 		}
 	}
-	for _, claim := range memoryvocab.ReportClaims() {
+	for _, claim := range memoryfacts.ReportClaims() {
 		if !knownReportClaim(claim) {
 			t.Fatalf("CLI validator rejects registered report claim %q", claim)
 		}
 	}
-	for _, claim := range memoryvocab.ParentRequiredClaims() {
+	for _, claim := range memoryfacts.ParentRequiredClaims() {
 		if !claimRequiresParentFactID(claim) {
 			t.Fatalf(
 				"CLI validator does not require parent_fact_id for registered derived claim %q",
@@ -38,23 +38,23 @@ func TestValidateMemoryReportVocabularyMatchesRegistry(t *testing.T) {
 			)
 		}
 	}
-	if !unsafeUnknownOptimizationClaim(memoryvocab.ClaimBoundsCheckEliminated, "") {
+	if !memoryfacts.UnsafeUnknownOptimizationClaim(memoryfacts.ClaimBoundsCheckEliminated, "") {
 		t.Fatalf(
 			("CLI validator should classify bounds_check_eliminated as " +
 				"registered unsafe_unknown optimization"),
 		)
 	}
-	if !unsafeCheckedDisallowedClaim(
-		memoryvocab.ProvenanceUnsafeChecked,
-		memoryvocab.UnsafeChecked,
-		memoryvocab.ClaimNoAlias,
+	if !memoryfacts.UnsafeCheckedDisallowedClaim(
+		string(memoryfacts.ProvenanceUnsafeChecked),
+		string(memoryfacts.UnsafeChecked),
+		memoryfacts.ClaimNoAlias,
 	) {
 		t.Fatalf("CLI validator should reject unsafe_checked no_alias through shared vocabulary")
 	}
-	if unsafeCheckedDisallowedClaim(
-		memoryvocab.ProvenanceUnsafeChecked,
-		memoryvocab.UnsafeChecked,
-		memoryvocab.ClaimRawBoundsRuntimeCheckNormalBuild,
+	if memoryfacts.UnsafeCheckedDisallowedClaim(
+		string(memoryfacts.ProvenanceUnsafeChecked),
+		string(memoryfacts.UnsafeChecked),
+		memoryfacts.ClaimRawBoundsRuntimeCheckNormalBuild,
 	) {
 		t.Fatalf(
 			"CLI validator should allow checked raw bounds runtime evidence through shared vocabulary",
@@ -89,7 +89,7 @@ func TestValidateMemoryReportRejectsIslandProofClaimWithoutIslandVerifier(t *tes
 	raw := strings.Replace(
 		validSchemaV1MemoryReport(),
 		`"claim": "allocation_base_metadata"`,
-		`"claim": "`+memoryvocab.ClaimIslandProofVerified+`"`,
+		`"claim": "`+memoryfacts.ClaimIslandProofVerified+`"`,
 		1,
 	)
 	raw = strings.Replace(
@@ -112,7 +112,7 @@ func TestValidateMemoryReportRejectsIslandProofClaimWithoutIslandVerifier(t *tes
 	if err == nil {
 		t.Fatalf("expected CLI validator to reject island proof claim without island verifier")
 	}
-	if got := err.Error(); !strings.Contains(got, memoryvocab.ClaimIslandProofVerified) ||
+	if got := err.Error(); !strings.Contains(got, memoryfacts.ClaimIslandProofVerified) ||
 		!strings.Contains(got, "validate-island-proof") {
 		t.Fatalf("validateMemoryReport error = %v, want validate-island-proof rejection", err)
 	}

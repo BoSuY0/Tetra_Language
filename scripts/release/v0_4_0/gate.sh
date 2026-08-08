@@ -468,6 +468,15 @@ run_memory_production_smoke() {
     "$report_dir/artifacts/memory-production-linux-x64.json"
 }
 
+run_memory_core_v2_gate() {
+  local memory_core_v2_report_dir="$tmp_dir/memory-core-v2"
+  bash scripts/release/memory/memory-core-v2-gate.sh \
+    --report-dir "$memory_core_v2_report_dir"
+  cp -- \
+    "$memory_core_v2_report_dir/memory-core-v2-evidence.json" \
+    "$report_dir/artifacts/memory-core-v2-evidence.json"
+}
+
 run_parallel_production_smoke() {
   local parallel_report_dir="$tmp_dir/parallel-production"
   bash scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh \
@@ -652,6 +661,7 @@ run_step "readiness validator tests" \
 run_step "docs verification" go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
 run_step "techempower report schemas" check_techempower_reports
 run_step "compiler cli tools baseline" check_go_test_packages
+run_step "memory core v2 gate" run_memory_core_v2_gate
 run_step "memory production linux x64 smoke" run_memory_production_smoke
 run_step "validate memory production" \
   go run ./tools/cmd/validate-memory-production \
