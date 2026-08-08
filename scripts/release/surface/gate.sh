@@ -50,35 +50,29 @@ cd "$repo_root"
 mkdir -p "$report_dir"
 report_dir="$(cd "$report_dir" && pwd)"
 
-surface_smokes=(
-	scripts/release/surface/surface-headless-smoke.sh
-	scripts/release/surface/surface-linux-x64-smoke.sh
-	scripts/release/surface/surface-linux-x64-real-window-smoke.sh
-	scripts/release/surface/surface-wasm32-web-smoke.sh
-	scripts/release/surface/surface-wasm32-web-browser-canvas-smoke.sh
-	scripts/release/surface/surface-headless-text-focus-input-smoke.sh
-	scripts/release/surface/surface-linux-x64-real-window-text-focus-input-smoke.sh
-	scripts/release/surface/surface-wasm32-web-browser-canvas-text-focus-input-smoke.sh
-	scripts/release/surface/surface-headless-component-tree-smoke.sh
-	scripts/release/surface/surface-linux-x64-real-window-component-tree-smoke.sh
-	scripts/release/surface/surface-wasm32-web-browser-canvas-component-tree-smoke.sh
-	scripts/release/surface/surface-headless-component-tree-api-smoke.sh
-	scripts/release/surface/surface-linux-x64-real-window-component-tree-api-smoke.sh
-	scripts/release/surface/surface-wasm32-web-browser-canvas-component-tree-api-smoke.sh
-	scripts/release/surface/surface-headless-minimal-toolkit-smoke.sh
-	scripts/release/surface/surface-linux-x64-real-window-minimal-toolkit-smoke.sh
-	scripts/release/surface/surface-wasm32-web-browser-canvas-minimal-toolkit-smoke.sh
-	scripts/release/surface/surface-headless-toolkit-reuse-smoke.sh
-	scripts/release/surface/surface-linux-x64-real-window-toolkit-reuse-smoke.sh
-	scripts/release/surface/surface-wasm32-web-browser-canvas-toolkit-reuse-smoke.sh
-	scripts/release/surface/surface-headless-accessibility-metadata-smoke.sh
-	scripts/release/surface/surface-linux-x64-real-window-accessibility-metadata-smoke.sh
-	scripts/release/surface/surface-wasm32-web-browser-canvas-accessibility-metadata-smoke.sh
-)
-
-for smoke_script in "${surface_smokes[@]}"; do
-	bash "$smoke_script" --report-dir "$report_dir"
-done
+bash scripts/release/surface/surface-headless-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-linux-x64-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-linux-x64-real-window-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-wasm32-web-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-wasm32-web-browser-canvas-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-headless-text-focus-input-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-linux-x64-real-window-text-focus-input-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-wasm32-web-browser-canvas-text-focus-input-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-headless-component-tree-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-linux-x64-real-window-component-tree-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-wasm32-web-browser-canvas-component-tree-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-headless-component-tree-api-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-linux-x64-real-window-component-tree-api-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-wasm32-web-browser-canvas-component-tree-api-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-headless-minimal-toolkit-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-linux-x64-real-window-minimal-toolkit-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-wasm32-web-browser-canvas-minimal-toolkit-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-headless-toolkit-reuse-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-linux-x64-real-window-toolkit-reuse-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-wasm32-web-browser-canvas-toolkit-reuse-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-headless-accessibility-metadata-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-linux-x64-real-window-accessibility-metadata-smoke.sh --report-dir "$report_dir"
+bash scripts/release/surface/surface-wasm32-web-browser-canvas-accessibility-metadata-smoke.sh --report-dir "$report_dir"
 
 surface_reports=(
 	surface-headless.json
@@ -107,14 +101,10 @@ surface_reports=(
 )
 
 for report_name in "${surface_reports[@]}"; do
-	go run ./tools/cmd/validate-surface-runtime \
-		--report "$report_dir/$report_name"
+	go run ./tools/cmd/validate-surface-runtime --report "$report_dir/$report_name"
 done
 
-go run ./tools/cmd/validate-artifact-hashes \
-	--write \
-	--root "$report_dir" \
-	--out "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out "$report_dir/artifact-hashes.json"
 go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface release gate reports: $report_dir"
