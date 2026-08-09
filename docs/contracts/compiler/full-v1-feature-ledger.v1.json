@@ -1,0 +1,1156 @@
+{
+  "schema": "tetra.compiler.full-v1-feature-ledger.v1",
+  "schema_version": 1,
+  "decision_id": "A0",
+  "source_registry": "docs/contracts/release/v1-scope.v1.json",
+  "source_registry_sha256": "b40c6a7f20c8a31813bfaae6a2499ccfb67b0fe5bea89887118680806241a6c4",
+  "task_graph": "docs/contracts/release/v1-roadmap-task-graph.v33.json",
+  "task_graph_sha256": "c1a9f6721ec9324fb3b106ff243a9f41c9399b304cede864c905e5c65a1d19a7",
+  "task_io": "docs/contracts/release/v1-roadmap-task-io.v33.json",
+  "task_io_sha256": "c09a6b6743dd12eff1cf898c1837eea3b6bca744698b3a9ec54b7e0f8d1bbf02",
+  "manifest_feature_id": "compiler.full-v1-feature-ledger",
+  "claim_policy": "ENUMERATION_ONLY_OPEN_UNTIL_ACCEPTED_EVIDENCE",
+  "row_count": 28,
+  "mandatory_row_count": 26,
+  "mandatory_covered_row_count": 26,
+  "mandatory_enumeration_coverage_bps": 10000,
+  "implementation_pass_count": 0,
+  "command_count": 31,
+  "command_registry_sha256": "64ca8dfd361e2cb99f635ff7021b50e106a516ec1ad7f286b7afa1645ef96034",
+  "rows": [
+    {
+      "ordinal": 1,
+      "scope_row_id": "flow-syntax",
+      "area": "language",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "frontend agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Flow syntax as canonical source syntax:",
+      "commands": [
+        {
+          "id": "validate-flow-only",
+          "argv": [
+            "go",
+            "run",
+            "-buildvcs=false",
+            "./tools/cmd/validate-flow-only",
+            "examples",
+            "lib",
+            "__rt",
+            "compiler/selfhostrt"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        },
+        {
+          "id": "formatter-check",
+          "argv": [
+            "go",
+            "run",
+            "-buildvcs=false",
+            "./cli/cmd/tetra",
+            "fmt",
+            "--check",
+            "examples",
+            "lib",
+            "__rt",
+            "compiler/selfhostrt"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/frontend-flow-only.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-031",
+      "row_id": "056f0996d0d582f5d6498f9ac7179e124fea35d073dd2a885d16d0c476d0cef3"
+    },
+    {
+      "ordinal": 2,
+      "scope_row_id": "parser-diagnostics",
+      "area": "language",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "frontend agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Parser and diagnostics for supported Flow forms:",
+      "commands": [
+        {
+          "id": "frontend-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/internal/frontend/...",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/frontend-tests.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-031",
+      "row_id": "a618aa6fcbeeecf9811ba9c7e49bacfed287e809b1db682440ba7ba743056316"
+    },
+    {
+      "ordinal": 3,
+      "scope_row_id": "callable-level0",
+      "area": "language",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "frontend/semantics agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Function-type/callable Level 0 MVP boundary:",
+      "commands": [
+        {
+          "id": "callable-level0-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Closure|FunctionType|Callable|Type",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/callable-level0.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "No full first-class function-value behavior.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-032",
+      "row_id": "2ee3f0a5ad4d30ba215e5127089302253c00744d73738ad81e96f7f1e51f0662"
+    },
+    {
+      "ordinal": 4,
+      "scope_row_id": "callable-level1",
+      "area": "language",
+      "requirement": "experimental",
+      "mandatory": false,
+      "owner": "frontend/semantics/docs agents",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Callable Level 1 non-capturing expansion:",
+      "commands": [
+        {
+          "id": "verify-docs",
+          "argv": [
+            "go",
+            "run",
+            "-buildvcs=false",
+            "./tools/cmd/verify-docs",
+            "--manifest",
+            "docs/generated/manifest.json"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/docs.log"
+      ],
+      "target_tier": "registry-scoped",
+      "residual_nonclaims": [
+        "Not stable until separately promoted.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-032",
+      "row_id": "84502bc2157abbbaa21cb524b6b52616d0fd198dbc238f36d5d963aaa40b4039"
+    },
+    {
+      "ordinal": 5,
+      "scope_row_id": "callable-level2",
+      "area": "language",
+      "requirement": "planned",
+      "mandatory": false,
+      "owner": "frontend/semantics/runtime agents",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Callable Level 2 captured closure and escape model:",
+      "commands": [
+        {
+          "id": "verify-docs",
+          "argv": [
+            "go",
+            "run",
+            "-buildvcs=false",
+            "./tools/cmd/verify-docs",
+            "--manifest",
+            "docs/generated/manifest.json"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/docs.log"
+      ],
+      "target_tier": "registry-scoped",
+      "residual_nonclaims": [
+        "No full first-class function values in the baseline.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-032",
+      "row_id": "a6318b999f7efd68ea494e331d3bb036136d25b33acbf55670e462fe945f5cae"
+    },
+    {
+      "ordinal": 6,
+      "scope_row_id": "capsule-metadata",
+      "area": "language",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "frontend/semantics agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Top-level `capsule` metadata declaration MVP:",
+      "commands": [
+        {
+          "id": "capsule-metadata-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Capsule|Property",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/capsule-metadata.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Metadata-only surface.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-031",
+      "row_id": "70ba91e321d453d56701d5fc7d14f707afe99702a26e4779b50497dcd62d81a6"
+    },
+    {
+      "ordinal": 7,
+      "scope_row_id": "generic-functions",
+      "area": "language",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "semantics/docs agents",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Static monomorphized generic functions:",
+      "commands": [
+        {
+          "id": "generic-semantics-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Generic|Monomorph|Module|Inference",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/generics.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "No generic structs or higher-ranked generics.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-032",
+      "row_id": "ae824b10f903a49003f69bf1d39833c220d50884dcddb1d1a8a1b1f9f544bb87"
+    },
+    {
+      "ordinal": 8,
+      "scope_row_id": "protocol-conformance",
+      "area": "language",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "semantics/docs agents",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Static protocol conformance:",
+      "commands": [
+        {
+          "id": "protocol-semantics-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Protocol|Conformance|Extension|Generic",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/protocols.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "No witness tables, trait objects, or dynamic dispatch.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-032",
+      "row_id": "3c217d1ae21f3abd3465bfd752bb6d92a01477d5f8a1512ca4d3a884f0605c6e"
+    },
+    {
+      "ordinal": 9,
+      "scope_row_id": "core-type-contracts",
+      "area": "language",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "semantics agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Primitive, structural, optional, typed-error, enum, extension, and module contracts:",
+      "commands": [
+        {
+          "id": "semantic-type-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Type|Inference|Enum|Optional|Extension|Module",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/semantic-types.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Only the promoted positional enum payload slice is required.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-032",
+      "row_id": "9d780a930dcf05dcd1ff78d828ee9c54b882224e9033088630eed9ca05490a77"
+    },
+    {
+      "ordinal": 10,
+      "scope_row_id": "ownership-markers",
+      "area": "language",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "safety/docs agents",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Ownership markers MVP:",
+      "commands": [
+        {
+          "id": "ownership-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Ownership|Borrow|Consume|Inout",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/ownership.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Conservative MVP only.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-033",
+      "row_id": "f40fb8603dbccbfbc5be685092d08d83e3c2b19941eecb87a346c65c0e262763"
+    },
+    {
+      "ordinal": 11,
+      "scope_row_id": "resource-lifetime",
+      "area": "language",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "safety/docs agents",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Resource lifetime MVP:",
+      "commands": [
+        {
+          "id": "lifetime-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Lifetime|Resource|Island|Task",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/lifetimes.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Conservative MVP only.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-033",
+      "row_id": "fd7d29b62e23d841b015890969cf0dd5ced60b2e08717289071a5cc204fcb3fa"
+    },
+    {
+      "ordinal": 12,
+      "scope_row_id": "actor-task-transfer",
+      "area": "language",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "safety/runtime/docs agents",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Actor/task transfer safety MVP:",
+      "commands": [
+        {
+          "id": "actor-task-transfer-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Actor|Task|Ownership|Transfer",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/actor-task-transfer.log"
+      ],
+      "target_tier": "linux-x64-production",
+      "residual_nonclaims": [
+        "No distributed pointer zero-copy or non-Linux distributed parity.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-033",
+      "row_id": "5daab643e4462264545ac4ea19653455a33d42d3791aeba159ded265f1f92211"
+    },
+    {
+      "ordinal": 13,
+      "scope_row_id": "lifetime-ssa",
+      "area": "language",
+      "requirement": "current",
+      "mandatory": true,
+      "owner": "safety agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Lifetime SSA local join solver:",
+      "commands": [
+        {
+          "id": "lifetime-ssa-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Ownership|Borrow|Consume|Inout|Lifetime|Task",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/lifetime-ssa.log"
+      ],
+      "target_tier": "registry-scoped",
+      "residual_nonclaims": [
+        "No broad interprocedural alias or race proof.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-033",
+      "row_id": "c1ae074c5df43c3681bf0de87b6eb7886d75b84df86fca38073086061354a2a3"
+    },
+    {
+      "ordinal": 14,
+      "scope_row_id": "safety-checks",
+      "area": "language",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "safety/docs agents",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Ownership, lifetime, island, actor/task transfer, and race-safety checks:",
+      "commands": [
+        {
+          "id": "compiler-safety-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/tests/safety/...",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/compiler-safety.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "No formal race-safety proof.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-033",
+      "row_id": "ffac83788f625f82efdb4fcc293a9f35b48731b4e8eefe764653f45b69aee304"
+    },
+    {
+      "ordinal": 15,
+      "scope_row_id": "effects-capabilities",
+      "area": "language",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "safety/tooling agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Effects, capabilities, unsafe boundaries, and public diagnostics:",
+      "commands": [
+        {
+          "id": "diagnostic-validation",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./tools/cmd/validate-diagnostic/...",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/diagnostics.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-033",
+      "row_id": "ea45442300028cb97cdeddc57dacc4d2cdb054b218b69b72d1e6cfe40990c7da"
+    },
+    {
+      "ordinal": 16,
+      "scope_row_id": "privacy-consent-budget",
+      "area": "language",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "safety/tooling agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Privacy, consent, and budget contract:",
+      "commands": [
+        {
+          "id": "privacy-consent-budget-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/tests/safety/...",
+            "-run",
+            "Privacy|Consent|Budget|Effect",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/privacy-consent-budget.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Static v1 MVP only.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-033",
+      "row_id": "44d144f00cfbce301200bd7d554a5023f9f916ed88219e80465ae647c6ad70ec"
+    },
+    {
+      "ordinal": 17,
+      "scope_row_id": "async-functions",
+      "area": "runtime",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "runtime agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Async function MVP:",
+      "commands": [
+        {
+          "id": "async-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Async|Await|Task|TypedError",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/async.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Checked synchronous lowering only.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-034",
+      "row_id": "a9771b79b4a3b889bdba4ca749e99802c9853b1b5cb95db4df07ec73b01c87ce"
+    },
+    {
+      "ordinal": 18,
+      "scope_row_id": "task-runtime",
+      "area": "runtime",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "runtime agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Task runtime MVP:",
+      "commands": [
+        {
+          "id": "task-runtime-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Task|Runtime|Async|Stress",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/task-runtime.log"
+      ],
+      "target_tier": "registry-scoped",
+      "residual_nonclaims": [
+        "Local typed task handles only.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-034",
+      "row_id": "edf725c0058957206cf2cf6996cd43b64d40af37b13021306fd87e5a94bc0314"
+    },
+    {
+      "ordinal": 19,
+      "scope_row_id": "actors-runtime",
+      "area": "runtime",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "runtime agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Actors runtime MVP:",
+      "commands": [
+        {
+          "id": "actor-runtime-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Actor|Actors|Runtime|Ownership",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/actor-runtime.log"
+      ],
+      "target_tier": "registry-scoped",
+      "residual_nonclaims": [
+        "No exactly-once delivery or broad Erlang/OTP compatibility.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-034",
+      "row_id": "e4c4e6b754e9030f893c045327ccec3098a580a9094c7b6f464b696ec43b0cd2"
+    },
+    {
+      "ordinal": 20,
+      "scope_row_id": "native-actor-platform",
+      "area": "runtime",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "runtime/surface/release agents",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Native actor platform Linux-x64 release closure:",
+      "commands": [
+        {
+          "id": "native-actor-platform-linux-x64-gate",
+          "argv": [
+            "bash",
+            "scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh",
+            "--report-dir",
+            "${TETRA_V1_REPORT_DIR}/actors"
+          ],
+          "environment_refs": [
+            "TETRA_V1_REPORT_DIR"
+          ],
+          "availability": "SUCCESSOR_PENDING"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/actors/final-readiness.json"
+      ],
+      "target_tier": "linux-x64-production",
+      "residual_nonclaims": [
+        "No non-Linux distributed production parity or formal liveness proof.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-086",
+      "row_id": "e59331e3b200c0d04ef38015276d83691c33143d7685adf0c3e54089d436796d"
+    },
+    {
+      "ordinal": 21,
+      "scope_row_id": "runtime-abi",
+      "area": "runtime",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "runtime agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Runtime ABI and TOBJ linking:",
+      "commands": [
+        {
+          "id": "runtime-abi-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./compiler/...",
+            "-run",
+            "Runtime|ABI|Object|Link",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/runtime-abi.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-034",
+      "row_id": "cc352fe863fa0c7a6d03081f42d47f53ee2d7db9d4e4667b7b174c37c6c16278"
+    },
+    {
+      "ordinal": 22,
+      "scope_row_id": "ui-metadata",
+      "area": "runtime",
+      "requirement": "required_constrained",
+      "mandatory": true,
+      "owner": "UI agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "UI syntax and accessibility metadata:",
+      "commands": [
+        {
+          "id": "web-smoke",
+          "argv": [
+            "bash",
+            "scripts/release/v1_0/web-smoke.sh",
+            "--report",
+            "${TETRA_V1_REPORT_DIR}/wasm32-web.json"
+          ],
+          "environment_refs": [
+            "TETRA_V1_REPORT_DIR"
+          ],
+          "availability": "REPOSITORY_COMMAND"
+        },
+        {
+          "id": "linux-native-smoke",
+          "argv": [
+            "go",
+            "run",
+            "-buildvcs=false",
+            "./cli/cmd/tetra",
+            "smoke",
+            "--target",
+            "linux-x64",
+            "--run=false",
+            "--report",
+            "${TETRA_V1_REPORT_DIR}/linux-x64-smoke.json"
+          ],
+          "environment_refs": [
+            "TETRA_V1_REPORT_DIR"
+          ],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/ui-smoke.log"
+      ],
+      "target_tier": "registry-scoped",
+      "residual_nonclaims": [
+        "Metadata UI surface does not imply all-platform UI.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-054",
+      "row_id": "899270d55c7943a6f58fd9b675ead9e147564b200c957edaee4db82d9e4d11a1"
+    },
+    {
+      "ordinal": 23,
+      "scope_row_id": "cli-commands",
+      "area": "tooling",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "CLI agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "CLI commands `check`, `build`, `run`, `fmt`, `test`, `doc`, `lsp`, `eco`,",
+      "commands": [
+        {
+          "id": "cli-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./cli/...",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        },
+        {
+          "id": "release-gate",
+          "argv": [
+            "bash",
+            "scripts/release/v1_0/gate.sh",
+            "--report-dir",
+            "${TETRA_V1_REPORT_DIR}"
+          ],
+          "environment_refs": [
+            "TETRA_V1_REPORT_DIR"
+          ],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/cli.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-090",
+      "row_id": "41b046c0f4ef29868e15c8c1806c7f3ac87a9cee0f0337a6ee8578cae8fffe70"
+    },
+    {
+      "ordinal": 24,
+      "scope_row_id": "formatter",
+      "area": "tooling",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "tooling agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Formatter contract:",
+      "commands": [
+        {
+          "id": "formatter-check",
+          "argv": [
+            "go",
+            "run",
+            "-buildvcs=false",
+            "./cli/cmd/tetra",
+            "fmt",
+            "--check",
+            "examples",
+            "lib",
+            "__rt",
+            "compiler/selfhostrt"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/formatter.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-031",
+      "row_id": "d7853a2a7e2a277b6f57cdfde67a27de53870aad33c029a8df0d02fb7dab0252"
+    },
+    {
+      "ordinal": 25,
+      "scope_row_id": "docs-manifest",
+      "area": "tooling",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "docs agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Docs manifest, doctests, and generated API docs:",
+      "commands": [
+        {
+          "id": "verify-docs",
+          "argv": [
+            "go",
+            "run",
+            "-buildvcs=false",
+            "./tools/cmd/verify-docs",
+            "--manifest",
+            "docs/generated/manifest.json"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        },
+        {
+          "id": "validate-api-docs",
+          "argv": [
+            "go",
+            "run",
+            "-buildvcs=false",
+            "./tools/cmd/validate-api-docs",
+            "--docs",
+            "${TETRA_V1_GENERATED_DOCS}"
+          ],
+          "environment_refs": [
+            "TETRA_V1_GENERATED_DOCS"
+          ],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/tetra-docs.md"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-094",
+      "row_id": "6367f6ee46c847326e469a1bbdc6127278418340f246450a9249b524a29995b8"
+    },
+    {
+      "ordinal": 26,
+      "scope_row_id": "json-reports",
+      "area": "tooling",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "tools agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "JSON diagnostics, test reports, target reports, doctor reports, and smoke reports:",
+      "commands": [
+        {
+          "id": "tools-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./tools/...",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        },
+        {
+          "id": "full-ci",
+          "argv": [
+            "bash",
+            "scripts/ci/test-all.sh",
+            "--full",
+            "--keep-going"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/tools.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-090",
+      "row_id": "9f699fd70f180bdf769f01d9a88dae435eab693c16402e2891c46379fa7bae38"
+    },
+    {
+      "ordinal": 27,
+      "scope_row_id": "lsp",
+      "area": "tooling",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "LSP agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "LSP stdio baseline:",
+      "commands": [
+        {
+          "id": "lsp-stdio-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./tools/cmd/validate-lsp-stdio/...",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        },
+        {
+          "id": "lsp-smoke-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./tools/cmd/validate-lsp-smoke/...",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/lsp.log"
+      ],
+      "target_tier": "all-v1-targets",
+      "residual_nonclaims": [
+        "Stdio baseline only.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-091",
+      "row_id": "ce891f4bcf773aca8411f2542d93e6dece64235d3ac20939c3f630171160f6d5"
+    },
+    {
+      "ordinal": 28,
+      "scope_row_id": "eco-local",
+      "area": "tooling",
+      "requirement": "required",
+      "mandatory": true,
+      "owner": "Eco agent",
+      "source_path": "docs/spec/flow/v1_scope.md",
+      "source_anchor": "Local Eco package lifecycle:",
+      "commands": [
+        {
+          "id": "eco-validator-tests",
+          "argv": [
+            "go",
+            "test",
+            "-buildvcs=false",
+            "./cli/tests/eco",
+            "./tools/validators/eco",
+            "./tools/cmd/validate-eco-lock",
+            "./tools/cmd/validate-eco-materialization",
+            "./tools/cmd/validate-eco-mirror",
+            "./tools/cmd/validate-eco-needmap",
+            "./tools/cmd/validate-eco-publish",
+            "./tools/cmd/validate-eco-seed",
+            "./tools/cmd/validate-eco-trust",
+            "./tools/cmd/validate-eco-unpack",
+            "./tools/cmd/validate-eco-vault",
+            "-count=1"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        },
+        {
+          "id": "full-ci",
+          "argv": [
+            "bash",
+            "scripts/ci/test-all.sh",
+            "--full",
+            "--keep-going"
+          ],
+          "environment_refs": [],
+          "availability": "REPOSITORY_COMMAND"
+        }
+      ],
+      "artifacts": [
+        "reports/v1_0/logs/eco.log"
+      ],
+      "target_tier": "registry-scoped",
+      "residual_nonclaims": [
+        "No distributed Eco network or global trust claim.",
+        "Ledger presence does not claim implementation or accepted evidence."
+      ],
+      "implementation_state": "OPEN",
+      "successor_task": "V1-092",
+      "row_id": "795283ffcec92aa64789d9b58b68adb24e20231faee31dee4696b7f01365780b"
+    }
+  ],
+  "rows_sha256": "313dd859d2408c82537a7bb6769cccab859da9e5d672d0a46f111043f941b062",
+  "scope_nonclaims": [
+    "A registry row does not claim current implementation or release evidence.",
+    "DECIDED technical authority is not a human release or publication signoff.",
+    "Historical prose cannot substitute for a typed row."
+  ],
+  "nonclaims": [
+    "The ledger enumerates work and does not promote incomplete rows.",
+    "A command definition is not an executed or accepted evidence result.",
+    "Experimental and planned A0 rows remain explicit nonmandatory boundaries.",
+    "language.full-v1-guarantees remains planned until final release gates pass."
+  ],
+  "ledger_id": "e41cca783e44aa0cc2e9690fa506577911ec96d3d78a7a9e78cd8e320f7ccc03"
+}

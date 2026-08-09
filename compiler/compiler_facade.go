@@ -1940,6 +1940,213 @@ type FeatureInfo struct {
 	Docs      []string      `json:"docs"`
 }
 
+// FullV1FeatureGateCommand binds one typed A0 gate identifier to an exact
+// repository command. The feature ledger copies these bindings without
+// treating command presence as implementation or release evidence.
+type FullV1FeatureGateCommand struct {
+	ID              string   `json:"id"`
+	Argv            []string `json:"argv"`
+	EnvironmentRefs []string `json:"environment_refs"`
+	Availability    string   `json:"availability"`
+}
+
+// FullV1FeatureGateCommands returns the executable command registry consumed
+// by docs/contracts/compiler/full-v1-feature-ledger.v1.json. The returned
+// slices are detached so callers cannot mutate the compiler's frozen view.
+func FullV1FeatureGateCommands() []FullV1FeatureGateCommand {
+	commands := []FullV1FeatureGateCommand{
+		fullV1FeatureGateCommand(
+			"actor-runtime-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Actor|Actors|Runtime|Ownership", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"actor-task-transfer-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Actor|Task|Ownership|Transfer", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"async-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Async|Await|Task|TypedError", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"callable-level0-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Closure|FunctionType|Callable|Type", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"capsule-metadata-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Capsule|Property", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"cli-tests",
+			"go", "test", "-buildvcs=false", "./cli/...", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"compiler-safety-tests",
+			"go", "test", "-buildvcs=false", "./compiler/tests/safety/...", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"diagnostic-validation",
+			"go", "test", "-buildvcs=false", "./tools/cmd/validate-diagnostic/...", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"eco-validator-tests",
+			"go", "test", "-buildvcs=false", "./cli/tests/eco", "./tools/validators/eco",
+			"./tools/cmd/validate-eco-lock", "./tools/cmd/validate-eco-materialization",
+			"./tools/cmd/validate-eco-mirror", "./tools/cmd/validate-eco-needmap",
+			"./tools/cmd/validate-eco-publish", "./tools/cmd/validate-eco-seed",
+			"./tools/cmd/validate-eco-trust", "./tools/cmd/validate-eco-unpack",
+			"./tools/cmd/validate-eco-vault", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"formatter-check",
+			"go", "run", "-buildvcs=false", "./cli/cmd/tetra", "fmt", "--check",
+			"examples", "lib", "__rt", "compiler/selfhostrt",
+		),
+		fullV1FeatureGateCommand(
+			"frontend-tests",
+			"go", "test", "-buildvcs=false", "./compiler/internal/frontend/...", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"full-ci",
+			"bash", "scripts/ci/test-all.sh", "--full", "--keep-going",
+		),
+		fullV1FeatureGateCommand(
+			"generic-semantics-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Generic|Monomorph|Module|Inference", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"lifetime-ssa-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Ownership|Borrow|Consume|Inout|Lifetime|Task", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"lifetime-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Lifetime|Resource|Island|Task", "-count=1",
+		),
+		fullV1FeatureGateCommandWithEnvironment(
+			"linux-native-smoke",
+			[]string{"TETRA_V1_REPORT_DIR"},
+			"go", "run", "-buildvcs=false", "./cli/cmd/tetra", "smoke",
+			"--target", "linux-x64", "--run=false", "--report",
+			"${TETRA_V1_REPORT_DIR}/linux-x64-smoke.json",
+		),
+		fullV1FeatureGateCommand(
+			"lsp-smoke-tests",
+			"go", "test", "-buildvcs=false", "./tools/cmd/validate-lsp-smoke/...", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"lsp-stdio-tests",
+			"go", "test", "-buildvcs=false", "./tools/cmd/validate-lsp-stdio/...", "-count=1",
+		),
+		fullV1FeatureSuccessorGateCommand(
+			"native-actor-platform-linux-x64-gate",
+			[]string{"TETRA_V1_REPORT_DIR"},
+			"bash", "scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh",
+			"--report-dir", "${TETRA_V1_REPORT_DIR}/actors",
+		),
+		fullV1FeatureGateCommand(
+			"ownership-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Ownership|Borrow|Consume|Inout", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"privacy-consent-budget-tests",
+			"go", "test", "-buildvcs=false", "./compiler/tests/safety/...",
+			"-run", "Privacy|Consent|Budget|Effect", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"protocol-semantics-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Protocol|Conformance|Extension|Generic", "-count=1",
+		),
+		fullV1FeatureGateCommandWithEnvironment(
+			"release-gate",
+			[]string{"TETRA_V1_REPORT_DIR"},
+			"bash", "scripts/release/v1_0/gate.sh", "--report-dir", "${TETRA_V1_REPORT_DIR}",
+		),
+		fullV1FeatureGateCommand(
+			"runtime-abi-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Runtime|ABI|Object|Link", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"semantic-type-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Type|Inference|Enum|Optional|Extension|Module", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"task-runtime-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Task|Runtime|Async|Stress", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"tools-tests",
+			"go", "test", "-buildvcs=false", "./tools/...", "-count=1",
+		),
+		fullV1FeatureGateCommandWithEnvironment(
+			"validate-api-docs",
+			[]string{"TETRA_V1_GENERATED_DOCS"},
+			"go", "run", "-buildvcs=false", "./tools/cmd/validate-api-docs",
+			"--docs", "${TETRA_V1_GENERATED_DOCS}",
+		),
+		fullV1FeatureGateCommand(
+			"validate-flow-only",
+			"go", "run", "-buildvcs=false", "./tools/cmd/validate-flow-only",
+			"examples", "lib", "__rt", "compiler/selfhostrt",
+		),
+		fullV1FeatureGateCommand(
+			"verify-docs",
+			"go", "run", "-buildvcs=false", "./tools/cmd/verify-docs",
+			"--manifest", "docs/generated/manifest.json",
+		),
+		fullV1FeatureGateCommandWithEnvironment(
+			"web-smoke",
+			[]string{"TETRA_V1_REPORT_DIR"},
+			"bash", "scripts/release/v1_0/web-smoke.sh", "--report",
+			"${TETRA_V1_REPORT_DIR}/wasm32-web.json",
+		),
+	}
+	for index := range commands {
+		commands[index].Argv = append([]string(nil), commands[index].Argv...)
+		commands[index].EnvironmentRefs = append(
+			[]string{}, commands[index].EnvironmentRefs...,
+		)
+	}
+	return commands
+}
+
+func fullV1FeatureGateCommand(id string, argv ...string) FullV1FeatureGateCommand {
+	return FullV1FeatureGateCommand{
+		ID: id, Argv: argv, EnvironmentRefs: []string{}, Availability: "REPOSITORY_COMMAND",
+	}
+}
+
+func fullV1FeatureGateCommandWithEnvironment(
+	id string,
+	environmentRefs []string,
+	argv ...string,
+) FullV1FeatureGateCommand {
+	command := fullV1FeatureGateCommand(id, argv...)
+	command.EnvironmentRefs = environmentRefs
+	return command
+}
+
+func fullV1FeatureSuccessorGateCommand(
+	id string,
+	environmentRefs []string,
+	argv ...string,
+) FullV1FeatureGateCommand {
+	command := fullV1FeatureGateCommandWithEnvironment(id, environmentRefs, argv...)
+	command.Availability = "SUCCESSOR_PENDING"
+	return command
+}
+
 // FeatureRegistry returns the canonical feature status registry for the current
 // compiler/tooling surface. Keep this list conservative: current entries must
 // reflect the supported surface, while future work stays planned or post-v1
@@ -3918,6 +4125,22 @@ func FeatureRegistry() []FeatureInfo {
 				"docs/spec/core/current_supported_surface.md",
 				"docs/backend/wasm_backend_plan.md",
 				"docs/user/surface/wasm_ui_guide.md",
+			},
+		},
+		{
+			ID:     "compiler.full-v1-feature-ledger",
+			Name:   "Executable full-v1 feature ledger",
+			Status: FeatureStatusExperimental,
+			Scope: ("docs/contracts/compiler/full-v1-feature-ledger.v1.json is the " +
+				"machine-readable projection of " +
+				"docs/contracts/release/v1-scope.v1.json, with exact owner, " +
+				"source, command, artifact, target-tier, and residual-nonclaim " +
+				"bindings for every typed v1 scope row"),
+			Stability: ("enumeration and command binding only; every row remains " +
+				"OPEN until its successor evidence is accepted, and the ledger " +
+				"does not promote language.full-v1-guarantees"),
+			Docs: []string{
+				"docs/spec/flow/v1_scope.md",
 			},
 		},
 		{

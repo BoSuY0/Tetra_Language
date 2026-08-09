@@ -7170,6 +7170,16 @@
       ]
     },
     {
+      "id": "compiler.full-v1-feature-ledger",
+      "name": "Executable full-v1 feature ledger",
+      "status": "experimental",
+      "scope": "docs/contracts/compiler/full-v1-feature-ledger.v1.json is the machine-readable projection of docs/contracts/release/v1-scope.v1.json, with exact owner, source, command, artifact, target-tier, and residual-nonclaim bindings for every typed v1 scope row",
+      "stability": "enumeration and command binding only; every row remains OPEN until its successor evidence is accepted, and the ledger does not promote language.full-v1-guarantees",
+      "docs": [
+        "docs/spec/flow/v1_scope.md"
+      ]
+    },
+    {
       "id": "language.full-v1-guarantees",
       "name": "Full v1.0 language guarantees",
       "status": "planned",
