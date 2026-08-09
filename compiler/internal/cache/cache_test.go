@@ -47,7 +47,7 @@ func TestCacheKeyIncludesCompilerCacheABI(t *testing.T) {
 	}
 }
 
-func TestCompilerCacheABIVersionDocumentsActorRefV2ABI(t *testing.T) {
+func TestCompilerCacheABIVersionDocumentsActorRefAndMemoryCallABIV3(t *testing.T) {
 	if !strings.Contains(compilerCacheABIVersion, "actor-ref-v2") {
 		t.Fatalf(
 			"compilerCacheABIVersion = %q, want actor-ref-v2 ABI discriminator",
@@ -55,15 +55,23 @@ func TestCompilerCacheABIVersionDocumentsActorRefV2ABI(t *testing.T) {
 		)
 	}
 	if !strings.Contains(compilerCacheABIVersion, tobj.MemoryPlanSchemaV2) ||
-		!strings.Contains(compilerCacheABIVersion, tobj.MemoryLoweringSchemaV2) {
+		!strings.Contains(compilerCacheABIVersion, tobj.MemoryLoweringSchemaV2) ||
+		!strings.Contains(compilerCacheABIVersion, tobj.ObjectRequirementProfileSchemaV1) {
 		t.Fatalf(
 			"compilerCacheABIVersion = %q, want memory schema discriminators",
 			compilerCacheABIVersion,
 		)
 	}
-	if !strings.Contains(compilerCacheABIVersion, callabi.LinuxX64CallABISchemaV2) {
+	if !strings.Contains(compilerCacheABIVersion, callabi.LinuxX64CallABISchemaV3) ||
+		!strings.Contains(compilerCacheABIVersion, callabi.MemoryCallABIContractDigestV3) {
 		t.Fatalf(
-			"compilerCacheABIVersion = %q, want linux-x64 call ABI discriminator",
+			"compilerCacheABIVersion = %q, want Memory CallABI v3 discriminators",
+			compilerCacheABIVersion,
+		)
+	}
+	if !strings.Contains(compilerCacheABIVersion, semantics.FunctionContractSchemaV3) {
+		t.Fatalf(
+			"compilerCacheABIVersion = %q, want semantic function-contract v3 discriminator",
 			compilerCacheABIVersion,
 		)
 	}

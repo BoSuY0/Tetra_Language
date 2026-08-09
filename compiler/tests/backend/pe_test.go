@@ -72,7 +72,7 @@ func TestBuildWindowsPEHeaders(t *testing.T) {
 	}
 }
 
-func TestPEImportsIncludeIslands(t *testing.T) {
+func TestPEIslandsRejectWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := testkit.RepoPath(
 		t,
@@ -85,35 +85,30 @@ func TestPEImportsIncludeIslands(t *testing.T) {
 		t.Fatalf("missing example: %v", err)
 	}
 	outPath := filepath.Join(tmp, "islands.exe")
-	if err := compiler.BuildFile(srcPath, outPath, "windows-x64"); err != nil {
-		t.Fatalf("build: %v", err)
+	err := compiler.BuildFile(srcPath, outPath, "windows-x64")
+	want := `lower: target "windows-x64" has no physical adapter for hidden Memory CallABI v3`
+	if err == nil || err.Error() != want {
+		t.Fatalf("PE CallABI v3 adapter rejection = %v, want %q", err, want)
 	}
-	data, err := os.ReadFile(outPath)
-	if err != nil {
-		t.Fatalf("read exe: %v", err)
+	if _, err := os.Stat(outPath); !os.IsNotExist(err) {
+		t.Fatalf("unsupported PE CallABI v3 build wrote %s (stat error %v)", outPath, err)
 	}
-	info := parsePEInfo(t, data)
-	imports := readPEImports(t, data, info)
-	dll, ok := imports["KERNEL32.dll"]
-	if !ok {
-		t.Fatalf("missing KERNEL32.dll import")
-	}
-	assertImportHas(t, dll, "VirtualAlloc")
-	assertImportHas(t, dll, "VirtualFree")
 }
 
-func TestBuildWindowsPEMmio(t *testing.T) {
+func TestBuildWindowsPEMmioRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := testkit.RepoPath(t, "examples", "memory", "raw", "mmio_smoke.tetra")
 	if _, err := os.Stat(srcPath); err != nil {
 		t.Fatalf("missing example: %v", err)
 	}
 	outPath := filepath.Join(tmp, "mmio.exe")
-	if err := compiler.BuildFile(srcPath, outPath, "windows-x64"); err != nil {
-		t.Fatalf("build: %v", err)
+	err := compiler.BuildFile(srcPath, outPath, "windows-x64")
+	want := `lower: target "windows-x64" has no physical adapter for hidden Memory CallABI v3`
+	if err == nil || err.Error() != want {
+		t.Fatalf("PE CallABI v3 adapter rejection = %v, want %q", err, want)
 	}
-	if _, err := os.Stat(outPath); err != nil {
-		t.Fatalf("missing output: %v", err)
+	if _, err := os.Stat(outPath); !os.IsNotExist(err) {
+		t.Fatalf("unsupported PE CallABI v3 build wrote %s (stat error %v)", outPath, err)
 	}
 }
 

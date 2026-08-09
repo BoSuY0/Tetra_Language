@@ -624,11 +624,11 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 func (b *builder) callDispatch(sourceName string, resolvedName string) (CallDispatch, string) {
 	if local, ok := b.fn.Locals[sourceName]; ok &&
 		(local.FunctionTypeValue || local.FunctionValue != "") {
-		return CallDispatchIndirect, ""
+		return CallDispatchIndirect, local.FunctionValue
 	}
 	if global, ok := b.globals[sourceName]; ok &&
 		(global.FunctionTypeValue || global.FunctionValue != "") {
-		return CallDispatchIndirect, ""
+		return CallDispatchIndirect, global.FunctionValue
 	}
 	if _, ok := b.funcs[resolvedName]; ok {
 		return CallDispatchDirect, resolvedName

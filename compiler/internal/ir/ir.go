@@ -9,19 +9,34 @@ type IRProgram struct {
 }
 
 type IRFunc struct {
-	Name                   string
-	ExportName             string
-	ParamSlots             int
-	LocalSlots             int
-	ReturnSlots            int
-	ContractDigest         string
-	RequiresContractDigest bool
-	CallABIDigest          string
-	RequiresCallABIDigest  bool
-	OwnedParams            []IROwnedParam
-	Policy                 IRPolicy
-	Instrs                 []IRInstr
+	Name                    string
+	ExportName              string
+	ParamSlots              int
+	LocalSlots              int
+	ReturnSlots             int
+	ContractDigest          string
+	RequiresContractDigest  bool
+	CallABIDigest           string
+	RequiresCallABIDigest   bool
+	LogicalCallABIDigest    string
+	RequiresMemDomain       bool
+	MemoryDomainLocal       int
+	AllocatorAuthorityLocal int
+	ParamScalarKinds        []IRScalarKindV1
+	LocalScalarKinds        []IRScalarKindV1
+	ReturnScalarKinds       []IRScalarKindV1
+	OwnedParams             []IROwnedParam
+	Policy                  IRPolicy
+	Instrs                  []IRInstr
 }
+
+type IRScalarKindV1 uint8
+
+const (
+	IRScalarI32V1 IRScalarKindV1 = iota
+	IRScalarI64V1
+	IRScalarU32V1
+)
 
 type IROwnedParam struct {
 	Local           int
@@ -200,6 +215,38 @@ const (
 	IRCmpEqI64
 	// IRTestBitI64 pops one u64 and pushes 1 iff the immediate bit is set.
 	IRTestBitI64
+	// Full-v1 source scalar instructions. These are appended so the stable
+	// numeric identities of the pre-v1 IR instructions do not change.
+	IRConstI64
+	IRConstU32
+	IRAddI64
+	IRSubI64
+	IRNegI64
+	IRMulI64
+	IRDivI64
+	IRModI64
+	IRCmpLtI64
+	IRCmpGtI64
+	IRCmpGeI64
+	IRCmpLeI64
+	IRCmpNeI64
+	IRAddU32
+	IRSubU32
+	IRMulU32
+	IRDivU32
+	IRModU32
+	IRCmpEqU32
+	IRCmpLtU32
+	IRCmpGtU32
+	IRCmpGeU32
+	IRCmpLeU32
+	IRCmpNeU32
+	IRI64FromI32
+	IRI64FromU32
+	IRI32FromI64Optional
+	IRI32FromU32Optional
+	IRU32FromI32Optional
+	IRU32FromI64Optional
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )
@@ -282,34 +329,67 @@ const (
 // ATOMIC_FETCH_*_I8/I16 -> pop3 push1
 
 type IRInstr struct {
-	Kind                   IRInstrKind
-	Imm                    int32
-	Local                  int
-	Label                  int
-	Name                   string
-	ArgSlots               int
-	RetSlots               int
-	OwnedReturnSlot        int
-	OwnedReturnConditional bool
-	OwnsErrorSlot          bool
-	OwnedErrorSlot         int
-	ProofID                string
-	LayoutID               string
-	OwnershipDomain        IROwnershipDomain
-	ReleaseKind            IRReleaseKind
-	ReleasePlan            IRReleasePlanRefV1
-	ReleaseLeafPath        string
-	ReleaseLeafDescriptor  string
-	ReleaseConsumePlan     IRReleasePlanRefV1
-	ReleaseProducePlan     IRReleasePlanRefV1
-	ReleaseTransferPlan    IRReleasePlanRefV1
-	OwnerTokenLocal        int
-	HasOwnerToken          bool
-	ConsumeOwnerTokenLocal int
-	HasConsumeOwnerToken   bool
-	Str                    []byte
-	Pos                    frontend.Position
+	Kind                    IRInstrKind
+	Imm                     int32
+	Imm64                   uint64
+	Local                   int
+	Label                   int
+	Name                    string
+	ArgSlots                int
+	RetSlots                int
+	CallABIDigest           string
+	LogicalCallABIDigest    string
+	RequiresMemDomain       bool
+	MemoryDomainLocal       int
+	AllocatorAuthorityLocal int
+	OwnedReturnSlot         int
+	OwnedReturnConditional  bool
+	OwnsErrorSlot           bool
+	OwnedErrorSlot          int
+	ProofID                 string
+	LayoutID                string
+	OwnershipDomain         IROwnershipDomain
+	ReleaseKind             IRReleaseKind
+	ReleasePlan             IRReleasePlanRefV1
+	ReleaseLeafPath         string
+	ReleaseLeafDescriptor   string
+	ReleaseConsumePlan      IRReleasePlanRefV1
+	ReleaseProducePlan      IRReleasePlanRefV1
+	ReleaseTransferPlan     IRReleasePlanRefV1
+	OwnerTokenLocal         int
+	HasOwnerToken           bool
+	ConsumeOwnerTokenLocal  int
+	HasConsumeOwnerToken    bool
+	Str                     []byte
+	Pos                     frontend.Position
+	RequirementUses         IRRequirementUseV1
 }
+
+type IRRequirementUseV1 uint64
+
+const (
+	IRRequirementNoneV1       IRRequirementUseV1 = 0
+	IRRequirementUsesMemoryV1 IRRequirementUseV1 = 1 << (iota - 1)
+	IRRequirementKernelMemrtV1
+	IRRequirementTaskResultV1
+	IRRequirementOwnerActorTaskV1
+	IRRequirementOwnerRequestV1
+	IRRequirementOwnerIslandV1
+	IRRequirementOwnerRuntimeV1
+	IRRequirementOwnerSurfaceRenderV1
+	IRRequirementOwnerSurfaceTextV1
+	IRRequirementRuntimeHandle1V1
+	IRRequirementRuntimeHandle2V1
+	IRRequirementRuntimeHandle3V1
+	IRRequirementRuntimeHandle4V1
+	IRRequirementRuntimeHandle5V1
+	IRRequirementStructuredScopeV1
+	IRRequirementIslandBackingV1
+	IRRequirementActorEntryABIV1
+	IRRequirementActorRuntimeIntegratedV1
+)
+
+const IRRequirementActorTaskOperation = IRRequirementActorRuntimeIntegratedV1
 
 type IROwnershipDomain string
 

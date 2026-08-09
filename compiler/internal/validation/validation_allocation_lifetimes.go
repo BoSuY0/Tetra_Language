@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"tetra_language/compiler/internal/allocplan"
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/islandkernel"
 	"tetra_language/compiler/internal/lower"
@@ -581,6 +582,10 @@ func validateExplicitIslandLifetimes(
 		if len(tracked) == 0 {
 			continue
 		}
+		tracked, err := physicalExplicitIslandExpectations(fn, tracked)
+		if err != nil {
+			return err
+		}
 		locals, err := initialExplicitIslandLifetimeLocals(fn, tracked)
 		if err != nil {
 			return err
@@ -616,6 +621,31 @@ func validateExplicitIslandLifetimes(
 		}
 	}
 	return nil
+}
+
+func physicalExplicitIslandExpectations(
+	fn ir.IRFunc,
+	tracked map[string]islandExpectation,
+) (map[string]islandExpectation, error) {
+	sourceBase, err := callabi.IRFunctionSourceValueBaseV3(fn)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"allocation lowering validation: %s physical CallABI v3 layout: %w",
+			fn.Name,
+			err,
+		)
+	}
+	if sourceBase == 0 {
+		return tracked, nil
+	}
+	physical := make(map[string]islandExpectation, len(tracked))
+	for name, expectation := range tracked {
+		if expectation.handleParamSlotKnown {
+			expectation.handleParamSlot += sourceBase
+		}
+		physical[name] = expectation
+	}
+	return physical, nil
 }
 
 func initialExplicitIslandLifetimeLocals(
@@ -711,11 +741,14 @@ func stepExplicitIslandLifetimeState(
 			)
 		}
 		if decision := islandkernel.CanFreeIsland(islandKernelTokenRequest(fn.Name, tag, stack, locals)); decision.Decision != islandkernel.Accept {
+			live := firstLiveIslandSliceForHandle(stack, locals, tag)
 			return nil, fmt.Errorf(
-				"allocation lowering validation: %s instruction %d explicit island free rejected by islandkernel: %s",
+				("allocation lowering validation: %s instruction %d explicit island free " +
+					"rejected by islandkernel: %s (live=%s)"),
 				fn.Name,
 				cur.idx,
 				decision.Reason.Code,
+				live,
 			)
 		}
 		freed[tag] = true

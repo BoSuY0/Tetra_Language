@@ -7,6 +7,7 @@ import (
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 func buildObject(
@@ -40,6 +41,16 @@ func buildObject(
 	var funcAddrPatches []funcAddrPatch
 	dataBlobs := make([][]byte, 0, len(dataPrefix))
 	dataBlobs = append(dataBlobs, dataPrefix...)
+	scalarTrapReturnedDataIndex := -1
+	if scalarTrapNeededV1(funcs) {
+		contract := runtimeabi.ScalarTrapContractV1()
+		dataBlobs = append(
+			dataBlobs,
+			append([]byte(nil), contract.ReturnedDiagnostic...),
+		)
+		scalarTrapReturnedDataIndex = len(dataBlobs) - 1
+	}
+	needI64DivHelper, needI64RemHelper := scalarI64HelpersNeededV1(funcs)
 	for _, fn := range funcs {
 		if err := validateLocalCallSignatures(fn, functionSigs); err != nil {
 			return nil, err
@@ -56,11 +67,41 @@ func buildObject(
 		if err := emitFunc(
 			e,
 			fn,
+			functionSigs,
 			&callPatches,
 			&dataPatches,
 			&funcAddrPatches,
 			&dataBlobs,
 			opt,
+			scalarTrapReturnedDataIndex,
+		); err != nil {
+			return nil, err
+		}
+	}
+	for _, helper := range []struct {
+		name      string
+		remainder bool
+		needed    bool
+	}{
+		{name: scalarI64DivHelperV1, needed: needI64DivHelper},
+		{name: scalarI64RemHelperV1, remainder: true, needed: needI64RemHelper},
+	} {
+		if !helper.needed {
+			continue
+		}
+		if _, exists := symbolOffsets[helper.name]; exists {
+			return nil, fmt.Errorf("reserved scalar helper symbol collision %q", helper.name)
+		}
+		symbolOffsets[helper.name] = len(e.buf)
+		symbolSigs[helper.name] = ir.IRFunc{
+			Name: helper.name, ParamSlots: 4, ReturnSlots: 2,
+		}
+		if err := emitI64DivRemHelperV1(
+			e,
+			helper.remainder,
+			&callPatches,
+			&dataPatches,
+			scalarTrapReturnedDataIndex,
 		); err != nil {
 			return nil, err
 		}
@@ -151,8 +192,8 @@ func symbolForIRFunc(name string, offset int, fn ir.IRFunc) (tobj.Symbol, error)
 		Name:         name,
 		Offset:       uint32(offset),
 		HasSignature: true,
-		ParamSlots:   fn.ParamSlots,
-		ReturnSlots:  fn.ReturnSlots,
+		ParamSlots:   physicalScalarWordCountV1(fn.ParamScalarKinds, fn.ParamSlots),
+		ReturnSlots:  physicalScalarWordCountV1(fn.ReturnScalarKinds, fn.ReturnSlots),
 	}
 	if fn.ContractDigest == "" {
 		if fn.RequiresContractDigest {
@@ -225,11 +266,13 @@ func validateLocalCallSignatures(
 func emitFunc(
 	e *emitter,
 	fn ir.IRFunc,
+	functionSigs map[string]ir.IRFunc,
 	callPatches *[]callPatch,
 	dataPatches *[]dataPatch,
 	funcAddrPatches *[]funcAddrPatch,
 	dataBlobs *[][]byte,
 	opt x64.CodegenOptions,
+	scalarTrapReturnedDataIndex int,
 ) error {
 	if fn.ParamSlots < 0 || fn.LocalSlots < fn.ParamSlots || fn.ReturnSlots < 0 {
 		return fmt.Errorf("x86 backend: function '%s' has invalid slots", fn.Name)
@@ -263,14 +306,22 @@ func emitFunc(
 	if localSize > 0 {
 		e.subEspImm32(int32(localSize))
 	}
+	physicalParamWord := 0
 	for i := 0; i < fn.ParamSlots; i++ {
 		dst, err := localSlotOffset(i)
 		if err != nil {
 			return err
 		}
-		e.movEaxFromEbpDisp(int32(8 + i*4))
+		e.movEaxFromEbpDisp(int32(8 + physicalParamWord*4))
 		e.movMemEbpDispEax(dst)
-		e.movMemEbpDispImm32(dst+4, 0)
+		physicalParamWord++
+		if scalarKindAtV1(fn.ParamScalarKinds, i) == ir.IRScalarI64V1 {
+			e.movEaxFromEbpDisp(int32(8 + physicalParamWord*4))
+			e.movMemEbpDispEax(dst + 4)
+			physicalParamWord++
+		} else {
+			e.movMemEbpDispImm32(dst+4, 0)
+		}
 	}
 	for i := fn.ParamSlots; i < fn.LocalSlots; i++ {
 		dst, err := localSlotOffset(i)
@@ -315,6 +366,16 @@ func emitFunc(
 			e.movEaxImm32(uint32(instr.Imm))
 			e.pushEax()
 			push(1)
+		case ir.IRConstU32:
+			e.movEaxImm32(uint32(instr.Imm64))
+			e.pushEax()
+			push(1)
+		case ir.IRConstI64:
+			e.movEaxImm32(uint32(instr.Imm64))
+			e.pushEax()
+			e.movEaxImm32(uint32(instr.Imm64 >> 32))
+			e.pushEax()
+			push(2)
 		case ir.IRLoadLocal:
 			off, err := localSlotOffset(instr.Local)
 			if err != nil {
@@ -323,16 +384,32 @@ func emitFunc(
 			e.movEaxFromEbpDisp(off)
 			e.pushEax()
 			push(1)
-		case ir.IRStoreLocal:
-			if err := pop(1); err != nil {
-				return err
+			if scalarKindAtV1(fn.LocalScalarKinds, instr.Local) == ir.IRScalarI64V1 {
+				e.movEaxFromEbpDisp(off + 4)
+				e.pushEax()
+				push(1)
 			}
+		case ir.IRStoreLocal:
 			off, err := localSlotOffset(instr.Local)
 			if err != nil {
 				return err
 			}
-			e.popEax()
-			e.movMemEbpDispEax(off)
+			if scalarKindAtV1(fn.LocalScalarKinds, instr.Local) == ir.IRScalarI64V1 {
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.popEdx()
+				e.popEax()
+				e.movMemEbpDispEax(off)
+				e.movMemEbpDispEdx(off + 4)
+			} else {
+				if err := pop(1); err != nil {
+					return err
+				}
+				e.popEax()
+				e.movMemEbpDispEax(off)
+				e.movMemEbpDispImm32(off+4, 0)
+			}
 		case ir.IRLoadGlobal:
 			if instr.Local < 0 {
 				return fmt.Errorf(
@@ -365,7 +442,7 @@ func emitFunc(
 				*dataPatches,
 				dataPatch{at: at, dataIndex: instr.Local},
 			)
-		case ir.IRAddI32:
+		case ir.IRAddI32, ir.IRAddU32:
 			if err := pop(2); err != nil {
 				return err
 			}
@@ -374,7 +451,7 @@ func emitFunc(
 			e.addEaxEcx()
 			e.pushEax()
 			push(1)
-		case ir.IRSubI32:
+		case ir.IRSubI32, ir.IRSubU32:
 			if err := pop(2); err != nil {
 				return err
 			}
@@ -391,7 +468,7 @@ func emitFunc(
 			e.negEax()
 			e.pushEax()
 			push(1)
-		case ir.IRMulI32:
+		case ir.IRMulI32, ir.IRMulU32:
 			if err := pop(2); err != nil {
 				return err
 			}
@@ -400,36 +477,94 @@ func emitFunc(
 			e.imulEaxEcx()
 			e.pushEax()
 			push(1)
-		case ir.IRDivI32:
-			if err := pop(2); err != nil {
+		case ir.IRDivI32, ir.IRModI32, ir.IRDivU32, ir.IRModU32:
+			if err := emitScalarDivRem32V1(
+				e,
+				instr.Kind == ir.IRDivU32 || instr.Kind == ir.IRModU32,
+				instr.Kind == ir.IRModI32 || instr.Kind == ir.IRModU32,
+				pop,
+				push,
+				callPatches,
+				dataPatches,
+				scalarTrapReturnedDataIndex,
+			); err != nil {
 				return err
 			}
-			e.popEcx()
-			e.popEax()
-			e.cdq()
-			e.idivEcx()
-			e.pushEax()
-			push(1)
-		case ir.IRModI32:
-			if err := pop(2); err != nil {
+		case ir.IRAddI64, ir.IRSubI64, ir.IRMulI64:
+			if err := emitScalarI64BinaryV1(e, instr.Kind, pop, push); err != nil {
 				return err
 			}
-			e.popEcx()
-			e.popEax()
-			e.cdq()
-			e.idivEcx()
-			e.pushEdx()
-			push(1)
+		case ir.IRNegI64:
+			if err := emitScalarI64NegV1(e, pop, push); err != nil {
+				return err
+			}
+		case ir.IRDivI64, ir.IRModI64:
+			if err := emitScalarI64DivRemCallV1(
+				e,
+				instr.Kind == ir.IRModI64,
+				pop,
+				push,
+				callPatches,
+			); err != nil {
+				return err
+			}
 		case ir.IRCmpEqI32,
 			ir.IRCmpLtI32,
 			ir.IRCmpGtI32,
 			ir.IRCmpGeI32,
 			ir.IRCmpLeI32,
-			ir.IRCmpNeI32:
+			ir.IRCmpNeI32,
+			ir.IRCmpEqU32,
+			ir.IRCmpLtU32,
+			ir.IRCmpGtU32,
+			ir.IRCmpGeU32,
+			ir.IRCmpLeU32,
+			ir.IRCmpNeU32:
 			if err := emitCmp(e, instr.Kind, pop); err != nil {
 				return err
 			}
 			push(1)
+		case ir.IRCmpEqI64, ir.IRCmpLtI64, ir.IRCmpGtI64,
+			ir.IRCmpGeI64, ir.IRCmpLeI64, ir.IRCmpNeI64:
+			if err := emitScalarI64CompareV1(e, instr.Kind, pop, push); err != nil {
+				return err
+			}
+		case ir.IRTestBitI64:
+			if instr.Imm < 0 || instr.Imm > 63 {
+				return fmt.Errorf("x86 scalar bit index %d out of range", instr.Imm)
+			}
+			if err := pop(2); err != nil {
+				return err
+			}
+			e.popEdx()
+			e.popEax()
+			if instr.Imm >= 32 {
+				e.movEaxImm32(0)
+				e.emit(0x89, 0xD0) // mov eax, edx
+			}
+			e.andEaxImm32(uint32(1) << uint(instr.Imm&31))
+			e.setccAl(0x95)
+			e.movzxEaxAl()
+			e.pushEax()
+			push(1)
+		case ir.IRI64FromI32, ir.IRI64FromU32:
+			if err := pop(1); err != nil {
+				return err
+			}
+			e.popEax()
+			if instr.Kind == ir.IRI64FromI32 {
+				e.cdq()
+			} else {
+				e.xorEdxEdx()
+			}
+			e.pushEax()
+			e.pushEdx()
+			push(2)
+		case ir.IRI32FromI64Optional, ir.IRI32FromU32Optional,
+			ir.IRU32FromI32Optional, ir.IRU32FromI64Optional:
+			if err := emitOptionalScalarConversionV1(e, instr.Kind, pop, push); err != nil {
+				return err
+			}
 		case ir.IRLabel:
 			if instr.Label < 0 {
 				return fmt.Errorf(
@@ -472,7 +607,11 @@ func emitFunc(
 			at := e.jzRel32()
 			patches = append(patches, labelPatch{at: at, label: instr.Label})
 		case ir.IRCall:
-			if err := emitCall(e, fn, instr, pop, push, callPatches); err != nil {
+			var target *ir.IRFunc
+			if resolved, ok := functionSigs[instr.Name]; ok {
+				target = &resolved
+			}
+			if err := emitCall(e, fn, instr, target, pop, push, callPatches); err != nil {
 				return err
 			}
 		case ir.IRSymAddr:

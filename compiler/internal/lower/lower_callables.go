@@ -381,32 +381,30 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 	}
 	if len(targets) == 1 {
 		target := targets[0]
-		for slot := 0; slot < total; slot++ {
-			l.emit(
-				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
-			)
-		}
-		targetArgSlots := total
-		if sig := l.funcs[target]; sig.ParamSlots > total {
-			hiddenSlots := sig.ParamSlots - total
-			for slot := 0; slot < hiddenSlots; slot++ {
+		sig := l.funcs[target]
+		hiddenSlots := sig.ParamSlots - total
+		_, err := l.emitCallableTargetCallV3(
+			e,
+			target,
+			sig,
+			argScratch,
+			total,
+			abiRetSlots,
+			func(slot int) {
 				if hiddenSlots > semantics.FnPtrEnvSlotCount {
 					l.emitCallableHandleEnvLoad(local.Base+1, slot, e.At)
 				} else {
-					l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local.Base + 1 + slot, Pos: e.At})
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: local.Base + 1 + slot,
+						Pos:   e.At,
+					})
 				}
-			}
-			targetArgSlots = sig.ParamSlots
-		}
-		l.emit(
-			ir.IRInstr{
-				Kind:     ir.IRCall,
-				Name:     target,
-				ArgSlots: targetArgSlots,
-				RetSlots: abiRetSlots,
-				Pos:      e.At,
 			},
 		)
+		if err != nil {
+			return 0, err
+		}
 		l.emitInoutWritebacks(writebacks, e.At)
 		l.emitClearCallableScratch(argScratch, total, e.At)
 		return expectedRetSlots, nil
@@ -420,32 +418,30 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 		l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: target, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: nextLabel, Pos: e.At})
-		for slot := 0; slot < total; slot++ {
-			l.emit(
-				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
-			)
-		}
-		targetArgSlots := total
-		if sig := l.funcs[target]; sig.ParamSlots > total {
-			hiddenSlots := sig.ParamSlots - total
-			for slot := 0; slot < hiddenSlots; slot++ {
+		sig := l.funcs[target]
+		hiddenSlots := sig.ParamSlots - total
+		_, err := l.emitCallableTargetCallV3(
+			e,
+			target,
+			sig,
+			argScratch,
+			total,
+			abiRetSlots,
+			func(slot int) {
 				if hiddenSlots > semantics.FnPtrEnvSlotCount {
 					l.emitCallableHandleEnvLoad(local.Base+1, slot, e.At)
 				} else {
-					l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local.Base + 1 + slot, Pos: e.At})
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: local.Base + 1 + slot,
+						Pos:   e.At,
+					})
 				}
-			}
-			targetArgSlots = sig.ParamSlots
-		}
-		l.emit(
-			ir.IRInstr{
-				Kind:     ir.IRCall,
-				Name:     target,
-				ArgSlots: targetArgSlots,
-				RetSlots: abiRetSlots,
-				Pos:      e.At,
 			},
 		)
+		if err != nil {
+			return 0, err
+		}
 		l.emitInoutWritebacks(writebacks, e.At)
 		for slot := expectedRetSlots - 1; slot >= 0; slot-- {
 			l.emit(
@@ -527,21 +523,20 @@ func (l *lowerer) lowerCallableHandleLocalCall(
 			sig.ReturnSlots,
 		)
 	}
-	for slot := 0; slot < total; slot++ {
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At})
-	}
-	for slot := 0; slot < hiddenSlots; slot++ {
-		l.emitCallableHandleEnvLoad(local.Base+1, slot, e.At)
-	}
-	l.emit(
-		ir.IRInstr{
-			Kind:     ir.IRCall,
-			Name:     target,
-			ArgSlots: sig.ParamSlots,
-			RetSlots: abiRetSlots,
-			Pos:      e.At,
+	_, err := l.emitCallableTargetCallV3(
+		e,
+		target,
+		sig,
+		argScratch,
+		total,
+		abiRetSlots,
+		func(slot int) {
+			l.emitCallableHandleEnvLoad(local.Base+1, slot, e.At)
 		},
 	)
+	if err != nil {
+		return 0, err
+	}
 	l.emitInoutWritebacks(writebacks, e.At)
 	l.emitClearCallableScratch(argScratch, total, e.At)
 	return expectedRetSlots, nil
@@ -570,6 +565,71 @@ func (l *lowerer) emitCallableHandleEnvLoad(
 	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(slot * 8), Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRCapMem, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRMemReadPtrOffset, Pos: pos})
+}
+
+func (l *lowerer) emitCallableTargetCallV3(
+	e *frontend.CallExpr,
+	target string,
+	sig semantics.FuncSig,
+	argScratch int,
+	explicitSlots int,
+	fallbackReturnSlots int,
+	emitEnvSlot func(int),
+) (int, error) {
+	abi, err := deriveLinuxX64OwnerTokenLoweringABI(
+		target,
+		sig,
+		l.types,
+		l.releaseDescriptors,
+		l.target,
+		l.physicalOwnerTokenEnabled,
+	)
+	if err != nil {
+		return 0, err
+	}
+	if err := l.emitMemoryCallABIV3Binding(e, abi); err != nil {
+		return 0, err
+	}
+	for slot := 0; slot < explicitSlots; slot++ {
+		l.emit(ir.IRInstr{
+			Kind:  ir.IRLoadLocal,
+			Local: argScratch + slot,
+			Pos:   e.At,
+		})
+	}
+	hiddenSourceSlots := sig.ParamSlots - explicitSlots
+	if hiddenSourceSlots < 0 {
+		return 0, fmt.Errorf(
+			"%s: callback target %q has fewer source slots than explicit arguments",
+			frontend.FormatPos(e.At),
+			target,
+		)
+	}
+	for slot := 0; slot < hiddenSourceSlots; slot++ {
+		emitEnvSlot(slot)
+	}
+	if err := l.emitLinuxX64CallOwnerTokens(e, abi); err != nil {
+		return 0, err
+	}
+	argSlots := sig.ParamSlots
+	returnSlots := fallbackReturnSlots
+	if abi != nil {
+		argSlots = physicalParamSlots(sig.ParamSlots, abi)
+		returnSlots = abi.contract.ResultSlotCount
+	}
+	l.emit(ir.IRInstr{
+		Kind:                    ir.IRCall,
+		Name:                    target,
+		ArgSlots:                argSlots,
+		RetSlots:                returnSlots,
+		CallABIDigest:           physicalCallABIDigest(abi),
+		LogicalCallABIDigest:    logicalCallABIDigest(abi),
+		RequiresMemDomain:       abi != nil && abi.contract.RequiresMemDomain,
+		MemoryDomainLocal:       l.memoryDomainLocal,
+		AllocatorAuthorityLocal: l.allocatorAuthorityLocal,
+		Pos:                     e.At,
+	})
+	return returnSlots, nil
 }
 
 func (l *lowerer) lowerStoredFunctionCall(
@@ -680,28 +740,29 @@ func (l *lowerer) lowerStoredFunctionCall(
 	if len(targets) == 1 {
 		target := targets[0]
 		sig := l.funcs[target]
-		for slot := 0; slot < total; slot++ {
-			l.emit(
-				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
-			)
-		}
 		hiddenSlots := sig.ParamSlots - total
-		for slot := 0; slot < hiddenSlots; slot++ {
-			if hiddenSlots > semantics.FnPtrEnvSlotCount {
-				l.emitCallableHandleEnvLoad(fnptrBase+1, slot, e.At)
-			} else {
-				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: fnptrBase + 1 + slot, Pos: e.At})
-			}
-		}
-		l.emit(
-			ir.IRInstr{
-				Kind:     ir.IRCall,
-				Name:     target,
-				ArgSlots: sig.ParamSlots,
-				RetSlots: abiReturnSlots,
-				Pos:      e.At,
+		_, err := l.emitCallableTargetCallV3(
+			e,
+			target,
+			sig,
+			argScratch,
+			total,
+			abiReturnSlots,
+			func(slot int) {
+				if hiddenSlots > semantics.FnPtrEnvSlotCount {
+					l.emitCallableHandleEnvLoad(fnptrBase+1, slot, e.At)
+				} else {
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: fnptrBase + 1 + slot,
+						Pos:   e.At,
+					})
+				}
 			},
 		)
+		if err != nil {
+			return 0, err
+		}
 		l.emitInoutWritebacks(writebacks, e.At)
 		l.emitClearCallableScratch(argScratch, total, e.At)
 		return expectedReturnSlots, nil
@@ -715,28 +776,29 @@ func (l *lowerer) lowerStoredFunctionCall(
 		l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: target, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: nextLabel, Pos: e.At})
-		for slot := 0; slot < total; slot++ {
-			l.emit(
-				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
-			)
-		}
 		hiddenSlots := sig.ParamSlots - total
-		for slot := 0; slot < hiddenSlots; slot++ {
-			if hiddenSlots > semantics.FnPtrEnvSlotCount {
-				l.emitCallableHandleEnvLoad(fnptrBase+1, slot, e.At)
-			} else {
-				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: fnptrBase + 1 + slot, Pos: e.At})
-			}
-		}
-		l.emit(
-			ir.IRInstr{
-				Kind:     ir.IRCall,
-				Name:     target,
-				ArgSlots: sig.ParamSlots,
-				RetSlots: abiReturnSlots,
-				Pos:      e.At,
+		_, err := l.emitCallableTargetCallV3(
+			e,
+			target,
+			sig,
+			argScratch,
+			total,
+			abiReturnSlots,
+			func(slot int) {
+				if hiddenSlots > semantics.FnPtrEnvSlotCount {
+					l.emitCallableHandleEnvLoad(fnptrBase+1, slot, e.At)
+				} else {
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: fnptrBase + 1 + slot,
+						Pos:   e.At,
+					})
+				}
 			},
 		)
+		if err != nil {
+			return 0, err
+		}
 		l.emitInoutWritebacks(writebacks, e.At)
 		for slot := expectedReturnSlots - 1; slot >= 0; slot-- {
 			l.emit(

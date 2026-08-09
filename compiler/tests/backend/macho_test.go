@@ -129,18 +129,20 @@ func TestMachOCStringRelocPointsToCstring(t *testing.T) {
 	}
 }
 
-func TestBuildMachOMmio(t *testing.T) {
+func TestBuildMachOMmioRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := testkit.RepoPath(t, "examples", "memory", "raw", "mmio_smoke.tetra")
 	if _, err := os.Stat(srcPath); err != nil {
 		t.Fatalf("missing example: %v", err)
 	}
 	outPath := filepath.Join(tmp, "mmio")
-	if err := compiler.BuildFile(srcPath, outPath, "macos-x64"); err != nil {
-		t.Fatalf("build: %v", err)
+	err := compiler.BuildFile(srcPath, outPath, "macos-x64")
+	want := `lower: target "macos-x64" has no physical adapter for hidden Memory CallABI v3`
+	if err == nil || err.Error() != want {
+		t.Fatalf("Mach-O CallABI v3 adapter rejection = %v, want %q", err, want)
 	}
-	if _, err := os.Stat(outPath); err != nil {
-		t.Fatalf("missing output: %v", err)
+	if _, err := os.Stat(outPath); !os.IsNotExist(err) {
+		t.Fatalf("unsupported Mach-O CallABI v3 build wrote %s (stat error %v)", outPath, err)
 	}
 }
 

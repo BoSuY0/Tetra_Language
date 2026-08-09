@@ -110,7 +110,7 @@ func TestVerifyProgramRejectsPhantomBindingValueAndMismatchedRole(t *testing.T) 
 }
 
 func TestVerifyProgramTreatsCleanupReleaseFieldsAsABIMetadata(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "main",
 		CleanupPlan: []CleanupAction{{
 			Kind:                "release_owned",
@@ -120,8 +120,8 @@ func TestVerifyProgramTreatsCleanupReleaseFieldsAsABIMetadata(t *testing.T) {
 		}},
 	}}}
 	err := VerifyProgram(prog)
-	if err == nil || !strings.Contains(err.Error(), "schema") {
-		t.Fatalf("VerifyProgram error = %v, want release ABI/schema rejection", err)
+	if err == nil || !strings.Contains(err.Error(), "release ABI") {
+		t.Fatalf("VerifyProgram error = %v, want release ABI rejection", err)
 	}
 }
 
@@ -166,7 +166,8 @@ func validReleaseProgramForTest(t *testing.T) Program {
 	}
 	summary := releaseSummaryForDescriptorTest(t, descriptor.ID)
 	return Program{
-		Schema:                PLIRSchemaV2,
+		Schema:                PLIRSchemaV3,
+		MemoryCallABI:         MemoryCallABIContractV3,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		ReleaseDescriptorPool: pool,
 		Funcs: []Function{{

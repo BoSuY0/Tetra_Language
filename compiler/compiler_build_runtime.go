@@ -24,6 +24,7 @@ import (
 	"tetra_language/compiler/internal/buildnative"
 	"tetra_language/compiler/internal/buildplan"
 	"tetra_language/compiler/internal/buildruntime"
+	"tetra_language/compiler/internal/buildruntime/scalarrt"
 	"tetra_language/compiler/internal/buildwasm"
 	"tetra_language/compiler/internal/cache"
 	"tetra_language/compiler/internal/format/tobj"
@@ -779,6 +780,10 @@ func linkNativeExecutable(
 	}
 
 	objects = buildnative.AppendLinkedObjects(objects, linkedObjectObjects(linkedObjects))
+	objects, err = scalarrt.SelectProvider(native.triple, objects)
+	if err != nil {
+		return err
+	}
 	if opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects) {
 		if actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed {
 			return fmt.Errorf(

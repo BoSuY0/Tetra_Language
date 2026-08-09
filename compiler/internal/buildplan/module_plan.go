@@ -19,14 +19,15 @@ type ModuleBuildJob struct {
 }
 
 type ModuleBuildPlan struct {
-	Modules               []string
-	PublicAPIHashes       map[string]string
-	MemoryPlanDigests     map[string]string
-	MemoryLoweringDigests map[string]string
-	BuildTag              string
-	ObjectsByModule       map[string]*tobj.Object
-	ObjectlessModules     map[string]bool
-	ToCompile             []ModuleBuildJob
+	Modules                   []string
+	PublicAPIHashes           map[string]string
+	MemoryPlanDigests         map[string]string
+	MemoryLoweringDigests     map[string]string
+	ObjectRequirementProfiles map[string]tobj.ObjectRequirementProfileV1
+	BuildTag                  string
+	ObjectsByModule           map[string]*tobj.Object
+	ObjectlessModules         map[string]bool
+	ToCompile                 []ModuleBuildJob
 }
 
 func SourceModules(world *module.World) []string {
@@ -71,10 +72,13 @@ func BuildTagFromOptions(
 		tags = append(tags, "owned-alloc-drop-v1")
 	}
 	if opt.PhysicalOwnerTokenABI {
-		tags = append(tags, "linux-x64-owner-token-call-abi-v2")
+		tags = append(tags, "linux-x64-call-abi-v3")
 	}
 	if opt.MemoryRuntimeV2 {
-		tags = append(tags, "linux-x64-memory-runtime-v2")
+		tags = append(
+			tags,
+			"linux-x64-memory-runtime-v2+hidden-memory-call-abi-v3",
+		)
 	}
 	if opt.SurfaceHostRequired {
 		tags = append(

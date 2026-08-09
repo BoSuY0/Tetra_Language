@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/buildruntime/scalarrt"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
@@ -1187,7 +1188,11 @@ func buildLinkRunLinuxX64(
 	if err != nil {
 		t.Fatalf("%s CodegenObjectLinuxX64WithOptions: %v", name, err)
 	}
-	img, err := linker.LinkLinuxX64([]*tobj.Object{obj}, "main")
+	scalarRuntime, err := scalarrt.BuildLinuxX64Object()
+	if err != nil {
+		t.Fatalf("%s BuildLinuxX64Object: %v", name, err)
+	}
+	img, err := linker.LinkLinuxX64([]*tobj.Object{obj, scalarRuntime}, "main")
 	if err != nil {
 		t.Fatalf("%s LinkLinuxX64: %v", name, err)
 	}

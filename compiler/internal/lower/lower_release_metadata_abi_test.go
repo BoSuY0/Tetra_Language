@@ -105,8 +105,9 @@ func compositeEntryMetadataABI(
 	if err != nil {
 		t.Fatalf("NewOwnerTokenABIContractV1: %v", err)
 	}
-	abi, err := callabi.DeriveLinuxX64CallABIV2(
-		callabi.LinuxX64CallABIRequestV2{
+	abi, err := callabi.DeriveLinuxX64CallABIV3(
+		callabi.LinuxX64CallABIRequestV3{
+			LogicalFunctionContractDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 			ParamLayouts: []callabi.LinuxX64ParamLayoutV2{{
 				Mode:            callabi.LinuxX64ParamInputV2,
 				InputValueSlots: 4,
@@ -116,7 +117,7 @@ func compositeEntryMetadataABI(
 		},
 	)
 	if err != nil {
-		t.Fatalf("DeriveLinuxX64CallABIV2: %v", err)
+		t.Fatalf("DeriveLinuxX64CallABIV3: %v", err)
 	}
 	return &linuxX64OwnerTokenLoweringABI{contract: abi}
 }

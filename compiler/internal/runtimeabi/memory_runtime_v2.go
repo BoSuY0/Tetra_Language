@@ -806,6 +806,11 @@ const MemoryDomainUnlimitedBudgetV2 uint64 = math.MaxUint64
 
 const MemoryProcessRootDomainHandleV2 uint64 = 0x0000000100000001
 
+// MemoryProcessRootAllocatorAuthorityV1 is the first nonwrapping generation
+// in allocator-authority slot one. Domain and authority handles are separate
+// namespaces even though their initial process-root wire values are equal.
+const MemoryProcessRootAllocatorAuthorityV1 uint64 = 0x0000000100000001
+
 func PackMemoryDomainHandleV2(epoch, index uint32) (uint64, error) {
 	if epoch == 0 || index == 0 {
 		return 0, fmt.Errorf("memory runtime v2 domain handle halves must be nonzero")

@@ -1,6 +1,7 @@
 package ssair
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -326,6 +327,50 @@ func TestFromStackIRSliceSumCarriesMemoryEffectAndProof(t *testing.T) {
 			"slice sum SSA load = %+v, want proof id and memory effect tokens",
 			load,
 		)
+	}
+}
+
+func TestFromStackIRSliceSumPreservesAuthenticatedCallABIV3SourceSlots(
+	t *testing.T,
+) {
+	physical := physicalSliceSumCallABIV3(sliceSumStackIRFunc(true))
+	fn, ok, err := FromStackIRFunction(physical)
+	if err != nil {
+		t.Fatalf("FromStackIRFunction: %v", err)
+	}
+	if !ok {
+		t.Fatal("physical CallABI v3 slice sum should be accepted by SSA bridge")
+	}
+	if err := VerifyFunction(fn); err != nil {
+		t.Fatalf("VerifyFunction: %v", err)
+	}
+	load := instrByKind(fn, OpIndexLoadI32)
+	if got, want := load.Args, []ValueID{"local2", "local3", "body.index"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("physical CallABI v3 slice load args = %v, want %v", got, want)
+	}
+
+	for name, mutate := range map[string]func(*ir.IRFunc){
+		"swapped hidden binding": func(fn *ir.IRFunc) {
+			fn.MemoryDomainLocal, fn.AllocatorAuthorityLocal = 1, 0
+		},
+		"logical digest substituted for physical": func(fn *ir.IRFunc) {
+			fn.CallABIDigest = fn.LogicalCallABIDigest
+		},
+		"malformed physical digest": func(fn *ir.IRFunc) {
+			fn.CallABIDigest = "sha256:not-a-digest"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tampered := physical
+			mutate(&tampered)
+			if _, ok, err := FromStackIRFunction(tampered); err != nil || ok {
+				t.Fatalf(
+					"FromStackIRFunction tampered binding ok=%v err=%v, want exact fallback",
+					ok,
+					err,
+				)
+			}
+		})
 	}
 }
 
@@ -763,6 +808,24 @@ func sliceSumStackIRFunc(proof bool) ir.IRFunc {
 			{Kind: ir.IRReturn},
 		},
 	}
+}
+
+func physicalSliceSumCallABIV3(fn ir.IRFunc) ir.IRFunc {
+	fn.ParamSlots += 2
+	fn.LocalSlots += 2
+	fn.RequiresCallABIDigest = true
+	fn.CallABIDigest = "sha256:" + strings.Repeat("a", 64)
+	fn.LogicalCallABIDigest = "sha256:" + strings.Repeat("b", 64)
+	fn.RequiresMemDomain = true
+	fn.MemoryDomainLocal = 0
+	fn.AllocatorAuthorityLocal = 1
+	for i := range fn.Instrs {
+		switch fn.Instrs[i].Kind {
+		case ir.IRLoadLocal, ir.IRStoreLocal:
+			fn.Instrs[i].Local += 2
+		}
+	}
+	return fn
 }
 
 func sliceSumStrideStackIRFunc(proof bool, step int32) ir.IRFunc {

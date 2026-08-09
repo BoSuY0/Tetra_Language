@@ -1380,7 +1380,7 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("GenerateInterfaceFromSource: %v", err)
 	}
-	if !strings.Contains(string(iface), "tetra-interface-contracts-v4-begin") {
+	if !strings.Contains(string(iface), "tetra-interface-contracts-v5-begin") {
 		t.Fatalf("generated .t4i missing contract block:\n%s", iface)
 	}
 	requireCheckWorldFilesErrorContains(
@@ -3571,7 +3571,7 @@ func main() -> Int:
 `)
 }
 
-func TestBorrowCopyBuildOnlyTargets(t *testing.T) {
+func TestBorrowCopyUnsupportedMemoryCallABIV3TargetsFailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, mem:
     var xs: []u8 = make_u8(2)
@@ -3588,25 +3588,16 @@ uses alloc, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 	for _, target := range []string{"linux-x86"} {
 		outPath := filepath.Join(tmp, "app-"+target+".tobj")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target,
 			compiler.BuildOptions{Jobs: 1, Emit: compiler.EmitLibrary},
-		); err != nil {
-			t.Fatalf("build %s library: %v", target, err)
-		}
+		)
 	}
 }
 

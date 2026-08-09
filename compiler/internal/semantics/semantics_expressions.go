@@ -805,10 +805,15 @@ func checkExprWithEffects(
 		return resolved, constructorRegionFromTree(fieldTree), nil
 	case *frontend.UnaryExpr:
 		if e.Op == frontend.TokenMinus {
-			if literal, ok := e.X.(*frontend.NumberExpr); ok &&
-				literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
-				literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1 {
-				return "i32", regionNone, nil
+			if literal, ok := e.X.(*frontend.NumberExpr); ok {
+				switch {
+				case literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+					literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1:
+					return "i32", regionNone, nil
+				case literal.Literal.Suffix == frontend.IntegerLiteralSuffixI64 &&
+					literal.Literal.MagnitudeU64 == uint64(1)<<63:
+					return "i64", regionNone, nil
+				}
 			}
 		}
 		if err := rejectUnboundOwnedAllocationSliceRvalue(
@@ -837,8 +842,20 @@ func checkExprWithEffects(
 		}
 		switch e.Op {
 		case frontend.TokenMinus:
+			if xtype == "u32" {
+				return "", regionNone, fmt.Errorf(
+					"%s: unary '-' is not defined for u32",
+					frontend.FormatPos(e.At),
+				)
+			}
+			if xtype == "i64" {
+				return "i64", regionNone, nil
+			}
 			if !isInt32Like(xtype) {
-				return "", regionNone, fmt.Errorf("%s: unary '-' expects i32/u8", frontend.FormatPos(e.At))
+				return "", regionNone, fmt.Errorf(
+					"%s: unary '-' expects Int or i64",
+					frontend.FormatPos(e.At),
+				)
 			}
 			return "i32", regionNone, nil
 		case frontend.TokenBang:
@@ -900,6 +917,17 @@ func checkExprWithEffects(
 			frontend.TokenStar,
 			frontend.TokenSlash,
 			frontend.TokenPercent:
+			if distinctSourceScalarWidthV1(ltype) || distinctSourceScalarWidthV1(rtype) {
+				if !sourceScalarTypeV1(ltype) || !sourceScalarTypeV1(rtype) || ltype != rtype {
+					return "", regionNone, fmt.Errorf(
+						"%s: mixed scalar widths are forbidden: '%s' and '%s'",
+						frontend.FormatPos(e.At),
+						ltype,
+						rtype,
+					)
+				}
+				return ltype, regionNone, nil
+			}
 			if !isInt32Like(ltype) || !isInt32Like(rtype) {
 				return "", regionNone, fmt.Errorf(
 					"%s: arithmetic operators require i32/u8",
@@ -908,6 +936,17 @@ func checkExprWithEffects(
 			}
 			return "i32", regionNone, nil
 		case frontend.TokenLess, frontend.TokenGreater, frontend.TokenGreaterEq, frontend.TokenLessEq:
+			if distinctSourceScalarWidthV1(ltype) || distinctSourceScalarWidthV1(rtype) {
+				if !sourceScalarTypeV1(ltype) || !sourceScalarTypeV1(rtype) || ltype != rtype {
+					return "", regionNone, fmt.Errorf(
+						"%s: mixed scalar widths are forbidden: '%s' and '%s'",
+						frontend.FormatPos(e.At),
+						ltype,
+						rtype,
+					)
+				}
+				return "bool", regionNone, nil
+			}
 			if !isInt32Like(ltype) || !isInt32Like(rtype) {
 				return "", regionNone, fmt.Errorf(
 					"%s: relational operators require i32/u8",
@@ -916,6 +955,14 @@ func checkExprWithEffects(
 			}
 			return "bool", regionNone, nil
 		case frontend.TokenEqEq, frontend.TokenBangEq:
+			if (distinctSourceScalarWidthV1(ltype) || distinctSourceScalarWidthV1(rtype)) && ltype != rtype {
+				return "", regionNone, fmt.Errorf(
+					"%s: mixed scalar widths are forbidden: '%s' and '%s'",
+					frontend.FormatPos(e.At),
+					ltype,
+					rtype,
+				)
+			}
 			if !comparableTypes(ltype, rtype, types) {
 				return "", regionNone, fmt.Errorf(
 					"%s: cannot compare '%s' and '%s'",
@@ -4748,6 +4795,13 @@ func checkCallExprWithEffects(
 			}
 		}
 		if !typesCompatibleWithNullPtr(sig.ParamTypes[i], argType, arg) {
+			if reason := scalarTypeMismatchReasonV1(sig.ParamTypes[i], argType); reason != "" {
+				return "", regionNone, fmt.Errorf(
+					"%s: %s",
+					frontend.FormatPos(arg.Pos()),
+					reason,
+				)
+			}
 			return "", regionNone, fmt.Errorf(
 				"%s: type mismatch for %s arg %d",
 				frontend.FormatPos(arg.Pos()),
@@ -6159,6 +6213,13 @@ func checkFunctionTypedCallArguments(
 		}
 		argRegions[i] = argRegion
 		if !typesCompatibleWithNullPtr(paramTypes[i], argType, arg) {
+			if reason := scalarTypeMismatchReasonV1(paramTypes[i], argType); reason != "" {
+				return nil, fmt.Errorf(
+					"%s: %s",
+					frontend.FormatPos(arg.Pos()),
+					reason,
+				)
+			}
 			return nil, fmt.Errorf(
 				"%s: type mismatch for %s arg %d",
 				frontend.FormatPos(arg.Pos()),
@@ -8317,6 +8378,7 @@ func comparableTypes(left, right string, types map[string]*TypeInfo) bool {
 		switch info.Kind {
 		case TypeI32,
 			TypeI64,
+			TypeU32,
 			TypeU8,
 			TypeBool,
 			TypePtr,
@@ -11771,6 +11833,14 @@ func (ctx *genericStructContext) rewriteTypeRef(
 		}
 		return ctx.rewriteTypeRef(ref.Return, module, imports)
 	case frontend.TypeRefNamed:
+		if isActorTaskBuiltinGenericBaseV1(ref.Name) {
+			for i := range ref.TypeArgs {
+				if err := ctx.rewriteTypeRef(&ref.TypeArgs[i], module, imports); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 		for i := range ref.TypeArgs {
 			if err := ctx.rewriteTypeRef(&ref.TypeArgs[i], module, imports); err != nil {
 				return err

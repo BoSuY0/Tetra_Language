@@ -31,14 +31,37 @@ func lowerIndexStoreKind(
 func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		if _, ok := e.Int32Value(); !ok {
-			return "", fmt.Errorf(
-				"%s: integer literal %s is outside the closed i32 lowering domain",
-				frontend.FormatPos(e.At),
-				e.Literal.CanonicalSpelling(),
-			)
+		switch e.Literal.Suffix {
+		case frontend.IntegerLiteralSuffixNone:
+			if e.Literal.MagnitudeU64 > uint64(^uint32(0)>>1) {
+				return "", fmt.Errorf(
+					"%s: integer literal %s is outside the closed Int lowering domain",
+					frontend.FormatPos(e.At),
+					e.Literal.CanonicalSpelling(),
+				)
+			}
+			return "i32", nil
+		case frontend.IntegerLiteralSuffixI64:
+			if e.Literal.MagnitudeU64 > uint64(^uint64(0)>>1) {
+				return "", fmt.Errorf(
+					"%s: integer literal %s is outside the closed i64 lowering domain",
+					frontend.FormatPos(e.At),
+					e.Literal.CanonicalSpelling(),
+				)
+			}
+			return "i64", nil
+		case frontend.IntegerLiteralSuffixU32:
+			if e.Literal.MagnitudeU64 > uint64(^uint32(0)) {
+				return "", fmt.Errorf(
+					"%s: integer literal %s is outside the closed u32 lowering domain",
+					frontend.FormatPos(e.At),
+					e.Literal.CanonicalSpelling(),
+				)
+			}
+			return "u32", nil
+		default:
+			return "", fmt.Errorf("%s: invalid scalar literal suffix", frontend.FormatPos(e.At))
 		}
-		return "i32", nil
 	case *frontend.BoolLitExpr:
 		return "bool", nil
 	case *frontend.NoneLitExpr:
@@ -160,9 +183,27 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 		if e.Op == frontend.TokenBang {
 			return "bool", nil
 		}
-		return "i32", nil
+		if literal, ok := e.X.(*frontend.NumberExpr); ok && e.Op == frontend.TokenMinus {
+			if literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+				literal.Literal.MagnitudeU64 == uint64(1)<<31 {
+				return "i32", nil
+			}
+			if literal.Literal.Suffix == frontend.IntegerLiteralSuffixI64 &&
+				literal.Literal.MagnitudeU64 == uint64(1)<<63 {
+				return "i64", nil
+			}
+		}
+		return l.inferExprType(e.X)
 	case *frontend.BinaryExpr:
-		return "i32", nil
+		switch e.Op {
+		case frontend.TokenEqEq, frontend.TokenBangEq,
+			frontend.TokenLess, frontend.TokenLessEq,
+			frontend.TokenGreater, frontend.TokenGreaterEq,
+			frontend.TokenAmpAmp, frontend.TokenPipePipe:
+			return "bool", nil
+		default:
+			return l.inferExprType(e.Left)
+		}
 	default:
 		return "", lowerUnsupportedError(expr.Pos(), "unsupported expression kind %T", expr)
 	}
@@ -999,15 +1040,38 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 	case *frontend.CatchExpr:
 		return l.lowerCatchExpr(e)
 	case *frontend.NumberExpr:
-		value, ok := e.Int32Value()
-		if !ok {
-			return 0, lowerUnsupportedError(
-				e.At,
-				"integer literal %s is outside the closed i32 lowering domain",
-				e.Literal.CanonicalSpelling(),
-			)
+		switch e.Literal.Suffix {
+		case frontend.IntegerLiteralSuffixNone:
+			value, ok := e.Int32Value()
+			if !ok {
+				return 0, lowerUnsupportedError(
+					e.At,
+					"integer literal %s is outside the closed Int lowering domain",
+					e.Literal.CanonicalSpelling(),
+				)
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: value, Pos: e.At})
+		case frontend.IntegerLiteralSuffixI64:
+			if e.Literal.MagnitudeU64 > uint64(^uint64(0)>>1) {
+				return 0, lowerUnsupportedError(
+					e.At,
+					"integer literal %s is outside the closed i64 lowering domain",
+					e.Literal.CanonicalSpelling(),
+				)
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRConstI64, Imm64: e.Literal.MagnitudeU64, Pos: e.At})
+		case frontend.IntegerLiteralSuffixU32:
+			if e.Literal.MagnitudeU64 > uint64(^uint32(0)) {
+				return 0, lowerUnsupportedError(
+					e.At,
+					"integer literal %s is outside the closed u32 lowering domain",
+					e.Literal.CanonicalSpelling(),
+				)
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRConstU32, Imm64: e.Literal.MagnitudeU64, Pos: e.At})
+		default:
+			return 0, lowerUnsupportedError(e.At, "invalid scalar literal suffix")
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: value, Pos: e.At})
 		return 1, nil
 	case *frontend.BoolLitExpr:
 		if e.Value {
@@ -1329,12 +1393,22 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		return 1, nil
 	case *frontend.UnaryExpr:
 		if e.Op == frontend.TokenMinus {
-			if literal, ok := e.X.(*frontend.NumberExpr); ok &&
-				literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
-				literal.Literal.MagnitudeU64 == uint64(1<<31) {
-				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: -1 << 31, Pos: e.At})
-				return 1, nil
+			if literal, ok := e.X.(*frontend.NumberExpr); ok {
+				if literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+					literal.Literal.MagnitudeU64 == uint64(1)<<31 {
+					l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: -1 << 31, Pos: e.At})
+					return 1, nil
+				}
+				if literal.Literal.Suffix == frontend.IntegerLiteralSuffixI64 &&
+					literal.Literal.MagnitudeU64 == uint64(1)<<63 {
+					l.emit(ir.IRInstr{Kind: ir.IRConstI64, Imm64: uint64(1) << 63, Pos: e.At})
+					return 1, nil
+				}
 			}
+		}
+		operandType, err := l.inferExprType(e.X)
+		if err != nil {
+			return 0, err
 		}
 		slots, err := l.lowerExpr(e.X)
 		if err != nil {
@@ -1345,7 +1419,11 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		switch e.Op {
 		case frontend.TokenMinus:
-			l.emit(ir.IRInstr{Kind: ir.IRNegI32, Pos: e.At})
+			kind := ir.IRNegI32
+			if operandType == "i64" {
+				kind = ir.IRNegI64
+			}
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 			return 1, nil
 		case frontend.TokenBang:
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: e.At})
@@ -1441,6 +1519,10 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			return 1, nil
 		}
 
+		leftType, err := l.inferExprType(e.Left)
+		if err != nil {
+			return 0, err
+		}
 		leftSlots, err := l.lowerExpr(e.Left)
 		if err != nil {
 			return 0, err
@@ -1452,29 +1534,33 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if leftSlots != 1 || rightSlots != 1 {
 			return 0, fmt.Errorf("%s: binary operands must be i32", frontend.FormatPos(e.At))
 		}
+		kind, err := scalarBinaryIRKindV1(leftType, e.Op)
+		if err != nil {
+			return 0, lowerUnsupportedError(e.At, "%v", err)
+		}
 		switch e.Op {
 		case frontend.TokenPlus:
-			l.emit(ir.IRInstr{Kind: ir.IRAddI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		case frontend.TokenMinus:
-			l.emit(ir.IRInstr{Kind: ir.IRSubI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		case frontend.TokenStar:
-			l.emit(ir.IRInstr{Kind: ir.IRMulI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		case frontend.TokenSlash:
-			l.emit(ir.IRInstr{Kind: ir.IRDivI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		case frontend.TokenPercent:
-			l.emit(ir.IRInstr{Kind: ir.IRModI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		case frontend.TokenEqEq:
-			l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		case frontend.TokenBangEq:
-			l.emit(ir.IRInstr{Kind: ir.IRCmpNeI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		case frontend.TokenLess:
-			l.emit(ir.IRInstr{Kind: ir.IRCmpLtI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		case frontend.TokenLessEq:
-			l.emit(ir.IRInstr{Kind: ir.IRCmpLeI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		case frontend.TokenGreater:
-			l.emit(ir.IRInstr{Kind: ir.IRCmpGtI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		case frontend.TokenGreaterEq:
-			l.emit(ir.IRInstr{Kind: ir.IRCmpGeI32, Pos: e.At})
+			l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
 		default:
 			return 0, lowerUnsupportedError(
 				e.At,
@@ -1502,6 +1588,90 @@ func (l *lowerer) closureSymbolName(closure *frontend.ClosureExpr) string {
 		}
 	}
 	return closure.Name
+}
+
+func scalarBinaryIRKindV1(typeName string, op frontend.TokenType) (ir.IRInstrKind, error) {
+	if typeName == "i64" {
+		switch op {
+		case frontend.TokenPlus:
+			return ir.IRAddI64, nil
+		case frontend.TokenMinus:
+			return ir.IRSubI64, nil
+		case frontend.TokenStar:
+			return ir.IRMulI64, nil
+		case frontend.TokenSlash:
+			return ir.IRDivI64, nil
+		case frontend.TokenPercent:
+			return ir.IRModI64, nil
+		case frontend.TokenEqEq:
+			return ir.IRCmpEqI64, nil
+		case frontend.TokenBangEq:
+			return ir.IRCmpNeI64, nil
+		case frontend.TokenLess:
+			return ir.IRCmpLtI64, nil
+		case frontend.TokenLessEq:
+			return ir.IRCmpLeI64, nil
+		case frontend.TokenGreater:
+			return ir.IRCmpGtI64, nil
+		case frontend.TokenGreaterEq:
+			return ir.IRCmpGeI64, nil
+		}
+	}
+	if typeName == "u32" {
+		switch op {
+		case frontend.TokenPlus:
+			return ir.IRAddU32, nil
+		case frontend.TokenMinus:
+			return ir.IRSubU32, nil
+		case frontend.TokenStar:
+			return ir.IRMulU32, nil
+		case frontend.TokenSlash:
+			return ir.IRDivU32, nil
+		case frontend.TokenPercent:
+			return ir.IRModU32, nil
+		case frontend.TokenEqEq:
+			return ir.IRCmpEqU32, nil
+		case frontend.TokenBangEq:
+			return ir.IRCmpNeU32, nil
+		case frontend.TokenLess:
+			return ir.IRCmpLtU32, nil
+		case frontend.TokenLessEq:
+			return ir.IRCmpLeU32, nil
+		case frontend.TokenGreater:
+			return ir.IRCmpGtU32, nil
+		case frontend.TokenGreaterEq:
+			return ir.IRCmpGeU32, nil
+		}
+	}
+	switch op {
+	case frontend.TokenPlus:
+		return ir.IRAddI32, nil
+	case frontend.TokenMinus:
+		return ir.IRSubI32, nil
+	case frontend.TokenStar:
+		return ir.IRMulI32, nil
+	case frontend.TokenSlash:
+		return ir.IRDivI32, nil
+	case frontend.TokenPercent:
+		return ir.IRModI32, nil
+	case frontend.TokenEqEq:
+		return ir.IRCmpEqI32, nil
+	case frontend.TokenBangEq:
+		return ir.IRCmpNeI32, nil
+	case frontend.TokenLess:
+		return ir.IRCmpLtI32, nil
+	case frontend.TokenLessEq:
+		return ir.IRCmpLeI32, nil
+	case frontend.TokenGreater:
+		return ir.IRCmpGtI32, nil
+	case frontend.TokenGreaterEq:
+		return ir.IRCmpGeI32, nil
+	default:
+		return 0, fmt.Errorf(
+			"unsupported binary operator '%s' for scalar operands",
+			frontend.TokenName(op),
+		)
+	}
 }
 
 func (l *lowerer) lowerExprAs(expr frontend.Expr, expectedType string) (int, error) {
@@ -2500,7 +2670,23 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	}
 	total := 0
 	callSig, hasCallSig := l.funcs[e.Name]
-	spillArguments := false
+	var physicalCallABI *linuxX64OwnerTokenLoweringABI
+	if hasCallSig {
+		var err error
+		physicalCallABI, err = deriveLinuxX64OwnerTokenLoweringABI(
+			e.Name,
+			callSig,
+			l.types,
+			l.releaseDescriptors,
+			l.target,
+			l.physicalOwnerTokenEnabled,
+		)
+		if err != nil {
+			return 0, err
+		}
+	}
+	spillArguments := physicalCallABI != nil &&
+		physicalCallABI.contract.RequiresMemDomain
 	for _, arg := range e.Args {
 		if expressionMayBranch(arg) {
 			spillArguments = true
@@ -2556,6 +2742,42 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.invalidateWhileRangeProofsForInoutArgs(e.Args, callSig.ParamOwnership)
 	}
 	switch e.Name {
+	case "core.i64_from_i32":
+		if total != 1 {
+			return 0, fmt.Errorf("%s: i64_from_i32 expects 1 argument", frontend.FormatPos(e.At))
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRI64FromI32, Pos: e.At})
+		return 1, nil
+	case "core.i64_from_u32":
+		if total != 1 {
+			return 0, fmt.Errorf("%s: i64_from_u32 expects 1 argument", frontend.FormatPos(e.At))
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRI64FromU32, Pos: e.At})
+		return 1, nil
+	case "core.i32_from_i64":
+		if total != 1 {
+			return 0, fmt.Errorf("%s: i32_from_i64 expects 1 argument", frontend.FormatPos(e.At))
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRI32FromI64Optional, Pos: e.At})
+		return 2, nil
+	case "core.i32_from_u32":
+		if total != 1 {
+			return 0, fmt.Errorf("%s: i32_from_u32 expects 1 argument", frontend.FormatPos(e.At))
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRI32FromU32Optional, Pos: e.At})
+		return 2, nil
+	case "core.u32_from_i32":
+		if total != 1 {
+			return 0, fmt.Errorf("%s: u32_from_i32 expects 1 argument", frontend.FormatPos(e.At))
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRU32FromI32Optional, Pos: e.At})
+		return 2, nil
+	case "core.u32_from_i64":
+		if total != 1 {
+			return 0, fmt.Errorf("%s: u32_from_i64 expects 1 argument", frontend.FormatPos(e.At))
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRU32FromI64Optional, Pos: e.At})
+		return 2, nil
 	case "core.cap_io":
 		if total != 0 {
 			return 0, fmt.Errorf(
@@ -4094,16 +4316,33 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				return 0, err
 			}
 		}
-		physicalOwnerTokenABI, err := deriveLinuxX64OwnerTokenLoweringABI(
-			e.Name,
-			sig,
-			l.types,
-			l.releaseDescriptors,
-			l.target,
-			l.physicalOwnerTokenEnabled,
-		)
-		if err != nil {
-			return 0, err
+		physicalOwnerTokenABI := physicalCallABI
+		if physicalOwnerTokenABI != nil &&
+			physicalOwnerTokenABI.contract.RequiresMemDomain {
+			// Argument lowering happens before intrinsic dispatch. Keep intrinsic
+			// calls free of the hidden Memory CallABI pair, and reorder only the
+			// semantic direct call that actually consumes the pair.
+			for arg := len(spilled) - 1; arg >= 0; arg-- {
+				for slot := spilled[arg].slots - 1; slot >= 0; slot-- {
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRStoreLocal,
+						Local: spilled[arg].base + slot,
+						Pos:   e.At,
+					})
+				}
+			}
+			if err := l.emitMemoryCallABIV3Binding(e, physicalOwnerTokenABI); err != nil {
+				return 0, err
+			}
+			for _, arg := range spilled {
+				for slot := 0; slot < arg.slots; slot++ {
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: arg.base + slot,
+						Pos:   e.At,
+					})
+				}
+			}
 		}
 		if err := l.emitLinuxX64CallOwnerTokens(e, physicalOwnerTokenABI); err != nil {
 			return 0, err
@@ -4131,21 +4370,27 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		abiReturnSlots := sig.ReturnSlots + inoutWritebackSlotCount(writebacks)
 		physicalArgSlots := total
 		if physicalOwnerTokenABI != nil {
-			physicalArgSlots = physicalOwnerTokenABI.contract.PhysicalParamSlots
+			physicalArgSlots = physicalParamSlots(total, physicalOwnerTokenABI)
 			abiReturnSlots = physicalOwnerTokenABI.contract.ResultSlotCount
 		}
 		callInstr := ir.IRInstr{
-			Kind:                   ir.IRCall,
-			Name:                   e.Name,
-			ArgSlots:               physicalArgSlots,
-			RetSlots:               abiReturnSlots,
-			ReleaseConsumePlan:     consumeRef,
-			ReleaseProducePlan:     produceRef,
-			OwnerTokenLocal:        produceTokenLocal,
-			HasOwnerToken:          hasProduceToken,
-			ConsumeOwnerTokenLocal: consumeTokenLocal,
-			HasConsumeOwnerToken:   hasConsumeToken,
-			Pos:                    e.At,
+			Kind:                 ir.IRCall,
+			Name:                 e.Name,
+			ArgSlots:             physicalArgSlots,
+			RetSlots:             abiReturnSlots,
+			CallABIDigest:        physicalCallABIDigest(physicalOwnerTokenABI),
+			LogicalCallABIDigest: logicalCallABIDigest(physicalOwnerTokenABI),
+			RequiresMemDomain: physicalOwnerTokenABI != nil &&
+				physicalOwnerTokenABI.contract.RequiresMemDomain,
+			MemoryDomainLocal:       l.memoryDomainLocal,
+			AllocatorAuthorityLocal: l.allocatorAuthorityLocal,
+			ReleaseConsumePlan:      consumeRef,
+			ReleaseProducePlan:      produceRef,
+			OwnerTokenLocal:         produceTokenLocal,
+			HasOwnerToken:           hasProduceToken,
+			ConsumeOwnerTokenLocal:  consumeTokenLocal,
+			HasConsumeOwnerToken:    hasConsumeToken,
+			Pos:                     e.At,
 		}
 		if summary, ok := l.ownedThrowSummaryForCallName(e.Name); ok &&
 			sig.ThrowsType != "" &&
@@ -4185,6 +4430,13 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.emit(
 			callInstr,
 		)
+		if err := l.normalizeLinuxX64ThrowCallResultV3(
+			e,
+			sig,
+			physicalOwnerTokenABI,
+		); err != nil {
+			return 0, err
+		}
 		if err := l.captureLinuxX64CallResultOwnerTokenTo(
 			e,
 			physicalOwnerTokenABI,
@@ -4192,6 +4444,16 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			hasProduceToken,
 		); err != nil {
 			return 0, err
+		}
+		for _, arg := range spilled {
+			for slot := 0; slot < arg.slots; slot++ {
+				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: e.At})
+				l.emit(ir.IRInstr{
+					Kind:  ir.IRStoreLocal,
+					Local: arg.base + slot,
+					Pos:   e.At,
+				})
+			}
 		}
 		if hasProduceToken {
 			binding, _, ok := l.canonicalRelease.bindingForRef(produceRef)

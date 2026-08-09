@@ -258,6 +258,23 @@ func (a *SysVUnix) EmitWriteStdout(
 	stackDepth *int,
 	importPatches *[]x64obj.ImportPatch,
 ) error {
+	return a.emitWriteFD(e, stackDepth, importPatches, 1)
+}
+
+func (a *SysVUnix) EmitWriteStderr(
+	e *x64.Emitter,
+	stackDepth *int,
+	importPatches *[]x64obj.ImportPatch,
+) error {
+	return a.emitWriteFD(e, stackDepth, importPatches, 2)
+}
+
+func (a *SysVUnix) emitWriteFD(
+	e *x64.Emitter,
+	stackDepth *int,
+	importPatches *[]x64obj.ImportPatch,
+	fd uint32,
+) error {
 	_ = importPatches
 	if stackDepth == nil {
 		return fmt.Errorf("internal error: missing stackDepth")
@@ -269,7 +286,7 @@ func (a *SysVUnix) EmitWriteStdout(
 	e.PopRdx()
 	e.PopRsi()
 	e.MovEaxImm32(a.SysWrite)
-	e.MovEdiImm32(1)
+	e.MovEdiImm32(fd)
 	e.Syscall()
 	return nil
 }

@@ -1160,10 +1160,14 @@ func planNativeModuleBuild(
 		PublicAPIHashes:       publicAPIHashes,
 		MemoryPlanDigests:     memoryPlanDigests,
 		MemoryLoweringDigests: memoryLoweringDigests,
-		BuildTag:              buildTag,
-		ObjectsByModule:       objectsByModule,
-		ObjectlessModules:     make(map[string]bool),
-		ToCompile:             toCompile,
+		ObjectRequirementProfiles: make(
+			map[string]tobj.ObjectRequirementProfileV1,
+			len(modules),
+		),
+		BuildTag:          buildTag,
+		ObjectsByModule:   objectsByModule,
+		ObjectlessModules: make(map[string]bool),
+		ToCompile:         toCompile,
 	}, stats, nil
 }
 
@@ -1263,6 +1267,21 @@ func compileNativeModulePlan(
 	if err != nil {
 		return nil, err
 	}
+	for _, moduleName := range plan.Modules {
+		funcs, err := loweringResult.ModuleFuncs(moduleName)
+		if err != nil {
+			return nil, err
+		}
+		profile, err := tobj.DeriveObjectRequirementsV1(native.triple, funcs)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"derive typed TOBJ requirements for module %q: %w",
+				moduleName,
+				err,
+			)
+		}
+		plan.ObjectRequirementProfiles[moduleName] = profile
+	}
 	if profiler != nil {
 		profiler.capture(
 			"ir_lowering",
@@ -1334,8 +1353,40 @@ func compileNativeModulePlan(
 				setErr(err)
 				continue
 			}
+			profile, ok := plan.ObjectRequirementProfiles[job.Module]
+			if !ok {
+				setErr(fmt.Errorf(
+					"compile module %q: missing typed TOBJ requirement profile",
+					job.Module,
+				))
+				continue
+			}
 			if releaseReachable != nil {
 				funcs = filterReleaseReachableFunctions(funcs, releaseReachable)
+				retainedProfile, err := tobj.DeriveObjectRequirementsV1(
+					native.triple,
+					funcs,
+				)
+				if err != nil {
+					setErr(fmt.Errorf(
+						"derive retained typed TOBJ requirements for module %q: %w",
+						job.Module,
+						err,
+					))
+					continue
+				}
+				profile, err = tobj.MergeObjectRequirementProfilesV1(
+					profile,
+					retainedProfile,
+				)
+				if err != nil {
+					setErr(fmt.Errorf(
+						"preserve eliminated typed TOBJ requirements for module %q: %w",
+						job.Module,
+						err,
+					))
+					continue
+				}
 			}
 			if err := validateTargetAtomicIR(funcs, native.target); err != nil {
 				setErr(err)
@@ -1362,7 +1413,7 @@ func compileNativeModulePlan(
 				setErr(err)
 				continue
 			}
-			buildplan.ApplyModuleObjectMetadata(obj, buildplan.ModuleObjectMetadata{
+			if err := buildplan.ApplyModuleObjectMetadata(obj, buildplan.ModuleObjectMetadata{
 				Target:               native.triple,
 				Module:               job.Module,
 				CompilerVersion:      version.CompilerVersion,
@@ -1371,9 +1422,13 @@ func compileNativeModulePlan(
 				MemoryPlanDigest:     plan.MemoryPlanDigests[job.Module],
 				MemoryLoweringSchema: tobj.MemoryLoweringSchemaV2,
 				MemoryLoweringDigest: memoryLoweringDigest,
+				RequirementProfile:   &profile,
 				SrcHash:              job.SrcHash,
 				WorldSigHash:         job.DepHash,
-			})
+			}); err != nil {
+				setErr(fmt.Errorf("compile module %q: %w", job.Module, err))
+				continue
+			}
 			if !opt.EmitRuntimeHeapTelemetry {
 				if err := cache.StoreCachedObject(world.Root, native.triple, plan.BuildTag, obj); err != nil {
 					setErr(err)
@@ -6789,9 +6844,10 @@ func interfaceFunctionContractsFromChecked(
 	checked *semantics.CheckedProgram,
 ) (t4iface.InterfaceFunctionContractsV1, error) {
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema:        t4iface.InterfaceContractsSchemaV4,
+		Schema:        t4iface.InterfaceContractsSchemaV5,
 		Module:        file.Module,
 		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
+		MemoryCallABI: callabi.MemoryCallABIContractDigestV3,
 	}
 	seen := map[string]bool{}
 	for _, checkedFn := range checked.Funcs {
@@ -6818,11 +6874,11 @@ func interfaceFunctionContractsFromChecked(
 		if err != nil {
 			return t4iface.InterfaceFunctionContractsV1{}, err
 		}
-		report.Functions = append(report.Functions, t4iface.InterfaceFunctionContractV1{
-			Name:     name,
-			Digest:   contract.Digest,
-			Contract: contract,
-		})
+		entry, err := interfaceFunctionContractV5(contract)
+		if err != nil {
+			return t4iface.InterfaceFunctionContractsV1{}, err
+		}
+		report.Functions = append(report.Functions, entry)
 		seen[name] = true
 	}
 	for _, fn := range file.Funcs {
@@ -6855,11 +6911,11 @@ func interfaceFunctionContractsFromChecked(
 		if err != nil {
 			return t4iface.InterfaceFunctionContractsV1{}, err
 		}
-		report.Functions = append(report.Functions, t4iface.InterfaceFunctionContractV1{
-			Name:     name,
-			Digest:   contract.Digest,
-			Contract: contract,
-		})
+		entry, err := interfaceFunctionContractV5(contract)
+		if err != nil {
+			return t4iface.InterfaceFunctionContractsV1{}, err
+		}
+		report.Functions = append(report.Functions, entry)
 		seen[name] = true
 	}
 	if err := attachInterfaceReleaseContract(&report, checked); err != nil {
@@ -6878,7 +6934,7 @@ func attachInterfaceReleaseContract(
 	_, roots := interfaceReleaseDescriptorRoots(report.Functions)
 	if checked.ReleaseABI != releasecontract.ReleaseABIV1 {
 		return fmt.Errorf(
-			"checked release ABI %q, want %q for interface v4",
+			"checked release ABI %q, want %q for interface v5",
 			checked.ReleaseABI,
 			releasecontract.ReleaseABIV1,
 		)
@@ -6931,11 +6987,44 @@ func attachInterfaceReleaseContract(
 	if err != nil {
 		return fmt.Errorf("interface release descriptor closure: %w", err)
 	}
-	report.Schema = t4iface.InterfaceContractsSchemaV4
+	report.Schema = t4iface.InterfaceContractsSchemaV5
 	report.OwnerTokenABI = callabi.OwnerTokenABIContractSchemaV1
+	report.MemoryCallABI = callabi.MemoryCallABIContractDigestV3
 	report.ReleaseABI = checked.ReleaseABI
 	report.ReleaseDescriptorPool = &pool
 	return nil
+}
+
+func interfaceFunctionContractV5(
+	contract semantics.FunctionContractV1,
+) (t4iface.InterfaceFunctionContractV1, error) {
+	entry := t4iface.InterfaceFunctionContractV1{
+		Name:     contract.Name,
+		Digest:   contract.Digest,
+		Contract: contract,
+	}
+	for _, effect := range contract.Effects {
+		if effect != "mem" {
+			continue
+		}
+		entry.RequiresMemDomain = true
+		logicalDigest, err := callabi.DeriveLogicalCallABIDigestV3(
+			callabi.LogicalCallABIRequestV3{
+				FunctionContractDigest: contract.Digest,
+				RequiresMemDomain:      true,
+			},
+		)
+		if err != nil {
+			return t4iface.InterfaceFunctionContractV1{}, fmt.Errorf(
+				"interface contract %q logical CallABI: %w",
+				contract.Name,
+				err,
+			)
+		}
+		entry.LogicalCallABIDigest = logicalDigest
+		break
+	}
+	return entry, nil
 }
 
 func interfaceReleaseDescriptorRoots(

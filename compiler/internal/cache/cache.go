@@ -19,7 +19,9 @@ import (
 
 const compilerCacheABIVersion = ("linux-x64-memory-runtime-abi-v10-actor-ref-v2-" +
 	tobj.MemoryPlanSchemaV2 + "-" + tobj.MemoryLoweringSchemaV2 + "-" +
-	callabi.LinuxX64CallABISchemaV2)
+	tobj.ObjectRequirementProfileSchemaV1 + "-" +
+	callabi.LinuxX64CallABISchemaV3 + "-" + callabi.MemoryCallABIContractDigestV3 + "-" +
+	semantics.FunctionContractSchemaV3)
 
 func cacheDir(root, target string) string {
 	return filepath.Join(root, ".tetra_cache", target)
@@ -238,6 +240,8 @@ func BuildTypeSigMap(types map[string]*semantics.TypeInfo) (map[string]string, e
 			sig = "i32"
 		case semantics.TypeI64:
 			sig = "i64"
+		case semantics.TypeU32:
+			sig = "u32"
 		case semantics.TypeU8:
 			sig = "u8"
 		case semantics.TypeBool:
@@ -286,6 +290,16 @@ func BuildTypeSigMap(types map[string]*semantics.TypeInfo) (map[string]string, e
 				return "", err
 			}
 			sig = "optional{" + elemSig + "}"
+		case semantics.TypeOpaque:
+			sig = fmt.Sprintf(
+				"opaque{name=%s,slots=%d,compiler_owned=%t,affine=%t,phantom=%s,invariant=%s}",
+				info.Name,
+				info.SlotCount,
+				info.CompilerOwned,
+				info.Affine,
+				strings.Join(info.PhantomArgs, ","),
+				strings.Join(info.InvariantArgs, ","),
+			)
 		default:
 			return "", fmt.Errorf("unknown type kind")
 		}
@@ -375,6 +389,22 @@ func formatFuncSig(name string, sig semantics.FuncSig) string {
 	if err != nil {
 		contractDigest = "invalid:" + err.Error()
 	}
+	logicalCallABI := "none"
+	for _, effect := range sig.Effects {
+		if effect != "mem" {
+			continue
+		}
+		logicalCallABI, err = callabi.DeriveLogicalCallABIDigestV3(
+			callabi.LogicalCallABIRequestV3{
+				FunctionContractDigest: contractDigest,
+				RequiresMemDomain:      true,
+			},
+		)
+		if err != nil {
+			logicalCallABI = "invalid:" + err.Error()
+		}
+		break
+	}
 	params := make([]string, len(sig.ParamTypes))
 	for i, typ := range sig.ParamTypes {
 		ownership := ""
@@ -399,7 +429,7 @@ func formatFuncSig(name string, sig semantics.FuncSig) string {
 		throws = " throws " + sig.ThrowsType
 	}
 	return fmt.Sprintf(
-		"%s:%s(%s)->%s%s uses %s contract %s",
+		"%s:%s(%s)->%s%s uses %s contract %s memory_call_abi %s logical_call_abi %s",
 		prefix,
 		name,
 		strings.Join(params, ","),
@@ -407,6 +437,8 @@ func formatFuncSig(name string, sig semantics.FuncSig) string {
 		throws,
 		strings.Join(sig.Effects, ","),
 		contractDigest,
+		callabi.MemoryCallABIContractDigestV3,
+		logicalCallABI,
 	)
 }
 

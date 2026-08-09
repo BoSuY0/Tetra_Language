@@ -4852,10 +4852,6 @@ func CheckSourceNativeScalarDiagnostics(tgt ctarget.Target, deps FFICheckDeps) e
 			src  string
 		}{
 			{
-				name: "u32_param",
-				src:  "func native_probe(n: u32) -> Int:\n    return 0\n",
-			},
-			{
 				name: "u64_param",
 				src:  "func native_probe(n: u64) -> Int:\n    return 0\n",
 			},

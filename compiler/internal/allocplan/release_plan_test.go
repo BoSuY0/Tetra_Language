@@ -102,7 +102,8 @@ func TestBuildPropagatesAuthenticatedReleaseUnsupportedMarker(t *testing.T) {
 		t.Fatalf("BindReleaseLifecycleUnsupportedV1: %v", err)
 	}
 	prog := &plir.Program{
-		Schema:                plir.PLIRSchemaV2,
+		Schema:                plir.PLIRSchemaV3,
+		MemoryCallABI:         plir.MemoryCallABIContractV3,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		ReleaseDescriptorPool: pool,
 		Funcs: []plir.Function{{
@@ -163,7 +164,8 @@ func TestBuildPropagatesAuthenticatedAggregateReleaseUnsupportedMarker(
 		t.Fatalf("BindReleaseLifecycleUnsupportedV1: %v", err)
 	}
 	prog := &plir.Program{
-		Schema:                plir.PLIRSchemaV2,
+		Schema:                plir.PLIRSchemaV3,
+		MemoryCallABI:         plir.MemoryCallABIContractV3,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		ReleaseDescriptorPool: pool,
 		Funcs: []plir.Function{{
@@ -700,7 +702,8 @@ func releaseProgramForAllocPlanTest(
 		t.Fatalf("FinalizeReleaseBindingV1: %v", err)
 	}
 	prog := t05SyntheticProgram("main", plir.EscapeNoEscape)
-	prog.Schema = plir.PLIRSchemaV2
+	prog.Schema = plir.PLIRSchemaV3
+	prog.MemoryCallABI = plir.MemoryCallABIContractV3
 	prog.ReleaseABI = releasecontract.ReleaseABIV1
 	prog.ReleaseDescriptorPool = pool
 	prog.Funcs[0].ReleaseBindings = []releasecontract.ReleaseBindingV1{binding}

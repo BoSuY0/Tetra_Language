@@ -62,6 +62,27 @@ type canonicalAssignmentRelease struct {
 	bindingLocal       int
 }
 
+func (f *canonicalReleaseFunction) shiftValueLocalsForCallABIV3(
+	logicalParamSlots int,
+	totalHidden int,
+	sourceShift int,
+) {
+	if f == nil || totalHidden <= 0 && sourceShift <= 0 {
+		return
+	}
+	for id, binding := range f.bindings {
+		if binding.local < 0 {
+			continue
+		}
+		if binding.local < logicalParamSlots {
+			binding.local += sourceShift
+		} else {
+			binding.local += totalHidden
+		}
+		f.bindings[id] = binding
+	}
+}
+
 func canonicalReleaseStorageForDescriptor(
 	descriptor releasecontract.ReleaseDescriptorV1,
 ) (canonicalReleaseStorage, bool) {
@@ -358,7 +379,8 @@ func buildCanonicalReleaseFunction(
 				local, ok = checked.Locals[localName]
 			}
 		}
-		if !ok && kind == "local" && name == "$return" &&
+		if !ok && (kind == "local" || kind == "alloc_intent") &&
+			name == "$return" &&
 			canonicalOwnedSliceType(binding.TypeName) {
 			local = semantics.LocalInfo{
 				Base:      -1,
@@ -368,9 +390,10 @@ func buildCanonicalReleaseFunction(
 			ok = true
 		}
 		if !ok {
-			return nil, canonicalReleaseUnsupported(
+			return nil, fmt.Errorf(
+				"lower: canonical release lowering %s unknown local release binding %q",
 				checked.Name,
-				"unknown local release binding",
+				binding.ValueID,
 			)
 		}
 		entry := strings.HasPrefix(binding.BirthID, "entry:param:")
@@ -1263,11 +1286,15 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					fn.Instrs[index+1].Local == binding.local
 			case canonicalReleaseStorageAllocation:
 				_, tokenLocal, tokenOK := f.bindingForRef(ref)
-				storesBinding := index+2 < len(fn.Instrs) &&
-					fn.Instrs[index+1].Kind == ir.IRStoreLocal &&
-					fn.Instrs[index+1].Local == binding.local+1 &&
-					fn.Instrs[index+2].Kind == ir.IRStoreLocal &&
-					fn.Instrs[index+2].Local == binding.local
+				storesBinding := binding.local == -1 &&
+					binding.localName == "$return"
+				if !storesBinding {
+					storesBinding = index+2 < len(fn.Instrs) &&
+						fn.Instrs[index+1].Kind == ir.IRStoreLocal &&
+						fn.Instrs[index+1].Local == binding.local+1 &&
+						fn.Instrs[index+2].Kind == ir.IRStoreLocal &&
+						fn.Instrs[index+2].Local == binding.local
+				}
 				if !storesBinding {
 					storesBinding = canonicalReleaseBindingStoredAfter(
 						fn,

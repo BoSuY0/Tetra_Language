@@ -13,14 +13,38 @@ import (
 )
 
 type linuxX64OwnerTokenLoweringABI struct {
-	contract callabi.LinuxX64CallABIV2
+	contract callabi.LinuxX64CallABIV3
+}
+
+func backendImplicitSRetSlots(abi *linuxX64OwnerTokenLoweringABI) int {
+	if abi != nil && abi.contract.SRetFrame != nil {
+		return 1
+	}
+	return 0
 }
 
 func physicalParamSlots(logical int, abi *linuxX64OwnerTokenLoweringABI) int {
 	if abi == nil {
 		return logical
 	}
-	return abi.contract.PhysicalParamSlots
+	return abi.contract.PhysicalParamSlots - backendImplicitSRetSlots(abi)
+}
+
+func physicalSourceValueBaseSlot(abi *linuxX64OwnerTokenLoweringABI) int {
+	if abi == nil {
+		return 0
+	}
+	return abi.contract.SourceValueBaseSlot - backendImplicitSRetSlots(abi)
+}
+
+func physicalMetadataLocalSlot(
+	abi *linuxX64OwnerTokenLoweringABI,
+	physicalSlot int,
+) int {
+	if abi == nil || physicalSlot < 0 {
+		return physicalSlot
+	}
+	return physicalSlot - backendImplicitSRetSlots(abi)
 }
 
 func physicalCallABIDigest(abi *linuxX64OwnerTokenLoweringABI) string {
@@ -28,6 +52,13 @@ func physicalCallABIDigest(abi *linuxX64OwnerTokenLoweringABI) string {
 		return ""
 	}
 	return abi.contract.Digest
+}
+
+func logicalCallABIDigest(abi *linuxX64OwnerTokenLoweringABI) string {
+	if abi == nil {
+		return ""
+	}
+	return abi.contract.LogicalDigest
 }
 
 func deriveLinuxX64OwnerTokenLoweringABI(
@@ -38,14 +69,22 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 	target string,
 	enabled bool,
 ) (*linuxX64OwnerTokenLoweringABI, error) {
-	if target != "linux-x64" || !enabled {
+	requiresMemDomain := functionRequiresMemoryDomain(sig)
+	if target != "" && target != "linux-x64" && requiresMemDomain {
+		return nil, fmt.Errorf(
+			"lower: target %q has no physical adapter for hidden Memory CallABI v3",
+			target,
+		)
+	}
+	if target != "linux-x64" || (!enabled && !requiresMemDomain) {
 		return nil, nil
 	}
-	abi, err := physicalabi.DeriveLinuxX64FunctionWithReleaseDescriptors(
+	abi, err := physicalabi.DeriveLinuxX64FunctionV3WithOwnerTokenMode(
 		name,
 		sig,
 		types,
 		descriptors,
+		enabled,
 	)
 	if err != nil {
 		return nil, err
@@ -53,32 +92,75 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 	if abi == nil {
 		return nil, nil
 	}
-	if abi.Transport != callabi.LinuxX64ReturnRegistersV2 {
-		return nil, fmt.Errorf(
-			"lower: function %q owner-token ABI requires unsupported sret transport",
-			name,
-		)
-	}
 	return &linuxX64OwnerTokenLoweringABI{contract: *abi}, nil
 }
 
-func shiftCheckedFuncLocalsForHiddenOwnerTokens(
+func functionRequiresMemoryDomain(sig semantics.FuncSig) bool {
+	for _, effect := range sig.Effects {
+		if effect == "mem" {
+			return true
+		}
+	}
+	return false
+}
+
+func shiftCheckedFuncLocalsForCallABIV3(
 	fn semantics.CheckedFunc,
-	hidden int,
+	abi *linuxX64OwnerTokenLoweringABI,
+	releaseFn *canonicalReleaseFunction,
 ) semantics.CheckedFunc {
-	if hidden <= 0 {
+	if abi == nil {
+		return fn
+	}
+	totalHidden := physicalParamSlots(fn.ParamSlots, abi) - fn.ParamSlots
+	sourceShift := physicalSourceValueBaseSlot(abi)
+	if totalHidden <= 0 && sourceShift <= 0 {
 		return fn
 	}
 	locals := make(map[string]semantics.LocalInfo, len(fn.Locals))
 	for name, local := range fn.Locals {
-		if local.Base >= fn.ParamSlots {
-			local.Base += hidden
+		if local.Base < fn.ParamSlots {
+			local.Base += sourceShift
+		} else {
+			local.Base += totalHidden
 		}
 		locals[name] = local
 	}
 	fn.Locals = locals
-	fn.LocalSlots += hidden
+	fn.LocalSlots += totalHidden
+	releaseFn.shiftValueLocalsForCallABIV3(
+		fn.ParamSlots,
+		totalHidden,
+		sourceShift,
+	)
 	return fn
+}
+
+func (l *lowerer) emitMemoryCallABIV3Binding(
+	call *frontend.CallExpr,
+	abi *linuxX64OwnerTokenLoweringABI,
+) error {
+	if abi == nil || !abi.contract.RequiresMemDomain {
+		return nil
+	}
+	if l.memoryDomainLocal < 0 || l.allocatorAuthorityLocal < 0 {
+		return fmt.Errorf(
+			"%s: CallABI v3 call %q has no authenticated caller memory binding",
+			frontend.FormatPos(call.At),
+			call.Name,
+		)
+	}
+	l.emit(ir.IRInstr{
+		Kind:  ir.IRLoadLocal,
+		Local: l.memoryDomainLocal,
+		Pos:   call.At,
+	})
+	l.emit(ir.IRInstr{
+		Kind:  ir.IRLoadLocal,
+		Local: l.allocatorAuthorityLocal,
+		Pos:   call.At,
+	})
+	return nil
 }
 
 func (l *lowerer) installLinuxX64ParamOwnerTokens(
@@ -111,7 +193,8 @@ func (l *lowerer) installLinuxX64ParamOwnerTokens(
 		if index < 0 || index >= len(fn.Decl.Params) {
 			return fmt.Errorf("lower: function %q owner-token parameter index is invalid", fn.Name)
 		}
-		l.islandSliceOwnerTokens[fn.Decl.Params[index].Name] = token.Slot
+		l.islandSliceOwnerTokens[fn.Decl.Params[index].Name] =
+			physicalMetadataLocalSlot(abi, token.Slot)
 	}
 	return nil
 }
@@ -168,7 +251,7 @@ func (f *canonicalReleaseFunction) installLinuxX64EntryMetadataLocals(
 		if _, duplicate := lanes[key]; duplicate {
 			return fmt.Errorf("lower: duplicate physical entry metadata lane %#v", key)
 		}
-		lanes[key] = slot.Slot
+		lanes[key] = physicalMetadataLocalSlot(abi, slot.Slot)
 	}
 	used := make(map[laneKey]struct{}, len(lanes))
 	paramIndexes := make([]int, 0, len(entryByParam))
@@ -313,6 +396,66 @@ func (l *lowerer) captureLinuxX64CallResultOwnerToken(
 	return l.captureLinuxX64CallResultOwnerTokenTo(call, abi, 0, false)
 }
 
+func (l *lowerer) normalizeLinuxX64ThrowCallResultV3(
+	call *frontend.CallExpr,
+	sig semantics.FuncSig,
+	abi *linuxX64OwnerTokenLoweringABI,
+) error {
+	if abi == nil || !abi.contract.Throws {
+		return nil
+	}
+	successSlots, errorSlots, compact, err := throwingLayout(
+		sig.ReturnType,
+		sig.ThrowsType,
+		l.types,
+	)
+	if err != nil {
+		return err
+	}
+	wantPhysical := successSlots + errorSlots + 1
+	if len(abi.contract.OwnerTokens.Lanes) != 0 ||
+		abi.contract.InoutValueSlots != 0 ||
+		abi.contract.ResultSlotCount != wantPhysical ||
+		abi.contract.StatusSlot != wantPhysical-1 {
+		return fmt.Errorf(
+			"%s: unsupported owned/inout throwing CallABI v3 result layout for %q",
+			frontend.FormatPos(call.At),
+			call.Name,
+		)
+	}
+	if !compact {
+		return nil
+	}
+	if successSlots != 1 || errorSlots != 1 || sig.ReturnSlots != 2 {
+		return fmt.Errorf(
+			"%s: invalid compact throwing source layout for %q",
+			frontend.FormatPos(call.At),
+			call.Name,
+		)
+	}
+	statusLocal := l.allocScratchSlots(1)
+	errorLocal := l.allocScratchSlots(1)
+	successLocal := l.allocScratchSlots(1)
+	selectedLocal := l.allocScratchSlots(1)
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: statusLocal, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: errorLocal, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: successLocal, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: errorLocal, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: selectedLocal, Pos: call.At})
+	successLabel := l.newLabel()
+	selectedLabel := l.newLabel()
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: statusLocal, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: successLabel, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: selectedLabel, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: successLabel, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: successLocal, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: selectedLocal, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: selectedLabel, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: selectedLocal, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: statusLocal, Pos: call.At})
+	return nil
+}
+
 func (l *lowerer) captureLinuxX64CallResultOwnerTokenTo(
 	call *frontend.CallExpr,
 	abi *linuxX64OwnerTokenLoweringABI,
@@ -358,6 +501,8 @@ func (l *lowerer) captureLinuxX64CallResultOwnerTokenTo(
 func (l *lowerer) emitLinuxX64ReturnOwnerToken(
 	expr frontend.Expr,
 	pos frontend.Position,
+	transferTokenLocal int,
+	hasTransferToken bool,
 ) error {
 	if l.physicalOwnerTokenABI == nil {
 		return nil
@@ -378,6 +523,16 @@ func (l *lowerer) emitLinuxX64ReturnOwnerToken(
 		)
 	}
 	local, ok := l.islandSliceOwnerTokenForExpr(expr)
+	if hasTransferToken {
+		if ok && local != transferTokenLocal {
+			return fmt.Errorf(
+				"%s: physical and canonical return owner tokens disagree",
+				frontend.FormatPos(pos),
+			)
+		}
+		local = transferTokenLocal
+		ok = true
+	}
 	if !ok {
 		return fmt.Errorf(
 			"%s: cannot resolve physical owner token for returned value",

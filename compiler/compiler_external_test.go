@@ -351,10 +351,24 @@ uses alloc, mem:
 	for _, tt := range tests {
 		t.Run(tt.target, func(t *testing.T) {
 			outPath := filepath.Join(dir, strings.ReplaceAll(tt.target, "-", "_"))
-			if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, tt.target, compiler.BuildOptions{
+			_, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, tt.target, compiler.BuildOptions{
 				Jobs:            1,
 				EmitAllocReport: true,
-			}); err != nil {
+			})
+			if tt.target != "linux-x64" {
+				want := "target \"" + tt.target +
+					"\" has no physical adapter for hidden Memory CallABI v3"
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("BuildFileWithStatsOpt error = %v, want %q", err, want)
+				}
+				for _, artifact := range []string{outPath, outPath + ".alloc.json"} {
+					if _, statErr := os.Stat(artifact); !os.IsNotExist(statErr) {
+						t.Fatalf("unsupported target wrote %s (stat error %v)", artifact, statErr)
+					}
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("BuildFileWithStatsOpt: %v", err)
 			}
 
@@ -1843,10 +1857,6 @@ func borrowed(xs: borrow []u8) -> borrow []u8
 uses mem:
     return xs.window(0, 1).borrow()
 
-func owned(xs: borrow []u8) -> []u8
-uses alloc, mem:
-    return xs.copy()
-
 func mutate(dst: inout []u8) -> Int
 uses mem:
     dst[0] = 1
@@ -1861,10 +1871,9 @@ uses actors, alloc, capability, islands, mem, runtime:
     var xs: []u8 = make_u8(2)
     xs[0] = 3
     let view: []u8 = borrowed(xs)
-    let copied: []u8 = owned(view)
     var dst: []u8 = make_u8(2)
     let _mutated: Int = mutate(dst)
-    g_counter = copied[0]
+    g_counter = view[0]
     let task: task.i32 = core.task_spawn_i32("worker")
     let joined: Int = core.task_join_i32(task)
     let peer: actor = core.spawn("worker")
@@ -1893,6 +1902,40 @@ uses actors, alloc, capability, islands, mem, runtime:
 		t.Fatalf("read memory report: %v", err)
 	}
 	memoryText := string(memoryRaw)
+	ownedSrcPath := filepath.Join(dir, "owned-report.tetra")
+	ownedOutPath := filepath.Join(dir, "owned-report")
+	ownedSrc := `
+func owned(xs: borrow []u8) -> []u8
+uses alloc, mem:
+    return xs.copy()
+
+func main() -> Int
+uses alloc, mem:
+    var xs: []u8 = make_u8(2)
+    let copied: []u8 = owned(xs)
+    return copied[0]
+`
+	if err := os.WriteFile(ownedSrcPath, []byte(ownedSrc), 0o644); err != nil {
+		t.Fatalf("write owned source: %v", err)
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(
+		ownedSrcPath,
+		ownedOutPath,
+		"linux-x64",
+		compiler.BuildOptions{
+			Jobs:             1,
+			EmitPLIR:         true,
+			EmitMemoryReport: true,
+			MemoryRuntimeV2:  true,
+		},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt owned report: %v", err)
+	}
+	ownedMemoryRaw, err := os.ReadFile(ownedOutPath + ".memory.json")
+	if err != nil {
+		t.Fatalf("read owned memory report: %v", err)
+	}
+	memoryText += "\n" + string(ownedMemoryRaw)
 	for _, want := range []string{
 		`"claim": "returns_borrow_from_param"`,
 		`"claim": "may_return_region"`,
@@ -2008,6 +2051,7 @@ func buildMemoryReportFactKeys(
 	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
 		Jobs:             1,
 		EmitMemoryReport: true,
+		MemoryRuntimeV2:  true,
 	}); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt %s: %v", outPath, err)
 	}

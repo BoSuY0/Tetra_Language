@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -61,6 +62,9 @@ func TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsum
 	if summary.SchemaVersion != IncrementalModuleSummarySchemaVersion {
 		t.Fatalf("schema = %q", summary.SchemaVersion)
 	}
+	if summary.MemoryCallABI != callabi.MemoryCallABIContractDigestV3 {
+		t.Fatalf("memory CallABI = %q", summary.MemoryCallABI)
+	}
 	if summary.Module != "app.main" || summary.Target != "linux-x64" ||
 		summary.BuildTag != "alloc-stack-v1" {
 		t.Fatalf("summary identity = %#v", summary)
@@ -82,6 +86,7 @@ func TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsum
 		"dependency_hash_contract",
 		"public_api_hash",
 		"cross_module_signature_inputs",
+		"memory_call_abi_v3",
 		"non_consumer_boundary",
 	} {
 		if !containsString(summary.ValidationRows, row) {
@@ -115,7 +120,11 @@ func TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsum
 
 	for name, mutate := range map[string]func(IncrementalModuleSummary) IncrementalModuleSummary{
 		"wrong schema": func(s IncrementalModuleSummary) IncrementalModuleSummary {
-			s.SchemaVersion = "tetra.incremental.module_summary.v2"
+			s.SchemaVersion = "tetra.incremental.module_summary.v1"
+			return s
+		},
+		"missing memory CallABI": func(s IncrementalModuleSummary) IncrementalModuleSummary {
+			s.MemoryCallABI = ""
 			return s
 		},
 		"missing dependency hash": func(s IncrementalModuleSummary) IncrementalModuleSummary {
@@ -127,6 +136,7 @@ func TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsum
 				"source_hash",
 				"public_api_hash",
 				"cross_module_signature_inputs",
+				"memory_call_abi_v3",
 				"non_consumer_boundary",
 			}
 			return s

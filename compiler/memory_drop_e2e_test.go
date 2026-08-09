@@ -120,13 +120,11 @@ func TestLinuxX64OwnedSliceSelfConsumeReturnTransportsHiddenOwnerToken(
 		BuildOptions{Jobs: 1, PhysicalOwnerTokenABI: true},
 		nil,
 	)
-	if err != nil {
-		t.Fatalf("macos target-neutral lowering: %v", err)
-	}
-	macPass := findIRFuncForMemoryTest(t, macResult.Program.Funcs, "pass")
-	if macPass.ParamSlots != 2 || macPass.ReturnSlots != 2 ||
-		macPass.CallABIDigest != "" {
-		t.Fatalf("macos nonclaim gained linux owner-token ABI: %#v", macPass)
+	if err == nil || macResult != nil || !strings.Contains(
+		err.Error(),
+		`target "macos-x64" has no physical adapter for hidden Memory CallABI v3`,
+	) {
+		t.Fatalf("macos CallABI v3 adapter rejection = result %#v, error %v", macResult, err)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/islandkernel"
 	"tetra_language/compiler/internal/module"
@@ -111,6 +112,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	protocols := make(map[string]protocolContext)
 	actors := make([]actorContext, 0)
 	actorStateFieldsByMethod := make(map[string]map[string]ActorStateField)
+	actorStateDescriptorsByMethod := make(map[string]*ActorStateDescriptorV1)
 	checked := CheckedProgram{
 		MainIndex:          -1,
 		Types:              types,
@@ -332,6 +334,13 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		if isArrayTypeName(name) {
 			return nil, fmt.Errorf("invalid array type '%s'", name)
 		}
+		if info, handled, err := ensureBuiltinActorTaskTypeInfoV1(
+			name,
+			types,
+			buildType,
+		); handled {
+			return info, err
+		}
 		if isTargetLayoutOnlyScalar(name) {
 			return nil, targetLayoutOnlyScalarError(name)
 		}
@@ -496,13 +505,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if fieldSlots <= 0 {
 				fieldSlots = 1
 			}
-			if slot+fieldSlots > MaxActorStateSlots {
+			if slot > MaxActorStateBytesV1/8-fieldSlots {
 				return nil, fmt.Errorf(
-					"%s: actor '%s' state supports at most %d slots, got %d",
+					"%s: actor '%s' state exceeds the %d-byte descriptor bound",
 					frontend.FormatPos(field.At),
 					displayTypeName(actorName, ctx.module),
-					MaxActorStateSlots,
-					slot+fieldSlots,
+					MaxActorStateBytesV1,
 				)
 			}
 			if field.Init == nil {
@@ -532,6 +540,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			stateField := ActorStateField{
 				Name:     field.Name,
 				Slot:     slot,
+				Slots:    fieldSlots,
 				TypeName: resolved,
 				Mutable:  field.Mutable,
 				Const:    field.Const,
@@ -544,6 +553,22 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				}
 			}
 			slot += fieldSlots
+		}
+		var descriptorFields map[string]ActorStateField
+		if len(ctx.decl.Methods) > 0 {
+			descriptorFields = actorStateFieldsByMethod[checkedFuncFullName(
+				ctx.module,
+				ctx.decl.Methods[0],
+			)]
+		}
+		descriptor, err := buildActorStateDescriptorV1(actorName, descriptorFields, types)
+		if err != nil {
+			return nil, err
+		}
+		for _, method := range ctx.decl.Methods {
+			methodName := checkedFuncFullName(ctx.module, method)
+			descriptorCopy := descriptor
+			actorStateDescriptorsByMethod[methodName] = &descriptorCopy
 		}
 	}
 
@@ -972,6 +997,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				); err != nil {
 					return nil, err
 				}
+				if err := callabi.ValidateExternalMemoryCallABIV3(
+					fn.ExportName != "",
+					effects,
+				); err != nil {
+					return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)
+				}
 				policy, err := parseFunctionClausePolicy(fn)
 				if err != nil {
 					return nil, err
@@ -1197,6 +1228,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			); err != nil {
 				return nil, err
 			}
+			if err := callabi.ValidateExternalMemoryCallABIV3(
+				fn.ExportName != "",
+				effects,
+			); err != nil {
+				return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)
+			}
 			policy, err := parseFunctionClausePolicy(fn)
 			if err != nil {
 				return nil, err
@@ -1241,7 +1278,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					types,
 				),
 				ReturnResourcePath: "",
-				Effects:            effects,
+				ActorStateDescriptor: cloneActorStateDescriptorV1(
+					actorStateDescriptorsByMethod[fullName],
+				),
+				Effects: effects,
 			}, types)
 			if err != nil {
 				return nil, err
@@ -2189,6 +2229,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				ReturnSlots:           sig.ReturnSlots,
 				Effects:               append([]string(nil), sig.Effects...),
 				TouchesMutableGlobals: sig.TouchesMutableGlobals,
+				ActorStateDescriptor:  cloneActorStateDescriptorV1(actorStateDescriptorsByMethod[fullName]),
 			})
 		}
 	}
@@ -2203,6 +2244,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		}
 	}
 	markPublicSyntheticCallableTargets(world, checked.FuncSigs)
+	if err := validateNoActorTaskLegacyMixV1(checked.FuncSigs); err != nil {
+		return nil, err
+	}
 	if err := populateSemanticReleaseContracts(&checked); err != nil {
 		return nil, err
 	}
@@ -4533,6 +4577,9 @@ func returnRegionSummaryForInterfaceExpr(
 		return nil, err
 	}
 	if !typesCompatibleWithNullPtr(returnType, tname, expr) {
+		if reason := scalarTypeMismatchReasonV1(returnType, tname); reason != "" {
+			return nil, fmt.Errorf("%s: %s", frontend.FormatPos(expr.Pos()), reason)
+		}
 		return nil, fmt.Errorf(
 			"%s: type mismatch: expected '%s', got '%s'",
 			frontend.FormatPos(expr.Pos()),
@@ -5598,7 +5645,7 @@ func injectActorStateLocals(
 		}
 		locals[name] = LocalInfo{
 			Base:           -1,
-			SlotCount:      1,
+			SlotCount:      field.Slots,
 			TypeName:       field.TypeName,
 			Mutable:        field.Mutable,
 			Const:          field.Const,
@@ -20142,6 +20189,9 @@ func checkReturnStmt(
 		}
 	}
 	if !typesCompatibleWithNullPtr(returnType, tname, s.Value) {
+		if reason := scalarTypeMismatchReasonV1(returnType, tname); reason != "" {
+			return fmt.Errorf("%s: %s", frontend.FormatPos(s.At), reason)
+		}
 		return fmt.Errorf(
 			"%s: return type mismatch: expected '%s', got '%s'",
 			frontend.FormatPos(s.At),
@@ -20909,6 +20959,9 @@ func checkStmts(
 				}
 			}
 			if !typesCompatibleWithNullPtr(resolved, valType, s.Value) {
+				if reason := scalarTypeMismatchReasonV1(resolved, valType); reason != "" {
+					return fmt.Errorf("%s: %s", frontend.FormatPos(s.At), reason)
+				}
 				return fmt.Errorf(
 					"%s: type mismatch: expected '%s', got '%s'",
 					frontend.FormatPos(s.At),
@@ -21438,6 +21491,9 @@ func checkStmts(
 				}
 			}
 			if !typesCompatibleWithNullPtr(targetType, valType, s.Value) {
+				if reason := scalarTypeMismatchReasonV1(targetType, valType); reason != "" {
+					return fmt.Errorf("%s: %s", frontend.FormatPos(s.At), reason)
+				}
 				return fmt.Errorf(
 					"%s: type mismatch: expected '%s', got '%s'",
 					frontend.FormatPos(s.At),

@@ -154,7 +154,7 @@ func TestAllocationLengthMakeConstructorsRejectByteSizeOverflowLinuxX64(t *testi
 	}
 }
 
-func TestAllocationLengthMakeConstructorsWasmBuildOnly(t *testing.T) {
+func TestAllocationLengthMakeConstructorsWasmCallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, islands, mem:
     var total = 0
@@ -179,14 +179,9 @@ uses alloc, islands, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 
@@ -831,7 +826,7 @@ func TestBuildIslandMakeBoolSliceSmoke(t *testing.T) {
 	}
 }
 
-func TestSliceBoolWasmBuildOnlyMakeBoolSmoke(t *testing.T) {
+func TestSliceBoolWasmMakeBoolCallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, mem:
     var xs: []bool = make_bool(2)
@@ -848,18 +843,13 @@ uses alloc, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 
-func TestSliceBoolWasmBuildOnlyIslandMakeBoolSmoke(t *testing.T) {
+func TestSliceBoolWasmIslandMakeBoolCallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, islands, mem:
     island(64) as isl:
@@ -874,18 +864,13 @@ uses alloc, islands, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 
-func TestSliceWasmBuildOnlyIslandMakeU8I32Smoke(t *testing.T) {
+func TestSliceWasmIslandMakeU8I32CallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, islands, mem:
     island(64) as isl:
@@ -903,14 +888,9 @@ uses alloc, islands, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 
@@ -1048,7 +1028,7 @@ func TestBuildIslandMakeU16SliceSmoke(t *testing.T) {
 	}
 }
 
-func TestSliceU16WasmBuildOnlyIslandMakeU16Smoke(t *testing.T) {
+func TestSliceU16WasmIslandMakeU16CallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, islands, mem:
     island(64) as isl:
@@ -1064,14 +1044,9 @@ uses alloc, islands, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 
@@ -1266,7 +1241,7 @@ func TestSliceWindowRejectsInvalidRangesBeforeConstruction(t *testing.T) {
 	}
 }
 
-func TestSliceViewConstructorsWasmBuildOnly(t *testing.T) {
+func TestSliceViewConstructorsWasmCallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, mem:
     var xs: []u8 = make_u8(4)
@@ -1282,14 +1257,9 @@ uses alloc, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 

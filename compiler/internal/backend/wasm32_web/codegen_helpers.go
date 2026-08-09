@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"sort"
 
+	"tetra_language/compiler/internal/backend/wasmscalar"
 	"tetra_language/compiler/internal/ir"
 )
 
@@ -15,6 +16,7 @@ func compileFunctionWithControlFlow(
 	data *dataBuilder,
 	funcIndexByName map[string]uint32,
 	consoleLogImport int,
+	scalarTrapImport uint32,
 	heapGlobalIndex uint32,
 	tempPtr int,
 	tempLen int,
@@ -186,6 +188,7 @@ func compileFunctionWithControlFlow(
 					data,
 					funcIndexByName,
 					consoleLogImport,
+					scalarTrapImport,
 					heapGlobalIndex,
 					tempPtr,
 					tempLen,
@@ -246,6 +249,7 @@ func emitWebNonControlInstr(
 	data *dataBuilder,
 	funcIndexByName map[string]uint32,
 	consoleLogImport int,
+	scalarTrapImport uint32,
 	heapGlobalIndex uint32,
 	tempPtr int,
 	tempLen int,
@@ -268,6 +272,20 @@ func emitWebNonControlInstr(
 		return nil
 	}
 	push := func(n int) { stackDepth += n }
+	handled, err := wasmscalar.Emit(
+		body,
+		instr,
+		scalarTrapImport,
+		wasmScalarTempsV1(fn, tempIdx, tempVal, tempByteLen),
+		pop,
+		push,
+	)
+	if err != nil {
+		return 0, err
+	}
+	if handled {
+		return stackDepth, nil
+	}
 
 	switch instr.Kind {
 	case ir.IRStrLit:
@@ -719,6 +737,9 @@ func verifyControlFlowStackModel(fn Function) (map[int]int, []int, error) {
 }
 
 func wasmStackEffect(instr ir.IRInstr) (int, int, bool) {
+	if pop, push, ok := wasmscalar.StackEffect(instr); ok {
+		return pop, push, true
+	}
 	switch instr.Kind {
 	case ir.IRWrite:
 		return 2, 0, true

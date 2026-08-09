@@ -8,7 +8,7 @@ import (
 )
 
 func TestVerifierRejectsContradictoryBorrowAndOwnershipFacts(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Values: []Value{{
 			ID:         "v0",
@@ -30,7 +30,7 @@ func TestVerifierRejectsContradictoryBorrowAndOwnershipFacts(t *testing.T) {
 }
 
 func TestVerifierRejectsNoEscapeOnEscapingValue(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Values: []Value{{
 			ID:         "v0",
@@ -52,7 +52,7 @@ func TestVerifierRejectsNoEscapeOnEscapingValue(t *testing.T) {
 }
 
 func TestVerifierRejectsBorrowedFactWithoutNoEscape(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Values: []Value{{
 			ID:         "v0",
@@ -74,7 +74,7 @@ func TestVerifierRejectsBorrowedFactWithoutNoEscape(t *testing.T) {
 }
 
 func TestVerifierRejectsDerivedWindowWithoutSource(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Values: []Value{{
 			ID:         "view",
@@ -97,7 +97,7 @@ func TestVerifierRejectsDerivedWindowWithoutSource(t *testing.T) {
 }
 
 func TestVerifierRejectsContradictoryProvenanceFacts(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Values: []Value{{
 			ID:         "v0",
@@ -120,7 +120,7 @@ func TestVerifierRejectsContradictoryProvenanceFacts(t *testing.T) {
 }
 
 func TestVerifierRejectsNoHeapAllocationOnAllocationIntent(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Values: []Value{{
 			ID:   "alloc",
@@ -153,7 +153,7 @@ func TestVerifierRejectsNoHeapAllocationOnAllocationIntent(t *testing.T) {
 }
 
 func TestVerifierRejectsCopyAllocationWithoutOwnedFact(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Values: []Value{{
 			ID:   "copy",
@@ -1592,6 +1592,6 @@ func assertUnsafeNoteContains(t *testing.T, fn Function, needles ...string) {
 	t.Fatalf(
 		"missing unsafe op note containing %v:\n%s",
 		needles,
-		FormatText(&Program{Funcs: []Function{fn}}),
+		FormatText(&Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{fn}}),
 	)
 }

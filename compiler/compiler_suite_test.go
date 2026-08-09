@@ -20,6 +20,7 @@ import (
 	"testing"
 	"tetra_language/compiler/internal/actorsrt"
 	"tetra_language/compiler/internal/allocplan"
+	"tetra_language/compiler/internal/backend/wasm32_web"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
@@ -55,30 +56,8 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 				"x86 function-pointer FFI diagnostics",
 				"x86 source native scalar diagnostics",
 				"x86 stdout executable smoke",
-				"x86 stderr fd runtime smoke",
-				"x86 allocator executable smoke",
-				"x86 allocator failure executable smoke",
-				"x86 raw memory bounds executable smoke",
-				"x86 raw pointer slot executable smoke",
-				"x86 raw pointer offset slot executable smoke",
-				"x86 island free executable smoke",
-				"x86 stdlib runtime boundary diagnostics",
-				"x86 filesystem runtime smoke",
-				"x86 filesystem scheduler composition smoke",
-				"x86 time runtime smoke",
-				"x86 single-actor self-host runtime smoke",
-				"x86 single-task self-host runtime smoke",
-				"x86 typed-task self-host runtime smoke",
-				"x86 staged typed-task self-host runtime smoke",
-				"x86 task-group self-host runtime smoke",
-				"x86 typed-task-group self-host runtime smoke",
-				"x86 actor-state self-host runtime smoke",
+				"x86 hidden Memory CallABI v3 unsupported diagnostic",
 				"x86 ctx_switch object smoke",
-				"x86 target runtime boundary diagnostics",
-				"x86 networking runtime boundary diagnostics",
-				"x86 networking lifecycle runtime smoke",
-				"x86 surface/distributed runtime boundary diagnostics",
-				"x86 pointer atomic ABI width",
 			},
 		},
 		{
@@ -105,7 +84,7 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 				"windows-x64 Win64 varargs and aggregates",
 				"windows-x64 object ABI smoke",
 				"windows-x64 source native scalar diagnostics",
-				"windows-x64 pointer atomic ABI width",
+				"windows-x64 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
@@ -116,7 +95,7 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 				"macos-x64 SysV varargs and aggregates",
 				"macos-x64 object ABI smoke",
 				"macos-x64 source native scalar diagnostics",
-				"macos-x64 pointer atomic ABI width",
+				"macos-x64 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
@@ -133,30 +112,8 @@ func TestRunTargetABIChecksCoversP21Targets(t *testing.T) {
 				"x32 function-pointer FFI diagnostics",
 				"x32 source native scalar diagnostics",
 				"x32 stdout executable smoke",
-				"x32 stderr fd runtime smoke",
-				"x32 allocator executable smoke",
-				"x32 allocator failure executable smoke",
-				"x32 raw memory bounds executable smoke",
-				"x32 raw pointer slot executable smoke",
-				"x32 raw pointer offset slot executable smoke",
-				"x32 island free executable smoke",
-				"x32 stdlib runtime boundary diagnostics",
-				"x32 time runtime smoke",
-				"x32 filesystem runtime smoke",
-				"x32 filesystem scheduler composition smoke",
-				"x32 single-actor self-host runtime smoke",
-				"x32 single-task self-host runtime smoke",
-				"x32 typed-task self-host runtime smoke",
-				"x32 staged typed-task self-host runtime smoke",
-				"x32 task-group self-host runtime smoke",
-				"x32 typed-task-group self-host runtime smoke",
-				"x32 actor-state self-host runtime smoke",
+				"x32 hidden Memory CallABI v3 unsupported diagnostic",
 				"x32 ctx_switch object smoke",
-				"x32 target runtime boundary diagnostics",
-				"x32 networking runtime boundary diagnostics",
-				"x32 networking lifecycle runtime smoke",
-				"x32 surface/distributed runtime boundary diagnostics",
-				"x32 pointer atomic ABI width",
 			},
 		},
 		{
@@ -357,8 +314,8 @@ func p21ABIHasString(items []string, want string) bool {
 
 // ---- actors_capacity_test.go ----
 
-func TestActorStateSlotLimitRejectsMoreThanEightBeforeRuntime(t *testing.T) {
-	requireCheckFileErrorContains(t, `
+func TestActorStateDescriptorAcceptsMoreThanEightTypedSlots(t *testing.T) {
+	requireCheckFileOK(t, `
 actor Slots:
     var s0: Int = 1
     var s1: Int = 2
@@ -377,58 +334,7 @@ func main() -> Int
 uses actors, runtime:
     let _peer: actor = core.spawn("Slots.run")
     return 0
-`, "actor 'Slots' state supports at most 8 slots, got 9")
-
-	tgt, ok := ctarget.Host()
-	if !ok {
-		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
-	}
-	if runtime.GOARCH != "amd64" {
-		t.Skip("amd64 only")
-	}
-
-	tmp := t.TempDir()
-	srcPath := filepath.Join(tmp, "actor_state_too_many_slots.tetra")
-	if err := os.WriteFile(srcPath, []byte(`
-actor Slots:
-    var s0: Int = 1
-    var s1: Int = 2
-    var s2: Int = 3
-    var s3: Int = 4
-    var s4: Int = 5
-    var s5: Int = 6
-    var s6: Int = 7
-    var s7: Int = 8
-    var s8: Int = 9
-    func run() -> Int
-    uses actors:
-        return s8
-
-func main() -> Int
-uses actors, runtime:
-    let _peer: actor = core.spawn("Slots.run")
-    return 0
-`), 0644); err != nil {
-		t.Fatalf("write source: %v", err)
-	}
-	outPath := filepath.Join(tmp, "actor_state_too_many_slots"+tgt.ExeExt)
-	_, err := BuildFileWithStatsOpt(
-		srcPath,
-		outPath,
-		tgt.Triple,
-		BuildOptions{Runtime: RuntimeBuiltin},
-	)
-	if err == nil {
-		t.Fatalf("expected build to fail before runtime for actor state slot limit")
-	}
-	if !strings.Contains(err.Error(), "actor 'Slots' state supports at most 8 slots, got 9") {
-		t.Fatalf("error = %v", err)
-	}
-	if _, statErr := os.Stat(outPath); statErr == nil {
-		t.Fatalf("unexpected output binary after semantic actor-state slot failure: %s", outPath)
-	} else if !os.IsNotExist(statErr) {
-		t.Fatalf("stat output: %v", statErr)
-	}
+`)
 }
 
 func TestActorStateSlotLimitAllowsEightSlots(t *testing.T) {
@@ -3371,26 +3277,41 @@ func TestCanonicalSelfHostRuntimeSources(t *testing.T) {
 
 func TestSelfHostRuntimeObjectsExportRequiredSymbols(t *testing.T) {
 	tests := []struct {
-		name   string
-		src    string
-		target string
+		name      string
+		src       string
+		target    string
+		supported bool
 	}{
-		{"sysv-linux", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x64"},
-		{"sysv-macos", filepath.Join("..", "__rt", "actors_sysv.tetra"), "macos-x64"},
-		{"sysv-linux-x32", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x32"},
-		{"win64", filepath.Join("..", "__rt", "actors_win64.tetra"), "windows-x64"},
+		{"sysv-linux", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x64", true},
+		{"sysv-macos", filepath.Join("..", "__rt", "actors_sysv.tetra"), "macos-x64", false},
+		{"sysv-linux-x32", filepath.Join("..", "__rt", "actors_sysv.tetra"), "linux-x32", false},
+		{"win64", filepath.Join("..", "__rt", "actors_win64.tetra"), "windows-x64", false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tmp := t.TempDir()
 			objPath := filepath.Join(tmp, "runtime.tobj")
-			if _, err := BuildFileWithStatsOpt(
+			_, err := BuildFileWithStatsOpt(
 				tt.src,
 				objPath,
 				tt.target,
 				BuildOptions{Emit: EmitLibrary},
-			); err != nil {
+			)
+			if !tt.supported {
+				want := fmt.Sprintf(
+					"target %q has no physical adapter for hidden Memory CallABI v3",
+					tt.target,
+				)
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("unsupported runtime object error = %v, want %q", err, want)
+				}
+				if _, statErr := os.Stat(objPath); !os.IsNotExist(statErr) {
+					t.Fatalf("unsupported runtime object wrote %s (stat error %v)", objPath, statErr)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("build runtime object: %v", err)
 			}
 			obj, err := ReadObject(objPath)
@@ -5133,19 +5054,17 @@ func TestRunTargetAtomicStressChecksCoversX86AndX64Family(t *testing.T) {
 			target: "x86",
 			names: []string{
 				"x86 atomic validation matrix",
-				"x86 atomic object matrix",
-				"x86 pointer atomic object width",
 				"x86 atomic concurrency stress oracle",
-				"x86 atomic diagnostics",
+				"x86 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
 			target: "x64",
 			names: []string{
 				"x64 atomic validation matrix",
+				"x64 atomic concurrency stress oracle",
 				"x64 atomic object matrix",
 				"x64 pointer atomic object width",
-				"x64 atomic concurrency stress oracle",
 				"x64 atomic diagnostics",
 			},
 		},
@@ -5153,30 +5072,24 @@ func TestRunTargetAtomicStressChecksCoversX86AndX64Family(t *testing.T) {
 			target: "windows-x64",
 			names: []string{
 				"windows-x64 atomic validation matrix",
-				"windows-x64 atomic object matrix",
-				"windows-x64 pointer atomic object width",
 				"windows-x64 atomic concurrency stress oracle",
-				"windows-x64 atomic diagnostics",
+				"windows-x64 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
 			target: "macos-x64",
 			names: []string{
 				"macos-x64 atomic validation matrix",
-				"macos-x64 atomic object matrix",
-				"macos-x64 pointer atomic object width",
 				"macos-x64 atomic concurrency stress oracle",
-				"macos-x64 atomic diagnostics",
+				"macos-x64 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 		{
 			target: "x32",
 			names: []string{
 				"x32 atomic validation matrix",
-				"x32 atomic object matrix",
-				"x32 pointer atomic object width",
 				"x32 atomic concurrency stress oracle",
-				"x32 atomic diagnostics",
+				"x32 hidden Memory CallABI v3 unsupported diagnostic",
 			},
 		},
 	}
@@ -5249,7 +5162,7 @@ func TestAtomicIRTargetInfoUsesX32PointerWidth(t *testing.T) {
 	}
 }
 
-func TestX86RejectsI64AtomicWithTargetDiagnostic(t *testing.T) {
+func TestX86RejectsMemoryAtomicBeforeObjectWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "atomic_i64_x86.tetra")
 	outPath := filepath.Join(tmp, "atomic_i64_x86.tobj")
@@ -5273,24 +5186,11 @@ uses alloc, capability, mem:
 		BuildOptions{Emit: EmitLibrary, Jobs: 1},
 	)
 	if err == nil {
-		t.Fatalf("expected x86 i64 atomic target diagnostic")
+		t.Fatalf("expected x86 hidden Memory CallABI v3 diagnostic")
 	}
-	diag := DiagnosticFromError(err)
-	if diag.Code != DiagnosticCodeTargetRuntime || diag.Severity != "error" {
-		t.Fatalf("diagnostic identity = %#v", diag)
-	}
-	for _, want := range []string{
-		"linux-x86",
-		"atomic load",
-		"64-bit",
-		"unsupported atomic width 64 bits",
-	} {
-		if !strings.Contains(diag.Message, want) {
-			t.Fatalf("message = %q, want substring %q", diag.Message, want)
-		}
-	}
-	if !strings.Contains(diag.Hint, "Use 8/16/32-bit or pointer atomics on linux-x86") {
-		t.Fatalf("hint = %q, want x86 atomic-width guidance", diag.Hint)
+	want := `target "linux-x86" has no physical adapter for hidden Memory CallABI v3`
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("error = %v, want substring %q", err, want)
 	}
 	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
 		t.Fatalf("x86 i64 atomic rejection wrote object %s, stat error = %v", outPath, statErr)
@@ -14694,28 +14594,10 @@ func ffi_nullable_ptr_param(n: nullable_ptr) -> Int:
 		},
 		{
 			target:   "linux-x86",
-			name:     "x86_u32_param",
-			typeName: "u32",
-			src: `@export("ffi_u32_param_c")
-func ffi_u32_param(n: u32) -> Int:
-    return 0
-`,
-		},
-		{
-			target:   "linux-x86",
 			name:     "x86_f64_return",
 			typeName: "f64",
 			src: `@export("ffi_f64_return_c")
 func ffi_f64_return() -> f64:
-    return 0
-`,
-		},
-		{
-			target:   "linux-x32",
-			name:     "x32_u32_param",
-			typeName: "u32",
-			src: `@export("ffi_u32_param_c")
-func ffi_u32_param(n: u32) -> Int:
     return 0
 `,
 		},
@@ -19195,6 +19077,14 @@ type targetNetworkingSmoke struct {
 	wantMachine uint16
 }
 
+func canonicalTargetNameForTest(name string) string {
+	tgt, err := ctarget.Parse(name)
+	if err != nil {
+		return name
+	}
+	return tgt.Triple
+}
+
 func testTargetNetworkingSocketOptions(t *testing.T, smoke targetNetworkingSmoke) {
 	t.Helper()
 	tmp := t.TempDir()
@@ -19318,26 +19208,17 @@ uses alloc, capability, io, mem:
 		outPath,
 		smoke.target,
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build %s net client read/write runtime: %v", smoke.label, err)
+	); err == nil || !strings.Contains(
+		err.Error(),
+		fmt.Sprintf(
+			"target %q has no physical adapter for hidden Memory CallABI v3",
+			canonicalTargetNameForTest(smoke.target),
+		),
+	) {
+		t.Fatalf("%s net client CallABI v3 rejection = %v", smoke.label, err)
 	}
-	assertELF32Machine(t, outPath, smoke.label+" net client read/write", smoke.wantMachine)
-	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
-	if stdout != "" || code != 0 {
-		t.Fatalf(
-			"%s net client read/write runtime stdout=%q exit=%d, want empty/0",
-			smoke.label,
-			stdout,
-			code,
-		)
-	}
-	select {
-	case err := <-accepted:
-		if err != nil {
-			t.Fatalf("accept/read/write from %s Tetra client: %v", smoke.label, err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatalf("server did not receive %s Tetra client connection", smoke.label)
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("unsupported %s net client wrote output (stat error %v)", smoke.label, statErr)
 	}
 }
 
@@ -19408,11 +19289,18 @@ uses alloc, capability, io, mem:
 		outPath,
 		smoke.target,
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build %s net server recv/send runtime: %v", smoke.label, err)
+	); err == nil || !strings.Contains(
+		err.Error(),
+		fmt.Sprintf(
+			"target %q has no physical adapter for hidden Memory CallABI v3",
+			canonicalTargetNameForTest(smoke.target),
+		),
+	) {
+		t.Fatalf("%s net server CallABI v3 rejection = %v", smoke.label, err)
 	}
-	assertELF32Machine(t, outPath, smoke.label+" net server recv/send", smoke.wantMachine)
-	runTargetTCPServerRecvSendOrSkip(t, outPath, smoke.label, port)
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("unsupported %s net server wrote output (stat error %v)", smoke.label, statErr)
+	}
 }
 
 func testTargetNetworkingEpollControlLifecycle(t *testing.T, smoke targetNetworkingSmoke) {
@@ -19558,11 +19446,18 @@ uses alloc, capability, io, mem:
 		outPath,
 		smoke.target,
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build %s net epoll readiness runtime: %v", smoke.label, err)
+	); err == nil || !strings.Contains(
+		err.Error(),
+		fmt.Sprintf(
+			"target %q has no physical adapter for hidden Memory CallABI v3",
+			canonicalTargetNameForTest(smoke.target),
+		),
+	) {
+		t.Fatalf("%s net readiness CallABI v3 rejection = %v", smoke.label, err)
 	}
-	assertELF32Machine(t, outPath, smoke.label+" net epoll readiness", smoke.wantMachine)
-	runTargetTCPServerReadinessOrSkip(t, outPath, smoke.label, port)
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("unsupported %s net readiness wrote output (stat error %v)", smoke.label, statErr)
+	}
 }
 
 func runTargetTCPServerReadinessOrSkip(t *testing.T, outPath string, label string, port int) {
@@ -20013,7 +19908,7 @@ func TestX32NetworkingSocketOptionsBuildsAndRunsWhenHostSupportsX32(t *testing.T
 	})
 }
 
-func TestX86NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+func TestX86NetworkingTCPClientReadWriteRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingTCPClientReadWrite(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20021,7 +19916,7 @@ func TestX86NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX86(t *test
 	})
 }
 
-func TestX32NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+func TestX32NetworkingTCPClientReadWriteRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingTCPClientReadWrite(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20029,7 +19924,7 @@ func TestX32NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX32(t *test
 	})
 }
 
-func TestX86NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+func TestX86NetworkingTCPServerRecvSendRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingTCPServerRecvSend(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20037,7 +19932,7 @@ func TestX86NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX86(t *testi
 	})
 }
 
-func TestX32NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+func TestX32NetworkingTCPServerRecvSendRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingTCPServerRecvSend(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -20061,7 +19956,7 @@ func TestX32NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX32(t *t
 	})
 }
 
-func TestX86NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX86(t *testing.T) {
+func TestX86NetworkingEpollReadinessRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingEpollReadiness(t, targetNetworkingSmoke{
 		target:      "x86",
 		label:       "x86",
@@ -20069,7 +19964,7 @@ func TestX86NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX86(t *testing.
 	})
 }
 
-func TestX32NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX32(t *testing.T) {
+func TestX32NetworkingEpollReadinessRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	testTargetNetworkingEpollReadiness(t, targetNetworkingSmoke{
 		target:      "x32",
 		label:       "x32",
@@ -24564,6 +24459,48 @@ uses alloc, mem:
 			report.Summary.Categories,
 		)
 	}
+	cmd := exec.Command(outPath)
+	if runOut, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf(
+			"CallABI v3 hash machine path execution failed: %v output=%q",
+			err,
+			runOut,
+		)
+	} else if len(runOut) != 0 {
+		t.Fatalf("CallABI v3 hash machine path stdout = %q, want empty", runOut)
+	}
+}
+
+func TestCallABIV3LinuxX64SRetBindingRunsEndToEnd(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	out, code := buildAndRun(t, `
+struct Eleven:
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+    i: Int
+    j: Int
+    k: Int
+
+func large(value: Int) -> Eleven
+uses mem:
+    return Eleven(a: value, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, k: 11)
+
+func main() -> Int
+uses mem:
+    let result: Eleven = large(1)
+    return result.k
+`)
+	if out != "" || code != 11 {
+		t.Fatalf("CallABI v3 sret run = output %q code %d, want empty/11", out, code)
+	}
 }
 
 func TestP120WindowsBackendReportDoesNotPromoteHashTableMainWithoutEmitterSupport(t *testing.T) {
@@ -24610,23 +24547,16 @@ uses alloc, mem:
 	if _, err := BuildFileWithStatsOpt(srcPath, outPath, "windows-x64", BuildOptions{
 		Runtime: RuntimeBuiltin,
 		Explain: true,
-	}); err != nil {
-		t.Fatalf("BuildFileWithStatsOpt windows-x64: %v", err)
+	}); err == nil || !strings.Contains(
+		err.Error(),
+		`target "windows-x64" has no physical adapter for hidden Memory CallABI v3`,
+	) {
+		t.Fatalf("BuildFileWithStatsOpt windows-x64 error = %v", err)
 	}
-	raw, err := os.ReadFile(outPath + ".backend.json")
-	if err != nil {
-		t.Fatalf("read backend report: %v", err)
-	}
-	var report backendReport
-	if err := json.Unmarshal(raw, &report); err != nil {
-		t.Fatalf("decode backend report: %v\n%s", err, raw)
-	}
-	main := backendRowsByFunction(report.Functions)["p25.hash_table.main"]
-	if main.BackendPath == "register" || main.Detail == "machine-ir-hash-table-main" {
-		t.Fatalf(
-			"windows-x64 hash table main backend row = %+v, want no machine-ir-hash-table-main report without emitter support",
-			main,
-		)
+	for _, path := range []string{outPath, outPath + ".backend.json"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("unsupported CallABI v3 target wrote %s (stat error %v)", path, err)
+		}
 	}
 }
 
@@ -27430,87 +27360,65 @@ func TestSurfaceMigrationTetraControlCenterRejectsRemovedMorphV1LinuxX64(t *test
 	}
 }
 
-func TestSurfaceCounterExampleBuildWASM32WebSurfaceHost(t *testing.T) {
+func requireHiddenMemoryCallABIV3AdapterRejection(
+	t *testing.T,
+	inputPath string,
+	outputPath string,
+	target string,
+	opt BuildOptions,
+) {
+	t.Helper()
+	_, err := BuildFileWithStatsOpt(inputPath, outputPath, target, opt)
+	want := fmt.Sprintf(
+		"target %q has no physical adapter for hidden Memory CallABI v3",
+		target,
+	)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("CallABI v3 adapter rejection = %v, want %q", err, want)
+	}
+	if _, statErr := os.Stat(outputPath); !os.IsNotExist(statErr) {
+		t.Fatalf("unsupported target wrote %s (stat error %v)", outputPath, statErr)
+	}
+}
+
+func TestSurfaceCounterExampleRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
 	outPath := filepath.Join(tmp, "surface-counter.wasm")
-	if _, err := BuildFileWithStatsOpt(
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
 		filepath.Join("..", "examples", "surface", "runtime", "surface_counter.tetra"),
 		outPath,
 		"wasm32-web",
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build surface counter wasm32-web: %v", err)
-	}
-	if raw, err := os.ReadFile(outPath); err != nil {
-		t.Fatalf("read wasm output: %v", err)
-	} else if len(raw) < 8 || string(raw[:4]) != "\x00asm" {
-		header := raw
-		if len(header) > 4 {
-			header = header[:4]
-		}
-		t.Fatalf("wasm output has invalid header: % x", header)
-	}
-
-	loaderPath := strings.TrimSuffix(outPath, ".wasm") + ".mjs"
-	loader, err := os.ReadFile(loaderPath)
-	if err != nil {
-		t.Fatalf("read wasm Surface loader: %v", err)
-	}
-	for _, want := range []string{
-		"tetra_surface_host_v1",
-		"createSurfaceHost(instanceRef)",
-		"__tetra_surface_present_rgba",
-	} {
-		if !strings.Contains(string(loader), want) {
-			t.Fatalf("wasm Surface loader missing %q:\n%s", want, loader)
-		}
-	}
+	)
 	for _, sidecar := range []string{
+		strings.TrimSuffix(outPath, ".wasm") + ".mjs",
 		strings.TrimSuffix(outPath, ".wasm") + ".ui.json",
 		strings.TrimSuffix(outPath, ".wasm") + ".ui.web.mjs",
 		strings.TrimSuffix(outPath, ".wasm") + ".ui.html",
 	} {
-		if _, err := os.Stat(sidecar); err == nil {
-			t.Fatalf("Surface wasm build must not emit legacy metadata UI sidecar %s", sidecar)
-		} else if !os.IsNotExist(err) {
-			t.Fatalf("stat %s: %v", sidecar, err)
+		if _, err := os.Stat(sidecar); !os.IsNotExist(err) {
+			t.Fatalf("unsupported Surface build wrote %s (stat error %v)", sidecar, err)
 		}
 	}
 }
 
-func TestSurfaceTextInputExampleBuildWASM32WebSurfaceHost(t *testing.T) {
+func TestSurfaceTextInputRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
 	outPath := filepath.Join(tmp, "surface-text-input.wasm")
-	if _, err := BuildFileWithStatsOpt(
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
 		filepath.Join("..", "examples", "surface", "runtime", "surface_text_input.tetra"),
 		outPath,
 		"wasm32-web",
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build surface text input wasm32-web: %v", err)
-	}
-	if raw, err := os.ReadFile(outPath); err != nil {
-		t.Fatalf("read wasm output: %v", err)
-	} else if len(raw) < 8 || string(raw[:4]) != "\x00asm" {
-		header := raw
-		if len(header) > 4 {
-			header = header[:4]
-		}
-		t.Fatalf("wasm output has invalid header: % x", header)
-	}
-
-	loaderPath := strings.TrimSuffix(outPath, ".wasm") + ".mjs"
-	loader, err := os.ReadFile(loaderPath)
-	if err != nil {
-		t.Fatalf("read wasm Surface loader: %v", err)
-	}
-	for _, want := range []string{
-		"tetra_surface_host_v1",
-		"__tetra_surface_poll_event_text_into",
-		"__tetra_surface_present_rgba",
+	)
+	for _, sidecar := range []string{
+		strings.TrimSuffix(outPath, ".wasm") + ".mjs",
+		wasm32_web.TextRuntimeSidecarPath(outPath),
 	} {
-		if !strings.Contains(string(loader), want) {
-			t.Fatalf("wasm Surface text loader missing %q:\n%s", want, loader)
+		if _, err := os.Stat(sidecar); !os.IsNotExist(err) {
+			t.Fatalf("unsupported Surface text build wrote %s (stat error %v)", sidecar, err)
 		}
 	}
 }
@@ -33173,7 +33081,7 @@ func TestWASMPolicyRejectsUnsafeCapabilityMemoryMMIOAndCtxSwitchIR(t *testing.T)
 	}
 }
 
-func TestWASMBuildRejectsCapabilityBuiltinBeforeBackendEmission(t *testing.T) {
+func TestWASMBuildRejectsMemoryCallBeforeBackendEmission(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, filepath.FromSlash("app/main.tetra"))
 	src := `module app.main
@@ -33193,15 +33101,13 @@ uses capability, mem:
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		t.Run(target, func(t *testing.T) {
 			outPath := filepath.Join(tmp, target+".wasm")
-			_, err := BuildFileWithStatsOpt(srcPath, outPath, target, BuildOptions{Jobs: 1})
-			if err == nil {
-				t.Fatalf("expected %s capability policy rejection", target)
-			}
-			for _, want := range []string{target, "core.cap_mem", "unsupported on WASM targets by policy"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Fatalf("error = %v, want substring %q", err, want)
-				}
-			}
+			requireHiddenMemoryCallABIV3AdapterRejection(
+				t,
+				srcPath,
+				outPath,
+				target,
+				BuildOptions{Jobs: 1},
+			)
 		})
 	}
 }

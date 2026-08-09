@@ -121,8 +121,26 @@ func linkLinuxSysV(
 		}
 	}
 
-	stub, stubCallAt := emitEntryStubSysVUnixX64(sysExit)
-	res, err := linkcore.LinkX64Objects(objects, mainName, stub, stubCallAt, 0)
+	entryABI := linuxX64EntryCallABIV3{}
+	if expectedTarget == "linux-x64" {
+		var err error
+		entryABI, err = resolveLinuxX64EntryCallABIV3(objects, mainName)
+		if err != nil {
+			return nil, err
+		}
+	}
+	stub, stubCallAt := emitEntryStubSysVUnixX64WithMemoryBinding(
+		sysExit,
+		entryABI.binding,
+	)
+	res, err := linkcore.LinkX64Objects(
+		objects,
+		mainName,
+		stub,
+		stubCallAt,
+		0,
+		entryABI.paramSlots,
+	)
 	if err != nil {
 		return nil, err
 	}

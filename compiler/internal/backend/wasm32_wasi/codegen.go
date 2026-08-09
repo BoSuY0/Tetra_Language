@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 
+	"tetra_language/compiler/internal/backend/wasmscalar"
 	"tetra_language/compiler/internal/ir"
 )
 
@@ -19,11 +20,14 @@ const (
 )
 
 type Function struct {
-	Name        string
-	ParamSlots  int
-	LocalSlots  int
-	ReturnSlots int
-	Instrs      []ir.IRInstr
+	Name              string
+	ParamSlots        int
+	LocalSlots        int
+	ReturnSlots       int
+	ParamScalarKinds  []ir.IRScalarKindV1
+	LocalScalarKinds  []ir.IRScalarKindV1
+	ReturnScalarKinds []ir.IRScalarKindV1
+	Instrs            []ir.IRInstr
 }
 
 type Object struct {
@@ -69,11 +73,14 @@ func CodegenObjectWithDataPrefix(
 			return nil, err
 		}
 		out = append(out, Function{
-			Name:        fn.Name,
-			ParamSlots:  fn.ParamSlots,
-			LocalSlots:  fn.LocalSlots,
-			ReturnSlots: fn.ReturnSlots,
-			Instrs:      fn.Instrs,
+			Name:              fn.Name,
+			ParamSlots:        fn.ParamSlots,
+			LocalSlots:        fn.LocalSlots,
+			ReturnSlots:       fn.ReturnSlots,
+			ParamScalarKinds:  append([]ir.IRScalarKindV1(nil), fn.ParamScalarKinds...),
+			LocalScalarKinds:  append([]ir.IRScalarKindV1(nil), fn.LocalScalarKinds...),
+			ReturnScalarKinds: append([]ir.IRScalarKindV1(nil), fn.ReturnScalarKinds...),
+			Instrs:            fn.Instrs,
 		})
 		functionSigs[fn.Name] = wasmFunctionSignature{
 			ParamSlots:  fn.ParamSlots,
@@ -150,23 +157,38 @@ func LinkObject(obj *Object) ([]byte, error) {
 	const (
 		fdWriteImport = iota
 		procExitImport
-		importCount
 	)
+	hasScalarTrap := false
+	for _, fn := range obj.Functions {
+		if wasmscalar.HasDivisionTrap(fn.Instrs) {
+			hasScalarTrap = true
+			break
+		}
+	}
+	importCount := 2
+	scalarTrapImport := wasmscalar.NoTrapImport
+	if hasScalarTrap {
+		scalarTrapImport = uint32(importCount)
+		importCount++
+	}
 
 	typeIdxBySig := map[string]uint32{}
 	var typeEntries []wasmFuncType
-	typeIndex := func(params int, returns int) uint32 {
-		key := fmt.Sprintf("p%d-r%d", params, returns)
+	typeIndexTypes := func(params []byte, returns []byte) uint32 {
+		key := string(params) + "|" + string(returns)
 		if idx, ok := typeIdxBySig[key]; ok {
 			return idx
 		}
 		idx := uint32(len(typeEntries))
 		typeIdxBySig[key] = idx
 		typeEntries = append(typeEntries, wasmFuncType{
-			paramCount:  params,
-			returnCount: returns,
+			paramTypes:  append([]byte(nil), params...),
+			returnTypes: append([]byte(nil), returns...),
 		})
 		return idx
+	}
+	typeIndex := func(params int, returns int) uint32 {
+		return typeIndexTypes(repeatWasmValueType(wasmscalar.I32ValueType, params), repeatWasmValueType(wasmscalar.I32ValueType, returns))
 	}
 
 	fdWriteType := typeIndex(4, 1)
@@ -178,7 +200,10 @@ func LinkObject(obj *Object) ([]byte, error) {
 	for i, fn := range obj.Functions {
 		funcIndexByName[fn.Name] = uint32(importCount + i)
 		returnSlotsByName[fn.Name] = fn.ReturnSlots
-		funcTypeIdx = append(funcTypeIdx, typeIndex(fn.ParamSlots, fn.ReturnSlots))
+		funcTypeIdx = append(funcTypeIdx, typeIndexTypes(
+			wasmscalar.Types(fn.ParamScalarKinds, fn.ParamSlots),
+			wasmscalar.Types(fn.ReturnScalarKinds, fn.ReturnSlots),
+		))
 	}
 	mainFuncIdx, ok := funcIndexByName[mainName]
 	if !ok {
@@ -204,6 +229,7 @@ func LinkObject(obj *Object) ([]byte, error) {
 			data,
 			funcIndexByName,
 			fdWriteImport,
+			scalarTrapImport,
 			heapGlobalIndex,
 		)
 		if err != nil {
@@ -232,19 +258,15 @@ func LinkObject(obj *Object) ([]byte, error) {
 		writeULEB(sec, uint32(len(typeEntries)))
 		for _, t := range typeEntries {
 			sec.WriteByte(0x60)
-			writeULEB(sec, uint32(t.paramCount))
-			for i := 0; i < t.paramCount; i++ {
-				sec.WriteByte(0x7f) // i32
-			}
-			writeULEB(sec, uint32(t.returnCount))
-			for i := 0; i < t.returnCount; i++ {
-				sec.WriteByte(0x7f) // i32
-			}
+			writeULEB(sec, uint32(len(t.paramTypes)))
+			sec.Write(t.paramTypes)
+			writeULEB(sec, uint32(len(t.returnTypes)))
+			sec.Write(t.returnTypes)
 		}
 	})
 
 	writeSection(&module, 2, func(sec *bytes.Buffer) {
-		writeULEB(sec, 2)
+		writeULEB(sec, uint32(importCount))
 
 		writeName(sec, "wasi_snapshot_preview1")
 		writeName(sec, "fd_write")
@@ -255,6 +277,13 @@ func LinkObject(obj *Object) ([]byte, error) {
 		writeName(sec, "proc_exit")
 		sec.WriteByte(0x00) // import kind: func
 		writeULEB(sec, procExitType)
+
+		if hasScalarTrap {
+			writeName(sec, "tetra.runtime")
+			writeName(sec, "scalar_trap_v1")
+			sec.WriteByte(0x00)
+			writeULEB(sec, typeIndex(1, 0))
+		}
 	})
 
 	writeSection(&module, 3, func(sec *bytes.Buffer) {
@@ -324,8 +353,58 @@ func LinkObject(obj *Object) ([]byte, error) {
 }
 
 type wasmFuncType struct {
-	paramCount  int
-	returnCount int
+	paramTypes  []byte
+	returnTypes []byte
+}
+
+func repeatWasmValueType(valueType byte, count int) []byte {
+	out := make([]byte, count)
+	for i := range out {
+		out[i] = valueType
+	}
+	return out
+}
+
+func writeWasmFunctionLocalsV1(body *bytes.Buffer, fn Function, baseLocals int, extraI32 int) {
+	types := make([]byte, 0, baseLocals+extraI32+2)
+	for slot := fn.ParamSlots; slot < fn.LocalSlots; slot++ {
+		kind := ir.IRScalarI32V1
+		if slot < len(fn.LocalScalarKinds) {
+			kind = fn.LocalScalarKinds[slot]
+		}
+		types = append(types, wasmscalar.ValueType(kind))
+	}
+	types = append(types, repeatWasmValueType(wasmscalar.I32ValueType, extraI32)...)
+	if wasmscalar.NeedsI64Temps(fn.Instrs) {
+		types = append(types, wasmscalar.I64ValueType, wasmscalar.I64ValueType)
+	}
+	type localGroup struct {
+		count     uint32
+		valueType byte
+	}
+	groups := make([]localGroup, 0, len(types))
+	for _, valueType := range types {
+		if len(groups) > 0 && groups[len(groups)-1].valueType == valueType {
+			groups[len(groups)-1].count++
+			continue
+		}
+		groups = append(groups, localGroup{count: 1, valueType: valueType})
+	}
+	writeULEB(body, uint32(len(groups)))
+	for _, group := range groups {
+		writeULEB(body, group.count)
+		body.WriteByte(group.valueType)
+	}
+}
+
+func wasmScalarTempsV1(fn Function, tempIdx int, tempVal int, tempByteLen int) wasmscalar.Temps {
+	return wasmscalar.Temps{
+		I32A:  uint32(tempIdx),
+		I32B:  uint32(tempVal),
+		I32OK: uint32(tempByteLen),
+		I64A:  uint32(fn.LocalSlots + 6),
+		I64B:  uint32(fn.LocalSlots + 7),
+	}
 }
 
 type dataBuilder struct {
@@ -375,6 +454,7 @@ func compileFunction(
 	data *dataBuilder,
 	funcIndexByName map[string]uint32,
 	fdWriteImport int,
+	scalarTrapImport uint32,
 	heapGlobalIndex uint32,
 ) ([]byte, error) {
 	if fn.LocalSlots < fn.ParamSlots {
@@ -392,16 +472,8 @@ func compileFunction(
 	tempByteLen := fn.LocalSlots + 4
 	pcLocal := fn.LocalSlots + 5
 	extraLocals := 6
-	localDeclCount := baseLocals + extraLocals
-
 	var body bytes.Buffer
-	if localDeclCount > 0 {
-		writeULEB(&body, 1) // one local group
-		writeULEB(&body, uint32(localDeclCount))
-		body.WriteByte(0x7f) // i32
-	} else {
-		writeULEB(&body, 0)
-	}
+	writeWasmFunctionLocalsV1(&body, fn, baseLocals, extraLocals)
 
 	hasControlFlow := false
 	for _, instr := range fn.Instrs {
@@ -418,6 +490,7 @@ func compileFunction(
 			data,
 			funcIndexByName,
 			fdWriteImport,
+			scalarTrapImport,
 			heapGlobalIndex,
 			tempPtr,
 			tempLen,
@@ -445,6 +518,20 @@ func compileFunction(
 	push := func(n int) { stackDepth += n }
 
 	for _, instr := range fn.Instrs {
+		handled, err := wasmscalar.Emit(
+			&body,
+			instr,
+			scalarTrapImport,
+			wasmScalarTempsV1(fn, tempIdx, tempVal, tempByteLen),
+			pop,
+			push,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if handled {
+			continue
+		}
 		switch instr.Kind {
 		case ir.IRStrLit:
 			dataOff := data.addString(instr.Str)
@@ -870,6 +957,7 @@ func compileFunctionWithControlFlow(
 	data *dataBuilder,
 	funcIndexByName map[string]uint32,
 	fdWriteImport int,
+	scalarTrapImport uint32,
 	heapGlobalIndex uint32,
 	tempPtr int,
 	tempLen int,
@@ -1039,6 +1127,7 @@ func compileFunctionWithControlFlow(
 					data,
 					funcIndexByName,
 					fdWriteImport,
+					scalarTrapImport,
 					heapGlobalIndex,
 					tempPtr,
 					tempLen,
@@ -1097,6 +1186,7 @@ func emitWASINonControlInstr(
 	data *dataBuilder,
 	funcIndexByName map[string]uint32,
 	fdWriteImport int,
+	scalarTrapImport uint32,
 	heapGlobalIndex uint32,
 	tempPtr int,
 	tempLen int,
@@ -1117,6 +1207,20 @@ func emitWASINonControlInstr(
 		return nil
 	}
 	push := func(n int) { stackDepth += n }
+	handled, err := wasmscalar.Emit(
+		body,
+		instr,
+		scalarTrapImport,
+		wasmScalarTempsV1(fn, tempIdx, tempVal, tempByteLen),
+		pop,
+		push,
+	)
+	if err != nil {
+		return 0, err
+	}
+	if handled {
+		return stackDepth, nil
+	}
 
 	switch instr.Kind {
 	case ir.IRStrLit:

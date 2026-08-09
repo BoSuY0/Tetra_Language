@@ -890,7 +890,7 @@ uses alloc, mem, surface:
 	return source.String()
 }
 
-func TestSurfaceV2HandshakeBuildsEquivalentWASM32WebImports(t *testing.T) {
+func TestSurfaceV2HandshakeRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
 	dir := t.TempDir()
 	installSurfaceV2TestModule(t, dir)
 	src := filepath.Join(dir, "surface_v2_handshake.tetra")
@@ -898,34 +898,16 @@ func TestSurfaceV2HandshakeBuildsEquivalentWASM32WebImports(t *testing.T) {
 	if err := os.WriteFile(src, []byte(surfaceV2HandshakeProgram), 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
-	if _, err := BuildFileWithStatsOpt(
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
 		src,
 		out,
 		"wasm32-web",
 		BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build Surface v2 handshake for Web: %v", err)
-	}
-	raw, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatalf("read Web module: %v", err)
-	}
-	for _, want := range []string{
-		"tetra_surface_runtime_v2",
-		"__tetra_surface_v2_abi_version",
-		"__tetra_surface_v2_text_capabilities",
-	} {
-		if !strings.Contains(string(raw), want) {
-			t.Fatalf("Web module missing %q", want)
-		}
-	}
+	)
 }
 
-func TestSurfaceV2WebBuildEmitsAndRunsBuiltinUkrainianTextRuntime(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not found; skipping real Surface v2 Web text execution")
-	}
+func TestSurfaceV2WebTextRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	dir := t.TempDir()
 	installSurfaceV2TestModule(t, dir)
 	src := filepath.Join(dir, "surface_v2_builtin_font.tetra")
@@ -933,84 +915,25 @@ func TestSurfaceV2WebBuildEmitsAndRunsBuiltinUkrainianTextRuntime(t *testing.T) 
 	if err := os.WriteFile(src, []byte(surfaceV2BuiltinFontPackProgram([]byte("Привіт"))), 0o644); err != nil {
 		t.Fatalf("write Web text integration source: %v", err)
 	}
-	if _, err := BuildFileWithStatsOpt(src, out, "wasm32-web", BuildOptions{Jobs: 1}); err != nil {
-		t.Fatalf("build Surface v2 Web text integration: %v", err)
-	}
-
-	sidecarPath := wasm32_web.TextRuntimeSidecarPath(out)
-	sidecar, err := os.ReadFile(sidecarPath)
-	if err != nil {
-		t.Fatalf("read Surface v2 Web text runtime sidecar: %v", err)
-	}
-	if got := surfaceV2TestSHA256(sidecar); got != wasm32_web.TextRuntimeWASMSHA256() {
-		t.Fatalf("Surface v2 Web text runtime sidecar SHA-256 = %s, want %s", got, wasm32_web.TextRuntimeWASMSHA256())
-	}
-	manifestRaw, err := os.ReadFile(wasmWebGenerationManifestPath(out))
-	if err != nil {
-		t.Fatalf("read Surface v2 Web generation manifest: %v", err)
-	}
-	var generation wasmWebGenerationManifest
-	if err := json.Unmarshal(manifestRaw, &generation); err != nil {
-		t.Fatalf("decode Surface v2 Web generation manifest: %v", err)
-	}
-	appRaw, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatalf("read Surface v2 Web app: %v", err)
-	}
-	loaderPath := wasmWebLoaderPath(out)
-	loaderRaw, err := os.ReadFile(loaderPath)
-	if err != nil {
-		t.Fatalf("read Surface v2 Web loader: %v", err)
-	}
-	if generation.Schema != wasmWebGenerationManifestSchema ||
-		generation.App.SHA256 != surfaceV2TestSHA256(appRaw) ||
-		generation.Loader.SHA256 != surfaceV2TestSHA256(loaderRaw) ||
-		generation.TextRuntime == nil || generation.TextRuntime.SHA256 != surfaceV2TestSHA256(sidecar) {
-		t.Fatalf("Surface v2 Web generation manifest = %#v", generation)
-	}
-
-	server := httptest.NewServer(http.FileServer(http.Dir(dir)))
-	defer server.Close()
-	script := `
-import { pathToFileURL } from "node:url";
-const loader = await import(pathToFileURL(process.argv[1]));
-const result = await loader.runTetra(process.argv[2]);
-if ((result | 0) !== 42) throw new Error("tetra_main returned " + result + ", want 42");
-console.log("surface-v2-web-loader-text-ok");
-`
-	runLoader := func() ([]byte, error) {
-		return exec.Command(
-			node,
-			"--input-type=module",
-			"-e",
-			strings.TrimSpace(script),
-			loaderPath,
-			server.URL+"/"+filepath.Base(out),
-		).CombinedOutput()
-	}
-	runOut, err := runLoader()
-	if err != nil {
-		t.Fatalf("run Surface v2 Web text loader: %v\n%s", err, runOut)
-	}
-	if !strings.Contains(string(runOut), "surface-v2-web-loader-text-ok") {
-		t.Fatalf("Surface v2 Web text loader output = %q", runOut)
-	}
-	tampered := append([]byte(nil), sidecar...)
-	tampered[len(tampered)-1] ^= 0xff
-	if err := os.WriteFile(sidecarPath, tampered, 0o644); err != nil {
-		t.Fatalf("tamper Surface v2 Web text runtime sidecar: %v", err)
-	}
-	tamperedOut, err := runLoader()
-	if err == nil || !strings.Contains(string(tamperedOut), "text runtime SHA-256 mismatch") {
-		t.Fatalf("tampered Surface v2 Web text runtime = error %v output %q", err, tamperedOut)
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
+		src,
+		out,
+		"wasm32-web",
+		BuildOptions{Jobs: 1},
+	)
+	for _, artifact := range []string{
+		wasm32_web.TextRuntimeSidecarPath(out),
+		wasmWebGenerationManifestPath(out),
+		wasmWebLoaderPath(out),
+	} {
+		if _, err := os.Stat(artifact); !os.IsNotExist(err) {
+			t.Fatalf("unsupported Surface text build wrote %s (stat error %v)", artifact, err)
+		}
 	}
 }
 
-func TestSurfaceV2WebBuildDecodesPinnedPNGJPEGWebPAndHashesBytes(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not found; skipping real Surface v2 Web asset execution")
-	}
+func TestSurfaceV2WebAssetsRejectWithoutCallABIV3Adapter(t *testing.T) {
 	png := surfaceV2DecodeBase64(t, "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVQI1wXBAQEAAACCIKb33EAkQ8EBOtwFfL5ifzgAAAAASUVORK5CYII=")
 	jpeg := surfaceV2DecodeBase64(t, "/9j/2wCEAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRQBAwQEBQQFCQUFCRQNCw0UFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFP/AABEIAAIAAgMBIgACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/APzhu/i/48s7ua3t/G3iKCCJ2jjij1adVRQcBQA+AAOMVF/wuj4g/wDQ9+Jv/Bxcf/F1y2qf8hO7/wCuz/8AoRqtW2a5fg1mGISox+OX2V/M/I81Zfg6i550YtvVtxV2/uP/2Q==")
 	webp := surfaceV2DecodeBase64(t, "UklGRi4AAABXRUJQVlA4TCEAAAAvAUAAEB8w/wKCIv9HExAU+T+agKDouuUCeGfCOkT0PwIA")
@@ -1021,39 +944,25 @@ func TestSurfaceV2WebBuildDecodesPinnedPNGJPEGWebPAndHashesBytes(t *testing.T) {
 	if err := os.WriteFile(src, []byte(surfaceV2AssetProgram(png, jpeg, webp)), 0o644); err != nil {
 		t.Fatalf("write Web asset integration source: %v", err)
 	}
-	if _, err := BuildFileWithStatsOpt(src, out, "wasm32-web", BuildOptions{Jobs: 1}); err != nil {
-		t.Fatalf("build Surface v2 Web asset integration: %v", err)
-	}
-	if _, err := os.Stat(wasm32_web.TextRuntimeSidecarPath(out)); err != nil {
-		t.Fatalf("Web asset build did not publish the pinned support runtime: %v", err)
-	}
-
-	server := httptest.NewServer(http.FileServer(http.Dir(dir)))
-	defer server.Close()
-	script := `
-import { pathToFileURL } from "node:url";
-const loader = await import(pathToFileURL(process.argv[1]));
-const result = await loader.runTetra(process.argv[2]);
-if ((result | 0) !== 42) throw new Error("tetra_main returned " + result + ", want 42");
-console.log("surface-v2-web-assets-ok");
-`
-	runOut, err := exec.Command(
-		node, "--input-type=module", "-e", strings.TrimSpace(script),
-		wasmWebLoaderPath(out), server.URL+"/"+filepath.Base(out),
-	).CombinedOutput()
-	if err != nil {
-		t.Fatalf("run Surface v2 Web asset loader: %v\n%s", err, runOut)
-	}
-	if !strings.Contains(string(runOut), "surface-v2-web-assets-ok") {
-		t.Fatalf("Surface v2 Web asset output = %q", runOut)
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
+		src,
+		out,
+		"wasm32-web",
+		BuildOptions{Jobs: 1},
+	)
+	for _, artifact := range []string{
+		wasm32_web.TextRuntimeSidecarPath(out),
+		wasmWebGenerationManifestPath(out),
+		wasmWebLoaderPath(out),
+	} {
+		if _, err := os.Stat(artifact); !os.IsNotExist(err) {
+			t.Fatalf("unsupported Surface asset build wrote %s (stat error %v)", artifact, err)
+		}
 	}
 }
 
-func TestSurfaceV2FallbackSelectionMatchesLinuxOnWASM32Web(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not found; skipping Surface v2 Web fallback execution")
-	}
+func TestSurfaceV2FallbackRejectsWASM32WebWithoutCallABIV3Adapter(t *testing.T) {
 	font, err := os.ReadFile(filepath.Join("testdata", "surface2", "fonts", "NotoSansTest-Regular.ttf"))
 	if err != nil {
 		t.Fatalf("read pinned test font: %v", err)
@@ -1065,27 +974,21 @@ func TestSurfaceV2FallbackSelectionMatchesLinuxOnWASM32Web(t *testing.T) {
 	if err := os.WriteFile(src, []byte(surfaceV2FallbackProgram(surfaceV2FontWithoutThaiE71(t, font), font)), 0o644); err != nil {
 		t.Fatalf("write Web fallback source: %v", err)
 	}
-	if _, err := BuildFileWithStatsOpt(src, out, "wasm32-web", BuildOptions{Jobs: 1}); err != nil {
-		t.Fatalf("build Surface v2 Web fallback integration: %v", err)
-	}
-	server := httptest.NewServer(http.FileServer(http.Dir(dir)))
-	defer server.Close()
-	script := `
-import { pathToFileURL } from "node:url";
-const loader = await import(pathToFileURL(process.argv[1]));
-const result = await loader.runTetra(process.argv[2]);
-if ((result | 0) !== 42) throw new Error("tetra_main returned " + result + ", want 42");
-console.log("surface-v2-web-fallback-ok");
-`
-	runOut, err := exec.Command(
-		node, "--input-type=module", "-e", strings.TrimSpace(script),
-		wasmWebLoaderPath(out), server.URL+"/"+filepath.Base(out),
-	).CombinedOutput()
-	if err != nil {
-		t.Fatalf("run Surface v2 Web fallback loader: %v\n%s", err, runOut)
-	}
-	if !strings.Contains(string(runOut), "surface-v2-web-fallback-ok") {
-		t.Fatalf("Surface v2 Web fallback output = %q", runOut)
+	requireHiddenMemoryCallABIV3AdapterRejection(
+		t,
+		src,
+		out,
+		"wasm32-web",
+		BuildOptions{Jobs: 1},
+	)
+	for _, artifact := range []string{
+		wasm32_web.TextRuntimeSidecarPath(out),
+		wasmWebGenerationManifestPath(out),
+		wasmWebLoaderPath(out),
+	} {
+		if _, err := os.Stat(artifact); !os.IsNotExist(err) {
+			t.Fatalf("unsupported Surface fallback build wrote %s (stat error %v)", artifact, err)
+		}
 	}
 }
 

@@ -60,11 +60,31 @@ type CheckedFunc struct {
 	Effects               []string
 	TouchesMutableGlobals bool
 	ReleaseBindings       []releasecontract.ReleaseBindingV1
+	ActorStateDescriptor  *ActorStateDescriptorV1
+}
+
+type ActorStateDescriptorV1 struct {
+	Schema string                        `json:"schema"`
+	Actor  string                        `json:"actor"`
+	Fields []ActorStateDescriptorFieldV1 `json:"fields"`
+	Slots  int                           `json:"slots"`
+	Digest string                        `json:"digest"`
+}
+
+type ActorStateDescriptorFieldV1 struct {
+	Name       string `json:"name"`
+	TypeName   string `json:"type"`
+	TypeDigest string `json:"type_digest"`
+	Slot       int    `json:"slot"`
+	Slots      int    `json:"slots"`
+	Mutable    bool   `json:"mutable"`
+	Const      bool   `json:"const"`
 }
 
 type ActorStateField struct {
 	Name     string
 	Slot     int
+	Slots    int
 	TypeName string
 	Mutable  bool
 	Const    bool
@@ -222,6 +242,9 @@ type FuncSig struct {
 	ThrowResourceSummary                ReturnResourceSummary
 	ThrowReleaseDescriptor              *releasecontract.ReleaseDescriptorRefV1
 	InoutSliceOwnerSummary              map[int]ReturnResourceSummary
+	ActorTaskSourceAPISchema            string
+	ActorTaskSourceAPIDigest            string
+	ActorStateDescriptor                *ActorStateDescriptorV1
 	Effects                             []string
 	TouchesMutableGlobals               bool
 }
@@ -282,9 +305,17 @@ const (
 	TypeActor
 	TypeEnum
 	TypeOptional
+	TypeU32
+	TypeOpaque
 )
 
-const MaxActorStateSlots = 8
+const (
+	// MaxActorStateSlots is retained as a source compatibility constant only.
+	// Zero means that full-v1 state is descriptor-sized rather than fixed-slot
+	// capped. MaxActorStateBytesV1 is the actual checked resource boundary.
+	MaxActorStateSlots   = 0
+	MaxActorStateBytesV1 = 8 * 1024 * 1024
+)
 
 type FieldInfo struct {
 	Name                    string
@@ -318,6 +349,12 @@ type TypeInfo struct {
 	UserConstructible bool
 	UserAssignable    bool
 	ActorSendable     bool
+	Opaque            bool
+	CompilerOwned     bool
+	Affine            bool
+	PhantomArgs       []string
+	InvariantArgs     []string
+	OwnerReturnSum    bool
 }
 
 type EnumCaseInfo struct {

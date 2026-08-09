@@ -807,6 +807,61 @@ func TestScalarI32SliceSumLoopFromStackIRRequiresProofTaggedUncheckedLoad(
 	}
 }
 
+func TestScalarI32SliceSumLoopFromStackIRUsesAuthenticatedCallABIV3SourceLocals(
+	t *testing.T,
+) {
+	fn := withMemoryCallABIV3Fixture(sliceSumStackIRFunc(true))
+	plan, ok, err := ScalarI32SliceSumLoopPlanFromStackIR(fn)
+	if err != nil || !ok {
+		t.Fatalf("CallABI v3 slice-sum plan ok=%v err=%v", ok, err)
+	}
+	if plan.BaseLocal != 2 || plan.LenLocal != 3 ||
+		plan.TotalLocal != 4 || plan.IndexLocal != 5 {
+		t.Fatalf("CallABI v3 slice-sum locals = %#v, want source locals 2..5", plan)
+	}
+	if got := FormatFunction(plan.Function); !strings.Contains(got, "params:local2,local3") {
+		t.Fatalf("CallABI v3 slice-sum machine params lost physical source base:\n%s", got)
+	}
+}
+
+func TestLogicalParamSlotsForCallABIV3RejectsBindingIdentitySubstitution(t *testing.T) {
+	valid := withMemoryCallABIV3Fixture(sliceSumStackIRFunc(true))
+	if got, ok := LogicalParamSlotsForCallABIV3(valid); !ok || got != 2 {
+		t.Fatalf("valid CallABI v3 logical params = %d/%v, want 2/true", got, ok)
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*ir.IRFunc)
+	}{
+		{
+			name: "logical_digest_substituted_for_physical",
+			mutate: func(fn *ir.IRFunc) {
+				fn.CallABIDigest = fn.LogicalCallABIDigest
+			},
+		},
+		{
+			name: "swapped_binding_slots",
+			mutate: func(fn *ir.IRFunc) {
+				fn.MemoryDomainLocal, fn.AllocatorAuthorityLocal = 1, 0
+			},
+		},
+		{
+			name: "malformed_physical_digest",
+			mutate: func(fn *ir.IRFunc) {
+				fn.CallABIDigest = "sha256:" + strings.Repeat("g", 64)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := valid
+			tc.mutate(&fn)
+			if got, ok := LogicalParamSlotsForCallABIV3(fn); ok {
+				t.Fatalf("substituted CallABI v3 logical params = %d/true, want rejection", got)
+			}
+		})
+	}
+}
+
 func TestSliceSumMainPlanFromStackIRAcceptsExactP25SliceSumMain(t *testing.T) {
 	plan, ok, err := SliceSumMainPlanFromStackIR(sliceSumMainStackIRFunc())
 	if err != nil {
@@ -1013,6 +1068,21 @@ func TestMatrixMultiplyMainPlanFromStackIRAcceptsExactP25MatrixMultiplyMain(
 	}
 	if _, err := BuildIntervals(plan.Function); err != nil {
 		t.Fatalf("BuildIntervals: %v", err)
+	}
+}
+
+func TestMatrixMultiplyMainPlanFromStackIRAcceptsAuthenticatedCallABIV3Locals(
+	t *testing.T,
+) {
+	plan, ok, err := MatrixMultiplyMainPlanFromStackIR(
+		withMemoryCallABIV3Fixture(matrixMultiplyMainStackIRFunc()),
+	)
+	if err != nil || !ok {
+		t.Fatalf("CallABI v3 matrix plan ok=%v err=%v", ok, err)
+	}
+	if plan.APtrLocal != 2 || plan.ChecksumLocal != 9 ||
+		plan.ABackingLocal != 15 || plan.CBackingLocal != 25 {
+		t.Fatalf("CallABI v3 matrix locals = %#v, want exact +2 physical shift", plan)
 	}
 }
 
@@ -1460,6 +1530,75 @@ func TestHashTableLookupFunctionFromStackIRLowersExactCallBoundaryShape(t *testi
 			"hash lookup should fit in linux-x64 caller-saved registers, spills=%v",
 			alloc.Spills,
 		)
+	}
+}
+
+func TestHashTablePlansAuthenticateAndRetainMemoryCallABIV3Binding(t *testing.T) {
+	lookup, ok, err := HashTableLookupPlanFromStackIR(
+		withMemoryCallABIV3Fixture(hashTableLookupStackIRFunc()),
+	)
+	if err != nil || !ok {
+		t.Fatalf("CallABI v3 hash lookup plan ok=%v err=%v", ok, err)
+	}
+	if lookup.KeysBaseLocal != 2 || lookup.KeyLocal != 7 || lookup.IndexLocal != 8 {
+		t.Fatalf("CallABI v3 hash lookup locals = %#v, want exact +2 shift", lookup)
+	}
+
+	mainFn := withHashTableMainMemoryCallABIV3Fixture(hashTableMainStackIRFunc())
+	main, ok, err := HashTableMainPlanFromStackIR(mainFn)
+	if err != nil || !ok {
+		t.Fatalf("CallABI v3 hash main plan ok=%v err=%v", ok, err)
+	}
+	if main.NLocal != 2 || main.KeysPtrLocal != 3 || main.KeyLocal != 10 ||
+		main.CallArgSlots != 8 {
+		t.Fatalf("CallABI v3 hash main locals/call = %#v, want +2 and 8 args", main)
+	}
+	intervals, err := BuildIntervals(main.Function)
+	if err != nil {
+		t.Fatalf("CallABI v3 hash main intervals: %v", err)
+	}
+	allocation, err := LinearScan(intervals, LinuxX64CallerSaved())
+	if err != nil {
+		t.Fatalf("CallABI v3 hash main allocation: %v", err)
+	}
+	if err := VerifyAllocation(
+		main.Function,
+		allocation,
+		LinuxX64CallerSaved(),
+		len(allocation.Spills),
+	); err != nil {
+		t.Fatalf("CallABI v3 hash main allocation verification: %v", err)
+	}
+
+	call := -1
+	for index, instr := range mainFn.Instrs {
+		if instr.Kind == ir.IRCall {
+			call = index
+			break
+		}
+	}
+	if call < 2 {
+		t.Fatalf("CallABI v3 hash main is missing call")
+	}
+	mainFn.Instrs[call-8], mainFn.Instrs[call-7] =
+		mainFn.Instrs[call-7], mainFn.Instrs[call-8]
+	if _, ok, err := HashTableMainPlanFromStackIR(mainFn); err != nil || ok {
+		t.Fatalf(
+			"swapped hash binding plan ok=%v err=%v, want strict rejection",
+			ok,
+			err,
+		)
+	}
+
+	mainFn = withHashTableMainMemoryCallABIV3Fixture(hashTableMainStackIRFunc())
+	for index, instr := range mainFn.Instrs {
+		if instr.Kind == ir.IRCall {
+			mainFn.Instrs[index+1].Imm = 1
+			break
+		}
+	}
+	if _, ok, err := HashTableMainPlanFromStackIR(mainFn); err != nil || ok {
+		t.Fatalf("nonzero hash scratch clear plan ok=%v err=%v, want strict rejection", ok, err)
 	}
 }
 
@@ -4386,6 +4525,110 @@ func sliceSumStackIRFunc(proof bool) ir.IRFunc {
 			{Kind: ir.IRReturn},
 		},
 	}
+}
+
+func withMemoryCallABIV3Fixture(fn ir.IRFunc) ir.IRFunc {
+	const (
+		physicalDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		logicalDigest  = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
+	fn.ParamSlots += 2
+	fn.LocalSlots += 2
+	fn.RequiresCallABIDigest = true
+	fn.CallABIDigest = physicalDigest
+	fn.LogicalCallABIDigest = logicalDigest
+	fn.RequiresMemDomain = true
+	fn.MemoryDomainLocal = 0
+	fn.AllocatorAuthorityLocal = 1
+
+	shifted := make([]ir.IRInstr, len(fn.Instrs))
+	for index, instr := range fn.Instrs {
+		if machineRecognitionInstructionUsesLocal(instr.Kind) && instr.Local >= 0 {
+			instr.Local += 2
+		}
+		shifted[index] = instr
+	}
+	for index := 0; index < len(shifted); index++ {
+		call := shifted[index]
+		if call.Kind != ir.IRCall {
+			continue
+		}
+		argStart := index - call.ArgSlots
+		if argStart < 0 {
+			panic("invalid test fixture call argument shape")
+		}
+		hidden := []ir.IRInstr{
+			{Kind: ir.IRLoadLocal, Local: fn.MemoryDomainLocal},
+			{Kind: ir.IRLoadLocal, Local: fn.AllocatorAuthorityLocal},
+		}
+		shifted = append(shifted, ir.IRInstr{}, ir.IRInstr{})
+		copy(shifted[argStart+2:], shifted[argStart:len(shifted)-2])
+		copy(shifted[argStart:argStart+2], hidden)
+		index += 2
+		shifted[index].ArgSlots += 2
+		shifted[index].CallABIDigest = physicalDigest
+		shifted[index].LogicalCallABIDigest = logicalDigest
+		shifted[index].RequiresMemDomain = true
+		shifted[index].MemoryDomainLocal = fn.MemoryDomainLocal
+		shifted[index].AllocatorAuthorityLocal = fn.AllocatorAuthorityLocal
+	}
+	fn.Instrs = shifted
+	return fn
+}
+
+func withHashTableMainMemoryCallABIV3Fixture(fn ir.IRFunc) ir.IRFunc {
+	fn = withMemoryCallABIV3Fixture(fn)
+	callIndex := -1
+	for index, instr := range fn.Instrs {
+		if instr.Kind == ir.IRCall {
+			callIndex = index
+			break
+		}
+	}
+	if callIndex < 8 {
+		panic("hash table CallABI v3 fixture is missing its exact call")
+	}
+	call := fn.Instrs[callIndex]
+	hidden := append([]ir.IRInstr(nil), fn.Instrs[callIndex-8:callIndex-6]...)
+	args := append([]ir.IRInstr(nil), fn.Instrs[callIndex-6:callIndex]...)
+	scratchBase := fn.LocalSlots
+	fn.LocalSlots += 6
+	block := make([]ir.IRInstr, 0, 34)
+	block = append(block,
+		args[0], args[1],
+		ir.IRInstr{Kind: ir.IRStoreLocal, Local: scratchBase + 1},
+		ir.IRInstr{Kind: ir.IRStoreLocal, Local: scratchBase},
+		args[2], args[3],
+		ir.IRInstr{Kind: ir.IRStoreLocal, Local: scratchBase + 3},
+		ir.IRInstr{Kind: ir.IRStoreLocal, Local: scratchBase + 2},
+		args[4],
+		ir.IRInstr{Kind: ir.IRStoreLocal, Local: scratchBase + 4},
+		args[5],
+		ir.IRInstr{Kind: ir.IRStoreLocal, Local: scratchBase + 5},
+	)
+	for slot := 0; slot < 6; slot++ {
+		block = append(block, ir.IRInstr{Kind: ir.IRLoadLocal, Local: scratchBase + slot})
+	}
+	for slot := 5; slot >= 0; slot-- {
+		block = append(block, ir.IRInstr{Kind: ir.IRStoreLocal, Local: scratchBase + slot})
+	}
+	block = append(block, hidden...)
+	for slot := 0; slot < 6; slot++ {
+		block = append(block, ir.IRInstr{Kind: ir.IRLoadLocal, Local: scratchBase + slot})
+	}
+	block = append(block, call)
+	for slot := 0; slot < 6; slot++ {
+		block = append(
+			block,
+			ir.IRInstr{Kind: ir.IRConstI32, Imm: 0},
+			ir.IRInstr{Kind: ir.IRStoreLocal, Local: scratchBase + slot},
+		)
+	}
+	prefix := append([]ir.IRInstr(nil), fn.Instrs[:callIndex-8]...)
+	suffix := append([]ir.IRInstr(nil), fn.Instrs[callIndex+1:]...)
+	fn.Instrs = append(prefix, block...)
+	fn.Instrs = append(fn.Instrs, suffix...)
+	return fn
 }
 
 func sliceSumMainStackIRFunc() ir.IRFunc {

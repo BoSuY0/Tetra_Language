@@ -145,6 +145,7 @@ func (b *builder) addFact(fact Fact) {
 }
 
 func (b *builder) addOperation(op Operation) Operation {
+	b.bindOperationMemoryCallABI(&op)
 	if op.ID == "" {
 		op.ID = fmt.Sprintf("op%d", b.opSeq)
 		b.opSeq++

@@ -53,7 +53,7 @@ func TestCheckBoundsProofsWithPLIRAcceptsLiveDominatingProof(t *testing.T) {
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Funcs: []plir.Function{{
+	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
 		Name: "main",
 		Values: []plir.Value{{
 			ID:         "local:i",
@@ -119,7 +119,7 @@ func TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof(t *testing.T) {
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:missing"},
 		},
 	}}}
-	plirProg := &plir.Program{Funcs: []plir.Function{{Name: "main"}}}
+	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{Name: "main"}}}
 	_, err := CheckBoundsProofsWithPLIR(irProg, plirProg)
 	if err == nil || !strings.Contains(err.Error(), "not found in PLIR proof guards") {
 		t.Fatalf("CheckBoundsProofsWithPLIR error = %v, want missing live proof", err)
@@ -133,7 +133,7 @@ func TestCheckBoundsProofsWithPLIRRejectsGuardWithoutTypedProofTerm(t *testing.T
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Funcs: []plir.Function{{
+	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
 		Name: "main",
 		Values: []plir.Value{{
 			ID:         "local:i",
@@ -188,7 +188,7 @@ func TestCheckBoundsProofsWithPLIRRejectsTypedProofBaseMismatch(t *testing.T) {
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Funcs: []plir.Function{{
+	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
 		Name: "main",
 		Values: []plir.Value{{
 			ID:         "local:i",
@@ -251,7 +251,7 @@ func TestCheckBoundsProofsWithPLIRRejectsProofWithoutUse(t *testing.T) {
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Funcs: []plir.Function{{
+	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
 		Name: "main",
 		Values: []plir.Value{{
 			ID:         "local:i",
@@ -308,7 +308,7 @@ func TestCheckBoundsProofsWithPLIRRejectsTypedProofOperationMismatch(t *testing.
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Funcs: []plir.Function{{
+	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
 		Name: "main",
 		Values: []plir.Value{{
 			ID:         "local:i",
@@ -371,7 +371,7 @@ func TestCheckBoundsProofsWithPLIRRejectsProofUseOperationMismatch(t *testing.T)
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Funcs: []plir.Function{{
+	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
 		Name: "main",
 		Values: []plir.Value{{
 			ID:         "local:i",
@@ -1063,6 +1063,37 @@ func TestValidateAllocationLoweringAcceptsExplicitIslandParamDerivedReturn(
 	}}}
 	if err := ValidateAllocationLowering(plan, prog); err != nil {
 		t.Fatalf("ValidateAllocationLowering: %v", err)
+	}
+	v3Func := ir.IRFunc{
+		Name:                    "make_buf",
+		ParamSlots:              4,
+		LocalSlots:              4,
+		ReturnSlots:             2,
+		RequiresCallABIDigest:   true,
+		CallABIDigest:           "sha256:" + strings.Repeat("a", 64),
+		LogicalCallABIDigest:    "sha256:" + strings.Repeat("b", 64),
+		RequiresMemDomain:       true,
+		MemoryDomainLocal:       0,
+		AllocatorAuthorityLocal: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLoadLocal, Local: 2},
+			{Kind: ir.IRLoadLocal, Local: 3},
+			{Kind: ir.IRIslandMakeSliceI32, Name: "buf"},
+			{Kind: ir.IRReturn},
+		},
+	}
+	if err := ValidateAllocationLowering(
+		plan,
+		&ir.IRProgram{Funcs: []ir.IRFunc{v3Func}},
+	); err != nil {
+		t.Fatalf("ValidateAllocationLowering CallABI v3 source shift: %v", err)
+	}
+	v3Func.LogicalCallABIDigest = v3Func.CallABIDigest
+	if err := ValidateAllocationLowering(
+		plan,
+		&ir.IRProgram{Funcs: []ir.IRFunc{v3Func}},
+	); err == nil || !strings.Contains(err.Error(), "physical/logical digest substitution") {
+		t.Fatalf("tampered CallABI v3 allocation validation error = %v", err)
 	}
 }
 

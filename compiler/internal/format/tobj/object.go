@@ -32,12 +32,15 @@ type Object struct {
 	MemoryPlanDigest     string
 	MemoryLoweringSchema string
 	MemoryLoweringDigest string
-	SrcHash              [32]byte
-	WorldSigHash         [32]byte
-	Code                 []byte
-	Data                 []byte
-	Symbols              []Symbol
-	Relocs               []Reloc
+	// RequirementProfile is the validated typed-IR handoff consumed by the
+	// TOBJ v8 writer successor. TOBJ v7 deliberately does not serialize it.
+	RequirementProfile *ObjectRequirementProfileV1
+	SrcHash            [32]byte
+	WorldSigHash       [32]byte
+	Code               []byte
+	Data               []byte
+	Symbols            []Symbol
+	Relocs             []Reloc
 }
 
 type Symbol struct {

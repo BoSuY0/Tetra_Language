@@ -1088,7 +1088,6 @@ privacy:
 		{
 			name: "secret-tainted value cannot be stored through raw memory",
 			src: `
-@export("leak_raw_memory")
 func leak(seed: Int) -> Int
 uses alloc, capability, mem, privacy
 privacy:
@@ -1121,7 +1120,6 @@ privacy:
 		{
 			name: "secret-tainted value cannot be written through mmio",
 			src: `
-@export("leak_mmio")
 func leak(seed: Int) -> Int
 uses alloc, capability, io, mem, mmio, privacy
 privacy:

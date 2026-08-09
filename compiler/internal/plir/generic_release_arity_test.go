@@ -58,7 +58,8 @@ func TestVerifyProgramRejectsRootTypeParameterOutsideGenericArity(
 		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
 	}
 	prog := Program{
-		Schema:                PLIRSchemaV2,
+		Schema:                PLIRSchemaV3,
+		MemoryCallABI:         MemoryCallABIContractV3,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		ReleaseDescriptorPool: pool,
 		Funcs: []Function{{
@@ -123,7 +124,8 @@ func genericReleaseArityProgramForTest(t *testing.T, index int) Program {
 		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
 	}
 	return Program{
-		Schema:                PLIRSchemaV2,
+		Schema:                PLIRSchemaV3,
+		MemoryCallABI:         MemoryCallABIContractV3,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		ReleaseDescriptorPool: pool,
 		Funcs: []Function{{

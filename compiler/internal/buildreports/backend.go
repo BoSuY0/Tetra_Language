@@ -1032,6 +1032,20 @@ func buildMachineBackendFunctionReports(
 	callerSaved := machineCallerSavedForTarget(target)
 	var out []MachineBackendFunctionReport
 	for _, fn := range irProg.Funcs {
+		if targetSupportsHashTableMainMachinePath(target) {
+			if mfn, ok, err := machine.HashTableMainFunctionFromStackIR(fn); err == nil &&
+				ok && stackIRHashTableMainPassesSSAGate(fn) {
+				if report, built := BuildMachineBackendFunctionReport(
+					mfn,
+					"machine-ir-hash-table-main",
+					callerSaved,
+					true,
+				); built {
+					out = append(out, report)
+					continue
+				}
+			}
+		}
 		ssaVerified := stackIRFunctionPassesSSAGate(fn)
 		if !ssaVerified {
 			ssaVerified = stackIRRecursionBenchmarkPassesSSAGate(fn)
@@ -1309,20 +1323,6 @@ func buildMachineBackendFunctionReports(
 				out = append(out, report)
 			}
 			continue
-		}
-		if targetSupportsHashTableMainMachinePath(target) {
-			if mfn, ok, err := machine.HashTableMainFunctionFromStackIR(fn); err == nil &&
-				ok {
-				if report, ok := BuildMachineBackendFunctionReport(
-					mfn,
-					"machine-ir-hash-table-main",
-					callerSaved,
-					true,
-				); ok {
-					out = append(out, report)
-				}
-				continue
-			}
 		}
 		if mfn, ok, err := machine.ScalarIntConstModuloLoopFunctionFromStackIR(fn); err == nil &&
 			ok {

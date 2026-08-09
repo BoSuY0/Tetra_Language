@@ -76,6 +76,7 @@ func LinkX64Objects(
 	entryStub []byte,
 	entryStubCallAt int,
 	entryOffset int,
+	expectedEntryParamSlots ...int,
 ) (*Result, error) {
 	if mainName == "" {
 		return nil, fmt.Errorf("missing main entry name")
@@ -88,6 +89,16 @@ func LinkX64Objects(
 	}
 	if entryOffset < 0 || entryOffset > len(entryStub) {
 		return nil, fmt.Errorf("entry offset out of range")
+	}
+	entryParamSlots := 0
+	if len(expectedEntryParamSlots) > 1 {
+		return nil, fmt.Errorf("multiple entry parameter contracts")
+	}
+	if len(expectedEntryParamSlots) == 1 {
+		entryParamSlots = expectedEntryParamSlots[0]
+	}
+	if entryParamSlots < 0 {
+		return nil, fmt.Errorf("negative entry parameter contract")
 	}
 
 	objs := make([]*tobj.Object, 0, len(objects))
@@ -173,7 +184,7 @@ func LinkX64Objects(
 		return nil, fmt.Errorf("missing entry symbol '%s'", mainName)
 	}
 	if sig, ok := symbolSigs[mainName]; ok &&
-		(sig.ParamSlots != 0 || sig.ReturnSlots != 1) {
+		(sig.ParamSlots != entryParamSlots || sig.ReturnSlots != 1) {
 		return nil, fmt.Errorf(
 			"entry symbol '%s' has incompatible signature params=%d returns=%d",
 			mainName,

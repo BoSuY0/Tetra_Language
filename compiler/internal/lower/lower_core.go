@@ -3886,14 +3886,19 @@ func lowerCheckedFuncWithOptions(
 	}
 	logicalParamSlots := fn.ParamSlots
 	if physicalOwnerTokenABI != nil {
-		hidden := physicalOwnerTokenABI.contract.PhysicalParamSlots - logicalParamSlots
+		hidden := physicalParamSlots(logicalParamSlots, physicalOwnerTokenABI) -
+			logicalParamSlots
 		if hidden < 0 {
 			return ir.IRFunc{}, fmt.Errorf(
 				"function '%s' physical parameter layout underflow",
 				fn.Name,
 			)
 		}
-		fn = shiftCheckedFuncLocalsForHiddenOwnerTokens(fn, hidden)
+		fn = shiftCheckedFuncLocalsForCallABIV3(
+			fn,
+			physicalOwnerTokenABI,
+			canonicalRelease,
+		)
 	}
 	throwSuccessSlots := 0
 	throwErrorSlots := 0
@@ -3908,6 +3913,9 @@ func lowerCheckedFuncWithOptions(
 		)
 		if err != nil {
 			return ir.IRFunc{}, err
+		}
+		if physicalOwnerTokenABI != nil && physicalOwnerTokenABI.contract.Throws {
+			throwCompact = false
 		}
 		throwScratchBase = fn.LocalSlots - throwErrorSlots
 		if throwScratchBase < 0 {
@@ -3994,9 +4002,25 @@ func lowerCheckedFuncWithOptions(
 		callResultOwnerTokens:      map[*frontend.CallExpr]int{},
 		physicalOwnerTokenABI:      physicalOwnerTokenABI,
 		physicalOwnerTokenEnabled:  opt.PhysicalOwnerTokenABI,
+		memoryDomainLocal:          -1,
+		allocatorAuthorityLocal:    -1,
 		target:                     opt.Target,
 		trackIslandSliceOwners: stmtsContainExplicitIslandFinalizer(fn.Decl.Body) ||
-			physicalOwnerTokenABI != nil || opt.PhysicalOwnerTokenABI,
+			physicalOwnerTokenABI != nil &&
+				len(physicalOwnerTokenABI.contract.OwnerTokens.Lanes) != 0 ||
+			opt.PhysicalOwnerTokenABI,
+	}
+	if physicalOwnerTokenABI != nil &&
+		physicalOwnerTokenABI.contract.RequiresMemDomain {
+		l.memoryDomainLocal = physicalMetadataLocalSlot(
+			physicalOwnerTokenABI,
+			physicalOwnerTokenABI.contract.MemoryDomainSlot,
+		)
+		l.allocatorAuthorityLocal =
+			physicalMetadataLocalSlot(
+				physicalOwnerTokenABI,
+				physicalOwnerTokenABI.contract.AllocatorAuthoritySlot,
+			)
 	}
 	if err := l.installLinuxX64ParamOwnerTokens(
 		fn,
@@ -4085,20 +4109,145 @@ func lowerCheckedFuncWithOptions(
 	instrs := make([]ir.IRInstr, 0, len(l.islandSliceTokenInits)+len(l.instrs))
 	instrs = append(instrs, l.islandSliceTokenInits...)
 	instrs = append(instrs, l.instrs...)
+	localScalarKinds := irLocalScalarKindsV1(fn.Locals, l.localSlots, types)
+	if physicalOwnerTokenABI != nil {
+		markLinuxX64CallABIMetadataScalarKindsV3(
+			localScalarKinds,
+			physicalOwnerTokenABI,
+		)
+	}
+	paramSlots := physicalParamSlots(logicalParamSlots, physicalOwnerTokenABI)
+	paramScalarKinds := append([]ir.IRScalarKindV1(nil), localScalarKinds[:paramSlots]...)
+	returnScalarKinds := irReturnScalarKindsV1(fn.ReturnType, l.abiReturnSlots, types)
 	return ir.IRFunc{
 		Name:                   fn.Name,
 		ExportName:             fn.Decl.ExportName,
-		ParamSlots:             physicalParamSlots(logicalParamSlots, physicalOwnerTokenABI),
+		ParamSlots:             paramSlots,
 		LocalSlots:             l.localSlots,
 		ReturnSlots:            l.abiReturnSlots,
 		ContractDigest:         contractDigest,
 		RequiresContractDigest: true,
 		CallABIDigest:          physicalCallABIDigest(physicalOwnerTokenABI),
 		RequiresCallABIDigest:  physicalOwnerTokenABI != nil,
-		OwnedParams:            append([]ir.IROwnedParam(nil), l.ownedParams...),
-		Policy:                 irPolicy,
-		Instrs:                 instrs,
+		LogicalCallABIDigest:   logicalCallABIDigest(physicalOwnerTokenABI),
+		RequiresMemDomain: physicalOwnerTokenABI != nil &&
+			physicalOwnerTokenABI.contract.RequiresMemDomain,
+		MemoryDomainLocal:       l.memoryDomainLocal,
+		AllocatorAuthorityLocal: l.allocatorAuthorityLocal,
+		ParamScalarKinds:        paramScalarKinds,
+		LocalScalarKinds:        localScalarKinds,
+		ReturnScalarKinds:       returnScalarKinds,
+		OwnedParams:             append([]ir.IROwnedParam(nil), l.ownedParams...),
+		Policy:                  irPolicy,
+		Instrs:                  instrs,
 	}, nil
+}
+
+func markLinuxX64CallABIMetadataScalarKindsV3(
+	kinds []ir.IRScalarKindV1,
+	abi *linuxX64OwnerTokenLoweringABI,
+) {
+	if abi == nil {
+		return
+	}
+	mark := func(slot int) {
+		if slot >= 0 && slot < len(kinds) {
+			kinds[slot] = ir.IRScalarI64V1
+		}
+	}
+	if abi.contract.RequiresMemDomain {
+		mark(physicalMetadataLocalSlot(abi, abi.contract.MemoryDomainSlot))
+		mark(physicalMetadataLocalSlot(abi, abi.contract.AllocatorAuthoritySlot))
+	}
+	for _, slot := range abi.contract.ParamTokenSlots {
+		mark(physicalMetadataLocalSlot(abi, slot.Slot))
+	}
+}
+
+func irLocalScalarKindsV1(
+	locals map[string]semantics.LocalInfo,
+	localSlots int,
+	types map[string]*semantics.TypeInfo,
+) []ir.IRScalarKindV1 {
+	out := make([]ir.IRScalarKindV1, localSlots)
+	for _, local := range locals {
+		if local.Base < 0 || local.Base >= localSlots || local.SlotCount <= 0 {
+			continue
+		}
+		kinds := irScalarKindsForTypeV1(local.TypeName, types, map[string]bool{})
+		for slot := 0; slot < local.SlotCount && slot < len(kinds); slot++ {
+			if local.Base+slot < len(out) {
+				out[local.Base+slot] = kinds[slot]
+			}
+		}
+	}
+	return out
+}
+
+func irReturnScalarKindsV1(
+	typeName string,
+	returnSlots int,
+	types map[string]*semantics.TypeInfo,
+) []ir.IRScalarKindV1 {
+	out := make([]ir.IRScalarKindV1, returnSlots)
+	kinds := irScalarKindsForTypeV1(typeName, types, map[string]bool{})
+	copy(out, kinds)
+	return out
+}
+
+func irScalarKindsForTypeV1(
+	typeName string,
+	types map[string]*semantics.TypeInfo,
+	visiting map[string]bool,
+) []ir.IRScalarKindV1 {
+	info := types[typeName]
+	if info == nil || info.SlotCount <= 0 {
+		return nil
+	}
+	out := make([]ir.IRScalarKindV1, info.SlotCount)
+	switch info.Kind {
+	case semantics.TypeI64:
+		out[0] = ir.IRScalarI64V1
+		return out
+	case semantics.TypeU32:
+		out[0] = ir.IRScalarU32V1
+		return out
+	}
+	if visiting[typeName] {
+		return out
+	}
+	visiting[typeName] = true
+	defer delete(visiting, typeName)
+	switch info.Kind {
+	case semantics.TypeOptional:
+		copy(out, irScalarKindsForTypeV1(info.ElemType, types, visiting))
+	case semantics.TypeStruct:
+		for _, field := range info.Fields {
+			kinds := irScalarKindsForTypeV1(field.TypeName, types, visiting)
+			if field.Offset >= 0 && field.Offset < len(out) {
+				copy(out[field.Offset:], kinds)
+			}
+		}
+	case semantics.TypeArray:
+		elem := irScalarKindsForTypeV1(info.ElemType, types, visiting)
+		for i := 0; i < info.ArrayLen && len(elem) > 0; i++ {
+			copy(out[i*len(elem):], elem)
+		}
+	case semantics.TypeEnum:
+		for _, enumCase := range info.EnumCases {
+			offset := 1
+			for _, payloadType := range enumCase.PayloadTypes {
+				kinds := irScalarKindsForTypeV1(payloadType, types, visiting)
+				for i, kind := range kinds {
+					if offset+i < len(out) && kind == ir.IRScalarI64V1 {
+						out[offset+i] = kind
+					}
+				}
+				offset += len(kinds)
+			}
+		}
+	}
+	return out
 }
 
 // lowerer owns function-local IR emission state. stackHeight is emission-side
@@ -4716,7 +4865,12 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.emitCleanup(s.At)
 		l.emitOwnedAllocCleanupExcept(s.At, returnedOwnedLocal, hasReturnedOwnedLocal)
 		if l.throwsType == "" {
-			if err := l.emitLinuxX64ReturnOwnerToken(s.Value, s.At); err != nil {
+			if err := l.emitLinuxX64ReturnOwnerToken(
+				s.Value,
+				s.At,
+				transferTokenLocal,
+				hasTransferToken,
+			); err != nil {
 				return err
 			}
 			l.emitInoutReturnSlots(s.At)
@@ -5907,6 +6061,8 @@ type lowerer struct {
 	callResultOwnerTokens      map[*frontend.CallExpr]int
 	physicalOwnerTokenABI      *linuxX64OwnerTokenLoweringABI
 	physicalOwnerTokenEnabled  bool
+	memoryDomainLocal          int
+	allocatorAuthorityLocal    int
 	target                     string
 	trackIslandSliceOwners     bool
 	rawPtrOffsetLocals         map[int]rawPtrOffsetLocal
@@ -10365,19 +10521,44 @@ func VerifyFunc(fn ir.IRFunc) error {
 		)
 	}
 	if fn.CallABIDigest != "" {
-		const prefix = "sha256:"
-		raw := strings.TrimPrefix(fn.CallABIDigest, prefix)
-		if !strings.HasPrefix(fn.CallABIDigest, prefix) || len(raw) != 64 {
+		if !validCallABIDigestV3(fn.CallABIDigest) {
 			return irVerifierError(
 				"ir verifier: %s has malformed call ABI digest",
 				fn.Name,
 			)
 		}
-		decoded, err := hex.DecodeString(raw)
-		if err != nil || len(decoded) != 32 {
+	}
+	if fn.RequiresCallABIDigest && fn.LogicalCallABIDigest == "" {
+		return irVerifierError(
+			"ir verifier: %s is missing required logical call ABI digest",
+			fn.Name,
+		)
+	}
+	if fn.LogicalCallABIDigest != "" &&
+		!validCallABIDigestV3(fn.LogicalCallABIDigest) {
+		return irVerifierError(
+			"ir verifier: %s has malformed logical call ABI digest",
+			fn.Name,
+		)
+	}
+	if fn.RequiresMemDomain {
+		if !fn.RequiresCallABIDigest || fn.CallABIDigest == "" ||
+			fn.LogicalCallABIDigest == "" {
 			return irVerifierError(
-				"ir verifier: %s has malformed call ABI digest",
+				"ir verifier: %s memory CallABI v3 identity is incomplete",
 				fn.Name,
+			)
+		}
+		if fn.MemoryDomainLocal < 0 || fn.AllocatorAuthorityLocal < 0 ||
+			fn.AllocatorAuthorityLocal != fn.MemoryDomainLocal+1 ||
+			fn.AllocatorAuthorityLocal >= fn.ParamSlots {
+			return irVerifierError(
+				("ir verifier: %s memory CallABI v3 hidden locals are invalid " +
+					"domain=%d authority=%d params=%d"),
+				fn.Name,
+				fn.MemoryDomainLocal,
+				fn.AllocatorAuthorityLocal,
+				fn.ParamSlots,
 			)
 		}
 	}
@@ -10569,6 +10750,30 @@ func VerifyFunc(fn ir.IRFunc) error {
 					instr.RetSlots,
 				)
 			}
+			if instr.CallABIDigest != "" &&
+				!validCallABIDigestV3(instr.CallABIDigest) {
+				return verifyError(fn, i, "call %q has malformed physical CallABI digest", instr.Name)
+			}
+			if instr.LogicalCallABIDigest != "" &&
+				!validCallABIDigestV3(instr.LogicalCallABIDigest) {
+				return verifyError(fn, i, "call %q has malformed logical CallABI digest", instr.Name)
+			}
+			if instr.RequiresMemDomain &&
+				(instr.CallABIDigest == "" || instr.LogicalCallABIDigest == "") {
+				return verifyError(fn, i, "call %q has incomplete Memory CallABI v3 identity", instr.Name)
+			}
+			if instr.RequiresMemDomain &&
+				(!fn.RequiresMemDomain ||
+					instr.MemoryDomainLocal != fn.MemoryDomainLocal ||
+					instr.AllocatorAuthorityLocal != fn.AllocatorAuthorityLocal) {
+				return verifyError(
+					fn,
+					i,
+					("call %q does not use the caller's authenticated Memory " +
+						"CallABI v3 binding"),
+					instr.Name,
+				)
+			}
 			if sig, ok := runtimeabi.SignatureForSymbol(instr.Name); ok &&
 				(instr.ArgSlots != sig.ParamSlots || instr.RetSlots != sig.ReturnSlots) {
 				return verifyError(
@@ -10731,6 +10936,19 @@ func VerifyFunc(fn ir.IRFunc) error {
 	return nil
 }
 
+func validCallABIDigestV3(digest string) bool {
+	const prefix = "sha256:"
+	if !strings.HasPrefix(digest, prefix) {
+		return false
+	}
+	raw := strings.TrimPrefix(digest, prefix)
+	if len(raw) != 64 {
+		return false
+	}
+	decoded, err := hex.DecodeString(raw)
+	return err == nil && len(decoded) == 32
+}
+
 type stackState struct {
 	idx    int
 	height int
@@ -10761,6 +10979,24 @@ func verifyKnownCallSignatures(fn ir.IRFunc, funcSigs map[string]ir.IRFunc) erro
 				instr.RetSlots,
 				target.ParamSlots,
 				target.ReturnSlots,
+			)
+		}
+		if instr.RequiresMemDomain != target.RequiresMemDomain {
+			return verifyError(
+				fn,
+				i,
+				"call %q Memory CallABI requirement mismatch",
+				instr.Name,
+			)
+		}
+		if target.RequiresCallABIDigest &&
+			(instr.CallABIDigest != target.CallABIDigest ||
+				instr.LogicalCallABIDigest != target.LogicalCallABIDigest) {
+			return verifyError(
+				fn,
+				i,
+				"call %q CallABI identity mismatch",
+				instr.Name,
 			)
 		}
 	}
@@ -10990,16 +11226,25 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		return 2, 0, true
 	case ir.IRStrLit:
 		return 0, 2, true
-	case ir.IRConstI32, ir.IRLoadLocal, ir.IRLoadGlobal:
+	case ir.IRConstI32, ir.IRConstI64, ir.IRConstU32, ir.IRLoadLocal, ir.IRLoadGlobal:
 		return 0, 1, true
 	case ir.IRStoreLocal, ir.IRStoreGlobal:
 		return 1, 0, true
 	case ir.IRAddI32, ir.IRSubI32, ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32,
 		ir.IRMulI32, ir.IRDivI32, ir.IRModI32, ir.IRCmpGtI32,
-		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
+		ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32,
+		ir.IRAddI64, ir.IRSubI64, ir.IRMulI64, ir.IRDivI64, ir.IRModI64,
+		ir.IRCmpLtI64, ir.IRCmpGtI64, ir.IRCmpGeI64, ir.IRCmpLeI64,
+		ir.IRCmpNeI64, ir.IRAddU32, ir.IRSubU32, ir.IRMulU32,
+		ir.IRDivU32, ir.IRModU32, ir.IRCmpEqU32, ir.IRCmpLtU32,
+		ir.IRCmpGtU32, ir.IRCmpGeU32, ir.IRCmpLeU32, ir.IRCmpNeU32:
 		return 2, 1, true
-	case ir.IRNegI32, ir.IRTestBitI64:
+	case ir.IRNegI32, ir.IRNegI64, ir.IRTestBitI64,
+		ir.IRI64FromI32, ir.IRI64FromU32:
 		return 1, 1, true
+	case ir.IRI32FromI64Optional, ir.IRI32FromU32Optional,
+		ir.IRU32FromI32Optional, ir.IRU32FromI64Optional:
+		return 1, 2, true
 	case ir.IRCall:
 		return instr.ArgSlots, instr.RetSlots, true
 	case ir.IRLabel, ir.IRJmp:

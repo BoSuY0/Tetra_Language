@@ -6,8 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 func TestLinkLinuxRejectsNonLinuxTargetObject(t *testing.T) {
@@ -187,6 +189,100 @@ func TestLinkLinuxX64PatchesAbsoluteDataRelocs(t *testing.T) {
 	want := uint32(elf.LinuxX64BaseVaddr + layout.DataOffset)
 	if got != want {
 		t.Fatalf("absolute data address = %#x, want %#x", got, want)
+	}
+}
+
+func TestLinkLinuxX64InjectsAuthenticatedProcessBindingForCallABIV3Entry(
+	t *testing.T,
+) {
+	obj := linuxX64MemoryEntryObjectForTest(t)
+	img, err := LinkLinuxX64([]*tobj.Object{obj}, "main")
+	if err != nil {
+		t.Fatalf("link CallABI v3 entry: %v", err)
+	}
+	wantPrefix := make([]byte, 0, 20)
+	wantPrefix = append(wantPrefix, 0x48, 0xbf) // movabs rdi, process domain
+	wantPrefix = binary.LittleEndian.AppendUint64(
+		wantPrefix,
+		runtimeabi.MemoryProcessRootDomainHandleV2,
+	)
+	wantPrefix = append(wantPrefix, 0x48, 0xbe) // movabs rsi, allocator authority
+	wantPrefix = binary.LittleEndian.AppendUint64(
+		wantPrefix,
+		runtimeabi.MemoryProcessRootAllocatorAuthorityV1,
+	)
+	if !bytes.HasPrefix(img.Code, wantPrefix) {
+		t.Fatalf("CallABI v3 entry prefix = % x, want % x", img.Code, wantPrefix)
+	}
+}
+
+func TestLinkLinuxX64RejectsMissingOrTamperedCallABIV3EntryIdentity(
+	t *testing.T,
+) {
+	for name, mutate := range map[string]func(*tobj.Symbol){
+		"missing semantic identity": func(sym *tobj.Symbol) {
+			sym.HasContractDigest = false
+			sym.ContractDigest = [32]byte{}
+		},
+		"missing physical identity": func(sym *tobj.Symbol) {
+			sym.HasCallABIDigest = false
+			sym.CallABIDigest = [32]byte{}
+		},
+		"swapped or tampered physical identity": func(sym *tobj.Symbol) {
+			sym.CallABIDigest[0] ^= 0x80
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			obj := linuxX64MemoryEntryObjectForTest(t)
+			mutate(&obj.Symbols[0])
+			_, err := LinkLinuxX64([]*tobj.Object{obj}, "main")
+			if err == nil || !strings.Contains(err.Error(), "entry CallABI v3") {
+				t.Fatalf("entry identity error = %v", err)
+			}
+		})
+	}
+}
+
+func linuxX64MemoryEntryObjectForTest(t *testing.T) *tobj.Object {
+	t.Helper()
+	functionDigest, err := tobj.ParseContractDigest(
+		"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	)
+	if err != nil {
+		t.Fatalf("parse function digest: %v", err)
+	}
+	owners, err := callabi.NewOwnerTokenABIContractV1(nil)
+	if err != nil {
+		t.Fatalf("empty owner-token contract: %v", err)
+	}
+	abi, err := callabi.DeriveLinuxX64CallABIV3(callabi.LinuxX64CallABIRequestV3{
+		ResultValueSlots:              1,
+		OwnerTokens:                   owners,
+		RequiresMemDomain:             true,
+		LogicalFunctionContractDigest: tobj.FormatContractDigest(functionDigest),
+	})
+	if err != nil {
+		t.Fatalf("derive entry CallABI v3: %v", err)
+	}
+	physicalDigest, err := tobj.ParseContractDigest(abi.PhysicalDigest)
+	if err != nil {
+		t.Fatalf("parse physical CallABI digest: %v", err)
+	}
+	return &tobj.Object{
+		Target: "linux-x64",
+		Module: "main",
+		Code:   []byte{0xb8, 42, 0, 0, 0, 0xc3}, // mov eax, 42; ret
+		Symbols: []tobj.Symbol{{
+			Name:              "main",
+			Offset:            0,
+			HasSignature:      true,
+			ParamSlots:        2,
+			ReturnSlots:       1,
+			HasContractDigest: true,
+			ContractDigest:    functionDigest,
+			HasCallABIDigest:  true,
+			CallABIDigest:     physicalDigest,
+		}},
 	}
 }
 

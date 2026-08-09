@@ -274,30 +274,6 @@ uses actors:
 			want:       "actor state field 'count' requires a compile-time constant initializer",
 			rejectText: "MVP",
 		},
-		{
-			name: "slot count",
-			src: `
-actor Worker:
-    val s0: Int = 0
-    val s1: Int = 1
-    val s2: Int = 2
-    val s3: Int = 3
-    val s4: Int = 4
-    val s5: Int = 5
-    val s6: Int = 6
-    val s7: Int = 7
-    val s8: Int = 8
-    func run() -> Int:
-        return s0
-
-func main() -> Int
-uses actors:
-    let _peer: actor = core.spawn("Worker.run")
-    return 0
-`,
-			want:       "actor 'Worker' state supports at most 8 slots, got 9",
-			rejectText: "MVP",
-		},
 	}
 
 	for _, tt := range cases {
@@ -4340,10 +4316,11 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 		return nil, fmt.Errorf("check contract source: %w", err)
 	}
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema:        t4iface.InterfaceContractsSchemaV4,
+		Schema:        t4iface.InterfaceContractsSchemaV5,
 		Module:        file.Module,
 		ReleaseABI:    checked.ReleaseABI,
 		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
+		MemoryCallABI: callabi.MemoryCallABIContractDigestV3,
 	}
 	for _, fn := range checked.Funcs {
 		if fn.Module != file.Module || fn.Decl == nil || fn.Decl.Synthetic ||
@@ -4358,11 +4335,28 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 		if err != nil {
 			return nil, fmt.Errorf("ProjectFunctionContractV1(%s): %w", fn.Name, err)
 		}
-		report.Functions = append(report.Functions, t4iface.InterfaceFunctionContractV1{
+		entry := t4iface.InterfaceFunctionContractV1{
 			Name:     fn.Name,
 			Digest:   contract.Digest,
 			Contract: contract,
-		})
+		}
+		for _, effect := range contract.Effects {
+			if effect != "mem" {
+				continue
+			}
+			entry.RequiresMemDomain = true
+			entry.LogicalCallABIDigest, err = callabi.DeriveLogicalCallABIDigestV3(
+				callabi.LogicalCallABIRequestV3{
+					FunctionContractDigest: contract.Digest,
+					RequiresMemDomain:      true,
+				},
+			)
+			if err != nil {
+				return nil, fmt.Errorf("logical CallABI for %s: %w", fn.Name, err)
+			}
+			break
+		}
+		report.Functions = append(report.Functions, entry)
 	}
 	pool, err := t09PublicReleaseDescriptorPool(report.Functions, checked)
 	if err != nil {

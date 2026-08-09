@@ -29,8 +29,11 @@ func TestModelCallableAndRuntimeConstants(t *testing.T) {
 	if CallableHandleSlotCount != 4 {
 		t.Fatalf("CallableHandleSlotCount = %d, want 4", CallableHandleSlotCount)
 	}
-	if MaxActorStateSlots != 8 {
-		t.Fatalf("MaxActorStateSlots = %d, want 8", MaxActorStateSlots)
+	if MaxActorStateSlots != 0 {
+		t.Fatalf("MaxActorStateSlots = %d, want descriptor-sized zero sentinel", MaxActorStateSlots)
+	}
+	if MaxActorStateBytesV1 != 8*1024*1024 {
+		t.Fatalf("MaxActorStateBytesV1 = %d, want 8 MiB", MaxActorStateBytesV1)
 	}
 	if CallableEscapeHeap != CallableEscapeKind("heap") {
 		t.Fatalf("CallableEscapeHeap = %q", CallableEscapeHeap)

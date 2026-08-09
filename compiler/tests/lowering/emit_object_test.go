@@ -378,7 +378,7 @@ func TestEmitLibraryLinuxX32WritesRealX32TOBJ(t *testing.T) {
 	}
 }
 
-func TestEmitLibraryLinuxX32BuildsI64AndWeakAtomicObject(t *testing.T) {
+func TestEmitLibraryLinuxX32AtomicRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "atomic_x32.tetra")
 	outPath := filepath.Join(tmp, "atomic_x32.tobj")
@@ -399,29 +399,18 @@ uses alloc, capability, mem:
 		t.Fatalf("write source: %v", err)
 	}
 
-	if _, err := compiler.BuildFileWithStatsOpt(
+	_, err := compiler.BuildFileWithStatsOpt(
 		srcPath,
 		outPath,
 		"x32",
 		compiler.BuildOptions{Emit: compiler.EmitLibrary},
-	); err != nil {
-		t.Fatalf("emit linux-x32 atomic library object: %v", err)
+	)
+	want := `lower: target "linux-x32" has no physical adapter for hidden Memory CallABI v3`
+	if err == nil || err.Error() != want {
+		t.Fatalf("linux-x32 CallABI v3 adapter rejection = %v, want %q", err, want)
 	}
-	obj, err := compiler.ReadObject(outPath)
-	if err != nil {
-		t.Fatalf("read object: %v", err)
-	}
-	if obj.Target != "linux-x32" {
-		t.Fatalf("target mismatch: got %q want linux-x32", obj.Target)
-	}
-	if !emitObjectHasSymbol(obj, "atomic_probe") {
-		t.Fatalf("object missing atomic_probe symbol: %#v", obj.Symbols)
-	}
-	if !bytes.Contains(obj.Code, []byte{0xF0, 0x4C, 0x0F, 0xB1, 0x07}) {
-		t.Fatalf("missing qword weak-CAS codegen for i64 atomic on x32: % x", obj.Code)
-	}
-	if !bytes.Contains(obj.Code, []byte{0xF0, 0x44, 0x0F, 0xB1, 0x07}) {
-		t.Fatalf("missing dword weak-CAS codegen for i32 atomic on x32: % x", obj.Code)
+	if _, err := os.Stat(outPath); !os.IsNotExist(err) {
+		t.Fatalf("unsupported linux-x32 CallABI v3 build wrote %s (stat error %v)", outPath, err)
 	}
 }
 

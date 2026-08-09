@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"tetra_language/compiler/internal/backend/linux_x64"
+	"tetra_language/compiler/internal/buildruntime/scalarrt"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
@@ -6167,7 +6168,11 @@ func runOptLinuxX64(t *testing.T, funcs []ir.IRFunc, name string) int {
 	if err != nil {
 		t.Fatalf("%s CodegenObjectLinuxX64: %v", name, err)
 	}
-	img, err := linker.LinkLinuxX64([]*tobj.Object{obj}, "main")
+	objects, err := scalarrt.SelectProvider("linux-x64", []*tobj.Object{obj})
+	if err != nil {
+		t.Fatalf("%s scalar trap provider: %v", name, err)
+	}
+	img, err := linker.LinkLinuxX64(objects, "main")
 	if err != nil {
 		t.Fatalf("%s LinkLinuxX64: %v", name, err)
 	}
@@ -6284,17 +6289,20 @@ func TestBasicScalarPassFoldsSafeConstDenominatorDivModConstants(t *testing.T) {
 	}
 }
 
-func TestBasicScalarPassDoesNotFoldUnsafeConstDenominatorDivModConstants(t *testing.T) {
+func TestBasicScalarPassPreservesZeroTrapAndFoldsMinusOneDivModConstants(t *testing.T) {
 	tests := []struct {
-		name  string
-		kind  ir.IRInstrKind
-		op    string
-		denom int32
+		name       string
+		kind       ir.IRInstrKind
+		op         string
+		denom      int32
+		wantFolded *int32
 	}{
 		{name: "division by zero", kind: ir.IRDivI32, op: "div_i32", denom: 0},
-		{name: "division by minus one", kind: ir.IRDivI32, op: "div_i32", denom: -1},
+		{name: "division by minus one", kind: ir.IRDivI32, op: "div_i32", denom: -1,
+			wantFolded: int32Ptr(-20)},
 		{name: "modulo by zero", kind: ir.IRModI32, op: "mod_i32", denom: 0},
-		{name: "modulo by minus one", kind: ir.IRModI32, op: "mod_i32", denom: -1},
+		{name: "modulo by minus one", kind: ir.IRModI32, op: "mod_i32", denom: -1,
+			wantFolded: int32Ptr(0)},
 	}
 
 	for _, tc := range tests {
@@ -6320,21 +6328,26 @@ func TestBasicScalarPassDoesNotFoldUnsafeConstDenominatorDivModConstants(t *test
 				t.Fatalf("Run BasicScalarPass: %v", err)
 			}
 			after := report.Passes[0].AfterDump
-			if after != before {
+			if tc.wantFolded == nil && after != before {
 				t.Fatalf(
-					"unsafe div/mod constant fold changed unexpectedly:\nbefore:\n%s\nafter:\n%s",
+					"zero-divisor trap changed unexpectedly:\nbefore:\n%s\nafter:\n%s",
 					before,
 					after,
 				)
 			}
-			if !strings.Contains(after, tc.op) {
-				t.Fatalf("after dump missing preserved unsafe %s:\n%s", tc.op, after)
+			if tc.wantFolded == nil {
+				if !strings.Contains(after, tc.op) {
+					t.Fatalf("after dump missing preserved trap %s:\n%s", tc.op, after)
+				}
+			} else if strings.Contains(after, tc.op) ||
+				!strings.Contains(after, "const_i32 "+strconv.FormatInt(int64(*tc.wantFolded), 10)) {
+				t.Fatalf("minus-one %s did not fold to %d:\n%s", tc.op, *tc.wantFolded, after)
 			}
 		})
 	}
 }
 
-func TestBasicScalarPassDoesNotFoldUnsafeOverflowCases(t *testing.T) {
+func TestBasicScalarPassFoldsModularOverflowCases(t *testing.T) {
 	prog := &ir.IRProgram{
 		MainIndex: 0,
 		MainName:  "main",
@@ -6358,22 +6371,13 @@ func TestBasicScalarPassDoesNotFoldUnsafeOverflowCases(t *testing.T) {
 		t.Fatalf("Run BasicScalarPass: %v", err)
 	}
 	after := report.Passes[0].AfterDump
-	for _, want := range []string{
-		"const_i32 2147483647",
-		"const_i32 1",
-		"add_i32",
-		"const_i32 -2147483648",
-		"neg_i32",
-	} {
-		if !strings.Contains(after, want) {
-			t.Fatalf(
-				"after dump missing %q; unsafe case may have folded:\n%s",
-				want,
-				after,
-			)
-		}
+	if strings.Contains(after, "add_i32") || strings.Contains(after, "neg_i32") ||
+		!strings.Contains(after, "const_i32 0") {
+		t.Fatalf("modular overflow expression did not fold to zero:\n%s", after)
 	}
 }
+
+func int32Ptr(value int32) *int32 { return &value }
 
 func TestBasicScalarPassSimplifiesSameLocalComparisonAlgebra(t *testing.T) {
 	tests := []struct {
@@ -9879,33 +9883,29 @@ func TestSCCPPassFoldsSafeUnaryNegExpressionBranch(t *testing.T) {
 	}
 }
 
-func TestSCCPPassDoesNotFoldUnsafeUnaryNegExpressionBranch(t *testing.T) {
+func TestSCCPPassFoldsModularMinimumUnaryNegExpressionBranch(t *testing.T) {
 	prog := unaryNegBranchProgram(-2147483648)
-	before := FormatProgram(prog)
+	before := cloneProgram(prog)
 
 	report, err := NewManager().Run(prog, SCCPPass())
 	if err != nil {
 		t.Fatalf("Run SCCPPass: %v", err)
 	}
 	row := report.Passes[0]
-	if hasDecision(
+	if !hasDecision(
 		row.Decisions,
-		"folded_const_unary_expr_zero_branch",
+		"folded_const_unary_expr_nonzero_fallthrough",
 		"constant_unary_expression_condition",
-	) ||
-		hasDecision(
-			row.Decisions,
-			"folded_const_unary_expr_nonzero_fallthrough",
-			"constant_unary_expression_condition",
-		) {
-		t.Fatalf("unsafe unary neg expression was folded: %#v", row.Decisions)
+	) {
+		t.Fatalf("modular unary minimum fold decision missing: %#v", row.Decisions)
 	}
-	if row.AfterDump != before {
-		t.Fatalf(
-			"unsafe unary neg expression changed unexpectedly:\nbefore:\n%s\nafter:\n%s",
-			before,
-			row.AfterDump,
-		)
+	if strings.Contains(row.AfterDump, "neg_i32") {
+		t.Fatalf("modular unary minimum operation remained after SCCP:\n%s", row.AfterDump)
+	}
+	beforeExit := runOptLinuxX64(t, before.Funcs, "before-minimum-unary-sccp")
+	afterExit := runOptLinuxX64(t, prog.Funcs, "after-minimum-unary-sccp")
+	if beforeExit != afterExit || afterExit != 42 {
+		t.Fatalf("native exits before=%d after=%d want 42", beforeExit, afterExit)
 	}
 }
 
@@ -10074,7 +10074,7 @@ func TestSCCPPassFoldsSafeConstDenominatorDivModExpressionBranch(t *testing.T) {
 	}
 }
 
-func TestSCCPPassDoesNotFoldUnsafeConstDenominatorDivModExpressionBranch(t *testing.T) {
+func TestSCCPPassPreservesZeroTrapAndFoldsMinusOneDivModBranch(t *testing.T) {
 	tests := []struct {
 		name  string
 		kind  ir.IRInstrKind
@@ -10115,31 +10115,25 @@ func TestSCCPPassDoesNotFoldUnsafeConstDenominatorDivModExpressionBranch(t *test
 				t.Fatalf("Run SCCPPass: %v", err)
 			}
 			row := report.Passes[0]
-			if row.AfterDump != before {
+			if tc.denom == 0 && row.AfterDump != before {
 				t.Fatalf(
-					"unsafe div/mod branch changed unexpectedly:\nbefore:\n%s\nafter:\n%s",
+					"zero-divisor branch changed unexpectedly:\nbefore:\n%s\nafter:\n%s",
 					before,
 					row.AfterDump,
 				)
 			}
-			if hasDecision(
-				row.Decisions,
-				"folded_const_expr_zero_branch",
-				"constant_expression_condition",
-			) ||
-				hasDecision(
-					row.Decisions,
-					"folded_const_expr_nonzero_fallthrough",
-					"constant_expression_condition",
-				) {
-				t.Fatalf("unsafe %s branch was folded: %#v", tc.op, row.Decisions)
+			if tc.denom == 0 {
+				if !hasDecision(row.Decisions, "not_folded", "dynamic_condition") {
+					t.Fatalf("dynamic trap branch decision missing for %s: %#v", tc.op, row.Decisions)
+				}
+				return
 			}
-			if !hasDecision(row.Decisions, "not_folded", "dynamic_condition") {
-				t.Fatalf(
-					"dynamic branch decision missing for unsafe %s: %#v",
-					tc.op,
-					row.Decisions,
-				)
+			wantAction := "folded_const_expr_nonzero_fallthrough"
+			if tc.kind == ir.IRModI32 {
+				wantAction = "folded_const_expr_zero_branch"
+			}
+			if !hasDecision(row.Decisions, wantAction, "constant_expression_condition") {
+				t.Fatalf("minus-one %s branch was not folded: %#v", tc.op, row.Decisions)
 			}
 		})
 	}

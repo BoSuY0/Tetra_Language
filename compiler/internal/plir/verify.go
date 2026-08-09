@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/semantics"
 )
@@ -12,6 +13,20 @@ import (
 func VerifyProgram(prog *Program) error {
 	if prog == nil {
 		return fmt.Errorf("plir verifier: missing program")
+	}
+	if prog.Schema != PLIRSchemaV3 {
+		return fmt.Errorf(
+			"plir verifier: program schema %q, want %q",
+			prog.Schema,
+			PLIRSchemaV3,
+		)
+	}
+	if prog.MemoryCallABI != callabi.MemoryCallABIContractDigestV3 {
+		return fmt.Errorf(
+			"plir verifier: Memory CallABI %q, want %q",
+			prog.MemoryCallABI,
+			callabi.MemoryCallABIContractDigestV3,
+		)
 	}
 	if err := verifyProgramReleaseContracts(prog); err != nil {
 		return err
@@ -29,6 +44,9 @@ func VerifyProgram(prog *Program) error {
 			return err
 		}
 	}
+	if err := verifyProgramCallABIIdentities(prog); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -36,11 +54,11 @@ func verifyProgramReleaseContracts(prog *Program) error {
 	if !ProgramHasReleaseMetadata(prog) {
 		return nil
 	}
-	if prog.Schema != PLIRSchemaV2 {
+	if prog.Schema != PLIRSchemaV3 {
 		return fmt.Errorf(
 			"plir verifier: program schema %q, want %q for release metadata",
 			prog.Schema,
-			PLIRSchemaV2,
+			PLIRSchemaV3,
 		)
 	}
 	if prog.ReleaseABI != releasecontract.ReleaseABIV1 {
@@ -1152,6 +1170,9 @@ func VerifyFunction(fn Function) error {
 		values[value.ID] = value
 	}
 	for _, op := range fn.Ops {
+		if err := verifyOperationMemoryCallABI(fn.Name, op); err != nil {
+			return err
+		}
 		if op.Kind != OpCall || op.CallDispatch != CallDispatchIndirect {
 			continue
 		}
@@ -1494,6 +1515,108 @@ func VerifyFunction(fn Function) error {
 	}
 	if err := validateFunctionSummarySemanticContract(fn.Name, fn.Summary); err != nil {
 		return fmt.Errorf("plir verifier: %w", err)
+	}
+	return nil
+}
+
+func verifyOperationMemoryCallABI(functionName string, op Operation) error {
+	if !op.RequiresMemDomain {
+		if op.CallContractDigest != "" || op.MemoryCallABIContract != "" ||
+			op.LogicalCallABIDigest != "" {
+			return fmt.Errorf(
+				"plir verifier: %s operation %q carries partial Memory CallABI metadata",
+				functionName,
+				op.ID,
+			)
+		}
+		return nil
+	}
+	if op.Kind != OpCall {
+		return fmt.Errorf(
+			"plir verifier: %s non-call operation %q requires a memory domain",
+			functionName,
+			op.ID,
+		)
+	}
+	if op.CallDispatch == CallDispatchExternal {
+		return fmt.Errorf(
+			"plir verifier: %s external uses-mem call %q is forbidden by CallABI v3",
+			functionName,
+			op.ID,
+		)
+	}
+	if op.MemoryCallABIContract != callabi.MemoryCallABIContractDigestV3 {
+		return fmt.Errorf(
+			"plir verifier: %s call %q Memory CallABI %q, want %q",
+			functionName,
+			op.ID,
+			op.MemoryCallABIContract,
+			callabi.MemoryCallABIContractDigestV3,
+		)
+	}
+	expected, err := callabi.DeriveLogicalCallABIDigestV3(
+		callabi.LogicalCallABIRequestV3{
+			FunctionContractDigest: op.CallContractDigest,
+			RequiresMemDomain:      true,
+		},
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"plir verifier: %s call %q semantic contract identity: %w",
+			functionName,
+			op.ID,
+			err,
+		)
+	}
+	if op.LogicalCallABIDigest != expected {
+		return fmt.Errorf(
+			"plir verifier: %s call %q logical CallABI digest %q, want %q",
+			functionName,
+			op.ID,
+			op.LogicalCallABIDigest,
+			expected,
+		)
+	}
+	return nil
+}
+
+func verifyProgramCallABIIdentities(prog *Program) error {
+	functions := make(map[string]Function, len(prog.Funcs))
+	for _, fn := range prog.Funcs {
+		functions[fn.Name] = fn
+	}
+	for _, caller := range prog.Funcs {
+		for _, op := range caller.Ops {
+			if op.Kind != OpCall || op.CallTarget == "" {
+				continue
+			}
+			target, known := functions[op.CallTarget]
+			if !known || target.Summary == nil {
+				continue
+			}
+			expected := target.Summary
+			if op.RequiresMemDomain != expected.RequiresMemDomain {
+				return fmt.Errorf(
+					"plir verifier: %s call %q requires_mem_domain does not match target %s",
+					caller.Name,
+					op.ID,
+					target.Name,
+				)
+			}
+			if !expected.RequiresMemDomain {
+				continue
+			}
+			if op.CallContractDigest != expected.ContractDigest ||
+				op.MemoryCallABIContract != expected.MemoryCallABIContract ||
+				op.LogicalCallABIDigest != expected.LogicalCallABIDigest {
+				return fmt.Errorf(
+					"plir verifier: %s call %q CallABI identity does not match target %s",
+					caller.Name,
+					op.ID,
+					target.Name,
+				)
+			}
+		}
 	}
 	return nil
 }

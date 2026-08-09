@@ -31,7 +31,7 @@ pub func raw(value: consume ptr) -> ptr:
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if report.Schema != t4iface.InterfaceContractsSchemaV4 ||
+	if report.Schema != t4iface.InterfaceContractsSchemaV5 ||
 		report.OwnerTokenABI != callabi.OwnerTokenABIContractSchemaV1 ||
 		report.ReleaseABI != releasecontract.ReleaseABIV1 ||
 		report.ReleaseDescriptorPool == nil ||
@@ -423,6 +423,16 @@ uses alloc, mem:
 				)
 				forgedReport.Functions[0].Contract = missing
 				forgedReport.Functions[0].Digest = missing.Digest
+				forgedReport.Functions[0].LogicalCallABIDigest, err =
+					callabi.DeriveLogicalCallABIDigestV3(
+						callabi.LogicalCallABIRequestV3{
+							FunctionContractDigest: missing.Digest,
+							RequiresMemDomain:      true,
+						},
+					)
+				if err != nil {
+					t.Fatalf("DeriveLogicalCallABIDigestV3: %v", err)
+				}
 				block, err := t4iface.EncodeInterfaceContractBlock(forgedReport)
 				if err != nil {
 					t.Fatalf("EncodeInterfaceContractBlock: %v", err)
@@ -1019,7 +1029,7 @@ pub func identity(value: Int) -> Int:
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if report.Schema != t4iface.InterfaceContractsSchemaV4 ||
+	if report.Schema != t4iface.InterfaceContractsSchemaV5 ||
 		report.OwnerTokenABI != callabi.OwnerTokenABIContractSchemaV1 ||
 		report.ReleaseABI != releasecontract.ReleaseABIV1 ||
 		report.ReleaseDescriptorPool == nil ||
@@ -1130,9 +1140,10 @@ func TestInterfaceReleaseClosureKeepsGenericChildUnsubstituted(t *testing.T) {
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema:        t4iface.InterfaceContractsSchemaV4,
+		Schema:        t4iface.InterfaceContractsSchemaV5,
 		Module:        "lib.actor",
 		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
+		MemoryCallABI: callabi.MemoryCallABIContractDigestV3,
 		Functions: []t4iface.InterfaceFunctionContractV1{{
 			Name:     contract.Name,
 			Digest:   contract.Digest,

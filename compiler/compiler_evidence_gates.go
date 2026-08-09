@@ -98,87 +98,11 @@ func runX86ABIChecks(tgt ctarget.Target) []ABICheck {
 			run:  func() error { return checkSourceNativeScalarDiagnostics(tgt) },
 		},
 		{name: "x86 stdout executable smoke", run: checkX86StdoutExecutableSmoke},
-		{name: "x86 stderr fd runtime smoke", run: checkX86StderrFDRuntimeSmoke},
-		{name: "x86 allocator executable smoke", run: checkX86AllocatorExecutableSmoke},
 		{
-			name: "x86 allocator failure executable smoke",
-			run:  checkX86AllocatorFailureExecutableSmoke,
-		},
-		{
-			name: "x86 raw memory bounds executable smoke",
-			run:  checkX86RawMemoryBoundsExecutableSmoke,
-		},
-		{
-			name: "x86 raw pointer slot executable smoke",
-			run:  checkX86RawPointerSlotExecutableSmoke,
-		},
-		{
-			name: "x86 raw pointer offset slot executable smoke",
-			run:  checkX86RawPointerOffsetSlotExecutableSmoke,
-		},
-		{
-			name: "x86 island free executable smoke",
-			run:  checkX86IslandFreeExecutableSmoke,
-		},
-		{
-			name: "x86 stdlib runtime boundary diagnostics",
-			run:  func() error { return checkStdlibRuntimeBoundaryDiagnostics(tgt) },
-		},
-		{name: "x86 filesystem runtime smoke", run: checkX86FilesystemRuntimeSmoke},
-		{
-			name: "x86 filesystem scheduler composition smoke",
-			run:  checkX86FilesystemSchedulerCompositionSmoke,
-		},
-		{name: "x86 time runtime smoke", run: checkX86TimeRuntimeSmoke},
-		{
-			name: "x86 single-actor self-host runtime smoke",
-			run:  checkX86SingleActorSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x86 single-task self-host runtime smoke",
-			run:  checkX86SingleTaskSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x86 typed-task self-host runtime smoke",
-			run:  checkX86TypedTaskSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x86 staged typed-task self-host runtime smoke",
-			run:  checkX86StagedTypedTaskSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x86 task-group self-host runtime smoke",
-			run:  checkX86TaskGroupSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x86 typed-task-group self-host runtime smoke",
-			run:  checkX86TypedTaskGroupSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x86 actor-state self-host runtime smoke",
-			run:  checkX86ActorStateSelfHostRuntimeSmoke,
+			name: "x86 hidden Memory CallABI v3 unsupported diagnostic",
+			run:  func() error { return checkHiddenMemoryCallABIV3Unsupported(tgt) },
 		},
 		{name: "x86 ctx_switch object smoke", run: checkX86CtxSwitchObjectSmoke},
-		{
-			name: "x86 target runtime boundary diagnostics",
-			run:  func() error { return checkTargetRuntimeBoundaryDiagnostics(tgt) },
-		},
-		{
-			name: "x86 networking runtime boundary diagnostics",
-			run:  func() error { return checkNetworkingRuntimeBoundaryDiagnostics(tgt) },
-		},
-		{
-			name: "x86 networking lifecycle runtime smoke",
-			run:  checkX86NetworkingLifecycleRuntimeSmoke,
-		},
-		{
-			name: "x86 surface/distributed runtime boundary diagnostics",
-			run:  func() error { return checkSurfaceDistributedRuntimeBoundaryDiagnostics(tgt) },
-		},
-		{
-			name: "x86 pointer atomic ABI width",
-			run:  func() error { return checkAtomicPointerObjectWidth(tgt) },
-		},
 	})
 }
 
@@ -263,14 +187,21 @@ func runX64ABIChecks(tgt ctarget.Target) []ABICheck {
 			run:  checkX64SchedulerRestrictionRegressionSmoke,
 		})
 	}
-	checks = append(checks, struct {
-		name string
-		run  func() error
-	}{name: prefix + " pointer atomic ABI width", run: func() error {
-		return checkAtomicPointerObjectWidth(
-			tgt,
-		)
-	}})
+	if tgt.Triple == "linux-x64" {
+		checks = append(checks, struct {
+			name string
+			run  func() error
+		}{name: prefix + " pointer atomic ABI width", run: func() error {
+			return checkAtomicPointerObjectWidth(tgt)
+		}})
+	} else {
+		checks = append(checks, struct {
+			name string
+			run  func() error
+		}{name: prefix + " hidden Memory CallABI v3 unsupported diagnostic", run: func() error {
+			return checkHiddenMemoryCallABIV3Unsupported(tgt)
+		}})
+	}
 	return runABIChecks(checks)
 }
 
@@ -320,87 +251,11 @@ func runX32ABIChecks(tgt ctarget.Target) []ABICheck {
 			run:  func() error { return checkSourceNativeScalarDiagnostics(tgt) },
 		},
 		{name: "x32 stdout executable smoke", run: checkX32StdoutExecutableSmoke},
-		{name: "x32 stderr fd runtime smoke", run: checkX32StderrFDRuntimeSmoke},
-		{name: "x32 allocator executable smoke", run: checkX32AllocatorExecutableSmoke},
 		{
-			name: "x32 allocator failure executable smoke",
-			run:  checkX32AllocatorFailureExecutableSmoke,
-		},
-		{
-			name: "x32 raw memory bounds executable smoke",
-			run:  checkX32RawMemoryBoundsExecutableSmoke,
-		},
-		{
-			name: "x32 raw pointer slot executable smoke",
-			run:  checkX32RawPointerSlotExecutableSmoke,
-		},
-		{
-			name: "x32 raw pointer offset slot executable smoke",
-			run:  checkX32RawPointerOffsetSlotExecutableSmoke,
-		},
-		{
-			name: "x32 island free executable smoke",
-			run:  checkX32IslandFreeExecutableSmoke,
-		},
-		{
-			name: "x32 stdlib runtime boundary diagnostics",
-			run:  func() error { return checkStdlibRuntimeBoundaryDiagnostics(tgt) },
-		},
-		{name: "x32 time runtime smoke", run: checkX32TimeRuntimeSmoke},
-		{name: "x32 filesystem runtime smoke", run: checkX32FilesystemRuntimeSmoke},
-		{
-			name: "x32 filesystem scheduler composition smoke",
-			run:  checkX32FilesystemSchedulerCompositionSmoke,
-		},
-		{
-			name: "x32 single-actor self-host runtime smoke",
-			run:  checkX32SingleActorSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x32 single-task self-host runtime smoke",
-			run:  checkX32SingleTaskSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x32 typed-task self-host runtime smoke",
-			run:  checkX32TypedTaskSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x32 staged typed-task self-host runtime smoke",
-			run:  checkX32StagedTypedTaskSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x32 task-group self-host runtime smoke",
-			run:  checkX32TaskGroupSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x32 typed-task-group self-host runtime smoke",
-			run:  checkX32TypedTaskGroupSelfHostRuntimeSmoke,
-		},
-		{
-			name: "x32 actor-state self-host runtime smoke",
-			run:  checkX32ActorStateSelfHostRuntimeSmoke,
+			name: "x32 hidden Memory CallABI v3 unsupported diagnostic",
+			run:  func() error { return checkHiddenMemoryCallABIV3Unsupported(tgt) },
 		},
 		{name: "x32 ctx_switch object smoke", run: checkX32CtxSwitchObjectSmoke},
-		{
-			name: "x32 target runtime boundary diagnostics",
-			run:  func() error { return checkTargetRuntimeBoundaryDiagnostics(tgt) },
-		},
-		{
-			name: "x32 networking runtime boundary diagnostics",
-			run:  func() error { return checkNetworkingRuntimeBoundaryDiagnostics(tgt) },
-		},
-		{
-			name: "x32 networking lifecycle runtime smoke",
-			run:  checkX32NetworkingLifecycleRuntimeSmoke,
-		},
-		{
-			name: "x32 surface/distributed runtime boundary diagnostics",
-			run:  func() error { return checkSurfaceDistributedRuntimeBoundaryDiagnostics(tgt) },
-		},
-		{
-			name: "x32 pointer atomic ABI width",
-			run:  func() error { return checkAtomicPointerObjectWidth(tgt) },
-		},
 	})
 }
 
@@ -413,6 +268,26 @@ func runABIChecks(cases []struct {
 		checks = append(checks, abisuite.Case{Name: tc.name, Run: tc.run})
 	}
 	return abisuite.RunChecks(checks)
+}
+
+func checkHiddenMemoryCallABIV3Unsupported(tgt ctarget.Target) error {
+	err := checkAtomicPointerObjectWidth(tgt)
+	want := fmt.Sprintf(
+		"target %q has no physical adapter for hidden Memory CallABI v3",
+		tgt.Triple,
+	)
+	if err == nil {
+		return fmt.Errorf("%s unexpectedly accepted hidden Memory CallABI v3", tgt.Triple)
+	}
+	if !strings.Contains(err.Error(), want) {
+		return fmt.Errorf(
+			"%s hidden Memory CallABI v3 diagnostic = %q, want %q",
+			tgt.Triple,
+			err.Error(),
+			want,
+		)
+	}
+	return nil
 }
 
 // ---- abi_suite_classifiers.go ----
@@ -992,7 +867,7 @@ func RunTargetAtomicStressChecks(targetName string) ([]AtomicStressCheck, error)
 		)
 	}
 	prefix := atomicSuiteTargetPrefix(tgt)
-	return runAtomicStressChecks([]struct {
+	cases := []struct {
 		name string
 		run  func() error
 	}{
@@ -1001,22 +876,44 @@ func RunTargetAtomicStressChecks(targetName string) ([]AtomicStressCheck, error)
 			run:  func() error { return checkAtomicValidationMatrix(tgt) },
 		},
 		{
-			name: prefix + " atomic object matrix",
-			run:  func() error { return checkAtomicObjectMatrix(tgt) },
-		},
-		{
-			name: prefix + " pointer atomic object width",
-			run:  func() error { return checkAtomicPointerObjectWidth(tgt) },
-		},
-		{
 			name: prefix + " atomic concurrency stress oracle",
 			run:  func() error { return checkAtomicConcurrencyStressOracle(tgt) },
 		},
-		{
-			name: prefix + " atomic diagnostics",
-			run:  func() error { return checkAtomicDiagnostics(tgt) },
-		},
-	}), nil
+	}
+	if tgt.Triple == "linux-x64" {
+		cases = append(cases,
+			struct {
+				name string
+				run  func() error
+			}{
+				name: prefix + " atomic object matrix",
+				run:  func() error { return checkAtomicObjectMatrix(tgt) },
+			},
+			struct {
+				name string
+				run  func() error
+			}{
+				name: prefix + " pointer atomic object width",
+				run:  func() error { return checkAtomicPointerObjectWidth(tgt) },
+			},
+			struct {
+				name string
+				run  func() error
+			}{
+				name: prefix + " atomic diagnostics",
+				run:  func() error { return checkAtomicDiagnostics(tgt) },
+			},
+		)
+	} else {
+		cases = append(cases, struct {
+			name string
+			run  func() error
+		}{
+			name: prefix + " hidden Memory CallABI v3 unsupported diagnostic",
+			run:  func() error { return checkHiddenMemoryCallABIV3Unsupported(tgt) },
+		})
+	}
+	return runAtomicStressChecks(cases), nil
 }
 
 func runAtomicStressChecks(cases []struct {
@@ -5662,81 +5559,85 @@ func buildP23FormalCoreRawPointerWitness() (FormalCoreV1Witness, error) {
 }
 
 func p23FormalCoreProofPLIR(proofID string) *plir.Program {
-	return &plir.Program{Funcs: []plir.Function{{
-		Name: "main",
-		Values: []plir.Value{
-			{
-				ID:         "param:xs",
-				Kind:       plir.ValueParam,
-				Type:       "[]i32",
-				Region:     "fn:main",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "xs"},
-				Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "xs"},
-				Borrow:     plir.BorrowImm,
-				Escape:     plir.EscapeNoEscape,
+	return &plir.Program{
+		Schema:        plir.PLIRSchemaV3,
+		MemoryCallABI: plir.MemoryCallABIContractV3,
+		Funcs: []plir.Function{{
+			Name: "main",
+			Values: []plir.Value{
+				{
+					ID:         "param:xs",
+					Kind:       plir.ValueParam,
+					Type:       "[]i32",
+					Region:     "fn:main",
+					Provenance: plir.Provenance{Kind: plir.ProvenanceParam, Root: "xs"},
+					Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "xs"},
+					Borrow:     plir.BorrowImm,
+					Escape:     plir.EscapeNoEscape,
+				},
+				{
+					ID:         "local:i",
+					Kind:       plir.ValueLocal,
+					Type:       "i32",
+					Region:     "fn:main",
+					Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
+					Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "i"},
+					Borrow:     plir.BorrowNone,
+					Escape:     plir.EscapeNoEscape,
+				},
 			},
-			{
-				ID:         "local:i",
-				Kind:       plir.ValueLocal,
-				Type:       "i32",
-				Region:     "fn:main",
-				Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
-				Lifetime:   plir.Lifetime{Birth: "entry", Death: "return", Owner: "i"},
-				Borrow:     plir.BorrowNone,
-				Escape:     plir.EscapeNoEscape,
+			Blocks: []plir.BasicBlock{
+				{ID: "entry", Kind: "entry", Entry: true, Succs: []string{"body"}},
+				{
+					ID:    "body",
+					Kind:  "while_body",
+					Preds: []string{"entry"},
+					Ops:   []string{"op0"},
+					Exit:  true,
+				},
 			},
-		},
-		Blocks: []plir.BasicBlock{
-			{ID: "entry", Kind: "entry", Entry: true, Succs: []string{"body"}},
-			{
-				ID:    "body",
-				Kind:  "while_body",
-				Preds: []string{"entry"},
-				Ops:   []string{"op0"},
-				Exit:  true,
+			Ops: []plir.Operation{
+				{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"},
 			},
-		},
-		Ops: []plir.Operation{
-			{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"},
-		},
-		Facts: []plir.Fact{
-			{ID: "known", Kind: plir.FactProvenanceKnown, ValueID: "param:xs"},
-			{ID: "len", Kind: plir.FactLenStable, ValueID: "param:xs"},
-			{
-				ID:      "range",
-				Kind:    plir.FactIndexInRange,
-				ValueID: "local:i",
-				Range:   "0..xs.len",
+			Facts: []plir.Fact{
+				{ID: "known", Kind: plir.FactProvenanceKnown, ValueID: "param:xs"},
+				{ID: "len", Kind: plir.FactLenStable, ValueID: "param:xs"},
+				{
+					ID:      "range",
+					Kind:    plir.FactIndexInRange,
+					ValueID: "local:i",
+					Range:   "0..xs.len",
+					ProofID: proofID,
+					Source:  "formal-core:1:1",
+				},
+			},
+			ProofGuards: []plir.ProofGuard{{
+				ID:        proofID,
+				Kind:      "range",
+				Block:     "body",
+				OpID:      "op0",
+				Condition: "0 <= i < xs.len",
+				Reason:    "formal core proof witness",
+			}},
+			ProofUses: []plir.ProofUse{{
 				ProofID: proofID,
+				Block:   "body",
+				OpID:    "op0",
+				UseKind: "bounds_check",
 				Source:  "formal-core:1:1",
-			},
-		},
-		ProofGuards: []plir.ProofGuard{{
-			ID:        proofID,
-			Kind:      "range",
-			Block:     "body",
-			OpID:      "op0",
-			Condition: "0 <= i < xs.len",
-			Reason:    "formal core proof witness",
+			}},
+			ProofTerms: []plir.ProofTerm{{
+				ID:            proofID,
+				Kind:          "bounds_check",
+				SubjectBaseID: "xs",
+				IndexValueID:  "local:i",
+				Operation:     "index_load",
+				Range:         "0..xs.len",
+				Source:        "formal-core:1:1",
+				FactsUsed:     []string{"range"},
+			}},
 		}},
-		ProofUses: []plir.ProofUse{{
-			ProofID: proofID,
-			Block:   "body",
-			OpID:    "op0",
-			UseKind: "bounds_check",
-			Source:  "formal-core:1:1",
-		}},
-		ProofTerms: []plir.ProofTerm{{
-			ID:            proofID,
-			Kind:          "bounds_check",
-			SubjectBaseID: "xs",
-			IndexValueID:  "local:i",
-			Operation:     "index_load",
-			Range:         "0..xs.len",
-			Source:        "formal-core:1:1",
-			FactsUsed:     []string{"range"},
-		}},
-	}}}
+	}
 }
 
 func p23FormalCoreValidateRowsAndWitnesses(

@@ -20,8 +20,8 @@ func TestFunctionContractProjectDigestDeterministic(t *testing.T) {
 				err,
 			)
 		}
-		if contract.Schema != FunctionContractSchemaV2 {
-			t.Fatalf("Schema = %q, want %q", contract.Schema, FunctionContractSchemaV2)
+		if contract.Schema != FunctionContractSchemaV3 {
+			t.Fatalf("Schema = %q, want %q", contract.Schema, FunctionContractSchemaV3)
 		}
 		if !strings.HasPrefix(contract.Digest, "sha256:") ||
 			len(contract.Digest) != len("sha256:")+64 {
@@ -125,8 +125,88 @@ func TestFunctionContractRejectsStaleV1SchemaBeforeDigest(t *testing.T) {
 	}
 	contract.Schema = FunctionContractSchemaV1
 	err = ValidateFunctionContractV1(contract)
-	if err == nil || !strings.Contains(err.Error(), FunctionContractSchemaV2) {
-		t.Fatalf("ValidateFunctionContractV1 error = %v, want v2 schema rejection", err)
+	if err == nil || !strings.Contains(err.Error(), FunctionContractSchemaV3) {
+		t.Fatalf("ValidateFunctionContractV1 error = %v, want v3 schema rejection", err)
+	}
+}
+
+func TestFunctionContractV3BindsActorTaskSourceAndTypedStateIdentities(t *testing.T) {
+	types := map[string]*TypeInfo{
+		"i32": {Name: "i32", Kind: TypeI32, SlotCount: 1},
+	}
+	typeDigest, err := ActorStateTypeDigestV1("i32", types)
+	if err != nil {
+		t.Fatalf("ActorStateTypeDigestV1: %v", err)
+	}
+	descriptor, err := NewActorStateDescriptorV1("pkg.Worker", []ActorStateDescriptorFieldV1{{
+		Name: "count", TypeName: "i32", TypeDigest: typeDigest,
+		Slot: 0, Slots: 1, Mutable: true,
+	}})
+	if err != nil {
+		t.Fatalf("NewActorStateDescriptorV1: %v", err)
+	}
+	sig := FuncSig{
+		ParamNames:           []string{"peer"},
+		ParamTypes:           []string{"ActorRef<i32>"},
+		ParamOwnership:       []string{"borrow"},
+		ParamSlots:           2,
+		ReturnType:           "i32",
+		ReturnSlots:          1,
+		ReturnRegionParam:    SummaryParamNone,
+		ReturnResourceParam:  SummaryParamNone,
+		ActorStateDescriptor: &descriptor,
+	}
+	if err := ValidateFuncSigContract("pkg.Worker.run", sig, nil); err == nil ||
+		!strings.Contains(err.Error(), "Actor/Task source schema") {
+		t.Fatalf("missing Actor/Task identity error = %v", err)
+	}
+	BindFuncSigActorTaskIdentityV1(&sig)
+	contract, err := ProjectFunctionContractV1("pkg.Worker.run", sig)
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1: %v", err)
+	}
+	if contract.Schema != FunctionContractSchemaV3 || contract.ActorTask == nil {
+		t.Fatalf("Actor/Task contract = %#v", contract)
+	}
+	if contract.ActorTask.SourceAPISchema != ActorTaskSourceAPISchemaV1 ||
+		contract.ActorTask.SourceAPIDigest != ActorTaskSourceAPIDigestV1 ||
+		contract.ActorTask.StateDescriptor == nil ||
+		contract.ActorTask.StateDescriptor.Digest != descriptor.Digest {
+		t.Fatalf("Actor/Task identity = %#v", contract.ActorTask)
+	}
+
+	withoutState := CloneFuncSig(sig)
+	withoutState.ActorStateDescriptor = nil
+	withoutStateContract, err := ProjectFunctionContractV1("pkg.Worker.run", withoutState)
+	if err != nil {
+		t.Fatalf("ProjectFunctionContractV1 without state: %v", err)
+	}
+	if withoutStateContract.Digest == contract.Digest {
+		t.Fatalf("typed state descriptor did not change logical function identity")
+	}
+
+	tamperedSource := contract
+	tamperedSource.ActorTask = &ActorTaskFunctionContractV1{
+		SourceAPISchema: contract.ActorTask.SourceAPISchema,
+		SourceAPIDigest: strings.Repeat("0", 64),
+		StateDescriptor: CloneActorStateDescriptorV1(contract.ActorTask.StateDescriptor),
+	}
+	if err := ValidateFunctionContractV1(tamperedSource); err == nil ||
+		!strings.Contains(err.Error(), "Actor/Task source digest") {
+		t.Fatalf("tampered source identity error = %v", err)
+	}
+
+	tamperedState := contract
+	tamperedState.ActorTask = &ActorTaskFunctionContractV1{
+		SourceAPISchema: contract.ActorTask.SourceAPISchema,
+		SourceAPIDigest: contract.ActorTask.SourceAPIDigest,
+		StateDescriptor: CloneActorStateDescriptorV1(contract.ActorTask.StateDescriptor),
+	}
+	tamperedState.ActorTask.StateDescriptor.Fields[0].TypeDigest =
+		"sha256:" + strings.Repeat("0", 64)
+	if err := ValidateFunctionContractV1(tamperedState); err == nil ||
+		!strings.Contains(err.Error(), "actor state descriptor digest mismatch") {
+		t.Fatalf("tampered state identity error = %v", err)
 	}
 }
 

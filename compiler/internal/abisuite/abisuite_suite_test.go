@@ -1439,8 +1439,7 @@ func TestX64AndSourceNativeChecksUseFFICallbacks(t *testing.T) {
 	deps := FFICheckDeps{
 		BuildLibrary: func(srcPath string, outPath string, target string) error {
 			lastTarget = target
-			if strings.Contains(srcPath, "u32_param") ||
-				strings.Contains(srcPath, "u64_param") ||
+			if strings.Contains(srcPath, "u64_param") ||
 				strings.Contains(srcPath, "f64_return") ||
 				strings.Contains(srcPath, "usize_param") ||
 				strings.Contains(srcPath, "size_t_param") ||

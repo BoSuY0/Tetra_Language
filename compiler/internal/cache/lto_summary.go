@@ -7,10 +7,12 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/internal/strictjson"
 )
 
-const IncrementalModuleSummarySchemaVersion = "tetra.incremental.module_summary.v1"
+const IncrementalModuleSummarySchemaVersion = "tetra.incremental.module_summary.v2"
 
 type IncrementalModuleSummaryInput struct {
 	Module           string
@@ -25,6 +27,7 @@ type IncrementalModuleSummaryInput struct {
 
 type IncrementalModuleSummary struct {
 	SchemaVersion    string   `json:"schema_version"`
+	MemoryCallABI    string   `json:"memory_call_abi"`
 	Module           string   `json:"module"`
 	Target           string   `json:"target"`
 	BuildTag         string   `json:"build_tag,omitempty"`
@@ -44,6 +47,7 @@ func BuildIncrementalModuleSummary(
 	sourceHash := sha256.Sum256(input.Source)
 	summary := IncrementalModuleSummary{
 		SchemaVersion:    IncrementalModuleSummarySchemaVersion,
+		MemoryCallABI:    callabi.MemoryCallABIContractDigestV3,
 		Module:           input.Module,
 		Target:           input.Target,
 		BuildTag:         input.BuildTag,
@@ -57,6 +61,7 @@ func BuildIncrementalModuleSummary(
 			"dependency_hash_contract",
 			"public_api_hash",
 			"cross_module_signature_inputs",
+			"memory_call_abi_v3",
 			"non_consumer_boundary",
 		},
 		CodegenConsumer: false,
@@ -116,6 +121,13 @@ func ValidateIncrementalModuleSummary(summary IncrementalModuleSummary) error {
 			IncrementalModuleSummarySchemaVersion,
 		)
 	}
+	if summary.MemoryCallABI != callabi.MemoryCallABIContractDigestV3 {
+		return fmt.Errorf(
+			"incremental module summary: memory_call_abi = %q, want %q",
+			summary.MemoryCallABI,
+			callabi.MemoryCallABIContractDigestV3,
+		)
+	}
 	if strings.TrimSpace(summary.Module) == "" {
 		return fmt.Errorf("incremental module summary: missing module")
 	}
@@ -154,6 +166,7 @@ func ValidateIncrementalModuleSummary(summary IncrementalModuleSummary) error {
 		"dependency_hash_contract",
 		"public_api_hash",
 		"cross_module_signature_inputs",
+		"memory_call_abi_v3",
 		"non_consumer_boundary",
 	} {
 		if !summaryHasString(summary.ValidationRows, row) {

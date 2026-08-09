@@ -245,7 +245,7 @@ func ValidateInterfaceImplementationSymbols(
 		wantReturnSlots := want.ReturnSlots
 		var wantCallABI *callABIExpectation
 		if obj != nil && obj.Target == "linux-x64" {
-			abi, err := physicalabi.DeriveLinuxX64FunctionWithReleaseDescriptors(
+			abi, err := physicalabi.DeriveLinuxX64FunctionV3WithReleaseDescriptors(
 				name,
 				want,
 				checked.Types,

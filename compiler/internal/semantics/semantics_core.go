@@ -133,8 +133,58 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 	if err != nil {
 		return nil, err
 	}
+	optionalI32, err := ensureTypeInfo("i32?", types)
+	if err != nil {
+		return nil, err
+	}
+	optionalU32, err := ensureTypeInfo("u32?", types)
+	if err != nil {
+		return nil, err
+	}
 
 	specs := map[string]funcSigSpec{
+		"core.i64_from_i32": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        "i64",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.i64_from_u32": {
+			ParamTypes:        []string{"u32"},
+			ParamSlots:        1,
+			ReturnType:        "i64",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.i32_from_i64": {
+			ParamTypes:        []string{"i64"},
+			ParamSlots:        1,
+			ReturnType:        optionalI32.Name,
+			ReturnSlots:       optionalI32.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
+		"core.i32_from_u32": {
+			ParamTypes:        []string{"u32"},
+			ParamSlots:        1,
+			ReturnType:        optionalI32.Name,
+			ReturnSlots:       optionalI32.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
+		"core.u32_from_i32": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        optionalU32.Name,
+			ReturnSlots:       optionalU32.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
+		"core.u32_from_i64": {
+			ParamTypes:        []string{"i64"},
+			ParamSlots:        1,
+			ReturnType:        optionalU32.Name,
+			ReturnSlots:       optionalU32.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
 		"core.surface_inspector_enabled": {
 			ParamTypes:        nil,
 			ParamSlots:        0,
@@ -3497,7 +3547,21 @@ func resolveTypeName(
 		if ref.Name == "" {
 			return "", fmt.Errorf("%s: missing type name", frontend.FormatPos(ref.At))
 		}
+		if resolved, handled, err := resolveActorTaskBuiltinTypeRefV1(
+			ref,
+			module,
+			imports,
+		); handled {
+			return resolved, err
+		}
 		if canonical, ok := canonicalBuiltinType(ref.Name); ok {
+			if len(ref.TypeArgs) != 0 {
+				return "", fmt.Errorf(
+					"%s: type '%s' does not accept type arguments",
+					frontend.FormatPos(ref.At),
+					ref.Name,
+				)
+			}
 			return canonical, nil
 		}
 		parts := strings.Split(ref.Name, ".")
@@ -3572,6 +3636,8 @@ func canonicalBuiltinType(name string) (string, bool) {
 		return "i32", true
 	case "i64", "Int64":
 		return "i64", true
+	case "u32", "UInt32":
+		return "u32", true
 	case "u8", "UInt8", "Byte":
 		return "u8", true
 	case "u16", "UInt16":
@@ -3608,6 +3674,11 @@ func canonicalBuiltinType(name string) (string, bool) {
 		return "consent.token", true
 	case "SecretInt":
 		return "secret.i32", true
+	case "ActorSpawnFailure", "ReceiveResult", "SendFailure",
+		"TaskScopeOpenFailure", "TaskCancelCause", "TaskCancelRequestResult",
+		"TaskCheckpoint", "TaskScopeExit", "TaskSpawnFailure",
+		"TaskTransferFailure", "TaskScope", "Instant":
+		return name, true
 	default:
 		return "", false
 	}
@@ -5057,6 +5128,8 @@ type StaticSurfaceAppConvention = model.StaticSurfaceAppConvention
 type SurfaceActionConvention = model.SurfaceActionConvention
 type CheckedFunc = model.CheckedFunc
 type ActorStateField = model.ActorStateField
+type ActorStateDescriptorV1 = model.ActorStateDescriptorV1
+type ActorStateDescriptorFieldV1 = model.ActorStateDescriptorFieldV1
 type LocalInfo = model.LocalInfo
 type FunctionFieldInfo = model.FunctionFieldInfo
 type CallableEscapeKind = model.CallableEscapeKind
@@ -5067,6 +5140,7 @@ type ResourceProvenance = model.ResourceProvenance
 type ReturnRegionSummary = model.ReturnRegionSummary
 type ReturnResourceSummary = model.ReturnResourceSummary
 type FunctionContractV1 = model.FunctionContractV1
+type ActorTaskFunctionContractV1 = model.ActorTaskFunctionContractV1
 type ParamContractV1 = model.ParamContractV1
 type ResultContractV1 = model.ResultContractV1
 type ThrowsContractV1 = model.ThrowsContractV1
@@ -5090,6 +5164,9 @@ const releaseLifecycleAggregateTransferV1 = model.ReleaseLifecycleUnsupportedAgg
 const (
 	FunctionContractSchemaV1                       = model.FunctionContractSchemaV1
 	FunctionContractSchemaV2                       = model.FunctionContractSchemaV2
+	FunctionContractSchemaV3                       = model.FunctionContractSchemaV3
+	ActorTaskSourceAPISchemaV1                     = model.ActorTaskSourceAPISchemaV1
+	ActorTaskSourceAPIDigestV1                     = model.ActorTaskSourceAPIDigestV1
 	ReleaseLifecycleUnsupportedControlFlowV1       = model.ReleaseLifecycleUnsupportedControlFlowV1
 	ReleaseLifecycleUnsupportedAggregateTransferV1 = releaseLifecycleAggregateTransferV1
 	ReleaseLifecycleUnsupportedCleanupFrameV1      = model.ReleaseLifecycleUnsupportedCleanupFrameV1
@@ -5120,8 +5197,11 @@ const (
 	TypeActor    = model.TypeActor
 	TypeEnum     = model.TypeEnum
 	TypeOptional = model.TypeOptional
+	TypeU32      = model.TypeU32
+	TypeOpaque   = model.TypeOpaque
 
-	MaxActorStateSlots = model.MaxActorStateSlots
+	MaxActorStateSlots   = model.MaxActorStateSlots
+	MaxActorStateBytesV1 = model.MaxActorStateBytesV1
 )
 
 func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, error) {
@@ -5231,6 +5311,7 @@ func baseTypes() map[string]*TypeInfo {
 	types := map[string]*TypeInfo{
 		"i32":    {Name: "i32", Kind: TypeI32, SlotCount: 1},
 		"i64":    {Name: "i64", Kind: TypeI64, SlotCount: 1, Public: true},
+		"u32":    {Name: "u32", Kind: TypeU32, SlotCount: 1, Public: true},
 		"u8":     {Name: "u8", Kind: TypeU8, SlotCount: 1, Public: true},
 		"u16":    {Name: "u16", Kind: TypeU8, SlotCount: 1, Public: true},
 		"c_int":  {Name: "c_int", Kind: TypeI32, SlotCount: 1, Public: true},
@@ -5320,6 +5401,11 @@ func baseTypes() map[string]*TypeInfo {
 		},
 	}
 	types["i32"].Public = true
+	if err := installActorTaskBuiltinEnumsV1(types); err != nil {
+		panic(err)
+	}
+	types["TaskScope"] = opaqueActorTaskTypeInfoV1("TaskScope", "TaskScope", nil)
+	types["Instant"] = opaqueActorTaskTypeInfoV1("Instant", "Instant", nil)
 	types["task.i32"] = makeStructTypeInfo("task.i32", []FieldInfo{
 		{Name: "value", TypeName: "i32"},
 		{Name: "error", TypeName: "task.error"},
@@ -5564,6 +5650,15 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 	if isArrayTypeName(name) {
 		return nil, fmt.Errorf("invalid array type '%s'", name)
 	}
+	if info, handled, err := ensureBuiltinActorTaskTypeInfoV1(
+		name,
+		types,
+		func(typeName string) (*TypeInfo, error) {
+			return ensureTypeInfo(typeName, types)
+		},
+	); handled {
+		return info, err
+	}
 	if isTargetLayoutOnlyScalar(name) {
 		return nil, targetLayoutOnlyScalarError(name)
 	}
@@ -5582,7 +5677,7 @@ func targetLayoutOnlyScalarError(name string) error {
 
 func isTargetLayoutOnlyScalar(name string) bool {
 	switch strings.TrimSpace(name) {
-	case "i8", "i16", "u32", "u64", "uint",
+	case "i8", "i16", "u64", "uint",
 		"usize", "isize", "size_t", "ssize_t", "native_int", "native_uint",
 		"c_long", "c_ulong", "f32", "f64", "ref", "nullable_ptr", "rawptr":
 		return true
@@ -5764,21 +5859,96 @@ func frontendNumberLiteralTypeV1(expr *frontend.NumberExpr) (string, error) {
 	if expr == nil {
 		return "", fmt.Errorf("nil integer literal")
 	}
-	if expr.Literal.Suffix != frontend.IntegerLiteralSuffixNone {
+	switch expr.Literal.Suffix {
+	case frontend.IntegerLiteralSuffixNone:
+		if expr.Literal.MagnitudeU64 > uint64(maxConstI32) {
+			return "", fmt.Errorf(
+				"%s: integer literal %s exceeds Int range 0..2147483647",
+				frontend.FormatPos(expr.At),
+				expr.Literal.CanonicalSpelling(),
+			)
+		}
+		return "i32", nil
+	case frontend.IntegerLiteralSuffixI64:
+		if expr.Literal.MagnitudeU64 > uint64(^uint64(0)>>1) {
+			return "", fmt.Errorf(
+				"%s: integer literal %s exceeds i64 range 0..9223372036854775807",
+				frontend.FormatPos(expr.At),
+				expr.Literal.CanonicalSpelling(),
+			)
+		}
+		return "i64", nil
+	case frontend.IntegerLiteralSuffixU32:
+		if expr.Literal.MagnitudeU64 > uint64(^uint32(0)) {
+			return "", fmt.Errorf(
+				"%s: integer literal %s exceeds u32 range 0..4294967295",
+				frontend.FormatPos(expr.At),
+				expr.Literal.CanonicalSpelling(),
+			)
+		}
+		return "u32", nil
+	default:
 		return "", fmt.Errorf(
-			"%s: integer literal suffix '%s' semantic support is not closed before V1-032",
+			"%s: integer literal has invalid scalar suffix %d",
 			frontend.FormatPos(expr.At),
-			expr.Literal.Suffix.String(),
+			expr.Literal.Suffix,
 		)
 	}
-	if expr.Literal.MagnitudeU64 > uint64(maxConstI32) {
-		return "", fmt.Errorf(
-			"%s: integer literal %s exceeds i32 range 0..2147483647",
-			frontend.FormatPos(expr.At),
-			expr.Literal.CanonicalSpelling(),
+}
+
+func sourceScalarTypeV1(name string) bool {
+	switch name {
+	case "i32", "i64", "u32":
+		return true
+	default:
+		return false
+	}
+}
+
+func distinctSourceScalarWidthV1(name string) bool {
+	return name == "i64" || name == "u32"
+}
+
+func scalarTypeMismatchReasonV1(expected, actual string) string {
+	if sourceScalarTypeV1(expected) && sourceScalarTypeV1(actual) && expected != actual {
+		return fmt.Sprintf(
+			"implicit numeric conversion from '%s' to '%s' is forbidden",
+			actual,
+			expected,
 		)
 	}
-	return "i32", nil
+	expectedFamily, expectedArg, expectedOK := actorTaskInvariantTypeV1(expected)
+	actualFamily, actualArg, actualOK := actorTaskInvariantTypeV1(actual)
+	if expectedOK && actualOK && expectedFamily == actualFamily && expectedArg != actualArg {
+		switch expectedFamily {
+		case "ActorRef":
+			return fmt.Sprintf(
+				"invariant ActorRef message type mismatch: expected '%s', got '%s'",
+				expectedArg,
+				actualArg,
+			)
+		case "Task":
+			return fmt.Sprintf(
+				"invariant Task error type mismatch: expected '%s', got '%s'",
+				expectedArg,
+				actualArg,
+			)
+		}
+	}
+	return ""
+}
+
+func actorTaskInvariantTypeV1(name string) (family, argument string, ok bool) {
+	for _, candidate := range []string{"ActorRef", "Task"} {
+		prefix := candidate + "<"
+		if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ">") {
+			argument = strings.TrimSpace(name[len(prefix) : len(name)-1])
+			if argument != "" {
+				return candidate, argument, true
+			}
+		}
+	}
+	return "", "", false
 }
 
 func checkedConstI32(v int64) (int64, bool, bool) {
@@ -5805,6 +5975,8 @@ func isReservedTypeName(name string) bool {
 	case "i32",
 		"i64",
 		"Int64",
+		"u32",
+		"UInt32",
 		"u8",
 		"u16",
 		"c_int",
@@ -5839,6 +6011,14 @@ func isReservedTypeName(name string) bool {
 		"cap.mem",
 		"consent.token",
 		"secret.i32":
+		return true
+	case "ActorRef", "ActorEntry", "ActorSpawnFailure", "ActorSpawnResult",
+		"ReceiveResult", "SendFailure", "SendResult", "TaskScope", "Task",
+		"TaskEntry", "Instant", "TaskScopeOpenFailure", "TaskScopeOpenResult",
+		"TaskCancelCause", "TaskCancelRequestResult", "TaskCheckpoint",
+		"TaskScopeExit", "TaskSpawnFailure", "TaskPayloadSpawnResult",
+		"TaskResult", "TaskTransferFailure", "TaskJoinResult",
+		"TaskJoinUntilResult", "TaskPollResult":
 		return true
 	default:
 		return false

@@ -147,7 +147,8 @@ func TestProgramIDCanonicalizesCleanupGuardsAndDigestTogether(t *testing.T) {
 			t.Fatalf("CleanupPlanDigest: %v", err)
 		}
 		return &plir.Program{
-			Schema: plir.PLIRSchemaV2,
+			Schema:        plir.PLIRSchemaV3,
+			MemoryCallABI: plir.MemoryCallABIContractV3,
 			Funcs: []plir.Function{{
 				Name:          "main",
 				CleanupPlan:   actions,
