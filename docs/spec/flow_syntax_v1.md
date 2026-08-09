@@ -770,8 +770,12 @@ adds
 `core.task_spawn_i32("worker")`, `core.task_spawn_group_i32(group, "worker")`,
 `core.task_join_i32(task)`, and `core.task_join_result_i32(task)` for
 zero-argument synchronous `i32` workers; these APIs require `uses runtime`.
-Task groups expose typed handles and cancellation state, while structured
-concurrency remains post-v1.
+Those `core.task_*` entries are legacy-profile inputs and are not adapters for
+the full-v1 object boundary. Canonical full-v1 structured concurrency uses the
+opaque, affine `TaskScope<'scope>` and `Task<'scope, E>` contract frozen by
+`docs/architecture/actor_language_api_v1.md`. Its source/type identity is
+mandatory in v1; physical runtime and lifecycle integration remain ordered
+successor work in the active v1 task graph, not a post-v1 deferral.
 
 Typed task handles are currently bounded to native runtime wrappers for slot
 counts `2..8`. Slot counts `2..4` use the direct runtime join ABI, and slot
@@ -958,8 +962,10 @@ slice, richer ADT constructors/destructuring, exhaustive integer match checking,
 collection `for` exhaustiveness improvements, Callable Level 2 captured-closure
 semantics, full first-class function-value/callable matrix, effect
 polymorphism/inference, protocol-bound generic dispatch, implicit receiver-call
-syntax, distributed actors, and structured concurrency are planned for later
-releases.
+syntax, and distributed actors are planned for later releases. Structured
+concurrency is part of the canonical v1 surface under the frozen
+`docs/architecture/actor_language_api_v1.md` contract and its active v1
+successor phases.
 
 These boundaries are negative release guarantees, not undocumented extension
 points. In v1.0 planning, richer ADT constructors/destructuring, nested payload
