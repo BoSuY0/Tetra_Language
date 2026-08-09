@@ -216,7 +216,7 @@ func TestCIWorkflowIncludesSurfaceProductSliceJob(t *testing.T) {
 		"timeout-minutes: 90",
 		"actions/checkout@v4",
 		"actions/setup-go@v5",
-		"go-version: \"1.20.x\"",
+		"go-version: \"1.25.x\"",
 		"name: Bootstrap",
 		"bash scripts/dev/bootstrap.sh",
 		"name: Surface product-slice gate",

@@ -30,7 +30,7 @@ func TestActorClaimsRegressionWorkflowRunsOnPRAndPushWithoutReleaseGate(t *testi
 		"timeout-minutes: 15",
 		"actions/checkout@v4",
 		"actions/setup-go@v5",
-		"go-version: \"1.20.x\"",
+		"go-version: \"1.25.x\"",
 		("go run ./tools/cmd/validate-actor-capabilities --manifest docs" +
 			"/contracts/actors/actor-capability-manifest.v1.json"),
 		("go test ./tools/cmd/validate-actor-capabilities ./tools/valida" +
