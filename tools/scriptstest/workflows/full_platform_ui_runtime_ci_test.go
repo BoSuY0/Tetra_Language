@@ -47,7 +47,7 @@ func TestFullPlatformUIRuntimeWorkflowProducesTargetHostReports(t *testing.T) {
 		("go run ./tools/cmd/validate-macos-ui-runtime --report macos-ui-" +
 			"runtime.json --expected-version \"$expected_version\" --expected-git-head " +
 			"\"$expected_git_head\""),
-		"uses: actions/upload-artifact@v4",
+		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 		"name: tetra-full-platform-ui-runtime-${{ github.sha }}-${{ matrix.target }}",
 	} {
 		if !containsWorkflowFragment(text, want) {
@@ -127,7 +127,7 @@ func TestFullPlatformUIRuntimeWorkflowEnablesWindowsLongPathsBeforeCheckout(
 		"if: runner.os == 'Windows'",
 		"shell: pwsh",
 		"git config --global core.longpaths true",
-		"uses: actions/checkout@v4",
+		"uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
 	)
 }
 
@@ -155,7 +155,7 @@ func TestFullPlatformUIRuntimeWorkflowAggregatesTargetHostReports(t *testing.T) 
 			"'reports/full-platform-ui-runtime-targets/{0}-macos-x64/{1}'," +
 			"format('tetra-full-platform-ui-runtime-{0}',github.sha)," +
 			"'macos-ui-runtime.json') }}"),
-		"uses: actions/download-artifact@v4",
+		"uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
 		"Build CLI for aggregation gate",
 		"go build -o ./tetra ./cli/cmd/tetra",
 		"pattern: tetra-full-platform-ui-runtime-${{ github.sha }}-*",
@@ -191,7 +191,7 @@ func TestMainCIWorkflowEnablesWindowsLongPathsBeforeFullPlatformCheckout(t *test
 		"if: runner.os == 'Windows'",
 		"shell: pwsh",
 		"git config --global core.longpaths true",
-		"uses: actions/checkout@v4",
+		"uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
 	)
 }
 
@@ -241,7 +241,7 @@ func TestFullPlatformUIRuntimeWorkflowsRunWindowsThreadAffinityRegression(
 			assertOrderedFragments(
 				t,
 				section,
-				"uses: actions/setup-go@v5",
+				"uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
 				"Windows UI OS-thread affinity regression",
 				"Target-host UI runtime smoke",
 			)

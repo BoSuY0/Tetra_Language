@@ -21,7 +21,7 @@ func TestJSONTOONAssuranceWorkflowAndReleaseWiring(t *testing.T) {
 		"--profile pr",
 		"--profile nightly",
 		"if: always()",
-		"actions/upload-artifact@v4",
+		"actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 	} {
 		if !strings.Contains(workflow, want) {
 			t.Fatalf("JSON/TOON workflow missing %q", want)

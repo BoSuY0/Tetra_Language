@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   canary:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Prove actions can start
@@ -19,32 +19,32 @@ jobs:
         run: echo "actions-canary-ok"
   lint-workflows-and-shell-linux:
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Shell syntax
         shell: bash
         run: find scripts -name '*.sh' -print0 | xargs -0 -n1 bash -n
-      - name: Action lint
+      - name: Workflow toolchain pin validation
         shell: bash
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+        run: go run -buildvcs=false ./tools/cmd/validate-toolchain-lock --workflow-only
   repo-health-ratchet-linux:
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Line-length migration ratchet gate
         shell: bash
         run: |
@@ -92,7 +92,7 @@ jobs:
             --test-counts-output reports/repo-health/test-counts.json
       - name: Upload repository health report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-repo-health-${{ github.sha }}
           path: reports/repo-health
@@ -101,18 +101,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: linux-x64
             canonical: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -210,22 +210,22 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
       - name: Upload smoke report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-v0.4.0-${{ github.sha }}-smoke-${{ runner.os }}
           path: |
             smoke_*.json
   test-all-quick-linux:
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -236,20 +236,20 @@ jobs:
             bash scripts/ci/test-all.sh --quick --keep-going --report-dir reports/ci-test-all-quick
       - name: Upload quick test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-v0.4.0-${{ github.sha }}-test-all-quick-linux
           path: reports/ci-test-all-quick
   memory-leak-soak-linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -264,20 +264,20 @@ jobs:
             --report-dir reports/memory-leak-soak
       - name: Upload memory leak-soak report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-v0.4.0-${{ github.sha }}-memory-leak-soak-linux
           path: reports/memory-leak-soak
   memory-runtime-latency-linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -292,21 +292,21 @@ jobs:
             --report-dir reports/memory-runtime-latency
       - name: Upload memory runtime latency report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-v0.4.0-${{ github.sha }}-memory-runtime-latency-linux
           path: reports/memory-runtime-latency
   stabilization-linux:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -320,22 +320,22 @@ jobs:
 
       - name: Upload stabilization test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-v0.4.0-${{ github.sha }}-test-all-stabilization-linux
           path: reports/ci-test-all-stabilization
   release-v0-4-0-readiness-linux:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -363,7 +363,7 @@ jobs:
             --expected-status achieved
       - name: Upload v0.4.0 release readiness report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-v0.4.0-${{ github.sha }}-release-readiness-linux
           path: |
@@ -371,13 +371,13 @@ jobs:
             reports/v0.4.0
   surface-product-slice-linux:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -426,21 +426,21 @@ jobs:
             --report-dir reports/surface-product-slice-ci
       - name: Upload Surface product-slice reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-surface-product-slice-${{ github.sha }}-linux-x64
           path: reports/surface-product-slice-ci
   surface-release-readiness-linux:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -514,7 +514,7 @@ jobs:
             --require-package
       - name: Upload release reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-surface-release-v1-${{ github.sha }}
           path: |
@@ -528,15 +528,15 @@ jobs:
             reports/surface-ui-production-final
   memory-islands-surface-release-readiness-linux:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -550,21 +550,21 @@ jobs:
 
       - name: Upload integrated Memory/Islands/Surface release reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-memory-islands-surface-${{ github.sha }}
           path: reports/memory-islands-surface-production
   actor-runtime-foundation-linux:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -580,7 +580,7 @@ jobs:
             --report-dir reports/actor-runtime-foundation/final
       - name: Upload actor runtime foundation reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-actor-runtime-foundation-${{ github.sha }}-linux-x64
           path: |
@@ -588,15 +588,15 @@ jobs:
 
   ram-contract-release-readiness-linux:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -612,21 +612,21 @@ jobs:
             --report-dir reports/ram-contract-release
       - name: Upload RAM contract release reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-ram-contract-${{ github.sha }}-linux-x64
           path: reports/ram-contract-release
   memory-100-prod-stable-linux:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
@@ -644,21 +644,21 @@ jobs:
 
       - name: Upload Memory100 prod-stable reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-memory-100-prod-stable-${{ github.sha }}-linux-x64
           path: reports/memory-100/final
   techempower-report-schemas-linux:
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Validate TechEmpower report schemas
         shell: bash
         run: |
@@ -691,12 +691,12 @@ jobs:
         shell: pwsh
         run: git config --global core.longpaths true
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
 
       - name: Windows UI OS-thread affinity regression
         if: runner.os == 'Windows'
@@ -748,7 +748,7 @@ jobs:
           esac
       - name: Upload target-host UI runtime report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-full-platform-ui-runtime-${{ github.sha }}-${{ matrix.target }}
           path: ${{ matrix.report }}
@@ -771,19 +771,19 @@ jobs:
           'macos-ui-runtime.json'
         ) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Build CLI for aggregation gate
         shell: bash
         run: |
           go build -o ./tetra ./cli/cmd/tetra
           ./tetra version
       - name: Download target-host UI runtime reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           pattern: tetra-full-platform-ui-runtime-${{ github.sha }}-*
           path: reports/full-platform-ui-runtime-targets
@@ -794,21 +794,21 @@ jobs:
             --report-dir reports/full-platform-ui-runtime
       - name: Upload full-platform UI runtime gate report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-full-platform-ui-runtime-${{ github.sha }}-gate
           path: reports/full-platform-ui-runtime
   coverage-linux:
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Coverage
         shell: bash
         run: |
@@ -817,7 +817,7 @@ jobs:
           go tool cover -func=coverage.out | tee coverage.txt
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-v0.4.0-${{ github.sha }}-coverage-linux
           path: |
@@ -825,29 +825,29 @@ jobs:
             coverage.txt
   race-linux:
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Race detector
         shell: bash
         run: go test -race ./compiler/... ./cli/... ./tools/... -count=1
   supply-chain-vulnerability-scan-linux:
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
           check-latest: true
       - name: Install govulncheck
         shell: bash
@@ -857,41 +857,41 @@ jobs:
         run: govulncheck ./compiler/... ./cli/... ./tools/...
   fuzz-short-linux:
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Short fuzz smoke
         shell: bash
         run: bash scripts/dev/fuzz-nightly.sh --short --out-dir "$RUNNER_TEMP/fuzz-short"
       - name: Upload fuzz short report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-v0.4.0-${{ github.sha }}-fuzz-short-linux
           path: ${{ runner.temp }}/fuzz-short
   fuzz-nightly-linux:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
       - name: Nightly fuzz/property/stress
         shell: bash
         run: bash scripts/dev/fuzz-nightly.sh --fuzztime 5m --out-dir "$RUNNER_TEMP/fuzz-nightly"
       - name: Upload fuzz nightly report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-v0.4.0-${{ github.sha }}-fuzz-nightly-linux
           path: ${{ runner.temp }}/fuzz-nightly
