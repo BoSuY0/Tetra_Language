@@ -407,7 +407,7 @@ func main() -> Int
 uses capsule.io:
   print("hi\n")
   return 0
-`, `non-canonical effect "capsule.io"`)
+`, "uses effect 'io'")
 }
 
 func TestCapabilityAttenuationPermissionIntegrationEdges(t *testing.T) {
@@ -453,7 +453,7 @@ uses capsule.mem, effects.cap.io:
     let _: cap.io = core.cap_io()
   return 0
 `,
-			wantErr: `non-canonical effect "capsule.mem"`,
+			wantErr: "capsule permission 'capsule.io'",
 		},
 		{
 			name: "negative spoofing capsule.io alone does not satisfy mem permission",
@@ -464,7 +464,7 @@ uses capsule.io, effects.cap.mem:
     let _: cap.mem = core.cap_mem()
   return 0
 `,
-			wantErr: `non-canonical effect "capsule.io"`,
+			wantErr: "capsule permission 'capsule.mem'",
 		},
 	}
 

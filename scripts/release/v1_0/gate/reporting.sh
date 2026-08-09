@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/release/v1_0/gate/reporting.sh
 
 normalize_relative_dash_leading_path() {

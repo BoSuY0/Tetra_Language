@@ -1,6 +1,9 @@
 name: ci
 on:
+  pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
 permissions:
   contents: read
 concurrency:
@@ -229,6 +232,62 @@ jobs:
         with:
           name: tetra-v0.4.0-${{ github.sha }}-test-all-quick-linux
           path: reports/ci-test-all-quick
+  memory-leak-soak-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - name: Bootstrap
+        shell: bash
+        run: bash scripts/dev/bootstrap.sh
+      - name: Memory correctness leak-soak gate
+        shell: bash
+        run: |
+          bash scripts/release/post_v0_4/memory-leak-soak-gate.sh \
+            --report-dir reports/memory-leak-soak
+          go run ./tools/cmd/validate-memory-gates \
+            --kind leak \
+            --report reports/memory-leak-soak/memory-leak-soak.json \
+            --report-dir reports/memory-leak-soak
+      - name: Upload memory leak-soak report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tetra-v0.4.0-${{ github.sha }}-memory-leak-soak-linux
+          path: reports/memory-leak-soak
+  memory-runtime-latency-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+      - name: Bootstrap
+        shell: bash
+        run: bash scripts/dev/bootstrap.sh
+      - name: Memory runtime latency canary
+        shell: bash
+        run: |
+          bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh \
+            --report-dir reports/memory-runtime-latency
+          go run ./tools/cmd/validate-memory-gates \
+            --kind bench \
+            --report reports/memory-runtime-latency/memory-runtime-latency.json \
+            --report-dir reports/memory-runtime-latency
+      - name: Upload memory runtime latency report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tetra-v0.4.0-${{ github.sha }}-memory-runtime-latency-linux
+          path: reports/memory-runtime-latency
   stabilization-linux:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

@@ -23,8 +23,8 @@ const (
 		"v1-line-length-machine-artifacts.v3.json"
 	machineArtifactSchemaSHA256 = "57708c03ecd34c13e887d8506e967ff3" +
 		"65b9f2c3651319ebd2c7bb14ce265e40"
-	machineArtifactInstanceSHA256 = "0e6a3ce10bebb75db0283f09c168c3cc" +
-		"00cc5abca3358c3ee78ce1ce0043b38a"
+	machineArtifactInstanceSHA256 = "0525a6bb0e29943d5516a413dbb8f1b4" +
+		"b6f36d3959ad1f56e7ca08b1cb2ccfa0"
 	machineArtifactMasterPath = "docs/plans/" +
 		"2026-07-13-tetra-v1-release-state-master-roadmap.md"
 	machineArtifactMaxSchemaBytes   = 65_536

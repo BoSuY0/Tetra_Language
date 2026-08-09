@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/release/v1_0/web-smoke/html.sh
 
 write_web_smoke_ui_index_html() {

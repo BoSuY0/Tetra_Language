@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Sourced helper; usage is documented by scripts/release/surface/example-suite-gate.sh.
 
 write_example_target_report() {

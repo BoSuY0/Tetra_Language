@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 write_prod_gate_report() {
   local path="$1"
   local git_head="$2"

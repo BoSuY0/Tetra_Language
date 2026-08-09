@@ -28,6 +28,8 @@ var roadmapExecutionSchemaPaths = []string{
 	"docs/contracts/release/v1-roadmap-execution-kernel.v1.schema.json",
 	"docs/contracts/release/v1-roadmap-proof-registry.v1.schema.json",
 	"docs/contracts/release/v1-roadmap-proof-cases.v1.schema.json",
+	"docs/contracts/release/v1-roadmap-proof-registry.v2.schema.json",
+	"docs/contracts/release/v1-roadmap-proof-cases.v2.schema.json",
 	"docs/contracts/release/v1-roadmap-output-content-registry.v1.schema.json",
 	"docs/contracts/release/v1-roadmap-local-output-catalog.v1.schema.json",
 	"docs/contracts/release/v1-roadmap-json-resolution.v1.schema.json",
@@ -61,8 +63,10 @@ var roadmapHistoricalControlSealSchemaPaths = []string{
 const (
 	schemaV1Prefix                   = "https://tetra.invalid/schema/v1/"
 	kernelSchemaID                   = "https://tetra.invalid/schema/v1/roadmap-execution-kernel"
-	proofRegistrySchemaID            = "https://tetra.invalid/schema/v1/roadmap-proof-registry.v1"
-	proofCasesSchemaID               = "https://tetra.invalid/schema/v1/roadmap-proof-cases.v1"
+	proofRegistrySchemaID            = schemaV1Prefix + "roadmap-proof-registry.v1"
+	proofCasesSchemaID               = schemaV1Prefix + "roadmap-proof-cases.v1"
+	successorProofRegistrySchemaID   = schemaV1Prefix + "roadmap-proof-registry.v2"
+	successorProofCasesSchemaID      = schemaV1Prefix + "roadmap-proof-cases.v2"
 	outputContentSchemaID            = schemaV1Prefix + "roadmap-output-content-registry.v1"
 	localOutputCatalogSchemaID       = schemaV1Prefix + "roadmap-local-output-catalog.v1"
 	jsonResolutionSchemaID           = schemaV1Prefix + "roadmap-json-resolution.v1"
@@ -607,9 +611,9 @@ func TestRoadmapExecutionControlSealSuccessorUnionIsAtomic(t *testing.T) {
 		proof := store.byID[contract.schemaID]
 		proofProps := proof["properties"].(map[string]any)
 		for field, want := range map[string]string{
-			"product_task_count":   "140",
+			"product_task_count":   "136",
 			"bootstrap_task_count": "6",
-			"unified_task_count":   "146",
+			"unified_task_count":   "142",
 		} {
 			count := proofProps[field].(map[string]any)["const"]
 			if fmt.Sprint(count) != want {
@@ -617,9 +621,9 @@ func TestRoadmapExecutionControlSealSuccessorUnionIsAtomic(t *testing.T) {
 			}
 		}
 		rows := proofProps[contract.rowsField].(map[string]any)
-		if fmt.Sprint(rows["minItems"]) != "146" ||
-			fmt.Sprint(rows["maxItems"]) != "146" {
-			t.Fatalf("%s row bounds are not exactly 146: %#v", definition, rows)
+		if fmt.Sprint(rows["minItems"]) != "142" ||
+			fmt.Sprint(rows["maxItems"]) != "142" {
+			t.Fatalf("%s row bounds are not exactly 142: %#v", definition, rows)
 		}
 	}
 }
@@ -720,8 +724,8 @@ func TestRoadmapTypedProofExpansionAndDigestClosure(t *testing.T) {
 	taskIO := load("docs/contracts/release/v1-roadmap-task-io.v1.json")
 	evidence := load("docs/contracts/release/v1-roadmap-evidence-contracts.v1.json")
 	store := loadRoadmapSchemaStore(t)
-	assertSchemaAccepts(t, store, proofRegistrySchemaID, "#", registry)
-	assertSchemaAccepts(t, store, proofCasesSchemaID, "#", manifest)
+	assertSchemaAccepts(t, store, successorProofRegistrySchemaID, "#", registry)
+	assertSchemaAccepts(t, store, successorProofCasesSchemaID, "#", manifest)
 
 	profile := registry["proof_profile"].(map[string]any)
 	profilePreimage := cloneJSONObject(t, profile)
@@ -1181,7 +1185,7 @@ func verifyTypedProofProgram(
 
 func stringSlice(value any) []string {
 	raw, ok := value.([]any)
-	if !ok {
+	if !ok || len(raw) == 0 {
 		return nil
 	}
 	result := make([]string, len(raw))
@@ -5186,14 +5190,14 @@ func validStagedValidationContext() map[string]any {
 		"validation_root_inventory_sha256":           validationInventory,
 		"authority_set_sha256":                       digestHex('b'),
 		"plan_authority_sha256":                      planAuthority,
-		"product_task_count":                         140,
-		"product_hard_edge_count":                    306,
+		"product_task_count":                         136,
+		"product_hard_edge_count":                    295,
 		"conditional_edge_count":                     3,
 		"bootstrap_node_count":                       6,
 		"bootstrap_hard_edge_count":                  5,
 		"product_bootstrap_boundary_hard_edge_count": 1,
-		"unified_node_count":                         146,
-		"unified_hard_edge_count":                    312,
+		"unified_node_count":                         142,
+		"unified_hard_edge_count":                    301,
 		"cycle_count":                                0,
 		"forward_contradiction_count":                0,
 		"result":                                     "PASS",
@@ -5305,14 +5309,14 @@ func validStagedValidationReport(context map[string]any) map[string]any {
 		"validation_full_pass2_sha256":               context["validation_root_inventory_sha256"],
 		"authority_set_sha256":                       engineA["authority_set_sha256"],
 		"plan_authority_sha256":                      context["plan_authority_sha256"],
-		"product_task_count":                         140,
-		"product_hard_edge_count":                    306,
+		"product_task_count":                         136,
+		"product_hard_edge_count":                    295,
 		"conditional_edge_count":                     3,
 		"bootstrap_node_count":                       6,
 		"bootstrap_hard_edge_count":                  5,
 		"product_bootstrap_boundary_hard_edge_count": 1,
-		"unified_node_count":                         146,
-		"unified_hard_edge_count":                    312,
+		"unified_node_count":                         142,
+		"unified_hard_edge_count":                    301,
 		"cycle_count":                                0,
 		"forward_contradiction_count":                0,
 		"result":                                     "PASS",
@@ -5357,14 +5361,14 @@ func validStagedValidationReport(context map[string]any) map[string]any {
 		"pass2_finished_monotonic_ns_u64":            "110",
 		"authority_set_sha256":                       engineA["authority_set_sha256"],
 		"original_stage_observation_nonclaim":        originalStageReportNonclaim,
-		"product_task_count":                         140,
-		"product_hard_edge_count":                    306,
+		"product_task_count":                         136,
+		"product_hard_edge_count":                    295,
 		"conditional_edge_count":                     3,
 		"bootstrap_node_count":                       6,
 		"bootstrap_hard_edge_count":                  5,
 		"product_bootstrap_boundary_hard_edge_count": 1,
-		"unified_node_count":                         146,
-		"unified_hard_edge_count":                    312,
+		"unified_node_count":                         142,
+		"unified_hard_edge_count":                    301,
 		"cycle_count":                                0,
 		"forward_contradiction_count":                0,
 		"result":                                     "PASS",
@@ -5476,14 +5480,14 @@ func validAuthoringValidationReport(context map[string]any) map[string]any {
 		"pass1_finished_monotonic_ns_u64":            "11",
 		"pass2_started_monotonic_ns_u64":             "12",
 		"pass2_finished_monotonic_ns_u64":            "13",
-		"product_task_count":                         140,
-		"product_hard_edge_count":                    306,
+		"product_task_count":                         136,
+		"product_hard_edge_count":                    295,
 		"conditional_edge_count":                     3,
 		"bootstrap_node_count":                       6,
 		"bootstrap_hard_edge_count":                  5,
 		"product_bootstrap_boundary_hard_edge_count": 1,
-		"unified_node_count":                         146,
-		"unified_hard_edge_count":                    312,
+		"unified_node_count":                         142,
+		"unified_hard_edge_count":                    301,
 		"cycle_count":                                0,
 		"forward_contradiction_count":                0,
 		"result":                                     "PASS",

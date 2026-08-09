@@ -22,7 +22,7 @@ func TestAuthorityLineStreamingInventoryFrozenBounds(t *testing.T) {
 	if maxAuthorityLinePhysicalLineBytes != 10*1024*1024 {
 		t.Fatalf("physical line bound = %d", maxAuthorityLinePhysicalLineBytes)
 	}
-	if maxAuthorityLineRetainedViolations != 131_072 {
+	if maxAuthorityLineRetainedViolations != 262_144 {
 		t.Fatalf("retained violation bound = %d", maxAuthorityLineRetainedViolations)
 	}
 	rowType := reflect.TypeOf(authorityLineInventoryRow{})

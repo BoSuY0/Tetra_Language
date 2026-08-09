@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/release/surface/release-gate/reporting.sh
 # Reporting helpers for scripts/release/surface/release-gate.sh.
 

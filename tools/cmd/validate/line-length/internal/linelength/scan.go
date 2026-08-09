@@ -15,7 +15,10 @@ import (
 )
 
 var (
-	urlPattern      = regexp.MustCompile(`https?://\S+`)
+	urlPattern                      = regexp.MustCompile(`https?://\S+`)
+	generatedRoadmapSnapshotPattern = regexp.MustCompile(
+		`^docs/contracts/release/v1-roadmap-[a-z0-9-]+\.v[1-9][0-9]*\.json$`,
+	)
 	checksumPattern = regexp.MustCompile(`(?i)\b(?:md5|sha1|sha256|sha512):[0-9a-f]{32,}\b`)
 )
 
@@ -220,6 +223,9 @@ func manualIgnoreDateProblem(kind, value string) string {
 }
 
 func isMaintainedFile(rel string, cfg lineConfig) bool {
+	if isGeneratedHistoricalMachineSnapshot(rel) {
+		return false
+	}
 	lower := strings.ToLower(rel)
 	for _, suffix := range cfg.SkipSuffixes {
 		if strings.HasSuffix(lower, suffix) {
@@ -227,6 +233,11 @@ func isMaintainedFile(rel string, cfg lineConfig) bool {
 		}
 	}
 	return cfg.Extensions[strings.ToLower(filepath.Ext(rel))]
+}
+
+func isGeneratedHistoricalMachineSnapshot(rel string) bool {
+	return rel == "docs/release/v1_0/rust-repair-corpus.v1.json" ||
+		generatedRoadmapSnapshotPattern.MatchString(rel)
 }
 
 func isAutomaticException(line, rel string, inFence bool, cfg lineConfig) bool {

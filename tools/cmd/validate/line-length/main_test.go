@@ -6,10 +6,53 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestGeneratedHistoricalMachineSnapshotsAreNotMaintained(t *testing.T) {
+	cfg := lineConfig{
+		Extensions:   map[string]bool{".json": true},
+		SkipSuffixes: nil,
+	}
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{"docs/contracts/release/v1-roadmap-proof-cases.v1.json", false},
+		{"docs/contracts/release/v1-roadmap-proof-modules.v1.json", false},
+		{"docs/contracts/release/v1-roadmap-proof-cases.v2.json", false},
+		{"docs/contracts/release/v1-roadmap-proof-modules.v24.json", false},
+		{"docs/contracts/release/v1-roadmap-evidence-contracts.v23.json", false},
+		{"docs/contracts/release/v1-roadmap-task-io.v24.json", false},
+		{"docs/contracts/release/v1-roadmap-coverage.v2.json", false},
+		{"docs/release/v1_0/rust-repair-corpus.v1.json", false},
+		{"docs/contracts/release/v1-roadmap-proof-cases.v2.schema.json", true},
+		{"docs/contracts/release/not-v1-roadmap-proof-cases.v2.json", true},
+	}
+	for _, test := range tests {
+		t.Run(test.path, func(t *testing.T) {
+			if got := isMaintainedFile(test.path, cfg); got != test.want {
+				t.Fatalf("isMaintainedFile(%q) = %t, want %t", test.path, got, test.want)
+			}
+		})
+	}
+
+	registered := "docs/contracts/release/v1-roadmap-coverage.v2.json"
+	cfg.Authority = &authorityLineBindings{
+		machineArtifacts: &machineArtifactAuthority{
+			byPath: map[string]machineArtifactRow{registered: {Path: registered}},
+		},
+	}
+	if !isMaintainedFile(registered, cfg) {
+		t.Fatal("registered machine artifact was excluded in authority mode")
+	}
+	if !isMaintainedFile("docs/contracts/release/v1-roadmap-task-io.v1.json", cfg) {
+		t.Fatal("V1 machine snapshot was excluded in authority mode")
+	}
+}
 
 func TestDigestBoundWholeFileExceptionDiagnostic(t *testing.T) {
 	wantPath := "docs/contracts/release/v1-roadmap-task-graph.v1.json"
@@ -674,6 +717,62 @@ func writeFile(t *testing.T, root, rel, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", rel, err)
+	}
+}
+
+func TestChangedFromReportsOnlyChangedLongLines(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	dir := t.TempDir()
+	runLineLengthGit(t, dir, "init")
+	runLineLengthGit(t, dir, "config", "user.name", "Line Length Test")
+	runLineLengthGit(t, dir, "config", "user.email", "line-length@example.invalid")
+	writeFile(
+		t,
+		dir,
+		filepath.Join("docs", "guide.md"),
+		strings.Repeat("legacy", 21)+"\nshort\n",
+	)
+	runLineLengthGit(t, dir, "add", "docs/guide.md")
+	runLineLengthGit(t, dir, "commit", "-m", "initial")
+	writeFile(
+		t,
+		dir,
+		filepath.Join("docs", "guide.md"),
+		strings.Repeat("legacy", 21)+"\n"+strings.Repeat("changed", 16)+"\n",
+	)
+
+	var stdout, stderr bytes.Buffer
+	exitCode := runLineLength(
+		[]string{"--root", "docs", "--max", "100", "--changed-from", "HEAD"},
+		&stdout,
+		&stderr,
+		dir,
+	)
+	if exitCode != 1 {
+		t.Fatalf(
+			"exit = %d, want 1; stdout=%q stderr=%q",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if strings.Contains(stderr.String(), "docs/guide.md:1:") {
+		t.Fatalf("legacy long line should not be reported:\n%s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "docs/guide.md:2: line is 112 chars, max 100") {
+		t.Fatalf("changed long line should be reported:\n%s", stderr.String())
+	}
+}
+
+func runLineLengthGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	command := exec.Command("git", args...)
+	command.Dir = dir
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, output)
 	}
 }
 

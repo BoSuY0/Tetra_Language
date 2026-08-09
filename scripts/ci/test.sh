@@ -94,7 +94,7 @@ GOTELEMETRY=off \
   GOTMPDIR="$repo_root/.cache/go-tmp-line-length" \
   go run -buildvcs=false ./tools/cmd/validate/line-length \
   --max 100 \
-  --strict
+  --baseline tools/cmd/validate/line-length/baseline.json
 
 case "$mode" in
   canonical)

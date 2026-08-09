@@ -12,7 +12,7 @@ func TestCIWorkflowIncludesMemoryLeakAndLatencyGates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
-	text := string(raw)
+	text := normalizeMemoryGateShell(string(raw))
 	for _, want := range []string{
 		"pull_request:",
 		"schedule:",
@@ -88,7 +88,7 @@ func TestReleasePostV04MemoryProductionSmokeRunsSeparateLeakAndBenchGates(t *tes
 	if err != nil {
 		t.Fatalf("read memory production smoke script: %v", err)
 	}
-	text := string(raw)
+	text := normalizeMemoryGateShell(string(raw))
 	for _, want := range []string{
 		`memory_leak_dir="$report_dir/memory-leak-soak"`,
 		`memory_latency_dir="$report_dir/memory-runtime-latency"`,
@@ -105,8 +105,13 @@ func TestReleasePostV04MemoryProductionSmokeRunsSeparateLeakAndBenchGates(t *tes
 	}
 	leakIdx := strings.Index(text, `bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir "$memory_leak_dir"`)
 	latencyIdx := strings.Index(text, `bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh --report-dir "$memory_latency_dir"`)
-	hashIdx := strings.Index(text, `go run ./tools/cmd/validate-artifact-hashes --write`)
+	hashIdx := strings.Index(text, `artifact_hashes_write_command=`)
 	if leakIdx < 0 || latencyIdx < 0 || hashIdx < 0 || leakIdx > hashIdx || latencyIdx > hashIdx {
 		t.Fatalf("memory leak and latency gate artifacts must be validated before artifact hashes")
 	}
+}
+
+func normalizeMemoryGateShell(text string) string {
+	text = strings.ReplaceAll(text, "\\\n", " ")
+	return strings.Join(strings.Fields(text), " ")
 }

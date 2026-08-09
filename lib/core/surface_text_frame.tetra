@@ -525,4 +525,19 @@ uses mem, surface:
 
 func build_incremental(builder: inout TextFrameBuilder, arena: borrow scene.SceneArena, previous: scene.ResolvedScene, resolved: scene.ResolvedScene, fallback: borrow text.FontFallbackChain, text_scratch: inout []u8, shape_scratch: inout []i32, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
 uses mem, surface:
-    return build_with_previous(builder, arena, previous, resolved, true, fallback, text_scratch, shape_scratch, raster_scratch, metrics, required)
+    let status: Int = build_with_previous(
+        builder,
+        arena,
+        previous,
+        resolved,
+        true,
+        fallback,
+        text_scratch,
+        shape_scratch,
+        raster_scratch,
+        metrics,
+        required
+    )
+    if status == scene.error_ok():
+        builder.incremental_fast_paths = builder.incremental_fast_paths + 1
+    return status

@@ -240,7 +240,6 @@
     "formal race proof"
   ],
   "docs_refs": [
-    "docs/release/v1_0/v1_0_scope_decisions.md",
     "docs/spec/actors.md",
     "docs/user/async_actors_guide.md",
     "docs/audits/actor-runtime-production-boundary-v1.md",

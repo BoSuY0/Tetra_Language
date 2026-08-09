@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/dev/fuzz-nightly/reporting.sh
 # Reporting and inventory helpers for scripts/dev/fuzz-nightly.sh.
 

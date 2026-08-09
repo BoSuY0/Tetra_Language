@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/release/surface/surface-package-smoke/helpers.sh
 # Helper functions and report writer for surface-package-smoke.sh.
 

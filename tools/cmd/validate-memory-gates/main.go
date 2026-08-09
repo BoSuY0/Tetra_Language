@@ -1,15 +1,13 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -171,15 +169,7 @@ func memoryGateRequirementForKind(kind string) (memoryGateRequirement, error) {
 }
 
 func decodeMemoryGateStrictJSON(raw []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(out); err != nil {
-		return err
-	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return fmt.Errorf("JSON must contain a single document")
-	}
-	return nil
+	return strictjson.Decode(raw, out, strictjson.DefaultLimits())
 }
 
 func memoryGateHasString(values []string, want string) bool {

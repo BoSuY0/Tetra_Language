@@ -57,12 +57,12 @@ Knowledge graph path: `graphify-out/`.
 - For cross-module “how does X relate to Y” questions, prefer `graphify query "<question>"`, `graphify path "<A>" "<B>"`, or `graphify explain "<concept>"` over grep; these traverse EXTRACTED + INFERRED edges.
 - After modifying code in this session, run `graphify update .` to keep the graph current (AST-only, no API cost).
 
-## Goal-Loop Conventions
+## Todium goal conventions
 
-When an active Codex `/goal` objective references `GOAL.md`, `GOAL.md` is canonical. The slash command is only the launcher; durable state and evidence live in repo files.
+When an active Codex Goal references a workflow `GOAL.md`, that contract is canonical. Native Goal is only the launcher; durable state and evidence live in `.workflow/<slug>/`.
 
 - Re-read `GOAL.md` at every continuation start before choosing work.
-- Keep `/goal` short and consistent with `GOAL.md`, `AGENTS.md`, and the current master plan.
+- Keep native Goal short and consistent with `GOAL.md`, `AGENTS.md`, and the current master plan.
 - Maintain `## Progress` in `GOAL.md`. Before each iteration, record:
   - completed items with `file:line`, artifact paths, or command output evidence;
   - in-progress work with a Bridge note naming the acceptance item it feeds;
@@ -71,7 +71,7 @@ When an active Codex `/goal` objective references `GOAL.md`, `GOAL.md` is canoni
 - Before marking acceptance complete, run the test, inspect the diff, and confirm output. No “should work” claims in `GOAL.md`.
 - Do not mark a goal complete because one local metric, validator, or test reached 100%; completion requires every acceptance item and relevant end-to-end validation.
 - Only call `update_goal { status: "complete" }` when every `GOAL.md` requirement is checked off with evidence. Budget exhaustion, local success, or plausible progress is not completion.
-- Optional `.goal-loop/` SQLite is only a machine-readable mirror. If it disagrees with `GOAL.md`, `GOAL.md` wins.
+- The Todium state projection is machine-readable workflow state. If a projection conflicts with the active contract, stop and repair it through the workflow commands.
 - If the same fix fails twice, stop and write the blocker into `GOAL.md`; do not try a third variant without new evidence.
 
 ## Knowledge graph routing
@@ -81,7 +81,7 @@ When an active Codex `/goal` objective references `GOAL.md`, `GOAL.md` is canoni
 - Treat `tetra inspect symbols --format=json` as the canonical Tetra symbol source.
 - Verify critical graph conclusions against the referenced source file.
 
-<!-- todium:router scope=project version=3.3.5 body-sha256=dc47558fc02bbe6ad98350e974f99c08bb45332d8cfad253e18202acbdee265c start -->
+<!-- todium:router scope=project version=4.0.0 body-sha256=dc47558fc02bbe6ad98350e974f99c08bb45332d8cfad253e18202acbdee265c start -->
 ## Todium
 
 - Todium owns durable state under `.workflow/<slug>/`; project constraints stay authoritative.

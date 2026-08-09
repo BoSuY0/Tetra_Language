@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"tetra_language/internal/strictjson"
 
 	"tetra_language/tools/internal/repohealth"
 )
@@ -249,7 +250,7 @@ func readBaseline(path string) (BaselineFile, error) {
 		return BaselineFile{}, fmt.Errorf("read baseline: %w", err)
 	}
 	var baseline BaselineFile
-	if err := json.Unmarshal(raw, &baseline); err != nil {
+	if err := strictjson.Decode(raw, &baseline, strictjson.DefaultLimits()); err != nil {
 		return BaselineFile{}, fmt.Errorf("parse baseline: %w", err)
 	}
 	switch baseline.Schema {

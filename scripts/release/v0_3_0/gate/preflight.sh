@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/release/v0_3_0/gate/preflight.sh
 
 check_report_dir_fresh() {

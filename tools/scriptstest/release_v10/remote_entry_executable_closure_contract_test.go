@@ -90,8 +90,8 @@ func TestRemoteClosureIndependentFormalValidator(t *testing.T) {
 	if report.Status != "STRUCTURAL_BASELINE_NONPROMOTABLE" ||
 		report.RulePrograms != 145 || report.FrontendPrograms != 68 ||
 		report.NegativeMutations < 76 || report.CausalBaseFileCount != 49 ||
-		report.CausalOptionalJoinCount != 1 ||
-		report.CausalCapturedFileCount != 50 {
+		report.CausalOptionalJoinCount != 0 ||
+		report.CausalCapturedFileCount != 49 {
 		t.Fatalf("independent validator report is incomplete: %#v", report)
 	}
 }

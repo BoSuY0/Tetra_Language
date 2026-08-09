@@ -295,6 +295,22 @@ func buildP75SecurityFixture(t *testing.T) string {
 			copyP75File(t, root, document.Path)
 		}
 	}
+	lockPath := filepath.Join(
+		root,
+		".workflow",
+		"tetra-v1-roadmap-ultra-rearchitecture",
+		".authority-publication.v1.lock",
+	)
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		lockPath,
+		[]byte("tetra.authority-publication-lock.v1\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
 	writeP75OwnerTaskGraph(t, root)
 	return root
 }
@@ -698,8 +714,8 @@ func TestP75P207PredecessorPinsRejectCurrentGraph(t *testing.T) {
 		{
 			name: "predecessor_graph_schema",
 			current: [2]string{
-				"84006ec7c2dac91070e599a3c4c9434d",
-				"480c31d1b45e161e3510db655e773332",
+				"bf70df5ccc9b1e59aff689152f851364",
+				"9761d21e16843a669c4664cbccc15d89",
 			},
 			predecessor: [2]string{
 				"993cbf6d9a077943569a10b8b4c641c8",
@@ -1731,7 +1747,7 @@ func TestP75UsesOneHeldRepositoryRoot(t *testing.T) {
 		t.Fatalf("open_root(root) call count = %d, want exactly one", count)
 	}
 	for _, required := range []string{
-		"capture_once(root_fd, bootstrap_caps)",
+		"bootstrap_raws, _bootstrap_rows = capture_once(",
 		"capture_twice(\n        root_fd,",
 		"publish_create_only(root_fd, output_path, raw)",
 	} {
@@ -1764,7 +1780,7 @@ func TestP75SelectedAllocatorSeccompAndTraceSemantics(t *testing.T) {
 			"post_proc_open_alias_creation=FORBIDDEN_EXCEPT_" +
 				"C5M05_SINGLE_TRANSFER",
 			"default_action=KILL_PROCESS",
-			"errno_eperm_scope=H3_EXACT_63_MANIFESTED_CLONE_TUPLES_ONLY",
+			"errno_eperm_scope=H3_EXACT_8_ACTIVE_CLONE_TUPLES_ONLY",
 			"object_byte_cap=65536",
 			"runtime_fallback=FORBIDDEN",
 		},

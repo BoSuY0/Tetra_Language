@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/release/post_v0_4/memory-production-linux-x64-smoke/helpers.sh
 
 memory_production_check_report_dir_fresh() {

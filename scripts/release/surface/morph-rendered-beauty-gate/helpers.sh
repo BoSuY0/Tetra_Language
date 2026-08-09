@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/release/surface/morph-rendered-beauty-gate/helpers.sh
 
 format_command() {

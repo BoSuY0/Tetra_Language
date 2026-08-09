@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/release/v1_0/web-smoke/helpers.sh
 
 source "$(dirname "${BASH_SOURCE[0]}")/html.sh"

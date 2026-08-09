@@ -56,6 +56,8 @@ memory_fuzz_dir="$report_dir/memory-fuzz-tier1"
 ram_contract_dir="$report_dir/ram-contract"
 island_proof_path="$report_dir/island-proof-verifier.json"
 island_proof_memory_report_path="$report_dir/island-proof-memory-report.json"
+memory_leak_dir="$report_dir/memory-leak-soak"
+memory_latency_dir="$report_dir/memory-runtime-latency"
 memory_release_manifest_path="$report_dir/memory-release-manifest.json"
 git_head="$(git rev-parse --verify HEAD)"
 
@@ -83,6 +85,16 @@ go run ./tools/cmd/validate-island-proof \
   --memory-report "$island_proof_memory_report_path" \
   --current-git-head "$git_head" \
   --require-same-commit
+bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir "$memory_leak_dir"
+go run ./tools/cmd/validate-memory-gates \
+  --kind leak \
+  --report "$memory_leak_dir/memory-leak-soak.json" \
+  --report-dir "$memory_leak_dir"
+bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh --report-dir "$memory_latency_dir"
+go run ./tools/cmd/validate-memory-gates \
+  --kind bench \
+  --report "$memory_latency_dir/memory-runtime-latency.json" \
+  --report-dir "$memory_latency_dir"
 
 memory_production_command="$(
   memory_production_join_command \
@@ -128,6 +140,30 @@ island_proof_command="$(
     --memory-report "$island_proof_memory_report_path" \
     --current-git-head "$git_head" \
     --require-same-commit
+)"
+memory_leak_command="$(
+  memory_production_join_command \
+    bash scripts/release/post_v0_4/memory-leak-soak-gate.sh \
+    --report-dir "$memory_leak_dir"
+)"
+validate_memory_leak_command="$(
+  memory_production_join_command \
+    go run ./tools/cmd/validate-memory-gates \
+    --kind leak \
+    --report "$memory_leak_dir/memory-leak-soak.json" \
+    --report-dir "$memory_leak_dir"
+)"
+memory_latency_command="$(
+  memory_production_join_command \
+    bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh \
+    --report-dir "$memory_latency_dir"
+)"
+validate_memory_latency_command="$(
+  memory_production_join_command \
+    go run ./tools/cmd/validate-memory-gates \
+    --kind bench \
+    --report "$memory_latency_dir/memory-runtime-latency.json" \
+    --report-dir "$memory_latency_dir"
 )"
 artifact_hashes_write_command="$(
   memory_production_join_command \
@@ -186,6 +222,22 @@ cat > "$memory_release_manifest_path" << MANIFEST
     {
       "name": "island-proof-verifier",
       "command": $(memory_production_json_string "$island_proof_command")
+    },
+    {
+      "name": "memory-leak-soak",
+      "command": $(memory_production_json_string "$memory_leak_command")
+    },
+    {
+      "name": "validate-memory-leak-soak",
+      "command": $(memory_production_json_string "$validate_memory_leak_command")
+    },
+    {
+      "name": "memory-runtime-latency",
+      "command": $(memory_production_json_string "$memory_latency_command")
+    },
+    {
+      "name": "validate-memory-runtime-latency",
+      "command": $(memory_production_json_string "$validate_memory_latency_command")
     },
     {
       "name": "artifact-hashes-write",
@@ -316,6 +368,44 @@ cat > "$memory_release_manifest_path" << MANIFEST
       "command": $(memory_production_json_string "$island_proof_command")
     },
     {
+      "path": "memory-leak-soak/memory-leak-soak.json",
+      "kind": "memory_leak_soak_report",
+      "schema": "tetra.memory.leak-soak.v1",
+      "target": "linux-x64",
+      "command": $(memory_production_json_string "$memory_leak_command")
+    },
+    {
+      "path": "memory-leak-soak/pprof/goroutine-pprof.txt",
+      "kind": "memory_leak_pprof_report",
+      "target": "linux-x64",
+      "command": $(memory_production_json_string "$memory_leak_command")
+    },
+    {
+      "path": "memory-leak-soak/fd-summary.json",
+      "kind": "memory_leak_fd_summary",
+      "target": "linux-x64",
+      "command": $(memory_production_json_string "$memory_leak_command")
+    },
+    {
+      "path": "memory-leak-soak/rss-summary.json",
+      "kind": "memory_leak_rss_summary",
+      "target": "linux-x64",
+      "command": $(memory_production_json_string "$memory_leak_command")
+    },
+    {
+      "path": "memory-runtime-latency/memory-runtime-latency.json",
+      "kind": "memory_runtime_latency_report",
+      "schema": "tetra.memory.runtime-latency.v1",
+      "target": "linux-x64",
+      "command": $(memory_production_json_string "$memory_latency_command")
+    },
+    {
+      "path": "memory-runtime-latency/bench-summary.json",
+      "kind": "memory_runtime_latency_summary",
+      "target": "linux-x64",
+      "command": $(memory_production_json_string "$memory_latency_command")
+    },
+    {
       "path": "artifact-hashes.json",
       "kind": "artifact_hash_manifest",
       "schema": "tetra.release-artifact-hashes.v1alpha1",
@@ -345,5 +435,8 @@ echo "memory production RAM contract report: $ram_contract_dir/ram-contract-repo
 echo "memory production island proof fuzz summary: $memory_fuzz_dir/island-proof-fuzz-summary.json"
 echo "memory production island proof verifier: $island_proof_path"
 echo "memory production island proof memory report: $island_proof_memory_report_path"
+echo "memory production leak-soak report: $memory_leak_dir/memory-leak-soak.json"
+echo \
+  "memory production runtime latency canary report: $memory_latency_dir/memory-runtime-latency.json"
 echo "memory production release manifest: $memory_release_manifest_path"
 echo "memory production linux-x64 artifact hashes: $report_dir/artifact-hashes.json"

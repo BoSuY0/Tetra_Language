@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/release/post_v0_4/memory-100-prod-stable-gate/manifest.sh
 
 memory100_write_manifest() {

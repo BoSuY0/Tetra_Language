@@ -46,7 +46,8 @@ func TestShellScriptsUsePortableBashSafetyHeader(t *testing.T) {
 			}
 			if strings.Contains(text, "mktemp -d") &&
 				!strings.Contains(text, `trap 'rm -rf "$tmp_dir"' EXIT`) &&
-				!strings.Contains(text, `rm -rf "$tmp_dir"`) {
+				!strings.Contains(text, `rm -rf "$tmp_dir"`) &&
+				!strings.Contains(text, "trap cleanup_gate_tmp EXIT") {
 				t.Fatalf("%s creates a temp dir without quoted cleanup trap", path)
 			}
 			for _, needle := range []string{

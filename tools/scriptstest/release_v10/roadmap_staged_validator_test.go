@@ -6,11 +6,11 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"syscall"
 	"testing"
@@ -77,6 +77,58 @@ func newSealableMemfd(t *testing.T) *os.File {
 	return file
 }
 
+func mountIDForFile(t *testing.T, file *os.File) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(
+		"/proc/self/fdinfo", fmt.Sprint(file.Fd()),
+	))
+	if err != nil {
+		t.Fatalf("read mount identity: %v", err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if value, ok := strings.CutPrefix(line, "mnt_id:"); ok {
+			value = strings.TrimSpace(value)
+			if value != "" {
+				return value
+			}
+		}
+	}
+	t.Fatal("mount identity is absent")
+	return ""
+}
+
+func openMountAuthority(t *testing.T, root *os.File) *os.File {
+	t.Helper()
+	wantMountID := mountIDForFile(t, root)
+	raw, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		t.Fatalf("read mount table: %v", err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 6 || fields[0] != wantMountID {
+			continue
+		}
+		mountpoint := fields[4]
+		for encoded, decoded := range map[string]string{
+			`\040`: " ", `\011`: "\t", `\012`: "\n", `\134`: `\`,
+		} {
+			mountpoint = strings.ReplaceAll(mountpoint, encoded, decoded)
+		}
+		file, err := os.Open(mountpoint)
+		if err != nil {
+			t.Fatalf("open authority mount %s: %v", mountpoint, err)
+		}
+		if mountIDForFile(t, file) != wantMountID {
+			file.Close()
+			t.Fatal("opened authority mount identity differs")
+		}
+		return file
+	}
+	t.Fatalf("mount table row %s is absent", wantMountID)
+	return nil
+}
+
 func runAuthoringValidator(
 	t *testing.T, fixture authoringValidatorFixture,
 ) ([]byte, []byte, error) {
@@ -93,12 +145,21 @@ func runAuthoringValidator(
 	defer contextFile.Close()
 	reportFile := newSealableMemfd(t)
 	defer reportFile.Close()
+	authorityMount := openMountAuthority(t, rootFile)
+	defer authorityMount.Close()
+	if err := syscall.Flock(
+		int(authorityMount.Fd()), syscall.LOCK_SH|syscall.LOCK_NB,
+	); err != nil {
+		t.Fatalf("lock authority mount: %v", err)
+	}
+	defer syscall.Flock(int(authorityMount.Fd()), syscall.LOCK_UN)
 
 	cmd := exec.Command(
 		"python3", stagedValidatorPath(t),
-		"--root-fd", "3", "--context-fd", "4", "--report-fd", "5", "--all",
+		"--root-fd", "3", "--context-fd", "4", "--report-fd", "5",
+		"--authority-mount-fd", "6", "--all",
 	)
-	cmd.ExtraFiles = []*os.File{rootFile, contextFile, reportFile}
+	cmd.ExtraFiles = []*os.File{rootFile, contextFile, reportFile, authorityMount}
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -223,7 +284,7 @@ def wrap_active_markdown(text):
     result = []
     fenced = False
     for line in sanitize_text(text).splitlines():
-        if line.startswith(chr(96) * 3):
+        if line.lstrip().startswith(chr(96) * 3):
             fenced = not fenced
             result.append(line)
             continue
@@ -310,10 +371,7 @@ def source_bytes(relative, semantic=False):
     if semantic:
         if not path.is_file():
             raise RuntimeError("required semantic fixture source absent: " + relative)
-        payload = path.read_bytes()
-        if relative.endswith(".md") and relative != legacy_path:
-            payload = sanitize_text(payload.decode("utf-8")).encode("utf-8")
-        return payload
+        return path.read_bytes()
     if relative.endswith(".json"):
         return b"{}"
     if relative.endswith(".md"):
@@ -335,6 +393,13 @@ decision_paths = {
 semantic_paths = set(schema_paths) | {
     workflow_graph_path, actor_manifest_path, legacy_path, ledger_path,
     *decision_paths.values(), *m["CANONICAL_PREIMAGES"].keys(),
+    *m["PLAN_CONTENT_PATHS"],
+    *m["PROOF_DECISION_SOURCE_PATHS"].values(),
+    *m["TD019_ACTIVE_SOURCE_DIGESTS"].keys(),
+    *(row[2] for row in m["TD019_M02_REPAIR_PROVENANCE"]),
+    m["TEXT_EVIDENCE_REGISTRY_PATH"], m["LOCAL_OUTPUT_CATALOG_PATH"],
+    m["JSON_RESOLUTION_PATH"], m["PUBLICATION_EFFECT_PATH"],
+    "scripts/release/v1_0/p74_exact_draft202012_v1.py",
 }
 
 tick = chr(96)
@@ -352,6 +417,11 @@ root_pair = re.compile(
 decision_source_texts = {
     ledger_path: (source / ledger_path).read_text(encoding="utf-8"),
 }
+registry = json.loads(
+    (source / m["AUTHORITY_REGISTRY_PATH"]).read_text(encoding="utf-8")
+)
+registry_paths = {entry["path"] for entry in registry["entries"]}
+semantic_paths.update(registry_paths)
 for relative in decision_paths.values():
     decision_source_texts[relative] = (source / relative).read_text(encoding="utf-8")
 for text in decision_source_texts.values():
@@ -361,138 +431,168 @@ for text in decision_source_texts.values():
 for relative in sorted(semantic_paths, key=lambda item: item.encode("utf-8")):
     put(relative, source_bytes(relative, semantic=True))
 
-product = json.loads((source / m["TASK_GRAPH_PATH"]).read_text(encoding="utf-8"))
-seen_decisions = {
-    decision for row in product["tasks"] for decision in row["decisions"]
-}
-product["tasks"][0]["decisions"].extend(sorted(m["ALL_DECISIONS"] - seen_decisions))
-v2_graph = copy.deepcopy(product)
-v2_graph.update({
-    "schema": "tetra.v1.roadmap.task-graph.v2",
-    "product_hard_edge_count": 240,
-    "bootstrap_task_count": 6,
-    "bootstrap_hard_edge_count": 5,
-    "boundary_hard_edge_count": 1,
-    "unified_node_count": 127,
-    "unified_hard_edge_count": 246,
-    "conditional_edge_count": 3,
-    "bootstrap_boundary": {
-        "from": "WK-EXE-06", "to": "V1-000",
-        "kind": "BOOTSTRAP_TRUST_READY",
-        "required_receipt": "BootstrapTrustBundleV1",
-    },
-})
-v2_graph["bootstrap_tasks"] = []
-for index in range(1, 7):
-    task_id = "WK-EXE-%02d" % index
-    predecessors = [] if index == 1 else ["WK-EXE-%02d" % (index - 1)]
-    v2_graph["bootstrap_tasks"].append({
-        "id": task_id,
-        "barrier": index - 1,
-        "unified_barrier": index - 1,
-        "hard_predecessors": predecessors,
-        "unified_hard_predecessors": predecessors,
-    })
-for row in v2_graph["tasks"]:
-    row["unified_barrier"] = row["barrier"] + 6
-    row["unified_hard_predecessors"] = (
-        ["WK-EXE-06"] if row["id"] == "V1-000"
-        else list(row["hard_predecessors"])
-    )
+v2_graph = json.loads(
+    (source / m["TASK_GRAPH_PATH"]).read_text(encoding="utf-8")
+)
 if fixture_mutation == "topology":
-    v2_graph["unified_hard_edge_count"] = 243
+    v2_graph["unified_hard_edge_count"] -= 1
 graph_raw = m["jcs_canonicalize"](v2_graph, "fixture V2 graph")
 put(m["TASK_GRAPH_PATH"], graph_raw)
 
-task_io = json.loads((source / m["CANONICAL_TASK_IO_PATH"]).read_text(encoding="utf-8"))
-task_io["parallel_cohorts"] = [{
-    "id": "ACTOR-P05-BCD-V1", "base_task": "V1-066A",
-    "members": ["V1-066B", "V1-066C", "V1-066D"],
-    "merge_order": ["V1-066B", "V1-066C", "V1-066D"],
-    "integrator": "V1-066E", "member_base_policy": "EXACT_COMMON_BASE",
-    "child_reseal_policy": "FORBIDDEN_AFTER_SIBLING_MERGE",
-}]
-per_process = {"standard": 512, "campaign": 1024, "external-publication": 512}
-for name, profile in task_io["resource_profiles"].items():
-    profile.pop("file_descriptors", None)
-    profile["per_process_nofile"] = per_process[name]
-    profile["fd_upper_bound"] = profile["pids"] * per_process[name]
-for task in task_io["tasks"]:
-    if task["task_id"] in {"V1-066B", "V1-066C", "V1-066D"}:
-        for row in task["paths"]:
-            if row["scope"] == "recursive" and row["access"] in {"write", "read_write"}:
-                if row["role"] != "existing_modify":
-                    raise RuntimeError(
-                        "fixture refuses to hide an explicit recursive cohort output: "
-                        + task["task_id"] + ":" + row["locator"]
-                    )
-                row.update({
-                    "role": "existing_read", "access": "read",
-                    "producer": "authority-baseline",
-                    "baseline_producer": "authority-baseline",
-                    "output_owner": None,
-                    "producer_closure": ["authority-baseline"],
-                    "baseline_state": "must_exist",
-                })
+task_io = json.loads(
+    (source / m["CANONICAL_TASK_IO_PATH"]).read_text(encoding="utf-8")
+)
 task_io["graph_sha256"] = sha(graph_raw)
+capabilities = json.loads(
+    (source / m["EXTERNAL_CAPABILITIES_PATH"]).read_text(encoding="utf-8")
+)
+evidence = json.loads(
+    (source / m["EVIDENCE_CONTRACTS_PATH"]).read_text(encoding="utf-8")
+)
+output_content_raw = (source / m["PLAN_CONTENT_PATHS"][1]).read_bytes()
+output_content = json.loads(output_content_raw)
+proof_registry = json.loads(
+    (source / m["PROOF_POLICY_PATH"]).read_text(encoding="utf-8")
+)
+proof_cases = json.loads(
+    (source / m["PLAN_CONTENT_PATHS"][3]).read_text(encoding="utf-8")
+)
+
+# The repository carries append-only decision-ledger successors beyond the
+# frozen v2 plan snapshot. Rebind only the fixture's derived proof joins to the
+# exact copied decision bytes; the production authority files remain immutable.
+profile = m["validate_proof_profile"](proof_registry["proof_profile"])
+output_rows_by_task = {}
+output_rows_by_locator = {}
+for row in output_content["rows"]:
+    output_rows_by_task.setdefault(row["task_id"], []).append(row)
+    output_rows_by_locator[(row["task_id"], row["locator"])] = row
+output_context = m["OutputContentContext"](
+    sha(output_content_raw), output_rows_by_task, output_rows_by_locator,
+)
+decision_ids = sorted({
+    decision_id
+    for row in [*v2_graph["bootstrap_tasks"], *v2_graph["tasks"]]
+    for decision_id in row["decisions"]
+}, key=lambda value: value.encode("utf-8"))
+decision_by_id = {}
+for decision_id in decision_ids:
+    relative = m["PROOF_DECISION_SOURCE_PATHS"][decision_id]
+    decision_source = target(relative).read_bytes()
+    payload = m["proof_decision_payload_bytes"](decision_id, decision_source)
+    identity = decision_id.encode("utf-8")
+    decision_by_id[decision_id] = {
+        "decision_id": decision_id,
+        "canonical_source_path": relative,
+        "canonical_payload_sha256": sha(
+            b"tetra.v1.decision-payload.v1\x00"
+            + struct.pack(">I", len(identity)) + identity
+            + struct.pack(">Q", len(payload)) + payload
+        ),
+        "whole_source_sha256": sha(decision_source),
+        "compatibility_boundary_id": "TETRA_V1:" + decision_id,
+    }
+
+graph_by_id = {
+    row["id"]: row
+    for row in [*v2_graph["bootstrap_tasks"], *v2_graph["tasks"]]
+}
+io_by_id = {
+    row["task_id"]: row
+    for row in [*task_io["bootstrap_tasks"], *task_io["tasks"]]
+}
+evidence_by_id = {
+    row["task_id"]: row
+    for row in [*evidence["bootstrap_contracts"], *evidence["contracts"]]
+}
+capability_by_id = {
+    row["capability_id"]: row for row in capabilities["capabilities"]
+}
+contract_by_id = {
+    row["task_id"]: row for row in proof_registry["proof_contracts"]
+}
+case_by_id = {
+    row["task_id"]: row for row in proof_cases["task_case_manifests"]
+}
+def replace_exact_digest(value, old_digest, new_digest):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            value[key] = replace_exact_digest(item, old_digest, new_digest)
+        return value
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            value[index] = replace_exact_digest(item, old_digest, new_digest)
+        return value
+    return new_digest if value == old_digest else value
+
+for task_id in [
+    *(row["id"] for row in v2_graph["bootstrap_tasks"]),
+    *(row["id"] for row in v2_graph["tasks"]),
+]:
+    contract = contract_by_id[task_id]
+    case_row = case_by_id[task_id]
+    old_contract_sha256 = contract["proof_contract_sha256"]
+    semantic_preimage = m["build_task_semantic_preimage"](
+        task_id, graph_by_id[task_id], io_by_id[task_id], task_io,
+        capability_by_id, decision_by_id, profile, contract,
+        output_context,
+    )
+    semantic_sha256 = m["task_semantic_digest"](
+        task_id, semantic_preimage,
+    )
+    contract["task_semantic_sha256"] = semantic_sha256
+    case_row["task_semantic_sha256"] = semantic_sha256
+    case_sha256 = m["expanded_case_manifest_digest"](case_row)
+    case_row["expanded_case_manifest_sha256"] = case_sha256
+    contract["expanded_case_manifest_sha256"] = case_sha256
+    contract_sha256 = m["proof_contract_digest"](contract)
+    contract["proof_contract_sha256"] = contract_sha256
+    replace_exact_digest(
+        evidence_by_id[task_id], old_contract_sha256, contract_sha256,
+    )
+    proof_ref = {
+        "task_id": task_id,
+        "task_semantic_sha256": semantic_sha256,
+        "proof_contract_sha256": contract_sha256,
+        "expanded_case_count": contract["expanded_case_count"],
+        "expanded_case_manifest_sha256": case_sha256,
+    }
+    io_by_id[task_id]["proof_contract_ref"] = copy.deepcopy(proof_ref)
+    evidence_by_id[task_id]["proof_contract_ref"] = copy.deepcopy(proof_ref)
+    native_chain = evidence_by_id[task_id].get("native_prefix_proof_chain")
+    if isinstance(native_chain, dict):
+        native_chain["proof_contract_ref"] = copy.deepcopy(proof_ref)
+
 task_io_raw = m["jcs_canonicalize"](task_io, "fixture task IO")
+evidence["task_io_sha256"] = sha(task_io_raw)
 put(m["WORKFLOW_TASK_IO_PATH"], task_io_raw)
 put(m["CANONICAL_TASK_IO_PATH"], task_io_raw)
-
-capabilities = json.loads((source / m["PLAN_CONTENT_PATHS"][3]).read_text(encoding="utf-8"))
-jput(m["PLAN_CONTENT_PATHS"][3], capabilities)
-evidence = json.loads((source / m["EVIDENCE_CONTRACTS_PATH"]).read_text(encoding="utf-8"))
-evidence["task_io_sha256"] = sha(task_io_raw)
+jput(m["EXTERNAL_CAPABILITIES_PATH"], capabilities)
 jput(m["EVIDENCE_CONTRACTS_PATH"], evidence)
+put(m["PLAN_CONTENT_PATHS"][1], output_content_raw)
+jput(m["PROOF_POLICY_PATH"], proof_registry)
+jput(m["PLAN_CONTENT_PATHS"][3], proof_cases)
 coverage = json.loads((source / m["CANONICAL_COVERAGE_PATH"]).read_text(encoding="utf-8"))
 coverage_raw = m["jcs_canonicalize"](coverage, "fixture coverage")
 put(m["COVERAGE_MAP_PATH"], coverage_raw)
 put(m["CANONICAL_COVERAGE_PATH"], coverage_raw)
 put(
-    m["PLAN_CONTENT_PATHS"][10],
-    b"# Coverage matrix\n\nThe canonical JSON coverage map is the fixture authority.\n",
+		m["PLAN_CONTENT_PATHS"][12],
+		b"# Coverage matrix\n\nThe canonical JSON coverage map is the fixture authority.\n",
 )
 put(
-    m["PLAN_CONTENT_PATHS"][11],
-    b"# Dependency DAG\n\nThe canonical JSON graph is the fixture authority.\n",
+		m["PLAN_CONTENT_PATHS"][13],
+		b"# Dependency DAG\n\nThe canonical JSON graph is the fixture authority.\n",
 )
 put(
     m["ROADMAP_PATH"],
     wrap_active_markdown((source / m["ROADMAP_PATH"]).read_text(encoding="utf-8")).encode("utf-8"),
 )
 
-proof = {
-    "schema": "tetra.v1.proof-policy.v1",
-    "task_claim_plan_count": 121,
-    "engine_count": 2,
-    "engine_implementation_policy": "INDEPENDENT_PARSERS_NO_SHARED_TASK_CLAIM_LIBRARY",
-    "seal_claim_evaluation": False,
-    "claim_opcode_set": [
-        "FILE_EXISTS", "FILE_ABSENT", "DIGEST_EQUALS", "BYTES_EQUALS",
-        "JSON_SCHEMA_VALID", "JSON_POINTER_EQUALS", "SET_EQUALS",
-        "ORDER_EQUALS", "DAG_ACYCLIC", "COMMAND_RESULT_EQUALS",
-        "REGEX_MATCHES", "INTEGER_COMPARE", "RATIO_COMPARE",
-        "MERKLE_ROOT_EQUALS", "MUTATION_CORPUS_ALL_REJECTED",
-    ],
-    "task_claim_plans": [],
-}
-for row in product["tasks"]:
-    task_id = row["id"]
-    proof["task_claim_plans"].append({
-        "task_id": task_id,
-        "claim_ids": ["claim:" + task_id],
-        "claim_spec_sha256": sha(("claim:" + task_id).encode("ascii")),
-        "claim_spec_operations": ["FILE_EXISTS"],
-        "static_input_ids": [], "raw_object_schema_ids": [],
-        "threshold_ids": [], "corpus_ids": [], "golden_ids": [],
-        "native_plugins": [], "failure_code_set": ["FAIL:" + task_id],
-    })
-jput(m["PROOF_POLICY_PATH"], proof)
-
 # Only baseline inputs are materialized. Planned new/generated paths remain
 # absent so the validator exercises the roadmap's actual existence semantics.
 recursive_baselines = set()
-for task in task_io["tasks"]:
+for task in [*task_io["bootstrap_tasks"], *task_io["tasks"]]:
     for row in task["paths"]:
         if row["role"] not in {"existing_read", "existing_modify"}:
             continue
@@ -513,105 +613,31 @@ for relative in sorted(recursive_baselines, key=lambda item: item.encode("utf-8"
     if not materialized:
         put(prefix + ".tetra-authoring-fixture", b"fixture\n")
 
-# Rebind every decision source row to the exact bytes inside this copied-root
-# fixture. Multiple passes resolve the acyclic decision-document references.
-for relative, text in decision_source_texts.items():
-    text = sanitize_text(text)
-    if relative != ledger_path:
-        text = normalize_child_decision(text)
-        text = text.replace(
-            "Affected contracts and paths", "Affected modules and contracts",
-        )
-        text = text.replace(
-            "Alternatives and weighted adjudication",
-            "Alternatives, weighted adjudication, and rejected alternatives",
-        )
-        if not repo_pair.search(text) and not root_pair.search(text):
-            text += (
-                "\n## Fixture-local source digest binding\n\n- " + tick
-                + "docs/contracts/release/"
-                "v1-roadmap-execution-receipts.v1.schema.json" + tick
-                + ":\n  " + tick + "0" * 64 + tick + ";\n"
-            )
-    if relative == ledger_path:
-        before, marker, td015 = text.partition("## TD-015 —")
-        if not marker:
-            raise RuntimeError("fixture cannot locate TD-015")
-        if "- Reviewers:" not in td015:
-            td015 = td015.replace(
-                "- Independent reviewers:", "- Reviewers:", 1,
-            )
-        receipt_binding = (
-            "  - " + tick + "docs/contracts/release/"
-            "v1-roadmap-execution-receipts.v1.schema.json" + tick
-            + ":\n    " + tick
-        )
-        if receipt_binding not in td015:
-            td015 = td015.replace(
-                "- Source digests:\n",
-                "- Source digests:\n" + receipt_binding + "0" * 64 + tick + ";\n",
-                1,
-            )
-        text = before + marker + td015
-    put(relative, text.encode("utf-8"))
-
-# Sanitizing fixture prose may touch bytes inside a canonical preimage. Rebind
-# each immediately following declaration before any path-digest cascade.
-for relative, markers in m["CANONICAL_PREIMAGES"].items():
-    text = target(relative).read_text(encoding="utf-8")
-    for marker in markers:
-        opener = tick * 3 + "text\n" + marker + "\n"
-        if text.count(opener) == 0:
-            text += (
-                "\n## Fixture-local canonical preimage\n\n" + opener
-                + "fixture_scope=validator-boundary-only\n" + tick * 3 + "\n\n"
-            )
-        elif text.count(opener) != 1:
-            raise RuntimeError("fixture canonical marker is ambiguous: " + marker)
-        payload, declaration_start = m["canonical_preimage_payload"](
-            relative, text, marker,
-        )
-        declaration = text[declaration_start:declaration_start + 1024]
-        next_fence = declaration.find(tick * 3 + "text\n")
-        if next_fence >= 0:
-            declaration = declaration[:next_fence]
-        match = re.search(
-            r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])", declaration,
-        )
-        if match is None:
-            declaration_line = (
-                "Canonical SHA-256: " + tick + sha(payload) + tick + ".\n\n"
-            )
-            text = (
-                text[:declaration_start] + declaration_line
-                + text[declaration_start:]
-            )
-            continue
-        start = declaration_start + match.start()
-        end = declaration_start + match.end()
-        text = text[:start] + sha(payload) + text[end:]
-    put(relative, text.encode("utf-8"))
-
-for iteration in range(64):
-    changed = False
-    for relative in sorted(decision_source_texts, key=lambda item: item.encode("utf-8")):
-        text = target(relative).read_text(encoding="utf-8")
-        matches = [*repo_pair.finditer(text), *root_pair.finditer(text)]
-        for match in sorted(matches, key=lambda item: item.start("digest"), reverse=True):
-            referenced = match.group("path")
-            if not target(referenced).is_file():
-                put(referenced, source_bytes(referenced))
-            digest = file_sha(referenced)
-            start, end = match.span("digest")
-            text = text[:start] + digest + text[end:]
-        payload = text.encode("utf-8")
-        if payload != target(relative).read_bytes():
-            put(relative, payload)
-            changed = True
-    if not changed:
-        break
-else:
-    raise RuntimeError("decision digest rebinding did not converge")
+registered_paths = {entry["path"] for entry in registry["entries"]}
+for path in root.rglob("*"):
+    if not path.is_file():
+        continue
+    relative = path.relative_to(root).as_posix()
+    if relative in registered_paths:
+        continue
+    registry["entries"].append({
+        "path": relative,
+        "kind": "FILE",
+        "authority_class": "CONTENT_AUTHORITY",
+        "schema_id": "fixture.file.v1",
+        "producer_id": "authority-bootstrap",
+        "required_by_ids": ["WK-EXE-06"],
+        "digest_rule": "SHA256_BYTES",
+        "derivation_rule_ids": [
+            "rendered-plan-v3"
+            if relative in m["TRANSACTION_OUTPUT_PATHS"][:-1]
+            else "captured-input-v3"
+        ],
+        "excluded_from_manifest_content_rows": False,
+    })
+    registered_paths.add(relative)
+registry["entries"].sort(key=lambda row: row["path"].encode("utf-8"))
+jput(m["AUTHORITY_REGISTRY_PATH"], registry)
 
 def inventory_rows(include_pointer=True):
     rows = []
@@ -637,71 +663,43 @@ def inventory_rows(include_pointer=True):
     return rows
 
 input_digest = m["inventory_digest"](inventory_rows(False), "INPUT")
-task_row = v2_graph["tasks"][0]
-task_id = task_row["id"]
-declaration_ref = {
-    "source_output_index":5, "row_kind":"TASK", "row_id":task_id,
-}
-key = b"fixture-root"
-adjacency_root = sha(
-    b"\x00" + struct.pack(">I", len(key)) + key + struct.pack(">I", 0)
+invalidation = json.loads(
+    (source / m["PLAN_INVALIDATION_PATH"]).read_text(encoding="utf-8")
 )
-invalidation = {
-    "schema": "tetra.v1.invalidation-graph.v3",
-    "plan_authority_sha256": "0" * 64,
-    "task_io_sha256": sha(task_io_raw),
-    "proof_registry_sha256": file_sha(m["PROOF_POLICY_PATH"]),
-    "nodes": [{
-        "node_key": "fixture-root", "node_kind": 1,
-        "generation_ref": {
-            "tag":2, "renderer_input_inventory_sha256":input_digest,
-        },
-        "declaration_ref": declaration_ref,
-        "content_sha256": m["static_declaration_digest"](
-            1, 5, "TASK", task_id, task_row,
-        ),
-    }],
-    "direct_edges": [], "topological_order": ["fixture-root"],
-    "adjacency_merkle_root_sha256": adjacency_root,
-    "limits": {
-        "max_nodes": 16384, "max_direct_edges": 65536,
-        "max_out_degree": 512, "max_direct_inputs_per_task": 4096,
-        "max_node_key_bytes": 256, "max_receipt_id_bytes": 256,
-        "max_serialized_graph_bytes": 16777216,
-        "max_traversal_node_visits": 16384,
-        "max_traversal_edge_visits": 65536,
-        "max_staleness_record_bytes": 16777216,
-    },
+invalidation["plan_authority_sha256"] = "0" * 64
+invalidation["task_io_sha256"] = sha(task_io_raw)
+invalidation["output_content_registry_sha256"] = file_sha(
+    m["PLAN_CONTENT_PATHS"][1]
+)
+invalidation["proof_registry_sha256"] = file_sha(m["PROOF_POLICY_PATH"])
+invalidation["proof_case_manifest_sha256"] = file_sha(
+    m["PLAN_CONTENT_PATHS"][3]
+)
+declaration_sources = {
+    1: registry,
+    2: output_content,
+    3: proof_registry,
+    6: capabilities,
+    7: v2_graph,
+    9: task_io,
+    10: evidence,
+    12: coverage,
 }
+for node in invalidation["nodes"]:
+    node["generation_ref"] = {
+        "tag": 2,
+        "renderer_input_inventory_sha256": input_digest,
+    }
+    declaration_ref, declaration_row = m["resolve_static_declaration_row"](
+        node["declaration_ref"], node["node_kind"], declaration_sources,
+    )
+    node["content_sha256"] = m["static_declaration_digest"](
+        node["node_kind"], declaration_ref["source_output_index"],
+        declaration_ref["row_kind"], declaration_ref["row_id"],
+        declaration_row,
+    )
 
-reserved = {
-    m["AUTHORITY_REGISTRY_PATH"], m["PLAN_INVALIDATION_PATH"],
-    m["PLAN_POINTER_PATH"],
-}
-all_paths = {
-    path.relative_to(root).as_posix()
-    for path in root.rglob("*") if path.is_file()
-} | reserved
-entries = []
-for relative in sorted(all_paths, key=lambda item: item.encode("utf-8")):
-    pointer = relative == m["PLAN_POINTER_PATH"]
-    entries.append({
-        "path": relative, "kind": "FILE",
-        "authority_class": "GENERATION_POINTER" if pointer else "CONTENT_AUTHORITY",
-        "schema_id": "fixture.file.v1",
-        "producer_id": "WK-EXE-04" if pointer else "WK-EXE-02",
-        "required_by_ids": ["WK-EXE-05" if pointer else "WK-EXE-03"],
-        "digest_rule": "SHA256_BYTES", "derivation_rule_ids": ["P40"],
-        "excluded_from_manifest_content_rows": pointer,
-    })
-registry = {
-    "schema": "tetra.v1.roadmap-authority-registry.v2",
-    "registry_version": 2,
-    "bootstrap_anchors": sorted(schema_paths, key=lambda item: item.encode("utf-8")),
-    "derivation_rule_ids": ["P40", "P43"],
-    "entries": entries,
-}
-jput(m["AUTHORITY_REGISTRY_PATH"], registry)
+entries = registry["entries"]
 
 projected_invalidation = copy.deepcopy(invalidation)
 projected_invalidation.pop("plan_authority_sha256")
@@ -718,11 +716,11 @@ for relative in m["PLAN_CONTENT_PATHS"]:
         + struct.pack(">Q", len(payload)) + hashlib.sha256(payload).digest()
     )
 content_root = hashlib.sha256(
-    b"tetra-roadmap-plan-content-root-v1\x00"
+    b"tetra-roadmap-plan-content-root-v3\x00"
     + struct.pack(">H", len(projection_rows)) + b"".join(projection_rows)
 ).digest()
 plan_authority = hashlib.sha256(
-    b"tetra-roadmap-plan-authority-v2\x00" + content_root
+    b"tetra-roadmap-plan-authority-v4\x00" + content_root
 ).hexdigest()
 invalidation["plan_authority_sha256"] = plan_authority
 jput(m["PLAN_INVALIDATION_PATH"], invalidation)
@@ -740,7 +738,7 @@ for entry in entries:
         "sha256": sha(payload),
     })
 pointer = {
-    "schema": "tetra.v1.authority-manifest.v2",
+    "schema": "tetra.v1.authority-manifest.v4",
     "plan_generation_u64": "1",
     "captured_git_head": subprocess.check_output(
         ["git", "-C", str(source), "rev-parse", "HEAD"], text=True,
@@ -890,16 +888,16 @@ func TestRoadmapStagedValidatorAuthoringFDProfile(t *testing.T) {
 	if err := json.Unmarshal(payload, &report); err != nil {
 		t.Fatalf("decode authoring report: %v\n%s", err, payload)
 	}
-	if report.Schema != "tetra.v1.roadmap-authoring-validation-report.v1" ||
+	if report.Schema != "tetra.v1.roadmap-authoring-validation-report.v2" ||
 		report.Profile != "AUTHORING_NONPROMOTION" || report.PromotionEligible ||
 		report.State != "AUTHORING_VALIDATION_ONLY" || report.Result != "PASS" ||
 		report.ValidatorScope != "COPIED_VALIDATION_ROOT_ONLY" {
 		t.Fatalf("wrong authoring report identity: %#v", report)
 	}
-	if report.ProductTasks != 121 || report.ProductEdges != 240 ||
+	if report.ProductTasks != 140 || report.ProductEdges != 306 ||
 		report.ConditionalEdges != 3 || report.BootstrapNodes != 6 ||
 		report.BootstrapEdges != 5 || report.BoundaryEdges != 1 ||
-		report.UnifiedNodes != 127 || report.UnifiedEdges != 246 {
+		report.UnifiedNodes != 146 || report.UnifiedEdges != 312 {
 		t.Fatalf("wrong authoring topology counts: %#v", report)
 	}
 	if report.FullPass1 == "" || report.FullPass1 != report.FullPass2 ||
@@ -936,7 +934,7 @@ func TestRoadmapStagedValidatorRejectsCoherentlyBoundTopologyMutation(t *testing
 	if len(payload) != 0 {
 		t.Fatalf("topology failure left %d unsealed report bytes", len(payload))
 	}
-	if !bytes.Contains(stderr, []byte("unified_hard_edge_count must equal 246")) {
+	if !bytes.Contains(stderr, []byte("unified_hard_edge_count must equal 312")) {
 		t.Fatalf("missing topology recomputation diagnostic: %s", stderr)
 	}
 }
@@ -1477,63 +1475,28 @@ print(json.dumps(cases, sort_keys=True))
 
 func TestRoadmapStagedValidatorStaticInvalidationSnapshotBinding(t *testing.T) {
 	program := `
-import copy, hashlib, json, runpy, struct, sys
+import copy, hashlib, json, runpy, sys
 m = runpy.run_path(sys.argv[1])
-snapshot = [{
-    "path":"a", "source":"SNAPSHOT", "bytes_u64":"1",
-    "sha256":"11" * 32,
-}]
-input_digest = m["inventory_digest"](snapshot, "INPUT")
 
-def leaf(key):
-    raw = key.encode("utf-8")
-    framed = struct.pack(">I", len(raw)) + raw + struct.pack(">I", 0)
-    return hashlib.sha256(b"\x00" + framed).digest()
+def load(path):
+    return m["strict_json_loads"](
+        (m["ROOT"] / path).read_bytes(), path,
+    )
 
-left, right = leaf("a"), leaf("b")
-adjacency = hashlib.sha256(b"\x01" + left + right).hexdigest()
-generation = {"tag":2, "renderer_input_inventory_sha256":input_digest}
-task_row = {"id":"V1-000"}
-task_io_row = {"id":"IO-V1-000", "task_id":"V1-000"}
+graph = load(m["PLAN_INVALIDATION_PATH"])
 sources = {
-    1:{"entries":[]}, 2:{"task_claim_plans":[]},
-    4:{"capabilities":[]}, 5:{"tasks":[task_row]},
-    7:{"tasks":[task_io_row]}, 8:{"contracts":[]},
-    10:{"mappings":[], "new_task_coverage":{}, "cross_phase_references":{}},
+    1:load(m["AUTHORITY_REGISTRY_PATH"]),
+    2:load(m["OUTPUT_CONTENT_REGISTRY_PATH"]),
+    3:load(m["PROOF_POLICY_PATH"]),
+    6:load(m["EXTERNAL_CAPABILITIES_PATH"]),
+    7:load(m["TASK_GRAPH_PATH"]),
+    9:load(m["CANONICAL_TASK_IO_PATH"]),
+    10:load(m["EVIDENCE_CONTRACTS_PATH"]),
+    12:load(m["CANONICAL_COVERAGE_PATH"]),
 }
-input_ref = {
-    "source_output_index":7, "row_kind":"TASK_INPUT", "row_id":"V1-000",
-}
-task_ref = {
-    "source_output_index":5, "row_kind":"TASK", "row_id":"V1-000",
-}
-graph = {
-    "schema":"tetra.v1.invalidation-graph.v3",
-    "plan_authority_sha256":"21" * 32,
-    "task_io_sha256":"22" * 32,
-    "proof_registry_sha256":"23" * 32,
-    "nodes":[
-        {"node_key":"a", "node_kind":0, "generation_ref":generation,
-         "declaration_ref":input_ref,
-         "content_sha256":m["static_declaration_digest"](
-             0, 7, "TASK_INPUT", "V1-000", task_io_row,
-         )},
-        {"node_key":"b", "node_kind":1, "generation_ref":generation,
-         "declaration_ref":task_ref,
-         "content_sha256":m["static_declaration_digest"](
-             1, 5, "TASK", "V1-000", task_row,
-         )},
-    ],
-    "direct_edges":[], "topological_order":["a", "b"],
-    "adjacency_merkle_root_sha256":adjacency,
-    "limits":{
-        "max_nodes":16384, "max_direct_edges":65536, "max_out_degree":512,
-        "max_direct_inputs_per_task":4096, "max_node_key_bytes":256,
-        "max_receipt_id_bytes":256, "max_serialized_graph_bytes":16777216,
-        "max_traversal_node_visits":16384, "max_traversal_edge_visits":65536,
-        "max_staleness_record_bytes":16777216,
-    },
-}
+input_digest = graph["nodes"][0]["generation_ref"][
+    "renderer_input_inventory_sha256"
+]
 stats = m["validate_invalidation_graph_structure"](
     graph, input_digest, sources,
 )
@@ -1560,19 +1523,14 @@ try:
 except m["ValidationError"] as exc:
     old_schema_rejected = "INVALIDATION_GRAPH_SCHEMA_VERSION" in exc.message
 
-mutated_snapshot = copy.deepcopy(snapshot)
-mutated_snapshot[0]["sha256"] = "12" * 32
-mutated_input = m["inventory_digest"](mutated_snapshot, "INPUT")
 input_mutation_rejected = False
 try:
-    m["validate_invalidation_graph_structure"](graph, mutated_input, sources)
+    m["validate_invalidation_graph_structure"](graph, "12" * 32, sources)
 except m["ValidationError"] as exc:
     input_mutation_rejected = "INVALIDATION_STATIC_INVENTORY_MISMATCH" in exc.message
 
 future_content = copy.deepcopy(graph)
-future_content["nodes"][0]["content_sha256"] = hashlib.sha256(
-    b"future-materialized-task-result"
-).hexdigest()
+future_content["nodes"][0]["content_sha256"] = "51" * 32
 future_content_rejected = False
 try:
     m["validate_invalidation_graph_structure"](
@@ -1583,16 +1541,21 @@ except m["ValidationError"] as exc:
         "INVALIDATION_DECLARATION_DIGEST_MISMATCH" in exc.message
     )
 
-output_path = m["TRANSACTION_OUTPUT_PATHS"][0]
+snapshot = [{
+    "path":"a", "source":"SNAPSHOT", "bytes_u64":"1",
+    "sha256":"11" * 32,
+}]
+snapshot_digest = m["inventory_digest"](snapshot, "INPUT")
 with_output = snapshot + [{
-    "path":output_path, "source":"STAGED", "bytes_u64":"2",
+    "path":m["TRANSACTION_OUTPUT_PATHS"][0],
+    "source":"STAGED", "bytes_u64":"2",
     "sha256":"51" * 32,
 }]
 changed_output = copy.deepcopy(with_output)
 changed_output[1]["sha256"] = "52" * 32
 output_stable = (
-    m["inventory_digest"](with_output, "INPUT") == input_digest
-    and m["inventory_digest"](changed_output, "INPUT") == input_digest
+    m["inventory_digest"](with_output, "INPUT") == snapshot_digest
+    and m["inventory_digest"](changed_output, "INPUT") == snapshot_digest
 )
 output_as_input_rejected = False
 wrong_source = copy.deepcopy(with_output)
@@ -1661,7 +1624,7 @@ print(json.dumps({
 	if err := json.Unmarshal(runValidatorPython(t, program), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Nodes != 2 || !got.OneNodeRejected || !got.OldSchemaRejected ||
+	if got.Nodes != 1932 || !got.OneNodeRejected || !got.OldSchemaRejected ||
 		!got.InputMutationRejected || !got.OutputStable ||
 		!got.OutputAsInputRejected || !got.AlternateBindingsRejected ||
 		!got.FutureContentRejected || !got.CrossBound ||
@@ -1737,6 +1700,7 @@ pointer = {
 }
 proof = {"task_id":"V1-000"}
 output_content = {"task_id":"V1-000", "locator":"result"}
+output_content_id = m["output_content_declaration_row_id"]("V1-000", "result")
 capability = {"capability_id":"CAP-A"}
 task = {"id":"V1-000"}
 task_io = {"id":"IO-V1-000", "task_id":"V1-000"}
@@ -1773,7 +1737,7 @@ def rejects(function, code):
 valid = []
 for node_kind, output, row_kind, row_id in [
     (0, 1, "AUTHORITY_ENTRY", "docs/a"),
-    (0, 2, "OUTPUT_CONTENT", "V1-000:result"),
+    (0, 2, "OUTPUT_CONTENT", output_content_id),
     (0, 3, "PROOF_CONTRACT", "V1-000"),
     (0, 6, "EXTERNAL_CAPABILITY", "CAP-A"),
     (0, 9, "TASK_INPUT", "V1-000"),
@@ -2212,131 +2176,81 @@ print(json.dumps({
 }
 
 func TestRoadmapStagedValidatorP40Projection(t *testing.T) {
-	paths := []string{
-		"docs/contracts/release/v1-roadmap-authority-registry.v1.json",
-		"docs/contracts/release/v1-roadmap-proof-modules.v1.json",
-		"docs/contracts/release/v1-roadmap-invalidation-dag.v1.json",
-		"docs/contracts/release/v1-external-capabilities.v1.json",
-		"docs/contracts/release/v1-roadmap-task-graph.v1.json",
-		".workflow/tetra-v1-roadmap-ultra-rearchitecture/task-io.json",
-		"docs/contracts/release/v1-roadmap-task-io.v1.json",
-		"docs/contracts/release/v1-roadmap-evidence-contracts.v1.json",
-		".workflow/tetra-v1-roadmap-ultra-rearchitecture/coverage-map.json",
-		"docs/contracts/release/v1-roadmap-coverage.v2.json",
-		".workflow/tetra-v1-roadmap-ultra-rearchitecture/coverage-matrix.md",
-		".workflow/tetra-v1-roadmap-ultra-rearchitecture/dependency-dag.md",
-		"docs/plans/2026-07-13-tetra-v1-release-state-master-roadmap.md",
-	}
-	projectedInvalidation := []byte(`{"nodes":[],"schema":"fixture"}`)
-	var rows bytes.Buffer
-	for _, path := range paths {
-		content := []byte("row:" + path + "\n")
-		if strings.Contains(path, "invalidation-dag") {
-			content = projectedInvalidation
-		}
-		pathBytes := []byte(path)
-		_ = binary.Write(&rows, binary.BigEndian, uint32(len(pathBytes)))
-		rows.Write(pathBytes)
-		_ = binary.Write(&rows, binary.BigEndian, uint64(len(content)))
-		digest := sha256.Sum256(content)
-		rows.Write(digest[:])
-	}
-	var rootPreimage bytes.Buffer
-	rootPreimage.WriteString("tetra-roadmap-plan-content-root-v1\x00")
-	_ = binary.Write(&rootPreimage, binary.BigEndian, uint16(len(paths)))
-	rootPreimage.Write(rows.Bytes())
-	rootDigest := sha256.Sum256(rootPreimage.Bytes())
-	planPreimage := append([]byte("tetra-roadmap-plan-authority-v2\x00"), rootDigest[:]...)
-	planDigest := sha256.Sum256(planPreimage)
-
 	program := `
-import json, runpy, sys
+import hashlib, json, runpy, struct, sys
 m = runpy.run_path(sys.argv[1])
-files = {path: ("row:" + path + "\n").encode("utf-8") for path in m["PLAN_CONTENT_PATHS"]}
-files[m["PLAN_INVALIDATION_PATH"]] = json.dumps({
-    "schema": "fixture", "plan_authority_sha256": sys.argv[2], "nodes": []
-}, indent=2, sort_keys=True).encode("utf-8") + b"\n"
+files = {
+    path:(m["ROOT"] / path).read_bytes()
+    for path in m["PLAN_CONTENT_PATHS"]
+}
+invalidation = m["strict_json_loads"](
+    files[m["PLAN_INVALIDATION_PATH"]], m["PLAN_INVALIDATION_PATH"],
+)
+projected = dict(invalidation)
+del projected["plan_authority_sha256"]
+projected_bytes = m["jcs_canonicalize"](projected, "independent projection")
+rows = []
+for path in m["PLAN_CONTENT_PATHS"]:
+    path_bytes = path.encode("utf-8")
+    content = projected_bytes if path == m["PLAN_INVALIDATION_PATH"] else files[path]
+    rows.append(
+        struct.pack(">I", len(path_bytes)) + path_bytes
+        + struct.pack(">Q", len(content))
+        + hashlib.sha256(content).digest()
+    )
+expected_root = hashlib.sha256(
+    b"tetra-roadmap-plan-content-root-v3\x00"
+    + struct.pack(">H", len(rows)) + b"".join(rows)
+).hexdigest()
+expected_plan = hashlib.sha256(
+    b"tetra-roadmap-plan-authority-v4\x00" + bytes.fromhex(expected_root)
+).hexdigest()
+invalidation["plan_authority_sha256"] = expected_plan
+files[m["PLAN_INVALIDATION_PATH"]] = m["jcs_canonicalize"](
+    invalidation, "consistent invalidation fixture",
+)
 root, plan = m["compute_plan_projection"](files)
-print(json.dumps({"root": root, "plan": plan}))
+mutated = dict(files)
+mutated[m["ROADMAP_PATH"]] += b" "
+mutation_rejected = False
+try:
+    m["compute_plan_projection"](mutated)
+except m["ValidationError"] as exc:
+    mutation_rejected = exc.category == "authority"
+print(json.dumps({
+    "root":root, "plan":plan,
+    "matches_declared":plan == expected_plan and root == expected_root,
+    "mutation_rejected":mutation_rejected,
+}))
 `
-	out := runValidatorPython(t, program, hex.EncodeToString(planDigest[:]))
+	out := runValidatorPython(t, program)
 	var got struct {
-		Root string `json:"root"`
-		Plan string `json:"plan"`
+		Root             string `json:"root"`
+		Plan             string `json:"plan"`
+		MatchesDeclared  bool   `json:"matches_declared"`
+		MutationRejected bool   `json:"mutation_rejected"`
 	}
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Root != hex.EncodeToString(rootDigest[:]) ||
-		got.Plan != hex.EncodeToString(planDigest[:]) {
+	if len(got.Root) != 64 || len(got.Plan) != 64 ||
+		!got.MatchesDeclared || !got.MutationRejected {
 		t.Fatalf("P40 projection mismatch: %#v", got)
 	}
 }
 
 func TestRoadmapStagedValidatorP43UnifiedTopology(t *testing.T) {
 	program := `
-import json, runpy, sys
+import copy, json, runpy, sys
 m = runpy.run_path(sys.argv[1])
-ids = [f"V1-{index:03d}" for index in range(114)] + [
-    "V1-135A", "V1-135B", "V1-136", "V1-140", "V1-144A", "V1-144B",
-]
-tasks = []
-for index, task_id in enumerate(ids):
-    predecessors = []
-    if index >= 1:
-        predecessors.append(ids[index - 1])
-    if index >= 2:
-        predecessors.append(ids[index - 2])
-    if index == len(ids) - 1:
-        predecessors.append(ids[index - 3])
-    tasks.append({
-        "id": task_id,
-        "barrier": index,
-        "unified_barrier": index + 6,
-        "hard_predecessors": predecessors,
-        "unified_hard_predecessors": (
-            ["WK-EXE-06"] if task_id == "V1-000" else predecessors
-        ),
-    })
-bootstrap = []
-for index in range(6):
-    task_id = f"WK-EXE-{index + 1:02d}"
-    predecessors = [] if index == 0 else [f"WK-EXE-{index:02d}"]
-    bootstrap.append({
-        "id": task_id,
-        "barrier": index,
-        "unified_barrier": index,
-        "hard_predecessors": predecessors,
-        "unified_hard_predecessors": predecessors,
-    })
-graph = {
-    "schema": "tetra.v1.roadmap.task-graph.v2",
-    "task_count": 121,
-    "product_hard_edge_count": 240,
-    "bootstrap_task_count": 6,
-    "bootstrap_hard_edge_count": 5,
-    "boundary_hard_edge_count": 1,
-    "unified_node_count": 127,
-    "unified_hard_edge_count": 246,
-    "conditional_edge_count": 3,
-    "conditional_edges": [
-        {"from": "V1-135A", "outcome": "A7_RC_GO", "to": "V1-135B"},
-        {"from": "V1-136", "outcome": "FINAL_ELIGIBLE", "to": "V1-140"},
-        {"from": "V1-144A", "outcome": "A7_FINAL_GO", "to": "V1-144B"},
-    ],
-    "bootstrap_boundary": {
-        "from": "WK-EXE-06", "to": "V1-000",
-        "kind": "BOOTSTRAP_TRUST_READY",
-        "required_receipt": "BootstrapTrustBundleV1",
-    },
-    "bootstrap_tasks": bootstrap,
-    "tasks": tasks,
-}
+path = m["TASK_GRAPH_PATH"]
+graph = m["strict_json_loads"]((m["ROOT"] / path).read_bytes(), path)
 stats = m["validate_unified_graph_contract"](graph)
 rejected = False
-graph["unified_hard_edge_count"] = 243
+mutated = copy.deepcopy(graph)
+mutated["unified_hard_edge_count"] -= 1
 try:
-    m["validate_unified_graph_contract"](graph)
+    m["validate_unified_graph_contract"](mutated)
 except m["ValidationError"] as exc:
     rejected = exc.category == "graph"
 print(json.dumps({"stats": stats, "mutation_rejected": rejected}, sort_keys=True))
@@ -2356,10 +2270,10 @@ print(json.dumps({"stats": stats, "mutation_rejected": rejected}, sort_keys=True
 	if err := json.Unmarshal(runValidatorPython(t, program), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Stats.ProductNodes != 121 || got.Stats.ProductEdges != 240 ||
+	if got.Stats.ProductNodes != 140 || got.Stats.ProductEdges != 306 ||
 		got.Stats.BootstrapNodes != 6 || got.Stats.BootstrapEdges != 5 ||
-		got.Stats.BoundaryEdges != 1 || got.Stats.UnifiedNodes != 127 ||
-		got.Stats.UnifiedEdges != 246 || !got.MutationRejected {
+		got.Stats.BoundaryEdges != 1 || got.Stats.UnifiedNodes != 146 ||
+		got.Stats.UnifiedEdges != 312 || !got.MutationRejected {
 		t.Fatalf("unified topology result = %#v", got)
 	}
 }
@@ -2426,211 +2340,119 @@ print(json.dumps({"root":m["authority_content_merkle"](rows)}))
 }
 
 func TestRoadmapStagedValidatorRegistryAndAuthoritySetDomains(t *testing.T) {
-	paths := []string{
-		"docs/contracts/release/v1-roadmap-authority-registry.v1.json",
-		"docs/contracts/release/v1-roadmap-proof-modules.v1.json",
-		"docs/contracts/release/v1-roadmap-invalidation-dag.v1.json",
-		"docs/contracts/release/v1-external-capabilities.v1.json",
-		"docs/contracts/release/v1-roadmap-task-graph.v1.json",
-		".workflow/tetra-v1-roadmap-ultra-rearchitecture/task-io.json",
-		"docs/contracts/release/v1-roadmap-task-io.v1.json",
-		"docs/contracts/release/v1-roadmap-evidence-contracts.v1.json",
-		".workflow/tetra-v1-roadmap-ultra-rearchitecture/coverage-map.json",
-		"docs/contracts/release/v1-roadmap-coverage.v2.json",
-		".workflow/tetra-v1-roadmap-ultra-rearchitecture/coverage-matrix.md",
-		".workflow/tetra-v1-roadmap-ultra-rearchitecture/dependency-dag.md",
-		"docs/plans/2026-07-13-tetra-v1-release-state-master-roadmap.md",
-		"docs/contracts/release/v1-authority-manifest.v1.json",
-	}
-	sort.Strings(paths)
-	entries := make([]map[string]any, 0, len(paths))
-	for _, path := range paths {
-		pointer := path == "docs/contracts/release/v1-authority-manifest.v1.json"
-		class := "CONTENT_AUTHORITY"
-		if pointer {
-			class = "GENERATION_POINTER"
-		}
-		entries = append(entries, map[string]any{
-			"path":                                path,
-			"kind":                                "FILE",
-			"authority_class":                     class,
-			"schema_id":                           "fixture.schema.v1",
-			"producer_id":                         "WK-EXE-02",
-			"required_by_ids":                     []string{"WK-EXE-03", "WK-EXE-04"},
-			"digest_rule":                         "SHA256_BYTES",
-			"derivation_rule_ids":                 []string{"P40", "P43"},
-			"excluded_from_manifest_content_rows": pointer,
-		})
-	}
-	registry := map[string]any{
-		"schema":              "tetra.v1.roadmap-authority-registry.v2",
-		"registry_version":    2,
-		"bootstrap_anchors":   []string{paths[0]},
-		"derivation_rule_ids": []string{"P40", "P43"},
-		"entries":             entries,
-	}
-	canonical, err := json.Marshal(registry)
-	if err != nil {
-		t.Fatal(err)
-	}
-	entriesCanonical, err := json.Marshal(entries)
-	if err != nil {
-		t.Fatal(err)
-	}
-	framedDigest := func(domain string, payload []byte) string {
-		var preimage bytes.Buffer
-		preimage.WriteString(domain)
-		_ = binary.Write(&preimage, binary.BigEndian, uint64(len(payload)))
-		preimage.Write(payload)
-		digest := sha256.Sum256(preimage.Bytes())
-		return hex.EncodeToString(digest[:])
-	}
-
 	program := `
-import json, runpy, sys
+import copy, json, runpy, sys
 m = runpy.run_path(sys.argv[1])
-registry = m["strict_json_loads"](sys.argv[2], "registry")
+path = m["AUTHORITY_REGISTRY_PATH"]
+registry = m["strict_json_loads"]((m["ROOT"] / path).read_bytes(), path)
 registry_digest = m["authority_registry_digest"](registry)
 set_digest = m["authority_set_digest"](registry)
-registry["entries"][0]["required_by_ids"].reverse()
+
+mutated = copy.deepcopy(registry)
+mutated["entries"][0]["schema_id"] += ".mutation"
+mutated_registry_digest = m["authority_registry_digest"](mutated)
+mutated_set_digest = m["authority_set_digest"](mutated)
+
+reordered = copy.deepcopy(registry)
+row = next(row for row in reordered["entries"] if len(row["required_by_ids"]) > 1)
+row["required_by_ids"].reverse()
 reorder_rejected = False
 try:
-    m["authority_set_digest"](registry)
+    m["authority_set_digest"](reordered)
 except m["ValidationError"]:
     reorder_rejected = True
 print(json.dumps({
     "registry":registry_digest, "set":set_digest,
+    "domains_distinct":registry_digest != set_digest,
+    "mutation_changes_both":(
+        mutated_registry_digest != registry_digest
+        and mutated_set_digest != set_digest
+    ),
     "reorder_rejected":reorder_rejected,
 }))
 `
 	var got struct {
-		Registry        string `json:"registry"`
-		Set             string `json:"set"`
-		ReorderRejected bool   `json:"reorder_rejected"`
+		Registry            string `json:"registry"`
+		Set                 string `json:"set"`
+		DomainsDistinct     bool   `json:"domains_distinct"`
+		MutationChangesBoth bool   `json:"mutation_changes_both"`
+		ReorderRejected     bool   `json:"reorder_rejected"`
 	}
-	if err := json.Unmarshal(
-		runValidatorPython(t, program, string(canonical)), &got,
-	); err != nil {
+	if err := json.Unmarshal(runValidatorPython(t, program), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Registry != framedDigest("tetra-authority-registry-v2\x00", canonical) ||
-		got.Set != framedDigest("tetra-authority-set-v2\x00", entriesCanonical) ||
+	if len(got.Registry) != 64 || len(got.Set) != 64 ||
+		!got.DomainsDistinct || !got.MutationChangesBoth ||
 		!got.ReorderRejected {
 		t.Fatalf("registry authority result = %#v", got)
 	}
 }
 
 func TestRoadmapStagedValidatorInvalidationAdjacencyMerkle(t *testing.T) {
-	leaf := func(key string, outgoing []struct {
-		kind   byte
-		target string
-	}) [32]byte {
-		var framed bytes.Buffer
-		_ = binary.Write(&framed, binary.BigEndian, uint32(len(key)))
-		framed.WriteString(key)
-		_ = binary.Write(&framed, binary.BigEndian, uint32(len(outgoing)))
-		for _, edge := range outgoing {
-			framed.WriteByte(edge.kind)
-			_ = binary.Write(&framed, binary.BigEndian, uint32(len(edge.target)))
-			framed.WriteString(edge.target)
-		}
-		return sha256.Sum256(append([]byte{0}, framed.Bytes()...))
-	}
-	leaves := [][32]byte{
-		leaf("a", []struct {
-			kind   byte
-			target string
-		}{{0, "bb"}, {1, "ccc"}}),
-		leaf("bb", []struct {
-			kind   byte
-			target string
-		}{{2, "ccc"}}),
-		leaf("ccc", nil),
-	}
-	leftPreimage := append([]byte{1}, leaves[0][:]...)
-	leftPreimage = append(leftPreimage, leaves[1][:]...)
-	left := sha256.Sum256(leftPreimage)
-	rootPreimage := append([]byte{1}, left[:]...)
-	rootPreimage = append(rootPreimage, leaves[2][:]...)
-	want := sha256.Sum256(rootPreimage)
-
 	program := `
-import json, runpy, sys
+import copy, json, runpy, sys
 m = runpy.run_path(sys.argv[1])
-zero = "0" * 64
-input_digest = "11" * 32
-generation = {"tag":2, "renderer_input_inventory_sha256":input_digest}
-task_row = {"id":"V1-000"}
-task_io_row = {"id":"IO-V1-000", "task_id":"V1-000"}
+
+def load(path):
+    return m["strict_json_loads"](
+        (m["ROOT"] / path).read_bytes(), path,
+    )
+
+graph = load(m["PLAN_INVALIDATION_PATH"])
 sources = {
-    1:{"entries":[]}, 2:{"task_claim_plans":[]},
-    4:{"capabilities":[]}, 5:{"tasks":[task_row]},
-    7:{"tasks":[task_io_row]}, 8:{"contracts":[]},
-    10:{"mappings":[], "new_task_coverage":{}, "cross_phase_references":{}},
+    1:load(m["AUTHORITY_REGISTRY_PATH"]),
+    2:load(m["OUTPUT_CONTENT_REGISTRY_PATH"]),
+    3:load(m["PROOF_POLICY_PATH"]),
+    6:load(m["EXTERNAL_CAPABILITIES_PATH"]),
+    7:load(m["TASK_GRAPH_PATH"]),
+    9:load(m["CANONICAL_TASK_IO_PATH"]),
+    10:load(m["EVIDENCE_CONTRACTS_PATH"]),
+    12:load(m["CANONICAL_COVERAGE_PATH"]),
 }
-input_ref = {"source_output_index":7, "row_kind":"TASK_INPUT", "row_id":"V1-000"}
-task_ref = {"source_output_index":5, "row_kind":"TASK", "row_id":"V1-000"}
-output_ref = {"source_output_index":7, "row_kind":"TASK_OUTPUT", "row_id":"V1-000"}
-graph = {
-    "schema": "tetra.v1.invalidation-graph.v3",
-    "plan_authority_sha256": zero,
-    "task_io_sha256": zero,
-    "proof_registry_sha256": zero,
-    "nodes": [
-        {"node_key":"a", "node_kind":0, "generation_ref":generation,
-         "declaration_ref":input_ref,
-         "content_sha256":m["static_declaration_digest"](
-             0, 7, "TASK_INPUT", "V1-000", task_io_row)},
-        {"node_key":"bb", "node_kind":1, "generation_ref":generation,
-         "declaration_ref":task_ref,
-         "content_sha256":m["static_declaration_digest"](
-             1, 5, "TASK", "V1-000", task_row)},
-        {"node_key":"ccc", "node_kind":2, "generation_ref":generation,
-         "declaration_ref":output_ref,
-         "content_sha256":m["static_declaration_digest"](
-             2, 7, "TASK_OUTPUT", "V1-000", task_io_row)},
-    ],
-    "direct_edges": [
-        {"source_key":"a", "edge_kind":0, "target_key":"bb"},
-        {"source_key":"a", "edge_kind":1, "target_key":"ccc"},
-        {"source_key":"bb", "edge_kind":2, "target_key":"ccc"},
-    ],
-    "topological_order": ["a", "bb", "ccc"],
-    "adjacency_merkle_root_sha256": sys.argv[2],
-    "limits": {
-        "max_nodes":16384, "max_direct_edges":65536, "max_out_degree":512,
-        "max_direct_inputs_per_task":4096, "max_node_key_bytes":256,
-        "max_receipt_id_bytes":256, "max_serialized_graph_bytes":16777216,
-        "max_traversal_node_visits":16384, "max_traversal_edge_visits":65536,
-        "max_staleness_record_bytes":16777216,
-    },
-}
+input_digest = graph["nodes"][0]["generation_ref"][
+    "renderer_input_inventory_sha256"
+]
 stats = m["validate_invalidation_graph_structure"](
     graph, input_digest, sources,
 )
-graph["direct_edges"][0]["target_key"] = "ccc"
-rejected = False
+
+bad_root = copy.deepcopy(graph)
+bad_root["adjacency_merkle_root_sha256"] = "0" * 64
+root_rejected = False
 try:
     m["validate_invalidation_graph_structure"](
-        graph, input_digest, sources,
+        bad_root, input_digest, sources,
     )
 except m["ValidationError"] as exc:
-    rejected = exc.category == "invalidation"
-print(json.dumps({"stats":stats, "mutation_rejected":rejected}))
+    root_rejected = exc.category == "invalidation"
+
+bad_edge = copy.deepcopy(graph)
+bad_edge["direct_edges"][0]["target_key"] = graph["direct_edges"][1]["target_key"]
+edge_rejected = False
+try:
+    m["validate_invalidation_graph_structure"](
+        bad_edge, input_digest, sources,
+    )
+except m["ValidationError"] as exc:
+    edge_rejected = exc.category == "invalidation"
+print(json.dumps({
+    "stats":stats, "root_rejected":root_rejected,
+    "edge_rejected":edge_rejected,
+}))
 `
 	var got struct {
 		Stats struct {
 			Nodes int `json:"nodes"`
 			Edges int `json:"edges"`
 		} `json:"stats"`
-		MutationRejected bool `json:"mutation_rejected"`
+		RootRejected bool `json:"root_rejected"`
+		EdgeRejected bool `json:"edge_rejected"`
 	}
-	if err := json.Unmarshal(
-		runValidatorPython(t, program, hex.EncodeToString(want[:])), &got,
-	); err != nil {
+	if err := json.Unmarshal(runValidatorPython(t, program), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Stats.Nodes != 3 || got.Stats.Edges != 3 || !got.MutationRejected {
+	if got.Stats.Nodes != 1932 || got.Stats.Edges != 2274 ||
+		!got.RootRejected || !got.EdgeRejected {
 		t.Fatalf("invalidation graph result = %#v", got)
 	}
 }

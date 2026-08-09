@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/release/surface/surface-reference-apps-smoke/helpers.sh
 # Helper functions and static suite config for surface-reference-apps-smoke.sh.
 

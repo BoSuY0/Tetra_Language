@@ -32,8 +32,8 @@ const (
 		"v1-authority-line-length-bindings.v1.json"
 	authorityLineBindingRegistryPath = "docs/contracts/release/" +
 		"v1-authority-block-registry.v1.json"
-	authorityLineBindingSchemaSHA256 = "ef5a29f2c19ed7653e41a65984c00013" +
-		"5368330d403eed41904db97863f7b222"
+	authorityLineBindingSchemaSHA256 = "b5496a1cc717f19333e852ac0f4f0abf" +
+		"1f9a014ae60da26d393e4cabd2dea5f0"
 	authorityLinePublicationLockPath = ".workflow/" +
 		"tetra-v1-roadmap-ultra-rearchitecture/.authority-publication.v1.lock"
 	authorityLinePublicationLockBytes     = "tetra.authority-publication-lock.v1\n"
@@ -66,7 +66,7 @@ const (
 	maxAuthorityLineInventoryFile      = 67_108_864
 	maxAuthorityLineStreamChunkBytes   = 65_536
 	maxAuthorityLinePhysicalLineBytes  = 10_485_760
-	maxAuthorityLineRetainedViolations = 131_072
+	maxAuthorityLineRetainedViolations = 262_144
 	maxAuthorityLineInventoryPath      = 512
 	maxAuthorityLinePathComponents     = 64
 	maxAuthorityLineDirectoryRows      = 32_768
@@ -81,12 +81,12 @@ const (
 	authorityLineMaxNonstarters            = 30
 	authorityLineGoModPath                 = "tools/go.mod"
 	authorityLineGoSumPath                 = "tools/go.sum"
-	authorityLineGoModBytes                = 72
-	authorityLineGoSumBytes                = 155
-	authorityLineGoModSHA256               = "060a136674461a8b63627bdf2efda224" +
-		"60d48545fbb2f098db57686264181976"
-	authorityLineGoSumSHA256 = "8a0467c34198969fd6b4a4f0f41acfd" +
-		"af433dc2a393db612c4d8121a60d1f66f"
+	authorityLineGoModBytes                = 1_455
+	authorityLineGoSumBytes                = 13_553
+	authorityLineGoModSHA256               = "a6a0b921f88c718fa546e75aef68af73" +
+		"e75afb9192516be55c3ef2d5fb1cd6e3"
+	authorityLineGoSumSHA256 = "978b5a1981d621ca14c94d6e4cad25d9" +
+		"0b127e5381fdcef7567e5a402eec8818"
 )
 
 var (

@@ -25,7 +25,7 @@ const (
 
 	versionPolicyCanonicalSHA256 = "4ff223e6bcd53893775ea661b2dfc39484ac00e9a07467ca476b2495cc486732"
 	actorProfileCanonicalSHA256  = "113a220644cfd3a90b636f50cbb44fda76c8f04c363aa96c05c3843796a715b8"
-	capabilityCanonicalSHA256    = "7a33fe378c049ff8a9fcfef609a1c47794f63162a23aeca2442b371f7e5bb1d9"
+	capabilityCanonicalSHA256    = "8abd51e16abe911ba8c511f8e979a35ed3776088223382c5f1c01bf9d5525743"
 )
 
 var (

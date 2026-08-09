@@ -233,9 +233,8 @@ func materializeRoadmapStoreFixture(t *testing.T) (string, []byte) {
 }
 
 func TestRoadmapHistoricalV1ReconstructsCanonicalCASStore(t *testing.T) {
-	rootPath := repoRoot(t)
+	rootPath, raw := materializeRoadmapStoreFixture(t)
 	root := openRoadmapRoot(t, rootPath)
-	raw := roadmapManifest(t, rootPath, historicalSchemaStorePath)
 	store, err := roadmapschemastore.NewHistoricalV1(
 		root, raw, historicalTestAuthority(raw),
 	)

@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: source scripts/release/v0_3_0/gate/runtime_smoke.sh
 
 validate_runtime_smoke_report_source() {

@@ -619,6 +619,7 @@ func TestAuthorityBlockRegistryTombstoneAndFilesystemMutationCorpus(t *testing.T
 		t.Fatal(err)
 	}
 
+	abrMustInstallFixturePublicationLock(t, temp)
 	tempRoot := abrMustOpenRoot(t, temp)
 	defer tempRoot.Close()
 	if _, err := tempRoot.readRegular("docs/link.md", 1024); err == nil {
@@ -648,16 +649,39 @@ func TestAuthorityBlockRegistryTombstoneAndFilesystemMutationCorpus(t *testing.T
 	abrMustVerifyRoot(t, tempRoot)
 
 	t.Run("cross-device proc mount", func(t *testing.T) {
-		systemRoot := abrMustOpenRoot(t, "/")
-		defer systemRoot.Close()
+		fd, err := syscall.Open(
+			"/", syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_DIRECTORY|
+				syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer syscall.Close(fd)
+		var rootIdentity syscall.Stat_t
+		if err := syscall.Fstat(fd, &rootIdentity); err != nil {
+			t.Fatal(err)
+		}
 		var proc syscall.Stat_t
 		if err := syscall.Stat("/proc/self/status", &proc); err != nil {
 			t.Fatal(err)
 		}
-		if proc.Dev == systemRoot.identity.Dev {
+		if proc.Dev == rootIdentity.Dev {
 			t.Fatal("cross-device fixture is not on a distinct device")
 		}
-		abrAssertReadRejectsWithin(t, systemRoot, "proc/self/status", 1048576)
+		pathBytes := append([]byte("proc/self/status"), 0)
+		how := abrOpenHow{
+			Flags:   uint64(syscall.O_RDONLY | syscall.O_CLOEXEC | syscall.O_NONBLOCK),
+			Resolve: abrOpenat2ResolvePolicy,
+		}
+		const sysOpenat2 = 437
+		opened, _, errno := syscall.Syscall6(
+			sysOpenat2, uintptr(fd), uintptr(unsafe.Pointer(&pathBytes[0])),
+			uintptr(unsafe.Pointer(&how)), unsafe.Sizeof(how), 0, 0,
+		)
+		if errno == 0 {
+			_ = syscall.Close(int(opened))
+			t.Fatal("cross-device proc source was accepted")
+		}
 	})
 
 	t.Run("captured root substitution", func(t *testing.T) {
@@ -671,6 +695,7 @@ func TestAuthorityBlockRegistryTombstoneAndFilesystemMutationCorpus(t *testing.T
 		); err != nil {
 			t.Fatal(err)
 		}
+		abrMustInstallFixturePublicationLock(t, current)
 		captured := abrMustOpenRoot(t, current)
 		defer captured.Close()
 		if err := os.Rename(current, filepath.Join(parent, "captured")); err != nil {
@@ -2812,6 +2837,21 @@ func abrMustOpenRoot(t *testing.T, rootPath string) *abrRoot {
 		t.Fatal(err)
 	}
 	return root
+}
+
+func abrMustInstallFixturePublicationLock(t *testing.T, rootPath string) {
+	t.Helper()
+	lockPath := filepath.Join(
+		rootPath, filepath.FromSlash(abrAuthorityPublicationLockPath),
+	)
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		lockPath, []byte(abrAuthorityPublicationLockBytes), 0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func abrMustVerifyRoot(t *testing.T, root *abrRoot) {

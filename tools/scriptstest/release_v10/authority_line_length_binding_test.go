@@ -28,8 +28,8 @@ const (
 	ilbSchemaName = "tetra.v1.authority-line-length-bindings.v1"
 	ilbSchemaPath = "docs/contracts/release/" +
 		"v1-authority-line-length-bindings.v1.schema.json"
-	ilbSchemaSHA256 = "ef5a29f2c19ed7653e41a65984c00013" +
-		"5368330d403eed41904db97863f7b222"
+	ilbSchemaSHA256 = "b5496a1cc717f19333e852ac0f4f0abf" +
+		"1f9a014ae60da26d393e4cabd2dea5f0"
 	ilbRegistryPath = "docs/contracts/release/" +
 		"v1-authority-block-registry.v1.json"
 	ilbMaxInstanceBytes   = 4_194_304
@@ -39,7 +39,7 @@ const (
 	ilbMaxRegistryEntries = 256
 	ilbMaxAggregateBytes  = 67_108_864
 	ilbMaxIJSONInteger    = uint64(9_007_199_254_740_991)
-	ilbSchemaBytes        = 12_676
+	ilbSchemaBytes        = 12_680
 	ilbRangeCount         = 682
 	ilbScalarCount        = 143_414
 	ilbRangeBytes         = 5_456
@@ -1085,10 +1085,10 @@ func ilbSourceLockRowsEqual(value any) bool {
 		bytes  int
 		digest string
 	}{
-		{"tools/go.mod", 72,
-			"060a136674461a8b63627bdf2efda22460d48545fbb2f098db57686264181976"},
-		{"tools/go.sum", 155,
-			"8a0467c34198969fd6b4a4f0f41acfdaf433dc2a393db612c4d8121a60d1f66f"},
+		{"tools/go.mod", 1_455,
+			"a6a0b921f88c718fa546e75aef68af73e75afb9192516be55c3ef2d5fb1cd6e3"},
+		{"tools/go.sum", 13_553,
+			"978b5a1981d621ca14c94d6e4cad25d90b127e5381fdcef7567e5a402eec8818"},
 	}
 	for index, want := range expected {
 		row, rowOK := rows[index].(map[string]any)
@@ -1130,10 +1130,10 @@ func ilbValidateSourceLockBytes(root string) error {
 		bytes  int
 		digest string
 	}{
-		{"tools/go.mod", 72,
-			"060a136674461a8b63627bdf2efda22460d48545fbb2f098db57686264181976"},
-		{"tools/go.sum", 155,
-			"8a0467c34198969fd6b4a4f0f41acfdaf433dc2a393db612c4d8121a60d1f66f"},
+		{"tools/go.mod", 1_455,
+			"a6a0b921f88c718fa546e75aef68af73e75afb9192516be55c3ef2d5fb1cd6e3"},
+		{"tools/go.sum", 13_553,
+			"978b5a1981d621ca14c94d6e4cad25d90b127e5381fdcef7567e5a402eec8818"},
 	}
 	for _, want := range expected {
 		raw, err := ilbReadRegular(root, want.path, want.bytes)

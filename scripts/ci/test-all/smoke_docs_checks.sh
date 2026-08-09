@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # Usage: sourced by scripts/ci/test-all.sh; do not execute directly.
 
 check_memory100_prod_stable_gate() {

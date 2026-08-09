@@ -2186,8 +2186,9 @@ uses alloc, mem:
                 result = dispatch_editor_action(state, events, step.event_index)
                 let applied_text: Int = scene.event_apply_update_result(events, result)
             if step.action.hi == scene.event_action_namespace() && step.action.lo == 1:
-                result = update(state, Action.toggle_palette)
-                let applied_palette: Int = scene.event_apply_update_result(events, result)
+                if studio_event_activates_control(routed_event):
+                    result = update(state, Action.toggle_palette)
+                    let applied_palette: Int = scene.event_apply_update_result(events, result)
         let marked: Int = scene.event_mark_route_step_enqueued(events, route_index)
         route_index = route_index + 1
     let default_status: Int = scene.event_apply_default(events, window.scene, resolved)
@@ -2230,13 +2231,15 @@ uses alloc, mem:
                 result = dispatch_editor_action(state, events, step.event_index)
                 let applied_text: Int = scene.event_apply_update_result(events, result)
             if step.action.hi == scene.event_action_namespace() && step.action.lo == 1:
-                result = update(state, Action.toggle_palette)
-                let applied_palette: Int = scene.event_apply_update_result(events, result)
+                if studio_event_activates_control(routed_event):
+                    result = update(state, Action.toggle_palette)
+                    let applied_palette: Int = scene.event_apply_update_result(events, result)
             if step.action.hi == scene.event_action_namespace() && step.action.lo == 3:
-                if core.surface_inspector_enabled():
-                    inspector_controller.open = !inspector_controller.open
-                    result = scene.update_result(1, 0, 0, 0, false, 0, 0, state.revision)
-                    let applied_inspector: Int = scene.event_apply_update_result(events, result)
+                if studio_event_activates_control(routed_event):
+                    if core.surface_inspector_enabled():
+                        inspector_controller.open = !inspector_controller.open
+                        result = scene.update_result(1, 0, 0, 0, false, 0, 0, state.revision)
+                        let applied_inspector: Int = scene.event_apply_update_result(events, result)
             if step.action.hi == scene.event_action_namespace() && step.action.lo == 4:
                 if !core.surface_inspector_enabled() || !inspector_controller.open:
                     if routed_event.kind == scene.event_kind_pointer_down():
@@ -2255,6 +2258,17 @@ uses alloc, mem:
     let default_status: Int = scene.event_apply_default(events, window.scene, resolved)
     let finish_status: Int = scene.event_finish_route(events)
     return result
+
+func studio_event_activates_control(event: scene.UiEvent) -> Bool:
+    if event.kind == scene.event_kind_pointer_down():
+        return true
+    if event.kind == scene.event_kind_accessibility_action():
+        return true
+    if event.kind == scene.event_kind_submit():
+        return true
+    if event.kind != scene.event_kind_key_down():
+        return false
+    return event.code == scene.event_key_enter() || event.code == 32
 
 func dispatch_host_packet(state: inout State, window: borrow scene.WindowRuntime, events: inout scene.EventRuntime, packet: borrow []i32) -> scene.UpdateResult
 uses alloc, mem:

@@ -20,7 +20,13 @@ func TestReleaseV013GateIsCanonicalPatchGate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read v0.1.3 release gate: %v", err)
 	}
-	text := string(raw)
+	helperRaw, err := os.ReadFile(
+		filepath.Join(root, "scripts", "release", "v0_1_3", "helpers.sh"),
+	)
+	if err != nil {
+		t.Fatalf("read v0.1.3 release gate helpers: %v", err)
+	}
+	text := string(raw) + "\n" + string(helperRaw)
 	for _, want := range []string{
 		"Usage: bash scripts/release/v0_1_3/gate.sh [--report-dir DIR]",
 		`release_version="${TETRA_RELEASE_GATE_VERSION:-v0.1.3}"`,

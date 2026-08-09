@@ -676,6 +676,7 @@ func releaseV10MinimalGateRoot(t *testing.T) string {
 	for _, dir := range []string{
 		"scripts/dev",
 		"scripts/release/v1_0",
+		"scripts/release/v1_0/gate",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
 			t.Fatal(err)
@@ -687,6 +688,15 @@ func releaseV10MinimalGateRoot(t *testing.T) string {
 		0o755,
 	); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range []string{"helpers.sh", "checks.sh", "reporting.sh"} {
+		if err := copyFile(
+			filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "gate", name),
+			filepath.Join(root, "scripts", "release", "v1_0", "gate", name),
+			0o755,
+		); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(
 		root,

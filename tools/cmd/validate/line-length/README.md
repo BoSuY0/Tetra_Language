@@ -3,19 +3,29 @@
 `validate/line-length` enforces the repository line-length rule for maintained
 source, scripts, docs, and CI files.
 
-The repository and CI use strict mode:
-
-```sh
-go run -buildvcs=false ./tools/cmd/validate/line-length --max 100 --strict
-```
-
-The checked-in baseline is intentionally empty. Baseline mode remains available
-only for a reviewed future migration; it is not the repository gate:
+CI rejects new long lines with the changed-content gate. The canonical local
+suite uses the checked-in migration baseline while existing debt is reduced:
 
 ```sh
 go run -buildvcs=false ./tools/cmd/validate/line-length \
   --max 100 \
   --baseline tools/cmd/validate/line-length/baseline.json
+```
+
+Use changed-content mode to enforce the ratchet against a Git base:
+
+```sh
+go run -buildvcs=false ./tools/cmd/validate/line-length \
+  --changed-from HEAD^ \
+  --max 100
+```
+
+Strict mode remains the final debt-free target and audits the whole repository:
+
+```sh
+go run -buildvcs=false ./tools/cmd/validate/line-length \
+  --max 100 \
+  --strict
 ```
 
 Regenerate a migration baseline deterministically:
@@ -33,6 +43,11 @@ The validator counts Unicode runes after stripping the newline. It scans
 Generated docs and evidence snapshots such as `docs/generated` and
 `docs/baselines` are skipped because wrapping them would change machine-readable
 fixtures instead of improving maintained prose.
+
+Versioned roadmap JSON snapshots under `docs/contracts/release` and the generated
+Rust repair corpus are skipped by migration and changed-content scans. Strict
+authority mode still checks registered or current V1 snapshots against their
+bound digests.
 
 Machine report JSON files ending in `_report.json` are skipped for the same
 reason.

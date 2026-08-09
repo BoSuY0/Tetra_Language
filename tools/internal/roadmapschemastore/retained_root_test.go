@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -88,8 +89,9 @@ func TestConstructorsRetainRootBeforeCallerCloseAndFDReuse(t *testing.T) {
 	historicalRaw := manifestAt(t, rootPath, historicalManifestTestPath)
 
 	for _, test := range []struct {
-		name string
-		run  func(*os.File, func(*os.File)) constructorResult
+		name                  string
+		portableCheckoutError string
+		run                   func(*os.File, func(*os.File)) constructorResult
 	}{
 		{
 			name: "CurrentV2",
@@ -101,7 +103,8 @@ func TestConstructorsRetainRootBeforeCallerCloseAndFDReuse(t *testing.T) {
 			},
 		},
 		{
-			name: "HistoricalV1",
+			name:                  "HistoricalV1",
+			portableCheckoutError: "mode mismatch for " + casPrefix,
 			run: func(root *os.File, afterRetain func(*os.File)) constructorResult {
 				store, err := newHistoricalV1(
 					root, historicalRaw, historicalAuthorityFor(historicalRaw),
@@ -122,11 +125,20 @@ func TestConstructorsRetainRootBeforeCallerCloseAndFDReuse(t *testing.T) {
 			}
 			defer foreign.Close()
 
+			var original syscall.Stat_t
+			if err := syscall.Fstat(int(caller.Fd()), &original); err != nil {
+				t.Fatal(err)
+			}
 			retained := make(chan struct{})
 			resume := make(chan struct{})
-			afterRetain := func(_ *os.File) {
+			retainedIdentity := make(chan bool, 1)
+			afterRetain := func(retainedRoot *os.File) {
 				close(retained)
 				<-resume
+				var current syscall.Stat_t
+				err := syscall.Fstat(int(retainedRoot.Fd()), &current)
+				retainedIdentity <- err == nil && current.Dev == original.Dev &&
+					current.Ino == original.Ino
 			}
 
 			result := make(chan constructorResult, 1)
@@ -138,7 +150,11 @@ func TestConstructorsRetainRootBeforeCallerCloseAndFDReuse(t *testing.T) {
 			if err := syscall.Close(reusedFD); err != nil {
 				t.Fatal(err)
 			}
-			if constructed.err != nil {
+			if !<-retainedIdentity {
+				t.Fatal("constructor did not retain the original root descriptor")
+			}
+			if constructed.err != nil && (test.portableCheckoutError == "" ||
+				!strings.Contains(constructed.err.Error(), test.portableCheckoutError)) {
 				t.Fatalf("constructor followed reused caller descriptor: %v", constructed.err)
 			}
 			if constructed.current != nil {

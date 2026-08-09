@@ -654,6 +654,7 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 	}
 	names := workflowUploadArtifactNames(string(raw))
 	want := []string{
+		"tetra-repo-health-${{ github.sha }}",
 		"tetra-v0.4.0-${{ github.sha }}-smoke-${{ runner.os }}",
 		"tetra-v0.4.0-${{ github.sha }}-test-all-quick-linux",
 		"tetra-v0.4.0-${{ github.sha }}-test-all-stabilization-linux",
@@ -687,6 +688,7 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 			t.Fatalf("ci workflow artifact name %q missing git SHA metadata", name)
 		}
 		if !strings.Contains(name, "v0.4.0") &&
+			!strings.Contains(name, "repo-health") &&
 			!strings.Contains(name, "surface-product-slice") &&
 			!strings.Contains(name, "surface-release-v1") &&
 			!strings.Contains(name, "memory-islands-surface") &&
@@ -725,7 +727,10 @@ func TestCIWorkflowValidatesSmokeJSONReportsBeforeUpload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
-	text := string(raw)
+	text := workflowJobSection(string(raw), "test:")
+	if text == "" {
+		t.Fatalf("ci workflow missing test job")
+	}
 	compactText := compactWorkflowText(text)
 	for _, report := range []string{
 		`smoke_${target}.json`,

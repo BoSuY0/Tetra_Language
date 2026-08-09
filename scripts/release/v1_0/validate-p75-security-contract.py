@@ -2041,7 +2041,10 @@ def validate_owner_graph(
     require(
         isinstance(task_graph, dict)
         and task_graph.get("schema")
-        == "tetra.v1.roadmap.task-graph.v1"
+        in {
+            "tetra.v1.roadmap.task-graph.v1",
+            "tetra.v1.roadmap.task-graph.v2",
+        }
         and isinstance(task_graph.get("task_count"), int)
         and not isinstance(task_graph.get("task_count"), bool)
         and isinstance(task_graph.get("tasks"), list)

@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"tetra_language/internal/strictjson"
+	"tetra_language/tools/cmd/validate/line-length/internal/linelength"
 	"unicode/utf8"
 )
 
@@ -84,7 +85,10 @@ var defaultSkipSuffixes = []string{
 }
 
 var (
-	urlPattern      = regexp.MustCompile(`https?://\S+`)
+	urlPattern                      = regexp.MustCompile(`https?://\S+`)
+	generatedRoadmapSnapshotPattern = regexp.MustCompile(
+		`^docs/contracts/release/v1-roadmap-[a-z0-9-]+\.v[1-9][0-9]*\.json$`,
+	)
 	checksumPattern = regexp.MustCompile(
 		`(?i)\b(?:md5|sha1|sha256|sha512):[0-9a-f]{32,}\b`,
 	)
@@ -529,6 +533,18 @@ func main() {
 }
 
 func runLineLength(args []string, stdout, stderr io.Writer, cwd string) int {
+	for _, argument := range args {
+		name := strings.SplitN(argument, "=", 2)[0]
+		switch name {
+		case "-h", "--help", "--baseline-schema", "--changed-from",
+			"--check-baseline-update", "--convert-baseline", "--explain":
+			return linelength.Run(args, stdout, stderr, cwd)
+		}
+	}
+	return runAuthorityLineLength(args, stdout, stderr, cwd)
+}
+
+func runAuthorityLineLength(args []string, stdout, stderr io.Writer, cwd string) int {
 	flags := flag.NewFlagSet("validate-line-length", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 
@@ -781,7 +797,7 @@ func scanFileRaw(raw []byte, rel string, cfg lineConfig) (
 	manualIgnores := 0
 	inFence := false
 	scanner := bufio.NewScanner(bytes.NewReader(raw))
-	scanner.Buffer(make([]byte, 64*1024), 10*1024*1024)
+	scanner.Buffer(make([]byte, 64*1024), maxAuthorityLinePhysicalLineBytes)
 	lineNumber := 0
 	ignoreNextLine := false
 	for scanner.Scan() {
@@ -940,6 +956,19 @@ func shouldSkipPath(rel string, cfg lineConfig) bool {
 }
 
 func isMaintainedFile(rel string, cfg lineConfig) bool {
+	if isGeneratedHistoricalMachineSnapshot(rel) {
+		if cfg.Authority == nil {
+			return false
+		}
+		if strings.HasSuffix(rel, ".v1.json") {
+			return true
+		}
+		if _, ok := cfg.Authority.wholeFiles[rel]; ok {
+			return true
+		}
+		return cfg.Authority.machineArtifacts != nil &&
+			cfg.Authority.machineArtifacts.IsRegisteredPath(rel)
+	}
 	lower := strings.ToLower(rel)
 	for _, suffix := range cfg.SkipSuffixes {
 		if strings.HasSuffix(lower, suffix) {
@@ -947,6 +976,11 @@ func isMaintainedFile(rel string, cfg lineConfig) bool {
 		}
 	}
 	return cfg.Extensions[strings.ToLower(filepath.Ext(rel))]
+}
+
+func isGeneratedHistoricalMachineSnapshot(rel string) bool {
+	return rel == "docs/release/v1_0/rust-repair-corpus.v1.json" ||
+		generatedRoadmapSnapshotPattern.MatchString(rel)
 }
 
 func isAutomaticException(line, rel string, inFence bool, cfg lineConfig) bool {
