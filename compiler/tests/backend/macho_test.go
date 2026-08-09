@@ -43,13 +43,14 @@ func TestBuildMachOHeaders(t *testing.T) {
 	if info.entryOff == 0 {
 		t.Fatalf("missing entry offset")
 	}
-	if info.ncmds != 3 {
-		t.Fatalf("load command count = %d, want 3", info.ncmds)
+	if info.ncmds != 4 {
+		t.Fatalf("load command count = %d, want 4", info.ncmds)
 	}
 	findMachOSection(t, info.sections, "__TEXT", "__text")
-	findMachOSection(t, info.sections, "__DATA", "__cstring")
-	if len(info.sections) != 2 {
-		t.Fatalf("section count = %d, want 2", len(info.sections))
+	findMachOSection(t, info.sections, "__TEXT", "__const")
+	findMachOSection(t, info.sections, "__DATA", "__data")
+	if len(info.sections) != 3 {
+		t.Fatalf("section count = %d, want 3", len(info.sections))
 	}
 }
 
@@ -71,9 +72,9 @@ func TestMachOCStringInSection(t *testing.T) {
 	}
 	info := parseMachOInfo(t, data)
 	text := machoSectionData(t, data, info.sections, "__TEXT", "__text")
-	cstring := machoSectionData(t, data, info.sections, "__DATA", "__cstring")
-	if !bytes.Contains(cstring, []byte(marker)) {
-		t.Fatalf("missing marker in __cstring")
+	constant := machoSectionData(t, data, info.sections, "__TEXT", "__const")
+	if !bytes.Contains(constant, []byte(marker)) {
+		t.Fatalf("missing marker in __TEXT,__const")
 	}
 	if bytes.Contains(text, []byte(marker)) {
 		t.Fatalf("marker should not be in __text")
@@ -98,7 +99,7 @@ func TestMachOCStringRelocPointsToCstring(t *testing.T) {
 	}
 	info := parseMachOInfo(t, data)
 	textSec := findMachOSection(t, info.sections, "__TEXT", "__text")
-	cstringSec := findMachOSection(t, info.sections, "__DATA", "__cstring")
+	constantSec := findMachOSection(t, info.sections, "__TEXT", "__const")
 	text := machoSectionData(t, data, info.sections, "__TEXT", "__text")
 
 	found := false
@@ -112,10 +113,10 @@ func TestMachOCStringRelocPointsToCstring(t *testing.T) {
 		disp := int32(binary.LittleEndian.Uint32(text[i+3 : i+7]))
 		next := int64(textSec.addr) + int64(i+7)
 		target := uint64(next + int64(disp))
-		if target < cstringSec.addr || target >= cstringSec.addr+cstringSec.size {
+		if target < constantSec.addr || target >= constantSec.addr+constantSec.size {
 			continue
 		}
-		targetOff := cstringSec.offset + uint32(target-cstringSec.addr)
+		targetOff := constantSec.offset + uint32(target-constantSec.addr)
 		if int(targetOff) >= len(data) {
 			continue
 		}
@@ -125,7 +126,7 @@ func TestMachOCStringRelocPointsToCstring(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("missing lea relocation to __cstring marker")
+		t.Fatalf("missing lea relocation to __TEXT,__const marker")
 	}
 }
 

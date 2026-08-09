@@ -209,18 +209,24 @@ func TestScalarTrapV1AllTargetCodegenCarriesTrapAndPostCallGuard(t *testing.T) {
 			if err != nil {
 				t.Fatalf("codegen: %v", err)
 			}
-			if !bytes.Contains(obj.Data, contract.ReturnedDiagnostic) {
-				t.Fatalf("post-call returned diagnostic missing from object data")
+			guardData := obj.RData
+			guardRelocKind := tobj.RelocRDataDisp32
+			if target == "linux-x86" {
+				guardData = obj.Data
+				guardRelocKind = tobj.RelocDataAbs32
+			}
+			if !bytes.Contains(guardData, contract.ReturnedDiagnostic) {
+				t.Fatalf("post-call returned diagnostic missing from immutable object data")
 			}
 			trapCalls := 0
 			returnedDataRefs := 0
-			returnedOffset := uint32(bytes.Index(obj.Data, contract.ReturnedDiagnostic))
+			returnedOffset := uint32(bytes.Index(guardData, contract.ReturnedDiagnostic))
 			for _, reloc := range obj.Relocs {
 				if reloc.Name == contract.Symbol && reloc.Kind == tobj.RelocCallRel32 {
 					trapCalls++
 				}
 				if reloc.Name == "" && reloc.Addend == returnedOffset &&
-					(reloc.Kind == tobj.RelocDataDisp32 || reloc.Kind == tobj.RelocDataAbs32) {
+					reloc.Kind == guardRelocKind {
 					returnedDataRefs++
 				}
 			}

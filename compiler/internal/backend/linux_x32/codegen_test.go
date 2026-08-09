@@ -21,8 +21,8 @@ func TestCodegenObjectLinuxX32SetsTargetAndUsesX32Syscalls(t *testing.T) {
 	if len(obj.Code) == 0 {
 		t.Fatalf("expected object code")
 	}
-	if !bytes.Contains(obj.Data, []byte("hello")) {
-		t.Fatalf("data = %q, want hello literal", string(obj.Data))
+	if !bytes.Contains(obj.RData, []byte("hello")) {
+		t.Fatalf("rdata = %q, want hello literal", string(obj.RData))
 	}
 	if hasRelocKind(obj.Relocs, tobj.RelocIATDisp32) {
 		t.Fatalf(

@@ -14,7 +14,7 @@ import (
 
 func LinkLinuxX64(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 	return linkLinuxSysV(objects, mainName, "linux-x64", 60, func(codeSize, dataSize int) int {
-		layout := elf.LinuxX64Layout(codeSize, dataSize)
+		layout := elf.LinuxX64LayoutV8(codeSize, 0, dataSize, false)
 		return layout.DataOffset - layout.CodeOffset
 	})
 }
@@ -52,10 +52,20 @@ func LinkLinuxX86(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	dataStartRel := func(codeSize, dataSize int) int {
-		layout := elf.LinuxX86Layout(codeSize, dataSize)
-		return layout.DataOffset - layout.CodeOffset
-	}(len(res.Text), len(res.Data))
+	layout := elf.LinuxX86LayoutV8(len(res.Text), len(res.RData), len(res.Data))
+	rdataStartRel := layout.RDataOffset - layout.CodeOffset
+	dataStartRel := layout.DataOffset - layout.CodeOffset
+	for _, reloc := range res.RDataRelocs {
+		if reloc.At < 0 || reloc.At+4 > len(res.Text) {
+			return nil, fmt.Errorf("RData relocation out of range")
+		}
+		if reloc.TargetOff < 0 || reloc.TargetOff >= len(res.RData) {
+			return nil, fmt.Errorf("RData relocation target out of range")
+		}
+		if err := x64.PatchRel32(res.Text, reloc.At, rdataStartRel+reloc.TargetOff); err != nil {
+			return nil, err
+		}
+	}
 	for _, reloc := range res.DataRelocs {
 		if reloc.At < 0 || reloc.At+4 > len(res.Text) {
 			return nil, fmt.Errorf("data relocation out of range")
@@ -67,7 +77,6 @@ func LinkLinuxX86(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 			return nil, err
 		}
 	}
-	layout := elf.LinuxX86Layout(len(res.Text), len(res.Data))
 	for _, reloc := range res.FuncAbsRelocs {
 		if reloc.At < 0 || reloc.At+4 > len(res.Text) {
 			return nil, fmt.Errorf("absolute function address relocation out of range")
@@ -96,7 +105,9 @@ func LinkLinuxX86(objects []*tobj.Object, mainName string) (*elf.Image, error) {
 		}
 		binary.LittleEndian.PutUint32(res.Text[reloc.At:reloc.At+4], uint32(addr))
 	}
-	return &elf.Image{Code: res.Text, Data: res.Data, EntryOffset: uint64(res.EntryOffset)}, nil
+	return &elf.Image{
+		Code: res.Text, RData: res.RData, Data: res.Data, EntryOffset: uint64(res.EntryOffset),
+	}, nil
 }
 
 func linkLinuxSysV(
@@ -153,12 +164,46 @@ func linkLinuxSysV(
 		return nil, err
 	}
 	dataStartRel := dataStartRelFor(len(res.Text), len(res.Data))
+	rdataStartRel := 0
 	dataVaddr := elf.LinuxX64BaseVaddr + elf.LinuxX64Layout(len(res.Text), len(res.Data)).DataOffset
 	codeVaddr := uint64(elf.LinuxX64BaseVaddr + elf.LinuxX64Layout(len(res.Text), len(res.Data)).CodeOffset)
+	if expectedTarget == "linux-x64" {
+		layout := elf.LinuxX64LayoutV8(len(res.Text), len(res.RData), len(res.Data), false)
+		rdataStartRel = layout.RDataOffset - layout.CodeOffset
+		dataStartRel = layout.DataOffset - layout.CodeOffset
+		dataVaddr = elf.LinuxX64BaseVaddr + layout.DataOffset
+		codeVaddr = uint64(elf.LinuxX64BaseVaddr + layout.CodeOffset)
+	} else if expectedTarget == "linux-x32" {
+		layout := elf.LinuxX32LayoutV8(len(res.Text), len(res.RData), len(res.Data))
+		rdataStartRel = layout.RDataOffset - layout.CodeOffset
+		dataStartRel = layout.DataOffset - layout.CodeOffset
+		dataVaddr = elf.LinuxX32BaseVaddr + layout.DataOffset
+		codeVaddr = uint64(elf.LinuxX32BaseVaddr + layout.CodeOffset)
+	}
 	if len(dynamicImports) != 0 {
-		dataStartRel = elf.LinuxX64DynamicDataStartRel(len(res.Text), len(dynamicImports))
-		dataVaddr = elf.LinuxX64DynamicDataVaddr(len(res.Text), len(dynamicImports))
-		codeVaddr = uint64(elf.LinuxX64DynamicCodeVaddr())
+		rdataStartRel = elf.LinuxX64DynamicRDataStartRelV8(
+			len(res.Text), len(res.RData), len(dynamicImports),
+		)
+		dataStartRel = elf.LinuxX64DynamicDataStartRelV8(
+			len(res.Text), len(res.RData), len(dynamicImports),
+		)
+		dataVaddr = elf.LinuxX64DynamicDataVaddrV8(
+			len(res.Text), len(res.RData), len(dynamicImports),
+		)
+		codeVaddr = uint64(elf.LinuxX64DynamicCodeVaddrV8(
+			len(res.Text), len(res.RData), len(dynamicImports),
+		))
+	}
+	for _, reloc := range res.RDataRelocs {
+		if reloc.At < 0 || reloc.At+4 > len(res.Text) {
+			return nil, fmt.Errorf("RData relocation out of range")
+		}
+		if reloc.TargetOff < 0 || reloc.TargetOff >= len(res.RData) {
+			return nil, fmt.Errorf("RData relocation target out of range")
+		}
+		if err := x64.PatchRel32(res.Text, reloc.At, rdataStartRel+reloc.TargetOff); err != nil {
+			return nil, err
+		}
 	}
 
 	for _, reloc := range res.FuncAbsRelocs {
@@ -232,6 +277,7 @@ func linkLinuxSysV(
 
 	return &elf.Image{
 		Code:              res.Text,
+		RData:             res.RData,
 		Data:              res.Data,
 		EntryOffset:       uint64(res.EntryOffset),
 		DynamicImports:    dynamicImports,

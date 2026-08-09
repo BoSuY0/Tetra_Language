@@ -243,7 +243,7 @@ func stableIRText(prog *ir.IRProgram) string {
 		for _, instr := range fn.Instrs {
 			fmt.Fprintf(
 				&b,
-				"  kind:%d imm:%d local:%d label:%d name:%s args:%d rets:%d proof:%s str:%x\n",
+				"  kind:%d imm:%d local:%d label:%d name:%s args:%d rets:%d proof:%s str:%x blob_storage:%d\n",
 				instr.Kind,
 				instr.Imm,
 				instr.Local,
@@ -253,6 +253,7 @@ func stableIRText(prog *ir.IRProgram) string {
 				instr.RetSlots,
 				instr.ProofID,
 				instr.Str,
+				instr.BlobStorage,
 			)
 		}
 	}

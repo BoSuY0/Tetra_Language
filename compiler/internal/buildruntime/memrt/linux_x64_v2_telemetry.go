@@ -53,7 +53,8 @@ func buildLinuxX64TelemetryCandidateObject() (*tobj.Object, error) {
 	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
 	obj.Relocs = append([]tobj.Reloc(nil), obj.Relocs...)
 	obj.Symbols = append(obj.Symbols, tobj.Symbol{
-		Name: contract.Name, Offset: uint32(len(emitter.Buf)),
+		Name: contract.Name, Section: tobj.SymbolSectionCodeV1,
+		Offset:       uint32(len(emitter.Buf)),
 		HasSignature: true, ParamSlots: contract.ParamSlots,
 		ReturnSlots: contract.ReturnSlots, HasContractDigest: true,
 		ContractDigest: contract.Digest,

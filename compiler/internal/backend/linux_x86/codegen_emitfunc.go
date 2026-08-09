@@ -190,6 +190,7 @@ func buildObject(
 func symbolForIRFunc(name string, offset int, fn ir.IRFunc) (tobj.Symbol, error) {
 	sym := tobj.Symbol{
 		Name:         name,
+		Section:      tobj.SymbolSectionCodeV1,
 		Offset:       uint32(offset),
 		HasSignature: true,
 		ParamSlots:   physicalScalarWordCountV1(fn.ParamScalarKinds, fn.ParamSlots),

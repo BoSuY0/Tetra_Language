@@ -41,6 +41,11 @@ func CodegenObjectLinuxX86WithOptionsAndDataPrefix(
 		return nil, err
 	}
 	obj.Target = "linux-x86"
+	profile, err := tobj.DeriveObjectRequirementsV1(obj.Target, funcs)
+	if err != nil {
+		return nil, err
+	}
+	obj.RequirementProfile = &profile
 	return obj, nil
 }
 

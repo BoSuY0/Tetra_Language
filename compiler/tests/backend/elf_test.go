@@ -91,7 +91,7 @@ func findELFLoadSegment(
 	return elfProgramHeader{}
 }
 
-func TestELFHasRWDataSegmentAndStringNotInText(t *testing.T) {
+func TestELFHasImmutableRDataSegmentAndStringNotInText(t *testing.T) {
 	tmp := t.TempDir()
 	marker := "ELF_DATA_MARKER"
 	src := "fun main(): i32 uses io {\n  print(\"" + marker + "\")\n  return 0\n}\n"
@@ -116,28 +116,35 @@ func TestELFHasRWDataSegmentAndStringNotInText(t *testing.T) {
 		pfR = 4
 	)
 	codeSeg := findELFLoadSegment(t, phdrs, pfR|pfX)
+	rdataSeg := findELFLoadSegment(t, phdrs, pfR)
 	dataSeg := findELFLoadSegment(t, phdrs, pfR|pfW)
 	if codeSeg.pOffset != 0 {
 		t.Fatalf("unexpected code segment file offset: %d", codeSeg.pOffset)
 	}
-	if dataSeg.pOffset == 0 || dataSeg.pFilesz == 0 {
+	if rdataSeg.pOffset == 0 || rdataSeg.pFilesz == 0 {
 		t.Fatalf(
-			"unexpected data segment: off=%d size=%d",
-			dataSeg.pOffset,
-			dataSeg.pFilesz,
+			"unexpected immutable data segment: off=%d size=%d",
+			rdataSeg.pOffset,
+			rdataSeg.pFilesz,
 		)
 	}
-	if dataSeg.pOffset+dataSeg.pFilesz > uint64(len(data)) {
-		t.Fatalf("truncated data segment")
+	if rdataSeg.pOffset+rdataSeg.pFilesz > uint64(len(data)) {
+		t.Fatalf("truncated immutable data segment")
 	}
 
-	codeBytes := data[:dataSeg.pOffset]
-	dataBytes := data[dataSeg.pOffset : dataSeg.pOffset+dataSeg.pFilesz]
-	if !bytes.Contains(dataBytes, []byte(marker)) {
-		t.Fatalf("missing marker in RW data segment")
+	codeBytes := data[:rdataSeg.pOffset]
+	rdataBytes := data[rdataSeg.pOffset : rdataSeg.pOffset+rdataSeg.pFilesz]
+	if !bytes.Contains(rdataBytes, []byte(marker)) {
+		t.Fatalf("missing marker in R-only data segment")
 	}
 	if bytes.Contains(codeBytes, []byte(marker)) {
 		t.Fatalf("marker should not be in RX segment")
+	}
+	if dataSeg.pFilesz > 0 {
+		dataBytes := data[dataSeg.pOffset : dataSeg.pOffset+dataSeg.pFilesz]
+		if bytes.Contains(dataBytes, []byte(marker)) {
+			t.Fatalf("immutable marker leaked into RW data segment")
+		}
 	}
 }
 
@@ -172,8 +179,8 @@ func TestELFExecutableModeAndHeaderContract(t *testing.T) {
 		t.Fatalf("expected section header count 0")
 	}
 	phdrs := parseELF64ProgramHeaders(t, data)
-	if len(phdrs) != 2 {
-		t.Fatalf("program header count = %d, want 2", len(phdrs))
+	if len(phdrs) != 3 {
+		t.Fatalf("program header count = %d, want 3", len(phdrs))
 	}
 }
 
@@ -235,8 +242,8 @@ func TestELF32LinuxX32ExecutableBuildHeaderContract(t *testing.T) {
 	if got := binary.LittleEndian.Uint16(data[42:44]); got != 32 {
 		t.Fatalf("e_phentsize = %d, want 32", got)
 	}
-	if got := binary.LittleEndian.Uint16(data[44:46]); got != 2 {
-		t.Fatalf("e_phnum = %d, want 2", got)
+	if got := binary.LittleEndian.Uint16(data[44:46]); got != 3 {
+		t.Fatalf("e_phnum = %d, want 3", got)
 	}
 	if !containsMovEaxImm32(data, 0x40000000+60) {
 		t.Fatalf("missing x32 exit syscall number in executable: % x", data)
@@ -328,18 +335,18 @@ func TestELFDataRelocPointsToDataMarker(t *testing.T) {
 		pfR = 4
 	)
 	codeSeg := findELFLoadSegment(t, phdrs, pfR|pfX)
-	dataSeg := findELFLoadSegment(t, phdrs, pfR|pfW)
+	rdataSeg := findELFLoadSegment(t, phdrs, pfR)
 	baseVaddr := codeSeg.pVaddr - codeSeg.pOffset
 
 	ePhOff := binary.LittleEndian.Uint64(data[32:40])
 	ePhEntSize := binary.LittleEndian.Uint16(data[54:56])
 	ePhNum := binary.LittleEndian.Uint16(data[56:58])
 	codeStart := ePhOff + uint64(ePhEntSize)*uint64(ePhNum)
-	if codeStart >= dataSeg.pOffset {
+	if codeStart >= rdataSeg.pOffset {
 		t.Fatalf("invalid code start offset")
 	}
 
-	text := data[codeStart:dataSeg.pOffset]
+	text := data[codeStart:rdataSeg.pOffset]
 	textVaddr := baseVaddr + codeStart
 
 	found := false
@@ -353,10 +360,10 @@ func TestELFDataRelocPointsToDataMarker(t *testing.T) {
 		disp := int32(binary.LittleEndian.Uint32(text[i+3 : i+7]))
 		next := int64(textVaddr) + int64(i+7)
 		target := uint64(next + int64(disp))
-		if target < dataSeg.pVaddr || target >= dataSeg.pVaddr+dataSeg.pFilesz {
+		if target < rdataSeg.pVaddr || target >= rdataSeg.pVaddr+rdataSeg.pFilesz {
 			continue
 		}
-		targetOff := dataSeg.pOffset + (target - dataSeg.pVaddr)
+		targetOff := rdataSeg.pOffset + (target - rdataSeg.pVaddr)
 		if targetOff >= uint64(len(data)) {
 			continue
 		}
@@ -366,7 +373,7 @@ func TestELFDataRelocPointsToDataMarker(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("missing lea relocation to data marker")
+		t.Fatalf("missing lea relocation to immutable data marker")
 	}
 }
 
@@ -402,8 +409,8 @@ fun main(): i32 {
 		t.Fatalf("read elf: %v", err)
 	}
 	phdrs := parseELF64ProgramHeaders(t, data)
-	if len(phdrs) != 2 {
-		t.Fatalf("program header count = %d, want 2", len(phdrs))
+	if len(phdrs) != 3 {
+		t.Fatalf("program header count = %d, want 3", len(phdrs))
 	}
 }
 

@@ -32,8 +32,8 @@ func TestWriteELF64LinuxX64RejectsEntryOffsetOutOfRange(t *testing.T) {
 
 func TestLinuxX64LayoutKeepsDataPageAligned(t *testing.T) {
 	layout := LinuxX64Layout(3, 5)
-	if layout.CodeOffset != 176 {
-		t.Fatalf("code offset = %d, want 176", layout.CodeOffset)
+	if layout.CodeOffset != 232 {
+		t.Fatalf("code offset = %d, want 232", layout.CodeOffset)
 	}
 	if layout.DataOffset != 0x1000 {
 		t.Fatalf("data offset = %#x, want 0x1000", layout.DataOffset)
@@ -105,11 +105,11 @@ func TestWriteELF32LinuxX32HeaderContract(t *testing.T) {
 	if got := binary.LittleEndian.Uint16(data[42:44]); got != 32 {
 		t.Fatalf("e_phentsize = %d, want 32", got)
 	}
-	if got := binary.LittleEndian.Uint16(data[44:46]); got != 2 {
-		t.Fatalf("e_phnum = %d, want 2", got)
+	if got := binary.LittleEndian.Uint16(data[44:46]); got != 3 {
+		t.Fatalf("e_phnum = %d, want 3", got)
 	}
-	if layout.CodeOffset != 116 {
-		t.Fatalf("x32 code offset = %d, want 116", layout.CodeOffset)
+	if layout.CodeOffset != 148 {
+		t.Fatalf("x32 code offset = %d, want 148", layout.CodeOffset)
 	}
 	if layout.DataOffset != 0x1000 {
 		t.Fatalf("x32 data offset = %#x, want 0x1000", layout.DataOffset)
@@ -158,8 +158,8 @@ func TestWriteELF32LinuxX86HeaderContract(t *testing.T) {
 	if got := binary.LittleEndian.Uint16(data[42:44]); got != 32 {
 		t.Fatalf("e_phentsize = %d, want 32", got)
 	}
-	if got := binary.LittleEndian.Uint16(data[44:46]); got != 2 {
-		t.Fatalf("e_phnum = %d, want 2", got)
+	if got := binary.LittleEndian.Uint16(data[44:46]); got != 3 {
+		t.Fatalf("e_phnum = %d, want 3", got)
 	}
 	if len(data) != layout.FileSize {
 		t.Fatalf("file size = %#x, want %#x", len(data), layout.FileSize)

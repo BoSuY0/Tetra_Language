@@ -207,6 +207,7 @@ type FFICheckDeps struct {
 
 type ObjectSummary struct {
 	Target  string
+	RData   []byte
 	Data    []byte
 	Symbols []ObjectSymbolSummary
 	Relocs  []ObjectRelocSummary
@@ -222,8 +223,9 @@ type ObjectSymbolSummary struct {
 type ObjectRelocKind int
 
 const (
-	ObjectRelocIATDisp32  ObjectRelocKind = 2
-	ObjectRelocDataDisp32 ObjectRelocKind = 3
+	ObjectRelocIATDisp32   ObjectRelocKind = 2
+	ObjectRelocRDataDisp32 ObjectRelocKind = 7
+	ObjectRelocDataDisp32  ObjectRelocKind = 8
 )
 
 type ObjectRelocSummary struct {
@@ -4957,11 +4959,11 @@ func CheckX64PlatformObjectABISmoke(tgt ctarget.Target, deps FFICheckDeps) error
 	if obj.Target != tgt.Triple {
 		return fmt.Errorf("target mismatch: got %q want %s", obj.Target, tgt.Triple)
 	}
-	if !strings.Contains(string(obj.Data), tgt.Triple+" abi\n") {
+	if !strings.Contains(string(obj.RData), tgt.Triple+" abi\n") {
 		return fmt.Errorf(
-			"%s object data missing ABI smoke literal: %q",
+			"%s object RData missing ABI smoke literal: %q",
 			tgt.Triple,
-			string(obj.Data),
+			string(obj.RData),
 		)
 	}
 	if !ObjectHasSymbolSignature(obj, "ffi_say_i32", 0, 1) {
@@ -4971,9 +4973,9 @@ func CheckX64PlatformObjectABISmoke(tgt ctarget.Target, deps FFICheckDeps) error
 			obj.Symbols,
 		)
 	}
-	if !ObjectHasRelocKind(obj, ObjectRelocDataDisp32) {
+	if !ObjectHasRelocKind(obj, ObjectRelocRDataDisp32) {
 		return fmt.Errorf(
-			"%s object missing data displacement relocation: %#v",
+			"%s object missing RData displacement relocation: %#v",
 			tgt.Triple,
 			obj.Relocs,
 		)

@@ -473,6 +473,7 @@ func linkLifecycleConcurrentBinaryForTest(
 	name string,
 ) string {
 	t.Helper()
+	prepareMemoryRuntimeObjectsV8ForTest(t, mainObject, candidate)
 	image, err := linker.LinkLinuxX64(
 		[]*tobj.Object{mainObject, candidate},
 		"main",

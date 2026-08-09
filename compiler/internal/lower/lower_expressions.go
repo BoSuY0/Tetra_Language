@@ -6376,7 +6376,12 @@ func (l *lowerer) emitGlobalArrayBackingsInitIfNeeded(
 		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
 		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: pos})
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: readyLabel, Pos: pos})
-		l.emit(ir.IRInstr{Kind: ir.IRStrLit, Str: make([]byte, byteLen), Pos: pos})
+		l.emit(ir.IRInstr{
+			Kind:        ir.IRStrLit,
+			Str:         make([]byte, byteLen),
+			BlobStorage: ir.IRBlobStorageMutableV1,
+			Pos:         pos,
+		})
 		l.emit(
 			ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: pos},
 		)

@@ -55,6 +55,9 @@ func BuildWindowsX64Object() (*tobj.Object, error) {
 	data = append(data, contract.IntegerDivideByZeroDiagnostic...)
 	data = append(data, contract.ReturnedDiagnostic...)
 	obj := scalarTrapObjectV1("windows-x64", e.Buf, data, relocs)
+	if err := applyScalarObjectContractV1(obj); err != nil {
+		return nil, err
+	}
 	if err := ValidateObject(obj); err != nil {
 		return nil, err
 	}
@@ -139,6 +142,9 @@ func BuildLinuxX86Object() (*tobj.Object, error) {
 		{Kind: tobj.RelocDataAbs32, At: uint32(knownDataAt), Addend: uint32(knownDataOffset)},
 		{Kind: tobj.RelocDataAbs32, At: uint32(knownReturnedDataAt), Addend: uint32(returnedDataOffset)},
 	})
+	if err := applyScalarObjectContractV1(obj); err != nil {
+		return nil, err
+	}
 	if err := ValidateObject(obj); err != nil {
 		return nil, err
 	}
@@ -190,6 +196,7 @@ func scalarTrapObjectV1(
 		Data:   data,
 		Symbols: []tobj.Symbol{{
 			Name:              contract.Symbol,
+			Section:           tobj.SymbolSectionCodeV1,
 			Offset:            0,
 			HasSignature:      true,
 			ParamSlots:        contract.ParamSlots,
@@ -199,4 +206,21 @@ func scalarTrapObjectV1(
 		}},
 		Relocs: relocs,
 	}
+}
+
+func applyScalarObjectContractV1(obj *tobj.Object) error {
+	if obj == nil {
+		return fmt.Errorf("scalar trap runtime: missing object")
+	}
+	profile, err := tobj.NewObjectRequirementProfileV1(obj.Target, 0)
+	if err != nil {
+		return fmt.Errorf("scalar trap runtime object contract: %w", err)
+	}
+	obj.RequirementProfile = &profile
+	for index := range obj.Symbols {
+		if obj.Symbols[index].Section == 0 {
+			obj.Symbols[index].Section = tobj.SymbolSectionCodeV1
+		}
+	}
+	return nil
 }

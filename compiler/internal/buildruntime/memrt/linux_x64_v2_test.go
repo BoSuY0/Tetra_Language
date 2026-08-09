@@ -307,6 +307,7 @@ func addLifecycleRootProbeForTest(candidate *tobj.Object) *tobj.Object {
 	emitter := &x64.Emitter{Buf: clone.Code}
 	clone.Symbols = append(clone.Symbols, tobj.Symbol{
 		Name:         lifecycleRootProbeSymbolForTest,
+		Section:      tobj.SymbolSectionCodeV1,
 		Offset:       uint32(len(emitter.Buf)),
 		HasSignature: true,
 		ReturnSlots:  1,
@@ -470,6 +471,7 @@ func runLifecycleCandidateNativeForTest(
 		Module: "!memrt.preceding-data",
 		Data:   make([]byte, precedingDataBytes),
 	}
+	prepareMemoryRuntimeObjectsV8ForTest(t, mainObject, candidate, preceding)
 	image, err := linker.LinkLinuxX64(
 		[]*tobj.Object{mainObject, candidate, preceding},
 		"main",

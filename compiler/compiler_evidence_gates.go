@@ -422,6 +422,7 @@ func abiSuiteFFICheckDeps() abisuite.FFICheckDeps {
 			}
 			return abisuite.ObjectSummary{
 				Target:  obj.Target,
+				RData:   obj.RData,
 				Data:    obj.Data,
 				Symbols: symbols,
 				Relocs:  relocs,

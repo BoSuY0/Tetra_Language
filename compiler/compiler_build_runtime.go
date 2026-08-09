@@ -779,9 +779,23 @@ func linkNativeExecutable(
 		}
 	}
 
+	generatedRequirements := compilerGeneratedObjectRequirementsV1(
+		actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed,
+		surfaceRuntimeUsed || surfaceV2RuntimeUsed || surfaceHostV2RuntimeUsed,
+		opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects),
+	)
+	if err := finalizeCompilerGeneratedObjectsV8(objects, native.triple, generatedRequirements); err != nil {
+		return err
+	}
 	objects = buildnative.AppendLinkedObjects(objects, linkedObjectObjects(linkedObjects))
+	beforeProviderCount := len(objects)
 	objects, err = scalarrt.SelectProvider(native.triple, objects)
 	if err != nil {
+		return err
+	}
+	if err := finalizeCompilerGeneratedObjectsV8(
+		objects[beforeProviderCount:], native.triple, 0,
+	); err != nil {
 		return err
 	}
 	if opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects) {
@@ -807,11 +821,17 @@ func linkNativeExecutable(
 		mainName = buildruntime.MemoryRuntimeV2EntrySymbol
 	}
 
+	beforeProviderCount = len(objects)
 	objects, err = buildruntime.SelectMemoryRuntimeV1Provider(
 		native.triple,
 		objects,
 	)
 	if err != nil {
+		return err
+	}
+	if err := finalizeCompilerGeneratedObjectsV8(
+		objects[beforeProviderCount:], native.triple, tobj.ObjectRequirementKernelMemrtV1,
+	); err != nil {
 		return err
 	}
 	return buildnative.LinkExecutable(
@@ -821,6 +841,75 @@ func linkNativeExecutable(
 		objects,
 		mainName,
 	)
+}
+
+func compilerGeneratedObjectRequirementsV1(
+	actorRuntime bool,
+	surfaceRuntime bool,
+	kernelMemoryRuntime bool,
+) tobj.ObjectRequirementV1 {
+	var requirements tobj.ObjectRequirementV1
+	if actorRuntime {
+		requirements |= tobj.ObjectRequirementActorRuntimeIntegratedV1
+	}
+	if surfaceRuntime {
+		requirements |= tobj.ObjectRequirementOwnerSurfaceRenderV1 |
+			tobj.ObjectRequirementOwnerSurfaceTextV1
+	}
+	if kernelMemoryRuntime {
+		requirements |= tobj.ObjectRequirementKernelMemrtV1
+	}
+	return requirements
+}
+
+func finalizeCompilerGeneratedObjectsV8(
+	objects []*Object,
+	target string,
+	requirements tobj.ObjectRequirementV1,
+) error {
+	for _, obj := range objects {
+		if obj == nil {
+			return fmt.Errorf("compiler-generated TOBJ v8 object is nil")
+		}
+		if obj.Target == "" {
+			obj.Target = target
+		}
+		if obj.Target != target {
+			return fmt.Errorf(
+				"compiler-generated TOBJ v8 target mismatch: module %q has %q, want %q",
+				obj.Module,
+				obj.Target,
+				target,
+			)
+		}
+		if obj.Module == "" && obj.RequirementProfile == nil {
+			return fmt.Errorf("compiler-generated TOBJ v8 object has empty module")
+		}
+		if obj.RequirementProfile == nil {
+			profile, err := tobj.NewObjectRequirementProfileV1(target, requirements)
+			if err != nil {
+				return fmt.Errorf(
+					"compiler-generated TOBJ v8 profile for module %q: %w",
+					obj.Module,
+					err,
+				)
+			}
+			obj.RequirementProfile = &profile
+		}
+		if err := tobj.ValidateObjectRequirementProfileV1(*obj.RequirementProfile); err != nil {
+			return fmt.Errorf(
+				"compiler-generated TOBJ v8 profile for module %q: %w",
+				obj.Module,
+				err,
+			)
+		}
+		for index := range obj.Symbols {
+			if obj.Symbols[index].Section == 0 {
+				obj.Symbols[index].Section = tobj.SymbolSectionCodeV1
+			}
+		}
+	}
+	return nil
 }
 
 func objectsReferenceMemoryRuntimeV2(objects []*Object) bool {
@@ -1471,7 +1560,6 @@ func buildWASM32WASIWithStatsOpt(
 	if err := rejectUnsupportedWASMRuntimeBuiltins(funcs, tgt.Triple); err != nil {
 		return nil, err
 	}
-
 	obj, err := wasm32_wasi.CodegenObjectWithDataPrefix(funcs, checked.MainName, dataPrefix)
 	if err != nil {
 		return nil, err
@@ -1614,7 +1702,6 @@ func buildWASM32WEBWithStatsOpt(
 	if err := rejectUnsupportedWASMRuntimeBuiltins(funcs, tgt.Triple); err != nil {
 		return nil, err
 	}
-
 	obj, err := wasm32_web.CodegenObjectWithDataPrefix(funcs, checked.MainName, dataPrefix)
 	if err != nil {
 		return nil, err

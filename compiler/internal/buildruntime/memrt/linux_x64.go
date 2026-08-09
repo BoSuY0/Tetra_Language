@@ -213,6 +213,7 @@ func BuildLinuxX64Object() (*tobj.Object, error) {
 	for _, contract := range runtimeabi.MemoryRuntimeV1SymbolContracts() {
 		symbols = append(symbols, tobj.Symbol{
 			Name:              contract.Name,
+			Section:           tobj.SymbolSectionCodeV1,
 			Offset:            uint32(len(emitter.Buf)),
 			HasSignature:      true,
 			ParamSlots:        contract.ParamSlots,
@@ -248,6 +249,14 @@ func BuildLinuxX64Object() (*tobj.Object, error) {
 		Data:    data,
 		Symbols: symbols,
 	}
+	profile, err := tobj.NewObjectRequirementProfileV1(
+		obj.Target,
+		tobj.ObjectRequirementKernelMemrtV1,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("memory runtime object contract: %w", err)
+	}
+	obj.RequirementProfile = &profile
 	if footprintPathRelocAt >= 0 {
 		obj.Relocs = []tobj.Reloc{{
 			Kind: tobj.RelocDataDisp32, At: uint32(footprintPathRelocAt),

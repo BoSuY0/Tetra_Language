@@ -217,11 +217,11 @@ func TestX64CodegenObjectRelocKindsByPlatformABI(t *testing.T) {
 	if !hasKind(windowsObj, compiler.RelocIATDisp32) {
 		t.Fatalf("Win64 object should carry IAT relocations")
 	}
-	if !hasKind(linuxObj, compiler.RelocDataDisp32) ||
-		!hasKind(macosObj, compiler.RelocDataDisp32) ||
-		!hasKind(windowsObj, compiler.RelocDataDisp32) {
+	if !hasKind(linuxObj, compiler.RelocRDataDisp32) ||
+		!hasKind(macosObj, compiler.RelocRDataDisp32) ||
+		!hasKind(windowsObj, compiler.RelocRDataDisp32) {
 		t.Fatalf(
-			"all native x64 objects should carry data relocations for string literal",
+			"all native x64 objects should carry immutable RData relocations for string literal",
 		)
 	}
 }

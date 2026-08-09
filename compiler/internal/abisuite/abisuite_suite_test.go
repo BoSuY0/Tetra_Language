@@ -1455,7 +1455,7 @@ func TestX64AndSourceNativeChecksUseFFICallbacks(t *testing.T) {
 		ReadObject: func(path string) (ObjectSummary, error) {
 			obj := ObjectSummary{
 				Target: lastTarget,
-				Data:   []byte(lastTarget + " abi\n"),
+				RData:  []byte(lastTarget + " abi\n"),
 				Symbols: []ObjectSymbolSummary{
 					{
 						Name:         "ffi_say_i32",
@@ -1471,7 +1471,7 @@ func TestX64AndSourceNativeChecksUseFFICallbacks(t *testing.T) {
 					},
 				},
 				Relocs: []ObjectRelocSummary{
-					{Kind: ObjectRelocDataDisp32},
+					{Kind: ObjectRelocRDataDisp32},
 				},
 			}
 			if lastTarget == "windows-x64" {

@@ -69,6 +69,7 @@ func buildLinuxX64DirectDropCandidateObject() (*tobj.Object, error) {
 		}
 		obj.Symbols = append(obj.Symbols, tobj.Symbol{
 			Name:              contract.Name,
+			Section:           tobj.SymbolSectionCodeV1,
 			Offset:            uint32(len(emitter.Buf)),
 			HasSignature:      true,
 			ParamSlots:        contract.ParamSlots,
@@ -113,7 +114,8 @@ func addLinuxX64DropCandidate(
 			return nil, fmt.Errorf("memory runtime v2 drop contract changed")
 		}
 		obj.Symbols = append(obj.Symbols, tobj.Symbol{
-			Name: name, Offset: uint32(len(emitter.Buf)), HasSignature: true,
+			Name: name, Section: tobj.SymbolSectionCodeV1,
+			Offset: uint32(len(emitter.Buf)), HasSignature: true,
 			ParamSlots: contract.ParamSlots, ReturnSlots: contract.ReturnSlots,
 			HasContractDigest: true, ContractDigest: contract.Digest,
 		})

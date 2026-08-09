@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
+	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/testkit"
 )
 
@@ -1056,17 +1057,24 @@ func main() -> Int:
 func TestPlan250LinkObjectRejectsWrongCompilerVersionMetadata(t *testing.T) {
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "link_wrong_version.tobj")
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", 0)
+	if err != nil {
+		t.Fatalf("build TOBJ v8 profile: %v", err)
+	}
 	if err := compiler.WriteObject(objPath, &compiler.Object{
-		Target:          "linux-x64",
-		CompilerVersion: "wrong-version",
-		Module:          "bad.link",
-		Code:            []byte{0xC3},
-		Symbols:         []compiler.Symbol{{Name: "bad_link_symbol", Offset: 0}},
+		Target:             "linux-x64",
+		CompilerVersion:    "wrong-version",
+		Module:             "bad.link",
+		RequirementProfile: &profile,
+		Code:               []byte{0xC3},
+		Symbols: []compiler.Symbol{{
+			Name: "bad_link_symbol", Section: tobj.SymbolSectionCodeV1, Offset: 0,
+		}},
 	}); err != nil {
 		t.Fatalf("WriteObject: %v", err)
 	}
 	outPath := filepath.Join(tmp, "hello")
-	_, err := compiler.BuildFileWithStatsOpt(
+	_, err = compiler.BuildFileWithStatsOpt(
 		testkit.RepoPath(t, "examples", "smoke", "basic", "hello.tetra"),
 		outPath,
 		"linux-x64",

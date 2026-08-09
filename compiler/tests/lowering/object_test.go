@@ -42,7 +42,7 @@ func TestObjectRoundTrip(t *testing.T) {
 		},
 	}
 
-	if err := compiler.WriteObject(path, obj); err != nil {
+	if err := writeLoweringObjectV8ForTest(path, obj); err != nil {
 		t.Fatalf("write object: %v", err)
 	}
 	readObj, err := compiler.ReadObject(path)
@@ -72,10 +72,10 @@ func TestObjectRoundTrip(t *testing.T) {
 func TestObjectWriteRejectsTooLongHeaderString(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "bad.tobj")
-	longTarget := strings.Repeat("x", 0x10000)
-	err := compiler.WriteObject(path, &compiler.Object{
-		Target: longTarget,
-		Module: "mod",
+	longModule := strings.Repeat("x", 0x10000)
+	err := writeLoweringObjectV8ForTest(path, &compiler.Object{
+		Target: "linux-x64",
+		Module: longModule,
 		Code:   []byte{0xC3},
 	})
 	if err == nil {
@@ -146,7 +146,7 @@ func TestObjectWriteRejectsMalformedSymbolAndRelocNames(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "bad.tobj")
-			err := compiler.WriteObject(path, tc.obj)
+			err := writeLoweringObjectV8ForTest(path, tc.obj)
 			if err == nil {
 				t.Fatalf("expected malformed object error")
 			}
@@ -208,7 +208,7 @@ func TestObjectWriteRejectsMalformedSymbolAndRelocRanges(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "bad.tobj")
-			err := compiler.WriteObject(path, tc.obj)
+			err := writeLoweringObjectV8ForTest(path, tc.obj)
 			if err == nil {
 				t.Fatalf("expected malformed range error")
 			}
@@ -238,7 +238,7 @@ func TestObjectReadRejectsInvalidMagicAndVersion(t *testing.T) {
 
 	t.Run("version", func(t *testing.T) {
 		path := filepath.Join(tmp, "bad_version.tobj")
-		if err := compiler.WriteObject(path, &compiler.Object{
+		if err := writeLoweringObjectV8ForTest(path, &compiler.Object{
 			Target: "linux-x64",
 			Module: "mod",
 			Code:   []byte{0xC3},

@@ -41,9 +41,16 @@ func LinkWindowsX64(objects []*tobj.Object, mainName string) (*pe.PEImage, error
 		iatRelocs = append(iatRelocs, pe.IATReloc{At: reloc.At, Name: reloc.Name})
 	}
 
-	rdataRelocs := make([]pe.RDataReloc, 0, len(res.DataRelocs))
-	for _, reloc := range res.DataRelocs {
+	rdataRelocs := make([]pe.RDataReloc, 0, len(res.RDataRelocs))
+	for _, reloc := range res.RDataRelocs {
 		rdataRelocs = append(rdataRelocs, pe.RDataReloc{
+			At:        reloc.At,
+			TargetOff: uint32(reloc.TargetOff),
+		})
+	}
+	dataRelocs := make([]pe.DataReloc, 0, len(res.DataRelocs))
+	for _, reloc := range res.DataRelocs {
+		dataRelocs = append(dataRelocs, pe.DataReloc{
 			At:        reloc.At,
 			TargetOff: uint32(reloc.TargetOff),
 		})
@@ -53,10 +60,12 @@ func LinkWindowsX64(objects []*tobj.Object, mainName string) (*pe.PEImage, error
 
 	return &pe.PEImage{
 		Text:        res.Text,
-		RData:       res.Data,
+		RData:       res.RData,
+		Data:        res.Data,
 		EntryOffset: uint32(res.EntryOffset),
 		Imports:     imports,
 		IATRelocs:   iatRelocs,
 		RDataRelocs: rdataRelocs,
+		DataRelocs:  dataRelocs,
 	}, nil
 }

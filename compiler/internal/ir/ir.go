@@ -361,9 +361,17 @@ type IRInstr struct {
 	ConsumeOwnerTokenLocal  int
 	HasConsumeOwnerToken    bool
 	Str                     []byte
+	BlobStorage             IRBlobStorageV1
 	Pos                     frontend.Position
 	RequirementUses         IRRequirementUseV1
 }
+
+type IRBlobStorageV1 uint8
+
+const (
+	IRBlobStorageImmutableV1 IRBlobStorageV1 = iota
+	IRBlobStorageMutableV1
+)
 
 type IRRequirementUseV1 uint64
 

@@ -38,5 +38,10 @@ func CodegenObjectWindowsX64WithOptionsAndDataPrefix(
 		return nil, err
 	}
 	obj.Target = "windows-x64"
+	profile, err := tobj.DeriveObjectRequirementsV1(obj.Target, funcs)
+	if err != nil {
+		return nil, err
+	}
+	obj.RequirementProfile = &profile
 	return obj, nil
 }

@@ -10623,6 +10623,14 @@ func VerifyFunc(fn ir.IRFunc) error {
 		if _, _, known := stackEffect(instr); !known {
 			return verifyError(fn, i, "unknown instruction kind %d", instr.Kind)
 		}
+		if instr.Kind != ir.IRStrLit &&
+			instr.BlobStorage != ir.IRBlobStorageImmutableV1 {
+			return verifyError(
+				fn,
+				i,
+				"blob storage metadata is only valid on string/blob instructions",
+			)
+		}
 		if instr.HasOwnerToken &&
 			(instr.OwnerTokenLocal < 0 || instr.OwnerTokenLocal >= fn.LocalSlots) {
 			return verifyError(
@@ -10649,6 +10657,16 @@ func VerifyFunc(fn ir.IRFunc) error {
 			return verifyError(fn, i, "memory v2 instruction is missing owner token")
 		}
 		switch instr.Kind {
+		case ir.IRStrLit:
+			if instr.BlobStorage != ir.IRBlobStorageImmutableV1 &&
+				instr.BlobStorage != ir.IRBlobStorageMutableV1 {
+				return verifyError(
+					fn,
+					i,
+					"invalid blob storage class %d",
+					instr.BlobStorage,
+				)
+			}
 		case ir.IRJmp, ir.IRJmpIfZero:
 			if instr.Label < 0 {
 				return verifyError(fn, i, "negative label %d", instr.Label)

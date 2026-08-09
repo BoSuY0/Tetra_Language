@@ -62,6 +62,7 @@ func buildLinuxX64WorkerCandidateObject() (*tobj.Object, error) {
 	for _, contract := range contracts[2:4] {
 		obj.Symbols = append(obj.Symbols, tobj.Symbol{
 			Name:              contract.Name,
+			Section:           tobj.SymbolSectionCodeV1,
 			Offset:            uint32(len(emitter.Buf)),
 			HasSignature:      true,
 			ParamSlots:        contract.ParamSlots,

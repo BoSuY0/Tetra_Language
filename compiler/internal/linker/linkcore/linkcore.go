@@ -1,14 +1,23 @@
 package linkcore
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"sort"
+	"strings"
+	"unicode/utf8"
 
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/format/tobj"
 )
 
 type DataDisp32Reloc struct {
+	At        int
+	TargetOff int
+}
+
+type RDataDisp32Reloc struct {
 	At        int
 	TargetOff int
 }
@@ -49,10 +58,15 @@ type ImportCallRel32Reloc struct {
 }
 
 type Result struct {
-	Text []byte
-	Data []byte
+	Text  []byte
+	RData []byte
+	Data  []byte
 
-	Symbols            map[string]int
+	Symbols      map[string]int
+	RDataSymbols map[string]int
+	DataSymbols  map[string]int
+
+	RDataRelocs        []RDataDisp32Reloc
 	DataRelocs         []DataDisp32Reloc
 	DataAbsRelocs      []DataAbs32Reloc
 	FuncAbsRelocs      []FuncAbs32Reloc
@@ -61,14 +75,18 @@ type Result struct {
 	DataDataAbsRelocs  []DataDataAbs64Reloc
 	IATRelocs          []IATDisp32Reloc
 	ImportCalls        []ImportCallRel32Reloc
-	EntryOffset        int
+
+	ObjectContractProfile tobj.ObjectRequirementProfileV1
+	ObjectContractTable   []byte
+	CapabilityUnionDigest [32]byte
+	EntryOffset           int
 }
 
-const objectDataAlignment = 16
-
-func alignObjectData(value int) int {
-	return (value + objectDataAlignment - 1) &^ (objectDataAlignment - 1)
-}
+const (
+	objectCodeAlignment  = 16
+	objectRDataAlignment = 64
+	objectDataAlignment  = 64
+)
 
 func LinkX64Objects(
 	objects []*tobj.Object,
@@ -78,115 +96,177 @@ func LinkX64Objects(
 	entryOffset int,
 	expectedEntryParamSlots ...int,
 ) (*Result, error) {
-	if mainName == "" {
-		return nil, fmt.Errorf("missing main entry name")
-	}
-	if len(objects) == 0 {
-		return nil, fmt.Errorf("no objects to link")
-	}
-	if entryStubCallAt < 0 || entryStubCallAt+4 > len(entryStub) {
-		return nil, fmt.Errorf("entry stub call patch out of range")
-	}
-	if entryOffset < 0 || entryOffset > len(entryStub) {
-		return nil, fmt.Errorf("entry offset out of range")
-	}
-	entryParamSlots := 0
-	if len(expectedEntryParamSlots) > 1 {
-		return nil, fmt.Errorf("multiple entry parameter contracts")
-	}
-	if len(expectedEntryParamSlots) == 1 {
-		entryParamSlots = expectedEntryParamSlots[0]
-	}
-	if entryParamSlots < 0 {
-		return nil, fmt.Errorf("negative entry parameter contract")
+	return linkX64ObjectsV1(
+		objects,
+		nil,
+		mainName,
+		entryStub,
+		entryStubCallAt,
+		entryOffset,
+		expectedEntryParamSlots...,
+	)
+}
+
+// LinkX64ObjectsWithRequirementRootsV1 merges authenticated, non-object
+// requirement roots into the contract union before code placement and LTO.
+// The roots cannot contribute symbols, relocations, or object bytes.
+func LinkX64ObjectsWithRequirementRootsV1(
+	objects []*tobj.Object,
+	requirementRoots []tobj.ObjectRequirementProfileV1,
+	mainName string,
+	entryStub []byte,
+	entryStubCallAt int,
+	entryOffset int,
+	expectedEntryParamSlots ...int,
+) (*Result, error) {
+	return linkX64ObjectsV1(
+		objects,
+		requirementRoots,
+		mainName,
+		entryStub,
+		entryStubCallAt,
+		entryOffset,
+		expectedEntryParamSlots...,
+	)
+}
+
+func linkX64ObjectsV1(
+	objects []*tobj.Object,
+	requirementRoots []tobj.ObjectRequirementProfileV1,
+	mainName string,
+	entryStub []byte,
+	entryStubCallAt int,
+	entryOffset int,
+	expectedEntryParamSlots ...int,
+) (*Result, error) {
+	entryParamSlots, err := validateLinkInvocation(
+		objects,
+		mainName,
+		entryStub,
+		entryStubCallAt,
+		entryOffset,
+		expectedEntryParamSlots,
+	)
+	if err != nil {
+		return nil, err
 	}
 
-	objs := make([]*tobj.Object, 0, len(objects))
+	objs := append([]*tobj.Object(nil), objects...)
+	profiles := make([]tobj.ObjectRequirementProfileV1, 0, len(objs))
+	modules := make(map[string]struct{}, len(objs))
 	var target string
-	for _, obj := range objects {
-		if obj == nil {
-			return nil, fmt.Errorf("nil object")
-		}
-		if obj.Target == "" {
-			return nil, fmt.Errorf("missing object target for module '%s'", obj.Module)
+	for _, obj := range objs {
+		if err := validateObjectBeforeLink(obj); err != nil {
+			return nil, err
 		}
 		if target == "" {
 			target = obj.Target
 		} else if obj.Target != target {
 			return nil, fmt.Errorf(
-				"mixed object targets: '%s' vs '%s' (module '%s')",
+				"mixed object targets: %q vs %q (module %q)",
 				target,
 				obj.Target,
 				obj.Module,
 			)
 		}
-		objs = append(objs, obj)
+		if _, exists := modules[obj.Module]; exists {
+			return nil, fmt.Errorf("duplicate object module %q", obj.Module)
+		}
+		modules[obj.Module] = struct{}{}
+		profiles = append(profiles, *obj.RequirementProfile)
+	}
+	for index, root := range requirementRoots {
+		if err := tobj.ValidateObjectRequirementProfileV1(root); err != nil {
+			return nil, fmt.Errorf("object contract requirement root %d: %w", index, err)
+		}
+		if root.Target != target {
+			return nil, fmt.Errorf(
+				"object contract requirement root %d target mismatch %q and %q",
+				index,
+				target,
+				root.Target,
+			)
+		}
+		profiles = append(profiles, tobj.CloneObjectRequirementProfileV1(root))
 	}
 	sort.Slice(objs, func(i, j int) bool {
-		return objs[i].Module < objs[j].Module
+		return bytes.Compare([]byte(objs[i].Module), []byte(objs[j].Module)) < 0
 	})
 
-	textSize := len(entryStub)
-	dataSize := 0
-	for _, obj := range objs {
-		textSize += len(obj.Code)
-		if len(obj.Data) > 0 {
-			dataSize = alignObjectData(dataSize) + len(obj.Data)
-		}
+	union, err := tobj.MergeObjectRequirementProfilesV1(profiles...)
+	if err != nil {
+		return nil, fmt.Errorf("object contract union: %w", err)
 	}
+	table, err := tobj.ObjectContractTableBytesV1(union)
+	if err != nil {
+		return nil, fmt.Errorf("object contract union: %w", err)
+	}
+	unionDigest := sha256.Sum256(table)
 
-	text := make([]byte, 0, textSize)
-	data := make([]byte, 0, dataSize)
-	text = append(text, entryStub...)
-
-	symbols := make(map[string]int)
-	symbolSigs := make(map[string]tobj.Symbol)
-	objTextBases := make(map[*tobj.Object]int)
-	objDataBases := make(map[*tobj.Object]int)
-	textOffset := len(entryStub)
-	dataOffset := 0
+	text := append([]byte(nil), entryStub...)
+	rdata := append([]byte(nil), table...)
+	data := make([]byte, 0)
+	textBases := make(map[*tobj.Object]int, len(objs))
+	rdataBases := make(map[*tobj.Object]int, len(objs))
+	dataBases := make(map[*tobj.Object]int, len(objs))
 	for _, obj := range objs {
-		textBase := textOffset
-		dataBase := dataOffset
-		if len(obj.Data) > 0 {
-			dataBase = alignObjectData(dataOffset)
-			data = append(data, make([]byte, dataBase-dataOffset)...)
-		}
-		objTextBases[obj] = textBase
-		objDataBases[obj] = dataBase
-		for _, sym := range obj.Symbols {
-			if sym.Name == "" {
-				return nil, fmt.Errorf("empty symbol name in module '%s'", obj.Module)
-			}
-			if uint64(sym.Offset) >= uint64(len(obj.Code)) {
-				return nil, fmt.Errorf(
-					"symbol offset out of range for '%s' in module '%s'",
-					sym.Name,
-					obj.Module,
-				)
-			}
-			if _, exists := symbols[sym.Name]; exists {
-				return nil, fmt.Errorf("duplicate symbol '%s'", sym.Name)
-			}
-			symbols[sym.Name] = textBase + int(sym.Offset)
-			if sym.HasSignature {
-				symbolSigs[sym.Name] = sym
-			}
-		}
+		text = appendAlignment(text, objectCodeAlignment)
+		textBases[obj] = len(text)
 		text = append(text, obj.Code...)
+
+		if len(obj.RData) != 0 {
+			rdata = appendAlignment(rdata, objectRDataAlignment)
+		}
+		rdataBases[obj] = len(rdata)
+		rdata = append(rdata, obj.RData...)
+
+		if len(obj.Data) != 0 {
+			data = appendAlignment(data, objectDataAlignment)
+		}
+		dataBases[obj] = len(data)
 		data = append(data, obj.Data...)
-		textOffset += len(obj.Code)
-		dataOffset = dataBase + len(obj.Data)
 	}
 
-	mainOffset, ok := symbols[mainName]
+	codeSymbols := make(map[string]int)
+	rdataSymbols := make(map[string]int, len(union.Rows)+1)
+	dataSymbols := make(map[string]int)
+	symbolSigs := make(map[string]tobj.Symbol)
+	allSymbols := make(map[string]struct{})
+	rdataSymbols[tobj.ObjectContractUnionSymbolV1] = 0
+	allSymbols[tobj.ObjectContractUnionSymbolV1] = struct{}{}
+	for index, row := range union.Rows {
+		name := tobj.ObjectContractKindSymbolV1(row.Kind)
+		rdataSymbols[name] = 16 + index*40 + 8
+		allSymbols[name] = struct{}{}
+	}
+	for _, obj := range objs {
+		for _, sym := range obj.Symbols {
+			if _, exists := allSymbols[sym.Name]; exists {
+				return nil, fmt.Errorf("duplicate symbol %q", sym.Name)
+			}
+			allSymbols[sym.Name] = struct{}{}
+			switch sym.Section {
+			case tobj.SymbolSectionCodeV1:
+				codeSymbols[sym.Name] = textBases[obj] + int(sym.Offset)
+				if sym.HasSignature {
+					symbolSigs[sym.Name] = sym
+				}
+			case tobj.SymbolSectionRDataV1:
+				rdataSymbols[sym.Name] = rdataBases[obj] + int(sym.Offset)
+			case tobj.SymbolSectionDataV1:
+				dataSymbols[sym.Name] = dataBases[obj] + int(sym.Offset)
+			}
+		}
+	}
+
+	mainOffset, ok := codeSymbols[mainName]
 	if !ok {
-		return nil, fmt.Errorf("missing entry symbol '%s'", mainName)
+		return nil, fmt.Errorf("missing entry symbol %q", mainName)
 	}
 	if sig, ok := symbolSigs[mainName]; ok &&
 		(sig.ParamSlots != entryParamSlots || sig.ReturnSlots != 1) {
 		return nil, fmt.Errorf(
-			"entry symbol '%s' has incompatible signature params=%d returns=%d",
+			"entry symbol %q has incompatible signature params=%d returns=%d",
 			mainName,
 			sig.ParamSlots,
 			sig.ReturnSlots,
@@ -196,248 +276,334 @@ func LinkX64Objects(
 		return nil, err
 	}
 
-	var dataRelocs []DataDisp32Reloc
-	var dataAbsRelocs []DataAbs32Reloc
-	var funcAbsRelocs []FuncAbs32Reloc
-	var dataFuncDispRelocs []DataFuncDisp32Reloc
-	var dataFuncAbsRelocs []DataFuncAbs64Reloc
-	var dataDataAbsRelocs []DataDataAbs64Reloc
-	var iatRelocs []IATDisp32Reloc
-	var importCalls []ImportCallRel32Reloc
-
+	result := &Result{
+		Text:                  text,
+		RData:                 rdata,
+		Data:                  data,
+		Symbols:               codeSymbols,
+		RDataSymbols:          rdataSymbols,
+		DataSymbols:           dataSymbols,
+		ObjectContractProfile: union,
+		ObjectContractTable:   append([]byte(nil), table...),
+		CapabilityUnionDigest: unionDigest,
+		EntryOffset:           entryOffset,
+	}
 	for _, obj := range objs {
-		textBase := objTextBases[obj]
-		dataBase := objDataBases[obj]
-		for _, reloc := range obj.Relocs {
-			switch reloc.Kind {
-			case tobj.RelocCallRel32:
-				if reloc.Name == "" {
-					return nil, fmt.Errorf(
-						"call relocation with empty symbol name in module '%s'",
-						obj.Module,
-					)
-				}
-				if reloc.Addend != 0 {
-					return nil, fmt.Errorf(
-						"call relocation addend must be zero in module '%s'",
-						obj.Module,
-					)
-				}
-				target, ok := symbols[reloc.Name]
-				if !ok {
-					return nil, fmt.Errorf("unresolved symbol '%s'", reloc.Name)
-				}
-				at := textBase + int(reloc.At)
-				if at < 0 || at+4 > len(text) {
-					return nil, fmt.Errorf(
-						"relocation out of range for '%s'",
-						reloc.Name,
-					)
-				}
-				if err := x64.PatchRel32(text, at, target); err != nil {
-					return nil, err
-				}
-			case tobj.RelocFuncAddrDisp32:
-				if reloc.Name == "" {
-					return nil, fmt.Errorf(
-						"function address relocation with empty symbol name in module '%s'",
-						obj.Module,
-					)
-				}
-				if reloc.Addend != 0 {
-					return nil, fmt.Errorf(
-						"function address relocation addend must be zero in module '%s'",
-						obj.Module,
-					)
-				}
-				target, ok := symbols[reloc.Name]
-				if !ok {
-					return nil, fmt.Errorf("unresolved symbol '%s'", reloc.Name)
-				}
-				at := textBase + int(reloc.At)
-				if at < 0 || at+4 > len(text) {
-					return nil, fmt.Errorf(
-						"function address relocation out of range for '%s'",
-						reloc.Name,
-					)
-				}
-				if err := x64.PatchRel32(text, at, target); err != nil {
-					return nil, err
-				}
-			case tobj.RelocFuncAddrAbs32:
-				if reloc.Name == "" {
-					return nil, fmt.Errorf(
-						"function address relocation with empty symbol name in module '%s'",
-						obj.Module,
-					)
-				}
-				if reloc.Addend != 0 {
-					return nil, fmt.Errorf(
-						"function address relocation addend must be zero in module '%s'",
-						obj.Module,
-					)
-				}
-				target, ok := symbols[reloc.Name]
-				if !ok {
-					return nil, fmt.Errorf("unresolved symbol '%s'", reloc.Name)
-				}
-				at := textBase + int(reloc.At)
-				if at < 0 || at+4 > len(text) {
-					return nil, fmt.Errorf(
-						"function address relocation out of range for '%s'",
-						reloc.Name,
-					)
-				}
-				funcAbsRelocs = append(funcAbsRelocs, FuncAbs32Reloc{
-					At:        at,
-					TargetOff: target,
-				})
-			case tobj.RelocDataDisp32:
-				if reloc.Name != "" {
-					return nil, fmt.Errorf(
-						"data relocation symbol name must be empty in module '%s'",
-						obj.Module,
-					)
-				}
-				if len(obj.Data) == 0 {
-					return nil, fmt.Errorf(
-						"data relocation in empty data section for '%s'",
-						obj.Module,
-					)
-				}
-				if reloc.Addend >= uint32(len(obj.Data)) {
-					return nil, fmt.Errorf(
-						"data relocation out of range in '%s'",
-						obj.Module,
-					)
-				}
-				at := textBase + int(reloc.At)
-				if at < 0 || at+4 > len(text) {
-					return nil, fmt.Errorf(
-						"data relocation out of range for '%s'",
-						obj.Module,
-					)
-				}
-				dataRelocs = append(dataRelocs, DataDisp32Reloc{
-					At:        at,
-					TargetOff: dataBase + int(reloc.Addend),
-				})
-			case tobj.RelocDataAbs32:
-				if reloc.Name != "" {
-					return nil, fmt.Errorf(
-						"data relocation symbol name must be empty in module '%s'",
-						obj.Module,
-					)
-				}
-				if len(obj.Data) == 0 {
-					return nil, fmt.Errorf(
-						"data relocation in empty data section for '%s'",
-						obj.Module,
-					)
-				}
-				if reloc.Addend >= uint32(len(obj.Data)) {
-					return nil, fmt.Errorf(
-						"data relocation out of range in '%s'",
-						obj.Module,
-					)
-				}
-				at := textBase + int(reloc.At)
-				if at < 0 || at+4 > len(text) {
-					return nil, fmt.Errorf(
-						"data relocation out of range for '%s'",
-						obj.Module,
-					)
-				}
-				dataAbsRelocs = append(dataAbsRelocs, DataAbs32Reloc{
-					At:        at,
-					TargetOff: dataBase + int(reloc.Addend),
-				})
-			case tobj.RelocDataFuncDisp32:
-				if reloc.Name != "" || int(reloc.At)+4 > len(obj.Data) ||
-					int(reloc.Addend) >= len(obj.Code) {
-					return nil, fmt.Errorf("data-to-function disp32 relocation out of range in '%s'", obj.Module)
-				}
-				dataFuncDispRelocs = append(dataFuncDispRelocs, DataFuncDisp32Reloc{
-					At:        dataBase + int(reloc.At),
-					TargetOff: textBase + int(reloc.Addend),
-				})
-			case tobj.RelocDataFuncAbs64:
-				if reloc.Name != "" || int(reloc.At)+8 > len(obj.Data) ||
-					int(reloc.Addend) >= len(obj.Code) {
-					return nil, fmt.Errorf("data-to-function abs64 relocation out of range in '%s'", obj.Module)
-				}
-				dataFuncAbsRelocs = append(dataFuncAbsRelocs, DataFuncAbs64Reloc{
-					At:        dataBase + int(reloc.At),
-					TargetOff: textBase + int(reloc.Addend),
-				})
-			case tobj.RelocDataDataAbs64:
-				if reloc.Name != "" || int(reloc.At)+8 > len(obj.Data) ||
-					int(reloc.Addend) >= len(obj.Data) {
-					return nil, fmt.Errorf("data-to-data abs64 relocation out of range in '%s'", obj.Module)
-				}
-				dataDataAbsRelocs = append(dataDataAbsRelocs, DataDataAbs64Reloc{
-					At:        dataBase + int(reloc.At),
-					TargetOff: dataBase + int(reloc.Addend),
-				})
-			case tobj.RelocIATDisp32:
-				if reloc.Name == "" {
-					return nil, fmt.Errorf(
-						"IAT relocation with empty symbol name in module '%s'",
-						obj.Module,
-					)
-				}
-				if reloc.Addend != 0 {
-					return nil, fmt.Errorf(
-						"IAT relocation addend must be zero in module '%s'",
-						obj.Module,
-					)
-				}
-				at := textBase + int(reloc.At)
-				if at < 0 || at+4 > len(text) {
-					return nil, fmt.Errorf(
-						"IAT relocation out of range for '%s'",
-						reloc.Name,
-					)
-				}
-				iatRelocs = append(iatRelocs, IATDisp32Reloc{At: at, Name: reloc.Name})
-			case tobj.RelocImportCallRel32:
-				if reloc.Name == "" {
-					return nil, fmt.Errorf(
-						"dynamic import call with empty identity in module '%s'",
-						obj.Module,
-					)
-				}
-				if reloc.Addend != 0 {
-					return nil, fmt.Errorf(
-						"dynamic import call addend must be zero in module '%s'",
-						obj.Module,
-					)
-				}
-				at := textBase + int(reloc.At)
-				if at < 0 || at+4 > len(text) {
-					return nil, fmt.Errorf("dynamic import call out of range for '%s'", reloc.Name)
-				}
-				importCalls = append(importCalls, ImportCallRel32Reloc{At: at, Name: reloc.Name})
-			default:
-				return nil, fmt.Errorf("unsupported relocation kind %d", reloc.Kind)
-			}
+		if err := applyObjectRelocations(result, obj, textBases, rdataBases, dataBases); err != nil {
+			return nil, err
 		}
 	}
+	return result, nil
+}
 
-	return &Result{
-		Text:               text,
-		Data:               data,
-		Symbols:            symbols,
-		DataRelocs:         dataRelocs,
-		DataAbsRelocs:      dataAbsRelocs,
-		FuncAbsRelocs:      funcAbsRelocs,
-		DataFuncDispRelocs: dataFuncDispRelocs,
-		DataFuncAbsRelocs:  dataFuncAbsRelocs,
-		DataDataAbsRelocs:  dataDataAbsRelocs,
-		IATRelocs:          iatRelocs,
-		ImportCalls:        importCalls,
-		EntryOffset:        entryOffset,
-	}, nil
+func validateLinkInvocation(
+	objects []*tobj.Object,
+	mainName string,
+	entryStub []byte,
+	entryStubCallAt int,
+	entryOffset int,
+	expectedEntryParamSlots []int,
+) (int, error) {
+	if mainName == "" {
+		return 0, fmt.Errorf("missing main entry name")
+	}
+	if len(objects) == 0 {
+		return 0, fmt.Errorf("no objects to link")
+	}
+	if entryStubCallAt < 0 || entryStubCallAt+4 > len(entryStub) {
+		return 0, fmt.Errorf("entry stub call patch out of range")
+	}
+	if entryOffset < 0 || entryOffset > len(entryStub) {
+		return 0, fmt.Errorf("entry offset out of range")
+	}
+	if len(expectedEntryParamSlots) > 1 {
+		return 0, fmt.Errorf("multiple entry parameter contracts")
+	}
+	entryParamSlots := 0
+	if len(expectedEntryParamSlots) == 1 {
+		entryParamSlots = expectedEntryParamSlots[0]
+	}
+	if entryParamSlots < 0 {
+		return 0, fmt.Errorf("negative entry parameter contract")
+	}
+	return entryParamSlots, nil
+}
+
+func validateObjectBeforeLink(obj *tobj.Object) error {
+	if obj == nil {
+		return fmt.Errorf("nil object")
+	}
+	if obj.WireVersion() != tobj.CurrentObjectVersion() || obj.RequirementProfile == nil {
+		return fmt.Errorf(
+			"%s: module %q",
+			tobj.StaleObjectRebuildRequiredDiagnosticV1,
+			obj.Module,
+		)
+	}
+	if obj.Target == "" {
+		return fmt.Errorf("missing object target for module %q", obj.Module)
+	}
+	if !utf8.ValidString(obj.Module) || strings.IndexByte(obj.Module, 0) >= 0 {
+		return fmt.Errorf("invalid object module identity")
+	}
+	if obj.RequirementProfile.Target != obj.Target {
+		return fmt.Errorf("object contract table target mismatch for module %q", obj.Module)
+	}
+	if err := tobj.ValidateObjectRequirementProfileV1(*obj.RequirementProfile); err != nil {
+		return fmt.Errorf("%s: module %q: %w", tobj.StaleObjectRebuildRequiredDiagnosticV1, obj.Module, err)
+	}
+	for _, value := range []string{
+		obj.Target,
+		obj.Module,
+		obj.CompilerVersion,
+		obj.PublicAPIHash,
+		obj.MemoryPlanSchema,
+		obj.MemoryPlanDigest,
+		obj.MemoryLoweringSchema,
+		obj.MemoryLoweringDigest,
+	} {
+		if tobj.IsLifecycleReservedSymbolV1(value) {
+			return fmt.Errorf("ordinary object names reserved lifecycle symbol %q", value)
+		}
+	}
+	local := make(map[string]struct{}, len(obj.Symbols))
+	for _, sym := range obj.Symbols {
+		if sym.Name == "" || !utf8.ValidString(sym.Name) || strings.IndexByte(sym.Name, 0) >= 0 {
+			return fmt.Errorf("invalid symbol name in module %q", obj.Module)
+		}
+		if _, exists := local[sym.Name]; exists {
+			return fmt.Errorf("duplicate symbol %q inside module %q", sym.Name, obj.Module)
+		}
+		local[sym.Name] = struct{}{}
+		if tobj.IsLifecycleReservedSymbolV1(sym.Name) {
+			return fmt.Errorf("ordinary object defines reserved lifecycle symbol %q", sym.Name)
+		}
+		if sym.Name == tobj.ObjectContractUnionSymbolV1 {
+			return fmt.Errorf("ordinary object defines reserved object-contract union symbol")
+		}
+		if _, reserved := tobj.ParseObjectContractKindSymbolV1(sym.Name); reserved {
+			return fmt.Errorf("ordinary object defines reserved object-contract kind symbol %q", sym.Name)
+		}
+		sectionSize := 0
+		switch sym.Section {
+		case tobj.SymbolSectionCodeV1:
+			sectionSize = len(obj.Code)
+		case tobj.SymbolSectionRDataV1:
+			sectionSize = len(obj.RData)
+		case tobj.SymbolSectionDataV1:
+			sectionSize = len(obj.Data)
+		default:
+			return fmt.Errorf("invalid symbol section %d for %q", sym.Section, sym.Name)
+		}
+		if uint64(sym.Offset) >= uint64(sectionSize) {
+			return fmt.Errorf("symbol offset out of range for %q in module %q", sym.Name, obj.Module)
+		}
+		if sym.Section != tobj.SymbolSectionCodeV1 &&
+			(sym.HasSignature || sym.ParamSlots != 0 || sym.ReturnSlots != 0) {
+			return fmt.Errorf("non-Code symbol %q has call signature metadata", sym.Name)
+		}
+	}
+	for _, reloc := range obj.Relocs {
+		if !utf8.ValidString(reloc.Name) || strings.IndexByte(reloc.Name, 0) >= 0 {
+			return fmt.Errorf("invalid relocation name in module %q", obj.Module)
+		}
+		if tobj.IsLifecycleReservedSymbolV1(reloc.Name) {
+			return fmt.Errorf("ordinary object relocates reserved lifecycle symbol %q", reloc.Name)
+		}
+	}
+	return nil
+}
+
+func applyObjectRelocations(
+	result *Result,
+	obj *tobj.Object,
+	textBases, rdataBases, dataBases map[*tobj.Object]int,
+) error {
+	textBase := textBases[obj]
+	rdataBase := rdataBases[obj]
+	dataBase := dataBases[obj]
+	for _, reloc := range obj.Relocs {
+		switch reloc.Kind {
+		case tobj.RelocCallRel32, tobj.RelocFuncAddrDisp32:
+			if reloc.Name == "" || reloc.Addend != 0 {
+				return fmt.Errorf("code relocation kind %d has invalid name or addend in module %q", reloc.Kind, obj.Module)
+			}
+			target, ok := result.Symbols[reloc.Name]
+			if !ok {
+				return fmt.Errorf("unresolved Code symbol %q", reloc.Name)
+			}
+			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "code relocation")
+			if err != nil {
+				return err
+			}
+			if err := x64.PatchRel32(result.Text, at, target); err != nil {
+				return err
+			}
+		case tobj.RelocFuncAddrAbs32:
+			if reloc.Name == "" || reloc.Addend != 0 {
+				return fmt.Errorf("function address relocation has invalid name or addend in module %q", obj.Module)
+			}
+			target, ok := result.Symbols[reloc.Name]
+			if !ok {
+				return fmt.Errorf("unresolved Code symbol %q", reloc.Name)
+			}
+			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "function address relocation")
+			if err != nil {
+				return err
+			}
+			result.FuncAbsRelocs = append(result.FuncAbsRelocs, FuncAbs32Reloc{At: at, TargetOff: target})
+		case tobj.RelocRDataDisp32:
+			target, err := resolveRDataTarget(result, obj, rdataBase, reloc)
+			if err != nil {
+				return err
+			}
+			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "RData relocation")
+			if err != nil {
+				return err
+			}
+			result.RDataRelocs = append(result.RDataRelocs, RDataDisp32Reloc{At: at, TargetOff: target})
+		case tobj.RelocDataDisp32:
+			target, err := resolveDataTarget(result, obj, dataBase, reloc)
+			if err != nil {
+				return err
+			}
+			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "Data relocation")
+			if err != nil {
+				return err
+			}
+			result.DataRelocs = append(result.DataRelocs, DataDisp32Reloc{At: at, TargetOff: target})
+		case tobj.RelocDataAbs32:
+			if reloc.Name != "" || uint64(reloc.Addend) >= uint64(len(obj.Data)) {
+				return fmt.Errorf("absolute Data relocation target out of range in module %q", obj.Module)
+			}
+			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "absolute Data relocation")
+			if err != nil {
+				return err
+			}
+			result.DataAbsRelocs = append(result.DataAbsRelocs, DataAbs32Reloc{
+				At: at, TargetOff: dataBase + int(reloc.Addend),
+			})
+		case tobj.RelocDataFuncDisp32, tobj.RelocDataFuncAbs64:
+			width := 4
+			if reloc.Kind == tobj.RelocDataFuncAbs64 {
+				width = 8
+			}
+			if reloc.Name != "" || uint64(reloc.Addend) >= uint64(len(obj.Code)) {
+				return fmt.Errorf("Data-to-Code relocation target out of range in module %q", obj.Module)
+			}
+			at, err := checkedPatchOffset(dataBase, reloc.At, width, len(result.Data), "Data-to-Code relocation")
+			if err != nil {
+				return err
+			}
+			target := textBase + int(reloc.Addend)
+			if reloc.Kind == tobj.RelocDataFuncDisp32 {
+				result.DataFuncDispRelocs = append(result.DataFuncDispRelocs, DataFuncDisp32Reloc{At: at, TargetOff: target})
+			} else {
+				result.DataFuncAbsRelocs = append(result.DataFuncAbsRelocs, DataFuncAbs64Reloc{At: at, TargetOff: target})
+			}
+		case tobj.RelocDataDataAbs64:
+			if reloc.Name != "" || uint64(reloc.Addend) >= uint64(len(obj.Data)) {
+				return fmt.Errorf("Data-to-Data relocation target out of range in module %q", obj.Module)
+			}
+			at, err := checkedPatchOffset(dataBase, reloc.At, 8, len(result.Data), "Data-to-Data relocation")
+			if err != nil {
+				return err
+			}
+			result.DataDataAbsRelocs = append(result.DataDataAbsRelocs, DataDataAbs64Reloc{
+				At: at, TargetOff: dataBase + int(reloc.Addend),
+			})
+		case tobj.RelocIATDisp32:
+			if reloc.Name == "" || reloc.Addend != 0 {
+				return fmt.Errorf("IAT relocation has invalid name or addend in module %q", obj.Module)
+			}
+			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "IAT relocation")
+			if err != nil {
+				return err
+			}
+			result.IATRelocs = append(result.IATRelocs, IATDisp32Reloc{At: at, Name: reloc.Name})
+		case tobj.RelocImportCallRel32:
+			if reloc.Name == "" || reloc.Addend != 0 {
+				return fmt.Errorf("dynamic import call has invalid identity or addend in module %q", obj.Module)
+			}
+			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "dynamic import call")
+			if err != nil {
+				return err
+			}
+			result.ImportCalls = append(result.ImportCalls, ImportCallRel32Reloc{At: at, Name: reloc.Name})
+		default:
+			return fmt.Errorf("unsupported relocation kind %d", reloc.Kind)
+		}
+	}
+	return nil
+}
+
+func resolveRDataTarget(
+	result *Result,
+	obj *tobj.Object,
+	rdataBase int,
+	reloc tobj.Reloc,
+) (int, error) {
+	if reloc.Name == "" {
+		if uint64(reloc.Addend) >= uint64(len(obj.RData)) {
+			return 0, fmt.Errorf("RData relocation target out of range in module %q", obj.Module)
+		}
+		return rdataBase + int(reloc.Addend), nil
+	}
+	base, ok := result.RDataSymbols[reloc.Name]
+	if !ok {
+		return 0, fmt.Errorf("unresolved RData symbol %q", reloc.Name)
+	}
+	if reloc.Name == tobj.ObjectContractUnionSymbolV1 && reloc.Addend != 0 {
+		return 0, fmt.Errorf("fixed object-contract union row addend is forbidden")
+	}
+	if _, reserved := tobj.ParseObjectContractKindSymbolV1(reloc.Name); reserved && reloc.Addend != 0 {
+		return 0, fmt.Errorf("fixed object-contract kind-row addend is forbidden")
+	}
+	target := uint64(base) + uint64(reloc.Addend)
+	if target >= uint64(len(result.RData)) {
+		return 0, fmt.Errorf("RData relocation target out of range for %q", reloc.Name)
+	}
+	return int(target), nil
+}
+
+func resolveDataTarget(
+	result *Result,
+	obj *tobj.Object,
+	dataBase int,
+	reloc tobj.Reloc,
+) (int, error) {
+	if reloc.Name == "" {
+		if uint64(reloc.Addend) >= uint64(len(obj.Data)) {
+			return 0, fmt.Errorf("Data relocation target out of range in module %q", obj.Module)
+		}
+		return dataBase + int(reloc.Addend), nil
+	}
+	base, ok := result.DataSymbols[reloc.Name]
+	if !ok {
+		return 0, fmt.Errorf("unresolved Data symbol %q", reloc.Name)
+	}
+	target := uint64(base) + uint64(reloc.Addend)
+	if target >= uint64(len(result.Data)) {
+		return 0, fmt.Errorf("Data relocation target out of range for %q", reloc.Name)
+	}
+	return int(target), nil
+}
+
+func checkedPatchOffset(base int, offset uint32, width, limit int, label string) (int, error) {
+	if base < 0 || width < 0 || limit < 0 {
+		return 0, fmt.Errorf("%s out of range", label)
+	}
+	start := uint64(base) + uint64(offset)
+	end := start + uint64(width)
+	if end < start || end > uint64(limit) {
+		return 0, fmt.Errorf("%s out of range", label)
+	}
+	return int(start), nil
+}
+
+func appendAlignment(raw []byte, alignment int) []byte {
+	padding := (-len(raw)) & (alignment - 1)
+	return append(raw, make([]byte, padding)...)
 }
 
 func CollectImports(iatRelocs []IATDisp32Reloc, extra []string) []string {

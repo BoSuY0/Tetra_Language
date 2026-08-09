@@ -16,6 +16,7 @@ type Options struct {
 type LeaPatch struct {
 	At        int
 	DataIndex int
+	Mutable   bool
 }
 
 type PatchKind uint8
@@ -190,27 +191,55 @@ func BuildObjectWithDataPrefix(
 		)
 	}
 
-	dataOffsets := make([]int, len(dataBlobs))
-	dataSize := 0
-	for i, blob := range dataBlobs {
-		dataOffsets[i] = dataSize
-		dataSize += len(blob)
+	dataPrefixCount := len(dataPrefix)
+	mutableBlobs := make([]bool, len(dataBlobs))
+	for index := 0; index < dataPrefixCount; index++ {
+		mutableBlobs[index] = true
 	}
-	data := make([]byte, 0, dataSize)
-	for _, blob := range dataBlobs {
-		data = append(data, blob...)
-	}
-
 	for _, patch := range leaPatches {
 		if err := validatePatchOffset("data", patch.At); err != nil {
 			return nil, err
 		}
-		if patch.DataIndex < 0 || patch.DataIndex >= len(dataOffsets) {
+		if patch.DataIndex < 0 || patch.DataIndex >= len(dataBlobs) {
 			return nil, fmt.Errorf("invalid data patch index %d", patch.DataIndex)
 		}
-		addend := dataOffsets[patch.DataIndex]
+		if patch.Mutable {
+			mutableBlobs[patch.DataIndex] = true
+		}
+	}
+
+	dataOffsets := make([]int, len(dataBlobs))
+	rdataOffsets := make([]int, len(dataBlobs))
+	dataSize := 0
+	rdataSize := 0
+	for index, blob := range dataBlobs {
+		if mutableBlobs[index] {
+			dataOffsets[index] = dataSize
+			dataSize += len(blob)
+			continue
+		}
+		rdataOffsets[index] = rdataSize
+		rdataSize += len(blob)
+	}
+	data := make([]byte, 0, dataSize)
+	rdata := make([]byte, 0, rdataSize)
+	for index, blob := range dataBlobs {
+		if mutableBlobs[index] {
+			data = append(data, blob...)
+			continue
+		}
+		rdata = append(rdata, blob...)
+	}
+
+	for _, patch := range leaPatches {
+		relocKind := tobj.RelocRDataDisp32
+		addend := rdataOffsets[patch.DataIndex]
+		if mutableBlobs[patch.DataIndex] {
+			relocKind = tobj.RelocDataDisp32
+			addend = dataOffsets[patch.DataIndex]
+		}
 		relocs = append(relocs, tobj.Reloc{
-			Kind:   tobj.RelocDataDisp32,
+			Kind:   relocKind,
 			At:     uint32(patch.At),
 			Name:   "",
 			Addend: uint32(addend),
@@ -232,12 +261,15 @@ func BuildObjectWithDataPrefix(
 		symbols = append(symbols, sym)
 	}
 
-	return &tobj.Object{Code: code, Data: data, Symbols: symbols, Relocs: relocs}, nil
+	return &tobj.Object{
+		Code: code, RData: rdata, Data: data, Symbols: symbols, Relocs: relocs,
+	}, nil
 }
 
 func symbolForIRFunc(name string, offset int, fn ir.IRFunc) (tobj.Symbol, error) {
 	sym := tobj.Symbol{
 		Name:         name,
+		Section:      tobj.SymbolSectionCodeV1,
 		Offset:       uint32(offset),
 		HasSignature: true,
 		ParamSlots:   fn.ParamSlots,

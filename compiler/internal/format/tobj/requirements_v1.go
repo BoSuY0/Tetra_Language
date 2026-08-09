@@ -1,6 +1,9 @@
 package tobj
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"reflect"
 	"sort"
@@ -73,7 +76,8 @@ const (
 const objectRequirementKnownMaskV1 ObjectRequirementV1 = (1 << 18) - 1
 
 type ObjectRequirementRowIdentityV1 struct {
-	Kind ObjectContractKindV1 `json:"kind"`
+	Kind   ObjectContractKindV1 `json:"kind"`
+	Digest [32]byte             `json:"digest"`
 }
 
 type ObjectRequirementProfileV1 struct {
@@ -137,7 +141,7 @@ func DeriveObjectRequirementsV1(
 		}
 	}
 	requirements = closeObjectRequirementsV1(requirements)
-	rows, err := projectObjectRequirementRowsV1(requirements)
+	rows, err := projectObjectRequirementRowsV1(target, requirements)
 	if err != nil {
 		return ObjectRequirementProfileV1{}, err
 	}
@@ -171,7 +175,7 @@ func MergeObjectRequirementProfilesV1(
 		requirements |= profile.Requirements
 	}
 	requirements = closeObjectRequirementsV1(requirements)
-	rows, err := projectObjectRequirementRowsV1(requirements)
+	rows, err := projectObjectRequirementRowsV1(target, requirements)
 	if err != nil {
 		return ObjectRequirementProfileV1{}, err
 	}
@@ -201,7 +205,7 @@ func ValidateObjectRequirementProfileV1(profile ObjectRequirementProfileV1) erro
 	if closed != profile.Requirements {
 		return fmt.Errorf("object requirements v1: requirement bits are not transitively closed")
 	}
-	wantRows, err := projectObjectRequirementRowsV1(profile.Requirements)
+	wantRows, err := projectObjectRequirementRowsV1(profile.Target, profile.Requirements)
 	if err != nil {
 		return err
 	}
@@ -269,6 +273,7 @@ func closeObjectRequirementsV1(bits ObjectRequirementV1) ObjectRequirementV1 {
 }
 
 func projectObjectRequirementRowsV1(
+	target string,
 	bits ObjectRequirementV1,
 ) ([]ObjectRequirementRowIdentityV1, error) {
 	rows := map[ObjectContractKindV1]struct{}{
@@ -355,9 +360,144 @@ func projectObjectRequirementRowsV1(
 	sort.Ints(kinds)
 	out := make([]ObjectRequirementRowIdentityV1, len(kinds))
 	for i, kind := range kinds {
-		out[i] = ObjectRequirementRowIdentityV1{Kind: ObjectContractKindV1(kind)}
+		contractKind := ObjectContractKindV1(kind)
+		digest, err := objectContractDigestV1(target, contractKind)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = ObjectRequirementRowIdentityV1{Kind: contractKind, Digest: digest}
 	}
 	return out, nil
+}
+
+// NewObjectRequirementProfileV1 builds the exact closed TOBJ v8 requirement
+// table for one target. Callers supply typed requirement bits, never row names.
+func NewObjectRequirementProfileV1(
+	target string,
+	requirements ObjectRequirementV1,
+) (ObjectRequirementProfileV1, error) {
+	if target == "" {
+		return ObjectRequirementProfileV1{}, fmt.Errorf("object requirements v1: target is empty")
+	}
+	if requirements&^objectRequirementKnownMaskV1 != 0 {
+		return ObjectRequirementProfileV1{}, fmt.Errorf("object requirements v1: unknown bits")
+	}
+	requirements = closeObjectRequirementsV1(requirements)
+	rows, err := projectObjectRequirementRowsV1(target, requirements)
+	if err != nil {
+		return ObjectRequirementProfileV1{}, err
+	}
+	profile := ObjectRequirementProfileV1{
+		Schema:       ObjectRequirementProfileSchemaV1,
+		Target:       target,
+		Requirements: requirements,
+		Rows:         rows,
+	}
+	if err := ValidateObjectRequirementProfileV1(profile); err != nil {
+		return ObjectRequirementProfileV1{}, err
+	}
+	return profile, nil
+}
+
+// ObjectContractTableBytesV1 returns the exact TOBJ v8 header16 plus sorted
+// rows40 image. The same bytes are used by the object writer, cache/LTO
+// identity, and the final linker capability union.
+func ObjectContractTableBytesV1(profile ObjectRequirementProfileV1) ([]byte, error) {
+	if err := ValidateObjectRequirementProfileV1(profile); err != nil {
+		return nil, err
+	}
+	if len(profile.Rows) > 64 {
+		return nil, fmt.Errorf("object requirements v1: row count exceeds 64")
+	}
+	raw := make([]byte, 16+40*len(profile.Rows))
+	binary.LittleEndian.PutUint32(raw[0:4], uint32(len(profile.Rows)))
+	binary.LittleEndian.PutUint32(raw[4:8], 0)
+	binary.LittleEndian.PutUint64(raw[8:16], uint64(profile.Requirements))
+	for index, row := range profile.Rows {
+		offset := 16 + index*40
+		binary.LittleEndian.PutUint32(raw[offset:offset+4], uint32(row.Kind))
+		binary.LittleEndian.PutUint32(raw[offset+4:offset+8], 0)
+		copy(raw[offset+8:offset+40], row.Digest[:])
+	}
+	return raw, nil
+}
+
+// ParseObjectContractTableBytesV1 parses the exact standalone header16 plus
+// sorted rows40 image used by TOBJ v8, declarations, cache/LTO identity, and
+// the linker capability union.
+func ParseObjectContractTableBytesV1(
+	target string,
+	raw []byte,
+) (ObjectRequirementProfileV1, error) {
+	if target == "" {
+		return ObjectRequirementProfileV1{}, fmt.Errorf("object requirements v1: target is empty")
+	}
+	if len(raw) < 16 || len(raw) > 16+64*40 {
+		return ObjectRequirementProfileV1{}, fmt.Errorf(
+			"object contract table byte extent %d is out of range",
+			len(raw),
+		)
+	}
+	rowCount := binary.LittleEndian.Uint32(raw[0:4])
+	if rowCount > 64 || len(raw) != 16+int(rowCount)*40 {
+		return ObjectRequirementProfileV1{}, fmt.Errorf(
+			"object contract table byte extent does not match row count %d",
+			rowCount,
+		)
+	}
+	if binary.LittleEndian.Uint32(raw[4:8]) != 0 {
+		return ObjectRequirementProfileV1{}, fmt.Errorf("object contract table reserved field is nonzero")
+	}
+	requirements := ObjectRequirementV1(binary.LittleEndian.Uint64(raw[8:16]))
+	if requirements&^objectRequirementKnownMaskV1 != 0 {
+		return ObjectRequirementProfileV1{}, fmt.Errorf("object contract table has unknown requirement bits")
+	}
+	rows := make([]ObjectRequirementRowIdentityV1, rowCount)
+	var previous ObjectContractKindV1
+	for index := range rows {
+		offset := 16 + index*40
+		kind := ObjectContractKindV1(binary.LittleEndian.Uint32(raw[offset : offset+4]))
+		if kind < ObjectContractScalarSourceV1 || kind > ObjectContractActorRuntimeIntegratedV1 {
+			return ObjectRequirementProfileV1{}, fmt.Errorf("object contract table has unknown contract kind %d", kind)
+		}
+		if index != 0 && kind <= previous {
+			return ObjectRequirementProfileV1{}, fmt.Errorf("object contract table kinds are not strictly increasing")
+		}
+		if binary.LittleEndian.Uint32(raw[offset+4:offset+8]) != 0 {
+			return ObjectRequirementProfileV1{}, fmt.Errorf("object contract row %d flags are nonzero", index)
+		}
+		var digest [32]byte
+		copy(digest[:], raw[offset+8:offset+40])
+		want, err := objectContractDigestV1(target, kind)
+		if err != nil {
+			return ObjectRequirementProfileV1{}, err
+		}
+		if !bytes.Equal(digest[:], want[:]) {
+			return ObjectRequirementProfileV1{}, fmt.Errorf("object contract row kind %d digest mismatch", kind)
+		}
+		rows[index] = ObjectRequirementRowIdentityV1{Kind: kind, Digest: digest}
+		previous = kind
+	}
+	profile := ObjectRequirementProfileV1{
+		Schema:       ObjectRequirementProfileSchemaV1,
+		Target:       target,
+		Requirements: requirements,
+		Rows:         rows,
+	}
+	if err := ValidateObjectRequirementProfileV1(profile); err != nil {
+		return ObjectRequirementProfileV1{}, err
+	}
+	return profile, nil
+}
+
+func ObjectContractTableDigestV1(
+	profile ObjectRequirementProfileV1,
+) ([32]byte, error) {
+	raw, err := ObjectContractTableBytesV1(profile)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(raw), nil
 }
 
 func isMemoryIRKindV1(kind ir.IRInstrKind) bool {

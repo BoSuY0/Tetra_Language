@@ -59,6 +59,7 @@ func buildSysVX64Object(target string, sysWrite uint32, sysExit uint32) (*tobj.O
 		Data:   data,
 		Symbols: []tobj.Symbol{{
 			Name:              contract.Symbol,
+			Section:           tobj.SymbolSectionCodeV1,
 			Offset:            0,
 			HasSignature:      true,
 			ParamSlots:        contract.ParamSlots,
@@ -67,6 +68,9 @@ func buildSysVX64Object(target string, sysWrite uint32, sysExit uint32) (*tobj.O
 			ContractDigest:    contract.DigestBytes,
 		}},
 		Relocs: relocs,
+	}
+	if err := applyScalarObjectContractV1(obj); err != nil {
+		return nil, err
 	}
 	if err := ValidateObject(obj); err != nil {
 		return nil, err

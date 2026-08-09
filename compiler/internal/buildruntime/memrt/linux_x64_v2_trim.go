@@ -24,7 +24,8 @@ func buildLinuxX64TrimCandidateObject() (*tobj.Object, error) {
 	emitter := &x64.Emitter{Buf: append([]byte(nil), obj.Code...)}
 	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
 	obj.Symbols = append(obj.Symbols, tobj.Symbol{
-		Name: contract.Name, Offset: uint32(len(emitter.Buf)),
+		Name: contract.Name, Section: tobj.SymbolSectionCodeV1,
+		Offset:       uint32(len(emitter.Buf)),
 		HasSignature: true, ParamSlots: contract.ParamSlots,
 		ReturnSlots: contract.ReturnSlots, HasContractDigest: true,
 		ContractDigest: contract.Digest,

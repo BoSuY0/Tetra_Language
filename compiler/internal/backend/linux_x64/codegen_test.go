@@ -27,8 +27,8 @@ func TestCodegenObjectLinuxX64SetsTargetAndUsesSysVRelocs(t *testing.T) {
 	if len(obj.Code) == 0 {
 		t.Fatalf("expected object code")
 	}
-	if !bytes.Contains(obj.Data, []byte("hello")) {
-		t.Fatalf("data = %q, want hello literal", string(obj.Data))
+	if !bytes.Contains(obj.RData, []byte("hello")) {
+		t.Fatalf("rdata = %q, want hello literal", string(obj.RData))
 	}
 	if hasRelocKind(obj.Relocs, tobj.RelocIATDisp32) {
 		t.Fatalf("linux object unexpectedly collected Windows IAT relocs: %#v", obj.Relocs)
@@ -52,11 +52,11 @@ func TestCodegenObjectLinuxX64EmptyStringLiteralHasNoDataReloc(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CodegenObjectLinuxX64 empty string: %v", err)
 	}
-	if len(obj.Data) != 0 {
-		t.Fatalf("data = %q, want empty data section", string(obj.Data))
+	if len(obj.RData) != 0 {
+		t.Fatalf("rdata = %q, want empty immutable data section", string(obj.RData))
 	}
-	if hasRelocKind(obj.Relocs, tobj.RelocDataDisp32) {
-		t.Fatalf("empty string emitted data relocation into empty data section: %#v", obj.Relocs)
+	if hasRelocKind(obj.Relocs, tobj.RelocRDataDisp32) {
+		t.Fatalf("empty string emitted RData relocation into empty RData section: %#v", obj.Relocs)
 	}
 	if err := tobj.WriteObject(filepath.Join(t.TempDir(), "empty-string.tobj"), obj); err != nil {
 		t.Fatalf("WriteObject empty-string object: %v", err)

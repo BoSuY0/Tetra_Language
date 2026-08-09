@@ -10,6 +10,7 @@ import (
 	"strings"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/cache"
+	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/islandkernel"
 	"tetra_language/compiler/internal/lower"
@@ -3455,7 +3456,12 @@ func FormatProgram(prog *ir.IRProgram) string {
 			case ir.IRLabel, ir.IRJmp, ir.IRJmpIfZero:
 				fmt.Fprintf(&b, " label:%d", instr.Label)
 			case ir.IRStrLit:
-				fmt.Fprintf(&b, " bytes:%d", len(instr.Str))
+				fmt.Fprintf(
+					&b,
+					" bytes:%d storage:%d",
+					len(instr.Str),
+					instr.BlobStorage,
+				)
 			}
 			if instr.ProofID != "" {
 				fmt.Fprintf(&b, " proof:%s", instr.ProofID)
@@ -4865,15 +4871,20 @@ func p17ClosureModuleSummaryFixture() (cache.IncrementalModuleSummary, error) {
 	if err != nil {
 		return cache.IncrementalModuleSummary{}, err
 	}
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", 0)
+	if err != nil {
+		return cache.IncrementalModuleSummary{}, err
+	}
 	return cache.BuildIncrementalModuleSummary(cache.IncrementalModuleSummaryInput{
-		Module:           "app.main",
-		Target:           "linux-x64",
-		BuildTag:         "p17-safe-semantics-closure",
-		Source:           []byte("module app.main\n"),
-		DependencyHash:   depHash,
-		PublicAPIHash:    "sha256:p17closureapp",
-		ExternalCallees:  []string{"math.core.add"},
-		ExternalTypeDeps: []string{"math.core.Vec"},
+		Module:             "app.main",
+		Target:             "linux-x64",
+		BuildTag:           "p17-safe-semantics-closure",
+		Source:             []byte("module app.main\n"),
+		DependencyHash:     depHash,
+		PublicAPIHash:      "sha256:p17closureapp",
+		ExternalCallees:    []string{"math.core.add"},
+		ExternalTypeDeps:   []string{"math.core.Vec"},
+		RequirementProfile: profile,
 	})
 }
 
@@ -5216,16 +5227,21 @@ func ltoIncrementalModuleSummaryRow() PGOLTOTargetCPUCoverageRow {
 	if err != nil {
 		return ltoIncrementalModuleSummaryFailureRow(err)
 	}
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", 0)
+	if err != nil {
+		return ltoIncrementalModuleSummaryFailureRow(err)
+	}
 	summary, err := cache.BuildIncrementalModuleSummary(
 		cache.IncrementalModuleSummaryInput{
-			Module:           "app.main",
-			Target:           "linux-x64",
-			BuildTag:         "alloc-stack-v1",
-			Source:           []byte("module app.main\n"),
-			DependencyHash:   depHash,
-			PublicAPIHash:    "sha256:p17ltoapp",
-			ExternalCallees:  []string{"math.core.add"},
-			ExternalTypeDeps: []string{"math.core.Vec"},
+			Module:             "app.main",
+			Target:             "linux-x64",
+			BuildTag:           "alloc-stack-v1",
+			Source:             []byte("module app.main\n"),
+			DependencyHash:     depHash,
+			PublicAPIHash:      "sha256:p17ltoapp",
+			ExternalCallees:    []string{"math.core.add"},
+			ExternalTypeDeps:   []string{"math.core.Vec"},
+			RequirementProfile: profile,
 		},
 	)
 	if err != nil {

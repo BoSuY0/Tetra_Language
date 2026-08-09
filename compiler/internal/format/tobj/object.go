@@ -8,11 +8,14 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
 	objectMagic   = "TOBJ"
-	objectVersion = 7
+	objectVersion = 8
+
+	ObjectFormatIdentityV8 = "TOBJ-v8"
 
 	ContractDigestPrefix = "sha256:"
 
@@ -32,19 +35,29 @@ type Object struct {
 	MemoryPlanDigest     string
 	MemoryLoweringSchema string
 	MemoryLoweringDigest string
-	// RequirementProfile is the validated typed-IR handoff consumed by the
-	// TOBJ v8 writer successor. TOBJ v7 deliberately does not serialize it.
+	// RequirementProfile is the validated typed-IR handoff serialized as the
+	// closed TOBJ v8 object-contract table.
 	RequirementProfile *ObjectRequirementProfileV1
 	SrcHash            [32]byte
 	WorldSigHash       [32]byte
 	Code               []byte
+	RData              []byte
 	Data               []byte
 	Symbols            []Symbol
 	Relocs             []Reloc
 }
 
+type SymbolSectionV1 uint8
+
+const (
+	SymbolSectionCodeV1  SymbolSectionV1 = 1
+	SymbolSectionRDataV1 SymbolSectionV1 = 2
+	SymbolSectionDataV1  SymbolSectionV1 = 3
+)
+
 type Symbol struct {
 	Name              string
+	Section           SymbolSectionV1
 	Offset            uint32
 	HasSignature      bool
 	ParamSlots        int
@@ -60,20 +73,21 @@ type RelocKind uint8
 const (
 	RelocCallRel32      RelocKind = 1
 	RelocIATDisp32      RelocKind = 2
-	RelocDataDisp32     RelocKind = 3
 	RelocFuncAddrDisp32 RelocKind = 4
 	RelocDataAbs32      RelocKind = 5
 	RelocFuncAddrAbs32  RelocKind = 6
+	RelocRDataDisp32    RelocKind = 7
+	RelocDataDisp32     RelocKind = 8
 	// RelocImportCallRel32 is a direct call to a versioned, trusted dynamic
 	// import identity. It is emitted only by the trusted native loader; ordinary
 	// Tetra code cannot author external imports.
-	RelocImportCallRel32 RelocKind = 7
+	RelocImportCallRel32 RelocKind = 9
 	// RelocDataFuncDisp32 patches a PC-relative function address stored in Data.
-	RelocDataFuncDisp32 RelocKind = 8
+	RelocDataFuncDisp32 RelocKind = 10
 	// RelocDataFuncAbs64 patches an absolute function address stored in Data.
-	RelocDataFuncAbs64 RelocKind = 9
+	RelocDataFuncAbs64 RelocKind = 11
 	// RelocDataDataAbs64 patches an absolute data address stored in Data.
-	RelocDataDataAbs64 RelocKind = 10
+	RelocDataDataAbs64 RelocKind = 12
 )
 
 type Reloc struct {
@@ -84,11 +98,21 @@ type Reloc struct {
 }
 
 func WriteObject(path string, obj *Object) error {
-	var buf bytes.Buffer
-	if err := writeObject(&buf, obj); err != nil {
+	raw, err := MarshalObject(obj)
+	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, buf.Bytes(), 0o644)
+	return os.WriteFile(path, raw, 0o644)
+}
+
+// MarshalObject returns the canonical TOBJ v8 wire image without introducing
+// a filesystem boundary. Runtime trust authenticates this exact image.
+func MarshalObject(obj *Object) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := writeObject(&buf, obj); err != nil {
+		return nil, err
+	}
+	return append([]byte(nil), buf.Bytes()...), nil
 }
 
 func CurrentObjectVersion() uint8 {
@@ -142,124 +166,197 @@ func ReadObject(path string) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readObject(bytes.NewReader(data))
+	return ParseObject(data)
+}
+
+// ParseObject strictly parses one bounded TOBJ v8 wire image and rejects any
+// trailing byte. Deserialization always returns an ordinary object.
+func ParseObject(raw []byte) (*Object, error) {
+	return readObject(bytes.NewReader(raw))
 }
 
 func writeObject(w io.Writer, obj *Object) error {
 	if obj == nil {
 		return fmt.Errorf("missing object")
 	}
-	if err := validateSymbolTable(obj.Symbols, len(obj.Code)); err != nil {
+	if obj.Version != 0 && obj.Version != objectVersion {
+		return fmt.Errorf("%s: got version %d", StaleObjectRebuildRequiredDiagnosticV1, obj.Version)
+	}
+	if obj.RequirementProfile == nil {
+		return fmt.Errorf("missing object contract table")
+	}
+	if err := validateObjectStrings(obj); err != nil {
 		return err
 	}
-	if _, err := w.Write([]byte(objectMagic)); err != nil {
+	if err := validateObjectReservedNames(obj); err != nil {
 		return err
 	}
-	if err := writeU8(w, objectVersion); err != nil {
+	profile := CloneObjectRequirementProfileV1(*obj.RequirementProfile)
+	if profile.Target != obj.Target {
+		return fmt.Errorf(
+			"object contract table target mismatch: profile %q object %q",
+			profile.Target,
+			obj.Target,
+		)
+	}
+	if err := ValidateObjectRequirementProfileV1(profile); err != nil {
 		return err
 	}
-	if err := writeString(w, obj.Target); err != nil {
+	if len(profile.Rows) > 64 {
+		return fmt.Errorf("object contract table row count %d exceeds 64", len(profile.Rows))
+	}
+	if err := validateSymbolTable(obj.Symbols, len(obj.Code), len(obj.RData), len(obj.Data)); err != nil {
 		return err
 	}
-	if err := writeString(w, obj.Module); err != nil {
+	if err := checkedSectionLengths(obj); err != nil {
 		return err
 	}
-	if _, err := w.Write(obj.SrcHash[:]); err != nil {
+
+	var buf bytes.Buffer
+	if _, err := buf.Write([]byte(objectMagic)); err != nil {
 		return err
 	}
-	if _, err := w.Write(obj.WorldSigHash[:]); err != nil {
+	if err := writeU8(&buf, objectVersion); err != nil {
 		return err
 	}
-	if err := writeString(w, obj.CompilerVersion); err != nil {
+	if err := writeString(&buf, obj.Target); err != nil {
 		return err
 	}
-	if err := writeString(w, obj.PublicAPIHash); err != nil {
+	if err := writeString(&buf, obj.Module); err != nil {
 		return err
 	}
-	if err := writeString(w, obj.MemoryPlanSchema); err != nil {
+	if _, err := buf.Write(obj.SrcHash[:]); err != nil {
 		return err
 	}
-	if err := writeString(w, obj.MemoryPlanDigest); err != nil {
+	if _, err := buf.Write(obj.WorldSigHash[:]); err != nil {
 		return err
 	}
-	if err := writeString(w, obj.MemoryLoweringSchema); err != nil {
+	if err := writeString(&buf, obj.CompilerVersion); err != nil {
 		return err
 	}
-	if err := writeString(w, obj.MemoryLoweringDigest); err != nil {
+	if err := writeString(&buf, obj.PublicAPIHash); err != nil {
 		return err
 	}
-	if err := writeU32(w, uint32(len(obj.Code))); err != nil {
+	if err := writeString(&buf, obj.MemoryPlanSchema); err != nil {
 		return err
 	}
-	if _, err := w.Write(obj.Code); err != nil {
+	if err := writeString(&buf, obj.MemoryPlanDigest); err != nil {
 		return err
 	}
-	if err := writeU32(w, uint32(len(obj.Data))); err != nil {
+	if err := writeString(&buf, obj.MemoryLoweringSchema); err != nil {
 		return err
 	}
-	if _, err := w.Write(obj.Data); err != nil {
+	if err := writeString(&buf, obj.MemoryLoweringDigest); err != nil {
 		return err
 	}
-	if err := writeU32(w, uint32(len(obj.Symbols))); err != nil {
+	for buf.Len()%8 != 0 {
+		if err := writeU8(&buf, 0); err != nil {
+			return err
+		}
+	}
+	if err := writeU32(&buf, uint32(len(profile.Rows))); err != nil {
+		return err
+	}
+	if err := writeU32(&buf, 0); err != nil {
+		return err
+	}
+	if err := writeU64(&buf, uint64(profile.Requirements)); err != nil {
+		return err
+	}
+	for _, row := range profile.Rows {
+		if err := writeU32(&buf, uint32(row.Kind)); err != nil {
+			return err
+		}
+		if err := writeU32(&buf, 0); err != nil {
+			return err
+		}
+		if _, err := buf.Write(row.Digest[:]); err != nil {
+			return err
+		}
+	}
+	if err := writeU32(&buf, uint32(len(obj.Code))); err != nil {
+		return err
+	}
+	if _, err := buf.Write(obj.Code); err != nil {
+		return err
+	}
+	if err := writeU32(&buf, uint32(len(obj.RData))); err != nil {
+		return err
+	}
+	if _, err := buf.Write(obj.RData); err != nil {
+		return err
+	}
+	if err := writeU32(&buf, uint32(len(obj.Data))); err != nil {
+		return err
+	}
+	if _, err := buf.Write(obj.Data); err != nil {
+		return err
+	}
+	if err := writeU32(&buf, uint32(len(obj.Symbols))); err != nil {
 		return err
 	}
 	for _, sym := range obj.Symbols {
-		if err := writeString(w, sym.Name); err != nil {
+		if err := writeString(&buf, sym.Name); err != nil {
 			return err
 		}
-		if err := writeU32(w, sym.Offset); err != nil {
+		if err := writeU8(&buf, uint8(sym.Section)); err != nil {
 			return err
 		}
-		if err := writeBool(w, sym.HasSignature); err != nil {
+		if err := writeU32(&buf, sym.Offset); err != nil {
 			return err
 		}
-		if err := writeU32(w, uint32(sym.ParamSlots)); err != nil {
+		if err := writeBool(&buf, sym.HasSignature); err != nil {
 			return err
 		}
-		if err := writeU32(w, uint32(sym.ReturnSlots)); err != nil {
+		if err := writeU32(&buf, uint32(sym.ParamSlots)); err != nil {
 			return err
 		}
-		if err := writeBool(w, sym.HasContractDigest); err != nil {
+		if err := writeU32(&buf, uint32(sym.ReturnSlots)); err != nil {
+			return err
+		}
+		if err := writeBool(&buf, sym.HasContractDigest); err != nil {
 			return err
 		}
 		if sym.HasContractDigest {
-			if _, err := w.Write(sym.ContractDigest[:]); err != nil {
+			if _, err := buf.Write(sym.ContractDigest[:]); err != nil {
 				return err
 			}
 		}
-		if err := writeBool(w, sym.HasCallABIDigest); err != nil {
+		if err := writeBool(&buf, sym.HasCallABIDigest); err != nil {
 			return err
 		}
 		if sym.HasCallABIDigest {
-			if _, err := w.Write(sym.CallABIDigest[:]); err != nil {
+			if _, err := buf.Write(sym.CallABIDigest[:]); err != nil {
 				return err
 			}
 		}
 	}
-	if err := writeU32(w, uint32(len(obj.Relocs))); err != nil {
+	if err := writeU32(&buf, uint32(len(obj.Relocs))); err != nil {
 		return err
 	}
 	for _, reloc := range obj.Relocs {
-		if err := validateRelocRecord(reloc, len(obj.Code), len(obj.Data)); err != nil {
+		if err := validateRelocRecord(reloc, len(obj.Code), len(obj.RData), len(obj.Data)); err != nil {
 			return err
 		}
-		if err := writeU8(w, uint8(reloc.Kind)); err != nil {
+		if err := writeU8(&buf, uint8(reloc.Kind)); err != nil {
 			return err
 		}
-		if err := writeU32(w, reloc.At); err != nil {
+		if err := writeU32(&buf, reloc.At); err != nil {
 			return err
 		}
-		if err := writeString(w, reloc.Name); err != nil {
+		if err := writeString(&buf, reloc.Name); err != nil {
 			return err
 		}
-		if err := writeU32(w, reloc.Addend); err != nil {
+		if err := writeU32(&buf, reloc.Addend); err != nil {
 			return err
 		}
 	}
-	return nil
+	_, err := w.Write(buf.Bytes())
+	return err
 }
 
 func readObject(r io.Reader) (*Object, error) {
+	startRemaining, hasLength := objectRemainingBytes(r)
 	var magic [4]byte
 	if _, err := io.ReadFull(r, magic[:]); err != nil {
 		return nil, err
@@ -271,8 +368,7 @@ func readObject(r io.Reader) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if version != 2 && version != 3 && version != 4 && version != 5 && version != 6 &&
-		version != objectVersion {
+	if version != objectVersion {
 		if version > objectVersion {
 			return nil, fmt.Errorf(
 				"unsupported future object version %d (max %d)",
@@ -280,7 +376,7 @@ func readObject(r io.Reader) (*Object, error) {
 				objectVersion,
 			)
 		}
-		return nil, fmt.Errorf("unsupported object version %d", version)
+		return nil, fmt.Errorf("%s: got version %d", StaleObjectRebuildRequiredDiagnosticV1, version)
 	}
 	target, err := readString(r)
 	if err != nil {
@@ -298,45 +394,127 @@ func readObject(r io.Reader) (*Object, error) {
 	if _, err := io.ReadFull(r, worldSig[:]); err != nil {
 		return nil, err
 	}
-	compilerVersion := ""
-	publicAPIHash := ""
-	if version >= 3 {
-		compilerVersion, err = readString(r)
-		if err != nil {
-			return nil, err
+	compilerVersion, err := readString(r)
+	if err != nil {
+		return nil, err
+	}
+	publicAPIHash, err := readString(r)
+	if err != nil {
+		return nil, err
+	}
+	memoryPlanSchema, err := readString(r)
+	if err != nil {
+		return nil, err
+	}
+	memoryPlanDigest, err := readString(r)
+	if err != nil {
+		return nil, err
+	}
+	memoryLoweringSchema, err := readString(r)
+	if err != nil {
+		return nil, err
+	}
+	memoryLoweringDigest, err := readString(r)
+	if err != nil {
+		return nil, err
+	}
+	if !hasLength {
+		return nil, fmt.Errorf("TOBJ v8 reader requires bounded input")
+	}
+	remaining, _ := objectRemainingBytes(r)
+	consumed := startRemaining - remaining
+	padding := (8 - consumed%8) % 8
+	if padding != 0 {
+		pad := make([]byte, padding)
+		if _, err := io.ReadFull(r, pad); err != nil {
+			return nil, fmt.Errorf("truncated object contract-table padding: %w", err)
 		}
-		publicAPIHash, err = readString(r)
-		if err != nil {
-			return nil, err
+		if !bytes.Equal(pad, make([]byte, padding)) {
+			return nil, fmt.Errorf("object contract-table padding must be zero")
 		}
 	}
-	memoryPlanSchema := ""
-	memoryPlanDigest := ""
-	memoryLoweringSchema := ""
-	memoryLoweringDigest := ""
-	if version >= 5 {
-		memoryPlanSchema, err = readString(r)
+	rowCount, err := readU32(r)
+	if err != nil {
+		return nil, fmt.Errorf("read object contract table row count: %w", err)
+	}
+	if rowCount > 64 {
+		return nil, fmt.Errorf("object contract table row count %d exceeds 64", rowCount)
+	}
+	reserved, err := readU32(r)
+	if err != nil {
+		return nil, fmt.Errorf("read object contract table reserved: %w", err)
+	}
+	if reserved != 0 {
+		return nil, fmt.Errorf("object contract table reserved field is nonzero")
+	}
+	requirementBits, err := readU64(r)
+	if err != nil {
+		return nil, fmt.Errorf("read object contract table requirements: %w", err)
+	}
+	if ObjectRequirementV1(requirementBits)&^objectRequirementKnownMaskV1 != 0 {
+		return nil, fmt.Errorf("object contract table has unknown requirement bits")
+	}
+	if err := ensureObjectRecordTableAvailable(r, "contract table", rowCount, 40); err != nil {
+		return nil, err
+	}
+	rows := make([]ObjectRequirementRowIdentityV1, 0, int(rowCount))
+	var previous ObjectContractKindV1
+	for i := uint32(0); i < rowCount; i++ {
+		kindRaw, err := readU32(r)
+		if err != nil {
+			return nil, fmt.Errorf("read object contract row %d kind: %w", i, err)
+		}
+		kind := ObjectContractKindV1(kindRaw)
+		if kind < ObjectContractScalarSourceV1 || kind > ObjectContractActorRuntimeIntegratedV1 {
+			return nil, fmt.Errorf("object contract table has unknown contract kind %d", kind)
+		}
+		if i != 0 && kind <= previous {
+			return nil, fmt.Errorf("object contract table kinds are not strictly increasing")
+		}
+		flags, err := readU32(r)
+		if err != nil {
+			return nil, fmt.Errorf("read object contract row %d flags: %w", i, err)
+		}
+		if flags != 0 {
+			return nil, fmt.Errorf("object contract row %d flags are nonzero", i)
+		}
+		var digest [32]byte
+		if _, err := io.ReadFull(r, digest[:]); err != nil {
+			return nil, fmt.Errorf("read object contract row %d digest: %w", i, err)
+		}
+		if digest == [32]byte{} {
+			return nil, fmt.Errorf("object contract row %d has zero digest", i)
+		}
+		wantDigest, err := objectContractDigestV1(target, kind)
 		if err != nil {
 			return nil, err
 		}
-		memoryPlanDigest, err = readString(r)
-		if err != nil {
-			return nil, err
+		if digest != wantDigest {
+			return nil, fmt.Errorf("object contract row kind %d digest mismatch", kind)
 		}
-		memoryLoweringSchema, err = readString(r)
-		if err != nil {
-			return nil, err
-		}
-		memoryLoweringDigest, err = readString(r)
-		if err != nil {
-			return nil, err
-		}
+		rows = append(rows, ObjectRequirementRowIdentityV1{Kind: kind, Digest: digest})
+		previous = kind
+	}
+	profile := ObjectRequirementProfileV1{
+		Schema: ObjectRequirementProfileSchemaV1, Target: target,
+		Requirements: ObjectRequirementV1(requirementBits), Rows: rows,
+	}
+	if err := ValidateObjectRequirementProfileV1(profile); err != nil {
+		return nil, err
 	}
 	codeLen, err := readU32(r)
 	if err != nil {
 		return nil, err
 	}
 	code, err := readObjectBytes(r, "code section", codeLen)
+	if err != nil {
+		return nil, err
+	}
+	rdataLen, err := readU32(r)
+	if err != nil {
+		return nil, err
+	}
+	rdata, err := readObjectBytes(r, "rdata section", rdataLen)
 	if err != nil {
 		return nil, err
 	}
@@ -370,63 +548,61 @@ func readObject(r io.Reader) (*Object, error) {
 		if err != nil {
 			return nil, err
 		}
+		sectionRaw, err := readU8(r)
+		if err != nil {
+			return nil, err
+		}
 		offset, err := readU32(r)
 		if err != nil {
 			return nil, err
 		}
-		sym := Symbol{Name: name, Offset: offset}
-		if version >= 4 {
-			hasSignature, err := readBool(r)
-			if err != nil {
-				return nil, err
-			}
-			paramSlots, err := readU32(r)
-			if err != nil {
-				return nil, err
-			}
-			returnSlots, err := readU32(r)
-			if err != nil {
-				return nil, err
-			}
-			sym.HasSignature = hasSignature
-			sym.ParamSlots = int(paramSlots)
-			sym.ReturnSlots = int(returnSlots)
+		sym := Symbol{Name: name, Section: SymbolSectionV1(sectionRaw), Offset: offset}
+		hasSignature, err := readBool(r)
+		if err != nil {
+			return nil, err
 		}
-		if version >= 6 {
-			hasContractDigest, err := readBool(r)
-			if err != nil {
-				return nil, err
-			}
-			sym.HasContractDigest = hasContractDigest
-			if hasContractDigest {
-				if _, err := io.ReadFull(r, sym.ContractDigest[:]); err != nil {
-					return nil, fmt.Errorf(
-						"truncated object symbol contract digest for %q: %w",
-						sym.Name,
-						err,
-					)
-				}
+		paramSlots, err := readU32(r)
+		if err != nil {
+			return nil, err
+		}
+		returnSlots, err := readU32(r)
+		if err != nil {
+			return nil, err
+		}
+		sym.HasSignature = hasSignature
+		sym.ParamSlots = int(paramSlots)
+		sym.ReturnSlots = int(returnSlots)
+		hasContractDigest, err := readBool(r)
+		if err != nil {
+			return nil, err
+		}
+		sym.HasContractDigest = hasContractDigest
+		if hasContractDigest {
+			if _, err := io.ReadFull(r, sym.ContractDigest[:]); err != nil {
+				return nil, fmt.Errorf(
+					"truncated object symbol contract digest for %q: %w",
+					sym.Name,
+					err,
+				)
 			}
 		}
-		if version >= 7 {
-			hasCallABIDigest, err := readBool(r)
-			if err != nil {
-				return nil, err
-			}
-			sym.HasCallABIDigest = hasCallABIDigest
-			if hasCallABIDigest {
-				if _, err := io.ReadFull(r, sym.CallABIDigest[:]); err != nil {
-					return nil, fmt.Errorf(
-						"truncated object symbol call ABI digest for %q: %w",
-						sym.Name,
-						err,
-					)
-				}
+		hasCallABIDigest, err := readBool(r)
+		if err != nil {
+			return nil, err
+		}
+		sym.HasCallABIDigest = hasCallABIDigest
+		if hasCallABIDigest {
+			if _, err := io.ReadFull(r, sym.CallABIDigest[:]); err != nil {
+				return nil, fmt.Errorf(
+					"truncated object symbol call ABI digest for %q: %w",
+					sym.Name,
+					err,
+				)
 			}
 		}
 		symbols = append(symbols, sym)
 	}
-	if err := validateSymbolTable(symbols, len(code)); err != nil {
+	if err := validateSymbolTable(symbols, len(code), len(rdata), len(data)); err != nil {
 		return nil, err
 	}
 	relocCount, err := readU32(r)
@@ -464,12 +640,15 @@ func readObject(r io.Reader) (*Object, error) {
 			return nil, err
 		}
 		reloc := Reloc{Kind: RelocKind(kind), At: at, Name: name, Addend: addend}
-		if err := validateRelocRecord(reloc, len(code), len(data)); err != nil {
+		if err := validateRelocRecord(reloc, len(code), len(rdata), len(data)); err != nil {
 			return nil, err
 		}
 		relocs = append(relocs, reloc)
 	}
-	return &Object{
+	if rem, ok := objectRemainingBytes(r); ok && rem != 0 {
+		return nil, fmt.Errorf("trailing bytes after TOBJ v8 relocation table")
+	}
+	obj := &Object{
 		Version:              version,
 		Target:               target,
 		Module:               module,
@@ -479,19 +658,28 @@ func readObject(r io.Reader) (*Object, error) {
 		MemoryPlanDigest:     memoryPlanDigest,
 		MemoryLoweringSchema: memoryLoweringSchema,
 		MemoryLoweringDigest: memoryLoweringDigest,
+		RequirementProfile:   &profile,
 		SrcHash:              srcHash,
 		WorldSigHash:         worldSig,
 		Code:                 code,
+		RData:                rdata,
 		Data:                 data,
 		Symbols:              symbols,
 		Relocs:               relocs,
-	}, nil
+	}
+	if err := validateObjectStrings(obj); err != nil {
+		return nil, err
+	}
+	if err := validateObjectReservedNames(obj); err != nil {
+		return nil, err
+	}
+	return obj, nil
 }
 
-func validateSymbolTable(symbols []Symbol, codeLen int) error {
+func validateSymbolTable(symbols []Symbol, codeLen, rdataLen, dataLen int) error {
 	seen := make(map[string]Symbol, len(symbols))
 	for _, sym := range symbols {
-		if err := validateSymbolRecord(sym, codeLen); err != nil {
+		if err := validateSymbolRecord(sym, codeLen, rdataLen, dataLen); err != nil {
 			return err
 		}
 		first, exists := seen[sym.Name]
@@ -499,30 +687,40 @@ func validateSymbolTable(symbols []Symbol, codeLen int) error {
 			seen[sym.Name] = sym
 			continue
 		}
-		if first.HasContractDigest != sym.HasContractDigest ||
-			(first.HasContractDigest && first.ContractDigest != sym.ContractDigest) {
-			return fmt.Errorf(
-				"duplicate symbol %q has conflicting contract digest metadata",
-				sym.Name,
-			)
+		if first.HasContractDigest && sym.HasContractDigest &&
+			first.ContractDigest != sym.ContractDigest {
+			return fmt.Errorf("conflicting contract digest for symbol %q", sym.Name)
 		}
-		if first.HasCallABIDigest != sym.HasCallABIDigest ||
-			(first.HasCallABIDigest && first.CallABIDigest != sym.CallABIDigest) {
-			return fmt.Errorf(
-				"duplicate symbol %q has conflicting call ABI digest metadata",
-				sym.Name,
-			)
+		if first.HasCallABIDigest && sym.HasCallABIDigest &&
+			first.CallABIDigest != sym.CallABIDigest {
+			return fmt.Errorf("conflicting call ABI digest for symbol %q", sym.Name)
 		}
+		return fmt.Errorf("duplicate symbol %q", sym.Name)
 	}
 	return nil
 }
 
-func validateSymbolRecord(sym Symbol, codeLen int) error {
+func validateSymbolRecord(sym Symbol, codeLen, rdataLen, dataLen int) error {
 	if sym.Name == "" {
 		return fmt.Errorf("empty symbol name")
 	}
-	if uint64(sym.Offset) >= uint64(codeLen) {
+	sectionLen := 0
+	switch sym.Section {
+	case SymbolSectionCodeV1:
+		sectionLen = codeLen
+	case SymbolSectionRDataV1:
+		sectionLen = rdataLen
+	case SymbolSectionDataV1:
+		sectionLen = dataLen
+	default:
+		return fmt.Errorf("invalid symbol section %d for %q", sym.Section, sym.Name)
+	}
+	if uint64(sym.Offset) >= uint64(sectionLen) {
 		return fmt.Errorf("symbol offset out of range for %q", sym.Name)
+	}
+	if sym.Section != SymbolSectionCodeV1 &&
+		(sym.HasSignature || sym.ParamSlots != 0 || sym.ReturnSlots != 0) {
+		return fmt.Errorf("non-Code symbol %q has call signature metadata", sym.Name)
 	}
 	if sym.HasSignature && (sym.ParamSlots < 0 || sym.ReturnSlots < 0) {
 		return fmt.Errorf("negative symbol signature slots for %q", sym.Name)
@@ -548,7 +746,96 @@ func zeroContractDigest(digest [32]byte) bool {
 	return digest == [32]byte{}
 }
 
-func validateRelocRecord(reloc Reloc, codeLen, dataLen int) error {
+func validateObjectStrings(obj *Object) error {
+	if obj.Target == "" {
+		return fmt.Errorf("empty object target")
+	}
+	fields := []struct {
+		name  string
+		value string
+	}{
+		{"target", obj.Target},
+		{"module", obj.Module},
+		{"compiler version", obj.CompilerVersion},
+		{"public API hash", obj.PublicAPIHash},
+		{"memory plan schema", obj.MemoryPlanSchema},
+		{"memory plan digest", obj.MemoryPlanDigest},
+		{"memory lowering schema", obj.MemoryLoweringSchema},
+		{"memory lowering digest", obj.MemoryLoweringDigest},
+	}
+	for _, field := range fields {
+		if err := validateWireString(field.value); err != nil {
+			return fmt.Errorf("invalid object %s: %w", field.name, err)
+		}
+	}
+	for _, sym := range obj.Symbols {
+		if err := validateWireString(sym.Name); err != nil {
+			return fmt.Errorf("invalid object symbol name: %w", err)
+		}
+	}
+	for _, reloc := range obj.Relocs {
+		if err := validateWireString(reloc.Name); err != nil {
+			return fmt.Errorf("invalid object relocation name: %w", err)
+		}
+	}
+	return nil
+}
+
+func validateObjectReservedNames(obj *Object) error {
+	fields := []string{
+		obj.Target,
+		obj.Module,
+		obj.CompilerVersion,
+		obj.PublicAPIHash,
+		obj.MemoryPlanSchema,
+		obj.MemoryPlanDigest,
+		obj.MemoryLoweringSchema,
+		obj.MemoryLoweringDigest,
+	}
+	for _, value := range fields {
+		if IsLifecycleReservedSymbolV1(value) {
+			return fmt.Errorf("ordinary TOBJ names reserved lifecycle symbol %q", value)
+		}
+	}
+	for _, sym := range obj.Symbols {
+		if IsLifecycleReservedSymbolV1(sym.Name) {
+			return fmt.Errorf("ordinary TOBJ defines reserved lifecycle symbol %q", sym.Name)
+		}
+		if sym.Name == ObjectContractUnionSymbolV1 {
+			return fmt.Errorf("ordinary TOBJ defines reserved object-contract union symbol")
+		}
+		if _, ok := ParseObjectContractKindSymbolV1(sym.Name); ok {
+			return fmt.Errorf("ordinary TOBJ defines reserved object-contract kind symbol %q", sym.Name)
+		}
+	}
+	for _, reloc := range obj.Relocs {
+		if IsLifecycleReservedSymbolV1(reloc.Name) {
+			return fmt.Errorf("ordinary TOBJ relocates reserved lifecycle symbol %q", reloc.Name)
+		}
+	}
+	return nil
+}
+
+func checkedSectionLengths(obj *Object) error {
+	const max = uint64(^uint32(0))
+	for _, section := range []struct {
+		name string
+		size int
+	}{
+		{"Code", len(obj.Code)},
+		{"RData", len(obj.RData)},
+		{"Data", len(obj.Data)},
+		{"symbols", len(obj.Symbols)},
+		{"relocations", len(obj.Relocs)},
+	} {
+		if section.size < 0 || uint64(section.size) > max {
+			return fmt.Errorf("object %s extent exceeds u32", section.name)
+		}
+	}
+	return nil
+}
+
+func validateRelocRecord(reloc Reloc, codeLen, rdataLen, dataLen int) error {
 	switch reloc.Kind {
 	case RelocCallRel32, RelocImportCallRel32:
 		if reloc.Name == "" {
@@ -571,7 +858,20 @@ func validateRelocRecord(reloc Reloc, codeLen, dataLen int) error {
 		if reloc.Addend != 0 {
 			return fmt.Errorf("IAT relocation addend must be zero")
 		}
-	case RelocDataDisp32, RelocDataAbs32:
+	case RelocRDataDisp32:
+		if reloc.Name == ObjectContractUnionSymbolV1 && reloc.Addend != 0 {
+			return fmt.Errorf("fixed object-contract union row addend is forbidden")
+		}
+		if kind, ok := ParseObjectContractKindSymbolV1(reloc.Name); ok {
+			if kind < ObjectContractScalarSourceV1 || kind > ObjectContractActorRuntimeIntegratedV1 ||
+				reloc.Addend > 31 {
+				return fmt.Errorf("reserved object-contract kind relocation addend out of range")
+			}
+		}
+	case RelocDataDisp32:
+		// Empty names target the current object. Named targets are resolved only
+		// against symbols in the mutable Data namespace by the linker.
+	case RelocDataAbs32:
 		if reloc.Name != "" {
 			return fmt.Errorf("data relocation symbol name must be empty")
 		}
@@ -594,7 +894,15 @@ func validateRelocRecord(reloc Reloc, codeLen, dataLen int) error {
 	if uint64(reloc.At)+width > uint64(locationSize) {
 		return fmt.Errorf("relocation offset out of range for kind %d", reloc.Kind)
 	}
-	if reloc.Kind == RelocDataDisp32 || reloc.Kind == RelocDataAbs32 {
+	if reloc.Kind == RelocRDataDisp32 && reloc.Name == "" {
+		if rdataLen == 0 {
+			return fmt.Errorf("rdata relocation in empty rdata section")
+		}
+		if uint64(reloc.Addend) >= uint64(rdataLen) {
+			return fmt.Errorf("rdata relocation addend out of range")
+		}
+	}
+	if (reloc.Kind == RelocDataDisp32 && reloc.Name == "") || reloc.Kind == RelocDataAbs32 {
 		if dataLen == 0 {
 			return fmt.Errorf("data relocation in empty data section")
 		}
@@ -680,6 +988,9 @@ func objectRemainingBytes(r io.Reader) (int, bool) {
 }
 
 func minSymbolRecordBytes(version uint8) int {
+	if version >= 8 {
+		return 2 + 1 + 4 + 1 + 4 + 4 + 1 + 1
+	}
 	if version >= 7 {
 		return 2 + 4 + 1 + 4 + 4 + 1 + 1
 	}
@@ -710,6 +1021,10 @@ func writeBool(w io.Writer, v bool) error {
 }
 
 func writeU32(w io.Writer, v uint32) error {
+	return binary.Write(w, binary.LittleEndian, v)
+}
+
+func writeU64(w io.Writer, v uint64) error {
 	return binary.Write(w, binary.LittleEndian, v)
 }
 
@@ -744,7 +1059,18 @@ func readU32(r io.Reader) (uint32, error) {
 	return v, nil
 }
 
+func readU64(r io.Reader) (uint64, error) {
+	var v uint64
+	if err := binary.Read(r, binary.LittleEndian, &v); err != nil {
+		return 0, err
+	}
+	return v, nil
+}
+
 func writeString(w io.Writer, s string) error {
+	if err := validateWireString(s); err != nil {
+		return err
+	}
 	if len(s) > 0xFFFF {
 		return fmt.Errorf("string too long")
 	}
@@ -767,5 +1093,19 @@ func readString(r io.Reader) (string, error) {
 	if _, err := io.ReadFull(r, buf); err != nil {
 		return "", err
 	}
-	return string(buf), nil
+	s := string(buf)
+	if err := validateWireString(s); err != nil {
+		return "", err
+	}
+	return s, nil
+}
+
+func validateWireString(s string) error {
+	if !utf8.ValidString(s) {
+		return fmt.Errorf("wire string is not valid UTF-8")
+	}
+	if strings.IndexByte(s, 0) >= 0 {
+		return fmt.Errorf("wire string contains NUL")
+	}
+	return nil
 }

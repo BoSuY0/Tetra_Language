@@ -10,35 +10,55 @@ import (
 )
 
 const (
-	linuxX64DynamicProgramHeaders = 5
+	linuxX64DynamicProgramHeaders = 6
 	linuxX64DynamicHeaderBytes    = 64 + linuxX64DynamicProgramHeaders*56
 	linuxX64Interpreter           = "/lib64/ld-linux-x86-64.so.2\x00"
 	linuxX64PLTEntryBytes         = 16
 )
 
-func LinuxX64DynamicDataStartRel(codeSize, importCount int) int {
-	return linuxX64DynamicDataOffset(codeSize, importCount) - linuxX64DynamicCodeOffset()
+type LinuxX64DynamicLayoutInfo struct {
+	CodeOffset  int
+	RDataOffset int
+	DataOffset  int
 }
 
-func LinuxX64DynamicDataVaddr(codeSize, importCount int) int {
-	return LinuxX64BaseVaddr + linuxX64DynamicDataOffset(codeSize, importCount)
+func LinuxX64DynamicLayoutV8(codeSize, rdataSize, importCount int) LinuxX64DynamicLayoutInfo {
+	codeOffset := linuxX64DynamicCodeOffset()
+	pltBytes := (importCount + 1) * linuxX64PLTEntryBytes
+	rdataOffset := alignUp(codeOffset+codeSize+pltBytes, 0x1000)
+	dataOffset := alignUp(rdataOffset+rdataSize, 0x1000)
+	return LinuxX64DynamicLayoutInfo{
+		CodeOffset:  codeOffset,
+		RDataOffset: rdataOffset,
+		DataOffset:  dataOffset,
+	}
 }
 
-func LinuxX64DynamicCodeVaddr() int {
-	return LinuxX64BaseVaddr + linuxX64DynamicCodeOffset()
+func LinuxX64DynamicDataStartRelV8(codeSize, rdataSize, importCount int) int {
+	layout := LinuxX64DynamicLayoutV8(codeSize, rdataSize, importCount)
+	return layout.DataOffset - layout.CodeOffset
+}
+
+func LinuxX64DynamicRDataStartRelV8(codeSize, rdataSize, importCount int) int {
+	layout := LinuxX64DynamicLayoutV8(codeSize, rdataSize, importCount)
+	return layout.RDataOffset - layout.CodeOffset
+}
+
+func LinuxX64DynamicDataVaddrV8(codeSize, rdataSize, importCount int) int {
+	return LinuxX64BaseVaddr + LinuxX64DynamicLayoutV8(codeSize, rdataSize, importCount).DataOffset
+}
+
+func LinuxX64DynamicCodeVaddrV8(codeSize, rdataSize, importCount int) int {
+	return LinuxX64BaseVaddr + LinuxX64DynamicLayoutV8(codeSize, rdataSize, importCount).CodeOffset
 }
 
 func linuxX64DynamicCodeOffset() int {
 	return alignUp(linuxX64DynamicHeaderBytes+len(linuxX64Interpreter), 16)
 }
 
-func linuxX64DynamicDataOffset(codeSize, importCount int) int {
-	pltBytes := (importCount + 1) * linuxX64PLTEntryBytes
-	return alignUp(linuxX64DynamicCodeOffset()+codeSize+pltBytes, 0x1000)
-}
-
 type linuxX64DynamicLayout struct {
 	codeOffset    int
+	rdataOffset   int
 	dataOffset    int
 	gotOffset     int
 	relaOffset    int
@@ -65,7 +85,14 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 		return fmt.Errorf("dynamic ELF requires imports and call relocations")
 	}
 	dynstr, stringOffsets := buildDynamicStringTable(imports, libraries)
-	layout := makeLinuxX64DynamicLayout(len(img.Code), len(img.Data), len(imports), len(libraries), len(dynstr))
+	layout := makeLinuxX64DynamicLayout(
+		len(img.Code),
+		len(img.RData),
+		len(img.Data),
+		len(imports),
+		len(libraries),
+		len(dynstr),
+	)
 
 	text := append([]byte(nil), img.Code...)
 	pltOffset := len(text)
@@ -140,8 +167,17 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 	if _, err := out.Write(text); err != nil {
 		return err
 	}
+	if out.Len() > layout.rdataOffset {
+		return fmt.Errorf("dynamic ELF text overlaps RData")
+	}
+	if _, err := out.Write(make([]byte, layout.rdataOffset-out.Len())); err != nil {
+		return err
+	}
+	if _, err := out.Write(img.RData); err != nil {
+		return err
+	}
 	if out.Len() > layout.dataOffset {
-		return fmt.Errorf("dynamic ELF text overlaps data")
+		return fmt.Errorf("dynamic ELF RData overlaps data")
 	}
 	if _, err := out.Write(make([]byte, layout.dataOffset-out.Len())); err != nil {
 		return err
@@ -206,10 +242,14 @@ func buildDynamicStringTable(imports []DynamicImport, libraries []string) ([]byt
 	return data, offsets
 }
 
-func makeLinuxX64DynamicLayout(codeSize, dataSize, importCount, libraryCount, dynstrSize int) linuxX64DynamicLayout {
+func makeLinuxX64DynamicLayout(
+	codeSize, rdataSize, dataSize, importCount, libraryCount, dynstrSize int,
+) linuxX64DynamicLayout {
+	segmentLayout := LinuxX64DynamicLayoutV8(codeSize, rdataSize, importCount)
 	layout := linuxX64DynamicLayout{
-		codeOffset: linuxX64DynamicCodeOffset(),
-		dataOffset: linuxX64DynamicDataOffset(codeSize, importCount),
+		codeOffset:  segmentLayout.CodeOffset,
+		rdataOffset: segmentLayout.RDataOffset,
+		dataOffset:  segmentLayout.DataOffset,
 	}
 	cursor := alignUp(dataSize, 8)
 	layout.gotOffset = cursor
@@ -334,10 +374,12 @@ func writeDynamicELFHeader(out *bytes.Buffer, entry uint64) error {
 }
 
 func writeDynamicProgramHeaders(out *bytes.Buffer, interpOffset int, layout linuxX64DynamicLayout, textSize int) error {
+	rdataVaddr := uint64(LinuxX64BaseVaddr + layout.rdataOffset)
 	dataVaddr := uint64(LinuxX64BaseVaddr + layout.dataOffset)
 	headers := [][8]uint64{
 		{3, 4, uint64(interpOffset), uint64(LinuxX64BaseVaddr + interpOffset), uint64(LinuxX64BaseVaddr + interpOffset), uint64(len(linuxX64Interpreter)), uint64(len(linuxX64Interpreter)), 1},
-		{1, 5, 0, LinuxX64BaseVaddr, LinuxX64BaseVaddr, uint64(layout.dataOffset), uint64(layout.dataOffset), 0x1000},
+		{1, 5, 0, LinuxX64BaseVaddr, LinuxX64BaseVaddr, uint64(layout.rdataOffset), uint64(layout.rdataOffset), 0x1000},
+		{1, 4, uint64(layout.rdataOffset), rdataVaddr, rdataVaddr, uint64(layout.dataOffset - layout.rdataOffset), uint64(layout.dataOffset - layout.rdataOffset), 0x1000},
 		{1, 6, uint64(layout.dataOffset), dataVaddr, dataVaddr, uint64(layout.rwSize), uint64(layout.rwSize), 0x1000},
 		{2, 6, uint64(layout.dataOffset + layout.dynamicOffset), dataVaddr + uint64(layout.dynamicOffset), dataVaddr + uint64(layout.dynamicOffset), uint64(layout.dynamicSize), uint64(layout.dynamicSize), 8},
 		{0x6474e551, 6, 0, 0, 0, 0, 0, 16},

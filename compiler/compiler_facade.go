@@ -72,6 +72,7 @@ type CheckOptions = semantics.CheckOptions
 const (
 	RelocCallRel32      = tobj.RelocCallRel32
 	RelocIATDisp32      = tobj.RelocIATDisp32
+	RelocRDataDisp32    = tobj.RelocRDataDisp32
 	RelocDataDisp32     = tobj.RelocDataDisp32
 	RelocFuncAddrDisp32 = tobj.RelocFuncAddrDisp32
 	RelocDataAbs32      = tobj.RelocDataAbs32
@@ -461,7 +462,7 @@ func BuildFileWithStatsOpt(
 	if err != nil {
 		return nil, err
 	}
-	if explainReportsRequireLowering(opt) {
+	if loweringResult == nil {
 		loweringResult, err = lowerMemoryStateForBuild(
 			build.checked,
 			memoryState,
@@ -1061,7 +1062,16 @@ func planNativeModuleBuild(
 	applyBuildSourceProvenance(stats, world)
 
 	modules := buildplan.SourceModules(world)
+	if expectedLowering == nil {
+		return moduleBuildPlan{}, nil, fmt.Errorf(
+			"compiler: missing typed lowering for TOBJ v8 cache identity",
+		)
+	}
 	publicAPIHashes := make(map[string]string, len(modules))
+	objectRequirementProfiles := make(
+		map[string]tobj.ObjectRequirementProfileV1,
+		len(modules),
+	)
 	for _, module := range modules {
 		file := world.ByModule[module]
 		if file == nil {
@@ -1072,6 +1082,19 @@ func planNativeModuleBuild(
 			return moduleBuildPlan{}, nil, err
 		}
 		publicAPIHashes[module] = hash
+		funcs, err := expectedLowering.ModuleFuncs(module)
+		if err != nil {
+			return moduleBuildPlan{}, nil, err
+		}
+		profile, err := tobj.DeriveObjectRequirementsV1(target, funcs)
+		if err != nil {
+			return moduleBuildPlan{}, nil, fmt.Errorf(
+				"derive typed TOBJ requirements for cache module %q: %w",
+				module,
+				err,
+			)
+		}
+		objectRequirementProfiles[module] = profile
 	}
 
 	buildTag := buildTagFromOptions(opt, linkedObjects)
@@ -1130,6 +1153,13 @@ func planNativeModuleBuild(
 			return moduleBuildPlan{}, nil, err
 		}
 		if !opt.EmitRuntimeHeapTelemetry {
+			requirementProfile, ok := objectRequirementProfiles[module]
+			if !ok {
+				return moduleBuildPlan{}, nil, fmt.Errorf(
+					"missing TOBJ v8 cache profile for module %q",
+					module,
+				)
+			}
 			obj, hit, err := cache.LoadCachedObject(
 				world.Root,
 				target,
@@ -1139,6 +1169,7 @@ func planNativeModuleBuild(
 				depHash,
 				memoryPlanDigest,
 				expectedMemoryLoweringDigest,
+				requirementProfile,
 			)
 			if err != nil {
 				return moduleBuildPlan{}, nil, err
@@ -1156,18 +1187,15 @@ func planNativeModuleBuild(
 	}
 
 	return moduleBuildPlan{
-		Modules:               modules,
-		PublicAPIHashes:       publicAPIHashes,
-		MemoryPlanDigests:     memoryPlanDigests,
-		MemoryLoweringDigests: memoryLoweringDigests,
-		ObjectRequirementProfiles: make(
-			map[string]tobj.ObjectRequirementProfileV1,
-			len(modules),
-		),
-		BuildTag:          buildTag,
-		ObjectsByModule:   objectsByModule,
-		ObjectlessModules: make(map[string]bool),
-		ToCompile:         toCompile,
+		Modules:                   modules,
+		PublicAPIHashes:           publicAPIHashes,
+		MemoryPlanDigests:         memoryPlanDigests,
+		MemoryLoweringDigests:     memoryLoweringDigests,
+		ObjectRequirementProfiles: objectRequirementProfiles,
+		BuildTag:                  buildTag,
+		ObjectsByModule:           objectsByModule,
+		ObjectlessModules:         make(map[string]bool),
+		ToCompile:                 toCompile,
 	}, stats, nil
 }
 

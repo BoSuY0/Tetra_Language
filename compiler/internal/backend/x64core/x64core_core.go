@@ -1289,7 +1289,11 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				push(2)
 				*leaPatches = append(
 					*leaPatches,
-					x64obj.LeaPatch{At: leaPos, DataIndex: len(*dataBlobs)},
+					x64obj.LeaPatch{
+						At:        leaPos,
+						DataIndex: len(*dataBlobs),
+						Mutable:   instr.BlobStorage == ir.IRBlobStorageMutableV1,
+					},
 				)
 				*dataBlobs = append(*dataBlobs, instr.Str)
 			case ir.IRConstI32:
@@ -3627,7 +3631,7 @@ func emitSmallHeapAllocatorHelper(
 	leaPos := e.LeaRaxRipDisp()
 	*leaPatches = append(
 		*leaPatches,
-		x64obj.LeaPatch{At: leaPos, DataIndex: stateIndex},
+		x64obj.LeaPatch{At: leaPos, DataIndex: stateIndex, Mutable: true},
 	)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(0)
@@ -5088,7 +5092,7 @@ func emitRuntimeHeapTelemetryLoadBase(
 	leaPos := e.LeaRdxRipDisp()
 	*leaPatches = append(
 		*leaPatches,
-		x64obj.LeaPatch{At: leaPos, DataIndex: state.dataIndex},
+		x64obj.LeaPatch{At: leaPos, DataIndex: state.dataIndex, Mutable: true},
 	)
 }
 

@@ -58,7 +58,8 @@ func buildLinuxX64DomainMoveCandidateObject() (*tobj.Object, error) {
 	obj.Data = append([]byte(nil), obj.Data...)
 	fatalOffsets := appendMemoryRuntimeFatalMessages(&obj.Data)
 	obj.Symbols = append(obj.Symbols, tobj.Symbol{
-		Name: contract.Name, Offset: uint32(len(emitter.Buf)),
+		Name: contract.Name, Section: tobj.SymbolSectionCodeV1,
+		Offset:       uint32(len(emitter.Buf)),
 		HasSignature: true, ParamSlots: contract.ParamSlots,
 		ReturnSlots: contract.ReturnSlots, HasContractDigest: true,
 		ContractDigest: contract.Digest,

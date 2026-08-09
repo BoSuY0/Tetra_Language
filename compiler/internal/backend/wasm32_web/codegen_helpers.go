@@ -289,8 +289,11 @@ func emitWebNonControlInstr(
 
 	switch instr.Kind {
 	case ir.IRStrLit:
-		dataOff := data.addString(instr.Str)
-		writeI32Const(body, int32(dataBase+dataOff))
+		dataAddr, err := data.address(instr.Str, instr.BlobStorage)
+		if err != nil {
+			return 0, err
+		}
+		writeI32Const(body, int32(dataAddr))
 		writeI32Const(body, int32(len(instr.Str)))
 		push(2)
 	case ir.IRConstI32:
@@ -636,6 +639,18 @@ func emitWebNonControlInstr(
 			body.WriteByte(0x74)
 		}
 		body.WriteByte(0x6a)
+		body.WriteByte(0x21)
+		writeULEB(body, uint32(tempPtr))
+		if err := emitImmutableRDataStoreGuardV1(
+			body,
+			data,
+			tempPtr,
+			wasmIndexStoreBytesV1(instr.Kind),
+		); err != nil {
+			return 0, err
+		}
+		body.WriteByte(0x20)
+		writeULEB(body, uint32(tempPtr))
 		body.WriteByte(0x20)
 		writeULEB(body, uint32(tempVal))
 		switch instr.Kind {

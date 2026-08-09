@@ -162,6 +162,7 @@ func buildLinuxX64DomainCandidateObject() (*tobj.Object, error) {
 	} {
 		obj.Symbols = append(obj.Symbols, tobj.Symbol{
 			Name:              contract.Name,
+			Section:           tobj.SymbolSectionCodeV1,
 			Offset:            uint32(len(emitter.Buf)),
 			HasSignature:      true,
 			ParamSlots:        contract.ParamSlots,

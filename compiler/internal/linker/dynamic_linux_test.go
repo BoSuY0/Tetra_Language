@@ -44,7 +44,7 @@ func TestLinuxX64DynamicImportExecutesThroughPinnedSONAME(t *testing.T) {
 		},
 	}
 
-	image, err := LinkLinuxX64([]*tobj.Object{obj}, "dynamic.import.probe.main")
+	image, err := linkELFV8ForTest(t, LinkLinuxX64, []*tobj.Object{obj}, "dynamic.import.probe.main")
 	if err != nil {
 		t.Fatalf("link dynamic import probe: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestLinuxX64DynamicImportKeepsDataFunctionRelocationsInDynamicCodeLayout(t 
 			{Kind: tobj.RelocDataFuncDisp32, At: 0, Addend: 31},
 		},
 	}
-	image, err := LinkLinuxX64([]*tobj.Object{obj}, "dynamic.data.function.probe.main")
+	image, err := linkELFV8ForTest(t, LinkLinuxX64, []*tobj.Object{obj}, "dynamic.data.function.probe.main")
 	if err != nil {
 		t.Fatalf("link dynamic data-function probe: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestLinuxX64DynamicImportRejectsUnversionedOrMalformedIdentity(t *testing.T
 					Name: name,
 				}},
 			}
-			_, err := LinkLinuxX64([]*tobj.Object{obj}, "main")
+			_, err := linkELFV8ForTest(t, LinkLinuxX64, []*tobj.Object{obj}, "main")
 			if err == nil || !strings.Contains(err.Error(), "dynamic import") {
 				t.Fatalf("error = %v, want dynamic import rejection", err)
 			}

@@ -61,6 +61,11 @@ func TestReadLinkObjectsRejectsDynamicImportsOutsideTrustedRuntimePath(t *testin
 			Name: "libc.so.6:write",
 		}},
 	}
+	profile, err := tobj.NewObjectRequirementProfileV1(obj.Target, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj.RequirementProfile = &profile
 	if err := tobj.WriteObject(path, obj); err != nil {
 		t.Fatalf("WriteObject: %v", err)
 	}

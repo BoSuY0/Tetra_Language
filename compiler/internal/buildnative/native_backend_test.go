@@ -1,11 +1,14 @@
 package buildnative
 
 import (
+	debugelf "debug/elf"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"tetra_language/compiler/internal/buildapi"
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/runtimeobjecttrust"
 	ctarget "tetra_language/compiler/target"
 )
 
@@ -171,5 +174,59 @@ func TestLinkExecutableDispatchesBackend(t *testing.T) {
 	if err == nil ||
 		!strings.Contains(err.Error(), "target backend has no linker: linux-x64") {
 		t.Fatalf("missing linker error = %v, want target diagnostic", err)
+	}
+}
+
+func TestRuntimeObjectManifestV1ExplicitLinuxBackendEmitsLifecycleImage(t *testing.T) {
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", 0)
+	if err != nil {
+		t.Fatalf("object requirement profile: %v", err)
+	}
+	object := &tobj.Object{
+		Target:             "linux-x64",
+		Module:             "app",
+		RequirementProfile: &profile,
+		Code:               []byte{0x31, 0xc0, 0xc3},
+		Symbols: []tobj.Symbol{{
+			Name: "main", Section: tobj.SymbolSectionCodeV1,
+		}},
+	}
+	output := filepath.Join(t.TempDir(), "standalone")
+	if err := LinkLinuxX64RuntimeTrustV1(
+		output,
+		[]*tobj.Object{object},
+		"main",
+		runtimeobjecttrust.ProfileStandalone,
+	); err != nil {
+		t.Fatalf("explicit lifecycle linux-x64 link: %v", err)
+	}
+	binary, err := debugelf.Open(output)
+	if err != nil {
+		t.Fatalf("open linked ELF: %v", err)
+	}
+	defer binary.Close()
+	for _, name := range []string{
+		".bss.tetra.memrt.lifecycle.control",
+		".bss.tetra.memrt.lifecycle.evidence",
+		".bss.tetra.memrt.plan",
+	} {
+		section := binary.Section(name)
+		if section == nil || section.Type != debugelf.SHT_NOBITS {
+			t.Fatalf("explicit linux-x64 output lacks lifecycle NOBITS section %q", name)
+		}
+	}
+	symbols, err := binary.Symbols()
+	if err != nil {
+		t.Fatalf("read static symbols: %v", err)
+	}
+	found := false
+	for _, symbol := range symbols {
+		if symbol.Name == "__tetra_memrt_freeze_teardown_plan_v5" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("explicit linux-x64 output lacks the private lifecycle freeze-helper symbol")
 	}
 }

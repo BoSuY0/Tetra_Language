@@ -555,7 +555,10 @@ func readTrustedELFObject(
 			name = module + ".local." + name
 		}
 		elfNames[elfIndex] = name
-		out := tobj.Symbol{Name: name, Offset: uint32(symbol.Value)}
+		out := tobj.Symbol{
+			Name: name, Section: tobj.SymbolSectionCodeV1,
+			Offset: uint32(symbol.Value),
+		}
 		if signature, ok := signatures[symbol.Name]; ok {
 			if elf.ST_BIND(symbol.Info) == elf.STB_LOCAL {
 				return nil, fmt.Errorf("trusted ELF required symbol %q is local", symbol.Name)
@@ -665,7 +668,9 @@ func readTrustedELFObject(
 				if name == "" {
 					name = fmt.Sprintf("%s.local.__text_%08x", module, offset)
 					localTextOffsets[offset] = name
-					object.Symbols = append(object.Symbols, tobj.Symbol{Name: name, Offset: offset})
+					object.Symbols = append(object.Symbols, tobj.Symbol{
+						Name: name, Section: tobj.SymbolSectionCodeV1, Offset: offset,
+					})
 				}
 				object.Relocs = append(object.Relocs, tobj.Reloc{
 					Kind: tobj.RelocFuncAddrAbs32, At: uint32(relocation.Off), Name: name,
@@ -683,7 +688,9 @@ func readTrustedELFObject(
 				if name == "" {
 					name = fmt.Sprintf("%s.local.__text_%08x", module, offset)
 					localTextOffsets[offset] = name
-					object.Symbols = append(object.Symbols, tobj.Symbol{Name: name, Offset: offset})
+					object.Symbols = append(object.Symbols, tobj.Symbol{
+						Name: name, Section: tobj.SymbolSectionCodeV1, Offset: offset,
+					})
 				}
 				kind := tobj.RelocFuncAddrDisp32
 				if typeID == elf.R_X86_64_PLT32 {
@@ -777,6 +784,11 @@ func readTrustedELFObject(
 		}
 	}
 	sort.Slice(object.Symbols, func(i, j int) bool { return object.Symbols[i].Name < object.Symbols[j].Name })
+	profile, err := tobj.NewObjectRequirementProfileV1(object.Target, 0)
+	if err != nil {
+		return nil, fmt.Errorf("trusted ELF object contract: %w", err)
+	}
+	object.RequirementProfile = &profile
 	return object, nil
 }
 

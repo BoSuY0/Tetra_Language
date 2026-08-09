@@ -10972,6 +10972,12 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 	if err != nil {
 		t.Fatalf("memory state first build: %v", err)
 	}
+	lowering1, err := lowerMemoryStateForBuild(
+		build.checked, memoryState1, target, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering first build: %v", err)
+	}
 	plan1, stats1, err := planNativeModuleBuild(
 		build.world,
 		build.checked,
@@ -10979,7 +10985,7 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 		opt,
 		linkedA,
 		memoryState1,
-		nil,
+		lowering1,
 	)
 	if err != nil {
 		t.Fatalf("plan first build: %v", err)
@@ -11009,7 +11015,7 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 		stats1,
 		nil,
 		memoryState1,
-		nil,
+		lowering1,
 	); err != nil {
 		t.Fatalf("compile first plan: %v", err)
 	}
@@ -11018,6 +11024,12 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 	if err != nil {
 		t.Fatalf("memory state cached build: %v", err)
 	}
+	lowering2, err := lowerMemoryStateForBuild(
+		build.checked, memoryState2, target, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering cached build: %v", err)
+	}
 	plan2, stats2, err := planNativeModuleBuild(
 		build.world,
 		build.checked,
@@ -11025,7 +11037,7 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 		opt,
 		linkedA,
 		memoryState2,
-		nil,
+		lowering2,
 	)
 	if err != nil {
 		t.Fatalf("plan cached build: %v", err)
@@ -11049,6 +11061,12 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 	if err != nil {
 		t.Fatalf("memory state changed link build: %v", err)
 	}
+	lowering3, err := lowerMemoryStateForBuild(
+		build.checked, memoryState3, target, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering changed-link build: %v", err)
+	}
 	plan3, stats3, err := planNativeModuleBuild(
 		build.world,
 		build.checked,
@@ -11056,7 +11074,7 @@ func TestPipelineNativeModulePlanInvalidatesWhenLinkedObjectContentChanges(t *te
 		opt,
 		linkedB,
 		memoryState3,
-		nil,
+		lowering3,
 	)
 	if err != nil {
 		t.Fatalf("plan changed link object build: %v", err)
@@ -11101,6 +11119,12 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("memory state first build: %v", err)
 	}
+	lowering1, err := lowerMemoryStateForBuild(
+		build.checked, memoryState1, native.triple, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering first build: %v", err)
+	}
 	plan1, stats1, err := planNativeModuleBuild(
 		build.world,
 		build.checked,
@@ -11108,7 +11132,7 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 		opt,
 		nil,
 		memoryState1,
-		nil,
+		lowering1,
 	)
 	if err != nil {
 		t.Fatalf("plan first build: %v", err)
@@ -11129,7 +11153,7 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 		stats1,
 		nil,
 		memoryState1,
-		nil,
+		lowering1,
 	); err != nil {
 		t.Fatalf("compile first plan: %v", err)
 	}
@@ -11147,6 +11171,12 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("memory state cached build: %v", err)
 	}
+	lowering2, err := lowerMemoryStateForBuild(
+		build.checked, memoryState2, native.triple, opt, nil,
+	)
+	if err != nil {
+		t.Fatalf("lowering cached build: %v", err)
+	}
 	plan2, stats2, err := planNativeModuleBuild(
 		build.world,
 		build.checked,
@@ -11154,7 +11184,7 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 		opt,
 		nil,
 		memoryState2,
-		nil,
+		lowering2,
 	)
 	if err != nil {
 		t.Fatalf("plan cached build: %v", err)
@@ -11172,7 +11202,7 @@ func TestPipelineNativeModulePlanCacheStages(t *testing.T) {
 		stats2,
 		nil,
 		memoryState2,
-		nil,
+		lowering2,
 	); err != nil {
 		t.Fatalf("compile cached plan: %v", err)
 	}
@@ -14865,7 +14895,7 @@ func TestRuntimeObjectOverrideRejectsMissingFilesystemSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_filesystem.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_filesystem",
 		Code:    []byte{0xC3},
@@ -16138,7 +16168,7 @@ func TestLinkObjectTargetMismatch(t *testing.T) {
 
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "lib.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:  other,
 		Module:  "__testlib",
 		Code:    []byte{0xC3},
@@ -16486,7 +16516,7 @@ pub func add(a: Int, b: Int) -> Int:
 		t.Fatalf("InterfaceFingerprintFromSource: %v", err)
 	}
 	objPath := filepath.Join(tmp, "math.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:          tgt.Triple,
 		Module:          "math.core",
 		CompilerVersion: Version(),
@@ -16552,7 +16582,7 @@ pub func add(a: Int, b: Int) -> Int:
 		t.Fatalf("InterfaceFingerprintFromSource: %v", err)
 	}
 	objPath := filepath.Join(tmp, "math-wrong-abi.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:          tgt.Triple,
 		Module:          "math.core",
 		CompilerVersion: Version(),
@@ -16626,7 +16656,7 @@ pub func add(a: Int, b: Int) -> Int:
 		t.Fatalf("InterfaceFingerprintFromSource: %v", err)
 	}
 	objPath := filepath.Join(tmp, "math-nosig.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:          tgt.Triple,
 		Module:          "math.core",
 		CompilerVersion: Version(),
@@ -16696,7 +16726,7 @@ pub func id<T>(x: T) -> T:
 		t.Fatalf("InterfaceFingerprintFromSource: %v", err)
 	}
 	objPath := filepath.Join(tmp, "generic.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:          tgt.Triple,
 		Module:          "lib.generic",
 		CompilerVersion: Version(),
@@ -16750,7 +16780,7 @@ func TestReadLinkObjectsRejectsDuplicatePath(t *testing.T) {
 
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "lib.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "dup.path",
 		Code:    []byte{0xC3},
@@ -16776,7 +16806,7 @@ func TestReadLinkObjectsRejectsMissingModuleIdentity(t *testing.T) {
 
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "nomodule.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:  tgt.Triple,
 		Code:    []byte{0xC3},
 		Symbols: []Symbol{{Name: "nomodule.entry", Offset: 0}},
@@ -16805,7 +16835,7 @@ func TestReadLinkObjectsRejectsDuplicateSymbolsBeforeLinking(t *testing.T) {
 		filepath.Join(tmp, "b.tobj"),
 	}
 	for i, path := range paths {
-		if err := WriteObject(path, &Object{
+		if err := writeCompilerTestObjectV8(path, &Object{
 			Target:  tgt.Triple,
 			Module:  []string{"a", "b"}[i],
 			Code:    []byte{0xC3},
@@ -16832,7 +16862,7 @@ func TestReadLinkObjectsRejectsDuplicateSymbolsInsideObject(t *testing.T) {
 
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "dup-symbol.tobj")
-	if err := WriteObject(objPath, &Object{
+	err := writeCompilerTestObjectV8(objPath, &Object{
 		Target: tgt.Triple,
 		Module: "dup.symbol",
 		Code:   []byte{0xC3},
@@ -16840,15 +16870,8 @@ func TestReadLinkObjectsRejectsDuplicateSymbolsInsideObject(t *testing.T) {
 			{Name: "dup.entry", Offset: 0},
 			{Name: "dup.entry", Offset: 0},
 		},
-	}); err != nil {
-		t.Fatalf("write object: %v", err)
-	}
-
-	_, err := readLinkObjects([]string{objPath}, tgt.Triple)
-	if err == nil {
-		t.Fatalf("expected duplicate symbol error")
-	}
-	if !strings.Contains(err.Error(), "duplicate symbol 'dup.entry' inside link object") {
+	})
+	if err == nil || !strings.Contains(err.Error(), "duplicate symbol \"dup.entry\"") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -16911,10 +16934,11 @@ func TestRepeatedLinkObjectsAreAccepted(t *testing.T) {
 	tmp := t.TempDir()
 	var objs []string
 	for _, name := range []string{"one", "two"} {
-		srcPath := filepath.Join(tmp, name+".tetra")
+		srcPath := filepath.Join(tmp, "linked", name+".tetra")
 		objPath := filepath.Join(tmp, name+".tobj")
-		src := "@export(\"linked_" + name + "\")\nfun " + name + "(): i32 { return 1 }\n"
-		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		src := "module linked." + name + "\n@export(\"linked_" + name +
+			"\")\nfun " + name + "(): i32 { return 1 }\n"
+		if err := writeFile(srcPath, src); err != nil {
 			t.Fatalf("write source: %v", err)
 		}
 		if _, err := BuildFileWithStatsOpt(
@@ -16996,7 +17020,7 @@ func TestLinkObjectMissingSymbolDiagnostic(t *testing.T) {
 
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "missing.tobj")
-	if err := WriteObject(objPath, &Object{
+	if err := writeCompilerTestObjectV8(objPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__missing_ref",
 		Code:    []byte{0xE8, 0, 0, 0, 0, 0xC3},
@@ -17018,7 +17042,7 @@ func TestLinkObjectMissingSymbolDiagnostic(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected error, got nil")
 	}
-	if !strings.Contains(err.Error(), "unresolved symbol 'missing.symbol'") {
+	if !strings.Contains(err.Error(), "unresolved Code symbol \"missing.symbol\"") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -20347,7 +20371,7 @@ func TestRuntimeObjectOverrideRejectsMissingNetSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_net.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_net",
 		Code:    []byte{0xC3},
@@ -25673,7 +25697,7 @@ func TestRuntimeObjectOverrideActorsPingPong(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime.tobj")
-	if err := WriteObject(rtPath, rt); err != nil {
+	if err := writeCompilerTestObjectV8(rtPath, rt); err != nil {
 		t.Fatalf("write runtime object: %v", err)
 	}
 
@@ -25729,7 +25753,7 @@ func TestRuntimeObjectOverrideRelinksWhenRuntimeObjectChanges(t *testing.T) {
 	rtPath := filepath.Join(tmp, "runtime.tobj")
 	rt.Target = tgt.Triple
 	rt.Module = "__runtime"
-	if err := WriteObject(rtPath, rt); err != nil {
+	if err := writeCompilerTestObjectV8(rtPath, rt); err != nil {
 		t.Fatalf("write runtime object: %v", err)
 	}
 
@@ -25749,7 +25773,7 @@ func TestRuntimeObjectOverrideRelinksWhenRuntimeObjectChanges(t *testing.T) {
 	}
 
 	rt.Code = append(rt.Code, 0x90)
-	if err := WriteObject(rtPath, rt); err != nil {
+	if err := writeCompilerTestObjectV8(rtPath, rt); err != nil {
 		t.Fatalf("rewrite runtime object: %v", err)
 	}
 	stats2, err := BuildFileWithStatsOpt(
@@ -25802,7 +25826,7 @@ func TestRuntimeObjectOverrideRejectsWithoutRuntimeUsage(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_unused.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_unused",
 		Code:    []byte{0xC3},
@@ -25843,7 +25867,7 @@ func TestRuntimeObjectOverrideRejectsMissingRequiredSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_symbols.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing",
 		Code:    []byte{0xC3},
@@ -25904,7 +25928,7 @@ func TestRuntimeObjectOverrideRejectsSignatureMismatch(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_wrong_signature.tobj")
-	if err := WriteObject(rtPath, rt); err != nil {
+	if err := writeCompilerTestObjectV8(rtPath, rt); err != nil {
 		t.Fatalf("write runtime object: %v", err)
 	}
 
@@ -25950,7 +25974,7 @@ func TestRuntimeObjectOverrideRejectsMissingTaggedMessageSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_tagged_msg_symbols.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_tagged_msg",
 		Code:    []byte{0xC3},
@@ -25997,7 +26021,7 @@ func TestRuntimeObjectOverrideRejectsMissingActorStateSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_actor_state_symbols.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_actor_state",
 		Code:    []byte{0xC3},
@@ -26060,7 +26084,7 @@ func TestRuntimeObjectOverrideRejectsMissingTimeSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_time_symbols.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_time",
 		Code:    []byte{0xC3},
@@ -26111,7 +26135,7 @@ func TestRuntimeObjectOverrideRejectsTargetMismatch(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_wrong_target.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  other,
 		Module:  "__runtime_wrong_target",
 		Code:    []byte{0xC3},
@@ -26169,7 +26193,7 @@ func TestRuntimeObjectOverrideBuildsForAllX64Targets(t *testing.T) {
 
 			tmp := t.TempDir()
 			rtPath := filepath.Join(tmp, "runtime.tobj")
-			if err := WriteObject(rtPath, rt); err != nil {
+			if err := writeCompilerTestObjectV8(rtPath, rt); err != nil {
 				t.Fatalf("write runtime object: %v", err)
 			}
 			outPath := filepath.Join(tmp, "actors_pingpong"+tgt.ExeExt)
@@ -26964,7 +26988,7 @@ func TestRuntimeObjectOverrideRejectsMissingSurfaceSymbols(t *testing.T) {
 
 	tmp := t.TempDir()
 	rtPath := filepath.Join(tmp, "runtime_missing_surface.tobj")
-	if err := WriteObject(rtPath, &Object{
+	if err := writeCompilerTestObjectV8(rtPath, &Object{
 		Target:  tgt.Triple,
 		Module:  "__runtime_missing_surface",
 		Code:    []byte{0xC3},

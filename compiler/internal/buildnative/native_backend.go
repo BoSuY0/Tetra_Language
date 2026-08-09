@@ -18,6 +18,7 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/linker"
+	"tetra_language/compiler/internal/runtimeobjecttrust"
 	ctarget "tetra_language/compiler/target"
 )
 
@@ -178,6 +179,22 @@ func ExecutableBackends() map[ctarget.OS]ExecutableBackend {
 			ActorRuntime: actorsrt.BuildMacOSX64,
 		},
 	}
+}
+
+// LinkLinuxX64RuntimeTrustV1 is the explicit product boundary for a static
+// lifecycle-enabled image. The ordinary backend stays non-lifecycle so a
+// dynamic/FFI build cannot be silently promoted into the RTM isolation claim.
+func LinkLinuxX64RuntimeTrustV1(
+	outputPath string,
+	objects []*tobj.Object,
+	mainName string,
+	profile runtimeobjecttrust.ProfileV1,
+) error {
+	image, err := linker.LinkLinuxX64RuntimeTrustV1(objects, mainName, profile)
+	if err != nil {
+		return err
+	}
+	return elf.WriteELF64LinuxX64(outputPath, image)
 }
 
 func LinuxX32ExecutableBackend() ExecutableBackend {

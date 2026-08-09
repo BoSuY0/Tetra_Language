@@ -485,18 +485,18 @@ func TestEmitLibraryObjectRelocProfileByTarget(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read object: %v", err)
 			}
-			hasData := false
+			hasRData := false
 			hasIAT := false
 			for _, reloc := range obj.Relocs {
-				if reloc.Kind == compiler.RelocDataDisp32 {
-					hasData = true
+				if reloc.Kind == compiler.RelocRDataDisp32 {
+					hasRData = true
 				}
 				if reloc.Kind == compiler.RelocIATDisp32 {
 					hasIAT = true
 				}
 			}
-			if !hasData {
-				t.Fatalf("expected data relocation for %s", target)
+			if !hasRData {
+				t.Fatalf("expected immutable RData relocation for %s", target)
 			}
 			if target == "windows-x64" && !hasIAT {
 				t.Fatalf("expected IAT relocation for windows-x64")

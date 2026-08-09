@@ -99,6 +99,7 @@ func runMemoryRuntimeMainAtNameForTest(
 	name string,
 ) {
 	t.Helper()
+	prepareMemoryRuntimeObjectsV8ForTest(t, mainObject)
 	objects, err := SelectProvider("linux-x64", []*tobj.Object{mainObject})
 	if err != nil {
 		t.Fatalf("SelectProvider: %v", err)

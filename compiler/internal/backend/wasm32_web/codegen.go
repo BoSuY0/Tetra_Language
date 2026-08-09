@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/backend/wasmrdata"
 	"tetra_language/compiler/internal/backend/wasmscalar"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
@@ -390,7 +391,10 @@ func LinkObject(obj *Object) ([]byte, error) {
 		return explicitExports[i].ExportName < explicitExports[j].ExportName
 	})
 
-	data := newDataBuilder(obj.ReserveDevStringGrowth)
+	data, err := newDataBuilder(obj.Functions, obj.ReserveDevStringGrowth)
+	if err != nil {
+		return nil, err
+	}
 	codeBodies := make([][]byte, 0, len(obj.Functions))
 	devPatches := make([]devFunctionPatches, 0, len(obj.Functions))
 	const heapGlobalIndex = uint32(0)
@@ -508,15 +512,23 @@ func LinkObject(obj *Object) ([]byte, error) {
 		}
 	})
 
-	if len(data.bytes) > 0 {
+	if data.segmentCount() > 0 {
 		writeSection(&module, 11, func(sec *bytes.Buffer) {
-			writeULEB(sec, 1)   // one segment
-			sec.WriteByte(0x00) // active segment for memidx 0
-			sec.WriteByte(0x41) // i32.const
-			writeULEB(sec, dataBase)
-			sec.WriteByte(0x0b) // end expr
-			writeULEB(sec, uint32(len(data.bytes)))
-			sec.Write(data.bytes)
+			writeULEB(sec, data.segmentCount())
+			if len(data.rdata) > 0 {
+				writeWasmActiveDataSegmentV1(
+					sec,
+					dataBase,
+					wasmrdata.PublishBeforeInstance(data.rdata),
+				)
+			}
+			if len(data.mutable) > 0 {
+				writeWasmActiveDataSegmentV1(
+					sec,
+					data.mutableBase(),
+					append([]byte(nil), data.mutable...),
+				)
+			}
 		})
 	}
 
@@ -1434,29 +1446,104 @@ func wasmScalarTempsV1(fn Function, tempIdx int, tempVal int, tempByteLen int) w
 }
 
 type dataBuilder struct {
-	bytes         []byte
-	seen          map[string]uint32
+	rdata         []byte
+	mutable       []byte
+	rdataSeen     map[string]uint32
+	mutableSeen   map[string]uint32
 	reserveGrowth bool
 }
 
-func newDataBuilder(reserveGrowth bool) *dataBuilder {
-	return &dataBuilder{seen: make(map[string]uint32), reserveGrowth: reserveGrowth}
-}
-
-func (d *dataBuilder) addString(raw []byte) uint32 {
-	key := string(raw)
-	if off, ok := d.seen[key]; ok {
-		return off
+func newDataBuilder(functions []Function, reserveGrowth bool) (*dataBuilder, error) {
+	d := &dataBuilder{
+		rdataSeen:     make(map[string]uint32),
+		mutableSeen:   make(map[string]uint32),
+		reserveGrowth: reserveGrowth,
 	}
-	off := uint32(len(d.bytes))
-	d.bytes = append(d.bytes, raw...)
-	if d.reserveGrowth {
-		for len(d.bytes) < int(off)+dataStringSlotCapacity(len(raw)) {
-			d.bytes = append(d.bytes, 0)
+	for _, fn := range functions {
+		for _, instr := range fn.Instrs {
+			if instr.Kind != ir.IRStrLit {
+				continue
+			}
+			if err := d.addString(instr.Str, instr.BlobStorage); err != nil {
+				return nil, fmt.Errorf(
+					"wasm backend: function '%s' string/blob: %w",
+					fn.Name,
+					err,
+				)
+			}
 		}
 	}
-	d.seen[key] = off
-	return off
+	if uint64(dataBase)+uint64(len(d.rdata))+uint64(len(d.mutable)) > uint64(^uint32(0)) {
+		return nil, fmt.Errorf("wasm backend: static data exceeds addressable heap layout")
+	}
+	return d, nil
+}
+
+func (d *dataBuilder) addString(raw []byte, storage ir.IRBlobStorageV1) error {
+	key := string(raw)
+	var payload *[]byte
+	var seen map[string]uint32
+	switch storage {
+	case ir.IRBlobStorageImmutableV1:
+		payload = &d.rdata
+		seen = d.rdataSeen
+	case ir.IRBlobStorageMutableV1:
+		payload = &d.mutable
+		seen = d.mutableSeen
+	default:
+		return fmt.Errorf("invalid blob storage class %d", storage)
+	}
+	if _, ok := seen[key]; ok {
+		return nil
+	}
+	off := uint32(len(*payload))
+	*payload = append(*payload, raw...)
+	if d.reserveGrowth {
+		for len(*payload) < int(off)+dataStringSlotCapacity(len(raw)) {
+			*payload = append(*payload, 0)
+		}
+	}
+	seen[key] = off
+	return nil
+}
+
+func (d *dataBuilder) address(raw []byte, storage ir.IRBlobStorageV1) (uint32, error) {
+	key := string(raw)
+	switch storage {
+	case ir.IRBlobStorageImmutableV1:
+		off, ok := d.rdataSeen[key]
+		if !ok {
+			return 0, fmt.Errorf("wasm backend: immutable blob was not collected")
+		}
+		return dataBase + off, nil
+	case ir.IRBlobStorageMutableV1:
+		off, ok := d.mutableSeen[key]
+		if !ok {
+			return 0, fmt.Errorf("wasm backend: mutable blob was not collected")
+		}
+		return d.mutableBase() + off, nil
+	default:
+		return 0, fmt.Errorf("wasm backend: invalid blob storage class %d", storage)
+	}
+}
+
+func (d *dataBuilder) mutableBase() uint32 {
+	return dataBase + uint32(len(d.rdata))
+}
+
+func (d *dataBuilder) rdataInterval() wasmrdata.IntervalV1 {
+	return wasmrdata.IntervalV1{Offset: dataBase, Bytes: uint32(len(d.rdata))}
+}
+
+func (d *dataBuilder) segmentCount() uint32 {
+	var count uint32
+	if len(d.rdata) > 0 {
+		count++
+	}
+	if len(d.mutable) > 0 {
+		count++
+	}
+	return count
 }
 
 func dataStringSlotCapacity(length int) int {
@@ -1466,7 +1553,59 @@ func dataStringSlotCapacity(length int) int {
 }
 
 func (d *dataBuilder) maxUsed() uint32 {
-	return dataBase + uint32(len(d.bytes))
+	return dataBase + uint32(len(d.rdata)) + uint32(len(d.mutable))
+}
+
+func writeWasmActiveDataSegmentV1(sec *bytes.Buffer, offset uint32, payload []byte) {
+	sec.WriteByte(0x00) // active segment for memidx 0
+	sec.WriteByte(0x41) // i32.const
+	writeSLEB32(sec, int32(offset))
+	sec.WriteByte(0x0b) // end expr
+	writeULEB(sec, uint32(len(payload)))
+	sec.Write(payload)
+}
+
+func emitImmutableRDataStoreGuardV1(
+	body *bytes.Buffer,
+	data *dataBuilder,
+	addressLocal int,
+	storeBytes uint32,
+) error {
+	lower, end, active, err := wasmrdata.GuardBoundsV1(
+		data.rdataInterval(),
+		storeBytes,
+	)
+	if err != nil {
+		return err
+	}
+	if !active {
+		return nil
+	}
+	body.WriteByte(0x20) // local.get effective address
+	writeULEB(body, uint32(addressLocal))
+	writeI32Const(body, int32(lower))
+	body.WriteByte(0x4f) // i32.ge_u
+	body.WriteByte(0x20) // local.get effective address
+	writeULEB(body, uint32(addressLocal))
+	writeI32Const(body, int32(end))
+	body.WriteByte(0x49) // i32.lt_u
+	body.WriteByte(0x71) // i32.and
+	body.WriteByte(0x04) // if
+	body.WriteByte(0x40) // blocktype empty
+	body.WriteByte(0x00) // unreachable
+	body.WriteByte(0x0b) // end
+	return nil
+}
+
+func wasmIndexStoreBytesV1(kind ir.IRInstrKind) uint32 {
+	switch kind {
+	case ir.IRIndexStoreI32:
+		return 4
+	case ir.IRIndexStoreU16:
+		return 2
+	default:
+		return 1
+	}
 }
 
 func alignedWASMHeapBase(maxUsed uint32) (uint32, error) {
@@ -1618,8 +1757,11 @@ func compileFunction(
 		}
 		switch instr.Kind {
 		case ir.IRStrLit:
-			dataOff := data.addString(instr.Str)
-			writeI32Const(&body, int32(dataBase+dataOff))
+			dataAddr, err := data.address(instr.Str, instr.BlobStorage)
+			if err != nil {
+				return nil, err
+			}
+			writeI32Const(&body, int32(dataAddr))
 			writeI32Const(&body, int32(len(instr.Str)))
 			push(2)
 		case ir.IRConstI32:
@@ -1959,6 +2101,18 @@ func compileFunction(
 				body.WriteByte(0x74)
 			}
 			body.WriteByte(0x6a)
+			body.WriteByte(0x21)
+			writeULEB(&body, uint32(tempPtr))
+			if err := emitImmutableRDataStoreGuardV1(
+				&body,
+				data,
+				tempPtr,
+				wasmIndexStoreBytesV1(instr.Kind),
+			); err != nil {
+				return nil, err
+			}
+			body.WriteByte(0x20)
+			writeULEB(&body, uint32(tempPtr))
 			body.WriteByte(0x20)
 			writeULEB(&body, uint32(tempVal))
 			switch instr.Kind {
