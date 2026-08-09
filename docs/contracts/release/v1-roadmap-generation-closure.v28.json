@@ -1,0 +1,115 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v28",
+  "generation": "product-orchestration-v30",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v30.json",
+      "bytes_u64": "913559",
+      "sha256": "e1fea77e63201d99869ff27392cee5f7eb150e6290a8c596cf355bc96f290fa6"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v30.json",
+      "bytes_u64": "4763309",
+      "sha256": "0529b0c69e5f8fda1a56535b6b2ca0ad1e37fa7dd94d43769372ae7fd58204d4"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v29.json",
+      "bytes_u64": "29315",
+      "sha256": "3f46e2c2e5cc3f182336c7e381a92970938e4b8ce894986f179d5a44a69ce1ab"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v29.json",
+      "bytes_u64": "4648165",
+      "sha256": "fc8eaa1666bef2b579c90615af963845a21d34137bba3c8791e808c92a93d9ce"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v30.json",
+      "bytes_u64": "10320108",
+      "sha256": "c0e4fc566096db9dac6ff3d636d98ce9f85ae33b88987df80e856c5cba6789ae"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v30.json",
+      "bytes_u64": "57729122",
+      "sha256": "e79265420124d42658def94d2a086b1d1a489321e7c18b28ff9e61fd5e78d585"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v30.json",
+      "bytes_u64": "147546",
+      "sha256": "fdc51a54e86853d19aeec6933539ec902b62b58017ecb8bbf7f08dc9435964ff"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v30.json",
+      "bytes_u64": "87300",
+      "sha256": "d7513fb8563c1141f4bd1d8ed925bd7bbe61273e33cfe2788857e54bdb6bec59"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v29.json",
+      "bytes_u64": "347851",
+      "sha256": "108b51296c5a86080bbb0b664c779cc84ea0dec21479ab1c97538914c901c4cb"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v29.json",
+      "bytes_u64": "3788",
+      "sha256": "d8cd88df7b00f25b389b5667f59ea5f5a13838860b8a4a939689b781fc887640"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v29.json",
+      "bytes_u64": "243764",
+      "sha256": "3f083e407ee8b9146956f45babd6c99c12488ffc5bc3fe35ea6c949b9b342f5d"
+    },
+    {
+      "path": "docs/plans/2026-08-09-tetra-v1-product-orchestration-v30-v1-000b-command-abi.md",
+      "bytes_u64": "571",
+      "sha256": "72987d4473155fd45de9cd6fed31c3a838048eb44fbac515774ad1bad0547fbc"
+    }
+  ],
+  "member_count": 12,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v29.json",
+      "bytes_u64": "6102",
+      "sha256": "89735b679f43c3ec4a098583a6de7ae94a9bab68b3ee1ff47afedb4962fd84f4"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v29.py",
+      "bytes_u64": "49927",
+      "sha256": "427f4ea5b3897e6bd5593939407761efec8d00a5d2f68c5fcb08e356dcf5b914"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v29.py",
+      "bytes_u64": "1990",
+      "sha256": "d9ca1902d755ea92294ca0906601c56c1fae2be3cf6e83e03c3a27a94d892103"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v29_wk06_authority_test.py",
+      "bytes_u64": "7156",
+      "sha256": "2c536da496857c6d5411557694f447e98f2dac01e855d674f38832f68cf22476"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v30.py",
+      "bytes_u64": "26516",
+      "sha256": "0ec91fde7c9fa8ff8355816025c4f889782efc03585b8994148b15d879293933"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v30.py",
+      "bytes_u64": "1990",
+      "sha256": "ea38921891dfd03bdca9601c5bbc2bc18d34256f6607b49466719b505971c2a3"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v30_v1_000b_command_authority_test.py",
+      "bytes_u64": "6354",
+      "sha256": "34ef676ffbfbd19813249bbda76645f1602faa184e635d70f9c95fc43c73553e"
+    },
+    {
+      "path": "tools/cmd/build-native-bootstrap-capsule/main.go",
+      "bytes_u64": "19104",
+      "sha256": "2bd464a115a83f798d858e429efb83a498501afab61622f03fe022811d3e9ae8"
+    },
+    {
+      "path": "tools/cmd/validate-native-bootstrap-capsule/main.go",
+      "bytes_u64": "11751",
+      "sha256": "cdcf7992a2385ebeaf6b7f2f92c2da30e77d65282289bf2c5cf97d54a3bab5df"
+    }
+  ],
+  "source_row_count": 9
+}
