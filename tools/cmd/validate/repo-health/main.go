@@ -18,6 +18,8 @@ var defaultExcludeDirs = []string{
 	".git",
 	".cache",
 	".gocache",
+	".codegraph",
+	".codegraph-tool",
 	".orchestrator",
 	".tetra_cache",
 	".workflow",

@@ -40,11 +40,23 @@ func ClassifyPath(rel string) Classification {
 	switch {
 	case rel == "." || rel == "":
 		class, reason = ClassUnknown, "empty path"
+	case strings.HasPrefix(lower, ".codegraph/") ||
+		strings.HasPrefix(lower, ".codegraph-tool/") ||
+		strings.Contains(lower, "/__pycache__/") ||
+		strings.Contains(lower, "/build/"):
+		class, reason = ClassGenerated, "local or generated build path"
 	case strings.HasPrefix(lower, "vendor/") || strings.Contains(lower, "/vendor/"):
 		class, reason = ClassVendorOrExternal, "vendor path"
+	case strings.HasPrefix(lower, "tools/roadmapexec/capsule/") ||
+		strings.HasPrefix(lower, "assets/") ||
+		strings.Contains(lower, "/licenses/"):
+		class, reason = ClassVendorOrExternal, "bundled runtime or external asset"
 	case strings.HasPrefix(lower, "dumps/") || strings.Contains(lower, "/dumps/"):
 		class, reason = ClassDump, "dump path"
-	case strings.HasPrefix(lower, ".tmp/") || strings.HasPrefix(lower, "reports/"):
+	case strings.HasPrefix(lower, ".tmp/") ||
+		strings.HasPrefix(lower, "reports/") ||
+		strings.Contains(lower, "/logs/") ||
+		name == "coverage.out":
 		class, reason = ClassEvidence, "local evidence path"
 	case strings.HasPrefix(lower, "docs/generated/") || strings.Contains(lower, "/generated/"):
 		class, reason = ClassGenerated, "generated path"
@@ -69,6 +81,10 @@ func ClassifyPath(rel string) Classification {
 	case ext == ".tetra" || ext == ".t4" || ext == ".capsule" || ext == ".toon":
 		class, reason = ClassProduction, "Tetra source"
 	case ext == ".py" ||
+		ext == ".c" ||
+		ext == ".h" ||
+		ext == ".ld" ||
+		ext == ".comp" ||
 		ext == ".cpp" ||
 		ext == ".rs" ||
 		ext == ".rb" ||
@@ -80,6 +96,8 @@ func ClassifyPath(rel string) Classification {
 		class, reason = ClassProduction, "source or web asset"
 	case ext == ".sql":
 		class, reason = ClassScript, "SQL setup script"
+	case ext == ".patch":
+		class, reason = ClassScript, "source patch"
 	case ext == ".sh" || ext == ".bash" || ext == ".ps1" || strings.HasPrefix(lower, "scripts/"):
 		class, reason = ClassScript, "script path or extension"
 	case ext == ".md" || ext == ".txt" || strings.HasPrefix(lower, "docs/"):
@@ -90,9 +108,12 @@ func ClassifyPath(rel string) Classification {
 		} else {
 			class, reason = ClassEvidence, "JSON artifact or baseline"
 		}
+	case ext == ".wasm" || ext == ".pyc" || rel == "t" || rel == "tetra":
+		class, reason = ClassGenerated, "generated binary artifact"
 	case name == "go.mod" ||
 		name == "go.sum" ||
 		name == "go.work" ||
+		name == "go.work.sum" ||
 		name == "Dockerfile" ||
 		name == "LICENSE":
 		class, reason = ClassWorkflowOrConfig, "project metadata"

@@ -108,6 +108,9 @@ func TestClassifyPathCoversRepositorySourceFormats(t *testing.T) {
 		{"examples/projects/tetra_control_center/web/styles.css", ClassProduction},
 		{"benchmarks/generic_collections/hash_table.rs", ClassProduction},
 		{"benchmarks/techempower/tetra/setup-postgres.sql", ClassScript},
+		{"compiler/internal/buildnative/native/surface_host.c", ClassProduction},
+		{"tools/native-bootstrap/patches/rust/bootstrap.patch", ClassScript},
+		{"go.work.sum", ClassWorkflowOrConfig},
 		{".github/workflows/ci.yml", ClassWorkflowOrConfig},
 		{".git", ClassWorkflowOrConfig},
 		{".gitignore", ClassWorkflowOrConfig},
@@ -135,6 +138,13 @@ func TestClassifyPathCoversNonBlockingClasses(t *testing.T) {
 		{"compiler/internal/frontend/testdata/parser/positive/core/function.tetra", ClassFixture},
 		{"docs/project/archive/old.md", ClassArchive},
 		{"vendor/example/module.go", ClassVendorOrExternal},
+		{"tools/roadmapexec/capsule/bin/git", ClassVendorOrExternal},
+		{"assets/surface/fonts/NotoSans-Regular.ttf", ClassVendorOrExternal},
+		{"compiler/runtime/surface_v2/licenses/STB-LICENSE", ClassVendorOrExternal},
+		{"examples/projects/control/build/app.wasm", ClassGenerated},
+		{"examples/projects/control/tests/__pycache__/test.cpython-314.pyc", ClassGenerated},
+		{"coverage.out", ClassEvidence},
+		{"tetra", ClassGenerated},
 	}
 	for _, tt := range tests {
 		got := ClassifyPath(tt.path)

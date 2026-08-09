@@ -18,7 +18,10 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
+		"pull_request:",
 		"workflow_dispatch:",
+		"schedule:",
+		`cron: "17 3 * * *"`,
 		"test-all-quick-linux:",
 		"github.event_name != 'schedule'",
 		"bash scripts/ci/test-all.sh --quick --keep-going --report-dir reports/ci-test-all-quick",
@@ -46,17 +49,8 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 			t.Fatalf("ci workflow missing %q", want)
 		}
 	}
-	for _, blocked := range []string{
-		"  push:",
-		"  pull_request:",
-		"  schedule:",
-	} {
-		if strings.Contains(text, blocked) {
-			t.Fatalf(
-				"ci workflow must not auto-trigger while GitHub Actions billing is locked; found %q",
-				blocked,
-			)
-		}
+	if strings.Contains(text, "  push:") {
+		t.Fatal("ci workflow must not duplicate pull-request validation on push")
 	}
 }
 
@@ -657,6 +651,8 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 		"tetra-repo-health-${{ github.sha }}",
 		"tetra-v0.4.0-${{ github.sha }}-smoke-${{ runner.os }}",
 		"tetra-v0.4.0-${{ github.sha }}-test-all-quick-linux",
+		"tetra-v0.4.0-${{ github.sha }}-memory-leak-soak-linux",
+		"tetra-v0.4.0-${{ github.sha }}-memory-runtime-latency-linux",
 		"tetra-v0.4.0-${{ github.sha }}-test-all-stabilization-linux",
 		"tetra-v0.4.0-${{ github.sha }}-release-readiness-linux",
 		"tetra-surface-product-slice-${{ github.sha }}-linux-x64",
