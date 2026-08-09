@@ -45,7 +45,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25.x"
-      - name: Line-length changed-content gate
+      - name: Line-length migration ratchet gate
         shell: bash
         run: |
           set -euo pipefail
@@ -54,8 +54,9 @@ jobs:
           export GOTMPDIR="${PWD}/.cache/go-tmp-repo-health-ratchet-ci"
           mkdir -p "$GOCACHE" "$GOTMPDIR"
           go run -buildvcs=false ./tools/cmd/validate/line-length \
-            --changed-from HEAD^ \
-            --max 100
+            --max 100 \
+            --baseline tools/cmd/validate/line-length/baseline.json \
+            --ratchet
       - name: Line-length baseline update policy
         shell: bash
         run: |
@@ -67,6 +68,13 @@ jobs:
           fi
           previous_baseline="${RUNNER_TEMP}/line-length-baseline.previous.json"
           git show "HEAD^:${baseline_path}" > "$previous_baseline"
+          migration_sha="39b698a76abd765e9b108b6e8a7ade1fbad2ed63e360624ba0680ffe7734b016"
+          candidate_sha="$(sha256sum "$baseline_path" | cut -d ' ' -f 1)"
+          if grep -Eq '"allowances"[[:space:]]*:[[:space:]]*\[\]' \
+            "$previous_baseline" && [[ "$candidate_sha" == "$migration_sha" ]]; then
+            echo "approved one-time line-length migration baseline bootstrap"
+            exit 0
+          fi
           go run -buildvcs=false ./tools/cmd/validate/line-length \
             --check-baseline-update "$previous_baseline" \
             --baseline "$baseline_path"

@@ -1,6 +1,11 @@
 // Backend-neutral lazy GPU promotion policy for Surface 2.
 // This module never changes scene/layout/effect semantics. Until a real Vulkan
 // or WebGPU backend reports ready, every frame remains canonical CPU output.
+// Effects: mem, surface
+// ```tetra doctest
+// func surface_gpu_doctest() -> Int:
+//     return lib.core.surface_gpu.backend_none()
+// ```
 module lib.core.surface_gpu
 
 import lib.core.scene as scene

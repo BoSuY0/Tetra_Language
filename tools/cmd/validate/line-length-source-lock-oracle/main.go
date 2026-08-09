@@ -11,8 +11,8 @@ import (
 
 const (
 	xTextModule  = "golang.org/x/text"
-	xTextVersion = "v0.22.0"
-	xTextSum     = "h1:bofq7m3/HAFvbF51jz3Q9wLg3jkvSPuiZu/pD1XwgtM="
+	xTextVersion = "v0.40.0"
+	xTextSum     = "h1:Ub2Z6/xjgF1WrYQz2nuITOEegKFtiIy+rieRJ5lHZKs="
 )
 
 var readBuildInfo = debug.ReadBuildInfo

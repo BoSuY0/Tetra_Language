@@ -87,6 +87,13 @@ func stableModuleExamplePath(moduleName string) string {
 		return filepath.FromSlash(
 			fmt.Sprintf("examples/core/surface_app/core_%s_smoke.tetra", moduleName),
 		)
+	case "assets", "scene", "surface_frame", "surface_gpu",
+		"surface_headless_host_v2", "surface_headless_v2",
+		"surface_host_runtime_v2", "surface_host_v2", "surface_inspector_v2",
+		"surface_loop", "surface_motion", "surface_presenter_v2",
+		"surface_presenter_vulkan_v2", "surface_reload", "surface_renderer",
+		"surface_text_frame":
+		return filepath.FromSlash("examples/core/surface/core_surface2_smoke.tetra")
 	case "postgres", "sync", "testing":
 		return filepath.FromSlash(
 			fmt.Sprintf("examples/core/runtime/core_%s_smoke.tetra", moduleName),
@@ -141,7 +148,8 @@ func verifyStdlibModulePath(
 	if !validStdlibLeafName(name) {
 		return fmt.Errorf("%s: invalid stdlib module leaf name %q", path, name)
 	}
-	if stable && hasStableVersionSuffix(name) {
+	if stable && hasStableVersionSuffix(name) &&
+		!isFrozenSurfaceProtocolModule(name) {
 		return fmt.Errorf(
 			"%s: stable module name must not contain version suffix: %q",
 			path,
@@ -183,6 +191,23 @@ func verifyStdlibModulePath(
 		return fmt.Errorf("%s: expected module %s, got %s", path, want, file.Module)
 	}
 	return nil
+}
+
+// These modules expose the frozen Surface 2 host protocol. Their suffix names
+// the wire/host ABI generation, not an independently versioned stdlib API.
+func isFrozenSurfaceProtocolModule(name string) bool {
+	switch name {
+	case "surface_headless_host_v2",
+		"surface_headless_v2",
+		"surface_host_runtime_v2",
+		"surface_host_v2",
+		"surface_inspector_v2",
+		"surface_presenter_v2",
+		"surface_presenter_vulkan_v2":
+		return true
+	default:
+		return false
+	}
 }
 
 func stdlibModuleRelPath(path string, wantDir string) (string, bool) {

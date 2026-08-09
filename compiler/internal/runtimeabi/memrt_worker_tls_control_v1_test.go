@@ -198,14 +198,18 @@ func TestMemrtWorkerTLSControlV1ReservedAndGenerationBounds(t *testing.T) {
 }
 
 func TestMemrtWorkerTLSControlV1PureAPI(t *testing.T) {
-	var _ func(uint32) (MemrtTLSGenerationV1, bool) =
-		MemrtTLSGenerationForSlotOrdinalV1
-	var _ func(MemrtTLSStateV1, MemrtTLSGenerationV1) (MemrtTLSControlWordV1, bool) =
-		EncodeMemrtTLSControlV1
-	var _ func(MemrtTLSControlWordV1) (MemrtTLSStateV1, MemrtTLSGenerationV1, bool) =
-		DecodeMemrtTLSControlV1
-	var _ func(MemrtTLSControlWordV1, MemrtTLSControlWordV1) bool =
-		ValidMemrtTLSControlTransitionV1
+	type encoder func(
+		MemrtTLSStateV1,
+		MemrtTLSGenerationV1,
+	) (MemrtTLSControlWordV1, bool)
+	type decoder func(
+		MemrtTLSControlWordV1,
+	) (MemrtTLSStateV1, MemrtTLSGenerationV1, bool)
+
+	var _ func(uint32) (MemrtTLSGenerationV1, bool) = MemrtTLSGenerationForSlotOrdinalV1
+	var _ encoder = EncodeMemrtTLSControlV1
+	var _ decoder = DecodeMemrtTLSControlV1
+	var _ func(MemrtTLSControlWordV1, MemrtTLSControlWordV1) bool = ValidMemrtTLSControlTransitionV1
 	var _ func() [4]MemrtTLSControlTransitionV1 = MemrtTLSControlTransitionsV1
 	var _ func() []byte = MemrtWorkerTLSControlProjectionV1Bytes
 	var _ func([]byte) bool = ValidateMemrtWorkerTLSControlProjectionV1

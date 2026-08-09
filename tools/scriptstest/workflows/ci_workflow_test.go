@@ -54,6 +54,31 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 	}
 }
 
+func TestCIWorkflowPinsLineLengthMigrationRatchet(t *testing.T) {
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
+	if err != nil {
+		t.Fatalf("read ci workflow: %v", err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"Line-length migration ratchet gate",
+		"--baseline tools/cmd/validate/line-length/baseline.json",
+		"--ratchet",
+		("migration_sha=\"39b698a76abd765e9b108b6e8a7ade1fbad2ed63e360624ba068" +
+			"0ffe7734b016\""),
+		"approved one-time line-length migration baseline bootstrap",
+	} {
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf("ci workflow missing line-length migration policy %q", want)
+		}
+	}
+	if strings.Contains(text, "--changed-from HEAD^") {
+		t.Fatal("migration ratchet must validate the complete baseline-covered tree")
+	}
+}
+
 func TestCIWorkflowHasLeastPrivilegeConcurrencyAndTimeouts(t *testing.T) {
 	raw, err := os.ReadFile(
 		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),

@@ -1,5 +1,9 @@
 // Allocation-free 64x64 damage-tile planning over keyed layout diffs.
-// Effects: mem
+// Effects: none
+// ```tetra doctest
+// func surface_frame_doctest() -> Int:
+//     return lib.core.surface_frame.bank_base(0, 1)
+// ```
 module lib.core.surface_frame
 
 import lib.core.scene as scene

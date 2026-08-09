@@ -282,8 +282,8 @@ const (
 var compiledAuthorityLineBindingProjection = authorityLineBindingProjection{
 	Installed:      true,
 	RegistrySHA256: "9eb15407bbe0c70426ea4adcb6943a8a210204f6fa2e7e72115b14540fe07622",
-	SchemaSHA256:   "b5496a1cc717f19333e852ac0f4f0abf1f9a014ae60da26d393e4cabd2dea5f0",
-	InstanceSHA256: "9b5c579cdaa56fa1d6029a17687c997228f622deab1f479098b35427f22205df",
+	SchemaSHA256:   "904d7654925ea95044e445bfaad2096cf164d9337e3d4a43c474f216d945251a",
+	InstanceSHA256: "7623e2ea109f4c4a896ed51c4fd3fac175721648cbc562117b1afb3578bf3c1c",
 	Documents: []authorityLineBindingDocument{
 		{
 			Path:           authorityLineInternedString0084,

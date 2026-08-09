@@ -556,6 +556,28 @@ func TestVerifyStdlibModulePathsRejectsStableVersionSuffix(t *testing.T) {
 	}
 }
 
+func TestVerifyStdlibModulePathsAcceptsFrozenSurfaceProtocolSuffix(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lib", "core", "surface_host_v2.tetra")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Join([]string{
+		"// Frozen Surface host protocol.",
+		"// Effects: none",
+		"module lib.core.surface_host_v2",
+		"",
+		"func version() -> Int:",
+		"    return 2",
+	}, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := verifyStdlibModulePaths([]string{path}, nil); err != nil {
+		t.Fatalf("verify frozen Surface protocol module: %v", err)
+	}
+}
+
 func TestVerifyStableExamplesRejectExperimentalImports(t *testing.T) {
 	dir := t.TempDir()
 	example := filepath.Join(dir, "examples", "core", "data", "core_math_smoke.tetra")

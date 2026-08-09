@@ -2,6 +2,12 @@
 // Recipes resolve caller-owned typed tokens into canonical ResolvedScene
 // records. Historical block projection and direct pixel APIs are absent.
 // Effects: mem
+// ```tetra doctest
+// func morph_doctest() -> Int:
+//     if lib.core.morph.capsule_self_check():
+//         return 42
+//     return 1
+// ```
 module lib.core.morph
 
 import lib.core.scene as scene

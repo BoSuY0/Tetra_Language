@@ -735,8 +735,8 @@ func TestAuthorityLineBuildInfoRejectsMissingReplaceAndDuplicate(t *testing.T) {
 	original := authorityLineReadBuildInfo
 	t.Cleanup(func() { authorityLineReadBuildInfo = original })
 	valid := &debug.BuildInfo{Deps: []*debug.Module{{
-		Path: "golang.org/x/text", Version: "v0.22.0",
-		Sum: "h1:bofq7m3/HAFvbF51jz3Q9wLg3jkvSPuiZu/pD1XwgtM=",
+		Path: "golang.org/x/text", Version: "v0.40.0",
+		Sum: "h1:Ub2Z6/xjgF1WrYQz2nuITOEegKFtiIy+rieRJ5lHZKs=",
 	}}}
 	tests := map[string]func() (*debug.BuildInfo, bool){
 		"missing": func() (*debug.BuildInfo, bool) { return nil, false },
@@ -790,19 +790,19 @@ func TestAuthorityLineSourceLocksRejectInitialAndPostScanDrift(t *testing.T) {
 		"go-mod-byte": {"initial", authorityLineGoModPath, "module substituted\n"},
 		"go-sum-row-removed": {
 			"initial", authorityLineGoSumPath,
-			"golang.org/x/text v0.22.0/go.mod " +
-				"h1:YRoo4H8PVmsu+E3Ou7cqLVH8oXWIHVoX0jqUWALQhfY=\n",
+			"golang.org/x/text v0.40.0/go.mod " +
+				"h1:hpnzDAfGV753zIKo+wk3u1bVKCGPbrnF7+7LBF/UHVY=\n",
 		},
 		"unused-require": {
 			"initial", authorityLineGoModPath,
 			"module tetra_language/tools\n\ngo 1.20\n\n" +
-				"require golang.org/x/text v0.22.0\n" +
+				"require golang.org/x/text v0.40.0\n" +
 				"require example.invalid/unused v1.0.0\n",
 		},
 		"local-replace": {
 			"initial", authorityLineGoModPath,
 			"module tetra_language/tools\n\ngo 1.20\n\n" +
-				"require golang.org/x/text v0.22.0\n" +
+				"require golang.org/x/text v0.40.0\n" +
 				"replace golang.org/x/text => ./local-x-text\n",
 		},
 		"post-scan": {"post-scan", authorityLineGoModPath, "module substituted\n"},

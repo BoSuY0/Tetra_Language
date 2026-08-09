@@ -1,5 +1,10 @@
 // Deterministic Host ABI v2 backend. It owns reusable caller-provided arenas
 // and presents through the same canonical CPU renderer as packaged targets.
+// Effects: mem
+// ```tetra doctest
+// func surface_headless_v2_doctest() -> Int:
+//     return lib.core.surface_headless_v2.host_magic()
+// ```
 module lib.core.surface_headless_v2
 
 import lib.core.scene as scene

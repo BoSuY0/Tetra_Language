@@ -1,5 +1,9 @@
 // Surface 2 caller-owned, SHA-256-addressed asset state and cache governor.
-// Effects: none
+// Effects: mem, surface
+// ```tetra doctest
+// func assets_doctest() -> Int:
+//     return lib.core.assets.asset_kind_image()
+// ```
 module lib.core.assets
 
 struct ContentHash256:

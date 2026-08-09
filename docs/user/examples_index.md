@@ -731,6 +731,12 @@ Entries:
   - Expected behavior: exits 42; does not claim full ICU, full bidi shaping, RTL production text
                        layout, or platform locale dependency
 
+- Example: `examples/core/surface/core_surface2_smoke.tetra`
+  - Purpose: Surface 2 stable-module import and API smoke across the canonical scene, host,
+             renderer, presenter, scheduling, reload, inspector, asset, and text-frame modules.
+  - Target group: native
+  - Expected behavior: check-only validation of the shared Surface 2 documentation example
+
 - Example: `examples/core_surface_smoke.tetra`
   - Purpose: Planned Tetra Surface core type-contract smoke for `Size`, `Rect`, and host/frame/event
              wrapper visibility.

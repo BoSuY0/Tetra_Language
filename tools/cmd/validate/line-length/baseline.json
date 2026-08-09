@@ -27214,13 +27214,13 @@
     },
     {
       "path": "docs/contracts/release/v1-authority-line-length-bindings.v1.json",
-      "line_hash": "sha256:9b5c579cdaa56fa1d6029a17687c997228f622deab1f479098b35427f22205df",
+      "line_hash": "sha256:7623e2ea109f4c4a896ed51c4fd3fac175721648cbc562117b1afb3578bf3c1c",
       "length": 741585,
       "reason": "existing debt"
     },
     {
       "path": "docs/contracts/release/v1-authority-line-length-bindings.v1.schema.json",
-      "line_hash": "sha256:b5496a1cc717f19333e852ac0f4f0abf1f9a014ae60da26d393e4cabd2dea5f0",
+      "line_hash": "sha256:904d7654925ea95044e445bfaad2096cf164d9337e3d4a43c474f216d945251a",
       "length": 12680,
       "reason": "existing debt"
     },
@@ -34110,54 +34110,6 @@
       "path": "lib/core/block/block.tetra",
       "line_hash": "sha256:e6a1d6eeb65f50a281482c521b8475384f340094d235408fdba78b59f02b60d4",
       "length": 312,
-      "reason": "existing debt"
-    },
-    {
-      "path": "lib/core/i18n.tetra",
-      "line_hash": "sha256:06c75b28f59831eb54ea5b3ca1c57995059a381800c6013646ec411a8995bcd2",
-      "length": 171,
-      "reason": "existing debt"
-    },
-    {
-      "path": "lib/core/i18n.tetra",
-      "line_hash": "sha256:3c8e2fc4084c0e078cb47ab9df26b2c3db770a23d3c46e13c5cc97ac74550292",
-      "length": 159,
-      "reason": "existing debt"
-    },
-    {
-      "path": "lib/core/i18n.tetra",
-      "line_hash": "sha256:8eb93df8efcaf9a8c16fc767b4bbad880a90ed4f3179dfa92d1c007a2dcc3a75",
-      "length": 139,
-      "reason": "existing debt"
-    },
-    {
-      "path": "lib/core/i18n.tetra",
-      "line_hash": "sha256:929c80089e83d32d64522e7cf2bcb0be75c7d867dacfbb801aaeab6eb7c76d67",
-      "length": 127,
-      "reason": "existing debt"
-    },
-    {
-      "path": "lib/core/i18n.tetra",
-      "line_hash": "sha256:a2ff4f63a4cf7969615c5818ff3c40dfde3fe2a7d7eb6867f5fe5063cf8ace4f",
-      "length": 108,
-      "reason": "existing debt"
-    },
-    {
-      "path": "lib/core/i18n.tetra",
-      "line_hash": "sha256:b25195a8ab87eb19c3349a4b91487b9fb81d6f91e300685e3b5dfcb3e229b497",
-      "length": 127,
-      "reason": "existing debt"
-    },
-    {
-      "path": "lib/core/i18n.tetra",
-      "line_hash": "sha256:ce77fca705ea3612507ab239e29d04d2a70d1cb57a29edcc3847d8ee4bdd10fe",
-      "length": 107,
-      "reason": "existing debt"
-    },
-    {
-      "path": "lib/core/i18n.tetra",
-      "line_hash": "sha256:e514d041166bb17f6b105bfce7351510a506ba568b9b59214778cb382be025e1",
-      "length": 202,
       "reason": "existing debt"
     },
     {

@@ -1,5 +1,10 @@
 // Versioned caller-owned Surface Host ABI v2 frame packet.
 // Sections are flat, 8-byte aligned and validated before any host consumption.
+// Effects: mem
+// ```tetra doctest
+// func surface_host_v2_doctest() -> Int:
+//     return lib.core.surface_host_v2.window_spec_header_words()
+// ```
 module lib.core.surface_host_v2
 
 import lib.core.scene as scene

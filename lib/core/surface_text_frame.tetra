@@ -3,6 +3,10 @@
 // The second half of every arena is draft storage, so a failed build preserves
 // the previously committed frame resources exactly.
 // Effects: mem, surface
+// ```tetra doctest
+// func surface_text_frame_doctest() -> Int:
+//     return lib.core.surface_text_frame.run_stride()
+// ```
 module lib.core.surface_text_frame
 
 import lib.core.scene as scene

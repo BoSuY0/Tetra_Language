@@ -32,8 +32,8 @@ const (
 		"v1-authority-line-length-bindings.v1.json"
 	authorityLineBindingRegistryPath = "docs/contracts/release/" +
 		"v1-authority-block-registry.v1.json"
-	authorityLineBindingSchemaSHA256 = "b5496a1cc717f19333e852ac0f4f0abf" +
-		"1f9a014ae60da26d393e4cabd2dea5f0"
+	authorityLineBindingSchemaSHA256 = "904d7654925ea95044e445bfaad2096c" +
+		"f164d9337e3d4a43c474f216d945251a"
 	authorityLinePublicationLockPath = ".workflow/" +
 		"tetra-v1-roadmap-ultra-rearchitecture/.authority-publication.v1.lock"
 	authorityLinePublicationLockBytes     = "tetra.authority-publication-lock.v1\n"
@@ -82,11 +82,11 @@ const (
 	authorityLineGoModPath                 = "tools/go.mod"
 	authorityLineGoSumPath                 = "tools/go.sum"
 	authorityLineGoModBytes                = 1_455
-	authorityLineGoSumBytes                = 13_553
-	authorityLineGoModSHA256               = "a6a0b921f88c718fa546e75aef68af73" +
-		"e75afb9192516be55c3ef2d5fb1cd6e3"
-	authorityLineGoSumSHA256 = "978b5a1981d621ca14c94d6e4cad25d9" +
-		"0b127e5381fdcef7567e5a402eec8818"
+	authorityLineGoSumBytes                = 11_061
+	authorityLineGoModSHA256               = "3c7e1ae9a830d1c5e1b9e0418ad417e1" +
+		"ae8d5398d32cf8de9153b01c124ed2fe"
+	authorityLineGoSumSHA256 = "8adc321847da97bf6af186cfdd2ba0ad7" +
+		"9c5b4643d3940af7f20766db0bff769"
 )
 
 var (
@@ -934,21 +934,21 @@ func validateAuthorityLineGoNormalizer(value authorityLineGoNormalizer) error {
 			SHA256: authorityLineGoSumSHA256,
 		},
 	}
-	if value.GoModSum != "h1:YRoo4H8PVmsu+E3Ou7cqLVH8oXWIHVoX0jqUWALQhfY=" ||
+	if value.GoModSum != "h1:hpnzDAfGV753zIKo+wk3u1bVKCGPbrnF7+7LBF/UHVY=" ||
 		value.InfoBytes != 191 ||
-		value.InfoSHA256 != "838456e0bbe524e8eb973b807a393625d579575161f9bd63046f3ff36ea7d739" ||
+		value.InfoSHA256 != "fc11b65b2ba549dd6031a1ae6b39c2f22885800167138fdb8b83c6ae65e2c384" ||
 		value.MinimumTable != "13.0.0" || value.Module != "golang.org/x/text" ||
-		value.ModBytes != 221 ||
-		value.ModSHA256 != "b26a1f71dc41b9992bafec38867987652d1293d046c652df549eed687149d862" ||
-		value.ModuleSum != "h1:bofq7m3/HAFvbF51jz3Q9wLg3jkvSPuiZu/pD1XwgtM=" ||
-		value.Origin != "https://proxy.golang.org/golang.org/x/text/@v/v0.22.0.zip" ||
+		value.ModBytes != 190 ||
+		value.ModSHA256 != "e69fb09b14637cab6245a1253c22d80121b79d9fe3ddd19b558629e15baadaf3" ||
+		value.ModuleSum != "h1:Ub2Z6/xjgF1WrYQz2nuITOEegKFtiIy+rieRJ5lHZKs=" ||
+		value.Origin != "https://proxy.golang.org/golang.org/x/text/@v/v0.40.0.zip" ||
 		!reflect.DeepEqual(value.SourceLocks, expectedSourceLocks) ||
 		!reflect.DeepEqual(value.SourceLockPaths, []string{"tools/go.mod", "tools/go.sum"}) ||
-		value.VCSCommit != "3b64043c9e8fa8cd61a019df17dc729630915fa9" ||
+		value.VCSCommit != "724af9c35838492dcaacc1ac51a8a0187c994c54" ||
 		value.VCSOrigin != "https://go.googlesource.com/text" ||
-		value.VCSRef != "refs/tags/v0.22.0" || value.VCSTime != "2025-02-04T15:50:10Z" ||
-		value.Version != "v0.22.0" || value.ZipBytes != 9_233_999 ||
-		value.ZipSHA256 != "939cb4c202aa8fa302f2ba6f9d29165ce82fce9c665d9a1a0bb0d9e51b79e6f5" ||
+		value.VCSRef != "refs/tags/v0.40.0" || value.VCSTime != "2026-07-08T15:41:08Z" ||
+		value.Version != "v0.40.0" || value.ZipBytes != 7_015_236 ||
+		value.ZipSHA256 != "07757384728d0f52dd85c1f3f163405e6396b2b0fb7eb7d6b610f2a711d69ee3" ||
 		(norm.Version != "13.0.0" && norm.Version != "15.0.0") {
 		return fmt.Errorf("authority line Go normalizer provenance differs")
 	}
@@ -969,8 +969,8 @@ func validateAuthorityLineBuildInfo() error {
 			continue
 		}
 		matched++
-		if dependency.Version != "v0.22.0" ||
-			dependency.Sum != "h1:bofq7m3/HAFvbF51jz3Q9wLg3jkvSPuiZu/pD1XwgtM=" ||
+		if dependency.Version != "v0.40.0" ||
+			dependency.Sum != "h1:Ub2Z6/xjgF1WrYQz2nuITOEegKFtiIy+rieRJ5lHZKs=" ||
 			dependency.Replace != nil {
 			return fmt.Errorf(
 				"AUTHORITY_SOURCE_LOCK_MISMATCH: x/text build identity differs",

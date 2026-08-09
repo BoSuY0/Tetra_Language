@@ -1,5 +1,10 @@
 // Transactional live Surface 2 Inspector data derived only from canonical
 // runtime state. This module renders no pixels and owns no hidden state.
+// Effects: mem
+// ```tetra doctest
+// func surface_inspector_v2_doctest() -> Int:
+//     return lib.core.surface_inspector_v2.snapshot_words()
+// ```
 module lib.core.surface_inspector_v2
 
 import lib.core.scene as scene

@@ -1,6 +1,11 @@
 // Public in-process Host ABI v2 calls. Variable-size payloads remain
 // caller-owned for the complete call; no callback or application closure
 // crosses this boundary.
+// Effects: mem, surface
+// ```tetra doctest
+// func surface_host_runtime_v2_doctest() -> Int:
+//     return lib.core.surface_host_runtime_v2.metrics_window()
+// ```
 module lib.core.surface_host_runtime_v2
 
 import lib.core.scene as scene

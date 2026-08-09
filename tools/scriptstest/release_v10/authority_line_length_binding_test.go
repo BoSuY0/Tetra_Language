@@ -28,8 +28,8 @@ const (
 	ilbSchemaName = "tetra.v1.authority-line-length-bindings.v1"
 	ilbSchemaPath = "docs/contracts/release/" +
 		"v1-authority-line-length-bindings.v1.schema.json"
-	ilbSchemaSHA256 = "b5496a1cc717f19333e852ac0f4f0abf" +
-		"1f9a014ae60da26d393e4cabd2dea5f0"
+	ilbSchemaSHA256 = "904d7654925ea95044e445bfaad2096c" +
+		"f164d9337e3d4a43c474f216d945251a"
 	ilbRegistryPath = "docs/contracts/release/" +
 		"v1-authority-block-registry.v1.json"
 	ilbMaxInstanceBytes   = 4_194_304
@@ -241,8 +241,8 @@ func TestAuthorityLineLengthBindingIndependentSourceLockClosure(t *testing.T) {
 	original := ilbReadBuildInfo
 	t.Cleanup(func() { ilbReadBuildInfo = original })
 	module := &debug.Module{
-		Path: "golang.org/x/text", Version: "v0.22.0",
-		Sum:     "h1:bofq7m3/HAFvbF51jz3Q9wLg3jkvSPuiZu/pD1XwgtM=",
+		Path: "golang.org/x/text", Version: "v0.40.0",
+		Sum:     "h1:Ub2Z6/xjgF1WrYQz2nuITOEegKFtiIy+rieRJ5lHZKs=",
 		Replace: &debug.Module{Path: "./local-x-text", Version: "(devel)"},
 	}
 	ilbReadBuildInfo = func() (*debug.BuildInfo, bool) {
@@ -1045,30 +1045,30 @@ func ilbValidateGoNormalizer(value any) error {
 		"vcs_ref", "vcs_time",
 		"version", "zip_bytes", "zip_sha256",
 	}) || goNormalizer["go_mod_sum"] !=
-		"h1:YRoo4H8PVmsu+E3Ou7cqLVH8oXWIHVoX0jqUWALQhfY=" ||
+		"h1:hpnzDAfGV753zIKo+wk3u1bVKCGPbrnF7+7LBF/UHVY=" ||
 		!ilbNumberEquals(goNormalizer["info_bytes"], 191) ||
 		goNormalizer["info_sha256"] !=
-			"838456e0bbe524e8eb973b807a393625d579575161f9bd63046f3ff36ea7d739" ||
+			"fc11b65b2ba549dd6031a1ae6b39c2f22885800167138fdb8b83c6ae65e2c384" ||
 		goNormalizer["minimum_table_version"] != "13.0.0" ||
-		!ilbNumberEquals(goNormalizer["mod_bytes"], 221) ||
+		!ilbNumberEquals(goNormalizer["mod_bytes"], 190) ||
 		goNormalizer["mod_sha256"] !=
-			"b26a1f71dc41b9992bafec38867987652d1293d046c652df549eed687149d862" ||
+			"e69fb09b14637cab6245a1253c22d80121b79d9fe3ddd19b558629e15baadaf3" ||
 		goNormalizer["module"] != "golang.org/x/text" ||
 		goNormalizer["module_sum"] !=
-			"h1:bofq7m3/HAFvbF51jz3Q9wLg3jkvSPuiZu/pD1XwgtM=" ||
+			"h1:Ub2Z6/xjgF1WrYQz2nuITOEegKFtiIy+rieRJ5lHZKs=" ||
 		goNormalizer["origin"] !=
-			"https://proxy.golang.org/golang.org/x/text/@v/v0.22.0.zip" ||
+			"https://proxy.golang.org/golang.org/x/text/@v/v0.40.0.zip" ||
 		!ilbSourceLockRowsEqual(goNormalizer["source_lock_files"]) ||
 		!reflect.DeepEqual(goNormalizer["source_lock_paths"],
 			[]any{"tools/go.mod", "tools/go.sum"}) ||
-		goNormalizer["vcs_commit"] != "3b64043c9e8fa8cd61a019df17dc729630915fa9" ||
+		goNormalizer["vcs_commit"] != "724af9c35838492dcaacc1ac51a8a0187c994c54" ||
 		goNormalizer["vcs_origin"] != "https://go.googlesource.com/text" ||
-		goNormalizer["vcs_ref"] != "refs/tags/v0.22.0" ||
-		goNormalizer["vcs_time"] != "2025-02-04T15:50:10Z" ||
-		goNormalizer["version"] != "v0.22.0" ||
-		!ilbNumberEquals(goNormalizer["zip_bytes"], 9_233_999) ||
+		goNormalizer["vcs_ref"] != "refs/tags/v0.40.0" ||
+		goNormalizer["vcs_time"] != "2026-07-08T15:41:08Z" ||
+		goNormalizer["version"] != "v0.40.0" ||
+		!ilbNumberEquals(goNormalizer["zip_bytes"], 7_015_236) ||
 		goNormalizer["zip_sha256"] !=
-			"939cb4c202aa8fa302f2ba6f9d29165ce82fce9c665d9a1a0bb0d9e51b79e6f5" ||
+			"07757384728d0f52dd85c1f3f163405e6396b2b0fb7eb7d6b610f2a711d69ee3" ||
 		(norm.Version != "13.0.0" && norm.Version != "15.0.0") {
 		return errors.New("line Go normalizer source lock differs")
 	}
@@ -1086,9 +1086,9 @@ func ilbSourceLockRowsEqual(value any) bool {
 		digest string
 	}{
 		{"tools/go.mod", 1_455,
-			"a6a0b921f88c718fa546e75aef68af73e75afb9192516be55c3ef2d5fb1cd6e3"},
-		{"tools/go.sum", 13_553,
-			"978b5a1981d621ca14c94d6e4cad25d90b127e5381fdcef7567e5a402eec8818"},
+			"3c7e1ae9a830d1c5e1b9e0418ad417e1ae8d5398d32cf8de9153b01c124ed2fe"},
+		{"tools/go.sum", 11_061,
+			"8adc321847da97bf6af186cfdd2ba0ad79c5b4643d3940af7f20766db0bff769"},
 	}
 	for index, want := range expected {
 		row, rowOK := rows[index].(map[string]any)
@@ -1112,8 +1112,8 @@ func ilbValidateBuildInfo() error {
 			continue
 		}
 		matched++
-		if dependency.Version != "v0.22.0" ||
-			dependency.Sum != "h1:bofq7m3/HAFvbF51jz3Q9wLg3jkvSPuiZu/pD1XwgtM=" ||
+		if dependency.Version != "v0.40.0" ||
+			dependency.Sum != "h1:Ub2Z6/xjgF1WrYQz2nuITOEegKFtiIy+rieRJ5lHZKs=" ||
 			dependency.Replace != nil {
 			return errors.New("line x/text executable build identity differs")
 		}
@@ -1131,9 +1131,9 @@ func ilbValidateSourceLockBytes(root string) error {
 		digest string
 	}{
 		{"tools/go.mod", 1_455,
-			"a6a0b921f88c718fa546e75aef68af73e75afb9192516be55c3ef2d5fb1cd6e3"},
-		{"tools/go.sum", 13_553,
-			"978b5a1981d621ca14c94d6e4cad25d90b127e5381fdcef7567e5a402eec8818"},
+			"3c7e1ae9a830d1c5e1b9e0418ad417e1ae8d5398d32cf8de9153b01c124ed2fe"},
+		{"tools/go.sum", 11_061,
+			"8adc321847da97bf6af186cfdd2ba0ad79c5b4643d3940af7f20766db0bff769"},
 	}
 	for _, want := range expected {
 		raw, err := ilbReadRegular(root, want.path, want.bytes)

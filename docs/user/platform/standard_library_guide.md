@@ -107,11 +107,91 @@ generated docs run.
   - **Example:** `examples/core/data/core_slices_smoke.tetra`
   - **Effects:** `mem`
 
+- **Need:** Surface 2 content-addressed asset state and cache control
+  - **Import:** `import lib.core.assets as assets`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `mem, surface`
+
+- **Need:** Surface 2 transactional scene arena
+  - **Import:** `import lib.core.scene as scene`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `mem`
+
+- **Need:** Surface 2 damage-tile frame planning
+  - **Import:** `import lib.core.surface_frame as frame`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** none
+
+- **Need:** Surface 2 lazy GPU promotion policy
+  - **Import:** `import lib.core.surface_gpu as gpu`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `mem, surface`
+
+- **Need:** Frozen Surface 2 in-process headless Host ABI target
+  - **Import:** `import lib.core.surface_headless_host_v2 as headless_host`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** none
+
+- **Need:** Frozen Surface 2 caller-owned headless backend
+  - **Import:** `import lib.core.surface_headless_v2 as headless`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `mem`
+
+- **Need:** Frozen Surface 2 in-process Host ABI calls
+  - **Import:** `import lib.core.surface_host_runtime_v2 as host_runtime`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `mem, surface`
+
+- **Need:** Frozen Surface 2 Host ABI packet helpers
+  - **Import:** `import lib.core.surface_host_v2 as host_packet`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `mem`
+
+- **Need:** Frozen Surface 2 live inspector state
+  - **Import:** `import lib.core.surface_inspector_v2 as inspector`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `mem`
+
+- **Need:** Surface 2 dirty-only frame scheduling
+  - **Import:** `import lib.core.surface_loop as surface_loop`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** none
+
+- **Need:** Surface 2 deterministic animation scheduling
+  - **Import:** `import lib.core.surface_motion as motion`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** none
+
+- **Need:** Frozen Surface 2 scoped CPU presentation
+  - **Import:** `import lib.core.surface_presenter_v2 as presenter`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `capability, mem, surface`
+
+- **Need:** Frozen Surface 2 Vulkan presentation with CPU fallback
+  - **Import:** `import lib.core.surface_presenter_vulkan_v2 as vulkan_presenter`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `capability, mem, surface`
+
+- **Need:** Surface 2 transactional hot-reload state migration
+  - **Import:** `import lib.core.surface_reload as reload`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `mem`
+
+- **Need:** Surface 2 canonical CPU rendering
+  - **Import:** `import lib.core.surface_renderer as renderer`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** none
+
+- **Need:** Surface 2 generation-bound text-frame building
+  - **Import:** `import lib.core.surface_text_frame as text_frame`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `mem, surface`
+
 - **Need:** Bounded Surface string tables, locale fallback, formatting hooks, and RTL placeholder
   nonclaims
   - **Import:** `import lib.core.i18n as i18n`
   - **Example:** `examples/core/surface_app/core_i18n_smoke.tetra`
-  - **Effects:** none
+  - **Effects:** `mem`
 
 - **Need:** Filesystem path helpers and host-backed `exists`
   - **Import:** `import lib.core.filesystem as filesystem`
@@ -177,7 +257,7 @@ generated docs run.
 - **Need:** Caller-owned UTF-8 text buffer helpers
   - **Import:** `import lib.core.text as text`
   - **Example:** `examples/core/surface_app/core_text_smoke.tetra`
-  - **Effects:** none
+  - **Effects:** `mem, surface`
 
 - **Need:** Stable Surface v1 widget style and theme helpers
   - **Import:** `import lib.core.style as style`
@@ -239,14 +319,14 @@ Entries:
 - Need: Caller-owned UTF-8 text buffer helpers
   - Import: `import lib.core.text as text`
   - Example: `examples/core/surface_app/core_text_smoke.tetra`
-  - Effects: none
+  - Effects: `mem, surface`
 
 - Need: Bounded Surface string tables, locale fallback, formatting hooks, and RTL placeholder
   nonclaims
   - Import: `import lib.core.i18n as i18n`
   - Example: `examples/core/surface_app/core_i18n_smoke.tetra`,
     `examples/surface/reference_forms/surface_reference_localized_form.tetra`
-  - Effects: none
+  - Effects: `mem`
 
 - Need: Caller-owned Surface app command/reducer helpers
   - Import: `import lib.core.surface_app as appmodel`

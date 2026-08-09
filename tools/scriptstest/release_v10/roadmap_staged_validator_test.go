@@ -369,6 +369,12 @@ def normalize_child_decision(text):
 def source_bytes(relative, semantic=False):
     path = source.joinpath(*pathlib.PurePosixPath(relative).parts)
     if semantic:
+        semantic_successors = {
+            "lib/core/i18n.tetra": "lib/core/surface/i18n.tetra",
+        }
+        if not path.is_file() and relative in semantic_successors:
+            successor = semantic_successors[relative]
+            path = source.joinpath(*pathlib.PurePosixPath(successor).parts)
         if not path.is_file():
             raise RuntimeError("required semantic fixture source absent: " + relative)
         return path.read_bytes()

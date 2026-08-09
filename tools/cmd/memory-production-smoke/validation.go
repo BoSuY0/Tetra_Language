@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"tetra_language/internal/strictjson"
@@ -166,7 +167,7 @@ func validateAllocationLengthContractCorrelation(
 		}
 	}
 	if len(issues) > 0 {
-		return fmt.Errorf(strings.Join(issues, "; "))
+		return errors.New(strings.Join(issues, "; "))
 	}
 	return nil
 }
@@ -374,7 +375,7 @@ func validateRawPointerBoundsCorrelation(
 		}
 	}
 	if len(issues) > 0 {
-		return fmt.Errorf(strings.Join(issues, "; "))
+		return errors.New(strings.Join(issues, "; "))
 	}
 	return nil
 }
@@ -464,7 +465,7 @@ func validateRawSliceGatewayCorrelation(
 		}
 	}
 	if len(issues) > 0 {
-		return fmt.Errorf(strings.Join(issues, "; "))
+		return errors.New(strings.Join(issues, "; "))
 	}
 	return nil
 }

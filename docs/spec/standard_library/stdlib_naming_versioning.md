@@ -16,7 +16,11 @@ library surface used by release gates.
 - Allowed shape: `module lib.core.<name>`
 - `<name>` MUST match `^[a-z][a-z0-9_]*$`.
 - Version suffixes in stable module names are forbidden (for example: `lib.core.math_v2`,
-  `lib.core.v2.math`).
+  `lib.core.v2.math`). The frozen Surface 2 host-protocol modules are the only exception:
+  `surface_headless_host_v2`, `surface_headless_v2`, `surface_host_runtime_v2`,
+  `surface_host_v2`, `surface_inspector_v2`, `surface_presenter_v2`, and
+  `surface_presenter_vulkan_v2`. Their suffix identifies the shared wire/host ABI generation;
+  it is not per-module semantic versioning.
 
 `STDLIB-NAME-002` Experimental modules MUST declare names under `lib.experimental`.
 
@@ -64,7 +68,8 @@ Recommended checks:
 
 1. Validate module declarations and path matching for all `lib/core/**/*.tetra` and
    `lib/experimental/**/*.tetra`.
-2. Reject stable module names that contain explicit version segments/suffixes.
+2. Reject stable module names that contain explicit version segments/suffixes unless they are in
+   the frozen Surface host-protocol allowlist above.
 3. Confirm stable stdlib docs/doctests/examples/metadata checks pass through the existing docs +
    API-doc validation pipeline.
 4. Reject release-evidence examples for stable modules when they import `lib.experimental.*`.

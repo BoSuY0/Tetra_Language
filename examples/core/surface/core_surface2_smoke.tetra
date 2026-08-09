@@ -1,0 +1,39 @@
+// Stable Surface 2 stdlib module smoke.
+module examples.core.surface.core_surface2_smoke
+
+import lib.core.assets as assets
+import lib.core.scene as scene
+import lib.core.surface_frame as frame
+import lib.core.surface_gpu as gpu
+import lib.core.surface_headless_host_v2 as headless_host
+import lib.core.surface_headless_v2 as headless
+import lib.core.surface_host_runtime_v2 as host_runtime
+import lib.core.surface_host_v2 as packet
+import lib.core.surface_inspector_v2 as inspector
+import lib.core.surface_loop as loop
+import lib.core.surface_motion as motion
+import lib.core.surface_presenter_v2 as presenter
+import lib.core.surface_presenter_vulkan_v2 as vulkan
+import lib.core.surface_reload as reload
+import lib.core.surface_renderer as renderer
+import lib.core.surface_text_frame as text_frame
+
+func main() -> Int:
+    var total: Int = assets.asset_kind_image()
+    total = total + scene.error_ok()
+    total = total + frame.bank_base(0, 1)
+    total = total + gpu.backend_none()
+    total = total + headless.host_magic()
+    total = total + host_runtime.metrics_window()
+    total = total + packet.window_spec_header_words()
+    total = total + inspector.snapshot_words()
+    total = total + loop.status_ok()
+    total = total + motion.status_ok()
+    total = total + presenter.scaled_pixels(64, 64)
+    total = total + vulkan.backend_none()
+    total = total + reload.status_ok()
+    total = total + renderer.clip_record_stride()
+    total = total + text_frame.run_stride()
+    if total > 0:
+        return 42
+    return 1
