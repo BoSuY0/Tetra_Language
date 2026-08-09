@@ -1,6 +1,11 @@
 // Caller-owned transactional state migration for Surface 2 hot reload.
 // A candidate generation never mutates active state before an exact ticketed
 // commit. Schema changes require explicitly supplied migrated state.
+// Effects: mem
+// ```tetra doctest
+// func surface_reload_doctest() -> Int:
+//     return lib.core.surface_reload.status_ok()
+// ```
 module lib.core.surface_reload
 
 struct ReloadRuntime:

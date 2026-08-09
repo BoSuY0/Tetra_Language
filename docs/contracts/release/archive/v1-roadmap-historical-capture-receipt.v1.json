@@ -1,0 +1,29 @@
+{
+  "schema": "tetra.roadmap.historical-capture-receipt.v1",
+  "controller_identity_id": "f490f4d546cae6b970bebc2a46be780bd8962f2b7b556e3452ef29945b30b611",
+  "capture_context_id": "ff0920c7baae933776a21b133237be29b94a663b5b872520604f967a4fcd1bc7",
+  "archive_root_id": "8bad3f082a01107b2a9148a30666daa605b7d258b758dfe66aea9e8ac2fe06ed",
+  "initial_source_set_id": "b23b76cb7b5c49e4c4d03f74336cbcbbcc806e7513795d6192caa896355c1d96",
+  "final_source_set_id": "b23b76cb7b5c49e4c4d03f74336cbcbbcc806e7513795d6192caa896355c1d96",
+  "archive_object_set_id": "e36a4d98d4780fccec2b5d5f71c9699f6eb62f089fac04e30d87240e321a620a",
+  "member_count": 6,
+  "fixture_count": 1,
+  "absence_count": 0,
+  "object_count": 7,
+  "payload_bytes_u64": 291289,
+  "shared_lease_set_id": "28cb6443983e544cda9b09b6a06652573745d6734854f8ac5d27f119f63e01f4",
+  "cas_lock_anchor_id": "7c3cd51cd8ab782a31cbb00985cbcd65ee1bc158a1eed31eeffdbeb27eb35cbe",
+  "durability_steps": [
+    "SOURCE_CAPTURE",
+    "OBJECTS_DURABLE",
+    "SOURCE_RECAPTURE_EQUAL",
+    "RECEIPT_DURABLE"
+  ],
+  "result": "PASS",
+  "nonclaims": [
+    "NO_LOCK_INFERENCE_FROM_RECEIPT",
+    "NO_CURRENT_STORE_CONVERSION",
+    "NO_RELEASE_PROMOTION"
+  ],
+  "capture_receipt_id": "835476061fbd891c38b8aa6f200c825100d5c598152bcda7bb97a2154e0e80b1"
+}

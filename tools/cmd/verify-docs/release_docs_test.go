@@ -253,6 +253,7 @@ func TestCurrentReleaseTruthDocPathsCoverCurrentUserAndSpecDocs(t *testing.T) {
 	text := strings.Join(paths, "\n")
 	for _, want := range []string{
 		"README.md",
+		"docs/release/v1_0/v1_0_scope_decisions.md",
 		"docs/spec/core/current_supported_surface.md",
 		"docs/spec/surface/surface_v1.md",
 		"docs/spec/flow/v0_2_scope.md",
@@ -273,6 +274,184 @@ func TestCurrentReleaseTruthDocPathsCoverCurrentUserAndSpecDocs(t *testing.T) {
 				paths,
 			)
 		}
+	}
+}
+
+func TestVerifyV10ScopeDecisionRecordAcceptsAutonomouslyDecidedScope(t *testing.T) {
+	doc, actorManifest := writeV10ScopeDecisionFixture(
+		t,
+		validV10ScopeDecisionRecordBody(),
+		validV10ActorManifestBody(),
+	)
+	if err := verifyV10ScopeDecisionRecord(doc, actorManifest); err != nil {
+		t.Fatalf("verifyV10ScopeDecisionRecord: %v", err)
+	}
+}
+
+func TestVerifyV10ScopeDecisionRecordRejectsPendingA0(t *testing.T) {
+	body := strings.Replace(
+		validV10ScopeDecisionRecordBody(),
+		"Status: DECIDED",
+		"Status: pending",
+		1,
+	)
+	doc, actorManifest := writeV10ScopeDecisionFixture(
+		t,
+		body,
+		validV10ActorManifestBody(),
+	)
+	err := verifyV10ScopeDecisionRecord(doc, actorManifest)
+	if err == nil || !strings.Contains(err.Error(), "A0 status") {
+		t.Fatalf("expected A0 status failure, got %v", err)
+	}
+}
+
+func TestVerifyV10ScopeDecisionRecordRejectsApprovalShapedA0(t *testing.T) {
+	body := strings.Replace(
+		validV10ScopeDecisionRecordBody(),
+		"Status: DECIDED",
+		"Status: approved\nApproval scope: full v1",
+		1,
+	)
+	doc, actorManifest := writeV10ScopeDecisionFixture(
+		t,
+		body,
+		validV10ActorManifestBody(),
+	)
+	err := verifyV10ScopeDecisionRecord(doc, actorManifest)
+	if err == nil ||
+		(!strings.Contains(err.Error(), "want DECIDED") &&
+			!strings.Contains(err.Error(), "approval-shaped")) {
+		t.Fatalf("expected autonomous-decision validation failure, got %v", err)
+	}
+}
+
+func TestVerifyV10ScopeDecisionRecordRejectsActorManifestDrift(t *testing.T) {
+	body := strings.Replace(
+		validV10ScopeDecisionRecordBody(),
+		"strict_aggregate_release_gate",
+		"strict_release_gate",
+		1,
+	)
+	doc, actorManifest := writeV10ScopeDecisionFixture(
+		t,
+		body,
+		validV10ActorManifestBody(),
+	)
+	err := verifyV10ScopeDecisionRecord(doc, actorManifest)
+	if err == nil || !strings.Contains(err.Error(), "strict_aggregate_release_gate") {
+		t.Fatalf("expected Actor capability drift failure, got %v", err)
+	}
+}
+
+func writeV10ScopeDecisionFixture(
+	t *testing.T,
+	docBody string,
+	manifestBody string,
+) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	doc := filepath.Join(dir, "v1_0_scope_decisions.md")
+	manifest := filepath.Join(dir, "actor-capability-manifest.v1.json")
+	if err := os.WriteFile(doc, []byte(docBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifest, []byte(manifestBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return doc, manifest
+}
+
+func validV10ScopeDecisionRecordBody() string {
+	lines := []string{
+		"# Tetra v1.0.0 Scope Decisions",
+		"Status: DECIDED",
+		"Decision: A0",
+		"Decision scope: full v1",
+		"Decision authority: user-delegated autonomous technical adjudication",
+		"Owner: architecture council under delegated authority",
+		"Reviewer: /root/p13_docs_manifest_scope and /root/p15_feasibility",
+		"Decision date: 2026-07-14",
+		"Production baseline: linux-x64",
+		"Surface headless oracle: release evidence target",
+		"Surface linux-x64 real-window: production target",
+		"Surface wasm32-web browser-canvas: production target",
+		"Surface macOS: unsupported",
+		"Surface Windows: unsupported",
+		"Surface wasm32-wasi UI: unsupported",
+		"Compiler macos-x64: build-only",
+		"Compiler windows-x64: build-only",
+		"Compiler wasm32-wasi: runner",
+		"Compiler wasm32-web: runner",
+		"Compiler linux-x86: build-only",
+		"Compiler linux-x32: build-only",
+		"Linux-x64 native Actor platform: mandatory",
+		"Actor final report count: 16",
+		"Eco distributed network: post-v1",
+		"Historical flow scope: adopt",
+		"Historical root scope duplicate: supersede",
+		"Historical distributed Eco claim: post-v1",
+	}
+	lines = append(lines, v10ActorCapabilities()...)
+	lines = append(lines, v10ActorReports()...)
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func validV10ActorManifestBody() string {
+	return strings.Join([]string{
+		`{`,
+		`  "schema": "tetra.actor.capability_manifest.v1",`,
+		`  "release_target": {`,
+		`    "primary": "linux-x64",`,
+		`    "full_production_targets": ["linux-x64"]`,
+		`  },`,
+		`  "required_v1_capabilities": [`,
+		`    "` + strings.Join(v10ActorCapabilities(), `", "`) + `"`,
+		`  ],`,
+		`  "required_final_reports": [`,
+		`    "` + strings.Join(v10ActorReports(), `", "`) + `"`,
+		`  ]`,
+		`}`,
+	}, "\n") + "\n"
+}
+
+func v10ActorCapabilities() []string {
+	return []string{
+		"production_multithreaded_scheduler",
+		"actor_lifecycle_supervision",
+		"supervision_restart_tree",
+		"cluster_membership",
+		"reconnect_retry_tls_auth",
+		"distributed_region_serialization",
+		"full_structured_concurrency",
+		"production_broker_deployment",
+		"native_surface_host",
+		"app_grade_text_filesystem_package",
+		"flagship_native_reference_app",
+		"benchmark_rust_c_parity",
+		"runtime_stress_invariants",
+		"strict_aggregate_release_gate",
+	}
+}
+
+func v10ActorReports() []string {
+	return []string{
+		"actor-runtime-v2.json",
+		"actor-scheduler-linux-x64.json",
+		"actor-mailbox-memory.json",
+		"actor-structured-concurrency.json",
+		"actor-supervision.json",
+		"actor-cluster-membership.json",
+		"actor-distributed-runtime-v2.json",
+		"actor-transport-security.json",
+		"actor-broker-deployment.json",
+		"surface-native-host.json",
+		"surface-text-filesystem-app.json",
+		"flagship-native-app.json",
+		"benchmark-rust-c-parity.json",
+		"runtime-stress-invariants.json",
+		"artifact-hashes.json",
+		"final-readiness.json",
 	}
 }
 
@@ -461,6 +640,52 @@ func TestVerifySurfaceReleaseDocsRejectsMixedGPUProductionWithoutEvidenceClause(
 	}
 	if !strings.Contains(strings.ToLower(err.Error()), "gpu") {
 		t.Fatalf("error = %v, want GPU diagnostic", err)
+	}
+}
+
+func TestVerifySurfaceReleaseDocsAcceptsWrappedNonclaimRecord(t *testing.T) {
+	doc := writeSurfaceReleaseDoc(
+		t,
+		testDocLines(
+			surfaceScopeSentence(),
+			surfaceClaimTierSentence(),
+			"- **Tier:** `NONCLAIM`",
+			("  - **Surface meaning:** Windows/macOS production, GPU rendering, "+
+				"and platform widgets are"),
+			"    unsupported and must not be claimed as current production support.",
+			surfaceGateCommand(),
+			surfaceProductGateCommand(),
+		),
+	)
+	if err := verifySurfaceReleaseDocs([]string{doc}); err != nil {
+		t.Fatalf("verifySurfaceReleaseDocs wrapped nonclaim: %v", err)
+	}
+}
+
+func TestVerifySurfaceReleaseDocsAcceptsScopedCompatibilityAndNonclaims(t *testing.T) {
+	for _, statement := range []string{
+		("Self-host evidence is current and records blockers for a cross-platform " +
+			"bootstrap story; it does not claim Surface support."),
+		("The report keeps lib.core.widgets supported as a Surface v1 compatibility " +
+			"layer, proves Button/TextBox equivalence, and records Block as the only " +
+			"core primitive."),
+		("The fixture remains experimental metadata-only accessibility evidence " +
+			"rather than platform accessibility or production accessibility support."),
+	} {
+		doc := writeSurfaceReleaseDoc(
+			t,
+			testDocLines(
+				surfaceScopeSentence(),
+				surfaceClaimTierSentence(),
+				statement,
+				surfaceBoundarySentence(),
+				surfaceGateCommand(),
+				surfaceProductGateCommand(),
+			),
+		)
+		if err := verifySurfaceReleaseDocs([]string{doc}); err != nil {
+			t.Fatalf("verifySurfaceReleaseDocs scoped statement %q: %v", statement, err)
+		}
 	}
 }
 
@@ -691,6 +916,31 @@ func TestVerifyFinalMemoryIslandsSurfaceProductionAuditAcceptsScopedEvidence(
 	}
 }
 
+func TestVerifyFinalMemoryIslandsSurfaceProductionAuditAcceptsWrappedCommands(
+	t *testing.T,
+) {
+	body := strings.Replace(
+		validFinalMemoryIslandsSurfaceProductionAuditBody(),
+		("Commands: go test -buildvcs=false ./tools/cmd/verify-docs -run " +
+			"'Final|Production|Audit|Overclaim' -count=1"),
+		("Commands: go test -buildvcs=false ./tools/cmd/verify-docs -run\n" +
+			"'Final\\|Production\\|Audit\\|Overclaim' -count=1"),
+		1,
+	)
+	body = strings.Replace(
+		body,
+		("Commands: go run -buildvcs=false ./tools/cmd/verify-docs --" +
+			"manifest docs/generated/manifest.json"),
+		("Commands: go run -buildvcs=false ./tools/cmd/verify-docs\n" +
+			"--manifest docs/generated/manifest.json"),
+		1,
+	)
+	doc := writeFinalMemoryIslandsSurfaceProductionAudit(t, body)
+	if err := verifyMemorySurfaceAudit([]string{doc}); err != nil {
+		t.Fatalf("verify wrapped final audit commands: %v", err)
+	}
+}
+
 func TestVerifyMemoryIslandsFinalProductionReadinessAuditRejectsMissingSections(
 	t *testing.T,
 ) {
@@ -824,6 +1074,28 @@ func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffAcceptsScopedPreconditions
 	)
 	if err := verifyActorBenchmarkHandoff([]string{doc}); err != nil {
 		t.Fatalf("verifyMemoryIslandsFinalActorBenchmarkHandoff: %v", err)
+	}
+}
+
+func TestVerifyMemoryIslandsFinalActorBenchmarkHandoffAcceptsWrappedEvidence(
+	t *testing.T,
+) {
+	body := validMemoryIslandsFinalActorBenchmarkHandoffBody()
+	body = strings.Replace(
+		body,
+		"separate Actor Runtime Production Foundation plan",
+		"separate Actor Runtime Production Foundation\nplan",
+		1,
+	)
+	body = strings.Replace(
+		body,
+		"fake-evidence rejection",
+		"fake-evidence\nrejection",
+		1,
+	)
+	doc := writeMemoryIslandsFinalActorBenchmarkHandoff(t, body)
+	if err := verifyActorBenchmarkHandoff([]string{doc}); err != nil {
+		t.Fatalf("verify wrapped actor/benchmark handoff: %v", err)
 	}
 }
 
@@ -993,6 +1265,22 @@ func TestVerifyActorRuntimeFoundationDocsAcceptsScopedGateEvidence(t *testing.T)
 	}
 }
 
+func TestVerifyActorRuntimeFoundationDocsAcceptsTargetRecordForm(t *testing.T) {
+	body := strings.Replace(
+		validActorRuntimeFoundationDocBody(),
+		distributedRuntimeTargetMatrixDocBody(),
+		distributedRuntimeTargetRecordBody(),
+		1,
+	)
+	doc := writeActorRuntimeFoundationDoc(t, body)
+	if err := verifyActorRuntimeFoundationDocs(
+		[]string{doc},
+		validActorRuntimeFoundationFeatures(),
+	); err != nil {
+		t.Fatalf("verify Actor target record form: %v", err)
+	}
+}
+
 func TestDefaultActorRuntimeFoundationDocPathsIncludeHistoricalFinalAudit(
 	t *testing.T,
 ) {
@@ -1112,5 +1400,22 @@ func TestVerifyRAMContractCompilerDocsAcceptsScopedEvidence(t *testing.T) {
 		[]featureManifest{validVerifyDocsRAMContractFeature()},
 	); err != nil {
 		t.Fatalf("verifyRAMContractCompilerDocs: %v", err)
+	}
+}
+
+func TestVerifyRAMContractCompilerDocsAcceptsWrappedNonclaim(t *testing.T) {
+	body := strings.Replace(
+		validRAMContractDocsBody(),
+		"no full formal proof claim\nno all-target RAM parity claim",
+		("no\nall-target RAM parity claim\n" + strings.Repeat("boundary ", 48) +
+			"\nno full formal proof claim"),
+		1,
+	)
+	paths := writeRAMContractDocsSet(t, body)
+	if err := verifyRAMContractCompilerDocs(
+		paths,
+		[]featureManifest{validVerifyDocsRAMContractFeature()},
+	); err != nil {
+		t.Fatalf("verify wrapped RAM nonclaim: %v", err)
 	}
 }

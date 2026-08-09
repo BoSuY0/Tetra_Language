@@ -2,7 +2,6 @@
 //
 // The service unwraps an optional allocation-base pointer recovered from a
 // typed error and uses the base in a small dynamic byte-window loop.
-// line-length: ignore-next-line
 module examples.microservices.memory.typed_errors.core.memory_typed_error_optional_ptr_dynamic_service
 
 import lib.core.capability as cap

@@ -11,8 +11,8 @@ the developer loop, package the app, and publish an honest Electron comparison m
 **Execution:** Use `subagent-driven-development` or `executing-plans` task-by-task. Do not start
 broad implementation until the flagship scope and acceptance gates below are accepted.
 
-**Path note:** The request named `docs/plan/`; this repository stores execution plans in
-`docs/plans/YYYY-MM-DD-<topic>.md`, so this plan follows the local convention.
+**Path note:** The request used the older singular plan-tree wording; this repository stores
+execution plans under `docs/plans/`, so this plan follows the local convention.
 
 ## Verified Starting Facts
 

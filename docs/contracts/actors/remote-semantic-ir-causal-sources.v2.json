@@ -1,0 +1,178 @@
+{
+  "schema": "tetra.actor.remote-semantic-ir-causal-sources.v2",
+  "schema_version": 2,
+  "decision_id": "P161-P74-CURRENT-AUTHORITY-VERIFIER-V3",
+  "digest_domain": "tetra.p74.structural-causal-set.v3\\u0000",
+  "path_prefixes": {
+    "DECISIONS": ".workflow/tetra-v1-roadmap-ultra-rearchitecture/decisions",
+    "RESULTS": ".workflow/tetra-v1-roadmap-ultra-rearchitecture/results",
+    "REVIEWS": ".workflow/tetra-v1-roadmap-ultra-rearchitecture/reviews"
+  },
+  "required_paths": [
+    {
+      "prefix_id": "DECISIONS",
+      "leaf": "P117-planning-authority-boundary-v1.md"
+    },
+    {
+      "prefix_id": "DECISIONS",
+      "leaf": "P157-p74-current-authority-verifier-v2.md"
+    },
+    {
+      "prefix_id": "DECISIONS",
+      "leaf": "P161-p74-current-authority-verifier-v3.md"
+    },
+    {
+      "prefix_id": "DECISIONS",
+      "leaf": "P74-remote-entry-executable-closure-v1.md"
+    },
+    ".workflow/tetra-v1-roadmap-ultra-rearchitecture/render_remote_semantic_contracts.py",
+    ".workflow/tetra-v1-roadmap-ultra-rearchitecture/render_roadmap.py",
+    {
+      "prefix_id": "RESULTS",
+      "leaf": "P156-open-contradiction-closure.md"
+    },
+    {
+      "prefix_id": "REVIEWS",
+      "leaf": "P108-p74-postrepair-independent.md"
+    },
+    {
+      "prefix_id": "REVIEWS",
+      "leaf": "P160-p157-authority-verifier-independent.md"
+    },
+    ".workflow/tetra-v1-roadmap-ultra-rearchitecture/verify_remote_semantic_contracts.py",
+    "compiler/internal/frontend/frontend_core.go",
+    "compiler/internal/releasecontract/descriptor.go",
+    "compiler/internal/releasecontract/types.go",
+    "compiler/internal/semantics/model/function_contract.go",
+    "compiler/internal/semantics/model/remote_entry_contract_projection_test.go",
+    "compiler/internal/semantics/model/types.go",
+    "docs/architecture/actor_distribution_v1.md",
+    "docs/architecture/actor_language_api_v1.md",
+    "docs/architecture/actor_relations_supervision_v1.md",
+    "docs/architecture/actor_runtime_integrated_v1.md",
+    "docs/architecture/actor_runtime_v1.md",
+    "docs/architecture/actor_structured_scope_v1.md",
+    "docs/architecture/actor_task_composite_layout_v1.md",
+    "docs/architecture/actor_task_entry_abi_v1.md",
+    "docs/architecture/actor_task_program_dispatch_v1.md",
+    "docs/architecture/actor_task_program_registry_v1.md",
+    "docs/architecture/actor_wire_v1.md",
+    "docs/architecture/execution_kernel_memrt_binding_v1.md",
+    "docs/architecture/execution_kernel_v1.md",
+    "docs/architecture/linux_x64_control_flow_security_profile_v1.md",
+    "docs/architecture/remote_entry_executable_closure_v1.md",
+    "docs/architecture/remote_entry_executable_evidence_v1.md",
+    "docs/architecture/security_supply_chain_v1.md",
+    "docs/architecture/supervisor_factory_registry_v1.md",
+    "docs/architecture/trust_bootstrap_v1.md",
+    "docs/contracts/actors/generated-remote-actor-entry-registry.v1.json",
+    "docs/contracts/actors/remote-entry-executable-closure.v1.schema.json",
+    "docs/contracts/actors/remote-entry-implementation-binding.v1.schema.json",
+    "docs/contracts/actors/remote-semantic-ir-causal-sources.v2.json",
+    "docs/contracts/actors/remote-semantic-ir-goldens.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-opcodes.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-schema-engine.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.schema.json",
+    "scripts/release/v1_0/p74_exact_draft202012_v1.py",
+    "scripts/release/v1_0/test_validate_remote_semantic_contracts.py",
+    "scripts/release/v1_0/validate-remote-semantic-contracts.py",
+    "tools/scriptstest/release_v10/remote_entry_executable_closure_contract_test.go"
+  ],
+  "required_path_count": 48,
+  "optional_join": {
+    "path": {
+      "prefix_id": "RESULTS",
+      "leaf": "P31-actor-successor-stable-handoff.md"
+    },
+    "schema": "tetra.p31.actor-kernel-semantic-handoff.v2",
+    "source_count": 18,
+    "absent_state": "ABSENT_PLANNED_NOT_IMPLEMENTED",
+    "present_state": "BOUND_CURRENT_GENERATION_V2",
+    "head_authentication": {
+      "resolver": "SANITIZED_SYSTEM_GIT_COMMIT_OBJECT_V1",
+      "executable": "/usr/bin/git",
+      "root_binding": "SAME_RETAINED_REPOSITORY_ROOT_DESCRIPTOR",
+      "metadata_anchor": "RETAINED_IN_ROOT_DOT_GIT_DIRECTORY_O_NOFOLLOW",
+      "revision": "HEAD^{commit}",
+      "environment": {
+        "inheritance": "EMPTY",
+        "variables": {
+          "PATH": "/usr/bin:/bin",
+          "HOME": "/nonexistent",
+          "LANG": "C",
+          "LC_ALL": "C",
+          "GIT_CONFIG_NOSYSTEM": "1",
+          "GIT_CONFIG_GLOBAL": "/dev/null",
+          "GIT_NO_REPLACE_OBJECTS": "1",
+          "GIT_NO_LAZY_FETCH": "1",
+          "GIT_ALLOW_PROTOCOL": "",
+          "GIT_PROTOCOL_FROM_USER": "0",
+          "GIT_OPTIONAL_LOCKS": "0",
+          "GIT_TERMINAL_PROMPT": "0",
+          "GIT_ASKPASS": "/bin/false",
+          "SSH_ASKPASS": "/bin/false"
+        }
+      },
+      "command_config": {
+        "safe.directory": "*",
+        "protocol.allow": "never",
+        "credential.helper": "",
+        "core.fsmonitor": "false",
+        "maintenance.auto": "false",
+        "gc.auto": "0"
+      },
+      "process_lifecycle": {
+        "session": "NEW_SESSION_PROCESS_GROUP",
+        "timeout_action": "SIGKILL_PROCESS_GROUP_THEN_WAIT_LEADER",
+        "oversize_action": "SIGKILL_PROCESS_GROUP_THEN_WAIT_LEADER",
+        "leader_reap": "MANDATORY",
+        "group_exit": "MANDATORY_BEFORE_TYPED_REJECTION",
+        "descendant_stdout": "OWNED_UNTIL_EOF_OR_PROCESS_GROUP_KILL"
+      },
+      "external_io": "LOCAL_OBJECTS_ONLY_NO_FETCH_HELPER_OR_NETWORK",
+      "timeout_milliseconds": 5000,
+      "stdout": "EXACT_40_LOWER_HEX_PLUS_LF",
+      "stability": "BEFORE_AND_AFTER_COMPLETE_CAUSAL_CAPTURE_EQUAL"
+    }
+  },
+  "capture": {
+    "root": "ONE_RETAINED_DIRECTORY_DESCRIPTOR",
+    "path_resolution": "COMPONENT_WISE_O_NOFOLLOW_BENEATH_ROOT",
+    "file_type": "REGULAR_LINK_COUNT_ONE_CURRENT_UID_NOT_GROUP_OR_OTHER_WRITABLE",
+    "read": "ONE_READ_PER_DESCRIPTOR_PARSE_AND_HASH_SAME_BYTES",
+    "framing": "UTF8_NO_BOM_NUL_CR_EXACTLY_ONE_FINAL_LF",
+    "stability": "TWO_COMPLETE_SETS_EQUAL_THEN_RETAINED_DESCRIPTOR_AND_PATH_REPLAY"
+  },
+  "limits": {
+    "causal_files": 64,
+    "one_file_bytes": 33554432,
+    "captured_bytes": 268435456
+  },
+  "result_count_abi": {
+    "base_field": "causal_base_file_count",
+    "base_value": 48,
+    "optional_join_field": "causal_optional_join_file_count",
+    "optional_join_absent_value": 0,
+    "optional_join_present_value": 1,
+    "captured_field": "causal_captured_file_count",
+    "captured_relation": "BASE_PLUS_OPTIONAL_JOIN"
+  },
+  "receipt_placement": {
+    "decision_path": {
+      "prefix_id": "DECISIONS",
+      "leaf": "P161-p74-current-authority-verifier-v3.md"
+    },
+    "profile_marker": "TETRA_P74_RECEIPT_PLACEMENT_V1",
+    "profile_schema": "tetra.p74.receipt-placement.v1",
+    "aggregate_digest_owner": "OUTER_AUTHORITY_ONLY",
+    "forbidden_structured_fields": [
+      "aggregate_digest_sha256",
+      "aggregate_receipt_sha256",
+      "causal_set_sha256",
+      "self_digest_sha256",
+      "whole_file_sha256"
+    ]
+  },
+  "result_scope": "STRUCTURAL_BASELINE_NONPROMOTABLE"
+}

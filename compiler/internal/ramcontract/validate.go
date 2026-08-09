@@ -414,6 +414,11 @@ func ValidateGradeReport(report GradeReport) error {
 			),
 		)
 	}
+	var functionRows int
+	var functionHeapRows int
+	var functionCopyRows int
+	var functionBudgetBytes int64
+	worstFunctionGrade := GradeM0
 	for i, fn := range report.Functions {
 		if strings.TrimSpace(fn.Function) == "" || !knownGrade(fn.Grade) {
 			issues = append(
@@ -421,6 +426,45 @@ func ValidateGradeReport(report GradeReport) error {
 				fmt.Sprintf("function %d has invalid name or grade", i),
 			)
 		}
+		functionRows += fn.RowCount
+		functionHeapRows += fn.HeapRows
+		functionCopyRows += fn.CopyRows
+		functionBudgetBytes += fn.BudgetBytes
+		if gradeRank(fn.Grade) > gradeRank(worstFunctionGrade) {
+			worstFunctionGrade = fn.Grade
+		}
+	}
+	if len(report.Functions) > 0 && worstFunctionGrade != report.ArtifactGrade {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"functions summary artifact_grade is %q, want %q",
+				worstFunctionGrade,
+				report.ArtifactGrade,
+			),
+		)
+	}
+	if functionRows != report.Summary.RowCount ||
+		functionHeapRows != report.Summary.HeapRows ||
+		functionCopyRows != report.Summary.CopyRows ||
+		functionBudgetBytes != report.Summary.BudgetBytes {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"functions summary totals rows=%d heap_rows=%d copy_rows=%d budget_bytes=%d, want rows=%d heap_rows=%d copy_rows=%d budget_bytes=%d",
+				functionRows,
+				functionHeapRows,
+				functionCopyRows,
+				functionBudgetBytes,
+				report.Summary.RowCount,
+				report.Summary.HeapRows,
+				report.Summary.CopyRows,
+				report.Summary.BudgetBytes,
+			),
+		)
+	}
+	if report.ArtifactGrade == GradeM5 && report.Summary.UnboundedRows == 0 {
+		issues = append(issues, "summary unbounded_rows must be positive for artifact_grade M5")
 	}
 	issues = append(issues, validateNonClaims(report.NonClaims)...)
 	if len(issues) > 0 {
@@ -450,6 +494,54 @@ func ValidateProofStoreSummary(report ProofStoreSummary) error {
 				len(report.Proofs),
 			),
 		)
+	}
+	seenProofIDs := map[string]bool{}
+	var proven int
+	var conservative int
+	var rejected int
+	var unknown int
+	for i, item := range report.Proofs {
+		prefix := fmt.Sprintf("proof %d", i)
+		if strings.TrimSpace(item.ProofID) == "" {
+			issues = append(issues, prefix+": proof_id is required")
+		} else if seenProofIDs[item.ProofID] {
+			issues = append(issues, prefix+": duplicate proof_id "+item.ProofID)
+		}
+		seenProofIDs[item.ProofID] = true
+		if strings.TrimSpace(item.Kind) == "" {
+			issues = append(issues, prefix+": kind is required")
+		}
+		if strings.TrimSpace(item.Subject) == "" {
+			issues = append(issues, prefix+": subject is required")
+		}
+		if strings.TrimSpace(item.StableHash) == "" {
+			issues = append(issues, prefix+": stable_hash is required")
+		}
+		switch item.Status {
+		case "proven":
+			proven++
+		case "conservative":
+			conservative++
+		case "rejected":
+			rejected++
+		case "unknown":
+			unknown++
+		default:
+			issues = append(issues, fmt.Sprintf("%s: unknown status %q", prefix, item.Status))
+			unknown++
+		}
+	}
+	if report.Summary.Proven != proven {
+		issues = append(issues, fmt.Sprintf("proven count is %d, want %d", report.Summary.Proven, proven))
+	}
+	if report.Summary.Conservative != conservative {
+		issues = append(issues, fmt.Sprintf("conservative count is %d, want %d", report.Summary.Conservative, conservative))
+	}
+	if report.Summary.Rejected != rejected {
+		issues = append(issues, fmt.Sprintf("rejected count is %d, want %d", report.Summary.Rejected, rejected))
+	}
+	if report.Summary.Unknown != unknown {
+		issues = append(issues, fmt.Sprintf("unknown count is %d, want %d", report.Summary.Unknown, unknown))
 	}
 	issues = append(issues, validateNonClaims(report.NonClaims)...)
 	if len(issues) > 0 {

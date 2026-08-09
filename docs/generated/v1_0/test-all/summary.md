@@ -30,5 +30,5 @@
 - `lsp json-rpc stdio`: `pass` in 0s, exit `0`, command `check_lsp_stdio` ([logs/19-lsp-json-rpc-stdio.log](logs/19-lsp-json-rpc-stdio.log))
 - `tetra doc examples`: `pass` in 0s, exit `0`, command `check_tetra_doc` ([logs/20-tetra-doc-examples.log](logs/20-tetra-doc-examples.log))
 - `generated api docs`: `pass` in 0s, exit `0`, command `check_generated_api_docs` ([logs/21-generated-api-docs.log](logs/21-generated-api-docs.log))
-- `eco graph bundle vault`: `pass` in 0s, exit `0`, command `check_eco_suite` ([logs/22-eco-graph-bundle-vault.log](logs/22-eco-graph-bundle-vault.log))
+- `eco dependency bundle vault`: `pass` in 0s, exit `0`, command `check_eco_suite` ([logs/22-eco-dependency-bundle-vault.log](logs/22-eco-dependency-bundle-vault.log))
 - `cross-target build smoke`: `pass` in 0s, exit `0`, command `check_cross_target_smoke` ([logs/23-cross-target-build-smoke.log](logs/23-cross-target-build-smoke.log))

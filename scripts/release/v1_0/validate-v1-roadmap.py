@@ -572,6 +572,10 @@ PROOF_DECISION_SOURCE_PATHS = {
     "TD-015-ABR": "docs/architecture/authority_block_registry_v1.md",
     "TD-015-OC": "docs/architecture/roadmap_output_content_authority_v1.md",
     "TD-015-PROOF": "docs/architecture/roadmap_typed_proof_v1.md",
+    "ADR-ROADMAP-16-OUTPUT-TRANSACTION-V1": (
+        ".workflow/tetra-v1-roadmap-ultra-rearchitecture/decisions/"
+        "ADR-ROADMAP-16-OUTPUT-TRANSACTION-V1.md"
+    ),
     "ADR-ROADMAP-16-OUTPUT-TRANSACTION-V2": (
         ".workflow/tetra-v1-roadmap-ultra-rearchitecture/decisions/"
         "ADR-ROADMAP-16-OUTPUT-TRANSACTION-V2.md"
@@ -1101,7 +1105,10 @@ MAIN_DECISIONS = (
     "TD-008-CS",
     *(f"TD-{index:03d}" for index in range(9, 20)),
 )
-POST_MAIN_DECISIONS = ("TD-021", "TD-020")
+POST_MAIN_DECISIONS = (
+    "TD-021", "TD-020",
+    *(f"TD-{index:03d}" for index in range(22, 36)),
+)
 TD019_FAMILY_HEADINGS = (
     "## TD-019 — Closed G5, Graphify and rank-5 closeout receipts",
     "## Successor TD-019-V2 — Provenance-bound G5 V2 and rank-5 closeout",
@@ -1125,7 +1132,7 @@ TD019_ACTIVE_SOURCE_DIGESTS = {
     "docs/contracts/release/v1-line-length-machine-artifacts.v2.json":
         "a3b1497c9a6fe5c32d83a544524f4ad6f8b27db8751e8766cf6cbec6265f58ed",
     "docs/contracts/release/v1-line-length-machine-artifacts.v3.json":
-        "0e6a3ce10bebb75db0283f09c168c3cc00cc5abca3358c3ee78ce1ce0043b38a",
+        "0525a6bb0e29943d5516a413dbb8f1b4b6f36d3959ad1f56e7ca08b1cb2ccfa0",
     ".workflow/tetra-v1-roadmap-ultra-rearchitecture/results/P746.md":
         "400ce81ff93e39f084f72fb13a77e42d1d5bc6887aa6814cfa02f7f5dc00e215",
     ".workflow/tetra-v1-roadmap-ultra-rearchitecture/results/P750.md":
@@ -1596,7 +1603,7 @@ LEGACY_ACTOR_PREFINAL_REPORTS = (
     "runtime-stress-invariants.json",
 )
 LEGACY_ACTOR_CAPABILITY_MANIFEST_SHA256 = (
-    "20727dcb1d5f6cbf34e42fc7b612615a874ee2d8f18e0fd0e8d9d5bf97a4becc"
+    "c5496832ba460a72b95109086e3b2a643803c727729e12f2d30be9f953a4dfc5"
 )
 ACTOR_REPORT_ROOT = "reports/v1_0/actors/"
 ACTOR_AGGREGATE = ACTOR_REPORT_ROOT + "actor-aggregate.json"
@@ -11379,6 +11386,16 @@ def extract_path_digest_pairs(
                 "TD-018", "tools/cmd/validate/line-length/main.go",
                 "2db0f6120b41b238ad2e55ba3d74572b292d9691087e04ee206554c5e8791979",
             ): "c91b52e53887300b8a7983295036ca197be6450be352ba0f657a0b49b8d56dd7",
+            (
+                "TD-016 historical schema-store authority",
+                "tools/internal/roadmapschemastore/retained_root_test.go",
+                "bd988206da1b50bfbbde60f942e7433dd298d88e4a3b5f2cc082d0bba37d5e24",
+            ): "d2f93e3bc940487d5c6807c58e53c1562c545ae8c8c2a1869f845f994a3f3abc",
+            (
+                "TD-016 historical schema-store authority",
+                "tools/scriptstest/release_v10/roadmap_v2_store_separation_test.go",
+                "09fbb8886f8eabdf753439e8cb3ed697472256d93f9f930bc91e05d598e052e6",
+            ): "31fcfaedce192339f95dca6dff014a4c49696c1eba99eed6682faac21b1755a4",
         }
         permitted_current = successor_historical_drift.get(
             (decision_id, relative, digest),
@@ -11466,9 +11483,18 @@ def td016_successor_digest_reader(
     }
 
     def read(relative: str) -> str:
+        if inherited is not None:
+            try:
+                return inherited(relative)
+            except (OSError, ValidationError):
+                if not (
+                    relative in TD016_HISTORICAL_SCHEMA_STORE_AUTHORITY_PATHS
+                    and relative in declared
+                ):
+                    raise
         source = ROOT / relative
         if source.is_file() and not source.is_symlink():
-            return inherited(relative) if inherited is not None else sha256_file(source)
+            return sha256_file(source)
         if (
             relative in TD016_HISTORICAL_SCHEMA_STORE_AUTHORITY_PATHS
             and relative in declared
@@ -11503,9 +11529,21 @@ def deferred_authoring_digest_reader(
     }
 
     def read(relative: str) -> str:
+        if inherited is not None:
+            try:
+                return inherited(relative)
+            except (OSError, ValidationError):
+                if not (
+                    relative in declared
+                    and (
+                        relative.startswith(deferred_prefixes)
+                        or relative in deferred_exact
+                    )
+                ):
+                    raise
         source = ROOT / relative
         if source.is_file() and not source.is_symlink():
-            return inherited(relative) if inherited is not None else sha256_file(source)
+            return sha256_file(source)
         if (
             relative in declared
             and (relative.startswith(deferred_prefixes) or relative in deferred_exact)
@@ -11784,9 +11822,15 @@ def validate_td019_successor_family(
     section_starts = tuple(
         ledger_text.index(heading) for heading in TD019_FAMILY_HEADINGS
     )
+    active_body_start = section_starts[-1] + len(TD019_FAMILY_HEADINGS[-1])
+    following_heading = re.search(r"(?m)^## ", ledger_text[active_body_start:])
+    active_end = (
+        active_body_start + following_heading.start()
+        if following_heading is not None else len(ledger_text)
+    )
     sections = tuple(
         ledger_text[start:end]
-        for start, end in zip(section_starts, section_starts[1:] + (len(ledger_text),))
+        for start, end in zip(section_starts, section_starts[1:] + (active_end,))
     )
     active_start = section_starts[-1]
     historical_prefix = ledger_text[:active_start].encode("utf-8")
@@ -11963,6 +12007,7 @@ def validate_decision_values(
 ) -> dict[str, int]:
     category = "decisions"
     successor_defers_g8 = "DEFERRED_AUTHORING_PROJECTION" in ledger_text
+    historical_source_digests = AUTHORITY.exists() or successor_defers_g8
     ledger_text = historical_projection_text(ledger_text)
     if not authority_present(ledger_text):
         fail(category, "ledger decision authority missing")
@@ -11976,7 +12021,7 @@ def validate_decision_values(
             ledger_text.index(f"## {found[index + 1]}", start + 1)
             if index + 1 < len(found) else len(ledger_text)
         )
-        if decision_id in POST_MAIN_DECISIONS:
+        if decision_id in {"TD-021", "TD-020"}:
             section = ledger_text[start:end]
             if (
                 "- Status: `DECIDED`." not in section
@@ -11986,6 +12031,25 @@ def validate_decision_values(
                 or not any(token in section for token in ("Negative", "Closed failures"))
             ):
                 fail("decisions", f"{decision_id}: bootstrap successor contract incomplete")
+            digest_pairs += 1
+        elif decision_id in POST_MAIN_DECISIONS:
+            section = ledger_text[start:end]
+            if (
+                "- Status: `DECIDED`" not in section
+                or not any(token in section for token in (
+                    "- Decision ID:", "- Authority:",
+                ))
+                or not any(token in section for token in (
+                    "- Parent:", "- Parent decision:", "- Parent source:",
+                ))
+                or not any(token in section for token in (
+                    "- Decision:", "- Selected design:",
+                ))
+            ):
+                fail(
+                    "decisions",
+                    f"{decision_id}: native successor contract incomplete",
+                )
             digest_pairs += 1
         elif decision_id == "TD-019":
             if AUTHORITY.exists():
@@ -12010,7 +12074,7 @@ def validate_decision_values(
                 decision_id, section,
                 repo_digest_reader=(
                     declared_historical_digest_reader(section)
-                    if AUTHORITY.exists() else repo_digest_reader
+                    if historical_source_digests else repo_digest_reader
                 ),
                 verify_external=verify_external,
             )
@@ -12019,7 +12083,7 @@ def validate_decision_values(
     for decision_id, text in sorted(child_texts.items()):
         child_reader = (
             declared_historical_digest_reader(text)
-            if AUTHORITY.exists() else repo_digest_reader
+            if historical_source_digests else repo_digest_reader
         )
 
         digest_pairs += validate_child_decision(

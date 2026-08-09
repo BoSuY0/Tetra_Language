@@ -650,13 +650,12 @@ func TestSurfaceCPURendererShadowCacheEvictsWithinCallerBudget(t *testing.T) {
 	src := `module app.main
 import lib.core.surface_renderer as cpu
 
-var eviction_source: []u8
-
 func main() -> Int
 uses alloc, mem:
     var words: []i32 = core.make_i32(22)
     var pixels: []u8 = core.make_u8(4)
-    eviction_source = core.make_u8(16)
+    let source_len: Int = words.len - 6
+    var eviction_source: []u8 = core.make_u8(source_len)
     var index: Int = 0
     while index < eviction_source.len:
         eviction_source[index] = index + 1

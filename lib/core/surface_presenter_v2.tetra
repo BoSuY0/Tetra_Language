@@ -1,5 +1,10 @@
 // Trusted scoped CPU presentation for Host ABI v2. The host mapping is turned
 // into a slice only inside this call and never escapes to application code.
+// Effects: capability, mem, surface
+// ```tetra doctest
+// func surface_presenter_v2_doctest() -> Int:
+//     return lib.core.surface_presenter_v2.scaled_pixels(64, 64)
+// ```
 module lib.core.surface_presenter_v2
 
 import lib.core.scene as scene

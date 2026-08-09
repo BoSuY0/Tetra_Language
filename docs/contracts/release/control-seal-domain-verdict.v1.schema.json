@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra.invalid/schema/v1/control-seal-domain-verdict",
+  "title": "Tetra v1 independent terminal control-seal domain verdict",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "attempt_binding_sha256",
+    "execution_generation_id",
+    "validator_executable_binding_sha256",
+    "control_seal_capture_contract_sha256",
+    "control_seal_capture_receipt_sha256",
+    "raw_evidence_capture_receipt_sha256",
+    "raw_evidence_root_sha256",
+    "raw_runtime_receipt_sha256",
+    "control_seal_snapshot_receipt_sha256",
+    "candidate_exit_receipt_sha256",
+    "rtm_manifest_sha256",
+    "rtm_link_evidence_sha256",
+    "object_contract_registry_schema_sha256",
+    "closed_callsite_proof_sha256",
+    "seccomp_profile_sha256",
+    "capture_profile_sha256",
+    "calibration_sha256",
+    "candidate_executable_sha256",
+    "head_commit",
+    "dirty",
+    "control_seal_receipt_abi",
+    "control_seal_receipt_bytes",
+    "terminal_control_hex",
+    "control_page_extent_bytes",
+    "evidence_page_extent_bytes",
+    "plan_logical_bytes",
+    "plan_entry_count",
+    "plan_serialized_bytes",
+    "plan_tail_zero",
+    "process_vm_readv_passes",
+    "process_vm_readv_successful_read_count",
+    "process_vm_readv_syscall_attempt_count",
+    "process_vm_readv_bytes_u64",
+    "no_writable_alias_composite_sha256",
+    "claim_vector_sha256",
+    "verdict",
+    "failure_code",
+    "technical_promotion_eligible",
+    "external_publication_authorized",
+    "produced_monotonic_ns_u64"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.v1.control-seal-domain-verdict.v1"
+    },
+    "attempt_binding_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "execution_generation_id": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "validator_executable_binding_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "control_seal_capture_contract_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "control_seal_capture_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "raw_evidence_capture_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "raw_evidence_root_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "raw_runtime_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "control_seal_snapshot_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "candidate_exit_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "rtm_manifest_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "rtm_link_evidence_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "object_contract_registry_schema_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "closed_callsite_proof_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "seccomp_profile_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "capture_profile_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "calibration_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "candidate_executable_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "head_commit": {
+      "$ref": "roadmap-execution-kernel#/$defs/GitOidSha1"
+    },
+    "dirty": {
+      "const": false
+    },
+    "control_seal_receipt_abi": {
+      "const": 1
+    },
+    "control_seal_receipt_bytes": {
+      "const": 160
+    },
+    "terminal_control_hex": {
+      "const": "0x000000000001000c"
+    },
+    "control_page_extent_bytes": {
+      "const": 4096
+    },
+    "evidence_page_extent_bytes": {
+      "const": 4096
+    },
+    "plan_logical_bytes": {
+      "const": 525376
+    },
+    "plan_entry_count": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 4104
+    },
+    "plan_serialized_bytes": {
+      "type": "integer",
+      "minimum": 320,
+      "maximum": 525376
+    },
+    "plan_tail_zero": {
+      "const": true
+    },
+    "process_vm_readv_passes": {
+      "const": 2
+    },
+    "process_vm_readv_successful_read_count": {
+      "const": 22
+    },
+    "process_vm_readv_syscall_attempt_count": {
+      "const": 22
+    },
+    "process_vm_readv_bytes_u64": {
+      "const": "1073152"
+    },
+    "no_writable_alias_composite_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "claim_vector_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "verdict": {
+      "enum": ["PASS", "FAIL"]
+    },
+    "failure_code": {
+      "enum": [
+        "NONE",
+        "CSE1001_INPUT_BINDING",
+        "CSE1002_RAW_DAG",
+        "CSE1003_SCHEMA",
+        "CSE1004_RECEIPT_ABI",
+        "CSE1005_STOP_TOPOLOGY",
+        "CSE1006_MAPPING",
+        "CSE1007_PAGE_DIGEST",
+        "CSE1008_PLAN",
+        "CSE1009_NO_ALIAS",
+        "CSE1010_RTM",
+        "CSE1011_CALLSITE",
+        "CSE1012_SECCOMP",
+        "CSE1013_CALIBRATION",
+        "CSE1014_DIRTY_OR_STALE",
+        "CSE1015_PUBLIC_LEAK"
+      ]
+    },
+    "technical_promotion_eligible": {
+      "type": "boolean"
+    },
+    "external_publication_authorized": {
+      "const": false
+    },
+    "produced_monotonic_ns_u64": {
+      "$ref": "roadmap-execution-kernel#/$defs/SemanticU64"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "verdict": {"const": "PASS"},
+        "failure_code": {"const": "NONE"},
+        "technical_promotion_eligible": {"const": true}
+      }
+    },
+    {
+      "properties": {
+        "verdict": {"const": "FAIL"},
+        "failure_code": {
+          "enum": [
+            "CSE1001_INPUT_BINDING",
+            "CSE1002_RAW_DAG",
+            "CSE1003_SCHEMA",
+            "CSE1004_RECEIPT_ABI",
+            "CSE1005_STOP_TOPOLOGY",
+            "CSE1006_MAPPING",
+            "CSE1007_PAGE_DIGEST",
+            "CSE1008_PLAN",
+            "CSE1009_NO_ALIAS",
+            "CSE1010_RTM",
+            "CSE1011_CALLSITE",
+            "CSE1012_SECCOMP",
+            "CSE1013_CALIBRATION",
+            "CSE1014_DIRTY_OR_STALE",
+            "CSE1015_PUBLIC_LEAK"
+          ]
+        },
+        "technical_promotion_eligible": {"const": false}
+      }
+    }
+  ]
+}

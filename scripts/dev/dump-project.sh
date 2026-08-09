@@ -13,6 +13,10 @@ Usage: bash scripts/dev/dump-project.sh [dump-project flags...]
 
 Wrapper around:
   go run ./tools/cmd/dump-project
+
+Whole-project cleaned chunked dump:
+  bash scripts/dev/dump-project.sh --all --no-summary --clean-output-dir \
+    --split-max-bytes 5242880 --out dumps/project_dump.md
 USAGE
   exit 0
 fi

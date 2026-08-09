@@ -51,12 +51,12 @@ func runPlatformWindowProbe(target string) (platformWindowProbeResult, error) {
 		"alse\nlet timer = Timer(timeInterval: 0.01, repeats: false) { " +
 		"_ in\n    timerFired = true\n    title.stringValue = \"Saved a" +
 		"fter timer\"\n    window.contentView?.needsDisplay = true\n}\n" +
-		"RunLoop.current.add(timer, forMode: .default)\nlet until = Dat" +
-		"e().addingTimeInterval(1.0)\nwhile !timerFired && Date() < unt" +
+		"RunLoop.current.add(timer, forMode: .common)\nlet until = Date" +
+		"().addingTimeInterval(3.0)\nwhile !timerFired && Date() < unt" +
 		"il {\n    if let event = app.nextEvent(matching: .any, until: " +
 		"Date().addingTimeInterval(0.01), inMode: .default, dequeue: tr" +
 		"ue) {\n        app.sendEvent(event)\n    }\n    RunLoop.curren" +
-		"t.run(mode: .default, before: Date().addingTimeInterval(0.01))" +
+		"t.run(until: Date().addingTimeInterval(0.01))" +
 		"\n}\nif !actionSent || !handler.clicked || !timerFired || inpu" +
 		"t.stringValue != \"tetra-ui\" || list.titleOfSelectedItem != " +
 		"\"item-2\" {\n    fputs(\"AppKit UI runtime probe did not disp" +

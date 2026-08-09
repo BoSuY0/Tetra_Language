@@ -19931,6 +19931,29 @@ func TestTestAllScriptKeepGoingJSONOnly(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "scripts", "ci"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "scripts", "ci", "test-all"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"blocker_gates.sh",
+		"core_checks.sh",
+		"helpers.sh",
+		"reporting.sh",
+		"smoke_docs_checks.sh",
+		"tooling_checks.sh",
+	} {
+		raw, err := os.ReadFile(filepath.Join(root, "scripts", "ci", "test-all", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(
+			filepath.Join(dir, "scripts", "ci", "test-all", name),
+			raw,
+			0o644,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "scripts", "dev"), 0o755); err != nil {
 		t.Fatal(err)
 	}

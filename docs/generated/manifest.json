@@ -6825,6 +6825,7 @@
       "scope": "surface-v1-linux-web current release scope: pure-Tetra UI, tiny Surface Host ABI, software RGBA framebuffer presentation, owned/copy-safe event and text buffers, developer fast rebuild evidence through tetra surface dev, static Surface inspector report evidence, and release evidence for headless, linux-x64 real-window, and wasm32-web browser-canvas targets",
       "stability": "current only for the bounded Surface v1 linux/web release scope; macOS, Windows, wasm32-wasi UI, GPU rendering, platform widgets, DOM/user-JS app logic, dynamic trait-object widgets, witness-table component dispatch, and rich text editor claims remain unsupported or future work",
       "docs": [
+        "docs/release/v1_0/v1_0_scope_decisions.md",
         "docs/spec/surface/surface_v1.md",
         "docs/user/surface/surface_guide.md",
         "docs/release/surface/surface_v1_release_contract.md",
@@ -7175,6 +7176,7 @@
       "scope": "complete v1.0 release contract after mandatory release-gate evidence",
       "stability": "future label while repository remains on the v0.4.0 profile",
       "docs": [
+        "docs/release/v1_0/v1_0_scope_decisions.md",
         "docs/spec/core/current_supported_surface.md",
         "docs/spec/flow/v1_scope.md"
       ]
@@ -7199,6 +7201,7 @@
       "scope": "distributed EcoNet, production TetraHub publishing, global trust scoring, proof-carrying capsules",
       "stability": "deferred post-v1 unless explicitly promoted",
       "docs": [
+        "docs/release/v1_0/v1_0_scope_decisions.md",
         "docs/spec/core/current_supported_surface.md",
         "docs/release/policy/post_v1_promotion_checklist.md"
       ]
@@ -7211,6 +7214,7 @@
       "scope": "production Linux-x64 distributed actor runtime path with actornet loopback TCP broker, distributed node identity, remote actor handles, network mailbox send/receive for i32, tagged, and typed frames, missing-node failure/status propagation, compatibility with existing task cancel/join handles, and scoped actor runtime foundation gate evidence through tetra.actor.production_foundation.v1",
       "stability": "current Linux-x64 runtime/lowering slice with executable tetra.actors.distributed-runtime.v1 smoke evidence, tetra.actor.production_foundation.v1 gate evidence from actor-runtime-foundation-linux-x64-gate.sh, and strict validator rejection for transport-only or fake reports; non-Linux-x64 targets, non-Linux distributed runtime, distributed zero-copy transfer, cluster membership, reconnect/retry production, formal race proof, multi-threaded scheduling, and broader structured-concurrency guarantees remain outside this claim",
       "docs": [
+        "docs/release/v1_0/v1_0_scope_decisions.md",
         "docs/spec/core/current_supported_surface.md",
         "docs/spec/runtime/actors.md",
         "docs/user/platform/async_actors_guide.md",

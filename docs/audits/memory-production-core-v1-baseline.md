@@ -220,7 +220,7 @@ pointer safety, full target parity, or fastest-language performance.
 - Claim: property/differential and stress artifacts exist for selected
   compiler/runtime paths.
 - Boundary: exhaustive memory fuzzing remains MPC-15.
-- Evidence: `docs/audits/fuzz-property-differential-v1.md`.
+- Evidence: `docs/audits/compiler/safety/root-gates/fuzz-property-differential-v1.md`.
 
 ## Non-Goals Preserved
 

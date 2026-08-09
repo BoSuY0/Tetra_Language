@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra.invalid/schema/v1/control-seal-capture-receipt.v2",
+  "title": "Tetra v1 terminal control-seal capture receipt v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "status",
+    "attempt_binding_sha256",
+    "execution_generation_id",
+    "controller_launch_receipt_sha256",
+    "control_seal_snapshot_receipt_sha256",
+    "candidate_exit_receipt_sha256",
+    "snapshot_container_sha256",
+    "capture_worker_exit_observation_sha256",
+    "capture_worker_exit_code",
+    "capture_worker_exit_signal",
+    "capture_worker_process_dead",
+    "timerfd_deadline_enforced",
+    "timerfd_expirations",
+    "continued_monotonic_ns_u64",
+    "exited_monotonic_ns_u64",
+    "sigcont_sender_identity_sha256",
+    "sigcont_observation_sha256",
+    "sigcont_sent",
+    "exit_code",
+    "exit_signal",
+    "process_tree_dead",
+    "promotion_eligible",
+    "source_tree_sha256",
+    "control_seal_capture_contract_sha256",
+    "snapshot_container_replay_state_sha256",
+    "snapshot_receipt_replay_state_sha256"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.v1.control-seal-capture-receipt.v2"
+    },
+    "status": {
+      "const": "captured"
+    },
+    "attempt_binding_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "execution_generation_id": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "controller_launch_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "control_seal_snapshot_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "candidate_exit_receipt_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "capture_worker_exit_observation_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "capture_worker_exit_code": {
+      "const": 0
+    },
+    "capture_worker_exit_signal": {
+      "const": 0
+    },
+    "capture_worker_process_dead": {
+      "const": true
+    },
+    "timerfd_deadline_enforced": {
+      "const": true
+    },
+    "timerfd_expirations": {
+      "const": 0
+    },
+    "continued_monotonic_ns_u64": {
+      "$ref": "roadmap-execution-kernel#/$defs/SemanticU64"
+    },
+    "exited_monotonic_ns_u64": {
+      "$ref": "roadmap-execution-kernel#/$defs/SemanticU64"
+    },
+    "sigcont_sender_identity_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "sigcont_observation_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "sigcont_sent": {
+      "const": true
+    },
+    "exit_code": {
+      "const": 0
+    },
+    "exit_signal": {
+      "const": 0
+    },
+    "process_tree_dead": {
+      "const": true
+    },
+    "promotion_eligible": {
+      "const": false
+    },
+    "snapshot_container_sha256": {
+      "$ref": "roadmap-execution-kernel#/$defs/Sha256"
+    },
+    "source_tree_sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "control_seal_capture_contract_sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "snapshot_container_replay_state_sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "snapshot_receipt_replay_state_sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

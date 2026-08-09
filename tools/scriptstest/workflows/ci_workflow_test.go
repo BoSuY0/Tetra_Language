@@ -18,7 +18,10 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
+		"pull_request:",
 		"workflow_dispatch:",
+		"schedule:",
+		`cron: "17 3 * * *"`,
 		"test-all-quick-linux:",
 		"github.event_name != 'schedule'",
 		"bash scripts/ci/test-all.sh --quick --keep-going --report-dir reports/ci-test-all-quick",
@@ -46,17 +49,33 @@ func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 			t.Fatalf("ci workflow missing %q", want)
 		}
 	}
-	for _, blocked := range []string{
-		"  push:",
-		"  pull_request:",
-		"  schedule:",
+	if strings.Contains(text, "  push:") {
+		t.Fatal("ci workflow must not duplicate pull-request validation on push")
+	}
+}
+
+func TestCIWorkflowPinsLineLengthMigrationRatchet(t *testing.T) {
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
+	)
+	if err != nil {
+		t.Fatalf("read ci workflow: %v", err)
+	}
+	text := string(raw)
+	for _, want := range []string{
+		"Line-length migration ratchet gate",
+		"--baseline tools/cmd/validate/line-length/baseline.json",
+		"--ratchet",
+		("migration_sha=\"39b698a76abd765e9b108b6e8a7ade1fbad2ed63e360624ba068" +
+			"0ffe7734b016\""),
+		"approved one-time line-length migration baseline bootstrap",
 	} {
-		if strings.Contains(text, blocked) {
-			t.Fatalf(
-				"ci workflow must not auto-trigger while GitHub Actions billing is locked; found %q",
-				blocked,
-			)
+		if !containsWorkflowFragment(text, want) {
+			t.Fatalf("ci workflow missing line-length migration policy %q", want)
 		}
+	}
+	if strings.Contains(text, "--changed-from HEAD^") {
+		t.Fatal("migration ratchet must validate the complete baseline-covered tree")
 	}
 }
 
@@ -197,7 +216,7 @@ func TestCIWorkflowIncludesSurfaceProductSliceJob(t *testing.T) {
 		"timeout-minutes: 90",
 		"actions/checkout@v4",
 		"actions/setup-go@v5",
-		"go-version: \"1.20.x\"",
+		"go-version: \"1.25.x\"",
 		"name: Bootstrap",
 		"bash scripts/dev/bootstrap.sh",
 		"name: Surface product-slice gate",
@@ -654,8 +673,11 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 	}
 	names := workflowUploadArtifactNames(string(raw))
 	want := []string{
+		"tetra-repo-health-${{ github.sha }}",
 		"tetra-v0.4.0-${{ github.sha }}-smoke-${{ runner.os }}",
 		"tetra-v0.4.0-${{ github.sha }}-test-all-quick-linux",
+		"tetra-v0.4.0-${{ github.sha }}-memory-leak-soak-linux",
+		"tetra-v0.4.0-${{ github.sha }}-memory-runtime-latency-linux",
 		"tetra-v0.4.0-${{ github.sha }}-test-all-stabilization-linux",
 		"tetra-v0.4.0-${{ github.sha }}-release-readiness-linux",
 		"tetra-surface-product-slice-${{ github.sha }}-linux-x64",
@@ -687,6 +709,7 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 			t.Fatalf("ci workflow artifact name %q missing git SHA metadata", name)
 		}
 		if !strings.Contains(name, "v0.4.0") &&
+			!strings.Contains(name, "repo-health") &&
 			!strings.Contains(name, "surface-product-slice") &&
 			!strings.Contains(name, "surface-release-v1") &&
 			!strings.Contains(name, "memory-islands-surface") &&
@@ -725,7 +748,10 @@ func TestCIWorkflowValidatesSmokeJSONReportsBeforeUpload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
-	text := string(raw)
+	text := workflowJobSection(string(raw), "test:")
+	if text == "" {
+		t.Fatalf("ci workflow missing test job")
+	}
 	compactText := compactWorkflowText(text)
 	for _, report := range []string{
 		`smoke_${target}.json`,

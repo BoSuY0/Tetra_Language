@@ -87,6 +87,13 @@ func stableModuleExamplePath(moduleName string) string {
 		return filepath.FromSlash(
 			fmt.Sprintf("examples/core/surface_app/core_%s_smoke.tetra", moduleName),
 		)
+	case "assets", "scene", "surface_frame", "surface_gpu",
+		"surface_headless_host_v2", "surface_headless_v2",
+		"surface_host_runtime_v2", "surface_host_v2", "surface_inspector_v2",
+		"surface_loop", "surface_motion", "surface_presenter_v2",
+		"surface_presenter_vulkan_v2", "surface_reload", "surface_renderer",
+		"surface_text_frame":
+		return filepath.FromSlash("examples/core/surface/core_surface2_smoke.tetra")
 	case "postgres", "sync", "testing":
 		return filepath.FromSlash(
 			fmt.Sprintf("examples/core/runtime/core_%s_smoke.tetra", moduleName),
@@ -141,7 +148,8 @@ func verifyStdlibModulePath(
 	if !validStdlibLeafName(name) {
 		return fmt.Errorf("%s: invalid stdlib module leaf name %q", path, name)
 	}
-	if stable && hasStableVersionSuffix(name) {
+	if stable && hasStableVersionSuffix(name) &&
+		!isFrozenSurfaceProtocolModule(name) {
 		return fmt.Errorf(
 			"%s: stable module name must not contain version suffix: %q",
 			path,
@@ -183,6 +191,23 @@ func verifyStdlibModulePath(
 		return fmt.Errorf("%s: expected module %s, got %s", path, want, file.Module)
 	}
 	return nil
+}
+
+// These modules expose the frozen Surface 2 host protocol. Their suffix names
+// the wire/host ABI generation, not an independently versioned stdlib API.
+func isFrozenSurfaceProtocolModule(name string) bool {
+	switch name {
+	case "surface_headless_host_v2",
+		"surface_headless_v2",
+		"surface_host_runtime_v2",
+		"surface_host_v2",
+		"surface_inspector_v2",
+		"surface_presenter_v2",
+		"surface_presenter_vulkan_v2":
+		return true
+	default:
+		return false
+	}
 }
 
 func stdlibModuleRelPath(path string, wantDir string) (string, bool) {
@@ -480,7 +505,73 @@ func parseStdlibGuideStableRows(text string) map[string]stdlibGuideStableRow {
 			effects: cells[3],
 		}
 	}
+	for key, row := range parseStdlibGuideStableRecordRows(text) {
+		rows[key] = row
+	}
 	return rows
+}
+
+func parseStdlibGuideStableRecordRows(text string) map[string]stdlibGuideStableRow {
+	rows := map[string]stdlibGuideStableRow{}
+	inStableSection := false
+	var importText string
+	var example string
+	var effects string
+	flush := func() {
+		importCell := strings.ReplaceAll(importText, "`", "")
+		importStart := strings.Index(importCell, "import lib.core.")
+		if importStart == -1 {
+			importText, example, effects = "", "", ""
+			return
+		}
+		importValue := importCell[importStart:]
+		asIndex := strings.Index(importValue, " as ")
+		if asIndex != -1 && example != "" && effects != "" {
+			rows[importValue[:asIndex+4]] = stdlibGuideStableRow{
+				example: example,
+				effects: effects,
+			}
+		}
+		importText, example, effects = "", "", ""
+	}
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "## Stable Module Choices" {
+			inStableSection = true
+			continue
+		}
+		if strings.HasPrefix(trimmed, "## ") {
+			flush()
+			inStableSection = false
+			continue
+		}
+		if !inStableSection {
+			continue
+		}
+		if strings.HasPrefix(line, "- **Need:**") {
+			flush()
+			continue
+		}
+		if value, ok := stdlibGuideRecordValue(trimmed, "Import"); ok {
+			importText = value
+		}
+		if value, ok := stdlibGuideRecordValue(trimmed, "Example"); ok {
+			example = value
+		}
+		if value, ok := stdlibGuideRecordValue(trimmed, "Effects"); ok {
+			effects = value
+		}
+	}
+	flush()
+	return rows
+}
+
+func stdlibGuideRecordValue(line string, field string) (string, bool) {
+	prefix := "- **" + field + ":**"
+	if !strings.HasPrefix(line, prefix) {
+		return "", false
+	}
+	return strings.TrimSpace(strings.TrimPrefix(line, prefix)), true
 }
 
 func splitMarkdownTableRow(row string) []string {

@@ -84,6 +84,9 @@ json_string() {
   printf '"%s"' "$value"
 }
 
+source "$script_dir/prod-gate/claim-report.sh"
+source "$script_dir/prod-gate/gate-report.sh"
+
 require_file() {
   local path="$1"
   if [[ ! -s "$path" ]]; then
@@ -94,6 +97,13 @@ require_file() {
 
 require_release_workflow_wiring() {
   local workflow=".github/workflows/release-packages.yml"
+  local prod_gate_message
+  local artifact_message
+  prod_gate_message="surface_prod_gate: release-packages workflow must run "
+  prod_gate_message+="scripts/release/surface/prod-gate.sh"
+  artifact_message="surface_prod_gate: release-packages workflow must upload "
+  artifact_message+="surface-production-final artifacts"
+
   require_file "$workflow"
   if ! grep -q 'scripts/release/surface/prod-gate.sh' "$workflow"; then
     echo \

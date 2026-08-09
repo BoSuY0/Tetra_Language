@@ -2,7 +2,7 @@
 
 Date: 2026-06-16.
 Scope: MEM-3 of
-`docs/plan/2026-06-16-tetra-memory-zero-heap-optimization-plan.md`.
+`docs/plans/2026-06/memory/2026-06-16-tetra-memory-zero-heap-optimization-plan.md`.
 
 ## Result
 

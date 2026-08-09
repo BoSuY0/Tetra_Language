@@ -1,0 +1,222 @@
+{
+  "$defs": {
+    "artifact": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes_u64": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "path": {
+          "maxLength": 512,
+          "minLength": 1,
+          "pattern": "^[ -~]+$",
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "bytes_u64",
+        "path",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    }
+  },
+  "$id": "tetra.workflow.authority-generation3-content-refresh-verification.v2.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "authority": {
+      "additionalProperties": false,
+      "properties": {
+        "binding_count_u64": {
+          "const": 1572
+        },
+        "binding_set_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "document_count_u64": {
+          "const": 26
+        },
+        "document_set_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "registry": {
+          "$ref": "#/$defs/artifact"
+        }
+      },
+      "required": [
+        "binding_count_u64",
+        "binding_set_sha256",
+        "document_count_u64",
+        "document_set_sha256",
+        "registry"
+      ],
+      "type": "object"
+    },
+    "checks": {
+      "additionalProperties": false,
+      "properties": {
+        "capture_manifest_matches": {
+          "const": true
+        },
+        "closed_receipt_schema": {
+          "const": true
+        },
+        "current_documents_match": {
+          "const": true
+        },
+        "generation3_membership_match": {
+          "const": true
+        },
+        "go_projection_independently_parsed": {
+          "const": true
+        },
+        "immediate_predecessor_match": {
+          "const": true
+        },
+        "jcs_receipt": {
+          "const": true
+        },
+        "line_sequence_match": {
+          "const": true
+        },
+        "outputs_match": {
+          "const": true
+        },
+        "protected_overlay_current": {
+          "const": true
+        },
+        "sequence_monotonic": {
+          "const": true
+        },
+        "shared_lock_held": {
+          "const": true
+        }
+      },
+      "required": [
+        "capture_manifest_matches",
+        "closed_receipt_schema",
+        "current_documents_match",
+        "generation3_membership_match",
+        "go_projection_independently_parsed",
+        "jcs_receipt",
+        "line_sequence_match",
+        "outputs_match",
+        "protected_overlay_current",
+        "shared_lock_held",
+        "immediate_predecessor_match",
+        "sequence_monotonic"
+      ],
+      "type": "object"
+    },
+    "contract_version_u64": {
+      "const": 2
+    },
+    "invalidation": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 12,
+      "minItems": 6,
+      "type": "array"
+    },
+    "nonclaims": {
+      "items": {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 8,
+      "minItems": 4,
+      "type": "array"
+    },
+    "outputs": {
+      "additionalProperties": false,
+      "properties": {
+        "go_projection": {
+          "$ref": "#/$defs/artifact"
+        },
+        "line_instance": {
+          "$ref": "#/$defs/artifact"
+        }
+      },
+      "required": [
+        "go_projection",
+        "line_instance"
+      ],
+      "type": "object"
+    },
+    "predecessor_receipt": {
+      "$ref": "#/$defs/artifact"
+    },
+    "receipt": {
+      "$ref": "#/$defs/artifact"
+    },
+    "refresh_sequence_u64": {
+      "maximum": 9999,
+      "minimum": 2,
+      "type": "integer"
+    },
+    "repository": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "const": "main"
+        },
+        "head_sha1": {
+          "pattern": "^[0-9a-f]{40}$",
+          "type": "string"
+        },
+        "root_mount_id_u64": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "branch",
+        "head_sha1",
+        "root_mount_id_u64"
+      ],
+      "type": "object"
+    },
+    "schema": {
+      "const": "tetra.workflow.authority-generation3-content-refresh-verification.v2"
+    },
+    "schema_contract": {
+      "$ref": "#/$defs/artifact"
+    },
+    "status": {
+      "const": "PASS"
+    },
+    "verifier": {
+      "$ref": "#/$defs/artifact"
+    }
+  },
+  "required": [
+    "authority",
+    "checks",
+    "contract_version_u64",
+    "invalidation",
+    "nonclaims",
+    "outputs",
+    "receipt",
+    "repository",
+    "schema",
+    "schema_contract",
+    "status",
+    "verifier",
+    "refresh_sequence_u64",
+    "predecessor_receipt"
+  ],
+  "type": "object"
+}

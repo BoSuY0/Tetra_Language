@@ -135,7 +135,6 @@ func main() -> Int:
 	}
 }
 
-// line-length: ignore-next-line
 func TestBuildFunctionTypedImportedParameterReturnNestedStructFieldReassignmentCapturedPtrClosureSmoke(
 
 	t *testing.T,
@@ -217,7 +216,6 @@ func main() -> Int:
 	}
 }
 
-// line-length: ignore-next-line
 func TestBuildFunctionTypedImportedParameterReturnStructValuedFieldReassignmentCapturedPtrClosureSmoke(
 
 	t *testing.T,
@@ -261,7 +259,6 @@ func main() -> Int:
 	}
 }
 
-// line-length: ignore-next-line
 func TestBuildFunctionTypedImportedParameterReturnWholeNestedStructReassignmentCapturedPtrClosureSmoke(
 
 	t *testing.T,

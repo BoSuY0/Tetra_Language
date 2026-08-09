@@ -3371,6 +3371,7 @@ func FeatureRegistry() []FeatureInfo {
 				"trait-object widgets, witness-table component dispatch, and " +
 				"rich text editor claims remain unsupported or future work"),
 			Docs: []string{
+				"docs/release/v1_0/v1_0_scope_decisions.md",
 				"docs/spec/surface/surface_v1.md",
 				"docs/user/surface/surface_guide.md",
 				"docs/release/surface/surface_v1_release_contract.md",
@@ -3926,6 +3927,7 @@ func FeatureRegistry() []FeatureInfo {
 			Scope:     "complete v1.0 release contract after mandatory release-gate evidence",
 			Stability: "future label while repository remains on the v0.4.0 profile",
 			Docs: []string{
+				"docs/release/v1_0/v1_0_scope_decisions.md",
 				"docs/spec/core/current_supported_surface.md",
 				"docs/spec/flow/v1_scope.md",
 			},
@@ -3976,6 +3978,7 @@ func FeatureRegistry() []FeatureInfo {
 				"trust scoring, proof-carrying capsules"),
 			Stability: "deferred post-v1 unless explicitly promoted",
 			Docs: []string{
+				"docs/release/v1_0/v1_0_scope_decisions.md",
 				"docs/spec/core/current_supported_surface.md",
 				"docs/release/policy/post_v1_promotion_checklist.md",
 			},
@@ -4003,6 +4006,7 @@ func FeatureRegistry() []FeatureInfo {
 				"multi-threaded scheduling, and broader " +
 				"structured-concurrency guarantees remain outside this claim"),
 			Docs: []string{
+				"docs/release/v1_0/v1_0_scope_decisions.md",
 				"docs/spec/core/current_supported_surface.md",
 				"docs/spec/runtime/actors.md",
 				"docs/user/platform/async_actors_guide.md",

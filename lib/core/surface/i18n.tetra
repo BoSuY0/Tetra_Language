@@ -1,13 +1,10 @@
-// Surface v1 bounded internationalization helpers.
-// Effects: none
+// Surface i18n/l10n hooks for scoped locale resources and string IDs.
+// Effects: mem
 // ```tetra doctest
 // func i18n_doctest() -> Int:
-//     let primary: lib.core.i18n.StringTable = lib.core.i18n.table_uk_ua()
-//     let fallback: lib.core.i18n.StringTable = lib.core.i18n.table_en_us()
-// let result: lib.core.i18n.StringLookupResult = lib.core.i18n.lookup_with_fallback(primary,
-// fallback, lib.core.i18n.key_form_secondary())
-//     if result.ok && result.fallback_used && lib.core.i18n.rtl_placeholder_nonclaim():
-//         return 1
+//     let locale: lib.core.i18n.Locale = lib.core.i18n.locale_en_us()
+//     if lib.core.i18n.locale_valid(locale):
+//         return lib.core.i18n.direction_ltr()
 //     return 0
 // ```
 module lib.core.i18n
@@ -15,10 +12,35 @@ module lib.core.i18n
 import lib.core.strings as strings
 
 struct Locale:
-    tag_hash: Int
-    language_hash: Int
+    language: Int
+    region: Int
     direction: Int
-    supported: Bool
+
+struct StringID:
+    namespace: Int
+    key: Int
+
+struct LocaleResource:
+    locale: Locale
+    string_count: Int
+    hash: Int
+    packaged: Bool
+    diagnostic_on_missing: Bool
+
+struct FormatPolicy:
+    number_hook: Bool
+    date_hook: Bool
+    plural_hook: Bool
+    full_icu_claim: Bool
+
+struct LocalizationPolicy:
+    resource_count: Int
+    string_ids_required: Bool
+    diagnostic_fallback: Bool
+    silent_fallback_allowed: Bool
+    full_bidi_claim: Bool
+    layout_direction: Int
+    full_unicode_editor_claim: Bool
 
 struct StringTable:
     locale_tag_hash: Int
@@ -50,6 +72,53 @@ struct TextDirection:
     full_bidi_claim: Bool
     shaping_proof: Bool
 
+struct CompiledCatalog:
+    records: []i32
+    bytes: []u8
+    locale_tag: Int
+    count: Int
+    bytes_used: Int
+
+struct LocalizedText:
+    status: Int
+    start: Int
+    len: Int
+
+struct LocaleRuntime:
+    locale: Locale
+    generation: Int
+
+struct FormattedText:
+    status: Int
+    len: Int
+
+func language_en() -> Int:
+    return 101
+
+func language_es() -> Int:
+    return 102
+
+func language_ar() -> Int:
+    return 103
+
+func language_uk() -> Int:
+    return 104
+
+func region_us() -> Int:
+    return 201
+
+func region_es() -> Int:
+    return 202
+
+func region_eg() -> Int:
+    return 203
+
+func region_ua() -> Int:
+    return 204
+
+func region_xb() -> Int:
+    return 205
+
 func direction_ltr() -> Int:
     return 1
 
@@ -75,28 +144,31 @@ func locale_uk_ua_hash() -> Int:
     return hash_text("uk-UA")
 
 func locale_en_us() -> Locale:
-    return Locale(
-        tag_hash: locale_en_us_hash(),
-        language_hash: hash_text("en"),
-        direction: direction_ltr(),
-        supported: true,
-    )
+    return Locale(language: language_en(), region: region_us(), direction: direction_ltr())
+
+func locale_es_es() -> Locale:
+    return Locale(language: language_es(), region: region_es(), direction: direction_ltr())
+
+func locale_ar_eg() -> Locale:
+    return Locale(language: language_ar(), region: region_eg(), direction: direction_rtl())
 
 func locale_uk_ua() -> Locale:
-    return Locale(
-        tag_hash: locale_uk_ua_hash(),
-        language_hash: hash_text("uk"),
-        direction: direction_ltr(),
-        supported: true,
-    )
+    return Locale(language: language_uk(), region: region_ua(), direction: direction_ltr())
+
+func locale_ar_xb() -> Locale:
+    return Locale(language: language_ar(), region: region_xb(), direction: direction_rtl())
 
 func locale_ar_placeholder() -> Locale:
-    return Locale(
-        tag_hash: hash_text("ar"),
-        language_hash: hash_text("ar"),
-        direction: direction_rtl(),
-        supported: false,
-    )
+    return locale_ar_eg()
+
+func locale_tag_hash(locale: Locale) -> Int:
+    if locale.language == language_en() && locale.region == region_us():
+        return locale_en_us_hash()
+    if locale.language == language_uk() && locale.region == region_ua():
+        return locale_uk_ua_hash()
+    if locale.language == language_ar() && locale.region == region_xb():
+        return hash_text("ar-XB")
+    return hash_text("unsupported")
 
 func table_en_us() -> StringTable:
     return StringTable(
@@ -134,11 +206,95 @@ func key_form_status() -> Int:
 func key_form_unknown() -> Int:
     return hash_text("form.unknown")
 
+func locale_valid(locale: Locale) -> Bool:
+    if locale.language <= 0 || locale.region <= 0:
+        return false
+    return locale.direction == direction_ltr() || locale.direction == direction_rtl()
+
 func locale_supported(locale: Locale) -> Bool:
-    var _0 = locale.supported
+    if !locale_valid(locale):
+        return false
+    let en_us: Bool = locale.language == language_en() && locale.region == region_us()
+    let uk_ua: Bool = locale.language == language_uk() && locale.region == region_ua()
+    let ar_xb: Bool = locale.language == language_ar() && locale.region == region_xb()
+    return en_us || uk_ua || ar_xb
+
+func string_id(namespace: Int, key: Int) -> StringID:
+    return StringID(namespace: namespace, key: key)
+
+func string_id_valid(id: StringID) -> Bool:
+    return id.namespace > 0 && id.key > 0
+
+func locale_resource(
+    locale: Locale,
+    string_count: Int,
+    hash: Int,
+    packaged: Bool,
+    diagnostic_on_missing: Bool
+) -> LocaleResource:
+    return LocaleResource(
+        locale: locale,
+        string_count: string_count,
+        hash: hash,
+        packaged: packaged,
+        diagnostic_on_missing: diagnostic_on_missing,
+    )
+
+func locale_resource_valid(resource: LocaleResource) -> Bool:
+    var _0 = locale_valid(resource.locale)
     if _0:
-        _0 = locale.tag_hash == locale_en_us_hash() || locale.tag_hash == locale_uk_ua_hash()
+        _0 = resource.string_count > 0
+    if _0:
+        _0 = resource.hash > 0
+    if _0:
+        _0 = resource.packaged
+    if _0:
+        _0 = resource.diagnostic_on_missing
     return _0
+
+func format_policy(
+    number_hook: Bool,
+    date_hook: Bool,
+    plural_hook: Bool,
+    full_icu_claim: Bool
+) -> FormatPolicy:
+    return FormatPolicy(
+        number_hook: number_hook,
+        date_hook: date_hook,
+        plural_hook: plural_hook,
+        full_icu_claim: full_icu_claim,
+    )
+
+func format_policy_valid(policy: FormatPolicy) -> Bool:
+    if policy.full_icu_claim:
+        return false
+    return policy.number_hook && policy.date_hook && policy.plural_hook
+
+func localization_policy(
+    resource_count: Int,
+    string_ids_required: Bool,
+    diagnostic_fallback: Bool,
+    silent_fallback_allowed: Bool,
+    full_bidi_claim: Bool,
+    layout_direction: Int,
+    full_unicode_editor_claim: Bool
+) -> LocalizationPolicy:
+    return LocalizationPolicy(
+        resource_count: resource_count,
+        string_ids_required: string_ids_required,
+        diagnostic_fallback: diagnostic_fallback,
+        silent_fallback_allowed: silent_fallback_allowed,
+        full_bidi_claim: full_bidi_claim,
+        layout_direction: layout_direction,
+        full_unicode_editor_claim: full_unicode_editor_claim,
+    )
+
+func localization_policy_valid(policy: LocalizationPolicy) -> Bool:
+    if policy.silent_fallback_allowed || policy.full_bidi_claim || policy.full_unicode_editor_claim:
+        return false
+    if policy.layout_direction != direction_ltr() && policy.layout_direction != direction_rtl():
+        return false
+    return policy.resource_count >= 2 && policy.string_ids_required && policy.diagnostic_fallback
 
 func table_has_key(table: StringTable, key_hash: Int) -> Bool:
     if table.locale_tag_hash == locale_en_us_hash():
@@ -215,7 +371,7 @@ func lookup_with_fallback(
 func date_format_hook(locale: Locale, value_hash: Int) -> FormatHook:
     return FormatHook(
         kind_hash: hash_text("date"),
-        locale_tag_hash: locale.tag_hash,
+        locale_tag_hash: locale_tag_hash(locale),
         input_hash: value_hash,
         output_hash: value_hash,
         deterministic: true,
@@ -225,7 +381,7 @@ func date_format_hook(locale: Locale, value_hash: Int) -> FormatHook:
 func number_format_hook(locale: Locale, value_hash: Int) -> FormatHook:
     return FormatHook(
         kind_hash: hash_text("number"),
-        locale_tag_hash: locale.tag_hash,
+        locale_tag_hash: locale_tag_hash(locale),
         input_hash: value_hash,
         output_hash: value_hash,
         deterministic: true,
@@ -250,7 +406,7 @@ func direction_for(locale: Locale) -> TextDirection:
     )
 
 func rtl_placeholder_nonclaim() -> Bool:
-    let direction: TextDirection = direction_for(locale_ar_placeholder())
+    let direction: TextDirection = direction_for(locale_ar_eg())
     var _3 = direction.rtl_placeholder
     if _3:
         _3 = !direction.full_bidi_supported
@@ -259,3 +415,363 @@ func rtl_placeholder_nonclaim() -> Bool:
     if _3:
         _3 = !direction.shaping_proof
     return _3
+
+func localized_text_len(resource: LocaleResource, id: StringID, fallback_len: Int) -> Int:
+    if !locale_resource_valid(resource) || !string_id_valid(id):
+        return fallback_len
+    return resource.string_count + id.key
+
+func catalog_status_ok() -> Int:
+    return 0
+
+func catalog_status_invalid() -> Int:
+    return 1
+
+func catalog_status_capacity() -> Int:
+    return 2
+
+func catalog_status_missing() -> Int:
+    return 3
+
+func catalog_record_stride() -> Int:
+    return 3
+
+func catalog_entry_count() -> Int:
+    return 7
+
+func catalog_required_record_words() -> Int:
+    return catalog_entry_count() * catalog_record_stride()
+
+func catalog_key_app_title() -> Int:
+    return 1
+
+func catalog_key_action_build() -> Int:
+    return 2
+
+func catalog_key_status_ready() -> Int:
+    return 3
+
+func catalog_key_items_one() -> Int:
+    return 4
+
+func catalog_key_items_few() -> Int:
+    return 5
+
+func catalog_key_items_many() -> Int:
+    return 6
+
+func catalog_key_items_other() -> Int:
+    return 7
+
+func catalog_empty(records: []i32, bytes: []u8, locale_tag: Int) -> CompiledCatalog:
+    return CompiledCatalog(
+        records: records,
+        bytes: bytes,
+        locale_tag: locale_tag,
+        count: 0,
+        bytes_used: 0,
+    )
+
+func catalog_append(catalog: inout CompiledCatalog, key: Int, value: String) -> Int
+uses mem:
+    if key <= 0 || catalog.locale_tag <= 0 || catalog.count < 0 || catalog.bytes_used < 0:
+        return catalog_status_invalid()
+    let value_len: Int = strings.ascii_len(value)
+    let record_start: Int = catalog.count * catalog_record_stride()
+    let records_full: Bool = record_start > catalog.records.len - catalog_record_stride()
+    let bytes_full: Bool = catalog.bytes_used > catalog.bytes.len - value_len
+    if value_len < 0 || record_start < 0 || records_full || bytes_full:
+        return catalog_status_capacity()
+    var record_index: Int = 0
+    while record_index < catalog.count:
+        if catalog.records[record_index * catalog_record_stride()] == key:
+            return catalog_status_invalid()
+        record_index = record_index + 1
+    let text_start: Int = catalog.bytes_used
+    var text_index: Int = text_start
+    for ch in value:
+        catalog.bytes[text_index] = ch
+        text_index = text_index + 1
+    catalog.records[record_start] = key
+    catalog.records[record_start + 1] = text_start
+    catalog.records[record_start + 2] = value_len
+    catalog.count = catalog.count + 1
+    catalog.bytes_used = text_index
+    return catalog_status_ok()
+
+func catalog_build(records: []i32, bytes: []u8, locale: Locale) -> CompiledCatalog
+uses mem:
+    var catalog: CompiledCatalog = catalog_empty(records, bytes, locale_tag_hash(locale))
+    if records.len < catalog_required_record_words() || bytes.len < 96 || !locale_supported(locale):
+        return catalog_empty(records, bytes, 0)
+    if locale.language == language_uk():
+        let _uk_title: Int = catalog_append(catalog, catalog_key_app_title(), "Tetra Studio")
+        let _uk_build: Int = catalog_append(catalog, catalog_key_action_build(), "Зібрати")
+        let _uk_ready: Int = catalog_append(catalog, catalog_key_status_ready(), "Готово")
+        let _uk_one: Int = catalog_append(catalog, catalog_key_items_one(), "елемент")
+        let _uk_few: Int = catalog_append(catalog, catalog_key_items_few(), "елементи")
+        let _uk_many: Int = catalog_append(catalog, catalog_key_items_many(), "елементів")
+        let _uk_other: Int = catalog_append(catalog, catalog_key_items_other(), "елемента")
+        return catalog
+    if locale.language == language_ar():
+        let _ar_title: Int = catalog_append(catalog, catalog_key_app_title(), "تيترا ستوديو")
+        let _ar_build: Int = catalog_append(catalog, catalog_key_action_build(), "بناء")
+        let _ar_ready: Int = catalog_append(catalog, catalog_key_status_ready(), "جاهز")
+        let _ar_one: Int = catalog_append(catalog, catalog_key_items_one(), "عنصر")
+        let _ar_few: Int = catalog_append(catalog, catalog_key_items_few(), "عناصر")
+        let _ar_many: Int = catalog_append(catalog, catalog_key_items_many(), "عنصرًا")
+        let _ar_other: Int = catalog_append(catalog, catalog_key_items_other(), "عنصر")
+        return catalog
+    let _en_title: Int = catalog_append(catalog, catalog_key_app_title(), "Tetra Studio")
+    let _en_build: Int = catalog_append(catalog, catalog_key_action_build(), "Build")
+    let _en_ready: Int = catalog_append(catalog, catalog_key_status_ready(), "Ready")
+    let _en_one: Int = catalog_append(catalog, catalog_key_items_one(), "item")
+    let _en_few: Int = catalog_append(catalog, catalog_key_items_few(), "items")
+    let _en_many: Int = catalog_append(catalog, catalog_key_items_many(), "items")
+    let _en_other: Int = catalog_append(catalog, catalog_key_items_other(), "items")
+    return catalog
+
+func catalog_uk_ua(records: []i32, bytes: []u8) -> CompiledCatalog
+uses mem:
+    return catalog_build(records, bytes, locale_uk_ua())
+
+func catalog_en_us(records: []i32, bytes: []u8) -> CompiledCatalog
+uses mem:
+    return catalog_build(records, bytes, locale_en_us())
+
+func catalog_ar_xb(records: []i32, bytes: []u8) -> CompiledCatalog
+uses mem:
+    return catalog_build(records, bytes, locale_ar_xb())
+
+func catalog_valid(catalog: borrow CompiledCatalog) -> Bool:
+    if catalog.locale_tag <= 0 || catalog.count != catalog_entry_count():
+        return false
+    if catalog.bytes_used <= 0 || catalog.bytes_used > catalog.bytes.len:
+        return false
+    return catalog.records.len >= catalog_required_record_words()
+
+func catalog_lookup(catalog: borrow CompiledCatalog, key: Int) -> LocalizedText:
+    if !catalog_valid(catalog) || key <= 0:
+        return LocalizedText(status: catalog_status_invalid(), start: 0, len: 0)
+    var index: Int = 0
+    while index < catalog.count:
+        let base: Int = index * catalog_record_stride()
+        if catalog.records[base] == key:
+            return LocalizedText(
+                status: catalog_status_ok(),
+                start: catalog.records[base + 1],
+                len: catalog.records[base + 2],
+            )
+        index = index + 1
+    return LocalizedText(status: catalog_status_missing(), start: 0, len: 0)
+
+func localized_text_equals(
+    catalog: borrow CompiledCatalog,
+    value: LocalizedText,
+    expected: String
+) -> Bool:
+    if value.status != catalog_status_ok() || value.start < 0 || value.len < 0:
+        return false
+    let invalid_range: Bool = value.start > catalog.bytes_used - value.len
+    let unexpected_len: Bool = strings.ascii_len(expected) != value.len
+    if invalid_range || unexpected_len:
+        return false
+    var index: Int = 0
+    for ch in expected:
+        if catalog.bytes[value.start + index] != ch:
+            return false
+        index = index + 1
+    return index == value.len
+
+func plural_one() -> Int:
+    return 1
+
+func plural_few() -> Int:
+    return 2
+
+func plural_many() -> Int:
+    return 3
+
+func plural_other() -> Int:
+    return 4
+
+func plural_category(locale: Locale, value: Int) -> Int:
+    var amount: Int = value
+    if amount < 0:
+        amount = 0 - amount
+    if locale.language == language_uk():
+        let mod10: Int = amount % 10
+        let mod100: Int = amount % 100
+        if mod10 == 1 && mod100 != 11:
+            return plural_one()
+        if mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14):
+            return plural_few()
+        return plural_many()
+    if locale.language == language_en() && amount == 1:
+        return plural_one()
+    return plural_other()
+
+func locale_runtime(locale: Locale) -> LocaleRuntime:
+    if !locale_supported(locale):
+        return LocaleRuntime(locale: locale_en_us(), generation: 0)
+    return LocaleRuntime(locale: locale, generation: 1)
+
+func locale_runtime_generation(runtime: borrow LocaleRuntime) -> Int:
+    return runtime.generation
+
+func locale_runtime_locale(runtime: borrow LocaleRuntime) -> Locale:
+    return runtime.locale
+
+func locale_runtime_switch(runtime: inout LocaleRuntime, locale: Locale) -> Int:
+    if !locale_supported(locale) || runtime.generation <= 0 || runtime.generation == 2147483647:
+        return catalog_status_invalid()
+    if locale_tag_hash(runtime.locale) == locale_tag_hash(locale):
+        return catalog_status_ok()
+    runtime.locale = locale
+    runtime.generation = runtime.generation + 1
+    return catalog_status_ok()
+
+func locale_direction(locale: Locale) -> Int:
+    if !locale_supported(locale):
+        return 0
+    return locale.direction
+
+func formatted_text(status: Int, len: Int) -> FormattedText:
+    return FormattedText(status: status, len: len)
+
+func format_literal(out: inout []u8, value: String) -> FormattedText
+uses mem:
+    let required: Int = strings.ascii_len(value)
+    if required < 0:
+        return formatted_text(catalog_status_invalid(), 0)
+    if out.len < required:
+        return formatted_text(catalog_status_capacity(), 0)
+    var index: Int = 0
+    for ch in value:
+        out[index] = ch
+        index = index + 1
+    return formatted_text(catalog_status_ok(), index)
+
+func formatted_text_equals(
+    out: borrow []u8,
+    value: FormattedText,
+    expected: String
+) -> Bool:
+    let unexpected_len: Bool = strings.ascii_len(expected) != value.len
+    if value.status != catalog_status_ok() || value.len < 0 || value.len > out.len:
+        return false
+    if unexpected_len:
+        return false
+    var index: Int = 0
+    for ch in expected:
+        if out[index] != ch:
+            return false
+        index = index + 1
+    return index == value.len
+
+func format_integer(locale: Locale, value: Int, out: inout []u8) -> FormattedText
+uses mem:
+    if !locale_supported(locale):
+        return formatted_text(catalog_status_invalid(), 0)
+    if value == -2147483648:
+        if locale.language == language_uk():
+            return format_literal(out, "-2 147 483 648")
+        return format_literal(out, "-2,147,483,648")
+    var amount: Int = value
+    var negative: Bool = false
+    if amount < 0:
+        negative = true
+        amount = 0 - amount
+    var digits: Int = 1
+    var divisor: Int = 1
+    while amount / divisor >= 10:
+        divisor = divisor * 10
+        digits = digits + 1
+    let groups: Int = (digits - 1) / 3
+    var separator_len: Int = 1
+    if locale.language == language_uk():
+        separator_len = 2
+    var required: Int = digits + groups * separator_len
+    if negative:
+        required = required + 1
+    if out.len < required:
+        return formatted_text(catalog_status_capacity(), 0)
+    var index: Int = 0
+    if negative:
+        out[index] = 45
+        index = index + 1
+    var remaining: Int = digits
+    while divisor > 0:
+        out[index] = 48 + amount / divisor
+        index = index + 1
+        amount = amount % divisor
+        divisor = divisor / 10
+        remaining = remaining - 1
+        if remaining > 0 && remaining % 3 == 0:
+            if locale.language == language_uk():
+                out[index] = 194
+                out[index + 1] = 160
+                index = index + 2
+            else:
+                out[index] = 44
+                index = index + 1
+    return formatted_text(catalog_status_ok(), index)
+
+func date_is_leap_year(year: Int) -> Bool:
+    if year % 400 == 0:
+        return true
+    if year % 100 == 0:
+        return false
+    return year % 4 == 0
+
+func date_days_in_month(year: Int, month: Int) -> Int:
+    if month < 1 || month > 12:
+        return 0
+    if month == 2:
+        if date_is_leap_year(year):
+            return 29
+        return 28
+    if month == 4 || month == 6 || month == 9 || month == 11:
+        return 30
+    return 31
+
+func format_write_two(out: inout []u8, start: Int, value: Int) -> Int:
+    out[start] = 48 + value / 10
+    out[start + 1] = 48 + value % 10
+    return start + 2
+
+func format_write_four(out: inout []u8, start: Int, value: Int) -> Int:
+    out[start] = 48 + value / 1000
+    out[start + 1] = 48 + value / 100 % 10
+    out[start + 2] = 48 + value / 10 % 10
+    out[start + 3] = 48 + value % 10
+    return start + 4
+
+func format_date(locale: Locale, year: Int, month: Int, day: Int, out: inout []u8) -> FormattedText:
+    let invalid_year: Bool = year < 1 || year > 9999
+    let invalid_month: Bool = month < 1 || month > 12
+    let invalid_day: Bool = day < 1 || day > date_days_in_month(year, month)
+    if !locale_supported(locale) || invalid_year || invalid_month || invalid_day:
+        return formatted_text(catalog_status_invalid(), 0)
+    if out.len < 10:
+        return formatted_text(catalog_status_capacity(), 0)
+    var index: Int = 0
+    if locale.language == language_ar():
+        index = format_write_four(out, index, year)
+        out[index] = 47
+        index = format_write_two(out, index + 1, month)
+        out[index] = 47
+        index = format_write_two(out, index + 1, day)
+    else if locale.language == language_en():
+        index = format_write_two(out, index, month)
+        out[index] = 47
+        index = format_write_two(out, index + 1, day)
+        out[index] = 47
+        index = format_write_four(out, index + 1, year)
+    else:
+        index = format_write_two(out, index, day)
+        out[index] = 46
+        index = format_write_two(out, index + 1, month)
+        out[index] = 46
+        index = format_write_four(out, index + 1, year)
+    return formatted_text(catalog_status_ok(), index)

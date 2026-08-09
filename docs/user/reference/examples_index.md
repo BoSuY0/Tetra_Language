@@ -182,6 +182,12 @@ CSS, DOM, Windows, macOS, GPU, rich-text, bidi, or full screen-reader claims.
   - **Target group:** native
   - **Expected behavior:** exits 42 through pure style helper calls
 
+- **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Purpose:** Surface 2 stable-module import and API smoke across the canonical scene, host,
+    renderer, presenter, scheduling, reload, inspector, asset, and text-frame modules.
+  - **Target group:** native
+  - **Expected behavior:** check-only validation of the shared Surface 2 documentation example
+
 - **Example:** `examples/core/surface_app/core_i18n_smoke.tetra`
   - **Purpose:** Surface v1 bounded i18n helper smoke for locale, fallback, diagnostics, and
     formatting hooks.

@@ -1,5 +1,9 @@
 // Surface 2 lossless transactional scene arena.
 // Effects: mem
+// ```tetra doctest
+// func scene_doctest() -> Int:
+//     return lib.core.scene.error_ok()
+// ```
 module lib.core.scene
 
 import lib.core.text as text

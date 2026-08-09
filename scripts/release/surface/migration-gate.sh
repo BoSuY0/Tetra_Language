@@ -99,6 +99,9 @@ command_line="bash scripts/release/surface/migration-gate.sh"
 if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
+diagnostic_block_morph="new production UI should prefer Block/Morph recipes"
+diagnostic_widgets_final="widgets remain compatibility helpers and are not the "
+diagnostic_widgets_final+="core final architecture"
 
 go test -buildvcs=false ./compiler/tests/semantics ./tools/validators/surfacemigration \
   ./tools/cmd/validate-surface-migration-report -run \

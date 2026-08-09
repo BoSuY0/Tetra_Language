@@ -2,7 +2,6 @@
 //
 // The service carries a generic task-handle box through an optional payload and
 // joins the unwrapped generic field.
-// line-length: ignore-next-line
 module examples.microservices.parallel.task_join.optional.parallel_task_optional_generic_box_join_service
 
 struct Box<T>:

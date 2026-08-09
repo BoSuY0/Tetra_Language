@@ -2,6 +2,11 @@
 // The caller owns the mapping and all Vulkan scratch. A failed Vulkan attempt
 // is accepted for fallback only when the backend contract guarantees that the
 // destination was not mutated.
+// Effects: capability, mem, surface
+// ```tetra doctest
+// func surface_presenter_vulkan_v2_doctest() -> Int:
+//     return lib.core.surface_presenter_vulkan_v2.backend_none()
+// ```
 module lib.core.surface_presenter_vulkan_v2
 
 import lib.core.scene as scene

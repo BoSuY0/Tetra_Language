@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra.invalid/schema/v1/roadmap-current-validation-result.v1",
+  "title": "Tetra CurrentV2 validation result v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "current_store_id",
+    "aggregate_schema_id",
+    "instance_path",
+    "instance_sha256",
+    "validated_semantic_id",
+    "result",
+    "promotion_eligible",
+    "seal_eligible",
+    "result_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.v1.roadmap.current-validation-result.v1"
+    },
+    "current_store_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "aggregate_schema_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "instance_path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "instance_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "validated_semantic_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "result": {
+      "const": "PASS"
+    },
+    "promotion_eligible": {
+      "const": true
+    },
+    "seal_eligible": {
+      "const": true
+    },
+    "result_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

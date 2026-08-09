@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra.invalid/schema/v1/roadmap-historical-schema-store.v4",
+  "title": "Tetra roadmap immutable HistoricalV1 schema store v4",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "mode",
+    "generation",
+    "member_count",
+    "members",
+    "fixture_count",
+    "fixtures",
+    "absence_count",
+    "absence_rows",
+    "archive_root_id",
+    "source_manifest_id",
+    "archive_object_set_id",
+    "member_set_id",
+    "fixture_set_id",
+    "absence_set_id",
+    "capture_receipt_id",
+    "capture_receipt_raw_sha256",
+    "capture_receipt_schema",
+    "failed_candidate_receipt_sha256",
+    "failed_candidate_manifest_sha256",
+    "controller_source_set_id",
+    "nonclaims",
+    "store_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.v1.roadmap.historical-schema-store.v4"
+    },
+    "mode": {
+      "const": "HISTORICAL_V1"
+    },
+    "generation": {
+      "const": 1
+    },
+    "member_count": {
+      "const": 6
+    },
+    "members": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "$ref": "#/$defs/HistoricalMemberV1"
+      }
+    },
+    "fixture_count": {
+      "const": 1
+    },
+    "fixtures": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ordinal",
+          "original_path",
+          "schema_identity",
+          "source_observation_id",
+          "archive_object_id",
+          "archive_object_path",
+          "payload_bytes_u64",
+          "payload_sha256",
+          "capture_receipt_id",
+          "semantic_id",
+          "fixture_id"
+        ],
+        "properties": {
+          "ordinal": {
+            "const": 1
+          },
+          "original_path": {
+            "const": "docs/contracts/release/v1-roadmap-json-resolution.v1.json"
+          },
+          "schema_identity": {
+            "const": "tetra.v1.roadmap.json-resolution.v1"
+          },
+          "source_observation_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "archive_object_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "archive_object_path": {
+            "type": "string"
+          },
+          "payload_bytes_u64": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "payload_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "capture_receipt_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "semantic_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "fixture_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    "absence_count": {
+      "const": 0
+    },
+    "absence_rows": {
+      "const": []
+    },
+    "archive_root_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "source_manifest_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "archive_object_set_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "member_set_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "fixture_set_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "absence_set_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "capture_receipt_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "capture_receipt_raw_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "nonclaims": {
+      "type": "array",
+      "minItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "store_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "capture_receipt_schema": {
+      "const": "tetra.roadmap.historical-capture-receipt.v3"
+    },
+    "failed_candidate_receipt_sha256": {
+      "const": "c39900d20a186db74361210e803103ac04e08ff7cb2973011c9b9ed34b53e522"
+    },
+    "failed_candidate_manifest_sha256": {
+      "const": "36f91061b0fb0d35f74f3b8f74d7cc1a0347dc51d9e95afe44e2392547aeb2fb"
+    },
+    "controller_source_set_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "$defs": {
+    "HistoricalMemberV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ordinal",
+        "original_path",
+        "schema_id",
+        "root_schema_identity",
+        "source_observation_id",
+        "archive_object_id",
+        "archive_object_path",
+        "payload_bytes_u64",
+        "payload_sha256",
+        "capture_receipt_id",
+        "resolved_ref_set_id",
+        "retained_definition_set_id",
+        "advanced_definition_set_id",
+        "member_id"
+      ],
+      "properties": {
+        "ordinal": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "original_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "schema_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "root_schema_identity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_observation_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "archive_object_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "archive_object_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "payload_bytes_u64": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "payload_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "capture_receipt_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "resolved_ref_set_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "retained_definition_set_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "advanced_definition_set_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "member_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

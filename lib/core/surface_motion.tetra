@@ -1,5 +1,9 @@
 // Deterministic caller-owned Surface 2 animation scheduler.
-// Effects: mem
+// Effects: none
+// ```tetra doctest
+// func surface_motion_doctest() -> Int:
+//     return lib.core.surface_motion.status_ok()
+// ```
 module lib.core.surface_motion
 
 import lib.core.scene as scene

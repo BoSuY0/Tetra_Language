@@ -1491,6 +1491,7 @@ func execWebProgramWithBrowserScenario(path, runner, scenario string, stderr io.
 		return "", err
 	}
 	controlledWebGPUPrelude := ""
+	enableWebGPU := scenario == "studio-webgpu-controlled" || scenario == "studio-webgpu-real"
 	if scenario == "studio-webgpu-controlled" {
 		controlledWebGPUPrelude = `
 globalThis.__tetraControlledWebGPU={submissions:0,draws:0,lastVertexCount:0,cpuPresents:0,states:[],diagnostics:[],shaderCode:'',destroyedBuffers:0};
@@ -1589,6 +1590,7 @@ globalThis.__tetraBrowserEvidence={presents:0,frameMetrics:[],profiles:[],applic
 %s
 import('./%s').then(async ({runTetra}) => {
   const code=await runTetra(new URL('./%s',document.baseURI),{
+    enableWebGPU:%t,
     onPresent(){globalThis.__tetraBrowserEvidence.presents++;},
     frameMetricsSink(handle,metrics){globalThis.__tetraBrowserEvidence.frameMetrics.push({handle:handle|0,...metrics});},
     profileSink(values){globalThis.__tetraBrowserEvidence.profiles.push(values);},
@@ -1597,7 +1599,7 @@ import('./%s').then(async ({runTetra}) => {
   }); el.textContent='exit:'+(code|0);
 }).catch(err => {el.textContent='error:'+String(err&&err.message?err.message:err);});
 </script></body></html>
-`, controlledWebGPUPrelude, loaderFile, wasmFile)
+`, controlledWebGPUPrelude, loaderFile, wasmFile, enableWebGPU)
 	if err := os.WriteFile(runnerHTML, []byte(html), 0o644); err != nil {
 		return "", err
 	}

@@ -26,13 +26,46 @@
 //     let ready: Int = lib.core.net.epoll_wait_one(epfd, 0, io_cap)
 //     let event_ready: Int = lib.core.net.epoll_wait_one_into(epfd, event, 0, io_cap)
 //     event[1] = lib.core.net.epoll_event_in() + lib.core.net.epoll_event_hup()
-// let flags_ok: Bool = lib.core.net.epoll_event_readable(lib.core.net.epoll_event_flags(event)) &&
-// lib.core.net.epoll_event_hung_up(lib.core.net.epoll_event_flags(event))
+//     let event_flags: Int = lib.core.net.epoll_event_flags(event)
+//     let readable: Bool = lib.core.net.epoll_event_readable(event_flags)
+//     let hung_up: Bool = lib.core.net.epoll_event_hung_up(event_flags)
 //     let epoll_closed: Int = lib.core.net.close(epfd, io_cap)
 //     let closed: Int = lib.core.net.close(fd, io_cap)
-// if nb < 0 || reuse < 0 || nodelay < 0 || bound < 0 || listening < 0 || epfd < 0 || added < 0 ||
-// deleted_read < 0 || added_rw < 0 || mod_read < 0 || mod_rw < 0 || deleted < 0 || ready != 0 ||
-// event_ready != 0 || !flags_ok || epoll_closed != 0 || closed != 0:
+//     if nb < 0:
+//         return 2
+//     if reuse < 0:
+//         return 2
+//     if nodelay < 0:
+//         return 2
+//     if bound < 0:
+//         return 2
+//     if listening < 0:
+//         return 2
+//     if epfd < 0:
+//         return 2
+//     if added < 0:
+//         return 2
+//     if deleted_read < 0:
+//         return 2
+//     if added_rw < 0:
+//         return 2
+//     if mod_read < 0:
+//         return 2
+//     if mod_rw < 0:
+//         return 2
+//     if deleted < 0:
+//         return 2
+//     if ready != 0:
+//         return 2
+//     if event_ready != 0:
+//         return 2
+//     if !readable:
+//         return 2
+//     if !hung_up:
+//         return 2
+//     if epoll_closed != 0:
+//         return 2
+//     if closed != 0:
 //         return 2
 //     return 0
 // ```

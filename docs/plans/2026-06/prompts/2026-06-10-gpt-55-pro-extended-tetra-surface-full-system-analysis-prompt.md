@@ -165,8 +165,8 @@ docs/plans/2026-06-09-surface-block-beauty-examples.md
 docs/plans/2026-06-09-surface-block-fake-proof-validators.md
 docs/plans/2026-06-09-surface-block-memory-budget.md
 docs/plans/2026-06-09-surface-block-release-gate.md
-docs/plans/2026-06-10-gpt-55-pro-tetra-surface-beauty-analysis-prompt.md
-docs/plans/2026-06-10-gpt-55-pro-surface-electron-competitor-final-plan-prompt.md
+docs/plans/2026-06/prompts/2026-06-10-gpt-55-pro-tetra-surface-beauty-analysis-prompt.md
+docs/plans/2026-06/prompts/2026-06-10-gpt-55-pro-surface-electron-competitor-final-plan-prompt.md
 ```
 
 Core libraries and compiler/runtime surfaces:

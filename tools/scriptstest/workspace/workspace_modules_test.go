@@ -38,7 +38,12 @@ func TestWorkspaceModules(t *testing.T) {
 					t.Logf("clean stable module tmp %s: %v", stableTmpDir, err)
 				}
 			})
-			cmd := exec.Command("go", "test", "./...", "-count=1", "-timeout=30m")
+			// The canonical CI script already executes every module's full test
+			// suite. Keep this check focused on workspace/module compilation so
+			// tools tests do not recursively run the compiler and CLI suites.
+			cmd := exec.Command(
+				"go", "test", "./...", "-run", "^$", "-count=1", "-timeout=10m",
+			)
 			cmd.Dir = filepath.Join(root, module)
 			cmd.Env = append(os.Environ(),
 				"TETRA_WORKSPACE_MODULES_SUBPROCESS=1",

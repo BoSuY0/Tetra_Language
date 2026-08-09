@@ -10,7 +10,8 @@ import (
 )
 
 func TestUnnamedInstallIsNoReplaceAndByteExact(t *testing.T) {
-	root, err := os.Open(t.TempDir())
+	rootPath := t.TempDir()
+	root, err := os.Open(rootPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +36,7 @@ func TestUnnamedInstallIsNoReplaceAndByteExact(t *testing.T) {
 	); !errors.Is(err, ErrImmutableConflict) {
 		t.Fatalf("unequal conflict: %v", err)
 	}
-	entries, err := root.ReadDir(-1)
+	entries, err := os.ReadDir(rootPath)
 	if err != nil {
 		t.Fatal(err)
 	}

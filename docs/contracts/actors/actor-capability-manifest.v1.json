@@ -541,7 +541,7 @@
       "evidence_refs": [],
       "validator_refs": [],
       "docs_refs": [
-        "docs/plans/2026-06-10-actor-runtime-post-scope-blockers.md"
+        "docs/plans/2026-06/actors-memory/root/2026-06-10-actor-runtime-post-scope-blockers.md"
       ],
       "promotion_requirements": [
         "integrated runtime scheduler implementation",
@@ -560,7 +560,7 @@
       "evidence_refs": [],
       "validator_refs": [],
       "docs_refs": [
-        "docs/plans/2026-06-10-actor-runtime-post-scope-blockers.md"
+        "docs/plans/2026-06/actors-memory/root/2026-06-10-actor-runtime-post-scope-blockers.md"
       ],
       "promotion_requirements": [
         "source API/spec",
@@ -581,7 +581,7 @@
       "evidence_refs": [],
       "validator_refs": [],
       "docs_refs": [
-        "docs/plans/2026-06-10-actor-runtime-post-scope-blockers.md"
+        "docs/plans/2026-06/actors-memory/root/2026-06-10-actor-runtime-post-scope-blockers.md"
       ],
       "promotion_requirements": [
         "actor status API",
@@ -601,7 +601,7 @@
       "evidence_refs": [],
       "validator_refs": [],
       "docs_refs": [
-        "docs/plans/2026-06-10-actor-runtime-post-scope-blockers.md"
+        "docs/plans/2026-06/actors-memory/root/2026-06-10-actor-runtime-post-scope-blockers.md"
       ],
       "promotion_requirements": [
         "membership protocol",
@@ -620,7 +620,7 @@
       "evidence_refs": [],
       "validator_refs": [],
       "docs_refs": [
-        "docs/plans/2026-06-10-actor-runtime-post-scope-blockers.md"
+        "docs/plans/2026-06/actors-memory/root/2026-06-10-actor-runtime-post-scope-blockers.md"
       ],
       "promotion_requirements": [
         "reconnect and retry state machine",
@@ -640,7 +640,7 @@
       "evidence_refs": [],
       "validator_refs": [],
       "docs_refs": [
-        "docs/plans/2026-06-10-actor-runtime-post-scope-blockers.md"
+        "docs/plans/2026-06/actors-memory/root/2026-06-10-actor-runtime-post-scope-blockers.md"
       ],
       "promotion_requirements": [
         "target-specific runtime implementation",
@@ -658,7 +658,7 @@
       "evidence_refs": [],
       "validator_refs": [],
       "docs_refs": [
-        "docs/plans/2026-06-10-actor-runtime-post-scope-blockers.md"
+        "docs/plans/2026-06/actors-memory/root/2026-06-10-actor-runtime-post-scope-blockers.md"
       ],
       "promotion_requirements": [
         "serialization contract for owned regions",
@@ -677,7 +677,7 @@
       "evidence_refs": [],
       "validator_refs": [],
       "docs_refs": [
-        "docs/plans/2026-06-10-actor-runtime-post-scope-blockers.md"
+        "docs/plans/2026-06/actors-memory/root/2026-06-10-actor-runtime-post-scope-blockers.md"
       ],
       "promotion_requirements": [
         "unified task/actor cancellation model",
@@ -696,7 +696,7 @@
       "evidence_refs": [],
       "validator_refs": [],
       "docs_refs": [
-        "docs/plans/2026-06-10-actor-runtime-post-scope-blockers.md"
+        "docs/plans/2026-06/actors-memory/root/2026-06-10-actor-runtime-post-scope-blockers.md"
       ],
       "promotion_requirements": [
         "expanded race/stress matrix",
@@ -715,7 +715,7 @@
       "evidence_refs": [],
       "validator_refs": [],
       "docs_refs": [
-        "docs/plans/2026-06-10-actor-runtime-post-scope-blockers.md"
+        "docs/plans/2026-06/actors-memory/root/2026-06-10-actor-runtime-post-scope-blockers.md"
       ],
       "promotion_requirements": [
         "deployment profile",

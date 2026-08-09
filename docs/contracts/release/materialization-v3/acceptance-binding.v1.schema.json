@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/materialization-v3/acceptance-binding.v1.schema.json",
+  "title": "ArchitectureAcceptanceV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "version",
+    "object_kind",
+    "payload",
+    "nonclaims",
+    "object_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.materialization.arch-acceptance.v1"
+    },
+    "version": {
+      "const": "0001"
+    },
+    "object_kind": {
+      "const": "ArchitectureAcceptanceV1"
+    },
+    "payload": {
+      "$ref": "#/$defs/payload"
+    },
+    "nonclaims": {
+      "$ref": "#/$defs/nonclaims"
+    },
+    "object_id": {
+      "$ref": "#/$defs/h64"
+    }
+  },
+  "$defs": {
+    "h64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "u64hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "nonclaims": {
+      "const": [
+        "NOT_A_HUMAN_SIGNATURE",
+        "NOT_A_LEGAL_APPROVAL",
+        "NOT_EXTERNAL_PUBLICATION_AUTHORIZATION",
+        "NOT_CREDENTIAL_AUTHORITY"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision_id",
+        "adr_path",
+        "adr_sha256",
+        "adr_bytes_u64hex",
+        "adr_lf_u64hex",
+        "p321_review",
+        "p322_review",
+        "acceptance_rule",
+        "accepted_profile",
+        "status"
+      ],
+      "properties": {
+        "decision_id": {
+          "const": "ADR-P269-AUTHORITY-MATERIALIZATION-V3"
+        },
+        "adr_path": {
+          "const": "docs/architecture/authority_materialization_v3.md"
+        },
+        "adr_sha256": {
+          "$ref": "#/$defs/h64"
+        },
+        "adr_bytes_u64hex": {
+          "$ref": "#/$defs/u64hex"
+        },
+        "adr_lf_u64hex": {
+          "$ref": "#/$defs/u64hex"
+        },
+        "p321_review": {
+          "$ref": "typed-reference.v3.schema.json",
+          "x-tetra-reference-slot": {
+            "expected_kind_versions": {"ArchitectureReviewReceiptV1": "0001"}
+          }
+        },
+        "p322_review": {
+          "$ref": "typed-reference.v3.schema.json",
+          "x-tetra-reference-slot": {
+            "expected_kind_versions": {"ArchitectureReviewReceiptV1": "0001"}
+          }
+        },
+        "acceptance_rule": {
+          "const": "TWO_NONAUTHOR_EXACT_BYTE_REVIEWS_P0_ZERO_P1_ZERO"
+        },
+        "accepted_profile": {
+          "$ref": "typed-reference.v3.schema.json",
+          "x-tetra-reference-slot": {
+            "expected_kind_versions": {"ExecutionProfileV5": "0005"}
+          }
+        },
+        "status": {
+          "const": "ACCEPTED"
+        }
+      }
+    }
+  },
+  "x-tetra-acceptance-contract": {
+    "review_receipt_ids": "two distinct resolved object_id values",
+    "reviewer_agent_ids": "two distinct non-author identities",
+    "review_status": "both COMPLETE and ACCEPTABLE with P0=0 and P1=0",
+    "subject_equality": "both receipts and this acceptance bind identical ADR path, digest, byte count, and LF count",
+    "review_shape_equality": "both receipts bind identical maximum-line count and mode"
+  },
+  "x-tetra-provenance": {
+    "decision_id": "ADR-P269-AUTHORITY-MATERIALIZATION-V3",
+    "source_section": "8.4,30",
+    "change_control": "versioned-successor-only"
+  }
+}

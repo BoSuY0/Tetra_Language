@@ -45,7 +45,7 @@ v0.5 adds:
 - ownership markers plus local borrow-checker rules;
 - effects v2 and a stable `lib/core` surface for math, capabilities, and memory;
 - async syntax MVP plus a cooperative single-slot task runtime MVP;
-- dependency-aware local Capsule/Todex graphing and local vault records;
+- dependency-aware local Capsule/Todex lock validation and local vault records;
 - LSP basics, API docs generation, and formatter/LSP compatibility;
 - release hardening across the supported x64 target matrix.
 

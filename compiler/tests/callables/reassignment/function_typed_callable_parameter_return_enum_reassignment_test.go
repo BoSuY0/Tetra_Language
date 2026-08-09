@@ -77,7 +77,6 @@ func main() -> Int:
 	}
 }
 
-// line-length: ignore-next-line
 func TestBuildFunctionTypedImportedParameterReturnStructFieldEnumPayloadReassignmentCapturedPtrClosureSmoke(
 
 	t *testing.T,

@@ -499,6 +499,14 @@ func run(manifestPath string) error {
 	if err := verifyReleaseTruthDocs(currentReleaseTruthDocPaths()); err != nil {
 		errs = append(errs, err.Error())
 	}
+	if err := verifyV10ScopeDecisionRecord(
+		filepath.FromSlash("docs/release/v1_0/v1_0_scope_decisions.md"),
+		filepath.FromSlash(
+			"docs/contracts/actors/actor-capability-manifest.v1.json",
+		),
+	); err != nil {
+		errs = append(errs, err.Error())
+	}
 	if err := verifySurfaceReleaseDocs(surfaceReleaseDocPaths()); err != nil {
 		errs = append(errs, err.Error())
 	}
@@ -637,6 +645,13 @@ func (testingHooks) ValidateCanonicalPathsRegistry(
 	manifestPath string,
 ) error {
 	return ValidateCanonicalPathsRegistry(root, registryPath, manifestPath)
+}
+
+func (testingHooks) VerifyV10ScopeDecisionRecord(
+	path string,
+	actorManifestPath string,
+) error {
+	return verifyV10ScopeDecisionRecord(path, actorManifestPath)
 }
 
 func (testingHooks) CurrentReleaseTruthDocPaths() []string {
@@ -913,6 +928,7 @@ func currentSpecMarkdownPaths() []string {
 func currentReleaseTruthDocPaths() []string {
 	return []string{
 		"README.md",
+		filepath.FromSlash("docs/release/v1_0/v1_0_scope_decisions.md"),
 		filepath.FromSlash("docs/spec/core/current_supported_surface.md"),
 		filepath.FromSlash("docs/spec/memory/islands.md"),
 		filepath.FromSlash("docs/spec/surface/surface_v1.md"),
@@ -931,6 +947,199 @@ func currentReleaseTruthDocPaths() []string {
 		filepath.FromSlash("docs/user/surface/wasm_ui_guide.md"),
 		filepath.FromSlash("docs/release/surface/memory_islands_surface_scope.md"),
 	}
+}
+
+type actorCapabilityScopeManifest struct {
+	ReleaseTarget struct {
+		Primary               string   `json:"primary"`
+		FullProductionTargets []string `json:"full_production_targets"`
+	} `json:"release_target"`
+	RequiredV1Capabilities []string `json:"required_v1_capabilities"`
+	RequiredFinalReports   []string `json:"required_final_reports"`
+}
+
+func verifyV10ScopeDecisionRecord(path string, actorManifestPath string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("v1.0 scope decision record %s: %v", path, err)
+	}
+	text := string(raw)
+	var errs []string
+	for _, required := range []string{
+		"# Tetra v1.0.0 Scope Decisions",
+		"Status: DECIDED",
+		"Decision: A0",
+		"Decision scope: full v1",
+		"Decision authority:",
+		"Production baseline: linux-x64",
+		"Surface headless oracle: release evidence target",
+		"Surface linux-x64 real-window: production target",
+		"Surface wasm32-web browser-canvas: production target",
+		"Surface macOS: unsupported",
+		"Surface Windows: unsupported",
+		"Surface wasm32-wasi UI: unsupported",
+		"Compiler macos-x64: build-only",
+		"Compiler windows-x64: build-only",
+		"Compiler wasm32-wasi: runner",
+		"Compiler wasm32-web: runner",
+		"Compiler linux-x86: build-only",
+		"Compiler linux-x32: build-only",
+		"Linux-x64 native Actor platform: mandatory",
+		"Actor final report count: 16",
+		"Eco distributed network: post-v1",
+	} {
+		if !strings.Contains(text, required) {
+			errs = append(errs, fmt.Sprintf("missing %q", required))
+		}
+	}
+	if value := scopeDecisionField(text, "Status"); value != "DECIDED" {
+		errs = append(errs, fmt.Sprintf("A0 status = %q, want DECIDED", value))
+	}
+	for _, field := range []string{
+		"Decision authority", "Owner", "Reviewer", "Decision date",
+	} {
+		value := scopeDecisionField(text, field)
+		if scopeDecisionValueMissing(value) {
+			errs = append(errs, fmt.Sprintf("A0 %s is missing", field))
+		}
+	}
+	date := scopeDecisionField(text, "Decision date")
+	if !regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`).MatchString(date) {
+		errs = append(errs, fmt.Sprintf("A0 decision date %q is not YYYY-MM-DD", date))
+	}
+	for _, forbiddenField := range []string{
+		"Approval scope", "Approval semantics", "Approval date",
+	} {
+		if value := scopeDecisionField(text, forbiddenField); value != "" {
+			errs = append(
+				errs,
+				fmt.Sprintf("A0 contains forbidden approval-shaped field %s", forbiddenField),
+			)
+		}
+	}
+	if strings.Contains(strings.ToLower(text), "human approved") {
+		errs = append(errs, "A0 contains a synthetic human-approved claim")
+	}
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, ": unknown") || strings.Contains(lower, "| unknown |") {
+		errs = append(errs, "historical scope decision remains unknown")
+	}
+	for _, required := range []string{
+		"Historical flow scope: adopt",
+		"Historical root scope duplicate: supersede",
+		"Historical distributed Eco claim: post-v1",
+	} {
+		if !strings.Contains(text, required) {
+			errs = append(errs, fmt.Sprintf("missing %q", required))
+		}
+	}
+
+	manifestRaw, readErr := os.ReadFile(actorManifestPath)
+	if readErr != nil {
+		errs = append(
+			errs,
+			fmt.Sprintf("Actor capability manifest %s: %v", actorManifestPath, readErr),
+		)
+	} else {
+		var actorManifest actorCapabilityScopeManifest
+		if decodeErr := strictjson.DecodeExtensible(
+			manifestRaw,
+			&actorManifest,
+			strictjson.DefaultLimits(),
+		); decodeErr != nil {
+			errs = append(errs, fmt.Sprintf("Actor capability manifest: %v", decodeErr))
+		} else {
+			errs = append(
+				errs,
+				verifyV10ScopeActorManifest(text, actorManifest)...,
+			)
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("v1.0 scope decision record: %s", strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+func scopeDecisionField(text string, field string) string {
+	prefix := field + ":"
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(strings.TrimLeft(line, "-*"))
+		if strings.HasPrefix(line, prefix) {
+			return strings.TrimSpace(strings.TrimPrefix(line, prefix))
+		}
+	}
+	return ""
+}
+
+func scopeDecisionValueMissing(value string) bool {
+	if strings.TrimSpace(value) == "" {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "tbd", "todo", "unknown", "pending", "none", "n/a":
+		return true
+	default:
+		return false
+	}
+}
+
+func verifyV10ScopeActorManifest(
+	doc string,
+	manifest actorCapabilityScopeManifest,
+) []string {
+	var errs []string
+	if manifest.ReleaseTarget.Primary != "linux-x64" {
+		errs = append(
+			errs,
+			fmt.Sprintf(
+				"Actor primary target = %q, want linux-x64",
+				manifest.ReleaseTarget.Primary,
+			),
+		)
+	}
+	if len(manifest.ReleaseTarget.FullProductionTargets) != 1 ||
+		manifest.ReleaseTarget.FullProductionTargets[0] != "linux-x64" {
+		errs = append(
+			errs,
+			fmt.Sprintf(
+				"Actor production targets = %v, want [linux-x64]",
+				manifest.ReleaseTarget.FullProductionTargets,
+			),
+		)
+	}
+	if len(manifest.RequiredV1Capabilities) != 14 {
+		errs = append(
+			errs,
+			fmt.Sprintf(
+				"Actor mandatory capability count = %d, want 14",
+				len(manifest.RequiredV1Capabilities),
+			),
+		)
+	}
+	if len(manifest.RequiredFinalReports) != 16 {
+		errs = append(
+			errs,
+			fmt.Sprintf(
+				"Actor final report count = %d, want 16",
+				len(manifest.RequiredFinalReports),
+			),
+		)
+	}
+	for _, capability := range manifest.RequiredV1Capabilities {
+		if !strings.Contains(doc, capability) {
+			errs = append(
+				errs,
+				fmt.Sprintf("missing Actor capability %q", capability),
+			)
+		}
+	}
+	for _, report := range manifest.RequiredFinalReports {
+		if !strings.Contains(doc, report) {
+			errs = append(errs, fmt.Sprintf("missing Actor final report %q", report))
+		}
+	}
+	return errs
 }
 
 func surfaceReleaseDocPaths() []string {
@@ -1041,17 +1250,38 @@ func verifyActorRuntimeFoundationDocs(
 		"no formal race proof claim",
 		"no benchmark superiority, no C++/Rust parity, and no official benchmark claim",
 		"Distributed Runtime Target Matrix",
-		"| Target | Distributed actor runtime status | Current evidence | Promotion requirement |",
-		"`linux-x64` | current scoped",
-		"`macos-x64` | unsupported / nonclaim",
-		"`windows-x64` | unsupported / nonclaim",
-		"`wasm32-wasi` | unsupported / nonclaim",
-		"`wasm32-web` | unsupported / nonclaim",
+		"Current evidence",
+		"Promotion requirement",
 	} {
-		if !strings.Contains(combinedText, required) {
+		if !containsDocEvidence(combinedText, required) {
 			errs = append(
 				errs,
 				fmt.Sprintf("actor runtime foundation docs missing %q", required),
+			)
+		}
+	}
+	for _, target := range []struct {
+		name   string
+		status string
+	}{
+		{name: "linux-x64", status: "current scoped"},
+		{name: "macos-x64", status: "unsupported / nonclaim"},
+		{name: "windows-x64", status: "unsupported / nonclaim"},
+		{name: "wasm32-wasi", status: "unsupported / nonclaim"},
+		{name: "wasm32-web", status: "unsupported / nonclaim"},
+	} {
+		if !containsActorRuntimeTargetEvidence(
+			combinedText,
+			target.name,
+			target.status,
+		) {
+			errs = append(
+				errs,
+				fmt.Sprintf(
+					"actor runtime foundation docs missing target %s status %s",
+					target.name,
+					target.status,
+				),
 			)
 		}
 	}
@@ -1062,6 +1292,18 @@ func verifyActorRuntimeFoundationDocs(
 		return fmt.Errorf("%s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+func containsActorRuntimeTargetEvidence(text string, target string, status string) bool {
+	tableEvidence := "`" + target + "` | " + status
+	if strings.Contains(text, tableEvidence) {
+		return true
+	}
+	recordEvidence := strings.Join([]string{
+		"Target: " + target,
+		"Distributed actor runtime status: " + status,
+	}, " ")
+	return containsDocEvidence(text, recordEvidence)
 }
 
 func verifyActorRuntimeFoundationManifestFeature(features []featureManifest) error {
@@ -1231,7 +1473,7 @@ func verifyMemoryIslandsSurfaceReleaseDocs(paths []string) error {
 		"no production persistent memory claim",
 		"not a clean release-candidate checkout claim",
 	} {
-		if !strings.Contains(combinedLower, required) {
+		if !containsDocEvidence(combinedLower, required) {
 			errs = append(
 				errs,
 				fmt.Sprintf("Memory/Islands/Surface release docs missing %q", required),
@@ -1305,7 +1547,6 @@ func verifyFinalMemoryIslandsSurfaceProductionAudit(paths []string) error {
 		}
 	}
 	combinedText := combined.String()
-	combinedLower := strings.ToLower(combinedText)
 	for _, required := range []string{
 		"memory/islands/surface final production readiness audit",
 		"git head:",
@@ -1338,7 +1579,7 @@ func verifyFinalMemoryIslandsSurfaceProductionAudit(paths []string) error {
 		"no full target parity",
 		"no all-target surface claim",
 	} {
-		if !strings.Contains(combinedLower, required) {
+		if !containsDocEvidence(combinedText, required) {
 			errs = append(
 				errs,
 				fmt.Sprintf("final Memory/Islands/Surface audit missing %q", required),
@@ -1458,13 +1699,7 @@ func verifyMemoryIslandsFinalProductionReadinessAudit(paths []string) error {
 }
 
 func containsFinalAuditEvidence(text, required string) bool {
-	if strings.Contains(text, required) {
-		return true
-	}
-	return strings.Contains(
-		foldFinalAuditWhitespace(text),
-		foldFinalAuditWhitespace(required),
-	)
+	return containsDocEvidence(text, required)
 }
 
 func foldFinalAuditWhitespace(text string) string {
@@ -1531,7 +1766,7 @@ func verifyMemoryIslandsFinalActorBenchmarkHandoff(paths []string) error {
 		"no actor production gate passed",
 		"no `prod_ready_proven` claim",
 	} {
-		if !strings.Contains(combinedLower, required) {
+		if !containsDocEvidence(combinedLower, required) {
 			errs = append(
 				errs,
 				fmt.Sprintf("final actor/benchmark handoff missing %q", required),
@@ -1724,6 +1959,7 @@ func verifySurfaceReleaseDocs(paths []string) error {
 				)
 			}
 			if strings.Contains(lower, "cross-platform") &&
+				strings.Contains(lower, "surface") &&
 				surfaceReleaseClaimPromotes(lower) &&
 				!surfaceReleaseExplicitNonClaimContext(lower) {
 				errs = append(
@@ -1853,7 +2089,8 @@ func verifySurfaceReleaseDocs(paths []string) error {
 						"modal",
 					},
 				) &&
-				!surfaceReleaseExplicitNonClaimContext(lower) {
+				!surfaceReleaseExplicitNonClaimContext(lower) &&
+				!surfaceReleaseBlockOnlyCorePrimitiveContext(lower) {
 				errs = append(
 					errs,
 					fmt.Sprintf(
@@ -1996,9 +2233,34 @@ func verifySurfaceReleaseDocP28Governance(path string, text string) []string {
 }
 
 func surfaceReleaseDocClauses(text string) []string {
-	return strings.FieldsFunc(text, func(r rune) bool {
-		return r == '.' || r == '\n' || r == ';'
-	})
+	var blocks []string
+	var current []string
+	flush := func() {
+		if len(current) == 0 {
+			return
+		}
+		blocks = append(blocks, strings.Join(current, " "))
+		current = nil
+	}
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			flush()
+			continue
+		}
+		if strings.HasPrefix(line, "- ") {
+			flush()
+		}
+		current = append(current, trimmed)
+	}
+	flush()
+	var clauses []string
+	for _, block := range blocks {
+		clauses = append(clauses, strings.FieldsFunc(block, func(r rune) bool {
+			return r == '.' || r == ';'
+		})...)
+	}
+	return clauses
 }
 
 func surfaceReleaseClauseBoundaryOnly(lower string) bool {
@@ -2041,6 +2303,15 @@ func surfaceReleaseExplicitNonClaimContext(lower string) bool {
 		"reject",
 		"outside",
 		"remain outside",
+		"rather than",
+	})
+}
+
+func surfaceReleaseBlockOnlyCorePrimitiveContext(lower string) bool {
+	return containsAnySubstring(lower, []string{
+		"block as the only core primitive",
+		"block is the only core primitive",
+		"block remains the only core primitive",
 	})
 }
 

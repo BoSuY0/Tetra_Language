@@ -1,5 +1,14 @@
 module lib.core.block
-
+func text_spec(
+    text_len: Int, r: Int, g: Int, b: Int, a: Int,
+    font_size: Int, font_weight: Int, line_height: Int,
+    flags: Int, placeholder_len: Int
+) -> TextSpec:
+    return TextSpec(
+        text_len: text_len, r: r, g: g, b: b, a: a,
+        font_size: font_size, font_weight: font_weight, line_height: line_height,
+        flags: flags, placeholder_len: placeholder_len
+    )
 func text_none() -> TextSpec:
     return TextSpec(
         text_len: 0,
@@ -44,49 +53,34 @@ func text_editable(text_len: Int, placeholder_len: Int, color: surface.Color) ->
 
 func text_family_system() -> Int:
     return 1
-
 func text_family_ui() -> Int:
     return 2
-
 func text_family_monospace() -> Int:
     return 3
-
 func text_align_start() -> Int:
     return 1
-
 func text_align_center() -> Int:
     return 2
-
 func text_align_end() -> Int:
     return 3
-
 func text_wrap_none() -> Int:
     return 0
-
 func text_wrap_word() -> Int:
     return 1
-
 func text_wrap_char() -> Int:
     return 2
-
 func text_overflow_clip() -> Int:
     return 0
-
 func text_overflow_ellipsis() -> Int:
     return 1
-
 func text_feature_editable() -> Int:
     return 1
-
 func text_feature_fallback() -> Int:
     return 2
-
 func text_flags(family: Int, align: Int, wrap: Int, overflow: Int) -> Int:
     return text_feature_fallback() + family * 10 + align * 100 + wrap * 1000 + overflow * 10000
-
 func text_flags_editable(family: Int, align: Int, wrap: Int, overflow: Int) -> Int:
     return text_flags(family, align, wrap, overflow) + text_feature_editable()
-
 func text_clamp_opacity(opacity: Int, fallback: Int) -> Int:
     if opacity <= 0:
         return fallback
@@ -147,38 +141,30 @@ func text_editable_styled(
 
 func text_is_editable(spec: TextSpec) -> Bool:
     return spec.flags % 2 == 1
-
 func text_has_fallback(spec: TextSpec) -> Bool:
     return spec.flags / text_feature_fallback() % 2 == 1
-
 func text_family_value(spec: TextSpec) -> Int:
     let value: Int = spec.flags / 10 % 10
     if value <= 0:
         return text_family_system()
     return value
-
 func text_align_value(spec: TextSpec) -> Int:
     let value: Int = spec.flags / 100 % 10
     if value <= 0:
         return text_align_start()
     return value
-
 func text_wrap_value(spec: TextSpec) -> Int:
     return spec.flags / 1000 % 10
-
 func text_overflow_value(spec: TextSpec) -> Int:
     return spec.flags / 10000 % 10
-
 func text_effective_font_size(spec: TextSpec) -> Int:
     if spec.font_size <= 0:
         return 14
     return spec.font_size
-
 func text_effective_line_height(spec: TextSpec) -> Int:
     if spec.line_height <= 0:
         return text_effective_font_size(spec) + 4
     return spec.line_height
-
 func text_char_width(spec: TextSpec) -> Int:
     var width: Int = text_effective_font_size(spec) * 6 / 10
     if spec.font_weight >= 600:
@@ -188,10 +174,8 @@ func text_char_width(spec: TextSpec) -> Int:
     if width < 1:
         return 1
     return width
-
 func text_raw_width(spec: TextSpec) -> Int:
     return spec.text_len * text_char_width(spec)
-
 func text_wrap_line_count(spec: TextSpec, max_width: Int) -> Int:
     if spec.text_len <= 0:
         return 1
@@ -202,7 +186,6 @@ func text_wrap_line_count(spec: TextSpec, max_width: Int) -> Int:
     if chars_per_line < 1:
         chars_per_line = 1
     return (spec.text_len + chars_per_line - 1) / chars_per_line
-
 func text_ellipsized_len(spec: TextSpec, max_width: Int) -> Int:
     if spec.text_len <= 0:
         return 0
@@ -215,7 +198,6 @@ func text_ellipsized_len(spec: TextSpec, max_width: Int) -> Int:
     if chars <= 3:
         return chars
     return chars - 3
-
 func text_measure(spec: TextSpec, max_width: Int) -> surface.Size:
     let lines: Int = text_wrap_line_count(spec, max_width)
     var width: Int = text_raw_width(spec)
@@ -224,38 +206,28 @@ func text_measure(spec: TextSpec, max_width: Int) -> surface.Size:
     if width <= 0 && spec.text_len > 0:
         width = text_char_width(spec)
     return surface.Size(w: width, h: text_effective_line_height(spec) * lines)
-
 func text_measure_width(spec: TextSpec, max_width: Int) -> Int:
     let measured: surface.Size = text_measure(spec, max_width)
     return measured.w
-
 func text_measure_height(spec: TextSpec, max_width: Int) -> Int:
     let measured: surface.Size = text_measure(spec, max_width)
     return measured.h
-
 func text_font_fallback_chain_len(spec: TextSpec) -> Int:
     if text_has_fallback(spec):
         return 3
     return 1
-
 func text_glyph_cache_budget_bytes() -> Int:
     return 65536
-
 func text_glyph_cache_entry_limit() -> Int:
     return 512
-
 func text_cache_error_ok() -> Int:
     return 0
-
 func text_cache_error_unbounded() -> Int:
     return 1
-
 func text_cache_error_over_budget() -> Int:
     return 2
-
 func text_cache_error_too_many_entries() -> Int:
     return 3
-
 func text_glyph_cache_validate(budget_bytes: Int, used_bytes: Int, entry_count: Int) -> Int:
     if budget_bytes <= 0 || budget_bytes > text_glyph_cache_budget_bytes():
         return text_cache_error_unbounded()
@@ -264,7 +236,14 @@ func text_glyph_cache_validate(budget_bytes: Int, used_bytes: Int, entry_count: 
     if entry_count < 0 || entry_count > text_glyph_cache_entry_limit():
         return text_cache_error_too_many_entries()
     return text_cache_error_ok()
-
+func image_spec(
+    asset_kind: Int, asset_index: Int, width: Int, height: Int, fit: Int,
+    opacity: Int, tint_r: Int, tint_g: Int, tint_b: Int, tint_a: Int
+) -> ImageSpec:
+    return ImageSpec(
+        asset_kind: asset_kind, asset_index: asset_index, width: width, height: height,
+        fit: fit, opacity: opacity, tint_r: tint_r, tint_g: tint_g, tint_b: tint_b, tint_a: tint_a
+    )
 func image_none() -> ImageSpec:
     return ImageSpec(
         asset_kind: 0,
@@ -355,76 +334,52 @@ func input_disabled(input: InputSpec) -> InputSpec:
 
 func action_none() -> Int:
     return 0
-
 func action_primary() -> Int:
     return 1
-
 func action_secondary() -> Int:
     return 2
-
 func event_kind_pointer_enter() -> Int:
     return 1
-
 func event_kind_pointer_leave() -> Int:
     return 2
-
 func event_kind_pointer_move() -> Int:
     return 3
-
 func event_kind_pointer_down() -> Int:
     return 4
-
 func event_kind_pointer_up() -> Int:
     return 5
-
 func event_kind_click() -> Int:
     return 6
-
 func event_kind_double_click() -> Int:
     return 7
-
 func event_kind_key() -> Int:
     return 8
-
 func event_kind_text() -> Int:
     return 9
-
 func event_kind_focus() -> Int:
     return 10
-
 func event_kind_blur() -> Int:
     return 11
-
 func event_kind_scroll() -> Int:
     return 12
-
 func event_kind_resize() -> Int:
     return 13
-
 func event_kind_close() -> Int:
     return 14
-
 func event_kind_frame() -> Int:
     return 15
-
 func event_policy_capture_bubble_direct() -> Int:
     return 1
-
 func event_route_delivered() -> Int:
     return 1
-
 func event_route_rejected_disabled() -> Int:
     return 2
-
 func event_route_rejected_unfocused() -> Int:
     return 3
-
 func event_route_rejected_not_accepted() -> Int:
     return 4
-
 func event_route_rejected_not_editable() -> Int:
     return 5
-
 func event_kind_is_pointer(kind: Int) -> Bool:
     var _10 = kind == event_kind_pointer_enter()
     if !_10:
@@ -465,7 +420,14 @@ func event_dispatch_status(input: InputSpec, kind: Int, focused: Bool) -> Int:
             return event_route_delivered()
         return event_route_rejected_not_accepted()
     return event_route_delivered()
-
+func event_spec(
+    click_action: Int, pointer_action: Int, key_action: Int,
+    text_action: Int, submit_action: Int
+) -> EventSpec:
+    return EventSpec(
+        click_action: click_action, pointer_action: pointer_action,
+        key_action: key_action, text_action: text_action, submit_action: submit_action
+    )
 func event_none() -> EventSpec:
     return EventSpec(
         click_action: action_none(),
@@ -525,25 +487,18 @@ func state_selector(
 
 func state_selector_hover() -> StateSelector:
     return state_selector(true, false, false, false, false, false, false)
-
 func state_selector_pressed() -> StateSelector:
     return state_selector(false, true, false, false, false, false, false)
-
 func state_selector_focused() -> StateSelector:
     return state_selector(false, false, true, false, false, false, false)
-
 func state_selector_selected() -> StateSelector:
     return state_selector(false, false, false, true, false, false, false)
-
 func state_selector_disabled() -> StateSelector:
     return state_selector(false, false, false, false, true, false, false)
-
 func state_selector_error() -> StateSelector:
     return state_selector(false, false, false, false, false, true, false)
-
 func state_selector_loading() -> StateSelector:
     return state_selector(false, false, false, false, false, false, true)
-
 func state_flags(selector: StateSelector) -> Int:
     var flags: Int = 0
     if selector.hovered:
@@ -561,7 +516,14 @@ func state_flags(selector: StateSelector) -> Int:
     if selector.loading:
         flags = flags + 64
     return flags
-
+func state_spec(
+    selector_flags: Int, variant: Int, selected: Bool,
+    disabled: Bool, error: Bool, loading: Bool
+) -> StateSpec:
+    return StateSpec(
+        selector_flags: selector_flags, variant: variant,
+        selected: selected, disabled: disabled, error: error, loading: loading
+    )
 func state_base() -> StateSpec:
     return StateSpec(
         selector_flags: 0,
@@ -613,40 +575,29 @@ func state_with_selector(selector: StateSelector, variant: Int) -> StateSpec:
 
 func state_resolver_order_base() -> Int:
     return 1
-
 func state_resolver_order_variant() -> Int:
     return 2
-
 func state_resolver_order_hover() -> Int:
     return 3
-
 func state_resolver_order_pressed() -> Int:
     return 4
-
 func state_resolver_order_focused() -> Int:
     return 5
-
 func state_resolver_order_selected() -> Int:
     return 6
-
 func state_resolver_order_disabled() -> Int:
     return 7
-
 func state_resolver_order_error() -> Int:
     return 8
-
 func state_resolver_order_loading() -> Int:
     return 9
-
 func state_resolver_order_motion() -> Int:
     return 10
-
 func state_flags_has(flags: Int, bit: Int) -> Bool:
     if bit <= 0:
         return false
     let bucket: Int = flags / bit
     return bucket % 2 == 1
-
 func state_flags_match(active_flags: Int, selector_flags: Int) -> Bool:
     if selector_flags == 0:
         return true
@@ -672,10 +623,8 @@ func state_flags_match(active_flags: Int, selector_flags: Int) -> Bool:
         if !state_flags_has(active_flags, 64):
             return false
     return true
-
 func state_selector_matches(active: StateSelector, selector: StateSelector) -> Bool:
     return state_flags_match(state_flags(active), state_flags(selector))
-
 func state_resolve(base: StateSpec, override: StateSpec, active: StateSelector) -> StateSpec:
     if !state_flags_match(state_flags(active), override.selector_flags):
         return base
@@ -712,32 +661,35 @@ func state_resolve_int(
     if state_selector_matches(active, selector):
         return override
     return base
-
 func motion_ease_none() -> Int:
     return 0
-
 func motion_ease_linear() -> Int:
     return 1
-
 func motion_ease_standard() -> Int:
     return 2
-
 func motion_quality_level() -> Int:
     return 1
-
 func motion_clock_deterministic() -> Int:
     return 1
-
 func motion_clamp_nonnegative(value: Int) -> Int:
     if value < 0:
         return 0
     return value
-
 func motion_clamp_scale(value: Int) -> Int:
     if value <= 0:
         return 100
     return value
-
+func motion_spec(
+    duration_ms: Int, delay_ms: Int, easing: Int, reduced: Bool,
+    animate_opacity: Bool, animate_color: Bool, animate_transform: Bool,
+    translate_x: Int, translate_y: Int, scale: Int
+) -> MotionSpec:
+    return MotionSpec(
+        duration_ms: duration_ms, delay_ms: delay_ms, easing: easing, reduced: reduced,
+        animate_opacity: animate_opacity, animate_color: animate_color,
+        animate_transform: animate_transform,
+        translate_x: translate_x, translate_y: translate_y, scale: scale
+    )
 func motion_none() -> MotionSpec:
     return MotionSpec(
         duration_ms: 0,
@@ -806,16 +758,12 @@ func motion_reduced(motion: MotionSpec) -> MotionSpec:
 
 func motion_duration(motion: MotionSpec) -> Int:
     return motion.duration_ms
-
 func motion_delay(motion: MotionSpec) -> Int:
     return motion.delay_ms
-
 func motion_easing(motion: MotionSpec) -> Int:
     return motion.easing
-
 func motion_total_ms(motion: MotionSpec) -> Int:
     return motion.delay_ms + motion.duration_ms
-
 func motion_progress(motion: MotionSpec, elapsed_ms: Int) -> Int:
     if motion.reduced:
         return 1000
@@ -827,13 +775,10 @@ func motion_progress(motion: MotionSpec, elapsed_ms: Int) -> Int:
     if local_ms >= motion.duration_ms:
         return 1000
     return local_ms * 1000 / motion.duration_ms
-
 func motion_lerp_int(start: Int, finish: Int, progress: Int) -> Int:
     return start + (finish - start) * progress / 1000
-
 func motion_resolve_int(start: Int, finish: Int, motion: MotionSpec, elapsed_ms: Int) -> Int:
     return motion_lerp_int(start, finish, motion_progress(motion, elapsed_ms))
-
 func motion_resolve_opacity(start: Int, finish: Int, motion: MotionSpec, elapsed_ms: Int) -> Int:
     if !motion.animate_opacity:
         return start
@@ -848,57 +793,50 @@ func motion_resolve_color_channel(
     if !motion.animate_color:
         return start
     return motion_resolve_int(start, finish, motion, elapsed_ms)
-
 func motion_resolve_translate_x(motion: MotionSpec, elapsed_ms: Int) -> Int:
     if !motion.animate_transform:
         return 0
     return motion_resolve_int(0, motion.translate_x, motion, elapsed_ms)
-
 func motion_resolve_translate_y(motion: MotionSpec, elapsed_ms: Int) -> Int:
     if !motion.animate_transform:
         return 0
     return motion_resolve_int(0, motion.translate_y, motion, elapsed_ms)
-
 func motion_resolve_scale(motion: MotionSpec, elapsed_ms: Int) -> Int:
     if !motion.animate_transform:
         return 100
     return motion_resolve_int(100, motion.scale, motion, elapsed_ms)
-
 func motion_is_complete(motion: MotionSpec, elapsed_ms: Int) -> Bool:
     return motion_progress(motion, elapsed_ms) >= 1000
-
 func motion_should_schedule(motion: MotionSpec, elapsed_ms: Int) -> Bool:
     if motion.reduced:
         return false
     return !motion_is_complete(motion, elapsed_ms)
-
 func accessibility_role_none() -> Int:
     return 0
-
 func accessibility_role_button() -> Int:
     return 1
-
 func accessibility_role_text() -> Int:
     return 2
-
 func accessibility_role_textbox() -> Int:
     return 3
-
 func accessibility_role_checkbox() -> Int:
     return 4
-
 func accessibility_role_navigation() -> Int:
     return 5
-
 func accessibility_role_region() -> Int:
     return 6
-
 func accessibility_role_dialog() -> Int:
     return 7
-
 func accessibility_role_status() -> Int:
     return 8
-
+func ax_spec(
+    role: Int, label_len: Int, labelled_by: BlockID, described_by: BlockID,
+    focus_order: Int, reading_order: Int, actions: Int, hidden: Bool
+) -> AccessibilitySpec:
+    return AccessibilitySpec(
+        role: role, label_len: label_len, labelled_by: labelled_by, described_by: described_by,
+        focus_order: focus_order, reading_order: reading_order, actions: actions, hidden: hidden
+    )
 func accessibility_none() -> AccessibilitySpec:
     return AccessibilitySpec(
         role: accessibility_role_none(),
@@ -1084,7 +1022,6 @@ func accessibility_screen_reader_claim_allowed(
     if screen_reader_evidence:
         return platform_host_integration
     return true
-
 func input_flags(input: InputSpec) -> Int:
     var flags: Int = input.cursor
     if input.accepts_pointer:
@@ -1144,17 +1081,14 @@ func props_default(rect: surface.Rect) -> BlockProps:
 
 func make(id: BlockID, parent_id: BlockID, props: BlockProps) -> Block:
     return Block(id: id, parent_id: parent_id, props: props)
-
 func with_paint(block: Block, paint: PaintSpec) -> Block:
     var next: Block = block
     next.props.paint_layers = paint.layer_count
     return next
-
 func with_text(block: Block, text: TextSpec) -> Block:
     var next: Block = block
     next.props.text_len = text.text_len
     return next
-
 func with_accessibility(block: Block, accessibility: AccessibilitySpec) -> Block:
     var next: Block = block
     next.props.accessibility_role = accessibility.role

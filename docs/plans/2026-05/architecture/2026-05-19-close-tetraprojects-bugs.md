@@ -1,13 +1,14 @@
-# Close TetraProjects_Bugs.md
+# Close microservice bug-hunt ledger
 
 Goal: close all confirmed `BUG-001` through `BUG-075` in
-`/home/tetra/Desktop/Projects/Tetra_Language/TetraProjects_Bugs.md` with a
+`docs/project/issues/microservice-bug-hunt-ledger.md` with a
 RED/GREEN test or equivalent repro evidence for each cluster, then update
 Graphify.
 
 ## Working Rules
 
-- Treat `TetraProjects_Bugs.md` as the source of truth for confirmed bug IDs.
+- Treat `docs/project/issues/microservice-bug-hunt-ledger.md` as the source of truth for confirmed
+  bug IDs.
 - Prefer existing tests when they already encode the repro; otherwise add the
   smallest focused regression test before changing production code.
 - Keep fixes grouped by subsystem so verification stays local and failures are
@@ -67,6 +68,7 @@ Graphify.
 
 - Every `BUG-001` through `BUG-075` has either a passing regression test or a
   documented no-longer-reproducing command.
-- `TetraProjects_Bugs.md` is updated with closure evidence for fixed bugs.
+- `docs/project/issues/microservice-bug-hunt-ledger.md` is updated with closure evidence for fixed
+  bugs.
 - Relevant package tests pass for all touched subsystems.
 - `graphify update .` completes after code edits.

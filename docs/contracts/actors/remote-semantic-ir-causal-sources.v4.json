@@ -1,0 +1,751 @@
+{
+  "schema": "tetra.actor.remote-semantic-ir-causal-sources.v4",
+  "schema_version": 4,
+  "decision_id": "P817-P31-V4-CAUSAL-AUTHORITY",
+  "digest_domain": "tetra.p74.structural-causal-set.v5\\u0000",
+  "path_prefixes": {
+    "DECISIONS": ".workflow/tetra-v1-roadmap-ultra-rearchitecture/decisions",
+    "RESULTS": ".workflow/tetra-v1-roadmap-ultra-rearchitecture/results",
+    "REVIEWS": ".workflow/tetra-v1-roadmap-ultra-rearchitecture/reviews"
+  },
+  "required_paths": [
+    {
+      "prefix_id": "DECISIONS",
+      "leaf": "P117-planning-authority-boundary-v1.md"
+    },
+    {
+      "prefix_id": "DECISIONS",
+      "leaf": "P161-p74-current-authority-verifier-v3.md"
+    },
+    {
+      "prefix_id": "DECISIONS",
+      "leaf": "P74-remote-entry-executable-closure-v1.md"
+    },
+    {
+      "prefix_id": "DECISIONS",
+      "leaf": "P817-p31-v4-causal-authority.md"
+    },
+    ".workflow/tetra-v1-roadmap-ultra-rearchitecture/render_remote_semantic_contracts.py",
+    ".workflow/tetra-v1-roadmap-ultra-rearchitecture/render_roadmap.py",
+    {
+      "prefix_id": "RESULTS",
+      "leaf": "P156-open-contradiction-closure.md"
+    },
+    {
+      "prefix_id": "REVIEWS",
+      "leaf": "P108-p74-postrepair-independent.md"
+    },
+    {
+      "prefix_id": "REVIEWS",
+      "leaf": "P160-p157-authority-verifier-independent.md"
+    },
+    ".workflow/tetra-v1-roadmap-ultra-rearchitecture/verify_remote_semantic_contracts.py",
+    "compiler/internal/frontend/frontend_core.go",
+    "compiler/internal/releasecontract/descriptor.go",
+    "compiler/internal/releasecontract/types.go",
+    "compiler/internal/semantics/model/function_contract.go",
+    "compiler/internal/semantics/model/remote_entry_contract_projection_test.go",
+    "compiler/internal/semantics/model/types.go",
+    "docs/architecture/actor_distribution_v1.md",
+    "docs/architecture/actor_language_api_v1.md",
+    "docs/architecture/actor_relations_supervision_v1.md",
+    "docs/architecture/actor_runtime_integrated_v1.md",
+    "docs/architecture/actor_runtime_v1.md",
+    "docs/architecture/actor_structured_scope_v1.md",
+    "docs/architecture/actor_task_composite_layout_v1.md",
+    "docs/architecture/actor_task_entry_abi_v1.md",
+    "docs/architecture/actor_task_program_dispatch_v1.md",
+    "docs/architecture/actor_task_program_registry_v1.md",
+    "docs/architecture/actor_wire_v1.md",
+    "docs/architecture/execution_kernel_memrt_binding_v1.md",
+    "docs/architecture/execution_kernel_v1.md",
+    "docs/architecture/linux_x64_control_flow_security_profile_v1.md",
+    "docs/architecture/native_toolchain_capsule_v3.md",
+    "docs/architecture/remote_entry_executable_closure_v1.md",
+    "docs/architecture/remote_entry_executable_evidence_v1.md",
+    "docs/architecture/security_supply_chain_v1.md",
+    "docs/architecture/supervisor_factory_registry_v1.md",
+    "docs/architecture/trust_bootstrap_v1.md",
+    "docs/contracts/actors/generated-remote-actor-entry-registry.v1.json",
+    "docs/contracts/actors/remote-entry-executable-closure.v1.schema.json",
+    "docs/contracts/actors/remote-entry-implementation-binding.v1.schema.json",
+    "docs/contracts/actors/remote-semantic-ir-causal-sources.v4.json",
+    "docs/contracts/actors/remote-semantic-ir-goldens.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-opcodes.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-schema-engine.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.json",
+    "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.schema.json",
+    "scripts/release/v1_0/p74_exact_draft202012_v1.py",
+    "scripts/release/v1_0/test_validate_remote_semantic_contracts.py",
+    "scripts/release/v1_0/validate-remote-semantic-contracts.py",
+    "tools/scriptstest/release_v10/remote_entry_executable_closure_contract_test.go"
+  ],
+  "required_path_count": 49,
+  "optional_join": {
+    "path": {
+      "prefix_id": "RESULTS",
+      "leaf": "P31-actor-successor-stable-handoff-v3-g7.md"
+    },
+    "schema": "tetra.p31.actor-kernel-semantic-handoff.v3",
+    "source_count": 19,
+    "ordered_source_paths": [
+      "docs/architecture/actor_distribution_v1.md",
+      "docs/architecture/actor_language_api_v1.md",
+      "docs/architecture/actor_relations_supervision_v1.md",
+      "docs/architecture/actor_runtime_integrated_v1.md",
+      "docs/architecture/actor_runtime_v1.md",
+      "docs/architecture/actor_structured_scope_v1.md",
+      "docs/architecture/actor_task_composite_layout_v1.md",
+      "docs/architecture/actor_task_entry_abi_v1.md",
+      "docs/architecture/actor_task_program_dispatch_v1.md",
+      "docs/architecture/actor_task_program_registry_v1.md",
+      "docs/architecture/actor_wire_v1.md",
+      "docs/architecture/execution_kernel_memrt_binding_v1.md",
+      "docs/architecture/execution_kernel_v1.md",
+      "docs/architecture/linux_x64_control_flow_security_profile_v1.md",
+      "docs/architecture/native_toolchain_capsule_v3.md",
+      "docs/architecture/remote_entry_executable_closure_v1.md",
+      "docs/architecture/security_supply_chain_v1.md",
+      "docs/architecture/supervisor_factory_registry_v1.md",
+      "docs/architecture/trust_bootstrap_v1.md"
+    ],
+    "source_set_digest": {
+      "domain": "tetra.p31.source-set.v3\\u0000",
+      "encoding": "DOMAIN_THEN_REPEATED_UTF8_PATH_NUL",
+      "sha256": "184be8d07850681f9e7e1cee357acdd29d65c67990e8ce639c3dfc861981a6b4"
+    },
+    "source_manifest_digest": {
+      "domain": "tetra.p31.source-manifest.v3\\u0000",
+      "encoding": "DOMAIN_THEN_REPEATED_UTF8_PATH_NUL_RAW_SHA256_U64_BE_BYTES"
+    },
+    "absent_state": "ABSENT_PLANNED_NOT_IMPLEMENTED",
+    "present_state": "BOUND_CURRENT_GENERATION_V3",
+    "head_authentication": {
+      "resolver": "SANITIZED_SYSTEM_GIT_OBJECT_IDENTITY_V2",
+      "executable": "/usr/bin/git",
+      "executable_binding": {
+        "open": "O_RDONLY_O_CLOEXEC_O_NOFOLLOW_RETAINED_FD",
+        "invocation": "PROC_SELF_FD_WITH_PASS_FDS",
+        "evidence": "SHA256_SIZE_FILE_IDENTITY_EXACT_VERSION",
+        "format": "ELF_ONLY",
+        "dynamic_dependencies": "OS_DYNAMIC_LOADER_AND_LIBRARIES_ENVIRONMENT_TRUST_BOUNDARY",
+        "resolver_migration_contract": "docs/architecture/native_toolchain_capsule_v3.md",
+        "provenance": "HOST_OS_DYNAMIC_TRUST_CURRENT_GENERATION"
+      },
+      "root_binding": "SAME_RETAINED_REPOSITORY_ROOT_DESCRIPTOR",
+      "metadata_anchor": "RETAINED_IN_ROOT_DOT_GIT_DIRECTORY_O_NOFOLLOW",
+      "revision": "HEAD^{commit}",
+      "object_format": "GIT_REV_PARSE_SHOW_OBJECT_FORMAT",
+      "environment": {
+        "inheritance": "EMPTY",
+        "variables": {
+          "PATH": "/usr/bin:/bin",
+          "HOME": "/nonexistent",
+          "LANG": "C",
+          "LC_ALL": "C",
+          "GIT_CONFIG_NOSYSTEM": "1",
+          "GIT_CONFIG_GLOBAL": "/dev/null",
+          "GIT_NO_REPLACE_OBJECTS": "1",
+          "GIT_NO_LAZY_FETCH": "1",
+          "GIT_ALLOW_PROTOCOL": "",
+          "GIT_PROTOCOL_FROM_USER": "0",
+          "GIT_OPTIONAL_LOCKS": "0",
+          "GIT_TERMINAL_PROMPT": "0",
+          "GIT_ASKPASS": "/bin/false",
+          "SSH_ASKPASS": "/bin/false"
+        }
+      },
+      "command_config": {
+        "safe.directory": "*",
+        "protocol.allow": "never",
+        "credential.helper": "",
+        "core.fsmonitor": "false",
+        "maintenance.auto": "false",
+        "gc.auto": "0"
+      },
+      "process_lifecycle": {
+        "session": "NEW_SESSION_PROCESS_GROUP",
+        "timeout_action": "SIGKILL_PROCESS_GROUP_THEN_WAIT_LEADER",
+        "oversize_action": "SIGKILL_PROCESS_GROUP_THEN_WAIT_LEADER",
+        "leader_reap": "MANDATORY",
+        "group_exit": "MANDATORY_BEFORE_TYPED_REJECTION",
+        "descendant_stdout": "OWNED_UNTIL_EOF_OR_PROCESS_GROUP_KILL"
+      },
+      "external_io": "LOCAL_OBJECTS_ONLY_NO_FETCH_HELPER_OR_NETWORK",
+      "timeout_milliseconds": 5000,
+      "stdout": "EXACT_OBJECT_FORMAT_LF_ALGORITHM_SIZED_OID_LF",
+      "stability": "BEFORE_AND_AFTER_COMPLETE_CAUSAL_CAPTURE_EQUAL",
+      "metadata_locality": {
+        "layout": "IN_ROOT_DOT_GIT_NOFOLLOW_CLOSED_V1",
+        "commondir": "FORBIDDEN",
+        "alternates": "FORBIDDEN_INCLUDING_HTTP_ALTERNATES",
+        "config": "BOUNDED_NOFOLLOW_CLOSED_INERT_PINNED_GIT_CONFIG_GRAMMAR",
+        "head_and_ref": "REGULAR_NOFOLLOW_RETAINED_AND_REPLAYED",
+        "object_store": "NOFOLLOW_LOCAL_LOOSE_OR_BOUNDED_LOCAL_PACK_METADATA"
+      }
+    },
+    "shared_api": {
+      "abi": "tetra.p31.shared-authority-api.v1",
+      "module_path": "scripts/release/v1_0/validate-remote-semantic-contracts.py",
+      "exports": [
+        "load_p31_v3_source_authority",
+        "resolve_repository_identity_from_anchor",
+        "parse_p31_v3_markdown",
+        "verify_p31_v3_from_capture"
+      ],
+      "single_owner": "P74_VALIDATOR_MODULE",
+      "duplicate_parser_or_source_tuple": "FORBIDDEN",
+      "repository_identity_lease": "RETAINED_EXECUTABLE_HEAD_CONFIG_REF_OBJECT_METADATA_V1",
+      "lease_close": "CALLER_AFTER_FINAL_AUTHORITY_REPLAY",
+      "authority_reject": "P31AuthorityReject"
+    },
+    "framing": {
+      "encoding": "UTF8_NO_BOM_NUL_CR_EXACTLY_ONE_FINAL_LF",
+      "begin": "<!-- BEGIN TETRA_P31_HANDOFF_V3 -->",
+      "fence": "```json",
+      "payload": "ONE_RFC8785_JCS_SUBSET_OBJECT_LINE",
+      "end": "<!-- END TETRA_P31_HANDOFF_V3 -->",
+      "whole_document": "DETERMINISTIC_RENDER_EXACT_EQUALITY"
+    },
+    "limits": {
+      "document_bytes": 262144,
+      "document_lines": 256,
+      "json_depth": 16,
+      "source_rows": 19,
+      "independent_reviews": 2,
+      "maximum_reviews": 4
+    },
+    "review_authority": {
+      "marker": "TETRA_P31_REVIEW_V1",
+      "schema": "tetra.p31.independent-review.v1",
+      "role": "FINAL_INDEPENDENT_P31_REVIEWER",
+      "required_review_count": 2,
+      "artifact_suffix": ".md",
+      "reviewer_identity": "TWO_DISTINCT_DECLARED_NON_ROOT_NON_AUTHOR_AGENT_IDS",
+      "authorship_evidence_kind": "COORDINATOR_OBSERVED_AGENT_MEMO",
+      "trust_boundary": "STRUCTURAL_DECLARATION_P170_MUST_ATTEST_OBSERVED_ASSIGNMENT_AND_RESULT",
+      "verdict": "ACCEPT_WITH_ZERO_P0_P1",
+      "manifest_domain": "tetra.p31.review-manifest.v1\\u0000",
+      "manifest_nul_byte": 0,
+      "manifest_encoding": "D_PATH_N_SHA256_AGENT_N_ROLE_N_KIND_N_SUBJECT_SHA256_P0_N_P1_N",
+      "subject_fields": [
+        "schema",
+        "producer_sha256",
+        "renderer_sha256",
+        "source_contract_sha256",
+        "source_set_sha256",
+        "source_manifest_sha256"
+      ],
+      "authored_paths": "SORTED_UNIQUE_CONTAINS_REVIEW_AND_DISJOINT_FROM_REVIEWED_AUTHORITIES",
+      "decision_authority": "user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra"
+    },
+    "outer_authority": {
+      "receipt_path": {
+        "prefix_id": "RESULTS",
+        "leaf": "P169-p74-current-authority-receipt.json"
+      },
+      "acceptance_review_path": {
+        "prefix_id": "REVIEWS",
+        "leaf": "P170-p74-current-authority-acceptance.md"
+      },
+      "placement": "OUTSIDE_CAUSAL_SET_AFTER_P31_INSTALL",
+      "production_owner": "P169_THEN_P170",
+      "p31_owns_or_aggregates_receipt": false
+    },
+    "invalidation": {
+      "domain": "tetra.p31.invalidation-set.v1\\u0000",
+      "ordered_inputs": [
+        "repository.object_format",
+        "repository.commit_oid",
+        "git_resolver.sha256",
+        "git_resolver.bytes",
+        "git_resolver.version",
+        "git_resolver.identity_sha256",
+        "git_resolver.resolver_migration_contract_sha256",
+        "producer.sha256",
+        "producer.bytes",
+        "renderer.sha256",
+        "renderer.bytes",
+        "source_contract.sha256",
+        "source_contract.bytes",
+        "input_capture.read1_sha256",
+        "source_manifest.read1_sha256",
+        "review_manifest_sha256"
+      ],
+      "encoding": "DOMAIN_THEN_REPEATED_ASCII_NAME_NUL_ASCII_VALUE_NUL",
+      "invalidating_change": "ANY_ORDERED_INPUT_CHANGE_REQUIRES_NEW_CREATE_ONCE_PATH"
+    },
+    "attestation_schema_sha256": "61e8d1bba1d71f4521dc8a030ba38f73301d529e6f1880f502d9501cfbb59312",
+    "attestation_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:tetra:p31:actor-kernel-semantic-handoff:v3",
+      "title": "Tetra P31 v3 actor/kernel semantic handoff",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "status",
+        "authority",
+        "repository",
+        "git_resolver",
+        "producer",
+        "renderer",
+        "source_contract",
+        "source_manifest",
+        "input_capture",
+        "review_manifest_sha256",
+        "independent_reviews",
+        "unresolved_findings",
+        "write_scope_quiet",
+        "gates",
+        "invalidation",
+        "outer_authority"
+      ],
+      "properties": {
+        "schema": {
+          "const": "tetra.p31.actor-kernel-semantic-handoff.v3"
+        },
+        "status": {
+          "const": "SEMANTIC_WRITE_SCOPE_QUIET"
+        },
+        "authority": {
+          "const": "user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra"
+        },
+        "repository": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "object_format",
+            "commit_oid"
+          ],
+          "properties": {
+            "object_format": {
+              "enum": [
+                "sha1",
+                "sha256"
+              ]
+            },
+            "commit_oid": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+            }
+          }
+        },
+        "git_resolver": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256",
+            "bytes",
+            "version",
+            "identity",
+            "identity_sha256",
+            "resolver_migration_contract_path",
+            "resolver_migration_contract_sha256",
+            "provenance",
+            "dynamic_dependency_trust"
+          ],
+          "properties": {
+            "path": {
+              "const": "/usr/bin/git"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 67108864
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^git version [0-9]+(\\.[0-9]+){1,3}$"
+            },
+            "identity": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "device",
+                "inode",
+                "mode",
+                "uid",
+                "gid",
+                "links"
+              ],
+              "properties": {
+                "device": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "inode": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "mode": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "uid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "gid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "links": {
+                  "const": 1
+                }
+              }
+            },
+            "identity_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "resolver_migration_contract_path": {
+              "const": "docs/architecture/native_toolchain_capsule_v3.md"
+            },
+            "resolver_migration_contract_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "provenance": {
+              "const": "HOST_OS_DYNAMIC_TRUST_CURRENT_GENERATION"
+            },
+            "dynamic_dependency_trust": {
+              "const": "OS_DYNAMIC_LOADER_AND_LIBRARIES_ENVIRONMENT_TRUST_BOUNDARY"
+            }
+          }
+        },
+        "producer": {
+          "$ref": "#/$defs/boundFile"
+        },
+        "renderer": {
+          "$ref": "#/$defs/boundFile"
+        },
+        "source_contract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256",
+            "bytes",
+            "source_count",
+            "source_set_sha256"
+          ],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "bytes": {
+              "$ref": "#/$defs/bytes"
+            },
+            "source_count": {
+              "const": 19
+            },
+            "source_set_sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        "source_manifest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "capture_reads",
+            "read1_sha256",
+            "read2_sha256",
+            "reads_equal",
+            "rows"
+          ],
+          "properties": {
+            "capture_reads": {
+              "const": 2
+            },
+            "read1_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "read2_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "reads_equal": {
+              "const": true
+            },
+            "rows": {
+              "type": "array",
+              "minItems": 19,
+              "maxItems": 19,
+              "items": {
+                "$ref": "#/$defs/boundFile"
+              }
+            }
+          }
+        },
+        "input_capture": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "domain",
+            "input_count",
+            "read1_sha256",
+            "read2_sha256",
+            "reads_equal",
+            "lease_profile",
+            "post_install_replay_required"
+          ],
+          "properties": {
+            "domain": {
+              "const": "tetra.p31.input-manifest.v1\\u0000"
+            },
+            "input_count": {
+              "const": 24
+            },
+            "read1_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "read2_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "reads_equal": {
+              "const": true
+            },
+            "lease_profile": {
+              "const": "RETAIN_FDS_REHASH_PATH_INODE_V1"
+            },
+            "post_install_replay_required": {
+              "const": true
+            }
+          }
+        },
+        "review_manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "independent_reviews": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/review"
+          }
+        },
+        "unresolved_findings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "p0",
+            "p1"
+          ],
+          "properties": {
+            "p0": {
+              "const": 0
+            },
+            "p1": {
+              "const": 0
+            }
+          }
+        },
+        "write_scope_quiet": {
+          "const": true
+        },
+        "gates": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entry_review_required",
+            "global_digest_cascade_required",
+            "graphify_update_required",
+            "final_stable_claim"
+          ],
+          "properties": {
+            "entry_review_required": {
+              "const": true
+            },
+            "global_digest_cascade_required": {
+              "const": true
+            },
+            "graphify_update_required": {
+              "const": true
+            },
+            "final_stable_claim": {
+              "const": false
+            }
+          }
+        },
+        "invalidation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "domain",
+            "ordered_inputs",
+            "sha256"
+          ],
+          "properties": {
+            "domain": {
+              "const": "tetra.p31.invalidation-set.v1\\u0000"
+            },
+            "ordered_inputs": {
+              "type": "array",
+              "minItems": 16,
+              "maxItems": 16,
+              "items": {
+                "type": "string"
+              }
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        "outer_authority": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "receipt_path",
+            "acceptance_review_path",
+            "placement"
+          ],
+          "properties": {
+            "receipt_path": {
+              "$ref": "#/$defs/path"
+            },
+            "acceptance_review_path": {
+              "$ref": "#/$defs/path"
+            },
+            "placement": {
+              "const": "OUTER_AUTHORITY_ONLY"
+            }
+          }
+        }
+      },
+      "$defs": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^[!-~]+$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 33554432
+        },
+        "boundFile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256",
+            "bytes"
+          ],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "bytes": {
+              "$ref": "#/$defs/bytes"
+            }
+          }
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256",
+            "reviewer_agent_id",
+            "role",
+            "authorship_evidence_kind",
+            "reviewed_subject_sha256",
+            "unresolved_findings"
+          ],
+          "properties": {
+            "path": {
+              "$ref": "#/$defs/path"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "reviewer_agent_id": {
+              "type": "string",
+              "pattern": "^/root/p[0-9][A-Za-z0-9_/-]*$"
+            },
+            "role": {
+              "const": "FINAL_INDEPENDENT_P31_REVIEWER"
+            },
+            "authorship_evidence_kind": {
+              "const": "COORDINATOR_OBSERVED_AGENT_MEMO"
+            },
+            "reviewed_subject_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "unresolved_findings": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "p0",
+                "p1"
+              ],
+              "properties": {
+                "p0": {
+                  "const": 0
+                },
+                "p1": {
+                  "const": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "capture": {
+    "root": "ONE_RETAINED_DIRECTORY_DESCRIPTOR",
+    "path_resolution": "COMPONENT_WISE_O_NOFOLLOW_BENEATH_ROOT",
+    "file_type": "REGULAR_LINK_COUNT_ONE_CURRENT_UID_NOT_GROUP_OR_OTHER_WRITABLE",
+    "read": "ONE_READ_PER_DESCRIPTOR_PARSE_AND_HASH_SAME_BYTES",
+    "framing": "UTF8_NO_BOM_NUL_CR_EXACTLY_ONE_FINAL_LF",
+    "stability": "TWO_SETS_EQUAL_FDS_LIVE_THROUGH_INSTALL_SAME_FD_REHASH_PATH_INODE_REPLAY",
+    "install": "NONBLOCKING_PARENT_LOCK_O_TMPFILE_LINKAT_EMPTY_PATH_NOREPLACE_FSYNC_REPLAY_NO_PATH_DELETE"
+  },
+  "limits": {
+    "causal_files": 64,
+    "one_file_bytes": 33554432,
+    "captured_bytes": 268435456
+  },
+  "result_count_abi": {
+    "base_field": "causal_base_file_count",
+    "base_value": 49,
+    "optional_join_field": "causal_optional_join_file_count",
+    "optional_join_absent_value": 0,
+    "optional_join_present_value": 1,
+    "captured_field": "causal_captured_file_count",
+    "captured_relation": "BASE_PLUS_OPTIONAL_JOIN"
+  },
+  "receipt_placement": {
+    "decision_path": {
+      "prefix_id": "DECISIONS",
+      "leaf": "P161-p74-current-authority-verifier-v3.md"
+    },
+    "profile_marker": "TETRA_P74_RECEIPT_PLACEMENT_V1",
+    "profile_schema": "tetra.p74.receipt-placement.v1",
+    "aggregate_digest_owner": "OUTER_AUTHORITY_ONLY",
+    "forbidden_structured_fields": [
+      "aggregate_digest_sha256",
+      "aggregate_receipt_sha256",
+      "causal_set_sha256",
+      "self_digest_sha256",
+      "whole_file_sha256"
+    ]
+  },
+  "result_scope": "STRUCTURAL_BASELINE_NONPROMOTABLE"
+}

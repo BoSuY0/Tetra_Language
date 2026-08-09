@@ -3,7 +3,6 @@
 // The service catches a typed task error carrying a nested enum payload,
 // resolves the nested scalar into a local offset, and uses it for checked
 // raw-memory access.
-// line-length: ignore-next-line
 module examples.microservices.memory.typed_errors.tasks.memory_typed_task_error_nested_enum_offset_service
 
 enum OffsetKind:

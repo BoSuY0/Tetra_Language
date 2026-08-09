@@ -183,7 +183,7 @@ func verifyNetworkingRuntimeBoundaryDocs(
 		}
 		text := string(raw)
 		for _, want := range requirement.Required {
-			if !strings.Contains(text, want) {
+			if !containsDocEvidence(text, want) {
 				errs = append(
 					errs,
 					fmt.Sprintf(

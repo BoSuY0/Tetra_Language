@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Usage: sourced by scripts/ci/test-all.sh; do not execute directly.
+
+check_memory100_prod_stable_gate() {
+  local memory100_dir="$report_dir/memory-100-prod-stable"
+  local memory100_go_cache="$repo_root/.cache/go-build-memory-100-test-all"
+  local memory100_go_tmp="$repo_root/.cache/go-tmp-memory-100-test-all"
+  mkdir -p "$memory100_go_cache" "$memory100_go_tmp"
+  env \
+    GOTELEMETRY=off \
+    GOCACHE="$memory100_go_cache" \
+    GOTMPDIR="$memory100_go_tmp" \
+    bash scripts/release/post_v0_4/memory-100-prod-stable-gate.sh \
+    --report-dir "$memory100_dir" || return 1
+  test -s "$memory100_dir/memory-100-prod-stable-manifest.json" || return 1
+  test -s "$memory100_dir/artifact-hashes.json" || return 1
+  go run ./tools/cmd/validate-memory-100-prod-stable \
+    --report-dir "$memory100_dir" \
+    --current-git-head "$(git rev-parse HEAD)"
+}
+
+check_performance_report() {
+  local report="docs/generated/v1_0/performance-regression.json"
+  if [[ ! -f "$report" ]]; then
+    echo "performance report not found at $report; skipping in compatibility mode"
+    return 0
+  fi
+  go run ./tools/cmd/validate-performance-report --report "$report"
+}
+
+check_techempower_reports() {
+  local found=false
+  local report
+  local reports=(
+    "docs/benchmarks/techempower_local_smoke_skip_db_report.json"
+    "docs/benchmarks/techempower_scram_single_query_local_report.json"
+    "docs/benchmarks/techempower_scram_single_query_matrix_local_report.json"
+    "docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json"
+  )
+  for report in "${reports[@]}"; do
+    if [[ ! -f "$report" ]]; then
+      continue
+    fi
+    found=true
+    if [[ "$report" == "docs/benchmarks/techempower_local_smoke_skip_db_report.json" ]]; then
+      go run ./tools/cmd/validate-techempower-report --report "$report" --allow-skip-db
+    else
+      go run ./tools/cmd/validate-techempower-report --report "$report"
+    fi
+  done
+  if [[ "$found" != true ]]; then
+    echo "techempower reports not found; skipping in compatibility mode"
+  fi
+}
+
+compact_json() {
+  tr -d '\n'
+}
+
+check_lsp_stdio() {
+  local lsp_init
+  local lsp_open
+  local lsp_symbols
+  local lsp_hover
+  local lsp_completion
+  local lsp_definition
+  local lsp_references
+  local lsp_rename
+  local lsp_formatting
+  local lsp_change
+  local lsp_code_action
+  local lsp_shutdown
+  local lsp_exit
+  lsp_init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+  lsp_open="$(
+    compact_json << 'JSON'
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{
+"uri":"file:///sample.tetra","languageId":"tetra","version":1,
+"text":"const answer: Int = 42\n\nfunc main() -> Int:\n  return answer\n"}}}
+JSON
+  )"
+  lsp_symbols="$(
+    compact_json << 'JSON'
+{"jsonrpc":"2.0","id":2,"method":"textDocument/documentSymbol",
+"params":{"textDocument":{"uri":"file:///sample.tetra"}}}
+JSON
+  )"
+  lsp_hover="$(
+    compact_json << 'JSON'
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{
+"textDocument":{"uri":"file:///sample.tetra"},"position":{"line":0,"character":6}}}
+JSON
+  )"
+  lsp_completion="$(
+    compact_json << 'JSON'
+{"jsonrpc":"2.0","id":4,"method":"textDocument/completion","params":{
+"textDocument":{"uri":"file:///sample.tetra"},"position":{"line":3,"character":9}}}
+JSON
+  )"
+  lsp_definition="$(
+    compact_json << 'JSON'
+{"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{
+"textDocument":{"uri":"file:///sample.tetra"},"position":{"line":3,"character":9}}}
+JSON
+  )"
+  lsp_references="$(
+    compact_json << 'JSON'
+{"jsonrpc":"2.0","id":6,"method":"textDocument/references","params":{
+"textDocument":{"uri":"file:///sample.tetra"},"position":{"line":3,"character":9},
+"context":{"includeDeclaration":true}}}
+JSON
+  )"
+  lsp_rename="$(
+    compact_json << 'JSON'
+{"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":{
+"textDocument":{"uri":"file:///sample.tetra"},"position":{"line":3,"character":9},
+"newName":"value"}}
+JSON
+  )"
+  lsp_formatting="$(
+    compact_json << 'JSON'
+{"jsonrpc":"2.0","id":8,"method":"textDocument/formatting","params":{
+"textDocument":{"uri":"file:///sample.tetra"},"options":{"tabSize":4,"insertSpaces":true}}}
+JSON
+  )"
+  lsp_change="$(
+    compact_json << 'JSON'
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{
+"textDocument":{"uri":"file:///sample.tetra","version":2},
+"contentChanges":[{"text":"const answer: Int = 42\n\nfunc main() -> Int:\n    print(\"x\")\n
+    return answer\n"}]}}
+JSON
+  )"
+  lsp_code_action="$(
+    compact_json << 'JSON'
+{"jsonrpc":"2.0","id":9,"method":"textDocument/codeAction","params":{
+"textDocument":{"uri":"file:///sample.tetra"},
+"range":{"start":{"line":3,"character":4},"end":{"line":3,"character":9}},
+"context":{"diagnostics":[{"range":{"start":{"line":3,"character":4},
+"end":{"line":3,"character":9}},"severity":1,"code":"TETRA2001","source":"tetra",
+"message":"function 'main' uses effect 'io' but does not declare it"}]}}}
+JSON
+  )"
+  lsp_shutdown='{"jsonrpc":"2.0","id":10,"method":"shutdown","params":{}}'
+  lsp_exit='{"jsonrpc":"2.0","method":"exit","params":{}}'
+
+  {
+    for body in \
+      "$lsp_init" \
+      "$lsp_open" \
+      "$lsp_symbols" \
+      "$lsp_hover" \
+      "$lsp_completion" \
+      "$lsp_definition" \
+      "$lsp_references" \
+      "$lsp_rename" \
+      "$lsp_formatting" \
+      "$lsp_change" \
+      "$lsp_code_action" \
+      "$lsp_shutdown" \
+      "$lsp_exit"; do
+      printf 'Content-Length: %s\r\n\r\n%s' "$(printf '%s' "$body" | wc -c)" "$body"
+    done
+  } | ./tetra lsp --stdio > "$tmp_dir/lsp-stdio.out"
+
+  go run ./tools/cmd/validate-lsp-stdio --transcript "$tmp_dir/lsp-stdio.out"
+  grep -q '"capabilities"' "$tmp_dir/lsp-stdio.out"
+  grep -q '"textDocument/publishDiagnostics"' "$tmp_dir/lsp-stdio.out"
+}
+
+check_lsp_smoke() {
+  ./tetra lsp --stdio-smoke examples/flow/flow_hello.tetra > "$report_dir/lsp-smoke.json"
+  go run ./tools/cmd/validate-lsp-smoke --report "$report_dir/lsp-smoke.json"
+}
+
+run_tetra_smoke_target() {
+  local target="$1"
+  local run_binaries="$2"
+  local report_path="$3"
+  local smoke_report_format="json"
+  if wants_toon_summary; then
+    smoke_report_format="both"
+  fi
+  ./tetra smoke \
+    --target "$target" \
+    --run="$run_binaries" \
+    --report "$report_path" \
+    --report-format "$smoke_report_format"
+  go run ./tools/cmd/smoke-report-to-checklist \
+    --validate-only \
+    --report "$report_path" \
+    --format=json
+  if wants_toon_summary; then
+    local toon_report_path="${report_path%.*}.toon"
+    go run ./tools/cmd/smoke-report-to-checklist \
+      --validate-only \
+      --report "$toon_report_path" \
+      --format=toon
+  fi
+}
+
+check_host_smoke() {
+  run_tetra_smoke_target "linux-x64" "true" "$report_dir/host-smoke.json"
+}
+
+check_smoke_list() {
+  ./tetra smoke --list --target linux-x64 --format=json > "$report_dir/smoke-list.json"
+  go run ./tools/cmd/validate-smoke-list \
+    --report "$report_dir/smoke-list.json" \
+    --examples-root examples \
+    --format=json
+  if wants_toon_summary; then
+    ./tetra smoke --list --target linux-x64 --format=toon > "$report_dir/smoke-list.toon"
+    go run ./tools/cmd/validate-smoke-list \
+      --report "$report_dir/smoke-list.toon" \
+      --examples-root examples \
+      --format=toon
+  fi
+}
+
+check_generated_api_docs() {
+  go run ./tools/cmd/gen-docs examples > "$report_dir/api-docs.md"
+  go run ./tools/cmd/validate-api-docs --docs "$report_dir/api-docs.md"
+}

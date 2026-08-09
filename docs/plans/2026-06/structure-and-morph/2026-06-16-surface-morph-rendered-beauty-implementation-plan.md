@@ -103,7 +103,7 @@ Files and surfaces:
 - `docs/spec/surface/surface_block_contract.md`
 - `docs/spec/core/current_supported_surface.md`
 - `docs/plans/2026-06/product-memory-toon/2026-06-13-surface-electron-competitor-product-slice.md`
-- `docs/plan/2026-06-13-surface-electron-competitor-platform-plan.md`
+- `docs/plans/2026-06/surface-electron/2026-06-13-surface-electron-competitor-platform-plan.md`
 - `docs/plans/2026-06/prompts/2026-06-10-gpt-55-pro-tetra-surface-beauty-analysis-prompt.md`
 - `lib/core/morph/morph.tetra`
 - `lib/core/block/block.tetra`

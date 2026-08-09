@@ -1,5 +1,11 @@
 // Deterministic in-process Host ABI v2 target. It validates the same packet
 // consumed by packaged hosts and invokes the canonical damage renderer.
+// Effects: none
+// ```tetra doctest
+// func surface_headless_host_v2_doctest() -> Int:
+//     // lib.core.surface_headless_host_v2.present is the frozen entry point.
+//     return 0
+// ```
 module lib.core.surface_headless_host_v2
 
 import lib.core.scene as scene

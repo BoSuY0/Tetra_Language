@@ -123,43 +123,8 @@ if [[ -z "$report_dir" ]]; then
   report_dir="reports/test-all-$timestamp"
 fi
 
-check_report_dir_fresh() {
-  local find_report_dir="$report_dir"
-  if [[ "$find_report_dir" == -* ]]; then
-    find_report_dir="./$find_report_dir"
-  fi
-
-  if [[ -L "$find_report_dir" ]]; then
-    if [[ -d "$find_report_dir" ]]; then
-      local symlink_entry
-      symlink_entry="$(find -H -- "$find_report_dir" -mindepth 1 -print -quit)"
-      if [[ -n "$symlink_entry" ]]; then
-        echo "refusing to reuse non-empty report directory: $report_dir" >&2
-        echo "choose a fresh --report-dir so stale reports cannot be reused" >&2
-        exit 2
-      fi
-    fi
-    echo "refusing to use symlink report directory: $report_dir" >&2
-    echo "choose a real fresh --report-dir so reports cannot escape the selected directory" >&2
-    exit 2
-  fi
-
-  if [[ (-e "$find_report_dir" || -L "$find_report_dir") && ! -d "$find_report_dir" ]]; then
-    echo "refusing to use non-directory report path: $report_dir" >&2
-    echo "choose a fresh --report-dir directory" >&2
-    exit 2
-  fi
-  if [[ ! -d "$find_report_dir" ]]; then
-    return 0
-  fi
-  local first_entry
-  first_entry="$(find -H -- "$find_report_dir" -mindepth 1 -print -quit)"
-  if [[ -n "$first_entry" ]]; then
-    echo "refusing to reuse non-empty report directory: $report_dir" >&2
-    echo "choose a fresh --report-dir so stale reports cannot be reused" >&2
-    exit 2
-  fi
-}
+# shellcheck source=scripts/ci/test-all/helpers.sh
+source "$script_dir/test-all/helpers.sh"
 
 check_report_dir_fresh
 
@@ -1153,7 +1118,7 @@ if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "lsp json-rpc stdio" check_lsp_stdio
   run_step "tetra doc examples" check_tetra_doc
   run_step "generated api docs" check_generated_api_docs
-  run_step "eco graph bundle vault" check_eco_suite
+  run_step "eco dependency bundle vault" check_eco_suite
   run_step "cross-target build smoke" check_cross_target_smoke
   run_step "wasm32-wasi smoke schema" \
     check_wasm_smoke_schema "wasm32-wasi"

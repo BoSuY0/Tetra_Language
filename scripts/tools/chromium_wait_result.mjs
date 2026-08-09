@@ -446,12 +446,29 @@ const interactionExpression = scenario === "studio-webgpu-real" ? `(async () => 
       .map(name => String(editor.getAttribute(name) || '')).join('\\n') : '';
     const editorID = String(editor && editor.id || '');
     const activeDescendant = String(canvas.getAttribute('aria-activedescendant') || '');
+    const closeStartPresents = evidence.presents | 0;
+    const closeStartProfiles = evidence.profiles.length;
+    let sawClosedBaseline = false;
+    let sawClosingAnimation = false;
     sendKey('p', 'KeyP', 80, { metaKey: true });
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 120; i++) {
       await Promise.resolve();
       await new Promise(resolve => requestAnimationFrame(resolve));
-      if (!document.querySelector('[data-tetra-key="14:1"]')) break;
+      const lastProfile = evidence.profiles[evidence.profiles.length - 1];
+      const palettePanel = document.querySelector('[data-tetra-key="14:1"]');
+      if (palettePanel) {
+        sawClosedBaseline = false;
+        sawClosingAnimation = false;
+      } else if (evidence.profiles.length > closeStartProfiles && Array.isArray(lastProfile)) {
+        const animationCount = lastProfile[31] | 0;
+        if (!sawClosingAnimation && animationCount === 0) sawClosedBaseline = true;
+        if (sawClosedBaseline && animationCount > 0) sawClosingAnimation = true;
+        if (sawClosingAnimation && animationCount === 0 &&
+            (evidence.presents | 0) > closeStartPresents) break;
+      }
     }
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await new Promise(resolve => requestAnimationFrame(resolve));
     const focusStartPresents = evidence.presents | 0;
     const beforeTabPresents = evidence.presents | 0;
     sendKey('Tab', 'Tab', 9);
@@ -484,6 +501,7 @@ const interactionExpression = scenario === "studio-webgpu-real" ? `(async () => 
       after_tab_descendant: afterTabDescendant,
       after_shift_tab_descendant: String(canvas.getAttribute('aria-activedescendant') || ''),
       after_tab_checksum: afterTabChecksum, after_shift_tab_checksum: checksum(),
+      palette_after_shift_tab: !!document.querySelector('[data-tetra-key="14:1"]'),
       focus_presents: (evidence.presents | 0) - focusStartPresents,
       canvas_role: String(canvas.getAttribute('role') || ''), canvas_tab_index: canvas.tabIndex | 0,
       frame_metrics: evidence.frameMetrics, profiles: evidence.profiles };

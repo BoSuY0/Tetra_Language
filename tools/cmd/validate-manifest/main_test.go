@@ -22,6 +22,38 @@ func TestValidateManifestAcceptsGeneratedShape(t *testing.T) {
 	}
 }
 
+func TestGeneratedManifestReferencesV10ScopeDecisions(t *testing.T) {
+	raw, err := os.ReadFile(filepath.FromSlash("../../../docs/generated/manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Features []featureManifest `json:"features"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("decode generated manifest: %v", err)
+	}
+	features := make(map[string]featureManifest, len(doc.Features))
+	for _, feature := range doc.Features {
+		features[feature.ID] = feature
+	}
+	const decisionRecord = "docs/release/v1_0/v1_0_scope_decisions.md"
+	for _, id := range []string{
+		"language.full-v1-guarantees",
+		"eco.distributed-network",
+		"actors.distributed-runtime",
+		"ui.surface-core",
+	} {
+		feature, ok := features[id]
+		if !ok {
+			t.Fatalf("generated manifest missing feature %s", id)
+		}
+		if !containsString(feature.Docs, decisionRecord) {
+			t.Fatalf("feature %s docs missing %s: %v", id, decisionRecord, feature.Docs)
+		}
+	}
+}
+
 func TestValidateManifestAcceptsTOONGeneratedShape(t *testing.T) {
 	raw, err := os.ReadFile(filepath.FromSlash("../../../docs/generated/manifest.json"))
 	if err != nil {

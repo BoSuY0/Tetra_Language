@@ -2,7 +2,6 @@
 //
 // The service receives a nested enum payload through a typed actor mailbox and
 // uses the inner scalar case binding as a checked raw-memory offset.
-// line-length: ignore-next-line
 module examples.microservices.memory.actor_offsets.typed.memory_actor_typed_enum_payload_offset_service
 
 import lib.core.capability as cap

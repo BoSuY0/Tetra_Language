@@ -84,6 +84,8 @@ json_string() {
   printf '"%s"' "$value"
 }
 
+source "$script_dir/example-suite-gate/reporting.sh"
+
 git_head="$(git rev-parse HEAD 2>/dev/null || echo 0123456789abcdef0123456789abcdef01234567)"
 git_dirty=false
 if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null || [[ -n \

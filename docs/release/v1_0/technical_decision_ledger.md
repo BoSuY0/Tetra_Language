@@ -5711,38 +5711,6 @@ Decision authority:
 `user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra`.
 
 Status: `DECIDED`.
-
-## TD-021 — Cycle-free WK-EXE-06 bootstrap freeze successor
-
-- Status: `DECIDED`.
-- Decision ID: `WK-EXE-06-CYCLE-FREE-FREEZE-V2`.
-- Trigger: current-byte implementability counterexample. Active transaction
-  authority requires 51/33/1 checkpoints while execution-kernel v2 fixes
-  48/31/1; `BootstrapFreezeReceiptV1` also predicts the final capture-envelope
-  digest even though that envelope hashes the receipt as a declared output.
-- Selected design: preserve historical execution-kernel v2 bytes; introduce
-  execution-kernel v3, `BootstrapVerificationReportV2`,
-  `TransactionPolicyV4`, `BootstrapFreezeReceiptV2`, and the runtime-only
-  `BootstrapTrustReadyReceiptV1`.
-- Binding order: the pre-capture V2 receipt binds a framed generation
-  commitment over ledger, capsule, verification report, and engine vector.
-  The capture envelope then binds the V2 receipt. Only after dual-engine
-  agreement and the claim-blind seal does the runtime trust-ready receipt bind
-  the final envelope and seal roots and enable product dispatch.
-- Rejected: SHA-256 fixed-point search; silently changing the meaning of the V1
-  field; placeholders; dispatch after producer PASS but before the seal.
-- Compatibility: WK-EXE-01..05 v2 evidence stays byte-identical. Active
-  WK-EXE-06 and V1-000A consumers dispatch by V2/V1 runtime schema identities,
-  not by the historical filename or stale V1 projection.
-- Closed failures: `BOOTSTRAP_FREEZE_RECEIPT_VERSION_MISMATCH`,
-  `BOOTSTRAP_GENERATION_COMMITMENT_MISMATCH`,
-  `BOOTSTRAP_RELEASE_BEFORE_SEAL`, `BOOTSTRAP_PROOF_SEAL_MISMATCH`,
-  `BOOTSTRAP_TRUST_READY_ROOT_MISMATCH`, and
-  `BOOTSTRAP_CROSS_GENERATION_REUSE`.
-- Design: `docs/plans/2026-07-22-wk-exe-06-freeze-successor-design.md`.
-- Decision authority:
-  `user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra`.
-
 ## Successor TD-019-V4 — 162-row atomic evidence closure
 
 - Status: `DECIDED`.
@@ -6029,60 +5997,6 @@ Decision authority:
 `user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra`.
 
 Status: `DECIDED`.
-
-## TD-020 — Capacity lease allocation binding successor
-
-- Status: `DECIDED`.
-- Decision ID: `CAPACITY-LEASE-TASK-ALLOCATION-BINDING-V2`.
-- Decision authority: implementation prompt
-  `docs/plans/2026-07-20-tetra-v1-single-agent-implementation-prompt.md`,
-  SHA-256
-  `c74db913210b953184978b436579e2ac11100f871c4ce0b516bbaa4a3e981e3a`.
-- Proven counterexample: P44 permits four equal `standard` tasks, while
-  historical `CapacityLeaseV1.per_task_vectors` has `uniqueItems=true` and
-  cannot represent four equal resource values. Preserved evidence SHA-256:
-  `f93d54444ffd1433c33e47f9abd69c754ebea35d10588ff45f23e85c0164e06e`.
-- Source authority digests:
-  - P44 =
-    `f1c8b227cc15f2764174196a04b3b4084200b93cb364adfb3df24955621ea72c`;
-  - historical execution receipts V2 =
-    `1cac12ebfd2b1865184e503043ea85aa836c5f42628bcbed2c0552fa684aee21`.
-- Successor authority:
-  `docs/contracts/release/v1-roadmap-execution-receipts.v3.schema.json` =
-  `9836c3796fb118c264956f13228454b23ce2103d156090ba619d101346e1ba21`.
-
-The active producer ABI is `tetra.v1.capacity-lease.v2`. It replaces the four
-parallel arrays with one ordered `task_allocations` array of one to four closed
-`TaskCapacityAllocationV1` objects. Each object binds `task_attempt_id`,
-`resource_vector`, `cgroup_child_id`, and `project_quota_id`. Equal resource
-vectors are valid. Task-attempt, cgroup-child, and project-quota identities are
-each unique within the lease. Allocation order is the scheduler selection
-order. `reserved_vector` is the checked component-wise unsigned-64 sum of the
-allocation vectors and must fit the capacity snapshot bound.
-
-Historical `v1-roadmap-execution-receipts.v2.schema.json` remains byte-identical
-and is the only schema allowed to validate archived `CapacityLeaseV1` bytes.
-Current producers and active validation accept only V2; a V1 receipt submitted
-to the active path fails `CAPACITY_LEASE_STALE_SCHEMA`. Replay must explicitly
-bind the historical schema digest, so stale receipt substitution cannot cross
-the compatibility boundary.
-
-Rejected repairs:
-
-- removing only `uniqueItems` preserves fragile positional alignment;
-- adding task identity to `ResourceVectorV1` corrupts a reusable value type;
-- keeping V1 and V2 simultaneously active permits stale receipt substitution.
-
-Negative evidence covers legacy parallel arrays, stale V1 submission,
-duplicate identity classes, reordered allocations, checked-sum overflow,
-reserved-vector mismatch, and capacity-bound excess. The roadmap authoring
-renderer, task graph/I/O, proof registry and invalidation projections that
-still name receipts V2 are stale tooling-only projections. They are not
-hand-edited or treated as promotion evidence; the paused authoring workflow
-owns their later regeneration. Any field, ordering, sum, uniqueness, schema
-tag, P44 vector, or replay-boundary change requires another versioned
-successor and invalidates every active lease producer and consumer.
-
 ## Successor TD-019-V5 — 199-row atomic evidence closure
 
 - Status: `DECIDED`.
@@ -6191,7 +6105,7 @@ one-way; there is no restamp, adapter, dual-active interval, or user choice.
   `a3b1497c9a6fe5c32d83a544524f4ad6f8b27db8751e8766cf6cbec6265f58ed`.
 - Sole-active machine authority V3 is
   `docs/contracts/release/v1-line-length-machine-artifacts.v3.json` =
-  `0e6a3ce10bebb75db0283f09c168c3cc00cc5abca3358c3ee78ce1ce0043b38a`.
+  `0525a6bb0e29943d5516a413dbb8f1b4b6f36d3959ad1f56e7ca08b1cb2ccfa0`.
 - Provenance: P815 admitted the in-place rewrite failure; P819 mapped the V2
   authority successor; P820 mapped the V4 consumer closure; P817 owns the
   consolidated canonical candidate. Independent non-author reviewer IDs are
@@ -6339,6 +6253,90 @@ Decision authority:
 `user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra`.
 
 Status: `DECIDED`.
+## TD-021 — Cycle-free WK-EXE-06 bootstrap freeze successor
+
+- Status: `DECIDED`.
+- Decision ID: `WK-EXE-06-CYCLE-FREE-FREEZE-V2`.
+- Trigger: current-byte implementability counterexample. Active transaction
+  authority requires 51/33/1 checkpoints while execution-kernel v2 fixes
+  48/31/1; `BootstrapFreezeReceiptV1` also predicts the final capture-envelope
+  digest even though that envelope hashes the receipt as a declared output.
+- Selected design: preserve historical execution-kernel v2 bytes; introduce
+  execution-kernel v3, `BootstrapVerificationReportV2`,
+  `TransactionPolicyV4`, `BootstrapFreezeReceiptV2`, and the runtime-only
+  `BootstrapTrustReadyReceiptV1`.
+- Binding order: the pre-capture V2 receipt binds a framed generation
+  commitment over ledger, capsule, verification report, and engine vector.
+  The capture envelope then binds the V2 receipt. Only after dual-engine
+  agreement and the claim-blind seal does the runtime trust-ready receipt bind
+  the final envelope and seal roots and enable product dispatch.
+- Rejected: SHA-256 fixed-point search; silently changing the meaning of the V1
+  field; placeholders; dispatch after producer PASS but before the seal.
+- Compatibility: WK-EXE-01..05 v2 evidence stays byte-identical. Active
+  WK-EXE-06 and V1-000A consumers dispatch by V2/V1 runtime schema identities,
+  not by the historical filename or stale V1 projection.
+- Closed failures: `BOOTSTRAP_FREEZE_RECEIPT_VERSION_MISMATCH`,
+  `BOOTSTRAP_GENERATION_COMMITMENT_MISMATCH`,
+  `BOOTSTRAP_RELEASE_BEFORE_SEAL`, `BOOTSTRAP_PROOF_SEAL_MISMATCH`,
+  `BOOTSTRAP_TRUST_READY_ROOT_MISMATCH`, and
+  `BOOTSTRAP_CROSS_GENERATION_REUSE`.
+- Design: `docs/plans/2026-07-22-wk-exe-06-freeze-successor-design.md`.
+- Decision authority:
+  `user-delegated autonomous technical adjudication by GPT-5.6 Sol Ultra`.
+
+## TD-020 — Capacity lease allocation binding successor
+
+- Status: `DECIDED`.
+- Decision ID: `CAPACITY-LEASE-TASK-ALLOCATION-BINDING-V2`.
+- Decision authority: implementation prompt
+  `docs/plans/2026-07-20-tetra-v1-single-agent-implementation-prompt.md`,
+  SHA-256
+  `c74db913210b953184978b436579e2ac11100f871c4ce0b516bbaa4a3e981e3a`.
+- Proven counterexample: P44 permits four equal `standard` tasks, while
+  historical `CapacityLeaseV1.per_task_vectors` has `uniqueItems=true` and
+  cannot represent four equal resource values. Preserved evidence SHA-256:
+  `f93d54444ffd1433c33e47f9abd69c754ebea35d10588ff45f23e85c0164e06e`.
+- Source authority digests:
+  - P44 =
+    `f1c8b227cc15f2764174196a04b3b4084200b93cb364adfb3df24955621ea72c`;
+  - historical execution receipts V2 =
+    `1cac12ebfd2b1865184e503043ea85aa836c5f42628bcbed2c0552fa684aee21`.
+- Successor authority:
+  `docs/contracts/release/v1-roadmap-execution-receipts.v3.schema.json` =
+  `9836c3796fb118c264956f13228454b23ce2103d156090ba619d101346e1ba21`.
+
+The active producer ABI is `tetra.v1.capacity-lease.v2`. It replaces the four
+parallel arrays with one ordered `task_allocations` array of one to four closed
+`TaskCapacityAllocationV1` objects. Each object binds `task_attempt_id`,
+`resource_vector`, `cgroup_child_id`, and `project_quota_id`. Equal resource
+vectors are valid. Task-attempt, cgroup-child, and project-quota identities are
+each unique within the lease. Allocation order is the scheduler selection
+order. `reserved_vector` is the checked component-wise unsigned-64 sum of the
+allocation vectors and must fit the capacity snapshot bound.
+
+Historical `v1-roadmap-execution-receipts.v2.schema.json` remains byte-identical
+and is the only schema allowed to validate archived `CapacityLeaseV1` bytes.
+Current producers and active validation accept only V2; a V1 receipt submitted
+to the active path fails `CAPACITY_LEASE_STALE_SCHEMA`. Replay must explicitly
+bind the historical schema digest, so stale receipt substitution cannot cross
+the compatibility boundary.
+
+Rejected repairs:
+
+- removing only `uniqueItems` preserves fragile positional alignment;
+- adding task identity to `ResourceVectorV1` corrupts a reusable value type;
+- keeping V1 and V2 simultaneously active permits stale receipt substitution.
+
+Negative evidence covers legacy parallel arrays, stale V1 submission,
+duplicate identity classes, reordered allocations, checked-sum overflow,
+reserved-vector mismatch, and capacity-bound excess. The roadmap authoring
+renderer, task graph/I/O, proof registry and invalidation projections that
+still name receipts V2 are stale tooling-only projections. They are not
+hand-edited or treated as promotion evidence; the paused authoring workflow
+owns their later regeneration. Any field, ordering, sum, uniqueness, schema
+tag, P44 vector, or replay-boundary change requires another versioned
+successor and invalidates every active lease producer and consumer.
+
 <!-- PRODUCT_ORCHESTRATION_V2_BEGIN -->
 ## TD-017 — Product Orchestration phase successor
 
@@ -6681,5 +6679,9 @@ Status: `DECIDED`.
 
 - Status: `DECIDED`.
 - Product V19 is immutable and remains replayable.
-- `V1-000#evidence -> V1-003#implementation` is noncausal because the toolchain lock verifies authored pins but does not produce the version or Actor policy documents.
-- Product V20 moves that single lock read and phase edge to `V1-003#evidence`, versions every direct authority consumer, and keeps all external evidence boundaries fail-closed.
+- `V1-000#evidence -> V1-003#implementation` is noncausal because the
+  toolchain lock verifies authored pins but does not produce the version or
+  Actor policy documents.
+- Product V20 moves that single lock read and phase edge to
+  `V1-003#evidence`, versions every direct authority consumer, and keeps all
+  external evidence boundaries fail-closed.

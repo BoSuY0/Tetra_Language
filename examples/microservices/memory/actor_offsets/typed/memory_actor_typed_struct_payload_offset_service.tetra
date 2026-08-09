@@ -2,7 +2,6 @@
 //
 // The service receives a typed actor struct payload, aliases its scalar field
 // into a local offset, and uses that local for checked raw-memory access.
-// line-length: ignore-next-line
 module examples.microservices.memory.actor_offsets.typed.memory_actor_typed_struct_payload_offset_service
 
 import lib.core.capability as cap

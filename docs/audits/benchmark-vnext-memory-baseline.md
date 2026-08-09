@@ -1,7 +1,7 @@
 # Benchmark vNext Memory Baseline Audit
 
 Status: current local evidence audit for
-`docs/plans/2026-06-13-benchmark-vnext-memory-baseline.md`.
+`docs/plans/2026-06/actors-memory/root/2026-06-13-benchmark-vnext-memory-baseline.md`.
 
 This audit is based on the fresh memory-aware Tier 1 report with runtime heap
 and process RSS sidecars at
@@ -148,7 +148,9 @@ Rows:
   - Evidence: `unsupported_effect_runtime_call`.
 
 Recommended follow-up:
-`docs/plans/2026-06-13-benchmark-vnext-fallback-backend-track.md`.
+
+- Directory: `docs/plans/2026-06/benchmark-vnext/root-backend/`
+- File: `2026-06-13-benchmark-vnext-fallback-backend-track.md`.
 
 ### 2. Bounds-Check Elimination
 
@@ -174,7 +176,9 @@ Rows:
   - Evidence: 7 checks left.
 
 Recommended follow-up:
-`docs/plans/2026-06-13-benchmark-vnext-bounds-check-track.md`.
+
+- Directory: `docs/plans/2026-06/benchmark-vnext/root-backend/`
+- File: `2026-06-13-benchmark-vnext-bounds-check-track.md`.
 
 ### 3. Hash Table Heap Allocation
 
@@ -198,7 +202,9 @@ that passing `keys` and `values` to `lookup` does not store, return, or transfer
 the slices.
 
 Recommended follow-up:
-`docs/plans/2026-06-13-benchmark-vnext-hash-table-heap-track.md`.
+
+- Directory: `docs/plans/2026-06/benchmark-vnext/root-backend/`
+- File: `2026-06-13-benchmark-vnext-hash-table-heap-track.md`.
 
 ### 4. Actor Runtime Benchmark Limitation
 
@@ -226,7 +232,9 @@ They do not publish measured throughput, parity, production scheduler, or
 distributed zero-copy claims.
 
 Recommended follow-up:
-`docs/plans/2026-06-13-benchmark-vnext-actor-runtime-track.md`.
+
+- Directory: `docs/plans/2026-06/benchmark-vnext/root-runtime/`
+- File: `2026-06-13-benchmark-vnext-actor-runtime-track.md`.
 
 ## Separate Blockers
 

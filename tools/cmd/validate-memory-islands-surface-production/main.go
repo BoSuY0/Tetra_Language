@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -277,7 +278,7 @@ func validateIntegratedReportDir(reportDir string, currentGitHead string) error 
 			reportDir,
 		)...)
 	if len(issues) > 0 {
-		return fmt.Errorf(strings.Join(issues, "; "))
+		return errors.New(strings.Join(issues, "; "))
 	}
 	return nil
 }

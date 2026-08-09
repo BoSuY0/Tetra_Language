@@ -27,7 +27,7 @@ This label is a target, not a conclusion. You must not bless it, repeat it as ac
 
 Write exactly one Markdown file:
 
-`docs/plans/2026-06-10-memory-100-prod-stable-implementation-plan.md`
+`docs/plans/2026-06/actors-memory/2026-06-10-memory-100-prod-stable-implementation-plan.md`
 
 The file must be an implementer-ready plan. It must contain enough detail that a separate Codex implementer can work through it without rediscovering the entire audit from scratch.
 
@@ -202,4 +202,4 @@ Before finishing, self-check:
 
 Now perform the analysis and write:
 
-`docs/plans/2026-06-10-memory-100-prod-stable-implementation-plan.md`
+`docs/plans/2026-06/actors-memory/2026-06-10-memory-100-prod-stable-implementation-plan.md`

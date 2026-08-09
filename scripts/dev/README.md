@@ -16,3 +16,5 @@ is no root-level compatibility wrapper.
 
 `dump-project.sh` is the canonical project snapshot workflow around
 `tools/cmd/dump-project`. There is no root-level compatibility wrapper.
+Use `--all --no-summary --clean-output-dir --split-max-bytes 5242880` when you
+need the old whole-project, cleaned, chunked dump behavior.

@@ -23,6 +23,12 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 		"canonical decoder before typed projection"
 	nativeBootstrapReason := "the native bootstrap boundary applies its frozen " +
 		"duplicate-key and canonical-document validator before typed projection"
+	authorityContractReason := "the line-length authority applies bounded strict " +
+		"JCS validation before schema and registry projections"
+	strictProjectionReason := "bounded strictjson validation precedes the canonical " +
+		"generic JSON projection"
+	roadmapCurrentV2Reason := "the current V2 roadmap store applies its closed ordered " +
+		"I-JSON parser before typed projection"
 	trustedDecoderAllowlist := map[string]string{
 		"compiler/internal/memoryfacts/report.go": memoryfactsReason,
 		"compiler/internal/jsonrt/json.go": "runtime parser preflights full values " +
@@ -33,21 +39,25 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 			"and validates encoding before tokenization",
 		"internal/toon/toon.go": "host normalization decodes only encoding/json " +
 			"output and validated number lexemes",
-		"tools/cmd/memory-fuzz-short/main.go":                     schemaSniffReason,
-		"tools/cmd/validate-artifact-hashes/main.go":              schemaSniffReason,
-		"tools/cmd/validate-memory-fuzz-oracle/main.go":           schemaSniffReason,
-		"tools/cmd/validate-memory-production/main.go":            schemaSniffReason,
-		"tools/cmd/validate-ram-contract-release/main.go":         schemaSniffReason,
-		"tools/internal/v1roadmapexec/canonical/canonical.go":     v1KernelReason,
-		"tools/internal/v1roadmapexec/controller/mutation.go":     v1KernelReason,
-		"tools/internal/v1roadmapexec/enginea/main.go":            v1KernelReason,
-		"tools/internal/v1roadmapexec/model/capacity_lease_v2.go": v1KernelReason,
-		"tools/internal/v1roadmapexec/proxy/channel_linux.go":     v1KernelReason,
-		"tools/internal/v1roadmapexec/runner/launch_linux.go":     v1KernelReason,
-		"tools/cmd/capture-native-bootstrap-sources/main.go":      nativeBootstrapReason,
-		"tools/internal/nativebootstrapcapture/contract.go":       nativeBootstrapReason,
-		"tools/internal/nativebootstrapverify/verify.go":          nativeBootstrapReason,
-		"tools/internal/nativepublication/attempt_linux.go":       nativeBootstrapReason,
+		"tools/cmd/memory-fuzz-short/main.go":                          schemaSniffReason,
+		"tools/cmd/validate-artifact-hashes/main.go":                   schemaSniffReason,
+		"tools/cmd/validate-memory-fuzz-oracle/main.go":                schemaSniffReason,
+		"tools/cmd/validate-memory-production/main.go":                 schemaSniffReason,
+		"tools/cmd/validate-ram-contract-release/main.go":              schemaSniffReason,
+		"tools/internal/v1roadmapexec/canonical/canonical.go":          v1KernelReason,
+		"tools/internal/v1roadmapexec/controller/mutation.go":          v1KernelReason,
+		"tools/internal/v1roadmapexec/enginea/main.go":                 v1KernelReason,
+		"tools/internal/v1roadmapexec/model/capacity_lease_v2.go":      v1KernelReason,
+		"tools/internal/v1roadmapexec/proxy/channel_linux.go":          v1KernelReason,
+		"tools/internal/v1roadmapexec/runner/launch_linux.go":          v1KernelReason,
+		"tools/cmd/capture-native-bootstrap-sources/main.go":           nativeBootstrapReason,
+		"tools/internal/nativebootstrapcapture/contract.go":            nativeBootstrapReason,
+		"tools/internal/nativebootstrapverify/verify.go":               nativeBootstrapReason,
+		"tools/internal/nativepublication/attempt_linux.go":            nativeBootstrapReason,
+		"tools/cmd/validate/line-length/authority_line_bindings.go":    authorityContractReason,
+		"tools/cmd/validate/line-length/exact_fixture_authority.go":    strictProjectionReason,
+		"tools/cmd/validate/line-length/machine_artifact_authority.go": strictProjectionReason,
+		"tools/internal/roadmapschemastore/current_v2.go":              roadmapCurrentV2Reason,
 	}
 	localStrictDecoderAllowlist := map[string]string{
 		"compiler/internal/memoryfacts/report.go":                 memoryfactsReason,
@@ -56,22 +66,24 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 		"tools/internal/v1roadmapexec/proxy/channel_linux.go":     v1KernelReason,
 		"tools/internal/v1roadmapexec/runner/launch_linux.go":     v1KernelReason,
 		"tools/internal/nativebootstrapcapture/contract.go":       nativeBootstrapReason,
+		"tools/internal/roadmapschemastore/current_v2.go":         roadmapCurrentV2Reason,
 	}
 	permissiveUnmarshalAllowlist := map[string]string{
-		"cli/cmd/tetra/tetra_lsp_smoke.go":                        lspReason,
-		"tools/internal/v1roadmapexec/capture/main.go":            v1KernelReason,
-		"tools/internal/v1roadmapexec/controller/capture.go":      v1KernelReason,
-		"tools/internal/v1roadmapexec/freeze/coordinator.go":      v1KernelReason,
-		"tools/internal/v1roadmapexec/model/capacity_lease_v2.go": v1KernelReason,
-		"tools/internal/v1roadmapexec/model/schema.go":            v1KernelReason,
-		"tools/internal/v1roadmapexec/model/semantic_u64.go":      v1KernelReason,
-		"tools/internal/v1roadmapexec/planroot/planroot.go":       v1KernelReason,
-		"tools/internal/v1roadmapexec/recovery/recovery.go":       v1KernelReason,
-		"tools/internal/v1roadmapexec/seal/main.go":               v1KernelReason,
-		"tools/internal/nativebootstrapcapture/contract.go":       nativeBootstrapReason,
-		"tools/internal/nativebootstrapverify/verify.go":          nativeBootstrapReason,
-		"tools/internal/nativepublication/attempt_linux.go":       nativeBootstrapReason,
-		"tools/internal/nativepublication/publisher_linux.go":     nativeBootstrapReason,
+		"cli/cmd/tetra/tetra_lsp_smoke.go":                          lspReason,
+		"tools/internal/v1roadmapexec/capture/main.go":              v1KernelReason,
+		"tools/internal/v1roadmapexec/controller/capture.go":        v1KernelReason,
+		"tools/internal/v1roadmapexec/freeze/coordinator.go":        v1KernelReason,
+		"tools/internal/v1roadmapexec/model/capacity_lease_v2.go":   v1KernelReason,
+		"tools/internal/v1roadmapexec/model/schema.go":              v1KernelReason,
+		"tools/internal/v1roadmapexec/model/semantic_u64.go":        v1KernelReason,
+		"tools/internal/v1roadmapexec/planroot/planroot.go":         v1KernelReason,
+		"tools/internal/v1roadmapexec/recovery/recovery.go":         v1KernelReason,
+		"tools/internal/v1roadmapexec/seal/main.go":                 v1KernelReason,
+		"tools/internal/nativebootstrapcapture/contract.go":         nativeBootstrapReason,
+		"tools/internal/nativebootstrapverify/verify.go":            nativeBootstrapReason,
+		"tools/internal/nativepublication/attempt_linux.go":         nativeBootstrapReason,
+		"tools/internal/nativepublication/publisher_linux.go":       nativeBootstrapReason,
+		"tools/cmd/validate/line-length/authority_line_bindings.go": authorityContractReason,
 	}
 	var violations []string
 	for _, module := range []string{"internal", "tools", "cli", "compiler"} {

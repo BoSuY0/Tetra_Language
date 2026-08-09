@@ -2,8 +2,7 @@
 // Effects: none
 // ```tetra doctest
 // func surface_app_shell_doctest() -> Int:
-// var win: lib.core.surface_app_shell.ShellWindow = lib.core.surface_app_shell.window(1, 5, 560,
-// 420, 1000)
+//     var win = lib.core.surface_app_shell.window(1, 5, 560, 420, 1000)
 //     let _: Int = lib.core.surface_app_shell.open_window(win)
 //     if win.open && win.cursor == lib.core.surface_app_shell.cursor_pointer():
 //         return 1

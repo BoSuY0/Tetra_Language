@@ -36,6 +36,26 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 	); err != nil {
 		t.Fatal(err)
 	}
+	testAllHelperDir := filepath.Join(root, "scripts", "ci", "test-all")
+	if err := os.MkdirAll(testAllHelperDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"helpers.sh",
+		"reporting.sh",
+		"core_checks.sh",
+		"blocker_gates.sh",
+		"smoke_docs_checks.sh",
+		"tooling_checks.sh",
+	} {
+		if err := copyFile(
+			filepath.Join(repoRoot(t), "scripts", "ci", "test-all", name),
+			filepath.Join(testAllHelperDir, name),
+			0o644,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := os.WriteFile(
 		filepath.Join(root, "scripts", "dev", "bootstrap.sh"),
 		[]byte("#!/usr/bin/env bash\nset -euo pipefail\ncp ./tetra ./t\n"),

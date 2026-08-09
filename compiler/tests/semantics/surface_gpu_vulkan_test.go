@@ -392,8 +392,6 @@ import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
 
-var saved_packet: []i32
-
 func put_word(bytes: inout []u8, index: Int, value: Int) -> Int
 uses mem:
     let base: Int = index * 4
@@ -454,8 +452,6 @@ uses alloc, mem, surface:
     var empty_bytes: []u8 = core.make_u8(0)
     let resources: cpu.FrameResources = cpu.frame_resources(empty_words, empty_bytes, 0, entries, path_bytes, 1)
     var packet: []i32 = core.make_i32(80)
-    saved_packet = packet
-    packet = saved_packet
     if gpu.pack_path_resources_vulkan(list, resources, packet) != gpu.status_ok():
         return 2
     if packet[0] != gpu.path_resource_packet_magic() || packet[1] != 90 || packet[2] != 1 || packet[3] != 28 || packet[4] != 0 || packet[5] != 22:
@@ -698,9 +694,6 @@ import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
 
-var saved_image_packet: []i32
-var saved_image_scratch: []i32
-
 func main() -> Int
 uses alloc, mem, surface:
     var words: []i32 = core.make_i32(192)
@@ -766,11 +759,7 @@ uses alloc, mem, surface:
     var gpu_pixels: []i32 = core.make_i32(4)
     gpu_pixels[0] = 1678510858
     var packet: []i32 = core.make_i32(32)
-    saved_image_packet = packet
-    packet = saved_image_packet
     var command_scratch: []i32 = core.make_i32(32)
-    saved_image_scratch = command_scratch
-    command_scratch = saved_image_scratch
     if gpu.render_resource_display_list_vulkan(device, list, resources, gpu_pixels, command_scratch, packet, 2, 2) != gpu.status_ok():
         let _destroy_failed_image: Int = core.surface_v2_vulkan_device_destroy(device)
         return 4
@@ -795,9 +784,6 @@ func TestSurfaceVulkanRendersGenerationBoundGlyphMaskExactlyLikeCPU(t *testing.T
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
-
-var saved_glyph_packet: []i32
-var saved_glyph_scratch: []i32
 
 func main() -> Int
 uses alloc, mem, surface:
@@ -849,11 +835,7 @@ uses alloc, mem, surface:
     var gpu_pixels: []i32 = core.make_i32(16)
     gpu_pixels[8] = 1678510858
     var packet: []i32 = core.make_i32(32)
-    saved_glyph_packet = packet
-    packet = saved_glyph_packet
     var command_scratch: []i32 = core.make_i32(32)
-    saved_glyph_scratch = command_scratch
-    command_scratch = saved_glyph_scratch
     if gpu.render_resource_display_list_vulkan(device, list, resources, gpu_pixels, command_scratch, packet, 4, 4) != gpu.status_ok():
         let _destroy_failed_glyph: Int = core.surface_v2_vulkan_device_destroy(device)
         return 4
@@ -884,9 +866,6 @@ func TestSurfaceVulkanExpandsShapedMultiGlyphRunInPaintOrder(t *testing.T) {
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
-
-var saved_multi_glyph_packet: []i32
-var saved_multi_glyph_scratch: []i32
 
 func main() -> Int
 uses alloc, mem, surface:
@@ -952,11 +931,7 @@ uses alloc, mem, surface:
         return 3
     var gpu_pixels: []i32 = core.make_i32(16)
     var packet: []i32 = core.make_i32(48)
-    saved_multi_glyph_packet = packet
-    packet = saved_multi_glyph_packet
     var command_scratch: []i32 = core.make_i32(64)
-    saved_multi_glyph_scratch = command_scratch
-    command_scratch = saved_multi_glyph_scratch
     if gpu.render_resource_display_list_vulkan(device, list, resources, gpu_pixels, command_scratch, packet, 4, 4) != gpu.status_ok():
         let _destroy_failed_multi_glyph: Int = core.surface_v2_vulkan_device_destroy(device)
         return 4
@@ -1077,9 +1052,6 @@ func TestSurfaceVulkanRendersMixedImageAndGlyphResourcesInPaintOrder(t *testing.
 import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
-
-var saved_mixed_packet: []i32
-var saved_mixed_scratch: []i32
 
 func put_mixed_word(bytes: inout []u8, byte_start: Int, word_index: Int, value: Int) -> Int
 uses mem:
@@ -1329,11 +1301,7 @@ uses alloc, mem, surface:
     malformed_shadow_packet[2] = 1
     gpu_pixels[0] = 0
     var packet: []i32 = core.make_i32(128)
-    saved_mixed_packet = packet
-    packet = saved_mixed_packet
     var command_scratch: []i32 = core.make_i32(384)
-    saved_mixed_scratch = command_scratch
-    command_scratch = saved_mixed_scratch
     if gpu.render_resource_display_list_vulkan(device, list, resources, gpu_pixels, command_scratch, packet, 2, 2) != gpu.status_ok():
         let _destroy_failed_mixed: Int = core.surface_v2_vulkan_device_destroy(device)
         return 4
@@ -1938,9 +1906,6 @@ import lib.core.scene as scene
 import lib.core.surface_renderer as cpu
 import lib.core.surface_gpu as gpu
 
-var saved_affine_rounded_packet: []i32
-var saved_affine_rounded_scratch: []i32
-
 func main() -> Int
 uses alloc, mem, surface:
     var words: []i32 = core.make_i32(256)
@@ -2032,11 +1997,7 @@ uses alloc, mem, surface:
         return 3
     var gpu_pixels: []i32 = core.make_i32(4)
     var packet: []i32 = core.make_i32(64)
-    saved_affine_rounded_packet = packet
-    packet = saved_affine_rounded_packet
     var command_scratch: []i32 = core.make_i32(256)
-    saved_affine_rounded_scratch = command_scratch
-    command_scratch = saved_affine_rounded_scratch
     if gpu.render_resource_display_list_vulkan(device, list, resources, gpu_pixels, command_scratch, packet, 2, 2) != gpu.status_ok():
         let _destroy_render_failure: Int = core.surface_v2_vulkan_device_destroy(device)
         return 4

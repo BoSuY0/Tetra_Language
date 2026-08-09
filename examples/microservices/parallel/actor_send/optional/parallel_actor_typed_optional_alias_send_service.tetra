@@ -3,7 +3,6 @@
 // The service unwraps an optional actor handle, routes it through a
 // non-generic alias helper, and sends a typed enum request through the returned
 // handle.
-// line-length: ignore-next-line
 module examples.microservices.parallel.actor_send.optional.parallel_actor_typed_optional_alias_send_service
 
 enum Ping:

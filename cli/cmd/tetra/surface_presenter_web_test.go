@@ -810,6 +810,7 @@ func TestSurfaceStudioWebRealChromiumKeyboardOnlyEditorJourney(t *testing.T) {
 			FocusPresents           int     `json:"focus_presents"`
 			AfterTabChecksum        uint32  `json:"after_tab_checksum"`
 			AfterShiftTabChecksum   uint32  `json:"after_shift_tab_checksum"`
+			PaletteAfterShiftTab    bool    `json:"palette_after_shift_tab"`
 			CanvasRole              string  `json:"canvas_role"`
 			CanvasTabIndex          int     `json:"canvas_tab_index"`
 			Profiles                [][]int `json:"profiles"`
@@ -831,6 +832,7 @@ func TestSurfaceStudioWebRealChromiumKeyboardOnlyEditorJourney(t *testing.T) {
 		!strings.HasSuffix(evidence.Scenario.AfterTabDescendant, "-10-1") ||
 		evidence.Scenario.AfterShiftTabDescendant != evidence.Scenario.EditorID || evidence.Scenario.FocusPresents < 2 ||
 		evidence.Scenario.AfterTabChecksum == evidence.Scenario.AfterShiftTabChecksum ||
+		evidence.Scenario.PaletteAfterShiftTab ||
 		evidence.Scenario.CanvasRole != "application" || evidence.Scenario.CanvasTabIndex != 0 {
 		t.Fatalf("keyboard-only Chromium journey did not reach canonical editor pixels/a11y: %#v", evidence)
 	}

@@ -1,5 +1,4 @@
 // Backend HTTP negative Content-Length guard microservice.
-// line-length: ignore-next-line
 module examples.microservices.backend.http.request.backend_http_negative_content_length_guard_service
 
 import lib.core.http as http

@@ -99,6 +99,8 @@ command_line="bash scripts/release/surface/ipc-lifecycle-gate.sh"
 if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
+crash_isolation_evidence="background service crash produces a report and restart plan "
+crash_isolation_evidence+="without transferring Surface handles"
 
 cat >"$report_path" <<JSON
 {

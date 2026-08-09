@@ -80,10 +80,21 @@ func TestRunAuditOutputIsByteDeterministic(t *testing.T) {
 }
 
 func TestRunAuditRejectsApprovedBundleBeforeOutputOnDirtyWorktree(t *testing.T) {
+	root := currentRepositoryRoot(t)
+	report, err := surface2truth.ScanRepository(root)
+	if err != nil {
+		t.Fatalf("scan repository: %v", err)
+	}
+	if !report.WorktreeDirty {
+		t.Skip(
+			"requires an intentionally dirty worktree; " +
+				"the validator package covers this boundary hermetically",
+		)
+	}
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	code := run([]string{
-		"--root", currentRepositoryRoot(t),
+		"--root", root,
 		"--approved-bundle", "reports/surface2/approved",
 	}, &stdout, &stderr)
 	if code == 0 || !strings.Contains(stderr.String(), "rejects a dirty worktree") || stdout.Len() != 0 {

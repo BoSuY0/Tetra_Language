@@ -1,0 +1,22 @@
+{
+  "schema": "tetra.test.control-seal-successor-golden-manifest.v3",
+  "files": {
+    "c2-v2.golden.jcs": "b3838414cb676753fdfa1d98b8cc9eb4a8fb3c10c1b90db7ed8a0161f0a2c1d0",
+    "capture-worker-start-v2.hex":
+      "b6f811b023b83d44c0d16f14eee41f8ee45df6fc2810f2fdb83157a3431d5bba",
+    "control-seal-layout-v1.json":
+      "9915ef7f1256a1990fcae2b6513c82a4d833587deba5866b7d0fbc3f6ab8e77e",
+    "e1-v1.golden.jcs": "2ad0ee57bfd56adad04ff726889624abc53fa7d91518f943f58a21a8f3418d6b",
+    "l1-v1.golden.jcs": "e12cd5c43ca4c2bb636fe3ea4d44b2546b37ccd92244b23d871739c63912b3e7",
+    "m1-v1.hex": "4e31269f803c12e041e1496aa9253be08dbff6139dc204934189326b5020a2c8",
+    "mutations-v2.json": "058a956a72f48da3a7b7fab7fa67f0266a237db03e3fa52e8ac3f5a36d8967b5",
+    "raw-bundle-v1.zlib.hex": "5a0bb75c60d2d28fba9dd4688a59b5a84e649e4b38df2a3d027062d4181a8e10",
+    "s2-v2.golden.jcs": "e90adbb56400fcf3f3e5638c169ef386747ccacfdb8bcd458ed73b836e42df49",
+    "semantic-chain-v2.golden.json":
+      "8d7b651e4d0363939743070f93ce47ae8e2b168615574d8e426c9b5cd745ac6f",
+    "u64-boundaries-v1.json": "104a968a4ddcd9401aeac3c8708c0902291a734b32960071253958be4afa1859",
+    "v2.golden.jcs": "38174263e332681a49c0f015d103c2ad439abf52ad73ad11523b3337c3b5037a",
+    "x2-v2.golden.jcs": "9ea04b2b47d3130c2d3a1f381a1830cd748abbb276aea0d582e2e26aca92cfcf",
+    "y1-v1.golden.jcs": "7494bf83a05c476a535d1f0a4df0a11d6fed00f0d137d09e4867bfaeba3e659e"
+  }
+}

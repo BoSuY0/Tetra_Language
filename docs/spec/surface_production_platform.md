@@ -18,8 +18,8 @@ explicit nonclaims.
 
 ## Meaning Of The Claim
 
-Within the scoped target matrix, Surface is intended to replace Electron,
-React, and CSS runtime dependencies as the user-facing UI layer for pure-Tetra
+Within the scoped target matrix, Surface is intended to remove Electron, React,
+and CSS runtime dependencies from the user-facing UI layer for pure-Tetra
 applications. In that scope:
 
 - application UI is authored in Tetra;
@@ -85,17 +85,17 @@ Experimental tracks:
   renderer contract, visual regression, accessibility, performance, and final
   production gates promote it.
 - Morph Capsule remains experimental; its `typed-style-graph-candidate-v1`
-  boundary may replace CSS cascade semantics only inside scoped Surface
-  evidence, and later production packets must still promote target evidence,
-  app model, accessibility, packaging, performance, and final gates.
+  boundary may define scoped style semantics only inside Surface evidence, and
+  later production packets must still promote target evidence, app model,
+  accessibility, packaging, performance, and final gates.
 - GPU/compositor backend remains experimental/nonclaim. The current renderer
   backend decision is `software-only-prod-go-gpu-experimental`; software RGBA
   can carry the first scoped production claim without a GPU backend.
 
 Unsupported targets for this planned production claim:
 
-- macOS Surface host production UI;
-- Windows Surface host production UI;
+- macOS Surface host UI support;
+- Windows Surface host UI support;
 - wasm32-wasi Surface UI runtime;
 - GPU production renderer/compositor;
 - full accessibility parity across all platform screen readers;
@@ -166,7 +166,7 @@ The release-script wrapper is:
 
 The claim validator rejects:
 
-- fake Electron/React/CSS replacement claims;
+- fake Electron/React/CSS runtime-dependency removal claims;
 - fake cross-platform production support;
 - fake GPU production support;
 - fake full accessibility parity;
@@ -255,7 +255,7 @@ Until every required production packet passes, Surface does not claim:
 - DOM UI or user JavaScript application UI;
 - Chromium desktop shell dependency compatibility;
 - cross-platform desktop parity;
-- macOS or Windows production Surface UI;
+- macOS or Windows Surface target-host support;
 - wasm32-wasi Surface UI;
 - GPU production rendering;
 - full accessibility parity;

@@ -1,5 +1,4 @@
 // Backend PostgreSQL signed frame-length guard microservice.
-// line-length: ignore-next-line
 module examples.microservices.backend.postgres.frame.backend_postgres_frame_signed_length_guard_service
 
 import lib.core.postgres as pg

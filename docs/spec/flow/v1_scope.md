@@ -10,6 +10,11 @@ requirement, owner, source anchor, gate, artifact, target tier, and residual non
 status is `DECIDED`: a person name, reviewer field, or prose value such as `approved` cannot replace
 that typed decision and does not grant release or publication authority.
 
+The approved A0 target, Actor, Surface, Memory, Eco, and nonclaim decisions are
+recorded in `docs/release/v1_0/v1_0_scope_decisions.md`. This specification
+defines the detailed feature contract; the decision record controls disputed
+scope and target-tier vocabulary.
+
 The current release gate is `scripts/release/v0_4_0/gate.sh`, with separate post-v0.4 Linux-x64
 Memory/Parallelism/UI gates under `scripts/release/post_v0_4/`. A true `v1.0.0` gate remains
 `scripts/release/v1_0/gate.sh` and must close from this contract when the version is promoted to

@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tetra-lang.org/schemas/release/materialization-v3/mutation-registry.v5.schema.json",
+  "title": "MutationRegistryV5",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "version",
+    "object_kind",
+    "payload",
+    "nonclaims",
+    "object_id"
+  ],
+  "properties": {
+    "schema": {
+      "const": "tetra.materialization.mutation-registry.v5"
+    },
+    "version": {
+      "const": "0005"
+    },
+    "object_kind": {
+      "const": "MutationRegistryV5"
+    },
+    "payload": {
+      "$ref": "#/$defs/payload"
+    },
+    "nonclaims": {
+      "$ref": "#/$defs/nonclaims"
+    },
+    "object_id": {
+      "$ref": "#/$defs/h64"
+    }
+  },
+  "$defs": {
+    "h64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "u64hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "reference": {
+      "$ref": "typed-reference.v3.schema.json"
+    },
+    "reference_set": {
+      "type": "array",
+      "maxItems": 4096,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/reference"
+      }
+    },
+    "nonclaims": {
+      "const": [
+        "NOT_A_HUMAN_SIGNATURE",
+        "NOT_A_LEGAL_APPROVAL",
+        "NOT_EXTERNAL_PUBLICATION_AUTHORIZATION",
+        "NOT_CREDENTIAL_AUTHORITY"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origin_sets",
+        "source_rows",
+        "execution_expansions",
+        "expected_source_count_u64hex",
+        "expected_result_count_u64hex",
+        "duplicate_policy",
+        "skip_policy",
+        "result_schema",
+        "status"
+      ],
+      "properties": {
+        "origin_sets": {
+          "$ref": "#/$defs/reference_set",
+          "x-tetra-reference-slot": {
+            "expected_kind_versions": {"MutationOriginSetV5": "0005"}
+          }
+        },
+        "source_rows": {
+          "$ref": "#/$defs/reference_set",
+          "x-tetra-reference-slot": {
+            "expected_kind_versions": {"MutationSourceRowV5": "0005"}
+          }
+        },
+        "execution_expansions": {
+          "$ref": "#/$defs/reference_set",
+          "x-tetra-reference-slot": {
+            "expected_kind_versions": {"MutationExecutionExpansionV5": "0005"}
+          }
+        },
+        "expected_source_count_u64hex": {
+          "const": "00000000000002cf"
+        },
+        "expected_result_count_u64hex": {
+          "const": "00000000000002dc"
+        },
+        "duplicate_policy": {
+          "const": "REJECT"
+        },
+        "skip_policy": {
+          "const": "REJECT"
+        },
+        "result_schema": {
+          "$ref": "#/$defs/reference",
+          "x-tetra-reference-slot": {"expected_kind_versions": {"MutationResultV5": "0005"}}
+        },
+        "status": {
+          "enum": [
+            "DECIDED",
+            "QUALIFIED"
+          ]
+        }
+      }
+    }
+  },
+  "x-tetra-provenance": {
+    "decision_id": "ADR-P269-AUTHORITY-MATERIALIZATION-V3",
+    "source_section": "8.4,21",
+    "change_control": "versioned-successor-only"
+  }
+}

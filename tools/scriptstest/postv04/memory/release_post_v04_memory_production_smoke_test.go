@@ -337,7 +337,8 @@ func memoryProductionSmokeFakeRoot(t *testing.T) string {
 	root := t.TempDir()
 	repo := repoRoot(t)
 	scriptDir := filepath.Join(root, "scripts", "release", "post_v0_4")
-	if err := os.MkdirAll(scriptDir, 0o755); err != nil {
+	helperDir := filepath.Join(scriptDir, "memory-production-linux-x64-smoke")
+	if err := os.MkdirAll(helperDir, 0o755); err != nil {
 		t.Fatalf("mkdir fake script dir: %v", err)
 	}
 	if err := copyFile(
@@ -346,6 +347,20 @@ func memoryProductionSmokeFakeRoot(t *testing.T) string {
 		0o755,
 	); err != nil {
 		t.Fatalf("copy memory production smoke script: %v", err)
+	}
+	if err := copyFile(
+		filepath.Join(
+			repo,
+			"scripts",
+			"release",
+			"post_v0_4",
+			"memory-production-linux-x64-smoke",
+			"helpers.sh",
+		),
+		filepath.Join(helperDir, "helpers.sh"),
+		0o644,
+	); err != nil {
+		t.Fatalf("copy memory production smoke helpers: %v", err)
 	}
 	return root
 }

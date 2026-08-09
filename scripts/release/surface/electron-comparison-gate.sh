@@ -101,6 +101,8 @@ command_line="bash scripts/release/surface/electron-comparison-gate.sh"
 if [[ -n "$formatted_args" ]]; then
   command_line+=" $formatted_args"
 fi
+electron_fixture_description="Method fixture for equivalent Electron command "
+electron_fixture_description+="palette app shape. Not executed as an official benchmark."
 
 cat >"$method_dir/surface-vs-electron-method.md" <<'MD'
 # Surface vs Electron Method

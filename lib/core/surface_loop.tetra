@@ -1,5 +1,10 @@
 // Surface 2 dirty-only frame scheduling. The host owns the actual wait and
 // persistent swapchain; this state machine only decides whether work exists.
+// Effects: none
+// ```tetra doctest
+// func surface_loop_doctest() -> Int:
+//     return lib.core.surface_loop.status_ok()
+// ```
 module lib.core.surface_loop
 
 struct FrameScheduler:

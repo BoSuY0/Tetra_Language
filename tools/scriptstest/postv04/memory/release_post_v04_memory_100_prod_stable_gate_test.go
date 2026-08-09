@@ -22,11 +22,7 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 		"post_v0_4",
 		"memory-100-prod-stable-gate.sh",
 	)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read Memory100 production stable gate: %v", err)
-	}
-	text := string(raw)
+	entryText, text := readMemory100GateEntryAndBundle(t, root, path)
 
 	if contract.ID != "memory-100-prod-stable-linux-x64-v1" {
 		t.Fatalf("Memory100 contract id = %q", contract.ID)
@@ -142,7 +138,7 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 
 	assertOrderedFragments(
 		t,
-		text,
+		entryText,
 		`gate_contract="scripts/release/post_v0_4/contracts/memory-100-prod-stable-linux-x64.json"`,
 		`go run ./tools/cmd/run-gate \
   --contract "$gate_contract" \
@@ -155,7 +151,7 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 		`memory-production-linux-x64-smoke.sh`,
 		`ram-contract-linux-x64-smoke.sh`,
 		`memory-islands-surface-production-gate.sh`,
-		`cat > "$aggregate_manifest_path" << MANIFEST`,
+		`memory100_write_manifest`,
 		`go run ./tools/cmd/validate-artifact-hashes \
   --write \
   --root "$report_dir" \
@@ -226,6 +222,7 @@ func memory100GateFakeRoot(t *testing.T) string {
 	for _, dir := range []string{
 		"bin",
 		filepath.Join("scripts", "release", "post_v0_4"),
+		filepath.Join("scripts", "release", "post_v0_4", "memory-100-prod-stable-gate"),
 		filepath.Join("scripts", "release", "surface"),
 	} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
@@ -249,6 +246,7 @@ func memory100GateFakeRoot(t *testing.T) string {
 			t.Fatalf("copy %s: %v", filepath.Base(copy.src), err)
 		}
 	}
+	copyMemory100GateHelperBundle(t, repo, root)
 	writeMemory100GateStubGo(t, root)
 	return root
 }
@@ -517,6 +515,68 @@ func memory100StepIDs(t *testing.T, contract gatecontract.Contract) []string {
 		ids = append(ids, step.ID)
 	}
 	return ids
+}
+
+func readMemory100GateEntryAndBundle(
+	t *testing.T,
+	root string,
+	path string,
+) (string, string) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read Memory100 production stable gate: %v", err)
+	}
+	entryText := string(raw)
+	return entryText, entryText + "\n" + readMemory100GateHelperBundle(t, root)
+}
+
+func readMemory100GateHelperBundle(t *testing.T, root string) string {
+	t.Helper()
+	var builder strings.Builder
+	for _, helper := range memory100GateHelperPaths(t, root) {
+		raw, err := os.ReadFile(helper)
+		if err != nil {
+			t.Fatalf("read Memory100 helper %s: %v", helper, err)
+		}
+		builder.Write(raw)
+		builder.WriteByte('\n')
+	}
+	return builder.String()
+}
+
+func copyMemory100GateHelperBundle(t *testing.T, repo string, root string) {
+	t.Helper()
+	dstDir := memory100GateHelperDir(root)
+	for _, src := range memory100GateHelperPaths(t, repo) {
+		dst := filepath.Join(dstDir, filepath.Base(src))
+		if err := copyFile(src, dst, 0o755); err != nil {
+			t.Fatalf("copy Memory100 helper %s: %v", filepath.Base(src), err)
+		}
+	}
+}
+
+func memory100GateHelperPaths(t *testing.T, root string) []string {
+	t.Helper()
+	helperDir := memory100GateHelperDir(root)
+	helpers, err := filepath.Glob(filepath.Join(helperDir, "*.sh"))
+	if err != nil {
+		t.Fatalf("glob Memory100 helper bundle: %v", err)
+	}
+	if len(helpers) == 0 {
+		t.Fatalf("Memory100 helper bundle is empty at %s", helperDir)
+	}
+	return helpers
+}
+
+func memory100GateHelperDir(root string) string {
+	return filepath.Join(
+		root,
+		"scripts",
+		"release",
+		"post_v0_4",
+		"memory-100-prod-stable-gate",
+	)
 }
 
 func writeMemory100GateStubGo(t *testing.T, root string) {
