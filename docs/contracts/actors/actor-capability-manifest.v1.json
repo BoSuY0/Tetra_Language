@@ -47,7 +47,7 @@
     "strict_aggregate_release_gate"
   ],
   "required_final_reports": [
-    "actor-runtime-v2.json",
+    "actor-runtime-integrated.json",
     "actor-scheduler-linux-x64.json",
     "actor-mailbox-memory.json",
     "actor-structured-concurrency.json",
