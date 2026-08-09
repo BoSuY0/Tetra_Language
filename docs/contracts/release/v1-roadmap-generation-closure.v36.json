@@ -1,0 +1,105 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v36",
+  "generation": "product-orchestration-v38",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v38.json",
+      "bytes_u64": "915441",
+      "sha256": "3249b1c8322c500d03d481f862e22570926bddfaef96d50d7b703c2cb501a9e6"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v38.json",
+      "bytes_u64": "4772099",
+      "sha256": "54129797ede820d45c8792491ff695a5406cbe8870f36da85abd6754b34f33b9"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v37.json",
+      "bytes_u64": "29315",
+      "sha256": "c6f5f3c55369ed266001704373af8072047c70c86b99e33b532450cd4fb646ff"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v37.json",
+      "bytes_u64": "4673624",
+      "sha256": "e7159536a1f8c7701be76005e5cb8039e93464b27ff4dd15066aa8eb1efd1499"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v38.json",
+      "bytes_u64": "10347571",
+      "sha256": "a9a44962ab79a2ef5a4c82b392351260574cbb37316618953e8f5cb544aef91e"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v38.json",
+      "bytes_u64": "57867892",
+      "sha256": "780940d55a656ed652e94e3c3c482c2b5cf0e301104bf81c21764cb545a441fb"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v38.json",
+      "bytes_u64": "146362",
+      "sha256": "fcf15b5f80c5bc8cf9e8f2fabe60b5fed397b170fd88af4fbca989c6548a60e5"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v38.json",
+      "bytes_u64": "87300",
+      "sha256": "b8dfb7f7d935cbe2561d623f7d182be8a35513251dc82556b453766a671976d7"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v37.json",
+      "bytes_u64": "349548",
+      "sha256": "b7e6be7878a2af5a07c46a7a346b37ff8bb7a2aa55f4465a9c5f5b36ed2a6a3a"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v37.json",
+      "bytes_u64": "3501",
+      "sha256": "ed33f83cd0b5bd75bab6aef6e6cabfe50e15c8d97303a8aaaba2f8467e0698e2"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v37.json",
+      "bytes_u64": "244936",
+      "sha256": "93dae52982ee81e2d913c6b8e11f67d582070fe738c6fca1dcaf545d28e21c51"
+    },
+    {
+      "path": "docs/plans/2026-08-09-tetra-v1-product-orchestration-v38-v1-032r-runner-bindings.md",
+      "bytes_u64": "745",
+      "sha256": "f592b6cd291d69e90e2f4c17af2bdf2c2011acdcbcdc458e46cc3e030cb9da63"
+    }
+  ],
+  "member_count": 12,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v37.json",
+      "bytes_u64": "4854",
+      "sha256": "893714c736596bcb13d3dc585221cb798b160b8f38b942af95b37cb40b55b4c0"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v37.py",
+      "bytes_u64": "52186",
+      "sha256": "1b7ff09662c97bde5fb9147c534fdb6e1e39af9ced6ebad66231df1ce3bed066"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v37.py",
+      "bytes_u64": "2005",
+      "sha256": "7f743051b89f371c4ed4a78bb09ff93114d5ee7c8d687a374465bda8a4fbc2f3"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v37_v1_032r_rtm_contract_test.py",
+      "bytes_u64": "4117",
+      "sha256": "0f426d2bb5a69646db4bab4f1edcaefb0b13944d75996a6236562bfef5548ffb"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v38.py",
+      "bytes_u64": "29210",
+      "sha256": "8b4c1ed20e2111c466a49f9b226ea79925155cf1d7de934cb9fd5f400d836f99"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v38.py",
+      "bytes_u64": "2047",
+      "sha256": "68c004bf26df6c137ea2c5cadae19cf4429c4f0eb2f265f49eb176e8c98edaf2"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v38_v1_032r_runner_bindings_test.py",
+      "bytes_u64": "5536",
+      "sha256": "3234891fc35d6a3b2c78b51b0b52bd6924daa9e70bd5dda12e42259e136423ed"
+    }
+  ],
+  "source_row_count": 7
+}
