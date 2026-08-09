@@ -21,7 +21,7 @@ func TestBootstrapProducerAndCaptureBindCleanSourceAndRawEvidence(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(rawRoot, "vm-positive.stdout"), []byte("PASS\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(rawRoot, "v1-authority-manifest.v1.json"), []byte("{}\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(rawRoot, "v1-authority-manifest.v29.json"), []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	receiptPath := filepath.Join(rawRoot, ProvisionalReceiptFilename)
@@ -68,7 +68,7 @@ func TestBootstrapProducerLoadsFutureTaskContractFromCanonicalTaskIO(t *testing.
 	if err := os.Mkdir(rawRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(rawRoot, "v1-authority-manifest.v1.json"), []byte("{}\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(rawRoot, "v1-authority-manifest.v29.json"), []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	receipt, err := ExecuteBootstrapTask(context.Background(), BootstrapTaskOptions{
@@ -281,6 +281,8 @@ func bootstrapTaskIOFixture(taskID string, extra []bootstrapFixturePath) []byte 
 	captureLocator := ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/" + strings.ToLower(taskID) + "-capture.json"
 	if taskID == "WK-EXE-02" {
 		captureLocator = ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-02-controller-replay.v1.json"
+	} else if taskID == "WK-EXE-06" {
+		captureLocator = ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/bootstrap-trust-bundle.v2.json"
 	}
 	captureRole := "generated"
 	if taskID == "WK-EXE-06" {
@@ -307,7 +309,7 @@ func bootstrapTaskIOFixture(taskID string, extra []bootstrapFixturePath) []byte 
 				Argv  []string `json:"argv"`
 			} `json:"commands"`
 		} `json:"bootstrap_tasks"`
-	}{Schema: "tetra.v1.roadmap.task-io.v1"}
+	}{Schema: "tetra.v1.roadmap.task-io.v29"}
 	row := struct {
 		TaskID                string                 `json:"task_id"`
 		ResourceProfile       string                 `json:"resource_profile"`
@@ -399,7 +401,7 @@ func TestExecuteBootstrapTaskStagesWKEXE06MutationHarnessClosure(t *testing.T) {
 
 func writeBootstrapTaskIOFixture(t *testing.T, repo string, content []byte) {
 	t.Helper()
-	path := filepath.Join(repo, "docs/contracts/release/v1-roadmap-task-io.v1.json")
+	path := filepath.Join(repo, "docs/contracts/release/v1-roadmap-task-io.v29.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

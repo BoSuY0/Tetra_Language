@@ -181,8 +181,9 @@ func Capture(taskID, repo, rawRoot string) error {
 		}
 	}()
 	files := []struct{ id, locator string }{
-		{"proof-modules", "docs/contracts/release/v1-roadmap-proof-modules.v1.json"},
-		{"proof-cases", "docs/contracts/release/v1-roadmap-proof-cases.v1.json"},
+		{"proof-modules", "docs/contracts/release/v1-roadmap-proof-modules.v29.json"},
+		{"proof-cases", "docs/contracts/release/v1-roadmap-proof-cases.v29.json"},
+		{"authority-manifest", "docs/contracts/release/v1-authority-manifest.v29.json"},
 		{"proof-registry-schema", "docs/contracts/release/v1-roadmap-proof-registry.v2.schema.json"},
 		{"proof-cases-schema", "docs/contracts/release/v1-roadmap-proof-cases.v2.schema.json"},
 		{"execution-kernel-schema", executionKernelSchemaPath(taskID)},
@@ -203,8 +204,8 @@ func Capture(taskID, repo, rawRoot string) error {
 		sum := sha256.Sum256(b)
 		manifest.Objects = append(manifest.Objects, RawObjectV1{f.id, "objects/" + name, strconv.Itoa(len(b)), hex.EncodeToString(sum[:])})
 	}
-	proofBytes, _ := os.ReadFile(filepath.Join(repo, "docs/contracts/release/v1-roadmap-proof-modules.v1.json"))
-	casesBytes, _ := os.ReadFile(filepath.Join(repo, "docs/contracts/release/v1-roadmap-proof-cases.v1.json"))
+	proofBytes, _ := os.ReadFile(filepath.Join(repo, "docs/contracts/release/v1-roadmap-proof-modules.v29.json"))
+	casesBytes, _ := os.ReadFile(filepath.Join(repo, "docs/contracts/release/v1-roadmap-proof-cases.v29.json"))
 	semantic, profile, caseManifest, err := proofAuthorityBindings(proofBytes, casesBytes, taskID)
 	if err != nil {
 		return err

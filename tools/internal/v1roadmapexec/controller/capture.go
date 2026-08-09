@@ -49,7 +49,7 @@ var wkEXE02BindingPaths = []string{
 	"docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json",
 	"docs/contracts/release/v1-roadmap-execution-receipts.v2.schema.json",
 	"docs/contracts/release/v1-roadmap-execution-receipts.v3.schema.json",
-	"docs/contracts/release/v1-roadmap-task-io.v1.json",
+	"docs/contracts/release/v1-roadmap-task-io.v29.json",
 	"docs/release/v1_0/technical_decision_ledger.md",
 }
 
@@ -146,7 +146,7 @@ func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, erro
 	if len(taskID) != len("WK-EXE-00") || !strings.HasPrefix(taskID, "WK-EXE-0") || taskID[len(taskID)-1] < '1' || taskID[len(taskID)-1] > '6' {
 		return bootstrapTaskContract{}, fmt.Errorf("unsupported bootstrap task %q", taskID)
 	}
-	manifestPath := filepath.Join(repo, "docs/contracts/release/v1-roadmap-task-io.v1.json")
+	manifestPath := filepath.Join(repo, "docs/contracts/release/v1-roadmap-task-io.v29.json")
 	encoded, err := os.ReadFile(manifestPath)
 	if err != nil {
 		return bootstrapTaskContract{}, fmt.Errorf("read canonical task-I/O: %w", err)
@@ -158,7 +158,7 @@ func loadBootstrapTaskContract(repo, taskID string) (bootstrapTaskContract, erro
 	if err := json.Unmarshal(encoded, &registry); err != nil {
 		return bootstrapTaskContract{}, fmt.Errorf("decode canonical task-I/O: %w", err)
 	}
-	if registry.Schema != "tetra.v1.roadmap.task-io.v1" {
+	if registry.Schema != "tetra.v1.roadmap.task-io.v29" {
 		return bootstrapTaskContract{}, errors.New("canonical task-I/O schema identity is invalid")
 	}
 	for _, row := range registry.BootstrapTasks {
@@ -519,7 +519,7 @@ func evidenceBindings(repo, rawRoot, rawDigest string, contract bootstrapTaskCon
 		byPath[relative] = digest
 	}
 	decisions := append([]string(nil), wkEXE02BindingPaths[:7]...)
-	authorityManifestDigest, err := digestFile(filepath.Join(rawRoot, "v1-authority-manifest.v1.json"))
+	authorityManifestDigest, err := digestFile(filepath.Join(rawRoot, "v1-authority-manifest.v29.json"))
 	if err != nil {
 		return bindingGroups{}, fmt.Errorf("bind raw authority manifest: %w", err)
 	}
@@ -529,13 +529,13 @@ func evidenceBindings(repo, rawRoot, rawDigest string, contract bootstrapTaskCon
 			{ID: "raw-evidence-root", SHA256: rawDigest},
 			{ID: "runtime-platform", SHA256: digestValue(runtime.GOOS + "/" + runtime.GOARCH)},
 		},
-		decision: append(pathBindings(byPath, decisions), EvidenceDigestBindingV1{ID: "docs/contracts/release/v1-authority-manifest.v1.json", SHA256: authorityManifestDigest}),
+		decision: append(pathBindings(byPath, decisions), EvidenceDigestBindingV1{ID: "docs/contracts/release/v1-authority-manifest.v29.json", SHA256: authorityManifestDigest}),
 		abi: pathBindings(byPath, []string{
 			"docs/contracts/release/v1-roadmap-execution-receipts.v2.schema.json",
 			"docs/contracts/release/v1-roadmap-execution-receipts.v3.schema.json",
 		}),
 		schema: pathBindings(byPath, func() []string {
-			paths := []string{"docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json", "docs/contracts/release/v1-roadmap-task-io.v1.json"}
+			paths := []string{"docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json", "docs/contracts/release/v1-roadmap-task-io.v29.json"}
 			if contract.taskID == "WK-EXE-06" {
 				paths = append(paths, "docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json", "docs/contracts/release/v1-roadmap-execution-kernel.v4.schema.json")
 			}
