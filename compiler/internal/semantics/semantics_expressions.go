@@ -12253,6 +12253,13 @@ func monomorphizeExpr(
 		}
 		return "", nil
 	case *frontend.UnaryExpr:
+		if e.Op == frontend.TokenMinus {
+			if literal, ok := e.X.(*frontend.NumberExpr); ok &&
+				literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+				literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1 {
+				return "i32", nil
+			}
+		}
 		_, err := monomorphizeExpr(
 			e.X,
 			env,
