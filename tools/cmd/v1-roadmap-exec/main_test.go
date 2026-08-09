@@ -64,6 +64,28 @@ func TestCLIDispatchesCanonicalProductTaskInterface(t *testing.T) {
 	}
 }
 
+func TestCLIDispatchesCanonicalProductMutationInterface(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{
+		"run-product-mutation-case",
+		"--authority-manifest", "missing-manifest.json",
+		"--task-graph", "missing-graph.json",
+		"--task-io", "missing-task-io.json",
+		"--external-capabilities", "missing-capabilities.json",
+		"--proof-registry", "missing-proof.json",
+		"--evidence-contracts", "missing-evidence.json",
+		"--proof-cases", "missing-cases.json",
+		"--task", "V1-004",
+		"--case", "V1-004.U01-PREDECESSOR.000001.deadbeef",
+		"--private-stage", "/missing/private-stage",
+		"--capability-receipt-root", "/missing/capability-receipts",
+		"--raw-result", "/missing/result.json",
+	}, &stdout, &stderr)
+	if code != 1 || strings.Contains(stderr.String(), "usage:") {
+		t.Fatalf("code=%d stderr=%q", code, stderr.String())
+	}
+}
+
 func TestCLIDispatchesCanonicalFreezeInterface(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{
