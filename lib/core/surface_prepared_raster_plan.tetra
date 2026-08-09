@@ -1,0 +1,292 @@
+// Immutable target-neutral PreparedRasterPlan v1 contract helpers.
+// The compiler-side byte producer is authoritative. This module exposes the
+// same closed limits and fail-closed publication rules to Tetra code without
+// giving a worker any plan, clip, cache, counter, or destination mutation API.
+// Effects: none
+// ```tetra doctest
+// func prepared_raster_plan_doctest() -> Int:
+//     return lib.core.surface_prepared_raster_plan.raster_total_cap_bytes()
+// ```
+module lib.core.surface_prepared_raster_plan
+
+struct PreparedRasterPlanState:
+    generation: Int
+    total_bytes: Int
+    section_count: Int
+    privacy_bound: Bool
+    validated: Bool
+    published: Bool
+
+func status_ok() -> Int:
+    return 0
+
+func status_invalid() -> Int:
+    return 1
+
+func status_capacity() -> Int:
+    return 2
+
+func status_state() -> Int:
+    return 3
+
+func none_id() -> Int:
+    return -1
+
+func raster_total_cap_bytes() -> Int:
+    return 67108864
+
+func raster_fixed_maximum_bytes() -> Int:
+    return 43008896
+
+func raster_immutable_maximum_bytes() -> Int:
+    return 24099968
+
+func raster_section_count() -> Int:
+    return 10
+
+func raster_header_bytes() -> Int:
+    return 256
+
+func raster_section_table_bytes() -> Int:
+    return 640
+
+func max_passes() -> Int:
+    return 256
+
+func max_batches() -> Int:
+    return 8192
+
+func max_nodes() -> Int:
+    return 65536
+
+func max_edges() -> Int:
+    return 131072
+
+func max_spans() -> Int:
+    return 131072
+
+func max_commits() -> Int:
+    return 131072
+
+func max_cache_refs() -> Int:
+    return 32768
+
+func max_clip_snapshots() -> Int:
+    return 65536
+
+func max_resource_refs() -> Int:
+    return 16384
+
+func cache_snapshot_header_bytes() -> Int:
+    return 128
+
+func cache_snapshot_entry_bytes() -> Int:
+    return 160
+
+func cache_snapshot_payload_cap_bytes() -> Int:
+    return 16777216
+
+func cache_snapshot_total_cap_bytes() -> Int:
+    return 22020224
+
+func scratch_cap_bytes() -> Int:
+    return 8388608
+
+func max_device_dimension() -> Int:
+    return 4096
+
+func fixed_maximum_equation() -> Int:
+    return raster_header_bytes() + raster_section_table_bytes() +
+        max_passes() * 64 + max_batches() * 128 + max_nodes() * 96 +
+        max_edges() * 32 + max_spans() * 64 + max_commits() * 64 +
+        max_cache_refs() * 128 + max_clip_snapshots() * 128 +
+        max_resource_refs() * 128
+
+func count_inside(value: Int, maximum: Int) -> Bool:
+    return value >= 0 && value <= maximum
+
+func validate_capacity(passes: Int, batches: Int, nodes: Int, edges: Int, spans: Int, commits: Int, cache_refs: Int, clip_snapshots: Int, resource_refs: Int, immutable_bytes: Int) -> Int:
+    if !count_inside(passes, max_passes()):
+        return status_capacity()
+    if !count_inside(batches, max_batches()):
+        return status_capacity()
+    if !count_inside(nodes, max_nodes()):
+        return status_capacity()
+    if !count_inside(edges, max_edges()):
+        return status_capacity()
+    if !count_inside(spans, max_spans()):
+        return status_capacity()
+    if !count_inside(commits, max_commits()):
+        return status_capacity()
+    if !count_inside(cache_refs, max_cache_refs()):
+        return status_capacity()
+    if !count_inside(clip_snapshots, max_clip_snapshots()):
+        return status_capacity()
+    if !count_inside(resource_refs, max_resource_refs()):
+        return status_capacity()
+    if !count_inside(immutable_bytes, raster_immutable_maximum_bytes()):
+        return status_capacity()
+    let fixed_bytes: Int = raster_header_bytes() + raster_section_table_bytes() + passes * 64 + batches * 128 + nodes * 96 + edges * 32 + spans * 64 + commits * 64 + cache_refs * 128 + clip_snapshots * 128 + resource_refs * 128
+    if fixed_bytes < 0 || fixed_bytes > raster_total_cap_bytes() - immutable_bytes:
+        return status_capacity()
+    return status_ok()
+
+func section_record_bytes(kind: Int) -> Int:
+    if kind == 1:
+        return 64
+    if kind == 2:
+        return 128
+    if kind == 3:
+        return 96
+    if kind == 4:
+        return 32
+    if kind == 5 || kind == 6:
+        return 64
+    if kind == 7 || kind == 8 || kind == 9:
+        return 128
+    if kind == 10:
+        return 1
+    return 0
+
+func section_alignment(kind: Int) -> Int:
+    if kind == 2:
+        return 64
+    if kind == 4:
+        return 8
+    if kind >= 1 && kind <= 10:
+        return 16
+    return 0
+
+func section_row_valid(index: Int, kind: Int, record_bytes: Int, alignment: Int, count: Int, offset: Int, bytes: Int, canonical_offset: Int) -> Bool:
+    if index < 0 || index >= raster_section_count() || kind != index + 1:
+        return false
+    if record_bytes != section_record_bytes(kind) || alignment != section_alignment(kind) || count < 0:
+        return false
+    if count == 0:
+        return offset == 0 && bytes == 0
+    if offset != canonical_offset || offset < raster_header_bytes() + raster_section_table_bytes() || offset % alignment != 0:
+        return false
+    return bytes == count * record_bytes
+
+func partition_row_valid(first: Int, count: Int, expected_first: Int, total: Int) -> Bool:
+    if first < 0 || count < 0 || expected_first < 0 || total < 0:
+        return false
+    if first != expected_first || first > total:
+        return false
+    return count <= total - first
+
+func first_edge_valid(pass_first_edge: Int, pass_edge_count: Int, node_first_edge: Int) -> Bool:
+    if pass_edge_count < 0:
+        return false
+    if pass_edge_count == 0:
+        return node_first_edge == none_id()
+    return pass_first_edge >= 0 && pass_first_edge != none_id() && node_first_edge == pass_first_edge
+
+func exact_tile_valid(x: Int, y: Int, width: Int, height: Int, device_width: Int, device_height: Int, dpr: Int) -> Bool:
+    if dpr != 1 && dpr != 2:
+        return false
+    if x < 0 || y < 0 || width <= 0 || height <= 0 || device_width <= 0 || device_height <= 0:
+        return false
+    if device_width > max_device_dimension() || device_height > max_device_dimension():
+        return false
+    if x > device_width - width || y > device_height - height:
+        return false
+    let tile: Int = 64 * dpr
+    var expected_width: Int = tile
+    var expected_height: Int = tile
+    if device_width - x < expected_width:
+        expected_width = device_width - x
+    if device_height - y < expected_height:
+        expected_height = device_height - y
+    return x % tile == 0 && y % tile == 0 && width == expected_width && height == expected_height
+
+func cache_snapshot_entry_valid(slot_plus_one: Int, class: Int, slot_generation: Int, last_used_generation: Int, snapshot_generation: Int, entry_bytes: Int, accounted_bytes: Int, payload_offset: Int, expected_payload_offset: Int, privacy_matches: Bool, key_matches: Bool) -> Bool:
+    if slot_plus_one <= 0 || class < 1 || class > 3 || slot_generation <= 0:
+        return false
+    if last_used_generation <= 0 || last_used_generation > snapshot_generation:
+        return false
+    if entry_bytes <= 0 || entry_bytes > 1048576 || accounted_bytes < entry_bytes:
+        return false
+    if payload_offset != expected_payload_offset || payload_offset < cache_snapshot_header_bytes():
+        return false
+    return privacy_matches && key_matches
+
+func prepare_state(generation: Int, total_bytes: Int, section_count: Int, capacity_status: Int, source_digest_matches: Bool, descriptor_digest_matches: Bool, privacy_bound: Bool, partitions_valid: Bool, spans_disjoint: Bool, closures_valid: Bool) -> PreparedRasterPlanState:
+    var valid: Bool = generation > 0 && total_bytes > 0 && total_bytes <= raster_total_cap_bytes()
+    if valid:
+        valid = section_count == raster_section_count() && capacity_status == status_ok()
+    if valid:
+        valid = source_digest_matches && descriptor_digest_matches && privacy_bound
+    if valid:
+        valid = partitions_valid && spans_disjoint && closures_valid
+    return PreparedRasterPlanState(generation: generation, total_bytes: total_bytes, section_count: section_count, privacy_bound: privacy_bound, validated: valid, published: false)
+
+func publish(value: inout PreparedRasterPlanState) -> Int:
+    if !value.validated || !value.privacy_bound || value.published:
+        return status_state()
+    value.published = true
+    return status_ok()
+
+func worker_plan_mutation_allowed(value: borrow PreparedRasterPlanState) -> Bool:
+    return false
+
+test "prepared raster capacity equation":
+    var valid: Bool = fixed_maximum_equation() == raster_fixed_maximum_bytes()
+    if valid:
+        valid = raster_fixed_maximum_bytes() + raster_immutable_maximum_bytes() == raster_total_cap_bytes()
+    if valid:
+        valid = validate_capacity(max_passes(), max_batches(), max_nodes(), max_edges(), max_spans(), max_commits(), max_cache_refs(), max_clip_snapshots(), max_resource_refs(), raster_immutable_maximum_bytes()) == status_ok()
+    if valid:
+        valid = validate_capacity(max_passes(), max_batches(), max_nodes() + 1, max_edges(), max_spans(), max_commits(), max_cache_refs(), max_clip_snapshots(), max_resource_refs(), raster_immutable_maximum_bytes()) == status_capacity()
+    expect valid
+
+test "prepared raster ten section and partition contract":
+    var valid: Bool = section_row_valid(0, 1, 64, 16, 1, 896, 64, 896)
+    if valid:
+        valid = section_row_valid(9, 10, 1, 16, 128, 960, 128, 960)
+    if valid:
+        valid = !section_row_valid(7, 10, 1, 16, 128, 960, 128, 960)
+    if valid:
+        valid = partition_row_valid(0, 4, 0, 8) && partition_row_valid(4, 4, 4, 8)
+    if valid:
+        valid = !partition_row_valid(5, 3, 4, 8)
+    expect valid
+
+test "prepared raster fused tile and first edge contract":
+    var valid: Bool = first_edge_valid(0, 0, none_id())
+    if valid:
+        valid = first_edge_valid(3, 2, 3)
+    if valid:
+        valid = !first_edge_valid(3, 0, 3)
+    if valid:
+        valid = exact_tile_valid(0, 0, 64, 64, 65, 64, 1)
+    if valid:
+        valid = exact_tile_valid(64, 0, 1, 64, 65, 64, 1)
+    if valid:
+        valid = !exact_tile_valid(0, 0, 63, 64, 65, 64, 1)
+    if valid:
+        valid = !exact_tile_valid(0, 0, 64, 64, 4097, 64, 1)
+    expect valid
+
+test "prepared raster privacy and immutable publication":
+    let capacity: Int = validate_capacity(1, 1, 1, 0, 4, 1, 0, 1, 0, 388)
+    var value: PreparedRasterPlanState = prepare_state(7, 1664, 10, capacity, true, true, true, true, true, true)
+    var valid: Bool = publish(value) == status_ok() && value.published
+    if valid:
+        valid = publish(value) == status_state()
+    if valid:
+        valid = !worker_plan_mutation_allowed(value)
+    let denied: PreparedRasterPlanState = prepare_state(7, 1664, 10, capacity, true, true, false, true, true, true)
+    if valid:
+        valid = !denied.validated
+    expect valid
+
+test "prepared cache snapshot generation privacy and accounting":
+    var valid: Bool = cache_snapshot_entry_valid(1, 2, 9, 10, 10, 16, 4096, 288, 288, true, true)
+    if valid:
+        valid = !cache_snapshot_entry_valid(1, 2, 0, 10, 10, 16, 4096, 288, 288, true, true)
+    if valid:
+        valid = !cache_snapshot_entry_valid(1, 2, 9, 10, 10, 16, 8, 288, 288, true, true)
+    if valid:
+        valid = !cache_snapshot_entry_valid(1, 2, 9, 10, 10, 16, 4096, 288, 288, false, true)
+    expect valid

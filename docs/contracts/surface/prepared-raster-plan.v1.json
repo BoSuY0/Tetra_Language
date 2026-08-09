@@ -1,0 +1,213 @@
+{
+  "schema": "tetra.surface.prepared-raster-plan.v1",
+  "version": 1,
+  "status": "FROZEN",
+  "decision": "TD-007",
+  "descriptor_contract_sha256": "58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2",
+  "source_display_list_contract_sha256": "5a8e87a89361fb5f80901c7608c90eeb29a6a63fb651b962ed37ff2d5fc1066c",
+  "canonical_microop_registry_sha256": "4ed2851db2f909e42c93faab01def977130fb7b248c8110d54dd8378fcee2d9d",
+  "encoding": {
+    "byte_order": "little-endian",
+    "serialized_target": "target-neutral",
+    "offset_bits": 64,
+    "none_id": 4294967295,
+    "arithmetic": "checked-u64-before-add-multiply-align-or-range",
+    "reserved_and_padding": "zero",
+    "hash": "sha256"
+  },
+  "limits": {
+    "total_bytes": 67108864,
+    "fixed_maximum_bytes": 43008896,
+    "immutable_maximum_bytes": 24099968,
+    "passes": 256,
+    "batches": 8192,
+    "nodes": 65536,
+    "edges": 131072,
+    "spans": 131072,
+    "commits": 131072,
+    "cache_references": 32768,
+    "clip_snapshots": 65536,
+    "resource_references": 16384,
+    "lanes": 4,
+    "logical_tile": 64,
+    "logical_dimension": 4096,
+    "device_dimension": 4096,
+    "device_pixels": 16777216,
+    "scratch_bytes": 8388608
+  },
+  "fixed_maximum_equation": {
+    "header": 256,
+    "section_table": 640,
+    "passes": 16384,
+    "batches": 1048576,
+    "nodes": 6291456,
+    "edges": 4194304,
+    "spans": 8388608,
+    "commits": 8388608,
+    "cache_references": 4194304,
+    "clip_snapshots": 8388608,
+    "resource_references": 2097152,
+    "sum": 43008896,
+    "with_immutable_maximum": 67108864
+  },
+  "header": {
+    "name": "PreparedRasterPlanHeaderV1",
+    "bytes": 256,
+    "alignment": 64,
+    "fields": [
+      {"offset": 0, "name": "abi_version", "type": "u32", "const": 1},
+      {"offset": 4, "name": "header_bytes", "type": "u32", "const": 256},
+      {"offset": 8, "name": "total_bytes", "type": "u64"},
+      {"offset": 16, "name": "generation", "type": "u64", "rule": "nonzero-nonwrapping"},
+      {"offset": 24, "name": "topology_generation", "type": "u64", "rule": "nonzero-nonwrapping"},
+      {"offset": 32, "name": "p_live", "type": "u32", "range": [1, 64]},
+      {"offset": 36, "name": "lane_count", "type": "u32", "rule": "1..min(p_live,4)"},
+      {"offset": 40, "name": "logical_width", "type": "u32", "range": [1, 4096]},
+      {"offset": 44, "name": "logical_height", "type": "u32", "range": [1, 4096]},
+      {"offset": 48, "name": "device_width", "type": "u32"},
+      {"offset": 52, "name": "device_height", "type": "u32"},
+      {"offset": 56, "name": "dpr", "type": "u32", "enum": [1, 2]},
+      {"offset": 60, "name": "pixel_format", "type": "u32", "const": 1},
+      {"offset": 64, "name": "color_space", "type": "u32", "const": 1},
+      {"offset": 68, "name": "alpha_mode", "type": "u32", "const": 1},
+      {"offset": 72, "name": "section_count", "type": "u32", "const": 10},
+      {"offset": 76, "name": "flags", "type": "u32", "const": 0},
+      {"offset": 80, "name": "source_contract_digest", "type": "bytes32"},
+      {"offset": 112, "name": "source_content_digest", "type": "bytes32"},
+      {"offset": 144, "name": "descriptor_contract_digest", "type": "bytes32"},
+      {"offset": 176, "name": "plan_digest", "type": "bytes32"},
+      {"offset": 208, "name": "privacy_descriptor_digest", "type": "bytes32"},
+      {"offset": 240, "name": "pass_count", "type": "u32"},
+      {"offset": 244, "name": "batch_count", "type": "u32"},
+      {"offset": 248, "name": "node_count", "type": "u32"},
+      {"offset": 252, "name": "reserved_zero", "type": "u32", "const": 0}
+    ]
+  },
+  "section_descriptor": {
+    "name": "SurfacePlanSectionV1",
+    "bytes": 64,
+    "alignment": 16,
+    "table_offset": 256,
+    "table_bytes": 640,
+    "fields": [
+      {"offset": 0, "name": "kind", "type": "u32"},
+      {"offset": 4, "name": "record_bytes", "type": "u32"},
+      {"offset": 8, "name": "record_count", "type": "u64"},
+      {"offset": 16, "name": "offset", "type": "u64"},
+      {"offset": 24, "name": "bytes", "type": "u64"},
+      {"offset": 32, "name": "alignment", "type": "u32"},
+      {"offset": 36, "name": "flags", "type": "u32", "const": 0},
+      {"offset": 40, "name": "reserved_zero", "type": "bytes24", "const": 0}
+    ]
+  },
+  "sections": [
+    {"kind": 1, "name": "PASS", "record": "SurfacePassV1", "record_bytes": 64, "alignment": 16, "max_count": 256},
+    {"kind": 2, "name": "BATCH", "record": "SurfaceBatchV1", "record_bytes": 128, "alignment": 64, "max_count": 8192},
+    {"kind": 3, "name": "NODE", "record": "SurfaceNodeV1", "record_bytes": 96, "alignment": 16, "max_count": 65536},
+    {"kind": 4, "name": "EDGE", "record": "SurfaceEdgeV1", "record_bytes": 32, "alignment": 8, "max_count": 131072},
+    {"kind": 5, "name": "SPAN", "record": "SurfaceSpanV1", "record_bytes": 64, "alignment": 16, "max_count": 131072},
+    {"kind": 6, "name": "COMMIT", "record": "SurfaceCommitV1", "record_bytes": 64, "alignment": 16, "max_count": 131072},
+    {"kind": 7, "name": "CACHE_REF", "record": "SurfaceCacheRefV1", "record_bytes": 128, "alignment": 16, "max_count": 32768},
+    {"kind": 8, "name": "CLIP_SNAPSHOT", "record": "SurfacePlanClipSnapshotV1", "record_bytes": 128, "alignment": 16, "max_count": 65536},
+    {"kind": 9, "name": "RESOURCE_REF", "record": "SurfacePlanResourceRefV1", "record_bytes": 128, "alignment": 16, "max_count": 16384},
+    {"kind": 10, "name": "RASTER_IMMUTABLE_BYTES", "record": "byte", "record_bytes": 1, "alignment": 16, "max_count": 24099968}
+  ],
+  "record_layouts": {
+    "SurfacePassV1": {
+      "bytes": 64,
+      "fields": "pass_id:u32,kind:u32,entry_id:u32,flags:u32,first_node:u32,node_count:u32,first_dependency_edge:u32,dependency_edge_count:u32,semantic_predecessor_digest:bytes32"
+    },
+    "SurfaceBatchV1": {
+      "bytes": 128,
+      "fields": "batch_id:u32,terminal_pass_id:u32,lane_count:u32,flags:u32,first_node:u32,node_count:u32,first_commit:u32,commit_count:u32,output_bytes:u64,scratch_bytes:u64,closure_digest:bytes32,privacy_descriptor_digest:bytes32,reserved_zero:bytes16"
+    },
+    "SurfaceNodeV1": {
+      "bytes": 96,
+      "fields": "node_id:u32,pass_id:u32,batch_id:u32,lane_id:u32,kind:u32,flags:u32,tile_x:u32,tile_y:u32,tile_width:u32,tile_height:u32,input_span:u32,output_span:u32,scratch_span:u32,first_edge:u32,clip_snapshot_id:u32,first_resource_ref:u32,resource_ref_count:u32,privacy_class:u32,source_record_offset:u64,source_record_bytes:u64,diagnostic_id:u32,source_opcode:u32"
+    },
+    "SurfaceEdgeV1": {
+      "bytes": 32,
+      "fields": "edge_id:u32,from_pass:u32,to_pass:u32,kind:u32,producer_span:u32,consumer_span:u32,flags:u32,reserved_zero:u32"
+    },
+    "SurfaceSpanV1": {
+      "bytes": 64,
+      "fields": "span_id:u32,space:u32,access_flags:u32,owner_lane:u32,offset:u64,bytes:u64,alignment:u32,row_bytes:u32,row_stride:u32,row_count:u32,generation:u64,flags:u32,reserved_zero:u32"
+    },
+    "SurfaceCommitV1": {
+      "bytes": 64,
+      "fields": "commit_id:u32,kind:u32,flags:u32,lane_id:u32,source_span:u32,destination_span:u32,cache_ref:u32,counter_id:u32,source_relative_offset:u64,destination_relative_offset:u64,byte_count:u64,value:i64"
+    },
+    "SurfaceCacheRefV1": {
+      "bytes": 128,
+      "fields": "cache_ref_id:u32,class:u32,action_flags:u32,slot_plus_one:u32,snapshot_generation:u64,entry_bytes:u64,key_digest:bytes32,content_digest:bytes32,privacy_descriptor_digest:bytes32"
+    },
+    "SurfacePlanClipSnapshotV1": {
+      "bytes": 128,
+      "fields": "clip_snapshot_id:u32,parent_clip_snapshot_id:u32,kind:u32,privacy_class:u32,transform_q16_16:i32[6],bounds_device_i32:i32[4],payload_offset:u64,payload_bytes:u64,reserved_zero0:u64,clip_digest:bytes32,source_record_offset:u64,source_record_bytes:u64"
+    },
+    "SurfacePlanResourceRefV1": {
+      "bytes": 128,
+      "fields": "resource_ref_id:u32,source_resource_id:u32,kind:u32,privacy_class:u32,flags:u32,reserved_zero0:u32,blob_offset:u64,blob_bytes:u64,content_digest:bytes32,privacy_descriptor_digest:bytes32,source_record_offset:u64,source_record_bytes:u64,reserved_zero1:u64"
+    },
+    "SurfaceRasterImmutableHeaderV1": {
+      "bytes": 128,
+      "fields": "abi_version:u32,struct_bytes:u32,flags:u32,aggregate_privacy_class:u32,source_command_count:u32,source_span_count:u32,clip_snapshot_count:u32,resource_ref_count:u32,privacy_descriptor_digest:bytes32,display_list_contract_digest:bytes32,canonical_microop_registry_digest:bytes32"
+    }
+  },
+  "closed_enums": {
+    "pass_kind": {"RASTER": 1, "EFFECT": 2, "COMPOSITE": 3},
+    "node_kind": {"RASTER_TILE": 1, "EFFECT_TILE": 2, "COMPOSITE_TILE": 3},
+    "edge_kind": {"ORDER": 1, "READ_AFTER_WRITE": 2, "CACHE_DEPENDENCY": 3},
+    "span_space": {"IMMUTABLE_INPUT": 1, "CACHE_SNAPSHOT": 2, "LANE_SCRATCH": 3, "LANE_OUTPUT": 4, "FRAME_DESTINATION": 5},
+    "commit_kind": {"COPY_ROWS": 1, "CACHE_INSERT": 2, "CACHE_TOUCH": 3, "COUNTER_ADD": 4},
+    "cache_class": {"GLYPH": 1, "GEOMETRY": 2, "DECODED_IMAGE": 3},
+    "privacy_class": {"PUBLIC": 0, "INTERNAL": 1, "SENSITIVE": 2, "SECRET": 3, "CREDENTIAL": 4},
+    "clip_kind": {"ROOT": 0, "RECT": 1, "RRECT": 2, "PATH": 3},
+    "resource_kind": {"GLYPH_A8": 1, "IMAGE_BGRA8_PREMULT": 2, "PATH_TPB1": 3}
+  },
+  "digest_rules": {
+    "plan_digest": "sha256(exact total_bytes with header bytes 176..207 zero)",
+    "pass_predecessors": "sha256('tetra.surface.pass-predecessors.v1\\0' || le32(pass_id) || le32(edge_count) || ordered exact dependency edge tuples)",
+    "batch_closure": "sha256('tetra.surface.fused-tile-closure.v1\\0' || exact batch identity || ordered node closure identity || ordered pass edges)",
+    "clip_snapshot": "sha256('tetra.surface.plan-clip-snapshot.v1\\0' || canonical clip fields || exact clip payload)",
+    "cache_key": "sha256('tetra.surface.cache-key.v1' || le32(class) || content_identity_sha256 || complete_privacy_descriptor_sha256)"
+  },
+  "cache_snapshot": {
+    "header_bytes": 128,
+    "header_alignment": 64,
+    "entry_bytes": 160,
+    "entry_alignment": 16,
+    "entry_count": 32768,
+    "payload_bytes": 16777216,
+    "total_bytes": 22020224,
+    "entries_offset": 128,
+    "payload_offset_rule": "align16(128 + entry_count * 160)",
+    "order": ["class", "key_digest", "slot_plus_one"],
+    "digest_rule": "sha256(exact total_bytes with header bytes 64..95 zero)",
+    "generation_rule": "header generation and every pinned slot generation are nonzero and checked before reuse",
+    "privacy_rule": "every key and entry binds the complete privacy descriptor digest"
+  },
+  "validation_order": [
+    "validate source contract/content/privacy and all scalar limits without allocating plan bytes",
+    "validate checked counts, products, alignments and the simultaneous total-cap equation",
+    "validate ten unique ordered canonical sections and zero gaps",
+    "validate pass DAG, exact dependency ranges and deterministic fused tile closures",
+    "validate exact gapless batch node and commit partitions",
+    "validate first_edge is 0xffffffff exactly when the pass has no dependency edge",
+    "validate 64x64 logical final-tile coverage and every checked halo-bound node",
+    "validate disjoint frame destinations and lane-owned output/scratch spans",
+    "validate clip/resource source ranges, payload ranges, content and privacy",
+    "validate immutable cache generation, offsets, accounting, content and privacy",
+    "compute canonical bytes and self-zero digests",
+    "publish only after every prior step succeeds"
+  ],
+  "publication": {
+    "plan_mutability": "immutable-through-final-batch-join",
+    "worker_access": "read-only-plan-clip-cache-and-counters",
+    "coordinator_only": ["destination-copy", "cache-insert", "cache-touch", "counter-add"],
+    "host_acquire_before_validation": false,
+    "scratch_reservation_before_validation": false,
+    "global_pass_barrier": false,
+    "transient_cross_lane_edge": false
+  }
+}
