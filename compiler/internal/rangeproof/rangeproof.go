@@ -636,15 +636,17 @@ func hashLookupIsUnitIncrement(expr frontend.Expr, indexName string) bool {
 	}
 	left, leftOK := bin.Left.(*frontend.IdentExpr)
 	right, rightOK := bin.Right.(*frontend.NumberExpr)
+	rightValue, rightValueOK := frontendNumberExprInt64(right)
 	if leftOK && rightOK && left != nil && right != nil && left.Name == indexName &&
-		right.Value == 1 {
+		rightValueOK && rightValue == 1 {
 		return true
 	}
 	rightIdent, rightIdentOK := bin.Right.(*frontend.IdentExpr)
 	leftNumber, leftNumberOK := bin.Left.(*frontend.NumberExpr)
+	leftValue, leftValueOK := frontendNumberExprInt64(leftNumber)
 	return rightIdentOK && leftNumberOK && rightIdent != nil && leftNumber != nil &&
 		rightIdent.Name == indexName &&
-		leftNumber.Value == 1
+		leftValueOK && leftValue == 1
 }
 
 func hashLookupDirectIndexLoadBases(
@@ -806,7 +808,16 @@ func hashLookupExprPath(expr frontend.Expr) string {
 
 func hashLookupIsZeroLiteral(expr frontend.Expr) bool {
 	num, ok := expr.(*frontend.NumberExpr)
-	return ok && num != nil && num.Value == 0
+	value, exact := frontendNumberExprInt64(num)
+	return ok && num != nil && exact && value == 0
+}
+
+func frontendNumberExprInt64(expr *frontend.NumberExpr) (int64, bool) {
+	if expr == nil || expr.Literal.Suffix != frontend.IntegerLiteralSuffixNone ||
+		expr.Literal.MagnitudeU64 > uint64(^uint64(0)>>1) {
+		return 0, false
+	}
+	return int64(expr.Literal.MagnitudeU64), true
 }
 
 func cloneStringMapLocal(in map[string]string) map[string]string {
@@ -1632,10 +1643,7 @@ func (c *helperOffsetCallCollector) callReturnConst(expr frontend.Expr) (int64, 
 func (c *helperOffsetCallCollector) constArgValue(expr frontend.Expr) (int64, bool) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		if e == nil {
-			return 0, false
-		}
-		return int64(e.Value), true
+		return frontendNumberExprInt64(e)
 	case *frontend.UnaryExpr:
 		if e == nil || e.Op != frontend.TokenMinus {
 			return 0, false
@@ -2121,10 +2129,7 @@ func helperSummaryAllocationLen(expr frontend.Expr) (int64, bool) {
 func helperSummaryConstInt(expr frontend.Expr) (int64, bool) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		if e == nil {
-			return 0, false
-		}
-		return int64(e.Value), true
+		return frontendNumberExprInt64(e)
 	case *frontend.UnaryExpr:
 		if e == nil || e.Op != frontend.TokenMinus {
 			return 0, false

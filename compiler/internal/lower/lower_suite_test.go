@@ -17289,7 +17289,7 @@ func TestLowerUnsupportedOperatorsNameOperator(t *testing.T) {
 	_, err := l.lowerExpr(&frontend.UnaryExpr{
 		At: pos,
 		Op: frontend.TokenQuestion,
-		X:  &frontend.NumberExpr{At: pos, Value: 1},
+		X:  frontend.NewDecimalNumberExpr(pos, 1),
 	})
 	if err == nil {
 		t.Fatalf("expected unary operator error")
@@ -17302,8 +17302,8 @@ func TestLowerUnsupportedOperatorsNameOperator(t *testing.T) {
 	_, err = l.lowerExpr(&frontend.BinaryExpr{
 		At:    pos,
 		Op:    frontend.TokenQuestion,
-		Left:  &frontend.NumberExpr{At: pos, Value: 1},
-		Right: &frontend.NumberExpr{At: pos, Value: 2},
+		Left:  frontend.NewDecimalNumberExpr(pos, 1),
+		Right: frontend.NewDecimalNumberExpr(pos, 2),
 	})
 	if err == nil {
 		t.Fatalf("expected binary operator error")

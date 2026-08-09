@@ -108,7 +108,8 @@ func checkExprWithEffects(
 ) (string, int, error) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return "i32", regionNone, nil
+		typeName, err := frontendNumberLiteralTypeV1(e)
+		return typeName, regionNone, err
 	case *frontend.BoolLitExpr:
 		return "bool", regionNone, nil
 	case *frontend.NoneLitExpr:
@@ -803,6 +804,13 @@ func checkExprWithEffects(
 		state.setExprRegionTree(e, fieldTree)
 		return resolved, constructorRegionFromTree(fieldTree), nil
 	case *frontend.UnaryExpr:
+		if e.Op == frontend.TokenMinus {
+			if literal, ok := e.X.(*frontend.NumberExpr); ok &&
+				literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+				literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1 {
+				return "i32", regionNone, nil
+			}
+		}
 		if err := rejectUnboundOwnedAllocationSliceRvalue(
 			e.X,
 			funcs,
@@ -5929,7 +5937,8 @@ func ownershipPathParent(prefix string) string {
 func splitOwnershipIndexSegment(index frontend.Expr) string {
 	switch i := index.(type) {
 	case *frontend.NumberExpr:
-		return fmt.Sprintf("[%d]", i.Value)
+		identity := i.Literal.SemanticIdentity()
+		return fmt.Sprintf("[%d%s]", identity.MagnitudeU64, identity.Suffix.String())
 	case *frontend.IdentExpr:
 		return "[" + i.Name + "]"
 	default:
@@ -12158,7 +12167,7 @@ func monomorphizeExpr(
 ) (string, error) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return "i32", nil
+		return frontendNumberLiteralTypeV1(e)
 	case *frontend.BoolLitExpr:
 		return "bool", nil
 	case *frontend.StringLitExpr:
@@ -13102,7 +13111,7 @@ func cloneStmts(stmts []frontend.Stmt, subst map[string]string) []frontend.Stmt 
 func cloneExpr(expr frontend.Expr, subst map[string]string) frontend.Expr {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return &frontend.NumberExpr{At: e.At, Value: e.Value}
+		return &frontend.NumberExpr{At: e.At, Literal: e.Literal}
 	case *frontend.BoolLitExpr:
 		return &frontend.BoolLitExpr{At: e.At, Value: e.Value}
 	case *frontend.NoneLitExpr:

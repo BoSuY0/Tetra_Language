@@ -18,7 +18,7 @@ func TestModuleDependencyCollectExternalCalleesByModule(t *testing.T) {
 							Value: &frontend.CallExpr{
 								Name: "engine.math.norm",
 								Args: []frontend.Expr{
-									&frontend.NumberExpr{Value: 1},
+									frontend.NewDecimalNumberExpr(frontend.Position{}, 1),
 								},
 							},
 						},
@@ -33,7 +33,7 @@ func TestModuleDependencyCollectExternalCalleesByModule(t *testing.T) {
 							Value: &frontend.CallExpr{
 								Name: "engine.math.identity",
 								Args: []frontend.Expr{
-									&frontend.NumberExpr{Value: 2},
+									frontend.NewDecimalNumberExpr(frontend.Position{}, 2),
 								},
 							},
 						},
@@ -75,7 +75,7 @@ func TestModuleDependencySkipsLocalFunctionTypedCallbackCallee(t *testing.T) {
 							Value: &frontend.CallExpr{
 								Name: "cb",
 								Args: []frontend.Expr{
-									&frontend.NumberExpr{Value: 1},
+									frontend.NewDecimalNumberExpr(frontend.Position{}, 1),
 								},
 							},
 						},
@@ -115,7 +115,7 @@ func TestModuleDependencySkipsTargetSetFunctionTypedStructFieldCall(t *testing.T
 							Value: &frontend.CallExpr{
 								Name: "holder.cb",
 								Args: []frontend.Expr{
-									&frontend.NumberExpr{Value: 1},
+									frontend.NewDecimalNumberExpr(frontend.Position{}, 1),
 								},
 							},
 						},
@@ -152,7 +152,7 @@ func TestModuleDependencySkipsSameModuleEnumConstructor(t *testing.T) {
 						&frontend.ReturnStmt{
 							Value: &frontend.CallExpr{
 								Name: "Maybe.some",
-								Args: []frontend.Expr{&frontend.NumberExpr{Value: 1}},
+								Args: []frontend.Expr{frontend.NewDecimalNumberExpr(frontend.Position{}, 1)},
 							},
 						},
 					},
@@ -223,7 +223,7 @@ func TestModuleDependencyCollectsImportedFunctionTypedGlobalBackingSymbol(
 										Base:  &frontend.IdentExpr{Name: "math"},
 										Field: "cb",
 									},
-									&frontend.NumberExpr{Value: 40},
+									frontend.NewDecimalNumberExpr(frontend.Position{}, 40),
 								},
 							},
 						},
@@ -307,7 +307,7 @@ func TestModuleDependencySkipsSelectiveImportedEnumConstructorCall(t *testing.T)
 						&frontend.ReturnStmt{
 							Value: &frontend.CallExpr{
 								Name: "MaybeCallback.some",
-								Args: []frontend.Expr{&frontend.NumberExpr{Value: 1}},
+								Args: []frontend.Expr{frontend.NewDecimalNumberExpr(frontend.Position{}, 1)},
 							},
 						},
 					},

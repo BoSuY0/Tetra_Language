@@ -111,7 +111,7 @@ func runtimePolicyFromClauses(clauses []frontend.SemanticClause) runtimePolicy {
 func clauseConstI32(expr frontend.Expr) (int32, bool) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return e.Value, true
+		return e.Int32Value()
 	case *frontend.UnaryExpr:
 		if e.Op != frontend.TokenMinus {
 			return 0, false
@@ -120,7 +120,11 @@ func clauseConstI32(expr frontend.Expr) (int32, bool) {
 		if !ok {
 			return 0, false
 		}
-		return -v.Value, true
+		if v.Literal.Suffix != frontend.IntegerLiteralSuffixNone ||
+			v.Literal.MagnitudeU64 > uint64(1<<31) {
+			return 0, false
+		}
+		return int32(-int64(v.Literal.MagnitudeU64)), true
 	default:
 		return 0, false
 	}

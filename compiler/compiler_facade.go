@@ -1103,7 +1103,10 @@ func planNativeModuleBuild(
 			}
 			memoryLoweringDigests[module] = expectedMemoryLoweringDigest
 		}
-		srcHash := sha256.Sum256(file.Src)
+		srcHash, err := sourceCacheHashV1(file)
+		if err != nil {
+			return moduleBuildPlan{}, nil, err
+		}
 		depSet := depsByModule[module]
 		var callees []string
 		for name := range depSet {
@@ -6258,7 +6261,7 @@ func (p *sourcePrinter) formatExpr(expr frontend.Expr) string {
 func (p *sourcePrinter) formatExprPrec(expr frontend.Expr, parent int) string {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return strconv.Itoa(int(e.Value))
+		return e.Literal.CanonicalSpelling()
 	case *frontend.BoolLitExpr:
 		if e.Value {
 			return "true"
@@ -8208,7 +8211,8 @@ func interfaceContractExpr(expr frontend.Expr) (string, bool) {
 	case *frontend.IdentExpr:
 		return e.Name, true
 	case *frontend.NumberExpr:
-		return fmt.Sprintf("%d", e.Value), true
+		identity := e.Literal.SemanticIdentity()
+		return strconv.FormatUint(identity.MagnitudeU64, 10) + identity.Suffix.String(), true
 	case *frontend.BoolLitExpr:
 		if e.Value {
 			return "true", true
@@ -8805,7 +8809,8 @@ func interfaceAggregateStubExprWithAliases(
 		}
 		return interfaceInlineFunctionClosureLiteral(ref), true
 	case *frontend.NumberExpr:
-		return fmt.Sprintf("%d", e.Value), true
+		identity := e.Literal.SemanticIdentity()
+		return strconv.FormatUint(identity.MagnitudeU64, 10) + identity.Suffix.String(), true
 	case *frontend.BoolLitExpr:
 		if e.Value {
 			return "true", true

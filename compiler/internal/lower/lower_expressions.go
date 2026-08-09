@@ -31,6 +31,13 @@ func lowerIndexStoreKind(
 func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
+		if _, ok := e.Int32Value(); !ok {
+			return "", fmt.Errorf(
+				"%s: integer literal %s is outside the closed i32 lowering domain",
+				frontend.FormatPos(e.At),
+				e.Literal.CanonicalSpelling(),
+			)
+		}
 		return "i32", nil
 	case *frontend.BoolLitExpr:
 		return "bool", nil
@@ -992,7 +999,15 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 	case *frontend.CatchExpr:
 		return l.lowerCatchExpr(e)
 	case *frontend.NumberExpr:
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: e.Value, Pos: e.At})
+		value, ok := e.Int32Value()
+		if !ok {
+			return 0, lowerUnsupportedError(
+				e.At,
+				"integer literal %s is outside the closed i32 lowering domain",
+				e.Literal.CanonicalSpelling(),
+			)
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: value, Pos: e.At})
 		return 1, nil
 	case *frontend.BoolLitExpr:
 		if e.Value {
@@ -1313,6 +1328,14 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: l.closureSymbolName(e), Pos: e.At})
 		return 1, nil
 	case *frontend.UnaryExpr:
+		if e.Op == frontend.TokenMinus {
+			if literal, ok := e.X.(*frontend.NumberExpr); ok &&
+				literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+				literal.Literal.MagnitudeU64 == uint64(1<<31) {
+				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: -1 << 31, Pos: e.At})
+				return 1, nil
+			}
+		}
 		slots, err := l.lowerExpr(e.X)
 		if err != nil {
 			return 0, err
@@ -5730,10 +5753,14 @@ func (l *lowerer) rawPtrOffsetAliasFromExpr(
 	}
 	switch offset := call.Args[1].(type) {
 	case *frontend.NumberExpr:
+		offsetValue, exact := offset.Int32Value()
+		if !exact {
+			return rawPtrOffsetLocal{}, false
+		}
 		if alias.HasOffsetImm {
-			alias.OffsetImm += offset.Value
+			alias.OffsetImm += offsetValue
 		} else if alias.OffsetLocal < 0 {
-			alias.OffsetImm = offset.Value
+			alias.OffsetImm = offsetValue
 			alias.HasOffsetImm = true
 		} else {
 			return rawPtrOffsetLocal{}, false
@@ -5792,10 +5819,11 @@ func rawAllocBytesConst(expr frontend.Expr) (int64, bool) {
 		return 0, false
 	}
 	n, ok := call.Args[0].(*frontend.NumberExpr)
-	if !ok || n.Value <= 0 {
+	if !ok {
 		return 0, false
 	}
-	return int64(n.Value), true
+	value, exact := n.Int64Value()
+	return value, exact && value > 0
 }
 
 func (l *lowerer) lowerRawOffsetAlias(alias rawPtrOffsetLocal, pos frontend.Position) {
@@ -6744,7 +6772,7 @@ func evalConstInt64ForAllocation(expr frontend.Expr) (int64, bool) {
 	case nil:
 		return 0, false
 	case *frontend.NumberExpr:
-		return int64(e.Value), true
+		return e.Int64Value()
 	case *frontend.UnaryExpr:
 		v, ok := evalConstInt64ForAllocation(e.X)
 		if !ok {
@@ -7475,7 +7503,8 @@ func (l *lowerer) forgetModuloRangeProofForLocal(name string) {
 func (l *lowerer) exprKnownNonNegative(expr frontend.Expr) bool {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return e != nil && e.Value >= 0
+		_, exact := e.Int64Value()
+		return exact
 	case *frontend.IdentExpr:
 		if e == nil || e.Name == "" {
 			return false
@@ -7851,14 +7880,18 @@ func affineConstExtentIndexParts(expr frontend.Expr) (string, int64, string, boo
 		return "", 0, "", false
 	}
 	strideExpr, ok := mul.Right.(*frontend.NumberExpr)
-	if !ok || strideExpr == nil || strideExpr.Value <= 0 {
+	if !ok || strideExpr == nil {
+		return "", 0, "", false
+	}
+	stride, exact := strideExpr.Int64Value()
+	if !exact || stride <= 0 {
 		return "", 0, "", false
 	}
 	right, ok := add.Right.(*frontend.IdentExpr)
 	if !ok || right == nil || right.Name == "" {
 		return "", 0, "", false
 	}
-	return left.Name, int64(strideExpr.Value), right.Name, true
+	return left.Name, stride, right.Name, true
 }
 
 func affineConstExtentLoadIndexes(expr frontend.Expr) []*frontend.IndexExpr {
@@ -8546,10 +8579,11 @@ func (l *lowerer) moduloConstDivisor(expr frontend.Expr) (frontend.Expr, int64, 
 	}
 	switch divisor := bin.Right.(type) {
 	case *frontend.NumberExpr:
-		if divisor == nil {
+		value, exact := divisor.Int64Value()
+		if !exact {
 			return nil, 0, false
 		}
-		return bin.Left, int64(divisor.Value), true
+		return bin.Left, value, true
 	case *frontend.IdentExpr:
 		if divisor == nil || divisor.Name == "" {
 			return nil, 0, false
@@ -8642,7 +8676,7 @@ func (l *lowerer) isUnitIncrementExpr(expr frontend.Expr, indexName string) bool
 
 func (l *lowerer) isUnitStepExpr(expr frontend.Expr) bool {
 	if num, ok := expr.(*frontend.NumberExpr); ok && num != nil {
-		return num.Value == 1
+		return num.IsUnsuffixedMagnitude(1)
 	}
 	id, ok := expr.(*frontend.IdentExpr)
 	if !ok || id == nil {

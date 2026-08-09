@@ -13,7 +13,7 @@ func TestValidateCapsuleDeclsAcceptsLiteralMetadata(t *testing.T) {
 			{
 				Entries: []frontend.CapsuleEntryDecl{
 					{Key: "permissions.io", Value: &frontend.BoolLitExpr{Value: true}},
-					{Key: "limits.max1", Value: &frontend.NumberExpr{Value: 1}},
+					{Key: "limits.max1", Value: frontend.NewDecimalNumberExpr(frontend.Position{}, 1)},
 				},
 			},
 		},

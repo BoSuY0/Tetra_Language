@@ -938,7 +938,7 @@ func reportLenMinusOneBaseName(expr frontend.Expr) string {
 		return ""
 	}
 	right, ok := bin.Right.(*frontend.NumberExpr)
-	if !ok || right == nil || right.Value != 1 {
+	if !ok || !right.IsUnsuffixedMagnitude(1) {
 		return ""
 	}
 	return reportLenFieldBaseName(bin.Left)
@@ -946,7 +946,7 @@ func reportLenMinusOneBaseName(expr frontend.Expr) string {
 
 func reportIsZeroNumber(expr frontend.Expr) bool {
 	num, ok := expr.(*frontend.NumberExpr)
-	return ok && num != nil && num.Value == 0
+	return ok && num.IsUnsuffixedMagnitude(0)
 }
 
 type boundsReportViewInfo struct {
@@ -1244,10 +1244,7 @@ func reportStaticStringByteLen(expr frontend.Expr) (int64, bool) {
 func reportEvalConstInt64(expr frontend.Expr) (int64, bool) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		if e == nil {
-			return 0, false
-		}
-		return int64(e.Value), true
+		return e.Int64Value()
 	case *frontend.UnaryExpr:
 		if e == nil || e.Op != frontend.TokenMinus {
 			return 0, false

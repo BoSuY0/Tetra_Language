@@ -1350,7 +1350,10 @@ func buildObjectFileWithStatsOpt(
 	}
 	file := world.ByModule[world.EntryModule]
 	if file != nil {
-		obj.SrcHash = sha256.Sum256(file.Src)
+		obj.SrcHash, err = sourceCacheHashV1(file)
+		if err != nil {
+			return nil, err
+		}
 		hash, err := interfaceFingerprintFromCheckedProgram(file, checked)
 		if err != nil {
 			return nil, err

@@ -2629,7 +2629,7 @@ func inferExprTypeForDecl(
 ) (string, error) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return "i32", nil
+		return frontendNumberLiteralTypeV1(e)
 	case *frontend.BoolLitExpr:
 		return "bool", nil
 	case *frontend.StringLitExpr:
@@ -5682,7 +5682,11 @@ func smallIntLiteralFits(expected, actual string, expr frontend.Expr) bool {
 
 func isNullPtrLiteral(expr frontend.Expr) bool {
 	n, ok := expr.(*frontend.NumberExpr)
-	return ok && n.Value == 0
+	if !ok {
+		return false
+	}
+	v, exact := n.Int32Value()
+	return exact && v == 0
 }
 
 func constI32(expr frontend.Expr) (int32, bool) {
@@ -5701,10 +5705,21 @@ const (
 func evalConstI32(expr frontend.Expr) (int64, bool, bool) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return int64(e.Value), true, false
+		if e.Literal.Suffix != frontend.IntegerLiteralSuffixNone {
+			return 0, false, false
+		}
+		if e.Literal.MagnitudeU64 > uint64(maxConstI32) {
+			return 0, true, true
+		}
+		return int64(e.Literal.MagnitudeU64), true, false
 	case *frontend.UnaryExpr:
 		if e.Op != frontend.TokenMinus {
 			return 0, false, false
+		}
+		if literal, ok := e.X.(*frontend.NumberExpr); ok &&
+			literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+			literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1 {
+			return minConstI32, true, false
 		}
 		v, ok, overflow := evalConstI32(e.X)
 		if !ok || overflow {
@@ -5743,6 +5758,27 @@ func evalConstI32(expr frontend.Expr) (int64, bool, bool) {
 	default:
 		return 0, false, false
 	}
+}
+
+func frontendNumberLiteralTypeV1(expr *frontend.NumberExpr) (string, error) {
+	if expr == nil {
+		return "", fmt.Errorf("nil integer literal")
+	}
+	if expr.Literal.Suffix != frontend.IntegerLiteralSuffixNone {
+		return "", fmt.Errorf(
+			"%s: integer literal suffix '%s' semantic support is not closed before V1-032",
+			frontend.FormatPos(expr.At),
+			expr.Literal.Suffix.String(),
+		)
+	}
+	if expr.Literal.MagnitudeU64 > uint64(maxConstI32) {
+		return "", fmt.Errorf(
+			"%s: integer literal %s exceeds i32 range 0..2147483647",
+			frontend.FormatPos(expr.At),
+			expr.Literal.CanonicalSpelling(),
+		)
+	}
+	return "i32", nil
 }
 
 func checkedConstI32(v int64) (int64, bool, bool) {

@@ -8733,7 +8733,13 @@ func evalGlobalConstI32Wide(
 ) (int64, bool, bool) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return int64(e.Value), true, false
+		if e.Literal.Suffix != frontend.IntegerLiteralSuffixNone {
+			return 0, false, false
+		}
+		if e.Literal.MagnitudeU64 > uint64(maxConstI32) {
+			return 0, true, true
+		}
+		return int64(e.Literal.MagnitudeU64), true, false
 	case *frontend.IdentExpr:
 		v, ok := values[e.Name]
 		if !ok || !isGlobalIntLikeType(v.TypeName) {
@@ -8743,6 +8749,11 @@ func evalGlobalConstI32Wide(
 	case *frontend.UnaryExpr:
 		if e.Op != frontend.TokenMinus {
 			return 0, false, false
+		}
+		if literal, ok := e.X.(*frontend.NumberExpr); ok &&
+			literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+			literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1 {
+			return minConstI32, true, false
 		}
 		v, ok, overflow := evalGlobalConstI32Wide(e.X, values)
 		if !ok || overflow {
@@ -12912,7 +12923,8 @@ const optionalSomePatternType = "__optional_some_pattern"
 func matchPatternKey(pattern frontend.Expr, patternType string) string {
 	switch p := pattern.(type) {
 	case *frontend.NumberExpr:
-		return fmt.Sprintf("i32:%d", p.Value)
+		identity := p.Literal.SemanticIdentity()
+		return fmt.Sprintf("integer:%d:%s", identity.MagnitudeU64, identity.Suffix.String())
 	case *frontend.NoneLitExpr:
 		return "optional:none"
 	case *frontend.SomePatternExpr:
