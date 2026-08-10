@@ -1,0 +1,190 @@
+package surfacetextabi
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func repositoryAuthorities(t *testing.T) ([]byte, []byte) {
+	t.Helper()
+	root := filepath.Clean(filepath.Join("..", "..", ".."))
+	textDocument, err := os.ReadFile(filepath.Join(root, "docs", "architecture", "surface_text_editing_v1.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	webDocument, err := os.ReadFile(filepath.Join(root, "docs", "architecture", "surface_web_semantic_mirror_v1.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return textDocument, webDocument
+}
+
+func TestGenerateContractsReproducesFrozenAuthority(t *testing.T) {
+	textDocument, webDocument := repositoryAuthorities(t)
+	first, err := GenerateContracts(textDocument, webDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := GenerateContracts(textDocument, webDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, pair := range map[string][2][]byte{
+		"physical": {first.PhysicalABI, second.PhysicalABI},
+		"web":      {first.WebABI, second.WebABI},
+		"a11":      {first.A11Profile, second.A11Profile},
+		"runtime":  {first.RuntimeGo, second.RuntimeGo},
+	} {
+		if !bytes.Equal(pair[0], pair[1]) {
+			t.Fatalf("%s output is not reproducible", name)
+		}
+	}
+	if len(first.TextPreimage) != TextPreimageBytes || shaHex(first.TextPreimage) != TextPreimageSHA256 {
+		t.Fatal("text preimage identity mismatch")
+	}
+	if len(first.WebPreimage) != WebPreimageBytes || shaHex(first.WebPreimage) != WebPreimageSHA256 {
+		t.Fatal("web preimage identity mismatch")
+	}
+	for name, raw := range map[string][]byte{
+		"physical": first.PhysicalABI,
+		"web":      first.WebABI,
+		"a11":      first.A11Profile,
+	} {
+		var value any
+		if err := json.Unmarshal(raw, &value); err != nil {
+			t.Fatalf("%s JSON: %v", name, err)
+		}
+		canonical, err := CanonicalJSON(value)
+		if err != nil || !bytes.Equal(raw, canonical) {
+			t.Fatalf("%s JSON is not canonical: %v", name, err)
+		}
+	}
+}
+
+func TestGenerateContractsRejectsAuthorityHashAndFenceMutations(t *testing.T) {
+	textDocument, webDocument := repositoryAuthorities(t)
+	mutatedHash := append([]byte(nil), textDocument...)
+	mutatedHash[128] ^= 1
+	duplicateFence := append([]byte(nil), textDocument...)
+	opening := []byte("```text\n" + TextSelector + "\n")
+	duplicateFence = append(duplicateFence, opening...)
+	carriageReturn := bytes.Replace(textDocument, []byte("\n"), []byte("\r\n"), 1)
+	webMutation := append([]byte(nil), webDocument...)
+	webMutation[len(webMutation)-2] ^= 1
+	for name, documents := range map[string][2][]byte{
+		"text hash":       {mutatedHash, webDocument},
+		"duplicate fence": {duplicateFence, webDocument},
+		"CR":              {carriageReturn, webDocument},
+		"web hash":        {textDocument, webMutation},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := GenerateContracts(documents[0], documents[1]); err == nil {
+				t.Fatal("mutated authority accepted")
+			}
+		})
+	}
+}
+
+func TestExtractCanonicalPreimageRejectsAmbiguity(t *testing.T) {
+	document := []byte("prefix\n```text\nselector\nvalue|1\n```\n<!-- TETRA-AUTHORITY-DIGEST-V1\n")
+	preimage, err := ExtractCanonicalPreimage(document, "selector")
+	if err != nil || string(preimage) != "selector\nvalue|1\n" {
+		t.Fatalf("unexpected extraction: %q %v", preimage, err)
+	}
+	for name, candidate := range map[string][]byte{
+		"duplicate":   append(append([]byte(nil), document...), document...),
+		"no final LF": bytes.Replace(document, []byte("value|1\n```"), []byte("value|1```"), 1),
+		"BOM":         append([]byte{0xef, 0xbb, 0xbf}, document...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ExtractCanonicalPreimage(candidate, "selector"); err == nil {
+				t.Fatal("ambiguous preimage accepted")
+			}
+		})
+	}
+}
+
+func TestUnicodeConformanceAuthorityClosure(t *testing.T) {
+	textDocument, _ := repositoryAuthorities(t)
+	preimage, err := VerifyTextAuthority(textDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := ParseRows(preimage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest []string
+	for _, row := range rows {
+		if row.Kind == "unicode_file" {
+			if len(row.Fields) != 3 || len(row.Fields[2]) != 64 {
+				t.Fatalf("malformed Unicode source row: %s", row.Raw)
+			}
+			manifest = append(manifest, strings.Join(row.Fields, "|")+"\n")
+		}
+	}
+	if len(manifest) != 18 {
+		t.Fatalf("got %d Unicode rows", len(manifest))
+	}
+	sorted := append([]string(nil), manifest...)
+	sortStrings(sorted)
+	raw := []byte(strings.Join(sorted, ""))
+	if len(raw) != 1704 || shaHex(raw) != "32fbfc76a7d2b564e4da2612d5d4e4b3c7051a662d2389bb13130c36e71247e4" {
+		t.Fatal("Unicode manifest does not reproduce")
+	}
+}
+
+func TestFontProfileAuthorityClosure(t *testing.T) {
+	textDocument, _ := repositoryAuthorities(t)
+	preimage, err := VerifyTextAuthority(textDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := ParseRows(preimage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifySubprofile(rows, "font_profile", FontProfileRows, FontProfileBytes, FontProfileSHA256); err != nil {
+		t.Fatal(err)
+	}
+	records, err := parseRecords(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if records["TextChunkV1"].Bytes != 4224 || records["TextPublishedGenerationV1"].Bytes != 384 {
+		t.Fatal("record closure drift")
+	}
+}
+
+func TestRuntimeSourceContainsNoExternalTextEngineOrSystemFontAccess(t *testing.T) {
+	textDocument, webDocument := repositoryAuthorities(t)
+	contracts, err := GenerateContracts(textDocument, webDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lower := strings.ToLower(string(contracts.RuntimeGo))
+	for _, forbidden := range []string{"harfbuzz", "freetype", "pango", "icu", "/usr/share/fonts", "dlopen", "cgo"} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("runtime ABI source contains forbidden dependency %q", forbidden)
+		}
+	}
+}
+
+func shaHex(data []byte) string {
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
+}
+
+func sortStrings(values []string) {
+	for i := 1; i < len(values); i++ {
+		for j := i; j > 0 && values[j] < values[j-1]; j-- {
+			values[j], values[j-1] = values[j-1], values[j]
+		}
+	}
+}
