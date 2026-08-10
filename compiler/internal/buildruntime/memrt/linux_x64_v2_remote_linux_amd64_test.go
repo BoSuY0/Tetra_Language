@@ -48,7 +48,7 @@ func remoteForgedOwnerRouteObjectForTest(validOtherTLS bool) *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 12)
 	doneJumps := make([]int, 0, 16)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -75,7 +75,7 @@ func remoteForgedOwnerRouteObjectForTest(validOtherTLS bool) *tobj.Object {
 	e.MovMem64RdiDispR8(0)
 	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropFinishV2Symbol)
 	emitLifecycleFailureForTest(e, 124, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -212,7 +212,7 @@ func remoteForgedLaneLifecycleObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 16)
 	doneJumps := make([]int, 0, 24)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -255,7 +255,7 @@ func remoteForgedLaneLifecycleObjectForTest() *tobj.Object {
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 116, &doneJumps)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 117, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -272,7 +272,7 @@ func remoteFourWorkerLifecycleObjectForTest() *tobj.Object {
 	doneJumps := make([]int, 0, 48)
 	childJumps := make([]int, 0, 3)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -342,7 +342,7 @@ func remoteFourWorkerLifecycleObjectForTest() *tobj.Object {
 	e.MovEaxImm32(linuxSysMunmap)
 	e.Syscall()
 	e.Emit(0x89, 0xd8)
-	e.AddRspImm32(32)
+	e.AddRspImm32(48)
 	emitWorkerTestRestoreAndReturn(e)
 
 	for index, jump := range childJumps {
@@ -390,7 +390,7 @@ func remoteDepth64LifecycleObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 160)
 	doneJumps := make([]int, 0, 32)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -460,7 +460,7 @@ func remoteDepth64LifecycleObjectForTest() *tobj.Object {
 	e.MovEaxImm32(linuxSysMunmap)
 	e.Syscall()
 	e.Emit(0x89, 0xd8)
-	e.AddRspImm32(32)
+	e.AddRspImm32(48)
 	emitWorkerTestRestoreAndReturn(e)
 
 	childTarget := len(e.Buf)
@@ -520,7 +520,7 @@ func remoteLifecycleObjectForTest(
 	relocs := make([]tobj.Reloc, 0, 24)
 	doneJumps := make([]int, 0, 32)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -612,7 +612,7 @@ func remoteLifecycleObjectForTest(
 	e.MovEaxImm32(linuxSysMunmap)
 	e.Syscall()
 	e.Emit(0x89, 0xd8) // mov eax, ebx
-	e.AddRspImm32(32)
+	e.AddRspImm32(48)
 	emitWorkerTestRestoreAndReturn(e)
 
 	childTarget := len(e.Buf)

@@ -15,13 +15,13 @@ func TestLinuxX64DomainRootArenaAndSlotLayoutsAreBounded(t *testing.T) {
 	if err := validateLinuxX64MemoryRootLayout(); err != nil {
 		t.Fatalf("validateLinuxX64MemoryRootLayout: %v", err)
 	}
-	if linuxX64MemoryRootDomainIssuedOffset != 112 ||
-		linuxX64MemoryRootDomainArenaOffset != 120 ||
-		linuxX64MemoryRootBytes != 11520 {
+	if linuxX64MemoryRootDomainArenaOffset != 216 ||
+		linuxX64MemoryRootAuthorityArenaOffset != 11736 ||
+		linuxX64MemoryRootBytes != 16384 {
 		t.Fatalf(
-			"domain root layout = issued:%d arena:%d bytes:%d",
-			linuxX64MemoryRootDomainIssuedOffset,
+			"domain root layout = arena:%d authority:%d bytes:%d",
 			linuxX64MemoryRootDomainArenaOffset,
+			linuxX64MemoryRootAuthorityArenaOffset,
 			linuxX64MemoryRootBytes,
 		)
 	}
@@ -41,12 +41,13 @@ func TestLinuxX64DomainRootArenaAndSlotLayoutsAreBounded(t *testing.T) {
 			linuxX64MemoryDomainArenaBytes,
 		)
 	}
-	if linuxX64MemoryDomainRetiredBitmapOffset != 0 ||
-		linuxX64MemoryDomainRetiredBitmapBytes != 256 ||
-		linuxX64MemoryDomainOpenCountOffset != 256 ||
-		linuxX64MemoryDomainOpenCountBytes != 2048 ||
-		linuxX64MemoryDomainOpenCountOffset+
-			linuxX64MemoryDomainOpenCountBytes > linuxX64MemoryDomainHeaderBytes {
+	if linuxX64MemoryDomainHeaderABIVersionOffset != 0 ||
+		linuxX64MemoryDomainHeaderVirginCursorOffset != 16 ||
+		linuxX64MemoryDomainHeaderFreeHeadOffset != 20 ||
+		linuxX64MemoryDomainHeaderRetiredCountOffset != 28 ||
+		linuxX64MemoryDomainHeaderLiveCountOffset != 32 ||
+		linuxX64MemoryDomainHeaderLayoutDigestOffset+32 >
+			linuxX64MemoryDomainHeaderBytes {
 		t.Fatal("domain arena header layout changed")
 	}
 	wantSlotOffsets := []int{0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120}
@@ -54,9 +55,10 @@ func TestLinuxX64DomainRootArenaAndSlotLayoutsAreBounded(t *testing.T) {
 		linuxX64MemoryDomainControlOffset,
 		linuxX64MemoryDomainHandleOffset,
 		linuxX64MemoryDomainParentOffset,
-		linuxX64MemoryDomainKindOffset,
-		linuxX64MemoryDomainOwnerKindOffset,
-		linuxX64MemoryDomainOwnerIDOffset,
+		linuxX64MemoryDomainParentAuthorityOffset,
+		linuxX64MemoryDomainKindOwnerOffset,
+		linuxX64MemoryDomainOwnerHandleOffset,
+		linuxX64MemoryDomainOwnerGenerationOffset,
 		linuxX64MemoryDomainBudgetOffset,
 		linuxX64MemoryDomainOperationPinsOffset,
 		linuxX64MemoryDomainLiveBlocksOffset,
@@ -66,7 +68,6 @@ func TestLinuxX64DomainRootArenaAndSlotLayoutsAreBounded(t *testing.T) {
 		linuxX64MemoryDomainRequestedBytesOffset,
 		linuxX64MemoryDomainUsableBytesOffset,
 		linuxX64MemoryDomainPeakLiveBytesOffset,
-		linuxX64MemoryDomainParentBindingOffset,
 	}
 	if !reflect.DeepEqual(gotSlotOffsets, wantSlotOffsets) {
 		t.Fatalf("domain slot offsets = %v, want %v", gotSlotOffsets, wantSlotOffsets)

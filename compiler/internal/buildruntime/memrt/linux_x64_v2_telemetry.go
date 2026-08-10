@@ -276,10 +276,15 @@ func emitTelemetryWriteDomainScopes(e *x64.Emitter) {
 	e.MovRaxFromRdiDisp(linuxX64MemoryRootDomainArenaOffset)
 	e.TestRaxRax()
 	noArenaAt := e.JzRel32()
-	e.AddRaxImm32(linuxX64MemoryDomainHeaderBytes)
-	e.MovMem64RbpDispRax(telemetryLocalScopeCursor)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootDomainIssuedOffset)
+	e.MovRdiRax()
+	e.MovEaxFromRdiDisp(linuxX64MemoryDomainHeaderVirginCursorOffset)
+	e.TestEaxEax()
+	noIssuedAt := e.JzRel32()
+	e.SubEaxImm32(1)
 	e.MovMem64RbpDispRax(telemetryLocalScopeRemaining)
+	e.MovRaxRdi()
+	e.AddRaxImm32(linuxX64MemoryDomainHeaderBytes + linuxX64MemoryDomainSlotBytes)
+	e.MovMem64RbpDispRax(telemetryLocalScopeCursor)
 	loopAt := len(e.Buf)
 	e.MovRaxFromRbpDisp(telemetryLocalScopeRemaining)
 	e.TestRaxRax()
@@ -306,6 +311,7 @@ func emitTelemetryWriteDomainScopes(e *x64.Emitter) {
 	backAt := e.JmpRel32()
 	patchMemoryRuntimeJump(e, backAt, loopAt)
 	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, noIssuedAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, noArenaAt, len(e.Buf))
 }
 
@@ -877,7 +883,7 @@ func emitTelemetryTrimRelease(e *x64.Emitter) {
 		case 1:
 			emitTelemetryLoadWorkerBase(e, allocateLocalWorkerTLS)
 		case 2:
-			e.MovRaxFromRbpDisp(allocateLocalFlags)
+			e.MovRaxFromRbpDisp(allocateLocalTrimKind)
 			e.TestRaxRax()
 			spanAt := e.JnzRel32()
 			emitTelemetryLoadClassBase(

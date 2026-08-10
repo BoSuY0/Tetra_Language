@@ -368,7 +368,10 @@ func emitLifecycleStateCheckForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(0x41, 0x83, 0x3c, 0x24, byte(state)) // cmp dword [r12], state
+	e.Emit(
+		0x41, 0x83, 0x7c, 0x24,
+		byte(linuxX64MemoryRootStateOffset), byte(state),
+	) // cmp dword [r12+state], state
 	ok := e.JzRel32()
 	emitLifecycleFailureForTest(e, failureCode, doneJumps)
 	patchRuntimeJumpForTest(e, ok)
@@ -381,14 +384,11 @@ func emitLifecycleRootQwordCheckForTest(
 	failureCode int,
 	doneJumps *[]int,
 ) {
-	e.Emit(
-		0x49,
-		0x83,
-		0x7c,
-		0x24,
-		byte(offset),
-		byte(want),
-	) // cmp qword [r12+offset], imm8
+	e.Emit(0x49, 0x83, 0xbc, 0x24) // cmp qword [r12+disp32], imm8
+	var raw [4]byte
+	binary.LittleEndian.PutUint32(raw[:], uint32(offset))
+	e.Emit(raw[:]...)
+	e.Emit(byte(want))
 	ok := e.JzRel32()
 	emitLifecycleFailureForTest(e, uint32(failureCode), doneJumps)
 	patchRuntimeJumpForTest(e, ok)
@@ -420,17 +420,11 @@ func emitBlockedShutdownCaseForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(
-		0x49,
-		0xc7,
-		0x44,
-		0x24,
-		byte(counterOffset),
-		0x01,
-		0x00,
-		0x00,
-		0x00,
-	) // mov qword [r12+offset], 1
+	e.Emit(0x49, 0xc7, 0x84, 0x24) // mov qword [r12+disp32], 1
+	var raw [4]byte
+	binary.LittleEndian.PutUint32(raw[:], uint32(counterOffset))
+	e.Emit(raw[:]...)
+	e.Emit(0x01, 0x00, 0x00, 0x00)
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
 	emitLifecycleStatusCheckForTest(e, status, failureCode, doneJumps)
 	emitLifecycleStateCheckForTest(
@@ -446,17 +440,9 @@ func emitBlockedShutdownCaseForTest(
 		int(failureCode+2),
 		doneJumps,
 	)
-	e.Emit(
-		0x49,
-		0xc7,
-		0x44,
-		0x24,
-		byte(counterOffset),
-		0x00,
-		0x00,
-		0x00,
-		0x00,
-	) // mov qword [r12+offset], 0
+	e.Emit(0x49, 0xc7, 0x84, 0x24) // mov qword [r12+disp32], 0
+	e.Emit(raw[:]...)
+	e.Emit(0x00, 0x00, 0x00, 0x00)
 }
 
 func runLifecycleCandidateNativeForTest(

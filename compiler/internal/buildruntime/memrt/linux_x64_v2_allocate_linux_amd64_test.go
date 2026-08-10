@@ -103,7 +103,7 @@ func directAllocationLifecycleObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 12)
 	doneJumps := make([]int, 0, 32)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -210,7 +210,7 @@ func directAllocationLifecycleObjectForTest() *tobj.Object {
 		19,
 		&doneJumps,
 	)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -219,7 +219,7 @@ func directAllocationValidationObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 16)
 	doneJumps := make([]int, 0, 48)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
 	emitDirectAllocateInvalidOutputForTest(e, &relocs, false)
@@ -299,11 +299,11 @@ func directAllocationValidationObjectForTest() *tobj.Object {
 		requested uint64
 		alignment uint64
 		domain    uint64
-		flags     uint64
+		authority uint64
 		status    runtimeabi.MemoryRuntimeV2StatusCode
 	}{
 		{32769, 16, runtimeabi.MemoryProcessRootDomainHandleV2, 1,
-			runtimeabi.MemoryRuntimeV2StatusInvalidArgument},
+			runtimeabi.MemoryRuntimeV2StatusDomainMismatch},
 		{32769, 0, runtimeabi.MemoryProcessRootDomainHandleV2, 0,
 			runtimeabi.MemoryRuntimeV2StatusUnsupportedAlignment},
 		{32769, 3, runtimeabi.MemoryProcessRootDomainHandleV2, 0,
@@ -314,7 +314,7 @@ func directAllocationValidationObjectForTest() *tobj.Object {
 			runtimeabi.MemoryProcessRootDomainHandleV2, 0,
 			runtimeabi.MemoryRuntimeV2StatusSizeOverflow},
 		{32769, 16, 0x0000000100000002, 0,
-			runtimeabi.MemoryRuntimeV2StatusDomainMismatch},
+			runtimeabi.MemoryRuntimeV2StatusInvalidArgument},
 	}
 	for index, test := range tests {
 		emitDirectAllocationRecordSentinelForTest(e)
@@ -324,7 +324,7 @@ func directAllocationValidationObjectForTest() *tobj.Object {
 			test.requested,
 			test.alignment,
 			test.domain,
-			test.flags,
+			test.authority,
 		)
 		emitLifecycleStatusCheckForTest(
 			e,
@@ -360,7 +360,7 @@ func directAllocationValidationObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	emitDirectDetachAndShutdownForTest(e, &relocs, 63, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -369,7 +369,7 @@ func directAllocationMmapFailureObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 8)
 	doneJumps := make([]int, 0, 24)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -441,7 +441,7 @@ func directAllocationMmapFailureObjectForTest() *tobj.Object {
 		79,
 		&doneJumps,
 	)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -450,7 +450,7 @@ func directAllocationMprotectFailureObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 8)
 	doneJumps := make([]int, 0, 24)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -510,7 +510,7 @@ func directAllocationMprotectFailureObjectForTest() *tobj.Object {
 		92,
 		&doneJumps,
 	)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -704,7 +704,7 @@ func emitDirectConcurrentChildForTest(
 		runtimeabi.MemoryRuntimeV2StatusOK,
 		failureCode,
 	)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitDirectAllocateForTest(e, relocs, 32769, 16, 0)
 	emitWorkerChildStatusOrExitForTest(
 		e,
@@ -713,7 +713,7 @@ func emitDirectConcurrentChildForTest(
 	)
 	e.Emit(0x48, 0x8b, 0x44, 0x24, 0x08) // mov rax, [rsp+8]
 	e.Emit(0x49, 0x89, 0x47, 0x28+tokenOffset)
-	e.AddRspImm32(32)
+	e.AddRspImm32(48)
 	e.Emit(0x4c, 0x89, 0xef) // mov rdi, r13
 	e.Emit(0xbe)
 	emitWorkerUint32ForTest(e, uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
@@ -746,7 +746,7 @@ func emitDirectAllocateForTest(
 	relocs *[]tobj.Reloc,
 	requested uint32,
 	alignment uint32,
-	flags uint32,
+	_ uint32,
 ) {
 	emitDirectAllocateValuesForTest(
 		e,
@@ -754,7 +754,7 @@ func emitDirectAllocateForTest(
 		uint64(requested),
 		uint64(alignment),
 		runtimeabi.MemoryProcessRootDomainHandleV2,
-		uint64(flags),
+		runtimeabi.MemoryProcessRootAllocatorAuthorityV1,
 	)
 }
 
@@ -764,13 +764,13 @@ func emitDirectAllocateValuesForTest(
 	requested uint64,
 	alignment uint64,
 	domain uint64,
-	flags uint64,
+	authority uint64,
 ) {
 	emitDomainMovRdiImm64ForTest(e, requested)
 	emitWorkerMovRsiImm64ForTest(e, alignment)
 	emitWorkerMovRdxImm64(e, domain)
-	e.Emit(0x48, 0xb9) // movabs rcx, flags
-	emitWorkerUint64ForTest(e, flags)
+	e.Emit(0x48, 0xb9) // movabs rcx, allocator authority
+	emitWorkerUint64ForTest(e, authority)
 	e.Emit(0x49, 0x89, 0xe0) // mov r8, rsp
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeAllocateV2Symbol)
 }
@@ -783,7 +783,8 @@ func emitDirectAllocateInvalidOutputForTest(
 	emitDomainMovRdiImm64ForTest(e, 32769)
 	emitWorkerMovRsiImm64ForTest(e, 16)
 	emitWorkerMovRdxImm64(e, runtimeabi.MemoryProcessRootDomainHandleV2)
-	e.XorEcxEcx()
+	e.Emit(0x48, 0xb9)
+	emitWorkerUint64ForTest(e, runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
 	if misaligned {
 		e.Emit(0x4c, 0x8d, 0x44, 0x24, 0x01) // lea r8, [rsp+1]
 	} else {
@@ -818,7 +819,7 @@ func emitDirectDetachAndShutdownForTest(
 }
 
 func emitDirectAllocationRecordSentinelForTest(e *x64.Emitter) {
-	for _, offset := range []byte{0, 8, 16} {
+	for _, offset := range []byte{0, 8, 16, 24, 32} {
 		e.Emit(0x48, 0xc7, 0x44, 0x24, offset, 0x7f, 0, 0, 0)
 	}
 }
@@ -828,7 +829,7 @@ func emitDirectAllocationZeroRecordCheckForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	for _, offset := range []byte{0, 8, 16} {
+	for _, offset := range []byte{0, 8, 16, 24, 32} {
 		e.Emit(0x48, 0x8b, 0x44, 0x24, offset) // mov rax, [rsp+offset]
 		e.TestRaxRax()
 		zeroAt := e.JzRel32()
@@ -994,12 +995,20 @@ func emitDirectInstallSyscallErrnoFilterForTest(
 	e.AddRspImm32(48)
 }
 
-func emitDirectAllocationTestEpilogue(e *x64.Emitter, doneJumps []int) {
+func emitDirectAllocationTestEpilogue(
+	e *x64.Emitter,
+	doneJumps []int,
+	frameBytes ...uint32,
+) {
 	e.XorEaxEax()
 	doneAt := len(e.Buf)
 	for _, jump := range doneJumps {
 		patchMemoryRuntimeJump(e, jump, doneAt)
 	}
-	e.AddRspImm32(32)
+	bytes := uint32(32)
+	if len(frameBytes) != 0 {
+		bytes = frameBytes[0]
+	}
+	e.AddRspImm32(int32(bytes))
 	emitWorkerTestRestoreAndReturn(e)
 }

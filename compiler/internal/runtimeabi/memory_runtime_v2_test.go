@@ -184,8 +184,8 @@ func TestMemoryRuntimeV2WireLayoutsAndEnumsAreStable(t *testing.T) {
 		t.Fatalf("worker mode enum changed")
 	}
 	if MemoryTransferActorMessageV2 != 1 || MemoryTransferTaskPayloadV2 != 2 ||
-		MemoryTransferTaskResultV2 != 3 || MemoryAllocateFlagsNoneV2 != 0 {
-		t.Fatalf("transfer or allocation enum changed")
+		MemoryTransferTaskResultV2 != 3 {
+		t.Fatalf("transfer enum changed")
 	}
 	if MemoryRuntimeTelemetrySchemaV3 != "tetra.runtime.memory.v3" {
 		t.Fatalf("telemetry schema = %q", MemoryRuntimeTelemetrySchemaV3)

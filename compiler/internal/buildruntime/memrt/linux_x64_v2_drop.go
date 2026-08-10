@@ -14,6 +14,7 @@ const (
 	dropLocalPointer int32 = -8 * (iota + 1)
 	dropLocalToken
 	dropLocalDomain
+	dropLocalAuthority
 	dropLocalRoot
 	dropLocalMetadata
 	dropLocalPageMap
@@ -37,7 +38,14 @@ const (
 	dropLocalSpanClassIndex
 	dropLocalSpanCacheShard
 	dropLocalRequested
-	dropFrameBytes = 224
+	dropLocalDomainArena
+	dropLocalAuthorityArena
+	dropLocalDomainSlot
+	dropLocalAuthoritySlot
+	dropLocalDomainOrdinal
+	dropLocalDomainPage
+	dropLocalDomainOperationAcquired
+	dropFrameBytes = 288
 )
 
 type memoryRuntimeDropEmitter struct {
@@ -64,7 +72,7 @@ func buildLinuxX64DirectDropCandidateObject() (*tobj.Object, error) {
 		runtimeabi.MemoryRuntimeDropFinishV2Symbol,
 	} {
 		contract, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(name)
-		if !ok || contract.ParamSlots != 3 || contract.ReturnSlots != 1 {
+		if !ok || contract.ParamSlots != 4 || contract.ReturnSlots != 1 {
 			return nil, fmt.Errorf("memory runtime v2 drop contract changed")
 		}
 		obj.Symbols = append(obj.Symbols, tobj.Symbol{
@@ -110,7 +118,7 @@ func addLinuxX64DropCandidate(
 		runtimeabi.MemoryRuntimeDropFinishV2Symbol,
 	} {
 		contract, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(name)
-		if !ok || contract.ParamSlots != 3 || contract.ReturnSlots != 1 {
+		if !ok || contract.ParamSlots != 4 || contract.ReturnSlots != 1 {
 			return nil, fmt.Errorf("memory runtime v2 drop contract changed")
 		}
 		obj.Symbols = append(obj.Symbols, tobj.Symbol{
@@ -159,13 +167,17 @@ func emitMemoryRuntimeDirectDropV2(
 	e.MovMem64RbpDispRdi(dropLocalPointer)
 	e.MovMem64RbpDispRsi(dropLocalToken)
 	e.MovMem64RbpDispRdx(dropLocalDomain)
-	emitDropValidateIdentityPair(ctx)
+	e.MovMem64RbpDispRcx(dropLocalAuthority)
+	e.XorEaxEax()
+	e.MovMem64RbpDispRax(dropLocalDomainOperationAcquired)
 	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
 	e.MovRaxRdi()
 	e.MovMem64RbpDispRax(dropLocalRoot)
 	emitWorkerRequireActiveLifecycle(e, dropLocalRoot, false, false)
+	emitDropValidateIdentityPair(ctx)
 	emitWorkerAcquireRegistryLock(e, dropLocalRoot)
 	emitWorkerRequireActiveLifecycle(e, dropLocalRoot, true, false)
+	emitDropResolveExpectedBinding(e, finish)
 	emitDropLookupMetadata(ctx)
 	if spanEnabled {
 		emitDropSpanAware(ctx, finish, remoteEnabled)
@@ -178,6 +190,69 @@ func emitMemoryRuntimeDirectDropV2(
 		}
 	}
 	return rootRelocAt
+}
+
+func emitDropResolveExpectedBinding(e *x64.Emitter, allowClosing bool) {
+	emitDomainLoadArenas(
+		e,
+		dropLocalRoot,
+		dropLocalDomainArena,
+		dropLocalAuthorityArena,
+		false,
+	)
+	emitDomainResolveOpenHandle(e, domainHandleLocals{
+		handle:         dropLocalDomain,
+		authority:      dropLocalAuthority,
+		root:           dropLocalRoot,
+		arena:          dropLocalDomainArena,
+		authorityArena: dropLocalAuthorityArena,
+		slot:           dropLocalDomainSlot,
+		authoritySlot:  dropLocalAuthoritySlot,
+		ordinal:        dropLocalDomainOrdinal,
+		page:           dropLocalDomainPage,
+		allowClosing:   allowClosing,
+	})
+	e.MovRaxFromRbpDisp(dropLocalDomainSlot)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryDomainOperationPinsOffset)
+	e.TestRaxRax()
+	lockClearAt := e.JgeRel32()
+	emitDomainLockedReturn(
+		e, dropLocalRoot, false,
+		runtimeabi.MemoryRuntimeV2StatusBusy,
+	)
+	patchMemoryRuntimeJump(e, lockClearAt, len(e.Buf))
+	emitDomainMovRdxImm64(e, math.MaxInt64)
+	e.Emit(0x48, 0x39, 0xd0)
+	pinsAt := emitWorkerJbRel32(e)
+	emitDomainLockedReturn(
+		e, dropLocalRoot, false,
+		runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
+	)
+	patchMemoryRuntimeJump(e, pinsAt, len(e.Buf))
+	e.AddRaxImm32(1)
+	e.MovMem64RdiDispRax(linuxX64MemoryDomainOperationPinsOffset)
+	e.MovEaxImm32(1)
+	e.MovMem64RbpDispRax(dropLocalDomainOperationAcquired)
+}
+
+func emitDropReleaseDomainOperation(ctx memoryRuntimeDropEmitter) {
+	e := ctx.e
+	e.MovRaxFromRbpDisp(dropLocalDomainOperationAcquired)
+	e.TestRaxRax()
+	doneAt := e.JzRel32()
+	e.XorEaxEax()
+	e.MovMem64RbpDispRax(dropLocalDomainOperationAcquired)
+	e.MovRaxFromRbpDisp(dropLocalDomainSlot)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryDomainOperationPinsOffset)
+	e.TestRaxRax()
+	nonzeroAt := e.JnzRel32()
+	emitDropFatal(ctx, "MEMRT2008")
+	patchMemoryRuntimeJump(e, nonzeroAt, len(e.Buf))
+	e.Emit(0x48, 0x83, 0xe8, 0x01)
+	e.MovMem64RdiDispRax(linuxX64MemoryDomainOperationPinsOffset)
+	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
 }
 
 func emitDropValidateIdentityPair(ctx memoryRuntimeDropEmitter) {
@@ -327,6 +402,12 @@ func emitDropValidateMetadata(
 	domainAt := e.JzRel32()
 	emitDropFatal(ctx, "MEMRT2007")
 	patchMemoryRuntimeJump(e, domainAt, len(e.Buf))
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectAuthorityOffset)
+	emitWorkerMovRdxFromRbpDisp(e, dropLocalAuthority)
+	e.Emit(0x48, 0x39, 0xd0)
+	authorityAt := e.JzRel32()
+	emitDropFatal(ctx, "MEMRT2007")
+	patchMemoryRuntimeJump(e, authorityAt, len(e.Buf))
 	e.MovRaxFromRbpDisp(dropLocalMetadata)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
@@ -372,11 +453,6 @@ func emitDropValidateDirectShape(ctx memoryRuntimeDropEmitter) {
 	usableAt := e.JzRel32()
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, usableAt, len(e.Buf))
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectMappingBytesOffset)
-	e.Emit(0x48, 0x39, 0xc8) // cmp rax, rcx
-	mappingAt := e.JzRel32()
-	emitDropFatal(ctx, "MEMRT2008")
-	patchMemoryRuntimeJump(e, mappingAt, len(e.Buf))
 	e.MovRaxRcx()
 	e.AddRaxImm32((1 << linuxX64MemoryPageShift) - 1)
 	e.Emit(0x48, 0xc1, 0xe8, byte(linuxX64MemoryPageShift))
@@ -466,6 +542,7 @@ func emitDropBeginCommit(ctx memoryRuntimeDropEmitter) {
 	e.ShlRaxImm8(32)
 	e.Emit(0x48, 0x83, 0xc8, byte(linuxX64MemoryDirectStateDropping))
 	e.MovMem64RdiDispRax(linuxX64MemoryDirectControlOffset)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
@@ -496,6 +573,7 @@ func emitDropFinishCommit(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
 	unmappedAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(dropLocalErrno)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
@@ -516,26 +594,14 @@ func emitDropFinishCommit(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
 	e.MovMem64RdiDispRax(linuxX64MemoryRootLiveCountOffset)
 	emitTelemetryDirectDropComplete(e, false)
 	emitDropDebitCurrentDomain(ctx, false)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
 
 func emitDropDebitCurrentDomain(ctx memoryRuntimeDropEmitter, span bool) {
 	e := ctx.e
-	e.MovRaxFromRbpDisp(dropLocalDomain)
-	emitDomainMovRdxImm64(e, runtimeabi.MemoryProcessRootDomainHandleV2)
-	e.Emit(0x48, 0x39, 0xd0)
-	processAt := e.JzRel32()
-	emitDomainResolveOpenHandle(e, domainHandleLocals{
-		handle:  dropLocalDomain,
-		root:    dropLocalRoot,
-		arena:   dropLocalRemoteArena,
-		slot:    dropLocalOwnerTLS,
-		ordinal: dropLocalRemoteLane,
-		page:    dropLocalRemoteLogical,
-		openAPI: false,
-	})
-	e.MovRaxFromRbpDisp(dropLocalOwnerTLS)
+	e.MovRaxFromRbpDisp(dropLocalDomainSlot)
 	e.MovRdiRax()
 	emitDropSubDomainCounter(
 		ctx, linuxX64MemoryDomainRequestedBytesOffset, dropLocalRequested,
@@ -548,9 +614,9 @@ func emitDropDebitCurrentDomain(ctx memoryRuntimeDropEmitter, span bool) {
 		ctx, linuxX64MemoryDomainUsableBytesOffset, usableLocal,
 	)
 	emitDropSubDomainCounter(
-		ctx, linuxX64MemoryDomainLiveBytesOffset, usableLocal,
+		ctx, linuxX64MemoryDomainLiveBytesOffset, dropLocalRequested,
 	)
-	e.MovRaxFromRbpDisp(dropLocalOwnerTLS)
+	e.MovRaxFromRbpDisp(dropLocalDomainSlot)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(linuxX64MemoryDomainLiveBlocksOffset)
 	e.TestRaxRax()
@@ -559,7 +625,6 @@ func emitDropDebitCurrentDomain(ctx memoryRuntimeDropEmitter, span bool) {
 	patchMemoryRuntimeJump(e, liveAt, len(e.Buf))
 	e.Emit(0x48, 0x83, 0xe8, 0x01)
 	e.MovMem64RdiDispRax(linuxX64MemoryDomainLiveBlocksOffset)
-	patchMemoryRuntimeJump(e, processAt, len(e.Buf))
 }
 
 func emitDropSubDomainCounter(
@@ -586,6 +651,7 @@ func emitDropLoadCurrentTLSForTelemetry(ctx memoryRuntimeDropEmitter) {
 	currentFSAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(dropLocalErrno)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, currentFSAt, len(e.Buf))

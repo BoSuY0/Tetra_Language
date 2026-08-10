@@ -343,6 +343,11 @@ func emitAllocateCommitReusedSpanLocked(e *x64.Emitter) {
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(allocateLocalDomain)
 	e.MovMem64RdiDispRax(0)
+	e.MovRaxFromRbpDisp(allocateLocalSpanBlockCursor)
+	e.AddRaxImm32(linuxX64MemorySpanAuthorityTableOffset)
+	e.MovRdiRax()
+	e.MovRaxFromRbpDisp(allocateLocalAuthority)
+	e.MovMem64RdiDispRax(0)
 
 	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
 	e.MovRdiRax()
@@ -354,6 +359,7 @@ func emitAllocateCommitReusedSpanLocked(e *x64.Emitter) {
 	e.MovMem64RbpDispRax(allocateLocalToken)
 
 	emitAllocateIncrementRootQword(e, linuxX64MemoryRootLiveCountOffset)
+	emitAllocateCreditDomainLocked(e, allocateLocalSpanBlockSize)
 	e.MovRaxFromRbpDisp(allocateLocalSpanReuseState)
 	e.CmpEaxImm32(int32(linuxX64MemorySpanStateDecommitted))
 	decommittedAt := e.JzRel32()
@@ -371,10 +377,13 @@ func emitAllocateCommitReusedSpanLocked(e *x64.Emitter) {
 		{runtimeabi.MemoryAllocationRecordV2PayloadOffset, allocateLocalSpanReusePayload},
 		{runtimeabi.MemoryAllocationRecordV2TokenOffset, allocateLocalToken},
 		{runtimeabi.MemoryAllocationRecordV2UsableBytesOffset, allocateLocalSpanBlockSize},
+		{runtimeabi.MemoryAllocationRecordV2DomainOffset, allocateLocalDomain},
+		{runtimeabi.MemoryAllocationRecordV2AuthorityOffset, allocateLocalAuthority},
 	} {
 		e.MovRaxFromRbpDisp(field.local)
 		e.MovMem64RdiDispRax(field.offset)
 	}
+	emitAllocateReleaseDomainOperation(e)
 	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
 	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
@@ -474,6 +483,11 @@ func emitAllocateCommitSpanLocked(e *x64.Emitter, remoteEnabled bool) {
 	e.MovRdiRax()
 	e.MovRaxFromRbpDisp(allocateLocalDomain)
 	e.MovMem64RdiDispRax(0)
+	e.MovRaxFromRbpDisp(allocateLocalSpanBlockSlot)
+	e.AddRaxImm32(linuxX64MemorySpanAuthorityTableOffset)
+	e.MovRdiRax()
+	e.MovRaxFromRbpDisp(allocateLocalAuthority)
+	e.MovMem64RdiDispRax(0)
 
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)
 	e.ShlRaxImm8(32)
@@ -516,6 +530,7 @@ func emitAllocateCommitSpanLocked(e *x64.Emitter, remoteEnabled bool) {
 	emitAllocateIncrementRootQword(e, linuxX64MemoryRootDirectIssuedOffset)
 	emitAllocateIncrementRootQword(e, linuxX64MemoryRootSpanIssuedOffset)
 	emitAllocateIncrementRootQword(e, linuxX64MemoryRootLiveCountOffset)
+	emitAllocateCreditDomainLocked(e, allocateLocalSpanBlockSize)
 	emitTelemetrySpanAllocationCommitted(e, true, true, false, false)
 
 	e.MovRaxFromRbpDisp(allocateLocalOutput)
@@ -527,10 +542,13 @@ func emitAllocateCommitSpanLocked(e *x64.Emitter, remoteEnabled bool) {
 		{runtimeabi.MemoryAllocationRecordV2PayloadOffset, allocateLocalPayload},
 		{runtimeabi.MemoryAllocationRecordV2TokenOffset, allocateLocalToken},
 		{runtimeabi.MemoryAllocationRecordV2UsableBytesOffset, allocateLocalSpanBlockSize},
+		{runtimeabi.MemoryAllocationRecordV2DomainOffset, allocateLocalDomain},
+		{runtimeabi.MemoryAllocationRecordV2AuthorityOffset, allocateLocalAuthority},
 	} {
 		e.MovRaxFromRbpDisp(field.local)
 		e.MovMem64RdiDispRax(field.offset)
 	}
+	emitAllocateReleaseDomainOperation(e)
 	emitWorkerReleaseRegistryLock(e, allocateLocalRoot)
 	emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }

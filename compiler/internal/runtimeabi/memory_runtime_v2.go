@@ -23,7 +23,27 @@ const (
 	MemoryRuntimeV2OrderedProviderRegistryDigestHex = "a88b4189dc1a2e04498235d4659e76739b13c5a1b8b87084d1d819745ff56419"
 	MemoryRuntimeV2FullProviderDigestHex            = "7388830e6fa9f9604bf27fcd935db87bb25f2e93cbc1f536717709b7d8a05c61"
 	MemoryRuntimeTelemetryWireDigestV4Hex           = "5ae596c4784f72e92890609337c6ce392fe086809243ef73a026ad3da3697d65"
+	MemoryRuntimeDomainOwnerLayoutDigestHex         = "3fe03a53c2a723b5325b3a06b3ec963880cbd613974702bff9a159e406e8d42f"
+	MemoryRuntimeAllocatorAuthorityLayoutDigestHex  = "c0f3f64bee3187b08918adfec21ffc12f3c069e8dbfcb96850a06fff6f53b273"
+	MemoryRuntimeProcessRootLayoutDigestHex         = "c0af2b45eb58f91707dfda21e31ccaa0f128fad658b0a2e3e3b585d0dfb6aa33"
+	MemoryRuntimeTypedOwnerDirectoryLayoutDigestHex = "91baf082ea2cf652bf8bb26c8254469ea360f6afdddbe0498a1bfec2f1ff6ab0"
 )
+
+func MemoryRuntimeDomainOwnerLayoutDigest() [32]byte {
+	return mustMemoryRuntimeV2DigestHex(MemoryRuntimeDomainOwnerLayoutDigestHex)
+}
+
+func MemoryRuntimeAllocatorAuthorityLayoutDigest() [32]byte {
+	return mustMemoryRuntimeV2DigestHex(MemoryRuntimeAllocatorAuthorityLayoutDigestHex)
+}
+
+func MemoryRuntimeProcessRootLayoutDigest() [32]byte {
+	return mustMemoryRuntimeV2DigestHex(MemoryRuntimeProcessRootLayoutDigestHex)
+}
+
+func MemoryRuntimeTypedOwnerDirectoryLayoutDigest() [32]byte {
+	return mustMemoryRuntimeV2DigestHex(MemoryRuntimeTypedOwnerDirectoryLayoutDigestHex)
+}
 
 const (
 	MemoryRuntimeInitV2Symbol              = "__tetra_memory_init_v2"
@@ -801,10 +821,6 @@ const (
 	MemoryTransferTaskPayloadV2
 	MemoryTransferTaskResultV2
 )
-
-type MemoryAllocateFlagsV2 uint64
-
-const MemoryAllocateFlagsNoneV2 MemoryAllocateFlagsV2 = 0
 
 const (
 	WorkerSpanHeapV2Alignment       uint64 = 16

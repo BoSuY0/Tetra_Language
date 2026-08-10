@@ -59,6 +59,7 @@ func emitDropPublishBoundedSpanCache(ctx memoryRuntimeDropEmitter) {
 	unmappedAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(dropLocalErrno)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))

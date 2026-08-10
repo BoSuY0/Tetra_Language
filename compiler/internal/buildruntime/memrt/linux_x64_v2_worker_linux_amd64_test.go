@@ -777,17 +777,9 @@ func workerShutdownUnmapFailureObjectForTest() *tobj.Object {
 		191,
 		&doneJumps,
 	)
-	e.Emit(
-		0x49,
-		0xc7,
-		0x44,
-		0x24,
-		byte(linuxX64MemoryRootWorkerArenaOffset),
-		0x01,
-		0x00,
-		0x00,
-		0x00,
-	) // mov qword [r12+worker_arena], 1
+	e.Emit(0x49, 0xc7, 0x84, 0x24) // mov qword [r12+worker_arena], 1
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootWorkerArenaOffset))
+	emitWorkerUint32ForTest(e, 1)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
 	const packedEINVAL = uint64(22)<<32 |
 		uint64(runtimeabi.MemoryRuntimeV2StatusOSError)
@@ -812,17 +804,9 @@ func workerShutdownUnmapFailureObjectForTest() *tobj.Object {
 		195,
 		&doneJumps,
 	)
-	e.Emit(
-		0x49,
-		0xc7,
-		0x44,
-		0x24,
-		byte(linuxX64MemoryRootWorkerArenaOffset),
-		0,
-		0,
-		0,
-		0,
-	) // clear test-only invalid arena
+	e.Emit(0x49, 0xc7, 0x84, 0x24) // clear test-only invalid arena
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootWorkerArenaOffset))
+	emitWorkerUint32ForTest(e, 0)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
@@ -1464,7 +1448,8 @@ func emitWorkerRootQwordCheckForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(0x49, 0x8b, 0x44, 0x24, byte(offset)) // mov rax, [r12+offset]
+	e.Emit(0x49, 0x8b, 0x84, 0x24) // mov rax, [r12+disp32]
+	emitWorkerUint32ForTest(e, uint32(offset))
 	e.CmpRaxImm32(want)
 	matched := e.JzRel32()
 	emitLifecycleFailureForTest(e, failureCode, doneJumps)

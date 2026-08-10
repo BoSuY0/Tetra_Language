@@ -3,6 +3,7 @@
 package memrt
 
 import (
+	"encoding/binary"
 	"testing"
 
 	"tetra_language/compiler/internal/backend/x64"
@@ -16,10 +17,86 @@ func TestLinuxX64DomainCandidateExecutesNestedLifecycle(t *testing.T) {
 	runWorkerNativeMainForTest(t, candidate, mainObject, "domain-nested-lifecycle")
 }
 
-func TestLinuxX64DomainCandidateRetiresFullSlotPages(t *testing.T) {
+func TestLinuxX64DomainOwnerExactTypedPublisherFixture(t *testing.T) {
 	candidate := domainNativeCandidateForTest(t)
-	mainObject := domainRetiredPageObjectForTest()
-	runWorkerNativeMainForTest(t, candidate, mainObject, "domain-retired-page")
+	e := &x64.Emitter{}
+	relocs := make([]tobj.Reloc, 0, 8)
+	doneJumps := make([]int, 0, 8)
+	emitWorkerTestPrologue(e)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 1, &doneJumps,
+	)
+	emitDomainPrepareTypedOwnerForTest(
+		e, &relocs, runtimeabi.MemoryDomainOwnerTaskV2, 1, 0,
+	)
+	e.TestRaxRax()
+	preparedAt := e.JnzRel32()
+	emitLifecycleFailureForTest(e, 2, &doneJumps)
+	patchMemoryRuntimeJump(e, preparedAt, len(e.Buf))
+	emitWorkerTestEpilogue(e, doneJumps)
+	runWorkerNativeMainForTest(
+		t, candidate, memoryRuntimeMainObjectForTest(e.Buf, relocs),
+		"domain-owner-typed-publisher",
+	)
+}
+
+func TestLinuxX64DomainOwnerExactOpenPair(t *testing.T) {
+	candidate := domainNativeCandidateForTest(t)
+	e := &x64.Emitter{}
+	relocs := make([]tobj.Reloc, 0, 8)
+	doneJumps := make([]int, 0, 8)
+	emitWorkerTestPrologue(e)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 1, &doneJumps,
+	)
+	emitDomainOpenImmediateForTest(
+		e, &relocs,
+		runtimeabi.MemoryProcessRootDomainHandleV2,
+		runtimeabi.MemoryDomainTaskV2,
+		runtimeabi.MemoryDomainOwnerTaskV2,
+		1,
+		0,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 2, &doneJumps,
+	)
+	e.Emit(0x48, 0x85, 0xd2) // test rdx, rdx
+	domainAt := e.JnzRel32()
+	emitLifecycleFailureForTest(e, 3, &doneJumps)
+	patchMemoryRuntimeJump(e, domainAt, len(e.Buf))
+	e.Emit(0x4d, 0x85, 0xdb) // test r11, r11
+	authorityAt := e.JnzRel32()
+	emitLifecycleFailureForTest(e, 4, &doneJumps)
+	patchMemoryRuntimeJump(e, authorityAt, len(e.Buf))
+	emitWorkerTestEpilogue(e, doneJumps)
+	runWorkerNativeMainForTest(
+		t, candidate, memoryRuntimeMainObjectForTest(e.Buf, relocs),
+		"domain-owner-open-pair",
+	)
+}
+
+func TestLinuxX64DomainOwnerRequestRuntimeParentRequiresActiveRow(t *testing.T) {
+	candidate := domainNativeCandidateForTest(t)
+	mainObject := domainRequestRuntimeParentObjectForTest()
+	runWorkerNativeMainForTest(
+		t, candidate, mainObject, "domain-request-runtime-parent",
+	)
+}
+
+func TestLinuxX64DomainOwnerSurfaceUsesOneArenaAndRenderFirst(t *testing.T) {
+	candidate := domainNativeCandidateForTest(t)
+	mainObject := domainSurfaceOwnerLifecycleObjectForTest()
+	runWorkerNativeMainForTest(
+		t, candidate, mainObject, "domain-surface-owner-lifecycle",
+	)
+}
+
+func TestLinuxX64DomainCandidateReusesClosedPairedRows(t *testing.T) {
+	candidate := domainNativeCandidateForTest(t)
+	mainObject := domainPairedRowReuseObjectForTest()
+	runWorkerNativeMainForTest(t, candidate, mainObject, "domain-paired-row-reuse")
 }
 
 func TestLinuxX64DomainCandidateRejectsBusyAndTamperedDomains(t *testing.T) {
@@ -34,16 +111,16 @@ func TestLinuxX64DomainCandidateClosesChildAcrossSlotPages(t *testing.T) {
 	runWorkerNativeMainForTest(t, candidate, mainObject, "domain-cross-page-child")
 }
 
-func TestLinuxX64DomainCandidateRetiresBoundedHandleTable(t *testing.T) {
+func TestLinuxX64DomainCandidateRetiresMaxGenerationPair(t *testing.T) {
 	candidate := domainNativeCandidateForTest(t)
-	mainObject := domainHandleLimitObjectForTest()
-	runWorkerNativeMainForTest(t, candidate, mainObject, "domain-handle-limit")
+	mainObject := domainMaxGenerationRetirementObjectForTest()
+	runWorkerNativeMainForTest(t, candidate, mainObject, "domain-max-generation-retirement")
 }
 
-func TestLinuxX64DomainCandidateReturnsMmapErrorWithoutMutation(t *testing.T) {
+func TestLinuxX64DomainCandidateRejectsUnavailableTypedOwnerWithoutMutation(t *testing.T) {
 	candidate := domainNativeCandidateForTest(t)
-	mainObject := domainMmapFailureObjectForTest()
-	runWorkerNativeMainForTest(t, candidate, mainObject, "domain-mmap-failure")
+	mainObject := domainUnavailableTypedOwnerObjectForTest()
+	runWorkerNativeMainForTest(t, candidate, mainObject, "domain-unavailable-typed-owner")
 }
 
 func TestLinuxX64DomainCandidateRollsBackShutdownUnmapError(t *testing.T) {
@@ -52,10 +129,10 @@ func TestLinuxX64DomainCandidateRollsBackShutdownUnmapError(t *testing.T) {
 	runWorkerNativeMainForTest(t, candidate, mainObject, "domain-shutdown-unmap-failure")
 }
 
-func TestLinuxX64DomainCandidateRollsBackMadviseError(t *testing.T) {
+func TestLinuxX64DomainCandidateCloseIsIndependentOfMadvise(t *testing.T) {
 	candidate := domainNativeCandidateForTest(t)
-	mainObject := domainMadviseFailureObjectForTest()
-	runWorkerNativeMainForTest(t, candidate, mainObject, "domain-madvise-failure")
+	mainObject := domainMadviseIndependentCloseObjectForTest()
+	runWorkerNativeMainForTest(t, candidate, mainObject, "domain-madvise-independent")
 }
 
 func TestLinuxX64DomainCandidateSerializesConcurrentOpenAndClose(t *testing.T) {
@@ -113,6 +190,316 @@ func domainNativeCandidateForTest(t *testing.T) *tobj.Object {
 		t.Fatalf("buildLinuxX64DomainCandidateObject: %v", err)
 	}
 	return addLifecycleRootProbeForTest(candidate)
+}
+
+func domainRequestRuntimeParentObjectForTest() *tobj.Object {
+	e := &x64.Emitter{}
+	relocs := make([]tobj.Reloc, 0, 24)
+	doneJumps := make([]int, 0, 32)
+	emitWorkerTestPrologue(e)
+	e.SubRspImm32(64)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 5, &doneJumps,
+	)
+	// A Process parent identity is exact, not merely a Process kind tag.
+	emitDomainPrepareTypedOwnerForTest(
+		e, &relocs, runtimeabi.MemoryDomainOwnerRequestV2, 2,
+		runtimeabi.MemoryRequestBudgetBytesV2,
+	)
+	e.MovMem64RspDispRax(48)
+	e.MovRdiRax()
+	e.MovMem32RdiDispImm32(4, 1)
+	e.MovRaxImm64(2)
+	e.MovMem64RdiDispRax(24)
+	e.MovRaxImm64(1)
+	e.MovMem64RdiDispRax(40)
+	e.MovRaxFromRspDisp(48)
+	emitDomainMovRdiImm64ForTest(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	emitDomainMovRsiImm64ForTest(e, runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
+	emitDomainOpenTailForTest(
+		e, &relocs, runtimeabi.MemoryDomainRequestV2,
+		runtimeabi.MemoryDomainOwnerRequestV2, 2,
+		runtimeabi.MemoryRequestBudgetBytesV2,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusDomainMismatch, 6, &doneJumps,
+	)
+	e.MovRaxFromRspDisp(48)
+	e.MovRdiRax()
+	e.MovMem32RdiDispImm32(0, 0)
+
+	// Publish a Request OPENING row whose recorded parent is Runtime handle 1.
+	// The first open must fail because that exact Runtime row is not ACTIVE yet.
+	emitDomainPrepareTypedOwnerForTest(
+		e, &relocs, runtimeabi.MemoryDomainOwnerRequestV2, 1,
+		runtimeabi.MemoryRequestBudgetBytesV2,
+	)
+	e.MovMem64RspDispRax(0)
+	e.MovRdiRax()
+	e.MovMem32RdiDispImm32(4, 0)
+	e.MovRaxImm64(uint64(runtimeabi.MemoryDomainOwnerRuntimeV2))
+	e.MovMem64RdiDispRax(16)
+	e.MovRaxImm64(1)
+	e.MovMem64RdiDispRax(24)
+	e.MovMem64RdiDispRax(32)
+	e.MovMem64RdiDispRax(40)
+	e.MovRaxFromRspDisp(0)
+	emitDomainMovRdiImm64ForTest(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	emitDomainMovRsiImm64ForTest(e, runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
+	emitDomainOpenTailForTest(
+		e, &relocs, runtimeabi.MemoryDomainRequestV2,
+		runtimeabi.MemoryDomainOwnerRequestV2, 1,
+		runtimeabi.MemoryRequestBudgetBytesV2,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusStaleHandle, 7, &doneJumps,
+	)
+
+	// Open and activate the exact Runtime parent row.
+	emitDomainPrepareTypedOwnerForTest(
+		e, &relocs, runtimeabi.MemoryDomainOwnerRuntimeV2, 1,
+		runtimeabi.MemoryRuntimeKernelBudgetBytesV2,
+	)
+	e.MovMem64RspDispRax(8)
+	e.MovRdiRax()
+	e.MovMem32RdiDispImm32(4, 0)
+	e.MovRaxFromRdiDisp(32)
+	e.AddRaxImm32(1)
+	e.MovMem64RdiDispRax(32)
+	e.MovRaxFromRspDisp(8)
+	emitDomainMovRdiImm64ForTest(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	emitDomainMovRsiImm64ForTest(e, runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
+	emitDomainOpenTailForTest(
+		e, &relocs, runtimeabi.MemoryDomainExternalV2,
+		runtimeabi.MemoryDomainOwnerRuntimeV2, 1,
+		runtimeabi.MemoryRuntimeKernelBudgetBytesV2,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusStaleHandle, 8, &doneJumps,
+	)
+	runtimeDigest, ok := runtimeabi.MemoryRuntimeOwnerContractDigestV2(1)
+	if !ok {
+		panic("test Runtime owner contract digest is unavailable")
+	}
+	e.MovRaxFromRspDisp(8)
+	e.MovRdiRax()
+	e.MovRaxImm64(binary.LittleEndian.Uint64(runtimeDigest[:8]))
+	e.MovMem64RdiDispRax(32)
+	e.MovRaxFromRspDisp(8)
+	emitDomainMovRdiImm64ForTest(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	emitDomainMovRsiImm64ForTest(e, runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
+	emitDomainOpenTailForTest(
+		e, &relocs, runtimeabi.MemoryDomainExternalV2,
+		runtimeabi.MemoryDomainOwnerRuntimeV2, 1,
+		runtimeabi.MemoryRuntimeKernelBudgetBytesV2,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 9, &doneJumps,
+	)
+	e.Emit(0x48, 0x89, 0x54, 0x24, 0x10) // mov [rsp+16], rdx
+	e.Emit(0x4c, 0x89, 0x5c, 0x24, 0x18) // mov [rsp+24], r11
+	e.MovRaxFromRspDisp(8)
+	e.MovRdiRax()
+	e.MovMem32RdiDispImm32(0, 2)
+
+	// ACTIVE alone is insufficient when the Runtime row's sealed subsystem
+	// contract identity has drifted.
+	e.MovRaxFromRdiDisp(32)
+	e.AddRaxImm32(1)
+	e.MovMem64RdiDispRax(32)
+	e.MovRaxFromRspDisp(0)
+	emitDomainMovRdiImm64ForTest(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	emitDomainMovRsiImm64ForTest(e, runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
+	emitDomainOpenTailForTest(
+		e, &relocs, runtimeabi.MemoryDomainRequestV2,
+		runtimeabi.MemoryDomainOwnerRequestV2, 1,
+		runtimeabi.MemoryRequestBudgetBytesV2,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusStaleHandle, 10, &doneJumps,
+	)
+	e.MovRaxFromRspDisp(8)
+	e.MovRdiRax()
+	e.MovRaxImm64(binary.LittleEndian.Uint64(runtimeDigest[:8]))
+	e.MovMem64RdiDispRax(32)
+
+	// The same Request row now authenticates and opens under the process pair.
+	e.MovRaxFromRspDisp(0)
+	emitDomainMovRdiImm64ForTest(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	emitDomainMovRsiImm64ForTest(e, runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
+	emitDomainOpenTailForTest(
+		e, &relocs, runtimeabi.MemoryDomainRequestV2,
+		runtimeabi.MemoryDomainOwnerRequestV2, 1,
+		runtimeabi.MemoryRequestBudgetBytesV2,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 11, &doneJumps,
+	)
+	e.Emit(0x48, 0x89, 0x54, 0x24, 0x20) // mov [rsp+32], rdx
+	e.Emit(0x4c, 0x89, 0x5c, 0x24, 0x28) // mov [rsp+40], r11
+	e.MovRaxFromRspDisp(0)
+	e.MovRdiRax()
+	e.MovMem32RdiDispImm32(0, 3)
+
+	e.Emit(0x48, 0x8b, 0x7c, 0x24, 0x20) // mov rdi, [rsp+32]
+	e.MovRsiFromRspDisp(40)
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerRequestV2))
+	emitDomainMovRcxImm64ForTest(e, 1)
+	e.MovR8dImm32(1)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 12, &doneJumps,
+	)
+	e.MovRaxFromRspDisp(0)
+	e.MovRdiRax()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(48)
+	e.MovMem64RdiDispRax(56)
+	e.MovMem32RdiDispImm32(0, 0)
+
+	e.MovRaxFromRspDisp(8)
+	e.MovRdiRax()
+	e.MovMem32RdiDispImm32(0, 3)
+	e.Emit(0x48, 0x8b, 0x7c, 0x24, 0x10) // mov rdi, [rsp+16]
+	e.MovRsiFromRspDisp(24)
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerRuntimeV2))
+	emitDomainMovRcxImm64ForTest(e, 1)
+	e.MovR8dImm32(1)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 13, &doneJumps,
+	)
+	e.MovRaxFromRspDisp(8)
+	e.MovRdiRax()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(16)
+	e.MovMem64RdiDispRax(24)
+	e.MovMem32RdiDispImm32(0, 4)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 14, &doneJumps,
+	)
+	e.XorEaxEax()
+	doneAt := len(e.Buf)
+	for _, jump := range doneJumps {
+		patchMemoryRuntimeJump(e, jump, doneAt)
+	}
+	e.AddRspImm32(64)
+	emitWorkerTestRestoreAndReturn(e)
+	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
+}
+
+func domainSurfaceOwnerLifecycleObjectForTest() *tobj.Object {
+	e := &x64.Emitter{}
+	relocs := make([]tobj.Reloc, 0, 24)
+	doneJumps := make([]int, 0, 24)
+	emitWorkerTestPrologue(e)
+	e.SubRspImm32(64)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 20, &doneJumps,
+	)
+
+	// Both directory entries are bound to one arena, but Text cannot open
+	// until the matching Render pair is ACTIVE.
+	emitDomainPrepareTypedOwnerForTest(
+		e, &relocs, runtimeabi.MemoryDomainOwnerSurfaceTextV2, 1,
+		runtimeabi.MemorySurfaceTextBudgetBytesV2,
+	)
+	e.MovMem64RspDispRax(0)
+	emitDomainMovRdiImm64ForTest(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	emitDomainMovRsiImm64ForTest(e, runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
+	emitDomainOpenTailForTest(
+		e, &relocs, runtimeabi.MemoryDomainSurfaceTextV2,
+		runtimeabi.MemoryDomainOwnerSurfaceTextV2, 1,
+		runtimeabi.MemorySurfaceTextBudgetBytesV2,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusStaleHandle, 21, &doneJumps,
+	)
+
+	emitDomainPrepareTypedOwnerForTest(
+		e, &relocs, runtimeabi.MemoryDomainOwnerSurfaceRenderV2, 1,
+		runtimeabi.MemorySurfaceRenderBudgetBytesV2,
+	)
+	e.MovMem64RspDispRax(0)
+	emitDomainMovRdiImm64ForTest(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	emitDomainMovRsiImm64ForTest(e, runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
+	emitDomainOpenTailForTest(
+		e, &relocs, runtimeabi.MemoryDomainSurfaceRenderV2,
+		runtimeabi.MemoryDomainOwnerSurfaceRenderV2, 1,
+		runtimeabi.MemorySurfaceRenderBudgetBytesV2,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 22, &doneJumps,
+	)
+	e.Emit(0x48, 0x89, 0x54, 0x24, 0x08) // mov [rsp+8], rdx
+	e.Emit(0x4c, 0x89, 0x5c, 0x24, 0x10) // mov [rsp+16], r11
+
+	emitDomainPrepareTypedOwnerForTest(
+		e, &relocs, runtimeabi.MemoryDomainOwnerSurfaceTextV2, 1,
+		runtimeabi.MemorySurfaceTextBudgetBytesV2,
+	)
+	e.MovMem64RspDispRax(0)
+	emitDomainMovRdiImm64ForTest(e, runtimeabi.MemoryProcessRootDomainHandleV2)
+	emitDomainMovRsiImm64ForTest(e, runtimeabi.MemoryProcessRootAllocatorAuthorityV1)
+	emitDomainOpenTailForTest(
+		e, &relocs, runtimeabi.MemoryDomainSurfaceTextV2,
+		runtimeabi.MemoryDomainOwnerSurfaceTextV2, 1,
+		runtimeabi.MemorySurfaceTextBudgetBytesV2,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 23, &doneJumps,
+	)
+	e.Emit(0x48, 0x89, 0x54, 0x24, 0x18) // mov [rsp+24], rdx
+	e.Emit(0x4c, 0x89, 0x5c, 0x24, 0x20) // mov [rsp+32], r11
+	e.MovRaxFromRspDisp(0)
+	e.MovRdiRax()
+	e.MovMem32RdiDispImm32(0, 3)
+
+	e.Emit(0x48, 0x8b, 0x7c, 0x24, 0x18) // mov rdi, [rsp+24]
+	e.MovRsiFromRspDisp(32)
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerSurfaceTextV2))
+	emitDomainMovRcxImm64ForTest(e, 1)
+	e.MovR8dImm32(1)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 24, &doneJumps,
+	)
+	e.MovRaxFromRspDisp(0)
+	e.MovRdiRax()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(32)
+	e.MovMem64RdiDispRax(40)
+
+	e.Emit(0x48, 0x8b, 0x7c, 0x24, 0x08) // mov rdi, [rsp+8]
+	e.MovRsiFromRspDisp(16)
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerSurfaceRenderV2))
+	emitDomainMovRcxImm64ForTest(e, 1)
+	e.MovR8dImm32(1)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 25, &doneJumps,
+	)
+	e.MovRaxFromRspDisp(0)
+	e.MovRdiRax()
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(16)
+	e.MovMem64RdiDispRax(24)
+	e.MovMem32RdiDispImm32(0, 4)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 26, &doneJumps,
+	)
+	e.XorEaxEax()
+	doneAt := len(e.Buf)
+	for _, jump := range doneJumps {
+		patchMemoryRuntimeJump(e, jump, doneAt)
+	}
+	e.AddRspImm32(64)
+	emitWorkerTestRestoreAndReturn(e)
+	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
 func domainNestedLifecycleObjectForTest() *tobj.Object {
@@ -235,34 +622,35 @@ func domainNestedLifecycleObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	e.Emit(0x49, 0x89, 0xd5) // mov r13, rdx
+	e.Emit(0x4c, 0x89, 0xdb) // mov rbx, r11
 	emitDomainHandleCheckForTest(e, 13, 0x0000000100000002, 31, &doneJumps)
 	emitDomainRootCountsForTest(e, 1, 1, 32, &doneJumps)
-	emitDomainFirstSlotQwordForTest(
+	emitDomainFirstSlotDwordForTest(
 		e,
-		linuxX64MemoryDomainKindOffset,
+		linuxX64MemoryDomainKindOwnerOffset,
 		uint32(runtimeabi.MemoryDomainTaskV2),
-		32,
+		132,
 		&doneJumps,
 	)
-	emitDomainFirstSlotQwordForTest(
+	emitDomainFirstSlotDwordForTest(
 		e,
-		linuxX64MemoryDomainOwnerKindOffset,
+		linuxX64MemoryDomainKindOwnerOffset+4,
 		uint32(runtimeabi.MemoryDomainOwnerTaskV2),
-		32,
+		133,
 		&doneJumps,
 	)
 	emitDomainFirstSlotQwordForTest(
 		e,
-		linuxX64MemoryDomainOwnerIDOffset,
+		linuxX64MemoryDomainOwnerHandleOffset,
 		11,
-		32,
+		134,
 		&doneJumps,
 	)
-	emitDomainFirstSlotQwordForTest(
+	emitDomainFirstSlotQwordValueForTest(
 		e,
 		linuxX64MemoryDomainBudgetOffset,
-		0,
-		32,
+		runtimeabi.MemoryTaskBudgetBytesV2,
+		135,
 		&doneJumps,
 	)
 	emitDomainOpenImmediateForTest(
@@ -287,8 +675,8 @@ func domainNestedLifecycleObjectForTest() *tobj.Object {
 		e,
 		&relocs,
 		13,
-		runtimeabi.MemoryDomainActorV2,
-		runtimeabi.MemoryDomainOwnerActorV2,
+		runtimeabi.MemoryDomainRequestV2,
+		runtimeabi.MemoryDomainOwnerRequestV2,
 		22,
 		^uint64(0),
 	)
@@ -299,7 +687,8 @@ func domainNestedLifecycleObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	e.Emit(0x49, 0x89, 0xd7) // mov r15, rdx
-	emitDomainHandleCheckForTest(e, 15, 0x0000000200000003, 35, &doneJumps)
+	e.Emit(0x4d, 0x89, 0xde) // mov r14, r11
+	emitDomainHandleCheckForTest(e, 15, 0x0000000100000003, 35, &doneJumps)
 	emitDomainRootCountsForTest(e, 2, 2, 36, &doneJumps)
 	emitDomainFirstSlotQwordForTest(
 		e,
@@ -317,7 +706,12 @@ func domainNestedLifecycleObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	emitDomainRootCountsForTest(e, 2, 2, 40, &doneJumps)
-	emitDomainCloseRegisterForTest(e, &relocs, 15)
+	e.Emit(0x4c, 0x89, 0xff) // mov rdi, r15
+	e.Emit(0x4c, 0x89, 0xf6) // mov rsi, r14
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerRequestV2))
+	emitDomainMovRcxImm64ForTest(e, 22)
+	e.MovR8dImm32(1)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -332,14 +726,24 @@ func domainNestedLifecycleObjectForTest() *tobj.Object {
 		45,
 		&doneJumps,
 	)
-	emitDomainCloseRegisterForTest(e, &relocs, 15)
+	e.Emit(0x4c, 0x89, 0xff) // mov rdi, r15
+	e.Emit(0x4c, 0x89, 0xf6) // mov rsi, r14
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerRequestV2))
+	emitDomainMovRcxImm64ForTest(e, 22)
+	e.MovR8dImm32(1)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusDomainClosed,
 		46,
 		&doneJumps,
 	)
-	emitDomainCloseRegisterForTest(e, &relocs, 13)
+	e.Emit(0x4c, 0x89, 0xef) // mov rdi, r13
+	e.Emit(0x48, 0x89, 0xde) // mov rsi, rbx
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerTaskV2))
+	emitDomainMovRcxImm64ForTest(e, 11)
+	e.MovR8dImm32(1)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
@@ -364,7 +768,12 @@ func domainNestedLifecycleObjectForTest() *tobj.Object {
 	)
 	emitWorkerZeroSecondResultForTest(e, 49, &doneJumps)
 	emitDomainRootCountsForTest(e, 2, 0, 49, &doneJumps)
-	emitDomainCloseRegisterForTest(e, &relocs, 13)
+	e.Emit(0x4c, 0x89, 0xef) // mov rdi, r13
+	e.Emit(0x48, 0x89, 0xde) // mov rsi, rbx
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerTaskV2))
+	emitDomainMovRcxImm64ForTest(e, 11)
+	e.MovR8dImm32(1)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusDomainClosed,
@@ -397,7 +806,7 @@ func domainNestedLifecycleObjectForTest() *tobj.Object {
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
-func domainRetiredPageObjectForTest() *tobj.Object {
+func domainPairedRowReuseObjectForTest() *tobj.Object {
 	e := &x64.Emitter{}
 	relocs := make([]tobj.Reloc, 0, 80)
 	doneJumps := make([]int, 0, 96)
@@ -429,6 +838,7 @@ func domainRetiredPageObjectForTest() *tobj.Object {
 		)
 		if index == 0 {
 			e.Emit(0x49, 0x89, 0xd5) // mov r13, rdx
+			e.Emit(0x4c, 0x89, 0xdb) // mov rbx, r11
 		}
 		e.Emit(0x49, 0x89, 0xd7) // mov r15, rdx
 		emitDomainCloseRegisterForTest(e, &relocs, 15)
@@ -446,44 +856,33 @@ func domainRetiredPageObjectForTest() *tobj.Object {
 		63,
 		&doneJumps,
 	)
-	e.Emit(
-		0x4d,
-		0x8b,
-		0x74,
-		0x24,
-		byte(linuxX64MemoryRootDomainArenaOffset),
-	) // mov r14, [r12+domain_arena]
-	e.Emit(0x41, 0xf6, 0x06, 0x01) // test byte [r14], 1
-	retiredAt := e.JnzRel32()
-	emitLifecycleFailureForTest(e, 65, &doneJumps)
-	patchRuntimeJumpForTest(e, retiredAt)
-	e.Emit(
-		0x41,
-		0x80,
-		0xbe,
-	) // cmp byte [r14+open_count], 0
-	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryDomainOpenCountOffset))
-	e.Emit(0x00)
-	openCountZeroAt := e.JzRel32()
-	emitLifecycleFailureForTest(e, 66, &doneJumps)
-	patchRuntimeJumpForTest(e, openCountZeroAt)
-
-	e.Emit(0x4c, 0x89, 0xf7) // mov rdi, r14
-	e.AddRdiImm32(linuxX64MemoryDomainHeaderBytes)
-	e.Emit(0xbe)
-	emitWorkerUint32ForTest(e, 4096)
-	e.XorEdxEdx() // PROT_NONE
-	e.MovEaxImm32(linuxSysMprotect)
-	e.Syscall()
-	e.TestRaxRax()
-	protectedAt := e.JzRel32()
-	emitLifecycleFailureForTest(e, 67, &doneJumps)
-	patchRuntimeJumpForTest(e, protectedAt)
-	emitDomainCloseRegisterForTest(e, &relocs, 13)
+	e.Emit(0x4d, 0x8b, 0xb4, 0x24) // mov r14, [r12+domain_arena]
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootDomainArenaOffset))
+	emitDomainHeaderDwordCheckForTest(
+		e, 14, linuxX64MemoryDomainHeaderABIVersionOffset, 2, 65, &doneJumps,
+	)
+	emitDomainHeaderDwordCheckForTest(
+		e, 14, linuxX64MemoryDomainHeaderVirginCursorOffset, 2, 66, &doneJumps,
+	)
+	emitDomainHeaderDwordCheckForTest(
+		e, 14, linuxX64MemoryDomainHeaderFreeCountOffset, 1, 67, &doneJumps,
+	)
+	emitDomainHeaderDwordCheckForTest(
+		e, 14, linuxX64MemoryDomainHeaderRetiredCountOffset, 0, 68, &doneJumps,
+	)
+	emitDomainHeaderDwordCheckForTest(
+		e, 14, linuxX64MemoryDomainHeaderLiveCountOffset, 1, 69, &doneJumps,
+	)
+	e.Emit(0x4c, 0x89, 0xef) // mov rdi, r13
+	e.Emit(0x48, 0x89, 0xde) // mov rsi, rbx
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerTaskV2))
+	emitDomainMovRcxImm64ForTest(e, 1)
+	e.MovR8dImm32(1)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
-		runtimeabi.MemoryRuntimeV2StatusDomainClosed,
-		68,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		173,
 		&doneJumps,
 	)
 	emitDomainOpenRegisterForTest(
@@ -497,16 +896,16 @@ func domainRetiredPageObjectForTest() *tobj.Object {
 	)
 	emitLifecycleStatusCheckForTest(
 		e,
-		runtimeabi.MemoryRuntimeV2StatusDomainClosed,
-		68,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		174,
 		&doneJumps,
 	)
-	emitWorkerZeroSecondResultForTest(e, 68, &doneJumps)
+	emitWorkerZeroSecondResultForTest(e, 175, &doneJumps)
 	emitDomainRootCountsForTest(
 		e,
 		linuxX64MemoryDomainSlotsPerPage,
 		0,
-		68,
+		176,
 		&doneJumps,
 	)
 
@@ -526,7 +925,7 @@ func domainRetiredPageObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	e.Emit(0x49, 0x89, 0xd7) // mov r15, rdx
-	emitDomainHandleCheckForTest(e, 15, 0x0000002100000022, 70, &doneJumps)
+	emitDomainHandleCheckForTest(e, 15, 0x0000002100000002, 70, &doneJumps)
 	emitDomainCloseRegisterForTest(e, &relocs, 15)
 	emitLifecycleStatusCheckForTest(
 		e,
@@ -666,7 +1065,7 @@ func domainBusyTamperedObjectForTest() *tobj.Object {
 	emitDomainCloseImmediateForTest(e, &relocs, 2)
 	emitLifecycleStatusCheckForTest(
 		e,
-		runtimeabi.MemoryRuntimeV2StatusInvalidArgument,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
 		86,
 		&doneJumps,
 	)
@@ -724,8 +1123,8 @@ func domainCrossPageChildObjectForTest() *tobj.Object {
 			e,
 			&relocs,
 			runtimeabi.MemoryProcessRootDomainHandleV2,
-			runtimeabi.MemoryDomainExternalV2,
-			runtimeabi.MemoryDomainOwnerRuntimeV2,
+			runtimeabi.MemoryDomainTaskV2,
+			runtimeabi.MemoryDomainOwnerTaskV2,
 			uint64(index+1),
 			0,
 		)
@@ -733,14 +1132,6 @@ func domainCrossPageChildObjectForTest() *tobj.Object {
 			e,
 			runtimeabi.MemoryRuntimeV2StatusOK,
 			93,
-			&doneJumps,
-		)
-		e.Emit(0x49, 0x89, 0xd7) // mov r15, rdx
-		emitDomainCloseRegisterForTest(e, &relocs, 15)
-		emitLifecycleStatusCheckForTest(
-			e,
-			runtimeabi.MemoryRuntimeV2StatusOK,
-			94,
 			&doneJumps,
 		)
 	}
@@ -760,6 +1151,7 @@ func domainCrossPageChildObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	e.Emit(0x49, 0x89, 0xd7) // mov r15, rdx
+	emitDomainHandleCheckForTest(e, 15, 0x0000000100000022, 95, &doneJumps)
 	emitDomainCloseRegisterForTest(e, &relocs, 15)
 	emitLifecycleStatusCheckForTest(
 		e,
@@ -767,6 +1159,21 @@ func domainCrossPageChildObjectForTest() *tobj.Object {
 		96,
 		&doneJumps,
 	)
+	for index := linuxX64MemoryDomainSlotsPerPage - 1; index >= 1; index-- {
+		emitDomainCloseExactImmediateForTest(
+			e,
+			&relocs,
+			uint64(1)<<32|uint64(index+2),
+			runtimeabi.MemoryDomainOwnerTaskV2,
+			uint64(index+1),
+		)
+		emitLifecycleStatusCheckForTest(
+			e,
+			runtimeabi.MemoryRuntimeV2StatusOK,
+			96,
+			&doneJumps,
+		)
+	}
 	emitDomainFirstSlotQwordForTest(
 		e,
 		linuxX64MemoryDomainChildCountOffset,
@@ -793,10 +1200,10 @@ func domainCrossPageChildObjectForTest() *tobj.Object {
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
-func domainHandleLimitObjectForTest() *tobj.Object {
+func domainMaxGenerationRetirementObjectForTest() *tobj.Object {
 	e := &x64.Emitter{}
 	relocs := make([]tobj.Reloc, 0, 8)
-	doneJumps := make([]int, 0, 24)
+	doneJumps := make([]int, 0, 32)
 	emitWorkerTestPrologue(e)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
@@ -807,9 +1214,6 @@ func domainHandleLimitObjectForTest() *tobj.Object {
 		102,
 		&doneJumps,
 	)
-	e.Emit(0x45, 0x31, 0xf6) // xor r14d, r14d
-	e.Emit(0x45, 0x31, 0xff) // xor r15d, r15d
-	loopAt := len(e.Buf)
 	emitDomainOpenImmediateForTest(
 		e,
 		&relocs,
@@ -825,12 +1229,7 @@ func domainHandleLimitObjectForTest() *tobj.Object {
 		103,
 		&doneJumps,
 	)
-	e.Emit(0x4c, 0x39, 0xfa) // cmp rdx, r15
-	uniqueAt := e.JnzRel32()
-	emitLifecycleFailureForTest(e, 104, &doneJumps)
-	patchRuntimeJumpForTest(e, uniqueAt)
 	e.Emit(0x49, 0x89, 0xd5) // mov r13, rdx
-	e.Emit(0x49, 0x89, 0xd7) // mov r15, rdx
 	emitDomainCloseRegisterForTest(e, &relocs, 13)
 	emitLifecycleStatusCheckForTest(
 		e,
@@ -838,17 +1237,11 @@ func domainHandleLimitObjectForTest() *tobj.Object {
 		105,
 		&doneJumps,
 	)
-	e.Emit(0x49, 0x83, 0xc6, 0x01) // inc r14
-	e.Emit(0x49, 0x81, 0xfe)
-	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryDomainSlotCount))
-	loopJumpAt := e.JnzRel32()
-	patchMemoryRuntimeJump(e, loopJumpAt, loopAt)
-	emitDomainHandleCheckForTest(
-		e,
-		15,
-		0x0001000000010001,
-		106,
-		&doneJumps,
+	emitDomainSetFirstSlotQwordForTest(
+		e, linuxX64MemoryDomainControlOffset, 0xffffffff00000004,
+	)
+	emitDomainSetAuthoritySlotQwordForTest(
+		e, 0, linuxX64MemoryAuthorityControlOffset, 0xffffffff00000004,
 	)
 
 	emitDomainOpenImmediateForTest(
@@ -862,24 +1255,41 @@ func domainHandleLimitObjectForTest() *tobj.Object {
 	)
 	emitLifecycleStatusCheckForTest(
 		e,
-		runtimeabi.MemoryRuntimeV2StatusResourceExhausted,
+		runtimeabi.MemoryRuntimeV2StatusOK,
 		106,
 		&doneJumps,
 	)
-	emitWorkerZeroSecondResultForTest(e, 107, &doneJumps)
-	emitDomainRootCountsForTest(e, linuxX64MemoryDomainSlotCount, 0, 108, &doneJumps)
+	e.Emit(0x49, 0x89, 0xd7) // mov r15, rdx
+	emitDomainHandleCheckForTest(e, 15, 0x0000000100000003, 107, &doneJumps)
+	emitDomainRootCountsForTest(e, 2, 1, 108, &doneJumps)
+	e.Emit(0x4d, 0x8b, 0xb4, 0x24) // mov r14, [r12+domain_arena]
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootDomainArenaOffset))
+	emitDomainHeaderDwordCheckForTest(
+		e, 14, linuxX64MemoryDomainHeaderVirginCursorOffset, 3, 109, &doneJumps,
+	)
+	emitDomainHeaderDwordCheckForTest(
+		e, 14, linuxX64MemoryDomainHeaderRetiredCountOffset, 1, 110, &doneJumps,
+	)
+	emitDomainHeaderDwordCheckForTest(
+		e, 14, linuxX64MemoryDomainHeaderLiveCountOffset, 2, 111, &doneJumps,
+	)
+	emitDomainCloseRegisterForTest(e, &relocs, 15)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 112, &doneJumps,
+	)
+	emitDomainRootCountsForTest(e, 2, 0, 113, &doneJumps)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
-		110,
+		115,
 		&doneJumps,
 	)
 	emitWorkerTestEpilogue(e, doneJumps)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
-func domainMmapFailureObjectForTest() *tobj.Object {
+func domainUnavailableTypedOwnerObjectForTest() *tobj.Object {
 	e := &x64.Emitter{}
 	relocs := make([]tobj.Reloc, 0, 4)
 	doneJumps := make([]int, 0, 16)
@@ -912,17 +1322,13 @@ func domainMmapFailureObjectForTest() *tobj.Object {
 		1,
 		0,
 	)
-	const packedENOMEM = uint64(12)<<32 |
-		uint64(runtimeabi.MemoryRuntimeV2StatusOSError)
-	emitWorkerPackedStatusCheckForTest(e, packedENOMEM, 113, &doneJumps)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusStaleHandle, 113, &doneJumps,
+	)
 	emitWorkerZeroSecondResultForTest(e, 114, &doneJumps)
 	emitDomainRootCountsForTest(e, 0, 0, 115, &doneJumps)
-	emitLifecycleRootQwordCheckForTest(
-		e,
-		linuxX64MemoryRootDomainArenaOffset,
-		0,
-		117,
-		&doneJumps,
+	emitDirectRootNonzeroCheckForTest(
+		e, linuxX64MemoryRootDomainArenaOffset, 117, &doneJumps,
 	)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
 	emitLifecycleStatusCheckForTest(
@@ -965,6 +1371,7 @@ func domainShutdownUnmapFailureObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	e.Emit(0x49, 0x89, 0xd5) // mov r13, rdx
+	e.Emit(0x4c, 0x89, 0xdb) // mov rbx, r11
 	emitDomainCloseRegisterForTest(e, &relocs, 13)
 	emitLifecycleStatusCheckForTest(
 		e,
@@ -972,13 +1379,8 @@ func domainShutdownUnmapFailureObjectForTest() *tobj.Object {
 		119,
 		&doneJumps,
 	)
-	e.Emit(
-		0x4d,
-		0x8b,
-		0x74,
-		0x24,
-		byte(linuxX64MemoryRootDomainArenaOffset),
-	) // mov r14, [r12+domain_arena]
+	e.Emit(0x4d, 0x8b, 0xb4, 0x24) // mov r14, [r12+domain_arena]
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootDomainArenaOffset))
 	emitDomainSetRootQwordForTest(e, linuxX64MemoryRootDomainArenaOffset, 1)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
 	const packedEINVAL = uint64(22)<<32 |
@@ -1004,14 +1406,14 @@ func domainShutdownUnmapFailureObjectForTest() *tobj.Object {
 		123,
 		&doneJumps,
 	)
-	e.Emit(
-		0x4d,
-		0x89,
-		0x74,
-		0x24,
-		byte(linuxX64MemoryRootDomainArenaOffset),
-	) // mov [r12+domain_arena], r14
-	emitDomainCloseRegisterForTest(e, &relocs, 13)
+	e.Emit(0x4d, 0x89, 0xb4, 0x24) // mov [r12+domain_arena], r14
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootDomainArenaOffset))
+	e.Emit(0x4c, 0x89, 0xef) // mov rdi, r13
+	e.Emit(0x48, 0x89, 0xde) // mov rsi, rbx
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerTaskV2))
+	emitDomainMovRcxImm64ForTest(e, 1)
+	e.MovR8dImm32(1)
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusDomainClosed,
@@ -1030,10 +1432,10 @@ func domainShutdownUnmapFailureObjectForTest() *tobj.Object {
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
-func domainMadviseFailureObjectForTest() *tobj.Object {
+func domainMadviseIndependentCloseObjectForTest() *tobj.Object {
 	e := &x64.Emitter{}
-	relocs := make([]tobj.Reloc, 0, 80)
-	doneJumps := make([]int, 0, 96)
+	relocs := make([]tobj.Reloc, 0, 8)
+	doneJumps := make([]int, 0, 24)
 	emitWorkerTestPrologue(e)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4) // mov r12, rax
@@ -1044,105 +1446,36 @@ func domainMadviseFailureObjectForTest() *tobj.Object {
 		190,
 		&doneJumps,
 	)
-	for index := 0; index < linuxX64MemoryDomainSlotsPerPage; index++ {
-		emitDomainOpenImmediateForTest(
-			e,
-			&relocs,
-			runtimeabi.MemoryProcessRootDomainHandleV2,
-			runtimeabi.MemoryDomainTaskV2,
-			runtimeabi.MemoryDomainOwnerTaskV2,
-			uint64(index+1),
-			0,
-		)
-		emitLifecycleStatusCheckForTest(
-			e,
-			runtimeabi.MemoryRuntimeV2StatusOK,
-			191,
-			&doneJumps,
-		)
-		if index == linuxX64MemoryDomainSlotsPerPage-1 {
-			e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx
-			continue
-		}
-		e.Emit(0x49, 0x89, 0xd7) // mov r15, rdx
-		emitDomainCloseRegisterForTest(e, &relocs, 15)
-		emitLifecycleStatusCheckForTest(
-			e,
-			runtimeabi.MemoryRuntimeV2StatusOK,
-			192,
-			&doneJumps,
-		)
-	}
-	emitDomainRootCountsForTest(
+	emitDomainOpenImmediateForTest(
 		e,
-		linuxX64MemoryDomainSlotsPerPage,
+		&relocs,
+		runtimeabi.MemoryProcessRootDomainHandleV2,
+		runtimeabi.MemoryDomainTaskV2,
+		runtimeabi.MemoryDomainOwnerTaskV2,
 		1,
-		193,
-		&doneJumps,
+		0,
 	)
-	emitLifecycleMmapForTest(e, lifecycleSharedBytes)
-	emitLifecycleMmapCheckForTest(e, 194, &doneJumps)
-	e.MovR13Rax()
-	e.Emit(0x49, 0x89, 0x5d, 0x28) // mov [r13+40], rbx
-	emitLifecycleMmapForTest(e, lifecycleChildStackBytes)
-	emitLifecycleMmapCheckForTest(e, 195, &doneJumps)
-	e.Emit(0x49, 0x89, 0xc6) // mov r14, rax
-	childAt := emitWorkerRaceCloneForTest(e, 14, 196, &doneJumps)
-	emitWorkerReleaseRaceChildrenForTest(e)
-	emitLifecycleWaitChildForTest(e, 197, &doneJumps)
-	e.Emit(0x49, 0x8b, 0x45, 0x08) // mov rax, [r13+8]
-	const packedEIO = uint64(5)<<32 |
-		uint64(runtimeabi.MemoryRuntimeV2StatusOSError)
-	emitWorkerPackedStatusCheckForTest(e, packedEIO, 198, &doneJumps)
-	emitDomainRootCountsForTest(
-		e,
-		linuxX64MemoryDomainSlotsPerPage,
-		1,
-		199,
-		&doneJumps,
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 191, &doneJumps,
 	)
-	emitDomainFirstPageHeaderCheckForTest(e, false, 1, 201, &doneJumps)
-	e.Emit(0x49, 0x8b, 0x7d, 0x28) // mov rdi, [r13+40]
+	e.Emit(0x49, 0x89, 0xd5) // mov r13, rdx
+	e.Emit(0x4c, 0x89, 0xdb) // mov rbx, r11
+	emitDomainInstallMadviseErrnoFilterForTest(e, 192)
+	e.Emit(0x4c, 0x89, 0xef) // mov rdi, r13
+	e.Emit(0x48, 0x89, 0xde) // mov rsi, rbx
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerTaskV2))
+	emitDomainMovRcxImm64ForTest(e, 1)
+	e.MovR8dImm32(1)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 	emitLifecycleStatusCheckForTest(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusOK,
-		203,
-		&doneJumps,
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 194, &doneJumps,
 	)
-	emitDomainRootCountsForTest(
-		e,
-		linuxX64MemoryDomainSlotsPerPage,
-		0,
-		204,
-		&doneJumps,
-	)
-	emitDomainFirstPageHeaderCheckForTest(e, true, 0, 206, &doneJumps)
+	emitDomainRootCountsForTest(e, 1, 0, 195, &doneJumps)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
 	emitLifecycleStatusCheckForTest(
-		e,
-		runtimeabi.MemoryRuntimeV2StatusOK,
-		208,
-		&doneJumps,
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 197, &doneJumps,
 	)
-	e.XorEaxEax()
-	parentDoneAt := len(e.Buf)
-	for _, jump := range doneJumps {
-		patchMemoryRuntimeJump(e, jump, parentDoneAt)
-	}
-	e.Emit(0x89, 0xc3) // mov ebx, eax
-	emitWorkerMunmapIfMappedForTest(e, 14, lifecycleChildStackBytes)
-	emitWorkerMunmapIfMappedForTest(e, 13, lifecycleSharedBytes)
-	e.Emit(0x89, 0xd8) // mov eax, ebx
-	emitWorkerTestRestoreAndReturn(e)
-
-	patchMemoryRuntimeJump(e, childAt, len(e.Buf))
-	emitWorkerRaceChildWaitForTest(e)
-	emitDomainInstallMadviseErrnoFilterForTest(e, 209)
-	e.Emit(0x49, 0x8b, 0x7d, 0x28) // mov rdi, [r13+40]
-	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
-	e.Emit(0x49, 0x89, 0x45, 0x08) // mov [r13+8], rax
-	emitWorkerChildExitForTest(e, 0)
+	emitWorkerTestEpilogue(e, doneJumps)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -1160,6 +1493,15 @@ func domainConcurrentOpenCloseObjectForTest() *tobj.Object {
 		125,
 		&doneJumps,
 	)
+	for ownerID := uint64(1); ownerID <= 2; ownerID++ {
+		emitDomainPrepareTypedOwnerForTest(
+			e, &relocs, runtimeabi.MemoryDomainOwnerTaskV2, ownerID, 0,
+		)
+		e.TestRaxRax()
+		publishedAt := e.JnzRel32()
+		emitLifecycleFailureForTest(e, 126, &doneJumps)
+		patchRuntimeJumpForTest(e, publishedAt)
+	}
 	emitLifecycleMmapForTest(e, lifecycleSharedBytes)
 	emitLifecycleMmapCheckForTest(e, 126, &doneJumps)
 	e.MovR13Rax()
@@ -1193,6 +1535,7 @@ func domainConcurrentOpenCloseObjectForTest() *tobj.Object {
 		&doneJumps,
 	)
 	e.Emit(0x49, 0x89, 0x55, 0x28) // mov [r13+40], rdx
+	e.Emit(0x4d, 0x89, 0x5d, 0x30) // mov [r13+48], r11
 	emitDomainResetRaceSharedForTest(e)
 	closeChild0At := emitWorkerRaceCloneForTest(e, 14, 140, &doneJumps)
 	closeChild1At := emitWorkerRaceCloneForTest(e, 15, 141, &doneJumps)
@@ -1222,13 +1565,17 @@ func domainConcurrentOpenCloseObjectForTest() *tobj.Object {
 	emitWorkerTestRestoreAndReturn(e)
 
 	patchMemoryRuntimeJump(e, openChild0At, len(e.Buf))
-	emitDomainRaceChildOpenForTest(e, &relocs, 8, 16, 1)
+	emitDomainRaceChildOpenForTest(e, &relocs, 8, 16, 48, 1)
 	patchMemoryRuntimeJump(e, openChild1At, len(e.Buf))
-	emitDomainRaceChildOpenForTest(e, &relocs, 24, 32, 2)
+	emitDomainRaceChildOpenForTest(e, &relocs, 24, 32, 56, 2)
 	patchMemoryRuntimeJump(e, closeChild0At, len(e.Buf))
-	emitDomainRaceChildCloseForTest(e, &relocs, 8)
+	emitDomainRaceChildCloseForTest(
+		e, &relocs, 8, runtimeabi.MemoryDomainOwnerActorV2, 3,
+	)
 	patchMemoryRuntimeJump(e, closeChild1At, len(e.Buf))
-	emitDomainRaceChildCloseForTest(e, &relocs, 24)
+	emitDomainRaceChildCloseForTest(
+		e, &relocs, 24, runtimeabi.MemoryDomainOwnerActorV2, 3,
+	)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -1300,6 +1647,7 @@ func domainOpenShutdownRaceObjectForTest() *tobj.Object {
 	)
 	e.Emit(0x49, 0x89, 0x45, 0x08) // mov [r13+8], rax
 	e.Emit(0x49, 0x89, 0x55, 0x10) // mov [r13+16], rdx
+	e.Emit(0x4d, 0x89, 0x5d, 0x20) // mov [r13+32], r11
 	emitWorkerChildExitForTest(e, 0)
 	patchMemoryRuntimeJump(e, shutdownChildAt, len(e.Buf))
 	emitWorkerRaceChildWaitForTest(e)
@@ -1338,11 +1686,14 @@ func domainCloseShutdownRaceObjectForTest() *tobj.Object {
 		176,
 		&doneJumps,
 	)
-	e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx
+	e.Emit(0x48, 0x89, 0xd3)       // mov rbx, rdx
+	e.Emit(0x4c, 0x89, 0x1c, 0x24) // mov [rsp], r11
 	emitLifecycleMmapForTest(e, lifecycleSharedBytes)
 	emitLifecycleMmapCheckForTest(e, 177, &doneJumps)
 	e.MovR13Rax()
 	e.Emit(0x49, 0x89, 0x5d, 0x28) // mov [r13+40], rbx
+	e.Emit(0x4c, 0x8b, 0x1c, 0x24) // mov r11, [rsp]
+	e.Emit(0x4d, 0x89, 0x5d, 0x30) // mov [r13+48], r11
 	emitLifecycleMmapForTest(e, lifecycleChildStackBytes)
 	emitLifecycleMmapCheckForTest(e, 178, &doneJumps)
 	e.Emit(0x49, 0x89, 0xc6) // mov r14, rax
@@ -1382,7 +1733,9 @@ func domainCloseShutdownRaceObjectForTest() *tobj.Object {
 	emitWorkerTestRestoreAndReturn(e)
 
 	patchMemoryRuntimeJump(e, closeChildAt, len(e.Buf))
-	emitDomainRaceChildCloseForTest(e, &relocs, 8)
+	emitDomainRaceChildCloseForTest(
+		e, &relocs, 8, runtimeabi.MemoryDomainOwnerTaskV2, 1,
+	)
 	patchMemoryRuntimeJump(e, shutdownChildAt, len(e.Buf))
 	emitWorkerRaceChildWaitForTest(e)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
@@ -1476,21 +1829,21 @@ func domainParentTamperObjectForTest() *tobj.Object {
 	e.Emit(0x49, 0x89, 0xd7) // mov r15, rdx
 	emitDomainSetSlotQwordForTest(
 		e,
-		1,
+		2,
 		linuxX64MemoryDomainParentOffset,
 		runtimeabi.MemoryProcessRootDomainHandleV2,
 	)
 	emitDomainCloseRegisterForTest(e, &relocs, 15)
 	emitLifecycleStatusCheckForTest(
 		e,
-		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		runtimeabi.MemoryRuntimeV2StatusDomainMismatch,
 		169,
 		&doneJumps,
 	)
 	emitDomainRootCountsForTest(e, 2, 2, 170, &doneJumps)
 	emitDomainSetSlotQwordForTest(
 		e,
-		1,
+		2,
 		linuxX64MemoryDomainParentOffset,
 		0x0000000100000002,
 	)
@@ -1538,6 +1891,10 @@ func emitDomainValidateOpenShutdownRaceForTest(
 	emitLifecycleFailureForTest(e, 159, doneJumps)
 	patchMemoryRuntimeJump(e, shutdownBlockedAt, len(e.Buf))
 	e.Emit(0x49, 0x8b, 0x7d, 0x10) // mov rdi, [r13+16]
+	e.Emit(0x49, 0x8b, 0x75, 0x20) // mov rsi, [r13+32]
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerRequestV2))
+	emitDomainMovRcxImm64ForTest(e, 1)
+	e.MovR8dImm32(1)
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
@@ -1564,6 +1921,10 @@ func emitDomainValidateOpenShutdownRaceForTest(
 	handleZeroAt := e.JzRel32()
 	emitLifecycleFailureForTest(e, 162, doneJumps)
 	patchMemoryRuntimeJump(e, handleZeroAt, len(e.Buf))
+	e.Emit(0x49, 0x83, 0x7d, 0x20, 0x00) // cmp qword [r13+32], 0
+	authorityZeroAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, 162, doneJumps)
+	patchMemoryRuntimeJump(e, authorityZeroAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, finishedAt, len(e.Buf))
 }
 
@@ -1600,7 +1961,11 @@ func emitDomainValidateConcurrentOpenForTest(
 	uniqueAt := e.JnzRel32()
 	emitLifecycleFailureForTest(e, 137, doneJumps)
 	patchRuntimeJumpForTest(e, uniqueAt)
-	e.Emit(0x48, 0x89, 0xdf) // mov rdi, rbx
+	e.Emit(0x48, 0x89, 0xdf)       // mov rdi, rbx
+	e.Emit(0x49, 0x8b, 0x75, 0x30) // mov rsi, [r13+48]
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerTaskV2))
+	emitDomainMovRcxImm64ForTest(e, 1)
+	e.MovR8dImm32(1)
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
@@ -1609,6 +1974,10 @@ func emitDomainValidateConcurrentOpenForTest(
 		doneJumps,
 	)
 	e.Emit(0x49, 0x8b, 0x7d, 0x20) // mov rdi, [r13+32]
+	e.Emit(0x49, 0x8b, 0x75, 0x38) // mov rsi, [r13+56]
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerTaskV2))
+	emitDomainMovRcxImm64ForTest(e, 2)
+	e.MovR8dImm32(1)
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
@@ -1655,6 +2024,7 @@ func emitDomainRaceChildOpenForTest(
 	relocs *[]tobj.Reloc,
 	statusOffset byte,
 	handleOffset byte,
+	authorityOffset byte,
 	ownerID uint64,
 ) {
 	emitWorkerRaceChildWaitForTest(e)
@@ -1667,8 +2037,9 @@ func emitDomainRaceChildOpenForTest(
 		ownerID,
 		0,
 	)
-	e.Emit(0x49, 0x89, 0x45, statusOffset) // mov [r13+offset], rax
-	e.Emit(0x49, 0x89, 0x55, handleOffset) // mov [r13+offset], rdx
+	e.Emit(0x49, 0x89, 0x45, statusOffset)    // mov [r13+offset], rax
+	e.Emit(0x49, 0x89, 0x55, handleOffset)    // mov [r13+offset], rdx
+	e.Emit(0x4d, 0x89, 0x5d, authorityOffset) // mov [r13+offset], r11
 	emitWorkerChildExitForTest(e, 0)
 }
 
@@ -1676,9 +2047,15 @@ func emitDomainRaceChildCloseForTest(
 	e *x64.Emitter,
 	relocs *[]tobj.Reloc,
 	statusOffset byte,
+	ownerKind runtimeabi.MemoryDomainOwnerKindV2,
+	ownerID uint64,
 ) {
 	emitWorkerRaceChildWaitForTest(e)
 	e.Emit(0x49, 0x8b, 0x7d, 0x28) // mov rdi, [r13+40]
+	e.Emit(0x49, 0x8b, 0x75, 0x30) // mov rsi, [r13+48]
+	e.MovEdxImm32(uint32(ownerKind))
+	emitDomainMovRcxImm64ForTest(e, ownerID)
+	e.MovR8dImm32(1)
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 	e.Emit(0x49, 0x89, 0x45, statusOffset) // mov [r13+offset], rax
 	emitWorkerChildExitForTest(e, 0)
@@ -1693,7 +2070,13 @@ func emitDomainOpenImmediateForTest(
 	ownerID uint64,
 	budget uint64,
 ) {
+	emitDomainPrepareTypedOwnerForTest(e, relocs, ownerKind, ownerID, budget)
 	emitDomainMovRdiImm64ForTest(e, parent)
+	parentAuthority := parent
+	if parent == runtimeabi.MemoryProcessRootDomainHandleV2 {
+		parentAuthority = runtimeabi.MemoryProcessRootAllocatorAuthorityV1
+	}
+	emitDomainMovRsiImm64ForTest(e, parentAuthority)
 	emitDomainOpenTailForTest(e, relocs, kind, ownerKind, ownerID, budget)
 }
 
@@ -1706,12 +2089,53 @@ func emitDomainOpenRegisterForTest(
 	ownerID uint64,
 	budget uint64,
 ) {
+	emitDomainPrepareTypedOwnerForTest(e, relocs, ownerKind, ownerID, budget)
+	if ownerKind == runtimeabi.MemoryDomainOwnerRequestV2 {
+		// Publish the request row's exact parent-owner binding from the live
+		// parent slot before invoking open8.
+		e.SubRspImm32(16)
+		e.MovMem64RspDispRax(0)
+		emitRuntimeCallForTest(e, relocs, lifecycleRootProbeSymbolForTest)
+		e.MovRdiRax()
+		e.MovRaxFromRdiDisp(linuxX64MemoryRootDomainArenaOffset)
+		e.Emit(0x49, 0x89, 0xc2) // mov r10, rax (domain arena)
+		e.MovRaxFromRspDisp(0)
+		e.Emit(0x49, 0x89, 0xc1) // mov r9, rax (request owner row)
+		e.Emit(0x4c, 0x89, 0xd0) // mov rax, r10 (domain arena)
+		e.AddRspImm32(16)
+		e.Emit(0x44, 0x89, 0xea) // mov edx, r13d
+		e.Emit(0x83, 0xea, 0x01) // sub edx, 1
+		e.Emit(0x48, 0x89, 0xd1) // mov rcx, rdx
+		e.Emit(0x48, 0xc1, 0xe1, byte(linuxX64MemoryDomainSlotShift))
+		e.Emit(0x48, 0x01, 0xc8) // add rax, rcx
+		e.AddRaxImm32(linuxX64MemoryDomainHeaderBytes)
+		e.Emit(0x49, 0x89, 0xc2) // mov r10, rax (parent slot)
+		for _, field := range []struct {
+			source int32
+			target int32
+			kind   bool
+		}{
+			{linuxX64MemoryDomainKindOwnerOffset, 16, true},
+			{linuxX64MemoryDomainOwnerHandleOffset, 24, false},
+			{linuxX64MemoryDomainOwnerGenerationOffset, 32, false},
+		} {
+			e.Emit(0x4c, 0x89, 0xd7) // mov rdi, r10
+			e.MovRaxFromRdiDisp(field.source)
+			if field.kind {
+				e.Emit(0x48, 0xc1, 0xe8, 0x20)
+			}
+			e.Emit(0x4c, 0x89, 0xcf) // mov rdi, r9
+			e.MovMem64RdiDispRax(field.target)
+		}
+		e.Emit(0x4c, 0x89, 0xc8) // mov rax, r9 (request owner row)
+	}
 	switch parentRegister {
 	case 13:
 		e.Emit(0x4c, 0x89, 0xef) // mov rdi, r13
 	default:
 		panic("unsupported domain parent register")
 	}
+	e.Emit(0x48, 0x89, 0xfe) // mov rsi, rdi
 	emitDomainOpenTailForTest(e, relocs, kind, ownerKind, ownerID, budget)
 }
 
@@ -1723,15 +2147,263 @@ func emitDomainOpenTailForTest(
 	ownerID uint64,
 	budget uint64,
 ) {
-	e.Emit(0x48, 0xbe) // movabs rsi, kind
+	// Preserve the publisher-owned row while supplying the exact open8 ABI:
+	// parent pair, kind, owner identity, budget, and an explicit out16 record.
+	e.SubRspImm32(48)
+	e.MovMem64RspDispRax(32)
+	e.MovRaxImm64(domainExpectedBudgetForTest(ownerKind, ownerID, budget))
+	e.MovMem64RspDispRax(0)
+	e.Emit(0x48, 0x8d, 0x44, 0x24, 0x10) // lea rax, [rsp+16]
+	e.MovMem64RspDispRax(8)
+	e.Emit(0x48, 0xba) // movabs rdx, kind
 	emitWorkerUint64ForTest(e, uint64(kind))
-	e.Emit(0x48, 0xba) // movabs rdx, owner kind
+	e.Emit(0x48, 0xb9) // movabs rcx, owner kind
 	emitWorkerUint64ForTest(e, uint64(ownerKind))
-	e.Emit(0x48, 0xb9) // movabs rcx, owner id
+	e.Emit(0x49, 0xb8) // movabs r8, owner id
 	emitWorkerUint64ForTest(e, ownerID)
-	e.Emit(0x49, 0xb8) // movabs r8, budget
-	emitWorkerUint64ForTest(e, budget)
+	e.Emit(0x49, 0xb9) // movabs r9, owner generation
+	emitWorkerUint64ForTest(e, 1)
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeDomainOpenV2Symbol)
+	e.MovRdxFromRspDisp(16)
+	e.Emit(0x4c, 0x8b, 0x5c, 0x24, 0x18) // mov r11, [rsp+24]
+	e.TestRaxRax()
+	failedAt := e.JnzRel32()
+	e.MovRaxFromRspDisp(32)
+	e.TestRaxRax()
+	noRowAt := e.JzRel32()
+	e.MovRdiRax()
+	e.MovMem64RdiDispRdx(domainOwnerBindingDomainOffsetForTest(ownerKind))
+	e.Emit(0x4c, 0x89, 0x9f)
+	emitWorkerUint32ForTest(e, uint32(domainOwnerBindingAuthorityOffsetForTest(ownerKind)))
+	e.XorEaxEax()
+	finishedAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, noRowAt, len(e.Buf))
+	e.XorEaxEax()
+	patchMemoryRuntimeJump(e, failedAt, len(e.Buf))
+	patchMemoryRuntimeJump(e, finishedAt, len(e.Buf))
+	e.AddRspImm32(48)
+}
+
+func emitDomainPrepareTypedOwnerForTest(
+	e *x64.Emitter,
+	relocs *[]tobj.Reloc,
+	ownerKind runtimeabi.MemoryDomainOwnerKindV2,
+	ownerID uint64,
+	budget uint64,
+) {
+	var shape domainOwnerShape
+	found := false
+	for _, candidate := range domainOwnerShapes() {
+		if candidate.ownerKind == ownerKind {
+			shape = candidate
+			found = true
+			break
+		}
+	}
+	if !found || ownerID == 0 || ownerID > uint64(shape.descriptor.RowCount) {
+		e.XorEaxEax()
+		return
+	}
+
+	emitRuntimeCallForTest(e, relocs, lifecycleRootProbeSymbolForTest)
+	e.MovRdiRax()
+	e.AddRdiImm32(linuxX64MemoryRootTypedOwnerDirectoryOffset)
+	e.MovEaxFromRdiDisp(linuxX64MemoryTypedDirectoryABIOffset)
+	e.CmpEaxImm32(2)
+	inactiveAt := e.JnzRel32()
+	e.MovRaxFromRdiDisp(linuxX64MemoryTypedDirectoryBoundMaskOffset)
+	e.Emit(0x48, 0xf7, 0xc0)
+	emitWorkerUint32(e, 1<<shape.ordinal)
+	boundAt := e.JnzRel32()
+
+	e.PushRdi()
+	emitLifecycleMmapForTest(e, shape.descriptor.ArenaBytes)
+	e.MovRdxRax()
+	e.PopRdi()
+	e.TestRaxRax()
+	mappedAt := e.JgeRel32()
+	mapFailedAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, mappedAt, len(e.Buf))
+	bindShapes := []domainOwnerShape{shape}
+	boundMask := uint32(1 << shape.ordinal)
+	if shape.class == runtimeabi.MemoryTypedOwnerResolverSurfaceRenderV2 ||
+		shape.class == runtimeabi.MemoryTypedOwnerResolverSurfaceTextV2 {
+		bindShapes = bindShapes[:0]
+		boundMask = 0
+		for _, candidate := range domainOwnerShapes() {
+			if candidate.class == runtimeabi.MemoryTypedOwnerResolverSurfaceRenderV2 ||
+				candidate.class == runtimeabi.MemoryTypedOwnerResolverSurfaceTextV2 {
+				bindShapes = append(bindShapes, candidate)
+				boundMask |= 1 << candidate.ordinal
+			}
+		}
+	}
+	for _, bindShape := range bindShapes {
+		emitDomainBindTypedEntryForTest(e, bindShape)
+	}
+	e.MovRaxFromRdiDisp(linuxX64MemoryTypedDirectoryBoundMaskOffset)
+	e.Emit(0x48, 0x0d)
+	emitWorkerUint32(e, int(boundMask))
+	e.MovMem64RdiDispRax(linuxX64MemoryTypedDirectoryBoundMaskOffset)
+	e.AddRdiImm32(linuxX64MemoryTypedDirectoryEntriesOffset +
+		int32(shape.ordinal)*linuxX64MemoryTypedDirectoryEntryBytes)
+	entryReadyAt := e.JmpRel32()
+
+	patchMemoryRuntimeJump(e, boundAt, len(e.Buf))
+	e.AddRdiImm32(linuxX64MemoryTypedDirectoryEntriesOffset +
+		int32(shape.ordinal)*linuxX64MemoryTypedDirectoryEntryBytes)
+	e.MovRdxFromRdiDisp(linuxX64MemoryTypedEntryArenaBaseOffset)
+	patchMemoryRuntimeJump(e, entryReadyAt, len(e.Buf))
+	e.MovRaxRdx()
+	e.AddRaxImm32(int32((ownerID - 1) * uint64(shape.descriptor.RowBytes)))
+	e.MovRdiRax()
+	e.MovRaxImm64(1)
+	e.MovMem64RdiDispRax(int32(shape.descriptor.GenerationOffset))
+	e.MovMem64RdiDispRax(int32(shape.descriptor.StateOffset))
+	if shape.class != runtimeabi.MemoryTypedOwnerResolverActorTaskV2 {
+		e.MovMem32RdiDispImm32(4, int32(ownerID-1))
+	}
+	e.XorEaxEax()
+	e.MovMem64RdiDispRax(int32(shape.descriptor.DomainOffset))
+	e.MovMem64RdiDispRax(int32(shape.descriptor.AuthorityOffset))
+	if shape.class == runtimeabi.MemoryTypedOwnerResolverActorTaskV2 {
+		flag := int32(0)
+		if ownerKind == runtimeabi.MemoryDomainOwnerTaskV2 {
+			flag = 1
+		}
+		e.MovMem32RdiDispImm32(280, flag)
+	}
+	if ownerKind == runtimeabi.MemoryDomainOwnerRequestV2 {
+		e.MovRaxImm64(uint64(runtimeabi.MemoryDomainOwnerProcessV2))
+		e.MovMem64RdiDispRax(16)
+		e.MovRaxImm64(1)
+		e.MovMem64RdiDispRax(24)
+		e.MovMem64RdiDispRax(32)
+		e.MovMem64RdiDispRax(40)
+	}
+	if ownerKind == runtimeabi.MemoryDomainOwnerIslandV2 {
+		e.MovRaxImm64(budget)
+		e.MovMem64RdiDispRax(24)
+	}
+	if ownerKind == runtimeabi.MemoryDomainOwnerRuntimeV2 {
+		digest, ok := runtimeabi.MemoryRuntimeOwnerContractDigestV2(ownerID)
+		if !ok {
+			panic("test Runtime owner contract digest is unavailable")
+		}
+		for word := 0; word < 4; word++ {
+			e.MovRaxImm64(binary.LittleEndian.Uint64(
+				digest[word*8 : (word+1)*8],
+			))
+			e.MovMem64RdiDispRax(32 + int32(word*8))
+		}
+	}
+	e.MovRaxRdi()
+	doneAt := e.JmpRel32()
+
+	zeroAt := len(e.Buf)
+	patchMemoryRuntimeJump(e, inactiveAt, zeroAt)
+	patchMemoryRuntimeJump(e, mapFailedAt, zeroAt)
+	e.XorEaxEax()
+	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
+}
+
+func emitDomainBindTypedEntryForTest(e *x64.Emitter, shape domainOwnerShape) {
+	entryOffset := linuxX64MemoryTypedDirectoryEntriesOffset +
+		int32(shape.ordinal)*linuxX64MemoryTypedDirectoryEntryBytes
+	e.AddRdiImm32(entryOffset)
+	e.MovRaxImm64(uint64(1)<<32 | 2)
+	e.MovMem64RdiDispRax(linuxX64MemoryTypedEntryControlOffset)
+	e.MovMem32RdiDispImm32(linuxX64MemoryTypedEntryResolverClassOffset,
+		int32(shape.class))
+	e.MovMem32RdiDispImm32(linuxX64MemoryTypedEntryOwnerKindMaskOffset,
+		int32(shape.descriptor.OwnerKindMask))
+	e.MovMem64RdiDispRdx(linuxX64MemoryTypedEntryArenaBaseOffset)
+	e.MovRaxImm64(1)
+	e.MovMem64RdiDispRax(linuxX64MemoryTypedEntryArenaGenerationOffset)
+	for _, field := range []struct {
+		offset int32
+		value  uint32
+	}{
+		{linuxX64MemoryTypedEntryArenaBytesOffset, shape.descriptor.ArenaBytes},
+		{linuxX64MemoryTypedEntryRowBytesOffset, shape.descriptor.RowBytes},
+		{linuxX64MemoryTypedEntryRowCountOffset, shape.descriptor.RowCount},
+		{linuxX64MemoryTypedEntryStateOffsetOffset, shape.descriptor.StateOffset},
+		{linuxX64MemoryTypedEntryGenerationOffsetOffset, shape.descriptor.GenerationOffset},
+		{linuxX64MemoryTypedEntryDomainOffsetOffset, shape.descriptor.DomainOffset},
+		{linuxX64MemoryTypedEntryAuthorityOffsetOffset, shape.descriptor.AuthorityOffset},
+		{linuxX64MemoryTypedEntryResolverProfileOffset, shape.descriptor.ResolverProfile},
+	} {
+		e.MovMem32RdiDispImm32(field.offset, int32(field.value))
+	}
+	for word := 0; word < 4; word++ {
+		e.MovRaxImm64(binary.LittleEndian.Uint64(
+			shape.descriptor.LayoutDigest[word*8 : (word+1)*8],
+		))
+		e.MovMem64RdiDispRax(linuxX64MemoryTypedEntryLayoutDigestOffset + int32(word*8))
+	}
+	e.AddRdiImm32(-entryOffset)
+}
+
+func domainExpectedBudgetForTest(
+	ownerKind runtimeabi.MemoryDomainOwnerKindV2,
+	ownerID uint64,
+	budget uint64,
+) uint64 {
+	switch ownerKind {
+	case runtimeabi.MemoryDomainOwnerTaskV2:
+		return runtimeabi.MemoryTaskBudgetBytesV2
+	case runtimeabi.MemoryDomainOwnerActorV2:
+		return runtimeabi.MemoryActorBudgetBytesV2
+	case runtimeabi.MemoryDomainOwnerRequestV2:
+		return runtimeabi.MemoryRequestBudgetBytesV2
+	case runtimeabi.MemoryDomainOwnerIslandV2:
+		return budget
+	case runtimeabi.MemoryDomainOwnerSurfaceRenderV2:
+		return runtimeabi.MemorySurfaceRenderBudgetBytesV2
+	case runtimeabi.MemoryDomainOwnerSurfaceTextV2:
+		return runtimeabi.MemorySurfaceTextBudgetBytesV2
+	case runtimeabi.MemoryDomainOwnerRuntimeV2:
+		switch ownerID {
+		case 1:
+			return runtimeabi.MemoryRuntimeKernelBudgetBytesV2
+		case 2:
+			return runtimeabi.MemoryRuntimeSurfaceBudgetBytesV2
+		case 3:
+			return runtimeabi.MemoryRuntimeActorBudgetBytesV2
+		case 4:
+			return runtimeabi.MemoryRuntimeActorNetworkBudgetBytesV2
+		case 5:
+			return runtimeabi.MemoryRuntimeSupervisorFactoryBudgetBytesV2
+		}
+	}
+	return budget
+}
+
+func domainOwnerBindingDomainOffsetForTest(
+	ownerKind runtimeabi.MemoryDomainOwnerKindV2,
+) int32 {
+	for _, shape := range domainOwnerShapes() {
+		if shape.ownerKind == ownerKind {
+			return int32(shape.descriptor.DomainOffset)
+		}
+	}
+	return 0
+}
+
+func domainOwnerBindingAuthorityOffsetForTest(
+	ownerKind runtimeabi.MemoryDomainOwnerKindV2,
+) int32 {
+	for _, shape := range domainOwnerShapes() {
+		if shape.ownerKind == ownerKind {
+			return int32(shape.descriptor.AuthorityOffset)
+		}
+	}
+	return 8
+}
+
+func emitDomainMovRsiImm64ForTest(e *x64.Emitter, value uint64) {
+	e.Emit(0x48, 0xbe)
+	emitWorkerUint64ForTest(e, value)
 }
 
 func emitDomainCloseRegisterForTest(
@@ -1747,6 +2419,7 @@ func emitDomainCloseRegisterForTest(
 	default:
 		panic("unsupported domain handle register")
 	}
+	emitDomainCloseArgumentsForTest(e, relocs)
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 }
 
@@ -1756,7 +2429,81 @@ func emitDomainCloseImmediateForTest(
 	handle uint64,
 ) {
 	emitDomainMovRdiImm64ForTest(e, handle)
+	emitDomainMovRsiImm64ForTest(e, handle)
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerTaskV2))
+	emitDomainMovRcxImm64ForTest(e, 1)
+	e.MovR8dImm32(1)
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
+}
+
+func emitDomainCloseExactImmediateForTest(
+	e *x64.Emitter,
+	relocs *[]tobj.Reloc,
+	handle uint64,
+	ownerKind runtimeabi.MemoryDomainOwnerKindV2,
+	ownerHandle uint64,
+) {
+	emitDomainMovRdiImm64ForTest(e, handle)
+	emitDomainMovRsiImm64ForTest(e, handle)
+	e.MovEdxImm32(uint32(ownerKind))
+	emitDomainMovRcxImm64ForTest(e, ownerHandle)
+	e.MovR8dImm32(1)
+	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
+}
+
+func emitDomainCloseArgumentsForTest(e *x64.Emitter, relocs *[]tobj.Reloc) {
+	e.SubRspImm32(32)
+	e.MovRaxRdi()
+	e.MovMem64RspDispRax(0)
+	emitRuntimeCallForTest(e, relocs, lifecycleRootProbeSymbolForTest)
+	e.MovMem64RspDispRax(8)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootDomainArenaOffset)
+	e.TestRaxRax()
+	missingArenaAt := e.JzRel32()
+	e.MovRdxRax()
+	e.MovEcxFromRspDisp(0)
+	e.Emit(0x83, 0xe9, 0x01) // sub ecx, 1
+	e.Emit(0x48, 0x89, 0xc8) // mov rax, rcx
+	e.MovMem64RspDispRax(24)
+	e.ShlRaxImm8(linuxX64MemoryDomainSlotShift)
+	e.AddRaxRdx()
+	e.AddRaxImm32(linuxX64MemoryDomainHeaderBytes)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryDomainKindOwnerOffset)
+	e.Emit(0x48, 0xc1, 0xe8, 0x20)
+	e.MovRdxRax()
+	e.Emit(0x48, 0x8b, 0x8f)
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryDomainOwnerHandleOffset))
+	e.MovR8FromRdiDisp(linuxX64MemoryDomainOwnerGenerationOffset)
+
+	e.MovRaxFromRspDisp(8)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootAuthorityArenaOffset)
+	e.MovR9FromRspDisp(24)
+	e.Emit(0x49, 0xc1, 0xe1, byte(linuxX64MemoryAuthoritySlotShift))
+	e.Emit(0x4c, 0x01, 0xc8) // add rax, r9
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryAuthorityControlOffset)
+	e.Emit(0x48, 0xc1, 0xe8, 0x20)
+	e.ShlRaxImm8(32)
+	e.MovR9FromRspDisp(24)
+	e.Emit(0x49, 0x83, 0xc1, 0x01) // add r9, 1
+	e.Emit(0x4c, 0x09, 0xc8)       // or rax, r9
+	e.MovRsiRax()
+	e.MovRaxFromRspDisp(0)
+	e.MovRdiRax()
+	readyAt := e.JmpRel32()
+
+	patchMemoryRuntimeJump(e, missingArenaAt, len(e.Buf))
+	e.MovRaxFromRspDisp(0)
+	e.MovRdiRax()
+	e.MovRsiRax()
+	e.MovEdxImm32(uint32(runtimeabi.MemoryDomainOwnerTaskV2))
+	emitDomainMovRcxImm64ForTest(e, 1)
+	e.MovR8dImm32(1)
+	patchMemoryRuntimeJump(e, readyAt, len(e.Buf))
+	e.AddRspImm32(32)
 }
 
 func emitDomainInstallMadviseErrnoFilterForTest(
@@ -1813,11 +2560,7 @@ func emitDomainInstallMadviseErrnoFilterForTest(
 func emitDomainStoreRspQwordForTest(e *x64.Emitter, offset byte, value uint64) {
 	e.Emit(0x48, 0xb8) // movabs rax, value
 	emitWorkerUint64ForTest(e, value)
-	if offset == 0 {
-		e.Emit(0x48, 0x89, 0x04, 0x24) // mov [rsp], rax
-		return
-	}
-	e.Emit(0x48, 0x89, 0x44, 0x24, offset) // mov [rsp+offset], rax
+	e.MovMem64RspDispRax(int32(offset))
 }
 
 func emitDomainChildRequireZeroForTest(e *x64.Emitter, failureCode uint32) {
@@ -1834,13 +2577,8 @@ func emitDomainFirstPageHeaderCheckForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(
-		0x49,
-		0x8b,
-		0x44,
-		0x24,
-		byte(linuxX64MemoryRootDomainArenaOffset),
-	) // mov rax, [r12+domain_arena]
+	e.Emit(0x49, 0x8b, 0x84, 0x24) // mov rax, [r12+domain_arena]
+	emitWorkerUint32ForTest(e, linuxX64MemoryRootDomainArenaOffset)
 	e.Emit(0xf6, 0x00, 0x01) // test byte [rax], 1
 	var retiredAt int
 	if retired {
@@ -1851,11 +2589,32 @@ func emitDomainFirstPageHeaderCheckForTest(
 	emitLifecycleFailureForTest(e, failureCode, doneJumps)
 	patchRuntimeJumpForTest(e, retiredAt)
 	e.Emit(0x80, 0xb8) // cmp byte [rax+open_count], value
-	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryDomainOpenCountOffset))
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryDomainHeaderLiveCountOffset))
 	e.Emit(openCount)
 	countAt := e.JzRel32()
 	emitLifecycleFailureForTest(e, failureCode+1, doneJumps)
 	patchRuntimeJumpForTest(e, countAt)
+}
+
+func emitDomainHeaderDwordCheckForTest(
+	e *x64.Emitter,
+	baseRegister int,
+	offset int,
+	want uint32,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	switch baseRegister {
+	case 14:
+		e.Emit(0x41, 0x81, 0xbe) // cmp dword [r14+disp32], imm32
+	default:
+		panic("unsupported domain header base register")
+	}
+	emitWorkerUint32ForTest(e, uint32(offset))
+	emitWorkerUint32ForTest(e, want)
+	matchedAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, matchedAt)
 }
 
 func emitDomainRootCountsForTest(
@@ -1865,23 +2624,17 @@ func emitDomainRootCountsForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	if issued <= 255 {
-		emitLifecycleRootQwordCheckForTest(
-			e,
-			linuxX64MemoryRootDomainIssuedOffset,
-			uint32(issued),
-			int(failureCode),
-			doneJumps,
-		)
-	} else {
-		emitWorkerRootQwordCheckForTest(
-			e,
-			linuxX64MemoryRootDomainIssuedOffset,
-			int32(issued),
-			failureCode,
-			doneJumps,
-		)
-	}
+	e.Emit(0x49, 0x8b, 0x84, 0x24) // mov rax, [r12+domain_arena]
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootDomainArenaOffset))
+	e.TestRaxRax()
+	arenaAt := e.JnzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, arenaAt)
+	e.Emit(0x48, 0x81, 0x78, byte(linuxX64MemoryDomainHeaderIssueSequenceOffset))
+	emitWorkerUint32ForTest(e, uint32(issued+1)) // includes the process binding
+	issuedAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, issuedAt)
 	emitLifecycleRootQwordCheckForTest(
 		e,
 		linuxX64MemoryRootNonprocessCountOffset,
@@ -1898,22 +2651,58 @@ func emitDomainFirstSlotQwordForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(
-		0x49,
-		0x8b,
-		0x44,
-		0x24,
-		byte(linuxX64MemoryRootDomainArenaOffset),
-	) // mov rax, [r12+domain_arena]
-	e.AddRaxImm32(int32(linuxX64MemoryDomainHeaderBytes + offset))
+	e.Emit(0x49, 0x8b, 0x84, 0x24) // mov rax, [r12+domain_arena]
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootDomainArenaOffset))
+	e.AddRaxImm32(int32(
+		linuxX64MemoryDomainHeaderBytes + linuxX64MemoryDomainSlotBytes + offset,
+	))
 	e.Emit(0x48, 0x83, 0x38, byte(want)) // cmp qword [rax], want
 	okAt := e.JzRel32()
 	emitLifecycleFailureForTest(e, failureCode, doneJumps)
 	patchRuntimeJumpForTest(e, okAt)
 }
 
+func emitDomainFirstSlotDwordForTest(
+	e *x64.Emitter,
+	offset int,
+	want uint32,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	e.Emit(0x49, 0x8b, 0x84, 0x24) // mov rax, [r12+domain_arena]
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootDomainArenaOffset))
+	e.Emit(0x81, 0xb8) // cmp dword [rax+disp32], imm32
+	emitWorkerUint32ForTest(e, uint32(
+		linuxX64MemoryDomainHeaderBytes+linuxX64MemoryDomainSlotBytes+offset,
+	))
+	emitWorkerUint32ForTest(e, want)
+	okAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, okAt)
+}
+
+func emitDomainFirstSlotQwordValueForTest(
+	e *x64.Emitter,
+	offset int,
+	want uint64,
+	failureCode uint32,
+	doneJumps *[]int,
+) {
+	e.Emit(0x49, 0x8b, 0x84, 0x24) // mov rax, [r12+domain_arena]
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootDomainArenaOffset))
+	e.AddRaxImm32(int32(
+		linuxX64MemoryDomainHeaderBytes + linuxX64MemoryDomainSlotBytes + offset,
+	))
+	e.Emit(0x48, 0xb9) // movabs rcx, expected
+	emitWorkerUint64ForTest(e, want)
+	e.Emit(0x48, 0x39, 0x08) // cmp [rax], rcx
+	okAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, okAt)
+}
+
 func emitDomainSetFirstSlotQwordForTest(e *x64.Emitter, offset int, value uint64) {
-	emitDomainSetSlotQwordForTest(e, 0, offset, value)
+	emitDomainSetSlotQwordForTest(e, 1, offset, value)
 }
 
 func emitDomainSetSlotQwordForTest(
@@ -1922,13 +2711,8 @@ func emitDomainSetSlotQwordForTest(
 	offset int,
 	value uint64,
 ) {
-	e.Emit(
-		0x49,
-		0x8b,
-		0x44,
-		0x24,
-		byte(linuxX64MemoryRootDomainArenaOffset),
-	) // mov rax, [r12+domain_arena]
+	e.Emit(0x49, 0x8b, 0x84, 0x24) // mov rax, [r12+domain_arena]
+	emitWorkerUint32ForTest(e, linuxX64MemoryRootDomainArenaOffset)
 	e.AddRaxImm32(int32(
 		linuxX64MemoryDomainHeaderBytes +
 			ordinal*linuxX64MemoryDomainSlotBytes +
@@ -1939,8 +2723,23 @@ func emitDomainSetSlotQwordForTest(
 	e.Emit(0x48, 0x89, 0x08) // mov [rax], rcx
 }
 
+func emitDomainSetAuthoritySlotQwordForTest(
+	e *x64.Emitter,
+	ordinal int,
+	offset int,
+	value uint64,
+) {
+	e.Emit(0x49, 0x8b, 0x84, 0x24) // mov rax, [r12+authority_arena]
+	emitWorkerUint32ForTest(e, uint32(linuxX64MemoryRootAuthorityArenaOffset))
+	e.AddRaxImm32(int32((ordinal+1)*linuxX64MemoryAuthoritySlotBytes + offset))
+	e.Emit(0x48, 0xb9) // movabs rcx, value
+	emitWorkerUint64ForTest(e, value)
+	e.Emit(0x48, 0x89, 0x08) // mov [rax], rcx
+}
+
 func emitDomainSetRootQwordForTest(e *x64.Emitter, offset int, value uint32) {
-	e.Emit(0x49, 0xc7, 0x44, 0x24, byte(offset))
+	e.Emit(0x49, 0xc7, 0x84, 0x24)
+	emitWorkerUint32ForTest(e, uint32(offset))
 	emitWorkerUint32ForTest(e, value)
 }
 

@@ -51,6 +51,7 @@ func emitDropFinishCachedDirect(ctx memoryRuntimeDropEmitter) {
 	advisedAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(dropLocalErrno)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, advisedAt, len(e.Buf))
@@ -65,6 +66,7 @@ func emitDropFinishCachedDirect(ctx memoryRuntimeDropEmitter) {
 	protectedAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(dropLocalErrno)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, protectedAt, len(e.Buf))
@@ -95,6 +97,7 @@ func emitDropFinishCachedDirect(ctx memoryRuntimeDropEmitter) {
 	unmappedAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(dropLocalErrno)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitWorkerPackedOSError(e, dropLocalErrno, false)
 	patchMemoryRuntimeJump(e, unmappedAt, len(e.Buf))
@@ -126,6 +129,7 @@ func emitDropDecrementLiveAndReturn(ctx memoryRuntimeDropEmitter) {
 	patchMemoryRuntimeJump(e, liveAt, len(e.Buf))
 	e.Emit(0x48, 0x83, 0xe8, 0x01)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootLiveCountOffset)
+	emitDropReleaseDomainOperation(ctx)
 	emitWorkerReleaseRegistryLock(e, dropLocalRoot)
 	emitDropReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
@@ -255,7 +259,7 @@ func emitAllocateTryReuseDirectLocked(e *x64.Emitter) {
 	nextOwnerAt := e.JnzRel32()
 	e.MovRaxFromRbpDisp(allocateLocalSpanMetadataCursor)
 	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectMappingBytesOffset)
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectUsableBytesOffset)
 	emitWorkerMovRdxFromRbpDisp(e, allocateLocalUsable)
 	e.Emit(0x48, 0x39, 0xd0)
 	nextSizeAt := e.JnzRel32()
@@ -267,6 +271,10 @@ func emitAllocateTryReuseDirectLocked(e *x64.Emitter) {
 	emitWorkerMovRdxFromRbpDisp(e, allocateLocalDomain)
 	e.Emit(0x48, 0x39, 0xd0)
 	nextDomainAt := e.JnzRel32()
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectAuthorityOffset)
+	emitWorkerMovRdxFromRbpDisp(e, allocateLocalAuthority)
+	e.Emit(0x48, 0x39, 0xd0)
+	nextAuthorityAt := e.JnzRel32()
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectTokenOffset)
 	e.CmpEaxImm32(-1)
 	nextGenerationAt := e.JzRel32()
@@ -323,6 +331,7 @@ func emitAllocateTryReuseDirectLocked(e *x64.Emitter) {
 		nextSizeAt,
 		nextWorkerAt,
 		nextDomainAt,
+		nextAuthorityAt,
 		nextGenerationAt,
 	} {
 		patchMemoryRuntimeJump(e, jump, nextTarget)
@@ -397,7 +406,7 @@ func emitAllocateCommitReusedDirectLocked(e *x64.Emitter) {
 		local  int32
 	}{
 		{linuxX64MemoryDirectPayloadOffset, allocateLocalPayload},
-		{linuxX64MemoryDirectMappingBytesOffset, allocateLocalUsable},
+		{linuxX64MemoryDirectAuthorityOffset, allocateLocalAuthority},
 		{linuxX64MemoryDirectRequestedBytesOffset, allocateLocalRequested},
 		{linuxX64MemoryDirectUsableBytesOffset, allocateLocalUsable},
 		{linuxX64MemoryDirectDomainOffset, allocateLocalDomain},
@@ -411,6 +420,7 @@ func emitAllocateCommitReusedDirectLocked(e *x64.Emitter) {
 	notRemappedAt := e.JnzRel32()
 	emitAllocatePublishPageMapLocked(e)
 	patchMemoryRuntimeJump(e, notRemappedAt, len(e.Buf))
+	emitAllocateCreditDomainLocked(e, allocateLocalUsable)
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootDirectEpochOffset)
@@ -432,6 +442,8 @@ func emitAllocateCommitReusedDirectLocked(e *x64.Emitter) {
 		{runtimeabi.MemoryAllocationRecordV2PayloadOffset, allocateLocalPayload},
 		{runtimeabi.MemoryAllocationRecordV2TokenOffset, allocateLocalToken},
 		{runtimeabi.MemoryAllocationRecordV2UsableBytesOffset, allocateLocalUsable},
+		{runtimeabi.MemoryAllocationRecordV2DomainOffset, allocateLocalDomain},
+		{runtimeabi.MemoryAllocationRecordV2AuthorityOffset, allocateLocalAuthority},
 	} {
 		e.MovRaxFromRbpDisp(field.local)
 		e.MovMem64RdiDispRax(field.offset)
@@ -462,7 +474,7 @@ func emitMemoryRuntimeShutdownLargeCacheStorage(e *x64.Emitter) {
 	e.CmpEaxImm32(int32(linuxX64MemoryDirectStateDecommitted))
 	nextStateAt := e.JnzRel32()
 	e.Emit(0x49, 0x8b, 0x78, byte(linuxX64MemoryDirectPayloadOffset))
-	e.Emit(0x49, 0x8b, 0x70, byte(linuxX64MemoryDirectMappingBytesOffset))
+	e.Emit(0x49, 0x8b, 0x70, byte(linuxX64MemoryDirectUsableBytesOffset))
 	e.MovEaxImm32(linuxSysMunmap)
 	e.Syscall()
 	e.TestRaxRax()

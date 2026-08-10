@@ -420,7 +420,10 @@ func emitLifecycleR15StateCheckForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(0x41, 0x83, 0x3f, byte(state)) // cmp dword [r15], state
+	e.Emit(
+		0x41, 0x83, 0x7f,
+		byte(linuxX64MemoryRootStateOffset), byte(state),
+	) // cmp dword [r15+state], state
 	matched := e.JzRel32()
 	emitLifecycleFailureForTest(e, failureCode, doneJumps)
 	patchRuntimeJumpForTest(e, matched)
