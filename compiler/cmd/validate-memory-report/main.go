@@ -1,15 +1,20 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"tetra_language/internal/strictjson"
 
 	memoryfacts "tetra_language/compiler/internal/memoryfacts"
+	runtimeabi "tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/tools/cmd/validate-evidence-envelope/envelope"
 )
 
 const reportSchemaV1 = "tetra.memory-report.v1"
@@ -117,6 +122,11 @@ type allocationMemoryDomain struct {
 }
 
 func main() {
+	contractsOnly := flag.Bool(
+		"contracts-only",
+		false,
+		"validate the V1-023A memrt v2 contract evidence envelope only",
+	)
 	reportPath := flag.String(
 		"report",
 		"",
@@ -131,6 +141,21 @@ func main() {
 	if *reportPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")
 		os.Exit(2)
+	}
+	if *contractsOnly && strings.TrimSpace(*allocReportPath) != "" {
+		fmt.Fprintln(os.Stderr, "error: --alloc-report is forbidden with --contracts-only")
+		os.Exit(2)
+	}
+	if *contractsOnly {
+		repoRoot, err := os.Getwd()
+		if err == nil {
+			err = validateMemoryRuntimeV2ContractsReport(*reportPath, repoRoot)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := validateMemoryReportWithAllocReport(*reportPath, *allocReportPath); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -195,6 +220,156 @@ func readAllocationReport(path string) (allocationPlanReport, error) {
 		return allocationPlanReport{}, fmt.Errorf("parse allocation report: %w", err)
 	}
 	return report, nil
+}
+
+func memoryRuntimeV2ContractsOnlyLocators() []string {
+	locators := runtimeabi.MemoryRuntimeV2ContractArtifactLocators()
+	return append(
+		locators,
+		"docs/contracts/memory/memrt-worker-tls-control.v1.json",
+	)
+}
+
+func validateMemoryRuntimeV2ContractsReport(reportPath, repoRoot string) error {
+	raw, err := os.ReadFile(reportPath)
+	if err != nil {
+		return fmt.Errorf("contracts-only read report: %w", err)
+	}
+	document, err := envelope.Validate(raw)
+	if err != nil {
+		return fmt.Errorf("contracts-only evidence envelope: %w", err)
+	}
+	if document.TaskID != "V1-023A" {
+		return fmt.Errorf(
+			"contracts-only task_id = %q, want V1-023A",
+			document.TaskID,
+		)
+	}
+	if document.ProducerIdentity != "V1-023A/producer" {
+		return fmt.Errorf(
+			"contracts-only producer_identity = %q, want V1-023A/producer",
+			document.ProducerIdentity,
+		)
+	}
+	if document.Verdict != "PASS" {
+		return fmt.Errorf(
+			"contracts-only verdict = %q, want PASS",
+			document.Verdict,
+		)
+	}
+	if err := validateMemoryRuntimeV2ContractNonclaims(document.Nonclaims); err != nil {
+		return err
+	}
+	technical := sha256.Sum256([]byte("technical"))
+	if !hasMemoryRuntimeV2DigestBinding(
+		document.ProfileBindings,
+		"evidence-class:technical",
+		fmt.Sprintf("%x", technical),
+	) {
+		return errors.New(
+			"contracts-only profile binding lacks exact technical evidence class",
+		)
+	}
+
+	architecture, err := os.ReadFile(filepath.Join(
+		repoRoot,
+		filepath.FromSlash("docs/architecture/execution_kernel_memrt_binding_v1.md"),
+	))
+	if err != nil {
+		return fmt.Errorf("contracts-only read memrt authority: %w", err)
+	}
+	generatedLocators := runtimeabi.MemoryRuntimeV2ContractArtifactLocators()
+	generated := make(map[string][]byte, len(generatedLocators))
+	allArtifacts := make(map[string][]byte, len(generatedLocators)+1)
+	for _, locator := range generatedLocators {
+		artifact, err := os.ReadFile(filepath.Join(
+			repoRoot,
+			filepath.FromSlash(locator),
+		))
+		if err != nil {
+			return fmt.Errorf("contracts-only read %s: %w", locator, err)
+		}
+		generated[locator] = artifact
+		allArtifacts[locator] = artifact
+	}
+	if err := runtimeabi.ValidateMemoryRuntimeV2ContractArtifacts(
+		architecture,
+		generated,
+	); err != nil {
+		return err
+	}
+	tlsLocator := "docs/contracts/memory/memrt-worker-tls-control.v1.json"
+	tlsArtifact, err := os.ReadFile(filepath.Join(
+		repoRoot,
+		filepath.FromSlash(tlsLocator),
+	))
+	if err != nil {
+		return fmt.Errorf("contracts-only read %s: %w", tlsLocator, err)
+	}
+	if !runtimeabi.ValidateMemrtWorkerTLSControlProjectionV1(tlsArtifact) {
+		return fmt.Errorf("contracts-only stale or mutated %s", tlsLocator)
+	}
+	allArtifacts[tlsLocator] = tlsArtifact
+
+	outputByLocator := make(map[string]envelope.OutputDigest, len(document.Outputs))
+	for _, output := range document.Outputs {
+		if strings.HasPrefix(output.Locator, "reports/v1_0/memory/") {
+			return fmt.Errorf(
+				"contracts-only runtime claim output is forbidden: %s",
+				output.Locator,
+			)
+		}
+		outputByLocator[output.Locator] = output
+	}
+	for _, locator := range memoryRuntimeV2ContractsOnlyLocators() {
+		output, ok := outputByLocator[locator]
+		if !ok {
+			return fmt.Errorf("contracts-only missing contract output %s", locator)
+		}
+		artifact := allArtifacts[locator]
+		digest := sha256.Sum256(artifact)
+		if output.Kind != "FILE" ||
+			output.BytesU64 != strconv.Itoa(len(artifact)) ||
+			output.SHA256 != fmt.Sprintf("%x", digest) {
+			return fmt.Errorf("contracts-only output digest mismatch for %s", locator)
+		}
+	}
+	return nil
+}
+
+func validateMemoryRuntimeV2ContractNonclaims(nonclaims []string) error {
+	required := map[string]bool{
+		"PRODUCER_VERDICT_IS_NOT_INDEPENDENT_ACCEPTANCE": false,
+		"NO_RELEASE_OR_PROMOTION_AUTHORITY":              false,
+	}
+	if len(nonclaims) != len(required) {
+		return errors.New("contracts-only nonclaims must be the exact closed set")
+	}
+	for _, nonclaim := range nonclaims {
+		if _, ok := required[nonclaim]; !ok {
+			return fmt.Errorf("contracts-only nonclaims contain %q", nonclaim)
+		}
+		required[nonclaim] = true
+	}
+	for nonclaim, present := range required {
+		if !present {
+			return fmt.Errorf("contracts-only nonclaims lack %q", nonclaim)
+		}
+	}
+	return nil
+}
+
+func hasMemoryRuntimeV2DigestBinding(
+	bindings []envelope.DigestBinding,
+	id string,
+	digest string,
+) bool {
+	for _, binding := range bindings {
+		if binding.ID == id && binding.SHA256 == digest {
+			return true
+		}
+	}
+	return false
 }
 
 type allocationArtifact struct {
