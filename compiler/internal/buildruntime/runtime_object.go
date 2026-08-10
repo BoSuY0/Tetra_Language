@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 
+	"tetra_language/compiler/internal/buildruntime/execkernel"
 	"tetra_language/compiler/internal/buildruntime/memrt"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeabi"
@@ -71,6 +72,31 @@ func SelectMemoryRuntimeV1Provider(
 	objects []*tobj.Object,
 ) ([]*tobj.Object, error) {
 	return SelectMemoryRuntimeProvider(target, objects)
+}
+
+func BuildEmbeddedExecutionKernelV1Objects(
+	target string,
+	programDispatchRegistry []byte,
+) ([]*tobj.Object, error) {
+	if target != "linux-x64" {
+		return nil, fmt.Errorf(
+			"execution kernel v1 requires linux-x64, got %q",
+			target,
+		)
+	}
+	return execkernel.BuildLinuxX64ObjectsV1(programDispatchRegistry)
+}
+
+func ValidateExecutionKernelV1Objects(objects []*tobj.Object) error {
+	return execkernel.ValidateLinuxX64ObjectsV1(objects)
+}
+
+func SelectExecutionKernelV1Provider(
+	target string,
+	objects []*tobj.Object,
+	programDispatchRegistry []byte,
+) ([]*tobj.Object, error) {
+	return execkernel.SelectProviderV1(target, objects, programDispatchRegistry)
 }
 
 func RequiredActorLifecycleRuntimeSymbols() []string {

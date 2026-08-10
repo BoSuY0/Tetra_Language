@@ -1,10 +1,32 @@
 package buildruntime
 
 import (
+	"strings"
+
+	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 )
+
+func ObjectsReferenceExecutionKernelV1(objects []*tobj.Object) bool {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		if object.RequirementProfile != nil &&
+			object.RequirementProfile.HasRequirement(tobj.ObjectRequirementRuntimeHandle1V1) {
+			return true
+		}
+		for _, relocation := range object.Relocs {
+			if strings.HasPrefix(relocation.Name, "__tetra_exec_v1_") ||
+				strings.HasPrefix(relocation.Name, "__tetra_exec_native_io_v1_") {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func CollectDistributedActorRuntimeUsagePosition(
 	checked *semantics.CheckedProgram,

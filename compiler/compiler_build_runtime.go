@@ -353,6 +353,7 @@ func linkNativeExecutable(
 			SurfaceV2RuntimeUsed:     surfaceV2RuntimeUsed,
 			SurfaceHostV2RuntimeUsed: surfaceHostV2RuntimeUsed,
 			DistributedActorsUsed:    distributedActorsUsed,
+			ExecutionKernelUsed:      buildruntime.ObjectsReferenceExecutionKernelV1(objects),
 		},
 	)
 	timeOnlyRuntime := runtimeObjectPlan.TimeOnlyRuntime
@@ -822,6 +823,7 @@ func linkNativeExecutable(
 		actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed,
 		surfaceRuntimeUsed || surfaceV2RuntimeUsed || surfaceHostV2RuntimeUsed,
 		opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects),
+		runtimeObjectPlan.ExecutionKernel,
 	)
 	if err := finalizeCompilerGeneratedObjectsV8(objects, native.triple, generatedRequirements); err != nil {
 		return err
@@ -873,6 +875,14 @@ func linkNativeExecutable(
 	); err != nil {
 		return err
 	}
+	objects, err = buildruntime.SelectExecutionKernelV1Provider(
+		native.triple,
+		objects,
+		nil,
+	)
+	if err != nil {
+		return err
+	}
 	return buildnative.LinkExecutable(
 		outputPath,
 		native.triple,
@@ -886,6 +896,7 @@ func compilerGeneratedObjectRequirementsV1(
 	actorRuntime bool,
 	surfaceRuntime bool,
 	kernelMemoryRuntime bool,
+	executionKernel bool,
 ) tobj.ObjectRequirementV1 {
 	var requirements tobj.ObjectRequirementV1
 	if actorRuntime {
@@ -897,6 +908,9 @@ func compilerGeneratedObjectRequirementsV1(
 	}
 	if kernelMemoryRuntime {
 		requirements |= tobj.ObjectRequirementKernelMemrtV1
+	}
+	if executionKernel {
+		requirements |= tobj.ObjectRequirementRuntimeHandle1V1
 	}
 	return requirements
 }

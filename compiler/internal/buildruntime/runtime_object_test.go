@@ -275,6 +275,61 @@ func TestSelectMemoryRuntimeV1ProviderRejectsPartialMismatchAndUnknownPrefix(t *
 	}
 }
 
+func TestExecutionKernelProviderSelectionUsesRuntimeHandle1Closure(t *testing.T) {
+	profile, err := tobj.NewObjectRequirementProfileV1(
+		"linux-x64",
+		tobj.ObjectRequirementRuntimeHandle1V1,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caller := &tobj.Object{
+		Target: "linux-x64",
+		Module: "execution-kernel-caller",
+		Code:   []byte{0xc3},
+		Symbols: []tobj.Symbol{{
+			Name: "main", Section: tobj.SymbolSectionCodeV1,
+			HasSignature: true, ReturnSlots: 1,
+		}},
+		RequirementProfile: &profile,
+	}
+	if !ObjectsReferenceExecutionKernelV1([]*tobj.Object{caller}) {
+		t.Fatal("RuntimeHandle1 requirement did not select execution kernel")
+	}
+	selected, err := SelectExecutionKernelV1Provider("linux-x64", []*tobj.Object{caller}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected) != 3 || selected[0] != caller {
+		t.Fatalf("selected object count/order = %d", len(selected))
+	}
+	if err := ValidateExecutionKernelV1Objects(selected[1:]); err != nil {
+		t.Fatalf("selected execution-kernel providers: %v", err)
+	}
+	if _, err := SelectExecutionKernelV1Provider("linux-x32", []*tobj.Object{caller}, nil); err == nil {
+		t.Fatal("execution kernel selected for unsupported target")
+	}
+}
+
+func TestExecutionKernelProviderSelectionRejectsUnknownOrPartialExternalProvider(t *testing.T) {
+	unknown := &tobj.Object{
+		Target: "linux-x64", Module: "external", Code: []byte{0xc3},
+		Symbols: []tobj.Symbol{{
+			Name: "__tetra_exec_v1_arbitrary_callback", Section: tobj.SymbolSectionCodeV1,
+		}},
+	}
+	if _, err := SelectExecutionKernelV1Provider("linux-x64", []*tobj.Object{unknown}, nil); err == nil {
+		t.Fatal("arbitrary callback/provider prefix accepted")
+	}
+	providers, err := BuildEmbeddedExecutionKernelV1Objects("linux-x64", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SelectExecutionKernelV1Provider("linux-x64", providers[:1], nil); err == nil {
+		t.Fatal("partial external execution-kernel provider accepted")
+	}
+}
+
 func cloneRuntimeObjectForTest(obj *tobj.Object) *tobj.Object {
 	clone := *obj
 	clone.Code = append([]byte(nil), obj.Code...)
