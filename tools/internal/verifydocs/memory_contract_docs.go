@@ -294,19 +294,30 @@ func verifyV1ScopeSources(root string, registry v1ScopeRegistry) error {
 }
 
 type memoryProductionContractDocPaths struct {
-	RuntimeABI             string
-	Ownership              string
-	Unsafe                 string
-	Capabilities           string
-	Stdlib                 string
-	StdlibGuide            string
-	CoreMemory             string
-	TargetCapabilityMatrix string
-	MemoryCostModel        string
-	MemoryFuzzOracle       string
-	MemoryProductionFinal  string
-	MemoryProductionMap    string
-	MemoryProductionClaims string
+	RuntimeABI                  string
+	Ownership                   string
+	Unsafe                      string
+	Capabilities                string
+	Stdlib                      string
+	StdlibGuide                 string
+	CoreMemory                  string
+	TargetCapabilityMatrix      string
+	MemoryCostModel             string
+	MemoryFuzzOracle            string
+	MemoryProductionFinal       string
+	MemoryProductionMap         string
+	MemoryProductionClaims      string
+	MemoryLanguagePublicSurface *MemoryLanguagePublicSurfacePaths
+}
+
+// MemoryLanguagePublicSurfacePaths names only the current V1-022 contract,
+// user guides, and core doctest. Historical audits and superseded specs are
+// intentionally outside this no-compatibility surface.
+type MemoryLanguagePublicSurfacePaths struct {
+	Contract      string
+	PlatformGuide string
+	UserGuide     string
+	CoreIO        string
 }
 
 type memoryProductionContractRequirement struct {
@@ -342,6 +353,18 @@ func defaultMemoryProductionContractDocPaths() memoryProductionContractDocPaths 
 		MemoryProductionClaims: filepath.FromSlash(
 			"docs/audits/memory/production/memory-production-core-v1-nonclaims.md",
 		),
+		MemoryLanguagePublicSurface: &MemoryLanguagePublicSurfacePaths{
+			Contract: filepath.FromSlash(
+				"docs/architecture/memory_language_api_v1.md",
+			),
+			PlatformGuide: filepath.FromSlash(
+				"docs/user/platform/standard_library_guide.md",
+			),
+			UserGuide: filepath.FromSlash(
+				"docs/user/standard_library_guide.md",
+			),
+			CoreIO: filepath.FromSlash("lib/core/io/io.tetra"),
+		},
 	}
 }
 
@@ -434,9 +457,9 @@ func memoryProductionContractRequirements(
 				"Memory Production Core",
 				"runtime bounds diagnostics",
 				"negative `core.ptr_add` offsets",
-				"allocation-base `core.ptr_add` upper bounds",
-				"allocation-base `core.store_i32` width bounds",
-				"allocation-base `core.store_ptr` width bounds",
+				"`core.borrow_raw`",
+				"`raw.Layout` validates positive byte and alignment values",
+				"Provider-backed allocation, actual free, and recoverable owner-return execution remain closed until V1-023I",
 				"negative `memcpy_u8` and `memset_u8` lengths",
 			},
 		},
@@ -621,10 +644,112 @@ func verifyMemoryProductionContractDocs(paths memoryProductionContractDocPaths) 
 			}
 		}
 	}
+	if paths.MemoryLanguagePublicSurface != nil {
+		if err := VerifyMemoryLanguagePublicSurfaceV1(
+			*paths.MemoryLanguagePublicSurface,
+		); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// VerifyMemoryLanguagePublicSurfaceV1 checks the exact current public Memory
+// source contract and forbids the removed bare-pointer allocator in user-facing
+// guides and core doctests. Runtime execution remains a V1-023I obligation.
+func VerifyMemoryLanguagePublicSurfaceV1(
+	paths MemoryLanguagePublicSurfacePaths,
+) error {
+	requirements := []struct {
+		name     string
+		path     string
+		required []string
+		forbid   []string
+	}{
+		{
+			name: "Memory language contract",
+			path: paths.Contract,
+			required: []string{
+				"pub opaque affine raw.Allocator",
+				"pub opaque move_only raw.Allocation",
+				"pub record raw.Layout",
+				"pub enum raw.FreeResult",
+				"core.memrt_allocator",
+				"core.allocate_raw",
+				"core.borrow_raw",
+				"core.free_raw",
+				"adf9b83af6b75c1a95b54953e240f183afe16aef8f4c1f88d99a442f495b3634",
+				"ff8383db607e7469528706d73eff60f491ed13ad5f8a55cae3f9cdbb10ecb867",
+				"b20981d996e1cae64c91e0fdb9a17f7aadcb07addae7e01eccc4990eaee9075e",
+			},
+		},
+		{
+			name: "platform standard-library guide",
+			path: paths.PlatformGuide,
+			required: append(
+				currentMemoryLanguageGuideRequirements(),
+				"deterministic implicit CFG cleanup",
+			),
+			forbid: []string{"core.alloc_bytes", "core.__alloc_bytes_internal"},
+		},
+		{
+			name: "standard-library guide",
+			path: paths.UserGuide,
+			required: append(
+				currentMemoryLanguageGuideRequirements(),
+				"deterministic implicit CFG cleanup",
+			),
+			forbid: []string{"core.alloc_bytes", "core.__alloc_bytes_internal"},
+		},
+		{
+			name:     "core IO doctest",
+			path:     paths.CoreIO,
+			required: currentMemoryLanguageGuideRequirements(),
+			forbid:   []string{"core.alloc_bytes", "core.__alloc_bytes_internal"},
+		},
+	}
+	var errs []string
+	for _, requirement := range requirements {
+		raw, err := os.ReadFile(requirement.path)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", requirement.path, err))
+			continue
+		}
+		text := string(raw)
+		for _, required := range requirement.required {
+			if !strings.Contains(text, required) {
+				errs = append(errs, fmt.Sprintf(
+					"%s: missing %q for %s",
+					requirement.path, required, requirement.name,
+				))
+			}
+		}
+		for _, forbidden := range requirement.forbid {
+			if strings.Contains(text, forbidden) {
+				errs = append(errs, fmt.Sprintf(
+					"%s: removed public Memory surface %q remains in %s",
+					requirement.path, forbidden, requirement.name,
+				))
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+func currentMemoryLanguageGuideRequirements() []string {
+	return []string{
+		"core.memrt_allocator",
+		"core.allocate_raw",
+		"core.borrow_raw",
+		"raw.Layout(bytes: 4, alignment: 4)",
+		"raw.Allocation",
+	}
 }
 
 var docHTMLCommentPattern = regexp.MustCompile(`(?s)<!--.*?-->`)

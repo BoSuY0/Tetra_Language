@@ -137,7 +137,7 @@ func BlockedIRPolicy(kind ir.IRInstrKind) (IRPolicy, bool) {
 	switch kind {
 	case ir.IRAllocBytes:
 		return IRPolicy{
-			Builtin:  "core.alloc_bytes",
+			Builtin:  "core.__alloc_bytes_internal",
 			Category: "raw memory allocation",
 		}, true
 	case ir.IRCapIO:

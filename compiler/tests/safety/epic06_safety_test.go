@@ -50,7 +50,7 @@ func main() -> Int
 uses mem, effects.cap.mem, effects.memory:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         let _: Int = core.store_i32(p, 5, mem)
         return core.load_i32(p, mem)
     return 0
@@ -63,7 +63,7 @@ func main() -> Int
 uses effects.cap.mem, effects.memory:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         return core.load_i32(p, mem)
     return 0
 `,
@@ -75,7 +75,7 @@ uses effects.cap.mem, effects.memory:
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
     return 0
 `,
 		},
@@ -84,7 +84,7 @@ uses alloc, mem:
 			src: `
 func main() -> Int
 uses alloc, mem:
-    let p: ptr = core.alloc_bytes(4)
+    let p: ptr = core.__alloc_bytes_internal(4)
     return 0
 `,
 			wantErr: "only allowed in unsafe blocks",

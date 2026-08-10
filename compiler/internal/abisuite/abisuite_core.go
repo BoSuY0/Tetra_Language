@@ -3269,7 +3269,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         let _: Int = core.store_i32(p, 42, mem)
         return core.load_i32(p, mem)
     return 0
@@ -3323,7 +3323,7 @@ func checkAllocatorFailureExecutableSmoke(
 func main() -> Int
 uses alloc, capability, mem:
     unsafe:
-        let _: ptr = core.alloc_bytes(0)
+        let _: ptr = core.__alloc_bytes_internal(0)
     return 0
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
@@ -3376,7 +3376,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let stored_i32: Int = core.store_i32(p, 42, mem)
         let q: ptr = core.ptr_add(p, 1, mem)
         let stored_u8: u8 = core.store_u8(q, 7, mem)
@@ -3435,8 +3435,8 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let slot: ptr = core.alloc_bytes(4)
-        let payload: ptr = core.alloc_bytes(4)
+        let slot: ptr = core.__alloc_bytes_internal(4)
+        let payload: ptr = core.__alloc_bytes_internal(4)
         let stored: ptr = core.store_ptr(slot, payload, mem)
         let loaded: ptr = core.load_ptr(slot, mem)
         return 0
@@ -3492,8 +3492,8 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let slot: ptr = core.alloc_bytes(8)
-        let payload: ptr = core.alloc_bytes(4)
+        let slot: ptr = core.__alloc_bytes_internal(8)
+        let payload: ptr = core.__alloc_bytes_internal(4)
         let stored: ptr = core.store_ptr(core.ptr_add(slot, 3, mem), payload, mem)
         let loaded: ptr = core.load_ptr(core.ptr_add(slot, 3, mem), mem)
         return 0

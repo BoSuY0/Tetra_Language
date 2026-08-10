@@ -27,7 +27,7 @@ func plirFactRequiresValue(kind plir.FactKind) bool {
 }
 
 func suppressRawVerifiedRootGenericFact(fact plir.Fact, value plir.Value) bool {
-	if value.Alloc == nil || value.Alloc.Builtin != "core.alloc_bytes" {
+	if value.Alloc == nil || value.Alloc.Builtin != "core.__alloc_bytes_internal" {
 		return false
 	}
 	switch fact.Kind {
@@ -138,7 +138,7 @@ func addAllocPlanFacts(
 			claim := alloc.RawPointerBoundsStatus
 			provenance := ProvenanceSafeOwned
 			unsafeClass := UnsafeSafe
-			if alloc.Builtin == "core.alloc_bytes" {
+			if alloc.Builtin == "core.__alloc_bytes_internal" {
 				provenance = ProvenanceUnsafeVerifiedRoot
 				unsafeClass = UnsafeVerifiedRoot
 				if claim == "" {
@@ -191,7 +191,7 @@ func addAllocPlanFacts(
 			if err != nil {
 				return err
 			}
-			if validated && alloc.Builtin == "core.alloc_bytes" &&
+			if validated && alloc.Builtin == "core.__alloc_bytes_internal" &&
 				claim == "allocation_base_metadata" {
 				if err := addUnsafeVerifiedRootAllocationBaseFact(graph, id, fn.Name, alloc); err != nil {
 					return err
@@ -256,7 +256,7 @@ func addUnsafeVerifiedRootAllocationBaseFact(
 		ValidationState:  ValidationPass,
 		ValidatorName:    "unsafe_verified_root_bounds_validator",
 		CostClass:        CostZeroCostProven,
-		Reason: ("Memory Ideal v5 accepts bounded core.alloc_bytes allocation-" +
+		Reason: ("Memory Ideal v5 accepts bounded core.__alloc_bytes_internal allocation-" +
 			"base metadata without safe-fact promotion"),
 	})
 	if err != nil {
@@ -326,7 +326,7 @@ func costClassForAllocFact(claim string, alloc allocplan.Allocation) CostClass {
 	if !allocPlanValidationPasses(alloc) {
 		return CostInstrumentationOnly
 	}
-	if alloc.Builtin == "core.alloc_bytes" && claim == "allocation_base_metadata" {
+	if alloc.Builtin == "core.__alloc_bytes_internal" && claim == "allocation_base_metadata" {
 		return CostZeroCostProven
 	}
 	switch claim {

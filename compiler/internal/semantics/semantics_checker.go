@@ -288,6 +288,18 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if err != nil {
 				return nil, err
 			}
+			if rawOwner, ok := memoryRawContainedOwnerTypeV1(
+				elem,
+				types,
+				map[string]bool{},
+			); ok {
+				return nil, fmt.Errorf(
+					("raw Memory owner '%s' cannot be wrapped in optional type '%s'; " +
+						"raw.FreeResult.rejected is the only owner-return sum"),
+					rawOwner,
+					name,
+				)
+			}
 			info := &TypeInfo{
 				Name:      name,
 				Kind:      TypeOptional,
@@ -394,6 +406,19 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						"keep Surface Frame/Event/DrawContext values local to the " +
 						"active Surface turn"),
 					surfaceType,
+					field.Name,
+				)
+			}
+			if rawOwner, ok := memoryRawContainedOwnerTypeV1(
+				resolved,
+				types,
+				map[string]bool{},
+			); ok {
+				return nil, ownershipDiagnosticf(
+					field.At,
+					("raw Memory owner '%s' cannot be stored in source-defined " +
+						"struct field '%s'; keep it as a direct local owner"),
+					rawOwner,
 					field.Name,
 				)
 			}
@@ -666,6 +691,20 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 							"keep Surface Frame/Event/DrawContext values local to the " +
 							"active Surface turn"),
 						surfaceType,
+						declCase.Name,
+					)
+				}
+				if rawOwner, ok := memoryRawContainedOwnerTypeV1(
+					resolved,
+					types,
+					map[string]bool{},
+				); ok {
+					return nil, ownershipDiagnosticf(
+						payload.At,
+						("raw Memory owner '%s' cannot be stored in source-defined " +
+							"enum payload '%s'; raw.FreeResult.rejected is the only " +
+							"owner-return sum"),
+						rawOwner,
 						declCase.Name,
 					)
 				}
@@ -1105,6 +1144,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						return nil, err
 					}
 				}
+				if err := validateMemoryRawFunctionStorageV1(fn.Pos, fullName, sig, types); err != nil {
+					return nil, err
+				}
 				checked.FuncSigs[fullName] = sig
 				continue
 			}
@@ -1307,6 +1349,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				if err != nil {
 					return nil, err
 				}
+			}
+			if err := validateMemoryRawFunctionStorageV1(fn.Pos, fullName, sig, types); err != nil {
+				return nil, err
 			}
 			checked.FuncSigs[fullName] = sig
 		}
@@ -1643,6 +1688,15 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						imports,
 						scopeInfo,
 						globals,
+					); err != nil {
+						return nil, err
+					}
+					if err := validateMemoryRawAsyncLocalsV1(
+						fn.Pos,
+						fullName,
+						checked.FuncSigs[fullName],
+						locals,
+						types,
 					); err != nil {
 						return nil, err
 					}
@@ -2493,6 +2547,13 @@ func exportedOpaqueABIExposureForTypeVisiting(
 	allowRuntimeHandles bool,
 	visiting map[string]bool,
 ) (exportedOpaqueABIExposure, bool) {
+	typeName = strings.TrimSpace(typeName)
+	if isMemoryRawReleaseType(typeName) {
+		return exportedOpaqueABIExposure{
+			Kind:     "opaque raw Memory owner",
+			TypeName: typeName,
+		}, true
+	}
 	if isOpaqueCapabilityTokenType(typeName) {
 		return exportedOpaqueABIExposure{
 			Kind:     "opaque capability token",
@@ -5533,6 +5594,9 @@ func refreshCompositeSlotLayouts(types map[string]*TypeInfo) error {
 					}
 				}
 				slotCount := 1 + maxPayloadSlots
+				if info.Name == rawFreeResultTypeName {
+					slotCount = 6
+				}
 				if info.SlotCount != slotCount {
 					info.SlotCount = slotCount
 					changed = true
@@ -17481,7 +17545,8 @@ func bindResourceTreeFromExpr(
 		if err != nil {
 			return err
 		}
-		if resolved == "core.recv_typed" || isFreshSystemReceiveResourceReturn(resolved) {
+		if resolved == "core.recv_typed" || isFreshSystemReceiveResourceReturn(resolved) ||
+			resolved == "core.memrt_allocator" || resolved == "core.allocate_raw" {
 			bindFreshResourceTree(name, typeName, types, state)
 			return nil
 		}
@@ -20018,6 +20083,9 @@ func checkReturnStmt(
 	if err := checkWholeOwnershipValueAvailable(s.Value, types, module, imports, state); err != nil {
 		return err
 	}
+	if err := rejectMemoryRawRejectedOwnerTransferV1(s.Value, locals, state); err != nil {
+		return err
+	}
 	if callerSigOK && ownedAllocationSliceType(returnType) &&
 		callerSig.ReturnOwnership != "borrow" {
 		mixedAuthority := state.recordOwnedAllocationSliceReturn(
@@ -20540,7 +20608,7 @@ func checkStmts(
 			if err != nil {
 				return err
 			}
-			if tname != "island" {
+			if tname != "island" && !isMemoryRawReleaseType(tname) {
 				if !ownedAllocationSliceType(tname) {
 					return ownershipDiagnosticf(
 						s.At,
@@ -20678,6 +20746,9 @@ func checkStmts(
 				analysis,
 			)
 			if err != nil {
+				return err
+			}
+			if err := rejectMemoryRawRejectedOwnerTransferV1(s.Value, locals, state); err != nil {
 				return err
 			}
 			if !typesCompatibleWithNullPtr(state.throwType, tname, s.Value) {
@@ -21048,6 +21119,16 @@ func checkStmts(
 				state,
 				borrowedParams,
 			)
+			if err := transferMemoryRawOwnerLocalV1(
+				s.Name,
+				resolved,
+				s.Value,
+				types,
+				locals,
+				state,
+			); err != nil {
+				return err
+			}
 			if err := bindResourceTreeFromExpr(
 				s.Name,
 				resolved,
@@ -21862,6 +21943,16 @@ func checkStmts(
 					state,
 					borrowedParams,
 				)
+				if err := transferMemoryRawOwnerLocalV1(
+					targetResourceName,
+					targetType,
+					s.Value,
+					types,
+					locals,
+					state,
+				); err != nil {
+					return err
+				}
 				if err := bindResourceTreeFromExpr(
 					targetResourceName,
 					targetType,
@@ -22933,6 +23024,14 @@ func checkStmts(
 			}
 			state.exitUnsafe()
 		case *frontend.ExprStmt:
+			if err := rejectUnboundMemoryRawRvalueV1(
+				s.Expr,
+				funcs,
+				module,
+				imports,
+			); err != nil {
+				return err
+			}
 			if err := rejectUnboundOwnedAllocationSliceRvalue(
 				s.Expr,
 				funcs,

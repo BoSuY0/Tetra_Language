@@ -125,6 +125,26 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 	if err != nil {
 		return nil, err
 	}
+	rawLayout, err := ensureTypeInfo(rawLayoutTypeName, types)
+	if err != nil {
+		return nil, err
+	}
+	rawAllocator, err := ensureTypeInfo(rawAllocatorTypeName, types)
+	if err != nil {
+		return nil, err
+	}
+	rawAllocation, err := ensureTypeInfo(rawAllocationTypeName, types)
+	if err != nil {
+		return nil, err
+	}
+	rawAllocateError, err := ensureTypeInfo(rawAllocateErrorTypeName, types)
+	if err != nil {
+		return nil, err
+	}
+	rawFreeResult, err := ensureTypeInfo(rawFreeResultTypeName, types)
+	if err != nil {
+		return nil, err
+	}
 	consentToken, err := ensureTypeInfo("consent.token", types)
 	if err != nil {
 		return nil, err
@@ -192,12 +212,55 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnSlots:       1,
 			ReturnRegionParam: regionNone,
 		},
-		"core.alloc_bytes": {
+		"core.__alloc_bytes_internal": {
 			ParamTypes:        []string{"i32"},
 			ParamSlots:        1,
 			ReturnType:        "ptr",
 			ReturnSlots:       ptrInfo.SlotCount,
 			ReturnRegionParam: regionNone,
+		},
+		"core.memrt_allocator": {
+			ParamNames:          []string{"mem"},
+			ParamTypes:          []string{capMem.Name},
+			ParamSlots:          capMem.SlotCount,
+			ReturnType:          rawAllocator.Name,
+			ReturnSlots:         rawAllocator.SlotCount,
+			ReturnRegionParam:   regionNone,
+			ReturnResourceParam: regionNone,
+		},
+		"core.allocate_raw": {
+			ParamNames:          []string{"layout", "allocator", "mem"},
+			ParamTypes:          []string{rawLayout.Name, rawAllocator.Name, capMem.Name},
+			ParamOwnership:      []string{"", "borrow", ""},
+			ParamSlots:          rawLayout.SlotCount + rawAllocator.SlotCount + capMem.SlotCount,
+			ReturnType:          rawAllocation.Name,
+			ThrowsType:          rawAllocateError.Name,
+			ReturnSlots:         rawAllocation.SlotCount,
+			ReturnRegionParam:   regionNone,
+			ReturnResourceParam: regionNone,
+		},
+		"core.borrow_raw": {
+			ParamNames:          []string{"allocation"},
+			ParamTypes:          []string{rawAllocation.Name},
+			ParamOwnership:      []string{"borrow"},
+			ParamSlots:          rawAllocation.SlotCount,
+			ReturnType:          ptrInfo.Name,
+			ReturnSlots:         ptrInfo.SlotCount,
+			ReturnRegionParam:   0,
+			ReturnResourceParam: regionNone,
+		},
+		"core.free_raw": {
+			ParamNames:          []string{"allocation", "mem"},
+			ParamTypes:          []string{rawAllocation.Name, capMem.Name},
+			ParamOwnership:      []string{"consume", ""},
+			ParamSlots:          rawAllocation.SlotCount + capMem.SlotCount,
+			ReturnType:          rawFreeResult.Name,
+			ReturnSlots:         rawFreeResult.SlotCount,
+			ReturnRegionParam:   regionNone,
+			ReturnResourceParam: regionNone,
+			ReturnResourceSummary: ReturnResourceSummary{
+				"$case1.payload0": {{ParamIndex: 0}},
+			},
 		},
 		"core.make_u8": {
 			ParamTypes:        []string{"i32"},
@@ -1507,8 +1570,10 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 	addAtomicBuiltinSpecs(specs, capMem.Name)
 	sigs := make(map[string]FuncSig, len(specs))
 	for name, spec := range specs {
+		// Builtin specs default to zero, so clear that default before restoring
+		// the two exact parameter-derived resource results.
 		spec.ReturnResourceParam = regionNone
-		if name == "core.task_group_cancel" {
+		if name == "core.task_group_cancel" || name == "core.borrow_raw" {
 			spec.ReturnResourceParam = 0
 		}
 		spec.Effects = builtinEffects(name)
@@ -1801,7 +1866,11 @@ func builtinNeedsUnsafe(name string, argRegions []int) bool {
 		return true
 	}
 	switch name {
-	case "core.alloc_bytes",
+	case "core.__alloc_bytes_internal",
+		"core.memrt_allocator",
+		"core.allocate_raw",
+		"core.borrow_raw",
+		"core.free_raw",
 		"core.island_new",
 		"core.island_reset",
 		"core.cap_io",
@@ -1862,8 +1931,6 @@ func builtinCapsulePermission(
 
 func ResolveBuiltinAlias(name string) (string, bool) {
 	switch name {
-	case "alloc_bytes":
-		return "core.alloc_bytes", true
 	case "make_u8":
 		return "core.make_u8", true
 	case "make_u16":
@@ -2051,7 +2118,7 @@ func ResolveBuiltinAlias(name string) (string, bool) {
 		return "core.secret_seal_i32", true
 	case "secret_unseal_i32":
 		return "core.secret_unseal_i32", true
-	case "core.alloc_bytes",
+	case "core.__alloc_bytes_internal",
 		"core.make_u8",
 		"core.make_u16",
 		"core.make_i32",
@@ -3023,7 +3090,6 @@ func DescribeBuiltins() ([]BuiltinManifest, error) {
 
 	aliasesByTarget := make(map[string][]string)
 	for _, alias := range []string{
-		"alloc_bytes",
 		"make_u8",
 		"make_u16",
 		"make_i32",
@@ -3154,6 +3220,9 @@ func DescribeBuiltins() ([]BuiltinManifest, error) {
 
 	out := make([]BuiltinManifest, 0, len(sigs))
 	for name, sig := range sigs {
+		if !builtinVisibleInManifest(name) {
+			continue
+		}
 		effects := builtinEffects(name)
 		unsafePolicy := "never"
 		unsafeDetails := ""
@@ -3185,6 +3254,10 @@ func DescribeBuiltins() ([]BuiltinManifest, error) {
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+func builtinVisibleInManifest(name string) bool {
+	return name != "core.__alloc_bytes_internal"
 }
 
 func validateBuiltinManifestEntry(entry BuiltinManifest) error {
@@ -3229,8 +3302,10 @@ func builtinEffects(name string) []string {
 	}
 	var effects []string
 	switch name {
-	case "core.alloc_bytes":
+	case "core.__alloc_bytes_internal":
 		effects = []string{"alloc", "mem"}
+	case "core.memrt_allocator", "core.allocate_raw", "core.free_raw":
+		effects = []string{"mem"}
 	case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool":
 		effects = []string{"alloc", "mem"}
 	case "core.slice_copy_u8",
@@ -5401,6 +5476,7 @@ func baseTypes() map[string]*TypeInfo {
 		},
 	}
 	types["i32"].Public = true
+	installMemoryLanguageTypesV1(types)
 	if err := installActorTaskBuiltinEnumsV1(types); err != nil {
 		panic(err)
 	}
@@ -5615,6 +5691,18 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 		elemInfo, err := ensureTypeInfo(elem, types)
 		if err != nil {
 			return nil, err
+		}
+		if rawOwner, ok := memoryRawContainedOwnerTypeV1(
+			elem,
+			types,
+			map[string]bool{},
+		); ok {
+			return nil, fmt.Errorf(
+				("raw Memory owner '%s' cannot be wrapped in optional type '%s'; " +
+					"raw.FreeResult.rejected is the only owner-return sum"),
+				rawOwner,
+				name,
+			)
 		}
 		info := &TypeInfo{
 			Name:      name,

@@ -1089,7 +1089,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 					LengthExpr:       "16",
 					LengthConstKnown: true,
 					LengthConst:      16,
-					Builtin:          "core.alloc_bytes",
+					Builtin:          "core.__alloc_bytes_internal",
 					Source:           "test.tetra:4:17",
 					RawPointerBoundsStatus: string(
 						runtimeabi.RawPointerBoundsAllocationBase,
@@ -1228,7 +1228,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 				Kind:    plir.FactProvenanceKnown,
 				ValueID: "alloc_intent:p",
 				Source:  "test.tetra:4:17",
-				Reason:  "core.alloc_bytes allocation-base metadata",
+				Reason:  "core.__alloc_bytes_internal allocation-base metadata",
 			},
 			{
 				ID:      "f_alloc_region",
@@ -1254,7 +1254,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 			SiteID:                 "alloc:main:p",
 			ValueID:                "alloc_intent:p",
 			Source:                 "test.tetra:4:17",
-			Builtin:                "core.alloc_bytes",
+			Builtin:                "core.__alloc_bytes_internal",
 			ElementType:            "raw_bytes",
 			PlannedStorage:         allocplan.StorageHeap,
 			ActualLoweringStorage:  allocplan.StorageHeap,
@@ -1396,7 +1396,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 		if row.ValueID == "alloc_intent:p" &&
 			(row.Claim == "provenance_known" || row.Claim == "region_alive") {
 			t.Fatalf(
-				"core.alloc_bytes verified root emitted generic unsafe_verified_root row: %+v",
+				"core.__alloc_bytes_internal verified root emitted generic unsafe_verified_root row: %+v",
 				row,
 			)
 		}
@@ -1436,7 +1436,7 @@ func TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts(t *testing.T) {
 					LengthExpr:       "16",
 					LengthConstKnown: true,
 					LengthConst:      16,
-					Builtin:          "core.alloc_bytes",
+					Builtin:          "core.__alloc_bytes_internal",
 					Source:           "test.tetra:4:17",
 					RawPointerBoundsStatus: string(
 						runtimeabi.RawPointerBoundsAllocationBase,
@@ -1505,7 +1505,7 @@ func TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts(t *testing.T) {
 				Kind:    plir.FactProvenanceKnown,
 				ValueID: "alloc_intent:p",
 				Source:  "test.tetra:4:17",
-				Reason:  "core.alloc_bytes allocation-base metadata",
+				Reason:  "core.__alloc_bytes_internal allocation-base metadata",
 			},
 			{
 				ID:      "f_external_unknown",
@@ -1523,7 +1523,7 @@ func TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts(t *testing.T) {
 			SiteID:                 "alloc:rawUnsafeV5:p",
 			ValueID:                "alloc_intent:p",
 			Source:                 "test.tetra:4:17",
-			Builtin:                "core.alloc_bytes",
+			Builtin:                "core.__alloc_bytes_internal",
 			ElementType:            "raw_bytes",
 			PlannedStorage:         allocplan.StorageHeap,
 			ActualLoweringStorage:  allocplan.StorageHeap,

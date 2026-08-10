@@ -14,13 +14,13 @@ func TestDeterministicCleanupPlanLowerOwnedAllocReverseDeclaration(t *testing.T)
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         return 0
 `, Options{OwnedAllocDropLowering: true})
 	fn := findIRFunc(t, prog, "main")
 	got := dropLayoutOrder(fn)
-	want := []string{"layout:core.alloc_bytes:right", "layout:core.alloc_bytes:left"}
+	want := []string{"layout:core.__alloc_bytes_internal:right", "layout:core.__alloc_bytes_internal:left"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf(
 			"owned cleanup order = %#v, want %#v\ninstrs=%#v",
@@ -36,7 +36,7 @@ func TestDeterministicCleanupPlanLowerDeferBeforeOwnedAllocation(t *testing.T) {
 func main() -> Int
 uses alloc, mem, io:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         defer:
             print("cleanup")
         return 0
@@ -62,7 +62,7 @@ func sink(raw: consume ptr) -> Int:
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return sink(p)
 `, Options{OwnedAllocDropLowering: true})
 	fn := findIRFunc(t, prog, "main")
@@ -80,8 +80,8 @@ func TestDeterministicCleanupPlanLowerOptimizedUnoptimizedOrderParity(t *testing
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         return 0
 `
 	unoptimized := lowerDeterministicCleanupProgram(

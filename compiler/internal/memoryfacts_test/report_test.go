@@ -1025,7 +1025,7 @@ func TestValidateMemoryReportAcceptsMemoryIdealV5UnsafeContractRows(t *testing.T
 				CostClass:       CostZeroCostProven,
 				ValidatorName:   "unsafe_verified_root_bounds_validator",
 				ValidatorStatus: ValidatorPass,
-				Reason:          "core.alloc_bytes verified root may project bounded allocation-base metadata",
+				Reason:          "core.__alloc_bytes_internal verified root may project bounded allocation-base metadata",
 			},
 		},
 	}

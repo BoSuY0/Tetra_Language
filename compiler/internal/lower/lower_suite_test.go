@@ -652,7 +652,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let _stored: Int = core.store_i32(p, 42, mem)
     return 0
 `)
@@ -679,7 +679,7 @@ uses alloc, capability, mem:
     if flag:
         unsafe:
             let mem: cap.mem = core.cap_mem()
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             let _stored: Int = core.store_i32(p, 42, mem)
     return 0
 
@@ -707,7 +707,7 @@ func TestLowerOwnedAllocBytesSuppressesDropForReturnedPointer(t *testing.T) {
 func ret() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func main() -> Int:
@@ -734,7 +734,7 @@ func TestLowerOwnedAllocBytesDropsAlwaysSomeReturnedOptionalOwnedPayloadInCaller
 func maybe() -> ptr?
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func main() -> Int
@@ -778,7 +778,7 @@ func maybe(flag: Bool) -> ptr?
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             return p
     return none
 
@@ -824,7 +824,7 @@ func maybe(flag: Bool) -> ptr?
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             return p
     return none
 
@@ -885,7 +885,7 @@ func maybe(flag: Bool) -> ptr?
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             return p
     return none
 
@@ -944,7 +944,7 @@ func TestLowerOwnedAllocBytesSuppressesDropForThrownPointer(t *testing.T) {
 func fail() -> Int throws ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         throw p
 
 func main() -> Int:
@@ -982,7 +982,7 @@ uses alloc, capability, mem:
     var p: ptr = 0
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        p = core.alloc_bytes(16)
+        p = core.__alloc_bytes_internal(16)
         let _stored: Int = core.store_i32(p, 42, mem)
     return try fail(flag)
 
@@ -1026,7 +1026,7 @@ func fail(flag: Bool) -> Int throws E:
 func make_box(flag: Bool) -> FailableBox throws E
 uses alloc, mem:
     unsafe:
-        return FailableBox(raw: core.alloc_bytes(16), code: try fail(flag))
+        return FailableBox(raw: core.__alloc_bytes_internal(16), code: try fail(flag))
 
 func main() -> Int:
     return 0
@@ -1072,7 +1072,7 @@ func fail(flag: Bool) -> Int throws E:
 func make_holder(flag: Bool) -> Holder throws E
 uses alloc, mem:
     unsafe:
-        return Holder(head: 1, box: PtrBox(raw: core.alloc_bytes(16), code: try fail(flag)))
+        return Holder(head: 1, box: PtrBox(raw: core.__alloc_bytes_internal(16), code: try fail(flag)))
 
 func main() -> Int:
     return 0
@@ -1113,7 +1113,7 @@ func fail(flag: Bool) -> Int throws E:
 func make_result(flag: Bool) -> PtrResult throws E
 uses alloc, mem:
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(16), try fail(flag))
+        return PtrResult.owned(core.__alloc_bytes_internal(16), try fail(flag))
 
 func main() -> Int:
     return 0
@@ -1152,7 +1152,7 @@ func fail_code(flag: Bool) -> Int throws FailableBox:
 func fail(flag: Bool) -> Int throws FailableBox
 uses alloc, mem:
     unsafe:
-        throw FailableBox(raw: core.alloc_bytes(16), code: try fail_code(flag))
+        throw FailableBox(raw: core.__alloc_bytes_internal(16), code: try fail_code(flag))
 
 func main() -> Int
 uses alloc, mem:
@@ -1209,7 +1209,7 @@ func fail_box(flag: Bool) -> Int throws Holder:
 func fail(flag: Bool) -> Int throws Holder
 uses alloc, mem:
     unsafe:
-        throw Holder(head: 1, box: PtrBox(raw: core.alloc_bytes(16), code: try fail_box(flag)))
+        throw Holder(head: 1, box: PtrBox(raw: core.__alloc_bytes_internal(16), code: try fail_box(flag)))
 
 func main() -> Int
 uses alloc, mem:
@@ -1251,7 +1251,7 @@ func TestLowerOwnedAllocBytesSuppressesDropAfterLocalMoveReturn(t *testing.T) {
 func ret() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let q: ptr = p
         return q
 
@@ -1280,7 +1280,7 @@ func TestLowerOwnedAllocBytesRejectsMovedFromLocalReturn(t *testing.T) {
 func ret() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let q: ptr = p
         return p
 
@@ -1311,7 +1311,7 @@ func ret() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(tag: 1, raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
         let q: ptr = box.raw
         return box
@@ -1334,8 +1334,8 @@ func make_pair() -> PairBox
 uses alloc, mem:
     var pair: PairBox = PairBox(left: 0, right: 0)
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         pair.left = left
         pair.right = right
     return pair
@@ -1361,7 +1361,7 @@ uses alloc, mem:
     var boxes: [2]PtrBox = seed
     unsafe:
         var box: PtrBox = PtrBox(raw: 0)
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
         boxes[0] = box
     return 0
@@ -1385,7 +1385,7 @@ enum PtrError:
 func fail() -> PtrBox throws PtrError
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         throw PtrError.owned(p)
 
 func store_index(seed: [2]PtrBox) -> Int
@@ -1413,7 +1413,7 @@ struct PtrBox:
 func make_box() -> PtrBox
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return PtrBox(raw: p)
 
 func main() -> Int
@@ -1460,7 +1460,7 @@ struct PtrBox:
 func make_box() -> PtrBox
 uses alloc, mem:
     unsafe:
-        return PtrBox(raw: core.alloc_bytes(16))
+        return PtrBox(raw: core.__alloc_bytes_internal(16))
 
 func main() -> Int
 uses alloc, mem:
@@ -1506,7 +1506,7 @@ struct PtrBox:
 func make_raw() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(16)
+        return core.__alloc_bytes_internal(16)
 
 func make_box() -> PtrBox
 uses alloc, mem:
@@ -1572,7 +1572,7 @@ struct Holder:
 func make_holder() -> Holder
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return Holder(head: 1, box: PtrBox(tag: 2, raw: p))
 
 func main() -> Int
@@ -1624,7 +1624,7 @@ struct Holder:
 func make_holder() -> Holder
 uses alloc, mem:
     unsafe:
-        return Holder(head: 1, box: PtrBox(tag: 2, raw: core.alloc_bytes(16)))
+        return Holder(head: 1, box: PtrBox(tag: 2, raw: core.__alloc_bytes_internal(16)))
 
 func main() -> Int
 uses alloc, mem:
@@ -1675,7 +1675,7 @@ struct Holder:
 func make_raw() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(16)
+        return core.__alloc_bytes_internal(16)
 
 func make_holder() -> Holder
 uses alloc, mem:
@@ -1734,7 +1734,7 @@ struct PtrBox:
 func fail() -> Int throws PtrBox
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         throw PtrBox(raw: p)
 
 func main() -> Int
@@ -1779,7 +1779,7 @@ enum PtrResult:
 func make_result() -> PtrResult
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return PtrResult.owned(p)
 
 func main() -> Int
@@ -1826,7 +1826,7 @@ enum PtrResult:
 func make_result() -> PtrResult
 uses alloc, mem:
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(16))
+        return PtrResult.owned(core.__alloc_bytes_internal(16))
 
 func main() -> Int
 uses alloc, mem:
@@ -1867,7 +1867,7 @@ enum PtrResult:
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let result: PtrResult = PtrResult.owned(core.alloc_bytes(16))
+        let result: PtrResult = PtrResult.owned(core.__alloc_bytes_internal(16))
     return 0
 `)
 	mainFn := findIRFunc(t, prog, "main")
@@ -1897,7 +1897,7 @@ func main() -> Int
 uses alloc, mem:
     var result: PtrResult = PtrResult.empty
     unsafe:
-        result = PtrResult.owned(core.alloc_bytes(16))
+        result = PtrResult.owned(core.__alloc_bytes_internal(16))
     return 0
 `)
 	mainFn := findIRFunc(t, prog, "main")
@@ -1925,7 +1925,7 @@ enum PtrResult:
 func make_result() -> PtrResult
 uses alloc, mem:
     unsafe:
-        let result: PtrResult = PtrResult.owned(core.alloc_bytes(16))
+        let result: PtrResult = PtrResult.owned(core.__alloc_bytes_internal(16))
         return result
 
 func main() -> Int
@@ -1971,7 +1971,7 @@ func make_result() -> PtrResult
 uses alloc, mem:
     var result: PtrResult = PtrResult.empty
     unsafe:
-        result = PtrResult.owned(core.alloc_bytes(16))
+        result = PtrResult.owned(core.__alloc_bytes_internal(16))
         return result
 
 func main() -> Int
@@ -2018,9 +2018,9 @@ uses alloc, mem:
     var result: PtrResult = PtrResult.empty
     unsafe:
         if flag:
-            result = PtrResult.owned(core.alloc_bytes(16))
+            result = PtrResult.owned(core.__alloc_bytes_internal(16))
         else:
-            result = PtrResult.owned(core.alloc_bytes(32))
+            result = PtrResult.owned(core.__alloc_bytes_internal(32))
         return result
 
 func main() -> Int
@@ -2072,9 +2072,9 @@ uses alloc, mem:
     unsafe:
         match choice:
         case Choice.left:
-            result = PtrResult.owned(core.alloc_bytes(16))
+            result = PtrResult.owned(core.__alloc_bytes_internal(16))
         case _:
-            result = PtrResult.owned(core.alloc_bytes(32))
+            result = PtrResult.owned(core.__alloc_bytes_internal(32))
         return result
 
 func main() -> Int
@@ -2123,7 +2123,7 @@ uses alloc, mem:
     var result: PtrResult = PtrResult.empty
     unsafe:
         if flag == 1:
-            result = PtrResult.owned(core.alloc_bytes(16))
+            result = PtrResult.owned(core.__alloc_bytes_internal(16))
         return result
 
 func main() -> Int
@@ -2170,9 +2170,9 @@ uses alloc, mem:
     unsafe:
         let result: PtrResult = match flag:
         case 0:
-            PtrResult.owned(core.alloc_bytes(16))
+            PtrResult.owned(core.__alloc_bytes_internal(16))
         case _:
-            PtrResult.owned(core.alloc_bytes(32))
+            PtrResult.owned(core.__alloc_bytes_internal(32))
         return result
 
 func main() -> Int
@@ -2218,9 +2218,9 @@ uses alloc, mem:
     unsafe:
         let result: PtrResult = match flag:
         case 0 if prefer == true:
-            PtrResult.owned(core.alloc_bytes(16))
+            PtrResult.owned(core.__alloc_bytes_internal(16))
         case _:
-            PtrResult.owned(core.alloc_bytes(32))
+            PtrResult.owned(core.__alloc_bytes_internal(32))
         return result
 
 func main() -> Int
@@ -2269,7 +2269,7 @@ uses alloc, mem:
         case 0:
             PtrResult.empty
         case _:
-            PtrResult.owned(core.alloc_bytes(16))
+            PtrResult.owned(core.__alloc_bytes_internal(16))
         return result
 
 func main() -> Int
@@ -2320,7 +2320,7 @@ uses alloc, mem:
     unsafe:
         let result: PtrResult = match flag:
         case 0:
-            PtrResult.owned(core.alloc_bytes(16))
+            PtrResult.owned(core.__alloc_bytes_internal(16))
         case _:
             PtrResult.empty
         return result
@@ -2366,8 +2366,8 @@ enum PairErr:
 func fail() -> Int throws PairErr
 uses alloc, mem:
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         throw PairErr.pair(left, right)
 
 func main() -> Int:
@@ -2395,8 +2395,8 @@ func fail() -> Int throws PairErr
 uses alloc, mem:
     var pair: PairBox = PairBox(left: 0, right: 0)
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         pair.left = left
         pair.right = right
         throw PairErr.pair(pair)
@@ -2428,7 +2428,7 @@ func fail() -> Int throws PairErr
 uses alloc, mem:
     var pair: PairBox = PairBox(left: 0, right: 0)
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
+        let left: ptr = core.__alloc_bytes_internal(16)
         pair.left = left
         throw PairErr.pair(pair)
 
@@ -2459,7 +2459,7 @@ func make_result() -> PairResult
 uses alloc, mem:
     var pair: PairBox = PairBox(left: 0, right: 0)
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
+        let left: ptr = core.__alloc_bytes_internal(16)
         pair.left = left
         let result: PairResult = PairResult.pair(pair)
         return result
@@ -2490,7 +2490,7 @@ uses alloc, mem:
     var pair: PairBox = PairBox(left: 0, right: 0)
     var result: PairResult = PairResult.pair(PairBox(left: 0, right: 0))
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
+        let left: ptr = core.__alloc_bytes_internal(16)
         pair.left = left
         result = PairResult.pair(pair)
         return result
@@ -2522,7 +2522,7 @@ func store() -> Int
 uses alloc, mem:
     var pair: PairBox = PairBox(left: 0, right: 0)
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
+        let left: ptr = core.__alloc_bytes_internal(16)
         pair.left = left
         saved = PairResult.pair(pair)
     return 0
@@ -2560,7 +2560,7 @@ func store() -> Int
 uses alloc, mem:
     var pair: PairBox = PairBox(left: 0, right: 0)
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
+        let left: ptr = core.__alloc_bytes_internal(16)
         pair.left = left
         saved.result = PairResult.pair(pair)
     return 0
@@ -2586,8 +2586,8 @@ enum PairResult:
 func take_left() -> ptr
 uses alloc, mem:
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         return match PairResult.pair(left, right):
         case PairResult.pair(payload_left, payload_right):
             left
@@ -2612,8 +2612,8 @@ enum PairResult:
 func take_left() -> ptr
 uses alloc, mem:
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         match PairResult.pair(left, right):
         case PairResult.pair(payload_left, payload_right):
             return left
@@ -2641,8 +2641,8 @@ func relay(result: PairResult) -> PairResult:
 func make_result() -> PairResult
 uses alloc, mem:
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         return relay(PairResult.pair(left, right))
 
 func main() -> Int:
@@ -2669,8 +2669,8 @@ func make_result() -> PairResult
 uses alloc, mem:
     let cb: fn(PairResult) -> PairResult = relay
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         return cb(PairResult.pair(left, right))
 
 func main() -> Int:
@@ -2698,8 +2698,8 @@ func relay(result: PairResult) -> PairResult:
 func apply(cb: fn(PairResult) -> PairResult) -> PairResult
 uses alloc, mem:
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         return cb(PairResult.pair(left, right))
 
 func make_result() -> PairResult
@@ -2729,8 +2729,8 @@ enum PairResult:
 func make_result(flag: Int) -> PairResult
 uses alloc, mem:
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         let result: PairResult = match flag:
         case 0:
             PairResult.pair(left, right)
@@ -2767,8 +2767,8 @@ func fail() -> PairResult throws Err:
 func make_result() -> PairResult
 uses alloc, mem:
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         let result: PairResult = catch fail():
         case Err.bad:
             PairResult.pair(left, right)
@@ -2799,7 +2799,7 @@ enum PtrResult:
 func fail() -> PtrResult throws PtrError
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         throw PtrError.owned(p)
 
 func make_result() -> PtrResult
@@ -2807,7 +2807,7 @@ uses alloc, mem:
     unsafe:
         let result: PtrResult = catch fail():
         case PtrError.owned(p):
-            PtrResult.owned(core.alloc_bytes(32))
+            PtrResult.owned(core.__alloc_bytes_internal(32))
         return result
 
 func main() -> Int
@@ -2871,14 +2871,14 @@ uses alloc, mem:
     if flag:
         throw Err.bad
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(16))
+        return PtrResult.owned(core.__alloc_bytes_internal(16))
 
 func make_result(flag: Bool) -> PtrResult
 uses alloc, mem:
     unsafe:
         let result: PtrResult = catch maybe(flag):
         case _:
-            PtrResult.owned(core.alloc_bytes(32))
+            PtrResult.owned(core.__alloc_bytes_internal(32))
         return result
 
 func main() -> Int
@@ -2942,16 +2942,16 @@ uses alloc, mem:
     if flag:
         throw Err.bad
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(16))
+        return PtrResult.owned(core.__alloc_bytes_internal(16))
 
 func make_result(flag: Bool, prefer: Bool) -> PtrResult
 uses alloc, mem:
     unsafe:
         let result: PtrResult = catch maybe(flag):
         case Err.bad if prefer == true:
-            PtrResult.owned(core.alloc_bytes(32))
+            PtrResult.owned(core.__alloc_bytes_internal(32))
         case _:
-            PtrResult.owned(core.alloc_bytes(48))
+            PtrResult.owned(core.__alloc_bytes_internal(48))
         return result
 
 func main() -> Int
@@ -3018,7 +3018,7 @@ uses alloc, mem:
     if flag:
         throw Err.bad
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(16))
+        return PtrResult.owned(core.__alloc_bytes_internal(16))
 
 func make_result(flag: Bool) -> PtrResult
 uses alloc, mem:
@@ -3087,7 +3087,7 @@ uses alloc, mem:
     if flag:
         throw Err.bad
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(16))
+        return PtrResult.owned(core.__alloc_bytes_internal(16))
 
 func make_result(flag: Bool) -> PtrResult
 uses alloc, mem:
@@ -3156,14 +3156,14 @@ uses alloc, mem:
     if flag:
         throw Err.bad
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(16))
+        return PtrResult.owned(core.__alloc_bytes_internal(16))
 
 func replacement(prefer: Bool) -> PtrResult
 uses alloc, mem:
     var result: PtrResult = PtrResult.empty
     unsafe:
         if prefer == true:
-            result = PtrResult.owned(core.alloc_bytes(32))
+            result = PtrResult.owned(core.__alloc_bytes_internal(32))
         return result
 
 func make_result(flag: Bool, prefer: Bool) -> PtrResult
@@ -3253,7 +3253,7 @@ uses alloc, mem:
     if flag:
         throw Err.bad
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(16))
+        return PtrResult.owned(core.__alloc_bytes_internal(16))
 
 func make_result(flag: Bool, catch_flag: Bool) -> PtrResult
 uses alloc, mem:
@@ -3262,7 +3262,7 @@ uses alloc, mem:
         if flag == true:
             result = catch maybe(catch_flag):
             case _:
-                PtrResult.owned(core.alloc_bytes(32))
+                PtrResult.owned(core.__alloc_bytes_internal(32))
         return result
 
 func main() -> Int
@@ -3330,10 +3330,10 @@ func maybe(flag: Bool) -> PtrResult throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(32))
+        return PtrResult.owned(core.__alloc_bytes_internal(32))
 
 func make_result(flag: Bool, catch_flag: Bool) -> PtrResult
 uses alloc, mem:
@@ -3410,10 +3410,10 @@ func maybe(flag: Bool) -> PtrResult throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(32))
+        return PtrResult.owned(core.__alloc_bytes_internal(32))
 
 func make_result(choice: Choice, catch_flag: Bool) -> PtrResult
 uses alloc, mem:
@@ -3489,10 +3489,10 @@ func maybe(flag: Bool) -> PtrResult throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(32))
+        return PtrResult.owned(core.__alloc_bytes_internal(32))
 
 func make_result(flag: Bool) -> PtrResult
 uses alloc, mem:
@@ -3560,10 +3560,10 @@ func maybe(flag: Bool) -> PtrResult throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(32))
+        return PtrResult.owned(core.__alloc_bytes_internal(32))
 
 func make_result(flag: Bool, prefer: Bool) -> PtrResult
 uses alloc, mem:
@@ -3634,17 +3634,17 @@ func maybe(flag: Bool) -> PtrResult throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(32))
+        return PtrResult.owned(core.__alloc_bytes_internal(32))
 
 func make_result(flag: Bool, prefer: Bool) -> PtrResult
 uses alloc, mem:
     unsafe:
         let result: PtrResult = catch maybe(flag):
         case PtrError.owned(p) if prefer == true:
-            PtrResult.owned(core.alloc_bytes(64))
+            PtrResult.owned(core.__alloc_bytes_internal(64))
         case PtrError.owned(p):
             PtrResult.empty
         return result
@@ -3715,10 +3715,10 @@ func maybe(flag: Bool) -> PtrResult throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(32))
+        return PtrResult.owned(core.__alloc_bytes_internal(32))
 
 func make_result(flag: Bool, prefer: Bool) -> PtrResult
 uses alloc, mem:
@@ -3792,17 +3792,17 @@ func maybe(flag: Bool) -> PtrResult throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(32))
+        return PtrResult.owned(core.__alloc_bytes_internal(32))
 
 func replacement(prefer: Bool) -> PtrResult
 uses alloc, mem:
     var result: PtrResult = PtrResult.empty
     unsafe:
         if prefer == true:
-            result = PtrResult.owned(core.alloc_bytes(64))
+            result = PtrResult.owned(core.__alloc_bytes_internal(64))
         return result
 
 func make_result(flag: Bool, prefer: Bool) -> PtrResult
@@ -3895,15 +3895,15 @@ func maybe(flag: Bool) -> PtrResult throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(32))
+        return PtrResult.owned(core.__alloc_bytes_internal(32))
 
 func replacement() -> PtrResult
 uses alloc, mem:
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(64))
+        return PtrResult.owned(core.__alloc_bytes_internal(64))
 
 func make_result(flag: Bool, prefer: Bool) -> PtrResult
 uses alloc, mem:
@@ -3993,17 +3993,17 @@ func maybe(mode: Int) -> PtrResult throws PtrError
 uses alloc, mem:
     if mode == 1:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     if mode == 2:
         throw PtrError.timeout
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(32))
+        return PtrResult.owned(core.__alloc_bytes_internal(32))
 
 func replacement() -> PtrResult
 uses alloc, mem:
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(64))
+        return PtrResult.owned(core.__alloc_bytes_internal(64))
 
 func make_result(mode: Int, prefer: Bool) -> PtrResult
 uses alloc, mem:
@@ -4098,10 +4098,10 @@ func maybe(flag: Bool) -> PtrResult throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return PtrResult.owned(core.alloc_bytes(32))
+        return PtrResult.owned(core.__alloc_bytes_internal(32))
 
 func make_result(flag: Bool) -> PtrResult
 uses alloc, mem:
@@ -4163,7 +4163,7 @@ enum PtrError:
 func fail() -> Int throws PtrError
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         throw PtrError.owned(p)
 
 func main() -> Int
@@ -4205,7 +4205,7 @@ enum PtrError:
 func fail() -> Int throws PtrError
 uses alloc, mem:
     unsafe:
-        let err: PtrError = PtrError.owned(core.alloc_bytes(16))
+        let err: PtrError = PtrError.owned(core.__alloc_bytes_internal(16))
         throw err
 
 func main() -> Int
@@ -4248,7 +4248,7 @@ func fail() -> Int throws PtrError
 uses alloc, mem:
     var err: PtrError = PtrError.empty
     unsafe:
-        err = PtrError.owned(core.alloc_bytes(16))
+        err = PtrError.owned(core.__alloc_bytes_internal(16))
         throw err
 
 func main() -> Int
@@ -4292,7 +4292,7 @@ enum PtrError:
 func fail() -> ptr throws PtrError
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         throw PtrError.owned(p)
 
 func relay() -> ptr
@@ -4357,10 +4357,10 @@ func fail(which: Bool) -> ptr throws PtrError
 uses alloc, mem:
     if which:
         unsafe:
-            let left: ptr = core.alloc_bytes(16)
+            let left: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(left)
     unsafe:
-        let right: ptr = core.alloc_bytes(32)
+        let right: ptr = core.__alloc_bytes_internal(32)
         throw PtrError.owned(right)
 
 func relay(which: Bool) -> ptr
@@ -4424,13 +4424,13 @@ enum PtrError:
 func fail() -> ptr throws PtrError
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         throw PtrError.owned(p)
 
 func relay() -> ptr
 uses alloc, mem:
     unsafe:
-        let fallback: ptr = core.alloc_bytes(64)
+        let fallback: ptr = core.__alloc_bytes_internal(64)
         return catch fail():
         case PtrError.owned(p):
             fallback
@@ -4494,13 +4494,13 @@ enum PtrError:
 func fail() -> ptr throws PtrError
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         throw PtrError.owned(p)
 
 func relay(prefer: Bool) -> ptr
 uses alloc, mem:
     unsafe:
-        let fallback: ptr = core.alloc_bytes(64)
+        let fallback: ptr = core.__alloc_bytes_internal(64)
         return catch fail():
         case PtrError.owned(p) if prefer == true:
             fallback
@@ -4568,15 +4568,15 @@ func maybe(flag: Bool) -> ptr throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool) -> ptr
 uses alloc, mem:
     unsafe:
-        let fallback: ptr = core.alloc_bytes(64)
+        let fallback: ptr = core.__alloc_bytes_internal(64)
         return catch maybe(flag):
         case PtrError.owned(p):
             fallback
@@ -4620,7 +4620,7 @@ uses alloc, mem:
 	assertReleaseLayoutInFirstCatchSuccessBranch(
 		t,
 		relayFn,
-		"layout:core.alloc_bytes:fallback",
+		"layout:core.__alloc_bytes_internal:fallback",
 	)
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
@@ -4646,7 +4646,7 @@ enum PtrError:
 func fail(which: Bool) -> ptr throws PtrError
 uses alloc, mem:
     unsafe:
-        let payload: ptr = core.alloc_bytes(16)
+        let payload: ptr = core.__alloc_bytes_internal(16)
         if which:
             throw PtrError.left(payload)
         throw PtrError.right(payload)
@@ -4654,8 +4654,8 @@ uses alloc, mem:
 func relay(which: Bool) -> ptr
 uses alloc, mem:
     unsafe:
-        let leftFallback: ptr = core.alloc_bytes(64)
-        let rightFallback: ptr = core.alloc_bytes(96)
+        let leftFallback: ptr = core.__alloc_bytes_internal(64)
+        let rightFallback: ptr = core.__alloc_bytes_internal(96)
         return catch fail(which):
         case PtrError.left(p):
             leftFallback
@@ -4702,13 +4702,13 @@ uses alloc, mem:
 		t,
 		relayFn,
 		0,
-		"layout:core.alloc_bytes:rightFallback",
+		"layout:core.__alloc_bytes_internal:rightFallback",
 	)
 	assertReleaseLayoutInCatchCaseBranch(
 		t,
 		relayFn,
 		1,
-		"layout:core.alloc_bytes:leftFallback",
+		"layout:core.__alloc_bytes_internal:leftFallback",
 	)
 	mainFn := findIRFunc(t, prog, "main")
 	if countCallsNamed(mainFn.Instrs, "relay") != 1 {
@@ -4735,15 +4735,15 @@ func fail(mode: Int) -> ptr throws PtrError
 uses alloc, mem:
     if mode == 1:
         unsafe:
-            let payload: ptr = core.alloc_bytes(16)
+            let payload: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(payload)
     throw PtrError.timeout
 
 func relay(mode: Int, prefer: Bool) -> ptr
 uses alloc, mem:
     unsafe:
-        let guardedFallback: ptr = core.alloc_bytes(64)
-        let defaultFallback: ptr = core.alloc_bytes(96)
+        let guardedFallback: ptr = core.__alloc_bytes_internal(64)
+        let defaultFallback: ptr = core.__alloc_bytes_internal(96)
         return catch fail(mode):
         case PtrError.owned(p) if prefer == true:
             guardedFallback
@@ -4791,12 +4791,12 @@ uses alloc, mem:
 		t,
 		relayFn,
 		0,
-		"layout:core.alloc_bytes:defaultFallback",
+		"layout:core.__alloc_bytes_internal:defaultFallback",
 	)
 	assertReleaseLayoutInAnyCatchCaseBranch(
 		t,
 		relayFn,
-		"layout:core.alloc_bytes:guardedFallback",
+		"layout:core.__alloc_bytes_internal:guardedFallback",
 	)
 	assertReleaseLayoutGuardedByTagEqInAnyBranch(
 		t,
@@ -4828,10 +4828,10 @@ func maybe(flag: Bool) -> ptr throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool) -> ptr
 uses alloc, mem:
@@ -4895,16 +4895,16 @@ enum PtrError:
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool) -> ptr
 uses alloc, mem:
@@ -4975,16 +4975,16 @@ enum PtrError:
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool) -> ptr
 uses alloc, mem:
@@ -5053,21 +5053,21 @@ enum PtrError:
 func make_timeout() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(48)
+        return core.__alloc_bytes_internal(48)
 
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool) -> ptr
 uses alloc, mem:
@@ -5140,21 +5140,21 @@ enum PtrError:
 func make_timeout() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(48)
+        return core.__alloc_bytes_internal(48)
 
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool, prefer: Bool) -> ptr
 uses alloc, mem:
@@ -5227,10 +5227,10 @@ func maybe(flag: Bool) -> ptr throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool, prefer: Bool) -> ptr
 uses alloc, mem:
@@ -5295,16 +5295,16 @@ enum PtrError:
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool, prefer: Bool) -> ptr
 uses alloc, mem:
@@ -5372,16 +5372,16 @@ enum PtrError:
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool, prefer: Bool) -> ptr
 uses alloc, mem:
@@ -5453,21 +5453,21 @@ enum PtrError:
 func make_preferred() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(96)
+        return core.__alloc_bytes_internal(96)
 
 func maybe(flag: Bool) -> ptr throws PtrError
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw PtrError.owned(p)
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool, prefer: Bool) -> ptr
 uses alloc, mem:
@@ -5536,16 +5536,16 @@ func TestLowerOwnedAllocBytesRelaysCaughtOptionalOwnedPayloadToCaller(t *testing
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws ptr?
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw p
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool) -> ptr
 uses alloc, mem:
@@ -5613,16 +5613,16 @@ func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalOwnedPayloadToCaller(
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws ptr?
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw p
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool, prefer: Bool) -> ptr
 uses alloc, mem:
@@ -5692,16 +5692,16 @@ func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalOwnedPayloadOrFallbackTo
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws ptr?
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw p
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool, prefer: Bool) -> ptr
 uses alloc, mem:
@@ -5771,16 +5771,16 @@ func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalOwnedPayloadFallbackOrRe
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws ptr?
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw p
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool, prefer: Bool) -> ptr
 uses alloc, mem:
@@ -5850,16 +5850,16 @@ func TestLowerOwnedAllocBytesRelaysGuardedOptionalOwnedPayloadOrDefaultFallbackT
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws ptr?
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw p
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool, prefer: Bool) -> ptr
 uses alloc, mem:
@@ -5927,21 +5927,21 @@ func TestLowerOwnedAllocBytesRelaysCaughtGuardedOptionalNoneFallbackToCaller(
 func make_preferred() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(96)
+        return core.__alloc_bytes_internal(96)
 
 func maybe(flag: Bool) -> ptr throws ptr?
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw p
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool, prefer: Bool) -> ptr
 uses alloc, mem:
@@ -6012,21 +6012,21 @@ func TestLowerOwnedAllocBytesDropsCaughtOptionalPayloadInDefaultFallbackToCaller
 func make_none() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(48)
+        return core.__alloc_bytes_internal(48)
 
 func make_fallback() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(64)
+        return core.__alloc_bytes_internal(64)
 
 func maybe(flag: Bool) -> ptr throws ptr?
 uses alloc, mem:
     if flag:
         unsafe:
-            let p: ptr = core.alloc_bytes(16)
+            let p: ptr = core.__alloc_bytes_internal(16)
             throw p
     unsafe:
-        return core.alloc_bytes(32)
+        return core.__alloc_bytes_internal(32)
 
 func relay(flag: Bool) -> ptr
 uses alloc, mem:
@@ -6097,8 +6097,8 @@ struct PairBox:
 func fail() -> Int throws PairBox
 uses alloc, mem:
     unsafe:
-        let left: ptr = core.alloc_bytes(16)
-        let right: ptr = core.alloc_bytes(32)
+        let left: ptr = core.__alloc_bytes_internal(16)
+        let right: ptr = core.__alloc_bytes_internal(32)
         throw PairBox(left: left, right: right)
 
 func main() -> Int:
@@ -6121,7 +6121,7 @@ func ret() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(tag: 1, raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
         let q: ptr = box.raw
         box = PtrBox(tag: 2, raw: 0)
@@ -6146,7 +6146,7 @@ func ret() -> ptr
 uses alloc, mem:
     var q: ptr = 0
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         q = p
     return q
 
@@ -6177,7 +6177,7 @@ func TestLowerOwnedAllocBytesDropsOverwrittenOwnedLocalBeforeBorrowedReturn(
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func relay(borrowed: ptr) -> ptr
@@ -6224,7 +6224,7 @@ func TestLowerOwnedAllocBytesDropsAssignedReturnedOwnedCallResultInCaller(
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func relay() -> ptr
@@ -6270,7 +6270,7 @@ var leaked: ptr = 0
 func store() -> Int
 uses alloc, capability, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         leaked = p
     return 0
 
@@ -6310,7 +6310,7 @@ var leaked: ptr = 0
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func store() -> Int
@@ -6351,7 +6351,7 @@ var box: PtrBox
 func store() -> Int
 uses alloc, capability, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
     return 0
 
@@ -6394,7 +6394,7 @@ var box: PtrBox
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func store() -> Int
@@ -6442,7 +6442,7 @@ var saved: Holder
 func store() -> Int
 uses alloc, capability, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         saved = Holder(head: 1, box: PtrBox(tag: 2, raw: p))
     return 0
 
@@ -6490,7 +6490,7 @@ var saved: Holder
 func store() -> Int
 uses alloc, capability, mem:
     unsafe:
-        saved = Holder(head: 1, box: PtrBox(tag: 2, raw: core.alloc_bytes(16)))
+        saved = Holder(head: 1, box: PtrBox(tag: 2, raw: core.__alloc_bytes_internal(16)))
     return 0
 
 func main() -> Int
@@ -6537,7 +6537,7 @@ var saved: Holder
 func make_raw() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(16)
+        return core.__alloc_bytes_internal(16)
 
 func store() -> Int
 uses alloc, capability, mem:
@@ -6595,7 +6595,7 @@ struct Holder:
 func ret() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let holder: Holder = Holder(head: 1, box: PtrBox(tag: 2, raw: p))
         return p
 
@@ -6625,7 +6625,7 @@ struct Holder:
 func store() -> Int
 uses alloc, mem:
     unsafe:
-        let holder: Holder = Holder(head: 1, box: PtrBox(tag: 2, raw: core.alloc_bytes(16)))
+        let holder: Holder = Holder(head: 1, box: PtrBox(tag: 2, raw: core.__alloc_bytes_internal(16)))
     return 0
 
 func main() -> Int
@@ -6664,7 +6664,7 @@ struct Holder:
 func make_raw() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(16)
+        return core.__alloc_bytes_internal(16)
 
 func store() -> Int
 uses alloc, mem:
@@ -6713,7 +6713,7 @@ func ret() -> ptr
 uses alloc, mem:
     var box: PtrBox = PtrBox(raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
     return box.raw
 
@@ -6752,7 +6752,7 @@ func ret() -> ptr
 uses alloc, mem:
     var box: PtrBox = PtrBox(raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
     return box.raw
 
@@ -6800,7 +6800,7 @@ struct PtrBox:
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func ret() -> ptr
@@ -6850,7 +6850,7 @@ func make_box() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
     return box
 
@@ -6898,7 +6898,7 @@ struct PtrBox:
 func make_box() -> PtrBox
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let box: PtrBox = PtrBox(raw: p)
         return box
 
@@ -6947,7 +6947,7 @@ func make_box() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box = PtrBox(raw: p)
     return box
 
@@ -6996,7 +6996,7 @@ func make_box() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box = PtrBox(raw: p)
         return box
 
@@ -7047,7 +7047,7 @@ func make_box(choice: Choice) -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box = PtrBox(raw: p)
     match choice:
     case Choice.left:
@@ -7102,7 +7102,7 @@ func make_box(choice: Choice) -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box = PtrBox(raw: p)
     match choice:
     case Choice.left:
@@ -7155,7 +7155,7 @@ func make_box(choice: Bool?) -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box = PtrBox(raw: p)
     match choice:
     case some(flag):
@@ -7207,7 +7207,7 @@ struct PtrBox:
 func make_box() -> PtrBox
 uses alloc, mem:
     unsafe:
-        let box: PtrBox = PtrBox(raw: core.alloc_bytes(16))
+        let box: PtrBox = PtrBox(raw: core.__alloc_bytes_internal(16))
         return box
 
 func main() -> Int
@@ -7255,7 +7255,7 @@ func make_box() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(raw: 0)
     unsafe:
-        box = PtrBox(raw: core.alloc_bytes(16))
+        box = PtrBox(raw: core.__alloc_bytes_internal(16))
     return box
 
 func main() -> Int
@@ -7302,7 +7302,7 @@ struct PtrBox:
 func make_raw() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func store() -> Int
@@ -7346,7 +7346,7 @@ struct PtrBox:
 func make_raw() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func store() -> Int
@@ -7393,7 +7393,7 @@ func make_box() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(tag: 1, raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
     return box
 
@@ -7443,7 +7443,7 @@ func make_box() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(tag: 1, raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
     return box
 
@@ -7504,7 +7504,7 @@ func make_box() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(tag: 1, raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
     return box
 
@@ -7572,7 +7572,7 @@ func make_box() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(tag: 1, raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
     return box
 
@@ -7628,7 +7628,7 @@ func make_holder() -> Holder
 uses alloc, mem:
     var holder: Holder = Holder(head: 1, box: PtrBox(tag: 2, raw: 0))
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         holder.box.raw = p
     return holder
 
@@ -7675,7 +7675,7 @@ func make_box() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(tag: 2, raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
     return box
 
@@ -7741,7 +7741,7 @@ func make_box() -> PtrBox
 uses alloc, mem:
     var box: PtrBox = PtrBox(tag: 2, raw: 0)
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         box.raw = p
     return box
 
@@ -7785,7 +7785,7 @@ func sink(raw: consume ptr) -> Int:
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return sink(p)
 `)
 	fn := findIRFunc(t, prog, "main")
@@ -7816,7 +7816,7 @@ func sink(raw: consume ptr) -> Int:
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return sink(p)
 `)
 	fn := findIRFunc(t, prog, "sink")
@@ -7837,7 +7837,7 @@ func TestLowerOwnedAllocBytesDropsReturnedOwnedCallResultInCaller(t *testing.T) 
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func main() -> Int
@@ -7879,7 +7879,7 @@ func TestLowerOwnedAllocBytesDropsDirectInlineAllocReturnInCaller(t *testing.T) 
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        return core.alloc_bytes(16)
+        return core.__alloc_bytes_internal(16)
 
 func main() -> Int
 uses alloc, mem:
@@ -7920,7 +7920,7 @@ func TestLowerOwnedAllocBytesDropsRelayedReturnedOwnedCallResultInCaller(t *test
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func relay() -> ptr
@@ -7972,7 +7972,7 @@ func TestLowerOwnedAllocBytesDropsLocalRelayedReturnedOwnedCallResultInCaller(
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func relay() -> ptr
@@ -8023,7 +8023,7 @@ func TestLowerOwnedAllocBytesRejectsMovedFromLocalReturnInCallerContext(t *testi
 func ret() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let q: ptr = p
         return p
 
@@ -8043,7 +8043,7 @@ func TestLowerOwnedAllocBytesDoesNotSummarizeMixedBranchReturnAsOwned(t *testing
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func choose(flag: Bool, borrowed: ptr) -> ptr
@@ -8088,7 +8088,7 @@ func TestLowerOwnedAllocBytesDoesNotSummarizeMixedIfLetReturnAsOwned(t *testing.
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func choose(value: Int?, borrowed: ptr) -> ptr
@@ -8136,7 +8136,7 @@ func TestLowerOwnedAllocBytesSummarizesAllOwnedIfLetReturns(t *testing.T) {
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func choose(value: Int?) -> ptr
@@ -8177,7 +8177,7 @@ func TestLowerOwnedAllocBytesSummarizesAllOwnedBranchReturns(t *testing.T) {
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func choose(flag: Bool) -> ptr
@@ -8222,7 +8222,7 @@ enum Choice:
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func choose(choice: Choice, borrowed: ptr) -> ptr
@@ -8273,7 +8273,7 @@ enum Choice:
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func choose(choice: Choice) -> ptr
@@ -8313,7 +8313,7 @@ func TestLowerOwnedAllocBytesDoesNotSummarizeMixedWhileReturnAsOwned(t *testing.
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func choose(flag: Bool, borrowed: ptr) -> ptr
@@ -8361,7 +8361,7 @@ func TestLowerOwnedAllocBytesSummarizesAllOwnedWhileReturns(t *testing.T) {
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func choose(flag: Bool) -> ptr
@@ -8402,7 +8402,7 @@ func TestLowerOwnedAllocBytesDoesNotSummarizeMixedForRangeReturnAsOwned(t *testi
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func choose(borrowed: ptr) -> ptr
@@ -8450,7 +8450,7 @@ func TestLowerOwnedAllocBytesSummarizesAllOwnedForRangeReturns(t *testing.T) {
 func make() -> ptr
 uses alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         return p
 
 func choose() -> ptr
@@ -10301,7 +10301,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         var ignored_store: i32 = core.atomic_store_i32_release(p, 1, mem)
         let loaded: i32 = core.atomic_load_i32_acquire(p, mem)
         let exchanged: i32 = core.atomic_exchange_i32_seq_cst(p, 2, mem)
@@ -10349,7 +10349,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let byte: u8 = 1
         let word: u16 = 2
         let old_byte: u8 = core.atomic_exchange_u8_seq_cst(p, byte, mem)
@@ -10401,7 +10401,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let loaded: i64 = core.atomic_load_i64_acquire(p, mem)
         let exchanged: i64 = core.atomic_exchange_i64_seq_cst(p, loaded, mem)
         let weak_i64: i64 = core.atomic_compare_exchange_weak_i64_seq_cst(p, loaded, exchanged, mem)
@@ -12066,7 +12066,7 @@ func worker() -> Int throws TaskErr:
 func caller() -> Int throws TaskErr
 uses runtime, alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let task = core.task_spawn_i32_typed<TaskErr>("worker")
         return try core.task_join_i32_typed<TaskErr>(task)
 
@@ -12110,7 +12110,7 @@ func worker() -> Int throws TaskErr:
 func caller() -> Int throws TaskErr
 uses runtime, alloc, mem:
     unsafe:
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let task = core.task_spawn_i32_typed<TaskErr>("worker")
         return try core.task_join_i32_typed<TaskErr>(task)
 
@@ -15866,7 +15866,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let xs: []i32 = core.raw_slice_i32_from_parts(p, 2, mem)
         return xs.len
     return 0
@@ -16541,7 +16541,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let stored: Int = core.store_i32(core.ptr_add(p, 4, mem), 42, mem)
         let value: Int = core.load_i32(core.ptr_add(p, 4, mem), mem)
         let stored_ptr: ptr = core.store_ptr(core.ptr_add(p, 8, mem), p, mem)
@@ -16601,7 +16601,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let q: ptr = core.ptr_add(p, 4, mem)
         let stored: Int = core.store_i32(q, 42, mem)
         return core.load_i32(q, mem)
@@ -16639,7 +16639,7 @@ uses alloc, capability, mem:
     var out: i32 = 1
     unsafe:
         var mem: cap.mem = core.cap_mem()
-        var p: ptr = core.alloc_bytes(8)
+        var p: ptr = core.__alloc_bytes_internal(8)
         var q: ptr = core.ptr_add(p, 4, mem)
         var _: i32 = core.store_i32(q, 123, mem)
         var v: i32 = core.load_i32(q, mem)
@@ -18694,7 +18694,7 @@ uses alloc, budget, capability, mem
 budget(32):
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         let _: Int = core.store_i32(p, 9, mem)
         return core.load_i32(p, mem)
     return 0

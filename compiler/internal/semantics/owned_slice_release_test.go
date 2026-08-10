@@ -283,7 +283,7 @@ uses alloc, mem:
 func main() -> Int
 uses alloc, capability, mem:
     unsafe:
-        let raw: ptr = core.alloc_bytes(4)
+        let raw: ptr = core.__alloc_bytes_internal(4)
         let cap: cap.mem = core.cap_mem()
         let view: []u8 = core.raw_slice_u8_from_parts(raw, 4, cap)
         drop(view)
@@ -1476,7 +1476,7 @@ uses alloc, islands, mem:
 func external() -> Int
 uses alloc, capability, mem:
     unsafe:
-        let raw: ptr = core.alloc_bytes(1)
+        let raw: ptr = core.__alloc_bytes_internal(1)
         let cap: cap.mem = core.cap_mem()
         let box: Box = Box(bytes: core.raw_slice_u8_from_parts(raw, 1, cap))
         return box.bytes.len

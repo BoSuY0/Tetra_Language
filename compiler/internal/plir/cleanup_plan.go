@@ -339,7 +339,7 @@ func (p *cleanupPlanBuilder) isOwnedAllocationLet(stmt *frontend.LetStmt) bool {
 	if !ok || call == nil {
 		return false
 	}
-	return cleanupResolvedCallName(call) == "core.alloc_bytes"
+	return cleanupResolvedCallName(call) == "core.__alloc_bytes_internal"
 }
 
 func (p *cleanupPlanBuilder) walkExprForTransfers(

@@ -1782,7 +1782,7 @@ func atomic_ptr_width() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(64)
+        let p: ptr = core.__alloc_bytes_internal(64)
         let p2: ptr = p
         let loaded: ptr = core.atomic_load_ptr_acquire(p, mem)
         var ignored_store: ptr = core.atomic_store_ptr_release(p, loaded, mem)
@@ -1804,7 +1804,7 @@ func atomic_matrix() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(64)
+        let p: ptr = core.__alloc_bytes_internal(64)
         let p2: ptr = p
         let byte: u8 = 1
         let word: u16 = 2
@@ -1851,7 +1851,7 @@ func atomic_matrix() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(64)
+        let p: ptr = core.__alloc_bytes_internal(64)
         let p2: ptr = p
         let byte: u8 = 1
         let word: u16 = 2
@@ -1920,7 +1920,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         return ` + tt.call + `
     return 0
 `
@@ -1962,7 +1962,7 @@ func atomic_i64_unsupported() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let loaded: i64 = core.atomic_load_i64_acquire(p, mem)
         return 0
     return 0
@@ -10315,7 +10315,7 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 				"reviewed_runtime_contracts",
 				[]string{
 					("runtimeabi.AllocationFailureTrapOrStatus is required on " +
-						"every RuntimeAllocationContract, including core.alloc_bytes," +
+						"every RuntimeAllocationContract, including core.__alloc_bytes_internal," +
 						" make_* slices, explicit islands, and region.temp."),
 					("negative and overflow lengths reject before allocator " +
 						"access, so OOM policy does not mask invalid preconditions " +
@@ -11362,7 +11362,7 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 				"reviewed_current_surface",
 				[]string{
 					("docs/spec/runtime/unsafe.md records unsafe-only builtins " +
-						"including core.cap_mem, core.cap_io, core.alloc_bytes, " +
+						"including core.cap_mem, core.cap_io, core.__alloc_bytes_internal, " +
 						"pointer arithmetic, load/store, MMIO, symbol address, " +
 						"context switch, and island operations."),
 					("Unsafe APIs remain gated by explicit unsafe syntax and " +
@@ -11405,7 +11405,7 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 				"reviewed_runtime_contracts",
 				[]string{
 					("runtimeabi.RuntimeAllocationContracts validates " +
-						"core.alloc_bytes, slice builders, islands, regions, guard " +
+						"core.__alloc_bytes_internal, slice builders, islands, regions, guard " +
 						"behavior, failure behavior, debug instrumentation, and " +
 						"report hooks."),
 					("runtimeabi.RuntimeRawPointerBoundsABI exposes " +

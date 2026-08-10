@@ -619,7 +619,7 @@ func allocationGuardContractForBuiltin(
 	builtin string,
 ) (zero string, negative string, overflow string, ok bool) {
 	switch {
-	case builtin == "core.alloc_bytes":
+	case builtin == "core.__alloc_bytes_internal":
 		return "invalid_precondition", "reject_before_allocation", "reject_before_allocation", true
 	case strings.HasPrefix(builtin, "core.island_make_"):
 		return ("valid_empty_no_metadat" +

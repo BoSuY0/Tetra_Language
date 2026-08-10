@@ -4836,6 +4836,11 @@ func checkCallExprWithEffects(
 		if i < len(sig.ParamOwnership) {
 			paramOwnership = sig.ParamOwnership[i]
 		}
+		if resolved != "core.free_raw" && paramOwnership != "borrow" {
+			if err := rejectMemoryRawRejectedOwnerTransferV1(arg, locals, state); err != nil {
+				return "", regionNone, err
+			}
+		}
 		if paramOwnership != "consume" {
 			if err := rejectUnboundOwnedAllocationSliceRvalue(
 				arg,
@@ -4849,16 +4854,12 @@ func checkCallExprWithEffects(
 		}
 		if paramOwnership == "" {
 			if borrowedName, borrowed := state.borrowedParamOwner(argRegion); borrowed {
-				return "", regionNone, ownershipDiagnosticf(
-					arg.Pos(),
-					"borrowed value derived from '%s' cannot be passed to non-borrow parameter %d of %s",
+				if !memoryRawBorrowedPointerOperandAllowedV1(
+					resolved,
+					i,
 					borrowedName,
-					i+1,
-					ownershipTargetPhrase,
-				)
-			}
-			if argType == "ptr" {
-				if borrowedName, borrowed := borrowedPtrOwnerFromExpr(arg, state, nil); borrowed {
+					locals,
+				) {
 					return "", regionNone, ownershipDiagnosticf(
 						arg.Pos(),
 						"borrowed value derived from '%s' cannot be passed to non-borrow parameter %d of %s",
@@ -4866,6 +4867,24 @@ func checkCallExprWithEffects(
 						i+1,
 						ownershipTargetPhrase,
 					)
+				}
+			}
+			if argType == "ptr" {
+				if borrowedName, borrowed := borrowedPtrOwnerFromExpr(arg, state, nil); borrowed {
+					if !memoryRawBorrowedPointerOperandAllowedV1(
+						resolved,
+						i,
+						borrowedName,
+						locals,
+					) {
+						return "", regionNone, ownershipDiagnosticf(
+							arg.Pos(),
+							"borrowed value derived from '%s' cannot be passed to non-borrow parameter %d of %s",
+							borrowedName,
+							i+1,
+							ownershipTargetPhrase,
+						)
+					}
 				}
 			}
 			if argType != "ptr" &&
@@ -5100,6 +5119,11 @@ func checkCallExprWithEffects(
 			inoutArgs = append(inoutArgs, ownershipArgRef{path: path, pos: arg.Pos()})
 		}
 		argRegions[i] = argRegion
+	}
+	if resolved == "core.allocate_raw" && len(e.Args) == 3 {
+		if err := validateRawLayoutArgumentV1(e.Args[0]); err != nil {
+			return "", regionNone, err
+		}
 	}
 	for i, name := range consumeArgs {
 		if name == "" {
@@ -5643,6 +5667,9 @@ func checkCallExprWithEffects(
 		regionID = state.bindExplicitBorrow(owner)
 		return sig.ReturnType, regionID, nil
 	}
+	if resolved == "core.ptr_add" && len(argRegions) == 3 {
+		return sig.ReturnType, argRegions[0], nil
+	}
 	if len(sig.ReturnRegionSummary) > 0 {
 		tree := make(map[string]int, len(sig.ReturnRegionSummary))
 		for leaf, paramIndex := range sig.ReturnRegionSummary {
@@ -5850,7 +5877,7 @@ func isExplicitBorrowBuiltin(name string) bool {
 	if target, ok := ResolveBuiltinAlias(name); ok {
 		name = target
 	}
-	if name == "core.string_borrow" {
+	if name == "core.string_borrow" || name == "core.borrow_raw" {
 		return true
 	}
 	return strings.HasPrefix(name, "core.slice_borrow_")
@@ -8183,6 +8210,11 @@ func checkStructConstructorCallWithEffects(
 		orderedArgs = append(orderedArgs, arg)
 		orderedLabels = append(orderedLabels, field.Name)
 	}
+	if resolvedType == rawLayoutTypeName {
+		if err := validateRawLayoutConstructorV1(e.At, orderedArgs); err != nil {
+			return "", regionNone, true, err
+		}
+	}
 
 	e.Name = resolvedType
 	e.Args = orderedArgs
@@ -8190,6 +8222,65 @@ func checkStructConstructorCallWithEffects(
 	e.ResolvedType = resolvedType
 	state.setExprRegionTree(e, fieldTree)
 	return resolvedType, constructorRegionFromTree(fieldTree), true, nil
+}
+
+func validateRawLayoutConstructorV1(
+	pos frontend.Position,
+	orderedArgs []frontend.Expr,
+) error {
+	if len(orderedArgs) != 2 {
+		return fmt.Errorf(
+			"%s: invalid raw.Layout: expected bytes and alignment",
+			frontend.FormatPos(pos),
+		)
+	}
+	bytes, bytesKnown, bytesOverflow := evalConstI32(orderedArgs[0])
+	if bytesOverflow || (bytesKnown && bytes <= 0) {
+		return fmt.Errorf(
+			"%s: invalid raw.Layout: bytes must be a positive Int",
+			frontend.FormatPos(orderedArgs[0].Pos()),
+		)
+	}
+	alignment, alignmentKnown, alignmentOverflow := evalConstI32(orderedArgs[1])
+	if alignmentOverflow || (alignmentKnown &&
+		(alignment <= 0 || alignment > 16 || alignment&(alignment-1) != 0)) {
+		return fmt.Errorf(
+			("%s: invalid raw.Layout: alignment must be a positive power of " +
+				"two no greater than 16"),
+			frontend.FormatPos(orderedArgs[1].Pos()),
+		)
+	}
+	return nil
+}
+
+func validateRawLayoutArgumentV1(expr frontend.Expr) error {
+	switch value := expr.(type) {
+	case *frontend.CallExpr:
+		if value.Name != rawLayoutTypeName && value.ResolvedType != rawLayoutTypeName {
+			return nil
+		}
+		return validateRawLayoutConstructorV1(value.At, value.Args)
+	case *frontend.StructLitExpr:
+		if value.Type.Name != rawLayoutTypeName {
+			return nil
+		}
+		byName := make(map[string]frontend.Expr, len(value.Fields))
+		for _, field := range value.Fields {
+			byName[field.Name] = field.Value
+		}
+		if byName["bytes"] == nil || byName["alignment"] == nil {
+			return fmt.Errorf(
+				"%s: invalid raw.Layout: expected bytes and alignment",
+				frontend.FormatPos(value.At),
+			)
+		}
+		return validateRawLayoutConstructorV1(
+			value.At,
+			[]frontend.Expr{byName["bytes"], byName["alignment"]},
+		)
+	default:
+		return nil
+	}
 }
 
 func runtimeOwnedConstructionError(pos frontend.Position, typeName string) error {

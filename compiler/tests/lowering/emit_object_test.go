@@ -116,7 +116,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let _stored: Int = core.store_i32(p, 42, mem)
     return 0
 `)
@@ -387,7 +387,7 @@ func atomic_probe() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let loaded: i64 = core.atomic_load_i64_acquire(p, mem)
         let exchanged: i64 = core.atomic_exchange_i64_seq_cst(p, loaded, mem)
         let weak64: i64 = core.atomic_compare_exchange_weak_i64_seq_cst(p, loaded, exchanged, mem)

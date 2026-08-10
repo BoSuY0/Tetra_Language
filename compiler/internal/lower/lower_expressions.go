@@ -2742,6 +2742,52 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		l.invalidateWhileRangeProofsForInoutArgs(e.Args, callSig.ParamOwnership)
 	}
 	switch e.Name {
+	case "core.memrt_allocator":
+		if total != 1 {
+			return 0, fmt.Errorf(
+				"%s: memrt_allocator expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
+		}
+		if l.memoryDomainLocal < 0 || l.allocatorAuthorityLocal < 0 {
+			return 0, fmt.Errorf(
+				("%s: memrt_allocator requires an authenticated linux-x64 " +
+					"Memory CallABI v3 binding"),
+				frontend.FormatPos(e.At),
+			)
+		}
+		// cap.mem is a source authorization operand, not a provider argument.
+		// The intrinsic result is the exact two-qword hidden binding and must
+		// never be reconstructed by a runtime call or domain lookup.
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: e.At})
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: l.memoryDomainLocal, Pos: e.At})
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: l.allocatorAuthorityLocal, Pos: e.At})
+		return 2, nil
+	case "core.borrow_raw":
+		if total != 5 {
+			return 0, fmt.Errorf(
+				"%s: borrow_raw expects one five-qword raw.Allocation",
+				frontend.FormatPos(e.At),
+			)
+		}
+		// MemoryRawAllocationV1 begins with its exact base pointer. Drop the
+		// remaining four opaque qwords and retain only that lexical projection.
+		discard := l.ensureDiscardLocal()
+		for slot := 4; slot > 0; slot-- {
+			l.emit(ir.IRInstr{
+				Kind:            ir.IRStoreLocal,
+				Local:           discard,
+				RequirementUses: ir.IRRequirementUsesMemoryV1,
+				Pos:             e.At,
+			})
+		}
+		return 1, nil
+	case "core.allocate_raw", "core.free_raw":
+		return 0, lowerUnsupportedError(
+			e.At,
+			("raw Memory provider execution remains closed until V1-023I; " +
+				"only semantic, descriptor, and call-free intrinsic lowering is active"),
+		)
 	case "core.i64_from_i32":
 		if total != 1 {
 			return 0, fmt.Errorf("%s: i64_from_i32 expects 1 argument", frontend.FormatPos(e.At))
@@ -2817,7 +2863,7 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: e.At})
 		}
 		return 1, nil
-	case "core.alloc_bytes":
+	case "core.__alloc_bytes_internal":
 		if total != 1 {
 			return 0, fmt.Errorf(
 				"%s: alloc_bytes expects 1 argument",
@@ -6077,7 +6123,7 @@ func rawAllocBytesConst(expr frontend.Expr) (int64, bool) {
 	if builtin, ok := semantics.ResolveBuiltinAlias(name); ok {
 		name = builtin
 	}
-	if name != "core.alloc_bytes" {
+	if name != "core.__alloc_bytes_internal" {
 		return 0, false
 	}
 	n, ok := call.Args[0].(*frontend.NumberExpr)

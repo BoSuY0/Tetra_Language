@@ -359,7 +359,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(24)
+        let p: ptr = core.__alloc_bytes_internal(24)
         let q: ptr = core.ptr_add(p, 8, mem)
         let _: UInt8 = core.store_u8(q, 7, mem)
         return core.load_u8(q, mem)
@@ -367,9 +367,9 @@ uses alloc, capability, mem:
 `, Options{EnableSmallHeapRuntime: true})
 
 	raw := findAllocation(t, plan, "main", "p")
-	if raw.Builtin != "core.alloc_bytes" {
+	if raw.Builtin != "core.__alloc_bytes_internal" {
 		t.Fatalf(
-			"raw allocation builtin = %q, want core.alloc_bytes: %+v",
+			"raw allocation builtin = %q, want core.__alloc_bytes_internal: %+v",
 			raw.Builtin,
 			raw,
 		)

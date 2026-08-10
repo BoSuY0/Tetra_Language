@@ -10,6 +10,85 @@ import (
 	"tetra_language/compiler/internal/semantics"
 )
 
+func rawMemoryLanguageBuiltinV1(name string) bool {
+	switch name {
+	case "core.memrt_allocator", "core.allocate_raw", "core.borrow_raw", "core.free_raw":
+		return true
+	default:
+		return false
+	}
+}
+
+func (b *builder) recordRawMemoryLanguageCallV1(
+	name string,
+	call *frontend.CallExpr,
+	targetName string,
+) {
+	inputs := callInputs(call.Args)
+	if name == "core.allocate_raw" {
+		for _, rule := range []string{
+			"raw.Layout.bytes positive Int before provider mutation",
+			"raw.Layout.alignment positive power-of-two no greater than 16 before provider mutation",
+			"raw.Layout checked u64/u32 physical widening before provider mutation",
+		} {
+			b.addOperation(Operation{
+				Kind:   OpGuard,
+				Source: sourceString(call.At),
+				Inputs: inputs,
+				Note:   rule,
+			})
+		}
+	}
+
+	op := Operation{
+		Kind:         OpCall,
+		Source:       sourceString(call.At),
+		Inputs:       inputs,
+		CallDispatch: CallDispatchDirect,
+		CallTarget:   name,
+	}
+	if targetName != "" {
+		op.Outputs = []string{b.ensureCallResultValue(targetName, name, call.At)}
+	}
+	switch name {
+	case "core.memrt_allocator":
+		op.Note = ("compiler intrinsic copies the exact authenticated hidden " +
+			"MemoryDomainBindingV1; no runtime call, throw, TLS lookup, or domain selection")
+	case "core.allocate_raw":
+		op.Note = ("semantic allocation boundary: borrowed allocator pair and zeroed out40; " +
+			"provider is sole writer; execution remains closed until V1-023I")
+	case "core.borrow_raw":
+		op.Note = ("compiler intrinsic projects the exact MemoryRawAllocationV1 base pointer " +
+			"under a lexical borrow; no runtime call or ownership adoption")
+		if len(op.Outputs) == 1 {
+			value := b.values[op.Outputs[0]]
+			value.Kind = ValueView
+			value.Type = "ptr"
+			value.Borrow = BorrowImm
+			value.Escape = EscapeNoEscape
+			if len(call.Args) > 0 {
+				if provenance, known := b.derivedProvenance(callArgPath(call, 0)); known {
+					value.Provenance = provenance
+				}
+			}
+			b.values[op.Outputs[0]] = value
+			b.addFact(Fact{
+				Kind: FactBorrowedImm, ValueID: op.Outputs[0],
+				Reason: "raw allocation base projection is a lexical immutable borrow",
+			})
+			b.addFact(Fact{
+				Kind: FactNoEscape, ValueID: op.Outputs[0],
+				Reason: "raw allocation pointer cannot outlive or escape its owner",
+			})
+		}
+	case "core.free_raw":
+		op.Note = ("consume exact MemoryRawAllocationV1; pre-provider capability denial " +
+			"returns the byte-identical owner only in raw.FreeResult.rejected; execution " +
+			"remains closed until V1-023I")
+	}
+	b.addOperation(op)
+}
+
 func (b *builder) recordAllocBytesCall(
 	name string,
 	call *frontend.CallExpr,

@@ -559,7 +559,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let q: ptr = core.ptr_add(p, 4, mem)
         let _: Int = core.store_i32(q, 42, mem)
         return core.load_i32(q, mem)

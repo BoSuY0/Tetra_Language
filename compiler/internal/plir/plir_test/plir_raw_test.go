@@ -270,7 +270,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let view: []u8 = core.raw_slice_u8_from_parts(p, 4, mem)
         return view.len
     return 0
@@ -332,7 +332,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let view: []u8 = core.raw_slice_u8_from_parts(p, 0 - 1, mem)
         return view.len
     return 0
@@ -370,7 +370,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(64)
+        let p: ptr = core.__alloc_bytes_internal(64)
         let bytes: []u8 = core.raw_slice_u8_from_parts(p, 8, mem)
         let words: []u16 = core.raw_slice_u16_from_parts(p, 8, mem)
         let ints: []i32 = core.raw_slice_i32_from_parts(p, 8, mem)
@@ -424,7 +424,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let q: ptr = core.ptr_add(p, 4, mem)
         let _: UInt8 = core.store_u8(q, 7, mem)
         return core.load_u8(q, mem)
@@ -459,7 +459,7 @@ uses alloc, capability, mem:
 	if rawAlloc.ID == "" || rawAlloc.Alloc == nil {
 		t.Fatalf("missing raw alloc_bytes allocation intent: %#v", mainFn.Values)
 	}
-	if rawAlloc.Alloc.Builtin != "core.alloc_bytes" ||
+	if rawAlloc.Alloc.Builtin != "core.__alloc_bytes_internal" ||
 		rawAlloc.Alloc.ElementType != "raw_bytes" ||
 		rawAlloc.Alloc.RawPointerBoundsStatus != "allocation_base_metadata" {
 		t.Fatalf(
@@ -535,16 +535,16 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let neg_base: ptr = core.alloc_bytes(8)
+        let neg_base: ptr = core.__alloc_bytes_internal(8)
         let neg: ptr = core.ptr_add(neg_base, 0 - 1, mem)
         let neg_read: UInt8 = core.load_u8(neg, mem)
-        let upper_base: ptr = core.alloc_bytes(8)
+        let upper_base: ptr = core.__alloc_bytes_internal(8)
         let upper: ptr = core.ptr_add(upper_base, 8, mem)
         let upper_read: UInt8 = core.load_u8(upper, mem)
-        let i32_base: ptr = core.alloc_bytes(8)
+        let i32_base: ptr = core.__alloc_bytes_internal(8)
         let i32_ptr: ptr = core.ptr_add(i32_base, 5, mem)
         let i32_read: Int = core.load_i32(i32_ptr, mem)
-        let ptr_base: ptr = core.alloc_bytes(4)
+        let ptr_base: ptr = core.__alloc_bytes_internal(4)
         let ptr_ptr: ptr = core.ptr_add(ptr_base, 1, mem)
         let ptr_write: ptr = core.store_ptr(ptr_ptr, ptr_base, mem)
         return 0
@@ -629,7 +629,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let q: ptr = core.ptr_add(p, 8, mem)
         let r: ptr = core.ptr_add(q, 0 - 1, mem)
         let read: UInt8 = core.load_u8(r, mem)
@@ -664,7 +664,7 @@ func external(raw: ptr) -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         var q: ptr = core.ptr_add(p, 4, mem)
         q = core.ptr_add(p, 0 - 1, mem)
         let neg_read: UInt8 = core.load_u8(q, mem)
@@ -714,7 +714,7 @@ func read_at(n: Int) -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let q: ptr = core.ptr_add(p, n, mem)
         let read: UInt8 = core.load_u8(q, mem)
         return 0

@@ -775,7 +775,7 @@ func main() -> Int
 uses actors, alloc, mem:
     let peer: actor = core.spawn("worker")
     unsafe {
-        let raw: ptr = core.alloc_bytes(4)
+        let raw: ptr = core.__alloc_bytes_internal(4)
         return core.send_typed(peer, Msg.raw(raw))
     }
 `, "typed actor message payload must be value-only")

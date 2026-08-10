@@ -5171,7 +5171,7 @@ func atomic_i64_probe() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let loaded: i64 = core.atomic_load_i64_acquire(p, mem)
         return 0
     return 0
@@ -5982,7 +5982,7 @@ func TestBuildFlowUnsafeCapMemSyntax(t *testing.T) {
 
 	src := ("func main() -> Int\nuses alloc, capability, mem:\n  var out: " +
 		"Int = 1\n  unsafe:\n    let mem: cap.mem = core.cap_mem()\n    " +
-		"let p: ptr = core.alloc_bytes(4)\n    let _: Int = " +
+		"let p: ptr = core.__alloc_bytes_internal(4)\n    let _: Int = " +
 		"core.store_i32(p, 42, mem)\n    out = core.load_i32(p, mem)\n " +
 		" return out\n")
 	_, exitCode := buildAndRun(t, src)
@@ -5998,7 +5998,7 @@ budget(16):
     var out: Int = 1
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         let _: Int = core.store_i32(p, 42, mem)
         out = core.load_i32(p, mem)
     return out
@@ -12314,7 +12314,7 @@ func TestBuildMmioSmoke(t *testing.T) {
 
 	src := ("fun main(): i32 uses alloc, capability, io, mem, mmio {\n  " +
 		"var out: i32 = 0\n  unsafe {\n    let io: cap.io = " +
-		"core.cap_io()\n    let p: ptr = core.alloc_bytes(4)\n    let " +
+		"core.cap_io()\n    let p: ptr = core.__alloc_bytes_internal(4)\n    let " +
 		"_w: i32 = core.mmio_write_i32(p, 123, io)\n    out = " +
 		"core.mmio_read_i32(p, io)\n  }\n  return out\n}\n")
 	stdout, exitCode := buildAndRun(t, src)
@@ -12414,7 +12414,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         let q: ptr = core.ptr_add(p, 0 - 1, mem)
         let _: UInt8 = core.store_u8(q, 7, mem)
         return 0
@@ -12439,7 +12439,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         let q: ptr = core.ptr_add(p, 4, mem)
         let _: UInt8 = core.store_u8(q, 7, mem)
         return 0
@@ -12464,7 +12464,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let _: Int = core.store_i32(core.ptr_add(p, 4, mem), 42, mem)
         return core.load_i32(core.ptr_add(p, 4, mem), mem)
     return 0
@@ -12488,7 +12488,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let stored: ptr = core.store_ptr(core.ptr_add(p, 8, mem), p, mem)
         let loaded: ptr = core.load_ptr(core.ptr_add(p, 8, mem), mem)
         return 42
@@ -12512,7 +12512,7 @@ func TestBuildRawAllocZeroSizeDiagnostic(t *testing.T) {
 func main() -> Int
 uses alloc, mem:
     unsafe:
-        let _: ptr = core.alloc_bytes(0)
+        let _: ptr = core.__alloc_bytes_internal(0)
         return 0
     return 0
 `
@@ -12535,7 +12535,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(3)
+        let p: ptr = core.__alloc_bytes_internal(3)
         let _: Int = core.store_i32(p, 123, mem)
         return 0
     return 0
@@ -12559,7 +12559,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(7)
+        let p: ptr = core.__alloc_bytes_internal(7)
         let _: ptr = core.store_ptr(p, p, mem)
         return 0
     return 0
@@ -26247,7 +26247,7 @@ func TestP24SecurityReviewGateV1CoversMasterPlanSurfacesAndArtifacts(t *testing.
 	p24AssertSecurityReviewGateRow(
 		t,
 		rows[SecurityReviewUnsafeAPISurface],
-		[]string{"docs/spec/runtime/unsafe.md", "core.cap_mem", "core.alloc_bytes"},
+		[]string{"docs/spec/runtime/unsafe.md", "core.cap_mem", "core.__alloc_bytes_internal"},
 	)
 	p24AssertSecurityReviewGateRow(
 		t,
@@ -26257,7 +26257,7 @@ func TestP24SecurityReviewGateV1CoversMasterPlanSurfacesAndArtifacts(t *testing.
 	p24AssertSecurityReviewGateRow(
 		t,
 		rows[SecurityReviewMemoryAllocator],
-		[]string{"RuntimeAllocationContracts", "raw-pointer-bounds-v1", "core.alloc_bytes"},
+		[]string{"RuntimeAllocationContracts", "raw-pointer-bounds-v1", "core.__alloc_bytes_internal"},
 	)
 	p24AssertSecurityReviewGateRow(
 		t,
@@ -31565,7 +31565,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let memory_cap = core.cap_mem()
-        let base: ptr = core.alloc_bytes(16)
+        let base: ptr = core.__alloc_bytes_internal(16)
         let dst: ptr = core.ptr_add(base, 8, memory_cap)
         let dst_one: ptr = core.ptr_add(dst, 1, memory_cap)
         let _write: UInt8 = core.store_u8(dst_one, 42, memory_cap)
@@ -31778,8 +31778,8 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let memory_cap = core.cap_mem()
-        let source: ptr = core.alloc_bytes(8)
-        let target: ptr = core.alloc_bytes(8)
+        let source: ptr = core.__alloc_bytes_internal(8)
+        let target: ptr = core.__alloc_bytes_internal(8)
         let source_two: ptr = core.ptr_add(source, 2, memory_cap)
         let source_three: ptr = core.ptr_add(source, 3, memory_cap)
         let target_one: ptr = core.ptr_add(target, 1, memory_cap)
@@ -32216,7 +32216,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let memory_cap = core.cap_mem()
-        let payload: ptr = core.alloc_bytes(8)
+        let payload: ptr = core.__alloc_bytes_internal(8)
         let cell: ptr = core.ptr_add(payload, 4, memory_cap)
         let _stored: Int = core.store_i32(cell, 42, memory_cap)
         var maybe_base: ptr? = none
@@ -33016,7 +33016,7 @@ func TestWASMPolicyRejectsUnsafeCapabilityMemoryMMIOAndCtxSwitchIR(t *testing.T)
 		{
 			name:    "alloc_bytes",
 			instr:   ir.IRInstr{Kind: ir.IRAllocBytes},
-			builtin: "core.alloc_bytes",
+			builtin: "core.__alloc_bytes_internal",
 		},
 		{name: "cap_io", instr: ir.IRInstr{Kind: ir.IRCapIO}, builtin: "core.cap_io"},
 		{name: "cap_mem", instr: ir.IRInstr{Kind: ir.IRCapMem}, builtin: "core.cap_mem"},

@@ -255,7 +255,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let _stored: Int = core.store_i32(p, 7, mem)
     return 7
 `
@@ -717,7 +717,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let _: UInt8 = core.store_u8(core.ptr_add(p, 1, mem), 7, mem)
         return core.load_u8(core.ptr_add(p, 1, mem), mem)
     return 0
@@ -1883,7 +1883,7 @@ uses actors, alloc, capability, islands, mem, runtime:
         let _mem: cap.mem = core.cap_mem()
         var isl: island = core.island_new(16)
         let _sent_actor: Int = core.send_typed(peer, MoveMsg.take(isl))
-        let _raw: ptr = core.alloc_bytes(8)
+        let _raw: ptr = core.__alloc_bytes_internal(8)
     return g_counter + joined
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
@@ -1978,7 +1978,7 @@ uses alloc, capability, mem:
     let copied: []u8 = owned(view)
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let _: UInt8 = core.store_u8(core.ptr_add(p, 1, mem), 7, mem)
     return copied[0]
 `

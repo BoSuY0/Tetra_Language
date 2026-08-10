@@ -3061,8 +3061,14 @@ func TestManifestDriftProofAgainstBuiltinPolicySources(t *testing.T) {
 		t.Fatalf("builtinFuncSigs: %v", err)
 	}
 
-	if len(got) != len(sigs) {
-		t.Fatalf("manifest size = %d, builtin signatures = %d", len(got), len(sigs))
+	visibleCount := 0
+	for name := range sigs {
+		if builtinVisibleInManifest(name) {
+			visibleCount++
+		}
+	}
+	if len(got) != visibleCount {
+		t.Fatalf("manifest size = %d, visible builtin signatures = %d", len(got), visibleCount)
 	}
 
 	entriesByName := make(map[string]BuiltinManifest, len(got))
@@ -3094,6 +3100,12 @@ func TestManifestDriftProofAgainstBuiltinPolicySources(t *testing.T) {
 	}
 
 	for name, sig := range sigs {
+		if !builtinVisibleInManifest(name) {
+			if _, ok := entriesByName[name]; ok {
+				t.Fatalf("internal builtin %q leaked into public manifest", name)
+			}
+			continue
+		}
 		entry, ok := entriesByName[name]
 		if !ok {
 			t.Fatalf("manifest missing builtin %q", name)

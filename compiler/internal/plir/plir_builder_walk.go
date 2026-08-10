@@ -946,7 +946,11 @@ func (b *builder) recordBuiltinCall(
 	call *frontend.CallExpr,
 	targetName string,
 ) bool {
-	if name == "core.alloc_bytes" {
+	if rawMemoryLanguageBuiltinV1(name) {
+		b.recordRawMemoryLanguageCallV1(name, call, targetName)
+		return true
+	}
+	if name == "core.__alloc_bytes_internal" {
 		b.recordAllocBytesCall(name, call, targetName)
 		return true
 	}

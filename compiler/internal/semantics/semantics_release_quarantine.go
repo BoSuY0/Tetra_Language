@@ -446,12 +446,14 @@ func functionNeedsCleanupFrameReleaseQuarantine(
 		}
 		typeName := sig.ParamTypes[index]
 		if typeName == "island" || ownedAllocationSliceType(typeName) ||
+			isMemoryRawReleaseType(typeName) ||
 			typeContainsOwnedAllocationSlice(typeName, types, nil) {
 			return true
 		}
 	}
 	if semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" &&
 		(sig.ReturnType == "island" || ownedAllocationSliceType(sig.ReturnType) ||
+			isMemoryRawReleaseType(sig.ReturnType) ||
 			typeContainsOwnedAllocationSlice(sig.ReturnType, types, nil)) {
 		return true
 	}
@@ -740,6 +742,8 @@ func releaseQuarantineExprMaterializesLifecycle(
 			if sig, ok := funcs[resolved]; ok &&
 				(sig.ReleaseLifecycleUnsupported != "" ||
 					(sig.ReturnType == "island" &&
+						semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow") ||
+					(isMemoryRawReleaseType(sig.ReturnType) &&
 						semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow") ||
 					sig.ReturnReleaseDescriptor != nil ||
 					sig.ThrowReleaseDescriptor != nil ||

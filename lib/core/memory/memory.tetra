@@ -1,12 +1,14 @@
-// Stable memory helpers built on explicit cap.mem values.
-// Memory Production Core boundary: `cap.mem` authorizes raw byte access, but the
-// caller owns pointer validity and bounds for these thin helper loops until the
+// Stable memory helpers built on the frozen raw ownership API and explicit
+// cap.mem values. Memory Production Core boundary: `cap.mem` authorizes raw byte
+// access, but the caller owns bounds for these thin helper loops until the
 // Linux-x64 memory production runtime proves checked bounds diagnostics.
+// Pointer overloads remain non-owning operations; only core.borrow_raw may
+// project a raw.Allocation base pointer, and that pointer stays lexical.
 // Effects: mem
 // ```tetra doctest
-// func memory_doctest(dst: ptr, src: ptr, mem: cap.mem) -> Int
+// func memory_doctest(dst: borrow raw.Allocation, mem: cap.mem) -> Int
 // uses mem:
-//     return lib.core.memory.memcpy_u8(dst, src, 0, mem)
+//     return lib.core.memory.memset_raw_u8(dst, 0, 0, mem)
 // ```
 module lib.core.memory
 
@@ -28,6 +30,47 @@ uses mem:
     unsafe:
         if n < 0:
             return 2
+        var i: Int = 0
+        while i < n:
+            let sp: ptr = core.ptr_add(src, i, mem)
+            let dp: ptr = core.ptr_add(dst, i, mem)
+            let b: UInt8 = core.load_u8(sp, mem)
+            let _: UInt8 = core.store_u8(dp, b, mem)
+            i = i + 1
+        return 0
+    return 0
+
+func memset_raw_u8(
+    allocation: borrow raw.Allocation,
+    v: UInt8,
+    n: Int,
+    mem: cap.mem
+) -> Int
+uses mem:
+    unsafe:
+        if n < 0:
+            return 2
+        let dst: ptr = core.borrow_raw(allocation)
+        var i: Int = 0
+        while i < n:
+            let p: ptr = core.ptr_add(dst, i, mem)
+            let _: UInt8 = core.store_u8(p, v, mem)
+            i = i + 1
+        return 0
+    return 0
+
+func memcpy_raw_u8(
+    dst_allocation: borrow raw.Allocation,
+    src_allocation: borrow raw.Allocation,
+    n: Int,
+    mem: cap.mem
+) -> Int
+uses mem:
+    unsafe:
+        if n < 0:
+            return 2
+        let dst: ptr = core.borrow_raw(dst_allocation)
+        let src: ptr = core.borrow_raw(src_allocation)
         var i: Int = 0
         while i < n:
             let sp: ptr = core.ptr_add(src, i, mem)

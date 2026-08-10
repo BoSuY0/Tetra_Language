@@ -172,7 +172,7 @@ func TestValidateMemoryReportWithAllocReportAllowsLoweringStyleSiteIDs(t *testin
 		validSchemaV1MemoryReport(),
 		`"site_id": "alloc:main:1:1",`,
 		`"site_id": "`+explicitID+`",
-      "allocation_site_id": "core.alloc_bytes",`,
+      "allocation_site_id": "core.__alloc_bytes_internal",`,
 		1,
 	)
 	raw = strings.Replace(
@@ -624,7 +624,7 @@ func TestValidateMemoryReportRejectsNonDeterministicSourceFactIDOrder(t *testing
 			" \"lowered_artifact_id\": \"ir:main:alloc_bytes:1\",\n      \"" +
 			"cost_class\": \"zero_cost_proven\",\n      \"validator_name\":" +
 			" \"raw_bounds_validator\",\n      \"validator_status\": \"pass" +
-			"\",\n      \"reason\": \"verified core.alloc_bytes root\"\n   " +
+			"\",\n      \"reason\": \"verified core.__alloc_bytes_internal root\"\n   " +
 			" }\n  ]"),
 		1,
 	)
@@ -1050,7 +1050,7 @@ func TestValidateMemoryReportRejectsB03CopyIntoRowsWithoutParent(t *testing.T) {
 				)
 				raw = strings.Replace(
 					raw,
-					`"reason": "verified core.alloc_bytes root"`,
+					`"reason": "verified core.__alloc_bytes_internal root"`,
 					`"normal_build_check": true,
       "reason": "copy_into destination capacity check is retained in normal builds"`,
 					1,
@@ -1138,8 +1138,8 @@ func TestValidateMemoryReportRejectsUnknownAliasState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
 		validSchemaV1MemoryReport(),
-		`"reason": "verified core.alloc_bytes root"`,
-		`"alias_state": "mystery_alias",`+"\n      "+`"reason": "verified core.alloc_bytes root"`,
+		`"reason": "verified core.__alloc_bytes_internal root"`,
+		`"alias_state": "mystery_alias",`+"\n      "+`"reason": "verified core.__alloc_bytes_internal root"`,
 		1,
 	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -1166,8 +1166,8 @@ func TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState(
 	)
 	raw = strings.Replace(
 		raw,
-		`"reason": "verified core.alloc_bytes root"`,
-		`"alias_state": "unknown_alias",`+"\n      "+`"reason": "verified core.alloc_bytes root"`,
+		`"reason": "verified core.__alloc_bytes_internal root"`,
+		`"alias_state": "unknown_alias",`+"\n      "+`"reason": "verified core.__alloc_bytes_internal root"`,
 		1,
 	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -1403,7 +1403,7 @@ func TestValidateMemoryReportRejectsDynamicRawOffsetZeroCostPromotion(t *testing
 	)
 	raw = strings.Replace(
 		raw,
-		`"reason": "verified core.alloc_bytes root"`,
+		`"reason": "verified core.__alloc_bytes_internal root"`,
 		`"reason": "core.ptr_add raw_pointer_bounds: checked_external_unknown base:p offset:n"`,
 		1,
 	)
@@ -1466,7 +1466,7 @@ func TestValidateMemoryReportRejectsValidatedCapMemAsProof(t *testing.T) {
 			)
 			raw = strings.Replace(
 				raw,
-				`"reason": "verified core.alloc_bytes root"`,
+				`"reason": "verified core.__alloc_bytes_internal root"`,
 				`"reason": "cap.mem authorized raw helper call"`,
 				1,
 			)
@@ -1893,7 +1893,7 @@ func TestValidateMemoryReportRejectsUnsafeVerifiedRootTrustedStorage(t *testing.
 			)
 			raw = strings.Replace(
 				raw,
-				`"reason": "verified core.alloc_bytes root"`,
+				`"reason": "verified core.__alloc_bytes_internal root"`,
 				`"reason": "raw FFI root must not become trusted storage"`,
 				1,
 			)
@@ -2058,7 +2058,7 @@ func validSchemaV1MemoryReport() string {
       "cost_class": "zero_cost_proven",
       "validator_name": "raw_bounds_validator",
       "validator_status": "pass",
-      "reason": "verified core.alloc_bytes root"
+      "reason": "verified core.__alloc_bytes_internal root"
     }
   ]
 }`
@@ -2076,7 +2076,7 @@ func validSchemaV2AllocationReport() string {
         {
           "id": "alloc_bytes:0",
           "site_id": "alloc:main:1:1",
-          "builtin": "core.alloc_bytes",
+          "builtin": "core.__alloc_bytes_internal",
           "length_status": "normal_allocation",
           "zero_guard_status": "invalid_precondition",
           "negative_guard_status": "reject_before_allocation",
@@ -2141,7 +2141,7 @@ func memoryIdealV5UnsafeContractReport() string {
       "cost_class": "zero_cost_proven",
       "validator_name": "unsafe_verified_root_bounds_validator",
       "validator_status": "pass",
-      "reason": "core.alloc_bytes verified root may project bounded allocation-base metadata"
+      "reason": "core.__alloc_bytes_internal verified root may project bounded allocation-base metadata"
     },
     {
       "program_id": "program",

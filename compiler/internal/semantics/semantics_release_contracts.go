@@ -61,6 +61,16 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		sliceRoots[typeName] = cloneSemanticReleaseRef(derived.Root)
 		derivedDescriptors = append(derivedDescriptors, derived.Pool.Descriptors...)
 	}
+	rawRoots := make(map[string]*releasecontract.ReleaseDescriptorRefV1)
+	if checkedProgramNeedsMemoryRawRelease(checked) {
+		var err error
+		rawRoots, derivedDescriptors, err = deriveSemanticMemoryRawDescriptors(
+			derivedDescriptors,
+		)
+		if err != nil {
+			return fmt.Errorf("semantics: derive raw Memory release descriptors: %w", err)
+		}
+	}
 	for name, sig := range checked.FuncSigs {
 		paramRoots := cloneSemanticReleaseRefs(sig.ParamReleaseDescriptors, len(sig.ParamTypes))
 		for index, typeName := range sig.ParamTypes {
@@ -89,6 +99,9 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 					)
 				}
 				paramRoots[index] = cloneSemanticReleaseRef(sliceRoots[typeName])
+			case isMemoryRawReleaseType(typeName) &&
+				releaseParamOwnsCleanup(ownership) && rawRoots[typeName] != nil:
+				paramRoots[index] = cloneSemanticReleaseRef(rawRoots[typeName])
 			case ownership == "borrow":
 				paramRoots[index] = nil
 			}
@@ -110,6 +123,9 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 			sliceRoots[sig.ReturnType] != nil &&
 			ownedAllocationSliceBuiltin(name):
 			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(sliceRoots[sig.ReturnType])
+		case isMemoryRawReleaseType(sig.ReturnType) &&
+			sig.ReturnOwnership != "borrow" && rawRoots[sig.ReturnType] != nil:
+			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(rawRoots[sig.ReturnType])
 		case sig.ReturnOwnership == "borrow":
 			sig.ReturnReleaseDescriptor = nil
 		}
@@ -154,6 +170,90 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		checked.FuncSigs[name] = sig
 	}
 	return mergeSemanticReleaseDescriptors(checked, derivedDescriptors)
+}
+
+func deriveSemanticMemoryRawDescriptors(
+	descriptors []releasecontract.ReleaseDescriptorV1,
+) (map[string]*releasecontract.ReleaseDescriptorRefV1, []releasecontract.ReleaseDescriptorV1, error) {
+	roots := make(map[string]*releasecontract.ReleaseDescriptorRefV1, 3)
+	derive := func(typeName string, tree releasederive.OwnershipTree) error {
+		result, err := releasederive.DeriveReleaseDescriptorV1(tree)
+		if err != nil {
+			return err
+		}
+		if result.Root == nil || result.Root.Kind != releasecontract.DescriptorRefConcrete {
+			return fmt.Errorf("%s has no concrete root", typeName)
+		}
+		roots[typeName] = cloneSemanticReleaseRef(result.Root)
+		descriptors = append(descriptors, result.Pool.Descriptors...)
+		return nil
+	}
+	allocatorTree := releasederive.OwnershipTree{
+		Kind:             releasederive.NodeOwnedRuntime,
+		ShapeKey:         "raw.Allocator.v1",
+		RuntimeActionID:  "raw.Allocator.zeroize.v1",
+		EarlyReleaseSafe: true,
+	}
+	if err := derive(rawAllocatorTypeName, allocatorTree); err != nil {
+		return nil, nil, err
+	}
+	allocationTree := releasederive.OwnershipTree{
+		Kind:             releasederive.NodeOwnedRuntime,
+		ShapeKey:         "MemoryRawAllocationV1",
+		RuntimeActionID:  "raw.Allocation.drop.v1",
+		EarlyReleaseSafe: true,
+	}
+	if err := derive(rawAllocationTypeName, allocationTree); err != nil {
+		return nil, nil, err
+	}
+	rejectedOrdinal := int32(1)
+	if err := derive(rawFreeResultTypeName, releasederive.OwnershipTree{
+		Kind:             releasederive.NodeEnum,
+		ShapeKey:         "raw.FreeResult.v1",
+		EarlyReleaseSafe: true,
+		Children: []releasederive.OwnershipChild{
+			{Path: "freed", Tree: releasederive.OwnershipTree{Kind: releasederive.NodeNoCleanup}},
+			{
+				Path: "$case1.payload0",
+				Tree: allocationTree,
+				Guards: []releasecontract.ReleaseGuardV1{{
+					ID:              "raw.FreeResult.rejected",
+					Kind:            releasecontract.ReleaseGuardEnumTagEq,
+					ValuePath:       "tag",
+					ExpectedOrdinal: &rejectedOrdinal,
+				}},
+			},
+			{Path: "$case1.payload1", Tree: releasederive.OwnershipTree{Kind: releasederive.NodeNoCleanup}},
+		},
+	}); err != nil {
+		return nil, nil, err
+	}
+	return roots, descriptors, nil
+}
+
+func checkedProgramNeedsMemoryRawRelease(checked *CheckedProgram) bool {
+	if checked == nil {
+		return false
+	}
+	for _, fn := range checked.Funcs {
+		if fn.Decl != nil {
+			for _, param := range fn.Decl.Params {
+				if isMemoryRawReleaseType(param.Type.Name) {
+					return true
+				}
+			}
+		}
+		if isMemoryRawReleaseType(fn.ReturnType) ||
+			isMemoryRawReleaseType(fn.ThrowsType) {
+			return true
+		}
+		for _, local := range fn.Locals {
+			if isMemoryRawReleaseType(local.TypeName) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func deriveSemanticOwnedAllocationSliceDescriptor(

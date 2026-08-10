@@ -176,7 +176,7 @@ func main() -> Int
 uses actors, alloc, mem:
     let peer: actor = core.spawn("worker")
     unsafe:
-        let raw: ptr = core.alloc_bytes(4)
+        let raw: ptr = core.__alloc_bytes_internal(4)
         return core.send_typed(peer, messages.Msg.raw(raw))
 `,
 			},
@@ -321,7 +321,7 @@ func TestPlan250SafetyRaceRejectsWorkerEffectCapabilityCallGraphs(t *testing.T) 
 func allocate() -> Int
 uses alloc, mem:
     unsafe:
-        let _: ptr = core.alloc_bytes(4)
+        let _: ptr = core.__alloc_bytes_internal(4)
     return 1
 
 func worker() -> Int

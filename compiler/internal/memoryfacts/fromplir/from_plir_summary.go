@@ -1365,7 +1365,7 @@ func returnValueIsOwnedAllocation(
 	value plir.Value,
 	factIDs map[plirFactKey]FactID,
 ) bool {
-	if value.Alloc != nil && value.Alloc.Builtin != "core.alloc_bytes" {
+	if value.Alloc != nil && value.Alloc.Builtin != "core.__alloc_bytes_internal" {
 		return true
 	}
 	return valueHasAnyFact(value.ID, factIDs, plir.FactOwned)

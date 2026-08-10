@@ -3472,7 +3472,7 @@ func FeatureRegistry() []FeatureInfo {
 				"stdout/string-literal executable smokes, x86 and x32 stderr " +
 				"fd runtime smokes through core.net_write(2), x86 and x32 " +
 				"allocator success/failure executable smokes for " +
-				"core.alloc_bytes plus raw store/load and checked " +
+				"core.__alloc_bytes_internal plus raw store/load and checked " +
 				"invalid-size/mmap-error exit lowering, x86 and x32 " +
 				"island/free executable smokes for scoped island " +
 				"allocation/free and debug free guard lowering, x86 and x32 " +
@@ -3500,7 +3500,7 @@ func FeatureRegistry() []FeatureInfo {
 				"composition and scheduler-restriction regression smokes, " +
 				"x86 and x32 no-runtime stdout/string-literal executables " +
 				"plus core.net_write fd=2 stderr runtime executables, " +
-				"core.alloc_bytes allocator success/failure executable " +
+				"core.__alloc_bytes_internal allocator success/failure executable " +
 				"smokes, and scoped island/free executable smokes are " +
 				"covered by ABI smokes, composable with the x86 and x32 " +
 				"self-host scheduler slices, x86 and x32 two-spawn " +

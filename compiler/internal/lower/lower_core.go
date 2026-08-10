@@ -958,7 +958,7 @@ func collectDirectOwnedReturnInfo(
 					allocLocals,
 				); structOK {
 					if structSource == "" && fieldName != "" {
-						structSource = fmt.Sprintf("inline:core.alloc_bytes:%s.%s", fn.ReturnType, fieldName)
+						structSource = fmt.Sprintf("inline:core.__alloc_bytes_internal:%s.%s", fn.ReturnType, fieldName)
 					}
 					if structSource == "" {
 						*valid = false
@@ -1434,7 +1434,7 @@ func collectDirectOwnedThrowInfo(
 					allocLocals,
 				); structOK {
 					if structSource == "" && fieldName != "" {
-						structSource = fmt.Sprintf("inline:core.alloc_bytes:%s.%s", fn.ThrowsType, fieldName)
+						structSource = fmt.Sprintf("inline:core.__alloc_bytes_internal:%s.%s", fn.ThrowsType, fieldName)
 					}
 					if structSource == "" {
 						*valid = false
@@ -1875,7 +1875,7 @@ func directOwnedReturnSource(
 	allocLocals map[string]int,
 ) (string, int, bool) {
 	if isDirectAllocBytesCall(expr) {
-		return "inline:core.alloc_bytes", 0, true
+		return "inline:core.__alloc_bytes_internal", 0, true
 	}
 	if id, ok := expr.(*frontend.IdentExpr); ok {
 		if slot, ok := allocLocals[id.Name]; ok {
@@ -2006,7 +2006,7 @@ func enumConstructorOwnedReturnSource(
 		}
 		if payloadType == "ptr" && isDirectAllocBytesCall(arg) {
 			return fmt.Sprintf(
-				"inline:core.alloc_bytes:%s.%s",
+				"inline:core.__alloc_bytes_internal:%s.%s",
 				destType,
 				caseInfo.Name,
 			), destSlot, true
@@ -2030,7 +2030,7 @@ func enumConstructorOwnedReturnSource(
 		); nestedOK && nestedSlot == payloadOwnedSlot {
 			if nestedSource == "" {
 				nestedSource = fmt.Sprintf(
-					"inline:core.alloc_bytes:%s.%s",
+					"inline:core.__alloc_bytes_internal:%s.%s",
 					destType,
 					caseInfo.Name,
 				)
@@ -4109,6 +4109,15 @@ func lowerCheckedFuncWithOptions(
 	instrs := make([]ir.IRInstr, 0, len(l.islandSliceTokenInits)+len(l.instrs))
 	instrs = append(instrs, l.islandSliceTokenInits...)
 	instrs = append(instrs, l.instrs...)
+	if checkedFunctionUsesMemoryLanguageV1(fn, sig, types) {
+		if len(instrs) == 0 {
+			return ir.IRFunc{}, fmt.Errorf(
+				"function '%s' uses the raw Memory language ABI but emitted no requirement-bearing IR",
+				fn.Name,
+			)
+		}
+		instrs[0].RequirementUses |= ir.IRRequirementUsesMemoryV1
+	}
 	localScalarKinds := irLocalScalarKindsV1(fn.Locals, l.localSlots, types)
 	if physicalOwnerTokenABI != nil {
 		markLinuxX64CallABIMetadataScalarKindsV3(
@@ -4141,6 +4150,72 @@ func lowerCheckedFuncWithOptions(
 		Policy:                  irPolicy,
 		Instrs:                  instrs,
 	}, nil
+}
+
+func checkedFunctionUsesMemoryLanguageV1(
+	fn semantics.CheckedFunc,
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+) bool {
+	for _, typeName := range sig.ParamTypes {
+		if typeContainsMemoryLanguageV1(typeName, types, map[string]bool{}) {
+			return true
+		}
+	}
+	if typeContainsMemoryLanguageV1(sig.ReturnType, types, map[string]bool{}) ||
+		typeContainsMemoryLanguageV1(sig.ThrowsType, types, map[string]bool{}) {
+		return true
+	}
+	for _, local := range fn.Locals {
+		if typeContainsMemoryLanguageV1(local.TypeName, types, map[string]bool{}) {
+			return true
+		}
+	}
+	return false
+}
+
+func typeContainsMemoryLanguageV1(
+	typeName string,
+	types map[string]*semantics.TypeInfo,
+	seen map[string]bool,
+) bool {
+	switch typeName {
+	case "raw.Layout",
+		"raw.Allocator",
+		"raw.Allocation",
+		"raw.AllocateError",
+		"raw.FreeError",
+		"raw.FreeResult":
+		return true
+	}
+	if typeName == "" || seen[typeName] {
+		return false
+	}
+	info := types[typeName]
+	if info == nil {
+		return false
+	}
+	seen[typeName] = true
+	defer delete(seen, typeName)
+	switch info.Kind {
+	case semantics.TypeStruct:
+		for _, field := range info.Fields {
+			if typeContainsMemoryLanguageV1(field.TypeName, types, seen) {
+				return true
+			}
+		}
+	case semantics.TypeEnum:
+		for _, enumCase := range info.EnumCases {
+			for _, payload := range enumCase.PayloadTypes {
+				if typeContainsMemoryLanguageV1(payload, types, seen) {
+					return true
+				}
+			}
+		}
+	case semantics.TypeArray, semantics.TypeOptional, semantics.TypeSlice:
+		return typeContainsMemoryLanguageV1(info.ElemType, types, seen)
+	}
+	return false
 }
 
 func markLinuxX64CallABIMetadataScalarKindsV3(
@@ -4200,6 +4275,13 @@ func irScalarKindsForTypeV1(
 	types map[string]*semantics.TypeInfo,
 	visiting map[string]bool,
 ) []ir.IRScalarKindV1 {
+	if slots := memoryLanguagePhysicalQwordSlotsV1(typeName); slots > 0 {
+		out := make([]ir.IRScalarKindV1, slots)
+		for index := range out {
+			out[index] = ir.IRScalarI64V1
+		}
+		return out
+	}
 	info := types[typeName]
 	if info == nil || info.SlotCount <= 0 {
 		return nil
@@ -4248,6 +4330,19 @@ func irScalarKindsForTypeV1(
 		}
 	}
 	return out
+}
+
+func memoryLanguagePhysicalQwordSlotsV1(typeName string) int {
+	switch typeName {
+	case "raw.Allocator":
+		return 2
+	case "raw.Allocation":
+		return 5
+	case "raw.FreeResult":
+		return 6
+	default:
+		return 0
+	}
 }
 
 // lowerer owns function-local IR emission state. stackHeight is emission-side
@@ -9146,7 +9241,7 @@ func (l *lowerer) rememberOwnedAllocCleanupForLet(
 	l.ownedAllocCleanups = append(l.ownedAllocCleanups, ownedAllocCleanup{
 		local:       info.Base,
 		scopeDepth:  l.ownedLocalScopeDepthForLocal(info.Base),
-		layoutID:    "layout:core.alloc_bytes:" + name,
+		layoutID:    "layout:core.__alloc_bytes_internal:" + name,
 		domain:      ir.IROwnershipDomainHeap,
 		releaseKind: ir.IRReleaseKindLinuxMmap,
 	})
@@ -9237,7 +9332,7 @@ func (l *lowerer) rememberOwnedAllocCleanupForAssignedLocal(
 	l.ownedAllocCleanups = append(l.ownedAllocCleanups, ownedAllocCleanup{
 		local:       target.Base,
 		scopeDepth:  l.ownedLocalScopeDepthForLocal(target.Base),
-		layoutID:    "layout:core.alloc_bytes:" + name,
+		layoutID:    "layout:core.__alloc_bytes_internal:" + name,
 		domain:      ir.IROwnershipDomainHeap,
 		releaseKind: ir.IRReleaseKindLinuxMmap,
 	})
@@ -9320,7 +9415,7 @@ func (l *lowerer) ownedAllocCleanupForEnumConstructorPayload(
 			return ownedAllocCleanup{
 				local: -1,
 				layoutID: fmt.Sprintf(
-					"layout:core.alloc_bytes:%s.%s",
+					"layout:core.__alloc_bytes_internal:%s.%s",
 					destType,
 					caseInfo.Name,
 				),
@@ -9486,7 +9581,7 @@ func (l *lowerer) ownedAllocCleanupForStructLiteralFieldInType(
 			return ownedAllocCleanup{
 				local: -1,
 				layoutID: fmt.Sprintf(
-					"layout:core.alloc_bytes:%s.%s",
+					"layout:core.__alloc_bytes_internal:%s.%s",
 					destType,
 					field.Name,
 				),
@@ -9675,7 +9770,7 @@ func isDirectAllocBytesCall(expr frontend.Expr) bool {
 		return false
 	}
 	call = lowerCallExprWithBuiltinAlias(call)
-	return call.Name == "core.alloc_bytes"
+	return call.Name == "core.__alloc_bytes_internal"
 }
 
 func (l *lowerer) emitZeroSlots(count int, pos frontend.Position) {

@@ -567,7 +567,7 @@ func callResultPath(call *frontend.CallExpr) string {
 	if _, ok := makeSliceElem(name); ok {
 		return syntheticCallPath("alloc", call)
 	}
-	if name == "core.alloc_bytes" {
+	if name == "core.__alloc_bytes_internal" {
 		return syntheticCallPath("raw_alloc", call)
 	}
 	if rawSliceBuiltin(name) {

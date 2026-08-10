@@ -8,7 +8,7 @@ import (
 )
 
 func provenanceClassForPLIRFact(fact plir.Fact, value plir.Value) ProvenanceClass {
-	if value.Alloc != nil && value.Alloc.Builtin == "core.alloc_bytes" {
+	if value.Alloc != nil && value.Alloc.Builtin == "core.__alloc_bytes_internal" {
 		return ProvenanceUnsafeVerifiedRoot
 	}
 	switch fact.Kind {
@@ -32,7 +32,7 @@ func provenanceClassForPLIRFact(fact plir.Fact, value plir.Value) ProvenanceClas
 }
 
 func unsafeClassForPLIRFact(fact plir.Fact, value plir.Value) UnsafeClass {
-	if value.Alloc != nil && value.Alloc.Builtin == "core.alloc_bytes" {
+	if value.Alloc != nil && value.Alloc.Builtin == "core.__alloc_bytes_internal" {
 		return UnsafeVerifiedRoot
 	}
 	switch fact.Kind {

@@ -59,7 +59,7 @@ func TestCallbackWrapperDeclaredEffectsCannotBypassSemanticClauses(t *testing.T)
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func apply(x: Int, cb: fn(Int) -> Int uses alloc, mem) -> Int
@@ -111,7 +111,7 @@ func TestImportedCallbackTargetDeclaredEffectsPropagate(t *testing.T) {
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func apply(x: Int, cb: fn(Int) -> Int uses alloc, mem) -> Int
@@ -149,7 +149,7 @@ func TestReturnedFunctionTypedValuesPropagateEffects(t *testing.T) {
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func pick() -> fn(Int) -> Int uses alloc, mem:
@@ -165,7 +165,7 @@ func main() -> Int:
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func pick() -> fn(Int) -> Int uses alloc, mem:
@@ -237,7 +237,7 @@ val cb: fn(Int) -> Int uses alloc, mem = allocer
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func main() -> Int
@@ -256,7 +256,7 @@ struct Holder:
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func main() -> Int
@@ -274,7 +274,7 @@ func TestSemanticClauseFunctionTypedLocalDirectCallDiagnosticUsesLocalName(
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func main() -> Int
@@ -294,7 +294,7 @@ noalloc:
   let f: fn(Int) -> Int uses alloc, mem = fn(x: Int) -> Int
   uses alloc, mem:
     unsafe:
-      let _: ptr = core.alloc_bytes(4)
+      let _: ptr = core.__alloc_bytes_internal(4)
     return x + base
   return f(41)
 `, "semantic clause 'noalloc' forbids function-typed callback 'f' because it may allocate")
@@ -311,7 +311,7 @@ enum MaybeCallback:
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func main() -> Int
@@ -333,7 +333,7 @@ func TestSemanticClauseFunctionTypedLocalCallbackArgumentDiagnosticUsesArgumentN
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func apply(cb: fn(Int) -> Int, x: Int) -> Int:
@@ -355,7 +355,7 @@ val cb: fn(Int) -> Int uses alloc, mem = allocer
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func apply(cb: fn(Int) -> Int, x: Int) -> Int:
@@ -377,7 +377,7 @@ struct Holder:
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func apply(cb: fn(Int) -> Int, x: Int) -> Int:
@@ -397,7 +397,7 @@ func TestSemanticClauseFunctionTypedReturnCallCallbackArgumentDiagnosticUsesCall
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func pick() -> fn(Int) -> Int uses alloc, mem:
@@ -424,7 +424,7 @@ func main() -> Int:
   return apply(41, fn(x: Int) -> Int
   uses alloc, mem:
     unsafe:
-      let _: ptr = core.alloc_bytes(4)
+      let _: ptr = core.__alloc_bytes_internal(4)
     return x
   )
 `, ("callback argument 'closure literal' requires effects alloc, mem " +
@@ -548,7 +548,7 @@ struct Holder:
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func apply(x: Int, cb: fn(Int) -> Int uses alloc, mem) -> Int
@@ -567,7 +567,7 @@ func TestFunctionTypeDeclaredEffectsRejectUndeclaredTargets(t *testing.T) {
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func main() -> Int:
@@ -1096,7 +1096,7 @@ privacy:
   let raw: Int = core.secret_unseal_i32(value, token)
   unsafe:
     let mem: cap.mem = core.cap_mem()
-    let p: ptr = core.alloc_bytes(4)
+    let p: ptr = core.__alloc_bytes_internal(4)
     let _stored: Int = core.store_i32(p, raw, mem)
     return core.load_i32(p, mem)
 `,
@@ -1128,7 +1128,7 @@ privacy:
   let raw: Int = core.secret_unseal_i32(value, token)
   unsafe:
     let io_cap: cap.io = core.cap_io()
-    let p: ptr = core.alloc_bytes(4)
+    let p: ptr = core.__alloc_bytes_internal(4)
     let _stored: Int = core.mmio_write_i32(p, raw, io_cap)
     return core.mmio_read_i32(p, io_cap)
 `,

@@ -1268,7 +1268,7 @@ func main() -> Int uses io, runtime:
 
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        total += core.load_i32(core.store_i32(core.alloc_bytes(4), total, mem), mem)
+        total += core.load_i32(core.store_i32(core.__alloc_bytes_internal(4), total, mem), mem)
 
     island(64) as isl:
         var buf: []UInt8 = core.island_make_u8(isl, 1)
