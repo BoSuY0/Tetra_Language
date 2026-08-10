@@ -382,10 +382,18 @@ func TestBuildRejectsMissingOrMismatchedReleaseEvidence(t *testing.T) {
 	})
 
 	t.Run("missing binding evidence", func(t *testing.T) {
-		snapshot := releaseDescriptorOnlySnapshotForAllocPlanTest(t, prog)
+		snapshot := releaseDescriptorOnlySnapshotForAllocPlanTest(t, prog, true)
 		_, err := Build(Input{Program: prog, Snapshot: snapshot})
 		if err == nil || !strings.Contains(err.Error(), "no release facts") {
 			t.Fatalf("Build error = %v, want missing binding evidence", err)
+		}
+	})
+
+	t.Run("unvalidated descriptor evidence", func(t *testing.T) {
+		snapshot := releaseDescriptorOnlySnapshotForAllocPlanTest(t, prog, false)
+		_, err := Build(Input{Program: prog, Snapshot: snapshot})
+		if err == nil || !strings.Contains(err.Error(), "mismatches descriptor") {
+			t.Fatalf("Build error = %v, want unvalidated descriptor rejection", err)
 		}
 	})
 
@@ -854,6 +862,7 @@ func buildReleasePlanForTestResult(t *testing.T, prog *plir.Program) (*Plan, err
 func releaseDescriptorOnlySnapshotForAllocPlanTest(
 	t *testing.T,
 	prog *plir.Program,
+	validateDescriptors bool,
 ) memoryfacts.Snapshot {
 	t.Helper()
 	graph := memoryfacts.NewGraph("program:release-descriptor-only")
@@ -878,7 +887,7 @@ func releaseDescriptorOnlySnapshotForAllocPlanTest(
 		t.Fatalf("AddFact(allocation): %v", err)
 	}
 	for _, descriptor := range prog.ReleaseDescriptorPool.Descriptors {
-		if _, err := graph.AddFact(memoryfacts.Fact{
+		id, err := graph.AddFact(memoryfacts.Fact{
 			ID:                  memoryfacts.FactID("fact:descriptor:" + descriptor.ID),
 			ContractSchema:      prog.ReleaseABI,
 			ContractDigest:      prog.ReleaseDescriptorPool.Digest,
@@ -892,8 +901,14 @@ func releaseDescriptorOnlySnapshotForAllocPlanTest(
 			EarlyReleaseSafe:    descriptor.EarlyReleaseSafe,
 			SourceStage:         memoryfacts.StagePLIR,
 			Claim:               memoryfacts.ClaimReleaseDescriptor,
-		}); err != nil {
+		})
+		if err != nil {
 			t.Fatalf("AddFact(descriptor): %v", err)
+		}
+		if validateDescriptors {
+			if err := graph.MarkValidated(id, "release_descriptor_test_v1"); err != nil {
+				t.Fatalf("MarkValidated(descriptor): %v", err)
+			}
 		}
 	}
 	snapshot, err := graph.Snapshot()

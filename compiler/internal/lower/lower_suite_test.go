@@ -7808,7 +7808,7 @@ uses alloc, mem:
 	}
 }
 
-func TestLowerOwnedAllocBytesDropsConsumeParamInCallee(t *testing.T) {
+func TestLowerOwnedAllocBytesDoesNotInferConsumeParamAuthority(t *testing.T) {
 	prog := lowerOwnedAllocDropProgram(t, `
 func sink(raw: consume ptr) -> Int:
     return 0
@@ -7820,13 +7820,13 @@ uses alloc, mem:
         return sink(p)
 `)
 	fn := findIRFunc(t, prog, "sink")
-	if len(fn.OwnedParams) != 1 {
-		t.Fatalf("sink owned params = %#v, want one consume ptr param", fn.OwnedParams)
+	if len(fn.OwnedParams) != 0 {
+		t.Fatalf("consume ptr inferred owned parameters: %#v", fn.OwnedParams)
 	}
-	if countInstrKind(fn, ir.IRDropOwned) != 1 ||
-		countInstrKind(fn, ir.IRReleaseAllocation) != 1 {
+	if countInstrKind(fn, ir.IRDropOwned) != 0 ||
+		countInstrKind(fn, ir.IRReleaseAllocation) != 0 {
 		t.Fatalf(
-			"consume ptr parameter must be dropped/released by callee: %#v",
+			"consume ptr inferred Linux mmap cleanup: %#v",
 			fn.Instrs,
 		)
 	}

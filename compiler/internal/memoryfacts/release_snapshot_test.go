@@ -76,8 +76,12 @@ func TestSnapshotResolvesExactReleaseBindingEvidence(t *testing.T) {
 		},
 	}
 	for _, fact := range facts {
-		if _, err := graph.AddFact(fact); err != nil {
+		id, err := graph.AddFact(fact)
+		if err != nil {
 			t.Fatalf("AddFact(%s): %v", fact.ID, err)
+		}
+		if err := graph.MarkValidated(id, "release_snapshot_test_v1"); err != nil {
+			t.Fatalf("MarkValidated(%s): %v", fact.ID, err)
 		}
 	}
 	snapshot, err := graph.Snapshot()
@@ -166,8 +170,12 @@ func TestResolveReleaseRejectsInvalidatedOrDuplicateAuthoritativeFacts(t *testin
 	key := ReleaseBindingKey{FunctionID: "main", BindingID: "binding:value"}
 	t.Run("invalidated", func(t *testing.T) {
 		graph := NewGraph("program")
-		if _, err := graph.AddFact(base); err != nil {
+		id, err := graph.AddFact(base)
+		if err != nil {
 			t.Fatalf("AddFact: %v", err)
+		}
+		if err := graph.MarkValidated(id, "release_snapshot_test_v1"); err != nil {
+			t.Fatalf("MarkValidated: %v", err)
 		}
 		if err := graph.InvalidateFact(base.ID, "stale binding"); err != nil {
 			t.Fatalf("InvalidateFact: %v", err)
@@ -183,13 +191,24 @@ func TestResolveReleaseRejectsInvalidatedOrDuplicateAuthoritativeFacts(t *testin
 	})
 	t.Run("duplicate authoritative", func(t *testing.T) {
 		graph := NewGraph("program")
-		if _, err := graph.AddFact(base); err != nil {
+		id, err := graph.AddFact(base)
+		if err != nil {
 			t.Fatalf("AddFact: %v", err)
+		}
+		if err := graph.MarkValidated(id, "release_snapshot_test_v1"); err != nil {
+			t.Fatalf("MarkValidated: %v", err)
 		}
 		duplicate := base
 		duplicate.ID = "binding:duplicate"
-		if _, err := graph.AddFact(duplicate); err != nil {
+		duplicateID, err := graph.AddFact(duplicate)
+		if err != nil {
 			t.Fatalf("AddFact(duplicate): %v", err)
+		}
+		if err := graph.MarkValidated(
+			duplicateID,
+			"release_snapshot_test_v1",
+		); err != nil {
+			t.Fatalf("MarkValidated(duplicate): %v", err)
 		}
 		snapshot, err := graph.Snapshot()
 		if err != nil {
@@ -206,16 +225,24 @@ func TestResolveReleaseUsesBindingGuardsNotActionUnion(t *testing.T) {
 	graph := NewGraph("program")
 	binding := validReleaseFactForTest(ClaimReleaseBinding)
 	binding.ReleaseGuardIDs = []string{"binding.guard"}
-	if _, err := graph.AddFact(binding); err != nil {
+	bindingID, err := graph.AddFact(binding)
+	if err != nil {
 		t.Fatalf("AddFact(binding): %v", err)
+	}
+	if err := graph.MarkValidated(bindingID, "release_snapshot_test_v1"); err != nil {
+		t.Fatalf("MarkValidated(binding): %v", err)
 	}
 	action := binding
 	action.ID = "release:action"
 	action.Claim = ClaimReleaseUse
 	action.ReleaseUseRole = "drop"
 	action.ReleaseGuardIDs = []string{"action.guard"}
-	if _, err := graph.AddFact(action); err != nil {
+	actionID, err := graph.AddFact(action)
+	if err != nil {
 		t.Fatalf("AddFact(action): %v", err)
+	}
+	if err := graph.MarkValidated(actionID, "release_snapshot_test_v1"); err != nil {
+		t.Fatalf("MarkValidated(action): %v", err)
 	}
 	snapshot, err := graph.Snapshot()
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 
 	"tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/plir"
@@ -195,6 +196,8 @@ func validateReleaseDescriptorEvidence(
 			fact.TypeName != string(descriptor.Layout.Kind) ||
 			fact.ReleaseAction != string(descriptor.Action.Kind) ||
 			fact.EarlyReleaseSafe != descriptor.EarlyReleaseSafe ||
+			fact.ValidationState != memoryfacts.ValidationPass ||
+			strings.TrimSpace(fact.ValidatorName) == "" ||
 			!sameCanonicalStrings(
 				fact.ReleaseGuardIDs,
 				releaseDescriptorDirectGuardIDs(descriptor),

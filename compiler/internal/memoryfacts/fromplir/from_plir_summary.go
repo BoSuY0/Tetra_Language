@@ -585,7 +585,7 @@ func addOperationSummaryFacts(
 					use,
 					descriptor,
 				)
-				if _, err := graph.AddFact(fact); err != nil {
+				if err := addValidatedReleaseFact(graph, fact); err != nil {
 					return err
 				}
 			}

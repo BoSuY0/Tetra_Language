@@ -3766,62 +3766,6 @@ func ownedReturnStorageSlotInType(
 	return ownedSlot, true
 }
 
-func LowerModules(checked *semantics.CheckedProgram) (map[string][]ir.IRFunc, error) {
-	if checked == nil {
-		return nil, fmt.Errorf("missing checked program")
-	}
-	modules := make(map[string][]ir.IRFunc)
-	wrappers := collectTypedTaskWrappers(checked, "")
-	stagedTargets := collectStagedTypedTaskTargets(wrappers)
-	callableTargets := collectFunctionTypedParamTargets(checked, "")
-	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
-	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
-	helperOffsetProofs := corerangeproof.CollectHelperOffsetProofs(checked)
-	ownedReturnSummaries := collectOwnedReturnSummaries(checked, Options{})
-	ownedThrowSummaries := collectOwnedThrowSummaries(
-		checked,
-		Options{},
-		ownedReturnSummaries,
-	)
-	for _, fn := range checked.Funcs {
-		irFunc, err := lowerCheckedFuncWithOptions(
-			fn,
-			checked.Types,
-			checked.ReleaseDescriptors,
-			checked.FuncSigs,
-			checked.GlobalsByModule[fn.Module],
-			stagedTargets[fn.Name],
-			callableTargets[fn.Name],
-			ownedReturnSummaries,
-			ownedThrowSummaries,
-			Options{},
-			nil,
-			nil,
-			callBoundaryProofs[fn.Name],
-			helperSummaryProofs[fn.Name],
-			helperOffsetProofs[fn.Name],
-		)
-		if err != nil {
-			return nil, err
-		}
-		if err := VerifyFunc(irFunc); err != nil {
-			return nil, err
-		}
-		modules[fn.Module] = append(modules[fn.Module], irFunc)
-	}
-	for _, wrapper := range wrappers {
-		irFunc, err := lowerTypedTaskWrapper(wrapper)
-		if err != nil {
-			return nil, err
-		}
-		if err := VerifyFunc(irFunc); err != nil {
-			return nil, err
-		}
-		modules[wrapper.Module] = append(modules[wrapper.Module], irFunc)
-	}
-	return modules, nil
-}
-
 func lowerCheckedFunc(
 	fn semantics.CheckedFunc,
 	types map[string]*semantics.TypeInfo,
@@ -4078,7 +4022,6 @@ func lowerCheckedFuncWithOptions(
 	for _, param := range fn.Decl.Params {
 		if info, ok := l.locals[param.Name]; ok {
 			l.rememberOwnedLocalScopeDepth(info)
-			l.rememberOwnedAllocCleanupForConsumedParam(fn.Name, param, info)
 		}
 	}
 	if err := l.lowerBlock(fn.Decl.Body, fn.Decl.Pos); err != nil {
@@ -9619,35 +9562,6 @@ func (l *lowerer) ownedAllocCleanupForStructLiteralFieldInType(
 		return nestedCleanup, destSlot, true
 	}
 	return ownedAllocCleanup{}, 0, false
-}
-
-func (l *lowerer) rememberOwnedAllocCleanupForConsumedParam(
-	fnName string,
-	param frontend.ParamDecl,
-	info semantics.LocalInfo,
-) {
-	if !l.ownedAllocDropLowering ||
-		param.Ownership != "consume" ||
-		info.TypeName != "ptr" ||
-		info.SlotCount != 1 {
-		return
-	}
-	layoutID := fmt.Sprintf("layout:consume_param:%s:%s", fnName, param.Name)
-	cleanup := ownedAllocCleanup{
-		local:       info.Base,
-		scopeDepth:  l.ownedLocalScopeDepthForLocal(info.Base),
-		layoutID:    layoutID,
-		domain:      ir.IROwnershipDomainHeap,
-		releaseKind: ir.IRReleaseKindLinuxMmap,
-	}
-	l.forgetOwnedAllocCleanupLocal(info.Base)
-	l.ownedAllocCleanups = append(l.ownedAllocCleanups, cleanup)
-	l.ownedParams = append(l.ownedParams, ir.IROwnedParam{
-		Local:           info.Base,
-		LayoutID:        cleanup.layoutID,
-		OwnershipDomain: cleanup.domain,
-		ReleaseKind:     cleanup.releaseKind,
-	})
 }
 
 func (l *lowerer) ownedAllocCleanupForExpr(

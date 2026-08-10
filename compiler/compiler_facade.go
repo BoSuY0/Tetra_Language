@@ -129,7 +129,11 @@ func Lower(checked *CheckedProgram) (*IRProgram, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := lower.LowerPlannedProgram(checked, state.Plan, lower.Options{})
+	result, err := lower.LowerPlannedProgram(
+		checked,
+		state.Plan,
+		publicReleaseLoweringOptions(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +165,11 @@ func LowerModule(checked *CheckedProgram, module string) ([]IRFunc, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := lower.LowerPlannedProgram(checked, state.Plan, lower.Options{})
+	result, err := lower.LowerPlannedProgram(
+		checked,
+		state.Plan,
+		publicReleaseLoweringOptions(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +186,11 @@ func LowerModules(checked *CheckedProgram) (map[string][]IRFunc, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := lower.LowerPlannedProgram(checked, state.Plan, lower.Options{})
+	result, err := lower.LowerPlannedProgram(
+		checked,
+		state.Plan,
+		publicReleaseLoweringOptions(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +216,10 @@ func LowerModules(checked *CheckedProgram) (map[string][]IRFunc, error) {
 		modules[module] = funcs
 	}
 	return modules, nil
+}
+
+func publicReleaseLoweringOptions() lower.Options {
+	return lower.Options{CanonicalReleaseLowering: true}
 }
 
 func LowerUI(checked *CheckedProgram) (*UILoweredBundle, error) {
