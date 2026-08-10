@@ -4328,7 +4328,7 @@ func t09InterfaceFixtureWithContracts(src []byte, filename string) ([]byte, erro
 		return nil, fmt.Errorf("check contract source: %w", err)
 	}
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema:        t4iface.InterfaceContractsSchemaV5,
+		Schema:        t4iface.InterfaceContractsSchemaV6,
 		Module:        file.Module,
 		ReleaseABI:    checked.ReleaseABI,
 		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,

@@ -174,7 +174,7 @@ func TestInterfaceContractBlockValidationRejectsBadReports(t *testing.T) {
 			edit: func(report *InterfaceFunctionContractsV1) {
 				report.Schema = InterfaceContractsSchemaV3
 			},
-			want: "regenerate for v5",
+			want: "regenerate for v6",
 		},
 		{
 			name: "wrong module",
@@ -220,7 +220,7 @@ func TestInterfaceContractBlockValidationRejectsBadReports(t *testing.T) {
 	}
 }
 
-func TestInterfaceContractV5BindsMemoryCallABIToSemanticContract(t *testing.T) {
+func TestInterfaceContractV6BindsMemoryCallABIToSemanticContract(t *testing.T) {
 	report := memoryInterfaceContractReport(t, "lib.memory", "lib.memory.allocate")
 	block, err := EncodeInterfaceContractBlock(report)
 	if err != nil {
@@ -254,7 +254,7 @@ func TestInterfaceContractV5BindsMemoryCallABIToSemanticContract(t *testing.T) {
 	}
 }
 
-func TestInterfaceContractV5RejectsMissingOrSubstitutedMemoryBinding(t *testing.T) {
+func TestInterfaceContractV6RejectsMissingOrSubstitutedMemoryBinding(t *testing.T) {
 	base := memoryInterfaceContractReport(t, "lib.memory", "lib.memory.allocate")
 	tests := []struct {
 		name string
@@ -352,7 +352,7 @@ func TestCallableContractConsolidationT4IRoundTripPreservesCallableContract(
 	}
 	contract := callableContractForT4ITest(t, captures)
 	report := InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV5,
+		Schema:                InterfaceContractsSchemaV6,
 		Module:                "lib.api",
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
@@ -430,7 +430,7 @@ func sampleInterfaceContractReport(
 		})
 	}
 	return InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV5,
+		Schema:                InterfaceContractsSchemaV6,
 		Module:                module,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
@@ -467,7 +467,7 @@ func memoryInterfaceContractReport(
 		t.Fatalf("DeriveLogicalCallABIDigestV3: %v", err)
 	}
 	return InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV5,
+		Schema:                InterfaceContractsSchemaV6,
 		Module:                module,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,

@@ -31,11 +31,11 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("FunctionContractDigest: %v", err)
 	}
-	if got := fn.Summary.ContractSchema; got != semantics.FunctionContractSchemaV3 {
+	if got := fn.Summary.ContractSchema; got != semantics.FunctionContractSchemaV4 {
 		t.Fatalf(
 			"FunctionSummary.ContractSchema = %q, want %q",
 			got,
-			semantics.FunctionContractSchemaV3,
+			semantics.FunctionContractSchemaV4,
 		)
 	}
 	if got := fn.Summary.ContractDigest; got != wantDigest {
@@ -301,11 +301,11 @@ func TestFunctionSummaryUnknownInterfaceContractDigestParity(t *testing.T) {
 			wantDigest,
 		)
 	}
-	if fact.ContractSchema != semantics.FunctionContractSchemaV3 {
+	if fact.ContractSchema != semantics.FunctionContractSchemaV4 {
 		t.Fatalf(
 			"MemoryFacts ContractSchema = %q, want %q",
 			fact.ContractSchema,
-			semantics.FunctionContractSchemaV3,
+			semantics.FunctionContractSchemaV4,
 		)
 	}
 	for _, fact := range graph.Facts() {
@@ -343,12 +343,12 @@ func assertFunctionContractDigestParity(
 	if err != nil {
 		t.Fatalf("FunctionContractDigest(%s): %v", functionName, err)
 	}
-	if got := fn.Summary.ContractSchema; got != semantics.FunctionContractSchemaV3 {
+	if got := fn.Summary.ContractSchema; got != semantics.FunctionContractSchemaV4 {
 		t.Fatalf(
 			"%s FunctionSummary.ContractSchema = %q, want %q",
 			functionName,
 			got,
-			semantics.FunctionContractSchemaV3,
+			semantics.FunctionContractSchemaV4,
 		)
 	}
 	if got := fn.Summary.ContractDigest; got != wantDigest {
@@ -364,12 +364,12 @@ func assertFunctionContractDigestParity(
 		t.Fatalf("fromplir.Build: %v", err)
 	}
 	fact := findFunctionContractFact(t, graph.Facts(), functionName)
-	if got := fact.ContractSchema; got != semantics.FunctionContractSchemaV3 {
+	if got := fact.ContractSchema; got != semantics.FunctionContractSchemaV4 {
 		t.Fatalf(
 			"%s MemoryFacts ContractSchema = %q, want %q",
 			functionName,
 			got,
-			semantics.FunctionContractSchemaV3,
+			semantics.FunctionContractSchemaV4,
 		)
 	}
 	if got := fact.ContractDigest; got != wantDigest {

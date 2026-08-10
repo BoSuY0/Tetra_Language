@@ -88,8 +88,6 @@ type runtimePolicy struct {
 	consentParam string
 }
 
-const consentTokenRuntimeSentinel int32 = -0x43544f4b
-
 func runtimePolicyFromClauses(clauses []frontend.SemanticClause) runtimePolicy {
 	policy := runtimePolicy{}
 	for _, clause := range clauses {
@@ -136,8 +134,9 @@ type budgetCharge struct {
 }
 
 const (
-	policyFailureDefaultSlot int32 = 0
-	policyFailureStatusTrap  int32 = 1
+	policyFailureDefaultSlot  int32 = 0
+	policyFailureStatusTrap   int32 = 1
+	policyFailureBudgetCodeV1 int32 = 0x5001
 )
 
 var budgetChargeTable = []budgetCharge{
@@ -172,10 +171,7 @@ var budgetChargeTable = []budgetCharge{
 	{kind: ir.IRIslandMakeSliceU8, cost: 1},
 	{kind: ir.IRIslandMakeSliceU16, cost: 1},
 	{kind: ir.IRIslandMakeSliceI32, cost: 1},
-	{kind: ir.IRIslandFree, cost: 1},
 	{kind: ir.IRIslandReset, cost: 1},
-	{kind: ir.IRDropOwned, cost: 1},
-	{kind: ir.IRReleaseAllocation, cost: 1},
 	{kind: ir.IRCapIO, cost: 1},
 	{kind: ir.IRCapMem, cost: 1},
 	{kind: ir.IRMemReadI32, cost: 1},
@@ -3911,7 +3907,9 @@ func lowerCheckedFuncWithOptions(
 		throwErrorSlots:            throwErrorSlots,
 		throwCompact:               throwCompact,
 		throwScratchBase:           throwScratchBase,
-		policyFailLabel:            -1,
+		budgetFailLabel:            -1,
+		privacyFailLabel:           -1,
+		privacyStatusLocal:         -1,
 		budgetEnabled:              policy.hasBudget,
 		budgetLocal:                budgetLocal,
 		discardLocal:               -1,
@@ -3977,16 +3975,16 @@ func lowerCheckedFuncWithOptions(
 		return ir.IRFunc{}, err
 	}
 	l.ownedParams = canonicalRelease.appendOwnedParams(l.ownedParams)
-	if policy.hasBudget || policy.consentParam != "" {
-		l.policyFailLabel = l.newLabel()
-	}
 	if policy.hasBudget {
+		l.budgetFailLabel = l.newLabel()
 		l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: policy.budget, Pos: fn.Decl.Pos})
 		l.emitRaw(
 			ir.IRInstr{Kind: ir.IRStoreLocal, Local: budgetLocal, Pos: fn.Decl.Pos},
 		)
 	}
 	if policy.consentParam != "" {
+		l.privacyFailLabel = l.newLabel()
+		l.privacyStatusLocal = l.allocScratchSlots(1)
 		info, ok := l.locals[policy.consentParam]
 		if !ok {
 			return ir.IRFunc{}, fmt.Errorf(
@@ -3995,26 +3993,44 @@ func lowerCheckedFuncWithOptions(
 				policy.consentParam,
 			)
 		}
-		if info.SlotCount != 1 {
+		if info.SlotCount != runtimeabi.PrivacyConsentTokenSlotsV1 {
 			return ir.IRFunc{}, fmt.Errorf(
-				"%s: semantic clause 'consent' expects 1-slot token parameter '%s'",
+				"%s: semantic clause 'consent' expects %d-slot ConsentTokenV1 parameter '%s'",
 				frontend.FormatPos(fn.Decl.Pos),
+				runtimeabi.PrivacyConsentTokenSlotsV1,
 				policy.consentParam,
 			)
 		}
-		l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: info.Base, Pos: fn.Decl.Pos})
-		l.emitRaw(
-			ir.IRInstr{
-				Kind: ir.IRConstI32,
-				Imm:  consentTokenRuntimeSentinel,
-				Pos:  fn.Decl.Pos,
-			},
-		)
+		for slot := 0; slot < runtimeabi.PrivacyConsentTokenSlotsV1; slot++ {
+			l.emitRaw(ir.IRInstr{
+				Kind:  ir.IRLoadLocal,
+				Local: info.Base + slot,
+				Pos:   fn.Decl.Pos,
+			})
+		}
+		l.emitRaw(ir.IRInstr{
+			Kind:     ir.IRCall,
+			Name:     runtimeabi.PrivacyTokenConsumeSymbolV1,
+			ArgSlots: runtimeabi.PrivacyConsentTokenSlotsV1,
+			RetSlots: 1,
+			Pos:      fn.Decl.Pos,
+		})
+		l.emitRaw(ir.IRInstr{
+			Kind:  ir.IRStoreLocal,
+			Local: l.privacyStatusLocal,
+			Pos:   fn.Decl.Pos,
+		})
+		l.emitRaw(ir.IRInstr{
+			Kind:  ir.IRLoadLocal,
+			Local: l.privacyStatusLocal,
+			Pos:   fn.Decl.Pos,
+		})
+		l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: fn.Decl.Pos})
 		l.emitRaw(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: fn.Decl.Pos})
 		l.emitRaw(
 			ir.IRInstr{
 				Kind:  ir.IRJmpIfZero,
-				Label: l.policyFailLabel,
+				Label: l.privacyFailLabel,
 				Pos:   fn.Decl.Pos,
 			},
 		)
@@ -4027,8 +4043,11 @@ func lowerCheckedFuncWithOptions(
 	if err := l.lowerBlock(fn.Decl.Body, fn.Decl.Pos); err != nil {
 		return ir.IRFunc{}, err
 	}
-	if l.policyFailLabel >= 0 {
-		l.emitPolicyFailureHandler(fn.Decl.Pos)
+	if l.budgetFailLabel >= 0 {
+		l.emitBudgetFailureHandler(fn.Decl.Pos)
+	}
+	if l.privacyFailLabel >= 0 {
+		l.emitPrivacyFailureHandler(fn.Decl.Pos)
 	}
 	irPolicy := ir.IRPolicy{
 		HasBudget:    policy.hasBudget,
@@ -4036,10 +4055,17 @@ func lowerCheckedFuncWithOptions(
 		BudgetLocal:  budgetLocal,
 		HasConsent:   policy.consentParam != "",
 		ConsentLocal: -1,
-		FailLabel:    l.policyFailLabel,
+		FailLabel:    l.budgetFailLabel,
 	}
 	if policy.consentParam != "" {
 		irPolicy.ConsentLocal = l.locals[policy.consentParam].Base
+		if !policy.hasBudget {
+			// Preserve the stable IRPolicy v1 shape: on consent-only functions
+			// FailLabel names the privacy denial handler. When budget is also
+			// present, its handler remains the public FailLabel and the consent
+			// guard carries its distinct target in the instruction stream.
+			irPolicy.FailLabel = l.privacyFailLabel
+		}
 	}
 	contractDigest, err := semantics.FunctionContractDigest(fn.Name, sig)
 	if err != nil {
@@ -6069,7 +6095,9 @@ type lowerer struct {
 	throwErrorSlots            int
 	throwCompact               bool
 	throwScratchBase           int
-	policyFailLabel            int
+	budgetFailLabel            int
+	privacyFailLabel           int
+	privacyStatusLocal         int
 	budgetEnabled              bool
 	budgetLocal                int
 	discardLocal               int
@@ -6518,7 +6546,7 @@ func (l *lowerer) newLabel() int {
 
 func (l *lowerer) emit(instr ir.IRInstr) {
 	if cost, ok := budgetChargeForInstr(instr.Kind); l.budgetEnabled &&
-		l.policyFailLabel >= 0 &&
+		l.budgetFailLabel >= 0 &&
 		ok {
 		l.emitBudgetGuardPreservingStack(instr.Pos, cost)
 	}
@@ -6580,7 +6608,7 @@ func (l *lowerer) emitBudgetGuard(pos frontend.Position, cost int32) {
 	l.emitRaw(ir.IRInstr{Kind: ir.IRLoadLocal, Local: l.budgetLocal, Pos: pos})
 	l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
 	l.emitRaw(ir.IRInstr{Kind: ir.IRCmpGeI32, Pos: pos})
-	l.emitRaw(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: l.policyFailLabel, Pos: pos})
+	l.emitRaw(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: l.budgetFailLabel, Pos: pos})
 }
 
 func (l *lowerer) emitCleanup(pos frontend.Position) {
@@ -9875,13 +9903,29 @@ func conditionalInoutSliceOwnerTokenABIError(
 	)
 }
 
-// emitPolicyFailureHandler is the public lowering ABI for budget exhaustion and
-// the current local policy-failure path. Non-throwing functions return their
+// emitBudgetFailureHandler is the public lowering ABI for budget exhaustion.
+// Non-throwing functions return their
 // normal result shape filled with zero/default slots. Throwing functions return
 // the normal throwing result shape with a zero/default error payload and status
 // 1, so catch/try observe a deterministic trap-shaped error result.
-func (l *lowerer) emitPolicyFailureHandler(pos frontend.Position) {
-	l.emitRaw(ir.IRInstr{Kind: ir.IRLabel, Label: l.policyFailLabel, Pos: pos})
+func (l *lowerer) emitBudgetFailureHandler(pos frontend.Position) {
+	l.emitRaw(ir.IRInstr{Kind: ir.IRLabel, Label: l.budgetFailLabel, Pos: pos})
+	if l.canonicalRelease != nil && len(l.canonicalRelease.expected) > 0 {
+		// A canonical release plan describes each release exactly once on its
+		// modeled control-flow edge. Budget exhaustion is terminal when live
+		// owned values exist, so it cannot invent a duplicate unplanned cleanup
+		// or coerce denial into a normal return value.
+		l.emitRaw(ir.IRInstr{Kind: ir.IRConstI32, Imm: policyFailureBudgetCodeV1, Pos: pos})
+		l.emitRaw(ir.IRInstr{
+			Kind:     ir.IRCall,
+			Name:     runtimeabi.ScalarTrapSymbolV1,
+			ArgSlots: 1,
+			RetSlots: 0,
+			Pos:      pos,
+		})
+		l.emitRaw(ir.IRInstr{Kind: ir.IRJmp, Label: l.budgetFailLabel, Pos: pos})
+		return
+	}
 	if l.stagedTaskTarget.SlotCount > 4 {
 		if err := l.emitStageTypedTaskStatus(
 			policyFailureDefaultSlot,
@@ -9920,6 +9964,27 @@ func (l *lowerer) emitPolicyFailureHandler(pos frontend.Position) {
 	l.emitCleanupRaw(pos)
 	l.emitOwnedAllocCleanupRaw(pos)
 	l.emitRaw(ir.IRInstr{Kind: ir.IRReturn, Pos: pos})
+}
+
+// emitPrivacyFailureHandler never coerces a privacy denial into a normal
+// language value. The broker's stable failure code is passed to the existing
+// no-return scalar trap boundary. If a hostile provider returns, the loop keeps
+// execution away from user code and observable sink effects.
+func (l *lowerer) emitPrivacyFailureHandler(pos frontend.Position) {
+	l.emitRaw(ir.IRInstr{Kind: ir.IRLabel, Label: l.privacyFailLabel, Pos: pos})
+	l.emitRaw(ir.IRInstr{
+		Kind:  ir.IRLoadLocal,
+		Local: l.privacyStatusLocal,
+		Pos:   pos,
+	})
+	l.emitRaw(ir.IRInstr{
+		Kind:     ir.IRCall,
+		Name:     runtimeabi.ScalarTrapSymbolV1,
+		ArgSlots: 1,
+		RetSlots: 0,
+		Pos:      pos,
+	})
+	l.emitRaw(ir.IRInstr{Kind: ir.IRJmp, Label: l.privacyFailLabel, Pos: pos})
 }
 
 func (l *lowerer) emitConvertedThrowFromScratch(
@@ -10801,7 +10866,7 @@ func VerifyFunc(fn ir.IRFunc) error {
 					instr.Name,
 				)
 			}
-			if sig, ok := runtimeabi.SignatureForSymbol(instr.Name); ok &&
+			if sig, ok := exactRuntimeCallSignatureV1(instr.Name); ok &&
 				(instr.ArgSlots != sig.ParamSlots || instr.RetSlots != sig.ReturnSlots) {
 				return verifyError(
 					fn,
@@ -11030,6 +11095,23 @@ func verifyKnownCallSignatures(fn ir.IRFunc, funcSigs map[string]ir.IRFunc) erro
 	return nil
 }
 
+func exactRuntimeCallSignatureV1(name string) (runtimeabi.Signature, bool) {
+	if signature, ok := runtimeabi.SignatureForSymbol(name); ok {
+		return signature, true
+	}
+	if signature, ok := runtimeabi.PrivacyBrokerSignatureV1(name); ok {
+		return signature, true
+	}
+	if name == runtimeabi.ScalarTrapSymbolV1 {
+		contract := runtimeabi.ScalarTrapContractV1()
+		return runtimeabi.Signature{
+			ParamSlots:  contract.ParamSlots,
+			ReturnSlots: contract.ReturnSlots,
+		}, true
+	}
+	return runtimeabi.Signature{}, false
+}
+
 func verifyLinearEmitterStack(fn ir.IRFunc) error {
 	height := 0
 	for i, instr := range fn.Instrs {
@@ -11080,7 +11162,7 @@ func verifyPolicyGuardMetadata(fn ir.IRFunc, labels map[int]int) error {
 	}
 	if _, ok := labels[policy.FailLabel]; !ok {
 		return irVerifierError(
-			"ir verifier: %s policy guard failure label %d is not defined",
+			"ir verifier: %s policy failure label %d is not defined",
 			fn.Name,
 			policy.FailLabel,
 		)
@@ -11096,19 +11178,22 @@ func verifyPolicyGuardMetadata(fn ir.IRFunc, labels map[int]int) error {
 		}
 	}
 	if policy.HasConsent {
-		if policy.ConsentLocal < 0 || policy.ConsentLocal >= fn.LocalSlots {
+		if policy.ConsentLocal < 0 ||
+			policy.ConsentLocal+runtimeabi.PrivacyConsentTokenSlotsV1 > fn.LocalSlots {
 			return irVerifierError(
-				"ir verifier: %s policy consent local %d out of bounds (locals=%d)",
+				"ir verifier: %s policy consent token range [%d,%d) out of bounds (locals=%d)",
 				fn.Name,
 				policy.ConsentLocal,
+				policy.ConsentLocal+runtimeabi.PrivacyConsentTokenSlotsV1,
 				fn.LocalSlots,
 			)
 		}
-		if policy.ConsentLocal >= fn.ParamSlots {
+		if policy.ConsentLocal+runtimeabi.PrivacyConsentTokenSlotsV1 > fn.ParamSlots {
 			return irVerifierError(
-				"ir verifier: %s policy consent local %d is not a parameter slot (params=%d)",
+				"ir verifier: %s policy consent token range [%d,%d) is not within parameters (params=%d)",
 				fn.Name,
 				policy.ConsentLocal,
+				policy.ConsentLocal+runtimeabi.PrivacyConsentTokenSlotsV1,
 				fn.ParamSlots,
 			)
 		}
@@ -11135,17 +11220,39 @@ func verifyPolicyGuardShape(
 		next += 2
 	}
 	if policy.HasConsent {
-		if !matchesConsentGuardAt(fn, next, policy) {
+		consentShape, ok := consentGuardShapeAt(fn, next, policy)
+		if !ok {
 			return policyShapeError(fn, next, "malformed consent guard")
 		}
-		next += 4
+		if consentShape.statusLocal < fn.ParamSlots || consentShape.statusLocal >= fn.LocalSlots {
+			return policyShapeError(fn, next, "privacy status local is not a valid scratch local")
+		}
+		privacyFailIdx, ok := labels[consentShape.failLabel]
+		if !ok {
+			return policyShapeError(fn, next, "privacy failure label is not defined")
+		}
+		if policy.HasBudget && consentShape.failLabel == policy.FailLabel {
+			return policyShapeError(fn, next, "budget and privacy failure labels are not distinct")
+		}
+		if !policy.HasBudget && consentShape.failLabel != policy.FailLabel {
+			return policyShapeError(fn, next, "consent failure label does not match policy metadata")
+		}
+		next += consentGuardInstrsV1
+		if !matchesPrivacyFailureHandlerAt(fn, privacyFailIdx, consentShape) {
+			return policyShapeError(
+				fn,
+				privacyFailIdx,
+				"malformed privacy failure handler",
+			)
+		}
 	}
 
 	if !policy.HasBudget {
 		return nil
 	}
 	failIdx := labels[policy.FailLabel]
-	for i, instr := range fn.Instrs {
+	for i := next; i < len(fn.Instrs); i++ {
+		instr := fn.Instrs[i]
 		if i >= failIdx {
 			break
 		}
@@ -11180,15 +11287,66 @@ func matchesBudgetInitializerAt(fn ir.IRFunc, idx int, policy ir.IRPolicy) bool 
 		fn.Instrs[idx+1].Local == policy.BudgetLocal
 }
 
-func matchesConsentGuardAt(fn ir.IRFunc, idx int, policy ir.IRPolicy) bool {
-	return idx+3 < len(fn.Instrs) &&
-		fn.Instrs[idx].Kind == ir.IRLoadLocal &&
-		fn.Instrs[idx].Local == policy.ConsentLocal &&
-		fn.Instrs[idx+1].Kind == ir.IRConstI32 &&
-		fn.Instrs[idx+1].Imm == consentTokenRuntimeSentinel &&
-		fn.Instrs[idx+2].Kind == ir.IRCmpEqI32 &&
-		fn.Instrs[idx+3].Kind == ir.IRJmpIfZero &&
-		fn.Instrs[idx+3].Label == policy.FailLabel
+type consentGuardShapeV1 struct {
+	statusLocal int
+	failLabel   int
+}
+
+func consentGuardShapeAt(
+	fn ir.IRFunc,
+	idx int,
+	policy ir.IRPolicy,
+) (consentGuardShapeV1, bool) {
+	if idx < 0 || idx+consentGuardInstrsV1 > len(fn.Instrs) {
+		return consentGuardShapeV1{}, false
+	}
+	for slot := 0; slot < runtimeabi.PrivacyConsentTokenSlotsV1; slot++ {
+		instr := fn.Instrs[idx+slot]
+		if instr.Kind != ir.IRLoadLocal || instr.Local != policy.ConsentLocal+slot {
+			return consentGuardShapeV1{}, false
+		}
+	}
+	call := fn.Instrs[idx+4]
+	statusStore := fn.Instrs[idx+5]
+	statusLoad := fn.Instrs[idx+6]
+	failureJump := fn.Instrs[idx+9]
+	if call.Kind != ir.IRCall ||
+		call.Name != runtimeabi.PrivacyTokenConsumeSymbolV1 ||
+		call.ArgSlots != runtimeabi.PrivacyConsentTokenSlotsV1 ||
+		call.RetSlots != 1 ||
+		statusStore.Kind != ir.IRStoreLocal ||
+		statusLoad.Kind != ir.IRLoadLocal ||
+		statusLoad.Local != statusStore.Local ||
+		fn.Instrs[idx+7].Kind != ir.IRConstI32 ||
+		fn.Instrs[idx+7].Imm != 0 ||
+		fn.Instrs[idx+8].Kind != ir.IRCmpEqI32 ||
+		failureJump.Kind != ir.IRJmpIfZero || failureJump.Label < 0 {
+		return consentGuardShapeV1{}, false
+	}
+	return consentGuardShapeV1{
+		statusLocal: statusStore.Local,
+		failLabel:   failureJump.Label,
+	}, true
+}
+
+const consentGuardInstrsV1 = runtimeabi.PrivacyConsentTokenSlotsV1 + 6
+
+func matchesPrivacyFailureHandlerAt(
+	fn ir.IRFunc,
+	idx int,
+	shape consentGuardShapeV1,
+) bool {
+	return idx >= 0 && idx+3 < len(fn.Instrs) &&
+		fn.Instrs[idx].Kind == ir.IRLabel &&
+		fn.Instrs[idx].Label == shape.failLabel &&
+		fn.Instrs[idx+1].Kind == ir.IRLoadLocal &&
+		fn.Instrs[idx+1].Local == shape.statusLocal &&
+		fn.Instrs[idx+2].Kind == ir.IRCall &&
+		fn.Instrs[idx+2].Name == runtimeabi.ScalarTrapSymbolV1 &&
+		fn.Instrs[idx+2].ArgSlots == 1 &&
+		fn.Instrs[idx+2].RetSlots == 0 &&
+		fn.Instrs[idx+3].Kind == ir.IRJmp &&
+		fn.Instrs[idx+3].Label == shape.failLabel
 }
 
 func matchesBudgetGuardBefore(

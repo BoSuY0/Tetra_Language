@@ -20,8 +20,8 @@ func TestFunctionContractProjectDigestDeterministic(t *testing.T) {
 				err,
 			)
 		}
-		if contract.Schema != FunctionContractSchemaV3 {
-			t.Fatalf("Schema = %q, want %q", contract.Schema, FunctionContractSchemaV3)
+		if contract.Schema != FunctionContractSchemaV4 {
+			t.Fatalf("Schema = %q, want %q", contract.Schema, FunctionContractSchemaV4)
 		}
 		if !strings.HasPrefix(contract.Digest, "sha256:") ||
 			len(contract.Digest) != len("sha256:")+64 {
@@ -125,12 +125,12 @@ func TestFunctionContractRejectsStaleV1SchemaBeforeDigest(t *testing.T) {
 	}
 	contract.Schema = FunctionContractSchemaV1
 	err = ValidateFunctionContractV1(contract)
-	if err == nil || !strings.Contains(err.Error(), FunctionContractSchemaV3) {
-		t.Fatalf("ValidateFunctionContractV1 error = %v, want v3 schema rejection", err)
+	if err == nil || !strings.Contains(err.Error(), FunctionContractSchemaV4) {
+		t.Fatalf("ValidateFunctionContractV1 error = %v, want v4 schema rejection", err)
 	}
 }
 
-func TestFunctionContractV3BindsActorTaskSourceAndTypedStateIdentities(t *testing.T) {
+func TestFunctionContractV4BindsActorTaskSourceAndTypedStateIdentities(t *testing.T) {
 	types := map[string]*TypeInfo{
 		"i32": {Name: "i32", Kind: TypeI32, SlotCount: 1},
 	}
@@ -165,7 +165,7 @@ func TestFunctionContractV3BindsActorTaskSourceAndTypedStateIdentities(t *testin
 	if err != nil {
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}
-	if contract.Schema != FunctionContractSchemaV3 || contract.ActorTask == nil {
+	if contract.Schema != FunctionContractSchemaV4 || contract.ActorTask == nil {
 		t.Fatalf("Actor/Task contract = %#v", contract)
 	}
 	if contract.ActorTask.SourceAPISchema != ActorTaskSourceAPISchemaV1 ||

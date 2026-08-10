@@ -305,15 +305,6 @@ func buildCanonicalReleaseFunction(
 			}
 		}
 	}
-	if releaseRelevant && checked.Decl != nil {
-		policy := runtimePolicyFromClauses(checked.Decl.SemanticClauses)
-		if policy.hasBudget || policy.consentParam != "" {
-			return nil, canonicalReleaseUnsupported(
-				checked.Name,
-				"synthetic policy failure edge",
-			)
-		}
-	}
 	if releaseRelevant && !plir.ReleaseLifecycleIsStraightLineV1(prog) {
 		return nil, canonicalReleaseUnsupported(
 			checked.Name,
@@ -1551,6 +1542,14 @@ func (l *lowerer) emitCanonicalReleaseCleanup(
 	if l == nil || l.canonicalRelease == nil {
 		return nil
 	}
+	// Canonical cleanup is an ownership obligation, not user work that may be
+	// skipped after budget exhaustion. Keep its planned drop/release pairs
+	// contiguous and unconditionally executable.
+	budgetEnabled := l.budgetEnabled
+	l.budgetEnabled = false
+	defer func() {
+		l.budgetEnabled = budgetEnabled
+	}()
 	for _, release := range l.canonicalRelease.cleanup(edge, pos) {
 		binding, ok := l.canonicalRelease.bindings[release.BindingID]
 		if !ok {

@@ -6888,7 +6888,7 @@ func interfaceFunctionContractsFromChecked(
 	checked *semantics.CheckedProgram,
 ) (t4iface.InterfaceFunctionContractsV1, error) {
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema:        t4iface.InterfaceContractsSchemaV5,
+		Schema:        t4iface.InterfaceContractsSchemaV6,
 		Module:        file.Module,
 		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
 		MemoryCallABI: callabi.MemoryCallABIContractDigestV3,
@@ -6918,7 +6918,7 @@ func interfaceFunctionContractsFromChecked(
 		if err != nil {
 			return t4iface.InterfaceFunctionContractsV1{}, err
 		}
-		entry, err := interfaceFunctionContractV5(contract)
+		entry, err := interfaceFunctionContractV6(contract)
 		if err != nil {
 			return t4iface.InterfaceFunctionContractsV1{}, err
 		}
@@ -6955,7 +6955,7 @@ func interfaceFunctionContractsFromChecked(
 		if err != nil {
 			return t4iface.InterfaceFunctionContractsV1{}, err
 		}
-		entry, err := interfaceFunctionContractV5(contract)
+		entry, err := interfaceFunctionContractV6(contract)
 		if err != nil {
 			return t4iface.InterfaceFunctionContractsV1{}, err
 		}
@@ -6978,7 +6978,7 @@ func attachInterfaceReleaseContract(
 	_, roots := interfaceReleaseDescriptorRoots(report.Functions)
 	if checked.ReleaseABI != releasecontract.ReleaseABIV1 {
 		return fmt.Errorf(
-			"checked release ABI %q, want %q for interface v5",
+			"checked release ABI %q, want %q for interface v6",
 			checked.ReleaseABI,
 			releasecontract.ReleaseABIV1,
 		)
@@ -7031,7 +7031,7 @@ func attachInterfaceReleaseContract(
 	if err != nil {
 		return fmt.Errorf("interface release descriptor closure: %w", err)
 	}
-	report.Schema = t4iface.InterfaceContractsSchemaV5
+	report.Schema = t4iface.InterfaceContractsSchemaV6
 	report.OwnerTokenABI = callabi.OwnerTokenABIContractSchemaV1
 	report.MemoryCallABI = callabi.MemoryCallABIContractDigestV3
 	report.ReleaseABI = checked.ReleaseABI
@@ -7039,7 +7039,7 @@ func attachInterfaceReleaseContract(
 	return nil
 }
 
-func interfaceFunctionContractV5(
+func interfaceFunctionContractV6(
 	contract semantics.FunctionContractV1,
 ) (t4iface.InterfaceFunctionContractV1, error) {
 	entry := t4iface.InterfaceFunctionContractV1{

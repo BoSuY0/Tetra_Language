@@ -12977,7 +12977,7 @@ func TestLowerNetBuiltinsUseRuntimeCalls(t *testing.T) {
 
 // ---- privacy_lowering_test.go ----
 
-func TestLowerPrivacySealUnsealI32DeterministicShapeAndNoSideEffects(t *testing.T) {
+func TestLowerPrivacySealUnsealI32DropsOpaqueTokenWithoutArithmeticSentinel(t *testing.T) {
 	src := []byte(`
 func seal(token: consent.token, value: Int) -> secret.i32
 uses privacy
@@ -13009,29 +13009,27 @@ func main() -> Int:
 
 	seal := findLoweredFuncByName(t, irProg, "seal")
 	unseal := findLoweredFuncByName(t, irProg, "unseal")
-	wantPattern := []ir.IRInstrKind{ir.IRConstI32, ir.IRMulI32, ir.IRAddI32}
-
-	if got := countKindPattern(seal.Instrs, wantPattern); got != 1 {
-		t.Fatalf(
-			"seal lowering pattern count = %d, want 1; instrs=%#v",
-			got,
-			seal.Instrs,
-		)
-	}
-	if got := countKindPattern(unseal.Instrs, wantPattern); got != 1 {
-		t.Fatalf(
-			"unseal lowering pattern count = %d, want 1; instrs=%#v",
-			got,
-			unseal.Instrs,
-		)
-	}
-
 	for _, fn := range []ir.IRFunc{seal, unseal} {
-		assertNoPrivacySideEffects(t, fn)
+		if countCall(
+			fn.Instrs,
+			runtimeabi.PrivacyTokenConsumeSymbolV1,
+			runtimeabi.PrivacyConsentTokenSlotsV1,
+			1,
+		) != 1 {
+			t.Fatalf("%s missing exact broker consume call: %#v", fn.Name, fn.Instrs)
+		}
+		if countInstrKind(fn, ir.IRMulI32) != 0 ||
+			countInstrKind(fn, ir.IRAddI32) != 0 {
+			t.Fatalf("%s still uses arithmetic token erasure: %#v", fn.Name, fn.Instrs)
+		}
+		if stores := countInstrKind(fn, ir.IRStoreLocal); stores <
+			runtimeabi.PrivacyConsentTokenSlotsV1+1 {
+			t.Fatalf("%s token/status store count = %d: %#v", fn.Name, stores, fn.Instrs)
+		}
 	}
 }
 
-func TestLowerConsentTokenUsesOpaqueRuntimeSentinel(t *testing.T) {
+func TestLowerConsentTokenUsesBrokerIssueAndConsumeABI(t *testing.T) {
 	src := []byte(`
 func require_token(token: consent.token) -> Int
 uses privacy
@@ -13059,27 +13057,21 @@ privacy:
 	}
 
 	requireToken := findLoweredFuncByName(t, irProg, "require_token")
-	tokenSentinel := assertExactConsentGuard(t, requireToken)
-	if tokenSentinel == 0 || tokenSentinel == 1 {
-		t.Fatalf(
-			"consent token sentinel = %d, want opaque non-zero/non-one value",
-			tokenSentinel,
-		)
-	}
+	assertExactConsentGuardV1(t, requireToken)
 
 	mainFn := findLoweredFuncByName(t, irProg, "main")
-	if !containsConstI32(mainFn.Instrs, tokenSentinel) {
-		t.Fatalf(
-			"main does not mint the consent sentinel %d; instrs=%#v",
-			tokenSentinel,
-			mainFn.Instrs,
-		)
+	if countCall(
+		mainFn.Instrs,
+		runtimeabi.PrivacyTokenCurrentSymbolV1,
+		0,
+		runtimeabi.PrivacyConsentTokenSlotsV1,
+	) != 1 {
+		t.Fatalf("main missing exact broker token acquisition call: %#v", mainFn.Instrs)
 	}
-	if containsConstI32(mainFn.Instrs, 1) {
-		t.Fatalf(
-			"main still appears to mint forgeable consent token constant 1; instrs=%#v",
-			mainFn.Instrs,
-		)
+	for _, instr := range mainFn.Instrs {
+		if instr.Kind == ir.IRConstI32 && instr.Imm == -0x43544f4b {
+			t.Fatalf("main still embeds the removed consent sentinel: %#v", mainFn.Instrs)
+		}
 	}
 }
 
@@ -13114,18 +13106,34 @@ func countKindPattern(instrs []ir.IRInstr, pattern []ir.IRInstrKind) int {
 	return count
 }
 
-func assertExactConsentGuard(t *testing.T, fn ir.IRFunc) int32 {
+func assertExactConsentGuardV1(t *testing.T, fn ir.IRFunc) {
 	t.Helper()
-	for i := 0; i+3 < len(fn.Instrs); i++ {
-		if fn.Instrs[i].Kind == ir.IRLoadLocal &&
-			fn.Instrs[i+1].Kind == ir.IRConstI32 &&
-			fn.Instrs[i+2].Kind == ir.IRCmpEqI32 &&
-			fn.Instrs[i+3].Kind == ir.IRJmpIfZero {
-			return fn.Instrs[i+1].Imm
+	for i := 0; i+9 < len(fn.Instrs); i++ {
+		base := fn.Instrs[i].Local
+		loads := true
+		for slot := 0; slot < runtimeabi.PrivacyConsentTokenSlotsV1; slot++ {
+			instr := fn.Instrs[i+slot]
+			if instr.Kind != ir.IRLoadLocal || instr.Local != base+slot {
+				loads = false
+				break
+			}
+		}
+		call := fn.Instrs[i+4]
+		store := fn.Instrs[i+5]
+		if loads && call.Kind == ir.IRCall &&
+			call.Name == runtimeabi.PrivacyTokenConsumeSymbolV1 &&
+			call.ArgSlots == runtimeabi.PrivacyConsentTokenSlotsV1 &&
+			call.RetSlots == 1 && store.Kind == ir.IRStoreLocal &&
+			fn.Instrs[i+6].Kind == ir.IRLoadLocal &&
+			fn.Instrs[i+6].Local == store.Local &&
+			fn.Instrs[i+7].Kind == ir.IRConstI32 &&
+			fn.Instrs[i+7].Imm == 0 &&
+			fn.Instrs[i+8].Kind == ir.IRCmpEqI32 &&
+			fn.Instrs[i+9].Kind == ir.IRJmpIfZero {
+			return
 		}
 	}
 	t.Fatalf("%s missing exact consent guard; instrs=%#v", fn.Name, fn.Instrs)
-	return 0
 }
 
 func containsConstI32(instrs []ir.IRInstr, imm int32) bool {
@@ -13135,33 +13143,6 @@ func containsConstI32(instrs []ir.IRInstr, imm int32) bool {
 		}
 	}
 	return false
-}
-
-func assertNoPrivacySideEffects(t *testing.T, fn ir.IRFunc) {
-	t.Helper()
-	disallowed := map[ir.IRInstrKind]string{
-		ir.IRCall:              "runtime call",
-		ir.IRWrite:             "stdout write",
-		ir.IRStoreGlobal:       "global storage write",
-		ir.IRMemWriteI32:       "memory write i32",
-		ir.IRMemWriteU8:        "memory write u8",
-		ir.IRMemWritePtr:       "memory write ptr",
-		ir.IRMemWriteI32Offset: "memory write i32 offset",
-		ir.IRMemWriteU8Offset:  "memory write u8 offset",
-		ir.IRMemWritePtrOffset: "memory write ptr offset",
-		ir.IRMmioWriteI32:      "mmio write",
-		ir.IRCtxSwitch:         "context switch",
-	}
-	for _, instr := range fn.Instrs {
-		if reason, bad := disallowed[instr.Kind]; bad {
-			t.Fatalf(
-				"%s contains disallowed %s instruction: %#v",
-				fn.Name,
-				reason,
-				instr,
-			)
-		}
-	}
 }
 
 // ---- proof_bce_test.go ----
@@ -17963,29 +17944,35 @@ func TestVerifyFuncRejectsInvalidRawSliceElementShift(t *testing.T) {
 func TestVerifyFuncAcceptsPolicyGuardShape(t *testing.T) {
 	fn := ir.IRFunc{
 		Name:        "guarded",
-		ParamSlots:  1,
-		LocalSlots:  2,
+		ParamSlots:  4,
+		LocalSlots:  6,
 		ReturnSlots: 1,
 		Policy: ir.IRPolicy{
 			HasBudget:    true,
 			Budget:       3,
-			BudgetLocal:  1,
+			BudgetLocal:  4,
+			FailLabel:    1,
 			HasConsent:   true,
 			ConsentLocal: 0,
-			FailLabel:    1,
 		},
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRConstI32, Imm: 3},
-			{Kind: ir.IRStoreLocal, Local: 1},
+			{Kind: ir.IRStoreLocal, Local: 4},
 			{Kind: ir.IRLoadLocal, Local: 0},
-			{Kind: ir.IRConstI32, Imm: consentTokenRuntimeSentinel},
-			{Kind: ir.IRCmpEqI32},
-			{Kind: ir.IRJmpIfZero, Label: 1},
 			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRLoadLocal, Local: 2},
+			{Kind: ir.IRLoadLocal, Local: 3},
+			{Kind: ir.IRCall, Name: runtimeabi.PrivacyTokenConsumeSymbolV1, ArgSlots: 4, RetSlots: 1},
+			{Kind: ir.IRStoreLocal, Local: 5},
+			{Kind: ir.IRLoadLocal, Local: 5},
+			{Kind: ir.IRConstI32, Imm: 0},
+			{Kind: ir.IRCmpEqI32},
+			{Kind: ir.IRJmpIfZero, Label: 2},
+			{Kind: ir.IRLoadLocal, Local: 4},
 			{Kind: ir.IRConstI32, Imm: 1},
 			{Kind: ir.IRSubI32},
-			{Kind: ir.IRStoreLocal, Local: 1},
-			{Kind: ir.IRLoadLocal, Local: 1},
+			{Kind: ir.IRStoreLocal, Local: 4},
+			{Kind: ir.IRLoadLocal, Local: 4},
 			{Kind: ir.IRConstI32, Imm: 0},
 			{Kind: ir.IRCmpGeI32},
 			{Kind: ir.IRJmpIfZero, Label: 1},
@@ -17994,6 +17981,10 @@ func TestVerifyFuncAcceptsPolicyGuardShape(t *testing.T) {
 			{Kind: ir.IRLabel, Label: 1},
 			{Kind: ir.IRConstI32, Imm: 0},
 			{Kind: ir.IRReturn},
+			{Kind: ir.IRLabel, Label: 2},
+			{Kind: ir.IRLoadLocal, Local: 5},
+			{Kind: ir.IRCall, Name: runtimeabi.ScalarTrapSymbolV1, ArgSlots: 1, RetSlots: 0},
+			{Kind: ir.IRJmp, Label: 2},
 		},
 	}
 	if err := VerifyFunc(fn); err != nil {
@@ -18344,10 +18335,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRIslandMakeSliceU8:        1,
 		ir.IRIslandMakeSliceU16:       1,
 		ir.IRIslandMakeSliceI32:       1,
-		ir.IRIslandFree:               1,
 		ir.IRIslandReset:              1,
-		ir.IRDropOwned:                1,
-		ir.IRReleaseAllocation:        1,
 		ir.IRCapIO:                    1,
 		ir.IRCapMem:                   1,
 		ir.IRMemReadI32:               1,
@@ -18485,6 +18473,9 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRJmp,
 		ir.IRJmpIfZero,
 		ir.IRReturn,
+		ir.IRIslandFree,
+		ir.IRDropOwned,
+		ir.IRReleaseAllocation,
 	}
 	classified := make(map[ir.IRInstrKind]string, len(charged)+len(uncharged))
 	for kind := range charged {
@@ -18542,8 +18533,8 @@ func TestVerifyFuncRejectsMissingBudgetGuardBeforeIndexedAccess(t *testing.T) {
 func TestVerifyFuncRejectsMalformedConsentGuardShape(t *testing.T) {
 	fn := ir.IRFunc{
 		Name:        "bad_consent_guard",
-		ParamSlots:  1,
-		LocalSlots:  1,
+		ParamSlots:  4,
+		LocalSlots:  5,
 		ReturnSlots: 1,
 		Policy: ir.IRPolicy{
 			HasConsent:   true,
@@ -18558,8 +18549,9 @@ func TestVerifyFuncRejectsMalformedConsentGuardShape(t *testing.T) {
 			{Kind: ir.IRConstI32, Imm: 1},
 			{Kind: ir.IRReturn},
 			{Kind: ir.IRLabel, Label: 1},
-			{Kind: ir.IRConstI32, Imm: 0},
-			{Kind: ir.IRReturn},
+			{Kind: ir.IRLoadLocal, Local: 4},
+			{Kind: ir.IRCall, Name: runtimeabi.ScalarTrapSymbolV1, ArgSlots: 1, RetSlots: 0},
+			{Kind: ir.IRJmp, Label: 1},
 		},
 	}
 	err := VerifyFunc(fn)

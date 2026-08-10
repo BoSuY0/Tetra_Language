@@ -16,6 +16,7 @@ const (
 	FunctionContractSchemaV1                  = "tetra.semantic.function-contract.v1"
 	FunctionContractSchemaV2                  = "tetra.semantic.function-contract.v2"
 	FunctionContractSchemaV3                  = "tetra.semantic.function-contract.v3"
+	FunctionContractSchemaV4                  = "tetra.semantic.function-contract.v4"
 	ReleaseLifecycleUnsupportedControlFlowV1  = "release lifecycle unsupported: control flow"
 	ReleaseLifecycleUnsupportedCleanupFrameV1 = "release lifecycle unsupported: cleanup frame"
 	ReleaseLifecycleUnsupportedAsyncV1        = ReleaseLifecycleUnsupportedCleanupFrameV1
@@ -45,6 +46,7 @@ type FunctionContractV1 struct {
 	Policy                FunctionPolicyContractV1     `json:"policy"`
 	TouchesMutableGlobals bool                         `json:"touches_mutable_globals"`
 	ActorTask             *ActorTaskFunctionContractV1 `json:"actor_task,omitempty"`
+	Privacy               FunctionPrivacySummaryV1     `json:"privacy"`
 
 	ReleaseLifecycleUnsupported string `json:"release_lifecycle_unsupported,omitempty"`
 
@@ -423,12 +425,17 @@ func ValidateFuncSigContract(
 
 func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, error) {
 	BindFuncSigActorTaskIdentityV1(&sig)
+	privacy, err := CanonicalFunctionPrivacySummaryV1(name, sig)
+	if err != nil {
+		return FunctionContractV1{}, err
+	}
+	sig.Privacy = &privacy
 	if err := ValidateFuncSigContract(name, sig, nil); err != nil {
 		return FunctionContractV1{}, err
 	}
 	sig = CloneFuncSig(sig)
 	contract := FunctionContractV1{
-		Schema:       FunctionContractSchemaV3,
+		Schema:       FunctionContractSchemaV4,
 		Name:         name,
 		Generic:      sig.Generic,
 		GenericArity: sig.GenericArity,
@@ -465,6 +472,7 @@ func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, er
 		},
 		TouchesMutableGlobals:       sig.TouchesMutableGlobals,
 		ActorTask:                   projectActorTaskFunctionContractV1(sig),
+		Privacy:                     privacy,
 		ReleaseLifecycleUnsupported: sig.ReleaseLifecycleUnsupported,
 		InoutSliceOwnerSummary: cloneInoutSliceOwnerSummary(
 			sig.InoutSliceOwnerSummary,
@@ -661,10 +669,10 @@ func FunctionContractDigest(name string, sig FuncSig) (string, error) {
 }
 
 func ValidateFunctionContractV1(contract FunctionContractV1) error {
-	if contract.Schema != FunctionContractSchemaV3 {
+	if contract.Schema != FunctionContractSchemaV4 {
 		return fmt.Errorf("function contract schema %q, want %q",
 			contract.Schema,
-			FunctionContractSchemaV3,
+			FunctionContractSchemaV4,
 		)
 	}
 	if contract.Name == "" {
@@ -672,6 +680,12 @@ func ValidateFunctionContractV1(contract FunctionContractV1) error {
 	}
 	if err := validateActorTaskFunctionContractV1(contract.ActorTask); err != nil {
 		return fmt.Errorf("%s: %w", contract.Name, err)
+	}
+	if err := ValidateFunctionPrivacySummaryV1(
+		contract.Privacy,
+		len(contract.Params),
+	); err != nil {
+		return fmt.Errorf("%s privacy summary: %w", contract.Name, err)
 	}
 	if err := validateReleaseLifecycleUnsupported(
 		contract.ReleaseLifecycleUnsupported,
@@ -781,6 +795,10 @@ func ApplyFunctionContractV1ToFuncSig(
 	out.Async = contract.Async
 	out.Effects = sortedEffectsCopy(contract.Effects)
 	out.TouchesMutableGlobals = contract.TouchesMutableGlobals
+	out.Privacy = func() *FunctionPrivacySummaryV1 {
+		privacy := cloneFunctionPrivacySummaryV1(contract.Privacy)
+		return &privacy
+	}()
 	out.ActorTaskSourceAPISchema = ""
 	out.ActorTaskSourceAPIDigest = ""
 	out.ActorStateDescriptor = nil
@@ -866,6 +884,10 @@ func CloneFuncSig(sig FuncSig) FuncSig {
 	)
 	out.Effects = cloneStrings(sig.Effects)
 	out.ActorStateDescriptor = CloneActorStateDescriptorV1(sig.ActorStateDescriptor)
+	if sig.Privacy != nil {
+		privacy := cloneFunctionPrivacySummaryV1(*sig.Privacy)
+		out.Privacy = &privacy
+	}
 	return out
 }
 
@@ -1429,6 +1451,7 @@ func functionContractDigest(contract FunctionContractV1) (string, error) {
 		Policy                      FunctionPolicyContractV1
 		TouchesMutableGlobals       bool
 		ActorTask                   *ActorTaskFunctionContractV1
+		Privacy                     FunctionPrivacySummaryV1
 		ReleaseLifecycleUnsupported string
 		InoutSliceOwnerSummary      map[int]ReturnResourceSummary
 	}{
@@ -1445,6 +1468,7 @@ func functionContractDigest(contract FunctionContractV1) (string, error) {
 		Policy:                      contract.Policy,
 		TouchesMutableGlobals:       contract.TouchesMutableGlobals,
 		ActorTask:                   contract.ActorTask,
+		Privacy:                     contract.Privacy,
 		ReleaseLifecycleUnsupported: contract.ReleaseLifecycleUnsupported,
 		InoutSliceOwnerSummary:      contract.InoutSliceOwnerSummary,
 	}

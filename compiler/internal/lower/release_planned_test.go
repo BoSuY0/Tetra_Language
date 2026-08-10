@@ -99,7 +99,9 @@ func TestCanonicalReleaseScheduleEmitsGuardedCompositeEntryCleanup(t *testing.T)
 		canonicalRelease:       releaseFn,
 		localSlots:             abi.contract.PhysicalParamSlots,
 		islandSliceOwnerTokens: map[string]int{},
-		policyFailLabel:        -1,
+		budgetFailLabel:        -1,
+		privacyFailLabel:       -1,
+		privacyStatusLocal:     -1,
 	}
 	if err := l.installLinuxX64ParamOwnerTokens(checked, abi, releaseFn); err != nil {
 		t.Fatalf("installLinuxX64ParamOwnerTokens: %v", err)
@@ -848,7 +850,7 @@ uses alloc, islands, mem:
 	}
 }
 
-func TestCanonicalReleaseLoweringRejectsSyntheticPolicyFailureEdge(
+func TestCanonicalReleaseLoweringAcceptsPolicyFailureEdges(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -886,13 +888,18 @@ func main() -> Int:
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			checked, state := t06CheckedAndState(t, test.src, allocplan.Options{})
-			_, err := LowerPlannedProgram(
+			result, err := LowerPlannedProgram(
 				checked,
 				state.Plan,
 				Options{CanonicalReleaseLowering: true},
 			)
-			if err == nil || !strings.Contains(err.Error(), "policy failure edge") {
-				t.Fatalf("LowerPlannedProgram error = %v, want policy rejection", err)
+			if err != nil {
+				t.Fatalf("LowerPlannedProgram: %v", err)
+			}
+			for _, fn := range result.Program.Funcs {
+				if err := VerifyFunc(fn); err != nil {
+					t.Fatalf("VerifyFunc(%s): %v", fn.Name, err)
+				}
 			}
 		})
 	}

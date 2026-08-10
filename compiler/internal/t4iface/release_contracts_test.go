@@ -36,16 +36,16 @@ func TestInterfaceContractV4ReleasePoolRoundTripCanonicalClosure(
 	if string(first) != string(second) {
 		t.Fatal("release descriptor closure encoding is not deterministic")
 	}
-	if !strings.Contains(string(first), ContractBlockBeginV5) ||
-		!strings.Contains(string(first), ContractBlockEndV5) {
+	if !strings.Contains(string(first), ContractBlockBeginV6) ||
+		!strings.Contains(string(first), ContractBlockEndV6) {
 		t.Fatalf("v5 report did not use v5 block markers:\n%s", first)
 	}
 	decoded, err := DecodeInterfaceContractBlock(first)
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if decoded.Schema != InterfaceContractsSchemaV5 {
-		t.Fatalf("Schema = %q, want %q", decoded.Schema, InterfaceContractsSchemaV5)
+	if decoded.Schema != InterfaceContractsSchemaV6 {
+		t.Fatalf("Schema = %q, want %q", decoded.Schema, InterfaceContractsSchemaV6)
 	}
 	if decoded.ReleaseABI != releasecontract.ReleaseABIV1 {
 		t.Fatalf("ReleaseABI = %q, want %q", decoded.ReleaseABI, releasecontract.ReleaseABIV1)
@@ -186,7 +186,7 @@ func TestInterfaceContractV3PrivateNonGenericRefStaysOutsidePublicClosure(
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}
 	report := InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV5,
+		Schema:                InterfaceContractsSchemaV6,
 		Module:                "lib.memory",
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
@@ -259,7 +259,7 @@ func TestInterfaceContractV3RejectsRootTypeParameterOutsideGenericArity(
 		t.Fatalf("FinalizeReleaseDescriptorPoolV1: %v", err)
 	}
 	report := InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV5,
+		Schema:                InterfaceContractsSchemaV6,
 		Module:                "lib.actor",
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
@@ -488,7 +488,7 @@ func releaseInterfaceReportForTest(
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}
 	return InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV5,
+		Schema:                InterfaceContractsSchemaV6,
 		Module:                "lib.memory",
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,
@@ -586,7 +586,7 @@ func genericChildInterfaceReportForT4ITest(
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}
 	return InterfaceFunctionContractsV1{
-		Schema:                InterfaceContractsSchemaV5,
+		Schema:                InterfaceContractsSchemaV6,
 		Module:                "lib.actor",
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		OwnerTokenABI:         callabi.OwnerTokenABIContractSchemaV1,

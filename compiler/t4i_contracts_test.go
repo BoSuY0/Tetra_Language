@@ -234,6 +234,180 @@ func add(a: Int, b: Int) -> Int:
 	}
 }
 
+func TestTOBJSymbolContractDigestBindsPrivacySummary(t *testing.T) {
+	type builtPrivacyContract struct {
+		contract t4iface.InterfaceFunctionContractV1
+		symbol   Symbol
+	}
+	build := func(label, body string) builtPrivacyContract {
+		t.Helper()
+		tmp := t.TempDir()
+		srcPath := filepath.Join(tmp, filepath.FromSlash("lib/privacy.t4"))
+		outPath := filepath.Join(tmp, label+".tobj")
+		src := []byte(`module lib.privacy
+
+pub func project(value: Int) -> Int
+uses privacy
+privacy:
+  return ` + body + `
+`)
+		if err := os.MkdirAll(filepath.Dir(srcPath), 0o755); err != nil {
+			t.Fatalf("mkdir source dir: %v", err)
+		}
+		if err := os.WriteFile(srcPath, src, 0o644); err != nil {
+			t.Fatalf("write source: %v", err)
+		}
+		iface := generateCheckedInterfaceForTest(t, src, srcPath)
+		report, err := t4iface.DecodeInterfaceContractBlock(iface)
+		if err != nil {
+			t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+		}
+		if len(report.Functions) != 1 {
+			t.Fatalf("generated function contracts = %d, want 1", len(report.Functions))
+		}
+		if _, err := BuildFileWithStatsOpt(
+			srcPath,
+			outPath,
+			"linux-x64",
+			BuildOptions{Emit: EmitLibrary},
+		); err != nil {
+			t.Fatalf("BuildFileWithStatsOpt: %v", err)
+		}
+		obj, err := ReadObject(outPath)
+		if err != nil {
+			t.Fatalf("ReadObject: %v", err)
+		}
+		return builtPrivacyContract{
+			contract: report.Functions[0],
+			symbol:   requireObjectSymbolForTest(t, obj, "lib.privacy.project"),
+		}
+	}
+
+	constant := build("constant", "0")
+	parameter := build("parameter", "value")
+	if constant.contract.Contract.Privacy.Digest ==
+		parameter.contract.Contract.Privacy.Digest {
+		t.Fatalf(
+			"privacy summary digest did not change with parameter flow: %s",
+			constant.contract.Contract.Privacy.Digest,
+		)
+	}
+	if constant.contract.Digest == parameter.contract.Digest {
+		t.Fatalf(
+			"function contract digest did not bind privacy summary: %s",
+			constant.contract.Digest,
+		)
+	}
+	for label, built := range map[string]builtPrivacyContract{
+		"constant":  constant,
+		"parameter": parameter,
+	} {
+		if !built.symbol.HasContractDigest {
+			t.Fatalf("%s TOBJ symbol missing contract digest", label)
+		}
+		if got := built.symbol.ContractDigestString(); got != built.contract.Digest {
+			t.Fatalf(
+				"%s TOBJ symbol digest = %s, want generated T4I digest %s",
+				label,
+				got,
+				built.contract.Digest,
+			)
+		}
+	}
+}
+
+func TestT4IPrivacySummaryRejectsSecretArgumentBeforeImportedObservableEffect(t *testing.T) {
+	iface := generateCheckedInterfaceForTest(t, []byte(`module lib.privacy
+
+var stored: Int = 0
+
+pub func stash(value: Int) -> Int:
+  stored = value
+  return 0
+`), "lib/privacy.t4")
+	report, err := t4iface.DecodeInterfaceContractBlock(iface)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 1 ||
+		!report.Functions[0].Contract.Privacy.HasObservableEffects ||
+		!equalIntSlice(
+			report.Functions[0].Contract.Privacy.ObservableEffects.ParameterSources,
+			[]int{0},
+		) {
+		t.Fatalf("serialized stash privacy summary = %#v", report.Functions)
+	}
+
+	_, err = checkAppWithInterface(iface, []byte(`module app.main
+import lib.privacy as vault
+
+func main() -> Int
+uses privacy
+privacy:
+  let token: consent.token = core.consent_token()
+  let sealed: secret.i32 = core.secret_seal_i32(7, token)
+  let raw: Int = core.secret_unseal_i32(sealed, token)
+  return vault.stash(raw)
+`))
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"secret-tainted value cannot reach observable effect through call 'lib.privacy.stash'",
+	) {
+		t.Fatalf("imported observable effect error = %v", err)
+	}
+}
+
+func TestT4IUnknownCallbackSummaryRejectsSecretArgumentAcrossInterface(t *testing.T) {
+	iface := generateCheckedInterfaceForTest(t, []byte(`module lib.callbacks
+
+pub func dispatch(callback: fn(Int) -> Int, value: Int) -> Int:
+  callback(value)
+  return 0
+`), "lib/callbacks.t4")
+	report, err := t4iface.DecodeInterfaceContractBlock(iface)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if len(report.Functions) != 1 ||
+		!report.Functions[0].Contract.Privacy.UnknownDispatch ||
+		!report.Functions[0].Contract.Privacy.HasObservableEffects {
+		t.Fatalf("serialized callback privacy summary = %#v", report.Functions)
+	}
+
+	_, err = checkAppWithInterface(iface, []byte(`module app.main
+import lib.callbacks as callbacks
+
+func identity(value: Int) -> Int:
+  return value
+
+func main() -> Int
+uses privacy
+privacy:
+  let token: consent.token = core.consent_token()
+  let sealed: secret.i32 = core.secret_seal_i32(7, token)
+  let raw: Int = core.secret_unseal_i32(sealed, token)
+  return callbacks.dispatch(identity, raw)
+`))
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"secret-tainted value cannot be passed through unknown callback target 'lib.callbacks.dispatch'",
+	) {
+		t.Fatalf("imported unknown callback error = %v", err)
+	}
+}
+
+func equalIntSlice(left, right []int) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func TestT4ILegacyMissingContractIsAlwaysRejected(t *testing.T) {
 	trivial := t4iface.WithHashHeader([]byte(`module lib.math
 func add(a: Int, b: Int) -> Int:

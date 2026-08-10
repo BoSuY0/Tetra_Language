@@ -850,7 +850,7 @@ consent(token):
 
 func main() -> Int:
     return 0
-`, ("exported function 'require_consent' cannot expose forgeable " +
+`, ("exported function 'require_consent' cannot expose opaque move-only " +
 		"consent token 'consent.token' in parameter 'token'"))
 
 	testkit.RequireFileCheckErrorContains(t, `
@@ -862,7 +862,7 @@ privacy:
 
 func main() -> Int:
     return 0
-`, ("exported function 'make_consent' cannot expose forgeable " +
+`, ("exported function 'make_consent' cannot expose opaque move-only " +
 		"consent token 'consent.token' in return type"))
 }
 
@@ -877,7 +877,7 @@ func boxed_consent(box: ConsentBox) -> Int:
 
 func main() -> Int:
     return 0
-`, ("exported function 'boxed_consent' cannot expose forgeable " +
+`, ("exported function 'boxed_consent' cannot expose opaque move-only " +
 		"consent token 'consent.token' through parameter 'box' type 'ConsentBox'"))
 
 	testkit.RequireFileCheckErrorContains(t, `
@@ -893,7 +893,7 @@ privacy:
 
 func main() -> Int:
     return 0
-`, ("exported function 'make_consent_box' cannot expose forgeable " +
+`, ("exported function 'make_consent_box' cannot expose opaque move-only " +
 		"consent token 'consent.token' through return type 'ConsentBox'"))
 }
 

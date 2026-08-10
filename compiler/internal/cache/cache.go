@@ -23,7 +23,7 @@ const compilerCacheABIVersion = ("linux-x64-memory-runtime-abi-v10-actor-ref-v2-
 	tobj.ObjectFormatIdentityV8 + "-" + tobj.ObjectRequirementProfileSchemaV1 + "-" +
 	tobj.ObjectContractRegistrySchemaDigestV1 + "-" +
 	callabi.LinuxX64CallABISchemaV3 + "-" + callabi.MemoryCallABIContractDigestV3 + "-" +
-	semantics.FunctionContractSchemaV3)
+	semantics.FunctionContractSchemaV4)
 
 func cacheDir(root, target string) string {
 	return filepath.Join(root, ".tetra_cache", target)

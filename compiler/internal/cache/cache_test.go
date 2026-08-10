@@ -85,9 +85,9 @@ func TestCompilerCacheABIVersionDocumentsActorRefAndMemoryCallABIV3(t *testing.T
 			compilerCacheABIVersion,
 		)
 	}
-	if !strings.Contains(compilerCacheABIVersion, semantics.FunctionContractSchemaV3) {
+	if !strings.Contains(compilerCacheABIVersion, semantics.FunctionContractSchemaV4) {
 		t.Fatalf(
-			"compilerCacheABIVersion = %q, want semantic function-contract v3 discriminator",
+			"compilerCacheABIVersion = %q, want semantic function-contract v4 discriminator",
 			compilerCacheABIVersion,
 		)
 	}

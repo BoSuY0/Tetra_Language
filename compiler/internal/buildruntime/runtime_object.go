@@ -1,6 +1,7 @@
 package buildruntime
 
 import (
+	"bytes"
 	"fmt"
 
 	"tetra_language/compiler/internal/buildruntime/memrt"
@@ -204,6 +205,104 @@ func ValidateActorRuntimeObject(rt *tobj.Object) error {
 		"missing actors runtime object",
 		RequiredActorRuntimeSymbols(),
 	)
+}
+
+func ValidatePrivacyBrokerRuntimeObjectV1(rt *tobj.Object) error {
+	if rt == nil {
+		return fmt.Errorf("missing privacy broker runtime object")
+	}
+	required := make(map[string]runtimeabi.Signature)
+	for _, name := range runtimeabi.RequiredPrivacyBrokerSymbolsV1() {
+		sig, ok := runtimeabi.PrivacyBrokerSignatureV1(name)
+		if !ok {
+			return fmt.Errorf("privacy broker ABI missing compiler signature for %q", name)
+		}
+		required[name] = sig
+	}
+	registryBindings := runtimeabi.RequiredPrivacyBrokerRegistryBindingsV1()
+	registryBySymbol := make(map[string][32]byte, len(registryBindings))
+	for _, binding := range registryBindings {
+		registryBySymbol[binding.Symbol] = binding.Digest
+	}
+	seen := make(map[string]bool, len(required))
+	seenRegistry := make(map[string]bool, len(registryBindings))
+	type registryExtent struct {
+		name       string
+		start, end uint64
+		digest     [32]byte
+	}
+	registryExtents := make([]registryExtent, 0, len(registryBindings))
+	for _, symbol := range rt.Symbols {
+		expected, requiredSymbol := required[symbol.Name]
+		if requiredSymbol {
+			if seen[symbol.Name] {
+				return fmt.Errorf("privacy broker runtime object has duplicate symbol %q", symbol.Name)
+			}
+			seen[symbol.Name] = true
+			if symbol.Section != tobj.SymbolSectionCodeV1 || !symbol.HasSignature ||
+				symbol.ParamSlots != expected.ParamSlots ||
+				symbol.ReturnSlots != expected.ReturnSlots {
+				return fmt.Errorf(
+					"privacy broker runtime object symbol %q does not match exact ABI (%d -> %d)",
+					symbol.Name,
+					expected.ParamSlots,
+					expected.ReturnSlots,
+				)
+			}
+			continue
+		}
+
+		digest, requiredRegistry := registryBySymbol[symbol.Name]
+		if !requiredRegistry {
+			continue
+		}
+		if seenRegistry[symbol.Name] {
+			return fmt.Errorf("privacy broker runtime object has duplicate registry digest symbol %q", symbol.Name)
+		}
+		seenRegistry[symbol.Name] = true
+		if symbol.Section != tobj.SymbolSectionRDataV1 || symbol.HasSignature ||
+			symbol.ParamSlots != 0 || symbol.ReturnSlots != 0 ||
+			symbol.HasContractDigest || symbol.HasCallABIDigest {
+			return fmt.Errorf("privacy broker registry digest symbol %q must be unsigned RData", symbol.Name)
+		}
+		start := uint64(symbol.Offset)
+		end := start + uint64(len(digest))
+		if end > uint64(len(rt.RData)) {
+			return fmt.Errorf("privacy broker registry digest extent is out of bounds for symbol %q", symbol.Name)
+		}
+		registryExtents = append(registryExtents, registryExtent{
+			name: symbol.Name, start: start, end: end, digest: digest,
+		})
+	}
+	for _, name := range runtimeabi.RequiredPrivacyBrokerSymbolsV1() {
+		if !seen[name] {
+			return fmt.Errorf("privacy broker runtime object missing required symbol %q", name)
+		}
+	}
+	for _, binding := range registryBindings {
+		if !seenRegistry[binding.Symbol] {
+			return fmt.Errorf("privacy broker runtime object missing required registry digest symbol %q", binding.Symbol)
+		}
+	}
+	for left := 0; left < len(registryExtents); left++ {
+		for right := left + 1; right < len(registryExtents); right++ {
+			a := registryExtents[left]
+			b := registryExtents[right]
+			if a.start < b.end && b.start < a.end {
+				return fmt.Errorf(
+					"privacy broker registry digest extents overlap: %q and %q",
+					a.name,
+					b.name,
+				)
+			}
+		}
+	}
+	for _, extent := range registryExtents {
+		if !bytes.Equal(rt.RData[extent.start:extent.end], extent.digest[:]) {
+			return fmt.Errorf("privacy broker registry digest mismatch for symbol %q", extent.name)
+		}
+	}
+	return nil
 }
 
 func ValidateActorLifecycleRuntimeObject(rt *tobj.Object) error {

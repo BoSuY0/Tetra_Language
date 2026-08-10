@@ -95,32 +95,66 @@ checker semantics.
 
 ## Privacy And Consent
 
-The v1 privacy MVP is compiler-enforced:
+The v1 privacy contract implements TD-008-SP1 information-flow control. Privacy classes form the
+closed lattice `Public < Internal < Sensitive < Secret < Credential`. A join takes the greater
+class, intersects the complete 256-bit purpose masks, and combines bounded provenance. Purpose bits
+24..255 are reserved-zero. The compiler and runtime bind the exact purpose-registry and sink-policy
+digests; an unknown class, reserved bit, empty required-purpose intersection, stale registry, or
+provenance limit rejects before an observable effect.
+
+The frozen registry digest covers all 24 authority rows, but sink 24 (`test.fixture`) and issuer kind
+3 are non-promoting test-only branches. Production policy code exposes only sinks 1..23 and issuer
+kinds 1..2; the test-only IDs, strings, and branches do not enter a production artifact.
+
+`PrivacyDescriptorV1` is the exact 128-byte, alignment-16 descriptor specified by TD-008-SP1.
+Provenance uses the closed SOURCE, TRANSFORM, JOIN, REMOTE_IMPORT, and TRUSTED_REDACTION node kinds,
+fanout at most 16, depth at most 64, and the per-function, per-module, live-runtime, and runtime-byte
+limits in `docs/architecture/security_privacy_v1.md`. Overflow is a typed failure; truncation,
+silent promotion, and use of `cap.mem` as privacy provenance are forbidden.
+
+The checker enforces these source boundaries:
 
 - `uses privacy` requires the semantic clause `privacy`.
-- Secret-bearing signature detection is recursive for function parameter, return, and throws types:
-  the checker trims whitespace, unwraps optional (`?`) and slice (`[]`) layers, and then matches a
-  `secret.` prefix.
-- The current concrete secret type surface remains `secret.i32`/`SecretInt`.
-- Secret-bearing signatures require `consent(<token>)`.
-- The referenced consent parameter must exist and have type `consent.token`.
-- `core.secret_seal_i32` and `core.secret_unseal_i32` require the privacy effect and a consent
-  token.
+- Secret-bearing signature detection is recursive through parameter, return, throws, optional,
+  slice, field, aggregate, closure, callback, Actor-state, and async-result shapes.
+- The current concrete secret value surface is `secret.i32`/`SecretInt`.
+- Secret-bearing signatures require `consent(<token>)`; that parameter must have type
+  `consent.token` and consume ownership.
+- Explicit and implicit flows propagate through assignment, return, throw, containers, globals,
+  Actor state, callbacks, and observable calls. A missing indirect-call summary fails closed as
+  Credential with an empty purpose set and `UNKNOWN_DISPATCH` provenance.
+- Every function carries `tetra.semantic.function-privacy-summary.v1`. The summary is included in
+  FunctionContract v4, serialized by t4iface v6, and bound by each applicable TOBJ symbol contract
+  digest. A missing, stale, or digest-mismatched cross-module summary rejects instead of falling
+  back to signature-only taint.
 
-Runtime secret storage is intentionally minimal; the v1 guarantee is static auditing and call-shape
-enforcement, not cryptographic isolation.
+`consent.token` is an opaque, runtime-owned `ConsentTokenV1`: exactly 16 bytes, alignment eight, and
+four Tetra scalar slots. It is affine/move-only, non-Sendable, and cannot enter globals, Actor state,
+async storage, FFI, exports, serializers, remote messages, fork, or exec inheritance. All-zero is
+invalid. There is no sentinel, integer conversion, one-slot representation, or token arithmetic.
 
-Public privacy lowering boundary for the current surface:
+`core.consent_token()` calls the exact external broker symbol
+`__tetra_privacy_token_current_v1` (`0 -> 4` slots). A `consent(token)` clause passes the four opaque
+slots to `__tetra_privacy_token_consume_v1` (`4 -> 1` slots) at function entry. The consume result is
+zero only for success; `0x5201..0x520f` are stable TD-008-SP1 denials. The compiler does not mint,
+simulate, sign, or auto-authorize a token. A privacy-using build must link one exact provider object
+with both call symbols and exact signatures. The same object must expose the immutable 32-byte RData
+symbols `__tetra_privacy_purpose_registry_sha256_v1` and
+`__tetra_privacy_sink_policy_sha256_v1`; their non-overlapping bytes must equal the active purpose
+and sink registry digests. Missing, duplicate, mutable, overlapping, out-of-bounds, or stale broker
+bindings fail the build before code emission.
 
-- `core.consent_token()` lowers to an opaque compiler/runtime sentinel in the local lowering/runtime
-  path, rather than the forgeable public value `1`.
-- Consent clauses lower to exact sentinel validation; non-zero integers are not accepted as valid
-  consent tokens. The representation remains a local one-slot runtime token for this MVP, not
-  distributed consent enforcement.
-- `core.secret_seal_i32` and `core.secret_unseal_i32` lower to arithmetic that preserves the first
-  argument value while still consuming/evaluating the token argument in the lowered expression path.
-- This is a public static-policy + lowering-shape contract for the current surface, not a
-  cryptographic secret-storage or runtime secrecy guarantee.
+The reference policy domain reserves audit credit before lookup and never invokes a sink after a
+denial. An expiry observed while a token is ISSUED atomically transitions it to EXPIRED and publishes
+that state before returning `PRIVACY_TOKEN_EXPIRED`; the token cannot remain reusable after the
+denial.
+
+The consent guard runs before secret operations or sink effects. A denial calls the no-return scalar
+trap with the broker status and loops at the failure label if a hostile provider returns. It never
+returns a zero/default language value, performs cleanup as a substitute for authorization, or
+continues into user code. After the broker has consumed the token, `core.secret_seal_i32` and
+`core.secret_unseal_i32` discard all four opaque slots and preserve the value without inspecting or
+arithmetically transforming the token.
 
 ## Budget
 
@@ -171,9 +205,16 @@ stack values through scratch locals when needed.
 ### Island Operations
 
 - Lowered IR operations: `IRIslandNew`, `IRIslandMakeSliceU8`,
-  `IRIslandMakeSliceU16`, `IRIslandMakeSliceI32`, `IRIslandFree`.
-- Surface sources: island allocation, island slices, and island cleanup.
+  `IRIslandMakeSliceU16`, `IRIslandMakeSliceI32`, `IRIslandReset`.
+- Surface sources: island allocation, island slices, and explicit reset.
 - Cost: 1.
+
+### Mandatory Ownership Cleanup
+
+- Lowered IR operations: `IRIslandFree`, `IRDropOwned`, `IRReleaseAllocation`.
+- Surface sources: compiler-planned explicit and implicit ownership release.
+- Cost: 0. These instructions are mandatory lifetime obligations. Budget exhaustion cannot suppress,
+  duplicate, or charge for them.
 
 ### Capability Token Construction
 
@@ -213,19 +254,24 @@ stack values through scratch locals when needed.
 - Cost: 1.
 
 Pure local stack, arithmetic, comparison, local/global load/store, labels, branches, string literal
-materialization, and returns are not budget-charged in v1. The cost table is intentionally
+materialization, returns, and mandatory ownership cleanup are not budget-charged in v1. The cost table is intentionally
 deterministic; changing either coverage or cost is a language/runtime policy change that must update
 this table and the lowering/verifier tests together.
 
-Budget exhaustion uses the stable local policy-failure ABI:
+Budget exhaustion uses the stable local policy-failure ABI. If a function has a canonical release
+plan with live owned values, exhaustion is terminal: it passes stable code `0x5001` to the no-return
+scalar trap and self-loops if a hostile trap provider returns. It does not invent an unplanned
+release, skip a planned release, or coerce denial into a normal zero/default return.
+
+Functions with no live canonical release obligation retain the scalar-result ABI:
 
 - non-throwing functions return their declared result slot shape filled with zero/default scalar
-  slots
-- throwing compact results return a zero/default error payload followed by trap status `1`
+  slots;
+- throwing compact results return a zero/default error payload followed by trap status `1`;
 - throwing non-compact results return zero/default success slots, zero/default error payload slots,
-  and trap status `1`
+  and trap status `1`;
 - staged typed-task throwing results use the same zero/default payload and trap status shape in the
-  staged result buffer
+  staged result buffer.
 
 The trap status is part of the local lowered result ABI, not a process abort, host exception, or
 distributed cancellation signal. For enum error payloads, the zero/default payload means ordinal `0`

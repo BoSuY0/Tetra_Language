@@ -31,7 +31,7 @@ pub func raw(value: consume ptr) -> ptr:
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if report.Schema != t4iface.InterfaceContractsSchemaV5 ||
+	if report.Schema != t4iface.InterfaceContractsSchemaV6 ||
 		report.OwnerTokenABI != callabi.OwnerTokenABIContractSchemaV1 ||
 		report.ReleaseABI != releasecontract.ReleaseABIV1 ||
 		report.ReleaseDescriptorPool == nil ||
@@ -1029,7 +1029,7 @@ pub func identity(value: Int) -> Int:
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if report.Schema != t4iface.InterfaceContractsSchemaV5 ||
+	if report.Schema != t4iface.InterfaceContractsSchemaV6 ||
 		report.OwnerTokenABI != callabi.OwnerTokenABIContractSchemaV1 ||
 		report.ReleaseABI != releasecontract.ReleaseABIV1 ||
 		report.ReleaseDescriptorPool == nil ||
@@ -1140,7 +1140,7 @@ func TestInterfaceReleaseClosureKeepsGenericChildUnsubstituted(t *testing.T) {
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema:        t4iface.InterfaceContractsSchemaV5,
+		Schema:        t4iface.InterfaceContractsSchemaV6,
 		Module:        "lib.actor",
 		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
 		MemoryCallABI: callabi.MemoryCallABIContractDigestV3,

@@ -3650,37 +3650,40 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
-		l.emit(
-			ir.IRInstr{
-				Kind: ir.IRConstI32,
-				Imm:  consentTokenRuntimeSentinel,
-				Pos:  e.At,
-			},
-		)
-		return 1, nil
+		l.emit(ir.IRInstr{
+			Kind:     ir.IRCall,
+			Name:     runtimeabi.PrivacyTokenCurrentSymbolV1,
+			ArgSlots: 0,
+			RetSlots: runtimeabi.PrivacyConsentTokenSlotsV1,
+			Pos:      e.At,
+		})
+		return runtimeabi.PrivacyConsentTokenSlotsV1, nil
 	case "core.secret_seal_i32":
-		if total != 2 {
+		if total != 1+runtimeabi.PrivacyConsentTokenSlotsV1 {
 			return 0, fmt.Errorf(
 				"%s: secret_seal_i32 expects 2 arguments",
 				frontend.FormatPos(e.At),
 			)
 		}
-		// Keep the first argument (secret payload) and consume the token.
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: e.At})
-		l.emit(ir.IRInstr{Kind: ir.IRMulI32, Pos: e.At})
-		l.emit(ir.IRInstr{Kind: ir.IRAddI32, Pos: e.At})
+		// The enclosing consent clause already consumed the token through the
+		// broker. Remove its opaque four-slot representation without arithmetic
+		// coercion while preserving the payload below it on the value stack.
+		discard := l.ensureDiscardLocal()
+		for slot := 0; slot < runtimeabi.PrivacyConsentTokenSlotsV1; slot++ {
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: e.At})
+		}
 		return 1, nil
 	case "core.secret_unseal_i32":
-		if total != 2 {
+		if total != 1+runtimeabi.PrivacyConsentTokenSlotsV1 {
 			return 0, fmt.Errorf(
 				"%s: secret_unseal_i32 expects 2 arguments",
 				frontend.FormatPos(e.At),
 			)
 		}
-		// Keep the first argument (sealed payload) and consume the token.
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: e.At})
-		l.emit(ir.IRInstr{Kind: ir.IRMulI32, Pos: e.At})
-		l.emit(ir.IRInstr{Kind: ir.IRAddI32, Pos: e.At})
+		discard := l.ensureDiscardLocal()
+		for slot := 0; slot < runtimeabi.PrivacyConsentTokenSlotsV1; slot++ {
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: e.At})
+		}
 		return 1, nil
 	case "core.task_group_open":
 		if total != 0 {

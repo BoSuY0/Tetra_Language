@@ -6149,44 +6149,33 @@ budget(16):
 	}
 }
 
-func TestBuildPrivacyConsentRuntimeSmoke(t *testing.T) {
+func TestBuildPrivacyConsentRequiresAuthenticatedBrokerProvider(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
 
-	src := `func seal(token: consent.token) -> secret.i32
+	src := `func require_token(token: consent.token) -> Int
 uses privacy
 privacy
 consent(token):
-    return core.secret_seal_i32(33, token)
-
-func reveal(token: consent.token, value: secret.i32) -> Int
-uses privacy
-privacy
-consent(token):
-    return core.secret_unseal_i32(value, token)
+    return 33
 
 func main() -> Int
 uses privacy
 privacy:
     let token: consent.token = core.consent_token()
-    let secret: secret.i32 = seal(token)
-    return reveal(token, secret)
+    return require_token(token)
 `
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 33 {
-		t.Fatalf("exit code = %d, want 33", exitCode)
+	err := buildOnly(t, src)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"privacy broker runtime object is required for consent/token use",
+	) {
+		t.Fatalf("build error = %v, want authenticated-provider diagnostic", err)
 	}
 }
 
 func TestBuildPrivacySealUnsealStaticOnlyDeterministicIdentity(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
-
 	src := `func roundtrip(token: consent.token, value: Int) -> Int
 uses privacy
 privacy
@@ -6198,17 +6187,26 @@ func main() -> Int
 uses privacy
 privacy:
     let token: consent.token = core.consent_token()
-    let first: Int = roundtrip(token, 17)
-    let second: Int = roundtrip(token, 17)
-    let third: Int = roundtrip(token, 9)
-    return (first - second) + third
+    return roundtrip(token, 17)
 `
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
+	_, first := checkedAndLoweredProgram(t, src)
+	_, second := checkedAndLoweredProgram(t, src)
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("privacy lowering is not deterministic:\nfirst=%#v\nsecond=%#v", first, second)
 	}
-	if exitCode != 9 {
-		t.Fatalf("exit code = %d, want 9", exitCode)
+	want := map[string]struct{}{
+		runtimeabi.PrivacyTokenCurrentSymbolV1: {},
+		runtimeabi.PrivacyTokenConsumeSymbolV1: {},
+	}
+	for _, function := range first.Funcs {
+		for _, instruction := range function.Instrs {
+			if instruction.Kind == ir.IRCall {
+				delete(want, instruction.Name)
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("privacy lowering omitted exact broker symbols: %#v", want)
 	}
 }
 

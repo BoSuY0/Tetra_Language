@@ -245,6 +245,7 @@ type FuncSig struct {
 	ActorTaskSourceAPISchema            string
 	ActorTaskSourceAPIDigest            string
 	ActorStateDescriptor                *ActorStateDescriptorV1
+	Privacy                             *FunctionPrivacySummaryV1
 	Effects                             []string
 	TouchesMutableGlobals               bool
 }

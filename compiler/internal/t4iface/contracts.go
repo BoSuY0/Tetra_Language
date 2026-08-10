@@ -22,6 +22,7 @@ const (
 	InterfaceContractsSchemaV3   = "tetra.interface.function-contracts.v3"
 	InterfaceContractsSchemaV4   = "tetra.interface.function-contracts.v4"
 	InterfaceContractsSchemaV5   = "tetra.interface.function-contracts.v5"
+	InterfaceContractsSchemaV6   = "tetra.interface.function-contracts.v6"
 	LegacyContractBlockBeginV1   = "// tetra-interface-contracts-v1-begin"
 	LegacyContractBlockEndV1     = "// tetra-interface-contracts-v1-end"
 	ContractBlockBeginV2         = "// tetra-interface-contracts-v2-begin"
@@ -34,8 +35,10 @@ const (
 	ContractBlockEndV4           = "// tetra-interface-contracts-v4-end"
 	ContractBlockBeginV5         = "// tetra-interface-contracts-v5-begin"
 	ContractBlockEndV5           = "// tetra-interface-contracts-v5-end"
-	ContractBlockBegin           = ContractBlockBeginV5
-	ContractBlockEnd             = ContractBlockEndV5
+	ContractBlockBeginV6         = "// tetra-interface-contracts-v6-begin"
+	ContractBlockEndV6           = "// tetra-interface-contracts-v6-end"
+	ContractBlockBegin           = ContractBlockBeginV6
+	ContractBlockEnd             = ContractBlockEndV6
 	ContractBlockLineLength      = 76
 	MaxDecodedContractBlockBytes = 4 * 1024 * 1024
 )
@@ -141,16 +144,17 @@ func ValidateInterfaceContractBlock(
 ) error {
 	if report.Schema == InterfaceContractsSchemaV2 ||
 		report.Schema == InterfaceContractsSchemaV3 ||
-		report.Schema == InterfaceContractsSchemaV4 {
+		report.Schema == InterfaceContractsSchemaV4 ||
+		report.Schema == InterfaceContractsSchemaV5 {
 		return fmt.Errorf(
-			"interface contract schema %s is stale; regenerate for v5",
+			"interface contract schema %s is stale; regenerate for v6",
 			strings.TrimPrefix(report.Schema, "tetra.interface.function-contracts."),
 		)
 	}
-	if report.Schema != InterfaceContractsSchemaV5 {
+	if report.Schema != InterfaceContractsSchemaV6 {
 		return fmt.Errorf("interface contract schema %q, want %q",
 			report.Schema,
-			InterfaceContractsSchemaV5,
+			InterfaceContractsSchemaV6,
 		)
 	}
 	if report.OwnerTokenABI != callabi.OwnerTokenABIContractSchemaV1 {
@@ -246,6 +250,8 @@ func ValidateInterfaceContractBlock(
 func HasInterfaceContractBlock(raw []byte) bool {
 	return bytes.Contains(raw, []byte(ContractBlockBegin)) ||
 		bytes.Contains(raw, []byte(ContractBlockEnd)) ||
+		bytes.Contains(raw, []byte(ContractBlockBeginV5)) ||
+		bytes.Contains(raw, []byte(ContractBlockEndV5)) ||
 		bytes.Contains(raw, []byte(ContractBlockBeginV4)) ||
 		bytes.Contains(raw, []byte(ContractBlockEndV4)) ||
 		bytes.Contains(raw, []byte(ContractBlockBeginV3)) ||
@@ -284,7 +290,7 @@ func extractInterfaceContractPayload(raw []byte) (string, string, error) {
 	if strings.Contains(text, LegacyContractBlockBeginV1) ||
 		strings.Contains(text, LegacyContractBlockEndV1) {
 		return "", "", fmt.Errorf(
-			"interface contract block schema v1 is stale; regenerate for v5",
+			"interface contract block schema v1 is stale; regenerate for v6",
 		)
 	}
 	type markerPair struct {
@@ -293,6 +299,11 @@ func extractInterfaceContractPayload(raw []byte) (string, string, error) {
 		schema string
 	}
 	pairs := []markerPair{
+		{
+			begin:  ContractBlockBeginV6,
+			end:    ContractBlockEndV6,
+			schema: InterfaceContractsSchemaV6,
+		},
 		{
 			begin:  ContractBlockBeginV5,
 			end:    ContractBlockEndV5,
@@ -370,6 +381,9 @@ func extractInterfaceContractPayload(raw []byte) (string, string, error) {
 }
 
 func interfaceContractBlockMarkers(schema string) (string, string) {
+	if schema == InterfaceContractsSchemaV6 {
+		return ContractBlockBeginV6, ContractBlockEndV6
+	}
 	if schema == InterfaceContractsSchemaV5 {
 		return ContractBlockBeginV5, ContractBlockEndV5
 	}

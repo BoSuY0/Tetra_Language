@@ -6,7 +6,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
 	compiler "tetra_language/compiler"
+	"tetra_language/compiler/internal/t4iface"
 	"tetra_language/compiler/internal/testkit"
 )
 
@@ -1380,7 +1382,7 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("GenerateInterfaceFromSource: %v", err)
 	}
-	if !strings.Contains(string(iface), "tetra-interface-contracts-v5-begin") {
+	if !strings.Contains(string(iface), t4iface.ContractBlockBegin) {
 		t.Fatalf("generated .t4i missing contract block:\n%s", iface)
 	}
 	requireCheckWorldFilesErrorContains(

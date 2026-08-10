@@ -331,6 +331,7 @@ func linkNativeExecutable(
 	distributedActorsUsed, distributedActorsPos := collectDistributedActorRuntimeUsagePosition(
 		checked,
 	)
+	privacyRuntimeUsed := objectsReferencePrivacyBrokerV1(objects)
 	runtimeCaps := nativeRuntimeCapabilitiesForTarget(native.triple)
 	runtimeObjectPlan := buildruntime.DecideRuntimeObjectPlan(
 		native.triple,
@@ -356,6 +357,12 @@ func linkNativeExecutable(
 	)
 	timeOnlyRuntime := runtimeObjectPlan.TimeOnlyRuntime
 	linuxMinimalRuntime := runtimeObjectPlan.LinuxMinimalRuntime
+	if privacyRuntimeUsed && opt.RuntimeObjectPath == "" {
+		return fmt.Errorf(
+			("privacy broker runtime object is required for consent/token use; " +
+				"the compiler does not mint or simulate privacy authority"),
+		)
+	}
 	if netRuntimeUsed {
 		if pos, unsupported := unsupportedNetRuntimeUsagePosition(
 			native.triple,
@@ -459,11 +466,38 @@ func linkNativeExecutable(
 		!runtimeObjectPlan.SurfaceV2Runtime {
 		return fmt.Errorf("trusted runtime bundle requires Surface v2 runtime usage")
 	}
-	if opt.RuntimeObjectPath != "" && !coreRuntimeUsed {
+	if opt.RuntimeObjectPath != "" && !coreRuntimeUsed && !privacyRuntimeUsed {
 		return fmt.Errorf(
 			("runtime object override requires runtime usage (no actor/task/" +
 				"time/filesystem/networking/surface/distributed actor builtins found)"),
 		)
+	}
+	if privacyRuntimeUsed && !coreRuntimeUsed {
+		rt, err := ReadObject(opt.RuntimeObjectPath)
+		if err != nil {
+			return fmt.Errorf("read privacy broker runtime object: %w", err)
+		}
+		if rt.Target == "" {
+			return fmt.Errorf("privacy broker runtime object has no target: %s", opt.RuntimeObjectPath)
+		}
+		if rt.Target != native.triple {
+			return fmt.Errorf(
+				"privacy broker runtime object target mismatch: got=%s want=%s",
+				rt.Target,
+				native.triple,
+			)
+		}
+		if err := buildlink.RejectTrustedRuntimeOnlyRelocations(
+			rt,
+			opt.RuntimeObjectPath,
+		); err != nil {
+			return err
+		}
+		if err := buildruntime.ValidatePrivacyBrokerRuntimeObjectV1(rt); err != nil {
+			return err
+		}
+		rt.Module = "__privacyrt"
+		objects = append(objects, rt)
 	}
 	if runtimeObjectPlan.SurfaceV2Runtime {
 		if opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" {
@@ -692,6 +726,11 @@ func linkNativeExecutable(
 			if err := validateActorRuntimeObject(rt); err != nil {
 				return err
 			}
+			if privacyRuntimeUsed {
+				if err := buildruntime.ValidatePrivacyBrokerRuntimeObjectV1(rt); err != nil {
+					return err
+				}
+			}
 			if actorSystemReceiveUsed {
 				if err := validateActorSystemReceiveRuntimeObject(rt); err != nil {
 					return err
@@ -919,6 +958,24 @@ func objectsReferenceMemoryRuntimeV2(objects []*Object) bool {
 		}
 		for _, reloc := range object.Relocs {
 			if _, ok := runtimeabi.MemoryRuntimeV2SymbolContractForName(reloc.Name); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func objectsReferencePrivacyBrokerV1(objects []*Object) bool {
+	required := make(map[string]struct{})
+	for _, name := range runtimeabi.RequiredPrivacyBrokerSymbolsV1() {
+		required[name] = struct{}{}
+	}
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, reloc := range object.Relocs {
+			if _, ok := required[reloc.Name]; ok {
 				return true
 			}
 		}

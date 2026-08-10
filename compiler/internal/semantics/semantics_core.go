@@ -1554,14 +1554,14 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 		},
 		"core.secret_seal_i32": {
 			ParamTypes:        []string{"i32", consentToken.Name},
-			ParamSlots:        2,
+			ParamSlots:        1 + consentToken.SlotCount,
 			ReturnType:        secretI32.Name,
 			ReturnSlots:       secretI32.SlotCount,
 			ReturnRegionParam: regionNone,
 		},
 		"core.secret_unseal_i32": {
 			ParamTypes:        []string{secretI32.Name, consentToken.Name},
-			ParamSlots:        2,
+			ParamSlots:        secretI32.SlotCount + consentToken.SlotCount,
 			ReturnType:        "i32",
 			ReturnSlots:       1,
 			ReturnRegionParam: regionNone,
@@ -5216,6 +5216,8 @@ type ReturnRegionSummary = model.ReturnRegionSummary
 type ReturnResourceSummary = model.ReturnResourceSummary
 type FunctionContractV1 = model.FunctionContractV1
 type ActorTaskFunctionContractV1 = model.ActorTaskFunctionContractV1
+type FunctionPrivacySummaryV1 = model.FunctionPrivacySummaryV1
+type PrivacyValueContractV1 = model.PrivacyValueContractV1
 type ParamContractV1 = model.ParamContractV1
 type ResultContractV1 = model.ResultContractV1
 type ThrowsContractV1 = model.ThrowsContractV1
@@ -5240,6 +5242,10 @@ const (
 	FunctionContractSchemaV1                       = model.FunctionContractSchemaV1
 	FunctionContractSchemaV2                       = model.FunctionContractSchemaV2
 	FunctionContractSchemaV3                       = model.FunctionContractSchemaV3
+	FunctionContractSchemaV4                       = model.FunctionContractSchemaV4
+	FunctionPrivacySummarySchemaV1                 = model.FunctionPrivacySummarySchemaV1
+	PrivacyPurposeRegistrySHA256V1                 = model.PrivacyPurposeRegistrySHA256V1
+	PrivacySinkPolicySHA256V1                      = model.PrivacySinkPolicySHA256V1
 	ActorTaskSourceAPISchemaV1                     = model.ActorTaskSourceAPISchemaV1
 	ActorTaskSourceAPIDigestV1                     = model.ActorTaskSourceAPIDigestV1
 	ReleaseLifecycleUnsupportedControlFlowV1       = model.ReleaseLifecycleUnsupportedControlFlowV1
@@ -5463,10 +5469,17 @@ func baseTypes() map[string]*TypeInfo {
 			Public:    true,
 		},
 		"consent.token": {
-			Name:      "consent.token",
-			Kind:      TypeCap,
-			SlotCount: 1,
-			Public:    true,
+			Name:              "consent.token",
+			Kind:              TypeOpaque,
+			SlotCount:         runtimeabi.PrivacyConsentTokenSlotsV1,
+			Public:            true,
+			RuntimeOwned:      true,
+			UserConstructible: false,
+			UserAssignable:    false,
+			ActorSendable:     false,
+			Opaque:            true,
+			CompilerOwned:     true,
+			Affine:            true,
 		},
 		"secret.i32": {
 			Name:      "secret.i32",

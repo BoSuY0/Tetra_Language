@@ -278,6 +278,7 @@ func TestSelectMemoryRuntimeV1ProviderRejectsPartialMismatchAndUnknownPrefix(t *
 func cloneRuntimeObjectForTest(obj *tobj.Object) *tobj.Object {
 	clone := *obj
 	clone.Code = append([]byte(nil), obj.Code...)
+	clone.RData = append([]byte(nil), obj.RData...)
 	clone.Data = append([]byte(nil), obj.Data...)
 	clone.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
 	clone.Relocs = append([]tobj.Reloc(nil), obj.Relocs...)
