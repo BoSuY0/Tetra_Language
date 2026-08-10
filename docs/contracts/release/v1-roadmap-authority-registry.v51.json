@@ -1,0 +1,112 @@
+{
+  "schema": "tetra.v1.roadmap-authority-registry.v51",
+  "generation": "product-orchestration-v51",
+  "active_pointer": "docs/contracts/release/v1-authority-manifest.v51.json",
+  "entries": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v51.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v51.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v50.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v50.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v51.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v51.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v51.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v51.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v50.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v51.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v50.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-generation-closure.v49.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/plans/2026-08-10-tetra-v1-product-orchestration-v51-v1-033-integration.md",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v51.json",
+      "kind": "FILE",
+      "authority_class": "GENERATION_POINTER"
+    },
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v50.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v50.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v50.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v50_v1_022_public_surface_successor_test.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v51.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v51.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v51_v1_033_integration_successor_test.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    }
+  ]
+}
