@@ -661,16 +661,14 @@
       "unsafe_policy": "never"
     },
     {
-      "name": "core.alloc_bytes",
-      "aliases": [
-        "alloc_bytes"
-      ],
+      "name": "core.allocate_raw",
       "param_types": [
-        "i32"
+        "raw.Layout",
+        "raw.Allocator",
+        "cap.mem"
       ],
-      "return_type": "ptr",
+      "return_type": "raw.Allocation",
       "effects": [
-        "alloc",
         "mem"
       ],
       "unsafe_policy": "always"
@@ -3756,6 +3754,14 @@
       "unsafe_policy": "always"
     },
     {
+      "name": "core.borrow_raw",
+      "param_types": [
+        "raw.Allocation"
+      ],
+      "return_type": "ptr",
+      "unsafe_policy": "always"
+    },
+    {
       "name": "core.cap_io",
       "return_type": "cap.io",
       "effects": [
@@ -3816,6 +3822,18 @@
       "unsafe_policy": "never"
     },
     {
+      "name": "core.free_raw",
+      "param_types": [
+        "raw.Allocation",
+        "cap.mem"
+      ],
+      "return_type": "raw.FreeResult",
+      "effects": [
+        "mem"
+      ],
+      "unsafe_policy": "always"
+    },
+    {
       "name": "core.fs_exists",
       "param_types": [
         "str",
@@ -3825,6 +3843,38 @@
       "effects": [
         "io"
       ],
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.i32_from_i64",
+      "param_types": [
+        "i64"
+      ],
+      "return_type": "i32?",
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.i32_from_u32",
+      "param_types": [
+        "u32"
+      ],
+      "return_type": "i32?",
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.i64_from_i32",
+      "param_types": [
+        "i32"
+      ],
+      "return_type": "i64",
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.i64_from_u32",
+      "param_types": [
+        "u32"
+      ],
+      "return_type": "i64",
       "unsafe_policy": "never"
     },
     {
@@ -4028,6 +4078,17 @@
         "mem"
       ],
       "unsafe_policy": "never"
+    },
+    {
+      "name": "core.memrt_allocator",
+      "param_types": [
+        "cap.mem"
+      ],
+      "return_type": "raw.Allocator",
+      "effects": [
+        "mem"
+      ],
+      "unsafe_policy": "always"
     },
     {
       "name": "core.mmio_read_i32",
@@ -6106,6 +6167,22 @@
       "unsafe_policy": "never"
     },
     {
+      "name": "core.u32_from_i32",
+      "param_types": [
+        "i32"
+      ],
+      "return_type": "u32?",
+      "unsafe_policy": "never"
+    },
+    {
+      "name": "core.u32_from_i64",
+      "param_types": [
+        "i64"
+      ],
+      "return_type": "u32?",
+      "unsafe_policy": "never"
+    },
+    {
       "name": "core.yield",
       "aliases": [
         "yield"
@@ -6738,8 +6815,8 @@
       "name": "Core standard library current profile",
       "status": "current",
       "since": "v0.2.0",
-      "scope": "release-covered lib.core helper modules with a capability-gated linux-x64 filesystem exists slice plus filesystem+scheduler composition and scheduler-restriction regression smokes, x86 and x32 no-runtime stdout/string-literal executable smokes, x86 and x32 stderr fd runtime smokes through core.net_write(2), x86 and x32 allocator success/failure executable smokes for core.alloc_bytes plus raw store/load and checked invalid-size/mmap-error exit lowering, x86 and x32 island/free executable smokes for scoped island allocation/free and debug free guard lowering, x86 and x32 filesystem+scheduler self-host composition smokes, x86 and x32 bounded two-spawn actors/task/task-group self-host smokes, x86 and x32 typed-task self-host smokes, x86 and x32 staged typed-task self-host smokes, x86 and x32 typed task-group self-host smokes, and pure fs_exists linux-x86/linux-x32 smokes, executable Linux TCP socket client/server I/O helpers with recv/send, SO_REUSEPORT, TCP_NODELAY, nonblocking accept convenience, and epoll add/mod/delete plus wait-one readiness flag capture and predicates, stable crypto interface helpers, stable networking endpoint policy helpers, executable HTTP/1.1 String and byte-buffer request-line routing, request-head framing, and response byte-buffer helpers, executable JSON byte-buffer response helpers, and internal P7/P19 runtime evidence for region-aware collection/buffer storage planning, P19 byte-oriented StringBuilder/VecBytes/HashMapBytes/RingBuffer helpers, borrowed JSON parsing, borrowed HTTP request-head parsing, and PostgreSQL borrowed/binary row helpers; stable generic collection source views expose lib.core.collections.Vec\u003cT\u003e and HashMap\u003cK,V\u003e over caller-owned slices, generic vec_from_slice\u003cT\u003e/vec_len\u003cT\u003e/vec_get_or\u003cT\u003e/hash_map_from_slices\u003cK,V\u003e/hash_map_len\u003cK,V\u003e helpers, and common hash_map_get_i32_i32_or plus hash_map_get_u8_i32_or lookup specializations; P19.2 HTTP/JSON source-first evidence covers lib.core.http request-head framing, pipelined local buffers, plaintext/JSON response byte-buffer helpers, lib.core.json message-object writers, internal borrowed HTTP/JSON request-region coverage, internal per-server UTC-second Date cache evidence, and Linux netrt.Writev/netrt.Sendfile helper evidence through tetra.stdlib.http_json.production_stack.v1; P19.3 PostgreSQL source-first and local SCRAM evidence covers lib.core.postgres source rows for DB single query, DB multiple queries, DB updates, and DB fortunes plus internal runtime startup/SCRAM, prepared statements, binary int4 helpers, pooling/backpressure, borrowed DataRow decode, and checked local SCRAM benchmark reports through tetra.stdlib.postgresql.production_driver.v1, p19.3_postgres_source_first, and validate-techempower-report",
-      "stability": "current import paths and smoke coverage; filesystem exists is host-backed on linux-x64 including filesystem+scheduler composition and scheduler-restriction regression smokes, x86 and x32 no-runtime stdout/string-literal executables plus core.net_write fd=2 stderr runtime executables, core.alloc_bytes allocator success/failure executable smokes, and scoped island/free executable smokes are covered by ABI smokes, composable with the x86 and x32 self-host scheduler slices, x86 and x32 two-spawn actors/task/task-group flows are covered by self-host runtime smokes, x86 and x32 typed-task handles are covered by self-host runtime smokes with staged typed-task coverage, x86 and x32 typed task-group composition are covered by self-host runtime smokes, and pure fs_exists linux-x86/linux-x32 smokes remain covered; full x86/x32 allocator/free/panic parity remains unpromoted. net socket open/bind/connect/listen/accept/read/recv/write/send/nonblocking/close plus SO_REUSEPORT, TCP_NODELAY, SOCK_NONBLOCK/SOCK_CLOEXEC accept helpers, and epoll create/add-read/add-read-write/mod-read/mod-read-write/delete/wait-one/wait-one-into helpers with EPOLLIN/EPOLLOUT/EPOLLERR/EPOLLHUP predicates are host-backed on linux-x64, crypto exposes deterministic interface helpers, networking exposes deterministic endpoint policy helpers, HTTP helpers classify TechEmpower request lines from String text or caller-owned byte buffers, locate CRLFCRLF request-head boundaries for pipelined buffers, and write compact response payloads into caller-owned buffers, JSON helpers write compact response bodies into caller-owned buffers, and P7/P19 internal runtime helpers provide checked storage/provenance/copy evidence without promoting broad generic collection APIs, production web/db stacks, or official TechEmpower claims; generic collection views are source-level and caller-owned, with no hidden allocator, resizing, generic hashing/equality protocol, production runtime map/vector claim, C++/Rust parity, or official benchmark result; HTTP/JSON P19.2 evidence is source-first and local dry-run only, with no production HTTP server promotion, source-level cached-date API, cross-worker Date cache, webrt.flush scatter/gather integration, HTTP static-file sendfile path, zero-copy production file-serving, P20 performance matrix, C++/Rust parity, or official TechEmpower result; PostgreSQL P19.3 evidence is source-first plus checked local SCRAM evidence only, with no full source-level PostgreSQL driver API, external production database deployment, production database benchmark, P20 performance matrix, C++/Rust parity, official TechEmpower result, measured speed comparison, or runtime behavior change",
+      "scope": "release-covered lib.core helper modules with a capability-gated linux-x64 filesystem exists slice plus filesystem+scheduler composition and scheduler-restriction regression smokes, x86 and x32 no-runtime stdout/string-literal executable smokes, x86 and x32 stderr fd runtime smokes through core.net_write(2), x86 and x32 allocator success/failure executable smokes for core.__alloc_bytes_internal plus raw store/load and checked invalid-size/mmap-error exit lowering, x86 and x32 island/free executable smokes for scoped island allocation/free and debug free guard lowering, x86 and x32 filesystem+scheduler self-host composition smokes, x86 and x32 bounded two-spawn actors/task/task-group self-host smokes, x86 and x32 typed-task self-host smokes, x86 and x32 staged typed-task self-host smokes, x86 and x32 typed task-group self-host smokes, and pure fs_exists linux-x86/linux-x32 smokes, executable Linux TCP socket client/server I/O helpers with recv/send, SO_REUSEPORT, TCP_NODELAY, nonblocking accept convenience, and epoll add/mod/delete plus wait-one readiness flag capture and predicates, stable crypto interface helpers, stable networking endpoint policy helpers, executable HTTP/1.1 String and byte-buffer request-line routing, request-head framing, and response byte-buffer helpers, executable JSON byte-buffer response helpers, and internal P7/P19 runtime evidence for region-aware collection/buffer storage planning, P19 byte-oriented StringBuilder/VecBytes/HashMapBytes/RingBuffer helpers, borrowed JSON parsing, borrowed HTTP request-head parsing, and PostgreSQL borrowed/binary row helpers; stable generic collection source views expose lib.core.collections.Vec\u003cT\u003e and HashMap\u003cK,V\u003e over caller-owned slices, generic vec_from_slice\u003cT\u003e/vec_len\u003cT\u003e/vec_get_or\u003cT\u003e/hash_map_from_slices\u003cK,V\u003e/hash_map_len\u003cK,V\u003e helpers, and common hash_map_get_i32_i32_or plus hash_map_get_u8_i32_or lookup specializations; P19.2 HTTP/JSON source-first evidence covers lib.core.http request-head framing, pipelined local buffers, plaintext/JSON response byte-buffer helpers, lib.core.json message-object writers, internal borrowed HTTP/JSON request-region coverage, internal per-server UTC-second Date cache evidence, and Linux netrt.Writev/netrt.Sendfile helper evidence through tetra.stdlib.http_json.production_stack.v1; P19.3 PostgreSQL source-first and local SCRAM evidence covers lib.core.postgres source rows for DB single query, DB multiple queries, DB updates, and DB fortunes plus internal runtime startup/SCRAM, prepared statements, binary int4 helpers, pooling/backpressure, borrowed DataRow decode, and checked local SCRAM benchmark reports through tetra.stdlib.postgresql.production_driver.v1, p19.3_postgres_source_first, and validate-techempower-report",
+      "stability": "current import paths and smoke coverage; filesystem exists is host-backed on linux-x64 including filesystem+scheduler composition and scheduler-restriction regression smokes, x86 and x32 no-runtime stdout/string-literal executables plus core.net_write fd=2 stderr runtime executables, core.__alloc_bytes_internal allocator success/failure executable smokes, and scoped island/free executable smokes are covered by ABI smokes, composable with the x86 and x32 self-host scheduler slices, x86 and x32 two-spawn actors/task/task-group flows are covered by self-host runtime smokes, x86 and x32 typed-task handles are covered by self-host runtime smokes with staged typed-task coverage, x86 and x32 typed task-group composition are covered by self-host runtime smokes, and pure fs_exists linux-x86/linux-x32 smokes remain covered; full x86/x32 allocator/free/panic parity remains unpromoted. net socket open/bind/connect/listen/accept/read/recv/write/send/nonblocking/close plus SO_REUSEPORT, TCP_NODELAY, SOCK_NONBLOCK/SOCK_CLOEXEC accept helpers, and epoll create/add-read/add-read-write/mod-read/mod-read-write/delete/wait-one/wait-one-into helpers with EPOLLIN/EPOLLOUT/EPOLLERR/EPOLLHUP predicates are host-backed on linux-x64, crypto exposes deterministic interface helpers, networking exposes deterministic endpoint policy helpers, HTTP helpers classify TechEmpower request lines from String text or caller-owned byte buffers, locate CRLFCRLF request-head boundaries for pipelined buffers, and write compact response payloads into caller-owned buffers, JSON helpers write compact response bodies into caller-owned buffers, and P7/P19 internal runtime helpers provide checked storage/provenance/copy evidence without promoting broad generic collection APIs, production web/db stacks, or official TechEmpower claims; generic collection views are source-level and caller-owned, with no hidden allocator, resizing, generic hashing/equality protocol, production runtime map/vector claim, C++/Rust parity, or official benchmark result; HTTP/JSON P19.2 evidence is source-first and local dry-run only, with no production HTTP server promotion, source-level cached-date API, cross-worker Date cache, webrt.flush scatter/gather integration, HTTP static-file sendfile path, zero-copy production file-serving, P20 performance matrix, C++/Rust parity, or official TechEmpower result; PostgreSQL P19.3 evidence is source-first plus checked local SCRAM evidence only, with no full source-level PostgreSQL driver API, external production database deployment, production database benchmark, P20 performance matrix, C++/Rust parity, official TechEmpower result, measured speed comparison, or runtime behavior change",
       "docs": [
         "docs/spec/core/current_supported_surface.md",
         "docs/spec/standard_library/stdlib.md",
