@@ -246,7 +246,7 @@ func memoryRawReleaseOperationRoleV1(
 		return op.Kind == OpCall && op.CallTarget == "core.free_raw" &&
 			typeName == "raw.Allocation"
 	case ReleaseUseTransfer:
-		return op.Kind == OpReturn || op.Kind == OpAssign
+		return op.Kind == OpReturn || op.Kind == OpThrow || op.Kind == OpAssign
 	case ReleaseUseDrop:
 		return op.Kind == OpRelease
 	}

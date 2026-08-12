@@ -23,6 +23,9 @@ func buildObject(
 		if fn.Name == "" {
 			return nil, fmt.Errorf("function name is empty")
 		}
+		if err := ir.RejectSynchronousAsyncFallbackV1("linux-x86", fn); err != nil {
+			return nil, err
+		}
 		if fn.ParamSlots < 0 || fn.LocalSlots < 0 || fn.LocalSlots < fn.ParamSlots ||
 			fn.ReturnSlots < 0 {
 			return nil, fmt.Errorf("function '%s' has invalid slots", fn.Name)

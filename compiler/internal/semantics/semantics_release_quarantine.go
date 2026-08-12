@@ -447,10 +447,10 @@ func functionNeedsCleanupFrameReleaseQuarantine(
 	module string,
 	imports map[string]string,
 ) bool {
-	if fn == nil || (!sig.Async && sig.ThrowsType == "") {
+	if fn == nil || !sig.Async {
 		return false
 	}
-	if !sig.Async && functionHasClosedMemoryRawReleaseLifecycleV1(
+	if functionHasClosedMemoryRawReleaseLifecycleV1(
 		fn,
 		sig,
 		funcs,

@@ -14,9 +14,11 @@ import (
 )
 
 const (
-	PLIRSchemaV2            = "tetra.plir.v2"
-	PLIRSchemaV3            = "tetra.plir.v3"
-	MemoryCallABIContractV3 = callabi.MemoryCallABIContractDigestV3
+	PLIRSchemaV2              = "tetra.plir.v2"
+	PLIRSchemaV3              = "tetra.plir.v3"
+	MemoryCallABIContractV3   = callabi.MemoryCallABIContractDigestV3
+	AsyncSuspendPointSchemaV1 = "tetra.plir.async-suspend-point.v1"
+	AsyncResumeOwnerSourceV1  = "generation_checked_execution_owner"
 )
 
 type ReleaseDescriptorPoolV1 = releasecontract.ReleaseDescriptorPoolV1
@@ -448,21 +450,32 @@ const (
 )
 
 type Operation struct {
-	ID                    string         `json:"id"`
-	Kind                  OperationKind  `json:"kind"`
-	Block                 string         `json:"block,omitempty"`
-	Source                string         `json:"source,omitempty"`
-	Inputs                []string       `json:"inputs,omitempty"`
-	Outputs               []string       `json:"outputs,omitempty"`
-	CallDispatch          CallDispatch   `json:"call_dispatch,omitempty"`
-	CallTarget            string         `json:"call_target,omitempty"`
-	CallContractDigest    string         `json:"call_contract_digest,omitempty"`
-	RequiresMemDomain     bool           `json:"requires_mem_domain,omitempty"`
-	MemoryCallABIContract string         `json:"memory_call_abi_contract,omitempty"`
-	LogicalCallABIDigest  string         `json:"logical_call_abi_digest,omitempty"`
-	UnsafeClass           UnsafeClass    `json:"unsafe_class,omitempty"`
-	Note                  string         `json:"note,omitempty"`
-	ReleaseUses           []ReleaseUseV1 `json:"release_uses,omitempty"`
+	ID                    string               `json:"id"`
+	Kind                  OperationKind        `json:"kind"`
+	Block                 string               `json:"block,omitempty"`
+	Source                string               `json:"source,omitempty"`
+	Inputs                []string             `json:"inputs,omitempty"`
+	Outputs               []string             `json:"outputs,omitempty"`
+	CallDispatch          CallDispatch         `json:"call_dispatch,omitempty"`
+	CallTarget            string               `json:"call_target,omitempty"`
+	CallContractDigest    string               `json:"call_contract_digest,omitempty"`
+	RequiresMemDomain     bool                 `json:"requires_mem_domain,omitempty"`
+	MemoryCallABIContract string               `json:"memory_call_abi_contract,omitempty"`
+	LogicalCallABIDigest  string               `json:"logical_call_abi_digest,omitempty"`
+	UnsafeClass           UnsafeClass          `json:"unsafe_class,omitempty"`
+	Note                  string               `json:"note,omitempty"`
+	ReleaseUses           []ReleaseUseV1       `json:"release_uses,omitempty"`
+	AsyncSuspendPoint     *AsyncSuspendPointV1 `json:"async_suspend_point,omitempty"`
+}
+
+type AsyncSuspendPointV1 struct {
+	Schema                        string `json:"schema"`
+	ResumeOwnerSource             string `json:"resume_owner_source"`
+	FrameStoresMemoryBinding      bool   `json:"frame_stores_memory_binding"`
+	ResumeReacquiresMemoryBinding bool   `json:"resume_reacquires_memory_binding"`
+	MemoryProviderDigest          string `json:"memory_provider_digest,omitempty"`
+	CallerLogicalCallABIDigest    string `json:"caller_logical_call_abi_digest,omitempty"`
+	AwaitedLogicalCallABIDigest   string `json:"awaited_logical_call_abi_digest,omitempty"`
 }
 
 type ReleaseUseRole string
@@ -584,6 +597,7 @@ const (
 	OpPrint               OperationKind = "print"
 	OpRelease             OperationKind = "release"
 	OpReturn              OperationKind = "return"
+	OpThrow               OperationKind = "throw"
 	OpSliceWindow         OperationKind = "slice_window"
 	OpUnsafe              OperationKind = "unsafe_boundary"
 )

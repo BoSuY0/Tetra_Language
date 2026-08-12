@@ -7,6 +7,7 @@ import (
 
 	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -1122,10 +1123,10 @@ func VerifyFunction(fn Function) error {
 	if err := verifyFunctionSummaryGenericArity(fn); err != nil {
 		return err
 	}
-	if fn.Summary != nil && plirOwnedAllocationSliceType(fn.Summary.ThrowsType) {
+	if fn.Summary != nil && plirOwnedAllocationSliceType(fn.Summary.ThrowsType) &&
+		fn.Summary.ThrowReleaseDescriptor == nil {
 		return fmt.Errorf(
-			("plir verifier: %s owned allocation slice throws require " +
-				"authenticated throw release ABI"),
+			"plir verifier: %s owned allocation slice throw is missing authenticated release metadata",
 			fn.Name,
 		)
 	}
@@ -1180,6 +1181,9 @@ func VerifyFunction(fn Function) error {
 	}
 	for _, op := range fn.Ops {
 		if err := verifyOperationMemoryCallABI(fn.Name, op); err != nil {
+			return err
+		}
+		if err := verifyOperationAsyncSuspendPointV1(fn, op); err != nil {
 			return err
 		}
 		if op.Kind != OpCall || op.CallDispatch != CallDispatchIndirect {
@@ -1584,6 +1588,61 @@ func verifyOperationMemoryCallABI(functionName string, op Operation) error {
 			op.ID,
 			op.LogicalCallABIDigest,
 			expected,
+		)
+	}
+	return nil
+}
+
+func verifyOperationAsyncSuspendPointV1(fn Function, op Operation) error {
+	point := op.AsyncSuspendPoint
+	if point == nil {
+		return nil
+	}
+	if op.Kind != OpCall || point.Schema != AsyncSuspendPointSchemaV1 ||
+		point.ResumeOwnerSource != AsyncResumeOwnerSourceV1 {
+		return fmt.Errorf(
+			"plir verifier: %s operation %q has a noncanonical async suspend point",
+			fn.Name,
+			op.ID,
+		)
+	}
+	if fn.Summary == nil || !fn.Summary.Async {
+		return fmt.Errorf(
+			("plir verifier: %s operation %q has async suspend metadata " +
+				"outside an async function"),
+			fn.Name,
+			op.ID,
+		)
+	}
+	if point.FrameStoresMemoryBinding {
+		return fmt.Errorf(
+			("plir verifier: %s operation %q async suspend frame stores " +
+				"a forgeable Memory binding"),
+			fn.Name,
+			op.ID,
+		)
+	}
+	if fn.Summary.RequiresMemDomain {
+		if !point.ResumeReacquiresMemoryBinding ||
+			point.MemoryProviderDigest != runtimeabi.MemoryRuntimeV2FullProviderDigestHex ||
+			point.CallerLogicalCallABIDigest != fn.Summary.LogicalCallABIDigest ||
+			point.AwaitedLogicalCallABIDigest != op.LogicalCallABIDigest {
+			return fmt.Errorf(
+				("plir verifier: %s operation %q async suspend point has stale " +
+					"or substituted identity"),
+				fn.Name,
+				op.ID,
+			)
+		}
+		return nil
+	}
+	if point.ResumeReacquiresMemoryBinding || point.MemoryProviderDigest != "" ||
+		point.CallerLogicalCallABIDigest != "" || point.AwaitedLogicalCallABIDigest != "" {
+		return fmt.Errorf(
+			("plir verifier: %s operation %q async suspend point has " +
+				"partial Memory identity"),
+			fn.Name,
+			op.ID,
 		)
 	}
 	return nil

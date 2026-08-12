@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"strings"
 
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/rangeproof"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -134,7 +136,36 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		}
 		b.addOperation(op)
 	case *frontend.ThrowStmt:
-		b.walkExpr(s.Value, "")
+		b.walkExpr(s.Value, "$throw")
+		input := exprPath(s.Value)
+		if _, call := wrappedCallExpr(s.Value); call {
+			if binding, exists := b.releaseBindingForValue("$throw"); exists {
+				input = binding.ValueID
+			} else if input == "" {
+				input = valueID(ValueLocal, "$throw")
+			}
+		}
+		op := Operation{
+			Kind:   OpThrow,
+			Source: sourceString(s.At),
+			Inputs: []string{input},
+		}
+		expectedDescriptor := ""
+		if sig, ok := b.funcs[b.fn.Name]; ok && sig.ThrowReleaseDescriptor != nil {
+			expectedDescriptor = sig.ThrowReleaseDescriptor.DescriptorID
+		}
+		if b.requiredReleaseDescriptorForValue(input) == "" ||
+			b.releaseLifecycleHasControlFlow() {
+			expectedDescriptor = ""
+		}
+		if use, ok := b.terminalReleaseUseForValue(
+			input,
+			ReleaseUseTransfer,
+			expectedDescriptor,
+		); ok {
+			op.ReleaseUses = []ReleaseUseV1{use}
+		}
+		b.addOperation(op)
 	case *frontend.PrintStmt:
 		b.walkExpr(s.Value, "")
 		b.addOperation(Operation{
@@ -547,7 +578,9 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 	case *frontend.TryExpr:
 		b.walkExpr(e.X, targetName)
 	case *frontend.AwaitExpr:
+		start := len(b.ops)
 		b.walkExpr(e.X, targetName)
+		b.bindAsyncSuspendPointV1(start)
 	case *frontend.StructLitExpr:
 		inputs := make([]string, 0, len(e.Fields))
 		for _, field := range e.Fields {
@@ -629,6 +662,50 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 	}
 }
 
+func (b *builder) bindAsyncSuspendPointV1(start int) {
+	if b == nil || start < 0 || start > len(b.ops) || b.callABIErr != nil {
+		return
+	}
+	index := -1
+	for candidate := len(b.ops) - 1; candidate >= start; candidate-- {
+		if b.ops[candidate].Kind == OpCall {
+			index = candidate
+			break
+		}
+	}
+	if index < 0 {
+		b.callABIErr = fmt.Errorf("plir: async await emitted no callable suspend point")
+		return
+	}
+	point := &AsyncSuspendPointV1{
+		Schema:            AsyncSuspendPointSchemaV1,
+		ResumeOwnerSource: AsyncResumeOwnerSourceV1,
+	}
+	caller, ok := b.funcs[b.fn.Name]
+	if ok && funcSigRequiresMemoryDomain(caller) {
+		contract, err := semantics.ProjectFunctionContractV1(b.fn.Name, caller)
+		if err != nil {
+			b.callABIErr = fmt.Errorf("plir: async caller %q semantic contract: %w", b.fn.Name, err)
+			return
+		}
+		logical, err := callabi.DeriveLogicalCallABIDigestV3(
+			callabi.LogicalCallABIRequestV3{
+				FunctionContractDigest: contract.Digest,
+				RequiresMemDomain:      true,
+			},
+		)
+		if err != nil {
+			b.callABIErr = fmt.Errorf("plir: async caller %q logical CallABI: %w", b.fn.Name, err)
+			return
+		}
+		point.ResumeReacquiresMemoryBinding = true
+		point.MemoryProviderDigest = runtimeabi.MemoryRuntimeV2FullProviderDigestHex
+		point.CallerLogicalCallABIDigest = logical
+		point.AwaitedLogicalCallABIDigest = b.ops[index].LogicalCallABIDigest
+	}
+	b.ops[index].AsyncSuspendPoint = point
+}
+
 func (b *builder) callDispatch(sourceName string, resolvedName string) (CallDispatch, string) {
 	if local, ok := b.fn.Locals[sourceName]; ok &&
 		(local.FunctionTypeValue || local.FunctionValue != "") {
@@ -669,6 +746,8 @@ func (b *builder) ensureCallResultValue(
 	typeName := ""
 	if targetName == "$return" {
 		typeName = b.fn.ReturnType
+	} else if targetName == "$throw" {
+		typeName = b.fn.ThrowsType
 	}
 	if typeName == "" {
 		typeName = b.typeNameForValuePath(targetName)

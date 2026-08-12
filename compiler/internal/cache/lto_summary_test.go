@@ -245,6 +245,71 @@ func TestIncrementalModuleSummaryV1RecordsDependencyHashContractAndRejectsConsum
 	}
 }
 
+func TestLTOSummaryBindsExactTaskResultTOBJv8Identity(t *testing.T) {
+	profile := cacheProfileForTest(
+		t,
+		"linux-x64",
+		tobj.ObjectRequirementTaskResultV1,
+	)
+	summary, err := BuildIncrementalModuleSummary(IncrementalModuleSummaryInput{
+		Module:             "app.async",
+		Target:             "linux-x64",
+		Source:             []byte("async task result"),
+		PublicAPIHash:      "sha256:task-result",
+		RequirementProfile: profile,
+	})
+	if err != nil {
+		t.Fatalf("build Task-result LTO summary: %v", err)
+	}
+	if summary.ObjectFormat != tobj.ObjectFormatIdentityV8 ||
+		summary.ObjectRequirementBits&uint64(tobj.ObjectRequirementTaskResultV1) == 0 {
+		t.Fatalf("Task-result LTO identity = %#v", summary)
+	}
+	const want = "sha256:591668f1d210e217c10f75cf769453a8b49746b8eceb10d17fc1d10831dcd4aa"
+	taskRow := -1
+	for index, row := range summary.ObjectContractRows {
+		if row.Kind == uint32(tobj.ObjectContractTaskResultHeaderV1) {
+			taskRow = index
+			if row.Digest != want {
+				t.Fatalf("Task-result LTO digest = %q, want %q", row.Digest, want)
+			}
+		}
+	}
+	if taskRow < 0 {
+		t.Fatal("Task-result LTO row is absent")
+	}
+
+	for name, mutate := range map[string]func(*IncrementalModuleSummary){
+		"TOBJ v7": func(value *IncrementalModuleSummary) {
+			value.ObjectFormat = "TOBJ-v7"
+		},
+		"missing Task-result bit": func(value *IncrementalModuleSummary) {
+			value.ObjectRequirementBits &^= uint64(tobj.ObjectRequirementTaskResultV1)
+		},
+		"missing Task-result row": func(value *IncrementalModuleSummary) {
+			value.ObjectContractRows = append(
+				value.ObjectContractRows[:taskRow:taskRow],
+				value.ObjectContractRows[taskRow+1:]...,
+			)
+		},
+		"tampered Task-result row": func(value *IncrementalModuleSummary) {
+			value.ObjectContractRows[taskRow].Digest = "sha256:" + strings.Repeat("00", 32)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := summary
+			bad.ObjectContractRows = append(
+				[]IncrementalObjectContractRowV1(nil),
+				summary.ObjectContractRows...,
+			)
+			mutate(&bad)
+			if err := ValidateIncrementalModuleSummary(bad); err == nil {
+				t.Fatalf("LTO summary accepted %s", name)
+			}
+		})
+	}
+}
+
 func containsString(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

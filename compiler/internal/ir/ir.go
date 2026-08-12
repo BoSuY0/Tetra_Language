@@ -1,11 +1,35 @@
 package ir
 
-import "tetra_language/compiler/internal/frontend"
+import (
+	"fmt"
+
+	"tetra_language/compiler/internal/frontend"
+)
 
 type IRProgram struct {
 	Funcs     []IRFunc
 	MainIndex int
 	MainName  string
+}
+
+// RejectSynchronousAsyncFallbackV1 prevents a target backend from treating an
+// authenticated suspend point as an ordinary direct call. A backend can stop
+// calling this guard only after it has an activated native suspend/resume
+// adapter for the exact target ABI.
+func RejectSynchronousAsyncFallbackV1(target string, fn IRFunc) error {
+	for _, instr := range fn.Instrs {
+		if !instr.HasAsyncSuspendPoint {
+			continue
+		}
+		return fmt.Errorf(
+			("ASYNCV1001 target %q has no authenticated suspend/resume adapter " +
+				"for async call %q in function %q; synchronous await lowering is forbidden"),
+			target,
+			instr.Name,
+			fn.Name,
+		)
+	}
+	return nil
 }
 
 type IRFunc struct {
@@ -389,6 +413,23 @@ type IRInstr struct {
 	BlobStorage            IRBlobStorageV1
 	Pos                    frontend.Position
 	RequirementUses        IRRequirementUseV1
+	HasAsyncSuspendPoint   bool
+	AsyncSuspendPoint      IRAsyncSuspendPointV1
+}
+
+const (
+	IRAsyncSuspendPointSchemaV1 = "tetra.ir.async-suspend-point.v1"
+	IRAsyncResumeOwnerSourceV1  = "generation_checked_execution_owner"
+)
+
+type IRAsyncSuspendPointV1 struct {
+	Schema                        string
+	ResumeOwnerSource             string
+	FrameStoresMemoryBinding      bool
+	ResumeReacquiresMemoryBinding bool
+	MemoryProviderDigest          [32]byte
+	CallerLogicalCallABIDigest    string
+	CallerPhysicalCallABIDigest   string
 }
 
 type IRBlobStorageV1 uint8

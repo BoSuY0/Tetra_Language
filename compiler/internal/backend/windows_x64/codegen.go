@@ -29,6 +29,11 @@ func CodegenObjectWindowsX64WithOptionsAndDataPrefix(
 	if err := islandv2.ValidateCodegenTarget("windows-x64", funcs); err != nil {
 		return nil, err
 	}
+	for _, fn := range funcs {
+		if err := ir.RejectSynchronousAsyncFallbackV1("windows-x64", fn); err != nil {
+			return nil, err
+		}
+	}
 	obj, err := x64obj.BuildObjectWithDataPrefix(
 		funcs,
 		dataPrefix,

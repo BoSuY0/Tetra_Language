@@ -5842,7 +5842,9 @@ func TestBuildCorePostgresResultSmoke(t *testing.T) {
 	}
 }
 
-func TestBuildCoreAsyncSmoke(t *testing.T) {
+// This smoke proves that an unreachable async declaration can be removed. It
+// is not evidence for a native suspend/resume adapter.
+func TestBuildCoreWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -13413,7 +13415,9 @@ func TestBuildEnumPayloadSmokeFile(t *testing.T) {
 	}
 }
 
-func TestBuildAsyncSmoke(t *testing.T) {
+// This smoke proves that an unreachable async declaration can be removed. It
+// is not evidence for a native suspend/resume adapter.
+func TestBuildWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}

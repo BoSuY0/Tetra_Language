@@ -127,13 +127,6 @@ func DeriveLinuxX64FunctionV3WithOwnerTokenMode(
 	errorValueSlots := 0
 	throws := sig.ThrowsType != ""
 	if throws {
-		if len(inputs.ownerTokens.Lanes) != 0 {
-			return nil, fmt.Errorf(
-				("physical ABI: function %q owned-plus-throws CallABI v3 " +
-					"requires the V1-034 status-last successor"),
-				name,
-			)
-		}
 		resultInfo, ok := types[sig.ReturnType]
 		if !ok || resultInfo == nil || resultInfo.SlotCount < 0 {
 			return nil, fmt.Errorf(
@@ -209,7 +202,7 @@ func deriveLinuxX64FunctionABIInputs(
 	for _, descriptor := range descriptors {
 		descriptorIndex[descriptor.ID] = descriptor
 	}
-	lanes := make([]callabi.OwnerTokenLaneV1, 0, len(sig.ParamTypes)+1)
+	lanes := make([]callabi.OwnerTokenLaneV1, 0, len(sig.ParamTypes)+2)
 	for index, typeName := range sig.ParamTypes {
 		if index >= len(sig.ParamReleaseDescriptors) ||
 			sig.ParamReleaseDescriptors[index] == nil {
@@ -260,6 +253,23 @@ func deriveLinuxX64FunctionABIInputs(
 		if err != nil {
 			return linuxX64FunctionABIInputs{}, fmt.Errorf(
 				"physical ABI: function %q result: %w",
+				name,
+				err,
+			)
+		}
+		lanes = append(lanes, metadata...)
+	}
+	if sig.ThrowReleaseDescriptor != nil {
+		metadata, err := physicalReleaseMetadataLanes(
+			sig.ThrowReleaseDescriptor,
+			descriptorIndex,
+			isExactOwnedSlice(sig.ThrowsType),
+			callabi.OwnerTokenLaneSiteErrorV1,
+			callabi.OwnerTokenNoParamV1,
+		)
+		if err != nil {
+			return linuxX64FunctionABIInputs{}, fmt.Errorf(
+				"physical ABI: function %q error: %w",
 				name,
 				err,
 			)
@@ -330,7 +340,8 @@ func functionHasPhysicalReleaseMetadata(sig semantics.FuncSig) bool {
 			return true
 		}
 	}
-	return sig.ReturnReleaseDescriptor != nil && sig.ReturnOwnership != "borrow"
+	return sig.ReturnReleaseDescriptor != nil && sig.ReturnOwnership != "borrow" ||
+		sig.ThrowReleaseDescriptor != nil
 }
 
 type physicalReleaseShape struct {

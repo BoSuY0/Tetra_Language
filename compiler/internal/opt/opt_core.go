@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"reflect"
 	"sort"
 	"strings"
 	"tetra_language/compiler/internal/backend/x64"
@@ -1387,6 +1388,10 @@ func (s *inlineSmallPureState) rewriteInlineCall(
 	if instr.Kind != ir.IRCall {
 		return nil, false
 	}
+	if instr.HasAsyncSuspendPoint {
+		s.notInlined(caller, instr.Name, site, "async_suspend_point")
+		return nil, false
+	}
 	target, ok := funcs[instr.Name]
 	if !ok {
 		s.notInlined(caller, instr.Name, site, "external_or_runtime")
@@ -1547,6 +1552,10 @@ func analyzeInlineWrapperCandidate(
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			bodyInstrs++
 		case ir.IRCall:
+			if instr.HasAsyncSuspendPoint {
+				candidate.reason = "async_suspend_point"
+				return candidate, false
+			}
 			callee, ok := candidates[instr.Name]
 			if !ok || !callee.ok {
 				candidate.reason = "callee_contains_call"
@@ -2694,6 +2703,10 @@ func (m Manager) runSelected(
 			report.Passes = append(report.Passes, row)
 			return report, fmt.Errorf("%s failed: %w", pass.Name, err)
 		}
+		if err := validateAsyncSuspendPointPreservation(before, prog); err != nil {
+			report.Passes = append(report.Passes, row)
+			return report, fmt.Errorf("%s async proof preservation failed: %w", pass.Name, err)
+		}
 		if pass.Decisions != nil {
 			row.Decisions = append([]PassDecision(nil), pass.Decisions()...)
 		}
@@ -3448,11 +3461,29 @@ func FormatProgram(prog *ir.IRProgram) string {
 			case ir.IRCall:
 				fmt.Fprintf(
 					&b,
-					" %s args:%d rets:%d",
+					" %s args:%d rets:%d call_abi:%s logical_abi:%s requirements:%#x",
 					instr.Name,
 					instr.ArgSlots,
 					instr.RetSlots,
+					instr.CallABIDigest,
+					instr.LogicalCallABIDigest,
+					uint64(instr.RequirementUses),
 				)
+				if instr.HasAsyncSuspendPoint {
+					point := instr.AsyncSuspendPoint
+					fmt.Fprintf(
+						&b,
+						(" async_suspend:%s resume_owner:%s frame_stores_mem:%t " +
+							"reacquire_mem:%t provider:%x caller_logical:%s caller_physical:%s"),
+						point.Schema,
+						point.ResumeOwnerSource,
+						point.FrameStoresMemoryBinding,
+						point.ResumeReacquiresMemoryBinding,
+						point.MemoryProviderDigest,
+						point.CallerLogicalCallABIDigest,
+						point.CallerPhysicalCallABIDigest,
+					)
+				}
 			case ir.IRLabel, ir.IRJmp, ir.IRJmpIfZero:
 				fmt.Fprintf(&b, " label:%d", instr.Label)
 			case ir.IRStrLit:
@@ -3470,6 +3501,45 @@ func FormatProgram(prog *ir.IRProgram) string {
 		}
 	}
 	return b.String()
+}
+
+func validateAsyncSuspendPointPreservation(before, after *ir.IRProgram) error {
+	collect := func(prog *ir.IRProgram) (map[string]int, error) {
+		out := map[string]int{}
+		if prog == nil {
+			return out, nil
+		}
+		for _, fn := range prog.Funcs {
+			for _, instr := range fn.Instrs {
+				if !instr.HasAsyncSuspendPoint {
+					continue
+				}
+				raw, err := json.Marshal(instr)
+				if err != nil {
+					return nil, fmt.Errorf(
+						"encode async suspend point in %q: %w",
+						fn.Name,
+						err,
+					)
+				}
+				key := fn.Name + "|" + string(raw)
+				out[key]++
+			}
+		}
+		return out, nil
+	}
+	want, err := collect(before)
+	if err != nil {
+		return err
+	}
+	got, err := collect(after)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(want, got) {
+		return fmt.Errorf("optimizer changed async suspend/resume proof set")
+	}
+	return nil
 }
 
 func cloneProgram(prog *ir.IRProgram) *ir.IRProgram {

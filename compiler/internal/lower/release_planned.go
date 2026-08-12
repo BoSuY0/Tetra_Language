@@ -365,9 +365,6 @@ func buildCanonicalReleaseFunction(
 	if len(planned.ReleaseBindings) == 0 && len(planned.Releases) == 0 {
 		return result, nil
 	}
-	if checked.ThrowsType != "" && !closedRawLifecycle {
-		return nil, canonicalReleaseUnsupported(checked.Name, "throwing function")
-	}
 	descriptors := make(
 		map[string]releasecontract.ReleaseDescriptorV1,
 		len(plan.ReleaseDescriptorPool.Descriptors),
@@ -426,7 +423,7 @@ func buildCanonicalReleaseFunction(
 			}
 		}
 		if !ok && (kind == "local" || kind == "alloc_intent") &&
-			name == "$return" {
+			(name == "$return" || name == "$throw") {
 			returnSlots := 0
 			switch {
 			case canonicalOwnedSliceType(binding.TypeName):
@@ -686,7 +683,8 @@ func buildCanonicalReleaseFunction(
 				)
 			}
 			op, ok := opByID[release.ActionID]
-			if !ok || (op.Kind != plir.OpReturn && op.Kind != plir.OpAssign) {
+			if !ok || (op.Kind != plir.OpReturn && op.Kind != plir.OpThrow &&
+				op.Kind != plir.OpAssign) {
 				return nil, canonicalReleaseUnsupported(
 					checked.Name,
 					"non-return transfer action",
@@ -1484,7 +1482,7 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 			case canonicalReleaseStorageAllocation:
 				_, tokenLocal, tokenOK := f.bindingForRef(ref)
 				storesBinding := binding.local == -1 &&
-					binding.localName == "$return"
+					(binding.localName == "$return" || binding.localName == "$throw")
 				if !storesBinding {
 					storesBinding = index+2 < len(fn.Instrs) &&
 						fn.Instrs[index+1].Kind == ir.IRStoreLocal &&

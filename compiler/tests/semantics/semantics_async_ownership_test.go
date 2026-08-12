@@ -8,6 +8,12 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
+	"tetra_language/compiler/internal/backend/linux_x32"
+	"tetra_language/compiler/internal/backend/linux_x86"
+	"tetra_language/compiler/internal/backend/macos_x64"
+	"tetra_language/compiler/internal/backend/wasm32_wasi"
+	"tetra_language/compiler/internal/backend/wasm32_web"
+	"tetra_language/compiler/internal/backend/windows_x64"
 	"tetra_language/compiler/internal/t4iface"
 	"tetra_language/compiler/internal/testkit"
 )
@@ -81,20 +87,69 @@ func main() -> Int:
 	}
 }
 
-func TestAsyncSmokeExampleBuildAndRun(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
+func TestAsyncUnsupportedTargetAdaptersRejectSynchronousFallback(t *testing.T) {
+	prog, err := compiler.Parse([]byte(`
+async func worker(value: Int) -> Int:
+    return value
 
-	stdout, exitCode := buildAndRunFile(
-		t,
-		testkit.RepoPath(t, "examples", "async", "async_smoke.tetra"),
-	)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
+async func caller(value: Int) -> Int:
+    return await worker(value)
+
+func main() -> Int:
+    return 0
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
 	}
-	if exitCode != 42 {
-		t.Fatalf("exit code = %d, want 42", exitCode)
+	checked, err := compiler.Check(prog)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	lowered, err := compiler.Lower(checked)
+	if err != nil {
+		t.Fatalf("Lower: %v", err)
+	}
+	tests := []struct {
+		target string
+		emit   func([]compiler.IRFunc) error
+	}{
+		{"linux-x64", func(funcs []compiler.IRFunc) error {
+			_, err := compiler.CodegenObjectLinuxX64(funcs)
+			return err
+		}},
+		{"linux-x32", func(funcs []compiler.IRFunc) error {
+			_, err := linux_x32.CodegenObjectLinuxX32(funcs)
+			return err
+		}},
+		{"linux-x86", func(funcs []compiler.IRFunc) error {
+			_, err := linux_x86.CodegenObjectLinuxX86(funcs)
+			return err
+		}},
+		{"macos-x64", func(funcs []compiler.IRFunc) error {
+			_, err := macos_x64.CodegenObjectMacOSX64(funcs)
+			return err
+		}},
+		{"windows-x64", func(funcs []compiler.IRFunc) error {
+			_, err := windows_x64.CodegenObjectWindowsX64(funcs)
+			return err
+		}},
+		{"wasm32-wasi", func(funcs []compiler.IRFunc) error {
+			_, err := wasm32_wasi.CodegenObject(funcs, "main")
+			return err
+		}},
+		{"wasm32-web", func(funcs []compiler.IRFunc) error {
+			_, err := wasm32_web.CodegenObject(funcs, "main")
+			return err
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.target, func(t *testing.T) {
+			err := tc.emit(lowered.Funcs)
+			if err == nil || !strings.Contains(err.Error(), "ASYNCV1001") ||
+				!strings.Contains(err.Error(), `target "`+tc.target+`"`) {
+				t.Fatalf("async codegen fallback error = %v", err)
+			}
+		})
 	}
 }
 

@@ -639,6 +639,9 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		if fn.ParamSlots < 0 || fn.LocalSlots < fn.ParamSlots || fn.ReturnSlots < 0 {
 			return fmt.Errorf("x64 backend: function '%s' has invalid slots", fn.Name)
 		}
+		if err := ir.RejectSynchronousAsyncFallbackV1("x64", fn); err != nil {
+			return err
+		}
 		pointerWidthBytes, err := opt.PointerWidthBytes()
 		if err != nil {
 			return fmt.Errorf("x64 backend: %w", err)

@@ -107,13 +107,6 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 			}
 		}
 		sig.ParamReleaseDescriptors = paramRoots
-		if ownedAllocationSliceType(sig.ThrowsType) {
-			return fmt.Errorf(
-				("function %q owned slice throws are unsupported until authenticated " +
-					"throw release ABI is available"),
-				name,
-			)
-		}
 		switch {
 		case sig.ReturnType == "island" && sig.ReturnOwnership != "borrow" &&
 			islandRoot != nil:
@@ -121,7 +114,8 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		case ownedAllocationSliceType(sig.ReturnType) &&
 			sig.ReturnOwnership != "borrow" &&
 			sliceRoots[sig.ReturnType] != nil &&
-			ownedAllocationSliceBuiltin(name):
+			(ownedAllocationSliceBuiltin(name) ||
+				(sig.ReleaseContractLocal && !sig.Generic && sig.ThrowsType != "")):
 			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(sliceRoots[sig.ReturnType])
 		case isMemoryRawReleaseType(sig.ReturnType) &&
 			sig.ReturnOwnership != "borrow" && rawRoots[sig.ReturnType] != nil:
@@ -164,8 +158,36 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		}
 		if sig.ThrowsType == "island" && islandRoot != nil {
 			sig.ThrowReleaseDescriptor = cloneSemanticReleaseRef(islandRoot)
+		} else if ownedAllocationSliceType(sig.ThrowsType) &&
+			sliceRoots[sig.ThrowsType] != nil {
+			sig.ThrowReleaseDescriptor = cloneSemanticReleaseRef(sliceRoots[sig.ThrowsType])
 		} else {
 			sig.ThrowReleaseDescriptor = nil
+		}
+		if ownedAllocationSliceType(sig.ThrowsType) &&
+			!sig.ReleaseContractLocal && !strings.HasPrefix(name, "core.") {
+			if sig.ThrowReleaseDescriptor == nil {
+				return fmt.Errorf(
+					("interface function %q owned throw for %s is missing " +
+						"authenticated release descriptor; regenerate .t4i"),
+					name,
+					sig.ThrowsType,
+				)
+			}
+			derived, err := deriveSemanticOwnedAllocationSliceDescriptor(sig.ThrowsType)
+			if err != nil {
+				return fmt.Errorf("validate interface owned throw for %s: %w", sig.ThrowsType, err)
+			}
+			if sig.ThrowReleaseDescriptor.Kind != releasecontract.DescriptorRefConcrete ||
+				derived.Root == nil ||
+				sig.ThrowReleaseDescriptor.DescriptorID != derived.Root.DescriptorID {
+				return fmt.Errorf(
+					("interface function %q owned throw for %s has a noncanonical " +
+						"release descriptor; regenerate .t4i"),
+					name,
+					sig.ThrowsType,
+				)
+			}
 		}
 		checked.FuncSigs[name] = sig
 	}
@@ -290,6 +312,9 @@ func checkedProgramOwnedAllocationSliceTypes(checked *CheckedProgram) []string {
 			semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow" {
 			seen[sig.ReturnType] = struct{}{}
 		}
+		if ownedAllocationSliceType(sig.ThrowsType) {
+			seen[sig.ThrowsType] = struct{}{}
+		}
 	}
 	for _, fn := range checked.Funcs {
 		if fn.Decl != nil {
@@ -303,6 +328,9 @@ func checkedProgramOwnedAllocationSliceTypes(checked *CheckedProgram) []string {
 		if ownedAllocationSliceType(fn.ReturnType) &&
 			(fn.Decl == nil || fn.Decl.ReturnOwnership != "borrow") {
 			seen[fn.ReturnType] = struct{}{}
+		}
+		if ownedAllocationSliceType(fn.ThrowsType) {
+			seen[fn.ThrowsType] = struct{}{}
 		}
 		for _, local := range fn.Locals {
 			if ownedAllocationSliceType(local.TypeName) {

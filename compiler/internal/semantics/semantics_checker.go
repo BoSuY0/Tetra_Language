@@ -22198,13 +22198,6 @@ func checkStmts(
 				return lifetimeDiagnosticf(s.At, ("surface frame pixels cannot escape via throw; keep " +
 					"Frame.pixels local to the active Surface frame"))
 			}
-			if ownedAllocationSliceType(state.throwType) {
-				return ownershipDiagnosticf(
-					s.At,
-					("owned slice throw is unsupported until authenticated throw " +
-						"release ABI is available"),
-				)
-			}
 			if typeMayContainRegion(
 				tname,
 				types,

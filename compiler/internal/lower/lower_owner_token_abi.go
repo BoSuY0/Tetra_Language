@@ -70,9 +70,12 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 	enabled bool,
 ) (*linuxX64OwnerTokenLoweringABI, error) {
 	requiresMemDomain := functionRequiresMemoryDomain(sig)
-	if target != "" && target != "linux-x64" && requiresMemDomain {
+	requiresOwnerTokenAdapter := enabled && functionRequiresOwnerTokenAdapter(sig)
+	if target != "" && target != "linux-x64" &&
+		(requiresMemDomain || requiresOwnerTokenAdapter) {
 		return nil, fmt.Errorf(
-			"lower: target %q has no physical adapter for hidden Memory CallABI v3",
+			("lower: target %q has no physical adapter for hidden Memory or " +
+				"owner-token CallABI v3"),
 			target,
 		)
 	}
@@ -102,6 +105,16 @@ func functionRequiresMemoryDomain(sig semantics.FuncSig) bool {
 		}
 	}
 	return false
+}
+
+func functionRequiresOwnerTokenAdapter(sig semantics.FuncSig) bool {
+	for _, descriptor := range sig.ParamReleaseDescriptors {
+		if descriptor != nil {
+			return true
+		}
+	}
+	return sig.ReturnReleaseDescriptor != nil && sig.ReturnOwnership != "borrow" ||
+		sig.ThrowReleaseDescriptor != nil
 }
 
 func shiftCheckedFuncLocalsForCallABIV3(
@@ -412,18 +425,87 @@ func (l *lowerer) normalizeLinuxX64ThrowCallResultV3(
 	if err != nil {
 		return err
 	}
-	wantPhysical := successSlots + errorSlots + 1
-	if len(abi.contract.OwnerTokens.Lanes) != 0 ||
-		abi.contract.InoutValueSlots != 0 ||
-		abi.contract.ResultSlotCount != wantPhysical ||
-		abi.contract.StatusSlot != wantPhysical-1 {
+	if abi.contract.InoutValueSlots != 0 ||
+		abi.contract.ResultSlotCount != len(abi.contract.ResultSlots) ||
+		abi.contract.ResultSlotCount == 0 ||
+		abi.contract.StatusSlot != abi.contract.ResultSlotCount-1 {
 		return fmt.Errorf(
-			"%s: unsupported owned/inout throwing CallABI v3 result layout for %q",
+			"%s: noncanonical throwing CallABI v3 result layout for %q",
 			frontend.FormatPos(call.At),
 			call.Name,
 		)
 	}
+	physicalBase := l.allocScratchSlots(abi.contract.ResultSlotCount)
+	for index := abi.contract.ResultSlotCount - 1; index >= 0; index-- {
+		l.emit(ir.IRInstr{
+			Kind:  ir.IRStoreLocal,
+			Local: physicalBase + index,
+			Pos:   call.At,
+		})
+	}
+	resultValues := make([]int, 0, successSlots)
+	errorValues := make([]int, 0, errorSlots)
+	resultTokens := make([]int, 0, 1)
+	errorTokens := make([]int, 0, 1)
+	statusLocal := -1
+	for index, slot := range abi.contract.ResultSlots {
+		if slot.Slot != index {
+			return fmt.Errorf(
+				"%s: noncanonical throwing CallABI v3 slot numbering for %q",
+				frontend.FormatPos(call.At),
+				call.Name,
+			)
+		}
+		local := physicalBase + index
+		switch slot.Kind {
+		case callabi.LinuxX64SlotResultValueV2:
+			resultValues = append(resultValues, local)
+		case callabi.LinuxX64SlotResultTokenV2:
+			resultTokens = append(resultTokens, local)
+		case callabi.LinuxX64SlotErrorValueV2:
+			errorValues = append(errorValues, local)
+		case callabi.LinuxX64SlotErrorTokenV2:
+			errorTokens = append(errorTokens, local)
+		case callabi.LinuxX64SlotStatusV2:
+			if statusLocal >= 0 || index != abi.contract.StatusSlot {
+				return fmt.Errorf(
+					"%s: throwing CallABI v3 status is not last for %q",
+					frontend.FormatPos(call.At),
+					call.Name,
+				)
+			}
+			statusLocal = local
+		default:
+			return fmt.Errorf(
+				"%s: unsupported throwing CallABI v3 slot %q for %q",
+				frontend.FormatPos(call.At),
+				slot.Kind,
+				call.Name,
+			)
+		}
+	}
+	if len(resultValues) != successSlots || len(errorValues) != errorSlots ||
+		len(resultTokens) > 1 || len(errorTokens) > 1 || statusLocal < 0 {
+		return fmt.Errorf(
+			"%s: throwing CallABI v3 value/token shape mismatch for %q",
+			frontend.FormatPos(call.At),
+			call.Name,
+		)
+	}
+	if len(resultTokens) == 1 {
+		l.callResultOwnerTokens[call] = resultTokens[0]
+	}
+	if len(errorTokens) == 1 {
+		l.callErrorOwnerTokens[call] = errorTokens[0]
+	}
 	if !compact {
+		for _, local := range resultValues {
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local, Pos: call.At})
+		}
+		for _, local := range errorValues {
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local, Pos: call.At})
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: statusLocal, Pos: call.At})
 		return nil
 	}
 	if successSlots != 1 || errorSlots != 1 || sig.ReturnSlots != 2 {
@@ -433,14 +515,8 @@ func (l *lowerer) normalizeLinuxX64ThrowCallResultV3(
 			call.Name,
 		)
 	}
-	statusLocal := l.allocScratchSlots(1)
-	errorLocal := l.allocScratchSlots(1)
-	successLocal := l.allocScratchSlots(1)
 	selectedLocal := l.allocScratchSlots(1)
-	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: statusLocal, Pos: call.At})
-	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: errorLocal, Pos: call.At})
-	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: successLocal, Pos: call.At})
-	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: errorLocal, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: errorValues[0], Pos: call.At})
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: selectedLocal, Pos: call.At})
 	successLabel := l.newLabel()
 	selectedLabel := l.newLabel()
@@ -448,7 +524,7 @@ func (l *lowerer) normalizeLinuxX64ThrowCallResultV3(
 	l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: successLabel, Pos: call.At})
 	l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: selectedLabel, Pos: call.At})
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: successLabel, Pos: call.At})
-	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: successLocal, Pos: call.At})
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: resultValues[0], Pos: call.At})
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: selectedLocal, Pos: call.At})
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: selectedLabel, Pos: call.At})
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: selectedLocal, Pos: call.At})
@@ -462,6 +538,14 @@ func (l *lowerer) captureLinuxX64CallResultOwnerTokenTo(
 	tokenLocal int,
 	hasTokenLocal bool,
 ) error {
+	if capturedLocal, captured := l.callResultOwnerTokens[call]; captured {
+		if hasTokenLocal && capturedLocal != tokenLocal {
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: capturedLocal, Pos: call.At})
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: call.At})
+			l.callResultOwnerTokens[call] = tokenLocal
+		}
+		return nil
+	}
 	if abi == nil {
 		if hasTokenLocal {
 			return fmt.Errorf(
@@ -522,7 +606,10 @@ func (l *lowerer) emitLinuxX64ReturnOwnerToken(
 			frontend.FormatPos(pos),
 		)
 	}
-	local, ok := l.islandSliceOwnerTokenForExpr(expr)
+	local, ok := 0, false
+	if expr != nil {
+		local, ok = l.islandSliceOwnerTokenForExpr(expr)
+	}
 	if hasTransferToken {
 		if ok && local != transferTokenLocal {
 			return fmt.Errorf(
@@ -541,4 +628,150 @@ func (l *lowerer) emitLinuxX64ReturnOwnerToken(
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local, Pos: pos})
 	return nil
+}
+
+func (l *lowerer) hasLinuxX64PhysicalThrowLayoutV3() bool {
+	return l != nil && l.physicalOwnerTokenABI != nil &&
+		l.physicalOwnerTokenABI.contract.Throws
+}
+
+func (l *lowerer) physicalThrowTokenCountV3(
+	kind callabi.LinuxX64ReturnSlotKindV2,
+) int {
+	if !l.hasLinuxX64PhysicalThrowLayoutV3() {
+		return 0
+	}
+	count := 0
+	for _, slot := range l.physicalOwnerTokenABI.contract.ResultSlots {
+		if slot.Kind == kind {
+			count++
+		}
+	}
+	return count
+}
+
+func (l *lowerer) emitLinuxX64ThrowOwnerTokenV3(
+	kind callabi.LinuxX64ReturnSlotKindV2,
+	expr frontend.Expr,
+	pos frontend.Position,
+	transferTokenLocal int,
+	hasTransferToken bool,
+) (int, bool, error) {
+	count := l.physicalThrowTokenCountV3(kind)
+	if count == 0 {
+		return 0, false, nil
+	}
+	if count != 1 {
+		return 0, false, fmt.Errorf(
+			"%s: multiple physical %s lanes are not yet supported",
+			frontend.FormatPos(pos),
+			kind,
+		)
+	}
+	local, ok := 0, false
+	if expr != nil {
+		local, ok = l.islandSliceOwnerTokenForExpr(expr)
+	}
+	if hasTransferToken {
+		if ok && local != transferTokenLocal {
+			return 0, false, fmt.Errorf(
+				"%s: physical and canonical throw owner tokens disagree",
+				frontend.FormatPos(pos),
+			)
+		}
+		local = transferTokenLocal
+		ok = true
+	}
+	if !ok {
+		return 0, false, fmt.Errorf(
+			"%s: cannot resolve physical owner token for %s",
+			frontend.FormatPos(pos),
+			kind,
+		)
+	}
+	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local, Pos: pos})
+	return local, true, nil
+}
+
+func (l *lowerer) emitLinuxX64ThrowSuccessLayoutV3(
+	expr frontend.Expr,
+	pos frontend.Position,
+	transferTokenLocal int,
+	hasTransferToken bool,
+) (int, bool, error) {
+	if !l.hasLinuxX64PhysicalThrowLayoutV3() {
+		if !l.throwCompact {
+			l.emitZeroSlots(l.throwErrorSlots, pos)
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+		return transferTokenLocal, hasTransferToken, nil
+	}
+	abi := l.physicalOwnerTokenABI.contract
+	if abi.ResultValueSlots != l.throwSuccessSlots ||
+		abi.ErrorValueSlots != l.throwErrorSlots || abi.InoutValueSlots != 0 ||
+		abi.StatusSlot != abi.ResultSlotCount-1 {
+		return 0, false, fmt.Errorf(
+			"%s: physical throwing result layout is not canonical",
+			frontend.FormatPos(pos),
+		)
+	}
+	tokenLocal, hasToken, err := l.emitLinuxX64ThrowOwnerTokenV3(
+		callabi.LinuxX64SlotResultTokenV2,
+		expr,
+		pos,
+		transferTokenLocal,
+		hasTransferToken,
+	)
+	if err != nil {
+		return 0, false, err
+	}
+	l.emitZeroSlots(l.throwErrorSlots, pos)
+	l.emitZeroSlots(l.physicalThrowTokenCountV3(callabi.LinuxX64SlotErrorTokenV2), pos)
+	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+	return tokenLocal, hasToken, nil
+}
+
+func (l *lowerer) emitLinuxX64ThrowErrorPrefixV3(pos frontend.Position) error {
+	if !l.hasLinuxX64PhysicalThrowLayoutV3() {
+		if !l.throwCompact {
+			l.emitZeroSlots(l.throwSuccessSlots, pos)
+		}
+		return nil
+	}
+	abi := l.physicalOwnerTokenABI.contract
+	if abi.ResultValueSlots != l.throwSuccessSlots ||
+		abi.ErrorValueSlots != l.throwErrorSlots || abi.InoutValueSlots != 0 ||
+		abi.StatusSlot != abi.ResultSlotCount-1 {
+		return fmt.Errorf(
+			"%s: physical throwing error layout is not canonical",
+			frontend.FormatPos(pos),
+		)
+	}
+	l.emitZeroSlots(l.throwSuccessSlots, pos)
+	l.emitZeroSlots(l.physicalThrowTokenCountV3(callabi.LinuxX64SlotResultTokenV2), pos)
+	return nil
+}
+
+func (l *lowerer) emitLinuxX64ThrowErrorSuffixV3(
+	expr frontend.Expr,
+	pos frontend.Position,
+	transferTokenLocal int,
+	hasTransferToken bool,
+) (int, bool, error) {
+	if !l.hasLinuxX64PhysicalThrowLayoutV3() {
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 1, Pos: pos})
+		return transferTokenLocal, hasTransferToken, nil
+	}
+	tokenLocal, hasToken, err := l.emitLinuxX64ThrowOwnerTokenV3(
+		callabi.LinuxX64SlotErrorTokenV2,
+		expr,
+		pos,
+		transferTokenLocal,
+		hasTransferToken,
+	)
+	if err != nil {
+		return 0, false, err
+	}
+	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 1, Pos: pos})
+	return tokenLocal, hasToken, nil
 }

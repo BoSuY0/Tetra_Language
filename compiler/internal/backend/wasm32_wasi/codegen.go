@@ -59,6 +59,11 @@ func CodegenObjectWithDataPrefix(
 	if len(funcs) == 0 {
 		return nil, fmt.Errorf("wasm backend: no functions to compile")
 	}
+	for _, fn := range funcs {
+		if err := ir.RejectSynchronousAsyncFallbackV1("wasm32-wasi", fn); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]Function, 0, len(funcs))
 	globalSlots := 0
 	symbolTokens := make(map[uint32]string)

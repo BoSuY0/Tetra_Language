@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"tetra_language/compiler/internal/allocplan"
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	lowermodel "tetra_language/compiler/internal/lower/model"
@@ -3944,6 +3945,7 @@ func lowerCheckedFuncWithOptions(
 		invalidSliceLocals:         map[string]bool{},
 		islandSliceOwnerTokens:     map[string]int{},
 		callResultOwnerTokens:      map[*frontend.CallExpr]int{},
+		callErrorOwnerTokens:       map[*frontend.CallExpr]int{},
 		callResultMemoryRawBorrows: map[*frontend.CallExpr]memoryRawBorrowBindingV1{},
 		physicalOwnerTokenABI:      physicalOwnerTokenABI,
 		physicalOwnerTokenEnabled:  opt.PhysicalOwnerTokenABI,
@@ -4099,7 +4101,12 @@ func lowerCheckedFuncWithOptions(
 	}
 	paramSlots := physicalParamSlots(logicalParamSlots, physicalOwnerTokenABI)
 	paramScalarKinds := append([]ir.IRScalarKindV1(nil), localScalarKinds[:paramSlots]...)
-	returnScalarKinds := irReturnScalarKindsV1(fn.ReturnType, l.abiReturnSlots, types)
+	returnScalarKinds := irPhysicalReturnScalarKindsV3(
+		sig,
+		physicalOwnerTokenABI,
+		l.abiReturnSlots,
+		types,
+	)
 	return ir.IRFunc{
 		Name:                   fn.Name,
 		ExportName:             fn.Decl.ExportName,
@@ -4239,6 +4246,59 @@ func irReturnScalarKindsV1(
 	out := make([]ir.IRScalarKindV1, returnSlots)
 	kinds := irScalarKindsForTypeV1(typeName, types, map[string]bool{})
 	copy(out, kinds)
+	return out
+}
+
+func irPhysicalReturnScalarKindsV3(
+	sig semantics.FuncSig,
+	abi *linuxX64OwnerTokenLoweringABI,
+	returnSlots int,
+	types map[string]*semantics.TypeInfo,
+) []ir.IRScalarKindV1 {
+	if abi == nil {
+		return irReturnScalarKindsV1(sig.ReturnType, returnSlots, types)
+	}
+	out := make([]ir.IRScalarKindV1, returnSlots)
+	resultKinds := irScalarKindsForTypeV1(sig.ReturnType, types, map[string]bool{})
+	errorKinds := irScalarKindsForTypeV1(sig.ThrowsType, types, map[string]bool{})
+	inoutKinds := make([]ir.IRScalarKindV1, 0, abi.contract.InoutValueSlots)
+	for index, typeName := range sig.ParamTypes {
+		if index < len(sig.ParamOwnership) && sig.ParamOwnership[index] == "inout" {
+			inoutKinds = append(
+				inoutKinds,
+				irScalarKindsForTypeV1(typeName, types, map[string]bool{})...,
+			)
+		}
+	}
+	resultIndex, inoutIndex, errorIndex := 0, 0, 0
+	for _, slot := range abi.contract.ResultSlots {
+		if slot.Slot < 0 || slot.Slot >= len(out) {
+			continue
+		}
+		switch slot.Kind {
+		case callabi.LinuxX64SlotResultValueV2:
+			if resultIndex < len(resultKinds) {
+				out[slot.Slot] = resultKinds[resultIndex]
+			}
+			resultIndex++
+		case callabi.LinuxX64SlotInoutValueV2:
+			if inoutIndex < len(inoutKinds) {
+				out[slot.Slot] = inoutKinds[inoutIndex]
+			}
+			inoutIndex++
+		case callabi.LinuxX64SlotErrorValueV2:
+			if errorIndex < len(errorKinds) {
+				out[slot.Slot] = errorKinds[errorIndex]
+			}
+			errorIndex++
+		case callabi.LinuxX64SlotResultTokenV2,
+			callabi.LinuxX64SlotInoutTokenV2,
+			callabi.LinuxX64SlotErrorTokenV2:
+			out[slot.Slot] = ir.IRScalarI64V1
+		case callabi.LinuxX64SlotStatusV2:
+			out[slot.Slot] = ir.IRScalarU32V1
+		}
+	}
 	return out
 }
 
@@ -4903,10 +4963,16 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return fmt.Errorf("%s: return slot mismatch", frontend.FormatPos(s.At))
 		}
 		if l.throwsType != "" {
-			if !l.throwCompact {
-				l.emitZeroSlots(l.throwErrorSlots, s.At)
+			transferTokenLocal, hasTransferToken, err =
+				l.emitLinuxX64ThrowSuccessLayoutV3(
+					s.Value,
+					s.At,
+					transferTokenLocal,
+					hasTransferToken,
+				)
+			if err != nil {
+				return err
 			}
-			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: s.At})
 		}
 		if err := l.emitDeferredFramesSince(0, s.At); err != nil {
 			return err
@@ -4938,6 +5004,29 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 	case *frontend.ThrowStmt:
 		if l.throwsType == "" {
 			return fmt.Errorf("%s: throw is only allowed in throwing functions", frontend.FormatPos(s.At))
+		}
+		transferOwner := ""
+		if ident, ok := s.Value.(*frontend.IdentExpr); ok {
+			transferOwner = ident.Name
+		}
+		transferRef, err := l.canonicalRelease.takeTransfer(transferOwner, s.At)
+		if err != nil {
+			return err
+		}
+		transferTokenLocal := 0
+		hasTransferToken := false
+		if transferRef.PlanID != "" {
+			binding, tokenLocal, ok := l.canonicalRelease.bindingForRef(transferRef)
+			if !ok {
+				return canonicalReleaseUnsupported(
+					l.canonicalRelease.name,
+					"throw transfer binding",
+				)
+			}
+			if binding.storage == canonicalReleaseStorageAllocation {
+				transferTokenLocal = tokenLocal
+				hasTransferToken = true
+			}
 		}
 		thrownOwnedLocal, hasThrownOwnedLocal, err := l.thrownOwnedAllocLocal(s.Value)
 		if err != nil {
@@ -5018,13 +5107,15 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			for slot := l.throwErrorSlots - 1; slot >= 0; slot-- {
 				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: errBase + slot, Pos: s.At})
 			}
-			l.emitZeroSlots(l.throwSuccessSlots, s.At)
+			if err := l.emitLinuxX64ThrowErrorPrefixV3(s.At); err != nil {
+				return err
+			}
 			for slot := 0; slot < l.throwErrorSlots; slot++ {
 				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: errBase + slot, Pos: s.At})
 			}
 		} else {
-			if !l.throwCompact {
-				l.emitZeroSlots(l.throwSuccessSlots, s.At)
+			if err := l.emitLinuxX64ThrowErrorPrefixV3(s.At); err != nil {
+				return err
 			}
 			stagedSlots, stagedOwnedLocal, handled, err := l.lowerPartialOwnedExitExpr(s.Value, l.throwsType)
 			if err != nil {
@@ -5046,7 +5137,15 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if slots != l.throwErrorSlots {
 			return fmt.Errorf("%s: throw slot mismatch", frontend.FormatPos(s.At))
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 1, Pos: s.At})
+		transferTokenLocal, hasTransferToken, err = l.emitLinuxX64ThrowErrorSuffixV3(
+			s.Value,
+			s.At,
+			transferTokenLocal,
+			hasTransferToken,
+		)
+		if err != nil {
+			return err
+		}
 		if err := l.emitDeferredFramesSince(0, s.At); err != nil {
 			return err
 		}
@@ -5056,7 +5155,13 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.emitCleanup(s.At)
 		l.emitOwnedAllocCleanupExcept(s.At, thrownOwnedLocal, hasThrownOwnedLocal)
 		l.emitFunctionTempRegionReset(s.At)
-		l.emit(ir.IRInstr{Kind: ir.IRReturn, Pos: s.At})
+		l.emit(ir.IRInstr{
+			Kind:                ir.IRReturn,
+			ReleaseTransferPlan: transferRef,
+			OwnerTokenLocal:     transferTokenLocal,
+			HasOwnerToken:       hasTransferToken,
+			Pos:                 s.At,
+		})
 	case *frontend.DeferStmt:
 		if len(l.deferFrames) == 0 {
 			return fmt.Errorf("%s: defer outside block", frontend.FormatPos(s.At))
@@ -6119,6 +6224,7 @@ type lowerer struct {
 	islandSliceOwnerTokens     map[string]int
 	islandSliceTokenInits      []ir.IRInstr
 	callResultOwnerTokens      map[*frontend.CallExpr]int
+	callErrorOwnerTokens       map[*frontend.CallExpr]int
 	callResultMemoryRawBorrows map[*frontend.CallExpr]memoryRawBorrowBindingV1
 	physicalOwnerTokenABI      *linuxX64OwnerTokenLoweringABI
 	physicalOwnerTokenEnabled  bool
@@ -10741,6 +10847,9 @@ func VerifyFunc(fn ir.IRFunc) error {
 		if _, _, known := stackEffect(instr); !known {
 			return verifyError(fn, i, "unknown instruction kind %d", instr.Kind)
 		}
+		if err := verifyAsyncSuspendPointV1(fn, i, instr); err != nil {
+			return err
+		}
 		if instr.Kind != ir.IRStrLit &&
 			instr.BlobStorage != ir.IRBlobStorageImmutableV1 {
 			return verifyError(
@@ -11112,6 +11221,41 @@ func validCallABIDigestV3(digest string) bool {
 	}
 	decoded, err := hex.DecodeString(raw)
 	return err == nil && len(decoded) == 32
+}
+
+func verifyAsyncSuspendPointV1(fn ir.IRFunc, index int, instr ir.IRInstr) error {
+	if !instr.HasAsyncSuspendPoint {
+		if instr.AsyncSuspendPoint != (ir.IRAsyncSuspendPointV1{}) {
+			return verifyError(fn, index, "async suspend metadata lacks its presence bit")
+		}
+		return nil
+	}
+	point := instr.AsyncSuspendPoint
+	if instr.Kind != ir.IRCall || point.Schema != ir.IRAsyncSuspendPointSchemaV1 ||
+		point.ResumeOwnerSource != ir.IRAsyncResumeOwnerSourceV1 {
+		return verifyError(fn, index, "async suspend point has a noncanonical call or schema")
+	}
+	if point.FrameStoresMemoryBinding {
+		return verifyError(fn, index, "async suspend frame stores a forgeable Memory binding")
+	}
+	if instr.RequirementUses&ir.IRRequirementTaskResultV1 == 0 {
+		return verifyError(fn, index, "async suspend point lacks the Task-result object contract")
+	}
+	if point.ResumeReacquiresMemoryBinding {
+		if !fn.RequiresMemDomain ||
+			point.MemoryProviderDigest != runtimeabi.MemoryRuntimeV2FullProviderDigest() ||
+			point.CallerLogicalCallABIDigest != fn.LogicalCallABIDigest ||
+			point.CallerPhysicalCallABIDigest != fn.CallABIDigest {
+			return verifyError(fn, index, "async suspend point has stale or substituted Memory identity")
+		}
+		return nil
+	}
+	if point.MemoryProviderDigest != ([32]byte{}) ||
+		point.CallerLogicalCallABIDigest != "" ||
+		point.CallerPhysicalCallABIDigest != "" || fn.RequiresMemDomain {
+		return verifyError(fn, index, "async suspend point omits required Memory binding reacquisition")
+	}
+	return nil
 }
 
 func memoryRawBoundsConsumerV1(kind ir.IRInstrKind) bool {

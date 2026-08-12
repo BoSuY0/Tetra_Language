@@ -1233,9 +1233,11 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		return l.lowerStructLiteralExpr(e, nil)
 	case *frontend.TryExpr:
 		call, ok := e.X.(*frontend.CallExpr)
+		awaited := false
 		if !ok {
 			if await, awaitOK := e.X.(*frontend.AwaitExpr); awaitOK {
 				call, ok = await.X.(*frontend.CallExpr)
+				awaited = ok
 			}
 		}
 		if !ok {
@@ -1300,13 +1302,19 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if expectedReturnSlots == 0 {
 			expectedReturnSlots = throwingReturnSlotCount(callSuccessSlots, callErrorSlots)
 		}
-		slots, err := l.lowerExpr(call)
+		var slots int
+		if awaited {
+			slots, err = l.lowerAwaitCallV1(call)
+		} else {
+			slots, err = l.lowerExpr(call)
+		}
 		if err != nil {
 			return 0, err
 		}
 		if slots != expectedReturnSlots {
 			return 0, fmt.Errorf("%s: try result slot mismatch", frontend.FormatPos(e.At))
 		}
+		errorOwnerTokenLocal, hasErrorOwnerToken := l.callErrorOwnerTokens[call]
 		okLabel := l.newLabel()
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: okLabel, Pos: e.At})
 
@@ -1328,6 +1336,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 
 		propagatedErrorSlots := 0
+		if err := l.emitLinuxX64ThrowErrorPrefixV3(e.At); err != nil {
+			return 0, err
+		}
 		if l.throwCompact {
 			var convErr error
 			propagatedErrorSlots, convErr = l.emitConvertedThrowFromScratch(
@@ -1342,7 +1353,6 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 				return 0, fmt.Errorf("%s: try error slot mismatch", frontend.FormatPos(e.At))
 			}
 		} else {
-			l.emitZeroSlots(l.throwSuccessSlots, e.At)
 			var convErr error
 			propagatedErrorSlots, convErr = l.emitConvertedThrowFromScratch(
 				sig.ThrowsType,
@@ -1356,7 +1366,16 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 				return 0, fmt.Errorf("%s: try error slot mismatch", frontend.FormatPos(e.At))
 			}
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 1, Pos: e.At})
+		propagatedTokenLocal, hasPropagatedToken, err :=
+			l.emitLinuxX64ThrowErrorSuffixV3(
+				nil,
+				e.At,
+				errorOwnerTokenLocal,
+				hasErrorOwnerToken,
+			)
+		if err != nil {
+			return 0, err
+		}
 		if err := l.emitDeferredFramesSince(0, e.At); err != nil {
 			return 0, err
 		}
@@ -1366,7 +1385,12 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		l.emitCleanup(e.At)
 		l.emitOwnedAllocCleanup(e.At)
 		l.emitFunctionTempRegionReset(e.At)
-		l.emit(ir.IRInstr{Kind: ir.IRReturn, Pos: e.At})
+		l.emit(ir.IRInstr{
+			Kind:            ir.IRReturn,
+			OwnerTokenLocal: propagatedTokenLocal,
+			HasOwnerToken:   hasPropagatedToken,
+			Pos:             e.At,
+		})
 
 		// The x64 emitter tracks stack depth linearly. This unreachable padding
 		// mirrors the success-entry stack depth at okLabel.
@@ -1388,7 +1412,7 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if !ok {
 			return 0, fmt.Errorf("%s: await expects an async function call", frontend.FormatPos(e.At))
 		}
-		return l.lowerExpr(call)
+		return l.lowerAwaitCallV1(call)
 	case *frontend.CallExpr:
 		return l.lowerCallExpr(e)
 	case *frontend.ClosureExpr:
@@ -1575,6 +1599,48 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 	default:
 		return 0, lowerUnsupportedError(expr.Pos(), "unsupported expression kind %T", expr)
 	}
+}
+
+func (l *lowerer) lowerAwaitCallV1(call *frontend.CallExpr) (int, error) {
+	if call == nil {
+		return 0, fmt.Errorf("lower: async await call is nil")
+	}
+	start := len(l.instrs)
+	slots, err := l.lowerExpr(call)
+	if err != nil {
+		return 0, err
+	}
+	callIndexes := make([]int, 0, 1)
+	for index := start; index < len(l.instrs); index++ {
+		if l.instrs[index].Kind == ir.IRCall && l.instrs[index].Pos == call.At {
+			callIndexes = append(callIndexes, index)
+		}
+	}
+	if len(callIndexes) == 0 {
+		return 0, fmt.Errorf(
+			"%s: async await emitted no callable suspend point",
+			frontend.FormatPos(call.At),
+		)
+	}
+	point := ir.IRAsyncSuspendPointV1{
+		Schema:            ir.IRAsyncSuspendPointSchemaV1,
+		ResumeOwnerSource: ir.IRAsyncResumeOwnerSourceV1,
+	}
+	if l.physicalOwnerTokenABI != nil &&
+		l.physicalOwnerTokenABI.contract.RequiresMemDomain {
+		point.ResumeReacquiresMemoryBinding = true
+		point.MemoryProviderDigest = runtimeabi.MemoryRuntimeV2FullProviderDigest()
+		point.CallerLogicalCallABIDigest =
+			l.physicalOwnerTokenABI.contract.LogicalDigest
+		point.CallerPhysicalCallABIDigest =
+			l.physicalOwnerTokenABI.contract.PhysicalDigest
+	}
+	for _, callIndex := range callIndexes {
+		l.instrs[callIndex].HasAsyncSuspendPoint = true
+		l.instrs[callIndex].AsyncSuspendPoint = point
+		l.instrs[callIndex].RequirementUses |= ir.IRRequirementTaskResultV1
+	}
+	return slots, nil
 }
 
 func (l *lowerer) closureSymbolName(closure *frontend.ClosureExpr) string {
