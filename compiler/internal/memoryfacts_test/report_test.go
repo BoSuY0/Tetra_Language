@@ -9,7 +9,7 @@ import (
 
 func TestValidateMemoryReportRejectsValidatedClaimWithoutFact(t *testing.T) {
 	report := Report{
-		SchemaVersion: ReportSchemaV1,
+		SchemaVersion: ReportSchemaV2,
 		Rows: []ReportRow{{
 			ProgramID:       "program",
 			FunctionID:      "main",
@@ -67,7 +67,7 @@ func TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaims(t *testing.T
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			report := Report{
-				SchemaVersion: ReportSchemaV1,
+				SchemaVersion: ReportSchemaV2,
 				Rows: []ReportRow{{
 					ProgramID:       "program",
 					FunctionID:      "main",
@@ -317,7 +317,7 @@ func TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaims(t *testing.T
 
 func TestValidateMemoryReportRejectsValidatedUnsafeUnknownTrustedStorage(t *testing.T) {
 	report := Report{
-		SchemaVersion: ReportSchemaV1,
+		SchemaVersion: ReportSchemaV2,
 		Rows: []ReportRow{{
 			ProgramID:             "program",
 			FunctionID:            "main",
@@ -531,18 +531,12 @@ func TestValidateMemoryReportRejectsDuplicateSourceFactID(t *testing.T) {
 }
 
 func TestValidateMemoryReportJSONRejectsTrailingData(t *testing.T) {
-	raw := []byte(
-		("{\"schema_version\":\"tetra.memory-report.v1\",\"rows\":[{\"si" +
-			"te_id\":\"site\",\"source_fact_id\":\"fact:safe\",\"source_sta" +
-			"ge\":\"validation\",\"claim\":\"validated allocation metadata" +
-			"\",\"claim_level\":\"validated\",\"provenance_class\":\"safe_k" +
-			"nown\",\"unsafe_class\":\"safe\",\"lowered_artifact_id\":\"ir:" +
-			"main:0\",\"planned_storage\":\"Heap\",\"actual_lowering_storag" +
-			"e\":\"Heap\",\"validator_name\":\"memory_report_schema_v1\",\"" +
-			"validator_status\":\"pass\"}]} {\"schema_version\":\"tetra.mem" +
-			"ory-report.v1\",\"rows\":[]}"),
-	)
-	err := ValidateReportJSON(raw)
+	one, err := MarshalReportCanonical(validMemoryReport())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := append(append([]byte(nil), one...), one...)
+	err = ValidateReportJSON(raw)
 	if err == nil || !strings.Contains(err.Error(), "trailing data") {
 		t.Fatalf("ValidateReportJSON error = %v, want trailing data rejection", err)
 	}
@@ -572,8 +566,8 @@ func TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState(
 }
 
 func TestValidateMemoryReportAcceptsConservativeUnknownRawPointer(t *testing.T) {
-	report := Report{
-		SchemaVersion: ReportSchemaV1,
+	report := completeMemoryReportV2(Report{
+		SchemaVersion: ReportSchemaV2,
 		Rows: []ReportRow{{
 			ProgramID:       "program",
 			FunctionID:      "main",
@@ -590,7 +584,7 @@ func TestValidateMemoryReportAcceptsConservativeUnknownRawPointer(t *testing.T) 
 			ValidatorStatus: ValidatorNotApplicable,
 			Reason:          "unknown raw pointer remains conservative",
 		}},
-	}
+	})
 	if err := ValidateReport(report); err != nil {
 		t.Fatalf("ValidateReport conservative unknown raw pointer: %v", err)
 	}
@@ -605,7 +599,7 @@ func TestValidateMemoryReportRejectsV7DerivedFFIRowsWithoutParent(t *testing.T) 
 	} {
 		t.Run(claim, func(t *testing.T) {
 			report := Report{
-				SchemaVersion: ReportSchemaV1,
+				SchemaVersion: ReportSchemaV2,
 				Rows: []ReportRow{{
 					ProgramID:       "program",
 					FunctionID:      "ffi",
@@ -960,8 +954,8 @@ func TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent(t *testing.T) {
 }
 
 func TestValidateMemoryReportAcceptsMemoryIdealV5UnsafeContractRows(t *testing.T) {
-	report := Report{
-		SchemaVersion: ReportSchemaV1,
+	report := completeMemoryReportV2(Report{
+		SchemaVersion: ReportSchemaV2,
 		Rows: []ReportRow{
 			{
 				ProgramID:        "program",
@@ -1028,7 +1022,7 @@ func TestValidateMemoryReportAcceptsMemoryIdealV5UnsafeContractRows(t *testing.T
 				Reason:          "core.__alloc_bytes_internal verified root may project bounded allocation-base metadata",
 			},
 		},
-	}
+	})
 	if err := ValidateReport(report); err != nil {
 		t.Fatalf("ValidateReport v5 unsafe contract rows: %v", err)
 	}
@@ -1360,8 +1354,8 @@ func TestValidateReportProjectionRejectsSafetyFieldMutationCorpus(t *testing.T) 
 }
 
 func validMemoryReport() Report {
-	return Report{
-		SchemaVersion: ReportSchemaV1,
+	return completeMemoryReportV2(Report{
+		SchemaVersion: ReportSchemaV2,
 		Rows: []ReportRow{{
 			ProgramID:             "program",
 			FunctionID:            "main",
@@ -1381,7 +1375,18 @@ func validMemoryReport() Report {
 			ValidatorStatus:       ValidatorPass,
 			Reason:                "fixture",
 		}},
-	}
+	})
+}
+
+func completeMemoryReportV2(report Report) Report {
+	report.DomainSummaries = []ReportDomainSummary{{
+		BudgetMode:    ReportBudgetUnlimited,
+		DomainID:      "domain:process",
+		DomainKind:    DomainProcess,
+		DomainOwnerID: "current",
+	}}
+	report.BudgetRollup = ReportBudgetRollup{UnlimitedDomainCount: 1}
+	return report
 }
 
 func validProjectionGraph(t *testing.T) *Graph {

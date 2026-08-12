@@ -164,6 +164,8 @@ type Fact struct {
 	DomainKind                  DomainKind      `json:"domain_kind,omitempty"`
 	DomainID                    string          `json:"domain_id,omitempty"`
 	DomainOwnerID               string          `json:"domain_owner_id,omitempty"`
+	BudgetMode                  string          `json:"budget_mode,omitempty"`
+	BudgetBytes                 *uint64         `json:"budget_bytes,omitempty"`
 	TransferKind                TransferKind    `json:"transfer_kind,omitempty"`
 	TransferProofID             string          `json:"transfer_proof_id,omitempty"`
 	SourceConsumed              bool            `json:"source_consumed,omitempty"`

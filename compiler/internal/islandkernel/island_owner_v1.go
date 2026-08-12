@@ -20,8 +20,8 @@ const (
 	IslandAdmissionClosedV2    = uint64(1) << 63
 
 	IslandCapacityMaxBytesV2        = runtimeabi.MemoryIslandCapacityMaxBytesV2
-	IslandDebugVirtualCapBytesV1    = uint64(4 * 1024 * 1024 * 1024)
-	IslandDebugMappingCapV1         = uint32(4096)
+	IslandDebugVirtualCapBytesV1    = runtimeabi.MemoryRuntimeDebugIslandVirtualCapV4
+	IslandDebugMappingCapV1         = uint32(runtimeabi.MemoryRuntimeDebugIslandMappingCapV4)
 	IslandNormalHeaderBytesV2       = uint32(32)
 	IslandDebugHeaderBytesV2        = uint32(4096)
 	IslandBackingFlagDebugV2        = uint32(1)

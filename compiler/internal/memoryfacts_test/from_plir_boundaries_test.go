@@ -853,7 +853,7 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 					ID:     "op_task",
 					Kind:   plir.OpCall,
 					Source: "test.tetra:17:5",
-					Inputs: []string{"worker"},
+					Inputs: []string{"task:worker"},
 					Note:   "core.task_spawn_i32",
 				},
 				{
@@ -957,6 +957,34 @@ func TestBuildGraphFromPLIRAndPlanEmitsFunctionSummaryVocabulary(t *testing.T) {
 					"authorization without safe provenance/noalias proof"),
 				row,
 			)
+		}
+	}
+	if err := ValidateReport(report); err != nil {
+		t.Fatalf("ValidateReport: %v", err)
+	}
+	for _, tc := range []struct {
+		claim  string
+		kind   DomainKind
+		id     string
+		owner  string
+		budget uint64
+	}{
+		{
+			claim: "may_escape_to_actor", kind: DomainActor,
+			id: "domain:actor:peer", owner: "peer",
+			budget: runtimeabi.MemoryActorBudgetBytesV2,
+		},
+		{
+			claim: "may_escape_to_task", kind: DomainTask,
+			id: "domain:task:worker", owner: "worker",
+			budget: runtimeabi.MemoryTaskBudgetBytesV2,
+		},
+	} {
+		row, ok := reportRowByClaim(report, tc.claim)
+		if !ok || row.DomainKind != tc.kind || row.DomainID != tc.id ||
+			row.DomainOwnerID != tc.owner || row.BudgetMode != ReportBudgetFinite ||
+			row.BudgetBytes == nil || *row.BudgetBytes != tc.budget {
+			t.Fatalf("%s row = %+v, want exact typed domain budget", tc.claim, row)
 		}
 	}
 }

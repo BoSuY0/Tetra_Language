@@ -17,60 +17,84 @@ import (
 	"tetra_language/tools/cmd/validate-evidence-envelope/envelope"
 )
 
-const reportSchemaV1 = "tetra.memory-report.v1"
+const reportSchemaV2 = "tetra.memory-report.v2"
 
 type memoryReport struct {
-	SchemaVersion string            `json:"schema_version"`
-	Rows          []memoryReportRow `json:"rows"`
+	BudgetRollup    memoryfacts.ReportBudgetRollup    `json:"budget_rollup"`
+	DomainSummaries []memoryfacts.ReportDomainSummary `json:"domain_summaries"`
+	Rows            []memoryReportRow                 `json:"rows"`
+	SchemaVersion   string                            `json:"schema_version"`
+	raw             []byte                            `json:"-"`
 }
 
 type memoryReportRow struct {
-	ProgramID             string `json:"program_id,omitempty"`
-	FunctionID            string `json:"function_id,omitempty"`
-	ContractSchema        string `json:"contract_schema,omitempty"`
-	ContractDigest        string `json:"contract_digest,omitempty"`
-	ValueID               string `json:"value_id,omitempty"`
-	IslandID              string `json:"island_id,omitempty"`
-	Epoch                 int    `json:"epoch,omitempty"`
-	BaseID                string `json:"base_id,omitempty"`
-	SiteID                string `json:"site_id,omitempty"`
-	SourceSpan            string `json:"source_span,omitempty"`
-	SourceFactID          string `json:"source_fact_id,omitempty"`
-	ParentFactID          string `json:"parent_fact_id,omitempty"`
-	LoweredArtifactID     string `json:"lowered_artifact_id,omitempty"`
-	SourceStage           string `json:"source_stage,omitempty"`
-	Claim                 string `json:"claim,omitempty"`
-	ClaimLevel            string `json:"claim_level,omitempty"`
-	ProvenanceClass       string `json:"provenance_class,omitempty"`
-	OwnerID               string `json:"owner_id,omitempty"`
-	DomainKind            string `json:"domain_kind,omitempty"`
-	DomainID              string `json:"domain_id,omitempty"`
-	DomainOwnerID         string `json:"domain_owner_id,omitempty"`
-	TransferKind          string `json:"transfer_kind,omitempty"`
-	TransferProofID       string `json:"transfer_proof_id,omitempty"`
-	SourceConsumed        bool   `json:"source_consumed,omitempty"`
-	LiveBorrowCrossing    bool   `json:"live_borrow_crossing,omitempty"`
-	DestinationActive     bool   `json:"destination_active,omitempty"`
-	ParamIndex            *int   `json:"param_index,omitempty"`
-	ParamPath             string `json:"param_path,omitempty"`
-	BorrowState           string `json:"borrow_state,omitempty"`
-	EscapeState           string `json:"escape_state,omitempty"`
-	AliasState            string `json:"alias_state,omitempty"`
-	UnsafeClass           string `json:"unsafe_class,omitempty"`
-	AllocationSiteID      string `json:"allocation_site_id,omitempty"`
-	PlannedStorage        string `json:"planned_storage,omitempty"`
-	ActualLoweringStorage string `json:"actual_lowering_storage,omitempty"`
-	ProofID               string `json:"proof_id,omitempty"`
-	ProofKind             string `json:"proof_kind,omitempty"`
-	ProofSubjectBaseID    string `json:"proof_subject_base_id,omitempty"`
-	ProofIndexValueID     string `json:"proof_index_value_id,omitempty"`
-	ProofOperation        string `json:"proof_operation,omitempty"`
-	ProofRange            string `json:"proof_range,omitempty"`
-	ValidatorName         string `json:"validator_name,omitempty"`
-	ValidatorStatus       string `json:"validator_status,omitempty"`
-	CostClass             string `json:"cost_class,omitempty"`
-	NormalBuildCheck      bool   `json:"normal_build_check,omitempty"`
-	Reason                string `json:"reason,omitempty"`
+	ProgramID                   string   `json:"program_id,omitempty"`
+	FunctionID                  string   `json:"function_id,omitempty"`
+	ContractSchema              string   `json:"contract_schema,omitempty"`
+	ContractDigest              string   `json:"contract_digest,omitempty"`
+	ValueID                     string   `json:"value_id,omitempty"`
+	IslandID                    string   `json:"island_id,omitempty"`
+	Epoch                       int      `json:"epoch,omitempty"`
+	BaseID                      string   `json:"base_id,omitempty"`
+	SiteID                      string   `json:"site_id,omitempty"`
+	SourceSpan                  string   `json:"source_span,omitempty"`
+	SourceFactID                string   `json:"source_fact_id,omitempty"`
+	ParentFactID                string   `json:"parent_fact_id,omitempty"`
+	LoweredArtifactID           string   `json:"lowered_artifact_id,omitempty"`
+	SourceStage                 string   `json:"source_stage,omitempty"`
+	Claim                       string   `json:"claim,omitempty"`
+	ClaimLevel                  string   `json:"claim_level,omitempty"`
+	ProvenanceClass             string   `json:"provenance_class,omitempty"`
+	OwnerID                     string   `json:"owner_id,omitempty"`
+	DomainKind                  string   `json:"domain_kind,omitempty"`
+	DomainID                    string   `json:"domain_id,omitempty"`
+	DomainOwnerID               string   `json:"domain_owner_id,omitempty"`
+	BudgetMode                  string   `json:"budget_mode,omitempty"`
+	BudgetBytes                 *uint64  `json:"budget_bytes,omitempty"`
+	TransferKind                string   `json:"transfer_kind,omitempty"`
+	TransferProofID             string   `json:"transfer_proof_id,omitempty"`
+	SourceConsumed              bool     `json:"source_consumed,omitempty"`
+	LiveBorrowCrossing          bool     `json:"live_borrow_crossing,omitempty"`
+	DestinationActive           bool     `json:"destination_active,omitempty"`
+	ParamIndex                  *int     `json:"param_index,omitempty"`
+	ParamPath                   string   `json:"param_path,omitempty"`
+	BorrowState                 string   `json:"borrow_state,omitempty"`
+	EscapeState                 string   `json:"escape_state,omitempty"`
+	AliasState                  string   `json:"alias_state,omitempty"`
+	UnsafeClass                 string   `json:"unsafe_class,omitempty"`
+	AllocationSiteID            string   `json:"allocation_site_id,omitempty"`
+	ReleaseDescriptorID         string   `json:"release_descriptor_id,omitempty"`
+	ReleaseBindingID            string   `json:"release_binding_id,omitempty"`
+	ReleaseBindingDigest        string   `json:"release_binding_digest,omitempty"`
+	ReleaseValueID              string   `json:"release_value_id,omitempty"`
+	ReleaseBirthID              string   `json:"release_birth_id,omitempty"`
+	ReleaseAction               string   `json:"release_action,omitempty"`
+	ReleaseUseRole              string   `json:"release_use_role,omitempty"`
+	ReleaseGuardIDs             []string `json:"release_guard_ids,omitempty"`
+	ReleaseLeafPath             string   `json:"release_leaf_path,omitempty"`
+	ReleaseTokenValueID         string   `json:"release_token_value_id,omitempty"`
+	ReleaseTokenOrdinal         *uint32  `json:"release_token_ordinal,omitempty"`
+	ReleaseAllocationKind       string   `json:"release_allocation_kind,omitempty"`
+	ReleaseAllocationValueID    string   `json:"release_allocation_value_id,omitempty"`
+	ReleaseDropFlagID           string   `json:"release_drop_flag_id,omitempty"`
+	ReleaseDropFlagMode         string   `json:"release_drop_flag_mode,omitempty"`
+	ReleaseDropFlagStateValueID string   `json:"release_drop_flag_state_value_id,omitempty"`
+	ReleaseDropFlagWordIndex    *uint32  `json:"release_drop_flag_word_index,omitempty"`
+	ReleaseDropFlagBitIndex     *uint8   `json:"release_drop_flag_bit_index,omitempty"`
+	EarlyReleaseSafe            bool     `json:"early_release_safe,omitempty"`
+	PlannedStorage              string   `json:"planned_storage,omitempty"`
+	ActualLoweringStorage       string   `json:"actual_lowering_storage,omitempty"`
+	ProofID                     string   `json:"proof_id,omitempty"`
+	ProofKind                   string   `json:"proof_kind,omitempty"`
+	ProofSubjectBaseID          string   `json:"proof_subject_base_id,omitempty"`
+	ProofIndexValueID           string   `json:"proof_index_value_id,omitempty"`
+	ProofOperation              string   `json:"proof_operation,omitempty"`
+	ProofRange                  string   `json:"proof_range,omitempty"`
+	ValidatorName               string   `json:"validator_name,omitempty"`
+	ValidatorStatus             string   `json:"validator_status,omitempty"`
+	CostClass                   string   `json:"cost_class,omitempty"`
+	NormalBuildCheck            bool     `json:"normal_build_check,omitempty"`
+	Reason                      string   `json:"reason,omitempty"`
 }
 
 type allocationPlanReport struct {
@@ -130,15 +154,39 @@ func main() {
 	reportPath := flag.String(
 		"report",
 		"",
-		"path to tetra.memory-report.v1 JSON report",
+		"path to tetra.memory-report.v2 canonical JSON report",
 	)
 	allocReportPath := flag.String(
 		"alloc-report",
 		"",
 		"optional path to paired allocation report for lowered_artifact_id validation",
 	)
+	telemetrySnapshotPath := flag.String(
+		"telemetry-snapshot",
+		"",
+		"path to a tetra.runtime.memory.v4 binary snapshot",
+	)
 	flag.Parse()
-	if *reportPath == "" {
+	if flag.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "error: positional arguments are forbidden")
+		os.Exit(2)
+	}
+	if strings.TrimSpace(*telemetrySnapshotPath) != "" {
+		if *contractsOnly || strings.TrimSpace(*reportPath) != "" ||
+			strings.TrimSpace(*allocReportPath) != "" {
+			fmt.Fprintln(
+				os.Stderr,
+				"error: --telemetry-snapshot is mutually exclusive with report modes",
+			)
+			os.Exit(2)
+		}
+		if err := validateMemoryTelemetrySnapshot(*telemetrySnapshotPath); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if strings.TrimSpace(*reportPath) == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")
 		os.Exit(2)
 	}
@@ -161,6 +209,20 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func validateMemoryTelemetrySnapshot(path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(raw); err != nil {
+		return fmt.Errorf("validate telemetry snapshot structure: %w", err)
+	}
+	if err := runtimeabi.ValidateMemoryTelemetryV4FunctionalInvariants(raw); err != nil {
+		return fmt.Errorf("validate telemetry snapshot invariants: %w", err)
+	}
+	return nil
 }
 
 func validateMemoryReport(path string) error {
@@ -207,6 +269,7 @@ func readMemoryReport(path string) (memoryReport, error) {
 			err,
 		)
 	}
+	report.raw = append([]byte(nil), raw...)
 	return report, nil
 }
 
@@ -896,14 +959,17 @@ func shouldCompareReportSiteID(id string) bool {
 }
 
 func validateReport(report memoryReport) error {
+	if len(report.raw) > 0 {
+		return memoryfacts.ValidateReportJSON(report.raw)
+	}
 	var issues []string
-	if report.SchemaVersion != reportSchemaV1 {
+	if report.SchemaVersion != reportSchemaV2 {
 		issues = append(
 			issues,
 			fmt.Sprintf(
 				"schema_version is %q, want %q",
 				report.SchemaVersion,
-				reportSchemaV1,
+				reportSchemaV2,
 			),
 		)
 	}

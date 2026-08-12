@@ -26,17 +26,17 @@ func TestLinuxX64DomainMoveZeroEntryIsMutationFree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("domain move zero child: %v", err)
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-		t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v", err)
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+		t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v", err)
 	}
 	counters := telemetryCountersForScopeForTest(
 		t,
 		output,
-		runtimeabi.MemoryTelemetryV3ScopeProcess,
+		runtimeabi.MemoryTelemetryV4ScopeProcess,
 		runtimeabi.MemoryProcessRootDomainHandleV2,
 	)
-	if counters[runtimeabi.MemoryTelemetryV3CounterActorMovedBytes] != 0 ||
-		counters[runtimeabi.MemoryTelemetryV3CounterActorLogicalPayloadBytes] != 0 {
+	if counters[runtimeabi.MemoryTelemetryV4CounterActorMovedBytes] != 0 ||
+		counters[runtimeabi.MemoryTelemetryV4CounterActorLogicalPayloadBytes] != 0 {
 		t.Fatalf("zero-entry actor transfer counters = %+v", counters)
 	}
 }
@@ -56,17 +56,17 @@ func TestLinuxX64DomainMoveDirectRoundTripClosesSourceDomain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("domain move direct child: %v", err)
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-		t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v", err)
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+		t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v", err)
 	}
 	counters := telemetryCountersForScopeForTest(
 		t,
 		output,
-		runtimeabi.MemoryTelemetryV3ScopeProcess,
+		runtimeabi.MemoryTelemetryV4ScopeProcess,
 		runtimeabi.MemoryProcessRootDomainHandleV2,
 	)
-	if counters[runtimeabi.MemoryTelemetryV3CounterTaskMovedBytes] != 2*65536 ||
-		counters[runtimeabi.MemoryTelemetryV3CounterTaskLogicalPayloadBytes] != 2*65536 {
+	if counters[runtimeabi.MemoryTelemetryV4CounterTaskMovedBytes] != 2*65536 ||
+		counters[runtimeabi.MemoryTelemetryV4CounterTaskLogicalPayloadBytes] != 2*65536 {
 		t.Fatalf("direct round-trip transfer counters = %+v", counters)
 	}
 }
@@ -86,17 +86,17 @@ func TestLinuxX64DomainMoveSpanRoundTripClosesSourceDomain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("domain move span child: %v", err)
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-		t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v", err)
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+		t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v", err)
 	}
 	counters := telemetryCountersForScopeForTest(
 		t,
 		output,
-		runtimeabi.MemoryTelemetryV3ScopeProcess,
+		runtimeabi.MemoryTelemetryV4ScopeProcess,
 		runtimeabi.MemoryProcessRootDomainHandleV2,
 	)
-	if counters[runtimeabi.MemoryTelemetryV3CounterTaskMovedBytes] != 40 ||
-		counters[runtimeabi.MemoryTelemetryV3CounterTaskLogicalPayloadBytes] != 34 {
+	if counters[runtimeabi.MemoryTelemetryV4CounterTaskMovedBytes] != 40 ||
+		counters[runtimeabi.MemoryTelemetryV4CounterTaskLogicalPayloadBytes] != 34 {
 		t.Fatalf("span round-trip transfer counters = %+v", counters)
 	}
 }
@@ -173,17 +173,17 @@ func TestLinuxX64DomainMoveBudgetFailureIsMutationFree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("domain move budget child: %v; output=%q", err, output)
 	}
-	if err := runtimeabi.ValidateMemoryTelemetryV3Snapshot(output); err != nil {
-		t.Fatalf("ValidateMemoryTelemetryV3Snapshot: %v", err)
+	if err := runtimeabi.ValidateMemoryTelemetryV4Snapshot(output); err != nil {
+		t.Fatalf("ValidateMemoryTelemetryV4Snapshot: %v", err)
 	}
 	counters := telemetryCountersForScopeForTest(
 		t,
 		output,
-		runtimeabi.MemoryTelemetryV3ScopeProcess,
+		runtimeabi.MemoryTelemetryV4ScopeProcess,
 		runtimeabi.MemoryProcessRootDomainHandleV2,
 	)
-	if counters[runtimeabi.MemoryTelemetryV3CounterTaskMovedBytes] != 0 ||
-		counters[runtimeabi.MemoryTelemetryV3CounterTaskLogicalPayloadBytes] != 0 {
+	if counters[runtimeabi.MemoryTelemetryV4CounterTaskMovedBytes] != 0 ||
+		counters[runtimeabi.MemoryTelemetryV4CounterTaskLogicalPayloadBytes] != 0 {
 		t.Fatalf("failed transfer published telemetry = %+v", counters)
 	}
 }

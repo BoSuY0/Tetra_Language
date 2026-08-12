@@ -17,6 +17,8 @@ func TestT12ProofCarryingActorAndTaskMovesPlanBoundaryDomains(t *testing.T) {
 		wantStorage StorageClass
 		wantDomain  runtimeabi.MemoryDomainKind
 		wantOwner   string
+		wantID      string
+		wantBudget  uint64
 	}{
 		{
 			name:        "actor",
@@ -26,6 +28,8 @@ func TestT12ProofCarryingActorAndTaskMovesPlanBoundaryDomains(t *testing.T) {
 			wantStorage: StorageActorMoveRegion,
 			wantDomain:  runtimeabi.DomainActor,
 			wantOwner:   "worker",
+			wantID:      "domain:actor:worker",
+			wantBudget:  runtimeabi.MemoryActorBudgetBytesV2,
 		},
 		{
 			name:        "task",
@@ -35,6 +39,8 @@ func TestT12ProofCarryingActorAndTaskMovesPlanBoundaryDomains(t *testing.T) {
 			wantStorage: StorageTaskRegion,
 			wantDomain:  runtimeabi.DomainTask,
 			wantOwner:   "worker",
+			wantID:      "domain:task:worker",
+			wantBudget:  runtimeabi.MemoryTaskBudgetBytesV2,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -79,12 +85,16 @@ func TestT12ProofCarryingActorAndTaskMovesPlanBoundaryDomains(t *testing.T) {
 				)
 			}
 			if alloc.Domain == nil || alloc.Domain.Kind != test.wantDomain ||
-				alloc.Domain.OwnerID != test.wantOwner {
+				alloc.Domain.OwnerID != test.wantOwner ||
+				alloc.Domain.DomainID != test.wantID ||
+				alloc.Domain.BudgetBytes != int64(test.wantBudget) {
 				t.Fatalf(
-					"domain = %+v, want %s owner %q",
+					"domain = %+v, want %s %q owner %q budget %d",
 					alloc.Domain,
 					test.wantDomain,
+					test.wantID,
 					test.wantOwner,
+					test.wantBudget,
 				)
 			}
 			if !containsString(alloc.ProofIDs, "proof:domain_move:"+test.name+":xs") {

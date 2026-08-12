@@ -8828,7 +8828,7 @@ func validateMemoryFuzzTextList(label string, values []string) []string {
 
 func memoryFuzzReportValidationFailureWitness() error {
 	report := memoryfacts.Report{
-		SchemaVersion: memoryfacts.ReportSchemaV1,
+		SchemaVersion: memoryfacts.ReportSchemaV2,
 		Rows: []memoryfacts.ReportRow{{
 			ProgramID:       "memory-fuzz-oracle",
 			FunctionID:      "main",

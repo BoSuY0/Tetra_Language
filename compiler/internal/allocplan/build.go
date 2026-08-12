@@ -735,10 +735,10 @@ func domainForEvidence(
 			evidence.TransferKind ==
 				memoryfacts.TransferCopy):
 		domain = runtimeabi.TaskMemoryDomain(
-			evidence.DomainOwnerID,
+			typedRuntimeDomainOwner("task", evidence.DomainOwnerID),
 			"domain:process",
 			allocationLifetimeFromEvidence(evidence),
-			0,
+			int64(runtimeabi.MemoryTaskBudgetBytesV2),
 		)
 	case evidence.DomainKind == memoryfacts.DomainActor &&
 		strings.TrimSpace(evidence.DomainOwnerID) != "" &&
@@ -749,17 +749,17 @@ func domainForEvidence(
 			evidence.TransferKind ==
 				memoryfacts.TransferCopy):
 		domain = runtimeabi.ActorMemoryDomain(
-			evidence.DomainOwnerID,
+			typedRuntimeDomainOwner("actor", evidence.DomainOwnerID),
 			"domain:process",
 			allocationLifetimeFromEvidence(evidence),
-			0,
+			int64(runtimeabi.MemoryActorBudgetBytesV2),
 		)
 	case requestDomainProofValid(evidence):
 		domain = runtimeabi.RequestMemoryDomain(
-			evidence.DomainOwnerID,
+			typedRuntimeDomainOwner("request", evidence.DomainOwnerID),
 			"domain:process",
 			allocationLifetimeFromEvidence(evidence),
-			0,
+			int64(runtimeabi.MemoryRequestBudgetBytesV2),
 		)
 	case alloc.Escape ==
 		EscapeUnsafe ||
@@ -777,6 +777,15 @@ func domainForEvidence(
 	domain.RequestedBytes = requested
 	domain.ReservedBytes = reserved
 	return &domain
+}
+
+func typedRuntimeDomainOwner(kind string, ownerID string) string {
+	ownerID = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ownerID), "domain:"))
+	prefix := kind + ":"
+	if strings.HasPrefix(ownerID, prefix) {
+		return ownerID
+	}
+	return prefix + ownerID
 }
 
 func allocationLifetimeFromEvidence(evidence memoryfacts.AllocationEvidence) string {

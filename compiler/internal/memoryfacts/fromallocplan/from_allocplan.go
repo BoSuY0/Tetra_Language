@@ -6,6 +6,7 @@ import (
 
 	"tetra_language/compiler/internal/allocplan"
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 type plirFactKey struct {
@@ -162,7 +163,7 @@ func addAllocPlanFacts(
 				validationState = ValidationPass
 				validatorName = "allocation_lowering_validator"
 			}
-			id, err := graph.AddFact(Fact{
+			fact := Fact{
 				ID:         FactID(fmt.Sprintf("allocplan:%s:%s", fn.Name, alloc.ID)),
 				FunctionID: fn.Name,
 				ValueID:    alloc.ValueID,
@@ -187,7 +188,9 @@ func addAllocPlanFacts(
 				ValidatorName:         validatorName,
 				CostClass:             costClassForAllocFact(claim, alloc),
 				Reason:                alloc.Reason,
-			})
+			}
+			applyAllocPlanDomainIdentity(&fact, alloc.Domain)
+			id, err := graph.AddFact(fact)
 			if err != nil {
 				return err
 			}
@@ -200,6 +203,41 @@ func addAllocPlanFacts(
 		}
 	}
 	return nil
+}
+
+func applyAllocPlanDomainIdentity(fact *Fact, domain *runtimeabi.MemoryDomain) {
+	if fact == nil || domain == nil {
+		return
+	}
+	var mode string
+	var budget uint64
+	switch domain.Kind {
+	case runtimeabi.DomainProcess:
+		mode = "unlimited"
+	case runtimeabi.DomainTask:
+		mode = "finite"
+		budget = runtimeabi.MemoryTaskBudgetBytesV2
+	case runtimeabi.DomainActor:
+		mode = "finite"
+		budget = runtimeabi.MemoryActorBudgetBytesV2
+	case runtimeabi.DomainRequest:
+		mode = "finite"
+		budget = runtimeabi.MemoryRequestBudgetBytesV2
+	default:
+		return
+	}
+	if domain.BudgetBytes < 0 || uint64(domain.BudgetBytes) != budget {
+		return
+	}
+	fact.DomainKind = DomainKind(domain.Kind)
+	fact.DomainID = domain.DomainID
+	fact.DomainOwnerID = domain.OwnerID
+	fact.BudgetMode = mode
+	fact.BudgetBytes = allocPlanBudgetPointer(budget)
+}
+
+func allocPlanBudgetPointer(value uint64) *uint64 {
+	return &value
 }
 
 func allocMemoryRefKey(functionName string, valueID string) string {

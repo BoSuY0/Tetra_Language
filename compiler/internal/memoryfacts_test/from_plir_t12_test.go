@@ -5,6 +5,7 @@ import (
 
 	. "tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/plir"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 func TestT12FromPLIREmitsTypedActorMoveDomainEvidence(t *testing.T) {
@@ -68,10 +69,13 @@ func TestT12FromPLIREmitsTypedActorMoveDomainEvidence(t *testing.T) {
 	if evidence.EscapeState != EscapeActor {
 		t.Fatalf("escape = %q, want actor", evidence.EscapeState)
 	}
-	if evidence.DomainKind != DomainActor || evidence.DomainOwnerID != "actor:worker" {
+	if evidence.DomainKind != DomainActor ||
+		evidence.DomainID != "domain:actor:worker" ||
+		evidence.DomainOwnerID != "worker" {
 		t.Fatalf(
-			"domain evidence = %s/%q, want actor/worker",
+			"domain evidence = %s/%q/%q, want actor/domain:actor:worker/worker",
 			evidence.DomainKind,
+			evidence.DomainID,
 			evidence.DomainOwnerID,
 		)
 	}
@@ -82,5 +86,21 @@ func TestT12FromPLIREmitsTypedActorMoveDomainEvidence(t *testing.T) {
 			"transfer evidence = %+v, want proof-carrying consumed actor move",
 			evidence,
 		)
+	}
+	report := BuildReportFromGraph(graph)
+	if err := ValidateReport(report); err != nil {
+		t.Fatalf("ValidateReport: %v", err)
+	}
+	var actorSummary *ReportDomainSummary
+	for index := range report.DomainSummaries {
+		if report.DomainSummaries[index].DomainID == "domain:actor:worker" {
+			actorSummary = &report.DomainSummaries[index]
+			break
+		}
+	}
+	if actorSummary == nil || actorSummary.DomainOwnerID != "worker" ||
+		actorSummary.BudgetMode != ReportBudgetFinite ||
+		actorSummary.BudgetBytes != runtimeabi.MemoryActorBudgetBytesV2 {
+		t.Fatalf("actor domain summary = %+v, want exact runtime budget", actorSummary)
 	}
 }

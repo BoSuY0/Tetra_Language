@@ -123,14 +123,23 @@ func TestValidateRejectsSameCommitMismatch(t *testing.T) {
 func TestValidateRejectsProofWithoutMemoryFact(t *testing.T) {
 	err := Validate(
 		[]byte(validProofReport()),
-		Options{
-			MemoryReport: []byte(
-				`{"schema_version":"tetra.memory-report.v1","rows":[]}`,
-			),
-		},
+		Options{MemoryReport: []byte(emptyMemoryReportV2())},
 	)
 	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("Validate error = %v, want missing memory fact rejection", err)
+	}
+}
+
+func TestValidateRejectsSchemaOnlyMemoryReportV2Restamp(t *testing.T) {
+	err := Validate(
+		[]byte(validProofReport()),
+		Options{MemoryReport: []byte(
+			`{"rows":[],"schema_version":"tetra.memory-report.v2"}` + "\n",
+		)},
+	)
+	if err == nil || !strings.Contains(err.Error(), "domain_summaries") ||
+		!strings.Contains(err.Error(), "budget_rollup") {
+		t.Fatalf("Validate error = %v, want report-v2 projection rejection", err)
 	}
 }
 
@@ -404,7 +413,17 @@ func validProofReport() string {
 
 func validMemoryReport() string {
 	return `{
-  "schema_version": "tetra.memory-report.v1",
+  "budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+  "domain_summaries": [
+    {
+      "budget_bytes": 0,
+      "budget_mode": "unlimited",
+      "domain_id": "domain:process",
+      "domain_kind": "process",
+      "domain_owner_id": "current",
+      "row_count": 0
+    }
+  ],
   "rows": [
     {
       "program_id": "program",
@@ -431,6 +450,25 @@ func validMemoryReport() string {
       "cost_class": "instrumentation_only",
       "reason": "fixture island proof"
     }
-  ]
-}`
+  ],
+  "schema_version": "tetra.memory-report.v2"
+}` + "\n"
+}
+
+func emptyMemoryReportV2() string {
+	return `{
+  "budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+  "domain_summaries": [
+    {
+      "budget_bytes": 0,
+      "budget_mode": "unlimited",
+      "domain_id": "domain:process",
+      "domain_kind": "process",
+      "domain_owner_id": "current",
+      "row_count": 0
+    }
+  ],
+  "rows": [],
+  "schema_version": "tetra.memory-report.v2"
+}` + "\n"
 }

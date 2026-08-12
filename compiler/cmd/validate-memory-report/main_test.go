@@ -7,11 +7,17 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"tetra_language/compiler/internal/memoryfacts"
 )
 
-func TestValidateMemoryReportAcceptsSchemaV1(t *testing.T) {
+func TestValidateMemoryReportAcceptsSchemaV2(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
-	if err := os.WriteFile(path, []byte(validSchemaV1MemoryReport()), 0o644); err != nil {
+	if err := os.WriteFile(
+		path,
+		[]byte(canonicalMemoryReportString(t, validSchemaV2MemoryReport())),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateMemoryReport(path); err != nil {
@@ -22,7 +28,7 @@ func TestValidateMemoryReportAcceptsSchemaV1(t *testing.T) {
 func TestReadMemoryReportAcceptsCurrentProducerMetadata(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := `{
-  "schema_version": "tetra.memory-report.v1",
+  "schema_version": "tetra.memory-report.v2",
   "rows": [{
     "contract_schema": "tetra.semantic.function-contract.v1",
     "contract_digest": "sha256:fixture",
@@ -47,7 +53,7 @@ func TestReadMemoryReportAcceptsCurrentProducerMetadata(t *testing.T) {
 func TestValidateMemoryReportRejectsValidatedClaimWithoutFact(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"source_fact_id": "fact:raw:root"`,
 		`"source_fact_id": ""`,
 		1,
@@ -64,7 +70,7 @@ func TestValidateMemoryReportRejectsValidatedClaimWithoutFact(t *testing.T) {
 func TestValidateMemoryReportRejectsStorageClaimWithoutArtifact(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0"`,
 		`"lowered_artifact_id": ""`,
 		1,
@@ -85,12 +91,12 @@ func TestValidateMemoryReportWithAllocReportRejectsFakeLoweredArtifactID(t *test
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0"`,
 		`"lowered_artifact_id": "ir:main:missing:Heap"`,
 		1,
 	)
-	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
+	if err := os.WriteFile(reportPath, []byte(canonicalMemoryReportString(t, raw)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	allocPath := filepath.Join(dir, "alloc-report.json")
@@ -114,12 +120,12 @@ func TestValidateMemoryReportWithAllocReportAcceptsMatchingLoweredArtifactID(
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0"`,
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0:Heap"`,
 		1,
 	)
-	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
+	if err := os.WriteFile(reportPath, []byte(canonicalMemoryReportString(t, raw)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	allocPath := filepath.Join(dir, "alloc-report.json")
@@ -139,12 +145,12 @@ func TestValidateMemoryReportWithAllocReportAcceptsExplicitLoweredArtifactID(
 	reportPath := filepath.Join(dir, "memory-report.json")
 	const explicitID = "ir:main:40:40:alloc_bytes"
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0"`,
 		`"lowered_artifact_id": "`+explicitID+`"`,
 		1,
 	)
-	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
+	if err := os.WriteFile(reportPath, []byte(canonicalMemoryReportString(t, raw)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	allocReport := strings.Replace(
@@ -169,7 +175,7 @@ func TestValidateMemoryReportWithAllocReportAllowsLoweringStyleSiteIDs(t *testin
 	reportPath := filepath.Join(dir, "memory-report.json")
 	const explicitID = "ir:main:40:40:alloc_bytes"
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"site_id": "alloc:main:1:1",`,
 		`"site_id": "`+explicitID+`",
       "allocation_site_id": "core.__alloc_bytes_internal",`,
@@ -181,7 +187,7 @@ func TestValidateMemoryReportWithAllocReportAllowsLoweringStyleSiteIDs(t *testin
 		`"lowered_artifact_id": "`+explicitID+`"`,
 		1,
 	)
-	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
+	if err := os.WriteFile(reportPath, []byte(canonicalMemoryReportString(t, raw)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	allocReport := strings.Replace(
@@ -205,12 +211,12 @@ func TestValidateMemoryReportWithAllocReportAcceptsDomainMetadata(t *testing.T) 
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0"`,
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0:Heap"`,
 		1,
 	)
-	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
+	if err := os.WriteFile(reportPath, []byte(canonicalMemoryReportString(t, raw)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	allocReport := strings.Replace(
@@ -245,12 +251,12 @@ func TestValidateMemoryReportWithAllocReportRejectsInvalidDomainMetadata(t *test
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0"`,
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0:Heap"`,
 		1,
 	)
-	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
+	if err := os.WriteFile(reportPath, []byte(canonicalMemoryReportString(t, raw)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	allocReport := strings.Replace(
@@ -286,12 +292,12 @@ func TestValidateMemoryReportWithAllocReportRejectsMissingAllocationLengthContra
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0"`,
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0:Heap"`,
 		1,
 	)
-	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
+	if err := os.WriteFile(reportPath, []byte(canonicalMemoryReportString(t, raw)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	allocReport := validSchemaV2AllocationReport()
@@ -325,12 +331,12 @@ func TestValidateMemoryReportWithAllocReportRejectsHeapAllocationWithoutReasonCo
 	dir := t.TempDir()
 	reportPath := filepath.Join(dir, "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0"`,
 		`"lowered_artifact_id": "ir:main:alloc_bytes:0:Heap"`,
 		1,
 	)
-	if err := os.WriteFile(reportPath, []byte(raw), 0o644); err != nil {
+	if err := os.WriteFile(reportPath, []byte(canonicalMemoryReportString(t, raw)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	allocReport := removeJSONLineContaining(
@@ -355,7 +361,7 @@ func TestValidateMemoryReportWithAllocReportRejectsHeapAllocationWithoutReasonCo
 func TestValidateMemoryReportRejectsPartialStorageFields(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"actual_lowering_storage": "Heap"`,
 		`"actual_lowering_storage": ""`,
 		1,
@@ -373,7 +379,7 @@ func TestValidateMemoryReportRejectsPartialStorageFields(t *testing.T) {
 func TestValidateMemoryReportRejectsUnknownStorageClass(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"planned_storage": "Heap"`,
 		`"planned_storage": "Mystery"`,
 		1,
@@ -390,7 +396,7 @@ func TestValidateMemoryReportRejectsUnknownStorageClass(t *testing.T) {
 func TestValidateMemoryReportRejectsIslandBackedRowMissingEpoch(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"source_fact_id": "fact:raw:root"`,
 		("\"island_id\": \"islan"+
 			"d:main:0\",")+"\n      "+("\"base_id\": \"alloc:m"+
@@ -428,7 +434,7 @@ func TestValidateMemoryReportRejectsIslandBackedRowMissingEpoch(t *testing.T) {
 func TestValidateMemoryReportRejectsValidatedStackClaimLoweringAsHeap(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"claim": "allocation_base_metadata"`,
 		`"claim": "storage_lowering"`,
 		1,
@@ -477,7 +483,7 @@ func TestValidateMemoryReportRejectsValidatedTaskActorRegionStorageWithoutRuntim
 		t.Run(storage, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "memory-report.json")
 			raw := strings.Replace(
-				validSchemaV1MemoryReport(),
+				validSchemaV2MemoryReport(),
 				`"claim": "allocation_base_metadata"`,
 				`"claim": "storage_lowering"`,
 				1,
@@ -535,7 +541,7 @@ func TestValidateMemoryReportRejectsValidatedTaskActorRegionStorageWithoutRuntim
 func TestValidateMemoryReportRejectsValidatedClaimWithoutValidatorName(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"validator_name": "raw_bounds_validator"`,
 		`"validator_name": ""`,
 		1,
@@ -552,7 +558,7 @@ func TestValidateMemoryReportRejectsValidatedClaimWithoutValidatorName(t *testin
 func TestValidateMemoryReportRejectsWhitespaceRequiredFields(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"source_fact_id": "fact:raw:root"`,
 		`"source_fact_id": "   "`,
 		1,
@@ -581,7 +587,7 @@ func TestValidateMemoryReportRejectsWhitespaceRequiredFields(t *testing.T) {
 func TestValidateMemoryReportRejectsDuplicateSourceFactID(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		"\n    }\n  ]",
 		("\n    },\n    {\n      \"program_id\": \"program\",\n      \"f" +
 			"unction_id\": \"main\",\n      \"site_id\": \"alloc:main:1:2\"" +
@@ -611,7 +617,7 @@ func TestValidateMemoryReportRejectsDuplicateSourceFactID(t *testing.T) {
 func TestValidateMemoryReportRejectsNonDeterministicSourceFactIDOrder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		"\n    }\n  ]",
 		("\n    },\n    {\n      \"program_id\": \"program\",\n      \"f" +
 			"unction_id\": \"main\",\n      \"site_id\": \"alloc:main:1:2\"" +
@@ -645,7 +651,7 @@ func TestValidateMemoryReportRejectsV1DerivedBorrowRowsWithoutParent(t *testing.
 		t.Run(claim, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "memory-report.json")
 			raw := strings.Replace(
-				validSchemaV1MemoryReport(),
+				validSchemaV2MemoryReport(),
 				`"claim": "allocation_base_metadata"`,
 				`"claim": "`+claim+`"`,
 				1,
@@ -691,7 +697,7 @@ func TestValidateMemoryReportRejectsV2DerivedRowsWithoutParent(t *testing.T) {
 		t.Run(claim, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "memory-report.json")
 			raw := strings.Replace(
-				validSchemaV1MemoryReport(),
+				validSchemaV2MemoryReport(),
 				`"claim": "allocation_base_metadata"`,
 				`"claim": "`+claim+`"`,
 				1,
@@ -737,7 +743,7 @@ func TestValidateMemoryReportRejectsV3DerivedRowsWithoutParent(t *testing.T) {
 		t.Run(claim, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "memory-report.json")
 			raw := strings.Replace(
-				validSchemaV1MemoryReport(),
+				validSchemaV2MemoryReport(),
 				`"claim": "allocation_base_metadata"`,
 				`"claim": "`+claim+`"`,
 				1,
@@ -784,7 +790,7 @@ func TestValidateMemoryReportRejectsV4DerivedRowsWithoutParent(t *testing.T) {
 		t.Run(claim, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "memory-report.json")
 			raw := strings.Replace(
-				validSchemaV1MemoryReport(),
+				validSchemaV2MemoryReport(),
 				`"claim": "allocation_base_metadata"`,
 				`"claim": "`+claim+`"`,
 				1,
@@ -1012,7 +1018,7 @@ func TestValidateMemoryReportRejectsB03CopyIntoRowsWithoutParent(t *testing.T) {
 		t.Run(claim, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "memory-report.json")
 			raw := strings.Replace(
-				validSchemaV1MemoryReport(),
+				validSchemaV2MemoryReport(),
 				`"claim": "allocation_base_metadata"`,
 				`"claim": "`+claim+`"`,
 				1,
@@ -1124,7 +1130,7 @@ func TestValidateMemoryReportRejectsB03CopyIntoRowsWithoutParent(t *testing.T) {
 
 func TestValidateMemoryReportRejectsTrailingData(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
-	raw := validSchemaV1MemoryReport() + "\n" + validSchemaV1MemoryReport()
+	raw := validSchemaV2MemoryReport() + "\n" + validSchemaV2MemoryReport()
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1137,7 +1143,7 @@ func TestValidateMemoryReportRejectsTrailingData(t *testing.T) {
 func TestValidateMemoryReportRejectsUnknownAliasState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"reason": "verified core.__alloc_bytes_internal root"`,
 		`"alias_state": "mystery_alias",`+"\n      "+`"reason": "verified core.__alloc_bytes_internal root"`,
 		1,
@@ -1159,7 +1165,7 @@ func TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState(
 ) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"claim": "allocation_base_metadata"`,
 		`"claim": "no_alias"`,
 		1,
@@ -1185,7 +1191,7 @@ func TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState(
 func TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"provenance_class": "unsafe_verified_root"`,
 		`"provenance_class": "safe_known"`,
 		1,
@@ -1208,7 +1214,7 @@ func TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown(t *testing.T) {
 func TestValidateMemoryReportRejectsSafeBorrowedFromUnsafeUnknown(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"provenance_class": "unsafe_verified_root"`,
 		`"provenance_class": "safe_borrowed"`,
 		1,
@@ -1289,7 +1295,7 @@ func TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotion(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "memory-report.json")
 			raw := strings.Replace(
-				validSchemaV1MemoryReport(),
+				validSchemaV2MemoryReport(),
 				`"claim": "allocation_base_metadata"`,
 				`"claim": "`+tc.claim+`"`,
 				1,
@@ -1330,7 +1336,7 @@ func TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotion(t *testing.T) 
 func TestValidateMemoryReportRejectsDynamicRawOffsetZeroCostPromotion(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"function_id": "main"`,
 		`"function_id": "read_at"`,
 		1,
@@ -1435,7 +1441,7 @@ func TestValidateMemoryReportRejectsValidatedCapMemAsProof(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "memory-report.json")
 			raw := strings.Replace(
-				validSchemaV1MemoryReport(),
+				validSchemaV2MemoryReport(),
 				`"claim": "allocation_base_metadata"`,
 				`"claim": "`+tc.claim+`"`,
 				1,
@@ -1498,7 +1504,7 @@ func TestValidateMemoryReportRejectsValidatedCapMemAsProof(t *testing.T) {
 func TestValidateMemoryReportRejectsMissingCostClass(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		"\n      \"cost_class\": \"zero_cost_proven\",",
 		"",
 		1,
@@ -1515,7 +1521,7 @@ func TestValidateMemoryReportRejectsMissingCostClass(t *testing.T) {
 func TestValidateMemoryReportRejectsUnknownCostClass(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"cost_class": "zero_cost_proven"`,
 		`"cost_class": "mystery_cost"`,
 		1,
@@ -1535,7 +1541,7 @@ func TestValidateMemoryReportRejectsUnknownCostClass(t *testing.T) {
 func TestValidateMemoryReportRejectsConservativeZeroCost(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"claim": "allocation_base_metadata"`,
 		`"claim": "callback_inout_conservative"`,
 		1,
@@ -1609,7 +1615,7 @@ func TestValidateMemoryReportRejectsConservativeZeroCost(t *testing.T) {
 func TestValidateMemoryReportRejectsUnvalidatedStorageLoweringZeroCost(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"claim": "allocation_base_metadata"`,
 		`"claim": "storage_lowering"`,
 		1,
@@ -1679,7 +1685,7 @@ func TestValidateMemoryReportRejectsDynamicOptimizationWithoutNormalBuildCheck(
 ) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"claim": "allocation_base_metadata"`,
 		`"claim": "bounds_check_eliminated"`,
 		1,
@@ -1705,7 +1711,7 @@ func TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID(
 ) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"claim": "allocation_base_metadata"`,
 		`"claim": "bounds_check_eliminated"`,
 		1,
@@ -1781,7 +1787,7 @@ func TestValidateMemoryReportRejectsUnsafeUnknownProvenanceKnownClaim(t *testing
 func TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaim(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"claim": "allocation_base_metadata"`,
 		`"claim": "provenance_known"`,
 		1,
@@ -1834,7 +1840,7 @@ func TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaim(t *testing.T)
 func TestValidateMemoryReportRejectsUnsafeUnknownTrustedStorage(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
 	raw := strings.Replace(
-		validSchemaV1MemoryReport(),
+		validSchemaV2MemoryReport(),
 		`"provenance_class": "unsafe_verified_root"`,
 		`"provenance_class": "unsafe_unknown"`,
 		1,
@@ -1874,7 +1880,7 @@ func TestValidateMemoryReportRejectsUnsafeVerifiedRootTrustedStorage(t *testing.
 		t.Run(storage, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "memory-report.json")
 			raw := strings.Replace(
-				validSchemaV1MemoryReport(),
+				validSchemaV2MemoryReport(),
 				`"planned_storage": "Heap"`,
 				`"planned_storage": "`+storage+`"`,
 				1,
@@ -1914,7 +1920,11 @@ func TestValidateMemoryReportRejectsUnsafeVerifiedRootTrustedStorage(t *testing.
 
 func TestValidateMemoryReportAcceptsConservativeUnknownRawPointer(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
-	if err := os.WriteFile(path, []byte(conservativeUnknownRawPointerReport()), 0o644); err != nil {
+	if err := os.WriteFile(
+		path,
+		[]byte(canonicalMemoryReportString(t, conservativeUnknownRawPointerReport())),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateMemoryReport(path); err != nil {
@@ -1924,7 +1934,11 @@ func TestValidateMemoryReportAcceptsConservativeUnknownRawPointer(t *testing.T) 
 
 func TestValidateMemoryReportAcceptsRawSliceRejectedEvidenceRows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory-report.json")
-	if err := os.WriteFile(path, []byte(rawSliceRejectedMemoryReport()), 0o644); err != nil {
+	if err := os.WriteFile(
+		path,
+		[]byte(canonicalMemoryReportString(t, rawSliceRejectedMemoryReport())),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateMemoryReport(path); err != nil {
@@ -1981,7 +1995,7 @@ func TestValidateMemoryReportRejectsValidatedCallbackInoutConservativeRow(
 	t *testing.T,
 ) {
 	raw := `{
-  "schema_version": "tetra.memory-report.v1",
+  "schema_version": "tetra.memory-report.v2",
   "rows": [
     {
       "program_id": "program",
@@ -2026,6 +2040,14 @@ func canonicalMemoryReportString(t *testing.T, raw string) string {
 	if err := json.Unmarshal([]byte(raw), &report); err != nil {
 		t.Fatalf("parse memory report fixture: %v", err)
 	}
+	report.SchemaVersion = reportSchemaV2
+	report.DomainSummaries = []memoryfacts.ReportDomainSummary{{
+		BudgetMode:    memoryfacts.ReportBudgetUnlimited,
+		DomainID:      "domain:process",
+		DomainKind:    memoryfacts.DomainProcess,
+		DomainOwnerID: "current",
+	}}
+	report.BudgetRollup = memoryfacts.ReportBudgetRollup{UnlimitedDomainCount: 1}
 	sort.SliceStable(report.Rows, func(i, j int) bool {
 		return compareMemoryReportRows(report.Rows[i], report.Rows[j]) < 0
 	})
@@ -2033,12 +2055,20 @@ func canonicalMemoryReportString(t *testing.T, raw string) string {
 	if err != nil {
 		t.Fatalf("marshal canonical memory report fixture: %v", err)
 	}
-	return string(out)
+	var generic any
+	if err := json.Unmarshal(out, &generic); err != nil {
+		t.Fatalf("parse intermediate memory report fixture: %v", err)
+	}
+	out, err = json.Marshal(generic)
+	if err != nil {
+		t.Fatalf("marshal sorted memory report fixture: %v", err)
+	}
+	return string(append(out, '\n'))
 }
 
-func validSchemaV1MemoryReport() string {
+func validSchemaV2MemoryReport() string {
 	return `{
-  "schema_version": "tetra.memory-report.v1",
+  "schema_version": "tetra.memory-report.v2",
   "rows": [
     {
       "program_id": "program",
@@ -2109,7 +2139,7 @@ func removeJSONLineContaining(raw string, needle string) string {
 
 func memoryIdealV5UnsafeContractReport() string {
 	return `{
-  "schema_version": "tetra.memory-report.v1",
+  "schema_version": "tetra.memory-report.v2",
   "rows": [
     {
       "program_id": "program",
@@ -2181,7 +2211,7 @@ func memoryIdealV5UnsafeContractReport() string {
 
 func memoryIdealV6BoundsReport() string {
 	return `{
-  "schema_version": "tetra.memory-report.v1",
+  "schema_version": "tetra.memory-report.v2",
   "rows": [
     {
       "program_id": "program",
@@ -2260,7 +2290,7 @@ func memoryIdealV6BoundsReport() string {
 
 func memoryIdealV7FFIReport() string {
 	return `{
-  "schema_version": "tetra.memory-report.v1",
+  "schema_version": "tetra.memory-report.v2",
   "rows": [
     {
       "program_id": "program",
@@ -2361,7 +2391,7 @@ func memoryIdealV7ParentlessFFIReport(claim string) string {
 		alias = "\n      \"alias_state\": \"invalidated_by_call\","
 	}
 	return `{
-  "schema_version": "tetra.memory-report.v1",
+  "schema_version": "tetra.memory-report.v2",
   "rows": [
     {
       "program_id": "program",
@@ -2384,7 +2414,7 @@ func memoryIdealV7ParentlessFFIReport(claim string) string {
 
 func rawSliceRejectedMemoryReport() string {
 	return `{
-  "schema_version": "tetra.memory-report.v1",
+  "schema_version": "tetra.memory-report.v2",
   "rows": [
     {
       "program_id": "program",
@@ -2424,7 +2454,7 @@ func rawSliceRejectedMemoryReport() string {
 
 func conservativeUnknownRawPointerReport() string {
 	return `{
-  "schema_version": "tetra.memory-report.v1",
+  "schema_version": "tetra.memory-report.v2",
   "rows": [
     {
       "program_id": "program",

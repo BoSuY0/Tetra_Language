@@ -10,6 +10,7 @@ type UnsafeClass = memoryfacts.UnsafeClass
 type StorageClass = memoryfacts.StorageClass
 type ValidationState = memoryfacts.ValidationState
 type CostClass = memoryfacts.CostClass
+type DomainKind = memoryfacts.DomainKind
 type MemoryDelta = memoryfacts.Delta
 
 const (
@@ -24,6 +25,10 @@ const (
 	CostInstrumentationOnly      = memoryfacts.CostInstrumentationOnly
 	CostUnsupportedRejected      = memoryfacts.CostUnsupportedRejected
 	CostConservativeFallback     = memoryfacts.CostConservativeFallback
+	DomainProcess                = memoryfacts.DomainProcess
+	DomainTask                   = memoryfacts.DomainTask
+	DomainActor                  = memoryfacts.DomainActor
+	DomainRequest                = memoryfacts.DomainRequest
 )
 
 var RuntimeProofRequiredStorage = memoryfacts.RuntimeProofRequiredStorage

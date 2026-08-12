@@ -749,9 +749,9 @@ uses alloc, capability, mem:
 	if err := json.Unmarshal(raw, &report); err != nil {
 		t.Fatalf("parse memory report: %v", err)
 	}
-	if report.SchemaVersion != "tetra.memory-report.v1" {
+	if report.SchemaVersion != "tetra.memory-report.v2" {
 		t.Fatalf(
-			"schema_version = %q, want tetra.memory-report.v1",
+			"schema_version = %q, want tetra.memory-report.v2",
 			report.SchemaVersion,
 		)
 	}

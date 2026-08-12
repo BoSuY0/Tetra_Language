@@ -88,7 +88,7 @@ var requiredManifestArtifacts = []requiredIntegratedArtifact{
 	{
 		Path:   "memory/island-proof-memory-report.json",
 		Kind:   "island_proof_memory_report",
-		Schema: "tetra.memory-report.v1",
+		Schema: "tetra.memory-report.v2",
 	},
 	{
 		Path:   "memory/memory-fuzz-tier1/island-proof-fuzz-summary.json",
@@ -590,7 +590,7 @@ func validateRequiredEvidence(reportDir string, gitHead string) []string {
 			issues,
 			fmt.Sprintf("island proof memory report missing or invalid: %v", err),
 		)
-	} else if schemaOf(islandMemory) != "tetra.memory-report.v1" {
+	} else if schemaOf(islandMemory) != "tetra.memory-report.v2" {
 		issues = append(
 			issues,
 			fmt.Sprintf(("island proof memory report schema is %q, want tetra.memory-"+

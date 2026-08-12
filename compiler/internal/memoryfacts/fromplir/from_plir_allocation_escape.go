@@ -78,8 +78,7 @@ func applyBoundaryTransferEvidence(fact *Fact, evidence boundaryTransferEvidence
 	if fact == nil || evidence.DomainKind == "" {
 		return
 	}
-	fact.DomainKind = evidence.DomainKind
-	fact.DomainOwnerID = evidence.DomainOwnerID
+	applyTypedDomainIdentity(fact, evidence.DomainKind, evidence.DomainOwnerID)
 	fact.TransferKind = evidence.TransferKind
 	fact.TransferProofID = evidence.TransferProofID
 	fact.SourceConsumed = evidence.SourceConsumed

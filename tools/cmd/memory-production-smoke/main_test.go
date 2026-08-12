@@ -417,7 +417,16 @@ func TestRawSliceRuntimeDiagnosticSourcesAvoidPreCallAllocationTrap(t *testing.T
 
 func TestParseMemoryReportClaimsCountsRawBoundsRows(t *testing.T) {
 	claims, err := parseMemoryReportClaims([]byte(`{
-		"schema_version": "tetra.memory-report.v1",
+		"schema_version": "tetra.memory-report.v2",
+		"budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+		"domain_summaries": [{
+			"budget_bytes": 0,
+			"budget_mode": "unlimited",
+			"domain_id": "domain:process",
+			"domain_kind": "process",
+			"domain_owner_id": "current",
+			"row_count": 0
+		}],
 		"rows": [
 			{"claim": "allocation_base_metadata"},
 			{"claim": "derived_allocation_offset"},
@@ -581,7 +590,16 @@ func TestRawPointerBoundsMetadataReportValidationUsesPairedAllocReport(t *testin
 
 func TestValidateRawPointerBoundsCorrelationRejectsClaimOnlyRows(t *testing.T) {
 	err := validateRawPointerBoundsCorrelation(requiredPassingCases(), []byte(`{
-		"schema_version": "tetra.memory-report.v1",
+		"schema_version": "tetra.memory-report.v2",
+		"budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+		"domain_summaries": [{
+			"budget_bytes": 0,
+			"budget_mode": "unlimited",
+			"domain_id": "domain:process",
+			"domain_kind": "process",
+			"domain_owner_id": "current",
+			"row_count": 0
+		}],
 		"rows": [
 			{"claim": "allocation_base_metadata"},
 			{"claim": "derived_allocation_offset"},
@@ -650,7 +668,16 @@ func TestValidateRawPointerBoundsCorrelationRejectsCapMemProofRows(t *testing.T)
 
 func TestValidateRawSliceGatewayCorrelationRejectsClaimOnlyRows(t *testing.T) {
 	err := validateRawSliceGatewayCorrelation(requiredPassingCases(), []byte(`{
-		"schema_version": "tetra.memory-report.v1",
+		"schema_version": "tetra.memory-report.v2",
+		"budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+		"domain_summaries": [{
+			"budget_bytes": 0,
+			"budget_mode": "unlimited",
+			"domain_id": "domain:process",
+			"domain_kind": "process",
+			"domain_owner_id": "current",
+			"row_count": 0
+		}],
 		"rows": [
 			{"claim": "external_unknown"},
 			{"claim": "raw_slice_verified_allocation_root"},
@@ -984,7 +1011,16 @@ func correlatedRawBoundsMemoryReport(includeChecks bool) string {
 		}
 	}
 	return `{
-		"schema_version": "tetra.memory-report.v1",
+		"schema_version": "tetra.memory-report.v2",
+		"budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+		"domain_summaries": [{
+			"budget_bytes": 0,
+			"budget_mode": "unlimited",
+			"domain_id": "domain:process",
+			"domain_kind": "process",
+			"domain_owner_id": "current",
+			"row_count": 0
+		}],
 		"rows": [
 			` + strings.Join(rows, ",\n") + `
 		]

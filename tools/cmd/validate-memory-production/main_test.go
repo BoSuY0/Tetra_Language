@@ -1107,7 +1107,10 @@ func validIslandProofVerifierReport() string {
 func validIslandProofMemoryReport() string {
 	return strings.Join([]string{
 		"{",
-		"  \"schema_version\": \"tetra.memory-report.v1\",",
+		"  \"budget_rollup\": {\"finite_budget_bytes_sum\":0,\"unlimited_domain_count\":1},",
+		("  \"domain_summaries\": [{\"budget_bytes\":0,\"budget_mode\":" +
+			"\"unlimited\",\"domain_id\":\"domain:process\",\"domain_kind\":" +
+			"\"process\",\"domain_owner_id\":\"current\",\"row_count\":0}],"),
 		"  \"rows\": [",
 		("    {\"program_id\":\"release-memory-production\",\"function_id\":\"island" +
 			"-proof-verifier-fixture\",\"site_id\":\"island:release:borrow:1\",\"source" +
@@ -1122,7 +1125,8 @@ func validIslandProofMemoryReport() string {
 			"\"validate-island-proof\",\"validator_status\":\"pass\",\"cost_class\":\"i" +
 			"nstrumentation_only\",\"reason\":\"release fixture proving independent i" +
 			"sland verifier gate\"}"),
-		"  ]",
+		"  ],",
+		"  \"schema_version\": \"tetra.memory-report.v2\"",
 		"}",
 	}, "\n") + "\n"
 }
@@ -1447,7 +1451,7 @@ func writeMemoryProductionReleaseFixture(
 			{
 				Path:   "island-proof-memory-report.json",
 				Kind:   "island_proof_memory_report",
-				Schema: "tetra.memory-report.v1",
+				Schema: "tetra.memory-report.v2",
 				Target: "linux-x64",
 				Command: ("go run ./tools/cmd/validate-island-proof --proof " +
 					"$report_dir/island-proof-verifier.json --memory-report " +

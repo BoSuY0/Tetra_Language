@@ -254,9 +254,9 @@ func parseMemoryReportEvidence(raw []byte) (memoryReportEvidence, error) {
 	if err := strictjson.DecodeExtensible(raw, &report, strictjson.DefaultLimits()); err != nil {
 		return memoryReportEvidence{}, fmt.Errorf("parse memory report: %w", err)
 	}
-	if report.SchemaVersion != "tetra.memory-report.v1" {
+	if report.SchemaVersion != "tetra.memory-report.v2" {
 		return memoryReportEvidence{}, fmt.Errorf(
-			"memory report schema_version = %q, want tetra.memory-report.v1",
+			"memory report schema_version = %q, want tetra.memory-report.v2",
 			report.SchemaVersion,
 		)
 	}

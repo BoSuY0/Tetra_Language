@@ -159,7 +159,21 @@ func writeIntegratedFixture(t *testing.T) string {
 		t,
 		filepath.Join(reportDir, "memory", "island-proof-memory-report.json"),
 		map[string]any{
-			"schema_version": "tetra.memory-report.v1",
+			"budget_rollup": map[string]any{
+				"finite_budget_bytes_sum": 0,
+				"unlimited_domain_count":  1,
+			},
+			"domain_summaries": []any{
+				map[string]any{
+					"budget_bytes":    0,
+					"budget_mode":     "unlimited",
+					"domain_id":       "domain:process",
+					"domain_kind":     "process",
+					"domain_owner_id": "current",
+					"row_count":       0,
+				},
+			},
+			"schema_version": "tetra.memory-report.v2",
 			"rows":           []any{},
 		},
 	)
@@ -384,7 +398,7 @@ func writeIntegratedFixture(t *testing.T) string {
 				map[string]any{
 					"path":   "memory/island-proof-memory-report.json",
 					"kind":   "island_proof_memory_report",
-					"schema": "tetra.memory-report.v1",
+					"schema": "tetra.memory-report.v2",
 				},
 				map[string]any{
 					"path":   "memory/memory-fuzz-tier1/island-proof-fuzz-summary.json",
