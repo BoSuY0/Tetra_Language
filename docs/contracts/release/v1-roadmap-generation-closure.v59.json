@@ -1,0 +1,120 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v59",
+  "generation": "product-orchestration-v61",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v61.json",
+      "bytes_u64": "922729",
+      "sha256": "ef1d32313f31b73961e1c60c58e4533d5f1c779441b41fb39074096a5eab9165"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v61.json",
+      "bytes_u64": "4811161",
+      "sha256": "39a301df86cbe67958f9c1ea478463765200be5115d6e7e6999a13b21ae74af2"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v60.json",
+      "bytes_u64": "32057",
+      "sha256": "3f138004f199acee7686b2bad16c6fd8b16bf55cfecd147d0678ba0d8bf536a8"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v60.json",
+      "bytes_u64": "4728212",
+      "sha256": "540eb72ddaa0a11126a93fed7b9cf8c4536f1b50cf69bbd775e05b07846d7dad"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v61.json",
+      "bytes_u64": "10450646",
+      "sha256": "ed434be0279804c662dbe9164bc826c5d1f7b5395b039709e4c7d4ee23fcb38a"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v61.json",
+      "bytes_u64": "58230651",
+      "sha256": "26b52a5ecbe05f5003536e141c06413c00a601cf6d99ed03e901a49e96ec168e"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v63.json",
+      "bytes_u64": "146100",
+      "sha256": "18356c1679eeee6a85a50b66a388bb28939231987c5318cf453e73d246693423"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v61.json",
+      "bytes_u64": "87300",
+      "sha256": "dd18961a550836ccf704af7edee6b4ee456e514b90d52bd193fc5f47b64e62d8"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v60.json",
+      "bytes_u64": "355775",
+      "sha256": "f05470811624a42f842c63ee2f52c4cd7e5584b3cd89521037c0293749795b9c"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v61.json",
+      "bytes_u64": "4021",
+      "sha256": "89ef4155c6d1aa99dc26c6ca4cc7081c054ce3ecc55d3dbf142cf8f6ba5cffc6"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v60.json",
+      "bytes_u64": "249347",
+      "sha256": "0c5cdd77c208d2c4f787eea66c868ffce6a5f23a8e170fda823e88fd1770943f"
+    },
+    {
+      "path": "docs/plans/2026-08-12-tetra-v1-product-orchestration-v61-v1-024-cli-regression-ownership.md",
+      "bytes_u64": "531",
+      "sha256": "551be1e0af100325099779ab3afbd3c132383cf6badd68030bdbc3f7c42098f0"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases-v1-023i.v61.json",
+      "bytes_u64": "362923",
+      "sha256": "0932e716296b6021b093bee0b8c9b2fd24a41b461049337555db4a679f2fba4c"
+    }
+  ],
+  "member_count": 13,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v60.json",
+      "bytes_u64": "5148",
+      "sha256": "c74538640e5c6bd53178f6e61998ccca588b80b1f6502b5fc4588233ea394b71"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v60.py",
+      "bytes_u64": "44930",
+      "sha256": "b00fd0291ebf5017fb149d7184948d20f4287e6dd45c36893ff54be38badb9a2"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v60.py",
+      "bytes_u64": "1409",
+      "sha256": "45488902aded19441ae030b52c9ae5af81e524ac5cb34a5546c96ae3dc8cd2ab"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v60_v1_024_example_ownership_successor_test.py",
+      "bytes_u64": "5071",
+      "sha256": "88f77e8ed6f638809edc5d8b683ca9cdfc9d61f1132fa94098af6351e1f8e6cd"
+    },
+    {
+      "path": "docs/architecture/island_examples_ownership_successor_v1.md",
+      "bytes_u64": "1117",
+      "sha256": "d3d6c687583281ff3db0768b437d3fc86be14d6f4c4bcb9ff9105b56cc28e08e"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v61.py",
+      "bytes_u64": "36421",
+      "sha256": "a260669c8ed426e167e43fb383ef678ab830358a131edd03f108f840430316a1"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v61.py",
+      "bytes_u64": "1409",
+      "sha256": "2be4f5849763087787328640d03d14fec07c1a89100f3be79c6cb93b08d96145"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v61_v1_024_cli_regression_ownership_successor_test.py",
+      "bytes_u64": "4571",
+      "sha256": "8161b05e546dce825b466f2791b4a105178aa7d3e88dd783eb9d6e1f303fd64d"
+    },
+    {
+      "path": "docs/architecture/island_cli_regression_ownership_successor_v1.md",
+      "bytes_u64": "1278",
+      "sha256": "91dbca6b8d20e4e6a85ebe1bcb37d68a66741d5f3f7cac1e7a154e9f79ff9693"
+    }
+  ],
+  "source_row_count": 9
+}
