@@ -337,7 +337,7 @@ func islandMoveTokenRequest(value Value) islandkernel.TokenRequest {
 	return islandkernel.TokenRequest{
 		Token: islandkernel.Token{
 			IslandID: "island:" + value.Name,
-			Epoch:    0,
+			Epoch:    1,
 			OwnerID:  "actor:" + value.Name,
 		},
 	}
@@ -348,7 +348,7 @@ func islandBoundaryRequest(value Value) islandkernel.BoundaryRequest {
 		Ref: islandkernel.MemoryRef{
 			BaseID:     value.Name,
 			IslandID:   "island:" + value.Name,
-			Epoch:      0,
+			Epoch:      1,
 			OwnerID:    "actor:" + value.Name,
 			Provenance: islandkernel.ProvenanceBorrowedView,
 		},

@@ -1,6 +1,7 @@
 package linux_x64
 
 import (
+	"tetra_language/compiler/internal/backend/islandv2"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64abi"
 	"tetra_language/compiler/internal/backend/x64core"
@@ -25,6 +26,9 @@ func CodegenObjectLinuxX64WithOptionsAndDataPrefix(
 	dataPrefix [][]byte,
 	opt x64.CodegenOptions,
 ) (*tobj.Object, error) {
+	if err := islandv2.ValidateCodegenTarget("linux-x64", funcs); err != nil {
+		return nil, err
+	}
 	if !opt.DisableSmallHeap {
 		opt.EnableSmallHeap = true
 	}

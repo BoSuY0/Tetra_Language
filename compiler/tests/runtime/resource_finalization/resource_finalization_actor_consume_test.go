@@ -569,7 +569,7 @@ uses actors, alloc, islands, mem:
         let _: Int = core.send_typed(peer, envelope.msg)
         match alias:
         case MoveMsg.take(isl):
-            free(isl)
+            drop(isl)
     }
     return 0
 `, "cannot use consumed value")
@@ -757,7 +757,7 @@ uses actors, alloc, islands, mem:
         let isl: island = core.island_new(16)
         let next: island = core.island_reset(isl)
         let _: Int = core.send_typed(peer, MoveMsg.take(isl))
-        free(next)
+        drop(next)
     }
     return 0
 `, "cannot use consumed value 'isl'")

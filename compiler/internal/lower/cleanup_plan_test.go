@@ -54,6 +54,29 @@ uses alloc, mem, io:
 	}
 }
 
+func TestDeterministicCleanupPlanLowerDeferBeforeScopedIsland(t *testing.T) {
+	prog := lowerDeterministicCleanupProgram(t, `
+func main() -> Int
+uses alloc, islands, io, mem:
+    island(64) as isl:
+        let msg: []u8 = core.island_make_u8(isl, 2)
+        defer:
+            print(msg)
+    return 0
+`, Options{})
+	fn := findIRFunc(t, prog, "main")
+	writeIndex := firstInstrKindIndex(fn, ir.IRWrite)
+	freeIndex := firstInstrKindIndex(fn, ir.IRIslandFree)
+	if writeIndex < 0 || freeIndex < 0 || writeIndex > freeIndex {
+		t.Fatalf(
+			"defer cleanup must lower before Island cleanup: write=%d free=%d instrs=%#v",
+			writeIndex,
+			freeIndex,
+			fn.Instrs,
+		)
+	}
+}
+
 func TestDeterministicCleanupPlanLowerTransferredOwnershipNotCleaned(t *testing.T) {
 	prog := lowerDeterministicCleanupProgram(t, `
 func sink(raw: consume ptr) -> Int:

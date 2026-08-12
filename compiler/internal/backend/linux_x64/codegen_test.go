@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"tetra_language/compiler/internal/backend/x64"
@@ -306,55 +307,13 @@ func TestCodegenObjectLinuxX64AllocationLoopNativePathMatchesStackFallback(t *te
 	}
 }
 
-func TestCodegenObjectLinuxX64RegionIslandAllocationMainNativePathMatchesStackFallback(
+func TestCodegenObjectLinuxX64RegionIslandAllocationRejectsSupersededLowering(
 	t *testing.T,
 ) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
 	funcs := []ir.IRFunc{regionIslandAllocationMainIRFunc()}
-	fastObj, err := CodegenObjectLinuxX64(funcs)
-	if err != nil {
-		t.Fatalf("CodegenObjectLinuxX64: %v", err)
-	}
-	for _, forbidden := range [][]byte{{0x50}, {0x58}, {0x59}} {
-		if bytes.Contains(fastObj.Code, forbidden) {
-			t.Fatalf(
-				"region_island_allocation native path emitted stack-machine push/pop byte % x in code: % x",
-				forbidden,
-				fastObj.Code,
-			)
-		}
-	}
-	loopBound := &x64.Emitter{}
-	loopBound.CmpRcxImm32(256)
-	for _, want := range [][]byte{
-		loopBound.Buf,
-		{0x89, 0x08},
-		{0x8B, 0x00},
-	} {
-		if !bytes.Contains(fastObj.Code, want) {
-			t.Fatalf("region_island_allocation native path missing % x sequence: % x", want, fastObj.Code)
-		}
-	}
-
-	fast := buildLinkRunLinuxX64(
-		t,
-		funcs,
-		x64.CodegenOptions{},
-		"fast-region-island-allocation-main",
-	)
-	stack := buildLinkRunLinuxX64(
-		t,
-		funcs,
-		x64.CodegenOptions{DisableMachinePaths: true},
-		"stack-region-island-allocation-main",
-	)
-	if fast != stack {
-		t.Fatalf("fast region_island_allocation exit = %d, stack fallback exit = %d", fast, stack)
-	}
-	if fast != 0 {
-		t.Fatalf("region_island_allocation benchmark exit = %d, want 0", fast)
+	if _, err := CodegenObjectLinuxX64(funcs); err == nil ||
+		!strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("CodegenObjectLinuxX64 error = %v, want ISLANDV2001", err)
 	}
 }
 
@@ -982,17 +941,12 @@ func TestCodegenObjectLinuxX64UsesSharedSmallHeapAllocatorForMakeSlices(t *testi
 	}
 }
 
-func TestCodegenObjectLinuxX64MemoryBackendRuntimeSmoke(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("linux/amd64 only")
-	}
-	if got := buildLinkRunLinuxX64(
-		t,
+func TestCodegenObjectLinuxX64MemoryBackendIslandSmokeRejectsUntilBinding(t *testing.T) {
+	if _, err := CodegenObjectLinuxX64WithOptions(
 		[]ir.IRFunc{memoryBackendSmokeMainIRFunc()},
 		x64.CodegenOptions{},
-		"memory-backend-smoke",
-	); got != 0 {
-		t.Fatalf("memory backend smoke exit = %d, want 0", got)
+	); err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("memory backend Island smoke error = %v, want ISLANDV2001", err)
 	}
 }
 

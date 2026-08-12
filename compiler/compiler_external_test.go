@@ -1385,10 +1385,10 @@ func TestBuildBoundsReportDoesNotClaimProofForInvalidConstructorLoop(t *testing.
 	srcPath := filepath.Join(dir, "app.tetra")
 	outPath := filepath.Join(dir, "app")
 	src := `
-func sum_bad(isl: island) -> Int
-uses alloc, islands, mem:
+func sum_bad() -> Int
+uses alloc, mem:
     var total = 0
-    for x in core.island_make_i32(isl, 0 - 1):
+    for x in make_i32(0 - 1):
         total = total + x
     return total
 
@@ -1846,7 +1846,7 @@ func TestBuildReportsShowFunctionSummaryFacts(t *testing.T) {
 	outPath := filepath.Join(dir, "app")
 	src := `
 enum MoveMsg:
-    case take(island)
+    case take(Int)
 
 var g_counter: i32
 
@@ -1867,7 +1867,7 @@ uses actors:
     return 0
 
 func main() -> Int
-uses actors, alloc, capability, islands, mem, runtime:
+uses actors, alloc, capability, mem, runtime:
     var xs: []u8 = make_u8(2)
     xs[0] = 3
     let view: []u8 = borrowed(xs)
@@ -1881,8 +1881,7 @@ uses actors, alloc, capability, islands, mem, runtime:
     let _consumed: Int = consume_peer(peer2)
     unsafe:
         let _mem: cap.mem = core.cap_mem()
-        var isl: island = core.island_new(16)
-        let _sent_actor: Int = core.send_typed(peer, MoveMsg.take(isl))
+        let _sent_actor: Int = core.send_typed(peer, MoveMsg.take(42))
         let _raw: ptr = core.__alloc_bytes_internal(8)
     return g_counter + joined
 `
@@ -2671,36 +2670,25 @@ uses alloc, islands, mem:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
-	if _, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
+	prog, err := compiler.Parse([]byte(src))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := compiler.Check(prog)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if _, err := compiler.BuildPLIR(checked); err != nil {
+		t.Fatalf("BuildPLIR: %v", err)
+	}
+	_, err = compiler.BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", compiler.BuildOptions{
 		Jobs:             1,
 		EmitMemoryReport: true,
 		EmitAllocReport:  true,
-	}); err != nil {
-		t.Fatalf("BuildFileWithStatsOpt: %v", err)
+	})
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("native Island build error = %v, want ISLANDV2001", err)
 	}
-
-	raw, err := os.ReadFile(outPath + ".memory.json")
-	if err != nil {
-		t.Fatalf("read memory report: %v", err)
-	}
-	if err := memoryfacts.ValidateReportJSON(raw); err != nil {
-		t.Fatalf("ValidateReportJSON: %v\n%s", err, raw)
-	}
-	var report memoryfacts.Report
-	if err := json.Unmarshal(raw, &report); err != nil {
-		t.Fatalf("parse memory report: %v", err)
-	}
-	for _, row := range report.Rows {
-		if row.ActualLoweringStorage == memoryfacts.StorageExplicitIsland &&
-			row.ClaimLevel == memoryfacts.ClaimValidated &&
-			row.LoweredArtifactID != "" {
-			return
-		}
-	}
-	t.Fatalf(
-		"missing validated ExplicitIsland memory row with lowered artifact: %+v",
-		report.Rows,
-	)
 }
 
 func TestBuildExplainReportsMachineScalarBackendPath(t *testing.T) {

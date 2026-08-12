@@ -86,7 +86,7 @@ func main() -> Int:
 @export("ffi_free_island")
 func free_island(isl: island) -> Int
 uses islands, mem:
-    free(isl)
+    drop(isl)
     return 42
 
 func main() -> Int:

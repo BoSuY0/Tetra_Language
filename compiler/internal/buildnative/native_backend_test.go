@@ -8,6 +8,7 @@ import (
 
 	"tetra_language/compiler/internal/buildapi"
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
 	ctarget "tetra_language/compiler/target"
 )
@@ -91,6 +92,36 @@ func TestCodegenOptionsForTarget(t *testing.T) {
 		t.Fatalf(
 			"CodegenOptionsForTarget did not enable runtime heap telemetry v2 for owned drop lowering",
 		)
+	}
+}
+
+func TestNativeCodegenRejectsIslandUntilTD004IPhysicalBindingIsActive(t *testing.T) {
+	funcs := []ir.IRFunc{{
+		Name:        "main",
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 8},
+			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRReturn},
+		},
+	}}
+	for _, target := range []string{
+		"linux-x64",
+		"linux-x32",
+		"linux-x86",
+		"macos-x64",
+		"windows-x64",
+	} {
+		t.Run(target, func(t *testing.T) {
+			codegen, err := CodegenForTarget(mustTarget(t, target), buildapi.BuildOptions{})
+			if err != nil {
+				t.Fatalf("CodegenForTarget: %v", err)
+			}
+			if _, err = codegen(funcs, nil); err == nil ||
+				!strings.Contains(err.Error(), "ISLANDV2001") {
+				t.Fatalf("Island codegen error = %v, want ISLANDV2001", err)
+			}
+		})
 	}
 }
 

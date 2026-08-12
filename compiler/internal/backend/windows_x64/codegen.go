@@ -1,6 +1,7 @@
 package windows_x64
 
 import (
+	"tetra_language/compiler/internal/backend/islandv2"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64abi"
 	"tetra_language/compiler/internal/backend/x64core"
@@ -25,6 +26,9 @@ func CodegenObjectWindowsX64WithOptionsAndDataPrefix(
 	dataPrefix [][]byte,
 	opt x64.CodegenOptions,
 ) (*tobj.Object, error) {
+	if err := islandv2.ValidateCodegenTarget("windows-x64", funcs); err != nil {
+		return nil, err
+	}
 	obj, err := x64obj.BuildObjectWithDataPrefix(
 		funcs,
 		dataPrefix,

@@ -1574,9 +1574,9 @@ func TestValidateAllocationLoweringRejectsExplicitIslandUseAfterFreeThroughIndex
 		},
 	}}}
 	err := ValidateAllocationLowering(plan, prog)
-	if err == nil || !strings.Contains(err.Error(), "token.free_live_borrows") {
+	if err == nil || !strings.Contains(err.Error(), "token.drop_live_compiler_borrows") {
 		t.Fatalf(
-			"ValidateAllocationLowering error = %v, want live-borrow free rejection",
+			"ValidateAllocationLowering error = %v, want live-borrow drop rejection",
 			err,
 		)
 	}

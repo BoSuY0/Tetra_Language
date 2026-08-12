@@ -1,373 +1,149 @@
-# Islands Memory Model
+# Island memory contract
 
-> **Version:** v1 checked MVP **Status:** Specification  
-> **Introduced:** Tetra v0.12
-
----
-
-## 1. Overview
-
-**Islands** are Tetra's primary memory management abstraction. An island is a contiguous region of
-memory that acts as an arena/bump allocator. All allocations within an island are fast (pointer
-bump), and the entire island is freed as a single unit.
-
-Target boundary (current profile):
-
-- Island runtime paths are in the current native runtime scope.
-- WASM targets (`wasm32-wasi`, `wasm32-web`) support island IR in a compile-compatible fallback
-  mode: `island_new` returns a handle token from the linear heap allocator, `island_make_*` maps to
-  linear heap slice allocation, and `island_free` is currently a no-op.
-
-### Key Properties
-
-1. **Fast Allocation**: O(1) bump allocation within an island
-2. **Bulk Deallocation**: The entire island is freed at once via `free(island)`
-3. **No Fragmentation**: Memory is reclaimed only when the whole island is freed
-4. **Explicit Lifetime**: The programmer controls when an island is created and destroyed
-
-### Safety Guarantees (MVP)
-
-- Attempting to allocate more than the island's remaining capacity causes a controlled program exit
-  (exit code 1)
-- **Double-free is undefined behavior** by default (the memory is already deallocated, so accessing
-  the header is invalid)
-- With `--islands-debug`, double-free is detected and the data pages are protected to catch
-  use-after-free
-
-### Release Evidence Boundary
-
-Current Memory/Islands release claims require `validate-island-proof`, `--islands-debug` sanitizer
-smoke, `island-proof-fuzz-summary` mutation evidence, and the integrated
-`memory-islands-surface-production-gate.sh` manifest/hash path documented in
-`docs/release/surface/memory_islands_surface_scope.md`. Producer-only proof rows, missing verifier
-artifacts, missing sanitizer smoke, or missing proof-fuzz evidence are not release proof.
-
----
-
-## 2. Type System
-
-The `island` type is a primitive type in Tetra with `SlotCount = 1` (8 bytes on x64).
-
-Creating islands directly is unsafe; prefer scoped islands for safe code.
-
-```tetra pseudocode
-unsafe {
-    let isl: island = core.island_new(4096)
-}
-```
-
-```tetra pseudocode
-island(4096) as isl {
-    // ...
-}
-```
-
-An `island` value is an opaque handle pointing to the island's base address.
-
----
-
-## 3. Runtime Layout (ABI)
-
-Each island is a contiguous memory region with the following header at offset 0:
-
-```
-+--------+--------+--------+--------+
-| bump   | end    | total  | flags  |
-| (4B)   | (4B)   | (4B)   | (4B)   |
-+--------+--------+--------+--------+
-|         user data...              |
-+-----------------------------------+
-```
-
-### Header Fields
-
-- **Offset:** 0
-  - **Size:** 4
-  - **Name:** `bump`
-  - **Description:** Current allocation offset from base (starts at HEADER_SIZE)
-
-- **Offset:** 4
-  - **Size:** 4
-  - **Name:** `end`
-  - **Description:** Maximum offset (= total bytes allocated from OS)
-
-- **Offset:** 8
-  - **Size:** 4
-  - **Name:** `total`
-  - **Description:** Total bytes for deallocation (passed to munmap/VirtualFree)
-
-- **Offset:** 12
-  - **Size:** 4
-  - **Name:** `flags`
-  - **Description:** Reserved; bit 0 = freed (for double-free detection)
-
-**HEADER_SIZE = 16 bytes**
-
-User data starts at offset 16.
-
----
-
-## 4. Builtin Functions
-
-### 4.1 `core.island_new(size: i32) -> island`
-
-Allocates a new island with capacity for `size` bytes of user data.
-
-**Semantics:**
-
-- Actual allocation = `size + HEADER_SIZE`
-- Uses OS primitives:
-  - **Linux/macOS**: `mmap(NULL, total, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0)`
-  - **Windows**: `VirtualAlloc(NULL, total, MEM_COMMIT|MEM_RESERVE, PAGE_READWRITE)`
-- Initializes header: `bump = 16`, `end = total`, `total = total`, `flags = 0`
-- Returns base pointer as `island`
-- Only allowed inside `unsafe` blocks
-
-**Example (unsafe):**
-
-```tetra pseudocode
-unsafe {
-    let isl: island = core.island_new(1024)
-}
-```
-
-### 4.2 `core.island_make_u8(isl: island, len: i32) -> []u8`
-
-Allocates a `[]u8` slice of `len` bytes within the given island.
-
-**Semantics:**
-
-- Reads `bump` and `end` from island header
-- Required bytes = `len`
-- If `bump + len > end`: exit(1) — allocation failure
-- Returns slice `{ptr: base + old_bump, len: len}`
-- Updates `bump = bump + len`
-- In safe code, `isl` must be a tracked region (scoped island or a region-carrying parameter);
-  otherwise this call requires `unsafe`.
-
-**Example:**
-
-```tetra pseudocode
-var buf: []u8 = core.island_make_u8(isl, 64)
-```
-
-### 4.3 `core.island_make_i32(isl: island, len: i32) -> []i32`
-
-Allocates a `[]i32` slice of `len` elements within the given island.
-
-**Semantics:**
-
-- Same as `island_make_u8`, but required bytes = `len * 4`
-- In safe code, `isl` must be a tracked region (scoped island or a region-carrying parameter);
-  otherwise this call requires `unsafe`.
-
-**Example:**
-
-```tetra pseudocode
-var arr: []i32 = core.island_make_i32(isl, 100)
-```
-
-### 4.4 `core.island_make_u16(isl: island, len: i32) -> []u16`
-
-Allocates a `[]u16` slice of `len` elements within the given island.
-
-**Semantics:**
-
-- Same as `island_make_u8`, but required bytes = `len * 2`
-- In safe code, `isl` must be a tracked region (scoped island or a region-carrying parameter);
-  otherwise this call requires `unsafe`.
-
-**Example:**
-
-```tetra pseudocode
-var half: []u16 = core.island_make_u16(isl, 32)
-```
-
-### 4.5 `core.island_make_bool(isl: island, len: i32) -> []bool`
-
-Allocates a `[]bool` slice of `len` elements within the given island.
-
-**Semantics:**
-
-- Same region/ownership safety contract as `island_make_u8`
-- Current MVP lowering uses the same i32-width allocation layout as `[]i32` (required bytes =
-  `len * 4`)
-- In safe code, `isl` must be a tracked region (scoped island or a region-carrying parameter);
-  otherwise this call requires `unsafe`.
-
-**Example:**
-
-```tetra pseudocode
-var flags: []bool = core.island_make_bool(isl, 32)
-```
-
----
-
-## 5. Scoped Islands (Auto-free)
-
-Scoped islands provide automatic cleanup for most cases. Scoped islands remain safe when their
-handle is tracked by the region checker.
-
-```tetra pseudocode
-island(4096) as isl {
-    var buf: []u8 = core.island_make_u8(isl, 64)
-    // use buf
-} // free(isl) is injected automatically
-```
-
-**Semantics:**
-
-- `island(size) as name { ... }` allocates a new island and binds it to `name` for the block.
-- `free(name)` is injected on normal block exit and on early `return`.
-- Locals declared inside the block are out of scope after the block ends.
-
----
-
-## 6. Region Typing (MVP for Scoped Islands)
-
-Region typing prevents slices from scoped islands escaping their scope.
-
-**Rules:**
-
-- Slices created by `core.island_make_*` inside a scoped island cannot be:
-  - returned from the function,
-  - assigned to a variable in an outer scope.
-- `island` handles bound by `island(size) as ...` also cannot escape their scope.
-- Region info propagates through struct literals and field access for fields that can contain
-  regions (slices, islands, or structs/arrays containing them).
-- Region info propagates through function calls when the return is tied to a single region-carrying
-  parameter.
-- After `if`/`while`, a variable assigned from different regions becomes ambiguous and must be
-  reassigned before use (the compiler reports an “ambiguous region after control-flow merge” error).
-
-**Known limitations (MVP):**
-
-- Interprocedural propagation is limited to returns derived from a single region-carrying parameter;
-  mixing regions is rejected.
-- Region tracking is still conservative across complex control flow and does not use SSA/phi-based
-  inference.
-
----
-
-## 7. The `free` Statement
-
-```tetra pseudocode
-free(<expr>)
-```
-
-Frees the entire island. The expression must evaluate to type `island`. Manual `free` is only
-allowed inside `unsafe` blocks. Scoped islands inject an implicit free on exit.
-
-**Semantics:**
-
-1. Read `total` from header at offset 8
-2. Call OS deallocation:
-   - **Linux/macOS**: `munmap(base, total)`
-   - **Windows**: `VirtualFree(base, 0, MEM_RELEASE)`
-
-> **Warning:** Double-free is **undefined behavior** by default. After `free(isl)`, the island's
-> memory is returned to the OS and any access (including another `free`) may crash or corrupt
-> memory.
+> Version: Tetra v1
 >
-> **Debug mode (`--islands-debug`):** The runtime keeps the mapping, sets `flags |= 1`, and protects
-> data pages. A second `free` triggers a controlled exit (exit code 2), and use-after-free faults on
-> protected pages.
+> Status: Specification
+>
+> Architecture: TD-004-I
 
-**Example (unsafe):**
+## Source contract
 
-```tetra pseudocode
-unsafe {
-    let isl: island = core.island_new(1024)
-    var buf: []u8 = core.island_make_u8(isl, 64)
-    // ... use buf ...
-    free(isl)
-}
-```
+The source type `island` is one opaque affine slot. Its physical value is an
+`IslandCapabilityV2`, not a mapping address. Bits 0 through 15 contain the owner
+ordinal. Bits 16 through 63 contain a nonzero 48-bit capability epoch. The zero
+word is invalid.
 
----
+Source code cannot inspect, compare, copy, serialize, cast, or forge the value.
+Reset and drop consume it. Whole-Island transfer moves it without changing the
+capability or reparenting its direct process-child Memory domain.
 
-## 8. Example Programs
+The public release operation is `drop`. The former `free` statement always
+produces a migration diagnostic and never lowers as an alias.
 
-### 6.1 Hello World with Island
+## Owner arena
 
-```tetra
-fun main(): i32 {
-    island(64) as isl {
-        var msg: []u8 = core.island_make_u8(isl, 6)
-        msg[0] = 72   // 'H'
-        msg[1] = 101  // 'e'
-        msg[2] = 108  // 'l'
-        msg[3] = 108  // 'l'
-        msg[4] = 111  // 'o'
-        msg[5] = 10   // '\n'
-        print(msg)
-    }
-    return 0
-}
-```
+The Island owner arena contains 65,536 fixed rows. Each row is 128 bytes and
+has 64-byte alignment. The row extent is 8,388,608 bytes.
 
-### 6.2 Sum of Array
+| Offset | Field | Rule |
+| ---: | --- | --- |
+| 0 | state | `FREE`, `OPENING`, `ACTIVE`, `RESETTING`, `CLOSING`, `RETAINED`, or `RETIRED` |
+| 4 | ordinal | 0 through 65,535 |
+| 8 | lifecycle generation | nonzero and nonwrapping after first claim |
+| 16 | capability epoch | nonzero low 48 bits; high 16 bits zero |
+| 24 | capacity bytes | 0 through 2,147,483,631 |
+| 32 | domain handle | exact Island Memory domain |
+| 40 | allocator authority | exact matching authority |
+| 48 | backing base | page aligned while the mapping exists |
+| 56 | backing bytes | capacity plus active header |
+| 64 | allocation token | exact direct-mapping token |
+| 72 | bump bytes | payload-relative used high-water |
+| 80 | operation gate | bit 63 closes admission; low bits are transient pins |
+| 88 | active header bytes | normal 32; debug 4,096 |
+| 92 | backing flags | debug and retained bits only |
+| 96 | free-list link | ordinal plus one |
+| 104 | retention sequence | nonzero only for retained debug mappings |
+| 112 | mapped bytes | checked page-rounded backing length |
+| 120 | last scrubbed epoch | zero or the exact prior epoch |
 
-```tetra
-fun main(): i32 {
-    var sum: i32 = 0
-    island(4096) as isl {
-        let n: i32 = 10
-        var arr: []i32 = core.island_make_i32(isl, n)
+The layout digest is:
 
-        var i: i32 = 0
-        while (i < n) {
-            arr[i] = i + 1
-            i = i + 1
-        }
+`aaa5757729f33dcdf1d33a88e735364d91da88e4239d9e0564fd629b393cf993`
 
-        i = 0
-        while (i < n) {
-            sum = sum + arr[i]
-            i = i + 1
-        }
-    }
-    return sum  // Expected: 55
-}
-```
+The compiler proves lexical borrow closure. No runtime `live_borrows` field
+exists. The operation gate is only runtime operation admission. Its valid open
+pin counts are 0 through 65,535.
 
----
+## Creation transaction
 
-## 9. Future Extensions
+Creation validates the capacity, profile, compiler authority, and process root
+Memory pair. It then performs this order:
 
-1. **Nested Islands**: Islands that are themselves allocated from parent islands
-2. **Actor-Owned Islands**: Each actor has a default island for its private state
+1. reserve a nonretired row and publish `OPENING` with fresh identities;
+2. open an Island domain under the process domain with the exact capacity;
+3. reserve one sealed backing-provider transaction;
+4. reserve debug governor credit when the debug profile is active;
+5. create one dedicated private mapping, including at zero capacity;
+6. publish direct metadata and the complete open result;
+7. copy and validate every owner-row field; and
+8. release-publish `ACTIVE`, then construct the source capability.
 
----
+An expected resource failure rolls back before step 8 and returns no owner. The
+source wrapper then emits its stable diagnostic and exits. It never returns a
+zero or stale capability.
 
-## 10. Platform Notes
+## Bump allocation
 
-### Linux (x86-64)
+An allocation acquires one operation pin, validates the complete current
+capability and row identity, and uses checked alignment and end arithmetic. The
+new end must not exceed the exact capacity. Publication updates only the bump
+high-water and returns a slice in the current compiler region.
 
-- Uses syscall 9 (`mmap`) for allocation
-- Uses syscall 11 (`munmap`) for deallocation
+## Region Typing
 
-### macOS (x86-64)
+Each derived slice has a compiler-hidden region bound to one Island capability
+epoch. Scoped islands remain safe because the compiler rejects escape, reset,
+drop, and transfer while a derived safe borrow is live.
 
-- Uses syscall 0x2000000 + 197 (`mmap`) for allocation
-- Uses syscall 0x2000000 + 73 (`munmap`) for deallocation
+## Reset transaction
 
-### Windows (x64)
+Reset requires compiler proof of zero live safe borrows. It acquires and
+revalidates one operation pin, promotes the exact sole pin to closed admission,
+and changes `ACTIVE` to `RESETTING`.
 
-- Uses `kernel32.VirtualAlloc` for allocation
-- Uses `kernel32.VirtualFree` for deallocation
-- Requires adding `VirtualFree` to PE import table
+The runtime then scrubs exactly the prior used payload range, stores the prior
+epoch, sets the bump to zero, updates the header canary, publishes the next
+epoch, returns to `ACTIVE`, and reopens operation admission. The lifecycle
+generation stays unchanged. A post-exclusive integrity failure never revives
+the owner or returns a capability.
 
-## 11. Epic 06 coverage
+## Drop transaction
 
-Island and region coverage is release-blocking in the focused safety slice:
+Drop also requires compiler proof of zero live safe borrows. It closes
+admission, authenticates all identity and extent fields, and changes `ACTIVE`
+to `CLOSING`.
 
-```sh
-go test ./compiler/... -run \
-  "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
-  -count=1
-```
+Normal close unmaps `mapped_bytes`. Debug close scrubs the used range, discards
+complete payload pages when present, and applies `PROT_NONE` to the complete
+mapping. A syscall failure preserves the complete `CLOSING` identity for exact
+trusted retry.
 
-The slice checks safe scoped allocation, helper functions whose return region is tied to a single
-island parameter, diagnostics for scoped slices or island handles escaping, ambiguous control-flow
-region merges, and runtime examples for overflow and debug double-free behavior.
+After successful normal close, the runtime clears nonidentity fields and makes
+the row `FREE`, unless either identity would wrap. Such a row becomes
+`RETIRED`. After successful debug close, the row becomes `RETAINED`, keeps
+closed admission, and is never reused.
+
+## Debug governor
+
+The debug profile reserves mapping credit before the mapping operation. The
+combined live and retained set cannot exceed 4 GiB of virtual space or 4,096
+mappings. Successful debug drop moves credit from the live subset to the
+retained subset. Credit returns only after final teardown unmaps the exact
+retained mapping.
+
+## Atomic region transfer
+
+`domain_move` accepts at most 256 unique 32-byte entries and one of the three
+frozen transfer kinds. It validates every allocation token, source pair,
+destination pair, requested-byte sum, usable-byte sum, and budget before
+commit. It pins each unique domain once and takes nonblocking transfer locks in
+ascending ordinal order.
+
+After preflight, the commit only subtracts source counters, adds destination
+counters, and rewrites allocation ownership. There is no fallible action in the
+commit. A same-domain entry is a validated no-op.
+
+## Target and provider boundary
+
+The Linux x86-64 physical contract uses a sealed two-symbol Island backing
+provider. The symbols are not members 19 and 20 of the Memory full provider and
+are not part of the Kernel companion. Source code cannot import them.
+
+Another target must implement its own proved physical contract while preserving
+the source semantics above. A compile-only heap adapter, no-op release, pointer
+token, or compatibility fallback does not satisfy this specification.
+
+## Epic 06 coverage
+
+The Island rules preserve the audited `uses islands, mem` effect boundary,
+affine ownership, compiler-proved borrow closure, and explicit `drop` release.

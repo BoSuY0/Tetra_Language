@@ -4681,37 +4681,10 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRWrite, Pos: s.At})
 	case *frontend.FreeStmt:
-		if l.canonicalRelease != nil {
-			return canonicalReleaseUnsupported(
-				l.canonicalRelease.name,
-				"legacy free statement",
-			)
-		}
-		cleanupIndex, guarded := l.activeCleanupIslandIndex(s.OwnerPath)
-		skipLabel := -1
-		if guarded {
-			skipLabel = l.newLabel()
-			cleanup := l.cleanupIslands[cleanupIndex]
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: cleanup.liveLocal, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: skipLabel, Pos: s.At})
-		}
-		if err := l.emitClearIslandSliceLocalsForFreeExpr(s.Value, s.At); err != nil {
-			return err
-		}
-		slots, err := l.lowerExpr(s.Value)
-		if err != nil {
-			return err
-		}
-		if slots != 1 {
-			return fmt.Errorf("%s: free expects island (1 slot)", frontend.FormatPos(s.At))
-		}
-		l.emit(ir.IRInstr{Kind: ir.IRIslandFree, Pos: s.At})
-		if guarded {
-			cleanup := l.cleanupIslands[cleanupIndex]
-			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: cleanup.liveLocal, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: s.At})
-		}
+		return fmt.Errorf(
+			"%s: free(island) is no longer accepted; use drop(island)",
+			frontend.FormatPos(s.At),
+		)
 	case *frontend.DropStmt:
 		owner := s.OwnerPath
 		if owner == "" {

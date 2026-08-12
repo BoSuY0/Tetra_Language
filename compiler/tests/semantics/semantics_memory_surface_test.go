@@ -22,7 +22,7 @@ func TestAllocationLengthMakeConstructorsZeroLengthAndZeroIterationLinuxX64(t *t
 		t.Skip("linux/amd64 only")
 	}
 
-	src := `fun main(): i32 uses alloc, islands, mem {
+	heapSrc := `fun main(): i32 uses alloc, mem {
   var loops = 0
   var bytes: []u8 = make_u8(0)
   var words: []u16 = make_u16(0)
@@ -32,6 +32,20 @@ func TestAllocationLengthMakeConstructorsZeroLengthAndZeroIterationLinuxX64(t *t
   for w in words { loops = loops + 1 }
   for n in nums { loops = loops + 1 }
   for f in flags { loops = loops + 1 }
+  var heap_total = bytes.len + words.len + nums.len + flags.len
+  return 42 + loops + heap_total
+}
+`
+	stdout, exitCode := buildAndRun(t, heapSrc)
+	if stdout != "" {
+		t.Fatalf("stdout mismatch: %q", stdout)
+	}
+	if exitCode != 42 {
+		t.Fatalf("exit code mismatch: %d", exitCode)
+	}
+
+	islandSrc := `fun main(): i32 uses alloc, islands, mem {
+  var loops = 0
   island(64) as isl {
     var ibytes: []u8 = core.island_make_u8(isl, 0)
     var iwords: []u16 = core.island_make_u16(isl, 0)
@@ -41,20 +55,14 @@ func TestAllocationLengthMakeConstructorsZeroLengthAndZeroIterationLinuxX64(t *t
     for iw in iwords { loops = loops + 1 }
     for inn in inums { loops = loops + 1 }
     for iff in iflags { loops = loops + 1 }
-    var heap_total = bytes.len + words.len + nums.len + flags.len
     var island_total = ibytes.len + iwords.len + inums.len + iflags.len
-    return 42 + loops + heap_total + island_total
+    return 42 + loops + island_total
   }
   return 1
 }
 `
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: %d", exitCode)
-	}
+	checkIslandSourceForTest(t, islandSrc)
+	requireIslandNativeBindingDiagnostic(t, islandSrc)
 }
 
 func TestAllocationLengthMakeConstructorsRejectNegativeLengthLinuxX64(t *testing.T) {
@@ -98,6 +106,11 @@ func TestAllocationLengthMakeConstructorsRejectNegativeLengthLinuxX64(t *testing
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "fun main(): i32 uses alloc, islands, mem {\n  " + tc.body + "\n}\n"
+			if strings.HasPrefix(tc.name, "island_") {
+				checkIslandSourceForTest(t, src)
+				requireIslandNativeBindingDiagnostic(t, src)
+				return
+			}
 			stdout, exitCode := buildAndRun(t, src)
 			if stdout != "" {
 				t.Fatalf("stdout mismatch: %q", stdout)
@@ -143,6 +156,11 @@ func TestAllocationLengthMakeConstructorsRejectByteSizeOverflowLinuxX64(t *testi
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "fun main(): i32 uses alloc, islands, mem {\n  " + tc.body + "\n}\n"
+			if strings.HasPrefix(tc.name, "island_") {
+				checkIslandSourceForTest(t, src)
+				requireIslandNativeBindingDiagnostic(t, src)
+				return
+			}
 			stdout, exitCode := buildAndRun(t, src)
 			if stdout != "" {
 				t.Fatalf("stdout mismatch: %q", stdout)
@@ -817,13 +835,8 @@ func TestBuildIslandMakeBoolSliceSmoke(t *testing.T) {
   return 0
 }
 `
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: %d", exitCode)
-	}
+	checkIslandSourceForTest(t, src)
+	requireIslandNativeBindingDiagnostic(t, src)
 }
 
 func TestSliceBoolWasmMakeBoolCallABIV3FailClosed(t *testing.T) {
@@ -1019,13 +1032,8 @@ func TestBuildIslandMakeU16SliceSmoke(t *testing.T) {
   return out
 }
 `
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: %d", exitCode)
-	}
+	checkIslandSourceForTest(t, src)
+	requireIslandNativeBindingDiagnostic(t, src)
 }
 
 func TestSliceU16WasmIslandMakeU16CallABIV3FailClosed(t *testing.T) {

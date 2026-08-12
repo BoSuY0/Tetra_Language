@@ -648,13 +648,13 @@ func main() -> Int
 uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
-        free(isl)
-        free(isl)
+        drop(isl)
+        drop(isl)
     }
     return 0
 `,
 			wantCode: compiler.DiagnosticCodeSafetyOwnership,
-			wantText: "cannot use freed resource 'isl'",
+			wantText: "cannot use dropped resource 'isl'",
 		},
 		{
 			name: "resource struct-field alias use after free",
@@ -667,13 +667,13 @@ uses alloc, islands, mem:
     unsafe {
         let box: IslandBox = IslandBox(handle: core.island_new(16))
         let alias: IslandBox = box
-        free(box.handle)
-        free(alias.handle)
+        drop(box.handle)
+        drop(alias.handle)
     }
     return 0
 `,
 			wantCode: compiler.DiagnosticCodeSafetyOwnership,
-			wantText: "cannot use freed resource 'alias.handle'",
+			wantText: "cannot use dropped resource 'alias.handle'",
 		},
 		{
 			name: "resource enum-payload alias use after free",
@@ -688,13 +688,13 @@ uses alloc, islands, mem:
         match msg:
         case MoveMsg.take(other):
             let alias: island = other
-            free(other)
-            free(alias)
+            drop(other)
+            drop(alias)
     }
     return 0
 `,
 			wantCode: compiler.DiagnosticCodeSafetyOwnership,
-			wantText: "cannot use freed resource 'alias'",
+			wantText: "cannot use dropped resource 'alias'",
 		},
 		{
 			name: "resource optional payload free whole value",
@@ -709,7 +709,7 @@ uses alloc, islands, mem:
         let maybe: island? = isl
         match maybe:
         case some(other):
-            free(other)
+            drop(other)
             return use(maybe)
         case none:
             return 0
@@ -717,7 +717,7 @@ uses alloc, islands, mem:
     return 0
 `,
 			wantCode: compiler.DiagnosticCodeSafetyOwnership,
-			wantText: "cannot use freed resource 'maybe.$elem'",
+			wantText: "cannot use dropped resource 'maybe.$elem'",
 		},
 		{
 			name: "resource double join",
@@ -760,7 +760,7 @@ uses alloc, islands, mem:
         var box: IslandBox = IslandBox(handle: left)
         if 1:
             box = IslandBox(handle: right)
-        free(box.handle)
+        drop(box.handle)
     }
     return 0
 `,

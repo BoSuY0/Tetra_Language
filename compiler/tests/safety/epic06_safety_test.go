@@ -569,11 +569,6 @@ uses runtime:
 }
 
 func TestEpic06CapabilityAndIslandExamplesUseAuditedEffects(t *testing.T) {
-	legacyBarePointerFixtures := map[string]struct{}{
-		"examples/memory/raw/cap_mem_smoke.tetra":     {},
-		"examples/memory/raw/cap_mem_ptr_smoke.tetra": {},
-		"examples/memory/raw/mmio_smoke.tetra":        {},
-	}
 	for _, path := range []string{
 		"examples/memory/raw/cap_mem_smoke.tetra",
 		"examples/memory/raw/cap_mem_ptr_smoke.tetra",
@@ -585,15 +580,7 @@ func TestEpic06CapabilityAndIslandExamplesUseAuditedEffects(t *testing.T) {
 		path := path
 		t.Run(filepath.Base(path), func(t *testing.T) {
 			src := readRepoFileForEpic06(t, path)
-			if _, legacy := legacyBarePointerFixtures[path]; legacy {
-				testkit.RequireCheckErrorContains(
-					t,
-					src,
-					"unknown function 'core.alloc_bytes'",
-				)
-			} else {
-				testkit.RequireCheckOK(t, src)
-			}
+			testkit.RequireCheckOK(t, src)
 			if strings.Contains(path, "cap_") || strings.Contains(path, "mmio") {
 				for _, want := range []string{"uses", "capability", "mem", "unsafe"} {
 					if !strings.Contains(src, want) {
@@ -615,7 +602,7 @@ func TestEpic06CapabilityAndIslandExamplesUseAuditedEffects(t *testing.T) {
 			t,
 			"examples/memory/islands/islands_double_free.tetra",
 		)
-		testkit.RequireCheckErrorContains(t, src, "cannot use freed resource 'other'")
+		testkit.RequireCheckErrorContains(t, src, "cannot use dropped resource 'other'")
 		for _, want := range []string{"uses", "islands", "mem"} {
 			if !strings.Contains(src, want) {
 				t.Fatalf(

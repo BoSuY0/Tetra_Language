@@ -186,24 +186,26 @@ func TestMachORuntimeOnDarwin(t *testing.T) {
 }
 
 func TestMachOIslandsRuntimeOnDarwin(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("darwin only")
-	}
 	tmp := t.TempDir()
-	srcPath := testkit.RepoPath(t, "examples", "memory", "islands", "islands_i32.tetra")
-	if _, err := os.Stat(srcPath); err != nil {
-		t.Fatalf("missing example: %v", err)
+	srcPath := filepath.Join(tmp, "main.tetra")
+	if err := os.WriteFile(srcPath, []byte(`
+func main() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let isl: island = core.island_new(0)
+        drop(isl)
+    return 0
+`), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
 	}
 	outPath := filepath.Join(tmp, "app")
-	if err := compiler.BuildFile(srcPath, outPath, "macos-x64"); err != nil {
-		t.Fatalf("build: %v", err)
+	err := compiler.BuildFile(srcPath, outPath, "macos-x64")
+	want := `lower: target "macos-x64" has no physical adapter for hidden Memory CallABI v3`
+	if err == nil || err.Error() != want {
+		t.Fatalf("Mach-O Island build error = %v, want %q", err, want)
 	}
-	stdout, exitCode := testkit.RunBinary(t, outPath)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 55 {
-		t.Fatalf("exit code mismatch: %d", exitCode)
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("rejected Mach-O Island build wrote %s (stat error %v)", outPath, statErr)
 	}
 }
 

@@ -740,7 +740,7 @@ func stepExplicitIslandLifetimeState(
 				tag,
 			)
 		}
-		if decision := islandkernel.CanFreeIsland(islandKernelTokenRequest(fn.Name, tag, stack, locals)); decision.Decision != islandkernel.Accept {
+		if decision := islandkernel.CanDropIsland(islandKernelTokenRequest(fn.Name, tag, stack, locals)); decision.Decision != islandkernel.Accept {
 			live := firstLiveIslandSliceForHandle(stack, locals, tag)
 			return nil, fmt.Errorf(
 				("allocation lowering validation: %s instruction %d explicit island free " +
@@ -1015,10 +1015,10 @@ func islandKernelTokenRequest(
 	return islandkernel.TokenRequest{
 		Token: islandkernel.Token{
 			IslandID: tag,
-			Epoch:    0,
+			Epoch:    1,
 			OwnerID:  functionName,
 		},
-		LiveBorrows: liveIslandSliceCount(stack, locals, tag),
+		CompilerBorrowCount: liveIslandSliceCount(stack, locals, tag),
 	}
 }
 

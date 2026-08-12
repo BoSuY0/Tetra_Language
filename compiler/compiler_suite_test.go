@@ -4467,10 +4467,7 @@ uses actors, alloc, islands, mem:
 
 func worker() -> Int
 uses actors:
-    let msg: MoveMsg = core.recv_typed<MoveMsg>()
-    match msg:
-    case MoveMsg.take(isl):
-        return 0
+    return 0
 `)
 	prog, err := Parse(src)
 	if err != nil {
@@ -4578,10 +4575,6 @@ func worker() -> Int:
 }
 
 func TestActorsTypedMessagesOwnedRegionSliceMoveBuildAndRun(t *testing.T) {
-	tgt, ok := ctarget.Host()
-	if !ok {
-		t.Skipf("unsupported host: %s/%s", runtime.GOOS, runtime.GOARCH)
-	}
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -4605,18 +4598,23 @@ uses actors, alloc, islands, mem:
         match msg:
         case MoveMsg.region(moved_region, moved_xs):
             let sum: Int = moved_xs[0] + moved_xs[1]
-            free(moved_region)
+            drop(moved_region)
             return sum
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code = %d, want 42", exitCode)
-	}
-	_ = tgt
+	_, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceI32,
+		ir.IRIslandFree,
+	)
+	requireIslandPhysicalBindingDiagnostic(
+		t,
+		src,
+		BuildOptions{Runtime: RuntimeBuiltin},
+	)
 }
 
 func TestActorsTypedMessagesOwnedRegionSliceMoveConsumesSenderSlice(t *testing.T) {
@@ -4653,10 +4651,7 @@ func TestActorsTypedMessagesOwnedRegionSliceMoveExplainReport(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 
-	tmp := t.TempDir()
-	srcPath := filepath.Join(tmp, "actor_region_slice_move.tetra")
-	outPath := filepath.Join(tmp, "actor_region_slice_move")
-	if err := os.WriteFile(srcPath, []byte(`
+	src := `
 enum MoveMsg:
     case region(island, []i32)
 
@@ -4666,18 +4661,17 @@ uses actors, alloc, islands, mem:
         var region: island = core.island_new(128)
         var xs: []i32 = core.island_make_i32(region, 2)
         return core.send_typed(core.self(), MoveMsg.region(region, xs))
-`), 0o644); err != nil {
-		t.Fatalf("write source: %v", err)
-	}
-	if _, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", BuildOptions{
-		Runtime: RuntimeBuiltin,
-		Explain: true,
-	}); err != nil {
-		t.Fatalf("BuildFileWithStatsOpt: %v", err)
-	}
-	raw, err := os.ReadFile(outPath + ".actor-transfer.json")
+`
+	checked, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceI32,
+	)
+	raw, err := json.MarshalIndent(buildActorTransferReport(checked, "linux-x64"), "", "  ")
 	if err != nil {
-		t.Fatalf("read actor transfer report: %v", err)
+		t.Fatalf("encode actor transfer report: %v", err)
 	}
 	for _, want := range []string{
 		`"kind": "actor_transfer"`,
@@ -4723,6 +4717,10 @@ uses actors, alloc, islands, mem:
 	if !sawZeroCopyMove {
 		t.Fatalf("actor transfer report missing zero_copy_move row: %+v", report.Sends)
 	}
+	requireIslandPhysicalBindingDiagnostic(t, src, BuildOptions{
+		Runtime: RuntimeBuiltin,
+		Explain: true,
+	})
 }
 
 func TestActorsTypedMailboxExplainReportIncludesMetadataAndCopyMove(t *testing.T) {
@@ -4730,10 +4728,7 @@ func TestActorsTypedMailboxExplainReportIncludesMetadataAndCopyMove(t *testing.T
 		t.Skip("linux/amd64 only")
 	}
 
-	tmp := t.TempDir()
-	srcPath := filepath.Join(tmp, "typed_mailbox_report.tetra")
-	outPath := filepath.Join(tmp, "typed_mailbox_report")
-	if err := os.WriteFile(srcPath, []byte(`
+	src := `
 enum Telemetry:
     case inc(Int, Bool)
     case move(island)
@@ -4744,18 +4739,12 @@ uses actors, alloc, islands, mem:
         var region: island = core.island_new(32)
         let _copy: Int = core.send_typed(core.self(), Telemetry.inc(7, true))
         return core.send_typed(core.self(), Telemetry.move(region))
-`), 0o644); err != nil {
-		t.Fatalf("write source: %v", err)
-	}
-	if _, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", BuildOptions{
-		Runtime: RuntimeBuiltin,
-		Explain: true,
-	}); err != nil {
-		t.Fatalf("BuildFileWithStatsOpt: %v", err)
-	}
-	raw, err := os.ReadFile(outPath + ".actor-transfer.json")
+`
+	checked, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(t, lowered, ir.IRIslandNew)
+	raw, err := json.MarshalIndent(buildActorTransferReport(checked, "linux-x64"), "", "  ")
 	if err != nil {
-		t.Fatalf("read actor transfer report: %v", err)
+		t.Fatalf("encode actor transfer report: %v", err)
 	}
 	for _, want := range []string{
 		`"mailboxes"`,
@@ -4776,6 +4765,10 @@ uses actors, alloc, islands, mem:
 			t.Fatalf("typed mailbox report missing %s:\n%s", want, raw)
 		}
 	}
+	requireIslandPhysicalBindingDiagnostic(t, src, BuildOptions{
+		Runtime: RuntimeBuiltin,
+		Explain: true,
+	})
 }
 
 func TestActorTransferScalarSendExplainReportIncludesCopyEvidence(t *testing.T) {
@@ -5448,6 +5441,25 @@ func buildAndRunFileWithOptions(t *testing.T, srcPath string, opt BuildOptions) 
 	return runBinary(t, outPath)
 }
 
+func buildAndRunFileOrRequireIslandBinding(
+	t *testing.T,
+	srcPath string,
+) (string, int, bool) {
+	t.Helper()
+	outPath := filepath.Join(t.TempDir(), "app")
+	if err := BuildFile(srcPath, outPath, "linux-x64"); err != nil {
+		if strings.Contains(err.Error(), "ISLANDV2001") {
+			return "", 0, true
+		}
+		t.Fatalf("build: %v", err)
+	}
+	if err := verifyELF(outPath); err != nil {
+		t.Fatalf("verify ELF: %v", err)
+	}
+	stdout, exitCode := runBinary(t, outPath)
+	return stdout, exitCode, false
+}
+
 func projectRoot(t *testing.T) string {
 	t.Helper()
 	// Walk up from the test binary's working directory to find the project root.
@@ -5509,6 +5521,60 @@ func buildOnly(t *testing.T, src string) error {
 		t.Fatalf("write source: %v", err)
 	}
 	return BuildFile(srcPath, outPath, "linux-x64")
+}
+
+func checkAndLowerIslandSourceForTest(
+	t *testing.T,
+	src string,
+) (*CheckedProgram, *IRProgram) {
+	t.Helper()
+	prog, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	checked, err := Check(prog)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	lowered := lowerCheckedForBackendReport(t, checked, "linux-x64")
+	return checked, lowered
+}
+
+func requireLoweredIslandInstrKinds(
+	t *testing.T,
+	prog *IRProgram,
+	wants ...ir.IRInstrKind,
+) {
+	t.Helper()
+	seen := make(map[ir.IRInstrKind]bool, len(wants))
+	for _, fn := range prog.Funcs {
+		for _, instr := range fn.Instrs {
+			seen[instr.Kind] = true
+		}
+	}
+	for _, want := range wants {
+		if !seen[want] {
+			t.Fatalf("lowered program missing Island instruction kind %d: %#v", want, prog.Funcs)
+		}
+	}
+}
+
+func requireIslandPhysicalBindingDiagnostic(
+	t *testing.T,
+	src string,
+	opt BuildOptions,
+) {
+	t.Helper()
+	tmp := t.TempDir()
+	srcPath := filepath.Join(tmp, "main.tetra")
+	outPath := filepath.Join(tmp, "app")
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	_, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", opt)
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("native Island build error = %v, want ISLANDV2001", err)
+	}
 }
 
 func buildAndRunFiles(t *testing.T, files map[string]string, entry string) (string, int) {
@@ -5966,13 +6032,15 @@ func TestBuildFlowIslandSyntax(t *testing.T) {
 		"island(64) as isl:\n    var msg: []UInt8 = " +
 		"core.island_make_u8(isl, 2)\n    msg[0] = 79\n    msg[1] = " +
 		"10\n    print(msg)\n  return 0\n")
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "O\n" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 0 {
-		t.Fatalf("exit code mismatch: %d", exitCode)
-	}
+	_, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceU8,
+		ir.IRIslandFree,
+	)
+	requireIslandPhysicalBindingDiagnostic(t, src, BuildOptions{})
 }
 
 func TestBuildFlowUnsafeCapMemSyntax(t *testing.T) {
@@ -6776,10 +6844,13 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("backend/misc/backend_experimental_buffer_mirror_service.tetra"),
 		filepath.FromSlash("backend_modular_web_stack_pack/app/main.tetra"),
 	} {
-		stdout, exitCode := buildAndRunFile(
+		stdout, exitCode, islandBindingPending := buildAndRunFileOrRequireIslandBinding(
 			t,
 			filepath.Join(root, "examples", "microservices", name),
 		)
+		if islandBindingPending {
+			continue
+		}
 		if stdout != "" {
 			t.Fatalf("%s stdout mismatch: %q", name, stdout)
 		}
@@ -10868,7 +10939,7 @@ func TestNativeX86CodegenHonorsIslandsDebugOption(t *testing.T) {
 	if err != nil {
 		t.Fatalf("native codegen: %v", err)
 	}
-	obj, err := codegen([]IRFunc{{
+	_, err = codegen([]IRFunc{{
 		Name:        "main",
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
@@ -10879,14 +10950,8 @@ func TestNativeX86CodegenHonorsIslandsDebugOption(t *testing.T) {
 			{Kind: ir.IRReturn},
 		},
 	}}, nil)
-	if err != nil {
-		t.Fatalf("x86 native codegen: %v", err)
-	}
-	if !bytes.Contains(obj.Code, []byte{0xC7, 0x00, 0x00, 0x10, 0x00, 0x00}) {
-		t.Fatalf("x86 native codegen ignored IslandsDebug header:\n% x", obj.Code)
-	}
-	if !bytes.Contains(obj.Code, []byte{0xB8, 0x7D, 0x00, 0x00, 0x00, 0xCD, 0x80}) {
-		t.Fatalf("x86 native codegen ignored IslandsDebug free protect path:\n% x", obj.Code)
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("x86 debug Island codegen error = %v, want ISLANDV2001", err)
 	}
 }
 
@@ -12338,11 +12403,11 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(64)
         let other: island = alias(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestBuildScopedIslandAutoFreeRunsInDebugAndNonDebug(t *testing.T) {
@@ -12354,6 +12419,14 @@ func TestBuildScopedIslandAutoFreeRunsInDebugAndNonDebug(t *testing.T) {
 		"0\n  island(64) as isl {\n    var xs: []u8 = " +
 		"core.island_make_u8(isl, 1)\n    xs[0] = 7\n    out = xs[0]\n  " +
 		"}\n  return out\n}\n")
+	_, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceU8,
+		ir.IRIslandFree,
+	)
 	for _, tc := range []struct {
 		name string
 		opt  BuildOptions
@@ -12362,13 +12435,7 @@ func TestBuildScopedIslandAutoFreeRunsInDebugAndNonDebug(t *testing.T) {
 		{name: "debug", opt: BuildOptions{Jobs: 1, IslandsDebug: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stdout, exitCode := buildAndRunWithOptions(t, src, tc.opt)
-			if stdout != "" {
-				t.Fatalf("stdout mismatch: %q", stdout)
-			}
-			if exitCode != 7 {
-				t.Fatalf("exit code mismatch: %d", exitCode)
-			}
+			requireIslandPhysicalBindingDiagnostic(t, src, tc.opt)
 		})
 	}
 }
@@ -12381,13 +12448,19 @@ func TestBuildIslandsDebugOverflowFails(t *testing.T) {
 	src := ("fun main(): i32 uses alloc, islands, mem {\n  island(64) as " +
 		"isl {\n    var xs: []u8 = core.island_make_u8(isl, 65)\n    " +
 		"xs[0] = 1\n  }\n  return 0\n}\n")
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Jobs: 1, IslandsDebug: true})
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 1 {
-		t.Fatalf("exit code mismatch: %d", exitCode)
-	}
+	_, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceU8,
+		ir.IRIslandFree,
+	)
+	requireIslandPhysicalBindingDiagnostic(
+		t,
+		src,
+		BuildOptions{Jobs: 1, IslandsDebug: true},
+	)
 }
 
 func TestBuildSliceBoundsCheck(t *testing.T) {
@@ -32461,7 +32534,7 @@ uses runtime:
 func TestTetraBug0047IslandParameterCanReturnAggregateConstructor(t *testing.T) {
 	requireTetraBugLinuxAMD64(t)
 
-	stdout, code := buildAndRun(t, `
+	src := `
 struct IslandBox:
     region: island
 
@@ -32479,13 +32552,16 @@ uses alloc, islands, mem:
         let total: Int = bytes[0] + bytes[1] + bytes[2]
         return total
     return 99
-`)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if code != 42 {
-		t.Fatalf("exit code = %d, want 42", code)
-	}
+`
+	_, lowered := checkAndLowerIslandSourceForTest(t, src)
+	requireLoweredIslandInstrKinds(
+		t,
+		lowered,
+		ir.IRIslandNew,
+		ir.IRIslandMakeSliceU8,
+		ir.IRIslandFree,
+	)
+	requireIslandPhysicalBindingDiagnostic(t, src, BuildOptions{})
 }
 
 func TestTetraBug0050MatchExpressionCollectsTypedTaskRuntimeSymbols(t *testing.T) {

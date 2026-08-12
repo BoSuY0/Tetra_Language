@@ -8561,7 +8561,7 @@ func main() -> Int
 uses alloc, islands, mem:
     island(16) as isl:
         unsafe:
-            free(isl)
+            drop(isl)
     return 0
 `)
 	mainFn := findIRFunc(t, prog, "main")

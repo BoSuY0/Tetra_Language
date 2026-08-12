@@ -64,3 +64,35 @@ func TestStaleMemrtObjectDigestRejectsBeforeSelection(t *testing.T) {
 		t.Fatalf("stale memrt provider digest error = %v", err)
 	}
 }
+
+func TestIslandObjectRowsUseFrozenOwnerAndTD004IBackingDigests(t *testing.T) {
+	profile, err := NewObjectRequirementProfileV1(
+		"linux-x64",
+		ObjectRequirementIslandBackingV1,
+	)
+	if err != nil {
+		t.Fatalf("NewObjectRequirementProfileV1: %v", err)
+	}
+	want := map[ObjectContractKindV1]string{
+		ObjectContractIslandOwnerLayoutV1:          "c5551d50ec52a00dc65061a69325e450d9b17918bd66bd817996b3818919396d",
+		ObjectContractIslandLayoutV1:               "aaa5757729f33dcdf1d33a88e735364d91da88e4239d9e0564fd629b393cf993",
+		ObjectContractIslandBackingProviderV1:      "560b491822f05ba21e95e2b4b3d142c78ebb3f3002a9afce23a6c9522e325641",
+		ObjectContractIslandBackingOpenPhysicalV1:  "e7ec2eff0b026dd4d81875eac09aab6d8eaa255c4317735bff545f34bce1b273",
+		ObjectContractIslandBackingClosePhysicalV1: "7820822f8fc8a9478617b625b6b292ff94d96d47e839d449c1b51db089c7ee66",
+	}
+	for kind, digest := range want {
+		found := false
+		for _, row := range profile.Rows {
+			if row.Kind != kind {
+				continue
+			}
+			found = true
+			if got := hex.EncodeToString(row.Digest[:]); got != digest {
+				t.Fatalf("Island object row kind %d digest = %s, want %s", kind, got, digest)
+			}
+		}
+		if !found {
+			t.Fatalf("Island object profile omitted kind %d", kind)
+		}
+	}
+}

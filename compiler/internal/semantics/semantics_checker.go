@@ -22001,76 +22001,10 @@ func checkStmts(
 			state.reachable = false
 			return nil
 		case *frontend.FreeStmt:
-			if err := effects.requireAll(s.At, []string{"islands", "mem"}); err != nil {
-				return err
-			}
-			tname, _, err := checkExprWithEffects(
-				s.Value,
-				locals,
-				globals,
-				funcs,
-				types,
-				module,
-				imports,
-				state,
-				effects,
-				analysis,
+			return ownershipDiagnosticf(
+				s.At,
+				"free(island) is no longer accepted; use drop(island)",
 			)
-			if err != nil {
-				return err
-			}
-			if tname != "island" {
-				return fmt.Errorf("%s: free expects island, got '%s'", frontend.FormatPos(s.At), tname)
-			}
-			if !s.Implicit && !state.inUnsafe() {
-				return effectDiagnosticf(s.At, "free is only allowed in unsafe blocks")
-			}
-			source, err := resourceSourceForExpr(s.Value, funcs, module, imports, state)
-			if err != nil {
-				return err
-			}
-			if source.ambiguous {
-				return ownershipDiagnosticf(s.Value.Pos(), "resource expression mixes resource provenance")
-			}
-			if source.unknown {
-				name, _ := resourcePathForExpr(s.Value)
-				if name == "" {
-					name = "<resource>"
-				}
-				return ownershipDiagnosticf(s.Value.Pos(), (("ambiguous resource provenance for '%s' " +
-					"after control-flow ") +
-					"merge"), name)
-			}
-			if source.known {
-				reportPath := source.name
-				if path, ok := resourcePathForExpr(s.Value); ok {
-					reportPath = path
-				}
-				if deferredAt, pending := state.pendingDeferredDrop(source.name); pending {
-					return ownershipDiagnosticf(
-						s.Value.Pos(),
-						("resource '%s' is already scheduled for drop by defer at %s"),
-						reportPath,
-						frontend.FormatPos(deferredAt),
-					)
-				}
-				s.OwnerPath = state.preferredResourceOwnerPath(source.name)
-				markConsumedResourceValue(
-					source.name,
-					tname,
-					types,
-					state,
-					s.Value.Pos(),
-				)
-				state.markOwnedRegionSlicesConsumedByOwner(
-					source.name,
-					s.Value.Pos(),
-				)
-				state.markResourceFinalized(source.name, "freed", s.Value.Pos())
-				if err := state.checkPendingDeferCaptures(s.At); err != nil {
-					return err
-				}
-			}
 		case *frontend.DropStmt:
 			tname, _, err := checkExprWithEffects(
 				s.Value,

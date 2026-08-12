@@ -1,5 +1,5 @@
 // Islands debug smoke test
-// Deliberately triggers runtime double-free detection through an opaque helper
+// Deliberately triggers runtime double-drop detection through an opaque helper
 // alias (expected exit code 2 with --islands-debug).
 func alias(isl: island) -> island:
     return isl
@@ -9,6 +9,6 @@ uses alloc, capability, islands, mem:
     unsafe:
         var isl: island = core.island_new(64)
         var other: island = alias(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     return 0

@@ -16,7 +16,7 @@ uses alloc, islands, mem:
     unsafe {
         let maybe: island? = core.island_new(16)
         if let handle = maybe:
-            free(handle)
+            drop(handle)
         return use(maybe)
     }
 `, "ambiguous resource provenance for 'maybe.$elem' after control-flow merge")
@@ -45,7 +45,7 @@ uses alloc, islands, mem:
         let returned: island? = resources.pass(maybe)
         match returned:
         case some(other):
-            free(other)
+            drop(other)
             return use(returned)
         case none:
             return 0
@@ -57,7 +57,7 @@ uses alloc, islands, mem:
 		t,
 		files,
 		"app/main.t4",
-		"cannot use freed resource 'returned.$elem'",
+		"cannot use dropped resource 'returned.$elem'",
 	)
 }
 
@@ -83,7 +83,7 @@ uses alloc, islands, mem:
         let maybe: island? = isl
         let returned: island? = resources.pass(maybe)
         if let other = returned:
-            free(other)
+            drop(other)
         return use(returned)
     }
     return 0
@@ -93,7 +93,7 @@ uses alloc, islands, mem:
 		t,
 		files,
 		"app/main.t4",
-		"cannot use freed resource 'returned.$elem'",
+		"cannot use dropped resource 'returned.$elem'",
 	)
 }
 
@@ -106,7 +106,7 @@ uses alloc, islands, mem:
         let cb: fn(Int) -> Int = fn(x: Int) -> Int:
             let alias: island = isl
             return x
-        free(isl)
+        drop(isl)
     }
     return 0
 `, "function-typed storage 'cb' captures unsupported local 'isl' of type 'island'")
@@ -126,11 +126,11 @@ uses alloc, islands, mem:
         let maybe: island? = isl
         let returned: island? = pass(maybe)
         if let other = returned:
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestIslandFinalizationRejectsInterproceduralOptionalMatchPayloadAliasDoubleFree(
@@ -148,13 +148,13 @@ uses alloc, islands, mem:
         let returned: island? = pass(maybe)
         match returned:
         case some(other):
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
         case none:
             return 0
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestIslandFinalizationRejectsCrossModuleOptionalPayloadAliasDoubleFree(
@@ -176,8 +176,8 @@ uses alloc, islands, mem:
         let maybe: island? = isl
         let returned: island? = resources.pass(maybe)
         if let other = returned:
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
     }
     return 0
 `,
@@ -186,7 +186,7 @@ uses alloc, islands, mem:
 		t,
 		files,
 		"app/main.t4",
-		"cannot use freed resource 'other'",
+		"cannot use dropped resource 'other'",
 	)
 }
 
@@ -210,8 +210,8 @@ uses alloc, islands, mem:
         let returned: island? = resources.pass(maybe)
         match returned:
         case some(other):
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
         case none:
             return 0
     }
@@ -222,7 +222,7 @@ uses alloc, islands, mem:
 		t,
 		files,
 		"app/main.t4",
-		"cannot use freed resource 'other'",
+		"cannot use dropped resource 'other'",
 	)
 }
 
@@ -239,11 +239,11 @@ uses alloc, islands, mem:
         let isl: island = core.island_new(16)
         let returned: island? = wrap(isl)
         if let other = returned:
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestIslandFinalizationRejectsCrossModuleOptionalWrappedReturnAliasDoubleFree(
@@ -264,8 +264,8 @@ uses alloc, islands, mem:
         let isl: island = core.island_new(16)
         let returned: island? = resources.wrap(isl)
         if let other = returned:
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
     }
     return 0
 `,
@@ -274,7 +274,7 @@ uses alloc, islands, mem:
 		t,
 		files,
 		"app/main.t4",
-		"cannot use freed resource 'other'",
+		"cannot use dropped resource 'other'",
 	)
 }
 
@@ -295,11 +295,11 @@ uses alloc, islands, mem:
         let box: MaybeBox = MaybeBox(maybe: isl)
         let returned: MaybeBox = pass(box)
         if let other = returned.maybe:
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestIslandFinalizationRejectsCrossModuleStructOptionalPayloadAliasDoubleFree(
@@ -324,8 +324,8 @@ uses alloc, islands, mem:
         let box: resources.MaybeBox = resources.MaybeBox(maybe: isl)
         let returned: resources.MaybeBox = resources.pass(box)
         if let other = returned.maybe:
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
     }
     return 0
 `,
@@ -334,7 +334,7 @@ uses alloc, islands, mem:
 		t,
 		files,
 		"app/main.t4",
-		"cannot use freed resource 'other'",
+		"cannot use dropped resource 'other'",
 	)
 }
 
@@ -358,13 +358,13 @@ uses alloc, islands, mem:
         match returned:
         case MaybeEnvelope.wrap(maybe):
             if let other = maybe:
-                free(isl)
-                free(other)
+                drop(isl)
+                drop(other)
         case MaybeEnvelope.empty:
             return 0
     }
     return 0
-`, "cannot use freed resource 'other'")
+`, "cannot use dropped resource 'other'")
 }
 
 func TestIslandFinalizationRejectsCrossModuleEnumOptionalPayloadAliasDoubleFree(
@@ -392,8 +392,8 @@ uses alloc, islands, mem:
         match returned:
         case resources.MaybeEnvelope.wrap(maybe):
             if let other = maybe:
-                free(isl)
-                free(other)
+                drop(isl)
+                drop(other)
         case resources.MaybeEnvelope.empty:
             return 0
     }
@@ -404,6 +404,6 @@ uses alloc, islands, mem:
 		t,
 		files,
 		"app/main.t4",
-		"cannot use freed resource 'other'",
+		"cannot use dropped resource 'other'",
 	)
 }

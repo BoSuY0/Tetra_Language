@@ -215,7 +215,7 @@ func TestManualFreeRequiresUnsafe(t *testing.T) {
 	src := tetraSource(
 		"fun main(): i32 {",
 		"  island(16) as isl {",
-		"    free(isl)",
+		"    drop(isl)",
 		"  }",
 		"  return 0",
 		"}",
@@ -230,7 +230,7 @@ func TestManualFreeAllowedInUnsafe(t *testing.T) {
 		"fun main(): i32 uses alloc, islands, mem {",
 		"  unsafe {",
 		"    let isl: island = core.island_new(16)",
-		"    free(isl)",
+		"    drop(isl)",
 		"  }",
 		"  return 0",
 		"}",

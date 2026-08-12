@@ -688,13 +688,13 @@ uses alloc, islands, mem:
 `,
 		},
 		{
-			name: "legacy free migration path",
+			name: "explicit drop path",
 			src: `
 func main() -> Int
 uses alloc, islands, mem:
     island(16) as isl:
         unsafe:
-            free(isl)
+            drop(isl)
     return 0
 `,
 		},
@@ -1345,18 +1345,18 @@ uses alloc, islands, mem:
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			stdout, exitCode := buildAndRunWithOptions(
+			_, lowered := checkAndLowerIslandSourceForTest(t, tc.src)
+			requireLoweredIslandInstrKinds(
+				t,
+				lowered,
+				ir.IRIslandNew,
+				ir.IRIslandFree,
+			)
+			requireIslandPhysicalBindingDiagnostic(
 				t,
 				tc.src,
 				BuildOptions{Jobs: 1, IslandsDebug: true},
 			)
-			if stdout != "" || exitCode != 0 {
-				t.Fatalf(
-					"runtime stdout=%q exit=%d, want empty stdout and exit 0",
-					stdout,
-					exitCode,
-				)
-			}
 		})
 	}
 }

@@ -97,10 +97,12 @@ func TestIslandKernelRequiredDecisionQuestions(t *testing.T) {
 			code: "token.move_consumes_source",
 		},
 		{
-			name: "free with live borrows rejects",
-			got:  CanFreeIsland(TokenRequest{Token: liveToken, LiveBorrows: 1}),
+			name: "drop with live compiler borrows rejects",
+			got: CanDropIsland(TokenRequest{
+				Token: liveToken, CompilerBorrowCount: 1,
+			}),
 			want: Reject,
-			code: "token.free_live_borrows",
+			code: "token.drop_live_compiler_borrows",
 		},
 		{
 			name: "reset advances epoch",
@@ -279,10 +281,10 @@ func TestIslandKernelDecisionMetadata(t *testing.T) {
 		t.Fatalf("CanMoveIsland() = %+v, want ConsumesToken", move)
 	}
 
-	free := CanFreeIsland(TokenRequest{Token: token})
-	requireDecision(t, free, Accept, "token.free_consumes_source")
-	if !free.ConsumesToken {
-		t.Fatalf("CanFreeIsland() = %+v, want ConsumesToken", free)
+	drop := CanDropIsland(TokenRequest{Token: token})
+	requireDecision(t, drop, Accept, "token.drop_consumes_source")
+	if !drop.ConsumesToken {
+		t.Fatalf("CanDropIsland() = %+v, want ConsumesToken", drop)
 	}
 
 	reset := CanResetIsland(TokenRequest{Token: token})
@@ -292,6 +294,46 @@ func TestIslandKernelDecisionMetadata(t *testing.T) {
 	}
 	if reset.NextEpoch != 8 {
 		t.Fatalf("CanResetIsland() = %+v, want NextEpoch 8", reset)
+	}
+}
+
+func TestIslandTokenOperationsRejectMissingIdentityAndInvalidEpoch(t *testing.T) {
+	tests := []struct {
+		name string
+		got  Result
+		want Decision
+		code string
+	}{
+		{
+			name: "move zero epoch",
+			got: CanMoveIsland(TokenRequest{Token: Token{
+				IslandID: "island:a", OwnerID: "fn:main",
+			}}),
+			want: Reject,
+			code: "token.move_invalid_epoch",
+		},
+		{
+			name: "drop missing owner",
+			got: CanDropIsland(TokenRequest{Token: Token{
+				IslandID: "island:a", Epoch: 1,
+			}}),
+			want: Conservative,
+			code: "token.drop_missing_identity",
+		},
+		{
+			name: "reset epoch exhausted",
+			got: CanResetIsland(TokenRequest{Token: Token{
+				IslandID: "island:a", Epoch: IslandCapabilityEpochMaxV2,
+				OwnerID: "fn:main",
+			}}),
+			want: Reject,
+			code: "token.reset_epoch_exhausted",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			requireDecision(t, test.got, test.want, test.code)
+		})
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"tetra_language/compiler/internal/backend/islandv2"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
@@ -36,6 +37,9 @@ func CodegenObjectLinuxX86WithOptionsAndDataPrefix(
 	dataPrefix [][]byte,
 	opt x64.CodegenOptions,
 ) (*tobj.Object, error) {
+	if err := islandv2.ValidateCodegenTarget("linux-x86", funcs); err != nil {
+		return nil, err
+	}
 	obj, err := buildObject(funcs, dataPrefix, opt)
 	if err != nil {
 		return nil, err

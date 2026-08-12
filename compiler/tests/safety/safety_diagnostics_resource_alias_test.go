@@ -33,13 +33,13 @@ uses alloc, islands, mem:
     unsafe {
         let box: resources.IslandBox = resources.IslandBox(handle: core.island_new(16))
         let alias: resources.IslandBox = box
-        free(box.handle)
-        free(alias.handle)
+        drop(box.handle)
+        drop(alias.handle)
     }
     return 0
 `,
 			},
-			wantText: "cannot use freed resource 'alias.handle'",
+			wantText: "cannot use dropped resource 'alias.handle'",
 		},
 		{
 			name: "enum-payload alias use after free",
@@ -64,13 +64,13 @@ uses alloc, islands, mem:
         let other: island = resources.unwrap(msg)
         match msg:
         case resources.MoveMsg.take(handle):
-            free(handle)
-            free(other)
+            drop(handle)
+            drop(other)
     }
     return 0
 `,
 			},
-			wantText: "cannot use freed resource 'other'",
+			wantText: "cannot use dropped resource 'other'",
 		},
 	}
 
@@ -620,15 +620,15 @@ uses alloc, islands, mem:
     unsafe {
         let box: Box<island> = Box<island>{value: core.island_new(16)}
         let alias: Box<island> = box
-        free(box.value)
-        free(alias.value)
+        drop(box.value)
+        drop(alias.value)
     }
     return 0
 `)
 		assertResourceAliasFinalizationDiagnostic(
 			t,
 			err,
-			"cannot use freed resource 'alias.value'",
+			"cannot use dropped resource 'alias.value'",
 		)
 	})
 
@@ -647,8 +647,8 @@ uses alloc, islands, mem:
     unsafe {
         let box: resources.Box<island> = resources.Box<island>{value: core.island_new(16)}
         let alias: resources.Box<island> = box
-        free(box.value)
-        free(alias.value)
+        drop(box.value)
+        drop(alias.value)
     }
     return 0
 `,
@@ -663,7 +663,7 @@ uses alloc, islands, mem:
 		assertResourceAliasFinalizationDiagnostic(
 			t,
 			err,
-			"cannot use freed resource 'alias.value'",
+			"cannot use dropped resource 'alias.value'",
 		)
 	})
 }
@@ -845,15 +845,15 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let other: island = alias_two(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
 `)
 		assertResourceAliasFinalizationDiagnostic(
 			t,
 			err,
-			"cannot use freed resource 'other'",
+			"cannot use dropped resource 'other'",
 		)
 	})
 
@@ -875,8 +875,8 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let other: island = resources.alias_two(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
 `,
@@ -891,7 +891,7 @@ uses alloc, islands, mem:
 		assertResourceAliasFinalizationDiagnostic(
 			t,
 			err,
-			"cannot use freed resource 'other'",
+			"cannot use dropped resource 'other'",
 		)
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 
+	"tetra_language/compiler/internal/backend/islandv2"
 	"tetra_language/compiler/internal/backend/wasmrdata"
 	"tetra_language/compiler/internal/backend/wasmscalar"
 	"tetra_language/compiler/internal/ir"
@@ -52,6 +53,9 @@ func CodegenObjectWithDataPrefix(
 	mainName string,
 	dataPrefix [][]byte,
 ) (*Object, error) {
+	if err := islandv2.ValidateCodegenTarget("wasm32-wasi", funcs); err != nil {
+		return nil, err
+	}
 	if len(funcs) == 0 {
 		return nil, fmt.Errorf("wasm backend: no functions to compile")
 	}

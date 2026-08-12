@@ -7670,6 +7670,27 @@ func main() -> Int:
 
 // ---- check_diagnostics_resource_actor_test.go ----
 
+func TestCheckCommandJSONDiagnosticsForLegacyIslandFreeMigrationCode(t *testing.T) {
+	dir := t.TempDir()
+	srcPath := filepath.Join(dir, "legacy_island_free.tetra")
+	src := `func dispose(isl: consume island) -> Int
+uses islands, mem:
+    free(isl)
+    return 0
+
+func main() -> Int:
+    return 0
+`
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"free(island) is no longer accepted; use drop(island)",
+	)
+}
+
 func TestCheckCommandJSONDiagnosticsForResourceUseAfterFreeCode(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_resource_free.tetra")
@@ -7677,15 +7698,15 @@ func TestCheckCommandJSONDiagnosticsForResourceUseAfterFreeCode(t *testing.T) {
 uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
-        free(isl)
-        free(isl)
+        drop(isl)
+        drop(isl)
     }
     return 0
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'isl'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'isl'")
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceStructFieldAliasUseAfterFreeCode(t *testing.T) {
@@ -7699,15 +7720,15 @@ uses alloc, islands, mem:
     unsafe {
         let box: IslandBox = IslandBox(handle: core.island_new(16))
         let alias: island = box.handle
-        free(box.handle)
-        free(alias)
+        drop(box.handle)
+        drop(alias)
     }
     return 0
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'alias'")
 }
 
 func TestCheckCommandJSONDiagnosticsForCrossModuleResourceStructFieldAliasUseAfterFreeCode(
@@ -7735,12 +7756,12 @@ uses alloc, islands, mem:
     unsafe {
         let box: resources.IslandBox = resources.IslandBox(handle: core.island_new(16))
         let alias: island = box.handle
-        free(box.handle)
-        free(alias)
+        drop(box.handle)
+        drop(alias)
     }
     return 0
 `)
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'alias'")
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceEnumPayloadAliasUseAfterFreeCode(t *testing.T) {
@@ -7756,15 +7777,15 @@ uses alloc, islands, mem:
         match msg:
         case MoveMsg.take(other):
             let alias: island = other
-            free(other)
-            free(alias)
+            drop(other)
+            drop(alias)
     }
     return 0
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'alias'")
 }
 
 func TestCheckCommandJSONDiagnosticsForCrossModuleResourceEnumPayloadAliasUseAfterFreeCode(
@@ -7799,12 +7820,12 @@ uses alloc, islands, mem:
         let other: island = resources.unwrap(msg)
         match msg:
         case resources.MoveMsg.take(handle):
-            free(handle)
-            free(other)
+            drop(handle)
+            drop(other)
     }
     return 0
 `)
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'other'")
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceOptionalPayloadFreeCode(t *testing.T) {
@@ -7820,7 +7841,7 @@ uses alloc, islands, mem:
         let maybe: island? = isl
         match maybe:
         case some(other):
-            free(other)
+            drop(other)
             return use(maybe)
         case none:
             return 0
@@ -7830,7 +7851,7 @@ uses alloc, islands, mem:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'maybe.$elem'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'maybe.$elem'")
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceOptionalWrapperAliasUseAfterFreeCodes(t *testing.T) {
@@ -7853,8 +7874,8 @@ uses alloc, islands, mem:
         let box: MaybeBox = MaybeBox(maybe: isl)
         let returned: MaybeBox = pass(box)
         if let other = returned.maybe:
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
     }
     return 0
 `,
@@ -7877,8 +7898,8 @@ uses alloc, islands, mem:
         match returned:
         case MaybeEnvelope.wrap(maybe):
             if let other = maybe:
-                free(isl)
-                free(other)
+                drop(isl)
+                drop(other)
         case MaybeEnvelope.empty:
             return 0
     }
@@ -7893,7 +7914,7 @@ uses alloc, islands, mem:
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+			assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'other'")
 		})
 	}
 }
@@ -7926,8 +7947,8 @@ uses alloc, islands, mem:
         let box: resources.MaybeBox = resources.MaybeBox(maybe: isl)
         let returned: resources.MaybeBox = resources.pass(box)
         if let other = returned.maybe:
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
     }
     return 0
 `,
@@ -7955,8 +7976,8 @@ uses alloc, islands, mem:
         match returned:
         case resources.MaybeEnvelope.wrap(maybe):
             if let other = maybe:
-                free(isl)
-                free(other)
+                drop(isl)
+                drop(other)
         case resources.MaybeEnvelope.empty:
             return 0
     }
@@ -7977,7 +7998,7 @@ uses alloc, islands, mem:
 			writeCLIProjectFile(t, dir, "src/lib/resources.t4", tt.libSrc)
 			srcPath := filepath.Join(dir, "src", "app", "main.t4")
 			writeCLIProjectFile(t, dir, "src/app/main.t4", tt.appSrc)
-			assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+			assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'other'")
 		})
 	}
 }
@@ -8029,7 +8050,7 @@ uses alloc, islands, mem:
         var box: IslandBox = IslandBox(handle: left)
         if 1:
             box = IslandBox(handle: right)
-        free(box.handle)
+        drop(box.handle)
     }
     return 0
 `
@@ -8460,15 +8481,15 @@ uses alloc, islands, mem:
     unsafe {
         let box: Box<island> = Box<island>{value: core.island_new(16)}
         let alias: Box<island> = box
-        free(box.value)
-        free(alias.value)
+        drop(box.value)
+        drop(alias.value)
     }
     return 0
 `
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias.value'")
+		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'alias.value'")
 	})
 
 	t.Run("cross module island", func(t *testing.T) {
@@ -8494,12 +8515,12 @@ uses alloc, islands, mem:
     unsafe {
         let box: resources.Box<island> = resources.Box<island>{value: core.island_new(16)}
         let alias: resources.Box<island> = box
-        free(box.value)
-        free(alias.value)
+        drop(box.value)
+        drop(alias.value)
     }
     return 0
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias.value'")
+		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'alias.value'")
 	})
 }
 
@@ -8630,15 +8651,15 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let other: island = alias_two(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
 `
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'other'")
 	})
 
 	t.Run("cross module island", func(t *testing.T) {
@@ -8667,12 +8688,12 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let other: island = resources.alias_two(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'other'")
 	})
 }
 

@@ -98,11 +98,11 @@ uses alloc, islands, mem:
         let isl: island = core.island_new(16)
         var i: Int = 0
         while i < 2:
-            free(isl)
+            drop(isl)
             i = i + 1
-        free(isl)
+        drop(isl)
     return 0
-`, "cannot use freed resource 'isl'")
+`, "cannot use dropped resource 'isl'")
 }
 
 func TestPlan250SafetySendabilityAcrossModuleBoundaries(t *testing.T) {
