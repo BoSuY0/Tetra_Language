@@ -37,7 +37,12 @@ const (
 	textArchitectureSHA   = "ddbbd42ed4fa31f0cfb80d48778a2d4bd89f011aeba9f36a75ba8b2254cd4322"
 	textPreimageSelector  = "tetra.surface.text-editing.v1"
 	textPreimageBytes     = 76356
-	textProfileSHA        = "32eb15790579ccdf007deaabe7dd14327d79d5280650ea753a19ea3c7f40f09c"
+	textSourceProfileSHA  = "32eb15790579ccdf007deaabe7dd14327d79d5280650ea753a19ea3c7f40f09c"
+	textProfileSHA        = "e8f4b5e4a01b474e1cd6a7c264a3dd5bc0bd7af54e0ccf25ea5e4851b29fbda0"
+
+	digestSuccessorPath  = "docs/architecture/shared_runtime_digest_cascade_authority_successor_v1.md"
+	digestSuccessorBytes = 6940
+	digestSuccessorSHA   = "11fa7e1efbeaad446d8646474f32cc3a09c7a6c7675c56ff59cb72bafd1c1ebf"
 
 	webArchitecturePath  = "docs/architecture/surface_web_semantic_mirror_v1.md"
 	webArchitectureBytes = 31280
@@ -59,6 +64,35 @@ const (
 	sectionBytes = 64
 	maxRawFile   = 64 << 20
 )
+
+type textDigestReplacement struct {
+	name        string
+	predecessor string
+	active      string
+}
+
+var textDigestReplacements = []textDigestReplacement{
+	{
+		name:        "surface execution",
+		predecessor: "58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2",
+		active:      "5fc432fe6125a0068cf51f89c11c95f18f6c4dbf462e963bc37eb6b0db6ad1ad",
+	},
+	{
+		name:        "memory domain binding",
+		predecessor: "b0a530765d19bc75f220b658c5952c81be54554d9bbda58f7e93595af0bc52f9",
+		active:      "6d939bb4dc0bd3e41fd4c0c9b8c28c21fa6d564f93f9c0f427c7d78750a9d3df",
+	},
+	{
+		name:        "memory typed-owner directory",
+		predecessor: "b284953b62534e7bb3c0562e84420b63ec8d6892bbba949eb3d80756a6cdfcb4",
+		active:      "91baf082ea2cf652bf8bb26c8254469ea360f6afdddbe0498a1bfec2f1ff6ab0",
+	},
+	{
+		name:        "memory domain owner",
+		predecessor: "61b543a8915c53d8942166c17ed38aa0bd01aad76005ea0b1ccf6694261e3b49",
+		active:      "2dc4ba34e8a91e8ee9bd3776a72e08577696ee5cee88ed25447a65a57ec044d8",
+	},
+}
 
 type byteIdentity struct {
 	Path   string `json:"path"`
@@ -373,7 +407,7 @@ func readSemanticLock(filename string) (semanticLock, error) {
 		lock.DecisionID != "TD-010" || lock.LockID != lockID ||
 		lock.Authority.DecisionID != "TD-007-T" || lock.Authority.Path != textArchitecturePath || lock.Authority.Bytes != textArchitectureBytes ||
 		lock.Authority.SHA256 != textArchitectureSHA || lock.Authority.CanonicalPreimageBytes != textPreimageBytes ||
-		lock.Authority.CanonicalPreimageSHA256 != textProfileSHA || lock.Unicode.Version != "17.0.0" ||
+		lock.Authority.CanonicalPreimageSHA256 != textSourceProfileSHA || lock.Unicode.Version != "17.0.0" ||
 		lock.Unicode.ManifestBytes != unicodeManifestBytes || lock.Unicode.ManifestSHA256 != unicodeManifestSHA ||
 		lock.Unicode.ManifestFormat != "relative_path_pipe_decimal_bytes_pipe_lowercase_sha256_lf_sorted_bytewise" ||
 		lock.Unicode.NormalizationPolicy != "raw_exact_bytes_no_newline_encoding_comment_or_archive_transformation" ||
@@ -400,9 +434,17 @@ func verifyInputs(repoRoot, rawRoot string, lock semanticLock) (verifiedInputs, 
 	if err != nil || len(textDocument) != textArchitectureBytes || digestHex(textDocument) != textArchitectureSHA {
 		return verifiedInputs{}, errors.New("text architecture authority mismatch")
 	}
-	textPreimage, err := extractPreimage(textDocument, textPreimageSelector)
-	if err != nil || len(textPreimage) != textPreimageBytes || digestHex(textPreimage) != textProfileSHA {
-		return verifiedInputs{}, errors.New("text canonical preimage mismatch")
+	textSourcePreimage, err := extractPreimage(textDocument, textPreimageSelector)
+	if err != nil || len(textSourcePreimage) != textPreimageBytes || digestHex(textSourcePreimage) != textSourceProfileSHA {
+		return verifiedInputs{}, errors.New("text source canonical preimage mismatch")
+	}
+	successorDocument, err := readRegularBounded(filepath.Join(repoRoot, digestSuccessorPath), 64<<10)
+	if err != nil {
+		return verifiedInputs{}, errors.New("shared digest successor authority mismatch")
+	}
+	textPreimage, err := projectTextPreimage(textSourcePreimage, successorDocument)
+	if err != nil {
+		return verifiedInputs{}, err
 	}
 	webDocument, err := readRegularBounded(filepath.Join(repoRoot, webArchitecturePath), 1<<20)
 	if err != nil || len(webDocument) != webArchitectureBytes || digestHex(webDocument) != webArchitectureSHA {
@@ -877,6 +919,28 @@ func extractPreimage(document []byte, selector string) ([]byte, error) {
 		return nil, errors.New("canonical preimage selector drift")
 	}
 	return result, nil
+}
+
+func projectTextPreimage(source, successorDocument []byte) ([]byte, error) {
+	if len(successorDocument) != digestSuccessorBytes || digestHex(successorDocument) != digestSuccessorSHA {
+		return nil, errors.New("shared digest successor authority mismatch")
+	}
+	if len(source) != textPreimageBytes || digestHex(source) != textSourceProfileSHA {
+		return nil, errors.New("text source canonical preimage mismatch")
+	}
+	projected := append([]byte(nil), source...)
+	for _, replacement := range textDigestReplacements {
+		predecessor := []byte(replacement.predecessor)
+		active := []byte(replacement.active)
+		if bytes.Count(projected, predecessor) != 1 || bytes.Count(projected, active) != 0 {
+			return nil, fmt.Errorf("%s digest projection is stale or mixed", replacement.name)
+		}
+		projected = bytes.Replace(projected, predecessor, active, 1)
+	}
+	if len(projected) != textPreimageBytes || digestHex(projected) != textProfileSHA {
+		return nil, errors.New("active text canonical preimage mismatch")
+	}
+	return projected, nil
 }
 
 func extractFontFromDeb(deb []byte) ([]byte, error) {

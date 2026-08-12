@@ -23,7 +23,12 @@ const (
 	TextDocumentBytes  = 266907
 	TextDocumentSHA256 = "ddbbd42ed4fa31f0cfb80d48778a2d4bd89f011aeba9f36a75ba8b2254cd4322"
 	TextPreimageBytes  = 76356
-	TextPreimageSHA256 = "32eb15790579ccdf007deaabe7dd14327d79d5280650ea753a19ea3c7f40f09c"
+
+	TextSourcePreimageSHA256 = "32eb15790579ccdf007deaabe7dd14327d79d5280650ea753a19ea3c7f40f09c"
+	TextPreimageSHA256       = "e8f4b5e4a01b474e1cd6a7c264a3dd5bc0bd7af54e0ccf25ea5e4851b29fbda0"
+
+	SharedDigestSuccessorBytes  = 6940
+	SharedDigestSuccessorSHA256 = "11fa7e1efbeaad446d8646474f32cc3a09c7a6c7675c56ff59cb72bafd1c1ebf"
 
 	WebDocumentBytes  = 31280
 	WebDocumentSHA256 = "d025ae1cf0c010511deaeda5d3db19bc36a383e791780e154bf84b76d189a713"
@@ -41,6 +46,35 @@ const (
 	FontProfileBytes  = 2890
 	FontProfileSHA256 = "62750cbd03b88d85f9551387f1bd5795ec554c0b12750f9385210fc8fde0d592"
 )
+
+type textDigestReplacement struct {
+	name        string
+	predecessor string
+	active      string
+}
+
+var textDigestReplacements = []textDigestReplacement{
+	{
+		name:        "surface execution",
+		predecessor: "58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2",
+		active:      "5fc432fe6125a0068cf51f89c11c95f18f6c4dbf462e963bc37eb6b0db6ad1ad",
+	},
+	{
+		name:        "memory domain binding",
+		predecessor: "b0a530765d19bc75f220b658c5952c81be54554d9bbda58f7e93595af0bc52f9",
+		active:      "6d939bb4dc0bd3e41fd4c0c9b8c28c21fa6d564f93f9c0f427c7d78750a9d3df",
+	},
+	{
+		name:        "memory typed-owner directory",
+		predecessor: "b284953b62534e7bb3c0562e84420b63ec8d6892bbba949eb3d80756a6cdfcb4",
+		active:      "91baf082ea2cf652bf8bb26c8254469ea360f6afdddbe0498a1bfec2f1ff6ab0",
+	},
+	{
+		name:        "memory domain owner",
+		predecessor: "61b543a8915c53d8942166c17ed38aa0bd01aad76005ea0b1ccf6694261e3b49",
+		active:      "2dc4ba34e8a91e8ee9bd3776a72e08577696ee5cee88ed25447a65a57ec044d8",
+	},
+}
 
 var requiredRecordSizes = map[string]uint64{
 	"TextProcessGovernorV1":     64,
@@ -108,8 +142,8 @@ type Contracts struct {
 
 // GenerateContracts verifies both complete authority documents before it
 // derives any output. A partial excerpt cannot authorize a generated ABI.
-func GenerateContracts(textDocument, webDocument []byte) (Contracts, error) {
-	textPreimage, err := VerifyTextAuthority(textDocument)
+func GenerateContracts(textDocument, webDocument, successorDocument []byte) (Contracts, error) {
+	textPreimage, err := VerifyTextAuthority(textDocument, successorDocument)
 	if err != nil {
 		return Contracts{}, err
 	}
@@ -145,21 +179,50 @@ func GenerateContracts(textDocument, webDocument []byte) (Contracts, error) {
 
 // VerifyTextAuthority authenticates the complete architecture file and the
 // exact fenced canonical preimage independently.
-func VerifyTextAuthority(document []byte) ([]byte, error) {
+func VerifyTextAuthority(document, successorDocument []byte) ([]byte, error) {
 	if err := verifyIdentity("text architecture", document, TextDocumentBytes, TextDocumentSHA256); err != nil {
+		return nil, err
+	}
+	if err := verifyIdentity("shared digest successor", successorDocument, SharedDigestSuccessorBytes, SharedDigestSuccessorSHA256); err != nil {
 		return nil, err
 	}
 	preimage, err := ExtractCanonicalPreimage(document, TextSelector)
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyIdentity("text canonical preimage", preimage, TextPreimageBytes, TextPreimageSHA256); err != nil {
+	if err := verifyIdentity("text source canonical preimage", preimage, TextPreimageBytes, TextSourcePreimageSHA256); err != nil {
+		return nil, err
+	}
+	preimage, err = ProjectTextPreimage(preimage)
+	if err != nil {
 		return nil, err
 	}
 	if err := verifyTextRows(preimage); err != nil {
 		return nil, err
 	}
 	return preimage, nil
+}
+
+// ProjectTextPreimage applies the exact V63 fixed-point replacements to the
+// unchanged TD-007-T source block. It rejects already projected, mixed, or
+// otherwise mutated input instead of treating a predecessor digest as active.
+func ProjectTextPreimage(source []byte) ([]byte, error) {
+	if err := verifyIdentity("text source canonical preimage", source, TextPreimageBytes, TextSourcePreimageSHA256); err != nil {
+		return nil, err
+	}
+	projected := append([]byte(nil), source...)
+	for _, replacement := range textDigestReplacements {
+		predecessor := []byte(replacement.predecessor)
+		active := []byte(replacement.active)
+		if bytes.Count(projected, predecessor) != 1 || bytes.Count(projected, active) != 0 {
+			return nil, fmt.Errorf("%s digest projection is stale or mixed", replacement.name)
+		}
+		projected = bytes.Replace(projected, predecessor, active, 1)
+	}
+	if err := verifyIdentity("active text canonical preimage", projected, TextPreimageBytes, TextPreimageSHA256); err != nil {
+		return nil, err
+	}
+	return projected, nil
 }
 
 // VerifyWebAuthority authenticates the complete Web mirror architecture and

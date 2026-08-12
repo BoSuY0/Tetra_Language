@@ -303,6 +303,14 @@ func TestContractGenerationIsAuthorityBoundAndRuntimeIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	successorDocument, err := os.ReadFile(filepath.Join(root, digestSuccessorPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	textPreimage, err = projectTextPreimage(textPreimage, successorDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
 	webPreimage, err := extractPreimage(webDocument, webPreimageSelector)
 	if err != nil {
 		t.Fatal(err)
@@ -331,6 +339,55 @@ func TestContractGenerationIsAuthorityBoundAndRuntimeIndependent(t *testing.T) {
 	mutated[len(mutated)/2] ^= 1
 	if _, _, _, _, err := buildContractOutputs(semanticLock{}, verifiedInputs{TextPreimage: mutated, WebPreimage: webPreimage}); err == nil {
 		t.Fatal("mutated canonical preimage accepted")
+	}
+}
+
+func TestContractGenerationRejectsUnprojectedTextAuthority(t *testing.T) {
+	const active = "e8f4b5e4a01b474e1cd6a7c264a3dd5bc0bd7af54e0ccf25ea5e4851b29fbda0"
+	if textProfileSHA != active {
+		t.Fatalf("text profile digest = %s, want V63 %s", textProfileSHA, active)
+	}
+	root := repositoryRootForTest(t)
+	textDocument, err := os.ReadFile(filepath.Join(root, textArchitecturePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	webDocument, err := os.ReadFile(filepath.Join(root, webArchitecturePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	textPreimage, err := extractPreimage(textDocument, textPreimageSelector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	webPreimage, err := extractPreimage(webDocument, webPreimageSelector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, _, err := buildContractOutputs(semanticLock{}, verifiedInputs{
+		TextPreimage: textPreimage,
+		WebPreimage:  webPreimage,
+	}); err == nil {
+		t.Fatal("unprojected predecessor text authority was accepted as active")
+	}
+	successorDocument, err := os.ReadFile(filepath.Join(root, digestSuccessorPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	projected, err := projectTextPreimage(textPreimage, successorDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digestHex(projected) != active {
+		t.Fatalf("projected text profile digest = %s, want %s", digestHex(projected), active)
+	}
+	if _, err := projectTextPreimage(projected, successorDocument); err == nil {
+		t.Fatal("already projected text authority was accepted as a source preimage")
+	}
+	mutatedSuccessor := append([]byte(nil), successorDocument...)
+	mutatedSuccessor[len(mutatedSuccessor)-1] ^= 1
+	if _, err := projectTextPreimage(textPreimage, mutatedSuccessor); err == nil {
+		t.Fatal("mutated digest successor authority was accepted")
 	}
 }
 

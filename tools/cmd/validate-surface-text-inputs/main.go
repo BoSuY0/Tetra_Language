@@ -22,17 +22,18 @@ import (
 )
 
 const (
-	lockPath       = "docs/contracts/surface/text-semantic-input-lock.v1.json"
-	lockBytes      = 12087
-	lockSHA256     = "f8090870b906638e461e36c76d457b27cf146d44ab21cfeddac5930cfcb23444"
-	lockID         = "e79120bb115ce9a89ac1a22913fe5e6fa57df2c0e406793d0b41313bc3addcdf"
-	textProfileSHA = "32eb15790579ccdf007deaabe7dd14327d79d5280650ea753a19ea3c7f40f09c"
-	fontSHA256     = "ae7b7855e115a5966d8b1b3f80f254ccc117ec86f9965e202ee2940453837280"
-	fontBytes      = 759720
-	bundleHeader   = 128
-	sectionBytes   = 64
-	unicodeMagic   = "TETRAU17"
-	oracleMagic    = "TETRAOR1"
+	lockPath             = "docs/contracts/surface/text-semantic-input-lock.v1.json"
+	lockBytes            = 12087
+	lockSHA256           = "f8090870b906638e461e36c76d457b27cf146d44ab21cfeddac5930cfcb23444"
+	lockID               = "e79120bb115ce9a89ac1a22913fe5e6fa57df2c0e406793d0b41313bc3addcdf"
+	textSourceProfileSHA = "32eb15790579ccdf007deaabe7dd14327d79d5280650ea753a19ea3c7f40f09c"
+	textProfileSHA       = "e8f4b5e4a01b474e1cd6a7c264a3dd5bc0bd7af54e0ccf25ea5e4851b29fbda0"
+	fontSHA256           = "ae7b7855e115a5966d8b1b3f80f254ccc117ec86f9965e202ee2940453837280"
+	fontBytes            = 759720
+	bundleHeader         = 128
+	sectionBytes         = 64
+	unicodeMagic         = "TETRAU17"
+	oracleMagic          = "TETRAOR1"
 )
 
 type identity struct {
@@ -288,6 +289,9 @@ type lockFile struct {
 }
 
 type lockProjection struct {
+	Authority struct {
+		CanonicalPreimageSHA256 string `json:"canonical_preimage_sha256"`
+	} `json:"authority"`
 	Unicode struct {
 		Files []lockFile `json:"files"`
 	} `json:"unicode"`
@@ -349,6 +353,9 @@ func validateTextProfile(profile textProfile, lockRaw []byte) error {
 	var lock lockProjection
 	if err := json.Unmarshal(lockRaw, &lock); err != nil {
 		return err
+	}
+	if lock.Authority.CanonicalPreimageSHA256 != textSourceProfileSHA {
+		return errors.New("semantic lock source authority mismatch")
 	}
 	expected := make([]sourceIdentity, 0, 44)
 	appendSource := func(path, representation string, bytes uint64, sha string) {
