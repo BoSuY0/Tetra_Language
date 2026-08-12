@@ -3,7 +3,7 @@
   "version": 1,
   "status": "FROZEN",
   "decision": "TD-007",
-  "descriptor_contract_sha256": "58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2",
+  "descriptor_contract_sha256": "5fc432fe6125a0068cf51f89c11c95f18f6c4dbf462e963bc37eb6b0db6ad1ad",
   "source_display_list_contract_sha256": "5a8e87a89361fb5f80901c7608c90eeb29a6a63fb651b962ed37ff2d5fc1066c",
   "canonical_microop_registry_sha256": "4ed2851db2f909e42c93faab01def977130fb7b248c8110d54dd8378fcee2d9d",
   "encoding": {

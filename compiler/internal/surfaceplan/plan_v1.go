@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	FrozenDescriptorContractSHA256V1 = "58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2"
+	FrozenDescriptorContractSHA256V1 = "5fc432fe6125a0068cf51f89c11c95f18f6c4dbf462e963bc37eb6b0db6ad1ad"
 	DisplayListContractSHA256V1      = "5a8e87a89361fb5f80901c7608c90eeb29a6a63fb651b962ed37ff2d5fc1066c"
 	CanonicalMicroOpSHA256V1         = "4ed2851db2f909e42c93faab01def977130fb7b248c8110d54dd8378fcee2d9d"
 

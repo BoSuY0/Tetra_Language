@@ -10,6 +10,10 @@ import (
 )
 
 func TestPreparedRasterPlanV1DescriptorAndCapacityGolden(t *testing.T) {
+	const activeDescriptorSHA256 = "5fc432fe6125a0068cf51f89c11c95f18f6c4dbf462e963bc37eb6b0db6ad1ad"
+	if FrozenDescriptorContractSHA256V1 != activeDescriptorSHA256 {
+		t.Fatalf("frozen descriptor digest = %s, want V63 %s", FrozenDescriptorContractSHA256V1, activeDescriptorSHA256)
+	}
 	if got := DescriptorContractDigestV1; got != mustDigestV1(t, FrozenDescriptorContractSHA256V1) {
 		t.Fatalf("descriptor digest = %x", got)
 	}
@@ -548,6 +552,12 @@ func TestPreparedCacheSnapshotV1PrivacyABAAndAccounting(t *testing.T) {
 	bad.Entries[0].AccountedBytes = 2
 	if _, err := PrepareCacheSnapshotV1(bad); err == nil || !strings.Contains(err.Error(), "accounted") {
 		t.Fatalf("accounting error = %v", err)
+	}
+
+	stale := input
+	stale.DescriptorDigest = mustDigestV1(t, "58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2")
+	if _, err := PrepareCacheSnapshotV1(stale); err == nil || !strings.Contains(err.Error(), "descriptor digest") {
+		t.Fatalf("stale descriptor error = %v", err)
 	}
 }
 
