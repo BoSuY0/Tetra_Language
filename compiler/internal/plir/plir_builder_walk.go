@@ -151,6 +151,11 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 		b.walkExpr(s.Value, walkTarget)
 		if binding, exists := b.releaseBindingForValue(walkTarget); exists {
 			input = binding.ValueID
+		} else if b.closedMemoryRawReleaseV1 {
+			if binding, exists := b.releaseBindingForValue(input); exists &&
+				binding.TypeName == "raw.FreeResult" {
+				input = binding.ValueID
+			}
 		} else if input == "" && walkTarget != "" {
 			input = valueID(ValueLocal, walkTarget)
 		}
@@ -193,6 +198,9 @@ func (b *builder) walkStmt(stmt frontend.Stmt) {
 	case *frontend.ForRangeStmt:
 		b.walkForRangeStmt(s)
 	case *frontend.MatchStmt:
+		if b.walkClosedMemoryRawFreeResultMatchV1(s) {
+			break
+		}
 		b.addControlFlowBoundary(s.At, "match CFG is not materialized")
 		b.walkExpr(s.Value, s.ScrutineeLocal)
 		for _, c := range s.Cases {

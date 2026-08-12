@@ -56,7 +56,7 @@ func (b *builder) recordRawMemoryLanguageCallV1(
 			"MemoryDomainBindingV1; no runtime call, throw, TLS lookup, or domain selection")
 	case "core.allocate_raw":
 		op.Note = ("semantic allocation boundary: borrowed allocator pair and zeroed out40; " +
-			"provider is sole writer; execution remains closed until V1-023I")
+			"provider is sole writer; exact MemoryRuntimeV2 allocate status mapping")
 	case "core.borrow_raw":
 		op.Note = ("compiler intrinsic projects the exact MemoryRawAllocationV1 base pointer " +
 			"under a lexical borrow; no runtime call or ownership adoption")
@@ -83,8 +83,8 @@ func (b *builder) recordRawMemoryLanguageCallV1(
 		}
 	case "core.free_raw":
 		op.Note = ("consume exact MemoryRawAllocationV1; pre-provider capability denial " +
-			"returns the byte-identical owner only in raw.FreeResult.rejected; execution " +
-			"remains closed until V1-023I")
+			"returns the byte-identical owner only in raw.FreeResult.rejected; accepted " +
+			"owners cross the fatal drop-begin/scrub/drop-finish boundary")
 	}
 	b.addOperation(op)
 }

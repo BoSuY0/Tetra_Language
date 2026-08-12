@@ -775,6 +775,12 @@ func FromCheckedProgramIncremental(
 			releaseBirthByOwner:     map[string][]string{},
 			releaseExpectedByValue:  map[string]string{},
 		}
+		l.closedMemoryRawReleaseV1 =
+			semantics.CheckedFunctionHasClosedMemoryRawReleaseLifecycleV1(
+				fn,
+				checked.FuncSigs,
+				checked.Types,
+			)
 		if err := l.build(); err != nil {
 			return nil, err
 		}
@@ -860,47 +866,48 @@ func operationCallTarget(note string) string {
 }
 
 type builder struct {
-	fn                      semantics.CheckedFunc
-	funcs                   map[string]semantics.FuncSig
-	globals                 map[string]semantics.GlobalInfo
-	types                   map[string]*semantics.TypeInfo
-	values                  map[string]Value
-	valueSeq                int
-	factSeq                 int
-	opSeq                   int
-	blockSeq                int
-	blockIndex              map[string]int
-	current                 string
-	ops                     []Operation
-	facts                   []Fact
-	blocks                  []BasicBlock
-	proofGuards             []ProofGuard
-	proofUses               []ProofUse
-	proofTerms              []ProofTerm
-	rangeFacts              []RangeFact
-	activeProof             []rangeProof
-	zeroLocals              map[string]bool
-	constIntLocals          map[string]int64
-	lenBoundLocals          map[string]string
-	externalLocals          map[string]bool
-	invalidLocals           map[string]bool
-	rawExposedRoots         map[string]bool
-	noAliasInvalidatedRoots map[string]string
-	islandTokens            map[string]islandTokenState
-	rawPointerRoots         map[string]string
-	rawPointerBytes         map[string]int64
-	rawPointerOffsets       map[string]int64
-	callBoundaryLenProof    corerangeproof.CallBoundaryLenProof
-	helperSummaryProof      corerangeproof.HelperSummaryProof
-	helperOffsetProof       corerangeproof.HelperOffsetProof
-	releasePool             ReleaseDescriptorPoolV1
-	releaseBindings         []ReleaseBindingV1
-	releaseBindingByValue   map[string]string
-	releaseBindingByID      map[string]ReleaseBindingV1
-	releaseBirthByOwner     map[string][]string
-	releaseExpectedByValue  map[string]string
-	releaseErr              error
-	callABIErr              error
+	fn                       semantics.CheckedFunc
+	funcs                    map[string]semantics.FuncSig
+	globals                  map[string]semantics.GlobalInfo
+	types                    map[string]*semantics.TypeInfo
+	values                   map[string]Value
+	valueSeq                 int
+	factSeq                  int
+	opSeq                    int
+	blockSeq                 int
+	blockIndex               map[string]int
+	current                  string
+	ops                      []Operation
+	facts                    []Fact
+	blocks                   []BasicBlock
+	proofGuards              []ProofGuard
+	proofUses                []ProofUse
+	proofTerms               []ProofTerm
+	rangeFacts               []RangeFact
+	activeProof              []rangeProof
+	zeroLocals               map[string]bool
+	constIntLocals           map[string]int64
+	lenBoundLocals           map[string]string
+	externalLocals           map[string]bool
+	invalidLocals            map[string]bool
+	rawExposedRoots          map[string]bool
+	noAliasInvalidatedRoots  map[string]string
+	islandTokens             map[string]islandTokenState
+	rawPointerRoots          map[string]string
+	rawPointerBytes          map[string]int64
+	rawPointerOffsets        map[string]int64
+	callBoundaryLenProof     corerangeproof.CallBoundaryLenProof
+	helperSummaryProof       corerangeproof.HelperSummaryProof
+	helperOffsetProof        corerangeproof.HelperOffsetProof
+	releasePool              ReleaseDescriptorPoolV1
+	releaseBindings          []ReleaseBindingV1
+	releaseBindingByValue    map[string]string
+	releaseBindingByID       map[string]ReleaseBindingV1
+	releaseBirthByOwner      map[string][]string
+	releaseExpectedByValue   map[string]string
+	releaseErr               error
+	callABIErr               error
+	closedMemoryRawReleaseV1 bool
 }
 
 type islandTokenState struct {
@@ -1133,6 +1140,13 @@ func (b *builder) build() error {
 	for _, stmt := range b.fn.Decl.Body {
 		b.walkStmt(stmt)
 	}
+	if b.closedMemoryRawReleaseV1 && b.hasMaterializedReleaseLifecycle() &&
+		b.releaseLifecycleHasControlFlow() {
+		b.addControlFlowBoundary(
+			b.fn.Decl.Pos,
+			memoryRawReleaseLifecycleAuthorityV1,
+		)
+	}
 	if b.releaseErr != nil {
 		return b.releaseErr
 	}
@@ -1254,7 +1268,12 @@ func (b *builder) function() (Function, error) {
 			return Function{}, err
 		}
 	} else if b.releaseLifecycleHasControlFlow() &&
-		b.hasMaterializedReleaseLifecycle() {
+		b.hasMaterializedReleaseLifecycle() &&
+		!semantics.CheckedFunctionHasClosedMemoryRawReleaseLifecycleV1(
+			b.fn,
+			b.funcs,
+			b.types,
+		) {
 		return Function{}, fmt.Errorf(
 			("plir: %s materialized control-flow release lifecycle lacks " +
 				"semantic quarantine"),

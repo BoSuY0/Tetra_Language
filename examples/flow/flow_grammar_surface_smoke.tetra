@@ -76,6 +76,21 @@ async func async_caller() -> Int:
     let value: Int = await async_answer()
     return value
 
+func raw_roundtrip(value: Int) -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let memory_cap: cap.mem = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(memory_cap)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 4),
+            allocator,
+            memory_cap
+        )
+        let pointer: ptr = core.borrow_raw(allocation)
+        let _: Int = core.store_i32(pointer, value, memory_cap)
+        return core.load_i32(pointer, memory_cap)
+    return 0
+
 func main() -> Int
 uses alloc, budget, capability, io, islands, mem, runtime
 budget(128):
@@ -110,11 +125,14 @@ budget(128):
         total += 2
     case _:
         total += 3
-    unsafe:
-        let mem_cap: cap.mem = core.cap_mem()
-        let raw: ptr = core.alloc_bytes(4)
-        core.store_i32(raw, total, mem_cap)
-        total += core.load_i32(raw, mem_cap)
+    let raw_value: Int = catch raw_roundtrip(total):
+    case raw.AllocateError.invalid_layout:
+        0
+    case raw.AllocateError.resource_exhausted:
+        0
+    case raw.AllocateError.os_error(detail):
+        detail - detail
+    total += raw_value
     island(64) as isl:
         var buf: []UInt8 = core.island_make_u8(isl, 1)
         buf[0] = 1

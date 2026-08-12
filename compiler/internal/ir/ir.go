@@ -247,6 +247,24 @@ const (
 	IRI32FromU32Optional
 	IRU32FromI32Optional
 	IRU32FromI64Optional
+	// Linux-x64 Memory language/runtime integration instructions. These remain
+	// distinct from generic calls so the backend can enforce the provider's
+	// commit and owner-return boundaries without an out-buffer ABI adapter.
+	IRLocalAddr
+	IRMemoryRawAllocatorV1
+	IRMemoryRawAllocatorDropV1
+	IRMemoryRawAllocateV1
+	// IRMemoryRawBorrowV1 authenticates the complete five-qword owner record,
+	// snapshots its immutable base/usable bounds into compiler-owned locals,
+	// and projects the lexical pointer without a provider call.
+	IRMemoryRawBorrowV1
+	IRMemoryRawFreeV1
+	// IRMemoryRawFreeErrorV1 extracts the high-u32 FreeError lane from the
+	// frozen raw.FreeResult packed header. It is deliberately distinct from a
+	// generic scalar shift so owner-return pattern lowering cannot silently
+	// depend on a target-sized arithmetic representation.
+	IRMemoryRawFreeErrorV1
+	IRMemoryRawDropV1
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )
@@ -342,28 +360,35 @@ type IRInstr struct {
 	RequiresMemDomain       bool
 	MemoryDomainLocal       int
 	AllocatorAuthorityLocal int
-	OwnedReturnSlot         int
-	OwnedReturnConditional  bool
-	OwnsErrorSlot           bool
-	OwnedErrorSlot          int
-	ProofID                 string
-	LayoutID                string
-	OwnershipDomain         IROwnershipDomain
-	ReleaseKind             IRReleaseKind
-	ReleasePlan             IRReleasePlanRefV1
-	ReleaseLeafPath         string
-	ReleaseLeafDescriptor   string
-	ReleaseConsumePlan      IRReleasePlanRefV1
-	ReleaseProducePlan      IRReleasePlanRefV1
-	ReleaseTransferPlan     IRReleasePlanRefV1
-	OwnerTokenLocal         int
-	HasOwnerToken           bool
-	ConsumeOwnerTokenLocal  int
-	HasConsumeOwnerToken    bool
-	Str                     []byte
-	BlobStorage             IRBlobStorageV1
-	Pos                     frontend.Position
-	RequirementUses         IRRequirementUseV1
+	// MemoryRawBaseLocal and MemoryRawUsableLocal identify the immutable
+	// compiler-owned snapshot produced by IRMemoryRawBorrowV1. Generic raw
+	// pointer IR must not set HasMemoryRawBounds; annotated offset accesses are
+	// accepted only when the verifier finds their exact borrow producer.
+	MemoryRawBaseLocal     int
+	MemoryRawUsableLocal   int
+	HasMemoryRawBounds     bool
+	OwnedReturnSlot        int
+	OwnedReturnConditional bool
+	OwnsErrorSlot          bool
+	OwnedErrorSlot         int
+	ProofID                string
+	LayoutID               string
+	OwnershipDomain        IROwnershipDomain
+	ReleaseKind            IRReleaseKind
+	ReleasePlan            IRReleasePlanRefV1
+	ReleaseLeafPath        string
+	ReleaseLeafDescriptor  string
+	ReleaseConsumePlan     IRReleasePlanRefV1
+	ReleaseProducePlan     IRReleasePlanRefV1
+	ReleaseTransferPlan    IRReleasePlanRefV1
+	OwnerTokenLocal        int
+	HasOwnerToken          bool
+	ConsumeOwnerTokenLocal int
+	HasConsumeOwnerToken   bool
+	Str                    []byte
+	BlobStorage            IRBlobStorageV1
+	Pos                    frontend.Position
+	RequirementUses        IRRequirementUseV1
 }
 
 type IRBlobStorageV1 uint8
@@ -417,4 +442,5 @@ const (
 	IRReleaseKindScopedSingleMappingV0 IRReleaseKind = "scoped_single_mapping_v0"
 	IRReleaseKindIslandMappingV1       IRReleaseKind = "island_mapping_v1"
 	IRReleaseKindWorkerSpanHeapV2      IRReleaseKind = "worker_span_heap_v2"
+	IRReleaseKindMemoryRuntimeV2       IRReleaseKind = "memory_runtime_v2"
 )

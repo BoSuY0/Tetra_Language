@@ -7,7 +7,7 @@ module examples.microservices.memory.defer.memory_defer_task_result_offset_servi
 func worker() -> Int:
     return 4
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, mem, runtime:
     let task: task.i32 = core.task_spawn_i32("worker")
     let result: task.result_i32 = core.task_join_result_i32(task)
@@ -16,7 +16,13 @@ uses alloc, capability, mem, runtime:
     let offset: Int = result.value
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
-        let base: ptr = core.alloc_bytes(8)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(raw_allocation_1)
         let cell: ptr = core.ptr_add(base, offset, memory_cap)
         if true:
             defer:
@@ -26,3 +32,13 @@ uses alloc, capability, mem, runtime:
             return 0
         return value
     return 99
+
+func main() -> Int
+uses alloc, capability, mem, runtime:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

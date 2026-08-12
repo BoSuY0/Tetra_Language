@@ -403,6 +403,16 @@ func functionNeedsControlFlowReleaseQuarantine(
 	if fn == nil || !releaseQuarantineStmtsContainControlFlow(fn.Body) {
 		return false
 	}
+	if functionHasClosedMemoryRawReleaseLifecycleV1(
+		fn,
+		sig,
+		funcs,
+		types,
+		module,
+		imports,
+	) {
+		return false
+	}
 	for index, ownership := range sig.ParamOwnership {
 		if index >= len(sig.ParamTypes) {
 			continue
@@ -438,6 +448,16 @@ func functionNeedsCleanupFrameReleaseQuarantine(
 	imports map[string]string,
 ) bool {
 	if fn == nil || (!sig.Async && sig.ThrowsType == "") {
+		return false
+	}
+	if !sig.Async && functionHasClosedMemoryRawReleaseLifecycleV1(
+		fn,
+		sig,
+		funcs,
+		types,
+		module,
+		imports,
+	) {
 		return false
 	}
 	for index, ownership := range sig.ParamOwnership {

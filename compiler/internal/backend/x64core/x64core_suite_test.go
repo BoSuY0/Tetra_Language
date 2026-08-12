@@ -351,7 +351,7 @@ func TestAnnotatedMemoryV2OwnedSliceEmitsAllocateBeginFinishCalls(t *testing.T) 
 	drop := testAllocationReleasePlanRef("drop", "drop")
 	fn := ir.IRFunc{
 		Name:        "__test_memory_v2_owned_slice",
-		LocalSlots:  3,
+		LocalSlots:  5,
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRConstI32, Imm: 16},
@@ -402,13 +402,16 @@ func annotatedMemoryV2Instr(
 	tokenLocal int,
 ) ir.IRInstr {
 	return ir.IRInstr{
-		Kind:            kind,
-		LayoutID:        "layout:owned-allocation:v2",
-		OwnershipDomain: ir.IROwnershipDomainHeap,
-		ReleaseKind:     ir.IRReleaseKindWorkerSpanHeapV2,
-		ReleasePlan:     ref,
-		OwnerTokenLocal: tokenLocal,
-		HasOwnerToken:   true,
+		Kind:                    kind,
+		LayoutID:                "layout:owned-allocation:v2",
+		OwnershipDomain:         ir.IROwnershipDomainHeap,
+		ReleaseKind:             ir.IRReleaseKindWorkerSpanHeapV2,
+		ReleasePlan:             ref,
+		OwnerTokenLocal:         tokenLocal,
+		HasOwnerToken:           true,
+		RequiresMemDomain:       true,
+		MemoryDomainLocal:       3,
+		AllocatorAuthorityLocal: 4,
 	}
 }
 

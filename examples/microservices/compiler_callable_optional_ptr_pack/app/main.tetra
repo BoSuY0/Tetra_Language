@@ -2,25 +2,31 @@ module app.main
 
 import lib.ptr_callbacks as callbacks
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, mem:
     unsafe:
         let memory_cap = core.cap_mem()
-        let payload: ptr = core.alloc_bytes(8)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let payload: ptr = core.borrow_raw(raw_allocation_1)
         let cell: ptr = core.ptr_add(payload, 4, memory_cap)
         let _stored_value: Int = core.store_i32(cell, 42, memory_cap)
-        let maybe_base: ptr? = payload
+        let maybe_offset: Int? = 4
         let handler: callbacks.Handler = callbacks.Handler(cb: callbacks.keep_optional)
-        let via_field: ptr? = callbacks.apply_optional(handler.cb, maybe_base)
-        if let field_base = via_field:
-            let field_cell: ptr = core.ptr_add(field_base, 4, memory_cap)
+        let via_field: Int? = callbacks.apply_optional(handler.cb, maybe_offset)
+        if let field_offset = via_field:
+            let field_cell: ptr = core.ptr_add(payload, field_offset, memory_cap)
             let field_value: Int = core.load_i32(field_cell, memory_cap)
             let route: callbacks.Route = callbacks.Route.keep(callbacks.keep_optional)
             match route:
             case callbacks.Route.keep(route_cb):
-                let via_route: ptr? = callbacks.apply_optional(route_cb, maybe_base)
-                if let route_base = via_route:
-                    let route_cell: ptr = core.ptr_add(route_base, 4, memory_cap)
+                let via_route: Int? = callbacks.apply_optional(route_cb, maybe_offset)
+                if let route_offset = via_route:
+                    let route_cell: ptr = core.ptr_add(payload, route_offset, memory_cap)
                     let route_value: Int = core.load_i32(route_cell, memory_cap)
                     if field_value == 42 && route_value == 42:
                         return 0
@@ -30,3 +36,13 @@ uses alloc, capability, mem:
                 return 96
         return 98
     return 99
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

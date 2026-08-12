@@ -50,6 +50,16 @@ func BuildEmbeddedMemoryRuntimeV2FullObject(target string) (*tobj.Object, error)
 	return memrt.BuildLinuxX64V2FullObject()
 }
 
+func BuildEmbeddedMemoryRuntimeMaintenanceObject(target string) (*tobj.Object, error) {
+	if target != "linux-x64" {
+		return nil, fmt.Errorf(
+			"MEMRT3008 memory runtime maintenance requires linux-x64, got %q",
+			target,
+		)
+	}
+	return memrt.BuildLinuxX64MaintenanceObject()
+}
+
 func ValidateMemoryRuntimeV1Object(rt *tobj.Object) error {
 	return memrt.ValidateObject(rt)
 }
@@ -58,6 +68,34 @@ func ValidateMemoryRuntimeProviderObject(
 	rt *tobj.Object,
 ) (MemoryRuntimeProviderProfile, error) {
 	return memrt.ValidateProviderObject(rt)
+}
+
+func ValidateMemoryRuntimeMaintenanceProviderObject(rt *tobj.Object) error {
+	return memrt.ValidateMaintenanceObject(rt)
+}
+
+func ValidateMemoryRuntimeMaintenanceSeparationV1(
+	full *tobj.Object,
+	maintenance *tobj.Object,
+) error {
+	if profile, err := memrt.ValidateProviderObject(full); err != nil {
+		return err
+	} else if profile != memrt.MemoryRuntimeProviderProfileV2Full {
+		return fmt.Errorf("MEMRT3009 maintenance requires the exact full Memory provider")
+	}
+	if err := memrt.ValidateMaintenanceObject(maintenance); err != nil {
+		return err
+	}
+	fullSymbols := make(map[string]struct{}, len(full.Symbols))
+	for _, symbol := range full.Symbols {
+		fullSymbols[symbol.Name] = struct{}{}
+	}
+	for _, symbol := range maintenance.Symbols {
+		if _, duplicate := fullSymbols[symbol.Name]; duplicate {
+			return fmt.Errorf("MEMRT3010 maintenance symbol %q was appended to the full provider", symbol.Name)
+		}
+	}
+	return nil
 }
 
 func SelectMemoryRuntimeProvider(

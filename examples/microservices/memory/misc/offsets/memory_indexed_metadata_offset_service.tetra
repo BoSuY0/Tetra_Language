@@ -4,12 +4,18 @@
 // then aliases both into local Int bindings before raw pointer arithmetic.
 module examples.microservices.memory.misc.offsets.memory_indexed_metadata_offset_service
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, islands, mem:
     let label: String = "abcdefgh"
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
-        let payload: ptr = core.alloc_bytes(16)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 16, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let payload: ptr = core.borrow_raw(raw_allocation_1)
         island(128) as isl:
             var offsets: []i32 = core.island_make_i32(isl, 2)
             offsets[0] = 1
@@ -25,3 +31,13 @@ uses alloc, capability, islands, mem:
                 return 0
             return total
     return 99
+
+func main() -> Int
+uses alloc, capability, islands, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

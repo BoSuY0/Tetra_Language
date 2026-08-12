@@ -18407,6 +18407,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRAtomicFetchAndI16:        1,
 		ir.IRAtomicFetchOrI16:         1,
 		ir.IRAtomicFetchXorI16:        1,
+		ir.IRMemoryRawAllocateV1:      1,
 	}
 	for kind, want := range charged {
 		got, ok := budgetChargeForInstr(kind)
@@ -18476,6 +18477,13 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRIslandFree,
 		ir.IRDropOwned,
 		ir.IRReleaseAllocation,
+		ir.IRLocalAddr,
+		ir.IRMemoryRawAllocatorV1,
+		ir.IRMemoryRawAllocatorDropV1,
+		ir.IRMemoryRawBorrowV1,
+		ir.IRMemoryRawFreeV1,
+		ir.IRMemoryRawFreeErrorV1,
+		ir.IRMemoryRawDropV1,
 	}
 	classified := make(map[ir.IRInstrKind]string, len(charged)+len(uncharged))
 	for kind := range charged {

@@ -845,7 +845,24 @@ func linkNativeExecutable(
 				"memory runtime v2 actor/task lifecycle integration is not yet available",
 			)
 		}
-		entry, err := buildruntime.BuildMemoryRuntimeV2EntryFunc(mainName)
+		mainParamSlots, mainReturnSlots, err := objectSymbolSlotSignature(
+			objects,
+			mainName,
+		)
+		if err != nil {
+			return err
+		}
+		if mainReturnSlots != 1 {
+			return fmt.Errorf(
+				"memory runtime v2 main %q returns %d slots, want 1",
+				mainName,
+				mainReturnSlots,
+			)
+		}
+		entry, err := buildruntime.BuildMemoryRuntimeV2EntryFunc(
+			mainName,
+			mainParamSlots,
+		)
 		if err != nil {
 			return err
 		}
@@ -977,6 +994,33 @@ func objectsReferenceMemoryRuntimeV2(objects []*Object) bool {
 		}
 	}
 	return false
+}
+
+func objectSymbolSlotSignature(
+	objects []*Object,
+	name string,
+) (int, int, error) {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, symbol := range object.Symbols {
+			if symbol.Name != name {
+				continue
+			}
+			if !symbol.HasSignature {
+				return 0, 0, fmt.Errorf(
+					"memory runtime v2 main %q has no slot signature",
+					name,
+				)
+			}
+			return symbol.ParamSlots, symbol.ReturnSlots, nil
+		}
+	}
+	return 0, 0, fmt.Errorf(
+		"memory runtime v2 main %q is missing from linked objects",
+		name,
+	)
 }
 
 func objectsReferencePrivacyBrokerV1(objects []*Object) bool {

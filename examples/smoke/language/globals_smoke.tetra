@@ -5,17 +5,30 @@ val g_y: i32 = 40
 var g_p: ptr
 val g_null: ptr = 0
 
+func raw_value() -> i32 throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        var memory_cap: cap.mem = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(memory_cap)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 4),
+            allocator,
+            memory_cap
+        )
+        let pointer: ptr = core.borrow_raw(allocation)
+        var _w: i32 = core.store_i32(pointer, 7, memory_cap)
+        return core.load_i32(pointer, memory_cap)
+    return 0
+
 func main() -> i32
 uses alloc, capability, mem:
-    var out: i32 = 0
     g_x = g_y + 2
-    unsafe:
-        var mem1: cap.mem = core.cap_mem()
-        var p: ptr = core.alloc_bytes(4)
-        g_p = p
-        var _w: i32 = core.store_i32(g_p, 7, mem1)
-    unsafe:
-        var mem2: cap.mem = core.cap_mem()
-        var v: i32 = core.load_i32(g_p, mem2)
-        out = v + g_x
-    return out
+    g_p = g_null
+    let value: i32 = catch raw_value():
+    case raw.AllocateError.invalid_layout:
+        0
+    case raw.AllocateError.resource_exhausted:
+        0
+    case raw.AllocateError.os_error(detail):
+        detail - detail
+    return value + g_x

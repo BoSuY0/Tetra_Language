@@ -19,18 +19,19 @@ type canonicalReleaseProgram struct {
 }
 
 type canonicalReleaseFunction struct {
-	name             string
-	bindings         map[string]canonicalReleaseBinding
-	expected         map[string]allocplan.ReleasePlanV1
-	produceBySource  map[string][]allocplan.ReleasePlanV1
-	consumeBySource  map[string][]allocplan.ReleasePlanV1
-	dropBySource     map[string][]allocplan.ReleasePlanV1
-	transferBySource map[string][]allocplan.ReleasePlanV1
-	cleanupBySource  map[string][]allocplan.ReleasePlanV1
-	tokenLocals      map[string]int
-	dropStateLocals  map[string]int
-	types            map[string]*semantics.TypeInfo
-	descriptors      map[string]releasecontract.ReleaseDescriptorV1
+	name               string
+	bindings           map[string]canonicalReleaseBinding
+	expected           map[string]allocplan.ReleasePlanV1
+	produceBySource    map[string][]allocplan.ReleasePlanV1
+	consumeBySource    map[string][]allocplan.ReleasePlanV1
+	dropBySource       map[string][]allocplan.ReleasePlanV1
+	transferBySource   map[string][]allocplan.ReleasePlanV1
+	cleanupBySource    map[string][]allocplan.ReleasePlanV1
+	tokenLocals        map[string]int
+	dropStateLocals    map[string]int
+	types              map[string]*semantics.TypeInfo
+	descriptors        map[string]releasecontract.ReleaseDescriptorV1
+	closedRawLifecycle bool
 }
 
 type canonicalReleaseStorage uint8
@@ -38,6 +39,9 @@ type canonicalReleaseStorage uint8
 const (
 	canonicalReleaseStorageIsland canonicalReleaseStorage = iota + 1
 	canonicalReleaseStorageAllocation
+	canonicalReleaseStorageRawAllocator
+	canonicalReleaseStorageRawAllocation
+	canonicalReleaseStorageRawFreeResult
 )
 
 type canonicalReleaseBinding struct {
@@ -86,17 +90,28 @@ func (f *canonicalReleaseFunction) shiftValueLocalsForCallABIV3(
 func canonicalReleaseStorageForDescriptor(
 	descriptor releasecontract.ReleaseDescriptorV1,
 ) (canonicalReleaseStorage, bool) {
-	if descriptor.OwnershipClass != releasecontract.ReleaseSemanticOwned ||
-		len(descriptor.Children) != 0 || len(descriptor.Guards) != 0 {
+	if len(descriptor.Children) != 0 || len(descriptor.Guards) != 0 {
 		return 0, false
 	}
 	switch {
 	case descriptor.Layout.Kind == releasecontract.ReleaseLayoutIsland &&
+		descriptor.OwnershipClass == releasecontract.ReleaseSemanticOwned &&
 		descriptor.Action.Kind == releasecontract.ReleaseActionIsland:
 		return canonicalReleaseStorageIsland, true
 	case descriptor.Layout.Kind == releasecontract.ReleaseLayoutAllocation &&
+		descriptor.OwnershipClass == releasecontract.ReleaseSemanticOwned &&
 		descriptor.Action.Kind == releasecontract.ReleaseActionAllocation:
 		return canonicalReleaseStorageAllocation, true
+	case descriptor.Layout.Kind == releasecontract.ReleaseLayoutRuntime &&
+		descriptor.OwnershipClass == releasecontract.ReleaseRuntimeOwned &&
+		descriptor.Action.Kind == releasecontract.ReleaseActionRuntimeBuiltin &&
+		descriptor.Action.RuntimeActionID == "raw.Allocator.zeroize.v1":
+		return canonicalReleaseStorageRawAllocator, true
+	case descriptor.Layout.Kind == releasecontract.ReleaseLayoutRuntime &&
+		descriptor.OwnershipClass == releasecontract.ReleaseRuntimeOwned &&
+		descriptor.Action.Kind == releasecontract.ReleaseActionRuntimeBuiltin &&
+		descriptor.Action.RuntimeActionID == "raw.Allocation.drop.v1":
+		return canonicalReleaseStorageRawAllocation, true
 	default:
 		return 0, false
 	}
@@ -231,8 +246,13 @@ func canonicalReleaseDescriptorSupported(
 	if _, leaf := canonicalReleaseStorageForDescriptor(descriptor); leaf {
 		return true
 	}
-	if descriptor.Layout.Kind != releasecontract.ReleaseLayoutStruct ||
-		descriptor.Action.Kind != releasecontract.ReleaseActionChildren {
+	if descriptor.Action.Kind != releasecontract.ReleaseActionChildren {
+		return false
+	}
+	if descriptor.Layout.Kind == releasecontract.ReleaseLayoutEnum {
+		return canonicalRawFreeResultDescriptorSupported(descriptor, descriptors)
+	}
+	if descriptor.Layout.Kind != releasecontract.ReleaseLayoutStruct {
 		return false
 	}
 	for _, guard := range descriptor.Guards {
@@ -262,6 +282,34 @@ func canonicalReleaseDescriptorSupported(
 	return len(descriptor.Children) != 0
 }
 
+func canonicalRawFreeResultDescriptorSupported(
+	descriptor releasecontract.ReleaseDescriptorV1,
+	descriptors map[string]releasecontract.ReleaseDescriptorV1,
+) bool {
+	if descriptor.OwnershipClass != releasecontract.ReleaseSemanticOwned ||
+		len(descriptor.Guards) != 0 || len(descriptor.Children) != 1 {
+		return false
+	}
+	child := descriptor.Children[0]
+	if child.Path != "$case1.payload0" || child.DescriptorID == "" ||
+		child.TypeParamIndex != nil || child.Repeat != nil || len(child.Guards) != 1 {
+		return false
+	}
+	guard := child.Guards[0]
+	if guard.ID != "raw.FreeResult.rejected" ||
+		guard.Kind != releasecontract.ReleaseGuardEnumTagEq ||
+		guard.ValuePath != "tag" || guard.ExpectedOrdinal == nil ||
+		*guard.ExpectedOrdinal != 1 || guard.FlagID != "" {
+		return false
+	}
+	leaf, ok := descriptors[child.DescriptorID]
+	if !ok {
+		return false
+	}
+	storage, supported := canonicalReleaseStorageForDescriptor(leaf)
+	return supported && storage == canonicalReleaseStorageRawAllocation
+}
+
 func releaseUnsupportedMarkersEqual(
 	left *plir.ReleaseUnsupportedV1,
 	right *plir.ReleaseUnsupportedV1,
@@ -284,17 +332,18 @@ func buildCanonicalReleaseFunction(
 	types map[string]*semantics.TypeInfo,
 ) (*canonicalReleaseFunction, error) {
 	result := &canonicalReleaseFunction{
-		name:             checked.Name,
-		bindings:         make(map[string]canonicalReleaseBinding),
-		expected:         make(map[string]allocplan.ReleasePlanV1),
-		produceBySource:  make(map[string][]allocplan.ReleasePlanV1),
-		consumeBySource:  make(map[string][]allocplan.ReleasePlanV1),
-		dropBySource:     make(map[string][]allocplan.ReleasePlanV1),
-		transferBySource: make(map[string][]allocplan.ReleasePlanV1),
-		cleanupBySource:  make(map[string][]allocplan.ReleasePlanV1),
-		tokenLocals:      make(map[string]int),
-		dropStateLocals:  make(map[string]int),
-		types:            types,
+		name:               checked.Name,
+		bindings:           make(map[string]canonicalReleaseBinding),
+		expected:           make(map[string]allocplan.ReleasePlanV1),
+		produceBySource:    make(map[string][]allocplan.ReleasePlanV1),
+		consumeBySource:    make(map[string][]allocplan.ReleasePlanV1),
+		dropBySource:       make(map[string][]allocplan.ReleasePlanV1),
+		transferBySource:   make(map[string][]allocplan.ReleasePlanV1),
+		cleanupBySource:    make(map[string][]allocplan.ReleasePlanV1),
+		tokenLocals:        make(map[string]int),
+		dropStateLocals:    make(map[string]int),
+		types:              types,
+		closedRawLifecycle: plir.ReleaseLifecycleIsClosedMemoryRawV1(prog),
 	}
 	releaseRelevant := len(planned.ReleaseBindings) != 0 || len(planned.Releases) != 0
 	if !releaseRelevant {
@@ -305,7 +354,9 @@ func buildCanonicalReleaseFunction(
 			}
 		}
 	}
-	if releaseRelevant && !plir.ReleaseLifecycleIsStraightLineV1(prog) {
+	closedRawLifecycle := plir.ReleaseLifecycleIsClosedMemoryRawV1(prog)
+	if releaseRelevant && !plir.ReleaseLifecycleIsStraightLineV1(prog) &&
+		!closedRawLifecycle {
 		return nil, canonicalReleaseUnsupported(
 			checked.Name,
 			"CFG release lifecycle",
@@ -314,7 +365,7 @@ func buildCanonicalReleaseFunction(
 	if len(planned.ReleaseBindings) == 0 && len(planned.Releases) == 0 {
 		return result, nil
 	}
-	if checked.ThrowsType != "" {
+	if checked.ThrowsType != "" && !closedRawLifecycle {
 		return nil, canonicalReleaseUnsupported(checked.Name, "throwing function")
 	}
 	descriptors := make(
@@ -335,8 +386,12 @@ func buildCanonicalReleaseFunction(
 			)
 		}
 		storage, leafStorage := canonicalReleaseStorageForDescriptor(descriptor)
-		composite := descriptor.Layout.Kind == releasecontract.ReleaseLayoutStruct &&
+		composite := (descriptor.Layout.Kind == releasecontract.ReleaseLayoutStruct ||
+			descriptor.Layout.Kind == releasecontract.ReleaseLayoutEnum) &&
 			descriptor.Action.Kind == releasecontract.ReleaseActionChildren
+		if composite && binding.TypeName == "raw.FreeResult" {
+			storage = canonicalReleaseStorageRawFreeResult
+		}
 		if !leafStorage && !composite {
 			return nil, canonicalReleaseUnsupported(
 				checked.Name,
@@ -371,14 +426,26 @@ func buildCanonicalReleaseFunction(
 			}
 		}
 		if !ok && (kind == "local" || kind == "alloc_intent") &&
-			name == "$return" &&
-			canonicalOwnedSliceType(binding.TypeName) {
-			local = semantics.LocalInfo{
-				Base:      -1,
-				SlotCount: 2,
-				TypeName:  binding.TypeName,
+			name == "$return" {
+			returnSlots := 0
+			switch {
+			case canonicalOwnedSliceType(binding.TypeName):
+				returnSlots = 2
+			case binding.TypeName == "raw.Allocator":
+				returnSlots = 2
+			case binding.TypeName == "raw.Allocation":
+				returnSlots = 5
+			case binding.TypeName == "raw.FreeResult":
+				returnSlots = 6
 			}
-			ok = true
+			if returnSlots != 0 {
+				local = semantics.LocalInfo{
+					Base:      -1,
+					SlotCount: returnSlots,
+					TypeName:  binding.TypeName,
+				}
+				ok = true
+			}
 		}
 		if !ok {
 			return nil, fmt.Errorf(
@@ -424,6 +491,37 @@ func buildCanonicalReleaseFunction(
 				)
 			}
 			tokenValueID = binding.Tokens[0].TokenValueID
+		case canonicalReleaseStorageRawAllocator:
+			validKind := entry && kind == "param" ||
+				!entry && (kind == "local" || kind == "alloc_intent")
+			if !validKind || local.TypeName != "raw.Allocator" ||
+				local.SlotCount != 2 || len(binding.Tokens) != 0 ||
+				len(binding.DropFlags) != 0 {
+				return nil, canonicalReleaseUnsupported(
+					checked.Name,
+					"raw allocator release binding",
+				)
+			}
+		case canonicalReleaseStorageRawAllocation:
+			validKind := entry && kind == "param" ||
+				!entry && (kind == "local" || kind == "alloc_intent")
+			if !validKind || local.TypeName != "raw.Allocation" ||
+				local.SlotCount != 5 || len(binding.Tokens) != 0 ||
+				len(binding.DropFlags) != 0 {
+				return nil, canonicalReleaseUnsupported(
+					checked.Name,
+					"raw allocation release binding",
+				)
+			}
+		case canonicalReleaseStorageRawFreeResult:
+			if entry || kind != "local" || local.TypeName != "raw.FreeResult" ||
+				local.SlotCount != 6 || len(binding.Tokens) != 0 ||
+				len(binding.DropFlags) != 0 {
+				return nil, canonicalReleaseUnsupported(
+					checked.Name,
+					"raw owner-return release binding",
+				)
+			}
 		default:
 			if !composite || !entry || kind != "param" ||
 				local.TypeName != binding.TypeName || local.SlotCount <= 0 ||
@@ -497,7 +595,8 @@ func buildCanonicalReleaseFunction(
 		result.expected[release.ID] = release
 		switch release.Role {
 		case plir.ReleaseUseProduce:
-			if binding.composite {
+			if binding.composite &&
+				binding.storage != canonicalReleaseStorageRawFreeResult {
 				return nil, canonicalReleaseUnsupported(
 					checked.Name,
 					"non-entry composite produce",
@@ -524,6 +623,10 @@ func buildCanonicalReleaseFunction(
 				validBirth = validBirth &&
 					(op.Kind == plir.OpAllocIntent || op.Kind == plir.OpCall ||
 						op.Kind == plir.OpAssign && len(op.Inputs) == 1)
+			case canonicalReleaseStorageRawAllocator,
+				canonicalReleaseStorageRawAllocation,
+				canonicalReleaseStorageRawFreeResult:
+				validBirth = validBirth && op.Kind == plir.OpCall
 			}
 			if !validBirth {
 				return nil, canonicalReleaseUnsupported(
@@ -607,7 +710,12 @@ func buildCanonicalReleaseFunction(
 		if binding.entry {
 			wantProduce = 0
 		}
-		if produceCounts[id] != wantProduce || terminalCounts[id] != 1 {
+		terminalOK := terminalCounts[id] == 1
+		if closedRawLifecycle && canonicalReleaseStorageIsRawV1(binding.storage) &&
+			terminalCounts[id] > 0 {
+			terminalOK = true
+		}
+		if produceCounts[id] != wantProduce || !terminalOK {
 			return nil, canonicalReleaseUnsupported(
 				checked.Name,
 				"non-linear binding lifecycle",
@@ -621,6 +729,17 @@ func buildCanonicalReleaseFunction(
 		})
 	}
 	return result, nil
+}
+
+func canonicalReleaseStorageIsRawV1(storage canonicalReleaseStorage) bool {
+	switch storage {
+	case canonicalReleaseStorageRawAllocator,
+		canonicalReleaseStorageRawAllocation,
+		canonicalReleaseStorageRawFreeResult:
+		return true
+	default:
+		return false
+	}
 }
 
 func canonicalOverwriteAllocationLocal(name string) (string, bool) {
@@ -737,6 +856,17 @@ func (l *lowerer) canonicalAllocationBirthInstr(
 	instr.ReleasePlan = ref
 	instr.OwnerTokenLocal = tokenLocal
 	instr.HasOwnerToken = true
+	if l.memoryDomainLocal >= 0 || l.allocatorAuthorityLocal >= 0 {
+		if l.memoryDomainLocal < 0 || l.allocatorAuthorityLocal < 0 {
+			return ir.IRInstr{}, canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"partial memory v2 allocation binding",
+			)
+		}
+		instr.RequiresMemDomain = true
+		instr.MemoryDomainLocal = l.memoryDomainLocal
+		instr.AllocatorAuthorityLocal = l.allocatorAuthorityLocal
+	}
 	l.islandSliceOwnerTokens[binding.localName] = tokenLocal
 	return instr, nil
 }
@@ -758,7 +888,9 @@ func (f *canonicalReleaseFunction) takeExplicitDrop(
 	}
 	release := releases[0]
 	binding := f.bindings[release.BindingID]
-	if owner == "" || owner != binding.localName {
+	ownerAlias := f.closedRawLifecycle &&
+		binding.storage == canonicalReleaseStorageRawFreeResult && owner != ""
+	if owner == "" || owner != binding.localName && !ownerAlias {
 		return ir.IRReleasePlanRefV1{}, fmt.Errorf(
 			"lower: canonical release lowering %s drop owner %q mismatches binding %q",
 			f.name,
@@ -800,12 +932,23 @@ func (f *canonicalReleaseFunction) takeCallPlans(
 	if len(produces) == 1 {
 		produceRef = releasePlanIRRef(produces[0])
 		binding, tokenLocal, ok := f.bindingForRef(produceRef)
-		if !ok || binding.storage != canonicalReleaseStorageAllocation {
+		if !ok {
 			return ir.IRReleasePlanRefV1{}, ir.IRReleasePlanRefV1{}, 0, false,
 				canonicalReleaseUnsupported(f.name, "call result token local")
 		}
-		produceTokenLocal = tokenLocal
-		hasProduceToken = true
+		switch binding.storage {
+		case canonicalReleaseStorageAllocation:
+			produceTokenLocal = tokenLocal
+			hasProduceToken = true
+		case canonicalReleaseStorageRawAllocator,
+			canonicalReleaseStorageRawAllocation,
+			canonicalReleaseStorageRawFreeResult:
+			// Runtime-owned raw values carry authority in their exact physical
+			// records and therefore have no semantic allocation-token sidecar.
+		default:
+			return ir.IRReleasePlanRefV1{}, ir.IRReleasePlanRefV1{}, 0, false,
+				canonicalReleaseUnsupported(f.name, "call result storage")
+		}
 		f.produceBySource[source] = produces[1:]
 	}
 	return consumeRef, produceRef, produceTokenLocal, hasProduceToken, nil
@@ -1028,6 +1171,14 @@ func (f *canonicalReleaseFunction) appendOwnedParams(
 			param.ReleaseKind = ir.IRReleaseKindWorkerSpanHeapV2
 			param.OwnerTokenLocal = f.tokenLocals[binding.tokenValueID]
 			param.HasOwnerToken = true
+		case canonicalReleaseStorageRawAllocator:
+			param.LayoutID = "layout:raw-allocator:v1"
+			param.OwnershipDomain = ir.IROwnershipDomainHeap
+			param.ReleaseKind = ir.IRReleaseKindMemoryRuntimeV2
+		case canonicalReleaseStorageRawAllocation:
+			param.LayoutID = "layout:memory-raw-allocation:v1"
+			param.OwnershipDomain = ir.IROwnershipDomainHeap
+			param.ReleaseKind = ir.IRReleaseKindMemoryRuntimeV2
 		}
 		out = append(out, param)
 	}
@@ -1103,6 +1254,18 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 				param.ReleaseKind == ir.IRReleaseKindWorkerSpanHeapV2 &&
 				param.HasOwnerToken && param.OwnerTokenLocal == tokenLocal
 		}
+		if valid && binding.storage == canonicalReleaseStorageRawAllocator {
+			valid = param.LayoutID == "layout:raw-allocator:v1" &&
+				param.OwnershipDomain == ir.IROwnershipDomainHeap &&
+				param.ReleaseKind == ir.IRReleaseKindMemoryRuntimeV2 &&
+				!param.HasOwnerToken
+		}
+		if valid && binding.storage == canonicalReleaseStorageRawAllocation {
+			valid = param.LayoutID == "layout:memory-raw-allocation:v1" &&
+				param.OwnershipDomain == ir.IROwnershipDomainHeap &&
+				param.ReleaseKind == ir.IRReleaseKindMemoryRuntimeV2 &&
+				!param.HasOwnerToken
+		}
 		if !valid {
 			return fmt.Errorf(
 				"lower: canonical release lowering %s owned param binding mismatch",
@@ -1131,9 +1294,13 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 				continue
 			}
 			release, ok := f.expected[extra.ref.PlanID]
-			kindOK := extra.role == plir.ReleaseUseConsume && instr.Kind == ir.IRCall ||
+			kindOK := extra.role == plir.ReleaseUseConsume &&
+				(instr.Kind == ir.IRCall || instr.Kind == ir.IRMemoryRawFreeV1) ||
 				extra.role == plir.ReleaseUseProduce &&
-					(instr.Kind == ir.IRCall || instr.Kind == ir.IRStoreLocal) ||
+					(instr.Kind == ir.IRCall || instr.Kind == ir.IRStoreLocal ||
+						instr.Kind == ir.IRMemoryRawAllocatorV1 ||
+						instr.Kind == ir.IRMemoryRawAllocateV1 ||
+						instr.Kind == ir.IRMemoryRawFreeV1) ||
 				extra.role == plir.ReleaseUseTransfer &&
 					(instr.Kind == ir.IRReturn || instr.Kind == ir.IRLoadLocal)
 			if !ok || extra.ref != releasePlanIRRef(release) ||
@@ -1148,9 +1315,21 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 			switch extra.role {
 			case plir.ReleaseUseProduce:
 				binding, tokenLocal, tokenOK := f.bindingForRef(extra.ref)
-				if !tokenOK || binding.storage != canonicalReleaseStorageAllocation ||
-					!instr.HasOwnerToken || instr.OwnerTokenLocal != tokenLocal ||
-					(instr.Kind == ir.IRStoreLocal && instr.Local != tokenLocal) {
+				validProduce := tokenOK &&
+					binding.storage == canonicalReleaseStorageAllocation &&
+					instr.HasOwnerToken && instr.OwnerTokenLocal == tokenLocal &&
+					(instr.Kind != ir.IRStoreLocal || instr.Local == tokenLocal)
+				if canonicalReleaseStorageIsRawV1(binding.storage) {
+					validKind := binding.storage == canonicalReleaseStorageRawAllocator &&
+						instr.Kind == ir.IRMemoryRawAllocatorV1 ||
+						binding.storage == canonicalReleaseStorageRawAllocation &&
+							instr.Kind == ir.IRMemoryRawAllocateV1 ||
+						binding.storage == canonicalReleaseStorageRawFreeResult &&
+							instr.Kind == ir.IRMemoryRawFreeV1
+					validProduce = validKind && !instr.HasOwnerToken &&
+						canonicalReleaseBindingRangeStoredAfter(fn, index, binding)
+				}
+				if !validProduce {
 					return fmt.Errorf(
 						"lower: canonical release lowering %s call produce token mismatch",
 						fn.Name,
@@ -1182,6 +1361,10 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					validToken = tokenOK && instr.HasConsumeOwnerToken &&
 						instr.ConsumeOwnerTokenLocal == tokenLocal
 				}
+				if binding.storage == canonicalReleaseStorageRawAllocation {
+					validToken = instr.Kind == ir.IRMemoryRawFreeV1 &&
+						!instr.HasConsumeOwnerToken
+				}
 				if !validToken {
 					return fmt.Errorf(
 						"lower: canonical release lowering %s call consume token mismatch",
@@ -1206,6 +1389,9 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					if binding.storage == canonicalReleaseStorageAllocation {
 						validToken = tokenOK && instr.HasOwnerToken &&
 							instr.OwnerTokenLocal == tokenLocal
+					}
+					if canonicalReleaseStorageIsRawV1(binding.storage) {
+						validToken = !instr.HasOwnerToken
 					}
 					if !validToken {
 						return fmt.Errorf(
@@ -1240,7 +1426,8 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 			switch instr.Kind {
 			case ir.IRIslandNew, ir.IRMakeSliceU8, ir.IRMakeSliceU16,
 				ir.IRMakeSliceI32, ir.IRDropOwned, ir.IRIslandFree,
-				ir.IRReleaseAllocation:
+				ir.IRReleaseAllocation, ir.IRMemoryRawAllocatorDropV1,
+				ir.IRMemoryRawDropV1:
 				feature := "unannotated owned IR"
 				if instr.Kind == ir.IRIslandNew || instr.Kind == ir.IRIslandFree ||
 					(instr.Kind == ir.IRDropOwned &&
@@ -1253,6 +1440,25 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					feature,
 					index,
 				)
+			}
+			switch instr.Kind {
+			case ir.IRMemoryRawAllocatorV1, ir.IRMemoryRawAllocateV1:
+				if instr.ReleaseProducePlan.PlanID == "" {
+					return fmt.Errorf(
+						"lower: canonical release lowering %s unannotated raw produce IR at %d",
+						fn.Name,
+						index,
+					)
+				}
+			case ir.IRMemoryRawFreeV1:
+				if instr.ReleaseConsumePlan.PlanID == "" ||
+					instr.ReleaseProducePlan.PlanID == "" {
+					return fmt.Errorf(
+						"lower: canonical release lowering %s unannotated raw owner-return IR at %d",
+						fn.Name,
+						index,
+					)
+				}
 			}
 			continue
 		}
@@ -1320,6 +1526,29 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 					instr.ReleaseLeafDescriptor == leaf.descriptorID &&
 					instr.HasOwnerToken &&
 					instr.OwnerTokenLocal == leaf.tokenLocal
+				if binding.storage == canonicalReleaseStorageRawFreeResult {
+					metadataOK = leafOK &&
+						leaf.storage == canonicalReleaseStorageRawAllocation &&
+						instr.Kind == ir.IRMemoryRawDropV1 &&
+						instr.ReleaseLeafDescriptor == leaf.descriptorID &&
+						!instr.HasOwnerToken &&
+						canonicalReleaseRangeLoadedBefore(
+							fn,
+							index,
+							leaf.local,
+							leaf.slots,
+						)
+					if !metadataOK {
+						return fmt.Errorf(
+							"lower: canonical release lowering %s raw composite leaf mismatch",
+							fn.Name,
+						)
+					}
+					count.drop++
+					count.release++
+					actual[ref.PlanID] = count
+					continue
+				}
 				switch instr.Kind {
 				case ir.IRDropOwned:
 					metadataOK = metadataOK && index > 0 &&
@@ -1355,6 +1584,26 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 				continue
 			}
 			switch instr.Kind {
+			case ir.IRMemoryRawAllocatorDropV1:
+				if binding.storage != canonicalReleaseStorageRawAllocator ||
+					!canonicalReleaseRangeLoadedBefore(fn, index, binding.local, 2) {
+					return fmt.Errorf(
+						"lower: canonical release lowering %s raw allocator drop mismatch",
+						fn.Name,
+					)
+				}
+				count.drop++
+				count.release++
+			case ir.IRMemoryRawDropV1:
+				if binding.storage != canonicalReleaseStorageRawAllocation ||
+					!canonicalReleaseRangeLoadedBefore(fn, index, binding.local, 5) {
+					return fmt.Errorf(
+						"lower: canonical release lowering %s raw allocation drop mismatch",
+						fn.Name,
+					)
+				}
+				count.drop++
+				count.release++
 			case ir.IRDropOwned:
 				validLoad := index > 0 &&
 					fn.Instrs[index-1].Kind == ir.IRLoadLocal &&
@@ -1502,6 +1751,63 @@ func canonicalReleaseBindingStoredAfter(
 	return false
 }
 
+func canonicalReleaseBindingRangeStoredAfter(
+	fn ir.IRFunc,
+	birthIndex int,
+	binding canonicalReleaseBinding,
+) bool {
+	if birthIndex < 0 || binding.slots <= 0 {
+		return false
+	}
+	if binding.local < 0 {
+		if binding.localName != "$return" {
+			return false
+		}
+		for index := birthIndex + 1; index < len(fn.Instrs); index++ {
+			instr := fn.Instrs[index]
+			if instr.Kind == ir.IRReturn &&
+				instr.ReleaseTransferPlan.BindingID == binding.binding.ID {
+				return true
+			}
+		}
+		return false
+	}
+	for start := birthIndex + 1; start+binding.slots <= len(fn.Instrs); start++ {
+		matches := true
+		for offset := 0; offset < binding.slots; offset++ {
+			instr := fn.Instrs[start+offset]
+			if instr.Kind != ir.IRStoreLocal ||
+				instr.Local != binding.local+binding.slots-1-offset {
+				matches = false
+				break
+			}
+		}
+		if matches {
+			return true
+		}
+	}
+	return false
+}
+
+func canonicalReleaseRangeLoadedBefore(
+	fn ir.IRFunc,
+	instrIndex int,
+	base int,
+	slots int,
+) bool {
+	if instrIndex < slots || base < 0 || slots <= 0 {
+		return false
+	}
+	start := instrIndex - slots
+	for offset := 0; offset < slots; offset++ {
+		instr := fn.Instrs[start+offset]
+		if instr.Kind != ir.IRLoadLocal || instr.Local != base+offset {
+			return false
+		}
+	}
+	return true
+}
+
 func canonicalIslandReleaseInstr(
 	kind ir.IRInstrKind,
 	ref ir.IRReleasePlanRefV1,
@@ -1517,13 +1823,13 @@ func canonicalIslandReleaseInstr(
 	}
 }
 
-func canonicalAllocationReleaseInstr(
+func (l *lowerer) canonicalAllocationReleaseInstr(
 	kind ir.IRInstrKind,
 	ref ir.IRReleasePlanRefV1,
 	tokenLocal int,
 	pos frontend.Position,
 ) ir.IRInstr {
-	return ir.IRInstr{
+	instr := ir.IRInstr{
 		Kind:            kind,
 		LayoutID:        "layout:owned-allocation:v2",
 		OwnershipDomain: ir.IROwnershipDomainHeap,
@@ -1533,6 +1839,107 @@ func canonicalAllocationReleaseInstr(
 		HasOwnerToken:   true,
 		Pos:             pos,
 	}
+	if l != nil && l.memoryDomainLocal >= 0 && l.allocatorAuthorityLocal >= 0 {
+		instr.RequiresMemDomain = true
+		instr.MemoryDomainLocal = l.memoryDomainLocal
+		instr.AllocatorAuthorityLocal = l.allocatorAuthorityLocal
+	}
+	return instr
+}
+
+func (l *lowerer) emitCanonicalRawReleaseDrop(
+	binding canonicalReleaseBinding,
+	ref ir.IRReleasePlanRefV1,
+	owner string,
+	pos frontend.Position,
+) error {
+	if l == nil || ref.PlanID == "" || ref.Role != string(plir.ReleaseUseDrop) {
+		return fmt.Errorf("lower: invalid raw Memory release emission")
+	}
+	emitRange := func(base int, slots int) error {
+		if base < 0 || slots <= 0 {
+			return canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"raw Memory release local",
+			)
+		}
+		for slot := 0; slot < slots; slot++ {
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: base + slot, Pos: pos})
+		}
+		return nil
+	}
+	zeroRange := func(base int, slots int) {
+		for slot := 0; slot < slots; slot++ {
+			l.emit(ir.IRInstr{Kind: ir.IRConstI64, Imm64: 0, Pos: pos})
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + slot, Pos: pos})
+		}
+	}
+
+	switch binding.storage {
+	case canonicalReleaseStorageRawAllocator:
+		if err := emitRange(binding.local, 2); err != nil {
+			return err
+		}
+		l.emit(ir.IRInstr{
+			Kind:        ir.IRMemoryRawAllocatorDropV1,
+			ReleasePlan: ref,
+			Pos:         pos,
+		})
+		zeroRange(binding.local, 2)
+	case canonicalReleaseStorageRawAllocation:
+		if err := emitRange(binding.local, 5); err != nil {
+			return err
+		}
+		l.emit(ir.IRInstr{
+			Kind:        ir.IRMemoryRawDropV1,
+			ReleasePlan: ref,
+			Pos:         pos,
+		})
+		zeroRange(binding.local, 5)
+	case canonicalReleaseStorageRawFreeResult:
+		if len(binding.leaves) != 1 ||
+			binding.leaves[0].storage != canonicalReleaseStorageRawAllocation ||
+			binding.leaves[0].slots != 5 {
+			return canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"raw owner-return release leaf",
+			)
+		}
+		leaf := binding.leaves[0]
+		skipLabel := l.newLabel()
+		if err := l.emitCanonicalReleaseLeafGuards(leaf, skipLabel, pos); err != nil {
+			return err
+		}
+		if err := emitRange(leaf.local, leaf.slots); err != nil {
+			return err
+		}
+		l.emit(ir.IRInstr{
+			Kind:                  ir.IRMemoryRawDropV1,
+			ReleasePlan:           ref,
+			ReleaseLeafPath:       leaf.path,
+			ReleaseLeafDescriptor: leaf.descriptorID,
+			Pos:                   pos,
+		})
+		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel, Pos: pos})
+		zeroRange(binding.local, binding.slots)
+		if owner != "" && owner != binding.localName {
+			if alias, ok := l.locals[owner]; ok && alias.TypeName == "raw.Allocation" &&
+				alias.SlotCount == 5 {
+				zeroRange(alias.Base, alias.SlotCount)
+			} else {
+				return canonicalReleaseUnsupported(
+					l.canonicalRelease.name,
+					"raw owner-return alias local",
+				)
+			}
+		}
+	default:
+		return canonicalReleaseUnsupported(
+			l.canonicalRelease.name,
+			"raw Memory release storage",
+		)
+	}
+	return nil
 }
 
 func (l *lowerer) emitCanonicalReleaseCleanup(
@@ -1560,6 +1967,17 @@ func (l *lowerer) emitCanonicalReleaseCleanup(
 			)
 		}
 		ref := releasePlanIRRef(release)
+		if canonicalReleaseStorageIsRawV1(binding.storage) {
+			if err := l.emitCanonicalRawReleaseDrop(
+				binding,
+				ref,
+				binding.localName,
+				pos,
+			); err != nil {
+				return err
+			}
+			continue
+		}
 		if len(binding.leaves) != 0 {
 			for _, leaf := range binding.leaves {
 				skipLabel := l.newLabel()
@@ -1571,7 +1989,7 @@ func (l *lowerer) emitCanonicalReleaseCleanup(
 					return err
 				}
 				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: leaf.local, Pos: pos})
-				dropInstr := canonicalAllocationReleaseInstr(
+				dropInstr := l.canonicalAllocationReleaseInstr(
 					ir.IRDropOwned,
 					ref,
 					leaf.tokenLocal,
@@ -1580,7 +1998,7 @@ func (l *lowerer) emitCanonicalReleaseCleanup(
 				dropInstr.ReleaseLeafPath = leaf.path
 				dropInstr.ReleaseLeafDescriptor = leaf.descriptorID
 				l.emit(dropInstr)
-				releaseInstr := canonicalAllocationReleaseInstr(
+				releaseInstr := l.canonicalAllocationReleaseInstr(
 					ir.IRReleaseAllocation,
 					ref,
 					leaf.tokenLocal,
@@ -1606,13 +2024,13 @@ func (l *lowerer) emitCanonicalReleaseCleanup(
 					"cleanup token local",
 				)
 			}
-			l.emit(canonicalAllocationReleaseInstr(
+			l.emit(l.canonicalAllocationReleaseInstr(
 				ir.IRDropOwned,
 				ref,
 				tokenLocal,
 				pos,
 			))
-			l.emit(canonicalAllocationReleaseInstr(
+			l.emit(l.canonicalAllocationReleaseInstr(
 				ir.IRReleaseAllocation,
 				ref,
 				tokenLocal,

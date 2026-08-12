@@ -1360,6 +1360,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if err := l.emitDeferredFramesSince(0, e.At); err != nil {
 			return 0, err
 		}
+		if err := l.emitCanonicalReleaseCleanup("try_error", e.At); err != nil {
+			return 0, err
+		}
 		l.emitCleanup(e.At)
 		l.emitOwnedAllocCleanup(e.At)
 		l.emitFunctionTempRegionReset(e.At)
@@ -1809,6 +1812,7 @@ func expressionMayBranch(expr frontend.Expr) bool {
 }
 
 func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
+	sourceCall := e
 	if slots, ok, err := l.lowerEnumCaseConstructorCall(e, nil); ok {
 		return slots, err
 	}
@@ -2756,12 +2760,38 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
+		if l.canonicalRelease == nil {
+			return 0, fmt.Errorf(
+				"%s: memrt_allocator requires canonical release lowering",
+				frontend.FormatPos(e.At),
+			)
+		}
+		consumeRef, produceRef, _, hasProduceToken, err :=
+			l.canonicalRelease.takeCallPlans(e.At)
+		if err != nil {
+			return 0, err
+		}
+		binding, _, bindingOK := l.canonicalRelease.bindingForRef(produceRef)
+		if consumeRef.PlanID != "" || produceRef.PlanID == "" ||
+			hasProduceToken || !bindingOK ||
+			binding.storage != canonicalReleaseStorageRawAllocator {
+			return 0, canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"raw allocator intrinsic plan",
+			)
+		}
 		// cap.mem is a source authorization operand, not a provider argument.
-		// The intrinsic result is the exact two-qword hidden binding and must
-		// never be reconstructed by a runtime call or domain lookup.
-		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: e.At})
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: l.memoryDomainLocal, Pos: e.At})
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: l.allocatorAuthorityLocal, Pos: e.At})
+		// The dedicated instruction copies the exact hidden binding and carries
+		// the authenticated runtime-owned produce plan without a sidecar token.
+		l.emit(ir.IRInstr{
+			Kind:                    ir.IRMemoryRawAllocatorV1,
+			RequiresMemDomain:       true,
+			MemoryDomainLocal:       l.memoryDomainLocal,
+			AllocatorAuthorityLocal: l.allocatorAuthorityLocal,
+			ReleaseProducePlan:      produceRef,
+			RequirementUses:         ir.IRRequirementUsesMemoryV1,
+			Pos:                     e.At,
+		})
 		return 2, nil
 	case "core.borrow_raw":
 		if total != 5 {
@@ -2770,24 +2800,96 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 				frontend.FormatPos(e.At),
 			)
 		}
-		// MemoryRawAllocationV1 begins with its exact base pointer. Drop the
-		// remaining four opaque qwords and retain only that lexical projection.
-		discard := l.ensureDiscardLocal()
-		for slot := 4; slot > 0; slot-- {
-			l.emit(ir.IRInstr{
-				Kind:            ir.IRStoreLocal,
-				Local:           discard,
-				RequirementUses: ir.IRRequirementUsesMemoryV1,
-				Pos:             e.At,
-			})
+		// Snapshot the exact opaque allocation base and usable-byte bound into
+		// compiler-owned locals. Later raw accesses must cite this exact
+		// producer; they never reinterpret the legacy page-header allocator.
+		boundsBase := l.allocScratchSlots(2)
+		binding := memoryRawBorrowBindingV1{
+			BaseLocal:   boundsBase,
+			UsableLocal: boundsBase + 1,
 		}
+		l.emit(ir.IRInstr{
+			Kind:                 ir.IRMemoryRawBorrowV1,
+			MemoryRawBaseLocal:   binding.BaseLocal,
+			MemoryRawUsableLocal: binding.UsableLocal,
+			HasMemoryRawBounds:   true,
+			RequirementUses:      ir.IRRequirementUsesMemoryV1,
+			Pos:                  e.At,
+		})
+		l.callResultMemoryRawBorrows[sourceCall] = binding
+		l.callResultMemoryRawBorrows[e] = binding
 		return 1, nil
-	case "core.allocate_raw", "core.free_raw":
-		return 0, lowerUnsupportedError(
-			e.At,
-			("raw Memory provider execution remains closed until V1-023I; " +
-				"only semantic, descriptor, and call-free intrinsic lowering is active"),
-		)
+	case "core.allocate_raw":
+		if total != 5 {
+			return 0, fmt.Errorf(
+				"%s: allocate_raw expects layout, allocator, and capability in five qwords",
+				frontend.FormatPos(e.At),
+			)
+		}
+		if l.canonicalRelease == nil {
+			return 0, fmt.Errorf(
+				"%s: allocate_raw requires canonical release lowering",
+				frontend.FormatPos(e.At),
+			)
+		}
+		consumeRef, produceRef, _, hasProduceToken, err :=
+			l.canonicalRelease.takeCallPlans(e.At)
+		if err != nil {
+			return 0, err
+		}
+		binding, _, bindingOK := l.canonicalRelease.bindingForRef(produceRef)
+		if consumeRef.PlanID != "" || produceRef.PlanID == "" ||
+			hasProduceToken || !bindingOK ||
+			binding.storage != canonicalReleaseStorageRawAllocation {
+			return 0, canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"raw allocation provider plan",
+			)
+		}
+		l.emit(ir.IRInstr{
+			Kind:               ir.IRMemoryRawAllocateV1,
+			ReleaseProducePlan: produceRef,
+			RequirementUses:    ir.IRRequirementUsesMemoryV1,
+			Pos:                e.At,
+		})
+		return 8, nil
+	case "core.free_raw":
+		if total != 6 {
+			return 0, fmt.Errorf(
+				"%s: free_raw expects an allocation and capability in six qwords",
+				frontend.FormatPos(e.At),
+			)
+		}
+		if l.canonicalRelease == nil {
+			return 0, fmt.Errorf(
+				"%s: free_raw requires canonical release lowering",
+				frontend.FormatPos(e.At),
+			)
+		}
+		consumeRef, produceRef, _, hasProduceToken, err :=
+			l.canonicalRelease.takeCallPlans(e.At)
+		if err != nil {
+			return 0, err
+		}
+		consumeBinding, _, consumeOK := l.canonicalRelease.bindingForRef(consumeRef)
+		produceBinding, _, produceOK := l.canonicalRelease.bindingForRef(produceRef)
+		if consumeRef.PlanID == "" || produceRef.PlanID == "" ||
+			hasProduceToken || !consumeOK || !produceOK ||
+			consumeBinding.storage != canonicalReleaseStorageRawAllocation ||
+			produceBinding.storage != canonicalReleaseStorageRawFreeResult {
+			return 0, canonicalReleaseUnsupported(
+				l.canonicalRelease.name,
+				"raw owner-return provider plan",
+			)
+		}
+		l.emit(ir.IRInstr{
+			Kind:               ir.IRMemoryRawFreeV1,
+			ReleaseConsumePlan: consumeRef,
+			ReleaseProducePlan: produceRef,
+			RequirementUses:    ir.IRRequirementUsesMemoryV1,
+			Pos:                e.At,
+		})
+		return 6, nil
 	case "core.i64_from_i32":
 		if total != 1 {
 			return 0, fmt.Errorf("%s: i64_from_i32 expects 1 argument", frontend.FormatPos(e.At))
@@ -5933,6 +6035,9 @@ func (l *lowerer) validateEnumPatternLayout(
 	if !ok {
 		return nil
 	}
+	if valueInfo.TypeName == "raw.FreeResult" {
+		return l.validateRawFreeResultRejectedPatternV1(enumPat, valueInfo)
+	}
 	payloadSlots, err := enumPayloadSlotCount(enumPat, l.locals)
 	if err != nil {
 		return err
@@ -5941,6 +6046,32 @@ func (l *lowerer) validateEnumPatternLayout(
 		return fmt.Errorf(
 			"%s: enum payload pattern exceeds value layout",
 			frontend.FormatPos(enumPat.At),
+		)
+	}
+	return nil
+}
+
+func (l *lowerer) validateRawFreeResultRejectedPatternV1(
+	pattern *frontend.EnumCasePatternExpr,
+	valueInfo semantics.LocalInfo,
+) error {
+	if pattern == nil || valueInfo.SlotCount != 6 ||
+		pattern.EnumType != "raw.FreeResult" || pattern.CaseName != "rejected" ||
+		pattern.EnumOrdinal != 1 || len(pattern.Bindings) != 2 ||
+		len(pattern.PayloadSlots) != 2 || pattern.PayloadSlots[0] != 5 ||
+		pattern.PayloadSlots[1] != 1 {
+		return fmt.Errorf(
+			"%s: raw.FreeResult.rejected pattern does not match the packed owner-return ABI",
+			frontend.FormatPos(pattern.At),
+		)
+	}
+	returned, returnedOK := l.locals[pattern.Bindings[0]]
+	freeError, errorOK := l.locals[pattern.Bindings[1]]
+	if !returnedOK || returned.TypeName != "raw.Allocation" || returned.SlotCount != 5 ||
+		!errorOK || freeError.TypeName != "raw.FreeError" || freeError.SlotCount != 1 {
+		return fmt.Errorf(
+			"%s: raw.FreeResult.rejected bindings do not match the packed owner-return ABI",
+			frontend.FormatPos(pattern.At),
 		)
 	}
 	return nil
@@ -5979,6 +6110,39 @@ func (l *lowerer) emitIfLetPatternBindings(
 		}
 	}
 	if enumPat, ok := pattern.(*frontend.EnumCasePatternExpr); ok {
+		if valueInfo.TypeName == "raw.FreeResult" {
+			if err := l.validateRawFreeResultRejectedPatternV1(enumPat, valueInfo); err != nil {
+				return err
+			}
+			returned := l.locals[enumPat.Bindings[0]]
+			freeError := l.locals[enumPat.Bindings[1]]
+			for slot := 0; slot < returned.SlotCount; slot++ {
+				l.emit(ir.IRInstr{
+					Kind:  ir.IRLoadLocal,
+					Local: valueInfo.Base + 1 + slot,
+					Pos:   enumPat.At,
+				})
+			}
+			for slot := returned.SlotCount - 1; slot >= 0; slot-- {
+				l.emit(ir.IRInstr{
+					Kind:  ir.IRStoreLocal,
+					Local: returned.Base + slot,
+					Pos:   enumPat.At,
+				})
+			}
+			l.emit(ir.IRInstr{
+				Kind:  ir.IRLoadLocal,
+				Local: valueInfo.Base,
+				Pos:   enumPat.At,
+			})
+			l.emit(ir.IRInstr{Kind: ir.IRMemoryRawFreeErrorV1, Pos: enumPat.At})
+			l.emit(ir.IRInstr{
+				Kind:  ir.IRStoreLocal,
+				Local: freeError.Base,
+				Pos:   enumPat.At,
+			})
+			return nil
+		}
 		payloadOffset := 1
 		for i, binding := range enumPat.Bindings {
 			bindInfo, ok := l.locals[binding]
@@ -6057,6 +6221,8 @@ func (l *lowerer) rawPtrOffsetAliasFromExpr(
 	alias := rawPtrOffsetLocal{BaseLocal: baseInfo.Base, OffsetLocal: -1}
 	if prior, ok := l.rawPtrOffsetLocals[baseInfo.Base]; ok {
 		alias = prior
+	} else if binding, ok := l.memoryRawBorrowLocals[baseInfo.Base]; ok {
+		alias.BaseLocal = binding.BaseLocal
 	}
 	if bytes, ok := l.rawPtrAllocationBytes[alias.BaseLocal]; ok && bytes > 0 {
 		alias.BaseBytes = bytes
@@ -6092,29 +6258,57 @@ func (l *lowerer) rawPtrOffsetAliasFromExpr(
 }
 
 func (l *lowerer) rememberRawPtrOffsetAlias(local int, expr frontend.Expr) {
+	binding, hasMemoryRawBorrow := l.memoryRawBorrowForExpr(expr)
+	alias, hasAlias := l.rawPtrOffsetAliasFromExpr(expr)
+	bytes, hasAllocationBytes := rawAllocBytesConst(expr)
 	l.clearRawPtrOffsetAliasesForLocal(local)
-	if bytes, ok := rawAllocBytesConst(expr); ok {
+	if hasAllocationBytes {
 		l.rawPtrAllocationBytes[local] = bytes
-		return
 	}
-	delete(l.rawPtrAllocationBytes, local)
-	alias, ok := l.rawPtrOffsetAliasFromExpr(expr)
-	if !ok {
-		delete(l.rawPtrOffsetLocals, local)
-		return
+	if hasAlias {
+		l.rawPtrOffsetLocals[local] = alias
 	}
-	l.rawPtrOffsetLocals[local] = alias
+	if hasMemoryRawBorrow {
+		l.memoryRawBorrowLocals[local] = binding
+	}
 }
 
 func (l *lowerer) clearRawPtrOffsetAliasesForLocal(local int) {
 	delete(l.rawPtrOffsetLocals, local)
 	delete(l.rawPtrAllocationBytes, local)
+	delete(l.memoryRawBorrowLocals, local)
 	for aliasLocal, alias := range l.rawPtrOffsetLocals {
 		if alias.BaseLocal == local ||
 			(!alias.HasOffsetImm && alias.OffsetLocal == local) {
 			delete(l.rawPtrOffsetLocals, aliasLocal)
 		}
 	}
+}
+
+func (l *lowerer) memoryRawBorrowForExpr(
+	expr frontend.Expr,
+) (memoryRawBorrowBindingV1, bool) {
+	switch value := expr.(type) {
+	case *frontend.IdentExpr:
+		info, ok := l.locals[value.Name]
+		if !ok || info.SlotCount != 1 {
+			return memoryRawBorrowBindingV1{}, false
+		}
+		binding, ok := l.memoryRawBorrowLocals[info.Base]
+		return binding, ok
+	case *frontend.CallExpr:
+		if binding, ok := l.callResultMemoryRawBorrows[value]; ok {
+			return binding, true
+		}
+		name := value.Name
+		if builtin, ok := semantics.ResolveBuiltinAlias(name); ok {
+			name = builtin
+		}
+		if name == "core.ptr_add" && len(value.Args) == 3 {
+			return l.memoryRawBorrowForExpr(value.Args[0])
+		}
+	}
+	return memoryRawBorrowBindingV1{}, false
 }
 
 func rawAllocBytesConst(expr frontend.Expr) (int64, bool) {
@@ -6149,63 +6343,98 @@ func (l *lowerer) lowerRawOffsetAlias(alias rawPtrOffsetLocal, pos frontend.Posi
 func (l *lowerer) lowerRawOffsetAddress(
 	expr frontend.Expr,
 	pos frontend.Position,
-) (bool, error) {
+) (memoryRawBorrowBindingV1, bool, bool, error) {
+	binding, hasMemoryRawBounds := l.memoryRawBorrowForExpr(expr)
 	if id, ok := expr.(*frontend.IdentExpr); ok {
 		if info, ok := l.locals[id.Name]; ok {
 			if alias, ok := l.rawPtrOffsetLocals[info.Base]; ok {
 				l.lowerRawOffsetAlias(alias, pos)
-				return true, nil
+				return binding, hasMemoryRawBounds, true, nil
+			}
+			if hasMemoryRawBounds {
+				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.BaseLocal, Pos: pos})
+				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+				return binding, true, true, nil
 			}
 			if _, ok := l.rawPtrAllocationBytes[info.Base]; ok {
 				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: info.Base, Pos: pos})
 				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
-				return true, nil
+				return memoryRawBorrowBindingV1{}, false, true, nil
 			}
 		}
 	}
 	call, ok := rawPtrAddCall(expr)
 	if !ok {
-		return false, nil
+		call, isCall := expr.(*frontend.CallExpr)
+		if !isCall {
+			return memoryRawBorrowBindingV1{}, false, false, nil
+		}
+		name := call.Name
+		if builtin, resolved := semantics.ResolveBuiltinAlias(name); resolved {
+			name = builtin
+		}
+		if name != "core.borrow_raw" {
+			return memoryRawBorrowBindingV1{}, false, false, nil
+		}
+		slots, err := l.lowerExpr(expr)
+		if err != nil {
+			return memoryRawBorrowBindingV1{}, false, true, err
+		}
+		if slots != 1 {
+			return memoryRawBorrowBindingV1{}, false, true, fmt.Errorf(
+				"%s: borrow_raw must lower one pointer slot",
+				frontend.FormatPos(expr.Pos()),
+			)
+		}
+		binding, ok = l.memoryRawBorrowForExpr(expr)
+		if !ok {
+			return memoryRawBorrowBindingV1{}, false, true, fmt.Errorf(
+				"%s: borrow_raw lacks exact bounds producer",
+				frontend.FormatPos(expr.Pos()),
+			)
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+		return binding, true, true, nil
 	}
 	if len(call.Args) != 3 {
-		return true, fmt.Errorf(
+		return memoryRawBorrowBindingV1{}, false, true, fmt.Errorf(
 			"%s: ptr_add expects 3 arguments",
 			frontend.FormatPos(call.At),
 		)
 	}
 	baseSlots, err := l.lowerExpr(call.Args[0])
 	if err != nil {
-		return true, err
+		return memoryRawBorrowBindingV1{}, false, true, err
 	}
 	if baseSlots != 1 {
-		return true, fmt.Errorf(
+		return memoryRawBorrowBindingV1{}, false, true, fmt.Errorf(
 			"%s: ptr_add expects a 1-slot base pointer",
 			frontend.FormatPos(call.Args[0].Pos()),
 		)
 	}
 	offsetSlots, err := l.lowerExpr(call.Args[1])
 	if err != nil {
-		return true, err
+		return memoryRawBorrowBindingV1{}, false, true, err
 	}
 	if offsetSlots != 1 {
-		return true, fmt.Errorf(
+		return memoryRawBorrowBindingV1{}, false, true, fmt.Errorf(
 			"%s: ptr_add expects a 1-slot offset",
 			frontend.FormatPos(call.Args[1].Pos()),
 		)
 	}
 	memSlots, err := l.lowerExpr(call.Args[2])
 	if err != nil {
-		return true, err
+		return memoryRawBorrowBindingV1{}, false, true, err
 	}
 	if memSlots != 1 {
-		return true, fmt.Errorf(
+		return memoryRawBorrowBindingV1{}, false, true, fmt.Errorf(
 			"%s: ptr_add expects a 1-slot memory capability",
 			frontend.FormatPos(call.Args[2].Pos()),
 		)
 	}
 	discard := l.ensureDiscardLocal()
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: pos})
-	return true, nil
+	return binding, hasMemoryRawBounds, true, nil
 }
 
 func (l *lowerer) lowerSurfaceRuntimeCall(
@@ -6286,7 +6515,7 @@ func (l *lowerer) lowerRawOffsetCall(e *frontend.CallExpr) (int, bool, error) {
 				strings.TrimPrefix(e.Name, "core."),
 			)
 		}
-		ok, err := l.lowerRawOffsetAddress(e.Args[0], e.At)
+		binding, hasMemoryRawBounds, ok, err := l.lowerRawOffsetAddress(e.Args[0], e.At)
 		if err != nil || !ok {
 			return 0, ok, err
 		}
@@ -6303,11 +6532,11 @@ func (l *lowerer) lowerRawOffsetCall(e *frontend.CallExpr) (int, bool, error) {
 		}
 		switch e.Name {
 		case "core.load_i32":
-			l.emit(ir.IRInstr{Kind: ir.IRMemReadI32Offset, Pos: e.At})
+			l.emit(memoryRawAccessInstrV1(ir.IRMemReadI32Offset, binding, hasMemoryRawBounds, e.At))
 		case "core.load_u8":
-			l.emit(ir.IRInstr{Kind: ir.IRMemReadU8Offset, Pos: e.At})
+			l.emit(memoryRawAccessInstrV1(ir.IRMemReadU8Offset, binding, hasMemoryRawBounds, e.At))
 		default:
-			l.emit(ir.IRInstr{Kind: ir.IRMemReadPtrOffset, Pos: e.At})
+			l.emit(memoryRawAccessInstrV1(ir.IRMemReadPtrOffset, binding, hasMemoryRawBounds, e.At))
 		}
 		return 1, true, nil
 	case "core.store_i32", "core.store_u8", "core.store_ptr", "core.store_arch_ptr":
@@ -6318,7 +6547,7 @@ func (l *lowerer) lowerRawOffsetCall(e *frontend.CallExpr) (int, bool, error) {
 				strings.TrimPrefix(e.Name, "core."),
 			)
 		}
-		ok, err := l.lowerRawOffsetAddress(e.Args[0], e.At)
+		binding, hasMemoryRawBounds, ok, err := l.lowerRawOffsetAddress(e.Args[0], e.At)
 		if err != nil || !ok {
 			return 0, ok, err
 		}
@@ -6346,18 +6575,37 @@ func (l *lowerer) lowerRawOffsetCall(e *frontend.CallExpr) (int, bool, error) {
 		}
 		switch e.Name {
 		case "core.store_i32":
-			l.emit(ir.IRInstr{Kind: ir.IRMemWriteI32Offset, Pos: e.At})
+			l.emit(memoryRawAccessInstrV1(ir.IRMemWriteI32Offset, binding, hasMemoryRawBounds, e.At))
 		case "core.store_u8":
-			l.emit(ir.IRInstr{Kind: ir.IRMemWriteU8Offset, Pos: e.At})
+			l.emit(memoryRawAccessInstrV1(ir.IRMemWriteU8Offset, binding, hasMemoryRawBounds, e.At))
 		case "core.store_arch_ptr":
-			l.emit(ir.IRInstr{Kind: ir.IRMemWriteArchPtrOffset, Pos: e.At})
+			l.emit(memoryRawAccessInstrV1(ir.IRMemWriteArchPtrOffset, binding, hasMemoryRawBounds, e.At))
 		default:
-			l.emit(ir.IRInstr{Kind: ir.IRMemWritePtrOffset, Pos: e.At})
+			l.emit(memoryRawAccessInstrV1(ir.IRMemWritePtrOffset, binding, hasMemoryRawBounds, e.At))
 		}
 		return 1, true, nil
 	default:
 		return 0, false, nil
 	}
+}
+
+func memoryRawAccessInstrV1(
+	kind ir.IRInstrKind,
+	binding memoryRawBorrowBindingV1,
+	hasBounds bool,
+	pos frontend.Position,
+) ir.IRInstr {
+	instr := ir.IRInstr{
+		Kind:            kind,
+		RequirementUses: ir.IRRequirementUsesMemoryV1,
+		Pos:             pos,
+	}
+	if hasBounds {
+		instr.MemoryRawBaseLocal = binding.BaseLocal
+		instr.MemoryRawUsableLocal = binding.UsableLocal
+		instr.HasMemoryRawBounds = true
+	}
+	return instr
 }
 
 func (l *lowerer) lowerPtrAddValueCall(e *frontend.CallExpr) (int, bool, error) {
@@ -6385,7 +6633,8 @@ func (l *lowerer) lowerPtrAddValueCall(e *frontend.CallExpr) (int, bool, error) 
 			frontend.FormatPos(e.Args[2].Pos()),
 		)
 	}
-	l.emit(ir.IRInstr{Kind: ir.IRPtrAdd, Pos: e.At})
+	binding, hasMemoryRawBounds := l.memoryRawBorrowForExpr(e.Args[0])
+	l.emit(memoryRawAccessInstrV1(ir.IRPtrAdd, binding, hasMemoryRawBounds, e.At))
 	return 1, true, nil
 }
 

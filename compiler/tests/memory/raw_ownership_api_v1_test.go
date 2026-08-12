@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +21,7 @@ import (
 	"tetra_language/compiler/internal/physicalabi"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/t4iface"
 	"tetra_language/compiler/internal/testkit"
@@ -449,29 +451,59 @@ func main() -> Int:
 	if err := plir.VerifyProgram(program); err != nil {
 		t.Fatalf("VerifyProgram(direct raw.FreeResult match): %v", err)
 	}
-	assertMatchCleanupQuarantined := func(functionName string, program *plir.Program) {
+	assertMatchCleanupAuthenticated := func(
+		functionName string,
+		program *plir.Program,
+		wantImplicitReturnedCleanup bool,
+	) {
 		t.Helper()
 		for index := range program.Funcs {
 			function := &program.Funcs[index]
 			if function.Name != functionName {
 				continue
 			}
-			if function.ReleaseUnsupported == nil ||
-				function.ReleaseUnsupported.Reason !=
-					plir.ReleaseLifecycleUnsupportedControlFlowReasonV1 ||
-				len(function.ReleaseBindings) != 0 || len(function.CleanupPlan) != 0 ||
-				function.CleanupDigest != "" {
-				t.Fatalf(
-					"%s must remain behind the authenticated V1-023I CFG boundary: %#v",
-					functionName,
-					function,
-				)
+			if function.ReleaseUnsupported != nil || len(function.ReleaseBindings) == 0 {
+				t.Fatalf("%s raw release lifecycle is not authenticated: %#v", functionName, function)
+			}
+			authorityMarker := false
+			matchMarker := false
+			rejectedDropUse := false
+			for _, op := range function.Ops {
+				switch op.Note {
+				case "memory.raw.release-lifecycle-authority.v1":
+					authorityMarker = true
+				case "memory.raw.free-result.same-frame-match.v1":
+					matchMarker = true
+				}
+				for _, use := range op.ReleaseUses {
+					if use.Role == "drop" && slices.Contains(use.GuardIDs, "raw.FreeResult.rejected") {
+						rejectedDropUse = true
+					}
+				}
+			}
+			if !authorityMarker || !matchMarker {
+				t.Fatalf("%s lacks exact raw release markers: %#v", functionName, function.Ops)
+			}
+			if wantImplicitReturnedCleanup {
+				returnedCleanup := 0
+				for _, action := range function.CleanupPlan {
+					if action.OwnerPath == "returned" && action.ReleaseBindingID != "" &&
+						action.ReleaseDescriptorID != "" {
+						returnedCleanup++
+					}
+				}
+				if returnedCleanup != 1 || function.CleanupDigest == "" {
+					t.Fatalf("%s implicit owner-return cleanup = %#v", functionName, function.CleanupPlan)
+				}
+			} else if len(function.CleanupPlan) != 0 || function.CleanupDigest != "" ||
+				!rejectedDropUse {
+				t.Fatalf("%s explicit rejected-owner release = %#v", functionName, function)
 			}
 			return
 		}
 		t.Fatalf("missing PLIR function %s", functionName)
 	}
-	assertMatchCleanupQuarantined("release", program)
+	assertMatchCleanupAuthenticated("release", program, false)
 
 	checked = checkMemoryProgram(t, `
 func retry(allocation: consume raw.Allocation, mem: cap.mem) -> Int
@@ -513,7 +545,7 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("BuildPLIR(implicit rejected-owner cleanup): %v", err)
 	}
-	assertMatchCleanupQuarantined("implicit", program)
+	assertMatchCleanupAuthenticated("implicit", program, true)
 }
 
 func TestRawOwnersMoveExactlyOnceAcrossLocalsAndConsumeCalls(t *testing.T) {
@@ -771,7 +803,7 @@ func main() -> Int:
 	}
 	if guardCount != 3 || allocateCall == nil || !allocateCall.RequiresMemDomain ||
 		!strings.Contains(allocateCall.Note, "sole writer") ||
-		!strings.Contains(allocateCall.Note, "closed until V1-023I") {
+		!strings.Contains(allocateCall.Note, "exact MemoryRuntimeV2 allocate status mapping") {
 		t.Fatalf("allocate_raw PLIR guards=%d call=%#v", guardCount, allocateCall)
 	}
 
@@ -841,6 +873,120 @@ func main() -> Int:
 	assertStraightLineRelease("release_direct")
 }
 
+func TestRawAllocationCleanupCoversSynchronousBranchExits(t *testing.T) {
+	checked := checkMemoryProgram(t, `
+func branch(flag: Bool, mem: cap.mem) -> Int throws raw.AllocateError
+uses mem:
+    unsafe:
+        let allocator: raw.Allocator = core.memrt_allocator(mem)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 16, alignment: 16),
+            allocator,
+            mem
+        )
+        let pointer: ptr = core.borrow_raw(allocation)
+        let _: Int = core.store_i32(pointer, 42, mem)
+        if flag:
+            return core.load_i32(pointer, mem)
+        return 0
+
+func main() -> Int:
+    return 0
+`)
+	state, err := memorypipeline.Build(checked, memorypipeline.Options{
+		Target:    "linux-x64",
+		AllocPlan: allocplan.Options{},
+	})
+	if err != nil {
+		t.Fatalf("Build memory pipeline: %v", err)
+	}
+	result, err := lower.LowerPlannedProgram(
+		checked,
+		state.Plan,
+		lower.Options{Target: "linux-x64", CanonicalReleaseLowering: true},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram(branch cleanup): %v", err)
+	}
+	var branch *ir.IRFunc
+	for index := range result.Program.Funcs {
+		if result.Program.Funcs[index].Name == "branch" {
+			branch = &result.Program.Funcs[index]
+			break
+		}
+	}
+	if branch == nil {
+		t.Fatal("missing lowered branch function")
+	}
+	drops := 0
+	for _, instr := range branch.Instrs {
+		if instr.Kind == ir.IRMemoryRawDropV1 {
+			drops++
+		}
+	}
+	if drops != 2 {
+		t.Fatalf("branch raw cleanup drops = %d, want 2", drops)
+	}
+}
+
+func TestRawAllocationCleanupAllowsIndependentDeferActions(t *testing.T) {
+	checked := checkMemoryProgram(t, `
+func allocate_with_defer(mem: cap.mem) -> Int throws raw.AllocateError
+uses io, mem:
+    defer:
+        print("cleanup")
+    unsafe:
+        let allocator: raw.Allocator = core.memrt_allocator(mem)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 16, alignment: 16),
+            allocator,
+            mem
+        )
+        let pointer: ptr = core.borrow_raw(allocation)
+        return core.load_i32(pointer, mem)
+
+func main() -> Int:
+    return 0
+`)
+	program, err := compiler.BuildPLIR(checked)
+	if err != nil {
+		t.Fatalf("BuildPLIR(raw allocation plus defer): %v", err)
+	}
+	for _, function := range program.Funcs {
+		if function.Name != "allocate_with_defer" {
+			continue
+		}
+		var deferActions, releaseActions int
+		for _, action := range function.CleanupPlan {
+			switch {
+			case action.Kind == "defer" && action.ReleaseBindingID == "":
+				deferActions++
+			case action.ReleaseBindingID != "":
+				releaseActions++
+			}
+		}
+		if deferActions == 0 || releaseActions == 0 {
+			t.Fatalf("raw allocation/defer cleanup plan = %#v", function.CleanupPlan)
+		}
+		return
+	}
+	t.Fatal("missing allocate_with_defer PLIR function")
+}
+
+func TestBorrowRawAllowsSynchronousMMIOOperands(t *testing.T) {
+	checkMemoryProgram(t, `
+func use(allocation: borrow raw.Allocation, io: cap.io) -> Int
+uses io, mmio:
+    unsafe:
+        let pointer: ptr = core.borrow_raw(allocation)
+        let _: Int = core.mmio_write_i32(pointer, 42, io)
+        return core.mmio_read_i32(pointer, io)
+
+func main() -> Int:
+    return 0
+`)
+}
+
 func TestBorrowRawLowersAsCallFreeLexicalProjection(t *testing.T) {
 	checked := checkMemoryProgram(t, `
 func borrow(allocation: borrow raw.Allocation) -> Int:
@@ -862,7 +1008,7 @@ func main() -> Int:
 	result, err := lower.LowerPlannedProgram(
 		checked,
 		state.Plan,
-		lower.Options{Target: "linux-x64"},
+		lower.Options{Target: "linux-x64", CanonicalReleaseLowering: true},
 	)
 	if err != nil {
 		t.Fatalf("Lower: %v", err)
@@ -886,17 +1032,22 @@ func main() -> Int:
 			t.Fatalf("borrow_raw allocation slot %d is not a physical qword: %#v", slot, borrow)
 		}
 	}
-	discardStores := 0
+	borrowInstructions := 0
 	for _, instr := range borrow.Instrs {
 		if instr.Kind == ir.IRCall {
 			t.Fatalf("borrow_raw must not lower to a runtime call: %#v", instr)
 		}
-		if instr.Kind == ir.IRStoreLocal {
-			discardStores++
+		if instr.Kind == ir.IRMemoryRawBorrowV1 {
+			borrowInstructions++
+			if !instr.HasMemoryRawBounds ||
+				instr.MemoryRawBaseLocal == instr.MemoryRawUsableLocal ||
+				instr.RequirementUses&ir.IRRequirementUsesMemoryV1 == 0 {
+				t.Fatalf("borrow_raw dedicated projection lacks exact bounds authority: %#v", instr)
+			}
 		}
 	}
-	if discardStores < 4 {
-		t.Fatalf("borrow_raw did not discard the four non-pointer qwords: %#v", borrow.Instrs)
+	if borrowInstructions != 1 {
+		t.Fatalf("borrow_raw dedicated projection count = %d, want 1: %#v", borrowInstructions, borrow.Instrs)
 	}
 	profile, err := tobj.DeriveObjectRequirementsV1("linux-x64", program.Funcs)
 	if err != nil {
@@ -933,7 +1084,7 @@ func main() -> Int:
 	result, err := lower.LowerPlannedProgram(
 		checked,
 		state.Plan,
-		lower.Options{Target: "linux-x64"},
+		lower.Options{Target: "linux-x64", CanonicalReleaseLowering: true},
 	)
 	if err != nil {
 		t.Fatalf("Lower: %v", err)
@@ -955,28 +1106,27 @@ func main() -> Int:
 		allocator.ReturnScalarKinds[1] != ir.IRScalarI64V1 {
 		t.Fatalf("raw.Allocator return is not two physical qwords: %#v", allocator)
 	}
-	domainLoads := 0
-	authorityLoads := 0
+	bindingCopies := 0
 	for _, instr := range allocator.Instrs {
 		if instr.Kind == ir.IRCall {
 			t.Fatalf("memrt_allocator must not lower to a runtime call: %#v", instr)
 		}
-		if instr.Kind == ir.IRLoadLocal && instr.Local == allocator.MemoryDomainLocal {
-			domainLoads++
-		}
-		if instr.Kind == ir.IRLoadLocal && instr.Local == allocator.AllocatorAuthorityLocal {
-			authorityLoads++
+		if instr.Kind == ir.IRMemoryRawAllocatorV1 && instr.RequiresMemDomain &&
+			instr.MemoryDomainLocal == allocator.MemoryDomainLocal &&
+			instr.AllocatorAuthorityLocal == allocator.AllocatorAuthorityLocal {
+			bindingCopies++
 		}
 	}
-	if domainLoads == 0 || authorityLoads == 0 {
+	if bindingCopies != 1 {
 		t.Fatalf(
-			"memrt_allocator did not copy both authenticated hidden slots: %#v",
+			"memrt_allocator authenticated binding copy count = %d, want 1: %#v",
+			bindingCopies,
 			allocator.Instrs,
 		)
 	}
 }
 
-func TestRawProviderExecutionRemainsClosedUntilV1023I(t *testing.T) {
+func TestRawProviderExecutionUsesDedicatedV1023IIR(t *testing.T) {
 	checked := checkMemoryProgram(t, `
 func release(allocation: consume raw.Allocation, mem: cap.mem) -> Int
 uses mem:
@@ -995,13 +1145,29 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("Build memory pipeline: %v", err)
 	}
-	_, err = lower.LowerPlannedProgram(
+	result, err := lower.LowerPlannedProgram(
 		checked,
 		state.Plan,
-		lower.Options{Target: "linux-x64"},
+		lower.Options{Target: "linux-x64", CanonicalReleaseLowering: true},
 	)
-	if err == nil || !strings.Contains(err.Error(), "execution remains closed until V1-023I") {
-		t.Fatalf("raw provider execution was not fail-closed before V1-023I: %v", err)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram(raw provider execution): %v", err)
+	}
+	freeCalls := 0
+	for _, function := range result.Program.Funcs {
+		for _, instr := range function.Instrs {
+			if instr.Kind == ir.IRMemoryRawFreeV1 {
+				freeCalls++
+			}
+			if instr.Kind == ir.IRCall &&
+				(instr.Name == runtimeabi.MemoryRuntimeDropBeginV2Symbol ||
+					instr.Name == runtimeabi.MemoryRuntimeDropFinishV2Symbol) {
+				t.Fatalf("raw free lowered through generic provider call: %#v", instr)
+			}
+		}
+	}
+	if freeCalls != 1 {
+		t.Fatalf("dedicated raw free instruction count = %d, want 1", freeCalls)
 	}
 }
 
@@ -1286,17 +1452,28 @@ func main() -> Int:
 	}
 
 	cleanupError := findFunction("cleanup_error")
-	if cleanupError.ReleaseUnsupported == nil ||
-		cleanupError.ReleaseUnsupported.Reason !=
-			plir.ReleaseLifecycleUnsupportedCleanupFrameReasonV1 ||
-		cleanupError.Summary == nil ||
-		cleanupError.Summary.ReleaseLifecycleUnsupported !=
-			plir.ReleaseLifecycleUnsupportedCleanupFrameReasonV1 {
-		t.Fatalf("raw error-edge cleanup frame is not authenticated: %#v", cleanupError)
+	if cleanupError.ReleaseUnsupported != nil || cleanupError.Summary == nil ||
+		cleanupError.Summary.ReleaseLifecycleUnsupported != "" {
+		t.Fatalf("raw error-edge cleanup frame remains quarantined: %#v", cleanupError)
 	}
-	if len(cleanupError.ReleaseBindings) != 0 || len(cleanupError.CleanupPlan) != 0 ||
-		cleanupError.CleanupDigest != "" {
-		t.Fatalf("raw error-edge cleanup frame exposed an unexecutable lifecycle: %#v", cleanupError)
+	var errorCleanup []string
+	for _, action := range cleanupError.CleanupPlan {
+		if action.ReleaseBindingID == "" || action.ReleaseDescriptorID == "" {
+			t.Fatalf("raw error-edge cleanup action lacks authority: %#v", action)
+		}
+		source := strings.SplitN(action.Source, "@", 2)[0]
+		errorCleanup = append(
+			errorCleanup,
+			source+":"+action.OwnerPath+":"+actionsByDescriptor[action.ReleaseDescriptorID],
+		)
+	}
+	wantErrorCleanup := []string{
+		"try_error:allocator:raw.Allocator.zeroize.v1",
+		"return:allocation:raw.Allocation.drop.v1",
+		"return:allocator:raw.Allocator.zeroize.v1",
+	}
+	if !slices.Equal(errorCleanup, wantErrorCleanup) || cleanupError.CleanupDigest == "" {
+		t.Fatalf("raw error-edge cleanup = %v, want %v", errorCleanup, wantErrorCleanup)
 	}
 	if err := plir.VerifyProgram(program); err != nil {
 		t.Fatalf("VerifyProgram: %v", err)

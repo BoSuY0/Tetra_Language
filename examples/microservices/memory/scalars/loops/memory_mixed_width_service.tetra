@@ -6,11 +6,17 @@ module examples.microservices.memory.scalars.loops.memory_mixed_width_service
 
 import lib.core.capability as cap
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, mem:
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
-        let base: ptr = core.alloc_bytes(12)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 12, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(raw_allocation_1)
         let byte_one: ptr = core.ptr_add(base, 1, memory_cap)
         let word: ptr = core.ptr_add(base, 4, memory_cap)
         let _write_zero: u8 = core.store_u8(base, 10, memory_cap)
@@ -24,3 +30,13 @@ uses alloc, capability, mem:
             return 0
         return total
     return 98
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

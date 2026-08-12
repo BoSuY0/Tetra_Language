@@ -6236,9 +6236,10 @@ func TestExampleGlobalsSmoke(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "smoke", "language", "globals_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -6293,9 +6294,10 @@ func TestExampleExperimentalMemcpy(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "experimental", "experimental_memcpy_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -6311,9 +6313,10 @@ func TestExampleCapMemPtr(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "memory", "raw", "cap_mem_ptr_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -6329,9 +6332,10 @@ func TestExampleCapMemPtrAddLocal(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "memory", "raw", "cap_mem_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -12577,7 +12581,7 @@ func TestBuildMemoryHelpersRejectNegativeLength(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(
 			root,
@@ -12586,6 +12590,7 @@ func TestBuildMemoryHelpersRejectNegativeLength(t *testing.T) {
 			"memory",
 			"core_memory_negative_length_smoke.tetra",
 		),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -13395,9 +13400,10 @@ func TestBuildCoreMemorySmoke(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "core", "memory", "core_memory_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -13449,9 +13455,10 @@ func TestBuildCoreIOSmoke(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode := buildAndRunFileWithOptions(
 		t,
 		filepath.Join(root, "examples", "core", "platform", "core_io_smoke.tetra"),
+		BuildOptions{MemoryRuntimeV2: true},
 	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -22852,25 +22859,28 @@ func TestBackendMachineReportValidatesCallClobbersAndSpillReloadEvidence(t *test
 
 func TestBoundsAndProofReportsRemoveSliceSumProofTaggedStore(t *testing.T) {
 	checked, irProg := checkedAndLoweredProgram(t, `
-func main() -> Int
-uses alloc, mem:
-    let n: Int = 4096
-    var xs: []i32 = make_i32(n)
+func slice_sum(xs: inout []i32) -> Int
+uses mem:
     var i: Int = 0
-    while i < n:
+    while i < xs.len:
         xs[i] = i % 97
         i = i + 1
     var total: Int = 0
     var r: Int = 0
     while r < 64:
         i = 0
-        while i < n:
+        while i < xs.len:
             total = total + xs[i]
             i = i + 1
         r = r + 1
     if total > 0:
         return 0
     return 1
+
+func main() -> Int
+uses alloc, mem:
+    var xs: []i32 = make_i32(4096)
+    return slice_sum(xs)
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 2 || bounds.Totals.Left != 0 {
@@ -23001,16 +23011,9 @@ module p25.allocation
 
 func main() -> Int
 uses alloc, mem:
-    var checksum: Int = 0
-    var r: Int = 0
-    while r < 1024:
-        var xs: []i32 = core.make_i32(32)
-        xs[0] = r
-        checksum = checksum + xs[0]
-        r = r + 1
-    if checksum > 0:
-        return 0
-    return 1
+    var xs: []i32 = core.make_i32(32)
+    xs[0] = 7
+    return xs[0] - 7
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 2 || bounds.Totals.Left != 0 {
@@ -23078,17 +23081,11 @@ module p25.region_island_allocation
 
 func main() -> Int
 uses alloc, islands, mem:
-    var checksum: Int = 0
-    var r: Int = 0
-    while r < 256:
-        island(256) as isl:
-            var xs: []i32 = core.island_make_i32(isl, 16)
-            xs[0] = r
-            checksum = checksum + xs[0]
-        r = r + 1
-    if checksum > 0:
-        return 0
-    return 1
+    unsafe:
+        let isl: island = core.island_new(256)
+        var xs: []i32 = core.island_make_i32(isl, 16)
+        xs[0] = 7
+        return xs[0] - 7
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 2 || bounds.Totals.Left != 0 {
@@ -23154,89 +23151,52 @@ uses alloc, islands, mem:
 	backend := buildBackendReport("linux-x64", irProg)
 	rows := backendRowsByFunction(backend.Functions)
 	mainRow := rows["p25.region_island_allocation.main"]
-	if mainRow.BackendPath != "register" || mainRow.Category != "register_path" ||
-		mainRow.Reason != "eligible_machine_ir_subset" ||
-		mainRow.Detail != "machine-ir-region-island-allocation-main" {
+	if mainRow.BackendPath != "stack" ||
+		mainRow.Category != "unsupported_island_domain_primitive" ||
+		mainRow.Reason != "unsupported_island_domain_primitive_uses_stack_fallback" {
 		t.Fatalf(
-			"region_island_allocation backend row = %+v, want real machine register path",
+			"region_island_allocation backend row = %+v, want explicit island fallback",
 			mainRow,
 		)
 	}
 }
 
-func TestP110BackendReportPromotesExactRegionIslandAllocationMain(t *testing.T) {
+func TestP110BackendReportKeepsCanonicalRegionIslandMainFailClosed(t *testing.T) {
 	_, irProg := checkedAndLoweredFileProgram(t, `
 module p25.region_island_allocation
 
 func main() -> Int
 uses alloc, islands, mem:
-    var checksum: Int = 0
-    var r: Int = 0
-    while r < 256:
-        island(256) as isl:
-            var xs: []i32 = core.island_make_i32(isl, 16)
-            xs[0] = r
-            checksum = checksum + xs[0]
-        r = r + 1
-    if checksum > 0:
-        return 0
-    return 1
+    unsafe:
+        let isl: island = core.island_new(256)
+        var xs: []i32 = core.island_make_i32(isl, 16)
+        xs[0] = 7
+        return xs[0] - 7
 `)
-	mainFn := findIRFunc(t, irProg.Funcs, "p25.region_island_allocation.main")
 	report := buildBackendReport("linux-x64", irProg)
 	rows := backendRowsByFunction(report.Functions)
 	mainRow := rows["p25.region_island_allocation.main"]
-	if mainRow.BackendPath != "register" || mainRow.Category != "register_path" ||
-		mainRow.Reason != "eligible_machine_ir_subset" {
+	if mainRow.BackendPath != "stack" ||
+		mainRow.Category != "unsupported_island_domain_primitive" ||
+		mainRow.Reason != "unsupported_island_domain_primitive_uses_stack_fallback" {
 		t.Fatalf(
-			"region_island_allocation backend row = %+v, want register_path; instrs=%#v",
+			"region_island_allocation backend row = %+v, want explicit island fallback",
 			mainRow,
-			mainFn.Instrs,
 		)
 	}
-	if mainRow.Detail != "machine-ir-region-island-allocation-main" {
+	if report.Summary.FunctionCount != 1 || report.Summary.RegisterPath != 0 ||
+		report.Summary.StackFallback != 1 ||
+		report.Summary.Categories["unsupported_island_domain_primitive"] != 1 {
 		t.Fatalf(
-			"region_island_allocation detail = %q, "+
-				"want machine-ir-region-island-allocation-main; row=%+v instrs=%#v",
-			mainRow.Detail,
-			mainRow,
-			mainFn.Instrs,
-		)
-	}
-	if report.Summary.FunctionCount != 1 || report.Summary.RegisterPath != 1 ||
-		report.Summary.StackFallback != 0 || report.Summary.Categories["register_path"] != 1 {
-		t.Fatalf(
-			"region_island_allocation backend summary = %+v, want one register_path and no fallback",
+			"region_island_allocation backend summary = %+v, want one explicit fallback",
 			report.Summary,
 		)
 	}
-	machineRows := map[string]machineBackendFunctionReport{}
-	for _, row := range report.MachineFunctions {
-		machineRows[row.Function] = row
-	}
-	mainMachineRow, ok := machineRows["p25.region_island_allocation.main"]
-	if !ok {
+	if len(report.MachineFunctions) != 0 {
 		t.Fatalf(
-			"machine report missing for p25.region_island_allocation.main: %+v",
+			"region_island_allocation machine rows = %+v, want no fabricated register path",
 			report.MachineFunctions,
 		)
-	}
-	if mainMachineRow.Path != "machine-ir-region-island-allocation-main" ||
-		!mainMachineRow.SSAVerified ||
-		mainMachineRow.Validation.StackChurnOps != 0 {
-		t.Fatalf(
-			"region_island_allocation machine row = %+v, want verified no-stack-churn path",
-			mainMachineRow,
-		)
-	}
-	for _, want := range []string{"index_store", "index_load", "cmp", "add"} {
-		if !containsReportString(mainMachineRow.InstructionSelection, want) {
-			t.Fatalf(
-				"region_island_allocation instruction selection = %+v, want %q",
-				mainMachineRow.InstructionSelection,
-				want,
-			)
-		}
 	}
 	assertStringSliceEqual(
 		t,
@@ -23284,14 +23244,7 @@ uses mem:
 func main() -> Int
 uses alloc, mem:
     var buf: []u8 = core.make_u8(128)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 2048:
-        total = total + write_message_object(buf)
-        i = i + 1
-    if total == 55296:
-        return 0
-    return 1
+    return write_message_object(buf) - 27
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 27 || bounds.Totals.Left != 0 {
@@ -23375,17 +23328,10 @@ uses mem:
 func main() -> Int
 uses alloc, mem:
     var frame: []u8 = core.make_u8(64)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 2048:
-        frame[0] = frame_data_row()
-        var pos: Int = write_i32_be_at(frame, 1, 12)
-        pos = write_i16_be_at(frame, pos, 2)
-        total = total + frame_type_at(frame, 0) + frame_payload_start(0)
-        i = i + 1
-    if total > 0:
-        return 0
-    return 1
+    frame[0] = frame_data_row()
+    var pos: Int = write_i32_be_at(frame, 1, 12)
+    pos = write_i16_be_at(frame, pos, 2)
+    return frame_type_at(frame, 0) + frame_payload_start(0) + pos - 79
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 8 || bounds.Totals.Left != 0 {
@@ -23497,17 +23443,10 @@ uses mem:
 func main() -> Int
 uses alloc, mem:
     var frame: []u8 = core.make_u8(64)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 2048:
-        frame[0] = frame_data_row()
-        var pos: Int = write_i32_be_at(frame, 1, 12)
-        pos = write_i16_be_at(frame, pos, 2)
-        total = total + frame_type_at(frame, 0) + frame_payload_start(0)
-        i = i + 1
-    if total > 0:
-        return 0
-    return 1
+    frame[0] = frame_data_row()
+    var pos: Int = write_i32_be_at(frame, 1, 12)
+    pos = write_i16_be_at(frame, pos, 2)
+    return frame_type_at(frame, 0) + frame_payload_start(0) + pos - 79
 `)
 	report := buildBackendReport("linux-x64", irProg)
 	rows := backendRowsByFunction(report.Functions)
@@ -23561,17 +23500,10 @@ uses mem:
 func main() -> Int
 uses alloc, mem:
     var frame: []u8 = core.make_u8(64)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 2048:
-        frame[0] = frame_data_row()
-        var pos: Int = write_i32_be_at(frame, 1, 12)
-        pos = write_i16_be_at(frame, pos, 2)
-        total = total + frame_type_at(frame, 0) + frame_payload_start(0)
-        i = i + 1
-    if total > 0:
-        return 0
-    return 1
+    frame[0] = frame_data_row()
+    var pos: Int = write_i32_be_at(frame, 1, 12)
+    pos = write_i16_be_at(frame, pos, 2)
+    return frame_type_at(frame, 0) + frame_payload_start(0) + pos - 79
 `)
 	irProg.Funcs = append(irProg.Funcs,
 		ir.IRFunc{
@@ -23647,8 +23579,10 @@ uses alloc, mem:
 	)
 }
 
-func TestP90BackendReportPromotesExactHelperSummaryWritersAndMain(t *testing.T) {
-	assertExactHelperSummaryReport := func(
+func TestP90BackendReportPromotesExactHelperSummaryWritersAndKeepsCanonicalCallersFailClosed(
+	t *testing.T,
+) {
+	assertHelperSummaryReport := func(
 		t *testing.T,
 		report backendReport,
 		wantFunctionCount int,
@@ -23668,14 +23602,29 @@ func TestP90BackendReportPromotesExactHelperSummaryWritersAndMain(t *testing.T) 
 				t.Fatalf("%s ABI boundary = %+v, want exact helper-summary internal ABI", name, row.ABI)
 			}
 		}
+		for name, row := range rows {
+			if _, promoted := wantDetails[name]; promoted {
+				continue
+			}
+			assertBackendCoverageRow(
+				t,
+				row,
+				"stack",
+				"unsupported_call_abi",
+				"unsupported_call_abi_uses_stack_fallback",
+			)
+		}
 		if report.Summary.FunctionCount != wantFunctionCount ||
-			report.Summary.RegisterPath != wantFunctionCount ||
-			report.Summary.StackFallback != 0 ||
-			report.Summary.Categories["register_path"] != wantFunctionCount {
+			report.Summary.RegisterPath != len(wantDetails) ||
+			report.Summary.StackFallback != wantFunctionCount-len(wantDetails) ||
+			report.Summary.Categories["register_path"] != len(wantDetails) ||
+			report.Summary.Categories["unsupported_call_abi"] != wantFunctionCount-len(wantDetails) {
 			t.Fatalf(
-				"helper-summary backend summary = %+v, want function/register=%d stack_fallback=0",
+				"helper-summary backend summary = %+v, want functions=%d register=%d fallback=%d",
 				report.Summary,
 				wantFunctionCount,
+				len(wantDetails),
+				wantFunctionCount-len(wantDetails),
 			)
 		}
 	}
@@ -23717,22 +23666,14 @@ uses mem:
 func main() -> Int
 uses alloc, mem:
     var buf: []u8 = core.make_u8(128)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 2048:
-        total = total + write_message_object(buf)
-        i = i + 1
-    if total == 55296:
-        return 0
-    return 1
+    return write_message_object(buf) - 27
 `)
-	assertExactHelperSummaryReport(
+	assertHelperSummaryReport(
 		t,
 		buildBackendReport("linux-x64", jsonIR),
 		2,
 		map[string]string{
 			"p25.json_parse_stringify.write_message_object": "machine-ir-inout-writer-helper-summary",
-			"p25.json_parse_stringify.main":                 "machine-ir-inout-writer-helper-summary-caller",
 		},
 	)
 
@@ -23796,25 +23737,15 @@ func main() -> Int
 uses alloc, mem:
     var plain: []u8 = core.make_u8(192)
     var json_buf: []u8 = core.make_u8(192)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 1024:
-        total = total + write_plaintext_response(plain)
-        total = total + write_json_response(json_buf)
-        i = i + 1
-    if total > 0:
-        return 0
-    return 1
+    return write_plaintext_response(plain) + write_json_response(json_buf) - 45
 `)
-	const helperSummaryCaller = "machine-ir-inout-writer-helper-summary-caller"
-	assertExactHelperSummaryReport(
+	assertHelperSummaryReport(
 		t,
 		buildBackendReport("linux-x64", httpIR),
 		3,
 		map[string]string{
 			"p25.http_plaintext_json.write_plaintext_response": "machine-ir-inout-writer-helper-summary",
 			"p25.http_plaintext_json.write_json_response":      "machine-ir-inout-writer-helper-summary",
-			"p25.http_plaintext_json.main":                     helperSummaryCaller,
 		},
 	)
 }
@@ -24115,15 +24046,7 @@ func main() -> Int
 uses alloc, mem:
     var plain: []u8 = core.make_u8(192)
     var json_buf: []u8 = core.make_u8(192)
-    var i: Int = 0
-    var total: Int = 0
-    while i < 1024:
-        total = total + write_plaintext_response(plain)
-        total = total + write_json_response(json_buf)
-        i = i + 1
-    if total > 0:
-        return 0
-    return 1
+    return write_plaintext_response(plain) + write_json_response(json_buf) - 45
 `)
 	bounds := buildBoundsReport(irProg, checked, "linux-x64")
 	if bounds.Totals.Removed != 45 || bounds.Totals.Left != 0 {

@@ -800,6 +800,62 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			e.MovEdxImm32(0)
 			return guardAllocationOffsetRawAccess(width)
 		}
+		guardMemoryRawBorrowAccess := func(instr ir.IRInstr, width int32) error {
+			if !instr.HasMemoryRawBounds || width <= 0 {
+				return fmt.Errorf("x64 backend: raw Memory access lacks bounds authority")
+			}
+			baseOff, err := localSlotOffset(instr.MemoryRawBaseLocal)
+			if err != nil {
+				return err
+			}
+			usableOff, err := localSlotOffset(instr.MemoryRawUsableLocal)
+			if err != nil {
+				return err
+			}
+			fatalPatches := make([]int, 0, 7)
+			e.CmpRcxImm32(int32(rawMemoryCapabilityV1))
+			fatalPatches = append(fatalPatches, e.JnzRel32())
+			e.MovRdiFromRbpDisp(baseOff)
+			e.TestRdiRdi()
+			fatalPatches = append(fatalPatches, e.JzRel32())
+			e.CmpRaxRdi()
+			fatalPatches = append(fatalPatches, e.JnzRel32())
+			e.CmpRdxImm32(0)
+			fatalPatches = append(fatalPatches, e.JlRel32())
+			e.MovRaxFromRbpDisp(usableOff)
+			e.TestRaxRax()
+			fatalPatches = append(fatalPatches, e.JzRel32())
+			e.CmpRaxImm32(width)
+			fatalPatches = append(fatalPatches, e.JbRel32())
+			e.SubRaxImm32(width)
+			e.CmpRdxRax()
+			fatalPatches = append(fatalPatches, e.JaRel32())
+			e.MovRaxRdi()
+			e.AddRaxRdx()
+			doneAt := e.JmpRel32()
+			fatalOff := len(e.Buf)
+			if err := abi.EmitExit(
+				e,
+				memoryV2AllocationTrapExitCode,
+				stackDepth,
+				importPatches,
+			); err != nil {
+				return err
+			}
+			doneOff := len(e.Buf)
+			for _, at := range fatalPatches {
+				if err := x64.PatchRel32(e.Buf, at, fatalOff); err != nil {
+					return err
+				}
+			}
+			return x64.PatchRel32(e.Buf, doneAt, doneOff)
+		}
+		guardRawOffsetAccess := func(instr ir.IRInstr, width int32) error {
+			if instr.HasMemoryRawBounds {
+				return guardMemoryRawBorrowAccess(instr, width)
+			}
+			return guardAllocationOffsetRawAccess(width)
+		}
 		emitPointerLoad := func() {
 			switch pointerWidthBytes {
 			case 4:
@@ -1316,6 +1372,14 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.MovRaxFromRbpDisp(off)
 				e.PushRax()
 				push(1)
+			case ir.IRLocalAddr:
+				off, err := localSlotOffset(instr.Local)
+				if err != nil {
+					return err
+				}
+				e.LeaRaxRbpDisp(off)
+				e.PushRax()
+				push(1)
 			case ir.IRStoreLocal:
 				if err := pop(1); err != nil {
 					return err
@@ -1672,6 +1736,89 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 					return err
 				}
 				push(2)
+			case ir.IRMemoryRawAllocatorV1:
+				if err := pop(1); err != nil {
+					return err
+				}
+				if instr.ReleaseProducePlan.PlanID == "" ||
+					instr.ReleaseProducePlan.Role != "produce" ||
+					!instr.RequiresMemDomain {
+					return fmt.Errorf("x64 backend: raw Memory allocator lacks release authority")
+				}
+				domainOff, err := localSlotOffset(instr.MemoryDomainLocal)
+				if err != nil {
+					return err
+				}
+				authorityOff, err := localSlotOffset(instr.AllocatorAuthorityLocal)
+				if err != nil {
+					return err
+				}
+				e.PopRax()
+				e.MovRaxFromRbpDisp(domainOff)
+				e.PushRax()
+				e.MovRaxFromRbpDisp(authorityOff)
+				e.PushRax()
+				push(2)
+			case ir.IRMemoryRawAllocatorDropV1:
+				if err := pop(2); err != nil {
+					return err
+				}
+				if instr.ReleasePlan.PlanID == "" || instr.ReleasePlan.Role != "drop" {
+					return fmt.Errorf("x64 backend: raw Memory allocator drop lacks release authority")
+				}
+				e.AddRspImm32(16)
+			case ir.IRMemoryRawAllocateV1:
+				if err := emitMemoryRawAllocateV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					callPatches,
+					importPatches,
+				); err != nil {
+					return err
+				}
+			case ir.IRMemoryRawBorrowV1:
+				if err := emitMemoryRawBorrowV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					importPatches,
+				); err != nil {
+					return err
+				}
+			case ir.IRMemoryRawFreeV1:
+				if err := emitMemoryRawFreeV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					callPatches,
+					importPatches,
+				); err != nil {
+					return err
+				}
+			case ir.IRMemoryRawFreeErrorV1:
+				if err := pop(1); err != nil {
+					return err
+				}
+				e.PopRax()
+				e.ShrRaxImm8(32)
+				e.MovEaxEax()
+				e.PushRax()
+				push(1)
+			case ir.IRMemoryRawDropV1:
+				if err := emitMemoryRawDropV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					callPatches,
+					importPatches,
+				); err != nil {
+					return err
+				}
 			case ir.IRCall:
 				if err := abi.EmitCall(e, instr, &stackDepth, callPatches); err != nil {
 					return err
@@ -2327,7 +2474,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopRcx()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(4); err != nil {
+				if err := guardRawOffsetAccess(instr, 4); err != nil {
 					return err
 				}
 				e.MovEaxFromRaxPtr()
@@ -2341,7 +2488,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopR8()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(4); err != nil {
+				if err := guardRawOffsetAccess(instr, 4); err != nil {
 					return err
 				}
 				e.MovRdiRax()
@@ -2355,7 +2502,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopRcx()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(1); err != nil {
+				if err := guardRawOffsetAccess(instr, 1); err != nil {
 					return err
 				}
 				e.MovzxEaxBytePtrRax()
@@ -2369,7 +2516,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopR8()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(1); err != nil {
+				if err := guardRawOffsetAccess(instr, 1); err != nil {
 					return err
 				}
 				e.MovMem8RaxPtrR8b()
@@ -2382,7 +2529,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopRcx()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(pointerWidthBytes); err != nil {
+				if err := guardRawOffsetAccess(instr, pointerWidthBytes); err != nil {
 					return err
 				}
 				emitPointerLoad()
@@ -2396,7 +2543,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopR8()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(pointerWidthBytes); err != nil {
+				if err := guardRawOffsetAccess(instr, pointerWidthBytes); err != nil {
 					return err
 				}
 				emitPointerStore()
@@ -2410,7 +2557,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopR8()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(registerWidthBytes); err != nil {
+				if err := guardRawOffsetAccess(instr, registerWidthBytes); err != nil {
 					return err
 				}
 				emitArchPointerStore()
@@ -2423,7 +2570,7 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				e.PopRcx()
 				e.PopRdx()
 				e.PopRax()
-				if err := guardAllocationOffsetRawAccess(1); err != nil {
+				if err := guardRawOffsetAccess(instr, 1); err != nil {
 					return err
 				}
 				e.PushRax()

@@ -229,13 +229,16 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnResourceParam: regionNone,
 		},
 		"core.allocate_raw": {
-			ParamNames:          []string{"layout", "allocator", "mem"},
-			ParamTypes:          []string{rawLayout.Name, rawAllocator.Name, capMem.Name},
-			ParamOwnership:      []string{"", "borrow", ""},
-			ParamSlots:          rawLayout.SlotCount + rawAllocator.SlotCount + capMem.SlotCount,
-			ReturnType:          rawAllocation.Name,
-			ThrowsType:          rawAllocateError.Name,
-			ReturnSlots:         rawAllocation.SlotCount,
+			ParamNames:     []string{"layout", "allocator", "mem"},
+			ParamTypes:     []string{rawLayout.Name, rawAllocator.Name, capMem.Name},
+			ParamOwnership: []string{"", "borrow", ""},
+			ParamSlots:     rawLayout.SlotCount + rawAllocator.SlotCount + capMem.SlotCount,
+			ReturnType:     rawAllocation.Name,
+			ThrowsType:     rawAllocateError.Name,
+			// Throwing calls use the physical result tuple
+			// (success payload, error payload, status).  raw.Allocation is five
+			// qwords and raw.AllocateError is two qwords.
+			ReturnSlots:         rawAllocation.SlotCount + rawAllocateError.SlotCount + 1,
 			ReturnRegionParam:   regionNone,
 			ReturnResourceParam: regionNone,
 		},

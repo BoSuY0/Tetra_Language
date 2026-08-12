@@ -452,15 +452,16 @@ func memoryRawBorrowedPointerOperandAllowedV1(
 	borrowedOwner string,
 	locals map[string]LocalInfo,
 ) bool {
-	owner, ok := locals[borrowedOwner]
-	if !ok || owner.TypeName != rawAllocationTypeName || paramIndex != 0 {
+	_, ok := locals[borrowedOwner]
+	if !ok || paramIndex != 0 {
 		return false
 	}
 	switch callName {
 	case "core.ptr_add",
 		"core.load_i32", "core.store_i32",
 		"core.load_u8", "core.store_u8",
-		"core.load_ptr", "core.store_ptr", "core.store_arch_ptr":
+		"core.load_ptr", "core.store_ptr", "core.store_arch_ptr",
+		"core.mmio_read_i32", "core.mmio_write_i32":
 		return true
 	default:
 		return false

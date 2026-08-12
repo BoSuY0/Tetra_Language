@@ -320,7 +320,7 @@ func (f *canonicalReleaseFunction) installLinuxX64EntryMetadataLocals(
 		)
 	}
 	for id, binding := range f.bindings {
-		if !binding.entry || !binding.composite {
+		if !binding.composite {
 			continue
 		}
 		leaves, err := resolveCanonicalStructReleaseLeaves(

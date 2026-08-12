@@ -12,7 +12,7 @@
 // ```
 module lib.core.memory
 
-func memset_u8(dst: ptr, v: UInt8, n: Int, mem: cap.mem) -> Int
+func memset_u8(dst: borrow ptr, v: UInt8, n: Int, mem: cap.mem) -> Int
 uses mem:
     unsafe:
         if n < 0:
@@ -25,7 +25,7 @@ uses mem:
         return 0
     return 0
 
-func memcpy_u8(dst: ptr, src: ptr, n: Int, mem: cap.mem) -> Int
+func memcpy_u8(dst: borrow ptr, src: borrow ptr, n: Int, mem: cap.mem) -> Int
 uses mem:
     unsafe:
         if n < 0:

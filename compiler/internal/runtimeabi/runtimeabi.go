@@ -312,6 +312,12 @@ func SignatureForSymbol(name string) (Signature, bool) {
 			ReturnSlots: contract.ReturnSlots,
 		}, true
 	}
+	if contract, ok := MemoryRuntimeMaintenanceSymbolContractForNameV1(name); ok {
+		return Signature{
+			ParamSlots:  contract.ParamSlots,
+			ReturnSlots: contract.ReturnSlots,
+		}, true
+	}
 	actorRefSlots := ActorHandleABI().RefSlots
 	switch name {
 	case MemoryBackendReserveSymbol:

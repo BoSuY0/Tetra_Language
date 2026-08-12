@@ -1,8 +1,8 @@
 module lib.pointers
 
 enum OptionalPtrErr:
-    case maybe(ptr?)
+    case maybe(Int?)
 
-func route_base(raw: ptr) -> ptr? throws OptionalPtrErr:
-    let maybe: ptr? = raw
+func route_base(offset: Int) -> Int? throws OptionalPtrErr:
+    let maybe: Int? = offset
     throw OptionalPtrErr.maybe(maybe)

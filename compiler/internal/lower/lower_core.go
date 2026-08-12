@@ -243,6 +243,7 @@ var budgetChargeTable = []budgetCharge{
 	{kind: ir.IRAtomicFetchAndI16, cost: 1},
 	{kind: ir.IRAtomicFetchOrI16, cost: 1},
 	{kind: ir.IRAtomicFetchXorI16, cost: 1},
+	{kind: ir.IRMemoryRawAllocateV1, cost: 1},
 }
 
 func budgetChargeForInstr(kind ir.IRInstrKind) (int32, bool) {
@@ -3931,6 +3932,7 @@ func lowerCheckedFuncWithOptions(
 		islandSliceLocals:          map[string]string{},
 		rawPtrOffsetLocals:         map[int]rawPtrOffsetLocal{},
 		rawPtrAllocationBytes:      map[int]int64{},
+		memoryRawBorrowLocals:      map[int]memoryRawBorrowBindingV1{},
 		islandLocalAliases:         map[string]string{},
 		zeroLocals:                 map[string]bool{},
 		constIntLocals:             map[string]int64{},
@@ -3942,6 +3944,7 @@ func lowerCheckedFuncWithOptions(
 		invalidSliceLocals:         map[string]bool{},
 		islandSliceOwnerTokens:     map[string]int{},
 		callResultOwnerTokens:      map[*frontend.CallExpr]int{},
+		callResultMemoryRawBorrows: map[*frontend.CallExpr]memoryRawBorrowBindingV1{},
 		physicalOwnerTokenABI:      physicalOwnerTokenABI,
 		physicalOwnerTokenEnabled:  opt.PhysicalOwnerTokenABI,
 		memoryDomainLocal:          -1,
@@ -4364,7 +4367,8 @@ func (l *lowerer) blockMayFallthrough(stmts []frontend.Stmt) bool {
 
 func (l *lowerer) stmtMayFallthrough(stmt frontend.Stmt) bool {
 	switch s := stmt.(type) {
-	case *frontend.ReturnStmt, *frontend.ThrowStmt:
+	case *frontend.ReturnStmt, *frontend.ThrowStmt,
+		*frontend.BreakStmt, *frontend.ContinueStmt:
 		return false
 	case *frontend.IfStmt:
 		if len(s.Else) == 0 {
@@ -4743,18 +4747,29 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 					Local: l.ensureDiscardLocal(),
 					Pos:   s.At,
 				})
-				l.emit(canonicalAllocationReleaseInstr(
+				l.emit(l.canonicalAllocationReleaseInstr(
 					ir.IRDropOwned,
 					releaseRef,
 					tokenLocal,
 					s.At,
 				))
-				l.emit(canonicalAllocationReleaseInstr(
+				l.emit(l.canonicalAllocationReleaseInstr(
 					ir.IRReleaseAllocation,
 					releaseRef,
 					tokenLocal,
 					s.At,
 				))
+				return nil
+			}
+			if canonicalReleaseStorageIsRawV1(binding.storage) {
+				if err := l.emitCanonicalRawReleaseDrop(
+					binding,
+					releaseRef,
+					owner,
+					s.At,
+				); err != nil {
+					return err
+				}
 				return nil
 			}
 		}
@@ -5083,6 +5098,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err := l.emitDeferredFramesSince(loop.deferDepth, s.At); err != nil {
 			return err
 		}
+		if err := l.emitCanonicalReleaseCleanup("break", s.At); err != nil {
+			return err
+		}
 		l.emitCleanupSince(loop.cleanupDepth, s.At)
 		l.emitOwnedAllocCleanupFromScope(loop.ownedScopeDepth, s.At)
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: loop.breakLabel, Pos: s.At})
@@ -5092,6 +5110,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return fmt.Errorf("%s: continue outside loop", frontend.FormatPos(s.At))
 		}
 		if err := l.emitDeferredFramesSince(loop.deferDepth, s.At); err != nil {
+			return err
+		}
+		if err := l.emitCanonicalReleaseCleanup("continue", s.At); err != nil {
 			return err
 		}
 		l.emitCleanupSince(loop.cleanupDepth, s.At)
@@ -5492,13 +5513,13 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				Local: l.ensureDiscardLocal(),
 				Pos:   s.At,
 			})
-			l.emit(canonicalAllocationReleaseInstr(
+			l.emit(l.canonicalAllocationReleaseInstr(
 				ir.IRDropOwned,
 				assignmentRelease.dropRef,
 				assignmentRelease.dropTokenLocal,
 				s.At,
 			))
-			l.emit(canonicalAllocationReleaseInstr(
+			l.emit(l.canonicalAllocationReleaseInstr(
 				ir.IRReleaseAllocation,
 				assignmentRelease.dropRef,
 				assignmentRelease.dropTokenLocal,
@@ -6125,6 +6146,7 @@ type lowerer struct {
 	islandSliceOwnerTokens     map[string]int
 	islandSliceTokenInits      []ir.IRInstr
 	callResultOwnerTokens      map[*frontend.CallExpr]int
+	callResultMemoryRawBorrows map[*frontend.CallExpr]memoryRawBorrowBindingV1
 	physicalOwnerTokenABI      *linuxX64OwnerTokenLoweringABI
 	physicalOwnerTokenEnabled  bool
 	memoryDomainLocal          int
@@ -6133,6 +6155,7 @@ type lowerer struct {
 	trackIslandSliceOwners     bool
 	rawPtrOffsetLocals         map[int]rawPtrOffsetLocal
 	rawPtrAllocationBytes      map[int]int64
+	memoryRawBorrowLocals      map[int]memoryRawBorrowBindingV1
 	preparedStringFields       map[string]bool
 	islandLocalAliases         map[string]string
 	zeroLocals                 map[string]bool
@@ -6425,6 +6448,11 @@ type rawPtrOffsetLocal struct {
 	HasOffsetImm bool
 	BaseBytes    int64
 	HasBaseBytes bool
+}
+
+type memoryRawBorrowBindingV1 struct {
+	BaseLocal   int
+	UsableLocal int
 }
 
 type typedTaskWrapper = lowertasks.Wrapper
@@ -10693,6 +10721,49 @@ func VerifyFunc(fn ir.IRFunc) error {
 		}
 		labels[instr.Label] = i
 	}
+	type rawBorrowKeyV1 struct {
+		base   int
+		usable int
+	}
+	rawBorrowProducers := make(map[rawBorrowKeyV1]int)
+	rawBorrowProtectedLocals := make(map[int]int)
+	for i, instr := range fn.Instrs {
+		if instr.Kind != ir.IRMemoryRawBorrowV1 {
+			continue
+		}
+		if !instr.HasMemoryRawBounds {
+			return verifyError(fn, i, "raw Memory borrow is missing bounds authority")
+		}
+		if instr.MemoryRawBaseLocal < 0 || instr.MemoryRawBaseLocal >= fn.LocalSlots ||
+			instr.MemoryRawUsableLocal < 0 || instr.MemoryRawUsableLocal >= fn.LocalSlots ||
+			instr.MemoryRawBaseLocal == instr.MemoryRawUsableLocal {
+			return verifyError(
+				fn,
+				i,
+				"raw Memory borrow locals are invalid base=%d usable=%d locals=%d",
+				instr.MemoryRawBaseLocal,
+				instr.MemoryRawUsableLocal,
+				fn.LocalSlots,
+			)
+		}
+		if instr.RequirementUses&ir.IRRequirementUsesMemoryV1 == 0 {
+			return verifyError(fn, i, "raw Memory borrow lacks Memory requirement identity")
+		}
+		key := rawBorrowKeyV1{
+			base:   instr.MemoryRawBaseLocal,
+			usable: instr.MemoryRawUsableLocal,
+		}
+		if prior, exists := rawBorrowProducers[key]; exists {
+			return verifyError(fn, i, "duplicate raw Memory borrow binding first produced at instr %d", prior)
+		}
+		for _, local := range []int{key.base, key.usable} {
+			if prior, exists := rawBorrowProtectedLocals[local]; exists {
+				return verifyError(fn, i, "raw Memory borrow local %d aliases producer instr %d", local, prior)
+			}
+			rawBorrowProtectedLocals[local] = i
+		}
+		rawBorrowProducers[key] = i
+	}
 	for i, instr := range fn.Instrs {
 		if _, _, known := stackEffect(instr); !known {
 			return verifyError(fn, i, "unknown instruction kind %d", instr.Kind)
@@ -10730,6 +10801,24 @@ func VerifyFunc(fn ir.IRFunc) error {
 			!instr.HasOwnerToken {
 			return verifyError(fn, i, "memory v2 instruction is missing owner token")
 		}
+		if instr.HasMemoryRawBounds {
+			key := rawBorrowKeyV1{
+				base:   instr.MemoryRawBaseLocal,
+				usable: instr.MemoryRawUsableLocal,
+			}
+			producer, exists := rawBorrowProducers[key]
+			if instr.Kind != ir.IRMemoryRawBorrowV1 {
+				if !memoryRawBoundsConsumerV1(instr.Kind) {
+					return verifyError(fn, i, "raw Memory bounds metadata is invalid on kind %d", instr.Kind)
+				}
+				if !exists || producer >= i {
+					return verifyError(fn, i, "raw Memory access lacks a preceding exact borrow producer")
+				}
+				if instr.RequirementUses&ir.IRRequirementUsesMemoryV1 == 0 {
+					return verifyError(fn, i, "raw Memory access lacks Memory requirement identity")
+				}
+			}
+		}
 		switch instr.Kind {
 		case ir.IRStrLit:
 			if instr.BlobStorage != ir.IRBlobStorageImmutableV1 &&
@@ -10748,7 +10837,7 @@ func VerifyFunc(fn ir.IRFunc) error {
 			if _, ok := labels[instr.Label]; !ok {
 				return verifyError(fn, i, "unknown label %d", instr.Label)
 			}
-		case ir.IRLoadLocal, ir.IRStoreLocal:
+		case ir.IRLoadLocal, ir.IRStoreLocal, ir.IRLocalAddr:
 			if instr.Local < 0 || instr.Local >= fn.LocalSlots {
 				return verifyError(
 					fn,
@@ -10757,6 +10846,17 @@ func VerifyFunc(fn ir.IRFunc) error {
 					instr.Local,
 					fn.LocalSlots,
 				)
+			}
+			if instr.Kind != ir.IRLoadLocal {
+				if producer, protected := rawBorrowProtectedLocals[instr.Local]; protected {
+					return verifyError(
+						fn,
+						i,
+						"raw Memory borrow local %d is compiler-owned by instr %d",
+						instr.Local,
+						producer,
+					)
+				}
 			}
 		case ir.IRTestBitI64:
 			if instr.Imm < 0 || instr.Imm > 63 {
@@ -11039,6 +11139,22 @@ func validCallABIDigestV3(digest string) bool {
 	}
 	decoded, err := hex.DecodeString(raw)
 	return err == nil && len(decoded) == 32
+}
+
+func memoryRawBoundsConsumerV1(kind ir.IRInstrKind) bool {
+	switch kind {
+	case ir.IRMemReadI32Offset,
+		ir.IRMemWriteI32Offset,
+		ir.IRMemReadU8Offset,
+		ir.IRMemWriteU8Offset,
+		ir.IRMemReadPtrOffset,
+		ir.IRMemWritePtrOffset,
+		ir.IRMemWriteArchPtrOffset,
+		ir.IRPtrAdd:
+		return true
+	default:
+		return false
+	}
 }
 
 type stackState struct {
@@ -11411,7 +11527,8 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		return 2, 0, true
 	case ir.IRStrLit:
 		return 0, 2, true
-	case ir.IRConstI32, ir.IRConstI64, ir.IRConstU32, ir.IRLoadLocal, ir.IRLoadGlobal:
+	case ir.IRConstI32, ir.IRConstI64, ir.IRConstU32, ir.IRLoadLocal, ir.IRLoadGlobal,
+		ir.IRLocalAddr:
 		return 0, 1, true
 	case ir.IRStoreLocal, ir.IRStoreGlobal:
 		return 1, 0, true
@@ -11532,6 +11649,20 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 	case ir.IRAtomicFenceSeqCst, ir.IRAtomicFenceRelaxed, ir.IRAtomicFenceAcquire,
 		ir.IRAtomicFenceRelease, ir.IRAtomicFenceAcqRel:
 		return 0, 0, true
+	case ir.IRMemoryRawAllocateV1:
+		return 5, 8, true
+	case ir.IRMemoryRawBorrowV1:
+		return 5, 1, true
+	case ir.IRMemoryRawAllocatorV1:
+		return 1, 2, true
+	case ir.IRMemoryRawAllocatorDropV1:
+		return 2, 0, true
+	case ir.IRMemoryRawFreeV1:
+		return 6, 6, true
+	case ir.IRMemoryRawFreeErrorV1:
+		return 1, 1, true
+	case ir.IRMemoryRawDropV1:
+		return 5, 0, true
 	default:
 		return 0, 0, false
 	}

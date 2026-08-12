@@ -167,6 +167,7 @@ func verifyProgramReleaseContracts(prog *Program) error {
 					descriptors,
 					&op,
 					"",
+					false,
 				); err != nil {
 					return err
 				}
@@ -191,12 +192,18 @@ func verifyProgramReleaseContracts(prog *Program) error {
 				descriptors,
 				nil,
 				action.OwnerPath,
+				memoryRawFreeResultCleanupAliasV1(fn, action, bindings),
 			); err != nil {
 				return err
 			}
 		}
 		if err := verifyStraightLineReleaseLifecycle(fn); err != nil {
 			return err
+		}
+		if len(fn.ReleaseBindings) != 0 && !releaseLifecycleIsStraightLine(fn) {
+			if err := verifyClosedMemoryRawReleaseLifecycleV1(fn); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -601,6 +608,7 @@ func verifyReleaseUse(
 	descriptors map[string]releasecontract.ReleaseDescriptorV1,
 	op *Operation,
 	cleanupOwnerPath string,
+	allowCleanupOwnerAlias bool,
 ) error {
 	switch use.Role {
 	case ReleaseUseProduce, ReleaseUseConsume, ReleaseUseTransfer, ReleaseUseDrop:
@@ -667,7 +675,8 @@ func verifyReleaseUse(
 	}
 	if op == nil {
 		if use.Role != ReleaseUseDrop ||
-			!releaseOperationValueMatches(binding.ValueID, cleanupOwnerPath) {
+			(!releaseOperationValueMatches(binding.ValueID, cleanupOwnerPath) &&
+				!allowCleanupOwnerAlias) {
 			return fmt.Errorf(
 				"plir verifier: %s cleanup %s release role/value mismatch",
 				functionName,

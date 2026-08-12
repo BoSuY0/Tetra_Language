@@ -18,28 +18,50 @@ func (l *lowerer) emitCanonicalReleaseLeafGuards(
 		return fmt.Errorf("lower: invalid guarded release emission context")
 	}
 	for _, guard := range leaf.guards {
-		if guard.stateLocal < 0 || guard.bitIndex >= 64 {
+		switch guard.kind {
+		case "", releasecontract.ReleaseGuardDropFlagSet:
+			if guard.stateLocal < 0 || guard.bitIndex >= 64 {
+				return fmt.Errorf(
+					"lower: release leaf %q has invalid physical guard",
+					leaf.path,
+				)
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: guard.stateLocal, Pos: pos})
+			l.emit(ir.IRInstr{
+				Kind: ir.IRTestBitI64,
+				Imm:  int32(guard.bitIndex),
+				Pos:  pos,
+			})
+		case releasecontract.ReleaseGuardEnumTagEq:
+			if guard.valueLocal < 0 || guard.expectedOrdinal < 0 {
+				return fmt.Errorf(
+					"lower: release leaf %q has invalid enum guard",
+					leaf.path,
+				)
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: guard.valueLocal, Pos: pos})
+			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: guard.expectedOrdinal, Pos: pos})
+			l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: pos})
+		default:
 			return fmt.Errorf(
-				"lower: release leaf %q has invalid physical guard",
+				"lower: release leaf %q has unsupported physical guard %q",
 				leaf.path,
+				guard.kind,
 			)
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: guard.stateLocal, Pos: pos})
-		l.emit(ir.IRInstr{
-			Kind: ir.IRTestBitI64,
-			Imm:  int32(guard.bitIndex),
-			Pos:  pos,
-		})
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: skipLabel, Pos: pos})
 	}
 	return nil
 }
 
 type canonicalReleaseLeafGuard struct {
-	stateValueID string
-	stateLocal   int
-	wordIndex    uint32
-	bitIndex     uint8
+	kind            releasecontract.ReleaseGuardKind
+	stateValueID    string
+	stateLocal      int
+	wordIndex       uint32
+	bitIndex        uint8
+	valueLocal      int
+	expectedOrdinal int32
 }
 
 type canonicalReleaseLeaf struct {
@@ -49,6 +71,7 @@ type canonicalReleaseLeaf struct {
 	slots        int
 	tokenValueID string
 	tokenLocal   int
+	storage      canonicalReleaseStorage
 	guards       []canonicalReleaseLeafGuard
 }
 
@@ -117,29 +140,63 @@ func resolveCanonicalStructReleaseLeaves(
 		for _, guard := range descriptor.Guards {
 			guards = append(guards, scopedGuard{path: path, guard: guard})
 		}
-		if descriptor.Action.Kind == releasecontract.ReleaseActionAllocation {
-			token, ok := tokensByPath[path]
-			if !ok {
-				return fmt.Errorf("lower: release leaf %q has no authority token", path)
-			}
-			tokenLocal, ok := tokenLocals[token.TokenValueID]
-			if !ok {
-				return fmt.Errorf(
-					"lower: release leaf %q token %q has no physical local",
-					path,
-					token.TokenValueID,
-				)
-			}
+		leafStorage, leafSupported := canonicalReleaseStorageForDescriptor(descriptor)
+		if descriptor.Action.Kind == releasecontract.ReleaseActionAllocation ||
+			leafSupported && canonicalReleaseStorageIsRawV1(leafStorage) {
 			leaf := canonicalReleaseLeaf{
 				path:         path,
 				descriptorID: descriptorID,
 				local:        local,
-				slots:        2,
-				tokenValueID: token.TokenValueID,
-				tokenLocal:   tokenLocal,
+				storage:      leafStorage,
+				tokenLocal:   -1,
+			}
+			if descriptor.Action.Kind == releasecontract.ReleaseActionAllocation {
+				token, ok := tokensByPath[path]
+				if !ok {
+					return fmt.Errorf("lower: release leaf %q has no authority token", path)
+				}
+				tokenLocal, ok := tokenLocals[token.TokenValueID]
+				if !ok {
+					return fmt.Errorf(
+						"lower: release leaf %q token %q has no physical local",
+						path,
+						token.TokenValueID,
+					)
+				}
+				leaf.slots = 2
+				leaf.storage = canonicalReleaseStorageAllocation
+				leaf.tokenValueID = token.TokenValueID
+				leaf.tokenLocal = tokenLocal
+				usedTokens[path] = struct{}{}
+			} else {
+				switch leafStorage {
+				case canonicalReleaseStorageRawAllocator:
+					leaf.slots = 2
+				case canonicalReleaseStorageRawAllocation:
+					leaf.slots = 5
+				default:
+					return fmt.Errorf("lower: release leaf %q has unsupported runtime action", path)
+				}
 			}
 			for _, scoped := range guards {
 				guard := scoped.guard
+				if guard.Kind == releasecontract.ReleaseGuardEnumTagEq {
+					if guard.ID != "raw.FreeResult.rejected" ||
+						guard.ValuePath != "tag" || guard.ExpectedOrdinal == nil ||
+						*guard.ExpectedOrdinal != 1 || guard.FlagID != "" {
+						return fmt.Errorf(
+							"lower: release leaf %q has invalid raw owner-return guard",
+							path,
+						)
+					}
+					leaf.guards = append(leaf.guards, canonicalReleaseLeafGuard{
+						kind:            guard.Kind,
+						valueLocal:      rootLocal,
+						expectedOrdinal: *guard.ExpectedOrdinal,
+						stateLocal:      -1,
+					})
+					continue
+				}
 				if guard.Kind != releasecontract.ReleaseGuardDropFlagSet {
 					return fmt.Errorf(
 						"lower: release leaf %q has unsupported guard %q",
@@ -165,16 +222,40 @@ func resolveCanonicalStructReleaseLeaves(
 					)
 				}
 				leaf.guards = append(leaf.guards, canonicalReleaseLeafGuard{
+					kind:         guard.Kind,
 					stateValueID: flag.StateValueID,
 					stateLocal:   stateLocal,
 					wordIndex:    flag.WordIndex,
 					bitIndex:     flag.BitIndex,
+					valueLocal:   -1,
 				})
 				usedFlags[key] = struct{}{}
 			}
-			usedTokens[path] = struct{}{}
 			leaves = append(leaves, leaf)
 			return nil
+		}
+		if descriptor.Layout.Kind == releasecontract.ReleaseLayoutEnum &&
+			descriptor.Action.Kind == releasecontract.ReleaseActionChildren {
+			if typeName != "raw.FreeResult" ||
+				!canonicalRawFreeResultDescriptorSupported(descriptor, descriptors) {
+				return fmt.Errorf(
+					"lower: release descriptor %q is not the exact raw owner-return enum",
+					descriptorID,
+				)
+			}
+			child := descriptor.Children[0]
+			childPath := releasecontract.AppendReleasePathSegmentV1(path, child.Path)
+			childGuards := append([]scopedGuard(nil), guards...)
+			for _, guard := range child.Guards {
+				childGuards = append(childGuards, scopedGuard{path: path, guard: guard})
+			}
+			return walk(
+				child.DescriptorID,
+				"raw.Allocation",
+				local+1,
+				childPath,
+				childGuards,
+			)
 		}
 		if descriptor.Layout.Kind != releasecontract.ReleaseLayoutStruct ||
 			descriptor.Action.Kind != releasecontract.ReleaseActionChildren {
