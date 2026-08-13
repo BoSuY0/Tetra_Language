@@ -14,11 +14,11 @@ const (
 	MemoryRuntimeWorkerMaintenanceV1Symbol = "__tetra_memrt_worker_maintenance_v1"
 	MemoryRuntimeTypedOwnerBindV1Symbol    = "__tetra_memrt_typed_owner_bind_v1"
 
-	MemoryRuntimeWorkerMaintenanceContractDigestV1Hex = "e0dc9d42494c07fa044a3db32c9929dfc2ab3b82266680641b1612b369fe6d9a"
-	MemoryRuntimeTypedOwnerBindContractDigestV1Hex    = "417e431fc4f2f678347339a8240d536fd3e87c689e9e8f60b487f4185f25b320"
+	MemoryRuntimeWorkerMaintenanceContractDigestV1Hex = "13ea3bb87b0e0c2009a2adccd1527b2b8f3745891efc096673548b5c5df931f4"
+	MemoryRuntimeTypedOwnerBindContractDigestV1Hex    = "4c22118a369662423e855d40eb52dd3d493b7325a65f47e28f8de09d58f00415"
 	MemoryRuntimeWorkerMaintenancePhysicalDigestV1Hex = "5bbe4d2fdf659bc69b6c6b8eb140331337684d82fd0676d88554cf388ec4e76d"
 	MemoryRuntimeTypedOwnerBindPhysicalDigestV1Hex    = "ee98f479344bd81bc262eb922dd7354928886ce7d8455b467988d2dcc7e4b2d7"
-	MemoryRuntimeMaintenanceProviderDigestV1Hex       = "b2b37268d87a8bc0f9af0cf1624420a40edca650b3b8038e45f7f4ec38b590d9"
+	MemoryRuntimeMaintenanceProviderDigestV1Hex       = "b4cb3583d3293f9aea64528901734c39b9130dc00f06fd96a6054890a20b0e39"
 	MemoryRuntimeRemoteRouteLayoutDigestV1Hex         = "133018c09f953254c0db0fd2d4d5d0665526a3d2d6ee8a04a335fa55711a4cdb"
 
 	MemrtTeardownConfigurationBytesV3 = 512
@@ -34,7 +34,7 @@ const memoryRuntimeWorkerMaintenanceContractPreimageV1 = "schema=tetra.memrt.ker
 	"flags=1_drain_remote\n" +
 	"thread=current_cpu_worker_only\n" +
 	"allocation=none\n" +
-	"route_layout_sha256=0434fe54d70762e1a8b515d282bf29a19d06e70944aabe29c139eacb3b303cdf\n" +
+	"route_layout_sha256=133018c09f953254c0db0fd2d4d5d0665526a3d2d6ee8a04a335fa55711a4cdb\n" +
 	"progress=drained_low32|more_bit32|reserved_33_63_zero\n" +
 	"status=MemoryRuntimeV2_Pack_code_low32_detail_zero\n" +
 	"reclamation_os_error=retain_current_node_then_fixed_diagnostic_exit_group_70\n" +
@@ -50,8 +50,8 @@ const memoryRuntimeTypedOwnerBindContractPreimageV1 = "schema=tetra.memrt.typed-
 	"thread=current_cpu_worker_or_bootstrap_main\n" +
 	"allocation=none\n" +
 	"directory_layout_sha256=91baf082ea2cf652bf8bb26c8254469ea360f6afdddbe0498a1bfec2f1ff6ab0\n" +
-	"domain_owner_layout_sha256=3fe03a53c2a723b5325b3a06b3ec963880cbd613974702bff9a159e406e8d42f\n" +
-	"object_contract_registry_schema_sha256=19949f8745317b4f996512c92198aa2b98c4260d51a1e9991927869877de5607\n" +
+	"domain_owner_layout_sha256=2dc4ba34e8a91e8ee9bd3776a72e08577696ee5cee88ed25447a65a57ec044d8\n" +
+	"object_contract_registry_schema_sha256=c846939b1700003f0730eeb9baf1a4db15ebaefa5050eaba4da3519523a26997\n" +
 	"admission=acquire_directory_operation_only_ACTIVE_release_after_bound_bit_or_failure\n" +
 	"publication=validate_copy_then_EMPTY_to_BINDING_to_ACTIVE_then_bound_bit\n" +
 	"lifetime=one_bind_per_class_no_unbind_or_rebind\n" +
@@ -91,9 +91,9 @@ const memoryRuntimeMaintenanceProviderPreimageV1 = "schema=tetra.memrt.kernel-ex
 	"module=tetra.memrt.kernel-extension.v1\n" +
 	"symbol_count=2\n" +
 	"symbol_1_name=__tetra_memrt_worker_maintenance_v1\n" +
-	"symbol_1_contract_sha256=8870a744aea722cd61eda94c8ed8bf13718a3d50df734581d0b019c0fd674cfd\n" +
+	"symbol_1_contract_sha256=13ea3bb87b0e0c2009a2adccd1527b2b8f3745891efc096673548b5c5df931f4\n" +
 	"symbol_2_name=__tetra_memrt_typed_owner_bind_v1\n" +
-	"symbol_2_contract_sha256=ff869a001064e805044e98fcc896d4aa9bca9942e4df90bb2a9ca990ce59226e\n"
+	"symbol_2_contract_sha256=4c22118a369662423e855d40eb52dd3d493b7325a65f47e28f8de09d58f00415\n"
 
 type MemoryRuntimeMaintenanceSymbolContractV1 struct {
 	Target         string

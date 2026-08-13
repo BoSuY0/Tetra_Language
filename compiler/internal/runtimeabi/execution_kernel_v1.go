@@ -13,9 +13,9 @@ const (
 	ExecutionKernelProviderSHA256V1         = "e2d69892a1f9e6142e5de7ae5329fc8c36f8cdb312a0c26ca9a457efed97d6c2"
 	ExecutionKernelNativeIOProviderSHA256V1 = "651f2055478dd0bf365a886b299b4a914260eb64284daa7ecf7b73f363fc7008"
 	ExecutionKernelDispatchConsumerSHA256V1 = "6df70829c0427e4458e64a671d4f251b05692d3b9a7eb7116a6ae78604093edc"
-	ExecutionKernelLayoutSHA256V1           = "1ef6d8dda30c488d5e88339bba8268368f541f5add95f67d6d86d71f503cd9f0"
+	ExecutionKernelLayoutSHA256V1           = "6353d7d351ad72e2d3c3311867f9fa66576feb880d777c402aa116b155a91aa2"
 	ExecutionKernelPhysicalABISHA256V1      = "2c7a565cd2efc4fd7989767fd456af2337f784bac03204f508826162eb5f9e71"
-	ExecutionKernelCombinedSHA256V1         = "377b5544bbb6d24e6ff783af57a438a0f72bd1795239c4cffea7d0d2bb5f03af"
+	ExecutionKernelCombinedSHA256V1         = "605110d7ae26d41787b439bdd8df62e41d66cc9df482970a61139d20758fecfa"
 	ActivationDescriptorContractSHA256V1    = "2e106eb6312326d155f77a8b6521c913c2db4c50cc7ab745447c078a85bc8141"
 
 	ExecCapabilitiesBytesV1 = 160

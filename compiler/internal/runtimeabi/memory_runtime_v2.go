@@ -25,7 +25,7 @@ const (
 	MemoryRuntimeTelemetryWireDigestV4Hex           = "5ae596c4784f72e92890609337c6ce392fe086809243ef73a026ad3da3697d65"
 	MemoryRuntimeDomainOwnerLayoutDigestHex         = "3fe03a53c2a723b5325b3a06b3ec963880cbd613974702bff9a159e406e8d42f"
 	MemoryRuntimeAllocatorAuthorityLayoutDigestHex  = "c0f3f64bee3187b08918adfec21ffc12f3c069e8dbfcb96850a06fff6f53b273"
-	MemoryRuntimeProcessRootLayoutDigestHex         = "c0af2b45eb58f91707dfda21e31ccaa0f128fad658b0a2e3e3b585d0dfb6aa33"
+	MemoryRuntimeProcessRootLayoutDigestHex         = "e4c96c549e46bbf59a11aa6b1dc043b6975c836cbea7608aa1bb320958c76260"
 	MemoryRuntimeTypedOwnerDirectoryLayoutDigestHex = "91baf082ea2cf652bf8bb26c8254469ea360f6afdddbe0498a1bfec2f1ff6ab0"
 )
 

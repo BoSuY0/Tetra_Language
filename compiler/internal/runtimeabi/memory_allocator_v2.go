@@ -24,12 +24,12 @@ const (
 	MemoryRuntimeSupervisorFactoryBudgetBytesV2 uint64 = 512 * 1024 * 1024
 
 	MemoryActorTaskCompositeLayoutDigestV1Hex         = "ff1955e100fcdfecafe53c6154d6aa0cddadf400c2cc32ab6056c5d2beea4927"
-	MemoryTypedOwnerExternalLayoutDigestV1Hex         = "c5551d50ec52a00dc65061a69325e450d9b17918bd66bd817996b3818919396d"
-	MemoryRuntimeKernelOwnerContractDigestV1Hex       = "377b5544bbb6d24e6ff783af57a438a0f72bd1795239c4cffea7d0d2bb5f03af"
-	MemoryRuntimeSurfaceOwnerContractDigestV1Hex      = "58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2"
-	MemoryRuntimeActorOwnerContractDigestV1Hex        = "b6c761cb61a5201f11af220e773386311123b77c2d05512e68e62a6535b85048"
-	MemoryRuntimeActorNetworkOwnerContractDigestV1Hex = "45d7d2795cf0d0be67ee86f4852180673fc91f8800e2135be5ad9d3e83cadce0"
-	MemoryRuntimeSupervisorOwnerContractDigestV1Hex   = "8ff9f22028681c83e0d140c18ad15fa505b896076856b9069c424d55acca64dc"
+	MemoryTypedOwnerExternalLayoutDigestV1Hex         = "2dc4ba34e8a91e8ee9bd3776a72e08577696ee5cee88ed25447a65a57ec044d8"
+	MemoryRuntimeKernelOwnerContractDigestV1Hex       = "605110d7ae26d41787b439bdd8df62e41d66cc9df482970a61139d20758fecfa"
+	MemoryRuntimeSurfaceOwnerContractDigestV1Hex      = "5fc432fe6125a0068cf51f89c11c95f18f6c4dbf462e963bc37eb6b0db6ad1ad"
+	MemoryRuntimeActorOwnerContractDigestV1Hex        = "a49a971e815989f9881f573f6c41d3535bef8ce230cf0a50ce207c51d034ee06"
+	MemoryRuntimeActorNetworkOwnerContractDigestV1Hex = "5d8e286ed8f554087e17df0961d736543e05126dda8d370e480b876bb00c7e0f"
+	MemoryRuntimeSupervisorOwnerContractDigestV1Hex   = "b09a3bf59ada83c5637203ffdf2ce57c7a6a7e95720850d156d4269d7541e136"
 )
 
 const memoryAllocatorV2DomainSlotCount uint32 = 65_536

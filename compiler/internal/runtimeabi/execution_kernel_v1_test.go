@@ -6,10 +6,10 @@ import (
 )
 
 func TestExecutionKernelV1CoreLayoutsAndDigests(t *testing.T) {
-	if ExecutionKernelLayoutSHA256V1 != "1ef6d8dda30c488d5e88339bba8268368f541f5add95f67d6d86d71f503cd9f0" {
+	if ExecutionKernelLayoutSHA256V1 != "6353d7d351ad72e2d3c3311867f9fa66576feb880d777c402aa116b155a91aa2" {
 		t.Fatalf("layout digest = %s", ExecutionKernelLayoutSHA256V1)
 	}
-	if ExecutionKernelCombinedSHA256V1 != "377b5544bbb6d24e6ff783af57a438a0f72bd1795239c4cffea7d0d2bb5f03af" {
+	if ExecutionKernelCombinedSHA256V1 != "605110d7ae26d41787b439bdd8df62e41d66cc9df482970a61139d20758fecfa" {
 		t.Fatalf("combined digest = %s", ExecutionKernelCombinedSHA256V1)
 	}
 	for name, size := range map[string]struct{ got, want uintptr }{
