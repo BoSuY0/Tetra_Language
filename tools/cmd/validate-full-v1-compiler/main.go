@@ -32,16 +32,16 @@ const (
 	finalAggregateSchemaV1    = "tetra.compiler.full-v1-aggregate.v1"
 	characterizationTaskID    = "V1-035"
 	finalAggregateTaskID      = "V1-087"
-	activeAuthorityVersion    = 61
-	activeAuthorityGeneration = "product-orchestration-v61"
+	activeAuthorityVersion    = 66
+	activeAuthorityGeneration = "product-orchestration-v66"
 
-	activeAuthorityManifestLocator = "docs/contracts/release/v1-authority-manifest.v61.json"
-	activeAuthorityManifestSHA256  = "723c707f6c518d2ea3920187a1e416482928bc475cb43ad08fe27cc2ecd4eae2"
-	activeGenerationSHA256         = "ce54e2488ed6907ba412fb570fa6512e6849b44d05045927824a3e39be5d7662"
-	activeTaskGraphLocator         = "docs/contracts/release/v1-roadmap-task-graph.v61.json"
-	activeTaskIOLocator            = "docs/contracts/release/v1-roadmap-task-io.v61.json"
-	activeProofModulesLocator      = "docs/contracts/release/v1-roadmap-proof-modules.v61.json"
-	activeProofCasesLocator        = "docs/contracts/release/v1-roadmap-proof-cases.v61.json"
+	activeAuthorityManifestLocator = "docs/contracts/release/v1-authority-manifest.v66.json"
+	activeAuthorityManifestSHA256  = "555befeb276d1f52afad9fec1c236aca7c04bd0dc351b4f0baa483621e02b492"
+	activeGenerationSHA256         = "f9417b64cc74a69f8b184930e03d07f0c593c7eff901a688307b002c3429f6f8"
+	activeTaskGraphLocator         = "docs/contracts/release/v1-roadmap-task-graph.v66.json"
+	activeTaskIOLocator            = "docs/contracts/release/v1-roadmap-task-io.v66.json"
+	activeProofModulesLocator      = "docs/contracts/release/v1-roadmap-proof-modules.v66.json"
+	activeProofCasesLocator        = "docs/contracts/release/v1-roadmap-proof-cases.v66.json"
 
 	featureLedgerLocator       = "docs/contracts/compiler/full-v1-feature-ledger.v1.json"
 	featureLedgerSHA256        = "a612aefe5ca00aa77bcef5e5e51142bde3282a5b6763e104a940c1522c91b534"
@@ -52,10 +52,10 @@ const (
 	featureLedgerClaimPolicy   = "ENUMERATION_ONLY_OPEN_UNTIL_ACCEPTED_EVIDENCE"
 	featureCommandRegistryHash = "64ca8dfd361e2cb99f635ff7021b50e106a516ec1ad7f286b7afa1645ef96034"
 
-	characterizationSemanticSHA256 = "05beccb5eb1cc79ff6cc5e401f763656cbbcc0b7aa91e074cd5e6f6b19890fc7"
-	characterizationProofSHA256    = "0a0ac6afc271d9dfc8e593a43e8f0cc0c5086ec94b8736c1ca3db877371dd2e1"
+	characterizationSemanticSHA256 = "d84ac2e69518f91fa0d852d3748b282854be3fb59a5048bc695662aef5ceb94a"
+	characterizationProofSHA256    = "71f2f251352fba18bdd10f9c4dbb8ba37a277149d31ca8fcaf5599de43402f1b"
 	characterizationCaseCount      = 172
-	characterizationCaseSHA256     = "4870569290f7087a3c94a99d69b7a3a92edcd3ce61f5cc2e459fb4eab0868d66"
+	characterizationCaseSHA256     = "2be9754bc36b56893d56885670f4be29073e98bf9404ca8fd07a96c780192c01"
 	forbiddenFinalPassRuleID       = "V1-035.R001"
 
 	preActorVerdict       = "PRE_ACTOR_CHARACTERIZED_NOT_PROMOTABLE"
@@ -521,14 +521,14 @@ func loadAndValidateAuthority(root string) (authorityBindingV1, error) {
 		return authorityBindingV1{}, fmt.Errorf("FULLV1013: decode authority manifest: %w", err)
 	}
 	if !manifest.Active || manifest.ManifestVersion != activeAuthorityVersion ||
-		manifest.Schema != "tetra.v1.authority-manifest.v61" ||
+		manifest.Schema != "tetra.v1.authority-manifest.v66" ||
 		manifest.Generation != activeAuthorityGeneration ||
 		manifest.GenerationSHA256 != activeGenerationSHA256 {
 		return authorityBindingV1{}, errors.New("FULLV1014: active authority identity mismatch")
 	}
 	if manifest.ContentRowCount != len(manifest.ContentRows) ||
 		manifest.SourceRowCount != len(manifest.SourceRows) ||
-		manifest.ContentRowCount != 14 || manifest.SourceRowCount != 9 {
+		manifest.ContentRowCount != 14 || manifest.SourceRowCount != 8 {
 		return authorityBindingV1{}, errors.New("FULLV1015: active authority row count mismatch")
 	}
 	if err := validateAuthorityRows(root, manifest.ContentRows, "content"); err != nil {
@@ -639,7 +639,7 @@ func validateActiveTaskContracts(root string) error {
 	if err := strictjson.DecodeExtensible(graphRaw, &graph, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("FULLV1031: decode active task graph: %w", err)
 	}
-	if graph.Schema != "tetra.v1.roadmap.task-graph.v61" ||
+	if graph.Schema != "tetra.v1.roadmap.task-graph.v66" ||
 		graph.Generation != activeAuthorityGeneration || graph.TaskCount != 140 ||
 		len(graph.Tasks) != graph.TaskCount {
 		return errors.New("FULLV1032: active task graph identity mismatch")
@@ -696,7 +696,7 @@ func validateActiveTaskContracts(root string) error {
 	if err := strictjson.DecodeExtensible(taskIORaw, &taskIO, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("FULLV1039: decode active task I/O: %w", err)
 	}
-	if taskIO.Schema != "tetra.v1.roadmap.task-io.v61" ||
+	if taskIO.Schema != "tetra.v1.roadmap.task-io.v66" ||
 		taskIO.Generation != activeAuthorityGeneration || taskIO.TaskCount != 140 ||
 		len(taskIO.Tasks) != taskIO.TaskCount {
 		return errors.New("FULLV1040: active task I/O identity mismatch")
@@ -749,15 +749,24 @@ func validateCharacterizationTaskIO(contract taskIOContractV1) error {
 	}{
 		"V1-035.tdd.0": {
 			class: "tdd", phase: "implementation",
-			argv: []string{"go", "test", "-buildvcs=false", "./tools/cmd/validate-full-v1-compiler", "-count=1"},
+			argv: []string{
+				"go", "test", "-buildvcs=false",
+				"./tools/cmd/validate-full-v1-compiler", "-count=1",
+			},
 		},
 		"V1-035.tdd.1": {
 			class: "tdd", phase: "evidence",
-			argv: []string{"go", "run", "-buildvcs=false", "./tools/cmd/validate-full-v1-compiler", "--negative-fixtures"},
+			argv: []string{
+				"go", "run", "-buildvcs=false",
+				"./tools/cmd/validate-full-v1-compiler", "--negative-fixtures",
+			},
 		},
 		"V1-035.integration.0": {
 			class: "integration", phase: "evidence",
-			argv: []string{"go", "test", "-buildvcs=false", "./compiler/...", "./tools/cmd/verify-docs", "-count=1"},
+			argv: []string{
+				"go", "test", "-buildvcs=false", "./compiler/...",
+				"./tools/cmd/verify-docs", "-count=1",
+			},
 		},
 	}
 	for id, expected := range expectedCommands {
@@ -1057,8 +1066,14 @@ func collectCompilerBindings(root string) ([]digestBindingV1, error) {
 		{ID: "t4-interface-tree", Locator: "compiler/internal/t4iface", Kind: "directory"},
 		{ID: "release-derivation-tree", Locator: "compiler/internal/releasederive", Kind: "directory"},
 		{ID: "release-descriptor-tree", Locator: "compiler/internal/releasecontract", Kind: "directory"},
-		{ID: "generated-release-descriptor-leaves", Locator: "compiler/internal/lower/release_descriptor_leaves.go", Kind: "file"},
-		{ID: "object-contract-registry", Locator: "compiler/internal/format/tobj/contract_digests_v1.go", Kind: "file"},
+		{
+			ID:      "generated-release-descriptor-leaves",
+			Locator: "compiler/internal/lower/release_descriptor_leaves.go", Kind: "file",
+		},
+		{
+			ID:      "object-contract-registry",
+			Locator: "compiler/internal/format/tobj/contract_digests_v1.go", Kind: "file",
+		},
 		{ID: "compiler-feature-registry", Locator: "compiler/compiler_facade.go", Kind: "file"},
 		{ID: "generated-manifest", Locator: generatedManifestLocator, Kind: "file"},
 		{ID: "full-v1-feature-ledger", Locator: featureLedgerLocator, Kind: "file"},
@@ -1162,7 +1177,9 @@ func buildPreActorCharacterization(
 	}
 	if report.RowCount != 28 || report.CharacterizedRowCount != 21 ||
 		report.PlannedRowCount != 7 {
-		return compilerCharacterizationV1{}, errors.New("FULLV1100: characterization row partition mismatch")
+		return compilerCharacterizationV1{}, errors.New(
+			"FULLV1100: characterization row partition mismatch",
+		)
 	}
 	if err := sealCharacterization(&report); err != nil {
 		return compilerCharacterizationV1{}, err
@@ -1303,10 +1320,13 @@ func runNegativeFixtures(root string) (negativeFixtureResultV1, error) {
 			value.Rows[0].LedgerImplementationState = "GREEN_WITHOUT_EVIDENCE"
 			return nil
 		}},
-		{id: "accepted-evidence-without-receipt", reseal: true, apply: func(value *compilerCharacterizationV1) error {
-			value.Rows[0].EvidenceState = "ACCEPTED_WITHOUT_RECEIPT"
-			return nil
-		}},
+		{
+			id: "accepted-evidence-without-receipt", reseal: true,
+			apply: func(value *compilerCharacterizationV1) error {
+				value.Rows[0].EvidenceState = "ACCEPTED_WITHOUT_RECEIPT"
+				return nil
+			},
+		},
 		{id: "missing-gap", reseal: true, apply: func(value *compilerCharacterizationV1) error {
 			value.Rows[0].Gaps = nil
 			return nil
@@ -1315,24 +1335,36 @@ func runNegativeFixtures(root string) (negativeFixtureResultV1, error) {
 			value.Rows[0].SuccessorTask = finalAggregateTaskID
 			return nil
 		}},
-		{id: "stale-semantics-digest", reseal: true, apply: func(value *compilerCharacterizationV1) error {
-			return mutateBindingDigest(value, "semantics-tree")
-		}},
-		{id: "stale-generated-manifest", reseal: true, apply: func(value *compilerCharacterizationV1) error {
-			return mutateBindingDigest(value, "generated-manifest")
-		}},
-		{id: "missing-component-binding", reseal: true, apply: func(value *compilerCharacterizationV1) error {
-			value.Bindings = value.Bindings[1:]
-			return nil
-		}},
+		{
+			id: "stale-semantics-digest", reseal: true,
+			apply: func(value *compilerCharacterizationV1) error {
+				return mutateBindingDigest(value, "semantics-tree")
+			},
+		},
+		{
+			id: "stale-generated-manifest", reseal: true,
+			apply: func(value *compilerCharacterizationV1) error {
+				return mutateBindingDigest(value, "generated-manifest")
+			},
+		},
+		{
+			id: "missing-component-binding", reseal: true,
+			apply: func(value *compilerCharacterizationV1) error {
+				value.Bindings = value.Bindings[1:]
+				return nil
+			},
+		},
 		{id: "promotion-forgery", reseal: true, apply: func(value *compilerCharacterizationV1) error {
 			value.PromotionEligible = true
 			return nil
 		}},
-		{id: "forbidden-final-observation", reseal: true, apply: func(value *compilerCharacterizationV1) error {
-			value.ForbiddenRuleObservations[forbiddenFinalPassRuleID] = true
-			return nil
-		}},
+		{
+			id: "forbidden-final-observation", reseal: true,
+			apply: func(value *compilerCharacterizationV1) error {
+				value.ForbiddenRuleObservations[forbiddenFinalPassRuleID] = true
+				return nil
+			},
+		},
 		{id: "root-digest-forgery", apply: func(value *compilerCharacterizationV1) error {
 			value.RootSHA256 = strings.Repeat("f", 64)
 			return nil
@@ -1450,7 +1482,9 @@ func buildFinalAggregate(
 		return finalCompilerAggregateV1{}, fmt.Errorf("FULLV1152: final source is not clean: %w", err)
 	}
 	if commit == predecessors[0].SourceCommit {
-		return finalCompilerAggregateV1{}, errors.New("FULLV1153: final compiler source reuses pre-Actor source")
+		return finalCompilerAggregateV1{}, errors.New(
+			"FULLV1153: final compiler source reuses pre-Actor source",
+		)
 	}
 	for _, predecessor := range predecessors {
 		if err := requireGitAncestor(gitPath, root, predecessor.SourceCommit, commit); err != nil {
@@ -1525,7 +1559,9 @@ func loadPredecessorEvidence(
 	}
 	var header evidenceEnvelopeHeaderV1
 	if err := json.Unmarshal(raw, &header); err != nil {
-		return predecessorEvidenceBindingV1{}, fmt.Errorf("FULLV1162: decode %s evidence: %w", taskID, err)
+		return predecessorEvidenceBindingV1{}, fmt.Errorf(
+			"FULLV1162: decode %s evidence: %w", taskID, err,
+		)
 	}
 	if header.Schema != "tetra.release.evidence-envelope.v1" ||
 		header.TaskID != taskID || header.Verdict != "PASS" ||
