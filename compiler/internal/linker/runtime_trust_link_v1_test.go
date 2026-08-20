@@ -12,7 +12,7 @@ import (
 func TestRuntimeObjectManifestV1LinuxLinkInjectsRecordsAndTrustedRoles(t *testing.T) {
 	object := objectContractFixtureV1(t, "app", "a", "A")
 	image, err := LinkLinuxX64RuntimeTrustV1(
-		[]*tobj.Object{object},
+		runtimeTrustLinkObjectsV1(t, object),
 		"main",
 		runtimeobjecttrust.ProfileStandalone,
 	)
@@ -30,26 +30,48 @@ func TestRuntimeObjectManifestV1LinuxLinkInjectsRecordsAndTrustedRoles(t *testin
 	configurationAt := int(metadata.ConfigurationRDataOffset)
 	if profileAt < 0 || profileAt+256 > len(image.RData) ||
 		configurationAt < 0 || configurationAt+512 > len(image.RData) {
-		t.Fatalf("lifecycle RData offsets = %d/%d for %d bytes", profileAt, configurationAt, len(image.RData))
+		t.Fatalf(
+			"lifecycle RData offsets = %d/%d for %d bytes",
+			profileAt,
+			configurationAt,
+			len(image.RData),
+		)
 	}
-	if got := binary.LittleEndian.Uint32(image.RData[profileAt+8 : profileAt+12]); got != uint32(runtimeobjecttrust.ProfileStandalone) {
+	if got := binary.LittleEndian.Uint32(image.RData[profileAt+8 : profileAt+12]); got != uint32(
+		runtimeobjecttrust.ProfileStandalone,
+	) {
 		t.Fatalf("linked profile = %d, want standalone", got)
 	}
-	if got := image.RData[profileAt+144 : profileAt+176]; !bytes.Equal(got, metadata.CapabilityUnionDigest[:]) {
+	if got := image.RData[profileAt+144 : profileAt+176]; !bytes.Equal(
+		got,
+		metadata.CapabilityUnionDigest[:],
+	) {
 		t.Fatalf("profile capability digest = %x, want %x", got, metadata.CapabilityUnionDigest)
 	}
-	if got := image.RData[configurationAt+400 : configurationAt+432]; !bytes.Equal(got, metadata.CapabilityUnionDigest[:]) {
-		t.Fatalf("configuration capability digest = %x, want %x", got, metadata.CapabilityUnionDigest)
+	if got := image.RData[configurationAt+400 : configurationAt+432]; !bytes.Equal(
+		got,
+		metadata.CapabilityUnionDigest[:],
+	) {
+		t.Fatalf(
+			"configuration capability digest = %x, want %x",
+			got,
+			metadata.CapabilityUnionDigest,
+		)
 	}
-	if len(image.Code) <= len(object.Code) || metadata.FreezeHelperCodeOffset >= uint64(len(image.Code)) {
-		t.Fatalf("trusted code extent/helper offset = %d/%d", len(image.Code), metadata.FreezeHelperCodeOffset)
+	if len(image.Code) <= len(object.Code) ||
+		metadata.FreezeHelperCodeOffset >= uint64(len(image.Code)) {
+		t.Fatalf(
+			"trusted code extent/helper offset = %d/%d",
+			len(image.Code),
+			metadata.FreezeHelperCodeOffset,
+		)
 	}
 }
 
 func TestRuntimeObjectManifestV1LinuxLinkRejectsProfileAndDynamicSubstitution(t *testing.T) {
 	baseline := objectContractFixtureV1(t, "app", "a", "A")
 	if _, err := LinkLinuxX64RuntimeTrustV1(
-		[]*tobj.Object{baseline},
+		runtimeTrustLinkObjectsV1(t, baseline),
 		"main",
 		runtimeobjecttrust.ProfileKernelCombined,
 	); err == nil {
@@ -60,7 +82,7 @@ func TestRuntimeObjectManifestV1LinuxLinkRejectsProfileAndDynamicSubstitution(t 
 	dynamic.Relocs = []tobj.Reloc{{Kind: tobj.RelocImportCallRel32, At: 0, Name: "libc.so.6:puts"}}
 	dynamic.Code = make([]byte, 5)
 	if _, err := LinkLinuxX64RuntimeTrustV1(
-		[]*tobj.Object{dynamic},
+		runtimeTrustLinkObjectsV1(t, dynamic),
 		"main",
 		runtimeobjecttrust.ProfileStandalone,
 	); err == nil {

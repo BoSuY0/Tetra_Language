@@ -13,6 +13,11 @@ const (
 
 	MemoryRuntimeWorkerMaintenanceV1Symbol = "__tetra_memrt_worker_maintenance_v1"
 	MemoryRuntimeTypedOwnerBindV1Symbol    = "__tetra_memrt_typed_owner_bind_v1"
+	// MemoryRuntimePrivateProcessRootRelocationV1 is a linker-private binding
+	// directive. The external TOBJ reader rejects it. The native linker accepts
+	// it only from the exact two-symbol maintenance provider and resolves it to
+	// the exact full Memory provider's private Data base.
+	MemoryRuntimePrivateProcessRootRelocationV1 = "__tetra_memrt_private_process_root_v2"
 
 	MemoryRuntimeWorkerMaintenanceContractDigestV1Hex = "13ea3bb87b0e0c2009a2adccd1527b2b8f3745891efc096673548b5c5df931f4"
 	MemoryRuntimeTypedOwnerBindContractDigestV1Hex    = "4c22118a369662423e855d40eb52dd3d493b7325a65f47e28f8de09d58f00415"
@@ -169,7 +174,10 @@ func BuildStandaloneMemrtTeardownConfigurationV3() ([]byte, error) {
 
 func ValidateStandaloneMemrtTeardownConfigurationV3(configuration []byte) error {
 	if len(configuration) != MemrtTeardownConfigurationBytesV3 {
-		return fmt.Errorf("memrt standalone teardown configuration has %d bytes", len(configuration))
+		return fmt.Errorf(
+			"memrt standalone teardown configuration has %d bytes",
+			len(configuration),
+		)
 	}
 	want, err := buildStandaloneMemrtTeardownConfigurationUncheckedV3()
 	if err != nil {

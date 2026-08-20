@@ -7,16 +7,19 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 
+	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
 )
 
 type elfFactsV1 struct {
-	CapabilityUnion [32]byte
-	SelectedEntries []selectedEntryFactV1
-	InjectionSites  []injectionSiteFactV1
-	Output          map[string]any
+	CapabilityUnion       [32]byte
+	SelectedEntries       []selectedEntryFactV1
+	ResolvedClosedTargets []resolvedClosedTargetFactV1
+	InjectionSites        []injectionSiteFactV1
+	Output                map[string]any
 }
 
 type lifecycleSymbolV1 struct {
@@ -32,6 +35,7 @@ func validateELFV1(
 	raw []byte,
 	profileName string,
 	bundle runtimeobjecttrust.EmbeddedBundleV1,
+	preimages []*tobj.Object,
 ) (elfFactsV1, error) {
 	var facts elfFactsV1
 	if len(raw) == 0 || len(raw) > 256<<20 {
@@ -44,7 +48,9 @@ func validateELFV1(
 	defer file.Close()
 	if file.Class != debugelf.ELFCLASS64 || file.Data != debugelf.ELFDATA2LSB ||
 		file.Machine != debugelf.EM_X86_64 || file.Type != debugelf.ET_EXEC {
-		return facts, fmt.Errorf("RTM2103 binary is not canonical ELF64 little-endian x86-64 ET_EXEC")
+		return facts, fmt.Errorf(
+			"RTM2103 binary is not canonical ELF64 little-endian x86-64 ET_EXEC",
+		)
 	}
 	if len(file.Progs) != 3 {
 		return facts, fmt.Errorf("RTM2104 PT_LOAD cardinality %d, want 3", len(file.Progs))
@@ -86,11 +92,19 @@ func validateELFV1(
 	if err != nil {
 		return facts, err
 	}
-	profileBytes, err := bytesForSymbolV1(file, sections, symbols["__tetra_memrt_lifecycle_profile_v1"])
+	profileBytes, err := bytesForSymbolV1(
+		file,
+		sections,
+		symbols["__tetra_memrt_lifecycle_profile_v1"],
+	)
 	if err != nil {
 		return facts, err
 	}
-	configurationBytes, err := bytesForSymbolV1(file, sections, symbols["__tetra_memrt_teardown_configuration_v3"])
+	configurationBytes, err := bytesForSymbolV1(
+		file,
+		sections,
+		symbols["__tetra_memrt_teardown_configuration_v3"],
+	)
 	if err != nil {
 		return facts, err
 	}
@@ -100,17 +114,20 @@ func validateELFV1(
 	}
 	facts.CapabilityUnion = capabilityUnion
 
-	selected, sites, err := validateTrustedCodeV1(
-		file,
+	selected, resolved, sites, err := validateTrustedCodeV1(
 		sections[".text"],
+		sections[".rodata"],
+		sections[".data"],
 		symbols,
 		profileID,
 		bundle,
+		preimages,
 	)
 	if err != nil {
 		return facts, err
 	}
 	facts.SelectedEntries = selected
+	facts.ResolvedClosedTargets = resolved
 	facts.InjectionSites = sites
 
 	sealCounts := map[uint32]int{}
@@ -190,12 +207,37 @@ func lifecycleSectionsV1(file *debugelf.File) (map[string]*debugelf.Section, err
 		size   uint64
 		align  uint64
 	}{
-		".text":                               {debugelf.SHT_PROGBITS, debugelf.SHF_ALLOC | debugelf.SHF_EXECINSTR, 0, 16},
-		".rodata":                             {debugelf.SHT_PROGBITS, debugelf.SHF_ALLOC, 0, 64},
-		".data":                               {debugelf.SHT_PROGBITS, debugelf.SHF_ALLOC | debugelf.SHF_WRITE, 0, 64},
-		".bss.tetra.memrt.lifecycle.control":  {debugelf.SHT_NOBITS, debugelf.SHF_ALLOC | debugelf.SHF_WRITE, 448, 4096},
-		".bss.tetra.memrt.lifecycle.evidence": {debugelf.SHT_NOBITS, debugelf.SHF_ALLOC | debugelf.SHF_WRITE, 1344, 4096},
-		".bss.tetra.memrt.plan":               {debugelf.SHT_NOBITS, debugelf.SHF_ALLOC | debugelf.SHF_WRITE, 525376, 4096},
+		".text": {
+			debugelf.SHT_PROGBITS,
+			debugelf.SHF_ALLOC | debugelf.SHF_EXECINSTR,
+			0,
+			16,
+		},
+		".rodata": {debugelf.SHT_PROGBITS, debugelf.SHF_ALLOC, 0, 64},
+		".data": {
+			debugelf.SHT_PROGBITS,
+			debugelf.SHF_ALLOC | debugelf.SHF_WRITE,
+			0,
+			64,
+		},
+		".bss.tetra.memrt.lifecycle.control": {
+			debugelf.SHT_NOBITS,
+			debugelf.SHF_ALLOC | debugelf.SHF_WRITE,
+			448,
+			4096,
+		},
+		".bss.tetra.memrt.lifecycle.evidence": {
+			debugelf.SHT_NOBITS,
+			debugelf.SHF_ALLOC | debugelf.SHF_WRITE,
+			1344,
+			4096,
+		},
+		".bss.tetra.memrt.plan": {
+			debugelf.SHT_NOBITS,
+			debugelf.SHF_ALLOC | debugelf.SHF_WRITE,
+			525376,
+			4096,
+		},
 	}
 	sections := make(map[string]*debugelf.Section, len(want))
 	for name, expected := range want {
@@ -287,12 +329,17 @@ func validateLifecycleSectionAndSymbolLayoutV1(
 	for _, symbol := range symbols {
 		contains := 0
 		for _, program := range file.Progs {
-			if symbol.Value >= program.Vaddr && symbol.Value+maxU64V1(symbol.Size, 1) <= program.Vaddr+program.Memsz {
+			if symbol.Value >= program.Vaddr &&
+				symbol.Value+maxU64V1(symbol.Size, 1) <= program.Vaddr+program.Memsz {
 				contains++
 			}
 		}
 		if contains != 1 {
-			return fmt.Errorf("RTM2108 lifecycle symbol %q has %d load aliases", symbol.Name, contains)
+			return fmt.Errorf(
+				"RTM2108 lifecycle symbol %q has %d load aliases",
+				symbol.Name,
+				contains,
+			)
 		}
 	}
 	return nil
@@ -303,7 +350,10 @@ func rejectDynamicArtifactsV1(file *debugelf.File) error {
 		if section.Type == debugelf.SHT_DYNAMIC || section.Type == debugelf.SHT_REL ||
 			section.Type == debugelf.SHT_RELA || section.Type == debugelf.SHT_DYNSYM ||
 			section.Name == ".got" || section.Name == ".got.plt" || section.Name == ".plt" {
-			return fmt.Errorf("RTM2109 dynamic or relocation artifact %q is forbidden", section.Name)
+			return fmt.Errorf(
+				"RTM2109 dynamic or relocation artifact %q is forbidden",
+				section.Name,
+			)
 		}
 	}
 	if dynamic, err := file.DynamicSymbols(); err == nil && len(dynamic) != 0 {
@@ -364,8 +414,16 @@ func validateLifecycleRecordsV1(
 		binary.LittleEndian.Uint64(configuration[464:472]) != 1<<32 ||
 		binary.LittleEndian.Uint64(configuration[496:504]) != 525376 ||
 		binary.LittleEndian.Uint64(configuration[504:512]) != 528384 ||
-		binary.LittleEndian.Uint64(configuration[480:488]) != uint64(binary.LittleEndian.Uint32(profile[212:216])) ||
-		binary.LittleEndian.Uint64(configuration[488:496]) != uint64(binary.LittleEndian.Uint32(profile[208:212])) ||
+		binary.LittleEndian.Uint64(
+			configuration[480:488],
+		) != uint64(
+			binary.LittleEndian.Uint32(profile[212:216]),
+		) ||
+		binary.LittleEndian.Uint64(
+			configuration[488:496],
+		) != uint64(
+			binary.LittleEndian.Uint32(profile[208:212]),
+		) ||
 		!allZeroV1(profile[248:256]) {
 		return union, fmt.Errorf("RTM2111 lifecycle profile/configuration scalar mismatch")
 	}
@@ -393,33 +451,76 @@ func validateLifecycleRecordsV1(
 	return union, nil
 }
 
+type trustedUnitLayoutV1 struct {
+	EntryIndex  int
+	Entry       runtimeobjecttrust.ManifestEntryV1
+	Declaration runtimeobjecttrust.RuntimeTrustDeclarationV1
+	Object      *tobj.Object
+	CodeBase    uint64
+	RDataBase   uint64
+	DataBase    uint64
+}
+
+type resolvedOrdinaryTargetV1 struct {
+	Layout              trustedUnitLayoutV1
+	Symbol              tobj.Symbol
+	Section             tobj.SymbolSectionV1
+	Provenance          string
+	ResolvedEntryIndex  int
+	PreLTORootPreserved bool
+}
+
 func validateTrustedCodeV1(
-	file *debugelf.File,
 	text *debugelf.Section,
+	rdata *debugelf.Section,
+	data *debugelf.Section,
 	symbols map[string]lifecycleSymbolV1,
 	profileID runtimeobjecttrust.ProfileV1,
 	bundle runtimeobjecttrust.EmbeddedBundleV1,
-) ([]selectedEntryFactV1, []injectionSiteFactV1, error) {
+	preimages []*tobj.Object,
+) ([]selectedEntryFactV1, []resolvedClosedTargetFactV1, []injectionSiteFactV1, error) {
 	textBytes, err := text.Data()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	rdataBytes, err := rdata.Data()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	dataBytes, err := data.Data()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if len(preimages) != len(bundle.Manifest.Entries) ||
+		len(bundle.Declarations) != len(bundle.Manifest.Entries) {
+		return nil, nil, nil, fmt.Errorf("RTM2112 regenerated preimage cardinality mismatch")
+	}
+
 	selectedIndexes := make([]int, 0, 2)
 	for role := runtimeobjecttrust.RoleMemrtProvider; role <= runtimeobjecttrust.RoleLifecycleCoordinator; role++ {
 		found := -1
 		for index, entry := range bundle.Manifest.Entries {
 			if entry.Role == role && entry.Profile == profileID {
 				if found != -1 {
-					return nil, nil, fmt.Errorf("RTM2112 duplicate selected manifest role %d", role)
+					return nil, nil, nil, fmt.Errorf(
+						"RTM2112 duplicate selected manifest role %d",
+						role,
+					)
 				}
 				found = index
 			}
 		}
 		if found == -1 {
-			return nil, nil, fmt.Errorf("RTM2112 missing selected manifest role %d", role)
+			return nil, nil, nil, fmt.Errorf("RTM2112 missing selected manifest role %d", role)
 		}
 		selectedIndexes = append(selectedIndexes, found)
 	}
+	providerObject := preimages[selectedIndexes[0]]
+	coordinatorObject := preimages[selectedIndexes[1]]
+	if providerObject == nil || coordinatorObject == nil {
+		return nil, nil, nil, fmt.Errorf("RTM2112 selected regenerated preimage is absent")
+	}
+
 	coordinatorEntry := bundle.Manifest.Entries[selectedIndexes[1]]
 	coordinatorSites := entrySitesV1(bundle.Manifest, coordinatorEntry)
 	freezeSiteCount := 0
@@ -433,22 +534,61 @@ func validateTrustedCodeV1(
 		}
 	}
 	if freezeSiteCount != 1 {
-		return nil, nil, fmt.Errorf("RTM2112 freeze helper call site count %d, want 1", freezeSiteCount)
+		return nil, nil, nil, fmt.Errorf(
+			"RTM2112 freeze helper call site count %d, want 1",
+			freezeSiteCount,
+		)
 	}
 	freezeSymbol := symbols["__tetra_memrt_freeze_teardown_plan_v5"]
 	if freezeSymbol.Value < helperOffset {
-		return nil, nil, fmt.Errorf("RTM2112 freeze helper base underflow")
+		return nil, nil, nil, fmt.Errorf("RTM2112 freeze helper base underflow")
 	}
-	providerBase := freezeSymbol.Value - helperOffset
+	providerCodeBase := freezeSymbol.Value - helperOffset
 	providerEntry := bundle.Manifest.Entries[selectedIndexes[0]]
-	if providerBase < text.Addr {
-		return nil, nil, fmt.Errorf("RTM2112 provider base precedes .text")
+	if providerCodeBase < text.Addr || providerCodeBase-text.Addr > text.Size {
+		return nil, nil, nil, fmt.Errorf("RTM2112 provider base precedes or exceeds .text")
 	}
-	coordinatorBase := text.Addr + alignUpU64V1(
-		providerBase-text.Addr+uint64(providerEntry.CodeBytes),
+	coordinatorCodeBase := text.Addr + alignUpU64V1(
+		providerCodeBase-text.Addr+uint64(providerEntry.CodeBytes),
 		16,
 	)
-	bases := []uint64{providerBase, coordinatorBase}
+	rdataBases, err := trustedRDataBasesV1(
+		rdata,
+		symbols["__tetra_memrt_lifecycle_profile_v1"].Value,
+		len(providerObject.RData),
+		len(coordinatorObject.RData),
+	)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	dataBases, err := trustedDataBasesV1(
+		data,
+		len(providerObject.Data),
+		len(coordinatorObject.Data),
+	)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	layouts := []trustedUnitLayoutV1{
+		{
+			EntryIndex:  selectedIndexes[0],
+			Entry:       providerEntry,
+			Declaration: bundle.Declarations[selectedIndexes[0]],
+			Object:      providerObject,
+			CodeBase:    providerCodeBase,
+			RDataBase:   rdataBases[0],
+			DataBase:    dataBases[0],
+		},
+		{
+			EntryIndex:  selectedIndexes[1],
+			Entry:       coordinatorEntry,
+			Declaration: bundle.Declarations[selectedIndexes[1]],
+			Object:      coordinatorObject,
+			CodeBase:    coordinatorCodeBase,
+			RDataBase:   rdataBases[1],
+			DataBase:    dataBases[1],
+		},
+	}
 
 	targetBases := map[runtimeobjecttrust.PrivilegedTargetKindV1]uint64{
 		runtimeobjecttrust.TargetLifecycleProfileV1:        symbols["__tetra_memrt_lifecycle_profile_v1"].Value,
@@ -457,49 +597,119 @@ func validateTrustedCodeV1(
 		runtimeobjecttrust.TargetLifecycleMutableV1:        symbols["__tetra_memrt_lifecycle_mutable_v2"].Value,
 		runtimeobjecttrust.TargetLifecycleEvidenceV1:       symbols["__tetra_memrt_lifecycle_evidence_v1"].Value,
 		runtimeobjecttrust.TargetTeardownPlanV1:            symbols["__tetra_memrt_teardown_plan_v5"].Value,
-		runtimeobjecttrust.TargetPrivateFreezeHelperCodeV1: providerBase,
+		runtimeobjecttrust.TargetPrivateFreezeHelperCodeV1: providerCodeBase,
 	}
 
 	selected := make([]selectedEntryFactV1, 0, 2)
+	resolvedFacts := make([]resolvedClosedTargetFactV1, 0, 32)
 	siteFacts := make([]injectionSiteFactV1, 0, 32)
-	for selectedOrdinal, entryIndex := range selectedIndexes {
-		entry := bundle.Manifest.Entries[entryIndex]
-		if entry.RDataBytes != 0 || entry.DataBytes != 0 || entry.AllowedTargetCount != 0 ||
-			len(bundle.Declarations[entryIndex].ClosedTargets) != 0 {
-			return nil, nil, fmt.Errorf("RTM2112 active v1 manifest selected entry %d has unexpected auxiliary sections", entryIndex)
+	for _, layout := range layouts {
+		entry := layout.Entry
+		object := layout.Object
+		if len(object.Code) != int(entry.CodeBytes) ||
+			len(object.RData) != int(entry.RDataBytes) ||
+			len(object.Data) != int(entry.DataBytes) ||
+			len(object.Relocs) != int(entry.OrdinaryRelocCount) ||
+			len(layout.Declaration.ClosedTargets) != int(entry.AllowedTargetCount) ||
+			sha256.Sum256(object.Code) != entry.CodeDigest ||
+			sha256.Sum256(object.RData) != entry.RDataDigest ||
+			sha256.Sum256(object.Data) != entry.DataDigest {
+			return nil, nil, nil, fmt.Errorf(
+				"RTM2112 selected entry %d regenerated preimage mismatch",
+				layout.EntryIndex,
+			)
 		}
-		base := bases[selectedOrdinal]
-		if base < text.Addr || uint64(entry.CodeBytes) > text.Addr+text.Size-base {
-			return nil, nil, fmt.Errorf("RTM2112 selected entry %d Code range is outside .text", entryIndex)
+		patchedRange, rangeErr := selectedSectionBytesV1(
+			textBytes, text, layout.CodeBase, len(object.Code),
+		)
+		if rangeErr != nil {
+			return nil, nil, nil, fmt.Errorf(
+				"RTM2112 selected entry %d Code range: %w",
+				layout.EntryIndex,
+				rangeErr,
+			)
 		}
-		start := int(base - text.Addr)
-		patched := append([]byte(nil), textBytes[start:start+int(entry.CodeBytes)]...)
+		patched := append([]byte(nil), patchedRange...)
+		if sectionErr := validateSelectedSectionV1(
+			"RData", rdataBytes, rdata, layout.RDataBase, object.RData,
+			entry.RDataDigest, layout.EntryIndex,
+		); sectionErr != nil {
+			return nil, nil, nil, sectionErr
+		}
+		if sectionErr := validateSelectedSectionV1(
+			"Data", dataBytes, data, layout.DataBase, object.Data,
+			entry.DataDigest, layout.EntryIndex,
+		); sectionErr != nil {
+			return nil, nil, nil, sectionErr
+		}
+
 		preimage := append([]byte(nil), patched...)
+		relocationCounts, relocationErr := validateOrdinaryRelocationsV1(
+			preimage, patched, layout, layouts,
+		)
+		if relocationErr != nil {
+			return nil, nil, nil, relocationErr
+		}
 		entrySites := entrySitesV1(bundle.Manifest, entry)
 		for _, site := range entrySites {
-			fact, siteErr := validateInjectionSiteV1(preimage, patched, base, site, targetBases)
+			fact, siteErr := validateInjectionSiteV1(
+				preimage, patched, layout.CodeBase, site, targetBases,
+			)
 			if siteErr != nil {
-				return nil, nil, fmt.Errorf("RTM2113 entry %d site %d: %w", entryIndex, site.SiteOrdinal, siteErr)
+				return nil, nil, nil, fmt.Errorf(
+					"RTM2113 entry %d site %d: %w",
+					layout.EntryIndex,
+					site.SiteOrdinal,
+					siteErr,
+				)
 			}
 			siteFacts = append(siteFacts, fact)
 		}
-		if sha256.Sum256(preimage) != entry.CodeDigest {
-			return nil, nil, fmt.Errorf("RTM2113 selected entry %d unpatched Code digest mismatch", entryIndex)
+		if !bytes.Equal(preimage, object.Code) || sha256.Sum256(preimage) != entry.CodeDigest {
+			return nil, nil, nil, fmt.Errorf(
+				"RTM2113 selected entry %d unpatched Code digest mismatch",
+				layout.EntryIndex,
+			)
 		}
+		entryResolved, resolveErr := resolvedTargetFactsV1(
+			layout,
+			layouts,
+			relocationCounts,
+		)
+		if resolveErr != nil {
+			return nil, nil, nil, resolveErr
+		}
+		resolvedFacts = append(resolvedFacts, entryResolved...)
 		selected = append(selected, selectedEntryFactV1{
-			EntryIndex: entryIndex, Role: int(entry.Role), Profile: int(entry.Profile), Module: entry.Module,
-			GeneratorVersion: entry.GeneratorVersion, TransformVersion: entry.TransformVersion,
-			RequirementBits: fmt.Sprintf("0x%016x", entry.RequirementBits), WireBytes: entry.PreinjectionWireBytes,
-			CodeBytes: entry.CodeBytes, RDataBytes: entry.RDataBytes, DataBytes: entry.DataBytes,
-			ObjectTableImageBytes: entry.ObjectTableImageBytes, OrdinaryRelocCount: entry.OrdinaryRelocCount,
-			OrdinaryRelocBytes: entry.CanonicalRelocBytes, AllowedTargetCount: entry.AllowedTargetCount,
-			PrivilegedSiteCount: entry.PrivilegedSiteCount,
-			CodeSHA256:          digestStringV1(entry.CodeDigest), RDataSHA256: digestStringV1(entry.RDataDigest),
-			DataSHA256: digestStringV1(entry.DataDigest), ObjectTableImageSHA256: digestStringV1(entry.ObjectTableImageDigest),
-			OrdinaryRelocSHA256: digestStringV1(entry.OrdinaryRelocDigest), PrivilegedSiteSHA256: digestStringV1(entry.PrivilegedSiteDigest),
-			PreinjectionWireSHA256: digestStringV1(entry.PreinjectionWireDigest), AllowedTargetSetSHA256: digestStringV1(entry.AllowedTargetSetDigest),
-			DeclarationSHA256: digestStringV1(entry.DeclarationDigest), PatchedCodeSHA256: digestStringV1(sha256.Sum256(patched)),
-			Origin: "sealed-link-invocation-v1", PermitConsumed: true, PlacementConsumed: true,
+			EntryIndex:                layout.EntryIndex,
+			Role:                      int(entry.Role),
+			Profile:                   int(entry.Profile),
+			Module:                    entry.Module,
+			GeneratorVersion:          entry.GeneratorVersion,
+			TransformVersion:          entry.TransformVersion,
+			RequirementBits:           fmt.Sprintf("0x%016x", entry.RequirementBits),
+			WireBytes:                 entry.PreinjectionWireBytes,
+			CodeBytes:                 entry.CodeBytes,
+			RDataBytes:                entry.RDataBytes,
+			DataBytes:                 entry.DataBytes,
+			ObjectTableImageBytes:     entry.ObjectTableImageBytes,
+			OrdinaryRelocCount:        entry.OrdinaryRelocCount,
+			OrdinaryRelocBytes:        entry.CanonicalRelocBytes,
+			AllowedTargetCount:        entry.AllowedTargetCount,
+			PrivilegedSiteCount:       entry.PrivilegedSiteCount,
+			CodeSHA256:                digestStringV1(entry.CodeDigest),
+			RDataSHA256:               digestStringV1(entry.RDataDigest),
+			DataSHA256:                digestStringV1(entry.DataDigest),
+			ObjectTableImageSHA256:    digestStringV1(entry.ObjectTableImageDigest),
+			OrdinaryRelocSHA256:       digestStringV1(entry.OrdinaryRelocDigest),
+			PrivilegedSiteSHA256:      digestStringV1(entry.PrivilegedSiteDigest),
+			PreinjectionWireSHA256:    digestStringV1(entry.PreinjectionWireDigest),
+			AllowedTargetSetSHA256:    digestStringV1(entry.AllowedTargetSetDigest),
+			DeclarationSHA256:         digestStringV1(entry.DeclarationDigest),
+			PatchedCodeSHA256:         digestStringV1(sha256.Sum256(patched)),
+			Origin:                    "sealed-link-invocation-v1",
+			PermitConsumed:            true,
+			PlacementConsumed:         true,
 			EvidenceStopSyscallOffset: entry.EvidenceStopSyscallOffset,
 		})
 	}
@@ -509,7 +719,412 @@ func validateTrustedCodeV1(
 		}
 		return siteFacts[i].SiteOrdinal < siteFacts[j].SiteOrdinal
 	})
-	return selected, siteFacts, nil
+	return selected, resolvedFacts, siteFacts, nil
+}
+
+func trustedRDataBasesV1(
+	section *debugelf.Section,
+	profileBase uint64,
+	providerBytes int,
+	coordinatorBytes int,
+) ([2]uint64, error) {
+	bases := [2]uint64{profileBase, profileBase}
+	if profileBase < section.Addr || profileBase-section.Addr > section.Size {
+		return bases, fmt.Errorf("RTM2112 trusted RData boundary is outside .rodata")
+	}
+	cursor := profileBase
+	for index, extent := range []int{coordinatorBytes, providerBytes} {
+		if extent == 0 {
+			continue
+		}
+		span := alignUpU64V1(uint64(extent), 64)
+		if cursor < span {
+			return bases, fmt.Errorf("RTM2112 trusted RData extent underflow")
+		}
+		base := cursor - span
+		if base < section.Addr || base%64 != 0 {
+			return bases, fmt.Errorf("RTM2112 trusted RData alignment mismatch")
+		}
+		bases[1-index] = base
+		cursor = base
+	}
+	return bases, nil
+}
+
+func trustedDataBasesV1(
+	section *debugelf.Section,
+	providerBytes int,
+	coordinatorBytes int,
+) ([2]uint64, error) {
+	if section.Addr > math.MaxUint64-section.Size {
+		return [2]uint64{}, fmt.Errorf("RTM2112 trusted Data section overflow")
+	}
+	end := section.Addr + section.Size
+	bases := [2]uint64{end, end}
+	cursor := end
+	if coordinatorBytes != 0 {
+		if cursor < uint64(coordinatorBytes) {
+			return bases, fmt.Errorf("RTM2112 trusted coordinator Data underflow")
+		}
+		bases[1] = cursor - uint64(coordinatorBytes)
+		if bases[1] < section.Addr || bases[1]%64 != 0 {
+			return bases, fmt.Errorf("RTM2112 trusted coordinator Data alignment mismatch")
+		}
+		cursor = bases[1]
+	}
+	if providerBytes != 0 {
+		span := uint64(providerBytes)
+		if coordinatorBytes != 0 {
+			span = alignUpU64V1(span, 64)
+		}
+		if cursor < span {
+			return bases, fmt.Errorf("RTM2112 trusted provider Data underflow")
+		}
+		bases[0] = cursor - span
+		if bases[0] < section.Addr || bases[0]%64 != 0 {
+			return bases, fmt.Errorf("RTM2112 trusted provider Data alignment mismatch")
+		}
+	}
+	return bases, nil
+}
+
+func selectedSectionBytesV1(
+	raw []byte,
+	section *debugelf.Section,
+	base uint64,
+	extent int,
+) ([]byte, error) {
+	if extent < 0 || base < section.Addr || base-section.Addr > section.Size ||
+		uint64(extent) > section.Size-(base-section.Addr) {
+		return nil, fmt.Errorf("range is outside section")
+	}
+	offset := base - section.Addr
+	if offset > uint64(len(raw)) || uint64(extent) > uint64(len(raw))-offset {
+		return nil, fmt.Errorf("range has no file bytes")
+	}
+	return raw[int(offset) : int(offset)+extent], nil
+}
+
+func validateSelectedSectionV1(
+	name string,
+	raw []byte,
+	section *debugelf.Section,
+	base uint64,
+	want []byte,
+	wantDigest [32]byte,
+	entryIndex int,
+) error {
+	if sha256.Sum256(want) != wantDigest {
+		return fmt.Errorf(
+			"RTM2112 selected entry %d regenerated %s digest mismatch",
+			entryIndex,
+			name,
+		)
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	got, err := selectedSectionBytesV1(raw, section, base, len(want))
+	if err != nil || !bytes.Equal(got, want) || sha256.Sum256(got) != wantDigest {
+		return fmt.Errorf("RTM2112 selected entry %d %s digest mismatch", entryIndex, name)
+	}
+	return nil
+}
+
+func validateOrdinaryRelocationsV1(
+	preimage []byte,
+	patched []byte,
+	source trustedUnitLayoutV1,
+	layouts []trustedUnitLayoutV1,
+) ([]int, error) {
+	counts := make([]int, len(source.Declaration.ClosedTargets))
+	for relocationIndex, relocation := range source.Object.Relocs {
+		kindMask, useMask, targetSection, err := ordinaryRelocationClassV1(relocation.Kind)
+		if err != nil || relocation.Name == "" {
+			return nil, fmt.Errorf(
+				"RTM2112 selected entry %d ordinary relocation %d class mismatch",
+				source.EntryIndex,
+				relocationIndex,
+			)
+		}
+		targetOrdinal := -1
+		for index, target := range source.Declaration.ClosedTargets {
+			if target.Name == relocation.Name && target.RelocKindMask == kindMask &&
+				target.UseMask == useMask {
+				if targetOrdinal != -1 {
+					return nil, fmt.Errorf(
+						"RTM2112 selected entry %d ordinary relocation %d target is ambiguous",
+						source.EntryIndex,
+						relocationIndex,
+					)
+				}
+				targetOrdinal = index
+			}
+		}
+		if targetOrdinal == -1 {
+			return nil, fmt.Errorf(
+				"RTM2112 selected entry %d ordinary relocation %d target is absent",
+				source.EntryIndex,
+				relocationIndex,
+			)
+		}
+		at := uint64(relocation.At)
+		if at > uint64(len(preimage)) || 4 > uint64(len(preimage))-at ||
+			!allZeroV1(source.Object.Code[at:at+4]) {
+			return nil, fmt.Errorf(
+				"RTM2112 selected entry %d ordinary relocation %d placeholder mismatch",
+				source.EntryIndex,
+				relocationIndex,
+			)
+		}
+		resolved, resolveErr := resolveOrdinaryTargetV1(
+			source,
+			layouts,
+			source.Declaration.ClosedTargets[targetOrdinal],
+			relocation.Kind,
+			targetSection,
+		)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		targetBase, targetExtent := trustedSectionLocationV1(resolved.Layout, targetSection)
+		targetOffset := uint64(resolved.Symbol.Offset) + uint64(relocation.Addend)
+		if targetOffset >= uint64(targetExtent) || targetBase > math.MaxUint64-targetOffset ||
+			source.CodeBase > math.MaxUint64-at || source.CodeBase+at > math.MaxUint64-4 {
+			return nil, fmt.Errorf(
+				"RTM2112 selected entry %d ordinary relocation %d range overflow",
+				source.EntryIndex,
+				relocationIndex,
+			)
+		}
+		targetAddress := targetBase + targetOffset
+		patchNext := source.CodeBase + at + 4
+		if targetAddress > math.MaxInt64 || patchNext > math.MaxInt64 {
+			return nil, fmt.Errorf(
+				"RTM2112 selected entry %d ordinary relocation %d address overflow",
+				source.EntryIndex,
+				relocationIndex,
+			)
+		}
+		displacement := int64(targetAddress) - int64(patchNext)
+		if displacement < math.MinInt32 || displacement > math.MaxInt32 {
+			return nil, fmt.Errorf(
+				"RTM2112 selected entry %d ordinary relocation %d displacement overflow",
+				source.EntryIndex,
+				relocationIndex,
+			)
+		}
+		got := binary.LittleEndian.Uint32(patched[at : at+4])
+		if got != uint32(int32(displacement)) {
+			return nil, fmt.Errorf(
+				"RTM2112 selected entry %d ordinary relocation %d displacement mismatch",
+				source.EntryIndex,
+				relocationIndex,
+			)
+		}
+		for index := uint64(0); index < 4; index++ {
+			preimage[at+index] = 0
+		}
+		counts[targetOrdinal]++
+	}
+	return counts, nil
+}
+
+func ordinaryRelocationClassV1(
+	kind tobj.RelocKind,
+) (uint32, uint32, tobj.SymbolSectionV1, error) {
+	switch kind {
+	case tobj.RelocCallRel32:
+		return 1, runtimeobjecttrust.ClosedTargetUseCallV1, tobj.SymbolSectionCodeV1, nil
+	case tobj.RelocRDataDisp32:
+		return 1 << 6, runtimeobjecttrust.ClosedTargetUseDataV1, tobj.SymbolSectionRDataV1, nil
+	case tobj.RelocDataDisp32:
+		return 1 << 7, runtimeobjecttrust.ClosedTargetUseDataV1, tobj.SymbolSectionDataV1, nil
+	default:
+		return 0, 0, 0, fmt.Errorf("unsupported ordinary relocation kind %d", kind)
+	}
+}
+
+func resolveOrdinaryTargetV1(
+	source trustedUnitLayoutV1,
+	layouts []trustedUnitLayoutV1,
+	target runtimeobjecttrust.ClosedTargetV1,
+	kind tobj.RelocKind,
+	section tobj.SymbolSectionV1,
+) (resolvedOrdinaryTargetV1, error) {
+	resolved := resolvedOrdinaryTargetV1{
+		Layout: source, Section: section, Provenance: "same-trusted-unit",
+		ResolvedEntryIndex: source.EntryIndex,
+	}
+	switch target.Namespace {
+	case runtimeobjecttrust.ClosedTargetNamespaceLocalV1:
+	case runtimeobjecttrust.ClosedTargetNamespaceOtherRoleV1:
+		if source.Entry.Role != runtimeobjecttrust.RoleLifecycleCoordinator ||
+			kind != tobj.RelocCallRel32 || len(layouts) != 2 ||
+			layouts[0].Entry.Role != runtimeobjecttrust.RoleMemrtProvider ||
+			layouts[0].Entry.Profile != source.Entry.Profile {
+			return resolved, fmt.Errorf(
+				"RTM2112 selected entry %d closed target %q provenance mismatch",
+				source.EntryIndex,
+				target.Name,
+			)
+		}
+		resolved.Layout = layouts[0]
+		resolved.Provenance = "other-selected-trusted-role"
+		resolved.ResolvedEntryIndex = layouts[0].EntryIndex
+		resolved.PreLTORootPreserved = true
+	case runtimeobjecttrust.ClosedTargetNamespaceSynthesizedV1:
+		return resolved, fmt.Errorf(
+			"RTM2112 selected entry %d synthesized closed target %q is absent",
+			source.EntryIndex,
+			target.Name,
+		)
+	default:
+		return resolved, fmt.Errorf(
+			"RTM2112 selected entry %d closed target %q namespace mismatch",
+			source.EntryIndex,
+			target.Name,
+		)
+	}
+	var symbol *tobj.Symbol
+	for index := range resolved.Layout.Object.Symbols {
+		candidate := &resolved.Layout.Object.Symbols[index]
+		if candidate.Name != target.Name {
+			continue
+		}
+		if symbol != nil {
+			return resolved, fmt.Errorf(
+				"RTM2112 selected entry %d closed target %q is ambiguous",
+				source.EntryIndex,
+				target.Name,
+			)
+		}
+		symbol = candidate
+	}
+	if symbol == nil || symbol.Section != section {
+		return resolved, fmt.Errorf(
+			"RTM2112 selected entry %d closed target %q section mismatch",
+			source.EntryIndex,
+			target.Name,
+		)
+	}
+	zero := [32]byte{}
+	if target.UseMask == runtimeobjecttrust.ClosedTargetUseCallV1 {
+		if !symbol.HasSignature || !symbol.HasContractDigest ||
+			symbol.ContractDigest != target.ContractDigest ||
+			!symbol.HasCallABIDigest ||
+			symbol.CallABIDigest != target.CallABIDigest {
+			return resolved, fmt.Errorf(
+				"RTM2112 selected entry %d call target %q identity mismatch",
+				source.EntryIndex,
+				target.Name,
+			)
+		}
+	} else if symbol.HasCallABIDigest || symbol.CallABIDigest != zero {
+		return resolved, fmt.Errorf(
+			"RTM2112 selected entry %d data target %q carries call ABI",
+			source.EntryIndex,
+			target.Name,
+		)
+	} else if target.ContractDigest == zero {
+		if symbol.HasContractDigest || symbol.ContractDigest != zero {
+			return resolved, fmt.Errorf(
+				"RTM2112 selected entry %d local data target %q contract mismatch",
+				source.EntryIndex,
+				target.Name,
+			)
+		}
+	} else if !symbol.HasContractDigest || symbol.ContractDigest != target.ContractDigest {
+		return resolved, fmt.Errorf(
+			"RTM2112 selected entry %d data target %q identity mismatch",
+			source.EntryIndex,
+			target.Name,
+		)
+	}
+	resolved.Symbol = *symbol
+	return resolved, nil
+}
+
+func trustedSectionLocationV1(
+	layout trustedUnitLayoutV1,
+	section tobj.SymbolSectionV1,
+) (uint64, int) {
+	switch section {
+	case tobj.SymbolSectionCodeV1:
+		return layout.CodeBase, len(layout.Object.Code)
+	case tobj.SymbolSectionRDataV1:
+		return layout.RDataBase, len(layout.Object.RData)
+	case tobj.SymbolSectionDataV1:
+		return layout.DataBase, len(layout.Object.Data)
+	default:
+		return 0, 0
+	}
+}
+
+func resolvedTargetFactsV1(
+	source trustedUnitLayoutV1,
+	layouts []trustedUnitLayoutV1,
+	counts []int,
+) ([]resolvedClosedTargetFactV1, error) {
+	if len(counts) != len(source.Declaration.ClosedTargets) {
+		return nil, fmt.Errorf(
+			"RTM2112 selected entry %d closed-target count mismatch",
+			source.EntryIndex,
+		)
+	}
+	facts := make([]resolvedClosedTargetFactV1, 0, len(counts))
+	for ordinal, target := range source.Declaration.ClosedTargets {
+		kind, section, err := ordinaryKindForMaskV1(target.RelocKindMask)
+		if err != nil || counts[ordinal] == 0 {
+			return nil, fmt.Errorf(
+				"RTM2112 selected entry %d closed target %d has no exact relocation",
+				source.EntryIndex,
+				ordinal,
+			)
+		}
+		resolved, resolveErr := resolveOrdinaryTargetV1(source, layouts, target, kind, section)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		base, extent := trustedSectionLocationV1(resolved.Layout, section)
+		if uint64(resolved.Symbol.Offset) >= uint64(extent) ||
+			base > math.MaxUint64-uint64(resolved.Symbol.Offset) {
+			return nil, fmt.Errorf(
+				"RTM2112 selected entry %d closed target %d range mismatch",
+				source.EntryIndex,
+				ordinal,
+			)
+		}
+		facts = append(facts, resolvedClosedTargetFactV1{
+			EntryIndex:          source.EntryIndex,
+			TargetOrdinal:       ordinal,
+			Namespace:           uint32(target.Namespace),
+			Name:                target.Name,
+			RelocKindMask:       target.RelocKindMask,
+			UseMask:             target.UseMask,
+			ContractSHA256:      digestStringV1(target.ContractDigest),
+			CallABISHA256:       digestStringV1(target.CallABIDigest),
+			ResolvedProvenance:  resolved.Provenance,
+			ResolvedEntryIndex:  resolved.ResolvedEntryIndex,
+			ResolvedLinkVAddr:   fmt.Sprintf("0x%016x", base+uint64(resolved.Symbol.Offset)),
+			RelocationCount:     counts[ordinal],
+			PreLTORootPreserved: resolved.PreLTORootPreserved,
+		})
+	}
+	return facts, nil
+}
+
+func ordinaryKindForMaskV1(mask uint32) (tobj.RelocKind, tobj.SymbolSectionV1, error) {
+	switch mask {
+	case 1:
+		return tobj.RelocCallRel32, tobj.SymbolSectionCodeV1, nil
+	case 1 << 6:
+		return tobj.RelocRDataDisp32, tobj.SymbolSectionRDataV1, nil
+	case 1 << 7:
+		return tobj.RelocDataDisp32, tobj.SymbolSectionDataV1, nil
+	default:
+		return 0, 0, fmt.Errorf("invalid closed-target relocation mask %d", mask)
+	}
 }
 
 func validateInjectionSiteV1(
@@ -527,7 +1142,9 @@ func validateInjectionSiteV1(
 		site.PatchOffset > uint64(len(preimage)) || 4 > uint64(len(preimage))-site.PatchOffset {
 		return fact, fmt.Errorf("site geometry mismatch")
 	}
-	instruction := append([]byte(nil), patched[site.InstructionOffset:site.InstructionOffset+uint64(site.InstructionBytes)]...)
+	instruction := append(
+		[]byte(nil),
+		patched[site.InstructionOffset:site.InstructionOffset+uint64(site.InstructionBytes)]...)
 	patchInInstruction := int(site.PatchOffset - site.InstructionOffset)
 	for index := 0; index < 4; index++ {
 		instruction[patchInInstruction+index] = 0
@@ -542,7 +1159,8 @@ func validateInjectionSiteV1(
 	default:
 		return fact, fmt.Errorf("unknown patch kind %d", site.PatchKind)
 	}
-	if !bytes.Equal(instruction, wantTemplate) || sha256.Sum256(wantTemplate) != site.InstructionTemplate {
+	if !bytes.Equal(instruction, wantTemplate) ||
+		sha256.Sum256(wantTemplate) != site.InstructionTemplate {
 		return fact, fmt.Errorf("instruction decoder/template mismatch")
 	}
 	encoded := binary.LittleEndian.Uint32(patched[site.PatchOffset : site.PatchOffset+4])
@@ -557,15 +1175,26 @@ func validateInjectionSiteV1(
 		return fact, fmt.Errorf("decoded target %#x, want %#x", decoded, target)
 	}
 	return injectionSiteFactV1{
-		EntryIndex: site.EntryIndex, SiteOrdinal: site.SiteOrdinal,
-		SourceSection: uint32(site.SourceSection), PatchKind: uint32(site.PatchKind),
-		InstructionOffset: site.InstructionOffset, PatchOffset: site.PatchOffset, PatchWidth: site.PatchWidth,
-		TargetKind: uint32(site.TargetKind), TargetOffset: site.TargetOffset, Formula: uint32(site.Formula),
-		InstructionBytes: site.InstructionBytes, DisplacementOffset: site.DisplacementOffset,
-		AccessClass: uint32(site.AccessClass), AccessBytes: site.AccessBytes,
-		InstructionTemplateSHA256: digestStringV1(site.InstructionTemplate), PlaceholderVerified: true,
-		FinalPatchLinkVAddr: fmt.Sprintf("0x%016x", patchVA), FinalTargetLinkVAddr: fmt.Sprintf("0x%016x", target),
-		EncodedI32: fmt.Sprintf("0x%08x", encoded), DecodedTargetLinkVAddr: fmt.Sprintf("0x%016x", decoded),
+		EntryIndex:                site.EntryIndex,
+		SiteOrdinal:               site.SiteOrdinal,
+		SourceSection:             uint32(site.SourceSection),
+		PatchKind:                 uint32(site.PatchKind),
+		InstructionOffset:         site.InstructionOffset,
+		PatchOffset:               site.PatchOffset,
+		PatchWidth:                site.PatchWidth,
+		TargetKind:                uint32(site.TargetKind),
+		TargetOffset:              site.TargetOffset,
+		Formula:                   uint32(site.Formula),
+		InstructionBytes:          site.InstructionBytes,
+		DisplacementOffset:        site.DisplacementOffset,
+		AccessClass:               uint32(site.AccessClass),
+		AccessBytes:               site.AccessBytes,
+		InstructionTemplateSHA256: digestStringV1(site.InstructionTemplate),
+		PlaceholderVerified:       true,
+		FinalPatchLinkVAddr:       fmt.Sprintf("0x%016x", patchVA),
+		FinalTargetLinkVAddr:      fmt.Sprintf("0x%016x", target),
+		EncodedI32:                fmt.Sprintf("0x%08x", encoded),
+		DecodedTargetLinkVAddr:    fmt.Sprintf("0x%016x", decoded),
 	}, nil
 }
 

@@ -143,13 +143,13 @@ type memoryTypedOwnerKeyV2 struct {
 
 type MemoryTypedOwnerArenaV2 struct {
 	descriptor MemoryTypedOwnerArenaDescriptorV2
+	arenaBase  uint64
 	backing    *memoryTypedOwnerArenaBackingV2
 }
 
 type memoryTypedOwnerArenaBackingV2 struct {
-	mu        sync.RWMutex
-	rows      map[memoryTypedOwnerKeyV2]MemoryTypedOwnerSnapshotV2
-	boundMask uint64
+	mu   sync.RWMutex
+	rows map[memoryTypedOwnerKeyV2]MemoryTypedOwnerSnapshotV2
 }
 
 func NewMemoryTypedOwnerArenaV2(
@@ -169,6 +169,7 @@ func NewMemoryTypedOwnerArenaV2(
 	}
 	return &MemoryTypedOwnerArenaV2{
 		descriptor: descriptor,
+		arenaBase:  memoryTypedOwnerArenaBaseV2(class),
 		backing: &memoryTypedOwnerArenaBackingV2{
 			rows: make(map[memoryTypedOwnerKeyV2]MemoryTypedOwnerSnapshotV2),
 		},
@@ -195,9 +196,11 @@ func NewMemorySurfaceTypedOwnerArenasV2(
 	}
 	return &MemoryTypedOwnerArenaV2{
 			descriptor: renderDescriptor,
+			arenaBase:  memoryTypedOwnerArenaBaseV2(MemoryTypedOwnerResolverSurfaceRenderV2),
 			backing:    backing,
 		}, &MemoryTypedOwnerArenaV2{
 			descriptor: textDescriptor,
+			arenaBase:  memoryTypedOwnerArenaBaseV2(MemoryTypedOwnerResolverSurfaceRenderV2),
 			backing:    backing,
 		}, nil
 }
@@ -363,17 +366,6 @@ func (arena *MemoryTypedOwnerArenaV2) OwnerSnapshotV2(
 	return row, true
 }
 
-func (arena *MemoryTypedOwnerArenaV2) bindV2() bool {
-	arena.backing.mu.Lock()
-	defer arena.backing.mu.Unlock()
-	bit := uint64(1) << (uint32(arena.descriptor.ResolverClass) - 1)
-	if arena.backing.boundMask&bit != 0 {
-		return false
-	}
-	arena.backing.boundMask |= bit
-	return true
-}
-
 func (arena *MemoryTypedOwnerArenaV2) sharesBackingV2(
 	other *MemoryTypedOwnerArenaV2,
 ) bool {
@@ -525,11 +517,12 @@ type MemoryAllocatorAuthoritySnapshotV1 struct {
 }
 
 type MemoryTypedOwnerDirectorySnapshotV2 struct {
-	Active     bool
-	Quiescing  bool
-	Generation uint32
-	EntryCount uint32
-	BoundMask  uint64
+	Active         bool
+	Quiescing      bool
+	Generation     uint32
+	OperationCount uint32
+	EntryCount     uint32
+	BoundMask      uint64
 }
 
 type MemoryRuntimeV2FatalError struct {
@@ -616,9 +609,7 @@ type MemoryAllocatorV2 struct {
 	mu sync.Mutex
 
 	lifecycle           memoryAllocatorV2Lifecycle
-	directoryGeneration uint32
-	directoryQuiescing  bool
-	boundMask           uint64
+	typedOwnerDirectory *MemoryTypedOwnerDirectoryV2
 	ownerArenas         map[MemoryTypedOwnerResolverClassV2]*MemoryTypedOwnerArenaV2
 
 	domains        map[uint32]*memoryDomainSlotRuntimeV2
@@ -664,7 +655,11 @@ func (runtime *MemoryAllocatorV2) InitV2() (
 		DomainHandle:       MemoryProcessRootDomainHandleV2,
 		AllocatorAuthority: MemoryProcessRootAllocatorAuthorityV1,
 	}
-	runtime.directoryGeneration = 1
+	directory, err := NewMemoryTypedOwnerDirectoryV2(1)
+	if err != nil {
+		return MemoryDomainBindingV1{}, MemoryRuntimeV2StatusResourceExhausted
+	}
+	runtime.typedOwnerDirectory = directory
 	runtime.domains[0] = &memoryDomainSlotRuntimeV2{
 		state:      MemoryDomainOpenStateV2,
 		ordinal:    0,
@@ -704,7 +699,7 @@ func (runtime *MemoryAllocatorV2) BindTypedOwnerArenaV2(
 	}
 	runtime.mu.Lock()
 	defer runtime.mu.Unlock()
-	if runtime.lifecycle != memoryAllocatorV2Active || runtime.directoryQuiescing {
+	if runtime.lifecycle != memoryAllocatorV2Active || runtime.typedOwnerDirectory == nil {
 		return runtime.lifecycleStatusLocked()
 	}
 	if descriptor.ResolverClass == MemoryTypedOwnerResolverSurfaceTextV2 {
@@ -718,12 +713,22 @@ func (runtime *MemoryAllocatorV2) BindTypedOwnerArenaV2(
 		runtime.ownerArenas[MemoryTypedOwnerResolverSurfaceTextV2] != nil {
 		return MemoryRuntimeV2StatusStaleHandle
 	}
-	if _, exists := runtime.ownerArenas[descriptor.ResolverClass]; exists ||
-		!arena.bindV2() {
+	if _, exists := runtime.ownerArenas[descriptor.ResolverClass]; exists {
 		return MemoryRuntimeV2StatusStaleHandle
 	}
+	bindDescriptor, err := NewMemoryTypedOwnerBindDescriptorV2(
+		descriptor.ResolverClass,
+		arena.arenaBase,
+		descriptor.ArenaGeneration,
+	)
+	if err != nil {
+		return MemoryRuntimeV2StatusInvalidArgument
+	}
+	bindStatus := runtime.typedOwnerDirectory.BindV2(bindDescriptor, 1)
+	if bindStatus != MemoryRuntimeV2StatusOK {
+		return bindStatus
+	}
 	runtime.ownerArenas[descriptor.ResolverClass] = arena
-	runtime.boundMask |= uint64(1) << (uint32(descriptor.ResolverClass) - 1)
 	return MemoryRuntimeV2StatusOK
 }
 
@@ -733,13 +738,25 @@ func (runtime *MemoryAllocatorV2) TypedOwnerDirectorySnapshotV2() MemoryTypedOwn
 	}
 	runtime.mu.Lock()
 	defer runtime.mu.Unlock()
-	return MemoryTypedOwnerDirectorySnapshotV2{
-		Active:     runtime.lifecycle == memoryAllocatorV2Active && !runtime.directoryQuiescing,
-		Quiescing:  runtime.directoryQuiescing,
-		Generation: runtime.directoryGeneration,
-		EntryCount: 6,
-		BoundMask:  runtime.boundMask,
+	if runtime.typedOwnerDirectory == nil {
+		return MemoryTypedOwnerDirectorySnapshotV2{}
 	}
+	return runtime.typedOwnerDirectory.SnapshotV2()
+}
+
+func (runtime *MemoryAllocatorV2) QuiesceTypedOwnerDirectoryV2() MemoryRuntimeV2StatusCode {
+	if runtime == nil {
+		return MemoryRuntimeV2StatusInvalidArgument
+	}
+	runtime.mu.Lock()
+	defer runtime.mu.Unlock()
+	if status := runtime.lifecycleStatusLocked(); status != MemoryRuntimeV2StatusOK {
+		return status
+	}
+	if runtime.typedOwnerDirectory == nil {
+		return MemoryRuntimeV2StatusNotInitialized
+	}
+	return runtime.typedOwnerDirectory.QuiesceV2()
 }
 
 func (runtime *MemoryAllocatorV2) DomainOpenV2(
@@ -753,6 +770,14 @@ func (runtime *MemoryAllocatorV2) DomainOpenV2(
 	if status := runtime.lifecycleStatusLocked(); status != MemoryRuntimeV2StatusOK {
 		return MemoryDomainBindingV1{}, status
 	}
+	if runtime.typedOwnerDirectory == nil {
+		return MemoryDomainBindingV1{}, MemoryRuntimeV2StatusNotInitialized
+	}
+	directoryOperation, status := runtime.typedOwnerDirectory.AcquireOperationV2()
+	if status != MemoryRuntimeV2StatusOK {
+		return MemoryDomainBindingV1{}, status
+	}
+	defer directoryOperation.ReleaseV2()
 	parent, status := runtime.resolveActiveBindingLocked(request.Parent)
 	if status != MemoryRuntimeV2StatusOK {
 		return MemoryDomainBindingV1{}, status
@@ -766,7 +791,10 @@ func (runtime *MemoryAllocatorV2) DomainOpenV2(
 		return MemoryDomainBindingV1{}, MemoryRuntimeV2StatusInvalidArgument
 	}
 	arena, bound := runtime.ownerArenas[class]
-	if !bound || runtime.boundMask&(uint64(1)<<(uint32(class)-1)) == 0 {
+	directoryEntry, entryOK := runtime.typedOwnerDirectory.EntrySnapshotV2(class)
+	if !bound || !entryOK || directoryEntry.State != MemoryTypedOwnerDirectoryEntryActiveV2 ||
+		directoryEntry.Descriptor.ArenaBase != arena.arenaBase ||
+		directoryEntry.Descriptor.ArenaGeneration != arena.descriptor.ArenaGeneration {
 		return MemoryDomainBindingV1{}, MemoryRuntimeV2StatusStaleHandle
 	}
 	owner, ok := arena.OwnerSnapshotV2(request.Owner)
@@ -846,6 +874,10 @@ func (runtime *MemoryAllocatorV2) DomainOpenV2(
 	runtime.nonprocessLive++
 	authority.state = MemoryAllocatorAuthorityActiveV1
 	domain.state = MemoryDomainOpenStateV2
+	currentEntry, currentOK := runtime.typedOwnerDirectory.EntrySnapshotV2(class)
+	if !currentOK || currentEntry != directoryEntry {
+		panic("memory allocator v2 typed-owner entry changed during domain publication")
+	}
 	return binding, MemoryRuntimeV2StatusOK
 }
 
@@ -1680,7 +1712,13 @@ func (runtime *MemoryAllocatorV2) validateOwnerParentLocked(
 				return MemoryRuntimeV2StatusDomainMismatch
 			}
 			arena, bound := runtime.ownerArenas[MemoryTypedOwnerResolverRuntimeV2]
-			if !bound || runtime.boundMask&(uint64(1)<<(uint32(MemoryTypedOwnerResolverRuntimeV2)-1)) == 0 {
+			entry, entryOK := runtime.typedOwnerDirectory.EntrySnapshotV2(
+				MemoryTypedOwnerResolverRuntimeV2,
+			)
+			if !bound || !entryOK ||
+				entry.State != MemoryTypedOwnerDirectoryEntryActiveV2 ||
+				entry.Descriptor.ArenaBase != arena.arenaBase ||
+				entry.Descriptor.ArenaGeneration != arena.descriptor.ArenaGeneration {
 				return MemoryRuntimeV2StatusStaleHandle
 			}
 			runtimeOwner, ok := arena.OwnerSnapshotV2(owner.Parent)

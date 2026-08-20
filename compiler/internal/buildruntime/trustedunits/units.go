@@ -58,14 +58,17 @@ type RuntimeTrustedUnitV1 struct {
 // linux-x64 runtime units in canonical manifest order. It returns ordinary
 // TOBJ values only; linkcore's unexported origin permit is still required to
 // authenticate and place them.
-func BuildRuntimeTrustedUnitsV1() ([]RuntimeTrustedUnitV1, error) {
+func BuildRuntimeTrustedUnitsV1(provider *tobj.Object) ([]RuntimeTrustedUnitV1, error) {
+	if provider == nil {
+		return nil, fmt.Errorf("runtime trusted unit v1: Memory provider is absent")
+	}
 	units := make([]RuntimeTrustedUnitV1, 0, 4)
 	for _, role := range []uint32{RuntimeTrustedRoleProviderV1, RuntimeTrustedRoleCoordinatorV1} {
 		for _, profile := range []uint32{
 			RuntimeTrustedProfileStandaloneV1,
 			RuntimeTrustedProfileKernelCombinedV1,
 		} {
-			unit, err := buildRuntimeTrustedUnitV1(role, profile)
+			unit, err := buildRuntimeTrustedUnitV1(role, profile, provider)
 			if err != nil {
 				return nil, err
 			}
@@ -75,7 +78,10 @@ func BuildRuntimeTrustedUnitsV1() ([]RuntimeTrustedUnitV1, error) {
 	return units, nil
 }
 
-func buildRuntimeTrustedUnitV1(role, profile uint32) (RuntimeTrustedUnitV1, error) {
+func buildRuntimeTrustedUnitV1(
+	role, profile uint32,
+	provider *tobj.Object,
+) (RuntimeTrustedUnitV1, error) {
 	requirements, err := tobj.NewObjectRequirementProfileV1(
 		"linux-x64",
 		tobj.ObjectRequirementKernelMemrtV1,
@@ -88,6 +94,11 @@ func buildRuntimeTrustedUnitV1(role, profile uint32) (RuntimeTrustedUnitV1, erro
 		GeneratorVersion: 1,
 	}
 	var code []byte
+	var rdata []byte
+	var data []byte
+	var symbols []tobj.Symbol
+	var relocs []tobj.Reloc
+	var closedTargets []RuntimeTrustedClosedTargetV1
 	sites := make([]RuntimeTrustedSiteV1, 0, 12)
 	module, entryName := "", ""
 	switch role {
@@ -95,46 +106,54 @@ func buildRuntimeTrustedUnitV1(role, profile uint32) (RuntimeTrustedUnitV1, erro
 		module = "__memrt"
 		entryName = "__rtm_memrt_provider_entry_v1"
 		unit.FreezeHelperCodeOffset = 0
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 1, 0, 1, 4)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 2, 0, 1, 4)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 3, 0, 3, 8)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 4, 0, 4, 192)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 5, 0, 7, 128)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 6, 0, 8, 525376)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 6, 0, 9, 528384)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 6, 0, 10, 528384)
+		var freezeRootSlotPatchAt []uint32
+		code, sites, freezeRootSlotPatchAt, err = buildRuntimeTrustedFreezeHelperV1(profile)
+		if err != nil {
+			return RuntimeTrustedUnitV1{}, err
+		}
+		code, rdata, data, symbols, relocs, sites, closedTargets, err =
+			buildRuntimeTrustedMemrtProviderV1(
+				profile,
+				provider,
+				code,
+				sites,
+				freezeRootSlotPatchAt,
+				&requirements,
+			)
+		if err != nil {
+			return RuntimeTrustedUnitV1{}, err
+		}
 	case RuntimeTrustedRoleCoordinatorV1:
 		module = "__tetra_lifecycle_coordinator"
 		entryName = "__rtm_lifecycle_coordinator_entry_v1"
-		appendRuntimeTrustedCallSiteV1(&code, &sites, 0)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 1, 0, 1, 4)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 2, 0, 1, 4)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 3, 192, 3, 8)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 5, 128, 7, 832)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 5, 960, 7, 384)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 5, 0, 9, 4096)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 5, 0, 10, 4096)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 3, 0, 9, 4096)
-		appendRuntimeTrustedLEASiteV1(&code, &sites, 3, 0, 10, 4096)
-		if profile == RuntimeTrustedProfileKernelCombinedV1 {
-			appendRuntimeEvidenceStopBlockV1(&code, &unit)
+		code, rdata, data, symbols, relocs, sites, closedTargets, err =
+			buildRuntimeTrustedLifecycleCoordinatorV1(profile, &requirements, &unit)
+		if err != nil {
+			return RuntimeTrustedUnitV1{}, err
 		}
 	default:
 		return RuntimeTrustedUnitV1{}, fmt.Errorf("runtime trusted unit v1: unknown role %d", role)
 	}
-	if profile != RuntimeTrustedProfileStandaloneV1 && profile != RuntimeTrustedProfileKernelCombinedV1 {
-		return RuntimeTrustedUnitV1{}, fmt.Errorf("runtime trusted unit v1: unknown profile %d", profile)
+	if profile != RuntimeTrustedProfileStandaloneV1 &&
+		profile != RuntimeTrustedProfileKernelCombinedV1 {
+		return RuntimeTrustedUnitV1{}, fmt.Errorf(
+			"runtime trusted unit v1: unknown profile %d",
+			profile,
+		)
 	}
-	code = append(code, 0x31, 0xc0, 0xc3) // xor eax,eax; ret
 	unit.Sites = sites
+	unit.ClosedTargets = closedTargets
+	if len(symbols) == 0 {
+		symbols = []tobj.Symbol{{
+			Name: entryName, Section: tobj.SymbolSectionCodeV1, Offset: 0,
+		}}
+	}
 	unit.Object = &tobj.Object{
 		Target: "linux-x64", Module: module,
 		CompilerVersion:    "tetra-runtime-trusted-unit-v1",
 		RequirementProfile: &requirements,
-		Code:               code,
-		Symbols: []tobj.Symbol{{
-			Name: entryName, Section: tobj.SymbolSectionCodeV1, Offset: 0,
-		}},
+		Code:               code, RData: rdata, Data: data,
+		Symbols: symbols, Relocs: relocs,
 	}
 	if _, err := tobj.MarshalObject(unit.Object); err != nil {
 		return RuntimeTrustedUnitV1{}, fmt.Errorf("runtime trusted unit v1: %w", err)

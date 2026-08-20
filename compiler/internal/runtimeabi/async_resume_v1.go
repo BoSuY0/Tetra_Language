@@ -42,7 +42,9 @@ type AsyncFrameV1 struct {
 
 func SuspendAsyncFrameV1(request AsyncSuspendRequestV1) (AsyncFrameV1, error) {
 	if !validMemoryDomainOwnerIdentityV1(request.Owner) {
-		return AsyncFrameV1{}, fmt.Errorf("async suspend: invalid generation-checked owner identity")
+		return AsyncFrameV1{}, fmt.Errorf(
+			"async suspend: invalid generation-checked owner identity",
+		)
 	}
 	if request.State == 0 {
 		return AsyncFrameV1{}, fmt.Errorf("async suspend: continuation state must be nonzero")
@@ -109,9 +111,14 @@ func (runtime *MemoryAllocatorV2) ResolveOwnerBindingV2(
 	if status := runtime.lifecycleStatusLocked(); status != MemoryRuntimeV2StatusOK {
 		return MemoryDomainBindingV1{}, status
 	}
-	if runtime.directoryQuiescing {
-		return MemoryDomainBindingV1{}, MemoryRuntimeV2StatusShutDown
+	if runtime.typedOwnerDirectory == nil {
+		return MemoryDomainBindingV1{}, MemoryRuntimeV2StatusNotInitialized
 	}
+	directoryOperation, status := runtime.typedOwnerDirectory.AcquireOperationV2()
+	if status != MemoryRuntimeV2StatusOK {
+		return MemoryDomainBindingV1{}, status
+	}
+	defer directoryOperation.ReleaseV2()
 	if owner.Kind == MemoryDomainOwnerProcessV2 {
 		if owner.Handle != 1 || owner.Generation != 1 {
 			return MemoryDomainBindingV1{}, MemoryRuntimeV2StatusStaleHandle
@@ -135,7 +142,10 @@ func (runtime *MemoryAllocatorV2) ResolveOwnerBindingV2(
 		return MemoryDomainBindingV1{}, MemoryRuntimeV2StatusInvalidArgument
 	}
 	arena, bound := runtime.ownerArenas[class]
-	if !bound || runtime.boundMask&(uint64(1)<<(uint32(class)-1)) == 0 {
+	entry, entryOK := runtime.typedOwnerDirectory.EntrySnapshotV2(class)
+	if !bound || !entryOK || entry.State != MemoryTypedOwnerDirectoryEntryActiveV2 ||
+		entry.Descriptor.ArenaBase != arena.arenaBase ||
+		entry.Descriptor.ArenaGeneration != arena.descriptor.ArenaGeneration {
 		return MemoryDomainBindingV1{}, MemoryRuntimeV2StatusStaleHandle
 	}
 	snapshot, ok := arena.OwnerSnapshotV2(owner)

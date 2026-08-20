@@ -987,7 +987,7 @@ func emitTelemetryRemoteEnqueue(ctx memoryRuntimeDropEmitter, span bool) {
 		)
 	}
 	addProcessAndClass(e)
-	emitTelemetryLoadWorkerBase(e, dropLocalOwnerTLS)
+	emitTelemetryLoadWorkerBase(e, dropLocalRemoteOwnerTLS)
 	for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
 		runtimeabi.MemoryTelemetryV3CounterRemoteEnqueue,
 		runtimeabi.MemoryTelemetryV3CounterRemotePending,
@@ -1005,24 +1005,48 @@ func emitTelemetryRemoteDrain(e *x64.Emitter, span bool) {
 	if span {
 		emitTelemetrySelectRemoteSpanClass(e)
 	}
+	usableLocal := allocateLocalRemoteMapping
+	if span {
+		usableLocal = allocateLocalSpanBlockSize
+	}
+	emitTelemetryRemoteDrainAt(
+		e,
+		span,
+		allocateLocalRoot,
+		allocateLocalWorkerTLS,
+		allocateLocalTelemetryRequested,
+		usableLocal,
+		allocateLocalSpanClassIndex,
+	)
+}
+
+func emitTelemetryRemoteDrainAt(
+	e *x64.Emitter,
+	span bool,
+	rootLocal int32,
+	workerLocal int32,
+	requestedLocal int32,
+	usableLocal int32,
+	classLocal int32,
+) {
 	for scope := 0; scope < 3; scope++ {
 		switch scope {
 		case 0:
-			emitTelemetryLoadProcessBase(e, allocateLocalRoot)
+			emitTelemetryLoadProcessBase(e, rootLocal)
 		case 1:
-			emitTelemetryLoadWorkerBase(e, allocateLocalWorkerTLS)
+			emitTelemetryLoadWorkerBase(e, workerLocal)
 		case 2:
 			if span {
 				emitTelemetryLoadClassBase(
 					e,
-					allocateLocalRoot,
-					allocateLocalSpanClassIndex,
+					rootLocal,
+					classLocal,
 					0,
 				)
 			} else {
 				emitTelemetryLoadClassBase(
 					e,
-					allocateLocalRoot,
+					rootLocal,
 					0,
 					int(runtimeabi.MemoryTelemetryV3DirectClassID),
 				)
@@ -1031,14 +1055,10 @@ func emitTelemetryRemoteDrain(e *x64.Emitter, span bool) {
 		emitTelemetryAddLocalCounter(
 			e,
 			runtimeabi.MemoryTelemetryV3CounterRequestedBytes,
-			allocateLocalTelemetryRequested,
+			requestedLocal,
 			0,
 			true,
 		)
-		usableLocal := allocateLocalRemoteMapping
-		if span {
-			usableLocal = allocateLocalSpanBlockSize
-		}
 		for _, counter := range []runtimeabi.MemoryTelemetryV3CounterID{
 			runtimeabi.MemoryTelemetryV3CounterUsableBytes,
 			runtimeabi.MemoryTelemetryV3CounterLiveBytes,
@@ -1086,24 +1106,44 @@ func emitTelemetryRemoteMappingTransition(
 	span bool,
 	cached bool,
 ) {
+	emitTelemetryRemoteMappingTransitionAt(
+		e,
+		span,
+		cached,
+		allocateLocalRoot,
+		allocateLocalWorkerTLS,
+		allocateLocalRemoteMapping,
+		allocateLocalSpanClassIndex,
+	)
+}
+
+func emitTelemetryRemoteMappingTransitionAt(
+	e *x64.Emitter,
+	span bool,
+	cached bool,
+	rootLocal int32,
+	workerLocal int32,
+	mappingLocal int32,
+	classLocal int32,
+) {
 	for scope := 0; scope < 3; scope++ {
 		switch scope {
 		case 0:
-			emitTelemetryLoadProcessBase(e, allocateLocalRoot)
+			emitTelemetryLoadProcessBase(e, rootLocal)
 		case 1:
-			emitTelemetryLoadWorkerBase(e, allocateLocalWorkerTLS)
+			emitTelemetryLoadWorkerBase(e, workerLocal)
 		case 2:
 			if span {
 				emitTelemetryLoadClassBase(
 					e,
-					allocateLocalRoot,
-					allocateLocalSpanClassIndex,
+					rootLocal,
+					classLocal,
 					0,
 				)
 			} else {
 				emitTelemetryLoadClassBase(
 					e,
-					allocateLocalRoot,
+					rootLocal,
 					0,
 					int(runtimeabi.MemoryTelemetryV3DirectClassID),
 				)
@@ -1112,7 +1152,7 @@ func emitTelemetryRemoteMappingTransition(
 		emitTelemetryAddLocalCounter(
 			e,
 			runtimeabi.MemoryTelemetryV3CounterCommittedBytes,
-			allocateLocalRemoteMapping,
+			mappingLocal,
 			0,
 			true,
 		)
@@ -1124,7 +1164,7 @@ func emitTelemetryRemoteMappingTransition(
 				emitTelemetryAddLocalCounter(
 					e,
 					counter,
-					allocateLocalRemoteMapping,
+					mappingLocal,
 					0,
 					false,
 				)
@@ -1134,14 +1174,14 @@ func emitTelemetryRemoteMappingTransition(
 		emitTelemetryAddLocalCounter(
 			e,
 			runtimeabi.MemoryTelemetryV3CounterReservedBytes,
-			allocateLocalRemoteMapping,
+			mappingLocal,
 			0,
 			true,
 		)
 		emitTelemetryAddLocalCounter(
 			e,
 			runtimeabi.MemoryTelemetryV3CounterReleasedBytes,
-			allocateLocalRemoteMapping,
+			mappingLocal,
 			0,
 			false,
 		)

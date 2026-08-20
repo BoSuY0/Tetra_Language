@@ -2069,8 +2069,11 @@ func emitDomainOpenImmediateForTest(
 	ownerKind runtimeabi.MemoryDomainOwnerKindV2,
 	ownerID uint64,
 	budget uint64,
+	rootProbe ...maintenanceRootProbeForTest,
 ) {
-	emitDomainPrepareTypedOwnerForTest(e, relocs, ownerKind, ownerID, budget)
+	emitDomainPrepareTypedOwnerForTest(
+		e, relocs, ownerKind, ownerID, budget, rootProbe...,
+	)
 	emitDomainMovRdiImm64ForTest(e, parent)
 	parentAuthority := parent
 	if parent == runtimeabi.MemoryProcessRootDomainHandleV2 {
@@ -2190,7 +2193,11 @@ func emitDomainPrepareTypedOwnerForTest(
 	ownerKind runtimeabi.MemoryDomainOwnerKindV2,
 	ownerID uint64,
 	budget uint64,
+	rootProbe ...maintenanceRootProbeForTest,
 ) {
+	if len(rootProbe) > 1 {
+		panic("typed-owner test accepts at most one exact root probe")
+	}
 	var shape domainOwnerShape
 	found := false
 	for _, candidate := range domainOwnerShapes() {
@@ -2205,7 +2212,11 @@ func emitDomainPrepareTypedOwnerForTest(
 		return
 	}
 
-	emitRuntimeCallForTest(e, relocs, lifecycleRootProbeSymbolForTest)
+	if len(rootProbe) == 1 {
+		emitMaintenanceLoadExactRootForTest(e, relocs, rootProbe[0])
+	} else {
+		emitRuntimeCallForTest(e, relocs, lifecycleRootProbeSymbolForTest)
+	}
 	e.MovRdiRax()
 	e.AddRdiImm32(linuxX64MemoryRootTypedOwnerDirectoryOffset)
 	e.MovEaxFromRdiDisp(linuxX64MemoryTypedDirectoryABIOffset)
@@ -2410,6 +2421,7 @@ func emitDomainCloseRegisterForTest(
 	e *x64.Emitter,
 	relocs *[]tobj.Reloc,
 	register int,
+	rootProbe ...maintenanceRootProbeForTest,
 ) {
 	switch register {
 	case 13:
@@ -2419,7 +2431,7 @@ func emitDomainCloseRegisterForTest(
 	default:
 		panic("unsupported domain handle register")
 	}
-	emitDomainCloseArgumentsForTest(e, relocs)
+	emitDomainCloseArgumentsForTest(e, relocs, rootProbe...)
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 }
 
@@ -2451,11 +2463,22 @@ func emitDomainCloseExactImmediateForTest(
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeDomainCloseV2Symbol)
 }
 
-func emitDomainCloseArgumentsForTest(e *x64.Emitter, relocs *[]tobj.Reloc) {
+func emitDomainCloseArgumentsForTest(
+	e *x64.Emitter,
+	relocs *[]tobj.Reloc,
+	rootProbe ...maintenanceRootProbeForTest,
+) {
+	if len(rootProbe) > 1 {
+		panic("domain-close test accepts at most one exact root probe")
+	}
 	e.SubRspImm32(32)
 	e.MovRaxRdi()
 	e.MovMem64RspDispRax(0)
-	emitRuntimeCallForTest(e, relocs, lifecycleRootProbeSymbolForTest)
+	if len(rootProbe) == 1 {
+		emitMaintenanceLoadExactRootForTest(e, relocs, rootProbe[0])
+	} else {
+		emitRuntimeCallForTest(e, relocs, lifecycleRootProbeSymbolForTest)
+	}
 	e.MovMem64RspDispRax(8)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(linuxX64MemoryRootDomainArenaOffset)

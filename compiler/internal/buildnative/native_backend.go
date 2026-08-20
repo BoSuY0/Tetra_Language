@@ -12,12 +12,14 @@ import (
 	"tetra_language/compiler/internal/backend/windows_x64"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/buildapi"
+	"tetra_language/compiler/internal/buildruntime"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/macho"
 	"tetra_language/compiler/internal/format/pe"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/linker"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
 	ctarget "tetra_language/compiler/target"
 )
@@ -190,6 +192,27 @@ func LinkLinuxX64RuntimeTrustV1(
 	mainName string,
 	profile runtimeobjecttrust.ProfileV1,
 ) error {
+	hasProvider := false
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, symbol := range object.Symbols {
+			if symbol.Name == runtimeabi.MemoryRuntimeInitV2Symbol {
+				hasProvider = true
+				break
+			}
+		}
+	}
+	if !hasProvider {
+		provider, err := buildruntime.BuildEmbeddedMemoryRuntimeV2FullObject("linux-x64")
+		if err != nil {
+			return err
+		}
+		withProvider := make([]*tobj.Object, 0, len(objects)+1)
+		withProvider = append(withProvider, objects...)
+		objects = append(withProvider, provider)
+	}
 	image, err := linker.LinkLinuxX64RuntimeTrustV1(objects, mainName, profile)
 	if err != nil {
 		return err

@@ -83,6 +83,16 @@ func TestRuntimeObjectManifestV1RolePermitsAreExactSingleUseAndPrivate(t *testin
 	if err != nil {
 		t.Fatalf("place coordinator: %v", err)
 	}
+	if err := patchRuntimeTrustOrdinaryRelocationsV1(runtimeTrustOrdinaryLinkV1{
+		Provider: runtimeTrustUnitLocationV1{
+			Unit: placedProvider, CodeVAddr: 0x1000, RDataVAddr: 0x3000, DataVAddr: 0x5000,
+		},
+		Coordinator: runtimeTrustUnitLocationV1{
+			Unit: placedCoordinator, CodeVAddr: 0x2000, RDataVAddr: 0x4000, DataVAddr: 0x6000,
+		},
+	}); err != nil {
+		t.Fatalf("patch ordinary trusted relocations: %v", err)
+	}
 
 	providerTargets := map[runtimeobjecttrust.PrivilegedTargetKindV1]uint64{
 		runtimeobjecttrust.TargetLifecycleProfileV1: 0x8000,
@@ -234,7 +244,9 @@ func testRuntimeTrustInputsV1(
 			RDataDigest: sha256.Sum256(nil), DataDigest: sha256.Sum256(nil),
 			ObjectTableImageDigest: sha256.Sum256(table),
 			OrdinaryRelocDigest:    runtimeobjecttrust.OrdinaryRelocationDigestV1(nil),
-			PrivilegedSiteDigest:   runtimeobjecttrust.PrivilegedSiteDigestV1([]runtimeobjecttrust.PrivilegedSiteV1{site}),
+			PrivilegedSiteDigest: runtimeobjecttrust.PrivilegedSiteDigestV1(
+				[]runtimeobjecttrust.PrivilegedSiteV1{site},
+			),
 			PreinjectionWireDigest: sha256.Sum256(wire), AllowedTargetSetDigest: targetDigest,
 			DeclarationDigest: declarationDigest,
 		}
@@ -262,14 +274,16 @@ func testRuntimeTrustInputsV1(
 }
 
 func TestRuntimeObjectManifestV1PrivilegedRelocationBounds(t *testing.T) {
-	if got, err := checkedPrivilegedDisplacementV1(uint64(1<<31)+3, 0, 0); err != nil || got != 1<<31-1 {
+	if got, err := checkedPrivilegedDisplacementV1(uint64(1<<31)+3, 0, 0); err != nil ||
+		got != 1<<31-1 {
 		t.Fatalf("upper bound: %v", err)
 	}
 	if _, err := checkedPrivilegedDisplacementV1(uint64(1<<31)+4, 0, 0); err == nil ||
 		!strings.Contains(err.Error(), "RTM1008") {
 		t.Fatalf("upper overflow error = %v", err)
 	}
-	if got, err := checkedPrivilegedDisplacementV1(0, 0, uint64(1<<31)-4); err != nil || got != -1<<31 {
+	if got, err := checkedPrivilegedDisplacementV1(0, 0, uint64(1<<31)-4); err != nil ||
+		got != -1<<31 {
 		t.Fatalf("lower bound = %d/%v", got, err)
 	}
 	if _, err := checkedPrivilegedDisplacementV1(0, 0, uint64(1<<31)-3); err == nil ||
@@ -281,5 +295,117 @@ func TestRuntimeObjectManifestV1PrivilegedRelocationBounds(t *testing.T) {
 	binary.LittleEndian.PutUint32(encoded[:], uint32(negativeFour))
 	if got := int32(binary.LittleEndian.Uint32(encoded[:])); got != -4 {
 		t.Fatalf("signed encoding = %d", got)
+	}
+}
+
+func TestRuntimeObjectManifestV1ClosedOrdinaryRelocationsUseSelectedProvenance(t *testing.T) {
+	providerContract := sha256.Sum256([]byte("provider-contract"))
+	providerCallABI := sha256.Sum256([]byte("provider-call-abi"))
+	newLink := func() runtimeTrustOrdinaryLinkV1 {
+		invocation := &linkInvocationV1{
+			profile: runtimeobjecttrust.ProfileStandalone,
+		}
+		invocation.providerPermit = &rolePermitV1{
+			invocation: invocation, role: runtimeobjecttrust.RoleMemrtProvider, entryIndex: 0,
+		}
+		invocation.coordinatorPermit = &rolePermitV1{
+			invocation: invocation, role: runtimeobjecttrust.RoleLifecycleCoordinator, entryIndex: 2,
+		}
+		provider := &placedRuntimeUnitV1{
+			invocation: invocation,
+			entry: runtimeobjecttrust.ManifestEntryV1{
+				Role: runtimeobjecttrust.RoleMemrtProvider, Profile: runtimeobjecttrust.ProfileStandalone,
+				Target: runtimeobjecttrust.TargetLinuxX64,
+			},
+			entryIndex: 0,
+			declaration: runtimeobjecttrust.RuntimeTrustDeclarationV1{
+				Role: runtimeobjecttrust.RoleMemrtProvider, Profile: runtimeobjecttrust.ProfileStandalone,
+				Target: runtimeobjecttrust.TargetLinuxX64,
+				ClosedTargets: []runtimeobjecttrust.ClosedTargetV1{{
+					Namespace:     runtimeobjecttrust.ClosedTargetNamespaceLocalV1,
+					RelocKindMask: 1 << 7,
+					Name:          "provider_data",
+					UseMask:       runtimeobjecttrust.ClosedTargetUseDataV1,
+				}},
+			},
+			symbols: []tobj.Symbol{
+				{
+					Name: "provider_entry", Section: tobj.SymbolSectionCodeV1, Offset: 4,
+					HasSignature: true, HasContractDigest: true, ContractDigest: providerContract,
+					HasCallABIDigest: true, CallABIDigest: providerCallABI,
+				},
+				{Name: "provider_data", Section: tobj.SymbolSectionDataV1, Offset: 2},
+			},
+			relocations: []tobj.Reloc{{Kind: tobj.RelocDataDisp32, At: 0, Name: "provider_data"}},
+			Code:        []byte{0, 0, 0, 0, 0xc3},
+			Data:        make([]byte, 8),
+		}
+		coordinator := &placedRuntimeUnitV1{
+			invocation: invocation,
+			entry: runtimeobjecttrust.ManifestEntryV1{
+				Role:    runtimeobjecttrust.RoleLifecycleCoordinator,
+				Profile: runtimeobjecttrust.ProfileStandalone,
+				Target:  runtimeobjecttrust.TargetLinuxX64,
+			},
+			entryIndex: 2,
+			declaration: runtimeobjecttrust.RuntimeTrustDeclarationV1{
+				Role:    runtimeobjecttrust.RoleLifecycleCoordinator,
+				Profile: runtimeobjecttrust.ProfileStandalone,
+				Target:  runtimeobjecttrust.TargetLinuxX64,
+				ClosedTargets: []runtimeobjecttrust.ClosedTargetV1{{
+					Namespace:     runtimeobjecttrust.ClosedTargetNamespaceOtherRoleV1,
+					RelocKindMask: 1, Name: "provider_entry", UseMask: runtimeobjecttrust.ClosedTargetUseCallV1,
+					ContractDigest: providerContract, CallABIDigest: providerCallABI,
+				}},
+			},
+			relocations: []tobj.Reloc{{Kind: tobj.RelocCallRel32, At: 1, Name: "provider_entry"}},
+			Code:        []byte{0xe8, 0, 0, 0, 0, 0xc3},
+		}
+		provider.patchState.Store(outputUnpatchedV1)
+		coordinator.patchState.Store(outputUnpatchedV1)
+		return runtimeTrustOrdinaryLinkV1{
+			Provider: runtimeTrustUnitLocationV1{
+				Unit: provider, CodeVAddr: 0x1000, RDataVAddr: 0x3000, DataVAddr: 0x5000,
+			},
+			Coordinator: runtimeTrustUnitLocationV1{
+				Unit: coordinator, CodeVAddr: 0x2000, RDataVAddr: 0x4000, DataVAddr: 0x6000,
+			},
+		}
+	}
+
+	link := newLink()
+	if err := patchRuntimeTrustOrdinaryRelocationsV1(link); err != nil {
+		t.Fatalf("patch closed relocations: %v", err)
+	}
+	providerGot := int32(binary.LittleEndian.Uint32(link.Provider.Unit.Code[:4]))
+	providerWant := int32(0x3ffe)
+	if providerGot != providerWant {
+		t.Fatalf("provider data displacement = %d, want %d", providerGot, providerWant)
+	}
+	coordinatorGot := int32(binary.LittleEndian.Uint32(link.Coordinator.Unit.Code[1:5]))
+	coordinatorWant := int32(-0x1001)
+	if coordinatorGot != coordinatorWant {
+		t.Fatalf("coordinator call displacement = %d, want %d", coordinatorGot, coordinatorWant)
+	}
+
+	wrongOrigin := newLink()
+	wrongOrigin.Provider.Unit.invocation = &linkInvocationV1{}
+	if err := patchRuntimeTrustOrdinaryRelocationsV1(wrongOrigin); err == nil ||
+		!strings.Contains(err.Error(), "RTM1016") {
+		t.Fatalf("cross-invocation provider error = %v", err)
+	}
+
+	wrongContract := newLink()
+	wrongContract.Provider.Unit.symbols[0].ContractDigest[0] ^= 0xff
+	if err := patchRuntimeTrustOrdinaryRelocationsV1(wrongContract); err == nil ||
+		!strings.Contains(err.Error(), "RTM1016") {
+		t.Fatalf("provider contract error = %v", err)
+	}
+
+	nonzeroPlaceholder := newLink()
+	nonzeroPlaceholder.Provider.Unit.Code[0] = 1
+	if err := patchRuntimeTrustOrdinaryRelocationsV1(nonzeroPlaceholder); err == nil ||
+		!strings.Contains(err.Error(), "RTM1007") {
+		t.Fatalf("ordinary placeholder error = %v", err)
 	}
 }

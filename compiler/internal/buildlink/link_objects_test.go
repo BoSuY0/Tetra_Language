@@ -8,6 +8,7 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/module"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -72,6 +73,32 @@ func TestReadLinkObjectsRejectsDynamicImportsOutsideTrustedRuntimePath(t *testin
 	if _, err := ReadLinkObjects([]string{path}, "linux-x64"); err == nil ||
 		!strings.Contains(err.Error(), "dynamic import relocations are trusted-runtime-only") {
 		t.Fatalf("ReadLinkObjects dynamic import error = %v", err)
+	}
+}
+
+func TestReadLinkObjectsRejectsPrivateMemrtRootOutsideCompilerRuntime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "untrusted-private-memrt-root.tobj")
+	obj := &tobj.Object{
+		Target: "linux-x64",
+		Module: "app.untrusted.private-root",
+		Code:   []byte{0x48, 0x8d, 0x3d, 0, 0, 0, 0, 0xc3},
+		Relocs: []tobj.Reloc{{
+			At:   3,
+			Kind: tobj.RelocDataDisp32,
+			Name: runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1,
+		}},
+	}
+	profile, err := tobj.NewObjectRequirementProfileV1(obj.Target, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj.RequirementProfile = &profile
+	if err := tobj.WriteObject(path, obj); err != nil {
+		t.Fatalf("WriteObject: %v", err)
+	}
+	if _, err := ReadLinkObjects([]string{path}, "linux-x64"); err == nil ||
+		!strings.Contains(err.Error(), "private memrt root relocations are compiler-runtime-only") {
+		t.Fatalf("ReadLinkObjects private memrt root error = %v", err)
 	}
 }
 
@@ -201,7 +228,11 @@ func TestValidateLinkedObjectSymbolsRejectsDigestAmbiguity(t *testing.T) {
 					Name:              "math.core.borrow_id",
 					Offset:            0,
 					HasContractDigest: true,
-					ContractDigest:    contractDigestBytes(t, "math.core.borrow_id", borrowReturnSig()),
+					ContractDigest: contractDigestBytes(
+						t,
+						"math.core.borrow_id",
+						borrowReturnSig(),
+					),
 				},
 				{
 					Name:              "math.core.borrow_id",

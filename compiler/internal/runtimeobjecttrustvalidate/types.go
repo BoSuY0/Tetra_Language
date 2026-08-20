@@ -146,6 +146,22 @@ type selectedEntryFactV1 struct {
 	EvidenceStopSyscallOffset uint64 `json:"evidence_stop_syscall_offset"`
 }
 
+type resolvedClosedTargetFactV1 struct {
+	EntryIndex          int    `json:"entry_index"`
+	TargetOrdinal       int    `json:"target_ordinal"`
+	Namespace           uint32 `json:"namespace"`
+	Name                string `json:"name"`
+	RelocKindMask       uint32 `json:"reloc_kind_mask"`
+	UseMask             uint32 `json:"use_mask"`
+	ContractSHA256      string `json:"contract_sha256"`
+	CallABISHA256       string `json:"call_abi_sha256"`
+	ResolvedProvenance  string `json:"resolved_provenance"`
+	ResolvedEntryIndex  int    `json:"resolved_entry_index"`
+	ResolvedLinkVAddr   string `json:"resolved_link_vaddr"`
+	RelocationCount     int    `json:"relocation_count"`
+	PreLTORootPreserved bool   `json:"pre_lto_root_preserved"`
+}
+
 type injectionSiteFactV1 struct {
 	EntryIndex                uint32 `json:"entry_index"`
 	SiteOrdinal               uint32 `json:"site_ordinal"`

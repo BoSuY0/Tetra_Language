@@ -32,6 +32,7 @@ import (
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/lower"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/runtimeobjecttrust"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
 	ctarget "tetra_language/compiler/target"
@@ -324,10 +325,15 @@ func linkNativeExecutable(
 	netRuntimeUsed := netRuntimeUsage.used
 	surfaceRuntimeUsed, surfaceRuntimePos := collectSurfaceRuntimeUsagePosition(checked)
 	surfaceV2RuntimeUsed, surfaceV2RuntimePos := collectSurfaceV2RuntimeUsagePosition(checked)
-	surfaceHostV2RuntimeUsed, surfaceHostV2RuntimePos := collectSurfaceHostV2RuntimeUsagePosition(checked)
+	surfaceHostV2RuntimeUsed, surfaceHostV2RuntimePos := collectSurfaceHostV2RuntimeUsagePosition(
+		checked,
+	)
 	surfaceV2TextRuntimeUsed, _ := collectSurfaceV2TextRuntimeUsagePosition(checked)
 	surfaceV2AssetRuntimeUsed, _ := collectSurfaceV2AssetRuntimeUsagePosition(checked)
-	surfaceV2VulkanRuntimeUsed, surfaceV2VulkanRuntimePos := collectSurfaceV2VulkanRuntimeUsagePosition(checked)
+	surfaceV2VulkanRuntimeUsed, surfaceV2VulkanRuntimePos :=
+		collectSurfaceV2VulkanRuntimeUsagePosition(
+			checked,
+		)
 	distributedActorsUsed, distributedActorsPos := collectDistributedActorRuntimeUsagePosition(
 		checked,
 	)
@@ -376,16 +382,28 @@ func linkNativeExecutable(
 		return targetRuntimeDiagnostic(filesystemRuntimePos, native.triple, "filesystem")
 	}
 	if surfaceV2VulkanRuntimeUsed && native.triple != "linux-x64" {
-		return targetRuntimeDiagnostic(surfaceV2VulkanRuntimePos, native.triple, "Surface v2 Vulkan")
+		return targetRuntimeDiagnostic(
+			surfaceV2VulkanRuntimePos,
+			native.triple,
+			"Surface v2 Vulkan",
+		)
 	}
 	if surfaceRuntimeUsed && !runtimeCaps.surface {
 		return targetRuntimeDiagnostic(surfaceRuntimePos, native.triple, "surface")
 	}
 	if surfaceV2RuntimeUsed && native.triple != "linux-x64" {
-		return targetRuntimeDiagnostic(surfaceV2RuntimePos, native.triple, "Surface v2 trusted runtime")
+		return targetRuntimeDiagnostic(
+			surfaceV2RuntimePos,
+			native.triple,
+			"Surface v2 trusted runtime",
+		)
 	}
 	if surfaceHostV2RuntimeUsed && native.triple != "linux-x64" {
-		return targetRuntimeDiagnostic(surfaceHostV2RuntimePos, native.triple, "Surface Host v2 trusted runtime")
+		return targetRuntimeDiagnostic(
+			surfaceHostV2RuntimePos,
+			native.triple,
+			"Surface Host v2 trusted runtime",
+		)
 	}
 	if opt.SurfaceHostRequired {
 		if native.triple != "linux-x64" {
@@ -423,7 +441,11 @@ func linkNativeExecutable(
 		return targetRuntimeDiagnostic(actorRuntimePos, native.triple, "actors")
 	}
 	if actorSystemReceiveUsed && !runtimeCaps.actors {
-		return targetRuntimeDiagnostic(actorSystemReceivePos, native.triple, "actor system-message receive")
+		return targetRuntimeDiagnostic(
+			actorSystemReceivePos,
+			native.triple,
+			"actor system-message receive",
+		)
 	}
 	if actorStateUsed && !runtimeCaps.actorState {
 		return targetRuntimeDiagnostic(actorStatePos, native.triple, "actors")
@@ -460,7 +482,9 @@ func linkNativeExecutable(
 	}
 	if opt.TrustedRuntimeBundleID != "" &&
 		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "" {
-		return fmt.Errorf("compiler-owned and unsafe testing runtime bundle selectors are mutually exclusive")
+		return fmt.Errorf(
+			"compiler-owned and unsafe testing runtime bundle selectors are mutually exclusive",
+		)
 	}
 	if (opt.TrustedRuntimeBundleID != "" ||
 		opt.UnsafeTrustedRuntimeBundleManifestPathForTesting != "") &&
@@ -479,7 +503,10 @@ func linkNativeExecutable(
 			return fmt.Errorf("read privacy broker runtime object: %w", err)
 		}
 		if rt.Target == "" {
-			return fmt.Errorf("privacy broker runtime object has no target: %s", opt.RuntimeObjectPath)
+			return fmt.Errorf(
+				"privacy broker runtime object has no target: %s",
+				opt.RuntimeObjectPath,
+			)
 		}
 		if rt.Target != native.triple {
 			return fmt.Errorf(
@@ -839,7 +866,9 @@ func linkNativeExecutable(
 	); err != nil {
 		return err
 	}
-	if opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects) {
+	memoryRuntimeV2Linked := opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects)
+	kernelRuntimeTrustProduct := objectsRequireKernelMemrtV1(objects)
+	if memoryRuntimeV2Linked && !kernelRuntimeTrustProduct {
 		if actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed {
 			return fmt.Errorf(
 				"memory runtime v2 actor/task lifecycle integration is not yet available",
@@ -880,19 +909,7 @@ func linkNativeExecutable(
 	}
 
 	beforeProviderCount = len(objects)
-	objects, err = buildruntime.SelectMemoryRuntimeV1Provider(
-		native.triple,
-		objects,
-	)
-	if err != nil {
-		return err
-	}
-	if err := finalizeCompilerGeneratedObjectsV8(
-		objects[beforeProviderCount:], native.triple, tobj.ObjectRequirementKernelMemrtV1,
-	); err != nil {
-		return err
-	}
-	objects, err = buildruntime.SelectExecutionKernelV1Provider(
+	objects, err = buildruntime.SelectKernelMemrtBindingV1(
 		native.triple,
 		objects,
 		nil,
@@ -900,19 +917,74 @@ func linkNativeExecutable(
 	if err != nil {
 		return err
 	}
-	return buildnative.LinkExecutable(
+	if err := finalizeCompilerGeneratedObjectsV8(
+		objects[beforeProviderCount:], native.triple, 0,
+	); err != nil {
+		return err
+	}
+	return linkNativeProductV1(
 		outputPath,
-		native.triple,
-		buildNativeExecutableBackend(native.backend),
+		native,
 		objects,
 		mainName,
 	)
 }
 
+func linkNativeProductV1(
+	outputPath string,
+	native nativeBuildTarget,
+	objects []*Object,
+	mainName string,
+) error {
+	profile := runtimeobjecttrust.ProfileStandalone
+	runtimeTrustRequired := false
+	for _, object := range objects {
+		if object == nil || object.RequirementProfile == nil ||
+			!object.RequirementProfile.HasRequirement(tobj.ObjectRequirementKernelMemrtV1) {
+			continue
+		}
+		profile = runtimeobjecttrust.ProfileKernelCombined
+		runtimeTrustRequired = true
+	}
+	if !runtimeTrustRequired {
+		return buildnative.LinkExecutable(
+			outputPath,
+			native.triple,
+			buildNativeExecutableBackend(native.backend),
+			objects,
+			mainName,
+		)
+	}
+	if native.triple != "linux-x64" {
+		return fmt.Errorf("runtime trust Memory product requires linux-x64, got %q", native.triple)
+	}
+	if profile == runtimeobjecttrust.ProfileKernelCombined {
+		if err := buildruntime.ValidateKernelMemrtBindingV1(objects); err != nil {
+			return err
+		}
+	}
+	return buildnative.LinkLinuxX64RuntimeTrustV1(
+		outputPath,
+		objects,
+		mainName,
+		profile,
+	)
+}
+
+func objectsRequireKernelMemrtV1(objects []*Object) bool {
+	for _, object := range objects {
+		if object != nil && object.RequirementProfile != nil &&
+			object.RequirementProfile.HasRequirement(tobj.ObjectRequirementKernelMemrtV1) {
+			return true
+		}
+	}
+	return false
+}
+
 func compilerGeneratedObjectRequirementsV1(
 	actorRuntime bool,
 	surfaceRuntime bool,
-	kernelMemoryRuntime bool,
+	memoryRuntimeV2 bool,
 	executionKernel bool,
 ) tobj.ObjectRequirementV1 {
 	var requirements tobj.ObjectRequirementV1
@@ -923,7 +995,7 @@ func compilerGeneratedObjectRequirementsV1(
 		requirements |= tobj.ObjectRequirementOwnerSurfaceRenderV1 |
 			tobj.ObjectRequirementOwnerSurfaceTextV1
 	}
-	if kernelMemoryRuntime {
+	if memoryRuntimeV2 && executionKernel {
 		requirements |= tobj.ObjectRequirementKernelMemrtV1
 	}
 	if executionKernel {
@@ -1941,10 +2013,14 @@ func buildWASMWebGenerationManifest(set wasmWebArtifactSet) ([]byte, error) {
 	manifest := wasmWebGenerationManifest{
 		Schema: wasmWebGenerationManifestSchema,
 		App: wasmWebGenerationArtifact{
-			File: filepath.Base(set.OutputPath), SHA256: wasmWebArtifactDigest(set.App), Bytes: len(set.App),
+			File: filepath.Base(
+				set.OutputPath,
+			), SHA256: wasmWebArtifactDigest(set.App), Bytes: len(set.App),
 		},
 		Loader: wasmWebGenerationArtifact{
-			File: filepath.Base(wasmWebLoaderPath(set.OutputPath)), SHA256: wasmWebArtifactDigest(set.Loader), Bytes: len(set.Loader),
+			File: filepath.Base(
+				wasmWebLoaderPath(set.OutputPath),
+			), SHA256: wasmWebArtifactDigest(set.Loader), Bytes: len(set.Loader),
 		},
 		StateSlots:   set.StateSlots,
 		StateSchema:  set.StateSchema,
@@ -1970,7 +2046,12 @@ func buildWASMWebGenerationManifest(set wasmWebArtifactSet) ([]byte, error) {
 		}
 		manifest.SurfacePage = &artifact
 		if set.HasTextRuntime {
-			manifest.Generation = wasmWebGenerationDigest(set.App, set.Loader, set.TextRuntime, set.SurfacePage)
+			manifest.Generation = wasmWebGenerationDigest(
+				set.App,
+				set.Loader,
+				set.TextRuntime,
+				set.SurfacePage,
+			)
 		} else {
 			manifest.Generation = wasmWebGenerationDigest(set.App, set.Loader, set.SurfacePage)
 		}
@@ -2020,10 +2101,25 @@ func publishWASMWebArtifactSetWithRename(
 	defer os.RemoveAll(staging)
 	items := []wasmWebPublishItem{
 		{path: set.OutputPath, raw: set.App, mode: 0o755, present: true},
-		{path: wasm32_web.TextRuntimeSidecarPath(set.OutputPath), raw: set.TextRuntime, mode: 0o644, present: set.HasTextRuntime},
+		{
+			path:    wasm32_web.TextRuntimeSidecarPath(set.OutputPath),
+			raw:     set.TextRuntime,
+			mode:    0o644,
+			present: set.HasTextRuntime,
+		},
 		{path: wasmWebLoaderPath(set.OutputPath), raw: set.Loader, mode: 0o644, present: true},
-		{path: wasmWebSurfacePagePath(set.OutputPath), raw: set.SurfacePage, mode: 0o644, present: set.HasSurfacePage},
-		{path: wasmWebGenerationManifestPath(set.OutputPath), raw: manifest, mode: 0o644, present: true},
+		{
+			path:    wasmWebSurfacePagePath(set.OutputPath),
+			raw:     set.SurfacePage,
+			mode:    0o644,
+			present: set.HasSurfacePage,
+		},
+		{
+			path:    wasmWebGenerationManifestPath(set.OutputPath),
+			raw:     manifest,
+			mode:    0o644,
+			present: true,
+		},
 	}
 	for index := range items {
 		items[index].staged = filepath.Join(staging, fmt.Sprintf("artifact-%d", index))
@@ -2031,7 +2127,11 @@ func publishWASMWebArtifactSetWithRename(
 		if !items[index].present {
 			continue
 		}
-		file, openErr := os.OpenFile(items[index].staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, items[index].mode)
+		file, openErr := os.OpenFile(
+			items[index].staged,
+			os.O_WRONLY|os.O_CREATE|os.O_EXCL,
+			items[index].mode,
+		)
 		if openErr != nil {
 			return fmt.Errorf("stage wasm32-web artifact %s: %w", items[index].path, openErr)
 		}
@@ -2044,7 +2144,11 @@ func publishWASMWebArtifactSetWithRename(
 			return fmt.Errorf("stage wasm32-web artifact %s: %w", items[index].path, writeErr)
 		}
 		if closeErr != nil {
-			return fmt.Errorf("close staged wasm32-web artifact %s: %w", items[index].path, closeErr)
+			return fmt.Errorf(
+				"close staged wasm32-web artifact %s: %w",
+				items[index].path,
+				closeErr,
+			)
 		}
 	}
 
@@ -2053,11 +2157,13 @@ func publishWASMWebArtifactSetWithRename(
 		var rollbackErr error
 		for index := processed - 1; index >= 0; index-- {
 			item := &items[index]
-			if removeErr := os.Remove(item.path); removeErr != nil && !os.IsNotExist(removeErr) && rollbackErr == nil {
+			if removeErr := os.Remove(item.path); removeErr != nil && !os.IsNotExist(removeErr) &&
+				rollbackErr == nil {
 				rollbackErr = removeErr
 			}
 			if item.hadOld {
-				if restoreErr := rename(item.backup, item.path); restoreErr != nil && rollbackErr == nil {
+				if restoreErr := rename(item.backup, item.path); restoreErr != nil &&
+					rollbackErr == nil {
 					rollbackErr = restoreErr
 				}
 			}
@@ -2070,7 +2176,12 @@ func publishWASMWebArtifactSetWithRename(
 		if _, statErr := os.Stat(item.path); statErr == nil {
 			if err := rename(item.path, item.backup); err != nil {
 				if rollbackErr := rollback(); rollbackErr != nil {
-					return fmt.Errorf("backup wasm32-web artifact %s: %v; rollback: %w", item.path, err, rollbackErr)
+					return fmt.Errorf(
+						"backup wasm32-web artifact %s: %v; rollback: %w",
+						item.path,
+						err,
+						rollbackErr,
+					)
 				}
 				return fmt.Errorf("backup wasm32-web artifact %s: %w", item.path, err)
 			}
@@ -2085,7 +2196,12 @@ func publishWASMWebArtifactSetWithRename(
 		if item.present {
 			if err := rename(item.staged, item.path); err != nil {
 				if rollbackErr := rollback(); rollbackErr != nil {
-					return fmt.Errorf("publish wasm32-web artifact %s: %v; rollback: %w", item.path, err, rollbackErr)
+					return fmt.Errorf(
+						"publish wasm32-web artifact %s: %v; rollback: %w",
+						item.path,
+						err,
+						rollbackErr,
+					)
 				}
 				return fmt.Errorf("publish wasm32-web artifact %s: %w", item.path, err)
 			}

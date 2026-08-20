@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/buildruntime"
+	"tetra_language/compiler/internal/buildruntime/memrt"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/linker"
@@ -45,7 +48,8 @@ func TestRuntimeObjectManifestV1ValidatorRecomputesStandaloneELFFacts(t *testing
 	if err != nil {
 		t.Fatalf("validate standalone ELF: %v", err)
 	}
-	if len(evidence) == 0 || evidence[len(evidence)-1] != '\n' || bytes.Contains(evidence, []byte("\n ")) {
+	if len(evidence) == 0 || evidence[len(evidence)-1] != '\n' ||
+		bytes.Contains(evidence, []byte("\n ")) {
 		t.Fatalf("evidence is not compact LF-terminated canonical JSON: %q", evidence)
 	}
 	var decoded struct {
@@ -92,9 +96,13 @@ func TestRuntimeObjectManifestV1ValidatorRecomputesStandaloneELFFacts(t *testing
 	}
 }
 
-func TestRuntimeObjectManifestV1ValidatorRejectsNonCanonicalInventoryAndProfileSubstitution(t *testing.T) {
+func TestRuntimeObjectManifestV1ValidatorRejectsNonCanonicalInventoryAndProfileSubstitution(
+	t *testing.T,
+) {
 	root := validatorRepositoryRootV1(t)
-	inventory, err := os.ReadFile(filepath.Join(root, "docs/contracts/runtime/runtime-object-trust-manifest.v1.json"))
+	inventory, err := os.ReadFile(
+		filepath.Join(root, "docs/contracts/runtime/runtime-object-trust-manifest.v1.json"),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,6 +132,54 @@ func TestRuntimeObjectManifestV1ValidatorRejectsNonCanonicalInventoryAndProfileS
 	)
 	if _, err := runtimeobjecttrustvalidate.ValidateV1(base); err == nil {
 		t.Fatal("validator accepted duplicate inventory keys")
+	}
+}
+
+func TestRuntimeObjectManifestV1ValidatorRejectsSelectedTrustedDataMutation(t *testing.T) {
+	root := validatorRepositoryRootV1(t)
+	inventory, err := os.ReadFile(filepath.Join(
+		root,
+		"docs/contracts/runtime/runtime-object-trust-manifest.v1.json",
+	))
+	if err != nil {
+		t.Fatalf("read inventory: %v", err)
+	}
+	binary := linkedRuntimeTrustELFV1(t, 0, runtimeobjecttrust.ProfileStandalone)
+	input := runtimeobjecttrustvalidate.InputV1{
+		InventoryBytes: inventory,
+		BinaryBytes:    binary,
+		Profile:        "standalone",
+		Commit:         "0123456789abcdef0123456789abcdef01234567",
+		Dirty:          true,
+		RepositoryRoot: root,
+		InventoryPath:  "docs/contracts/runtime/runtime-object-trust-manifest.v1.json",
+		BinaryLabel:    "standalone-linked-binary",
+		ValidatorSourceDigest: sha256.Sum256(
+			[]byte("runtime-object-trust-validator-v1-test-source"),
+		),
+		ValidatorCommand: "validate-runtime-object-trust-manifest test",
+	}
+	if _, err := runtimeobjecttrustvalidate.ValidateV1(input); err != nil {
+		t.Fatalf("validate unmodified standalone ELF: %v", err)
+	}
+
+	mutated := append([]byte(nil), binary...)
+	file, err := debugelf.NewFile(bytes.NewReader(mutated))
+	if err != nil {
+		t.Fatalf("parse test ELF: %v", err)
+	}
+	data := file.Section(".data")
+	if data == nil || data.Size == 0 || data.Offset+data.Size > uint64(len(mutated)) {
+		_ = file.Close()
+		t.Fatal("test ELF has no bounded .data section")
+	}
+	mutationOffset := int(data.Offset + data.Size - 1)
+	_ = file.Close()
+	mutated[mutationOffset] ^= 1
+	input.BinaryBytes = mutated
+	if _, err := runtimeobjecttrustvalidate.ValidateV1(input); err == nil ||
+		!strings.Contains(err.Error(), "RTM2112 selected entry 2 Data digest mismatch") {
+		t.Fatalf("selected trusted Data mutation error = %v", err)
 	}
 }
 
@@ -165,7 +221,28 @@ func linkedRuntimeTrustELFV1(
 		Code:    []byte{0x31, 0xc0, 0xc3},
 		Symbols: []tobj.Symbol{{Name: "main", Section: tobj.SymbolSectionCodeV1}},
 	}
-	image, err := linker.LinkLinuxX64RuntimeTrustV1([]*tobj.Object{object}, "main", profile)
+	objects := []*tobj.Object{object}
+	if profile == runtimeobjecttrust.ProfileKernelCombined {
+		objects, err = buildruntime.SelectKernelMemrtBindingV1(
+			"linux-x64",
+			objects,
+			nil,
+		)
+		if err != nil {
+			t.Fatalf("select Kernel-to-memrt binding: %v", err)
+		}
+	} else {
+		provider, providerErr := memrt.BuildLinuxX64V2FullObject()
+		if providerErr != nil {
+			t.Fatalf("build full Memory provider: %v", providerErr)
+		}
+		objects = append(objects, provider)
+	}
+	image, err := linker.LinkLinuxX64RuntimeTrustV1(
+		objects,
+		"main",
+		profile,
+	)
 	if err != nil {
 		t.Fatalf("link runtime trust fixture: %v", err)
 	}

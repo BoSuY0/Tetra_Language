@@ -31,7 +31,11 @@ const (
 	workerAttachLocalCurrentFS         = -56
 	workerAttachLocalSlot              = -64
 	workerAttachLocalErrno             = -72
-	workerAttachFrameBytes             = 80
+	workerAttachLocalRemoteArena       = -80
+	workerAttachLocalRoute             = -88
+	workerAttachLocalRemoteShard       = -96
+	workerAttachLocalRouteHandle       = -104
+	workerAttachFrameBytes             = 112
 )
 
 const (
@@ -161,6 +165,7 @@ func emitMemoryRuntimeWorkerAttachMain(e *x64.Emitter) {
 		linuxX64MemoryWorkerStatePrepared,
 		workerAttachLocalCurrentFS,
 	)
+	emitWorkerEnsureRemoteRoute(e)
 
 	e.MovEdiImm32(linuxArchSetFS)
 	e.MovRaxFromRbpDisp(workerAttachLocalSlot)
@@ -177,6 +182,7 @@ func emitMemoryRuntimeWorkerAttachMain(e *x64.Emitter) {
 	emitWorkerPublishTLSState(e, linuxX64MemoryWorkerStateActive)
 	emitWorkerAtomicRootCount(e, workerAttachLocalRoot, 1)
 	emitWorkerRecheckAfterMainPublication(e)
+	emitWorkerPublishRemoteRouteOpen(e)
 	emitWorkerAttachLockedSuccess(e)
 }
 
@@ -195,6 +201,7 @@ func emitMemoryRuntimeWorkerPrepareClone(e *x64.Emitter) {
 		linuxX64MemoryWorkerStatePrepared,
 		workerAttachLocalCurrentFS,
 	)
+	emitWorkerEnsureRemoteRoute(e)
 	emitWorkerAtomicRootCount(e, workerAttachLocalRoot, 1)
 	emitWorkerRecheckAfterPreparedPublication(e)
 	emitWorkerAttachLockedSuccess(e)
@@ -238,6 +245,7 @@ func emitMemoryRuntimeWorkerActivateClone(e *x64.Emitter) {
 	e.MovMem64RbpDispRax(workerAttachLocalSlot)
 	emitWorkerPublishTLSState(e, linuxX64MemoryWorkerStateActive)
 	emitWorkerRecheckAfterActivation(e)
+	emitWorkerPublishRemoteRouteOpen(e)
 	emitWorkerAttachLockedSuccess(e)
 }
 
@@ -341,7 +349,7 @@ func emitMemoryRuntimeWorkerDetachCurrent(e *x64.Emitter) {
 	selfMatchesAt := e.JzRel32()
 	emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
 	patchMemoryRuntimeJump(e, selfMatchesAt, len(e.Buf))
-	emitWorkerDrainRemoteIfPresent(e)
+	emitWorkerCloseRemoteRoute(e)
 
 	e.MovRaxFromRbpDisp(workerDetachLocalTLS)
 	e.MovRdiRax()
@@ -358,6 +366,7 @@ func emitMemoryRuntimeWorkerDetachCurrent(e *x64.Emitter) {
 	emitWorkerDetachLockedOSError(e)
 	patchMemoryRuntimeJump(e, fsRestoredAt, len(e.Buf))
 	emitWorkerPublishDetachedTLSState(e)
+	emitWorkerPublishRemoteRouteRevoked(e, false)
 	emitWorkerAtomicRootCount(e, workerDetachLocalRoot, -1)
 	emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
@@ -387,6 +396,7 @@ func emitMemoryRuntimeWorkerAbortPrepared(e *x64.Emitter) {
 		runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached,
 	)
 	patchMemoryRuntimeJump(e, notCurrentAt, len(e.Buf))
+	emitWorkerPublishRemoteRouteRevoked(e, true)
 	emitWorkerPublishDetachedTLSState(e)
 	emitWorkerAtomicRootCount(e, workerDetachLocalRoot, -1)
 	emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)

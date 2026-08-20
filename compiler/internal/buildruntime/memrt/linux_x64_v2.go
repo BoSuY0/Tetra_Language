@@ -190,13 +190,24 @@ func emitMemoryRuntimeInitStaticRoot(e *x64.Emitter) {
 	e.MovMem64RdiDispRax(linuxX64MemoryRootProcessAuthorityOffset)
 	e.MovRaxImm64(linuxX64MemoryRemoteArenaBytes)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootRemoteArenaBytesOffset)
-	e.MovRaxImm64(4 * 1024 * 1024 * 1024)
+	emitMemoryRuntimeDigestAtRdi(
+		e,
+		runtimeabi.MemoryRuntimeRemoteRouteLayoutDigestV1(),
+		linuxX64MemoryRootRemoteRouteDigestOffset,
+	)
+	// The standalone profile has one execution worker, so P=1.
+	e.MovRaxImm64(linuxX64MemoryProcessCacheVirtualPerWorker)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootCachedVirtualCapOffset)
+	e.MovRaxImm64(4 * 1024 * 1024 * 1024)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootMaxLiveLogicalBytesOffset)
-	e.MovRaxImm64(4096)
+	e.MovRaxImm64(linuxX64MemoryProcessCacheMappingPerWorker)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootCachedMappingCapOffset)
 	e.MovRaxImm64(16_842_752)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootMaxLiveCountOffset)
+	e.MovRaxImm64(4 * 1024 * 1024 * 1024)
+	e.MovMem64RdiDispRax(linuxX64MemoryRootIslandVirtualCapOffset)
+	e.MovRaxImm64(4096)
+	e.MovMem64RdiDispRax(linuxX64MemoryRootIslandMappingCapOffset)
 	e.MovRaxImm64(linuxX64MemoryAuthorityArenaBytes)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootAuthorityArenaBytesOffset)
 	e.MovRaxImm64(linuxX64MemoryDomainArenaBytes)
@@ -297,6 +308,13 @@ func emitMemoryRuntimeInitAuthorityState(e *x64.Emitter) {
 	e.MovMem64RdiDispRax(8)
 	e.MovMem32RdiDispImm32(16, 6)
 	e.MovMem32RdiDispImm32(20, 96)
+	e.MovRaxImm64(uint64(1) << 32)
+	for ordinal := int32(0); ordinal < linuxX64MemoryTypedDirectoryEntryCount; ordinal++ {
+		e.MovMem64RdiDispRax(
+			linuxX64MemoryTypedDirectoryEntriesOffset +
+				ordinal*linuxX64MemoryTypedDirectoryEntryBytes,
+		)
+	}
 
 	emitWorkerLoadRootToRdi(e, initLocalRoot)
 	e.AddRdiImm32(linuxX64MemoryRootProcessAuthorityRecordOffset)

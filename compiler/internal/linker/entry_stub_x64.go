@@ -2,10 +2,31 @@ package linker
 
 import (
 	"encoding/binary"
+	"fmt"
 
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/callabi"
+	"tetra_language/compiler/internal/runtimeobjecttrust"
 )
+
+type runtimeTrustEntryStubV1 struct {
+	code                   []byte
+	mainCallAt             int
+	coordinatorEnterAt     int
+	coordinatorShutdownAt  int
+	kernelInitAt           int
+	kernelShutdownAt       int
+	workerAttachAt         int
+	workerDetachAt         int
+	profileAddressAt       int
+	configurationAddressAt int
+	runtimeGlobalAt        int
+	typedOwnerBindAt       [3]int
+	typedOwnerDigestAt     [5]int
+	shutdownOwnerBaseAt    [3]int
+	domainOpenAt           int
+	domainCloseAt          int
+}
 
 func emitEntryStubSysVUnixX64(sysExit uint32) ([]byte, int) {
 	return emitEntryStubSysVUnixX64WithMemoryBinding(sysExit, nil)
@@ -30,6 +51,67 @@ func emitEntryStubSysVUnixX64WithMemoryBinding(
 	e.MovEaxImm32(sysExit)
 	e.Syscall()
 	return e.Buf, callAt
+}
+
+func emitRuntimeTrustEntryStubSysVUnixX64(
+	sysExit uint32,
+	mainParamSlots int,
+	profile runtimeobjecttrust.ProfileV1,
+) (runtimeTrustEntryStubV1, error) {
+	if mainParamSlots != 0 && mainParamSlots != 2 {
+		return runtimeTrustEntryStubV1{}, fmt.Errorf(
+			"runtime trust main ABI arity is %d, want 0 or 2",
+			mainParamSlots,
+		)
+	}
+	if profile == runtimeobjecttrust.ProfileKernelCombined {
+		return emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64(
+			sysExit,
+			mainParamSlots,
+		)
+	}
+	if profile != runtimeobjecttrust.ProfileStandalone {
+		return runtimeTrustEntryStubV1{}, fmt.Errorf(
+			"runtime trust entry profile is %d, want standalone or kernel-combined",
+			profile,
+		)
+	}
+	e := &x64.Emitter{}
+	e.SubRspImm32(32)              // out binding16, saved result, alignment
+	e.MovEdiImm32(1)               // coordinator enter
+	e.Emit(0x48, 0x8d, 0x34, 0x24) // lea rsi,[rsp]
+	coordinatorEnterAt := e.CallRel32()
+	e.Emit(0x85, 0xc0) // test eax,eax
+	enterFailedAt := e.JnzRel32()
+	if mainParamSlots == 2 {
+		e.Emit(0x48, 0x8b, 0x3c, 0x24)       // mov rdi,[rsp]
+		e.Emit(0x48, 0x8b, 0x74, 0x24, 0x08) // mov rsi,[rsp+8]
+	}
+	mainCallAt := e.CallRel32()
+	e.Emit(0x48, 0x89, 0x44, 0x24, 0x10) // mov [rsp+16],rax
+	e.MovEdiImm32(2)                     // coordinator shutdown
+	e.Emit(0x31, 0xf6)                   // xor esi,esi
+	coordinatorShutdownAt := e.CallRel32()
+	e.Emit(0x85, 0xc0) // test eax,eax
+	shutdownFailedAt := e.JnzRel32()
+	e.Emit(0x48, 0x8b, 0x7c, 0x24, 0x10) // mov rdi,[rsp+16]
+	e.MovEaxImm32(sysExit)
+	e.Syscall()
+	fatalAt := len(e.Buf)
+	e.MovEdiImm32(70)
+	e.MovEaxImm32(sysExit)
+	e.Syscall()
+	for _, at := range []int{enterFailedAt, shutdownFailedAt} {
+		if err := x64.PatchRel32(e.Buf, at, fatalAt); err != nil {
+			return runtimeTrustEntryStubV1{}, err
+		}
+	}
+	return runtimeTrustEntryStubV1{
+		code:                  e.Buf,
+		mainCallAt:            mainCallAt,
+		coordinatorEnterAt:    coordinatorEnterAt,
+		coordinatorShutdownAt: coordinatorShutdownAt,
+	}, nil
 }
 
 func emitEntryStubWin64X64() ([]byte, int, int) {

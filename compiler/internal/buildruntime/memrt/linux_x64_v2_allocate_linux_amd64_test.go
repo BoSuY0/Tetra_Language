@@ -13,9 +13,9 @@ import (
 )
 
 func TestLinuxX64DirectAllocationCandidateBirthsExecutableTokens(t *testing.T) {
-	candidate, err := buildLinuxX64DirectAllocationCandidateObject()
+	candidate, err := buildLinuxX64DirectDropCandidateObject()
 	if err != nil {
-		t.Fatalf("buildLinuxX64DirectAllocationCandidateObject: %v", err)
+		t.Fatalf("buildLinuxX64DirectDropCandidateObject: %v", err)
 	}
 	mainObject := directAllocationLifecycleObjectForTest()
 	runWorkerNativeMainForTest(
@@ -83,9 +83,9 @@ func TestLinuxX64DirectAllocationCandidateRollsBackShutdownUnmapFailure(
 func TestLinuxX64DirectAllocationCandidateSerializesConcurrentTokenBirth(
 	t *testing.T,
 ) {
-	candidate, err := buildLinuxX64DirectAllocationCandidateObject()
+	candidate, err := buildLinuxX64DirectDropCandidateObject()
 	if err != nil {
-		t.Fatalf("buildLinuxX64DirectAllocationCandidateObject: %v", err)
+		t.Fatalf("buildLinuxX64DirectDropCandidateObject: %v", err)
 	}
 	path := linkLifecycleConcurrentBinaryForTest(
 		t,
@@ -206,8 +206,54 @@ func directAllocationLifecycleObjectForTest() *tobj.Object {
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
 	emitLifecycleStatusCheckForTest(
 		e,
-		runtimeabi.MemoryRuntimeV2StatusOK,
+		runtimeabi.MemoryRuntimeV2StatusBusy,
 		19,
+		&doneJumps,
+	)
+	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e,
+		runtimeabi.MemoryRuntimeV2StatusOK,
+		20,
+		&doneJumps,
+	)
+	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropFinishV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e,
+		runtimeabi.MemoryRuntimeV2StatusOK,
+		21,
+		&doneJumps,
+	)
+	e.Emit(0x4c, 0x8b, 0x2c, 0x24)       // mov r13, [rsp]
+	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08) // mov r14, [rsp+8]
+	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e,
+		runtimeabi.MemoryRuntimeV2StatusOK,
+		22,
+		&doneJumps,
+	)
+	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropFinishV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e,
+		runtimeabi.MemoryRuntimeV2StatusOK,
+		23,
+		&doneJumps,
+	)
+	emitLifecycleRootQwordCheckForTest(
+		e,
+		linuxX64MemoryRootLiveCountOffset,
+		0,
+		24,
+		&doneJumps,
+	)
+	e.Emit(0x48, 0x89, 0xdf) // mov rdi, rbx
+	e.MovEsiImm32(uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
+	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
+	emitLifecycleStatusCheckForTest(
+		e,
+		runtimeabi.MemoryRuntimeV2StatusOK,
+		25,
 		&doneJumps,
 	)
 	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
@@ -646,7 +692,7 @@ func directAllocationConcurrentObjectForTest() *tobj.Object {
 	emitLifecycleRootQwordCheckForTest(
 		e,
 		linuxX64MemoryRootLiveCountOffset,
-		2,
+		0,
 		124,
 		&doneJumps,
 	)
@@ -704,6 +750,7 @@ func emitDirectConcurrentChildForTest(
 		runtimeabi.MemoryRuntimeV2StatusOK,
 		failureCode,
 	)
+	e.Emit(0x48, 0x89, 0xd3) // mov rbx, rdx (child TLS)
 	e.SubRspImm32(48)
 	emitDirectAllocateForTest(e, relocs, 32769, 16, 0)
 	emitWorkerChildStatusOrExitForTest(
@@ -711,17 +758,31 @@ func emitDirectConcurrentChildForTest(
 		runtimeabi.MemoryRuntimeV2StatusOK,
 		failureCode+1,
 	)
-	e.Emit(0x48, 0x8b, 0x44, 0x24, 0x08) // mov rax, [rsp+8]
+	e.Emit(0x4c, 0x8b, 0x2c, 0x24)       // mov r13, [rsp]
+	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08) // mov r14, [rsp+8]
+	e.Emit(0x4c, 0x89, 0xf0)             // mov rax, r14
 	e.Emit(0x49, 0x89, 0x47, 0x28+tokenOffset)
 	e.AddRspImm32(48)
-	e.Emit(0x4c, 0x89, 0xef) // mov rdi, r13
+	emitDirectDropCallForTest(e, relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol)
+	emitWorkerChildStatusOrExitForTest(
+		e,
+		runtimeabi.MemoryRuntimeV2StatusOK,
+		failureCode+2,
+	)
+	emitDirectDropCallForTest(e, relocs, runtimeabi.MemoryRuntimeDropFinishV2Symbol)
+	emitWorkerChildStatusOrExitForTest(
+		e,
+		runtimeabi.MemoryRuntimeV2StatusOK,
+		failureCode+3,
+	)
+	e.Emit(0x48, 0x89, 0xdf) // mov rdi, rbx
 	e.Emit(0xbe)
 	emitWorkerUint32ForTest(e, uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
 	emitRuntimeCallForTest(e, relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
 	emitWorkerChildStatusOrExitForTest(
 		e,
 		runtimeabi.MemoryRuntimeV2StatusOK,
-		failureCode+2,
+		failureCode+4,
 	)
 	emitWorkerChildExitForTest(e, 0)
 }

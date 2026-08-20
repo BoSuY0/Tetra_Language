@@ -24,8 +24,9 @@ func RenderLinuxGoV1(bundle BundleV1) ([]byte, error) {
 	for index, raw := range bundle.DeclarationBytes {
 		fmt.Fprintf(&out, "{EntryIndex: %d, Bytes: []byte{\n", index)
 		writeByteValuesV1(&out, raw)
-		out.WriteString("}, Digest: [32]byte{")
-		writeInlineDigestV1(&out, sha256.Sum256(raw))
+		out.WriteString("}, Digest: [32]byte{\n")
+		digest := sha256.Sum256(raw)
+		writeByteValuesV1(&out, digest[:])
 		out.WriteString("}},\n")
 	}
 	out.WriteString("}\n")
@@ -53,8 +54,9 @@ func RenderDenialsGoV1(bundle BundleV1) ([]byte, error) {
 	out.WriteString("}\n")
 	out.WriteString("var embeddedDenialManifestDigestsV1 = map[TargetIDV1][32]byte{\n")
 	for _, target := range denialTargetOrderV1() {
-		fmt.Fprintf(&out, "%s: {", targetGoNameV1(target))
-		writeInlineDigestV1(&out, sha256.Sum256(bundle.DenialManifestBytes[target]))
+		fmt.Fprintf(&out, "%s: {\n", targetGoNameV1(target))
+		digest := sha256.Sum256(bundle.DenialManifestBytes[target])
+		writeByteValuesV1(&out, digest[:])
 		out.WriteString("},\n")
 	}
 	out.WriteString("}\n")
@@ -96,8 +98,8 @@ func writeByteSliceV1(out *bytes.Buffer, name string, raw []byte) {
 }
 
 func writeDigestV1(out *bytes.Buffer, name string, digest [32]byte) {
-	fmt.Fprintf(out, "var %s = [32]byte{", name)
-	writeInlineDigestV1(out, digest)
+	fmt.Fprintf(out, "var %s = [32]byte{\n", name)
+	writeByteValuesV1(out, digest[:])
 	out.WriteString("}\n")
 }
 
@@ -112,11 +114,5 @@ func writeByteValuesV1(out *bytes.Buffer, raw []byte) {
 		} else {
 			out.WriteByte(' ')
 		}
-	}
-}
-
-func writeInlineDigestV1(out *bytes.Buffer, digest [32]byte) {
-	for _, value := range digest {
-		fmt.Fprintf(out, "0x%02x,", value)
 	}
 }

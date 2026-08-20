@@ -10,6 +10,7 @@ import (
 
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 type DataDisp32Reloc struct {
@@ -57,6 +58,21 @@ type ImportCallRel32Reloc struct {
 	Name string
 }
 
+type runtimeTrustDeferredCallV1 struct {
+	At   int
+	Name string
+}
+
+type runtimeTrustOrdinaryBindingV1 struct {
+	plan                 *RuntimeTrustPlanV1
+	providerSymbols      map[string]tobj.Symbol
+	deferredCalls        []runtimeTrustDeferredCallV1
+	deferredPrivateRoots []int
+	textDigest           [32]byte
+	rdataDigest          [32]byte
+	dataDigest           [32]byte
+}
+
 type Result struct {
 	Text  []byte
 	RData []byte
@@ -80,6 +96,10 @@ type Result struct {
 	ObjectContractTable   []byte
 	CapabilityUnionDigest [32]byte
 	EntryOffset           int
+
+	privateMemrtRootDataOffset int
+	hasPrivateMemrtRoot        bool
+	runtimeTrustOrdinary       *runtimeTrustOrdinaryBindingV1
 }
 
 const (
@@ -98,6 +118,7 @@ func LinkX64Objects(
 ) (*Result, error) {
 	return linkX64ObjectsV1(
 		objects,
+		nil,
 		nil,
 		mainName,
 		entryStub,
@@ -122,6 +143,7 @@ func LinkX64ObjectsWithRequirementRootsV1(
 	return linkX64ObjectsV1(
 		objects,
 		requirementRoots,
+		nil,
 		mainName,
 		entryStub,
 		entryStubCallAt,
@@ -130,9 +152,127 @@ func LinkX64ObjectsWithRequirementRootsV1(
 	)
 }
 
+// LinkX64ObjectsWithRuntimeTrustPlanV1 removes the exact ordinary Memory
+// provider from the final image and retains only capability-bound relocations
+// to the authenticated provider held by plan. The excluded provider contributes
+// its validated requirement profile, but no replaceable Code, RData, or Data.
+func LinkX64ObjectsWithRuntimeTrustPlanV1(
+	plan *RuntimeTrustPlanV1,
+	objects []*tobj.Object,
+	mainName string,
+	entryStub []byte,
+	entryStubCallAt int,
+	entryOffset int,
+	expectedEntryParamSlots ...int,
+) (*Result, error) {
+	if plan == nil || plan.invocation == nil || plan.provider == nil ||
+		plan.state.Load() != runtimeTrustPlanReadyV1 {
+		return nil, fmt.Errorf("RTM1002 origin_missing: runtime trust plan is not READY")
+	}
+	filtered := make([]*tobj.Object, 0, len(objects))
+	var provider *tobj.Object
+	for _, object := range objects {
+		if !isExactMemoryRuntimeV2FullProviderV1(object) {
+			filtered = append(filtered, object)
+			continue
+		}
+		if provider != nil {
+			return nil, fmt.Errorf("multiple exact full Memory providers")
+		}
+		provider = object
+	}
+	if provider == nil {
+		return nil, fmt.Errorf(
+			"RTM1015 declaration_or_union_mismatch: exact full Memory provider is absent",
+		)
+	}
+	if err := validateObjectBeforeLink(provider); err != nil {
+		return nil, err
+	}
+	binding, err := runtimeTrustOrdinaryBindingForProviderV1(plan, provider)
+	if err != nil {
+		return nil, err
+	}
+	roots, err := plan.RequirementRootsV1()
+	if err != nil {
+		return nil, err
+	}
+	roots = append(roots, tobj.CloneObjectRequirementProfileV1(*provider.RequirementProfile))
+	result, err := linkX64ObjectsV1(
+		filtered,
+		roots,
+		binding,
+		mainName,
+		entryStub,
+		entryStubCallAt,
+		entryOffset,
+		expectedEntryParamSlots...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	binding.textDigest = sha256.Sum256(result.Text)
+	binding.rdataDigest = sha256.Sum256(result.RData)
+	binding.dataDigest = sha256.Sum256(result.Data)
+	plan.invocation.mu.Lock()
+	defer plan.invocation.mu.Unlock()
+	if plan.state.Load() != runtimeTrustPlanReadyV1 || plan.ordinaryBinding != nil {
+		return nil, permitReuseV1("runtime trust ordinary binding is not new")
+	}
+	plan.ordinaryBinding = binding
+	return result, nil
+}
+
+func runtimeTrustOrdinaryBindingForProviderV1(
+	plan *RuntimeTrustPlanV1,
+	provider *tobj.Object,
+) (*runtimeTrustOrdinaryBindingV1, error) {
+	trustedSymbols := make(map[string]tobj.Symbol, len(plan.provider.symbols))
+	for _, symbol := range plan.provider.symbols {
+		if _, duplicate := trustedSymbols[symbol.Name]; duplicate {
+			return nil, fmt.Errorf(
+				"RTM1016 closed_target_violation: authenticated provider duplicates %q",
+				symbol.Name,
+			)
+		}
+		trustedSymbols[symbol.Name] = symbol
+	}
+	ordinarySymbols := make(map[string]tobj.Symbol, len(provider.Symbols))
+	for _, symbol := range provider.Symbols {
+		if _, duplicate := ordinarySymbols[symbol.Name]; duplicate {
+			return nil, fmt.Errorf(
+				"RTM1015 declaration_or_union_mismatch: ordinary provider duplicates %q",
+				symbol.Name,
+			)
+		}
+		ordinarySymbols[symbol.Name] = symbol
+	}
+	selected := make(map[string]tobj.Symbol)
+	for _, name := range runtimeabi.RequiredMemoryRuntimeV2FullProviderSymbols() {
+		ordinary, ordinaryOK := ordinarySymbols[name]
+		trusted, trustedOK := trustedSymbols[name]
+		if !ordinaryOK || !trustedOK || ordinary.Section != tobj.SymbolSectionCodeV1 ||
+			trusted.Section != tobj.SymbolSectionCodeV1 || !ordinary.HasSignature ||
+			!trusted.HasSignature || ordinary.ParamSlots != trusted.ParamSlots ||
+			ordinary.ReturnSlots != trusted.ReturnSlots || !ordinary.HasContractDigest ||
+			!trusted.HasContractDigest || ordinary.ContractDigest != trusted.ContractDigest ||
+			!trusted.HasCallABIDigest || uint64(trusted.Offset) >= uint64(len(plan.provider.Code)) {
+			return nil, fmt.Errorf(
+				"RTM1015 declaration_or_union_mismatch: Memory provider symbol %q",
+				name,
+			)
+		}
+		selected[name] = trusted
+	}
+	return &runtimeTrustOrdinaryBindingV1{
+		plan: plan, providerSymbols: selected,
+	}, nil
+}
+
 func linkX64ObjectsV1(
 	objects []*tobj.Object,
 	requirementRoots []tobj.ObjectRequirementProfileV1,
+	runtimeTrust *runtimeTrustOrdinaryBindingV1,
 	mainName string,
 	entryStub []byte,
 	entryStubCallAt int,
@@ -241,6 +381,14 @@ func linkX64ObjectsV1(
 	}
 	for _, obj := range objs {
 		for _, sym := range obj.Symbols {
+			if runtimeTrust != nil {
+				if _, reserved := runtimeTrust.providerSymbols[sym.Name]; reserved {
+					return nil, fmt.Errorf(
+						"RTM1016 closed_target_violation: ordinary object defines authenticated provider symbol %q",
+						sym.Name,
+					)
+				}
+			}
 			if _, exists := allSymbols[sym.Name]; exists {
 				return nil, fmt.Errorf("duplicate symbol %q", sym.Name)
 			}
@@ -287,6 +435,17 @@ func linkX64ObjectsV1(
 		ObjectContractTable:   append([]byte(nil), table...),
 		CapabilityUnionDigest: unionDigest,
 		EntryOffset:           entryOffset,
+		runtimeTrustOrdinary:  runtimeTrust,
+	}
+	for _, obj := range objs {
+		if !isExactMemoryRuntimeV2FullProviderV1(obj) {
+			continue
+		}
+		if result.hasPrivateMemrtRoot {
+			return nil, fmt.Errorf("multiple exact full Memory providers")
+		}
+		result.privateMemrtRootDataOffset = dataBases[obj]
+		result.hasPrivateMemrtRoot = true
 	}
 	for _, obj := range objs {
 		if err := applyObjectRelocations(result, obj, textBases, rdataBases, dataBases); err != nil {
@@ -350,7 +509,12 @@ func validateObjectBeforeLink(obj *tobj.Object) error {
 		return fmt.Errorf("object contract table target mismatch for module %q", obj.Module)
 	}
 	if err := tobj.ValidateObjectRequirementProfileV1(*obj.RequirementProfile); err != nil {
-		return fmt.Errorf("%s: module %q: %w", tobj.StaleObjectRebuildRequiredDiagnosticV1, obj.Module, err)
+		return fmt.Errorf(
+			"%s: module %q: %w",
+			tobj.StaleObjectRebuildRequiredDiagnosticV1,
+			obj.Module,
+			err,
+		)
 	}
 	for _, value := range []string{
 		obj.Target,
@@ -382,7 +546,10 @@ func validateObjectBeforeLink(obj *tobj.Object) error {
 			return fmt.Errorf("ordinary object defines reserved object-contract union symbol")
 		}
 		if _, reserved := tobj.ParseObjectContractKindSymbolV1(sym.Name); reserved {
-			return fmt.Errorf("ordinary object defines reserved object-contract kind symbol %q", sym.Name)
+			return fmt.Errorf(
+				"ordinary object defines reserved object-contract kind symbol %q",
+				sym.Name,
+			)
 		}
 		sectionSize := 0
 		switch sym.Section {
@@ -396,7 +563,11 @@ func validateObjectBeforeLink(obj *tobj.Object) error {
 			return fmt.Errorf("invalid symbol section %d for %q", sym.Section, sym.Name)
 		}
 		if uint64(sym.Offset) >= uint64(sectionSize) {
-			return fmt.Errorf("symbol offset out of range for %q in module %q", sym.Name, obj.Module)
+			return fmt.Errorf(
+				"symbol offset out of range for %q in module %q",
+				sym.Name,
+				obj.Module,
+			)
 		}
 		if sym.Section != tobj.SymbolSectionCodeV1 &&
 			(sym.HasSignature || sym.ParamSlots != 0 || sym.ReturnSlots != 0) {
@@ -409,6 +580,10 @@ func validateObjectBeforeLink(obj *tobj.Object) error {
 		}
 		if tobj.IsLifecycleReservedSymbolV1(reloc.Name) {
 			return fmt.Errorf("ordinary object relocates reserved lifecycle symbol %q", reloc.Name)
+		}
+		if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 &&
+			!isExactMemoryRuntimeMaintenanceProviderV1(obj) {
+			return fmt.Errorf("private memrt root relocation has an unauthenticated origin")
 		}
 	}
 	return nil
@@ -423,16 +598,74 @@ func applyObjectRelocations(
 	rdataBase := rdataBases[obj]
 	dataBase := dataBases[obj]
 	for _, reloc := range obj.Relocs {
+		if result.runtimeTrustOrdinary != nil {
+			if _, trustedTarget := result.runtimeTrustOrdinary.providerSymbols[reloc.Name]; trustedTarget {
+				if (reloc.Kind != tobj.RelocCallRel32 && reloc.Kind != tobj.RelocFuncAddrDisp32) ||
+					reloc.Addend != 0 {
+					return fmt.Errorf(
+						"RTM1016 closed_target_violation: ordinary provider relocation kind %d for %q",
+						reloc.Kind,
+						reloc.Name,
+					)
+				}
+				at, err := checkedPatchOffset(
+					textBase,
+					reloc.At,
+					4,
+					len(result.Text),
+					"runtime trust provider relocation",
+				)
+				if err != nil {
+					return err
+				}
+				result.runtimeTrustOrdinary.deferredCalls = append(
+					result.runtimeTrustOrdinary.deferredCalls,
+					runtimeTrustDeferredCallV1{At: at, Name: reloc.Name},
+				)
+				continue
+			}
+			if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 {
+				if reloc.Kind != tobj.RelocDataDisp32 || reloc.Addend != 0 ||
+					!isExactMemoryRuntimeMaintenanceProviderV1(obj) {
+					return fmt.Errorf("private memrt root relocation is invalid")
+				}
+				at, err := checkedPatchOffset(
+					textBase,
+					reloc.At,
+					4,
+					len(result.Text),
+					"private memrt root relocation",
+				)
+				if err != nil {
+					return err
+				}
+				result.runtimeTrustOrdinary.deferredPrivateRoots = append(
+					result.runtimeTrustOrdinary.deferredPrivateRoots,
+					at,
+				)
+				continue
+			}
+		}
 		switch reloc.Kind {
 		case tobj.RelocCallRel32, tobj.RelocFuncAddrDisp32:
 			if reloc.Name == "" || reloc.Addend != 0 {
-				return fmt.Errorf("code relocation kind %d has invalid name or addend in module %q", reloc.Kind, obj.Module)
+				return fmt.Errorf(
+					"code relocation kind %d has invalid name or addend in module %q",
+					reloc.Kind,
+					obj.Module,
+				)
 			}
 			target, ok := result.Symbols[reloc.Name]
 			if !ok {
 				return fmt.Errorf("unresolved Code symbol %q", reloc.Name)
 			}
-			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "code relocation")
+			at, err := checkedPatchOffset(
+				textBase,
+				reloc.At,
+				4,
+				len(result.Text),
+				"code relocation",
+			)
 			if err != nil {
 				return err
 			}
@@ -441,42 +674,81 @@ func applyObjectRelocations(
 			}
 		case tobj.RelocFuncAddrAbs32:
 			if reloc.Name == "" || reloc.Addend != 0 {
-				return fmt.Errorf("function address relocation has invalid name or addend in module %q", obj.Module)
+				return fmt.Errorf(
+					"function address relocation has invalid name or addend in module %q",
+					obj.Module,
+				)
 			}
 			target, ok := result.Symbols[reloc.Name]
 			if !ok {
 				return fmt.Errorf("unresolved Code symbol %q", reloc.Name)
 			}
-			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "function address relocation")
+			at, err := checkedPatchOffset(
+				textBase,
+				reloc.At,
+				4,
+				len(result.Text),
+				"function address relocation",
+			)
 			if err != nil {
 				return err
 			}
-			result.FuncAbsRelocs = append(result.FuncAbsRelocs, FuncAbs32Reloc{At: at, TargetOff: target})
+			result.FuncAbsRelocs = append(
+				result.FuncAbsRelocs,
+				FuncAbs32Reloc{At: at, TargetOff: target},
+			)
 		case tobj.RelocRDataDisp32:
 			target, err := resolveRDataTarget(result, obj, rdataBase, reloc)
 			if err != nil {
 				return err
 			}
-			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "RData relocation")
+			at, err := checkedPatchOffset(
+				textBase,
+				reloc.At,
+				4,
+				len(result.Text),
+				"RData relocation",
+			)
 			if err != nil {
 				return err
 			}
-			result.RDataRelocs = append(result.RDataRelocs, RDataDisp32Reloc{At: at, TargetOff: target})
+			result.RDataRelocs = append(
+				result.RDataRelocs,
+				RDataDisp32Reloc{At: at, TargetOff: target},
+			)
 		case tobj.RelocDataDisp32:
 			target, err := resolveDataTarget(result, obj, dataBase, reloc)
 			if err != nil {
 				return err
 			}
-			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "Data relocation")
+			at, err := checkedPatchOffset(
+				textBase,
+				reloc.At,
+				4,
+				len(result.Text),
+				"Data relocation",
+			)
 			if err != nil {
 				return err
 			}
-			result.DataRelocs = append(result.DataRelocs, DataDisp32Reloc{At: at, TargetOff: target})
+			result.DataRelocs = append(
+				result.DataRelocs,
+				DataDisp32Reloc{At: at, TargetOff: target},
+			)
 		case tobj.RelocDataAbs32:
 			if reloc.Name != "" || uint64(reloc.Addend) >= uint64(len(obj.Data)) {
-				return fmt.Errorf("absolute Data relocation target out of range in module %q", obj.Module)
+				return fmt.Errorf(
+					"absolute Data relocation target out of range in module %q",
+					obj.Module,
+				)
 			}
-			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "absolute Data relocation")
+			at, err := checkedPatchOffset(
+				textBase,
+				reloc.At,
+				4,
+				len(result.Text),
+				"absolute Data relocation",
+			)
 			if err != nil {
 				return err
 			}
@@ -489,23 +761,44 @@ func applyObjectRelocations(
 				width = 8
 			}
 			if reloc.Name != "" || uint64(reloc.Addend) >= uint64(len(obj.Code)) {
-				return fmt.Errorf("Data-to-Code relocation target out of range in module %q", obj.Module)
+				return fmt.Errorf(
+					"Data-to-Code relocation target out of range in module %q",
+					obj.Module,
+				)
 			}
-			at, err := checkedPatchOffset(dataBase, reloc.At, width, len(result.Data), "Data-to-Code relocation")
+			at, err := checkedPatchOffset(
+				dataBase,
+				reloc.At,
+				width,
+				len(result.Data),
+				"Data-to-Code relocation",
+			)
 			if err != nil {
 				return err
 			}
 			target := textBase + int(reloc.Addend)
 			if reloc.Kind == tobj.RelocDataFuncDisp32 {
-				result.DataFuncDispRelocs = append(result.DataFuncDispRelocs, DataFuncDisp32Reloc{At: at, TargetOff: target})
+				result.DataFuncDispRelocs = append(
+					result.DataFuncDispRelocs,
+					DataFuncDisp32Reloc{At: at, TargetOff: target},
+				)
 			} else {
 				result.DataFuncAbsRelocs = append(result.DataFuncAbsRelocs, DataFuncAbs64Reloc{At: at, TargetOff: target})
 			}
 		case tobj.RelocDataDataAbs64:
 			if reloc.Name != "" || uint64(reloc.Addend) >= uint64(len(obj.Data)) {
-				return fmt.Errorf("Data-to-Data relocation target out of range in module %q", obj.Module)
+				return fmt.Errorf(
+					"Data-to-Data relocation target out of range in module %q",
+					obj.Module,
+				)
 			}
-			at, err := checkedPatchOffset(dataBase, reloc.At, 8, len(result.Data), "Data-to-Data relocation")
+			at, err := checkedPatchOffset(
+				dataBase,
+				reloc.At,
+				8,
+				len(result.Data),
+				"Data-to-Data relocation",
+			)
 			if err != nil {
 				return err
 			}
@@ -514,7 +807,10 @@ func applyObjectRelocations(
 			})
 		case tobj.RelocIATDisp32:
 			if reloc.Name == "" || reloc.Addend != 0 {
-				return fmt.Errorf("IAT relocation has invalid name or addend in module %q", obj.Module)
+				return fmt.Errorf(
+					"IAT relocation has invalid name or addend in module %q",
+					obj.Module,
+				)
 			}
 			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "IAT relocation")
 			if err != nil {
@@ -523,13 +819,25 @@ func applyObjectRelocations(
 			result.IATRelocs = append(result.IATRelocs, IATDisp32Reloc{At: at, Name: reloc.Name})
 		case tobj.RelocImportCallRel32:
 			if reloc.Name == "" || reloc.Addend != 0 {
-				return fmt.Errorf("dynamic import call has invalid identity or addend in module %q", obj.Module)
+				return fmt.Errorf(
+					"dynamic import call has invalid identity or addend in module %q",
+					obj.Module,
+				)
 			}
-			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "dynamic import call")
+			at, err := checkedPatchOffset(
+				textBase,
+				reloc.At,
+				4,
+				len(result.Text),
+				"dynamic import call",
+			)
 			if err != nil {
 				return err
 			}
-			result.ImportCalls = append(result.ImportCalls, ImportCallRel32Reloc{At: at, Name: reloc.Name})
+			result.ImportCalls = append(
+				result.ImportCalls,
+				ImportCallRel32Reloc{At: at, Name: reloc.Name},
+			)
 		default:
 			return fmt.Errorf("unsupported relocation kind %d", reloc.Kind)
 		}
@@ -556,7 +864,8 @@ func resolveRDataTarget(
 	if reloc.Name == tobj.ObjectContractUnionSymbolV1 && reloc.Addend != 0 {
 		return 0, fmt.Errorf("fixed object-contract union row addend is forbidden")
 	}
-	if _, reserved := tobj.ParseObjectContractKindSymbolV1(reloc.Name); reserved && reloc.Addend != 0 {
+	if _, reserved := tobj.ParseObjectContractKindSymbolV1(reloc.Name); reserved &&
+		reloc.Addend != 0 {
 		return 0, fmt.Errorf("fixed object-contract kind-row addend is forbidden")
 	}
 	target := uint64(base) + uint64(reloc.Addend)
@@ -572,6 +881,21 @@ func resolveDataTarget(
 	dataBase int,
 	reloc tobj.Reloc,
 ) (int, error) {
+	if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 {
+		if reloc.Addend != 0 || !isExactMemoryRuntimeMaintenanceProviderV1(obj) {
+			return 0, fmt.Errorf("private memrt root relocation is invalid")
+		}
+		if !result.hasPrivateMemrtRoot {
+			return 0, fmt.Errorf(
+				"private memrt root relocation lacks the exact full Memory provider",
+			)
+		}
+		if result.privateMemrtRootDataOffset < 0 ||
+			result.privateMemrtRootDataOffset >= len(result.Data) {
+			return 0, fmt.Errorf("private memrt root relocation target is out of range")
+		}
+		return result.privateMemrtRootDataOffset, nil
+	}
 	if reloc.Name == "" {
 		if uint64(reloc.Addend) >= uint64(len(obj.Data)) {
 			return 0, fmt.Errorf("Data relocation target out of range in module %q", obj.Module)
@@ -587,6 +911,39 @@ func resolveDataTarget(
 		return 0, fmt.Errorf("Data relocation target out of range for %q", reloc.Name)
 	}
 	return int(target), nil
+}
+
+func isExactMemoryRuntimeMaintenanceProviderV1(obj *tobj.Object) bool {
+	return exactCompilerRuntimeObjectV1(
+		obj,
+		exactMemoryRuntimeMaintenanceObjectSHA256V1,
+	)
+}
+
+func isExactMemoryRuntimeV2FullProviderV1(obj *tobj.Object) bool {
+	return exactCompilerRuntimeObjectV1(
+		obj,
+		exactMemoryRuntimeV2FullObjectSHA256V1,
+	)
+}
+
+const (
+	exactMemoryRuntimeMaintenanceObjectSHA256V1 = "7fdead526a6e6d996fa3cadd462320f0" +
+		"8f2c9f761ae77e02c2de26327d0a1e29"
+	exactMemoryRuntimeV2FullObjectSHA256V1 = "240b371f6561a3a5ae879764a3410054" +
+		"c7491461709005b9c5de9e84b7d39439"
+)
+
+func exactCompilerRuntimeObjectV1(obj *tobj.Object, expected string) bool {
+	if obj == nil || len(expected) != 64 {
+		return false
+	}
+	wire, err := tobj.MarshalObject(obj)
+	if err != nil {
+		return false
+	}
+	digest := sha256.Sum256(wire)
+	return fmt.Sprintf("%x", digest) == expected
 }
 
 func checkedPatchOffset(base int, offset uint32, width, limit int, label string) (int, error) {

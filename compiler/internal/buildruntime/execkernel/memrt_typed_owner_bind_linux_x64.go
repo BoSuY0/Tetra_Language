@@ -1,0 +1,96 @@
+package execkernel
+
+import (
+	"fmt"
+	"strings"
+
+	"tetra_language/compiler/internal/buildruntime/memrt"
+	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/runtimeabi"
+)
+
+func selectMemrtMaintenanceProviderV1(
+	objects []*tobj.Object,
+) ([]*tobj.Object, error) {
+	var provider *tobj.Object
+	for _, object := range objects {
+		if !isMemrtMaintenanceObjectV1(object) {
+			continue
+		}
+		if provider != nil {
+			return nil, fmt.Errorf("MEMRT3011 maintenance provider spans multiple objects")
+		}
+		provider = object
+	}
+	if provider != nil {
+		if err := memrt.ValidateMaintenanceObject(provider); err != nil {
+			return nil, err
+		}
+		return append([]*tobj.Object(nil), objects...), nil
+	}
+	built, err := memrt.BuildLinuxX64MaintenanceObject()
+	if err != nil {
+		return nil, err
+	}
+	selected := append([]*tobj.Object(nil), objects...)
+	return append(selected, built), nil
+}
+
+func isMemrtMaintenanceObjectV1(object *tobj.Object) bool {
+	if object == nil {
+		return false
+	}
+	for _, symbol := range object.Symbols {
+		if symbol.Name == runtimeabi.MemoryRuntimeWorkerMaintenanceV1Symbol ||
+			symbol.Name == runtimeabi.MemoryRuntimeTypedOwnerBindV1Symbol {
+			return true
+		}
+	}
+	return false
+}
+
+func validateMemrtProviderSeparationV1(full, maintenance *tobj.Object) error {
+	profile, err := memrt.ValidateProviderObject(full)
+	if err != nil {
+		return err
+	}
+	if profile != memrt.MemoryRuntimeProviderProfileV2Full || len(full.Symbols) != 18 {
+		return fmt.Errorf("MEMRT3009 maintenance requires the exact 18-symbol Memory provider")
+	}
+	if err := memrt.ValidateMaintenanceObject(maintenance); err != nil {
+		return err
+	}
+	fullSymbols := make(map[string]struct{}, len(full.Symbols))
+	for _, symbol := range full.Symbols {
+		fullSymbols[symbol.Name] = struct{}{}
+	}
+	for _, symbol := range maintenance.Symbols {
+		if _, duplicate := fullSymbols[symbol.Name]; duplicate {
+			return fmt.Errorf(
+				"MEMRT3010 maintenance symbol %q entered the full provider",
+				symbol.Name,
+			)
+		}
+	}
+	return nil
+}
+
+func validateNoPrivilegedMemrtRelocationsV1(objects []*tobj.Object) error {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, relocation := range object.Relocs {
+			if strings.HasPrefix(relocation.Name, "__tetra_memrt_lifecycle_") ||
+				relocation.Name == "__tetra_memrt_teardown_configuration_v3" ||
+				relocation.Name == "__tetra_memrt_teardown_plan_v5" ||
+				relocation.Name == "__tetra_memrt_freeze_teardown_plan_v5" {
+				return fmt.Errorf(
+					"ordinary TOBJ relocation exposes privileged memrt target %q",
+					relocation.Name,
+				)
+			}
+		}
+	}
+	return nil
+}

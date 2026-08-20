@@ -181,6 +181,7 @@ type domainHandleLocals struct {
 	openAPI           bool
 	allowClosing      bool
 	releaseRemoteLane bool
+	releaseDirectory  bool
 }
 
 type domainOwnerShape struct {
@@ -245,8 +246,16 @@ func domainOwnerShapes() []domainOwnerShape {
 		{runtimeabi.MemoryDomainOwnerRequestV2, runtimeabi.MemoryTypedOwnerResolverRequestV2, 1},
 		{runtimeabi.MemoryDomainOwnerIslandV2, runtimeabi.MemoryTypedOwnerResolverIslandV2, 2},
 		{runtimeabi.MemoryDomainOwnerRuntimeV2, runtimeabi.MemoryTypedOwnerResolverRuntimeV2, 3},
-		{runtimeabi.MemoryDomainOwnerSurfaceRenderV2, runtimeabi.MemoryTypedOwnerResolverSurfaceRenderV2, 4},
-		{runtimeabi.MemoryDomainOwnerSurfaceTextV2, runtimeabi.MemoryTypedOwnerResolverSurfaceTextV2, 5},
+		{
+			runtimeabi.MemoryDomainOwnerSurfaceRenderV2,
+			runtimeabi.MemoryTypedOwnerResolverSurfaceRenderV2,
+			4,
+		},
+		{
+			runtimeabi.MemoryDomainOwnerSurfaceTextV2,
+			runtimeabi.MemoryTypedOwnerResolverSurfaceTextV2,
+			5,
+		},
 	}
 	result := make([]domainOwnerShape, 0, len(rows))
 	for _, row := range rows {
@@ -327,11 +336,16 @@ func emitMemoryRuntimeDomainOpenV2(e *x64.Emitter) int {
 	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
 	e.MovRaxRdi()
 	e.MovMem64RbpDispRax(domainOpenLocalRoot)
-	emitDomainRequireActiveLifecycle(e, domainOpenLocalRoot, false, true)
 	emitDomainRequireAndZeroOpenOutput(e)
 	emitDomainValidateOpenKindOwner(e)
+	emitDomainAcquireDirectoryOperation(e, domainOpenLocalRoot, true)
+	emitDomainRequireActiveLifecycleWithDirectoryOperation(
+		e, domainOpenLocalRoot, false, true,
+	)
 	emitWorkerAcquireRegistryLock(e, domainOpenLocalRoot)
-	emitDomainRequireActiveLifecycle(e, domainOpenLocalRoot, true, true)
+	emitDomainRequireActiveLifecycleWithDirectoryOperation(
+		e, domainOpenLocalRoot, true, true,
+	)
 	emitDomainLoadArenas(e, domainOpenLocalRoot, domainOpenLocalArena,
 		domainOpenLocalAuthorityArena, true)
 	emitDomainValidateTypedOwner(e, true, domainOpenLocalOwnerKind,
@@ -350,7 +364,6 @@ func emitMemoryRuntimeDomainOpenV2(e *x64.Emitter) int {
 	})
 	emitDomainValidateOwnerParent(e)
 	emitDomainPreflightOpenCounts(e)
-	emitDomainAcquireDirectoryOperation(e, domainOpenLocalRoot, true)
 	emitDomainSelectOpenSlot(e)
 	emitDomainCommitOpen(e)
 	emitDomainReleaseDirectoryOperation(e, domainOpenLocalRoot, true)
@@ -451,34 +464,89 @@ func emitDomainValidateTypedOwner(e *x64.Emitter, opening bool,
 	e.MovEaxFromRdiDisp(linuxX64MemoryTypedDirectoryABIOffset)
 	e.CmpEaxImm32(2)
 	abiAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		opening,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
 	patchMemoryRuntimeJump(e, abiAt, len(e.Buf))
 	e.MovEaxFromRdiDisp(linuxX64MemoryTypedDirectoryBytesOffset)
 	e.CmpEaxImm32(linuxX64MemoryTypedDirectoryBytes)
 	bytesAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		opening,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
 	patchMemoryRuntimeJump(e, bytesAt, len(e.Buf))
 	e.MovEaxFromRdiDisp(linuxX64MemoryTypedDirectoryEntryCountOffset)
 	e.CmpEaxImm32(linuxX64MemoryTypedDirectoryEntryCount)
 	countAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		opening,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
 	patchMemoryRuntimeJump(e, countAt, len(e.Buf))
 	e.MovEaxFromRdiDisp(linuxX64MemoryTypedDirectoryEntryBytesOffset)
 	e.CmpEaxImm32(linuxX64MemoryTypedDirectoryEntryBytes)
 	entryBytesAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		opening,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
 	patchMemoryRuntimeJump(e, entryBytesAt, len(e.Buf))
+	for offset := int32(32); offset < linuxX64MemoryTypedDirectoryEntriesOffset; offset += 8 {
+		e.MovRaxFromRdiDisp(offset)
+		e.TestRaxRax()
+		zeroAt := e.JzRel32()
+		emitDomainTypedOwnerLockedReturn(
+			e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		)
+		patchMemoryRuntimeJump(e, zeroAt, len(e.Buf))
+	}
 	e.MovRaxFromRdiDisp(linuxX64MemoryTypedDirectoryControlOffset)
 	e.MovRdxRax()
 	e.Emit(0x48, 0xc1, 0xea, 0x20)
-	e.Emit(0x48, 0x85, 0xd2) // test rdx, rdx
-	generationAt := e.JnzRel32()
-	emitDomainLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	e.CmpEdxImm32(1)
+	generationAt := e.JzRel32()
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		opening,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
 	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
+	e.Emit(0xa9, 0x00, 0xfc, 0xff, 0xff) // test eax, reserved bits 10..31
+	reservedAt := e.JzRel32()
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		opening,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
+	patchMemoryRuntimeJump(e, reservedAt, len(e.Buf))
+	e.MovEdxEax()
+	e.Emit(0xc1, 0xea, 0x02)
+	e.Emit(0x81, 0xe2, 0xff, 0, 0, 0)
+	e.TestEdxEdx()
+	operationAt := e.JnzRel32()
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		opening,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
+	patchMemoryRuntimeJump(e, operationAt, len(e.Buf))
 	e.Emit(0x25, 0x03, 0, 0, 0)
 	e.CmpEaxImm32(1)
 	activeAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusBusy)
+	emitDomainTypedOwnerLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusBusy)
 	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
 
 	selectedJumps := make([]int, 0, len(domainOwnerShapes()))
@@ -489,10 +557,23 @@ func emitDomainValidateTypedOwner(e *x64.Emitter, opening bool,
 		emitDomainLoadRootToRdi(e, rootLocal)
 		e.AddRdiImm32(linuxX64MemoryRootTypedOwnerDirectoryOffset)
 		e.MovRaxFromRdiDisp(linuxX64MemoryTypedDirectoryBoundMaskOffset)
+		e.MovRdxRax()
+		e.Emit(0x48, 0xc1, 0xea, 0x06)
+		e.TestRdxRdx()
+		maskAt := e.JzRel32()
+		emitDomainTypedOwnerLockedReturn(
+			e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		)
+		patchMemoryRuntimeJump(e, maskAt, len(e.Buf))
 		e.Emit(0x48, 0xf7, 0xc0)
 		emitWorkerUint32(e, 1<<shape.ordinal)
 		boundAt := e.JnzRel32()
-		emitDomainLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+		emitDomainTypedOwnerLockedReturn(
+			e,
+			rootLocal,
+			opening,
+			runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		)
 		patchMemoryRuntimeJump(e, boundAt, len(e.Buf))
 		e.AddRdiImm32(linuxX64MemoryTypedDirectoryEntriesOffset +
 			int32(shape.ordinal)*linuxX64MemoryTypedDirectoryEntryBytes)
@@ -502,7 +583,12 @@ func emitDomainValidateTypedOwner(e *x64.Emitter, opening bool,
 		selectedJumps = append(selectedJumps, e.JmpRel32())
 		patchMemoryRuntimeJump(e, nextAt, len(e.Buf))
 	}
-	emitDomainLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		opening,
+		runtimeabi.MemoryRuntimeV2StatusInvalidArgument,
+	)
 	selectedAt := len(e.Buf)
 	for _, jump := range selectedJumps {
 		patchMemoryRuntimeJump(e, jump, selectedAt)
@@ -515,11 +601,21 @@ func emitDomainValidateTypedOwner(e *x64.Emitter, opening bool,
 	e.MovRaxFromRbpDisp(ownerHandleLocal)
 	e.TestRaxRax()
 	handleAt := e.JnzRel32()
-	emitDomainLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		opening,
+		runtimeabi.MemoryRuntimeV2StatusInvalidArgument,
+	)
 	patchMemoryRuntimeJump(e, handleAt, len(e.Buf))
 	e.Emit(0x48, 0x39, 0xd0)
 	handleBoundAt := emitDomainJbeRel32(e)
-	emitDomainLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		opening,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
 	patchMemoryRuntimeJump(e, handleBoundAt, len(e.Buf))
 	e.Emit(0x48, 0x83, 0xe8, 0x01)
 	e.MovRcxRax()
@@ -527,6 +623,11 @@ func emitDomainValidateTypedOwner(e *x64.Emitter, opening bool,
 	e.Emit(0x48, 0x0f, 0xaf, 0xc1)
 	e.MovRdxFromRdiDisp(linuxX64MemoryTypedEntryArenaBaseOffset)
 	e.AddRaxRdx()
+	rowAt := e.JaeRel32()
+	emitDomainTypedOwnerLockedReturn(
+		e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
+	patchMemoryRuntimeJump(e, rowAt, len(e.Buf))
 	e.MovMem64RbpDispRax(rowLocal)
 	e.MovRdxRax()
 	e.MovEaxFromRdiDisp(linuxX64MemoryTypedEntryGenerationOffsetOffset)
@@ -536,7 +637,12 @@ func emitDomainValidateTypedOwner(e *x64.Emitter, opening bool,
 	emitDomainMovRdxFromRbp(e, ownerGenerationLocal)
 	e.Emit(0x48, 0x39, 0xd0)
 	ownerGenerationAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, opening, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		opening,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
 	patchMemoryRuntimeJump(e, ownerGenerationAt, len(e.Buf))
 
 	e.MovRaxFromRbpDisp(entryLocal)
@@ -549,7 +655,12 @@ func emitDomainValidateTypedOwner(e *x64.Emitter, opening bool,
 	if opening {
 		e.CmpEaxImm32(1)
 		stateAt := e.JzRel32()
-		emitDomainLockedReturn(e, rootLocal, true, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+		emitDomainTypedOwnerLockedReturn(
+			e,
+			rootLocal,
+			true,
+			runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		)
 		patchMemoryRuntimeJump(e, stateAt, len(e.Buf))
 	} else {
 		e.CmpEaxImm32(1)
@@ -560,7 +671,7 @@ func emitDomainValidateTypedOwner(e *x64.Emitter, opening bool,
 		actorClosingAt := e.JzRel32()
 		e.CmpEaxImm32(8)
 		taskClosingAt := e.JzRel32()
-		emitDomainLockedReturn(e, rootLocal, false, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+		emitDomainTypedOwnerLockedReturn(e, rootLocal, false, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
 		stateAt := len(e.Buf)
 		for _, jump := range []int{openingAt, closingAt, actorClosingAt, taskClosingAt} {
 			patchMemoryRuntimeJump(e, jump, stateAt)
@@ -581,7 +692,7 @@ func emitDomainValidateTypedOwner(e *x64.Emitter, opening bool,
 	e.Emit(0x48, 0x83, 0xe8, 0x01)
 	e.Emit(0x48, 0x39, 0xd0)
 	ordinalAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, opening,
+	emitDomainTypedOwnerLockedReturn(e, rootLocal, opening,
 		runtimeabi.MemoryRuntimeV2StatusStaleHandle)
 	patchMemoryRuntimeJump(e, ordinalAt, len(e.Buf))
 	nonCompositeDoneAt := e.JmpRel32()
@@ -599,7 +710,7 @@ func emitDomainValidateTypedOwner(e *x64.Emitter, opening bool,
 	e.MovRaxFromRdiDisp(40)
 	e.TestRaxRax()
 	sequenceAt := e.JnzRel32()
-	emitDomainLockedReturn(e, rootLocal, opening,
+	emitDomainTypedOwnerLockedReturn(e, rootLocal, opening,
 		runtimeabi.MemoryRuntimeV2StatusStaleHandle)
 	patchMemoryRuntimeJump(e, sequenceAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, notRequestAt, len(e.Buf))
@@ -610,6 +721,7 @@ func emitDomainValidateTypedOwner(e *x64.Emitter, opening bool,
 	} else {
 		emitDomainValidateTypedOwnerCloseBinding(e, entryLocal, rowLocal, rootLocal)
 	}
+	emitDomainRevalidateTypedOwnerEntry(e, entryLocal, rootLocal, opening)
 }
 
 func emitDomainValidateTypedOwnerEntry(e *x64.Emitter, shape domainOwnerShape,
@@ -617,19 +729,42 @@ func emitDomainValidateTypedOwnerEntry(e *x64.Emitter, shape domainOwnerShape,
 	emitDomainValidateTypedOwnerEntryCore(e, shape, openAPI, rootLocal, true)
 }
 
+func emitDomainTypedOwnerLockedReturn(
+	e *x64.Emitter,
+	rootLocal int32,
+	openAPI bool,
+	status runtimeabi.MemoryRuntimeV2StatusCode,
+) {
+	if openAPI {
+		emitDomainLockedReturn(e, rootLocal, true, status)
+		return
+	}
+	emitDomainReleaseDirectoryOperation(e, rootLocal, false)
+	emitWorkerReleaseRegistryLock(e, rootLocal)
+	emitDomainReturn(e, false, status)
+}
+
 func emitDomainValidateTypedOwnerEntryCore(e *x64.Emitter, shape domainOwnerShape,
 	openAPI bool, rootLocal int32, validateSurfacePeer bool) {
 	e.MovRaxFromRdiDisp(linuxX64MemoryTypedEntryControlOffset)
-	e.MovRdxRax()
-	e.Emit(0x48, 0xc1, 0xea, 0x20)
-	e.Emit(0x48, 0x85, 0xd2) // test rdx, rdx
-	generationAt := e.JnzRel32()
-	emitDomainLockedReturn(e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
-	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
-	e.Emit(0x25, 0x07, 0, 0, 0)
-	e.CmpEaxImm32(2)
+	emitDomainMovRdxImm64(e, uint64(1)<<32|2)
+	e.Emit(0x48, 0x39, 0xd0)
 	activeAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	for _, pending := range []uint64{uint64(1) << 32, uint64(1)<<32 | 1} {
+		emitDomainMovRdxImm64(e, pending)
+		e.Emit(0x48, 0x39, 0xd0)
+		notPendingAt := e.JnzRel32()
+		emitDomainTypedOwnerLockedReturn(
+			e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusBusy,
+		)
+		patchMemoryRuntimeJump(e, notPendingAt, len(e.Buf))
+	}
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		openAPI,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
 	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
 	checks := []struct {
 		offset int32
@@ -650,29 +785,54 @@ func emitDomainValidateTypedOwnerEntryCore(e *x64.Emitter, shape domainOwnerShap
 		e.MovEaxFromRdiDisp(check.offset)
 		e.CmpEaxImm32(int32(check.value))
 		matchedAt := e.JzRel32()
-		emitDomainLockedReturn(e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+		emitDomainTypedOwnerLockedReturn(
+			e,
+			rootLocal,
+			openAPI,
+			runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		)
 		patchMemoryRuntimeJump(e, matchedAt, len(e.Buf))
 	}
 	e.MovRaxFromRdiDisp(linuxX64MemoryTypedEntryArenaBaseOffset)
 	e.TestRaxRax()
 	baseAt := e.JnzRel32()
-	emitDomainLockedReturn(e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		openAPI,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
 	patchMemoryRuntimeJump(e, baseAt, len(e.Buf))
 	e.Emit(0x48, 0xf7, 0xc0, 0x3f, 0, 0, 0)
 	alignedAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		openAPI,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
 	patchMemoryRuntimeJump(e, alignedAt, len(e.Buf))
 	e.MovRaxFromRdiDisp(linuxX64MemoryTypedEntryArenaGenerationOffset)
-	e.TestRaxRax()
-	arenaGenerationAt := e.JnzRel32()
-	emitDomainLockedReturn(e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+	e.CmpRaxImm32(1)
+	arenaGenerationAt := e.JzRel32()
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		openAPI,
+		runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
 	patchMemoryRuntimeJump(e, arenaGenerationAt, len(e.Buf))
 	for word := 0; word < 4; word++ {
 		e.MovRaxFromRdiDisp(linuxX64MemoryTypedEntryLayoutDigestOffset + int32(word*8))
 		emitDomainMovRdxImm64(e, binary.LittleEndian.Uint64(shape.descriptor.LayoutDigest[word*8:]))
 		e.Emit(0x48, 0x39, 0xd0)
 		digestAt := e.JzRel32()
-		emitDomainLockedReturn(e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
+		emitDomainTypedOwnerLockedReturn(
+			e,
+			rootLocal,
+			openAPI,
+			runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+		)
 		patchMemoryRuntimeJump(e, digestAt, len(e.Buf))
 	}
 	if !validateSurfacePeer ||
@@ -700,7 +860,7 @@ func emitDomainValidateTypedOwnerEntryCore(e *x64.Emitter, shape domainOwnerShap
 	e.Emit(0x48, 0xf7, 0xc0)
 	emitWorkerUint32(e, 1<<peer.ordinal)
 	boundAt := e.JnzRel32()
-	emitDomainLockedReturn(e, rootLocal, openAPI,
+	emitDomainTypedOwnerLockedReturn(e, rootLocal, openAPI,
 		runtimeabi.MemoryRuntimeV2StatusStaleHandle)
 	patchMemoryRuntimeJump(e, boundAt, len(e.Buf))
 	e.AddRdiImm32(linuxX64MemoryTypedDirectoryEntriesOffset +
@@ -717,13 +877,13 @@ func emitDomainValidateTypedOwnerEntryCore(e *x64.Emitter, shape domainOwnerShap
 	e.MovRaxFromRdiDisp(linuxX64MemoryTypedEntryArenaBaseOffset)
 	e.Emit(0x4c, 0x39, 0xc0) // cmp rax, r8
 	baseMatchAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, openAPI,
+	emitDomainTypedOwnerLockedReturn(e, rootLocal, openAPI,
 		runtimeabi.MemoryRuntimeV2StatusStaleHandle)
 	patchMemoryRuntimeJump(e, baseMatchAt, len(e.Buf))
 	e.MovRaxFromRdiDisp(linuxX64MemoryTypedEntryArenaGenerationOffset)
 	e.Emit(0x4c, 0x39, 0xc8) // cmp rax, r9
 	generationMatchAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, openAPI,
+	emitDomainTypedOwnerLockedReturn(e, rootLocal, openAPI,
 		runtimeabi.MemoryRuntimeV2StatusStaleHandle)
 	patchMemoryRuntimeJump(e, generationMatchAt, len(e.Buf))
 }
@@ -923,6 +1083,31 @@ func emitDomainValidateSurfaceTextRenderBinding(
 	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
 }
 
+func emitDomainRevalidateTypedOwnerEntry(
+	e *x64.Emitter,
+	entryLocal int32,
+	rootLocal int32,
+	openAPI bool,
+) {
+	e.MovRaxFromRbpDisp(entryLocal)
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(linuxX64MemoryTypedEntryControlOffset)
+	emitDomainMovRdxImm64(e, uint64(1)<<32|2)
+	e.Emit(0x48, 0x39, 0xd0)
+	controlAt := e.JzRel32()
+	emitDomainTypedOwnerLockedReturn(
+		e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
+	patchMemoryRuntimeJump(e, controlAt, len(e.Buf))
+	e.MovRaxFromRdiDisp(linuxX64MemoryTypedEntryArenaGenerationOffset)
+	e.CmpRaxImm32(1)
+	generationAt := e.JzRel32()
+	emitDomainTypedOwnerLockedReturn(
+		e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
+	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
+}
+
 func emitDomainValidateTypedOwnerCloseBinding(e *x64.Emitter,
 	entryLocal, rowLocal, rootLocal int32) {
 	e.MovRaxFromRbpDisp(entryLocal)
@@ -935,13 +1120,23 @@ func emitDomainValidateTypedOwnerCloseBinding(e *x64.Emitter,
 	emitDomainMovRdxFromRbp(e, domainCloseLocalHandle)
 	e.Emit(0x48, 0x39, 0xd0)
 	domainAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, false, runtimeabi.MemoryRuntimeV2StatusDomainMismatch)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		false,
+		runtimeabi.MemoryRuntimeV2StatusDomainMismatch,
+	)
 	patchMemoryRuntimeJump(e, domainAt, len(e.Buf))
 	e.MovRaxFromRdiDisp(8)
 	emitDomainMovRdxFromRbp(e, domainCloseLocalAuthority)
 	e.Emit(0x48, 0x39, 0xd0)
 	authorityAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, false, runtimeabi.MemoryRuntimeV2StatusDomainMismatch)
+	emitDomainTypedOwnerLockedReturn(
+		e,
+		rootLocal,
+		false,
+		runtimeabi.MemoryRuntimeV2StatusDomainMismatch,
+	)
 	patchMemoryRuntimeJump(e, authorityAt, len(e.Buf))
 }
 
@@ -1247,38 +1442,65 @@ func emitDomainAcquireDirectoryOperation(e *x64.Emitter, rootLocal int32, openAP
 	emitDomainLoadRootToRdi(e, rootLocal)
 	e.AddRdiImm32(linuxX64MemoryRootTypedOwnerDirectoryOffset +
 		linuxX64MemoryTypedDirectoryControlOffset)
+	retryAt := len(e.Buf)
 	e.MovRaxFromRdiDisp(0)
 	e.MovRdxRax()
+	e.Emit(0x48, 0xc1, 0xea, 0x20)
+	e.CmpEdxImm32(1)
+	generationAt := e.JzRel32()
+	emitDomainDirectoryAcquireFailure(
+		e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
+	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
+	e.Emit(0xa9, 0x00, 0xfc, 0xff, 0xff) // test eax, reserved bits 10..31
+	reservedAt := e.JzRel32()
+	emitDomainDirectoryAcquireFailure(
+		e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle,
+	)
+	patchMemoryRuntimeJump(e, reservedAt, len(e.Buf))
+	e.MovEdxEax()
 	e.Emit(0x48, 0x81, 0xe2, 0x03, 0, 0, 0)
 	e.CmpEdxImm32(1)
 	activeAt := e.JzRel32()
-	emitDomainLockedReturn(e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusBusy)
+	emitDomainDirectoryAcquireFailure(
+		e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusShutDown,
+	)
 	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
+	e.MovEdxEax()
 	e.MovRdxRax()
 	e.Emit(0x48, 0xc1, 0xea, 0x02)
 	e.Emit(0x81, 0xe2, 0xff, 0, 0, 0)
 	e.CmpEdxImm32(255)
 	capacityAt := e.JnzRel32()
-	emitDomainLockedReturn(e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusBusy)
+	emitDomainDirectoryAcquireFailure(
+		e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusBusy,
+	)
 	patchMemoryRuntimeJump(e, capacityAt, len(e.Buf))
-	e.AddRaxImm32(4)
-	e.MovMem64RdiDispRax(0)
+	e.MovR8Rax()
+	e.AddR8Imm32(4)
+	e.LockCmpxchgMem64RdiPtrR8()
+	acquiredAt := e.JzRel32()
+	e.Emit(0xf3, 0x90)
+	retryJumpAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, retryJumpAt, retryAt)
+	patchMemoryRuntimeJump(e, acquiredAt, len(e.Buf))
 }
 
 func emitDomainReleaseDirectoryOperation(e *x64.Emitter, rootLocal int32, openAPI bool) {
+	_ = openAPI
 	emitDomainLoadRootToRdi(e, rootLocal)
 	e.AddRdiImm32(linuxX64MemoryRootTypedOwnerDirectoryOffset +
 		linuxX64MemoryTypedDirectoryControlOffset)
+	retryAt := len(e.Buf)
 	e.MovRaxFromRdiDisp(0)
-	e.MovRdxRax()
-	e.Emit(0x48, 0xc1, 0xea, 0x02)
-	e.Emit(0x81, 0xe2, 0xff, 0, 0, 0)
-	e.TestEdxEdx()
-	countAt := e.JnzRel32()
-	emitDomainLockedReturn(e, rootLocal, openAPI, runtimeabi.MemoryRuntimeV2StatusStaleHandle)
-	patchMemoryRuntimeJump(e, countAt, len(e.Buf))
-	e.Emit(0x48, 0x83, 0xe8, 0x04)
-	e.MovMem64RdiDispRax(0)
+	e.MovR8Rax()
+	e.AddR8Imm32(-4)
+	e.LockCmpxchgMem64RdiPtrR8()
+	releasedAt := e.JzRel32()
+	e.Emit(0xf3, 0x90)
+	retryJumpAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, retryJumpAt, retryAt)
+	patchMemoryRuntimeJump(e, releasedAt, len(e.Buf))
 }
 
 func emitDomainSelectOpenSlot(e *x64.Emitter) {
@@ -1576,11 +1798,14 @@ func emitMemoryRuntimeDomainCloseV2(ctx memoryRuntimeDropEmitter) int {
 		allowClosing: true,
 	})
 	emitDomainValidateCloseSlotOwner(ctx)
+	emitDomainAcquireDirectoryOperation(e, domainCloseLocalRoot, false)
+	emitDomainRequireActiveLifecycleWithDirectoryOperation(
+		e, domainCloseLocalRoot, true, false,
+	)
 	emitDomainValidateTypedOwner(e, false, domainCloseLocalOwnerKind,
 		domainCloseLocalOwnerHandle, domainCloseLocalOwnerGeneration, 0,
 		domainCloseLocalOwnerEntry, domainCloseLocalOwnerRow,
 		domainCloseLocalRoot)
-	emitDomainAcquireDirectoryOperation(e, domainCloseLocalRoot, false)
 	emitDomainPrepareClose(ctx)
 	emitDomainCommitClose(ctx)
 	emitDomainReleaseDirectoryOperation(e, domainCloseLocalRoot, false)
@@ -1660,7 +1885,7 @@ func emitDomainPrepareClose(ctx memoryRuntimeDropEmitter) {
 		slot:           domainCloseLocalParentSlot,
 		authoritySlot:  domainCloseLocalParentAuthoritySlot,
 		ordinal:        domainCloseLocalParentOrdinal, page: domainCloseLocalParentPage,
-		allowClosing: true,
+		allowClosing: true, releaseDirectory: true,
 	})
 	e.MovRaxFromRbpDisp(domainCloseLocalParentSlot)
 	e.MovRdiRax()
@@ -1969,6 +2194,101 @@ func emitDomainRequireActiveLifecycle(e *x64.Emitter, rootLocal int32,
 	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
 }
 
+func emitDomainRequireActiveLifecycleWithDirectoryOperation(
+	e *x64.Emitter,
+	rootLocal int32,
+	locked bool,
+	openAPI bool,
+) {
+	emitDomainLoadRootToRdi(e, rootLocal)
+	e.MovEaxFromRdiDisp(linuxX64MemoryRootStateOffset)
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleActive))
+	activeAt := e.JzRel32()
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleUninitialized))
+	notUninitializedAt := e.JnzRel32()
+	emitDomainDirectoryStatusReturn(
+		e,
+		rootLocal,
+		locked,
+		openAPI,
+		runtimeabi.MemoryRuntimeV2StatusNotInitialized,
+	)
+	patchMemoryRuntimeJump(e, notUninitializedAt, len(e.Buf))
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleShutDown))
+	notShutDownAt := e.JnzRel32()
+	emitDomainDirectoryStatusReturn(
+		e,
+		rootLocal,
+		locked,
+		openAPI,
+		runtimeabi.MemoryRuntimeV2StatusShutDown,
+	)
+	patchMemoryRuntimeJump(e, notShutDownAt, len(e.Buf))
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleShuttingDown))
+	notShuttingDownAt := e.JnzRel32()
+	emitDomainDirectoryStatusReturn(
+		e,
+		rootLocal,
+		locked,
+		openAPI,
+		runtimeabi.MemoryRuntimeV2StatusShutDown,
+	)
+	patchMemoryRuntimeJump(e, notShuttingDownAt, len(e.Buf))
+	emitDomainDirectoryStatusReturn(
+		e,
+		rootLocal,
+		locked,
+		openAPI,
+		runtimeabi.MemoryRuntimeV2StatusBusy,
+	)
+	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
+}
+
+func emitDomainDirectoryAcquireFailure(
+	e *x64.Emitter,
+	rootLocal int32,
+	openAPI bool,
+	status runtimeabi.MemoryRuntimeV2StatusCode,
+) {
+	if !openAPI {
+		emitDomainLockedReturn(e, rootLocal, false, status)
+		return
+	}
+	emitDomainLoadRootToRdi(e, rootLocal)
+	e.MovEaxFromRdiDisp(linuxX64MemoryRootStateOffset)
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleUninitialized))
+	notUninitializedAt := e.JnzRel32()
+	emitDomainReturn(e, true, runtimeabi.MemoryRuntimeV2StatusNotInitialized)
+	patchMemoryRuntimeJump(e, notUninitializedAt, len(e.Buf))
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleShutDown))
+	notShutDownAt := e.JnzRel32()
+	emitDomainReturn(e, true, runtimeabi.MemoryRuntimeV2StatusShutDown)
+	patchMemoryRuntimeJump(e, notShutDownAt, len(e.Buf))
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleInitializing))
+	initializingAt := e.JzRel32()
+	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleShuttingDown))
+	shuttingDownAt := e.JzRel32()
+	emitDomainReturn(e, true, status)
+	patchMemoryRuntimeJump(e, shuttingDownAt, len(e.Buf))
+	emitDomainReturn(e, true, runtimeabi.MemoryRuntimeV2StatusShutDown)
+	patchMemoryRuntimeJump(e, initializingAt, len(e.Buf))
+	emitDomainReturn(e, true, runtimeabi.MemoryRuntimeV2StatusBusy)
+}
+
+func emitDomainDirectoryStatusReturn(
+	e *x64.Emitter,
+	rootLocal int32,
+	locked bool,
+	openAPI bool,
+	status runtimeabi.MemoryRuntimeV2StatusCode,
+) {
+	emitDomainReleaseDirectoryOperation(e, rootLocal, openAPI)
+	if locked {
+		emitWorkerReleaseRegistryLock(e, rootLocal)
+	}
+	emitDomainReturn(e, openAPI, status)
+}
+
 func emitDomainStatusReturn(e *x64.Emitter, rootLocal int32, locked,
 	openAPI bool, status runtimeabi.MemoryRuntimeV2StatusCode) {
 	if locked {
@@ -1986,6 +2306,9 @@ func emitDomainReturn(e *x64.Emitter, _ bool,
 
 func emitDomainLockedReturn(e *x64.Emitter, rootLocal int32, openAPI bool,
 	status runtimeabi.MemoryRuntimeV2StatusCode) {
+	if openAPI {
+		emitDomainReleaseDirectoryOperation(e, rootLocal, true)
+	}
 	emitWorkerReleaseRegistryLock(e, rootLocal)
 	emitDomainReturn(e, openAPI, status)
 }
@@ -1994,6 +2317,9 @@ func emitDomainHandleLockedReturn(e *x64.Emitter, locals domainHandleLocals,
 	status runtimeabi.MemoryRuntimeV2StatusCode) {
 	if locals.releaseRemoteLane {
 		emitAllocateReleaseRemoteLane(e)
+	}
+	if locals.releaseDirectory {
+		emitDomainReleaseDirectoryOperation(e, locals.root, false)
 	}
 	emitDomainLockedReturn(e, locals.root, locals.openAPI, status)
 }

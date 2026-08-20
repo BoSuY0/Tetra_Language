@@ -221,7 +221,9 @@ func closeObjectRequirementsV1(bits ObjectRequirementV1) ObjectRequirementV1 {
 	for {
 		before := bits
 		if bits&ObjectRequirementKernelMemrtV1 != 0 {
-			bits |= ObjectRequirementUsesMemoryV1 | ObjectRequirementRuntimeHandle1V1
+			bits |= ObjectRequirementUsesMemoryV1 | ObjectRequirementRuntimeHandle1V1 |
+				ObjectRequirementOwnerRequestV1 | ObjectRequirementOwnerIslandV1 |
+				ObjectRequirementOwnerRuntimeV1
 		}
 		if bits&ObjectRequirementOwnerActorTaskV1 != 0 {
 			bits |= ObjectRequirementUsesMemoryV1 | ObjectRequirementActorRuntimeIntegratedV1
@@ -301,7 +303,10 @@ func projectObjectRequirementRowsV1(
 		)
 	}
 	if bits&ObjectRequirementKernelMemrtV1 != 0 {
-		add(ObjectContractMemrtKernelExtensionProviderV1, ObjectContractMemrtTypedOwnerBindPhysicalV1)
+		add(
+			ObjectContractMemrtKernelExtensionProviderV1,
+			ObjectContractMemrtTypedOwnerBindPhysicalV1,
+		)
 	}
 	if bits&ObjectRequirementTaskResultV1 != 0 {
 		add(ObjectContractTaskResultHeaderV1)
@@ -446,11 +451,15 @@ func ParseObjectContractTableBytesV1(
 		)
 	}
 	if binary.LittleEndian.Uint32(raw[4:8]) != 0 {
-		return ObjectRequirementProfileV1{}, fmt.Errorf("object contract table reserved field is nonzero")
+		return ObjectRequirementProfileV1{}, fmt.Errorf(
+			"object contract table reserved field is nonzero",
+		)
 	}
 	requirements := ObjectRequirementV1(binary.LittleEndian.Uint64(raw[8:16]))
 	if requirements&^objectRequirementKnownMaskV1 != 0 {
-		return ObjectRequirementProfileV1{}, fmt.Errorf("object contract table has unknown requirement bits")
+		return ObjectRequirementProfileV1{}, fmt.Errorf(
+			"object contract table has unknown requirement bits",
+		)
 	}
 	rows := make([]ObjectRequirementRowIdentityV1, rowCount)
 	var previous ObjectContractKindV1
@@ -458,13 +467,21 @@ func ParseObjectContractTableBytesV1(
 		offset := 16 + index*40
 		kind := ObjectContractKindV1(binary.LittleEndian.Uint32(raw[offset : offset+4]))
 		if kind < ObjectContractScalarSourceV1 || kind > ObjectContractActorRuntimeIntegratedV1 {
-			return ObjectRequirementProfileV1{}, fmt.Errorf("object contract table has unknown contract kind %d", kind)
+			return ObjectRequirementProfileV1{}, fmt.Errorf(
+				"object contract table has unknown contract kind %d",
+				kind,
+			)
 		}
 		if index != 0 && kind <= previous {
-			return ObjectRequirementProfileV1{}, fmt.Errorf("object contract table kinds are not strictly increasing")
+			return ObjectRequirementProfileV1{}, fmt.Errorf(
+				"object contract table kinds are not strictly increasing",
+			)
 		}
 		if binary.LittleEndian.Uint32(raw[offset+4:offset+8]) != 0 {
-			return ObjectRequirementProfileV1{}, fmt.Errorf("object contract row %d flags are nonzero", index)
+			return ObjectRequirementProfileV1{}, fmt.Errorf(
+				"object contract row %d flags are nonzero",
+				index,
+			)
 		}
 		var digest [32]byte
 		copy(digest[:], raw[offset+8:offset+40])
@@ -473,7 +490,10 @@ func ParseObjectContractTableBytesV1(
 			return ObjectRequirementProfileV1{}, err
 		}
 		if !bytes.Equal(digest[:], want[:]) {
-			return ObjectRequirementProfileV1{}, fmt.Errorf("object contract row kind %d digest mismatch", kind)
+			return ObjectRequirementProfileV1{}, fmt.Errorf(
+				"object contract row kind %d digest mismatch",
+				kind,
+			)
 		}
 		rows[index] = ObjectRequirementRowIdentityV1{Kind: kind, Digest: digest}
 		previous = kind

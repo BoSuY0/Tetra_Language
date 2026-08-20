@@ -383,7 +383,6 @@ func emitSpanPublishedMetadataCheckForTest(
 	}{
 		{linuxX64MemoryDirectRequestedBytesOffset, 20},
 		{linuxX64MemoryDirectUsableBytesOffset, int32(runtimeabi.WorkerSpanHeapV2SmallSpanBytes / 32)},
-		{linuxX64MemoryDirectWorkerIDOffset, 1201},
 	} {
 		e.MovRaxFromRdiDisp(check.offset)
 		e.CmpRaxImm32(check.want)
@@ -392,6 +391,14 @@ func emitSpanPublishedMetadataCheckForTest(
 		patchRuntimeJumpForTest(e, matchedAt)
 		failureCode++
 	}
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectOwnerRouteHandleOffset)
+	e.MovRdxRax()
+	emitWorkerLoadFSForTest(e, linuxX64MemoryWorkerOwnerRouteHandleOffset)
+	e.Emit(0x48, 0x39, 0xd0)
+	ownerRouteAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, failureCode, doneJumps)
+	patchRuntimeJumpForTest(e, ownerRouteAt)
+	failureCode++
 	e.MovRaxFromRdiDisp(linuxX64MemoryDirectTokenOffset)
 	e.TestRaxRax()
 	tableAt := e.JnzRel32()

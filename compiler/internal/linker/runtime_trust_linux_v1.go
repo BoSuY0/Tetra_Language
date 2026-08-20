@@ -8,6 +8,7 @@ import (
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/linker/linkcore"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
 )
 
@@ -71,12 +72,19 @@ func LinkLinuxX64RuntimeTrustV1(
 	if err != nil {
 		return nil, err
 	}
-	stub, stubCallAt := emitEntryStubSysVUnixX64WithMemoryBinding(60, entryABI.binding)
+	stub, err := emitRuntimeTrustEntryStubSysVUnixX64(
+		60,
+		entryABI.paramSlots,
+		profile,
+	)
+	if err != nil {
+		return nil, err
+	}
 	ordinary, err := linkcore.LinkX64Objects(
 		objects,
 		mainName,
-		stub,
-		stubCallAt,
+		stub.code,
+		stub.mainCallAt,
 		0,
 		entryABI.paramSlots,
 	)
@@ -89,8 +97,12 @@ func LinkLinuxX64RuntimeTrustV1(
 	if err := validateRuntimeTrustProfileSelectionV1(profile, ordinary.ObjectContractProfile); err != nil {
 		return nil, err
 	}
+	provider, err := runtimeTrustMemoryProviderSourceV1(objects)
+	if err != nil {
+		return nil, err
+	}
 
-	plan, err := linkcore.PrepareRuntimeTrustPlanV1(profile)
+	plan, err := linkcore.PrepareRuntimeTrustPlanV1(profile, provider)
 	if err != nil {
 		return nil, err
 	}
@@ -104,12 +116,12 @@ func LinkLinuxX64RuntimeTrustV1(
 	if err != nil {
 		return nil, err
 	}
-	result, err := linkcore.LinkX64ObjectsWithRequirementRootsV1(
+	result, err := linkcore.LinkX64ObjectsWithRuntimeTrustPlanV1(
+		plan,
 		objects,
-		roots,
 		mainName,
-		stub,
-		stubCallAt,
+		stub.code,
+		stub.mainCallAt,
 		0,
 		entryABI.paramSlots,
 	)
@@ -151,6 +163,7 @@ func LinkLinuxX64RuntimeTrustV1(
 		ProfileBytes: records.ProfileBytes, ConfigurationBytes: records.ConfigurationBytes,
 		CodeVAddr:  uint64(elf.LinuxX64BaseVaddr + imageLayout.CodeOffset),
 		RDataVAddr: uint64(elf.LinuxX64BaseVaddr + imageLayout.RDataOffset),
+		DataVAddr:  uint64(elf.LinuxX64BaseVaddr + imageLayout.DataOffset),
 		ControlVAddr: uint64(
 			elf.LinuxX64BaseVaddr + imageLayout.LifecycleControlOffset,
 		),
@@ -161,6 +174,18 @@ func LinkLinuxX64RuntimeTrustV1(
 			elf.LinuxX64BaseVaddr + imageLayout.LifecyclePlanOffset,
 		),
 		CapabilityUnionDigest: result.CapabilityUnionDigest,
+		OrdinaryResult:        result,
+		EntryStubPatches: &linkcore.RuntimeTrustEntryStubPatchesV1{
+			EnterAt: stub.coordinatorEnterAt, ShutdownAt: stub.coordinatorShutdownAt,
+			KernelInitAt: stub.kernelInitAt, KernelShutdownAt: stub.kernelShutdownAt,
+			WorkerAttachAt: stub.workerAttachAt, WorkerDetachAt: stub.workerDetachAt,
+			ProfileAddressAt:       stub.profileAddressAt,
+			ConfigurationAddressAt: stub.configurationAddressAt,
+			RuntimeGlobalAt:        stub.runtimeGlobalAt,
+			TypedOwnerBindAt:       stub.typedOwnerBindAt,
+			TypedOwnerDigestAt:     stub.typedOwnerDigestAt,
+			DomainOpenAt:           stub.domainOpenAt, DomainCloseAt: stub.domainCloseAt,
+		},
 	})
 	consumed = true
 	if err != nil {
@@ -187,6 +212,29 @@ func LinkLinuxX64RuntimeTrustV1(
 	}, nil
 }
 
+func runtimeTrustMemoryProviderSourceV1(objects []*tobj.Object) (*tobj.Object, error) {
+	var provider *tobj.Object
+	for _, object := range objects {
+		for _, symbol := range object.Symbols {
+			if symbol.Name != runtimeabi.MemoryRuntimeInitV2Symbol {
+				continue
+			}
+			if provider != nil && provider != object {
+				return nil, fmt.Errorf(
+					"RTM1015 declaration_or_union_mismatch: multiple Memory providers",
+				)
+			}
+			provider = object
+		}
+	}
+	if provider == nil {
+		return nil, fmt.Errorf(
+			"RTM1015 declaration_or_union_mismatch: exact full Memory provider is absent",
+		)
+	}
+	return provider, nil
+}
+
 func validateRuntimeTrustProfileSelectionV1(
 	profile runtimeobjecttrust.ProfileV1,
 	ordinary tobj.ObjectRequirementProfileV1,
@@ -199,11 +247,15 @@ func validateRuntimeTrustProfileSelectionV1(
 	case runtimeobjecttrust.ProfileStandalone:
 		if ordinary.HasRequirement(tobj.ObjectRequirementKernelMemrtV1) ||
 			boundMask&^uint64(0x4) != 0 {
-			return fmt.Errorf("runtime lifecycle standalone profile conflicts with ordinary closure")
+			return fmt.Errorf(
+				"runtime lifecycle standalone profile conflicts with ordinary closure",
+			)
 		}
 	case runtimeobjecttrust.ProfileKernelCombined:
 		if !ordinary.HasRequirement(tobj.ObjectRequirementKernelMemrtV1) {
-			return fmt.Errorf("runtime lifecycle kernel-combined profile lacks an ordinary kernel requirement")
+			return fmt.Errorf(
+				"runtime lifecycle kernel-combined profile lacks an ordinary kernel requirement",
+			)
 		}
 	default:
 		return fmt.Errorf("runtime lifecycle unknown profile %d", profile)
@@ -222,7 +274,11 @@ func validateRuntimeTrustRootsInUnionV1(
 		for _, rootRow := range root.Rows {
 			unionDigest, err := runtimeLifecycleRowDigestV1(union, rootRow.Kind)
 			if err != nil || unionDigest != rootRow.Digest {
-				return fmt.Errorf("RTM1015 declaration_or_union_mismatch: root %d kind %d", index, rootRow.Kind)
+				return fmt.Errorf(
+					"RTM1015 declaration_or_union_mismatch: root %d kind %d",
+					index,
+					rootRow.Kind,
+				)
 			}
 		}
 	}

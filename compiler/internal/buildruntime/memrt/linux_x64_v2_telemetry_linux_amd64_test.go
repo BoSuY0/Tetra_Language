@@ -230,14 +230,11 @@ func testLinuxX64TelemetryRemoteEquality(
 	if allocationClass.ClassIndex < 0 {
 		classID = uint64(runtimeabi.MemoryTelemetryV4DirectClassID)
 	}
-	candidate, err := buildLinuxX64TelemetryCandidateObject()
-	if err != nil {
-		t.Fatalf("buildLinuxX64TelemetryCandidateObject: %v", err)
-	}
-	path := linkLifecycleConcurrentBinaryForTest(
+	path := linkRemoteMaintenanceRootProbeBinaryForTest(
 		t,
-		addLifecycleRootProbeForTest(candidate),
-		telemetryRemoteSpanMainObjectForTest(requested),
+		func(rootProbe maintenanceRootProbeForTest) *tobj.Object {
+			return telemetryRemoteSpanMainObjectForTest(requested, rootProbe)
+		},
 		"telemetry-remote-"+allocationKind,
 	)
 	output, err := exec.Command(path).Output()
@@ -862,13 +859,16 @@ func telemetryLifecycleMainObjectForTest(requested uint32) *tobj.Object {
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
-func telemetryRemoteSpanMainObjectForTest(requested uint32) *tobj.Object {
+func telemetryRemoteSpanMainObjectForTest(
+	requested uint32,
+	rootProbe maintenanceRootProbeForTest,
+) *tobj.Object {
 	e := &x64.Emitter{}
 	relocs := make([]tobj.Reloc, 0, 32)
 	doneJumps := make([]int, 0, 40)
 	emitWorkerTestPrologue(e)
 	e.SubRspImm32(48)
-	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
+	emitMaintenanceLoadExactRootForTest(e, &relocs, rootProbe)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
 	emitLifecycleStatusCheckForTest(
@@ -904,11 +904,26 @@ func telemetryRemoteSpanMainObjectForTest(requested uint32) *tobj.Object {
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootRemoteCountOffset), 1, 108, &doneJumps,
 	)
-	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	e.Emit(0x48, 0x89, 0xdf) // mov rdi, owner TLS
+	e.MovEsiImm32(1)
+	e.MovEdxImm32(1)
+	emitRuntimeCallForTest(
+		e,
+		&relocs,
+		runtimeabi.MemoryRuntimeWorkerMaintenanceV1Symbol,
+	)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 109, &doneJumps,
 	)
-	emitTelemetrySnapshotWriteForTest(e, &relocs, 110, &doneJumps)
+	e.CmpRdxImm32(1)
+	maintenanceProgressAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, 110, &doneJumps)
+	patchRuntimeJumpForTest(e, maintenanceProgressAt)
+	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 111, &doneJumps,
+	)
+	emitTelemetrySnapshotWriteForTest(e, &relocs, 112, &doneJumps)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
 	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol)

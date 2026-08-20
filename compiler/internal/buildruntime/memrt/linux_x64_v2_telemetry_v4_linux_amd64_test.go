@@ -92,11 +92,19 @@ func TestLinuxX64TelemetryFunctionalClosureObservation(t *testing.T) {
 	}
 
 	scenarios := []struct {
-		name string
-		main *tobj.Object
+		name            string
+		main            *tobj.Object
+		maintenanceMain func(maintenanceRootProbeForTest) *tobj.Object
 	}{
 		{name: "direct", main: telemetryLifecycleMainObjectForTest(65536)},
-		{name: "remote", main: telemetryRemoteSpanMainObjectForTest(32)},
+		{
+			name: "remote",
+			maintenanceMain: func(
+				rootProbe maintenanceRootProbeForTest,
+			) *tobj.Object {
+				return telemetryRemoteSpanMainObjectForTest(32, rootProbe)
+			},
+		},
 		{name: "domain", main: telemetryWorkerDomainMainObjectForTest()},
 		{name: "trim", main: telemetryTrimMainObjectForTest(32)},
 	}
@@ -110,16 +118,25 @@ func TestLinuxX64TelemetryFunctionalClosureObservation(t *testing.T) {
 		Scenarios:          make([]scenarioObservation, 0, len(scenarios)),
 	}
 	for _, scenario := range scenarios {
-		candidate, err := buildLinuxX64TelemetryCandidateObject()
-		if err != nil {
-			t.Fatalf("%s candidate: %v", scenario.name, err)
+		var path string
+		if scenario.maintenanceMain != nil {
+			path = linkRemoteMaintenanceRootProbeBinaryForTest(
+				t,
+				scenario.maintenanceMain,
+				"telemetry-functional-"+scenario.name,
+			)
+		} else {
+			candidate, err := buildLinuxX64TelemetryCandidateObject()
+			if err != nil {
+				t.Fatalf("%s candidate: %v", scenario.name, err)
+			}
+			path = linkLifecycleConcurrentBinaryForTest(
+				t,
+				addLifecycleRootProbeForTest(candidate),
+				scenario.main,
+				"telemetry-functional-"+scenario.name,
+			)
 		}
-		path := linkLifecycleConcurrentBinaryForTest(
-			t,
-			addLifecycleRootProbeForTest(candidate),
-			scenario.main,
-			"telemetry-functional-"+scenario.name,
-		)
 		snapshot, err := exec.Command(path).Output()
 		if err != nil {
 			t.Fatalf("%s child: %v", scenario.name, err)

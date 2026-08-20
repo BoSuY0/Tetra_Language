@@ -61,6 +61,12 @@ func BuildRuntimeLifecycleRecordsV1(
 		if !ordinary.HasRequirement(tobj.ObjectRequirementKernelMemrtV1) {
 			return output, fmt.Errorf("runtime lifecycle kernel-combined profile lacks an ordinary kernel requirement")
 		}
+		// V1-042 publishes only the REQUEST, ISLAND, and RUNTIME owner
+		// descriptors. ActorTask and Surface remain downstream publishers, so
+		// their object requirements cannot advertise bindings that do not yet
+		// exist in this lifecycle transaction.
+		boundMask = 0x0e
+		presentMask = 0x1c
 	default:
 		return output, fmt.Errorf("runtime lifecycle unknown profile %d", profile)
 	}

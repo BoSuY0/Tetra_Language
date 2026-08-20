@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 
+	"tetra_language/compiler/internal/buildruntime/memrt"
 	buildruntime "tetra_language/compiler/internal/buildruntime/trustedunits"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
@@ -62,7 +63,10 @@ func BuildBundleV1(root string) (BundleV1, error) {
 		return BundleV1{}, fmt.Errorf("runtime trust generator: registry digest: %w", err)
 	}
 	bundle := BundleV1{
-		DenialManifests:      make(map[runtimeobjecttrust.TargetIDV1]runtimeobjecttrust.ManifestV1, 4),
+		DenialManifests: make(
+			map[runtimeobjecttrust.TargetIDV1]runtimeobjecttrust.ManifestV1,
+			4,
+		),
 		DenialManifestBytes:  make(map[runtimeobjecttrust.TargetIDV1][]byte, 4),
 		ProducerRecords:      producerRecords,
 		LinkerRecords:        linkerRecords,
@@ -86,7 +90,11 @@ func BuildBundleV1(root string) (BundleV1, error) {
 		}
 		bundle.ProducerSetDigests[target] = producerDigest
 	}
-	units, err := buildruntime.BuildRuntimeTrustedUnitsV1()
+	provider, err := memrt.BuildLinuxX64V2FullObject()
+	if err != nil {
+		return BundleV1{}, fmt.Errorf("runtime trust generator: full Memory provider: %w", err)
+	}
+	units, err := buildruntime.BuildRuntimeTrustedUnitsV1(provider)
 	if err != nil {
 		return BundleV1{}, fmt.Errorf("runtime trust generator: trusted units: %w", err)
 	}
@@ -153,7 +161,10 @@ func buildLinuxManifestV1(
 	units []buildruntime.RuntimeTrustedUnitV1,
 ) (runtimeobjecttrust.ManifestV1, []runtimeobjecttrust.RuntimeTrustDeclarationV1, [][]byte, error) {
 	if len(units) != 4 {
-		return runtimeobjecttrust.ManifestV1{}, nil, nil, fmt.Errorf("runtime trust generator: unit count %d, want 4", len(units))
+		return runtimeobjecttrust.ManifestV1{}, nil, nil, fmt.Errorf(
+			"runtime trust generator: unit count %d, want 4",
+			len(units),
+		)
 	}
 	entries := make([]runtimeobjecttrust.ManifestEntryV1, len(units))
 	declarations := make([]runtimeobjecttrust.RuntimeTrustDeclarationV1, len(units))
@@ -164,8 +175,13 @@ func buildLinuxManifestV1(
 		profile := runtimeobjecttrust.ProfileV1(unit.Profile)
 		target := runtimeobjecttrust.TargetIDV1(unit.Target)
 		if unit.Object == nil || role != runtimeobjecttrust.RoleV1(1+index/2) ||
-			profile != runtimeobjecttrust.ProfileV1(1+index%2) || target != runtimeobjecttrust.TargetLinuxX64 {
-			return runtimeobjecttrust.ManifestV1{}, nil, nil, fmt.Errorf("runtime trust generator: unit %d canonical identity mismatch", index)
+			profile != runtimeobjecttrust.ProfileV1(
+				1+index%2,
+			) || target != runtimeobjecttrust.TargetLinuxX64 {
+			return runtimeobjecttrust.ManifestV1{}, nil, nil, fmt.Errorf(
+				"runtime trust generator: unit %d canonical identity mismatch",
+				index,
+			)
 		}
 		wire, err := tobj.MarshalObject(unit.Object)
 		if err != nil {
@@ -205,7 +221,12 @@ func buildLinuxManifestV1(
 			case buildruntime.RuntimeTrustedPatchCallV1:
 				template = runtimeobjecttrust.CallTemplateDigestV1
 			default:
-				return runtimeobjecttrust.ManifestV1{}, nil, nil, fmt.Errorf("runtime trust generator: unit %d site %d patch kind %d", index, siteIndex, source.PatchKind)
+				return runtimeobjecttrust.ManifestV1{}, nil, nil, fmt.Errorf(
+					"runtime trust generator: unit %d site %d patch kind %d",
+					index,
+					siteIndex,
+					source.PatchKind,
+				)
 			}
 			entrySites[siteIndex] = runtimeobjecttrust.PrivilegedSiteV1{
 				EntryIndex: uint32(index), SiteOrdinal: source.SiteOrdinal,
@@ -238,14 +259,24 @@ func buildLinuxManifestV1(
 			Role: role, Profile: profile, Target: target,
 			Module: unit.Object.Module, GeneratorVersion: unit.GeneratorVersion,
 			TransformVersion: 1,
-			CodeBytes:        uint32(len(unit.Object.Code)), RDataBytes: uint32(len(unit.Object.RData)),
+			CodeBytes: uint32(
+				len(unit.Object.Code),
+			), RDataBytes: uint32(len(unit.Object.RData)),
 			DataBytes: uint32(len(unit.Object.Data)), ObjectTableImageBytes: uint32(len(table)),
 			OrdinaryRelocCount: uint32(len(ordinaryRows)), PrivilegedSiteFirst: uint32(len(sites)),
-			PrivilegedSiteCount: uint32(len(entrySites)), AllowedTargetCount: uint32(len(closedTargets)),
-			RequirementBits:       uint64(unit.Object.RequirementProfile.Requirements),
-			PreinjectionWireBytes: uint64(len(wire)), CanonicalRelocBytes: uint64(len(ordinaryRows) * 64),
-			CodeDigest: sha256.Sum256(unit.Object.Code), RDataDigest: sha256.Sum256(unit.Object.RData),
-			DataDigest: sha256.Sum256(unit.Object.Data), ObjectTableImageDigest: sha256.Sum256(table),
+			PrivilegedSiteCount: uint32(
+				len(entrySites),
+			), AllowedTargetCount: uint32(len(closedTargets)),
+			RequirementBits: uint64(unit.Object.RequirementProfile.Requirements),
+			PreinjectionWireBytes: uint64(
+				len(wire),
+			), CanonicalRelocBytes: uint64(len(ordinaryRows) * 64),
+			CodeDigest: sha256.Sum256(
+				unit.Object.Code,
+			), RDataDigest: sha256.Sum256(unit.Object.RData),
+			DataDigest: sha256.Sum256(
+				unit.Object.Data,
+			), ObjectTableImageDigest: sha256.Sum256(table),
 			OrdinaryRelocDigest:    runtimeobjecttrust.OrdinaryRelocationDigestV1(ordinaryRows),
 			PrivilegedSiteDigest:   runtimeobjecttrust.PrivilegedSiteDigestV1(entrySites),
 			PreinjectionWireDigest: sha256.Sum256(wire), AllowedTargetSetDigest: closedDigest,

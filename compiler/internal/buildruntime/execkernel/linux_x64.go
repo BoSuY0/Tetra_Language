@@ -11,28 +11,32 @@ import (
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
+const workerBindingOffsetV1 = runtimeabi.KernelRuntimeGlobalWorkerBindingArenaOffsetV1
+
 const (
 	executionKernelCapabilitiesOffsetV1      = ExecutionKernelNoteBytesV1
 	executionKernelCloneManifestOffsetV1     = executionKernelCapabilitiesOffsetV1 + runtimeabi.ExecCapabilitiesBytesV1
-	executionKernelRuntimeHeaderBytesV1      = 192
-	executionKernelReactorArenaBytesV1       = runtimeabi.ReactorCapacityV1 * (runtimeabi.KernelReactorDescriptorBytesV1 + runtimeabi.KernelReactorCompletionBytesV1)
-	executionKernelBlockingArenaBytesV1      = runtimeabi.BlockingQueueCapacityV1 * (runtimeabi.KernelBlockingDescriptorBytesV1 + runtimeabi.KernelBlockingCompletionBytesV1)
+	executionKernelRuntimeHeaderBytesV1      = runtimeabi.KernelRuntimeGlobalHeaderBytesV1
+	executionKernelReactorArenaBytesV1       = runtimeabi.KernelRuntimeGlobalReactorArenaBytesV1
+	executionKernelBlockingArenaBytesV1      = runtimeabi.KernelRuntimeGlobalBlockingArenaBytesV1
 	executionKernelReactorArenaOffsetV1      = executionKernelRuntimeHeaderBytesV1
 	executionKernelReactorCompletionOffsetV1 = executionKernelReactorArenaOffsetV1 +
 		runtimeabi.ReactorCapacityV1*runtimeabi.KernelReactorDescriptorBytesV1
 	executionKernelBlockingArenaOffsetV1      = executionKernelReactorArenaOffsetV1 + executionKernelReactorArenaBytesV1
 	executionKernelBlockingCompletionOffsetV1 = executionKernelBlockingArenaOffsetV1 +
 		runtimeabi.BlockingQueueCapacityV1*runtimeabi.KernelBlockingDescriptorBytesV1
-	executionKernelMutableBytesV1         = executionKernelRuntimeHeaderBytesV1 + executionKernelReactorArenaBytesV1 + executionKernelBlockingArenaBytesV1
-	executionKernelStateOffsetV1          = 0
-	executionKernelEnabledFlagsOffsetV1   = 4
-	executionKernelCPUCapOffsetV1         = 8
-	executionKernelDomainControlOffsetV1  = 16
-	executionKernelDomainOwnerOffsetV1    = 24
-	executionKernelDomainLiveOffsetV1     = 32
-	executionKernelReactorCursorOffsetV1  = 40
-	executionKernelBlockingCursorOffsetV1 = 44
-	executionKernelRuntimeGlobalSymbolV1  = "__tetra_kernel_runtime_global_v1"
+	executionKernelWorkerBindingArenaOffsetV1 = workerBindingOffsetV1
+	executionKernelWorkerLocalArenaOffsetV1   = runtimeabi.KernelRuntimeGlobalWorkerLocalArenaOffsetV1
+	executionKernelMutableBytesV1             = runtimeabi.KernelRuntimeGlobalBytesV1
+	executionKernelStateOffsetV1              = 0
+	executionKernelEnabledFlagsOffsetV1       = 4
+	executionKernelCPUCapOffsetV1             = 8
+	executionKernelDomainControlOffsetV1      = 16
+	executionKernelDomainOwnerOffsetV1        = 24
+	executionKernelDomainLiveOffsetV1         = 32
+	executionKernelReactorCursorOffsetV1      = 40
+	executionKernelBlockingCursorOffsetV1     = 44
+	executionKernelRuntimeGlobalSymbolV1      = "__tetra_kernel_runtime_global_v1"
 )
 
 type rawKernelSyscallV1 struct {
@@ -151,7 +155,10 @@ type LinuxX64ChildTIDLifecycleV1 struct {
 	mu               sync.Mutex
 }
 
-func packLinuxX64ChildTIDControlV1(state LinuxX64ChildTIDStateV1, generation uint32) (uint64, bool) {
+func packLinuxX64ChildTIDControlV1(
+	state LinuxX64ChildTIDStateV1,
+	generation uint32,
+) (uint64, bool) {
 	if state < LinuxX64ChildTIDPreparedV1 || state > LinuxX64ChildTIDRetiredV1 || generation == 0 {
 		return 0, false
 	}
@@ -263,7 +270,8 @@ func (lifecycle *LinuxX64ChildTIDLifecycleV1) ReclaimStackV1(
 	stackBase uint64,
 	stackSize uint64,
 ) error {
-	if lifecycle == nil || stackBase != lifecycle.NormalStackBase || stackSize != lifecycle.NormalStackSize {
+	if lifecycle == nil || stackBase != lifecycle.NormalStackBase ||
+		stackSize != lifecycle.NormalStackSize {
 		return fmt.Errorf("CLEARTID1007 stack mapping substitution")
 	}
 	lifecycle.mu.Lock()
@@ -393,11 +401,28 @@ func buildLinuxX64CoreObjectV1(programRegistry []byte) (*tobj.Object, error) {
 		}
 	}
 	emitRequirementRelocationsV1(code)
-	symbols = append(symbols,
-		tobj.Symbol{Name: ExecutionKernelNoteSymbolV1, Section: tobj.SymbolSectionRDataV1, Offset: 0},
-		tobj.Symbol{Name: ExecutionKernelCapabilitiesSymbolV1, Section: tobj.SymbolSectionRDataV1, Offset: executionKernelCapabilitiesOffsetV1},
-		tobj.Symbol{Name: ExecutionKernelCloneManifestSymbolV1, Section: tobj.SymbolSectionRDataV1, Offset: executionKernelCloneManifestOffsetV1},
-		tobj.Symbol{Name: executionKernelRuntimeGlobalSymbolV1, Section: tobj.SymbolSectionDataV1, Offset: 0},
+	symbols = append(
+		symbols,
+		tobj.Symbol{
+			Name:    ExecutionKernelNoteSymbolV1,
+			Section: tobj.SymbolSectionRDataV1,
+			Offset:  0,
+		},
+		tobj.Symbol{
+			Name:    ExecutionKernelCapabilitiesSymbolV1,
+			Section: tobj.SymbolSectionRDataV1,
+			Offset:  executionKernelCapabilitiesOffsetV1,
+		},
+		tobj.Symbol{
+			Name:    ExecutionKernelCloneManifestSymbolV1,
+			Section: tobj.SymbolSectionRDataV1,
+			Offset:  executionKernelCloneManifestOffsetV1,
+		},
+		tobj.Symbol{
+			Name:    executionKernelRuntimeGlobalSymbolV1,
+			Section: tobj.SymbolSectionDataV1,
+			Offset:  0,
+		},
 	)
 	return &tobj.Object{
 		Target: "linux-x64", Module: ExecutionKernelCoreModuleV1,
@@ -630,14 +655,20 @@ func (code *nativeCodeV1) rdataLEA(prefix []byte, addend uint32) {
 	code.emit(prefix...)
 	at := len(code.buf)
 	code.emit(0, 0, 0, 0)
-	code.relocs = append(code.relocs, tobj.Reloc{Kind: tobj.RelocRDataDisp32, At: uint32(at), Addend: addend})
+	code.relocs = append(
+		code.relocs,
+		tobj.Reloc{Kind: tobj.RelocRDataDisp32, At: uint32(at), Addend: addend},
+	)
 }
 
 func (code *nativeCodeV1) dataLEA(prefix []byte, addend uint32) {
 	code.emit(prefix...)
 	at := len(code.buf)
 	code.emit(0, 0, 0, 0)
-	code.relocs = append(code.relocs, tobj.Reloc{Kind: tobj.RelocDataDisp32, At: uint32(at), Addend: addend})
+	code.relocs = append(
+		code.relocs,
+		tobj.Reloc{Kind: tobj.RelocDataDisp32, At: uint32(at), Addend: addend},
+	)
 }
 
 func (code *nativeCodeV1) namedDataLEA(prefix []byte, name string, addend uint32) {

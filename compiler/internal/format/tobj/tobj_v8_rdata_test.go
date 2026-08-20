@@ -75,12 +75,18 @@ func TestTOBJv8RDataGoldenRoundTrip(t *testing.T) {
 		t.Fatalf("read v8 object: %v", err)
 	}
 	if got.Version != 8 || !bytes.Equal(got.RData, obj.RData) || !bytes.Equal(got.Data, obj.Data) {
-		t.Fatalf("round trip sections = version %d rdata %q data %q", got.Version, got.RData, got.Data)
+		t.Fatalf(
+			"round trip sections = version %d rdata %q data %q",
+			got.Version,
+			got.RData,
+			got.Data,
+		)
 	}
 	if got.RequirementProfile == nil || len(got.RequirementProfile.Rows) != 4 {
 		t.Fatalf("round trip profile = %#v", got.RequirementProfile)
 	}
-	if got.Symbols[1].Section != SymbolSectionRDataV1 || got.Symbols[2].Section != SymbolSectionDataV1 {
+	if got.Symbols[1].Section != SymbolSectionRDataV1 ||
+		got.Symbols[2].Section != SymbolSectionDataV1 {
 		t.Fatalf("round trip symbol sections = %#v", got.Symbols)
 	}
 }
@@ -111,10 +117,22 @@ func TestTOBJv8RDataRejectsMalformedContractTable(t *testing.T) {
 				raw[i] = 0
 			}
 		}, "zero digest"},
-		{"descending row", func(raw []byte) { binary.LittleEndian.PutUint32(raw[off+16+40:], 1) }, "strictly increasing"},
-		{"unknown kind", func(raw []byte) { binary.LittleEndian.PutUint32(raw[off+16:], 33) }, "unknown contract kind"},
+		{
+			"descending row",
+			func(raw []byte) { binary.LittleEndian.PutUint32(raw[off+16+40:], 1) },
+			"strictly increasing",
+		},
+		{
+			"unknown kind",
+			func(raw []byte) { binary.LittleEndian.PutUint32(raw[off+16:], 33) },
+			"unknown contract kind",
+		},
 		{"wrong digest", func(raw []byte) { raw[off+24] ^= 0xff }, "digest mismatch"},
-		{"count 65", func(raw []byte) { binary.LittleEndian.PutUint32(raw[off:], 65) }, "row count"},
+		{
+			"count 65",
+			func(raw []byte) { binary.LittleEndian.PutUint32(raw[off:], 65) },
+			"row count",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -230,6 +248,41 @@ func TestTOBJv8RequirementClosureAndRowsRejectEveryBitAndRowMutation(t *testing.
 	}
 }
 
+func TestTOBJv8KernelMemrtClosesEveryExecutionOwnedArena(t *testing.T) {
+	profile, err := NewObjectRequirementProfileV1(
+		"linux-x64",
+		ObjectRequirementKernelMemrtV1,
+	)
+	if err != nil {
+		t.Fatalf("kernel memrt profile: %v", err)
+	}
+	wantRequirements := ObjectRequirementUsesMemoryV1 |
+		ObjectRequirementKernelMemrtV1 |
+		ObjectRequirementOwnerRequestV1 |
+		ObjectRequirementOwnerIslandV1 |
+		ObjectRequirementOwnerRuntimeV1 |
+		ObjectRequirementRuntimeHandle1V1 |
+		ObjectRequirementIslandBackingV1
+	if profile.Requirements&wantRequirements != wantRequirements {
+		t.Fatalf(
+			"kernel memrt closure = %#x, want execution-owner requirements %#x",
+			profile.Requirements,
+			wantRequirements,
+		)
+	}
+	for _, kind := range []ObjectContractKindV1{
+		ObjectContractRequestOwnerLayoutV1,
+		ObjectContractIslandOwnerLayoutV1,
+		ObjectContractRuntimeOwnerLayoutV1,
+		ObjectContractIslandLayoutV1,
+		ObjectContractIslandBackingProviderV1,
+	} {
+		if !profile.HasRow(kind) {
+			t.Fatalf("kernel memrt closure lacks contract kind %d", kind)
+		}
+	}
+}
+
 func TestTOBJv8RejectsEveryLifecycleNameSectionAndRelocationNamespace(t *testing.T) {
 	profile, err := NewObjectRequirementProfileV1("linux-x64", 0)
 	if err != nil {
@@ -265,14 +318,16 @@ func TestTOBJv8RejectsEveryLifecycleNameSectionAndRelocationNamespace(t *testing
 			} {
 				object := newObject()
 				object.Symbols = append(object.Symbols, Symbol{Name: reserved, Section: section})
-				if _, err := MarshalObject(object); err == nil || !strings.Contains(err.Error(), "reserved lifecycle symbol") {
+				if _, err := MarshalObject(object); err == nil ||
+					!strings.Contains(err.Error(), "reserved lifecycle symbol") {
 					t.Fatalf("section %d reserved definition error = %v", section, err)
 				}
 			}
 			for _, kind := range relocationKinds {
 				object := newObject()
 				object.Relocs = []Reloc{{Kind: kind, Name: reserved}}
-				if _, err := MarshalObject(object); err == nil || !strings.Contains(err.Error(), "reserved lifecycle symbol") {
+				if _, err := MarshalObject(object); err == nil ||
+					!strings.Contains(err.Error(), "reserved lifecycle symbol") {
 					t.Fatalf("relocation kind %d reserved target error = %v", kind, err)
 				}
 			}
@@ -285,7 +340,8 @@ func TestTOBJv8RejectsEveryLifecycleNameSectionAndRelocationNamespace(t *testing
 			} {
 				object := newObject()
 				mutate(object)
-				if _, err := MarshalObject(object); err == nil || !strings.Contains(err.Error(), "reserved lifecycle symbol") {
+				if _, err := MarshalObject(object); err == nil ||
+					!strings.Contains(err.Error(), "reserved lifecycle symbol") {
 					t.Fatalf("%s reserved field error = %v", field, err)
 				}
 			}
@@ -296,7 +352,8 @@ func TestTOBJv8RejectsEveryLifecycleNameSectionAndRelocationNamespace(t *testing
 		object.Symbols = append(object.Symbols, Symbol{
 			Name: ObjectContractKindSymbolV1(kind), Section: SymbolSectionRDataV1,
 		})
-		if _, err := MarshalObject(object); err == nil || !strings.Contains(err.Error(), "reserved object-contract kind symbol") {
+		if _, err := MarshalObject(object); err == nil ||
+			!strings.Contains(err.Error(), "reserved object-contract kind symbol") {
 			t.Fatalf("kind %d reserved symbol error = %v", kind, err)
 		}
 	}
@@ -310,7 +367,9 @@ func assertTOBJv8RequirementImplications(t *testing.T, bits ObjectRequirementV1)
 		}
 	}
 	require(ObjectRequirementKernelMemrtV1,
-		ObjectRequirementUsesMemoryV1|ObjectRequirementRuntimeHandle1V1,
+		ObjectRequirementUsesMemoryV1|ObjectRequirementRuntimeHandle1V1|
+			ObjectRequirementOwnerRequestV1|ObjectRequirementOwnerIslandV1|
+			ObjectRequirementOwnerRuntimeV1|ObjectRequirementIslandBackingV1,
 		"kernel memrt")
 	require(ObjectRequirementRuntimeHandle1V1|ObjectRequirementRuntimeHandle2V1|
 		ObjectRequirementRuntimeHandle3V1|ObjectRequirementRuntimeHandle4V1|

@@ -119,7 +119,11 @@ func validateRuntimeGlobalBindingV1(core, nativeIO *tobj.Object) error {
 			count++
 		}
 		if count != binding.want {
-			return fmt.Errorf("EXECOBJ1025 RuntimeGlobal relocation count = %d, want %d", count, binding.want)
+			return fmt.Errorf(
+				"EXECOBJ1025 RuntimeGlobal relocation count = %d, want %d",
+				count,
+				binding.want,
+			)
 		}
 	}
 	return nil
@@ -166,6 +170,12 @@ func validateRuntimeGlobalInitialImageV1(data []byte) error {
 			!allZeroV1(completion[8:]) {
 			return fmt.Errorf("EXECOBJ1028 blocking arena initial image mismatch at slot %d", slot)
 		}
+	}
+	if !allZeroV1(
+		data[executionKernelWorkerBindingArenaOffsetV1:executionKernelWorkerLocalArenaOffsetV1],
+	) ||
+		!allZeroV1(data[executionKernelWorkerLocalArenaOffsetV1:]) {
+		return fmt.Errorf("EXECOBJ1029 worker identity arenas initial image mismatch")
 	}
 	return nil
 }
@@ -296,7 +306,9 @@ func validateExecutionKernelNoteV1(note []byte) error {
 			return fmt.Errorf("EXECOBJ1016 execution-kernel note digest mismatch at %d", offset)
 		}
 	}
-	grammarDigest := mustDigestV1("cec57cc71f8110cc60edb2f96cc19b948ea53be01706beac80c2c2b8411dfa89")
+	grammarDigest := mustDigestV1(
+		"cec57cc71f8110cc60edb2f96cc19b948ea53be01706beac80c2c2b8411dfa89",
+	)
 	if bytes.Equal(note[176:208], make([]byte, 32)) ||
 		bytes.Equal(note[176:208], grammarDigest[:]) {
 		return fmt.Errorf("EXECOBJ1017 note contains nonconcrete registry digest")

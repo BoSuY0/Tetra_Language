@@ -24,7 +24,7 @@ func prepareMemoryRuntimeObjectsV8ForTest(t *testing.T, objects ...*tobj.Object)
 					relocation.Name,
 					runtimeabi.MemoryRuntimeV1SymbolPrefix,
 				) {
-					requirements |= tobj.ObjectRequirementKernelMemrtV1
+					requirements |= tobj.ObjectRequirementUsesMemoryV1
 				}
 			}
 			profile, err := tobj.NewObjectRequirementProfileV1(

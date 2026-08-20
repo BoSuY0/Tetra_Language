@@ -101,7 +101,9 @@ func TestObjectContractUnionIncludesAuthenticatedRequirementRootsBeforeLTO(t *te
 	if err != nil {
 		t.Fatalf("expected union: %v", err)
 	}
-	if got, wantBytes := result.ObjectContractTable, objectContractTableBytesForTest(t, want); !bytes.Equal(got, wantBytes) {
+	got := result.ObjectContractTable
+	wantBytes := objectContractTableBytesForTest(t, want)
+	if !bytes.Equal(got, wantBytes) {
 		t.Fatalf("root-aware contract table = %x, want %x", got, wantBytes)
 	}
 
@@ -139,7 +141,11 @@ func TestRDataAndDataRelocationNamespacesRemainDistinct(t *testing.T) {
 		t.Fatalf("link relocations: %v", err)
 	}
 	if len(result.RDataRelocs) != 1 || len(result.DataRelocs) != 1 {
-		t.Fatalf("relocation namespaces = RData %#v Data %#v", result.RDataRelocs, result.DataRelocs)
+		t.Fatalf(
+			"relocation namespaces = RData %#v Data %#v",
+			result.RDataRelocs,
+			result.DataRelocs,
+		)
 	}
 	if result.RDataRelocs[0].TargetOff == result.DataRelocs[0].TargetOff &&
 		bytes.Equal(result.RData, result.Data) {
@@ -167,7 +173,7 @@ func TestObjectContractIncrementalRoundTripMatchesFullNativeLinks(t *testing.T) 
 			target: "linux-x64",
 			write: func(path string, objects []*tobj.Object) error {
 				image, err := LinkLinuxX64RuntimeTrustV1(
-					objects,
+					runtimeTrustLinkObjectsV1(t, objects...),
 					"main",
 					runtimeobjecttrust.ProfileStandalone,
 				)

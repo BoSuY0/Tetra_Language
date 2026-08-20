@@ -1,6 +1,9 @@
 package buildruntime
 
-import "tetra_language/compiler/internal/buildruntime/trustedunits"
+import (
+	"tetra_language/compiler/internal/buildruntime/memrt"
+	"tetra_language/compiler/internal/buildruntime/trustedunits"
+)
 
 const (
 	RuntimeTrustedTargetLinuxX64V1 = trustedunits.RuntimeTrustedTargetLinuxX64V1
@@ -19,9 +22,13 @@ type RuntimeTrustedClosedTargetV1 = trustedunits.RuntimeTrustedClosedTargetV1
 type RuntimeTrustedSiteV1 = trustedunits.RuntimeTrustedSiteV1
 type RuntimeTrustedUnitV1 = trustedunits.RuntimeTrustedUnitV1
 
-// BuildRuntimeTrustedUnitsV1 is the buildruntime-facing projection of the
-// leaf producer. Keeping the producer in a leaf prevents linker-to-memrt
-// dependency cycles while preserving one canonical unit implementation.
+// BuildRuntimeTrustedUnitsV1 is the buildruntime-facing generation boundary.
+// It builds the canonical Memory provider explicitly before passing it to the
+// leaf trusted-unit producer.
 func BuildRuntimeTrustedUnitsV1() ([]RuntimeTrustedUnitV1, error) {
-	return trustedunits.BuildRuntimeTrustedUnitsV1()
+	provider, err := memrt.BuildLinuxX64V2FullObject()
+	if err != nil {
+		return nil, err
+	}
+	return trustedunits.BuildRuntimeTrustedUnitsV1(provider)
 }

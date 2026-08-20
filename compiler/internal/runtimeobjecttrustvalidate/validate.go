@@ -4,11 +4,15 @@
 package runtimeobjecttrustvalidate
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"regexp"
 
+	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/runtimeobjecttrust"
+	"tetra_language/compiler/runtimeobjecttrustgen"
 	"tetra_language/internal/strictjson"
 )
 
@@ -30,7 +34,11 @@ func ValidateV1(input InputV1) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	facts, err := validateELFV1(input.BinaryBytes, input.Profile, bundle)
+	preimages, err := regenerateTrustedPreimagesV1(input.RepositoryRoot, bundle)
+	if err != nil {
+		return nil, err
+	}
+	facts, err := validateELFV1(input.BinaryBytes, input.Profile, bundle, preimages)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +93,7 @@ func ValidateV1(input InputV1) ([]byte, error) {
 		},
 		"producer_set_sha256":              inventory.ProducerSetSHA256,
 		"profile":                          input.Profile,
-		"resolved_closed_targets":          []any{},
+		"resolved_closed_targets":          facts.ResolvedClosedTargets,
 		"rtm_architecture_contract_sha256": inventory.RTMArchitectureContractSHA256,
 		"schema":                           "tetra.runtime-object-trust-manifest.evidence.v1",
 		"selected_entries":                 facts.SelectedEntries,
@@ -102,6 +110,58 @@ func ValidateV1(input InputV1) ([]byte, error) {
 		},
 	}
 	return canonicalJSONV1(evidence)
+}
+
+func regenerateTrustedPreimagesV1(
+	root string,
+	embedded runtimeobjecttrust.EmbeddedBundleV1,
+) ([]*tobj.Object, error) {
+	fresh, err := runtimeobjecttrustgen.BuildBundleV1(root)
+	if err != nil {
+		return nil, fmt.Errorf("RTM2010 regenerate trusted preimages: %w", err)
+	}
+	if !bytes.Equal(fresh.LinuxManifestBytes, embedded.ManifestBytes) ||
+		len(fresh.Units) != len(embedded.Manifest.Entries) ||
+		len(fresh.DeclarationBytes) != len(embedded.Declarations) {
+		return nil, fmt.Errorf("RTM2010 source-regenerated Linux trust root mismatch")
+	}
+	firstDenialTarget := runtimeobjecttrust.TargetMacOSX64
+	lastDenialTarget := runtimeobjecttrust.TargetWasm32Web
+	for target := firstDenialTarget; target <= lastDenialTarget; target++ {
+		denial, denialErr := runtimeobjecttrust.EmbeddedBundleForTargetV1(target)
+		if denialErr != nil {
+			return nil, denialErr
+		}
+		if !bytes.Equal(fresh.DenialManifestBytes[target], denial.ManifestBytes) {
+			return nil, fmt.Errorf(
+				"RTM2010 source-regenerated denial trust root mismatch for target %d",
+				target,
+			)
+		}
+	}
+
+	objects := make([]*tobj.Object, len(fresh.Units))
+	for index, unit := range fresh.Units {
+		if unit.Object == nil {
+			return nil, fmt.Errorf("RTM2010 source-regenerated entry %d is absent", index)
+		}
+		declaration, declarationErr := runtimeobjecttrust.MarshalDeclarationV1(
+			embedded.Declarations[index],
+		)
+		if declarationErr != nil || !bytes.Equal(declaration, fresh.DeclarationBytes[index]) {
+			return nil, fmt.Errorf("RTM2010 source-regenerated declaration %d mismatch", index)
+		}
+		wire, wireErr := tobj.MarshalObject(unit.Object)
+		if wireErr != nil ||
+			sha256.Sum256(wire) != embedded.Manifest.Entries[index].PreinjectionWireDigest {
+			return nil, fmt.Errorf(
+				"RTM2010 source-regenerated preinjection entry %d mismatch",
+				index,
+			)
+		}
+		objects[index] = unit.Object
+	}
+	return objects, nil
 }
 
 func deduplicateAndSortInputsV1(inputs []EvidenceInputV1) ([]EvidenceInputV1, error) {

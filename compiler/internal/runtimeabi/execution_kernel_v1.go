@@ -35,6 +35,20 @@ const (
 	KernelTicketSlotBytesV1 = 192
 	KernelTicketSlotAlignV1 = 64
 
+	KernelRuntimeGlobalHeaderBytesV1       = 192
+	KernelRuntimeGlobalReactorArenaBytesV1 = ReactorCapacityV1 *
+		(KernelReactorDescriptorBytesV1 + KernelReactorCompletionBytesV1)
+	KernelRuntimeGlobalBlockingArenaBytesV1 = BlockingQueueCapacityV1 *
+		(KernelBlockingDescriptorBytesV1 + KernelBlockingCompletionBytesV1)
+	KernelRuntimeGlobalWorkerBindingArenaOffsetV1 = KernelRuntimeGlobalHeaderBytesV1 +
+		KernelRuntimeGlobalReactorArenaBytesV1 + KernelRuntimeGlobalBlockingArenaBytesV1
+	KernelRuntimeGlobalWorkerBindingArenaBytesV1 = MaximumCPUWorkersV1 * WorkerBindingBytesV1
+	KernelRuntimeGlobalWorkerLocalArenaOffsetV1  = KernelRuntimeGlobalWorkerBindingArenaOffsetV1 +
+		KernelRuntimeGlobalWorkerBindingArenaBytesV1
+	KernelRuntimeGlobalWorkerLocalArenaBytesV1 = MaximumCPUWorkersV1 * WorkerLocalBytesV1
+	KernelRuntimeGlobalBytesV1                 = KernelRuntimeGlobalWorkerLocalArenaOffsetV1 +
+		KernelRuntimeGlobalWorkerLocalArenaBytesV1
+
 	MaximumCPUWorkersV1        = 64
 	MaximumDomainsV1           = 16
 	MaximumTicketsV1           = 8192
@@ -476,15 +490,24 @@ func ExecutionKernelCombinedDigestBytesV1() [32]byte {
 	return mustExecutionKernelDigestV1(ExecutionKernelCombinedSHA256V1)
 }
 
+func ExecutionKernelLayoutDigestBytesV1() [32]byte {
+	return mustExecutionKernelDigestV1(ExecutionKernelLayoutSHA256V1)
+}
+
 func DefaultExecCapabilitiesV1(flags ExecCapabilityFlagV1) (ExecCapabilitiesV1, error) {
 	if flags&^execCapabilityKnownMaskV1 != 0 || flags&ExecCapabilityReactorV1 == 0 {
-		return ExecCapabilitiesV1{}, fmt.Errorf("EXECKERNEL1001 invalid capability flags %#x", flags)
+		return ExecCapabilitiesV1{}, fmt.Errorf(
+			"EXECKERNEL1001 invalid capability flags %#x",
+			flags,
+		)
 	}
 	return ExecCapabilitiesV1{
-		ABIVersion:               ExecutionKernelABIVersionV1,
-		StructBytes:              ExecCapabilitiesBytesV1,
-		KernelProviderDigest:     mustExecutionKernelDigestV1(ExecutionKernelProviderSHA256V1),
-		DispatchConsumerDigest:   mustExecutionKernelDigestV1(ExecutionKernelDispatchConsumerSHA256V1),
+		ABIVersion:           ExecutionKernelABIVersionV1,
+		StructBytes:          ExecCapabilitiesBytesV1,
+		KernelProviderDigest: mustExecutionKernelDigestV1(ExecutionKernelProviderSHA256V1),
+		DispatchConsumerDigest: mustExecutionKernelDigestV1(
+			ExecutionKernelDispatchConsumerSHA256V1,
+		),
 		MaxCPUWorkers:            MaximumCPUWorkersV1,
 		MaxDomains:               MaximumDomainsV1,
 		MaxTickets:               MaximumTicketsV1,
@@ -521,7 +544,10 @@ func ValidateExecConfigV1(config ExecConfigV1) error {
 		return fmt.Errorf("EXECKERNEL1002 config ABI header mismatch")
 	}
 	if config.ConfiguredCPUCap == 0 || config.ConfiguredCPUCap > MaximumCPUWorkersV1 {
-		return fmt.Errorf("EXECKERNEL1003 configured CPU cap %d is outside 1..64", config.ConfiguredCPUCap)
+		return fmt.Errorf(
+			"EXECKERNEL1003 configured CPU cap %d is outside 1..64",
+			config.ConfiguredCPUCap,
+		)
 	}
 	if ExecDomainFlagV1(config.EnabledDomainFlags)&^execDomainKnownMaskV1 != 0 {
 		return fmt.Errorf("EXECKERNEL1004 unknown enabled domain flag")
@@ -588,7 +614,8 @@ func ValidateExecDomainConfigV1(
 }
 
 func ValidateExecJobHeaderV1(header ExecJobHeaderV1) error {
-	if header.ABIVersion != ExecutionKernelABIVersionV1 || header.HeaderBytes != ExecJobHeaderBytesV1 {
+	if header.ABIVersion != ExecutionKernelABIVersionV1 ||
+		header.HeaderBytes != ExecJobHeaderBytesV1 {
 		return fmt.Errorf("EXECKERNEL1007 job header ABI mismatch")
 	}
 	if header.Flags != 0 || header.ReservedZero != 0 {
@@ -636,7 +663,8 @@ func ValidateExecResultV1(result ExecResultV1) error {
 	} else if result.FirstErrorLane >= result.SubmittedLanes {
 		return fmt.Errorf("EXECKERNEL1019 invalid failing lane")
 	}
-	if _, _, ok := DecodeKernelHandleV1(result.TicketHandle); !ok || result.DescriptorGeneration == 0 {
+	if _, _, ok := DecodeKernelHandleV1(result.TicketHandle); !ok ||
+		result.DescriptorGeneration == 0 {
 		return fmt.Errorf("EXECKERNEL1020 invalid result identity")
 	}
 	for _, value := range result.ReservedZero {
@@ -1036,7 +1064,9 @@ func (ticket *KernelTicketV1) publishCancelV1(
 	if !ok || slotPlusOne != ticket.index+1 {
 		return fmt.Errorf("KERNELTICKET1046 invalid cancellation handle")
 	}
-	controlKind, controlState, controlGeneration, valid := UnpackKernelTicketControlV1(ticket.Slot.Control.Load())
+	controlKind, controlState, controlGeneration, valid := UnpackKernelTicketControlV1(
+		ticket.Slot.Control.Load(),
+	)
 	if !valid || controlKind != kind || controlGeneration != generation {
 		return fmt.Errorf("KERNELTICKET1047 cancellation generation substitution")
 	}
@@ -1539,7 +1569,8 @@ func (kernel *ExecutionKernelV1) DeadlineServiceV1() (*KernelDeadlineServiceMode
 		return nil, fmt.Errorf("EXECKERNEL1042 deadline service is unavailable before READY")
 	}
 	service := kernel.deadlineService.Load()
-	if service == nil || kernel.reactors.Load() != MaximumReactorsV1 || !kernel.threadFilter.Load() {
+	if service == nil || kernel.reactors.Load() != MaximumReactorsV1 ||
+		!kernel.threadFilter.Load() {
 		return nil, fmt.Errorf("EXECKERNEL1043 Kernel singleton topology is incomplete")
 	}
 	return service, nil

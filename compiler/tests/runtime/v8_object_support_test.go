@@ -16,7 +16,7 @@ func writeRuntimeObjectV8ForTest(path string, object *compiler.Object) error {
 		var requirements tobj.ObjectRequirementV1
 		for _, relocation := range object.Relocs {
 			if strings.HasPrefix(relocation.Name, runtimeabi.MemoryRuntimeV1SymbolPrefix) {
-				requirements |= tobj.ObjectRequirementKernelMemrtV1
+				requirements |= tobj.ObjectRequirementUsesMemoryV1
 			}
 		}
 		profile, err := tobj.NewObjectRequirementProfileV1(object.Target, requirements)

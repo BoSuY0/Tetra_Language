@@ -92,7 +92,10 @@ func ValidateMemoryRuntimeMaintenanceSeparationV1(
 	}
 	for _, symbol := range maintenance.Symbols {
 		if _, duplicate := fullSymbols[symbol.Name]; duplicate {
-			return fmt.Errorf("MEMRT3010 maintenance symbol %q was appended to the full provider", symbol.Name)
+			return fmt.Errorf(
+				"MEMRT3010 maintenance symbol %q was appended to the full provider",
+				symbol.Name,
+			)
 		}
 	}
 	return nil
@@ -110,6 +113,22 @@ func SelectMemoryRuntimeV1Provider(
 	objects []*tobj.Object,
 ) ([]*tobj.Object, error) {
 	return SelectMemoryRuntimeProvider(target, objects)
+}
+
+func SelectKernelMemrtBindingV1(
+	target string,
+	objects []*tobj.Object,
+	programDispatchRegistry []byte,
+) ([]*tobj.Object, error) {
+	return execkernel.SelectKernelMemrtBindingV1(
+		target,
+		objects,
+		programDispatchRegistry,
+	)
+}
+
+func ValidateKernelMemrtBindingV1(objects []*tobj.Object) error {
+	return execkernel.ValidateKernelMemrtBindingV1(objects)
 }
 
 func BuildEmbeddedExecutionKernelV1Objects(
@@ -300,7 +319,10 @@ func ValidatePrivacyBrokerRuntimeObjectV1(rt *tobj.Object) error {
 		expected, requiredSymbol := required[symbol.Name]
 		if requiredSymbol {
 			if seen[symbol.Name] {
-				return fmt.Errorf("privacy broker runtime object has duplicate symbol %q", symbol.Name)
+				return fmt.Errorf(
+					"privacy broker runtime object has duplicate symbol %q",
+					symbol.Name,
+				)
 			}
 			seen[symbol.Name] = true
 			if symbol.Section != tobj.SymbolSectionCodeV1 || !symbol.HasSignature ||
@@ -321,18 +343,27 @@ func ValidatePrivacyBrokerRuntimeObjectV1(rt *tobj.Object) error {
 			continue
 		}
 		if seenRegistry[symbol.Name] {
-			return fmt.Errorf("privacy broker runtime object has duplicate registry digest symbol %q", symbol.Name)
+			return fmt.Errorf(
+				"privacy broker runtime object has duplicate registry digest symbol %q",
+				symbol.Name,
+			)
 		}
 		seenRegistry[symbol.Name] = true
 		if symbol.Section != tobj.SymbolSectionRDataV1 || symbol.HasSignature ||
 			symbol.ParamSlots != 0 || symbol.ReturnSlots != 0 ||
 			symbol.HasContractDigest || symbol.HasCallABIDigest {
-			return fmt.Errorf("privacy broker registry digest symbol %q must be unsigned RData", symbol.Name)
+			return fmt.Errorf(
+				"privacy broker registry digest symbol %q must be unsigned RData",
+				symbol.Name,
+			)
 		}
 		start := uint64(symbol.Offset)
 		end := start + uint64(len(digest))
 		if end > uint64(len(rt.RData)) {
-			return fmt.Errorf("privacy broker registry digest extent is out of bounds for symbol %q", symbol.Name)
+			return fmt.Errorf(
+				"privacy broker registry digest extent is out of bounds for symbol %q",
+				symbol.Name,
+			)
 		}
 		registryExtents = append(registryExtents, registryExtent{
 			name: symbol.Name, start: start, end: end, digest: digest,
@@ -345,7 +376,10 @@ func ValidatePrivacyBrokerRuntimeObjectV1(rt *tobj.Object) error {
 	}
 	for _, binding := range registryBindings {
 		if !seenRegistry[binding.Symbol] {
-			return fmt.Errorf("privacy broker runtime object missing required registry digest symbol %q", binding.Symbol)
+			return fmt.Errorf(
+				"privacy broker runtime object missing required registry digest symbol %q",
+				binding.Symbol,
+			)
 		}
 	}
 	for left := 0; left < len(registryExtents); left++ {
@@ -476,9 +510,13 @@ func ValidateSurfaceV2RuntimeObject(rt *tobj.Object) error {
 			}
 			expected, ok := RuntimeObjectSignature(name)
 			if !ok || !symbol.HasSignature {
-				return fmt.Errorf("Surface v2 runtime object symbol '%s' is missing exact signature", name)
+				return fmt.Errorf(
+					"Surface v2 runtime object symbol '%s' is missing exact signature",
+					name,
+				)
 			}
-			if symbol.ParamSlots != expected.ParamSlots || symbol.ReturnSlots != expected.ReturnSlots {
+			if symbol.ParamSlots != expected.ParamSlots ||
+				symbol.ReturnSlots != expected.ReturnSlots {
 				return fmt.Errorf(
 					"Surface v2 runtime object symbol '%s' signature mismatch: params=%d want=%d returns=%d want=%d",
 					name,
@@ -525,7 +563,10 @@ func ValidateSurfaceHostV2RuntimeObject(rt *tobj.Object) error {
 	}
 	for _, name := range required {
 		if counts[name] != 1 {
-			return fmt.Errorf("Surface Host v2 runtime object requires exactly one symbol '%s'", name)
+			return fmt.Errorf(
+				"Surface Host v2 runtime object requires exactly one symbol '%s'",
+				name,
+			)
 		}
 		for _, symbol := range rt.Symbols {
 			if symbol.Name != name {
@@ -533,10 +574,17 @@ func ValidateSurfaceHostV2RuntimeObject(rt *tobj.Object) error {
 			}
 			expected, ok := RuntimeObjectSignature(name)
 			if !ok || !symbol.HasSignature {
-				return fmt.Errorf("Surface Host v2 runtime object symbol '%s' is missing exact signature", name)
+				return fmt.Errorf(
+					"Surface Host v2 runtime object symbol '%s' is missing exact signature",
+					name,
+				)
 			}
-			if symbol.ParamSlots != expected.ParamSlots || symbol.ReturnSlots != expected.ReturnSlots {
-				return fmt.Errorf("Surface Host v2 runtime object symbol '%s' signature mismatch", name)
+			if symbol.ParamSlots != expected.ParamSlots ||
+				symbol.ReturnSlots != expected.ReturnSlots {
+				return fmt.Errorf(
+					"Surface Host v2 runtime object symbol '%s' signature mismatch",
+					name,
+				)
 			}
 		}
 	}
@@ -551,7 +599,11 @@ func ValidateSurfaceHostV2RuntimeObjectForTarget(rt *tobj.Object, target string)
 		return fmt.Errorf("Surface Host v2 runtime object has no target")
 	}
 	if rt.Target != target {
-		return fmt.Errorf("Surface Host v2 runtime object target mismatch: got=%s want=%s", rt.Target, target)
+		return fmt.Errorf(
+			"Surface Host v2 runtime object target mismatch: got=%s want=%s",
+			rt.Target,
+			target,
+		)
 	}
 	return nil
 }

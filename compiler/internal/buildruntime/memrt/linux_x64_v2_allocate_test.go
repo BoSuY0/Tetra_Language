@@ -42,7 +42,7 @@ func TestLinuxX64DirectAllocationLayoutIsBoundedAndSeparate(t *testing.T) {
 		linuxX64MemoryDirectRequestedBytesOffset,
 		linuxX64MemoryDirectUsableBytesOffset,
 		linuxX64MemoryDirectDomainOffset,
-		linuxX64MemoryDirectWorkerIDOffset,
+		linuxX64MemoryDirectOwnerRouteHandleOffset,
 	}
 	if !reflect.DeepEqual(gotOffsets, wantOffsets) {
 		t.Fatalf("direct metadata offsets = %v, want %v", gotOffsets, wantOffsets)

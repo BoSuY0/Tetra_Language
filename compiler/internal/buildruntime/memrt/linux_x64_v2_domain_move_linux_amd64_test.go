@@ -214,14 +214,14 @@ func TestLinuxX64DomainMoveRemoteFreeDrainsDestinationDomain(t *testing.T) {
 	} {
 		row := row
 		t.Run(row.name, func(t *testing.T) {
-			candidate, err := buildLinuxX64DomainMoveCandidateObject()
-			if err != nil {
-				t.Fatalf("buildLinuxX64DomainMoveCandidateObject: %v", err)
-			}
-			path := linkLifecycleConcurrentBinaryForTest(
+			path := linkRemoteMaintenanceRootProbeBinaryForTest(
 				t,
-				addLifecycleRootProbeForTest(candidate),
-				domainMoveRemoteFreeMainObjectForTest(row.requested),
+				func(rootProbe maintenanceRootProbeForTest) *tobj.Object {
+					return domainMoveRemoteFreeMainObjectForTest(
+						row.requested,
+						rootProbe,
+					)
+				},
 				"domain-move-remote-free-"+row.name,
 			)
 			if output, err := exec.Command(path).CombinedOutput(); err != nil {
@@ -947,13 +947,16 @@ func emitDirectMetadataProcessPairCheckForTest(
 	patchMemoryRuntimeJump(e, authorityAt, len(e.Buf))
 }
 
-func domainMoveRemoteFreeMainObjectForTest(requested uint32) *tobj.Object {
+func domainMoveRemoteFreeMainObjectForTest(
+	requested uint32,
+	rootProbe maintenanceRootProbeForTest,
+) *tobj.Object {
 	e := &x64.Emitter{}
 	relocs := make([]tobj.Reloc, 0, 40)
 	doneJumps := make([]int, 0, 48)
 	emitWorkerTestPrologue(e)
 	e.SubRspImm32(64)
-	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
+	emitMaintenanceLoadExactRootForTest(e, &relocs, rootProbe)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
 	emitLifecycleStatusCheckForTest(
@@ -983,6 +986,7 @@ func domainMoveRemoteFreeMainObjectForTest(requested uint32) *tobj.Object {
 		runtimeabi.MemoryDomainOwnerTaskV2,
 		1101,
 		0,
+		rootProbe,
 	)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 123, &doneJumps,
@@ -1017,28 +1021,43 @@ func domainMoveRemoteFreeMainObjectForTest(requested uint32) *tobj.Object {
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootRemoteCountOffset), 1, 130, &doneJumps,
 	)
-	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	e.Emit(0x48, 0x89, 0xdf) // mov rdi, owner TLS
+	e.MovEsiImm32(1)
+	e.MovEdxImm32(1)
+	emitRuntimeCallForTest(
+		e,
+		&relocs,
+		runtimeabi.MemoryRuntimeWorkerMaintenanceV1Symbol,
+	)
 	emitLifecycleStatusCheckForTest(
 		e, runtimeabi.MemoryRuntimeV2StatusOK, 131, &doneJumps,
+	)
+	e.CmpRdxImm32(1)
+	maintenanceProgressAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, 132, &doneJumps)
+	patchRuntimeJumpForTest(e, maintenanceProgressAt)
+	emitDirectAllocateForTest(e, &relocs, requested, 16, 0)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 133, &doneJumps,
 	)
 	e.Emit(0x4c, 0x8b, 0x6c, 0x24, 0x18)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x20)
 	e.Emit(0x4c, 0x8b, 0x6c, 0x24, 0x30)
-	emitDomainCloseRegisterForTest(e, &relocs, 13)
+	emitDomainCloseRegisterForTest(e, &relocs, 13, rootProbe)
 	emitLifecycleStatusCheckForTest(
-		e, runtimeabi.MemoryRuntimeV2StatusOK, 132, &doneJumps,
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 134, &doneJumps,
 	)
 	e.Emit(0x4c, 0x8b, 0x2c, 0x24)
 	e.Emit(0x4c, 0x8b, 0x74, 0x24, 0x08)
 	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropBeginV2Symbol)
 	emitLifecycleStatusCheckForTest(
-		e, runtimeabi.MemoryRuntimeV2StatusOK, 133, &doneJumps,
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 135, &doneJumps,
 	)
 	emitDirectDropCallForTest(e, &relocs, runtimeabi.MemoryRuntimeDropFinishV2Symbol)
 	emitLifecycleStatusCheckForTest(
-		e, runtimeabi.MemoryRuntimeV2StatusOK, 134, &doneJumps,
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 136, &doneJumps,
 	)
-	emitDirectDetachAndShutdownForTest(e, &relocs, 135, &doneJumps)
+	emitDirectDetachAndShutdownForTest(e, &relocs, 137, &doneJumps)
 	e.XorEaxEax()
 	parentDoneAt := len(e.Buf)
 	for _, jump := range doneJumps {

@@ -48,11 +48,11 @@ const (
 	// Direct rows use word three for the exact allocator authority. Span
 	// headers retain the same word as their mapping extent; each span block
 	// carries its authority in the fourth table of the 128-KiB block slot.
-	linuxX64MemoryDirectAuthorityOffset      = 24
-	linuxX64MemoryDirectRequestedBytesOffset = 32
-	linuxX64MemoryDirectUsableBytesOffset    = 40
-	linuxX64MemoryDirectDomainOffset         = 48
-	linuxX64MemoryDirectWorkerIDOffset       = 56
+	linuxX64MemoryDirectAuthorityOffset        = 24
+	linuxX64MemoryDirectRequestedBytesOffset   = 32
+	linuxX64MemoryDirectUsableBytesOffset      = 40
+	linuxX64MemoryDirectDomainOffset           = 48
+	linuxX64MemoryDirectOwnerRouteHandleOffset = 56
 )
 
 const (
@@ -64,6 +64,8 @@ const (
 	linuxX64MemoryDirectStateEvicted
 )
 
+const linuxX64MemoryDirectStateRemoteLeased uint32 = 1 << 16
+
 const (
 	allocateLocalRequested int32 = -8 * (iota + 1)
 	allocateLocalAlignment
@@ -72,7 +74,7 @@ const (
 	allocateLocalOutput
 	allocateLocalRoot
 	allocateLocalWorkerTLS
-	allocateLocalWorkerID
+	allocateLocalOwnerRouteHandle
 	allocateLocalMetadataArena
 	allocateLocalMetadataSlot
 	allocateLocalPayload
@@ -259,15 +261,13 @@ func emitMemoryRuntimeAllocateV2(
 	emitAllocateEnsureMetadataArenaLocked(e)
 	if remoteEnabled {
 		emitAllocateEnsureRemoteArenaLocked(e)
-		emitAllocateDrainRemoteSpansLocked(e)
-		emitAllocateDrainRemoteDirectLocked(e)
 		emitAllocateTryReuseDirectLocked(e)
 	}
 	emitAllocatePrepareIdentityLocked(e)
 	emitAllocateMapPayloadLocked(e)
 	emitAllocateEnsurePageMapPathsLocked(e)
 	emitAllocateValidatePageMapLeavesLocked(e)
-	emitAllocateCommitLocked(e, remoteEnabled)
+	emitAllocateCommitLocked(e)
 	return rootRelocAt
 }
 
@@ -394,12 +394,12 @@ func emitAllocateValidateCurrentWorkerLocked(e *x64.Emitter) {
 	generationAt := e.JzRel32()
 	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
 	patchMemoryRuntimeJump(e, generationAt, len(e.Buf))
-	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerIDOffset)
+	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerOwnerRouteHandleOffset)
 	e.TestRaxRax()
-	idAt := e.JnzRel32()
+	routeAt := e.JnzRel32()
 	emitAllocateLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
-	patchMemoryRuntimeJump(e, idAt, len(e.Buf))
-	e.MovMem64RbpDispRax(allocateLocalWorkerID)
+	patchMemoryRuntimeJump(e, routeAt, len(e.Buf))
+	e.MovMem64RbpDispRax(allocateLocalOwnerRouteHandle)
 }
 
 func emitAllocateValidateProcessDomainLocked(e *x64.Emitter) {
@@ -641,7 +641,8 @@ func emitAllocateMapPayloadLocked(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, committedAt, len(e.Buf))
 }
 
-func emitAllocateCommitLocked(e *x64.Emitter, remoteEnabled bool) {
+func emitAllocateCommitLocked(e *x64.Emitter) {
+	emitAllocateCreditOwnerLiveLocked(e, allocateLocalRequested)
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)
 	e.ShlRaxImm8(32)
 	e.Emit(0x48, 0x83, 0xc8, 0x01) // or rax, 1
@@ -663,22 +664,18 @@ func emitAllocateCommitLocked(e *x64.Emitter, remoteEnabled bool) {
 		{linuxX64MemoryDirectRequestedBytesOffset, allocateLocalRequested},
 		{linuxX64MemoryDirectUsableBytesOffset, allocateLocalUsable},
 		{linuxX64MemoryDirectDomainOffset, allocateLocalDomain},
-		{linuxX64MemoryDirectWorkerIDOffset, allocateLocalWorkerID},
+		{linuxX64MemoryDirectOwnerRouteHandleOffset, allocateLocalOwnerRouteHandle},
 	} {
 		e.MovRaxFromRbpDisp(field.local)
 		e.MovMem64RdiDispRax(field.offset)
 	}
 	emitAllocatePublishPageMapLocked(e)
-	if remoteEnabled {
-		emitAllocatePublishOwnerRouteLocked(e)
-	}
 	emitAllocateCreditDomainLocked(e, allocateLocalUsable)
 
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
 	e.MovRaxFromRbpDisp(allocateLocalEpoch)
 	e.MovMem64RdiDispRax(linuxX64MemoryRootDirectEpochOffset)
 	emitAllocateIncrementRootQword(e, linuxX64MemoryRootDirectIssuedOffset)
-	emitAllocateIncrementRootQword(e, linuxX64MemoryRootLiveCountOffset)
 	emitTelemetryDirectAllocationCommitted(e, false, true, false)
 
 	e.MovRaxFromRbpDisp(allocateLocalOutput)

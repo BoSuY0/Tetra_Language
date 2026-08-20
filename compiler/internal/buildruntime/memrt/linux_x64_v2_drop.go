@@ -31,7 +31,7 @@ const (
 	dropLocalSpanCursor
 	dropLocalSpanEnd
 	dropLocalRemoteArena
-	dropLocalOwnerTLS
+	dropLocalOwnerRouteHandle
 	dropLocalCurrentTLS
 	dropLocalRemoteLane
 	dropLocalRemoteLogical
@@ -45,7 +45,14 @@ const (
 	dropLocalDomainOrdinal
 	dropLocalDomainPage
 	dropLocalDomainOperationAcquired
-	dropFrameBytes = 288
+	dropLocalRemoteRoute
+	dropLocalRemoteShard
+	dropLocalRemotePreviousTail
+	dropLocalRemoteOwnerTLS
+	dropLocalCacheBytesNew
+	dropLocalCacheMappingsNew
+	dropLocalCacheShardBytesNew
+	dropFrameBytes = 352
 )
 
 type memoryRuntimeDropEmitter struct {
@@ -182,11 +189,11 @@ func emitMemoryRuntimeDirectDropV2(
 	if spanEnabled {
 		emitDropSpanAware(ctx, finish, remoteEnabled)
 	} else {
-		emitDropValidateMetadata(ctx, finish)
+		emitDropValidateMetadata(ctx, finish, remoteEnabled)
 		if finish {
 			emitDropFinishCommit(ctx, false)
 		} else {
-			emitDropBeginCommit(ctx)
+			emitDropBeginCommit(ctx, remoteEnabled)
 		}
 	}
 	return rootRelocAt
@@ -241,17 +248,26 @@ func emitDropReleaseDomainOperation(ctx memoryRuntimeDropEmitter) {
 	e.MovRaxFromRbpDisp(dropLocalDomainOperationAcquired)
 	e.TestRaxRax()
 	doneAt := e.JzRel32()
+	e.MovR9Rax()
 	e.XorEaxEax()
 	e.MovMem64RbpDispRax(dropLocalDomainOperationAcquired)
 	e.MovRaxFromRbpDisp(dropLocalDomainSlot)
 	e.MovRdiRax()
-	e.MovRaxFromRdiDisp(linuxX64MemoryDomainOperationPinsOffset)
-	e.TestRaxRax()
-	nonzeroAt := e.JnzRel32()
+	e.AddRdiImm32(linuxX64MemoryDomainOperationPinsOffset)
+	retryAt := len(e.Buf)
+	e.MovRaxFromRdiDisp(0)
+	e.Emit(0x4c, 0x39, 0xc8) // cmp rax, release count
+	enoughAt := e.JaeRel32()
 	emitDropFatal(ctx, "MEMRT2008")
-	patchMemoryRuntimeJump(e, nonzeroAt, len(e.Buf))
-	e.Emit(0x48, 0x83, 0xe8, 0x01)
-	e.MovMem64RdiDispRax(linuxX64MemoryDomainOperationPinsOffset)
+	patchMemoryRuntimeJump(e, enoughAt, len(e.Buf))
+	e.MovR8Rax()
+	e.Emit(0x4d, 0x29, 0xc8) // sub r8, r9
+	e.LockCmpxchgMem64RdiPtrR8()
+	releasedAt := e.JzRel32()
+	e.Emit(0xf3, 0x90)
+	retryJumpAt := e.JmpRel32()
+	patchMemoryRuntimeJump(e, retryJumpAt, retryAt)
+	patchMemoryRuntimeJump(e, releasedAt, len(e.Buf))
 	patchMemoryRuntimeJump(e, doneAt, len(e.Buf))
 }
 
@@ -381,6 +397,7 @@ func emitDropPageMapEntryAddress(
 func emitDropValidateMetadata(
 	ctx memoryRuntimeDropEmitter,
 	finish bool,
+	remoteEnabled bool,
 ) {
 	e := ctx.e
 	emitDropValidateMetadataPointer(ctx)
@@ -417,9 +434,15 @@ func emitDropValidateMetadata(
 		want = linuxX64MemoryDirectStateDropping
 	}
 	e.CmpEdxImm32(int32(want))
-	stateAt := e.JzRel32()
+	statePatches := []int{e.JzRel32()}
+	if finish && remoteEnabled {
+		e.CmpEdxImm32(int32(want | linuxX64MemoryDirectStateRemoteLeased))
+		statePatches = append(statePatches, e.JzRel32())
+	}
 	emitDropFatal(ctx, "MEMRT2006")
-	patchMemoryRuntimeJump(e, stateAt, len(e.Buf))
+	for _, stateAt := range statePatches {
+		patchMemoryRuntimeJump(e, stateAt, len(e.Buf))
+	}
 }
 
 func emitDropValidateDirectShape(ctx memoryRuntimeDropEmitter) {
@@ -440,6 +463,7 @@ func emitDropValidateDirectShape(ctx memoryRuntimeDropEmitter) {
 	directAt := emitAllocateJaRel32(e)
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, directAt, len(e.Buf))
+	e.MovMem64RbpDispRax(dropLocalRequested)
 	emitDropMovRdxImm64(e, uint64(math.MaxInt64)-15)
 	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
 	boundedAt := emitAllocateJbeRel32(e)
@@ -460,7 +484,7 @@ func emitDropValidateDirectShape(ctx memoryRuntimeDropEmitter) {
 	pageBoundAt := emitAllocateJbeRel32(e)
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, pageBoundAt, len(e.Buf))
-	e.MovRaxFromRdiDisp(linuxX64MemoryDirectWorkerIDOffset)
+	e.MovRaxFromRdiDisp(linuxX64MemoryDirectOwnerRouteHandleOffset)
 	e.TestRaxRax()
 	workerAt := e.JnzRel32()
 	emitDropFatal(ctx, "MEMRT2008")
@@ -523,9 +547,12 @@ func emitDropValidateToken(ctx memoryRuntimeDropEmitter) {
 	patchMemoryRuntimeJump(e, controlAt, len(e.Buf))
 }
 
-func emitDropBeginCommit(ctx memoryRuntimeDropEmitter) {
+func emitDropBeginCommit(ctx memoryRuntimeDropEmitter, remoteEnabled bool) {
 	e := ctx.e
 	emitDropLoadCurrentTLSForTelemetry(ctx)
+	if remoteEnabled {
+		emitDropBeginRemoteOrContinue(ctx, false)
+	}
 	e.MovRaxFromRbpDisp(dropLocalMetadata)
 	e.MovRdiRax()
 	e.MovEaxFromRdiDisp(linuxX64MemoryDirectControlOffset)
@@ -584,14 +611,7 @@ func emitDropFinishCommit(ctx memoryRuntimeDropEmitter, cacheEnabled bool) {
 	e.ShlRaxImm8(32)
 	e.Emit(0x48, 0x83, 0xc8, byte(linuxX64MemoryDirectStateFree))
 	e.MovMem64RdiDispRax(linuxX64MemoryDirectControlOffset)
-	emitWorkerLoadRootToRdi(e, dropLocalRoot)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRootLiveCountOffset)
-	e.TestRaxRax()
-	liveAt := e.JnzRel32()
-	emitDropFatal(ctx, "MEMRT2008")
-	patchMemoryRuntimeJump(e, liveAt, len(e.Buf))
-	e.Emit(0x48, 0x83, 0xe8, 0x01) // sub rax, 1
-	e.MovMem64RdiDispRax(linuxX64MemoryRootLiveCountOffset)
+	emitDropDebitOwnerLive(ctx)
 	emitTelemetryDirectDropComplete(e, false)
 	emitDropDebitCurrentDomain(ctx, false)
 	emitDropReleaseDomainOperation(ctx)
