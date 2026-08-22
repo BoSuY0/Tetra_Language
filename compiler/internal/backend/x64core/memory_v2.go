@@ -284,6 +284,60 @@ func emitMemoryRawBorrowV1(
 	return nil
 }
 
+func emitMemorySliceU8BorrowV1(
+	e *x64.Emitter,
+	instr ir.IRInstr,
+	stackDepth *int,
+	abi x64abi.ABI,
+	importPatches *[]x64obj.ImportPatch,
+) error {
+	if stackDepth == nil {
+		return fmt.Errorf("x64 backend: missing []u8 Memory borrow stack")
+	}
+	if *stackDepth < 2 {
+		return fmt.Errorf("x64 backend: stack underflow in []u8 Memory borrow")
+	}
+	if !instr.HasMemoryRawBounds || instr.MemoryRawBaseLocal < 0 ||
+		instr.MemoryRawUsableLocal < 0 ||
+		instr.MemoryRawBaseLocal == instr.MemoryRawUsableLocal ||
+		instr.RequirementUses&ir.IRRequirementUsesMemoryV1 == 0 {
+		return fmt.Errorf("x64 backend: []u8 Memory borrow lacks exact bounds authority")
+	}
+	fatalPatches := make([]int, 0, 3)
+	// A slice is ordered as pointer, length. The length is nearest RSP.
+	e.MovRaxFromRspDisp(8)
+	e.TestRaxRax()
+	fatalPatches = append(fatalPatches, e.JzRel32())
+	e.MovRcxFromRspDisp(0)
+	e.CmpRcxImm32(0)
+	fatalPatches = append(fatalPatches, e.JleRel32())
+	e.MovMem64RbpDispRax(-int32((instr.MemoryRawBaseLocal + 1) * 8))
+	e.MovMem64RbpDispRcx(-int32((instr.MemoryRawUsableLocal + 1) * 8))
+	// Discard the length. The exact slice pointer remains on the stack.
+	e.AddRspImm32(8)
+	doneAt := e.JmpRel32()
+	fatalOff := len(e.Buf)
+	if err := abi.EmitExit(
+		e,
+		memoryV2AllocationTrapExitCode,
+		*stackDepth,
+		importPatches,
+	); err != nil {
+		return err
+	}
+	doneOff := len(e.Buf)
+	for _, at := range fatalPatches {
+		if err := x64.PatchRel32(e.Buf, at, fatalOff); err != nil {
+			return err
+		}
+	}
+	if err := x64.PatchRel32(e.Buf, doneAt, doneOff); err != nil {
+		return err
+	}
+	*stackDepth--
+	return nil
+}
+
 func emitMemoryRawFreeV1(
 	e *x64.Emitter,
 	instr ir.IRInstr,

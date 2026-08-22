@@ -1980,6 +1980,18 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return l.lowerSurfaceRuntimeCallWithPointerOnlySlice(e, "__tetra_surface_host_v2_wait_events", 4, 1)
 	case "core.surface_host_v2_acquire_frame":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_acquire_frame", 4)
+	case "core.exec_v1_domain_open":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_exec_v1_domain_open", 4)
+	case "core.exec_v1_prepare_batch":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_exec_v1_prepare_batch", 4)
+	case "core.exec_v1_submit":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_exec_v1_submit", 1)
+	case "core.exec_v1_join":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_exec_v1_join", 3)
+	case "core.exec_v1_cancel":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_exec_v1_cancel", 2)
+	case "core.exec_v1_domain_close":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_exec_v1_domain_close", 1)
 	case "core.surface_host_v2_frame_mapping":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_frame_mapping", 2)
 	case "core.surface_host_v2_cancel_frame":
@@ -6411,6 +6423,16 @@ func (l *lowerer) lowerRawOffsetAddress(
 	pos frontend.Position,
 ) (memoryRawBorrowBindingV1, bool, bool, error) {
 	binding, hasMemoryRawBounds := l.memoryRawBorrowForExpr(expr)
+	if !hasMemoryRawBounds {
+		sliceBinding, ok, err := l.lowerMemorySliceU8PointerBorrowV1(expr, pos)
+		if err != nil {
+			return memoryRawBorrowBindingV1{}, false, true, err
+		}
+		if ok {
+			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
+			return sliceBinding, true, true, nil
+		}
+	}
 	if id, ok := expr.(*frontend.IdentExpr); ok {
 		if info, ok := l.locals[id.Name]; ok {
 			if alias, ok := l.rawPtrOffsetLocals[info.Base]; ok {
@@ -6468,9 +6490,24 @@ func (l *lowerer) lowerRawOffsetAddress(
 			frontend.FormatPos(call.At),
 		)
 	}
-	baseSlots, err := l.lowerExpr(call.Args[0])
-	if err != nil {
-		return memoryRawBorrowBindingV1{}, false, true, err
+	baseSlots := 0
+	if !hasMemoryRawBounds {
+		sliceBinding, ok, err := l.lowerMemorySliceU8PointerBorrowV1(call.Args[0], pos)
+		if err != nil {
+			return memoryRawBorrowBindingV1{}, false, true, err
+		}
+		if ok {
+			binding = sliceBinding
+			hasMemoryRawBounds = true
+			baseSlots = 1
+		}
+	}
+	if baseSlots == 0 {
+		var err error
+		baseSlots, err = l.lowerExpr(call.Args[0])
+		if err != nil {
+			return memoryRawBorrowBindingV1{}, false, true, err
+		}
 	}
 	if baseSlots != 1 {
 		return memoryRawBorrowBindingV1{}, false, true, fmt.Errorf(
@@ -6501,6 +6538,48 @@ func (l *lowerer) lowerRawOffsetAddress(
 	discard := l.ensureDiscardLocal()
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: pos})
 	return binding, hasMemoryRawBounds, true, nil
+}
+
+func (l *lowerer) lowerMemorySliceU8PointerBorrowV1(
+	expr frontend.Expr,
+	pos frontend.Position,
+) (memoryRawBorrowBindingV1, bool, error) {
+	if l.target != "linux-x64" {
+		return memoryRawBorrowBindingV1{}, false, nil
+	}
+	field, ok := expr.(*frontend.FieldAccessExpr)
+	if !ok || field.Field != "ptr" {
+		return memoryRawBorrowBindingV1{}, false, nil
+	}
+	target, err := l.resolveLValue(field.Base)
+	if err != nil || target.TypeName != "[]u8" || target.SlotCount != 2 {
+		return memoryRawBorrowBindingV1{}, false, nil
+	}
+	if !target.Global {
+		if err := l.rejectMovedOwnedLocalUse(target, pos); err != nil {
+			return memoryRawBorrowBindingV1{}, true, err
+		}
+	}
+	loadKind := ir.IRLoadLocal
+	if target.Global {
+		loadKind = ir.IRLoadGlobal
+	}
+	l.emit(ir.IRInstr{Kind: loadKind, Local: target.Base, Pos: pos})
+	l.emit(ir.IRInstr{Kind: loadKind, Local: target.Base + 1, Pos: pos})
+	boundsBase := l.allocScratchSlots(2)
+	binding := memoryRawBorrowBindingV1{
+		BaseLocal:   boundsBase,
+		UsableLocal: boundsBase + 1,
+	}
+	l.emit(ir.IRInstr{
+		Kind:                 ir.IRMemorySliceU8BorrowV1,
+		MemoryRawBaseLocal:   binding.BaseLocal,
+		MemoryRawUsableLocal: binding.UsableLocal,
+		HasMemoryRawBounds:   true,
+		RequirementUses:      ir.IRRequirementUsesMemoryV1,
+		Pos:                  pos,
+	})
+	return binding, true, nil
 }
 
 func (l *lowerer) lowerSurfaceRuntimeCall(
@@ -6683,6 +6762,33 @@ func (l *lowerer) lowerPtrAddValueCall(e *frontend.CallExpr) (int, bool, error) 
 			"%s: ptr_add expects 3 arguments",
 			frontend.FormatPos(e.At),
 		)
+	}
+	if binding, ok, err := l.lowerMemorySliceU8PointerBorrowV1(e.Args[0], e.At); err != nil {
+		return 0, true, err
+	} else if ok {
+		offsetSlots, err := l.lowerExpr(e.Args[1])
+		if err != nil {
+			return 0, true, err
+		}
+		if offsetSlots != 1 {
+			return 0, true, fmt.Errorf(
+				"%s: ptr_add expects a 1-slot offset",
+				frontend.FormatPos(e.Args[1].Pos()),
+			)
+		}
+		memSlots, err := l.lowerExpr(e.Args[2])
+		if err != nil {
+			return 0, true, err
+		}
+		if memSlots != 1 {
+			return 0, true, fmt.Errorf(
+				"%s: ptr_add expects a 1-slot memory capability",
+				frontend.FormatPos(e.Args[2].Pos()),
+			)
+		}
+		l.emit(memoryRawAccessInstrV1(ir.IRPtrAdd, binding, true, e.At))
+		l.callResultMemoryRawBorrows[e] = binding
+		return 1, true, nil
 	}
 	alias, ok := l.rawPtrOffsetAliasFromExpr(e)
 	if !ok {

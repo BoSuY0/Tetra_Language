@@ -16839,6 +16839,120 @@ uses surface, alloc, mem:
 	}
 }
 
+func TestLowerSurfacePersistentKernelBuiltinsCallClosedProviderABI(t *testing.T) {
+	checked := checkCallableProgram(t, `
+func main() -> Int
+uses mem, surface:
+    let zero_pointer: ptr = 0
+    let opened: Int = core.exec_v1_domain_open(1, zero_pointer, 80, zero_pointer)
+    let prepared: Int = core.exec_v1_prepare_batch(zero_pointer, zero_pointer, 96, zero_pointer)
+    let submitted: Int = core.exec_v1_submit(zero_pointer)
+    let joined: Int = core.exec_v1_join(zero_pointer, zero_pointer, zero_pointer)
+    let canceled: Int = core.exec_v1_cancel(zero_pointer, 1)
+    let closed: Int = core.exec_v1_domain_close(zero_pointer)
+    return opened + prepared + submitted + joined + canceled + closed
+`)
+
+	prog, err := lowerTestProgram(checked)
+	if err != nil {
+		t.Fatalf("Lower: %v", err)
+	}
+	mainFn := findIRFuncByName(t, prog.Funcs, "main")
+	for _, call := range []struct {
+		name string
+		args int
+	}{
+		{"__tetra_exec_v1_domain_open", 4},
+		{"__tetra_exec_v1_prepare_batch", 4},
+		{"__tetra_exec_v1_submit", 1},
+		{"__tetra_exec_v1_join", 3},
+		{"__tetra_exec_v1_cancel", 2},
+		{"__tetra_exec_v1_domain_close", 1},
+	} {
+		if countSurfaceRuntimeCall(mainFn.Instrs, call.name, call.args, 1) != 1 {
+			t.Fatalf("main missing one %s(%d)->1 call", call.name, call.args)
+		}
+	}
+}
+
+func TestLowerSlicePointerRawAccessCarriesExactSliceBounds(t *testing.T) {
+	checked := checkCallableProgram(t, `
+func store_word(bytes: inout []u8, offset: Int, memory: cap.mem) -> Int
+uses mem:
+    unsafe:
+        return core.store_i32(core.ptr_add(bytes.ptr, offset, memory), 42, memory)
+    return 0
+
+func main() -> Int
+uses alloc, capability, mem:
+    var bytes: []u8 = core.make_u8(8)
+    unsafe:
+        let memory: cap.mem = core.cap_mem()
+        return store_word(bytes, 4, memory)
+    return 0
+`)
+
+	prog, err := lowerTestProgramWithOptions(checked, Options{Target: "linux-x64"})
+	if err != nil {
+		t.Fatalf("Lower: %v", err)
+	}
+	storeFn := findIRFuncByName(t, prog.Funcs, "store_word")
+	var boundedAccess *ir.IRInstr
+	for index := range storeFn.Instrs {
+		instr := &storeFn.Instrs[index]
+		if instr.Kind == ir.IRMemWriteI32Offset {
+			boundedAccess = instr
+			break
+		}
+	}
+	if boundedAccess == nil {
+		t.Fatalf("store_word missing offset raw write: %#v", storeFn.Instrs)
+	}
+	if !boundedAccess.HasMemoryRawBounds {
+		t.Fatalf("slice-pointer raw write lacks exact slice bounds: %#v", *boundedAccess)
+	}
+	var producerFound bool
+	for _, instr := range storeFn.Instrs {
+		if instr.Kind == ir.IRMemWriteI32Offset {
+			break
+		}
+		if instr.Kind == ir.IRMemorySliceU8BorrowV1 &&
+			instr.HasMemoryRawBounds &&
+			instr.MemoryRawBaseLocal == boundedAccess.MemoryRawBaseLocal &&
+			instr.MemoryRawUsableLocal == boundedAccess.MemoryRawUsableLocal {
+			producerFound = true
+			break
+		}
+	}
+	if !producerFound {
+		t.Fatalf("slice-pointer raw write lacks a preceding exact-bounds producer: %#v", storeFn.Instrs)
+	}
+}
+
+func TestLowerSurfacePersistentRawLaneCallABIClosureIsExact(t *testing.T) {
+	for _, name := range []string{
+		"lib.core.surface_renderer.persistent_load_i32",
+		"lib.core.surface_renderer.persistent_load_ptr",
+		"lib.core.surface_renderer.persistent_render_lane",
+		"lib.core.surface_renderer.persistent_raster_tile_v1",
+		"lib.core.surface_renderer.persistent_effect_tile_v1",
+		"lib.core.surface_renderer.persistent_composite_tile_v1",
+	} {
+		if !compilerOwnedSurfaceLaneRawFunctionV1(name) {
+			t.Fatalf("exact compiler-owned Surface raw lane function %q rejected", name)
+		}
+	}
+	for _, name := range []string{
+		"app.surface_renderer.persistent_raster_tile_v1",
+		"lib.core.surface_renderer.persistent_raster_tile_v1_alias",
+		"lib.core.surface_presenter_v2.persistent_load_i32",
+	} {
+		if compilerOwnedSurfaceLaneRawFunctionV1(name) {
+			t.Fatalf("substituted Surface raw lane function %q accepted", name)
+		}
+	}
+}
+
 func countSurfaceRuntimeCall(instrs []ir.IRInstr, name string, args int, rets int) int {
 	count := 0
 	for _, instr := range instrs {
@@ -18481,6 +18595,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRMemoryRawAllocatorV1,
 		ir.IRMemoryRawAllocatorDropV1,
 		ir.IRMemoryRawBorrowV1,
+		ir.IRMemorySliceU8BorrowV1,
 		ir.IRMemoryRawFreeV1,
 		ir.IRMemoryRawFreeErrorV1,
 		ir.IRMemoryRawDropV1,

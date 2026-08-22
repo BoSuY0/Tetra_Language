@@ -993,6 +993,30 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ParamTypes: []string{"i32", "i32", sliceI32.Name}, ParamSlots: 2 + sliceI32.SlotCount,
 			ParamOwnership: []string{"", "", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
 		},
+		"core.exec_v1_domain_open": {
+			ParamTypes: []string{"i32", "ptr", "i32", "ptr"}, ParamSlots: 4,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.exec_v1_prepare_batch": {
+			ParamTypes: []string{"ptr", "ptr", "i32", "ptr"}, ParamSlots: 4,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.exec_v1_submit": {
+			ParamTypes: []string{"ptr"}, ParamSlots: 1,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.exec_v1_join": {
+			ParamTypes: []string{"ptr", "ptr", "ptr"}, ParamSlots: 3,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.exec_v1_cancel": {
+			ParamTypes: []string{"ptr", "i32"}, ParamSlots: 2,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.exec_v1_domain_close": {
+			ParamTypes: []string{"ptr"}, ParamSlots: 1,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
 		"core.surface_host_v2_frame_mapping": {
 			ParamTypes: []string{"i32", "i32"}, ParamSlots: 2,
 			ParamOwnership: []string{"", ""}, ReturnType: "ptr", ReturnSlots: ptrInfo.SlotCount, ReturnRegionParam: regionNone,
@@ -3394,6 +3418,9 @@ func builtinEffects(name string) []string {
 	case "core.surface_host_v2_window_create", "core.surface_host_v2_wait_events", "core.surface_host_v2_acquire_frame",
 		"core.surface_host_v2_resource_upload", "core.surface_host_v2_present_damage", "core.surface_host_v2_clipboard", "core.surface_host_v2_settings",
 		"core.surface_host_v2_ime", "core.surface_host_v2_accessibility", "core.surface_host_v2_metrics":
+		effects = []string{"mem", "surface"}
+	case "core.exec_v1_domain_open", "core.exec_v1_prepare_batch", "core.exec_v1_submit",
+		"core.exec_v1_join", "core.exec_v1_cancel", "core.exec_v1_domain_close":
 		effects = []string{"mem", "surface"}
 	case "core.surface_v2_allocation_snapshot", "core.surface_v2_vulkan_probe", "core.surface_v2_vulkan_device_create", "core.surface_v2_vulkan_device_destroy", "core.surface_v2_vulkan_submit_empty", "core.surface_v2_vulkan_shader_probe", "core.surface_v2_vulkan_compute_probe", "core.surface_v2_vulkan_fill_bgra", "core.surface_v2_vulkan_fill_bgra_batch", "core.surface_v2_vulkan_stats", "core.surface_v2_register_font", "core.surface_v2_register_font_pack", "core.surface_v2_release_font", "core.surface_v2_shape_utf8", "core.surface_v2_raster_glyph",
 		"core.surface_v2_asset_sha256", "core.surface_v2_asset_probe", "core.surface_v2_asset_decode":

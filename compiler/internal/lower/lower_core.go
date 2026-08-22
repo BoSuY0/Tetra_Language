@@ -10807,7 +10807,8 @@ func VerifyFunc(fn ir.IRFunc) error {
 	rawBorrowProducers := make(map[rawBorrowKeyV1]int)
 	rawBorrowProtectedLocals := make(map[int]int)
 	for i, instr := range fn.Instrs {
-		if instr.Kind != ir.IRMemoryRawBorrowV1 {
+		if instr.Kind != ir.IRMemoryRawBorrowV1 &&
+			instr.Kind != ir.IRMemorySliceU8BorrowV1 {
 			continue
 		}
 		if !instr.HasMemoryRawBounds {
@@ -10889,7 +10890,8 @@ func VerifyFunc(fn ir.IRFunc) error {
 				usable: instr.MemoryRawUsableLocal,
 			}
 			producer, exists := rawBorrowProducers[key]
-			if instr.Kind != ir.IRMemoryRawBorrowV1 {
+			if instr.Kind != ir.IRMemoryRawBorrowV1 &&
+				instr.Kind != ir.IRMemorySliceU8BorrowV1 {
 				if !memoryRawBoundsConsumerV1(instr.Kind) {
 					return verifyError(fn, i, "raw Memory bounds metadata is invalid on kind %d", instr.Kind)
 				}
@@ -11770,6 +11772,8 @@ func stackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		return 5, 8, true
 	case ir.IRMemoryRawBorrowV1:
 		return 5, 1, true
+	case ir.IRMemorySliceU8BorrowV1:
+		return 2, 1, true
 	case ir.IRMemoryRawAllocatorV1:
 		return 1, 2, true
 	case ir.IRMemoryRawAllocatorDropV1:

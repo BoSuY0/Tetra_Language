@@ -1,8 +1,10 @@
 package execkernel
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -183,6 +185,249 @@ func TestExecutionKernelObjectBindsConcreteRegistryNotGrammarDigest(t *testing.T
 	}
 	if _, err := SelectProviderV1("linux-x64", objects, nil); err == nil {
 		t.Fatal("stale provider object table accepted for another concrete registry")
+	}
+}
+
+func TestSurfacePersistentDispatchRegistrySelectsNativeSurfaceProvider(t *testing.T) {
+	registry := []byte("tetra.exec.program-dispatch-registry.v1\n" +
+		"entry_count|3\n" +
+		"entry|00000001|1|58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2|lanes=4\n" +
+		"entry|00000002|1|58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2|lanes=4\n" +
+		"entry|00000003|1|58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2|lanes=4\n")
+	const wantRegistrySHA256 = "e8117d2143d1ce4f18ea1d796c1dd4997cb5e8820b0e0222c5534350a03cfc53"
+	if got := fmt.Sprintf("%x", sha256.Sum256(registry)); got != wantRegistrySHA256 {
+		t.Fatalf("Surface registry SHA-256 = %s, want %s", got, wantRegistrySHA256)
+	}
+	objects, err := BuildLinuxX64ObjectsV1(registry)
+	if err != nil {
+		t.Fatalf("BuildLinuxX64ObjectsV1: %v", err)
+	}
+	core := objects[0]
+	capabilities := core.RData[executionKernelCapabilitiesOffsetV1 : executionKernelCapabilitiesOffsetV1+runtimeabi.ExecCapabilitiesBytesV1]
+	flags := runtimeabi.ExecCapabilityFlagV1(binary.LittleEndian.Uint64(capabilities[104:112]))
+	if flags&runtimeabi.ExecCapabilitySurfaceV1 == 0 {
+		t.Fatalf("Surface registry capabilities = %#x, missing Surface", flags)
+	}
+	if binary.LittleEndian.Uint32(capabilities[84:88]) != runtimeabi.MaximumSurfaceLanesV1 {
+		t.Fatalf("Surface registry max lanes = %d", binary.LittleEndian.Uint32(capabilities[84:88]))
+	}
+	wantCalls := map[string]bool{
+		"__tetra_exec_surface_v1_init":          false,
+		"__tetra_exec_surface_v1_domain_open":   false,
+		"__tetra_exec_surface_v1_prepare_batch": false,
+		"__tetra_exec_surface_v1_submit":        false,
+		"__tetra_exec_surface_v1_join":          false,
+		"__tetra_exec_surface_v1_cancel":        false,
+		"__tetra_exec_surface_v1_domain_close":  false,
+		"__tetra_exec_surface_v1_shutdown":      false,
+	}
+	for _, relocation := range core.Relocs {
+		if _, ok := wantCalls[relocation.Name]; ok {
+			if relocation.Kind != tobj.RelocCallRel32 {
+				t.Fatalf("Surface provider relocation %q kind = %d", relocation.Name, relocation.Kind)
+			}
+			requireSysVAlignedNamedCallV1(t, core, relocation)
+			wantCalls[relocation.Name] = true
+		}
+	}
+	for name, found := range wantCalls {
+		if !found {
+			t.Fatalf("Surface registry did not route %q", name)
+		}
+	}
+	foundRegistry := false
+	for _, symbol := range core.Symbols {
+		if symbol.Name == "__tetra_exec_surface_registry_v1" &&
+			symbol.Section == tobj.SymbolSectionRDataV1 {
+			foundRegistry = true
+		}
+	}
+	if !foundRegistry || !bytes.Contains(core.RData, registry) {
+		t.Fatal("Surface registry bytes are not linked as immutable Kernel input")
+	}
+	if len(objects) != 3 {
+		t.Fatalf("Surface provider object count = %d, want core, native I/O, and persistent Surface companion", len(objects))
+	}
+	companion := objects[2]
+	if companion.Module != "__tetra_exec_surface_v1" || companion.RequirementProfile == nil ||
+		!companion.RequirementProfile.HasRequirement(tobj.ObjectRequirementRuntimeHandle2V1) ||
+		!companion.RequirementProfile.HasRequirement(tobj.ObjectRequirementOwnerSurfaceRenderV1) ||
+		!companion.RequirementProfile.HasRequirement(tobj.ObjectRequirementOwnerSurfaceTextV1) {
+		t.Fatal("persistent Surface companion lacks its exact module or owner/runtime closure")
+	}
+	defined := make(map[string]bool, len(companion.Symbols))
+	for _, symbol := range companion.Symbols {
+		defined[symbol.Name] = true
+	}
+	for name := range wantCalls {
+		if !defined[name] {
+			t.Fatalf("persistent Surface companion does not define %q", name)
+		}
+	}
+	for _, name := range []string{
+		"__tetra_kernel_thread_entry_v1",
+		"__tetra_exec_surface_first_child_v1",
+	} {
+		if !defined[name] && name != "__tetra_exec_surface_first_child_v1" {
+			t.Fatalf("persistent Surface companion does not define %q", name)
+		}
+		if name == "__tetra_exec_surface_first_child_v1" {
+			found := false
+			for _, symbol := range core.Symbols {
+				found = found || symbol.Name == name
+			}
+			if !found {
+				t.Fatalf("execution-kernel core does not define %q", name)
+			}
+		}
+	}
+	if _, err := tobj.MarshalObject(companion); err != nil {
+		t.Fatalf("marshal persistent Surface companion: %v", err)
+	}
+}
+
+func TestSurfaceKernelInitRequiresSurfaceBeforeCompanionInit(t *testing.T) {
+	objects, err := BuildLinuxX64ObjectsV1(canonicalSurfaceProgramRegistryForTestV1())
+	if err != nil {
+		t.Fatalf("BuildLinuxX64ObjectsV1: %v", err)
+	}
+	core := objects[0]
+	start, end := executionKernelProviderBodyForTestV1(
+		t,
+		core,
+		"__tetra_exec_v1_init",
+	)
+	body := core.Code[start:end]
+	check := []byte{
+		0xf7, 0x47, 0x0c, byte(runtimeabi.ExecDomainSurfaceV1), 0, 0, 0,
+		0x0f, 0x84,
+	}
+	checkAt := bytes.Index(body, check)
+	if checkAt < 0 || checkAt+len(check)+4 > len(body) {
+		t.Fatal("Surface Kernel init lacks its required-domain flag check")
+	}
+	target := checkAt + len(check) + 4 + int(int32(binary.LittleEndian.Uint32(
+		body[checkAt+len(check):checkAt+len(check)+4],
+	)))
+	want := []byte{0xb8, byte(runtimeabi.ExecStatusInvalidArgumentV1), 0, 0, 0, 0xc3}
+	if target < 0 || target+len(want) > len(body) || !bytes.Equal(body[target:target+len(want)], want) {
+		t.Fatal("missing Surface flag bypasses companion initialization")
+	}
+}
+
+func TestSurfaceKernelShutdownRejectsBusyCoreBeforeCompanionMutation(t *testing.T) {
+	objects, err := BuildLinuxX64ObjectsV1(canonicalSurfaceProgramRegistryForTestV1())
+	if err != nil {
+		t.Fatalf("BuildLinuxX64ObjectsV1: %v", err)
+	}
+	core := objects[0]
+	start, end := executionKernelProviderBodyForTestV1(
+		t,
+		core,
+		"__tetra_exec_v1_shutdown",
+	)
+	body := core.Code[start:end]
+	busyCheck := []byte{0x83, 0x7a, byte(executionKernelDomainLiveOffsetV1), 0}
+	busyAt := bytes.Index(body, busyCheck)
+	callAt := -1
+	for _, relocation := range core.Relocs {
+		if relocation.Name == executionKernelSurfaceShutdownSymbolV1 &&
+			int(relocation.At) > start && int(relocation.At) < end {
+			callAt = int(relocation.At) - start - 1
+			break
+		}
+	}
+	if busyAt < 0 || callAt < 0 || busyAt >= callAt {
+		t.Fatal("Surface companion shutdown can mutate before the core busy check")
+	}
+}
+
+func executionKernelProviderBodyForTestV1(
+	t *testing.T,
+	object *tobj.Object,
+	name string,
+) (int, int) {
+	t.Helper()
+	start := -1
+	end := len(object.Code)
+	for _, symbol := range object.Symbols {
+		if symbol.Section != tobj.SymbolSectionCodeV1 {
+			continue
+		}
+		if symbol.Name == name {
+			start = int(symbol.Offset)
+		}
+	}
+	if start < 0 {
+		t.Fatalf("missing Execution Kernel provider %q", name)
+	}
+	for _, symbol := range object.Symbols {
+		if symbol.Section == tobj.SymbolSectionCodeV1 && int(symbol.Offset) > start &&
+			int(symbol.Offset) < end {
+			end = int(symbol.Offset)
+		}
+	}
+	return start, end
+}
+
+func TestSurfacePersistentProgramDispatchRegistryLanePolicyIsClosed(t *testing.T) {
+	const digest = "58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2"
+	for lanes := uint32(1); lanes <= runtimeabi.MaximumSurfaceLanesV1; lanes++ {
+		raw := []byte(fmt.Sprintf(
+			("tetra.exec.program-dispatch-registry.v1\n" +
+				"entry_count|1\n" +
+				"entry|00000001|1|%s|lanes=%d\n"),
+			digest,
+			lanes,
+		))
+		profile, err := ParseProgramDispatchRegistryV1(raw)
+		if err != nil {
+			t.Fatalf("Surface lanes=%d rejected: %v", lanes, err)
+		}
+		if len(profile.Entries) != 1 || profile.Entries[0].MaximumLanes != lanes ||
+			profile.MaximumSurfaceLanes != lanes || profile.SurfaceEntryCount != 1 {
+			t.Fatalf("Surface lanes=%d profile = %#v", lanes, profile)
+		}
+	}
+	for name, raw := range map[string][]byte{
+		"range token": []byte("tetra.exec.program-dispatch-registry.v1\n" +
+			"entry_count|1\n" +
+			"entry|00000001|1|" + digest + "|lanes=1..4\n"),
+		"Actor lanes two": []byte("tetra.exec.program-dispatch-registry.v1\n" +
+			"entry_count|1\n" +
+			"entry|00000001|2|" + digest + "|lanes=2\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseProgramDispatchRegistryV1(raw); err == nil {
+				t.Fatal("noncanonical registry lane policy accepted")
+			}
+		})
+	}
+}
+
+func TestSurfacePersistentCompanionStartsPhysicalWorkersBeforeReadyOnly(t *testing.T) {
+	source := string(embeddedExecutionKernelSurfaceV1Source)
+	const spawnLoop = `surface_state.started_workers = 1;
+    for (u32 slot = 1; slot < surface_state.cpu_cap; ++slot) {
+        if (!spawn_worker(slot)) {
+            fatal70();
+        }
+        ++surface_state.started_workers;
+    }`
+	spawnAt := strings.Index(source, spawnLoop)
+	readyAt := strings.Index(source, "store32(&surface_state.state, 2);")
+	if spawnAt < 0 || readyAt < 0 || spawnAt >= readyAt {
+		t.Fatal("persistent physical workers are not all started before READY publication")
+	}
+	if strings.Count(source, "clone3_launch(") != 2 {
+		t.Fatal("Surface companion has a clone launch outside its definition and one bootstrap call")
+	}
+	submitAt := strings.Index(source, "PUBLIC u32 __tetra_exec_surface_v1_submit")
+	shutdownAt := strings.Index(source, "PUBLIC u32 __tetra_exec_surface_v1_shutdown")
+	if submitAt < 0 || shutdownAt <= submitAt ||
+		strings.Contains(source[submitAt:shutdownAt], "spawn_worker(") ||
+		strings.Contains(source[submitAt:shutdownAt], "clone3_launch(") {
+		t.Fatal("per-frame Surface submit path can create a physical worker")
 	}
 }
 

@@ -451,6 +451,49 @@ func readTrustedELFObject(
 	allowedGlobals map[string]struct{},
 	allowedExternalLibraries map[string]string,
 ) (*tobj.Object, error) {
+	return readTrustedELFObjectWithInternalLinks(
+		raw,
+		bundleID,
+		memberName,
+		signatures,
+		allowedGlobals,
+		allowedExternalLibraries,
+		nil,
+	)
+}
+
+// ReadCompilerOwnedELFObjectWithInternalLinksV1 converts one compiler-owned
+// freestanding ELF object into canonical TOBJ form. Undefined PLT32 targets
+// must be in allowedInternalSymbols. They become ordinary static call
+// relocations and never become dynamic imports.
+func ReadCompilerOwnedELFObjectWithInternalLinksV1(
+	raw []byte,
+	bundleID string,
+	memberName string,
+	signatures map[string]TrustedNativeSymbol,
+	allowedGlobals map[string]struct{},
+	allowedInternalSymbols map[string]struct{},
+) (*tobj.Object, error) {
+	return readTrustedELFObjectWithInternalLinks(
+		raw,
+		bundleID,
+		memberName,
+		signatures,
+		allowedGlobals,
+		nil,
+		allowedInternalSymbols,
+	)
+}
+
+func readTrustedELFObjectWithInternalLinks(
+	raw []byte,
+	bundleID string,
+	memberName string,
+	signatures map[string]TrustedNativeSymbol,
+	allowedGlobals map[string]struct{},
+	allowedExternalLibraries map[string]string,
+	allowedInternalSymbols map[string]struct{},
+) (*tobj.Object, error) {
 	file, err := elf.NewFile(bytes.NewReader(raw))
 	if err != nil {
 		return nil, fmt.Errorf("read trusted ELF object: %w", err)
@@ -764,6 +807,14 @@ func readTrustedELFObject(
 				target := targetSymbol.Name
 				if target == "" {
 					return nil, fmt.Errorf("trusted ELF relocation target is unnamed")
+				}
+				if _, allowed := allowedInternalSymbols[target]; allowed {
+					object.Relocs = append(object.Relocs, tobj.Reloc{
+						Kind: tobj.RelocCallRel32,
+						At:   uint32(relocation.Off),
+						Name: target,
+					})
+					continue
 				}
 				library, allowed := allowedExternalLibraries[target]
 				if !allowed || strings.TrimSpace(library) == "" {

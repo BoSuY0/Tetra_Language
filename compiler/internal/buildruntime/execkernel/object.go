@@ -15,7 +15,11 @@ func BuildLinuxX64ObjectsV1(programRegistry []byte) ([]*tobj.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	core, err := buildLinuxX64CoreObjectV1(registry)
+	registryProfile, err := ParseProgramDispatchRegistryV1(registry)
+	if err != nil {
+		return nil, err
+	}
+	core, err := buildLinuxX64CoreObjectV1(registry, registryProfile)
 	if err != nil {
 		return nil, err
 	}
@@ -35,6 +39,13 @@ func BuildLinuxX64ObjectsV1(programRegistry []byte) ([]*tobj.Object, error) {
 	core.RequirementProfile = &coreProfile
 	nativeIO.RequirementProfile = &nativeProfile
 	objects := []*tobj.Object{core, nativeIO}
+	if registryProfile.HasSurfaceV1() {
+		surface, err := buildLinuxX64SurfaceObjectV1(registry)
+		if err != nil {
+			return nil, err
+		}
+		objects = append(objects, surface)
+	}
 	if err := ValidateLinuxX64ObjectsV1(objects); err != nil {
 		return nil, err
 	}
@@ -42,7 +53,7 @@ func BuildLinuxX64ObjectsV1(programRegistry []byte) ([]*tobj.Object, error) {
 }
 
 func ValidateLinuxX64ObjectsV1(objects []*tobj.Object) error {
-	if len(objects) != 2 || objects[0] == nil || objects[1] == nil {
+	if (len(objects) != 2 && len(objects) != 3) || objects[0] == nil || objects[1] == nil {
 		return fmt.Errorf("EXECOBJ1002 exact core and native-I/O objects are required")
 	}
 	if err := validateProviderObjectV1(
@@ -62,6 +73,24 @@ func ValidateLinuxX64ObjectsV1(objects []*tobj.Object) error {
 		objects[1].RData[:ExecutionKernelNoteBytesV1],
 	) {
 		return fmt.Errorf("EXECOBJ1003 provider note disagreement")
+	}
+	hasSurfaceRegistry := false
+	for _, symbol := range objects[0].Symbols {
+		if symbol.Name == ExecutionKernelSurfaceRegistrySymbolV1 {
+			hasSurfaceRegistry = true
+			break
+		}
+	}
+	if hasSurfaceRegistry != (len(objects) == 3) {
+		return fmt.Errorf("EXECOBJ1030 Surface registry and companion object set disagree")
+	}
+	if len(objects) == 3 {
+		if objects[2] == nil {
+			return fmt.Errorf("EXECOBJ1031 persistent Surface companion is missing")
+		}
+		if err := validateLinuxX64SurfaceObjectV1(objects[2], objects[0].RData[:ExecutionKernelNoteBytesV1]); err != nil {
+			return err
+		}
 	}
 	if err := validateRuntimeGlobalBindingV1(objects[0], objects[1]); err != nil {
 		return err
@@ -100,11 +129,18 @@ func validateRuntimeGlobalBindingV1(core, nativeIO *tobj.Object) error {
 			return fmt.Errorf("EXECOBJ1023 native-I/O companion duplicated RuntimeGlobal")
 		}
 	}
+	coreBindingCount := 3
+	for _, symbol := range core.Symbols {
+		if symbol.Name == ExecutionKernelSurfaceRegistrySymbolV1 {
+			coreBindingCount = 4
+			break
+		}
+	}
 	bindings := []struct {
 		object *tobj.Object
 		want   int
 	}{
-		{object: core, want: 3},
+		{object: core, want: coreBindingCount},
 		{object: nativeIO, want: 6},
 	}
 	for _, binding := range bindings {
@@ -358,14 +394,20 @@ func SelectProviderV1(
 				providers = append(providers, object)
 			}
 		}
-		if err := ValidateLinuxX64ObjectsV1(providers); err != nil {
+		kernelObjects := append([]*tobj.Object(nil), providers...)
+		for _, object := range objects {
+			if object != nil && object.Module == ExecutionKernelSurfaceModuleV1 {
+				kernelObjects = append(kernelObjects, object)
+			}
+		}
+		if err := ValidateLinuxX64ObjectsV1(kernelObjects); err != nil {
 			return nil, err
 		}
 		registryDigest, err := ProgramDispatchRegistryDigestV1(programRegistry)
 		if err != nil {
 			return nil, err
 		}
-		for _, provider := range providers {
+		for _, provider := range kernelObjects {
 			if len(provider.RData) < ExecutionKernelNoteBytesV1 ||
 				!bytes.Equal(provider.RData[176:208], registryDigest[:]) {
 				return nil, fmt.Errorf("EXECOBJ1020 stale or substituted concrete program registry")
@@ -395,6 +437,9 @@ func providerSymbolNamesV1(object *tobj.Object) []string {
 }
 
 func isExecutionKernelProviderNameV1(name string) bool {
+	if name == ExecutionKernelDispatchConsumerSymbolV1 {
+		return false
+	}
 	if strings.HasPrefix(name, "__tetra_exec_native_io_v1_") {
 		for _, known := range runtimeabi.ExecutionKernelNativeIOSymbolsV1() {
 			if name == known {

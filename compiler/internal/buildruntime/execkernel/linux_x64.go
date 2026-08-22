@@ -351,16 +351,21 @@ func (lifecycle *LinuxX64ChildTIDLifecycleV1) validateHandleStateV1(
 	return generation, nil
 }
 
-func buildLinuxX64CoreObjectV1(programRegistry []byte) (*tobj.Object, error) {
+func buildLinuxX64CoreObjectV1(
+	programRegistry []byte,
+	registryProfile ProgramDispatchRegistryProfileV1,
+) (*tobj.Object, error) {
 	note, err := buildExecutionKernelNoteV1(programRegistry)
 	if err != nil {
 		return nil, err
 	}
-	capabilities, err := runtimeabi.DefaultExecCapabilitiesV1(
-		runtimeabi.ExecCapabilityReactorV1 |
-			runtimeabi.ExecCapabilityBlockingIOV1 |
-			runtimeabi.ExecCapabilityMemrtCompanionV1,
-	)
+	capabilityFlags := runtimeabi.ExecCapabilityReactorV1 |
+		runtimeabi.ExecCapabilityBlockingIOV1 |
+		runtimeabi.ExecCapabilityMemrtCompanionV1
+	if registryProfile.HasSurfaceV1() {
+		capabilityFlags |= runtimeabi.ExecCapabilitySurfaceV1
+	}
+	capabilities, err := runtimeabi.DefaultExecCapabilitiesV1(capabilityFlags)
 	if err != nil {
 		return nil, err
 	}
@@ -371,6 +376,10 @@ func buildLinuxX64CoreObjectV1(programRegistry []byte) (*tobj.Object, error) {
 	rdata := append([]byte(nil), note...)
 	rdata = append(rdata, encodeExecCapabilitiesV1(capabilities)...)
 	rdata = append(rdata, manifest...)
+	registryOffset := uint32(len(rdata))
+	if registryProfile.HasSurfaceV1() {
+		rdata = append(rdata, programRegistry...)
+	}
 	code := &nativeCodeV1{}
 	symbols := make([]tobj.Symbol, 0, 13)
 	for _, contract := range CoreProviderContractsV1() {
@@ -381,24 +390,47 @@ func buildLinuxX64CoreObjectV1(programRegistry []byte) (*tobj.Object, error) {
 		case "__tetra_exec_v1_capabilities":
 			emitCapabilitiesV1(code)
 		case "__tetra_exec_v1_init":
-			emitKernelInitV1(code)
+			emitKernelInitV1(
+				code,
+				registryProfile.HasSurfaceV1(),
+				registryOffset,
+				uint32(len(programRegistry)),
+			)
 		case "__tetra_exec_v1_domain_open":
-			emitKernelDomainOpenV1(code)
+			emitKernelDomainOpenV1(code, registryProfile.HasSurfaceV1())
 		case "__tetra_exec_v1_prepare_batch":
-			emitKernelPrepareBatchV1(code)
+			emitKernelPrepareBatchV1(code, registryProfile.HasSurfaceV1())
 		case "__tetra_exec_v1_submit":
-			emitUnavailableBatchHandleV1(code)
+			emitKernelSubmitV1(code, registryProfile.HasSurfaceV1())
 		case "__tetra_exec_v1_domain_close":
-			emitKernelDomainCloseV1(code)
+			emitKernelDomainCloseV1(code, registryProfile.HasSurfaceV1())
 		case "__tetra_exec_v1_join":
-			emitUnavailableBatchJoinV1(code)
+			emitKernelSurfaceJoinRouteV1(code, registryProfile.HasSurfaceV1())
 		case "__tetra_exec_v1_cancel":
-			emitUnavailableBatchCancelV1(code)
+			emitKernelSurfaceCancelRouteV1(code, registryProfile.HasSurfaceV1())
 		case "__tetra_exec_v1_shutdown":
-			emitKernelShutdownV1(code)
+			emitKernelShutdownV1(code, registryProfile.HasSurfaceV1())
 		default:
 			return nil, fmt.Errorf("EXECPROV1010 unsupported core symbol %q", contract.Name)
 		}
+	}
+	if registryProfile.HasSurfaceV1() {
+		firstChild, err := BuildLinuxX64FirstChildV1(runtimeabi.KernelThreadClassCPUV1)
+		if err != nil {
+			return nil, fmt.Errorf("EXECPROV1013 Surface first-child template: %w", err)
+		}
+		firstChildOffset := len(code.buf)
+		symbols = append(symbols, tobj.Symbol{
+			Name:    ExecutionKernelSurfaceFirstChildV1,
+			Section: tobj.SymbolSectionCodeV1,
+			Offset:  uint32(firstChildOffset),
+		})
+		code.buf = append(code.buf, firstChild.Code...)
+		code.relocs = append(code.relocs, tobj.Reloc{
+			Kind: tobj.RelocCallRel32,
+			At:   uint32(firstChildOffset + firstChild.FirstCallOffset + 1),
+			Name: executionKernelThreadEntrySymbolV1,
+		})
 	}
 	emitRequirementRelocationsV1(code)
 	symbols = append(
@@ -424,6 +456,13 @@ func buildLinuxX64CoreObjectV1(programRegistry []byte) (*tobj.Object, error) {
 			Offset:  0,
 		},
 	)
+	if registryProfile.HasSurfaceV1() {
+		symbols = append(symbols, tobj.Symbol{
+			Name:    ExecutionKernelSurfaceRegistrySymbolV1,
+			Section: tobj.SymbolSectionRDataV1,
+			Offset:  registryOffset,
+		})
+	}
 	return &tobj.Object{
 		Target: "linux-x64", Module: ExecutionKernelCoreModuleV1,
 		Code: code.buf, RData: rdata, Data: buildExecutionKernelMutableDataV1(),
@@ -680,6 +719,19 @@ func (code *nativeCodeV1) namedDataLEA(prefix []byte, name string, addend uint32
 	})
 }
 
+func (code *nativeCodeV1) namedCall(name string) {
+	code.emit(0xe8, 0, 0, 0, 0)
+	code.relocs = append(code.relocs, tobj.Reloc{
+		Kind: tobj.RelocCallRel32, At: uint32(len(code.buf) - 4), Name: name,
+	})
+}
+
+func (code *nativeCodeV1) namedAlignedCall(name string) {
+	code.emit(0x48, 0x83, 0xec, 0x08) // sub rsp,8
+	code.namedCall(name)
+	code.emit(0x48, 0x83, 0xc4, 0x08) // add rsp,8
+}
+
 func emitCmpRDIField32V1(
 	code *nativeCodeV1,
 	offset uint32,
@@ -775,7 +827,12 @@ func emitCapabilitiesV1(code *nativeCodeV1) {
 	code.patch(invalid, invalidAt)
 }
 
-func emitKernelInitV1(code *nativeCodeV1) {
+func emitKernelInitV1(
+	code *nativeCodeV1,
+	surface bool,
+	registryOffset uint32,
+	registryBytes uint32,
+) {
 	invalid := make([]int, 0, 24)
 	code.emit(0x48, 0x85, 0xff)
 	invalid = append(invalid, code.jump(0x84))
@@ -791,13 +848,19 @@ func emitKernelInitV1(code *nativeCodeV1) {
 	code.emit(0x83, 0xf8, byte(runtimeabi.MaximumCPUWorkersV1))
 	invalid = append(invalid, code.jump(0x87))
 	code.emit(0x8b, 0x4f, 0x0c) // mov ecx, [rdi+12]
-	code.emit(0x83, 0xf9, byte(runtimeabi.ExecDomainBlockingIOV1))
-	flagsOK := code.jump(0x84)
-	code.emit(0x85, 0xc9)
-	flagsZero := code.jump(0x84)
+	allowedFlags := uint32(runtimeabi.ExecDomainBlockingIOV1)
+	if surface {
+		allowedFlags |= uint32(runtimeabi.ExecDomainSurfaceV1)
+	}
+	code.emit(0xf7, 0xc1)
+	var encodedFlags [4]byte
+	binary.LittleEndian.PutUint32(encodedFlags[:], ^allowedFlags)
+	code.emit(encodedFlags[:]...)
 	invalid = append(invalid, code.jump(0x85))
-	flagsAt := len(code.buf)
-	code.patch([]int{flagsOK, flagsZero}, flagsAt)
+	if surface {
+		code.emit(0xf7, 0x47, 0x0c, byte(runtimeabi.ExecDomainSurfaceV1), 0, 0, 0)
+		invalid = append(invalid, code.jump(0x84))
+	}
 	for _, row := range []struct {
 		offset uint32
 		value  uint32
@@ -819,8 +882,29 @@ func emitKernelInitV1(code *nativeCodeV1) {
 	stateFail := code.jump(0x85)
 	code.emit(0x8b, 0x47, 0x0c, 0x89, 0x42, executionKernelEnabledFlagsOffsetV1)
 	code.emit(0x8b, 0x47, 0x08, 0x89, 0x42, executionKernelCPUCapOffsetV1)
+	var surfaceFail int
+	if surface {
+		code.dataLEA([]byte{0x48, 0x8d, 0x15}, executionKernelStateOffsetV1)
+		code.rdataLEA([]byte{0x48, 0x8d, 0x0d}, registryOffset)
+		code.emit(0x41, 0xb8)
+		var registrySize [4]byte
+		binary.LittleEndian.PutUint32(registrySize[:], registryBytes)
+		code.emit(registrySize[:]...)
+		code.namedAlignedCall(executionKernelSurfaceInitSymbolV1)
+		code.emit(0x85, 0xc0)
+		surfaceFail = code.jump(0x85)
+	}
+	code.dataLEA([]byte{0x48, 0x8d, 0x15}, executionKernelStateOffsetV1)
 	code.emit(0xc7, 0x02, 0x02, 0x00, 0x00, 0x00)
 	code.emit(0x31, 0xc0, 0xc3)
+	if surface {
+		surfaceFailAt := len(code.buf)
+		code.emit(0x41, 0x89, 0xc3)
+		code.dataLEA([]byte{0x48, 0x8d, 0x15}, executionKernelStateOffsetV1)
+		code.emit(0xc7, 0x02, 0x04, 0x00, 0x00, 0x00)
+		code.emit(0x44, 0x89, 0xd8, 0xc3)
+		code.patch([]int{surfaceFail}, surfaceFailAt)
+	}
 	stateAt := len(code.buf)
 	code.emit(0xb8, byte(runtimeabi.ExecStatusInvalidStateV1), 0, 0, 0, 0xc3)
 	invalidAt := len(code.buf)
@@ -829,7 +913,7 @@ func emitKernelInitV1(code *nativeCodeV1) {
 	code.patch([]int{stateFail}, stateAt)
 }
 
-func emitKernelDomainOpenV1(code *nativeCodeV1) {
+func emitKernelDomainOpenV1(code *nativeCodeV1, surface bool) {
 	invalid := make([]int, 0, 20)
 	unsupported := make([]int, 0, 3)
 	stateFailure := make([]int, 0, 3)
@@ -843,6 +927,13 @@ func emitKernelDomainOpenV1(code *nativeCodeV1) {
 	invalid = append(invalid, code.jump(0x85))
 	code.emit(0x48, 0x81, 0xfa, 0x50, 0x00, 0x00, 0x00)
 	invalid = append(invalid, code.jump(0x85))
+	if surface {
+		code.emit(0x83, 0xff, byte(runtimeabi.ExecDomainKindSurfaceV1))
+		notSurface := code.jump(0x85)
+		code.namedAlignedCall(executionKernelSurfaceDomainOpenSymbolV1)
+		code.emit(0xc3)
+		code.patch([]int{notSurface}, len(code.buf))
+	}
 	code.emit(0x83, 0xff, 0x03)
 	blockingKind := code.jump(0x84)
 	code.emit(0x83, 0xff, 0x01)
@@ -896,7 +987,7 @@ func emitKernelDomainOpenV1(code *nativeCodeV1) {
 	code.patch(invalid, invalidAt)
 }
 
-func emitKernelPrepareBatchV1(code *nativeCodeV1) {
+func emitKernelPrepareBatchV1(code *nativeCodeV1, surface bool) {
 	invalid := make([]int, 0, 5)
 	code.emit(0x48, 0x85, 0xff)
 	invalid = append(invalid, code.jump(0x84))
@@ -906,7 +997,12 @@ func emitKernelPrepareBatchV1(code *nativeCodeV1) {
 	invalid = append(invalid, code.jump(0x84))
 	code.emit(0x48, 0x81, 0xfa, 0x60, 0x00, 0x00, 0x00)
 	invalid = append(invalid, code.jump(0x85))
-	code.emit(0xb8, byte(runtimeabi.ExecStatusUnsupportedV1), 0, 0, 0, 0xc3)
+	if surface {
+		code.namedAlignedCall(executionKernelSurfacePrepareBatchSymbolV1)
+		code.emit(0xc3)
+	} else {
+		code.emit(0xb8, byte(runtimeabi.ExecStatusUnsupportedV1), 0, 0, 0, 0xc3)
+	}
 	invalidAt := len(code.buf)
 	code.emit(0xb8, byte(runtimeabi.ExecStatusInvalidArgumentV1), 0, 0, 0, 0xc3)
 	code.patch(invalid, invalidAt)
@@ -1237,12 +1333,33 @@ func emitUnavailableBatchHandleV1(code *nativeCodeV1) {
 	code.patch([]int{invalid}, invalidAt)
 }
 
-func emitKernelDomainCloseV1(code *nativeCodeV1) {
+func emitKernelSubmitV1(code *nativeCodeV1, surface bool) {
+	if !surface {
+		emitUnavailableBatchHandleV1(code)
+		return
+	}
+	code.emit(0x48, 0x85, 0xff)
+	invalid := code.jump(0x84)
+	code.namedAlignedCall(executionKernelSurfaceSubmitSymbolV1)
+	code.emit(0xc3)
+	invalidAt := len(code.buf)
+	code.emit(0xb8, byte(runtimeabi.ExecStatusInvalidArgumentV1), 0, 0, 0, 0xc3)
+	code.patch([]int{invalid}, invalidAt)
+}
+
+func emitKernelDomainCloseV1(code *nativeCodeV1, surface bool) {
 	invalid := make([]int, 0, 1)
 	stateFailure := make([]int, 0, 3)
 	stale := make([]int, 0, 1)
 	code.emit(0x48, 0x85, 0xff)
 	invalid = append(invalid, code.jump(0x84))
+	if surface {
+		code.emit(0x83, 0xff, 0x01)
+		blockingHandle := code.jump(0x84)
+		code.namedAlignedCall(executionKernelSurfaceDomainCloseSymbolV1)
+		code.emit(0xc3)
+		code.patch([]int{blockingHandle}, len(code.buf))
+	}
 	code.namedDataLEA([]byte{0x48, 0x8d, 0x15}, executionKernelRuntimeGlobalSymbolV1, 0)
 	code.emit(0x83, 0x3a, 0x02)
 	stateFailure = append(stateFailure, code.jump(0x85))
@@ -1294,6 +1411,25 @@ func emitUnavailableBatchCancelV1(code *nativeCodeV1) {
 	code.patch(invalid, invalidAt)
 }
 
+func emitKernelSurfaceCancelRouteV1(code *nativeCodeV1, surface bool) {
+	if !surface {
+		emitUnavailableBatchCancelV1(code)
+		return
+	}
+	invalid := make([]int, 0, 3)
+	code.emit(0x48, 0x85, 0xff)
+	invalid = append(invalid, code.jump(0x84))
+	code.emit(0x48, 0x83, 0xfe, 0x01)
+	invalid = append(invalid, code.jump(0x82))
+	code.emit(0x48, 0x83, 0xfe, 0x04)
+	invalid = append(invalid, code.jump(0x87))
+	code.namedAlignedCall(executionKernelSurfaceCancelSymbolV1)
+	code.emit(0xc3)
+	invalidAt := len(code.buf)
+	code.emit(0xb8, byte(runtimeabi.ExecStatusInvalidArgumentV1), 0, 0, 0, 0xc3)
+	code.patch(invalid, invalidAt)
+}
+
 func emitKernelJoinV1(code *nativeCodeV1) {
 	invalid := make([]int, 0, 2)
 	code.emit(0x48, 0x85, 0xff)
@@ -1324,12 +1460,39 @@ func emitUnavailableBatchJoinV1(code *nativeCodeV1) {
 	code.patch(invalid, invalidAt)
 }
 
-func emitKernelShutdownV1(code *nativeCodeV1) {
+func emitKernelSurfaceJoinRouteV1(code *nativeCodeV1, surface bool) {
+	if !surface {
+		emitUnavailableBatchJoinV1(code)
+		return
+	}
+	invalid := make([]int, 0, 3)
+	code.emit(0x48, 0x85, 0xff)
+	invalid = append(invalid, code.jump(0x84))
+	code.emit(0x48, 0x85, 0xd2)
+	invalid = append(invalid, code.jump(0x84))
+	code.emit(0xf6, 0xc2, 0x0f)
+	invalid = append(invalid, code.jump(0x85))
+	code.namedAlignedCall(executionKernelSurfaceJoinSymbolV1)
+	code.emit(0xc3)
+	invalidAt := len(code.buf)
+	code.emit(0xb8, byte(runtimeabi.ExecStatusInvalidArgumentV1), 0, 0, 0, 0xc3)
+	code.patch(invalid, invalidAt)
+}
+
+func emitKernelShutdownV1(code *nativeCodeV1, surface bool) {
 	busy := make([]int, 0, 1)
 	stateFailure := make([]int, 0, 4)
 	code.namedDataLEA([]byte{0x48, 0x8d, 0x15}, executionKernelRuntimeGlobalSymbolV1, 0)
 	code.emit(0x83, 0x7a, executionKernelDomainLiveOffsetV1, 0x00)
 	busy = append(busy, code.jump(0x85))
+	if surface {
+		code.namedAlignedCall(executionKernelSurfaceShutdownSymbolV1)
+		code.emit(0x85, 0xc0)
+		surfaceOK := code.jump(0x84)
+		code.emit(0xc3)
+		code.patch([]int{surfaceOK}, len(code.buf))
+		code.namedDataLEA([]byte{0x48, 0x8d, 0x15}, executionKernelRuntimeGlobalSymbolV1, 0)
+	}
 	code.emit(0x48, 0x8b, 0x42, executionKernelDomainControlOffsetV1)
 	code.emit(0x48, 0x85, 0xc0)
 	noDomain := code.jump(0x84)

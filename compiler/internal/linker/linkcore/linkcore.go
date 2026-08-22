@@ -917,6 +917,9 @@ func isExactMemoryRuntimeMaintenanceProviderV1(obj *tobj.Object) bool {
 	return exactCompilerRuntimeObjectV1(
 		obj,
 		exactMemoryRuntimeMaintenanceObjectSHA256V1,
+	) || exactCompilerRuntimeObjectV1(
+		obj,
+		exactMemoryRuntimeSurfaceMaintenanceObjectSHA256V1,
 	)
 }
 
@@ -930,6 +933,8 @@ func isExactMemoryRuntimeV2FullProviderV1(obj *tobj.Object) bool {
 const (
 	exactMemoryRuntimeMaintenanceObjectSHA256V1 = "7fdead526a6e6d996fa3cadd462320f0" +
 		"8f2c9f761ae77e02c2de26327d0a1e29"
+	exactMemoryRuntimeSurfaceMaintenanceObjectSHA256V1 = "2a17413f3eff0850467ba271d2eb51e4" +
+		"de2c0a8c2f799b0b1677fa7d8686d821"
 	exactMemoryRuntimeV2FullObjectSHA256V1 = "240b371f6561a3a5ae879764a3410054" +
 		"c7491461709005b9c5de9e84b7d39439"
 )

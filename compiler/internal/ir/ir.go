@@ -282,6 +282,10 @@ const (
 	// snapshots its immutable base/usable bounds into compiler-owned locals,
 	// and projects the lexical pointer without a provider call.
 	IRMemoryRawBorrowV1
+	// IRMemorySliceU8BorrowV1 snapshots the pointer and byte length of an
+	// existing language []u8 value into compiler-owned locals. It is emitted
+	// only when an unsafe raw access starts from that slice's .ptr field.
+	IRMemorySliceU8BorrowV1
 	IRMemoryRawFreeV1
 	// IRMemoryRawFreeErrorV1 extracts the high-u32 FreeError lane from the
 	// frozen raw.FreeResult packed header. It is deliberately distinct from a
@@ -385,9 +389,10 @@ type IRInstr struct {
 	MemoryDomainLocal       int
 	AllocatorAuthorityLocal int
 	// MemoryRawBaseLocal and MemoryRawUsableLocal identify the immutable
-	// compiler-owned snapshot produced by IRMemoryRawBorrowV1. Generic raw
-	// pointer IR must not set HasMemoryRawBounds; annotated offset accesses are
-	// accepted only when the verifier finds their exact borrow producer.
+	// compiler-owned snapshot produced by IRMemoryRawBorrowV1 or
+	// IRMemorySliceU8BorrowV1. Generic raw pointer IR must not set
+	// HasMemoryRawBounds; annotated offset accesses are accepted only when the
+	// verifier finds their exact borrow producer.
 	MemoryRawBaseLocal     int
 	MemoryRawUsableLocal   int
 	HasMemoryRawBounds     bool

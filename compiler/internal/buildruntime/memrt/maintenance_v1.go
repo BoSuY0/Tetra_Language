@@ -14,30 +14,50 @@ const maintenanceOSErrorDiagnosticV1 = "memrt_maintenance_os_error"
 
 const maintenanceOSErrorRelocationCountV1 = 6
 
-const maintenanceUnionClassRelocationCountV1 = 5
+const (
+	maintenanceUnionClassRelocationCountV1   = 5
+	maintenanceSurfaceClassRelocationCountV1 = 2
+)
 
 type maintenanceRuntimeEmitterV1 struct {
 	e           *x64.Emitter
 	relocations *[]tobj.Reloc
+	surface     bool
 }
 
 // BuildLinuxX64MaintenanceObject builds only the separately selected Kernel
 // extension namespace.  It never changes the frozen eighteen-symbol provider
 // set selected by the __tetra_memory_ prefix.
 func BuildLinuxX64MaintenanceObject() (*tobj.Object, error) {
+	return buildLinuxX64MaintenanceObject(false)
+}
+
+// BuildLinuxX64SurfaceMaintenanceObject builds the same closed maintenance
+// provider with the two linker-sealed Surface owner classes enabled.
+func BuildLinuxX64SurfaceMaintenanceObject() (*tobj.Object, error) {
+	return buildLinuxX64MaintenanceObject(true)
+}
+
+func buildLinuxX64MaintenanceObject(surface bool) (*tobj.Object, error) {
 	contracts := runtimeabi.MemoryRuntimeMaintenanceSymbolContractsV1()
 	if len(contracts) != 2 {
 		return nil, fmt.Errorf("MEMRT3001 maintenance contract must contain two symbols")
 	}
 	emitter := &x64.Emitter{}
 	symbols := make([]tobj.Symbol, 0, len(contracts))
+	classRelocationCount := maintenanceUnionClassRelocationCountV1
+	if surface {
+		classRelocationCount += maintenanceSurfaceClassRelocationCountV1
+	}
 	relocations := make(
 		[]tobj.Reloc,
 		0,
 		len(contracts)+maintenanceOSErrorRelocationCountV1+
-			maintenanceUnionClassRelocationCountV1,
+			classRelocationCount,
 	)
-	ctx := maintenanceRuntimeEmitterV1{e: emitter, relocations: &relocations}
+	ctx := maintenanceRuntimeEmitterV1{
+		e: emitter, relocations: &relocations, surface: surface,
+	}
 	for _, contract := range contracts {
 		if !contract.HasExactABI() {
 			return nil, fmt.Errorf("MEMRT3002 maintenance contract %q is not exact", contract.Name)
@@ -62,10 +82,12 @@ func BuildLinuxX64MaintenanceObject() (*tobj.Object, error) {
 			Name: runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1,
 		})
 	}
-	profile, err := tobj.NewObjectRequirementProfileV1(
-		"linux-x64",
-		tobj.ObjectRequirementKernelMemrtV1,
-	)
+	requirements := tobj.ObjectRequirementKernelMemrtV1
+	if surface {
+		requirements |= tobj.ObjectRequirementOwnerSurfaceRenderV1 |
+			tobj.ObjectRequirementOwnerSurfaceTextV1
+	}
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", requirements)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +529,7 @@ func emitMemoryTypedOwnerBindValidateDescriptor(ctx maintenanceRuntimeEmitterV1)
 		}
 		seen[shape.class] = true
 		descriptorKind, headerKind, supported := memoryTypedOwnerBindContractKindsV1(
-			shape.class,
+			shape.class, ctx.surface,
 		)
 		if !supported {
 			continue
@@ -696,6 +718,7 @@ func emitMemoryTypedOwnerBindValidateDynamicHeader(
 
 func memoryTypedOwnerBindContractKindsV1(
 	class runtimeabi.MemoryTypedOwnerResolverClassV2,
+	surface bool,
 ) (
 	descriptorKind tobj.ObjectContractKindV1,
 	headerKind tobj.ObjectContractKindV1,
@@ -712,6 +735,9 @@ func memoryTypedOwnerBindContractKindsV1(
 			true
 	case runtimeabi.MemoryTypedOwnerResolverRuntimeV2:
 		return tobj.ObjectContractRuntimeOwnerLayoutV1, 0, true
+	case runtimeabi.MemoryTypedOwnerResolverSurfaceRenderV2,
+		runtimeabi.MemoryTypedOwnerResolverSurfaceTextV2:
+		return tobj.ObjectContractSurfaceOwnerLayoutV1, 0, surface
 	default:
 		return 0, 0, false
 	}
@@ -875,11 +901,37 @@ func ValidateMaintenanceObject(object *tobj.Object) error {
 		!object.RequirementProfile.HasRequirement(tobj.ObjectRequirementKernelMemrtV1) {
 		return fmt.Errorf("MEMRT3007 maintenance object lacks its typed Kernel memrt requirement")
 	}
+	if err := tobj.ValidateObjectRequirementProfileV1(*object.RequirementProfile); err != nil {
+		return fmt.Errorf("MEMRT3007 maintenance requirement profile: %w", err)
+	}
+	baseProfile, err := tobj.NewObjectRequirementProfileV1(
+		"linux-x64", tobj.ObjectRequirementKernelMemrtV1,
+	)
+	if err != nil {
+		return err
+	}
+	surfaceProfile, err := tobj.NewObjectRequirementProfileV1(
+		"linux-x64",
+		tobj.ObjectRequirementKernelMemrtV1|
+			tobj.ObjectRequirementOwnerSurfaceRenderV1|
+			tobj.ObjectRequirementOwnerSurfaceTextV1,
+	)
+	if err != nil {
+		return err
+	}
+	surface := object.RequirementProfile.Requirements == surfaceProfile.Requirements
+	if !surface && object.RequirementProfile.Requirements != baseProfile.Requirements {
+		return fmt.Errorf("MEMRT3007 maintenance object has a noncanonical requirement closure")
+	}
 	if !bytes.Equal(object.RData, []byte(maintenanceOSErrorDiagnosticV1)) {
 		return fmt.Errorf("MEMRT3008 maintenance object lacks its fixed OS-error diagnostic")
 	}
+	classRelocationCount := maintenanceUnionClassRelocationCountV1
+	if surface {
+		classRelocationCount += maintenanceSurfaceClassRelocationCountV1
+	}
 	if len(object.Relocs) != len(contracts)+maintenanceOSErrorRelocationCountV1+
-		maintenanceUnionClassRelocationCountV1 {
+		classRelocationCount {
 		return fmt.Errorf("MEMRT3008 maintenance object has a noncanonical relocation set")
 	}
 	rootSeen := make([]bool, len(contracts))
@@ -889,6 +941,11 @@ func ValidateMaintenanceObject(object *tobj.Object) error {
 		tobj.ObjectContractKindSymbolV1(tobj.ObjectContractIslandOwnerLayoutV1):  1,
 		tobj.ObjectContractKindSymbolV1(tobj.ObjectContractRuntimeOwnerLayoutV1): 1,
 		tobj.ObjectContractKindSymbolV1(tobj.ObjectContractIslandLayoutV1):       1,
+	}
+	if surface {
+		classRelocations[tobj.ObjectContractKindSymbolV1(
+			tobj.ObjectContractSurfaceOwnerLayoutV1,
+		)] = maintenanceSurfaceClassRelocationCountV1
 	}
 	for index, relocation := range object.Relocs {
 		if relocation.At < 3 || int(relocation.At)+4 > len(object.Code) {
@@ -966,5 +1023,5 @@ func ValidateMaintenanceObject(object *tobj.Object) error {
 			return fmt.Errorf("MEMRT3008 maintenance object lacks union-class binding %q", name)
 		}
 	}
-	return tobj.ValidateObjectRequirementProfileV1(*object.RequirementProfile)
+	return nil
 }

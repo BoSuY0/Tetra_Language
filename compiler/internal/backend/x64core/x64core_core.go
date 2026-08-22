@@ -1791,6 +1791,16 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				); err != nil {
 					return err
 				}
+			case ir.IRMemorySliceU8BorrowV1:
+				if err := emitMemorySliceU8BorrowV1(
+					e,
+					instr,
+					&stackDepth,
+					abi,
+					importPatches,
+				); err != nil {
+					return err
+				}
 			case ir.IRMemoryRawFreeV1:
 				if err := emitMemoryRawFreeV1(
 					e,

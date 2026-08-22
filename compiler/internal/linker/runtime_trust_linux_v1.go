@@ -72,10 +72,15 @@ func LinkLinuxX64RuntimeTrustV1(
 	if err != nil {
 		return nil, err
 	}
-	stub, err := emitRuntimeTrustEntryStubSysVUnixX64(
+	kernelConfig, err := kernelMemrtEntryConfigForObjectsV1(objects)
+	if err != nil {
+		return nil, err
+	}
+	stub, err := emitRuntimeTrustEntryStubSysVUnixX64WithKernelConfig(
 		60,
 		entryABI.paramSlots,
 		profile,
+		kernelConfig,
 	)
 	if err != nil {
 		return nil, err
@@ -210,6 +215,61 @@ func LinkLinuxX64RuntimeTrustV1(
 		},
 		EntryOffset: uint64(result.EntryOffset),
 	}, nil
+}
+
+type kernelMemrtEntryConfigV1 struct {
+	CPUCap      uint32
+	DomainFlags uint32
+}
+
+func defaultKernelMemrtEntryConfigV1() kernelMemrtEntryConfigV1 {
+	return kernelMemrtEntryConfigV1{CPUCap: 1}
+}
+
+func validateKernelMemrtEntryConfigV1(config kernelMemrtEntryConfigV1) error {
+	if config.CPUCap == 0 || config.CPUCap > runtimeabi.MaximumCPUWorkersV1 {
+		return fmt.Errorf("runtime trust Kernel CPU cap %d is outside 1..64", config.CPUCap)
+	}
+	known := uint32(runtimeabi.ExecDomainSurfaceV1 |
+		runtimeabi.ExecDomainActorV1 |
+		runtimeabi.ExecDomainBlockingIOV1)
+	if config.DomainFlags&^known != 0 {
+		return fmt.Errorf("runtime trust Kernel domain flags %#x are unknown", config.DomainFlags)
+	}
+	return nil
+}
+
+func kernelMemrtEntryConfigForObjectsV1(
+	objects []*tobj.Object,
+) (kernelMemrtEntryConfigV1, error) {
+	config := defaultKernelMemrtEntryConfigV1()
+	var registryObjects int
+	var companionObjects int
+	for _, object := range objects {
+		if object == nil {
+			return kernelMemrtEntryConfigV1{}, fmt.Errorf("nil object")
+		}
+		if object.Module == "__tetra_exec_surface_v1" {
+			companionObjects++
+		}
+		for _, symbol := range object.Symbols {
+			if symbol.Name == "__tetra_exec_surface_registry_v1" {
+				registryObjects++
+			}
+		}
+	}
+	if registryObjects != companionObjects || registryObjects > 1 {
+		return kernelMemrtEntryConfigV1{}, fmt.Errorf(
+			"runtime trust Surface registry/companion closure mismatch",
+		)
+	}
+	if registryObjects == 1 {
+		config.CPUCap = runtimeabi.MaximumSurfaceLanesV1
+		config.DomainFlags = uint32(
+			runtimeabi.ExecDomainSurfaceV1 | runtimeabi.ExecDomainBlockingIOV1,
+		)
+	}
+	return config, validateKernelMemrtEntryConfigV1(config)
 }
 
 func runtimeTrustMemoryProviderSourceV1(objects []*tobj.Object) (*tobj.Object, error) {

@@ -48,11 +48,26 @@ func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64(
 	sysExit uint32,
 	mainParamSlots int,
 ) (runtimeTrustEntryStubV1, error) {
+	return emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithConfig(
+		sysExit,
+		mainParamSlots,
+		defaultKernelMemrtEntryConfigV1(),
+	)
+}
+
+func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithConfig(
+	sysExit uint32,
+	mainParamSlots int,
+	kernelConfig kernelMemrtEntryConfigV1,
+) (runtimeTrustEntryStubV1, error) {
 	if mainParamSlots != 0 && mainParamSlots != 2 {
 		return runtimeTrustEntryStubV1{}, fmt.Errorf(
 			"kernel/memrt main ABI arity is %d, want 0 or 2",
 			mainParamSlots,
 		)
+	}
+	if err := validateKernelMemrtEntryConfigV1(kernelConfig); err != nil {
+		return runtimeTrustEntryStubV1{}, err
 	}
 	requestOwner, requestOwnerOK := runtimeabi.MemoryTypedOwnerArenaDescriptorForClassV2(
 		runtimeabi.MemoryTypedOwnerResolverRequestV2,
@@ -535,8 +550,8 @@ func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64(
 	// Kernel READY is published only after the combined main worker is READY.
 	emitKernelMemrtStore32ImmV1(e, kernelMemrtEntryExecConfigV1+0, 1)
 	emitKernelMemrtStore32ImmV1(e, kernelMemrtEntryExecConfigV1+4, 64)
-	emitKernelMemrtStore32ImmV1(e, kernelMemrtEntryExecConfigV1+8, 1)
-	emitKernelMemrtStore32ImmV1(e, kernelMemrtEntryExecConfigV1+12, 0)
+	emitKernelMemrtStore32ImmV1(e, kernelMemrtEntryExecConfigV1+8, kernelConfig.CPUCap)
+	emitKernelMemrtStore32ImmV1(e, kernelMemrtEntryExecConfigV1+12, kernelConfig.DomainFlags)
 	emitKernelMemrtStore32ImmV1(e, kernelMemrtEntryExecConfigV1+16, 8192)
 	emitKernelMemrtStore32ImmV1(e, kernelMemrtEntryExecConfigV1+20, 256)
 	emitKernelMemrtStore32ImmV1(e, kernelMemrtEntryExecConfigV1+24, 32768)
@@ -555,6 +570,22 @@ func emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64(
 	}
 	mainCallAt := e.CallRel32()
 	e.MovMem64RspDispRax(kernelMemrtEntryMainResultV1)
+
+	// Tetra code owns the general callee-saved registers. Reload the retained
+	// main-worker rows before native shutdown instead of trusting r13-r15 across
+	// the product entry call.
+	e.MovRaxFromRspDisp(kernelMemrtEntryRuntimeGlobalV1)
+	e.Emit(0x4c, 0x8d, 0xa8) // lea r13,[rax+binding arena]
+	emitKernelMemrtUint32V1(
+		e,
+		uint32(runtimeabi.KernelRuntimeGlobalWorkerBindingArenaOffsetV1),
+	)
+	e.Emit(0x4c, 0x8d, 0xb0) // lea r14,[rax+WorkerLocal arena]
+	emitKernelMemrtUint32V1(
+		e,
+		uint32(runtimeabi.KernelRuntimeGlobalWorkerLocalArenaOffsetV1),
+	)
+	e.Emit(0x4d, 0x89, 0xf7) // mov r15,r14
 
 	// The retained main worker owns shutdown. Kernel closes first; Memory then
 	// restores the captured FS before lifecycle freeze and terminal sealing.

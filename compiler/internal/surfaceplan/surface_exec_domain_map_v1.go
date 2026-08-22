@@ -73,6 +73,7 @@ type SurfaceKernelDomainV1 struct {
 	pLive              uint32
 	topologyGeneration uint64
 	domains            [SurfaceExecDomainMapCountV1]SurfaceKernelDomainSnapshotV1
+	persistentWorkers  [SurfaceExecDomainMapCountV1]*SurfacePersistentWorkersV1
 	openCount          uint32
 	closeOrdinals      []uint32
 }
@@ -232,6 +233,9 @@ func (kernel *SurfaceKernelDomainV1) closeDomainV1(handle uint64) error {
 	if domain.LiveTickets != 0 {
 		return fmt.Errorf("SURFACEMAP1017 Surface ExecDomain has live tickets")
 	}
+	if kernel.persistentWorkers[slot-1] != nil {
+		return fmt.Errorf("SURFACEMAP1017 Surface ExecDomain has persistent workers")
+	}
 	domain.State = SurfaceKernelDomainClosingV1
 	domain.State = SurfaceKernelDomainClosedV1
 	kernel.closeOrdinals = append(kernel.closeOrdinals, slot-1)
@@ -260,7 +264,8 @@ func (kernel *SurfaceKernelDomainV1) closeDomainsDescendingV1(
 		}
 		domain := kernel.domains[request.Ordinal]
 		if domain.Handle != request.Handle || domain.Ordinal != request.Ordinal ||
-			domain.State != SurfaceKernelDomainOpenV1 || domain.LiveTickets != 0 {
+			domain.State != SurfaceKernelDomainOpenV1 || domain.LiveTickets != 0 ||
+			kernel.persistentWorkers[request.Ordinal] != nil {
 			return fmt.Errorf("SURFACEMAP1035 Surface ExecDomain is busy or not ACTIVE")
 		}
 	}

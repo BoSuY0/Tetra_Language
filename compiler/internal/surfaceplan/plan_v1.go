@@ -406,8 +406,9 @@ func (plan *PreparedRasterPlanV1) Digest() [32]byte {
 }
 
 type PreparedCacheSnapshotV1 struct {
-	raw    []byte
-	digest [32]byte
+	raw               []byte
+	digest            [32]byte
+	privacyDescriptor [32]byte
 }
 
 func (snapshot *PreparedCacheSnapshotV1) Bytes() []byte {
@@ -422,6 +423,13 @@ func (snapshot *PreparedCacheSnapshotV1) Digest() [32]byte {
 		return [32]byte{}
 	}
 	return snapshot.digest
+}
+
+func (snapshot *PreparedCacheSnapshotV1) PrivacyDescriptorDigest() [32]byte {
+	if snapshot == nil {
+		return [32]byte{}
+	}
+	return snapshot.privacyDescriptor
 }
 
 type ValidationErrorV1 struct {
@@ -1965,7 +1973,9 @@ func PrepareCacheSnapshotV1(input CacheSnapshotInputV1) (*PreparedCacheSnapshotV
 	writeCacheSnapshotDigestV1(raw)
 	var digest [32]byte
 	copy(digest[:], raw[64:96])
-	return &PreparedCacheSnapshotV1{raw: raw, digest: digest}, nil
+	return &PreparedCacheSnapshotV1{
+		raw: raw, digest: digest, privacyDescriptor: input.PrivacyDescriptorDigest,
+	}, nil
 }
 
 func ValidateCacheSnapshotV1(raw []byte) (*PreparedCacheSnapshotV1, error) {
@@ -2063,7 +2073,9 @@ func ValidateCacheSnapshotV1(raw []byte) (*PreparedCacheSnapshotV1, error) {
 	clone := append([]byte(nil), raw...)
 	var digest [32]byte
 	copy(digest[:], clone[64:96])
-	return &PreparedCacheSnapshotV1{raw: clone, digest: digest}, nil
+	return &PreparedCacheSnapshotV1{
+		raw: clone, digest: digest, privacyDescriptor: commonPrivacy,
+	}, nil
 }
 
 func validateCacheClassTotalsV1(classBytes, classCounts [4]uint64) error {

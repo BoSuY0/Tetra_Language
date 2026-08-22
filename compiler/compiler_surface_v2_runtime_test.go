@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	debugelf "debug/elf"
 	"encoding/base64"
@@ -16,9 +17,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"tetra_language/compiler/internal/backend/wasm32_web"
+	"tetra_language/compiler/internal/buildruntime"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 const surfaceV2HandshakeProgram = `
@@ -338,6 +343,195 @@ func TestSurfaceV2PinnedFontShapesRastersAndCompositesThroughCPURendererLinuxX64
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("Surface v2 text renderer = stdout %q exit %d, want empty/42", stdout, exitCode)
 	}
+}
+
+func TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	installSurfaceV2TestModule(t, dir)
+	installSurfaceV2RendererTestModules(t, dir)
+	installSurfaceV2PresenterTestModules(t, dir)
+	registry := buildruntime.SurfaceProgramDispatchRegistryV1()
+	for laneCount := 1; laneCount <= int(runtimeabi.MaximumSurfaceLanesV1); laneCount++ {
+		laneCount := laneCount
+		t.Run(fmt.Sprintf("lanes-%d", laneCount), func(t *testing.T) {
+			physicalWidth := laneCount * 64
+			var markChecks strings.Builder
+			for tile := 0; tile < laneCount; tile++ {
+				fmt.Fprintf(
+					&markChecks,
+					" || frame.mark_tile(plan, %d, 0) != scene.error_ok()",
+					tile,
+				)
+			}
+			src := filepath.Join(
+				dir,
+				fmt.Sprintf("surface_persistent_kernel_presenter_%d.tetra", laneCount),
+			)
+			out := filepath.Join(
+				dir,
+				fmt.Sprintf("surface-persistent-kernel-presenter-%d", laneCount),
+			)
+			program := strings.NewReplacer(
+				"__LANE_COUNT__", fmt.Sprint(laneCount),
+				"__PHYSICAL_WIDTH__", fmt.Sprint(physicalWidth),
+				"__MARK_CHECKS__", markChecks.String(),
+			).Replace(`
+module surface_persistent_kernel_presenter___LANE_COUNT__
+
+import lib.core.scene as scene
+import lib.core.surface_frame as frame
+import lib.core.surface_host_runtime_v2 as host
+import lib.core.surface_renderer as cpu
+import lib.core.surface_presenter_v2 as presenter
+
+func main() -> Int
+uses alloc, capability, mem, runtime, surface:
+    var rejection_record: []u8 = core.make_u8(88)
+    unsafe:
+        let rejection_memory: cap.mem = core.cap_mem()
+        let rejection_out: ptr = core.ptr_add(rejection_record.ptr, 80, rejection_memory)
+        if core.exec_v1_domain_open(99, rejection_record.ptr, 80, rejection_out) == 0 || core.exec_v1_prepare_batch(0, rejection_record.ptr, 80, rejection_out) == 0 || core.exec_v1_submit(0) == 0 || core.exec_v1_join(0, 0, rejection_record.ptr) == 0 || core.exec_v1_cancel(0, 1) == 0 || core.exec_v1_domain_close(0) == 0:
+            return 39
+    var command_words: []i32 = core.make_i32(64)
+    var span_words: []i32 = core.make_i32(16)
+    var list: scene.DisplayList = scene.display_list_init(command_words, span_words)
+    if scene.display_list_begin(list, 1) != scene.error_ok() || scene.display_list_commit(list) != scene.error_ok():
+        return 31
+    var tile_words: []i32 = core.make_i32(32)
+    var plan: frame.FramePlan = frame.init(tile_words)
+    if frame.begin(plan, 1, __PHYSICAL_WIDTH__, 64, 64) != scene.error_ok()__MARK_CHECKS__ || frame.commit(plan, 1, __PHYSICAL_WIDTH__, 64, 64) != scene.error_ok():
+        return 32
+    var entries: []i32 = core.make_i32(0)
+    var pixels: []u8 = core.make_u8(0)
+    let resources: cpu.FrameResources = cpu.frame_resources(entries, pixels, 0, entries, pixels, 0)
+    var hashes: []i32 = core.make_i32(24)
+    hashes[0] = 1
+    hashes[8] = 2
+    hashes[16] = 3
+    var runtime_metrics: []i32 = core.make_i32(8)
+    var allocation_before: []i32 = core.make_i32(4)
+    var allocation_after: []i32 = core.make_i32(4)
+    var scratch: []u8 = core.make_u8(67584)
+    var clips: []i32 = core.make_i32(128)
+    var display_storage: []u8 = core.make_u8(4096)
+    var resource_storage: []u8 = core.make_u8(4096)
+    var damage_storage: []u8 = core.make_u8(4096)
+    var metrics_storage: []u8 = core.make_u8(64)
+    var packet_storage: []u8 = core.make_u8(4096)
+    var lease_words: []i32 = core.make_i32(6)
+    var spec: []i32 = core.make_i32(9)
+    var out_handle: []i32 = core.make_i32(1)
+    if host.window_create_configured(spec, out_handle, __PHYSICAL_WIDTH__ * 64, 64 * 64, 64, 0, 0, "x") != scene.error_ok():
+        return 33
+    let handle: Int = out_handle[0]
+    var held_lease_words: []i32 = core.make_i32(6)
+    if host.acquire_frame(handle, 64 * 64 * 4, held_lease_words) != scene.error_ok():
+        let _destroy_after_acquire_failed: Int = host.window_destroy(handle)
+        return 36
+    let canceled_result: Int = presenter.render_and_present_cpu(handle, __PHYSICAL_WIDTH__ * 64, 64 * 64, 64, 1, list, resources, plan, hashes, runtime_metrics, allocation_before, allocation_after, scratch, clips, display_storage, resource_storage, damage_storage, metrics_storage, packet_storage, lease_words)
+    if canceled_result != scene.error_state():
+        let _cancel_failed: Int = host.cancel_frame(handle, held_lease_words[0])
+        let _destroy_after_cancel_failed: Int = host.window_destroy(handle)
+        return 37
+    if host.cancel_frame(handle, held_lease_words[0]) != scene.error_ok():
+        let _destroy_after_held_cancel_failed: Int = host.window_destroy(handle)
+        return 38
+    let result: Int = presenter.render_and_present_cpu(handle, __PHYSICAL_WIDTH__ * 64, 64 * 64, 64, 1, list, resources, plan, hashes, runtime_metrics, allocation_before, allocation_after, scratch, clips, display_storage, resource_storage, damage_storage, metrics_storage, packet_storage, lease_words)
+    if result != scene.error_ok():
+        let _destroy_failed: Int = host.window_destroy(handle)
+        return 34
+    if host.window_destroy(handle) != scene.error_ok():
+        return 35
+    return 42
+			`)
+			if err := os.WriteFile(src, []byte(program), 0o644); err != nil {
+				t.Fatalf("write persistent Surface presenter integration source: %v", err)
+			}
+			if _, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{Jobs: 1}); err != nil {
+				t.Fatalf("build persistent Surface presenter integration: %v", err)
+			}
+			binary, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(binary, registry) {
+				t.Fatal("persistent Surface presenter executable lacks the exact closed dispatch registry")
+			}
+			stdout, exitCode := runKernelCombinedBinary(t, out)
+			if stdout != "" || exitCode != 42 {
+				t.Fatalf(
+					"persistent Surface presenter lanes=%d = stdout %q exit %d, want empty/42",
+					laneCount,
+					stdout,
+					exitCode,
+				)
+			}
+		})
+	}
+}
+
+func runKernelCombinedBinary(t *testing.T, path string) (string, int) {
+	t.Helper()
+	outputPath := filepath.Join(t.TempDir(), "output")
+	outputFile, err := os.Create(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, path)
+	command.Stdout = outputFile
+	command.Stderr = outputFile
+	if err := command.Start(); err != nil {
+		_ = outputFile.Close()
+		t.Fatal(err)
+	}
+	pid := command.Process.Pid
+	reaped := false
+	t.Cleanup(func() {
+		if !reaped {
+			_ = command.Process.Kill()
+			_ = syscall.Kill(pid, syscall.SIGCONT)
+			var status syscall.WaitStatus
+			_, _ = syscall.Wait4(pid, &status, 0, nil)
+		}
+		_ = command.Process.Release()
+		_ = outputFile.Close()
+	})
+	var status syscall.WaitStatus
+	if _, err := syscall.Wait4(pid, &status, syscall.WUNTRACED, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !status.Stopped() || status.StopSignal() != syscall.SIGSTOP {
+		t.Fatalf("Kernel combined evidence stop = %v", status)
+	}
+	if err := syscall.Kill(pid, syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := syscall.Wait4(pid, &status, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	reaped = true
+	if err := outputFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.ReadFile(outputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("Kernel combined execution timed out: %v", ctx.Err())
+	}
+	if status.Signaled() {
+		t.Fatalf("Kernel combined execution terminated by %v; output %q", status.Signal(), output)
+	}
+	if !status.Exited() {
+		t.Fatalf("Kernel combined execution status = %v; output %q", status, output)
+	}
+	return string(output), status.ExitStatus()
 }
 
 func TestSurfaceV2SelectsFirstCompleteFallbackFontLinuxX64(t *testing.T) {
@@ -1358,6 +1552,24 @@ func installSurfaceV2RendererTestModules(t *testing.T, root string) {
 		}
 		if err := os.WriteFile(filepath.Join(partsDir, part.Name()), raw, 0o644); err != nil {
 			t.Fatalf("write Surface scene part %s: %v", part.Name(), err)
+		}
+	}
+}
+
+func installSurfaceV2PresenterTestModules(t *testing.T, root string) {
+	t.Helper()
+	coreDir := filepath.Join(root, "lib", "core")
+	for _, name := range []string{
+		"surface_presenter_v2.tetra",
+		"surface_host_v2.tetra",
+		"surface_host_runtime_v2.tetra",
+	} {
+		raw, err := os.ReadFile(filepath.Join("..", "lib", "core", name))
+		if err != nil {
+			t.Fatalf("read Surface presenter module %s: %v", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(coreDir, name), raw, 0o644); err != nil {
+			t.Fatalf("write Surface presenter module %s: %v", name, err)
 		}
 	}
 }

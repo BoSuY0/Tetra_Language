@@ -11,6 +11,7 @@ import (
 
 func selectMemrtMaintenanceProviderV1(
 	objects []*tobj.Object,
+	surface bool,
 ) ([]*tobj.Object, error) {
 	var provider *tobj.Object
 	for _, object := range objects {
@@ -26,9 +27,23 @@ func selectMemrtMaintenanceProviderV1(
 		if err := memrt.ValidateMaintenanceObject(provider); err != nil {
 			return nil, err
 		}
+		providerSurface := provider.RequirementProfile.HasRequirement(
+			tobj.ObjectRequirementOwnerSurfaceRenderV1,
+		)
+		if providerSurface != surface {
+			return nil, fmt.Errorf(
+				"MEMRT3012 maintenance Surface owner closure does not match the program registry",
+			)
+		}
 		return append([]*tobj.Object(nil), objects...), nil
 	}
-	built, err := memrt.BuildLinuxX64MaintenanceObject()
+	var built *tobj.Object
+	var err error
+	if surface {
+		built, err = memrt.BuildLinuxX64SurfaceMaintenanceObject()
+	} else {
+		built, err = memrt.BuildLinuxX64MaintenanceObject()
+	}
 	if err != nil {
 		return nil, err
 	}

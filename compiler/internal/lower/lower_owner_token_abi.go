@@ -69,7 +69,7 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 	target string,
 	enabled bool,
 ) (*linuxX64OwnerTokenLoweringABI, error) {
-	requiresMemDomain := functionRequiresMemoryDomain(sig)
+	requiresMemDomain := functionRequiresMemoryDomain(name, sig)
 	requiresOwnerTokenAdapter := enabled && functionRequiresOwnerTokenAdapter(sig)
 	if target != "" && target != "linux-x64" &&
 		(requiresMemDomain || requiresOwnerTokenAdapter) {
@@ -98,13 +98,30 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 	return &linuxX64OwnerTokenLoweringABI{contract: *abi}, nil
 }
 
-func functionRequiresMemoryDomain(sig semantics.FuncSig) bool {
+func functionRequiresMemoryDomain(name string, sig semantics.FuncSig) bool {
+	if compilerOwnedSurfaceLaneRawFunctionV1(name) {
+		return false
+	}
 	for _, effect := range sig.Effects {
 		if effect == "mem" {
 			return true
 		}
 	}
 	return false
+}
+
+func compilerOwnedSurfaceLaneRawFunctionV1(name string) bool {
+	switch name {
+	case "lib.core.surface_renderer.persistent_load_i32",
+		"lib.core.surface_renderer.persistent_load_ptr",
+		"lib.core.surface_renderer.persistent_render_lane",
+		"lib.core.surface_renderer.persistent_raster_tile_v1",
+		"lib.core.surface_renderer.persistent_effect_tile_v1",
+		"lib.core.surface_renderer.persistent_composite_tile_v1":
+		return true
+	default:
+		return false
+	}
 }
 
 func functionRequiresOwnerTokenAdapter(sig semantics.FuncSig) bool {

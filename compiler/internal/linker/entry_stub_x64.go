@@ -58,6 +58,20 @@ func emitRuntimeTrustEntryStubSysVUnixX64(
 	mainParamSlots int,
 	profile runtimeobjecttrust.ProfileV1,
 ) (runtimeTrustEntryStubV1, error) {
+	return emitRuntimeTrustEntryStubSysVUnixX64WithKernelConfig(
+		sysExit,
+		mainParamSlots,
+		profile,
+		defaultKernelMemrtEntryConfigV1(),
+	)
+}
+
+func emitRuntimeTrustEntryStubSysVUnixX64WithKernelConfig(
+	sysExit uint32,
+	mainParamSlots int,
+	profile runtimeobjecttrust.ProfileV1,
+	kernelConfig kernelMemrtEntryConfigV1,
+) (runtimeTrustEntryStubV1, error) {
 	if mainParamSlots != 0 && mainParamSlots != 2 {
 		return runtimeTrustEntryStubV1{}, fmt.Errorf(
 			"runtime trust main ABI arity is %d, want 0 or 2",
@@ -65,9 +79,10 @@ func emitRuntimeTrustEntryStubSysVUnixX64(
 		)
 	}
 	if profile == runtimeobjecttrust.ProfileKernelCombined {
-		return emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64(
+		return emitKernelMemrtRuntimeTrustEntryStubSysVUnixX64WithConfig(
 			sysExit,
 			mainParamSlots,
+			kernelConfig,
 		)
 	}
 	if profile != runtimeobjecttrust.ProfileStandalone {

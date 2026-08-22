@@ -25,6 +25,54 @@ import (
 
 // ---- checker.go ----
 
+func compilerOwnedSurfaceLaneRawExportV1(
+	moduleName string,
+	fn *frontend.FuncDecl,
+	paramTypes []string,
+	paramSlots int,
+	returnType string,
+	returnSlots int,
+	effects []string,
+) (bool, error) {
+	if moduleName != "lib.core.surface_renderer" || fn == nil {
+		return false, nil
+	}
+	switch fn.ExportName {
+	case "tetra_surface_raster_tile_v1",
+		"tetra_surface_effect_tile_v1",
+		"tetra_surface_composite_tile_v1":
+		// Continue below. These are the only raw external Surface lane entries.
+	default:
+		return false, nil
+	}
+
+	wantParamTypes := []string{"i32", "ptr", "i32", "i32", "ptr"}
+	wantEffects := []string{"capability", "mem"}
+	exact := paramSlots == 5 &&
+		reflect.DeepEqual(paramTypes, wantParamTypes) &&
+		returnType == "i32" &&
+		returnSlots == 1 &&
+		!fn.Async &&
+		!fn.HasThrows &&
+		fn.ReturnOwnership == "" &&
+		reflect.DeepEqual(effects, wantEffects)
+	if exact {
+		for _, param := range fn.Params {
+			if param.Ownership != "" {
+				exact = false
+				break
+			}
+		}
+	}
+	if !exact {
+		return false, fmt.Errorf(
+			("compiler-owned Surface lane raw export must use the exact five-slot " +
+				"signature (i32, ptr, i32, i32, ptr) -> i32 uses capability, mem"),
+		)
+	}
+	return true, nil
+}
+
 func Check(prog *frontend.Program) (*CheckedProgram, error) {
 	if prog == nil {
 		return nil, fmt.Errorf("no program provided")
@@ -1282,8 +1330,21 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			); err != nil {
 				return nil, err
 			}
+			compilerOwnedSurfaceLaneRawExport, err :=
+				compilerOwnedSurfaceLaneRawExportV1(
+					module,
+					fn,
+					paramTypes,
+					paramSlots,
+					retName,
+					returnSlots,
+					effects,
+				)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)
+			}
 			if err := callabi.ValidateExternalMemoryCallABIV3(
-				fn.ExportName != "",
+				fn.ExportName != "" && !compilerOwnedSurfaceLaneRawExport,
 				effects,
 			); err != nil {
 				return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)

@@ -131,6 +131,17 @@ func ValidateKernelMemrtBindingV1(objects []*tobj.Object) error {
 	return execkernel.ValidateKernelMemrtBindingV1(objects)
 }
 
+func SurfaceProgramDispatchRegistryV1() []byte {
+	return execkernel.SurfaceProgramDispatchRegistryV1()
+}
+
+func BuildSurfaceDispatchObjectV1(
+	target string,
+	programDispatchRegistry []byte,
+) (*tobj.Object, error) {
+	return execkernel.BuildSurfaceDispatchObjectV1(target, programDispatchRegistry)
+}
+
 func BuildEmbeddedExecutionKernelV1Objects(
 	target string,
 	programDispatchRegistry []byte,

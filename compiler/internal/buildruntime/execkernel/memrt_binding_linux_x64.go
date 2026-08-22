@@ -21,6 +21,14 @@ func SelectKernelMemrtBindingV1(
 	objects []*tobj.Object,
 	programDispatchRegistry []byte,
 ) ([]*tobj.Object, error) {
+	registry, err := NormalizeProgramDispatchRegistryV1(programDispatchRegistry)
+	if err != nil {
+		return nil, err
+	}
+	registryProfile, err := ParseProgramDispatchRegistryV1(registry)
+	if err != nil {
+		return nil, err
+	}
 	kernelMemrtRequired := objectsRequireKernelMemrtV1(objects)
 	selected, err := memrt.SelectProvider(target, objects)
 	if err != nil {
@@ -34,12 +42,14 @@ func SelectKernelMemrtBindingV1(
 		if err != nil {
 			return nil, err
 		}
-		selected, err = selectMemrtMaintenanceProviderV1(selected)
+		selected, err = selectMemrtMaintenanceProviderV1(
+			selected, registryProfile.HasSurfaceV1(),
+		)
 		if err != nil {
 			return nil, err
 		}
 	}
-	selected, err = SelectProviderV1(target, selected, programDispatchRegistry)
+	selected, err = SelectProviderV1(target, selected, registry)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +109,8 @@ func hasMemoryRuntimeProviderSymbolV1(object *tobj.Object) bool {
 func ValidateKernelMemrtBindingV1(objects []*tobj.Object) error {
 	var full *tobj.Object
 	var maintenance *tobj.Object
-	providers := make([]*tobj.Object, 0, 2)
+	providers := make([]*tobj.Object, 0, 3)
+	var surface *tobj.Object
 	for _, object := range objects {
 		if object == nil {
 			continue
@@ -121,6 +132,12 @@ func ValidateKernelMemrtBindingV1(objects []*tobj.Object) error {
 		if isExecutionKernelProviderObjectV1(object) {
 			providers = append(providers, object)
 		}
+		if object.Module == ExecutionKernelSurfaceModuleV1 {
+			if surface != nil {
+				return fmt.Errorf("kernel memrt binding has duplicate Surface companions")
+			}
+			surface = object
+		}
 	}
 	if full == nil {
 		return fmt.Errorf(
@@ -137,8 +154,17 @@ func ValidateKernelMemrtBindingV1(objects []*tobj.Object) error {
 	if err := memrt.ValidateMaintenanceObject(maintenance); err != nil {
 		return fmt.Errorf("%s: %w", memoryKernelExtensionDigestMismatchV1, err)
 	}
+	maintenanceSurface := maintenance.RequirementProfile.HasRequirement(
+		tobj.ObjectRequirementOwnerSurfaceRenderV1,
+	)
+	if maintenanceSurface != (surface != nil) {
+		return fmt.Errorf("MEMRT3012 maintenance Surface owner closure disagrees with the Kernel provider set")
+	}
 	if err := validateMemrtProviderSeparationV1(full, maintenance); err != nil {
 		return err
+	}
+	if surface != nil {
+		providers = append(providers, surface)
 	}
 	if err := ValidateLinuxX64ObjectsV1(providers); err != nil {
 		return err

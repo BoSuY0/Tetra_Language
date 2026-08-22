@@ -328,6 +328,8 @@ func linkNativeExecutable(
 	surfaceHostV2RuntimeUsed, surfaceHostV2RuntimePos := collectSurfaceHostV2RuntimeUsagePosition(
 		checked,
 	)
+	surfacePersistentKernelUsed, surfacePersistentKernelPos :=
+		collectSurfacePersistentKernelUsagePosition(checked)
 	surfaceV2TextRuntimeUsed, _ := collectSurfaceV2TextRuntimeUsagePosition(checked)
 	surfaceV2AssetRuntimeUsed, _ := collectSurfaceV2AssetRuntimeUsagePosition(checked)
 	surfaceV2VulkanRuntimeUsed, surfaceV2VulkanRuntimePos :=
@@ -359,7 +361,8 @@ func linkNativeExecutable(
 			SurfaceV2RuntimeUsed:     surfaceV2RuntimeUsed,
 			SurfaceHostV2RuntimeUsed: surfaceHostV2RuntimeUsed,
 			DistributedActorsUsed:    distributedActorsUsed,
-			ExecutionKernelUsed:      buildruntime.ObjectsReferenceExecutionKernelV1(objects),
+			ExecutionKernelUsed: buildruntime.ObjectsReferenceExecutionKernelV1(objects) ||
+				surfacePersistentKernelUsed,
 		},
 	)
 	timeOnlyRuntime := runtimeObjectPlan.TimeOnlyRuntime
@@ -403,6 +406,13 @@ func linkNativeExecutable(
 			surfaceHostV2RuntimePos,
 			native.triple,
 			"Surface Host v2 trusted runtime",
+		)
+	}
+	if surfacePersistentKernelUsed && native.triple != "linux-x64" {
+		return targetRuntimeDiagnostic(
+			surfacePersistentKernelPos,
+			native.triple,
+			"persistent Surface Execution Kernel",
 		)
 	}
 	if opt.SurfaceHostRequired {
@@ -469,6 +479,10 @@ func linkNativeExecutable(
 		return targetRuntimeDiagnostic(tasksPos, native.triple, "staged typed task")
 	}
 	coreRuntimeUsed := runtimeObjectPlan.CoreRuntimeUsed
+	surfaceKernelDirectMain := surfacePersistentKernelUsed &&
+		!actorsUsed && !actorRuntimeUsed && !actorSystemReceiveUsed && !actorStateUsed &&
+		!tasksUsed && !taskGroupsUsed && !typedTasksUsed && !timeRuntimeUsed &&
+		!filesystemRuntimeUsed && !netRuntimeUsed && !distributedActorsUsed
 	if coreRuntimeUsed && len(actorEntries) == 0 {
 		actorEntries = []string{checked.MainName}
 	}
@@ -842,14 +856,30 @@ func linkNativeExecutable(
 				rt.Module = "__selfhostrt"
 			}
 			objects = append(objects, rt)
-			mainName = "__tetra_entry"
+			if !surfaceKernelDirectMain {
+				mainName = "__tetra_entry"
+			}
 		}
+	}
+
+	var programDispatchRegistry []byte
+	if surfacePersistentKernelUsed {
+		programDispatchRegistry = buildruntime.SurfaceProgramDispatchRegistryV1()
+		dispatchObject, err := buildruntime.BuildSurfaceDispatchObjectV1(
+			native.triple,
+			programDispatchRegistry,
+		)
+		if err != nil {
+			return err
+		}
+		objects = append(objects, dispatchObject)
 	}
 
 	generatedRequirements := compilerGeneratedObjectRequirementsV1(
 		actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed,
 		surfaceRuntimeUsed || surfaceV2RuntimeUsed || surfaceHostV2RuntimeUsed,
-		opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects),
+		(opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects)) ||
+			surfacePersistentKernelUsed,
 		runtimeObjectPlan.ExecutionKernel,
 	)
 	if err := finalizeCompilerGeneratedObjectsV8(objects, native.triple, generatedRequirements); err != nil {
@@ -912,7 +942,7 @@ func linkNativeExecutable(
 	objects, err = buildruntime.SelectKernelMemrtBindingV1(
 		native.triple,
 		objects,
-		nil,
+		programDispatchRegistry,
 	)
 	if err != nil {
 		return err
@@ -1511,6 +1541,12 @@ func collectSurfaceHostV2RuntimeUsagePosition(
 	checked *semantics.CheckedProgram,
 ) (bool, frontend.Position) {
 	return buildruntime.CollectSurfaceHostV2RuntimeUsagePosition(checked)
+}
+
+func collectSurfacePersistentKernelUsagePosition(
+	checked *semantics.CheckedProgram,
+) (bool, frontend.Position) {
+	return buildruntime.CollectSurfacePersistentKernelUsagePosition(checked)
 }
 
 // ---- compiler_wasm_ui.go ----
