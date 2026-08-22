@@ -1,0 +1,415 @@
+// Surface Memory-owner, lazy ExecDomain, and bounded lane lifecycle contract.
+// Effects: none
+module lib.core.surface_render_domain
+
+struct SurfaceOwnerLifecycle:
+    state: Int
+    ordinal: Int
+    generation: Int
+    render_open: Bool
+    text_open: Bool
+    registry_generation: Int
+
+struct SurfaceExecMapLifecycle:
+    state: Int
+    ordinal: Int
+    root_generation: Int
+    owner_generation: Int
+    handle_nonzero: Bool
+    privacy_authenticated: Bool
+
+struct SurfaceContinuationLifecycle:
+    state: Int
+    epoch: Int
+    expected_lanes: Int
+    terminal_lanes: Int
+    joined: Bool
+
+struct SurfaceFrameLeaseLifecycle:
+    state: Int
+    flags: Int
+    generation: Int
+
+func owner_count() -> Int:
+    return 14
+
+func owner_slot_bytes() -> Int:
+    return 64
+
+func owner_arena_bytes() -> Int:
+    return 896
+
+func runtime_owner_handle() -> Int:
+    return 2
+
+func registry_handle() -> Int:
+    return 1
+
+func runtime_budget_bytes() -> Int:
+    return 268435456
+
+func render_budget_bytes() -> Int:
+    return 176160768
+
+func text_budget_bytes() -> Int:
+    return 100663296
+
+func owner_free() -> Int:
+    return 0
+
+func owner_opening() -> Int:
+    return 1
+
+func owner_active() -> Int:
+    return 2
+
+func owner_closing() -> Int:
+    return 3
+
+func owner_retired() -> Int:
+    return 4
+
+func owner_transition_valid(from_state: Int, to_state: Int) -> Bool:
+    if from_state == owner_free():
+        return to_state == owner_opening()
+    if from_state == owner_opening():
+        return to_state == owner_active() || to_state == owner_closing()
+    if from_state == owner_active():
+        return to_state == owner_closing()
+    if from_state == owner_closing():
+        return to_state == owner_retired()
+    return false
+
+func owner_begin(ordinal: Int, generation: Int, registry_generation: Int) -> SurfaceOwnerLifecycle:
+    let valid: Bool = ordinal >= 0 && ordinal < owner_count() &&
+        generation > 0 && registry_generation > 0
+    var state: Int = owner_retired()
+    if valid:
+        state = owner_opening()
+    // line-length: ignore-next-line
+    return SurfaceOwnerLifecycle(state: state, ordinal: ordinal, generation: generation, render_open: false, text_open: false, registry_generation: registry_generation)
+
+func owner_store_render(value: inout SurfaceOwnerLifecycle) -> Bool:
+    if value.state != owner_opening() || value.render_open || value.text_open:
+        return false
+    value.render_open = true
+    return true
+
+func owner_store_text(value: inout SurfaceOwnerLifecycle) -> Bool:
+    if value.state != owner_opening() || !value.render_open || value.text_open:
+        return false
+    value.text_open = true
+    value.state = owner_active()
+    return true
+
+func owner_begin_close(value: inout SurfaceOwnerLifecycle) -> Bool:
+    if value.state != owner_active() && value.state != owner_opening():
+        return false
+    value.state = owner_closing()
+    return true
+
+func owner_close_text(value: inout SurfaceOwnerLifecycle) -> Bool:
+    if value.state != owner_closing() || !value.text_open:
+        return false
+    value.text_open = false
+    return true
+
+func owner_close_render(value: inout SurfaceOwnerLifecycle) -> Bool:
+    if value.state != owner_closing() || value.text_open || !value.render_open:
+        return false
+    value.render_open = false
+    value.state = owner_retired()
+    return true
+
+func exec_map_row_bytes() -> Int:
+    return 128
+
+func exec_map_arena_bytes() -> Int:
+    return 1792
+
+func exec_map_empty() -> Int:
+    return 0
+
+func exec_map_opening() -> Int:
+    return 1
+
+func exec_map_active() -> Int:
+    return 2
+
+func exec_map_closing() -> Int:
+    return 3
+
+func exec_map_closed() -> Int:
+    return 4
+
+func exec_map_retired() -> Int:
+    return 5
+
+// line-length: ignore-next-line
+func exec_map_open_valid(ordinal: Int, owner_handle: Int, root_generation: Int, owner_generation: Int, privacy_authenticated: Bool, owner_active_value: Bool) -> Bool:
+    if ordinal < 0 || ordinal >= owner_count():
+        return false
+    if owner_handle != ordinal + 1 || root_generation <= 0 || owner_generation <= 0:
+        return false
+    return privacy_authenticated && owner_active_value
+
+// line-length: ignore-next-line
+func exec_map_begin(ordinal: Int, owner_handle: Int, root_generation: Int, owner_generation: Int, privacy_authenticated: Bool, owner_active_value: Bool) -> SurfaceExecMapLifecycle:
+    // line-length: ignore-next-line
+    let valid: Bool = exec_map_open_valid(ordinal, owner_handle, root_generation, owner_generation, privacy_authenticated, owner_active_value)
+    var state: Int = exec_map_empty()
+    if valid:
+        state = exec_map_opening()
+    // line-length: ignore-next-line
+    return SurfaceExecMapLifecycle(state: state, ordinal: ordinal, root_generation: root_generation, owner_generation: owner_generation, handle_nonzero: false, privacy_authenticated: privacy_authenticated)
+
+func exec_map_publish(value: inout SurfaceExecMapLifecycle, kernel_handle_nonzero: Bool) -> Bool:
+    if value.state != exec_map_opening() || !value.privacy_authenticated || !kernel_handle_nonzero:
+        value.state = exec_map_empty()
+        value.handle_nonzero = false
+        return false
+    value.handle_nonzero = true
+    value.state = exec_map_active()
+    return true
+
+func exec_map_close(value: inout SurfaceExecMapLifecycle) -> Bool:
+    if value.state != exec_map_active() || !value.handle_nonzero:
+        return false
+    value.state = exec_map_closed()
+    value.root_generation = 0
+    value.owner_generation = 0
+    value.handle_nonzero = false
+    value.privacy_authenticated = false
+    return true
+
+func lane_count_for_p(p_live: Int) -> Int:
+    if p_live <= 0 || p_live > 64:
+        return 0
+    if p_live > 4:
+        return 4
+    return p_live
+
+func required_worker_id(lane: Int, lane_count: Int, p_live: Int) -> Int:
+    let maximum: Int = lane_count_for_p(p_live)
+    if lane_count <= 0 || lane_count > maximum || lane < 0 || lane >= lane_count:
+        return 0
+    return lane + 1
+
+func continuation_idle() -> Int:
+    return 0
+
+func continuation_parked() -> Int:
+    return 1
+
+func continuation_ready() -> Int:
+    return 2
+
+func continuation_resuming() -> Int:
+    return 3
+
+func continuation_canceling() -> Int:
+    return 4
+
+func continuation_closed() -> Int:
+    return 5
+
+func continuation_retired() -> Int:
+    return 6
+
+// line-length: ignore-next-line
+func continuation_transition_valid(from_state: Int, to_state: Int, from_epoch: Int, to_epoch: Int) -> Bool:
+    if from_epoch <= 0 || to_epoch <= 0:
+        return false
+    if from_state == continuation_idle():
+        return to_state == continuation_parked() && to_epoch == from_epoch
+    if from_state == continuation_parked():
+        return (to_state == continuation_ready() ||
+            to_state == continuation_canceling()) && to_epoch == from_epoch
+    if from_state == continuation_canceling():
+        return to_state == continuation_ready() && to_epoch == from_epoch
+    if from_state == continuation_ready():
+        return to_state == continuation_resuming() && to_epoch == from_epoch
+    if from_state == continuation_resuming():
+        return to_state == continuation_closed() && to_epoch == from_epoch
+    if from_state == continuation_closed():
+        if from_epoch == 2147483647:
+            return to_state == continuation_retired() && to_epoch == from_epoch
+        return to_state == continuation_idle() && to_epoch == from_epoch + 1
+    return false
+
+func continuation_begin(epoch: Int, lane_count: Int) -> SurfaceContinuationLifecycle:
+    var state: Int = continuation_retired()
+    if epoch > 0 && epoch <= 2147483647 && lane_count > 0 && lane_count <= 4:
+        state = continuation_parked()
+    // line-length: ignore-next-line
+    return SurfaceContinuationLifecycle(state: state, epoch: epoch, expected_lanes: lane_count, terminal_lanes: 0, joined: false)
+
+func continuation_terminal_lane(value: inout SurfaceContinuationLifecycle) -> Bool:
+    if value.state != continuation_parked() && value.state != continuation_canceling():
+        return false
+    if value.terminal_lanes < 0 || value.terminal_lanes >= value.expected_lanes:
+        return false
+    value.terminal_lanes = value.terminal_lanes + 1
+    if value.terminal_lanes == value.expected_lanes:
+        value.state = continuation_ready()
+    return true
+
+func continuation_join(value: inout SurfaceContinuationLifecycle, worker_id: Int) -> Bool:
+    // line-length: ignore-next-line
+    if worker_id != 1 || value.state != continuation_ready() || value.joined || value.terminal_lanes != value.expected_lanes:
+        return false
+    value.state = continuation_resuming()
+    value.joined = true
+    value.state = continuation_closed()
+    return true
+
+func cancel_generation_valid(cancel_generation: Int, job_generation: Int) -> Bool:
+    return cancel_generation > 0 && cancel_generation == job_generation
+
+func coordinator_operation_allowed(worker_id: Int) -> Bool:
+    return worker_id == 1
+
+func frame_free() -> Int:
+    return 0
+
+func frame_building() -> Int:
+    return 1
+
+func frame_sealing() -> Int:
+    return 2
+
+func frame_sealed() -> Int:
+    return 3
+
+func frame_in_flight() -> Int:
+    return 4
+
+func frame_acked() -> Int:
+    return 5
+
+func frame_canceled() -> Int:
+    return 6
+
+func frame_dead() -> Int:
+    return 7
+
+func frame_flags_valid(state: Int, flags: Int) -> Bool:
+    if state == frame_free() || state == frame_sealed() || state == frame_acked():
+        return flags == 0
+    if state == frame_building():
+        return flags == 3
+    if state == frame_sealing() || state == frame_canceled():
+        return flags == 3 || flags == 0
+    if state == frame_in_flight():
+        return flags == 4 || flags == 8
+    if state == frame_dead():
+        return flags == 0 || flags == 16
+    return false
+
+// line-length: ignore-next-line
+func frame_transition_valid(from_state: Int, from_flags: Int, to_state: Int, to_flags: Int, from_generation: Int, to_generation: Int) -> Bool:
+    // line-length: ignore-next-line
+    if from_generation <= 0 || to_generation <= 0 || !frame_flags_valid(from_state, from_flags) || !frame_flags_valid(to_state, to_flags):
+        return false
+    if from_state == frame_free():
+        return from_flags == 0 && to_state == frame_building() &&
+            to_flags == 3 && to_generation == from_generation
+    if from_state == frame_building():
+        return from_flags == 3 &&
+            (to_state == frame_sealing() || to_state == frame_canceled()) &&
+            to_flags == 3 && to_generation == from_generation
+    if from_state == frame_sealing() && from_flags == 3:
+        return to_state == frame_sealing() && to_flags == 0 && to_generation == from_generation
+    if from_state == frame_sealing() && from_flags == 0:
+        return (to_state == frame_sealed() || to_state == frame_canceled()) &&
+            to_flags == 0 && to_generation == from_generation
+    if from_state == frame_sealed():
+        return to_state == frame_in_flight() && to_flags == 4 && to_generation == from_generation
+    if from_state == frame_in_flight() && from_flags == 4:
+        return ((to_state == frame_canceled() && to_flags == 0) ||
+            (to_state == frame_in_flight() && to_flags == 8)) &&
+            to_generation == from_generation
+    if from_state == frame_in_flight() && from_flags == 8:
+        return (to_state == frame_acked() || to_state == frame_dead()) &&
+            to_flags == 0 && to_generation == from_generation
+    if from_state == frame_canceled() && from_flags == 3:
+        return to_state == frame_canceled() && to_flags == 0 && to_generation == from_generation
+    if from_state == frame_canceled() && from_flags == 0 || from_state == frame_acked():
+        if from_generation == 2147483647:
+            return to_state == frame_dead() && to_flags == 16 && to_generation == from_generation
+        return to_state == frame_free() && to_flags == 0 && to_generation == from_generation + 1
+    return false
+
+func frame_begin(generation: Int) -> SurfaceFrameLeaseLifecycle:
+    var state: Int = frame_dead()
+    var flags: Int = 16
+    if generation > 0 && generation <= 2147483647:
+        state = frame_free()
+        flags = 0
+    return SurfaceFrameLeaseLifecycle(state: state, flags: flags, generation: generation)
+
+test "surface render domain eager typed owners":
+    var valid: Bool = owner_count() == 14 && owner_slot_bytes() == 64 && owner_arena_bytes() == 896
+    if valid:
+        valid = runtime_owner_handle() == 2 && registry_handle() == 1
+    if valid:
+        valid = render_budget_bytes() == 176160768 && text_budget_bytes() == 100663296
+    if valid:
+        valid = owner_transition_valid(owner_free(), owner_opening())
+    if valid:
+        valid = owner_transition_valid(owner_opening(), owner_active())
+    if valid:
+        valid = !owner_transition_valid(owner_active(), owner_free())
+    expect valid
+
+test "surface render domain lazy authenticated map":
+    var valid: Bool = exec_map_row_bytes() == 128 && exec_map_arena_bytes() == 1792
+    if valid:
+        valid = exec_map_open_valid(0, 1, 1, 1, true, true)
+    if valid:
+        valid = !exec_map_open_valid(0, 2, 1, 1, true, true)
+    if valid:
+        valid = !exec_map_open_valid(14, 15, 1, 1, true, true)
+    if valid:
+        valid = !exec_map_open_valid(0, 1, 1, 1, false, true)
+    expect valid
+
+test "surface render domain deterministic lane assignment":
+    var valid: Bool = lane_count_for_p(1) == 1 && lane_count_for_p(2) == 2 &&
+        lane_count_for_p(64) == 4
+    if valid:
+        valid = required_worker_id(0, 4, 64) == 1
+    if valid:
+        valid = required_worker_id(3, 4, 64) == 4
+    if valid:
+        valid = required_worker_id(1, 1, 1) == 0
+    expect valid
+
+test "surface render domain continuation and cancellation":
+    var valid: Bool = continuation_transition_valid(
+        continuation_idle(), continuation_parked(), 7, 7)
+    if valid:
+        valid = continuation_transition_valid(continuation_parked(), continuation_ready(), 7, 7)
+    if valid:
+        valid = continuation_transition_valid(continuation_ready(), continuation_resuming(), 7, 7)
+    if valid:
+        valid = continuation_transition_valid(continuation_closed(), continuation_idle(), 7, 8)
+    if valid:
+        valid = !continuation_transition_valid(continuation_ready(), continuation_resuming(), 7, 8)
+    if valid:
+        valid = cancel_generation_valid(11, 11) && !cancel_generation_valid(10, 11)
+    expect valid
+
+test "surface render domain coordinator and frame lease":
+    var valid: Bool = coordinator_operation_allowed(1) && !coordinator_operation_allowed(2)
+    if valid:
+        valid = frame_flags_valid(frame_free(), 0)
+    if valid:
+        valid = frame_flags_valid(frame_building(), 3)
+    if valid:
+        valid = !frame_flags_valid(frame_building(), 0)
+    if valid:
+        valid = frame_transition_valid(frame_free(), 0, frame_building(), 3, 1, 1)
+    if valid:
+        valid = !frame_transition_valid(frame_free(), 0, frame_building(), 3, 1, 2)
+    expect valid
