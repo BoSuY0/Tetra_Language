@@ -130,6 +130,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if opt.EnableILP32NativeScalars {
 		addILP32NativeScalarTypes(types)
 	}
+	if err := validateInstalledActorStaticABIV1(types); err != nil {
+		return nil, err
+	}
 
 	type structContext struct {
 		module  string

@@ -1,0 +1,555 @@
+{
+  "actor_ref": {
+    "align_bytes": 8,
+    "fields": [
+      {
+        "name": "actor_slot",
+        "offset_bytes": 0,
+        "size_bytes": 4,
+        "type": "u32"
+      },
+      {
+        "name": "route_index",
+        "offset_bytes": 4,
+        "size_bytes": 4,
+        "type": "u32"
+      },
+      {
+        "name": "generation",
+        "offset_bytes": 8,
+        "size_bytes": 8,
+        "type": "u64"
+      }
+    ],
+    "name": "ActorRefV1",
+    "size_bytes": 16,
+    "slots": 2
+  },
+  "context_frame": {
+    "align_bytes": 8,
+    "fields": [
+      {
+        "name": "r14",
+        "offset_bytes": 0,
+        "size_bytes": 8,
+        "type": "u64"
+      },
+      {
+        "name": "r13",
+        "offset_bytes": 8,
+        "size_bytes": 8,
+        "type": "u64"
+      },
+      {
+        "name": "r12",
+        "offset_bytes": 16,
+        "size_bytes": 8,
+        "type": "u64"
+      },
+      {
+        "name": "rbp",
+        "offset_bytes": 24,
+        "size_bytes": 8,
+        "type": "u64"
+      },
+      {
+        "name": "rbx",
+        "offset_bytes": 32,
+        "size_bytes": 8,
+        "type": "u64"
+      },
+      {
+        "name": "resume_rip",
+        "offset_bytes": 40,
+        "size_bytes": 8,
+        "type": "u64"
+      }
+    ],
+    "name": "ActorContextFrameV1",
+    "size_bytes": 48,
+    "slots": 0
+  },
+  "diagnostics": [
+    {
+      "code": "TETRA2201",
+      "rejects": "one-slot ActorRef, Task or TaskScope"
+    },
+    {
+      "code": "TETRA2202",
+      "rejects": "TaskResult success/error value not i32"
+    },
+    {
+      "code": "TETRA2203",
+      "rejects": "reserved Actor/Task entry ID"
+    },
+    {
+      "code": "TETRA2204",
+      "rejects": "source-order program identity"
+    },
+    {
+      "code": "TETRA2205",
+      "rejects": "hidden default Memory binding"
+    },
+    {
+      "code": "TETRA2206",
+      "rejects": "missing explicit Memory semantics"
+    },
+    {
+      "code": "TETRA2207",
+      "rejects": "stale static ABI or diagnostic registry"
+    },
+    {
+      "code": "TETRA2208",
+      "rejects": "runtime side effect in static ABI"
+    },
+    {
+      "code": "TETRA2209",
+      "rejects": "incomplete or substituted route identity"
+    },
+    {
+      "code": "TETRA2210",
+      "rejects": "context frame mismatch or saved r15"
+    },
+    {
+      "code": "TETRA2211",
+      "rejects": "opaque type namespace alias"
+    },
+    {
+      "code": "TETRA2212",
+      "rejects": "lifecycle state mismatch"
+    },
+    {
+      "code": "TETRA2213",
+      "rejects": "entry symbol, form or code mismatch"
+    }
+  ],
+  "digest_sha256": "458e514ff8340f8ff6ee42bb9b9468bf5d1cbc0ee803e46a4806289f240eef9d",
+  "endian": "little",
+  "entries": [
+    {
+      "caller_memory": true,
+      "code": 1,
+      "form": "actor_spawn",
+      "generated_only": false,
+      "symbol": "__tetra_actor_spawn_typed_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 2,
+      "form": "actor_self",
+      "generated_only": false,
+      "symbol": "__tetra_actor_self_typed_v1"
+    },
+    {
+      "caller_memory": true,
+      "code": 3,
+      "form": "receive_typed",
+      "generated_only": false,
+      "symbol": "__tetra_actor_receive_typed_v1"
+    },
+    {
+      "caller_memory": true,
+      "code": 4,
+      "form": "receive_typed_until",
+      "generated_only": false,
+      "symbol": "__tetra_actor_receive_typed_until_v1"
+    },
+    {
+      "caller_memory": true,
+      "code": 5,
+      "form": "send_typed",
+      "generated_only": false,
+      "symbol": "__tetra_actor_send_typed_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 6,
+      "form": "task_scope_open",
+      "generated_only": false,
+      "symbol": "__tetra_task_scope_open_root_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 7,
+      "form": "task_scope_open_until",
+      "generated_only": false,
+      "symbol": "__tetra_task_scope_open_root_until_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 8,
+      "form": "task_scope_open_child",
+      "generated_only": false,
+      "symbol": "__tetra_task_scope_open_child_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 9,
+      "form": "task_scope_open_child_until",
+      "generated_only": false,
+      "symbol": "__tetra_task_scope_open_child_until_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 10,
+      "form": "task_scope_cancel",
+      "generated_only": false,
+      "symbol": "__tetra_task_scope_cancel_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 11,
+      "form": "task_scope_checkpoint",
+      "generated_only": false,
+      "symbol": "__tetra_task_scope_checkpoint_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 12,
+      "form": "task_scope_finish",
+      "generated_only": false,
+      "symbol": "__tetra_task_scope_finish_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 13,
+      "form": "generated_scope_unwind",
+      "generated_only": true,
+      "symbol": "__tetra_task_scope_unwind_v1"
+    },
+    {
+      "caller_memory": true,
+      "code": 14,
+      "form": "task_spawn_with_payload",
+      "generated_only": false,
+      "symbol": "__tetra_task_spawn_payload_scoped_v1"
+    },
+    {
+      "caller_memory": true,
+      "code": 15,
+      "form": "task_join",
+      "generated_only": false,
+      "symbol": "__tetra_task_join_scoped_v1"
+    },
+    {
+      "caller_memory": true,
+      "code": 16,
+      "form": "task_join_until",
+      "generated_only": false,
+      "symbol": "__tetra_task_join_until_scoped_v1"
+    },
+    {
+      "caller_memory": true,
+      "code": 17,
+      "form": "task_poll",
+      "generated_only": false,
+      "symbol": "__tetra_task_poll_scoped_v1"
+    },
+    {
+      "caller_memory": true,
+      "code": 18,
+      "form": "task_cancel",
+      "generated_only": false,
+      "symbol": "__tetra_task_cancel_scoped_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 19,
+      "form": "task_checkpoint",
+      "generated_only": false,
+      "symbol": "__tetra_task_checkpoint_current_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 20,
+      "form": "generated_Task_drop",
+      "generated_only": true,
+      "symbol": "__tetra_task_drop_scoped_v1"
+    },
+    {
+      "caller_memory": false,
+      "code": 21,
+      "form": "monotonic_now",
+      "generated_only": false,
+      "symbol": "__tetra_monotonic_now_v1"
+    }
+  ],
+  "entry_abi_sha256": "e54f5bbbe295b85a038be1785324a869b55d45b3141c6ceae9d675e85034c95e",
+  "entry_id_range": {
+    "max": 8191,
+    "min": 4096
+  },
+  "forbidden": {
+    "allocates_actor_slots": false,
+    "assigns_final_program_ids": false,
+    "emits_dispatch_code": false,
+    "legacy_one_slot": false,
+    "saves_r15": false,
+    "worker_local_default_domain": false
+  },
+  "lifecycle_states": [
+    {
+      "code": 0,
+      "name": "FREE",
+      "task_only": false
+    },
+    {
+      "code": 1,
+      "name": "INITIALIZING",
+      "task_only": false
+    },
+    {
+      "code": 2,
+      "name": "READY",
+      "task_only": false
+    },
+    {
+      "code": 3,
+      "name": "SCHEDULED",
+      "task_only": false
+    },
+    {
+      "code": 4,
+      "name": "RUNNING",
+      "task_only": false
+    },
+    {
+      "code": 5,
+      "name": "WAITING",
+      "task_only": false
+    },
+    {
+      "code": 6,
+      "name": "CLEANUP_SCHEDULED",
+      "task_only": false
+    },
+    {
+      "code": 7,
+      "name": "CLEANUP_RUNNING",
+      "task_only": false
+    },
+    {
+      "code": 8,
+      "name": "CLOSED",
+      "task_only": false
+    },
+    {
+      "code": 9,
+      "name": "RETIRED",
+      "task_only": false
+    },
+    {
+      "code": 10,
+      "name": "TASK_FINALIZING",
+      "task_only": true
+    },
+    {
+      "code": 11,
+      "name": "TASK_FINALIZE_READY",
+      "task_only": true
+    },
+    {
+      "code": 12,
+      "name": "TASK_FINALIZE_RELEASING",
+      "task_only": true
+    }
+  ],
+  "memory_binding": {
+    "default_allowed": false,
+    "explicit_pair": true,
+    "source": "authenticated-execution-context"
+  },
+  "namespaces": [
+    {
+      "name": "actor-entry",
+      "types": [
+        "ActorEntry\u003cS,M\u003e"
+      ]
+    },
+    {
+      "name": "actor-reference",
+      "types": [
+        "ActorRef\u003cM\u003e"
+      ]
+    },
+    {
+      "name": "monotonic-time",
+      "types": [
+        "Instant"
+      ]
+    },
+    {
+      "name": "task-entry",
+      "types": [
+        "TaskEntry\u003cP,E\u003e"
+      ]
+    },
+    {
+      "name": "task-handle",
+      "types": [
+        "Task\u003c'scope,E\u003e"
+      ]
+    },
+    {
+      "name": "task-scope",
+      "types": [
+        "TaskScope\u003c'scope\u003e"
+      ]
+    }
+  ],
+  "physical_abi_sha256": "e070852f92905ade5bfc98712c18fa641eec2ebafd4d55c34d3255726428eb24",
+  "program_entry_ids": [],
+  "route_identity": {
+    "cluster_encoding": "nonzero-rfc9562-uuidv4-network-order",
+    "max_remote_routes": 131071,
+    "route_fields": [
+      {
+        "name": "route_index",
+        "type": "u32-local0-remote1..131071"
+      },
+      {
+        "name": "cluster_id",
+        "type": "bytes16-uuidv4"
+      },
+      {
+        "name": "node_id",
+        "type": "u32-nonzero"
+      },
+      {
+        "name": "node_epoch",
+        "type": "u64-nonzero"
+      }
+    ],
+    "route_index_serialized": false,
+    "wire_fields": [
+      {
+        "name": "cluster_id",
+        "type": "bytes16-uuidv4"
+      },
+      {
+        "name": "node_id",
+        "type": "u32-nonzero"
+      },
+      {
+        "name": "node_epoch",
+        "type": "u64-nonzero"
+      },
+      {
+        "name": "actor_slot",
+        "type": "u32-1..4096"
+      },
+      {
+        "name": "actor_generation",
+        "type": "u64-nonzero"
+      }
+    ]
+  },
+  "schema": "tetra.actor.static-abi.v1",
+  "source_api_sha256": "fef7f0078340c658d53312ce1fbc96fe48bfb09e9e1fc390f6ca85d04cf41301",
+  "source_order_identity": false,
+  "target": "linux-x64-sysv",
+  "task_handle": {
+    "align_bytes": 8,
+    "fields": [
+      {
+        "name": "task_slot",
+        "offset_bytes": 0,
+        "size_bytes": 4,
+        "type": "u32"
+      },
+      {
+        "name": "route_zero",
+        "offset_bytes": 4,
+        "size_bytes": 4,
+        "type": "u32"
+      },
+      {
+        "name": "generation",
+        "offset_bytes": 8,
+        "size_bytes": 8,
+        "type": "u64"
+      }
+    ],
+    "name": "TaskHandleV1",
+    "size_bytes": 16,
+    "slots": 2
+  },
+  "task_result_header": {
+    "align_bytes": 8,
+    "fields": [
+      {
+        "name": "terminal",
+        "offset_bytes": 0,
+        "size_bytes": 4,
+        "type": "u32"
+      },
+      {
+        "name": "flags",
+        "offset_bytes": 4,
+        "size_bytes": 4,
+        "type": "u32"
+      },
+      {
+        "name": "value",
+        "offset_bytes": 8,
+        "size_bytes": 4,
+        "type": "i32"
+      },
+      {
+        "name": "cancel_cause",
+        "offset_bytes": 12,
+        "size_bytes": 4,
+        "type": "u32"
+      },
+      {
+        "name": "error_offset",
+        "offset_bytes": 16,
+        "size_bytes": 4,
+        "type": "u32"
+      },
+      {
+        "name": "total_bytes",
+        "offset_bytes": 20,
+        "size_bytes": 4,
+        "type": "u32"
+      },
+      {
+        "name": "reserved_zero",
+        "offset_bytes": 24,
+        "size_bytes": 8,
+        "type": "bytes8"
+      }
+    ],
+    "name": "TaskResultHeaderV1",
+    "size_bytes": 32,
+    "slots": 0
+  },
+  "task_result_sha256": "591668f1d210e217c10f75cf769453a8b49746b8eceb10d17fc1d10831dcd4aa",
+  "task_scope_ref": {
+    "align_bytes": 8,
+    "fields": [
+      {
+        "name": "row_plus_one",
+        "offset_bytes": 0,
+        "size_bytes": 4,
+        "type": "u32"
+      },
+      {
+        "name": "reserved_zero",
+        "offset_bytes": 4,
+        "size_bytes": 4,
+        "type": "u32"
+      },
+      {
+        "name": "generation",
+        "offset_bytes": 8,
+        "size_bytes": 8,
+        "type": "u64"
+      }
+    ],
+    "name": "TaskScopeRefV1",
+    "size_bytes": 16,
+    "slots": 2
+  },
+  "version": 1
+}
