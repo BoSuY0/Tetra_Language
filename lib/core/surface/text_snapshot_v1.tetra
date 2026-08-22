@@ -1,0 +1,47 @@
+// Immutable aggregate publication and four identity-bound Text v1 readers.
+// Effects: none
+module lib.core.surface.text_snapshot_v1
+
+func reader_free_v1() -> Int:
+    return 0
+
+func reader_reserved_v1() -> Int:
+    return 1
+
+func reader_claimed_v1() -> Int:
+    return 2
+
+func reader_released_v1() -> Int:
+    return 3
+
+func reader_identity_valid_v1(identity: Int) -> Bool:
+    return identity >= 1 && identity <= 4
+
+func reader_transition_valid_v1(from_state: Int, to_state: Int) -> Bool:
+    if from_state == reader_free_v1():
+        return to_state == reader_reserved_v1()
+    if from_state == reader_reserved_v1():
+        return to_state == reader_claimed_v1()
+    if from_state == reader_claimed_v1():
+        return to_state == reader_released_v1()
+    return false
+
+func reader_plaintext_allowed_v1(identity: Int) -> Bool:
+    // Identity four is EVIDENCE and is digest-only.
+    return reader_identity_valid_v1(identity) && identity != 4
+
+test "text snapshot reader transition is one way":
+    var valid: Bool = reader_transition_valid_v1(reader_free_v1(), reader_reserved_v1())
+    if valid:
+        valid = reader_transition_valid_v1(reader_reserved_v1(), reader_claimed_v1())
+    if valid:
+        valid = reader_transition_valid_v1(reader_claimed_v1(), reader_released_v1())
+    if valid:
+        valid = !reader_transition_valid_v1(reader_released_v1(), reader_free_v1())
+    expect valid
+
+test "text snapshot evidence reader is digest only":
+    var valid: Bool = reader_plaintext_allowed_v1(1) && reader_plaintext_allowed_v1(3)
+    if valid:
+        valid = !reader_plaintext_allowed_v1(4)
+    expect valid

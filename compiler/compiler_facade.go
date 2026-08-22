@@ -4900,6 +4900,9 @@ func validateFormatterBodyShapes(file *frontend.FileAST) error {
 		return nil
 	}
 	for _, fn := range file.Funcs {
+		if fn.SurfaceTextIntrinsic != "" {
+			continue
+		}
 		if err := requireFormatterBody(fn.Pos, len(fn.Body)); err != nil {
 			return err
 		}
@@ -5699,6 +5702,31 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 	name string,
 	indent int,
 ) {
+	if fn.SurfaceTextIntrinsic != "" {
+		p.line(indent, "@surface_text_intrinsic("+strconv.Quote(fn.SurfaceTextIntrinsic)+")")
+		typeParams := ""
+		if len(fn.TypeParams) > 0 {
+			typeParams = "<" + strings.Join(fn.TypeParams, ", ") + ">"
+		}
+		header := p.functionHeaderLayout(
+			"func", fn.Async, name+typeParams, fn.Params, fn.ReturnType, fn.HasThrows, fn.Throws,
+		)
+		if fn.Public {
+			header.open = "pub " + header.open
+		}
+		if header.needsMultiline(indent, "") {
+			p.emitMultilineFunctionHeader(indent, header, "")
+		} else {
+			p.line(indent, header.singleLine())
+		}
+		if len(fn.Uses) > 0 {
+			p.line(indent, "uses "+strings.Join(fn.Uses, ", "))
+		}
+		for _, clause := range fn.SemanticClauses {
+			p.line(indent, p.formatSemanticClause(clause))
+		}
+		return
+	}
 	if fn.ExportName != "" {
 		p.line(indent, "@export("+strconv.Quote(fn.ExportName)+")")
 	}

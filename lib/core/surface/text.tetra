@@ -1493,3 +1493,11 @@ func bidi_workspace_supported() -> Bool:
 
 func grapheme_cluster_caret_supported() -> Bool:
     return true
+
+// The bounded v1 adapter can claim a legacy flat buffer once. It does not
+// share storage or expose byte-caret authority to the v1 editor.
+func legacy_flat_buffer_adapter_claim_v1(state: inout Int) -> Bool:
+    if state != 0:
+        return false
+    state = 1
+    return true

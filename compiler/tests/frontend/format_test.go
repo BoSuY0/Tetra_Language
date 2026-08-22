@@ -40,6 +40,30 @@ func TestFormatterPublicAPITestsLiveInFrontend(t *testing.T) {
 	}
 }
 
+func TestFormatSourcePreservesSealedSurfaceTextIntrinsicDescriptors(t *testing.T) {
+	path := filepath.Join(
+		repoRoot(t), "lib", "core", "widgets", "text_editor.tetra",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%s): %v", path, err)
+	}
+	once, err := compiler.FormatSource(raw, filepath.ToSlash(path))
+	if err != nil {
+		t.Fatalf("FormatSource once: %v", err)
+	}
+	if got := strings.Count(string(once), "@surface_text_intrinsic("); got != 20 {
+		t.Fatalf("formatted intrinsic count = %d, want 20", got)
+	}
+	twice, err := compiler.FormatSource(once, filepath.ToSlash(path))
+	if err != nil {
+		t.Fatalf("FormatSource twice: %v", err)
+	}
+	if string(twice) != string(once) {
+		t.Fatal("sealed Surface Text intrinsic formatting is not idempotent")
+	}
+}
+
 func TestT4FormatRegistryDeclaresOfficialFamily(t *testing.T) {
 	formats := compiler.T4Formats()
 	byName := map[string]compiler.FormatInfo{}

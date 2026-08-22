@@ -1579,6 +1579,61 @@ func (runtime *MemoryAllocatorV2) AllocationSnapshotV2(
 	return allocation.record, true
 }
 
+// WithAllocationBytesV2 gives one checked, synchronous view of a live raw
+// allocation. The callback runs while the allocator record is pinned by the
+// runtime lock. Callers must not retain the slice or call MemoryAllocatorV2
+// again from the callback.
+func (runtime *MemoryAllocatorV2) WithAllocationBytesV2(
+	pointer uint64,
+	token uint64,
+	expectedDomain uint64,
+	expectedAuthority uint64,
+	requested uint64,
+	use func([]byte) error,
+) (MemoryRuntimeV2StatusCode, error) {
+	if runtime == nil || use == nil || requested == 0 {
+		return MemoryRuntimeV2StatusInvalidArgument, nil
+	}
+	runtime.mu.Lock()
+	defer runtime.mu.Unlock()
+	if status := runtime.lifecycleStatusLocked(); status != MemoryRuntimeV2StatusOK {
+		return status, nil
+	}
+	domain, status := runtime.resolveActiveBindingLocked(MemoryDomainBindingV1{
+		DomainHandle:       expectedDomain,
+		AllocatorAuthority: expectedAuthority,
+	})
+	if status != MemoryRuntimeV2StatusOK {
+		return status, &MemoryRuntimeV2FatalError{Code: "MEMRT2007"}
+	}
+	if status = runtime.acquireDomainOperationLocked(domain); status != MemoryRuntimeV2StatusOK {
+		return status, nil
+	}
+	defer runtime.releaseDomainOperationLocked(domain)
+	allocation, status, err := runtime.resolveAllocationForDropLocked(
+		pointer, token, expectedDomain, expectedAuthority,
+	)
+	if err != nil || status != MemoryRuntimeV2StatusOK {
+		return status, err
+	}
+	if allocation.state != memoryAllocationLiveV2 || allocation.requested != requested ||
+		len(allocation.storage) == 0 {
+		return MemoryRuntimeV2StatusDomainMismatch,
+			&MemoryRuntimeV2FatalError{Code: "MEMRT2006"}
+	}
+	base := uint64(uintptr(unsafe.Pointer(&allocation.storage[0])))
+	if pointer < base || pointer-base > uint64(len(allocation.storage)) ||
+		requested > uint64(len(allocation.storage))-(pointer-base) {
+		return MemoryRuntimeV2StatusDomainMismatch,
+			&MemoryRuntimeV2FatalError{Code: "MEMRT2008"}
+	}
+	offset := int(pointer - base)
+	if err := use(allocation.storage[offset : offset+int(requested)]); err != nil {
+		return MemoryRuntimeV2StatusInvalidArgument, err
+	}
+	return MemoryRuntimeV2StatusOK, nil
+}
+
 func (runtime *MemoryAllocatorV2) resolveAnyBindingLocked(
 	binding MemoryDomainBindingV1,
 ) (*memoryDomainSlotRuntimeV2, MemoryRuntimeV2StatusCode) {

@@ -137,6 +137,7 @@ type SurfaceMemoryDomainV1 struct {
 	runtimePair  runtimeabi.MemoryDomainBindingV1
 	owners       [SurfaceDomainOwnerCountV1]SurfaceDomainOwnerSlotV1
 	trace        []SurfaceMemoryLifecycleEventV1
+	textAllocs   map[surfaceTextAllocationKeyV1]surfaceTextAllocationV1
 }
 
 func NewSurfaceMemoryDomainV1(

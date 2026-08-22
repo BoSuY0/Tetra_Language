@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -91,24 +92,25 @@ type GlobalDecl struct {
 }
 
 type FuncDecl struct {
-	Pos             Position
-	Name            string
-	ExportName      string
-	Public          bool
-	Synthetic       bool
-	Closure         bool
-	Async           bool
-	ExtensionOf     string
-	TypeParams      []string
-	TypeParamBounds []TypeParamBound
-	ReturnType      TypeRef
-	ReturnOwnership string
-	Throws          TypeRef
-	HasThrows       bool
-	Params          []ParamDecl
-	Uses            []string
-	SemanticClauses []SemanticClause
-	Body            []Stmt
+	Pos                  Position
+	Name                 string
+	ExportName           string
+	SurfaceTextIntrinsic string
+	Public               bool
+	Synthetic            bool
+	Closure              bool
+	Async                bool
+	ExtensionOf          string
+	TypeParams           []string
+	TypeParamBounds      []TypeParamBound
+	ReturnType           TypeRef
+	ReturnOwnership      string
+	Throws               TypeRef
+	HasThrows            bool
+	Params               []ParamDecl
+	Uses                 []string
+	SemanticClauses      []SemanticClause
+	Body                 []Stmt
 }
 
 type TestDecl struct {
@@ -899,6 +901,7 @@ func itoa(v int) string {
 // ---- diagnostics.go ----
 
 const DiagnosticCodeParse = "TETRA0001"
+const DiagnosticCodeSurfaceTextSealedV1 = "TETRA2704"
 
 type Diagnostic struct {
 	Code     string
@@ -953,6 +956,14 @@ func diagnosticErrorf(pos Position, format string, args ...interface{}) error {
 		Column:   pos.Col,
 		Severity: "error",
 		Hint:     hintForDiagnosticMessage(msg),
+	}}
+}
+
+func diagnosticCodeErrorf(code string, pos Position, format string, args ...interface{}) error {
+	msg := fmt.Sprintf(format, args...)
+	return &DiagnosticError{Info: Diagnostic{
+		Code: code, Message: msg, File: pos.File, Line: pos.Line, Column: pos.Col,
+		Severity: "error", Hint: hintForDiagnosticMessage(msg),
 	}}
 }
 
@@ -1996,7 +2007,276 @@ func parsePreparedSource(
 	}
 	file.Path = filename
 	file.Src = append([]byte(nil), raw...)
+	if err := validateSurfaceTextIntrinsicModuleV1(file); err != nil {
+		return nil, err
+	}
 	return file, nil
+}
+
+var surfaceTextIntrinsicNamesV1 = map[string]struct{}{
+	"core.surface_text_open_v1":                   {},
+	"core.surface_text_close_v1":                  {},
+	"core.surface_text_state_v1":                  {},
+	"core.surface_text_focus_v1":                  {},
+	"core.surface_text_selection_v1":              {},
+	"core.surface_text_move_v1":                   {},
+	"core.surface_text_mutate_v1#INSERT":          {},
+	"core.surface_text_mutate_v1#REPLACE":         {},
+	"core.surface_text_mutate_v1#DELETE_BACKWARD": {},
+	"core.surface_text_mutate_v1#DELETE_FORWARD":  {},
+	"core.surface_text_mutate_v1#UNDO":            {},
+	"core.surface_text_mutate_v1#REDO":            {},
+	"core.surface_text_copy_utf8_v1":              {},
+	"core.surface_text_layout_start_v1":           {},
+	"core.surface_text_layout_poll_v1":            {},
+	"core.surface_text_layout_cancel_v1":          {},
+	"core.surface_text_input_apply_v1":            {},
+	"core.surface_text_clipboard_v1#COPY":         {},
+	"core.surface_text_clipboard_v1#CUT":          {},
+	"core.surface_text_clipboard_v1#PASTE":        {},
+}
+
+type surfaceTextIntrinsicContractV1 struct {
+	registry string
+	name     string
+	public   bool
+	params   []string
+	result   string
+	uses     []string
+}
+
+var surfaceTextIntrinsicContractsV1 = []surfaceTextIntrinsicContractV1{
+	{
+		"core.surface_text_open_v1", "open", true,
+		[]string{
+			"window:borrow:surface.Surface", "initial_utf8:borrow:[]u8",
+			"config::TextEditorConfig", "accessibility_name:borrow:String",
+		},
+		"TextOpenResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_close_v1", "close", true,
+		[]string{"editor:consume:text.editor"}, "TextCloseResult",
+		[]string{"effects.memory", "capability", "io", "privacy"},
+	},
+	{
+		"core.surface_text_state_v1", "state", true,
+		[]string{"editor:borrow:text.editor"}, "TextStateResult", []string{"privacy"},
+	},
+	{
+		"core.surface_text_focus_v1", "set_focus", true,
+		[]string{"editor:inout:text.editor", "focused::Bool"}, "TextMutationResult",
+		[]string{"effects.memory", "capability", "io", "privacy"},
+	},
+	{
+		"core.surface_text_selection_v1", "set_selection", true,
+		[]string{"editor:inout:text.editor", "selection::TextSelection"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_move_v1", "move", true,
+		[]string{"editor:inout:text.editor", "motion::TextMotion", "extend::Bool"},
+		"TextMutationResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#INSERT", "insert", true,
+		[]string{"editor:inout:text.editor", "utf8:borrow:[]u8"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#REPLACE", "replace", true,
+		[]string{
+			"editor:inout:text.editor", "selection::TextSelection", "utf8:borrow:[]u8",
+		},
+		"TextMutationResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#DELETE_BACKWARD", "delete_backward", true,
+		[]string{"editor:inout:text.editor"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#DELETE_FORWARD", "delete_forward", true,
+		[]string{"editor:inout:text.editor"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#UNDO", "undo", true,
+		[]string{"editor:inout:text.editor"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#REDO", "redo", true,
+		[]string{"editor:inout:text.editor"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_copy_utf8_v1", "copy_utf8", true,
+		[]string{
+			"editor:borrow:text.editor", "selection::TextSelection", "out:inout:[]u8",
+		},
+		"TextReadResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_layout_start_v1", "layout_start", true,
+		[]string{"editor:inout:text.editor", "spec::TextLayoutSpec"}, "TextLayoutStartResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_layout_poll_v1", "layout_poll", true,
+		[]string{"editor:inout:text.editor", "job:consume:text.layout_job"},
+		"TextLayoutPollResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_layout_cancel_v1", "layout_cancel", true,
+		[]string{"editor:inout:text.editor", "job:consume:text.layout_job"},
+		"TextMutationResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_input_apply_v1", "apply_input", false,
+		[]string{"editor:inout:text.editor", "event:consume:text.input_event"}, "TextInputResult",
+		[]string{"effects.memory", "capability", "io", "privacy"},
+	},
+	{
+		"core.surface_text_clipboard_v1#COPY", "clipboard_copy", true,
+		[]string{"editor:inout:text.editor", "gesture:consume:surface.user_gesture"},
+		"TextMutationResult", []string{"effects.memory", "capability", "io", "privacy"},
+	},
+	{
+		"core.surface_text_clipboard_v1#CUT", "clipboard_cut", true,
+		[]string{"editor:inout:text.editor", "gesture:consume:surface.user_gesture"},
+		"TextMutationResult", []string{"effects.memory", "capability", "io", "privacy"},
+	},
+	{
+		"core.surface_text_clipboard_v1#PASTE", "clipboard_paste", true,
+		[]string{"editor:inout:text.editor", "gesture:consume:surface.user_gesture"},
+		"TextMutationResult", []string{"effects.memory", "capability", "io", "privacy"},
+	},
+}
+
+func validateSurfaceTextIntrinsicModuleV1(file *FileAST) error {
+	if file == nil {
+		return nil
+	}
+	count := 0
+	var position Position
+	for _, fn := range file.Funcs {
+		if fn == nil || fn.SurfaceTextIntrinsic == "" {
+			continue
+		}
+		count++
+		if position.Line == 0 {
+			position = fn.Pos
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	canonicalSuffix := filepath.ToSlash(filepath.Join("lib", "core", "widgets", "text_editor.tetra"))
+	cleanPath := filepath.ToSlash(filepath.Clean(file.Path))
+	pathMatches := cleanPath == canonicalSuffix || strings.HasSuffix(cleanPath, "/"+canonicalSuffix)
+	if file.Module != "lib.core.widgets.text_editor" || !pathMatches ||
+		count != len(surfaceTextIntrinsicContractsV1) ||
+		len(file.Funcs) != len(surfaceTextIntrinsicContractsV1) ||
+		len(file.Imports) != 1 || file.Imports[0].Path != "lib.core.surface" ||
+		file.Imports[0].Alias != "surface" || file.Imports[0].Public ||
+		len(file.Imports[0].Items) != 0 ||
+		len(file.Capsules)+len(file.States)+len(file.Views)+len(file.Actors)+
+			len(file.Protocols)+len(file.Extensions)+len(file.Impls)+len(file.Globals)+
+			len(file.Tests) != 0 {
+		return diagnosticCodeErrorf(
+			DiagnosticCodeSurfaceTextSealedV1,
+			position,
+			"sealed Surface Text intrinsic module identity or declaration count mismatch",
+		)
+	}
+	seen := make(map[string]struct{}, len(surfaceTextIntrinsicContractsV1))
+	for index, contract := range surfaceTextIntrinsicContractsV1 {
+		function := file.Funcs[index]
+		if _, duplicate := seen[function.SurfaceTextIntrinsic]; duplicate ||
+			!surfaceTextFunctionMatchesContractV1(function, contract) {
+			return diagnosticCodeErrorf(
+				DiagnosticCodeSurfaceTextSealedV1,
+				function.Pos,
+				"sealed Surface Text intrinsic descriptor mismatch at declaration %d",
+				index+1,
+			)
+		}
+		seen[function.SurfaceTextIntrinsic] = struct{}{}
+	}
+	if absolute, err := filepath.Abs(file.Path); err == nil {
+		if resolved, resolveErr := filepath.EvalSymlinks(absolute); resolveErr == nil &&
+			filepath.Clean(resolved) != filepath.Clean(absolute) {
+			return diagnosticCodeErrorf(
+				DiagnosticCodeSurfaceTextSealedV1,
+				position,
+				"sealed Surface Text standard-library path resolves through a symlink",
+			)
+		}
+	}
+	return nil
+}
+
+func surfaceTextFunctionMatchesContractV1(
+	function *FuncDecl,
+	contract surfaceTextIntrinsicContractV1,
+) bool {
+	if function == nil || function.SurfaceTextIntrinsic != contract.registry ||
+		function.Name != contract.name || function.Public != contract.public ||
+		function.ExportName != "" || function.Async || function.HasThrows ||
+		function.ReturnOwnership != "" || len(function.TypeParams) != 0 ||
+		len(function.TypeParamBounds) != 0 || len(function.Body) != 0 ||
+		surfaceTextTypeKeyV1(function.ReturnType) != contract.result ||
+		len(function.Params) != len(contract.params) || len(function.Uses) != len(contract.uses) ||
+		len(function.SemanticClauses) != 1 || function.SemanticClauses[0].Name != "privacy" ||
+		function.SemanticClauses[0].Value != nil {
+		return false
+	}
+	for index, parameter := range function.Params {
+		got := parameter.Name + ":" + parameter.Ownership + ":" +
+			surfaceTextTypeKeyV1(parameter.Type)
+		if got != contract.params[index] {
+			return false
+		}
+	}
+	for index, use := range function.Uses {
+		if use != contract.uses[index] {
+			return false
+		}
+	}
+	return true
+}
+
+func surfaceTextTypeKeyV1(reference TypeRef) string {
+	switch reference.Kind {
+	case TypeRefNamed:
+		result := reference.Name
+		if len(reference.TypeArgs) != 0 {
+			arguments := make([]string, len(reference.TypeArgs))
+			for index, argument := range reference.TypeArgs {
+				arguments[index] = surfaceTextTypeKeyV1(argument)
+			}
+			result += "<" + strings.Join(arguments, ",") + ">"
+		}
+		return result
+	case TypeRefSlice:
+		if reference.Elem == nil {
+			return ""
+		}
+		return "[]" + surfaceTextTypeKeyV1(*reference.Elem)
+	case TypeRefArray:
+		if reference.Elem == nil {
+			return ""
+		}
+		return fmt.Sprintf("[%d]%s", reference.Len, surfaceTextTypeKeyV1(*reference.Elem))
+	case TypeRefOptional:
+		if reference.Elem == nil {
+			return ""
+		}
+		return surfaceTextTypeKeyV1(*reference.Elem) + "?"
+	default:
+		return ""
+	}
 }
 
 type parser struct {
@@ -3222,6 +3502,7 @@ func (p *parser) parseViewDecl(public bool) (*ViewDecl, error) {
 
 func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 	exportName := ""
+	surfaceTextIntrinsic := ""
 	for p.cur.typ == TokenAt {
 		attrTok := p.cur
 		if err := p.next(); err != nil {
@@ -3231,7 +3512,7 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 		if err != nil {
 			return nil, err
 		}
-		if nameTok.lit != "export" {
+		if nameTok.lit != "export" && nameTok.lit != "surface_text_intrinsic" {
 			return nil, diagnosticErrorf(
 				attrTok.pos,
 				"unknown attribute '@%s'",
@@ -3248,14 +3529,43 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 		if _, err := p.expect(TokenRParen); err != nil {
 			return nil, err
 		}
-		if exportName != "" {
-			return nil, diagnosticErrorf(attrTok.pos, "duplicate @export attribute")
+		attributeValue := string(valTok.str)
+		if attributeValue == "" {
+			return nil, diagnosticErrorf(valTok.pos, "@%s name must not be empty", nameTok.lit)
 		}
-		exportName = string(valTok.str)
-		if exportName == "" {
-			return nil, diagnosticErrorf(valTok.pos, "@export name must not be empty")
+		if nameTok.lit == "export" {
+			if exportName != "" {
+				return nil, diagnosticErrorf(attrTok.pos, "duplicate @export attribute")
+			}
+			exportName = attributeValue
+		} else {
+			if surfaceTextIntrinsic != "" {
+				return nil, diagnosticCodeErrorf(
+					DiagnosticCodeSurfaceTextSealedV1,
+					attrTok.pos,
+					"duplicate @surface_text_intrinsic attribute",
+				)
+			}
+			if _, ok := surfaceTextIntrinsicNamesV1[attributeValue]; !ok {
+				return nil, diagnosticCodeErrorf(
+					DiagnosticCodeSurfaceTextSealedV1,
+					valTok.pos,
+					"unknown sealed Surface Text intrinsic %q",
+					attributeValue,
+				)
+			}
+			surfaceTextIntrinsic = attributeValue
 		}
 		if err := p.consumeOptionalSemicolon(); err != nil {
+			return nil, err
+		}
+	}
+	if p.cur.typ == TokenPub {
+		if surfaceTextIntrinsic == "" || public {
+			return nil, diagnosticErrorf(p.cur.pos, "unexpected pub after function attribute")
+		}
+		public = true
+		if err := p.next(); err != nil {
 			return nil, err
 		}
 	}
@@ -3327,7 +3637,24 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 	}
 
 	var body []Stmt
-	if p.cur.typ == TokenAssign {
+	if surfaceTextIntrinsic != "" {
+		if exportName != "" || async || len(typeParams) != 0 || hasThrows ||
+			p.cur.typ == TokenAssign || p.cur.typ == TokenColon || p.cur.typ == TokenLBrace {
+			return nil, diagnosticCodeErrorf(
+				DiagnosticCodeSurfaceTextSealedV1,
+				nameTok.pos,
+				"sealed Surface Text intrinsic declaration has a wrapper body or unsupported header",
+			)
+		}
+		if len(uses) == 0 || len(clauses) != 1 || clauses[0].Name != "privacy" ||
+			clauses[0].Value != nil {
+			return nil, diagnosticCodeErrorf(
+				DiagnosticCodeSurfaceTextSealedV1,
+				nameTok.pos,
+				"sealed Surface Text intrinsic requires exact uses and privacy clauses",
+			)
+		}
+	} else if p.cur.typ == TokenAssign {
 		returnPos := p.cur.pos
 		if err := p.next(); err != nil {
 			return nil, err
@@ -3348,21 +3675,22 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 	}
 
 	fn := &FuncDecl{
-		Pos:             nameTok.pos,
-		Name:            nameTok.lit,
-		ExportName:      exportName,
-		Public:          public,
-		Async:           async,
-		TypeParams:      typeParams,
-		TypeParamBounds: typeParamBounds,
-		ReturnType:      retType,
-		ReturnOwnership: returnOwnership,
-		Throws:          throws,
-		HasThrows:       hasThrows,
-		Params:          params,
-		Uses:            uses,
-		SemanticClauses: clauses,
-		Body:            body,
+		Pos:                  nameTok.pos,
+		Name:                 nameTok.lit,
+		ExportName:           exportName,
+		SurfaceTextIntrinsic: surfaceTextIntrinsic,
+		Public:               public,
+		Async:                async,
+		TypeParams:           typeParams,
+		TypeParamBounds:      typeParamBounds,
+		ReturnType:           retType,
+		ReturnOwnership:      returnOwnership,
+		Throws:               throws,
+		HasThrows:            hasThrows,
+		Params:               params,
+		Uses:                 uses,
+		SemanticClauses:      clauses,
+		Body:                 body,
 	}
 	return fn, nil
 }

@@ -1,0 +1,311 @@
+module lib.core.widgets.text_editor
+
+import lib.core.surface as surface
+
+pub enum TextAffinity:
+    case upstream
+    case downstream
+
+pub enum TextBaseDirection:
+    case automatic
+    case ltr
+    case rtl
+
+pub enum TextLanguage:
+    case und
+    case en
+    case uk
+    case el
+    case hy
+    case he
+    case ar
+    case ka
+
+pub enum TextMotion:
+    case visual_left
+    case visual_right
+    case visual_up
+    case visual_down
+    case line_home
+    case line_end
+    case document_home
+    case document_end
+    case word_previous
+    case word_next
+
+pub enum TextDiagnostic:
+    case invalid_utf8
+    case invalid_scalar
+    case invalid_boundary
+    case unsupported_script
+    case unsupported_font
+    case document_limit
+    case paragraph_limit
+    case grapheme_limit
+    case history_limit
+    case snapshot_limit
+    case glyph_limit
+    case generation_limit
+    case stale_input
+    case ime_state
+    case privacy
+    case host_capability
+    case digest
+    case internal_invariant
+    case layout_canceled
+
+pub enum TextFailure:
+    case process_limit(TextDiagnostic)
+    case host_dead
+    case event_overflow
+    case privacy_denied
+    case abi_mismatch
+    case stale_generation
+    case canceled
+    case deadline
+    case busy
+    case unsupported(TextDiagnostic)
+    case corrupt(TextDiagnostic)
+    case invalid(TextDiagnostic)
+
+pub struct TextEditorConfig:
+    multiline: Bool
+    read_only: Bool
+    password: Bool
+    soft_wrap: Bool
+    base_direction: TextBaseDirection
+    language: TextLanguage
+
+pub struct TextPosition:
+    generation: i64
+    grapheme_ordinal: Int
+    affinity: TextAffinity
+
+pub struct TextSelection:
+    generation: i64
+    anchor: TextPosition
+    focus: TextPosition
+
+pub struct TextState:
+    document_generation: i64
+    snapshot_generation: i64
+    utf8_bytes: Int
+    scalars: Int
+    graphemes: Int
+    hard_lines: Int
+    paragraphs: Int
+    selection: TextSelection
+    composing: Bool
+    can_undo: Bool
+    can_redo: Bool
+
+pub struct TextLayoutSpec:
+    available_inline_px: Int
+    available_block_px: Int
+    font_size_px: Int
+    line_height_px: Int
+    origin_x_px: Int
+    origin_y_px: Int
+    device_pixel_ratio: Int
+    base_direction: TextBaseDirection
+    language: TextLanguage
+    soft_wrap: Bool
+
+pub struct TextLayoutState:
+    request_generation: i64
+    document_generation: i64
+    snapshot_generation: i64
+    visual_lines: Int
+    glyph_runs: Int
+    glyphs: Int
+    caret_stops: Int
+    display_list_generation: i64
+
+pub enum TextOpenResult:
+    case opened(text.editor, TextState)
+    case failed(TextFailure)
+
+pub enum TextCloseResult:
+    case closed
+    case closed_with_failure(TextFailure)
+
+pub enum TextStateResult:
+    case value(TextState)
+    case failed(TextFailure)
+
+pub enum TextMutationResult:
+    case committed(TextState)
+    case state_changed(TextState)
+    case unchanged(TextState)
+    case failed(TextFailure)
+
+pub enum TextInputResult:
+    case committed(TextState)
+    case selection_changed(TextState)
+    case composition_changed(TextState)
+    case ignored(TextState)
+    case failed(TextFailure)
+
+pub enum TextLayoutStartResult:
+    case scheduled(text.layout_job)
+    case failed(TextFailure)
+
+pub enum TextLayoutPollResult:
+    case pending(text.layout_job)
+    case ready(TextLayoutState)
+    case failed(TextFailure)
+
+pub enum TextReadResult:
+    case copied(Int)
+    case failed(TextFailure)
+
+@surface_text_intrinsic("core.surface_text_open_v1")
+pub func open(
+    window: borrow surface.Surface,
+    initial_utf8: borrow []u8,
+    config: TextEditorConfig,
+    accessibility_name: borrow String
+) -> TextOpenResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_close_v1")
+pub func close(editor: consume text.editor) -> TextCloseResult
+uses effects.memory, capability, io, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_state_v1")
+pub func state(editor: borrow text.editor) -> TextStateResult
+uses privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_focus_v1")
+pub func set_focus(
+    editor: inout text.editor,
+    focused: Bool
+) -> TextMutationResult
+uses effects.memory, capability, io, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_selection_v1")
+pub func set_selection(
+    editor: inout text.editor,
+    selection: TextSelection
+) -> TextMutationResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_move_v1")
+pub func move(
+    editor: inout text.editor,
+    motion: TextMotion,
+    extend: Bool
+) -> TextMutationResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_mutate_v1#INSERT")
+pub func insert(
+    editor: inout text.editor,
+    utf8: borrow []u8
+) -> TextMutationResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_mutate_v1#REPLACE")
+pub func replace(
+    editor: inout text.editor,
+    selection: TextSelection,
+    utf8: borrow []u8
+) -> TextMutationResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_mutate_v1#DELETE_BACKWARD")
+pub func delete_backward(
+    editor: inout text.editor
+) -> TextMutationResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_mutate_v1#DELETE_FORWARD")
+pub func delete_forward(
+    editor: inout text.editor
+) -> TextMutationResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_mutate_v1#UNDO")
+pub func undo(editor: inout text.editor) -> TextMutationResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_mutate_v1#REDO")
+pub func redo(editor: inout text.editor) -> TextMutationResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_copy_utf8_v1")
+pub func copy_utf8(
+    editor: borrow text.editor,
+    selection: TextSelection,
+    out: inout []u8
+) -> TextReadResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_layout_start_v1")
+pub func layout_start(
+    editor: inout text.editor,
+    spec: TextLayoutSpec
+) -> TextLayoutStartResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_layout_poll_v1")
+pub func layout_poll(
+    editor: inout text.editor,
+    job: consume text.layout_job
+) -> TextLayoutPollResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_layout_cancel_v1")
+pub func layout_cancel(
+    editor: inout text.editor,
+    job: consume text.layout_job
+) -> TextMutationResult
+uses effects.memory, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_input_apply_v1")
+func apply_input(
+    editor: inout text.editor,
+    event: consume text.input_event
+) -> TextInputResult
+uses effects.memory, capability, io, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_clipboard_v1#COPY")
+pub func clipboard_copy(
+    editor: inout text.editor,
+    gesture: consume surface.user_gesture
+) -> TextMutationResult
+uses effects.memory, capability, io, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_clipboard_v1#CUT")
+pub func clipboard_cut(
+    editor: inout text.editor,
+    gesture: consume surface.user_gesture
+) -> TextMutationResult
+uses effects.memory, capability, io, privacy
+privacy
+
+@surface_text_intrinsic("core.surface_text_clipboard_v1#PASTE")
+pub func clipboard_paste(
+    editor: inout text.editor,
+    gesture: consume surface.user_gesture
+) -> TextMutationResult
+uses effects.memory, capability, io, privacy
+privacy
