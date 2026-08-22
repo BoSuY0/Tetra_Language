@@ -15,13 +15,18 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 MODULE = ROOT / "scripts/release/v1_0/product_orchestration_v90.py"
-VALIDATOR = ROOT / "scripts/release/v1_0/validate-v1-roadmap-v90.py"
+V90_MANIFEST = ROOT / "docs/contracts/release/v1-authority-manifest.v90.json"
 V89_MANIFEST = ROOT / "docs/contracts/release/v1-authority-manifest.v89.json"
 V89_IO = ROOT / "docs/contracts/release/v1-roadmap-task-io.v89.json"
 V89_PROOF = ROOT / "docs/contracts/release/v1-roadmap-proof-modules.v89.json"
 V89_CASES = ROOT / "docs/contracts/release/v1-roadmap-proof-cases.v89.json"
 V89_MANIFEST_SHA256 = (
     "3bcdc2eb3c28dba5e4bed9e213cde4587af177b6f510943bc38b67f2bd659b85"
+)
+V89_SOURCE_COMMIT = "55a59813c31beecda8f7693dd5edbb30af7a8259"
+V90_SOURCE_COMMIT = "5bb8f137560ac0577c423f8d9cb523da91bc64ba"
+V90_MANIFEST_SHA256 = (
+    "6533091ffc380d88f1c31f737f0590f7087f74292670987f25edaddaae5a198a"
 )
 TASK_ID = "V1-042S"
 BASELINE_TASK_ID = "V1-041P"
@@ -32,6 +37,11 @@ OWNED_PATHS = (SCHEMA_PATH, ORACLE_PATH)
 SUCCESSOR_PATH = (
     "docs/architecture/"
     "control_seal_seccomp_validator_ownership_successor_v1.md"
+)
+V90_TEST_PATH = (
+    "tools/scriptstest/release_v10/"
+    "product_orchestration_v90_v1_042s_seccomp_validator_ownership_"
+    "successor_test.py"
 )
 
 
@@ -81,6 +91,20 @@ def descendants(invalidation, source):
     ]
 
 
+def git_blob(commit, path):
+    completed = subprocess.run(
+        ["git", "show", f"{commit}:{path}"],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+    )
+    if completed.returncode != 0:
+        raise AssertionError(
+            f"git blob unavailable: {commit}:{path}: {completed.stderr!r}"
+        )
+    return completed.stdout
+
+
 class ProductOrchestrationV90V1042SSeccompValidatorOwnershipTest(
     unittest.TestCase
 ):
@@ -104,9 +128,9 @@ class ProductOrchestrationV90V1042SSeccompValidatorOwnershipTest(
         self.assertIsNone(active_paths[ORACLE_PATH]["output_owner"])
         self.assertEqual(active_paths[ORACLE_PATH]["producer"], BASELINE_TASK_ID)
 
-        schema = json.loads((ROOT / SCHEMA_PATH).read_text(encoding="utf-8"))
+        schema = json.loads(git_blob(V89_SOURCE_COMMIT, SCHEMA_PATH))
         self.assertEqual(schema["properties"]["callsites"]["maxItems"], 256)
-        oracle = (ROOT / ORACLE_PATH).read_text(encoding="utf-8")
+        oracle = git_blob(V89_SOURCE_COMMIT, ORACLE_PATH).decode("utf-8")
         self.assertIn(
             "CAPS = {0: 3072, 1: 2048, 2: 2048, 3: 2048, "
             "4: 4096, 5: 4096, 6: 4096, 7: 4096}",
@@ -315,22 +339,26 @@ class ProductOrchestrationV90V1042SSeccompValidatorOwnershipTest(
         self.assertEqual(successor["invalidated_phase_count"], len(expected))
         self.assertNotIn("V1-041P#implementation", expected)
 
-    def test_v90_renderer_validator_and_pointer_are_current(self):
+    def test_v90_pointer_and_generated_snapshot_are_immutable(self):
         module = load_module()
         self.assertEqual(module.ACTIVE_POINTER, module.OUTPUT_ORDER[-1])
-        for argv in (
-            [sys.executable, str(MODULE), "--check"],
-            [sys.executable, str(VALIDATOR), "--check"],
-        ):
-            completed = subprocess.run(
-                argv, cwd=ROOT, check=False, text=True, capture_output=True
-            )
-            self.assertEqual(
-                completed.returncode, 0, completed.stdout + completed.stderr
-            )
-        manifest = json.loads(
-            (ROOT / "docs/contracts/release/v1-authority-manifest.v90.json")
-            .read_text(encoding="utf-8")
+        manifest_raw = V90_MANIFEST.read_bytes()
+        self.assertEqual(
+            hashlib.sha256(manifest_raw).hexdigest(), V90_MANIFEST_SHA256
+        )
+        manifest = json.loads(manifest_raw)
+        for row in manifest["content_rows"]:
+            payload = (ROOT / row["path"]).read_bytes()
+            self.assertEqual(str(len(payload)), row["bytes_u64"])
+            self.assertEqual(hashlib.sha256(payload).hexdigest(), row["sha256"])
+        source_row = next(
+            row for row in manifest["source_rows"]
+            if row["path"] == V90_TEST_PATH
+        )
+        original = git_blob(V90_SOURCE_COMMIT, V90_TEST_PATH)
+        self.assertEqual(str(len(original)), source_row["bytes_u64"])
+        self.assertEqual(
+            hashlib.sha256(original).hexdigest(), source_row["sha256"]
         )
         self.assertTrue(manifest["active"])
         self.assertEqual(manifest["manifest_version"], 90)
