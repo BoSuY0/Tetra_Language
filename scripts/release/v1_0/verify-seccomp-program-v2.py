@@ -31,7 +31,7 @@ JGT = 0x25
 JGE = 0x35
 JA = 0x05
 RET = 0x06
-CAPS = {0: 3072, 1: 2048, 2: 2048, 3: 2048, 4: 4096, 5: 4096, 6: 4096, 7: 4096}
+CAPS = {0: 3072, 1: 3072, 2: 2048, 3: 3072, 4: 4096, 5: 4096, 6: 4096, 7: 4096}
 KINDS = {0: "B0", 1: "C1", 2: "W2", 3: "R2", 4: "H0", 5: "H1", 6: "H2", 7: "H3"}
 PROGRAM_NAMES = [
     *[f"C{variant}_{kind}" for variant in range(1, 8) for kind in ("B0", "C1", "W2", "R2")],
@@ -300,7 +300,7 @@ def validate_domain(
 
 def validate_template(value: dict[str, Any]) -> None:
     fixed_hex(value["linux_uapi_sha256"], 64, "linux_uapi_sha256")
-    callsites_raw = array_value(value["callsites"], 1, 256, "callsites")
+    callsites_raw = array_value(value["callsites"], 1, 272, "callsites")
     sources_raw = array_value(value["sources"], 1, 256, "sources")
     rules_raw = array_value(value["rules"], 1, 512, "rules")
     programs_raw = array_value(value["programs"], 32, 32, "programs")
@@ -338,7 +338,7 @@ def validate_template(value: dict[str, Any]) -> None:
         sources[source_id] = row
 
     required_sources: dict[str, tuple[str, int, int | None]] = {
-        "C5_TERMINAL_MSG_TUPLES": ("CANDIDATE", 5, 8),
+        "C5_TERMINAL_MSG_TUPLES": ("CANDIDATE", 5, 10),
         "C5_ADOPTION_TUPLES": ("CANDIDATE", 5, 9),
         "C5_RECEIPT_TUPLES": ("CANDIDATE", 5, 7),
         "C5_PROC_OPEN_TUPLES": ("CANDIDATE", 5, 33),
@@ -353,14 +353,15 @@ def validate_template(value: dict[str, Any]) -> None:
         "C6_PROC_MEM_PREAD_TUPLES": ("WORKER", 6, 22),
         "C6_RESULT_WRITE_SEAL_TUPLES": ("WORKER", 6, 10),
         "C6_CLOSE_EXIT_TUPLES": ("WORKER", 6, 29),
-        "C7_TERMINAL_MSG_TUPLES": ("CONTROLLER", 7, 10),
-        # The architecture enumerates these operation families but does not
-        # invent an aggregate count. Each family is closed and nonempty.
-        "C7_CHILD_LAUNCH_TUPLES": ("CONTROLLER", 7, None),
-        "C7_TRACE_DEADLINE_TUPLES": ("CONTROLLER", 7, None),
-        "C7_POST_READY_OBJECT_TUPLES": ("CONTROLLER", 7, None),
-        "C7_STOP_CONT_REAP_TUPLES": ("CONTROLLER", 7, None),
-        "C7_RESULT_VERIFY_CLOSE_TUPLES": ("CONTROLLER", 7, None),
+        "C7_TERMINAL_MSG_TUPLES": ("CONTROLLER", 7, 12),
+        "C7_CHILD_LAUNCH_TUPLES": ("CONTROLLER", 7, 18),
+        "C7_TRACE_DEADLINE_TUPLES": ("CONTROLLER", 7, 5),
+        "C7_POST_READY_OBJECT_TUPLES": ("CONTROLLER", 7, 39),
+        "C7_RECEIPT_READBACK_FSTAT_TUPLES": ("CONTROLLER", 7, 2),
+        "C7_RECEIPT_READBACK_PREAD64_TUPLES": ("CONTROLLER", 7, 1),
+        "C7_RECEIPT_READBACK_FCNTL_TUPLES": ("CONTROLLER", 7, 3),
+        "C7_STOP_CONT_REAP_TUPLES": ("CONTROLLER", 7, 11),
+        "C7_RESULT_VERIFY_CLOSE_TUPLES": ("CONTROLLER", 7, 35),
     }
     for source_id, (role, variant, count) in required_sources.items():
         source = sources.get(source_id)
@@ -519,9 +520,9 @@ def validate_template(value: dict[str, Any]) -> None:
         raise ContractError("H3 active clone deny set mismatch")
 
     message_numbers = {
-        5: (46, 47, 47, 46, 47, 46, 46, 47),
+        5: (46, 47, 47, 46, 47, 46, 47, 46, 46, 47),
         6: (47, 46, 47, 47, 47, 46, 47, 46, 47),
-        7: (47, 46, 46, 47, 46, 47, 46, 46, 47, 46),
+        7: (47, 46, 46, 47, 46, 47, 46, 46, 47, 46, 47, 46),
     }
     for variant, numbers in message_numbers.items():
         role = {5: "CANDIDATE", 6: "WORKER", 7: "CONTROLLER"}[variant]
@@ -555,7 +556,7 @@ def validate_template(value: dict[str, Any]) -> None:
     }
     message_rule_ids = {
         f"C{variant}M{index:02d}"
-        for variant, count in ((5, 8), (6, 9), (7, 10))
+        for variant, count in ((5, 10), (6, 9), (7, 12))
         for index in range(count)
     }
     for rule_id, rule in rules.items():
@@ -697,7 +698,7 @@ def validate_control_source_closure(
                     raise ContractError(
                         f"control source {source_id} row {row} syscall mismatch"
                     )
-        for index in range({5: 8, 6: 9, 7: 10}[variant]):
+        for index in range({5: 10, 6: 9, 7: 12}[variant]):
             if f"C{variant}M{index:02d}" not in member_ids:
                 raise ContractError(f"selected control program {program_name} misses a message row")
 
@@ -723,6 +724,16 @@ def validate_control_source_closure(
 
     pread_rows: set[int] = set()
     pread_callsites: set[str] = set()
+    pread_lengths = (
+        4096, 4096, 65536, 65536, 65536, 65536,
+        65536, 65536, 65536, 65536, 4096,
+    )
+    pread_offsets = (
+        0x10000000, 0x10002000,
+        0x20000000, 0x20010000, 0x20020000,
+        0x20030000, 0x20040000, 0x20050000,
+        0x20060000, 0x20070000, 0x20080000,
+    )
     for member in programs["C6_W2"]["members"]:
         rule = rules[member["rule_id"]]
         for tuple_row in rule["tuples"]:
@@ -739,9 +750,15 @@ def validate_control_source_closure(
                 or len(rule["tuples"]) != 1
                 or row in pread_rows
                 or rule["callsite_id"] in pread_callsites
-                or any(
-                    not exact_source_domain(tuple_row["args"][argument], "C6_PROC_MEM_PREAD_TUPLES", row, argument)
-                    for argument in range(4)
+                or not exact_literal_domain(tuple_row["args"][0], 201)
+                or not exact_source_domain(
+                    tuple_row["args"][1], "C6_PROC_MEM_PREAD_TUPLES", row, 1
+                )
+                or not exact_literal_domain(
+                    tuple_row["args"][2], pread_lengths[row % 11]
+                )
+                or not exact_literal_domain(
+                    tuple_row["args"][3], pread_offsets[row % 11]
                 )
                 or not exact_literal_domain(tuple_row["args"][4], 0)
                 or not exact_literal_domain(tuple_row["args"][5], 0)
@@ -1113,17 +1130,17 @@ def validate_resolved_control_values(
     if variant not in (5, 6, 7):
         return
     message_rows = sources[f"C{variant}_TERMINAL_MSG_TUPLES"]
-    wanted_count = {5: 8, 6: 9, 7: 10}[variant]
+    wanted_count = {5: 10, 6: 9, 7: 12}[variant]
     if len(message_rows) != wanted_count or any(len(row) != 3 for row in message_rows):
         raise ContractError(f"resolved C{variant} message inventory mismatch")
     wanted_fds = {
-        5: (3, 3, 3, 3, 3, 196, 196, 196),
+        5: (3, 3, 3, 3, 3, 3, 3, 196, 196, 196),
         6: (3, 3, 3, 199, 199, 199, 199, 3, 3),
     }
     wanted_flags = {
-        5: (0, 0, 0x40000000, 0, 0, 0, 0, 0),
+        5: (0, 0, 0x40000000, 0, 0, 0, 0, 0, 0, 0),
         6: (0x40000000, 0, 0, 0x40000000, 0, 0, 0, 0, 0),
-        7: (0x40000000, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+        7: (0x40000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
     }[variant]
     message_pointer = message_rows[0][1]
     for index, row in enumerate(message_rows):
@@ -1142,9 +1159,9 @@ def validate_resolved_control_values(
         worker_fd = message_rows[4][0]
         if candidate_fd == worker_fd:
             raise ContractError("resolved C7 peer descriptors alias")
-        if any(message_rows[index][0] != candidate_fd for index in (1, 2, 3, 6)):
+        if any(message_rows[index][0] != candidate_fd for index in (1, 2, 3, 7, 8, 9)):
             raise ContractError("resolved C7 candidate message fd topology mismatch")
-        if any(message_rows[index][0] != worker_fd for index in (5, 7, 8, 9)):
+        if any(message_rows[index][0] != worker_fd for index in (5, 6, 10, 11)):
             raise ContractError("resolved C7 worker message fd topology mismatch")
     if variant == 6:
         validate_resolved_worker_preads(sources["C6_PROC_MEM_PREAD_TUPLES"])
@@ -1739,7 +1756,7 @@ def validate_production_policy(
     ):
         raise ContractError("production resolved role/root binding mismatch")
 
-    callsites = array_value(policy["callsites"], 1, 256, "production callsites")
+    callsites = array_value(policy["callsites"], 1, 272, "production callsites")
     callsite_ids: set[str] = set()
     post_ips: set[int] = set()
     elf_digests: set[str] = set()
@@ -1760,13 +1777,16 @@ def validate_production_policy(
         load_biases.add(row["load_bias"])
     if len(elf_digests) != 1 or len(load_biases) != 1:
         raise ContractError("production policy callsites do not bind one ELF owner")
-    required_message_callsites = {f"C{expected_variant}M{index:02d}" for index in range({5: 8, 6: 9, 7: 10}[expected_variant])}
+    required_message_callsites = {
+        f"C{expected_variant}M{index:02d}"
+        for index in range({5: 10, 6: 9, 7: 12}[expected_variant])
+    }
     if not required_message_callsites.issubset(callsite_ids):
         raise ContractError("production policy misses a frozen message callsite")
 
     required_sources = {
         5: {
-            "C5_TERMINAL_MSG_TUPLES": 8, "C5_ADOPTION_TUPLES": 9,
+            "C5_TERMINAL_MSG_TUPLES": 10, "C5_ADOPTION_TUPLES": 9,
             "C5_RECEIPT_TUPLES": 7, "C5_PROC_OPEN_TUPLES": 33,
             "C5_CLOSE_PROOF_TUPLES": 16, "C5_SELF_STOP_TUPLES": 3,
             "C5_POST_CONT_TUPLES": 5,
@@ -1778,9 +1798,13 @@ def validate_production_policy(
             "C6_RESULT_WRITE_SEAL_TUPLES": 10, "C6_CLOSE_EXIT_TUPLES": 29,
         },
         7: {
-            "C7_TERMINAL_MSG_TUPLES": 10, "C7_CHILD_LAUNCH_TUPLES": None,
-            "C7_TRACE_DEADLINE_TUPLES": None, "C7_POST_READY_OBJECT_TUPLES": None,
-            "C7_STOP_CONT_REAP_TUPLES": None, "C7_RESULT_VERIFY_CLOSE_TUPLES": None,
+            "C7_TERMINAL_MSG_TUPLES": 12, "C7_CHILD_LAUNCH_TUPLES": 18,
+            "C7_TRACE_DEADLINE_TUPLES": 5, "C7_POST_READY_OBJECT_TUPLES": 39,
+            "C7_RECEIPT_READBACK_FSTAT_TUPLES": 2,
+            "C7_RECEIPT_READBACK_PREAD64_TUPLES": 1,
+            "C7_RECEIPT_READBACK_FCNTL_TUPLES": 3,
+            "C7_STOP_CONT_REAP_TUPLES": 11,
+            "C7_RESULT_VERIFY_CLOSE_TUPLES": 35,
         },
     }[expected_variant]
     source_rows: dict[str, list[list[int]]] = {}

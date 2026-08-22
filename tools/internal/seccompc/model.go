@@ -1,5 +1,5 @@
 // Package seccompc implements the deterministic symbolic classic-BPF policy
-// compiler frozen by ADR-SECCOMP-COMPILER-V2 and its active W2/R2 cap successors.
+// compiler frozen by ADR-SECCOMP-COMPILER-V2 and its active cap successors.
 package seccompc
 
 import (
@@ -18,7 +18,7 @@ const (
 	ObjectByteLimit       = uint32(65_536)
 	TemplateByteLimit     = 524_288
 	ResolvedByteLimit     = 2_097_152
-	MaximumCallsites      = 256
+	MaximumCallsites      = 272
 	MaximumRules          = 512
 	MaximumSources        = 256
 	MaximumTupleRows      = 2_048
@@ -335,11 +335,11 @@ func stageKind(kind string) (uint8, uint32, error) {
 	case "B0":
 		return 0, 3072, nil
 	case "C1":
-		return 1, 2048, nil
+		return 1, 3072, nil
 	case "W2":
 		return 2, 2048, nil
 	case "R2":
-		return 3, 2048, nil
+		return 3, 3072, nil
 	case "H0":
 		return 4, 4096, nil
 	case "H1":

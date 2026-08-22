@@ -26,6 +26,9 @@ import (
 )
 
 func main() {
+	if kernelInstallChildRequested(os.Args[1:]) {
+		os.Exit(runKernelInstallChild(os.Args[1:]))
+	}
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "compile-seccomp-policy:", err)
 		os.Exit(1)
@@ -34,7 +37,7 @@ func main() {
 
 func run(arguments []string) error {
 	if len(arguments) == 0 {
-		return errors.New("usage: compile-seccomp-policy <compile|resolve|verify> [flags]")
+		return errors.New("usage: compile-seccomp-policy <compile|resolve|verify|finalize> [flags]")
 	}
 	switch arguments[0] {
 	case "compile":
@@ -43,6 +46,8 @@ func run(arguments []string) error {
 		return runResolve(arguments[1:])
 	case "verify":
 		return runVerify(arguments[1:])
+	case "finalize":
+		return runFinalize(arguments[1:])
 	default:
 		return fmt.Errorf("unknown subcommand %q", arguments[0])
 	}
@@ -340,76 +345,11 @@ func runResolve(arguments []string) error {
 }
 
 func resolveManifestRole(template *seccompc.Template, bundle *seccompc.Bundle, role seccompc.ManifestRole) (*seccompc.ResolvedPolicy, error) {
-	roleUpper := strings.ToUpper(role.Role)
 	elfRaw, err := readRegularNoFollow(role.ELFOwner.Path, 1<<30)
 	if err != nil {
 		return nil, err
 	}
-	elfSHA := sha256.Sum256(elfRaw)
-	if hex.EncodeToString(elfSHA[:]) != role.ELFOwner.SHA256 {
-		return nil, errors.New("final ELF digest mismatch")
-	}
-	loadBias, err := strconv.ParseUint(role.ELFOwner.LoadBias, 16, 64)
-	if err != nil || fmt.Sprintf("%016x", loadBias) != role.ELFOwner.LoadBias {
-		return nil, errors.New("ELF load bias is not canonical u64 hex")
-	}
-	elfFile, err := elf.NewFile(bytes.NewReader(elfRaw))
-	if err != nil {
-		return nil, err
-	}
-	defer elfFile.Close()
-	if elfFile.Class != elf.ELFCLASS64 || elfFile.Data != elf.ELFDATA2LSB ||
-		elfFile.Machine != elf.EM_X86_64 || (elfFile.Type != elf.ET_EXEC && elfFile.Type != elf.ET_DYN) {
-		return nil, errors.New("final ELF is not little-endian ELF64 x86-64 ET_EXEC/ET_DYN")
-	}
-	resolved := &seccompc.ResolvedPolicy{
-		Schema: seccompc.ResolvedPolicySchema, ABI: 3, Target: seccompc.Target,
-		TemplateSHA256: hex.EncodeToString(bundle.TemplateSHA256[:]),
-		Variant:        role.Variant, Role: roleUpper, ELFSetSHA256: role.ELFOwner.ELFSetSHA256,
-		Sources: cloneResolvedSources(role.Sources),
-	}
-	for _, callsite := range role.Callsites {
-		definition := findTemplateCallsite(template.Callsites, callsite.ID)
-		if definition == nil || definition.Role != roleUpper || definition.Symbol != callsite.Symbol ||
-			definition.Section != callsite.Section || definition.SyscallOffset != callsite.SyscallOffset {
-			return nil, fmt.Errorf("manifest callsite %s does not match template", callsite.ID)
-		}
-		symbol, functionBytes, err := exactHiddenFunction(elfFile, callsite.Symbol, callsite.Section)
-		if err != nil {
-			return nil, err
-		}
-		offset, _ := strconv.ParseUint(callsite.SyscallOffset, 16, 32)
-		syscallAddress, postLabel, err := exactSyscallInFunction(symbol, functionBytes, offset)
-		if err != nil {
-			return nil, fmt.Errorf("callsite %s: %w", callsite.ID, err)
-		}
-		if err := rejectELFRelocationOverlap(elfFile, syscallAddress, postLabel); err != nil {
-			return nil, fmt.Errorf("callsite %s: %w", callsite.ID, err)
-		}
-		postIP, err := checkedAddU64(loadBias, postLabel)
-		if err != nil {
-			return nil, fmt.Errorf("callsite %s post-IP: %w", callsite.ID, err)
-		}
-		resolved.Callsites = append(resolved.Callsites, seccompc.ResolvedCallsite{
-			ID: callsite.ID, ELFSHA256: role.ELFOwner.SHA256,
-			LoadBias: role.ELFOwner.LoadBias, PostIP: fmt.Sprintf("%016x", postIP), Opcode: "0f05",
-		})
-	}
-	sort.Slice(resolved.Callsites, func(i, j int) bool { return resolved.Callsites[i].ID < resolved.Callsites[j].ID })
-	sort.Slice(resolved.Sources, func(i, j int) bool { return resolved.Sources[i].ID < resolved.Sources[j].ID })
-	for _, artifact := range bundle.Programs {
-		if artifact.Variant == role.Variant {
-			resolved.Programs = append(resolved.Programs, seccompc.ResolvedProgram{
-				Kind: artifact.Kind, Profile: artifact.Profile,
-				SemanticIRSHA256: hex.EncodeToString(artifact.SemanticIRSHA256[:]),
-				ObjectSHA256:     hex.EncodeToString(artifact.ObjectSHA256[:]),
-			})
-		}
-	}
-	if err := seccompc.ValidateResolvedPolicy(resolved, template, bundle); err != nil {
-		return nil, err
-	}
-	return resolved, nil
+	return seccompc.ResolveManifestRoleBytes(template, bundle, role, elfRaw)
 }
 
 type independentOracleResult struct {
@@ -437,6 +377,16 @@ type compilerReceiptOptions struct {
 	OracleResult         *independentOracleResult
 	MutationCount        int
 	MutationRoot         [32]byte
+	Production           *compilerProductionEvidence
+}
+
+type compilerProductionEvidence struct {
+	CallsiteManifestSHA256  [32]byte
+	FinalELFSetSHA256       [32]byte
+	InstalledProgramSHA256  []string
+	KernelReceiptSHA256     [32]byte
+	NegativeCampaignSHA256  [32]byte
+	KernelInstallationCount int
 }
 
 type compilerRuntimeIdentity struct {
@@ -450,7 +400,7 @@ type compilerRuntimeIdentity struct {
 }
 
 func compilerReceipt(bundle *seccompc.Bundle, options compilerReceiptOptions) ([]byte, error) {
-	if options.Status != "COMPILED" && options.Status != "SYMBOLIC_PASS" {
+	if options.Status != "COMPILED" && options.Status != "SYMBOLIC_PASS" && options.Status != "PASS" {
 		return nil, fmt.Errorf("unsupported compiler receipt status %q", options.Status)
 	}
 	if options.EvidenceMode == "" || len(options.ResidualNonclaims) == 0 {
@@ -463,6 +413,9 @@ func compilerReceipt(bundle *seccompc.Bundle, options compilerReceiptOptions) ([
 	identity, err := collectCompilerRuntimeIdentity()
 	if err != nil {
 		return nil, err
+	}
+	if options.Status == "PASS" && identity.GitTreeState != "CLEAN" {
+		return nil, errors.New("production compiler receipt requires a clean Git tree")
 	}
 	programs := make([]map[string]any, 0, len(bundle.Programs))
 	for _, artifact := range bundle.Programs {
@@ -579,7 +532,48 @@ func compilerReceipt(bundle *seccompc.Bundle, options compilerReceiptOptions) ([
 		receipt["exhaustive_projected_rows_per_program"] = oracle.ExhaustiveProjectedRowsPerProgram
 		receipt["differential_records_per_program"] = oracle.DifferentialRecordsPerProgram
 	}
+	if options.Status == "PASS" {
+		production := options.Production
+		if production == nil || options.EvidenceMode != "REAL_PINNED_KERNEL" ||
+			!equalStrings(options.ResidualNonclaims, []string{"NO_PRODUCT_IMAGE_CLAIM"}) ||
+			options.OracleResult == nil || len(options.ResolvedPolicySHA256) != 3 ||
+			len(production.InstalledProgramSHA256) != 3 ||
+			production.KernelInstallationCount != seccompc.ProgramCount ||
+			production.CallsiteManifestSHA256 == ([32]byte{}) ||
+			production.FinalELFSetSHA256 == ([32]byte{}) ||
+			production.KernelReceiptSHA256 == ([32]byte{}) ||
+			production.NegativeCampaignSHA256 == ([32]byte{}) {
+			return nil, errors.New("production compiler receipt lacks exact real-kernel evidence")
+		}
+		selected := []string{"C5_R2", "C6_W2", "C7_R2"}
+		for index, name := range selected {
+			want, ok := options.FinalProgramSHA256[name]
+			if !ok || production.InstalledProgramSHA256[index] != hex.EncodeToString(want[:]) {
+				return nil, fmt.Errorf("installed program root mismatch for %s", name)
+			}
+		}
+		receipt["callsite_manifest_sha256"] = hex.EncodeToString(production.CallsiteManifestSHA256[:])
+		receipt["final_elf_set_sha256"] = hex.EncodeToString(production.FinalELFSetSHA256[:])
+		receipt["installed_program_sha256"] = append([]string(nil), production.InstalledProgramSHA256...)
+		receipt["kernel_receipt_sha256"] = hex.EncodeToString(production.KernelReceiptSHA256[:])
+		receipt["negative_campaign_sha256"] = hex.EncodeToString(production.NegativeCampaignSHA256[:])
+		receipt["kernel_installation_count"] = production.KernelInstallationCount
+	} else if options.Production != nil {
+		return nil, errors.New("non-production compiler receipt contains production evidence")
+	}
 	return seccompc.MarshalCanonical(receipt)
+}
+
+func equalStrings(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
 }
 
 func cloneResolvedSources(sources []seccompc.ResolvedSource) []seccompc.ResolvedSource {

@@ -11,6 +11,85 @@ import (
 	"testing"
 )
 
+func TestMain(m *testing.M) {
+	if kernelInstallChildRequested(os.Args[1:]) {
+		os.Exit(runKernelInstallChild(os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+func TestTerminalControlSealFinalizeCLIRequiresEveryExplicitInput(t *testing.T) {
+	arguments := []string{
+		"--template", "template.json",
+		"--callsite-manifest", "manifest.json",
+		"--object-dir", "objects",
+		"--candidate", "candidate.json",
+		"--worker", "worker.json",
+		"--controller", "controller.json",
+		"--symbolic-receipt", "symbolic.json",
+		"--oracle", "scripts/release/v1_0/verify-seccomp-program-v2.py",
+		"--receipt", "production.json",
+	}
+	options, err := parseFinalizeOptions(arguments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if options.SymbolicReceipt == options.Receipt {
+		t.Fatal("finalizer aliases symbolic and production receipts")
+	}
+	for index := 0; index < len(arguments); index += 2 {
+		mutated := append([]string(nil), arguments...)
+		mutated = append(mutated[:index], mutated[index+2:]...)
+		if _, err := parseFinalizeOptions(mutated); err == nil {
+			t.Fatalf("finalizer accepted missing option %s", arguments[index])
+		}
+	}
+	aliased := append([]string(nil), arguments...)
+	aliased[len(aliased)-1] = "symbolic.json"
+	if _, err := parseFinalizeOptions(aliased); err == nil {
+		t.Fatal("finalizer accepted an in-place symbolic receipt overwrite")
+	}
+}
+
+func TestTerminalControlSealKernelInstallerUsesFreshFailClosedChildren(t *testing.T) {
+	allow := testSockFilterBytes(0x06, 0x7fff0000)
+	outcome, err := installOneKernelProgram(allow)
+	if err != nil || outcome != "EXIT_0_AFTER_INSTALL" {
+		t.Fatalf("ALLOW installation = %q, %v", outcome, err)
+	}
+	kill := testSockFilterBytes(0x06, 0x80000000)
+	outcome, err = installOneKernelProgram(kill)
+	if err != nil || outcome != "SIGSYS_AFTER_INSTALL" {
+		t.Fatalf("KILL installation = %q, %v", outcome, err)
+	}
+	invalidOpcode := testSockFilterBytes(0xffff, 0)
+	if err := rejectOneKernelProgram(invalidOpcode, 22); err != nil {
+		t.Fatalf("invalid opcode was not rejected with EINVAL: %v", err)
+	}
+	outOfBoundsJump := append(
+		testSockFilterBytes(0x05, 10),
+		testSockFilterBytes(0x06, 0x7fff0000)...,
+	)
+	if err := rejectOneKernelProgram(outOfBoundsJump, 22); err != nil {
+		t.Fatalf("out-of-bounds jump was not rejected with EINVAL: %v", err)
+	}
+	tooLong := make([]byte, 4097*8)
+	for index := 0; index < 4097; index++ {
+		binary.LittleEndian.PutUint16(tooLong[index*8:index*8+2], 0x06)
+		binary.LittleEndian.PutUint32(tooLong[index*8+4:index*8+8], 0x7fff0000)
+	}
+	if err := rejectOneKernelProgram(tooLong, 22); err != nil {
+		t.Fatalf("4097-instruction path was not rejected with EINVAL: %v", err)
+	}
+}
+
+func testSockFilterBytes(code uint16, value uint32) []byte {
+	raw := make([]byte, 8)
+	binary.LittleEndian.PutUint16(raw[:2], code)
+	binary.LittleEndian.PutUint32(raw[4:8], value)
+	return raw
+}
+
 func TestParseVariantsRequiresExactClosedInventory(t *testing.T) {
 	want := []uint8{0, 1, 2, 3, 4, 5, 6, 7}
 	got, err := parseVariants("0,1,2,3,4,5,6,7")
@@ -77,6 +156,7 @@ func TestCommandSurfaceFailsClosed(t *testing.T) {
 		{"compile"},
 		{"resolve"},
 		{"verify"},
+		{"finalize"},
 	} {
 		if err := run(arguments); err == nil {
 			t.Fatalf("incomplete command %v passed", arguments)

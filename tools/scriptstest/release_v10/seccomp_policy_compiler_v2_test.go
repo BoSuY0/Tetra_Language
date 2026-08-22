@@ -30,6 +30,288 @@ func seccompV2SourceExact(sourceID string, row, field uint16) seccompc.Domain {
 	}}
 }
 
+func seccompV2ArgumentFields(sourceID string) []seccompc.SourceField {
+	fields := make([]seccompc.SourceField, 6)
+	for argument := range fields {
+		width := uint8(64)
+		if argument == 0 &&
+			(strings.HasPrefix(sourceID, "C5_") ||
+				strings.HasPrefix(sourceID, "C6_")) {
+			width = 32
+		}
+		fields[argument] = seccompc.SourceField{
+			ID:    fmt.Sprintf("ARG%d", argument),
+			Width: width,
+		}
+	}
+	return fields
+}
+
+func seccompV2SourceArgs(
+	sourceID string,
+	row uint16,
+	fieldCount int,
+) []seccompc.Domain {
+	args := make([]seccompc.Domain, 6)
+	for argument := 0; argument < fieldCount; argument++ {
+		args[argument] = seccompV2SourceExact(
+			sourceID,
+			row,
+			uint16(argument),
+		)
+	}
+	for argument := fieldCount; argument < len(args); argument++ {
+		args[argument] = seccompV2Exact(0)
+	}
+	return args
+}
+
+func seccompV2OperationArgs(sourceID string, row uint16) []seccompc.Domain {
+	sourceMask := uint8(0x3f)
+	sourceFields := [6]uint16{0, 1, 2, 3, 4, 5}
+	var literals [6]uint64
+	switch sourceID {
+	case "C5_ADOPTION_TUPLES":
+		sourceMask = 0x01
+		switch row {
+		case 0, 3, 5, 8:
+			literals[1] = 1
+		case 1:
+			literals[1], literals[2] = 199, 0x80000
+		case 6:
+			literals[1], literals[2] = 200, 0x80000
+		}
+	case "C5_RECEIPT_TUPLES":
+		sourceMask = 0x01
+		switch row {
+		case 0, 3:
+			sourceMask, sourceFields[1] = 0x02, 1
+			literals[0], literals[2] = 199, 160
+		case 1:
+			literals[1], literals[2] = 1033, 15
+		case 2:
+			literals[1] = 1034
+		case 4:
+			sourceMask, sourceFields[1] = 0x02, 1
+			literals[0] = 199
+		case 5:
+			literals[1] = 1
+		case 6:
+			literals[1] = 3
+		}
+	case "C5_PROC_OPEN_TUPLES":
+		switch {
+		case row < 6:
+			sourceMask, literals[1] = 0x01, 1
+		case row < 12:
+			sourceMask, sourceFields[1], sourceFields[2] = 0x06, 1, 2
+			literals[0], literals[3] = 200, 24
+		default:
+			sourceMask = 0x01
+			switch (row - 12) % 3 {
+			case 0:
+				sourceMask, sourceFields[1] = 0x02, 1
+				literals[0] = 200 + uint64((row-12)/3)
+			case 1:
+				literals[1] = 1
+			case 2:
+				literals[1] = 3
+			}
+		}
+	case "C5_CLOSE_PROOF_TUPLES":
+		sourceMask = 0x01
+		if row%2 == 1 {
+			literals[1] = 1
+		}
+	case "C5_SELF_STOP_TUPLES":
+		sourceMask = 0x01
+		if row == 2 {
+			sourceMask, literals[2] = 0x03, 19
+		}
+	case "C5_POST_CONT_TUPLES":
+		sourceMask = 0x01
+		if row == 1 {
+			sourceMask, sourceFields[1] = 0x02, 1
+			literals[0] = 0x5005
+		}
+		if row == 3 {
+			literals[1] = 1
+		}
+	case "C6_BOOTSTRAP_FD_AUDIT_TUPLES":
+		sourceMask = 0x01
+		if row < 6 || (row-6)%3 == 1 {
+			literals[1] = 1
+		} else if (row-6)%3 == 0 {
+			sourceMask, sourceFields[1] = 0x02, 1
+			literals[0] = []uint64{192, 193, 194, 197, 198, 199}[(row-6)/3]
+		} else {
+			literals[1] = 3
+		}
+	case "C6_PROC_ADOPTION_AUDIT_TUPLES":
+		sourceMask = 0x01
+		if row < 7 || (row-7)%3 == 1 {
+			literals[1] = 1
+		} else if (row-7)%3 == 0 {
+			sourceMask, sourceFields[1] = 0x02, 1
+			literals[0] = 200 + uint64((row-7)/3)
+		} else {
+			literals[1] = 3
+		}
+	case "C6_RECEIPT_READ_TUPLES":
+		sourceMask, sourceFields[1], literals[0] = 0x02, 1, 192
+		if row == 0 {
+			literals[2] = 1
+		} else {
+			literals[2] = 160
+		}
+	case "C6_PROC_METADATA_READ_TUPLES":
+		sourceMask, sourceFields[1], sourceFields[2] = 0x06, 1, 2
+		literals[0] = 202 + uint64(row)
+	case "C6_PROC_MEM_PREAD_TUPLES":
+		lengths := []uint64{
+			4096, 4096, 65536, 65536, 65536, 65536,
+			65536, 65536, 65536, 65536, 4096,
+		}
+		offsets := []uint64{
+			0x10000000, 0x10002000,
+			0x20000000, 0x20010000, 0x20020000,
+			0x20030000, 0x20040000, 0x20050000,
+			0x20060000, 0x20070000, 0x20080000,
+		}
+		sourceMask, sourceFields[1] = 0x02, 1
+		literals[0], literals[2], literals[3] = 201, lengths[row%11], offsets[row%11]
+	case "C6_RESULT_WRITE_SEAL_TUPLES":
+		fd := uint64(197 + row/5)
+		switch row % 5 {
+		case 0, 4:
+			sourceMask, sourceFields[1], literals[0] = 0x02, 1, fd
+			if row/5 == 0 {
+				literals[2] = 3_178_496
+			} else {
+				sourceMask, sourceFields[2] = 0x06, 2
+			}
+		case 1:
+			sourceMask, literals[1], literals[2] = 0x01, 1033, 15
+		case 2:
+			sourceMask, literals[1] = 0x01, 1034
+		case 3:
+			sourceMask, sourceFields[1], literals[0] = 0x02, 1, fd
+		}
+	case "C6_CLOSE_EXIT_TUPLES":
+		sourceMask = 0x01
+		if row < 28 && row%2 == 1 {
+			literals[1] = 1
+		}
+	case "C7_CHILD_LAUNCH_TUPLES":
+		switch {
+		case row < 2:
+			sourceMask = 0x08
+			literals[0], literals[1] = 1, 0x80005
+		case row < 10:
+			if row%2 == 0 {
+				sourceMask = 0x09
+				literals[1], literals[2], literals[4] = 1, 16, 4
+			} else {
+				sourceMask = 0x19
+				literals[1], literals[2] = 1, 16
+			}
+		case row < 12:
+			sourceMask, literals[1] = 0x01, 88
+		case row < 14:
+			sourceMask, literals[1] = 0x01, 3
+		case row < 16:
+			sourceMask, literals[4] = 0x0f, 0x1000
+		default:
+			sourceMask = 0x01
+		}
+	case "C7_TRACE_DEADLINE_TUPLES":
+		switch row {
+		case 0, 1:
+			sourceMask = 0x07
+		case 2:
+			sourceMask, literals[1] = 0x01, 0x80000
+		case 3:
+			sourceMask, literals[1] = 0x05, 1
+		case 4:
+			sourceMask, literals[2] = 0x03, 8
+		}
+	case "C7_POST_READY_OBJECT_TUPLES":
+		switch {
+		case row < 3:
+			sourceMask, literals[1] = 0x01, 3
+		case row == 3:
+			sourceMask = 0x08
+			literals[0], literals[1] = 1, 0x80005
+		case row == 4 || row == 6:
+			sourceMask = 0x09
+			literals[1], literals[2], literals[4] = 1, 16, 4
+		case row == 5 || row == 7:
+			sourceMask = 0x19
+			literals[1], literals[2] = 1, 16
+		case row < 12:
+			sourceMask, literals[3] = 0x07, 24
+		default:
+			switch (row - 12) % 3 {
+			case 0:
+				sourceMask = 0x03
+			case 1:
+				sourceMask, literals[1] = 0x01, 1
+			case 2:
+				sourceMask, literals[1] = 0x01, 3
+			}
+		}
+	case "C7_STOP_CONT_REAP_TUPLES":
+		switch row {
+		case 0:
+			sourceMask = 0x06
+			literals[0], literals[3] = 3, 0x01000002
+		case 1:
+			sourceMask = 0x06
+			literals[0], literals[3] = 3, 0x01000003
+		case 2:
+			sourceMask = 0x06
+			literals[0], literals[3] = 3, 3
+		case 3:
+			sourceMask, literals[1] = 0x01, 18
+		case 4:
+			sourceMask = 0x06
+			literals[0], literals[3] = 3, 8
+		case 5, 6, 8, 10:
+			sourceMask = 0x06
+			literals[0], literals[3] = 3, 4
+		case 7, 9:
+			sourceMask, literals[1] = 0x01, 9
+		}
+	case "C7_RESULT_VERIFY_CLOSE_TUPLES":
+		switch {
+		case row == 0:
+			sourceMask, literals[2] = 0x03, 3_178_496
+		case row == 1:
+			sourceMask = 0x07
+		case row < 34:
+			sourceMask = 0x01
+			if row%2 == 1 {
+				literals[1] = 1
+			}
+		case row == 34:
+			sourceMask = 0x01
+		}
+	}
+	args := make([]seccompc.Domain, 6)
+	for argument := range args {
+		if sourceMask&(1<<argument) != 0 {
+			args[argument] = seccompV2SourceExact(
+				sourceID,
+				row,
+				sourceFields[argument],
+			)
+		} else {
+			args[argument] = seccompV2Exact(literals[argument])
+		}
+	}
+	return args
+}
+
 func seccompV2RepeatSyscall(number uint32, count int) []uint32 {
 	result := make([]uint32, count)
 	for index := range result {
@@ -47,6 +329,11 @@ func seccompV2RepeatPattern(pattern []uint32, count int) []uint32 {
 }
 
 func seccompV2ControlSyscallSequence(sourceID string) []uint32 {
+	postReady := []uint32{319, 319, 319, 53, 54, 55, 54, 55, 437, 437, 437, 437}
+	postReady = append(postReady, seccompV2RepeatPattern([]uint32{5, 72, 72}, 9)...)
+	resultClose := []uint32{17, 17}
+	resultClose = append(resultClose, seccompV2RepeatPattern([]uint32{3, 72}, 16)...)
+	resultClose = append(resultClose, 231)
 	return map[string][]uint32{
 		"C5_ADOPTION_TUPLES":            {72, 292, 3, 72, 3, 72, 292, 3, 72},
 		"C5_RECEIPT_TUPLES":             {18, 72, 72, 17, 5, 72, 72},
@@ -61,6 +348,14 @@ func seccompV2ControlSyscallSequence(sourceID string) []uint32 {
 		"C6_PROC_MEM_PREAD_TUPLES":      seccompV2RepeatSyscall(17, 22),
 		"C6_RESULT_WRITE_SEAL_TUPLES":   seccompV2RepeatPattern([]uint32{18, 72, 72, 5, 17}, 2),
 		"C6_CLOSE_EXIT_TUPLES":          append(seccompV2RepeatPattern([]uint32{3, 72}, 14), 231),
+		"C7_CHILD_LAUNCH_TUPLES": {
+			53, 53, 54, 55, 54, 55, 54, 55, 54, 55,
+			435, 435, 292, 292, 322, 322, 3, 3,
+		},
+		"C7_TRACE_DEADLINE_TUPLES":      {0, 0, 283, 286, 0},
+		"C7_POST_READY_OBJECT_TUPLES":   postReady,
+		"C7_STOP_CONT_REAP_TUPLES":      {247, 247, 247, 424, 247, 247, 247, 424, 247, 424, 247},
+		"C7_RESULT_VERIFY_CLOSE_TUPLES": resultClose,
 	}[sourceID]
 }
 
@@ -76,37 +371,48 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 		variant uint8
 		count   uint16
 	}{
-		"C5_TERMINAL_MSG_TUPLES":        {"CANDIDATE", 5, 8},
-		"C5_ADOPTION_TUPLES":            {"CANDIDATE", 5, 9},
-		"C5_RECEIPT_TUPLES":             {"CANDIDATE", 5, 7},
-		"C5_PROC_OPEN_TUPLES":           {"CANDIDATE", 5, 33},
-		"C5_CLOSE_PROOF_TUPLES":         {"CANDIDATE", 5, 16},
-		"C5_SELF_STOP_TUPLES":           {"CANDIDATE", 5, 3},
-		"C5_POST_CONT_TUPLES":           {"CANDIDATE", 5, 5},
-		"C6_TERMINAL_MSG_TUPLES":        {"WORKER", 6, 9},
-		"C6_BOOTSTRAP_FD_AUDIT_TUPLES":  {"WORKER", 6, 24},
-		"C6_PROC_ADOPTION_AUDIT_TUPLES": {"WORKER", 6, 28},
-		"C6_RECEIPT_READ_TUPLES":        {"WORKER", 6, 2},
-		"C6_PROC_METADATA_READ_TUPLES":  {"WORKER", 6, 5},
-		"C6_PROC_MEM_PREAD_TUPLES":      {"WORKER", 6, 22},
-		"C6_RESULT_WRITE_SEAL_TUPLES":   {"WORKER", 6, 10},
-		"C6_CLOSE_EXIT_TUPLES":          {"WORKER", 6, 29},
-		"C7_CHILD_LAUNCH_TUPLES":        {"CONTROLLER", 7, 1},
-		"C7_TRACE_DEADLINE_TUPLES":      {"CONTROLLER", 7, 1},
-		"C7_POST_READY_OBJECT_TUPLES":   {"CONTROLLER", 7, 1},
-		"C7_STOP_CONT_REAP_TUPLES":      {"CONTROLLER", 7, 1},
-		"C7_RESULT_VERIFY_CLOSE_TUPLES": {"CONTROLLER", 7, 1},
-		"C7_TERMINAL_MSG_TUPLES":        {"CONTROLLER", 7, 10},
+		"C5_TERMINAL_MSG_TUPLES":             {"CANDIDATE", 5, 10},
+		"C5_ADOPTION_TUPLES":                 {"CANDIDATE", 5, 9},
+		"C5_RECEIPT_TUPLES":                  {"CANDIDATE", 5, 7},
+		"C5_PROC_OPEN_TUPLES":                {"CANDIDATE", 5, 33},
+		"C5_CLOSE_PROOF_TUPLES":              {"CANDIDATE", 5, 16},
+		"C5_SELF_STOP_TUPLES":                {"CANDIDATE", 5, 3},
+		"C5_POST_CONT_TUPLES":                {"CANDIDATE", 5, 5},
+		"C6_TERMINAL_MSG_TUPLES":             {"WORKER", 6, 9},
+		"C6_BOOTSTRAP_FD_AUDIT_TUPLES":       {"WORKER", 6, 24},
+		"C6_PROC_ADOPTION_AUDIT_TUPLES":      {"WORKER", 6, 28},
+		"C6_RECEIPT_READ_TUPLES":             {"WORKER", 6, 2},
+		"C6_PROC_METADATA_READ_TUPLES":       {"WORKER", 6, 5},
+		"C6_PROC_MEM_PREAD_TUPLES":           {"WORKER", 6, 22},
+		"C6_RESULT_WRITE_SEAL_TUPLES":        {"WORKER", 6, 10},
+		"C6_CLOSE_EXIT_TUPLES":               {"WORKER", 6, 29},
+		"C7_CHILD_LAUNCH_TUPLES":             {"CONTROLLER", 7, 18},
+		"C7_TRACE_DEADLINE_TUPLES":           {"CONTROLLER", 7, 5},
+		"C7_POST_READY_OBJECT_TUPLES":        {"CONTROLLER", 7, 39},
+		"C7_RECEIPT_READBACK_FSTAT_TUPLES":   {"CONTROLLER", 7, 2},
+		"C7_RECEIPT_READBACK_PREAD64_TUPLES": {"CONTROLLER", 7, 1},
+		"C7_RECEIPT_READBACK_FCNTL_TUPLES":   {"CONTROLLER", 7, 3},
+		"C7_STOP_CONT_REAP_TUPLES":           {"CONTROLLER", 7, 11},
+		"C7_RESULT_VERIFY_CLOSE_TUPLES":      {"CONTROLLER", 7, 35},
+		"C7_TERMINAL_MSG_TUPLES":             {"CONTROLLER", 7, 12},
 	}
 	for id, spec := range requiredSources {
 		cardinality := make([]uint16, 8)
 		cardinality[spec.variant] = spec.count
-		fields := []seccompc.SourceField{{ID: "VALUE", Width: 32}}
+		fields := seccompV2ArgumentFields(id)
 		if strings.HasSuffix(id, "TERMINAL_MSG_TUPLES") {
 			fields = []seccompc.SourceField{{ID: "FD", Width: 32}, {ID: "MSGHDR", Width: 64}, {ID: "FLAGS", Width: 32}}
 		}
 		if id == "C6_PROC_MEM_PREAD_TUPLES" {
 			fields = []seccompc.SourceField{{ID: "FD", Width: 32}, {ID: "BUFFER", Width: 64}, {ID: "LENGTH", Width: 64}, {ID: "OFFSET", Width: 64}}
+		}
+		switch id {
+		case "C7_RECEIPT_READBACK_FSTAT_TUPLES":
+			fields = []seccompc.SourceField{{ID: "FD", Width: 32}, {ID: "STATBUF", Width: 64}}
+		case "C7_RECEIPT_READBACK_PREAD64_TUPLES":
+			fields = []seccompc.SourceField{{ID: "FD", Width: 32}, {ID: "BUFFER", Width: 64}, {ID: "LENGTH", Width: 64}, {ID: "OFFSET", Width: 64}}
+		case "C7_RECEIPT_READBACK_FCNTL_TUPLES":
+			fields = []seccompc.SourceField{{ID: "FD", Width: 32}, {ID: "COMMAND", Width: 32}, {ID: "ARG", Width: 64}}
 		}
 		template.Sources = append(template.Sources, seccompc.Source{
 			ID: id, Producer: "CONTROL_SEAL", Role: spec.role,
@@ -136,6 +442,33 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 			Relations: []seccompc.Relation{},
 		})
 	}
+	addSourceRule := func(
+		id string,
+		number uint32,
+		sourceID string,
+		rows []uint16,
+		fieldCount uint16,
+		symbol string,
+	) {
+		template.Callsites = append(template.Callsites, seccompc.Callsite{
+			ID: id, Role: "CONTROLLER", Symbol: symbol, Section: ".text",
+			SyscallNR: fmt.Sprintf("%08x", number), SyscallOffset: "00000010",
+			ExpectedOpcode: "0f05", PostIPDelta: 2,
+		})
+		tuples := make([]seccompc.Tuple, len(rows))
+		for index, row := range rows {
+			args := seccompV2SourceArgs(sourceID, row, int(fieldCount))
+			tuples[index] = seccompc.Tuple{
+				ID:       fmt.Sprintf("%s_%02d", sourceID, row),
+				Variants: []uint8{7},
+				Args:     args,
+			}
+		}
+		template.Rules = append(template.Rules, seccompc.Rule{
+			ID: id, Role: "CONTROLLER", SyscallNR: fmt.Sprintf("%08x", number),
+			CallsiteID: id, Tuples: tuples, Relations: []seccompc.Relation{},
+		})
+	}
 	for variant := uint8(1); variant <= 4; variant++ {
 		role := fmt.Sprintf("ROLE%d", variant)
 		args := []seccompc.Domain{seccompV2Exact(uint64(variant)), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0)}
@@ -149,9 +482,9 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 	}
 	messageRoles := map[uint8]string{5: "CANDIDATE", 6: "WORKER", 7: "CONTROLLER"}
 	messageNumbers := map[uint8][]uint32{
-		5: {46, 47, 47, 46, 47, 46, 46, 47},
+		5: {46, 47, 47, 46, 47, 46, 47, 46, 46, 47},
 		6: {47, 46, 47, 47, 47, 46, 47, 46, 47},
-		7: {47, 46, 46, 47, 46, 47, 46, 46, 47, 46},
+		7: {47, 46, 46, 47, 46, 47, 46, 46, 47, 46, 47, 46},
 	}
 	for variant := uint8(5); variant <= 7; variant++ {
 		for index, number := range messageNumbers[variant] {
@@ -182,13 +515,9 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 			}
 			for row := uint16(0); row < source.CardinalityByVariant[variant]; row++ {
 				id := fmt.Sprintf("%s_%02d", source.ID, row)
-				args := []seccompc.Domain{seccompV2SourceExact(source.ID, row, 0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0)}
+				args := seccompV2OperationArgs(source.ID, row)
 				if source.ID == "C6_PROC_MEM_PREAD_TUPLES" {
 					id = fmt.Sprintf("C6_PREAD_%02d", row)
-					args = []seccompc.Domain{
-						seccompV2SourceExact(source.ID, row, 0), seccompV2SourceExact(source.ID, row, 1),
-						seccompV2SourceExact(source.ID, row, 2), seccompV2SourceExact(source.ID, row, 3), seccompV2Exact(0), seccompV2Exact(0),
-					}
 				}
 				addRule(id, source.Role, variant, numbers[row], args, strings.ToLower("tetra_"+id))
 			}
@@ -218,7 +547,7 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 				for _, row := range rowsByNumber[number] {
 					tuples = append(tuples, seccompc.Tuple{
 						ID: fmt.Sprintf("%s_%02d", source.ID, row), Variants: []uint8{variant},
-						Args: []seccompc.Domain{seccompV2SourceExact(source.ID, row, 0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0)},
+						Args: seccompV2OperationArgs(source.ID, row),
 					})
 				}
 				template.Rules = append(template.Rules, seccompc.Rule{
@@ -228,27 +557,63 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 			}
 			continue
 		}
-		groupNumber := map[string]uint32{
-			"C7_CHILD_LAUNCH_TUPLES": 435, "C7_TRACE_DEADLINE_TUPLES": 283,
-			"C7_POST_READY_OBJECT_TUPLES": 319, "C7_STOP_CONT_REAP_TUPLES": 247,
-			"C7_RESULT_VERIFY_CLOSE_TUPLES": 17,
-		}[source.ID]
-		callsiteID := source.ID
-		template.Callsites = append(template.Callsites, seccompc.Callsite{
-			ID: callsiteID, Role: source.Role, Symbol: strings.ToLower("tetra_" + callsiteID), Section: ".text",
-			SyscallNR: fmt.Sprintf("%08x", groupNumber), SyscallOffset: "00000010", ExpectedOpcode: "0f05", PostIPDelta: 2,
-		})
-		tuples := make([]seccompc.Tuple, 0, source.CardinalityByVariant[variant])
-		for row := uint16(0); row < source.CardinalityByVariant[variant]; row++ {
-			tuples = append(tuples, seccompc.Tuple{
-				ID: fmt.Sprintf("%s_%02d", source.ID, row), Variants: []uint8{variant},
-				Args: []seccompc.Domain{seccompV2SourceExact(source.ID, row, 0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0)},
-			})
+		if variant == 7 {
+			switch source.ID {
+			case "C7_RECEIPT_READBACK_FSTAT_TUPLES":
+				addSourceRule(
+					"C7_RECEIPT_READBACK_BEFORE_FSTAT",
+					5,
+					source.ID,
+					[]uint16{0},
+					2,
+					"tetra_c7_receipt_readback_before_fstat",
+				)
+				addSourceRule(
+					"C7_RECEIPT_READBACK_AFTER_FSTAT",
+					5,
+					source.ID,
+					[]uint16{1},
+					2,
+					"tetra_c7_receipt_readback_after_fstat",
+				)
+				continue
+			case "C7_RECEIPT_READBACK_PREAD64_TUPLES":
+				addSourceRule(
+					"C7_RECEIPT_READBACK_PREAD64",
+					17,
+					source.ID,
+					[]uint16{0},
+					4,
+					"tetra_c7_receipt_readback_pread64",
+				)
+				continue
+			case "C7_RECEIPT_READBACK_FCNTL_TUPLES":
+				addSourceRule(
+					"C7_RECEIPT_READBACK_GET_SEALS",
+					72,
+					source.ID,
+					[]uint16{0, 1, 2},
+					3,
+					"tetra_c7_receipt_readback_get_seals",
+				)
+				continue
+			}
 		}
-		template.Rules = append(template.Rules, seccompc.Rule{
-			ID: source.ID, Role: source.Role, SyscallNR: fmt.Sprintf("%08x", groupNumber), CallsiteID: callsiteID,
-			Tuples: tuples, Relations: []seccompc.Relation{},
-		})
+		numbers := seccompV2ControlSyscallSequence(source.ID)
+		if len(numbers) != int(source.CardinalityByVariant[variant]) {
+			t.Fatalf("missing syscall sequence for %s", source.ID)
+		}
+		for row := uint16(0); row < source.CardinalityByVariant[variant]; row++ {
+			id := fmt.Sprintf("%s_%02d", source.ID, row)
+			addRule(
+				id,
+				source.Role,
+				variant,
+				numbers[row],
+				seccompV2OperationArgs(source.ID, row),
+				strings.ToLower("tetra_"+id),
+			)
+		}
 	}
 	for index := 0; index < 8; index++ {
 		id := fmt.Sprintf("HOST_CLONE_%02d", index)
@@ -415,7 +780,7 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 		"--template", templatePath, "--object-dir", cliObjects, "--receipt", cliReceipt,
 	)
 	command.Dir = root
-	command.Env = append(os.Environ(), "GOCACHE=/home/tetra/.cache/tetra-language/go-build-v1-041p-integration")
+	command.Env = os.Environ()
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compiler CLI: %v\n%s", err, output)
 	}
@@ -453,7 +818,7 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 		"--oracle", "scripts/release/v1_0/verify-seccomp-program-v2.py", "--out", verifyOutput,
 	)
 	command.Dir = root
-	command.Env = append(os.Environ(), "GOCACHE=/home/tetra/.cache/tetra-language/go-build-v1-041p-integration")
+	command.Env = os.Environ()
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compiler full verification: %v\n%s", err, output)
 	}
@@ -626,9 +991,9 @@ func TestSeccompPolicyCompilerV2ContractSchemasClosedDraft202012(t *testing.T) {
 		"schema": "tetra.control-seal.seccomp-callsite-manifest.v1", "abi": 1,
 		"target": "linux-x64", "compiler_projection_sha256": digest,
 		"roles": []any{
-			seccompSchemaRole("candidate", 5, "C5_R2", 8, digest),
+			seccompSchemaRole("candidate", 5, "C5_R2", 10, digest),
 			seccompSchemaRole("worker", 6, "C6_W2", 9, digest),
-			seccompSchemaRole("controller", 7, "C7_R2", 10, digest),
+			seccompSchemaRole("controller", 7, "C7_R2", 12, digest),
 		},
 	}
 	final := map[string]any{
@@ -650,7 +1015,7 @@ func TestSeccompPolicyCompilerV2ContractSchemasClosedDraft202012(t *testing.T) {
 	}{
 		{"docs/contracts/release/seccomp-policy-template.v3.schema.json", "template.json", json.RawMessage(templateRaw)},
 		{"docs/contracts/release/seccomp-resolved-policy.v3.schema.json", "resolved.json", json.RawMessage(resolvedRaw)},
-		{"docs/contracts/release/control-seal-seccomp-callsite-manifest.v1.schema.json", "manifest.json", manifest},
+		{"docs/contracts/release/control-seal-seccomp-callsite-manifest.v2.schema.json", "manifest.json", manifest},
 		{"docs/contracts/release/control-seal-seccomp-final.v1.schema.json", "final.json", final},
 	}
 	arguments := []string{
@@ -740,15 +1105,15 @@ func TestSeccompPolicyCompilerV2IndependentOracleControlSourceClosure(t *testing
 	relationOnly := *template
 	relationOnly.Rules = append([]seccompc.Rule(nil), template.Rules...)
 	for index := range relationOnly.Rules {
-		if relationOnly.Rules[index].ID != "C7_CHILD_LAUNCH_TUPLES" {
+		if relationOnly.Rules[index].ID != "C7_CHILD_LAUNCH_TUPLES_00" {
 			continue
 		}
 		rule := relationOnly.Rules[index]
 		rule.Tuples = append([]seccompc.Tuple(nil), rule.Tuples...)
 		tuple := rule.Tuples[0]
 		tuple.Args = append([]seccompc.Domain(nil), tuple.Args...)
-		source := tuple.Args[0].Value
-		tuple.Args[0] = seccompV2Exact(0)
+		source := tuple.Args[3].Value
+		tuple.Args[3] = seccompV2Exact(0)
 		rule.Tuples[0] = tuple
 		rule.Relations = []seccompc.Relation{{
 			Kind: "PTR_PLUS_LEN_WITHIN", PtrArg: 0, LenArg: 1,
@@ -843,44 +1208,57 @@ func TestSeccompPolicyCompilerV2IndependentOracleControlSourceClosure(t *testing
 		t.Fatalf("independent oracle accepted candidate callsite reuse: %s", output)
 	}
 
-	widened := *template
-	widened.Sources = append([]seccompc.Source(nil), template.Sources...)
-	for index := range widened.Sources {
-		if widened.Sources[index].ID != "C7_CHILD_LAUNCH_TUPLES" {
+	wrongCardinality := *template
+	wrongCardinality.Sources = append([]seccompc.Source(nil), template.Sources...)
+	for index := range wrongCardinality.Sources {
+		if wrongCardinality.Sources[index].ID != "C7_CHILD_LAUNCH_TUPLES" {
 			continue
 		}
-		source := widened.Sources[index]
+		source := wrongCardinality.Sources[index]
 		source.CardinalityByVariant = append([]uint16(nil), source.CardinalityByVariant...)
 		source.CardinalityByVariant[7] = 2
-		widened.Sources[index] = source
+		wrongCardinality.Sources[index] = source
 	}
-	widened.Rules = append([]seccompc.Rule(nil), template.Rules...)
-	for index := range widened.Rules {
-		if widened.Rules[index].ID != "C7_CHILD_LAUNCH_TUPLES" {
-			continue
+	keepChildLaunchRule := func(id string) bool {
+		if !strings.HasPrefix(id, "C7_CHILD_LAUNCH_TUPLES_") {
+			return true
 		}
-		rule := widened.Rules[index]
-		rule.Tuples = append([]seccompc.Tuple(nil), rule.Tuples...)
-		rule.Tuples = append(rule.Tuples, seccompc.Tuple{
-			ID: "C7_CHILD_LAUNCH_TUPLES_01", Variants: []uint8{7},
-			Args: []seccompc.Domain{
-				seccompV2SourceExact("C7_CHILD_LAUNCH_TUPLES", 1, 0),
-				seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0),
-				seccompV2Exact(0), seccompV2Exact(0),
-			},
-		})
-		widened.Rules[index] = rule
+		return id == "C7_CHILD_LAUNCH_TUPLES_00" ||
+			id == "C7_CHILD_LAUNCH_TUPLES_01"
 	}
-	widenedRaw, err := seccompc.MarshalCanonical(&widened)
+	wrongCardinality.Rules = make([]seccompc.Rule, 0, len(template.Rules)-16)
+	for _, rule := range template.Rules {
+		if keepChildLaunchRule(rule.ID) {
+			wrongCardinality.Rules = append(wrongCardinality.Rules, rule)
+		}
+	}
+	wrongCardinality.Callsites = make([]seccompc.Callsite, 0, len(template.Callsites)-16)
+	for _, callsite := range template.Callsites {
+		if keepChildLaunchRule(callsite.ID) {
+			wrongCardinality.Callsites = append(wrongCardinality.Callsites, callsite)
+		}
+	}
+	wrongCardinality.Programs = append([]seccompc.Program(nil), template.Programs...)
+	for index := range wrongCardinality.Programs {
+		program := wrongCardinality.Programs[index]
+		program.Members = make([]seccompc.ProgramMember, 0, len(program.Members))
+		for _, member := range wrongCardinality.Programs[index].Members {
+			if keepChildLaunchRule(member.RuleID) {
+				program.Members = append(program.Members, member)
+			}
+		}
+		wrongCardinality.Programs[index] = program
+	}
+	wrongCardinalityRaw, err := seccompc.MarshalCanonical(&wrongCardinality)
 	if err != nil {
 		t.Fatal(err)
 	}
-	widenedPath := filepath.Join(t.TempDir(), "c7-count-two.json")
-	if err := os.WriteFile(widenedPath, widenedRaw, 0o600); err != nil {
+	wrongCardinalityPath := filepath.Join(t.TempDir(), "c7-count-two.json")
+	if err := os.WriteFile(wrongCardinalityPath, wrongCardinalityRaw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := runSeccompOracleTemplateLoad(root, widenedPath); err != nil {
-		t.Fatalf("independent oracle rejected enumerated C7 cardinality two: %v\n%s", err, output)
+	if output, err := runSeccompOracleTemplateLoad(root, wrongCardinalityPath); err == nil {
+		t.Fatalf("independent oracle accepted C7 cardinality two: %s", output)
 	}
 }
 

@@ -901,11 +901,20 @@ func ValidateCallsiteManifest(manifest *CallsiteManifest) error {
 	wantRoles := []string{"candidate", "worker", "controller"}
 	wantVariants := []uint8{5, 6, 7}
 	wantPrograms := []string{"C5_R2", "C6_W2", "C7_R2"}
-	wantMessageCounts := []uint16{8, 9, 10}
+	wantMessageCounts := []uint16{10, 9, 12}
 	wantPlans := [][]string{
 		{"C5_ADOPTION_TUPLES", "C5_RECEIPT_TUPLES", "C5_PROC_OPEN_TUPLES", "C5_CLOSE_PROOF_TUPLES", "C5_SELF_STOP_TUPLES", "C5_POST_CONT_TUPLES"},
 		{"C6_BOOTSTRAP_FD_AUDIT_TUPLES", "C6_PROC_ADOPTION_AUDIT_TUPLES", "C6_RECEIPT_READ_TUPLES", "C6_PROC_METADATA_READ_TUPLES", "C6_PROC_MEM_PREAD_TUPLES", "C6_RESULT_WRITE_SEAL_TUPLES", "C6_CLOSE_EXIT_TUPLES"},
-		{"C7_CHILD_LAUNCH_TUPLES", "C7_TRACE_DEADLINE_TUPLES", "C7_POST_READY_OBJECT_TUPLES", "C7_STOP_CONT_REAP_TUPLES", "C7_RESULT_VERIFY_CLOSE_TUPLES"},
+		{
+			"C7_CHILD_LAUNCH_TUPLES",
+			"C7_TRACE_DEADLINE_TUPLES",
+			"C7_POST_READY_OBJECT_TUPLES",
+			"C7_RECEIPT_READBACK_FSTAT_TUPLES",
+			"C7_RECEIPT_READBACK_PREAD64_TUPLES",
+			"C7_RECEIPT_READBACK_FCNTL_TUPLES",
+			"C7_STOP_CONT_REAP_TUPLES",
+			"C7_RESULT_VERIFY_CLOSE_TUPLES",
+		},
 	}
 	for index, role := range manifest.Roles {
 		if role.Role != wantRoles[index] || role.Variant != wantVariants[index] ||
@@ -1167,18 +1176,18 @@ func validateResolvedControlSources(policy *ResolvedPolicy, definitions map[stri
 }
 
 func validateResolvedMessageRows(variant uint8, rows [][]uint64) error {
-	wantCount := map[uint8]int{5: 8, 6: 9, 7: 10}[variant]
+	wantCount := map[uint8]int{5: 10, 6: 9, 7: 12}[variant]
 	if len(rows) != wantCount {
 		return fmt.Errorf("resolved C%d message inventory has %d rows, want %d", variant, len(rows), wantCount)
 	}
 	wantFDs := map[uint8][]uint64{
-		5: {3, 3, 3, 3, 3, 196, 196, 196},
+		5: {3, 3, 3, 3, 3, 3, 3, 196, 196, 196},
 		6: {3, 3, 3, 199, 199, 199, 199, 3, 3},
 	}
 	wantFlags := map[uint8][]uint64{
-		5: {0, 0, 0x40000000, 0, 0, 0, 0, 0},
+		5: {0, 0, 0x40000000, 0, 0, 0, 0, 0, 0, 0},
 		6: {0x40000000, 0, 0, 0x40000000, 0, 0, 0, 0, 0},
-		7: {0x40000000, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		7: {0x40000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 	}
 	var messagePointer uint64
 	for index, row := range rows {
@@ -1203,12 +1212,12 @@ func validateResolvedMessageRows(variant uint8, rows [][]uint64) error {
 	if variant == 7 {
 		candidateFD := rows[0][0]
 		workerFD := rows[4][0]
-		for _, index := range []int{1, 2, 3, 6} {
+		for _, index := range []int{1, 2, 3, 7, 8, 9} {
 			if rows[index][0] != candidateFD {
 				return fmt.Errorf("resolved C7 candidate message row %d fd mismatch", index)
 			}
 		}
-		for _, index := range []int{5, 7, 8, 9} {
+		for _, index := range []int{5, 6, 10, 11} {
 			if rows[index][0] != workerFD {
 				return fmt.Errorf("resolved C7 worker message row %d fd mismatch", index)
 			}
@@ -1454,14 +1463,14 @@ func applySyntheticControlValues(template *Template, policy *ResolvedPolicy, val
 	}
 	messageID := fmt.Sprintf("C%d_TERMINAL_MSG_TUPLES", policy.Variant)
 	fds := map[uint8][]uint64{
-		5: {3, 3, 3, 3, 3, 196, 196, 196},
+		5: {3, 3, 3, 3, 3, 3, 3, 196, 196, 196},
 		6: {3, 3, 3, 199, 199, 199, 199, 3, 3},
-		7: {301, 301, 301, 301, 302, 302, 301, 302, 302, 302},
+		7: {301, 301, 301, 301, 302, 302, 302, 301, 301, 301, 302, 302},
 	}[policy.Variant]
 	flags := map[uint8][]uint64{
-		5: {0, 0, 0x40000000, 0, 0, 0, 0, 0},
+		5: {0, 0, 0x40000000, 0, 0, 0, 0, 0, 0, 0},
 		6: {0x40000000, 0, 0, 0x40000000, 0, 0, 0, 0, 0},
-		7: {0x40000000, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		7: {0x40000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 	}[policy.Variant]
 	messagePointer := uint64(0x0000000080000000) + uint64(policy.Variant)*0x10000 + 2320
 	for row := range fds {
@@ -1693,8 +1702,8 @@ type controlSourceSpec struct {
 
 func controlSourceSpecs() []controlSourceSpec {
 	messageFields := []SourceField{{ID: "FD", Width: 32}, {ID: "MSGHDR", Width: 64}, {ID: "FLAGS", Width: 32}}
-	return []controlSourceSpec{
-		{id: "C5_TERMINAL_MSG_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 8, fields: messageFields},
+	specs := []controlSourceSpec{
+		{id: "C5_TERMINAL_MSG_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 10, fields: messageFields},
 		{id: "C5_ADOPTION_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 9},
 		{id: "C5_RECEIPT_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 7},
 		{id: "C5_PROC_OPEN_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 33},
@@ -1709,16 +1718,40 @@ func controlSourceSpecs() []controlSourceSpec {
 		{id: "C6_PROC_MEM_PREAD_TUPLES", role: "WORKER", variant: 6, exactCount: 22, fields: []SourceField{{ID: "FD", Width: 32}, {ID: "BUFFER", Width: 64}, {ID: "LENGTH", Width: 64}, {ID: "OFFSET", Width: 64}}},
 		{id: "C6_RESULT_WRITE_SEAL_TUPLES", role: "WORKER", variant: 6, exactCount: 10},
 		{id: "C6_CLOSE_EXIT_TUPLES", role: "WORKER", variant: 6, exactCount: 29},
-		{id: "C7_TERMINAL_MSG_TUPLES", role: "CONTROLLER", variant: 7, exactCount: 10, fields: messageFields},
-		// The architecture deliberately enumerates the five controller families
-		// by operation instead of freezing an invented aggregate count. They must
-		// be nonempty, exact-cardinality sources and every row must be active.
-		{id: "C7_CHILD_LAUNCH_TUPLES", role: "CONTROLLER", variant: 7, minimum: 1},
-		{id: "C7_TRACE_DEADLINE_TUPLES", role: "CONTROLLER", variant: 7, minimum: 1},
-		{id: "C7_POST_READY_OBJECT_TUPLES", role: "CONTROLLER", variant: 7, minimum: 1},
-		{id: "C7_STOP_CONT_REAP_TUPLES", role: "CONTROLLER", variant: 7, minimum: 1},
-		{id: "C7_RESULT_VERIFY_CLOSE_TUPLES", role: "CONTROLLER", variant: 7, minimum: 1},
+		{id: "C7_TERMINAL_MSG_TUPLES", role: "CONTROLLER", variant: 7, exactCount: 12, fields: messageFields},
+		{id: "C7_CHILD_LAUNCH_TUPLES", role: "CONTROLLER", variant: 7, exactCount: 18},
+		{id: "C7_TRACE_DEADLINE_TUPLES", role: "CONTROLLER", variant: 7, exactCount: 5},
+		{id: "C7_POST_READY_OBJECT_TUPLES", role: "CONTROLLER", variant: 7, exactCount: 39},
+		{
+			id: "C7_RECEIPT_READBACK_FSTAT_TUPLES", role: "CONTROLLER",
+			variant: 7, exactCount: 2,
+			fields: []SourceField{{ID: "FD", Width: 32}, {ID: "STATBUF", Width: 64}},
+		},
+		{
+			id: "C7_RECEIPT_READBACK_PREAD64_TUPLES", role: "CONTROLLER",
+			variant: 7, exactCount: 1,
+			fields: []SourceField{
+				{ID: "FD", Width: 32}, {ID: "BUFFER", Width: 64},
+				{ID: "LENGTH", Width: 64}, {ID: "OFFSET", Width: 64},
+			},
+		},
+		{
+			id: "C7_RECEIPT_READBACK_FCNTL_TUPLES", role: "CONTROLLER",
+			variant: 7, exactCount: 3,
+			fields: []SourceField{
+				{ID: "FD", Width: 32}, {ID: "COMMAND", Width: 32},
+				{ID: "ARG", Width: 64},
+			},
+		},
+		{id: "C7_STOP_CONT_REAP_TUPLES", role: "CONTROLLER", variant: 7, exactCount: 11},
+		{id: "C7_RESULT_VERIFY_CLOSE_TUPLES", role: "CONTROLLER", variant: 7, exactCount: 35},
 	}
+	for index := range specs {
+		if len(specs[index].fields) == 0 {
+			specs[index].fields = controlSealArgumentFieldsV3(specs[index].id)
+		}
+	}
+	return specs
 }
 
 func validateFrozenControlSources(sources map[string]Source) error {
@@ -1786,11 +1819,11 @@ func validateControlMessageTopology(template *Template, rules map[string]Rule) e
 	}
 	for _, spec := range []messageSpec{
 		{"C5M", "CANDIDATE", 5,
-			[]uint32{46, 47, 47, 46, 47, 46, 46, 47}},
+			[]uint32{46, 47, 47, 46, 47, 46, 47, 46, 46, 47}},
 		{"C6M", "WORKER", 6,
 			[]uint32{47, 46, 47, 47, 47, 46, 47, 46, 47}},
 		{"C7M", "CONTROLLER", 7,
-			[]uint32{47, 46, 46, 47, 46, 47, 46, 46, 47, 46}},
+			[]uint32{47, 46, 46, 47, 46, 47, 46, 46, 47, 46, 47, 46}},
 	} {
 		sourceID := fmt.Sprintf("C%d_TERMINAL_MSG_TUPLES", spec.variant)
 		for index, wantNumber := range spec.numbers {
@@ -1831,8 +1864,8 @@ func validateControlSyscallBoundary(rules map[string]Rule) error {
 		6: syscallSet(0, 3, 5, 17, 18, 46, 47, 72, 231),
 		7: syscallSet(0, 3, 5, 17, 46, 47, 53, 54, 55, 72, 231, 247, 283, 286, 292, 319, 322, 424, 435, 437),
 	}
-	messageRules := make(map[string]struct{}, 27)
-	for variant, count := range map[uint8]int{5: 8, 6: 9, 7: 10} {
+	messageRules := make(map[string]struct{}, 31)
+	for variant, count := range map[uint8]int{5: 10, 6: 9, 7: 12} {
 		for index := 0; index < count; index++ {
 			messageRules[fmt.Sprintf("C%dM%02d", variant, index)] = struct{}{}
 		}
@@ -1919,6 +1952,18 @@ func validateControlPolicyClosure(template *Template, rules map[string]Rule, sou
 					return fmt.Errorf("selected control tuple %s maps to %d source rows, want exactly one", tuple.ID, len(rows))
 				}
 				for row := range rows {
+					source := allowed[row.source]
+					if err := validateControlTupleArguments(
+						tuple,
+						source,
+						row.row,
+					); err != nil {
+						return fmt.Errorf(
+							"selected control tuple %s: %w",
+							tuple.ID,
+							err,
+						)
+					}
 					used[row]++
 				}
 			}
@@ -1926,7 +1971,7 @@ func validateControlPolicyClosure(template *Template, rules map[string]Rule, sou
 				return fmt.Errorf("selected control member %s has no tuple for variant %d", member.RuleID, variant)
 			}
 		}
-		messageCount := map[uint8]int{5: 8, 6: 9, 7: 10}[variant]
+		messageCount := map[uint8]int{5: 10, 6: 9, 7: 12}[variant]
 		for index := 0; index < messageCount; index++ {
 			id := fmt.Sprintf("C%dM%02d", variant, index)
 			if _, ok := memberIDs[id]; !ok {
@@ -1954,8 +1999,47 @@ func validateControlPolicyClosure(template *Template, rules map[string]Rule, sou
 				return err
 			}
 		}
+		if variant == 7 {
+			if err := validateControllerUniqueCallsites(program, rules); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+func validateControlTupleArguments(
+	tuple Tuple,
+	source Source,
+	row uint16,
+) error {
+	if len(source.Fields) > 6 || len(tuple.Args) != 6 {
+		return errors.New("source field count cannot bind six syscall arguments")
+	}
+	expected := controlSealSourceArgsV3(source.ID, row, len(source.Fields))
+	if len(source.Fields) == 6 ||
+		source.ID == "C6_PROC_MEM_PREAD_TUPLES" {
+		expected = controlSealOperationArgsV3(source.ID, row)
+	}
+	for argument := range expected {
+		if !sameControlExactDomain(tuple.Args[argument], expected[argument]) {
+			return fmt.Errorf("argument %d does not match the frozen operation", argument)
+		}
+	}
+	return nil
+}
+
+func sameControlExactDomain(actual, expected Domain) bool {
+	if actual.Kind != "EXACT" || expected.Kind != "EXACT" ||
+		actual.Value.Kind != expected.Value.Kind {
+		return false
+	}
+	if actual.Value.Kind == "LITERAL" {
+		return actual.Value.Value == expected.Value.Value
+	}
+	return actual.Value.SourceID == expected.Value.SourceID &&
+		actual.Value.RowOrdinal == expected.Value.RowOrdinal &&
+		actual.Value.FieldOrdinal == expected.Value.FieldOrdinal
 }
 
 func validateCandidateUniqueCallsites(program Program, rules map[string]Rule) error {
@@ -2074,9 +2158,77 @@ func frozenControlSyscallSequences(variant uint8) map[string][]uint32 {
 			"C6_RESULT_WRITE_SEAL_TUPLES":   repeatControlPattern([]uint32{18, 72, 72, 5, 17}, 2),
 			"C6_CLOSE_EXIT_TUPLES":          append(repeatControlPattern([]uint32{3, 72}, 14), 231),
 		}
+	case 7:
+		postReady := []uint32{319, 319, 319, 53, 54, 55, 54, 55, 437, 437, 437, 437}
+		postReady = append(postReady, repeatControlPattern([]uint32{5, 72, 72}, 9)...)
+		resultClose := []uint32{17, 17}
+		resultClose = append(resultClose, repeatControlPattern([]uint32{3, 72}, 16)...)
+		resultClose = append(resultClose, 231)
+		return map[string][]uint32{
+			"C7_CHILD_LAUNCH_TUPLES": {
+				53, 53, 54, 55, 54, 55, 54, 55, 54, 55,
+				435, 435, 292, 292, 322, 322, 3, 3,
+			},
+			"C7_TRACE_DEADLINE_TUPLES":      {0, 0, 283, 286, 0},
+			"C7_POST_READY_OBJECT_TUPLES":   postReady,
+			"C7_STOP_CONT_REAP_TUPLES":      {247, 247, 247, 424, 247, 247, 247, 424, 247, 424, 247},
+			"C7_RESULT_VERIFY_CLOSE_TUPLES": resultClose,
+		}
 	default:
 		return nil
 	}
+}
+
+func validateControllerUniqueCallsites(program Program, rules map[string]Rule) error {
+	sources := map[string]struct{}{
+		"C7_CHILD_LAUNCH_TUPLES":        {},
+		"C7_TRACE_DEADLINE_TUPLES":      {},
+		"C7_POST_READY_OBJECT_TUPLES":   {},
+		"C7_STOP_CONT_REAP_TUPLES":      {},
+		"C7_RESULT_VERIFY_CLOSE_TUPLES": {},
+	}
+	seenRows := make(map[controlSourceRow]struct{}, 108)
+	seenCallsites := make(map[string]struct{}, 108)
+	for _, member := range program.Members {
+		rule := rules[member.RuleID]
+		for _, tuple := range rule.Tuples {
+			if !containsVariant(tuple.Variants, 7) {
+				continue
+			}
+			var matched controlSourceRow
+			found := false
+			for sourceID := range sources {
+				row, ok := exactSourceRowInArgs(tuple.Args, sourceID)
+				if ok {
+					matched = controlSourceRow{source: sourceID, row: row}
+					found = true
+					break
+				}
+			}
+			if !found {
+				continue
+			}
+			if len(rule.Tuples) != 1 {
+				return fmt.Errorf("controller operation rule %s does not own one tuple", rule.ID)
+			}
+			if _, duplicate := seenRows[matched]; duplicate {
+				return fmt.Errorf("controller source %s row %d is duplicated", matched.source, matched.row)
+			}
+			if _, duplicate := seenCallsites[rule.CallsiteID]; duplicate {
+				return fmt.Errorf("controller operation callsite %s is reused", rule.CallsiteID)
+			}
+			seenRows[matched] = struct{}{}
+			seenCallsites[rule.CallsiteID] = struct{}{}
+		}
+	}
+	if len(seenRows) != 108 || len(seenCallsites) != 108 {
+		return fmt.Errorf(
+			"controller non-message topology has %d rows and %d callsites, want 108 each",
+			len(seenRows),
+			len(seenCallsites),
+		)
+	}
+	return nil
 }
 
 func repeatControlSyscall(number uint32, count int) []uint32 {
@@ -2147,13 +2299,15 @@ func validateWorkerPreadTemplate(program Program, rules map[string]Rule) error {
 			}
 			seenRows[row] = struct{}{}
 			seenCallsites[rule.CallsiteID] = struct{}{}
-			for argument := 0; argument < 4; argument++ {
-				if !isExactSourceDomain(tuple.Args[argument], sourceID, row, uint16(argument)) {
-					return fmt.Errorf("worker proc-mem row %d argument %d is not its exact source field", row, argument)
+			expected := controlSealOperationArgsV3(sourceID, row)
+			for argument := range expected {
+				if !sameControlExactDomain(tuple.Args[argument], expected[argument]) {
+					return fmt.Errorf(
+						"worker proc-mem row %d argument %d differs from the frozen pread64 operation",
+						row,
+						argument,
+					)
 				}
-			}
-			if !isExactLiteralDomain(tuple.Args[4], 0) || !isExactLiteralDomain(tuple.Args[5], 0) {
-				return fmt.Errorf("worker proc-mem row %d does not zero arguments 4 and 5", row)
 			}
 		}
 	}

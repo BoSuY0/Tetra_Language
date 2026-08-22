@@ -339,34 +339,20 @@ func buildSameNumberGroup(
 	groups []callsiteRowGroup,
 	failure target,
 ) target {
-	algebra := newBoolAlgebra(builder)
+	comparisonOrder := exactArgumentComparisonOrder(template, groups)
 	continuation := failure
 	for index := len(groups) - 1; index >= 0; index-- {
 		group := groups[index]
-		var argumentRoot target
-		if rowsContainUnsignedSet(group.rows) {
-			argumentRoot = buildDirectTupleRows(builder, template, group.rows, group.action)
-		} else {
-			formula := terminalTarget(SeccompRetKillProcess)
-			for _, row := range group.rows {
-				formula = algebra.or(formula, algebra.tuple(template, row.tuple))
-			}
-			argumentRoot = algebra.withAction(formula, group.action)
-		}
+		argumentRoot := buildDirectTupleRows(
+			builder,
+			template,
+			group.rows,
+			group.action,
+			comparisonOrder,
+		)
 		continuation = matchDynamicCallsite(builder, group.callsiteIndex, argumentRoot, continuation)
 	}
 	return continuation
-}
-
-func rowsContainUnsignedSet(rows []tupleRow) bool {
-	for _, row := range rows {
-		for _, domain := range row.tuple.Args {
-			if domain.Kind == "UNSIGNED_SET" {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func buildDirectTupleRows(
@@ -374,12 +360,59 @@ func buildDirectTupleRows(
 	template *Template,
 	rows []tupleRow,
 	action uint32,
+	comparisonOrder []int,
 ) target {
+	allExact := true
+	for _, row := range rows {
+		for _, domain := range row.tuple.Args {
+			if domain.Kind != "EXACT" {
+				allExact = false
+				break
+			}
+		}
+	}
+	if allExact {
+		return buildExactTupleRows(
+			builder,
+			template,
+			rows,
+			action,
+			comparisonOrder,
+		)
+	}
 	continuation := terminalTarget(SeccompRetKillProcess)
 	success := terminalTarget(action)
+	suffixStart := len(rows[0].tuple.Args)
+	for argument := suffixStart - 1; argument >= 0; argument-- {
+		common := true
+		for row := 1; row < len(rows); row++ {
+			if !sameCompiledDomain(
+				rows[0].tuple.Args[argument],
+				rows[row].tuple.Args[argument],
+			) {
+				common = false
+				break
+			}
+		}
+		if !common {
+			break
+		}
+		suffixStart = argument
+	}
+	sharedSuccess := success
+	for argument := len(rows[0].tuple.Args) - 1; argument >= suffixStart; argument-- {
+		sharedSuccess = matchDomain(
+			builder,
+			uint32(16+8*argument),
+			rows[0].tuple.Args[argument],
+			template,
+			sharedSuccess,
+			continuation,
+		)
+	}
 	for rowIndex := len(rows) - 1; rowIndex >= 0; rowIndex-- {
-		root := success
-		for argument := len(rows[rowIndex].tuple.Args) - 1; argument >= 0; argument-- {
+		root := sharedSuccess
+		for argument := suffixStart - 1; argument >= 0; argument-- {
 			root = matchDomain(
 				builder,
 				uint32(16+8*argument),
@@ -392,6 +425,218 @@ func buildDirectTupleRows(
 		continuation = root
 	}
 	return continuation
+}
+
+type exactComparison struct {
+	offset    uint32
+	immediate immediateSpec
+}
+
+func exactArgumentComparisonOrder(
+	template *Template,
+	groups []callsiteRowGroup,
+) []int {
+	comparisons := make([][]exactComparison, 0)
+	for _, group := range groups {
+		for _, row := range group.rows {
+			current := make([]exactComparison, 0, 12)
+			for argument, domain := range row.tuple.Args {
+				if domain.Kind != "EXACT" {
+					return nil
+				}
+				words := scalarWords(template, domain.Value)
+				current = append(
+					current,
+					exactComparison{offset: uint32(20 + 8*argument), immediate: words.high},
+					exactComparison{offset: uint32(16 + 8*argument), immediate: words.low},
+				)
+			}
+			comparisons = append(comparisons, current)
+		}
+	}
+	if len(comparisons) == 0 {
+		return nil
+	}
+	order := make([]int, len(comparisons[0]))
+	distinctCounts := make([]int, len(order))
+	for index := range order {
+		order[index] = index
+		values := make(map[string]struct{}, len(comparisons))
+		for row := range comparisons {
+			values[comparisons[row][index].immediate.key()] = struct{}{}
+		}
+		distinctCounts[index] = len(values)
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		left, right := order[i], order[j]
+		if distinctCounts[left] != distinctCounts[right] {
+			return distinctCounts[left] > distinctCounts[right]
+		}
+		leftComparison := comparisons[0][left]
+		rightComparison := comparisons[0][right]
+		leftRank := semanticWordRank(leftComparison.offset)
+		rightRank := semanticWordRank(rightComparison.offset)
+		if leftRank != rightRank {
+			return leftRank < rightRank
+		}
+		return left < right
+	})
+	return order
+}
+
+func buildExactTupleRows(
+	builder *dagBuilder,
+	template *Template,
+	rows []tupleRow,
+	action uint32,
+	comparisonOrder []int,
+) target {
+	comparisons := make([][]exactComparison, len(rows))
+	for rowIndex, row := range rows {
+		comparisons[rowIndex] = make([]exactComparison, 0, 12)
+		for argument, domain := range row.tuple.Args {
+			words := scalarWords(template, domain.Value)
+			comparisons[rowIndex] = append(
+				comparisons[rowIndex],
+				exactComparison{offset: uint32(20 + 8*argument), immediate: words.high},
+				exactComparison{offset: uint32(16 + 8*argument), immediate: words.low},
+			)
+		}
+		if len(comparisonOrder) == len(comparisons[rowIndex]) {
+			ordered := make([]exactComparison, len(comparisonOrder))
+			for index, sourceIndex := range comparisonOrder {
+				ordered[index] = comparisons[rowIndex][sourceIndex]
+			}
+			comparisons[rowIndex] = ordered
+		}
+	}
+	prefixEnd := 0
+	for prefixEnd < len(comparisons[0]) &&
+		allExactComparisonsEqual(comparisons, prefixEnd) {
+		prefixEnd++
+	}
+	suffixStart := len(comparisons[0])
+	for suffixStart > prefixEnd &&
+		allExactComparisonsEqual(comparisons, suffixStart-1) {
+		suffixStart--
+	}
+	failure := terminalTarget(SeccompRetKillProcess)
+	sharedSuccess := terminalTarget(action)
+	for index := len(comparisons[0]) - 1; index >= suffixStart; index-- {
+		comparison := comparisons[0][index]
+		sharedSuccess = builder.node(
+			comparison.offset,
+			OpJumpEqual,
+			comparison.immediate,
+			sharedSuccess,
+			failure,
+		)
+	}
+	continuation := sharedSuccess
+	if prefixEnd < suffixStart {
+		continuation = buildExactComparisonGroups(
+			builder,
+			comparisons,
+			prefixEnd,
+			suffixStart,
+			sharedSuccess,
+			failure,
+		)
+	}
+	for index := prefixEnd - 1; index >= 0; index-- {
+		comparison := comparisons[0][index]
+		continuation = builder.node(
+			comparison.offset,
+			OpJumpEqual,
+			comparison.immediate,
+			continuation,
+			failure,
+		)
+	}
+	return continuation
+}
+
+type exactComparisonGroup struct {
+	rows []int
+}
+
+func buildExactComparisonGroups(
+	builder *dagBuilder,
+	comparisons [][]exactComparison,
+	prefixEnd int,
+	suffixStart int,
+	success target,
+	failure target,
+) target {
+	groups := make([]exactComparisonGroup, 0, len(comparisons))
+	byTail := make(map[string]int, len(comparisons))
+	for row := range comparisons {
+		var key bytes.Buffer
+		for index := prefixEnd + 1; index < suffixStart; index++ {
+			comparison := comparisons[row][index]
+			fmt.Fprintf(
+				&key,
+				"%08x:%s\x00",
+				comparison.offset,
+				comparison.immediate.key(),
+			)
+		}
+		keyText := key.String()
+		groupIndex, exists := byTail[keyText]
+		if !exists {
+			groupIndex = len(groups)
+			byTail[keyText] = groupIndex
+			groups = append(groups, exactComparisonGroup{})
+		}
+		groups[groupIndex].rows = append(groups[groupIndex].rows, row)
+	}
+	continuation := failure
+	for groupIndex := len(groups) - 1; groupIndex >= 0; groupIndex-- {
+		group := groups[groupIndex]
+		groupSuccess := success
+		firstRow := group.rows[0]
+		for index := suffixStart - 1; index > prefixEnd; index-- {
+			comparison := comparisons[firstRow][index]
+			groupSuccess = builder.node(
+				comparison.offset,
+				OpJumpEqual,
+				comparison.immediate,
+				groupSuccess,
+				continuation,
+			)
+		}
+		groupRoot := continuation
+		for rowIndex := len(group.rows) - 1; rowIndex >= 0; rowIndex-- {
+			comparison := comparisons[group.rows[rowIndex]][prefixEnd]
+			groupRoot = builder.node(
+				comparison.offset,
+				OpJumpEqual,
+				comparison.immediate,
+				groupSuccess,
+				groupRoot,
+			)
+		}
+		continuation = groupRoot
+	}
+	return continuation
+}
+
+func allExactComparisonsEqual(comparisons [][]exactComparison, index int) bool {
+	want := comparisons[0][index]
+	for row := 1; row < len(comparisons); row++ {
+		current := comparisons[row][index]
+		if current.offset != want.offset ||
+			current.immediate.key() != want.immediate.key() {
+			return false
+		}
+	}
+	return true
+}
+
+func sameCompiledDomain(left, right Domain) bool {
+	leftRaw, leftErr := MarshalCanonical(left)
+	rightRaw, rightErr := MarshalCanonical(right)
+	return leftErr == nil && rightErr == nil && bytes.Equal(leftRaw, rightRaw)
 }
 
 func buildSyscallTree(
