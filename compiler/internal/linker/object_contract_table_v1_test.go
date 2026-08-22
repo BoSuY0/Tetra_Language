@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler/internal/actorprogram"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/macho"
 	"tetra_language/compiler/internal/format/pe"
@@ -15,6 +16,54 @@ import (
 	"tetra_language/compiler/internal/linker/linkcore"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
 )
+
+func TestActorProgramRegistryObjectRequirementRootIsExact(t *testing.T) {
+	authority, err := actorprogram.CurrentAuthorityV1()
+	if err != nil {
+		t.Fatalf("current Actor program authority: %v", err)
+	}
+	registry, err := actorprogram.GenerateActorTaskProgramRegistryV1(nil)
+	if err != nil {
+		t.Fatalf("empty Actor program registry: %v", err)
+	}
+	object := objectContractFixtureV1(t, "app", "a", "A")
+	result, err := linkcore.LinkX64ObjectsWithRequirementRootsV1(
+		[]*tobj.Object{object},
+		[]tobj.ObjectRequirementProfileV1{authority.RequiredObjectRequirements},
+		"main",
+		[]byte{0xe8, 0, 0, 0, 0, 0xc3},
+		1,
+		0,
+	)
+	if err != nil {
+		t.Fatalf("link Actor program requirement root: %v", err)
+	}
+	if !result.ObjectContractProfile.HasRequirement(
+		tobj.ObjectRequirementActorEntryABIV1,
+	) || !result.ObjectContractProfile.HasRequirement(
+		tobj.ObjectRequirementActorRuntimeIntegratedV1,
+	) {
+		t.Fatal("linker union omitted the Actor program requirement closure")
+	}
+	want, err := tobj.MergeObjectRequirementProfilesV1(
+		*object.RequirementProfile,
+		authority.RequiredObjectRequirements,
+	)
+	if err != nil {
+		t.Fatalf("expected Actor program requirement union: %v", err)
+	}
+	wantBytes := objectContractTableBytesForTest(t, want)
+	if !bytes.Equal(result.ObjectContractTable, wantBytes) {
+		t.Fatal("linker Actor program requirement union differs")
+	}
+	if err := actorprogram.ValidateActorTaskProgramTargetNoteInputV1(
+		registry.TargetNote,
+		registry.Bytes(),
+		registry.ObjectRequirements,
+	); err != nil {
+		t.Fatalf("empty Actor program target-note input: %v", err)
+	}
+}
 
 func TestObjectContractUnionIsCanonicalAndRDataIsModuleSorted(t *testing.T) {
 	first := objectContractFixtureV1(t, "z.module", "z", "Z")
