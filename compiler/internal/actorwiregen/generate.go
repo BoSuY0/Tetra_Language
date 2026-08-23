@@ -64,6 +64,8 @@ func generateActorWireArtifactsV1() ([]byte, []byte, error) {
 		frameTypes[name] = index + 1
 	}
 	schemaValue := map[string]any{
+		"$comment": "line-length: ignore owner=actor-wire " +
+			"reason=rfc8785-canonical-json review=2027-08-23 canonical-json",
 		"$id":                  "https://tetra.dev/contracts/actors/actor-wire-v1.schema.json",
 		"$schema":              "https://json-schema.org/draft/2020-12/schema",
 		"additionalProperties": false,
@@ -103,11 +105,10 @@ func generateActorWireArtifactsV1() ([]byte, []byte, error) {
 			"stream_prefix_bytes":           4,
 		},
 	}
-	schema, err := json.MarshalIndent(schemaValue, "", "  ")
+	schema, err := json.Marshal(schemaValue)
 	if err != nil {
 		return nil, nil, fmt.Errorf("actorwiregen: marshal schema: %w", err)
 	}
-	schema = append(schema, '\n')
 	return goSource, schema, nil
 }
 

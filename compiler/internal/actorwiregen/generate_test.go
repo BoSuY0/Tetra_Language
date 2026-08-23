@@ -60,13 +60,12 @@ func TestGenerateActorWireArtifactsV1DeterministicAndCurrent(t *testing.T) {
 	if err := json.Unmarshal(schemaA, &document); err != nil {
 		t.Fatalf("generated schema is invalid JSON: %v", err)
 	}
-	canonical, err := json.MarshalIndent(document, "", "  ")
+	canonical, err := json.Marshal(document)
 	if err != nil {
 		t.Fatalf("canonicalize generated schema: %v", err)
 	}
-	canonical = append(canonical, '\n')
 	if !bytes.Equal(schemaA, canonical) {
-		t.Fatal("generated schema is not canonical indented JSON with final LF")
+		t.Fatal("generated schema is not exact RFC 8785 canonical JSON")
 	}
 	metadata, ok := document["x-tetra-wire-v1"].(map[string]any)
 	if !ok {
