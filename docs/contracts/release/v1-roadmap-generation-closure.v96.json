@@ -1,0 +1,160 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v96",
+  "generation": "product-orchestration-v98",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v98.json",
+      "bytes_u64": "969346",
+      "sha256": "165d3b81996de42fd88b5ac6edf09ab13b34db206bd3fb36c74ea3058e5da950"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v98.json",
+      "bytes_u64": "4898260",
+      "sha256": "ad7c87d6d2a48c6caac6b0285915da637346c026e032f10e5eec6b70f0632920"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v97.json",
+      "bytes_u64": "32057",
+      "sha256": "0cff011f78078a7db9977663e15096833c41e2c6c338a9498c6a302ce6684d51"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v97.json",
+      "bytes_u64": "4770800",
+      "sha256": "2343541316ac4a6355dfcdebbed3d6d530dcc02df64683633a65c8b972ebcd11"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v98.json",
+      "bytes_u64": "10694957",
+      "sha256": "c05c6fd84b319aa6e0a44fce08428c8ca269195e8de02fdbd1ceae9e45966281"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v98.json",
+      "bytes_u64": "59178109",
+      "sha256": "4ec488ecf8dd32b6db41304c9d9c4f876501a20f9c3629a424a8ba5879935b08"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v100.json",
+      "bytes_u64": "149189",
+      "sha256": "1a29fb836439fdea2ecd33a34d19563c844963f894903037bf2d4b628819b5a2"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v98.json",
+      "bytes_u64": "87300",
+      "sha256": "77c0ffe5202c803529eaf456a4257786c0115afce3b6339cc122b5c0825bac0a"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v97.json",
+      "bytes_u64": "357680",
+      "sha256": "7b1ab21a8ef0faed5f470db8a24102fc8ea946f47fdc348c2f43251d59c70458"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v98.json",
+      "bytes_u64": "5230",
+      "sha256": "4c4f7c1a9cf3edad477cda9568c55a4cc4d5550cac7738b87def7f47cfe53c58"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v97.json",
+      "bytes_u64": "250806",
+      "sha256": "4db31fd161ed6c5d07b9873a25b33919902fa617bab69a3f2d81ac38a2cf7881"
+    },
+    {
+      "path": "docs/plans/2026-08-23-tetra-v1-product-orchestration-v98-v1-050-surface-host-implementation-boundary-successor.md",
+      "bytes_u64": "542",
+      "sha256": "285f624c53e2cb469fb2066a45255cfd27fa15b13b9c8f431b366885c274cc59"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases-v1-023i.v98.json",
+      "bytes_u64": "362923",
+      "sha256": "62e20d53bd04fc8f9e956c84c852fa36f12e1b0ed5440b3b8ea2a7049823cb53"
+    }
+  ],
+  "member_count": 13,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v97.json",
+      "bytes_u64": "6782",
+      "sha256": "2264b5a5173ad6b0303506122b6d9bf886837e42661c9d511186d10cff3734c4"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v97.py",
+      "bytes_u64": "42882",
+      "sha256": "0e23e168f2ce0cbf120f55049ca4815ead8c3bb341a415c89914f69a03e0f245"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v97.py",
+      "bytes_u64": "1478",
+      "sha256": "e3362fa5c31eb248a53008f1b9a2a1f39317215eaeaede5de1e4ed5f1919d132"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v97_v1_063a_actor_slot_output_phase_successor_test.py",
+      "bytes_u64": "11615",
+      "sha256": "9a54fa73bdf9ba4f944d49360d46615adaeec884475f13f68d2819f8ee71dcee"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v98.py",
+      "bytes_u64": "52735",
+      "sha256": "fa6662e700281dde065a3ba4953e9abf4327ff479b4b27ae2a18e6c5a8594cfc"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v98.py",
+      "bytes_u64": "1478",
+      "sha256": "87f32e711822a026ee26030f6fbbf7ccc50d5ee32b30aa70187d13f394c04847"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v98_v1_050_surface_host_implementation_boundary_successor_test.py",
+      "bytes_u64": "18384",
+      "sha256": "015a0e35423753b4499f6bdb7102e27a702e2bc95a07f99150dbc6449f937818"
+    },
+    {
+      "path": "tools/internal/v1roadmapexec/controller/product.go",
+      "bytes_u64": "12633",
+      "sha256": "5e4ffde377b9ed5ef6fe55752f998ee8a98501fa6a217a3944e18dc88f5bd86c"
+    },
+    {
+      "path": "docs/architecture/surface_execution_and_evidence_v1.md",
+      "bytes_u64": "99186",
+      "sha256": "8ce7f522d31951cb09d7152d31737f39a3e12bc6c2a13439974b86abcb59d4b7"
+    },
+    {
+      "path": "docs/architecture/surface_display_list_v1.md",
+      "bytes_u64": "21661",
+      "sha256": "dd114867f59288155bb082070cfd97b0330adbe5ee0f3e44e836340fae53b16d"
+    },
+    {
+      "path": "docs/architecture/surface_web_host_v1.md",
+      "bytes_u64": "18647",
+      "sha256": "9e1c98e00d51817dcc1d43240cdc9fa3d038f8625da3eb68d058cac13d20bbea"
+    },
+    {
+      "path": "docs/architecture/surface_host_capability_bootstrap_v1.md",
+      "bytes_u64": "34505",
+      "sha256": "2b81b0a363da65b4afb1830a28a54e6921effd9371fc00f689da6b5bbdf6eb24"
+    },
+    {
+      "path": "docs/architecture/native_toolchain_capsule_v2.md",
+      "bytes_u64": "129072",
+      "sha256": "bd485101c9673a6229ece2d5ab0fedacdd0d49406639996b65b5b5f6248c1321"
+    },
+    {
+      "path": "docs/architecture/native_toolchain_capsule_v16.md",
+      "bytes_u64": "5750",
+      "sha256": "b1d118c9783cccd132244b90458535e00b258e55db1b7828186146788a9080d8"
+    },
+    {
+      "path": "docs/architecture/native_toolchain_capsule_v17.md",
+      "bytes_u64": "4603",
+      "sha256": "47efc5f506adfac45c022e075e5240a86014beb4d4d16c8062e869fbfa68db9e"
+    },
+    {
+      "path": "docs/release/v1_0/technical_decision_ledger.md",
+      "bytes_u64": "360744",
+      "sha256": "a871f366a091a52b7ff3fde4416b0ca715f9e02a15e985966b0faec68902139c"
+    },
+    {
+      "path": "docs/architecture/surface_host_implementation_boundary_successor_v1.md",
+      "bytes_u64": "5095",
+      "sha256": "09960cebe1e96e47996df83c51a7655a00f4e41035334da729d60b4aa16cfa7f"
+    }
+  ],
+  "source_row_count": 17
+}
