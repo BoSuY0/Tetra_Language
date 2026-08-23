@@ -677,7 +677,7 @@ func TestQueueConservationV1(t *testing.T) {
 		if _, err := queue.PublishV1(
 			slot,
 			uint64(index),
-			SchedulerQueueExternalWakeV1,
+			SchedulerQueueInitialReadyV1,
 			0,
 		); err != nil {
 			t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64abi"
+	buildactors "tetra_language/compiler/internal/buildruntime/actors"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/parallelrt"
 )
@@ -191,7 +192,7 @@ const (
 func BuildLinuxX64(entries []string) (*tobj.Object, error) {
 	abi := x64abi.LinuxSysV()
 	const linuxMapPrivateAnon = 0x22
-	return buildSysVUnixX64(
+	object, err := buildSysVUnixX64(
 		entries,
 		abi.SysMmap,
 		abi.SysMunmap,
@@ -199,6 +200,13 @@ func BuildLinuxX64(entries []string) (*tobj.Object, error) {
 		true,
 		SurfaceHostIPCOptions{},
 	)
+	if err != nil {
+		return nil, err
+	}
+	if err := buildactors.AppendActorSwitchV2LinuxX64(object); err != nil {
+		return nil, err
+	}
+	return object, nil
 }
 
 type SurfaceHostIPCOptions struct {
@@ -218,7 +226,7 @@ func BuildLinuxX64WithSurfaceHostIPC(
 	}
 	abi := x64abi.LinuxSysV()
 	const linuxMapPrivateAnon = 0x22
-	return buildSysVUnixX64(
+	object, err := buildSysVUnixX64(
 		entries,
 		abi.SysMmap,
 		abi.SysMunmap,
@@ -226,6 +234,13 @@ func BuildLinuxX64WithSurfaceHostIPC(
 		true,
 		opt,
 	)
+	if err != nil {
+		return nil, err
+	}
+	if err := buildactors.AppendActorSwitchV2LinuxX64(object); err != nil {
+		return nil, err
+	}
+	return object, nil
 }
 
 func buildSysVUnixX64(

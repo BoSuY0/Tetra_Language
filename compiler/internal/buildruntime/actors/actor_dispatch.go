@@ -121,6 +121,21 @@ func BuildActorDispatchFunc(
 	}, nil
 }
 
+// BuildActorDispatchFuncV2 builds the scheduler-V2 dispatch entry and inserts
+// migration safe points before its Actor calls. The legacy dispatch builder is
+// intentionally unchanged: a runtime must select V2 as one complete path and
+// must not reinterpret a legacy r15 scheduler pointer as WorkerLocalV1.
+func BuildActorDispatchFuncV2(
+	entries []string,
+	checked *semantics.CheckedProgram,
+) (ir.IRFunc, error) {
+	dispatch, err := BuildActorDispatchFunc(entries, checked)
+	if err != nil {
+		return ir.IRFunc{}, err
+	}
+	return InstrumentActorSafepointsV2(dispatch)
+}
+
 func BuildActorMainEntryIDFunc(mainName string) (ir.IRFunc, error) {
 	if mainName == "" {
 		return ir.IRFunc{}, fmt.Errorf("missing main name")

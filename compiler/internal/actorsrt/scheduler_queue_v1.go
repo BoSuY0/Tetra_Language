@@ -1,9 +1,11 @@
 package actorsrt
 
 import (
+	"encoding/binary"
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"tetra_language/compiler/internal/runtimeabi"
 )
@@ -15,6 +17,12 @@ const (
 	SchedulerMaximumConsecutiveGlobalV1     = 8
 	SchedulerReadyAgeSaturationV1           = 64
 	SchedulerContinuousReadyDispatchBoundV1 = 8_192
+
+	actorActivationDescriptorABIVersionV1 = 1
+	actorActivationDescriptorBytesV1      = 64
+	actorActivationTurnFlagV1             = 1
+	actorActivationCleanupFlagV1          = 2
+	actorActivationSystemFlagV1           = 4
 )
 
 type SchedulerQueueKindV1 uint32
@@ -123,10 +131,12 @@ type schedulerTicketDescriptorV1 struct {
 
 type schedulerTicketRecordV1 struct {
 	attached        bool
+	executable      bool
 	slot            *ActorSlotV1
 	actorGeneration uint64
 	handle          uint64
 	control         atomic.Uint64
+	kernelTicket    *runtimeabi.KernelTicketV1
 	descriptor      schedulerTicketDescriptorV1
 }
 
@@ -169,6 +179,7 @@ type SchedulerQueueV1 struct {
 	parkingMask        uint64
 	parkEpoch          []uint64
 	shutdownGeneration uint64
+	executableRuntime  bool
 }
 
 // NewSchedulerQueueV1 creates queue control only. It does not create workers,
@@ -208,6 +219,32 @@ func (queue *SchedulerQueueV1) AttachPreboundTicketV1(slot *ActorSlotV1) error {
 	}
 	queue.mu.Lock()
 	defer queue.mu.Unlock()
+	if queue.executableRuntime {
+		return fmt.Errorf("SCHEDQUEUE1002 non-executable ticket attachment is closed")
+	}
+	return queue.attachPreboundTicketLockedV1(slot, nil, false)
+}
+
+func (queue *SchedulerQueueV1) attachExecutablePreboundTicketV2(
+	slot *ActorSlotV1,
+	ticket *runtimeabi.KernelTicketV1,
+) error {
+	if queue == nil || slot == nil || ticket == nil {
+		return fmt.Errorf("SCHEDQUEUE1002 executable prebound ticket is missing")
+	}
+	queue.mu.Lock()
+	defer queue.mu.Unlock()
+	if !queue.executableRuntime {
+		return fmt.Errorf("SCHEDQUEUE1002 executable ticket authority is not bound")
+	}
+	return queue.attachPreboundTicketLockedV1(slot, ticket, true)
+}
+
+func (queue *SchedulerQueueV1) attachPreboundTicketLockedV1(
+	slot *ActorSlotV1,
+	ticket *runtimeabi.KernelTicketV1,
+	executable bool,
+) error {
 	if slot.ActorSlot == 0 || slot.ActorSlot > ActorTaskRecordCountV1 ||
 		slot.Generation == 0 ||
 		SchedulerQueueKindV1(slot.ReadyQueueKind.Load()) != SchedulerQueueNoneV1 {
@@ -230,14 +267,204 @@ func (queue *SchedulerQueueV1) AttachPreboundTicketV1(slot *ActorSlotV1) error {
 		return fmt.Errorf("SCHEDQUEUE1006 duplicate activation ticket")
 	}
 	record.attached = true
+	record.executable = executable
 	record.slot = slot
 	record.actorGeneration = slot.Generation
 	record.handle = slot.ReadyTicket
-	record.control.Store(schedulerTicketControlWordV1(
-		SchedulerTicketDormantV1,
-		ticketGeneration,
-	))
+	if executable {
+		controlKind, controlState, controlGeneration, controlOK :=
+			runtimeabi.UnpackKernelTicketControlV1(ticket.Slot.Control.Load())
+		if !controlOK || controlKind != runtimeabi.TicketKindActivationV1 ||
+			runtimeabi.ActivationTicketStateV1(controlState) !=
+				runtimeabi.ActivationTicketDormantV1 ||
+			controlGeneration != ticketGeneration ||
+			ticket.Slot.DomainHandle == 0 ||
+			ticket.Slot.DomainHandle != slot.MemoryDomainHandle ||
+			ticket.Slot.OwnerGeneration != slot.Generation ||
+			ticket.Slot.DescriptorContractDigest !=
+				runtimeabi.ActivationDescriptorDigestBytesV1() ||
+			ticket.Slot.DescriptorStorage != ([96]byte{}) ||
+			ticket.Slot.Flags.Load() != 0 || ticket.Slot.ResultEpoch.Load() != 0 ||
+			ticket.Slot.CancelWord.Load() != uint64(ticketGeneration)<<32 {
+			record.attached = false
+			record.executable = false
+			record.slot = nil
+			record.actorGeneration = 0
+			record.handle = 0
+			return fmt.Errorf("SCHEDQUEUE1006 executable Kernel ticket is not exact DORMANT")
+		}
+		record.kernelTicket = ticket
+	} else {
+		record.control.Store(schedulerTicketControlWordV1(
+			SchedulerTicketDormantV1,
+			ticketGeneration,
+		))
+	}
 	return nil
+}
+
+func (queue *SchedulerQueueV1) bindExecutableRuntimeV2() error {
+	if queue == nil {
+		return fmt.Errorf("SCHEDQUEUE1002 executable queue is missing")
+	}
+	queue.mu.Lock()
+	defer queue.mu.Unlock()
+	if queue.executableRuntime || queue.parkingMask != 0 || queue.workAvailableLockedV1() ||
+		queue.global.reserved != 0 {
+		return fmt.Errorf("SCHEDQUEUE1002 V1-064Q state is not promotable")
+	}
+	for index := range queue.locals {
+		if queue.locals[index].reserved != 0 {
+			return fmt.Errorf("SCHEDQUEUE1002 V1-064Q LOCAL state is not promotable")
+		}
+	}
+	for index := range queue.tickets {
+		if queue.tickets[index].attached {
+			return fmt.Errorf("SCHEDQUEUE1002 V1-064Q ticket state is not promotable")
+		}
+	}
+	queue.executableRuntime = true
+	return nil
+}
+
+func (record *schedulerTicketRecordV1) controlLoadV1() uint64 {
+	if record != nil && record.kernelTicket != nil {
+		return record.kernelTicket.Slot.Control.Load()
+	}
+	if record == nil {
+		return 0
+	}
+	return record.control.Load()
+}
+
+func (record *schedulerTicketRecordV1) controlCASV1(from, to uint64) bool {
+	if record != nil && record.kernelTicket != nil {
+		return record.kernelTicket.Slot.Control.CompareAndSwap(from, to)
+	}
+	return record != nil && record.control.CompareAndSwap(from, to)
+}
+
+func actorActivationDescriptorFlagsV1(source SchedulerQueueSourceV1) (uint32, bool) {
+	switch source {
+	case SchedulerQueueInitialReadyV1, SchedulerQueueCurrentWorkerRescheduleV1:
+		return actorActivationTurnFlagV1, true
+	case SchedulerQueueExternalWakeV1, SchedulerQueueReactorWakeV1:
+		return actorActivationTurnFlagV1 | actorActivationSystemFlagV1, true
+	case SchedulerQueueNonRunningCleanupV1:
+		return actorActivationCleanupFlagV1 | actorActivationSystemFlagV1, true
+	default:
+		return 0, false
+	}
+}
+
+func (record *schedulerTicketRecordV1) exactDescriptorStorageV1(
+	descriptor schedulerTicketDescriptorV1,
+) ([96]byte, bool) {
+	var storage [96]byte
+	if record == nil || record.slot == nil || record.handle == 0 ||
+		descriptor.actorSlot != record.slot.ActorSlot ||
+		descriptor.actorGeneration != record.actorGeneration ||
+		descriptor.preclaimActivationGeneration == 0 ||
+		descriptor.preclaimActivationGeneration > actorLifecycleGenerationMaxV1 ||
+		(descriptor.queueKind != SchedulerQueueLocalV1 &&
+			descriptor.queueKind != SchedulerQueueGlobalV1) ||
+		descriptor.nonExecutable != !record.executable || descriptor.promotionEligible ||
+		record.slot.ProgramEntryID < 0x1000 || record.slot.ProgramEntryID > 0x1fff {
+		return storage, false
+	}
+	ticketGeneration, slotPlusOne, ok := runtimeabi.DecodeKernelHandleV1(record.handle)
+	flags, flagsOK := actorActivationDescriptorFlagsV1(descriptor.source)
+	if !ok || !flagsOK || slotPlusOne != record.slot.ActorSlot {
+		return storage, false
+	}
+	binary.LittleEndian.PutUint32(storage[0:4], actorActivationDescriptorABIVersionV1)
+	binary.LittleEndian.PutUint32(storage[4:8], actorActivationDescriptorBytesV1)
+	binary.LittleEndian.PutUint64(
+		storage[8:16],
+		uint64(uintptr(unsafe.Pointer(record.slot))),
+	)
+	binary.LittleEndian.PutUint64(storage[16:24], descriptor.actorGeneration)
+	binary.LittleEndian.PutUint64(
+		storage[24:32],
+		descriptor.preclaimActivationGeneration,
+	)
+	binary.LittleEndian.PutUint64(storage[32:40], record.handle)
+	binary.LittleEndian.PutUint32(storage[48:52], flags)
+	binary.LittleEndian.PutUint32(storage[52:56], record.slot.ProgramEntryID)
+	binary.LittleEndian.PutUint64(storage[56:64], uint64(ticketGeneration))
+	return storage, true
+}
+
+func (record *schedulerTicketRecordV1) storeDescriptorV1(
+	descriptor schedulerTicketDescriptorV1,
+) bool {
+	if record != nil && !record.executable {
+		if record.slot == nil || descriptor.actorSlot != record.slot.ActorSlot ||
+			descriptor.actorGeneration != record.actorGeneration ||
+			descriptor.preclaimActivationGeneration == 0 ||
+			(descriptor.queueKind != SchedulerQueueLocalV1 &&
+				descriptor.queueKind != SchedulerQueueGlobalV1) ||
+			!descriptor.nonExecutable || descriptor.promotionEligible {
+			return false
+		}
+		record.descriptor = descriptor
+		return true
+	}
+	storage, ok := record.exactDescriptorStorageV1(descriptor)
+	if !ok {
+		return false
+	}
+	if record.executable {
+		if record.kernelTicket == nil ||
+			record.kernelTicket.Slot.DescriptorStorage != ([96]byte{}) ||
+			record.kernelTicket.Slot.Flags.Load() != 0 ||
+			record.kernelTicket.Slot.ResultEpoch.Load() != 0 {
+			return false
+		}
+		state, _, controlOK := schedulerTicketControlStateV1(record)
+		if !controlOK || state != SchedulerTicketReservingV1 {
+			return false
+		}
+		record.kernelTicket.Slot.DescriptorStorage = storage
+	}
+	record.descriptor = descriptor
+	return true
+}
+
+func (record *schedulerTicketRecordV1) clearDescriptorV1() {
+	if record == nil {
+		return
+	}
+	if record.executable {
+		if record.kernelTicket == nil {
+			panic("SCHEDQUEUE1006 executable ticket pointer is missing")
+		}
+		record.kernelTicket.Slot.DescriptorStorage = [96]byte{}
+	}
+	record.descriptor = schedulerTicketDescriptorV1{}
+}
+
+func (record *schedulerTicketRecordV1) prepareCancelGenerationV1(
+	generation uint32,
+	reason uint32,
+) {
+	if record == nil || !record.executable {
+		return
+	}
+	if record.kernelTicket == nil || generation == 0 {
+		panic("SCHEDQUEUE1006 executable cancel generation is invalid")
+	}
+	record.kernelTicket.Slot.CancelWord.Store(uint64(generation)<<32 | uint64(reason))
+}
+
+func (record *schedulerTicketRecordV1) hasExactExecutableDescriptorV1() bool {
+	if record == nil || !record.executable || record.kernelTicket == nil {
+		return record != nil && !record.executable
+	}
+	want, ok := record.exactDescriptorStorageV1(record.descriptor)
+	return ok && record.kernelTicket.Slot.DescriptorStorage == want &&
+		record.kernelTicket.Slot.Flags.Load() == 0 &&
+		record.kernelTicket.Slot.ResultEpoch.Load() == 0
 }
 
 func schedulerTicketControlWordV1(
@@ -262,7 +489,7 @@ func schedulerTicketControlStateV1(
 		return 0, 0, false
 	}
 	kind, state, generation, ok := runtimeabi.UnpackKernelTicketControlV1(
-		record.control.Load(),
+		record.controlLoadV1(),
 	)
 	if !ok || kind != runtimeabi.TicketKindActivationV1 ||
 		state < uint16(SchedulerTicketDormantV1) ||
@@ -281,12 +508,32 @@ func (queue *SchedulerQueueV1) PublishV1(
 	if queue == nil || slot == nil {
 		return SchedulerQueuePublicationV1{}, fmt.Errorf("SCHEDQUEUE1007 queue is missing")
 	}
-	return queue.PublishObservedV1(
+	return queue.publishObservedWithModeV1(
 		slot,
 		actorGeneration,
 		slot.LifecycleWord.Load(),
 		source,
 		workerID,
+		false,
+	)
+}
+
+func (queue *SchedulerQueueV1) publishExecutableV2(
+	slot *ActorSlotV1,
+	actorGeneration uint64,
+	source SchedulerQueueSourceV1,
+	workerID uint32,
+) (SchedulerQueuePublicationV1, error) {
+	if queue == nil || slot == nil {
+		return SchedulerQueuePublicationV1{}, fmt.Errorf("SCHEDQUEUE1007 queue is missing")
+	}
+	return queue.publishObservedWithModeV1(
+		slot,
+		actorGeneration,
+		slot.LifecycleWord.Load(),
+		source,
+		workerID,
+		true,
 	)
 }
 
@@ -296,6 +543,24 @@ func (queue *SchedulerQueueV1) PublishObservedV1(
 	observedLifecycleWord uint64,
 	source SchedulerQueueSourceV1,
 	workerID uint32,
+) (SchedulerQueuePublicationV1, error) {
+	return queue.publishObservedWithModeV1(
+		slot,
+		actorGeneration,
+		observedLifecycleWord,
+		source,
+		workerID,
+		false,
+	)
+}
+
+func (queue *SchedulerQueueV1) publishObservedWithModeV1(
+	slot *ActorSlotV1,
+	actorGeneration uint64,
+	observedLifecycleWord uint64,
+	source SchedulerQueueSourceV1,
+	workerID uint32,
+	executable bool,
 ) (SchedulerQueuePublicationV1, error) {
 	if queue == nil {
 		return SchedulerQueuePublicationV1{}, fmt.Errorf("SCHEDQUEUE1007 queue is missing")
@@ -307,6 +572,7 @@ func (queue *SchedulerQueueV1) PublishObservedV1(
 			slot,
 			actorGeneration,
 			observedLifecycleWord,
+			executable,
 		)
 	if err != nil {
 		return SchedulerQueuePublicationV1{}, err
@@ -334,6 +600,7 @@ func (queue *SchedulerQueueV1) PublishObservedV1(
 			flags,
 			lifecycleWord,
 			workerID,
+			executable,
 		)
 	}
 	targetState, targetFlags, preferLocal, err := queue.publicationPlanLockedV1(
@@ -357,7 +624,7 @@ func (queue *SchedulerQueueV1) PublishObservedV1(
 	if err != nil {
 		return SchedulerQueuePublicationV1{}, err
 	}
-	dormantControl := record.control.Load()
+	dormantControl := record.controlLoadV1()
 	reservingControl := schedulerTicketControlWordV1(
 		SchedulerTicketReservingV1,
 		ticketGeneration,
@@ -365,7 +632,7 @@ func (queue *SchedulerQueueV1) PublishObservedV1(
 	if !runtimeabi.ValidKernelTicketControlTransitionV1(
 		dormantControl,
 		reservingControl,
-	) || !record.control.CompareAndSwap(dormantControl, reservingControl) {
+	) || !record.controlCASV1(dormantControl, reservingControl) {
 		queue.releaseQueueCreditLockedV1(queueKind, ownerWorkerID)
 		return SchedulerQueuePublicationV1{},
 			fmt.Errorf("SCHEDQUEUE1011 ticket reservation CAS lost")
@@ -402,15 +669,18 @@ func (queue *SchedulerQueueV1) PublishObservedV1(
 	queue.nextReadySequence++
 	slot.ReadySequence = queue.nextReadySequence
 	slot.ReadyAge.Store(0)
-	record.descriptor = schedulerTicketDescriptorV1{
+	descriptor := schedulerTicketDescriptorV1{
 		actorSlot:                    slot.ActorSlot,
 		actorGeneration:              actorGeneration,
 		preclaimActivationGeneration: activationGeneration,
 		queueKind:                    queueKind,
 		ownerWorkerID:                ownerWorkerID,
 		source:                       source,
-		nonExecutable:                true,
+		nonExecutable:                !executable,
 		promotionEligible:            false,
+	}
+	if !record.storeDescriptorV1(descriptor) {
+		panic("SCHEDQUEUE1015 executable ticket descriptor publication was corrupted")
 	}
 	publishedControl := schedulerTicketControlWordV1(
 		SchedulerTicketPublishedV1,
@@ -419,7 +689,7 @@ func (queue *SchedulerQueueV1) PublishObservedV1(
 	if !runtimeabi.ValidKernelTicketControlTransitionV1(
 		reservingControl,
 		publishedControl,
-	) || !record.control.CompareAndSwap(reservingControl, publishedControl) {
+	) || !record.controlCASV1(reservingControl, publishedControl) {
 		panic("SCHEDQUEUE1015 ticket publication CAS was corrupted")
 	}
 	queue.publishReservedCellLockedV1(queueKind, ownerWorkerID, record.handle)
@@ -431,7 +701,7 @@ func (queue *SchedulerQueueV1) PublishObservedV1(
 	return SchedulerQueuePublicationV1{
 		TicketHandle:      record.handle,
 		QueueKind:         queueKind,
-		NonExecutable:     true,
+		NonExecutable:     !executable,
 		PromotionEligible: false,
 		WokenWorkers:      woken,
 	}, nil
@@ -441,6 +711,7 @@ func (queue *SchedulerQueueV1) validateTicketInputLockedV1(
 	slot *ActorSlotV1,
 	actorGeneration uint64,
 	observedLifecycleWord uint64,
+	executable bool,
 ) (
 	*schedulerTicketRecordV1,
 	ActorLifecycleStateV1,
@@ -455,7 +726,8 @@ func (queue *SchedulerQueueV1) validateTicketInputLockedV1(
 			fmt.Errorf("SCHEDQUEUE1014 Actor ticket input is invalid")
 	}
 	record := &queue.tickets[slot.ActorSlot-1]
-	if !record.attached || record.slot != slot ||
+	if queue.executableRuntime != executable || !record.attached ||
+		record.executable != executable || record.slot != slot ||
 		record.actorGeneration != actorGeneration || slot.Generation != actorGeneration ||
 		record.handle == 0 || slot.ReadyTicket != record.handle {
 		return nil, 0, 0, 0, 0,
@@ -483,6 +755,7 @@ func (queue *SchedulerQueueV1) publishRunningPendingLockedV1(
 	flags uint16,
 	lifecycleWord uint64,
 	workerID uint32,
+	executable bool,
 ) (SchedulerQueuePublicationV1, error) {
 	if workerID != 0 ||
 		flags&uint16(actorLifecycleCancelMaskV1|actorLifecycleTerminalMaskV1) != 0 {
@@ -503,7 +776,7 @@ func (queue *SchedulerQueueV1) publishRunningPendingLockedV1(
 	return SchedulerQueuePublicationV1{
 		QueueKind:         SchedulerQueueNoneV1,
 		PendingOnly:       true,
-		NonExecutable:     true,
+		NonExecutable:     !executable,
 		PromotionEligible: false,
 	}, nil
 }
@@ -594,16 +867,17 @@ func (queue *SchedulerQueueV1) advanceRolledBackTicketLockedV1(
 	if !ok || state != SchedulerTicketReservingV1 || generation == ^uint32(0) {
 		panic("SCHEDQUEUE1025 ticket rollback source is corrupt")
 	}
-	reservingControl := record.control.Load()
+	reservingControl := record.controlLoadV1()
 	dormantControl := schedulerTicketControlWordV1(
 		SchedulerTicketDormantV1,
 		generation+1,
 	)
-	record.descriptor = schedulerTicketDescriptorV1{}
+	record.clearDescriptorV1()
+	record.prepareCancelGenerationV1(generation+1, 0)
 	if !runtimeabi.ValidKernelTicketControlTransitionV1(
 		reservingControl,
 		dormantControl,
-	) || !record.control.CompareAndSwap(reservingControl, dormantControl) {
+	) || !record.controlCASV1(reservingControl, dormantControl) {
 		panic("SCHEDQUEUE1026 ticket rollback CAS was corrupted")
 	}
 	record.handle = runtimeabi.EncodeKernelHandleV1(
@@ -651,15 +925,32 @@ type schedulerQueueCandidateV1 struct {
 	record        *schedulerTicketRecordV1
 }
 
+type schedulerTicketLifecycleValidatorV1 func(*schedulerTicketRecordV1) bool
+
 func (queue *SchedulerQueueV1) ClaimNextV1(
 	workerID uint32,
+) (SchedulerQueueClaimV1, error) {
+	return queue.claimNextWithLifecycleV1(
+		workerID,
+		validSchedulerPublishedLifecycleV1,
+		false,
+	)
+}
+
+func (queue *SchedulerQueueV1) claimNextWithLifecycleV1(
+	workerID uint32,
+	validPublished schedulerTicketLifecycleValidatorV1,
+	executable bool,
 ) (SchedulerQueueClaimV1, error) {
 	if queue == nil || workerID == 0 || workerID > queue.workerCount {
 		return SchedulerQueueClaimV1{}, fmt.Errorf("SCHEDQUEUE1028 claim worker is invalid")
 	}
+	if validPublished == nil || queue.executableRuntime != executable {
+		return SchedulerQueueClaimV1{}, fmt.Errorf("SCHEDQUEUE1028 claim lifecycle validator is missing")
+	}
 	queue.mu.Lock()
 	defer queue.mu.Unlock()
-	candidates, err := queue.sampleCandidatesLockedV1(workerID)
+	candidates, err := queue.sampleCandidatesLockedV1(workerID, validPublished)
 	if err != nil {
 		return SchedulerQueueClaimV1{}, err
 	}
@@ -680,7 +971,7 @@ func (queue *SchedulerQueueV1) ClaimNextV1(
 	candidate := candidates[selected]
 	record := candidate.record
 	ticketState, ticketGeneration, ticketOK := schedulerTicketControlStateV1(record)
-	publishedControl := record.control.Load()
+	publishedControl := record.controlLoadV1()
 	claimedControl := schedulerTicketControlWordV1(
 		SchedulerTicketClaimedV1,
 		ticketGeneration,
@@ -689,7 +980,7 @@ func (queue *SchedulerQueueV1) ClaimNextV1(
 		!runtimeabi.ValidKernelTicketControlTransitionV1(
 			publishedControl,
 			claimedControl,
-		) || !record.control.CompareAndSwap(publishedControl, claimedControl) {
+		) || !record.controlCASV1(publishedControl, claimedControl) {
 		return SchedulerQueueClaimV1{},
 			fmt.Errorf("SCHEDQUEUE1030 ticket claim CAS lost")
 	}
@@ -715,7 +1006,7 @@ func (queue *SchedulerQueueV1) ClaimNextV1(
 		QueueKind:                    candidate.kind,
 		OwnerWorkerID:                candidate.ownerWorkerID,
 		Source:                       record.descriptor.source,
-		NonExecutable:                true,
+		NonExecutable:                !executable,
 		PromotionEligible:            false,
 		ExecutedActorInstructions:    0,
 	}, nil
@@ -723,6 +1014,7 @@ func (queue *SchedulerQueueV1) ClaimNextV1(
 
 func (queue *SchedulerQueueV1) sampleCandidatesLockedV1(
 	workerID uint32,
+	validPublished schedulerTicketLifecycleValidatorV1,
 ) ([]schedulerQueueCandidateV1, error) {
 	candidates := make([]schedulerQueueCandidateV1, 0, 3)
 	local := &queue.locals[workerID-1]
@@ -733,6 +1025,7 @@ func (queue *SchedulerQueueV1) sampleCandidatesLockedV1(
 			SchedulerQueueLocalV1,
 			workerID,
 			false,
+			validPublished,
 		)
 		if err != nil {
 			return nil, err
@@ -749,6 +1042,7 @@ func (queue *SchedulerQueueV1) sampleCandidatesLockedV1(
 			SchedulerQueueGlobalV1,
 			0,
 			false,
+			validPublished,
 		)
 		if err != nil {
 			return nil, err
@@ -772,6 +1066,7 @@ func (queue *SchedulerQueueV1) sampleCandidatesLockedV1(
 				SchedulerQueueLocalV1,
 				victimID,
 				true,
+				validPublished,
 			)
 			if err != nil {
 				return nil, err
@@ -789,6 +1084,7 @@ func (queue *SchedulerQueueV1) candidateForHandleLockedV1(
 	kind SchedulerQueueKindV1,
 	ownerWorkerID uint32,
 	steal bool,
+	validPublished schedulerTicketLifecycleValidatorV1,
 ) (schedulerQueueCandidateV1, error) {
 	ticketGeneration, slotPlusOne, ok := runtimeabi.DecodeKernelHandleV1(handle)
 	if !ok || slotPlusOne > ActorTaskRecordCountV1 {
@@ -797,14 +1093,17 @@ func (queue *SchedulerQueueV1) candidateForHandleLockedV1(
 	}
 	record := &queue.tickets[slotPlusOne-1]
 	controlState, controlGeneration, controlOK := schedulerTicketControlStateV1(record)
-	if !record.attached || record.handle != handle ||
+	if !record.attached || record.executable != queue.executableRuntime ||
+		record.handle != handle ||
 		!controlOK || controlGeneration != ticketGeneration ||
 		controlState != SchedulerTicketPublishedV1 ||
 		record.descriptor.queueKind != kind ||
 		record.descriptor.ownerWorkerID != ownerWorkerID ||
-		!record.descriptor.nonExecutable || record.descriptor.promotionEligible ||
+		record.descriptor.nonExecutable != !record.executable ||
+		record.descriptor.promotionEligible ||
 		record.slot.ReadyQueueKind.Load() != uint32(kind) ||
-		!validSchedulerPublishedLifecycleV1(record) {
+		!validSchedulerTicketDescriptorV1(record) ||
+		!validPublished(record) {
 		return schedulerQueueCandidateV1{},
 			fmt.Errorf("SCHEDQUEUE1033 queue cell/ticket binding is corrupt")
 	}
@@ -910,9 +1209,25 @@ func (queue *SchedulerQueueV1) consumeCandidateLockedV1(
 func (queue *SchedulerQueueV1) CompleteClaimV1(
 	claim SchedulerQueueClaimV1,
 ) (uint64, bool, error) {
-	if queue == nil || claim.TicketHandle == 0 || !claim.NonExecutable ||
+	return queue.completeClaimWithLifecycleV1(
+		claim,
+		validSchedulerClaimSuccessorLifecycleV1,
+		false,
+	)
+}
+
+func (queue *SchedulerQueueV1) completeClaimWithLifecycleV1(
+	claim SchedulerQueueClaimV1,
+	validSuccessor schedulerTicketLifecycleValidatorV1,
+	executable bool,
+) (uint64, bool, error) {
+	if queue == nil || claim.TicketHandle == 0 ||
+		claim.NonExecutable != !executable ||
 		claim.PromotionEligible || claim.ExecutedActorInstructions != 0 {
 		return 0, false, fmt.Errorf("SCHEDQUEUE1038 claim completion input is invalid")
+	}
+	if validSuccessor == nil || queue.executableRuntime != executable {
+		return 0, false, fmt.Errorf("SCHEDQUEUE1038 claim lifecycle validator is missing")
 	}
 	queue.mu.Lock()
 	defer queue.mu.Unlock()
@@ -922,7 +1237,8 @@ func (queue *SchedulerQueueV1) CompleteClaimV1(
 	}
 	record := &queue.tickets[slotPlusOne-1]
 	controlState, controlGeneration, controlOK := schedulerTicketControlStateV1(record)
-	if !record.attached || record.handle != claim.TicketHandle ||
+	if !record.attached || record.executable != executable ||
+		record.handle != claim.TicketHandle ||
 		!controlOK || controlGeneration != ticketGeneration ||
 		controlState != SchedulerTicketClaimedV1 ||
 		record.descriptor.actorSlot != claim.ActorSlot ||
@@ -933,12 +1249,16 @@ func (queue *SchedulerQueueV1) CompleteClaimV1(
 		record.descriptor.ownerWorkerID != claim.OwnerWorkerID ||
 		record.descriptor.source != claim.Source ||
 		record.slot.ReadyQueueKind.Load() != uint32(SchedulerQueueNoneV1) ||
-		!validSchedulerClaimSuccessorLifecycleV1(record) {
+		!validSuccessor(record) {
 		return 0, false, fmt.Errorf("SCHEDQUEUE1040 stale or substituted queue claim")
 	}
-	claimedControl := record.control.Load()
-	record.descriptor = schedulerTicketDescriptorV1{}
+	claimedControl := record.controlLoadV1()
+	record.clearDescriptorV1()
 	if ticketGeneration == ^uint32(0) {
+		record.prepareCancelGenerationV1(
+			ticketGeneration,
+			uint32(runtimeabi.CancelReasonShutdownV1),
+		)
 		retiredControl := schedulerTicketControlWordV1(
 			SchedulerTicketRetiredV1,
 			ticketGeneration,
@@ -946,7 +1266,7 @@ func (queue *SchedulerQueueV1) CompleteClaimV1(
 		if !runtimeabi.ValidKernelTicketControlTransitionV1(
 			claimedControl,
 			retiredControl,
-		) || !record.control.CompareAndSwap(claimedControl, retiredControl) {
+		) || !record.controlCASV1(claimedControl, retiredControl) {
 			panic("SCHEDQUEUE1041 ticket retire CAS was corrupted")
 		}
 		return record.handle, true, nil
@@ -955,10 +1275,11 @@ func (queue *SchedulerQueueV1) CompleteClaimV1(
 		SchedulerTicketDormantV1,
 		ticketGeneration+1,
 	)
+	record.prepareCancelGenerationV1(ticketGeneration+1, 0)
 	if !runtimeabi.ValidKernelTicketControlTransitionV1(
 		claimedControl,
 		dormantControl,
-	) || !record.control.CompareAndSwap(claimedControl, dormantControl) {
+	) || !record.controlCASV1(claimedControl, dormantControl) {
 		panic("SCHEDQUEUE1042 ticket recycle CAS was corrupted")
 	}
 	record.handle = runtimeabi.EncodeKernelHandleV1(
@@ -986,6 +1307,47 @@ func (queue *SchedulerQueueV1) TicketStateV1(
 		return 0, 0, fmt.Errorf("SCHEDQUEUE1043 ticket control is corrupt")
 	}
 	return state, generation, nil
+}
+
+func (queue *SchedulerQueueV1) unbindExecutableTicketV2(
+	slot *ActorSlotV1,
+	actorGeneration uint64,
+) error {
+	if queue == nil || slot == nil || actorGeneration == 0 || slot.ActorSlot == 0 ||
+		slot.ActorSlot > ActorTaskRecordCountV1 {
+		return fmt.Errorf("SCHEDQUEUE1043 executable ticket unbind identity is invalid")
+	}
+	queue.mu.Lock()
+	defer queue.mu.Unlock()
+	record := &queue.tickets[slot.ActorSlot-1]
+	state, generation, ok := schedulerTicketControlStateV1(record)
+	handleGeneration, slotPlusOne, handleOK := runtimeabi.DecodeKernelHandleV1(record.handle)
+	if !queue.executableRuntime || !record.attached || !record.executable ||
+		record.kernelTicket == nil || record.slot != slot ||
+		record.actorGeneration != actorGeneration || slot.Generation != actorGeneration ||
+		state != SchedulerTicketDormantV1 || !ok || !handleOK ||
+		handleGeneration != generation || slotPlusOne != slot.ActorSlot ||
+		slot.ReadyTicket != record.handle ||
+		SchedulerQueueKindV1(slot.ReadyQueueKind.Load()) != SchedulerQueueNoneV1 ||
+		record.descriptor != (schedulerTicketDescriptorV1{}) ||
+		record.kernelTicket.Slot.DescriptorStorage != ([96]byte{}) ||
+		record.kernelTicket.Slot.Flags.Load() != 0 ||
+		record.kernelTicket.Slot.ResultEpoch.Load() != 0 {
+		return fmt.Errorf("SCHEDQUEUE1043 executable ticket is not unbind-ready DORMANT")
+	}
+	if err := record.kernelTicket.UnbindActivationV1(); err != nil {
+		return fmt.Errorf("SCHEDQUEUE1043 unbind Kernel activation ticket: %w", err)
+	}
+	slot.ReadyTicket = 0
+	record.attached = false
+	record.executable = false
+	record.slot = nil
+	record.actorGeneration = 0
+	record.handle = 0
+	record.kernelTicket = nil
+	record.descriptor = schedulerTicketDescriptorV1{}
+	record.control.Store(0)
+	return nil
 }
 
 func (queue *SchedulerQueueV1) PrepareParkV1(
@@ -1152,8 +1514,24 @@ func (queue *SchedulerQueueV1) SnapshotV1() SchedulerQueueSnapshotV1 {
 }
 
 func (queue *SchedulerQueueV1) ValidateV1() error {
+	return queue.validateWithLifecycleV1(
+		validSchedulerPublishedLifecycleV1,
+		validSchedulerClaimSuccessorLifecycleV1,
+		false,
+	)
+}
+
+func (queue *SchedulerQueueV1) validateWithLifecycleV1(
+	validPublished schedulerTicketLifecycleValidatorV1,
+	validClaimSuccessor schedulerTicketLifecycleValidatorV1,
+	executable bool,
+) error {
 	if queue == nil {
 		return fmt.Errorf("SCHEDQUEUE1050 queue is missing")
+	}
+	if validPublished == nil || validClaimSuccessor == nil ||
+		queue.executableRuntime != executable {
+		return fmt.Errorf("SCHEDQUEUE1050 queue lifecycle validator is missing")
 	}
 	queue.mu.Lock()
 	defer queue.mu.Unlock()
@@ -1202,7 +1580,8 @@ func (queue *SchedulerQueueV1) ValidateV1() error {
 		if !record.attached {
 			continue
 		}
-		if record.slot == nil || record.actorGeneration == 0 || record.handle == 0 ||
+		if record.executable != executable || record.slot == nil ||
+			record.actorGeneration == 0 || record.handle == 0 ||
 			record.slot.ActorSlot != uint32(index+1) ||
 			record.slot.Generation != record.actorGeneration ||
 			record.slot.ReadyTicket != record.handle ||
@@ -1216,26 +1595,36 @@ func (queue *SchedulerQueueV1) ValidateV1() error {
 			slotPlusOne != uint32(index+1) {
 			return fmt.Errorf("SCHEDQUEUE1056 attached ticket handle is stale")
 		}
+		if executable && (record.kernelTicket == nil ||
+			record.kernelTicket.Slot.DomainHandle != record.slot.MemoryDomainHandle ||
+			record.kernelTicket.Slot.OwnerGeneration != record.actorGeneration ||
+			record.kernelTicket.Slot.DescriptorContractDigest !=
+				runtimeabi.ActivationDescriptorDigestBytesV1() ||
+			record.kernelTicket.Slot.Flags.Load() != 0 ||
+			record.kernelTicket.Slot.ResultEpoch.Load() != 0) {
+			return fmt.Errorf("SCHEDQUEUE1056 executable Kernel ticket binding is corrupt")
+		}
 		queueKind := SchedulerQueueKindV1(record.slot.ReadyQueueKind.Load())
 		cellKind, inQueue := seen[record.handle]
 		switch controlState {
 		case SchedulerTicketDormantV1, SchedulerTicketRetiredV1:
 			if inQueue || queueKind != SchedulerQueueNoneV1 ||
-				record.descriptor != (schedulerTicketDescriptorV1{}) {
+				record.descriptor != (schedulerTicketDescriptorV1{}) ||
+				(executable && record.kernelTicket.Slot.DescriptorStorage != ([96]byte{})) {
 				return fmt.Errorf("SCHEDQUEUE1057 inactive ticket retains publication state")
 			}
 		case SchedulerTicketPublishedV1:
 			if !inQueue || cellKind != queueKind ||
 				queueKind != record.descriptor.queueKind ||
 				!validSchedulerTicketDescriptorV1(record) ||
-				!validSchedulerPublishedLifecycleV1(record) {
+				!validPublished(record) {
 				return fmt.Errorf("SCHEDQUEUE1058 published ticket/cell conservation failed")
 			}
 		case SchedulerTicketClaimedV1:
 			if inQueue || queueKind != SchedulerQueueNoneV1 ||
 				!validSchedulerTicketDescriptorV1(record) ||
-				(!validSchedulerPublishedLifecycleV1(record) &&
-					!validSchedulerClaimSuccessorLifecycleV1(record)) {
+				(!validPublished(record) &&
+					!validClaimSuccessor(record)) {
 				return fmt.Errorf("SCHEDQUEUE1059 claimed ticket retains a queue cell")
 			}
 		case SchedulerTicketReservingV1:
@@ -1276,7 +1665,8 @@ func validSchedulerTicketDescriptorV1(record *schedulerTicketRecordV1) bool {
 		descriptor.preclaimActivationGeneration != 0 &&
 		(descriptor.queueKind == SchedulerQueueLocalV1 ||
 			descriptor.queueKind == SchedulerQueueGlobalV1) &&
-		descriptor.nonExecutable && !descriptor.promotionEligible
+		descriptor.nonExecutable == !record.executable &&
+		!descriptor.promotionEligible && record.hasExactExecutableDescriptorV1()
 }
 
 func validSchedulerPublishedLifecycleV1(record *schedulerTicketRecordV1) bool {

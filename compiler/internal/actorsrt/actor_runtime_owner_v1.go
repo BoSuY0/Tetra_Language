@@ -1137,6 +1137,56 @@ func (owner *ActorRuntimeOwnerV1) ActivationTicketStateV1(
 	return runtimeabi.ActivationTicketStateV1(state), generation, nil
 }
 
+func (owner *ActorRuntimeOwnerV1) schedulerActivationTicketV2(
+	ordinal uint32,
+	actorGeneration uint64,
+) (*runtimeabi.KernelTicketV1, error) {
+	if owner == nil || ordinal >= ActorTaskRecordCountV1 || actorGeneration == 0 ||
+		owner.registry == nil || owner.tickets[ordinal] == nil {
+		return nil, fmt.Errorf("Actor scheduler activation-ticket identity is invalid")
+	}
+	owner.mu.Lock()
+	defer owner.mu.Unlock()
+	record := owner.registry.recordUncheckedV1(ordinal)
+	state, flags, _, lifecycleOK := DecodeActorLifecycleWordV1(
+		record.Slot.LifecycleWord.Load(),
+	)
+	ticket := owner.tickets[ordinal]
+	kind, ticketState, ticketGeneration, ticketOK :=
+		runtimeabi.UnpackKernelTicketControlV1(ticket.Slot.Control.Load())
+	handleGeneration, slotPlusOne, handleOK := runtimeabi.DecodeKernelHandleV1(
+		record.Slot.ReadyTicket,
+	)
+	if !lifecycleOK || state != ActorLifecycleReadyV1 || flags != 0 ||
+		record.Slot.Generation != actorGeneration || record.Slot.ActorSlot != ordinal+1 ||
+		record.Slot.MemoryDomainHandle == 0 || record.Slot.AllocatorAuthority == 0 ||
+		!ticketOK || kind != runtimeabi.TicketKindActivationV1 ||
+		runtimeabi.ActivationTicketStateV1(ticketState) !=
+			runtimeabi.ActivationTicketDormantV1 ||
+		!handleOK || handleGeneration != ticketGeneration || slotPlusOne != ordinal+1 ||
+		ticket.Slot.DomainHandle != record.Slot.MemoryDomainHandle ||
+		ticket.Slot.OwnerGeneration != actorGeneration ||
+		ticket.Slot.DescriptorContractDigest !=
+			runtimeabi.ActivationDescriptorDigestBytesV1() ||
+		ticket.Slot.DescriptorStorage != ([96]byte{}) ||
+		ticket.Slot.Flags.Load() != 0 || ticket.Slot.ResultEpoch.Load() != 0 ||
+		ticket.Slot.CancelWord.Load() != uint64(ticketGeneration)<<32 {
+		return nil, fmt.Errorf("Actor scheduler activation ticket is not exact DORMANT")
+	}
+	if err := owner.validateActorTaskDomainLockedV1(
+		ordinal,
+		actorGeneration,
+		ActorSlotKindActorV1,
+		runtimeabi.MemoryDomainBindingV1{
+			DomainHandle:       record.Slot.MemoryDomainHandle,
+			AllocatorAuthority: record.Slot.AllocatorAuthority,
+		},
+	); err != nil {
+		return nil, err
+	}
+	return ticket, nil
+}
+
 func actorRuntimeMemoryStatusV1(
 	operation string,
 	status runtimeabi.MemoryRuntimeV2StatusCode,
