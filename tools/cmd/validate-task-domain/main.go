@@ -343,7 +343,10 @@ func loadDomainContract(raw []byte, taskID string) (domainContract, error) {
 
 func validateProofCases(raw []byte, contract domainContract) error {
 	var registry proofCaseRegistry
-	if err := strictjson.DecodeExtensible(raw, &registry, strictjson.DefaultLimits()); err != nil ||
+	if err := strictjson.DecodeExtensible(raw, &registry, strictjson.DefaultLimits()); err != nil {
+		return fmt.Errorf("proof case registry strict JSON: %w", err)
+	}
+	if !strings.HasPrefix(registry.Schema, "tetra.v1.roadmap.proof-case-manifest.v") &&
 		!strings.HasPrefix(registry.Schema, "tetra.v1.roadmap.proof-cases.v") {
 		return errors.New("proof case registry identity is invalid")
 	}

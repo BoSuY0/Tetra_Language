@@ -140,7 +140,7 @@ func writeDomainFixture(t *testing.T, repo, rawRoot string) (string, string, str
 	if err := os.WriteFile(contractPath, contractRaw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	proofCasesRaw := []byte(`{"schema":"tetra.v1.roadmap.proof-cases.v17","task_case_manifests":[{"task_id":"V1-999","task_semantic_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expanded_case_count":1,"expanded_case_manifest_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","cases":[{"case_id":"V1-999.D001"}]}]}`)
+	proofCasesRaw := []byte(`{"schema":"tetra.v1.roadmap.proof-case-manifest.v17","task_case_manifests":[{"task_id":"V1-999","task_semantic_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expanded_case_count":1,"expanded_case_manifest_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","cases":[{"case_id":"V1-999.D001"}]}]}`)
 	proofCasesPath := filepath.Join(repo, "proof-cases.json")
 	if err := os.WriteFile(proofCasesPath, proofCasesRaw, 0o600); err != nil {
 		t.Fatal(err)
