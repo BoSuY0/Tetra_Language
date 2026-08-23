@@ -6685,3 +6685,22 @@ successor and invalidates every active lease producer and consumer.
 - Product V20 moves that single lock read and phase edge to
   `V1-003#evidence`, versions every direct authority consumer, and keeps all
   external evidence boundaries fail-closed.
+
+## TD-036 — Product V101 exact filesystem-kind contracts
+
+- Status: `DECIDED`.
+- Authority: `docs/architecture/v1_roadmap_filesystem_kind_successor_v1.md`.
+- Parent: Product Orchestration V100, manifest SHA-256
+  `4386ac3d38691e8efe145b71578322753c57392a9af8405315f51decfcf19e83`.
+- Counterexample: V100 declares 21 repository directories as exact files and
+  the linked-worktree `.git` control file as a recursive directory. The
+  controller rejects a selected directory before candidate staging.
+- Decision: change only `kind`, `scope` and `digest_rule` in the exact 22
+  mismatched task rows. Bind every repaired row to its current checkout type
+  and add one exact negative contract per row.
+- Invalidation: invalidate the 258-phase union rooted at the implementation
+  phase of each of the 19 affected tasks. Keep bootstrap trust and product
+  implementation outside the union. Do not reuse prior product evidence.
+- Nonclaims: this repair provides no product implementation, evidence,
+  external capability, publication, release, credential, signature or legal
+  evidence.
