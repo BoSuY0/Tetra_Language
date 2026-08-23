@@ -8,6 +8,7 @@ import (
 
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/releasederive"
+	semanticsmodel "tetra_language/compiler/internal/semantics/model"
 )
 
 func populateSemanticReleaseContracts(checked *CheckedProgram) error {
@@ -25,6 +26,12 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 	checked.ReleaseABI = releasecontract.ReleaseABIV1
 	var islandRoot *releasecontract.ReleaseDescriptorRefV1
 	derivedDescriptors := make([]releasecontract.ReleaseDescriptorV1, 0, 4)
+	actorStateRoots, actorStateDescriptors, err :=
+		deriveSemanticActorStateReleaseDescriptorsV2(checked)
+	if err != nil {
+		return err
+	}
+	derivedDescriptors = append(derivedDescriptors, actorStateDescriptors...)
 	if checkedProgramNeedsIslandRelease(checked) {
 		derived, err := releasederive.DeriveReleaseDescriptorV1(
 			releasederive.OwnershipTree{
@@ -191,7 +198,202 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		}
 		checked.FuncSigs[name] = sig
 	}
-	return mergeSemanticReleaseDescriptors(checked, derivedDescriptors)
+	if err := mergeSemanticReleaseDescriptors(checked, derivedDescriptors); err != nil {
+		return err
+	}
+	return bindSemanticActorStateContractsV2(checked, actorStateRoots)
+}
+
+func deriveSemanticActorStateReleaseDescriptorsV2(
+	checked *CheckedProgram,
+) (map[string]string, []releasecontract.ReleaseDescriptorV1, error) {
+	roots := make(map[string]string)
+	var descriptors []releasecontract.ReleaseDescriptorV1
+	if checked == nil {
+		return nil, nil, fmt.Errorf("semantics: nil Actor state release program")
+	}
+	for _, fn := range checked.Funcs {
+		state := fn.ActorStateDescriptor
+		if state == nil {
+			continue
+		}
+		if _, exists := roots[state.Actor]; exists {
+			continue
+		}
+		derived, err := releasederive.DeriveReleaseDescriptorV1(
+			releasederive.OwnershipTree{
+				Kind:            releasederive.NodeOwnedRuntime,
+				ShapeKey:        "actor.state." + state.Digest,
+				RuntimeActionID: "actor.state.direct-drop.v1",
+			},
+		)
+		if err != nil {
+			return nil, nil, fmt.Errorf(
+				"semantics: derive Actor state release descriptor for %s: %w",
+				state.Actor,
+				err,
+			)
+		}
+		if derived.Root == nil ||
+			derived.Root.Kind != releasecontract.DescriptorRefConcrete ||
+			derived.Root.DescriptorID == "" {
+			return nil, nil, fmt.Errorf(
+				"semantics: Actor state %s has no concrete release root",
+				state.Actor,
+			)
+		}
+		roots[state.Actor] = derived.Root.DescriptorID
+		descriptors = append(descriptors, derived.Pool.Descriptors...)
+	}
+	return roots, descriptors, nil
+}
+
+func bindSemanticActorStateContractsV2(
+	checked *CheckedProgram,
+	roots map[string]string,
+) error {
+	if checked == nil {
+		return fmt.Errorf("semantics: nil Actor state contract program")
+	}
+	if len(roots) == 0 {
+		return nil
+	}
+	basePool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(
+		checked.ReleaseDescriptors,
+	)
+	if err != nil {
+		return fmt.Errorf("semantics: finalize Actor state release pool: %w", err)
+	}
+	rootSet := make(map[string]semanticsmodel.ActorSendableRootV1)
+	for _, fn := range checked.Funcs {
+		if fn.ActorStateDescriptor == nil {
+			continue
+		}
+		for _, field := range fn.ActorStateDescriptor.Fields {
+			key := field.TypeName + "\x00" + field.Name
+			rootSet[key] = semanticsmodel.ActorSendableRootV1{
+				Path: "$." + field.Name, TypeName: field.TypeName,
+			}
+		}
+	}
+	registryRoots := make([]semanticsmodel.ActorSendableRootV1, 0, len(rootSet))
+	for _, root := range rootSet {
+		registryRoots = append(registryRoots, root)
+	}
+	sort.Slice(registryRoots, func(i, j int) bool {
+		if registryRoots[i].TypeName != registryRoots[j].TypeName {
+			return registryRoots[i].TypeName < registryRoots[j].TypeName
+		}
+		return registryRoots[i].Path < registryRoots[j].Path
+	})
+	provisionalRegistry, err := semanticsmodel.BuildActorSendableRegistryV1(
+		checked.Types,
+		registryRoots,
+		basePool.Digest,
+		nil,
+	)
+	if err != nil {
+		return err
+	}
+	releaseRoots, sendableDescriptors, err :=
+		deriveSemanticActorSendableReleaseDescriptorsV1(provisionalRegistry)
+	if err != nil {
+		return err
+	}
+	if err := mergeSemanticReleaseDescriptors(checked, sendableDescriptors); err != nil {
+		return err
+	}
+	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(
+		checked.ReleaseDescriptors,
+	)
+	if err != nil {
+		return fmt.Errorf("semantics: finalize Actor Sendable release pool: %w", err)
+	}
+	registry, err := semanticsmodel.BuildActorSendableRegistryV1(
+		checked.Types,
+		registryRoots,
+		pool.Digest,
+		releaseRoots,
+	)
+	if err != nil {
+		return err
+	}
+	if err := semanticsmodel.ValidateActorSendableRegistryWithPoolV1(
+		registry,
+		pool,
+	); err != nil {
+		return fmt.Errorf("semantics: validate Actor Sendable release binding: %w", err)
+	}
+	checked.ActorSendableRegistry = registry
+	boundByActor := make(map[string]*ActorStateDescriptorV1, len(roots))
+	for index := range checked.Funcs {
+		state := checked.Funcs[index].ActorStateDescriptor
+		if state == nil {
+			continue
+		}
+		bound := boundByActor[state.Actor]
+		if bound == nil {
+			value, err := semanticsmodel.BindActorStateDescriptorV1(
+				*state,
+				roots[state.Actor],
+				pool.Digest,
+				registry.Digest,
+			)
+			if err != nil {
+				return fmt.Errorf(
+					"semantics: bind Actor state descriptor for %s: %w",
+					state.Actor,
+					err,
+				)
+			}
+			bound = &value
+			boundByActor[state.Actor] = bound
+		}
+		checked.Funcs[index].ActorStateDescriptor =
+			semanticsmodel.CloneActorStateDescriptorV1(bound)
+		sig := checked.FuncSigs[checked.Funcs[index].Name]
+		sig.ActorStateDescriptor = semanticsmodel.CloneActorStateDescriptorV1(bound)
+		checked.FuncSigs[checked.Funcs[index].Name] = sig
+	}
+	return nil
+}
+
+func deriveSemanticActorSendableReleaseDescriptorsV1(
+	registry semanticsmodel.ActorSendableRegistryV1,
+) (map[string]string, []releasecontract.ReleaseDescriptorV1, error) {
+	roots := make(map[string]string)
+	descriptors := make([]releasecontract.ReleaseDescriptorV1, 0)
+	for _, row := range registry.Types {
+		if row.LocalTransfer != semanticsmodel.ActorSendableTransferMoveV1 {
+			continue
+		}
+		derived, err := releasederive.DeriveReleaseDescriptorV1(
+			releasederive.OwnershipTree{
+				Kind:             releasederive.NodeOwnedRuntime,
+				ShapeKey:         "actor.sendable." + row.TypeDigest,
+				EarlyReleaseSafe: true,
+				RuntimeActionID:  semanticsmodel.ActorSendableDirectDropActionV1,
+			},
+		)
+		if err != nil {
+			return nil, nil, fmt.Errorf(
+				"semantics: derive Actor Sendable release descriptor for %s: %w",
+				row.TypeName,
+				err,
+			)
+		}
+		if derived.Root == nil ||
+			derived.Root.Kind != releasecontract.DescriptorRefConcrete ||
+			derived.Root.DescriptorID == "" {
+			return nil, nil, fmt.Errorf(
+				"semantics: Actor Sendable type %s has no concrete release root",
+				row.TypeName,
+			)
+		}
+		roots[row.TypeName] = derived.Root.DescriptorID
+		descriptors = append(descriptors, derived.Pool.Descriptors...)
+	}
+	return roots, descriptors, nil
 }
 
 func deriveSemanticMemoryRawDescriptors(

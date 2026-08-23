@@ -78,10 +78,10 @@ uses actors:
 	}
 }
 
-func TestCheckActorStateRejectsUnsupportedType(t *testing.T) {
+func TestCheckActorStateRejectsForbiddenCapabilityType(t *testing.T) {
 	src := []byte(`
 actor Worker:
-    val title: String = "worker"
+    val memory: cap.mem = 0
     func run() -> Int:
         return 0
 
@@ -100,9 +100,7 @@ uses actors:
 	}
 	if !strings.Contains(
 		err.Error(),
-		("actor state field 'title' type 'str' is not supported; " +
-			"supported actor state field types are Int, Bool, UInt8, UInt16, and " +
-			"task.error"),
+		"E_ACTOR_SENDABLE_V1 at $.memory",
 	) {
 		t.Fatalf("error = %v", err)
 	}
@@ -206,8 +204,7 @@ uses actors:
 	}
 	if !strings.Contains(
 		err.Error(),
-		("actor state field 'raw' type 'ptr' is not supported; supported " +
-			"actor state field types are Int, Bool, UInt8, UInt16, and task.error"),
+		"E_ACTOR_SENDABLE_V1 at $.raw",
 	) {
 		t.Fatalf("error = %v", err)
 	}
@@ -227,7 +224,7 @@ func TestCheckActorStateStableDiagnosticsMatrix(t *testing.T) {
 			name: "unsupported field type",
 			src: `
 actor Worker:
-    val title: String = "worker"
+    val memory: cap.mem = 0
     func run() -> Int:
         return 0
 
@@ -236,9 +233,7 @@ uses actors:
     let _peer: actor = core.spawn("Worker.run")
     return 0
 `,
-			want: ("actor state field 'title' type 'str' is not supported; " +
-				"supported actor state field types are Int, Bool, UInt8, UInt16, and " +
-				"task.error"),
+			want:       "E_ACTOR_SENDABLE_V1 at $.memory",
 			rejectText: "MVP",
 		},
 		{

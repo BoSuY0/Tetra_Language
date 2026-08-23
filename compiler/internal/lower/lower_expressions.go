@@ -1123,32 +1123,12 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 				return l.emitFunctionSymbolValue(e.Name, nil, e.At), nil
 			}
 			if field, ok := l.actorState[e.Name]; ok {
-				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(field.Slot), Pos: e.At})
-				l.emit(
-					ir.IRInstr{
-						Kind:     ir.IRCall,
-						Name:     "__tetra_actor_state_load",
-						ArgSlots: 1,
-						RetSlots: 1,
-						Pos:      e.At,
-					},
-				)
-				return 1, nil
+				return l.emitActorStateLoadV2(field.Slot, field.Slots, e.At), nil
 			}
 			return 0, fmt.Errorf("%s: unknown local '%s'", frontend.FormatPos(e.At), e.Name)
 		}
 		if info.ActorField {
-			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(info.ActorFieldSlot), Pos: e.At})
-			l.emit(
-				ir.IRInstr{
-					Kind:     ir.IRCall,
-					Name:     "__tetra_actor_state_load",
-					ArgSlots: 1,
-					RetSlots: 1,
-					Pos:      e.At,
-				},
-			)
-			return 1, nil
+			return l.emitActorStateLoadV2(info.ActorFieldSlot, info.SlotCount, e.At), nil
 		}
 		if err := l.rejectMovedOwnedLocalUse(lvalueInfo{
 			Base:      info.Base,
@@ -1171,6 +1151,11 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			}
 			l.emitZeroSlots(info.SlotCount-1, e.At)
 			return info.SlotCount, nil
+		}
+		if target, ok, err := l.resolveActorStateTargetV2(e); err != nil {
+			return 0, err
+		} else if ok {
+			return l.emitActorStateLoadV2(target.Base, target.SlotCount, e.At), nil
 		}
 		target, err := l.resolveLValue(e)
 		if err != nil {
@@ -6911,6 +6896,114 @@ type lvalueInfo struct {
 	TypeName  string
 	Name      string
 	Global    bool
+}
+
+func (l *lowerer) resolveActorStateTargetV2(
+	expr frontend.Expr,
+) (lvalueInfo, bool, error) {
+	baseName, fields, pos, ok := splitFieldPathLower(expr)
+	if !ok {
+		return lvalueInfo{}, false, nil
+	}
+
+	typeName := ""
+	baseSlot := 0
+	if info, exists := l.locals[baseName]; exists {
+		if !info.ActorField {
+			return lvalueInfo{}, false, nil
+		}
+		typeName = info.TypeName
+		baseSlot = info.ActorFieldSlot
+	} else {
+		if _, exists := l.globals[baseName]; exists {
+			return lvalueInfo{}, false, nil
+		}
+		field, exists := l.actorState[baseName]
+		if !exists {
+			return lvalueInfo{}, false, nil
+		}
+		typeName = field.TypeName
+		baseSlot = field.Slot
+	}
+
+	targetType, slotCount, offset, err := resolveFieldChainLower(
+		typeName,
+		baseSlot,
+		fields,
+		l.types,
+		pos,
+	)
+	if err != nil {
+		return lvalueInfo{}, true, err
+	}
+	return lvalueInfo{
+		Base:      offset,
+		SlotCount: slotCount,
+		TypeName:  targetType,
+		Name:      baseName,
+	}, true, nil
+}
+
+func (l *lowerer) emitActorStateLoadV2(
+	baseSlot int,
+	slotCount int,
+	pos frontend.Position,
+) int {
+	for slot := 0; slot < slotCount; slot++ {
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(baseSlot + slot), Pos: pos})
+		l.emit(ir.IRInstr{
+			Kind:            ir.IRCall,
+			Name:            "__tetra_actor_state_load",
+			ArgSlots:        1,
+			RetSlots:        1,
+			RequirementUses: ir.IRRequirementActorTaskOperation,
+			Pos:             pos,
+		})
+	}
+	return slotCount
+}
+
+func (l *lowerer) lowerActorStateAssignmentV2(
+	targetExpr frontend.Expr,
+	valueExpr frontend.Expr,
+	pos frontend.Position,
+) (bool, error) {
+	target, ok, err := l.resolveActorStateTargetV2(targetExpr)
+	if err != nil || !ok {
+		return ok, err
+	}
+
+	slots, err := l.lowerExprAs(valueExpr, target.TypeName)
+	if err != nil {
+		return true, err
+	}
+	if slots != target.SlotCount {
+		return true, fmt.Errorf(
+			"%s: actor state assignment slot mismatch: got %d, want %d",
+			frontend.FormatPos(pos),
+			slots,
+			target.SlotCount,
+		)
+	}
+
+	scratch := l.allocScratchSlots(slots)
+	for slot := slots - 1; slot >= 0; slot-- {
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: scratch + slot, Pos: pos})
+	}
+	for slot := 0; slot < slots; slot++ {
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(target.Base + slot), Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: scratch + slot, Pos: pos})
+		l.emit(ir.IRInstr{
+			Kind:            ir.IRCall,
+			Name:            "__tetra_actor_state_store",
+			ArgSlots:        2,
+			RetSlots:        1,
+			RequirementUses: ir.IRRequirementActorTaskOperation,
+			Pos:             pos,
+		})
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: pos})
+	}
+	return true, nil
 }
 
 func (l *lowerer) resolveLValue(expr frontend.Expr) (lvalueInfo, error) {

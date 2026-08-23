@@ -25,12 +25,14 @@ type ReleaseDescriptorPoolV1 = releasecontract.ReleaseDescriptorPoolV1
 type ReleaseBindingV1 = releasecontract.ReleaseBindingV1
 type ReleaseDescriptorRefV1 = releasecontract.ReleaseDescriptorRefV1
 type ReleaseUnsupportedV1 = ReleaseLifecycleUnsupportedV1
+type ActorSendableRegistryV1 = semantics.ActorSendableRegistryV1
 
 type Program struct {
 	Schema                string                  `json:"schema,omitempty"`
 	MemoryCallABI         string                  `json:"memory_call_abi"`
 	ReleaseABI            string                  `json:"release_abi,omitempty"`
 	ReleaseDescriptorPool ReleaseDescriptorPoolV1 `json:"release_descriptor_pool,omitempty"`
+	ActorSendableRegistry ActorSendableRegistryV1 `json:"actor_sendable_registry,omitempty"`
 	Funcs                 []Function              `json:"funcs"`
 }
 
@@ -739,6 +741,23 @@ func FromCheckedProgramIncremental(
 		}
 		out.ReleaseABI = checked.ReleaseABI
 		out.ReleaseDescriptorPool = pool
+	}
+	if checked.ActorSendableRegistry.Schema != "" {
+		if err := semantics.ValidateActorSendableRegistryV1(
+			checked.ActorSendableRegistry,
+		); err != nil {
+			return nil, fmt.Errorf("plir: Actor Sendable registry: %w", err)
+		}
+		if out.ReleaseDescriptorPool.Schema == "" ||
+			checked.ActorSendableRegistry.ReleasePoolDigest !=
+				out.ReleaseDescriptorPool.Digest {
+			return nil, fmt.Errorf(
+				"plir: Actor Sendable registry release pool binding mismatch",
+			)
+		}
+		out.ActorSendableRegistry = semantics.CloneActorSendableRegistryV1(
+			checked.ActorSendableRegistry,
+		)
 	}
 	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)

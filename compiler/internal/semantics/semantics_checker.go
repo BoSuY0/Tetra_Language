@@ -544,108 +544,144 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			return nil, err
 		}
 	}
-	for _, ctx := range actors {
-		actorName := qualifyName(ctx.module, ctx.decl.Name)
-		slot := 0
-		for i := range ctx.decl.Fields {
-			field := &ctx.decl.Fields[i]
-			resolved, err := resolveTypeName(&field.Type, ctx.module, ctx.imports)
+	processActorState := func() error {
+		for _, ctx := range actors {
+			actorName := qualifyName(ctx.module, ctx.decl.Name)
+			slot := 0
+			for i := range ctx.decl.Fields {
+				field := &ctx.decl.Fields[i]
+				resolved, err := resolveTypeName(&field.Type, ctx.module, ctx.imports)
+				if err != nil {
+					return err
+				}
+				field.Type.Name = resolved
+				fieldType, err := buildType(resolved)
+				if err != nil {
+					return fmt.Errorf(
+						"%s: actor '%s' state field '%s': %v",
+						frontend.FormatPos(field.At),
+						displayTypeName(actorName, ctx.module),
+						field.Name,
+						err,
+					)
+				}
+				if err := ensureTypeVisible(resolved, fieldType, ctx.module, field.At); err != nil {
+					return err
+				}
+				if _, err := semanticsmodel.BuildActorSendableRegistryV1(
+					types,
+					[]semanticsmodel.ActorSendableRootV1{{
+						Path: "$." + field.Name, TypeName: resolved,
+					}},
+					"release-pool:sha256:"+strings.Repeat("0", 64),
+					nil,
+				); err != nil {
+					return fmt.Errorf(
+						("%s: %v; actor state field '%s' type '%s' is not supported; " +
+							"legacy Actor declarations require an inline compile-time " +
+							"SendableV1 state value"),
+						frontend.FormatPos(field.At),
+						err,
+						field.Name,
+						resolved,
+					)
+				}
+				fieldSlots := fieldType.SlotCount
+				if fieldSlots <= 0 {
+					fieldSlots = 1
+				}
+				if slot > MaxActorStateBytesV1/8-fieldSlots {
+					return fmt.Errorf(
+						"%s: actor '%s' state exceeds the %d-byte descriptor bound",
+						frontend.FormatPos(field.At),
+						displayTypeName(actorName, ctx.module),
+						MaxActorStateBytesV1,
+					)
+				}
+				if field.Init == nil {
+					return fmt.Errorf(
+						"%s: actor state field '%s' requires a compile-time constant initializer",
+						frontend.FormatPos(field.At),
+						field.Name,
+					)
+				}
+				var initSlots []int32
+				if isSupportedActorStateScalarType(resolved) {
+					initType, initValue, ok := evaluateActorStateInitializer(field.Init)
+					if !ok {
+						return fmt.Errorf(
+							"%s: actor state field '%s' initializer must be a compile-time constant Int/Bool expression",
+							frontend.FormatPos(field.At),
+							field.Name,
+						)
+					}
+					if !typesCompatible(resolved, initType) {
+						return fmt.Errorf(
+							"%s: actor state field '%s' type mismatch: expected '%s', got '%s'",
+							frontend.FormatPos(field.At),
+							field.Name,
+							resolved,
+							initType,
+						)
+					}
+					initSlots = []int32{initValue}
+				} else {
+					var ok bool
+					initSlots, ok = evaluateTypedActorStateInitializerV2(
+						field.Init,
+						resolved,
+						types,
+					)
+					if !ok || len(initSlots) != fieldSlots {
+						return fmt.Errorf(
+							("%s: actor state field '%s' initializer must be a complete " +
+								"bounded compile-time value of '%s'"),
+							frontend.FormatPos(field.At),
+							field.Name,
+							resolved,
+						)
+					}
+				}
+				initValue := int32(0)
+				if len(initSlots) > 0 {
+					initValue = initSlots[0]
+				}
+				stateField := ActorStateField{
+					Name:      field.Name,
+					Slot:      slot,
+					Slots:     fieldSlots,
+					TypeName:  resolved,
+					Mutable:   field.Mutable,
+					Const:     field.Const,
+					Init:      initValue,
+					InitSlots: append([]int32(nil), initSlots...),
+				}
+				for _, method := range ctx.decl.Methods {
+					methodName := checkedFuncFullName(ctx.module, method)
+					if fields, ok := actorStateFieldsByMethod[methodName]; ok {
+						fields[field.Name] = stateField
+					}
+				}
+				slot += fieldSlots
+			}
+			var descriptorFields map[string]ActorStateField
+			if len(ctx.decl.Methods) > 0 {
+				descriptorFields = actorStateFieldsByMethod[checkedFuncFullName(
+					ctx.module,
+					ctx.decl.Methods[0],
+				)]
+			}
+			descriptor, err := buildActorStateDescriptorV1(actorName, descriptorFields, types)
 			if err != nil {
-				return nil, err
-			}
-			field.Type.Name = resolved
-			fieldType, err := buildType(resolved)
-			if err != nil {
-				return nil, fmt.Errorf(
-					"%s: actor '%s' state field '%s': %v",
-					frontend.FormatPos(field.At),
-					displayTypeName(actorName, ctx.module),
-					field.Name,
-					err,
-				)
-			}
-			if err := ensureTypeVisible(resolved, fieldType, ctx.module, field.At); err != nil {
-				return nil, err
-			}
-			if !isSupportedActorStateScalarType(resolved) {
-				return nil, fmt.Errorf(
-					("%s: actor state field '%s' type '%s' is not supported; " +
-						"supported actor state field types are Int, Bool, UInt8, " +
-						"UInt16, and task.error"),
-					frontend.FormatPos(field.At),
-					field.Name,
-					resolved,
-				)
-			}
-			fieldSlots := fieldType.SlotCount
-			if fieldSlots <= 0 {
-				fieldSlots = 1
-			}
-			if slot > MaxActorStateBytesV1/8-fieldSlots {
-				return nil, fmt.Errorf(
-					"%s: actor '%s' state exceeds the %d-byte descriptor bound",
-					frontend.FormatPos(field.At),
-					displayTypeName(actorName, ctx.module),
-					MaxActorStateBytesV1,
-				)
-			}
-			if field.Init == nil {
-				return nil, fmt.Errorf(
-					"%s: actor state field '%s' requires a compile-time constant initializer",
-					frontend.FormatPos(field.At),
-					field.Name,
-				)
-			}
-			initType, initValue, ok := evaluateActorStateInitializer(field.Init)
-			if !ok {
-				return nil, fmt.Errorf(
-					"%s: actor state field '%s' initializer must be a compile-time constant Int/Bool expression",
-					frontend.FormatPos(field.At),
-					field.Name,
-				)
-			}
-			if !typesCompatible(resolved, initType) {
-				return nil, fmt.Errorf(
-					"%s: actor state field '%s' type mismatch: expected '%s', got '%s'",
-					frontend.FormatPos(field.At),
-					field.Name,
-					resolved,
-					initType,
-				)
-			}
-			stateField := ActorStateField{
-				Name:     field.Name,
-				Slot:     slot,
-				Slots:    fieldSlots,
-				TypeName: resolved,
-				Mutable:  field.Mutable,
-				Const:    field.Const,
-				Init:     initValue,
+				return err
 			}
 			for _, method := range ctx.decl.Methods {
 				methodName := checkedFuncFullName(ctx.module, method)
-				if fields, ok := actorStateFieldsByMethod[methodName]; ok {
-					fields[field.Name] = stateField
-				}
+				descriptorCopy := descriptor
+				actorStateDescriptorsByMethod[methodName] = &descriptorCopy
 			}
-			slot += fieldSlots
 		}
-		var descriptorFields map[string]ActorStateField
-		if len(ctx.decl.Methods) > 0 {
-			descriptorFields = actorStateFieldsByMethod[checkedFuncFullName(
-				ctx.module,
-				ctx.decl.Methods[0],
-			)]
-		}
-		descriptor, err := buildActorStateDescriptorV1(actorName, descriptorFields, types)
-		if err != nil {
-			return nil, err
-		}
-		for _, method := range ctx.decl.Methods {
-			methodName := checkedFuncFullName(ctx.module, method)
-			descriptorCopy := descriptor
-			actorStateDescriptorsByMethod[methodName] = &descriptorCopy
-		}
+		return nil
 	}
 
 	enumPayloadEdges := map[string]map[string]frontend.Position{}
@@ -814,6 +850,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		return nil, err
 	}
 	if err := refreshCompositeSlotLayouts(types); err != nil {
+		return nil, err
+	}
+	if err := processActorState(); err != nil {
 		return nil, err
 	}
 
@@ -7084,14 +7123,15 @@ func injectActorStateLocals(
 			return fmt.Errorf("duplicate local '%s'", name)
 		}
 		locals[name] = LocalInfo{
-			Base:           -1,
-			SlotCount:      field.Slots,
-			TypeName:       field.TypeName,
-			Mutable:        field.Mutable,
-			Const:          field.Const,
-			ActorField:     true,
-			ActorFieldSlot: field.Slot,
-			ActorFieldInit: field.Init,
+			Base:                -1,
+			SlotCount:           field.Slots,
+			TypeName:            field.TypeName,
+			Mutable:             field.Mutable,
+			Const:               field.Const,
+			ActorField:          true,
+			ActorFieldSlot:      field.Slot,
+			ActorFieldInit:      field.Init,
+			ActorFieldInitSlots: append([]int32(nil), field.InitSlots...),
 		}
 		if scopes != nil && scopes.localScopes != nil {
 			scopes.localScopes[name] = regionNone
@@ -10679,6 +10719,118 @@ func evaluateActorStateInitializer(expr frontend.Expr) (string, int32, bool) {
 		return "bool", 0, true
 	}
 	return "", 0, false
+}
+
+func evaluateTypedActorStateInitializerV2(
+	expr frontend.Expr,
+	typeName string,
+	types map[string]*TypeInfo,
+) ([]int32, bool) {
+	info := types[typeName]
+	if info == nil || expr == nil {
+		return nil, false
+	}
+	if isSupportedActorStateScalarType(typeName) {
+		initType, value, ok := evaluateActorStateInitializer(expr)
+		if !ok || !typesCompatible(typeName, initType) {
+			return nil, false
+		}
+		return []int32{value}, true
+	}
+	switch info.Kind {
+	case TypeStruct:
+		literal, ok := expr.(*frontend.StructLitExpr)
+		if !ok {
+			return nil, false
+		}
+		literalName := literal.Type.Name
+		if literalName != typeName &&
+			!strings.HasSuffix(typeName, "."+literalName) &&
+			!strings.HasSuffix(literalName, "."+typeName) {
+			return nil, false
+		}
+		values := make(map[string]frontend.Expr, len(literal.Fields))
+		for _, field := range literal.Fields {
+			if _, duplicate := values[field.Name]; duplicate {
+				return nil, false
+			}
+			values[field.Name] = field.Value
+		}
+		if len(values) != len(info.Fields) {
+			return nil, false
+		}
+		out := make([]int32, 0, info.SlotCount)
+		for _, field := range info.Fields {
+			value, exists := values[field.Name]
+			if !exists {
+				return nil, false
+			}
+			slots, ok := evaluateTypedActorStateInitializerV2(
+				value,
+				field.TypeName,
+				types,
+			)
+			if !ok || len(slots) != field.SlotCount {
+				return nil, false
+			}
+			out = append(out, slots...)
+		}
+		return out, true
+	case TypeOptional:
+		out := make([]int32, info.SlotCount)
+		if _, none := expr.(*frontend.NoneLitExpr); none {
+			return out, true
+		}
+		payload, ok := evaluateTypedActorStateInitializerV2(
+			expr,
+			info.ElemType,
+			types,
+		)
+		if !ok || len(payload)+1 > len(out) {
+			return nil, false
+		}
+		out[0] = 1
+		copy(out[1:], payload)
+		return out, true
+	case TypeEnum:
+		caseName := ""
+		arguments := []frontend.Expr(nil)
+		switch value := expr.(type) {
+		case *frontend.FieldAccessExpr:
+			caseName = value.Field
+		case *frontend.CallExpr:
+			parts := strings.Split(value.Name, ".")
+			if len(parts) < 2 {
+				return nil, false
+			}
+			caseName = parts[len(parts)-1]
+			arguments = value.Args
+		default:
+			return nil, false
+		}
+		caseInfo, ok := info.CaseMap[caseName]
+		if !ok || len(arguments) != len(caseInfo.PayloadTypes) {
+			return nil, false
+		}
+		out := make([]int32, info.SlotCount)
+		out[0] = caseInfo.Ordinal
+		offset := 1
+		for index, payloadType := range caseInfo.PayloadTypes {
+			payload, ok := evaluateTypedActorStateInitializerV2(
+				arguments[index],
+				payloadType,
+				types,
+			)
+			if !ok || offset+len(payload) > len(out) {
+				return nil, false
+			}
+			copy(out[offset:], payload)
+			offset += len(payload)
+		}
+		return out, true
+	default:
+		return nil, false
+	}
 }
 
 // ---- checker_function_types_a.go ----

@@ -32,6 +32,9 @@ func VerifyProgram(prog *Program) error {
 	if err := verifyProgramReleaseContracts(prog); err != nil {
 		return err
 	}
+	if err := verifyProgramActorStateContractsV2(prog); err != nil {
+		return err
+	}
 	names := map[string]bool{}
 	for _, fn := range prog.Funcs {
 		if fn.Name == "" {
@@ -47,6 +50,80 @@ func VerifyProgram(prog *Program) error {
 	}
 	if err := verifyProgramCallABIIdentities(prog); err != nil {
 		return err
+	}
+	return nil
+}
+
+func verifyProgramActorStateContractsV2(prog *Program) error {
+	if prog == nil {
+		return fmt.Errorf("plir verifier: missing Actor state program")
+	}
+	hasState := false
+	registry := prog.ActorSendableRegistry
+	descriptors := make(
+		map[string]releasecontract.ReleaseDescriptorV1,
+		len(prog.ReleaseDescriptorPool.Descriptors),
+	)
+	for _, descriptor := range prog.ReleaseDescriptorPool.Descriptors {
+		descriptors[descriptor.ID] = descriptor
+	}
+	for _, fn := range prog.Funcs {
+		if fn.Summary == nil || fn.Summary.SemanticContract == nil ||
+			fn.Summary.SemanticContract.ActorTask == nil ||
+			fn.Summary.SemanticContract.ActorTask.StateDescriptor == nil {
+			continue
+		}
+		hasState = true
+		state := fn.Summary.SemanticContract.ActorTask.StateDescriptor
+		if registry.Schema == "" {
+			return fmt.Errorf(
+				"plir verifier: %s Actor state is missing the Sendable registry",
+				fn.Name,
+			)
+		}
+		if state.ReleasePoolDigest != prog.ReleaseDescriptorPool.Digest ||
+			state.SendableRegistryDigest != registry.Digest {
+			return fmt.Errorf(
+				"plir verifier: %s Actor state registry/release binding mismatch",
+				fn.Name,
+			)
+		}
+		if _, ok := descriptors[state.ReleaseDescriptorID]; !ok {
+			return fmt.Errorf(
+				"plir verifier: %s Actor state release root %q is missing",
+				fn.Name,
+				state.ReleaseDescriptorID,
+			)
+		}
+		for _, field := range state.Fields {
+			if _, err := semantics.ValidateActorSendableRootV1(
+				registry,
+				field.TypeDigest,
+				field.Slots*8,
+			); err != nil {
+				return fmt.Errorf(
+					"plir verifier: %s Actor state field %s: %w",
+					fn.Name,
+					field.Name,
+					err,
+				)
+			}
+		}
+	}
+	if !hasState {
+		if registry.Schema != "" {
+			return fmt.Errorf("plir verifier: unused Actor Sendable registry")
+		}
+		return nil
+	}
+	if err := runtimeabi.ValidateActorSendableRegistryWithPoolV1(
+		registry,
+		prog.ReleaseDescriptorPool,
+	); err != nil {
+		return fmt.Errorf("plir verifier: Actor Sendable registry: %w", err)
+	}
+	if registry.ReleasePoolDigest != prog.ReleaseDescriptorPool.Digest {
+		return fmt.Errorf("plir verifier: Actor Sendable registry release pool mismatch")
 	}
 	return nil
 }

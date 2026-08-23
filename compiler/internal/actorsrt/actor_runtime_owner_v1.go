@@ -206,10 +206,13 @@ func validateReusableActorTaskRecordV1(record *ActorTaskSlotRecordV1) error {
 
 type actorSlotFoundationPayloadV1 struct {
 	ReadyTicket        uint64
+	TypedStateRoot     uint64
+	StateTypeDigest    [32]byte
 	ActorSlot          uint32
 	ProgramEntryID     uint32
 	SlotFlags          uint64
 	ActorTypeDigest    [32]byte
+	CreatedSequence    uint64
 	MemoryDomainHandle uint64
 	AllocatorAuthority uint64
 }
@@ -223,7 +226,7 @@ func actorSlotFoundationPayloadMatchesV1(
 	want actorSlotFoundationPayloadV1,
 ) bool {
 	if slot == nil || slot.ContextRSP != 0 || slot.StackBase != 0 || slot.StackBytes != 0 ||
-		slot.TypedStateRoot != 0 || slot.StateTypeDigest != ([32]byte{}) ||
+		slot.TypedStateRoot != want.TypedStateRoot || slot.StateTypeDigest != want.StateTypeDigest ||
 		slot.UserMailbox != 0 || slot.SystemMailbox != 0 || slot.ScopeOwnerRoot != 0 ||
 		slot.SupervisionRoot != 0 || slot.LinksRoot != 0 || slot.MonitorsRoot != 0 ||
 		slot.WatchesRoot != 0 || slot.ReactorOpsRoot != 0 || slot.OwnedRegionsReservedZero != 0 ||
@@ -237,7 +240,8 @@ func actorSlotFoundationPayloadMatchesV1(
 		slot.BlockingCount != 0 || slot.SafePointCount != 0 || slot.DispatchCount != 0 ||
 		slot.LastRunSequence != 0 || slot.SlotFlags != want.SlotFlags ||
 		slot.ResourceClassCharges != ([8]uint64{}) || slot.CleanupPending.Load() != 0 ||
-		slot.NodeEpoch != 0 || slot.CreatedSequence != 0 || slot.TraceID != ([16]byte{}) ||
+		slot.NodeEpoch != 0 || slot.CreatedSequence != want.CreatedSequence ||
+		slot.TraceID != ([16]byte{}) ||
 		slot.ActorTypeDigest != want.ActorTypeDigest || slot.ReadySequence != 0 ||
 		slot.ReadyAge.Load() != 0 || slot.ReadyQueueKind.Load() != 0 ||
 		slot.ContextGeneration != 0 || slot.CleanupEpoch != 0 ||
@@ -375,6 +379,7 @@ type ActorRuntimeOwnerV1 struct {
 	shadow              *ActorShadowContextArenaV1
 	locator             *P68RuntimeLocatorStorageV1
 	ledger              *StateTaskLedgerV1
+	actorStates         map[actorStateIdentityV2]ActorStateRuntimeDescriptorV2
 	tickets             [ActorTaskRecordCountV1]*runtimeabi.KernelTicketV1
 	openSlots           uint32
 	admissionReady      bool
@@ -837,11 +842,13 @@ func (owner *ActorRuntimeOwnerV1) BindActivationTicketV1(
 	record := owner.registry.recordUncheckedV1(ordinal)
 	state, _, _, lifecycleOK := DecodeActorLifecycleWordV1(record.Slot.LifecycleWord.Load())
 	kind := ActorSlotKindV1(record.Slot.SlotFlags)
+	ownedState, _, ownedOK := DecodeActorTaskOwnedControlV1(record.OwnedRegion.Control.Load())
 	wantOwnedState := ActorTaskOwnedActorReservedV1
 	if kind == ActorSlotKindTaskV1 {
 		wantOwnedState = ActorTaskOwnedTaskReservedV1
+	} else if ownedState == ActorTaskOwnedActorOwnedV1 {
+		wantOwnedState = ActorTaskOwnedActorOwnedV1
 	}
-	ownedState, _, ownedOK := DecodeActorTaskOwnedControlV1(record.OwnedRegion.Control.Load())
 	if !lifecycleOK || state != ActorLifecycleInitializingV1 ||
 		record.Slot.Generation != ownerGeneration || record.Slot.MemoryDomainHandle == 0 ||
 		record.Slot.AllocatorAuthority == 0 || domainHandle != record.Slot.MemoryDomainHandle ||
@@ -860,6 +867,14 @@ func (owner *ActorRuntimeOwnerV1) BindActivationTicketV1(
 		},
 	); err != nil {
 		return err
+	}
+	if kind == ActorSlotKindActorV1 && wantOwnedState == ActorTaskOwnedActorOwnedV1 {
+		if err := owner.validateActorStatePublicationLockedV2(
+			ordinal,
+			ownerGeneration,
+		); err != nil {
+			return err
+		}
 	}
 	return owner.tickets[ordinal].BindActivationV1(
 		domainHandle,
@@ -887,6 +902,8 @@ func (owner *ActorRuntimeOwnerV1) PublishActorSlotReadyV1(
 	wantOwnedState := ActorTaskOwnedActorReservedV1
 	if binding.Kind == ActorSlotKindTaskV1 {
 		wantOwnedState = ActorTaskOwnedTaskReservedV1
+	} else if ownedState == ActorTaskOwnedActorOwnedV1 {
+		wantOwnedState = ActorTaskOwnedActorOwnedV1
 	}
 	waitState, waitKind, _, waiterOK := DecodeActorWaiterWordV1(record.Slot.WaiterWord.Load())
 	resultState, completionState, _, completionOK := DecodeTaskCompletionWordV1(
@@ -896,6 +913,11 @@ func (owner *ActorRuntimeOwnerV1) PublishActorSlotReadyV1(
 		SlotFlags:          uint64(binding.Kind),
 		MemoryDomainHandle: record.Slot.MemoryDomainHandle,
 		AllocatorAuthority: record.Slot.AllocatorAuthority,
+	}
+	if wantOwnedState == ActorTaskOwnedActorOwnedV1 {
+		wantPayload.TypedStateRoot = record.Slot.TypedStateRoot
+		wantPayload.StateTypeDigest = record.Slot.StateTypeDigest
+		wantPayload.CreatedSequence = record.Slot.CreatedSequence
 	}
 	if !lifecycleOK || state != ActorLifecycleInitializingV1 || flags != 0 ||
 		record.Slot.Generation != generation ||
@@ -919,6 +941,15 @@ func (owner *ActorRuntimeOwnerV1) PublishActorSlotReadyV1(
 		},
 	); err != nil {
 		return err
+	}
+	if binding.Kind == ActorSlotKindActorV1 &&
+		wantOwnedState == ActorTaskOwnedActorOwnedV1 {
+		if err := owner.validateActorStatePublicationLockedV2(
+			ordinal,
+			generation,
+		); err != nil {
+			return err
+		}
 	}
 	if err := owner.validateActorShadowFoundationLockedV1(ordinal, generation); err != nil {
 		return err

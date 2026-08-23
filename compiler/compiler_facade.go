@@ -38,6 +38,7 @@ import (
 	optimizer "tetra_language/compiler/internal/opt"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/surfaceassets"
 	"tetra_language/compiler/internal/t4iface"
@@ -7004,6 +7005,14 @@ func attachInterfaceReleaseContract(
 		return fmt.Errorf("interface release contract requires checked report")
 	}
 	_, roots := interfaceReleaseDescriptorRoots(report.Functions)
+	hasActorState := false
+	for _, fn := range report.Functions {
+		if fn.Contract.ActorTask != nil &&
+			fn.Contract.ActorTask.StateDescriptor != nil {
+			hasActorState = true
+			break
+		}
+	}
 	if checked.ReleaseABI != releasecontract.ReleaseABIV1 {
 		return fmt.Errorf(
 			"checked release ABI %q, want %q for interface v6",
@@ -7047,6 +7056,11 @@ func attachInterfaceReleaseContract(
 			return err
 		}
 	}
+	if hasActorState {
+		for id := range byID {
+			reachable[id] = struct{}{}
+		}
+	}
 	descriptors := make(
 		[]releasecontract.ReleaseDescriptorV1,
 		0,
@@ -7058,6 +7072,31 @@ func attachInterfaceReleaseContract(
 	pool, err := releasecontract.FinalizeReleaseDescriptorPoolV1(descriptors)
 	if err != nil {
 		return fmt.Errorf("interface release descriptor closure: %w", err)
+	}
+	if hasActorState {
+		if err := runtimeabi.ValidateActorSendableRegistryWithPoolV1(
+			checked.ActorSendableRegistry,
+			pool,
+		); err != nil {
+			return fmt.Errorf(
+				"interface Actor Sendable registry/release binding: %w",
+				err,
+			)
+		}
+		for _, fn := range report.Functions {
+			if fn.Contract.ActorTask == nil ||
+				fn.Contract.ActorTask.StateDescriptor == nil {
+				continue
+			}
+			state := fn.Contract.ActorTask.StateDescriptor
+			if state.ReleasePoolDigest != pool.Digest ||
+				state.SendableRegistryDigest != checked.ActorSendableRegistry.Digest {
+				return fmt.Errorf(
+					"interface Actor state %s registry/release binding mismatch",
+					fn.Name,
+				)
+			}
+		}
 	}
 	report.Schema = t4iface.InterfaceContractsSchemaV6
 	report.OwnerTokenABI = callabi.OwnerTokenABIContractSchemaV1
@@ -7120,6 +7159,14 @@ func interfaceReleaseDescriptorRoots(
 		appendRef(fn.Contract.Result.ReleaseDescriptor)
 		if fn.Contract.Throws != nil {
 			appendRef(fn.Contract.Throws.ReleaseDescriptor)
+		}
+		if fn.Contract.ActorTask != nil &&
+			fn.Contract.ActorTask.StateDescriptor != nil {
+			state := fn.Contract.ActorTask.StateDescriptor
+			appendRef(&releasecontract.ReleaseDescriptorRefV1{
+				Kind:         releasecontract.DescriptorRefConcrete,
+				DescriptorID: state.ReleaseDescriptorID,
+			})
 		}
 	}
 	roots := make([]string, 0, len(rootSet))

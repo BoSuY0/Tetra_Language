@@ -5,141 +5,46 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"sort"
-	"strings"
+
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 const (
 	ActorTaskSourceAPISchemaV1   = "tetra.actor.language.source-api.v1"
 	ActorTaskSourceAPIDigestV1   = "fef7f0078340c658d53312ce1fbc96fe48bfb09e9e1fc390f6ca85d04cf41301"
-	ActorStateDescriptorSchemaV1 = "tetra.actor.typed-state-descriptor.v1"
+	ActorStateDescriptorSchemaV1 = runtimeabi.ActorStateDescriptorSchemaV1
 	ActorStateTypeShapeSchemaV1  = "tetra.actor.state-type-shape.v1"
 )
 
 func CloneActorStateDescriptorV1(
 	descriptor *ActorStateDescriptorV1,
 ) *ActorStateDescriptorV1 {
-	if descriptor == nil {
-		return nil
-	}
-	out := *descriptor
-	out.Fields = append([]ActorStateDescriptorFieldV1(nil), descriptor.Fields...)
-	return &out
+	return runtimeabi.CloneActorStateDescriptorV1(descriptor)
 }
 
 func NewActorStateDescriptorV1(
 	actor string,
 	fields []ActorStateDescriptorFieldV1,
 ) (ActorStateDescriptorV1, error) {
-	descriptor := ActorStateDescriptorV1{
-		Schema: ActorStateDescriptorSchemaV1,
-		Actor:  strings.TrimSpace(actor),
-		Fields: append([]ActorStateDescriptorFieldV1(nil), fields...),
-	}
-	sort.Slice(descriptor.Fields, func(i, j int) bool {
-		if descriptor.Fields[i].Slot != descriptor.Fields[j].Slot {
-			return descriptor.Fields[i].Slot < descriptor.Fields[j].Slot
-		}
-		return descriptor.Fields[i].Name < descriptor.Fields[j].Name
-	})
-	for _, field := range descriptor.Fields {
-		if end := field.Slot + field.Slots; end > descriptor.Slots {
-			descriptor.Slots = end
-		}
-	}
-	digest, err := actorStateDescriptorDigestV1(descriptor)
-	if err != nil {
-		return ActorStateDescriptorV1{}, err
-	}
-	descriptor.Digest = digest
-	if err := ValidateActorStateDescriptorV1(descriptor); err != nil {
-		return ActorStateDescriptorV1{}, err
-	}
-	return descriptor, nil
+	return runtimeabi.NewActorStateDescriptorV1(actor, fields)
 }
 
 func ValidateActorStateDescriptorV1(descriptor ActorStateDescriptorV1) error {
-	if descriptor.Schema != ActorStateDescriptorSchemaV1 {
-		return fmt.Errorf(
-			"actor state descriptor schema %q, want %q",
-			descriptor.Schema,
-			ActorStateDescriptorSchemaV1,
-		)
-	}
-	if strings.TrimSpace(descriptor.Actor) == "" {
-		return fmt.Errorf("actor state descriptor actor is empty")
-	}
-	if descriptor.Slots < 0 {
-		return fmt.Errorf("actor state descriptor slots %d is negative", descriptor.Slots)
-	}
-	seenNames := make(map[string]struct{}, len(descriptor.Fields))
-	nextSlot := 0
-	for i, field := range descriptor.Fields {
-		if strings.TrimSpace(field.Name) == "" {
-			return fmt.Errorf("actor state descriptor field %d name is empty", i)
-		}
-		if _, exists := seenNames[field.Name]; exists {
-			return fmt.Errorf("actor state descriptor field %q is duplicated", field.Name)
-		}
-		seenNames[field.Name] = struct{}{}
-		if strings.TrimSpace(field.TypeName) == "" {
-			return fmt.Errorf("actor state descriptor field %q type is empty", field.Name)
-		}
-		if err := validateSHA256IdentityV1(
-			"actor state descriptor field "+field.Name+" type digest",
-			field.TypeDigest,
-		); err != nil {
-			return err
-		}
-		if field.Slots <= 0 {
-			return fmt.Errorf(
-				"actor state descriptor field %q slots %d is not positive",
-				field.Name,
-				field.Slots,
-			)
-		}
-		if field.Slot != nextSlot {
-			return fmt.Errorf(
-				"actor state descriptor field %q starts at slot %d, want contiguous slot %d",
-				field.Name,
-				field.Slot,
-				nextSlot,
-			)
-		}
-		if field.Mutable && field.Const {
-			return fmt.Errorf(
-				"actor state descriptor field %q cannot be mutable and const",
-				field.Name,
-			)
-		}
-		nextSlot += field.Slots
-	}
-	if descriptor.Slots != nextSlot {
-		return fmt.Errorf(
-			"actor state descriptor slots %d, want exact field total %d",
-			descriptor.Slots,
-			nextSlot,
-		)
-	}
-	if err := validateSHA256IdentityV1(
-		"actor state descriptor digest",
-		descriptor.Digest,
-	); err != nil {
-		return err
-	}
-	digest, err := actorStateDescriptorDigestV1(descriptor)
-	if err != nil {
-		return err
-	}
-	if digest != descriptor.Digest {
-		return fmt.Errorf(
-			"actor state descriptor digest mismatch for %s: declared %s, computed %s",
-			descriptor.Actor,
-			descriptor.Digest,
-			digest,
-		)
-	}
-	return nil
+	return runtimeabi.ValidateActorStateDescriptorV1(descriptor)
+}
+
+func BindActorStateDescriptorV1(
+	descriptor ActorStateDescriptorV1,
+	releaseDescriptorID string,
+	releasePoolDigest string,
+	sendableRegistryDigest string,
+) (ActorStateDescriptorV1, error) {
+	return runtimeabi.BindActorStateDescriptorV1(
+		descriptor,
+		releaseDescriptorID,
+		releasePoolDigest,
+		sendableRegistryDigest,
+	)
 }
 
 func ActorStateTypeDigestV1(
@@ -251,25 +156,4 @@ func actorStateTypeDigestV1(
 	}
 	sum := sha256.Sum256(raw)
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
-}
-
-func actorStateDescriptorDigestV1(descriptor ActorStateDescriptorV1) (string, error) {
-	payload := descriptor
-	payload.Digest = ""
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(raw)
-	return "sha256:" + hex.EncodeToString(sum[:]), nil
-}
-
-func validateSHA256IdentityV1(name, digest string) error {
-	if !strings.HasPrefix(digest, "sha256:") || len(digest) != len("sha256:")+64 {
-		return fmt.Errorf("%s %q is not sha256:<64 hex>", name, digest)
-	}
-	if _, err := hex.DecodeString(strings.TrimPrefix(digest, "sha256:")); err != nil {
-		return fmt.Errorf("%s %q is invalid: %w", name, digest, err)
-	}
-	return nil
 }

@@ -5235,6 +5235,10 @@ type CheckedFunc = model.CheckedFunc
 type ActorStateField = model.ActorStateField
 type ActorStateDescriptorV1 = model.ActorStateDescriptorV1
 type ActorStateDescriptorFieldV1 = model.ActorStateDescriptorFieldV1
+type ActorSendableRegistryV1 = model.ActorSendableRegistryV1
+type ActorSendableTypeDescriptorV1 = model.ActorSendableTypeDescriptorV1
+type ActorSendableFieldV1 = model.ActorSendableFieldV1
+type ActorSendableDiagnosticV1 = model.ActorSendableDiagnosticV1
 type LocalInfo = model.LocalInfo
 type FunctionFieldInfo = model.FunctionFieldInfo
 type CallableEscapeKind = model.CallableEscapeKind
@@ -5266,6 +5270,24 @@ type FieldInfo = model.FieldInfo
 type TypeInfo = model.TypeInfo
 type EnumCaseInfo = model.EnumCaseInfo
 
+func CloneActorSendableRegistryV1(
+	registry ActorSendableRegistryV1,
+) ActorSendableRegistryV1 {
+	return model.CloneActorSendableRegistryV1(registry)
+}
+
+func ValidateActorSendableRegistryV1(registry ActorSendableRegistryV1) error {
+	return model.ValidateActorSendableRegistryV1(registry)
+}
+
+func ValidateActorSendableRootV1(
+	registry ActorSendableRegistryV1,
+	rootDigest string,
+	encodedBytes int,
+) (model.ActorSendableRootProofV1, error) {
+	return model.ValidateActorSendableRootV1(registry, rootDigest, encodedBytes)
+}
+
 const releaseLifecycleAggregateTransferV1 = model.ReleaseLifecycleUnsupportedAggregateTransferV1
 
 const (
@@ -5278,6 +5300,21 @@ const (
 	PrivacySinkPolicySHA256V1                      = model.PrivacySinkPolicySHA256V1
 	ActorTaskSourceAPISchemaV1                     = model.ActorTaskSourceAPISchemaV1
 	ActorTaskSourceAPIDigestV1                     = model.ActorTaskSourceAPIDigestV1
+	ActorSendableRegistrySchemaV1                  = model.ActorSendableRegistrySchemaV1
+	ActorSendableMaxDepthV1                        = model.ActorSendableMaxDepthV1
+	ActorSendableMaxItemsV1                        = model.ActorSendableMaxItemsV1
+	ActorSendableMaxEncodedBytesV1                 = model.ActorSendableMaxEncodedBytesV1
+	EActorSendableV1                               = model.EActorSendableV1
+	ActorSendableKindScalarV1                      = model.ActorSendableKindScalarV1
+	ActorSendableKindStructV1                      = model.ActorSendableKindStructV1
+	ActorSendableKindEnumV1                        = model.ActorSendableKindEnumV1
+	ActorSendableKindOptionalV1                    = model.ActorSendableKindOptionalV1
+	ActorSendableKindArrayV1                       = model.ActorSendableKindArrayV1
+	ActorSendableKindStringV1                      = model.ActorSendableKindStringV1
+	ActorSendableKindSliceV1                       = model.ActorSendableKindSliceV1
+	ActorSendableKindIslandV1                      = model.ActorSendableKindIslandV1
+	ActorSendableTransferCopyV1                    = model.ActorSendableTransferCopyV1
+	ActorSendableTransferMoveV1                    = model.ActorSendableTransferMoveV1
 	ReleaseLifecycleUnsupportedControlFlowV1       = model.ReleaseLifecycleUnsupportedControlFlowV1
 	ReleaseLifecycleUnsupportedAggregateTransferV1 = releaseLifecycleAggregateTransferV1
 	ReleaseLifecycleUnsupportedCleanupFrameV1      = model.ReleaseLifecycleUnsupportedCleanupFrameV1

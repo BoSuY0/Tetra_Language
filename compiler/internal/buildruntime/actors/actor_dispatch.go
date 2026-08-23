@@ -79,18 +79,25 @@ func BuildActorDispatchFunc(
 		)
 		if fields, ok := initByEntry[name]; ok {
 			for _, field := range fields {
-				instrs = append(
-					instrs,
-					ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(field.Slot)},
-					ir.IRInstr{Kind: ir.IRConstI32, Imm: field.Init},
-					ir.IRInstr{
-						Kind:     ir.IRCall,
-						Name:     "__tetra_actor_state_store",
-						ArgSlots: 2,
-						RetSlots: 1,
-					},
-					ir.IRInstr{Kind: ir.IRStoreLocal, Local: 1},
-				)
+				values := field.InitSlots
+				if len(values) == 0 {
+					values = []int32{field.Init}
+				}
+				for offset, value := range values {
+					instrs = append(
+						instrs,
+						ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(field.Slot + offset)},
+						ir.IRInstr{Kind: ir.IRConstI32, Imm: value},
+						ir.IRInstr{
+							Kind:            ir.IRCall,
+							Name:            "__tetra_actor_state_store",
+							ArgSlots:        2,
+							RetSlots:        1,
+							RequirementUses: ir.IRRequirementActorTaskOperation,
+						},
+						ir.IRInstr{Kind: ir.IRStoreLocal, Local: 1},
+					)
+				}
 			}
 		}
 		instrs = append(instrs,

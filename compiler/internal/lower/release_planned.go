@@ -11,6 +11,7 @@ import (
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -200,7 +201,8 @@ func buildCanonicalReleaseProgram(
 				"non-island release descriptor contract",
 			)
 		}
-		if !descriptor.EarlyReleaseSafe {
+		if !descriptor.EarlyReleaseSafe &&
+			!canonicalActorStateReleaseDescriptorSupportedV2(descriptor) {
 			return nil, canonicalReleaseUnsupported(
 				"program",
 				"early-release-unsafe descriptor",
@@ -243,6 +245,12 @@ func canonicalReleaseDescriptorSupported(
 	if !ok || active[id] {
 		return false
 	}
+	if canonicalActorStateReleaseDescriptorSupportedV2(descriptor) {
+		return true
+	}
+	if canonicalActorSendableReleaseDescriptorSupportedV1(descriptor) {
+		return true
+	}
 	if _, leaf := canonicalReleaseStorageForDescriptor(descriptor); leaf {
 		return true
 	}
@@ -280,6 +288,27 @@ func canonicalReleaseDescriptorSupported(
 		}
 	}
 	return len(descriptor.Children) != 0
+}
+
+func canonicalActorStateReleaseDescriptorSupportedV2(
+	descriptor releasecontract.ReleaseDescriptorV1,
+) bool {
+	return descriptor.OwnershipClass == releasecontract.ReleaseRuntimeOwned &&
+		descriptor.Layout.Kind == releasecontract.ReleaseLayoutRuntime &&
+		descriptor.Action.Kind == releasecontract.ReleaseActionRuntimeBuiltin &&
+		descriptor.Action.RuntimeActionID == "actor.state.direct-drop.v1" &&
+		len(descriptor.Children) == 0 && len(descriptor.Guards) == 0
+}
+
+func canonicalActorSendableReleaseDescriptorSupportedV1(
+	descriptor releasecontract.ReleaseDescriptorV1,
+) bool {
+	return descriptor.OwnershipClass == releasecontract.ReleaseRuntimeOwned &&
+		descriptor.Layout.Kind == releasecontract.ReleaseLayoutRuntime &&
+		descriptor.Action.Kind == releasecontract.ReleaseActionRuntimeBuiltin &&
+		descriptor.Action.RuntimeActionID == runtimeabi.ActorSendableDirectDropActionV1 &&
+		descriptor.EarlyReleaseSafe && len(descriptor.Children) == 0 &&
+		len(descriptor.Guards) == 0
 }
 
 func canonicalRawFreeResultDescriptorSupported(

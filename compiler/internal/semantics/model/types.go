@@ -3,24 +3,26 @@ package model
 import (
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 type CheckedProgram struct {
-	Funcs              []CheckedFunc
-	Enums              []CheckedEnum
-	Structs            []CheckedStruct
-	UIStates           []CheckedUIState
-	UIViews            []CheckedUIView
-	Protocols          []CheckedProtocol
-	FuncSigs           map[string]FuncSig
-	Types              map[string]*TypeInfo
-	GlobalsByModule    map[string]map[string]GlobalInfo
-	GlobalDataByModule map[string][][]byte
-	MainIndex          int
-	MainName           string
-	ReleaseABI         string
-	ReleaseDescriptors []releasecontract.ReleaseDescriptorV1
-	SurfaceApp         *StaticSurfaceAppConvention
+	Funcs                 []CheckedFunc
+	Enums                 []CheckedEnum
+	Structs               []CheckedStruct
+	UIStates              []CheckedUIState
+	UIViews               []CheckedUIView
+	Protocols             []CheckedProtocol
+	FuncSigs              map[string]FuncSig
+	Types                 map[string]*TypeInfo
+	GlobalsByModule       map[string]map[string]GlobalInfo
+	GlobalDataByModule    map[string][][]byte
+	MainIndex             int
+	MainName              string
+	ReleaseABI            string
+	ReleaseDescriptors    []releasecontract.ReleaseDescriptorV1
+	ActorSendableRegistry ActorSendableRegistryV1
+	SurfaceApp            *StaticSurfaceAppConvention
 }
 
 type StaticSurfaceAppConvention struct {
@@ -63,32 +65,18 @@ type CheckedFunc struct {
 	ActorStateDescriptor  *ActorStateDescriptorV1
 }
 
-type ActorStateDescriptorV1 struct {
-	Schema string                        `json:"schema"`
-	Actor  string                        `json:"actor"`
-	Fields []ActorStateDescriptorFieldV1 `json:"fields"`
-	Slots  int                           `json:"slots"`
-	Digest string                        `json:"digest"`
-}
-
-type ActorStateDescriptorFieldV1 struct {
-	Name       string `json:"name"`
-	TypeName   string `json:"type"`
-	TypeDigest string `json:"type_digest"`
-	Slot       int    `json:"slot"`
-	Slots      int    `json:"slots"`
-	Mutable    bool   `json:"mutable"`
-	Const      bool   `json:"const"`
-}
+type ActorStateDescriptorV1 = runtimeabi.ActorStateDescriptorV1
+type ActorStateDescriptorFieldV1 = runtimeabi.ActorStateDescriptorFieldV1
 
 type ActorStateField struct {
-	Name     string
-	Slot     int
-	Slots    int
-	TypeName string
-	Mutable  bool
-	Const    bool
-	Init     int32
+	Name      string
+	Slot      int
+	Slots     int
+	TypeName  string
+	Mutable   bool
+	Const     bool
+	Init      int32
+	InitSlots []int32
 }
 
 type LocalInfo struct {
@@ -100,6 +88,7 @@ type LocalInfo struct {
 	ActorField                    bool
 	ActorFieldSlot                int
 	ActorFieldInit                int32
+	ActorFieldInitSlots           []int32
 	FunctionValue                 string
 	FunctionParamName             string
 	GenericFunctionValue          bool
@@ -315,7 +304,7 @@ const (
 	// Zero means that full-v1 state is descriptor-sized rather than fixed-slot
 	// capped. MaxActorStateBytesV1 is the actual checked resource boundary.
 	MaxActorStateSlots   = 0
-	MaxActorStateBytesV1 = 8 * 1024 * 1024
+	MaxActorStateBytesV1 = runtimeabi.ActorStateMaxBytesV1
 )
 
 type FieldInfo struct {

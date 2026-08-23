@@ -5381,31 +5381,8 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.rememberRawPtrOffsetAlias(info.Base, s.Value)
 		}
 	case *frontend.AssignStmt:
-		if id, ok := s.Target.(*frontend.IdentExpr); ok {
-			if info, ok := l.locals[id.Name]; ok && info.ActorField {
-				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(info.ActorFieldSlot), Pos: s.At})
-				slots, err := l.lowerExprAs(s.Value, info.TypeName)
-				if err != nil {
-					return err
-				}
-				if slots != 1 {
-					return fmt.Errorf(
-						"%s: actor state assignment expects single-slot value",
-						frontend.FormatPos(s.At),
-					)
-				}
-				l.emit(
-					ir.IRInstr{
-						Kind:     ir.IRCall,
-						Name:     "__tetra_actor_state_store",
-						ArgSlots: 2,
-						RetSlots: 1,
-						Pos:      s.At,
-					},
-				)
-				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: l.ensureDiscardLocal(), Pos: s.At})
-				return nil
-			}
+		if lowered, err := l.lowerActorStateAssignmentV2(s.Target, s.Value, s.At); lowered || err != nil {
+			return err
 		}
 		if idx, ok := s.Target.(*frontend.IndexExpr); ok {
 			if err := l.rejectOwnedIndexStoreValue(s.Value, s.At); err != nil {
