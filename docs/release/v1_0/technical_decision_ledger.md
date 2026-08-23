@@ -6704,3 +6704,20 @@ successor and invalidates every active lease producer and consumer.
 - Nonclaims: this repair provides no product implementation, evidence,
   external capability, publication, release, credential, signature or legal
   evidence.
+
+## TD-037 — Product V102 strict canonical JSON authority
+
+- Status: `DECIDED`.
+- Authority: `docs/architecture/v1_roadmap_canonical_json_successor_v1.md`.
+- Parent: Product Orchestration V101, manifest SHA-256
+  `a105ac9ee27918d48cf37a8f703eb2cccde69936d853789e79a2a718b481cd93`.
+- Counterexample: the V1-002 domain gate requires strict RFC 8785 bytes, but
+  V101 emits 13 generated authority JSON members as indented JSON.
+- Decision: serialize every generated JSON authority member as strict RFC 8785
+  bytes, canonicalize the five declared V1-002 source JSON outputs, and add one
+  exact negative representation contract.
+- Invalidation: invalidate the 252-phase closure rooted at
+  `V1-002#implementation`. Keep bootstrap trust and product implementation
+  outside the closure. Do not reuse prior product evidence in the closure.
+- Nonclaims: this repair provides no accepted product evidence, external
+  capability, publication, release, credential, signature or legal evidence.
