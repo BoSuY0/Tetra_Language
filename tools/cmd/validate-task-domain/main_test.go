@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,6 +15,17 @@ import (
 	"tetra_language/tools/cmd/validate-evidence-envelope/envelope"
 	"tetra_language/tools/internal/v1roadmapexec/controller"
 )
+
+func TestAuthorityDocumentLimitExceedsCanonicalDefault(t *testing.T) {
+	raw := append([]byte(`{"padding":"`), bytes.Repeat([]byte{'a'}, 16*1024*1024)...)
+	raw = append(raw, '"', '}')
+	if len(raw) <= 16*1024*1024 {
+		t.Fatalf("test document bytes = %d, want more than canonical default", len(raw))
+	}
+	if _, err := canonicalizeTaskDomainAuthorityDocument(raw); err != nil {
+		t.Fatalf("canonicalize authority document above default limit: %v", err)
+	}
+}
 
 func TestLoadDomainContractAcceptsEveryCanonicalGenericTask(t *testing.T) {
 	raw, err := os.ReadFile("../../../docs/contracts/release/v1-roadmap-evidence-contracts.v16.json")
