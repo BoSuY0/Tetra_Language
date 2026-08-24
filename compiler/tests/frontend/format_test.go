@@ -355,6 +355,10 @@ func TestFormatSourceWrapsLongStructLiteral(t *testing.T) {
 			"hidden_app_state: false, platform_widgets: false, " +
 			"core_primitive_promotion: false, deterministic: true)",
 		"",
+		"// next docs",
+		"func next() -> Int:",
+		"    return 1",
+		"",
 	}, "\n"))
 	got, err := compiler.FormatSource(src, "long_struct_literal.tetra")
 	if err != nil {
@@ -381,6 +385,10 @@ func recipe() -> Recipe:
         core_primitive_promotion: false,
         deterministic: true,
     )
+
+// next docs
+func next() -> Int:
+    return 1
 `
 	if string(got) != want {
 		t.Fatalf("formatted source:\n%s\nwant:\n%s", string(got), want)
@@ -984,13 +992,20 @@ budget(10):
 func TestFormatSourceOwnershipMarkersAreCanonicalAndIdempotent(t *testing.T) {
 	src := []byte(`protocol BufferOps:
     func update(src: borrow []u8, dst: inout []u8, tmp: consume []u8) -> Int
+    func view(src: borrow []u8) -> borrow []u8
 
 closure local(read: borrow Int, write: inout Int, taken: consume Int) -> Int:
     write = write + read + taken
     return write
 
+closure local_view(src: borrow []u8) -> borrow []u8:
+    return src
+
 func mix(a: borrow Int, b: inout Int, c: consume Int, cb: borrow fn(Int) -> Int) -> Int:
     return cb(a) + b + c
+
+async func view(src: borrow []u8) -> borrow []u8:
+    return src
 `)
 	once, err := compiler.FormatSource(src, "ownership.tetra")
 	if err != nil {
@@ -1009,8 +1024,11 @@ func mix(a: borrow Int, b: inout Int, c: consume Int, cb: borrow fn(Int) -> Int)
 	}
 	for _, want := range []string{
 		"func update(src: borrow []u8, dst: inout []u8, tmp: consume []u8) -> Int",
+		"func view(src: borrow []u8) -> borrow []u8",
 		"closure local(read: borrow Int, write: inout Int, taken: consume Int) -> Int:",
+		"closure local_view(src: borrow []u8) -> borrow []u8:",
 		"func mix(a: borrow Int, b: inout Int, c: consume Int, cb: borrow fn(Int) -> Int) -> Int:",
+		"async func view(src: borrow []u8) -> borrow []u8:",
 	} {
 		if !strings.Contains(string(once), want) {
 			t.Fatalf("formatted source missing %q:\n%s", want, string(once))
@@ -1148,6 +1166,37 @@ func TestFormatSourcePreservesCommentPlacementAfterClosureExpansion(t *testing.T
 `
 	if string(got) != want {
 		t.Fatalf("formatted source:\n%s\nwant:\n%s", string(got), want)
+	}
+}
+
+func TestFormatSourcePreservesCommentAnchorAcrossDeclarationReordering(t *testing.T) {
+	src := []byte(`// state docs
+struct State:
+    count: Int
+
+enum Action:
+    case increment
+`)
+	got, err := compiler.FormatSource(src, "declaration_comments.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource: %v", err)
+	}
+	want := `enum Action:
+    case increment
+
+// state docs
+struct State:
+    count: Int
+`
+	if string(got) != want {
+		t.Fatalf("formatted source:\n%s\nwant:\n%s", string(got), want)
+	}
+	again, err := compiler.FormatSource(got, "declaration_comments.tetra")
+	if err != nil {
+		t.Fatalf("FormatSource again: %v", err)
+	}
+	if string(again) != string(got) {
+		t.Fatalf("format not idempotent:\nonce:\n%s\ntwice:\n%s", got, again)
 	}
 }
 

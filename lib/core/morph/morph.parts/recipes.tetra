@@ -5,42 +5,61 @@ module lib.core.morph
 
 func recipe_kind_shell() -> Int:
     return 1
+
 func recipe_kind_panel() -> Int:
     return 2
+
 func recipe_kind_toolbar() -> Int:
     return 3
+
 func recipe_kind_rail() -> Int:
     return 4
+
 func recipe_kind_tree() -> Int:
     return 5
+
 func recipe_kind_tabs() -> Int:
     return 6
+
 func recipe_kind_button() -> Int:
     return 7
+
 func recipe_kind_textbox() -> Int:
     return 8
+
 func recipe_kind_select() -> Int:
     return 9
+
 func recipe_kind_menu() -> Int:
     return 10
+
 func recipe_kind_dialog() -> Int:
     return 11
+
 func recipe_kind_tooltip() -> Int:
     return 12
+
 func recipe_kind_toast() -> Int:
     return 13
+
 func recipe_kind_table() -> Int:
     return 14
+
 func recipe_kind_list() -> Int:
     return 15
+
 func recipe_kind_status() -> Int:
     return 16
+
 func recipe_kind_progress() -> Int:
     return 17
+
 func recipe_kind_empty() -> Int:
     return 18
+
 func recipe_kind_error() -> Int:
     return 19
+
 func recipe_kind_loading() -> Int:
     return 20
 
@@ -124,11 +143,25 @@ func recipe_role(kind: Int) -> Int:
         return 12
     return 1
 
-func recipe_layout(tokens: borrow TokenTable, context: borrow TokenContext, kind: Int, width: Int, height: Int, layout_words: inout []i32) -> scene.LayoutConstraints
+func recipe_layout(
+    tokens: borrow TokenTable,
+    context: borrow TokenContext,
+    kind: Int,
+    width: Int,
+    height: Int,
+    layout_words: inout []i32
+) -> scene.LayoutConstraints
 uses mem:
     if !recipe_kind_valid(kind) || layout_words.len != scene.layout_constraints_word_count():
         return scene.LayoutConstraints(values: layout_words)
-    let resolved_context: TokenContext = TokenContext(theme: context.theme, contrast: context.contrast, density: context.density, variant: context.variant, state: context.state, text_scale_16_16: context.text_scale_16_16)
+    let resolved_context: TokenContext = TokenContext(
+        theme: context.theme,
+        contrast: context.contrast,
+        density: context.density,
+        variant: context.variant,
+        state: context.state,
+        text_scale_16_16: context.text_scale_16_16,
+    )
     let control_height: TokenResolveResult = token_resolve(tokens, token_id_control_height(), resolved_context)
     let text_line: TokenResolveResult = token_resolve(tokens, token_id_text_line_body(), resolved_context)
     var accessible_control_height: Int = 0
@@ -184,12 +217,14 @@ uses mem:
         height_kind = scene.layout_size_fit()
     if resolved_width > 0:
         width_kind = scene.layout_size_fixed()
-    return scene.layout_constraints(layout_words, mode, 0, 0, width_kind, height_kind, resolved_width, resolved_height,
-        0, 0, 0, 0, gap_main, gap_cross, padding, padding, padding, padding, 0, 0, 0, 0,
-        0, 1, 0, scene.layout_align_stretch(), scene.layout_align_start(), scene.layout_justify_start(), scene.layout_wrap_none(),
-        overflow_x, overflow_y, 0, 0, z_index, 1, 1, 0, 0, 1, 1, scene.layout_dock_none(), 0, 0, 0)
+    return scene.layout_constraints(layout_words, mode, 0, 0, width_kind, height_kind, resolved_width, resolved_height, 0, 0, 0, 0, gap_main, gap_cross, padding, padding, padding, padding, 0, 0, 0, 0, 0, 1, 0, scene.layout_align_stretch(), scene.layout_align_start(), scene.layout_justify_start(), scene.layout_wrap_none(), overflow_x, overflow_y, 0, 0, z_index, 1, 1, 0, 0, 1, 1, scene.layout_dock_none(), 0, 0, 0)
 
-func recipe_draft(arena: inout scene.SceneArena, tokens: borrow TokenTable, context: borrow TokenContext, spec: borrow MorphRecipeSpec) -> scene.NodeRef
+func recipe_draft(
+    arena: inout scene.SceneArena,
+    tokens: borrow TokenTable,
+    context: borrow TokenContext,
+    spec: borrow MorphRecipeSpec
+) -> scene.NodeRef
 uses mem:
     if !recipe_kind_valid(spec.kind) || scene.layout_ref_is_none(spec.layout):
         return scene.ref_none()
@@ -198,7 +233,14 @@ uses mem:
         resolved_state = state_error_id()
     else if spec.kind == recipe_kind_loading():
         resolved_state = state_loading_id()
-    let resolved_context: TokenContext = TokenContext(theme: context.theme, contrast: context.contrast, density: context.density, variant: context.variant, state: resolved_state, text_scale_16_16: context.text_scale_16_16)
+    let resolved_context: TokenContext = TokenContext(
+        theme: context.theme,
+        contrast: context.contrast,
+        density: context.density,
+        variant: context.variant,
+        state: resolved_state,
+        text_scale_16_16: context.text_scale_16_16,
+    )
     if resolved_context.text_scale_16_16 < 16384 || resolved_context.text_scale_16_16 > 262144:
         return scene.ref_none()
     let panel: TokenResolveResult = token_resolve(tokens, token_id_surface_panel(), resolved_context)

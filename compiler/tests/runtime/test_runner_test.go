@@ -156,6 +156,80 @@ test "helper + 1":
 	}
 }
 
+func TestTestRunnerSourcesRetainTransitiveHelpersOnly(t *testing.T) {
+	src := []byte(`func answer() -> Int:
+    return fortyTwo()
+
+func fortyTwo() -> Int:
+    return 42
+
+func unused() -> Int:
+    return 7
+
+test "transitive helper":
+    expect answer() == 42
+`)
+	cases, err := compiler.TestRunnerSources(src, "transitive_test.tetra")
+	if err != nil {
+		t.Fatalf("TestRunnerSources: %v", err)
+	}
+	generated := string(cases[0].Source)
+	for _, required := range []string{"func answer() -> Int:", "func fortyTwo() -> Int:"} {
+		if !strings.Contains(generated, required) {
+			t.Fatalf("generated source missing %q:\n%s", required, generated)
+		}
+	}
+	if strings.Contains(generated, "func unused() -> Int:") {
+		t.Fatalf("generated source retained unreachable helper:\n%s", generated)
+	}
+}
+
+func TestTestRunnerSourcesExcludeUnreachableIdentityBoundFunctions(t *testing.T) {
+	src := []byte(`func raw_roundtrip(value: Int) -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let memory_cap: cap.mem = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(memory_cap)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 4),
+            allocator,
+            memory_cap
+        )
+        let pointer: ptr = core.borrow_raw(allocation)
+        let _: Int = core.store_i32(pointer, value, memory_cap)
+        return core.load_i32(pointer, memory_cap)
+    return 0
+
+async func async_answer() -> Int:
+    return 42
+
+async func async_caller() -> Int:
+    return await async_answer()
+
+test "isolated case":
+    expect 40 + 2 == 42
+`)
+	cases, err := compiler.TestRunnerSources(src, "identity_bound_test.tetra")
+	if err != nil {
+		t.Fatalf("TestRunnerSources: %v", err)
+	}
+	generated := string(cases[0].Source)
+	for _, excluded := range []string{"raw_roundtrip", "async_answer", "async_caller"} {
+		if strings.Contains(generated, excluded) {
+			t.Fatalf("generated source retained unreachable %q:\n%s", excluded, generated)
+		}
+	}
+	tmp := t.TempDir()
+	srcPath := filepath.Join(tmp, "identity_bound_test.tetra")
+	outPath := filepath.Join(tmp, "test_1")
+	if err := os.WriteFile(srcPath, cases[0].Source, 0o644); err != nil {
+		t.Fatalf("write generated source: %v", err)
+	}
+	if err := compiler.BuildFile(srcPath, outPath, "linux-x64"); err != nil {
+		t.Fatalf("BuildFile generated isolated test source: %v\n%s", err, generated)
+	}
+}
+
 func TestTestRunnerReportCountsPassFailMetadata(t *testing.T) {
 	pass := compiler.TestRunnerSource{
 		Name:         "passes",

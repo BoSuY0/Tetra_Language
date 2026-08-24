@@ -13,7 +13,13 @@ import lib.core.surface_frame as frame
 import lib.core.surface_renderer as cpu
 import lib.core.surface_host_v2 as packet
 
-func present(surface: inout cpu.CpuSurface, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, frame_packet: borrow []u8) -> Int:
+func present(
+    surface: inout cpu.CpuSurface,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    frame_packet: borrow []u8
+) -> Int:
     if packet.validate_packet(frame_packet) != scene.error_ok():
         return scene.error_invalid()
     let display_offset: Int = packet.packet_section_offset(frame_packet, packet.section_display_list())

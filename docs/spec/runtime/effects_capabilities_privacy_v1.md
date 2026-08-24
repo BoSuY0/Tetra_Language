@@ -57,9 +57,9 @@ declarations, so API docs and release review do not drift from the compiler surf
 `cap.io` and `cap.mem` are opaque capability tokens. They can only be obtained inside `unsafe`
 blocks through `core.cap_io()` and `core.cap_mem()`. Raw memory, MMIO, pointer arithmetic,
 symbol-address, context-switch, and manual island allocation/free operations require both the
-relevant `uses` effects and an `unsafe` block. Pointer/MMIO/memory operations require matching
-`uses` effects, explicit unsafe syntax where the builtin policy requires it, and the corresponding
-capability token argument.
+relevant `uses` effects and an `unsafe` block.
+Pointer/MMIO/memory operations require matching `uses` effects, explicit unsafe syntax where the
+builtin policy requires it, and the corresponding capability token argument.
 
 Capability attenuation permission checks apply only when a function declares an attenuation group
 (`effects.cap.mem`, `effects.cap.io`, or `effects.all`) and then calls attenuation-sensitive

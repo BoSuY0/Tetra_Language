@@ -78,7 +78,15 @@ func lookup(host: borrow Host, handle: Int) -> Int:
 func ranges_overlap(left_start: Int, left_len: Int, right_start: Int, right_len: Int) -> Bool:
     return left_start < right_start + right_len && right_start < left_start + left_len
 
-func spec_overlaps_live(host: borrow Host, pixel_start: Int, pixel_len: Int, scratch_start: Int, scratch_len: Int, clip_start: Int, clip_len: Int) -> Bool:
+func spec_overlaps_live(
+    host: borrow Host,
+    pixel_start: Int,
+    pixel_len: Int,
+    scratch_start: Int,
+    scratch_len: Int,
+    clip_start: Int,
+    clip_len: Int
+) -> Bool:
     var slot: Int = 0
     while slot < host.windows[2]:
         let base: Int = record_base(slot)
@@ -145,7 +153,14 @@ func scaled_pixels(value_26_6: Int, scale_26_6: Int) -> Int:
         return -1
     return (value_26_6 * scale_26_6 + 4095) / 4096
 
-func present_damage(host: inout Host, handle: Int, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, host_packet: borrow []u8) -> Int
+func present_damage(
+    host: inout Host,
+    handle: Int,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    host_packet: borrow []u8
+) -> Int
 uses mem:
     let base: Int = lookup(host, handle)
     if base < 0 || packet.validate_canonical_packet(host_packet) != scene.error_ok():

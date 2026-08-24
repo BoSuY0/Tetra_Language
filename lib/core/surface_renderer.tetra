@@ -101,7 +101,24 @@ func shadow_cache_hit_count(cache: borrow ShadowCache) -> Int:
 func shadow_cache_entry_base(index: Int) -> Int:
     return shadow_cache_header_words() + index * shadow_cache_entry_stride()
 
-func shadow_cache_find(cache: borrow ShadowCache, left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int, blur_radius: Int, work_left: Int, work_top: Int, work_right: Int, work_bottom: Int, surface_width: Int, surface_height: Int) -> Int:
+func shadow_cache_find(
+    cache: borrow ShadowCache,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int,
+    blur_radius: Int,
+    work_left: Int,
+    work_top: Int,
+    work_right: Int,
+    work_bottom: Int,
+    surface_width: Int,
+    surface_height: Int
+) -> Int:
     if !shadow_cache_ready(cache):
         return -1
     var index: Int = 0
@@ -112,7 +129,26 @@ func shadow_cache_find(cache: borrow ShadowCache, left: Int, top: Int, right: In
         index = index + 1
     return -1
 
-func shadow_cache_store(cache: inout ShadowCache, source: borrow []u8, source_stride: Int, left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int, blur_radius: Int, work_left: Int, work_top: Int, work_right: Int, work_bottom: Int, surface_width: Int, surface_height: Int) -> Int:
+func shadow_cache_store(
+    cache: inout ShadowCache,
+    source: borrow []u8,
+    source_stride: Int,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int,
+    blur_radius: Int,
+    work_left: Int,
+    work_top: Int,
+    work_right: Int,
+    work_bottom: Int,
+    surface_width: Int,
+    surface_height: Int
+) -> Int:
     if !shadow_cache_ready(cache) || source_stride <= 0 || work_left < 0 || work_top < 0 || work_right <= work_left || work_bottom <= work_top || surface_width <= 0 || surface_height <= 0:
         return -1
     let width: Int = work_right - work_left
@@ -173,30 +209,116 @@ func shadow_cache_mask_at(cache: borrow ShadowCache, index: Int, x: Int, y: Int)
         return -1
     return cache.pixels[start + (y - work_top) * width + x - work_left]
 
-func init(pixels: []u8, scratch: []u8, clips: []i32, width: Int, height: Int, stride: Int) -> CpuSurface:
+func init(
+    pixels: []u8,
+    scratch: []u8,
+    clips: []i32,
+    width: Int,
+    height: Int,
+    stride: Int
+) -> CpuSurface:
     let disabled_cache: ShadowCache = ShadowCache(words: clips.prefix(0), pixels: scratch.prefix(0))
-    return CpuSurface(pixels: pixels, words: clips.prefix(0), scratch: scratch, clips: clips, shadow_cache: disabled_cache, width: width, height: height, stride: stride, word_stride: 0, raster_clip_count: 0, layer_depth: 0)
+    return CpuSurface(
+        pixels: pixels,
+        words: clips.prefix(0),
+        scratch: scratch,
+        clips: clips,
+        shadow_cache: disabled_cache,
+        width: width,
+        height: height,
+        stride: stride,
+        word_stride: 0,
+        raster_clip_count: 0,
+        layer_depth: 0,
+    )
 
-func init_packed(pixels: []u8, words: []i32, scratch: []u8, clips: []i32, width: Int, height: Int, stride: Int) -> CpuSurface:
+func init_packed(
+    pixels: []u8,
+    words: []i32,
+    scratch: []u8,
+    clips: []i32,
+    width: Int,
+    height: Int,
+    stride: Int
+) -> CpuSurface:
     var word_stride: Int = 0
     if stride > 0 && stride % 4 == 0 && words.len >= pixels.len / 4:
         word_stride = stride / 4
     let disabled_cache: ShadowCache = ShadowCache(words: clips.prefix(0), pixels: scratch.prefix(0))
-    return CpuSurface(pixels: pixels, words: words, scratch: scratch, clips: clips, shadow_cache: disabled_cache, width: width, height: height, stride: stride, word_stride: word_stride, raster_clip_count: 0, layer_depth: 0)
+    return CpuSurface(
+        pixels: pixels,
+        words: words,
+        scratch: scratch,
+        clips: clips,
+        shadow_cache: disabled_cache,
+        width: width,
+        height: height,
+        stride: stride,
+        word_stride: word_stride,
+        raster_clip_count: 0,
+        layer_depth: 0,
+    )
 
-func init_cached(pixels: []u8, scratch: []u8, clips: []i32, cache: ShadowCache, width: Int, height: Int, stride: Int) -> CpuSurface:
-    return CpuSurface(pixels: pixels, words: clips.prefix(0), scratch: scratch, clips: clips, shadow_cache: cache, width: width, height: height, stride: stride, word_stride: 0, raster_clip_count: 0, layer_depth: 0)
+func init_cached(
+    pixels: []u8,
+    scratch: []u8,
+    clips: []i32,
+    cache: ShadowCache,
+    width: Int,
+    height: Int,
+    stride: Int
+) -> CpuSurface:
+    return CpuSurface(
+        pixels: pixels,
+        words: clips.prefix(0),
+        scratch: scratch,
+        clips: clips,
+        shadow_cache: cache,
+        width: width,
+        height: height,
+        stride: stride,
+        word_stride: 0,
+        raster_clip_count: 0,
+        layer_depth: 0,
+    )
 
-func init_packed_cached(pixels: []u8, words: []i32, scratch: []u8, clips: []i32, cache: ShadowCache, width: Int, height: Int, stride: Int) -> CpuSurface:
+func init_packed_cached(
+    pixels: []u8,
+    words: []i32,
+    scratch: []u8,
+    clips: []i32,
+    cache: ShadowCache,
+    width: Int,
+    height: Int,
+    stride: Int
+) -> CpuSurface:
     var word_stride: Int = 0
     if stride > 0 && stride % 4 == 0 && words.len >= pixels.len / 4:
         word_stride = stride / 4
-    return CpuSurface(pixels: pixels, words: words, scratch: scratch, clips: clips, shadow_cache: cache, width: width, height: height, stride: stride, word_stride: word_stride, raster_clip_count: 0, layer_depth: 0)
+    return CpuSurface(
+        pixels: pixels,
+        words: words,
+        scratch: scratch,
+        clips: clips,
+        shadow_cache: cache,
+        width: width,
+        height: height,
+        stride: stride,
+        word_stride: word_stride,
+        raster_clip_count: 0,
+        layer_depth: 0,
+    )
 
 func packed_opaque_bgra(red: Int, green: Int, blue: Int) -> Int:
     return blue + green * 256 + red * 65536 - 16777216
 
-func write_packed_opaque_run(surface: inout CpuSurface, y: Int, left: Int, right: Int, packed: Int) -> Int:
+func write_packed_opaque_run(
+    surface: inout CpuSurface,
+    y: Int,
+    left: Int,
+    right: Int,
+    packed: Int
+) -> Int:
     if surface.word_stride <= 0 || y < 0 || y >= surface.height || left < 0 || right < left || right > surface.width || right > surface.words.len:
         return scene.error_invalid()
     if y > (surface.words.len - right) / surface.word_stride:
@@ -215,10 +337,31 @@ func write_packed_opaque_run(surface: inout CpuSurface, y: Int, left: Int, right
     return scene.error_ok()
 
 func glyph_mask_table(entries: []i32, pixels: []u8, count: Int) -> FrameResources:
-    return FrameResources(entries: entries, pixels: pixels, count: count, image_entries: entries, image_pixels: pixels, image_count: 0)
+    return FrameResources(
+        entries: entries,
+        pixels: pixels,
+        count: count,
+        image_entries: entries,
+        image_pixels: pixels,
+        image_count: 0,
+    )
 
-func frame_resources(entries: []i32, pixels: []u8, count: Int, image_entries: []i32, image_pixels: []u8, image_count: Int) -> FrameResources:
-    return FrameResources(entries: entries, pixels: pixels, count: count, image_entries: image_entries, image_pixels: image_pixels, image_count: image_count)
+func frame_resources(
+    entries: []i32,
+    pixels: []u8,
+    count: Int,
+    image_entries: []i32,
+    image_pixels: []u8,
+    image_count: Int
+) -> FrameResources:
+    return FrameResources(
+        entries: entries,
+        pixels: pixels,
+        count: count,
+        image_entries: image_entries,
+        image_pixels: image_pixels,
+        image_count: image_count,
+    )
 
 func glyph_entry_stride() -> Int:
     return 11
@@ -304,7 +447,11 @@ func path_blob_fill_supported(bytes: borrow []u8, byte_start: Int) -> Bool:
         command_index = command_index + 1
     return true
 
-func path_resource_find(table: borrow FrameResources, list: borrow scene.DisplayList, command_index: Int) -> Int:
+func path_resource_find(
+    table: borrow FrameResources,
+    list: borrow scene.DisplayList,
+    command_index: Int
+) -> Int:
     if table.image_count < 0 || table.image_count > table.image_entries.len / image_entry_stride():
         return -1
     var index: Int = 0
@@ -328,7 +475,11 @@ func path_resource_find(table: borrow FrameResources, list: borrow scene.Display
         index = index + 1
     return -1
 
-func image_resource_find(table: borrow FrameResources, list: borrow scene.DisplayList, command_index: Int) -> Int:
+func image_resource_find(
+    table: borrow FrameResources,
+    list: borrow scene.DisplayList,
+    command_index: Int
+) -> Int:
     if table.image_count < 0 || table.image_count > table.image_entries.len / image_entry_stride():
         return -1
     var index: Int = 0
@@ -354,7 +505,13 @@ func image_resource_find(table: borrow FrameResources, list: borrow scene.Displa
         index = index + 1
     return -1
 
-func glyph_mask_find(table: borrow FrameResources, font_id: Int, glyph_id: Int, size_26_6: Int, generation: Int) -> Int:
+func glyph_mask_find(
+    table: borrow FrameResources,
+    font_id: Int,
+    glyph_id: Int,
+    size_26_6: Int,
+    generation: Int
+) -> Int:
     if table.count < 0 || table.count > table.entries.len / glyph_entry_stride():
         return -1
     var index: Int = 0
@@ -539,21 +696,11 @@ func command_values_valid(list: borrow scene.DisplayList, index: Int) -> Bool:
     if width < 0 || height < 0 || right.error != scene.error_ok() || bottom.error != scene.error_ok():
         return false
     if opcode == scene.display_op_image():
-        return width > 0 && width <= 2097152 && height > 0 && height <= 2097152 &&
-            scene.display_list_command_payload_at(list, index, 4) > 0 &&
-            scene.display_list_command_payload_at(list, index, 13) > 0 && scene.display_list_command_payload_at(list, index, 13) <= 32768 &&
-            scene.display_list_command_payload_at(list, index, 14) > 0 && scene.display_list_command_payload_at(list, index, 14) <= 32768 &&
-            scene.display_list_command_payload_at(list, index, 15) >= 0 &&
-            scene.display_list_command_payload_at(list, index, 16) >= 0 &&
-            scene.display_list_command_payload_at(list, index, 17) > 0
+        return width > 0 && width <= 2097152 && height > 0 && height <= 2097152 && scene.display_list_command_payload_at(list, index, 4) > 0 && scene.display_list_command_payload_at(list, index, 13) > 0 && scene.display_list_command_payload_at(list, index, 13) <= 32768 && scene.display_list_command_payload_at(list, index, 14) > 0 && scene.display_list_command_payload_at(list, index, 14) <= 32768 && scene.display_list_command_payload_at(list, index, 15) >= 0 && scene.display_list_command_payload_at(list, index, 16) >= 0 && scene.display_list_command_payload_at(list, index, 17) > 0
     if opcode == scene.display_op_fill_path() || opcode == scene.display_op_clip_path():
-        return width > 0 && width <= 2097152 && height > 0 && height <= 2097152 &&
-            (scene.display_list_command_payload_at(list, index, 13) == 1 || scene.display_list_command_payload_at(list, index, 13) == 2) &&
-            scene.display_list_command_payload_at(list, index, 16) > 0 && scene.display_list_command_payload_at(list, index, 17) > 0
+        return width > 0 && width <= 2097152 && height > 0 && height <= 2097152 && (scene.display_list_command_payload_at(list, index, 13) == 1 || scene.display_list_command_payload_at(list, index, 13) == 2) && scene.display_list_command_payload_at(list, index, 16) > 0 && scene.display_list_command_payload_at(list, index, 17) > 0
     if opcode == scene.display_op_stroke_path():
-        return width > 0 && width <= 2097152 && height > 0 && height <= 2097152 &&
-            scene.display_list_command_payload_at(list, index, 13) > 0 && scene.display_list_command_payload_at(list, index, 13) <= 65536 &&
-            scene.display_list_command_payload_at(list, index, 16) > 0 && scene.display_list_command_payload_at(list, index, 17) > 0
+        return width > 0 && width <= 2097152 && height > 0 && height <= 2097152 && scene.display_list_command_payload_at(list, index, 13) > 0 && scene.display_list_command_payload_at(list, index, 13) <= 65536 && scene.display_list_command_payload_at(list, index, 16) > 0 && scene.display_list_command_payload_at(list, index, 17) > 0
     if opcode == scene.display_op_fill_rect() || opcode == scene.display_op_fill_rrect():
         var field: Int = 4
         if opcode == scene.display_op_fill_rrect():
@@ -604,7 +751,11 @@ func command_values_valid(list: borrow scene.DisplayList, index: Int) -> Bool:
             shadow_radius = shadow_radius + 1
     return true
 
-func glyph_run_preflight(list: borrow scene.DisplayList, index: Int, glyphs: borrow FrameResources) -> Int:
+func glyph_run_preflight(
+    list: borrow scene.DisplayList,
+    index: Int,
+    glyphs: borrow FrameResources
+) -> Int:
     let font_id: Int = scene.display_list_command_payload_at(list, index, 4)
     let size_26_6: Int = scene.display_list_command_payload_at(list, index, 5)
     let glyph_count: Int = scene.display_list_command_payload_at(list, index, 8)
@@ -635,7 +786,11 @@ func glyph_run_preflight(list: borrow scene.DisplayList, index: Int, glyphs: bor
         glyph_index = glyph_index + 1
     return scene.error_ok()
 
-func command_preflight_status(list: borrow scene.DisplayList, index: Int, glyphs: borrow FrameResources) -> Int:
+func command_preflight_status(
+    list: borrow scene.DisplayList,
+    index: Int,
+    glyphs: borrow FrameResources
+) -> Int:
     if index < 0 || index >= scene.display_list_command_count(list):
         return scene.error_invalid()
     if !command_supported(list, index):
@@ -646,7 +801,12 @@ func command_preflight_status(list: borrow scene.DisplayList, index: Int, glyphs
         return glyph_run_preflight(list, index, glyphs)
     return scene.error_ok()
 
-func preflight_contract(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources, require_destination: Bool) -> Int:
+func preflight_contract(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources,
+    require_destination: Bool
+) -> Int:
     if surface.width <= 0 || surface.width > 536870911 || surface.height <= 0 || surface.stride < surface.width * 4 || surface.clips.len < clip_record_stride() + 1 || surface.height > 2147483647 / surface.stride || scene.display_list_generation(list) <= 0:
         return scene.error_invalid()
     if require_destination && surface.height * surface.stride > surface.pixels.len:
@@ -769,10 +929,25 @@ func preflight_contract(surface: inout CpuSurface, list: borrow scene.DisplayLis
         return scene.error_invalid()
     return scene.error_ok()
 
-func preflight(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources) -> Int:
+func preflight(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources
+) -> Int:
     return preflight_contract(surface, list, glyphs, true)
 
-func clip_record_put(surface: inout CpuSurface, index: Int, left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int) -> Int:
+func clip_record_put(
+    surface: inout CpuSurface,
+    index: Int,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int
+) -> Int:
     let base: Int = 1 + index * clip_record_stride()
     if base < 0 || base + 7 >= surface.clips.len:
         return scene.error_capacity()
@@ -808,14 +983,32 @@ func clip_restore(surface: inout CpuSurface) -> Int:
             return scene.error_ok()
     return scene.error_invalid()
 
-func clip_push_shape(surface: inout CpuSurface, left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int) -> Int:
+func clip_push_shape(
+    surface: inout CpuSurface,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int
+) -> Int:
     let count: Int = clip_count(surface)
     let result: Int = clip_record_put(surface, count, left, top, right, bottom, radius_tl, radius_tr, radius_br, radius_bl)
     if result == scene.error_ok():
         let _count: Int = clip_set_count(surface, count + 1)
     return result
 
-func clip_push_path(surface: inout CpuSurface, command_index: Int, resource_base: Int, translate_x: Int, translate_y: Int, scale_x: Int, scale_y: Int) -> Int:
+func clip_push_path(
+    surface: inout CpuSurface,
+    command_index: Int,
+    resource_base: Int,
+    translate_x: Int,
+    translate_y: Int,
+    scale_x: Int,
+    scale_y: Int
+) -> Int:
     let count: Int = clip_count(surface)
     let result: Int = clip_record_put(surface, count, clip_path_marker(), command_index, resource_base, translate_x, translate_y, scale_x, scale_y, 0)
     if result == scene.error_ok():
@@ -846,7 +1039,11 @@ func layer_push_opacity(surface: inout CpuSurface, opacity: Int) -> Int:
     surface.layer_depth = surface.layer_depth + 1
     return scene.error_ok()
 
-func layer_push_affine(surface: inout CpuSurface, list: borrow scene.DisplayList, command_index: Int) -> Int:
+func layer_push_affine(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    command_index: Int
+) -> Int:
     let count: Int = clip_count(surface)
     let result: Int = clip_record_put(surface, count, clip_affine_marker(), scene.display_list_command_payload_at(list, command_index, 0), scene.display_list_command_payload_at(list, command_index, 1), scene.display_list_command_payload_at(list, command_index, 2), scene.display_list_command_payload_at(list, command_index, 3), scene.display_list_command_payload_at(list, command_index, 4), scene.display_list_command_payload_at(list, command_index, 5), 0)
     if result != scene.error_ok():
@@ -863,7 +1060,16 @@ func layer_push_affine(surface: inout CpuSurface, list: borrow scene.DisplayList
     surface.layer_depth = surface.layer_depth + 1
     return scene.error_ok()
 
-func affine_inverse_x(a: Int, b: Int, c: Int, d: Int, translate_x: Int, translate_y: Int, destination_x: Int, destination_y: Int) -> Int:
+func affine_inverse_x(
+    a: Int,
+    b: Int,
+    c: Int,
+    d: Int,
+    translate_x: Int,
+    translate_y: Int,
+    destination_x: Int,
+    destination_y: Int
+) -> Int:
     let scaled_a: Int = a / 256
     let scaled_b: Int = b / 256
     let scaled_c: Int = c / 256
@@ -873,7 +1079,16 @@ func affine_inverse_x(a: Int, b: Int, c: Int, d: Int, translate_x: Int, translat
     let relative_y: Int = destination_y - translate_y
     return (scaled_d * relative_x - scaled_c * relative_y) * 256 / determinant
 
-func affine_inverse_y(a: Int, b: Int, c: Int, d: Int, translate_x: Int, translate_y: Int, destination_x: Int, destination_y: Int) -> Int:
+func affine_inverse_y(
+    a: Int,
+    b: Int,
+    c: Int,
+    d: Int,
+    translate_x: Int,
+    translate_y: Int,
+    destination_x: Int,
+    destination_y: Int
+) -> Int:
     let scaled_a: Int = a / 256
     let scaled_b: Int = b / 256
     let scaled_c: Int = c / 256
@@ -883,7 +1098,11 @@ func affine_inverse_y(a: Int, b: Int, c: Int, d: Int, translate_x: Int, translat
     let relative_y: Int = destination_y - translate_y
     return (0 - scaled_b * relative_x + scaled_a * relative_y) * 256 / determinant
 
-func layer_pop_affine(surface: inout CpuSurface, list: borrow scene.DisplayList, resources: borrow FrameResources) -> Int:
+func layer_pop_affine(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    resources: borrow FrameResources
+) -> Int:
     var record: Int = clip_count(surface) - 1
     while record >= 0 && clip_record_get(surface, record, 0) != clip_affine_marker():
         if clip_record_get(surface, record, 0) == clip_opacity_marker():
@@ -933,7 +1152,11 @@ func layer_pop_affine(surface: inout CpuSurface, list: borrow scene.DisplayList,
         destination_y = destination_y + 1
     return scene.error_ok()
 
-func layer_pop_opacity(surface: inout CpuSurface, list: borrow scene.DisplayList, resources: borrow FrameResources) -> Int:
+func layer_pop_opacity(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    resources: borrow FrameResources
+) -> Int:
     if !layer_active(surface):
         return scene.error_state()
     var record: Int = clip_count(surface) - 1
@@ -957,7 +1180,15 @@ func layer_pop_opacity(surface: inout CpuSurface, list: borrow scene.DisplayList
         y = y + 1
     return scene.error_ok()
 
-func clip_push_transform(surface: inout CpuSurface, a: Int, b: Int, c: Int, d: Int, translate_x: Int, translate_y: Int) -> Int:
+func clip_push_transform(
+    surface: inout CpuSurface,
+    a: Int,
+    b: Int,
+    c: Int,
+    d: Int,
+    translate_x: Int,
+    translate_y: Int
+) -> Int:
     let count: Int = clip_count(surface)
     let result: Int = clip_record_put(surface, count, clip_translation_marker(), a, b, c, d, translate_x, translate_y, 0)
     if result == scene.error_ok():
@@ -1052,7 +1283,13 @@ func coverage_axis(start: Int, finish: Int, pixel: Int) -> Int:
         return 0
     return overlap_finish - overlap_start
 
-func rounded_corner_coverage(center_x: Int, center_y: Int, radius: Int, pixel_x: Int, pixel_y: Int) -> Int:
+func rounded_corner_coverage(
+    center_x: Int,
+    center_y: Int,
+    radius: Int,
+    pixel_x: Int,
+    pixel_y: Int
+) -> Int:
     if radius <= 0:
         return 255
     let sample_x: Int = pixel_x * 64 + 32
@@ -1083,7 +1320,18 @@ func integer_sqrt(value: Int) -> Int:
         next = (current + value / current) / 2
     return current
 
-func shape_coverage(left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int, pixel_x: Int, pixel_y: Int) -> Int:
+func shape_coverage(
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int,
+    pixel_x: Int,
+    pixel_y: Int
+) -> Int:
     let pixel_left: Int = pixel_x * 64
     let pixel_top: Int = pixel_y * 64
     let pixel_right: Int = pixel_left + 64
@@ -1116,7 +1364,18 @@ func shape_coverage(left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int
         coverage = corner
     return coverage
 
-func shape_coverage_aligned_inside(left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int, pixel_x: Int, pixel_y: Int) -> Int:
+func shape_coverage_aligned_inside(
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int,
+    pixel_x: Int,
+    pixel_y: Int
+) -> Int:
     let sample_x: Int = pixel_x * 64 + 32
     let sample_y: Int = pixel_y * 64 + 32
     if radius_tl > 0 && sample_x < left + radius_tl && sample_y < top + radius_tl:
@@ -1129,14 +1388,31 @@ func shape_coverage_aligned_inside(left: Int, top: Int, right: Int, bottom: Int,
         return rounded_corner_coverage(left + radius_bl, bottom - radius_bl, radius_bl, pixel_x, pixel_y)
     return 255
 
-func shape_coverage_aligned(left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int, pixel_x: Int, pixel_y: Int) -> Int:
+func shape_coverage_aligned(
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int,
+    pixel_x: Int,
+    pixel_y: Int
+) -> Int:
     let pixel_left: Int = pixel_x * 64
     let pixel_top: Int = pixel_y * 64
     if pixel_left < left || pixel_top < top || pixel_left + 64 > right || pixel_top + 64 > bottom:
         return 0
     return shape_coverage_aligned_inside(left, top, right, bottom, radius_tl, radius_tr, radius_br, radius_bl, pixel_x, pixel_y)
 
-func active_clip_coverage(surface: borrow CpuSurface, list: borrow scene.DisplayList, resources: borrow FrameResources, pixel_x: Int, pixel_y: Int) -> Int:
+func active_clip_coverage(
+    surface: borrow CpuSurface,
+    list: borrow scene.DisplayList,
+    resources: borrow FrameResources,
+    pixel_x: Int,
+    pixel_y: Int
+) -> Int:
     var coverage: Int = 255
     var index: Int = surface.raster_clip_count
     while index < clip_count(surface):
@@ -1154,7 +1430,13 @@ func active_clip_coverage(surface: borrow CpuSurface, list: borrow scene.Display
         index = index + 1
     return coverage
 
-func active_clip_coverage_known_aligned(surface: borrow CpuSurface, list: borrow scene.DisplayList, resources: borrow FrameResources, pixel_x: Int, pixel_y: Int) -> Int:
+func active_clip_coverage_known_aligned(
+    surface: borrow CpuSurface,
+    list: borrow scene.DisplayList,
+    resources: borrow FrameResources,
+    pixel_x: Int,
+    pixel_y: Int
+) -> Int:
     var coverage: Int = 255
     var index: Int = surface.raster_clip_count
     while index < clip_count(surface):
@@ -1186,7 +1468,13 @@ func active_clips_are_pixel_aligned(surface: borrow CpuSurface) -> Bool:
         index = index + 1
     return true
 
-func active_clips_contain_rect(surface: borrow CpuSurface, left: Int, top: Int, right: Int, bottom: Int) -> Bool:
+func active_clips_contain_rect(
+    surface: borrow CpuSurface,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int
+) -> Bool:
     if right <= left || bottom <= top:
         return false
     var index: Int = surface.raster_clip_count
@@ -1241,7 +1529,17 @@ func raster_clip_bottom(surface: borrow CpuSurface) -> Int:
         return surface.height
     return min_value(surface.height, fixed_ceil(clip_record_get(surface, 0, 3)))
 
-func damage_visual_intersects(x: Int, y: Int, width: Int, height: Int, clip_left: Int, clip_top: Int, clip_width: Int, clip_height: Int, scale_26_6: Int) -> Bool:
+func damage_visual_intersects(
+    x: Int,
+    y: Int,
+    width: Int,
+    height: Int,
+    clip_left: Int,
+    clip_top: Int,
+    clip_width: Int,
+    clip_height: Int,
+    scale_26_6: Int
+) -> Bool:
     if width <= 0 || height <= 0 || clip_width <= 0 || clip_height <= 0 || scale_26_6 <= 0:
         return false
     let visual_left: Int = x * scale_26_6 / 64
@@ -1255,14 +1553,15 @@ func damage_visual_intersects(x: Int, y: Int, width: Int, height: Int, clip_left
     return visual_right > clip_left_26_6 && visual_bottom > clip_top_26_6 && visual_left < clip_right_26_6 && visual_top < clip_bottom_26_6
 
 func display_command_paints(opcode: Int) -> Bool:
-    return opcode == scene.display_op_fill_rect() || opcode == scene.display_op_fill_rrect() ||
-        opcode == scene.display_op_stroke_rect() || opcode == scene.display_op_stroke_rrect() ||
-        opcode == scene.display_op_fill_path() || opcode == scene.display_op_stroke_path() ||
-        opcode == scene.display_op_gradient_rrect() || opcode == scene.display_op_border_rrect() ||
-        opcode == scene.display_op_shadow_rrect() || opcode == scene.display_op_glyph_run() ||
-        opcode == scene.display_op_image() || opcode == scene.display_op_icon()
+    return opcode == scene.display_op_fill_rect() || opcode == scene.display_op_fill_rrect() || opcode == scene.display_op_stroke_rect() || opcode == scene.display_op_stroke_rrect() || opcode == scene.display_op_fill_path() || opcode == scene.display_op_stroke_path() || opcode == scene.display_op_gradient_rrect() || opcode == scene.display_op_border_rrect() || opcode == scene.display_op_shadow_rrect() || opcode == scene.display_op_glyph_run() || opcode == scene.display_op_image() || opcode == scene.display_op_icon()
 
-func display_command_intersects_raster_clip(surface: borrow CpuSurface, list: borrow scene.DisplayList, index: Int, opcode: Int, scale_26_6: Int) -> Bool:
+func display_command_intersects_raster_clip(
+    surface: borrow CpuSurface,
+    list: borrow scene.DisplayList,
+    index: Int,
+    opcode: Int,
+    scale_26_6: Int
+) -> Bool:
     if !display_command_paints(opcode) || !has_rect_raster_clip(surface):
         return true
     return damage_visual_intersects(scene.display_list_command_visual_x(list, index), scene.display_list_command_visual_y(list, index), scene.display_list_command_visual_width(list, index), scene.display_list_command_visual_height(list, index), raster_clip_left(surface), raster_clip_top(surface), raster_clip_right(surface) - raster_clip_left(surface), raster_clip_bottom(surface) - raster_clip_top(surface), scale_26_6)
@@ -1407,7 +1706,16 @@ func ratio_fixed_16(numerator: Int, denominator: Int) -> Int:
     let remainder: Int = first % scaled_denominator
     return high * 256 + remainder * 256 / scaled_denominator
 
-func gradient_amount(list: borrow scene.DisplayList, index: Int, pixel_x: Int, pixel_y: Int, scale_x: Int, scale_y: Int, translate_x: Int, translate_y: Int) -> Int:
+func gradient_amount(
+    list: borrow scene.DisplayList,
+    index: Int,
+    pixel_x: Int,
+    pixel_y: Int,
+    scale_x: Int,
+    scale_y: Int,
+    translate_x: Int,
+    translate_y: Int
+) -> Int:
     let x0: Int = multiply_fixed_16(scene.display_list_command_payload_at(list, index, 5), scale_x) + translate_x
     let y0: Int = multiply_fixed_16(scene.display_list_command_payload_at(list, index, 6), scale_y) + translate_y
     let raw_dx: Int = multiply_fixed_16(scene.display_list_command_payload_at(list, index, 7) - scene.display_list_command_payload_at(list, index, 5), scale_x)
@@ -1447,7 +1755,12 @@ func gradient_amount(list: borrow scene.DisplayList, index: Int, pixel_x: Int, p
         return 65536
     return ratio_fixed_16(position - stop0, stop1 - stop0)
 
-func fill_gradient_pixels(surface: inout CpuSurface, list: borrow scene.DisplayList, index: Int, resources: borrow FrameResources) -> Int:
+func fill_gradient_pixels(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    index: Int,
+    resources: borrow FrameResources
+) -> Int:
     let left: Int = active_transform_x(surface, scene.display_list_command_payload_at(list, index, 1))
     let top: Int = active_transform_y(surface, scene.display_list_command_payload_at(list, index, 2))
     let right_value: scene.Fixed26_6 = scene.fixed_26_6_add(left, active_transform_size_x(surface, scene.display_list_command_payload_at(list, index, 3)))
@@ -1498,17 +1811,41 @@ func target_byte_get_at_depth(surface: borrow CpuSurface, offset: Int, target_de
 func target_byte_put(surface: inout CpuSurface, offset: Int, value: Int) -> Int:
     return target_byte_put_at_depth(surface, offset, value, active_layer_depth(surface))
 
-func target_byte_put_at_depth(surface: inout CpuSurface, offset: Int, value: Int, target_depth: Int) -> Int:
+func target_byte_put_at_depth(
+    surface: inout CpuSurface,
+    offset: Int,
+    value: Int,
+    target_depth: Int
+) -> Int:
     if target_depth > 0:
         surface.scratch[surface.width * surface.height * 2 + (target_depth - 1) * surface.height * surface.stride + offset] = value
     else:
         surface.pixels[offset] = value
     return scene.error_ok()
 
-func blend_pixel(surface: inout CpuSurface, x: Int, y: Int, red: Int, green: Int, blue: Int, alpha: Int, coverage: Int) -> Int:
+func blend_pixel(
+    surface: inout CpuSurface,
+    x: Int,
+    y: Int,
+    red: Int,
+    green: Int,
+    blue: Int,
+    alpha: Int,
+    coverage: Int
+) -> Int:
     return blend_pixel_at_depth(surface, x, y, red, green, blue, alpha, coverage, active_layer_depth(surface))
 
-func blend_pixel_at_depth(surface: inout CpuSurface, x: Int, y: Int, red: Int, green: Int, blue: Int, alpha: Int, coverage: Int, target_depth: Int) -> Int:
+func blend_pixel_at_depth(
+    surface: inout CpuSurface,
+    x: Int,
+    y: Int,
+    red: Int,
+    green: Int,
+    blue: Int,
+    alpha: Int,
+    coverage: Int,
+    target_depth: Int
+) -> Int:
     let effective_alpha: Int = (alpha * coverage + 127) / 255
     if effective_alpha > 0:
         let offset: Int = y * surface.stride + x * 4
@@ -1533,7 +1870,16 @@ func blend_pixel_at_depth(surface: inout CpuSurface, x: Int, y: Int, red: Int, g
         let _alpha: Int = target_byte_put_at_depth(surface, offset + 3, blend_alpha(effective_alpha, target_byte_get_at_depth(surface, offset + 3, target_depth)), target_depth)
     return scene.error_ok()
 
-func blend_premultiplied_pixel(surface: inout CpuSurface, x: Int, y: Int, blue: Int, green: Int, red: Int, alpha: Int, coverage: Int) -> Int:
+func blend_premultiplied_pixel(
+    surface: inout CpuSurface,
+    x: Int,
+    y: Int,
+    blue: Int,
+    green: Int,
+    red: Int,
+    alpha: Int,
+    coverage: Int
+) -> Int:
     let effective_alpha: Int = (alpha * coverage + 127) / 255
     if effective_alpha > 0:
         let offset: Int = y * surface.stride + x * 4
@@ -1543,12 +1889,37 @@ func blend_premultiplied_pixel(surface: inout CpuSurface, x: Int, y: Int, blue: 
         let _alpha: Int = target_byte_put(surface, offset + 3, blend_alpha(effective_alpha, target_byte_get(surface, offset + 3)))
     return scene.error_ok()
 
-func opaque_rect_fast_candidate(alpha: Int, has_layer: Bool, left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int) -> Bool:
-    return alpha == 255 && !has_layer &&
-        radius_tl == 0 && radius_tr == 0 && radius_br == 0 && radius_bl == 0 &&
-        left % 64 == 0 && top % 64 == 0 && right % 64 == 0 && bottom % 64 == 0
+func opaque_rect_fast_candidate(
+    alpha: Int,
+    has_layer: Bool,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int
+) -> Bool:
+    return alpha == 255 && !has_layer && radius_tl == 0 && radius_tr == 0 && radius_br == 0 && radius_bl == 0 && left % 64 == 0 && top % 64 == 0 && right % 64 == 0 && bottom % 64 == 0
 
-func fill_pixels(surface: inout CpuSurface, list: borrow scene.DisplayList, resources: borrow FrameResources, left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int, red: Int, green: Int, blue: Int, alpha: Int) -> Int:
+func fill_pixels(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    resources: borrow FrameResources,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int,
+    red: Int,
+    green: Int,
+    blue: Int,
+    alpha: Int
+) -> Int:
     if red < 0 || red > 255 || green < 0 || green > 255 || blue < 0 || blue > 255 || alpha < 0 || alpha > 255:
         return scene.error_invalid()
     let x0: Int = max_value(max_value(fixed_floor(left), 0), raster_clip_left(surface))
@@ -1603,8 +1974,7 @@ func fill_pixels(surface: inout CpuSurface, list: borrow scene.DisplayList, reso
                     fast_x = fast_x + 1
             fast_y = fast_y + 1
         return scene.error_ok()
-    var fast_rounded_interior: Bool = alpha == 255 && !fill_has_layer &&
-        left % 64 == 0 && top % 64 == 0 && right % 64 == 0 && bottom % 64 == 0
+    var fast_rounded_interior: Bool = alpha == 255 && !fill_has_layer && left % 64 == 0 && top % 64 == 0 && right % 64 == 0 && bottom % 64 == 0
     var interior_left: Int = max_value(x0, fixed_ceil(left + max_value(radius_tl, radius_bl)))
     var interior_top: Int = y0
     var interior_right: Int = min_value(x1, fixed_floor(right - max_value(radius_tr, radius_br)))
@@ -1685,7 +2055,24 @@ func fill_pixels(surface: inout CpuSurface, list: borrow scene.DisplayList, reso
         y = y + 1
     return scene.error_ok()
 
-func stroke_rrect_pixels(surface: inout CpuSurface, list: borrow scene.DisplayList, resources: borrow FrameResources, left: Int, top: Int, right: Int, bottom: Int, border_width: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int, red: Int, green: Int, blue: Int, alpha: Int) -> Int:
+func stroke_rrect_pixels(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    resources: borrow FrameResources,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    border_width: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int,
+    red: Int,
+    green: Int,
+    blue: Int,
+    alpha: Int
+) -> Int:
     if border_width <= 0 || red < 0 || red > 255 || green < 0 || green > 255 || blue < 0 || blue > 255 || alpha < 0 || alpha > 255:
         return scene.error_invalid()
     let x0: Int = max_value(max_value(fixed_floor(left), 0), raster_clip_left(surface))
@@ -1724,7 +2111,19 @@ func stroke_rrect_pixels(surface: inout CpuSurface, list: borrow scene.DisplayLi
         y = y + 1
     return scene.error_ok()
 
-func shape_opaque_row_run(left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int, work_left: Int, work_right: Int, pixel_y: Int) -> OpaqueRun:
+func shape_opaque_row_run(
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int,
+    work_left: Int,
+    work_right: Int,
+    pixel_y: Int
+) -> OpaqueRun:
     let empty: OpaqueRun = OpaqueRun(left: work_left, right: work_left)
     if work_right <= work_left || radius_tl < 0 || radius_tr < 0 || radius_br < 0 || radius_bl < 0:
         return empty
@@ -1747,7 +2146,21 @@ func shape_opaque_row_run(left: Int, top: Int, right: Int, bottom: Int, radius_t
         return empty
     return OpaqueRun(left: run_left, right: run_right)
 
-func shadow_alpha_source(surface: inout CpuSurface, left: Int, top: Int, right: Int, bottom: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int, work_left: Int, work_top: Int, work_right: Int, work_bottom: Int) -> Int:
+func shadow_alpha_source(
+    surface: inout CpuSurface,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int,
+    work_left: Int,
+    work_top: Int,
+    work_right: Int,
+    work_bottom: Int
+) -> Int:
     let shadow_bounds_aligned: Bool = left % 64 == 0 && top % 64 == 0 && right % 64 == 0 && bottom % 64 == 0
     var source_y: Int = work_top
     while source_y < work_bottom:
@@ -1769,7 +2182,14 @@ func shadow_alpha_source(surface: inout CpuSurface, left: Int, top: Int, right: 
         source_y = source_y + 1
     return scene.error_ok()
 
-func shadow_blur_horizontal(surface: inout CpuSurface, radius: Int, work_left: Int, work_top: Int, work_right: Int, work_bottom: Int) -> Int:
+func shadow_blur_horizontal(
+    surface: inout CpuSurface,
+    radius: Int,
+    work_left: Int,
+    work_top: Int,
+    work_right: Int,
+    work_bottom: Int
+) -> Int:
     let plane: Int = surface.width * surface.height
     let kernel: Int = radius * 2 + 1
     var blur_y: Int = work_top
@@ -1792,7 +2212,14 @@ func shadow_blur_horizontal(surface: inout CpuSurface, radius: Int, work_left: I
         blur_y = blur_y + 1
     return scene.error_ok()
 
-func shadow_blur_vertical(surface: inout CpuSurface, radius: Int, work_left: Int, work_top: Int, work_right: Int, work_bottom: Int) -> Int:
+func shadow_blur_vertical(
+    surface: inout CpuSurface,
+    radius: Int,
+    work_left: Int,
+    work_top: Int,
+    work_right: Int,
+    work_bottom: Int
+) -> Int:
     let plane: Int = surface.width * surface.height
     let kernel: Int = radius * 2 + 1
     var blur_x: Int = work_left
@@ -1815,7 +2242,15 @@ func shadow_blur_vertical(surface: inout CpuSurface, radius: Int, work_left: Int
         blur_x = blur_x + 1
     return scene.error_ok()
 
-func shadow_opaque_cover(surface: borrow CpuSurface, list: borrow scene.DisplayList, index: Int, source_x: Int, source_y: Int, source_width: Int, source_height: Int) -> OpaqueShadowCover:
+func shadow_opaque_cover(
+    surface: borrow CpuSurface,
+    list: borrow scene.DisplayList,
+    index: Int,
+    source_x: Int,
+    source_y: Int,
+    source_width: Int,
+    source_height: Int
+) -> OpaqueShadowCover:
     let disabled_cover: OpaqueShadowCover = OpaqueShadowCover(enabled: false, left: 0, top: 0, right: 0, bottom: 0)
     let next_index: Int = index + 1
     if next_index >= scene.display_list_command_count(list):
@@ -1844,9 +2279,20 @@ func shadow_opaque_cover(surface: borrow CpuSurface, list: borrow scene.DisplayL
     let safe_bottom: Int = fixed_floor(bottom.value - maximum_radius)
     if safe_right <= safe_left || safe_bottom <= safe_top:
         return disabled_cover
-    return OpaqueShadowCover(enabled: true, left: safe_left, top: safe_top, right: safe_right, bottom: safe_bottom)
+    return OpaqueShadowCover(
+        enabled: true,
+        left: safe_left,
+        top: safe_top,
+        right: safe_right,
+        bottom: safe_bottom,
+    )
 
-func opaque_cover_row_run(cover: OpaqueShadowCover, work_left: Int, work_right: Int, pixel_y: Int) -> OpaqueRun:
+func opaque_cover_row_run(
+    cover: OpaqueShadowCover,
+    work_left: Int,
+    work_right: Int,
+    pixel_y: Int
+) -> OpaqueRun:
     let empty: OpaqueRun = OpaqueRun(left: work_left, right: work_left)
     if !cover.enabled || work_right <= work_left || pixel_y < cover.top || pixel_y >= cover.bottom:
         return empty
@@ -1856,7 +2302,12 @@ func opaque_cover_row_run(cover: OpaqueShadowCover, work_left: Int, work_right: 
         return empty
     return OpaqueRun(left: run_left, right: run_right)
 
-func render_shadow(surface: inout CpuSurface, list: borrow scene.DisplayList, index: Int, resources: borrow FrameResources) -> Int:
+func render_shadow(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    index: Int,
+    resources: borrow FrameResources
+) -> Int:
     let source_x: Int = active_transform_x(surface, scene.display_list_command_payload_at(list, index, 0))
     let source_y: Int = active_transform_y(surface, scene.display_list_command_payload_at(list, index, 1))
     let shifted_x: scene.Fixed26_6 = scene.fixed_26_6_add(source_x, active_transform_size_x(surface, scene.display_list_command_payload_at(list, index, 5)))
@@ -1995,7 +2446,12 @@ func render_shadow(surface: inout CpuSurface, list: borrow scene.DisplayList, in
         composite_y = composite_y + 1
     return scene.error_ok()
 
-func render_glyph_run(surface: inout CpuSurface, list: borrow scene.DisplayList, index: Int, glyphs: borrow FrameResources) -> Int:
+func render_glyph_run(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    index: Int,
+    glyphs: borrow FrameResources
+) -> Int:
     let font_id: Int = scene.display_list_command_payload_at(list, index, 4)
     let size_26_6: Int = scene.display_list_command_payload_at(list, index, 5)
     let packed: Int = scene.display_list_command_payload_at(list, index, 6)
@@ -2060,7 +2516,13 @@ func render_glyph_run(surface: inout CpuSurface, list: borrow scene.DisplayList,
         glyph_index = glyph_index + 1
     return scene.error_ok()
 
-func path_target_coordinate(value: Int, view_start: Int, view_size: Int, target_start: Int, target_size: Int) -> Int:
+func path_target_coordinate(
+    value: Int,
+    view_start: Int,
+    view_size: Int,
+    target_start: Int,
+    target_size: Int
+) -> Int:
     let relative: Int = value - view_start
     return target_start + multiply_fixed_16(target_size, ratio_fixed_16(relative, view_size))
 
@@ -2085,7 +2547,13 @@ func path_quadratic_coordinate(start: Int, control: Int, finish: Int, amount: In
     let second: Int = path_lerp(control, finish, amount)
     return path_lerp(first, second, amount)
 
-func path_cubic_coordinate(start: Int, control1: Int, control2: Int, finish: Int, amount: Int) -> Int:
+func path_cubic_coordinate(
+    start: Int,
+    control1: Int,
+    control2: Int,
+    finish: Int,
+    amount: Int
+) -> Int:
     let first: Int = path_lerp(start, control1, amount)
     let second: Int = path_lerp(control1, control2, amount)
     let third: Int = path_lerp(control2, finish, amount)
@@ -2093,7 +2561,18 @@ func path_cubic_coordinate(start: Int, control1: Int, control2: Int, finish: Int
     let right: Int = path_lerp(second, third, amount)
     return path_lerp(left, right, amount)
 
-func path_contains(resources: borrow FrameResources, resource_base: Int, list: borrow scene.DisplayList, command_index: Int, pixel_x: Int, pixel_y: Int, translate_x: Int, translate_y: Int, scale_x: Int, scale_y: Int) -> Bool:
+func path_contains(
+    resources: borrow FrameResources,
+    resource_base: Int,
+    list: borrow scene.DisplayList,
+    command_index: Int,
+    pixel_x: Int,
+    pixel_y: Int,
+    translate_x: Int,
+    translate_y: Int,
+    scale_x: Int,
+    scale_y: Int
+) -> Bool:
     let byte_start: Int = resources.image_entries[resource_base + 12]
     let command_count: Int = resource_byte_word(resources.image_pixels, byte_start, 6)
     let view_x: Int = resource_byte_word(resources.image_pixels, byte_start, 2)
@@ -2184,7 +2663,18 @@ func path_contains(resources: borrow FrameResources, resource_base: Int, list: b
         return winding % 2 != 0
     return winding != 0
 
-func path_pixel_coverage(resources: borrow FrameResources, resource_base: Int, list: borrow scene.DisplayList, command_index: Int, pixel_x: Int, pixel_y: Int, translate_x: Int, translate_y: Int, scale_x: Int, scale_y: Int) -> Int:
+func path_pixel_coverage(
+    resources: borrow FrameResources,
+    resource_base: Int,
+    list: borrow scene.DisplayList,
+    command_index: Int,
+    pixel_x: Int,
+    pixel_y: Int,
+    translate_x: Int,
+    translate_y: Int,
+    scale_x: Int,
+    scale_y: Int
+) -> Int:
     var covered: Int = 0
     var sample_y: Int = 0
     while sample_y < 4:
@@ -2198,7 +2688,15 @@ func path_pixel_coverage(resources: borrow FrameResources, resource_base: Int, l
         sample_y = sample_y + 1
     return (covered * 255 + 8) / 16
 
-func path_stroke_segment_hit(x1: Int, y1: Int, x2: Int, y2: Int, sample_x: Int, sample_y: Int, half_width: Int) -> Bool:
+func path_stroke_segment_hit(
+    x1: Int,
+    y1: Int,
+    x2: Int,
+    y2: Int,
+    sample_x: Int,
+    sample_y: Int,
+    half_width: Int
+) -> Bool:
     let raw_dx: Int = x2 - x1
     let raw_dy: Int = y2 - y1
     let raw_relative_x: Int = sample_x - x1
@@ -2232,7 +2730,19 @@ func path_stroke_segment_hit(x1: Int, y1: Int, x2: Int, y2: Int, sample_x: Int, 
     let scaled_half: Int = half_width / distance_scale
     return scaled_x * scaled_x + scaled_y * scaled_y <= scaled_half * scaled_half
 
-func path_stroke_contains(resources: borrow FrameResources, resource_base: Int, list: borrow scene.DisplayList, command_index: Int, sample_x: Int, sample_y: Int, half_width: Int, translate_x: Int, translate_y: Int, scale_x: Int, scale_y: Int) -> Bool:
+func path_stroke_contains(
+    resources: borrow FrameResources,
+    resource_base: Int,
+    list: borrow scene.DisplayList,
+    command_index: Int,
+    sample_x: Int,
+    sample_y: Int,
+    half_width: Int,
+    translate_x: Int,
+    translate_y: Int,
+    scale_x: Int,
+    scale_y: Int
+) -> Bool:
     let byte_start: Int = resources.image_entries[resource_base + 12]
     let command_count: Int = resource_byte_word(resources.image_pixels, byte_start, 6)
     let view_x: Int = resource_byte_word(resources.image_pixels, byte_start, 2)
@@ -2320,7 +2830,19 @@ func path_stroke_contains(resources: borrow FrameResources, resource_base: Int, 
         path_index = path_index + 1
     return false
 
-func path_stroke_pixel_coverage(resources: borrow FrameResources, resource_base: Int, list: borrow scene.DisplayList, command_index: Int, pixel_x: Int, pixel_y: Int, half_width: Int, translate_x: Int, translate_y: Int, scale_x: Int, scale_y: Int) -> Int:
+func path_stroke_pixel_coverage(
+    resources: borrow FrameResources,
+    resource_base: Int,
+    list: borrow scene.DisplayList,
+    command_index: Int,
+    pixel_x: Int,
+    pixel_y: Int,
+    half_width: Int,
+    translate_x: Int,
+    translate_y: Int,
+    scale_x: Int,
+    scale_y: Int
+) -> Int:
     var covered: Int = 0
     var sample_y: Int = 0
     while sample_y < 4:
@@ -2334,7 +2856,12 @@ func path_stroke_pixel_coverage(resources: borrow FrameResources, resource_base:
         sample_y = sample_y + 1
     return (covered * 255 + 8) / 16
 
-func render_fill_path(surface: inout CpuSurface, list: borrow scene.DisplayList, index: Int, resources: borrow FrameResources) -> Int:
+func render_fill_path(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    index: Int,
+    resources: borrow FrameResources
+) -> Int:
     let path_index: Int = path_resource_find(resources, list, index)
     let resource_base: Int = path_index * image_entry_stride()
     let left: Int = active_transform_x(surface, scene.display_list_command_payload_at(list, index, 0))
@@ -2363,7 +2890,12 @@ func render_fill_path(surface: inout CpuSurface, list: borrow scene.DisplayList,
         y = y + 1
     return scene.error_ok()
 
-func render_stroke_path(surface: inout CpuSurface, list: borrow scene.DisplayList, index: Int, resources: borrow FrameResources) -> Int:
+func render_stroke_path(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    index: Int,
+    resources: borrow FrameResources
+) -> Int:
     let path_index: Int = path_resource_find(resources, list, index)
     let resource_base: Int = path_index * image_entry_stride()
     let half_width: Int = (active_transform_size_x(surface, scene.display_list_command_payload_at(list, index, 13)) + 1) / 2
@@ -2399,7 +2931,12 @@ func render_stroke_path(surface: inout CpuSurface, list: borrow scene.DisplayLis
         y = y + 1
     return scene.error_ok()
 
-func render_image(surface: inout CpuSurface, list: borrow scene.DisplayList, index: Int, resources: borrow FrameResources) -> Int:
+func render_image(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    index: Int,
+    resources: borrow FrameResources
+) -> Int:
     let image_index: Int = image_resource_find(resources, list, index)
     let image_base: Int = image_index * image_entry_stride()
     let source_width: Int = resources.image_entries[image_base + 9]
@@ -2437,7 +2974,18 @@ func render_image(surface: inout CpuSurface, list: borrow scene.DisplayList, ind
         destination_y = destination_y + 1
     return scene.error_ok()
 
-func render_preflighted_window_at_scale(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources, clip_left: Int, clip_top: Int, clip_width: Int, clip_height: Int, scale_26_6: Int, origin_x: Int, origin_y: Int) -> Int:
+func render_preflighted_window_at_scale(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources,
+    clip_left: Int,
+    clip_top: Int,
+    clip_width: Int,
+    clip_height: Int,
+    scale_26_6: Int,
+    origin_x: Int,
+    origin_y: Int
+) -> Int:
     let _clips_reset: Int = clip_set_count(surface, 0)
     surface.raster_clip_count = 0
     surface.layer_depth = 0
@@ -2478,9 +3026,8 @@ func render_preflighted_window_at_scale(surface: inout CpuSurface, list: borrow 
                 let affine_push_result: Int = layer_push_affine(surface, list, index)
                 if affine_push_result != scene.error_ok():
                     return affine_push_result
-            else:
-                if clip_push_transform(surface, scene.display_list_command_payload_at(list, index, 0), scene.display_list_command_payload_at(list, index, 1), scene.display_list_command_payload_at(list, index, 2), scene.display_list_command_payload_at(list, index, 3), scene.display_list_command_payload_at(list, index, 4), scene.display_list_command_payload_at(list, index, 5)) != scene.error_ok():
-                    return scene.error_capacity()
+            else if clip_push_transform(surface, scene.display_list_command_payload_at(list, index, 0), scene.display_list_command_payload_at(list, index, 1), scene.display_list_command_payload_at(list, index, 2), scene.display_list_command_payload_at(list, index, 3), scene.display_list_command_payload_at(list, index, 4), scene.display_list_command_payload_at(list, index, 5)) != scene.error_ok():
+                return scene.error_capacity()
         else if opcode == scene.display_op_push_opacity():
             let layer_push_result: Int = layer_push_opacity(surface, scene.display_list_command_payload_at(list, index, 0))
             if layer_push_result != scene.error_ok():
@@ -2573,10 +3120,28 @@ func render_preflighted_window_at_scale(surface: inout CpuSurface, list: borrow 
             return affine_pop_result
     return scene.error_ok()
 
-func render_preflighted_clipped_at_scale(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources, clip_left: Int, clip_top: Int, clip_width: Int, clip_height: Int, scale_26_6: Int) -> Int:
+func render_preflighted_clipped_at_scale(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources,
+    clip_left: Int,
+    clip_top: Int,
+    clip_width: Int,
+    clip_height: Int,
+    scale_26_6: Int
+) -> Int:
     return render_preflighted_window_at_scale(surface, list, glyphs, clip_left, clip_top, clip_width, clip_height, scale_26_6, 0, 0)
 
-func render_clipped_at_scale(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources, clip_left: Int, clip_top: Int, clip_width: Int, clip_height: Int, scale_26_6: Int) -> Int:
+func render_clipped_at_scale(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources,
+    clip_left: Int,
+    clip_top: Int,
+    clip_width: Int,
+    clip_height: Int,
+    scale_26_6: Int
+) -> Int:
     if scale_26_6 <= 0 || scale_26_6 > 1024:
         return scene.error_invalid()
     let checked: Int = preflight(surface, list, glyphs)
@@ -2584,13 +3149,30 @@ func render_clipped_at_scale(surface: inout CpuSurface, list: borrow scene.Displ
         return checked
     return render_preflighted_clipped_at_scale(surface, list, glyphs, clip_left, clip_top, clip_width, clip_height, scale_26_6)
 
-func render_clipped(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources, clip_left: Int, clip_top: Int, clip_width: Int, clip_height: Int) -> Int:
+func render_clipped(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources,
+    clip_left: Int,
+    clip_top: Int,
+    clip_width: Int,
+    clip_height: Int
+) -> Int:
     return render_clipped_at_scale(surface, list, glyphs, clip_left, clip_top, clip_width, clip_height, 64)
 
-func render(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources) -> Int:
+func render(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources
+) -> Int:
     return render_clipped(surface, list, glyphs, 0, 0, -1, -1)
 
-func render_at_scale(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources, scale_26_6: Int) -> Int:
+func render_at_scale(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources,
+    scale_26_6: Int
+) -> Int:
     return render_clipped_at_scale(surface, list, glyphs, 0, 0, -1, -1, scale_26_6)
 
 func worker_count_for_damage(tile_count: Int) -> Int:
@@ -2706,7 +3288,14 @@ func persistent_shadow_cache_snapshot_valid(cache: borrow ShadowCache) -> Bool:
         return false
     return cache.words[1] <= 15360 && cache.words[2] <= 4194304 && cache.words[2] <= cache.pixels.len
 
-func persistent_preflight_at_scale(scratch: inout []u8, clips: inout []i32, list: borrow scene.DisplayList, glyphs: borrow FrameResources, plan: borrow frame.FramePlan, scale_26_6: Int) -> Int:
+func persistent_preflight_at_scale(
+    scratch: inout []u8,
+    clips: inout []i32,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources,
+    plan: borrow frame.FramePlan,
+    scale_26_6: Int
+) -> Int:
     if plan.generation != scene.display_list_generation(list) || plan.tile_size <= 0 || plan.width <= 0 || plan.height <= 0 || frame.tile_count(plan) <= 0 || scale_26_6 <= 0 || scale_26_6 > 1024:
         return scene.error_state()
     let width: Int = min_value(plan.tile_size, plan.width)
@@ -2716,7 +3305,19 @@ func persistent_preflight_at_scale(scratch: inout []u8, clips: inout []i32, list
     let no_pixels: []u8 = scratch.prefix(0)
     let no_words: []i32 = clips.prefix(0)
     let no_cache: ShadowCache = ShadowCache(words: no_words, pixels: no_pixels)
-    var probe: CpuSurface = CpuSurface(pixels: no_pixels, words: no_words, scratch: scratch, clips: clips, shadow_cache: no_cache, width: width, height: height, stride: width * 4, word_stride: 0, raster_clip_count: 0, layer_depth: 0)
+    var probe: CpuSurface = CpuSurface(
+        pixels: no_pixels,
+        words: no_words,
+        scratch: scratch,
+        clips: clips,
+        shadow_cache: no_cache,
+        width: width,
+        height: height,
+        stride: width * 4,
+        word_stride: 0,
+        raster_clip_count: 0,
+        layer_depth: 0,
+    )
     return preflight_contract(probe, list, glyphs, false)
 
 func persistent_load_i32(bytes: borrow []u8, offset: Int, memory: cap.mem) -> Int
@@ -2731,7 +3332,14 @@ uses mem:
         return core.load_ptr(core.ptr_add(bytes.ptr, offset, memory), memory)
     return 0
 
-func persistent_render_lane(expected_entry: Int, entry_id: Int, descriptor: ptr, descriptor_bytes: Int, lane: Int, worker_local: ptr) -> Int
+func persistent_render_lane(
+    expected_entry: Int,
+    entry_id: Int,
+    descriptor: ptr,
+    descriptor_bytes: Int,
+    lane: Int,
+    worker_local: ptr
+) -> Int
 uses capability, mem:
     if entry_id != expected_entry || descriptor_bytes != 128 || lane < 0 || lane >= persistent_lane_limit():
         return scene.error_invalid()
@@ -2774,9 +3382,31 @@ uses capability, mem:
         let pixels: []u8 = core.raw_slice_u8_from_parts(persistent_load_ptr(context_view.borrow(), 136, memory), pixels_len, memory)
         let image_entries: []i32 = core.raw_slice_i32_from_parts(persistent_load_ptr(context_view.borrow(), 152, memory), image_entries_len, memory)
         let image_pixels: []u8 = core.raw_slice_u8_from_parts(persistent_load_ptr(context_view.borrow(), 168, memory), image_pixels_len, memory)
-        let list: scene.DisplayList = scene.DisplayList(words: words, spans: spans, generation: generation, active_bank: persistent_load_i32(context_view.borrow(), 36, memory), active_words_len: persistent_load_i32(context_view.borrow(), 40, memory), active_span_len: persistent_load_i32(context_view.borrow(), 44, memory))
-        let plan: frame.FramePlan = frame.FramePlan(tiles: tiles, generation: generation, active_bank: persistent_load_i32(context_view.borrow(), 48, memory), count: tile_count, width: width, height: height, tile_size: tile_size)
-        let glyphs: FrameResources = FrameResources(entries: entries, pixels: pixels, count: persistent_load_i32(context_view.borrow(), 56, memory), image_entries: image_entries, image_pixels: image_pixels, image_count: persistent_load_i32(context_view.borrow(), 60, memory))
+        let list: scene.DisplayList = scene.DisplayList(
+            words: words,
+            spans: spans,
+            generation: generation,
+            active_bank: persistent_load_i32(context_view.borrow(), 36, memory),
+            active_words_len: persistent_load_i32(context_view.borrow(), 40, memory),
+            active_span_len: persistent_load_i32(context_view.borrow(), 44, memory),
+        )
+        let plan: frame.FramePlan = frame.FramePlan(
+            tiles: tiles,
+            generation: generation,
+            active_bank: persistent_load_i32(context_view.borrow(), 48, memory),
+            count: tile_count,
+            width: width,
+            height: height,
+            tile_size: tile_size,
+        )
+        let glyphs: FrameResources = FrameResources(
+            entries: entries,
+            pixels: pixels,
+            count: persistent_load_i32(context_view.borrow(), 56, memory),
+            image_entries: image_entries,
+            image_pixels: image_pixels,
+            image_count: persistent_load_i32(context_view.borrow(), 60, memory),
+        )
         let lane_nodes: Int = persistent_lane_node_count(plan, lane, lane_count)
         let output_bytes: Int = persistent_lane_output_bytes(plan, lane, lane_count)
         let lane_private_bytes: Int = persistent_lane_private_bytes(private_scratch_bytes, clip_words)
@@ -2824,21 +3454,47 @@ uses capability, mem:
     return 2
 
 @export("tetra_surface_raster_tile_v1")
-func persistent_raster_tile_v1(entry_id: i32, descriptor: ptr, descriptor_bytes: i32, lane: i32, worker_local: ptr) -> i32
+func persistent_raster_tile_v1(
+    entry_id: i32,
+    descriptor: ptr,
+    descriptor_bytes: i32,
+    lane: i32,
+    worker_local: ptr
+) -> i32
 uses capability, mem:
     return persistent_render_lane(1, entry_id, descriptor, descriptor_bytes, lane, worker_local)
 
 @export("tetra_surface_effect_tile_v1")
-func persistent_effect_tile_v1(entry_id: i32, descriptor: ptr, descriptor_bytes: i32, lane: i32, worker_local: ptr) -> i32
+func persistent_effect_tile_v1(
+    entry_id: i32,
+    descriptor: ptr,
+    descriptor_bytes: i32,
+    lane: i32,
+    worker_local: ptr
+) -> i32
 uses capability, mem:
     return persistent_render_lane(2, entry_id, descriptor, descriptor_bytes, lane, worker_local)
 
 @export("tetra_surface_composite_tile_v1")
-func persistent_composite_tile_v1(entry_id: i32, descriptor: ptr, descriptor_bytes: i32, lane: i32, worker_local: ptr) -> i32
+func persistent_composite_tile_v1(
+    entry_id: i32,
+    descriptor: ptr,
+    descriptor_bytes: i32,
+    lane: i32,
+    worker_local: ptr
+) -> i32
 uses capability, mem:
     return persistent_render_lane(3, entry_id, descriptor, descriptor_bytes, lane, worker_local)
 
-func persistent_cache_capacity_valid(glyph_bytes: Int, glyph_entries: Int, geometry_bytes: Int, geometry_entries: Int, image_bytes: Int, image_entries: Int, aggregate_entries: Int) -> Bool:
+func persistent_cache_capacity_valid(
+    glyph_bytes: Int,
+    glyph_entries: Int,
+    geometry_bytes: Int,
+    geometry_entries: Int,
+    image_bytes: Int,
+    image_entries: Int,
+    aggregate_entries: Int
+) -> Bool:
     if glyph_bytes < 0 || glyph_bytes > 4194304 || glyph_entries < 0 || glyph_entries > 15360:
         return false
     if geometry_bytes < 0 || geometry_bytes > 4194304 || geometry_entries < 0 || geometry_entries > 15360:
@@ -2871,7 +3527,12 @@ func damage_covers_surface(plan: borrow frame.FramePlan) -> Bool:
         tile_y = tile_y + 1
     return true
 
-func damage_row_has_exact_span(plan: borrow frame.FramePlan, left: Int, right: Int, row: Int) -> Bool:
+func damage_row_has_exact_span(
+    plan: borrow frame.FramePlan,
+    left: Int,
+    right: Int,
+    row: Int
+) -> Bool:
     if left < 0 || right < left || row < 0 || frame.has_tile(plan, left - 1, row) || frame.has_tile(plan, right + 1, row):
         return false
     var column: Int = left
@@ -2902,7 +3563,15 @@ func damage_coalesced_rect_count(plan: borrow frame.FramePlan) -> Int:
         tile_index = tile_index + 1
     return count
 
-func render_damage_lane_at_scale(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources, plan: borrow frame.FramePlan, lane: Int, worker_count: Int, scale_26_6: Int) -> Int:
+func render_damage_lane_at_scale(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources,
+    plan: borrow frame.FramePlan,
+    lane: Int,
+    worker_count: Int,
+    scale_26_6: Int
+) -> Int:
     if plan.generation != scene.display_list_generation(list) || plan.tile_size <= 0 || plan.width != surface.width || plan.height != surface.height:
         return scene.error_state()
     if worker_count <= 0 || worker_count > 4 || lane < 0 || lane >= worker_count:
@@ -2926,10 +3595,23 @@ func render_damage_lane_at_scale(surface: inout CpuSurface, list: borrow scene.D
         tile_index = tile_index + worker_count
     return scene.error_ok()
 
-func render_damage_lane(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources, plan: borrow frame.FramePlan, lane: Int, worker_count: Int) -> Int:
+func render_damage_lane(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources,
+    plan: borrow frame.FramePlan,
+    lane: Int,
+    worker_count: Int
+) -> Int:
     return render_damage_lane_at_scale(surface, list, glyphs, plan, lane, worker_count, 64)
 
-func render_damage_at_scale(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources, plan: borrow frame.FramePlan, scale_26_6: Int) -> Int:
+func render_damage_at_scale(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources,
+    plan: borrow frame.FramePlan,
+    scale_26_6: Int
+) -> Int:
     if scale_26_6 <= 0 || scale_26_6 > 1024:
         return scene.error_invalid()
     let tile_count: Int = frame.tile_count(plan)
@@ -2973,8 +3655,17 @@ func render_damage_at_scale(surface: inout CpuSurface, list: borrow scene.Displa
         tile_index = tile_index + 1
     return scene.error_ok()
 
-func render_damage(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources, plan: borrow frame.FramePlan) -> Int:
+func render_damage(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources,
+    plan: borrow frame.FramePlan
+) -> Int:
     return render_damage_at_scale(surface, list, glyphs, plan, 64)
 
-func render_with_glyphs(surface: inout CpuSurface, list: borrow scene.DisplayList, glyphs: borrow FrameResources) -> Int:
+func render_with_glyphs(
+    surface: inout CpuSurface,
+    list: borrow scene.DisplayList,
+    glyphs: borrow FrameResources
+) -> Int:
     return render(surface, list, glyphs)

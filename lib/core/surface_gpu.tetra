@@ -58,7 +58,16 @@ func status_unsupported() -> Int:
     return 8
 
 func policy(cache_limit: Int) -> GpuPolicy:
-    return GpuPolicy(backend: backend_none(), state: state_cpu(), benefit_streak: 0, promoted_layers: 0, cache_bytes: 0, cache_limit: cache_limit, generation: 0, diagnostic: 0)
+    return GpuPolicy(
+        backend: backend_none(),
+        state: state_cpu(),
+        benefit_streak: 0,
+        promoted_layers: 0,
+        cache_bytes: 0,
+        cache_limit: cache_limit,
+        generation: 0,
+        diagnostic: 0,
+    )
 
 func benefit_threshold() -> Int:
     return 3
@@ -71,7 +80,14 @@ func unmeasured_probe_cpu_threshold_us() -> Int:
     // 8 ms frame budget. Three eligible misses may schedule one measured probe.
     return 8000
 
-func observe_frame(value: inout GpuPolicy, animated_transform_layers: Int, animated_opacity_layers: Int, animated_filter_layers: Int, cpu_time_us: Int, gpu_estimate_us: Int) -> Int:
+func observe_frame(
+    value: inout GpuPolicy,
+    animated_transform_layers: Int,
+    animated_opacity_layers: Int,
+    animated_filter_layers: Int,
+    cpu_time_us: Int,
+    gpu_estimate_us: Int
+) -> Int:
     if animated_transform_layers < 0 || animated_opacity_layers < 0 || animated_filter_layers < 0 || cpu_time_us < 0 || gpu_estimate_us < 0:
         return status_invalid()
     if value.diagnostic == status_unsupported():
@@ -216,7 +232,12 @@ func packed_premultiplied_bgra(packed_rgba: Int) -> Int:
         return low - (256 - alpha) * 16777216
     return low + alpha * 16777216
 
-func resource_byte_word_padded(bytes: borrow []u8, byte_start: Int, byte_length: Int, word_index: Int) -> Int:
+func resource_byte_word_padded(
+    bytes: borrow []u8,
+    byte_start: Int,
+    byte_length: Int,
+    word_index: Int
+) -> Int:
     let relative: Int = word_index * 4
     var low: Int = 0
     if relative < byte_length:
@@ -232,7 +253,11 @@ func resource_byte_word_padded(bytes: borrow []u8, byte_start: Int, byte_length:
         return low - (256 - high) * 16777216
     return low + high * 16777216
 
-func pack_path_resources_vulkan(list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, out: inout []i32) -> Int
+func pack_path_resources_vulkan(
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    out: inout []i32
+) -> Int
 uses mem, surface:
     if list.generation <= 0:
         return status_state()
@@ -280,7 +305,11 @@ uses mem, surface:
         command = command + 1
     return status_ok()
 
-func pack_image_resources_vulkan(list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, out: inout []i32) -> Int
+func pack_image_resources_vulkan(
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    out: inout []i32
+) -> Int
 uses mem, surface:
     if list.generation <= 0:
         return status_state()
@@ -342,7 +371,11 @@ uses mem, surface:
         command = command + 1
     return status_ok()
 
-func pack_glyph_resources_vulkan(list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, out: inout []i32) -> Int
+func pack_glyph_resources_vulkan(
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    out: inout []i32
+) -> Int
 uses mem, surface:
     if list.generation <= 0:
         return status_state()
@@ -418,7 +451,16 @@ uses mem, surface:
         command = command + 1
     return status_ok()
 
-func render_glyph_display_list_vulkan(device: inout []i32, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, pixels: inout []i32, command_scratch: inout []i32, resource_packet: inout []i32, width: Int, height: Int) -> Int
+func render_glyph_display_list_vulkan(
+    device: inout []i32,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    pixels: inout []i32,
+    command_scratch: inout []i32,
+    resource_packet: inout []i32,
+    width: Int,
+    height: Int
+) -> Int
 uses mem, surface:
     if width <= 0 || height <= 0 || width > 4096 || height > 4096 || height > 2147483647 / width || pixels.len < width * height:
         return status_invalid()
@@ -516,7 +558,11 @@ uses mem, surface:
         display_command = display_command + 1
     return core.surface_v2_vulkan_fill_bgra_batch(device, command_scratch, pixels)
 
-func pack_mixed_image_glyph_resources_vulkan(list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, out: inout []i32) -> Int
+func pack_mixed_image_glyph_resources_vulkan(
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    out: inout []i32
+) -> Int
 uses mem, surface:
     if list.generation <= 0:
         return status_state()
@@ -867,7 +913,16 @@ uses mem, surface:
         command = command + 1
     return status_ok()
 
-func render_mixed_image_glyph_display_list_vulkan(device: inout []i32, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, pixels: inout []i32, command_scratch: inout []i32, resource_packet: inout []i32, width: Int, height: Int) -> Int
+func render_mixed_image_glyph_display_list_vulkan(
+    device: inout []i32,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    pixels: inout []i32,
+    command_scratch: inout []i32,
+    resource_packet: inout []i32,
+    width: Int,
+    height: Int
+) -> Int
 uses mem, surface:
     if width <= 0 || height <= 0 || width > 4096 || height > 4096 || height > 2147483647 / width || pixels.len < width * height:
         return status_invalid()
@@ -1402,7 +1457,16 @@ uses mem, surface:
         display_command = display_command + 1
     return core.surface_v2_vulkan_fill_bgra_batch(device, command_scratch, pixels)
 
-func render_resource_display_list_vulkan(device: inout []i32, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, pixels: inout []i32, command_scratch: inout []i32, resource_packet: inout []i32, width: Int, height: Int) -> Int
+func render_resource_display_list_vulkan(
+    device: inout []i32,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    pixels: inout []i32,
+    command_scratch: inout []i32,
+    resource_packet: inout []i32,
+    width: Int,
+    height: Int
+) -> Int
 uses mem, surface:
     if scene.display_list_command_count(list) <= 0:
         return status_invalid()
@@ -1513,7 +1577,16 @@ uses mem, surface:
         command = command + 1
     return core.surface_v2_vulkan_fill_bgra_batch(device, command_scratch, pixels)
 
-func render_path_display_list_vulkan(device: inout []i32, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, pixels: inout []i32, command_scratch: inout []i32, resource_packet: inout []i32, width: Int, height: Int) -> Int
+func render_path_display_list_vulkan(
+    device: inout []i32,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    pixels: inout []i32,
+    command_scratch: inout []i32,
+    resource_packet: inout []i32,
+    width: Int,
+    height: Int
+) -> Int
 uses mem, surface:
     if width <= 0 || height <= 0 || width > 4096 || height > 4096 || height > 2147483647 / width || pixels.len < width * height:
         return status_invalid()
@@ -1663,7 +1736,14 @@ uses mem, surface:
         command = command + 1
     return core.surface_v2_vulkan_fill_bgra_batch(device, command_scratch, pixels)
 
-func render_opaque_fill_display_list_vulkan(device: inout []i32, list: borrow scene.DisplayList, pixels: inout []i32, command_scratch: inout []i32, width: Int, height: Int) -> Int
+func render_opaque_fill_display_list_vulkan(
+    device: inout []i32,
+    list: borrow scene.DisplayList,
+    pixels: inout []i32,
+    command_scratch: inout []i32,
+    width: Int,
+    height: Int
+) -> Int
 uses mem, surface:
     if width <= 0 || height <= 0 || width > 4096 || height > 4096 || height > 2147483647 / width || pixels.len < width * height:
         return status_invalid()

@@ -75,6 +75,44 @@ pub enum TextFailure:
     case corrupt(TextDiagnostic)
     case invalid(TextDiagnostic)
 
+pub enum TextOpenResult:
+    case opened(text.editor, TextState)
+    case failed(TextFailure)
+
+pub enum TextCloseResult:
+    case closed
+    case closed_with_failure(TextFailure)
+
+pub enum TextStateResult:
+    case value(TextState)
+    case failed(TextFailure)
+
+pub enum TextMutationResult:
+    case committed(TextState)
+    case state_changed(TextState)
+    case unchanged(TextState)
+    case failed(TextFailure)
+
+pub enum TextInputResult:
+    case committed(TextState)
+    case selection_changed(TextState)
+    case composition_changed(TextState)
+    case ignored(TextState)
+    case failed(TextFailure)
+
+pub enum TextLayoutStartResult:
+    case scheduled(text.layout_job)
+    case failed(TextFailure)
+
+pub enum TextLayoutPollResult:
+    case pending(text.layout_job)
+    case ready(TextLayoutState)
+    case failed(TextFailure)
+
+pub enum TextReadResult:
+    case copied(Int)
+    case failed(TextFailure)
+
 pub struct TextEditorConfig:
     multiline: Bool
     read_only: Bool
@@ -128,44 +166,6 @@ pub struct TextLayoutState:
     caret_stops: Int
     display_list_generation: i64
 
-pub enum TextOpenResult:
-    case opened(text.editor, TextState)
-    case failed(TextFailure)
-
-pub enum TextCloseResult:
-    case closed
-    case closed_with_failure(TextFailure)
-
-pub enum TextStateResult:
-    case value(TextState)
-    case failed(TextFailure)
-
-pub enum TextMutationResult:
-    case committed(TextState)
-    case state_changed(TextState)
-    case unchanged(TextState)
-    case failed(TextFailure)
-
-pub enum TextInputResult:
-    case committed(TextState)
-    case selection_changed(TextState)
-    case composition_changed(TextState)
-    case ignored(TextState)
-    case failed(TextFailure)
-
-pub enum TextLayoutStartResult:
-    case scheduled(text.layout_job)
-    case failed(TextFailure)
-
-pub enum TextLayoutPollResult:
-    case pending(text.layout_job)
-    case ready(TextLayoutState)
-    case failed(TextFailure)
-
-pub enum TextReadResult:
-    case copied(Int)
-    case failed(TextFailure)
-
 @surface_text_intrinsic("core.surface_text_open_v1")
 pub func open(
     window: borrow surface.Surface,
@@ -187,35 +187,22 @@ uses privacy
 privacy
 
 @surface_text_intrinsic("core.surface_text_focus_v1")
-pub func set_focus(
-    editor: inout text.editor,
-    focused: Bool
-) -> TextMutationResult
+pub func set_focus(editor: inout text.editor, focused: Bool) -> TextMutationResult
 uses effects.memory, capability, io, privacy
 privacy
 
 @surface_text_intrinsic("core.surface_text_selection_v1")
-pub func set_selection(
-    editor: inout text.editor,
-    selection: TextSelection
-) -> TextMutationResult
+pub func set_selection(editor: inout text.editor, selection: TextSelection) -> TextMutationResult
 uses effects.memory, privacy
 privacy
 
 @surface_text_intrinsic("core.surface_text_move_v1")
-pub func move(
-    editor: inout text.editor,
-    motion: TextMotion,
-    extend: Bool
-) -> TextMutationResult
+pub func move(editor: inout text.editor, motion: TextMotion, extend: Bool) -> TextMutationResult
 uses effects.memory, privacy
 privacy
 
 @surface_text_intrinsic("core.surface_text_mutate_v1#INSERT")
-pub func insert(
-    editor: inout text.editor,
-    utf8: borrow []u8
-) -> TextMutationResult
+pub func insert(editor: inout text.editor, utf8: borrow []u8) -> TextMutationResult
 uses effects.memory, privacy
 privacy
 
@@ -229,16 +216,12 @@ uses effects.memory, privacy
 privacy
 
 @surface_text_intrinsic("core.surface_text_mutate_v1#DELETE_BACKWARD")
-pub func delete_backward(
-    editor: inout text.editor
-) -> TextMutationResult
+pub func delete_backward(editor: inout text.editor) -> TextMutationResult
 uses effects.memory, privacy
 privacy
 
 @surface_text_intrinsic("core.surface_text_mutate_v1#DELETE_FORWARD")
-pub func delete_forward(
-    editor: inout text.editor
-) -> TextMutationResult
+pub func delete_forward(editor: inout text.editor) -> TextMutationResult
 uses effects.memory, privacy
 privacy
 
@@ -262,10 +245,7 @@ uses effects.memory, privacy
 privacy
 
 @surface_text_intrinsic("core.surface_text_layout_start_v1")
-pub func layout_start(
-    editor: inout text.editor,
-    spec: TextLayoutSpec
-) -> TextLayoutStartResult
+pub func layout_start(editor: inout text.editor, spec: TextLayoutSpec) -> TextLayoutStartResult
 uses effects.memory, privacy
 privacy
 
@@ -286,10 +266,7 @@ uses effects.memory, privacy
 privacy
 
 @surface_text_intrinsic("core.surface_text_input_apply_v1")
-func apply_input(
-    editor: inout text.editor,
-    event: consume text.input_event
-) -> TextInputResult
+func apply_input(editor: inout text.editor, event: consume text.input_event) -> TextInputResult
 uses effects.memory, capability, io, privacy
 privacy
 

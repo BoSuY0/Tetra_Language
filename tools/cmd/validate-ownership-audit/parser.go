@@ -57,10 +57,84 @@ func parseOwnershipAuditRows(text string) ([]ownershipAuditRow, error) {
 			Result:      cells[3],
 		})
 	}
+	if len(rows) > 0 {
+		return rows, nil
+	}
+	return parseOwnershipAuditBulletRows(section)
+}
+
+func parseOwnershipAuditBulletRows(section string) ([]ownershipAuditRow, error) {
+	const (
+		requirementPrefix = "- **Requirement:**"
+		artifactPrefix    = "- **Required artifact or command:**"
+		evidencePrefix    = "- **Current evidence:**"
+		resultPrefix      = "- **Result:**"
+	)
+	var rows []ownershipAuditRow
+	var current *ownershipAuditRow
+	currentField := ""
+	flush := func() {
+		if current == nil {
+			return
+		}
+		rows = append(rows, *current)
+		current = nil
+		currentField = ""
+	}
+	for _, line := range strings.Split(section, "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trimmed, requirementPrefix):
+			flush()
+			current = &ownershipAuditRow{
+				Requirement: strings.TrimSpace(strings.TrimPrefix(trimmed, requirementPrefix)),
+			}
+			currentField = "requirement"
+		case strings.HasPrefix(trimmed, artifactPrefix):
+			if current == nil {
+				return nil, fmt.Errorf("checklist artifact appears before requirement")
+			}
+			current.Artifact = strings.TrimSpace(strings.TrimPrefix(trimmed, artifactPrefix))
+			currentField = "artifact"
+		case strings.HasPrefix(trimmed, evidencePrefix):
+			if current == nil {
+				return nil, fmt.Errorf("checklist evidence appears before requirement")
+			}
+			current.Evidence = strings.TrimSpace(strings.TrimPrefix(trimmed, evidencePrefix))
+			currentField = "evidence"
+		case strings.HasPrefix(trimmed, resultPrefix):
+			if current == nil {
+				return nil, fmt.Errorf("checklist result appears before requirement")
+			}
+			current.Result = strings.TrimSpace(strings.TrimPrefix(trimmed, resultPrefix))
+			currentField = "result"
+		case trimmed == "" || current == nil:
+			continue
+		default:
+			switch currentField {
+			case "requirement":
+				current.Requirement = appendOwnershipAuditField(current.Requirement, trimmed)
+			case "artifact":
+				current.Artifact = appendOwnershipAuditField(current.Artifact, trimmed)
+			case "evidence":
+				current.Evidence = appendOwnershipAuditField(current.Evidence, trimmed)
+			case "result":
+				current.Result = appendOwnershipAuditField(current.Result, trimmed)
+			}
+		}
+	}
+	flush()
 	if len(rows) == 0 {
 		return nil, fmt.Errorf("prompt-to-artifact checklist has no rows")
 	}
 	return rows, nil
+}
+
+func appendOwnershipAuditField(value, continuation string) string {
+	if value == "" {
+		return continuation
+	}
+	return value + " " + continuation
 }
 
 func parseOwnershipAuditEvidenceDetails(text string) map[string]string {

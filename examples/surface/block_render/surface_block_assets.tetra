@@ -36,10 +36,35 @@ func main() -> Int:
     let icon_block: block.LegacyBlock = block.make(block.id(2), block.id(1), icon_props)
     let image_block: block.LegacyBlock = block.make(block.id(3), block.id(1), hero_props)
     let missing_block: block.LegacyBlock = block.make(block.id(4), block.id(1), missing_props)
-    let app: BlockAssetApp = BlockAssetApp(quality: block.asset_quality_level(), manifest_hash: block.asset_manifest_hash(manifest), cache_budget: block.asset_cache_budget_bytes())
-    let icon_state: AssetBlock = AssetBlock(id: block.id_value(icon_block.id), asset_kind: block.asset_kind(icon), asset_hash: block.asset_hash(icon), resolved_status: block.asset_resolve_status(icon), width: icon_image.width, height: icon_image.height)
-    let image_state: AssetBlock = AssetBlock(id: block.id_value(image_block.id), asset_kind: block.asset_kind(image), asset_hash: block.asset_hash(image), resolved_status: block.asset_resolve_status(image), width: hero_image.width, height: hero_image.height)
-    let missing_state: AssetBlock = AssetBlock(id: block.id_value(missing_block.id), asset_kind: block.asset_kind(missing), asset_hash: block.asset_hash(missing), resolved_status: block.asset_resolve_status(missing), width: fallback_image.width, height: fallback_image.height)
+    let app: BlockAssetApp = BlockAssetApp(
+        quality: block.asset_quality_level(),
+        manifest_hash: block.asset_manifest_hash(manifest),
+        cache_budget: block.asset_cache_budget_bytes(),
+    )
+    let icon_state: AssetBlock = AssetBlock(
+        id: block.id_value(icon_block.id),
+        asset_kind: block.asset_kind(icon),
+        asset_hash: block.asset_hash(icon),
+        resolved_status: block.asset_resolve_status(icon),
+        width: icon_image.width,
+        height: icon_image.height,
+    )
+    let image_state: AssetBlock = AssetBlock(
+        id: block.id_value(image_block.id),
+        asset_kind: block.asset_kind(image),
+        asset_hash: block.asset_hash(image),
+        resolved_status: block.asset_resolve_status(image),
+        width: hero_image.width,
+        height: hero_image.height,
+    )
+    let missing_state: AssetBlock = AssetBlock(
+        id: block.id_value(missing_block.id),
+        asset_kind: block.asset_kind(missing),
+        asset_hash: block.asset_hash(missing),
+        resolved_status: block.asset_resolve_status(missing),
+        width: fallback_image.width,
+        height: fallback_image.height,
+    )
     if app.quality == 1 && app.manifest_hash > 0 && app.cache_budget == 65536 && block.asset_manifest_validate(manifest) == block.asset_error_ok() && block.asset_cache_validate(block.asset_cache_budget_bytes(), 4096, 3, 6) == block.asset_error_ok() && block.asset_cache_validate(0, 0, 0, 0) == block.asset_error_unbounded_cache() && block.asset_is_embedded(font) && block.asset_is_local(icon) && block.asset_is_local(image) && icon_state.id == 2 && icon_state.asset_kind == block.asset_kind_icon() && icon_state.asset_hash == 202 && icon_image.tint_b == 244 && image_state.id == 3 && image_state.width == 96 && image_state.height == 64 && hero_image.fit == 2 && missing_state.id == 4 && missing_state.resolved_status == block.asset_error_missing_fallback() && block.asset_resolve_status(remote) == block.asset_error_network_rejected() && block.asset_diagnostic_missing_asset() > 0 && block.asset_diagnostic_network_rejected() > 0:
         return 1
     return 0

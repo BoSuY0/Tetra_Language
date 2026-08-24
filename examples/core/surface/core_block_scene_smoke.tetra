@@ -11,7 +11,6 @@ uses alloc, mem:
     var arena: scene.SceneArena = scene.arena_init_for_window(words, bytes, 29)
     if scene.begin_scene(arena) != scene.error_ok():
         return 1
-
     let content: scene.TextRef = scene.draft_text(arena, "Привіт, Block")
     let label: scene.TextRef = scene.draft_text(arena, "Канонічний вузол")
     let paint: scene.PaintRef = scene.draft_paint(arena, scene.paint_layer(3, 17, 34, 51, 238, 14, 2, 19, 4, 7))
@@ -26,18 +25,12 @@ uses alloc, mem:
         return 2
     if scene.commit_scene(arena) != scene.error_ok():
         return 3
-
     let resolved: scene.ResolvedScene = scene.resolved_scene(arena)
     let committed: scene.NodeRef = block.node_ref(root)
     let key: scene.Key = scene.node_key(arena, committed)
     let committed_layout: scene.LayoutRef = scene.node_layout(arena, committed)
     let committed_accessibility: scene.AccessibilityRef = scene.node_accessibility(arena, committed)
-    let exact: Bool = key.hi == 41 && key.lo == 99 &&
-        scene.text_equals(arena, scene.node_text(arena, committed), "Привіт, Block") &&
-        committed_layout.slot == layout.slot &&
-        committed_accessibility.slot == accessibility.slot &&
-        scene.node_a11y_role(arena, committed) == 7 &&
-        scene.node_a11y_actions(arena, committed) == 13
+    let exact: Bool = key.hi == 41 && key.lo == 99 && scene.text_equals(arena, scene.node_text(arena, committed), "Привіт, Block") && committed_layout.slot == layout.slot && committed_accessibility.slot == accessibility.slot && scene.node_a11y_role(arena, committed) == 7 && scene.node_a11y_actions(arena, committed) == 13
     if block.resolved_valid(arena, resolved, root) && exact:
         return 42
     return 4

@@ -34,7 +34,12 @@ func damage_mask_bit(bit: Int) -> Int:
         index = index + 1
     return value
 
-func configure_vulkan_damage(device: inout []i32, plan: borrow frame.FramePlan, width: Int, height: Int) -> Int:
+func configure_vulkan_damage(
+    device: inout []i32,
+    plan: borrow frame.FramePlan,
+    width: Int,
+    height: Int
+) -> Int:
     if device.len < 4 || frame.tile_count(plan) <= 0 || plan.tile_size <= 0 || width <= 0 || height <= 0:
         return scene.error_invalid()
     let columns: Int = (width + plan.tile_size - 1) / plan.tile_size
@@ -88,13 +93,23 @@ func configure_vulkan_damage(device: inout []i32, plan: borrow frame.FramePlan, 
     device[3] = 2
     return scene.error_ok()
 
-func render_mapping_vulkan_or_cpu(enable_vulkan: Bool, device: inout []i32, target: inout cpu.CpuSurface, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, scale_26_6: Int, command_scratch: inout []i32, resource_packet: inout []i32, out_backend: inout []i32) -> Int
+func render_mapping_vulkan_or_cpu(
+    enable_vulkan: Bool,
+    device: inout []i32,
+    target: inout cpu.CpuSurface,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    scale_26_6: Int,
+    command_scratch: inout []i32,
+    resource_packet: inout []i32,
+    out_backend: inout []i32
+) -> Int
 uses mem, surface:
     let generation: Int = scene.display_list_generation(list)
     if out_backend.len != 1 || generation <= 0 || plan.generation != generation || plan.width != target.width || plan.height != target.height || target.width <= 0 || target.height <= 0 || target.width > 2147483647 / target.height || scale_26_6 <= 0 || scale_26_6 > 1024:
         return scene.error_invalid()
     out_backend[0] = backend_none()
-
     // An unchanged frame must not wake or initialize Vulkan. The CPU damage
     // path validates the same generation and returns without touching pixels.
     if enable_vulkan && device.len >= 4 && frame.has_damage(plan) && target.stride == target.width * 4 && target.word_stride == target.width && target.words.len >= target.width * target.height:
@@ -114,7 +129,6 @@ uses mem, surface:
             return scene.error_invalid()
         if gpu_status != gpu.status_budget() && gpu_status != gpu.status_state() && gpu_status != gpu.status_unsupported():
             return scene.error_state()
-
     let cpu_status: Int = cpu.render_damage_at_scale(target, list, resources, plan, scale_26_6)
     if cpu_status != scene.error_ok():
         return cpu_status
@@ -133,7 +147,16 @@ func clear_probe_mapping(target: inout cpu.CpuSurface) -> Int:
         index = index + 1
     return scene.error_ok()
 
-func render_verified_probe_mapping(device: inout []i32, target: inout cpu.CpuSurface, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, scale_26_6: Int, command_scratch: inout []i32, resource_packet: inout []i32) -> Int
+func render_verified_probe_mapping(
+    device: inout []i32,
+    target: inout cpu.CpuSurface,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    scale_26_6: Int,
+    command_scratch: inout []i32,
+    resource_packet: inout []i32
+) -> Int
 uses mem, surface:
     if scale_26_6 <= 0 || scale_26_6 > 1024 || device.len < 4 || plan.generation != scene.display_list_generation(list) || plan.width != target.width || plan.height != target.height || frame.tile_count(plan) <= 0:
         return 0 - scene.error_invalid()
@@ -275,7 +298,36 @@ func scaled_pixels(logical_26_6: Int, scale_26_6: Int) -> Int:
         return -1
     return (logical_26_6 * scale_26_6 + 4095) / 4096
 
-func render_and_present_auto(enable_vulkan: Bool, verify_vulkan_probe: Bool, handle: Int, width_26_6: Int, height_26_6: Int, scale_26_6: Int, accessibility_generation: Int, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, hashes: borrow []i32, runtime_metrics: inout []i32, allocation_before: borrow []i32, allocation_after: inout []i32, device: inout []i32, gpu_command_scratch: inout []i32, gpu_resource_packet: inout []i32, out_backend: inout []i32, probe_metrics: inout []i32, shadow_cache: cpu.ShadowCache, scratch: inout []u8, clips: inout []i32, display_storage: inout []u8, resource_storage: inout []u8, damage_storage: inout []u8, metrics_storage: inout []u8, packet_storage: inout []u8, lease_words: inout []i32) -> Int
+func render_and_present_auto(
+    enable_vulkan: Bool,
+    verify_vulkan_probe: Bool,
+    handle: Int,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    accessibility_generation: Int,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    hashes: borrow []i32,
+    runtime_metrics: inout []i32,
+    allocation_before: borrow []i32,
+    allocation_after: inout []i32,
+    device: inout []i32,
+    gpu_command_scratch: inout []i32,
+    gpu_resource_packet: inout []i32,
+    out_backend: inout []i32,
+    probe_metrics: inout []i32,
+    shadow_cache: cpu.ShadowCache,
+    scratch: inout []u8,
+    clips: inout []i32,
+    display_storage: inout []u8,
+    resource_storage: inout []u8,
+    damage_storage: inout []u8,
+    metrics_storage: inout []u8,
+    packet_storage: inout []u8,
+    lease_words: inout []i32
+) -> Int
 uses capability, mem, surface:
     let generation: Int = scene.display_list_generation(list)
     if handle <= 0 || generation <= 0 || plan.generation != generation || accessibility_generation < 0 || hashes.len != 24 || runtime_metrics.len != 8 || allocation_before.len < 4 || allocation_after.len < 4 || lease_words.len < 6 || out_backend.len != 1 || verify_vulkan_probe && probe_metrics.len < 12:
@@ -382,7 +434,32 @@ uses capability, mem, surface:
 
 // Compatibility entry for the focused Linux Vulkan E2E. Production portable
 // applications call render_and_present_auto with policy-owned enablement.
-func render_and_present_vulkan(handle: Int, width_26_6: Int, height_26_6: Int, scale_26_6: Int, accessibility_generation: Int, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, hashes: borrow []i32, runtime_metrics: inout []i32, allocation_before: borrow []i32, allocation_after: inout []i32, device: inout []i32, gpu_command_scratch: inout []i32, gpu_resource_packet: inout []i32, out_backend: inout []i32, scratch: inout []u8, clips: inout []i32, display_storage: inout []u8, resource_storage: inout []u8, damage_storage: inout []u8, metrics_storage: inout []u8, packet_storage: inout []u8, lease_words: inout []i32) -> Int
+func render_and_present_vulkan(
+    handle: Int,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    accessibility_generation: Int,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    hashes: borrow []i32,
+    runtime_metrics: inout []i32,
+    allocation_before: borrow []i32,
+    allocation_after: inout []i32,
+    device: inout []i32,
+    gpu_command_scratch: inout []i32,
+    gpu_resource_packet: inout []i32,
+    out_backend: inout []i32,
+    scratch: inout []u8,
+    clips: inout []i32,
+    display_storage: inout []u8,
+    resource_storage: inout []u8,
+    damage_storage: inout []u8,
+    metrics_storage: inout []u8,
+    packet_storage: inout []u8,
+    lease_words: inout []i32
+) -> Int
 uses capability, mem, surface:
     let disabled_cache: cpu.ShadowCache = cpu.ShadowCache(words: clips.prefix(0), pixels: scratch.prefix(0))
     var disabled_probe_metrics: []i32 = gpu_command_scratch.prefix(0)

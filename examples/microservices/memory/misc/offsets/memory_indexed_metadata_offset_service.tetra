@@ -20,11 +20,7 @@ uses alloc, capability, islands, mem:
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
         let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
-        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 16, alignment: 16),
-            raw_allocator_1,
-            memory_cap
-        )
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 16, alignment: 16), raw_allocator_1, memory_cap)
         let payload: ptr = core.borrow_raw(raw_allocation_1)
         let len_offset: Int = label.len
         let first: ptr = core.ptr_add(payload, slice_offset, memory_cap)

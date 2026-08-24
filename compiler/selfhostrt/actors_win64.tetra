@@ -789,7 +789,14 @@ func rt_task_join_typed_5(handle: i32, slot1: i32, slot2: i32, slot3: i32, error
     return staged_typed_join_status(handle, error, 5)
 
 @export("__tetra_task_join_typed_6")
-func rt_task_join_typed_6(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4: i32, error: i32) -> i32:
+func rt_task_join_typed_6(
+    handle: i32,
+    slot1: i32,
+    slot2: i32,
+    slot3: i32,
+    slot4: i32,
+    error: i32
+) -> i32:
     var _unused1: i32 = slot1
     var _unused2: i32 = slot2
     var _unused3: i32 = slot3
@@ -797,7 +804,15 @@ func rt_task_join_typed_6(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4
     return staged_typed_join_status(handle, error, 6)
 
 @export("__tetra_task_join_typed_7")
-func rt_task_join_typed_7(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4: i32, slot5: i32, error: i32) -> i32:
+func rt_task_join_typed_7(
+    handle: i32,
+    slot1: i32,
+    slot2: i32,
+    slot3: i32,
+    slot4: i32,
+    slot5: i32,
+    error: i32
+) -> i32:
     var _unused1: i32 = slot1
     var _unused2: i32 = slot2
     var _unused3: i32 = slot3
@@ -806,7 +821,16 @@ func rt_task_join_typed_7(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4
     return staged_typed_join_status(handle, error, 7)
 
 @export("__tetra_task_join_typed_8")
-func rt_task_join_typed_8(handle: i32, slot1: i32, slot2: i32, slot3: i32, slot4: i32, slot5: i32, slot6: i32, error: i32) -> i32:
+func rt_task_join_typed_8(
+    handle: i32,
+    slot1: i32,
+    slot2: i32,
+    slot3: i32,
+    slot4: i32,
+    slot5: i32,
+    slot6: i32,
+    error: i32
+) -> i32:
     var _unused1: i32 = slot1
     var _unused2: i32 = slot2
     var _unused3: i32 = slot3

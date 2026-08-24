@@ -72,13 +72,28 @@ func layout_profile_expanded() -> Int:
     return 3
 
 func layout_cache_init(entries: []i32, key_index: []i32, dirty_roots: []i32) -> LayoutCache:
-    return LayoutCache(entries: entries, key_index: key_index, dirty_roots: dirty_roots, generation: 0, count: 0)
+    return LayoutCache(
+        entries: entries,
+        key_index: key_index,
+        dirty_roots: dirty_roots,
+        generation: 0,
+        count: 0,
+    )
 
 func intrinsic_measurements(values: []i32, count: Int) -> IntrinsicMeasurements:
     return IntrinsicMeasurements(values: values, count: count)
 
 func layout_box_empty() -> LayoutBox:
-    return LayoutBox(x: 0, y: 0, width: 0, height: 0, content_width: 0, content_height: 0, z_index: 0, flags: 0)
+    return LayoutBox(
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        content_width: 0,
+        content_height: 0,
+        z_index: 0,
+        flags: 0,
+    )
 
 func layout_entry_base(index: Int) -> Int:
     return index * layout_cache_entry_stride()
@@ -122,7 +137,10 @@ func layout_cache_find_index(cache: borrow LayoutCache, wanted: Key) -> Int:
     return -1
 
 func layout_cache_insert_index(cache: inout LayoutCache, index: Int) -> Int:
-    let wanted: Key = Key(hi: layout_cache_entry_get(cache, index, layout_entry_key_hi()), lo: layout_cache_entry_get(cache, index, layout_entry_key_lo()))
+    let wanted: Key = Key(
+        hi: layout_cache_entry_get(cache, index, layout_entry_key_hi()),
+        lo: layout_cache_entry_get(cache, index, layout_entry_key_lo()),
+    )
     var slot: Int = layout_key_hash(wanted, cache.key_index.len)
     var probes: Int = 0
     while probes < cache.key_index.len:
@@ -135,12 +153,21 @@ func layout_cache_insert_index(cache: inout LayoutCache, index: Int) -> Int:
         probes = probes + 1
     return error_capacity()
 
-func resolved_layout_constraint_value_at(arena: borrow SceneArena, scene: ResolvedScene, slot: Int, field: Int) -> Int:
+func resolved_layout_constraint_value_at(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    slot: Int,
+    field: Int
+) -> Int:
     if field < 0 || field >= layout_constraints_word_count() || resolved_record_tag_at(arena, scene, slot) != tag_layout_constraints():
         return 0
     return resolved_get(arena, scene, slot + 1 + field)
 
-func resolved_layout_constraints_valid_at(arena: borrow SceneArena, scene: ResolvedScene, slot: Int) -> Bool:
+func resolved_layout_constraints_valid_at(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    slot: Int
+) -> Bool:
     if resolved_record_tag_at(arena, scene, slot) != tag_layout_constraints():
         return false
     let mode: Int = resolved_layout_constraint_value_at(arena, scene, slot, 0)
@@ -190,10 +217,18 @@ func resolved_layout_constraints_valid_at(arena: borrow SceneArena, scene: Resol
 // Surface can preserve future layout fields without claiming that the current
 // layout engine executes them. Callers get error_unsupported rather than
 // silently receiving geometry that ignores a requested behavior.
-func resolved_layout_constraints_execution_supported_at(arena: borrow SceneArena, scene: ResolvedScene, slot: Int) -> Bool:
+func resolved_layout_constraints_execution_supported_at(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    slot: Int
+) -> Bool:
     return true
 
-func layout_cache_bind(cache: inout LayoutCache, arena: borrow SceneArena, scene: ResolvedScene) -> Int:
+func layout_cache_bind(
+    cache: inout LayoutCache,
+    arena: borrow SceneArena,
+    scene: ResolvedScene
+) -> Int:
     if !resolved_scene_valid(arena, scene):
         return error_state()
     let count: Int = resolved_node_count(arena, scene)
@@ -213,7 +248,6 @@ func layout_cache_bind(cache: inout LayoutCache, arena: borrow SceneArena, scene
         slot = slot + 1
     cache.generation = scene.epoch
     cache.count = count
-
     var index: Int = 0
     while index < count:
         let node: NodeRef = resolved_node_at(arena, scene, index)
@@ -287,7 +321,16 @@ func intrinsic_measurement_for(values: borrow IntrinsicMeasurements, wanted: Key
     while index < values.count:
         let base: Int = index * 4
         if values.values[base] == wanted.hi && values.values[base + 1] == wanted.lo:
-            return LayoutBox(x: 0, y: 0, width: values.values[base + 2], height: values.values[base + 3], content_width: values.values[base + 2], content_height: values.values[base + 3], z_index: 0, flags: 1)
+            return LayoutBox(
+                x: 0,
+                y: 0,
+                width: values.values[base + 2],
+                height: values.values[base + 3],
+                content_width: values.values[base + 2],
+                content_height: values.values[base + 3],
+                z_index: 0,
+                flags: 1,
+            )
         index = index + 1
     return layout_box_empty()
 
@@ -299,7 +342,14 @@ func layout_clamp_axis(value: Int, minimum: Int, maximum: Int) -> Int:
         result = maximum
     return result
 
-func layout_resolve_axis(kind: Int, specified: Int, minimum: Int, maximum: Int, intrinsic: Int, available: Int) -> Fixed26_6:
+func layout_resolve_axis(
+    kind: Int,
+    specified: Int,
+    minimum: Int,
+    maximum: Int,
+    intrinsic: Int,
+    available: Int
+) -> Fixed26_6:
     if specified < 0 || minimum < 0 || maximum < 0 || intrinsic < 0 || available < 0:
         return Fixed26_6(value: 0, error: error_invalid())
     var value: Int = specified
@@ -372,7 +422,17 @@ func layout_inner_extent(total: Int, leading: Int, trailing: Int) -> Fixed26_6:
         return Fixed26_6(value: 0, error: error_invalid())
     return second
 
-func layout_cache_store_box(cache: inout LayoutCache, index: Int, x: Int, y: Int, width: Int, height: Int, content_width: Int, content_height: Int, z: Int) -> Int:
+func layout_cache_store_box(
+    cache: inout LayoutCache,
+    index: Int,
+    x: Int,
+    y: Int,
+    width: Int,
+    height: Int,
+    content_width: Int,
+    content_height: Int,
+    z: Int
+) -> Int:
     if width < 0 || height < 0 || content_width < 0 || content_height < 0:
         return error_invalid()
     let base: Int = layout_entry_base(index)
@@ -395,7 +455,16 @@ func layout_grid_span_extent(cell: Int, gap: Int, span: Int) -> Fixed26_6:
         return Fixed26_6(value: 0, error: error_invalid())
     return fixed_26_6_add(cells.value, gaps.value)
 
-func layout_flow_summary(cache: borrow LayoutCache, arena: borrow SceneArena, scene: ResolvedScene, parent_index: Int, current_index: Int, row: Bool, available: Int, gap: Int) -> LayoutFlowSummary:
+func layout_flow_summary(
+    cache: borrow LayoutCache,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    parent_index: Int,
+    current_index: Int,
+    row: Bool,
+    available: Int,
+    gap: Int
+) -> LayoutFlowSummary:
     var total_main: Int = 0
     var before_main: Int = 0
     var count: Int = 0
@@ -444,9 +513,27 @@ func layout_flow_summary(cache: borrow LayoutCache, arena: borrow SceneArena, sc
     if count > 1:
         total_main = total_main + gap * (count - 1)
         before_main = before_main + gap * ordinal
-    return LayoutFlowSummary(total_main: total_main, before_main: before_main, count: count, ordinal: ordinal, total_grow: total_grow, before_grow: before_grow, total_shrink: total_shrink, before_shrink: before_shrink)
+    return LayoutFlowSummary(
+        total_main: total_main,
+        before_main: before_main,
+        count: count,
+        ordinal: ordinal,
+        total_grow: total_grow,
+        before_grow: before_grow,
+        total_shrink: total_shrink,
+        before_shrink: before_shrink,
+    )
 
-func layout_wrap_flow_summary(cache: borrow LayoutCache, arena: borrow SceneArena, scene: ResolvedScene, parent_index: Int, current_index: Int, row: Bool, available: Int, gap: Int) -> LayoutFlowSummary:
+func layout_wrap_flow_summary(
+    cache: borrow LayoutCache,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    parent_index: Int,
+    current_index: Int,
+    row: Bool,
+    available: Int,
+    gap: Int
+) -> LayoutFlowSummary:
     var total_main: Int = 0
     var before_main: Int = 0
     var count: Int = 0
@@ -483,7 +570,16 @@ func layout_wrap_flow_summary(cache: borrow LayoutCache, arena: borrow SceneAren
             let outer: Int = main + margin_before + margin_after
             if count > 0 && total_main + gap + outer > available:
                 if contains_current:
-                    return LayoutFlowSummary(total_main: total_main, before_main: before_main, count: count, ordinal: ordinal, total_grow: total_grow, before_grow: before_grow, total_shrink: total_shrink, before_shrink: before_shrink)
+                    return LayoutFlowSummary(
+                        total_main: total_main,
+                        before_main: before_main,
+                        count: count,
+                        ordinal: ordinal,
+                        total_grow: total_grow,
+                        before_grow: before_grow,
+                        total_shrink: total_shrink,
+                        before_shrink: before_shrink,
+                    )
                 total_main = 0
                 count = 0
                 total_grow = 0
@@ -505,9 +601,29 @@ func layout_wrap_flow_summary(cache: borrow LayoutCache, arena: borrow SceneAren
             total_shrink = total_shrink + shrink
             count = count + 1
         candidate = candidate + 1
-    return LayoutFlowSummary(total_main: total_main, before_main: before_main, count: count, ordinal: ordinal, total_grow: total_grow, before_grow: before_grow, total_shrink: total_shrink, before_shrink: before_shrink)
+    return LayoutFlowSummary(
+        total_main: total_main,
+        before_main: before_main,
+        count: count,
+        ordinal: ordinal,
+        total_grow: total_grow,
+        before_grow: before_grow,
+        total_shrink: total_shrink,
+        before_shrink: before_shrink,
+    )
 
-func layout_wrap_cross_metrics(cache: borrow LayoutCache, arena: borrow SceneArena, scene: ResolvedScene, parent_index: Int, current_index: Int, row: Bool, main_available: Int, cross_available: Int, gap_main: Int, gap_cross: Int) -> LayoutBox:
+func layout_wrap_cross_metrics(
+    cache: borrow LayoutCache,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    parent_index: Int,
+    current_index: Int,
+    row: Bool,
+    main_available: Int,
+    cross_available: Int,
+    gap_main: Int,
+    gap_cross: Int
+) -> LayoutBox:
     var main_used: Int = 0
     var cross_used: Int = 0
     var line_cross: Int = 0
@@ -555,7 +671,16 @@ func layout_wrap_cross_metrics(cache: borrow LayoutCache, arena: borrow SceneAre
             let outer_cross: Int = cross_resolved.value + cross_before + cross_after
             if main_used > 0 && main_used + gap_main + outer_main > main_available:
                 if contains_current:
-                    return LayoutBox(x: cross_used, y: line_cross, width: 0, height: 0, content_width: 0, content_height: 0, z_index: 0, flags: 1)
+                    return LayoutBox(
+                        x: cross_used,
+                        y: line_cross,
+                        width: 0,
+                        height: 0,
+                        content_width: 0,
+                        content_height: 0,
+                        z_index: 0,
+                        flags: 1,
+                    )
                 cross_used = cross_used + line_cross + gap_cross
                 main_used = 0
                 line_cross = 0
@@ -567,9 +692,25 @@ func layout_wrap_cross_metrics(cache: borrow LayoutCache, arena: borrow SceneAre
             if candidate == current_index:
                 contains_current = true
         candidate = candidate + 1
-    return LayoutBox(x: cross_used, y: line_cross, width: 0, height: 0, content_width: 0, content_height: 0, z_index: 0, flags: 1)
+    return LayoutBox(
+        x: cross_used,
+        y: line_cross,
+        width: 0,
+        height: 0,
+        content_width: 0,
+        content_height: 0,
+        z_index: 0,
+        flags: 1,
+    )
 
-func layout_cache_compute(cache: inout LayoutCache, arena: borrow SceneArena, scene: ResolvedScene, viewport_width: Int, viewport_height: Int, intrinsic: borrow IntrinsicMeasurements) -> Int:
+func layout_cache_compute(
+    cache: inout LayoutCache,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    viewport_width: Int,
+    viewport_height: Int,
+    intrinsic: borrow IntrinsicMeasurements
+) -> Int:
     if !resolved_scene_valid(arena, scene) || cache.generation != scene.epoch || cache.count != resolved_node_count(arena, scene):
         return error_state()
     if viewport_width <= 0 || viewport_height <= 0 || !intrinsic_measurements_valid(intrinsic):
@@ -582,16 +723,17 @@ func layout_cache_compute(cache: inout LayoutCache, arena: borrow SceneArena, sc
     while index < cache.count:
         cache.entries[layout_entry_base(index) + layout_entry_recomputed()] = 0
         index = index + 1
-
     index = 0
     while index < cache.count:
         if layout_cache_is_dirty(cache, index):
-            let node_key: Key = Key(hi: layout_cache_entry_get(cache, index, layout_entry_key_hi()), lo: layout_cache_entry_get(cache, index, layout_entry_key_lo()))
+            let node_key: Key = Key(
+                hi: layout_cache_entry_get(cache, index, layout_entry_key_hi()),
+                lo: layout_cache_entry_get(cache, index, layout_entry_key_lo()),
+            )
             let measured: LayoutBox = intrinsic_measurement_for(intrinsic, node_key)
             cache.entries[layout_entry_base(index) + layout_entry_content_width()] = measured.width
             cache.entries[layout_entry_base(index) + layout_entry_content_height()] = measured.height
         index = index + 1
-
     let root_slot: Int = layout_cache_entry_get(cache, 0, layout_entry_layout_slot())
     let root_props_slot: Int = root_slot
     let root_width: Fixed26_6 = layout_resolve_axis(resolved_layout_constraint_value_at(arena, scene, root_props_slot, 3), resolved_layout_constraint_value_at(arena, scene, root_props_slot, 5), resolved_layout_constraint_value_at(arena, scene, root_props_slot, 7), resolved_layout_constraint_value_at(arena, scene, root_props_slot, 9), layout_cache_entry_get(cache, 0, layout_entry_content_width()), viewport_width)
@@ -600,7 +742,6 @@ func layout_cache_compute(cache: inout LayoutCache, arena: borrow SceneArena, sc
         return error_invalid()
     if layout_cache_store_box(cache, 0, resolved_layout_constraint_value_at(arena, scene, root_props_slot, 1), resolved_layout_constraint_value_at(arena, scene, root_props_slot, 2), root_width.value, root_height.value, layout_cache_entry_get(cache, 0, layout_entry_content_width()), layout_cache_entry_get(cache, 0, layout_entry_content_height()), resolved_layout_constraint_value_at(arena, scene, root_props_slot, 32)) != error_ok():
         return error_invalid()
-
     index = 1
     while index < cache.count:
         if layout_cache_is_dirty(cache, index):
@@ -628,7 +769,6 @@ func layout_cache_compute(cache: inout LayoutCache, arena: borrow SceneArena, sc
                     return error_invalid()
                 origin_x = scroll_x.value
                 origin_y = scroll_y.value
-
             let content_width: Int = layout_cache_entry_get(cache, index, layout_entry_content_width())
             let content_height: Int = layout_cache_entry_get(cache, index, layout_entry_content_height())
             var available_width: Int = inner_width.value
@@ -648,7 +788,6 @@ func layout_cache_compute(cache: inout LayoutCache, arena: borrow SceneArena, sc
                     return error_invalid()
                 available_width = span_width.value
                 available_height = span_height.value
-
             let width_result: Fixed26_6 = layout_resolve_axis(resolved_layout_constraint_value_at(arena, scene, props_slot, 3), resolved_layout_constraint_value_at(arena, scene, props_slot, 5), resolved_layout_constraint_value_at(arena, scene, props_slot, 7), resolved_layout_constraint_value_at(arena, scene, props_slot, 9), content_width, available_width)
             let height_result: Fixed26_6 = layout_resolve_axis(resolved_layout_constraint_value_at(arena, scene, props_slot, 4), resolved_layout_constraint_value_at(arena, scene, props_slot, 6), resolved_layout_constraint_value_at(arena, scene, props_slot, 8), resolved_layout_constraint_value_at(arena, scene, props_slot, 10), content_height, available_height)
             if width_result.error != error_ok() || height_result.error != error_ok():
@@ -664,7 +803,6 @@ func layout_cache_compute(cache: inout LayoutCache, arena: borrow SceneArena, sc
                     if width > 2147483647 / resolved_layout_constraint_value_at(arena, scene, props_slot, 31):
                         return error_invalid()
                     height = width * resolved_layout_constraint_value_at(arena, scene, props_slot, 31) / resolved_layout_constraint_value_at(arena, scene, props_slot, 30)
-
             let base_x: Fixed26_6 = fixed_26_6_add(origin_x, resolved_layout_constraint_value_at(arena, scene, props_slot, 1))
             let base_y: Fixed26_6 = fixed_26_6_add(origin_y, resolved_layout_constraint_value_at(arena, scene, props_slot, 2))
             if base_x.error != error_ok() || base_y.error != error_ok():
@@ -677,7 +815,6 @@ func layout_cache_compute(cache: inout LayoutCache, arena: borrow SceneArena, sc
                 return error_invalid()
             x = margin_x.value
             y = margin_y.value
-
             let previous: Int = layout_cache_entry_get(cache, index, layout_entry_previous_sibling())
             if resolved_layout_constraint_value_at(arena, scene, parent_props_slot, 0) == layout_mode_row() && previous >= 0:
                 let previous_end: Fixed26_6 = fixed_26_6_add(layout_cache_entry_get(cache, previous, layout_entry_x()), layout_cache_entry_get(cache, previous, layout_entry_width()))
@@ -746,7 +883,6 @@ func layout_cache_compute(cache: inout LayoutCache, arena: borrow SceneArena, sc
                     y = dock_top + resolved_layout_constraint_value_at(arena, scene, props_slot, 18)
                     width = dock_right - dock_left - resolved_layout_constraint_value_at(arena, scene, props_slot, 17) - resolved_layout_constraint_value_at(arena, scene, props_slot, 19)
                     height = dock_bottom - dock_top - resolved_layout_constraint_value_at(arena, scene, props_slot, 18) - resolved_layout_constraint_value_at(arena, scene, props_slot, 20)
-
             let parent_mode: Int = resolved_layout_constraint_value_at(arena, scene, parent_props_slot, 0)
             let linear_flow: Bool = parent_mode == layout_mode_row() || parent_mode == layout_mode_column()
             if linear_flow && resolved_layout_constraint_value_at(arena, scene, parent_props_slot, 27) == layout_wrap_none():
@@ -897,11 +1033,9 @@ func layout_cache_compute(cache: inout LayoutCache, arena: borrow SceneArena, sc
                 else if effective_align == layout_align_stretch():
                     x = origin_x + resolved_layout_constraint_value_at(arena, scene, props_slot, 17)
                     width = inner_width.value - resolved_layout_constraint_value_at(arena, scene, props_slot, 17) - resolved_layout_constraint_value_at(arena, scene, props_slot, 19)
-
             if layout_cache_store_box(cache, index, x, y, width, height, content_width, content_height, resolved_layout_constraint_value_at(arena, scene, props_slot, 32)) != error_ok():
                 return error_invalid()
         index = index + 1
-
     let dirty_count: Int = cache.dirty_roots[0]
     index = 0
     while index < dirty_count:
@@ -921,7 +1055,7 @@ func layout_box_at(cache: borrow LayoutCache, index: Int) -> LayoutBox:
         content_width: layout_cache_entry_get(cache, index, layout_entry_content_width()),
         content_height: layout_cache_entry_get(cache, index, layout_entry_content_height()),
         z_index: layout_cache_entry_get(cache, index, layout_entry_z()),
-        flags: layout_cache_entry_get(cache, index, layout_entry_flags())
+        flags: layout_cache_entry_get(cache, index, layout_entry_flags()),
     )
 
 func layout_box_for_key(cache: borrow LayoutCache, wanted: Key) -> LayoutBox:
@@ -936,7 +1070,13 @@ func layout_cache_recomputed_count(cache: borrow LayoutCache) -> Int:
         index = index + 1
     return result
 
-func layout_virtual_range(scroll_offset: Int, viewport_extent: Int, item_extent: Int, item_count: Int, overscan: Int) -> VirtualRange:
+func layout_virtual_range(
+    scroll_offset: Int,
+    viewport_extent: Int,
+    item_extent: Int,
+    item_count: Int,
+    overscan: Int
+) -> VirtualRange:
     if scroll_offset < 0 || viewport_extent <= 0 || item_extent <= 0 || item_count < 0 || overscan < 0:
         return VirtualRange(first: 0, last: 0)
     var first: Int = scroll_offset / item_extent
@@ -975,7 +1115,14 @@ func layout_point_in_box(value: LayoutBox, x: Int, y: Int) -> Bool:
         return false
     return x < right.value && y < bottom.value
 
-func layout_point_passes_clips(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, index: Int, x: Int, y: Int) -> Bool:
+func layout_point_passes_clips(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    index: Int,
+    x: Int,
+    y: Int
+) -> Bool:
     var parent: Int = layout_cache_entry_get(cache, index, layout_entry_parent())
     while parent >= 0:
         let props_slot: Int = layout_cache_entry_get(cache, parent, layout_entry_layout_slot())
@@ -985,7 +1132,13 @@ func layout_point_passes_clips(arena: borrow SceneArena, scene: ResolvedScene, c
         parent = layout_cache_entry_get(cache, parent, layout_entry_parent())
     return true
 
-func layout_hit_test(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, x: Int, y: Int) -> NodeRef:
+func layout_hit_test(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    x: Int,
+    y: Int
+) -> NodeRef:
     if !resolved_scene_valid(arena, scene) || cache.generation != scene.epoch || cache.count != resolved_node_count(arena, scene):
         return ref_none()
     var winner: Int = -1

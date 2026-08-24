@@ -40,12 +40,7 @@ uses mem:
         return 0
     return 0
 
-func memset_raw_u8(
-    allocation: borrow raw.Allocation,
-    v: UInt8,
-    n: Int,
-    mem: cap.mem
-) -> Int
+func memset_raw_u8(allocation: borrow raw.Allocation, v: UInt8, n: Int, mem: cap.mem) -> Int
 uses mem:
     unsafe:
         if n < 0:

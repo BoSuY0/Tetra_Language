@@ -27,7 +27,15 @@ func window_spec_required_words(title: borrow String) -> Int:
     let count: Int = window_spec_title_len(title)
     return window_spec_header_words() + (count + 2) / 3
 
-func write_window_spec(out: inout []i32, width_26_6: Int, height_26_6: Int, scale_26_6: Int, flags: Int, parent: Int, title: borrow String) -> Int
+func write_window_spec(
+    out: inout []i32,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    flags: Int,
+    parent: Int,
+    title: borrow String
+) -> Int
 uses mem:
     let title_len: Int = window_spec_title_len(title)
     let required: Int = window_spec_header_words() + (title_len + 2) / 3
@@ -196,7 +204,13 @@ func align_eight(value: Int) -> Int:
         return -1
     return (value + 7) / 8 * 8
 
-func packet_required_bytes(display: borrow []u8, resources: borrow []u8, damage: borrow []u8, metrics: borrow []u8, accessibility: borrow []u8) -> Int:
+func packet_required_bytes(
+    display: borrow []u8,
+    resources: borrow []u8,
+    damage: borrow []u8,
+    metrics: borrow []u8,
+    accessibility: borrow []u8
+) -> Int:
     var total: Int = packet_header_bytes()
     total = align_eight(total + display.len)
     if total < 0:
@@ -360,7 +374,11 @@ func resource_section_required_bytes(resources: borrow cpu.FrameResources, gener
         return -scene.error_capacity()
     return resource_section_header_bytes() + metadata_bytes + glyph_bytes + image_bytes
 
-func write_resource_section(out: inout []u8, resources: borrow cpu.FrameResources, generation: Int) -> Int
+func write_resource_section(
+    out: inout []u8,
+    resources: borrow cpu.FrameResources,
+    generation: Int
+) -> Int
 uses mem:
     let required: Int = resource_section_required_bytes(resources, generation)
     if required <= 0:
@@ -552,7 +570,18 @@ func damage_tile_y(value: borrow []u8, index: Int) -> Int:
 func metrics_section_required_bytes() -> Int:
     return 48
 
-func write_metrics_section(out: inout []u8, generation: Int, flags: Int, frame_build_us: Int, raster_us: Int, allocation_count: Int, allocated_bytes: Int, input_timestamp_ms: Int, input_serial: Int, worker_wakeups: Int) -> Int
+func write_metrics_section(
+    out: inout []u8,
+    generation: Int,
+    flags: Int,
+    frame_build_us: Int,
+    raster_us: Int,
+    allocation_count: Int,
+    allocated_bytes: Int,
+    input_timestamp_ms: Int,
+    input_serial: Int,
+    worker_wakeups: Int
+) -> Int
 uses mem:
     let required: Int = metrics_section_required_bytes()
     if generation <= 0 || flags < 0 || flags > 7 || frame_build_us < 0 || raster_us < 0 || allocation_count < 0 || allocated_bytes < 0 || input_timestamp_ms < 0 || input_serial < 0 || worker_wakeups < 0:
@@ -758,7 +787,21 @@ uses mem:
 func event_record_base(index: Int) -> Int:
     return event_packet_header_words() + index * event_record_words()
 
-func event_packet_set_record(out: inout []i32, index: Int, kind: Int, window: Int, code: Int, x: Int, y: Int, modifiers: Int, timestamp: Int, flags: Int, text_start: Int, text_len: Int, serial: Int) -> Int
+func event_packet_set_record(
+    out: inout []i32,
+    index: Int,
+    kind: Int,
+    window: Int,
+    code: Int,
+    x: Int,
+    y: Int,
+    modifiers: Int,
+    timestamp: Int,
+    flags: Int,
+    text_start: Int,
+    text_len: Int,
+    serial: Int
+) -> Int
 uses mem:
     if out.len < event_packet_header_words() || out[0] != event_packet_magic() || index < 0 || index >= out[3] || !event_kind_valid(kind) || window <= 0 || timestamp < 0 || text_start < 0 || text_len < 0 || text_start > out[4] - text_len || serial <= 0:
         return scene.error_invalid()
@@ -1023,7 +1066,21 @@ uses mem:
         index = index + 1
     return align_eight(offset + source.len)
 
-func write_packet(out: inout []u8, window_id: Int, generation: Int, width_26_6: Int, height_26_6: Int, scale_26_6: Int, accessibility_generation: Int, display: borrow []u8, resources: borrow []u8, damage: borrow []u8, metrics: borrow []u8, accessibility: borrow []u8, hashes: borrow []i32) -> Int
+func write_packet(
+    out: inout []u8,
+    window_id: Int,
+    generation: Int,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    accessibility_generation: Int,
+    display: borrow []u8,
+    resources: borrow []u8,
+    damage: borrow []u8,
+    metrics: borrow []u8,
+    accessibility: borrow []u8,
+    hashes: borrow []i32
+) -> Int
 uses mem:
     let required: Int = packet_required_bytes(display, resources, damage, metrics, accessibility)
     if required <= 0:
@@ -1048,7 +1105,6 @@ uses mem:
     let _scale: Int = put_i32(out, 36, scale_26_6)
     let _accessibility_generation: Int = put_i32(out, 40, accessibility_generation)
     let _section_count: Int = put_i32(out, 44, section_count())
-
     var offset: Int = packet_header_bytes()
     let _display_offset: Int = put_i32(out, section_offset_word(section_display_list()) * 4, offset)
     let _display_length: Int = put_i32(out, (section_offset_word(section_display_list()) + 1) * 4, display.len)

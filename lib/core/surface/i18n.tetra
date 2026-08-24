@@ -464,13 +464,7 @@ func catalog_key_items_other() -> Int:
     return 7
 
 func catalog_empty(records: []i32, bytes: []u8, locale_tag: Int) -> CompiledCatalog:
-    return CompiledCatalog(
-        records: records,
-        bytes: bytes,
-        locale_tag: locale_tag,
-        count: 0,
-        bytes_used: 0,
-    )
+    return CompiledCatalog(records: records, bytes: bytes, locale_tag: locale_tag, count: 0, bytes_used: 0)
 
 func catalog_append(catalog: inout CompiledCatalog, key: Int, value: String) -> Int
 uses mem:
@@ -652,11 +646,7 @@ uses mem:
         index = index + 1
     return formatted_text(catalog_status_ok(), index)
 
-func formatted_text_equals(
-    out: borrow []u8,
-    value: FormattedText,
-    expected: String
-) -> Bool:
+func formatted_text_equals(out: borrow []u8, value: FormattedText, expected: String) -> Bool:
     let unexpected_len: Bool = strings.ascii_len(expected) != value.len
     if value.status != catalog_status_ok() || value.len < 0 || value.len > out.len:
         return false

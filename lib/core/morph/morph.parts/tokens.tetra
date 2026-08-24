@@ -195,11 +195,38 @@ func precision_token_word_count() -> Int:
 func token_table(words: []i32) -> TokenTable:
     return TokenTable(words: words, count: 0, sealed: false)
 
-func token_context(theme: Int, contrast: Int, density: Int, variant: Int, state: Int) -> TokenContext:
-    return TokenContext(theme: theme, contrast: contrast, density: density, variant: variant, state: state, text_scale_16_16: 65536)
+func token_context(
+    theme: Int,
+    contrast: Int,
+    density: Int,
+    variant: Int,
+    state: Int
+) -> TokenContext:
+    return TokenContext(
+        theme: theme,
+        contrast: contrast,
+        density: density,
+        variant: variant,
+        state: state,
+        text_scale_16_16: 65536,
+    )
 
-func token_context_scaled(theme: Int, contrast: Int, density: Int, variant: Int, state: Int, text_scale_16_16: Int) -> TokenContext:
-    return TokenContext(theme: theme, contrast: contrast, density: density, variant: variant, state: state, text_scale_16_16: text_scale_16_16)
+func token_context_scaled(
+    theme: Int,
+    contrast: Int,
+    density: Int,
+    variant: Int,
+    state: Int,
+    text_scale_16_16: Int
+) -> TokenContext:
+    return TokenContext(
+        theme: theme,
+        contrast: contrast,
+        density: density,
+        variant: variant,
+        state: state,
+        text_scale_16_16: text_scale_16_16,
+    )
 
 func token_stage_qualifier(context: TokenContext, stage: Int) -> Int:
     if stage == token_stage_theme():
@@ -214,7 +241,13 @@ func token_stage_qualifier(context: TokenContext, stage: Int) -> Int:
         return context.state
     return 0
 
-func token_table_add(table: inout TokenTable, id: TokenID, stage: Int, qualifier: Int, value: TokenValue) -> Int:
+func token_table_add(
+    table: inout TokenTable,
+    id: TokenID,
+    stage: Int,
+    qualifier: Int,
+    value: TokenValue
+) -> Int:
     if table.sealed:
         return token_status_sealed()
     if id.value <= 0 || stage < token_stage_base() || stage > token_stage_local() || qualifier < 0 || !token_value_valid(value):
@@ -251,7 +284,11 @@ func token_table_seal(table: inout TokenTable) -> Int:
 func token_missing_value() -> TokenValue:
     return TokenValue(kind: 0, a: 0, b: 0, c: 0, d: 0)
 
-func token_resolve(table: borrow TokenTable, id: TokenID, context: TokenContext) -> TokenResolveResult:
+func token_resolve(
+    table: borrow TokenTable,
+    id: TokenID,
+    context: TokenContext
+) -> TokenResolveResult:
     if !table.sealed || id.value <= 0:
         return TokenResolveResult(status: token_status_invalid(), value: token_missing_value(), stage: -1)
     var resolved: TokenValue = token_missing_value()
@@ -261,7 +298,13 @@ func token_resolve(table: borrow TokenTable, id: TokenID, context: TokenContext)
         let base: Int = index * token_entry_stride()
         let stage: Int = table.words[base + 1]
         if table.words[base] == id.value && stage >= token_stage_base() && stage <= token_stage_local() && stage >= resolved_stage && table.words[base + 2] == token_stage_qualifier(context, stage):
-            resolved = TokenValue(kind: table.words[base + 3], a: table.words[base + 4], b: table.words[base + 5], c: table.words[base + 6], d: table.words[base + 7])
+            resolved = TokenValue(
+                kind: table.words[base + 3],
+                a: table.words[base + 4],
+                b: table.words[base + 5],
+                c: table.words[base + 6],
+                d: table.words[base + 7],
+            )
             resolved_stage = stage
         index = index + 1
     if resolved_stage < 0:

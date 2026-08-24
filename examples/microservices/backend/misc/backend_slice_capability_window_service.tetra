@@ -39,14 +39,7 @@ uses alloc, islands, mem:
         bytes[2] = 3
         bytes[3] = 250
         var empty_bytes: []u8 = core.island_make_u8(isl, 0)
-        return slice_values_status(
-            slices.sum_i32(weights),
-            slices.weighted_sum_i32(weights),
-            slices.sum_i32(empty_ints),
-            slices.weighted_sum_i32(empty_ints),
-            slices.sum_u8(bytes),
-            slices.sum_u8(empty_bytes)
-        )
+        return slice_values_status(slices.sum_i32(weights), slices.weighted_sum_i32(weights), slices.sum_i32(empty_ints), slices.weighted_sum_i32(empty_ints), slices.sum_u8(bytes), slices.sum_u8(empty_bytes))
     return 99
 
 func backend_capability_window_status(
@@ -69,30 +62,16 @@ uses alloc, capability, io, islands, mem, mmio:
         let mem_cap: cap.mem = capability.mem()
         let io_cap: cap.io = capability.io()
         let raw_allocator_1: raw.Allocator = core.memrt_allocator(mem_cap)
-        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 4, alignment: 16),
-            raw_allocator_1,
-            mem_cap
-        )
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 4, alignment: 16), raw_allocator_1, mem_cap)
         let mem_ptr: ptr = core.borrow_raw(raw_allocation_1)
         let raw_allocator_2: raw.Allocator = core.memrt_allocator(mem_cap)
-        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 4, alignment: 16),
-            raw_allocator_2,
-            mem_cap
-        )
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 4, alignment: 16), raw_allocator_2, mem_cap)
         let io_ptr: ptr = core.borrow_raw(raw_allocation_2)
         let stored: Int = core.store_i32(mem_ptr, 4096, mem_cap)
         let loaded: Int = core.load_i32(mem_ptr, mem_cap)
         let written: Int = core.mmio_write_i32(io_ptr, 17, io_cap)
         let observed: Int = core.mmio_read_i32(io_ptr, io_cap)
-        return backend_capability_window_status(
-            slice_status,
-            stored,
-            loaded,
-            written,
-            observed
-        )
+        return backend_capability_window_status(slice_status, stored, loaded, written, observed)
     return 99
 
 func main() -> Int

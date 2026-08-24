@@ -693,7 +693,12 @@ func text_status_backend_failure() -> Int:
 func text_style_word(size_26_6: Int, direction: Int) -> Int:
     return size_26_6 + direction * 1048576
 
-func register_font(font_bytes: borrow []u8, face_index: Int, flags: Int, out_handle: inout []i32) -> FontRegistration
+func register_font(
+    font_bytes: borrow []u8,
+    face_index: Int,
+    flags: Int,
+    out_handle: inout []i32
+) -> FontRegistration
 uses mem, surface:
     if out_handle.len < 1:
         return FontRegistration(status: text_status_invalid_argument(), font: FontHandle(value: 0))
@@ -716,7 +721,14 @@ func release_font(font: FontHandle) -> Int
 uses mem, surface:
     return core.surface_v2_release_font(font.value)
 
-func shape_utf8(font: FontHandle, text_bytes: borrow []u8, size_26_6: Int, direction: Int, out_glyph_words: inout []i32, required_storage: inout []i32) -> TextShapeResult
+func shape_utf8(
+    font: FontHandle,
+    text_bytes: borrow []u8,
+    size_26_6: Int,
+    direction: Int,
+    out_glyph_words: inout []i32,
+    required_storage: inout []i32
+) -> TextShapeResult
 uses mem, surface:
     if required_storage.len < 1:
         return TextShapeResult(status: text_status_invalid_argument(), glyph_count: 0, required_words: 0)
@@ -725,7 +737,14 @@ uses mem, surface:
     let required: Int = required_storage[0]
     return TextShapeResult(status: status, glyph_count: required / 6, required_words: required)
 
-func raster_glyph(font: FontHandle, glyph_id: Int, size_26_6: Int, out_pixels: inout []u8, out_metrics: inout []i32, required_storage: inout []i32) -> GlyphRasterResult
+func raster_glyph(
+    font: FontHandle,
+    glyph_id: Int,
+    size_26_6: Int,
+    out_pixels: inout []u8,
+    out_metrics: inout []i32,
+    required_storage: inout []i32
+) -> GlyphRasterResult
 uses mem, surface:
     if required_storage.len < 1:
         return GlyphRasterResult(status: text_status_invalid_argument(), required_bytes: 0)

@@ -51,7 +51,16 @@ func dirty_flag_valid(flag: Int) -> Bool:
     return flag == dirty_scene() || flag == dirty_layout() || flag == dirty_text() || flag == dirty_paint() || flag == dirty_accessibility()
 
 func scheduler_init() -> FrameScheduler:
-    return FrameScheduler(dirty: dirty_scene(), animations: 0, phase: 0, rebuilds: 0, renders: 0, presents: 0, frame_acquires: 0, waits: 0)
+    return FrameScheduler(
+        dirty: dirty_scene(),
+        animations: 0,
+        phase: 0,
+        rebuilds: 0,
+        renders: 0,
+        presents: 0,
+        frame_acquires: 0,
+        waits: 0,
+    )
 
 func scheduler_should_build(runtime: borrow FrameScheduler) -> Bool:
     return runtime.phase == 0 && (runtime.dirty != 0 || runtime.animations > 0)

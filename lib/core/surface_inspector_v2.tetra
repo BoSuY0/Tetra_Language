@@ -30,7 +30,13 @@ func timeline_sample_words() -> Int:
     return 8
 
 func timeline_init(words: []i32) -> InspectorTimeline:
-    return InspectorTimeline(words: words, capacity: words.len / timeline_sample_words(), count: 0, next: 0, last_generation: 0)
+    return InspectorTimeline(
+        words: words,
+        capacity: words.len / timeline_sample_words(),
+        count: 0,
+        next: 0,
+        last_generation: 0,
+    )
 
 func timeline_count(timeline: borrow InspectorTimeline) -> Int:
     return timeline.count
@@ -91,7 +97,10 @@ func snapshot_word(snapshot: borrow InspectorSnapshot, index: Int) -> Int:
         return -1
     return snapshot.words[snapshot_base(snapshot, snapshot.active_bank) + index]
 
-func snapshot_source_path(snapshot: borrow InspectorSnapshot, arena: borrow scene.SceneArena) -> scene.TextRef:
+func snapshot_source_path(
+    snapshot: borrow InspectorSnapshot,
+    arena: borrow scene.SceneArena
+) -> scene.TextRef:
     let slot: Int = snapshot_word(snapshot, 17)
     if slot < 0:
         return scene.text_none()
@@ -132,7 +141,12 @@ uses mem:
         divisor = divisor / 10
     return next
 
-func format_append_source_path(snapshot: borrow InspectorSnapshot, arena: borrow scene.SceneArena, out: inout []u8, cursor: Int) -> Int
+func format_append_source_path(
+    snapshot: borrow InspectorSnapshot,
+    arena: borrow scene.SceneArena,
+    out: inout []u8,
+    cursor: Int
+) -> Int
 uses mem:
     let path: scene.TextRef = snapshot_source_path(snapshot, arena)
     if scene.text_ref_is_none(path):
@@ -146,7 +160,11 @@ uses mem:
         return -scene.error_invalid()
     return cursor + count
 
-func format_snapshot(snapshot: borrow InspectorSnapshot, arena: borrow scene.SceneArena, out: inout []u8) -> Int
+func format_snapshot(
+    snapshot: borrow InspectorSnapshot,
+    arena: borrow scene.SceneArena,
+    out: inout []u8
+) -> Int
 uses mem:
     if !core.surface_inspector_enabled():
         return -scene.error_unsupported()
@@ -248,7 +266,12 @@ uses mem:
         return cursor
     return cursor
 
-func format_snapshot_with_timeline(snapshot: borrow InspectorSnapshot, arena: borrow scene.SceneArena, timeline: borrow InspectorTimeline, out: inout []u8) -> Int
+func format_snapshot_with_timeline(
+    snapshot: borrow InspectorSnapshot,
+    arena: borrow scene.SceneArena,
+    timeline: borrow InspectorTimeline,
+    out: inout []u8
+) -> Int
 uses mem:
     if !core.surface_inspector_enabled():
         return -scene.error_unsupported()
@@ -294,7 +317,17 @@ func formatted_contains(value: borrow []u8, len: Int, expected: String) -> Bool:
         start = start + 1
     return false
 
-func capture_renderer(snapshot: inout InspectorSnapshot, backend: Int, cpu_us: Int, gpu_us: Int, equivalent: Bool, device_created: Bool, probe_status: Int, policy_state: Int, benefit_streak: Int) -> Int:
+func capture_renderer(
+    snapshot: inout InspectorSnapshot,
+    backend: Int,
+    cpu_us: Int,
+    gpu_us: Int,
+    equivalent: Bool,
+    device_created: Bool,
+    probe_status: Int,
+    policy_state: Int,
+    benefit_streak: Int
+) -> Int:
     if !core.surface_inspector_enabled():
         return scene.error_unsupported()
     if snapshot.generation <= 0 || snapshot_bank_capacity(snapshot) < snapshot_words() || backend < 0 || backend > 2 || cpu_us < 0 || gpu_us < 0:
@@ -329,7 +362,17 @@ func capture_renderer_phases(snapshot: inout InspectorSnapshot, phases: borrow [
         phase = phase + 1
     return scene.error_ok()
 
-func capture(snapshot: inout InspectorSnapshot, arena: borrow scene.SceneArena, resolved: scene.ResolvedScene, cache: borrow scene.LayoutCache, display: borrow scene.DisplayList, events: borrow scene.EventRuntime, damage: borrow frame.FramePlan, scheduler: borrow loop.FrameScheduler, selected: scene.Key) -> Int:
+func capture(
+    snapshot: inout InspectorSnapshot,
+    arena: borrow scene.SceneArena,
+    resolved: scene.ResolvedScene,
+    cache: borrow scene.LayoutCache,
+    display: borrow scene.DisplayList,
+    events: borrow scene.EventRuntime,
+    damage: borrow frame.FramePlan,
+    scheduler: borrow loop.FrameScheduler,
+    selected: scene.Key
+) -> Int:
     if !core.surface_inspector_enabled():
         return scene.error_unsupported()
     if snapshot_bank_capacity(snapshot) < snapshot_words() || !scene.resolved_scene_valid(arena, resolved) || cache.generation != resolved.epoch || scene.display_list_generation(display) != resolved.epoch || damage.generation != resolved.epoch:

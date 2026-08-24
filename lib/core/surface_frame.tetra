@@ -90,7 +90,16 @@ func fixed_ceil(value: Int) -> Int:
         result = result + 1
     return result
 
-func mark_rect(plan: inout FramePlan, x: Int, y: Int, width: Int, height: Int, viewport_width: Int, viewport_height: Int, tile_size: Int) -> Int:
+func mark_rect(
+    plan: inout FramePlan,
+    x: Int,
+    y: Int,
+    width: Int,
+    height: Int,
+    viewport_width: Int,
+    viewport_height: Int,
+    tile_size: Int
+) -> Int:
     if width < 0 || height < 0 || viewport_width <= 0 || viewport_height <= 0 || tile_size <= 0:
         return draft_fail(plan, scene.error_invalid())
     let right_fixed: scene.Fixed26_6 = scene.fixed_26_6_add(x, width)
@@ -125,16 +134,17 @@ func mark_rect(plan: inout FramePlan, x: Int, y: Int, width: Int, height: Int, v
         tile_y = tile_y + 1
     return scene.error_ok()
 
-func mark_layout_box(plan: inout FramePlan, value: scene.LayoutBox, viewport_width: Int, viewport_height: Int, tile_size: Int) -> Int:
+func mark_layout_box(
+    plan: inout FramePlan,
+    value: scene.LayoutBox,
+    viewport_width: Int,
+    viewport_height: Int,
+    tile_size: Int
+) -> Int:
     return mark_rect(plan, value.x, value.y, value.width, value.height, viewport_width, viewport_height, tile_size)
 
 func display_command_paints_pixels(opcode: Int) -> Bool:
-    return opcode == scene.display_op_fill_rect() || opcode == scene.display_op_fill_rrect() ||
-        opcode == scene.display_op_fill_path() || opcode == scene.display_op_stroke_rect() ||
-        opcode == scene.display_op_stroke_rrect() || opcode == scene.display_op_stroke_path() ||
-        opcode == scene.display_op_gradient_rrect() || opcode == scene.display_op_border_rrect() ||
-        opcode == scene.display_op_shadow_rrect() || opcode == scene.display_op_glyph_run() ||
-        opcode == scene.display_op_image() || opcode == scene.display_op_icon()
+    return opcode == scene.display_op_fill_rect() || opcode == scene.display_op_fill_rrect() || opcode == scene.display_op_fill_path() || opcode == scene.display_op_stroke_rect() || opcode == scene.display_op_stroke_rrect() || opcode == scene.display_op_stroke_path() || opcode == scene.display_op_gradient_rrect() || opcode == scene.display_op_border_rrect() || opcode == scene.display_op_shadow_rrect() || opcode == scene.display_op_glyph_run() || opcode == scene.display_op_image() || opcode == scene.display_op_icon()
 
 func display_command_affected_by_diff(opcode: Int, mask: Int) -> Bool:
     if !display_command_paints_pixels(opcode):
@@ -145,7 +155,15 @@ func display_command_affected_by_diff(opcode: Int, mask: Int) -> Bool:
         return false
     return true
 
-func mark_display_span_for_diff(plan: inout FramePlan, list: borrow scene.DisplayList, span_index: Int, mask: Int, viewport_width: Int, viewport_height: Int, tile_size: Int) -> Int:
+func mark_display_span_for_diff(
+    plan: inout FramePlan,
+    list: borrow scene.DisplayList,
+    span_index: Int,
+    mask: Int,
+    viewport_width: Int,
+    viewport_height: Int,
+    tile_size: Int
+) -> Int:
     if span_index < 0:
         return scene.error_ok()
     let command_start: Int = scene.display_list_span_field_at(list, span_index, 2)
@@ -166,7 +184,14 @@ func mark_display_span_for_diff(plan: inout FramePlan, list: borrow scene.Displa
         index = index + 1
     return scene.error_ok()
 
-func mark_display_span(plan: inout FramePlan, list: borrow scene.DisplayList, span_index: Int, viewport_width: Int, viewport_height: Int, tile_size: Int) -> Int:
+func mark_display_span(
+    plan: inout FramePlan,
+    list: borrow scene.DisplayList,
+    span_index: Int,
+    viewport_width: Int,
+    viewport_height: Int,
+    tile_size: Int
+) -> Int:
     if span_index < 0:
         return scene.error_ok()
     let command_start: Int = scene.display_list_span_field_at(list, span_index, 2)
@@ -186,7 +211,16 @@ func mark_display_span(plan: inout FramePlan, list: borrow scene.DisplayList, sp
         index = index + 1
     return scene.error_ok()
 
-func build_from_display_diff(plan: inout FramePlan, generation: Int, viewport_width: Int, viewport_height: Int, tile_size: Int, old_list: borrow scene.DisplayList, new_list: borrow scene.DisplayList, entries: borrow []i32) -> Int:
+func build_from_display_diff(
+    plan: inout FramePlan,
+    generation: Int,
+    viewport_width: Int,
+    viewport_height: Int,
+    tile_size: Int,
+    old_list: borrow scene.DisplayList,
+    new_list: borrow scene.DisplayList,
+    entries: borrow []i32
+) -> Int:
     if begin(plan, generation, viewport_width, viewport_height, tile_size) != scene.error_ok():
         return scene.error_invalid()
     if scene.display_list_generation(old_list) <= 0 || scene.display_list_generation(new_list) <= 0:

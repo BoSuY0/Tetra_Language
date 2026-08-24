@@ -113,7 +113,14 @@ func action_paint(color: surface.Color) -> block.PaintSpec:
     let shadow = block.paint_layer_shadow(rgba(0, 0, 0, 68), 10, 0, 4)
     return block.paint_stack4(fill, grad, border, shadow)
 
-func make_action(idv: Int, p: Int, x: Int, n: Int, color: surface.Color, hash: Int) -> block.LegacyBlock:
+func make_action(
+    idv: Int,
+    p: Int,
+    x: Int,
+    n: Int,
+    color: surface.Color,
+    hash: Int
+) -> block.LegacyBlock:
     let rect = action_rect(x)
     let icon: block.AssetRef = block.asset_icon(idv, 16, 16, hash)
     let text = button_text(n)

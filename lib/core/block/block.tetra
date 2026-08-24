@@ -189,11 +189,27 @@ func empty() -> Block:
 func node_ref(block: Block) -> scene.NodeRef:
     return block.node
 
-func draft(arena: inout scene.SceneArena, node_key: scene.Key, parent: scene.NodeRef, content: scene.TextRef, paint: scene.PaintRef, layout: scene.LayoutRef, interaction: scene.InteractionRef, state: scene.StateRef, motion: scene.MotionRef, asset: scene.AssetRef, accessibility: scene.AccessibilityRef) -> Block:
+func draft(
+    arena: inout scene.SceneArena,
+    node_key: scene.Key,
+    parent: scene.NodeRef,
+    content: scene.TextRef,
+    paint: scene.PaintRef,
+    layout: scene.LayoutRef,
+    interaction: scene.InteractionRef,
+    state: scene.StateRef,
+    motion: scene.MotionRef,
+    asset: scene.AssetRef,
+    accessibility: scene.AccessibilityRef
+) -> Block:
     let node: scene.NodeRef = scene.draft_node_resolved_accessible(arena, node_key, parent, content, paint, layout, interaction, state, motion, asset, accessibility)
     return from_node(node)
 
-func resolved_valid(arena: borrow scene.SceneArena, resolved: scene.ResolvedScene, block: Block) -> Bool:
+func resolved_valid(
+    arena: borrow scene.SceneArena,
+    resolved: scene.ResolvedScene,
+    block: Block
+) -> Bool:
     return scene.resolved_ref_valid(arena, resolved, block.node)
 
 func id(value: Int) -> BlockID:

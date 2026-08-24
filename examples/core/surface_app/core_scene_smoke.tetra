@@ -16,17 +16,7 @@ uses alloc, mem:
     if scene.begin_scene(arena) != scene.error_ok():
         return 1
     let title: scene.TextRef = scene.draft_text(arena, "Привіт, Surface 👋")
-    let constraints: scene.LayoutConstraints = scene.layout_constraints(
-        constraint_words, scene.layout_mode_overlay(), 0, 0,
-        scene.layout_size_fixed(), scene.layout_size_fixed(), 6400, 3200,
-        0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0,
-        scene.layout_align_start(), scene.layout_align_start(), scene.layout_justify_start(), scene.layout_wrap_none(),
-        scene.layout_overflow_clip(), scene.layout_overflow_clip(),
-        0, 0, 0, 1, 1, 0, 0, 1, 1,
-        scene.layout_dock_none(), 0, 0, 0
-    )
+    let constraints: scene.LayoutConstraints = scene.layout_constraints(constraint_words, scene.layout_mode_overlay(), 0, 0, scene.layout_size_fixed(), scene.layout_size_fixed(), 6400, 3200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, scene.layout_align_start(), scene.layout_align_start(), scene.layout_justify_start(), scene.layout_wrap_none(), scene.layout_overflow_clip(), scene.layout_overflow_clip(), 0, 0, 0, 1, 1, 0, 0, 1, 1, scene.layout_dock_none(), 0, 0, 0)
     let layout: scene.LayoutRef = scene.draft_layout_constraints(arena, constraints)
     let root: scene.NodeRef = scene.draft_node_resolved(arena, scene.key(1, 42), scene.ref_none(), title, scene.paint_none(), layout, scene.interaction_none(), scene.state_none(), scene.motion_none(), scene.asset_none(), 6, title, scene.text_none(), 0, false)
     if scene.commit_scene(arena) != scene.error_ok():

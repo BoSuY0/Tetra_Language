@@ -20,7 +20,13 @@ struct ActionBlock:
     labelled_by: Int
     action: Int
 
-func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, a11y: block.AccessibilitySpec, clickable: Bool) -> block.LegacyBlock:
+func make_block(
+    id_value: Int,
+    parent_value: Int,
+    rect: surface.Rect,
+    a11y: block.AccessibilitySpec,
+    clickable: Bool
+) -> block.LegacyBlock:
     var input: block.InputSpec = block.input_none()
     var event: block.EventSpec = block.event_none()
     if clickable:
@@ -56,9 +62,22 @@ uses alloc, mem:
     let a11y0: Int = block.id_value(block.tree_accessibility_order_at(tree, 0))
     let a11y1: Int = block.id_value(block.tree_accessibility_order_at(tree, 1))
     let a11y2: Int = block.id_value(block.tree_accessibility_order_at(tree, 2))
-    let app: BlockAccessibilityApp = BlockAccessibilityApp(focused_id: focus0, reading_order_checked: block.accessibility_reading_order_matches(0, 1), platform_claim: block.accessibility_metadata_claim_scoped(false, false, false))
-    let label_state: LabelBlock = LabelBlock(id: label, text_len: label_a11y.label_len, label_for: block.id_value(label_a11y.described_by))
-    let submit_state: ActionBlock = ActionBlock(id: submit, label_len: submit_a11y.label_len, labelled_by: block.id_value(submit_a11y.labelled_by), action: submit_a11y.actions)
+    let app: BlockAccessibilityApp = BlockAccessibilityApp(
+        focused_id: focus0,
+        reading_order_checked: block.accessibility_reading_order_matches(0, 1),
+        platform_claim: block.accessibility_metadata_claim_scoped(false, false, false),
+    )
+    let label_state: LabelBlock = LabelBlock(
+        id: label,
+        text_len: label_a11y.label_len,
+        label_for: block.id_value(label_a11y.described_by),
+    )
+    let submit_state: ActionBlock = ActionBlock(
+        id: submit,
+        label_len: submit_a11y.label_len,
+        labelled_by: block.id_value(submit_a11y.labelled_by),
+        action: submit_a11y.actions,
+    )
     if root == 1 && panel == 2 && label == 3 && submit == 4 && reset == 5 && valid == block.tree_error_ok() && focus0 == 4 && focus1 == 5 && a11y0 == 3 && a11y1 == 4 && a11y2 == 5 && app.focused_id == 4 && app.reading_order_checked && app.platform_claim && label_state.id == 3 && label_state.text_len == 4 && label_state.label_for == 4 && submit_state.id == 4 && submit_state.label_len == 6 && submit_state.labelled_by == 3 && submit_state.action == block.action_primary() && block.accessibility_focusable_has_name(submit_a11y) && !block.accessibility_focusable_has_name(unnamed_a11y) && block.accessibility_relationship_matches(label_a11y, submit_a11y, block.id(3), block.id(4)) && block.accessibility_screen_reader_claim_allowed(true, true) && !block.accessibility_screen_reader_claim_allowed(false, true):
         return 1
     return 0

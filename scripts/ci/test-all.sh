@@ -1081,7 +1081,6 @@ run_step "bounds proof blocker suite" check_bounds_proof_blockers
 run_step "memory fuzz oracle artifact gate" check_memory_fuzz_oracle_gate
 run_step "RAM contract fuzz oracle artifact gate" check_ram_contract_fuzz_oracle_gate
 run_step "host leak blocker suite" check_host_leak_blockers
-run_step "Memory100 prod-stable gate" check_memory100_prod_stable_gate
 
 if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "repo test script" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
@@ -1130,6 +1129,8 @@ if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
 fi
 
 if [[ "$mode" == "stabilization" ]]; then
+  run_step "Memory100 prod-stable gate" check_memory100_prod_stable_gate
+
   compiler_pipeline_pattern='Pipeline|Build|Target|Backend|Cache|Object'
   compiler_pipeline_pattern+='|Link|Stats|Runtime|ABI'
   run_step "compiler pipeline focused gate" \

@@ -12,36 +12,20 @@ uses alloc, capability, mem:
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
         let direct_allocator: raw.Allocator = core.memrt_allocator(memory_cap)
-        let direct_allocation: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 8),
-            direct_allocator,
-            memory_cap
-        )
+        let direct_allocation: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 8), direct_allocator, memory_cap)
         let direct_base: ptr = core.borrow_raw(direct_allocation)
         let direct_cell: ptr = core.ptr_add(direct_base, 4, memory_cap)
         let _direct_write: Int = core.store_i32(direct_cell, 10, memory_cap)
         let returned_allocator: raw.Allocator = core.memrt_allocator(memory_cap)
-        let returned_allocation: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 8),
-            returned_allocator,
-            memory_cap
-        )
+        let returned_allocation: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 8), returned_allocator, memory_cap)
         let returned_base: ptr = core.borrow_raw(returned_allocation)
         let returned_cell: ptr = core.ptr_add(returned_base, make_payload(), memory_cap)
         let _returned_write: Int = core.store_i32(returned_cell, 11, memory_cap)
         let stored_allocator: raw.Allocator = core.memrt_allocator(memory_cap)
-        let stored_allocation: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 8),
-            stored_allocator,
-            memory_cap
-        )
+        let stored_allocation: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 8), stored_allocator, memory_cap)
         let stored_base: ptr = core.borrow_raw(stored_allocation)
         let table_allocator: raw.Allocator = core.memrt_allocator(memory_cap)
-        let table_allocation: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 8),
-            table_allocator,
-            memory_cap
-        )
+        let table_allocation: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 8), table_allocator, memory_cap)
         let table: ptr = core.borrow_raw(table_allocation)
         let _saved: Int = core.store_i32(table, 4, memory_cap)
         let loaded_offset: Int = core.load_i32(table, memory_cap)

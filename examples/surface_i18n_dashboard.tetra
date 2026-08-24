@@ -12,7 +12,13 @@ func panel_color() -> surface.Color:
 func accent_color() -> surface.Color:
     return surface.Color(r: 72, g: 165, b: 255, a: 255)
 
-func make_label(id_value: Int, parent_value: Int, rect: surface.Rect, text_len: Int, direction: Int) -> block.LegacyBlock:
+func make_label(
+    id_value: Int,
+    parent_value: Int,
+    rect: surface.Rect,
+    text_len: Int,
+    direction: Int
+) -> block.LegacyBlock:
     var align: Int = block.text_align_start()
     if direction == i18n.direction_rtl():
         align = block.text_align_end()
@@ -24,15 +30,7 @@ func localized_scene(locale: i18n.Locale, resource: i18n.LocaleResource) -> Int
 uses alloc, mem:
     let title_id: i18n.StringID = i18n.string_id(1, 10)
     let status_id: i18n.StringID = i18n.string_id(1, 11)
-    let policy: i18n.LocalizationPolicy = i18n.localization_policy(
-        3,
-        true,
-        true,
-        false,
-        false,
-        locale.direction,
-        false
-    )
+    let policy: i18n.LocalizationPolicy = i18n.localization_policy(3, true, true, false, false, locale.direction, false)
     let formats: i18n.FormatPolicy = i18n.format_policy(true, true, true, false)
     let title_len: Int = i18n.localized_text_len(resource, title_id, 12)
     let status_len: Int = i18n.localized_text_len(resource, status_id, 12)
@@ -45,37 +43,15 @@ uses alloc, mem:
     let title: Int = block.tree_add_child(tree, block.id(1), make_label(2, 1, title_rect, title_len, locale.direction), title_rect)
     let status: Int = block.tree_add_child(tree, block.id(1), make_label(3, 1, status_rect, status_len, locale.direction), status_rect)
     let valid: Int = block.tree_validate(tree)
-    if root == 1 && title == 2 && status == 3 && valid == block.tree_error_ok() &&
-       i18n.locale_valid(locale) &&
-       i18n.locale_resource_valid(resource) &&
-       i18n.localization_policy_valid(policy) &&
-       i18n.format_policy_valid(formats):
+    if root == 1 && title == 2 && status == 3 && valid == block.tree_error_ok() && i18n.locale_valid(locale) && i18n.locale_resource_valid(resource) && i18n.localization_policy_valid(policy) && i18n.format_policy_valid(formats):
         return title_len + status_len + locale.direction - locale.direction
     return 0
 
 func main() -> Int
 uses alloc, mem:
-    let english: i18n.LocaleResource = i18n.locale_resource(
-        i18n.locale_en_us(),
-        5,
-        4101,
-        true,
-        true
-    )
-    let spanish: i18n.LocaleResource = i18n.locale_resource(
-        i18n.locale_es_es(),
-        5,
-        4102,
-        true,
-        true
-    )
-    let arabic: i18n.LocaleResource = i18n.locale_resource(
-        i18n.locale_ar_eg(),
-        5,
-        4103,
-        true,
-        true
-    )
+    let english: i18n.LocaleResource = i18n.locale_resource(i18n.locale_en_us(), 5, 4101, true, true)
+    let spanish: i18n.LocaleResource = i18n.locale_resource(i18n.locale_es_es(), 5, 4102, true, true)
+    let arabic: i18n.LocaleResource = i18n.locale_resource(i18n.locale_ar_eg(), 5, 4103, true, true)
     let en_score: Int = localized_scene(i18n.locale_en_us(), english)
     let es_score: Int = localized_scene(i18n.locale_es_es(), spanish)
     let ar_score: Int = localized_scene(i18n.locale_ar_eg(), arabic)

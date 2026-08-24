@@ -24,7 +24,14 @@ func item_paint(selected: Bool) -> block.PaintSpec:
         return block.paint_stack4(block.paint_layer_fill_radius(surface.Color(r: 44, g: 70, b: 92, a: 255), 12), block.paint_layer_linear_gradient(surface.Color(r: 52, g: 92, b: 126, a: 255), surface.Color(r: 44, g: 72, b: 96, a: 255), 12), block.paint_layer_border(accent(), 1, 12), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 72), 10, 0, 3))
     return block.paint_stack3(block.paint_layer_fill_radius(surface.Color(r: 30, g: 38, b: 46, a: 255), 12), block.paint_layer_border(surface.Color(r: 50, g: 62, b: 74, a: 255), 1, 12), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 48), 8, 0, 2))
 
-func make_item(id_value: Int, parent_value: Int, y: Int, label_len: Int, icon_hash: Int, selected: Bool) -> block.LegacyBlock:
+func make_item(
+    id_value: Int,
+    parent_value: Int,
+    y: Int,
+    label_len: Int,
+    icon_hash: Int,
+    selected: Bool
+) -> block.LegacyBlock:
     let rect: surface.Rect = surface.Rect(x: 28, y: y, w: 344, h: 44)
     let icon: block.AssetRef = block.asset_icon(id_value, 16, 16, icon_hash)
     let image: block.ImageSpec = block.image_asset_tinted_scaled(icon, 16, 16, accent(), 1)

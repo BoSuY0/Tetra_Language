@@ -11,18 +11,10 @@ uses alloc, capability, io, mem, mmio:
         let mem_cap: cap.mem = capability.mem()
         let io_cap: cap.io = io.capability_io()
         let raw_allocator_1: raw.Allocator = core.memrt_allocator(mem_cap)
-        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_1,
-            mem_cap
-        )
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_1, mem_cap)
         let src: ptr = core.borrow_raw(raw_allocation_1)
         let raw_allocator_2: raw.Allocator = core.memrt_allocator(mem_cap)
-        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_2,
-            mem_cap
-        )
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_2, mem_cap)
         let dst: ptr = core.borrow_raw(raw_allocation_2)
         if memory.memset_raw_u8(raw_allocation_1, 0, 8, mem_cap) != 0:
             return 1
@@ -43,11 +35,7 @@ uses alloc, capability, io, mem, mmio:
         if memory.memcpy_raw_u8(raw_allocation_2, raw_allocation_1, -1, mem_cap) != 2:
             return 9
         let raw_allocator_3: raw.Allocator = core.memrt_allocator(mem_cap)
-        let raw_allocation_3: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 4, alignment: 16),
-            raw_allocator_3,
-            mem_cap
-        )
+        let raw_allocation_3: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 4, alignment: 16), raw_allocator_3, mem_cap)
         let mmio_cell: ptr = core.borrow_raw(raw_allocation_3)
         let written: Int = core.mmio_write_i32(mmio_cell, 1234, io_cap)
         let observed: Int = core.mmio_read_i32(mmio_cell, io_cap)

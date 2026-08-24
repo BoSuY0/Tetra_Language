@@ -40,7 +40,11 @@ uses alloc, mem:
     let metric_expansion: morph.RecipeExpansion = morph.recipe_expansion(metric_recipe, block.id(5))
     let row_expansion: morph.RecipeExpansion = morph.recipe_expansion(row_recipe, block.id(6))
     let toast_expansion: morph.RecipeExpansion = morph.recipe_expansion(toast_recipe, block.id(7))
-    let app: MorphProjectDashboardApp = MorphProjectDashboardApp(expanded_recipe_count: 4, block_count: block.tree_len(tree), a11y_projection: morph.accessibility_projection_ok(3, 4, 6))
+    let app: MorphProjectDashboardApp = MorphProjectDashboardApp(
+        expanded_recipe_count: 4,
+        block_count: block.tree_len(tree),
+        a11y_projection: morph.accessibility_projection_ok(3, 4, 6),
+    )
     let valid: Int = block.tree_validate(tree)
     if root == 1 && panel == 2 && label == 3 && field == 4 && metric == 5 && row == 6 && toast == 7 && valid == block.tree_error_ok() && app.expanded_recipe_count == 4 && app.block_count == 7 && app.a11y_projection && morph.capsule_self_check() && morph.expansion_valid(panel_expansion) && morph.expansion_valid(metric_expansion) && morph.expansion_valid(row_expansion) && morph.expansion_valid(toast_expansion):
         return 0

@@ -37,8 +37,24 @@ struct TextFrameProgress:
     line_origin_x: Int
     line_origin_y: Int
 
-func init(run_words: []i32, glyph_words: []i32, glyph_entries: []i32, glyph_pixels: []u8) -> TextFrameBuilder:
-    return TextFrameBuilder(run_words: run_words, glyph_words: glyph_words, glyph_entries: glyph_entries, glyph_pixels: glyph_pixels, active_run_count: 0, active_glyph_word_count: 0, active_resource_count: 0, active_pixel_count: 0, active_generation: 0, incremental_fast_paths: 0)
+func init(
+    run_words: []i32,
+    glyph_words: []i32,
+    glyph_entries: []i32,
+    glyph_pixels: []u8
+) -> TextFrameBuilder:
+    return TextFrameBuilder(
+        run_words: run_words,
+        glyph_words: glyph_words,
+        glyph_entries: glyph_entries,
+        glyph_pixels: glyph_pixels,
+        active_run_count: 0,
+        active_glyph_word_count: 0,
+        active_resource_count: 0,
+        active_pixel_count: 0,
+        active_generation: 0,
+        incremental_fast_paths: 0,
+    )
 
 func run_stride() -> Int:
     return 11
@@ -83,7 +99,13 @@ func frame_resources(builder: TextFrameBuilder) -> cpu.FrameResources:
 func storage_valid(builder: borrow TextFrameBuilder) -> Bool:
     return builder.run_words.len % 2 == 0 && builder.glyph_words.len % 2 == 0 && builder.glyph_entries.len % 2 == 0 && builder.glyph_pixels.len % 2 == 0 && builder.run_words.len / 2 >= run_stride() && builder.glyph_words.len / 2 >= glyph_stride() && builder.glyph_entries.len / 2 >= glyph_entry_stride()
 
-func resource_find_draft(builder: borrow TextFrameBuilder, count: Int, font_handle: Int, glyph_id: Int, size_26_6: Int) -> Int:
+func resource_find_draft(
+    builder: borrow TextFrameBuilder,
+    count: Int,
+    font_handle: Int,
+    glyph_id: Int,
+    size_26_6: Int
+) -> Int:
     let draft_base: Int = builder.glyph_entries.len / 2
     var index: Int = 0
     while index < count:
@@ -93,7 +115,12 @@ func resource_find_draft(builder: borrow TextFrameBuilder, count: Int, font_hand
         index = index + 1
     return -1
 
-func resource_find_active(builder: borrow TextFrameBuilder, font_handle: Int, glyph_id: Int, size_26_6: Int) -> Int:
+func resource_find_active(
+    builder: borrow TextFrameBuilder,
+    font_handle: Int,
+    glyph_id: Int,
+    size_26_6: Int
+) -> Int:
     var index: Int = 0
     while index < builder.active_resource_count:
         let base: Int = index * glyph_entry_stride()
@@ -102,7 +129,13 @@ func resource_find_active(builder: borrow TextFrameBuilder, font_handle: Int, gl
         index = index + 1
     return -1
 
-func reuse_active_resource(builder: inout TextFrameBuilder, active_index: Int, generation_value: Int, resource_used: Int, pixel_used: Int) -> Int
+func reuse_active_resource(
+    builder: inout TextFrameBuilder,
+    active_index: Int,
+    generation_value: Int,
+    resource_used: Int,
+    pixel_used: Int
+) -> Int
 uses mem:
     if active_index < 0 || active_index >= builder.active_resource_count || resource_used < 0 || resource_used >= builder.glyph_entries.len / 2 / glyph_entry_stride() || pixel_used < 0:
         return -scene.error_invalid()
@@ -126,7 +159,12 @@ uses mem:
         byte_index = byte_index + 1
     return byte_count
 
-func reference_active_resource(builder: inout TextFrameBuilder, active_index: Int, generation_value: Int, resource_used: Int) -> Int
+func reference_active_resource(
+    builder: inout TextFrameBuilder,
+    active_index: Int,
+    generation_value: Int,
+    resource_used: Int
+) -> Int
 uses mem:
     if active_index < 0 || active_index >= builder.active_resource_count || resource_used < 0 || resource_used >= builder.glyph_entries.len / 2 / glyph_entry_stride():
         return -scene.error_invalid()
@@ -143,7 +181,12 @@ uses mem:
     builder.glyph_entries[draft_base + 10] = generation_value
     return 0
 
-func reuse_active_node(builder: inout TextFrameBuilder, progress: inout TextFrameProgress, node_key: scene.Key, generation_value: Int) -> Int
+func reuse_active_node(
+    builder: inout TextFrameBuilder,
+    progress: inout TextFrameProgress,
+    node_key: scene.Key,
+    generation_value: Int
+) -> Int
 uses mem:
     var active_run: Int = 0
     while active_run < builder.active_run_count:
@@ -233,7 +276,13 @@ func advance_hard_line(progress: inout TextFrameProgress, style: scene.TextStyle
     progress.line_origin_y = next_y.value
     return scene.error_ok()
 
-func append_empty_run(builder: inout TextFrameBuilder, progress: inout TextFrameProgress, node_key: scene.Key, style: scene.TextStyleProps, font_handle: Int) -> Int:
+func append_empty_run(
+    builder: inout TextFrameBuilder,
+    progress: inout TextFrameProgress,
+    node_key: scene.Key,
+    style: scene.TextStyleProps,
+    font_handle: Int
+) -> Int:
     if font_handle <= 0 || progress.run_used < 0 || progress.run_used >= builder.run_words.len / 2 / run_stride():
         return scene.error_capacity()
     let run_base: Int = builder.run_words.len / 2 + progress.run_used * run_stride()
@@ -251,7 +300,18 @@ func append_empty_run(builder: inout TextFrameBuilder, progress: inout TextFrame
     progress.run_used = progress.run_used + 1
     return scene.error_ok()
 
-func rasterize_missing(builder: inout TextFrameBuilder, font: surface.FontHandle, glyph_id: Int, size_26_6: Int, generation_value: Int, resource_used: Int, pixel_used: Int, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+func rasterize_missing(
+    builder: inout TextFrameBuilder,
+    font: surface.FontHandle,
+    glyph_id: Int,
+    size_26_6: Int,
+    generation_value: Int,
+    resource_used: Int,
+    pixel_used: Int,
+    raster_scratch: inout []u8,
+    metrics: inout []i32,
+    required: inout []i32
+) -> Int
 uses mem, surface:
     if resource_used < 0 || resource_used >= builder.glyph_entries.len / 2 / glyph_entry_stride() || pixel_used < 0 || metrics.len < 8 || required.len < 1:
         return -scene.error_capacity()
@@ -279,7 +339,20 @@ uses mem, surface:
     builder.glyph_entries[entry_base + 10] = generation_value
     return raster.required_bytes
 
-func append_segment(builder: inout TextFrameBuilder, progress: inout TextFrameProgress, node_key: scene.Key, style: scene.TextStyleProps, font_handle: Int, segment: borrow []u8, final_segment: Bool, generation_value: Int, shape_scratch: inout []i32, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+func append_segment(
+    builder: inout TextFrameBuilder,
+    progress: inout TextFrameProgress,
+    node_key: scene.Key,
+    style: scene.TextStyleProps,
+    font_handle: Int,
+    segment: borrow []u8,
+    final_segment: Bool,
+    generation_value: Int,
+    shape_scratch: inout []i32,
+    raster_scratch: inout []u8,
+    metrics: inout []i32,
+    required: inout []i32
+) -> Int
 uses mem, surface:
     if font_handle <= 0 || segment.len <= 0 || progress.run_used < 0 || progress.glyph_word_used < 0 || progress.resource_used < 0 || progress.pixel_used < 0 || progress.run_used >= builder.run_words.len / 2 / run_stride():
         return scene.error_capacity()
@@ -380,7 +453,19 @@ uses mem, surface:
     progress.run_used = progress.run_used + 1
     return scene.error_ok()
 
-func append_text_content(builder: inout TextFrameBuilder, progress: inout TextFrameProgress, node_key: scene.Key, style: scene.TextStyleProps, exact_text: []u8, fallback: borrow text.FontFallbackChain, generation_value: Int, shape_scratch: inout []i32, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+func append_text_content(
+    builder: inout TextFrameBuilder,
+    progress: inout TextFrameProgress,
+    node_key: scene.Key,
+    style: scene.TextStyleProps,
+    exact_text: []u8,
+    fallback: borrow text.FontFallbackChain,
+    generation_value: Int,
+    shape_scratch: inout []i32,
+    raster_scratch: inout []u8,
+    metrics: inout []i32,
+    required: inout []i32
+) -> Int
 uses mem, surface:
     let byte_count: Int = exact_text.len
     if byte_count <= 0 || style.size_26_6 <= 0:
@@ -440,7 +525,15 @@ uses mem, surface:
         return append_empty_run(builder, progress, node_key, style, fallback.handles[0])
     return scene.error_ok()
 
-func commit_draft(builder: inout TextFrameBuilder, run_used: Int, glyph_word_used: Int, resource_used: Int, pixel_used: Int, pixel_copy_start: Int, generation_value: Int) -> Int
+func commit_draft(
+    builder: inout TextFrameBuilder,
+    run_used: Int,
+    glyph_word_used: Int,
+    resource_used: Int,
+    pixel_used: Int,
+    pixel_copy_start: Int,
+    generation_value: Int
+) -> Int
 uses mem:
     if pixel_copy_start < 0 || pixel_copy_start > pixel_used || pixel_used > builder.glyph_pixels.len / 2:
         return scene.error_invalid()
@@ -473,7 +566,19 @@ uses mem:
     builder.active_generation = generation_value
     return scene.error_ok()
 
-func build_with_previous(builder: inout TextFrameBuilder, arena: borrow scene.SceneArena, previous: scene.ResolvedScene, resolved: scene.ResolvedScene, reuse_previous: Bool, fallback: borrow text.FontFallbackChain, text_scratch: inout []u8, shape_scratch: inout []i32, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+func build_with_previous(
+    builder: inout TextFrameBuilder,
+    arena: borrow scene.SceneArena,
+    previous: scene.ResolvedScene,
+    resolved: scene.ResolvedScene,
+    reuse_previous: Bool,
+    fallback: borrow text.FontFallbackChain,
+    text_scratch: inout []u8,
+    shape_scratch: inout []i32,
+    raster_scratch: inout []u8,
+    metrics: inout []i32,
+    required: inout []i32
+) -> Int
 uses mem, surface:
     if !storage_valid(builder) || !scene.resolved_scene_valid(arena, resolved) || !text.font_fallback_chain_valid(fallback) || metrics.len < 8 || required.len < 1:
         return scene.error_invalid()
@@ -483,7 +588,17 @@ uses mem, surface:
     var initial_pixel_used: Int = 0
     if reference_resources:
         initial_pixel_used = builder.active_pixel_count
-    var progress: TextFrameProgress = TextFrameProgress(run_used: 0, glyph_word_used: 0, resource_used: 0, pixel_used: initial_pixel_used, pixel_copy_start: initial_pixel_used, reference_resources: reference_resources, pen_x: 0, line_origin_x: 0, line_origin_y: 0)
+    var progress: TextFrameProgress = TextFrameProgress(
+        run_used: 0,
+        glyph_word_used: 0,
+        resource_used: 0,
+        pixel_used: initial_pixel_used,
+        pixel_copy_start: initial_pixel_used,
+        reference_resources: reference_resources,
+        pen_x: 0,
+        line_origin_x: 0,
+        line_origin_y: 0,
+    )
     var node_index: Int = 0
     while node_index < scene.resolved_node_count(arena, resolved):
         let node: scene.NodeRef = scene.resolved_node_at(arena, resolved, node_index)
@@ -522,26 +637,35 @@ uses mem, surface:
         node_index = node_index + 1
     return commit_draft(builder, progress.run_used, progress.glyph_word_used, progress.resource_used, progress.pixel_used, progress.pixel_copy_start, generation_value)
 
-func build(builder: inout TextFrameBuilder, arena: borrow scene.SceneArena, resolved: scene.ResolvedScene, fallback: borrow text.FontFallbackChain, text_scratch: inout []u8, shape_scratch: inout []i32, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+func build(
+    builder: inout TextFrameBuilder,
+    arena: borrow scene.SceneArena,
+    resolved: scene.ResolvedScene,
+    fallback: borrow text.FontFallbackChain,
+    text_scratch: inout []u8,
+    shape_scratch: inout []i32,
+    raster_scratch: inout []u8,
+    metrics: inout []i32,
+    required: inout []i32
+) -> Int
 uses mem, surface:
     let empty_scene: scene.ResolvedScene = scene.ResolvedScene(epoch: 0, bank: 0, words_len: 0)
     return build_with_previous(builder, arena, empty_scene, resolved, false, fallback, text_scratch, shape_scratch, raster_scratch, metrics, required)
 
-func build_incremental(builder: inout TextFrameBuilder, arena: borrow scene.SceneArena, previous: scene.ResolvedScene, resolved: scene.ResolvedScene, fallback: borrow text.FontFallbackChain, text_scratch: inout []u8, shape_scratch: inout []i32, raster_scratch: inout []u8, metrics: inout []i32, required: inout []i32) -> Int
+func build_incremental(
+    builder: inout TextFrameBuilder,
+    arena: borrow scene.SceneArena,
+    previous: scene.ResolvedScene,
+    resolved: scene.ResolvedScene,
+    fallback: borrow text.FontFallbackChain,
+    text_scratch: inout []u8,
+    shape_scratch: inout []i32,
+    raster_scratch: inout []u8,
+    metrics: inout []i32,
+    required: inout []i32
+) -> Int
 uses mem, surface:
-    let status: Int = build_with_previous(
-        builder,
-        arena,
-        previous,
-        resolved,
-        true,
-        fallback,
-        text_scratch,
-        shape_scratch,
-        raster_scratch,
-        metrics,
-        required
-    )
+    let status: Int = build_with_previous(builder, arena, previous, resolved, true, fallback, text_scratch, shape_scratch, raster_scratch, metrics, required)
     if status == scene.error_ok():
         builder.incremental_fast_paths = builder.incremental_fast_paths + 1
     return status

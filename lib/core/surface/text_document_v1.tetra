@@ -50,12 +50,7 @@ func leaf_count_limit_v1() -> Int:
     return 512
 
 func limits_accept_v1(value: TextDocumentLimitsV1) -> Bool:
-    return value.utf8_bytes >= 0 && value.utf8_bytes <= document_utf8_limit_v1() &&
-        value.scalars >= 0 && value.scalars <= document_scalar_limit_v1() &&
-        value.graphemes >= 0 && value.graphemes <= document_grapheme_limit_v1() &&
-        value.hard_lines >= 0 && value.hard_lines <= document_hard_line_limit_v1() &&
-        value.paragraph_bytes >= 0 && value.paragraph_bytes <= paragraph_utf8_limit_v1() &&
-        value.grapheme_bytes >= 0 && value.grapheme_bytes <= grapheme_utf8_limit_v1()
+    return value.utf8_bytes >= 0 && value.utf8_bytes <= document_utf8_limit_v1() && value.scalars >= 0 && value.scalars <= document_scalar_limit_v1() && value.graphemes >= 0 && value.graphemes <= document_grapheme_limit_v1() && value.hard_lines >= 0 && value.hard_lines <= document_hard_line_limit_v1() && value.paragraph_bytes >= 0 && value.paragraph_bytes <= paragraph_utf8_limit_v1() && value.grapheme_bytes >= 0 && value.grapheme_bytes <= grapheme_utf8_limit_v1()
 
 func leaf_edge_legal_v1(
     start_atom: Int,
@@ -75,9 +70,7 @@ func leaf_edge_legal_v1(
     return begins_document || ends_document
 
 func text_domain_identity_valid_v1(value: TextDomainIdentityV1) -> Bool:
-    return value.ordinal >= 0 && value.ordinal < 14 &&
-        value.owner_handle == value.ordinal + 1 && value.owner_generation > 0 &&
-        value.root_generation == 1 && value.privacy_digest_nonzero
+    return value.ordinal >= 0 && value.ordinal < 14 && value.owner_handle == value.ordinal + 1 && value.owner_generation > 0 && value.root_generation == 1 && value.privacy_digest_nonzero
 
 func allocator_pair_kind_valid_v1(kind: Int) -> Bool:
     // SURFACE_TEXT is the sole accepted kind. Runtime, RENDER, caller,
@@ -91,7 +84,7 @@ test "text document exact limits and plus one":
         graphemes: 1000000,
         hard_lines: 65536,
         paragraph_bytes: 262144,
-        grapheme_bytes: 4096
+        grapheme_bytes: 4096,
     )
     var valid: Bool = limits_accept_v1(exact)
     if valid:
@@ -101,7 +94,7 @@ test "text document exact limits and plus one":
             graphemes: exact.graphemes,
             hard_lines: exact.hard_lines,
             paragraph_bytes: exact.paragraph_bytes,
-            grapheme_bytes: exact.grapheme_bytes
+            grapheme_bytes: exact.grapheme_bytes,
         ))
     if valid:
         valid = !limits_accept_v1(TextDocumentLimitsV1(
@@ -110,7 +103,7 @@ test "text document exact limits and plus one":
             graphemes: exact.graphemes,
             hard_lines: exact.hard_lines,
             paragraph_bytes: exact.paragraph_bytes + 1,
-            grapheme_bytes: exact.grapheme_bytes
+            grapheme_bytes: exact.grapheme_bytes,
         ))
     if valid:
         valid = !limits_accept_v1(TextDocumentLimitsV1(
@@ -119,7 +112,7 @@ test "text document exact limits and plus one":
             graphemes: exact.graphemes,
             hard_lines: exact.hard_lines,
             paragraph_bytes: exact.paragraph_bytes,
-            grapheme_bytes: exact.grapheme_bytes + 1
+            grapheme_bytes: exact.grapheme_bytes + 1,
         ))
     expect valid
 
@@ -141,7 +134,7 @@ test "text document authenticates only the Surface TEXT row":
         owner_handle: 4,
         owner_generation: 1,
         root_generation: 1,
-        privacy_digest_nonzero: true
+        privacy_digest_nonzero: true,
     )
     var valid: Bool = text_domain_identity_valid_v1(identity) && allocator_pair_kind_valid_v1(8)
     if valid:
@@ -152,6 +145,6 @@ test "text document authenticates only the Surface TEXT row":
             owner_handle: 5,
             owner_generation: identity.owner_generation,
             root_generation: identity.root_generation,
-            privacy_digest_nonzero: identity.privacy_digest_nonzero
+            privacy_digest_nonzero: identity.privacy_digest_nonzero,
         ))
     expect valid

@@ -7,26 +7,13 @@ uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
         let raw_allocator_1: raw.Allocator = core.memrt_allocator(mem)
-        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 4, alignment: 16),
-            raw_allocator_1,
-            mem
-        )
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 4, alignment: 16), raw_allocator_1, mem)
         let src: ptr = core.borrow_raw(raw_allocation_1)
         let raw_allocator_2: raw.Allocator = core.memrt_allocator(mem)
-        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 4, alignment: 16),
-            raw_allocator_2,
-            mem
-        )
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 4, alignment: 16), raw_allocator_2, mem)
         let dst: ptr = core.borrow_raw(raw_allocation_2)
         let memset_status: Int = memory.memset_raw_u8(raw_allocation_2, 0, 0 - 1, mem)
-        let memcpy_status: Int = memory.memcpy_raw_u8(
-            raw_allocation_2,
-            raw_allocation_1,
-            0 - 1,
-            mem
-        )
+        let memcpy_status: Int = memory.memcpy_raw_u8(raw_allocation_2, raw_allocation_1, 0 - 1, mem)
         if memset_status == 2:
             if memcpy_status == 2:
                 return 2

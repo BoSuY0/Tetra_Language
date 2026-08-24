@@ -46,7 +46,16 @@ struct NativeDecodeResult:
     height: Int
     required_bytes: Int
 
-func content_hash256(h0: Int, h1: Int, h2: Int, h3: Int, h4: Int, h5: Int, h6: Int, h7: Int) -> ContentHash256:
+func content_hash256(
+    h0: Int,
+    h1: Int,
+    h2: Int,
+    h3: Int,
+    h4: Int,
+    h5: Int,
+    h6: Int,
+    h7: Int
+) -> ContentHash256:
     return ContentHash256(h0: h0, h1: h1, h2: h2, h3: h3, h4: h4, h5: h5, h6: h6, h7: h7)
 
 func content_hash256_valid(hash: ContentHash256) -> Bool:
@@ -55,8 +64,20 @@ func content_hash256_valid(hash: ContentHash256) -> Bool:
 func content_hash256_equal(left: ContentHash256, right: ContentHash256) -> Bool:
     return left.h0 == right.h0 && left.h1 == right.h1 && left.h2 == right.h2 && left.h3 == right.h3 && left.h4 == right.h4 && left.h5 == right.h5 && left.h6 == right.h6 && left.h7 == right.h7
 
-func decode_limits(max_input_bytes: Int, max_width: Int, max_height: Int, max_decoded_bytes: Int, max_millis: Int) -> DecodeLimits:
-    return DecodeLimits(max_input_bytes: max_input_bytes, max_width: max_width, max_height: max_height, max_decoded_bytes: max_decoded_bytes, max_millis: max_millis)
+func decode_limits(
+    max_input_bytes: Int,
+    max_width: Int,
+    max_height: Int,
+    max_decoded_bytes: Int,
+    max_millis: Int
+) -> DecodeLimits:
+    return DecodeLimits(
+        max_input_bytes: max_input_bytes,
+        max_width: max_width,
+        max_height: max_height,
+        max_decoded_bytes: max_decoded_bytes,
+        max_millis: max_millis,
+    )
 
 func decode_limits_valid(limits: DecodeLimits) -> Bool:
     if limits.max_input_bytes <= 0 || limits.max_input_bytes > 16777216:
@@ -67,7 +88,13 @@ func decode_limits_valid(limits: DecodeLimits) -> Bool:
         return false
     return limits.max_millis > 0 && limits.max_millis <= 1000
 
-func asset_decode_request_valid(limits: DecodeLimits, input_bytes: Int, width: Int, height: Int, decoded_bytes: Int) -> Bool:
+func asset_decode_request_valid(
+    limits: DecodeLimits,
+    input_bytes: Int,
+    width: Int,
+    height: Int,
+    decoded_bytes: Int
+) -> Bool:
     if !decode_limits_valid(limits) || input_bytes <= 0 || input_bytes > limits.max_input_bytes:
         return false
     if width <= 0 || width > limits.max_width || height <= 0 || height > limits.max_height:
@@ -162,7 +189,13 @@ func asset_find(store: borrow AssetStore, hash: ContentHash256) -> Int:
 func asset_declare_result(status: Int, index: Int, deduplicated: Bool) -> AssetDeclareResult:
     return AssetDeclareResult(status: status, index: index, deduplicated: deduplicated)
 
-func asset_declare(store: inout AssetStore, hash: ContentHash256, kind: Int, content_type: Int, encoded_bytes: Int) -> AssetDeclareResult:
+func asset_declare(
+    store: inout AssetStore,
+    hash: ContentHash256,
+    kind: Int,
+    content_type: Int,
+    encoded_bytes: Int
+) -> AssetDeclareResult:
     if !asset_store_valid(store) || !content_hash256_valid(hash) || kind < asset_kind_font() || kind > asset_kind_path() || content_type < content_type_png() || content_type > content_type_path_blob() || encoded_bytes <= 0 || encoded_bytes > 16777216:
         return asset_declare_result(asset_result_invalid(), -1, false)
     let existing: Int = asset_find(store, hash)
@@ -217,7 +250,15 @@ func asset_ticket_current(store: borrow AssetStore, ticket: AssetLoadTicket) -> 
     let base: Int = ticket.index * asset_entry_stride()
     return store.words[base + 18] == 1 && store.words[base + 17] == ticket.generation
 
-func asset_commit_load(store: inout AssetStore, ticket: AssetLoadTicket, actual_hash: ContentHash256, resource_id: Int, width: Int, height: Int, decoded_bytes: Int) -> Int:
+func asset_commit_load(
+    store: inout AssetStore,
+    ticket: AssetLoadTicket,
+    actual_hash: ContentHash256,
+    resource_id: Int,
+    width: Int,
+    height: Int,
+    decoded_bytes: Int
+) -> Int:
     if !asset_ticket_current(store, ticket):
         return asset_result_stale()
     let base: Int = ticket.index * asset_entry_stride()
@@ -370,16 +411,32 @@ func native_sha256(encoded: borrow []u8, out_hash_words: inout []i32) -> Int
 uses mem, surface:
     return core.surface_v2_asset_sha256(encoded, out_hash_words)
 
-func native_probe(encoded: borrow []u8, content_type: Int, limits: DecodeLimits, out_info: inout []i32) -> Int
+func native_probe(
+    encoded: borrow []u8,
+    content_type: Int,
+    limits: DecodeLimits,
+    out_info: inout []i32
+) -> Int
 uses mem, surface:
     return core.surface_v2_asset_probe(encoded, content_type, limits.max_input_bytes, limits.max_width, limits.max_height, limits.max_decoded_bytes, limits.max_millis, out_info)
 
-func native_decode_result(status: Int, info: borrow []i32, required: borrow []i32) -> NativeDecodeResult:
+func native_decode_result(
+    status: Int,
+    info: borrow []i32,
+    required: borrow []i32
+) -> NativeDecodeResult:
     if info.len < 6 || required.len < 1:
         return NativeDecodeResult(status: native_status_invalid_argument(), width: 0, height: 0, required_bytes: 0)
     return NativeDecodeResult(status: status, width: info[0], height: info[1], required_bytes: required[0])
 
-func native_decode(encoded: borrow []u8, content_type: Int, limits: DecodeLimits, out_pixels: inout []u8, out_info: inout []i32, out_required: inout []i32) -> NativeDecodeResult
+func native_decode(
+    encoded: borrow []u8,
+    content_type: Int,
+    limits: DecodeLimits,
+    out_pixels: inout []u8,
+    out_info: inout []i32,
+    out_required: inout []i32
+) -> NativeDecodeResult
 uses mem, surface:
     if out_info.len < 6 || out_required.len < 1:
         return native_decode_result(native_status_invalid_argument(), out_info, out_required)

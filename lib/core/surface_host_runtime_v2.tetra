@@ -75,7 +75,16 @@ func window_create(spec: borrow []i32, out_handle: inout []i32) -> Int
 uses mem, surface:
     return core.surface_host_v2_window_create(spec, out_handle)
 
-func window_create_configured(spec: inout []i32, out_handle: inout []i32, width_26_6: Int, height_26_6: Int, scale_26_6: Int, flags: Int, parent: Int, title: borrow String) -> Int
+func window_create_configured(
+    spec: inout []i32,
+    out_handle: inout []i32,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    flags: Int,
+    parent: Int,
+    title: borrow String
+) -> Int
 uses mem, surface:
     if out_handle.len < 1:
         return scene.error_capacity()
@@ -104,7 +113,12 @@ func cancel_frame(handle: Int, lease: Int) -> Int
 uses surface:
     return core.surface_host_v2_cancel_frame(handle, lease)
 
-func resource_upload(handle: Int, metadata: borrow []i32, bytes: borrow []u8, out_resource: inout []i32) -> Int
+func resource_upload(
+    handle: Int,
+    metadata: borrow []i32,
+    bytes: borrow []u8,
+    out_resource: inout []i32
+) -> Int
 uses mem, surface:
     return core.surface_host_v2_resource_upload(handle, metadata, bytes, out_resource)
 
@@ -124,7 +138,13 @@ func clipboard(handle: Int, operation: Int, bytes: inout []u8, required: inout [
 uses mem, surface:
     return core.surface_host_v2_clipboard(handle, operation, bytes, required)
 
-func settings(handle: Int, operation: Int, key: borrow []u8, bytes: inout []u8, required: inout []i32) -> Int
+func settings(
+    handle: Int,
+    operation: Int,
+    key: borrow []u8,
+    bytes: inout []u8,
+    required: inout []i32
+) -> Int
 uses mem, surface:
     return core.surface_host_v2_settings(handle, operation, key, bytes, required)
 

@@ -24,7 +24,14 @@ func scaled_pixels(logical_26_6: Int, scale_26_6: Int) -> Int:
 func persistent_presenter_contract() -> Int:
     return 1
 
-func persistent_pre_acquire_valid(lane_count: Int, scratch_bytes: Int, guard_bytes: Int, plan_valid: Bool, cache_snapshot_valid: Bool, privacy_digest_valid: Bool) -> Bool:
+func persistent_pre_acquire_valid(
+    lane_count: Int,
+    scratch_bytes: Int,
+    guard_bytes: Int,
+    plan_valid: Bool,
+    cache_snapshot_valid: Bool,
+    privacy_digest_valid: Bool
+) -> Bool:
     if lane_count <= 0 || lane_count > cpu.persistent_lane_limit():
         return false
     if scratch_bytes < 0 || scratch_bytes > cpu.persistent_scratch_bytes():
@@ -106,7 +113,29 @@ uses mem, surface:
         return scene.error_ok()
     return 6
 
-func render_and_present_cpu_cached(handle: Int, width_26_6: Int, height_26_6: Int, scale_26_6: Int, accessibility_generation: Int, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, hashes: borrow []i32, runtime_metrics: inout []i32, allocation_before: borrow []i32, allocation_after: inout []i32, shadow_cache: cpu.ShadowCache, scratch: inout []u8, clips: inout []i32, display_storage: inout []u8, resource_storage: inout []u8, damage_storage: inout []u8, metrics_storage: inout []u8, packet_storage: inout []u8, lease_words: inout []i32) -> Int
+func render_and_present_cpu_cached(
+    handle: Int,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    accessibility_generation: Int,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    hashes: borrow []i32,
+    runtime_metrics: inout []i32,
+    allocation_before: borrow []i32,
+    allocation_after: inout []i32,
+    shadow_cache: cpu.ShadowCache,
+    scratch: inout []u8,
+    clips: inout []i32,
+    display_storage: inout []u8,
+    resource_storage: inout []u8,
+    damage_storage: inout []u8,
+    metrics_storage: inout []u8,
+    packet_storage: inout []u8,
+    lease_words: inout []i32
+) -> Int
 uses capability, mem, surface:
     let generation: Int = scene.display_list_generation(list)
     if handle <= 0 || generation <= 0 || plan.generation != generation || accessibility_generation < 0 || hashes.len != 24 || runtime_metrics.len != 8 || allocation_before.len < 4 || allocation_after.len < 4 || lease_words.len < 6:
@@ -180,7 +209,6 @@ uses capability, mem, surface:
             result_record = core.ptr_add(record_arena.ptr, 1920, memory)
             let ticket_out: ptr = core.ptr_add(record_arena.ptr, 1984, memory)
             let cancel_state: ptr = core.ptr_add(record_arena.ptr, 1992, memory)
-
             persistent_store_i32(record_arena, 0, cpu.persistent_context_magic(), memory)
             persistent_store_i32(record_arena, 4, cpu.persistent_context_bytes(), memory)
             persistent_store_i32(record_arena, 8, generation, memory)
@@ -219,7 +247,6 @@ uses capability, mem, surface:
             while hash_index < 24:
                 persistent_store_i32(record_arena, 192 + hash_index * 4, hashes[hash_index], memory)
                 hash_index = hash_index + 1
-
             persistent_store_i32(record_arena, 320, 1, memory)
             persistent_store_i32(record_arena, 324, 80, memory)
             persistent_store_i32(record_arena, 328, 1, memory)
@@ -235,7 +262,6 @@ uses capability, mem, surface:
             if domain_status != 0:
                 return persistent_exec_error(domain_status)
             domain_handle = persistent_load_ptr(record_arena.borrow(), 448, memory)
-
             persistent_store_i32(record_arena, 512, 1, memory)
             persistent_store_i32(record_arena, 516, 96, memory)
             persistent_store_i32(record_arena, 520, 1, memory)
@@ -246,7 +272,6 @@ uses capability, mem, surface:
             persistent_store_i32(record_arena, 584, 256, memory)
             persistent_store_ptr(record_arena, 592, result_record, memory)
             persistent_store_i32(record_arena, 600, persistent_lanes, memory)
-
             persistent_store_i32(record_arena, 640, 1, memory)
             persistent_store_i32(record_arena, 644, 256, memory)
             persistent_store_i32(record_arena, 648, 1, memory)
@@ -266,7 +291,6 @@ uses capability, mem, surface:
             persistent_store_ptr(record_arena, 800, cancel_state, memory)
             persistent_store_i32(record_arena, 808, 1, memory)
             persistent_store_i32(record_arena, 816, 1, memory)
-
             var lane: Int = 0
             while lane < persistent_lanes:
                 let lane_view_offset: Int = 896 + lane * 128
@@ -423,7 +447,28 @@ uses capability, mem, surface:
         return present_status
     return scene.error_ok()
 
-func render_and_present_cpu(handle: Int, width_26_6: Int, height_26_6: Int, scale_26_6: Int, accessibility_generation: Int, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, hashes: borrow []i32, runtime_metrics: inout []i32, allocation_before: borrow []i32, allocation_after: inout []i32, scratch: inout []u8, clips: inout []i32, display_storage: inout []u8, resource_storage: inout []u8, damage_storage: inout []u8, metrics_storage: inout []u8, packet_storage: inout []u8, lease_words: inout []i32) -> Int
+func render_and_present_cpu(
+    handle: Int,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    accessibility_generation: Int,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    hashes: borrow []i32,
+    runtime_metrics: inout []i32,
+    allocation_before: borrow []i32,
+    allocation_after: inout []i32,
+    scratch: inout []u8,
+    clips: inout []i32,
+    display_storage: inout []u8,
+    resource_storage: inout []u8,
+    damage_storage: inout []u8,
+    metrics_storage: inout []u8,
+    packet_storage: inout []u8,
+    lease_words: inout []i32
+) -> Int
 uses capability, mem, surface:
     let disabled_cache: cpu.ShadowCache = cpu.ShadowCache(words: clips.prefix(0), pixels: scratch.prefix(0))
     return render_and_present_cpu_cached(handle, width_26_6, height_26_6, scale_26_6, accessibility_generation, list, resources, plan, hashes, runtime_metrics, allocation_before, allocation_after, disabled_cache, scratch, clips, display_storage, resource_storage, damage_storage, metrics_storage, packet_storage, lease_words)

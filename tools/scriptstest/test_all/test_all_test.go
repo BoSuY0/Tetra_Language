@@ -659,6 +659,8 @@ func TestTestAllRunsMemory100ProdStableGate(t *testing.T) {
 	}
 	text := normalizedStaticText(raw)
 	for _, want := range []string{
+		(`if [[ "$mode" == "stabilization" ]]; then run_step "Memory100 ` +
+			`prod-stable gate" check_memory100_prod_stable_gate`),
 		`run_step "Memory100 prod-stable gate" check_memory100_prod_stable_gate`,
 		`local memory100_dir="$report_dir/memory-100-prod-stable"`,
 		("env GOTELEMETRY=off GOCACHE=\"$repo_root/.cache/go-build-memor" +

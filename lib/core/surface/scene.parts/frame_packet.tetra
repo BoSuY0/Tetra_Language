@@ -90,7 +90,14 @@ uses mem:
     out[start + 3] = value / 16777216 % 256
     return start + 4
 
-func write_frame_packet(arena: borrow SceneArena, scene: ResolvedScene, width_26_6: Int, height_26_6: Int, scale_26_6: Int, out: inout []u8) -> Int
+func write_frame_packet(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    out: inout []u8
+) -> Int
 uses mem:
     let required: Int = frame_packet_required_bytes(arena, scene)
     if required <= 0:
@@ -99,7 +106,6 @@ uses mem:
         return -error_invalid()
     if out.len < required:
         return -error_capacity()
-
     let scene_offset: Int = frame_packet_header_bytes()
     let text_offset: Int = scene_offset + scene.words_len * 4
     let text_count: Int = active_text_count(arena)
@@ -121,7 +127,6 @@ uses mem:
     offset = frame_packet_write_i32_le(out, offset, text_count)
     offset = frame_packet_write_i32_le(out, offset, resolved_node_count(arena, scene))
     offset = frame_packet_write_i32_le(out, offset, canonical_scene_version())
-
     var index: Int = 0
     while index < header_stride():
         var header_value: Int = active_get(arena, index)
@@ -129,7 +134,6 @@ uses mem:
             header_value = canonical_scene_version()
         offset = frame_packet_write_i32_le(out, offset, header_value)
         index = index + 1
-
     var cursor: Int = header_stride()
     while cursor < scene.words_len:
         let tag: Int = active_get(arena, cursor)
@@ -142,7 +146,6 @@ uses mem:
             offset = frame_packet_write_i32_le(out, offset, record_value)
             field = field + 1
         cursor = cursor + stride
-
     let source_text_base: Int = active_text_base(arena)
     index = 0
     while index < text_count:

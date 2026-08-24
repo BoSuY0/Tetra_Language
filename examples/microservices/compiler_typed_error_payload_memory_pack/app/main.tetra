@@ -85,32 +85,16 @@ uses alloc, capability, mem, runtime:
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
         let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
-        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_1,
-            memory_cap
-        )
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_1, memory_cap)
         let first_base: ptr = core.borrow_raw(raw_allocation_1)
         let raw_allocator_2: raw.Allocator = core.memrt_allocator(memory_cap)
-        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_2,
-            memory_cap
-        )
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_2, memory_cap)
         let second_base: ptr = core.borrow_raw(raw_allocation_2)
         let raw_allocator_3: raw.Allocator = core.memrt_allocator(memory_cap)
-        let raw_allocation_3: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_3,
-            memory_cap
-        )
+        let raw_allocation_3: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_3, memory_cap)
         let third_base: ptr = core.borrow_raw(raw_allocation_3)
         let raw_allocator_4: raw.Allocator = core.memrt_allocator(memory_cap)
-        let raw_allocation_4: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_4,
-            memory_cap
-        )
+        let raw_allocation_4: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_4, memory_cap)
         let fourth_base: ptr = core.borrow_raw(raw_allocation_4)
         let first_cell: ptr = core.ptr_add(first_base, first, memory_cap)
         let second_cell: ptr = core.ptr_add(second_base, second, memory_cap)

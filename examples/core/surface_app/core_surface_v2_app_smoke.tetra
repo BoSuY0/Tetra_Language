@@ -3,11 +3,11 @@ module examples.core.surface_app.core_surface_v2_app_smoke
 
 import lib.core.scene as scene
 
-struct State:
-    count: Int
-
 enum Action:
     case increment
+
+struct State:
+    count: Int
 
 func init() -> State:
     return State(count: 0)

@@ -22,7 +22,17 @@ func panel_paint() -> block.PaintSpec:
 func metric_paint(accent_color: surface.Color) -> block.PaintSpec:
     return block.paint_stack5(block.paint_layer_fill_radius(surface.Color(r: 32, g: 40, b: 48, a: 255), 12), block.paint_layer_linear_gradient(surface.Color(r: 36, g: 46, b: 56, a: 255), surface.Color(r: 28, g: 34, b: 42, a: 255), 12), block.paint_layer_border(surface.Color(r: 76, g: 92, b: 108, a: 255), 1, 12), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 64), 10, 0, 4), block.paint_layer_outline(accent_color, 1, 14))
 
-func make_metric(id_value: Int, parent_value: Int, x: Int, y: Int, w: Int, h: Int, label_len: Int, accent_color: surface.Color, hash: Int) -> block.LegacyBlock:
+func make_metric(
+    id_value: Int,
+    parent_value: Int,
+    x: Int,
+    y: Int,
+    w: Int,
+    h: Int,
+    label_len: Int,
+    accent_color: surface.Color,
+    hash: Int
+) -> block.LegacyBlock:
     let rect: surface.Rect = surface.Rect(x: x, y: y, w: w, h: h)
     let icon: block.AssetRef = block.asset_icon(id_value, 18, 18, hash)
     let image: block.ImageSpec = block.image_asset_tinted_scaled(icon, 18, 18, accent_color, 1)

@@ -9,27 +9,14 @@ uses alloc, capability, mem:
     unsafe:
         var cap: cap.mem = core.cap_mem()
         let raw_allocator_1: raw.Allocator = core.memrt_allocator(cap)
-        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_1,
-            cap
-        )
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_1, cap)
         var src: ptr = core.borrow_raw(raw_allocation_1)
         let raw_allocator_2: raw.Allocator = core.memrt_allocator(cap)
-        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_2,
-            cap
-        )
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_2, cap)
         var dst: ptr = core.borrow_raw(raw_allocation_2)
         var _z: i32 = mem.memset_raw_u8(raw_allocation_2, 0, 8, cap)
         var _s: i32 = mem.memset_raw_u8(raw_allocation_1, 7, 8, cap)
-        var _c: i32 = mem.memcpy_raw_u8(
-            raw_allocation_2,
-            raw_allocation_1,
-            8,
-            cap
-        )
+        var _c: i32 = mem.memcpy_raw_u8(raw_allocation_2, raw_allocation_1, 8, cap)
         var sum: i32 = 0
         var i: i32 = 0
         while i < 8:

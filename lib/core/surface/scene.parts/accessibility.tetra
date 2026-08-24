@@ -96,14 +96,24 @@ func accessibility_payload_state_flags(arena: borrow SceneArena, node: NodeRef) 
         flags = flags + accessibility_flag_loading()
     return flags
 
-func accessibility_payload_state_flags_with_focus(arena: borrow SceneArena, node: NodeRef, focused: Key) -> Int:
+func accessibility_payload_state_flags_with_focus(
+    arena: borrow SceneArena,
+    node: NodeRef,
+    focused: Key
+) -> Int:
     var flags: Int = accessibility_payload_state_flags(arena, node)
     let node_key_value: Key = node_key(arena, node)
     if !key_is_none(focused) && node_key_value.hi == focused.hi && node_key_value.lo == focused.lo:
         flags = flags + accessibility_flag_focused()
     return flags
 
-func serialize_accessibility_payload_with_focus(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, focused: Key, out: inout []u8) -> Int
+func serialize_accessibility_payload_with_focus(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    focused: Key,
+    out: inout []u8
+) -> Int
 uses mem:
     let required: Int = accessibility_payload_required_bytes(arena, scene)
     if required <= 0:
@@ -185,7 +195,12 @@ uses mem:
         return -error_invalid()
     return required
 
-func serialize_accessibility_payload(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, out: inout []u8) -> Int
+func serialize_accessibility_payload(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    out: inout []u8
+) -> Int
 uses mem:
     return serialize_accessibility_payload_with_focus(arena, scene, cache, key_none(), out)
 
@@ -220,7 +235,11 @@ func accessibility_payload_key_index(payload: borrow []u8, hi: Int, lo: Int) -> 
         index = index + 1
     return -1
 
-func accessibility_payload_text_range_valid(payload: borrow []u8, base: Int, offset_field: Int) -> Bool:
+func accessibility_payload_text_range_valid(
+    payload: borrow []u8,
+    base: Int,
+    offset_field: Int
+) -> Bool:
     let offset: Int = accessibility_payload_get_i32(payload, base + offset_field)
     let len: Int = accessibility_payload_get_i32(payload, base + offset_field + 4)
     let text_len: Int = accessibility_payload_get_i32(payload, 24)
@@ -286,7 +305,16 @@ func accessibility_payload_bounds(payload: borrow []u8, index: Int) -> LayoutBox
     let base: Int = accessibility_payload_record_base(payload, index)
     if base < 0:
         return layout_box_empty()
-    return LayoutBox(x: accessibility_payload_get_i32(payload, base + 52), y: accessibility_payload_get_i32(payload, base + 56), width: accessibility_payload_get_i32(payload, base + 60), height: accessibility_payload_get_i32(payload, base + 64), content_width: 0, content_height: 0, z_index: 0, flags: 1)
+    return LayoutBox(
+        x: accessibility_payload_get_i32(payload, base + 52),
+        y: accessibility_payload_get_i32(payload, base + 56),
+        width: accessibility_payload_get_i32(payload, base + 60),
+        height: accessibility_payload_get_i32(payload, base + 64),
+        content_width: 0,
+        content_height: 0,
+        z_index: 0,
+        flags: 1,
+    )
 
 func accessibility_payload_relationship_hi(payload: borrow []u8, index: Int, kind: Int) -> Int:
     let base: Int = accessibility_payload_record_base(payload, index)
@@ -306,7 +334,12 @@ func accessibility_payload_focus_order(payload: borrow []u8, index: Int) -> Int:
 func accessibility_payload_reading_order(payload: borrow []u8, index: Int) -> Int:
     return accessibility_payload_get_i32(payload, accessibility_payload_record_base(payload, index) + 88)
 
-func accessibility_payload_text_equals(payload: borrow []u8, index: Int, offset_field: Int, expected: borrow String) -> Bool:
+func accessibility_payload_text_equals(
+    payload: borrow []u8,
+    index: Int,
+    offset_field: Int,
+    expected: borrow String
+) -> Bool:
     if accessibility_payload_validate(payload) != error_ok():
         return false
     let base: Int = accessibility_payload_record_base(payload, index)
@@ -322,11 +355,23 @@ func accessibility_payload_text_equals(payload: borrow []u8, index: Int, offset_
         cursor = cursor + 1
     return true
 
-func accessibility_payload_name_equals(payload: borrow []u8, index: Int, expected: borrow String) -> Bool:
+func accessibility_payload_name_equals(
+    payload: borrow []u8,
+    index: Int,
+    expected: borrow String
+) -> Bool:
     return accessibility_payload_text_equals(payload, index, 28, expected)
 
-func accessibility_payload_description_equals(payload: borrow []u8, index: Int, expected: borrow String) -> Bool:
+func accessibility_payload_description_equals(
+    payload: borrow []u8,
+    index: Int,
+    expected: borrow String
+) -> Bool:
     return accessibility_payload_text_equals(payload, index, 36, expected)
 
-func accessibility_payload_value_equals(payload: borrow []u8, index: Int, expected: borrow String) -> Bool:
+func accessibility_payload_value_equals(
+    payload: borrow []u8,
+    index: Int,
+    expected: borrow String
+) -> Bool:
     return accessibility_payload_text_equals(payload, index, 44, expected)

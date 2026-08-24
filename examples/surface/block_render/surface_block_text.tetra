@@ -58,7 +58,13 @@ uses alloc, mem:
     let input: block.LegacyBlock = block.make(block.id(input_block.id), block.id(1), input_props)
     var pixels: []u8 = core.make_u8(root_rect.w * root_rect.h * 4)
     let surface_ref: surface.Surface = surface.Surface(handle: 0, width: root_rect.w, height: root_rect.h)
-    var frame: surface.Frame = surface.Frame(surface: surface_ref, width: root_rect.w, height: root_rect.h, stride: root_rect.w * 4, pixels: pixels)
+    var frame: surface.Frame = surface.Frame(
+        surface: surface_ref,
+        width: root_rect.w,
+        height: root_rect.h,
+        stride: root_rect.w * 4,
+        pixels: pixels,
+    )
     var ctx: draw.DrawContext = draw.DrawContext(frame: frame)
     let clear_ok: Int = draw.clear(ctx, bg)
     let panel_ok: Int = draw.rect(ctx, surface.Rect(x: 10, y: 8, w: 150, h: 96), panel)

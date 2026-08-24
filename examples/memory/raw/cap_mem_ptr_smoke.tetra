@@ -6,11 +6,7 @@ uses alloc, capability, mem:
     unsafe:
         var mem: cap.mem = core.cap_mem()
         let raw_allocator_2: raw.Allocator = core.memrt_allocator(mem)
-        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_2,
-            mem
-        )
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_2, mem)
         var slot: ptr = core.borrow_raw(raw_allocation_2)
         let expected: ptr = 0
         var _sp: ptr = core.store_ptr(slot, expected, mem)

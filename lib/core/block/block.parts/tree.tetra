@@ -147,7 +147,13 @@ func tree_flags_for_block(block: LegacyBlock) -> Int:
         flags = flags + tree_flag_focusable()
     return flags
 
-func tree_write_node(tree: inout BlockTree, index: Int, block: LegacyBlock, parent_id: BlockID, bounds: surface.Rect) -> Int:
+func tree_write_node(
+    tree: inout BlockTree,
+    index: Int,
+    block: LegacyBlock,
+    parent_id: BlockID,
+    bounds: surface.Rect
+) -> Int:
     let block_value: Int = id_value(block.id)
     let parent_value: Int = id_value(parent_id)
     let flags: Int = tree_flags_for_block(block)
@@ -184,7 +190,12 @@ func tree_add_root(tree: inout BlockTree, block: LegacyBlock, bounds: surface.Re
     tree.last_error = tree_error_ok() + written - written
     return tree.root_id
 
-func tree_add_child(tree: inout BlockTree, parent_id: BlockID, block: LegacyBlock, bounds: surface.Rect) -> Int:
+func tree_add_child(
+    tree: inout BlockTree,
+    parent_id: BlockID,
+    block: LegacyBlock,
+    bounds: surface.Rect
+) -> Int:
     let parent_value: Int = id_value(parent_id)
     let child_value: Int = id_value(block.id)
     if tree.root_id == tree_none() || parent_value == tree_none() || child_value == tree_none():

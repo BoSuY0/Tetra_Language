@@ -26,7 +26,13 @@ uses alloc, mem:
     let root: block.LegacyBlock = block.make(block.id(1), block.id_none(), props)
     var pixels: []u8 = core.make_u8(frame_rect.w * frame_rect.h * 4)
     let surface_ref: surface.Surface = surface.Surface(handle: 0, width: frame_rect.w, height: frame_rect.h)
-    var frame: surface.Frame = surface.Frame(surface: surface_ref, width: frame_rect.w, height: frame_rect.h, stride: frame_rect.w * 4, pixels: pixels)
+    var frame: surface.Frame = surface.Frame(
+        surface: surface_ref,
+        width: frame_rect.w,
+        height: frame_rect.h,
+        stride: frame_rect.w * 4,
+        pixels: pixels,
+    )
     var ctx: draw.DrawContext = draw.DrawContext(frame: frame)
     let clear_ok: Int = draw.clear(ctx, bg)
     let shadow_ok: Int = draw.box_shadow_approx(ctx, block_rect, 8, 12, 0, 4, shadow_color)

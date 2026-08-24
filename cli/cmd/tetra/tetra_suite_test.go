@@ -20302,7 +20302,7 @@ esac
 	if err := json.Unmarshal(out, &summary); err != nil {
 		t.Fatalf("summary JSON: %v\n%s", err, string(out))
 	}
-	if summary.Status != "fail" || len(summary.Steps) != 19 {
+	if summary.Status != "fail" || len(summary.Steps) != 18 {
 		t.Fatalf("summary = %#v", summary)
 	}
 	if summary.Steps[0].Name != "go test all packages" || summary.Steps[0].Status != "fail" {
@@ -20326,8 +20326,13 @@ esac
 	if summary.Steps[5].Name != "host leak blocker suite" || summary.Steps[5].Status != "pass" {
 		t.Fatalf("host leak blocker step = %#v", summary.Steps[5])
 	}
-	if summary.Steps[6].Name != "Memory100 prod-stable gate" || summary.Steps[6].Status != "pass" {
-		t.Fatalf("Memory100 prod-stable gate step = %#v", summary.Steps[6])
+	if summary.Steps[6].Name != "bootstrap" || summary.Steps[6].Status != "pass" {
+		t.Fatalf("bootstrap step = %#v", summary.Steps[6])
+	}
+	for _, step := range summary.Steps {
+		if step.Name == "Memory100 prod-stable gate" {
+			t.Fatalf("quick mode ran stabilization-only Memory100 gate: %#v", step)
+		}
 	}
 	if summary.Steps[len(summary.Steps)-1].Name != "host smoke linux-x64" ||
 		summary.Steps[len(summary.Steps)-1].Status != "pass" {

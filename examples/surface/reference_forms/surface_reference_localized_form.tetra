@@ -62,7 +62,12 @@ uses alloc, mem:
     let hover: block.StateSelector = block.state_selector_hover()
     let motion: block.MotionSpec = block.motion_fast()
     let state_score: Int = block.state_resolve_int(10, 12, hover, hover) + block.motion_resolve_scale(motion, 40)
-    let evidence: ReferenceAppEvidence = ReferenceAppEvidence(shape_hash: 107, recipe_count: 4, block_count: block.tree_len(tree), target_score: reference_target_score())
+    let evidence: ReferenceAppEvidence = ReferenceAppEvidence(
+        shape_hash: 107,
+        recipe_count: 4,
+        block_count: block.tree_len(tree),
+        target_score: reference_target_score(),
+    )
     let valid: Int = block.tree_validate(tree)
     if root == 1 && panel == 2 && label == 3 && field == 4 && primary == 5 && secondary == 6 && status == 7 && valid == block.tree_error_ok() && evidence.shape_hash == 107 && evidence.recipe_count == 4 && evidence.block_count == 7 && evidence.target_score == 1 && reference_recipe_checksum() > 0 && state_score > 0 && locale_score > 0 && i18n.locale_supported(requested_locale) && i18n.locale_supported(fallback_locale) && title_text.ok && !title_text.fallback_used && secondary_text.ok && secondary_text.fallback_used && missing_text.missing_key && missing_text.diagnostic == i18n.diagnostic_missing_key() && date_hook.deterministic && !date_hook.icu_claim && number_hook.deterministic && !number_hook.icu_claim && rtl_nonclaim && morph.accessibility_projection_ok(3, 4, 6) && morph.memory_budget_ok(evidence.block_count, 3, 64 * 64 * 4):
         return 0

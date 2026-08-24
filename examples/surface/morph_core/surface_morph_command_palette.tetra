@@ -53,7 +53,13 @@ uses alloc, mem:
     let field_expansion: morph.RecipeExpansion = morph.recipe_expansion(field_recipe, block.id(4))
     let item_expansion: morph.RecipeExpansion = morph.recipe_expansion(item_recipe, block.id(5))
     let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(action_recipe, block.id(6))
-    let app: MorphCommandPaletteApp = MorphCommandPaletteApp(capsule_hash: morph.schema_v1(), token_graph_hash: capsule.token_graph_hash, expanded_recipe_count: 4, block_count: block.tree_len(tree), a11y_projection: morph.accessibility_projection_ok(3, 4, 6))
+    let app: MorphCommandPaletteApp = MorphCommandPaletteApp(
+        capsule_hash: morph.schema_v1(),
+        token_graph_hash: capsule.token_graph_hash,
+        expanded_recipe_count: 4,
+        block_count: block.tree_len(tree),
+        a11y_projection: morph.accessibility_projection_ok(3, 4, 6),
+    )
     let valid: Int = block.tree_validate(tree)
     let focus0: Int = block.id_value(block.focus_order_at(tree, 0))
     let focus1: Int = block.id_value(block.focus_order_at(tree, 1))

@@ -17,18 +17,10 @@ uses alloc, capability, mem:
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
         let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
-        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_1,
-            memory_cap
-        )
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_1, memory_cap)
         let left_base: ptr = core.borrow_raw(raw_allocation_1)
         let raw_allocator_2: raw.Allocator = core.memrt_allocator(memory_cap)
-        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_2,
-            memory_cap
-        )
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_2, memory_cap)
         let right_base: ptr = core.borrow_raw(raw_allocation_2)
         let left_cell: ptr = core.ptr_add(left_base, 4, memory_cap)
         let right_cell: ptr = core.ptr_add(right_base, 4, memory_cap)

@@ -40,7 +40,11 @@ uses alloc, mem:
     let field_expansion: morph.RecipeExpansion = morph.recipe_expansion(field_recipe, block.id(4))
     let tab_expansion: morph.RecipeExpansion = morph.recipe_expansion(tab_recipe, block.id(5))
     let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(action_recipe, block.id(6))
-    let app: MorphSettingsApp = MorphSettingsApp(expanded_recipe_count: 4, block_count: block.tree_len(tree), a11y_projection: morph.accessibility_projection_ok(3, 4, 6))
+    let app: MorphSettingsApp = MorphSettingsApp(
+        expanded_recipe_count: 4,
+        block_count: block.tree_len(tree),
+        a11y_projection: morph.accessibility_projection_ok(3, 4, 6),
+    )
     let valid: Int = block.tree_validate(tree)
     if root == 1 && panel == 2 && label == 3 && field == 4 && tab == 5 && action == 6 && hint == 7 && valid == block.tree_error_ok() && app.expanded_recipe_count == 4 && app.block_count == 7 && app.a11y_projection && morph.capsule_self_check() && morph.expansion_valid(form_expansion) && morph.expansion_valid(field_expansion) && morph.expansion_valid(tab_expansion) && morph.expansion_valid(action_expansion):
         return 0

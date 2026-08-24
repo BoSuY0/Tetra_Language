@@ -22,7 +22,15 @@ func glass_paint() -> block.PaintSpec:
 func capsule_paint(color: surface.Color) -> block.PaintSpec:
     return block.paint_stack4(block.paint_layer_fill_radius(surface.Color(r: color.r, g: color.g, b: color.b, a: 190), 999), block.paint_layer_border(theme_light(), 1, 999), block.paint_layer_shadow(surface.Color(r: 0, g: 0, b: 0, a: 72), 12, 0, 4), block.paint_layer_outline(color, 1, 999))
 
-func make_control(id_value: Int, parent_value: Int, x: Int, y: Int, label_len: Int, color: surface.Color, hash: Int) -> block.LegacyBlock:
+func make_control(
+    id_value: Int,
+    parent_value: Int,
+    x: Int,
+    y: Int,
+    label_len: Int,
+    color: surface.Color,
+    hash: Int
+) -> block.LegacyBlock:
     let rect: surface.Rect = surface.Rect(x: x, y: y, w: 118, h: 46)
     let icon: block.AssetRef = block.asset_icon(id_value, 18, 18, hash)
     let text: block.TextSpec = block.text_styled(label_len, theme_light(), block.text_family_ui(), 13, 700, 18, block.text_align_center(), block.text_wrap_none(), block.text_overflow_ellipsis(), 255)

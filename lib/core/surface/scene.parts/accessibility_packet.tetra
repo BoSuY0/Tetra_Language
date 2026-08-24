@@ -101,7 +101,11 @@ func accessibility_packet_text_len(arena: borrow SceneArena, value: TextRef) -> 
         return -1
     return active_get(arena, value.slot + 2)
 
-func accessibility_packet_required_bytes(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache) -> Int:
+func accessibility_packet_required_bytes(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache
+) -> Int:
     if !resolved_scene_valid(arena, scene) || cache.generation != scene.epoch || cache.count != resolved_node_count(arena, scene):
         return -error_state()
     let node_count: Int = resolved_node_count(arena, scene)
@@ -124,7 +128,12 @@ func accessibility_packet_required_bytes(arena: borrow SceneArena, scene: Resolv
         return -error_capacity()
     return total
 
-func accessibility_packet_copy_text(arena: borrow SceneArena, value: TextRef, out: inout []u8, start: Int) -> Int
+func accessibility_packet_copy_text(
+    arena: borrow SceneArena,
+    value: TextRef,
+    out: inout []u8,
+    start: Int
+) -> Int
 uses mem:
     let len: Int = accessibility_packet_text_len(arena, value)
     if len < 0 || start < 0 || start > out.len - len:
@@ -139,7 +148,16 @@ uses mem:
         index = index + 1
     return start + len
 
-func accessibility_packet_write_text_ref(arena: borrow SceneArena, value: TextRef, out: inout []u8, record_base: Int, offset_field: Int, len_field: Int, strings_offset: Int, text_cursor: Int) -> Int
+func accessibility_packet_write_text_ref(
+    arena: borrow SceneArena,
+    value: TextRef,
+    out: inout []u8,
+    record_base: Int,
+    offset_field: Int,
+    len_field: Int,
+    strings_offset: Int,
+    text_cursor: Int
+) -> Int
 uses mem:
     let len: Int = accessibility_packet_text_len(arena, value)
     if len < 0:
@@ -151,7 +169,12 @@ uses mem:
     let _len: Int = frame_packet_write_i32_le(out, record_base + len_field, len)
     return accessibility_packet_copy_text(arena, value, out, text_cursor)
 
-func write_accessibility_packet(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, out: inout []u8) -> Int
+func write_accessibility_packet(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    out: inout []u8
+) -> Int
 uses mem:
     let required: Int = accessibility_packet_required_bytes(arena, scene, cache)
     if required <= 0:
@@ -256,7 +279,12 @@ func accessibility_packet_record_field(packet: borrow []u8, index: Int, field: I
         return 0
     return accessibility_packet_read_i32(packet, accessibility_packet_header_bytes() + index * accessibility_packet_record_bytes() + field)
 
-func accessibility_packet_text_equals(packet: borrow []u8, index: Int, kind: Int, expected: borrow String) -> Bool:
+func accessibility_packet_text_equals(
+    packet: borrow []u8,
+    index: Int,
+    kind: Int,
+    expected: borrow String
+) -> Bool:
     var offset_field: Int = accessibility_field_label_offset()
     var len_field: Int = accessibility_field_label_len()
     if kind == accessibility_text_description():

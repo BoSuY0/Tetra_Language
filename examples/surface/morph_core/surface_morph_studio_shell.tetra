@@ -59,7 +59,12 @@ uses alloc, mem:
     let log_expansion: morph.RecipeExpansion = morph.recipe_expansion(log_recipe, block.id(9))
     let empty_expansion: morph.RecipeExpansion = morph.recipe_expansion(empty_recipe, block.id(11))
     let error_expansion: morph.RecipeExpansion = morph.recipe_expansion(error_recipe, block.id(10))
-    let app: MorphStudioShellApp = MorphStudioShellApp(expanded_recipe_count: 8, block_count: block.tree_len(tree), product_surface_count: 7, a11y_projection: morph.accessibility_projection_ok(7, 8, 7))
+    let app: MorphStudioShellApp = MorphStudioShellApp(
+        expanded_recipe_count: 8,
+        block_count: block.tree_len(tree),
+        product_surface_count: 7,
+        a11y_projection: morph.accessibility_projection_ok(7, 8, 7),
+    )
     let valid: Int = block.tree_validate(tree)
     if root == 1 && shell == 2 && toolbar == 3 && nav == 4 && content == 5 && inspector == 6 && command_label == 7 && command == 8 && log == 9 && error == 10 && empty == 11 && status == 12 && valid == block.tree_error_ok() && app.expanded_recipe_count == 8 && app.block_count == 12 && app.product_surface_count == 7 && app.a11y_projection && morph.capsule_self_check() && morph.expansion_valid(app_shell_expansion) && morph.expansion_valid(toolbar_expansion) && morph.expansion_valid(split_expansion) && morph.expansion_valid(status_expansion) && morph.expansion_valid(settings_expansion) && morph.expansion_valid(log_expansion) && morph.expansion_valid(empty_expansion) && morph.expansion_valid(error_expansion):
         return 0

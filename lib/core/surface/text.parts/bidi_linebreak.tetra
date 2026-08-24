@@ -231,7 +231,13 @@ func bidi_stack_override(workspace: borrow BidiWorkspace, depth: Int) -> Int:
 func bidi_stack_isolate(workspace: borrow BidiWorkspace, depth: Int) -> Int:
     return workspace.scratch[workspace.scratch.len - 384 + depth * 3 + 2]
 
-func bidi_stack_set(workspace: inout BidiWorkspace, depth: Int, level: Int, override: Int, isolate: Int) -> Int:
+func bidi_stack_set(
+    workspace: inout BidiWorkspace,
+    depth: Int,
+    level: Int,
+    override: Int,
+    isolate: Int
+) -> Int:
     let base: Int = workspace.scratch.len - 384 + depth * 3
     workspace.scratch[base] = level
     workspace.scratch[base + 1] = override
@@ -379,7 +385,6 @@ func bidi_resolve_weak(workspace: inout BidiWorkspace, start: Int, sos: Int) -> 
         else:
             previous = value
         index = bidi_sequence_next(workspace, index)
-
     index = start
     var strong: Int = sos
     while index >= 0:
@@ -389,13 +394,11 @@ func bidi_resolve_weak(workspace: inout BidiWorkspace, start: Int, sos: Int) -> 
         else if value == bidi_class_en() && strong == bidi_class_al():
             workspace.scratch[index] = bidi_class_an()
         index = bidi_sequence_next(workspace, index)
-
     index = start
     while index >= 0:
         if workspace.scratch[index] == bidi_class_al():
             workspace.scratch[index] = bidi_class_r()
         index = bidi_sequence_next(workspace, index)
-
     var previous_index: Int = start
     index = bidi_sequence_next(workspace, start)
     while index >= 0:
@@ -412,7 +415,6 @@ func bidi_resolve_weak(workspace: inout BidiWorkspace, start: Int, sos: Int) -> 
                 workspace.scratch[index] = bidi_class_an()
         previous_index = index
         index = next_index
-
     index = start
     while index >= 0:
         if workspace.scratch[index] == bidi_class_et():
@@ -438,14 +440,12 @@ func bidi_resolve_weak(workspace: inout BidiWorkspace, start: Int, sos: Int) -> 
             index = run_end
         else:
             index = bidi_sequence_next(workspace, index)
-
     index = start
     while index >= 0:
         value = workspace.scratch[index]
         if value == bidi_class_es() || value == bidi_class_et() || value == bidi_class_cs():
             workspace.scratch[index] = bidi_class_on()
         index = bidi_sequence_next(workspace, index)
-
     strong = sos
     index = start
     while index >= 0:
@@ -484,7 +484,13 @@ func bidi_bracket_overflow(workspace: inout BidiWorkspace, start: Int, end: Int)
         index = bidi_sequence_next(workspace, index)
     return false
 
-func bidi_resolve_brackets(workspace: inout BidiWorkspace, start: Int, end: Int, level: Int, sos: Int) -> Int:
+func bidi_resolve_brackets(
+    workspace: inout BidiWorkspace,
+    start: Int,
+    end: Int,
+    level: Int,
+    sos: Int
+) -> Int:
     if bidi_bracket_overflow(workspace, start, end):
         return end - start
     let embedding: Int = bidi_direction_for_level(level)
@@ -509,7 +515,6 @@ func bidi_resolve_brackets(workspace: inout BidiWorkspace, start: Int, end: Int,
                 pair_count = pair_count + 1
                 stack_count = match_index
         index = bidi_sequence_next(workspace, index)
-
     var sort_index: Int = 1
     while sort_index < pair_count:
         let sort_open: Int = workspace.scratch[pair_base + sort_index * 2]
@@ -522,7 +527,6 @@ func bidi_resolve_brackets(workspace: inout BidiWorkspace, start: Int, end: Int,
         workspace.scratch[pair_base + sort_position * 2] = sort_open
         workspace.scratch[pair_base + sort_position * 2 + 1] = sort_close
         sort_index = sort_index + 1
-
     var pair_index: Int = 0
     while pair_index < pair_count:
         let resolved_open: Int = workspace.scratch[pair_base + pair_index * 2]
@@ -566,7 +570,14 @@ func bidi_resolve_brackets(workspace: inout BidiWorkspace, start: Int, end: Int,
         pair_index = pair_index + 1
     return 1
 
-func bidi_resolve_neutral(workspace: inout BidiWorkspace, start: Int, end: Int, level: Int, sos: Int, eos: Int) -> Int:
+func bidi_resolve_neutral(
+    workspace: inout BidiWorkspace,
+    start: Int,
+    end: Int,
+    level: Int,
+    sos: Int,
+    eos: Int
+) -> Int:
     let embedding: Int = bidi_direction_for_level(level)
     var index: Int = start
     var preceding: Int = sos
@@ -606,9 +617,8 @@ func bidi_resolve_levels(workspace: inout BidiWorkspace, start: Int, end: Int) -
                 workspace.visual[index * 2] = level + 1
             else if value == bidi_class_an() || value == bidi_class_en():
                 workspace.visual[index * 2] = level + 2
-        else:
-            if value == bidi_class_l() || value == bidi_class_an() || value == bidi_class_en():
-                workspace.visual[index * 2] = level + 1
+        else if value == bidi_class_l() || value == bidi_class_an() || value == bidi_class_en():
+            workspace.visual[index * 2] = level + 1
         index = bidi_sequence_next(workspace, index)
     return 1
 
@@ -717,7 +727,11 @@ func bidi_apply_l2(workspace: inout BidiWorkspace, count: Int) -> Int:
         level = level - 1
     return visual_count
 
-func bidi_resolve(buf: borrow TextBuffer, requested_paragraph_level: Int, workspace: inout BidiWorkspace) -> BidiResult:
+func bidi_resolve(
+    buf: borrow TextBuffer,
+    requested_paragraph_level: Int,
+    workspace: inout BidiWorkspace
+) -> BidiResult:
     if requested_paragraph_level < 0 || requested_paragraph_level > 2:
         return bidi_error(error_invalid_range())
     let count: Int = unicode_scalar_count(buf)
@@ -911,7 +925,11 @@ func line_resolved_class(codepoint: Int) -> Int:
         return lb_al()
     return value
 
-func line_break_decode(buf: borrow TextBuffer, workspace: inout LineBreakWorkspace, count: Int) -> Int:
+func line_break_decode(
+    buf: borrow TextBuffer,
+    workspace: inout LineBreakWorkspace,
+    count: Int
+) -> Int:
     var at: Int = 0
     var index: Int = 0
     while index < count:
@@ -977,7 +995,6 @@ func line_break_pair(workspace: borrow LineBreakWorkspace, boundary: Int, count:
     var previous_class: Int = left
     if previous_non_space >= 0:
         previous_class = workspace.classes[previous_non_space]
-
     if left == lb_cr() && right == lb_lf():
         return line_break_prohibited()
     if left == lb_bk() || left == lb_cr() || left == lb_lf() || left == lb_nl():
@@ -1000,7 +1017,6 @@ func line_break_pair(workspace: borrow LineBreakWorkspace, boundary: Int, count:
         return line_break_prohibited()
     if previous_class == lb_op():
         return line_break_prohibited()
-
     if previous_non_space >= 0 && workspace.classes[previous_non_space] == lb_qu() && line_quote_initial(line_rule_codepoint_at(workspace, previous_non_space)):
         let initial_quote_index: Int = line_rule_base_index(workspace, previous_non_space)
         let before_quote: Int = initial_quote_index - 1
@@ -1027,7 +1043,6 @@ func line_break_pair(workspace: borrow LineBreakWorkspace, boundary: Int, count:
         return line_break_prohibited()
     if left == lb_sp():
         return line_break_allowed()
-
     if right == lb_qu() && !line_quote_initial(right_codepoint):
         return line_break_prohibited()
     if left == lb_qu() && !line_quote_final(left_codepoint):
@@ -1051,7 +1066,6 @@ func line_break_pair(workspace: borrow LineBreakWorkspace, boundary: Int, count:
         return line_break_prohibited()
     if left == lb_cb() || right == lb_cb():
         return line_break_allowed()
-
     let left_is_hyphen: Bool = left == lb_hy() || left == lb_hh()
     if left_is_hyphen && lb_is_alpha(right):
         let hyphen_index: Int = line_rule_base_index(workspace, left_index)
@@ -1081,7 +1095,6 @@ func line_break_pair(workspace: borrow LineBreakWorkspace, boundary: Int, count:
     let right_is_affix: Bool = right == lb_pr() || right == lb_po()
     if left_is_affix && lb_is_alpha(right) || lb_is_alpha(left) && right_is_affix:
         return line_break_prohibited()
-
     let left_starts_number: Bool = left == lb_hy() || left == lb_is() || left == lb_nu()
     if left_starts_number && right == lb_nu():
         return line_break_prohibited()
@@ -1116,7 +1129,6 @@ func line_break_pair(workspace: borrow LineBreakWorkspace, boundary: Int, count:
             numeric_close_prefix = numeric_close_prefix - 1
         if numeric_close_prefix >= 0 && workspace.classes[numeric_close_prefix] == lb_nu():
             return line_break_prohibited()
-
     if left == lb_jl() && (right == lb_jl() || right == lb_jv() || right == lb_h2() || right == lb_h3()):
         return line_break_prohibited()
     let left_is_jv_h2: Bool = left == lb_jv() || left == lb_h2()
@@ -1132,7 +1144,6 @@ func line_break_pair(workspace: borrow LineBreakWorkspace, boundary: Int, count:
         return line_break_prohibited()
     if lb_is_alpha(left) && lb_is_alpha(right):
         return line_break_prohibited()
-
     if left == lb_ap() && (right == lb_ak() || right == lb_as() || right_codepoint == 9676):
         return line_break_prohibited()
     let left_is_brahmic: Bool = left == lb_ak() || left == lb_as() || left_codepoint == 9676
@@ -1174,7 +1185,10 @@ func line_break_pair(workspace: borrow LineBreakWorkspace, boundary: Int, count:
         return line_break_prohibited()
     return line_break_allowed()
 
-func line_break_resolve(buf: borrow TextBuffer, workspace: inout LineBreakWorkspace) -> LineBreakResult:
+func line_break_resolve(
+    buf: borrow TextBuffer,
+    workspace: inout LineBreakWorkspace
+) -> LineBreakResult:
     let count: Int = unicode_scalar_count(buf)
     if count < 0:
         return line_break_error(error_invalid_utf8())
@@ -1186,7 +1200,6 @@ func line_break_resolve(buf: borrow TextBuffer, workspace: inout LineBreakWorksp
         workspace.breaks[0] = line_break_mandatory()
         return LineBreakResult(ok: true, error: error_none(), scalar_count: 0)
     workspace.breaks[0] = line_break_prohibited()
-
     // LB9/LB10: retain prohibited boundaries before attached combining marks,
     // then inherit the base class for all later pair rules.
     var index: Int = 0
@@ -1203,7 +1216,6 @@ func line_break_resolve(buf: borrow TextBuffer, workspace: inout LineBreakWorksp
             else:
                 workspace.classes[index] = lb_al()
         index = index + 1
-
     var boundary: Int = 1
     while boundary < count:
         if workspace.breaks[boundary] != line_break_prohibited():

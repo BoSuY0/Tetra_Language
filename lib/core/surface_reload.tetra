@@ -38,7 +38,14 @@ func schema_words() -> Int:
     return 8
 
 func runtime(states: []i32, schemas: []i32) -> ReloadRuntime:
-    return ReloadRuntime(states: states, schemas: schemas, active_bank: 0, active_slots: 0, generation: 0, candidate_ticket: 0)
+    return ReloadRuntime(
+        states: states,
+        schemas: schemas,
+        active_bank: 0,
+        active_slots: 0,
+        generation: 0,
+        candidate_ticket: 0,
+    )
 
 func state_capacity(value: borrow ReloadRuntime) -> Int:
     return value.states.len / 2

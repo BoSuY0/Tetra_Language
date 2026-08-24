@@ -96,16 +96,23 @@ func max_device_dimension() -> Int:
     return 4096
 
 func fixed_maximum_equation() -> Int:
-    return raster_header_bytes() + raster_section_table_bytes() +
-        max_passes() * 64 + max_batches() * 128 + max_nodes() * 96 +
-        max_edges() * 32 + max_spans() * 64 + max_commits() * 64 +
-        max_cache_refs() * 128 + max_clip_snapshots() * 128 +
-        max_resource_refs() * 128
+    return raster_header_bytes() + raster_section_table_bytes() + max_passes() * 64 + max_batches() * 128 + max_nodes() * 96 + max_edges() * 32 + max_spans() * 64 + max_commits() * 64 + max_cache_refs() * 128 + max_clip_snapshots() * 128 + max_resource_refs() * 128
 
 func count_inside(value: Int, maximum: Int) -> Bool:
     return value >= 0 && value <= maximum
 
-func validate_capacity(passes: Int, batches: Int, nodes: Int, edges: Int, spans: Int, commits: Int, cache_refs: Int, clip_snapshots: Int, resource_refs: Int, immutable_bytes: Int) -> Int:
+func validate_capacity(
+    passes: Int,
+    batches: Int,
+    nodes: Int,
+    edges: Int,
+    spans: Int,
+    commits: Int,
+    cache_refs: Int,
+    clip_snapshots: Int,
+    resource_refs: Int,
+    immutable_bytes: Int
+) -> Int:
     if !count_inside(passes, max_passes()):
         return status_capacity()
     if !count_inside(batches, max_batches()):
@@ -157,7 +164,16 @@ func section_alignment(kind: Int) -> Int:
         return 16
     return 0
 
-func section_row_valid(index: Int, kind: Int, record_bytes: Int, alignment: Int, count: Int, offset: Int, bytes: Int, canonical_offset: Int) -> Bool:
+func section_row_valid(
+    index: Int,
+    kind: Int,
+    record_bytes: Int,
+    alignment: Int,
+    count: Int,
+    offset: Int,
+    bytes: Int,
+    canonical_offset: Int
+) -> Bool:
     if index < 0 || index >= raster_section_count() || kind != index + 1:
         return false
     if record_bytes != section_record_bytes(kind) || alignment != section_alignment(kind) || count < 0:
@@ -182,7 +198,15 @@ func first_edge_valid(pass_first_edge: Int, pass_edge_count: Int, node_first_edg
         return node_first_edge == none_id()
     return pass_first_edge >= 0 && pass_first_edge != none_id() && node_first_edge == pass_first_edge
 
-func exact_tile_valid(x: Int, y: Int, width: Int, height: Int, device_width: Int, device_height: Int, dpr: Int) -> Bool:
+func exact_tile_valid(
+    x: Int,
+    y: Int,
+    width: Int,
+    height: Int,
+    device_width: Int,
+    device_height: Int,
+    dpr: Int
+) -> Bool:
     if dpr != 1 && dpr != 2:
         return false
     if x < 0 || y < 0 || width <= 0 || height <= 0 || device_width <= 0 || device_height <= 0:
@@ -200,7 +224,19 @@ func exact_tile_valid(x: Int, y: Int, width: Int, height: Int, device_width: Int
         expected_height = device_height - y
     return x % tile == 0 && y % tile == 0 && width == expected_width && height == expected_height
 
-func cache_snapshot_entry_valid(slot_plus_one: Int, class: Int, slot_generation: Int, last_used_generation: Int, snapshot_generation: Int, entry_bytes: Int, accounted_bytes: Int, payload_offset: Int, expected_payload_offset: Int, privacy_matches: Bool, key_matches: Bool) -> Bool:
+func cache_snapshot_entry_valid(
+    slot_plus_one: Int,
+    class: Int,
+    slot_generation: Int,
+    last_used_generation: Int,
+    snapshot_generation: Int,
+    entry_bytes: Int,
+    accounted_bytes: Int,
+    payload_offset: Int,
+    expected_payload_offset: Int,
+    privacy_matches: Bool,
+    key_matches: Bool
+) -> Bool:
     if slot_plus_one <= 0 || class < 1 || class > 3 || slot_generation <= 0:
         return false
     if last_used_generation <= 0 || last_used_generation > snapshot_generation:
@@ -211,7 +247,18 @@ func cache_snapshot_entry_valid(slot_plus_one: Int, class: Int, slot_generation:
         return false
     return privacy_matches && key_matches
 
-func prepare_state(generation: Int, total_bytes: Int, section_count: Int, capacity_status: Int, source_digest_matches: Bool, descriptor_digest_matches: Bool, privacy_bound: Bool, partitions_valid: Bool, spans_disjoint: Bool, closures_valid: Bool) -> PreparedRasterPlanState:
+func prepare_state(
+    generation: Int,
+    total_bytes: Int,
+    section_count: Int,
+    capacity_status: Int,
+    source_digest_matches: Bool,
+    descriptor_digest_matches: Bool,
+    privacy_bound: Bool,
+    partitions_valid: Bool,
+    spans_disjoint: Bool,
+    closures_valid: Bool
+) -> PreparedRasterPlanState:
     var valid: Bool = generation > 0 && total_bytes > 0 && total_bytes <= raster_total_cap_bytes()
     if valid:
         valid = section_count == raster_section_count() && capacity_status == status_ok()
@@ -219,7 +266,14 @@ func prepare_state(generation: Int, total_bytes: Int, section_count: Int, capaci
         valid = source_digest_matches && descriptor_digest_matches && privacy_bound
     if valid:
         valid = partitions_valid && spans_disjoint && closures_valid
-    return PreparedRasterPlanState(generation: generation, total_bytes: total_bytes, section_count: section_count, privacy_bound: privacy_bound, validated: valid, published: false)
+    return PreparedRasterPlanState(
+        generation: generation,
+        total_bytes: total_bytes,
+        section_count: section_count,
+        privacy_bound: privacy_bound,
+        validated: valid,
+        published: false,
+    )
 
 func publish(value: inout PreparedRasterPlanState) -> Int:
     if !value.validated || !value.privacy_bound || value.published:

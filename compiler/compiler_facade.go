@@ -5073,14 +5073,55 @@ func stripStandaloneBlockComments(src []byte) []byte {
 	return []byte(strings.Join(out, "\n"))
 }
 
+type lineCommentAnchor struct {
+	selector string
+	prefix   bool
+	ordinal  int
+}
+
+func (anchor lineCommentAnchor) matches(line string) bool {
+	if anchor.prefix {
+		return strings.HasPrefix(line, anchor.selector)
+	}
+	return line == anchor.selector
+}
+
 type lineComments struct {
 	before   map[int][]string
+	anchors  map[int]lineCommentAnchor
 	trailing []string
 }
 
+func nextLineCommentAnchor(
+	line string,
+	occurrences map[string]int,
+) lineCommentAnchor {
+	selector := strings.TrimSpace(line)
+	prefix := false
+	if open := strings.IndexByte(selector, '('); open >= 0 {
+		selector = selector[:open+1]
+		prefix = true
+	}
+	key := "exact\x00" + selector
+	if prefix {
+		key = "prefix\x00" + selector
+	}
+	ordinal := occurrences[key]
+	occurrences[key] = ordinal + 1
+	return lineCommentAnchor{
+		selector: selector,
+		prefix:   prefix,
+		ordinal:  ordinal,
+	}
+}
+
 func collectLineComments(src []byte, filename string) (lineComments, error) {
-	out := lineComments{before: make(map[int][]string)}
+	out := lineComments{
+		before:  make(map[int][]string),
+		anchors: make(map[int]lineCommentAnchor),
+	}
 	var pending []string
+	anchorOccurrences := make(map[string]int)
 	codeLine := 0
 	protocolIndent := -1
 	lines := strings.Split(string(src), "\n")
@@ -5152,8 +5193,10 @@ func collectLineComments(src []byte, filename string) (lineComments, error) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
+		anchor := nextLineCommentAnchor(line, anchorOccurrences)
 		if len(pending) > 0 {
 			out.before[codeLine] = append(out.before[codeLine], pending...)
+			out.anchors[codeLine] = anchor
 			pending = nil
 		}
 		indent := len(line) - len(strings.TrimLeft(line, " \t"))
@@ -5401,16 +5444,68 @@ func applyLineComments(formatted []byte, comments lineComments) []byte {
 		return formatted
 	}
 	lines := strings.Split(strings.TrimSuffix(string(formatted), "\n"), "\n")
+	type anchoredGroup struct {
+		sourceCodeLine int
+		comments       []string
+	}
+	anchored := make(map[int][]anchoredGroup, len(comments.anchors))
+	anchoredCodeLines := make(map[int]struct{}, len(comments.anchors))
+	for codeLine, pending := range comments.before {
+		anchor, ok := comments.anchors[codeLine]
+		if !ok || anchor.selector == "" {
+			continue
+		}
+		formattedCodeLine := 0
+		ordinal := 0
+		target := -1
+		for _, line := range lines {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" {
+				continue
+			}
+			if anchor.matches(trimmed) {
+				if ordinal == anchor.ordinal {
+					target = formattedCodeLine
+					break
+				}
+				ordinal++
+			}
+			formattedCodeLine++
+		}
+		if target < 0 {
+			continue
+		}
+		anchored[target] = append(anchored[target], anchoredGroup{
+			sourceCodeLine: codeLine,
+			comments:       pending,
+		})
+		anchoredCodeLines[codeLine] = struct{}{}
+	}
+	for target := range anchored {
+		sort.Slice(anchored[target], func(i, j int) bool {
+			return anchored[target][i].sourceCodeLine < anchored[target][j].sourceCodeLine
+		})
+	}
 	var b bytes.Buffer
 	codeLine := 0
 	for _, line := range lines {
 		if strings.TrimSpace(line) != "" {
-			if pending := comments.before[codeLine]; len(pending) > 0 {
+			for _, group := range anchored[codeLine] {
 				indent := leadingWhitespace(line)
-				for _, comment := range pending {
+				for _, comment := range group.comments {
 					b.WriteString(indent)
 					b.WriteString(comment)
 					b.WriteByte('\n')
+				}
+			}
+			if _, moved := anchoredCodeLines[codeLine]; !moved {
+				if pending := comments.before[codeLine]; len(pending) > 0 {
+					indent := leadingWhitespace(line)
+					for _, comment := range pending {
+						b.WriteString(indent)
+						b.WriteString(comment)
+						b.WriteByte('\n')
+					}
 				}
 			}
 			codeLine++
@@ -5793,7 +5888,8 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 			typeParams = "<" + strings.Join(fn.TypeParams, ", ") + ">"
 		}
 		header := p.functionHeaderLayout(
-			"func", fn.Async, name+typeParams, fn.Params, fn.ReturnType, fn.HasThrows, fn.Throws,
+			"func", fn.Async, name+typeParams, fn.Params, fn.ReturnType,
+			fn.ReturnOwnership, fn.HasThrows, fn.Throws,
 		)
 		if fn.Public {
 			header.open = "pub " + header.open
@@ -5828,6 +5924,7 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 		name+typeParams,
 		fn.Params,
 		fn.ReturnType,
+		fn.ReturnOwnership,
 		fn.HasThrows,
 		fn.Throws,
 	)
@@ -5852,6 +5949,7 @@ func (p *sourcePrinter) protocolRequirementDecl(
 		sig.Name+typeParams,
 		sig.Params,
 		sig.ReturnType,
+		sig.ReturnOwnership,
 		sig.HasThrows,
 		sig.Throws,
 	)
@@ -6274,6 +6372,7 @@ func (p *sourcePrinter) functionHeaderLayout(
 	name string,
 	params []frontend.ParamDecl,
 	retType frontend.TypeRef,
+	returnOwnership string,
 	hasThrows bool,
 	throws frontend.TypeRef,
 ) functionHeaderLayout {
@@ -6294,7 +6393,11 @@ func (p *sourcePrinter) functionHeaderLayout(
 		open += " " + name
 	}
 	open += "("
-	close := ") -> " + formatTypeRef(retType)
+	formattedReturn := formatTypeRef(retType)
+	if returnOwnership != "" {
+		formattedReturn = returnOwnership + " " + formattedReturn
+	}
+	close := ") -> " + formattedReturn
 	if hasThrows {
 		close += " throws " + formatTypeRef(throws)
 	}
@@ -6307,6 +6410,7 @@ func (p *sourcePrinter) functionHeader(
 	name string,
 	params []frontend.ParamDecl,
 	retType frontend.TypeRef,
+	returnOwnership string,
 	hasThrows bool,
 	throws frontend.TypeRef,
 ) string {
@@ -6316,6 +6420,7 @@ func (p *sourcePrinter) functionHeader(
 		name,
 		params,
 		retType,
+		returnOwnership,
 		hasThrows,
 		throws,
 	).singleLine()
@@ -6411,6 +6516,7 @@ func (p *sourcePrinter) closureHeader(fn *frontend.FuncDecl) string {
 		"",
 		fn.Params,
 		fn.ReturnType,
+		fn.ReturnOwnership,
 		fn.HasThrows,
 		fn.Throws,
 	)
@@ -10193,10 +10299,10 @@ func TestRunnerSources(src []byte, filename string) ([]TestRunnerSource, error) 
 	if err != nil {
 		return nil, err
 	}
-	baseSrc := testRunnerBaseSource(file)
 	out := make([]TestRunnerSource, 0, len(file.Tests))
 	for i, test := range file.Tests {
 		var b strings.Builder
+		baseSrc := testRunnerBaseSource(file, test)
 		if baseSrc != "" {
 			b.WriteString(baseSrc)
 			b.WriteString("\n\n")
@@ -10228,22 +10334,247 @@ func TestRunnerSources(src []byte, filename string) ([]TestRunnerSource, error) 
 	return out, nil
 }
 
-func testRunnerBaseSource(file *frontend.FileAST) string {
+func testRunnerBaseSource(file *frontend.FileAST, test *frontend.TestDecl) string {
 	base := *file
 	base.Tests = nil
-	if len(base.Funcs) > 0 {
-		filtered := make([]*frontend.FuncDecl, 0, len(base.Funcs))
-		for _, fn := range base.Funcs {
-			if fn != nil && fn.Name == "main" {
-				continue
-			}
-			filtered = append(filtered, fn)
-		}
-		base.Funcs = filtered
-	}
+	base.Funcs = testRunnerReachableFunctions(file, test)
 	var p sourcePrinter
 	p.file(&base)
 	return strings.TrimSpace(p.b.String())
+}
+
+type testRunnerFunctionReachability struct {
+	module  string
+	byName  map[string][]*frontend.FuncDecl
+	reached map[*frontend.FuncDecl]bool
+	queue   []*frontend.FuncDecl
+}
+
+func testRunnerReachableFunctions(
+	file *frontend.FileAST,
+	test *frontend.TestDecl,
+) []*frontend.FuncDecl {
+	collector := testRunnerFunctionReachability{
+		module:  file.Module,
+		byName:  make(map[string][]*frontend.FuncDecl, len(file.Funcs)),
+		reached: make(map[*frontend.FuncDecl]bool, len(file.Funcs)),
+	}
+	for _, fn := range file.Funcs {
+		if fn == nil || fn.Name == "main" {
+			continue
+		}
+		collector.byName[fn.Name] = append(collector.byName[fn.Name], fn)
+	}
+	collector.collectRetainedDeclarationReferences(file)
+	if test != nil {
+		collector.collectStmts(test.Body)
+	}
+	for index := 0; index < len(collector.queue); index++ {
+		fn := collector.queue[index]
+		for _, clause := range fn.SemanticClauses {
+			collector.collectExpr(clause.Value)
+		}
+		collector.collectStmts(fn.Body)
+	}
+	reachable := make([]*frontend.FuncDecl, 0, len(collector.reached))
+	for _, fn := range file.Funcs {
+		if collector.reached[fn] {
+			reachable = append(reachable, fn)
+		}
+	}
+	return reachable
+}
+
+func (c *testRunnerFunctionReachability) reference(name string) {
+	name = strings.TrimSpace(name)
+	if c.module != "" {
+		name = strings.TrimPrefix(name, c.module+".")
+	}
+	for _, fn := range c.byName[name] {
+		if c.reached[fn] {
+			continue
+		}
+		c.reached[fn] = true
+		c.queue = append(c.queue, fn)
+	}
+}
+
+func (c *testRunnerFunctionReachability) collectRetainedDeclarationReferences(
+	file *frontend.FileAST,
+) {
+	for _, capsule := range file.Capsules {
+		if capsule == nil {
+			continue
+		}
+		for _, entry := range capsule.Entries {
+			c.collectExpr(entry.Value)
+		}
+	}
+	for _, global := range file.Globals {
+		if global != nil {
+			c.collectExpr(global.Init)
+		}
+	}
+	for _, state := range file.States {
+		if state == nil {
+			continue
+		}
+		for _, field := range state.Fields {
+			c.collectExpr(field.Init)
+		}
+	}
+	for _, view := range file.Views {
+		if view == nil {
+			continue
+		}
+		for _, binding := range view.Bindings {
+			c.collectExpr(binding.Value)
+		}
+		for _, command := range view.Commands {
+			c.collectStmts(command.Body)
+		}
+		for _, style := range view.Styles {
+			c.collectExpr(style.Value)
+		}
+		for _, accessibility := range view.Accessibility {
+			c.collectExpr(accessibility.Value)
+		}
+	}
+	for _, actor := range file.Actors {
+		if actor == nil {
+			continue
+		}
+		for _, field := range actor.Fields {
+			c.collectExpr(field.Init)
+		}
+		for _, method := range actor.Methods {
+			c.collectFunc(method)
+		}
+	}
+	for _, extension := range file.Extensions {
+		if extension == nil {
+			continue
+		}
+		for _, method := range extension.Methods {
+			c.collectFunc(method)
+		}
+	}
+}
+
+func (c *testRunnerFunctionReachability) collectFunc(fn *frontend.FuncDecl) {
+	if fn == nil {
+		return
+	}
+	for _, clause := range fn.SemanticClauses {
+		c.collectExpr(clause.Value)
+	}
+	c.collectStmts(fn.Body)
+}
+
+func (c *testRunnerFunctionReachability) collectStmts(stmts []frontend.Stmt) {
+	for _, stmt := range stmts {
+		switch s := stmt.(type) {
+		case *frontend.PrintStmt:
+			c.collectExpr(s.Value)
+		case *frontend.ReturnStmt:
+			c.collectExpr(s.Value)
+		case *frontend.ThrowStmt:
+			c.collectExpr(s.Value)
+		case *frontend.DeferStmt:
+			c.collectStmts(s.Body)
+		case *frontend.LetStmt:
+			c.collectExpr(s.Value)
+		case *frontend.AssignStmt:
+			c.collectExpr(s.Target)
+			c.collectExpr(s.Value)
+			c.collectExpr(s.CompoundValue)
+		case *frontend.IfStmt:
+			c.collectExpr(s.Cond)
+			c.collectStmts(s.Then)
+			c.collectStmts(s.Else)
+		case *frontend.IfLetStmt:
+			c.collectExpr(s.Pattern)
+			c.collectExpr(s.Value)
+			c.collectStmts(s.Then)
+			c.collectStmts(s.Else)
+		case *frontend.WhileStmt:
+			c.collectExpr(s.Cond)
+			c.collectStmts(s.Body)
+		case *frontend.ForRangeStmt:
+			c.collectExpr(s.Start)
+			c.collectExpr(s.End)
+			c.collectExpr(s.Iterable)
+			c.collectStmts(s.Body)
+		case *frontend.MatchStmt:
+			c.collectExpr(s.Value)
+			for _, matchCase := range s.Cases {
+				c.collectExpr(matchCase.Pattern)
+				c.collectExpr(matchCase.Guard)
+				c.collectStmts(matchCase.Body)
+			}
+		case *frontend.FreeStmt:
+			c.collectExpr(s.Value)
+		case *frontend.DropStmt:
+			c.collectExpr(s.Value)
+		case *frontend.UnsafeStmt:
+			c.collectStmts(s.Body)
+		case *frontend.IslandStmt:
+			c.collectExpr(s.Size)
+			c.collectStmts(s.Body)
+		case *frontend.ExprStmt:
+			c.collectExpr(s.Expr)
+		case *frontend.ExpectStmt:
+			c.collectExpr(s.Cond)
+		}
+	}
+}
+
+func (c *testRunnerFunctionReachability) collectExpr(expr frontend.Expr) {
+	switch e := expr.(type) {
+	case *frontend.IdentExpr:
+		c.reference(e.Name)
+	case *frontend.StringLitExpr:
+		c.reference(string(e.Value))
+	case *frontend.BinaryExpr:
+		c.collectExpr(e.Left)
+		c.collectExpr(e.Right)
+	case *frontend.UnaryExpr:
+		c.collectExpr(e.X)
+	case *frontend.TryExpr:
+		c.collectExpr(e.X)
+	case *frontend.AwaitExpr:
+		c.collectExpr(e.X)
+	case *frontend.CallExpr:
+		c.reference(e.Name)
+		for _, arg := range e.Args {
+			c.collectExpr(arg)
+		}
+	case *frontend.ClosureExpr:
+		c.collectFunc(e.Decl)
+	case *frontend.StructLitExpr:
+		for _, field := range e.Fields {
+			c.collectExpr(field.Value)
+		}
+	case *frontend.FieldAccessExpr:
+		c.collectExpr(e.Base)
+	case *frontend.IndexExpr:
+		c.collectExpr(e.Base)
+		c.collectExpr(e.Index)
+	case *frontend.MatchExpr:
+		c.collectExpr(e.Value)
+		for _, matchCase := range e.Cases {
+			c.collectExpr(matchCase.Pattern)
+			c.collectExpr(matchCase.Guard)
+			c.collectExpr(matchCase.Value)
+		}
+	case *frontend.CatchExpr:
+		c.collectExpr(e.Call)
+		for _, catchCase := range e.Cases {
+			c.collectExpr(catchCase.Pattern)
+			c.collectExpr(catchCase.Guard)
+			c.collectExpr(catchCase.Value)
+		}
+	}
 }
 
 func testRunnerUsesClause() string {

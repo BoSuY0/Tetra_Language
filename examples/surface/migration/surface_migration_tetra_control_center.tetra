@@ -190,7 +190,17 @@ func flagship_root_block(rect: surface.Rect) -> block.LegacyBlock:
     let props: block.LegacyBlockProps = block.props(block.layout_overlay(rect, 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_region(24), block.asset_none())
     return block.make(block.id(1), block.id_none(), props)
 
-func build_flagship_recipe_evidence(active_screen: Int, selected_profile: Int, dry_run: Bool, refresh_count: Int, command_open: Bool, settings_edit_count: Int, selected_log: Int, error_retry_count: Int, blocked_dialog_open: Bool) -> FlagshipRecipeEvidence
+func build_flagship_recipe_evidence(
+    active_screen: Int,
+    selected_profile: Int,
+    dry_run: Bool,
+    refresh_count: Int,
+    command_open: Bool,
+    settings_edit_count: Int,
+    selected_log: Int,
+    error_retry_count: Int,
+    blocked_dialog_open: Bool
+) -> FlagshipRecipeEvidence
 uses alloc, mem:
     let root_rect: surface.Rect = surface.Rect(x: 0, y: 0, w: 1180, h: 760)
     let shell_rect: surface.Rect = surface.Rect(x: 0, y: 0, w: 1180, h: 760)
@@ -364,8 +374,28 @@ uses alloc, mem:
     let metrics_ok: Bool = metric == 12 && toast == 13 && tab == 14 && empty == 15
     let action_ids_ok: Bool = rebuild == 16 && profile == 17 && app_state == 18
     if shell_ok && dashboard_ok && status_ids_ok && metrics_ok && action_ids_ok:
-        return FlagshipRecipeEvidence(recipe_count: 16, block_count: block.tree_len(tree), product_surface_count: 9, interaction_count: interaction_count, app_shell_state_count: app_shell_state_count, tree_status: valid, recipes_safe: recipes_safe, expansions_valid: expansions_valid, a11y_projection: morph.accessibility_projection_ok(18, 7, 18))
-    return FlagshipRecipeEvidence(recipe_count: 0, block_count: block.tree_len(tree), product_surface_count: 0, interaction_count: interaction_count, app_shell_state_count: app_shell_state_count, tree_status: valid, recipes_safe: false, expansions_valid: false, a11y_projection: false)
+        return FlagshipRecipeEvidence(
+            recipe_count: 16,
+            block_count: block.tree_len(tree),
+            product_surface_count: 9,
+            interaction_count: interaction_count,
+            app_shell_state_count: app_shell_state_count,
+            tree_status: valid,
+            recipes_safe: recipes_safe,
+            expansions_valid: expansions_valid,
+            a11y_projection: morph.accessibility_projection_ok(18, 7, 18),
+        )
+    return FlagshipRecipeEvidence(
+        recipe_count: 0,
+        block_count: block.tree_len(tree),
+        product_surface_count: 0,
+        interaction_count: interaction_count,
+        app_shell_state_count: app_shell_state_count,
+        tree_status: valid,
+        recipes_safe: false,
+        expansions_valid: false,
+        a11y_projection: false,
+    )
 
 func bool_count(value: Bool) -> Int:
     if value:
@@ -388,25 +418,125 @@ func rect_contains(rect: surface.Rect, x: Int, y: Int) -> Bool:
 
 func main() -> Int
 uses alloc, mem, surface:
-    var app: ControlCenterSurface = ControlCenterSurface(activeScreen: 1, selectedProfile: 2, dryRunEnabled: true, refreshCount: 0, commandPaletteOpen: false, settingsEditCount: 0, selectedLog: 0, errorRetryCount: 0, blockedDialogOpen: false)
+    var app: ControlCenterSurface = ControlCenterSurface(
+        activeScreen: 1,
+        selectedProfile: 2,
+        dryRunEnabled: true,
+        refreshCount: 0,
+        commandPaletteOpen: false,
+        settingsEditCount: 0,
+        selectedLog: 0,
+        errorRetryCount: 0,
+        blockedDialogOpen: false,
+    )
     var win: surface.Surface = surface.open("Surface Migration Control Center", 1180, 760)
-    let open_profiles: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 48, y: 140, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 1, text_len: 0)
+    let open_profiles: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 48,
+        y: 140,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 1,
+        text_len: 0,
+    )
     let profiles_status: Int = ControlCenterSurface.event(app, open_profiles)
-    let choose_performance: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 580, y: 264, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 2, text_len: 0)
+    let choose_performance: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 580,
+        y: 264,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 2,
+        text_len: 0,
+    )
     let performance_status: Int = ControlCenterSurface.event(app, choose_performance)
-    let toggle_dry_run: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 300, y: 336, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 3, text_len: 0)
+    let toggle_dry_run: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 300,
+        y: 336,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 3,
+        text_len: 0,
+    )
     let dry_run_status: Int = ControlCenterSurface.event(app, toggle_dry_run)
-    let refresh: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 480, y: 336, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 4, text_len: 0)
+    let refresh: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 480,
+        y: 336,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 4,
+        text_len: 0,
+    )
     let refresh_status: Int = ControlCenterSurface.event(app, refresh)
-    let open_command: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 680, y: 336, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 5, text_len: 0)
+    let open_command: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 680,
+        y: 336,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 5,
+        text_len: 0,
+    )
     let command_status: Int = ControlCenterSurface.event(app, open_command)
-    let edit_settings: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 300, y: 400, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 6, text_len: 0)
+    let edit_settings: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 300,
+        y: 400,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 6,
+        text_len: 0,
+    )
     let settings_status: Int = ControlCenterSurface.event(app, edit_settings)
-    let select_log: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 320, y: 452, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 7, text_len: 0)
+    let select_log: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 320,
+        y: 452,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 7,
+        text_len: 0,
+    )
     let log_status: Int = ControlCenterSurface.event(app, select_log)
-    let retry_error: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 680, y: 452, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 8, text_len: 0)
+    let retry_error: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 680,
+        y: 452,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 8,
+        text_len: 0,
+    )
     let error_status: Int = ControlCenterSurface.event(app, retry_error)
-    let open_blocked_dialog: surface.Event = surface.Event(kind: surface.event_mouse_up(), x: 840, y: 336, button: 1, key: 0, width: 1180, height: 760, timestamp_ms: 9, text_len: 0)
+    let open_blocked_dialog: surface.Event = surface.Event(
+        kind: surface.event_mouse_up(),
+        x: 840,
+        y: 336,
+        button: 1,
+        key: 0,
+        width: 1180,
+        height: 760,
+        timestamp_ms: 9,
+        text_len: 0,
+    )
     let blocked_dialog_status: Int = ControlCenterSurface.event(app, open_blocked_dialog)
     let a: Int = app.activeScreen
     let p: Int = app.selectedProfile

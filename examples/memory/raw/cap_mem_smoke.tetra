@@ -4,11 +4,7 @@ uses alloc, capability, mem:
     unsafe:
         var mem: cap.mem = core.cap_mem()
         let raw_allocator_1: raw.Allocator = core.memrt_allocator(mem)
-        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
-            raw.Layout(bytes: 8, alignment: 16),
-            raw_allocator_1,
-            mem
-        )
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 16), raw_allocator_1, mem)
         var p: ptr = core.borrow_raw(raw_allocation_1)
         var q: ptr = core.ptr_add(p, 4, mem)
         var _: i32 = core.store_i32(q, 123, mem)

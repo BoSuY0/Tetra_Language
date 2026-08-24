@@ -34,7 +34,13 @@ struct ActionBlock:
     labelled_by: Int
     action: Int
 
-func make_block(id_value: Int, parent_value: Int, rect: surface.Rect, a11y: block.AccessibilitySpec, clickable: Bool) -> block.LegacyBlock:
+func make_block(
+    id_value: Int,
+    parent_value: Int,
+    rect: surface.Rect,
+    a11y: block.AccessibilitySpec,
+    clickable: Bool
+) -> block.LegacyBlock:
     var input: block.InputSpec = block.input_none()
     var event: block.EventSpec = block.event_none()
     if clickable:
@@ -114,12 +120,25 @@ uses alloc, mem, surface:
     let a11y0: Int = block.id_value(block.tree_accessibility_order_at(tree, 0))
     let a11y1: Int = block.id_value(block.tree_accessibility_order_at(tree, 1))
     let a11y2: Int = block.id_value(block.tree_accessibility_order_at(tree, 2))
-    let app: BlockSystemApp = BlockSystemApp(focused_id: focus0, reading_order_checked: block.accessibility_reading_order_matches(0, 1), platform_claim: block.accessibility_metadata_claim_scoped(false, false, false))
+    let app: BlockSystemApp = BlockSystemApp(
+        focused_id: focus0,
+        reading_order_checked: block.accessibility_reading_order_matches(0, 1),
+        platform_claim: block.accessibility_metadata_claim_scoped(false, false, false),
+    )
     let layout: BlockLayoutApp = BlockLayoutApp(width: 480, height: 260, scroll_y: 32)
     let panel_state: PanelBlock = PanelBlock(id: panel, child_count: 3)
     let scroll_state: ScrollBlock = ScrollBlock(id: 7, scroll_y: 32)
-    let label_state: LabelBlock = LabelBlock(id: label, text_len: label_a11y.label_len, label_for: block.id_value(label_a11y.described_by))
-    let submit_state: ActionBlock = ActionBlock(id: submit, label_len: submit_a11y.label_len, labelled_by: block.id_value(submit_a11y.labelled_by), action: submit_a11y.actions)
+    let label_state: LabelBlock = LabelBlock(
+        id: label,
+        text_len: label_a11y.label_len,
+        label_for: block.id_value(label_a11y.described_by),
+    )
+    let submit_state: ActionBlock = ActionBlock(
+        id: submit,
+        label_len: submit_a11y.label_len,
+        labelled_by: block.id_value(submit_a11y.labelled_by),
+        action: submit_a11y.actions,
+    )
     var win: surface.Surface = surface.open("Surface Block System", 320, 200)
     var before_frame: surface.Frame = surface.begin_frame(win)
     var before_ctx: draw.DrawContext = draw.DrawContext(frame: before_frame)

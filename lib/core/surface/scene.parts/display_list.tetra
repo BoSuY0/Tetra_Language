@@ -84,7 +84,14 @@ func display_op_pop_layer() -> Int:
     return 20
 
 func display_list_init(words: []i32, spans: []i32) -> DisplayList:
-    return DisplayList(words: words, spans: spans, generation: 0, active_bank: 0, active_words_len: 0, active_span_len: 0)
+    return DisplayList(
+        words: words,
+        spans: spans,
+        generation: 0,
+        active_bank: 0,
+        active_words_len: 0,
+        active_span_len: 0,
+    )
 
 func glyph_run_table(runs: []i32, glyphs: []i32, count: Int) -> GlyphRunTable:
     return GlyphRunTable(runs: runs, glyphs: glyphs, count: count, stride: 7)
@@ -160,7 +167,23 @@ func display_list_begin(list: inout DisplayList, generation: Int) -> Int:
     list.spans[span_base + 1] = 0
     return error_ok()
 
-func display_payload_value(index: Int, p0: Int, p1: Int, p2: Int, p3: Int, p4: Int, p5: Int, p6: Int, p7: Int, p8: Int, p9: Int, p10: Int, p11: Int, p12: Int, p13: Int) -> Int:
+func display_payload_value(
+    index: Int,
+    p0: Int,
+    p1: Int,
+    p2: Int,
+    p3: Int,
+    p4: Int,
+    p5: Int,
+    p6: Int,
+    p7: Int,
+    p8: Int,
+    p9: Int,
+    p10: Int,
+    p11: Int,
+    p12: Int,
+    p13: Int
+) -> Int:
     if index == 0:
         return p0
     if index == 1:
@@ -189,7 +212,11 @@ func display_payload_value(index: Int, p0: Int, p1: Int, p2: Int, p3: Int, p4: I
         return p12
     return p13
 
-func display_draft_restore_translation_axis(list: borrow DisplayList, current_start: Int, visual_field: Int) -> Int:
+func display_draft_restore_translation_axis(
+    list: borrow DisplayList,
+    current_start: Int,
+    visual_field: Int
+) -> Int:
     var depth: Int = 0
     var cursor: Int = display_header_stride()
     while cursor < current_start:
@@ -229,7 +256,12 @@ func display_max(left: Int, right: Int) -> Int:
         return left
     return right
 
-func display_draft_update_translation(list: inout DisplayList, base: Int, opcode: Int, payload_count: Int) -> Int:
+func display_draft_update_translation(
+    list: inout DisplayList,
+    base: Int,
+    opcode: Int,
+    payload_count: Int
+) -> Int:
     if opcode == display_op_transform() && payload_count == 6:
         let next_a: Int = list.words[base + display_command_header_stride()]
         let next_b: Int = list.words[base + display_command_header_stride() + 1]
@@ -263,7 +295,26 @@ func display_draft_update_translation(list: inout DisplayList, base: Int, opcode
         let _restore_matrix_c: Int = display_draft_put(list, 10, display_draft_restore_translation_axis(list, current_start, 11))
     return error_ok()
 
-func display_list_append_payload(list: inout DisplayList, opcode: Int, node: NodeRef, payload_count: Int, p0: Int, p1: Int, p2: Int, p3: Int, p4: Int, p5: Int, p6: Int, p7: Int, p8: Int, p9: Int, p10: Int, p11: Int, p12: Int, p13: Int) -> Int:
+func display_list_append_payload(
+    list: inout DisplayList,
+    opcode: Int,
+    node: NodeRef,
+    payload_count: Int,
+    p0: Int,
+    p1: Int,
+    p2: Int,
+    p3: Int,
+    p4: Int,
+    p5: Int,
+    p6: Int,
+    p7: Int,
+    p8: Int,
+    p9: Int,
+    p10: Int,
+    p11: Int,
+    p12: Int,
+    p13: Int
+) -> Int:
     if display_draft_get(list, 0) != display_magic():
         return error_state()
     if display_draft_get(list, 4) != error_ok():
@@ -304,7 +355,12 @@ func display_list_append_payload(list: inout DisplayList, opcode: Int, node: Nod
     let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
     return error_ok()
 
-func display_list_append_words(list: inout DisplayList, opcode: Int, node: NodeRef, payload: borrow []i32) -> Int:
+func display_list_append_words(
+    list: inout DisplayList,
+    opcode: Int,
+    node: NodeRef,
+    payload: borrow []i32
+) -> Int:
     if display_draft_get(list, 0) != display_magic():
         return error_state()
     if display_draft_get(list, 4) != error_ok():
@@ -343,7 +399,13 @@ func display_list_append_words(list: inout DisplayList, opcode: Int, node: NodeR
     let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
     return error_ok()
 
-func display_image_payload_value(arena: borrow SceneArena, scene: ResolvedScene, asset_slot: Int, box: LayoutBox, index: Int) -> Int:
+func display_image_payload_value(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    asset_slot: Int,
+    box: LayoutBox,
+    index: Int
+) -> Int:
     if index == 0:
         return box.x
     if index == 1:
@@ -356,7 +418,14 @@ func display_image_payload_value(arena: borrow SceneArena, scene: ResolvedScene,
     // encoded byte length and content type. The tag is implicit in the opcode.
     return resolved_get(arena, scene, asset_slot + index - 3)
 
-func display_list_append_image(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, asset_slot: Int, box: LayoutBox) -> Int:
+func display_list_append_image(
+    list: inout DisplayList,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef,
+    asset_slot: Int,
+    box: LayoutBox
+) -> Int:
     if display_draft_get(list, 0) != display_magic():
         return error_state()
     if display_draft_get(list, 4) != error_ok():
@@ -399,7 +468,14 @@ func display_pack_rgba(red: Int, green: Int, blue: Int, alpha: Int) -> Int:
         return low - (256 - red) * 16777216
     return low + red * 16777216
 
-func display_path_payload_value(arena: borrow SceneArena, scene: ResolvedScene, asset_slot: Int, paint_slot: Int, box: LayoutBox, index: Int) -> Int:
+func display_path_payload_value(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    asset_slot: Int,
+    paint_slot: Int,
+    box: LayoutBox,
+    index: Int
+) -> Int:
     if index == 0:
         return box.x
     if index == 1:
@@ -422,7 +498,15 @@ func display_path_payload_value(arena: borrow SceneArena, scene: ResolvedScene, 
         return resolved_get(arena, scene, asset_slot + 10) * 64
     return resolved_get(arena, scene, asset_slot + 11) * 64
 
-func display_list_append_fill_path(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, asset_slot: Int, paint_slot: Int, box: LayoutBox) -> Int:
+func display_list_append_fill_path(
+    list: inout DisplayList,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef,
+    asset_slot: Int,
+    paint_slot: Int,
+    box: LayoutBox
+) -> Int:
     if display_draft_get(list, 0) != display_magic():
         return error_state()
     if display_draft_get(list, 4) != error_ok():
@@ -463,12 +547,29 @@ func display_list_append_fill_path(list: inout DisplayList, arena: borrow SceneA
     let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
     return error_ok()
 
-func display_path_stroke_payload_value(arena: borrow SceneArena, scene: ResolvedScene, asset_slot: Int, paint_slot: Int, box: LayoutBox, stroke_width: Int, index: Int) -> Int:
+func display_path_stroke_payload_value(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    asset_slot: Int,
+    paint_slot: Int,
+    box: LayoutBox,
+    stroke_width: Int,
+    index: Int
+) -> Int:
     if index == 13:
         return stroke_width
     return display_path_payload_value(arena, scene, asset_slot, paint_slot, box, index)
 
-func display_list_append_stroke_path(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, asset_slot: Int, paint_slot: Int, box: LayoutBox, stroke_width: Int) -> Int:
+func display_list_append_stroke_path(
+    list: inout DisplayList,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef,
+    asset_slot: Int,
+    paint_slot: Int,
+    box: LayoutBox,
+    stroke_width: Int
+) -> Int:
     if display_draft_get(list, 0) != display_magic():
         return error_state()
     if display_draft_get(list, 4) != error_ok():
@@ -505,7 +606,15 @@ func display_list_append_stroke_path(list: inout DisplayList, arena: borrow Scen
     let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
     return error_ok()
 
-func display_list_append_clip_path(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, asset_slot: Int, paint_slot: Int, box: LayoutBox) -> Int:
+func display_list_append_clip_path(
+    list: inout DisplayList,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef,
+    asset_slot: Int,
+    paint_slot: Int,
+    box: LayoutBox
+) -> Int:
     if display_draft_get(list, 0) != display_magic():
         return error_state()
     if display_draft_get(list, 4) != error_ok():
@@ -542,13 +651,32 @@ func display_list_append_clip_path(list: inout DisplayList, arena: borrow SceneA
     let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
     return error_ok()
 
-func display_list_append(list: inout DisplayList, opcode: Int, node: NodeRef, p0: Int, p1: Int, p2: Int, p3: Int, p4: Int, p5: Int, p6: Int, p7: Int) -> Int:
+func display_list_append(
+    list: inout DisplayList,
+    opcode: Int,
+    node: NodeRef,
+    p0: Int,
+    p1: Int,
+    p2: Int,
+    p3: Int,
+    p4: Int,
+    p5: Int,
+    p6: Int,
+    p7: Int
+) -> Int:
     var payload_count: Int = 8
     if opcode == display_op_save() || opcode == display_op_restore() || opcode == display_op_pop_layer():
         payload_count = 0
     return display_list_append_payload(list, opcode, node, payload_count, p0, p1, p2, p3, p4, p5, p6, p7, 0, 0, 0, 0, 0, 0)
 
-func display_list_append_span(list: inout DisplayList, node_key: Key, command_start: Int, command_count: Int, hash_hi: Int, hash_lo: Int) -> Int:
+func display_list_append_span(
+    list: inout DisplayList,
+    node_key: Key,
+    command_start: Int,
+    command_count: Int,
+    hash_hi: Int,
+    hash_lo: Int
+) -> Int:
     if display_draft_get(list, 4) != error_ok() || key_is_none(node_key) || command_start < 0 || command_count <= 0 || command_start > display_draft_get(list, 3) - command_count:
         return display_draft_fail(list, error_invalid())
     let span_base: Int = display_draft_spans_base(list)
@@ -672,7 +800,11 @@ func display_list_command_node_slot(list: borrow DisplayList, index: Int) -> Int
         return -1
     return list.words[display_active_words_base(list) + start + 2]
 
-func display_list_command_payload_at(list: borrow DisplayList, index: Int, payload_index: Int) -> Int:
+func display_list_command_payload_at(
+    list: borrow DisplayList,
+    index: Int,
+    payload_index: Int
+) -> Int:
     let start: Int = display_list_command_start(list, index)
     if start < 0 || payload_index < 0:
         return 0
@@ -681,18 +813,25 @@ func display_list_command_payload_at(list: borrow DisplayList, index: Int, paylo
         return 0
     return list.words[display_active_words_base(list) + start + display_command_header_stride() + payload_index]
 
-func display_draft_payload_at(list: borrow DisplayList, base: Int, payload_count: Int, index: Int) -> Int:
+func display_draft_payload_at(
+    list: borrow DisplayList,
+    base: Int,
+    payload_count: Int,
+    index: Int
+) -> Int:
     if index < 0 || index >= payload_count:
         return 0
     return list.words[base + display_command_header_stride() + index]
 
 func display_opcode_has_rect_visual_bounds(opcode: Int) -> Bool:
-    return opcode == display_op_fill_rect() || opcode == display_op_fill_rrect() ||
-        opcode == display_op_stroke_rect() || opcode == display_op_stroke_rrect() ||
-        opcode == display_op_border_rrect() ||
-        opcode == display_op_glyph_run() || opcode == display_op_image() || opcode == display_op_icon() || opcode == display_op_fill_path()
+    return opcode == display_op_fill_rect() || opcode == display_op_fill_rrect() || opcode == display_op_stroke_rect() || opcode == display_op_stroke_rrect() || opcode == display_op_border_rrect() || opcode == display_op_glyph_run() || opcode == display_op_image() || opcode == display_op_icon() || opcode == display_op_fill_path()
 
-func display_draft_write_visual_bounds(list: inout DisplayList, base: Int, opcode: Int, payload_count: Int) -> Int:
+func display_draft_write_visual_bounds(
+    list: inout DisplayList,
+    base: Int,
+    opcode: Int,
+    payload_count: Int
+) -> Int:
     var x: Int = 0
     var y: Int = 0
     var width: Int = 0
@@ -879,7 +1018,7 @@ func glyph_run_find(table: borrow GlyphRunTable, wanted: Key) -> Int:
     return glyph_run_find_from(table, wanted, 0)
 
 func glyph_run_advance(table: borrow GlyphRunTable, run_index: Int, field: Int) -> Fixed26_6:
-    if run_index < 0 || run_index >= table.count || (field != 2 && field != 3):
+    if run_index < 0 || run_index >= table.count || field != 2 && field != 3:
         return Fixed26_6(value: 0, error: error_invalid())
     let run_base: Int = run_index * table.stride
     let glyph_start: Int = table.runs[run_base + 2]
@@ -896,7 +1035,12 @@ func glyph_run_advance(table: borrow GlyphRunTable, run_index: Int, field: Int) 
         glyph_index = glyph_index + 1
     return Fixed26_6(value: total, error: error_ok())
 
-func display_resolved_paint_value(arena: borrow SceneArena, scene: ResolvedScene, slot: Int, field: Int) -> Int:
+func display_resolved_paint_value(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    slot: Int,
+    field: Int
+) -> Int:
     let tag: Int = resolved_record_tag_at(arena, scene, slot)
     if tag == tag_paint_style() && field >= 0 && field < paint_style_stride() - 1:
         return resolved_get(arena, scene, slot + 1 + field)
@@ -904,7 +1048,17 @@ func display_resolved_paint_value(arena: borrow SceneArena, scene: ResolvedScene
         return resolved_get(arena, scene, slot + 2 + field)
     return 0
 
-func display_gradient_payload_value(index: Int, arena: borrow SceneArena, scene: ResolvedScene, paint_slot: Int, box: LayoutBox, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int) -> Int:
+func display_gradient_payload_value(
+    index: Int,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    paint_slot: Int,
+    box: LayoutBox,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int
+) -> Int:
     if index == 0:
         return display_resolved_paint_value(arena, scene, paint_slot, 14)
     if index == 1:
@@ -925,7 +1079,18 @@ func display_gradient_payload_value(index: Int, arena: borrow SceneArena, scene:
         return radius_br
     return radius_bl
 
-func display_list_append_gradient_rrect(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, node: NodeRef, paint_slot: Int, box: LayoutBox, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int) -> Int:
+func display_list_append_gradient_rrect(
+    list: inout DisplayList,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    node: NodeRef,
+    paint_slot: Int,
+    box: LayoutBox,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int
+) -> Int:
     if display_draft_get(list, 0) != display_magic():
         return error_state()
     if display_draft_get(list, 4) != error_ok():
@@ -960,7 +1125,21 @@ func display_list_append_gradient_rrect(list: inout DisplayList, arena: borrow S
     let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
     return error_ok()
 
-func display_shadow_payload_value(index: Int, box: LayoutBox, rgba: Int, offset_x: Int, offset_y: Int, blur: Int, spread: Int, flags: Int, opacity: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int) -> Int:
+func display_shadow_payload_value(
+    index: Int,
+    box: LayoutBox,
+    rgba: Int,
+    offset_x: Int,
+    offset_y: Int,
+    blur: Int,
+    spread: Int,
+    flags: Int,
+    opacity: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int
+) -> Int:
     if index == 0:
         return box.x
     if index == 1:
@@ -991,7 +1170,22 @@ func display_shadow_payload_value(index: Int, box: LayoutBox, rgba: Int, offset_
         return radius_br
     return radius_bl
 
-func display_list_append_shadow_rrect(list: inout DisplayList, node: NodeRef, box: LayoutBox, rgba: Int, offset_x: Int, offset_y: Int, blur: Int, spread: Int, flags: Int, opacity: Int, radius_tl: Int, radius_tr: Int, radius_br: Int, radius_bl: Int) -> Int:
+func display_list_append_shadow_rrect(
+    list: inout DisplayList,
+    node: NodeRef,
+    box: LayoutBox,
+    rgba: Int,
+    offset_x: Int,
+    offset_y: Int,
+    blur: Int,
+    spread: Int,
+    flags: Int,
+    opacity: Int,
+    radius_tl: Int,
+    radius_tr: Int,
+    radius_br: Int,
+    radius_bl: Int
+) -> Int:
     if display_draft_get(list, 0) != display_magic():
         return error_state()
     if display_draft_get(list, 4) != error_ok():
@@ -1026,7 +1220,14 @@ func display_list_append_shadow_rrect(list: inout DisplayList, node: NodeRef, bo
     let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
     return error_ok()
 
-func display_list_append_glyph_run(list: inout DisplayList, node: NodeRef, box: LayoutBox, text_slot: Int, table: borrow GlyphRunTable, run_index: Int) -> Int:
+func display_list_append_glyph_run(
+    list: inout DisplayList,
+    node: NodeRef,
+    box: LayoutBox,
+    text_slot: Int,
+    table: borrow GlyphRunTable,
+    run_index: Int
+) -> Int:
     if display_draft_get(list, 0) != display_magic() || run_index < 0 || run_index >= table.count:
         return error_state()
     if display_draft_get(list, 4) != error_ok():
@@ -1099,7 +1300,11 @@ func display_list_append_glyph_run(list: inout DisplayList, node: NodeRef, box: 
     let _count: Int = display_draft_put(list, 3, display_draft_get(list, 3) + 1)
     return error_ok()
 
-func display_next_paint_index(cache: borrow LayoutCache, previous_z: Int, previous_index: Int) -> Int:
+func display_next_paint_index(
+    cache: borrow LayoutCache,
+    previous_z: Int,
+    previous_index: Int
+) -> Int:
     var candidate: Int = -1
     var candidate_z: Int = 2147483647
     var index: Int = 0
@@ -1135,7 +1340,15 @@ func motion_override_find_words(words: borrow []i32, count: Int, wanted: Key) ->
         index = index + 1
     return -1
 
-func motion_override_put(overrides: inout MotionOverrides, wanted: Key, translate_x: Int, translate_y: Int, scale_x: Int, scale_y: Int, opacity: Int) -> Int:
+func motion_override_put(
+    overrides: inout MotionOverrides,
+    wanted: Key,
+    translate_x: Int,
+    translate_y: Int,
+    scale_x: Int,
+    scale_y: Int,
+    opacity: Int
+) -> Int:
     if overrides.generation <= 0 || key_is_none(wanted) || scale_x <= 0 || scale_y <= 0 || scale_x > 262144 || scale_y > 262144 || opacity < 0 || opacity > 255:
         return error_invalid()
     var index: Int = motion_override_find_words(overrides.words, overrides.count, wanted)
@@ -1155,7 +1368,13 @@ func motion_override_put(overrides: inout MotionOverrides, wanted: Key, translat
     overrides.words[base + 7] = 0
     return error_ok()
 
-func display_list_append_clip_for_index(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, index: Int) -> Int:
+func display_list_append_clip_for_index(
+    list: inout DisplayList,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    index: Int
+) -> Int:
     if index < 0 || index >= cache.count:
         return error_invalid()
     let node: NodeRef = resolved_node_at(arena, scene, index)
@@ -1169,7 +1388,16 @@ func display_list_append_clip_for_index(list: inout DisplayList, arena: borrow S
         return display_list_append_clip_path(list, arena, scene, node, asset_slot, paint_slot, box)
     return display_list_append_payload(list, display_op_clip_rrect(), node, 8, box.x, box.y, box.width, box.height, display_resolved_paint_value(arena, scene, paint_slot, 10), display_resolved_paint_value(arena, scene, paint_slot, 11), display_resolved_paint_value(arena, scene, paint_slot, 12), display_resolved_paint_value(arena, scene, paint_slot, 13), 0, 0, 0, 0, 0, 0)
 
-func display_list_build_with_motion(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, runs: borrow GlyphRunTable, override_words: borrow []i32, override_count: Int, override_generation: Int) -> Int:
+func display_list_build_with_motion(
+    list: inout DisplayList,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    runs: borrow GlyphRunTable,
+    override_words: borrow []i32,
+    override_count: Int,
+    override_generation: Int
+) -> Int:
     if !resolved_scene_valid(arena, scene) || cache.generation != scene.epoch || cache.count != resolved_node_count(arena, scene):
         return error_state()
     if override_count < 0 || override_count > override_words.len / motion_override_stride() || override_count > 0 && override_generation != scene.epoch:
@@ -1289,7 +1517,16 @@ func display_list_build_with_motion(list: inout DisplayList, arena: borrow Scene
                 if runs.runs[run_base + 5] != resolved_get(arena, scene, text_style_slot + 2) || runs.runs[run_base + 6] != resolved_get(arena, scene, text_style_slot + 6):
                     let _text_style_mismatch: Int = display_draft_fail(list, error_invalid())
                     return display_list_commit(list)
-                let run_box: LayoutBox = LayoutBox(x: run_x, y: run_y, width: box.content_width, height: run_line_height, content_width: box.content_width, content_height: box.content_height, z_index: box.z_index, flags: box.flags)
+                let run_box: LayoutBox = LayoutBox(
+                    x: run_x,
+                    y: run_y,
+                    width: box.content_width,
+                    height: run_line_height,
+                    content_width: box.content_width,
+                    content_height: box.content_height,
+                    z_index: box.z_index,
+                    flags: box.flags,
+                )
                 if display_list_append_glyph_run(list, node, run_box, text_slot, runs, next_run) != error_ok():
                     return display_list_commit(list)
                 let advance_x: Fixed26_6 = glyph_run_advance(runs, next_run, 2)
@@ -1337,8 +1574,21 @@ func display_list_build_with_motion(list: inout DisplayList, arena: borrow Scene
         paint_order = paint_order + 1
     return display_list_commit(list)
 
-func display_list_build(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, runs: borrow GlyphRunTable) -> Int:
+func display_list_build(
+    list: inout DisplayList,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    runs: borrow GlyphRunTable
+) -> Int:
     return display_list_build_with_motion(list, arena, scene, cache, runs, runs.runs, 0, scene.epoch)
 
-func display_list_build_animated(list: inout DisplayList, arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, runs: borrow GlyphRunTable, overrides: borrow MotionOverrides) -> Int:
+func display_list_build_animated(
+    list: inout DisplayList,
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    runs: borrow GlyphRunTable,
+    overrides: borrow MotionOverrides
+) -> Int:
     return display_list_build_with_motion(list, arena, scene, cache, runs, overrides.words, overrides.count, overrides.generation)
