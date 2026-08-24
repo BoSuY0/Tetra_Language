@@ -73,6 +73,7 @@ type sealContractRegistry struct {
 	Contracts []struct {
 		TaskID           string `json:"task_id"`
 		EvidenceArtifact string `json:"evidence_artifact"`
+		EnvelopeSchema   string `json:"envelope_schema"`
 		SealVerifier     struct {
 			SourcePackage      string `json:"source_package"`
 			BinaryName         string `json:"binary_name"`
@@ -100,9 +101,13 @@ type sealContractRegistry struct {
 }
 
 type sealContract struct {
-	taskID, evidenceArtifact, taskSemanticSHA256, proofContractSHA256 string
-	requiredClaimIDs                                                  []string
-	artifacts                                                         []struct{ locator, kind string }
+	taskID              string
+	evidenceArtifact    string
+	envelopeSchema      string
+	taskSemanticSHA256  string
+	proofContractSHA256 string
+	requiredClaimIDs    []string
+	artifacts           []struct{ locator, kind string }
 }
 
 func main() {
@@ -114,7 +119,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	taskID := flags.String("task", "", "product task ID")
 	contract := flags.String("contract", "", "evidence contract registry")
-	evidencePath := flags.String("evidence", "", "EvidenceEnvelopeV1 artifact")
+	evidencePath := flags.String("evidence", "", "declared evidence envelope artifact")
 	domainVerdict := flags.String("domain-verdict", "", "scheduler-owned domain verdict")
 	if err := flags.Parse(argv); err != nil || flags.NArg() != 0 || *taskID == "" || *contract == "" || *evidencePath == "" || *domainVerdict == "" {
 		fmt.Fprintln(stderr, "usage: verify-evidence-seal --task ID --contract PATH --evidence PATH --domain-verdict PATH")
@@ -193,7 +198,7 @@ func Verify(options Options) (SealVerdict, error) {
 	if err != nil {
 		return SealVerdict{}, err
 	}
-	if document.TaskID != options.TaskID ||
+	if document.Schema != contract.envelopeSchema || document.TaskID != options.TaskID ||
 		!hasBinding(document.SchemaBindings, "evidence-contract-registry", sha256Hex(contractRaw)) ||
 		!hasBinding(document.DecisionBindings, "task-semantic-sha256", contract.taskSemanticSHA256) ||
 		!hasBinding(document.ABIBindings, "proof-contract-sha256", contract.proofContractSHA256) {
@@ -295,13 +300,14 @@ func loadSealContract(raw []byte, taskID string) (sealContract, error) {
 		row.SealVerifier.Writes != "append-only-seal-verdict" ||
 		row.ValidatorDispatch.PassPredicate.ProducerVerdictVisible ||
 		row.ValidatorDispatch.PassPredicate.ProofContractSHA256 != row.ProofContractRef.ProofContractSHA256 ||
+		row.EnvelopeSchema == "" ||
 		!lowerHexSHA256(row.ProofContractRef.TaskSemanticSHA256) ||
 		!lowerHexSHA256(row.ProofContractRef.ProofContractSHA256) ||
 		!validRepositoryLocator(row.EvidenceArtifact) {
 		return sealContract{}, errors.New("seal verifier contract is invalid")
 	}
 	result := sealContract{
-		taskID: taskID, evidenceArtifact: row.EvidenceArtifact,
+		taskID: taskID, evidenceArtifact: row.EvidenceArtifact, envelopeSchema: row.EnvelopeSchema,
 		taskSemanticSHA256:  row.ProofContractRef.TaskSemanticSHA256,
 		proofContractSHA256: row.ProofContractRef.ProofContractSHA256,
 		requiredClaimIDs:    append([]string(nil), row.ValidatorDispatch.PassPredicate.RequiredClaimIDs...),

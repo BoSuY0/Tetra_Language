@@ -14,6 +14,7 @@ import (
 
 	"tetra_language/tools/cmd/validate-evidence-envelope/envelope"
 	"tetra_language/tools/internal/v1roadmapexec/controller"
+	"tetra_language/tools/internal/validationreceipt"
 )
 
 func TestAuthorityDocumentLimitExceedsCanonicalDefault(t *testing.T) {
@@ -29,7 +30,7 @@ func TestAuthorityDocumentLimitExceedsCanonicalDefault(t *testing.T) {
 
 func TestLoadDomainContractAcceptsEveryCanonicalGenericTask(t *testing.T) {
 	raw, err := os.ReadFile(
-		"../../../docs/contracts/release/v1-roadmap-evidence-contracts.v16.json",
+		"../../../docs/contracts/release/v1-roadmap-evidence-contracts.v105.json",
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -109,6 +110,67 @@ func TestValidateTaskDomainRejectsRepositoryOwnedVerdictOutput(t *testing.T) {
 	}
 }
 
+func TestValidateTaskDomainRejectsValidationOnlyReceiptRootMutation(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	rawRoot := t.TempDir()
+	contractPath, proofCasesPath, evidencePath, receiptPath :=
+		writeValidationOnlyDomainFixture(t, repo, rawRoot)
+	if _, err := ValidateTaskDomain(context.Background(), Options{
+		RepoRoot: repo, TaskID: "V1-999", ContractPath: contractPath,
+		ProofCasesPath: proofCasesPath, RawRoot: rawRoot,
+		Out: filepath.Join(t.TempDir(), "valid-verdict.json"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	receiptRaw, err := os.ReadFile(receiptPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt map[string]any
+	if err := json.Unmarshal(receiptRaw, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	receipt["validation_receipt_root_sha256"] = strings.Repeat("f", 64)
+	mutatedReceipt, err := json.Marshal(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(receiptPath, mutatedReceipt, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	evidenceRaw, err := os.ReadFile(evidencePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := envelope.Validate(evidenceRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, size, err := controller.DigestOutputPath(receiptPath, "file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	document.Outputs[0].SHA256 = digest
+	document.Outputs[0].BytesU64 = strconv.FormatUint(size, 10)
+	document.EnvelopeRootSHA256 = strings.Repeat("0", 64)
+	mutatedEnvelope, err := envelope.SealRoot(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(evidencePath, mutatedEnvelope, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = ValidateTaskDomain(context.Background(), Options{
+		RepoRoot: repo, TaskID: "V1-999", ContractPath: contractPath,
+		ProofCasesPath: proofCasesPath, RawRoot: rawRoot,
+		Out: filepath.Join(t.TempDir(), "mutated-verdict.json"),
+	})
+	if err == nil || !strings.Contains(err.Error(), "validation-only receipt root mismatch") {
+		t.Fatalf("mutated receipt error = %v", err)
+	}
+}
+
 func writeDomainFixture(t *testing.T, repo, rawRoot string) (string, string, string) {
 	t.Helper()
 	outputPath := filepath.Join(repo, "out", "result.txt")
@@ -122,6 +184,8 @@ func writeDomainFixture(t *testing.T, repo, rawRoot string) (string, string, str
 		"schema": "tetra.v1.roadmap.evidence-contracts.v16",
 		"contracts": []any{map[string]any{
 			"task_id": "V1-999", "evidence_artifact": "reports/task.json",
+			"generated_outputs": []any{"out/result.txt", "reports/task.json"},
+			"envelope_schema":   envelope.SchemaID,
 			"validator_dispatch": map[string]any{
 				"artifact_contracts": []any{
 					map[string]any{"locator": "out/result.txt", "content_contract_kind": "BYTES"},
@@ -209,4 +273,119 @@ func writeDomainFixture(t *testing.T, repo, rawRoot string) (string, string, str
 		t.Fatal(err)
 	}
 	return contractPath, proofCasesPath, evidencePath
+}
+
+func writeValidationOnlyDomainFixture(
+	t *testing.T,
+	repo, rawRoot string,
+) (string, string, string, string) {
+	t.Helper()
+	const receiptLocator = "reports/v1-999-validation-receipt.json"
+	schemaID, err := validationreceipt.ExpectedSchemaID("V1-999", receiptLocator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contract := map[string]any{
+		"schema": "tetra.v1.roadmap.evidence-contracts.v16",
+		"contracts": []any{map[string]any{
+			"task_id": "V1-999", "evidence_artifact": "reports/task.json",
+			"generated_outputs": []any{receiptLocator, "reports/task.json"},
+			"envelope_schema":   envelope.SchemaID,
+			"validator_dispatch": map[string]any{
+				"artifact_contracts": []any{
+					map[string]any{
+						"locator": receiptLocator, "content_contract_kind": "JSON",
+						"schema_id": schemaID, "predicate_module_id": "DECLARED_JSON_OUTPUT_V1",
+					},
+					map[string]any{
+						"locator": "reports/task.json", "content_contract_kind": "EVIDENCE_ENVELOPE",
+					},
+				},
+				"pass_predicate": map[string]any{
+					"required_claim_ids":       []any{"TASK.V1-999.OUTPUT", "TASK.V1-999.DONE"},
+					"proof_contract_sha256":    strings.Repeat("b", 64),
+					"producer_verdict_visible": false,
+				},
+			},
+			"proof_contract_ref": map[string]any{
+				"task_semantic_sha256":          strings.Repeat("a", 64),
+				"proof_contract_sha256":         strings.Repeat("b", 64),
+				"expanded_case_count":           1,
+				"expanded_case_manifest_sha256": strings.Repeat("c", 64),
+			},
+		}},
+	}
+	contractRaw, err := json.Marshal(contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contractPath := filepath.Join(repo, "contract.json")
+	if err := os.WriteFile(contractPath, contractRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	proofCasesRaw := []byte(
+		`{"schema":"tetra.v1.roadmap.proof-case-manifest.v17","task_case_manifests":[{"task_id":"V1-999","task_semantic_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expanded_case_count":1,"expanded_case_manifest_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","cases":[{"case_id":"V1-999.D001"}]}]}`,
+	)
+	proofCasesPath := filepath.Join(repo, "proof-cases.json")
+	if err := os.WriteFile(proofCasesPath, proofCasesRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rawDigest, _, err := controller.DigestOutputPath(rawRoot, "directory")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := strings.Repeat("0", 64)
+	sourceCommit := strings.Repeat("d", 40)
+	receiptRaw, err := validationreceipt.Seal(validationreceipt.Binding{
+		TaskID: "V1-999", EvidenceArtifact: "reports/task.json",
+		SourceCommit: sourceCommit, SourceTreeSHA256: zero,
+		RawEvidenceRootSHA256: rawDigest, EvidenceContractSHA256: sha256Hex(contractRaw),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptPath := filepath.Join(repo, filepath.FromSlash(receiptLocator))
+	if err := os.MkdirAll(filepath.Dir(receiptPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(receiptPath, receiptRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	receiptDigest, receiptBytes, err := controller.DigestOutputPath(receiptPath, "file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := []envelope.DigestBinding{{ID: "binding", SHA256: zero}}
+	document := envelope.Document{
+		Schema: envelope.SchemaID, TaskID: "V1-999", RunID: "v1-999-run",
+		SourceCommit: sourceCommit, SourceTreeSHA256: zero, SourceWorktreeClean: true,
+		ScopedInputRootSHA256: zero, ProducerIdentity: "V1-999/producer", Argv: []string{"capture-task-evidence"},
+		EnvironmentBindings: []envelope.DigestBinding{{ID: "raw-evidence-root", SHA256: rawDigest}},
+		DecisionBindings: []envelope.DigestBinding{{
+			ID: "task-semantic-sha256", SHA256: strings.Repeat("a", 64),
+		}},
+		ABIBindings: []envelope.DigestBinding{{
+			ID: "proof-contract-sha256", SHA256: strings.Repeat("b", 64),
+		}},
+		SchemaBindings: []envelope.DigestBinding{{
+			ID: "evidence-contract-registry", SHA256: sha256Hex(contractRaw),
+		}},
+		ToolchainBindings: binding, ProfileBindings: binding,
+		Outputs: []envelope.OutputDigest{{
+			Locator: receiptLocator, Kind: "FILE",
+			BytesU64: strconv.FormatUint(receiptBytes, 10), SHA256: receiptDigest,
+		}},
+		ParentEvidenceSHA256: []string{}, RawEvidenceRootSHA256: rawDigest,
+		Verdict: "REJECTED_FAIL_CLOSED", Nonclaims: []string{"PRODUCER_VERDICT_IGNORED"},
+		EnvelopeRootSHA256: zero,
+	}
+	evidenceRaw, err := envelope.SealRoot(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidencePath := filepath.Join(repo, "reports", "task.json")
+	if err := os.WriteFile(evidencePath, evidenceRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return contractPath, proofCasesPath, evidencePath, receiptPath
 }

@@ -16,7 +16,7 @@ import (
 )
 
 func TestLoadSealContractAcceptsEveryCanonicalGenericVerifier(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/release/v1-roadmap-evidence-contracts.v16.json")
+	raw, err := os.ReadFile("../../../docs/contracts/release/v1-roadmap-evidence-contracts.v105.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +100,7 @@ func writeSealFixture(t *testing.T, repo string) (string, string, string) {
 		"schema": "tetra.v1.roadmap.evidence-contracts.v16",
 		"contracts": []any{map[string]any{
 			"task_id": "V1-999", "evidence_artifact": "reports/task.json",
+			"envelope_schema": envelope.SchemaID,
 			"seal_verifier": map[string]any{
 				"source_package": "tools/cmd/verify-evidence-seal", "binary_name": "verify-evidence-seal",
 				"command_id": "V1-999.seal_verifier.0", "process_identity": "V1-999/seal-verifier",
