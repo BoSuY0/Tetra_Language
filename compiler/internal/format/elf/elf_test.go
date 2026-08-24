@@ -3,8 +3,12 @@ package elf
 import (
 	"encoding/binary"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWriteELF64LinuxX64RejectsMissingImage(t *testing.T) {
@@ -27,6 +31,65 @@ func TestWriteELF64LinuxX64RejectsEntryOffsetOutOfRange(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "entry offset out of range") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestWriteELF64LinuxX64ReplacesRunningExecutable(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux executable replacement contract")
+	}
+	path := filepath.Join(t.TempDir(), "running")
+	current, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ready := path + ".ready"
+	command := exec.Command(path, "-test.run=^TestELFPublicationHelperProcess$")
+	command.Env = append(os.Environ(),
+		"TETRA_ELF_PUBLICATION_HELPER=1",
+		"TETRA_ELF_PUBLICATION_READY="+ready,
+	)
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		} else if !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for executable helper")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	if err := WriteELF64LinuxX64(path, &Image{Code: []byte{0xc3}}); err != nil {
+		t.Fatalf("replace running ELF: %v", err)
+	}
+}
+
+func TestELFPublicationHelperProcess(t *testing.T) {
+	if os.Getenv("TETRA_ELF_PUBLICATION_HELPER") != "1" {
+		return
+	}
+	if err := os.WriteFile(os.Getenv("TETRA_ELF_PUBLICATION_READY"), nil, 0o600); err != nil {
+		os.Exit(2)
+	}
+	for {
+		time.Sleep(time.Second)
 	}
 }
 

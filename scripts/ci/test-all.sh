@@ -471,7 +471,8 @@ require_host_leak_go_test_names() {
 }
 
 check_unsafe_promotion_blockers() {
-  require_go_test_names ./compiler/internal/memoryfacts 'UnsafeUnknown|UnsafeVerified|Promotion' \
+  require_go_test_names ./compiler/internal/memoryfacts_test \
+    'UnsafeUnknown|UnsafeVerified|Promotion' \
     TestMemoryFactsRejectsUnsafeUnknownToSafeKnown \
     TestMemoryFactsRejectsDirectSafeBorrowedFromUnsafeUnknown \
     TestMemoryFactsRejectsDirectSafeOwnedFromUnsafeUnknown \
@@ -483,7 +484,8 @@ check_unsafe_promotion_blockers() {
     TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotions \
     TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaims \
     TestValidateMemoryReportRejectsValidatedUnsafeUnknownTrustedStorage || return 1
-  go test ./compiler/internal/memoryfacts -run 'UnsafeUnknown|UnsafeVerified|Promotion' -count=1 \
+  go test ./compiler/internal/memoryfacts_test \
+    -run 'UnsafeUnknown|UnsafeVerified|Promotion' -count=1 \
     || return 1
 
   unsafe_report_pattern='Unsafe|Promotion|Optimization|TrustedStorage'
@@ -523,17 +525,18 @@ check_bounds_proof_blockers() {
     TestCheckBoundsProofsRejectsRemovedCheckWithoutProofID \
     TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof \
     TestValidateTranslationRejectsMissingProofIDAfterTransform || return 1
-  require_bounds_go_test_names ./compiler/internal/plir 'Bounds|Proof|Unchecked' \
+  require_bounds_go_test_names ./compiler/internal/plir/plir_test 'Bounds|Proof|Unchecked' \
     TestVerifierRejectsUnknownProofUse \
     TestVerifierRejectsNonDominatingProofUse || return 1
   require_bounds_go_test_names ./compiler/internal/lower 'Bounds|Proof|Unchecked' \
     TestForSliceLoopUsesProofTaggedUncheckedIndexLoad \
     TestWhileLessThanLenUsesProofTaggedUncheckedIndexLoad \
     TestCopyLoopSourceLoadUsesProofTaggedUncheckedIndexLoad || return 1
-  go test ./compiler/internal/plir ./compiler/internal/lower ./compiler/internal/validation -run \
+  go test ./compiler/internal/plir/plir_test ./compiler/internal/lower \
+    ./compiler/internal/validation -run \
     'Bounds|Proof|Unchecked' -count=1 || return 1
 
-  require_bounds_go_test_names ./compiler/internal/memoryfacts 'Bounds|Proof' \
+  require_bounds_go_test_names ./compiler/internal/memoryfacts_test 'Bounds|Proof' \
     TestMemoryIdealV6ProjectsBoundsProofFacts \
     TestMemoryIdealV6ProjectsMissingProofRejection \
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
@@ -542,7 +545,7 @@ check_bounds_proof_blockers() {
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
     TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID || return 1
   go test \
-    ./compiler/internal/memoryfacts \
+    ./compiler/internal/memoryfacts_test \
     ./compiler/cmd/validate-memory-report \
     -run 'Bounds|Proof' \
     -count=1 || return 1
@@ -1072,7 +1075,7 @@ fi
 
 run_step "go test all packages" env -u TETRA_TEST_ALL_RELEASE_VERSION -u \
   TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REVIEW_SIGNOFF go test ./compiler/... \
-  ./cli/... ./tools/... -count=1
+  ./cli/... ./tools/... -count=1 -timeout=20m
 run_step "unsafe promotion blocker suite" check_unsafe_promotion_blockers
 run_step "bounds proof blocker suite" check_bounds_proof_blockers
 run_step "memory fuzz oracle artifact gate" check_memory_fuzz_oracle_gate

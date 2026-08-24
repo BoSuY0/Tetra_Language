@@ -20019,7 +20019,7 @@ if [[ "${1:-}" == "test" ]]; then
   done
   if [[ "$list_mode" == true ]]; then
     case "$pkg" in
-      ./compiler/internal/memoryfacts)
+      ./compiler/internal/memoryfacts_test)
         cat <<'TESTS'
 TestMemoryFactsRejectsUnsafeUnknownToSafeKnown
 TestMemoryFactsRejectsDirectSafeBorrowedFromUnsafeUnknown
@@ -20067,7 +20067,7 @@ TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof
 TestValidateTranslationRejectsMissingProofIDAfterTransform
 TESTS
         ;;
-      ./compiler/internal/plir)
+      ./compiler/internal/plir/plir_test)
         printf '%s\n' TestVerifierRejectsUnknownProofUse TestVerifierRejectsNonDominatingProofUse
         ;;
       ./compiler/internal/lower)

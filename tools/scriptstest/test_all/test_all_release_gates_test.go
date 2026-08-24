@@ -359,10 +359,13 @@ func TestTestAllTopLevelGoTestBypassesCache(t *testing.T) {
 	want := ("run_step \"go test all packages\" env -u TETRA_TEST_ALL_RELEAS" +
 		"E_VERSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY" +
 		"_REVIEW_SIGNOFF go test ./compiler/... ./cli/... ./tools/... -" +
-		"count=1")
+		"count=1 -timeout=20m")
 	text := normalizedStaticText(raw)
 	if !strings.Contains(text, want) {
-		t.Fatalf("test_all top-level go test should bypass cache with %q", want)
+		t.Fatalf(
+			"test_all top-level go test should bypass cache and allow the full package gate with %q",
+			want,
+		)
 	}
 	wantRepo := ("run_step \"repo test script\" env -u TETRA_TEST_ALL_RELEASE_VE" +
 		"RSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REV" +

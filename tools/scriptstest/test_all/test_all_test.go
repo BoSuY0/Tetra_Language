@@ -88,12 +88,14 @@ func TestTestAllRunsUnsafePromotionBlockerSuite(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		`run_step "unsafe promotion blocker suite" check_unsafe_promotion_blockers`,
-		`require_go_test_names ./compiler/internal/memoryfacts 'UnsafeUnknown|UnsafeVerified|Promotion'`,
+		`require_go_test_names ./compiler/internal/memoryfacts_test \` + "\n" +
+			`    'UnsafeUnknown|UnsafeVerified|Promotion'`,
 		`TestMemoryFactsRejectsUnsafeUnknownToSafeKnown`,
 		`TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaim`,
 		`TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants`,
 		`TestValidateMemoryFuzzOracleReportFileRejectsInvalidReport`,
-		`go test ./compiler/internal/memoryfacts -run 'UnsafeUnknown|UnsafeVerified|Promotion' -count=1`,
+		`go test ./compiler/internal/memoryfacts_test \` + "\n" +
+			`    -run 'UnsafeUnknown|UnsafeVerified|Promotion' -count=1`,
 		`go test ./compiler -run 'Unsafe|Raw|MemoryFuzzOracle' -count=1`,
 	} {
 		if !strings.Contains(text, want) {
@@ -197,7 +199,8 @@ func installLargeMemoryFactsListWrapper(t *testing.T, root string) {
 	script.WriteString("#!/usr/bin/env bash\n")
 	script.WriteString("set -euo pipefail\n")
 	script.WriteString(
-		"if [[ \"${1:-}\" == \"test\" && \"${2:-}\" == \"./compiler/internal/memoryfacts\" ]]; then\n",
+		"if [[ \"${1:-}\" == \"test\" && \"${2:-}\" == " +
+			"\"./compiler/internal/memoryfacts_test\" ]]; then\n",
 	)
 	script.WriteString("  list_mode=0\n")
 	script.WriteString("  for arg in \"$@\"; do\n")
@@ -322,7 +325,7 @@ func TestTestAllRunsBoundsProofBlockerSuite(t *testing.T) {
 		`TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof`,
 		`TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID`,
 		`TestMemoryFuzzOracleReportCoversV12ReleaseEvidence`,
-		("go test ./compiler/internal/plir ./compiler/internal/lower ./c" +
+		("go test ./compiler/internal/plir/plir_test ./compiler/internal/lower ./c" +
 			"ompiler/internal/validation -run 'Bounds|Proof|Unchecked' -cou" +
 			"nt=1"),
 		`go test ./compiler -run 'Bounds|MemoryFuzzOracle' -count=1`,

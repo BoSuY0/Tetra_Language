@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	"os"
 	"sort"
 )
 
@@ -191,7 +190,7 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 	if _, err := out.Write(rw); err != nil {
 		return err
 	}
-	return os.WriteFile(path, out.Bytes(), 0o755)
+	return writeExecutableFile(path, out.Bytes())
 }
 
 func validateDynamicImports(

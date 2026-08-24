@@ -43,7 +43,8 @@ require_host_leak_go_test_names() {
 }
 
 check_unsafe_promotion_blockers() {
-  require_go_test_names ./compiler/internal/memoryfacts 'UnsafeUnknown|UnsafeVerified|Promotion' \
+  require_go_test_names ./compiler/internal/memoryfacts_test \
+    'UnsafeUnknown|UnsafeVerified|Promotion' \
     TestMemoryFactsRejectsUnsafeUnknownToSafeKnown \
     TestMemoryFactsRejectsDirectSafeBorrowedFromUnsafeUnknown \
     TestMemoryFactsRejectsDirectSafeOwnedFromUnsafeUnknown \
@@ -55,19 +56,19 @@ check_unsafe_promotion_blockers() {
     TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotions \
     TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaims \
     TestValidateMemoryReportRejectsValidatedUnsafeUnknownTrustedStorage || return 1
-  go test ./compiler/internal/memoryfacts \
+  go test ./compiler/internal/memoryfacts_test \
     -run 'UnsafeUnknown|UnsafeVerified|Promotion' \
     -count=1 || return 1
 
   unsafe_report_pattern='Unsafe|Promotion|Optimization|TrustedStorage'
-  require_go_test_names ./tools/cmd/validate-memory-report "$unsafe_report_pattern" \
+  require_go_test_names ./compiler/cmd/validate-memory-report "$unsafe_report_pattern" \
     TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown \
     TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaim \
     TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotion \
     TestValidateMemoryReportRejectsUnsafeUnknownZeroCost \
     TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaim \
     TestValidateMemoryReportRejectsUnsafeUnknownTrustedStorage || return 1
-  go test ./tools/cmd/validate-memory-report \
+  go test ./compiler/cmd/validate-memory-report \
     -run "$unsafe_report_pattern" \
     -count=1 || return 1
 
@@ -96,7 +97,7 @@ check_bounds_proof_blockers() {
     TestCheckBoundsProofsRejectsRemovedCheckWithoutProofID \
     TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof \
     TestValidateTranslationRejectsMissingProofIDAfterTransform || return 1
-  require_bounds_go_test_names ./compiler/internal/plir 'Bounds|Proof|Unchecked' \
+  require_bounds_go_test_names ./compiler/internal/plir/plir_test 'Bounds|Proof|Unchecked' \
     TestVerifierRejectsUnknownProofUse \
     TestVerifierRejectsNonDominatingProofUse || return 1
   require_bounds_go_test_names ./compiler/internal/lower 'Bounds|Proof|Unchecked' \
@@ -104,23 +105,23 @@ check_bounds_proof_blockers() {
     TestWhileLessThanLenUsesProofTaggedUncheckedIndexLoad \
     TestCopyLoopSourceLoadUsesProofTaggedUncheckedIndexLoad || return 1
   go test \
-    ./compiler/internal/plir \
+    ./compiler/internal/plir/plir_test \
     ./compiler/internal/lower \
     ./compiler/internal/validation \
     -run 'Bounds|Proof|Unchecked' \
     -count=1 || return 1
 
-  require_bounds_go_test_names ./compiler/internal/memoryfacts 'Bounds|Proof' \
+  require_bounds_go_test_names ./compiler/internal/memoryfacts_test 'Bounds|Proof' \
     TestMemoryIdealV6ProjectsBoundsProofFacts \
     TestMemoryIdealV6ProjectsMissingProofRejection \
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
     TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID || return 1
-  require_bounds_go_test_names ./tools/cmd/validate-memory-report 'Bounds|Proof' \
+  require_bounds_go_test_names ./compiler/cmd/validate-memory-report 'Bounds|Proof' \
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
     TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID || return 1
   go test \
-    ./compiler/internal/memoryfacts \
-    ./tools/cmd/validate-memory-report \
+    ./compiler/internal/memoryfacts_test \
+    ./compiler/cmd/validate-memory-report \
     -run 'Bounds|Proof' \
     -count=1 || return 1
 

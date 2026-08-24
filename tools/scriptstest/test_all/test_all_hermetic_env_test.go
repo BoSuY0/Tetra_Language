@@ -394,9 +394,9 @@ func TestTestAllUnexpectedFailureEvidenceIncludesBlockerLog(t *testing.T) {
 	for _, want := range []string{
 		"unsafe promotion blocker suite",
 		("missing required unsafe promotion blocker test: ./compiler/int" +
-			"ernal/memoryfacts TestMemoryFactsRejectsUnsafeUnknownToSafeKno" +
+			"ernal/memoryfacts_test TestMemoryFactsRejectsUnsafeUnknownToSafeKno" +
 			"wn"),
-		"package=./compiler/internal/memoryfacts",
+		"package=./compiler/internal/memoryfacts_test",
 		"list_pattern=UnsafeUnknown|UnsafeVerified|Promotion",
 		"skip_unsafe_present=1",
 		"list_result=skipped_by_explicit_control",
@@ -429,7 +429,7 @@ func TestTestAllNormalFakeGoTraceShowsNoSkipControls(t *testing.T) {
 		"skip_host_leak_present=0",
 		"skip_memory_fuzz_present=0",
 		"skip_ram_contract_present=0",
-		"package=./compiler/internal/memoryfacts",
+		"package=./compiler/internal/memoryfacts_test",
 		"list_pattern=UnsafeUnknown|UnsafeVerified|Promotion",
 		"package=./compiler/internal/validation",
 		"list_pattern=Bounds|Proof|Unchecked",
@@ -441,7 +441,7 @@ func TestTestAllNormalFakeGoTraceShowsNoSkipControls(t *testing.T) {
 	}
 	for _, sequence := range [][]string{
 		{
-			"package=./compiler/internal/memoryfacts",
+			"package=./compiler/internal/memoryfacts_test",
 			"list_pattern=UnsafeUnknown|UnsafeVerified|Promotion",
 			"list_result=normal",
 			"emitted_line_count=15",

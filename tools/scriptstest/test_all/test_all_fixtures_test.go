@@ -364,7 +364,7 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"cmd/ram-contract-fuzz-short\" ]]; then\n      trace_selected_l" +
 		"ist_case=skip_ram_contract_control\n      trace_list_result=sk" +
 		"ipped_by_explicit_control\n      exit 0\n    fi\n    case \"$p" +
-		"kg\" in\n      ./compiler/internal/memoryfacts)\n        emit_" +
+		"kg\" in\n      ./compiler/internal/memoryfacts_test)\n        emit_" +
 		"fake_go_list \"$pkg\" \\\n          TestMemoryFactsRejectsUnsa" +
 		"feUnknownToSafeKnown \\\n          TestMemoryFactsRejectsDirec" +
 		"tSafeBorrowedFromUnsafeUnknown \\\n          TestMemoryFactsRe" +
@@ -406,7 +406,7 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"heckBoundsProofsRejectsRemovedCheckWithoutProofID \\\n        " +
 		"  TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof \\\n   " +
 		"       TestValidateTranslationRejectsMissingProofIDAfterTransf" +
-		"orm\n        ;;\n      ./compiler/internal/plir)\n        emit" +
+		"orm\n        ;;\n      ./compiler/internal/plir/plir_test)\n        emit" +
 		"_fake_go_list \"$pkg\" \\\n          TestVerifierRejectsUnknow" +
 		"nProofUse \\\n          TestVerifierRejectsNonDominatingProofU" +
 		"se\n        ;;\n      ./compiler/internal/lower)\n        emit" +

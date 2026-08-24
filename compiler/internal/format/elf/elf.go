@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 type Image struct {
@@ -392,7 +393,7 @@ func WriteELF64LinuxX64(path string, img *Image) error {
 			return err
 		}
 	}
-	if err := os.WriteFile(path, imageBytes, 0o755); err != nil {
+	if err := writeExecutableFile(path, imageBytes); err != nil {
 		return err
 	}
 	return nil
@@ -818,7 +819,7 @@ func WriteELF32LinuxX32(path string, img *Image) error {
 		}
 	}
 
-	if err := os.WriteFile(path, buf.Bytes(), 0o755); err != nil {
+	if err := writeExecutableFile(path, buf.Bytes()); err != nil {
 		return err
 	}
 	return nil
@@ -997,7 +998,41 @@ func WriteELF32LinuxX86(path string, img *Image) error {
 		}
 	}
 
-	if err := os.WriteFile(path, buf.Bytes(), 0o755); err != nil {
+	if err := writeExecutableFile(path, buf.Bytes()); err != nil {
+		return err
+	}
+	return nil
+}
+
+func writeExecutableFile(path string, raw []byte) error {
+	directory := filepath.Dir(path)
+	temporary, err := os.CreateTemp(directory, ".tetra-elf-*")
+	if err != nil {
+		return err
+	}
+	temporaryPath := temporary.Name()
+	closed := false
+	defer func() {
+		if !closed {
+			_ = temporary.Close()
+		}
+		_ = os.Remove(temporaryPath)
+	}()
+
+	if _, err := temporary.Write(raw); err != nil {
+		return err
+	}
+	if err := temporary.Chmod(0o755); err != nil {
+		return err
+	}
+	if err := temporary.Sync(); err != nil {
+		return err
+	}
+	if err := temporary.Close(); err != nil {
+		return err
+	}
+	closed = true
+	if err := os.Rename(temporaryPath, path); err != nil {
 		return err
 	}
 	return nil
