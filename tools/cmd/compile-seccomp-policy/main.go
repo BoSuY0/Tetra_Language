@@ -6,7 +6,6 @@ import (
 	"debug/elf"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,6 +21,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/seccompc"
 )
 
@@ -100,7 +100,8 @@ func runVerify(arguments []string) error {
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || *templatePath == "" || *variantsText == "" || *oraclePath == "" || *outDir == "" {
+	if flags.NArg() != 0 || *templatePath == "" || *variantsText == "" || *oraclePath == "" ||
+		*outDir == "" {
 		return errors.New("verify requires --template, --variants, --oracle, and --out")
 	}
 	variants, err := parseVariants(*variantsText)
@@ -207,11 +208,15 @@ func runVerify(arguments []string) error {
 	}
 	oracleCanonical := bytes.TrimSuffix(output, []byte{'\n'})
 	var oracleResult independentOracleResult
-	if len(oracleCanonical) == len(output) || json.Unmarshal(oracleCanonical, &oracleResult) != nil {
+	if len(oracleCanonical) == len(output) ||
+		strictjson.Decode(
+			oracleCanonical, &oracleResult, strictjson.DefaultLimits(),
+		) != nil {
 		return errors.New("independent oracle output is not one canonical JSON line")
 	}
 	reencodedOracle, err := seccompc.MarshalCanonical(oracleResult)
-	if err != nil || !bytes.Equal(reencodedOracle, oracleCanonical) || oracleResult.Status != "PASS" {
+	if err != nil || !bytes.Equal(reencodedOracle, oracleCanonical) ||
+		oracleResult.Status != "PASS" {
 		return errors.New("independent oracle output is not canonical PASS evidence")
 	}
 	mutationCount, mutationRoot, err := mutationCampaign(first)
@@ -260,8 +265,11 @@ func runResolve(arguments []string) error {
 	if err := flags.Parse(arguments); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || *templatePath == "" || *manifestPath == "" || *objectDir == "" || *outputDir == "" {
-		return errors.New("resolve requires --template, --callsite-manifest, --object-dir, and --output-dir")
+	if flags.NArg() != 0 || *templatePath == "" || *manifestPath == "" || *objectDir == "" ||
+		*outputDir == "" {
+		return errors.New(
+			"resolve requires --template, --callsite-manifest, --object-dir, and --output-dir",
+		)
 	}
 	templateRaw, err := readRegularNoFollow(*templatePath, seccompc.TemplateByteLimit)
 	if err != nil {
@@ -320,7 +328,8 @@ func runResolve(arguments []string) error {
 		"control-seal-seccomp-controller-resolved-policy.v3.json",
 	}
 	for index, role := range manifest.Roles {
-		if role.Role != wantRoles[index] || role.Variant != wantVariants[index] || role.SelectedProgram != wantSelected[index] {
+		if role.Role != wantRoles[index] || role.Variant != wantVariants[index] ||
+			role.SelectedProgram != wantSelected[index] {
 			return fmt.Errorf("manifest role %d order/selection mismatch", index)
 		}
 		policy, err := resolveManifestRole(template, bundle, role)
@@ -344,7 +353,11 @@ func runResolve(arguments []string) error {
 	return syncDirectory(parent)
 }
 
-func resolveManifestRole(template *seccompc.Template, bundle *seccompc.Bundle, role seccompc.ManifestRole) (*seccompc.ResolvedPolicy, error) {
+func resolveManifestRole(
+	template *seccompc.Template,
+	bundle *seccompc.Bundle,
+	role seccompc.ManifestRole,
+) (*seccompc.ResolvedPolicy, error) {
 	elfRaw, err := readRegularNoFollow(role.ELFOwner.Path, 1<<30)
 	if err != nil {
 		return nil, err
@@ -400,11 +413,14 @@ type compilerRuntimeIdentity struct {
 }
 
 func compilerReceipt(bundle *seccompc.Bundle, options compilerReceiptOptions) ([]byte, error) {
-	if options.Status != "COMPILED" && options.Status != "SYMBOLIC_PASS" && options.Status != "PASS" {
+	if options.Status != "COMPILED" && options.Status != "SYMBOLIC_PASS" &&
+		options.Status != "PASS" {
 		return nil, fmt.Errorf("unsupported compiler receipt status %q", options.Status)
 	}
 	if options.EvidenceMode == "" || len(options.ResidualNonclaims) == 0 {
-		return nil, errors.New("compiler receipt requires explicit evidence mode and residual nonclaims")
+		return nil, errors.New(
+			"compiler receipt requires explicit evidence mode and residual nonclaims",
+		)
 	}
 	template, _, err := seccompc.ParseTemplate(bundle.CanonicalTemplate)
 	if err != nil {
@@ -444,18 +460,27 @@ func compilerReceipt(bundle *seccompc.Bundle, options compilerReceiptOptions) ([
 		}
 		programs = append(programs, row)
 	}
-	if len(options.FinalProgramSHA256) != 0 && len(options.FinalProgramSHA256) != seccompc.ProgramCount {
+	if len(options.FinalProgramSHA256) != 0 &&
+		len(options.FinalProgramSHA256) != seccompc.ProgramCount {
 		return nil, errors.New("final program digest inventory is not exactly 32")
 	}
-	objectRoot, err := receiptProgramRoot("tetra.seccomp.object-inventory.v2\x00", bundle, func(artifact seccompc.ProgramArtifact, object *seccompc.ProgramObject) []byte {
-		return artifact.ObjectSHA256[:]
-	})
+	objectRoot, err := receiptProgramRoot(
+		"tetra.seccomp.object-inventory.v2\x00",
+		bundle,
+		func(artifact seccompc.ProgramArtifact, object *seccompc.ProgramObject) []byte {
+			return artifact.ObjectSHA256[:]
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
-	semanticRoot, err := receiptProgramRoot("tetra.seccomp.semantic-ir-inventory.v2\x00", bundle, func(artifact seccompc.ProgramArtifact, object *seccompc.ProgramObject) []byte {
-		return artifact.SemanticIRSHA256[:]
-	})
+	semanticRoot, err := receiptProgramRoot(
+		"tetra.seccomp.semantic-ir-inventory.v2\x00",
+		bundle,
+		func(artifact seccompc.ProgramArtifact, object *seccompc.ProgramObject) []byte {
+			return artifact.SemanticIRSHA256[:]
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -467,7 +492,11 @@ func compilerReceipt(bundle *seccompc.Bundle, options compilerReceiptOptions) ([
 	if err != nil {
 		return nil, err
 	}
-	roleRoot, err := templateProjectionRoot("tetra.seccomp.role-disjointness-proof.v2\x00", template, true)
+	roleRoot, err := templateProjectionRoot(
+		"tetra.seccomp.role-disjointness-proof.v2\x00",
+		template,
+		true,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -512,8 +541,12 @@ func compilerReceipt(bundle *seccompc.Bundle, options compilerReceiptOptions) ([
 		}
 		if oracle.ObjectCount != seccompc.ProgramCount || oracle.MaterializedProgramCount != seccompc.ProgramCount ||
 			oracle.ExhaustiveProjectedRowsPerProgram != 65_536 || oracle.DifferentialRecordsPerProgram != 1_048_576 ||
-			options.MutationCount <= 0 || options.MutationRoot == ([32]byte{}) || options.IndependentOracleSHA == ([32]byte{}) {
-			return nil, errors.New("symbolic verification receipt lacks a complete bounded campaign")
+			options.MutationCount <= 0 ||
+			options.MutationRoot == ([32]byte{}) ||
+			options.IndependentOracleSHA == ([32]byte{}) {
+			return nil, errors.New(
+				"symbolic verification receipt lacks a complete bounded campaign",
+			)
 		}
 		bundleRoot, err := programBundleRoot(bundle, options.FinalProgramSHA256, identity)
 		if err != nil {
@@ -552,11 +585,17 @@ func compilerReceipt(bundle *seccompc.Bundle, options compilerReceiptOptions) ([
 				return nil, fmt.Errorf("installed program root mismatch for %s", name)
 			}
 		}
-		receipt["callsite_manifest_sha256"] = hex.EncodeToString(production.CallsiteManifestSHA256[:])
+		receipt["callsite_manifest_sha256"] = hex.EncodeToString(
+			production.CallsiteManifestSHA256[:],
+		)
 		receipt["final_elf_set_sha256"] = hex.EncodeToString(production.FinalELFSetSHA256[:])
-		receipt["installed_program_sha256"] = append([]string(nil), production.InstalledProgramSHA256...)
+		receipt["installed_program_sha256"] = append(
+			[]string(nil),
+			production.InstalledProgramSHA256...)
 		receipt["kernel_receipt_sha256"] = hex.EncodeToString(production.KernelReceiptSHA256[:])
-		receipt["negative_campaign_sha256"] = hex.EncodeToString(production.NegativeCampaignSHA256[:])
+		receipt["negative_campaign_sha256"] = hex.EncodeToString(
+			production.NegativeCampaignSHA256[:],
+		)
 		receipt["kernel_installation_count"] = production.KernelInstallationCount
 	} else if options.Production != nil {
 		return nil, errors.New("non-production compiler receipt contains production evidence")
@@ -579,7 +618,10 @@ func equalStrings(left, right []string) bool {
 func cloneResolvedSources(sources []seccompc.ResolvedSource) []seccompc.ResolvedSource {
 	cloned := make([]seccompc.ResolvedSource, len(sources))
 	for index, source := range sources {
-		cloned[index] = seccompc.ResolvedSource{ID: source.ID, Rows: make([][]string, len(source.Rows))}
+		cloned[index] = seccompc.ResolvedSource{
+			ID:   source.ID,
+			Rows: make([][]string, len(source.Rows)),
+		}
 		for row := range source.Rows {
 			cloned[index].Rows[row] = append([]string(nil), source.Rows[row]...)
 		}
@@ -599,7 +641,8 @@ func collectCompilerRuntimeIdentity() (compilerRuntimeIdentity, error) {
 	if _, err := hex.DecodeString(head); err != nil {
 		return compilerRuntimeIdentity{}, errors.New("compiler Git HEAD is not hexadecimal")
 	}
-	statusOutput, err := exec.Command("git", "status", "--porcelain=v1", "--untracked-files=normal").Output()
+	statusOutput, err := exec.Command("git", "status", "--porcelain=v1", "--untracked-files=normal").
+		Output()
 	if err != nil {
 		return compilerRuntimeIdentity{}, fmt.Errorf("resolve compiler Git tree state: %w", err)
 	}
@@ -607,7 +650,10 @@ func collectCompilerRuntimeIdentity() (compilerRuntimeIdentity, error) {
 	if len(statusOutput) != 0 {
 		treeState = "DIRTY"
 	}
-	compilerSource, err := hashSourceTree("tools/internal/seccompc", "tools/cmd/compile-seccomp-policy")
+	compilerSource, err := hashSourceTree(
+		"tools/internal/seccompc",
+		"tools/cmd/compile-seccomp-policy",
+	)
 	if err != nil {
 		return compilerRuntimeIdentity{}, fmt.Errorf("hash compiler source closure: %w", err)
 	}
@@ -617,13 +663,19 @@ func collectCompilerRuntimeIdentity() (compilerRuntimeIdentity, error) {
 	}
 	compilerExecutable, err = filepath.EvalSymlinks(compilerExecutable)
 	if err != nil {
-		return compilerRuntimeIdentity{}, fmt.Errorf("resolve compiler executable symlinks: %w", err)
+		return compilerRuntimeIdentity{}, fmt.Errorf(
+			"resolve compiler executable symlinks: %w",
+			err,
+		)
 	}
 	compilerRaw, err := readRegularNoFollow(compilerExecutable, 256<<20)
 	if err != nil {
 		return compilerRuntimeIdentity{}, fmt.Errorf("hash compiler executable: %w", err)
 	}
-	oracleRaw, err := readRegularNoFollow("scripts/release/v1_0/verify-seccomp-program-v2.py", 2<<20)
+	oracleRaw, err := readRegularNoFollow(
+		"scripts/release/v1_0/verify-seccomp-program-v2.py",
+		2<<20,
+	)
 	if err != nil {
 		return compilerRuntimeIdentity{}, fmt.Errorf("hash oracle source: %w", err)
 	}
@@ -739,7 +791,11 @@ func controlSourceRoots(template *seccompc.Template) (map[string]string, error) 
 	return result, nil
 }
 
-func templateProjectionRoot(domain string, template *seccompc.Template, roleOnly bool) (string, error) {
+func templateProjectionRoot(
+	domain string,
+	template *seccompc.Template,
+	roleOnly bool,
+) (string, error) {
 	projection := map[string]any{"programs": template.Programs}
 	if roleOnly {
 		callsites := make([]seccompc.Callsite, 0)
@@ -828,7 +884,11 @@ func writeU64BE(writer io.Writer, value uint64) {
 	_, _ = writer.Write(raw[:])
 }
 
-func publishCompileOutputs(objectDestination, receiptDestination string, bundle *seccompc.Bundle, receipt []byte) (resultErr error) {
+func publishCompileOutputs(
+	objectDestination, receiptDestination string,
+	bundle *seccompc.Bundle,
+	receipt []byte,
+) (resultErr error) {
 	if err := preflightAbsent(objectDestination); err != nil {
 		return err
 	}
@@ -893,17 +953,26 @@ func publishCompileOutputs(objectDestination, receiptDestination string, bundle 
 		}
 		var rollbackErrors []error
 		if receiptPublished {
-			rollbackErrors = append(rollbackErrors, removeOwnedPublishedPath(receiptDestination, receiptIdentity, false))
+			rollbackErrors = append(
+				rollbackErrors,
+				removeOwnedPublishedPath(receiptDestination, receiptIdentity, false),
+			)
 		}
 		if objectPublished {
-			rollbackErrors = append(rollbackErrors, removeOwnedPublishedPath(objectDestination, objectIdentity, true))
+			rollbackErrors = append(
+				rollbackErrors,
+				removeOwnedPublishedPath(objectDestination, objectIdentity, true),
+			)
 		}
 		for _, parent := range uniqueStrings([]string{objectParent, receiptParent}) {
 			rollbackErrors = append(rollbackErrors, syncDirectory(parent))
 		}
 		for _, rollbackErr := range rollbackErrors {
 			if rollbackErr != nil {
-				resultErr = errors.Join(resultErr, fmt.Errorf("rollback compile publication: %w", rollbackErr))
+				resultErr = errors.Join(
+					resultErr,
+					fmt.Errorf("rollback compile publication: %w", rollbackErr),
+				)
 			}
 		}
 	}()
@@ -952,7 +1021,11 @@ func writeObjectDirectory(directory string, bundle *seccompc.Bundle) error {
 }
 
 func verifyObjectDirectory(directory string, bundle *seccompc.Bundle) error {
-	descriptor, err := syscall.Open(directory, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
+	descriptor, err := syscall.Open(
+		directory,
+		syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_DIRECTORY,
+		0,
+	)
 	if err != nil {
 		return err
 	}
@@ -999,7 +1072,11 @@ func verifyObjectDirectory(directory string, bundle *seccompc.Bundle) error {
 			_ = syscall.Close(childDescriptor)
 			return fmt.Errorf("open object snapshot %s", entry.Name())
 		}
-		raw, err := readOpenedRegular(child, filepath.Join(directory, entry.Name()), int(seccompc.ObjectByteLimit))
+		raw, err := readOpenedRegular(
+			child,
+			filepath.Join(directory, entry.Name()),
+			int(seccompc.ObjectByteLimit),
+		)
 		closeErr := child.Close()
 		if err == nil && closeErr != nil {
 			err = closeErr
@@ -1016,7 +1093,8 @@ func verifyObjectDirectory(directory string, bundle *seccompc.Bundle) error {
 		return errors.New("object directory changed during immutable snapshot")
 	}
 	for _, entry := range finalEntries {
-		if _, ok := expected[entry.Name()]; !ok || entry.Type()&os.ModeSymlink != 0 || !entry.Type().IsRegular() {
+		if _, ok := expected[entry.Name()]; !ok || entry.Type()&os.ModeSymlink != 0 ||
+			!entry.Type().IsRegular() {
 			return errors.New("object directory changed during immutable snapshot")
 		}
 	}
@@ -1025,7 +1103,10 @@ func verifyObjectDirectory(directory string, bundle *seccompc.Bundle) error {
 
 func readDirectoryEntriesAt(descriptor int, label string) ([]os.DirEntry, error) {
 	freshDescriptor, err := syscall.Openat(
-		descriptor, ".", syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0,
+		descriptor,
+		".",
+		syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_DIRECTORY,
+		0,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("reopen object directory snapshot %s: %w", label, err)
@@ -1049,7 +1130,11 @@ func mutationCampaign(bundle *seccompc.Bundle) (int, [32]byte, error) {
 			mutation[index] ^= 1
 			parsed, err := seccompc.ParseProgramObject(mutation)
 			if err == nil && sha256.Sum256(parsed.Bytes) == artifact.ObjectSHA256 {
-				return 0, [32]byte{}, fmt.Errorf("%s byte mutation %d escaped", artifact.Name, index)
+				return 0, [32]byte{}, fmt.Errorf(
+					"%s byte mutation %d escaped",
+					artifact.Name,
+					index,
+				)
 			}
 			writeU32BE(digest, uint32(len(artifact.Name)))
 			digest.Write([]byte(artifact.Name))
@@ -1070,7 +1155,8 @@ func mutationCampaign(bundle *seccompc.Bundle) (int, [32]byte, error) {
 }
 
 func bundlesEqual(left, right *seccompc.Bundle) bool {
-	if left.ProjectionSHA256 != right.ProjectionSHA256 || len(left.Programs) != len(right.Programs) {
+	if left.ProjectionSHA256 != right.ProjectionSHA256 ||
+		len(left.Programs) != len(right.Programs) {
 		return false
 	}
 	for index := range left.Programs {
@@ -1149,7 +1235,8 @@ func readOpenedRegular(file *os.File, path string, maximum int) ([]byte, error) 
 		return nil, fmt.Errorf("read %s within %d-byte bound", path, maximum)
 	}
 	after, err := file.Stat()
-	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || int64(len(raw)) != before.Size() {
+	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() ||
+		int64(len(raw)) != before.Size() {
 		return nil, fmt.Errorf("%s changed during read", path)
 	}
 	return raw, nil
@@ -1262,7 +1349,11 @@ func exactHiddenFunction(file *elf.File, name, sectionName string) (elf.Symbol, 
 		matches = append(matches, symbol)
 	}
 	if len(matches) != 1 {
-		return elf.Symbol{}, nil, fmt.Errorf("ELF has %d exact hidden STT_FUNC symbols named %s", len(matches), name)
+		return elf.Symbol{}, nil, fmt.Errorf(
+			"ELF has %d exact hidden STT_FUNC symbols named %s",
+			len(matches),
+			name,
+		)
 	}
 	symbol := matches[0]
 	if symbol.Section == elf.SHN_UNDEF || int(symbol.Section) >= len(file.Sections) {
@@ -1277,7 +1368,11 @@ func exactHiddenFunction(file *elf.File, name, sectionName string) (elf.Symbol, 
 	}
 	if sectionCount != 1 || section.Name != sectionName || section.Type != elf.SHT_PROGBITS ||
 		section.Flags&(elf.SHF_ALLOC|elf.SHF_EXECINSTR) != elf.SHF_ALLOC|elf.SHF_EXECINSTR {
-		return elf.Symbol{}, nil, fmt.Errorf("ELF function %s section %s mismatch", name, sectionName)
+		return elf.Symbol{}, nil, fmt.Errorf(
+			"ELF function %s section %s mismatch",
+			name,
+			sectionName,
+		)
 	}
 	sectionBytes, err := section.Data()
 	if err != nil {
@@ -1287,7 +1382,8 @@ func exactHiddenFunction(file *elf.File, name, sectionName string) (elf.Symbol, 
 		return elf.Symbol{}, nil, fmt.Errorf("ELF function %s begins before section", name)
 	}
 	offset := symbol.Value - section.Addr
-	if symbol.Size < 2 || offset > uint64(len(sectionBytes)) || symbol.Size > uint64(len(sectionBytes))-offset {
+	if symbol.Size < 2 || offset > uint64(len(sectionBytes)) ||
+		symbol.Size > uint64(len(sectionBytes))-offset {
 		return elf.Symbol{}, nil, fmt.Errorf("ELF function %s file range mismatch", name)
 	}
 	return symbol, append([]byte(nil), sectionBytes[offset:offset+symbol.Size]...), nil
@@ -1304,7 +1400,11 @@ func checkedAddU64(values ...uint64) (uint64, error) {
 	return total, nil
 }
 
-func exactSyscallInFunction(symbol elf.Symbol, functionBytes []byte, offset uint64) (uint64, uint64, error) {
+func exactSyscallInFunction(
+	symbol elf.Symbol,
+	functionBytes []byte,
+	offset uint64,
+) (uint64, uint64, error) {
 	if offset > uint64(len(functionBytes)) || uint64(len(functionBytes))-offset < 2 ||
 		!bytes.Equal(functionBytes[offset:offset+2], []byte{0x0f, 0x05}) {
 		return 0, 0, errors.New("declared syscall offset is not exact 0f05")
@@ -1362,7 +1462,10 @@ func rejectELFRelocationOverlap(file *elf.File, syscallAddress, postLabel uint64
 				return fmt.Errorf("relocation section %s address overflow", section.Name)
 			}
 			if relocationOffset < protectedEnd && syscallAddress < relocationEnd {
-				return fmt.Errorf("relocation %s overlaps syscall instruction or post label", typeID)
+				return fmt.Errorf(
+					"relocation %s overlaps syscall instruction or post label",
+					typeID,
+				)
 			}
 		}
 	}

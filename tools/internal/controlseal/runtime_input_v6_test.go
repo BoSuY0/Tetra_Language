@@ -53,7 +53,9 @@ func TestCSE3001CaptureContractV6BindsExactSchemaProjection(t *testing.T) {
 			t.Fatalf("mutation %d failure = %v, want CSE3001", index, err)
 		}
 	}
-	if _, err := ParseCaptureContractV6(append(append([]byte(nil), raw...), '\n')); FailureCode(err) != "CSE3001" {
+	if _, err := ParseCaptureContractV6(append(append([]byte(nil), raw...), '\n')); FailureCode(
+		err,
+	) != "CSE3001" {
 		t.Fatalf("noncanonical failure = %v, want CSE3001", err)
 	}
 }
@@ -101,7 +103,9 @@ func TestCSE3001RuntimeInputFDsV6AreDistinctStableAndReadOnly(t *testing.T) {
 
 	aliased := fds
 	aliased.WorkerELF = aliased.CandidateELF
-	if _, err := LoadRuntimeInputClosureV6(int(contractFile.Fd()), aliased); FailureCode(err) != "CSE3001" {
+	if _, err := LoadRuntimeInputClosureV6(int(contractFile.Fd()), aliased); FailureCode(
+		err,
+	) != "CSE3001" {
 		t.Fatalf("alias failure = %v, want CSE3001", err)
 	}
 
@@ -112,7 +116,9 @@ func TestCSE3001RuntimeInputFDsV6AreDistinctStableAndReadOnly(t *testing.T) {
 	defer writable.Close()
 	writableInput := fds
 	writableInput.CandidateELF = int(writable.Fd())
-	if _, err := LoadRuntimeInputClosureV6(int(contractFile.Fd()), writableInput); FailureCode(err) != "CSE3001" {
+	if _, err := LoadRuntimeInputClosureV6(int(contractFile.Fd()), writableInput); FailureCode(
+		err,
+	) != "CSE3001" {
 		t.Fatalf("writable failure = %v, want CSE3001", err)
 	}
 
@@ -124,7 +130,9 @@ func TestCSE3001RuntimeInputFDsV6AreDistinctStableAndReadOnly(t *testing.T) {
 	defer writer.Close()
 	nonregular := fds
 	nonregular.RTMLinkEvidence = int(reader.Fd())
-	if _, err := LoadRuntimeInputClosureV6(int(contractFile.Fd()), nonregular); FailureCode(err) != "CSE3001" {
+	if _, err := LoadRuntimeInputClosureV6(int(contractFile.Fd()), nonregular); FailureCode(
+		err,
+	) != "CSE3001" {
 		t.Fatalf("nonregular failure = %v, want CSE3001", err)
 	}
 }
@@ -204,18 +212,24 @@ func TestCSE3001CaptureContractV8BindsExecutionIdentityClosure(t *testing.T) {
 	} {
 		mutated := cloneJSONMapV8(t, value)
 		mutated[name] = strings.Repeat("0", 64)
-		if _, err := ParseCaptureContractV8(canonicalJSONV6(t, mutated)); FailureCode(err) != "CSE3001" {
+		if _, err := ParseCaptureContractV8(canonicalJSONV6(t, mutated)); FailureCode(
+			err,
+		) != "CSE3001" {
 			t.Fatalf("zero C8 identity %s failure = %v, want CSE3001", name, err)
 		}
 		mutated = cloneJSONMapV8(t, value)
 		delete(mutated, name)
-		if _, err := ParseCaptureContractV8(canonicalJSONV6(t, mutated)); FailureCode(err) != "CSE3001" {
+		if _, err := ParseCaptureContractV8(canonicalJSONV6(t, mutated)); FailureCode(
+			err,
+		) != "CSE3001" {
 			t.Fatalf("missing C8 identity %s failure = %v, want CSE3001", name, err)
 		}
 	}
 	mutated := cloneJSONMapV8(t, value)
 	mutated["dirty"] = true
-	if _, err := ParseCaptureContractV8(canonicalJSONV6(t, mutated)); FailureCode(err) != "CSE3001" {
+	if _, err := ParseCaptureContractV8(canonicalJSONV6(t, mutated)); FailureCode(
+		err,
+	) != "CSE3001" {
 		t.Fatalf("dirty C8 contract failure = %v, want CSE3001", err)
 	}
 }
@@ -403,7 +417,9 @@ func TestCSE3001RuntimeOutputFDV6IsEmptyBoundedAndReadbackExact(t *testing.T) {
 	if err := WriteNewOutputFDV6(int(output.Fd()), payload, 64); FailureCode(err) != "CSE3001" {
 		t.Fatalf("overwrite failure = %v, want CSE3001", err)
 	}
-	if err := WriteNewOutputFDV6(int(output.Fd()), make([]byte, 65), 64); FailureCode(err) != "CSE3001" {
+	if err := WriteNewOutputFDV6(int(output.Fd()), make([]byte, 65), 64); FailureCode(
+		err,
+	) != "CSE3001" {
 		t.Fatalf("oversize failure = %v, want CSE3001", err)
 	}
 }
@@ -754,7 +770,14 @@ func delegatedProcFDTableV6Fixture() []map[string]any {
 		fmode                             uint32
 	}
 	rows := []row{
-		{"PROC_DIRECTORY", ".", "O_PATH|O_DIRECTORY|O_CLOEXEC", "PATH_ONLY", "CONTROLLER_BOUND_TARGET_PROCDIR", 0},
+		{
+			"PROC_DIRECTORY",
+			".",
+			"O_PATH|O_DIRECTORY|O_CLOEXEC",
+			"PATH_ONLY",
+			"CONTROLLER_BOUND_TARGET_PROCDIR",
+			0,
+		},
 		{"PROC_MEM", "mem", "O_RDONLY|O_CLOEXEC", "READ_ONLY", "CANDIDATE_SELF_OPENED", 30},
 		{"PROC_MAPS_A", "maps", "O_RDONLY|O_CLOEXEC", "READ_ONLY", "CANDIDATE_SELF_OPENED", 0},
 		{"PROC_MAPS_B", "maps", "O_RDONLY|O_CLOEXEC", "READ_ONLY", "CANDIDATE_SELF_OPENED", 0},

@@ -27,7 +27,11 @@ func TestCanonicalActorClaimGuardIsExactAndCurrentlyBlocked(t *testing.T) {
 		t.Fatalf("empty current state = %#v, want blocked", state)
 	}
 	if len(state.Blockers) != len(contract.RequiredReports)+1 {
-		t.Fatalf("blocker count = %d, want %d", len(state.Blockers), len(contract.RequiredReports)+1)
+		t.Fatalf(
+			"blocker count = %d, want %d",
+			len(state.Blockers),
+			len(contract.RequiredReports)+1,
+		)
 	}
 	for index, report := range contract.RequiredReports {
 		want := "FINAL_REPORT_MISSING:" + report.Locator
@@ -113,7 +117,12 @@ func TestActorClaimGuardRejectsUnacceptedAndForgedAcceptance(t *testing.T) {
 	entry := snapshot.Accepted[locator]
 	entry.EnvelopeSHA256 = strings.Repeat("f", 64)
 	snapshot.Accepted[locator] = entry
-	assertActorClaimBlocked(t, contract, snapshot, "FINAL_REPORT_ACCEPTANCE_DIGEST_MISMATCH:"+locator)
+	assertActorClaimBlocked(
+		t,
+		contract,
+		snapshot,
+		"FINAL_REPORT_ACCEPTANCE_DIGEST_MISMATCH:"+locator,
+	)
 }
 
 func TestActorClaimGuardRejectsWrongOrManifestForgedVerdict(t *testing.T) {
@@ -123,7 +132,8 @@ func TestActorClaimGuardRejectsWrongOrManifestForgedVerdict(t *testing.T) {
 	assertActorClaimBlocked(t, contract, snapshot, "FINAL_VERDICT_MISMATCH")
 
 	contract.RequiredFinalVerdict = "NEAR_READY_WITH_BLOCKERS"
-	if err := validateClaimGuardShape(contract); err == nil || !strings.Contains(err.Error(), "required_final_verdict") {
+	if err := validateClaimGuardShape(contract); err == nil ||
+		!strings.Contains(err.Error(), "required_final_verdict") {
 		t.Fatalf("forged expected verdict error = %v", err)
 	}
 }
@@ -143,7 +153,10 @@ func TestActorClaimGuardIgnoresManifestStatusAsPromotionEvidence(t *testing.T) {
 	if state.PromotionEligible {
 		t.Fatalf("manifest status hints promoted an evidence-free Actor state")
 	}
-	if !containsActorString(state.Blockers, "FINAL_REPORT_MISSING:"+contract.RequiredReports[0].Locator) {
+	if !containsActorString(
+		state.Blockers,
+		"FINAL_REPORT_MISSING:"+contract.RequiredReports[0].Locator,
+	) {
 		t.Fatalf("missing report blocker absent: %#v", state.Blockers)
 	}
 }
@@ -159,7 +172,12 @@ func TestActorClaimGuardRejectsArtifactHashSubstitution(t *testing.T) {
 	entry.EnvelopeSHA256 = digestActorBytes(artifact.Raw)
 	snapshot.Accepted[locator] = entry
 
-	assertActorClaimBlocked(t, contract, snapshot, "FINAL_REPORT_ARTIFACT_HASH_BINDING_MISMATCH:"+locator)
+	assertActorClaimBlocked(
+		t,
+		contract,
+		snapshot,
+		"FINAL_REPORT_ARTIFACT_HASH_BINDING_MISMATCH:"+locator,
+	)
 }
 
 func TestActorClaimGuardRejectsExtraReportAndAcceptanceRows(t *testing.T) {
@@ -168,14 +186,24 @@ func TestActorClaimGuardRejectsExtraReportAndAcceptanceRows(t *testing.T) {
 	snapshot.Reports["reports/v1_0/actors/actor-runtime-foundation.json"] = claimReportObservation{
 		Raw: []byte(`{}`),
 	}
-	assertActorClaimBlocked(t, contract, snapshot, "UNDECLARED_FINAL_REPORT:reports/v1_0/actors/actor-runtime-foundation.json")
+	assertActorClaimBlocked(
+		t,
+		contract,
+		snapshot,
+		"UNDECLARED_FINAL_REPORT:reports/v1_0/actors/actor-runtime-foundation.json",
+	)
 
 	snapshot = completeActorClaimSnapshot(t, contract)
 	snapshot.Accepted["reports/v1_0/actors/extra.json"] = acceptedClaimReport{
 		EnvelopeSHA256: strings.Repeat("a", 64), DomainVerdictSHA256: strings.Repeat("b", 64),
 		SealVerdictSHA256: strings.Repeat("c", 64), Status: acceptedEvidenceStatus,
 	}
-	assertActorClaimBlocked(t, contract, snapshot, "UNDECLARED_ACCEPTANCE:reports/v1_0/actors/extra.json")
+	assertActorClaimBlocked(
+		t,
+		contract,
+		snapshot,
+		"UNDECLARED_ACCEPTANCE:reports/v1_0/actors/extra.json",
+	)
 }
 
 func TestActorClaimGuardNegativeCorpusIsClosed(t *testing.T) {
@@ -196,12 +224,17 @@ func completeActorClaimSnapshot(t *testing.T, contract claimGuardContract) claim
 		CandidateCommit:      commit,
 		CandidateTreeSHA256:  tree,
 		ObservedFinalVerdict: contract.RequiredFinalVerdict,
-		Reports:              make(map[string]claimReportObservation, len(contract.RequiredReports)),
-		Accepted:             make(map[string]acceptedClaimReport, len(contract.RequiredReports)),
+		Reports: make(
+			map[string]claimReportObservation,
+			len(contract.RequiredReports),
+		),
+		Accepted: make(map[string]acceptedClaimReport, len(contract.RequiredReports)),
 	}
 	for _, report := range contract.RequiredReports {
 		if report.ContentKind == claimContentArtifactHashManifest {
-			raw := []byte(`{"artifacts":[],"root":"reports/v1_0/actors","schema":"tetra.release-artifact-hashes.v1alpha1"}`)
+			raw := []byte(
+				`{"artifacts":[],"root":"reports/v1_0/actors","schema":"tetra.release-artifact-hashes.v1alpha1"}`,
+			)
 			snapshot.Reports[report.Locator] = claimReportObservation{Raw: raw}
 			snapshot.Accepted[report.Locator] = acceptedClaimReport{
 				EnvelopeSHA256:      digestActorBytes(raw),
@@ -218,14 +251,33 @@ func completeActorClaimSnapshot(t *testing.T, contract claimGuardContract) claim
 			ScopedInputRootSHA256: strings.Repeat("1", 64),
 			ProducerIdentity:      report.ProducerIdentity,
 			Argv:                  []string{"capture-task-evidence", "--task", report.OwnerTaskID},
-			EnvironmentBindings:   []envelope.DigestBinding{{ID: "raw-evidence-root", SHA256: strings.Repeat("2", 64)}},
-			DecisionBindings:      []envelope.DigestBinding{{ID: "task-semantic-sha256", SHA256: strings.Repeat("3", 64)}},
-			ABIBindings:           []envelope.DigestBinding{{ID: "proof-contract-sha256", SHA256: strings.Repeat("4", 64)}},
-			SchemaBindings:        []envelope.DigestBinding{{ID: "evidence-contract-registry", SHA256: strings.Repeat("5", 64)}},
-			ToolchainBindings:     []envelope.DigestBinding{{ID: "capture-task-evidence-executable", SHA256: strings.Repeat("6", 64)}},
-			ProfileBindings:       []envelope.DigestBinding{{ID: "evidence-class:technical", SHA256: strings.Repeat("7", 64)}},
-			Outputs:               []envelope.OutputDigest{{Locator: "fixture/" + strings.ToLower(report.ID) + ".json", Kind: "FILE", BytesU64: "1", SHA256: strings.Repeat("8", 64)}},
-			ParentEvidenceSHA256:  []string{}, RawEvidenceRootSHA256: strings.Repeat("9", 64),
+			EnvironmentBindings: []envelope.DigestBinding{
+				{ID: "raw-evidence-root", SHA256: strings.Repeat("2", 64)},
+			},
+			DecisionBindings: []envelope.DigestBinding{
+				{ID: "task-semantic-sha256", SHA256: strings.Repeat("3", 64)},
+			},
+			ABIBindings: []envelope.DigestBinding{
+				{ID: "proof-contract-sha256", SHA256: strings.Repeat("4", 64)},
+			},
+			SchemaBindings: []envelope.DigestBinding{
+				{ID: "evidence-contract-registry", SHA256: strings.Repeat("5", 64)},
+			},
+			ToolchainBindings: []envelope.DigestBinding{
+				{ID: "capture-task-evidence-executable", SHA256: strings.Repeat("6", 64)},
+			},
+			ProfileBindings: []envelope.DigestBinding{
+				{ID: "evidence-class:technical", SHA256: strings.Repeat("7", 64)},
+			},
+			Outputs: []envelope.OutputDigest{
+				{
+					Locator:  "fixture/" + strings.ToLower(report.ID) + ".json",
+					Kind:     "FILE",
+					BytesU64: "1",
+					SHA256:   strings.Repeat("8", 64),
+				},
+			},
+			ParentEvidenceSHA256: []string{}, RawEvidenceRootSHA256: strings.Repeat("9", 64),
 			Verdict: "PASS", Nonclaims: []string{"NO_RELEASE_OR_PROMOTION_AUTHORITY"},
 			EnvelopeRootSHA256: strings.Repeat("0", 64),
 		}

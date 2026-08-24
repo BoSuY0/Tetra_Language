@@ -1,6 +1,6 @@
-// Stable memory helpers built on the frozen raw ownership API and explicit
-// cap.mem values. Memory Production Core boundary: `cap.mem` authorizes raw byte
-// access, but the caller owns bounds for these thin helper loops until the
+// Stable memory helpers built on the frozen raw ownership API and explicit cap.mem values.
+// Memory Production Core boundary: `cap.mem` authorizes raw byte access.
+// caller owns pointer validity and bounds for these thin helper loops until the
 // Linux-x64 memory production runtime proves checked bounds diagnostics.
 // Pointer overloads remain non-owning operations; only core.borrow_raw may
 // project a raw.Allocation base pointer, and that pointer stays lexical.

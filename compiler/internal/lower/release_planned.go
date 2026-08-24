@@ -16,7 +16,8 @@ import (
 )
 
 type canonicalReleaseProgram struct {
-	functions map[string]*canonicalReleaseFunction
+	functions       map[string]*canonicalReleaseFunction
+	legacyFunctions map[string]bool
 }
 
 type canonicalReleaseFunction struct {
@@ -132,8 +133,22 @@ func buildCanonicalReleaseProgram(
 	prog *plir.Program,
 	plan *allocplan.Plan,
 ) (*canonicalReleaseProgram, error) {
+	return buildCanonicalReleaseProgramWithOptions(checked, prog, plan, false)
+}
+
+func buildCanonicalReleaseProgramWithOptions(
+	checked *semantics.CheckedProgram,
+	prog *plir.Program,
+	plan *allocplan.Plan,
+	allowIsolatedLegacy bool,
+) (*canonicalReleaseProgram, error) {
 	result := &canonicalReleaseProgram{
-		functions: make(map[string]*canonicalReleaseFunction, len(checked.Funcs)),
+		functions:       make(map[string]*canonicalReleaseFunction, len(checked.Funcs)),
+		legacyFunctions: make(map[string]bool),
+	}
+	checkedByName := make(map[string]semantics.CheckedFunc, len(checked.Funcs))
+	for _, fn := range checked.Funcs {
+		checkedByName[fn.Name] = fn
 	}
 	plirByName := make(map[string]plir.Function, len(prog.Funcs))
 	for _, fn := range prog.Funcs {
@@ -178,10 +193,45 @@ func buildCanonicalReleaseProgram(
 				err,
 			)
 		}
+		checkedFn, exists := checkedByName[fn.Name]
+		if allowIsolatedLegacy && exists &&
+			isolatedLegacyReleaseFunctionAllowed(
+				checkedFn,
+				fn,
+				fn.ReleaseUnsupported,
+				checked.FuncSigs,
+			) {
+			result.legacyFunctions[fn.Name] = true
+			continue
+		}
 		return nil, canonicalReleaseUnsupported(
 			fn.Name,
 			fn.ReleaseUnsupported.Reason,
 		)
+	}
+	if allowIsolatedLegacy {
+		for _, fn := range checked.Funcs {
+			if result.legacyFunctions[fn.Name] || fn.Decl == nil ||
+				!releaseStmtsContainScopedIsland(fn.Decl.Body) {
+				continue
+			}
+			plirFn, ok := plirByName[fn.Name]
+			if ok && isolatedLegacyReleaseFunctionAllowed(
+				fn,
+				plirFn,
+				nil,
+				checked.FuncSigs,
+			) {
+				result.legacyFunctions[fn.Name] = true
+			}
+		}
+		if err := validateIsolatedLegacyReleaseBoundaries(
+			prog,
+			result.legacyFunctions,
+			checked.FuncSigs,
+		); err != nil {
+			return nil, err
+		}
 	}
 	programDescriptors := make(
 		map[string]releasecontract.ReleaseDescriptorV1,
@@ -210,6 +260,9 @@ func buildCanonicalReleaseProgram(
 		}
 	}
 	for _, fn := range checked.Funcs {
+		if result.legacyFunctions[fn.Name] {
+			continue
+		}
 		plirFn, ok := plirByName[fn.Name]
 		if !ok {
 			return nil, fmt.Errorf(
@@ -234,6 +287,182 @@ func buildCanonicalReleaseProgram(
 		result.functions[fn.Name] = releaseFn
 	}
 	return result, nil
+}
+
+func isolatedLegacyReleaseFunctionAllowed(
+	checked semantics.CheckedFunc,
+	prog plir.Function,
+	marker *plir.ReleaseUnsupportedV1,
+	funcs map[string]semantics.FuncSig,
+) bool {
+	if checked.Async || marker != nil &&
+		marker.Reason != plir.ReleaseLifecycleUnsupportedControlFlowReasonV1 {
+		return false
+	}
+	sig, ok := funcs[checked.Name]
+	if !ok || checked.Decl == nil ||
+		!releaseStmtsContainScopedIsland(checked.Decl.Body) ||
+		releaseSignatureTransfersOwner(sig) ||
+		checkedFunctionHasLegacyHeapRelease(prog) ||
+		checkedFunctionHasRawMemoryLifecycle(checked, prog) {
+		return false
+	}
+	return true
+}
+
+func checkedFunctionHasLegacyHeapRelease(prog plir.Function) bool {
+	for _, op := range prog.Ops {
+		if op.Kind == plir.OpAllocIntent &&
+			!strings.HasPrefix(op.Note, "island_make<") {
+			return true
+		}
+		switch op.CallTarget {
+		case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool",
+			"core.__alloc_bytes_internal":
+			return true
+		}
+	}
+	return false
+}
+
+func checkedFunctionHasRawMemoryLifecycle(
+	checked semantics.CheckedFunc,
+	prog plir.Function,
+) bool {
+	for _, local := range checked.Locals {
+		if rawMemoryOwnerType(local.TypeName) {
+			return true
+		}
+	}
+	for _, binding := range prog.ReleaseBindings {
+		if rawMemoryOwnerType(binding.TypeName) {
+			return true
+		}
+	}
+	for _, op := range prog.Ops {
+		switch op.CallTarget {
+		case "core.memrt_allocator", "core.allocate_raw", "core.borrow_raw", "core.free_raw":
+			return true
+		}
+	}
+	return false
+}
+
+func rawMemoryOwnerType(typeName string) bool {
+	switch strings.TrimSpace(typeName) {
+	case "raw.Allocator", "raw.Allocation", "raw.FreeResult":
+		return true
+	default:
+		return false
+	}
+}
+
+func releaseSignatureTransfersOwner(sig semantics.FuncSig) bool {
+	for index, ownership := range sig.ParamOwnership {
+		ownership = strings.ToLower(strings.TrimSpace(ownership))
+		if ownership != "consume" && ownership != "inout" {
+			continue
+		}
+		typeName := ""
+		if index < len(sig.ParamTypes) {
+			typeName = sig.ParamTypes[index]
+		}
+		hasDescriptor := index < len(sig.ParamReleaseDescriptors) &&
+			sig.ParamReleaseDescriptors[index] != nil
+		if hasDescriptor || releaseBoundaryOwnerType(typeName) {
+			return true
+		}
+	}
+	returnOwnership := strings.ToLower(strings.TrimSpace(sig.ReturnOwnership))
+	if returnOwnership != "borrow" &&
+		(sig.ReturnReleaseDescriptor != nil ||
+			releaseBoundaryOwnerType(sig.ReturnType)) {
+		return true
+	}
+	return sig.ThrowReleaseDescriptor != nil ||
+		releaseBoundaryOwnerType(sig.ThrowsType)
+}
+
+func releaseBoundaryOwnerType(typeName string) bool {
+	typeName = strings.TrimSpace(typeName)
+	return typeName == "island" || canonicalOwnedSliceType(typeName) ||
+		rawMemoryOwnerType(typeName)
+}
+
+func validateIsolatedLegacyReleaseBoundaries(
+	prog *plir.Program,
+	legacy map[string]bool,
+	funcs map[string]semantics.FuncSig,
+) error {
+	for _, fn := range prog.Funcs {
+		callerLegacy := legacy[fn.Name]
+		for _, op := range fn.Ops {
+			if op.Kind != plir.OpCall {
+				continue
+			}
+			target, known := funcs[op.CallTarget]
+			if !known {
+				if callerLegacy && len(op.ReleaseUses) != 0 {
+					return canonicalReleaseUnsupported(
+						fn.Name,
+						"isolated legacy release call boundary",
+					)
+				}
+				continue
+			}
+			if callerLegacy == legacy[op.CallTarget] ||
+				!releaseSignatureTransfersOwner(target) {
+				continue
+			}
+			return canonicalReleaseUnsupported(
+				fn.Name,
+				"isolated legacy owner-transfer boundary",
+			)
+		}
+	}
+	return nil
+}
+
+func releaseStmtsContainScopedIsland(stmts []frontend.Stmt) bool {
+	for _, stmt := range stmts {
+		switch value := stmt.(type) {
+		case *frontend.IslandStmt:
+			return true
+		case *frontend.IfStmt:
+			if releaseStmtsContainScopedIsland(value.Then) ||
+				releaseStmtsContainScopedIsland(value.Else) {
+				return true
+			}
+		case *frontend.IfLetStmt:
+			if releaseStmtsContainScopedIsland(value.Then) ||
+				releaseStmtsContainScopedIsland(value.Else) {
+				return true
+			}
+		case *frontend.WhileStmt:
+			if releaseStmtsContainScopedIsland(value.Body) {
+				return true
+			}
+		case *frontend.ForRangeStmt:
+			if releaseStmtsContainScopedIsland(value.Body) {
+				return true
+			}
+		case *frontend.MatchStmt:
+			for _, matchCase := range value.Cases {
+				if releaseStmtsContainScopedIsland(matchCase.Body) {
+					return true
+				}
+			}
+		case *frontend.UnsafeStmt:
+			if releaseStmtsContainScopedIsland(value.Body) {
+				return true
+			}
+		case *frontend.DeferStmt:
+			if releaseStmtsContainScopedIsland(value.Body) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func canonicalReleaseDescriptorSupported(
@@ -836,6 +1065,10 @@ func (p *canonicalReleaseProgram) function(
 		return nil
 	}
 	return p.functions[name]
+}
+
+func (p *canonicalReleaseProgram) usesLegacy(name string) bool {
+	return p != nil && p.legacyFunctions[name]
 }
 
 func (f *canonicalReleaseFunction) takeProduce(

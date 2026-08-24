@@ -231,7 +231,12 @@ func receiveTraceProviderRequestFixture(
 		fd, request[:], oob, syscall.MSG_CMSG_CLOEXEC,
 	)
 	if err != nil || n != len(request) || flags&(syscall.MSG_TRUNC|syscall.MSG_CTRUNC) != 0 {
-		return request, PeerIdentity{}, 0, fmt.Errorf("receive trace request: n=%d flags=%d err=%v", n, flags, err)
+		return request, PeerIdentity{}, 0, fmt.Errorf(
+			"receive trace request: n=%d flags=%d err=%v",
+			n,
+			flags,
+			err,
+		)
 	}
 	rights, credential, err := parseTraceProviderAncillaryFixture(oob[:oobn])
 	for _, receivedFD := range rights {
@@ -253,7 +258,12 @@ func receiveTraceProviderFinalizeFixture(
 		fd, finalize[:], oob, syscall.MSG_CMSG_CLOEXEC,
 	)
 	if err != nil || n != len(finalize) || flags&(syscall.MSG_TRUNC|syscall.MSG_CTRUNC) != 0 {
-		return finalize, PeerIdentity{}, fmt.Errorf("receive finalize: n=%d flags=%d err=%v", n, flags, err)
+		return finalize, PeerIdentity{}, fmt.Errorf(
+			"receive finalize: n=%d flags=%d err=%v",
+			n,
+			flags,
+			err,
+		)
 	}
 	rights, credential, err := parseTraceProviderAncillaryFixture(oob[:oobn])
 	for _, receivedFD := range rights {
@@ -291,7 +301,10 @@ func parseTraceProviderAncillaryFixture(raw []byte) ([]int, PeerIdentity, error)
 			}
 			credentialCount++
 		default:
-			return rights, PeerIdentity{}, fmt.Errorf("unexpected ancillary type %d", message.Header.Type)
+			return rights, PeerIdentity{}, fmt.Errorf(
+				"unexpected ancillary type %d",
+				message.Header.Type,
+			)
 		}
 	}
 	if credentialCount != 1 {

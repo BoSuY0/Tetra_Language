@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -928,18 +927,7 @@ func buildAndRun(t *testing.T, src string) (string, int) {
 
 func runBinary(t *testing.T, path string) (string, int) {
 	t.Helper()
-
-	cmd := exec.Command(path)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	if err := cmd.Run(); err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return out.String(), exitErr.ProcessState.ExitCode()
-		}
-		t.Fatalf("run binary: %v", err)
-	}
-	return out.String(), cmd.ProcessState.ExitCode()
+	return testkit.RunBinaryCombined(t, path)
 }
 
 func verifyELF(path string) error {
@@ -3031,10 +3019,9 @@ func TestSurfaceBlockTreeExampleRunsGraphValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block tree): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("surface block tree exited with %v\n%s", err, output)
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode != 0 {
+		t.Fatalf("surface block tree exited with %d\n%s", exitCode, output)
 	}
 }
 
@@ -3083,10 +3070,9 @@ func TestSurfaceBlockPaintLayersExampleRunsPaintValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block paint layers): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("surface block paint layers exited with %v\n%s", err, output)
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode != 0 {
+		t.Fatalf("surface block paint layers exited with %d\n%s", exitCode, output)
 	}
 }
 
@@ -3128,10 +3114,9 @@ func TestSurfaceBlockTextExampleRunsTextValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block text): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("surface block text exited with %v\n%s", err, output)
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode != 0 {
+		t.Fatalf("surface block text exited with %d\n%s", exitCode, output)
 	}
 }
 
@@ -3281,17 +3266,15 @@ func TestSurfaceBlockLayoutExampleRunsLayoutValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block layout): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block layout exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block layout exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block layout exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -3444,17 +3427,15 @@ func TestSurfaceBlockEventsExampleRunsEventFocusValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block events): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block events exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block events exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block events exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -3592,17 +3573,15 @@ func TestSurfaceBlockStatesExampleRunsStateValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block states): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block states exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block states exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block states exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -3696,17 +3675,15 @@ func TestSurfaceBlockMotionExampleRunsTransitionValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block motion): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block motion exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block motion exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block motion exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -3804,17 +3781,15 @@ func TestSurfaceBlockAssetsExampleRunsAssetValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block assets): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block assets exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block assets exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block assets exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -3919,17 +3894,19 @@ func TestSurfaceBlockAccessibilityExampleRunsMetadataValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block accessibility): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block accessibility exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block accessibility exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf(
+			"surface block accessibility exited with %d, want exit 1\n%s",
+			exitCode,
+			output,
+		)
 	}
 }
 
@@ -3966,17 +3943,15 @@ func TestSurfaceBlockSystemExampleRunsHeadlessGoldenValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block system): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block system exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block system exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block system exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -4052,10 +4027,9 @@ func TestSurfaceBlockExamplesAreBlockOnlyBeautifulScenes(t *testing.T) {
 			); err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", rel, err)
 			}
-			cmd := exec.Command(out)
-			output, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%s exited with %v\n%s", rel, err, output)
+			output, exitCode := testkit.RunBinaryCombined(t, out)
+			if exitCode != 0 {
+				t.Fatalf("%s exited with %d\n%s", rel, exitCode, output)
 			}
 		})
 	}

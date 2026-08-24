@@ -74,7 +74,10 @@ func readExactTetraELFProperty(path string) ([]byte, error) {
 		}
 	}
 	if len(properties) != 1 {
-		return nil, fmt.Errorf("ELF contains %d TETRA trace properties, want exactly one", len(properties))
+		return nil, fmt.Errorf(
+			"ELF contains %d TETRA trace properties, want exactly one",
+			len(properties),
+		)
 	}
 	return properties[0], nil
 }
@@ -84,7 +87,11 @@ func validateTetraELFProperty(property []byte, expectedRole uint32) error {
 		return fmt.Errorf("expected image role %d is outside the closed role set", expectedRole)
 	}
 	if len(property) != tetraTraceELFNoteBytes {
-		return fmt.Errorf("TETRA trace property has %d bytes, want %d", len(property), tetraTraceELFNoteBytes)
+		return fmt.Errorf(
+			"TETRA trace property has %d bytes, want %d",
+			len(property),
+			tetraTraceELFNoteBytes,
+		)
 	}
 	if binary.LittleEndian.Uint32(property[0:4]) != 6 {
 		return errors.New("TETRA trace property namesz is not 6")

@@ -167,13 +167,25 @@ func pmEvidenceArtifactFixture(t *testing.T) (*pmContract, string, envelope.Docu
 		Schema: envelope.SchemaID, TaskID: "V1-999", RunID: "v1-999-evidence",
 		SourceCommit: commit, SourceTreeSHA256: sourceTree, SourceWorktreeClean: true,
 		ScopedInputRootSHA256: strings.Repeat("d", 64), ProducerIdentity: "V1-999/producer",
-		Argv:                []string{"capture-task-evidence", "--task", "V1-999"},
-		EnvironmentBindings: []envelope.DigestBinding{{ID: "raw-evidence-root", SHA256: strings.Repeat("e", 64)}},
-		DecisionBindings:    []envelope.DigestBinding{{ID: "task-semantic-sha256", SHA256: proofSemantic}},
-		ABIBindings:         []envelope.DigestBinding{{ID: "proof-contract-sha256", SHA256: proofDigest}},
-		SchemaBindings:      []envelope.DigestBinding{{ID: "evidence-contract-registry", SHA256: evidenceDigest}},
-		ToolchainBindings:   []envelope.DigestBinding{{ID: "capture-task-evidence-executable", SHA256: strings.Repeat("f", 64)}},
-		ProfileBindings:     []envelope.DigestBinding{{ID: "evidence-class:technical", SHA256: strings.Repeat("1", 64)}},
+		Argv: []string{"capture-task-evidence", "--task", "V1-999"},
+		EnvironmentBindings: []envelope.DigestBinding{
+			{ID: "raw-evidence-root", SHA256: strings.Repeat("e", 64)},
+		},
+		DecisionBindings: []envelope.DigestBinding{
+			{ID: "task-semantic-sha256", SHA256: proofSemantic},
+		},
+		ABIBindings: []envelope.DigestBinding{
+			{ID: "proof-contract-sha256", SHA256: proofDigest},
+		},
+		SchemaBindings: []envelope.DigestBinding{
+			{ID: "evidence-contract-registry", SHA256: evidenceDigest},
+		},
+		ToolchainBindings: []envelope.DigestBinding{
+			{ID: "capture-task-evidence-executable", SHA256: strings.Repeat("f", 64)},
+		},
+		ProfileBindings: []envelope.DigestBinding{
+			{ID: "evidence-class:technical", SHA256: strings.Repeat("1", 64)},
+		},
 		Outputs: []envelope.OutputDigest{{
 			Locator: "out/result.json", Kind: "FILE", BytesU64: strconv.FormatUint(size, 10), SHA256: digest,
 		}},
@@ -199,8 +211,18 @@ func pmEvidenceArtifactFixture(t *testing.T) (*pmContract, string, envelope.Docu
 		},
 		evidenceSHA: evidenceDigest,
 		outputs: []pmOutput{
-			{Locator: "out/evidence.json", Kind: "file", AvailabilityPhase: "evidence", ProducerCommandID: "V1-999.producer.0"},
-			{Locator: "out/result.json", Kind: "file", AvailabilityPhase: "implementation", ProducerCommandID: "V1-999.implementation_producer.0"},
+			{
+				Locator:           "out/evidence.json",
+				Kind:              "file",
+				AvailabilityPhase: "evidence",
+				ProducerCommandID: "V1-999.producer.0",
+			},
+			{
+				Locator:           "out/result.json",
+				Kind:              "file",
+				AvailabilityPhase: "implementation",
+				ProducerCommandID: "V1-999.implementation_producer.0",
+			},
 		},
 		stageOutputs: []pmOutput{{
 			Locator: "out/result.json", Kind: "file", AvailabilityPhase: "implementation", ProducerCommandID: "V1-999.implementation_producer.0",
@@ -215,7 +237,13 @@ func pmRunGit(t *testing.T, repo string, argv ...string) {
 	t.Helper()
 	command := exec.Command("/usr/bin/git", argv...)
 	command.Dir = repo
-	command.Env = []string{"HOME=/nonexistent", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "LC_ALL=C", "TZ=UTC"}
+	command.Env = []string{
+		"HOME=/nonexistent",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"LC_ALL=C",
+		"TZ=UTC",
+	}
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("git %s: %v: %s", strings.Join(argv, " "), err, output)
 	}
@@ -338,18 +366,83 @@ func writePMFixture(t *testing.T, expectedDiagnostic, caseTask string) pmFixture
 		"tasks": []any{map[string]any{
 			"task_id": "V1-999", "proof_contract_ref": proofRef,
 			"paths": []any{
-				map[string]any{"locator": "input.json", "kind": "file", "access": "read", "availability_phase": "implementation"},
-				map[string]any{"locator": "out/result.json", "kind": "file", "access": "write", "producer": "V1-999", "output_owner": "V1-999", "availability_phase": "implementation"},
-				map[string]any{"locator": "manifest.json", "kind": "file", "access": "read", "producer": "authority-baseline", "baseline_producer": "authority-baseline", "availability_phase": "implementation"},
-				map[string]any{"locator": "capabilities.json", "kind": "file", "access": "read", "producer": "authority-baseline", "baseline_producer": "authority-baseline", "availability_phase": "implementation"},
-				map[string]any{"locator": "tools/cmd/v1-roadmap-exec", "kind": "directory", "access": "read", "producer": "WK-EXE-02", "baseline_producer": "WK-EXE-02", "availability_phase": "implementation"},
-				map[string]any{"locator": "tools/internal/v1roadmapexec/controller", "kind": "directory", "access": "read", "producer": "WK-EXE-02", "baseline_producer": "WK-EXE-02", "availability_phase": "implementation"},
+				map[string]any{
+					"locator":            "input.json",
+					"kind":               "file",
+					"access":             "read",
+					"availability_phase": "implementation",
+				},
+				map[string]any{
+					"locator":            "out/result.json",
+					"kind":               "file",
+					"access":             "write",
+					"producer":           "V1-999",
+					"output_owner":       "V1-999",
+					"availability_phase": "implementation",
+				},
+				map[string]any{
+					"locator":            "manifest.json",
+					"kind":               "file",
+					"access":             "read",
+					"producer":           "authority-baseline",
+					"baseline_producer":  "authority-baseline",
+					"availability_phase": "implementation",
+				},
+				map[string]any{
+					"locator":            "capabilities.json",
+					"kind":               "file",
+					"access":             "read",
+					"producer":           "authority-baseline",
+					"baseline_producer":  "authority-baseline",
+					"availability_phase": "implementation",
+				},
+				map[string]any{
+					"locator":            "tools/cmd/v1-roadmap-exec",
+					"kind":               "directory",
+					"access":             "read",
+					"producer":           "WK-EXE-02",
+					"baseline_producer":  "WK-EXE-02",
+					"availability_phase": "implementation",
+				},
+				map[string]any{
+					"locator":            "tools/internal/v1roadmapexec/controller",
+					"kind":               "directory",
+					"access":             "read",
+					"producer":           "WK-EXE-02",
+					"baseline_producer":  "WK-EXE-02",
+					"availability_phase": "implementation",
+				},
 			},
 			"commands": []any{
-				map[string]any{"id": "V1-999.implementation_producer.0", "class": "implementation_producer", "execution_phase": "implementation", "shell": false},
-				map[string]any{"id": "V1-999.mutation_runner.0", "class": "mutation_runner", "execution_phase": "evidence", "shell": false, "expected_exit": []any{0}, "argv": mutationArgv, "environment_refs": []any{"TETRA_CAPABILITY_RECEIPT_ROOT", "TETRA_FAILURE_CASE_ID", "TETRA_MUTATION_RESULT", "TETRA_PRIVATE_STAGE", "TETRA_ROADMAP_EXEC"}},
+				map[string]any{
+					"id":              "V1-999.implementation_producer.0",
+					"class":           "implementation_producer",
+					"execution_phase": "implementation",
+					"shell":           false,
+				},
+				map[string]any{
+					"id":              "V1-999.mutation_runner.0",
+					"class":           "mutation_runner",
+					"execution_phase": "evidence",
+					"shell":           false,
+					"expected_exit":   []any{0},
+					"argv":            mutationArgv,
+					"environment_refs": []any{
+						"TETRA_CAPABILITY_RECEIPT_ROOT",
+						"TETRA_FAILURE_CASE_ID",
+						"TETRA_MUTATION_RESULT",
+						"TETRA_PRIVATE_STAGE",
+						"TETRA_ROADMAP_EXEC",
+					},
+				},
 			},
-			"command_output_edges":     []any{map[string]any{"locator": "out/result.json", "producer_command_id": "V1-999.implementation_producer.0", "publication_boundary": "PRIVATE_STAGE_BEFORE_INTEGRATION"}},
+			"command_output_edges": []any{
+				map[string]any{
+					"locator":              "out/result.json",
+					"producer_command_id":  "V1-999.implementation_producer.0",
+					"publication_boundary": "PRIVATE_STAGE_BEFORE_INTEGRATION",
+				},
+			},
 			"declared_output_locators": []any{"out/result.json"},
 		}},
 	})
@@ -358,7 +451,11 @@ func writePMFixture(t *testing.T, expectedDiagnostic, caseTask string) pmFixture
 		"schema": "tetra.v1.roadmap.evidence-contracts.v26",
 		"contracts": []any{map[string]any{
 			"task_id": "V1-999", "proof_contract_ref": proofRef,
-			"validator_dispatch": map[string]any{"pass_predicate": map[string]any{"proof_contract_sha256": proof["proof_contract_sha256"]}},
+			"validator_dispatch": map[string]any{
+				"pass_predicate": map[string]any{
+					"proof_contract_sha256": proof["proof_contract_sha256"],
+				},
+			},
 		}},
 	})
 	capabilitiesRaw := pmWriteCanonical(t, filepath.Join(repo, "capabilities.json"), map[string]any{
@@ -385,7 +482,9 @@ func writePMFixture(t *testing.T, expectedDiagnostic, caseTask string) pmFixture
 
 	receipt := ProductImplementationStageReceiptV1{
 		Schema: ProductImplementationStageSchema, TaskID: "V1-999",
-		GraphSHA256: pmSHA(graphRaw), TaskIOSHA256: pmSHA(taskIORaw), ProofRegistrySHA256: pmSHA(proofRaw),
+		GraphSHA256: pmSHA(
+			graphRaw,
+		), TaskIOSHA256: pmSHA(taskIORaw), ProofRegistrySHA256: pmSHA(proofRaw),
 		ImplementationProducer: "V1-999.implementation_producer.0", Argv: []string{},
 		Outputs: []EvidenceOutputDigestV1{{
 			Locator: "out/result.json", Kind: "FILE",
@@ -414,9 +513,14 @@ func writePMFixture(t *testing.T, expectedDiagnostic, caseTask string) pmFixture
 
 func pmTestCaseManifestDigest(t *testing.T, manifest map[string]any) string {
 	t.Helper()
-	return pmTestTaskDigest(t, "tetra.v1.roadmap.task-proof-case-manifest.v1\x00", manifest["task_id"].(string), map[string]any{
-		"task_id": manifest["task_id"], "task_semantic_sha256": manifest["task_semantic_sha256"], "cases": manifest["cases"],
-	})
+	return pmTestTaskDigest(
+		t,
+		"tetra.v1.roadmap.task-proof-case-manifest.v1\x00",
+		manifest["task_id"].(string),
+		map[string]any{
+			"task_id": manifest["task_id"], "task_semantic_sha256": manifest["task_semantic_sha256"], "cases": manifest["cases"],
+		},
+	)
 }
 
 func pmTestTaskDigest(t *testing.T, domain, taskID string, value map[string]any) string {

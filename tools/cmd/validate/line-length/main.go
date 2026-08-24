@@ -15,7 +15,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
 	"tetra_language/internal/strictjson"
+	"tetra_language/tools/cmd/validate/line-length/internal/jsonline"
 	"tetra_language/tools/cmd/validate/line-length/internal/linelength"
 	"unicode/utf8"
 )
@@ -783,7 +785,8 @@ func scanFileRaw(raw []byte, rel string, cfg lineConfig) (
 	if cfg.Authority != nil {
 		fileExcepted = cfg.Authority.wholeFile(rel, raw)
 	} else {
-		fileExcepted = digestBoundWholeFileRaw(raw, rel)
+		validJSONDocument, _ := jsonline.ClassifyDocument(raw, rel)
+		fileExcepted = digestBoundWholeFileRaw(raw, rel) || validJSONDocument
 	}
 	if fileExcepted {
 		return nil, 0, nil

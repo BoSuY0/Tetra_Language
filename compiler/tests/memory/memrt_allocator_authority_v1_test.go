@@ -236,7 +236,8 @@ func TestAllocatorAuthorityGenerationExhaustionAndAllocatorInstancesAreIndepende
 	if next, ok := runtimeabi.NextMemoryAllocatorAuthorityGenerationV1(0); ok || next != 0 {
 		t.Fatalf("zero authority generation advanced to %d, %v", next, ok)
 	}
-	if next, ok := runtimeabi.NextMemoryAllocatorAuthorityGenerationV1(math.MaxUint32); ok || next != 0 {
+	if next, ok := runtimeabi.NextMemoryAllocatorAuthorityGenerationV1(math.MaxUint32); ok ||
+		next != 0 {
 		t.Fatalf("exhausted authority generation advanced to %d, %v", next, ok)
 	}
 	if next, ok := runtimeabi.NextMemoryAllocatorAuthorityGenerationV1(41); !ok || next != 42 {

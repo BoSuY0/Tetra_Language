@@ -9,10 +9,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"regexp"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
 
@@ -520,19 +520,9 @@ func textLockID(lock map[string]any) string {
 }
 
 func decodeTextLock(raw []byte, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return errors.New("JSON has trailing value")
-		}
-		return err
-	}
-	return nil
+	return strictjson.DecodeExtensibleUseNumber(
+		raw, target, strictjson.DefaultLimits(),
+	)
 }
 
 func textSHA256Hex(raw []byte) string {

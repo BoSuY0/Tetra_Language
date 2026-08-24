@@ -98,10 +98,19 @@ func TestKernelReactorFdCapabilityUsesFullControlCAS(t *testing.T) {
 	if err := capability.ConsumeCloseV1(); err != nil {
 		t.Fatal(err)
 	}
-	state, refs, generation, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load())
+	state, refs, generation, ok := runtimeabi.UnpackFdCapabilityControlV1(
+		capability.Record.Control.Load(),
+	)
 	if !ok || state != runtimeabi.FdCapabilityFreeV1 || refs != 0 || generation != 2 ||
 		capability.Record.RawFD != -1 {
-		t.Fatalf("consumed close = %d %d %d %v fd=%d", state, refs, generation, ok, capability.Record.RawFD)
+		t.Fatalf(
+			"consumed close = %d %d %d %v fd=%d",
+			state,
+			refs,
+			generation,
+			ok,
+			capability.Record.RawFD,
+		)
 	}
 	if _, err := runtimeabi.NewFdCapabilitySlotModelV1(
 		runtimeabi.FdCapabilityCapacityV1,
@@ -186,8 +195,11 @@ func TestKernelReactorPackedControlLifecycleCompletesAndRecyclesOnce(t *testing.
 	if err := model.ConsumeV1(handle); err != nil {
 		t.Fatal(err)
 	}
-	state, generation, ok := runtimeabi.UnpackNativeDescriptorControlV1(model.Descriptor.Control.Load())
-	if !ok || runtimeabi.NativeDescriptorStateV1(state) != runtimeabi.ReactorDescriptorFreeV1 || generation != 2 {
+	state, generation, ok := runtimeabi.UnpackNativeDescriptorControlV1(
+		model.Descriptor.Control.Load(),
+	)
+	if !ok || runtimeabi.NativeDescriptorStateV1(state) != runtimeabi.ReactorDescriptorFreeV1 ||
+		generation != 2 {
 		t.Fatalf("recycled descriptor = state %d generation %d valid %v", state, generation, ok)
 	}
 	if err := model.SubmitV1(handle); err == nil {
@@ -290,7 +302,9 @@ func TestKernelReactorCapabilityBoundNetworkLifecycleDetachesBeforeCompletion(t 
 	if _, err := collision.PrepareWithCapabilityV1(template, capability, registration); err == nil {
 		t.Fatal("same-direction collision reached descriptor publication")
 	}
-	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok || state != runtimeabi.FdCapabilityOpenV1 || refs != 1 {
+	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok ||
+		state != runtimeabi.FdCapabilityOpenV1 ||
+		refs != 1 {
 		t.Fatalf("same-direction rollback = state %d refs %d valid %v", state, refs, ok)
 	}
 	if err := model.SubmitV1(handle); err != nil {
@@ -375,14 +389,26 @@ func TestKernelReactorFirstEpollAddFailurePublishesOneTerminalCompletion(t *test
 	}); err != nil {
 		t.Fatalf("handled first ADD failure: %v", err)
 	}
-	state, generation, ok := runtimeabi.UnpackNativeDescriptorControlV1(model.Descriptor.Control.Load())
-	completionState, completionGeneration, completionOK := runtimeabi.UnpackNativeCompletionControlV1(model.Completion.Control.Load())
+	state, generation, ok := runtimeabi.UnpackNativeDescriptorControlV1(
+		model.Descriptor.Control.Load(),
+	)
+	completionState, completionGeneration, completionOK := runtimeabi.UnpackNativeCompletionControlV1(
+		model.Completion.Control.Load(),
+	)
 	if !ok || !completionOK || generation != 3 || completionGeneration != 3 ||
 		runtimeabi.NativeDescriptorStateV1(state) != runtimeabi.ReactorDescriptorCompletedV1 ||
 		completionState != runtimeabi.NativeCompletionReadyV1 ||
 		model.Completion.Status != int32(runtimeabi.ExecStatusOSErrorV1) ||
 		model.Completion.Detail != uint32(syscall.EPERM) {
-		t.Fatalf("failed ADD terminal state = descriptor %d/%d completion %d/%d status %d detail %d", state, generation, completionState, completionGeneration, model.Completion.Status, model.Completion.Detail)
+		t.Fatalf(
+			"failed ADD terminal state = descriptor %d/%d completion %d/%d status %d detail %d",
+			state,
+			generation,
+			completionState,
+			completionGeneration,
+			model.Completion.Status,
+			model.Completion.Detail,
+		)
 	}
 	if err := model.ClaimV1(handle); err == nil {
 		t.Fatal("failed epoll ADD descriptor was still claimable")
@@ -662,8 +688,14 @@ func TestKernelBlockingPwriteHashesOnlyTheObservedWrittenPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := sha256.Sum256(input[:7]); model.Completion.ResultDigest != want ||
-		model.Completion.Flags != uint32(runtimeabi.BlockingCompletionSyscallEnteredV1|runtimeabi.BlockingCompletionPartialResultV1) {
-		t.Fatalf("PWRITE prefix proof = digest %x flags %d", model.Completion.ResultDigest, model.Completion.Flags)
+		model.Completion.Flags != uint32(
+			runtimeabi.BlockingCompletionSyscallEnteredV1|runtimeabi.BlockingCompletionPartialResultV1,
+		) {
+		t.Fatalf(
+			"PWRITE prefix proof = digest %x flags %d",
+			model.Completion.ResultDigest,
+			model.Completion.Flags,
+		)
 	}
 	if err := model.ConsumeV1(handle); err != nil {
 		t.Fatal(err)
@@ -720,7 +752,9 @@ func TestKernelBlockingIOPreRunCancelPublishesOneCompletion(t *testing.T) {
 	}
 }
 
-func TestKernelBlockingIORequiresCapabilityBoundAuthorityAndRetainsRefUntilConsumption(t *testing.T) {
+func TestKernelBlockingIORequiresCapabilityBoundAuthorityAndRetainsRefUntilConsumption(
+	t *testing.T,
+) {
 	domainHandle := runtimeabi.EncodeKernelHandleV1(3, 2)
 	capability, err := runtimeabi.NewFdCapabilitySlotModelV1(
 		4,
@@ -768,9 +802,14 @@ func TestKernelBlockingIORequiresCapabilityBoundAuthorityAndRetainsRefUntilConsu
 		t.Fatal(err)
 	}
 	if model.Descriptor.FD != 41 {
-		t.Fatalf("blocking descriptor did not resolve the authenticated raw fd: %d", model.Descriptor.FD)
+		t.Fatalf(
+			"blocking descriptor did not resolve the authenticated raw fd: %d",
+			model.Descriptor.FD,
+		)
 	}
-	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok || state != runtimeabi.FdCapabilityOpenV1 || refs != 1 {
+	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok ||
+		state != runtimeabi.FdCapabilityOpenV1 ||
+		refs != 1 {
 		t.Fatalf("prepared capability = state %d refs %d valid %v", state, refs, ok)
 	}
 	if err := model.CancelV1(handle, runtimeabi.CancelReasonShutdownV1); err != nil {
@@ -782,7 +821,9 @@ func TestKernelBlockingIORequiresCapabilityBoundAuthorityAndRetainsRefUntilConsu
 	if err := model.ConsumeV1(handle); err != nil {
 		t.Fatal(err)
 	}
-	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok || state != runtimeabi.FdCapabilityOpenV1 || refs != 0 {
+	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok ||
+		state != runtimeabi.FdCapabilityOpenV1 ||
+		refs != 0 {
 		t.Fatalf("consumed capability = state %d refs %d valid %v", state, refs, ok)
 	}
 }
@@ -815,8 +856,10 @@ func TestKernelBlockingOpenat2InstallsOnlyAuthenticatedReservedCapability(t *tes
 	}
 	path := []byte("assets/config.tetra")
 	template := &runtimeabi.KernelBlockingDescriptorV1{
-		OperationKind:         uint32(runtimeabi.BlockingOperationOpenat2V1),
-		Flags:                 uint32(runtimeabi.BlockingFlagNofollowV1 | runtimeabi.BlockingFlagDirectoryBeneathV1 | runtimeabi.BlockingFlagReadOnlyV1),
+		OperationKind: uint32(runtimeabi.BlockingOperationOpenat2V1),
+		Flags: uint32(
+			runtimeabi.BlockingFlagNofollowV1 | runtimeabi.BlockingFlagDirectoryBeneathV1 | runtimeabi.BlockingFlagReadOnlyV1,
+		),
 		DomainHandle:          domainHandle,
 		ScopeGeneration:       9,
 		DirFD:                 -1,
@@ -876,7 +919,11 @@ func TestKernelBlockingOpenat2InstallsOnlyAuthenticatedReservedCapability(t *tes
 		t.Fatal(err)
 	}
 	if model.Descriptor.DirFD != 17 || model.Descriptor.FD != -1 {
-		t.Fatalf("OPENAT2 resolved fds = dir %d output %d", model.Descriptor.DirFD, model.Descriptor.FD)
+		t.Fatalf(
+			"OPENAT2 resolved fds = dir %d output %d",
+			model.Descriptor.DirFD,
+			model.Descriptor.FD,
+		)
 	}
 	if err := model.SubmitV1(handle); err != nil {
 		t.Fatal(err)
@@ -892,8 +939,17 @@ func TestKernelBlockingOpenat2InstallsOnlyAuthenticatedReservedCapability(t *tes
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(output.Record.Control.Load()); !ok || state != runtimeabi.FdCapabilityOpenV1 || refs != 0 || output.Record.RawFD != 55 {
-		t.Fatalf("installed output = state %d refs %d valid %v raw fd %d", state, refs, ok, output.Record.RawFD)
+	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(output.Record.Control.Load()); !ok ||
+		state != runtimeabi.FdCapabilityOpenV1 ||
+		refs != 0 ||
+		output.Record.RawFD != 55 {
+		t.Fatalf(
+			"installed output = state %d refs %d valid %v raw fd %d",
+			state,
+			refs,
+			ok,
+			output.Record.RawFD,
+		)
 	}
 	if err := model.ConsumeV1(handle); err != nil {
 		t.Fatal(err)
@@ -958,8 +1014,15 @@ func TestKernelBlockingCloseRevokesOnEINTRAndCannotRaceRegistrationAttach(t *tes
 	if err := model.CancelV1(handle, runtimeabi.CancelReasonUserV1); err != nil {
 		t.Fatal(err)
 	}
-	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok || state != runtimeabi.FdCapabilityOpenV1 || refs != 0 {
-		t.Fatalf("pre-run CLOSE cancel did not restore OPEN(0): state %d refs %d valid %v", state, refs, ok)
+	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok ||
+		state != runtimeabi.FdCapabilityOpenV1 ||
+		refs != 0 {
+		t.Fatalf(
+			"pre-run CLOSE cancel did not restore OPEN(0): state %d refs %d valid %v",
+			state,
+			refs,
+			ok,
+		)
 	}
 	if err := registration.ValidateCloseProofV1(capability.HandleV1(), 61); err != nil {
 		t.Fatalf("pre-run CLOSE cancel did not restore registration: %v", err)
@@ -986,8 +1049,17 @@ func TestKernelBlockingCloseRevokesOnEINTRAndCannotRaceRegistrationAttach(t *tes
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok || state != runtimeabi.FdCapabilityRevokedV1 || refs != 1 || capability.Record.RawFD != 61 {
-		t.Fatalf("close return = state %d refs %d valid %v raw fd %d", state, refs, ok, capability.Record.RawFD)
+	if state, refs, _, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok ||
+		state != runtimeabi.FdCapabilityRevokedV1 ||
+		refs != 1 ||
+		capability.Record.RawFD != 61 {
+		t.Fatalf(
+			"close return = state %d refs %d valid %v raw fd %d",
+			state,
+			refs,
+			ok,
+			capability.Record.RawFD,
+		)
 	}
 	if err := model.CompleteV1(handle, runtimeabi.KernelBlockingSyscallResultV1{
 		Status: runtimeabi.ExecStatusOKV1,
@@ -997,8 +1069,19 @@ func TestKernelBlockingCloseRevokesOnEINTRAndCannotRaceRegistrationAttach(t *tes
 	if err := model.ConsumeV1(handle); err != nil {
 		t.Fatal(err)
 	}
-	if state, refs, generation, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok || state != runtimeabi.FdCapabilityFreeV1 || refs != 0 || generation != 7 || capability.Record.RawFD != -1 {
-		t.Fatalf("consumed CLOSE = state %d refs %d generation %d valid %v raw fd %d", state, refs, generation, ok, capability.Record.RawFD)
+	if state, refs, generation, ok := runtimeabi.UnpackFdCapabilityControlV1(capability.Record.Control.Load()); !ok ||
+		state != runtimeabi.FdCapabilityFreeV1 ||
+		refs != 0 ||
+		generation != 7 ||
+		capability.Record.RawFD != -1 {
+		t.Fatalf(
+			"consumed CLOSE = state %d refs %d generation %d valid %v raw fd %d",
+			state,
+			refs,
+			generation,
+			ok,
+			capability.Record.RawFD,
+		)
 	}
 }
 
@@ -1132,10 +1215,29 @@ func TestKernelReactorSCMRightsProfilesRejectMissingDuplicateMalformedAndTruncat
 	}
 	mutations := []runtimeabi.IPCAncillaryObservationV1{
 		{Profile: runtimeabi.IPCAncillaryReceiveCredentialsOnlyV1, ControlCapacity: 32},
-		{Profile: runtimeabi.IPCAncillaryReceiveExactOneFDOnlyV1, ControlCapacity: 20, Records: []runtimeabi.IPCAncillaryRecordV1{right, right}},
-		{Profile: runtimeabi.IPCAncillaryReceiveExactOneFDOnlyV1, ControlCapacity: 20, Records: []runtimeabi.IPCAncillaryRecordV1{{Level: 1, Type: 1, PayloadBytes: 8, FD: 11}}},
-		{Profile: runtimeabi.IPCAncillaryReceiveCredentialsOnlyV1, ControlCapacity: 32, OutputFlags: runtimeabi.IPCControlTruncatedV1, Records: []runtimeabi.IPCAncillaryRecordV1{credentials}},
-		{Profile: runtimeabi.IPCAncillaryReceiveCredentialsOneFDV1, ControlCapacity: 20, Records: []runtimeabi.IPCAncillaryRecordV1{credentials}},
+		{
+			Profile:         runtimeabi.IPCAncillaryReceiveExactOneFDOnlyV1,
+			ControlCapacity: 20,
+			Records:         []runtimeabi.IPCAncillaryRecordV1{right, right},
+		},
+		{
+			Profile:         runtimeabi.IPCAncillaryReceiveExactOneFDOnlyV1,
+			ControlCapacity: 20,
+			Records: []runtimeabi.IPCAncillaryRecordV1{
+				{Level: 1, Type: 1, PayloadBytes: 8, FD: 11},
+			},
+		},
+		{
+			Profile:         runtimeabi.IPCAncillaryReceiveCredentialsOnlyV1,
+			ControlCapacity: 32,
+			OutputFlags:     runtimeabi.IPCControlTruncatedV1,
+			Records:         []runtimeabi.IPCAncillaryRecordV1{credentials},
+		},
+		{
+			Profile:         runtimeabi.IPCAncillaryReceiveCredentialsOneFDV1,
+			ControlCapacity: 20,
+			Records:         []runtimeabi.IPCAncillaryRecordV1{credentials},
+		},
 	}
 	for index, mutation := range mutations {
 		if _, err := runtimeabi.ValidateIPCAncillaryObservationV1(mutation); err == nil {
@@ -1399,7 +1501,8 @@ func TestKernelReactorSignalAuxCloneZeroTLSAndClearTid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if clone.Flags != execkernel.LinuxX64CloneFlagsV1 || clone.TLS != 0 || clone.ChildTID == clone.ParentTID {
+	if clone.Flags != execkernel.LinuxX64CloneFlagsV1 || clone.TLS != 0 ||
+		clone.ChildTID == clone.ParentTID {
 		t.Fatalf("aux clone = %#v", clone)
 	}
 	child, err := execkernel.BuildLinuxX64FirstChildV1(runtimeabi.KernelThreadClassReactorV1)
@@ -1461,7 +1564,11 @@ func TestKernelSurfaceHostPlanIsClosedAndNoRestart(t *testing.T) {
 		LaunchedBeforeMemrt:      true,
 		LaunchedBeforeWorkers:    true,
 		AuthenticatedBeforeReady: true,
-		Environment:              execkernel.SurfaceHostEnvironmentV1("/run/user/1000", "wayland-0", "unix:path=/run/user/1000/bus"),
+		Environment: execkernel.SurfaceHostEnvironmentV1(
+			"/run/user/1000",
+			"wayland-0",
+			"unix:path=/run/user/1000/bus",
+		),
 	}
 	if err := execkernel.ValidateSurfaceHostLaunchPlanV1(plan); err != nil {
 		t.Fatal(err)
@@ -1470,11 +1577,23 @@ func TestKernelSurfaceHostPlanIsClosedAndNoRestart(t *testing.T) {
 		bad := plan
 		switch name {
 		case "xdg-traversal":
-			bad.Environment = execkernel.SurfaceHostEnvironmentV1("/run/user/1000/../0", "wayland-0", "unix:path=/run/user/0/bus")
+			bad.Environment = execkernel.SurfaceHostEnvironmentV1(
+				"/run/user/1000/../0",
+				"wayland-0",
+				"unix:path=/run/user/0/bus",
+			)
 		case "display-injection":
-			bad.Environment = execkernel.SurfaceHostEnvironmentV1("/run/user/1000", "wayland-0\nLD_PRELOAD=x", "unix:path=/run/user/1000/bus")
+			bad.Environment = execkernel.SurfaceHostEnvironmentV1(
+				"/run/user/1000",
+				"wayland-0\nLD_PRELOAD=x",
+				"unix:path=/run/user/1000/bus",
+			)
 		case "dbus-escape":
-			bad.Environment = execkernel.SurfaceHostEnvironmentV1("/run/user/1000", "wayland-0", "unix:path=/run/user/1000/../../tmp/bus")
+			bad.Environment = execkernel.SurfaceHostEnvironmentV1(
+				"/run/user/1000",
+				"wayland-0",
+				"unix:path=/run/user/1000/../../tmp/bus",
+			)
 		}
 		if err := execkernel.ValidateSurfaceHostLaunchPlanV1(bad); err == nil {
 			t.Fatalf("%s Host environment injection accepted", name)

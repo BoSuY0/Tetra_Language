@@ -331,21 +331,47 @@ func TestTraceIsolationRuntimeProducerOverlayCompatibility(t *testing.T) {
 			t.Fatal(err)
 		}
 		controller := filepath.Join(runtimeRoot, "init")
-		command := exec.Command(goTool, "build", "-buildvcs=false", "-trimpath", "-ldflags=-buildid=", "-o", controller,
-			filepath.Join(repository, runtimeGuestSourcePath))
+		command := exec.Command(
+			goTool,
+			"build",
+			"-buildvcs=false",
+			"-trimpath",
+			"-ldflags=-buildid=",
+			"-o",
+			controller,
+			filepath.Join(repository, runtimeGuestSourcePath),
+		)
 		command.Dir = repository
-		command.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64", "GOCACHE="+cache)
+		command.Env = append(
+			os.Environ(),
+			"CGO_ENABLED=0",
+			"GOOS=linux",
+			"GOARCH=amd64",
+			"GOCACHE="+cache,
+		)
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("build controller %d: %v\n%s", pass+1, err, output)
 		}
 		for role := 1; role <= 6; role++ {
 			roleText := strconv.Itoa(role)
 			outputPath := filepath.Join(runtimeRoot, "role-"+roleText)
-			command := exec.Command(gccTool,
-				"-Wall", "-Wextra", "-Werror", "-nostdlib", "-static-pie", "-fPIE", "-fno-ident", "-fno-stack-protector",
+			command := exec.Command(
+				gccTool,
+				"-Wall",
+				"-Wextra",
+				"-Werror",
+				"-nostdlib",
+				"-static-pie",
+				"-fPIE",
+				"-fno-ident",
+				"-fno-stack-protector",
 				"-frandom-seed=tetra-trace-role-"+roleText,
-				"-Wl,--build-id=none,-z,noexecstack,-e,_start", "-DTETRA_TRACE_ROLE="+roleText,
-				filepath.Join(repository, runtimeRoleSourcePath), "-o", outputPath)
+				"-Wl,--build-id=none,-z,noexecstack,-e,_start",
+				"-DTETRA_TRACE_ROLE="+roleText,
+				filepath.Join(repository, runtimeRoleSourcePath),
+				"-o",
+				outputPath,
+			)
 			command.Env = append(os.Environ(), "LC_ALL=C", "SOURCE_DATE_EPOCH=0")
 			if output, err := command.CombinedOutput(); err != nil {
 				t.Fatalf("build role %d/%d: %v\n%s", pass+1, role, err, output)
@@ -374,7 +400,14 @@ func TestTraceIsolationRuntimeProducerOverlayCompatibility(t *testing.T) {
 		finder := exec.Command(findTool, ".", "-print0")
 		finder.Dir = root
 		sorter := exec.Command(sortTool, "-z")
-		archiver := exec.Command(cpioTool, "--null", "--create", "--format=newc", "--owner=0:0", "--reproducible")
+		archiver := exec.Command(
+			cpioTool,
+			"--null",
+			"--create",
+			"--format=newc",
+			"--owner=0:0",
+			"--reproducible",
+		)
 		var findToSort, sortToCPIO, findError, sortError bytes.Buffer
 		finder.Stdout = &findToSort
 		finder.Stderr = &findError
@@ -475,21 +508,125 @@ func testRuntimeCases() []runtimeCase {
 	for _, id := range expectedRuntimeCaseOrder {
 		switch id {
 		case "self-proc-mem-read":
-			rows = append(rows, runtimeCase{id, "POSITIVE_SELF_READ", "ALLOWED", "ALLOWED", "ZERO", "READ_MATCH", true, "NONE", 0})
+			rows = append(
+				rows,
+				runtimeCase{
+					id,
+					"POSITIVE_SELF_READ",
+					"ALLOWED",
+					"ALLOWED",
+					"ZERO",
+					"READ_MATCH",
+					true,
+					"NONE",
+					0,
+				},
+			)
 		case "child-inheritance":
-			rows = append(rows, runtimeCase{id, "POSITIVE_INHERITANCE", "ALLOWED", "ALLOWED", "ZERO", "STATE1", true, "NONE", 0})
+			rows = append(
+				rows,
+				runtimeCase{
+					id,
+					"POSITIVE_INHERITANCE",
+					"ALLOWED",
+					"ALLOWED",
+					"ZERO",
+					"STATE1",
+					true,
+					"NONE",
+					0,
+				},
+			)
 		case "reexec-generation":
-			rows = append(rows, runtimeCase{id, "POSITIVE_REEXEC", "ALLOWED", "ALLOWED", "ZERO", "GENERATION_INCREMENT", true, "NONE", 0})
+			rows = append(
+				rows,
+				runtimeCase{
+					id,
+					"POSITIVE_REEXEC",
+					"ALLOWED",
+					"ALLOWED",
+					"ZERO",
+					"GENERATION_INCREMENT",
+					true,
+					"NONE",
+					0,
+				},
+			)
 		case "perf-event-open", "bpf-syscall":
-			rows = append(rows, runtimeCase{id, "COMPILED_OUT_SURFACE", "ABSENT_BY_PINNED_CONFIG", "ABSENT_BY_PINNED_CONFIG", "ENOSYS", "-1", true, "NONE", 0})
+			rows = append(
+				rows,
+				runtimeCase{
+					id,
+					"COMPILED_OUT_SURFACE",
+					"ABSENT_BY_PINNED_CONFIG",
+					"ABSENT_BY_PINNED_CONFIG",
+					"ENOSYS",
+					"-1",
+					true,
+					"NONE",
+					0,
+				},
+			)
 		case "uprobe-events", "kprobe-events", "coredump":
-			rows = append(rows, runtimeCase{id, "COMPILED_OUT_SURFACE", "ABSENT_BY_PINNED_CONFIG", "ABSENT_BY_PINNED_CONFIG", "ENOENT", "-1", true, "NONE", 0})
+			rows = append(
+				rows,
+				runtimeCase{
+					id,
+					"COMPILED_OUT_SURFACE",
+					"ABSENT_BY_PINNED_CONFIG",
+					"ABSENT_BY_PINNED_CONFIG",
+					"ENOENT",
+					"-1",
+					true,
+					"NONE",
+					0,
+				},
+			)
 		case "outgoing-ptrace-traceme", "outgoing-dumpable-increase":
-			rows = append(rows, runtimeCase{id, "ISOLATED_OUTGOING_SELF_FATAL", "EPERM_CALLER_GROUP_SIGKILL", "CALLER_GROUP_SIGKILL", "NOT_OBSERVABLE_AFTER_FORCED_SIGKILL", "STATIC_BOUND_EPERM", true, "SIGKILL", 0})
+			rows = append(
+				rows,
+				runtimeCase{
+					id,
+					"ISOLATED_OUTGOING_SELF_FATAL",
+					"EPERM_CALLER_GROUP_SIGKILL",
+					"CALLER_GROUP_SIGKILL",
+					"NOT_OBSERVABLE_AFTER_FORCED_SIGKILL",
+					"STATIC_BOUND_EPERM",
+					true,
+					"SIGKILL",
+					0,
+				},
+			)
 		case "seccomp-lineage":
-			rows = append(rows, runtimeCase{id, "POSITIVE_SECCOMP_LINEAGE", "ALLOWED", "ALLOWED", "ZERO", "EXACT", true, "NONE", 0})
+			rows = append(
+				rows,
+				runtimeCase{
+					id,
+					"POSITIVE_SECCOMP_LINEAGE",
+					"ALLOWED",
+					"ALLOWED",
+					"ZERO",
+					"EXACT",
+					true,
+					"NONE",
+					0,
+				},
+			)
 		default:
-			rows = append(rows, runtimeCase{id, "ENABLED_PROTECTED_TARGET_DENIAL", "EPERM", "EPERM", "EPERM", "-1", true, "NONE", 0})
+			rows = append(
+				rows,
+				runtimeCase{
+					id,
+					"ENABLED_PROTECTED_TARGET_DENIAL",
+					"EPERM",
+					"EPERM",
+					"EPERM",
+					"-1",
+					true,
+					"NONE",
+					0,
+				},
+			)
 		}
 	}
 	return rows
@@ -541,12 +678,23 @@ func cloneTestStringMap(value map[string]string) map[string]string {
 
 func testRuntimeAuthority() runtimeAuthority {
 	return runtimeAuthority{
-		CapabilityReceipt: artifactIdentity{SHA256: strings.Repeat("1", 64)}, CapabilityAttemptID: "attempt-1",
-		QEMU:                 artifactIdentity{Path: "/opt/tetra/qemu-system-x86_64", SHA256: strings.Repeat("2", 64)},
+		CapabilityReceipt: artifactIdentity{
+			SHA256: strings.Repeat("1", 64),
+		}, CapabilityAttemptID: "attempt-1",
+		QEMU: artifactIdentity{
+			Path:   "/opt/tetra/qemu-system-x86_64",
+			SHA256: strings.Repeat("2", 64),
+		},
 		MachineProfileSHA256: runtimeMachineProfileSHA256,
-		BuildReceipt:         artifactIdentity{SHA256: strings.Repeat("3", 64)}, BuildInputDigest: strings.Repeat("4", 64),
-		Kernel: artifactIdentity{SHA256: strings.Repeat("5", 64)}, Config: artifactIdentity{SHA256: strings.Repeat("6", 64)},
-		BaseInitramfs: artifactIdentity{SHA256: strings.Repeat("7", 64)}, RuntimeOverlay: artifactIdentity{SHA256: strings.Repeat("8", 64)},
+		BuildReceipt: artifactIdentity{
+			SHA256: strings.Repeat("3", 64),
+		}, BuildInputDigest: strings.Repeat("4", 64),
+		Kernel: artifactIdentity{
+			SHA256: strings.Repeat("5", 64),
+		}, Config: artifactIdentity{SHA256: strings.Repeat("6", 64)},
+		BaseInitramfs: artifactIdentity{
+			SHA256: strings.Repeat("7", 64),
+		}, RuntimeOverlay: artifactIdentity{SHA256: strings.Repeat("8", 64)},
 		CombinedInitramfs: artifactIdentity{SHA256: strings.Repeat("9", 64)},
 	}
 }
@@ -565,7 +713,16 @@ func testRuntimeOverlayEntries() []testNewcEntry {
 		{name: "runtime/init", inode: 2, mode: 0o100555, links: 1, data: []byte("init")},
 	}
 	for role := 1; role <= 6; role++ {
-		rows = append(rows, testNewcEntry{name: fmt.Sprintf("runtime/role-%d", role), inode: uint64(role + 2), mode: 0o100555, links: 1, data: []byte{byte(role)}})
+		rows = append(
+			rows,
+			testNewcEntry{
+				name:  fmt.Sprintf("runtime/role-%d", role),
+				inode: uint64(role + 2),
+				mode:  0o100555,
+				links: 1,
+				data:  []byte{byte(role)},
+			},
+		)
 	}
 	return rows
 }
@@ -609,7 +766,10 @@ func testRuntimeProperty(role int) []byte {
 	binary.LittleEndian.PutUint32(raw[20:24], 1)
 	binary.LittleEndian.PutUint32(raw[24:28], 64)
 	binary.LittleEndian.PutUint64(raw[28:36], 7)
-	copy(raw[36:68], mustDecodeRuntimeHex("298fa5b02eb3db265080db937cdc70e49cd322eacd1be396521c715375fa5f7f"))
+	copy(
+		raw[36:68],
+		mustDecodeRuntimeHex("298fa5b02eb3db265080db937cdc70e49cd322eacd1be396521c715375fa5f7f"),
+	)
 	binary.LittleEndian.PutUint32(raw[68:72], uint32(role))
 	binary.LittleEndian.PutUint32(raw[72:76], 1)
 	return raw

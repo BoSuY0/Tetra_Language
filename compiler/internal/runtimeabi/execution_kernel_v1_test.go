@@ -98,7 +98,8 @@ func TestExecutionKernelV1PackedControlRejectsStateOnlyAndWrap(t *testing.T) {
 		t.Fatal("valid activation control rejected")
 	}
 	kind, state, generation, ok := UnpackKernelTicketControlV1(word)
-	if !ok || kind != TicketKindActivationV1 || state != uint16(ActivationTicketDormantV1) || generation != 9 {
+	if !ok || kind != TicketKindActivationV1 || state != uint16(ActivationTicketDormantV1) ||
+		generation != 9 {
 		t.Fatalf("control round trip = %d %d %d %v", kind, state, generation, ok)
 	}
 	if _, ok := PackKernelTicketControlV1(TicketKindActivationV1, ActivationTicketDormantV1, 0); ok {
@@ -131,7 +132,8 @@ func TestExecutionKernelV1TicketBindingOwnsExclusiveState(t *testing.T) {
 		t.Fatalf("UnbindActivationV1: %v", err)
 	}
 	kind, state, generation, ok := UnpackKernelTicketControlV1(ticket.Slot.Control.Load())
-	if !ok || kind != TicketKindActivationV1 || state != uint16(ActivationTicketUnboundV1) || generation != 2 {
+	if !ok || kind != TicketKindActivationV1 || state != uint16(ActivationTicketUnboundV1) ||
+		generation != 2 {
 		t.Fatalf("unbound control = %d %d %d %v", kind, state, generation, ok)
 	}
 }
@@ -298,7 +300,11 @@ func TestExecutionKernelV1DeadlineHeapInsertUpdateRemove(t *testing.T) {
 	}
 }
 
-func mustTicketControlV1(kind TicketKindV1, state interface{ ticketStateV1() uint16 }, generation uint32) uint64 {
+func mustTicketControlV1(
+	kind TicketKindV1,
+	state interface{ ticketStateV1() uint16 },
+	generation uint32,
+) uint64 {
 	word, ok := PackKernelTicketControlV1(kind, state, generation)
 	if !ok {
 		panic("invalid test ticket control")

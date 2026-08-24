@@ -357,7 +357,7 @@ uses alloc, mem:
 			})
 			if tt.target != "linux-x64" {
 				want := "target \"" + tt.target +
-					"\" has no physical adapter for hidden Memory CallABI v3"
+					"\" has no physical adapter for hidden Memory or owner-token CallABI v3"
 				if err == nil || !strings.Contains(err.Error(), want) {
 					t.Fatalf("BuildFileWithStatsOpt error = %v, want %q", err, want)
 				}
@@ -1601,6 +1601,40 @@ func main() -> Int:
 
 // ---- explain_reports_memory_test.go ----
 
+type memoryReportTestProjection struct {
+	claims            map[string]bool
+	aliasStates       map[string]bool
+	hasPLIRSourceFact bool
+}
+
+func decodeMemoryReportTestProjection(
+	t *testing.T,
+	raw []byte,
+) memoryReportTestProjection {
+	t.Helper()
+	var report struct {
+		Rows []struct {
+			Claim        string `json:"claim"`
+			AliasState   string `json:"alias_state"`
+			SourceFactID string `json:"source_fact_id"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatalf("parse memory report: %v", err)
+	}
+	projection := memoryReportTestProjection{
+		claims:      make(map[string]bool),
+		aliasStates: make(map[string]bool),
+	}
+	for _, row := range report.Rows {
+		projection.claims[row.Claim] = true
+		projection.aliasStates[row.AliasState] = true
+		projection.hasPLIRSourceFact = projection.hasPLIRSourceFact ||
+			strings.HasPrefix(row.SourceFactID, "plir:")
+	}
+	return projection
+}
+
 func TestBuildReportsShowBorrowedReturnNoAllocationAndCopyOwnership(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
@@ -1671,15 +1705,16 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("read memory report: %v", err)
 	}
+	projection := decodeMemoryReportTestProjection(t, memoryRaw)
 	for _, want := range []string{
-		`"claim": "borrowed_imm"`,
-		`"claim": "no_escape"`,
-		`"claim": "borrow_owner"`,
-		`"claim": "borrow_source_fact_id"`,
-		`"claim": "copy_owned"`,
-		`"claim": "copy_source_fact_id"`,
+		"borrowed_imm",
+		"no_escape",
+		"borrow_owner",
+		"borrow_source_fact_id",
+		"copy_owned",
+		"copy_source_fact_id",
 	} {
-		if !strings.Contains(string(memoryRaw), want) {
+		if !projection.claims[want] {
 			t.Fatalf("memory report missing %s:\n%s", want, memoryRaw)
 		}
 	}
@@ -1765,10 +1800,8 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("read memory report: %v", err)
 	}
-	if !strings.Contains(
-		string(memoryRaw),
-		`"claim": "copy_into_destination_fact_id"`,
-	) {
+	projection := decodeMemoryReportTestProjection(t, memoryRaw)
+	if !projection.claims["copy_into_destination_fact_id"] {
 		t.Fatalf("memory report missing copy_into destination fact:\n%s", memoryRaw)
 	}
 }
@@ -1822,17 +1855,19 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("read memory report: %v", err)
 	}
-	memoryText := string(memoryRaw)
+	projection := decodeMemoryReportTestProjection(t, memoryRaw)
 	for _, want := range []string{
-		`"claim": "no_alias"`,
-		`"claim": "mutable_exclusive"`,
-		`"claim": "start_inout_exclusive"`,
-		`"claim": "end_inout_exclusive"`,
-		`"alias_state": "mutable_exclusive"`,
+		"no_alias",
+		"mutable_exclusive",
+		"start_inout_exclusive",
+		"end_inout_exclusive",
 	} {
-		if !strings.Contains(memoryText, want) {
-			t.Fatalf("memory report missing %s:\n%s", want, memoryText)
+		if !projection.claims[want] {
+			t.Fatalf("memory report missing %s:\n%s", want, memoryRaw)
 		}
+	}
+	if !projection.aliasStates["mutable_exclusive"] {
+		t.Fatalf("memory report missing mutable_exclusive alias state:\n%s", memoryRaw)
 	}
 }
 
@@ -1900,7 +1935,9 @@ uses actors, alloc, capability, mem, runtime:
 	if err != nil {
 		t.Fatalf("read memory report: %v", err)
 	}
-	memoryText := string(memoryRaw)
+	projections := []memoryReportTestProjection{
+		decodeMemoryReportTestProjection(t, memoryRaw),
+	}
 	ownedSrcPath := filepath.Join(dir, "owned-report.tetra")
 	ownedOutPath := filepath.Join(dir, "owned-report")
 	ownedSrc := `
@@ -1934,22 +1971,37 @@ uses alloc, mem:
 	if err != nil {
 		t.Fatalf("read owned memory report: %v", err)
 	}
-	memoryText += "\n" + string(ownedMemoryRaw)
+	projections = append(projections, decodeMemoryReportTestProjection(t, ownedMemoryRaw))
 	for _, want := range []string{
-		`"claim": "returns_borrow_from_param"`,
-		`"claim": "may_return_region"`,
-		`"claim": "returns_owned_new_allocation"`,
-		`"claim": "may_store_global"`,
-		`"claim": "may_escape_to_actor"`,
-		`"claim": "may_escape_to_task"`,
-		`"claim": "may_consume_param"`,
-		`"claim": "may_mutate_inout"`,
-		`"claim": "requires_effects"`,
-		`"source_fact_id": "plir:`,
+		"returns_borrow_from_param",
+		"may_return_region",
+		"returns_owned_new_allocation",
+		"may_store_global",
+		"may_escape_to_actor",
+		"may_escape_to_task",
+		"may_consume_param",
+		"may_mutate_inout",
+		"requires_effects",
 	} {
-		if !strings.Contains(memoryText, want) {
-			t.Fatalf("memory report missing %s:\n%s", want, memoryText)
+		found := false
+		for _, projection := range projections {
+			found = found || projection.claims[want]
 		}
+		if !found {
+			t.Fatalf(
+				"memory reports missing %s:\n%s\n%s",
+				want,
+				memoryRaw,
+				ownedMemoryRaw,
+			)
+		}
+	}
+	hasPLIRSourceFact := false
+	for _, projection := range projections {
+		hasPLIRSourceFact = hasPLIRSourceFact || projection.hasPLIRSourceFact
+	}
+	if !hasPLIRSourceFact {
+		t.Fatalf("memory reports missing PLIR source fact:\n%s\n%s", memoryRaw, ownedMemoryRaw)
 	}
 }
 

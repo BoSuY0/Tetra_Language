@@ -199,6 +199,17 @@ func TestModulePlanDigestDeterministicOptionSensitiveAndPhaseGuarded(t *testing.
 	if digest1 != digest2 || !memoryPlanIDPattern.MatchString(digest1) {
 		t.Fatalf("ModulePlanDigest = %q/%q, want stable memory-plan sha256", digest1, digest2)
 	}
+	missingDigest, err := state.ModulePlanDigest("missing.module")
+	if err != nil {
+		t.Fatalf("ModulePlanDigest missing module: %v", err)
+	}
+	bulk, err := state.ModulePlanDigests([]string{module, "missing.module", module})
+	if err != nil {
+		t.Fatalf("ModulePlanDigests: %v", err)
+	}
+	if bulk[module] != digest1 || bulk["missing.module"] != missingDigest || len(bulk) != 2 {
+		t.Fatalf("ModulePlanDigests = %#v, want exact scalar identities", bulk)
+	}
 
 	changed, err := Build(checkedProgram(t, memoryPipelineFixture), Options{
 		Target: "linux-x64",

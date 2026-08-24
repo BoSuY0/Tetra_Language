@@ -180,7 +180,37 @@ generated docs run.
 - **Need:** Surface 2 canonical CPU rendering
   - **Import:** `import lib.core.surface_renderer as renderer`
   - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `capability, mem`
+
+- **Need:** Surface 2 immutable prepared raster-plan contract helpers
+  - **Import:** `import lib.core.surface_prepared_raster_plan as raster_plan`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
   - **Effects:** none
+
+- **Need:** Surface Memory-owner and render-domain lifecycle helpers
+  - **Import:** `import lib.core.surface_render_domain as render_domain`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** none
+
+- **Need:** Frozen Surface Text v1 document bounds and identity helpers
+  - **Import:** `import lib.core.surface.text_document_v1 as text_document`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** none
+
+- **Need:** Frozen Surface Text v1 undo and redo retention helpers
+  - **Import:** `import lib.core.surface.text_history_v1 as text_history`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** none
+
+- **Need:** Frozen Surface Text v1 snapshot-reader helpers
+  - **Import:** `import lib.core.surface.text_snapshot_v1 as text_snapshot`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** none
+
+- **Need:** Stable Surface Text editor API
+  - **Import:** `import lib.core.widgets.text_editor as text_editor`
+  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Effects:** `alloc, capability, io, islands, mem, privacy`
 
 - **Need:** Surface 2 generation-bound text-frame building
   - **Import:** `import lib.core.surface_text_frame as text_frame`

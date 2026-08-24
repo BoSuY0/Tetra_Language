@@ -29,10 +29,12 @@ func TestExecutionKernelObjectHasExactProvidersNotesAndRelocations(t *testing.T)
 	if err := ValidateLinuxX64ObjectsV1(objects); err != nil {
 		t.Fatalf("ValidateLinuxX64ObjectsV1: %v", err)
 	}
-	if got := providerSymbolNamesV1(objects[0]); len(got) != 10 || strings.Join(got, ",") != strings.Join(runtimeabi.ExecutionKernelProviderSymbolsV1(), ",") {
+	if got := providerSymbolNamesV1(objects[0]); len(got) != 10 ||
+		strings.Join(got, ",") != strings.Join(runtimeabi.ExecutionKernelProviderSymbolsV1(), ",") {
 		t.Fatalf("core provider symbols = %v", got)
 	}
-	if got := providerSymbolNamesV1(objects[1]); len(got) != 6 || strings.Join(got, ",") != strings.Join(runtimeabi.ExecutionKernelNativeIOSymbolsV1(), ",") {
+	if got := providerSymbolNamesV1(objects[1]); len(got) != 6 ||
+		strings.Join(got, ",") != strings.Join(runtimeabi.ExecutionKernelNativeIOSymbolsV1(), ",") {
 		t.Fatalf("native I/O provider symbols = %v", got)
 	}
 	for _, object := range objects {
@@ -224,7 +226,11 @@ func TestSurfacePersistentDispatchRegistrySelectsNativeSurfaceProvider(t *testin
 	for _, relocation := range core.Relocs {
 		if _, ok := wantCalls[relocation.Name]; ok {
 			if relocation.Kind != tobj.RelocCallRel32 {
-				t.Fatalf("Surface provider relocation %q kind = %d", relocation.Name, relocation.Kind)
+				t.Fatalf(
+					"Surface provider relocation %q kind = %d",
+					relocation.Name,
+					relocation.Kind,
+				)
 			}
 			requireSysVAlignedNamedCallV1(t, core, relocation)
 			wantCalls[relocation.Name] = true
@@ -246,7 +252,10 @@ func TestSurfacePersistentDispatchRegistrySelectsNativeSurfaceProvider(t *testin
 		t.Fatal("Surface registry bytes are not linked as immutable Kernel input")
 	}
 	if len(objects) != 3 {
-		t.Fatalf("Surface provider object count = %d, want core, native I/O, and persistent Surface companion", len(objects))
+		t.Fatalf(
+			"Surface provider object count = %d, want core, native I/O, and persistent Surface companion",
+			len(objects),
+		)
 	}
 	companion := objects[2]
 	if companion.Module != "__tetra_exec_surface_v1" || companion.RequirementProfile == nil ||
@@ -310,7 +319,8 @@ func TestSurfaceKernelInitRequiresSurfaceBeforeCompanionInit(t *testing.T) {
 		body[checkAt+len(check):checkAt+len(check)+4],
 	)))
 	want := []byte{0xb8, byte(runtimeabi.ExecStatusInvalidArgumentV1), 0, 0, 0, 0xc3}
-	if target < 0 || target+len(want) > len(body) || !bytes.Equal(body[target:target+len(want)], want) {
+	if target < 0 || target+len(want) > len(body) ||
+		!bytes.Equal(body[target:target+len(want)], want) {
 		t.Fatal("missing Surface flag bypasses companion initialization")
 	}
 }
@@ -420,7 +430,9 @@ func TestSurfacePersistentCompanionStartsPhysicalWorkersBeforeReadyOnly(t *testi
 		t.Fatal("persistent physical workers are not all started before READY publication")
 	}
 	if strings.Count(source, "clone3_launch(") != 2 {
-		t.Fatal("Surface companion has a clone launch outside its definition and one bootstrap call")
+		t.Fatal(
+			"Surface companion has a clone launch outside its definition and one bootstrap call",
+		)
 	}
 	submitAt := strings.Index(source, "PUBLIC u32 __tetra_exec_surface_v1_submit")
 	shutdownAt := strings.Index(source, "PUBLIC u32 __tetra_exec_surface_v1_shutdown")
@@ -517,26 +529,62 @@ func executionKernelNativeMainObjectForTest() *tobj.Object {
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_v1_abi_version")
 	emitKernelStatusCheckForNativeTest(e, 1, 31, &doneJumps)
 
-	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x3d, kernelNativeCapabilitiesOffset+1)
+	emitDataAddressForNativeTest(
+		e,
+		&relocations,
+		0x48,
+		0x8d,
+		0x3d,
+		kernelNativeCapabilitiesOffset+1,
+	)
 	e.MovEsiImm32(runtimeabi.ExecCapabilitiesBytesV1)
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_v1_capabilities")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidArgumentV1), 32, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidArgumentV1),
+		32,
+		&doneJumps,
+	)
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x3d, kernelNativeCapabilitiesOffset)
 	e.MovEsiImm32(runtimeabi.ExecCapabilitiesBytesV1 - 1)
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_v1_capabilities")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidArgumentV1), 54, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidArgumentV1),
+		54,
+		&doneJumps,
+	)
 
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x3d, kernelNativeCapabilitiesOffset)
 	e.MovEsiImm32(runtimeabi.ExecCapabilitiesBytesV1)
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_v1_capabilities")
 	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusOKV1), 33, &doneJumps)
-	emitDataLoad32CompareForNativeTest(e, &relocations, kernelNativeCapabilitiesOffset, 1, 34, &doneJumps)
-	emitDataLoad32CompareForNativeTest(e, &relocations, kernelNativeCapabilitiesOffset+4, runtimeabi.ExecCapabilitiesBytesV1, 35, &doneJumps)
+	emitDataLoad32CompareForNativeTest(
+		e,
+		&relocations,
+		kernelNativeCapabilitiesOffset,
+		1,
+		34,
+		&doneJumps,
+	)
+	emitDataLoad32CompareForNativeTest(
+		e,
+		&relocations,
+		kernelNativeCapabilitiesOffset+4,
+		runtimeabi.ExecCapabilitiesBytesV1,
+		35,
+		&doneJumps,
+	)
 
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x3d, kernelNativeBadConfigOffset)
 	e.MovEsiImm32(runtimeabi.ExecConfigBytesV1)
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_v1_init")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidArgumentV1), 36, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidArgumentV1),
+		36,
+		&doneJumps,
+	)
 
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x3d, kernelNativeConfigOffset)
 	e.MovEsiImm32(runtimeabi.ExecConfigBytesV1)
@@ -546,7 +594,12 @@ func executionKernelNativeMainObjectForTest() *tobj.Object {
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x3d, kernelNativeConfigOffset)
 	e.MovEsiImm32(runtimeabi.ExecConfigBytesV1)
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_v1_init")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidStateV1), 38, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidStateV1),
+		38,
+		&doneJumps,
+	)
 
 	e.MovEdiImm32(uint32(runtimeabi.ExecDomainKindSurfaceV1))
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x35, kernelNativeDomainConfigOffset)
@@ -561,7 +614,14 @@ func executionKernelNativeMainObjectForTest() *tobj.Object {
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x0d, kernelNativeDomainHandleOffset)
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_v1_domain_open")
 	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusOKV1), 39, &doneJumps)
-	emitDataLoad64CompareForNativeTest(e, &relocations, kernelNativeDomainHandleOffset, 0x0000000100000001, 40, &doneJumps)
+	emitDataLoad64CompareForNativeTest(
+		e,
+		&relocations,
+		kernelNativeDomainHandleOffset,
+		0x0000000100000001,
+		40,
+		&doneJumps,
+	)
 
 	emitDataLoad64ForNativeTest(e, &relocations, 0x48, 0x8b, 0x3d, kernelNativeDomainHandleOffset)
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x35, kernelNativeDescriptorOffset)
@@ -575,20 +635,35 @@ func executionKernelNativeMainObjectForTest() *tobj.Object {
 	e.MovEdxImm32(runtimeabi.KernelReactorDescriptorBytesV1)
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x0d, kernelNativeIOHandleOffset)
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_native_io_v1_prepare_reactor")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidArgumentV1), 57, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidArgumentV1),
+		57,
+		&doneJumps,
+	)
 
 	emitDataLoad64ForNativeTest(e, &relocations, 0x48, 0x8b, 0x3d, kernelNativeDomainHandleOffset)
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x35, kernelNativeDescriptorOffset)
 	e.MovEdxImm32(runtimeabi.KernelBlockingDescriptorBytesV1)
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x0d, kernelNativeIOHandleOffset)
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_native_io_v1_prepare_blocking")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidArgumentV1), 41, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidArgumentV1),
+		41,
+		&doneJumps,
+	)
 	emitDataLoad64ForNativeTest(e, &relocations, 0x48, 0x8b, 0x3d, kernelNativeDomainHandleOffset)
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x35, kernelNativeInvalidBlockOffset)
 	e.MovEdxImm32(runtimeabi.KernelBlockingDescriptorBytesV1)
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x0d, kernelNativeIOHandleOffset)
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_native_io_v1_prepare_blocking")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidArgumentV1), 68, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidArgumentV1),
+		68,
+		&doneJumps,
+	)
 
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x05, kernelNativeResultOffset)
 	emitDataStoreRAXForNativeTest(e, &relocations, kernelNativeValidReactorOffset+88)
@@ -617,7 +692,12 @@ func executionKernelNativeMainObjectForTest() *tobj.Object {
 	} {
 		e.Emit(0x31, 0xff) // xor edi, edi
 		emitKernelCallForNativeTest(e, &relocations, call.name)
-		emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidArgumentV1), call.code, &doneJumps)
+		emitKernelStatusCheckForNativeTest(
+			e,
+			int32(runtimeabi.ExecStatusInvalidArgumentV1),
+			call.code,
+			&doneJumps,
+		)
 	}
 	for _, call := range []struct {
 		name string
@@ -630,21 +710,41 @@ func executionKernelNativeMainObjectForTest() *tobj.Object {
 		e.MovRaxImm64(0x0000000200000001)
 		e.Emit(0x48, 0x89, 0xc7) // mov rdi, rax
 		emitKernelCallForNativeTest(e, &relocations, call.name)
-		emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusStaleHandleV1), call.code, &doneJumps)
+		emitKernelStatusCheckForNativeTest(
+			e,
+			int32(runtimeabi.ExecStatusStaleHandleV1),
+			call.code,
+			&doneJumps,
+		)
 	}
 
 	e.Emit(0x31, 0xff) // xor edi, edi
 	e.MovEsiImm32(uint32(runtimeabi.CancelReasonUserV1))
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_v1_cancel")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidArgumentV1), 46, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidArgumentV1),
+		46,
+		&doneJumps,
+	)
 	e.Emit(0x31, 0xff) // xor edi, edi
 	e.MovEsiImm32(uint32(runtimeabi.CancelReasonUserV1))
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_native_io_v1_cancel_reactor")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidArgumentV1), 47, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidArgumentV1),
+		47,
+		&doneJumps,
+	)
 	e.Emit(0x31, 0xff) // xor edi, edi
 	e.MovEsiImm32(uint32(runtimeabi.CancelReasonUserV1))
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_native_io_v1_cancel_blocking")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidArgumentV1), 48, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidArgumentV1),
+		48,
+		&doneJumps,
+	)
 	for _, call := range []struct {
 		name string
 		code uint32
@@ -657,14 +757,24 @@ func executionKernelNativeMainObjectForTest() *tobj.Object {
 		e.Emit(0x48, 0x89, 0xc7) // mov rdi, rax
 		e.MovEsiImm32(uint32(runtimeabi.CancelReasonUserV1))
 		emitKernelCallForNativeTest(e, &relocations, call.name)
-		emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusStaleHandleV1), call.code, &doneJumps)
+		emitKernelStatusCheckForNativeTest(
+			e,
+			int32(runtimeabi.ExecStatusStaleHandleV1),
+			call.code,
+			&doneJumps,
+		)
 	}
 
 	e.Emit(0x31, 0xff) // xor edi, edi
 	e.Emit(0x31, 0xf6) // xor esi, esi
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x15, kernelNativeCapabilitiesOffset)
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_v1_join")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidArgumentV1), 49, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidArgumentV1),
+		49,
+		&doneJumps,
+	)
 	emitDataLoad64ForNativeTest(e, &relocations, 0x48, 0x8b, 0x3d, kernelNativeDomainHandleOffset)
 	e.Emit(0x31, 0xf6) // xor esi, esi
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x15, kernelNativeCapabilitiesOffset)
@@ -678,7 +788,12 @@ func executionKernelNativeMainObjectForTest() *tobj.Object {
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_v1_shutdown")
 	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusOKV1), 51, &doneJumps)
 	emitKernelCallForNativeTest(e, &relocations, "__tetra_exec_v1_shutdown")
-	emitKernelStatusCheckForNativeTest(e, int32(runtimeabi.ExecStatusInvalidStateV1), 52, &doneJumps)
+	emitKernelStatusCheckForNativeTest(
+		e,
+		int32(runtimeabi.ExecStatusInvalidStateV1),
+		52,
+		&doneJumps,
+	)
 
 	e.MovEdiImm32(1)
 	emitDataAddressForNativeTest(e, &relocations, 0x48, 0x8d, 0x35, kernelNativeTimespecOffset)
@@ -762,7 +877,10 @@ func encodeAuthoritylessBlockingDescriptorForNativeTest(out []byte) {
 
 func emitKernelCallForNativeTest(e *x64.Emitter, relocations *[]tobj.Reloc, name string) {
 	at := e.CallRel32()
-	*relocations = append(*relocations, tobj.Reloc{Kind: tobj.RelocCallRel32, At: uint32(at), Name: name})
+	*relocations = append(
+		*relocations,
+		tobj.Reloc{Kind: tobj.RelocCallRel32, At: uint32(at), Name: name},
+	)
 }
 
 func emitDataAddressForNativeTest(

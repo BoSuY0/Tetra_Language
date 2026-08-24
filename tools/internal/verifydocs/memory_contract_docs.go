@@ -314,10 +314,11 @@ type memoryProductionContractDocPaths struct {
 // user guides, and core doctest. Historical audits and superseded specs are
 // intentionally outside this no-compatibility surface.
 type MemoryLanguagePublicSurfacePaths struct {
-	Contract      string
-	PlatformGuide string
-	UserGuide     string
-	CoreIO        string
+	Contract         string
+	CallABISuccessor string
+	PlatformGuide    string
+	UserGuide        string
+	CoreIO           string
 }
 
 type memoryProductionContractRequirement struct {
@@ -356,6 +357,9 @@ func defaultMemoryProductionContractDocPaths() memoryProductionContractDocPaths 
 		MemoryLanguagePublicSurface: &MemoryLanguagePublicSurfacePaths{
 			Contract: filepath.FromSlash(
 				"docs/architecture/memory_language_api_v1.md",
+			),
+			CallABISuccessor: filepath.FromSlash(
+				"docs/architecture/memory_callabi_raw_bounds_successor_v1.md",
 			),
 			PlatformGuide: filepath.FromSlash(
 				"docs/user/platform/standard_library_guide.md",
@@ -684,6 +688,19 @@ func VerifyMemoryLanguagePublicSurfaceV1(
 				"adf9b83af6b75c1a95b54953e240f183afe16aef8f4c1f88d99a442f495b3634",
 				"ff8383db607e7469528706d73eff60f491ed13ad5f8a55cae3f9cdbb10ecb867",
 				"b20981d996e1cae64c91e0fdb9a17f7aadcb07addae7e01eccc4990eaee9075e",
+			},
+		},
+		{
+			name: "Memory CallABI raw-bounds successor",
+			path: paths.CallABISuccessor,
+			required: []string{
+				"Status: `DECIDED`",
+				"Predecessor hidden-call-ABI SHA-256",
+				"raw_bounds_identity|source_parameter_index_plus_flattened_value_slot",
+				"raw_bounds_order|canonical_parameter_then_value_slot_order_after_" +
+					"memory_binding_before_source_values",
+				"a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e1ba337877064",
+				"no compatibility adapter",
 			},
 		},
 		{

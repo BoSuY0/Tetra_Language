@@ -576,6 +576,88 @@ type labelPatch struct {
 	label int
 }
 
+func emitLinuxShadowStackContextSwitch(
+	e *x64.Emitter,
+	resumeLabel int,
+	patches *[]labelPatch,
+) error {
+	// Save a normal-stack frame that does not contain the scheduler-owned r15.
+	e.SubRspImm32(48)
+	e.Emit(0x4c, 0x89, 0x34, 0x24)       // mov [rsp+0],r14
+	e.Emit(0x4c, 0x89, 0x6c, 0x24, 0x08) // mov [rsp+8],r13
+	e.Emit(0x4c, 0x89, 0x64, 0x24, 0x10) // mov [rsp+16],r12
+	e.Emit(0x48, 0x89, 0x6c, 0x24, 0x18) // mov [rsp+24],rbp
+	e.Emit(0x48, 0x89, 0x5c, 0x24, 0x20) // mov [rsp+32],rbx
+	resumeAt := e.LeaRaxRipDisp()
+	*patches = append(*patches, labelPatch{at: resumeAt, label: resumeLabel})
+	e.Emit(0x48, 0x89, 0x44, 0x24, 0x28) // mov [rsp+40],rax
+	e.MovMem64RdiDispRsp(0)
+
+	// A non-kernel executable can leave SHSTK disabled. RDSSP is then a no-op,
+	// so use the same authenticated normal frame without executing RSTORSSP.
+	e.XorEaxEax()
+	e.Emit(0xf3, 0x48, 0x0f, 0x1e, 0xc8) // rdsspq rax
+	e.TestRaxRax()
+	shadowDisabledAt := e.JzRel32()
+
+	// Save the outgoing restore-token address, then pivot to the target SSP.
+	e.AddRaxImm32(-8)
+	e.MovMem64RdiDispRax(8)
+	e.MovRdiRsi()
+	e.MovRdxFromRdiDisp(8)
+	e.Emit(
+		0xf3, 0x0f, 0x01, 0x2a, // rstorssp [rdx]
+		0xf3, 0x0f, 0x01, 0xea, // saveprevssp
+	)
+	shadowReadyOff := len(e.Buf)
+	if err := x64.PatchRel32(e.Buf, shadowDisabledAt, shadowReadyOff); err != nil {
+		return err
+	}
+
+	e.MovRdiRsi()
+	e.MovRspFromRdiDisp(0)
+	e.Emit(0x4c, 0x8b, 0x34, 0x24)       // mov r14,[rsp+0]
+	e.Emit(0x4c, 0x8b, 0x6c, 0x24, 0x08) // mov r13,[rsp+8]
+	e.Emit(0x4c, 0x8b, 0x64, 0x24, 0x10) // mov r12,[rsp+16]
+	e.Emit(0x48, 0x8b, 0x6c, 0x24, 0x18) // mov rbp,[rsp+24]
+	e.Emit(0x48, 0x8b, 0x5c, 0x24, 0x20) // mov rbx,[rsp+32]
+	e.Emit(0x48, 0x8b, 0x44, 0x24, 0x28) // mov rax,[rsp+40]
+	e.AddRspImm32(48)
+	e.Emit(0xff, 0xe0) // jmp rax
+	return nil
+}
+
+func emitLegacySysVContextSwitchV2(
+	e *x64.Emitter,
+	resumeLabel int,
+	patches *[]labelPatch,
+) {
+	// Keep the portable SysV frame identical to the authenticated normal-stack
+	// half of the Linux shadow-stack path. The legacy path does not touch r15 or
+	// execute CET instructions, and the shared self-host source can initialize
+	// one 48-byte context frame on every SysV target.
+	e.SubRspImm32(48)
+	e.Emit(0x4c, 0x89, 0x34, 0x24)       // mov [rsp+0],r14
+	e.Emit(0x4c, 0x89, 0x6c, 0x24, 0x08) // mov [rsp+8],r13
+	e.Emit(0x4c, 0x89, 0x64, 0x24, 0x10) // mov [rsp+16],r12
+	e.Emit(0x48, 0x89, 0x6c, 0x24, 0x18) // mov [rsp+24],rbp
+	e.Emit(0x48, 0x89, 0x5c, 0x24, 0x20) // mov [rsp+32],rbx
+	resumeAt := e.LeaRaxRipDisp()
+	*patches = append(*patches, labelPatch{at: resumeAt, label: resumeLabel})
+	e.Emit(0x48, 0x89, 0x44, 0x24, 0x28) // mov [rsp+40],rax
+	e.MovMem64RdiDispRsp(0)
+	e.MovRdiRsi()
+	e.MovRspFromRdiDisp(0)
+	e.Emit(0x4c, 0x8b, 0x34, 0x24)       // mov r14,[rsp+0]
+	e.Emit(0x4c, 0x8b, 0x6c, 0x24, 0x08) // mov r13,[rsp+8]
+	e.Emit(0x4c, 0x8b, 0x64, 0x24, 0x10) // mov r12,[rsp+16]
+	e.Emit(0x48, 0x8b, 0x6c, 0x24, 0x18) // mov rbp,[rsp+24]
+	e.Emit(0x48, 0x8b, 0x5c, 0x24, 0x20) // mov rbx,[rsp+32]
+	e.Emit(0x48, 0x8b, 0x44, 0x24, 0x28) // mov rax,[rsp+40]
+	e.AddRspImm32(48)
+	e.Emit(0xff, 0xe0) // jmp rax
+}
+
 func stackSliceMaxElements(kind ir.IRInstrKind) int32 {
 	const maxI32AllocationBytes int32 = 1<<31 - 1
 	switch kind {
@@ -815,26 +897,33 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 			if err != nil {
 				return err
 			}
-			fatalPatches := make([]int, 0, 7)
+			fatalPatches := make([]int, 0, 9)
 			e.CmpRcxImm32(int32(rawMemoryCapabilityV1))
 			fatalPatches = append(fatalPatches, e.JnzRel32())
+			e.CmpRdxImm32(0)
+			fatalPatches = append(fatalPatches, e.JlRel32())
+			// Validate the effective address, not only the lexical allocation
+			// base. This keeps exact bounds valid after an in-bounds ptr_add
+			// result is stored in a local and used by a later raw access.
+			e.AddRaxRdx()
+			fatalPatches = append(fatalPatches, e.JbRel32())
+			e.MovR9Rax()
 			e.MovRdiFromRbpDisp(baseOff)
 			e.TestRdiRdi()
 			fatalPatches = append(fatalPatches, e.JzRel32())
 			e.CmpRaxRdi()
-			fatalPatches = append(fatalPatches, e.JnzRel32())
-			e.CmpRdxImm32(0)
-			fatalPatches = append(fatalPatches, e.JlRel32())
+			fatalPatches = append(fatalPatches, e.JbRel32())
+			e.SubRaxRdi()
+			e.MovRdxRax()
 			e.MovRaxFromRbpDisp(usableOff)
 			e.TestRaxRax()
 			fatalPatches = append(fatalPatches, e.JzRel32())
 			e.CmpRaxImm32(width)
 			fatalPatches = append(fatalPatches, e.JbRel32())
 			e.SubRaxImm32(width)
-			e.CmpRdxRax()
-			fatalPatches = append(fatalPatches, e.JaRel32())
-			e.MovRaxRdi()
-			e.AddRaxRdx()
+			e.CmpRaxRdx()
+			fatalPatches = append(fatalPatches, e.JbRel32())
+			e.MovRaxR9()
 			doneAt := e.JmpRel32()
 			fatalOff := len(e.Buf)
 			if err := abi.EmitExit(
@@ -2625,6 +2714,48 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				)
 				e.PushRax()
 				push(1)
+			case ir.IRShadowStackToken:
+				if err := pop(1); err != nil {
+					return err
+				}
+				sysv, ok := abi.(*x64abi.SysVUnix)
+				if !ok || !sysv.ShadowStackSwitch {
+					// The internal self-host runtime source is shared by all x64
+					// targets. Legacy context switches ignore the second context
+					// slot, so consume the requested byte count and materialize a
+					// null token without invoking a foreign syscall.
+					e.PopRax()
+					e.XorEaxEax()
+					e.PushRax()
+					push(1)
+					break
+				}
+				if sysv.SysMapShadowStack == 0 {
+					return fmt.Errorf("shadow_stack_token: missing Linux syscall binding")
+				}
+				e.PopRsi()
+				e.MovEdiImm32(0)
+				e.MovEdxImm32(1)
+				e.MovEaxImm32(sysv.SysMapShadowStack)
+				e.Syscall()
+				e.Emit(0x48, 0x3d, 0x01, 0xf0, 0xff, 0xff) // cmp rax,-4095
+				failedAt := e.JaeRel32()
+				e.AddRaxRsi()
+				e.AddRaxImm32(-8)
+				doneAt := e.JmpRel32()
+				failedOff := len(e.Buf)
+				if err := abi.EmitExit(e, 1, 0, importPatches); err != nil {
+					return err
+				}
+				doneOff := len(e.Buf)
+				if err := x64.PatchRel32(e.Buf, failedAt, failedOff); err != nil {
+					return err
+				}
+				if err := x64.PatchRel32(e.Buf, doneAt, doneOff); err != nil {
+					return err
+				}
+				e.PushRax()
+				push(1)
 			case ir.IRCtxSwitch:
 				if err := pop(3); err != nil {
 					return err
@@ -2662,24 +2793,25 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 				patches = append(patches, labelPatch{at: jmpAt, label: contLabel})
 
 				labelOffsets[switchLabel] = len(e.Buf)
-				switch abi.(type) {
+				switch concreteABI := abi.(type) {
 				case *x64abi.SysVUnix:
-					e.PushRbx()
-					e.PushRbp()
-					e.PushR12()
-					e.PushR13()
-					e.PushR14()
-					e.PushR15()
-					e.MovMem64RdiDispRsp(0)
-					e.MovRdiRsi()
-					e.MovRspFromRdiDisp(0)
-					e.PopR15()
-					e.PopR14()
-					e.PopR13()
-					e.PopR12()
-					e.PopRbp()
-					e.PopRbx()
-					e.Ret()
+					if concreteABI.ShadowStackSwitch {
+						resumeLabel := newInternalLabel()
+						if err := emitLinuxShadowStackContextSwitch(
+							e,
+							resumeLabel,
+							&patches,
+						); err != nil {
+							return err
+						}
+						labelOffsets[resumeLabel] = len(e.Buf)
+						e.Ret()
+					} else {
+						resumeLabel := newInternalLabel()
+						emitLegacySysVContextSwitchV2(e, resumeLabel, &patches)
+						labelOffsets[resumeLabel] = len(e.Buf)
+						e.Ret()
+					}
 				case *x64abi.Win64:
 					e.PushRbx()
 					e.PushRbp()

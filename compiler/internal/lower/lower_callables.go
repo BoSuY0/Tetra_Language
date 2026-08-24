@@ -749,6 +749,9 @@ func (l *lowerer) emitCallableTargetCallV3(
 	if err := l.emitMemoryCallABIV3Binding(e, abi); err != nil {
 		return 0, err
 	}
+	if err := l.emitMemoryRawPointerBoundsCallABIV3(e, abi, e.Args); err != nil {
+		return 0, err
+	}
 	for slot := 0; slot < explicitSlots; slot++ {
 		l.emit(ir.IRInstr{
 			Kind:  ir.IRLoadLocal,

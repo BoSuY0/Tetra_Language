@@ -414,7 +414,11 @@ func parseCaptureContractV6(
 ) (captureContractFieldsV6, error) {
 	canonicalRaw, err := canonical.CanonicalizeBounded(raw, maxCaptureContractBytesV6)
 	if err != nil || !bytes.Equal(raw, canonicalRaw) {
-		return captureContractFieldsV6{}, failure("CSE3001", "%s contract is not exact canonical JSON", label)
+		return captureContractFieldsV6{}, failure(
+			"CSE3001",
+			"%s contract is not exact canonical JSON",
+			label,
+		)
 	}
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &root); err != nil {
@@ -422,7 +426,11 @@ func parseCaptureContractV6(
 	}
 	publicKey, err := decodePublicKeyV6(root["trace_authority_public_key_ed25519_hex"])
 	if err != nil {
-		return captureContractFieldsV6{}, failure("CSE3001", "%s trace-authority public key is invalid", label)
+		return captureContractFieldsV6{}, failure(
+			"CSE3001",
+			"%s trace-authority public key is invalid",
+			label,
+		)
 	}
 	delete(root, "trace_authority_public_key_ed25519_hex")
 
@@ -430,33 +438,61 @@ func parseCaptureContractV6(
 	for _, name := range dynamicDigestNames {
 		encoded, ok := root[name]
 		if !ok {
-			return captureContractFieldsV6{}, failure("CSE3001", "%s contract digest %s is absent", label, name)
+			return captureContractFieldsV6{}, failure(
+				"CSE3001",
+				"%s contract digest %s is absent",
+				label,
+				name,
+			)
 		}
 		var text string
 		if err := json.Unmarshal(encoded, &text); err != nil {
-			return captureContractFieldsV6{}, failure("CSE3001", "%s contract digest %s is not a string", label, name)
+			return captureContractFieldsV6{}, failure(
+				"CSE3001",
+				"%s contract digest %s is not a string",
+				label,
+				name,
+			)
 		}
 		value, err := decodeDigestV6(text)
 		if err != nil {
-			return captureContractFieldsV6{}, failure("CSE3001", "%s contract digest %s is invalid", label, name)
+			return captureContractFieldsV6{}, failure(
+				"CSE3001",
+				"%s contract digest %s is invalid",
+				label,
+				name,
+			)
 		}
 		digests[name] = value
 		delete(root, name)
 	}
 	keyID := TraceAuthorityKeyIDV1(publicKey)
 	if digests["trace_authority_key_id_sha256"] != keyID {
-		return captureContractFieldsV6{}, failure("CSE3001", "%s trace-authority key identifier mismatch", label)
+		return captureContractFieldsV6{}, failure(
+			"CSE3001",
+			"%s trace-authority key identifier mismatch",
+			label,
+		)
 	}
 	projectionRaw, err := json.Marshal(root)
 	if err != nil {
-		return captureContractFieldsV6{}, failure("CSE3001", "encode %s constant projection: %v", label, err)
+		return captureContractFieldsV6{}, failure(
+			"CSE3001",
+			"encode %s constant projection: %v",
+			label,
+			err,
+		)
 	}
 	projectionRaw, err = canonical.CanonicalizeBounded(
 		projectionRaw,
 		maxCaptureContractBytesV6,
 	)
 	if err != nil || sha256.Sum256(projectionRaw) != constantProjectionSHA256 {
-		return captureContractFieldsV6{}, failure("CSE3001", "%s constant projection drifted", label)
+		return captureContractFieldsV6{}, failure(
+			"CSE3001",
+			"%s constant projection drifted",
+			label,
+		)
 	}
 	return captureContractFieldsV6{
 		SHA256:                   sha256.Sum256(raw),
@@ -821,7 +857,8 @@ func validateRuntimeInputDigestsV6(
 func decodePublicKeyV6(encoded json.RawMessage) ([ed25519.PublicKeySize]byte, error) {
 	var result [ed25519.PublicKeySize]byte
 	var text string
-	if len(encoded) == 0 || json.Unmarshal(encoded, &text) != nil || len(text) != hex.EncodedLen(len(result)) {
+	if len(encoded) == 0 || json.Unmarshal(encoded, &text) != nil ||
+		len(text) != hex.EncodedLen(len(result)) {
 		return result, fmt.Errorf("Ed25519 public key encoding is invalid")
 	}
 	decoded, err := hex.DecodeString(text)

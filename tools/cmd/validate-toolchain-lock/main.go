@@ -9,7 +9,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/nativebootstrapcontract"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
@@ -531,12 +531,9 @@ func loadDependencyGraph(raw []byte) (dependencyGraph, error) {
 			To   string `json:"to"`
 		} `json:"conditional_edges"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&document); err != nil {
-		return nil, fmt.Errorf("task graph schema: %w", err)
-	}
-	if err := requireEOF(decoder); err != nil {
+	if err := strictjson.DecodeExtensibleUseNumber(
+		raw, &document, strictjson.DefaultLimits(),
+	); err != nil {
 		return nil, fmt.Errorf("task graph schema: %w", err)
 	}
 	graph := dependencyGraph{}
@@ -703,43 +700,20 @@ func readWorkflowFiles(root string) (map[string][]byte, error) {
 }
 
 func decodeStrict(raw []byte, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	decoder.UseNumber()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	if err := requireEOF(decoder); err != nil {
-		return err
-	}
-	return nil
+	return strictjson.DecodeUseNumber(raw, target, strictjson.DefaultLimits())
 }
 
 func decodeObject(raw []byte) (map[string]any, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
 	var value map[string]any
-	if err := decoder.Decode(&value); err != nil {
+	if err := strictjson.DecodeExtensibleUseNumber(
+		raw, &value, strictjson.DefaultLimits(),
+	); err != nil {
 		return nil, err
 	}
 	if value == nil {
 		return nil, errors.New("JSON root is not an object")
 	}
-	if err := requireEOF(decoder); err != nil {
-		return nil, err
-	}
 	return value, nil
-}
-
-func requireEOF(decoder *json.Decoder) error {
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return errors.New("JSON has trailing value")
-		}
-		return err
-	}
-	return nil
 }
 
 func verifyObjectID(value map[string]any, domain, key string) error {

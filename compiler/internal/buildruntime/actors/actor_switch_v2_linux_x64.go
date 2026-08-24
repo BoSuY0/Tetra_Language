@@ -310,16 +310,24 @@ func ValidateActorSwitchV2LinuxX64(
 			fmt.Errorf("ACTORSWITCH2011 r15 must not be stored in the Actor frame")
 	}
 	return ActorSwitchV2LinuxX64Profile{
-		ContextFrameBytes:              ActorContextFrameBytesLinuxX64V2,
-		ContextSaveOrder:               []string{"r14", "r13", "r12", "rbp", "rbx", "resume_rip"},
-		ContextCodeSHA256:              sha256.Sum256(context),
-		RSTORSSPSAVEPREVSSPPairs:       uint32(pairs),
-		SavesR15:                       savesR15,
-		TLSR15Authenticated:            true,
-		WorkerLocalCurrentActorOffset:  uint32(unsafe.Offsetof(runtimeabi.WorkerLocalV1{}.CurrentActor)),
-		WorkerLocalHandoffActionOffset: uint32(unsafe.Offsetof(runtimeabi.WorkerLocalV1{}.HandoffAction)),
-		WorkerLocalSchedulerRSPOffset:  uint32(unsafe.Offsetof(runtimeabi.WorkerLocalV1{}.SchedulerRSP)),
-		WorkerLocalShadowContextOffset: uint32(unsafe.Offsetof(runtimeabi.WorkerLocalV1{}.ShadowContextPtr)),
+		ContextFrameBytes:        ActorContextFrameBytesLinuxX64V2,
+		ContextSaveOrder:         []string{"r14", "r13", "r12", "rbp", "rbx", "resume_rip"},
+		ContextCodeSHA256:        sha256.Sum256(context),
+		RSTORSSPSAVEPREVSSPPairs: uint32(pairs),
+		SavesR15:                 savesR15,
+		TLSR15Authenticated:      true,
+		WorkerLocalCurrentActorOffset: uint32(
+			unsafe.Offsetof(runtimeabi.WorkerLocalV1{}.CurrentActor),
+		),
+		WorkerLocalHandoffActionOffset: uint32(
+			unsafe.Offsetof(runtimeabi.WorkerLocalV1{}.HandoffAction),
+		),
+		WorkerLocalSchedulerRSPOffset: uint32(
+			unsafe.Offsetof(runtimeabi.WorkerLocalV1{}.SchedulerRSP),
+		),
+		WorkerLocalShadowContextOffset: uint32(
+			unsafe.Offsetof(runtimeabi.WorkerLocalV1{}.ShadowContextPtr),
+		),
 	}, nil
 }
 

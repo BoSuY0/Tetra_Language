@@ -205,7 +205,10 @@ func MaterializeBootstrapResourcesV11(
 	if afterStarttime, startErr := readBootstrapResourceProcStarttimeV11(
 		input.CandidateTGID,
 	); startErr != nil || afterStarttime != input.CandidateStarttime {
-		return result, failure("CSE3002", "candidate starttime changed while resources materialized")
+		return result, failure(
+			"CSE3002",
+			"candidate starttime changed while resources materialized",
+		)
 	}
 	procFacts, err := loadBootstrapResourceProcFactsV11(procFD)
 	if err != nil {
@@ -345,10 +348,17 @@ func MaterializeBootstrapResourcesV11(
 	}
 
 	result = BootstrapResourceMaterializationResultV11{
-		Envelope:                   envelope,
-		Receipt:                    receipt,
-		CandidateRights:            [3]int{receiptWriter, procFD, candidateSocket},
-		WorkerRights:               [6]int{receiptReader, candidateELFFD, rtmLinkEvidenceFD, snapshotContainerWriter, snapshotReceiptWriter, workerSocket},
+		Envelope:        envelope,
+		Receipt:         receipt,
+		CandidateRights: [3]int{receiptWriter, procFD, candidateSocket},
+		WorkerRights: [6]int{
+			receiptReader,
+			candidateELFFD,
+			rtmLinkEvidenceFD,
+			snapshotContainerWriter,
+			snapshotReceiptWriter,
+			workerSocket,
+		},
 		ReceiptMonitorFD:           receiptMonitor,
 		SnapshotContainerMonitorFD: snapshotContainerMonitor,
 		SnapshotReceiptMonitorFD:   snapshotReceiptMonitor,

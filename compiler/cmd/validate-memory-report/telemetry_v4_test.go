@@ -64,7 +64,10 @@ func validMemoryTelemetryV4ForTest() []byte {
 	totalBytes := recordsOffset +
 		recordCount*runtimeabi.MemoryRuntimeTelemetryCounterRecordBytesV4
 	snapshot := make([]byte, totalBytes)
-	copy(snapshot[runtimeabi.MemoryTelemetryV4HeaderMagicOffset:], runtimeabi.MemoryRuntimeTelemetryMagicV4)
+	copy(
+		snapshot[runtimeabi.MemoryTelemetryV4HeaderMagicOffset:],
+		runtimeabi.MemoryRuntimeTelemetryMagicV4,
+	)
 	binary.LittleEndian.PutUint16(
 		snapshot[runtimeabi.MemoryTelemetryV4HeaderVersionOffset:],
 		runtimeabi.MemoryRuntimeTelemetryVersionV4,

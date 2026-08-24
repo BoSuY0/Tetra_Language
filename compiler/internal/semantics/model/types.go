@@ -324,27 +324,28 @@ type FieldInfo struct {
 }
 
 type TypeInfo struct {
-	Name              string
-	Kind              TypeKind
-	Public            bool
-	Repr              string
-	Fields            []FieldInfo
-	FieldMap          map[string]FieldInfo
-	SlotCount         int
-	ElemType          string
-	ArrayLen          int
-	EnumCases         []EnumCaseInfo
-	CaseMap           map[string]EnumCaseInfo
-	RuntimeOwned      bool
-	UserConstructible bool
-	UserAssignable    bool
-	ActorSendable     bool
-	Opaque            bool
-	CompilerOwned     bool
-	Affine            bool
-	PhantomArgs       []string
-	InvariantArgs     []string
-	OwnerReturnSum    bool
+	Name                string
+	Kind                TypeKind
+	Public              bool
+	Repr                string
+	Fields              []FieldInfo
+	FieldMap            map[string]FieldInfo
+	SlotCount           int
+	ElemType            string
+	ArrayLen            int
+	EnumCases           []EnumCaseInfo
+	CaseMap             map[string]EnumCaseInfo
+	RuntimeOwned        bool
+	UserConstructible   bool
+	UserAssignable      bool
+	ActorSendable       bool
+	Opaque              bool
+	CompilerOwned       bool
+	Affine              bool
+	PhantomArgs         []string
+	InvariantArgs       []string
+	OwnerReturnSum      bool
+	VisibleOnlyInModule string
 }
 
 type EnumCaseInfo struct {

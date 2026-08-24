@@ -246,7 +246,8 @@ func runBootstrapEndpointTestHelperV10() int {
 	if err != nil {
 		return 98
 	}
-	if written, err := syscall.SendmsgN(3, ackWire, nil, nil, 0); err != nil || written != len(ackWire) {
+	if written, err := syscall.SendmsgN(3, ackWire, nil, nil, 0); err != nil ||
+		written != len(ackWire) {
 		return 99
 	}
 	commitRaw := make([]byte, ControlSealCommitBytesV1)

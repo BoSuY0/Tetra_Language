@@ -5502,7 +5502,12 @@ func runBasicScalarPass(ctx *PassContext) error {
 			continue
 		}
 		instrs := append([]ir.IRInstr(nil), fn.Instrs...)
-		for iter := 0; iter < 16; iter++ {
+		maxIterations := len(instrs) + 1
+		if maxIterations < 16 {
+			maxIterations = 16
+		}
+		for iter := 0; iter < maxIterations; iter++ {
+			before := instrs
 			changed := false
 			var stepChanged bool
 			instrs, stepChanged = foldConstantsAndAlgebra(instrs)
@@ -5513,11 +5518,11 @@ func runBasicScalarPass(ctx *PassContext) error {
 			changed = changed || stepChanged
 			instrs, stepChanged = eliminateSimpleDeadStores(instrs)
 			changed = changed || stepChanged
-			if !changed {
+			if !changed || reflect.DeepEqual(before, instrs) {
 				fn.Instrs = instrs
 				break
 			}
-			if iter == 15 {
+			if iter == maxIterations-1 {
 				return fmt.Errorf("basic-scalar: %s did not converge", fn.Name)
 			}
 		}
@@ -6828,6 +6833,7 @@ func clearsCopyFacts(kind ir.IRInstrKind) bool {
 		ir.IRMemWritePtr, ir.IRMemWriteArchPtr, ir.IRMemWriteI32Offset,
 		ir.IRMemWriteU8Offset, ir.IRMemWritePtrOffset,
 		ir.IRMemWriteArchPtrOffset, ir.IRMmioWriteI32, ir.IRCtxSwitch,
+		ir.IRShadowStackToken,
 		ir.IRAtomicStorePtr, ir.IRAtomicExchangePtr, ir.IRAtomicFetchAddPtr,
 		ir.IRAtomicFetchSubPtr, ir.IRAtomicFetchAndPtr, ir.IRAtomicFetchOrPtr,
 		ir.IRAtomicFetchXorPtr, ir.IRAtomicCompareExchangePtr,
@@ -7568,6 +7574,7 @@ func updateKnownStackForOpaqueInstr(stack *[]knownStackValue, instr ir.IRInstr) 
 		ir.IRMmioWriteI32,
 		ir.IRSymAddr,
 		ir.IRCtxSwitch,
+		ir.IRShadowStackToken,
 		ir.IRAtomicLoadPtr,
 		ir.IRAtomicStorePtr,
 		ir.IRAtomicExchangePtr,

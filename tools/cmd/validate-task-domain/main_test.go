@@ -28,7 +28,9 @@ func TestAuthorityDocumentLimitExceedsCanonicalDefault(t *testing.T) {
 }
 
 func TestLoadDomainContractAcceptsEveryCanonicalGenericTask(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/release/v1-roadmap-evidence-contracts.v16.json")
+	raw, err := os.ReadFile(
+		"../../../docs/contracts/release/v1-roadmap-evidence-contracts.v16.json",
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +72,8 @@ func TestValidateTaskDomainRecomputesArtifactAndRawBindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if verdict.Schema != domainVerdictSchema || verdict.TaskID != "V1-999" || verdict.Verdict != "PASS" ||
+	if verdict.Schema != domainVerdictSchema || verdict.TaskID != "V1-999" ||
+		verdict.Verdict != "PASS" ||
 		verdict.ValidatedArtifactCount != 2 {
 		t.Fatalf("verdict = %+v", verdict)
 	}
@@ -122,12 +125,22 @@ func writeDomainFixture(t *testing.T, repo, rawRoot string) (string, string, str
 			"validator_dispatch": map[string]any{
 				"artifact_contracts": []any{
 					map[string]any{"locator": "out/result.txt", "content_contract_kind": "BYTES"},
-					map[string]any{"locator": "reports/task.json", "content_contract_kind": "EVIDENCE_ENVELOPE"},
+					map[string]any{
+						"locator":               "reports/task.json",
+						"content_contract_kind": "EVIDENCE_ENVELOPE",
+					},
 				},
-				"pass_predicate": map[string]any{"required_claim_ids": []any{"TASK.V1-999.OUTPUT", "TASK.V1-999.DONE"}, "proof_contract_sha256": strings.Repeat("b", 64), "producer_verdict_visible": false},
+				"pass_predicate": map[string]any{
+					"required_claim_ids":       []any{"TASK.V1-999.OUTPUT", "TASK.V1-999.DONE"},
+					"proof_contract_sha256":    strings.Repeat("b", 64),
+					"producer_verdict_visible": false,
+				},
 			},
 			"proof_contract_ref": map[string]any{
-				"task_semantic_sha256": strings.Repeat("a", 64), "proof_contract_sha256": strings.Repeat("b", 64),
+				"task_semantic_sha256": strings.Repeat(
+					"a",
+					64,
+				), "proof_contract_sha256": strings.Repeat("b", 64),
 				"expanded_case_count": 1, "expanded_case_manifest_sha256": strings.Repeat("c", 64),
 			},
 		}},
@@ -140,7 +153,9 @@ func writeDomainFixture(t *testing.T, repo, rawRoot string) (string, string, str
 	if err := os.WriteFile(contractPath, contractRaw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	proofCasesRaw := []byte(`{"schema":"tetra.v1.roadmap.proof-case-manifest.v17","task_case_manifests":[{"task_id":"V1-999","task_semantic_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expanded_case_count":1,"expanded_case_manifest_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","cases":[{"case_id":"V1-999.D001"}]}]}`)
+	proofCasesRaw := []byte(
+		`{"schema":"tetra.v1.roadmap.proof-case-manifest.v17","task_case_manifests":[{"task_id":"V1-999","task_semantic_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expanded_case_count":1,"expanded_case_manifest_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","cases":[{"case_id":"V1-999.D001"}]}]}`,
+	)
 	proofCasesPath := filepath.Join(repo, "proof-cases.json")
 	if err := os.WriteFile(proofCasesPath, proofCasesRaw, 0o600); err != nil {
 		t.Fatal(err)
@@ -161,11 +176,24 @@ func writeDomainFixture(t *testing.T, repo, rawRoot string) (string, string, str
 		SourceCommit: strings.Repeat("d", 40), SourceTreeSHA256: zero, SourceWorktreeClean: true,
 		ScopedInputRootSHA256: zero, ProducerIdentity: "V1-999/producer", Argv: []string{"capture-task-evidence"},
 		EnvironmentBindings: []envelope.DigestBinding{{ID: "raw-evidence-root", SHA256: rawDigest}},
-		DecisionBindings:    []envelope.DigestBinding{{ID: "task-semantic-sha256", SHA256: strings.Repeat("a", 64)}},
-		ABIBindings:         []envelope.DigestBinding{{ID: "proof-contract-sha256", SHA256: strings.Repeat("b", 64)}},
-		SchemaBindings:      []envelope.DigestBinding{{ID: "evidence-contract-registry", SHA256: hex.EncodeToString(contractSHA[:])}},
-		ToolchainBindings:   binding, ProfileBindings: binding,
-		Outputs:              []envelope.OutputDigest{{Locator: "out/result.txt", Kind: "FILE", BytesU64: strconv.FormatUint(outputBytes, 10), SHA256: outputDigest}},
+		DecisionBindings: []envelope.DigestBinding{
+			{ID: "task-semantic-sha256", SHA256: strings.Repeat("a", 64)},
+		},
+		ABIBindings: []envelope.DigestBinding{
+			{ID: "proof-contract-sha256", SHA256: strings.Repeat("b", 64)},
+		},
+		SchemaBindings: []envelope.DigestBinding{
+			{ID: "evidence-contract-registry", SHA256: hex.EncodeToString(contractSHA[:])},
+		},
+		ToolchainBindings: binding, ProfileBindings: binding,
+		Outputs: []envelope.OutputDigest{
+			{
+				Locator:  "out/result.txt",
+				Kind:     "FILE",
+				BytesU64: strconv.FormatUint(outputBytes, 10),
+				SHA256:   outputDigest,
+			},
+		},
 		ParentEvidenceSHA256: []string{}, RawEvidenceRootSHA256: rawDigest,
 		Verdict: "REJECTED_FAIL_CLOSED", Nonclaims: []string{"PRODUCER_VERDICT_IGNORED"}, EnvelopeRootSHA256: zero,
 	}

@@ -593,7 +593,10 @@ func (runtime *IslandOwnerRuntimeV1) ResetV1(
 		Owner:               islandOwnerIdentityV2(row.ordinal, row.lifecycleGeneration.Load()),
 		Capability:          capability,
 		SuccessorCapability: successor,
-		Binding:             runtimeabi.MemoryDomainBindingV1{DomainHandle: row.domainHandle, AllocatorAuthority: row.allocatorAuthority},
+		Binding: runtimeabi.MemoryDomainBindingV1{
+			DomainHandle:       row.domainHandle,
+			AllocatorAuthority: row.allocatorAuthority,
+		},
 		PayloadBase:         payloadBase,
 		UsedBytes:           used,
 		PriorEpoch:          oldEpoch,

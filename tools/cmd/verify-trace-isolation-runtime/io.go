@@ -38,7 +38,8 @@ func findRuntimeRepository(start string) (string, error) {
 	for current := absolute; ; current = filepath.Dir(current) {
 		moduleInfo, moduleErr := os.Lstat(filepath.Join(current, "go.mod"))
 		manifestInfo, manifestErr := os.Lstat(filepath.Join(current, runtimeAuthorityManifestPath))
-		if moduleErr == nil && moduleInfo.Mode().IsRegular() && manifestErr == nil && manifestInfo.Mode().IsRegular() {
+		if moduleErr == nil && moduleInfo.Mode().IsRegular() && manifestErr == nil &&
+			manifestInfo.Mode().IsRegular() {
 			return current, nil
 		}
 		parent := filepath.Dir(current)
@@ -184,7 +185,11 @@ func digestOpenedRuntimeDescriptor(path string) (artifactIdentity, error) {
 	if bytesRead > 1<<30 {
 		return artifactIdentity{}, failRuntime("QEMU_EXECUTABLE_SIZE_LIMIT", path)
 	}
-	return artifactIdentity{Path: path, Bytes: uint64(bytesRead), SHA256: hex.EncodeToString(h.Sum(nil))}, nil
+	return artifactIdentity{
+		Path:   path,
+		Bytes:  uint64(bytesRead),
+		SHA256: hex.EncodeToString(h.Sum(nil)),
+	}, nil
 }
 
 func decodeStrictJSON(raw []byte, destination any) error {
@@ -441,7 +446,10 @@ func requireArtifact(actual artifactIdentity, expectedPath string) error {
 
 func compareArtifact(actual, expected artifactIdentity, label string) error {
 	if actual != expected {
-		return failRuntime("ARTIFACT_DIGEST_MISMATCH", fmt.Sprintf("%s: got %+v want %+v", label, actual, expected))
+		return failRuntime(
+			"ARTIFACT_DIGEST_MISMATCH",
+			fmt.Sprintf("%s: got %+v want %+v", label, actual, expected),
+		)
 	}
 	return nil
 }

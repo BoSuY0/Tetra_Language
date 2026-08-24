@@ -203,10 +203,22 @@ var memoryTelemetryV4CounterSpecs = []MemoryTelemetryV4CounterSpec{
 	{MemoryTelemetryV4CounterTaskMovedBytes, "task_moved_bytes"},
 	{MemoryTelemetryV4CounterTaskCopiedBytes, "task_copied_bytes"},
 	{MemoryTelemetryV4CounterTaskLogicalPayloadBytes, "task_logical_payload_bytes"},
-	{MemoryTelemetryV4CounterDebugIslandReservedVirtualBytes, "debug_island_reserved_virtual_bytes"},
-	{MemoryTelemetryV4CounterDebugIslandReservedMappingCount, "debug_island_reserved_mapping_count"},
-	{MemoryTelemetryV4CounterDebugIslandRetainedVirtualBytes, "debug_island_retained_virtual_bytes"},
-	{MemoryTelemetryV4CounterDebugIslandRetainedMappingCount, "debug_island_retained_mapping_count"},
+	{
+		MemoryTelemetryV4CounterDebugIslandReservedVirtualBytes,
+		"debug_island_reserved_virtual_bytes",
+	},
+	{
+		MemoryTelemetryV4CounterDebugIslandReservedMappingCount,
+		"debug_island_reserved_mapping_count",
+	},
+	{
+		MemoryTelemetryV4CounterDebugIslandRetainedVirtualBytes,
+		"debug_island_retained_virtual_bytes",
+	},
+	{
+		MemoryTelemetryV4CounterDebugIslandRetainedMappingCount,
+		"debug_island_retained_mapping_count",
+	},
 	{MemoryTelemetryV4CounterDebugIslandVirtualCap, "debug_island_virtual_cap"},
 	{MemoryTelemetryV4CounterDebugIslandMappingCap, "debug_island_mapping_cap"},
 }
@@ -265,20 +277,38 @@ func DecodeMemoryTelemetryV4Header(data []byte) (MemoryTelemetryV4Header, error)
 	if len(data) < MemoryRuntimeTelemetryHeaderBytesV4 {
 		return header, fmt.Errorf("memory telemetry v4 header is truncated")
 	}
-	copy(header.Magic[:], data[MemoryTelemetryV4HeaderMagicOffset:MemoryTelemetryV4HeaderVersionOffset])
+	copy(
+		header.Magic[:],
+		data[MemoryTelemetryV4HeaderMagicOffset:MemoryTelemetryV4HeaderVersionOffset],
+	)
 	header.Version = binary.LittleEndian.Uint16(data[MemoryTelemetryV4HeaderVersionOffset:])
 	header.HeaderBytes = binary.LittleEndian.Uint16(data[MemoryTelemetryV4HeaderBytesOffset:])
 	header.Endian = data[MemoryTelemetryV4HeaderEndianOffset]
 	header.PointerBytes = data[MemoryTelemetryV4HeaderPointerBytesOffset]
-	header.DirectoryEntryBytes = binary.LittleEndian.Uint16(data[MemoryTelemetryV4HeaderDirectoryEntryBytesOffset:])
+	header.DirectoryEntryBytes = binary.LittleEndian.Uint16(
+		data[MemoryTelemetryV4HeaderDirectoryEntryBytesOffset:],
+	)
 	header.TotalBytes = binary.LittleEndian.Uint64(data[MemoryTelemetryV4HeaderTotalBytesOffset:])
-	header.SnapshotSequence = binary.LittleEndian.Uint64(data[MemoryTelemetryV4HeaderSnapshotSequenceOffset:])
-	header.DirectoryOffset = binary.LittleEndian.Uint64(data[MemoryTelemetryV4HeaderDirectoryOffset:])
-	header.DirectoryCount = binary.LittleEndian.Uint32(data[MemoryTelemetryV4HeaderDirectoryCountOffset:])
-	header.CounterRecordBytes = binary.LittleEndian.Uint16(data[MemoryTelemetryV4HeaderCounterRecordBytesOffset:])
+	header.SnapshotSequence = binary.LittleEndian.Uint64(
+		data[MemoryTelemetryV4HeaderSnapshotSequenceOffset:],
+	)
+	header.DirectoryOffset = binary.LittleEndian.Uint64(
+		data[MemoryTelemetryV4HeaderDirectoryOffset:],
+	)
+	header.DirectoryCount = binary.LittleEndian.Uint32(
+		data[MemoryTelemetryV4HeaderDirectoryCountOffset:],
+	)
+	header.CounterRecordBytes = binary.LittleEndian.Uint16(
+		data[MemoryTelemetryV4HeaderCounterRecordBytesOffset:],
+	)
 	header.Flags = binary.LittleEndian.Uint16(data[MemoryTelemetryV4HeaderFlagsOffset:])
-	header.CounterRecordCount = binary.LittleEndian.Uint64(data[MemoryTelemetryV4HeaderCounterRecordCountOffset:])
-	copy(header.FullProviderDigest[:], data[MemoryTelemetryV4HeaderProviderDigestOffset:MemoryTelemetryV4HeaderReservedOffset])
+	header.CounterRecordCount = binary.LittleEndian.Uint64(
+		data[MemoryTelemetryV4HeaderCounterRecordCountOffset:],
+	)
+	copy(
+		header.FullProviderDigest[:],
+		data[MemoryTelemetryV4HeaderProviderDigestOffset:MemoryTelemetryV4HeaderReservedOffset],
+	)
 	header.Reserved = binary.LittleEndian.Uint64(data[MemoryTelemetryV4HeaderReservedOffset:])
 	return header, nil
 }
@@ -288,17 +318,29 @@ func DecodeMemoryTelemetryV4DirectoryEntry(data []byte) (MemoryTelemetryV4Direct
 	if len(data) < MemoryRuntimeTelemetryDirectoryEntryBytesV4 {
 		return entry, fmt.Errorf("memory telemetry v4 directory entry is truncated")
 	}
-	entry.ScopeKind = MemoryTelemetryV4ScopeKind(binary.LittleEndian.Uint16(data[MemoryTelemetryV4DirectoryScopeKindOffset:]))
+	entry.ScopeKind = MemoryTelemetryV4ScopeKind(
+		binary.LittleEndian.Uint16(data[MemoryTelemetryV4DirectoryScopeKindOffset:]),
+	)
 	entry.Flags = binary.LittleEndian.Uint16(data[MemoryTelemetryV4DirectoryFlagsOffset:])
 	entry.Reserved0 = binary.LittleEndian.Uint32(data[MemoryTelemetryV4DirectoryReserved0Offset:])
 	entry.ScopeID = binary.LittleEndian.Uint64(data[MemoryTelemetryV4DirectoryScopeIDOffset:])
-	entry.ParentScopeID = binary.LittleEndian.Uint64(data[MemoryTelemetryV4DirectoryParentScopeIDOffset:])
-	entry.RecordsOffset = binary.LittleEndian.Uint64(data[MemoryTelemetryV4DirectoryRecordsOffsetOffset:])
-	entry.RecordCount = binary.LittleEndian.Uint32(data[MemoryTelemetryV4DirectoryRecordCountOffset:])
-	entry.RecordBytes = binary.LittleEndian.Uint16(data[MemoryTelemetryV4DirectoryRecordBytesOffset:])
+	entry.ParentScopeID = binary.LittleEndian.Uint64(
+		data[MemoryTelemetryV4DirectoryParentScopeIDOffset:],
+	)
+	entry.RecordsOffset = binary.LittleEndian.Uint64(
+		data[MemoryTelemetryV4DirectoryRecordsOffsetOffset:],
+	)
+	entry.RecordCount = binary.LittleEndian.Uint32(
+		data[MemoryTelemetryV4DirectoryRecordCountOffset:],
+	)
+	entry.RecordBytes = binary.LittleEndian.Uint16(
+		data[MemoryTelemetryV4DirectoryRecordBytesOffset:],
+	)
 	entry.BudgetMode = MemoryTelemetryV4BudgetMode(data[MemoryTelemetryV4DirectoryBudgetModeOffset])
 	entry.Reserved1 = data[MemoryTelemetryV4DirectoryReserved1Offset]
-	entry.BudgetBytes = binary.LittleEndian.Uint64(data[MemoryTelemetryV4DirectoryBudgetBytesOffset:])
+	entry.BudgetBytes = binary.LittleEndian.Uint64(
+		data[MemoryTelemetryV4DirectoryBudgetBytesOffset:],
+	)
 	return entry, nil
 }
 
@@ -307,7 +349,9 @@ func DecodeMemoryTelemetryV4CounterRecord(data []byte) (MemoryTelemetryV4Counter
 	if len(data) < MemoryRuntimeTelemetryCounterRecordBytesV4 {
 		return record, fmt.Errorf("memory telemetry v4 counter record is truncated")
 	}
-	record.CounterID = MemoryTelemetryV4CounterID(binary.LittleEndian.Uint32(data[MemoryTelemetryV4CounterIDOffset:]))
+	record.CounterID = MemoryTelemetryV4CounterID(
+		binary.LittleEndian.Uint32(data[MemoryTelemetryV4CounterIDOffset:]),
+	)
 	record.Flags = binary.LittleEndian.Uint32(data[MemoryTelemetryV4CounterFlagsOffset:])
 	record.Value = binary.LittleEndian.Uint64(data[MemoryTelemetryV4CounterValueOffset:])
 	return record, nil
@@ -396,15 +440,19 @@ func ValidateMemoryTelemetryV4Snapshot(data []byte) error {
 				return fmt.Errorf("memory telemetry v4 class scope mismatch")
 			}
 		}
-		if entry.RecordCount != expectedCounterCount || entry.RecordsOffset != expectedRecordsOffset {
+		if entry.RecordCount != expectedCounterCount ||
+			entry.RecordsOffset != expectedRecordsOffset {
 			return fmt.Errorf("memory telemetry v4 counter set or records layout mismatch")
 		}
 		entryBytes := uint64(entry.RecordCount) * MemoryRuntimeTelemetryCounterRecordBytesV4
-		if entry.RecordsOffset > header.TotalBytes || entryBytes > header.TotalBytes-entry.RecordsOffset {
+		if entry.RecordsOffset > header.TotalBytes ||
+			entryBytes > header.TotalBytes-entry.RecordsOffset {
 			return fmt.Errorf("memory telemetry v4 records are out of bounds")
 		}
 		for recordIndex := uint32(0); recordIndex < entry.RecordCount; recordIndex++ {
-			recordOffset := entry.RecordsOffset + uint64(recordIndex)*MemoryRuntimeTelemetryCounterRecordBytesV4
+			recordOffset := entry.RecordsOffset + uint64(
+				recordIndex,
+			)*MemoryRuntimeTelemetryCounterRecordBytesV4
 			record, err := DecodeMemoryTelemetryV4CounterRecord(data[int(recordOffset):])
 			if err != nil {
 				return err
@@ -440,7 +488,9 @@ func MemoryTelemetryV4SnapshotScopes(data []byte) ([]MemoryTelemetryV4ScopeSnaps
 			Counters:  make(map[MemoryTelemetryV4CounterID]uint64, entry.RecordCount),
 		}
 		for recordIndex := uint32(0); recordIndex < entry.RecordCount; recordIndex++ {
-			recordOffset := entry.RecordsOffset + uint64(recordIndex)*MemoryRuntimeTelemetryCounterRecordBytesV4
+			recordOffset := entry.RecordsOffset + uint64(
+				recordIndex,
+			)*MemoryRuntimeTelemetryCounterRecordBytesV4
 			record, _ := DecodeMemoryTelemetryV4CounterRecord(data[int(recordOffset):])
 			scope.Counters[record.CounterID] = record.Value
 		}
@@ -457,10 +507,18 @@ func ValidateMemoryTelemetryV4FunctionalInvariants(data []byte) error {
 	for _, scope := range scopes {
 		counters := scope.Counters
 		if counters[MemoryTelemetryV4CounterLiveBytes] > counters[MemoryTelemetryV4CounterPeakLiveBytes] {
-			return fmt.Errorf("memory telemetry v4 live bytes exceed peak for scope %d/%d", scope.Directory.ScopeKind, scope.Directory.ScopeID)
+			return fmt.Errorf(
+				"memory telemetry v4 live bytes exceed peak for scope %d/%d",
+				scope.Directory.ScopeKind,
+				scope.Directory.ScopeID,
+			)
 		}
 		if counters[MemoryTelemetryV4CounterRemotePending] > counters[MemoryTelemetryV4CounterLiveAllocations] {
-			return fmt.Errorf("memory telemetry v4 remote pending exceeds live allocations for scope %d/%d", scope.Directory.ScopeKind, scope.Directory.ScopeID)
+			return fmt.Errorf(
+				"memory telemetry v4 remote pending exceeds live allocations for scope %d/%d",
+				scope.Directory.ScopeKind,
+				scope.Directory.ScopeID,
+			)
 		}
 		if scope.Directory.ScopeKind != MemoryTelemetryV4ScopeDomain {
 			if !memoryTelemetryV4SumEqual(
@@ -468,14 +526,22 @@ func ValidateMemoryTelemetryV4FunctionalInvariants(data []byte) error {
 				counters[MemoryTelemetryV4CounterLiveAllocations],
 				counters[MemoryTelemetryV4CounterAllocSuccess],
 			) {
-				return fmt.Errorf("memory telemetry v4 allocation invariant failed for scope %d/%d", scope.Directory.ScopeKind, scope.Directory.ScopeID)
+				return fmt.Errorf(
+					"memory telemetry v4 allocation invariant failed for scope %d/%d",
+					scope.Directory.ScopeKind,
+					scope.Directory.ScopeID,
+				)
 			}
 			if !memoryTelemetryV4SumEqual(
 				counters[MemoryTelemetryV4CounterRemoteDrain],
 				counters[MemoryTelemetryV4CounterRemotePending],
 				counters[MemoryTelemetryV4CounterRemoteEnqueue],
 			) {
-				return fmt.Errorf("memory telemetry v4 remote invariant failed for scope %d/%d", scope.Directory.ScopeKind, scope.Directory.ScopeID)
+				return fmt.Errorf(
+					"memory telemetry v4 remote invariant failed for scope %d/%d",
+					scope.Directory.ScopeKind,
+					scope.Directory.ScopeID,
+				)
 			}
 		}
 		if scope.Directory.ScopeKind != MemoryTelemetryV4ScopeProcess {
@@ -489,7 +555,8 @@ func ValidateMemoryTelemetryV4FunctionalInvariants(data []byte) error {
 			counters[MemoryTelemetryV4CounterDebugIslandMappingCap] != MemoryRuntimeDebugIslandMappingCapV4 ||
 			reservedVirtual > MemoryRuntimeDebugIslandVirtualCapV4 ||
 			reservedMappings > MemoryRuntimeDebugIslandMappingCapV4 ||
-			retainedVirtual > reservedVirtual || retainedMappings > reservedMappings {
+			retainedVirtual > reservedVirtual ||
+			retainedMappings > reservedMappings {
 			return fmt.Errorf("memory telemetry v4 debug Island governor invariant failed")
 		}
 	}

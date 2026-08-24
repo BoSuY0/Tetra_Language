@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -276,7 +278,11 @@ func ValidateFunctionalClosureReport(report FunctionalClosureReport) error {
 		}
 		for _, required := range spec.RequiredTests {
 			if _, ok := passed[required]; !ok {
-				return fmt.Errorf("functional Memory closure command %s lacks %s", spec.ID, required)
+				return fmt.Errorf(
+					"functional Memory closure command %s lacks %s",
+					spec.ID,
+					required,
+				)
 			}
 		}
 	}
@@ -425,7 +431,9 @@ func validateFunctionalGoTestOutput(
 			Test   string `json:"Test"`
 			Output string `json:"Output"`
 		}
-		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
+		if err := strictjson.DecodeExtensible(
+			scanner.Bytes(), &event, strictjson.DefaultLimits(),
+		); err != nil {
 			return nil, functionalTelemetryObservation{},
 				fmt.Errorf("decode go test JSON: %w", err)
 		}
@@ -449,7 +457,9 @@ func validateFunctionalGoTestOutput(
 		if collectingObservation && strings.Contains(event.Output, "\n") {
 			var observation functionalTelemetryObservation
 			raw := strings.TrimSpace(observationBuffer.String())
-			if err := json.Unmarshal([]byte(raw), &observation); err != nil {
+			if err := strictjson.DecodeExtensible(
+				[]byte(raw), &observation, strictjson.DefaultLimits(),
+			); err != nil {
 				return nil, functionalTelemetryObservation{},
 					fmt.Errorf("decode telemetry observation: %w", err)
 			}
@@ -557,7 +567,9 @@ func validateFunctionalAuthority(root string) (FunctionalClosureAuthority, error
 			SHA256 string `json:"sha256"`
 		} `json:"content_rows"`
 	}
-	if err := json.Unmarshal(manifestRaw, &manifest); err != nil {
+	if err := strictjson.DecodeExtensible(
+		manifestRaw, &manifest, strictjson.DefaultLimits(),
+	); err != nil {
 		return FunctionalClosureAuthority{}, err
 	}
 	if manifest.Schema != "tetra.v1.authority-manifest.v61" || !manifest.Active ||
@@ -626,7 +638,7 @@ func validateFunctionalTaskGraph(root string) error {
 			} `json:"authored_task_detail"`
 		} `json:"tasks"`
 	}
-	if err := json.Unmarshal(raw, &graph); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &graph, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	for _, task := range graph.Tasks {
@@ -634,7 +646,10 @@ func validateFunctionalTaskGraph(root string) error {
 			continue
 		}
 		if task.ExecutionEpoch != 1 || task.UnifiedBarrier != 23 || task.LaneRank != 60 ||
-			!equalFunctionalStrings(task.HardPredecessors, []string{"V1-021", "V1-022", "V1-023I", "V1-024"}) ||
+			!equalFunctionalStrings(
+				task.HardPredecessors,
+				[]string{"V1-021", "V1-022", "V1-023I", "V1-024"},
+			) ||
 			task.AuthoredDetail.Done != "All functional MEM-MC rows through 44 pass with executed telemetry; only numerical and integrated rows remain explicitly pending." ||
 			task.AuthoredDetail.Forbidden != "Do not synthesize counts, accept missing telemetry or mark numerical rows complete." ||
 			!equalFunctionalStrings(task.AuthoredDetail.ResidualNonclaims, []string{
@@ -669,7 +684,7 @@ func validateFunctionalTaskIO(root string) error {
 			} `json:"paths"`
 		} `json:"tasks"`
 	}
-	if err := json.Unmarshal(raw, &taskIO); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &taskIO, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	for _, task := range taskIO.Tasks {
@@ -723,7 +738,7 @@ func validateFunctionalProofContract(root string) error {
 			} `json:"forbidden_rules"`
 		} `json:"proof_contracts"`
 	}
-	if err := json.Unmarshal(raw, &registry); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &registry, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	for _, proof := range registry.ProofContracts {

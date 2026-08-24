@@ -12,7 +12,11 @@ import (
 func TestPreparedRasterPlanV1DescriptorAndCapacityGolden(t *testing.T) {
 	const activeDescriptorSHA256 = "5fc432fe6125a0068cf51f89c11c95f18f6c4dbf462e963bc37eb6b0db6ad1ad"
 	if FrozenDescriptorContractSHA256V1 != activeDescriptorSHA256 {
-		t.Fatalf("frozen descriptor digest = %s, want V63 %s", FrozenDescriptorContractSHA256V1, activeDescriptorSHA256)
+		t.Fatalf(
+			"frozen descriptor digest = %s, want V63 %s",
+			FrozenDescriptorContractSHA256V1,
+			activeDescriptorSHA256,
+		)
 	}
 	if got := DescriptorContractDigestV1; got != mustDigestV1(t, FrozenDescriptorContractSHA256V1) {
 		t.Fatalf("descriptor digest = %x", got)
@@ -81,11 +85,14 @@ func TestPreparedRasterPlanV1IsImmutableAfterPublication(t *testing.T) {
 	}
 
 	mutated := append([]byte(nil), want...)
-	immutableAt := RasterSectionTableOffsetV1 + int(SectionRasterImmutableV1-1)*SurfacePlanSectionBytesV1
+	immutableAt := RasterSectionTableOffsetV1 + int(
+		SectionRasterImmutableV1-1,
+	)*SurfacePlanSectionBytesV1
 	immutableOffset := binary.LittleEndian.Uint64(mutated[immutableAt+16 : immutableAt+24])
 	immutableBytes := binary.LittleEndian.Uint64(mutated[immutableAt+24 : immutableAt+32])
 	mutated[immutableOffset+immutableBytes-1] ^= 1
-	if _, err := ValidatePreparedRasterPlanV1(mutated); err == nil || !strings.Contains(err.Error(), "digest") {
+	if _, err := ValidatePreparedRasterPlanV1(mutated); err == nil ||
+		!strings.Contains(err.Error(), "digest") {
 		t.Fatalf("payload mutation error = %v", err)
 	}
 }
@@ -109,7 +116,10 @@ func TestPreparedRasterPlanV1RejectsSectionsPaddingAndCapacity(t *testing.T) {
 		{
 			name: "reordered section",
 			mutate: func(candidate []byte) {
-				binary.LittleEndian.PutUint32(candidate[RasterSectionTableOffsetV1:RasterSectionTableOffsetV1+4], 2)
+				binary.LittleEndian.PutUint32(
+					candidate[RasterSectionTableOffsetV1:RasterSectionTableOffsetV1+4],
+					2,
+				)
 			},
 			want: "section kind",
 		},
@@ -118,7 +128,10 @@ func TestPreparedRasterPlanV1RejectsSectionsPaddingAndCapacity(t *testing.T) {
 			mutate: func(candidate []byte) {
 				first := RasterSectionTableOffsetV1
 				second := first + SurfacePlanSectionBytesV1
-				binary.LittleEndian.PutUint64(candidate[second+16:second+24], binary.LittleEndian.Uint64(candidate[first+16:first+24]))
+				binary.LittleEndian.PutUint64(
+					candidate[second+16:second+24],
+					binary.LittleEndian.Uint64(candidate[first+16:first+24]),
+				)
 			},
 			want: "canonical offset",
 		},
@@ -143,7 +156,8 @@ func TestPreparedRasterPlanV1RejectsSectionsPaddingAndCapacity(t *testing.T) {
 			candidate := append([]byte(nil), raw...)
 			test.mutate(candidate)
 			writePlanDigestV1(candidate)
-			if _, err := ValidatePreparedRasterPlanV1(candidate); err == nil || !strings.Contains(err.Error(), test.want) {
+			if _, err := ValidatePreparedRasterPlanV1(candidate); err == nil ||
+				!strings.Contains(err.Error(), test.want) {
 				t.Fatalf("error = %v, want %q", err, test.want)
 			}
 		})
@@ -156,7 +170,8 @@ func TestPreparedRasterPlanV1RejectsSectionsPaddingAndCapacity(t *testing.T) {
 		CacheRefs: MaxRasterCacheRefsV1, ClipSnapshots: MaxRasterClipSnapshotsV1,
 		ResourceRefs: MaxRasterResourceRefsV1,
 	}
-	if total, err := CheckRasterCapacityV1(maxCounts, RasterImmutableMaximumBytesV1); err != nil || total != RasterPlanMaximumBytesV1 {
+	if total, err := CheckRasterCapacityV1(maxCounts, RasterImmutableMaximumBytesV1); err != nil ||
+		total != RasterPlanMaximumBytesV1 {
 		t.Fatalf("exact maximum = %d, %v", total, err)
 	}
 	maxPlusOne := []struct {
@@ -171,7 +186,10 @@ func TestPreparedRasterPlanV1RejectsSectionsPaddingAndCapacity(t *testing.T) {
 		{name: "commits", mutate: func(counts *RasterCountsV1) { counts.Commits++ }},
 		{name: "cache references", mutate: func(counts *RasterCountsV1) { counts.CacheRefs++ }},
 		{name: "clip snapshots", mutate: func(counts *RasterCountsV1) { counts.ClipSnapshots++ }},
-		{name: "resource references", mutate: func(counts *RasterCountsV1) { counts.ResourceRefs++ }},
+		{
+			name:   "resource references",
+			mutate: func(counts *RasterCountsV1) { counts.ResourceRefs++ },
+		},
 	}
 	for _, test := range maxPlusOne {
 		t.Run("max plus one "+test.name, func(t *testing.T) {
@@ -281,7 +299,8 @@ func TestFusedPreparedRasterPlanV1RejectsPartitionsAndFirstEdge(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			input := validPreparedInputV1(t)
 			test.mutate(&input)
-			if _, err := PrepareRasterPlanV1(input); err == nil || !strings.Contains(err.Error(), test.want) {
+			if _, err := PrepareRasterPlanV1(input); err == nil ||
+				!strings.Contains(err.Error(), test.want) {
 				t.Fatalf("error = %v, want %q", err, test.want)
 			}
 		})
@@ -296,7 +315,8 @@ func TestFusedPreparedRasterPlanV1RequiresSameTileAndLaneClosure(t *testing.T) {
 
 	missing := validFusedInputV1(t)
 	missing.Nodes[0].TileWidth = 32
-	if _, err := PrepareRasterPlanV1(missing); err == nil || !strings.Contains(err.Error(), "fused closure") {
+	if _, err := PrepareRasterPlanV1(missing); err == nil ||
+		!strings.Contains(err.Error(), "fused closure") {
 		t.Fatalf("missing predecessor closure error = %v", err)
 	}
 
@@ -304,9 +324,31 @@ func TestFusedPreparedRasterPlanV1RequiresSameTileAndLaneClosure(t *testing.T) {
 	crossLane.LaneCount = 2
 	crossLane.Batches[0].LaneCount = 2
 	crossLane.Nodes[1].LaneID = 1
-	crossLane.Spans = append(crossLane.Spans,
-		SpanInputV1{Space: SpanLaneOutputV1, AccessFlags: SpanAccessWriteV1, OwnerLane: 1, Bytes: 64 * 64 * 4, Alignment: 64, RowBytes: 64 * 4, RowStride: 64 * 4, RowCount: 64, Generation: 11, Flags: SpanFlagExactOutputV1},
-		SpanInputV1{Space: SpanLaneScratchV1, AccessFlags: SpanAccessReadV1 | SpanAccessWriteV1, OwnerLane: 1, Bytes: 64 * 64 * 4, Alignment: 64, RowBytes: 64 * 4, RowStride: 64 * 4, RowCount: 64, Generation: 11},
+	crossLane.Spans = append(
+		crossLane.Spans,
+		SpanInputV1{
+			Space:       SpanLaneOutputV1,
+			AccessFlags: SpanAccessWriteV1,
+			OwnerLane:   1,
+			Bytes:       64 * 64 * 4,
+			Alignment:   64,
+			RowBytes:    64 * 4,
+			RowStride:   64 * 4,
+			RowCount:    64,
+			Generation:  11,
+			Flags:       SpanFlagExactOutputV1,
+		},
+		SpanInputV1{
+			Space:       SpanLaneScratchV1,
+			AccessFlags: SpanAccessReadV1 | SpanAccessWriteV1,
+			OwnerLane:   1,
+			Bytes:       64 * 64 * 4,
+			Alignment:   64,
+			RowBytes:    64 * 4,
+			RowStride:   64 * 4,
+			RowCount:    64,
+			Generation:  11,
+		},
 	)
 	crossLane.Nodes[1].OutputSpan = 4
 	crossLane.Nodes[1].ScratchSpan = 5
@@ -314,14 +356,16 @@ func TestFusedPreparedRasterPlanV1RequiresSameTileAndLaneClosure(t *testing.T) {
 	crossLane.Edges[0].ConsumerSpan = 5
 	crossLane.Commits[0].LaneID = 1
 	crossLane.Commits[0].SourceSpan = 4
-	if _, err := PrepareRasterPlanV1(crossLane); err == nil || !strings.Contains(err.Error(), "cross-lane") {
+	if _, err := PrepareRasterPlanV1(crossLane); err == nil ||
+		!strings.Contains(err.Error(), "cross-lane") {
 		t.Fatalf("cross-lane transient edge error = %v", err)
 	}
 
 	duplicate := validFusedInputV1(t)
 	duplicate.Nodes = append(duplicate.Nodes, duplicate.Nodes[1])
 	duplicate.Batches[0].NodeCount++
-	if _, err := PrepareRasterPlanV1(duplicate); err == nil || !strings.Contains(err.Error(), "duplicates") {
+	if _, err := PrepareRasterPlanV1(duplicate); err == nil ||
+		!strings.Contains(err.Error(), "duplicates") {
 		t.Fatalf("duplicate fused closure error = %v", err)
 	}
 }
@@ -408,7 +452,8 @@ func TestPreparedRasterPlanV1RejectsSpanPrivacyAndSnapshotMutations(t *testing.T
 		t.Run(test.name, func(t *testing.T) {
 			input := validPreparedInputV1(t)
 			test.mutate(&input)
-			if _, err := PrepareRasterPlanV1(input); err == nil || !strings.Contains(err.Error(), test.want) {
+			if _, err := PrepareRasterPlanV1(input); err == nil ||
+				!strings.Contains(err.Error(), test.want) {
 				t.Fatalf("error = %v, want %q", err, test.want)
 			}
 		})
@@ -466,7 +511,8 @@ func TestPreparedRasterPlanV1RejectsSourceDeviceAndZeroContracts(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			input := validPreparedInputV1(t)
 			test.mutate(&input)
-			if _, err := PrepareRasterPlanV1(input); err == nil || !strings.Contains(err.Error(), test.want) {
+			if _, err := PrepareRasterPlanV1(input); err == nil ||
+				!strings.Contains(err.Error(), test.want) {
 				t.Fatalf("error = %v, want %q", err, test.want)
 			}
 		})
@@ -525,17 +571,34 @@ func TestPreparedCacheSnapshotV1PrivacyABAAndAccounting(t *testing.T) {
 		mutate func([]byte)
 		want   string
 	}{
-		{name: "ABA generation", mutate: func(raw []byte) { binary.LittleEndian.PutUint64(raw[128+16:128+24], 0) }, want: "slot generation"},
-		{name: "privacy substitution", mutate: func(raw []byte) { raw[128+128] ^= 1 }, want: "privacy"},
-		{name: "offset accounting", mutate: func(raw []byte) { binary.LittleEndian.PutUint64(raw[128+48:128+56], 0) }, want: "payload offset"},
-		{name: "payload mutation", mutate: func(raw []byte) { raw[len(raw)-1] ^= 1 }, want: "content digest"},
+		{
+			name:   "ABA generation",
+			mutate: func(raw []byte) { binary.LittleEndian.PutUint64(raw[128+16:128+24], 0) },
+			want:   "slot generation",
+		},
+		{
+			name:   "privacy substitution",
+			mutate: func(raw []byte) { raw[128+128] ^= 1 },
+			want:   "privacy",
+		},
+		{
+			name:   "offset accounting",
+			mutate: func(raw []byte) { binary.LittleEndian.PutUint64(raw[128+48:128+56], 0) },
+			want:   "payload offset",
+		},
+		{
+			name:   "payload mutation",
+			mutate: func(raw []byte) { raw[len(raw)-1] ^= 1 },
+			want:   "content digest",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			raw := snapshot.Bytes()
 			test.mutate(raw)
 			writeCacheSnapshotDigestV1(raw)
-			if _, err := ValidateCacheSnapshotV1(raw); err == nil || !strings.Contains(err.Error(), test.want) {
+			if _, err := ValidateCacheSnapshotV1(raw); err == nil ||
+				!strings.Contains(err.Error(), test.want) {
 				t.Fatalf("error = %v, want %q", err, test.want)
 			}
 		})
@@ -544,19 +607,25 @@ func TestPreparedCacheSnapshotV1PrivacyABAAndAccounting(t *testing.T) {
 	bad := input
 	bad.Entries = append([]CacheSnapshotEntryInputV1(nil), input.Entries...)
 	bad.Entries[0].PrivacyDescriptorDigest = digestForTestV1("other privacy")
-	if _, err := PrepareCacheSnapshotV1(bad); err == nil || !strings.Contains(err.Error(), "privacy") {
+	if _, err := PrepareCacheSnapshotV1(bad); err == nil ||
+		!strings.Contains(err.Error(), "privacy") {
 		t.Fatalf("class-only cache reuse error = %v", err)
 	}
 	bad = input
 	bad.Entries = append([]CacheSnapshotEntryInputV1(nil), input.Entries...)
 	bad.Entries[0].AccountedBytes = 2
-	if _, err := PrepareCacheSnapshotV1(bad); err == nil || !strings.Contains(err.Error(), "accounted") {
+	if _, err := PrepareCacheSnapshotV1(bad); err == nil ||
+		!strings.Contains(err.Error(), "accounted") {
 		t.Fatalf("accounting error = %v", err)
 	}
 
 	stale := input
-	stale.DescriptorDigest = mustDigestV1(t, "58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2")
-	if _, err := PrepareCacheSnapshotV1(stale); err == nil || !strings.Contains(err.Error(), "descriptor digest") {
+	stale.DescriptorDigest = mustDigestV1(
+		t,
+		"58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2",
+	)
+	if _, err := PrepareCacheSnapshotV1(stale); err == nil ||
+		!strings.Contains(err.Error(), "descriptor digest") {
 		t.Fatalf("stale descriptor error = %v", err)
 	}
 }
@@ -605,10 +674,52 @@ func validPreparedInputV1(t *testing.T) RasterPlanInputV1 {
 			SourceRecordBytes: 16, DiagnosticID: 0x53560002, SourceOpcode: 7,
 		}},
 		Spans: []SpanInputV1{
-			{Space: SpanImmutableInputV1, AccessFlags: SpanAccessReadV1, OwnerLane: NoneIDV1, Bytes: 256, Alignment: 16, RowBytes: 16, RowStride: 16, RowCount: 1, Generation: 11},
-			{Space: SpanLaneOutputV1, AccessFlags: SpanAccessWriteV1, OwnerLane: 0, Bytes: 64 * 64 * 4, Alignment: 64, RowBytes: 64 * 4, RowStride: 64 * 4, RowCount: 64, Generation: 11, Flags: SpanFlagExactOutputV1},
-			{Space: SpanLaneScratchV1, AccessFlags: SpanAccessReadV1 | SpanAccessWriteV1, OwnerLane: 0, Bytes: 64 * 64 * 4, Alignment: 64, RowBytes: 64 * 4, RowStride: 64 * 4, RowCount: 64, Generation: 11},
-			{Space: SpanFrameDestinationV1, AccessFlags: SpanAccessWriteV1, OwnerLane: NoneIDV1, Bytes: 64 * 64 * 4, Alignment: 64, RowBytes: 64 * 4, RowStride: 64 * 4, RowCount: 64, Generation: 11, Flags: SpanFlagExactOutputV1},
+			{
+				Space:       SpanImmutableInputV1,
+				AccessFlags: SpanAccessReadV1,
+				OwnerLane:   NoneIDV1,
+				Bytes:       256,
+				Alignment:   16,
+				RowBytes:    16,
+				RowStride:   16,
+				RowCount:    1,
+				Generation:  11,
+			},
+			{
+				Space:       SpanLaneOutputV1,
+				AccessFlags: SpanAccessWriteV1,
+				OwnerLane:   0,
+				Bytes:       64 * 64 * 4,
+				Alignment:   64,
+				RowBytes:    64 * 4,
+				RowStride:   64 * 4,
+				RowCount:    64,
+				Generation:  11,
+				Flags:       SpanFlagExactOutputV1,
+			},
+			{
+				Space:       SpanLaneScratchV1,
+				AccessFlags: SpanAccessReadV1 | SpanAccessWriteV1,
+				OwnerLane:   0,
+				Bytes:       64 * 64 * 4,
+				Alignment:   64,
+				RowBytes:    64 * 4,
+				RowStride:   64 * 4,
+				RowCount:    64,
+				Generation:  11,
+			},
+			{
+				Space:       SpanFrameDestinationV1,
+				AccessFlags: SpanAccessWriteV1,
+				OwnerLane:   NoneIDV1,
+				Bytes:       64 * 64 * 4,
+				Alignment:   64,
+				RowBytes:    64 * 4,
+				RowStride:   64 * 4,
+				RowCount:    64,
+				Generation:  11,
+				Flags:       SpanFlagExactOutputV1,
+			},
 		},
 		Commits: []CommitInputV1{{
 			Kind: CommitCopyRowsV1, Flags: CommitFlagAfterBatchV1, LaneID: 0,
@@ -636,7 +747,14 @@ func validFusedInputV1(t *testing.T) RasterPlanInputV1 {
 	input := validPreparedInputV1(t)
 	input.Passes = []PassInputV1{
 		{Kind: PassRasterV1, FirstNode: 0, NodeCount: 1, FirstDependencyEdge: 0},
-		{Kind: PassCompositeV1, Flags: PassFlagFinalOutputV1, FirstNode: 1, NodeCount: 1, FirstDependencyEdge: 0, DependencyEdgeCount: 1},
+		{
+			Kind:                PassCompositeV1,
+			Flags:               PassFlagFinalOutputV1,
+			FirstNode:           1,
+			NodeCount:           1,
+			FirstDependencyEdge: 0,
+			DependencyEdgeCount: 1,
+		},
 	}
 	predecessor := input.Nodes[0]
 	predecessor.PassID = 0
@@ -648,7 +766,9 @@ func validFusedInputV1(t *testing.T) RasterPlanInputV1 {
 	terminal.FirstEdge = 0
 	terminal.SourceOpcode = 20
 	input.Nodes = []NodeInputV1{predecessor, terminal}
-	input.Edges = []EdgeInputV1{{FromPass: 0, ToPass: 1, Kind: EdgeOrderV1, ProducerSpan: NoneIDV1, ConsumerSpan: NoneIDV1}}
+	input.Edges = []EdgeInputV1{
+		{FromPass: 0, ToPass: 1, Kind: EdgeOrderV1, ProducerSpan: NoneIDV1, ConsumerSpan: NoneIDV1},
+	}
 	input.Batches[0].TerminalPassID = 1
 	input.Batches[0].NodeCount = 2
 	return input

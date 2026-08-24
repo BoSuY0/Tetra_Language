@@ -345,7 +345,10 @@ func TestFromStackIRSliceSumPreservesAuthenticatedCallABIV3SourceSlots(
 		t.Fatalf("VerifyFunction: %v", err)
 	}
 	load := instrByKind(fn, OpIndexLoadI32)
-	if got, want := load.Args, []ValueID{"local2", "local3", "body.index"}; !reflect.DeepEqual(got, want) {
+	if got, want := load.Args, []ValueID{"local2", "local3", "body.index"}; !reflect.DeepEqual(
+		got,
+		want,
+	) {
 		t.Fatalf("physical CallABI v3 slice load args = %v, want %v", got, want)
 	}
 
@@ -819,6 +822,7 @@ func physicalSliceSumCallABIV3(fn ir.IRFunc) ir.IRFunc {
 	fn.RequiresMemDomain = true
 	fn.MemoryDomainLocal = 0
 	fn.AllocatorAuthorityLocal = 1
+	fn.SourceValueBaseLocal = 2
 	for i := range fn.Instrs {
 		switch fn.Instrs[i].Kind {
 		case ir.IRLoadLocal, ir.IRStoreLocal:

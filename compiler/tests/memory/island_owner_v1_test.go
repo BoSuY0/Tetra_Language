@@ -125,7 +125,12 @@ func TestIslandOwnerV1CreateResetDropConservesIdentityAndBytes(t *testing.T) {
 	}
 	if driver.scrubRequests[0].Capability != old ||
 		driver.scrubRequests[0].SuccessorCapability != capability {
-		t.Fatalf("scrub capability transition = %+v, want %#x -> %#x", driver.scrubRequests[0], old, capability)
+		t.Fatalf(
+			"scrub capability transition = %+v, want %#x -> %#x",
+			driver.scrubRequests[0],
+			old,
+			capability,
+		)
 	}
 	if _, ok := runtime.SnapshotV1(old); ok {
 		t.Fatal("old capability resolved after reset")
@@ -166,7 +171,8 @@ func TestIslandOwnerV1FailuresNeverPublishOrPartiallyDrop(t *testing.T) {
 		t.Fatalf("NewIslandOwnerRuntimeV1: %v", err)
 	}
 	capability, status, err := runtime.NewV1(1)
-	if err != nil || status != runtimeabi.MemoryRuntimeV2StatusResourceExhausted || capability != 0 {
+	if err != nil || status != runtimeabi.MemoryRuntimeV2StatusResourceExhausted ||
+		capability != 0 {
 		t.Fatalf("failed NewV1 = %#x, %v, %v", capability, status, err)
 	}
 	if got := runtime.ConservationV1(); got.Active != 0 || got.Opening != 0 {
@@ -223,7 +229,8 @@ func TestIslandOwnerV1RejectsCapacityPlusOneAndLiveBorrowOperations(t *testing.T
 		t.Fatalf("NewIslandOwnerRuntimeV1: %v", err)
 	}
 	if capability, status, err := runtime.NewV1(islandkernel.IslandCapacityMaxBytesV2 + 1); err != nil ||
-		status != runtimeabi.MemoryRuntimeV2StatusBudgetExceeded || capability != 0 {
+		status != runtimeabi.MemoryRuntimeV2StatusBudgetExceeded ||
+		capability != 0 {
 		t.Fatalf("capacity plus one = %#x, %v, %v", capability, status, err)
 	}
 	capability, status, err := runtime.NewV1(8)
@@ -255,7 +262,12 @@ func TestIslandOwnerV1CapacityBoundariesAndExactMappedExtents(t *testing.T) {
 	}{
 		{name: "zero", capacityBytes: 0, backingBytes: 32, mappedBytes: 4096},
 		{name: "one", capacityBytes: 1, backingBytes: 33, mappedBytes: 4096},
-		{name: "backing page minus one", capacityBytes: 4063, backingBytes: 4095, mappedBytes: 4096},
+		{
+			name:          "backing page minus one",
+			capacityBytes: 4063,
+			backingBytes:  4095,
+			mappedBytes:   4096,
+		},
 		{name: "backing page", capacityBytes: 4064, backingBytes: 4096, mappedBytes: 4096},
 		{name: "backing page plus one", capacityBytes: 4065, backingBytes: 4097, mappedBytes: 8192},
 		{
@@ -484,7 +496,8 @@ func TestIslandOwnerV1DebugRetentionAndGovernorBoundaries(t *testing.T) {
 			t.Fatalf("first maximum NewV1 = %#x, %v, %v", capability, status, err)
 		}
 		if second, status, err := runtime.NewV1(islandkernel.IslandCapacityMaxBytesV2); err != nil ||
-			status != runtimeabi.MemoryRuntimeV2StatusResourceExhausted || second != 0 {
+			status != runtimeabi.MemoryRuntimeV2StatusResourceExhausted ||
+			second != 0 {
 			t.Fatalf("second maximum NewV1 = %#x, %v, %v", second, status, err)
 		}
 		if status, err = runtime.DropV1(capability, true); err != nil ||
@@ -510,7 +523,10 @@ func TestIslandOwnerV1DebugRetentionAndGovernorBoundaries(t *testing.T) {
 	t.Run("mapping 4097 is rejected", func(t *testing.T) {
 		driver := &islandOwnerDriverV1{}
 		runtime := newIslandOwnerRuntimeV1ForTest(t, driver, islandkernel.IslandProfileDebugV1)
-		capabilities := make([]islandkernel.IslandCapabilityV2, islandkernel.IslandDebugMappingCapV1)
+		capabilities := make(
+			[]islandkernel.IslandCapabilityV2,
+			islandkernel.IslandDebugMappingCapV1,
+		)
 		for index := range capabilities {
 			capability, status, err := runtime.NewV1(0)
 			if err != nil || status != runtimeabi.MemoryRuntimeV2StatusOK {

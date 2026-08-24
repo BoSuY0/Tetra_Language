@@ -51,15 +51,23 @@ func TestControlSealStaticSeccompClosureV8RejectsLineageSubstitution(t *testing.
 			return inputs
 		},
 		"compiler-receipt": func(inputs RuntimeInputBytesV8) RuntimeInputBytesV8 {
-			inputs.CompilerReceipt = mutateStaticJSONV8(t, inputs.CompilerReceipt, func(root map[string]any) {
-				root["program_count"] = 31
-			})
+			inputs.CompilerReceipt = mutateStaticJSONV8(
+				t,
+				inputs.CompilerReceipt,
+				func(root map[string]any) {
+					root["program_count"] = 31
+				},
+			)
 			return inputs
 		},
 		"final-receipt": func(inputs RuntimeInputBytesV8) RuntimeInputBytesV8 {
-			inputs.SeccompFinal = mutateStaticJSONV8(t, inputs.SeccompFinal, func(root map[string]any) {
-				root["status"] = "FAIL"
-			})
+			inputs.SeccompFinal = mutateStaticJSONV8(
+				t,
+				inputs.SeccompFinal,
+				func(root map[string]any) {
+					root["status"] = "FAIL"
+				},
+			)
 			return inputs
 		},
 	}
@@ -72,13 +80,20 @@ func TestControlSealStaticSeccompClosureV8RejectsLineageSubstitution(t *testing.
 	}
 }
 
-func TestControlSealStaticSeccompClosureV8RejectsManifestCompilerProjectionSubstitution(t *testing.T) {
+func TestControlSealStaticSeccompClosureV8RejectsManifestCompilerProjectionSubstitution(
+	t *testing.T,
+) {
 	inputs := controlSealStaticSeccompFixtureV8(t)
-	inputs.CallsiteManifest = mutateStaticJSONV8(t, inputs.CallsiteManifest, func(root map[string]any) {
-		root["compiler_projection_sha256"] = strings.Repeat("0", 64)
-	})
+	inputs.CallsiteManifest = mutateStaticJSONV8(
+		t,
+		inputs.CallsiteManifest,
+		func(root map[string]any) {
+			root["compiler_projection_sha256"] = strings.Repeat("0", 64)
+		},
+	)
 	_, err := ValidateSeccompStaticInputsV8(inputs)
-	if err == nil || !strings.Contains(err.Error(), "callsite manifest compiler projection mismatch") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "callsite manifest compiler projection mismatch") {
 		t.Fatalf("compiler projection substitution error = %v", err)
 	}
 }
@@ -182,7 +197,12 @@ func TestControlSealSeccompTerminalManifestV87RequiresExactSixArgumentBindings(t
 					}
 					matches++
 					if len(tuple.Args) != 6 {
-						t.Fatalf("%s row %d has %d arguments, want six", source.ID, row, len(tuple.Args))
+						t.Fatalf(
+							"%s row %d has %d arguments, want six",
+							source.ID,
+							row,
+							len(tuple.Args),
+						)
 					}
 					sourceBindings := 0
 					for argument, domain := range tuple.Args {
@@ -194,15 +214,30 @@ func TestControlSealSeccompTerminalManifestV87RequiresExactSixArgumentBindings(t
 							if domain.Value.SourceID != source.ID ||
 								domain.Value.RowOrdinal != row ||
 								int(domain.Value.FieldOrdinal) >= len(source.Fields) {
-								t.Fatalf("%s row %d argument %d has a substituted source binding", source.ID, row, argument)
+								t.Fatalf(
+									"%s row %d argument %d has a substituted source binding",
+									source.ID,
+									row,
+									argument,
+								)
 							}
 							sourceBindings++
 						case "LITERAL":
 							if len(domain.Value.Value) != 16 {
-								t.Fatalf("%s row %d argument %d has a noncanonical literal", source.ID, row, argument)
+								t.Fatalf(
+									"%s row %d argument %d has a noncanonical literal",
+									source.ID,
+									row,
+									argument,
+								)
 							}
 						default:
-							t.Fatalf("%s row %d argument %d is not source-backed or literal", source.ID, row, argument)
+							t.Fatalf(
+								"%s row %d argument %d is not source-backed or literal",
+								source.ID,
+								row,
+								argument,
+							)
 						}
 					}
 					if sourceBindings == 0 {
@@ -410,7 +445,15 @@ func controlSealStaticSeccompFixtureV8(t *testing.T) RuntimeInputBytesV8 {
 		t.Fatal(err)
 	}
 	compilerReceipt := buildStaticCompilerReceiptV8(t, bundle, manifestRaw, policyRaw, finalRoots)
-	finalReceipt := buildStaticFinalReceiptV8(t, bundle, manifest, manifestRaw, policyRaw, finalRoots, compilerReceipt)
+	finalReceipt := buildStaticFinalReceiptV8(
+		t,
+		bundle,
+		manifest,
+		manifestRaw,
+		policyRaw,
+		finalRoots,
+		compilerReceipt,
+	)
 	return RuntimeInputBytesV8{
 		CandidateELF:        append([]byte(nil), elfRaw...),
 		WorkerELF:           append([]byte(nil), elfRaw...),
@@ -469,34 +512,54 @@ func buildStaticCompilerReceiptV8(
 		installed[index] = digestHexV8(finalRoots[name])
 	}
 	receipt := map[string]any{
-		"schema":                                "tetra.seccomp.compiler-contract.v2",
-		"abi":                                   2,
-		"decision":                              "ADR-SECCOMP-COMPILER-V2",
-		"target":                                seccompc.Target,
-		"git_head":                              strings.Repeat("1", 40),
-		"git_tree_state":                        "CLEAN",
-		"git_status_sha256":                     staticDigestTextV8("git-status"),
-		"schema_sha256":                         digestHexV8(bundle.SchemaSHA256),
-		"policy_template_sha256":                digestHexV8(bundle.TemplateSHA256),
-		"linux_uapi_sha256":                     digestHexV8(bundle.LinuxUAPISHA256),
-		"compiler_source_sha256":                staticDigestTextV8("compiler-source"),
-		"compiler_executable_sha256":            digestHexV8(compilerExecutable),
-		"oracle_source_sha256":                  staticDigestTextV8("oracle-source"),
-		"oracle_executable_sha256":              digestHexV8(oracleExecutable),
-		"compiler_projection_sha256":            digestHexV8(bundle.ProjectionSHA256),
-		"object_inventory_sha256":               digestHexV8(staticProgramInventoryRootV8("tetra.seccomp.object-inventory.v2\x00", bundle, false)),
-		"semantic_ir_inventory_sha256":          digestHexV8(staticProgramInventoryRootV8("tetra.seccomp.semantic-ir-inventory.v2\x00", bundle, true)),
-		"control_source_sha256":                 map[string]string{"C5": staticDigestTextV8("C5-source"), "C6": staticDigestTextV8("C6-source"), "C7": staticDigestTextV8("C7-source")},
-		"subset_proof_sha256":                   staticDigestTextV8("subset-proof"),
-		"role_disjointness_proof_sha256":        staticDigestTextV8("role-proof"),
-		"program_count":                         seccompc.ProgramCount,
-		"programs":                              programs,
-		"selected_programs":                     selected,
-		"evidence_mode":                         "REAL_PINNED_KERNEL",
-		"residual_nonclaims":                    []string{"NO_PRODUCT_IMAGE_CLAIM"},
-		"status":                                "PASS",
-		"resolved_policy_sha256":                resolvedRoots,
-		"program_bundle_sha256":                 digestHexV8(buildFixtureProgramBundleRootV8(t, bundle, finalRoots, compilerExecutable, oracleExecutable)),
+		"schema":                     "tetra.seccomp.compiler-contract.v2",
+		"abi":                        2,
+		"decision":                   "ADR-SECCOMP-COMPILER-V2",
+		"target":                     seccompc.Target,
+		"git_head":                   strings.Repeat("1", 40),
+		"git_tree_state":             "CLEAN",
+		"git_status_sha256":          staticDigestTextV8("git-status"),
+		"schema_sha256":              digestHexV8(bundle.SchemaSHA256),
+		"policy_template_sha256":     digestHexV8(bundle.TemplateSHA256),
+		"linux_uapi_sha256":          digestHexV8(bundle.LinuxUAPISHA256),
+		"compiler_source_sha256":     staticDigestTextV8("compiler-source"),
+		"compiler_executable_sha256": digestHexV8(compilerExecutable),
+		"oracle_source_sha256":       staticDigestTextV8("oracle-source"),
+		"oracle_executable_sha256":   digestHexV8(oracleExecutable),
+		"compiler_projection_sha256": digestHexV8(bundle.ProjectionSHA256),
+		"object_inventory_sha256": digestHexV8(
+			staticProgramInventoryRootV8("tetra.seccomp.object-inventory.v2\x00", bundle, false),
+		),
+		"semantic_ir_inventory_sha256": digestHexV8(
+			staticProgramInventoryRootV8(
+				"tetra.seccomp.semantic-ir-inventory.v2\x00",
+				bundle,
+				true,
+			),
+		),
+		"control_source_sha256": map[string]string{
+			"C5": staticDigestTextV8("C5-source"),
+			"C6": staticDigestTextV8("C6-source"),
+			"C7": staticDigestTextV8("C7-source"),
+		},
+		"subset_proof_sha256":            staticDigestTextV8("subset-proof"),
+		"role_disjointness_proof_sha256": staticDigestTextV8("role-proof"),
+		"program_count":                  seccompc.ProgramCount,
+		"programs":                       programs,
+		"selected_programs":              selected,
+		"evidence_mode":                  "REAL_PINNED_KERNEL",
+		"residual_nonclaims":             []string{"NO_PRODUCT_IMAGE_CLAIM"},
+		"status":                         "PASS",
+		"resolved_policy_sha256":         resolvedRoots,
+		"program_bundle_sha256": digestHexV8(
+			buildFixtureProgramBundleRootV8(
+				t,
+				bundle,
+				finalRoots,
+				compilerExecutable,
+				oracleExecutable,
+			),
+		),
 		"independent_oracle_sha256":             staticDigestTextV8("independent-oracle"),
 		"structural_proof_sha256":               staticDigestTextV8("structural-proof"),
 		"semantic_proof_sha256":                 staticDigestTextV8("semantic-proof"),
@@ -592,14 +655,34 @@ func buildFixtureProgramBundleRootV8(
 	digest.Write(oracleExecutable[:])
 	digest.Write(bundle.LinuxUAPISHA256[:])
 	writeStaticU32V8(digest, uint32(seccompc.ProgramCount))
-	kinds := map[string]uint8{"B0": 0, "C1": 1, "W2": 2, "R2": 3, "H0": 4, "H1": 5, "H2": 6, "H3": 7}
-	profiles := map[string]uint8{"NORMAL_TWO_TERMINAL": 0, "HOST_H3_THREE_TERMINAL": 1, "UNUSED_KILL_ONLY": 2}
+	kinds := map[string]uint8{
+		"B0": 0,
+		"C1": 1,
+		"W2": 2,
+		"R2": 3,
+		"H0": 4,
+		"H1": 5,
+		"H2": 6,
+		"H3": 7,
+	}
+	profiles := map[string]uint8{
+		"NORMAL_TWO_TERMINAL":    0,
+		"HOST_H3_THREE_TERMINAL": 1,
+		"UNUSED_KILL_ONLY":       2,
+	}
 	for _, artifact := range bundle.Programs {
 		object, err := seccompc.ParseProgramObject(artifact.Object)
 		if err != nil {
 			t.Fatal(err)
 		}
-		digest.Write([]byte{kinds[artifact.Kind], artifact.Variant, profiles[artifact.Profile], artifact.TerminalCount})
+		digest.Write(
+			[]byte{
+				kinds[artifact.Kind],
+				artifact.Variant,
+				profiles[artifact.Profile],
+				artifact.TerminalCount,
+			},
+		)
 		writeStaticU32V8(digest, object.Header.InstructionCount)
 		digest.Write(artifact.SemanticIRSHA256[:])
 		digest.Write(object.Header.RelocationTableSHA256[:])

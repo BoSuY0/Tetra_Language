@@ -851,8 +851,11 @@ func verifyStableModuleDoctestCoverage(paths []string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %v", path, err)
 		}
-		name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-		moduleRef := "lib.core." + name + "."
+		moduleName, err := stdlibDeclaredModule(path)
+		if err != nil {
+			return err
+		}
+		moduleRef := moduleName + "."
 		covered := false
 		for _, block := range blocks {
 			if strings.Contains(block, moduleRef) {
@@ -861,7 +864,7 @@ func verifyStableModuleDoctestCoverage(paths []string) error {
 			}
 		}
 		if !covered {
-			return fmt.Errorf("%s: doctest does not reference lib.core.%s", path, name)
+			return fmt.Errorf("%s: doctest does not reference %s", path, moduleName)
 		}
 	}
 	return nil

@@ -163,12 +163,103 @@ func DeriveLinuxX64FunctionV3WithOwnerTokenMode(
 		Throws:                        throws,
 		OwnerTokens:                   inputs.ownerTokens,
 		RequiresMemDomain:             requiresMemDomain,
+		RawPointerBoundsLeaves:        rawPointerBoundsParamsV3(sig, types, requiresMemDomain),
 		LogicalFunctionContractDigest: functionContractDigest,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("physical ABI: function %q linux-x64 v3 layout: %w", name, err)
 	}
 	return &abi, nil
+}
+
+func rawPointerBoundsParamsV3(
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+	requiresMemDomain bool,
+) []callabi.LinuxX64RawPointerParamV3 {
+	if !requiresMemDomain {
+		return nil
+	}
+	params := make([]callabi.LinuxX64RawPointerParamV3, 0)
+	for index, typeName := range sig.ParamTypes {
+		if index >= len(sig.ParamOwnership) || sig.ParamOwnership[index] != "borrow" {
+			continue
+		}
+		for _, valueSlot := range rawPointerValueSlotsV3(
+			typeName,
+			types,
+			map[string]bool{},
+		) {
+			params = append(params, callabi.LinuxX64RawPointerParamV3{
+				ParamIndex: index,
+				ValueSlot:  valueSlot,
+			})
+		}
+	}
+	return params
+}
+
+func rawPointerValueSlotsV3(
+	typeName string,
+	types map[string]*semantics.TypeInfo,
+	active map[string]bool,
+) []int {
+	if typeName == "ptr" {
+		return []int{0}
+	}
+	info := types[typeName]
+	if info == nil || active[typeName] {
+		return nil
+	}
+	active[typeName] = true
+	defer delete(active, typeName)
+	slots := make([]int, 0)
+	appendSlots := func(base int, child []int) {
+		for _, slot := range child {
+			slots = append(slots, base+slot)
+		}
+	}
+	switch info.Kind {
+	case semantics.TypeStruct:
+		for _, field := range info.Fields {
+			appendSlots(
+				field.Offset,
+				rawPointerValueSlotsV3(field.TypeName, types, active),
+			)
+		}
+	case semantics.TypeArray:
+		elem := types[info.ElemType]
+		if elem == nil || elem.SlotCount <= 0 {
+			break
+		}
+		child := rawPointerValueSlotsV3(info.ElemType, types, active)
+		for index := 0; index < info.ArrayLen; index++ {
+			appendSlots(index*elem.SlotCount, child)
+		}
+	case semantics.TypeOptional:
+		appendSlots(0, rawPointerValueSlotsV3(info.ElemType, types, active))
+	case semantics.TypeEnum:
+		for _, enumCase := range info.EnumCases {
+			offset := 1
+			for index, payloadType := range enumCase.PayloadTypes {
+				appendSlots(
+					offset,
+					rawPointerValueSlotsV3(payloadType, types, active),
+				)
+				if index < len(enumCase.PayloadSlots) {
+					offset += enumCase.PayloadSlots[index]
+				}
+			}
+		}
+	}
+	sort.Ints(slots)
+	out := slots[:0]
+	for _, slot := range slots {
+		if len(out) == 0 || out[len(out)-1] != slot {
+			out = append(out, slot)
+		}
+	}
+	return out
 }
 
 type linuxX64FunctionABIInputs struct {

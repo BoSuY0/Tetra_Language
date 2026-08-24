@@ -26,17 +26,42 @@ func main() {
 
 	flag.StringVar(&rawRoot, "raw", "", "raw V1-041V evidence root")
 	flag.BoolVar(&independent, "independent", false, "independently recompute every runtime claim")
-	flag.BoolVar(&prepare, "prepare-authority", false, "validate authority and write raw authority.json")
-	flag.BoolVar(&extractSerial, "extract-serial", false, "extract one canonical guest boot document")
-	flag.StringVar(&publishStage, "publish-stage", "", "verify, sync, and publish a raw evidence directory without replacement")
+	flag.BoolVar(
+		&prepare,
+		"prepare-authority",
+		false,
+		"validate authority and write raw authority.json",
+	)
+	flag.BoolVar(
+		&extractSerial,
+		"extract-serial",
+		false,
+		"extract one canonical guest boot document",
+	)
+	flag.StringVar(
+		&publishStage,
+		"publish-stage",
+		"",
+		"verify, sync, and publish a raw evidence directory without replacement",
+	)
 	flag.StringVar(&repository, "repo", "", "repository root (auto-detected when empty)")
 	flag.StringVar(&qemu, "qemu", "", "absolute opened QEMU executable path")
-	flag.StringVar(&qemuOpened, "qemu-opened", "", "already-open QEMU descriptor path used only by the capture producer")
+	flag.StringVar(
+		&qemuOpened,
+		"qemu-opened",
+		"",
+		"already-open QEMU descriptor path used only by the capture producer",
+	)
 	flag.StringVar(&capabilityReceipt, "capability-receipt", "", "external capability receipt")
 	flag.StringVar(&buildReceipt, "build-receipt", "", "V1-041T build receipt")
 	flag.StringVar(&overlay, "runtime-overlay", "", "V1-041V runtime overlay cpio")
 	flag.StringVar(&combinedInitramfs, "combined-initramfs", "", "base plus runtime overlay cpio")
-	flag.StringVar(&verifier, "verifier", "", "independent verifier executable copied into raw evidence")
+	flag.StringVar(
+		&verifier,
+		"verifier",
+		"",
+		"independent verifier executable copied into raw evidence",
+	)
 	flag.StringVar(&serial, "serial", "", "captured QEMU serial transcript")
 	flag.StringVar(&output, "out", "", "create-once output path")
 	flag.Parse()
@@ -102,7 +127,10 @@ func main() {
 		if rawRoot != "" || independent || prepare || extractSerial || repository != "" ||
 			qemu != "" || qemuOpened != "" || capabilityReceipt != "" || buildReceipt != "" || overlay != "" ||
 			combinedInitramfs != "" || verifier != "" || serial != "" || output == "" {
-			fatalRuntime("ARGUMENT_INVALID", "--publish-stage requires only --publish-stage and --out")
+			fatalRuntime(
+				"ARGUMENT_INVALID",
+				"--publish-stage requires only --publish-stage and --out",
+			)
 		}
 		if err = verifyRawRoot(publishStage); err == nil {
 			err = publishRuntimeDirectory(publishStage, output)

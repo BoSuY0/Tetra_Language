@@ -144,7 +144,8 @@ func TestSchemaDigestHasNoCompatibilityFallback(t *testing.T) {
 			t.Errorf("restore working directory: %v", err)
 		}
 	})
-	if _, err := schemaDigest(); err == nil || !strings.Contains(err.Error(), "exact policy-template schema") {
+	if _, err := schemaDigest(); err == nil ||
+		!strings.Contains(err.Error(), "exact policy-template schema") {
 		t.Fatalf("missing exact schema did not fail closed: %v", err)
 	}
 }
@@ -249,7 +250,11 @@ func TestExactHiddenFunctionAndCallsiteELFClosure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer duplicateFile.Close()
-	duplicateSymbol, duplicateFunction, err := exactHiddenFunction(duplicateFile, "tetra_call", ".text")
+	duplicateSymbol, duplicateFunction, err := exactHiddenFunction(
+		duplicateFile,
+		"tetra_call",
+		".text",
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +308,12 @@ func TestCheckedPostIPRejectsOverflow(t *testing.T) {
 	}
 }
 
-func seccompELFFixture(t *testing.T, syscallOffsets []int, relocationOffset *uint64, duplicateSymbol bool) []byte {
+func seccompELFFixture(
+	t *testing.T,
+	syscallOffsets []int,
+	relocationOffset *uint64,
+	duplicateSymbol bool,
+) []byte {
 	t.Helper()
 	const textAddress = uint64(0x401000)
 	text := bytes.Repeat([]byte{0x90}, 64)
@@ -385,10 +395,58 @@ func seccompELFFixture(t *testing.T, syscallOffsets []int, relocationOffset *uin
 		binary.LittleEndian.PutUint64(raw[base+48:base+56], alignment)
 		binary.LittleEndian.PutUint64(raw[base+56:base+64], entrySize)
 	}
-	writeSection(1, 1, elf.SHT_PROGBITS, elf.SHF_ALLOC|elf.SHF_EXECINSTR, textAddress, textOffset, uint64(len(text)), 0, 0, 16, 0)
-	writeSection(2, 7, elf.SHT_SYMTAB, 0, 0, symbolOffset, uint64(len(symbolTable)), 3, uint32(symbolCount), 8, 24)
+	writeSection(
+		1,
+		1,
+		elf.SHT_PROGBITS,
+		elf.SHF_ALLOC|elf.SHF_EXECINSTR,
+		textAddress,
+		textOffset,
+		uint64(len(text)),
+		0,
+		0,
+		16,
+		0,
+	)
+	writeSection(
+		2,
+		7,
+		elf.SHT_SYMTAB,
+		0,
+		0,
+		symbolOffset,
+		uint64(len(symbolTable)),
+		3,
+		uint32(symbolCount),
+		8,
+		24,
+	)
 	writeSection(3, 15, elf.SHT_STRTAB, 0, 0, stringOffset, uint64(len(stringTable)), 0, 0, 1, 0)
-	writeSection(4, 23, elf.SHT_RELA, 0, 0, relocationFileOffset, uint64(len(relocations)), 2, 1, 8, 24)
-	writeSection(5, 34, elf.SHT_STRTAB, 0, 0, sectionNameOffset, uint64(len(sectionNames)), 0, 0, 1, 0)
+	writeSection(
+		4,
+		23,
+		elf.SHT_RELA,
+		0,
+		0,
+		relocationFileOffset,
+		uint64(len(relocations)),
+		2,
+		1,
+		8,
+		24,
+	)
+	writeSection(
+		5,
+		34,
+		elf.SHT_STRTAB,
+		0,
+		0,
+		sectionNameOffset,
+		uint64(len(sectionNames)),
+		0,
+		0,
+		1,
+		0,
+	)
 	return raw
 }

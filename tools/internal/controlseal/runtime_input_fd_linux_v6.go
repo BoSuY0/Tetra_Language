@@ -546,7 +546,10 @@ func loadRuntimeInputBytesV6(
 	}
 	seen := map[int]struct{}{contractFD: {}}
 	if contractFD < 0 {
-		return nil, RuntimeInputBytesV6{}, failure("CSE3001", "capture contract descriptor is invalid")
+		return nil, RuntimeInputBytesV6{}, failure(
+			"CSE3001",
+			"capture contract descriptor is invalid",
+		)
 	}
 	for _, fd := range descriptors {
 		if fd < 0 {
@@ -585,7 +588,8 @@ func WriteNewOutputFDV6(fd int, raw []byte, maximum int64) error {
 		return failure("CSE3001", "C6 output byte bound is invalid")
 	}
 	flags, err := fcntlGetV6(fd, syscall.F_GETFL)
-	if err != nil || int(flags)&syscall.O_ACCMODE != syscall.O_RDWR || int(flags)&syscall.O_APPEND != 0 {
+	if err != nil || int(flags)&syscall.O_ACCMODE != syscall.O_RDWR ||
+		int(flags)&syscall.O_APPEND != 0 {
 		return failure("CSE3001", "C6 output descriptor is not exact O_RDWR")
 	}
 	if err := setCloseOnExecV6(fd); err != nil {
@@ -633,7 +637,10 @@ func readStableRegularFDV6(fd int, maximum int64) ([]byte, error) {
 	if err := syscall.Fstat(fd, &before); err != nil ||
 		before.Mode&syscall.S_IFMT != syscall.S_IFREG ||
 		before.Size < 1 || before.Size > maximum {
-		return nil, failure("CSE3001", "C6 input descriptor is not the exact bounded regular object")
+		return nil, failure(
+			"CSE3001",
+			"C6 input descriptor is not the exact bounded regular object",
+		)
 	}
 	raw := make([]byte, int(before.Size))
 	if err := preadFullV6(fd, raw); err != nil {

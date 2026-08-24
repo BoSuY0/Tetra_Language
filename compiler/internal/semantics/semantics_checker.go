@@ -127,6 +127,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	}
 
 	types := baseTypes()
+	installSurfaceTextOpaqueTypesV1(world, types)
 	if opt.EnableILP32NativeScalars {
 		addILP32NativeScalarTypes(types)
 	}
@@ -1715,6 +1716,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						continue
 					}
 					if len(fn.TypeParams) > 0 {
+						continue
+					}
+					if fn.SurfaceTextIntrinsic != "" {
 						continue
 					}
 					if len(fn.Body) == 0 {

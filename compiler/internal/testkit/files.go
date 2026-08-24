@@ -1,9 +1,7 @@
 package testkit
 
 import (
-	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -39,17 +37,18 @@ func WriteFiles(t testing.TB, root string, files map[string]string) {
 
 func RunBinary(t testing.TB, path string) (string, int) {
 	t.Helper()
-	cmd := exec.Command(path)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err := cmd.Run()
-	if err == nil {
-		return stdout.String(), 0
+	stdout, stderr, exitCode, err := runBinaryProcess(path)
+	if err != nil {
+		t.Fatalf("run binary failed: %v stderr=%s", err, stderr)
 	}
-	if exitErr, ok := err.(*exec.ExitError); ok {
-		return stdout.String(), exitErr.ExitCode()
+	return stdout, exitCode
+}
+
+func RunBinaryCombined(t testing.TB, path string) (string, int) {
+	t.Helper()
+	stdout, stderr, exitCode, err := runBinaryProcess(path)
+	if err != nil {
+		t.Fatalf("run binary failed: %v stderr=%s", err, stderr)
 	}
-	t.Fatalf("run binary failed: %v stderr=%s", err, stderr.String())
-	return stdout.String(), -1
+	return stdout + stderr, exitCode
 }

@@ -8,20 +8,24 @@ import (
 )
 
 func TestVerifierRejectsContradictoryBorrowAndOwnershipFacts(t *testing.T) {
-	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:         "v0",
-			Type:       "[]u8",
-			Borrow:     BorrowImm,
-			Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:         "v0",
+				Type:       "[]u8",
+				Borrow:     BorrowImm,
+				Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+			}},
+			Facts: []Fact{{
+				ID:      "f0",
+				Kind:    FactOwned,
+				ValueID: "v0",
+			}},
 		}},
-		Facts: []Fact{{
-			ID:      "f0",
-			Kind:    FactOwned,
-			ValueID: "v0",
-		}},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(err.Error(), "owned contradicts borrowed value") {
@@ -30,20 +34,24 @@ func TestVerifierRejectsContradictoryBorrowAndOwnershipFacts(t *testing.T) {
 }
 
 func TestVerifierRejectsNoEscapeOnEscapingValue(t *testing.T) {
-	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:         "v0",
-			Type:       "[]u8",
-			Escape:     EscapeReturn,
-			Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:         "v0",
+				Type:       "[]u8",
+				Escape:     EscapeReturn,
+				Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+			}},
+			Facts: []Fact{{
+				ID:      "f0",
+				Kind:    FactNoEscape,
+				ValueID: "v0",
+			}},
 		}},
-		Facts: []Fact{{
-			ID:      "f0",
-			Kind:    FactNoEscape,
-			ValueID: "v0",
-		}},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(err.Error(), "no_escape contradicts escaping value") {
@@ -52,20 +60,24 @@ func TestVerifierRejectsNoEscapeOnEscapingValue(t *testing.T) {
 }
 
 func TestVerifierRejectsBorrowedFactWithoutNoEscape(t *testing.T) {
-	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:         "v0",
-			Type:       "[]u8",
-			Borrow:     BorrowImm,
-			Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:         "v0",
+				Type:       "[]u8",
+				Borrow:     BorrowImm,
+				Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+			}},
+			Facts: []Fact{{
+				ID:      "borrowed",
+				Kind:    FactBorrowedImm,
+				ValueID: "v0",
+			}},
 		}},
-		Facts: []Fact{{
-			ID:      "borrowed",
-			Kind:    FactBorrowedImm,
-			ValueID: "v0",
-		}},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(err.Error(), "borrowed_imm requires no_escape fact") {
@@ -74,22 +86,26 @@ func TestVerifierRejectsBorrowedFactWithoutNoEscape(t *testing.T) {
 }
 
 func TestVerifierRejectsDerivedWindowWithoutSource(t *testing.T) {
-	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:         "view",
-			Kind:       ValueView,
-			Type:       "[]u8",
-			Borrow:     BorrowImm,
-			Escape:     EscapeNoEscape,
-			Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:         "view",
+				Kind:       ValueView,
+				Type:       "[]u8",
+				Borrow:     BorrowImm,
+				Escape:     EscapeNoEscape,
+				Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+			}},
+			Facts: []Fact{
+				{ID: "window", Kind: FactDerivedWindow, ValueID: "view", Range: "0..1"},
+				{ID: "borrowed", Kind: FactBorrowedImm, ValueID: "view"},
+				{ID: "no_escape", Kind: FactNoEscape, ValueID: "view"},
+			},
 		}},
-		Facts: []Fact{
-			{ID: "window", Kind: FactDerivedWindow, ValueID: "view", Range: "0..1"},
-			{ID: "borrowed", Kind: FactBorrowedImm, ValueID: "view"},
-			{ID: "no_escape", Kind: FactNoEscape, ValueID: "view"},
-		},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil || !strings.Contains(err.Error(), "derived_window requires source") {
 		t.Fatalf("VerifyProgram error = %v", err)
@@ -97,18 +113,22 @@ func TestVerifierRejectsDerivedWindowWithoutSource(t *testing.T) {
 }
 
 func TestVerifierRejectsContradictoryProvenanceFacts(t *testing.T) {
-	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:         "v0",
-			Type:       "[]u8",
-			Provenance: Provenance{Kind: ProvenanceExternal, Root: "ffi"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:         "v0",
+				Type:       "[]u8",
+				Provenance: Provenance{Kind: ProvenanceExternal, Root: "ffi"},
+			}},
+			Facts: []Fact{
+				{ID: "known", Kind: FactProvenanceKnown, ValueID: "v0"},
+				{ID: "unknown", Kind: FactProvenanceUnknown, ValueID: "v0"},
+			},
 		}},
-		Facts: []Fact{
-			{ID: "known", Kind: FactProvenanceKnown, ValueID: "v0"},
-			{ID: "unknown", Kind: FactProvenanceUnknown, ValueID: "v0"},
-		},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(
@@ -120,28 +140,32 @@ func TestVerifierRejectsContradictoryProvenanceFacts(t *testing.T) {
 }
 
 func TestVerifierRejectsNoHeapAllocationOnAllocationIntent(t *testing.T) {
-	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:   "alloc",
-			Kind: ValueAllocIntent,
-			Type: "[]u8",
-			Alloc: &AllocIntent{
-				ElementType:         "u8",
-				ElementSize:         1,
-				LengthExpr:          "n",
-				ZeroGuardStatus:     "checked",
-				NegativeGuardStatus: "checked",
-				OverflowGuardStatus: "checked",
-			},
-			Provenance: Provenance{Kind: ProvenanceAllocation, Root: "alloc"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:   "alloc",
+				Kind: ValueAllocIntent,
+				Type: "[]u8",
+				Alloc: &AllocIntent{
+					ElementType:         "u8",
+					ElementSize:         1,
+					LengthExpr:          "n",
+					ZeroGuardStatus:     "checked",
+					NegativeGuardStatus: "checked",
+					OverflowGuardStatus: "checked",
+				},
+				Provenance: Provenance{Kind: ProvenanceAllocation, Root: "alloc"},
+			}},
+			Facts: []Fact{{
+				ID:      "f0",
+				Kind:    FactNoHeapAllocation,
+				ValueID: "alloc",
+			}},
 		}},
-		Facts: []Fact{{
-			ID:      "f0",
-			Kind:    FactNoHeapAllocation,
-			ValueID: "alloc",
-		}},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(
@@ -153,25 +177,29 @@ func TestVerifierRejectsNoHeapAllocationOnAllocationIntent(t *testing.T) {
 }
 
 func TestVerifierRejectsCopyAllocationWithoutOwnedFact(t *testing.T) {
-	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:   "copy",
-			Kind: ValueAllocIntent,
-			Type: "[]u8",
-			Alloc: &AllocIntent{
-				ElementType:         "u8",
-				ElementSize:         1,
-				LengthExpr:          "xs.len",
-				ZeroGuardStatus:     "checked",
-				NegativeGuardStatus: "checked",
-				OverflowGuardStatus: "checked",
-				Builtin:             "core.slice_copy_u8",
-			},
-			Provenance: Provenance{Kind: ProvenanceAllocation, Root: "copy"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:   "copy",
+				Kind: ValueAllocIntent,
+				Type: "[]u8",
+				Alloc: &AllocIntent{
+					ElementType:         "u8",
+					ElementSize:         1,
+					LengthExpr:          "xs.len",
+					ZeroGuardStatus:     "checked",
+					NegativeGuardStatus: "checked",
+					OverflowGuardStatus: "checked",
+					Builtin:             "core.slice_copy_u8",
+				},
+				Provenance: Provenance{Kind: ProvenanceAllocation, Root: "copy"},
+			}},
+			Facts: []Fact{{ID: "known", Kind: FactProvenanceKnown, ValueID: "copy"}},
 		}},
-		Facts: []Fact{{ID: "known", Kind: FactProvenanceKnown, ValueID: "copy"}},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(err.Error(), "copy allocation intent requires owned fact") {
@@ -1592,6 +1620,12 @@ func assertUnsafeNoteContains(t *testing.T, fn Function, needles ...string) {
 	t.Fatalf(
 		"missing unsafe op note containing %v:\n%s",
 		needles,
-		FormatText(&Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{fn}}),
+		FormatText(
+			&Program{
+				Schema:        PLIRSchemaV3,
+				MemoryCallABI: MemoryCallABIContractV3,
+				Funcs:         []Function{fn},
+			},
+		),
 	)
 }

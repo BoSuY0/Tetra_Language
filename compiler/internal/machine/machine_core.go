@@ -1453,7 +1453,8 @@ func RecursionFibPlanFromStackIRWithCallABI(
 	fn ir.IRFunc,
 	callABI CallABIInfo,
 ) (RecursionFibPlan, bool, error) {
-	if fn.Name != recursionFibName || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots != 1 ||
+	if fn.Name != recursionFibName || !hasLogicalParamSlotsForCallABIV3(fn, 1) ||
+		fn.LocalSlots != 1 ||
 		fn.ReturnSlots != 1 ||
 		len(fn.Instrs) != 17 {
 		return RecursionFibPlan{}, false, nil
@@ -1524,7 +1525,8 @@ func RecursionMainPlanFromStackIRWithCallABI(
 	fn ir.IRFunc,
 	callABI CallABIInfo,
 ) (RecursionMainPlan, bool, error) {
-	if fn.Name != recursionMainName || !hasLogicalParamSlotsForCallABIV3(fn, 0) || fn.LocalSlots != 2 ||
+	if fn.Name != recursionMainName || !hasLogicalParamSlotsForCallABIV3(fn, 0) ||
+		fn.LocalSlots != 2 ||
 		fn.ReturnSlots != 1 ||
 		len(fn.Instrs) != 29 {
 		return RecursionMainPlan{}, false, nil
@@ -3054,7 +3056,8 @@ func scalarIntCompileTimeEqualityTailCallLoopPlan(
 	fn ir.IRFunc,
 	callABI CallABIInfo,
 ) (ScalarIntCallLoopPlan, bool, error) {
-	if fn.Name != compileTimeMainName || !hasLogicalParamSlotsForCallABIV3(fn, 0) || fn.LocalSlots != 2 ||
+	if fn.Name != compileTimeMainName || !hasLogicalParamSlotsForCallABIV3(fn, 0) ||
+		fn.LocalSlots != 2 ||
 		fn.ReturnSlots != 1 ||
 		len(fn.Instrs) != 29 {
 		return ScalarIntCallLoopPlan{}, false, nil

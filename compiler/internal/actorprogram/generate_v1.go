@@ -27,8 +27,8 @@ const (
 	FinalRegistrySymbolV1 = "__tetra_actor_task_program_registry_v1"
 	InputSymbolPrefixV1   = "__tetra_actor_task_program_input_v1_k"
 
-	ProgramRegistryArchitectureSHA256V1 = "dd55e740e9109601792e6c3fd7a7d3a" +
-		"fb53ed94c484520796b7a4d19b54eb9c3"
+	ProgramRegistryArchitectureSHA256V1 = "1db519935bca8b813f7d0ae3968eda80" +
+		"13bccdbb5f08628806f4320eea114bfc"
 
 	EntrySymbolDigestDomainV1 = "tetra.actor-task-entry-symbol.v1\x00"
 	ProgramKeyDigestDomainV1  = "tetra.actor-task-program-key.v1\x00"

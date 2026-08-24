@@ -87,7 +87,11 @@ func emitWindowsX64TrapTerminalV1(
 		e.MovMem32RspDispEax(40) // written = 0
 		writeFileAt := e.CallRipDisp32()
 		return []tobj.Reloc{
-			{Kind: tobj.RelocImportCallRel32, At: uint32(getStdHandleAt), Name: "kernel32.GetStdHandle"},
+			{
+				Kind: tobj.RelocImportCallRel32,
+				At:   uint32(getStdHandleAt),
+				Name: "kernel32.GetStdHandle",
+			},
 			{Kind: tobj.RelocDataDisp32, At: uint32(dataAt), Addend: uint32(offset)},
 			{Kind: tobj.RelocImportCallRel32, At: uint32(writeFileAt), Name: "kernel32.WriteFile"},
 		}
@@ -138,9 +142,17 @@ func BuildLinuxX86Object() (*tobj.Object, error) {
 	data = append(data, contract.ReturnedDiagnostic...)
 	obj := scalarTrapObjectV1("linux-x86", code, data, []tobj.Reloc{
 		{Kind: tobj.RelocDataAbs32, At: uint32(unknownDataAt)},
-		{Kind: tobj.RelocDataAbs32, At: uint32(unknownReturnedDataAt), Addend: uint32(returnedDataOffset)},
+		{
+			Kind:   tobj.RelocDataAbs32,
+			At:     uint32(unknownReturnedDataAt),
+			Addend: uint32(returnedDataOffset),
+		},
 		{Kind: tobj.RelocDataAbs32, At: uint32(knownDataAt), Addend: uint32(knownDataOffset)},
-		{Kind: tobj.RelocDataAbs32, At: uint32(knownReturnedDataAt), Addend: uint32(returnedDataOffset)},
+		{
+			Kind:   tobj.RelocDataAbs32,
+			At:     uint32(knownReturnedDataAt),
+			Addend: uint32(returnedDataOffset),
+		},
 	})
 	if err := applyScalarObjectContractV1(obj); err != nil {
 		return nil, err

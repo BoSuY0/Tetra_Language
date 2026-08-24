@@ -29,8 +29,15 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 		"generic JSON projection"
 	roadmapCurrentV2Reason := "the current V2 roadmap store applies its closed ordered " +
 		"I-JSON parser before typed projection"
+	goListStreamReason := "the runtime trust generator reads the compiler-owned " +
+		"multi-document go list -json stream; the shared decoder accepts one document"
+	controlSealReason := "the control-seal boundary applies its frozen bounded " +
+		"canonical JSON decoder before typed projection"
+	seccompCompilerReason := "the seccomp compiler applies its closed bounded RFC 8785 " +
+		"decoder before discriminated typed projection"
 	trustedDecoderAllowlist := map[string]string{
-		"compiler/internal/memoryfacts/report.go": memoryfactsReason,
+		"compiler/runtimeobjecttrustgen/source_closure.go": goListStreamReason,
+		"compiler/internal/memoryfacts/report.go":          memoryfactsReason,
 		"compiler/internal/jsonrt/json.go": "runtime parser preflights full values " +
 			"and separately parses validated number lexemes",
 		"internal/outputformat/outputformat.go": "semantic comparison preflights " +
@@ -58,6 +65,7 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 		"tools/cmd/validate/line-length/exact_fixture_authority.go":    strictProjectionReason,
 		"tools/cmd/validate/line-length/machine_artifact_authority.go": strictProjectionReason,
 		"tools/internal/roadmapschemastore/current_v2.go":              roadmapCurrentV2Reason,
+		"tools/internal/seccompc/normalize.go":                         seccompCompilerReason,
 	}
 	localStrictDecoderAllowlist := map[string]string{
 		"compiler/internal/memoryfacts/report.go":                 memoryfactsReason,
@@ -84,6 +92,18 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 		"tools/internal/nativepublication/attempt_linux.go":         nativeBootstrapReason,
 		"tools/internal/nativepublication/publisher_linux.go":       nativeBootstrapReason,
 		"tools/cmd/validate/line-length/authority_line_bindings.go": authorityContractReason,
+		"tools/internal/controlseal/capture_ready_launch_v13.go":    controlSealReason,
+		"tools/internal/controlseal/domain_verdict_v3.go":           controlSealReason,
+		"tools/internal/controlseal/execution_identity_v1.go":       controlSealReason,
+		"tools/internal/controlseal/launch_trace_v10.go":            controlSealReason,
+		"tools/internal/controlseal/launch_trace_v4.go":             controlSealReason,
+		"tools/internal/controlseal/launch_trace_v5.go":             controlSealReason,
+		"tools/internal/controlseal/launch_trace_v6.go":             controlSealReason,
+		"tools/internal/controlseal/launch_trace_v7.go":             controlSealReason,
+		"tools/internal/controlseal/raw_output_envelope_v1.go":      controlSealReason,
+		"tools/internal/controlseal/runtime_input_v6.go":            controlSealReason,
+		"tools/internal/controlseal/static_seccomp_v8.go":           controlSealReason,
+		"tools/internal/seccompc/normalize.go":                      seccompCompilerReason,
 	}
 	var violations []string
 	for _, module := range []string{"internal", "tools", "cli", "compiler"} {

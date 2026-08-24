@@ -10,22 +10,26 @@ import (
 )
 
 type SysVUnix struct {
-	SysExit     uint32
-	SysWrite    uint32
-	SysMmap     uint32
-	SysMunmap   uint32
-	SysMprotect uint32
-	SysMadvise  uint32
+	SysExit           uint32
+	SysWrite          uint32
+	SysMmap           uint32
+	SysMunmap         uint32
+	SysMprotect       uint32
+	SysMadvise        uint32
+	SysMapShadowStack uint32
+	ShadowStackSwitch bool
 }
 
 func LinuxSysV() *SysVUnix {
 	return &SysVUnix{
-		SysExit:     60,
-		SysWrite:    1,
-		SysMmap:     9,
-		SysMunmap:   11,
-		SysMprotect: 10,
-		SysMadvise:  28,
+		SysExit:           60,
+		SysWrite:          1,
+		SysMmap:           9,
+		SysMunmap:         11,
+		SysMprotect:       10,
+		SysMadvise:        28,
+		SysMapShadowStack: 453,
+		ShadowStackSwitch: true,
 	}
 }
 

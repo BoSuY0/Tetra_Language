@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +26,51 @@ func TestKernelMemrtMaintenanceGeneratedRequirementAxesAreIndependent(t *testing
 	if combined&tobj.ObjectRequirementKernelMemrtV1 == 0 ||
 		combined&tobj.ObjectRequirementRuntimeHandle1V1 == 0 {
 		t.Fatalf("combined generated requirements = %#x", combined)
+	}
+}
+
+func TestKernelMemrtDynamicImportStaysOutsideStaticRuntimeTrustProduct(t *testing.T) {
+	withoutImport := &tobj.Object{}
+	withImport := &tobj.Object{Relocs: []tobj.Reloc{{
+		Kind: tobj.RelocImportCallRel32,
+		Name: "libvulkan.so.1:vkCreateInstance",
+	}}}
+	if objectsHaveLinuxDynamicImportsV1([]*Object{nil, withoutImport}) {
+		t.Fatal("static object closure was classified as dynamic")
+	}
+	if !objectsHaveLinuxDynamicImportsV1([]*Object{withoutImport, withImport}) {
+		t.Fatal("trusted versioned dynamic import did not select the ordinary Linux product")
+	}
+}
+
+func TestKernelMemrtDynamicImportCannotDowngradeExplicitRuntimeTrustProduct(t *testing.T) {
+	profile, err := tobj.NewObjectRequirementProfileV1(
+		"linux-x64",
+		tobj.ObjectRequirementKernelMemrtV1,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object := &tobj.Object{
+		Target:             "linux-x64",
+		RequirementProfile: &profile,
+		Relocs: []tobj.Reloc{{
+			Kind: tobj.RelocImportCallRel32,
+			Name: "libvulkan.so.1:vkCreateInstance",
+		}},
+	}
+	err = linkNativeProductV1(
+		filepath.Join(t.TempDir(), "forbidden-runtime-trust-product"),
+		nativeBuildTarget{triple: "linux-x64"},
+		[]*Object{object},
+		"main",
+		false,
+	)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"dynamic ELF runtime trust image is not permitted",
+	) {
+		t.Fatalf("explicit runtime trust dynamic import error = %v", err)
 	}
 }
 
@@ -59,6 +105,7 @@ func TestKernelMemrtNativeProductUsesSealedRuntimeTrustV1(t *testing.T) {
 		nativeBuildTarget{triple: "linux-x64"},
 		objects,
 		"main",
+		false,
 	); err != nil {
 		t.Fatalf("link Kernel/memrt product: %v", err)
 	}
@@ -110,6 +157,7 @@ func TestKernelMemrtNativeProductPublishesMainWorkerBindingV1(t *testing.T) {
 		nativeBuildTarget{triple: "linux-x64"},
 		objects,
 		"main",
+		false,
 	); err != nil {
 		t.Fatalf("link Kernel/memrt product: %v", err)
 	}

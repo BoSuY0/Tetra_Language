@@ -382,41 +382,82 @@ func buildDomainVerdictV3(
 	}
 
 	verdict := map[string]any{
-		"schema":                                              "tetra.v1.control-seal-domain-verdict.v3",
-		"protocol_abi":                                        3,
-		"attempt_binding_sha256":                              domainVerdictDigestTextV3(identity.AttemptBindingSHA256),
-		"execution_generation_id":                             domainVerdictDigestTextV3(identity.ExecutionGenerationID),
-		"validator_executable_binding_sha256":                 domainVerdictDigestTextV3(identity.ValidatorExecutableBindingSHA256),
-		"control_seal_capture_contract_sha256":                domainVerdictDigestTextV3(authority.contractSHA256),
-		"control_seal_capture_receipt_sha256":                 domainVerdictDigestTextV3(captureSHA256),
-		"control_seal_raw_evidence_receipt_sha256":            domainVerdictDigestTextV3(rawReceiptSHA256),
-		"trace_receipt_pair_sha256":                           domainVerdictDigestTextV3(traceSHA256),
-		"capture_ready_sha256":                                domainVerdictDigestTextV3(captureReadySHA256),
-		"proc_exchange_root_sha256":                           domainVerdictDigestTextV3(procExchangeRootSHA256),
-		"worker_proc_ready_sha256":                            domainVerdictDigestTextV3(workerProcReadySHA256),
-		"controller_launch_receipt_sha256":                    domainVerdictDigestTextV3(launchSHA256),
-		"control_seal_snapshot_receipt_sha256":                domainVerdictDigestTextV3(snapshotSHA256),
-		"candidate_exit_receipt_sha256":                       domainVerdictDigestTextV3(exitSHA256),
-		"raw_evidence_root_sha256":                            domainVerdictDigestTextV3(rawRoot),
-		"raw_runtime_receipt_sha256":                          domainVerdictDigestTextV3(runtimeSHA256),
-		"raw_bundle_sha256":                                   domainVerdictDigestTextV3(rawBundleSHA256),
-		"raw_bundle_bytes_u64":                                "3510272",
-		"raw_logical_bytes_u64":                               strconv.FormatUint(rawLogicalBytes, 10),
-		"raw_object_count":                                    14,
-		"source_tree_sha256":                                  domainVerdictDigestTextV3(identity.SourceTreeSHA256),
-		"head_commit":                                         domainVerdictDigestTextV3(identity.HeadCommitSHA256),
-		"dirty":                                               false,
-		"plan_entry_count":                                    planEntryCount,
-		"plan_serialized_bytes":                               planSerializedBytes,
-		"plan_tail_zero":                                      true,
-		"proc_mem_fmode_bit":                                  30,
-		"proc_mem_pread64_passes":                             2,
-		"proc_mem_pread64_successful_read_count":              22,
-		"proc_mem_pread64_syscall_attempt_count":              22,
-		"proc_mem_pread64_bytes_u64":                          "1073152",
-		"proc_mem_pread64_retry":                              "FORBIDDEN",
-		"descriptor_close_proof_sha256":                       domainVerdictDigestTextV3(descriptorCloseSHA256),
-		"old_mm_revocation_probe_sha256":                      domainVerdictDigestTextV3(oldMMRevocationSHA256),
+		"schema":       "tetra.v1.control-seal-domain-verdict.v3",
+		"protocol_abi": 3,
+		"attempt_binding_sha256": domainVerdictDigestTextV3(
+			identity.AttemptBindingSHA256,
+		),
+		"execution_generation_id": domainVerdictDigestTextV3(
+			identity.ExecutionGenerationID,
+		),
+		"validator_executable_binding_sha256": domainVerdictDigestTextV3(
+			identity.ValidatorExecutableBindingSHA256,
+		),
+		"control_seal_capture_contract_sha256": domainVerdictDigestTextV3(
+			authority.contractSHA256,
+		),
+		"control_seal_capture_receipt_sha256": domainVerdictDigestTextV3(
+			captureSHA256,
+		),
+		"control_seal_raw_evidence_receipt_sha256": domainVerdictDigestTextV3(
+			rawReceiptSHA256,
+		),
+		"trace_receipt_pair_sha256": domainVerdictDigestTextV3(
+			traceSHA256,
+		),
+		"capture_ready_sha256": domainVerdictDigestTextV3(
+			captureReadySHA256,
+		),
+		"proc_exchange_root_sha256": domainVerdictDigestTextV3(
+			procExchangeRootSHA256,
+		),
+		"worker_proc_ready_sha256": domainVerdictDigestTextV3(
+			workerProcReadySHA256,
+		),
+		"controller_launch_receipt_sha256": domainVerdictDigestTextV3(
+			launchSHA256,
+		),
+		"control_seal_snapshot_receipt_sha256": domainVerdictDigestTextV3(
+			snapshotSHA256,
+		),
+		"candidate_exit_receipt_sha256": domainVerdictDigestTextV3(
+			exitSHA256,
+		),
+		"raw_evidence_root_sha256": domainVerdictDigestTextV3(rawRoot),
+		"raw_runtime_receipt_sha256": domainVerdictDigestTextV3(
+			runtimeSHA256,
+		),
+		"raw_bundle_sha256": domainVerdictDigestTextV3(
+			rawBundleSHA256,
+		),
+		"raw_bundle_bytes_u64": "3510272",
+		"raw_logical_bytes_u64": strconv.FormatUint(
+			rawLogicalBytes,
+			10,
+		),
+		"raw_object_count": 14,
+		"source_tree_sha256": domainVerdictDigestTextV3(
+			identity.SourceTreeSHA256,
+		),
+		"head_commit": domainVerdictDigestTextV3(
+			identity.HeadCommitSHA256,
+		),
+		"dirty":                                  false,
+		"plan_entry_count":                       planEntryCount,
+		"plan_serialized_bytes":                  planSerializedBytes,
+		"plan_tail_zero":                         true,
+		"proc_mem_fmode_bit":                     30,
+		"proc_mem_pread64_passes":                2,
+		"proc_mem_pread64_successful_read_count": 22,
+		"proc_mem_pread64_syscall_attempt_count": 22,
+		"proc_mem_pread64_bytes_u64":             "1073152",
+		"proc_mem_pread64_retry":                 "FORBIDDEN",
+		"descriptor_close_proof_sha256": domainVerdictDigestTextV3(
+			descriptorCloseSHA256,
+		),
+		"old_mm_revocation_probe_sha256": domainVerdictDigestTextV3(
+			oldMMRevocationSHA256,
+		),
 		"old_mm_revocation_replayed":                          true,
 		"proc_capability_live_at_verdict":                     false,
 		"candidate_control_channel_closed_before_receipt_use": true,
@@ -649,7 +690,11 @@ func domainVerdictSemanticU64V3(
 	}
 	value, err := strconv.ParseUint(text, 10, 64)
 	if err != nil || value == 0 || strconv.FormatUint(value, 10) != text {
-		return 0, failure("CSE3009", "domain-verdict source %s is not canonical semantic-u64 text", name)
+		return 0, failure(
+			"CSE3009",
+			"domain-verdict source %s is not canonical semantic-u64 text",
+			name,
+		)
 	}
 	return value, nil
 }

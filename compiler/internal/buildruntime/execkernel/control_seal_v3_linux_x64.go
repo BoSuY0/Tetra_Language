@@ -63,18 +63,19 @@ const (
 	ControlSealEventProtectedExecV3                  ControlSealEventV3 = "PROTECTED_EXEC"
 	ControlSealEventTraceReceiptsVerifiedV3          ControlSealEventV3 = "TRACE_RECEIPTS_VERIFIED"
 	ControlSealEventCaptureReadyAcceptedV3           ControlSealEventV3 = "CAPTURE_READY_ACCEPTED"
-	ControlSealEventBootstrapResourcesMaterializedV3 ControlSealEventV3 = "BOOTSTRAP_RESOURCES_MATERIALIZED"
-	ControlSealEventCapabilitiesPreparedV3           ControlSealEventV3 = "CAPABILITIES_PREPARED"
-	ControlSealEventCapabilitiesCommittedV3          ControlSealEventV3 = "CAPABILITIES_COMMITTED"
-	ControlSealEventCandidateControlClosedV3         ControlSealEventV3 = "CANDIDATE_CONTROL_CLOSED"
-	ControlSealEventReceiptSealedV3                  ControlSealEventV3 = "RECEIPT_SEALED"
-	ControlSealEventProcTransferSentV3               ControlSealEventV3 = "PROC_TRANSFER_SENT"
-	ControlSealEventCandidateSourcesClosedV3         ControlSealEventV3 = "CANDIDATE_SOURCES_CLOSED"
-	ControlSealEventProcAdoptionAckedV3              ControlSealEventV3 = "PROC_ADOPTION_ACKED"
-	ControlSealEventDirectChannelClosedV3            ControlSealEventV3 = "DIRECT_CHANNEL_CLOSED"
-	ControlSealEventWorkerProcReadyV3                ControlSealEventV3 = "WORKER_PROC_READY"
-	ControlSealEventCandidateStoppedV3               ControlSealEventV3 = "CANDIDATE_STOPPED"
-	ControlSealEventWorkerActivatedV3                ControlSealEventV3 = "WORKER_ACTIVATED"
+	ControlSealEventBootstrapResourcesMaterializedV3 ControlSealEventV3 = "BOOTSTRAP_RESOUR" +
+		"CES_MATERIALIZED"
+	ControlSealEventCapabilitiesPreparedV3   ControlSealEventV3 = "CAPABILITIES_PREPARED"
+	ControlSealEventCapabilitiesCommittedV3  ControlSealEventV3 = "CAPABILITIES_COMMITTED"
+	ControlSealEventCandidateControlClosedV3 ControlSealEventV3 = "CANDIDATE_CONTROL_CLOSED"
+	ControlSealEventReceiptSealedV3          ControlSealEventV3 = "RECEIPT_SEALED"
+	ControlSealEventProcTransferSentV3       ControlSealEventV3 = "PROC_TRANSFER_SENT"
+	ControlSealEventCandidateSourcesClosedV3 ControlSealEventV3 = "CANDIDATE_SOURCES_CLOSED"
+	ControlSealEventProcAdoptionAckedV3      ControlSealEventV3 = "PROC_ADOPTION_ACKED"
+	ControlSealEventDirectChannelClosedV3    ControlSealEventV3 = "DIRECT_CHANNEL_CLOSED"
+	ControlSealEventWorkerProcReadyV3        ControlSealEventV3 = "WORKER_PROC_READY"
+	ControlSealEventCandidateStoppedV3       ControlSealEventV3 = "CANDIDATE_STOPPED"
+	ControlSealEventWorkerActivatedV3        ControlSealEventV3 = "WORKER_ACTIVATED"
 )
 
 var controlSealLifecycleOrderV3 = [...]ControlSealEventV3{
@@ -215,8 +216,20 @@ func ValidateControlSealPreadPlanV3(plan []ControlSealPreadCallV3) error {
 		return fmt.Errorf("CSE3006: pread call count = %d, want 22", len(plan))
 	}
 	want := append(
-		ControlSealPreadPassV3(0, plan[0].Offset, plan[1].Offset, plan[2].Offset, plan[0].DestinationBase),
-		ControlSealPreadPassV3(1, plan[0].Offset, plan[1].Offset, plan[2].Offset, plan[0].DestinationBase)...,
+		ControlSealPreadPassV3(
+			0,
+			plan[0].Offset,
+			plan[1].Offset,
+			plan[2].Offset,
+			plan[0].DestinationBase,
+		),
+		ControlSealPreadPassV3(
+			1,
+			plan[0].Offset,
+			plan[1].Offset,
+			plan[2].Offset,
+			plan[0].DestinationBase,
+		)...,
 	)
 	var total uint64
 	seen := make(map[string]struct{}, len(plan))
@@ -231,7 +244,11 @@ func ValidateControlSealPreadPlanV3(plan []ControlSealPreadCallV3) error {
 		total += row.Length
 	}
 	if total != runtimeabi.ControlSealPreadBytesTotalV3 {
-		return fmt.Errorf("CSE3006: pread total = %d, want %d", total, runtimeabi.ControlSealPreadBytesTotalV3)
+		return fmt.Errorf(
+			"CSE3006: pread total = %d, want %d",
+			total,
+			runtimeabi.ControlSealPreadBytesTotalV3,
+		)
 	}
 	return nil
 }

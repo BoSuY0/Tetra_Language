@@ -62,11 +62,17 @@ func TestCSE3009C15ExecutionIdentityAndRawOutputUseActiveLineage(t *testing.T) {
 	}
 
 	verdict := canonicalJSONV6(t, map[string]any{
-		"attempt_binding_sha256":               hex.EncodeToString(identity.AttemptBindingSHA256[:]),
-		"execution_generation_id":              hex.EncodeToString(identity.ExecutionGenerationID[:]),
-		"head_commit":                          hex.EncodeToString(identity.HeadCommitSHA256[:]),
-		"source_tree_sha256":                   hex.EncodeToString(identity.SourceTreeSHA256[:]),
-		"validator_executable_binding_sha256":  hex.EncodeToString(identity.ValidatorExecutableBindingSHA256[:]),
+		"attempt_binding_sha256": hex.EncodeToString(
+			identity.AttemptBindingSHA256[:],
+		),
+		"execution_generation_id": hex.EncodeToString(
+			identity.ExecutionGenerationID[:],
+		),
+		"head_commit":        hex.EncodeToString(identity.HeadCommitSHA256[:]),
+		"source_tree_sha256": hex.EncodeToString(identity.SourceTreeSHA256[:]),
+		"validator_executable_binding_sha256": hex.EncodeToString(
+			identity.ValidatorExecutableBindingSHA256[:],
+		),
 		"control_seal_capture_contract_sha256": hex.EncodeToString(contract.SHA256[:]),
 		"dirty":                                false,
 	})

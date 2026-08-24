@@ -87,7 +87,17 @@ func TestRawBundleV2PreadPlanIsExactAndUnique(t *testing.T) {
 		}
 		seen[row.CallsiteID] = true
 	}
-	if total != 1_073_152 || !reflect.DeepEqual(plan[:11], execkernel.ControlSealPreadPassV3(0, 0x1000_0000, 0x1000_2000, 0x2000_0000, 0x4000_0000)) {
+	if total != 1_073_152 ||
+		!reflect.DeepEqual(
+			plan[:11],
+			execkernel.ControlSealPreadPassV3(
+				0,
+				0x1000_0000,
+				0x1000_2000,
+				0x2000_0000,
+				0x4000_0000,
+			),
+		) {
 		t.Fatalf("pread plan total/pass drifted: %d", total)
 	}
 	mutated := append([]execkernel.ControlSealPreadCallV3(nil), plan...)

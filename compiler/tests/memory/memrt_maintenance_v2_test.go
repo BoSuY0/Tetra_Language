@@ -29,7 +29,9 @@ func TestMemrtMaintenanceCompanionIsExactAndOutsideFullProvider(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("maintenance order = %v, want %v", got, want)
 	}
-	if digest := runtimeabi.MemoryRuntimeMaintenanceProviderDigestV1(); hex.EncodeToString(digest[:]) != runtimeabi.MemoryRuntimeMaintenanceProviderDigestV1Hex {
+	if digest := runtimeabi.MemoryRuntimeMaintenanceProviderDigestV1(); hex.EncodeToString(
+		digest[:],
+	) != runtimeabi.MemoryRuntimeMaintenanceProviderDigestV1Hex {
 		t.Fatalf("maintenance provider digest = %x", digest)
 	}
 	full := runtimeabi.RequiredMemoryRuntimeV2FullProviderSymbols()

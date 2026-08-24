@@ -373,7 +373,10 @@ func ParseCaptureReadyV1(wire []byte) (CaptureReadyV1, error) {
 		binary.LittleEndian.Uint64(wire[448:456]) != 4096 ||
 		binary.LittleEndian.Uint64(wire[456:464]) != MemoryTeardownPlanPageExtentBytesV5 ||
 		!allZeroV3(wire[496:512]) {
-		return CaptureReadyV1{}, newControlSealError("CSE3001", "CaptureReadyV1 fixed bytes mismatch")
+		return CaptureReadyV1{}, newControlSealError(
+			"CSE3001",
+			"CaptureReadyV1 fixed bytes mismatch",
+		)
 	}
 	record := CaptureReadyV1{
 		AttemptBindingSHA256:        controlSealDigestAt(wire, 32),
@@ -523,16 +526,36 @@ func (row ControlSealBootstrapDescriptorRowV1) marshalUnchecked() []byte {
 
 func parseControlSealDescriptorRowV1(wire []byte) ControlSealBootstrapDescriptorRowV1 {
 	row := ControlSealBootstrapDescriptorRowV1{
-		Ordinal: binary.LittleEndian.Uint32(wire[0:4]), Recipient: binary.LittleEndian.Uint32(wire[4:8]),
-		TargetFD: binary.LittleEndian.Uint32(wire[8:12]), Role: binary.LittleEndian.Uint32(wire[12:16]),
-		Access: binary.LittleEndian.Uint32(wire[16:20]), RawFGetFL: binary.LittleEndian.Uint32(wire[20:24]),
-		RawFGetFD: binary.LittleEndian.Uint32(wire[24:28]), InitialSeals: binary.LittleEndian.Uint32(wire[28:32]),
-		TerminalSeals: binary.LittleEndian.Uint32(wire[32:36]), StMode: binary.LittleEndian.Uint32(wire[36:40]),
-		StUID: binary.LittleEndian.Uint32(wire[40:44]), StNlink: binary.LittleEndian.Uint32(wire[44:48]),
-		StDev: binary.LittleEndian.Uint64(wire[48:56]), StIno: binary.LittleEndian.Uint64(wire[56:64]),
-		InitialSize: binary.LittleEndian.Uint64(wire[64:72]), TerminalSizeMin: binary.LittleEndian.Uint64(wire[72:80]),
-		TerminalSizeMax: binary.LittleEndian.Uint64(wire[80:88]), ObjectIdentitySHA256: controlSealDigestAt(wire, 88),
-		PolicyFlags: binary.LittleEndian.Uint32(wire[120:124]), StGID: binary.LittleEndian.Uint32(wire[124:128]),
+		Ordinal: binary.LittleEndian.Uint32(
+			wire[0:4],
+		), Recipient: binary.LittleEndian.Uint32(wire[4:8]),
+		TargetFD: binary.LittleEndian.Uint32(
+			wire[8:12],
+		), Role: binary.LittleEndian.Uint32(wire[12:16]),
+		Access: binary.LittleEndian.Uint32(
+			wire[16:20],
+		), RawFGetFL: binary.LittleEndian.Uint32(wire[20:24]),
+		RawFGetFD: binary.LittleEndian.Uint32(
+			wire[24:28],
+		), InitialSeals: binary.LittleEndian.Uint32(wire[28:32]),
+		TerminalSeals: binary.LittleEndian.Uint32(
+			wire[32:36],
+		), StMode: binary.LittleEndian.Uint32(wire[36:40]),
+		StUID: binary.LittleEndian.Uint32(
+			wire[40:44],
+		), StNlink: binary.LittleEndian.Uint32(wire[44:48]),
+		StDev: binary.LittleEndian.Uint64(
+			wire[48:56],
+		), StIno: binary.LittleEndian.Uint64(wire[56:64]),
+		InitialSize: binary.LittleEndian.Uint64(
+			wire[64:72],
+		), TerminalSizeMin: binary.LittleEndian.Uint64(wire[72:80]),
+		TerminalSizeMax: binary.LittleEndian.Uint64(
+			wire[80:88],
+		), ObjectIdentitySHA256: controlSealDigestAt(wire, 88),
+		PolicyFlags: binary.LittleEndian.Uint32(
+			wire[120:124],
+		), StGID: binary.LittleEndian.Uint32(wire[124:128]),
 	}
 	return row
 }
@@ -543,19 +566,129 @@ func parseControlSealDescriptorRowV1(wire []byte) ControlSealBootstrapDescriptor
 func CanonicalControlSealDescriptorRowsV1() [ControlSealDescriptorRowCountV1]ControlSealBootstrapDescriptorRowV1 {
 	na32, na64 := ControlSealNotApplicableU32, ControlSealNotApplicableU64
 	return [ControlSealDescriptorRowCountV1]ControlSealBootstrapDescriptorRowV1{
-		{Ordinal: 0, Recipient: 1, TargetFD: 198, Role: 1, Access: 1, InitialSeals: 0, TerminalSeals: 15, InitialSize: 0, TerminalSizeMin: 160, TerminalSizeMax: 160, PolicyFlags: 285},
-		{Ordinal: 1, Recipient: 1, TargetFD: 197, Role: 2, Access: 2, InitialSeals: na32, TerminalSeals: na32, InitialSize: na64, TerminalSizeMin: na64, TerminalSizeMax: na64, PolicyFlags: 16},
-		{Ordinal: 2, Recipient: 1, TargetFD: 196, Role: 3, Access: 6, InitialSeals: na32, TerminalSeals: na32, InitialSize: na64, TerminalSizeMin: na64, TerminalSizeMax: na64, PolicyFlags: 240},
-		{Ordinal: 3, Recipient: 2, TargetFD: 192, Role: 4, Access: 3, InitialSeals: 0, TerminalSeals: 15, InitialSize: 0, TerminalSizeMin: 160, TerminalSizeMax: 160, PolicyFlags: 31},
-		{Ordinal: 4, Recipient: 2, TargetFD: 193, Role: 5, Access: 4, InitialSeals: na32, TerminalSeals: na32, InitialSize: 1, TerminalSizeMin: 1, TerminalSizeMax: 1, PolicyFlags: 20},
-		{Ordinal: 5, Recipient: 2, TargetFD: 194, Role: 6, Access: 4, InitialSeals: na32, TerminalSeals: na32, InitialSize: 1, TerminalSizeMin: 1, TerminalSizeMax: 1, PolicyFlags: 20},
-		{Ordinal: 6, Recipient: 2, TargetFD: 197, Role: 7, Access: 5, InitialSeals: 0, TerminalSeals: 15, InitialSize: 0, TerminalSizeMin: ControlSealSnapshotContainerBytesV1, TerminalSizeMax: ControlSealSnapshotContainerBytesV1, PolicyFlags: 284},
-		{Ordinal: 7, Recipient: 2, TargetFD: 198, Role: 8, Access: 5, InitialSeals: 0, TerminalSeals: 15, InitialSize: 0, TerminalSizeMin: 1, TerminalSizeMax: 65_536, PolicyFlags: 284},
-		{Ordinal: 8, Recipient: 2, TargetFD: 199, Role: 9, Access: 7, InitialSeals: na32, TerminalSeals: na32, InitialSize: na64, TerminalSizeMin: na64, TerminalSizeMax: na64, PolicyFlags: 240},
+		{
+			Ordinal:         0,
+			Recipient:       1,
+			TargetFD:        198,
+			Role:            1,
+			Access:          1,
+			InitialSeals:    0,
+			TerminalSeals:   15,
+			InitialSize:     0,
+			TerminalSizeMin: 160,
+			TerminalSizeMax: 160,
+			PolicyFlags:     285,
+		},
+		{
+			Ordinal:         1,
+			Recipient:       1,
+			TargetFD:        197,
+			Role:            2,
+			Access:          2,
+			InitialSeals:    na32,
+			TerminalSeals:   na32,
+			InitialSize:     na64,
+			TerminalSizeMin: na64,
+			TerminalSizeMax: na64,
+			PolicyFlags:     16,
+		},
+		{
+			Ordinal:         2,
+			Recipient:       1,
+			TargetFD:        196,
+			Role:            3,
+			Access:          6,
+			InitialSeals:    na32,
+			TerminalSeals:   na32,
+			InitialSize:     na64,
+			TerminalSizeMin: na64,
+			TerminalSizeMax: na64,
+			PolicyFlags:     240,
+		},
+		{
+			Ordinal:         3,
+			Recipient:       2,
+			TargetFD:        192,
+			Role:            4,
+			Access:          3,
+			InitialSeals:    0,
+			TerminalSeals:   15,
+			InitialSize:     0,
+			TerminalSizeMin: 160,
+			TerminalSizeMax: 160,
+			PolicyFlags:     31,
+		},
+		{
+			Ordinal:         4,
+			Recipient:       2,
+			TargetFD:        193,
+			Role:            5,
+			Access:          4,
+			InitialSeals:    na32,
+			TerminalSeals:   na32,
+			InitialSize:     1,
+			TerminalSizeMin: 1,
+			TerminalSizeMax: 1,
+			PolicyFlags:     20,
+		},
+		{
+			Ordinal:         5,
+			Recipient:       2,
+			TargetFD:        194,
+			Role:            6,
+			Access:          4,
+			InitialSeals:    na32,
+			TerminalSeals:   na32,
+			InitialSize:     1,
+			TerminalSizeMin: 1,
+			TerminalSizeMax: 1,
+			PolicyFlags:     20,
+		},
+		{
+			Ordinal:         6,
+			Recipient:       2,
+			TargetFD:        197,
+			Role:            7,
+			Access:          5,
+			InitialSeals:    0,
+			TerminalSeals:   15,
+			InitialSize:     0,
+			TerminalSizeMin: ControlSealSnapshotContainerBytesV1,
+			TerminalSizeMax: ControlSealSnapshotContainerBytesV1,
+			PolicyFlags:     284,
+		},
+		{
+			Ordinal:         7,
+			Recipient:       2,
+			TargetFD:        198,
+			Role:            8,
+			Access:          5,
+			InitialSeals:    0,
+			TerminalSeals:   15,
+			InitialSize:     0,
+			TerminalSizeMin: 1,
+			TerminalSizeMax: 65_536,
+			PolicyFlags:     284,
+		},
+		{
+			Ordinal:         8,
+			Recipient:       2,
+			TargetFD:        199,
+			Role:            9,
+			Access:          7,
+			InitialSeals:    na32,
+			TerminalSeals:   na32,
+			InitialSize:     na64,
+			TerminalSizeMin: na64,
+			TerminalSizeMax: na64,
+			PolicyFlags:     240,
+		},
 	}
 }
 
-func validateControlSealDescriptorRowsV1(rows [ControlSealDescriptorRowCountV1]ControlSealBootstrapDescriptorRowV1) error {
+func validateControlSealDescriptorRowsV1(
+	rows [ControlSealDescriptorRowCountV1]ControlSealBootstrapDescriptorRowV1,
+) error {
 	want := CanonicalControlSealDescriptorRowsV1()
 	targets := map[uint32]map[uint32]struct{}{}
 	for index, row := range rows {
@@ -564,15 +697,25 @@ func validateControlSealDescriptorRowsV1(rows [ControlSealDescriptorRowCountV1]C
 			row.TargetFD != static.TargetFD || row.Role != static.Role ||
 			row.Access != static.Access || row.InitialSeals != static.InitialSeals ||
 			row.TerminalSeals != static.TerminalSeals || row.PolicyFlags != static.PolicyFlags {
-			return newControlSealError("CSE3002", fmt.Sprintf("capability row %d static matrix mismatch", index))
+			return newControlSealError(
+				"CSE3002",
+				fmt.Sprintf("capability row %d static matrix mismatch", index),
+			)
 		}
 		if row.RawFGetFD&1 == 0 || controlSealDigestIsZero(row.ObjectIdentitySHA256) ||
 			row.TerminalSizeMin > row.TerminalSizeMax {
-			return newControlSealError("CSE3002", fmt.Sprintf("capability row %d identity mismatch", index))
+			return newControlSealError(
+				"CSE3002",
+				fmt.Sprintf("capability row %d identity mismatch", index),
+			)
 		}
 		if index == 4 || index == 5 {
-			if row.InitialSize == 0 || row.TerminalSizeMin != row.InitialSize || row.TerminalSizeMax != row.InitialSize {
-				return newControlSealError("CSE3002", fmt.Sprintf("immutable row %d size drift", index))
+			if row.InitialSize == 0 || row.TerminalSizeMin != row.InitialSize ||
+				row.TerminalSizeMax != row.InitialSize {
+				return newControlSealError(
+					"CSE3002",
+					fmt.Sprintf("immutable row %d size drift", index),
+				)
 			}
 		} else if row.InitialSize != static.InitialSize || row.TerminalSizeMin != static.TerminalSizeMin ||
 			row.TerminalSizeMax != static.TerminalSizeMax {
@@ -611,7 +754,11 @@ type ControlSealBootstrapCapabilityEnvelopeV1 struct {
 }
 
 func (record ControlSealBootstrapCapabilityEnvelopeV1) DescriptorTableDigestV1() [32]byte {
-	preimage := make([]byte, 0, 32+32+4+ControlSealDescriptorRowCountV1*ControlSealDescriptorRowBytesV1)
+	preimage := make(
+		[]byte,
+		0,
+		32+32+4+ControlSealDescriptorRowCountV1*ControlSealDescriptorRowBytesV1,
+	)
 	preimage = append(preimage, record.AttemptBindingSHA256[:]...)
 	preimage = append(preimage, record.ExecutionGenerationID[:]...)
 	var count [4]byte
@@ -634,7 +781,8 @@ func (record ControlSealBootstrapCapabilityEnvelopeV1) validate() error {
 	); err != nil {
 		return err
 	}
-	if record.TerminalDeadlineMonotonicNS == 0 || record.ControllerPID == 0 || record.ControllerTID == 0 {
+	if record.TerminalDeadlineMonotonicNS == 0 || record.ControllerPID == 0 ||
+		record.ControllerTID == 0 {
 		return newControlSealError("CSE3002", "bootstrap identity or deadline is zero")
 	}
 	if err := validateControlSealDescriptorRowsV1(record.Rows); err != nil {
@@ -687,39 +835,85 @@ func (record ControlSealBootstrapCapabilityEnvelopeV1) MarshalBinary() ([]byte, 
 	return wire, nil
 }
 
-func ParseControlSealBootstrapCapabilityEnvelopeV1(wire []byte) (ControlSealBootstrapCapabilityEnvelopeV1, error) {
+func ParseControlSealBootstrapCapabilityEnvelopeV1(
+	wire []byte,
+) (ControlSealBootstrapCapabilityEnvelopeV1, error) {
 	if len(wire) != ControlSealBootstrapEnvelopeBytesV1 || string(wire[0:8]) != "T4CSBSP1" ||
-		binary.LittleEndian.Uint32(wire[8:12]) != 1 || binary.LittleEndian.Uint32(wire[12:16]) != 2048 ||
-		binary.LittleEndian.Uint32(wire[16:20]) != 512 || binary.LittleEndian.Uint32(wire[20:24]) != 128 ||
-		binary.LittleEndian.Uint32(wire[24:28]) != 9 || binary.LittleEndian.Uint32(wire[28:32]) != 0x1f ||
-		binary.LittleEndian.Uint32(wire[32:36]) != 3 || binary.LittleEndian.Uint32(wire[36:40]) != 6 ||
-		binary.LittleEndian.Uint32(wire[40:44]) != 0 || binary.LittleEndian.Uint32(wire[44:48]) != 3 ||
-		binary.LittleEndian.Uint32(wire[448:452]) != 0 || binary.LittleEndian.Uint32(wire[452:456]) != 1 ||
-		binary.LittleEndian.Uint32(wire[456:460]) != 199 || binary.LittleEndian.Uint32(wire[460:464]) != 3 ||
-		binary.LittleEndian.Uint32(wire[464:468]) != 3 || binary.LittleEndian.Uint32(wire[468:472]) != 7 ||
+		binary.LittleEndian.Uint32(
+			wire[8:12],
+		) != 1 || binary.LittleEndian.Uint32(wire[12:16]) != 2048 ||
+		binary.LittleEndian.Uint32(
+			wire[16:20],
+		) != 512 || binary.LittleEndian.Uint32(wire[20:24]) != 128 ||
+		binary.LittleEndian.Uint32(
+			wire[24:28],
+		) != 9 || binary.LittleEndian.Uint32(wire[28:32]) != 0x1f ||
+		binary.LittleEndian.Uint32(
+			wire[32:36],
+		) != 3 || binary.LittleEndian.Uint32(wire[36:40]) != 6 ||
+		binary.LittleEndian.Uint32(
+			wire[40:44],
+		) != 0 || binary.LittleEndian.Uint32(wire[44:48]) != 3 ||
+		binary.LittleEndian.Uint32(
+			wire[448:452],
+		) != 0 || binary.LittleEndian.Uint32(wire[452:456]) != 1 ||
+		binary.LittleEndian.Uint32(
+			wire[456:460],
+		) != 199 || binary.LittleEndian.Uint32(wire[460:464]) != 3 ||
+		binary.LittleEndian.Uint32(
+			wire[464:468],
+		) != 3 || binary.LittleEndian.Uint32(wire[468:472]) != 7 ||
 		!allZeroV3(wire[504:512]) || !allZeroV3(wire[1664:2048]) {
-		return ControlSealBootstrapCapabilityEnvelopeV1{}, newControlSealError("CSE3002", "bootstrap envelope fixed bytes mismatch")
+		return ControlSealBootstrapCapabilityEnvelopeV1{}, newControlSealError(
+			"CSE3002",
+			"bootstrap envelope fixed bytes mismatch",
+		)
 	}
 	record := ControlSealBootstrapCapabilityEnvelopeV1{
-		AttemptBindingSHA256: controlSealDigestAt(wire, 48), ExecutionGenerationID: controlSealDigestAt(wire, 80),
-		CandidateTraceReceiptSHA256: controlSealDigestAt(wire, 112), WorkerTraceReceiptSHA256: controlSealDigestAt(wire, 144),
-		TraceReceiptPairSHA256: controlSealDigestAt(wire, 176), CandidateIdentitySHA256: controlSealDigestAt(wire, 208),
-		WorkerIdentitySHA256: controlSealDigestAt(wire, 240), ControllerIdentitySHA256: controlSealDigestAt(wire, 272),
-		CaptureContractSHA256: controlSealDigestAt(wire, 304), DescriptorTableSHA256: controlSealDigestAt(wire, 336),
-		SourceTreeSHA256: controlSealDigestAt(wire, 368), HeadCommitSHA256: controlSealDigestAt(wire, 400),
+		AttemptBindingSHA256: controlSealDigestAt(
+			wire,
+			48,
+		), ExecutionGenerationID: controlSealDigestAt(wire, 80),
+		CandidateTraceReceiptSHA256: controlSealDigestAt(
+			wire,
+			112,
+		), WorkerTraceReceiptSHA256: controlSealDigestAt(wire, 144),
+		TraceReceiptPairSHA256: controlSealDigestAt(
+			wire,
+			176,
+		), CandidateIdentitySHA256: controlSealDigestAt(wire, 208),
+		WorkerIdentitySHA256: controlSealDigestAt(
+			wire,
+			240,
+		), ControllerIdentitySHA256: controlSealDigestAt(wire, 272),
+		CaptureContractSHA256: controlSealDigestAt(
+			wire,
+			304,
+		), DescriptorTableSHA256: controlSealDigestAt(wire, 336),
+		SourceTreeSHA256: controlSealDigestAt(
+			wire,
+			368,
+		), HeadCommitSHA256: controlSealDigestAt(wire, 400),
 		TerminalDeadlineMonotonicNS: binary.LittleEndian.Uint64(wire[432:440]),
-		ControllerPID:               binary.LittleEndian.Uint32(wire[440:444]), ControllerTID: binary.LittleEndian.Uint32(wire[444:448]),
+		ControllerPID: binary.LittleEndian.Uint32(
+			wire[440:444],
+		), ControllerTID: binary.LittleEndian.Uint32(wire[444:448]),
 		CaptureReadySHA256: controlSealDigestAt(wire, 472),
 	}
 	for index := range record.Rows {
-		record.Rows[index] = parseControlSealDescriptorRowV1(wire[512+index*128 : 512+(index+1)*128])
+		record.Rows[index] = parseControlSealDescriptorRowV1(
+			wire[512+index*128 : 512+(index+1)*128],
+		)
 	}
 	canonical, err := record.MarshalBinary()
 	if err != nil || !bytes.Equal(wire, canonical) {
 		if err != nil {
 			return ControlSealBootstrapCapabilityEnvelopeV1{}, err
 		}
-		return ControlSealBootstrapCapabilityEnvelopeV1{}, newControlSealError("CSE3002", "bootstrap envelope is not canonical")
+		return ControlSealBootstrapCapabilityEnvelopeV1{}, newControlSealError(
+			"CSE3002",
+			"bootstrap envelope is not canonical",
+		)
 	}
 	return record, nil
 }
@@ -1561,7 +1755,10 @@ func (record CaptureFdTransferV1) marshalWithTransferDigest(digest [32]byte) []b
 }
 
 func (record CaptureFdTransferV1) ComputedTransferSHA256V1() [32]byte {
-	return controlSealDigest("tetra.control-seal.proc-fd-transfer.v1\x00", record.marshalWithTransferDigest([32]byte{}))
+	return controlSealDigest(
+		"tetra.control-seal.proc-fd-transfer.v1\x00",
+		record.marshalWithTransferDigest([32]byte{}),
+	)
 }
 
 func (record CaptureFdTransferV1) validate() error {
@@ -1600,16 +1797,35 @@ func (record CaptureFdTransferV1) MarshalBinary() ([]byte, error) {
 
 func ParseCaptureFdTransferV1(wire []byte) (CaptureFdTransferV1, error) {
 	if len(wire) != 512 || binary.LittleEndian.Uint32(wire[0:4]) != 1 ||
-		binary.LittleEndian.Uint32(wire[4:8]) != 512 || binary.LittleEndian.Uint32(wire[8:12]) != 7 ||
+		binary.LittleEndian.Uint32(
+			wire[4:8],
+		) != 512 || binary.LittleEndian.Uint32(wire[8:12]) != 7 ||
 		binary.LittleEndian.Uint32(wire[12:16]) != 7 {
-		return CaptureFdTransferV1{}, newControlSealError("CSE3003", "proc transfer fixed bytes mismatch")
+		return CaptureFdTransferV1{}, newControlSealError(
+			"CSE3003",
+			"proc transfer fixed bytes mismatch",
+		)
 	}
 	record := CaptureFdTransferV1{
-		AttemptBindingSHA256: controlSealDigestAt(wire, 16), ExecutionGenerationID: controlSealDigestAt(wire, 48),
-		ProcBindingSHA256: controlSealDigestAt(wire, 80), CandidateImageSHA256: controlSealDigestAt(wire, 112),
-		WorkerImageSHA256: controlSealDigestAt(wire, 144), CandidateTGID: binary.LittleEndian.Uint32(wire[176:180]),
-		WorkerTGID: binary.LittleEndian.Uint32(wire[180:184]), CandidateStarttime: binary.LittleEndian.Uint64(wire[184:192]),
-		TransferSHA256: controlSealDigestAt(wire, 416), ChannelPairSHA256: controlSealDigestAt(wire, 448),
+		AttemptBindingSHA256: controlSealDigestAt(
+			wire,
+			16,
+		), ExecutionGenerationID: controlSealDigestAt(wire, 48),
+		ProcBindingSHA256: controlSealDigestAt(
+			wire,
+			80,
+		), CandidateImageSHA256: controlSealDigestAt(wire, 112),
+		WorkerImageSHA256: controlSealDigestAt(
+			wire,
+			144,
+		), CandidateTGID: binary.LittleEndian.Uint32(wire[176:180]),
+		WorkerTGID: binary.LittleEndian.Uint32(
+			wire[180:184],
+		), CandidateStarttime: binary.LittleEndian.Uint64(wire[184:192]),
+		TransferSHA256: controlSealDigestAt(
+			wire,
+			416,
+		), ChannelPairSHA256: controlSealDigestAt(wire, 448),
 		CandidateControlCloseProofSHA256: controlSealDigestAt(wire, 480),
 	}
 	for index := range record.OrderedFDIdentitySHA256 {
@@ -1620,7 +1836,10 @@ func ParseCaptureFdTransferV1(wire []byte) (CaptureFdTransferV1, error) {
 	}
 	canonical, _ := record.MarshalBinary()
 	if !bytes.Equal(wire, canonical) {
-		return CaptureFdTransferV1{}, newControlSealError("CSE3003", "proc transfer is not canonical")
+		return CaptureFdTransferV1{}, newControlSealError(
+			"CSE3003",
+			"proc transfer is not canonical",
+		)
 	}
 	return record, nil
 }
@@ -1983,20 +2202,50 @@ func (record CaptureWorkerStartV3) MarshalBinary() ([]byte, error) {
 
 func ParseCaptureWorkerStartV3(wire []byte) (CaptureWorkerStartV3, error) {
 	if len(wire) != 512 || string(wire[:8]) != "T4CSACT3" ||
-		binary.LittleEndian.Uint32(wire[8:12]) != 3 || binary.LittleEndian.Uint32(wire[12:16]) != 512 ||
-		binary.LittleEndian.Uint32(wire[16:20]) != 0x0f || binary.LittleEndian.Uint32(wire[20:24]) != 7 ||
-		binary.LittleEndian.Uint32(wire[24:28]) != 2 || binary.LittleEndian.Uint32(wire[28:32]) != 11 ||
+		binary.LittleEndian.Uint32(
+			wire[8:12],
+		) != 3 || binary.LittleEndian.Uint32(wire[12:16]) != 512 ||
+		binary.LittleEndian.Uint32(
+			wire[16:20],
+		) != 0x0f || binary.LittleEndian.Uint32(wire[20:24]) != 7 ||
+		binary.LittleEndian.Uint32(
+			wire[24:28],
+		) != 2 || binary.LittleEndian.Uint32(wire[28:32]) != 11 ||
 		binary.LittleEndian.Uint64(wire[456:464]) != 1 || !allZeroV3(wire[496:512]) {
-		return CaptureWorkerStartV3{}, newControlSealError("CSE3005", "worker activation fixed bytes mismatch")
+		return CaptureWorkerStartV3{}, newControlSealError(
+			"CSE3005",
+			"worker activation fixed bytes mismatch",
+		)
 	}
 	record := CaptureWorkerStartV3{
-		AttemptBindingSHA256: controlSealDigestAt(wire, 32), ExecutionGenerationID: controlSealDigestAt(wire, 64),
-		CandidateIdentitySHA256: controlSealDigestAt(wire, 96), WorkerProcReadySHA256: controlSealDigestAt(wire, 128),
-		ControllerIdentitySHA256: controlSealDigestAt(wire, 160), TraceReceiptPairSHA256: controlSealDigestAt(wire, 192),
-		BootstrapEnvelopeSHA256: controlSealDigestAt(wire, 224), BootstrapCommitSHA256: controlSealDigestAt(wire, 256),
-		ProcBindingSHA256: controlSealDigestAt(wire, 288), ProcTransferSHA256: controlSealDigestAt(wire, 320),
-		ProcAdoptionAckSHA256: controlSealDigestAt(wire, 352), StopObservationSHA256: controlSealDigestAt(wire, 384),
-		CaptureContractSHA256: controlSealDigestAt(wire, 416), CaptureDeadlineMonotonicNS: binary.LittleEndian.Uint64(wire[448:456]),
+		AttemptBindingSHA256: controlSealDigestAt(
+			wire,
+			32,
+		), ExecutionGenerationID: controlSealDigestAt(wire, 64),
+		CandidateIdentitySHA256: controlSealDigestAt(
+			wire,
+			96,
+		), WorkerProcReadySHA256: controlSealDigestAt(wire, 128),
+		ControllerIdentitySHA256: controlSealDigestAt(
+			wire,
+			160,
+		), TraceReceiptPairSHA256: controlSealDigestAt(wire, 192),
+		BootstrapEnvelopeSHA256: controlSealDigestAt(
+			wire,
+			224,
+		), BootstrapCommitSHA256: controlSealDigestAt(wire, 256),
+		ProcBindingSHA256: controlSealDigestAt(
+			wire,
+			288,
+		), ProcTransferSHA256: controlSealDigestAt(wire, 320),
+		ProcAdoptionAckSHA256: controlSealDigestAt(
+			wire,
+			352,
+		), StopObservationSHA256: controlSealDigestAt(wire, 384),
+		CaptureContractSHA256: controlSealDigestAt(
+			wire,
+			416,
+		), CaptureDeadlineMonotonicNS: binary.LittleEndian.Uint64(wire[448:456]),
 		SnapshotContainerAuthorityBindingSHA256: controlSealDigestAt(wire, 464),
 	}
 	canonical, err := record.MarshalBinary()
@@ -2004,7 +2253,10 @@ func ParseCaptureWorkerStartV3(wire []byte) (CaptureWorkerStartV3, error) {
 		if err != nil {
 			return CaptureWorkerStartV3{}, err
 		}
-		return CaptureWorkerStartV3{}, newControlSealError("CSE3005", "worker activation is not canonical")
+		return CaptureWorkerStartV3{}, newControlSealError(
+			"CSE3005",
+			"worker activation is not canonical",
+		)
 	}
 	return record, nil
 }
@@ -2058,10 +2310,15 @@ func (record MemrtControlSealReceiptV1) MarshalBinary() ([]byte, error) {
 
 func ParseMemrtControlSealReceiptV1(wire []byte) (MemrtControlSealReceiptV1, error) {
 	if len(wire) != 160 || binary.LittleEndian.Uint32(wire[0:4]) != 1 ||
-		binary.LittleEndian.Uint32(wire[4:8]) != 160 || binary.LittleEndian.Uint64(wire[40:48]) != 4096 ||
+		binary.LittleEndian.Uint32(
+			wire[4:8],
+		) != 160 || binary.LittleEndian.Uint64(wire[40:48]) != 4096 ||
 		binary.LittleEndian.Uint32(wire[48:52]) != ControlSealRequiredSealsV1 ||
 		binary.LittleEndian.Uint32(wire[52:56]) != 0 {
-		return MemrtControlSealReceiptV1{}, newControlSealError("CSE3001", "memrt terminal receipt fixed bytes mismatch")
+		return MemrtControlSealReceiptV1{}, newControlSealError(
+			"CSE3001",
+			"memrt terminal receipt fixed bytes mismatch",
+		)
 	}
 	record := MemrtControlSealReceiptV1{
 		LifecycleGeneration: binary.LittleEndian.Uint64(wire[8:16]),
@@ -2069,7 +2326,10 @@ func ParseMemrtControlSealReceiptV1(wire []byte) (MemrtControlSealReceiptV1, err
 		TerminalControl:     binary.LittleEndian.Uint64(wire[24:32]),
 		ControlBase:         binary.LittleEndian.Uint64(wire[32:40]),
 		Sequence:            binary.LittleEndian.Uint64(wire[56:64]),
-		ControlSHA256:       controlSealDigestAt(wire, 64), EvidenceSHA256: controlSealDigestAt(wire, 96),
+		ControlSHA256: controlSealDigestAt(
+			wire,
+			64,
+		), EvidenceSHA256: controlSealDigestAt(wire, 96),
 		PlanExtentSHA256: controlSealDigestAt(wire, 128),
 	}
 	canonical, err := record.MarshalBinary()
@@ -2077,7 +2337,10 @@ func ParseMemrtControlSealReceiptV1(wire []byte) (MemrtControlSealReceiptV1, err
 		if err != nil {
 			return MemrtControlSealReceiptV1{}, err
 		}
-		return MemrtControlSealReceiptV1{}, newControlSealError("CSE3001", "memrt terminal receipt is not canonical")
+		return MemrtControlSealReceiptV1{}, newControlSealError(
+			"CSE3001",
+			"memrt terminal receipt is not canonical",
+		)
 	}
 	return record, nil
 }

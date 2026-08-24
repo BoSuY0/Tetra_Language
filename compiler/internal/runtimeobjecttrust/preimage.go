@@ -29,7 +29,8 @@ func VerifyPreinjectionV1(
 	entry ManifestEntryV1,
 	sites []PrivilegedSiteV1,
 ) (VerifiedPreimageV1, error) {
-	if len(privateWire) == 0 || len(privateWire) > 64<<20 || uint64(len(privateWire)) != entry.PreinjectionWireBytes {
+	if len(privateWire) == 0 || len(privateWire) > 64<<20 ||
+		uint64(len(privateWire)) != entry.PreinjectionWireBytes {
 		return VerifiedPreimageV1{}, contentMismatchV1("pre-injection wire extent mismatch")
 	}
 	wireDigest := sha256.Sum256(privateWire)
@@ -39,7 +40,9 @@ func VerifyPreinjectionV1(
 	if declaration.Role != entry.Role || declaration.Profile != entry.Profile ||
 		declaration.Target != entry.Target || declaration.GeneratorVersion != entry.GeneratorVersion ||
 		declaration.RequirementBits != entry.RequirementBits {
-		return VerifiedPreimageV1{}, declarationErrorV1("declaration identity does not match manifest entry")
+		return VerifiedPreimageV1{}, declarationErrorV1(
+			"declaration identity does not match manifest entry",
+		)
 	}
 	declarationBytes, err := MarshalDeclarationV1(declaration)
 	if err != nil {
@@ -59,7 +62,9 @@ func VerifyPreinjectionV1(
 	}
 	if uint32(len(declaration.ClosedTargets)) != entry.AllowedTargetCount ||
 		!digestEqualV1(closedTargetDigest, entry.AllowedTargetSetDigest) {
-		return VerifiedPreimageV1{}, declarationErrorV1("closed target set does not match manifest entry")
+		return VerifiedPreimageV1{}, declarationErrorV1(
+			"closed target set does not match manifest entry",
+		)
 	}
 	object, err := tobj.ParseObject(privateWire)
 	if err != nil {
@@ -68,7 +73,8 @@ func VerifyPreinjectionV1(
 	if object.Target != TargetNameV1(entry.Target) || object.Module != entry.Module {
 		return VerifiedPreimageV1{}, contentMismatchV1("TOBJ target or module mismatch")
 	}
-	if object.RequirementProfile == nil || uint64(object.RequirementProfile.Requirements) != entry.RequirementBits {
+	if object.RequirementProfile == nil ||
+		uint64(object.RequirementProfile.Requirements) != entry.RequirementBits {
 		return VerifiedPreimageV1{}, declarationErrorV1("TOBJ requirement bits mismatch")
 	}
 	table, err := tobj.ObjectContractTableBytesV1(*object.RequirementProfile)
@@ -81,14 +87,19 @@ func VerifyPreinjectionV1(
 		!digestEqualV1(tableDigest, entry.ObjectTableImageDigest) {
 		return VerifiedPreimageV1{}, declarationErrorV1("TOBJ table image mismatch")
 	}
-	if uint32(len(object.Code)) != entry.CodeBytes || uint32(len(object.RData)) != entry.RDataBytes ||
+	if uint32(len(object.Code)) != entry.CodeBytes ||
+		uint32(len(object.RData)) != entry.RDataBytes ||
 		uint32(len(object.Data)) != entry.DataBytes ||
 		!digestEqualV1(sha256.Sum256(object.Code), entry.CodeDigest) ||
 		!digestEqualV1(sha256.Sum256(object.RData), entry.RDataDigest) ||
 		!digestEqualV1(sha256.Sum256(object.Data), entry.DataDigest) {
 		return VerifiedPreimageV1{}, contentMismatchV1("TOBJ section extent or digest mismatch")
 	}
-	relocations, err := CanonicalOrdinaryRelocationsV1(object, entry.Role, declaration.ClosedTargets)
+	relocations, err := CanonicalOrdinaryRelocationsV1(
+		object,
+		entry.Role,
+		declaration.ClosedTargets,
+	)
 	if err != nil {
 		return VerifiedPreimageV1{}, err
 	}
@@ -112,7 +123,10 @@ func VerifyPreinjectionV1(
 		instructionStart := int(site.InstructionOffset)
 		instructionEnd := instructionStart + int(site.InstructionBytes)
 		if instructionStart < 0 || instructionEnd > len(object.Code) {
-			return VerifiedPreimageV1{}, instructionViolationV1("site %d instruction is outside Code", siteIndex)
+			return VerifiedPreimageV1{}, instructionViolationV1(
+				"site %d instruction is outside Code",
+				siteIndex,
+			)
 		}
 		var template []byte
 		switch site.PatchKind {
@@ -121,15 +135,24 @@ func VerifyPreinjectionV1(
 		case PatchX64CallRel32V1:
 			template = []byte{0xe8, 0, 0, 0, 0}
 		default:
-			return VerifiedPreimageV1{}, instructionViolationV1("site %d patch kind is invalid", siteIndex)
+			return VerifiedPreimageV1{}, instructionViolationV1(
+				"site %d patch kind is invalid",
+				siteIndex,
+			)
 		}
 		if !bytes.Equal(object.Code[instructionStart:instructionEnd], template) {
-			return VerifiedPreimageV1{}, instructionViolationV1("site %d instruction template mismatch", siteIndex)
+			return VerifiedPreimageV1{}, instructionViolationV1(
+				"site %d instruction template mismatch",
+				siteIndex,
+			)
 		}
 		patchStart := uint64(site.PatchOffset)
 		patchEnd := patchStart + uint64(site.PatchWidth)
 		if !allZeroV1(object.Code[patchStart:patchEnd]) {
-			return VerifiedPreimageV1{}, placeholderMismatchV1("site %d placeholder is nonzero", siteIndex)
+			return VerifiedPreimageV1{}, placeholderMismatchV1(
+				"site %d placeholder is nonzero",
+				siteIndex,
+			)
 		}
 		for relocationIndex, relocation := range object.Relocs {
 			ordinaryStart := uint64(relocation.At)
@@ -145,8 +168,11 @@ func VerifyPreinjectionV1(
 	}
 	if entry.EvidenceStopSyscallOffset != 0 {
 		offset := entry.EvidenceStopSyscallOffset
-		if offset+2 > uint64(len(object.Code)) || !bytes.Equal(object.Code[offset:offset+2], []byte{0x0f, 0x05}) {
-			return VerifiedPreimageV1{}, instructionViolationV1("pinned evidence-stop syscall mismatch")
+		if offset+2 > uint64(len(object.Code)) ||
+			!bytes.Equal(object.Code[offset:offset+2], []byte{0x0f, 0x05}) {
+			return VerifiedPreimageV1{}, instructionViolationV1(
+				"pinned evidence-stop syscall mismatch",
+			)
 		}
 	}
 	return VerifiedPreimageV1{

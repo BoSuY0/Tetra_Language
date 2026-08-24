@@ -130,7 +130,9 @@ func TestControlSealReceiptSealReadbackV2RejectsEveryAuthorityClass(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			mutated := append([]byte(nil), raw...)
 			mutate(mutated)
-			if _, err := ParseControlSealReceiptSealReadbackV2(mutated); ControlSealFailureCode(err) != "CSE3002" {
+			if _, err := ParseControlSealReceiptSealReadbackV2(mutated); ControlSealFailureCode(
+				err,
+			) != "CSE3002" {
 				t.Fatalf("failure = %v, want CSE3002", err)
 			}
 		})

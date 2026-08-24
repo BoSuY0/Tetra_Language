@@ -339,7 +339,12 @@ func buildLinuxX64FirstChildUncheckedV1(
 	return plan, nil
 }
 
-func appendArchPrctlV1(code *[]byte, operation uint32, pointerArgument bool, scalarArgument uint32) int {
+func appendArchPrctlV1(
+	code *[]byte,
+	operation uint32,
+	pointerArgument bool,
+	scalarArgument uint32,
+) int {
 	*code = append(*code, 0xb8, 0x9e, 0x00, 0x00, 0x00) // mov eax,158
 	*code = append(*code, 0xbf)
 	var raw [4]byte

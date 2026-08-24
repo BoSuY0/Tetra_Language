@@ -172,14 +172,25 @@ func (model *TransientDataFdLeaseModelV1) PublishSealedV1(rawFD int) error {
 	}
 	var stat syscall.Stat_t
 	if err := syscall.Fstat(rawFD, &stat); err != nil || stat.Size != int64(model.Lease.MappedBytes) ||
-		stat.Mode&syscall.S_IFMT != syscall.S_IFREG || stat.Nlink != 0 {
+		stat.Mode&syscall.S_IFMT != syscall.S_IFREG ||
+		stat.Nlink != 0 {
 		return fail(fmt.Errorf("TFD1014 memfd identity or exact extent mismatch"))
 	}
-	fdFlags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(rawFD), uintptr(syscall.F_GETFD), 0)
+	fdFlags, _, errno := syscall.Syscall(
+		syscall.SYS_FCNTL,
+		uintptr(rawFD),
+		uintptr(syscall.F_GETFD),
+		0,
+	)
 	if errno != 0 || fdFlags&syscall.FD_CLOEXEC == 0 {
 		return fail(fmt.Errorf("TFD1015 memfd lacks FD_CLOEXEC"))
 	}
-	openFlags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(rawFD), uintptr(syscall.F_GETFL), 0)
+	openFlags, _, errno := syscall.Syscall(
+		syscall.SYS_FCNTL,
+		uintptr(rawFD),
+		uintptr(syscall.F_GETFL),
+		0,
+	)
 	if errno != 0 || int(openFlags)&syscall.O_ACCMODE != syscall.O_RDWR ||
 		int(openFlags)&syscall.O_APPEND != 0 {
 		return fail(fmt.Errorf("TFD1016 memfd access flags mismatch"))
@@ -333,7 +344,8 @@ func (model *TransientDataFdLeaseModelV1) AcknowledgeRemoteCloseV1(handle uint64
 }
 
 func (model *TransientDataFdLeaseModelV1) ReapUncertainTransferV1(handle uint64) error {
-	if model == nil || !model.localClosed.Load() || model.disposition != IPCTransferOwnershipUncertainV1 {
+	if model == nil || !model.localClosed.Load() ||
+		model.disposition != IPCTransferOwnershipUncertainV1 {
 		return fmt.Errorf("TFD1011 uncertain transfer has no closed local authority")
 	}
 	return model.transitionV1(handle, TransientDataFdRemoteOwnedV1, TransientDataFdClosedV1)

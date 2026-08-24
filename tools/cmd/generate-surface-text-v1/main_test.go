@@ -23,7 +23,12 @@ func repositoryRootForTest(t *testing.T) string {
 
 func repositoryLock(t *testing.T) semanticLock {
 	t.Helper()
-	lock, err := readSemanticLock(filepath.Join(repositoryRootForTest(t), "docs/contracts/surface/text-semantic-input-lock.v1.json"))
+	lock, err := readSemanticLock(
+		filepath.Join(
+			repositoryRootForTest(t),
+			"docs/contracts/surface/text-semantic-input-lock.v1.json",
+		),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +98,9 @@ func TestAcquisitionPolicyRejectsRedirectRepresentationAndClaimDrift(t *testing.
 		}
 		if spec.URLPolicy == "unicode" {
 			candidate := entry
-			candidate.Redirects = []string{"https://example.invalid/Public/17.0.0/ucd/UnicodeData.txt"}
+			candidate.Redirects = []string{
+				"https://example.invalid/Public/17.0.0/ucd/UnicodeData.txt",
+			}
 			candidate.FinalURL = candidate.Redirects[0]
 			if err := verifyAcquisitionEntry(candidate, spec); err == nil {
 				t.Fatal("external Unicode redirect accepted")
@@ -158,14 +165,27 @@ func TestUnicodeCompactionPreservesSemanticMissingRows(t *testing.T) {
 }
 
 func TestArchiveInspectionRejectsTraversalAndPrefixEscape(t *testing.T) {
-	valid := gzipTar(t, []tarFixture{{name: "source-v1/", kind: tar.TypeDir}, {name: "source-v1/file.txt", data: []byte("content")}})
-	inventory, extracted, err := inspectGzipTar(valid, "source-v1/", 2,
-		map[string]byteIdentity{"file.txt": {Path: "file.txt", Bytes: 7, SHA256: digestHex([]byte("content"))}})
+	valid := gzipTar(
+		t,
+		[]tarFixture{
+			{name: "source-v1/", kind: tar.TypeDir},
+			{name: "source-v1/file.txt", data: []byte("content")},
+		},
+	)
+	inventory, extracted, err := inspectGzipTar(
+		valid,
+		"source-v1/",
+		2,
+		map[string]byteIdentity{
+			"file.txt": {Path: "file.txt", Bytes: 7, SHA256: digestHex([]byte("content"))},
+		},
+	)
 	if err != nil || string(extracted["file.txt"]) != "content" {
 		t.Fatalf("valid archive rejected: %v", err)
 	}
 	var decoded map[string]any
-	if err := json.Unmarshal(inventory, &decoded); err != nil || decoded["schema"] != "tetra.surface.text-tar-inventory.v1" {
+	if err := json.Unmarshal(inventory, &decoded); err != nil ||
+		decoded["schema"] != "tetra.surface.text-tar-inventory.v1" {
 		t.Fatalf("invalid archive inventory: %v", err)
 	}
 	for name, fixture := range map[string][]tarFixture{
@@ -198,7 +218,13 @@ func gzipTar(t *testing.T, fixtures []tarFixture) []byte {
 		if kind == 0 {
 			kind = tar.TypeReg
 		}
-		header := &tar.Header{Name: fixture.name, Typeflag: kind, Mode: 0o644, Size: int64(len(fixture.data)), Linkname: fixture.link}
+		header := &tar.Header{
+			Name:     fixture.name,
+			Typeflag: kind,
+			Mode:     0o644,
+			Size:     int64(len(fixture.data)),
+			Linkname: fixture.link,
+		}
 		if kind == tar.TypeDir || kind == tar.TypeSymlink {
 			header.Size = 0
 		}
@@ -250,7 +276,12 @@ func TestClosedLayoutGrammarRejectsUnlistedFormsAndBadIndices(t *testing.T) {
 		{"GPOS", 2, 2}, {"GPOS", 4, 1}, {"GPOS", 5, 1}, {"GPOS", 6, 1},
 	} {
 		if !allowedLayoutFormat(allowed.kind, allowed.lookupType, allowed.format) {
-			t.Fatalf("listed %s lookup %d format %d rejected", allowed.kind, allowed.lookupType, allowed.format)
+			t.Fatalf(
+				"listed %s lookup %d format %d rejected",
+				allowed.kind,
+				allowed.lookupType,
+				allowed.format,
+			)
 		}
 	}
 	for _, rejected := range []struct {
@@ -262,7 +293,12 @@ func TestClosedLayoutGrammarRejectsUnlistedFormsAndBadIndices(t *testing.T) {
 		{"UNKNOWN", 2, 2},
 	} {
 		if allowedLayoutFormat(rejected.kind, rejected.lookupType, rejected.format) {
-			t.Fatalf("unlisted %s lookup %d format %d accepted", rejected.kind, rejected.lookupType, rejected.format)
+			t.Fatalf(
+				"unlisted %s lookup %d format %d accepted",
+				rejected.kind,
+				rejected.lookupType,
+				rejected.format,
+			)
 		}
 	}
 
@@ -315,7 +351,10 @@ func TestContractGenerationIsAuthorityBoundAndRuntimeIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	physical, web, a11, runtimeSource, err := buildContractOutputs(semanticLock{}, verifiedInputs{TextPreimage: textPreimage, WebPreimage: webPreimage})
+	physical, web, a11, runtimeSource, err := buildContractOutputs(
+		semanticLock{},
+		verifiedInputs{TextPreimage: textPreimage, WebPreimage: webPreimage},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

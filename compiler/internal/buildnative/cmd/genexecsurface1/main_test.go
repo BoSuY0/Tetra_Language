@@ -1,6 +1,27 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestRenderDigestConstV1KeepsGeneratedLinesWithinLimit(t *testing.T) {
+	rendered, err := renderDigestConstV1(
+		"executionKernelSurfaceV1SourceSHA256",
+		strings.Repeat("a", 64),
+	)
+	if err != nil {
+		t.Fatalf("renderDigestConstV1: %v", err)
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(rendered, "\n"), "\n") {
+		if len(line) > 100 {
+			t.Fatalf("generated digest line is %d bytes: %q", len(line), line)
+		}
+	}
+	if _, err := renderDigestConstV1("bad", "abc"); err == nil {
+		t.Fatal("short digest accepted")
+	}
+}
 
 func TestValidateExecutionKernelSurfaceAssemblyReservesR15(t *testing.T) {
 	valid := []byte("\tmovq\t%r15, %rcx\n")

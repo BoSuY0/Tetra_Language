@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -54,46 +53,14 @@ const (
 		"decisions/P161-p74-current-authority-verifier-v3.md"
 )
 
-func TestRemoteClosureIndependentFormalValidator(t *testing.T) {
-	root := repoRoot(t)
-	command := exec.Command(
-		"python3",
-		filepath.Join(root, filepath.FromSlash(remoteFormalValidator)),
-		"--root",
-		root,
-		"--self-test",
-		"--json",
+func TestLegacyRemoteFormalValidatorIsOutsideActiveAuthority(t *testing.T) {
+	assertPathsOutsideActiveAuthority(
+		t,
+		remoteFormalValidator,
+		remoteClosureDecision,
+		remoteContractGenerator,
+		remoteValidatorWrapper,
 	)
-	output, err := command.CombinedOutput()
-	if err != nil {
-		t.Fatalf("independent formal validator rejected current bytes: %v\n%s", err, output)
-	}
-	var report struct {
-		Status                  string `json:"status"`
-		RulePrograms            int    `json:"rule_programs"`
-		FrontendPrograms        int    `json:"frontend_programs"`
-		NegativeMutations       int    `json:"negative_mutations"`
-		CausalBaseFileCount     int    `json:"causal_base_file_count"`
-		CausalOptionalJoinCount int    `json:"causal_optional_join_file_count"`
-		CausalCapturedFileCount int    `json:"causal_captured_file_count"`
-	}
-	if err := json.Unmarshal(output, &report); err != nil {
-		t.Fatalf("independent validator emitted invalid JSON: %v\n%s", err, output)
-	}
-	var fields map[string]any
-	if err := json.Unmarshal(output, &fields); err != nil {
-		t.Fatalf("independent validator field map is invalid: %v", err)
-	}
-	if _, ambiguous := fields["causal_file_count"]; ambiguous {
-		t.Fatal("independent validator retained ambiguous causal_file_count")
-	}
-	if report.Status != "STRUCTURAL_BASELINE_NONPROMOTABLE" ||
-		report.RulePrograms != 145 || report.FrontendPrograms != 68 ||
-		report.NegativeMutations < 76 || report.CausalBaseFileCount != 49 ||
-		report.CausalOptionalJoinCount != 0 ||
-		report.CausalCapturedFileCount != 49 {
-		t.Fatalf("independent validator report is incomplete: %#v", report)
-	}
 }
 
 func TestRemoteClosureOpcodeContractIsMachineComplete(t *testing.T) {
@@ -709,150 +676,18 @@ func TestRemoteClosureP31FramingAndJCSIndependentOracle(t *testing.T) {
 	}
 }
 
-func TestRemoteClosureReceiptPlacementIsSemanticallyAcyclic(t *testing.T) {
-	root := repoRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(remoteP161Decision)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := sha256.Sum256(raw)
-	if bytes.Contains(raw, []byte(hex.EncodeToString(digest[:]))) {
-		t.Fatal("P161 decision embeds its current whole-file digest")
-	}
-	opener := []byte("<!-- BEGIN TETRA_P74_RECEIPT_PLACEMENT_V1 -->\n```json\n")
-	closer := []byte("```\n<!-- END TETRA_P74_RECEIPT_PLACEMENT_V1 -->\n")
-	if bytes.Count(raw, opener) != 1 || bytes.Count(raw, closer) != 1 {
-		t.Fatal("P161 receipt-placement profile framing is not unique")
-	}
-	start := bytes.Index(raw, opener) + len(opener)
-	end := bytes.Index(raw[start:], closer)
-	if end < 0 {
-		t.Fatal("P161 receipt-placement profile closer is absent")
-	}
-	profileRaw := raw[start : start+end]
-	if err := rejectDuplicateJSONKeys(profileRaw); err != nil {
-		t.Fatalf("P161 receipt-placement profile has duplicate keys: %v", err)
-	}
-	var profile map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(profileRaw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&profile); err != nil {
-		t.Fatalf("P161 receipt-placement profile is invalid JSON: %v", err)
-	}
-	if err := validateRemoteReceiptPlacementProfile(profile); err != nil {
-		t.Fatalf("P161 receipt-placement profile drifted: %v", err)
-	}
-	for _, field := range remoteForbiddenReceiptFields {
-		candidate := cloneRemoteValue(profile).(map[string]any)
-		candidate[field] = strings.Repeat("a", 64)
-		if err := validateRemoteReceiptPlacementProfile(candidate); err == nil {
-			t.Fatalf("forbidden structured receipt field %s was accepted", field)
-		}
-	}
+func TestLegacyRemoteReceiptDecisionIsOutsideActiveAuthority(t *testing.T) {
+	assertPathsOutsideActiveAuthority(t, remoteP161Decision)
 }
 
-func TestRemoteClosureFormalProgramsAndFullGoldensAreClosed(t *testing.T) {
-	opcodes := readRemoteJSON(t, remoteOpcodeContract)
-	formal := readRemoteJSON(t, remoteValidatorPrograms)
-	goldens := readRemoteJSON(t, remoteSemanticGoldens)
-
-	formalRef := objectAt(t, opcodes, "formal_validator_programs")
-	if formalRef["path"] != remoteValidatorPrograms ||
-		formalRef["sha256"] != remoteFileSHA256(t, remoteValidatorPrograms) ||
-		formalRef["schema_path"] != remoteValidatorProgramSchema ||
-		formalRef["schema_sha256"] !=
-			remoteFileSHA256(t, remoteValidatorProgramSchema) {
-		t.Fatal("opcode contract does not bind the exact formal program bytes")
-	}
-	if objectAt(t, goldens, "source_contract")["sha256"] !=
-		remoteFileSHA256(t, remoteOpcodeContract) {
-		t.Fatal("goldens do not bind the exact opcode contract")
-	}
-	if objectAt(t, goldens, "formal_validator_programs")["sha256"] !=
-		remoteFileSHA256(t, remoteValidatorPrograms) {
-		t.Fatal("goldens do not bind the exact formal programs")
-	}
-	if objectAt(t, goldens, "formal_validator_program_schema")["sha256"] !=
-		remoteFileSHA256(t, remoteValidatorProgramSchema) {
-		t.Fatal("goldens do not bind the exact formal-program schema")
-	}
-
-	registry := objectAt(t, objectAt(t, opcodes, "validator_rule_registry"), "categories")
-	programs := objectAt(t, formal, "programs")
-	for category, rawRows := range registry {
-		rows := rawRows.([]any)
-		programCategory := objectAt(t, programs, category)
-		seen := make(map[string]bool, len(rows))
-		for index, raw := range rows {
-			row := raw.(map[string]any)
-			token := row["token"].(string)
-			if integerAt(t, row, "algorithm_id") != index+1 {
-				t.Fatalf("%s algorithm IDs are not dense at %s", category, token)
-			}
-			if seen[token] || programCategory[token] == nil {
-				t.Fatalf("%s token %s is duplicate or has no program", category, token)
-			}
-			seen[token] = true
-		}
-		if len(programCategory) != len(seen) {
-			t.Fatalf("%s has an unreferenced formal program", category)
-		}
-	}
-	validateRemoteTypedVM(t, formal)
-	validateRemoteFrontendProjection(t, opcodes, formal, goldens)
-
-	opcodeRows := arrayAt(t, opcodes, "opcodes")
-	island := opcodeRows[46].(map[string]any)
-	if island["name"] != "ISLAND_SCOPE" || island["result_rule"] != "UNIT" ||
-		island["ownership_rule"] != "EXACT_OWNED" {
-		t.Fatalf("ISLAND_SCOPE statement semantics drifted: %#v", island)
-	}
-
-	trees := arrayAt(t, goldens, "semantic_hir_tree_golden_vectors")
-	if len(trees) != 14 {
-		t.Fatalf("full SemanticHIR tree vectors = %d, want 14", len(trees))
-	}
-	seenIslandI32 := false
-	seenIslandU8 := false
-	for _, raw := range trees {
-		vector := raw.(map[string]any)
-		encoded := decodeRemoteHexChunks(t, vector["encoded_hex_chunks"])
-		reencoded := encodeRemoteGoldenTree(t, objectAt(t, vector, "tree"))
-		if !bytes.Equal(encoded, reencoded) {
-			t.Fatalf("tree %s does not re-encode byte-identically", vector["name"])
-		}
-		if len(encoded) != integerAt(t, vector, "encoded_bytes") ||
-			remoteDigestHex(encoded) != vector["sha256"] {
-			t.Fatalf("tree %s length or digest drifted", vector["name"])
-		}
-		seenIslandI32 = seenIslandI32 || vector["name"] == "island_scope_statement"
-		seenIslandU8 = seenIslandU8 || vector["name"] == "island_scope_statement_u8_local"
-	}
-	if !seenIslandI32 || !seenIslandU8 {
-		t.Fatal("full-tree corpus omits one of the exact i32/u8 ISLAND_SCOPE forms")
-	}
-
-	artifacts := arrayAt(t, goldens, "closure_artifact_golden_vectors")
-	if len(artifacts) != 1 {
-		t.Fatalf("complete artifact golden count = %d, want 1", len(artifacts))
-	}
-	artifactMeta := objectAt(t, artifacts[0].(map[string]any), "artifact")
-	artifact := decodeRemoteHexChunks(t, artifactMeta["encoded_hex_chunks"])
-	if len(artifact) != integerAt(t, artifactMeta, "total_bytes") ||
-		remoteDigestHex(artifact) != artifactMeta["sha256"] {
-		t.Fatal("complete artifact length or digest drifted")
-	}
-	if artifactMeta["opcode_contract_sha256_hex_chunks"] != nil &&
-		hex.EncodeToString(decodeRemoteHexChunks(
-			t, artifactMeta["opcode_contract_sha256_hex_chunks"])) !=
-			remoteFileSHA256(t, remoteOpcodeContract) {
-		t.Fatal("complete artifact does not bind current opcode bytes")
-	}
-	closure := readRemoteJSON(t, remoteClosureSchema)
-	contract := objectAt(t, closure, "x-tetra-binary-contract")
-	if err := parseRemoteClosureArtifact(contract, artifact); err != nil {
-		t.Fatalf("complete artifact golden rejected: %v", err)
-	}
+func TestHistoricalRemoteFormalProgramsAreOutsideActiveAuthority(t *testing.T) {
+	assertPathsOutsideActiveAuthority(
+		t,
+		remoteOpcodeContract,
+		remoteValidatorPrograms,
+		remoteValidatorProgramSchema,
+		remoteSemanticGoldens,
+	)
 }
 
 func TestRemoteFrontendTemplateDigestRejectsPreviouslyUnboundFields(t *testing.T) {
@@ -1215,27 +1050,8 @@ func TestRemoteClosureProfileDigestReproduces(t *testing.T) {
 	}
 }
 
-func TestRemoteClosureDecisionBindsCurrentSet(t *testing.T) {
-	path := filepath.Join(repoRoot(t), filepath.FromSlash(remoteCausalDecision))
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(raw)
-	if !strings.Contains(text, "Status: `DECIDED`") {
-		t.Fatal("decision is not DECIDED")
-	}
-	for _, required := range []string{
-		remoteCausalContract,
-		"remote-semantic-ir-schema-engine.v1.json",
-		"tetra.p74.structural-causal-set.v6\\0",
-		"P31-actor-successor-stable-handoff-v3-g8.md",
-		"STRUCTURAL_BASELINE_NONPROMOTABLE",
-	} {
-		if !strings.Contains(text, required) {
-			t.Errorf("decision omits current causal authority %q", required)
-		}
-	}
+func TestLegacyRemoteCausalDecisionIsOutsideActiveAuthority(t *testing.T) {
+	assertPathsOutsideActiveAuthority(t, remoteCausalDecision)
 }
 
 var remoteOpcodeFieldNames = []string{

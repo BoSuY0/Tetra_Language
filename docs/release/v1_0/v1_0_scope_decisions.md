@@ -100,7 +100,7 @@ manifest status is implementation truth, not permission to remove them:
 
 The required final Actor report set is:
 
-- `actor-runtime-v2.json`
+- `actor-runtime-integrated.json`
 - `actor-scheduler-linux-x64.json`
 - `actor-mailbox-memory.json`
 - `actor-structured-concurrency.json`

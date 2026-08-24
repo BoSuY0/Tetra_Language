@@ -202,16 +202,32 @@ func ValidateFunctionPrivacySummaryV1(
 	paramCount int,
 ) error {
 	if summary.Schema != FunctionPrivacySummarySchemaV1 {
-		return fmt.Errorf("privacy summary schema %q, want %q", summary.Schema, FunctionPrivacySummarySchemaV1)
+		return fmt.Errorf(
+			"privacy summary schema %q, want %q",
+			summary.Schema,
+			FunctionPrivacySummarySchemaV1,
+		)
 	}
 	if summary.PurposeRegistrySHA256 != PrivacyPurposeRegistrySHA256V1 {
-		return fmt.Errorf("privacy summary purpose registry %q, want %q", summary.PurposeRegistrySHA256, PrivacyPurposeRegistrySHA256V1)
+		return fmt.Errorf(
+			"privacy summary purpose registry %q, want %q",
+			summary.PurposeRegistrySHA256,
+			PrivacyPurposeRegistrySHA256V1,
+		)
 	}
 	if summary.SinkPolicySHA256 != PrivacySinkPolicySHA256V1 {
-		return fmt.Errorf("privacy summary sink policy %q, want %q", summary.SinkPolicySHA256, PrivacySinkPolicySHA256V1)
+		return fmt.Errorf(
+			"privacy summary sink policy %q, want %q",
+			summary.SinkPolicySHA256,
+			PrivacySinkPolicySHA256V1,
+		)
 	}
 	if len(summary.Parameters) != paramCount {
-		return fmt.Errorf("privacy summary parameter count = %d, want %d", len(summary.Parameters), paramCount)
+		return fmt.Errorf(
+			"privacy summary parameter count = %d, want %d",
+			len(summary.Parameters),
+			paramCount,
+		)
 	}
 	for i, value := range summary.Parameters {
 		if err := validatePrivacyValueContractV1(value, paramCount); err != nil {
@@ -232,7 +248,9 @@ func ValidateFunctionPrivacySummaryV1(
 			summary.ObservableEffects.PurposeMask != PrivacyAllProductionPurposesV1 ||
 			len(summary.ObservableEffects.Flags) != 0 ||
 			len(summary.ObservableEffects.ParameterSources) != 0) {
-		return fmt.Errorf("privacy summary marks observable effects while has_observable_effects is false")
+		return fmt.Errorf(
+			"privacy summary marks observable effects while has_observable_effects is false",
+		)
 	}
 	if summary.UnknownDispatch {
 		if !summary.HasObservableEffects {
@@ -245,9 +263,12 @@ func ValidateFunctionPrivacySummaryV1(
 		} {
 			if value.Class != PrivacyClassCredentialV1 || value.PurposeMask != PrivacyNoPurposesV1 ||
 				value.Provenance != PrivacyUnknownDispatchProvenanceV1 ||
-				len(value.Flags) != 1 || value.Flags[0] != "DYNAMIC" ||
+				len(value.Flags) != 1 ||
+				value.Flags[0] != "DYNAMIC" ||
 				len(value.ParameterSources) != 0 {
-				return fmt.Errorf("privacy summary UNKNOWN_DISPATCH must be Credential with empty purposes")
+				return fmt.Errorf(
+					"privacy summary UNKNOWN_DISPATCH must be Credential with empty purposes",
+				)
 			}
 		}
 	}
@@ -259,7 +280,11 @@ func ValidateFunctionPrivacySummaryV1(
 		return err
 	}
 	if summary.Digest != want {
-		return fmt.Errorf("privacy summary digest mismatch: declared %s, computed %s", summary.Digest, want)
+		return fmt.Errorf(
+			"privacy summary digest mismatch: declared %s, computed %s",
+			summary.Digest,
+			want,
+		)
 	}
 	return nil
 }

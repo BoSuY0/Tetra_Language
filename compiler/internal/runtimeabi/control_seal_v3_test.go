@@ -87,7 +87,9 @@ func controlSealTestEnvelope(t *testing.T) ControlSealBootstrapCapabilityEnvelop
 		rows[index].StNlink = 1
 		rows[index].StDev = uint64(100 + index)
 		rows[index].StIno = uint64(200 + index)
-		rows[index].ObjectIdentitySHA256 = controlSealTestDigest("object-" + string(rune('a'+index)))
+		rows[index].ObjectIdentitySHA256 = controlSealTestDigest(
+			"object-" + string(rune('a'+index)),
+		)
 	}
 	envelope := ControlSealBootstrapCapabilityEnvelopeV1{
 		AttemptBindingSHA256:        controlSealTestDigest("attempt"),
@@ -133,7 +135,9 @@ func TestBootstrapCapabilityEnvelopeV1GoldenAndCollisionDenial(t *testing.T) {
 	}
 	mutated := append([]byte(nil), wire...)
 	mutated[1664] = 1
-	if _, err := ParseControlSealBootstrapCapabilityEnvelopeV1(mutated); ControlSealFailureCode(err) != "CSE3002" {
+	if _, err := ParseControlSealBootstrapCapabilityEnvelopeV1(mutated); ControlSealFailureCode(
+		err,
+	) != "CSE3002" {
 		t.Fatalf("tail failure = %v, want CSE3002", err)
 	}
 }
@@ -259,7 +263,9 @@ func TestBootstrapCapabilityResourceReceiptV1ClosesFixedIdentityInputs(t *testin
 		t.Run(name, func(t *testing.T) {
 			mutated := append([]byte(nil), wire...)
 			mutate(mutated)
-			if _, err := ParseControlSealBootstrapResourceReceiptV1(mutated); ControlSealFailureCode(err) != "CSE3002" {
+			if _, err := ParseControlSealBootstrapResourceReceiptV1(mutated); ControlSealFailureCode(
+				err,
+			) != "CSE3002" {
 				t.Fatalf("failure = %v, want CSE3002", err)
 			}
 		})
@@ -299,7 +305,9 @@ func TestProcTransferV1SelfDigestAndSourceCloseOrdering(t *testing.T) {
 		CandidateControlCloseProofSHA256: controlSealTestDigest("fd3-close"),
 	}
 	for index := range transfer.OrderedFDIdentitySHA256 {
-		transfer.OrderedFDIdentitySHA256[index] = controlSealTestDigest("fd-" + string(rune('a'+index)))
+		transfer.OrderedFDIdentitySHA256[index] = controlSealTestDigest(
+			"fd-" + string(rune('a'+index)),
+		)
 	}
 	transfer.TransferSHA256 = transfer.ComputedTransferSHA256V1()
 	wire, err := transfer.MarshalBinary()
@@ -421,7 +429,8 @@ func TestControlSealV3RemainingRecordsRoundTripAndRejectMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed, err := ParseControlSealBootstrapCommitV1(commitWire); err != nil || parsed != commit {
+	if parsed, err := ParseControlSealBootstrapCommitV1(commitWire); err != nil ||
+		parsed != commit {
 		t.Fatalf("commit round trip: %#v, %v", parsed, err)
 	}
 
@@ -434,7 +443,8 @@ func TestControlSealV3RemainingRecordsRoundTripAndRejectMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed, err := ParseCandidateControlCloseProofV1(closeWire); err != nil || parsed != closeProof {
+	if parsed, err := ParseCandidateControlCloseProofV1(closeWire); err != nil ||
+		parsed != closeProof {
 		t.Fatalf("control close round trip: %#v, %v", parsed, err)
 	}
 
@@ -451,7 +461,8 @@ func TestControlSealV3RemainingRecordsRoundTripAndRejectMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed, err := ParseCandidateProcSourceCloseV1(sourceWire); err != nil || parsed != sourceClose {
+	if parsed, err := ParseCandidateProcSourceCloseV1(sourceWire); err != nil ||
+		parsed != sourceClose {
 		t.Fatalf("source close round trip: %#v, %v", parsed, err)
 	}
 

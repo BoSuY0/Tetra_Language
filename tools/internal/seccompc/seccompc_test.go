@@ -383,18 +383,36 @@ func referenceTemplate(t *testing.T) (*Template, []byte) {
 		cardinality[spec.variant] = spec.count
 		fields := referenceArgumentFields(id)
 		if strings.HasSuffix(id, "TERMINAL_MSG_TUPLES") {
-			fields = []SourceField{{ID: "FD", Width: 32}, {ID: "MSGHDR", Width: 64}, {ID: "FLAGS", Width: 32}}
+			fields = []SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "MSGHDR", Width: 64},
+				{ID: "FLAGS", Width: 32},
+			}
 		}
 		if id == "C6_PROC_MEM_PREAD_TUPLES" {
-			fields = []SourceField{{ID: "FD", Width: 32}, {ID: "BUFFER", Width: 64}, {ID: "LENGTH", Width: 64}, {ID: "OFFSET", Width: 64}}
+			fields = []SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "BUFFER", Width: 64},
+				{ID: "LENGTH", Width: 64},
+				{ID: "OFFSET", Width: 64},
+			}
 		}
 		switch id {
 		case "C7_RECEIPT_READBACK_FSTAT_TUPLES":
 			fields = []SourceField{{ID: "FD", Width: 32}, {ID: "STATBUF", Width: 64}}
 		case "C7_RECEIPT_READBACK_PREAD64_TUPLES":
-			fields = []SourceField{{ID: "FD", Width: 32}, {ID: "BUFFER", Width: 64}, {ID: "LENGTH", Width: 64}, {ID: "OFFSET", Width: 64}}
+			fields = []SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "BUFFER", Width: 64},
+				{ID: "LENGTH", Width: 64},
+				{ID: "OFFSET", Width: 64},
+			}
 		case "C7_RECEIPT_READBACK_FCNTL_TUPLES":
-			fields = []SourceField{{ID: "FD", Width: 32}, {ID: "COMMAND", Width: 32}, {ID: "ARG", Width: 64}}
+			fields = []SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "COMMAND", Width: 32},
+				{ID: "ARG", Width: 64},
+			}
 		}
 		template.Sources = append(template.Sources, Source{
 			ID: id, Producer: "CONTROL_SEAL", Role: spec.role,
@@ -402,7 +420,10 @@ func referenceTemplate(t *testing.T) (*Template, []byte) {
 			CardinalityByVariant: cardinality,
 		})
 	}
-	sort.Slice(template.Sources, func(i, j int) bool { return template.Sources[i].ID < template.Sources[j].ID })
+	sort.Slice(
+		template.Sources,
+		func(i, j int) bool { return template.Sources[i].ID < template.Sources[j].ID },
+	)
 
 	addRule := func(id, role string, variant uint8, nr uint32, args []Domain, symbol string) {
 		if args == nil {
@@ -451,10 +472,27 @@ func referenceTemplate(t *testing.T) (*Template, []byte) {
 		role := fmt.Sprintf("ROLE%d", variant)
 		args := []Domain{exact(uint64(variant)), exact(0), exact(0), exact(0), exact(0), exact(0)}
 		if variant == 2 {
-			args[0] = Domain{Kind: "UNSIGNED_SET", Values: []Scalar{literal(0x0000000100000002), literal(0x0000000300000004)}}
+			args[0] = Domain{
+				Kind:   "UNSIGNED_SET",
+				Values: []Scalar{literal(0x0000000100000002), literal(0x0000000300000004)},
+			}
 		}
-		addRule(fmt.Sprintf("C%d_BASE_A", variant), role, variant, 0, args, fmt.Sprintf("tetra_c%d_base_a", variant))
-		addRule(fmt.Sprintf("C%d_BASE_B", variant), role, variant, 0, nil, fmt.Sprintf("tetra_c%d_base_b", variant))
+		addRule(
+			fmt.Sprintf("C%d_BASE_A", variant),
+			role,
+			variant,
+			0,
+			args,
+			fmt.Sprintf("tetra_c%d_base_a", variant),
+		)
+		addRule(
+			fmt.Sprintf("C%d_BASE_B", variant),
+			role,
+			variant,
+			0,
+			nil,
+			fmt.Sprintf("tetra_c%d_base_b", variant),
+		)
 	}
 
 	messageCounts := map[uint8]int{5: 10, 6: 9, 7: 12}
@@ -474,9 +512,23 @@ func referenceTemplate(t *testing.T) (*Template, []byte) {
 				sourceExact(sourceID, uint16(index), 0), sourceExact(sourceID, uint16(index), 1),
 				sourceExact(sourceID, uint16(index), 2), exact(0), exact(0), exact(0),
 			}
-			addRule(id, messageRoles[variant], variant, nr, args, strings.ToLower(fmt.Sprintf("tetra_c%d_%s_v1", variant, id)))
+			addRule(
+				id,
+				messageRoles[variant],
+				variant,
+				nr,
+				args,
+				strings.ToLower(fmt.Sprintf("tetra_c%d_%s_v1", variant, id)),
+			)
 		}
-		addRule(fmt.Sprintf("C%d_BASE_EXTRA", variant), messageRoles[variant], variant, 231, nil, fmt.Sprintf("tetra_c%d_base_extra", variant))
+		addRule(
+			fmt.Sprintf("C%d_BASE_EXTRA", variant),
+			messageRoles[variant],
+			variant,
+			231,
+			nil,
+			fmt.Sprintf("tetra_c%d_base_extra", variant),
+		)
 	}
 	for _, source := range template.Sources {
 		variant := uint8(0)
@@ -516,12 +568,18 @@ func referenceTemplate(t *testing.T) (*Template, []byte) {
 			for number := range rowsByNumber {
 				orderedNumbers = append(orderedNumbers, number)
 			}
-			sort.Slice(orderedNumbers, func(i, j int) bool { return orderedNumbers[i] < orderedNumbers[j] })
+			sort.Slice(
+				orderedNumbers,
+				func(i, j int) bool { return orderedNumbers[i] < orderedNumbers[j] },
+			)
 			for _, number := range orderedNumbers {
 				id := fmt.Sprintf("%s_N%03d", source.ID, number)
 				template.Callsites = append(template.Callsites, Callsite{
 					ID: id, Role: source.Role, Symbol: strings.ToLower("tetra_" + id), Section: ".text",
-					SyscallNR: fmt.Sprintf("%08x", number), SyscallOffset: "00000010", ExpectedOpcode: "0f05", PostIPDelta: 2,
+					SyscallNR: fmt.Sprintf(
+						"%08x",
+						number,
+					), SyscallOffset: "00000010", ExpectedOpcode: "0f05", PostIPDelta: 2,
 				})
 				tuples := make([]Tuple, 0, len(rowsByNumber[number]))
 				for _, row := range rowsByNumber[number] {
@@ -603,8 +661,14 @@ func referenceTemplate(t *testing.T) (*Template, []byte) {
 	}
 	addRule("HOST_BASE", "HOST", 0, 60, nil, "tetra_host_base")
 
-	sort.Slice(template.Callsites, func(i, j int) bool { return template.Callsites[i].ID < template.Callsites[j].ID })
-	sort.Slice(template.Rules, func(i, j int) bool { return template.Rules[i].ID < template.Rules[j].ID })
+	sort.Slice(
+		template.Callsites,
+		func(i, j int) bool { return template.Callsites[i].ID < template.Callsites[j].ID },
+	)
+	sort.Slice(
+		template.Rules,
+		func(i, j int) bool { return template.Rules[i].ID < template.Rules[j].ID },
+	)
 
 	ruleIDs := func(prefix string) []string {
 		ids := make([]string, 0)
@@ -626,11 +690,32 @@ func referenceTemplate(t *testing.T) (*Template, []byte) {
 	for variant := uint8(1); variant <= 4; variant++ {
 		base := []string{fmt.Sprintf("C%d_BASE_A", variant), fmt.Sprintf("C%d_BASE_B", variant)}
 		child := []string{fmt.Sprintf("C%d_BASE_A", variant)}
-		template.Programs = append(template.Programs,
-			Program{Variant: variant, Kind: "B0", Profile: "NORMAL_TWO_TERMINAL", Members: members(base, "ALLOW")},
-			Program{Variant: variant, Kind: "C1", Profile: "NORMAL_TWO_TERMINAL", Members: members(child, "ALLOW")},
-			Program{Variant: variant, Kind: "W2", Profile: "NORMAL_TWO_TERMINAL", Members: members(child, "ALLOW")},
-			Program{Variant: variant, Kind: "R2", Profile: "NORMAL_TWO_TERMINAL", Members: members(child, "ALLOW")},
+		template.Programs = append(
+			template.Programs,
+			Program{
+				Variant: variant,
+				Kind:    "B0",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(base, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "C1",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(child, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "W2",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(child, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "R2",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(child, "ALLOW"),
+			},
 		)
 	}
 	for variant := uint8(5); variant <= 7; variant++ {
@@ -642,7 +727,10 @@ func referenceTemplate(t *testing.T) (*Template, []byte) {
 			}
 		}
 		sort.Strings(selectedRules)
-		b0 := append(append([]string(nil), selectedRules...), fmt.Sprintf("C%d_BASE_EXTRA", variant))
+		b0 := append(
+			append([]string(nil), selectedRules...),
+			fmt.Sprintf("C%d_BASE_EXTRA", variant),
+		)
 		w2, r2 := selectedRules, selectedRules
 		w2Profile, r2Profile := "NORMAL_TWO_TERMINAL", "NORMAL_TWO_TERMINAL"
 		if variant == 5 || variant == 7 {
@@ -650,11 +738,32 @@ func referenceTemplate(t *testing.T) (*Template, []byte) {
 		} else {
 			r2, r2Profile = nil, "UNUSED_KILL_ONLY"
 		}
-		template.Programs = append(template.Programs,
-			Program{Variant: variant, Kind: "B0", Profile: "NORMAL_TWO_TERMINAL", Members: members(b0, "ALLOW")},
-			Program{Variant: variant, Kind: "C1", Profile: "NORMAL_TWO_TERMINAL", Members: members(selectedRules, "ALLOW")},
-			Program{Variant: variant, Kind: "W2", Profile: w2Profile, Members: members(w2, "ALLOW")},
-			Program{Variant: variant, Kind: "R2", Profile: r2Profile, Members: members(r2, "ALLOW")},
+		template.Programs = append(
+			template.Programs,
+			Program{
+				Variant: variant,
+				Kind:    "B0",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(b0, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "C1",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(selectedRules, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "W2",
+				Profile: w2Profile,
+				Members: members(w2, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "R2",
+				Profile: r2Profile,
+				Members: members(r2, "ALLOW"),
+			},
 		)
 	}
 	hostIDs := append(ruleIDs("HOST_CLONE_"), "HOST_BASE")
@@ -669,9 +778,15 @@ func referenceTemplate(t *testing.T) (*Template, []byte) {
 	}
 	sort.Slice(h3, func(i, j int) bool { return h3[i].RuleID < h3[j].RuleID })
 	for _, kind := range []string{"H0", "H1", "H2"} {
-		template.Programs = append(template.Programs, Program{Variant: 0, Kind: kind, Profile: "NORMAL_TWO_TERMINAL", Members: hostAllow})
+		template.Programs = append(
+			template.Programs,
+			Program{Variant: 0, Kind: kind, Profile: "NORMAL_TWO_TERMINAL", Members: hostAllow},
+		)
 	}
-	template.Programs = append(template.Programs, Program{Variant: 0, Kind: "H3", Profile: "HOST_H3_THREE_TERMINAL", Members: h3})
+	template.Programs = append(
+		template.Programs,
+		Program{Variant: 0, Kind: "H3", Profile: "HOST_H3_THREE_TERMINAL", Members: h3},
+	)
 
 	raw, err := MarshalCanonical(template)
 	if err != nil {
@@ -681,7 +796,10 @@ func referenceTemplate(t *testing.T) (*Template, []byte) {
 }
 
 func referenceResolution(template *Template) ResolutionValues {
-	values := ResolutionValues{Callsites: make([]uint64, len(template.Callsites)), Sources: make([][][]uint64, len(template.Sources))}
+	values := ResolutionValues{
+		Callsites: make([]uint64, len(template.Callsites)),
+		Sources:   make([][][]uint64, len(template.Sources)),
+	}
 	for index := range values.Callsites {
 		values.Callsites[index] = 0x0000000100000002 + uint64(index)*0x100
 	}
@@ -696,7 +814,13 @@ func referenceResolution(template *Template) ResolutionValues {
 		for row := range values.Sources[sourceIndex] {
 			values.Sources[sourceIndex][row] = make([]uint64, len(source.Fields))
 			for field := range source.Fields {
-				values.Sources[sourceIndex][row][field] = uint64(sourceIndex+1)<<48 | uint64(row)<<16 | uint64(field)
+				values.Sources[sourceIndex][row][field] = uint64(
+					sourceIndex+1,
+				)<<48 | uint64(
+					row,
+				)<<16 | uint64(
+					field,
+				)
 			}
 		}
 	}
@@ -713,7 +837,8 @@ func TestCanonicalTemplateAndClosedShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.Schema != TemplateSchema || !bytes.Equal(raw, canonical) || bytes.HasSuffix(raw, []byte{'\n'}) {
+	if parsed.Schema != TemplateSchema || !bytes.Equal(raw, canonical) ||
+		bytes.HasSuffix(raw, []byte{'\n'}) {
 		t.Fatal("canonical template identity mismatch")
 	}
 	mutations := [][]byte{
@@ -737,27 +862,84 @@ func TestCallsiteManifestCanonicalClosedShape(t *testing.T) {
 		Roles: []ManifestRole{
 			{
 				Role: "candidate", Variant: 5, SelectedProgram: "C5_R2",
-				ELFOwner:                 ManifestELFOwner{Path: "/workspace/candidate", SHA256: digest, LoadBias: "0000000000000000", ELFSetSHA256: digest},
-				Callsites:                []ManifestCallsite{{ID: "C5M00", Symbol: "tetra_c5_c5m00_v1", Section: ".text", SyscallOffset: "00000010"}},
-				Sources:                  []ResolvedSource{{ID: "C5_TERMINAL_MSG_TUPLES", Rows: [][]string{{"0000000000000000"}}}},
-				MessageTupleCount:        10,
-				NonMessagePlan:           []string{"C5_ADOPTION_TUPLES", "C5_RECEIPT_TUPLES", "C5_PROC_OPEN_TUPLES", "C5_CLOSE_PROOF_TUPLES", "C5_SELF_STOP_TUPLES", "C5_POST_CONT_TUPLES"},
+				ELFOwner: ManifestELFOwner{
+					Path:         "/workspace/candidate",
+					SHA256:       digest,
+					LoadBias:     "0000000000000000",
+					ELFSetSHA256: digest,
+				},
+				Callsites: []ManifestCallsite{
+					{
+						ID:            "C5M00",
+						Symbol:        "tetra_c5_c5m00_v1",
+						Section:       ".text",
+						SyscallOffset: "00000010",
+					},
+				},
+				Sources: []ResolvedSource{
+					{ID: "C5_TERMINAL_MSG_TUPLES", Rows: [][]string{{"0000000000000000"}}},
+				},
+				MessageTupleCount: 10,
+				NonMessagePlan: []string{
+					"C5_ADOPTION_TUPLES",
+					"C5_RECEIPT_TUPLES",
+					"C5_PROC_OPEN_TUPLES",
+					"C5_CLOSE_PROOF_TUPLES",
+					"C5_SELF_STOP_TUPLES",
+					"C5_POST_CONT_TUPLES",
+				},
 				ForbiddenAliasOperations: []string{"DUP"},
 			},
 			{
 				Role: "worker", Variant: 6, SelectedProgram: "C6_W2",
-				ELFOwner:                 ManifestELFOwner{Path: "/workspace/worker", SHA256: digest, LoadBias: "0000000000000000", ELFSetSHA256: digest},
-				Callsites:                []ManifestCallsite{{ID: "C6M00", Symbol: "tetra_c6_c6m00_v1", Section: ".text", SyscallOffset: "00000010"}},
-				Sources:                  []ResolvedSource{{ID: "C6_TERMINAL_MSG_TUPLES", Rows: [][]string{{"0000000000000000"}}}},
-				MessageTupleCount:        9,
-				NonMessagePlan:           []string{"C6_BOOTSTRAP_FD_AUDIT_TUPLES", "C6_PROC_ADOPTION_AUDIT_TUPLES", "C6_RECEIPT_READ_TUPLES", "C6_PROC_METADATA_READ_TUPLES", "C6_PROC_MEM_PREAD_TUPLES", "C6_RESULT_WRITE_SEAL_TUPLES", "C6_CLOSE_EXIT_TUPLES"},
+				ELFOwner: ManifestELFOwner{
+					Path:         "/workspace/worker",
+					SHA256:       digest,
+					LoadBias:     "0000000000000000",
+					ELFSetSHA256: digest,
+				},
+				Callsites: []ManifestCallsite{
+					{
+						ID:            "C6M00",
+						Symbol:        "tetra_c6_c6m00_v1",
+						Section:       ".text",
+						SyscallOffset: "00000010",
+					},
+				},
+				Sources: []ResolvedSource{
+					{ID: "C6_TERMINAL_MSG_TUPLES", Rows: [][]string{{"0000000000000000"}}},
+				},
+				MessageTupleCount: 9,
+				NonMessagePlan: []string{
+					"C6_BOOTSTRAP_FD_AUDIT_TUPLES",
+					"C6_PROC_ADOPTION_AUDIT_TUPLES",
+					"C6_RECEIPT_READ_TUPLES",
+					"C6_PROC_METADATA_READ_TUPLES",
+					"C6_PROC_MEM_PREAD_TUPLES",
+					"C6_RESULT_WRITE_SEAL_TUPLES",
+					"C6_CLOSE_EXIT_TUPLES",
+				},
 				ForbiddenAliasOperations: []string{"PATH_OPEN"},
 			},
 			{
 				Role: "controller", Variant: 7, SelectedProgram: "C7_R2",
-				ELFOwner:          ManifestELFOwner{Path: "/workspace/controller", SHA256: digest, LoadBias: "0000000000000000", ELFSetSHA256: digest},
-				Callsites:         []ManifestCallsite{{ID: "C7M00", Symbol: "tetra_c7_c7m00_v1", Section: ".text", SyscallOffset: "00000010"}},
-				Sources:           []ResolvedSource{{ID: "C7_TERMINAL_MSG_TUPLES", Rows: [][]string{{"0000000000000000"}}}},
+				ELFOwner: ManifestELFOwner{
+					Path:         "/workspace/controller",
+					SHA256:       digest,
+					LoadBias:     "0000000000000000",
+					ELFSetSHA256: digest,
+				},
+				Callsites: []ManifestCallsite{
+					{
+						ID:            "C7M00",
+						Symbol:        "tetra_c7_c7m00_v1",
+						Section:       ".text",
+						SyscallOffset: "00000010",
+					},
+				},
+				Sources: []ResolvedSource{
+					{ID: "C7_TERMINAL_MSG_TUPLES", Rows: [][]string{{"0000000000000000"}}},
+				},
 				MessageTupleCount: 12,
 				NonMessagePlan: []string{
 					"C7_CHILD_LAUNCH_TUPLES",
@@ -830,7 +1012,10 @@ func TestCompileDeterministicInventoryAndObjectABI(t *testing.T) {
 			t.Fatalf("%s did not bind the active C1/R2 cap", left.Name)
 		}
 		if left.Name == "C5_R2" && object.Header.InstructionCount <= 1536 {
-			t.Fatalf("C5_R2 no longer reproduces the superseded-cap RED: %d", object.Header.InstructionCount)
+			t.Fatalf(
+				"C5_R2 no longer reproduces the superseded-cap RED: %d",
+				object.Header.InstructionCount,
+			)
 		}
 	}
 	if first.ProjectionSHA256 != second.ProjectionSHA256 {
@@ -1032,7 +1217,12 @@ func TestUnsignedSetUsesBalancedLexicographicSearch(t *testing.T) {
 			tuple: Tuple{ID: "SET_TUPLE", Args: arguments},
 		}},
 	}}
-	root := buildSameNumberGroup(newDAGBuilder(), template, groups, terminalTarget(SeccompRetKillProcess))
+	root := buildSameNumberGroup(
+		newDAGBuilder(),
+		template,
+		groups,
+		terminalTarget(SeccompRetKillProcess),
+	)
 	if depth := semanticDecisionDepth(root, make(map[uint32]int)); depth > 40 {
 		t.Fatalf("64-member set decision depth is %d, want balanced depth <= 40", depth)
 	}
@@ -1120,7 +1310,10 @@ func TestProgramObjectRejectsClosedTopologyMutations(t *testing.T) {
 			binary.LittleEndian.PutUint32(object[ObjectHeaderBytes+2*8+4:ObjectHeaderBytes+3*8], 2)
 		},
 		"off-end-target": func(object []byte) {
-			binary.LittleEndian.PutUint32(object[ObjectHeaderBytes+2*8+4:ObjectHeaderBytes+3*8], uint32(len(parsed.Instructions)))
+			binary.LittleEndian.PutUint32(
+				object[ObjectHeaderBytes+2*8+4:ObjectHeaderBytes+3*8],
+				uint32(len(parsed.Instructions)),
+			)
 		},
 		"terminal-action": func(object []byte) {
 			terminal := ObjectHeaderBytes + parsed.Header.TestNodeCount*4*8
@@ -1162,9 +1355,15 @@ func TestProgramObjectRejectsClosedTopologyMutations(t *testing.T) {
 	target := binary.LittleEndian.Uint32(relocatedJump[relocationOffset:relocationOffset+4]) + 1
 	binary.LittleEndian.PutUint32(relocatedJump[relocationOffset:relocationOffset+4], target)
 	placeholder := uint32(0xd3adb33f) ^ target
-	binary.LittleEndian.PutUint32(relocatedJump[relocationOffset+12:relocationOffset+16], placeholder)
+	binary.LittleEndian.PutUint32(
+		relocatedJump[relocationOffset+12:relocationOffset+16],
+		placeholder,
+	)
 	instructionImmediate := ObjectHeaderBytes + target*8 + 4
-	binary.LittleEndian.PutUint32(relocatedJump[instructionImmediate:instructionImmediate+4], placeholder)
+	binary.LittleEndian.PutUint32(
+		relocatedJump[instructionImmediate:instructionImmediate+4],
+		placeholder,
+	)
 	recomputeObjectTableDigests(relocatedJump)
 	if _, err := ParseProgramObject(relocatedJump); err == nil {
 		t.Fatal("relocation targeting a jump instruction passed")
@@ -1327,7 +1526,11 @@ func TestControlExactSyscallSequences(t *testing.T) {
 			}
 		}
 		if err := ValidateTemplate(&bad); err == nil {
-			t.Fatalf("control rule %s accepted allowed-but-wrong syscall %d", test.ruleID, test.number)
+			t.Fatalf(
+				"control rule %s accepted allowed-but-wrong syscall %d",
+				test.ruleID,
+				test.number,
+			)
 		}
 	}
 }

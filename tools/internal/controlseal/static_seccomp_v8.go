@@ -175,35 +175,57 @@ func validateSeccompStaticInputsV8(inputs RuntimeInputBytesV8) (SeccompStaticClo
 	}
 	expectedObjectBundle, err := seccompc.MarshalProgramObjectBundle(bundle)
 	if err != nil || !bytes.Equal(inputs.SeccompObjectBundle, expectedObjectBundle) {
-		return SeccompStaticClosureV8{}, errors.New("32-object bundle is not the exact compiler replay")
+		return SeccompStaticClosureV8{}, errors.New(
+			"32-object bundle is not the exact compiler replay",
+		)
 	}
 	manifest, canonicalManifest, err := seccompc.ParseCallsiteManifest(inputs.CallsiteManifest)
 	if err != nil || !bytes.Equal(inputs.CallsiteManifest, canonicalManifest) {
-		return SeccompStaticClosureV8{}, errors.New("callsite manifest is not exact canonical bytes")
+		return SeccompStaticClosureV8{}, errors.New(
+			"callsite manifest is not exact canonical bytes",
+		)
 	}
 	if manifest.CompilerProjectionSHA256 != encodeStaticDigestV8(bundle.ProjectionSHA256) {
-		return SeccompStaticClosureV8{}, errors.New("callsite manifest compiler projection mismatch")
+		return SeccompStaticClosureV8{}, errors.New(
+			"callsite manifest compiler projection mismatch",
+		)
 	}
 	elfInputs := [...][]byte{inputs.CandidateELF, inputs.WorkerELF, inputs.ControllerELF}
-	policyInputs := [...][]byte{inputs.CandidatePolicy, inputs.WorkerPolicy, inputs.ControllerPolicy}
+	policyInputs := [...][]byte{
+		inputs.CandidatePolicy,
+		inputs.WorkerPolicy,
+		inputs.ControllerPolicy,
+	}
 	var policies [3]*seccompc.ResolvedPolicy
 	finalELFSet := ""
 	for index, role := range manifest.Roles {
 		if role.ELFOwner.ELFSetSHA256 != finalELFSet && finalELFSet != "" {
-			return SeccompStaticClosureV8{}, errors.New("manifest roles do not share one final ELF set")
+			return SeccompStaticClosureV8{}, errors.New(
+				"manifest roles do not share one final ELF set",
+			)
 		}
 		finalELFSet = role.ELFOwner.ELFSetSHA256
 		expected, err := seccompc.ResolveManifestRoleBytes(template, bundle, role, elfInputs[index])
 		if err != nil {
 			return SeccompStaticClosureV8{}, fmt.Errorf("resolve manifest role %d: %w", index, err)
 		}
-		actual, canonicalPolicy, err := seccompc.ParseResolvedPolicy(policyInputs[index], template, bundle)
+		actual, canonicalPolicy, err := seccompc.ParseResolvedPolicy(
+			policyInputs[index],
+			template,
+			bundle,
+		)
 		if err != nil || !bytes.Equal(policyInputs[index], canonicalPolicy) {
-			return SeccompStaticClosureV8{}, fmt.Errorf("resolved policy %d is not exact canonical bytes", index)
+			return SeccompStaticClosureV8{}, fmt.Errorf(
+				"resolved policy %d is not exact canonical bytes",
+				index,
+			)
 		}
 		expectedRaw, err := seccompc.MarshalCanonical(expected)
 		if err != nil || !bytes.Equal(policyInputs[index], expectedRaw) {
-			return SeccompStaticClosureV8{}, fmt.Errorf("resolved policy %d is not the exact ELF/manifest projection", index)
+			return SeccompStaticClosureV8{}, fmt.Errorf(
+				"resolved policy %d is not the exact ELF/manifest projection",
+				index,
+			)
 		}
 		policies[index] = actual
 	}
@@ -313,7 +335,8 @@ func validateStaticCompilerReceiptV8(
 		return nil, errors.New("compiler receipt is not exact closed canonical JSON")
 	}
 	var programRows []map[string]json.RawMessage
-	if err := json.Unmarshal(root["programs"], &programRows); err != nil || len(programRows) != seccompc.ProgramCount {
+	if err := json.Unmarshal(root["programs"], &programRows); err != nil ||
+		len(programRows) != seccompc.ProgramCount {
 		return nil, errors.New("compiler receipt program inventory shape mismatch")
 	}
 	for index := range programRows {
@@ -351,7 +374,9 @@ func validateStaticCompilerReceiptV8(
 		receipt.FinalELFSetSHA256 != encodeStaticDigestV8(finalELFSet) {
 		return nil, errors.New("compiler receipt static input lineage mismatch")
 	}
-	if receipt.ObjectInventorySHA256 != encodeStaticDigestV8(staticInventoryRootV8(bundle, false)) ||
+	if receipt.ObjectInventorySHA256 != encodeStaticDigestV8(
+		staticInventoryRootV8(bundle, false),
+	) ||
 		receipt.SemanticIRInventorySHA256 != encodeStaticDigestV8(staticInventoryRootV8(bundle, true)) {
 		return nil, errors.New("compiler receipt object inventory lineage mismatch")
 	}
@@ -367,14 +392,18 @@ func validateStaticCompilerReceiptV8(
 			row.InstructionCount != object.Header.InstructionCount ||
 			row.RelocationCount != object.Header.RelocationCount ||
 			row.SemanticIRSHA256 != encodeStaticDigestV8(artifact.SemanticIRSHA256) ||
-			row.RelocationTableSHA256 != encodeStaticDigestV8(object.Header.RelocationTableSHA256) ||
+			row.RelocationTableSHA256 != encodeStaticDigestV8(
+				object.Header.RelocationTableSHA256,
+			) ||
 			row.ObjectSHA256 != encodeStaticDigestV8(artifact.ObjectSHA256) ||
 			row.FinalProgramSHA256 != encodeStaticDigestV8(finalPrograms[artifact.Name]) {
 			return nil, fmt.Errorf("compiler receipt program %d lineage mismatch", index)
 		}
 	}
 	for index, name := range wantSelected {
-		if receipt.ResolvedPolicySHA256[index] != encodeStaticDigestV8(sha256.Sum256(policyInputs[index])) ||
+		if receipt.ResolvedPolicySHA256[index] != encodeStaticDigestV8(
+			sha256.Sum256(policyInputs[index]),
+		) ||
 			receipt.InstalledProgramSHA256[index] != encodeStaticDigestV8(finalPrograms[name]) {
 			return nil, fmt.Errorf("compiler receipt selected program %d lineage mismatch", index)
 		}
@@ -387,7 +416,12 @@ func validateStaticCompilerReceiptV8(
 	if err != nil {
 		return nil, errors.New("compiler receipt oracle executable digest is invalid")
 	}
-	wantBundle, err := staticProgramBundleRootV8(bundle, finalPrograms, compilerExecutable, oracleExecutable)
+	wantBundle, err := staticProgramBundleRootV8(
+		bundle,
+		finalPrograms,
+		compilerExecutable,
+		oracleExecutable,
+	)
 	if err != nil || receipt.ProgramBundleSHA256 != encodeStaticDigestV8(wantBundle) {
 		return nil, errors.New("compiler receipt program-bundle root mismatch")
 	}
@@ -470,7 +504,11 @@ func validateStaticFinalReceiptV8(
 	return nil
 }
 
-func decodeExactCanonicalObjectV8(raw []byte, limit int, target any) (map[string]json.RawMessage, error) {
+func decodeExactCanonicalObjectV8(
+	raw []byte,
+	limit int,
+	target any,
+) (map[string]json.RawMessage, error) {
 	canonicalRaw, err := canonical.CanonicalizeBounded(raw, limit)
 	if err != nil || !bytes.Equal(raw, canonicalRaw) {
 		return nil, errors.New("input is not exact canonical JSON")
@@ -533,8 +571,21 @@ func staticProgramBundleRootV8(
 	digest.Write(oracleExecutable[:])
 	digest.Write(bundle.LinuxUAPISHA256[:])
 	writeStaticU32BEV8(digest, uint32(seccompc.ProgramCount))
-	kinds := map[string]uint8{"B0": 0, "C1": 1, "W2": 2, "R2": 3, "H0": 4, "H1": 5, "H2": 6, "H3": 7}
-	profiles := map[string]uint8{"NORMAL_TWO_TERMINAL": 0, "HOST_H3_THREE_TERMINAL": 1, "UNUSED_KILL_ONLY": 2}
+	kinds := map[string]uint8{
+		"B0": 0,
+		"C1": 1,
+		"W2": 2,
+		"R2": 3,
+		"H0": 4,
+		"H1": 5,
+		"H2": 6,
+		"H3": 7,
+	}
+	profiles := map[string]uint8{
+		"NORMAL_TWO_TERMINAL":    0,
+		"HOST_H3_THREE_TERMINAL": 1,
+		"UNUSED_KILL_ONLY":       2,
+	}
 	for _, artifact := range bundle.Programs {
 		kind, kindOK := kinds[artifact.Kind]
 		profile, profileOK := profiles[artifact.Profile]

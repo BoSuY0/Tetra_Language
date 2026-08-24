@@ -3,7 +3,7 @@
   "schema_version": 1,
   "decision_id": "A0",
   "source_registry": "docs/contracts/release/v1-scope.v1.json",
-  "source_registry_sha256": "b40c6a7f20c8a31813bfaae6a2499ccfb67b0fe5bea89887118680806241a6c4",
+  "source_registry_sha256": "e8ba5b725a8bb8e362ce0009efcc14e63fd24980870428392bfa2753e28b4866",
   "task_graph": "docs/contracts/release/v1-roadmap-task-graph.v33.json",
   "task_graph_sha256": "c1a9f6721ec9324fb3b106ff243a9f41c9399b304cede864c905e5c65a1d19a7",
   "task_io": "docs/contracts/release/v1-roadmap-task-io.v33.json",
@@ -1152,5 +1152,5 @@
     "Experimental and planned A0 rows remain explicit nonmandatory boundaries.",
     "language.full-v1-guarantees remains planned until final release gates pass."
   ],
-  "ledger_id": "e41cca783e44aa0cc2e9690fa506577911ec96d3d78a7a9e78cd8e320f7ccc03"
+  "ledger_id": "91c7259f07a58c30f3be386b1390301b9c2aeeafc635140101cb7c0e33117d35"
 }

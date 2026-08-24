@@ -14,15 +14,26 @@ import (
 func repositoryAuthorities(t *testing.T) ([]byte, []byte, []byte) {
 	t.Helper()
 	root := filepath.Clean(filepath.Join("..", "..", ".."))
-	textDocument, err := os.ReadFile(filepath.Join(root, "docs", "architecture", "surface_text_editing_v1.md"))
+	textDocument, err := os.ReadFile(
+		filepath.Join(root, "docs", "architecture", "surface_text_editing_v1.md"),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	webDocument, err := os.ReadFile(filepath.Join(root, "docs", "architecture", "surface_web_semantic_mirror_v1.md"))
+	webDocument, err := os.ReadFile(
+		filepath.Join(root, "docs", "architecture", "surface_web_semantic_mirror_v1.md"),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	successorDocument, err := os.ReadFile(filepath.Join(root, "docs", "architecture", "shared_runtime_digest_cascade_authority_successor_v1.md"))
+	successorDocument, err := os.ReadFile(
+		filepath.Join(
+			root,
+			"docs",
+			"architecture",
+			"shared_runtime_digest_cascade_authority_successor_v1.md",
+		),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,10 +60,12 @@ func TestGenerateContractsReproducesFrozenAuthority(t *testing.T) {
 			t.Fatalf("%s output is not reproducible", name)
 		}
 	}
-	if len(first.TextPreimage) != TextPreimageBytes || shaHex(first.TextPreimage) != TextPreimageSHA256 {
+	if len(first.TextPreimage) != TextPreimageBytes ||
+		shaHex(first.TextPreimage) != TextPreimageSHA256 {
 		t.Fatal("text preimage identity mismatch")
 	}
-	if len(first.WebPreimage) != WebPreimageBytes || shaHex(first.WebPreimage) != WebPreimageSHA256 {
+	if len(first.WebPreimage) != WebPreimageBytes ||
+		shaHex(first.WebPreimage) != WebPreimageSHA256 {
 		t.Fatal("web preimage identity mismatch")
 	}
 	for name, raw := range map[string][]byte{
@@ -176,7 +189,8 @@ func TestUnicodeConformanceAuthorityClosure(t *testing.T) {
 	sorted := append([]string(nil), manifest...)
 	sortStrings(sorted)
 	raw := []byte(strings.Join(sorted, ""))
-	if len(raw) != 1704 || shaHex(raw) != "32fbfc76a7d2b564e4da2612d5d4e4b3c7051a662d2389bb13130c36e71247e4" {
+	if len(raw) != 1704 ||
+		shaHex(raw) != "32fbfc76a7d2b564e4da2612d5d4e4b3c7051a662d2389bb13130c36e71247e4" {
 		t.Fatal("Unicode manifest does not reproduce")
 	}
 }

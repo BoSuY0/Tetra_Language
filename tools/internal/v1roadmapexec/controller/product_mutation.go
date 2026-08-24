@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/cmd/validate-evidence-envelope/envelope"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
@@ -397,12 +398,17 @@ type pmObservation struct {
 	Verdict        string
 }
 
-func RunProductMutationCase(ctx context.Context, options ProductMutationCaseOptions) (ProductMutationRunResultV1, error) {
+func RunProductMutationCase(
+	ctx context.Context,
+	options ProductMutationCaseOptions,
+) (ProductMutationRunResultV1, error) {
 	contract, err := loadPMContract(options)
 	if err != nil {
 		return ProductMutationRunResultV1{}, err
 	}
-	stage, rawResult, receipt, stageBefore, canonicalBefore, err := contract.validatePrivateStage(ctx)
+	stage, rawResult, receipt, stageBefore, canonicalBefore, err := contract.validatePrivateStage(
+		ctx,
+	)
 	if err != nil {
 		return ProductMutationRunResultV1{}, err
 	}
@@ -446,9 +452,14 @@ func RunProductMutationCase(ctx context.Context, options ProductMutationCaseOpti
 		observation.Verdict != contract.selected.ExpectedVerdict {
 		return ProductMutationRunResultV1{}, fmt.Errorf(
 			"observed rejection differs: observed %s/%d/%s/%s, expected %s/%d/%s/%s",
-			observation.ExitClass, observation.ExitCode, observation.DiagnosticCode, observation.Verdict,
-			contract.selected.ExpectedExitClass, contract.selected.ExpectedExitCode,
-			contract.selected.ExpectedDiagnosticCode, contract.selected.ExpectedVerdict,
+			observation.ExitClass,
+			observation.ExitCode,
+			observation.DiagnosticCode,
+			observation.Verdict,
+			contract.selected.ExpectedExitClass,
+			contract.selected.ExpectedExitCode,
+			contract.selected.ExpectedDiagnosticCode,
+			contract.selected.ExpectedVerdict,
 		)
 	}
 	canonicalAfter, err := contract.outputStateDigest(contract.options.RepoRoot)
@@ -460,7 +471,9 @@ func RunProductMutationCase(ctx context.Context, options ProductMutationCaseOpti
 		return ProductMutationRunResultV1{}, err
 	}
 	if canonicalBefore != canonicalAfter || stageBefore != stageAfter {
-		return ProductMutationRunResultV1{}, errors.New("mutation changed canonical or private-stage state")
+		return ProductMutationRunResultV1{}, errors.New(
+			"mutation changed canonical or private-stage state",
+		)
 	}
 	if err := os.RemoveAll(candidateRoot); err != nil {
 		return ProductMutationRunResultV1{}, err
@@ -527,12 +540,27 @@ func loadPMContract(options ProductMutationCaseOptions) (pmContract, error) {
 		raw         *[]byte
 		digest      *string
 	}{
-		{options.AuthorityManifestPath, "authority manifest", &contract.manifestAuthorityRaw, &contract.manifestAuthoritySHA},
+		{
+			options.AuthorityManifestPath,
+			"authority manifest",
+			&contract.manifestAuthorityRaw,
+			&contract.manifestAuthoritySHA,
+		},
 		{options.TaskGraphPath, "task graph", &contract.graphRaw, &contract.graphSHA},
 		{options.TaskIOPath, "task-I/O", &contract.taskIORaw, &contract.taskIOSHA},
-		{options.ExternalCapabilitiesPath, "external capabilities", &contract.capabilitiesRaw, &contract.capabilitiesSHA},
+		{
+			options.ExternalCapabilitiesPath,
+			"external capabilities",
+			&contract.capabilitiesRaw,
+			&contract.capabilitiesSHA,
+		},
 		{options.ProofRegistryPath, "proof registry", &contract.proofRaw, &contract.proofSHA},
-		{options.EvidenceContractsPath, "evidence contracts", &contract.evidenceRaw, &contract.evidenceSHA},
+		{
+			options.EvidenceContractsPath,
+			"evidence contracts",
+			&contract.evidenceRaw,
+			&contract.evidenceSHA,
+		},
 		{options.ProofCasesPath, "proof cases", &contract.proofCasesRaw, &contract.proofCasesSHA},
 	}
 	for _, item := range loads {
@@ -553,7 +581,8 @@ func (contract *pmContract) decodeAndValidate() error {
 		return err
 	}
 	var graph pmGraphRegistry
-	if err := decodePMJSON(contract.graphRaw, &graph); err != nil || !versionedSchema(graph.Schema, "tetra.v1.roadmap.task-graph.v") {
+	if err := decodePMJSON(contract.graphRaw, &graph); err != nil ||
+		!versionedSchema(graph.Schema, "tetra.v1.roadmap.task-graph.v") {
 		return errors.New("task graph schema identity is invalid")
 	}
 	for _, row := range graph.Tasks {
@@ -568,7 +597,8 @@ func (contract *pmContract) decodeAndValidate() error {
 		return errors.New("product task is absent from task graph")
 	}
 	var ioRegistry pmTaskIORegistry
-	if err := decodePMJSON(contract.taskIORaw, &ioRegistry); err != nil || !versionedSchema(ioRegistry.Schema, "tetra.v1.roadmap.task-io.v") {
+	if err := decodePMJSON(contract.taskIORaw, &ioRegistry); err != nil ||
+		!versionedSchema(ioRegistry.Schema, "tetra.v1.roadmap.task-io.v") {
 		return errors.New("task-I/O schema identity is invalid")
 	}
 	for _, row := range ioRegistry.Tasks {
@@ -598,7 +628,8 @@ func (contract *pmContract) decodeAndValidate() error {
 		contract.capabilities[row.CapabilityID] = row
 	}
 	var proofRegistry pmProofRegistry
-	if err := decodePMJSON(contract.proofRaw, &proofRegistry); err != nil || !versionedSchema(proofRegistry.Schema, "tetra.v1.roadmap.proof-registry.v") {
+	if err := decodePMJSON(contract.proofRaw, &proofRegistry); err != nil ||
+		!versionedSchema(proofRegistry.Schema, "tetra.v1.roadmap.proof-registry.v") {
 		return errors.New("proof registry schema identity is invalid")
 	}
 	for _, raw := range proofRegistry.ProofContracts {
@@ -617,7 +648,8 @@ func (contract *pmContract) decodeAndValidate() error {
 		return errors.New("product proof contract is absent")
 	}
 	var evidenceRegistry pmEvidenceRegistry
-	if err := decodePMJSON(contract.evidenceRaw, &evidenceRegistry); err != nil || !versionedSchema(evidenceRegistry.Schema, "tetra.v1.roadmap.evidence-contracts.v") {
+	if err := decodePMJSON(contract.evidenceRaw, &evidenceRegistry); err != nil ||
+		!versionedSchema(evidenceRegistry.Schema, "tetra.v1.roadmap.evidence-contracts.v") {
 		return errors.New("evidence contracts schema identity is invalid")
 	}
 	for _, raw := range evidenceRegistry.Contracts {
@@ -636,7 +668,8 @@ func (contract *pmContract) decodeAndValidate() error {
 		return errors.New("product evidence contract is absent")
 	}
 	var caseRegistry pmCaseRegistry
-	if err := decodePMJSON(contract.proofCasesRaw, &caseRegistry); err != nil || !versionedSchema(caseRegistry.Schema, "tetra.v1.roadmap.proof-case-manifest.v") {
+	if err := decodePMJSON(contract.proofCasesRaw, &caseRegistry); err != nil ||
+		!versionedSchema(caseRegistry.Schema, "tetra.v1.roadmap.proof-case-manifest.v") {
 		return errors.New("proof-case manifest schema identity is invalid")
 	}
 	for _, raw := range caseRegistry.TaskCaseManifests {
@@ -675,12 +708,15 @@ func (contract *pmContract) validateAuthorityManifest() error {
 		raw    []byte
 		digest string
 	}{
-		contract.options.TaskGraphPath:            {contract.graphRaw, contract.graphSHA},
-		contract.options.TaskIOPath:               {contract.taskIORaw, contract.taskIOSHA},
-		contract.options.ExternalCapabilitiesPath: {contract.capabilitiesRaw, contract.capabilitiesSHA},
-		contract.options.ProofRegistryPath:        {contract.proofRaw, contract.proofSHA},
-		contract.options.EvidenceContractsPath:    {contract.evidenceRaw, contract.evidenceSHA},
-		contract.options.ProofCasesPath:           {contract.proofCasesRaw, contract.proofCasesSHA},
+		contract.options.TaskGraphPath: {contract.graphRaw, contract.graphSHA},
+		contract.options.TaskIOPath:    {contract.taskIORaw, contract.taskIOSHA},
+		contract.options.ExternalCapabilitiesPath: {
+			contract.capabilitiesRaw,
+			contract.capabilitiesSHA,
+		},
+		contract.options.ProofRegistryPath:     {contract.proofRaw, contract.proofSHA},
+		contract.options.EvidenceContractsPath: {contract.evidenceRaw, contract.evidenceSHA},
+		contract.options.ProofCasesPath:        {contract.proofCasesRaw, contract.proofCasesSHA},
 	}
 	seen := make(map[string]struct{}, len(manifest.ContentRows))
 	for _, row := range manifest.ContentRows {
@@ -712,7 +748,9 @@ func (contract *pmContract) validateProofClosure() error {
 		return errors.New("product proof runner binding is invalid")
 	}
 	if contract.manifest.ExpandedCaseCount != len(contract.manifest.Cases) ||
-		proof.ExpandedCaseCount != len(contract.manifest.Cases) || len(contract.manifest.Cases) == 0 {
+		proof.ExpandedCaseCount != len(
+			contract.manifest.Cases,
+		) || len(contract.manifest.Cases) == 0 {
 		return errors.New("proof-case count closure is invalid")
 	}
 	seen := make(map[string]struct{}, len(contract.manifest.Cases))
@@ -734,7 +772,8 @@ func (contract *pmContract) validateProofClosure() error {
 		return errors.New("selected proof case is absent")
 	}
 	caseDigest, err := pmCaseManifestDigest(contract.manifestRaw)
-	if err != nil || caseDigest != contract.manifest.ExpandedCaseManifestSHA256 || caseDigest != proof.ExpandedCaseManifestSHA256 {
+	if err != nil || caseDigest != contract.manifest.ExpandedCaseManifestSHA256 ||
+		caseDigest != proof.ExpandedCaseManifestSHA256 {
 		return errors.New("proof-case manifest digest is invalid")
 	}
 	proofDigest, err := pmProofContractDigest(contract.proofContractRaw, proof.TaskID)
@@ -756,7 +795,9 @@ func (contract *pmContract) validateProofClosure() error {
 
 func (contract *pmContract) validateSelectedBinding() error {
 	selected := contract.selected
-	if selected.ExpectedVerdict != "REJECTED_FAIL_CLOSED" || selected.StateBeforePredicateID == "" || selected.StateAfterPredicateID == "" {
+	if selected.ExpectedVerdict != "REJECTED_FAIL_CLOSED" ||
+		selected.StateBeforePredicateID == "" ||
+		selected.StateAfterPredicateID == "" {
 		return errors.New("selected proof expectation is invalid")
 	}
 	matches := 0
@@ -766,9 +807,14 @@ func (contract *pmContract) validateSelectedBinding() error {
 			if family.FamilyID != selected.SourceID {
 				continue
 			}
-			if family.SelectorKind != selected.SelectorKind || !pmContains(family.SelectorIDs, selected.SelectorID) ||
+			if family.SelectorKind != selected.SelectorKind ||
+				!pmContains(family.SelectorIDs, selected.SelectorID) ||
 				family.CombinationRule != "CARTESIAN_SELECTOR_X_OPERATOR_IN_DECLARED_ORDER" ||
-				family.ExpectedExpandedCaseCount != len(family.SelectorIDs)*len(family.OperatorBindings) {
+				family.ExpectedExpandedCaseCount != len(
+					family.SelectorIDs,
+				)*len(
+					family.OperatorBindings,
+				) {
 				return errors.New("selected proof family binding is invalid")
 			}
 			for _, binding := range family.OperatorBindings {
@@ -794,13 +840,17 @@ func (contract *pmContract) validateSelectedBinding() error {
 	if selected.SourceID == "U09-EXTERNAL-CAPABILITY" {
 		capability, ok := contract.capabilities[selected.SelectorID]
 		if !ok || !pmContains(contract.graphTask.ExternalRequirements, selected.SelectorID) ||
-			!pmContains(capability.Consumers, contract.options.TaskID) || capability.ReceiptSchema == "" {
+			!pmContains(
+				capability.Consumers,
+				contract.options.TaskID,
+			) || capability.ReceiptSchema == "" {
 			return errors.New("selected external capability binding is invalid")
 		}
 	}
 	rollbackBound := false
 	for _, row := range contract.proof.RollbackProfileBindings {
-		if row.ProfileID == selected.RollbackProfileID && pmContains(row.ApplicableFaultPointIDs, selected.FaultPointID) {
+		if row.ProfileID == selected.RollbackProfileID &&
+			pmContains(row.ApplicableFaultPointIDs, selected.FaultPointID) {
 			rollbackBound = true
 		}
 	}
@@ -826,7 +876,13 @@ func (contract *pmContract) validateMutationCommand() error {
 		"--capability-receipt-root", "${TETRA_CAPABILITY_RECEIPT_ROOT}",
 		"--raw-result", "${TETRA_MUTATION_RESULT}",
 	}
-	wantEnv := []string{"TETRA_CAPABILITY_RECEIPT_ROOT", "TETRA_FAILURE_CASE_ID", "TETRA_MUTATION_RESULT", "TETRA_PRIVATE_STAGE", "TETRA_ROADMAP_EXEC"}
+	wantEnv := []string{
+		"TETRA_CAPABILITY_RECEIPT_ROOT",
+		"TETRA_FAILURE_CASE_ID",
+		"TETRA_MUTATION_RESULT",
+		"TETRA_PRIVATE_STAGE",
+		"TETRA_ROADMAP_EXEC",
+	}
 	matches := 0
 	for _, command := range contract.taskIO.Commands {
 		if command.Class != "mutation_runner" {
@@ -835,7 +891,10 @@ func (contract *pmContract) validateMutationCommand() error {
 		if command.ID != contract.options.TaskID+".mutation_runner.0" || command.Shell ||
 			contract.manifest.ExecutionPhase != "evidence" || command.ExecutionPhase != contract.manifest.ExecutionPhase ||
 			len(command.ExpectedExit) != 1 || command.ExpectedExit[0] != 0 ||
-			!pmStringsEqual(command.Argv, want) || !pmStringsEqual(command.EnvironmentRefs, wantEnv) {
+			!pmStringsEqual(
+				command.Argv,
+				want,
+			) || !pmStringsEqual(command.EnvironmentRefs, wantEnv) {
 			return errors.New("product mutation command binding is invalid")
 		}
 		matches++
@@ -852,7 +911,8 @@ func (contract *pmContract) validateMutationCommand() error {
 	}
 	for _, locator := range pmExecutorPaths {
 		row, ok := paths[locator]
-		if !ok || row.Kind != "directory" || row.Access != "read" || row.Producer != "WK-EXE-02" || row.BaselineProducer != "WK-EXE-02" {
+		if !ok || row.Kind != "directory" || row.Access != "read" || row.Producer != "WK-EXE-02" ||
+			row.BaselineProducer != "WK-EXE-02" {
 			return fmt.Errorf("WK-EXE-02 executor input is invalid: %s", locator)
 		}
 	}
@@ -902,13 +962,19 @@ func (contract *pmContract) loadOutputs() error {
 			(row.Producer != contract.options.TaskID && !pmContains(row.ProducerClosure, contract.options.TaskID)) ||
 			row.OutputOwner != contract.options.TaskID ||
 			(row.AvailabilityPhase != "implementation" && row.AvailabilityPhase != "evidence") ||
-			validateRepositoryLocator(row.Locator) != nil || (row.Kind != "file" && row.Kind != "directory") {
+			validateRepositoryLocator(
+				row.Locator,
+			) != nil || (row.Kind != "file" && row.Kind != "directory") {
 			return fmt.Errorf("declared product output is invalid: %s", row.Locator)
 		}
 		if _, duplicate := paths[row.Locator]; duplicate {
 			return fmt.Errorf("declared product output is duplicated: %s", row.Locator)
 		}
-		paths[row.Locator] = pmOutput{Locator: row.Locator, Kind: row.Kind, AvailabilityPhase: row.AvailabilityPhase}
+		paths[row.Locator] = pmOutput{
+			Locator:           row.Locator,
+			Kind:              row.Kind,
+			AvailabilityPhase: row.AvailabilityPhase,
+		}
 	}
 	if len(paths) != len(declared) {
 		return errors.New("declared product output path closure is incomplete")
@@ -938,19 +1004,32 @@ func (contract *pmContract) loadOutputs() error {
 	if len(seen) != len(declared) || len(contract.stageOutputs) == 0 {
 		return errors.New("declared product output edge closure is incomplete")
 	}
-	sort.Slice(contract.outputs, func(i, j int) bool { return contract.outputs[i].Locator < contract.outputs[j].Locator })
-	sort.Slice(contract.stageOutputs, func(i, j int) bool { return contract.stageOutputs[i].Locator < contract.stageOutputs[j].Locator })
+	sort.Slice(
+		contract.outputs,
+		func(i, j int) bool { return contract.outputs[i].Locator < contract.outputs[j].Locator },
+	)
+	sort.Slice(
+		contract.stageOutputs,
+		func(i, j int) bool { return contract.stageOutputs[i].Locator < contract.stageOutputs[j].Locator },
+	)
 	return nil
 }
 
-func (contract *pmContract) validatePrivateStage(ctx context.Context) (string, string, ProductImplementationStageReceiptV1, string, string, error) {
+func (contract *pmContract) validatePrivateStage(
+	ctx context.Context,
+) (string, string, ProductImplementationStageReceiptV1, string, string, error) {
 	stage, err := cleanAbsoluteDirectory(contract.options.PrivateStage)
 	if err != nil || pathWithin(contract.options.RepoRoot, stage) {
-		return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New("private stage is invalid")
+		return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New(
+			"private stage is invalid",
+		)
 	}
 	rawResult, err := cleanAbsolutePath(contract.options.RawResult)
-	if err != nil || pathWithin(contract.options.RepoRoot, rawResult) || pathWithin(stage, rawResult) {
-		return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New("mutation result path is invalid")
+	if err != nil || pathWithin(contract.options.RepoRoot, rawResult) ||
+		pathWithin(stage, rawResult) {
+		return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New(
+			"mutation result path is invalid",
+		)
 	}
 	if err := rejectSymlinkAncestors(rawResult); err != nil {
 		return "", "", ProductImplementationStageReceiptV1{}, "", "", err
@@ -960,7 +1039,9 @@ func (contract *pmContract) validatePrivateStage(ctx context.Context) (string, s
 	}
 	parent, err := cleanAbsoluteDirectory(filepath.Dir(rawResult))
 	if err != nil || pathWithin(contract.options.RepoRoot, parent) || pathWithin(stage, parent) {
-		return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New("mutation result parent is invalid")
+		return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New(
+			"mutation result parent is invalid",
+		)
 	}
 	receiptPath := filepath.Join(stage, ProductStageReceiptFilename)
 	receiptRaw, err := readPMCanonicalPrivateFile(receiptPath)
@@ -974,9 +1055,14 @@ func (contract *pmContract) validatePrivateStage(ctx context.Context) (string, s
 	wantRoot := receipt.StageRootSHA256
 	root, err := productStageReceiptRoot(receipt)
 	if err != nil || root != wantRoot || receipt.Schema != ProductImplementationStageSchema || receipt.TaskID != contract.options.TaskID ||
-		receipt.GraphSHA256 != contract.graphSHA || receipt.TaskIOSHA256 != contract.taskIOSHA || receipt.ProofRegistrySHA256 != contract.proofSHA ||
-		receipt.ImplementationProducer != contract.options.TaskID+".implementation_producer.0" || len(receipt.Outputs) != len(contract.stageOutputs) {
-		return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New("private stage receipt binding is invalid")
+		receipt.GraphSHA256 != contract.graphSHA ||
+		receipt.TaskIOSHA256 != contract.taskIOSHA ||
+		receipt.ProofRegistrySHA256 != contract.proofSHA ||
+		receipt.ImplementationProducer != contract.options.TaskID+".implementation_producer.0" ||
+		len(receipt.Outputs) != len(contract.stageOutputs) {
+		return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New(
+			"private stage receipt binding is invalid",
+		)
 	}
 	for index, output := range contract.stageOutputs {
 		row := receipt.Outputs[index]
@@ -985,15 +1071,28 @@ func (contract *pmContract) validatePrivateStage(ctx context.Context) (string, s
 			wantKind = "TREE"
 		}
 		if row.Locator != output.Locator || row.Kind != wantKind {
-			return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New("private stage output inventory is invalid")
+			return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New(
+				"private stage output inventory is invalid",
+			)
 		}
-		stageDigest, stageBytes, digestErr := digestOutput(filepath.Join(stage, filepath.FromSlash(output.Locator)), output.Kind)
-		if digestErr != nil || stageDigest != row.SHA256 || strconv.FormatUint(stageBytes, 10) != row.BytesU64 {
-			return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New("private stage output digest is invalid")
+		stageDigest, stageBytes, digestErr := digestOutput(
+			filepath.Join(stage, filepath.FromSlash(output.Locator)),
+			output.Kind,
+		)
+		if digestErr != nil || stageDigest != row.SHA256 ||
+			strconv.FormatUint(stageBytes, 10) != row.BytesU64 {
+			return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New(
+				"private stage output digest is invalid",
+			)
 		}
-		repoDigest, repoBytes, digestErr := digestOutput(filepath.Join(contract.options.RepoRoot, filepath.FromSlash(output.Locator)), output.Kind)
+		repoDigest, repoBytes, digestErr := digestOutput(
+			filepath.Join(contract.options.RepoRoot, filepath.FromSlash(output.Locator)),
+			output.Kind,
+		)
 		if digestErr != nil || repoDigest != row.SHA256 || repoBytes != stageBytes {
-			return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New("private stage is stale against canonical output")
+			return "", "", ProductImplementationStageReceiptV1{}, "", "", errors.New(
+				"private stage is stale against canonical output",
+			)
 		}
 	}
 	contract.baselineOutputs = append([]EvidenceOutputDigestV1(nil), receipt.Outputs...)
@@ -1038,7 +1137,8 @@ func (contract *pmContract) validateEvidenceArtifact(ctx context.Context) error 
 	for index := range evidenceOutputs {
 		output := &evidenceOutputs[index]
 		if output.Locator == contract.evidence.EvidenceArtifact {
-			if evidenceArtifact != nil || output.Kind != "file" || output.AvailabilityPhase != "evidence" ||
+			if evidenceArtifact != nil || output.Kind != "file" ||
+				output.AvailabilityPhase != "evidence" ||
 				output.ProducerCommandID != contract.evidence.Producer.CommandID {
 				return errors.New("product evidence artifact output binding is invalid")
 			}
@@ -1048,12 +1148,16 @@ func (contract *pmContract) validateEvidenceArtifact(ctx context.Context) error 
 	if evidenceArtifact == nil {
 		return errors.New("product evidence artifact is not a declared evidence output")
 	}
-	artifactPath := filepath.Join(contract.options.RepoRoot, filepath.FromSlash(contract.evidence.EvidenceArtifact))
+	artifactPath := filepath.Join(
+		contract.options.RepoRoot,
+		filepath.FromSlash(contract.evidence.EvidenceArtifact),
+	)
 	if err := rejectSymlinkAncestors(artifactPath); err != nil {
 		return fmt.Errorf("product evidence artifact: %w", err)
 	}
 	info, err := os.Lstat(artifactPath)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > pmMaxAuthorityBytes {
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
+		info.Size() > pmMaxAuthorityBytes {
 		return errors.New("product evidence artifact is absent or not a bounded regular file")
 	}
 	raw, err := os.ReadFile(artifactPath)
@@ -1071,9 +1175,21 @@ func (contract *pmContract) validateEvidenceArtifact(ctx context.Context) error 
 	if document.TaskID != contract.options.TaskID || document.SourceCommit != commit ||
 		document.SourceTreeSHA256 != sourceTree || !document.SourceWorktreeClean ||
 		document.ProducerIdentity != contract.evidence.Producer.ProcessIdentity || document.Verdict != "PASS" ||
-		!pmHasEnvelopeBinding(document.SchemaBindings, "evidence-contract-registry", contract.evidenceSHA) ||
-		!pmHasEnvelopeBinding(document.DecisionBindings, "task-semantic-sha256", contract.proof.TaskSemanticSHA256) ||
-		!pmHasEnvelopeBinding(document.ABIBindings, "proof-contract-sha256", contract.proof.ProofContractSHA256) {
+		!pmHasEnvelopeBinding(
+			document.SchemaBindings,
+			"evidence-contract-registry",
+			contract.evidenceSHA,
+		) ||
+		!pmHasEnvelopeBinding(
+			document.DecisionBindings,
+			"task-semantic-sha256",
+			contract.proof.TaskSemanticSHA256,
+		) ||
+		!pmHasEnvelopeBinding(
+			document.ABIBindings,
+			"proof-contract-sha256",
+			contract.proof.ProofContractSHA256,
+		) {
 		return errors.New("product evidence identity or authority binding is stale")
 	}
 
@@ -1084,7 +1200,11 @@ func (contract *pmContract) validateEvidenceArtifact(ctx context.Context) error 
 	baselines := make([]EvidenceOutputDigestV1, 0, len(contract.outputs))
 	for _, output := range contract.outputs {
 		digest, size, digestErr := digestOutput(
-			filepath.Join(contract.options.RepoRoot, filepath.FromSlash(output.Locator)), output.Kind,
+			filepath.Join(
+				contract.options.RepoRoot,
+				filepath.FromSlash(output.Locator),
+			),
+			output.Kind,
 		)
 		if digestErr != nil {
 			return fmt.Errorf("digest product output %s: %w", output.Locator, digestErr)
@@ -1102,7 +1222,8 @@ func (contract *pmContract) validateEvidenceArtifact(ctx context.Context) error 
 			continue
 		}
 		captured, exists := documented[output.Locator]
-		if !exists || captured.Kind != kind || captured.BytesU64 != baseline.BytesU64 || captured.SHA256 != baseline.SHA256 {
+		if !exists || captured.Kind != kind || captured.BytesU64 != baseline.BytesU64 ||
+			captured.SHA256 != baseline.SHA256 {
 			return fmt.Errorf("product evidence output binding is stale: %s", output.Locator)
 		}
 		delete(documented, output.Locator)
@@ -1162,7 +1283,11 @@ func (contract *pmContract) rejectUndeclaredPaths(root string, outputs []pmOutpu
 	})
 }
 
-func (contract *pmContract) mutateAndObserve(ctx context.Context, candidate string, receipt ProductImplementationStageReceiptV1) (pmObservation, error) {
+func (contract *pmContract) mutateAndObserve(
+	ctx context.Context,
+	candidate string,
+	receipt ProductImplementationStageReceiptV1,
+) (pmObservation, error) {
 	if contract.selected.SourceKind == "DOMAIN_FAILURE_CASE" {
 		return contract.mutateDomainFixture(candidate)
 	}
@@ -1186,21 +1311,30 @@ func (contract *pmContract) mutateAndObserve(ctx context.Context, candidate stri
 	case "U09-EXTERNAL-CAPABILITY":
 		return contract.mutateExternalCapability(candidate)
 	default:
-		return pmObservation{}, fmt.Errorf("unsupported product mutation family %s", contract.selected.SourceID)
+		return pmObservation{}, fmt.Errorf(
+			"unsupported product mutation family %s",
+			contract.selected.SourceID,
+		)
 	}
 }
 
-func (contract *pmContract) mutateOutput(candidate string, receipt ProductImplementationStageReceiptV1) (pmObservation, error) {
+func (contract *pmContract) mutateOutput(
+	candidate string,
+	receipt ProductImplementationStageReceiptV1,
+) (pmObservation, error) {
 	selected := contract.selected
 	if selected.SourceID == "U04-OUTPUT-EXTRA" {
-		if selected.SelectorKind != "SYNTHETIC_OUTPUT" || selected.MutationOperatorID != "EXTRA_OUTPUT" {
+		if selected.SelectorKind != "SYNTHETIC_OUTPUT" ||
+			selected.MutationOperatorID != "EXTRA_OUTPUT" {
 			return pmObservation{}, errors.New("undeclared-output mutation binding is invalid")
 		}
 		var parameters struct {
 			RelativePath string `json:"relative_path"`
 		}
 		if err := pmDecodeParameters(selected.MutationParameters, &parameters); err != nil ||
-			validateRepositoryLocator(parameters.RelativePath) != nil || pmPathCovered(parameters.RelativePath, contract.outputs) {
+			validateRepositoryLocator(
+				parameters.RelativePath,
+			) != nil || pmPathCovered(parameters.RelativePath, contract.outputs) {
 			return pmObservation{}, errors.New("undeclared-output mutation path is invalid")
 		}
 		target := filepath.Join(candidate, filepath.FromSlash(parameters.RelativePath))
@@ -1215,7 +1349,8 @@ func (contract *pmContract) mutateOutput(candidate string, receipt ProductImplem
 		}
 		return contract.observeCandidateOutputs(candidate, receipt)
 	}
-	if selected.SelectorKind != "OUTPUT_LOCATOR" || !pmOutputExists(contract.outputs, selected.SelectorID) {
+	if selected.SelectorKind != "OUTPUT_LOCATOR" ||
+		!pmOutputExists(contract.outputs, selected.SelectorID) {
 		return pmObservation{}, errors.New("selected output is not task-owned")
 	}
 	target := filepath.Join(candidate, filepath.FromSlash(selected.SelectorID))
@@ -1229,7 +1364,10 @@ func (contract *pmContract) mutateOutput(candidate string, receipt ProductImplem
 			return pmObservation{}, err
 		}
 	default:
-		return pmObservation{}, fmt.Errorf("unsupported output mutation operator %s", selected.MutationOperatorID)
+		return pmObservation{}, fmt.Errorf(
+			"unsupported output mutation operator %s",
+			selected.MutationOperatorID,
+		)
 	}
 	return contract.observeCandidateOutputs(candidate, receipt)
 }
@@ -1262,7 +1400,10 @@ func (contract *pmContract) mutatePredecessor(candidate string) (pmObservation, 
 	case "SCHEMA_FIELD_SUBSTITUTE":
 		candidateRow["task_id"] = json.Number("1")
 	default:
-		return pmObservation{}, fmt.Errorf("unsupported predecessor mutation operator %s", selected.MutationOperatorID)
+		return pmObservation{}, fmt.Errorf(
+			"unsupported predecessor mutation operator %s",
+			selected.MutationOperatorID,
+		)
 	}
 	path, err := pmWriteMutationObject(candidate, "predecessor.json", candidateRow)
 	if err != nil {
@@ -1291,7 +1432,8 @@ func (contract *pmContract) mutateInput(candidate string) (pmObservation, error)
 	var input *pmPath
 	for index := range contract.taskIO.Paths {
 		row := &contract.taskIO.Paths[index]
-		if row.Locator == selected.SelectorID && (row.Access == "read" || row.Access == "read_write") {
+		if row.Locator == selected.SelectorID &&
+			(row.Access == "read" || row.Access == "read_write") {
 			if input != nil {
 				return pmObservation{}, errors.New("selected input path is duplicated")
 			}
@@ -1346,7 +1488,10 @@ func (contract *pmContract) mutateInput(candidate string) (pmObservation, error)
 	case "DIGEST_SUBSTITUTE":
 		presentedDigest = strings.Repeat("0", 64)
 	default:
-		return pmObservation{}, fmt.Errorf("unsupported input mutation operator %s", selected.MutationOperatorID)
+		return pmObservation{}, fmt.Errorf(
+			"unsupported input mutation operator %s",
+			selected.MutationOperatorID,
+		)
 	}
 	bindingPath, err := pmWriteMutationObject(candidate, "input-binding.json", map[string]any{
 		"locator": selected.SelectorID, "kind": kind,
@@ -1370,13 +1515,17 @@ func (contract *pmContract) mutateInput(candidate string) (pmObservation, error)
 		return pmObservation{}, err
 	}
 	presented, _ := binding["presented_sha256"].(string)
-	if observedDigest != baselineDigest || observedBytes != baselineBytes || presented != baselineDigest {
+	if observedDigest != baselineDigest || observedBytes != baselineBytes ||
+		presented != baselineDigest {
 		return pmRejected("PRECONDITION_REJECTED", 21, "TASK_INPUT_DIGEST_MISMATCH"), nil
 	}
 	return pmObservation{}, errors.New("input mutation did not produce a rejection")
 }
 
-func (contract *pmContract) mutateCommand(ctx context.Context, candidate string) (pmObservation, error) {
+func (contract *pmContract) mutateCommand(
+	ctx context.Context,
+	candidate string,
+) (pmObservation, error) {
 	selected := contract.selected
 	if selected.SelectorKind != "COMMAND_ID" {
 		return pmObservation{}, errors.New("selected command kind is invalid")
@@ -1414,7 +1563,12 @@ func (contract *pmContract) mutateCommand(ctx context.Context, candidate string)
 			return pmObservation{}, err
 		}
 		var observed pmCommand
-		if err := json.Unmarshal(bytes.TrimSuffix(raw, []byte{'\n'}), &observed); err != nil || observed.ID != command.ID {
+		if err := strictjson.DecodeExtensible(
+			bytes.TrimSuffix(raw, []byte{'\n'}),
+			&observed,
+			strictjson.DefaultLimits(),
+		); err != nil ||
+			observed.ID != command.ID {
 			return pmRejected("PRODUCER_FAILED", 22, "TASK_COMMAND_FAILED"), nil
 		}
 	case "TIMEOUT":
@@ -1455,7 +1609,10 @@ func (contract *pmContract) mutateCommand(ctx context.Context, candidate string)
 			return pmRejected("SEAL_REJECTED", 24, "RAW_COMMAND_RESULT_DIGEST_MISMATCH"), nil
 		}
 	default:
-		return pmObservation{}, fmt.Errorf("unsupported command mutation operator %s", selected.MutationOperatorID)
+		return pmObservation{}, fmt.Errorf(
+			"unsupported command mutation operator %s",
+			selected.MutationOperatorID,
+		)
 	}
 	return pmObservation{}, errors.New("command mutation did not produce a rejection")
 }
@@ -1552,7 +1709,8 @@ func (contract *pmContract) mutateRoleIdentity(candidate string) (pmObservation,
 
 func (contract *pmContract) mutateInvalidationAxis(candidate string) (pmObservation, error) {
 	selected := contract.selected
-	if selected.SelectorKind != "INVALIDATION_AXIS" || selected.MutationOperatorID != "DIGEST_SUBSTITUTE" {
+	if selected.SelectorKind != "INVALIDATION_AXIS" ||
+		selected.MutationOperatorID != "DIGEST_SUBSTITUTE" {
 		return pmObservation{}, errors.New("invalidation-axis mutation binding is invalid")
 	}
 	baselineValue, err := contract.axisAuthorityValue(selected.SelectorID)
@@ -1593,7 +1751,12 @@ func (contract *pmContract) axisAuthorityValue(selector string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ioRow, err := pmFindRegistryObject(contract.taskIORaw, "tasks", "task_id", contract.options.TaskID)
+	ioRow, err := pmFindRegistryObject(
+		contract.taskIORaw,
+		"tasks",
+		"task_id",
+		contract.options.TaskID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1604,7 +1767,12 @@ func (contract *pmContract) axisAuthorityValue(selector string) (any, error) {
 		}
 		value := map[string]any{"axis": axis, "task_id": contract.options.TaskID}
 		if len(contract.evidenceRaw) != 0 {
-			row, findErr := pmFindRegistryObject(contract.evidenceRaw, "contracts", "task_id", contract.options.TaskID)
+			row, findErr := pmFindRegistryObject(
+				contract.evidenceRaw,
+				"contracts",
+				"task_id",
+				contract.options.TaskID,
+			)
 			if findErr != nil {
 				return nil, findErr
 			}
@@ -1640,7 +1808,12 @@ func (contract *pmContract) axisAuthorityValue(selector string) (any, error) {
 	}
 	semantic["external_capability_rows"] = capabilityRows
 	if len(contract.proofRaw) != 0 {
-		proofRow, findErr := pmFindRegistryObject(contract.proofRaw, "proof_contracts", "task_id", contract.options.TaskID)
+		proofRow, findErr := pmFindRegistryObject(
+			contract.proofRaw,
+			"proof_contracts",
+			"task_id",
+			contract.options.TaskID,
+		)
 		if findErr != nil {
 			return nil, findErr
 		}
@@ -1676,7 +1849,10 @@ func pmSemanticIOProjection(row map[string]any) map[string]any {
 	projected := make(map[string]any, len(row))
 	for key, value := range row {
 		switch key {
-		case "proof_contract_ref", "negative_tests", "evidence_requirements", "runtime_failure_rollback":
+		case "proof_contract_ref",
+			"negative_tests",
+			"evidence_requirements",
+			"runtime_failure_rollback":
 		default:
 			projected[key] = value
 		}
@@ -1701,7 +1877,8 @@ func pmCommandEnvironmentProjection(row map[string]any) any {
 
 func (contract *pmContract) mutateStaticPolicy(candidate string) (pmObservation, error) {
 	selected := contract.selected
-	if selected.SelectorKind != "FORBIDDEN_RULE_ID" || selected.MutationOperatorID != "SCHEMA_FIELD_SUBSTITUTE" {
+	if selected.SelectorKind != "FORBIDDEN_RULE_ID" ||
+		selected.MutationOperatorID != "SCHEMA_FIELD_SUBSTITUTE" {
 		return pmObservation{}, errors.New("static-policy mutation binding is invalid")
 	}
 	found := false
@@ -1780,7 +1957,8 @@ func (contract *pmContract) mutateLocalCommit(candidate string) (pmObservation, 
 		return pmObservation{}, err
 	}
 	if selected.SourceID == "U08-ROLLBACK-POSTCONDITION" {
-		if selected.SelectorKind != "ROLLBACK_PROFILE_ID" || selected.MutationOperatorID != "ROLLBACK_POSTCONDITION_CORRUPT" {
+		if selected.SelectorKind != "ROLLBACK_PROFILE_ID" ||
+			selected.MutationOperatorID != "ROLLBACK_POSTCONDITION_CORRUPT" {
 			return pmObservation{}, errors.New("rollback postcondition mutation binding is invalid")
 		}
 		if err := pmWriteSync(authority, []byte("corrupt-authority\n")); err != nil {
@@ -1791,11 +1969,16 @@ func (contract *pmContract) mutateLocalCommit(candidate string) (pmObservation, 
 			return pmObservation{}, err
 		}
 		if after != before {
-			return pmRejected("RECOVERY_FAILED_FATAL", 26, "TASK_ROLLBACK_POSTCONDITION_FAILED"), nil
+			return pmRejected(
+				"RECOVERY_FAILED_FATAL",
+				26,
+				"TASK_ROLLBACK_POSTCONDITION_FAILED",
+			), nil
 		}
 		return pmObservation{}, errors.New("rollback corruption did not falsify the postcondition")
 	}
-	if selected.SelectorKind != "COMMIT_FAULT_POINT" || selected.MutationOperatorID != "FAULT_POINT_ABORT" {
+	if selected.SelectorKind != "COMMIT_FAULT_POINT" ||
+		selected.MutationOperatorID != "FAULT_POINT_ABORT" {
 		return pmObservation{}, errors.New("local-commit mutation binding is invalid")
 	}
 	separator := strings.IndexByte(selected.SelectorID, ':')
@@ -1865,7 +2048,8 @@ func (contract *pmContract) mutateExternalCapability(candidate string) (pmObserv
 		return pmObservation{}, errors.New("external capability is not task-bound")
 	}
 	receiptRoot, err := cleanAbsoluteDirectory(contract.options.CapabilityReceiptRoot)
-	if err != nil || pathWithin(contract.options.RepoRoot, receiptRoot) || pathWithin(candidate, receiptRoot) {
+	if err != nil || pathWithin(contract.options.RepoRoot, receiptRoot) ||
+		pathWithin(candidate, receiptRoot) {
 		return pmObservation{}, errors.New("real capability receipt root is invalid")
 	}
 	receiptPath := filepath.Join(receiptRoot, selected.SelectorID+".json")
@@ -1884,7 +2068,8 @@ func (contract *pmContract) mutateExternalCapability(candidate string) (pmObserv
 	}
 	issued, issuedErr := time.Parse(time.RFC3339, receipt.IssuedAt)
 	expires, expiresErr := time.Parse(time.RFC3339, receipt.ExpiresAt)
-	if issuedErr != nil || expiresErr != nil || !expires.After(issued) || !expires.After(time.Now().UTC()) {
+	if issuedErr != nil || expiresErr != nil || !expires.After(issued) ||
+		!expires.After(time.Now().UTC()) {
 		return pmObservation{}, errors.New("real capability receipt is expired or malformed")
 	}
 	wantRoot, err := pmCapabilityReceiptRoot(receipt)
@@ -1918,14 +2103,18 @@ func (contract *pmContract) mutateExternalCapability(candidate string) (pmObserv
 	case "REPLAY":
 		mutated.AttemptID += "-replay"
 	default:
-		return pmObservation{}, fmt.Errorf("unsupported capability mutation operator %s", selected.MutationOperatorID)
+		return pmObservation{}, fmt.Errorf(
+			"unsupported capability mutation operator %s",
+			selected.MutationOperatorID,
+		)
 	}
 	if selected.MutationOperatorID != "OMIT" {
 		if err := pmWriteCanonicalFile(candidateReceipt, mutated); err != nil {
 			return pmObservation{}, err
 		}
 	}
-	if _, err := os.Lstat(candidateReceipt); selected.MutationOperatorID == "OMIT" && errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(candidateReceipt); selected.MutationOperatorID == "OMIT" &&
+		errors.Is(err, fs.ErrNotExist) {
 		return pmRejected("PRECONDITION_REJECTED", 21, "TASK_CAPABILITY_INVALID"), nil
 	}
 	candidateRaw, err := readPMCanonicalPrivateFile(candidateReceipt)
@@ -1994,15 +2183,7 @@ func pmReadMutationObject(path string) (map[string]any, error) {
 }
 
 func pmDecodeParameters(raw json.RawMessage, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return errors.New("mutation parameters contain trailing data")
-	}
-	return nil
+	return strictjson.Decode(raw, target, strictjson.DefaultLimits())
 }
 
 func pmFindRegistryObject(raw []byte, arrayKey, idKey, id string) (map[string]any, error) {
@@ -2018,7 +2199,7 @@ func pmFindRegistryObject(raw []byte, arrayKey, idKey, id string) (map[string]an
 		return nil, fmt.Errorf("registry array is absent: %s", arrayKey)
 	}
 	var rows []json.RawMessage
-	if err := json.Unmarshal(arrayRaw, &rows); err != nil {
+	if err := strictjson.DecodeExtensible(arrayRaw, &rows, strictjson.DefaultLimits()); err != nil {
 		return nil, err
 	}
 	var found map[string]any
@@ -2043,7 +2224,12 @@ func pmFindRegistryObject(raw []byte, arrayKey, idKey, id string) (map[string]an
 }
 
 func (contract *pmContract) findTaskIOPathObject(locator string) (map[string]any, error) {
-	task, err := pmFindRegistryObject(contract.taskIORaw, "tasks", "task_id", contract.options.TaskID)
+	task, err := pmFindRegistryObject(
+		contract.taskIORaw,
+		"tasks",
+		"task_id",
+		contract.options.TaskID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -2090,9 +2276,7 @@ func pmCanonicalDigest(value any) (string, error) {
 func pmDeepCopyObject(value map[string]any) map[string]any {
 	raw, _ := json.Marshal(value)
 	var result map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	_ = decoder.Decode(&result)
+	_ = strictjson.DecodeExtensibleUseNumber(raw, &result, strictjson.DefaultLimits())
 	return result
 }
 
@@ -2173,9 +2357,15 @@ func pmDigestRegularFile(path string) (string, error) {
 	return pmSHA256(raw), nil
 }
 
-func (contract *pmContract) observeCandidateOutputs(candidate string, receipt ProductImplementationStageReceiptV1) (pmObservation, error) {
+func (contract *pmContract) observeCandidateOutputs(
+	candidate string,
+	receipt ProductImplementationStageReceiptV1,
+) (pmObservation, error) {
 	for _, output := range contract.outputs {
-		if _, err := os.Lstat(filepath.Join(candidate, filepath.FromSlash(output.Locator))); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(filepath.Join(candidate, filepath.FromSlash(output.Locator))); errors.Is(
+			err,
+			fs.ErrNotExist,
+		) {
 			return pmRejected("DOMAIN_VALIDATION_REJECTED", 23, "TASK_DECLARED_OUTPUT_MISSING"), nil
 		} else if err != nil {
 			return pmObservation{}, err
@@ -2194,7 +2384,10 @@ func (contract *pmContract) observeCandidateOutputs(candidate string, receipt Pr
 		return pmObservation{}, errors.New("product output baseline closure is incomplete")
 	}
 	for index, output := range contract.outputs {
-		digest, size, err := digestOutput(filepath.Join(candidate, filepath.FromSlash(output.Locator)), output.Kind)
+		digest, size, err := digestOutput(
+			filepath.Join(candidate, filepath.FromSlash(output.Locator)),
+			output.Kind,
+		)
 		baseline := contract.baselineOutputs[index]
 		if baseline.Locator != output.Locator || baseline.Kind != evidenceOutputKind(output.Kind) ||
 			err != nil || digest != baseline.SHA256 || strconv.FormatUint(size, 10) != baseline.BytesU64 {
@@ -2213,7 +2406,10 @@ func (contract *pmContract) rejectUndeclaredCandidatePaths(root string) error {
 func (contract *pmContract) outputStateDigest(root string) (string, error) {
 	rows := make([]EvidenceOutputDigestV1, 0, len(contract.outputs))
 	for _, output := range contract.outputs {
-		digest, size, err := digestOutput(filepath.Join(root, filepath.FromSlash(output.Locator)), output.Kind)
+		digest, size, err := digestOutput(
+			filepath.Join(root, filepath.FromSlash(output.Locator)),
+			output.Kind,
+		)
 		if err != nil {
 			return "", err
 		}
@@ -2323,7 +2519,8 @@ func readPMCanonicalAuthority(repo, path, label string) ([]byte, string, error) 
 		return nil, "", err
 	}
 	info, err := os.Lstat(clean)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > pmMaxAuthorityBytes {
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
+		info.Size() > pmMaxAuthorityBytes {
 		return nil, "", fmt.Errorf("%s must be a bounded regular file", label)
 	}
 	raw, err := os.ReadFile(clean)
@@ -2341,7 +2538,8 @@ func readPMCanonicalPrivateFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > pmMaxAuthorityBytes {
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
+		info.Size() > pmMaxAuthorityBytes {
 		return nil, errors.New("private canonical file is invalid")
 	}
 	raw, err := os.ReadFile(path)
@@ -2385,21 +2583,20 @@ func validatePMAuthorityBytes(raw []byte) error {
 }
 
 func decodePMJSON(raw []byte, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(bytes.TrimSuffix(raw, []byte{'\n'})))
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return errors.New("JSON contains trailing data")
-	}
-	return nil
+	return strictjson.DecodeExtensible(
+		bytes.TrimSuffix(raw, []byte{'\n'}),
+		target,
+		strictjson.DefaultLimits(),
+	)
 }
 
 func decodePMObject(raw []byte) (map[string]any, error) {
-	decoder := json.NewDecoder(bytes.NewReader(bytes.TrimSuffix(raw, []byte{'\n'})))
-	decoder.UseNumber()
 	var value map[string]any
-	if err := decoder.Decode(&value); err != nil {
+	if err := strictjson.DecodeExtensibleUseNumber(
+		bytes.TrimSuffix(raw, []byte{'\n'}),
+		&value,
+		strictjson.DefaultLimits(),
+	); err != nil {
 		return nil, err
 	}
 	return value, nil

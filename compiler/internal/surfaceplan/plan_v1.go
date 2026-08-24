@@ -507,7 +507,12 @@ func CheckRasterCapacityV1(counts RasterCountsV1, immutableBytes uint64) (uint64
 		return 0, err
 	}
 	if immutableBytes > RasterImmutableMaximumBytesV1 {
-		return 0, invalidV1("immutable bytes", "%d exceeds %d", immutableBytes, RasterImmutableMaximumBytesV1)
+		return 0, invalidV1(
+			"immutable bytes",
+			"%d exceeds %d",
+			immutableBytes,
+			RasterImmutableMaximumBytesV1,
+		)
 	}
 	layout, total, err := canonicalRasterLayoutV1(counts, immutableBytes)
 	_ = layout
@@ -562,7 +567,10 @@ func validateRasterInputV1(input *RasterPlanInputV1) ([]sectionLayoutV1, uint64,
 		CacheRefs: uint64(len(input.CacheRefs)), ClipSnapshots: uint64(len(input.ClipSnapshots)),
 		ResourceRefs: uint64(len(input.ResourceRefs)),
 	}
-	immutableBytes, err := checkedAddV1(SurfaceRasterImmutableBytesV1, uint64(len(input.SourceBundle)))
+	immutableBytes, err := checkedAddV1(
+		SurfaceRasterImmutableBytesV1,
+		uint64(len(input.SourceBundle)),
+	)
 	if err != nil {
 		return nil, 0, [32]byte{}, invalidV1("immutable bytes", "%v", err)
 	}
@@ -578,32 +586,59 @@ func validateRasterInputV1(input *RasterPlanInputV1) ([]sectionLayoutV1, uint64,
 		return nil, 0, [32]byte{}, err
 	}
 	if input.Generation == 0 || input.TopologyGeneration == 0 {
-		return nil, 0, [32]byte{}, invalidV1("generation", "plan and topology generations must be nonzero")
+		return nil, 0, [32]byte{}, invalidV1(
+			"generation",
+			"plan and topology generations must be nonzero",
+		)
 	}
 	if input.PLive == 0 || input.PLive > MaxPLiveV1 {
-		return nil, 0, [32]byte{}, invalidV1("p_live", "%d is outside 1..%d", input.PLive, MaxPLiveV1)
+		return nil, 0, [32]byte{}, invalidV1(
+			"p_live",
+			"%d is outside 1..%d",
+			input.PLive,
+			MaxPLiveV1,
+		)
 	}
 	maxLanes := input.PLive
 	if maxLanes > MaxPlanLanesV1 {
 		maxLanes = MaxPlanLanesV1
 	}
 	if input.LaneCount == 0 || input.LaneCount > maxLanes {
-		return nil, 0, [32]byte{}, invalidV1("lane_count", "%d is outside 1..%d", input.LaneCount, maxLanes)
+		return nil, 0, [32]byte{}, invalidV1(
+			"lane_count",
+			"%d is outside 1..%d",
+			input.LaneCount,
+			maxLanes,
+		)
 	}
 	if input.LogicalWidth == 0 || input.LogicalHeight == 0 ||
 		input.LogicalWidth > MaxLogicalDimensionV1 || input.LogicalHeight > MaxLogicalDimensionV1 {
-		return nil, 0, [32]byte{}, invalidV1("logical dimensions", "%dx%d are outside 1..%d", input.LogicalWidth, input.LogicalHeight, MaxLogicalDimensionV1)
+		return nil, 0, [32]byte{}, invalidV1(
+			"logical dimensions",
+			"%dx%d are outside 1..%d",
+			input.LogicalWidth,
+			input.LogicalHeight,
+			MaxLogicalDimensionV1,
+		)
 	}
 	if input.DPR != 1 && input.DPR != 2 {
 		return nil, 0, [32]byte{}, invalidV1("dpr", "%d is not one or two", input.DPR)
 	}
 	wantDeviceWidth, err := checkedMulV1(uint64(input.LogicalWidth), uint64(input.DPR))
 	if err != nil || wantDeviceWidth != uint64(input.DeviceWidth) {
-		return nil, 0, [32]byte{}, invalidV1("device width", "%d does not equal logical width times DPR", input.DeviceWidth)
+		return nil, 0, [32]byte{}, invalidV1(
+			"device width",
+			"%d does not equal logical width times DPR",
+			input.DeviceWidth,
+		)
 	}
 	wantDeviceHeight, err := checkedMulV1(uint64(input.LogicalHeight), uint64(input.DPR))
 	if err != nil || wantDeviceHeight != uint64(input.DeviceHeight) {
-		return nil, 0, [32]byte{}, invalidV1("device height", "%d does not equal logical height times DPR", input.DeviceHeight)
+		return nil, 0, [32]byte{}, invalidV1(
+			"device height",
+			"%d does not equal logical height times DPR",
+			input.DeviceHeight,
+		)
 	}
 	if input.DeviceWidth > MaxDeviceDimensionV1 || input.DeviceHeight > MaxDeviceDimensionV1 {
 		return nil, 0, [32]byte{}, invalidV1(
@@ -616,38 +651,67 @@ func validateRasterInputV1(input *RasterPlanInputV1) ([]sectionLayoutV1, uint64,
 	}
 	devicePixels, err := checkedMulV1(uint64(input.DeviceWidth), uint64(input.DeviceHeight))
 	if err != nil || devicePixels == 0 || devicePixels > MaxDevicePixelsV1 {
-		return nil, 0, [32]byte{}, invalidV1("device pixels", "%d exceeds %d", devicePixels, MaxDevicePixelsV1)
+		return nil, 0, [32]byte{}, invalidV1(
+			"device pixels",
+			"%d exceeds %d",
+			devicePixels,
+			MaxDevicePixelsV1,
+		)
 	}
-	if input.PixelFormat != PixelFormatBGRA8PremultipliedV1 || input.ColorSpace != ColorSpaceSRGBV1 || input.AlphaMode != AlphaModePremultipliedV1 {
+	if input.PixelFormat != PixelFormatBGRA8PremultipliedV1 ||
+		input.ColorSpace != ColorSpaceSRGBV1 ||
+		input.AlphaMode != AlphaModePremultipliedV1 {
 		return nil, 0, [32]byte{}, invalidV1("pixel contract", "format/color/alpha must be 1/1/1")
 	}
 	if isZeroDigestV1(input.PrivacyDescriptorDigest) {
 		return nil, 0, [32]byte{}, invalidV1("privacy descriptor digest", "is zero")
 	}
-	sourceDigest, sourceMeta, err := validateSourceBundleBindingV1(input.SourceBundle, input.PrivacyDescriptorDigest)
+	sourceDigest, sourceMeta, err := validateSourceBundleBindingV1(
+		input.SourceBundle,
+		input.PrivacyDescriptorDigest,
+	)
 	if err != nil {
 		return nil, 0, [32]byte{}, err
 	}
-	if sourceMeta.logicalWidth != input.LogicalWidth || sourceMeta.logicalHeight != input.LogicalHeight || sourceMeta.dpr != input.DPR {
+	if sourceMeta.logicalWidth != input.LogicalWidth ||
+		sourceMeta.logicalHeight != input.LogicalHeight ||
+		sourceMeta.dpr != input.DPR {
 		return nil, 0, [32]byte{}, invalidV1("source dimensions", "do not match the prepared plan")
 	}
 	if input.Immutable.PrivacyDescriptorDigest != input.PrivacyDescriptorDigest {
-		return nil, 0, [32]byte{}, invalidV1("immutable privacy descriptor digest", "does not match plan privacy")
+		return nil, 0, [32]byte{}, invalidV1(
+			"immutable privacy descriptor digest",
+			"does not match plan privacy",
+		)
 	}
 	if !validPrivacyClassV1(input.Immutable.AggregatePrivacyClass) {
-		return nil, 0, [32]byte{}, invalidV1("aggregate privacy class", "%d is unknown", input.Immutable.AggregatePrivacyClass)
+		return nil, 0, [32]byte{}, invalidV1(
+			"aggregate privacy class",
+			"%d is unknown",
+			input.Immutable.AggregatePrivacyClass,
+		)
 	}
 	if input.Immutable.AggregatePrivacyClass != sourceMeta.privacyClass {
-		return nil, 0, [32]byte{}, invalidV1("aggregate privacy class", "does not match the source bundle")
+		return nil, 0, [32]byte{}, invalidV1(
+			"aggregate privacy class",
+			"does not match the source bundle",
+		)
 	}
 	if input.Immutable.SourceCommandCount != sourceMeta.commandCount ||
 		input.Immutable.SourceSpanCount != sourceMeta.spanCount ||
 		input.Immutable.ClipSnapshotCount != uint32(len(input.ClipSnapshots)) ||
 		input.Immutable.ResourceRefCount != uint32(len(input.ResourceRefs)) {
-		return nil, 0, [32]byte{}, invalidV1("immutable counts", "do not match source or plan sections")
+		return nil, 0, [32]byte{}, invalidV1(
+			"immutable counts",
+			"do not match source or plan sections",
+		)
 	}
-	if sourceMeta.clipCount > uint32(len(input.ClipSnapshots)) || sourceMeta.resourceCount > uint32(len(input.ResourceRefs)) {
-		return nil, 0, [32]byte{}, invalidV1("source snapshot counts", "exceed prepared snapshot sections")
+	if sourceMeta.clipCount > uint32(len(input.ClipSnapshots)) ||
+		sourceMeta.resourceCount > uint32(len(input.ResourceRefs)) {
+		return nil, 0, [32]byte{}, invalidV1(
+			"source snapshot counts",
+			"exceed prepared snapshot sections",
+		)
 	}
 	if err := validatePassesAndEdgesV1(input); err != nil {
 		return nil, 0, [32]byte{}, err
@@ -687,13 +751,24 @@ func validateSourceBundleBindingV1(
 	if binary.LittleEndian.Uint32(raw[0:4]) != 0x314c4454 ||
 		binary.LittleEndian.Uint32(raw[4:8]) != 1 || binary.LittleEndian.Uint32(raw[8:12]) != 256 ||
 		binary.LittleEndian.Uint32(raw[12:16]) != 0 {
-		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1("source bundle header", "magic, version, header bytes or flags are invalid")
+		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1(
+			"source bundle header",
+			"magic, version, header bytes or flags are invalid",
+		)
 	}
-	if binary.LittleEndian.Uint64(raw[16:24]) != uint64(len(raw)) || binary.LittleEndian.Uint64(raw[24:32]) == 0 {
-		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1("source bundle size", "total bytes or generation is invalid")
+	if binary.LittleEndian.Uint64(raw[16:24]) != uint64(len(raw)) ||
+		binary.LittleEndian.Uint64(raw[24:32]) == 0 {
+		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1(
+			"source bundle size",
+			"total bytes or generation is invalid",
+		)
 	}
-	if binary.LittleEndian.Uint32(raw[64:68]) != 6 || binary.LittleEndian.Uint32(raw[80:84]) != 1 || binary.LittleEndian.Uint32(raw[84:88]) != 1 {
-		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1("source bundle enums", "section, pixel or color contract is invalid")
+	if binary.LittleEndian.Uint32(raw[64:68]) != 6 || binary.LittleEndian.Uint32(raw[80:84]) != 1 ||
+		binary.LittleEndian.Uint32(raw[84:88]) != 1 {
+		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1(
+			"source bundle enums",
+			"section, pixel or color contract is invalid",
+		)
 	}
 	commandCount := binary.LittleEndian.Uint32(raw[32:36])
 	spanCount := binary.LittleEndian.Uint32(raw[36:40])
@@ -707,10 +782,17 @@ func validateSourceBundleBindingV1(
 		clipCount == 0 || clipCount > MaxSourceClipsV1 || resourceCount > MaxSourceResourcesV1 ||
 		pathWords > MaxSourcePathWordsV1 || glyphs > MaxSourceGlyphsV1 || images > MaxSourceImagesV1 ||
 		!validPrivacyClassV1(privacyClass) {
-		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1("source bundle limits", "a count or privacy class is outside TD-007-DL")
+		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1(
+			"source bundle limits",
+			"a count or privacy class is outside TD-007-DL",
+		)
 	}
-	if binary.LittleEndian.Uint64(raw[88:96]) != 256 || binary.LittleEndian.Uint64(raw[96:104]) != 576 {
-		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1("source bundle section table", "offset or byte count is invalid")
+	if binary.LittleEndian.Uint64(raw[88:96]) != 256 ||
+		binary.LittleEndian.Uint64(raw[96:104]) != 576 {
+		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1(
+			"source bundle section table",
+			"offset or byte count is invalid",
+		)
 	}
 	tableDigest := sha256.Sum256(raw[256:832])
 	if !bytes.Equal(raw[200:232], tableDigest[:]) {
@@ -720,17 +802,29 @@ func validateSourceBundleBindingV1(
 		)
 	}
 	if !bytes.Equal(raw[104:136], privacy[:]) {
-		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1("source privacy descriptor digest", "does not match the plan")
+		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1(
+			"source privacy descriptor digest",
+			"does not match the plan",
+		)
 	}
 	if !bytes.Equal(raw[136:168], displayListContractDigestV1[:]) {
-		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1("source contract digest", "does not match TD-007-DL")
+		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1(
+			"source contract digest",
+			"does not match TD-007-DL",
+		)
 	}
 	digest := digestWithZeroRangeV1(raw, 168, 32)
 	if !bytes.Equal(raw[168:200], digest[:]) {
-		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1("source content digest", "self-zero digest mismatch")
+		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1(
+			"source content digest",
+			"self-zero digest mismatch",
+		)
 	}
 	if !zeroBytesV1(raw[232:256]) {
-		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1("source bundle reserved", "bytes are nonzero")
+		return [32]byte{}, sourceBundleMetadataV1{}, invalidV1(
+			"source bundle reserved",
+			"bytes are nonzero",
+		)
 	}
 	meta := sourceBundleMetadataV1{
 		commandCount:  commandCount,
@@ -745,17 +839,45 @@ func validateSourceBundleBindingV1(
 	return digest, meta, nil
 }
 
-func canonicalRasterLayoutV1(counts RasterCountsV1, immutableBytes uint64) ([]sectionLayoutV1, uint64, error) {
+func canonicalRasterLayoutV1(
+	counts RasterCountsV1,
+	immutableBytes uint64,
+) ([]sectionLayoutV1, uint64, error) {
 	specs := []sectionLayoutV1{
 		{Kind: SectionPassV1, RecordBytes: SurfacePassBytesV1, Count: counts.Passes, Alignment: 16},
-		{Kind: SectionBatchV1, RecordBytes: SurfaceBatchBytesV1, Count: counts.Batches, Alignment: 64},
+		{
+			Kind:        SectionBatchV1,
+			RecordBytes: SurfaceBatchBytesV1,
+			Count:       counts.Batches,
+			Alignment:   64,
+		},
 		{Kind: SectionNodeV1, RecordBytes: SurfaceNodeBytesV1, Count: counts.Nodes, Alignment: 16},
 		{Kind: SectionEdgeV1, RecordBytes: SurfaceEdgeBytesV1, Count: counts.Edges, Alignment: 8},
 		{Kind: SectionSpanV1, RecordBytes: SurfaceSpanBytesV1, Count: counts.Spans, Alignment: 16},
-		{Kind: SectionCommitV1, RecordBytes: SurfaceCommitBytesV1, Count: counts.Commits, Alignment: 16},
-		{Kind: SectionCacheRefV1, RecordBytes: SurfaceCacheRefBytesV1, Count: counts.CacheRefs, Alignment: 16},
-		{Kind: SectionClipSnapshotV1, RecordBytes: SurfaceClipSnapshotBytesV1, Count: counts.ClipSnapshots, Alignment: 16},
-		{Kind: SectionResourceRefV1, RecordBytes: SurfaceResourceRefBytesV1, Count: counts.ResourceRefs, Alignment: 16},
+		{
+			Kind:        SectionCommitV1,
+			RecordBytes: SurfaceCommitBytesV1,
+			Count:       counts.Commits,
+			Alignment:   16,
+		},
+		{
+			Kind:        SectionCacheRefV1,
+			RecordBytes: SurfaceCacheRefBytesV1,
+			Count:       counts.CacheRefs,
+			Alignment:   16,
+		},
+		{
+			Kind:        SectionClipSnapshotV1,
+			RecordBytes: SurfaceClipSnapshotBytesV1,
+			Count:       counts.ClipSnapshots,
+			Alignment:   16,
+		},
+		{
+			Kind:        SectionResourceRefV1,
+			RecordBytes: SurfaceResourceRefBytesV1,
+			Count:       counts.ResourceRefs,
+			Alignment:   16,
+		},
 		{Kind: SectionRasterImmutableV1, RecordBytes: 1, Count: immutableBytes, Alignment: 16},
 	}
 	cursor := uint64(RasterPlanHeaderBytesV1 + RasterSectionCountV1*SurfacePlanSectionBytesV1)
@@ -785,7 +907,12 @@ func canonicalRasterLayoutV1(counts RasterCountsV1, immutableBytes uint64) ([]se
 	return specs, total, nil
 }
 
-func encodeRasterPlanV1(raw []byte, input *RasterPlanInputV1, layout []sectionLayoutV1, sourceDigest [32]byte) {
+func encodeRasterPlanV1(
+	raw []byte,
+	input *RasterPlanInputV1,
+	layout []sectionLayoutV1,
+	sourceDigest [32]byte,
+) {
 	putU32V1(raw, 0, 1)
 	putU32V1(raw, 4, RasterPlanHeaderBytesV1)
 	putU64V1(raw, 8, uint64(len(raw)))
@@ -840,7 +967,11 @@ func validatePassesAndEdgesV1(input *RasterPlanInputV1) error {
 			return invalidV1("pass kind", "pass %d has unknown kind %d", index, pass.Kind)
 		}
 		if pass.Flags&^PassFlagFinalOutputV1 != 0 {
-			return invalidV1("pass flags", "pass %d contains a global barrier or unknown flag", index)
+			return invalidV1(
+				"pass flags",
+				"pass %d contains a global barrier or unknown flag",
+				index,
+			)
 		}
 		wantFinal := index == len(input.Passes)-1
 		if (pass.Flags&PassFlagFinalOutputV1 != 0) != wantFinal {
@@ -849,18 +980,28 @@ func validatePassesAndEdgesV1(input *RasterPlanInputV1) error {
 		if !rangeInsideV1(pass.FirstNode, pass.NodeCount, uint32(len(input.Nodes))) {
 			return invalidV1("pass node range", "pass %d is outside the node section", index)
 		}
-		if !rangeInsideV1(pass.FirstDependencyEdge, pass.DependencyEdgeCount, uint32(len(input.Edges))) {
+		if !rangeInsideV1(
+			pass.FirstDependencyEdge,
+			pass.DependencyEdgeCount,
+			uint32(len(input.Edges)),
+		) {
 			return invalidV1("pass dependency range", "pass %d is outside the edge section", index)
 		}
 		for edgeIndex := pass.FirstDependencyEdge; edgeIndex < pass.FirstDependencyEdge+pass.DependencyEdgeCount; edgeIndex++ {
 			if input.Edges[edgeIndex].ToPass != uint32(index) {
-				return invalidV1("pass dependency range", "pass %d contains an edge for pass %d", index, input.Edges[edgeIndex].ToPass)
+				return invalidV1(
+					"pass dependency range",
+					"pass %d contains an edge for pass %d",
+					index,
+					input.Edges[edgeIndex].ToPass,
+				)
 			}
 		}
 	}
 	var previous EdgeInputV1
 	for index, edge := range input.Edges {
-		if edge.FromPass >= uint32(len(input.Passes)) || edge.ToPass >= uint32(len(input.Passes)) || edge.FromPass >= edge.ToPass {
+		if edge.FromPass >= uint32(len(input.Passes)) || edge.ToPass >= uint32(len(input.Passes)) ||
+			edge.FromPass >= edge.ToPass {
 			return invalidV1("edge DAG", "edge %d does not point from an earlier pass", index)
 		}
 		if edge.Kind < EdgeOrderV1 || edge.Kind > EdgeCacheDependencyV1 {
@@ -892,7 +1033,11 @@ func validatePassesAndEdgesV1(input *RasterPlanInputV1) error {
 			first = pass.FirstDependencyEdge
 		}
 		if pass.FirstDependencyEdge != first || pass.DependencyEdgeCount != count {
-			return invalidV1("pass dependency range", "pass %d does not name its exact edge partition", passIndex)
+			return invalidV1(
+				"pass dependency range",
+				"pass %d does not name its exact edge partition",
+				passIndex,
+			)
 		}
 	}
 	return nil
@@ -911,8 +1056,13 @@ func validateSpansV1(input *RasterPlanInputV1) error {
 		if span.Flags&^(SpanFlagHaloV1|SpanFlagExactOutputV1|SpanFlagPinnedV1) != 0 {
 			return invalidV1("span flags", "span %d has unknown flags", index)
 		}
-		if span.Bytes == 0 || !isPowerOfTwoV1(span.Alignment) || span.Alignment > 4096 || span.Offset%uint64(span.Alignment) != 0 {
-			return invalidV1("span alignment", "span %d has invalid bytes, alignment or offset", index)
+		if span.Bytes == 0 || !isPowerOfTwoV1(span.Alignment) || span.Alignment > 4096 ||
+			span.Offset%uint64(span.Alignment) != 0 {
+			return invalidV1(
+				"span alignment",
+				"span %d has invalid bytes, alignment or offset",
+				index,
+			)
 		}
 		if span.RowBytes == 0 || span.RowCount == 0 || span.RowStride < span.RowBytes {
 			return invalidV1("span row envelope", "span %d has invalid row dimensions", index)
@@ -923,7 +1073,13 @@ func validateSpansV1(input *RasterPlanInputV1) error {
 		}
 		envelope, err := checkedAddV1(rows, uint64(span.RowBytes))
 		if err != nil || envelope > span.Bytes {
-			return invalidV1("span row envelope", "span %d needs %d bytes but declares %d", index, envelope, span.Bytes)
+			return invalidV1(
+				"span row envelope",
+				"span %d needs %d bytes but declares %d",
+				index,
+				envelope,
+				span.Bytes,
+			)
 		}
 		if span.Generation != input.Generation {
 			return invalidV1("span generation", "span %d is stale", index)
@@ -931,7 +1087,11 @@ func validateSpansV1(input *RasterPlanInputV1) error {
 		switch span.Space {
 		case SpanImmutableInputV1, SpanCacheSnapshotV1:
 			if span.AccessFlags != SpanAccessReadV1 || span.OwnerLane != NoneIDV1 {
-				return invalidV1("span owner", "immutable/cache span %d is not coordinator-owned read-only", index)
+				return invalidV1(
+					"span owner",
+					"immutable/cache span %d is not coordinator-owned read-only",
+					index,
+				)
 			}
 		case SpanLaneScratchV1:
 			if span.OwnerLane >= input.LaneCount || span.AccessFlags&SpanAccessWriteV1 == 0 {
@@ -943,7 +1103,11 @@ func validateSpansV1(input *RasterPlanInputV1) error {
 			}
 		case SpanFrameDestinationV1:
 			if span.OwnerLane != NoneIDV1 || span.AccessFlags != SpanAccessWriteV1 {
-				return invalidV1("span owner", "frame destination span %d is not coordinator-only", index)
+				return invalidV1(
+					"span owner",
+					"frame destination span %d is not coordinator-only",
+					index,
+				)
 			}
 		}
 		end, err := checkedAddV1(span.Offset, span.Bytes)
@@ -955,7 +1119,10 @@ func validateSpansV1(input *RasterPlanInputV1) error {
 		case SpanFrameDestinationV1:
 			destinationIntervals = append(destinationIntervals, interval)
 		case SpanLaneOutputV1:
-			laneOutputIntervals[span.OwnerLane] = append(laneOutputIntervals[span.OwnerLane], interval)
+			laneOutputIntervals[span.OwnerLane] = append(
+				laneOutputIntervals[span.OwnerLane],
+				interval,
+			)
 		}
 	}
 	if err := validateDisjointSpanIntervalsV1(destinationIntervals, "destination span", "frame"); err != nil {
@@ -971,7 +1138,8 @@ func validateSpansV1(input *RasterPlanInputV1) error {
 			continue
 		}
 		producer, consumer := input.Spans[edge.ProducerSpan], input.Spans[edge.ConsumerSpan]
-		if isLaneTransientV1(producer.Space) && isLaneTransientV1(consumer.Space) && producer.OwnerLane != consumer.OwnerLane {
+		if isLaneTransientV1(producer.Space) && isLaneTransientV1(consumer.Space) &&
+			producer.OwnerLane != consumer.OwnerLane {
 			return invalidV1("fused edge", "edge %d is a transient cross-lane dependency", index)
 		}
 	}
@@ -997,7 +1165,13 @@ func validateDisjointSpanIntervalsV1(intervals []spanIntervalV1, field, owner st
 	for index := 1; index < len(intervals); index++ {
 		previous, current := intervals[index-1], intervals[index]
 		if current.offset < previous.end {
-			return invalidV1(field, "%s spans %d and %d overlap", owner, previous.index, current.index)
+			return invalidV1(
+				field,
+				"%s spans %d and %d overlap",
+				owner,
+				previous.index,
+				current.index,
+			)
 		}
 	}
 	return nil
@@ -1025,10 +1199,23 @@ func validateSnapshotsAndResourcesV1(input *RasterPlanInputV1, sourceResourceCou
 		} else if clip.Kind == ClipRootV1 || clip.ParentClipSnapshotID >= uint32(index) {
 			return invalidV1("clip parent", "snapshot %d does not name an earlier parent", index)
 		}
-		if !relativeRangeInsideV1(clip.PayloadOffset, clip.PayloadBytes, uint64(len(input.ImmutablePayload))) {
-			return invalidV1("clip payload", "snapshot %d payload is outside immutable bytes", index)
+		if !relativeRangeInsideV1(
+			clip.PayloadOffset,
+			clip.PayloadBytes,
+			uint64(len(input.ImmutablePayload)),
+		) {
+			return invalidV1(
+				"clip payload",
+				"snapshot %d payload is outside immutable bytes",
+				index,
+			)
 		}
-		if !relativeRangeInsideV1(clip.SourceRecordOffset, clip.SourceRecordBytes, uint64(len(input.SourceBundle))) || clip.SourceRecordBytes == 0 {
+		if !relativeRangeInsideV1(
+			clip.SourceRecordOffset,
+			clip.SourceRecordBytes,
+			uint64(len(input.SourceBundle)),
+		) ||
+			clip.SourceRecordBytes == 0 {
 			return invalidV1("clip source range", "snapshot %d source is outside the bundle", index)
 		}
 		x, y := int64(clip.BoundsDeviceI32[0]), int64(clip.BoundsDeviceI32[1])
@@ -1040,13 +1227,22 @@ func validateSnapshotsAndResourcesV1(input *RasterPlanInputV1, sourceResourceCou
 	}
 	for index, resource := range input.ResourceRefs {
 		if resource.Kind < ResourceGlyphA8V1 || resource.Kind > ResourcePathTPB1V1 {
-			return invalidV1("resource kind", "resource %d has unknown kind %d", index, resource.Kind)
+			return invalidV1(
+				"resource kind",
+				"resource %d has unknown kind %d",
+				index,
+				resource.Kind,
+			)
 		}
 		if resource.Flags != 0 {
 			return invalidV1("resource flags", "resource %d has unknown flags", index)
 		}
 		if resource.SourceResourceID >= sourceResourceCount {
-			return invalidV1("resource source id", "resource %d is outside the source resource table", index)
+			return invalidV1(
+				"resource source id",
+				"resource %d is outside the source resource table",
+				index,
+			)
 		}
 		if !validPrivacyClassV1(resource.PrivacyClass) {
 			return invalidV1("resource privacy", "resource %d has unknown class", index)
@@ -1054,15 +1250,33 @@ func validateSnapshotsAndResourcesV1(input *RasterPlanInputV1, sourceResourceCou
 		if resource.PrivacyClass > maxPrivacy {
 			maxPrivacy = resource.PrivacyClass
 		}
-		if resource.BlobBytes == 0 || !relativeRangeInsideV1(resource.BlobOffset, resource.BlobBytes, uint64(len(input.ImmutablePayload))) {
-			return invalidV1("resource payload", "resource %d blob is outside immutable bytes", index)
+		if resource.BlobBytes == 0 ||
+			!relativeRangeInsideV1(
+				resource.BlobOffset,
+				resource.BlobBytes,
+				uint64(len(input.ImmutablePayload)),
+			) {
+			return invalidV1(
+				"resource payload",
+				"resource %d blob is outside immutable bytes",
+				index,
+			)
 		}
 		blob := input.ImmutablePayload[resource.BlobOffset : resource.BlobOffset+resource.BlobBytes]
 		if digest := sha256.Sum256(blob); digest != resource.ContentDigest {
 			return invalidV1("resource content digest", "resource %d payload mismatch", index)
 		}
-		if !relativeRangeInsideV1(resource.SourceRecordOffset, resource.SourceRecordBytes, uint64(len(input.SourceBundle))) || resource.SourceRecordBytes == 0 {
-			return invalidV1("resource source range", "resource %d source is outside the bundle", index)
+		if !relativeRangeInsideV1(
+			resource.SourceRecordOffset,
+			resource.SourceRecordBytes,
+			uint64(len(input.SourceBundle)),
+		) ||
+			resource.SourceRecordBytes == 0 {
+			return invalidV1(
+				"resource source range",
+				"resource %d source is outside the bundle",
+				index,
+			)
 		}
 	}
 	for _, node := range input.Nodes {
@@ -1071,7 +1285,12 @@ func validateSnapshotsAndResourcesV1(input *RasterPlanInputV1, sourceResourceCou
 		}
 	}
 	if maxPrivacy != input.Immutable.AggregatePrivacyClass {
-		return invalidV1("privacy aggregate", "immutable class %d does not equal maximum %d", input.Immutable.AggregatePrivacyClass, maxPrivacy)
+		return invalidV1(
+			"privacy aggregate",
+			"immutable class %d does not equal maximum %d",
+			input.Immutable.AggregatePrivacyClass,
+			maxPrivacy,
+		)
 	}
 	return nil
 }
@@ -1082,35 +1301,65 @@ func validateBatchesNodesAndCommitsV1(input *RasterPlanInputV1) error {
 	}
 	nextNode, nextCommit := uint32(0), uint32(0)
 	for batchIndex, batch := range input.Batches {
-		if batch.FirstNode != nextNode || !rangeInsideV1(batch.FirstNode, batch.NodeCount, uint32(len(input.Nodes))) {
-			return invalidV1("node partition", "batch %d is gapped, overlapping or out of range", batchIndex)
+		if batch.FirstNode != nextNode ||
+			!rangeInsideV1(batch.FirstNode, batch.NodeCount, uint32(len(input.Nodes))) {
+			return invalidV1(
+				"node partition",
+				"batch %d is gapped, overlapping or out of range",
+				batchIndex,
+			)
 		}
-		if batch.FirstCommit != nextCommit || !rangeInsideV1(batch.FirstCommit, batch.CommitCount, uint32(len(input.Commits))) {
-			return invalidV1("commit partition", "batch %d is gapped, overlapping or out of range", batchIndex)
+		if batch.FirstCommit != nextCommit ||
+			!rangeInsideV1(batch.FirstCommit, batch.CommitCount, uint32(len(input.Commits))) {
+			return invalidV1(
+				"commit partition",
+				"batch %d is gapped, overlapping or out of range",
+				batchIndex,
+			)
 		}
 		nextNode += batch.NodeCount
 		nextCommit += batch.CommitCount
 		if batch.TerminalPassID >= uint32(len(input.Passes)) {
 			return invalidV1("terminal pass", "batch %d is outside the pass section", batchIndex)
 		}
-		if batch.LaneCount == 0 || batch.LaneCount > input.LaneCount || batch.LaneCount > MaxPlanLanesV1 {
-			return invalidV1("batch lane count", "batch %d is outside the plan lane count", batchIndex)
+		if batch.LaneCount == 0 || batch.LaneCount > input.LaneCount ||
+			batch.LaneCount > MaxPlanLanesV1 {
+			return invalidV1(
+				"batch lane count",
+				"batch %d is outside the plan lane count",
+				batchIndex,
+			)
 		}
 		wantLast := batchIndex == len(input.Batches)-1
-		if (batch.Flags&BatchFlagLastInPlanV1 != 0) != wantLast || batch.Flags&^BatchFlagLastInPlanV1 != 0 {
+		if (batch.Flags&BatchFlagLastInPlanV1 != 0) != wantLast ||
+			batch.Flags&^BatchFlagLastInPlanV1 != 0 {
 			return invalidV1("batch flags", "exactly the final batch must be LAST_IN_PLAN")
 		}
-		if batch.OutputBytes == 0 || batch.ScratchBytes == 0 || batch.ScratchBytes > MaxScratchBytesV1 {
-			return invalidV1("batch scratch capacity", "batch %d has zero output/scratch or exceeds %d", batchIndex, MaxScratchBytesV1)
+		if batch.OutputBytes == 0 || batch.ScratchBytes == 0 ||
+			batch.ScratchBytes > MaxScratchBytesV1 {
+			return invalidV1(
+				"batch scratch capacity",
+				"batch %d has zero output/scratch or exceeds %d",
+				batchIndex,
+				MaxScratchBytesV1,
+			)
 		}
 		lastLane := uint32(0)
 		for nodeIndex := batch.FirstNode; nodeIndex < batch.FirstNode+batch.NodeCount; nodeIndex++ {
 			node := input.Nodes[nodeIndex]
 			if node.BatchID != uint32(batchIndex) || node.LaneID >= batch.LaneCount {
-				return invalidV1("batch node crosscheck", "node %d has the wrong batch or lane", nodeIndex)
+				return invalidV1(
+					"batch node crosscheck",
+					"node %d has the wrong batch or lane",
+					nodeIndex,
+				)
 			}
 			if nodeIndex > batch.FirstNode && node.LaneID < lastLane {
-				return invalidV1("batch lane grouping", "batch %d nodes are not grouped by lane", batchIndex)
+				return invalidV1(
+					"batch lane grouping",
+					"batch %d nodes are not grouped by lane",
+					batchIndex,
+				)
 			}
 			lastLane = node.LaneID
 		}
@@ -1148,9 +1397,17 @@ func validateBatchesNodesAndCommitsV1(input *RasterPlanInputV1) error {
 			wantFirstEdge = pass.FirstDependencyEdge
 		}
 		if node.FirstEdge != wantFirstEdge {
-			return invalidV1("first_edge", "node %d has %08x, want %08x", index, node.FirstEdge, wantFirstEdge)
+			return invalidV1(
+				"first_edge",
+				"node %d has %08x, want %08x",
+				index,
+				node.FirstEdge,
+				wantFirstEdge,
+			)
 		}
-		if node.InputSpan >= uint32(len(input.Spans)) || node.OutputSpan >= uint32(len(input.Spans)) || node.ScratchSpan >= uint32(len(input.Spans)) {
+		if node.InputSpan >= uint32(len(input.Spans)) ||
+			node.OutputSpan >= uint32(len(input.Spans)) ||
+			node.ScratchSpan >= uint32(len(input.Spans)) {
 			return invalidV1("node span", "node %d references an absent span", index)
 		}
 		inputSpan := input.Spans[node.InputSpan]
@@ -1160,13 +1417,19 @@ func validateBatchesNodesAndCommitsV1(input *RasterPlanInputV1) error {
 				(inputSpan.OwnerLane != node.LaneID || inputSpan.AccessFlags&SpanAccessReadV1 == 0)) {
 			return invalidV1("node input span", "node %d cannot read its declared input", index)
 		}
-		if output.Space != SpanLaneOutputV1 || output.OwnerLane != node.LaneID || scratch.Space != SpanLaneScratchV1 || scratch.OwnerLane != node.LaneID {
+		if output.Space != SpanLaneOutputV1 || output.OwnerLane != node.LaneID ||
+			scratch.Space != SpanLaneScratchV1 ||
+			scratch.OwnerLane != node.LaneID {
 			return invalidV1("node span owner", "node %d does not own its output/scratch", index)
 		}
 		batch := input.Batches[node.BatchID]
 		if !relativeRangeInsideV1(output.Offset, output.Bytes, batch.OutputBytes) ||
 			!relativeRangeInsideV1(scratch.Offset, scratch.Bytes, batch.ScratchBytes) {
-			return invalidV1("batch span capacity", "node %d output or scratch exceeds its batch", index)
+			return invalidV1(
+				"batch span capacity",
+				"node %d output or scratch exceeds its batch",
+				index,
+			)
 		}
 		if node.PassID == batch.TerminalPassID {
 			terminalLane[node.BatchID][node.LaneID] = true
@@ -1174,8 +1437,16 @@ func validateBatchesNodesAndCommitsV1(input *RasterPlanInputV1) error {
 		if node.ClipSnapshotID >= uint32(len(input.ClipSnapshots)) {
 			return invalidV1("node clip snapshot", "node %d is outside the clip section", index)
 		}
-		if !rangeInsideV1(node.FirstResourceRef, node.ResourceRefCount, uint32(len(input.ResourceRefs))) {
-			return invalidV1("node resource range", "node %d is outside the resource section", index)
+		if !rangeInsideV1(
+			node.FirstResourceRef,
+			node.ResourceRefCount,
+			uint32(len(input.ResourceRefs)),
+		) {
+			return invalidV1(
+				"node resource range",
+				"node %d is outside the resource section",
+				index,
+			)
 		}
 		wantPrivacy := input.ClipSnapshots[node.ClipSnapshotID].PrivacyClass
 		for resourceIndex := node.FirstResourceRef; resourceIndex < node.FirstResourceRef+node.ResourceRefCount; resourceIndex++ {
@@ -1184,21 +1455,50 @@ func validateBatchesNodesAndCommitsV1(input *RasterPlanInputV1) error {
 			}
 		}
 		if !validPrivacyClassV1(node.PrivacyClass) || node.PrivacyClass != wantPrivacy {
-			return invalidV1("node privacy", "node %d class %d does not match source class %d", index, node.PrivacyClass, wantPrivacy)
+			return invalidV1(
+				"node privacy",
+				"node %d class %d does not match source class %d",
+				index,
+				node.PrivacyClass,
+				wantPrivacy,
+			)
 		}
-		if !relativeRangeInsideV1(node.SourceRecordOffset, node.SourceRecordBytes, uint64(len(input.SourceBundle))) || node.SourceRecordBytes == 0 || !validSourceOpcodeV1(node.SourceOpcode) {
+		if !relativeRangeInsideV1(
+			node.SourceRecordOffset,
+			node.SourceRecordBytes,
+			uint64(len(input.SourceBundle)),
+		) ||
+			node.SourceRecordBytes == 0 ||
+			!validSourceOpcodeV1(node.SourceOpcode) {
 			return invalidV1("node source", "node %d has an invalid source range or opcode", index)
 		}
-		key := nodeClosureKeyV1{node.BatchID, node.LaneID, node.PassID, node.TileX, node.TileY, node.TileWidth, node.TileHeight}
+		key := nodeClosureKeyV1{
+			node.BatchID,
+			node.LaneID,
+			node.PassID,
+			node.TileX,
+			node.TileY,
+			node.TileWidth,
+			node.TileHeight,
+		}
 		if _, exists := closure[key]; exists {
-			return invalidV1("fused closure", "node %d duplicates a pass/tile/lane closure member", index)
+			return invalidV1(
+				"fused closure",
+				"node %d duplicates a pass/tile/lane closure member",
+				index,
+			)
 		}
 		closure[key] = struct{}{}
 	}
 	for batchIndex, lanes := range terminalLane {
 		for lane, present := range lanes {
 			if !present {
-				return invalidV1("terminal pass", "batch %d lane %d has no terminal-pass node", batchIndex, lane)
+				return invalidV1(
+					"terminal pass",
+					"batch %d lane %d has no terminal-pass node",
+					batchIndex,
+					lane,
+				)
 			}
 		}
 	}
@@ -1206,9 +1506,22 @@ func validateBatchesNodesAndCommitsV1(input *RasterPlanInputV1) error {
 		pass := input.Passes[node.PassID]
 		for edgeIndex := pass.FirstDependencyEdge; edgeIndex < pass.FirstDependencyEdge+pass.DependencyEdgeCount; edgeIndex++ {
 			predecessor := input.Edges[edgeIndex].FromPass
-			key := nodeClosureKeyV1{node.BatchID, node.LaneID, predecessor, node.TileX, node.TileY, node.TileWidth, node.TileHeight}
+			key := nodeClosureKeyV1{
+				node.BatchID,
+				node.LaneID,
+				predecessor,
+				node.TileX,
+				node.TileY,
+				node.TileWidth,
+				node.TileHeight,
+			}
 			if _, ok := closure[key]; !ok {
-				return invalidV1("fused closure", "node %d lacks pass %d in its tile/lane closure", index, predecessor)
+				return invalidV1(
+					"fused closure",
+					"node %d lacks pass %d in its tile/lane closure",
+					index,
+					predecessor,
+				)
 			}
 		}
 	}
@@ -1237,8 +1550,12 @@ func validateFinalTileCoverageV1(input *RasterPlanInputV1) error {
 		}
 		wantWidth := minU32V1(tile, input.DeviceWidth-expectedX)
 		wantHeight := minU32V1(tile, input.DeviceHeight-expectedY)
-		if node.TileX != expectedX || node.TileY != expectedY || node.TileWidth != wantWidth || node.TileHeight != wantHeight {
-			return invalidV1("64x64 halo coverage", "final nodes are not the exact deterministic tile partition")
+		if node.TileX != expectedX || node.TileY != expectedY || node.TileWidth != wantWidth ||
+			node.TileHeight != wantHeight {
+			return invalidV1(
+				"64x64 halo coverage",
+				"final nodes are not the exact deterministic tile partition",
+			)
 		}
 		seen++
 		expectedX += wantWidth
@@ -1250,7 +1567,12 @@ func validateFinalTileCoverageV1(input *RasterPlanInputV1) error {
 	columns := (uint64(input.DeviceWidth) + uint64(tile) - 1) / uint64(tile)
 	rows := (uint64(input.DeviceHeight) + uint64(tile) - 1) / uint64(tile)
 	if seen != columns*rows || expectedX != 0 || expectedY != input.DeviceHeight {
-		return invalidV1("64x64 halo coverage", "final pass covers %d tiles, want %d", seen, columns*rows)
+		return invalidV1(
+			"64x64 halo coverage",
+			"final pass covers %d tiles, want %d",
+			seen,
+			columns*rows,
+		)
 	}
 	return nil
 }
@@ -1265,46 +1587,91 @@ func validateCommitsV1(input *RasterPlanInputV1) error {
 		switch commit.Kind {
 		case CommitCopyRowsV1:
 			if commit.Flags != CommitFlagAfterBatchV1 || commit.LaneID >= input.Batches[owner].LaneCount ||
-				commit.SourceSpan >= uint32(len(input.Spans)) || commit.DestinationSpan >= uint32(len(input.Spans)) ||
-				commit.CacheRef != NoneIDV1 || commit.CounterID != NoneIDV1 || commit.Value != 0 || commit.ByteCount == 0 ||
-				commit.SourceRelativeOffset != 0 || commit.DestinationRelativeOffset != 0 {
+				commit.SourceSpan >= uint32(len(input.Spans)) ||
+				commit.DestinationSpan >= uint32(len(input.Spans)) ||
+				commit.CacheRef != NoneIDV1 ||
+				commit.CounterID != NoneIDV1 ||
+				commit.Value != 0 ||
+				commit.ByteCount == 0 ||
+				commit.SourceRelativeOffset != 0 ||
+				commit.DestinationRelativeOffset != 0 {
 				return invalidV1("copy commit", "commit %d fields are invalid", index)
 			}
 			source, destination := input.Spans[commit.SourceSpan], input.Spans[commit.DestinationSpan]
 			rowBytes, rowErr := checkedMulV1(uint64(source.RowBytes), uint64(source.RowCount))
-			if source.Space != SpanLaneOutputV1 || source.OwnerLane != commit.LaneID || destination.Space != SpanFrameDestinationV1 ||
-				source.Flags&SpanFlagExactOutputV1 == 0 || destination.Flags&SpanFlagExactOutputV1 == 0 ||
-				source.RowBytes != destination.RowBytes || source.RowCount != destination.RowCount ||
-				rowErr != nil || rowBytes != commit.ByteCount || source.Bytes != destination.Bytes ||
+			if source.Space != SpanLaneOutputV1 || source.OwnerLane != commit.LaneID ||
+				destination.Space != SpanFrameDestinationV1 ||
+				source.Flags&SpanFlagExactOutputV1 == 0 ||
+				destination.Flags&SpanFlagExactOutputV1 == 0 ||
+				source.RowBytes != destination.RowBytes ||
+				source.RowCount != destination.RowCount ||
+				rowErr != nil ||
+				rowBytes != commit.ByteCount ||
+				source.Bytes != destination.Bytes ||
 				!relativeRangeInsideV1(0, commit.ByteCount, source.Bytes) ||
 				!relativeRangeInsideV1(0, commit.ByteCount, destination.Bytes) {
-				return invalidV1("copy commit", "commit %d is outside an exact source/destination span", index)
+				return invalidV1(
+					"copy commit",
+					"commit %d is outside an exact source/destination span",
+					index,
+				)
 			}
 		case CommitCacheInsertV1:
-			if commit.Flags != CommitFlagAfterPlanV1 || !lastBatch || commit.SourceSpan >= uint32(len(input.Spans)) || commit.CacheRef >= uint32(len(input.CacheRefs)) ||
-				commit.DestinationSpan != NoneIDV1 || commit.CounterID != NoneIDV1 || commit.Value != 0 || commit.ByteCount != 0 {
-				return invalidV1("cache insert commit", "commit %d is not final coordinator-only", index)
+			if commit.Flags != CommitFlagAfterPlanV1 || !lastBatch ||
+				commit.SourceSpan >= uint32(len(input.Spans)) ||
+				commit.CacheRef >= uint32(len(input.CacheRefs)) ||
+				commit.DestinationSpan != NoneIDV1 ||
+				commit.CounterID != NoneIDV1 ||
+				commit.Value != 0 ||
+				commit.ByteCount != 0 {
+				return invalidV1(
+					"cache insert commit",
+					"commit %d is not final coordinator-only",
+					index,
+				)
 			}
 			source, ref := input.Spans[commit.SourceSpan], input.CacheRefs[commit.CacheRef]
 			if !isLaneTransientV1(source.Space) || commit.LaneID != source.OwnerLane ||
 				ref.ActionFlags&CacheActionInsertV1 == 0 ||
 				!relativeRangeInsideV1(commit.SourceRelativeOffset, ref.EntryBytes, source.Bytes) ||
 				commit.DestinationRelativeOffset != 0 {
-				return invalidV1("cache insert commit", "commit %d source or cache action is invalid", index)
+				return invalidV1(
+					"cache insert commit",
+					"commit %d source or cache action is invalid",
+					index,
+				)
 			}
 		case CommitCacheTouchV1:
 			if commit.Flags != CommitFlagAfterPlanV1 || !lastBatch || commit.CacheRef >= uint32(len(input.CacheRefs)) ||
-				commit.LaneID != NoneIDV1 || commit.SourceSpan != NoneIDV1 || commit.DestinationSpan != NoneIDV1 || commit.CounterID != NoneIDV1 ||
-				commit.SourceRelativeOffset != 0 || commit.DestinationRelativeOffset != 0 || commit.ByteCount != 0 || commit.Value != 0 {
-				return invalidV1("cache touch commit", "commit %d is not final coordinator-only", index)
+				commit.LaneID != NoneIDV1 || commit.SourceSpan != NoneIDV1 ||
+				commit.DestinationSpan != NoneIDV1 ||
+				commit.CounterID != NoneIDV1 ||
+				commit.SourceRelativeOffset != 0 ||
+				commit.DestinationRelativeOffset != 0 ||
+				commit.ByteCount != 0 ||
+				commit.Value != 0 {
+				return invalidV1(
+					"cache touch commit",
+					"commit %d is not final coordinator-only",
+					index,
+				)
 			}
 			if input.CacheRefs[commit.CacheRef].ActionFlags&CacheActionTouchV1 == 0 {
-				return invalidV1("cache touch commit", "commit %d does not name a touch reference", index)
+				return invalidV1(
+					"cache touch commit",
+					"commit %d does not name a touch reference",
+					index,
+				)
 			}
 		case CommitCounterAddV1:
 			if commit.Flags != CommitFlagAfterPlanV1 || !lastBatch || commit.CounterID < 1 || commit.CounterID > 5 ||
-				commit.LaneID != NoneIDV1 || commit.SourceSpan != NoneIDV1 || commit.DestinationSpan != NoneIDV1 || commit.CacheRef != NoneIDV1 ||
-				commit.SourceRelativeOffset != 0 || commit.DestinationRelativeOffset != 0 || commit.ByteCount != 0 {
+				commit.LaneID != NoneIDV1 ||
+				commit.SourceSpan != NoneIDV1 ||
+				commit.DestinationSpan != NoneIDV1 ||
+				commit.CacheRef != NoneIDV1 ||
+				commit.SourceRelativeOffset != 0 ||
+				commit.DestinationRelativeOffset != 0 ||
+				commit.ByteCount != 0 {
 				return invalidV1("counter commit", "commit %d is not final coordinator-only", index)
 			}
 		default:
@@ -1322,14 +1689,18 @@ func validateCacheRefsV1(input *RasterPlanInputV1) error {
 		if ref.Class < CacheGlyphV1 || ref.Class > CacheDecodedImageV1 {
 			return invalidV1("cache class", "reference %d has unknown class", index)
 		}
-		if ref.ActionFlags == 0 || ref.ActionFlags&^(CacheActionReadV1|CacheActionInsertV1|CacheActionTouchV1) != 0 {
+		if ref.ActionFlags == 0 ||
+			ref.ActionFlags&^(CacheActionReadV1|CacheActionInsertV1|CacheActionTouchV1) != 0 {
 			return invalidV1("cache action", "reference %d has unknown actions", index)
 		}
-		if ref.SnapshotGeneration == 0 || (snapshotGeneration != 0 && ref.SnapshotGeneration != snapshotGeneration) {
+		if ref.SnapshotGeneration == 0 ||
+			(snapshotGeneration != 0 && ref.SnapshotGeneration != snapshotGeneration) {
 			return invalidV1("cache snapshot generation", "reference %d is stale or mixed", index)
 		}
 		snapshotGeneration = ref.SnapshotGeneration
-		if ref.EntryBytes == 0 || ref.EntryBytes > MaxCacheEntryBytesV1 || isZeroDigestV1(ref.ContentDigest) || ref.PrivacyDescriptorDigest != input.PrivacyDescriptorDigest {
+		if ref.EntryBytes == 0 || ref.EntryBytes > MaxCacheEntryBytesV1 ||
+			isZeroDigestV1(ref.ContentDigest) ||
+			ref.PrivacyDescriptorDigest != input.PrivacyDescriptorDigest {
 			return invalidV1("cache privacy/content", "reference %d is invalid", index)
 		}
 		sourceIdentity := ref.SourceIdentityDigest
@@ -1337,7 +1708,11 @@ func validateCacheRefsV1(input *RasterPlanInputV1) error {
 			sourceIdentity = ref.ContentDigest
 		}
 		if sourceIdentity != ref.ContentDigest {
-			return invalidV1("cache source identity", "reference %d is not recoverable from its immutable wire identity", index)
+			return invalidV1(
+				"cache source identity",
+				"reference %d is not recoverable from its immutable wire identity",
+				index,
+			)
 		}
 		if ref.ActionFlags&(CacheActionReadV1|CacheActionTouchV1) != 0 && ref.SlotPlusOne == 0 {
 			return invalidV1("cache slot", "reference %d uses slot zero for a hit/touch", index)
@@ -1345,7 +1720,11 @@ func validateCacheRefsV1(input *RasterPlanInputV1) error {
 		var err error
 		classBytes[ref.Class], err = checkedAddV1(classBytes[ref.Class], ref.EntryBytes)
 		if err != nil {
-			return invalidV1("cache class capacity", "reference %d overflows class accounting", index)
+			return invalidV1(
+				"cache class capacity",
+				"reference %d overflows class accounting",
+				index,
+			)
 		}
 		classCounts[ref.Class]++
 	}
@@ -1480,7 +1859,11 @@ func encodeCacheRefsV1(raw []byte, section sectionLayoutV1, input *RasterPlanInp
 	}
 }
 
-func encodeClipSnapshotsV1(raw []byte, section, immutable sectionLayoutV1, input *RasterPlanInputV1) {
+func encodeClipSnapshotsV1(
+	raw []byte,
+	section, immutable sectionLayoutV1,
+	input *RasterPlanInputV1,
+) {
 	sourceBase := immutable.Offset + SurfaceRasterImmutableBytesV1
 	payloadBase := sourceBase + uint64(len(input.SourceBundle))
 	for index, clip := range input.ClipSnapshots {
@@ -1506,7 +1889,11 @@ func encodeClipSnapshotsV1(raw []byte, section, immutable sectionLayoutV1, input
 	}
 }
 
-func encodeResourceRefsV1(raw []byte, section, immutable sectionLayoutV1, input *RasterPlanInputV1) {
+func encodeResourceRefsV1(
+	raw []byte,
+	section, immutable sectionLayoutV1,
+	input *RasterPlanInputV1,
+) {
 	sourceBase := immutable.Offset + SurfaceRasterImmutableBytesV1
 	payloadBase := sourceBase + uint64(len(input.SourceBundle))
 	for index, resource := range input.ResourceRefs {
@@ -1538,7 +1925,10 @@ func encodeRasterImmutableV1(raw []byte, section sectionLayoutV1, input *RasterP
 	copy(raw[at+64:at+96], displayListContractDigestV1[:])
 	copy(raw[at+96:at+128], canonicalMicroOpDigestV1[:])
 	copy(raw[at+128:at+128+len(input.SourceBundle)], input.SourceBundle)
-	copy(raw[at+128+len(input.SourceBundle):at+128+len(input.SourceBundle)+len(input.ImmutablePayload)], input.ImmutablePayload)
+	copy(
+		raw[at+128+len(input.SourceBundle):at+128+len(input.SourceBundle)+len(input.ImmutablePayload)],
+		input.ImmutablePayload,
+	)
 }
 
 func passPredecessorDigestV1(input *RasterPlanInputV1, passID uint32) [32]byte {
@@ -1614,7 +2004,8 @@ func cacheKeyDigestV1(class CacheClassV1, sourceIdentity, privacy [32]byte) [32]
 }
 
 func validatePreparedRasterBytesV1(raw []byte) error {
-	if len(raw) < RasterPlanHeaderBytesV1+RasterSectionCountV1*SurfacePlanSectionBytesV1 || uint64(len(raw)) > RasterPlanMaximumBytesV1 {
+	if len(raw) < RasterPlanHeaderBytesV1+RasterSectionCountV1*SurfacePlanSectionBytesV1 ||
+		uint64(len(raw)) > RasterPlanMaximumBytesV1 {
 		return invalidV1("total_bytes", "%d is outside the canonical plan range", len(raw))
 	}
 	if getU32V1(raw, 0) != 1 || getU32V1(raw, 4) != RasterPlanHeaderBytesV1 {
@@ -1642,7 +2033,9 @@ func validatePreparedRasterBytesV1(raw []byte) error {
 	if err != nil {
 		return err
 	}
-	if getU32V1(raw, 240) != uint32(layout[0].Count) || getU32V1(raw, 244) != uint32(layout[1].Count) || getU32V1(raw, 248) != uint32(layout[2].Count) {
+	if getU32V1(raw, 240) != uint32(layout[0].Count) ||
+		getU32V1(raw, 244) != uint32(layout[1].Count) ||
+		getU32V1(raw, 248) != uint32(layout[2].Count) {
 		return invalidV1("header counts", "pass, batch or node count differs from its section")
 	}
 	wantDigest := digestWithZeroRangeV1(raw, 176, 32)
@@ -1658,7 +2051,10 @@ func validatePreparedRasterBytesV1(raw []byte) error {
 		return err
 	}
 	if !bytes.Equal(raw, canonical.raw) {
-		return invalidV1("canonical bytes", "IDs, digests, reserved bytes or record fields are noncanonical")
+		return invalidV1(
+			"canonical bytes",
+			"IDs, digests, reserved bytes or record fields are noncanonical",
+		)
 	}
 	return nil
 }
@@ -1681,14 +2077,31 @@ func readRasterSectionsV1(raw []byte) ([]sectionLayoutV1, error) {
 			Bytes: getU64V1(raw, at+24), Alignment: getU32V1(raw, at+32),
 		}
 		if section.Kind != SectionKindV1(index+1) {
-			return nil, invalidV1("section kind", "row %d has %d, want %d", index, section.Kind, index+1)
+			return nil, invalidV1(
+				"section kind",
+				"row %d has %d, want %d",
+				index,
+				section.Kind,
+				index+1,
+			)
 		}
-		if section.RecordBytes != expectedRecordBytes[index] || section.Alignment != expectedAlignment[index] || getU32V1(raw, at+36) != 0 || !zeroBytesV1(raw[at+40:at+64]) {
-			return nil, invalidV1("section descriptor", "row %d has a wrong record size, alignment, flag or reserved byte", index)
+		if section.RecordBytes != expectedRecordBytes[index] ||
+			section.Alignment != expectedAlignment[index] ||
+			getU32V1(raw, at+36) != 0 ||
+			!zeroBytesV1(raw[at+40:at+64]) {
+			return nil, invalidV1(
+				"section descriptor",
+				"row %d has a wrong record size, alignment, flag or reserved byte",
+				index,
+			)
 		}
 		if section.Count == 0 {
 			if section.Offset != 0 || section.Bytes != 0 {
-				return nil, invalidV1("empty section", "row %d must use zero offset and bytes", index)
+				return nil, invalidV1(
+					"empty section",
+					"row %d must use zero offset and bytes",
+					index,
+				)
 			}
 			result[index] = section
 			continue
@@ -1699,7 +2112,13 @@ func readRasterSectionsV1(raw []byte) ([]sectionLayoutV1, error) {
 		}
 		wantOffset, err := checkedAlignV1(cursor, uint64(section.Alignment))
 		if err != nil || section.Offset != wantOffset {
-			return nil, invalidV1("section canonical offset", "row %d has %d, want %d", index, section.Offset, wantOffset)
+			return nil, invalidV1(
+				"section canonical offset",
+				"row %d has %d, want %d",
+				index,
+				section.Offset,
+				wantOffset,
+			)
 		}
 		if wantOffset > uint64(len(raw)) || !zeroBytesV1(raw[cursor:wantOffset]) {
 			return nil, invalidV1("section padding", "row %d has nonzero alignment padding", index)
@@ -1713,7 +2132,12 @@ func readRasterSectionsV1(raw []byte) ([]sectionLayoutV1, error) {
 	}
 	wantTotal, err := checkedAlignV1(cursor, 64)
 	if err != nil || wantTotal != uint64(len(raw)) {
-		return nil, invalidV1("canonical total_bytes", "%d does not equal align64(%d)", len(raw), cursor)
+		return nil, invalidV1(
+			"canonical total_bytes",
+			"%d does not equal align64(%d)",
+			len(raw),
+			cursor,
+		)
 	}
 	if !zeroBytesV1(raw[cursor:wantTotal]) {
 		return nil, invalidV1("canonical padding", "trailing alignment bytes are nonzero")
@@ -1732,19 +2156,31 @@ func readRasterSectionsV1(raw []byte) ([]sectionLayoutV1, error) {
 func decodeRasterPlanV1(raw []byte, layout []sectionLayoutV1) (RasterPlanInputV1, error) {
 	immutable := layout[9]
 	if immutable.Bytes < SurfaceRasterImmutableBytesV1+256 {
-		return RasterPlanInputV1{}, invalidV1("immutable section", "does not contain its header and source bundle")
+		return RasterPlanInputV1{}, invalidV1(
+			"immutable section",
+			"does not contain its header and source bundle",
+		)
 	}
 	immutableAt := int(immutable.Offset)
-	if getU32V1(raw, immutableAt) != 1 || getU32V1(raw, immutableAt+4) != SurfaceRasterImmutableBytesV1 || getU32V1(raw, immutableAt+8) != 0 {
-		return RasterPlanInputV1{}, invalidV1("immutable header", "version, bytes or flags are invalid")
+	if getU32V1(raw, immutableAt) != 1 ||
+		getU32V1(raw, immutableAt+4) != SurfaceRasterImmutableBytesV1 ||
+		getU32V1(raw, immutableAt+8) != 0 {
+		return RasterPlanInputV1{}, invalidV1(
+			"immutable header",
+			"version, bytes or flags are invalid",
+		)
 	}
 	sourceBase := immutable.Offset + SurfaceRasterImmutableBytesV1
 	if sourceBase+24 > uint64(len(raw)) {
 		return RasterPlanInputV1{}, invalidV1("source bundle", "header is truncated")
 	}
 	sourceBytes := getU64V1(raw, int(sourceBase)+16)
-	if sourceBytes < 256 || sourceBytes > 16_777_216 || sourceBase+sourceBytes > immutable.Offset+immutable.Bytes {
-		return RasterPlanInputV1{}, invalidV1("source bundle", "declared bytes are outside immutable section")
+	if sourceBytes < 256 || sourceBytes > 16_777_216 ||
+		sourceBase+sourceBytes > immutable.Offset+immutable.Bytes {
+		return RasterPlanInputV1{}, invalidV1(
+			"source bundle",
+			"declared bytes are outside immutable section",
+		)
 	}
 	payloadBase := sourceBase + sourceBytes
 	input := RasterPlanInputV1{
@@ -1758,25 +2194,52 @@ func decodeRasterPlanV1(raw []byte, layout []sectionLayoutV1) (RasterPlanInputV1
 		ImmutablePayload: raw[payloadBase : immutable.Offset+immutable.Bytes],
 		Immutable: RasterImmutableInputV1{
 			AggregatePrivacyClass: PrivacyClassV1(getU32V1(raw, immutableAt+12)),
-			SourceCommandCount:    getU32V1(raw, immutableAt+16), SourceSpanCount: getU32V1(raw, immutableAt+20),
-			ClipSnapshotCount: getU32V1(raw, immutableAt+24), ResourceRefCount: getU32V1(raw, immutableAt+28),
+			SourceCommandCount: getU32V1(
+				raw,
+				immutableAt+16,
+			), SourceSpanCount: getU32V1(raw, immutableAt+20),
+			ClipSnapshotCount: getU32V1(
+				raw,
+				immutableAt+24,
+			), ResourceRefCount: getU32V1(raw, immutableAt+28),
 		},
 	}
 	copy(input.PrivacyDescriptorDigest[:], raw[208:240])
 	copy(input.Immutable.PrivacyDescriptorDigest[:], raw[immutableAt+32:immutableAt+64])
-	if !bytes.Equal(raw[immutableAt+64:immutableAt+96], displayListContractDigestV1[:]) || !bytes.Equal(raw[immutableAt+96:immutableAt+128], canonicalMicroOpDigestV1[:]) {
-		return RasterPlanInputV1{}, invalidV1("immutable contract digest", "display-list or micro-op digest is invalid")
+	if !bytes.Equal(raw[immutableAt+64:immutableAt+96], displayListContractDigestV1[:]) ||
+		!bytes.Equal(raw[immutableAt+96:immutableAt+128], canonicalMicroOpDigestV1[:]) {
+		return RasterPlanInputV1{}, invalidV1(
+			"immutable contract digest",
+			"display-list or micro-op digest is invalid",
+		)
 	}
 
 	input.Passes = make([]PassInputV1, int(layout[0].Count))
 	for index := range input.Passes {
 		at := int(layout[0].Offset) + index*SurfacePassBytesV1
-		input.Passes[index] = PassInputV1{Kind: PassKindV1(getU32V1(raw, at+4)), Flags: getU32V1(raw, at+12), FirstNode: getU32V1(raw, at+16), NodeCount: getU32V1(raw, at+20), FirstDependencyEdge: getU32V1(raw, at+24), DependencyEdgeCount: getU32V1(raw, at+28)}
+		input.Passes[index] = PassInputV1{
+			Kind:                PassKindV1(getU32V1(raw, at+4)),
+			Flags:               getU32V1(raw, at+12),
+			FirstNode:           getU32V1(raw, at+16),
+			NodeCount:           getU32V1(raw, at+20),
+			FirstDependencyEdge: getU32V1(raw, at+24),
+			DependencyEdgeCount: getU32V1(raw, at+28),
+		}
 	}
 	input.Batches = make([]BatchInputV1, int(layout[1].Count))
 	for index := range input.Batches {
 		at := int(layout[1].Offset) + index*SurfaceBatchBytesV1
-		input.Batches[index] = BatchInputV1{TerminalPassID: getU32V1(raw, at+4), LaneCount: getU32V1(raw, at+8), Flags: BatchFlagV1(getU32V1(raw, at+12)), FirstNode: getU32V1(raw, at+16), NodeCount: getU32V1(raw, at+20), FirstCommit: getU32V1(raw, at+24), CommitCount: getU32V1(raw, at+28), OutputBytes: getU64V1(raw, at+32), ScratchBytes: getU64V1(raw, at+40)}
+		input.Batches[index] = BatchInputV1{
+			TerminalPassID: getU32V1(raw, at+4),
+			LaneCount:      getU32V1(raw, at+8),
+			Flags:          BatchFlagV1(getU32V1(raw, at+12)),
+			FirstNode:      getU32V1(raw, at+16),
+			NodeCount:      getU32V1(raw, at+20),
+			FirstCommit:    getU32V1(raw, at+24),
+			CommitCount:    getU32V1(raw, at+28),
+			OutputBytes:    getU64V1(raw, at+32),
+			ScratchBytes:   getU64V1(raw, at+40),
+		}
 	}
 	input.Nodes = make([]NodeInputV1, int(layout[2].Count))
 	for index := range input.Nodes {
@@ -1785,27 +2248,85 @@ func decodeRasterPlanV1(raw []byte, layout []sectionLayoutV1) (RasterPlanInputV1
 		if err != nil {
 			return RasterPlanInputV1{}, err
 		}
-		input.Nodes[index] = NodeInputV1{PassID: getU32V1(raw, at+4), BatchID: getU32V1(raw, at+8), LaneID: getU32V1(raw, at+12), Kind: NodeKindV1(getU32V1(raw, at+16)), Flags: getU32V1(raw, at+20), TileX: getU32V1(raw, at+24), TileY: getU32V1(raw, at+28), TileWidth: getU32V1(raw, at+32), TileHeight: getU32V1(raw, at+36), InputSpan: getU32V1(raw, at+40), OutputSpan: getU32V1(raw, at+44), ScratchSpan: getU32V1(raw, at+48), FirstEdge: getU32V1(raw, at+52), ClipSnapshotID: getU32V1(raw, at+56), FirstResourceRef: getU32V1(raw, at+60), ResourceRefCount: getU32V1(raw, at+64), PrivacyClass: PrivacyClassV1(getU32V1(raw, at+68)), SourceRecordOffset: sourceOffset, SourceRecordBytes: getU64V1(raw, at+80), DiagnosticID: getU32V1(raw, at+88), SourceOpcode: getU32V1(raw, at+92)}
+		input.Nodes[index] = NodeInputV1{
+			PassID:             getU32V1(raw, at+4),
+			BatchID:            getU32V1(raw, at+8),
+			LaneID:             getU32V1(raw, at+12),
+			Kind:               NodeKindV1(getU32V1(raw, at+16)),
+			Flags:              getU32V1(raw, at+20),
+			TileX:              getU32V1(raw, at+24),
+			TileY:              getU32V1(raw, at+28),
+			TileWidth:          getU32V1(raw, at+32),
+			TileHeight:         getU32V1(raw, at+36),
+			InputSpan:          getU32V1(raw, at+40),
+			OutputSpan:         getU32V1(raw, at+44),
+			ScratchSpan:        getU32V1(raw, at+48),
+			FirstEdge:          getU32V1(raw, at+52),
+			ClipSnapshotID:     getU32V1(raw, at+56),
+			FirstResourceRef:   getU32V1(raw, at+60),
+			ResourceRefCount:   getU32V1(raw, at+64),
+			PrivacyClass:       PrivacyClassV1(getU32V1(raw, at+68)),
+			SourceRecordOffset: sourceOffset,
+			SourceRecordBytes:  getU64V1(raw, at+80),
+			DiagnosticID:       getU32V1(raw, at+88),
+			SourceOpcode:       getU32V1(raw, at+92),
+		}
 	}
 	input.Edges = make([]EdgeInputV1, int(layout[3].Count))
 	for index := range input.Edges {
 		at := int(layout[3].Offset) + index*SurfaceEdgeBytesV1
-		input.Edges[index] = EdgeInputV1{FromPass: getU32V1(raw, at+4), ToPass: getU32V1(raw, at+8), Kind: EdgeKindV1(getU32V1(raw, at+12)), ProducerSpan: getU32V1(raw, at+16), ConsumerSpan: getU32V1(raw, at+20)}
+		input.Edges[index] = EdgeInputV1{
+			FromPass:     getU32V1(raw, at+4),
+			ToPass:       getU32V1(raw, at+8),
+			Kind:         EdgeKindV1(getU32V1(raw, at+12)),
+			ProducerSpan: getU32V1(raw, at+16),
+			ConsumerSpan: getU32V1(raw, at+20),
+		}
 	}
 	input.Spans = make([]SpanInputV1, int(layout[4].Count))
 	for index := range input.Spans {
 		at := int(layout[4].Offset) + index*SurfaceSpanBytesV1
-		input.Spans[index] = SpanInputV1{Space: SpanSpaceV1(getU32V1(raw, at+4)), AccessFlags: getU32V1(raw, at+8), OwnerLane: getU32V1(raw, at+12), Offset: getU64V1(raw, at+16), Bytes: getU64V1(raw, at+24), Alignment: getU32V1(raw, at+32), RowBytes: getU32V1(raw, at+36), RowStride: getU32V1(raw, at+40), RowCount: getU32V1(raw, at+44), Generation: getU64V1(raw, at+48), Flags: getU32V1(raw, at+56)}
+		input.Spans[index] = SpanInputV1{
+			Space:       SpanSpaceV1(getU32V1(raw, at+4)),
+			AccessFlags: getU32V1(raw, at+8),
+			OwnerLane:   getU32V1(raw, at+12),
+			Offset:      getU64V1(raw, at+16),
+			Bytes:       getU64V1(raw, at+24),
+			Alignment:   getU32V1(raw, at+32),
+			RowBytes:    getU32V1(raw, at+36),
+			RowStride:   getU32V1(raw, at+40),
+			RowCount:    getU32V1(raw, at+44),
+			Generation:  getU64V1(raw, at+48),
+			Flags:       getU32V1(raw, at+56),
+		}
 	}
 	input.Commits = make([]CommitInputV1, int(layout[5].Count))
 	for index := range input.Commits {
 		at := int(layout[5].Offset) + index*SurfaceCommitBytesV1
-		input.Commits[index] = CommitInputV1{Kind: CommitKindV1(getU32V1(raw, at+4)), Flags: getU32V1(raw, at+8), LaneID: getU32V1(raw, at+12), SourceSpan: getU32V1(raw, at+16), DestinationSpan: getU32V1(raw, at+20), CacheRef: getU32V1(raw, at+24), CounterID: getU32V1(raw, at+28), SourceRelativeOffset: getU64V1(raw, at+32), DestinationRelativeOffset: getU64V1(raw, at+40), ByteCount: getU64V1(raw, at+48), Value: int64(getU64V1(raw, at+56))}
+		input.Commits[index] = CommitInputV1{
+			Kind:                      CommitKindV1(getU32V1(raw, at+4)),
+			Flags:                     getU32V1(raw, at+8),
+			LaneID:                    getU32V1(raw, at+12),
+			SourceSpan:                getU32V1(raw, at+16),
+			DestinationSpan:           getU32V1(raw, at+20),
+			CacheRef:                  getU32V1(raw, at+24),
+			CounterID:                 getU32V1(raw, at+28),
+			SourceRelativeOffset:      getU64V1(raw, at+32),
+			DestinationRelativeOffset: getU64V1(raw, at+40),
+			ByteCount:                 getU64V1(raw, at+48),
+			Value:                     int64(getU64V1(raw, at+56)),
+		}
 	}
 	input.CacheRefs = make([]CacheRefInputV1, int(layout[6].Count))
 	for index := range input.CacheRefs {
 		at := int(layout[6].Offset) + index*SurfaceCacheRefBytesV1
-		ref := CacheRefInputV1{Class: CacheClassV1(getU32V1(raw, at+4)), ActionFlags: getU32V1(raw, at+8), SlotPlusOne: getU32V1(raw, at+12), SnapshotGeneration: getU64V1(raw, at+16), EntryBytes: getU64V1(raw, at+24)}
+		ref := CacheRefInputV1{
+			Class:              CacheClassV1(getU32V1(raw, at+4)),
+			ActionFlags:        getU32V1(raw, at+8),
+			SlotPlusOne:        getU32V1(raw, at+12),
+			SnapshotGeneration: getU64V1(raw, at+16),
+			EntryBytes:         getU64V1(raw, at+24),
+		}
 		copy(ref.ContentDigest[:], raw[at+64:at+96])
 		ref.SourceIdentityDigest = ref.ContentDigest
 		copy(ref.PrivacyDescriptorDigest[:], raw[at+96:at+128])
@@ -1815,7 +2336,13 @@ func decodeRasterPlanV1(raw []byte, layout []sectionLayoutV1) (RasterPlanInputV1
 	input.ClipSnapshots = make([]ClipSnapshotInputV1, int(layout[7].Count))
 	for index := range input.ClipSnapshots {
 		at := int(layout[7].Offset) + index*SurfaceClipSnapshotBytesV1
-		clip := ClipSnapshotInputV1{ParentClipSnapshotID: getU32V1(raw, at+4), Kind: ClipKindV1(getU32V1(raw, at+8)), PrivacyClass: PrivacyClassV1(getU32V1(raw, at+12)), PayloadBytes: getU64V1(raw, at+64), SourceRecordBytes: getU64V1(raw, at+120)}
+		clip := ClipSnapshotInputV1{
+			ParentClipSnapshotID: getU32V1(raw, at+4),
+			Kind:                 ClipKindV1(getU32V1(raw, at+8)),
+			PrivacyClass:         PrivacyClassV1(getU32V1(raw, at+12)),
+			PayloadBytes:         getU64V1(raw, at+64),
+			SourceRecordBytes:    getU64V1(raw, at+120),
+		}
 		for valueIndex := range clip.TransformQ16_16 {
 			clip.TransformQ16_16[valueIndex] = int32(getU32V1(raw, at+16+valueIndex*4))
 		}
@@ -1823,12 +2350,20 @@ func decodeRasterPlanV1(raw []byte, layout []sectionLayoutV1) (RasterPlanInputV1
 			clip.BoundsDeviceI32[valueIndex] = int32(getU32V1(raw, at+40+valueIndex*4))
 		}
 		if clip.PayloadBytes != 0 {
-			clip.PayloadOffset, err = subtractBaseV1(getU64V1(raw, at+56), payloadBase, "clip payload offset")
+			clip.PayloadOffset, err = subtractBaseV1(
+				getU64V1(raw, at+56),
+				payloadBase,
+				"clip payload offset",
+			)
 			if err != nil {
 				return RasterPlanInputV1{}, err
 			}
 		}
-		clip.SourceRecordOffset, err = subtractBaseV1(getU64V1(raw, at+112), sourceBase, "clip source offset")
+		clip.SourceRecordOffset, err = subtractBaseV1(
+			getU64V1(raw, at+112),
+			sourceBase,
+			"clip source offset",
+		)
 		if err != nil {
 			return RasterPlanInputV1{}, err
 		}
@@ -1837,12 +2372,27 @@ func decodeRasterPlanV1(raw []byte, layout []sectionLayoutV1) (RasterPlanInputV1
 	input.ResourceRefs = make([]ResourceRefInputV1, int(layout[8].Count))
 	for index := range input.ResourceRefs {
 		at := int(layout[8].Offset) + index*SurfaceResourceRefBytesV1
-		resource := ResourceRefInputV1{SourceResourceID: getU32V1(raw, at+4), Kind: ResourceKindV1(getU32V1(raw, at+8)), PrivacyClass: PrivacyClassV1(getU32V1(raw, at+12)), Flags: getU32V1(raw, at+16), BlobBytes: getU64V1(raw, at+32), SourceRecordBytes: getU64V1(raw, at+112)}
-		resource.BlobOffset, err = subtractBaseV1(getU64V1(raw, at+24), payloadBase, "resource payload offset")
+		resource := ResourceRefInputV1{
+			SourceResourceID:  getU32V1(raw, at+4),
+			Kind:              ResourceKindV1(getU32V1(raw, at+8)),
+			PrivacyClass:      PrivacyClassV1(getU32V1(raw, at+12)),
+			Flags:             getU32V1(raw, at+16),
+			BlobBytes:         getU64V1(raw, at+32),
+			SourceRecordBytes: getU64V1(raw, at+112),
+		}
+		resource.BlobOffset, err = subtractBaseV1(
+			getU64V1(raw, at+24),
+			payloadBase,
+			"resource payload offset",
+		)
 		if err != nil {
 			return RasterPlanInputV1{}, err
 		}
-		resource.SourceRecordOffset, err = subtractBaseV1(getU64V1(raw, at+104), sourceBase, "resource source offset")
+		resource.SourceRecordOffset, err = subtractBaseV1(
+			getU64V1(raw, at+104),
+			sourceBase,
+			"resource source offset",
+		)
 		if err != nil {
 			return RasterPlanInputV1{}, err
 		}
@@ -1863,7 +2413,12 @@ func PrepareCacheSnapshotV1(input CacheSnapshotInputV1) (*PreparedCacheSnapshotV
 		return nil, invalidV1("cache snapshot privacy", "descriptor digest is zero")
 	}
 	if uint64(len(input.Entries)) > MaxCacheEntriesV1 {
-		return nil, invalidV1("cache snapshot entry count", "%d exceeds %d", len(input.Entries), MaxCacheEntriesV1)
+		return nil, invalidV1(
+			"cache snapshot entry count",
+			"%d exceeds %d",
+			len(input.Entries),
+			MaxCacheEntriesV1,
+		)
 	}
 	type preparedEntryV1 struct {
 		input   CacheSnapshotEntryInputV1
@@ -1878,15 +2433,29 @@ func PrepareCacheSnapshotV1(input CacheSnapshotInputV1) (*PreparedCacheSnapshotV
 		if entry.Class < CacheGlyphV1 || entry.Class > CacheDecodedImageV1 {
 			return nil, invalidV1("cache class", "entry %d has unknown class", index)
 		}
-		if entry.SlotPlusOne == 0 || entry.SlotGeneration == 0 || entry.LastUsedGeneration == 0 || entry.LastUsedGeneration > input.Generation {
-			return nil, invalidV1("cache slot generation", "entry %d has zero, future or ABA-prone identity", index)
+		if entry.SlotPlusOne == 0 || entry.SlotGeneration == 0 || entry.LastUsedGeneration == 0 ||
+			entry.LastUsedGeneration > input.Generation {
+			return nil, invalidV1(
+				"cache slot generation",
+				"entry %d has zero, future or ABA-prone identity",
+				index,
+			)
 		}
 		entryBytes := uint64(len(entry.Payload))
-		if entryBytes == 0 || entryBytes > MaxCacheEntryBytesV1 || entry.AccountedBytes < entryBytes {
-			return nil, invalidV1("cache accounted bytes", "entry %d payload/accounted bytes are invalid", index)
+		if entryBytes == 0 || entryBytes > MaxCacheEntryBytesV1 ||
+			entry.AccountedBytes < entryBytes {
+			return nil, invalidV1(
+				"cache accounted bytes",
+				"entry %d payload/accounted bytes are invalid",
+				index,
+			)
 		}
 		if entry.PrivacyDescriptorDigest != input.PrivacyDescriptorDigest {
-			return nil, invalidV1("cache privacy", "entry %d does not bind the complete snapshot privacy descriptor", index)
+			return nil, invalidV1(
+				"cache privacy",
+				"entry %d does not bind the complete snapshot privacy descriptor",
+				index,
+			)
 		}
 		content := sha256.Sum256(entry.Payload)
 		source := entry.SourceIdentityDigest
@@ -1894,9 +2463,17 @@ func PrepareCacheSnapshotV1(input CacheSnapshotInputV1) (*PreparedCacheSnapshotV
 			source = content
 		}
 		if source != content {
-			return nil, invalidV1("cache source identity", "entry %d is not recoverable from its immutable wire content identity", index)
+			return nil, invalidV1(
+				"cache source identity",
+				"entry %d is not recoverable from its immutable wire content identity",
+				index,
+			)
 		}
-		entries[index] = preparedEntryV1{input: entry, content: content, key: cacheKeyDigestV1(entry.Class, content, entry.PrivacyDescriptorDigest)}
+		entries[index] = preparedEntryV1{
+			input:   entry,
+			content: content,
+			key:     cacheKeyDigestV1(entry.Class, content, entry.PrivacyDescriptorDigest),
+		}
 		var err error
 		payloadBytes, err = checkedAddV1(payloadBytes, entryBytes)
 		if err != nil {
@@ -1909,7 +2486,12 @@ func PrepareCacheSnapshotV1(input CacheSnapshotInputV1) (*PreparedCacheSnapshotV
 		classCounts[entry.Class]++
 	}
 	if payloadBytes > CachePayloadMaximumBytesV1 {
-		return nil, invalidV1("cache payload bytes", "%d exceeds %d", payloadBytes, CachePayloadMaximumBytesV1)
+		return nil, invalidV1(
+			"cache payload bytes",
+			"%d exceeds %d",
+			payloadBytes,
+			CachePayloadMaximumBytesV1,
+		)
 	}
 	if err := validateCacheClassTotalsV1(classBytes, classCounts); err != nil {
 		return nil, err
@@ -1924,7 +2506,9 @@ func PrepareCacheSnapshotV1(input CacheSnapshotInputV1) (*PreparedCacheSnapshotV
 		return entries[left].input.SlotPlusOne < entries[right].input.SlotPlusOne
 	})
 	for index := 1; index < len(entries); index++ {
-		if entries[index-1].input.Class == entries[index].input.Class && entries[index-1].key == entries[index].key && entries[index-1].input.SlotPlusOne == entries[index].input.SlotPlusOne {
+		if entries[index-1].input.Class == entries[index].input.Class &&
+			entries[index-1].key == entries[index].key &&
+			entries[index-1].input.SlotPlusOne == entries[index].input.SlotPlusOne {
 			return nil, invalidV1("cache entry order", "duplicate class/key/slot tuple")
 		}
 	}
@@ -1942,7 +2526,12 @@ func PrepareCacheSnapshotV1(input CacheSnapshotInputV1) (*PreparedCacheSnapshotV
 	}
 	total, err := checkedAddV1(payloadOffset, payloadBytes)
 	if err != nil || total > CacheSnapshotMaximumBytesV1 {
-		return nil, invalidV1("cache snapshot total_bytes", "%d exceeds %d", total, CacheSnapshotMaximumBytesV1)
+		return nil, invalidV1(
+			"cache snapshot total_bytes",
+			"%d exceeds %d",
+			total,
+			CacheSnapshotMaximumBytesV1,
+		)
 	}
 	raw := make([]byte, total)
 	putU32V1(raw, 0, 1)
@@ -1982,12 +2571,23 @@ func ValidateCacheSnapshotV1(raw []byte) (*PreparedCacheSnapshotV1, error) {
 	if len(raw) < CacheSnapshotHeaderBytesV1 || len(raw) > CacheSnapshotMaximumBytesV1 {
 		return nil, invalidV1("cache snapshot total_bytes", "%d is outside the contract", len(raw))
 	}
-	if getU32V1(raw, 0) != 1 || getU32V1(raw, 4) != CacheSnapshotHeaderBytesV1 || getU64V1(raw, 8) != uint64(len(raw)) || getU64V1(raw, 16) == 0 || getU32V1(raw, 28) != 0 || getU64V1(raw, 56) != 0 {
-		return nil, invalidV1("cache snapshot header", "version, bytes, generation, flags or reserved fields are invalid")
+	if getU32V1(raw, 0) != 1 || getU32V1(raw, 4) != CacheSnapshotHeaderBytesV1 ||
+		getU64V1(raw, 8) != uint64(len(raw)) ||
+		getU64V1(raw, 16) == 0 ||
+		getU32V1(raw, 28) != 0 ||
+		getU64V1(raw, 56) != 0 {
+		return nil, invalidV1(
+			"cache snapshot header",
+			"version, bytes, generation, flags or reserved fields are invalid",
+		)
 	}
 	entryCount := getU32V1(raw, 24)
 	if uint64(entryCount) > MaxCacheEntriesV1 || getU64V1(raw, 32) != CacheSnapshotHeaderBytesV1 {
-		return nil, invalidV1("cache snapshot entry count", "%d or entries_offset is invalid", entryCount)
+		return nil, invalidV1(
+			"cache snapshot entry count",
+			"%d or entries_offset is invalid",
+			entryCount,
+		)
 	}
 	entryBytes, err := checkedMulV1(uint64(entryCount), CacheSnapshotEntryBytesV1)
 	if err != nil {
@@ -1999,8 +2599,12 @@ func ValidateCacheSnapshotV1(raw []byte) (*PreparedCacheSnapshotV1, error) {
 	}
 	wantPayloadOffset, _ = checkedAlignV1(wantPayloadOffset, 16)
 	payloadOffset, payloadBytes := getU64V1(raw, 40), getU64V1(raw, 48)
-	if payloadOffset != wantPayloadOffset || payloadBytes > CachePayloadMaximumBytesV1 || payloadOffset+payloadBytes != uint64(len(raw)) {
-		return nil, invalidV1("cache payload offset", "offset, bytes or total accounting is noncanonical")
+	if payloadOffset != wantPayloadOffset || payloadBytes > CachePayloadMaximumBytesV1 ||
+		payloadOffset+payloadBytes != uint64(len(raw)) {
+		return nil, invalidV1(
+			"cache payload offset",
+			"offset, bytes or total accounting is noncanonical",
+		)
 	}
 	if !bytes.Equal(raw[96:128], descriptorContractDigestV1[:]) {
 		return nil, invalidV1("cache snapshot descriptor digest", "does not match frozen TD-007")
@@ -2020,26 +2624,51 @@ func ValidateCacheSnapshotV1(raw []byte) (*PreparedCacheSnapshotV1, error) {
 		at := CacheSnapshotHeaderBytesV1 + int(index)*CacheSnapshotEntryBytesV1
 		slot := getU32V1(raw, at)
 		class := CacheClassV1(getU32V1(raw, at+4))
-		if slot == 0 || class < CacheGlyphV1 || class > CacheDecodedImageV1 || getU32V1(raw, at+8) != 0 || getU32V1(raw, at+12) != 0 || getU64V1(raw, at+56) != 0 {
-			return nil, invalidV1("cache slot generation", "entry %d has invalid identity, class, flags or reserved fields", index)
+		if slot == 0 || class < CacheGlyphV1 || class > CacheDecodedImageV1 ||
+			getU32V1(raw, at+8) != 0 ||
+			getU32V1(raw, at+12) != 0 ||
+			getU64V1(raw, at+56) != 0 {
+			return nil, invalidV1(
+				"cache slot generation",
+				"entry %d has invalid identity, class, flags or reserved fields",
+				index,
+			)
 		}
 		slotGeneration, lastUsed := getU64V1(raw, at+16), getU64V1(raw, at+24)
 		entryPayloadBytes, accounted := getU64V1(raw, at+32), getU64V1(raw, at+40)
 		if slotGeneration == 0 || lastUsed == 0 || lastUsed > getU64V1(raw, 16) {
-			return nil, invalidV1("cache slot generation", "entry %d is zero, future or ABA-prone", index)
+			return nil, invalidV1(
+				"cache slot generation",
+				"entry %d is zero, future or ABA-prone",
+				index,
+			)
 		}
-		if entryPayloadBytes == 0 || entryPayloadBytes > MaxCacheEntryBytesV1 || accounted < entryPayloadBytes {
-			return nil, invalidV1("cache accounted bytes", "entry %d payload/accounted bytes are invalid", index)
+		if entryPayloadBytes == 0 || entryPayloadBytes > MaxCacheEntryBytesV1 ||
+			accounted < entryPayloadBytes {
+			return nil, invalidV1(
+				"cache accounted bytes",
+				"entry %d payload/accounted bytes are invalid",
+				index,
+			)
 		}
-		if getU64V1(raw, at+48) != payloadCursor || !relativeRangeInsideV1(payloadCursor, entryPayloadBytes, uint64(len(raw))) {
-			return nil, invalidV1("cache payload offset", "entry %d is gapped or outside payload", index)
+		if getU64V1(raw, at+48) != payloadCursor ||
+			!relativeRangeInsideV1(payloadCursor, entryPayloadBytes, uint64(len(raw))) {
+			return nil, invalidV1(
+				"cache payload offset",
+				"entry %d is gapped or outside payload",
+				index,
+			)
 		}
 		var key, content, privacy [32]byte
 		copy(key[:], raw[at+64:at+96])
 		copy(content[:], raw[at+96:at+128])
 		copy(privacy[:], raw[at+128:at+160])
 		if isZeroDigestV1(privacy) || (index > 0 && privacy != commonPrivacy) {
-			return nil, invalidV1("cache privacy", "entry %d does not bind the complete common descriptor", index)
+			return nil, invalidV1(
+				"cache privacy",
+				"entry %d does not bind the complete common descriptor",
+				index,
+			)
 		}
 		commonPrivacy = privacy
 		payload := raw[payloadCursor : payloadCursor+entryPayloadBytes]
@@ -2050,9 +2679,14 @@ func ValidateCacheSnapshotV1(raw []byte) (*PreparedCacheSnapshotV1, error) {
 			return nil, invalidV1("cache privacy-bound key digest", "entry %d key mismatch", index)
 		}
 		if index > 0 {
-			ordered := previousClass < class || previousClass == class && (bytes.Compare(previousKey[:], key[:]) < 0 || previousKey == key && previousSlot < slot)
+			ordered := previousClass < class ||
+				previousClass == class &&
+					(bytes.Compare(previousKey[:], key[:]) < 0 || previousKey == key && previousSlot < slot)
 			if !ordered {
-				return nil, invalidV1("cache entry order", "entries are not unique sorted class/key/slot tuples")
+				return nil, invalidV1(
+					"cache entry order",
+					"entries are not unique sorted class/key/slot tuples",
+				)
 			}
 		}
 		previousClass, previousKey, previousSlot = class, key, slot
@@ -2088,7 +2722,15 @@ func validateCacheClassTotalsV1(classBytes, classCounts [4]uint64) error {
 	var totalBytes, totalCount uint64
 	for class := 1; class <= 3; class++ {
 		if classBytes[class] > limits[class].bytes || classCounts[class] > limits[class].count {
-			return invalidV1("cache class capacity", "class %d uses %d/%d bytes or %d/%d entries", class, classBytes[class], limits[class].bytes, classCounts[class], limits[class].count)
+			return invalidV1(
+				"cache class capacity",
+				"class %d uses %d/%d bytes or %d/%d entries",
+				class,
+				classBytes[class],
+				limits[class].bytes,
+				classCounts[class],
+				limits[class].count,
+			)
 		}
 		var err error
 		totalBytes, err = checkedAddV1(totalBytes, classBytes[class])
@@ -2101,7 +2743,12 @@ func validateCacheClassTotalsV1(classBytes, classCounts [4]uint64) error {
 		}
 	}
 	if totalBytes > CachePayloadMaximumBytesV1 || totalCount > MaxCacheEntriesV1 {
-		return invalidV1("cache aggregate capacity", "%d bytes or %d entries exceeds the fixed cap", totalBytes, totalCount)
+		return invalidV1(
+			"cache aggregate capacity",
+			"%d bytes or %d entries exceeds the fixed cap",
+			totalBytes,
+			totalCount,
+		)
 	}
 	return nil
 }
@@ -2233,7 +2880,11 @@ func sumHashV1(target hash.Hash) [32]byte {
 	return result
 }
 
-func validPassKindV1(kind PassKindV1) bool { return kind >= PassRasterV1 && kind <= PassCompositeV1 }
+func validPassKindV1(
+	kind PassKindV1,
+) bool {
+	return kind >= PassRasterV1 && kind <= PassCompositeV1
+}
 
 func entryForPassV1(kind PassKindV1) uint32 { return uint32(kind) }
 
@@ -2254,7 +2905,11 @@ func isLaneTransientV1(space SpanSpaceV1) bool {
 	return space == SpanLaneScratchV1 || space == SpanLaneOutputV1
 }
 
-func rangeInsideV1(first, count, total uint32) bool { return first <= total && count <= total-first }
+func rangeInsideV1(
+	first, count, total uint32,
+) bool {
+	return first <= total && count <= total-first
+}
 
 func relativeRangeInsideV1(offset, count, total uint64) bool {
 	return offset <= total && count <= total-offset

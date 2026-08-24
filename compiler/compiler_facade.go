@@ -1063,6 +1063,30 @@ func planNativeModuleBuild(
 	memoryState *memorypipeline.State,
 	expectedLowering *lower.ProgramResult,
 ) (moduleBuildPlan, *BuildStats, error) {
+	return planNativeModuleBuildWithReuse(
+		world,
+		checked,
+		target,
+		opt,
+		linkedObjects,
+		memoryState,
+		expectedLowering,
+		nil,
+		nil,
+	)
+}
+
+func planNativeModuleBuildWithReuse(
+	world *World,
+	checked *semantics.CheckedProgram,
+	target string,
+	opt BuildOptions,
+	linkedObjects []linkedObject,
+	memoryState *memorypipeline.State,
+	expectedLowering *lower.ProgramResult,
+	reuse *incrementalNativePlanState,
+	changedModules map[string]bool,
+) (moduleBuildPlan, *BuildStats, error) {
 	if memoryState == nil {
 		return moduleBuildPlan{}, nil, fmt.Errorf(
 			"compiler: missing memory pipeline state",
@@ -1094,24 +1118,37 @@ func planNativeModuleBuild(
 		if file == nil {
 			return moduleBuildPlan{}, nil, fmt.Errorf("missing module '%s'", module)
 		}
-		hash, err := interfaceFingerprintFromCheckedProgram(file, checked)
-		if err != nil {
-			return moduleBuildPlan{}, nil, err
+		if reuse != nil && !changedModules[module] {
+			if hash, ok := reuse.publicAPIHashes[module]; ok {
+				publicAPIHashes[module] = hash
+			}
+			if profile, ok := reuse.objectRequirementProfiles[module]; ok {
+				objectRequirementProfiles[module] =
+					tobj.CloneObjectRequirementProfileV1(profile)
+			}
 		}
-		publicAPIHashes[module] = hash
-		funcs, err := expectedLowering.ModuleFuncs(module)
-		if err != nil {
-			return moduleBuildPlan{}, nil, err
+		if _, ok := publicAPIHashes[module]; !ok {
+			hash, err := interfaceFingerprintFromCheckedProgram(file, checked)
+			if err != nil {
+				return moduleBuildPlan{}, nil, err
+			}
+			publicAPIHashes[module] = hash
 		}
-		profile, err := tobj.DeriveObjectRequirementsV1(target, funcs)
-		if err != nil {
-			return moduleBuildPlan{}, nil, fmt.Errorf(
-				"derive typed TOBJ requirements for cache module %q: %w",
-				module,
-				err,
-			)
+		if _, ok := objectRequirementProfiles[module]; !ok {
+			funcs, err := expectedLowering.ModuleFuncsReadOnly(module)
+			if err != nil {
+				return moduleBuildPlan{}, nil, err
+			}
+			profile, err := tobj.DeriveObjectRequirementsV1(target, funcs)
+			if err != nil {
+				return moduleBuildPlan{}, nil, fmt.Errorf(
+					"derive typed TOBJ requirements for cache module %q: %w",
+					module,
+					err,
+				)
+			}
+			objectRequirementProfiles[module] = profile
 		}
-		objectRequirementProfiles[module] = profile
 	}
 
 	buildTag := buildTagFromOptions(opt, linkedObjects)
@@ -1119,8 +1156,40 @@ func planNativeModuleBuild(
 		buildTag = buildplan.WithStackAllocationBuildTag(buildTag)
 	}
 	objectsByModule := make(map[string]*Object, len(modules))
-	memoryPlanDigests := make(map[string]string, len(modules))
-	memoryLoweringDigests := make(map[string]string, len(modules))
+	memoryPlanDigests := map[string]string{}
+	memoryLoweringDigests := map[string]string{}
+	if reuse != nil {
+		memoryPlanDigests = cloneStringMap(reuse.memoryPlanDigests)
+		memoryLoweringDigests = cloneStringMap(reuse.memoryLoweringDigests)
+	}
+	planDigestModules := modulesMissingOrChanged(
+		modules,
+		changedModules,
+		memoryPlanDigests,
+	)
+	computedPlanDigests, err := memoryState.ModulePlanDigests(planDigestModules)
+	if err != nil {
+		return moduleBuildPlan{}, nil, err
+	}
+	for module, digest := range computedPlanDigests {
+		memoryPlanDigests[module] = digest
+	}
+	if expectedLowering != nil {
+		loweringDigestModules := modulesMissingOrChanged(
+			modules,
+			changedModules,
+			memoryLoweringDigests,
+		)
+		computedLoweringDigests, digestErr :=
+			expectedLowering.ModuleLoweringDigests(loweringDigestModules)
+		err = digestErr
+		if err != nil {
+			return moduleBuildPlan{}, nil, err
+		}
+		for module, digest := range computedLoweringDigests {
+			memoryLoweringDigests[module] = digest
+		}
+	}
 	var toCompile []moduleBuildJob
 
 	for _, module := range modules {
@@ -1128,21 +1197,8 @@ func planNativeModuleBuild(
 		if file == nil {
 			return moduleBuildPlan{}, nil, fmt.Errorf("missing module '%s'", module)
 		}
-		memoryPlanDigest, err := memoryState.ModulePlanDigest(module)
-		if err != nil {
-			return moduleBuildPlan{}, nil, err
-		}
-		memoryPlanDigests[module] = memoryPlanDigest
-		expectedMemoryLoweringDigest := ""
-		if expectedLowering != nil {
-			expectedMemoryLoweringDigest, err = expectedLowering.ModuleLoweringDigest(
-				module,
-			)
-			if err != nil {
-				return moduleBuildPlan{}, nil, err
-			}
-			memoryLoweringDigests[module] = expectedMemoryLoweringDigest
-		}
+		memoryPlanDigest := memoryPlanDigests[module]
+		expectedMemoryLoweringDigest := memoryLoweringDigests[module]
 		srcHash, err := sourceCacheHashV1(file)
 		if err != nil {
 			return moduleBuildPlan{}, nil, err
@@ -1214,6 +1270,28 @@ func planNativeModuleBuild(
 		ObjectlessModules:         make(map[string]bool),
 		ToCompile:                 toCompile,
 	}, stats, nil
+}
+
+func modulesMissingOrChanged(
+	modules []string,
+	changedModules map[string]bool,
+	existing map[string]string,
+) []string {
+	out := make([]string, 0, len(modules))
+	for _, module := range modules {
+		if changedModules == nil || changedModules[module] || existing[module] == "" {
+			out = append(out, module)
+		}
+	}
+	return out
+}
+
+func cloneStringMap(input map[string]string) map[string]string {
+	out := make(map[string]string, len(input))
+	for key, value := range input {
+		out[key] = value
+	}
+	return out
 }
 
 func moduleLocalFunctionSigDeps(
@@ -1312,11 +1390,13 @@ func compileNativeModulePlan(
 	if err != nil {
 		return nil, err
 	}
+	moduleFuncViews := make(map[string][]ir.IRFunc, len(plan.Modules))
 	for _, moduleName := range plan.Modules {
-		funcs, err := loweringResult.ModuleFuncs(moduleName)
+		funcs, err := loweringResult.ModuleFuncsReadOnly(moduleName)
 		if err != nil {
 			return nil, err
 		}
+		moduleFuncViews[moduleName] = funcs
 		profile, err := tobj.DeriveObjectRequirementsV1(native.triple, funcs)
 		if err != nil {
 			return nil, fmt.Errorf(
@@ -1393,9 +1473,9 @@ func compileNativeModulePlan(
 			if getErr() != nil {
 				continue
 			}
-			funcs, err := loweringResult.ModuleFuncs(job.Module)
-			if err != nil {
-				setErr(err)
+			funcs, ok := moduleFuncViews[job.Module]
+			if !ok {
+				setErr(fmt.Errorf("compile module %q: missing read-only IR view", job.Module))
 				continue
 			}
 			profile, ok := plan.ObjectRequirementProfiles[job.Module]
@@ -1453,9 +1533,12 @@ func compileNativeModulePlan(
 				setErr(err)
 				continue
 			}
-			memoryLoweringDigest, err := loweringResult.ModuleLoweringDigest(job.Module)
-			if err != nil {
-				setErr(err)
+			memoryLoweringDigest, ok := plan.MemoryLoweringDigests[job.Module]
+			if !ok || memoryLoweringDigest == "" {
+				setErr(fmt.Errorf(
+					"compile module %q: missing memory lowering digest",
+					job.Module,
+				))
 				continue
 			}
 			if err := buildplan.ApplyModuleObjectMetadata(obj, buildplan.ModuleObjectMetadata{

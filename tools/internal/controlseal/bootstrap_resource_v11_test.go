@@ -160,7 +160,9 @@ func TestCSE3002BootstrapCapabilityResourceReceiptV1IndependentReplay(t *testing
 		t.Run(name, func(t *testing.T) {
 			mutated := append([]byte(nil), wire...)
 			mutate(mutated)
-			if _, err := ParseControlSealBootstrapResourceReceiptV1(mutated); FailureCode(err) != "CSE3002" {
+			if _, err := ParseControlSealBootstrapResourceReceiptV1(mutated); FailureCode(
+				err,
+			) != "CSE3002" {
 				t.Fatalf("failure = %v, want CSE3002", err)
 			}
 		})
@@ -200,17 +202,25 @@ func TestCSE3009BootstrapCapabilityResourceLaunchFieldsV7ReplayExactBytes(t *tes
 	fields["source_tree_sha256"] = hex.EncodeToString(identity.SourceTreeSHA256[:])
 	fields["dirty"] = false
 	fields["capture_contract_sha256"] = hex.EncodeToString(contract.SHA256[:])
-	fields["candidate_trace_receipt_sha256"] = hex.EncodeToString(envelope.CandidateTraceReceiptSHA256[:])
+	fields["candidate_trace_receipt_sha256"] = hex.EncodeToString(
+		envelope.CandidateTraceReceiptSHA256[:],
+	)
 	fields["worker_trace_receipt_sha256"] = hex.EncodeToString(envelope.WorkerTraceReceiptSHA256[:])
 	fields["trace_receipt_pair_sha256"] = hex.EncodeToString(envelope.TraceReceiptPairSHA256[:])
 	fields["capture_ready_sha256"] = hex.EncodeToString(envelope.CaptureReadySHA256[:])
-	fields["capture_ready_accepted_sha256"] = hex.EncodeToString(receipt.CaptureReadyAcceptedSHA256[:])
+	fields["capture_ready_accepted_sha256"] = hex.EncodeToString(
+		receipt.CaptureReadyAcceptedSHA256[:],
+	)
 	fields["capture_ready_accepted_sent_monotonic_ns_u64"] = "1000"
 	fields["terminal_deadline_monotonic_ns_u64"] = "50000000"
 	fields["pre_envelope_sensitive_rights_count"] = 0
 	fields["capability_release_stage"] = "AFTER_CAPTURE_READY_ACCEPTED"
-	fields["bootstrap_capability_envelope_sha256"] = hex.EncodeToString(receipt.BootstrapEnvelopeSHA256[:])
-	fields["bootstrap_capability_descriptor_table_sha256"] = hex.EncodeToString(receipt.DescriptorTableSHA256[:])
+	fields["bootstrap_capability_envelope_sha256"] = hex.EncodeToString(
+		receipt.BootstrapEnvelopeSHA256[:],
+	)
+	fields["bootstrap_capability_descriptor_table_sha256"] = hex.EncodeToString(
+		receipt.DescriptorTableSHA256[:],
+	)
 	identities := make([]string, len(envelope.Rows))
 	for index, row := range envelope.Rows {
 		identities[index] = hex.EncodeToString(row.ObjectIdentitySHA256[:])
@@ -220,7 +230,9 @@ func TestCSE3009BootstrapCapabilityResourceLaunchFieldsV7ReplayExactBytes(t *tes
 	fields["capture_worker_identity_sha256"] = hex.EncodeToString(envelope.WorkerIdentitySHA256[:])
 	fields["candidate_identity_sha256"] = hex.EncodeToString(envelope.CandidateIdentitySHA256[:])
 	fields["proc_binding_sha256"] = hex.EncodeToString(receipt.ProcBindingSHA256[:])
-	fields["proc_transfer_channel_pair_sha256"] = hex.EncodeToString(receipt.ProcTransferChannelPairSHA256[:])
+	fields["proc_transfer_channel_pair_sha256"] = hex.EncodeToString(
+		receipt.ProcTransferChannelPairSHA256[:],
+	)
 
 	raw := canonicalJSONV6(t, fields)
 	if err := ValidateBootstrapResourceLaunchFieldsV7(contract, raw); err != nil {

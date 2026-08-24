@@ -60,14 +60,16 @@ func TestManifestV1LinuxPositiveRequiresExactCartesianAndSites(t *testing.T) {
 	broken := append([]byte(nil), raw...)
 	firstEntry := ManifestHeaderBytesV1
 	binary.LittleEndian.PutUint32(broken[firstEntry:firstEntry+4], uint32(RoleLifecycleCoordinator))
-	if _, err := ParseManifestV1(broken); err == nil || !strings.Contains(err.Error(), "entry order") {
+	if _, err := ParseManifestV1(broken); err == nil ||
+		!strings.Contains(err.Error(), "entry order") {
 		t.Fatalf("role-order mutation error = %v", err)
 	}
 
 	broken = append([]byte(nil), raw...)
 	firstSite := ManifestHeaderBytesV1 + 4*ManifestEntryBytesV1
 	binary.LittleEndian.PutUint32(broken[firstSite+4:firstSite+8], 1)
-	if _, err := ParseManifestV1(broken); err == nil || !strings.Contains(err.Error(), "privileged site digest") {
+	if _, err := ParseManifestV1(broken); err == nil ||
+		!strings.Contains(err.Error(), "privileged site digest") {
 		t.Fatalf("site ordinal mutation error = %v", err)
 	}
 }
@@ -83,7 +85,8 @@ func TestManifestV1RejectsTrailingReservedAndPositiveNonLinux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ParseManifestV1(append(denial, 0)); err == nil || !strings.Contains(err.Error(), "manifest_bytes") {
+	if _, err := ParseManifestV1(append(denial, 0)); err == nil ||
+		!strings.Contains(err.Error(), "manifest_bytes") {
 		t.Fatalf("trailing-byte error = %v", err)
 	}
 	broken := append([]byte(nil), denial...)
@@ -94,7 +97,8 @@ func TestManifestV1RejectsTrailingReservedAndPositiveNonLinux(t *testing.T) {
 
 	positive := testLinuxManifestV1(t)
 	positive.Target = TargetWindowsX64
-	if _, err := MarshalManifestV1(positive); err == nil || !strings.Contains(err.Error(), "denial target") {
+	if _, err := MarshalManifestV1(positive); err == nil ||
+		!strings.Contains(err.Error(), "denial target") {
 		t.Fatalf("positive non-Linux error = %v", err)
 	}
 }

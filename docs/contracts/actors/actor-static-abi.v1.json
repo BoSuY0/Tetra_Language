@@ -123,7 +123,7 @@
       "rejects": "entry symbol, form or code mismatch"
     }
   ],
-  "digest_sha256": "458e514ff8340f8ff6ee42bb9b9468bf5d1cbc0ee803e46a4806289f240eef9d",
+  "digest_sha256": "4c6b108bfd75f2af1dae6e0d5b59e3fd9e3e28e2bd2787f835629cf3cf81b9ad",
   "endian": "little",
   "entries": [
     {
@@ -274,7 +274,7 @@
       "symbol": "__tetra_monotonic_now_v1"
     }
   ],
-  "entry_abi_sha256": "e54f5bbbe295b85a038be1785324a869b55d45b3141c6ceae9d675e85034c95e",
+  "entry_abi_sha256": "6fd4c6b2483d0f02353291bdf6b1b8a7795224cafac97590a417fbebcc6416b4",
   "entry_id_range": {
     "max": 8191,
     "min": 4096

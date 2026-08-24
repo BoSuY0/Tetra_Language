@@ -225,7 +225,9 @@ func Emit(
 
 func emitTrap(body *bytes.Buffer, trapImport uint32) error {
 	if trapImport == NoTrapImport {
-		return fmt.Errorf("wasm scalar v1: division site is missing tetra.runtime.scalar_trap_v1 import")
+		return fmt.Errorf(
+			"wasm scalar v1: division site is missing tetra.runtime.scalar_trap_v1 import",
+		)
 	}
 	writeI32Const(body, int32(runtimeabi.ScalarTrapIntegerDivideByZeroV1))
 	body.WriteByte(0x10) // call
@@ -282,7 +284,12 @@ func emitSignedI32DivRem(body *bytes.Buffer, remainder bool, trapImport uint32, 
 	return nil
 }
 
-func emitUnsignedI32DivRem(body *bytes.Buffer, remainder bool, trapImport uint32, temps Temps) error {
+func emitUnsignedI32DivRem(
+	body *bytes.Buffer,
+	remainder bool,
+	trapImport uint32,
+	temps Temps,
+) error {
 	localSet(body, temps.I32B)
 	localSet(body, temps.I32A)
 	if err := emitZeroGuard(body, temps.I32B, false, trapImport); err != nil {

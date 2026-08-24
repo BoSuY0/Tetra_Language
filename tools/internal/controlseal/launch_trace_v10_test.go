@@ -169,10 +169,12 @@ func launchReceiptV10ReservationFixture(
 		"candidate_receipt_sink_adoption_sha256":    hex.EncodeToString(adoptionSHA256[:]),
 		"candidate_receipt_seal_readback_hex":       hex.EncodeToString(readbackWire),
 		"candidate_receipt_seal_readback_sha256":    hex.EncodeToString(readbackSHA256[:]),
-		"bootstrap_capability_commit_sha256":        hex.EncodeToString(readback.BootstrapCommitSHA256[:]),
-		"bootstrap_capability_identity_sha256s":     identities,
-		"bootstrap_reservation_replay_profile":      profile,
-		"bootstrap_capability_transaction_status":   "READY_ACCEPTED_BOTH_PREPARED_BOTH_COMMITTED",
+		"bootstrap_capability_commit_sha256": hex.EncodeToString(
+			readback.BootstrapCommitSHA256[:],
+		),
+		"bootstrap_capability_identity_sha256s":   identities,
+		"bootstrap_reservation_replay_profile":    profile,
+		"bootstrap_capability_transaction_status": "READY_ACCEPTED_BOTH_PREPARED_BOTH_COMMITTED",
 		"bootstrap_capability_packet_order": []string{
 			"CANDIDATE_CAPTURE_READY",
 			"CONTROLLER_CAPTURE_READY_ACCEPTED",
@@ -183,10 +185,14 @@ func launchReceiptV10ReservationFixture(
 			"CANDIDATE_COMMIT",
 			"WORKER_COMMIT",
 		},
-		"candidate_receipt_sealed_before_proc_open":           true,
-		"proc_binding_received_monotonic_ns_u64":              "300",
-		"candidate_seccomp_profile_sha256":                    hex.EncodeToString(candidatePolicy[:]),
-		"terminal_callsite_manifest_sha256":                   hex.EncodeToString(manifestSHA256[:]),
+		"candidate_receipt_sealed_before_proc_open": true,
+		"proc_binding_received_monotonic_ns_u64":    "300",
+		"candidate_seccomp_profile_sha256": hex.EncodeToString(
+			candidatePolicy[:],
+		),
+		"terminal_callsite_manifest_sha256": hex.EncodeToString(
+			manifestSHA256[:],
+		),
 		"candidate_control_channel_closed_before_receipt_use": true,
 	}
 	return contract, inputs, canonicalJSONV6(t, fields)

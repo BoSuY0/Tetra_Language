@@ -142,26 +142,38 @@ func LoadSealedRawEvidenceOutputFDV1(
 	contractSHA256 [32]byte,
 ) (RawEvidenceOutputEnvelopeV1, error) {
 	if fd < 0 || digestIsZero(contractSHA256) {
-		return RawEvidenceOutputEnvelopeV1{}, failure("CSE3009", "raw-output validator descriptor is invalid")
+		return RawEvidenceOutputEnvelopeV1{}, failure(
+			"CSE3009",
+			"raw-output validator descriptor is invalid",
+		)
 	}
 	flags, err := rawOutputFcntlV1(fd, syscall.F_GETFL, 0)
 	access := int(flags) & syscall.O_ACCMODE
 	if err != nil || (access != syscall.O_RDONLY && access != syscall.O_RDWR) ||
 		int(flags)&syscall.O_APPEND != 0 {
-		return RawEvidenceOutputEnvelopeV1{}, failure("CSE3009", "raw-output validator descriptor access drifted")
+		return RawEvidenceOutputEnvelopeV1{}, failure(
+			"CSE3009",
+			"raw-output validator descriptor access drifted",
+		)
 	}
 	if err := rawOutputSetCloseOnExecV1(fd); err != nil {
 		return RawEvidenceOutputEnvelopeV1{}, err
 	}
 	seals, err := rawOutputFcntlV1(fd, rawOutputFGetSealsV1, 0)
 	if err != nil || seals != rawOutputRequiredSealsV1 {
-		return RawEvidenceOutputEnvelopeV1{}, failure("CSE3009", "raw-output validator seal set drifted")
+		return RawEvidenceOutputEnvelopeV1{}, failure(
+			"CSE3009",
+			"raw-output validator seal set drifted",
+		)
 	}
 	var before syscall.Stat_t
 	if err := syscall.Fstat(fd, &before); err != nil ||
 		before.Mode&syscall.S_IFMT != syscall.S_IFREG ||
 		before.Size != RawEvidenceOutputEnvelopeBytesV1 || before.Nlink != 0 {
-		return RawEvidenceOutputEnvelopeV1{}, failure("CSE3009", "raw-output validator object identity drifted")
+		return RawEvidenceOutputEnvelopeV1{}, failure(
+			"CSE3009",
+			"raw-output validator object identity drifted",
+		)
 	}
 	raw := make([]byte, RawEvidenceOutputEnvelopeBytesV1)
 	if err := rawOutputPreadFullV1(fd, raw); err != nil {
@@ -169,11 +181,17 @@ func LoadSealedRawEvidenceOutputFDV1(
 	}
 	var after syscall.Stat_t
 	if err := syscall.Fstat(fd, &after); err != nil || !sameRegularSnapshotV6(before, after) {
-		return RawEvidenceOutputEnvelopeV1{}, failure("CSE3009", "raw-output validator object changed during read")
+		return RawEvidenceOutputEnvelopeV1{}, failure(
+			"CSE3009",
+			"raw-output validator object changed during read",
+		)
 	}
 	seals, err = rawOutputFcntlV1(fd, rawOutputFGetSealsV1, 0)
 	if err != nil || seals != rawOutputRequiredSealsV1 {
-		return RawEvidenceOutputEnvelopeV1{}, failure("CSE3009", "raw-output validator seals changed during read")
+		return RawEvidenceOutputEnvelopeV1{}, failure(
+			"CSE3009",
+			"raw-output validator seals changed during read",
+		)
 	}
 	return ParseRawEvidenceOutputEnvelopeV1(raw, contractSHA256)
 }

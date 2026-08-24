@@ -561,7 +561,7 @@ func validateCampaignShape(raw []byte) error {
 		return fmt.Errorf("performance campaign JSON: %w", err)
 	}
 	var top map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &top); err != nil {
+	if err := strictjson.DecodeExtensible(raw, &top, strictjson.DefaultLimits()); err != nil {
 		return err
 	}
 	if err := requireKeys(top, []string{
@@ -610,7 +610,9 @@ func validateCampaignShape(raw []byte) error {
 	}
 	for _, object := range objects {
 		var value map[string]json.RawMessage
-		if err := json.Unmarshal(object.raw, &value); err != nil {
+		if err := strictjson.DecodeExtensible(
+			object.raw, &value, strictjson.DefaultLimits(),
+		); err != nil {
 			return fmt.Errorf("performance campaign %s is not an object", object.name)
 		}
 		if err := requireKeys(value, object.keys, object.name); err != nil {
@@ -618,10 +620,16 @@ func validateCampaignShape(raw []byte) error {
 		}
 	}
 	var calibration map[string]json.RawMessage
-	_ = json.Unmarshal(top["calibration"], &calibration)
+	if err := strictjson.DecodeExtensible(
+		top["calibration"], &calibration, strictjson.DefaultLimits(),
+	); err != nil {
+		return fmt.Errorf("performance campaign calibration is not an object: %w", err)
+	}
 	for _, phase := range []string{"pre", "post"} {
 		var value map[string]json.RawMessage
-		if err := json.Unmarshal(calibration[phase], &value); err != nil {
+		if err := strictjson.DecodeExtensible(
+			calibration[phase], &value, strictjson.DefaultLimits(),
+		); err != nil {
 			return fmt.Errorf("performance campaign calibration.%s is not an object", phase)
 		}
 		keys := []string{
@@ -636,7 +644,11 @@ func validateCampaignShape(raw []byte) error {
 		}
 	}
 	var memory map[string]json.RawMessage
-	_ = json.Unmarshal(top["memory"], &memory)
+	if err := strictjson.DecodeExtensible(
+		top["memory"], &memory, strictjson.DefaultLimits(),
+	); err != nil {
+		return fmt.Errorf("performance campaign memory is not an object: %w", err)
+	}
 	for name, keys := range map[string][]string{
 		"mixed_operations": {
 			"allocate", "domain_move", "local_free", "release_graph_drop", "remote_free",
@@ -646,7 +658,9 @@ func validateCampaignShape(raw []byte) error {
 		},
 	} {
 		var value map[string]json.RawMessage
-		if err := json.Unmarshal(memory[name], &value); err != nil {
+		if err := strictjson.DecodeExtensible(
+			memory[name], &value, strictjson.DefaultLimits(),
+		); err != nil {
 			return fmt.Errorf("performance campaign memory.%s is not an object", name)
 		}
 		if err := requireKeys(value, keys, "memory."+name); err != nil {

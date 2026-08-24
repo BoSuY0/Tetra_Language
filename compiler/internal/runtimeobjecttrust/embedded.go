@@ -79,31 +79,47 @@ func verifyEmbeddedBundleV1(target TargetIDV1) (EmbeddedBundleV1, error) {
 		return EmbeddedBundleV1{}, err
 	}
 	if manifest.Target != target {
-		return EmbeddedBundleV1{}, fmt.Errorf("RTM1003 manifest_digest_mismatch: embedded target relabel")
+		return EmbeddedBundleV1{}, fmt.Errorf(
+			"RTM1003 manifest_digest_mismatch: embedded target relabel",
+		)
 	}
 	if target != TargetLinuxX64 {
 		if len(declarationRecords) != 0 || len(manifest.Entries) != 0 || len(manifest.Sites) != 0 {
-			return EmbeddedBundleV1{}, fmt.Errorf("RTM1011 unsupported_target_privilege: denial target has positive data")
+			return EmbeddedBundleV1{}, fmt.Errorf(
+				"RTM1011 unsupported_target_privilege: denial target has positive data",
+			)
 		}
 		return EmbeddedBundleV1{
 			Manifest: manifest, ManifestBytes: append([]byte(nil), raw...), ManifestDigest: gotDigest,
 		}, nil
 	}
 	if manifest.ProducerSetDigest != embeddedLinuxX64ProducerSetDigestV1 {
-		return EmbeddedBundleV1{}, fmt.Errorf("RTM1003 manifest_digest_mismatch: producer-set binding")
+		return EmbeddedBundleV1{}, fmt.Errorf(
+			"RTM1003 manifest_digest_mismatch: producer-set binding",
+		)
 	}
 	if len(declarationRecords) != len(manifest.Entries) {
-		return EmbeddedBundleV1{}, fmt.Errorf("RTM1015 declaration_or_union_mismatch: embedded declaration count")
+		return EmbeddedBundleV1{}, fmt.Errorf(
+			"RTM1015 declaration_or_union_mismatch: embedded declaration count",
+		)
 	}
 	declarations := make([]RuntimeTrustDeclarationV1, len(declarationRecords))
 	for index, record := range declarationRecords {
 		if record.EntryIndex != uint32(index) {
-			return EmbeddedBundleV1{}, fmt.Errorf("RTM1015 declaration_or_union_mismatch: embedded declaration order")
+			return EmbeddedBundleV1{}, fmt.Errorf(
+				"RTM1015 declaration_or_union_mismatch: embedded declaration order",
+			)
 		}
 		digest := sha256.Sum256(record.Bytes)
 		if subtle.ConstantTimeCompare(digest[:], record.Digest[:]) != 1 ||
-			subtle.ConstantTimeCompare(digest[:], manifest.Entries[index].DeclarationDigest[:]) != 1 {
-			return EmbeddedBundleV1{}, fmt.Errorf("RTM1015 declaration_or_union_mismatch: embedded declaration digest %d", index)
+			subtle.ConstantTimeCompare(
+				digest[:],
+				manifest.Entries[index].DeclarationDigest[:],
+			) != 1 {
+			return EmbeddedBundleV1{}, fmt.Errorf(
+				"RTM1015 declaration_or_union_mismatch: embedded declaration digest %d",
+				index,
+			)
 		}
 		declaration, err := ParseDeclarationV1(record.Bytes)
 		if err != nil {
@@ -113,7 +129,10 @@ func verifyEmbeddedBundleV1(target TargetIDV1) (EmbeddedBundleV1, error) {
 		if declaration.Role != entry.Role || declaration.Profile != entry.Profile ||
 			declaration.Target != entry.Target || declaration.GeneratorVersion != entry.GeneratorVersion ||
 			declaration.RequirementBits != entry.RequirementBits {
-			return EmbeddedBundleV1{}, fmt.Errorf("RTM1015 declaration_or_union_mismatch: embedded declaration identity %d", index)
+			return EmbeddedBundleV1{}, fmt.Errorf(
+				"RTM1015 declaration_or_union_mismatch: embedded declaration identity %d",
+				index,
+			)
 		}
 		declarations[index] = cloneRuntimeTrustDeclarationV1(declaration)
 	}

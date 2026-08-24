@@ -405,7 +405,8 @@ uses alloc, capability, mem:
 		"x32",
 		compiler.BuildOptions{Emit: compiler.EmitLibrary},
 	)
-	want := `lower: target "linux-x32" has no physical adapter for hidden Memory CallABI v3`
+	want := `lower: target "linux-x32" has no physical adapter for hidden Memory or ` +
+		`owner-token CallABI v3`
 	if err == nil || err.Error() != want {
 		t.Fatalf("linux-x32 CallABI v3 adapter rejection = %v, want %q", err, want)
 	}

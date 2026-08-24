@@ -39,7 +39,11 @@ func TestImmutableSegmentV1MapsRXRDataAndRWData(t *testing.T) {
 	if len(loads) != 3 {
 		t.Fatalf("PT_LOAD count = %d, want 3", len(loads))
 	}
-	want := []debugelf.ProgFlag{debugelf.PF_R | debugelf.PF_X, debugelf.PF_R, debugelf.PF_R | debugelf.PF_W}
+	want := []debugelf.ProgFlag{
+		debugelf.PF_R | debugelf.PF_X,
+		debugelf.PF_R,
+		debugelf.PF_R | debugelf.PF_W,
+	}
 	for i := range want {
 		if loads[i].Flags != want[i] {
 			t.Fatalf("PT_LOAD[%d] flags = %v, want %v", i, loads[i].Flags, want[i])
@@ -61,7 +65,11 @@ func TestImmutableSegmentV1MapsRXRDataAndRWData(t *testing.T) {
 	}
 	layout := LinuxX64LayoutV8(1, len(rdata), len("mutable"), true)
 	if info.Size() <= int64(layout.FileSize) {
-		t.Fatalf("ELF metadata was not appended after %d load bytes: file=%d", layout.FileSize, info.Size())
+		t.Fatalf(
+			"ELF metadata was not appended after %d load bytes: file=%d",
+			layout.FileSize,
+			info.Size(),
+		)
 	}
 	if layout.LifecycleLogicalBytes != 527168 ||
 		layout.LifecyclePageExtentBytes != 536576 {
@@ -80,10 +88,13 @@ func TestImmutableSegmentV1MapsRXRDataAndRWData(t *testing.T) {
 		typeID debugelf.SectionType
 		size   uint64
 	}{
-		".text":                               {debugelf.SHT_PROGBITS, 1},
-		".rodata":                             {debugelf.SHT_PROGBITS, uint64(len(rdata))},
-		".data":                               {debugelf.SHT_PROGBITS, uint64(len("mutable"))},
-		".bss.tetra.memrt.lifecycle.control":  {debugelf.SHT_NOBITS, LifecycleAuthorityBytesV1 + LifecycleMutableBytesV1},
+		".text":   {debugelf.SHT_PROGBITS, 1},
+		".rodata": {debugelf.SHT_PROGBITS, uint64(len(rdata))},
+		".data":   {debugelf.SHT_PROGBITS, uint64(len("mutable"))},
+		".bss.tetra.memrt.lifecycle.control": {
+			debugelf.SHT_NOBITS,
+			LifecycleAuthorityBytesV1 + LifecycleMutableBytesV1,
+		},
 		".bss.tetra.memrt.lifecycle.evidence": {debugelf.SHT_NOBITS, LifecycleEvidenceLogicalV1},
 		".bss.tetra.memrt.plan":               {debugelf.SHT_NOBITS, LifecyclePlanLogicalV1},
 		".symtab":                             {debugelf.SHT_SYMTAB, 8 * 24},
@@ -126,7 +137,13 @@ func TestImmutableSegmentV1MapsRXRDataAndRWData(t *testing.T) {
 		}
 		if symbol.Size != wantSize || debugelf.ST_BIND(symbol.Info) != debugelf.STB_LOCAL ||
 			debugelf.ST_VISIBILITY(symbol.Other) != debugelf.STV_HIDDEN {
-			t.Fatalf("symbol %q = size %d info %#x other %#x", symbol.Name, symbol.Size, symbol.Info, symbol.Other)
+			t.Fatalf(
+				"symbol %q = size %d info %#x other %#x",
+				symbol.Name,
+				symbol.Size,
+				symbol.Info,
+				symbol.Other,
+			)
 		}
 	}
 	if dynamic, err := f.DynamicSymbols(); err == nil && len(dynamic) != 0 {

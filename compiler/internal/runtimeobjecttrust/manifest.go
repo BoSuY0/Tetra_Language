@@ -354,7 +354,11 @@ func OrdinaryRelocationDigestV1(rows []OrdinaryRelocationRowV1) [32]byte {
 }
 
 func PrivilegedSiteDigestV1(sites []PrivilegedSiteV1) [32]byte {
-	preimage := make([]byte, 0, len("tetra.runtime-object.privileged-sites.v1\n")+4+len(sites)*ManifestSiteBytesV1)
+	preimage := make(
+		[]byte,
+		0,
+		len("tetra.runtime-object.privileged-sites.v1\n")+4+len(sites)*ManifestSiteBytesV1,
+	)
 	preimage = append(preimage, "tetra.runtime-object.privileged-sites.v1\n"...)
 	preimage = binary.LittleEndian.AppendUint32(preimage, uint32(len(sites)))
 	for _, site := range sites {
@@ -405,7 +409,10 @@ func validateManifestV1(manifest ManifestV1) error {
 	}
 	if manifest.Target != TargetLinuxX64 {
 		if len(manifest.Entries) != 0 || len(manifest.Sites) != 0 {
-			return malformedManifestV1("denial target %q must have zero entries and sites", TargetNameV1(manifest.Target))
+			return malformedManifestV1(
+				"denial target %q must have zero entries and sites",
+				TargetNameV1(manifest.Target),
+			)
 		}
 		return nil
 	}

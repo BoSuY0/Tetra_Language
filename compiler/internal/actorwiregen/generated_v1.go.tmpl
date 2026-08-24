@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	ActorWirePhysicalABISHA256V1 = "2884fb9ef341881805f908f955fb5c7107dc6b38d1e9b50ce061591fb65cf9a9"
+	ActorWirePhysicalABISHA256V1 = "dca325ef41add01cc916a662b6ae50f7ceca1cc97993ac8d0b01466c2a6d9ff8"
 
 	ActorWireStreamPrefixBytesV1    = 4
 	ActorWireHeaderBytesV1          = 256

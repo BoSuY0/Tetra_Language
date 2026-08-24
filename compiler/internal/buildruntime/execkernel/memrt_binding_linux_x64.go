@@ -158,7 +158,9 @@ func ValidateKernelMemrtBindingV1(objects []*tobj.Object) error {
 		tobj.ObjectRequirementOwnerSurfaceRenderV1,
 	)
 	if maintenanceSurface != (surface != nil) {
-		return fmt.Errorf("MEMRT3012 maintenance Surface owner closure disagrees with the Kernel provider set")
+		return fmt.Errorf(
+			"MEMRT3012 maintenance Surface owner closure disagrees with the Kernel provider set",
+		)
 	}
 	if err := validateMemrtProviderSeparationV1(full, maintenance); err != nil {
 		return err

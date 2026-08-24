@@ -192,7 +192,11 @@ func ValidateWorkerShadowContextV1(
 		wantExtent = KernelCPUStackBytesV1
 	}
 	if value.ShadowExtent != wantExtent {
-		return fmt.Errorf("WORKERSHADOW1026 shadow extent %d does not match row class %d", value.ShadowExtent, role)
+		return fmt.Errorf(
+			"WORKERSHADOW1026 shadow extent %d does not match row class %d",
+			value.ShadowExtent,
+			role,
+		)
 	}
 	if value.ContextGeneration == 0 {
 		return fmt.Errorf("WORKERSHADOW1011 live row has zero context generation")
@@ -251,7 +255,10 @@ func ValidateTerminalWorkerShadowMappingV1(
 		if identity.WorkerGeneration == 0 || row.WorkerGeneration != identity.WorkerGeneration ||
 			row.PhysicalID != identity.PhysicalID ||
 			WorkerShadowStateV1(row.StateFlags) != WorkerShadowClosedV1 {
-			return [32]byte{}, fmt.Errorf("WORKERSHADOW1020 terminal row %d identity mismatch", index)
+			return [32]byte{}, fmt.Errorf(
+				"WORKERSHADOW1020 terminal row %d identity mismatch",
+				index,
+			)
 		}
 		if err := ValidateWorkerShadowContextV1(index, row, 0, 0); err != nil {
 			return [32]byte{}, fmt.Errorf("WORKERSHADOW1021 terminal row %d: %w", index, err)
@@ -264,7 +271,10 @@ func ValidateTerminalWorkerShadowMappingV1(
 	}
 	for index := range used {
 		if index >= WorkerShadowRowCountV1 {
-			return [32]byte{}, fmt.Errorf("WORKERSHADOW1023 used row %d is outside the mapping", index)
+			return [32]byte{}, fmt.Errorf(
+				"WORKERSHADOW1023 used row %d is outside the mapping",
+				index,
+			)
 		}
 	}
 	return sha256.Sum256(mapping), nil

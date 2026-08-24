@@ -24,6 +24,7 @@ import (
 	"tetra_language/compiler/internal/buildnative"
 	"tetra_language/compiler/internal/buildplan"
 	"tetra_language/compiler/internal/buildruntime"
+	"tetra_language/compiler/internal/buildruntime/memrt"
 	"tetra_language/compiler/internal/buildruntime/scalarrt"
 	"tetra_language/compiler/internal/buildwasm"
 	"tetra_language/compiler/internal/cache"
@@ -605,6 +606,9 @@ func linkNativeExecutable(
 		}
 		objects = append(objects, hostRuntime)
 	}
+	ordinaryDynamicProduct := native.triple == "linux-x64" && !opt.MemoryRuntimeV2 &&
+		(objectsHaveLinuxDynamicImportsV1(objects) ||
+			objectsHaveLinuxDynamicImportsV1(linkedObjectObjects(linkedObjects)))
 	if coreRuntimeUsed {
 		runtimeObjectHandled := false
 		if timeOnlyRuntime {
@@ -733,9 +737,22 @@ func linkNativeExecutable(
 						return fmt.Errorf("actors runtime is not supported on target %s", native.triple)
 					}
 					if opt.SurfaceHostRequired {
-						rt, err = actorsrt.BuildLinuxX64WithSurfaceHostIPC(actorEntries, actorsrt.SurfaceHostIPCOptions{
+						ipcOptions := actorsrt.SurfaceHostIPCOptions{
 							SocketPath: opt.SurfaceHostSocketPath,
-						})
+						}
+						if ordinaryDynamicProduct {
+							rt, err = actorsrt.BuildLinuxX64OrdinaryDynamicWithSurfaceHostIPC(
+								actorEntries,
+								ipcOptions,
+							)
+						} else {
+							rt, err = actorsrt.BuildLinuxX64WithSurfaceHostIPC(
+								actorEntries,
+								ipcOptions,
+							)
+						}
+					} else if native.triple == "linux-x64" && ordinaryDynamicProduct {
+						rt, err = actorsrt.BuildLinuxX64OrdinaryDynamic(actorEntries)
 					} else {
 						rt, err = native.backend.actorRuntime(actorEntries)
 					}
@@ -876,7 +893,8 @@ func linkNativeExecutable(
 	}
 
 	generatedRequirements := compilerGeneratedObjectRequirementsV1(
-		actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed,
+		(actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed) &&
+			!ordinaryDynamicProduct,
 		surfaceRuntimeUsed || surfaceV2RuntimeUsed || surfaceHostV2RuntimeUsed,
 		(opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects)) ||
 			surfacePersistentKernelUsed,
@@ -897,13 +915,13 @@ func linkNativeExecutable(
 		return err
 	}
 	memoryRuntimeV2Linked := opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects)
-	kernelRuntimeTrustProduct := objectsRequireKernelMemrtV1(objects)
+	if ordinaryDynamicProduct != (native.triple == "linux-x64" &&
+		objectsHaveLinuxDynamicImportsV1(objects) && !opt.MemoryRuntimeV2) {
+		return fmt.Errorf("ordinary dynamic product classification changed after runtime selection")
+	}
+	kernelRuntimeTrustProduct := objectsRequireKernelMemrtV1(objects) &&
+		!ordinaryDynamicProduct
 	if memoryRuntimeV2Linked && !kernelRuntimeTrustProduct {
-		if actorsUsed || actorRuntimeUsed || tasksUsed || taskGroupsUsed || typedTasksUsed {
-			return fmt.Errorf(
-				"memory runtime v2 actor/task lifecycle integration is not yet available",
-			)
-		}
 		mainParamSlots, mainReturnSlots, err := objectSymbolSlotSignature(
 			objects,
 			mainName,
@@ -939,11 +957,15 @@ func linkNativeExecutable(
 	}
 
 	beforeProviderCount = len(objects)
-	objects, err = buildruntime.SelectKernelMemrtBindingV1(
-		native.triple,
-		objects,
-		programDispatchRegistry,
-	)
+	if ordinaryDynamicProduct {
+		objects, err = memrt.SelectProvider(native.triple, objects)
+	} else {
+		objects, err = buildruntime.SelectKernelMemrtBindingV1(
+			native.triple,
+			objects,
+			programDispatchRegistry,
+		)
+	}
 	if err != nil {
 		return err
 	}
@@ -957,6 +979,7 @@ func linkNativeExecutable(
 		native,
 		objects,
 		mainName,
+		ordinaryDynamicProduct,
 	)
 }
 
@@ -965,6 +988,7 @@ func linkNativeProductV1(
 	native nativeBuildTarget,
 	objects []*Object,
 	mainName string,
+	ordinaryDynamicProduct bool,
 ) error {
 	profile := runtimeobjecttrust.ProfileStandalone
 	runtimeTrustRequired := false
@@ -988,6 +1012,21 @@ func linkNativeProductV1(
 	if native.triple != "linux-x64" {
 		return fmt.Errorf("runtime trust Memory product requires linux-x64, got %q", native.triple)
 	}
+	if objectsHaveLinuxDynamicImportsV1(objects) {
+		if !ordinaryDynamicProduct {
+			return fmt.Errorf("dynamic ELF runtime trust image is not permitted")
+		}
+		// A dynamic/FFI image is an ordinary Linux product. It cannot acquire
+		// the static lifecycle-isolation claim merely because its typed object
+		// closure also uses Kernel Memory contracts.
+		return buildnative.LinkExecutable(
+			outputPath,
+			native.triple,
+			buildNativeExecutableBackend(native.backend),
+			objects,
+			mainName,
+		)
+	}
 	if profile == runtimeobjecttrust.ProfileKernelCombined {
 		if err := buildruntime.ValidateKernelMemrtBindingV1(objects); err != nil {
 			return err
@@ -999,6 +1038,20 @@ func linkNativeProductV1(
 		mainName,
 		profile,
 	)
+}
+
+func objectsHaveLinuxDynamicImportsV1(objects []*Object) bool {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, relocation := range object.Relocs {
+			if relocation.Kind == tobj.RelocImportCallRel32 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func objectsRequireKernelMemrtV1(objects []*Object) bool {

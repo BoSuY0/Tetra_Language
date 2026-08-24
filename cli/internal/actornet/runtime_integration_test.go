@@ -1,6 +1,9 @@
+//go:build linux
+
 package actornet
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"os"
@@ -8,12 +11,41 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
 	"tetra_language/compiler"
 	"tetra_language/compiler/actorwire"
 )
+
+func combinedOutputContinuingEvidenceStops(command *exec.Cmd) ([]byte, error) {
+	var output bytes.Buffer
+	command.Stdout = &output
+	command.Stderr = &output
+	if err := command.Start(); err != nil {
+		return nil, err
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(5 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				_ = command.Process.Signal(syscall.SIGCONT)
+			case <-stop:
+				return
+			}
+		}
+	}()
+	err := command.Wait()
+	close(stop)
+	<-done
+	return output.Bytes(), err
+}
 
 func TestLinuxRuntimeConnectsToLoopbackBroker(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -57,7 +89,7 @@ uses actors, runtime:
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, outPath)
-	output, err := cmd.CombinedOutput()
+	output, err := combinedOutputContinuingEvidenceStops(cmd)
 	if ctx.Err() == context.DeadlineExceeded {
 		t.Fatalf("runtime smoke timed out")
 	}
@@ -128,7 +160,7 @@ uses actors, runtime:
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, outPath)
-	output, err := cmd.CombinedOutput()
+	output, err := combinedOutputContinuingEvidenceStops(cmd)
 	if ctx.Err() == context.DeadlineExceeded {
 		t.Fatalf("runtime smoke timed out")
 	}
@@ -181,7 +213,7 @@ uses actors, runtime:
 	cmd := exec.CommandContext(ctx, outPath)
 	done := make(chan error, 1)
 	go func() {
-		output, err := cmd.CombinedOutput()
+		output, err := combinedOutputContinuingEvidenceStops(cmd)
 		if err != nil {
 			done <- &runtimeSmokeError{err: err, output: string(output)}
 			return
@@ -271,7 +303,7 @@ uses actors, runtime:
 	cmd := exec.CommandContext(ctx, outPath)
 	done := make(chan error, 1)
 	go func() {
-		output, err := cmd.CombinedOutput()
+		output, err := combinedOutputContinuingEvidenceStops(cmd)
 		if err != nil {
 			done <- &runtimeSmokeError{err: err, output: string(output)}
 			return
@@ -380,7 +412,7 @@ uses actors, runtime:
 	cmd := exec.CommandContext(ctx, outPath)
 	done := make(chan error, 1)
 	go func() {
-		output, err := cmd.CombinedOutput()
+		output, err := combinedOutputContinuingEvidenceStops(cmd)
 		if err != nil {
 			done <- &runtimeSmokeError{err: err, output: string(output)}
 			return
@@ -478,7 +510,7 @@ uses actors, runtime:
 		err      error
 	}, 1)
 	go func() {
-		output, err := cmd.CombinedOutput()
+		output, err := combinedOutputContinuingEvidenceStops(cmd)
 		result := struct {
 			exitCode int
 			output   string
@@ -589,7 +621,7 @@ uses actors, runtime:
 		err      error
 	}, 1)
 	go func() {
-		output, err := cmd.CombinedOutput()
+		output, err := combinedOutputContinuingEvidenceStops(cmd)
 		result := struct {
 			exitCode int
 			output   string
@@ -707,7 +739,7 @@ uses actors, runtime:
 		err      error
 	}, 1)
 	go func() {
-		output, err := cmd.CombinedOutput()
+		output, err := combinedOutputContinuingEvidenceStops(cmd)
 		result := struct {
 			exitCode int
 			output   string
@@ -826,7 +858,7 @@ uses actors, runtime:
 		err      error
 	}, 1)
 	go func() {
-		output, err := cmd.CombinedOutput()
+		output, err := combinedOutputContinuingEvidenceStops(cmd)
 		result := struct {
 			exitCode int
 			output   string
@@ -948,7 +980,7 @@ uses actors, runtime:
 		err      error
 	}, 1)
 	go func() {
-		output, err := cmd.CombinedOutput()
+		output, err := combinedOutputContinuingEvidenceStops(cmd)
 		result := struct {
 			exitCode int
 			output   string
@@ -1097,7 +1129,7 @@ uses actors, runtime:
 		err      error
 	}, 1)
 	go func() {
-		output, err := cmd.CombinedOutput()
+		output, err := combinedOutputContinuingEvidenceStops(cmd)
 		result := struct {
 			exitCode int
 			output   string
@@ -1213,7 +1245,7 @@ uses actors, runtime:
 	cmd := exec.CommandContext(ctx, outPath)
 	done := make(chan error, 1)
 	go func() {
-		output, err := cmd.CombinedOutput()
+		output, err := combinedOutputContinuingEvidenceStops(cmd)
 		if err != nil {
 			done <- &runtimeSmokeError{err: err, output: string(output)}
 			return

@@ -80,61 +80,85 @@ func incrementalPLIRFunctionDigests(prog *plir.Program, previous *State, changed
 }
 
 func (s *State) ModulePlanDigest(module string) (string, error) {
-	if s == nil {
-		return "", fmt.Errorf("memorypipeline: nil state")
-	}
-	if err := s.requirePhaseAtLeast(PhasePlanned); err != nil {
-		return "", err
-	}
-	if s.PLIR == nil {
-		return "", fmt.Errorf("memorypipeline: missing PLIR")
-	}
-	if s.Plan == nil {
-		return "", fmt.Errorf("memorypipeline: missing allocation plan")
-	}
-	if err := verifyPlanForDigest(s.Phase, s.Plan); err != nil {
-		return "", fmt.Errorf("memorypipeline: invalid allocation plan: %w", err)
-	}
-	normalized := normalizePLIR(s.PLIR)
-	functions, names := moduleFunctions(normalized, module)
-	functionPlans, err := moduleFunctionPlans(s.Plan, names)
+	digests, err := s.ModulePlanDigests([]string{module})
 	if err != nil {
 		return "", err
+	}
+	return digests[module], nil
+}
+
+// ModulePlanDigests computes content identities for a closed module set while
+// taking one canonical snapshot of the program, plan, and fact graph.
+func (s *State) ModulePlanDigests(modules []string) (map[string]string, error) {
+	if s == nil {
+		return nil, fmt.Errorf("memorypipeline: nil state")
+	}
+	if err := s.requirePhaseAtLeast(PhasePlanned); err != nil {
+		return nil, err
+	}
+	if s.PLIR == nil {
+		return nil, fmt.Errorf("memorypipeline: missing PLIR")
+	}
+	if s.Plan == nil {
+		return nil, fmt.Errorf("memorypipeline: missing allocation plan")
+	}
+	if err := verifyPlanForDigest(s.Phase, s.Plan); err != nil {
+		return nil, fmt.Errorf("memorypipeline: invalid allocation plan: %w", err)
+	}
+	normalized := normalizePLIR(s.PLIR)
+	functionsByModule, namesByModule := indexModuleFunctions(normalized)
+	functionPlansByName, err := canonicalFunctionPlansByName(s.Plan)
+	if err != nil {
+		return nil, err
 	}
 	snapshot, err := s.Snapshot()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	payload := struct {
-		Schema                string                   `json:"schema"`
-		Target                string                   `json:"target"`
-		AllocPlan             allocplan.Options        `json:"alloc_plan"`
-		Module                string                   `json:"module"`
-		PLIRReleaseABI        string                   `json:"plir_release_abi"`
-		PLIRReleasePoolDigest string                   `json:"plir_release_pool_digest"`
-		PlanReleaseABI        string                   `json:"plan_release_abi"`
-		PlanReleasePoolDigest string                   `json:"plan_release_pool_digest"`
-		Functions             []plir.Function          `json:"functions"`
-		FunctionPlans         []allocplan.FunctionPlan `json:"function_plans"`
-		SourceFactIDs         []string                 `json:"source_fact_ids"`
-	}{
-		Schema:                memoryPipelineSchemaVersion,
-		Target:                s.Target,
-		AllocPlan:             s.allocOptions,
-		Module:                module,
-		PLIRReleaseABI:        normalized.ReleaseABI,
-		PLIRReleasePoolDigest: normalized.ReleaseDescriptorPool.Digest,
-		PlanReleaseABI:        s.Plan.ReleaseABI,
-		PlanReleasePoolDigest: s.Plan.ReleaseDescriptorPool.Digest,
-		Functions:             functions,
-		FunctionPlans:         functionPlans,
-		SourceFactIDs:         moduleSourceFactIDs(snapshot, names),
+	factIDsByFunction := sourceFactIDsByFunction(snapshot.Facts())
+	out := make(map[string]string, len(modules))
+	for _, module := range modules {
+		names := namesByModule[module]
+		payload := modulePlanDigestPayload{
+			Schema:                memoryPipelineSchemaVersion,
+			Target:                s.Target,
+			AllocPlan:             s.allocOptions,
+			Module:                module,
+			PLIRReleaseABI:        normalized.ReleaseABI,
+			PLIRReleasePoolDigest: normalized.ReleaseDescriptorPool.Digest,
+			PlanReleaseABI:        s.Plan.ReleaseABI,
+			PlanReleasePoolDigest: s.Plan.ReleaseDescriptorPool.Digest,
+			Functions:             functionsByModule[module],
+			FunctionPlans: moduleFunctionPlansFromIndex(
+				functionPlansByName,
+				names,
+			),
+			SourceFactIDs: moduleSourceFactIDsFromIndex(
+				factIDsByFunction,
+				names,
+			),
+		}
+		sum, err := digestPayload(payload)
+		if err != nil {
+			return nil, err
+		}
+		out[module] = "memory-plan:sha256:" + sum
 	}
-	sum, err := digestPayload(payload)
-	if err != nil {
-		return "", err
-	}
-	return "memory-plan:sha256:" + sum, nil
+	return out, nil
+}
+
+type modulePlanDigestPayload struct {
+	Schema                string                   `json:"schema"`
+	Target                string                   `json:"target"`
+	AllocPlan             allocplan.Options        `json:"alloc_plan"`
+	Module                string                   `json:"module"`
+	PLIRReleaseABI        string                   `json:"plir_release_abi"`
+	PLIRReleasePoolDigest string                   `json:"plir_release_pool_digest"`
+	PlanReleaseABI        string                   `json:"plan_release_abi"`
+	PlanReleasePoolDigest string                   `json:"plan_release_pool_digest"`
+	Functions             []plir.Function          `json:"functions"`
+	FunctionPlans         []allocplan.FunctionPlan `json:"function_plans"`
+	SourceFactIDs         []string                 `json:"source_fact_ids"`
 }
 
 func verifyPlanForDigest(phase Phase, plan *allocplan.Plan) error {
@@ -354,7 +378,7 @@ func normalizeFunction(fn *plir.Function) {
 		return fn.Values[i].ID < fn.Values[j].ID
 	})
 	sort.Slice(fn.Ops, func(i, j int) bool {
-		return operationKey(fn.Ops[i]) < operationKey(fn.Ops[j])
+		return operationLess(fn.Ops[i], fn.Ops[j])
 	})
 	for i := range fn.Ops {
 		for j := range fn.Ops[i].ReleaseUses {
@@ -362,7 +386,7 @@ func normalizeFunction(fn *plir.Function) {
 		}
 	}
 	sort.Slice(fn.Facts, func(i, j int) bool {
-		return factKey(fn.Facts[i]) < factKey(fn.Facts[j])
+		return factLess(fn.Facts[i], fn.Facts[j])
 	})
 	for i := range fn.Facts {
 		sort.Strings(fn.Facts[i].Uses)
@@ -382,16 +406,18 @@ func normalizeFunction(fn *plir.Function) {
 		sort.Strings(fn.Dominators[i].Dominators)
 	}
 	sort.Slice(fn.ProofGuards, func(i, j int) bool {
-		return proofGuardKey(fn.ProofGuards[i]) < proofGuardKey(fn.ProofGuards[j])
+		return proofGuardLess(fn.ProofGuards[i], fn.ProofGuards[j])
 	})
 	for i := range fn.ProofGuards {
 		sort.Slice(fn.ProofGuards[i].Dominates, func(a, b int) bool {
-			return proofUseKey(fn.ProofGuards[i].Dominates[a]) <
-				proofUseKey(fn.ProofGuards[i].Dominates[b])
+			return proofUseLess(
+				fn.ProofGuards[i].Dominates[a],
+				fn.ProofGuards[i].Dominates[b],
+			)
 		})
 	}
 	sort.Slice(fn.ProofUses, func(i, j int) bool {
-		return proofUseKey(fn.ProofUses[i]) < proofUseKey(fn.ProofUses[j])
+		return proofUseLess(fn.ProofUses[i], fn.ProofUses[j])
 	})
 	sort.Slice(fn.ProofTerms, func(i, j int) bool {
 		return proofTermKey(fn.ProofTerms[i]) < proofTermKey(fn.ProofTerms[j])
@@ -429,35 +455,30 @@ func normalizeResourceSummary(values map[string][]plir.ResourceProvenance) {
 	}
 }
 
-func moduleFunctions(
+func indexModuleFunctions(
 	prog plir.Program,
-	module string,
-) ([]plir.Function, map[string]struct{}) {
-	var functions []plir.Function
-	names := map[string]struct{}{}
+) (map[string][]plir.Function, map[string]map[string]struct{}) {
+	functionsByModule := map[string][]plir.Function{}
+	namesByModule := map[string]map[string]struct{}{}
 	for _, fn := range prog.Funcs {
-		if fn.Module != module {
-			continue
+		functionsByModule[fn.Module] = append(functionsByModule[fn.Module], fn)
+		if namesByModule[fn.Module] == nil {
+			namesByModule[fn.Module] = map[string]struct{}{}
 		}
-		functions = append(functions, fn)
-		names[fn.Name] = struct{}{}
+		namesByModule[fn.Module][fn.Name] = struct{}{}
 	}
-	return functions, names
+	return functionsByModule, namesByModule
 }
 
-func moduleFunctionPlans(
+func canonicalFunctionPlansByName(
 	plan *allocplan.Plan,
-	functions map[string]struct{},
-) ([]allocplan.FunctionPlan, error) {
+) (map[string][]allocplan.FunctionPlan, error) {
+	out := map[string][]allocplan.FunctionPlan{}
 	if plan == nil {
-		return nil, nil
+		return out, nil
 	}
-	var out []allocplan.FunctionPlan
 	cloned := allocplan.ClonePlan(plan)
 	for _, fn := range cloned.Functions {
-		if _, ok := functions[fn.Name]; !ok {
-			continue
-		}
 		row := allocplan.FunctionPlan{
 			Name:            fn.Name,
 			Allocations:     append([]allocplan.Allocation(nil), fn.Allocations...),
@@ -481,7 +502,7 @@ func moduleFunctionPlans(
 			row.Releases[index] = canonical
 		}
 		sort.Slice(row.Allocations, func(i, j int) bool {
-			return allocationKey(row.Allocations[i]) < allocationKey(row.Allocations[j])
+			return allocationLess(row.Allocations[i], row.Allocations[j])
 		})
 		sort.Slice(row.ReleaseBindings, func(i, j int) bool {
 			return row.ReleaseBindings[i].ID < row.ReleaseBindings[j].ID
@@ -489,31 +510,59 @@ func moduleFunctionPlans(
 		sort.Slice(row.Releases, func(i, j int) bool {
 			return row.Releases[i].ID < row.Releases[j].ID
 		})
-		out = append(out, row)
+		out[fn.Name] = append(out[fn.Name], row)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
-func moduleSourceFactIDs(
-	snapshot memoryfacts.Snapshot,
+func moduleFunctionPlansFromIndex(
+	plansByName map[string][]allocplan.FunctionPlan,
 	functions map[string]struct{},
-) []string {
-	var ids []string
-	seen := map[string]struct{}{}
-	for _, fact := range snapshot.Facts() {
-		if _, ok := functions[fact.FunctionID]; !ok {
-			continue
-		}
+) []allocplan.FunctionPlan {
+	var out []allocplan.FunctionPlan
+	for name := range functions {
+		out = append(out, plansByName[name]...)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func sourceFactIDsByFunction(facts []memoryfacts.Fact) map[string][]string {
+	sets := map[string]map[string]struct{}{}
+	for _, fact := range facts {
 		id := string(fact.ID)
 		if id == "" {
 			continue
 		}
-		if _, exists := seen[id]; exists {
-			continue
+		if sets[fact.FunctionID] == nil {
+			sets[fact.FunctionID] = map[string]struct{}{}
 		}
-		seen[id] = struct{}{}
-		ids = append(ids, id)
+		sets[fact.FunctionID][id] = struct{}{}
+	}
+	out := make(map[string][]string, len(sets))
+	for function, ids := range sets {
+		for id := range ids {
+			out[function] = append(out[function], id)
+		}
+		sort.Strings(out[function])
+	}
+	return out
+}
+
+func moduleSourceFactIDsFromIndex(
+	factIDsByFunction map[string][]string,
+	functions map[string]struct{},
+) []string {
+	var ids []string
+	seen := map[string]struct{}{}
+	for function := range functions {
+		for _, id := range factIDsByFunction[function] {
+			if _, exists := seen[id]; exists {
+				continue
+			}
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
 	}
 	sort.Strings(ids)
 	return ids
@@ -523,39 +572,67 @@ func functionKey(fn plir.Function) string {
 	return strings.Join([]string{fn.Module, fn.Name}, "\x00")
 }
 
-func operationKey(op plir.Operation) string {
-	return strings.Join([]string{op.ID, string(op.Kind), op.Block, op.Source}, "\x00")
+func operationLess(left plir.Operation, right plir.Operation) bool {
+	if left.ID != right.ID {
+		return left.ID < right.ID
+	}
+	if left.Kind != right.Kind {
+		return left.Kind < right.Kind
+	}
+	if left.Block != right.Block {
+		return left.Block < right.Block
+	}
+	return left.Source < right.Source
 }
 
-func factKey(fact plir.Fact) string {
-	return strings.Join([]string{
-		fact.Kind.String(),
-		fact.ValueID,
-		"",
-		fact.Source,
-		fact.ID,
-	}, "\x00")
+func factLess(left plir.Fact, right plir.Fact) bool {
+	leftKind := left.Kind.String()
+	rightKind := right.Kind.String()
+	if leftKind != rightKind {
+		return leftKind < rightKind
+	}
+	if left.ValueID != right.ValueID {
+		return left.ValueID < right.ValueID
+	}
+	if left.Source != right.Source {
+		return left.Source < right.Source
+	}
+	return left.ID < right.ID
 }
 
-func proofGuardKey(guard plir.ProofGuard) string {
-	return strings.Join([]string{
-		guard.ID,
-		guard.OpID,
-		guard.Kind,
-		guard.Block,
-		guard.Condition,
-		guard.Reason,
-	}, "\x00")
+func proofGuardLess(left plir.ProofGuard, right plir.ProofGuard) bool {
+	if left.ID != right.ID {
+		return left.ID < right.ID
+	}
+	if left.OpID != right.OpID {
+		return left.OpID < right.OpID
+	}
+	if left.Kind != right.Kind {
+		return left.Kind < right.Kind
+	}
+	if left.Block != right.Block {
+		return left.Block < right.Block
+	}
+	if left.Condition != right.Condition {
+		return left.Condition < right.Condition
+	}
+	return left.Reason < right.Reason
 }
 
-func proofUseKey(use plir.ProofUse) string {
-	return strings.Join([]string{
-		use.ProofID,
-		use.OpID,
-		use.Block,
-		use.UseKind,
-		use.Source,
-	}, "\x00")
+func proofUseLess(left plir.ProofUse, right plir.ProofUse) bool {
+	if left.ProofID != right.ProofID {
+		return left.ProofID < right.ProofID
+	}
+	if left.OpID != right.OpID {
+		return left.OpID < right.OpID
+	}
+	if left.Block != right.Block {
+		return left.Block < right.Block
+	}
+	if left.UseKind != right.UseKind {
+		return left.UseKind < right.UseKind
+	}
+	return left.Source < right.Source
 }
 
 func proofTermKey(term plir.ProofTerm) string {
@@ -595,12 +672,18 @@ func sortRangeFacts(facts []plir.RangeFact) {
 	}
 }
 
-func allocationKey(alloc allocplan.Allocation) string {
-	return strings.Join([]string{
-		alloc.ID,
-		alloc.SiteID,
-		alloc.ValueID,
-		alloc.Source,
-		alloc.Builtin,
-	}, "\x00")
+func allocationLess(left allocplan.Allocation, right allocplan.Allocation) bool {
+	if left.ID != right.ID {
+		return left.ID < right.ID
+	}
+	if left.SiteID != right.SiteID {
+		return left.SiteID < right.SiteID
+	}
+	if left.ValueID != right.ValueID {
+		return left.ValueID < right.ValueID
+	}
+	if left.Source != right.Source {
+		return left.Source < right.Source
+	}
+	return left.Builtin < right.Builtin
 }

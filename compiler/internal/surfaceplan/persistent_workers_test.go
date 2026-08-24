@@ -73,7 +73,13 @@ func (entry *persistentPatternEntryV1) ExecuteSurfaceSliceV1(
 	}
 	entry.slices[view.LaneIDV1()] = append(
 		entry.slices[view.LaneIDV1()],
-		fmt.Sprintf("tile=%d pass=%d offset=%d count=%d", node.TileY/64, node.PassID, pixelOffset, pixelCount),
+		fmt.Sprintf(
+			"tile=%d pass=%d offset=%d count=%d",
+			node.TileY/64,
+			node.PassID,
+			pixelOffset,
+			pixelCount,
+		),
 	)
 	entry.mu.Unlock()
 	return pixelCount * 4, nil
@@ -104,7 +110,10 @@ func TestPersistentSurfaceWorkersV1AreKernelOwnedAndReusedAcrossFrames(t *testin
 			AcquireHostFrame: func(request SurfaceHostAcquireRequestV1) (SurfaceHostFrameLeaseV1, error) {
 				if request.RequiredBytes != uint64(len(pixels)) || request.Generation != 11 ||
 					request.PrivacyDescriptorDigest != privacy {
-					return SurfaceHostFrameLeaseV1{}, fmt.Errorf("wrong acquire request: %#v", request)
+					return SurfaceHostFrameLeaseV1{}, fmt.Errorf(
+						"wrong acquire request: %#v",
+						request,
+					)
 				}
 				return SurfaceHostFrameLeaseV1{
 					Handle:                  uint64(frameIndex + 1),
@@ -219,7 +228,10 @@ func TestPersistentSurfaceWorkersV1LaneDispatchCannotCarryFramebuffer(t *testing
 			field := typeOf.Field(index)
 			name := strings.ToLower(field.Name)
 			if strings.Contains(name, "framebuffer") || strings.Contains(name, "destination") ||
-				strings.Contains(name, "hostlease") || field.Type == reflect.TypeOf(SurfaceHostFrameLeaseV1{}) {
+				strings.Contains(
+					name,
+					"hostlease",
+				) || field.Type == reflect.TypeOf(SurfaceHostFrameLeaseV1{}) {
 				t.Fatalf("%s exposes forbidden field %s %s", typeOf, field.Name, field.Type)
 			}
 		}
@@ -677,7 +689,10 @@ func persistentCacheSnapshotForTestV1(t *testing.T, privacy [32]byte) *PreparedC
 	return snapshot
 }
 
-func persistentOneEntryCacheSnapshotForTestV1(t *testing.T, privacy [32]byte) *PreparedCacheSnapshotV1 {
+func persistentOneEntryCacheSnapshotForTestV1(
+	t *testing.T,
+	privacy [32]byte,
+) *PreparedCacheSnapshotV1 {
 	t.Helper()
 	payload := []byte("persistent-cache-entry")
 	snapshot, err := PrepareCacheSnapshotV1(CacheSnapshotInputV1{

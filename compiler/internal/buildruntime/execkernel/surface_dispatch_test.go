@@ -29,7 +29,8 @@ func TestSurfaceDispatchObjectHasClosedSwitchAndWorkerIdentityGate(t *testing.T)
 	if err != nil {
 		t.Fatalf("BuildSurfaceDispatchObjectV1: %v", err)
 	}
-	if object.Module != ExecutionKernelSurfaceDispatchModuleV1 || object.RequirementProfile == nil ||
+	if object.Module != ExecutionKernelSurfaceDispatchModuleV1 ||
+		object.RequirementProfile == nil ||
 		!object.RequirementProfile.HasRequirement(tobj.ObjectRequirementRuntimeHandle2V1) ||
 		!object.RequirementProfile.HasRequirement(tobj.ObjectRequirementOwnerSurfaceRenderV1) ||
 		!object.RequirementProfile.HasRequirement(tobj.ObjectRequirementOwnerSurfaceTextV1) {
@@ -55,7 +56,11 @@ func TestSurfaceDispatchObjectHasClosedSwitchAndWorkerIdentityGate(t *testing.T)
 			t.Fatalf("Surface dispatch has open or substituted target %q", relocation.Name)
 		}
 		if relocation.Kind != tobj.RelocCallRel32 {
-			t.Fatalf("Surface dispatch target %q kind = %d, want static call", relocation.Name, relocation.Kind)
+			t.Fatalf(
+				"Surface dispatch target %q kind = %d, want static call",
+				relocation.Name,
+				relocation.Kind,
+			)
 		}
 		requireSurfaceProgramBoundaryV1(t, object, relocation)
 		wantTargets[relocation.Name] = true

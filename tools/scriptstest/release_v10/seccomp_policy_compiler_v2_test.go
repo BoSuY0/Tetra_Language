@@ -401,18 +401,36 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 		cardinality[spec.variant] = spec.count
 		fields := seccompV2ArgumentFields(id)
 		if strings.HasSuffix(id, "TERMINAL_MSG_TUPLES") {
-			fields = []seccompc.SourceField{{ID: "FD", Width: 32}, {ID: "MSGHDR", Width: 64}, {ID: "FLAGS", Width: 32}}
+			fields = []seccompc.SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "MSGHDR", Width: 64},
+				{ID: "FLAGS", Width: 32},
+			}
 		}
 		if id == "C6_PROC_MEM_PREAD_TUPLES" {
-			fields = []seccompc.SourceField{{ID: "FD", Width: 32}, {ID: "BUFFER", Width: 64}, {ID: "LENGTH", Width: 64}, {ID: "OFFSET", Width: 64}}
+			fields = []seccompc.SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "BUFFER", Width: 64},
+				{ID: "LENGTH", Width: 64},
+				{ID: "OFFSET", Width: 64},
+			}
 		}
 		switch id {
 		case "C7_RECEIPT_READBACK_FSTAT_TUPLES":
 			fields = []seccompc.SourceField{{ID: "FD", Width: 32}, {ID: "STATBUF", Width: 64}}
 		case "C7_RECEIPT_READBACK_PREAD64_TUPLES":
-			fields = []seccompc.SourceField{{ID: "FD", Width: 32}, {ID: "BUFFER", Width: 64}, {ID: "LENGTH", Width: 64}, {ID: "OFFSET", Width: 64}}
+			fields = []seccompc.SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "BUFFER", Width: 64},
+				{ID: "LENGTH", Width: 64},
+				{ID: "OFFSET", Width: 64},
+			}
 		case "C7_RECEIPT_READBACK_FCNTL_TUPLES":
-			fields = []seccompc.SourceField{{ID: "FD", Width: 32}, {ID: "COMMAND", Width: 32}, {ID: "ARG", Width: 64}}
+			fields = []seccompc.SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "COMMAND", Width: 32},
+				{ID: "ARG", Width: 64},
+			}
 		}
 		template.Sources = append(template.Sources, seccompc.Source{
 			ID: id, Producer: "CONTROL_SEAL", Role: spec.role,
@@ -420,7 +438,10 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 			CardinalityByVariant: cardinality,
 		})
 	}
-	sort.Slice(template.Sources, func(i, j int) bool { return template.Sources[i].ID < template.Sources[j].ID })
+	sort.Slice(
+		template.Sources,
+		func(i, j int) bool { return template.Sources[i].ID < template.Sources[j].ID },
+	)
 
 	addRule := func(id, role string, variant uint8, number uint32, args []seccompc.Domain, symbol string) {
 		if args == nil {
@@ -471,14 +492,35 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 	}
 	for variant := uint8(1); variant <= 4; variant++ {
 		role := fmt.Sprintf("ROLE%d", variant)
-		args := []seccompc.Domain{seccompV2Exact(uint64(variant)), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0)}
+		args := []seccompc.Domain{
+			seccompV2Exact(uint64(variant)),
+			seccompV2Exact(0),
+			seccompV2Exact(0),
+			seccompV2Exact(0),
+			seccompV2Exact(0),
+			seccompV2Exact(0),
+		}
 		if variant == 2 {
 			args[0] = seccompc.Domain{Kind: "UNSIGNED_SET", Values: []seccompc.Scalar{
 				seccompV2Literal(0x0000000100000002), seccompV2Literal(0x0000000300000004),
 			}}
 		}
-		addRule(fmt.Sprintf("C%d_BASE_A", variant), role, variant, 0, args, fmt.Sprintf("tetra_c%d_base_a", variant))
-		addRule(fmt.Sprintf("C%d_BASE_B", variant), role, variant, 0, nil, fmt.Sprintf("tetra_c%d_base_b", variant))
+		addRule(
+			fmt.Sprintf("C%d_BASE_A", variant),
+			role,
+			variant,
+			0,
+			args,
+			fmt.Sprintf("tetra_c%d_base_a", variant),
+		)
+		addRule(
+			fmt.Sprintf("C%d_BASE_B", variant),
+			role,
+			variant,
+			0,
+			nil,
+			fmt.Sprintf("tetra_c%d_base_b", variant),
+		)
 	}
 	messageRoles := map[uint8]string{5: "CANDIDATE", 6: "WORKER", 7: "CONTROLLER"}
 	messageNumbers := map[uint8][]uint32{
@@ -491,12 +533,34 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 			id := fmt.Sprintf("C%dM%02d", variant, index)
 			sourceID := fmt.Sprintf("C%d_TERMINAL_MSG_TUPLES", variant)
 			args := []seccompc.Domain{
-				seccompV2SourceExact(sourceID, uint16(index), 0), seccompV2SourceExact(sourceID, uint16(index), 1),
-				seccompV2SourceExact(sourceID, uint16(index), 2), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0),
+				seccompV2SourceExact(
+					sourceID,
+					uint16(index),
+					0,
+				), seccompV2SourceExact(sourceID, uint16(index), 1),
+				seccompV2SourceExact(
+					sourceID,
+					uint16(index),
+					2,
+				), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0),
 			}
-			addRule(id, messageRoles[variant], variant, number, args, strings.ToLower(fmt.Sprintf("tetra_c%d_%s_v1", variant, id)))
+			addRule(
+				id,
+				messageRoles[variant],
+				variant,
+				number,
+				args,
+				strings.ToLower(fmt.Sprintf("tetra_c%d_%s_v1", variant, id)),
+			)
 		}
-		addRule(fmt.Sprintf("C%d_BASE_EXTRA", variant), messageRoles[variant], variant, 231, nil, fmt.Sprintf("tetra_c%d_base_extra", variant))
+		addRule(
+			fmt.Sprintf("C%d_BASE_EXTRA", variant),
+			messageRoles[variant],
+			variant,
+			231,
+			nil,
+			fmt.Sprintf("tetra_c%d_base_extra", variant),
+		)
 	}
 	for _, source := range template.Sources {
 		variant := uint8(0)
@@ -536,12 +600,18 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 			for number := range rowsByNumber {
 				orderedNumbers = append(orderedNumbers, number)
 			}
-			sort.Slice(orderedNumbers, func(i, j int) bool { return orderedNumbers[i] < orderedNumbers[j] })
+			sort.Slice(
+				orderedNumbers,
+				func(i, j int) bool { return orderedNumbers[i] < orderedNumbers[j] },
+			)
 			for _, number := range orderedNumbers {
 				id := fmt.Sprintf("%s_N%03d", source.ID, number)
 				template.Callsites = append(template.Callsites, seccompc.Callsite{
 					ID: id, Role: source.Role, Symbol: strings.ToLower("tetra_" + id), Section: ".text",
-					SyscallNR: fmt.Sprintf("%08x", number), SyscallOffset: "00000010", ExpectedOpcode: "0f05", PostIPDelta: 2,
+					SyscallNR: fmt.Sprintf(
+						"%08x",
+						number,
+					), SyscallOffset: "00000010", ExpectedOpcode: "0f05", PostIPDelta: 2,
 				})
 				tuples := make([]seccompc.Tuple, 0, len(rowsByNumber[number]))
 				for _, row := range rowsByNumber[number] {
@@ -617,12 +687,25 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 	}
 	for index := 0; index < 8; index++ {
 		id := fmt.Sprintf("HOST_CLONE_%02d", index)
-		args := []seccompc.Domain{seccompV2Exact(uint64(index)), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0), seccompV2Exact(0)}
+		args := []seccompc.Domain{
+			seccompV2Exact(uint64(index)),
+			seccompV2Exact(0),
+			seccompV2Exact(0),
+			seccompV2Exact(0),
+			seccompV2Exact(0),
+			seccompV2Exact(0),
+		}
 		addRule(id, "HOST", 0, 435, args, strings.ToLower("tetra_"+id))
 	}
 	addRule("HOST_BASE", "HOST", 0, 60, nil, "tetra_host_base")
-	sort.Slice(template.Callsites, func(i, j int) bool { return template.Callsites[i].ID < template.Callsites[j].ID })
-	sort.Slice(template.Rules, func(i, j int) bool { return template.Rules[i].ID < template.Rules[j].ID })
+	sort.Slice(
+		template.Callsites,
+		func(i, j int) bool { return template.Callsites[i].ID < template.Callsites[j].ID },
+	)
+	sort.Slice(
+		template.Rules,
+		func(i, j int) bool { return template.Rules[i].ID < template.Rules[j].ID },
+	)
 
 	ruleIDs := func(prefix string) []string {
 		var ids []string
@@ -644,11 +727,32 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 	for variant := uint8(1); variant <= 4; variant++ {
 		base := []string{fmt.Sprintf("C%d_BASE_A", variant), fmt.Sprintf("C%d_BASE_B", variant)}
 		child := []string{fmt.Sprintf("C%d_BASE_A", variant)}
-		template.Programs = append(template.Programs,
-			seccompc.Program{Variant: variant, Kind: "B0", Profile: "NORMAL_TWO_TERMINAL", Members: members(base, "ALLOW")},
-			seccompc.Program{Variant: variant, Kind: "C1", Profile: "NORMAL_TWO_TERMINAL", Members: members(child, "ALLOW")},
-			seccompc.Program{Variant: variant, Kind: "W2", Profile: "NORMAL_TWO_TERMINAL", Members: members(child, "ALLOW")},
-			seccompc.Program{Variant: variant, Kind: "R2", Profile: "NORMAL_TWO_TERMINAL", Members: members(child, "ALLOW")},
+		template.Programs = append(
+			template.Programs,
+			seccompc.Program{
+				Variant: variant,
+				Kind:    "B0",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(base, "ALLOW"),
+			},
+			seccompc.Program{
+				Variant: variant,
+				Kind:    "C1",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(child, "ALLOW"),
+			},
+			seccompc.Program{
+				Variant: variant,
+				Kind:    "W2",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(child, "ALLOW"),
+			},
+			seccompc.Program{
+				Variant: variant,
+				Kind:    "R2",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(child, "ALLOW"),
+			},
 		)
 	}
 	for variant := uint8(5); variant <= 7; variant++ {
@@ -660,7 +764,10 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 			}
 		}
 		sort.Strings(selectedRules)
-		b0 := append(append([]string(nil), selectedRules...), fmt.Sprintf("C%d_BASE_EXTRA", variant))
+		b0 := append(
+			append([]string(nil), selectedRules...),
+			fmt.Sprintf("C%d_BASE_EXTRA", variant),
+		)
 		w2, r2 := selectedRules, selectedRules
 		w2Profile, r2Profile := "NORMAL_TWO_TERMINAL", "NORMAL_TWO_TERMINAL"
 		if variant == 5 || variant == 7 {
@@ -668,11 +775,32 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 		} else {
 			r2, r2Profile = nil, "UNUSED_KILL_ONLY"
 		}
-		template.Programs = append(template.Programs,
-			seccompc.Program{Variant: variant, Kind: "B0", Profile: "NORMAL_TWO_TERMINAL", Members: members(b0, "ALLOW")},
-			seccompc.Program{Variant: variant, Kind: "C1", Profile: "NORMAL_TWO_TERMINAL", Members: members(selectedRules, "ALLOW")},
-			seccompc.Program{Variant: variant, Kind: "W2", Profile: w2Profile, Members: members(w2, "ALLOW")},
-			seccompc.Program{Variant: variant, Kind: "R2", Profile: r2Profile, Members: members(r2, "ALLOW")},
+		template.Programs = append(
+			template.Programs,
+			seccompc.Program{
+				Variant: variant,
+				Kind:    "B0",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(b0, "ALLOW"),
+			},
+			seccompc.Program{
+				Variant: variant,
+				Kind:    "C1",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(selectedRules, "ALLOW"),
+			},
+			seccompc.Program{
+				Variant: variant,
+				Kind:    "W2",
+				Profile: w2Profile,
+				Members: members(w2, "ALLOW"),
+			},
+			seccompc.Program{
+				Variant: variant,
+				Kind:    "R2",
+				Profile: r2Profile,
+				Members: members(r2, "ALLOW"),
+			},
 		)
 	}
 	hostIDs := append(ruleIDs("HOST_CLONE_"), "HOST_BASE")
@@ -687,9 +815,20 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 	}
 	sort.Slice(h3, func(i, j int) bool { return h3[i].RuleID < h3[j].RuleID })
 	for _, kind := range []string{"H0", "H1", "H2"} {
-		template.Programs = append(template.Programs, seccompc.Program{Variant: 0, Kind: kind, Profile: "NORMAL_TWO_TERMINAL", Members: hostAllow})
+		template.Programs = append(
+			template.Programs,
+			seccompc.Program{
+				Variant: 0,
+				Kind:    kind,
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: hostAllow,
+			},
+		)
 	}
-	template.Programs = append(template.Programs, seccompc.Program{Variant: 0, Kind: "H3", Profile: "HOST_H3_THREE_TERMINAL", Members: h3})
+	template.Programs = append(
+		template.Programs,
+		seccompc.Program{Variant: 0, Kind: "H3", Profile: "HOST_H3_THREE_TERMINAL", Members: h3},
+	)
 	raw, err := seccompc.MarshalCanonical(template)
 	if err != nil {
 		t.Fatal(err)
@@ -700,12 +839,17 @@ func seccompV2ConformanceTemplate(t *testing.T) (*seccompc.Template, []byte) {
 func seccompV2Bundle(t *testing.T) (*seccompc.Template, []byte, *seccompc.Bundle) {
 	t.Helper()
 	root := repoRoot(t)
-	schema, err := os.ReadFile(filepath.Join(root, "docs/contracts/release/seccomp-policy-template.v3.schema.json"))
+	schema, err := os.ReadFile(
+		filepath.Join(root, "docs/contracts/release/seccomp-policy-template.v3.schema.json"),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	template, raw := seccompV2ConformanceTemplate(t)
-	bundle, err := seccompc.Compile(raw, seccompc.CompileOptions{SchemaSHA256: sha256.Sum256(schema)})
+	bundle, err := seccompc.Compile(
+		raw,
+		seccompc.CompileOptions{SchemaSHA256: sha256.Sum256(schema)},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -791,7 +935,12 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 	receipt, err := os.ReadFile(cliReceipt)
 	if err != nil || !bytes.Contains(receipt, []byte(`"status":"COMPILED"`)) ||
 		!bytes.Contains(receipt, []byte(`"evidence_mode":"SYMBOLIC_COMPILE_ONLY"`)) ||
-		!bytes.Contains(receipt, []byte(`"residual_nonclaims":["NO_FINAL_ELF_RESOLUTION","NO_WRAPPER_CFG_OR_RTM_PROOF","NO_TERMINAL_POINTED_CONTENT_PROOF","NO_KERNEL_INSTALLATION","NO_PRODUCT_IMAGE_CLAIM"]`)) {
+		!bytes.Contains(
+			receipt,
+			[]byte(
+				`"residual_nonclaims":["NO_FINAL_ELF_RESOLUTION","NO_WRAPPER_CFG_OR_RTM_PROOF","NO_TERMINAL_POINTED_CONTENT_PROOF","NO_KERNEL_INSTALLATION","NO_PRODUCT_IMAGE_CLAIM"]`,
+			),
+		) {
 		t.Fatalf("CLI receipt lacks exact nonclaim: %v %s", err, receipt)
 	}
 	finalReceipt := filepath.Join(temporary, "forbidden-final.json")
@@ -804,7 +953,13 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 		"--output", finalReceipt,
 	)
 	command.Dir = root
-	command.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONHASHSEED=0", "PYTHONDONTWRITEBYTECODE=1", "LC_ALL=C", "LANG=C"}
+	command.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"PYTHONHASHSEED=0",
+		"PYTHONDONTWRITEBYTECODE=1",
+		"LC_ALL=C",
+		"LANG=C",
+	}
 	if output, err := command.CombinedOutput(); err == nil {
 		t.Fatalf("symbolic compiler receipt produced a final PASS: %s", output)
 	}
@@ -824,8 +979,14 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 	}
 	verificationReceipt, err := os.ReadFile(filepath.Join(verifyOutput, "verify-receipt.json"))
 	if err != nil || !bytes.Contains(verificationReceipt, []byte(`"status":"SYMBOLIC_PASS"`)) ||
-		!bytes.Contains(verificationReceipt, []byte(`"differential_records_per_program":1048576`)) ||
-		!bytes.Contains(verificationReceipt, []byte(`"evidence_mode":"SYNTHETIC_RESOLUTION_NO_KERNEL"`)) {
+		!bytes.Contains(
+			verificationReceipt,
+			[]byte(`"differential_records_per_program":1048576`),
+		) ||
+		!bytes.Contains(
+			verificationReceipt,
+			[]byte(`"evidence_mode":"SYNTHETIC_RESOLUTION_NO_KERNEL"`),
+		) {
 		t.Fatalf("CLI verification receipt mismatch: %v %s", err, verificationReceipt)
 	}
 	assertSeccompProductionReceiptBounds(t, root, temporary, verificationReceipt)
@@ -905,7 +1066,13 @@ else: raise SystemExit("relocation overflow passed")`,
 		"scripts/release/v1_0/verify-seccomp-program-v2.py", validPath, mutatedPath,
 	)
 	command.Dir = root
-	command.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1", "PYTHONHASHSEED=0", "LC_ALL=C", "LANG=C"}
+	command.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"PYTHONDONTWRITEBYTECODE=1",
+		"PYTHONHASHSEED=0",
+		"LC_ALL=C",
+		"LANG=C",
+	}
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("production receipt bound replay: %v\n%s", err, output)
 	}
@@ -958,9 +1125,20 @@ else: raise SystemExit("superseded cap passed")`,
 			"scripts/release/v1_0/verify-seccomp-program-v2.py", test.name, path,
 		)
 		command.Dir = root
-		command.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1", "PYTHONHASHSEED=0", "LC_ALL=C", "LANG=C"}
+		command.Env = []string{
+			"PATH=" + os.Getenv("PATH"),
+			"PYTHONDONTWRITEBYTECODE=1",
+			"PYTHONHASHSEED=0",
+			"LC_ALL=C",
+			"LANG=C",
+		}
 		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("independent oracle accepted %s superseded cap: %v\n%s", test.name, err, output)
+			t.Fatalf(
+				"independent oracle accepted %s superseded cap: %v\n%s",
+				test.name,
+				err,
+				output,
+			)
 		}
 	}
 	fixtureRoot := filepath.Join(repoRoot(t), "tools/scriptstest/release_v10/testdata/seccomp-v2")
@@ -1013,9 +1191,21 @@ func TestSeccompPolicyCompilerV2ContractSchemasClosedDraft202012(t *testing.T) {
 		name   string
 		value  any
 	}{
-		{"docs/contracts/release/seccomp-policy-template.v3.schema.json", "template.json", json.RawMessage(templateRaw)},
-		{"docs/contracts/release/seccomp-resolved-policy.v3.schema.json", "resolved.json", json.RawMessage(resolvedRaw)},
-		{"docs/contracts/release/control-seal-seccomp-callsite-manifest.v2.schema.json", "manifest.json", manifest},
+		{
+			"docs/contracts/release/seccomp-policy-template.v3.schema.json",
+			"template.json",
+			json.RawMessage(templateRaw),
+		},
+		{
+			"docs/contracts/release/seccomp-resolved-policy.v3.schema.json",
+			"resolved.json",
+			json.RawMessage(resolvedRaw),
+		},
+		{
+			"docs/contracts/release/control-seal-seccomp-callsite-manifest.v2.schema.json",
+			"manifest.json",
+			manifest,
+		},
 		{"docs/contracts/release/control-seal-seccomp-final.v1.schema.json", "final.json", final},
 	}
 	arguments := []string{
@@ -1048,13 +1238,25 @@ else: raise SystemExit("closed schema accepted an extra root member")`,
 	}
 	command := exec.Command("python3", arguments...)
 	command.Dir = root
-	command.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1", "PYTHONHASHSEED=0", "LC_ALL=C", "LANG=C"}
+	command.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"PYTHONDONTWRITEBYTECODE=1",
+		"PYTHONHASHSEED=0",
+		"LC_ALL=C",
+		"LANG=C",
+	}
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("closed Draft 2020-12 schema validation: %v\n%s", err, output)
 	}
 }
 
-func seccompSchemaRole(role string, variant int, selected string, messages int, digest string) map[string]any {
+func seccompSchemaRole(
+	role string,
+	variant int,
+	selected string,
+	messages int,
+	digest string,
+) map[string]any {
 	prefix := fmt.Sprintf("C%d", variant)
 	return map[string]any{
 		"role": role, "variant": variant, "selected_program": selected,
@@ -1093,7 +1295,13 @@ for marker in (".go","tools/internal/seccompc","go run"):
 		"scripts/release/v1_0/verify-seccomp-program-v2.py",
 	)
 	command.Dir = root
-	command.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1", "PYTHONHASHSEED=0", "LC_ALL=C", "LANG=C"}
+	command.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"PYTHONDONTWRITEBYTECODE=1",
+		"PYTHONHASHSEED=0",
+		"LC_ALL=C",
+		"LANG=C",
+	}
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("independent oracle source closure: %v\n%s", err, output)
 	}
@@ -1264,11 +1472,19 @@ func TestSeccompPolicyCompilerV2IndependentOracleControlSourceClosure(t *testing
 
 func runSeccompOracleTemplateLoad(root, templatePath string) ([]byte, error) {
 	command := exec.Command(
-		"python3", "-c",
+		"python3",
+		"-c",
 		"import runpy,sys; m=runpy.run_path(sys.argv[1]); m['load_template'](m['Path'](sys.argv[2]))",
-		"scripts/release/v1_0/verify-seccomp-program-v2.py", templatePath,
+		"scripts/release/v1_0/verify-seccomp-program-v2.py",
+		templatePath,
 	)
 	command.Dir = root
-	command.Env = []string{"PATH=" + os.Getenv("PATH"), "PYTHONDONTWRITEBYTECODE=1", "PYTHONHASHSEED=0", "LC_ALL=C", "LANG=C"}
+	command.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"PYTHONDONTWRITEBYTECODE=1",
+		"PYTHONHASHSEED=0",
+		"LC_ALL=C",
+		"LANG=C",
+	}
 	return command.CombinedOutput()
 }

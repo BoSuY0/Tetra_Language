@@ -404,18 +404,36 @@ func ControlSealPolicyTemplateV3() (*Template, []byte, error) {
 		cardinality[spec.variant] = spec.count
 		fields := controlSealArgumentFieldsV3(id)
 		if strings.HasSuffix(id, "TERMINAL_MSG_TUPLES") {
-			fields = []SourceField{{ID: "FD", Width: 32}, {ID: "MSGHDR", Width: 64}, {ID: "FLAGS", Width: 32}}
+			fields = []SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "MSGHDR", Width: 64},
+				{ID: "FLAGS", Width: 32},
+			}
 		}
 		if id == "C6_PROC_MEM_PREAD_TUPLES" {
-			fields = []SourceField{{ID: "FD", Width: 32}, {ID: "BUFFER", Width: 64}, {ID: "LENGTH", Width: 64}, {ID: "OFFSET", Width: 64}}
+			fields = []SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "BUFFER", Width: 64},
+				{ID: "LENGTH", Width: 64},
+				{ID: "OFFSET", Width: 64},
+			}
 		}
 		switch id {
 		case "C7_RECEIPT_READBACK_FSTAT_TUPLES":
 			fields = []SourceField{{ID: "FD", Width: 32}, {ID: "STATBUF", Width: 64}}
 		case "C7_RECEIPT_READBACK_PREAD64_TUPLES":
-			fields = []SourceField{{ID: "FD", Width: 32}, {ID: "BUFFER", Width: 64}, {ID: "LENGTH", Width: 64}, {ID: "OFFSET", Width: 64}}
+			fields = []SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "BUFFER", Width: 64},
+				{ID: "LENGTH", Width: 64},
+				{ID: "OFFSET", Width: 64},
+			}
 		case "C7_RECEIPT_READBACK_FCNTL_TUPLES":
-			fields = []SourceField{{ID: "FD", Width: 32}, {ID: "COMMAND", Width: 32}, {ID: "ARG", Width: 64}}
+			fields = []SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "COMMAND", Width: 32},
+				{ID: "ARG", Width: 64},
+			}
 		}
 		template.Sources = append(template.Sources, Source{
 			ID: id, Producer: "CONTROL_SEAL", Role: spec.role,
@@ -423,11 +441,21 @@ func ControlSealPolicyTemplateV3() (*Template, []byte, error) {
 			CardinalityByVariant: cardinality,
 		})
 	}
-	sort.Slice(template.Sources, func(i, j int) bool { return template.Sources[i].ID < template.Sources[j].ID })
+	sort.Slice(
+		template.Sources,
+		func(i, j int) bool { return template.Sources[i].ID < template.Sources[j].ID },
+	)
 
 	addRule := func(id, role string, variant uint8, nr uint32, args []Domain, symbol string) {
 		if args == nil {
-			args = []Domain{controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0)}
+			args = []Domain{
+				controlSealExactV3(0),
+				controlSealExactV3(0),
+				controlSealExactV3(0),
+				controlSealExactV3(0),
+				controlSealExactV3(0),
+				controlSealExactV3(0),
+			}
 		}
 		template.Callsites = append(template.Callsites, Callsite{
 			ID: id, Role: role, Symbol: symbol, Section: ".text",
@@ -470,12 +498,39 @@ func ControlSealPolicyTemplateV3() (*Template, []byte, error) {
 
 	for variant := uint8(1); variant <= 4; variant++ {
 		role := fmt.Sprintf("ROLE%d", variant)
-		args := []Domain{controlSealExactV3(uint64(variant)), controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0)}
-		if variant == 2 {
-			args[0] = Domain{Kind: "UNSIGNED_SET", Values: []Scalar{controlSealLiteralV3(0x0000000100000002), controlSealLiteralV3(0x0000000300000004)}}
+		args := []Domain{
+			controlSealExactV3(uint64(variant)),
+			controlSealExactV3(0),
+			controlSealExactV3(0),
+			controlSealExactV3(0),
+			controlSealExactV3(0),
+			controlSealExactV3(0),
 		}
-		addRule(fmt.Sprintf("C%d_BASE_A", variant), role, variant, 0, args, fmt.Sprintf("tetra_c%d_base_a", variant))
-		addRule(fmt.Sprintf("C%d_BASE_B", variant), role, variant, 0, nil, fmt.Sprintf("tetra_c%d_base_b", variant))
+		if variant == 2 {
+			args[0] = Domain{
+				Kind: "UNSIGNED_SET",
+				Values: []Scalar{
+					controlSealLiteralV3(0x0000000100000002),
+					controlSealLiteralV3(0x0000000300000004),
+				},
+			}
+		}
+		addRule(
+			fmt.Sprintf("C%d_BASE_A", variant),
+			role,
+			variant,
+			0,
+			args,
+			fmt.Sprintf("tetra_c%d_base_a", variant),
+		)
+		addRule(
+			fmt.Sprintf("C%d_BASE_B", variant),
+			role,
+			variant,
+			0,
+			nil,
+			fmt.Sprintf("tetra_c%d_base_b", variant),
+		)
 	}
 
 	messageCounts := map[uint8]int{5: 10, 6: 9, 7: 12}
@@ -492,12 +547,34 @@ func ControlSealPolicyTemplateV3() (*Template, []byte, error) {
 			nr := messageNumbers[variant][index]
 			sourceID := fmt.Sprintf("C%d_TERMINAL_MSG_TUPLES", variant)
 			args := []Domain{
-				controlSealSourceExactV3(sourceID, uint16(index), 0), controlSealSourceExactV3(sourceID, uint16(index), 1),
-				controlSealSourceExactV3(sourceID, uint16(index), 2), controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0),
+				controlSealSourceExactV3(
+					sourceID,
+					uint16(index),
+					0,
+				), controlSealSourceExactV3(sourceID, uint16(index), 1),
+				controlSealSourceExactV3(
+					sourceID,
+					uint16(index),
+					2,
+				), controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0),
 			}
-			addRule(id, messageRoles[variant], variant, nr, args, strings.ToLower(fmt.Sprintf("tetra_c%d_%s_v1", variant, id)))
+			addRule(
+				id,
+				messageRoles[variant],
+				variant,
+				nr,
+				args,
+				strings.ToLower(fmt.Sprintf("tetra_c%d_%s_v1", variant, id)),
+			)
 		}
-		addRule(fmt.Sprintf("C%d_BASE_EXTRA", variant), messageRoles[variant], variant, 231, nil, fmt.Sprintf("tetra_c%d_base_extra", variant))
+		addRule(
+			fmt.Sprintf("C%d_BASE_EXTRA", variant),
+			messageRoles[variant],
+			variant,
+			231,
+			nil,
+			fmt.Sprintf("tetra_c%d_base_extra", variant),
+		)
 	}
 	for _, source := range template.Sources {
 		variant := uint8(0)
@@ -537,12 +614,18 @@ func ControlSealPolicyTemplateV3() (*Template, []byte, error) {
 			for number := range rowsByNumber {
 				orderedNumbers = append(orderedNumbers, number)
 			}
-			sort.Slice(orderedNumbers, func(i, j int) bool { return orderedNumbers[i] < orderedNumbers[j] })
+			sort.Slice(
+				orderedNumbers,
+				func(i, j int) bool { return orderedNumbers[i] < orderedNumbers[j] },
+			)
 			for _, number := range orderedNumbers {
 				id := fmt.Sprintf("%s_N%03d", source.ID, number)
 				template.Callsites = append(template.Callsites, Callsite{
 					ID: id, Role: source.Role, Symbol: strings.ToLower("tetra_" + id), Section: ".text",
-					SyscallNR: fmt.Sprintf("%08x", number), SyscallOffset: "00000010", ExpectedOpcode: "0f05", PostIPDelta: 2,
+					SyscallNR: fmt.Sprintf(
+						"%08x",
+						number,
+					), SyscallOffset: "00000010", ExpectedOpcode: "0f05", PostIPDelta: 2,
 				})
 				tuples := make([]Tuple, 0, len(rowsByNumber[number]))
 				for _, row := range rowsByNumber[number] {
@@ -619,13 +702,26 @@ func ControlSealPolicyTemplateV3() (*Template, []byte, error) {
 
 	for index := 0; index < 8; index++ {
 		id := fmt.Sprintf("HOST_CLONE_%02d", index)
-		args := []Domain{controlSealExactV3(uint64(index)), controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0), controlSealExactV3(0)}
+		args := []Domain{
+			controlSealExactV3(uint64(index)),
+			controlSealExactV3(0),
+			controlSealExactV3(0),
+			controlSealExactV3(0),
+			controlSealExactV3(0),
+			controlSealExactV3(0),
+		}
 		addRule(id, "HOST", 0, 435, args, strings.ToLower("tetra_"+id))
 	}
 	addRule("HOST_BASE", "HOST", 0, 60, nil, "tetra_host_base")
 
-	sort.Slice(template.Callsites, func(i, j int) bool { return template.Callsites[i].ID < template.Callsites[j].ID })
-	sort.Slice(template.Rules, func(i, j int) bool { return template.Rules[i].ID < template.Rules[j].ID })
+	sort.Slice(
+		template.Callsites,
+		func(i, j int) bool { return template.Callsites[i].ID < template.Callsites[j].ID },
+	)
+	sort.Slice(
+		template.Rules,
+		func(i, j int) bool { return template.Rules[i].ID < template.Rules[j].ID },
+	)
 
 	ruleIDs := func(prefix string) []string {
 		ids := make([]string, 0)
@@ -647,11 +743,32 @@ func ControlSealPolicyTemplateV3() (*Template, []byte, error) {
 	for variant := uint8(1); variant <= 4; variant++ {
 		base := []string{fmt.Sprintf("C%d_BASE_A", variant), fmt.Sprintf("C%d_BASE_B", variant)}
 		child := []string{fmt.Sprintf("C%d_BASE_A", variant)}
-		template.Programs = append(template.Programs,
-			Program{Variant: variant, Kind: "B0", Profile: "NORMAL_TWO_TERMINAL", Members: members(base, "ALLOW")},
-			Program{Variant: variant, Kind: "C1", Profile: "NORMAL_TWO_TERMINAL", Members: members(child, "ALLOW")},
-			Program{Variant: variant, Kind: "W2", Profile: "NORMAL_TWO_TERMINAL", Members: members(child, "ALLOW")},
-			Program{Variant: variant, Kind: "R2", Profile: "NORMAL_TWO_TERMINAL", Members: members(child, "ALLOW")},
+		template.Programs = append(
+			template.Programs,
+			Program{
+				Variant: variant,
+				Kind:    "B0",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(base, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "C1",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(child, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "W2",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(child, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "R2",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(child, "ALLOW"),
+			},
 		)
 	}
 	for variant := uint8(5); variant <= 7; variant++ {
@@ -663,7 +780,10 @@ func ControlSealPolicyTemplateV3() (*Template, []byte, error) {
 			}
 		}
 		sort.Strings(selectedRules)
-		b0 := append(append([]string(nil), selectedRules...), fmt.Sprintf("C%d_BASE_EXTRA", variant))
+		b0 := append(
+			append([]string(nil), selectedRules...),
+			fmt.Sprintf("C%d_BASE_EXTRA", variant),
+		)
 		w2, r2 := selectedRules, selectedRules
 		w2Profile, r2Profile := "NORMAL_TWO_TERMINAL", "NORMAL_TWO_TERMINAL"
 		if variant == 5 || variant == 7 {
@@ -671,11 +791,32 @@ func ControlSealPolicyTemplateV3() (*Template, []byte, error) {
 		} else {
 			r2, r2Profile = nil, "UNUSED_KILL_ONLY"
 		}
-		template.Programs = append(template.Programs,
-			Program{Variant: variant, Kind: "B0", Profile: "NORMAL_TWO_TERMINAL", Members: members(b0, "ALLOW")},
-			Program{Variant: variant, Kind: "C1", Profile: "NORMAL_TWO_TERMINAL", Members: members(selectedRules, "ALLOW")},
-			Program{Variant: variant, Kind: "W2", Profile: w2Profile, Members: members(w2, "ALLOW")},
-			Program{Variant: variant, Kind: "R2", Profile: r2Profile, Members: members(r2, "ALLOW")},
+		template.Programs = append(
+			template.Programs,
+			Program{
+				Variant: variant,
+				Kind:    "B0",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(b0, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "C1",
+				Profile: "NORMAL_TWO_TERMINAL",
+				Members: members(selectedRules, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "W2",
+				Profile: w2Profile,
+				Members: members(w2, "ALLOW"),
+			},
+			Program{
+				Variant: variant,
+				Kind:    "R2",
+				Profile: r2Profile,
+				Members: members(r2, "ALLOW"),
+			},
 		)
 	}
 	hostIDs := append(ruleIDs("HOST_CLONE_"), "HOST_BASE")
@@ -690,9 +831,15 @@ func ControlSealPolicyTemplateV3() (*Template, []byte, error) {
 	}
 	sort.Slice(h3, func(i, j int) bool { return h3[i].RuleID < h3[j].RuleID })
 	for _, kind := range []string{"H0", "H1", "H2"} {
-		template.Programs = append(template.Programs, Program{Variant: 0, Kind: kind, Profile: "NORMAL_TWO_TERMINAL", Members: hostAllow})
+		template.Programs = append(
+			template.Programs,
+			Program{Variant: 0, Kind: kind, Profile: "NORMAL_TWO_TERMINAL", Members: hostAllow},
+		)
 	}
-	template.Programs = append(template.Programs, Program{Variant: 0, Kind: "H3", Profile: "HOST_H3_THREE_TERMINAL", Members: h3})
+	template.Programs = append(
+		template.Programs,
+		Program{Variant: 0, Kind: "H3", Profile: "HOST_H3_THREE_TERMINAL", Members: h3},
+	)
 
 	raw, err := MarshalCanonical(template)
 	if err != nil {

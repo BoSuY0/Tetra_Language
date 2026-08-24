@@ -284,7 +284,10 @@ func parseTraceRequestV1(raw [TraceRequestBytesV1]byte) (traceRequestFactsV1, er
 		digestIsZero(facts.TraceHelloSHA256) ||
 		digestIsZero(facts.PIDFDIdentitySHA256) ||
 		!allZero(raw[120:128]) {
-		return traceRequestFactsV1{}, failure("CSE3001", "trace request fixed bytes or authority fields mismatch")
+		return traceRequestFactsV1{}, failure(
+			"CSE3001",
+			"trace request fixed bytes or authority fields mismatch",
+		)
 	}
 	return facts, nil
 }
@@ -450,7 +453,10 @@ func BuildTraceAuthorityAttestationV1(
 	var publicKey [ed25519.PublicKeySize]byte
 	copy(publicKey[:], privateKey[ed25519.SeedSize:])
 	if keyID == ([32]byte{}) || keyID != TraceAuthorityKeyIDV1(publicKey) {
-		return raw, [32]byte{}, failure("CSE3001", "trace authority signing key identifier mismatch")
+		return raw, [32]byte{}, failure(
+			"CSE3001",
+			"trace authority signing key identifier mismatch",
+		)
 	}
 	controller := firstTraceCredential(exchange.Candidate.RequestObservation)
 	if provider.CandidateRequestCredential != controller ||

@@ -19,6 +19,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -152,7 +154,12 @@ func main() {
 	var profilePath string
 	var negativeFixtures bool
 	flag.StringVar(&profilePath, "profile", "", "generated Surface Text v1 profile")
-	flag.BoolVar(&negativeFixtures, "negative-fixtures", false, "execute the closed in-memory mutation corpus")
+	flag.BoolVar(
+		&negativeFixtures,
+		"negative-fixtures",
+		false,
+		"execute the closed in-memory mutation corpus",
+	)
 	flag.Parse()
 	if profilePath == "" || flag.NArg() != 0 {
 		fail(errors.New("--profile is required"))
@@ -179,7 +186,9 @@ func main() {
 	}
 	report, err := canonicalJSON(map[string]any{
 		"font_sha256": digestHex(inputs.Font), "negative_fixtures": negativeCount,
-		"oracle_bundle_sha256": digestHex(inputs.Oracle), "schema": "tetra.surface.text-input-validation.v1",
+		"oracle_bundle_sha256": digestHex(
+			inputs.Oracle,
+		), "schema": "tetra.surface.text-input-validation.v1",
 		"status": "PASS", "text_profile_sha256": textProfileSHA,
 		"unicode_bundle_sha256": digestHex(inputs.Unicode),
 	})
@@ -230,7 +239,8 @@ func validateRepositoryOutputs(root, profilePath string) (validationInputs, erro
 		return readRegularBounded(filepath.Join(root, filepath.FromSlash(relative)), limit)
 	}
 	unicode, err := read("compiler/internal/surfaceassets/text/unicode17_v1.bin", 32<<20)
-	if err != nil || uint64(len(unicode)) != profile.UnicodeBundle.Bytes || digestHex(unicode) != profile.UnicodeBundle.SHA256 {
+	if err != nil || uint64(len(unicode)) != profile.UnicodeBundle.Bytes ||
+		digestHex(unicode) != profile.UnicodeBundle.SHA256 {
 		return validationInputs{}, errors.New("Unicode bundle identity mismatch")
 	}
 	if err := validateUnicodeBundle(unicode); err != nil {
@@ -245,7 +255,8 @@ func validateRepositoryOutputs(root, profilePath string) (validationInputs, erro
 		return validationInputs{}, errors.New("font profile mismatch")
 	}
 	oracle, err := read("compiler/tests/surface/testdata/text_v1/oracle.v1.bin", 32<<20)
-	if err != nil || uint64(len(oracle)) != profile.OracleBundle.Bytes || digestHex(oracle) != profile.OracleBundle.SHA256 {
+	if err != nil || uint64(len(oracle)) != profile.OracleBundle.Bytes ||
+		digestHex(oracle) != profile.OracleBundle.SHA256 {
 		return validationInputs{}, errors.New("oracle bundle identity mismatch")
 	}
 	oracleRaw, err := read("compiler/tests/surface/testdata/text_v1/manifest.v1.json", 1<<20)
@@ -346,12 +357,21 @@ func validateTextProfile(profile textProfile, lockRaw []byte) error {
 	if err := validateLookupManifest(profile.Font.LookupManifest); err != nil {
 		return err
 	}
-	wantForbidden := []string{"fontconfig", "freetype", "harfbuzz", "icu", "pango", "system_font_discovery"}
+	wantForbidden := []string{
+		"fontconfig",
+		"freetype",
+		"harfbuzz",
+		"icu",
+		"pango",
+		"system_font_discovery",
+	}
 	if !equalStrings(profile.ForbiddenRuntimeDependencies, wantForbidden) {
 		return errors.New("text profile forbidden dependency closure mismatch")
 	}
 	var lock lockProjection
-	if err := json.Unmarshal(lockRaw, &lock); err != nil {
+	if err := strictjson.DecodeExtensible(
+		lockRaw, &lock, strictjson.DefaultLimits(),
+	); err != nil {
 		return err
 	}
 	if lock.Authority.CanonicalPreimageSHA256 != textSourceProfileSHA {
@@ -359,12 +379,20 @@ func validateTextProfile(profile textProfile, lockRaw []byte) error {
 	}
 	expected := make([]sourceIdentity, 0, 44)
 	appendSource := func(path, representation string, bytes uint64, sha string) {
-		expected = append(expected, sourceIdentity{Bytes: bytes, Path: path, Representation: representation, SHA256: sha})
+		expected = append(
+			expected,
+			sourceIdentity{Bytes: bytes, Path: path, Representation: representation, SHA256: sha},
+		)
 	}
 	for _, file := range lock.Unicode.Files {
 		appendSource("unicode/17.0.0/"+file.Path, "RAW_HTTP_BODY", file.Bytes, file.SHA256)
 	}
-	appendSource("font/fonts-dejavu-core_2.37-8_all.deb", "RAW_HTTP_BODY", lock.Font.Package.Bytes, lock.Font.Package.SHA256)
+	appendSource(
+		"font/fonts-dejavu-core_2.37-8_all.deb",
+		"RAW_HTTP_BODY",
+		lock.Font.Package.Bytes,
+		lock.Font.Package.SHA256,
+	)
 	for _, page := range lock.OpenType.Pages {
 		appendSource("opentype/1.9.1/"+page.Path, "RAW_HTTP_BODY", page.Bytes, page.SHA256)
 	}
@@ -375,20 +403,51 @@ func validateTextProfile(profile textProfile, lockRaw []byte) error {
 		}
 		appendSource(path, "RAW_HTTP_BODY", oracle.Bytes, oracle.SHA256)
 	}
-	appendSource("platform/wayland/text-input-unstable-v3.xml", "RAW_HTTP_BODY", lock.Platform.Wayland.Bytes, lock.Platform.Wayland.SHA256)
-	appendSource("platform/linux/sway-"+lock.Platform.LinuxIME.Sway.Commit+".tar.gz", "RAW_HTTP_BODY", lock.Platform.LinuxIME.Sway.ArchiveBytes, lock.Platform.LinuxIME.Sway.ArchiveSHA256)
-	appendSource("platform/linux/wlroots-"+lock.Platform.LinuxIME.Wlroots.Commit+".tar.gz", "RAW_HTTP_BODY", lock.Platform.LinuxIME.Wlroots.ArchiveBytes, lock.Platform.LinuxIME.Wlroots.ArchiveSHA256)
-	appendSource("platform/web/editcontext/index.html", "RAW_HTTP_BODY", lock.Platform.Web.Spec.Bytes, lock.Platform.Web.Spec.SHA256)
-	appendSource("platform/web/editcontext/editcontext.webidl", "RAW_HTTP_BODY", lock.Platform.Web.Rejected.Bytes, lock.Platform.Web.Rejected.SHA256)
+	appendSource(
+		"platform/wayland/text-input-unstable-v3.xml",
+		"RAW_HTTP_BODY",
+		lock.Platform.Wayland.Bytes,
+		lock.Platform.Wayland.SHA256,
+	)
+	appendSource(
+		"platform/linux/sway-"+lock.Platform.LinuxIME.Sway.Commit+".tar.gz",
+		"RAW_HTTP_BODY",
+		lock.Platform.LinuxIME.Sway.ArchiveBytes,
+		lock.Platform.LinuxIME.Sway.ArchiveSHA256,
+	)
+	appendSource(
+		"platform/linux/wlroots-"+lock.Platform.LinuxIME.Wlroots.Commit+".tar.gz",
+		"RAW_HTTP_BODY",
+		lock.Platform.LinuxIME.Wlroots.ArchiveBytes,
+		lock.Platform.LinuxIME.Wlroots.ArchiveSHA256,
+	)
+	appendSource(
+		"platform/web/editcontext/index.html",
+		"RAW_HTTP_BODY",
+		lock.Platform.Web.Spec.Bytes,
+		lock.Platform.Web.Spec.SHA256,
+	)
+	appendSource(
+		"platform/web/editcontext/editcontext.webidl",
+		"RAW_HTTP_BODY",
+		lock.Platform.Web.Rejected.Bytes,
+		lock.Platform.Web.Rejected.SHA256,
+	)
 	for _, source := range lock.Platform.Web.Chromium.Sources {
-		appendSource("platform/web/chromium/"+source.Path, "GITILES_BASE64_DECODED", source.Bytes, source.SHA256)
+		appendSource(
+			"platform/web/chromium/"+source.Path,
+			"GITILES_BASE64_DECODED",
+			source.Bytes,
+			source.SHA256,
+		)
 	}
 	sort.Slice(expected, func(i, j int) bool { return expected[i].Path < expected[j].Path })
 	if len(profile.Sources) != len(expected) {
 		return errors.New("text profile source count mismatch")
 	}
 	for index := range expected {
-		if profile.Sources[index] != expected[index] || !validRelativePath(profile.Sources[index].Path) ||
+		if profile.Sources[index] != expected[index] ||
+			!validRelativePath(profile.Sources[index].Path) ||
 			!validSHA256(profile.Sources[index].SHA256) {
 			return errors.New("text profile source identity mismatch")
 		}
@@ -458,16 +517,21 @@ type layoutLangSys struct {
 }
 
 func validateLookupManifest(raw []byte) error {
-	if len(raw) != 11758 || digestHex(raw) != "cb9ca6cb35525d45278bed2960464faae1f9cabfb54386d8d57fe543a5aa4744" {
+	if len(raw) != 11758 ||
+		digestHex(raw) != "cb9ca6cb35525d45278bed2960464faae1f9cabfb54386d8d57fe543a5aa4744" {
 		return errors.New("font lookup manifest byte identity mismatch")
 	}
 	var value lookupManifest
 	if err := decodeCanonicalStrict(raw, &value); err != nil || value.Schema != "tetra.surface.dejavu-lookup-manifest.v1" ||
 		value.FontSHA256 != fontSHA256 || value.GDEF.Version != "1.0" || value.GDEF.AttachList != "ABSENT" ||
 		value.GDEF.MarkGlyphSets != "ABSENT" || value.GDEF.LigCaretCoverageCount != 0 || value.GDEF.LigGlyphCount != 0 ||
-		value.GDEF.GlyphClassCounts["1"] != 6026 || value.GDEF.GlyphClassCounts["2"] != 54 || value.GDEF.GlyphClassCounts["3"] != 170 ||
-		value.GDEF.MarkAttachClassCounts["1"] != 37 || value.GDEF.MarkAttachClassCounts["2"] != 37 ||
-		value.GDEF.MarkAttachClassCounts["3"] != 1 || value.GDEF.MarkAttachClassCounts["4"] != 1 {
+		value.GDEF.GlyphClassCounts["1"] != 6026 ||
+		value.GDEF.GlyphClassCounts["2"] != 54 ||
+		value.GDEF.GlyphClassCounts["3"] != 170 ||
+		value.GDEF.MarkAttachClassCounts["1"] != 37 ||
+		value.GDEF.MarkAttachClassCounts["2"] != 37 ||
+		value.GDEF.MarkAttachClassCounts["3"] != 1 ||
+		value.GDEF.MarkAttachClassCounts["4"] != 1 {
 		return errors.New("font GDEF manifest mismatch")
 	}
 	if err := validateLayoutManifest(value.GSUB, "GSUB", 29, 40, 36,
@@ -478,14 +542,23 @@ func validateLookupManifest(raw []byte) error {
 		map[string]uint64{"2/2": 2, "4/1": 11, "5/1": 3, "6/1": 6})
 }
 
-func validateLayoutManifest(value layoutManifest, kind string, featureCount, lookupCount, langSysCount int, formats map[string]uint64) error {
-	if value.Kind != kind || value.Version != "1.0" || len(value.Features) != featureCount || len(value.Lookups) != lookupCount ||
-		len(value.Scripts) != 20 || value.LangSysCount != uint64(langSysCount) || !equalCountMap(value.FormatCounts, formats) {
+func validateLayoutManifest(
+	value layoutManifest,
+	kind string,
+	featureCount, lookupCount, langSysCount int,
+	formats map[string]uint64,
+) error {
+	if value.Kind != kind || value.Version != "1.0" || len(value.Features) != featureCount ||
+		len(value.Lookups) != lookupCount ||
+		len(value.Scripts) != 20 ||
+		value.LangSysCount != uint64(langSysCount) ||
+		!equalCountMap(value.FormatCounts, formats) {
 		return fmt.Errorf("font %s manifest counts mismatch", kind)
 	}
 	previousFeature := ""
 	for index, feature := range value.Features {
-		if feature.Index != uint64(index) || len(feature.Tag) != 4 || feature.Tag < previousFeature {
+		if feature.Index != uint64(index) || len(feature.Tag) != 4 ||
+			feature.Tag < previousFeature {
 			return fmt.Errorf("font %s feature manifest mismatch", kind)
 		}
 		for _, lookup := range feature.LookupIndices {
@@ -500,7 +573,8 @@ func validateLayoutManifest(value layoutManifest, kind string, featureCount, loo
 		allowedFlags = map[string]bool{"0000": true, "0001": true, "0004": true}
 	}
 	for index, lookup := range value.Lookups {
-		if lookup.Index != uint64(index) || !allowedFlags[lookup.Flags] || len(lookup.Formats) == 0 {
+		if lookup.Index != uint64(index) || !allowedFlags[lookup.Flags] ||
+			len(lookup.Formats) == 0 {
 			return fmt.Errorf("font %s lookup manifest mismatch", kind)
 		}
 		for _, format := range lookup.Formats {
@@ -565,7 +639,10 @@ func validateUnicodeBundle(raw []byte) error {
 	if !sameSectionNames(sections, want) {
 		return errors.New("Unicode bundle section closure mismatch")
 	}
-	if len(sections["manifest"]) != 1704 || digestHex(sections["manifest"]) != "32fbfc76a7d2b564e4da2612d5d4e4b3c7051a662d2389bb13130c36e71247e4" {
+	if len(sections["manifest"]) != 1704 ||
+		digestHex(
+			sections["manifest"],
+		) != "32fbfc76a7d2b564e4da2612d5d4e4b3c7051a662d2389bb13130c36e71247e4" {
 		return errors.New("Unicode source manifest mismatch")
 	}
 	var profile struct {
@@ -589,7 +666,8 @@ func validateUnicodeBundle(raw []byte) error {
 			continue
 		}
 		data := sections[name]
-		if len(data) == 0 || data[len(data)-1] != '\n' || bytes.IndexByte(data, '\r') >= 0 || bytes.IndexByte(data, 0) >= 0 {
+		if len(data) == 0 || data[len(data)-1] != '\n' || bytes.IndexByte(data, '\r') >= 0 ||
+			bytes.IndexByte(data, 0) >= 0 {
 			return fmt.Errorf("Unicode semantic section %s encoding mismatch", name)
 		}
 	}
@@ -610,7 +688,19 @@ func validateOracleBundle(raw []byte, manifest oracleManifest) error {
 	if err != nil {
 		return fmt.Errorf("oracle bundle: %w", err)
 	}
-	want := []string{"bidi.z", "bidichar.z", "fontprofile", "ftgolden", "ftinventory", "grapheme.z", "hbgolden", "hbinventory", "line.z", "profile", "word.z"}
+	want := []string{
+		"bidi.z",
+		"bidichar.z",
+		"fontprofile",
+		"ftgolden",
+		"ftinventory",
+		"grapheme.z",
+		"hbgolden",
+		"hbinventory",
+		"line.z",
+		"profile",
+		"word.z",
+	}
 	if !sameSectionNames(sections, want) || len(manifest.Conformance) != 5 {
 		return errors.New("oracle bundle section closure mismatch")
 	}
@@ -624,12 +714,16 @@ func validateOracleBundle(raw []byte, manifest oracleManifest) error {
 	for index, expected := range wantConformance {
 		item := manifest.Conformance[index]
 		stored := sections[item.Section]
-		if item.Path != expected.path || item.Section != expected.section || item.Encoding != "ZLIB_BEST_COMPRESSION_V1" ||
-			item.StoredBytes != uint64(len(stored)) || item.StoredSHA256 != digestHex(stored) || !validSHA256(item.RawSHA256) {
+		if item.Path != expected.path || item.Section != expected.section ||
+			item.Encoding != "ZLIB_BEST_COMPRESSION_V1" ||
+			item.StoredBytes != uint64(len(stored)) ||
+			item.StoredSHA256 != digestHex(stored) ||
+			!validSHA256(item.RawSHA256) {
 			return errors.New("oracle conformance metadata mismatch")
 		}
 		uncompressed, err := decompressBounded(stored, 16<<20)
-		if err != nil || uint64(len(uncompressed)) != item.RawBytes || digestHex(uncompressed) != item.RawSHA256 ||
+		if err != nil || uint64(len(uncompressed)) != item.RawBytes ||
+			digestHex(uncompressed) != item.RawSHA256 ||
 			validateConformanceSource(uncompressed) != nil {
 			return fmt.Errorf("oracle conformance section %s mismatch", item.Section)
 		}
@@ -640,10 +734,12 @@ func validateOracleBundle(raw []byte, manifest oracleManifest) error {
 	if err := validateInventory(sections["ftinventory"], 818, "freetype-0a0221a1347e2f1e07c395263540026e9a0aa7c7/"); err != nil {
 		return err
 	}
-	if uint64(len(sections["hbgolden"])) != manifest.HarfBuzzGolden.Bytes || digestHex(sections["hbgolden"]) != manifest.HarfBuzzGolden.SHA256 {
+	if uint64(len(sections["hbgolden"])) != manifest.HarfBuzzGolden.Bytes ||
+		digestHex(sections["hbgolden"]) != manifest.HarfBuzzGolden.SHA256 {
 		return errors.New("HarfBuzz golden identity mismatch")
 	}
-	if uint64(len(sections["ftgolden"])) != manifest.FreeTypeGolden.Bytes || digestHex(sections["ftgolden"]) != manifest.FreeTypeGolden.SHA256 {
+	if uint64(len(sections["ftgolden"])) != manifest.FreeTypeGolden.Bytes ||
+		digestHex(sections["ftgolden"]) != manifest.FreeTypeGolden.SHA256 {
 		return errors.New("FreeType golden identity mismatch")
 	}
 	if err := validateHarfBuzzGolden(sections["hbgolden"]); err != nil {
@@ -710,10 +806,13 @@ func validateHarfBuzzGolden(raw []byte) error {
 		Schema     string `json:"schema"`
 		ToolCommit string `json:"tool_commit"`
 	}
-	if err := decodeCanonicalStrict(raw, &value); err != nil || value.Schema != "tetra.surface.harfbuzz-golden.v1" ||
+	if err := decodeCanonicalStrict(raw, &value); err != nil ||
+		value.Schema != "tetra.surface.harfbuzz-golden.v1" ||
 		value.ArchiveSHA256 != "3c2a9006a7e1bf58737e557014d7882c554c628fb379a9f00008f5ea53dbbdfb" ||
-		value.ToolCommit != "56feae4035bdd48f62ba2b8d8c16232d4d89b3a4" || value.FontSHA256 != fontSHA256 ||
-		value.Role != "INDEPENDENT_OFFLINE_SHAPING_ORACLE" || len(value.Fixtures) != 8 {
+		value.ToolCommit != "56feae4035bdd48f62ba2b8d8c16232d4d89b3a4" ||
+		value.FontSHA256 != fontSHA256 ||
+		value.Role != "INDEPENDENT_OFFLINE_SHAPING_ORACLE" ||
+		len(value.Fixtures) != 8 {
 		return errors.New("HarfBuzz golden profile mismatch")
 	}
 	want := []struct{ id, direction, script, language, text string }{
@@ -728,10 +827,17 @@ func validateHarfBuzzGolden(raw []byte) error {
 	}
 	for index, expected := range want {
 		fixture := value.Fixtures[index]
-		if fixture.ID != expected.id || fixture.Direction != expected.direction || fixture.Script != expected.script ||
-			fixture.Language != expected.language || fixture.TextSHA256 != digestHex([]byte(expected.text)) ||
-			fixture.TextUTF8Hex != hex.EncodeToString([]byte(expected.text)) || fixture.OutputSHA256 != digestHex([]byte(fixture.Output)) ||
-			validateHarfBuzzOutput([]byte(fixture.Output), expected.direction, []byte(expected.text)) != nil {
+		if fixture.ID != expected.id || fixture.Direction != expected.direction ||
+			fixture.Script != expected.script ||
+			fixture.Language != expected.language ||
+			fixture.TextSHA256 != digestHex([]byte(expected.text)) ||
+			fixture.TextUTF8Hex != hex.EncodeToString([]byte(expected.text)) ||
+			fixture.OutputSHA256 != digestHex([]byte(fixture.Output)) ||
+			validateHarfBuzzOutput(
+				[]byte(fixture.Output),
+				expected.direction,
+				[]byte(expected.text),
+			) != nil {
 			return errors.New("HarfBuzz golden fixture mismatch")
 		}
 	}
@@ -750,13 +856,29 @@ func validateFreeTypeGolden(raw []byte) error {
 		Schema        string   `json:"schema"`
 		ToolCommit    string   `json:"tool_commit"`
 	}
-	wantCodepoints := []string{"20", "41", "66", "69", "3A9", "41F", "532", "5E9", "627", "644", "10E5", "2022"}
-	if err := decodeCanonicalStrict(raw, &value); err != nil || value.Schema != "tetra.surface.freetype-golden.v1" ||
+	wantCodepoints := []string{
+		"20",
+		"41",
+		"66",
+		"69",
+		"3A9",
+		"41F",
+		"532",
+		"5E9",
+		"627",
+		"644",
+		"10E5",
+		"2022",
+	}
+	if err := decodeCanonicalStrict(raw, &value); err != nil ||
+		value.Schema != "tetra.surface.freetype-golden.v1" ||
 		value.ArchiveSHA256 != "11cd478953fc1d382f20a233b8e2aed6c31b47cbf0568c4bdb3334bcc1550698" ||
-		value.ToolCommit != "0a0221a1347e2f1e07c395263540026e9a0aa7c7" || value.FontSHA256 != fontSHA256 ||
+		value.ToolCommit != "0a0221a1347e2f1e07c395263540026e9a0aa7c7" ||
+		value.FontSHA256 != fontSHA256 ||
 		value.Role != "INDEPENDENT_OFFLINE_OUTLINE_METRIC_ORACLE" ||
 		value.LoadFlags != "NO_SCALE|NO_HINTING|NO_BITMAP|NO_AUTOHINT|IGNORE_TRANSFORM" ||
-		!equalStrings(value.CodepointsHex, wantCodepoints) || value.OutputSHA256 != digestHex([]byte(value.Output)) ||
+		!equalStrings(value.CodepointsHex, wantCodepoints) ||
+		value.OutputSHA256 != digestHex([]byte(value.Output)) ||
 		validateFreeTypeOutput([]byte(value.Output), wantCodepoints) != nil {
 		return errors.New("FreeType golden profile mismatch")
 	}
@@ -787,10 +909,12 @@ func validateHarfBuzzOutput(raw []byte, direction string, text []byte) error {
 			return errors.New("HarfBuzz golden glyph id mismatch")
 		}
 		cluster, err := strconv.ParseUint(fields[1], 10, 32)
-		if err != nil || cluster >= uint64(len(text)) || (cluster > 0 && text[cluster]&0xc0 == 0x80) {
+		if err != nil || cluster >= uint64(len(text)) ||
+			(cluster > 0 && text[cluster]&0xc0 == 0x80) {
 			return errors.New("HarfBuzz golden cluster mismatch")
 		}
-		if index > 0 && ((direction == "ltr" && int(cluster) < previousCluster) || (direction == "rtl" && int(cluster) > previousCluster)) {
+		if index > 0 &&
+			((direction == "ltr" && int(cluster) < previousCluster) || (direction == "rtl" && int(cluster) > previousCluster)) {
 			return errors.New("HarfBuzz golden cluster order mismatch")
 		}
 		previousCluster = int(cluster)
@@ -851,8 +975,11 @@ func validateFreeTypeOutput(raw []byte, codepoints []string) error {
 			if len(fields) == 3 {
 				end, parseErr = strconv.ParseUint(fields[2], 10, 16)
 			}
-			if len(fields) != 3 || fields[0] != "c" || fields[1] != strconv.FormatUint(contour, 10) ||
-				parseErr != nil || end >= points || int(end) <= previousEnd {
+			if len(fields) != 3 || fields[0] != "c" ||
+				fields[1] != strconv.FormatUint(contour, 10) ||
+				parseErr != nil ||
+				end >= points ||
+				int(end) <= previousEnd {
 				return errors.New("FreeType golden contour row mismatch")
 			}
 			previousEnd = int(end)
@@ -866,7 +993,8 @@ func validateFreeTypeOutput(raw []byte, codepoints []string) error {
 			}
 			fields := strings.Split(lines[cursor], "|")
 			cursor++
-			if len(fields) != 5 || fields[0] != "p" || fields[1] != strconv.FormatUint(pointIndex, 10) {
+			if len(fields) != 5 || fields[0] != "p" ||
+				fields[1] != strconv.FormatUint(pointIndex, 10) {
 				return errors.New("FreeType golden point row mismatch")
 			}
 			for index := 2; index <= 3; index++ {
@@ -888,8 +1016,10 @@ func validateFreeTypeOutput(raw []byte, codepoints []string) error {
 }
 
 func validateGoldenRows(raw []byte, prefix string) error {
-	if len(raw) == 0 || len(raw) > 8<<20 || !bytes.HasPrefix(raw, []byte(prefix)) || raw[len(raw)-1] != '\n' ||
-		bytes.IndexByte(raw, '\r') >= 0 || bytes.IndexByte(raw, 0) >= 0 {
+	if len(raw) == 0 || len(raw) > 8<<20 || !bytes.HasPrefix(raw, []byte(prefix)) ||
+		raw[len(raw)-1] != '\n' ||
+		bytes.IndexByte(raw, '\r') >= 0 ||
+		bytes.IndexByte(raw, 0) >= 0 {
 		return errors.New("golden output encoding mismatch")
 	}
 	for _, row := range strings.Split(string(raw[:len(raw)-1]), "\n") {
@@ -918,13 +1048,17 @@ func validateInventory(raw []byte, count uint64, prefix string) error {
 		Prefix     string `json:"prefix"`
 		Schema     string `json:"schema"`
 	}
-	if err := decodeCanonicalStrict(raw, &value); err != nil || value.Schema != "tetra.surface.text-tar-inventory.v1" ||
-		value.EntryCount != count || uint64(len(value.Entries)) != count || value.Prefix != prefix {
+	if err := decodeCanonicalStrict(raw, &value); err != nil ||
+		value.Schema != "tetra.surface.text-tar-inventory.v1" ||
+		value.EntryCount != count ||
+		uint64(len(value.Entries)) != count ||
+		value.Prefix != prefix {
 		return errors.New("oracle archive inventory mismatch")
 	}
 	previous := ""
 	for _, entry := range value.Entries {
-		if entry.Name == "" || !strings.HasPrefix(entry.Name, prefix) || entry.Name <= previous || entry.Bytes < 0 {
+		if entry.Name == "" || !strings.HasPrefix(entry.Name, prefix) || entry.Name <= previous ||
+			entry.Bytes < 0 {
 			return errors.New("oracle inventory path order mismatch")
 		}
 		previous = entry.Name
@@ -988,13 +1122,16 @@ func decompressBounded(raw []byte, limit int64) ([]byte, error) {
 
 func validateBundle(raw []byte, magic string) (map[string][]byte, error) {
 	if len(magic) != 8 || len(raw) < bundleHeader || string(raw[:8]) != magic ||
-		binary.LittleEndian.Uint32(raw[8:12]) != 1 || binary.LittleEndian.Uint64(raw[16:24]) != uint64(len(raw)) ||
+		binary.LittleEndian.Uint32(
+			raw[8:12],
+		) != 1 || binary.LittleEndian.Uint64(raw[16:24]) != uint64(len(raw)) ||
 		binary.LittleEndian.Uint64(raw[24:32]) != bundleHeader {
 		return nil, errors.New("bundle header mismatch")
 	}
 	count := int(binary.LittleEndian.Uint32(raw[12:16]))
 	dataOffset := int(binary.LittleEndian.Uint64(raw[32:40]))
-	if count < 1 || count > 128 || dataOffset != align8(bundleHeader+sectionBytes*count) || dataOffset > len(raw) ||
+	if count < 1 || count > 128 || dataOffset != align8(bundleHeader+sectionBytes*count) ||
+		dataOffset > len(raw) ||
 		!allZero(raw[bundleHeader+sectionBytes*count:dataOffset]) {
 		return nil, errors.New("bundle directory shape mismatch")
 	}
@@ -1021,7 +1158,9 @@ func validateBundle(raw []byte, magic string) (map[string][]byte, error) {
 		name := string(record[:nameEnd])
 		offset := binary.LittleEndian.Uint64(record[16:24])
 		length := binary.LittleEndian.Uint64(record[24:32])
-		if name <= previousName || offset&7 != 0 || offset < uint64(previousEnd) || offset > uint64(len(raw)) || length > uint64(len(raw))-offset ||
+		if name <= previousName || offset&7 != 0 || offset < uint64(previousEnd) ||
+			offset > uint64(len(raw)) ||
+			length > uint64(len(raw))-offset ||
 			!allZero(raw[previousEnd:int(offset)]) {
 			return nil, errors.New("bundle section range mismatch")
 		}
@@ -1053,9 +1192,27 @@ func sameSectionNames(sections map[string][]byte, want []string) bool {
 
 var pinnedTables = []tableIdentity{
 	{Tag: "FFTM", Checksum: 0xa1f9a1d6, Bytes: 28, Offset: 332},
-	{Tag: "GDEF", Checksum: 0x8eec94c3, Bytes: 658, Offset: 360, SHA256: "0a7017ecf3ae8bff4441bd6aea721fb435602240707b48592756424817f13e9b"},
-	{Tag: "GPOS", Checksum: 0x5680c435, Bytes: 40586, Offset: 1020, SHA256: "0c7e4d2914e5fa09454e6fbfadb8c9f249309495563be80c94223a306a892c1b"},
-	{Tag: "GSUB", Checksum: 0xc1d04059, Bytes: 5598, Offset: 41608, SHA256: "f795122722ca922dbbd0fd2589ba5b29f3dea94d1b9c7548ea296aca156fe05c"},
+	{
+		Tag:      "GDEF",
+		Checksum: 0x8eec94c3,
+		Bytes:    658,
+		Offset:   360,
+		SHA256:   "0a7017ecf3ae8bff4441bd6aea721fb435602240707b48592756424817f13e9b",
+	},
+	{
+		Tag:      "GPOS",
+		Checksum: 0x5680c435,
+		Bytes:    40586,
+		Offset:   1020,
+		SHA256:   "0c7e4d2914e5fa09454e6fbfadb8c9f249309495563be80c94223a306a892c1b",
+	},
+	{
+		Tag:      "GSUB",
+		Checksum: 0xc1d04059,
+		Bytes:    5598,
+		Offset:   41608,
+		SHA256:   "f795122722ca922dbbd0fd2589ba5b29f3dea94d1b9c7548ea296aca156fe05c",
+	},
 	{Tag: "MATH", Checksum: 0xa732387d, Bytes: 1598, Offset: 47208},
 	{Tag: "OS/2", Checksum: 0x592d762d, Bytes: 86, Offset: 48808},
 	{Tag: "cmap", Checksum: 0xf209532d, Bytes: 7056, Offset: 48896},
@@ -1066,7 +1223,13 @@ var pinnedTables = []tableIdentity{
 	{Tag: "head", Checksum: 0x27594c50, Bytes: 54, Offset: 614156},
 	{Tag: "hhea", Checksum: 0x0d9f1fcb, Bytes: 36, Offset: 614212},
 	{Tag: "hmtx", Checksum: 0x25a2dbe7, Bytes: 24982, Offset: 614248},
-	{Tag: "kern", Checksum: 0x0c99083b, Bytes: 16380, Offset: 639232, SHA256: "93682eebd3413472a4275629d6dc80afdc4d1f752756fde7fe6c079d365124e2"},
+	{
+		Tag:      "kern",
+		Checksum: 0x0c99083b,
+		Bytes:    16380,
+		Offset:   639232,
+		SHA256:   "93682eebd3413472a4275629d6dc80afdc4d1f752756fde7fe6c079d365124e2",
+	},
 	{Tag: "loca", Checksum: 0x612061cc, Bytes: 25016, Offset: 655612},
 	{Tag: "maxp", Checksum: 0x1cda0671, Bytes: 32, Offset: 680628},
 	{Tag: "name", Checksum: 0x1f6f4da3, Bytes: 15624, Offset: 680660},
@@ -1075,9 +1238,12 @@ var pinnedTables = []tableIdentity{
 }
 
 func validateFont(font []byte) ([]tableIdentity, error) {
-	if len(font) != fontBytes || digestHex(font) != fontSHA256 || binary.BigEndian.Uint32(font[:4]) != 0x00010000 ||
-		binary.BigEndian.Uint16(font[4:6]) != 20 || binary.BigEndian.Uint16(font[6:8]) != 256 ||
-		binary.BigEndian.Uint16(font[8:10]) != 4 || binary.BigEndian.Uint16(font[10:12]) != 64 {
+	if len(font) != fontBytes || digestHex(font) != fontSHA256 ||
+		binary.BigEndian.Uint32(font[:4]) != 0x00010000 ||
+		binary.BigEndian.Uint16(font[4:6]) != 20 ||
+		binary.BigEndian.Uint16(font[6:8]) != 256 ||
+		binary.BigEndian.Uint16(font[8:10]) != 4 ||
+		binary.BigEndian.Uint16(font[10:12]) != 64 {
 		return nil, errors.New("font exact header mismatch")
 	}
 	result := make([]tableIdentity, 0, 20)
@@ -1086,16 +1252,22 @@ func validateFont(font []byte) ([]tableIdentity, error) {
 		record := font[12+16*index : 28+16*index]
 		observed := tableIdentity{
 			Tag: string(record[:4]), Checksum: binary.BigEndian.Uint32(record[4:8]),
-			Offset: binary.BigEndian.Uint32(record[8:12]), Bytes: binary.BigEndian.Uint32(record[12:16]),
+			Offset: binary.BigEndian.Uint32(
+				record[8:12],
+			), Bytes: binary.BigEndian.Uint32(record[12:16]),
 		}
-		if observed.Tag != expected.Tag || observed.Checksum != expected.Checksum || observed.Offset != expected.Offset ||
-			observed.Bytes != expected.Bytes || observed.Offset&3 != 0 || observed.Offset < previousEnd ||
+		if observed.Tag != expected.Tag || observed.Checksum != expected.Checksum ||
+			observed.Offset != expected.Offset ||
+			observed.Bytes != expected.Bytes ||
+			observed.Offset&3 != 0 ||
+			observed.Offset < previousEnd ||
 			uint64(observed.Offset)+uint64(observed.Bytes) > uint64(len(font)) {
 			return nil, errors.New("font table directory mismatch")
 		}
 		table := font[observed.Offset : observed.Offset+observed.Bytes]
 		observed.SHA256 = digestHex(table)
-		if tableChecksum(table, observed.Tag == "head") != observed.Checksum || (expected.SHA256 != "" && observed.SHA256 != expected.SHA256) {
+		if tableChecksum(table, observed.Tag == "head") != observed.Checksum ||
+			(expected.SHA256 != "" && observed.SHA256 != expected.SHA256) {
 			return nil, errors.New("font table checksum or digest mismatch")
 		}
 		result = append(result, observed)
@@ -1115,9 +1287,13 @@ func validateFont(font []byte) ([]tableIdentity, error) {
 	hhea := tableData(font, result, "hhea")
 	loca := tableData(font, result, "loca")
 	if len(head) != 54 || binary.BigEndian.Uint16(head[16:18]) != 0x001f || binary.BigEndian.Uint16(head[18:20]) != 2048 ||
-		int16(binary.BigEndian.Uint16(head[50:52])) != 1 || int16(binary.BigEndian.Uint16(head[52:54])) != 0 ||
-		len(maxp) != 32 || binary.BigEndian.Uint16(maxp[4:6]) != 6253 ||
-		len(hhea) != 36 || binary.BigEndian.Uint16(hhea[34:36]) != 6238 || len(loca) != 6254*4 {
+		int16(binary.BigEndian.Uint16(head[50:52])) != 1 ||
+		int16(binary.BigEndian.Uint16(head[52:54])) != 0 ||
+		len(maxp) != 32 ||
+		binary.BigEndian.Uint16(maxp[4:6]) != 6253 ||
+		len(hhea) != 36 ||
+		binary.BigEndian.Uint16(hhea[34:36]) != 6238 ||
+		len(loca) != 6254*4 {
 		return nil, errors.New("font closed table profile mismatch")
 	}
 	previous := uint32(0)
@@ -1201,17 +1377,23 @@ func validatePhysicalABI(raw []byte) error {
 		TextProfileSHA256         string `json:"text_profile_sha256"`
 	}
 	if err := decodeCanonicalStrict(raw, &value); err != nil || value.Schema != "tetra.surface.text-editing.physical-abi.v1" ||
-		value.ABIVersion != 1 || value.CanonicalPreimageBytes != 76356 || value.CanonicalPreimageSHA256 != textProfileSHA ||
-		value.TextProfileSHA256 != textProfileSHA || value.FontProfileSHA256 != "62750cbd03b88d85f9551387f1bd5795ec554c0b12750f9385210fc8fde0d592" ||
-		value.RecordCount != uint64(len(value.Records)) || value.SourceABIDescriptorSHA256 != "b412ff1066c0281d72b1ecee3c593d3139cfc1d784f8ce107c9327f180429a34" ||
+		value.ABIVersion != 1 ||
+		value.CanonicalPreimageBytes != 76356 ||
+		value.CanonicalPreimageSHA256 != textProfileSHA ||
+		value.TextProfileSHA256 != textProfileSHA ||
+		value.FontProfileSHA256 != "62750cbd03b88d85f9551387f1bd5795ec554c0b12750f9385210fc8fde0d592" ||
+		value.RecordCount != uint64(len(value.Records)) ||
+		value.SourceABIDescriptorSHA256 != "b412ff1066c0281d72b1ecee3c593d3139cfc1d784f8ce107c9327f180429a34" ||
 		value.SourceAPIDescriptorSHA256 != "3902d4a27ebfbe403431cc385c5dca1104358e47b5e903b88334b9213d3bdcda" {
 		return errors.New("physical ABI identity mismatch")
 	}
 	seen := make(map[string]bool)
 	previous := ""
 	for _, record := range value.Records {
-		if record.Name <= previous || record.Bytes == 0 || record.Alignment == 0 || record.Alignment&(record.Alignment-1) != 0 ||
-			!validSHA256(record.RowSHA256) || seen[record.Name] {
+		if record.Name <= previous || record.Bytes == 0 || record.Alignment == 0 ||
+			record.Alignment&(record.Alignment-1) != 0 ||
+			!validSHA256(record.RowSHA256) ||
+			seen[record.Name] {
 			return errors.New("physical ABI record mismatch")
 		}
 		previous, seen[record.Name] = record.Name, true
@@ -1248,9 +1430,13 @@ func validateWebABI(raw []byte) error {
 	}
 	if err := decodeCanonicalStrict(raw, &value); err != nil || value.Schema != "tetra.surface.web-semantic-mirror.physical-abi.v1" ||
 		value.ABIVersion != 1 || value.Alignment != 64 || value.HeaderBytes != 320 || value.MaxIMEBytes != 3840 ||
-		value.MaxNodes != 64 || value.MaxSnapshotBytes != 1048576 || value.MaxUTF16Units != 1048576 ||
-		value.CanonicalPreimageBytes != 5280 || value.CanonicalPreimageSHA256 != "59e910ae30e0e0e577333929e98b39ebda361baf2c6d3e58559ea11a34f31a3c" ||
-		value.TextProfileSHA256 != textProfileSHA || !validSHA256(value.HeaderRowSHA256) || len(value.Fields) < 8 {
+		value.MaxNodes != 64 || value.MaxSnapshotBytes != 1048576 ||
+		value.MaxUTF16Units != 1048576 ||
+		value.CanonicalPreimageBytes != 5280 ||
+		value.CanonicalPreimageSHA256 != "59e910ae30e0e0e577333929e98b39ebda361baf2c6d3e58559ea11a34f31a3c" ||
+		value.TextProfileSHA256 != textProfileSHA ||
+		!validSHA256(value.HeaderRowSHA256) ||
+		len(value.Fields) < 8 {
 		return errors.New("Web mirror ABI mismatch")
 	}
 	return nil
@@ -1268,13 +1454,25 @@ func validateA11Profile(raw []byte) error {
 		} `json:"source_rows"`
 		TextProfileSHA256 string `json:"text_profile_sha256"`
 	}
-	if err := decodeCanonicalStrict(raw, &value); err != nil || value.Schema != "tetra.surface.a11-text-ime-environment-profile.v1" ||
-		value.CapabilityID != "CAP-A11-TEXT-SWAY19-V1" || value.ProfileID != "A11-TEXT-SWAY19-v1" || !value.Immutable ||
-		value.TextProfileSHA256 != textProfileSHA || len(value.SourceRows) != 8 {
+	if err := decodeCanonicalStrict(raw, &value); err != nil ||
+		value.Schema != "tetra.surface.a11-text-ime-environment-profile.v1" ||
+		value.CapabilityID != "CAP-A11-TEXT-SWAY19-V1" ||
+		value.ProfileID != "A11-TEXT-SWAY19-v1" ||
+		!value.Immutable ||
+		value.TextProfileSHA256 != textProfileSHA ||
+		len(value.SourceRows) != 8 {
 		return errors.New("A11 profile mismatch")
 	}
-	want := map[string]bool{"a11_text_profile": true, "a11_text_receipt_rule": true, "sway": true, "wlroots": true,
-		"wayland_protocols": true, "wayland_text_input_v3_xml": true, "sway_server_c": true, "wlroots_text_input_v3_c": true}
+	want := map[string]bool{
+		"a11_text_profile":          true,
+		"a11_text_receipt_rule":     true,
+		"sway":                      true,
+		"wlroots":                   true,
+		"wayland_protocols":         true,
+		"wayland_text_input_v3_xml": true,
+		"sway_server_c":             true,
+		"wlroots_text_input_v3_c":   true,
+	}
 	for _, row := range value.SourceRows {
 		if !want[row.Kind] || !strings.HasPrefix(row.Row, row.Kind+"|") {
 			return errors.New("A11 source row mismatch")
@@ -1311,7 +1509,8 @@ func validateRuntimeSource(raw []byte) error {
 		}
 		return true
 	})
-	if constants["SurfaceTextProfileSHA256V1"] != textProfileSHA || constants["SurfaceTextABIVersionV1"] != "1" ||
+	if constants["SurfaceTextProfileSHA256V1"] != textProfileSHA ||
+		constants["SurfaceTextABIVersionV1"] != "1" ||
 		constants["SurfaceTextSourceAPISHA256V1"] != "3902d4a27ebfbe403431cc385c5dca1104358e47b5e903b88334b9213d3bdcda" ||
 		constants["SurfaceTextSourceABISHA256V1"] != "b412ff1066c0281d72b1ecee3c593d3139cfc1d784f8ce107c9327f180429a34" {
 		return errors.New("runtime ABI constants mismatch")
@@ -1338,10 +1537,19 @@ func runNegativeFixtures(inputs validationInputs) (int, error) {
 		return candidate
 	}
 	fixtures := []fixture{
-		{"unicode-header", func() error { return validateUnicodeBundle(mutateByte(inputs.Unicode, 0)) }},
-		{"unicode-section", func() error { return validateUnicodeBundle(mutateByte(inputs.Unicode, len(inputs.Unicode)-1)) }},
+		{
+			"unicode-header",
+			func() error { return validateUnicodeBundle(mutateByte(inputs.Unicode, 0)) },
+		},
+		{
+			"unicode-section",
+			func() error { return validateUnicodeBundle(mutateByte(inputs.Unicode, len(inputs.Unicode)-1)) },
+		},
 		{"oracle-section", func() error {
-			return validateOracleBundle(mutateByte(inputs.Oracle, len(inputs.Oracle)-1), inputs.OracleMeta)
+			return validateOracleBundle(
+				mutateByte(inputs.Oracle, len(inputs.Oracle)-1),
+				inputs.OracleMeta,
+			)
 		}},
 		{"oracle-harfbuzz-golden", func() error {
 			candidate, section, err := mutateBundleSection(inputs.Oracle, "hbgolden")
@@ -1350,7 +1558,10 @@ func runNegativeFixtures(inputs validationInputs) (int, error) {
 			}
 			metadata := inputs.OracleMeta
 			metadata.BundleSHA256 = digestHex(candidate)
-			metadata.HarfBuzzGolden = identity{Bytes: uint64(len(section)), SHA256: digestHex(section)}
+			metadata.HarfBuzzGolden = identity{
+				Bytes:  uint64(len(section)),
+				SHA256: digestHex(section),
+			}
 			return validateOracleBundle(candidate, metadata)
 		}},
 		{"oracle-freetype-golden", func() error {
@@ -1360,25 +1571,68 @@ func runNegativeFixtures(inputs validationInputs) (int, error) {
 			}
 			metadata := inputs.OracleMeta
 			metadata.BundleSHA256 = digestHex(candidate)
-			metadata.FreeTypeGolden = identity{Bytes: uint64(len(section)), SHA256: digestHex(section)}
+			metadata.FreeTypeGolden = identity{
+				Bytes:  uint64(len(section)),
+				SHA256: digestHex(section),
+			}
 			return validateOracleBundle(candidate, metadata)
 		}},
-		{"font-directory", func() error { _, err := validateFont(mutateByte(inputs.Font, 12)); return err }},
-		{"font-cmap", func() error { _, err := validateFont(mutateByte(inputs.Font, 48896)); return err }},
-		{"font-gdef", func() error { _, err := validateFont(mutateByte(inputs.Font, 360)); return err }},
-		{"font-gsub-lookup", func() error { _, err := validateFont(mutateByte(inputs.Font, 41608)); return err }},
-		{"font-gpos-feature", func() error { _, err := validateFont(mutateByte(inputs.Font, 1020)); return err }},
+		{
+			"font-directory",
+			func() error { _, err := validateFont(mutateByte(inputs.Font, 12)); return err },
+		},
+		{
+			"font-cmap",
+			func() error { _, err := validateFont(mutateByte(inputs.Font, 48896)); return err },
+		},
+		{
+			"font-gdef",
+			func() error { _, err := validateFont(mutateByte(inputs.Font, 360)); return err },
+		},
+		{
+			"font-gsub-lookup",
+			func() error { _, err := validateFont(mutateByte(inputs.Font, 41608)); return err },
+		},
+		{
+			"font-gpos-feature",
+			func() error { _, err := validateFont(mutateByte(inputs.Font, 1020)); return err },
+		},
 		{"physical-abi", func() error {
-			return validatePhysicalABI(bytes.Replace(inputs.PhysicalABI, []byte("physical-abi.v1"), []byte("physical-abi.v2"), 1))
+			return validatePhysicalABI(
+				bytes.Replace(
+					inputs.PhysicalABI,
+					[]byte("physical-abi.v1"),
+					[]byte("physical-abi.v2"),
+					1,
+				),
+			)
 		}},
 		{"web-abi", func() error {
-			return validateWebABI(bytes.Replace(inputs.WebABI, []byte("physical-abi.v1"), []byte("physical-abi.v2"), 1))
+			return validateWebABI(
+				bytes.Replace(
+					inputs.WebABI,
+					[]byte("physical-abi.v1"),
+					[]byte("physical-abi.v2"),
+					1,
+				),
+			)
 		}},
 		{"a11-profile", func() error {
-			return validateA11Profile(bytes.Replace(inputs.A11Profile, []byte("environment-profile.v1"), []byte("environment-profile.v2"), 1))
+			return validateA11Profile(
+				bytes.Replace(
+					inputs.A11Profile,
+					[]byte("environment-profile.v1"),
+					[]byte("environment-profile.v2"),
+					1,
+				),
+			)
 		}},
 		{"runtime-link", func() error {
-			return validateRuntimeSource(append(append([]byte(nil), inputs.RuntimeSource...), []byte("\n// harfbuzz runtime load\n")...))
+			return validateRuntimeSource(
+				append(
+					append([]byte(nil), inputs.RuntimeSource...),
+					[]byte("\n// harfbuzz runtime load\n")...),
+			)
 		}},
 		{"profile-noncanonical", func() error {
 			candidate := append(append([]byte(nil), inputs.ProfileRaw...), '\n')
@@ -1387,7 +1641,10 @@ func runNegativeFixtures(inputs validationInputs) (int, error) {
 		}},
 		{"profile-lookup-manifest", func() error {
 			candidate := inputs.Profile
-			candidate.Font.LookupManifest = mutateByte(inputs.Profile.Font.LookupManifest, len(inputs.Profile.Font.LookupManifest)-1)
+			candidate.Font.LookupManifest = mutateByte(
+				inputs.Profile.Font.LookupManifest,
+				len(inputs.Profile.Font.LookupManifest)-1,
+			)
 			return validateTextProfile(candidate, lockRaw)
 		}},
 		{"profile-page-order", func() error {
@@ -1432,7 +1689,8 @@ func mutateBundleSection(raw []byte, sectionName string) ([]byte, []byte, error)
 		}
 		offset := binary.LittleEndian.Uint64(record[16:24])
 		length := binary.LittleEndian.Uint64(record[24:32])
-		if length == 0 || offset > uint64(len(candidate)) || length > uint64(len(candidate))-offset {
+		if length == 0 || offset > uint64(len(candidate)) ||
+			length > uint64(len(candidate))-offset {
 			return nil, nil, errors.New("mutation fixture section range is invalid")
 		}
 		candidate[offset+length-1] ^= 1
@@ -1451,90 +1709,14 @@ func decodeCanonicalStrict(raw []byte, destination any) error {
 	if len(raw) == 0 || bytes.IndexByte(raw, '\r') >= 0 || bytes.HasSuffix(raw, []byte{'\n'}) {
 		return errors.New("JSON encoding is not canonical")
 	}
-	if err := rejectDuplicateKeys(raw); err != nil {
+	if err := strictjson.DecodeUseNumber(
+		raw, destination, strictjson.DefaultLimits(),
+	); err != nil {
 		return err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(destination); err != nil {
-		return err
-	}
-	if decoder.More() {
-		return errors.New("trailing JSON value")
 	}
 	canonical, err := canonicalJSON(destination)
 	if err != nil || !bytes.Equal(raw, canonical) {
 		return errors.New("JSON is not the canonical representation")
-	}
-	return nil
-}
-
-func rejectDuplicateKeys(raw []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	first, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	if err := consumeJSONValue(decoder, first); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("trailing JSON token")
-		}
-		return err
-	}
-	return nil
-}
-
-func consumeJSONValue(decoder *json.Decoder, tokenValue json.Token) error {
-	delimiter, isDelimiter := tokenValue.(json.Delim)
-	if !isDelimiter {
-		return nil
-	}
-	switch delimiter {
-	case '{':
-		seen := make(map[string]bool)
-		for decoder.More() {
-			keyToken, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			key, ok := keyToken.(string)
-			if !ok || seen[key] {
-				return errors.New("duplicate or invalid JSON object key")
-			}
-			seen[key] = true
-			value, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			if err := consumeJSONValue(decoder, value); err != nil {
-				return err
-			}
-		}
-		closing, err := decoder.Token()
-		if err != nil || closing != json.Delim('}') {
-			return errors.New("invalid JSON object close")
-		}
-	case '[':
-		for decoder.More() {
-			value, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			if err := consumeJSONValue(decoder, value); err != nil {
-				return err
-			}
-		}
-		closing, err := decoder.Token()
-		if err != nil || closing != json.Delim(']') {
-			return errors.New("invalid JSON array close")
-		}
-	default:
-		return errors.New("unexpected JSON delimiter")
 	}
 	return nil
 }
@@ -1544,7 +1726,8 @@ func readRegularBounded(filename string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 0 || info.Size() > limit {
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 0 ||
+		info.Size() > limit {
 		return nil, errors.New("path is not a bounded regular file")
 	}
 	file, err := os.Open(filename)
@@ -1568,10 +1751,10 @@ func canonicalJSON(value any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(intermediate))
-	decoder.UseNumber()
 	var generic any
-	if err := decoder.Decode(&generic); err != nil {
+	if err := strictjson.DecodeExtensibleUseNumber(
+		intermediate, &generic, strictjson.DefaultLimits(),
+	); err != nil {
 		return nil, err
 	}
 	var output bytes.Buffer
@@ -1584,8 +1767,10 @@ func canonicalJSON(value any) ([]byte, error) {
 }
 
 func validRelativePath(value string) bool {
-	if value == "" || filepath.IsAbs(value) || strings.Contains(value, "\\") || strings.ContainsRune(value, 0) ||
-		filepath.ToSlash(filepath.Clean(value)) != value || value == "." {
+	if value == "" || filepath.IsAbs(value) || strings.Contains(value, "\\") ||
+		strings.ContainsRune(value, 0) ||
+		filepath.ToSlash(filepath.Clean(value)) != value ||
+		value == "." {
 		return false
 	}
 	for _, part := range strings.Split(value, "/") {

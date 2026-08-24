@@ -138,7 +138,11 @@ func Compile(raw []byte, options CompileOptions) (*Bundle, error) {
 	return CompileTemplate(template, canonical, options)
 }
 
-func CompileTemplate(template *Template, canonical []byte, options CompileOptions) (*Bundle, error) {
+func CompileTemplate(
+	template *Template,
+	canonical []byte,
+	options CompileOptions,
+) (*Bundle, error) {
 	if err := ValidateTemplate(template); err != nil {
 		return nil, err
 	}
@@ -168,7 +172,11 @@ func CompileTemplate(template *Template, canonical []byte, options CompileOption
 	for _, program := range template.Programs {
 		artifact, err := compileProgram(template, program, schemaSHA, templateSHA, uapiSHA)
 		if err != nil {
-			return nil, fmt.Errorf("compile %s: %w", ProgramName(program.Variant, program.Kind), err)
+			return nil, fmt.Errorf(
+				"compile %s: %w",
+				ProgramName(program.Variant, program.Kind),
+				err,
+			)
 		}
 		parsed, err := ParseProgramObject(artifact.Object)
 		if err != nil {
@@ -254,7 +262,10 @@ func compileProgram(
 	}
 	if uint32(len(instructions)) > instructionCap {
 		return ProgramArtifact{}, fmt.Errorf(
-			"instruction count %d exceeds %s cap %d", len(instructions), program.Kind, instructionCap,
+			"instruction count %d exceeds %s cap %d",
+			len(instructions),
+			program.Kind,
+			instructionCap,
 		)
 	}
 	semantic, err := semanticIRDigest(name, program, root, ordered)
@@ -350,7 +361,12 @@ func buildSameNumberGroup(
 			group.action,
 			comparisonOrder,
 		)
-		continuation = matchDynamicCallsite(builder, group.callsiteIndex, argumentRoot, continuation)
+		continuation = matchDynamicCallsite(
+			builder,
+			group.callsiteIndex,
+			argumentRoot,
+			continuation,
+		)
 	}
 	return continuation
 }
@@ -676,8 +692,20 @@ func matchDomain(
 	case "EXACT":
 		return matchEqual64(builder, offset, scalarWords(template, domain.Value), success, failure)
 	case "UNSIGNED_RANGE":
-		upper := matchLessEqual64(builder, offset, scalarWords(template, domain.Hi), success, failure)
-		return matchGreaterEqual64(builder, offset, scalarWords(template, domain.Lo), upper, failure)
+		upper := matchLessEqual64(
+			builder,
+			offset,
+			scalarWords(template, domain.Hi),
+			success,
+			failure,
+		)
+		return matchGreaterEqual64(
+			builder,
+			offset,
+			scalarWords(template, domain.Lo),
+			upper,
+			failure,
+		)
 	case "UNSIGNED_SET":
 		return matchSet64(builder, offset, domain.Values, template, success, failure)
 	default:
@@ -709,7 +737,10 @@ func newBoolAlgebra(builder *dagBuilder) *boolAlgebra {
 func (algebra *boolAlgebra) tuple(template *Template, tuple Tuple) target {
 	result := terminalTarget(SeccompRetAllow)
 	for argument := 0; argument < 6; argument++ {
-		result = algebra.and(result, algebra.domain(template, uint32(16+8*argument), tuple.Args[argument]))
+		result = algebra.and(
+			result,
+			algebra.domain(template, uint32(16+8*argument), tuple.Args[argument]),
+		)
 	}
 	return result
 }
@@ -958,18 +989,33 @@ func scalarWords(template *Template, scalar Scalar) scalarWordPair {
 	}
 }
 
-func matchEqual64(builder *dagBuilder, offset uint32, value scalarWordPair, success, failure target) target {
+func matchEqual64(
+	builder *dagBuilder,
+	offset uint32,
+	value scalarWordPair,
+	success, failure target,
+) target {
 	low := builder.node(offset, OpJumpEqual, value.low, success, failure)
 	return builder.node(offset+4, OpJumpEqual, value.high, low, failure)
 }
 
-func matchGreaterEqual64(builder *dagBuilder, offset uint32, value scalarWordPair, success, failure target) target {
+func matchGreaterEqual64(
+	builder *dagBuilder,
+	offset uint32,
+	value scalarWordPair,
+	success, failure target,
+) target {
 	low := builder.node(offset, OpJumpGreaterEqual, value.low, success, failure)
 	equalHigh := builder.node(offset+4, OpJumpEqual, value.high, low, failure)
 	return builder.node(offset+4, OpJumpGreater, value.high, success, equalHigh)
 }
 
-func matchLessEqual64(builder *dagBuilder, offset uint32, value scalarWordPair, success, failure target) target {
+func matchLessEqual64(
+	builder *dagBuilder,
+	offset uint32,
+	value scalarWordPair,
+	success, failure target,
+) target {
 	lowGreater := builder.node(offset, OpJumpGreater, value.low, failure, success)
 	equalHigh := builder.node(offset+4, OpJumpEqual, value.high, lowGreater, success)
 	return builder.node(offset+4, OpJumpGreater, value.high, failure, equalHigh)
@@ -1067,7 +1113,10 @@ func topologicalNodes(root target) ([]*semanticNode, error) {
 	return ordered, nil
 }
 
-func emitInstructions(nodes []*semanticNode, terminalActions []uint32) ([]Instruction, []Relocation, error) {
+func emitInstructions(
+	nodes []*semanticNode,
+	terminalActions []uint32,
+) ([]Instruction, []Relocation, error) {
 	positions := make(map[uint32]uint32, len(nodes))
 	for index, node := range nodes {
 		positions[node.id] = uint32(index * 4)
@@ -1134,7 +1183,12 @@ func targetPosition(value target, positions, terminals map[uint32]uint32) (uint3
 	return position, nil
 }
 
-func semanticIRDigest(name string, program Program, root target, nodes []*semanticNode) ([32]byte, error) {
+func semanticIRDigest(
+	name string,
+	program Program,
+	root target,
+	nodes []*semanticNode,
+) ([32]byte, error) {
 	rootDigest := root.digest()
 	projection := struct {
 		Schema  string          `json:"schema"`
@@ -1223,7 +1277,15 @@ func validatePathCap(programs []ProgramArtifact) error {
 			return fmt.Errorf("C%d stacked instruction path exceeds 32768", variant)
 		}
 	}
-	if uint64(counts["H0"])+uint64(counts["H1"])+uint64(counts["H2"])+uint64(counts["H3"])+12 > 32_768 {
+	if uint64(
+		counts["H0"],
+	)+uint64(
+		counts["H1"],
+	)+uint64(
+		counts["H2"],
+	)+uint64(
+		counts["H3"],
+	)+12 > 32_768 {
 		return errors.New("Host stacked instruction path exceeds 32768")
 	}
 	return nil

@@ -34,7 +34,10 @@ func (runner functionalFakeRunner) Run(
 func TestFunctionalMemoryClosureAcceptsRealTestEventsAndKeepsLaterRowsPending(
 	t *testing.T,
 ) {
-	report, err := validateFunctionalMemoryClosure(repositoryRootForFunctionalTest(t), functionalFakeRunner{})
+	report, err := validateFunctionalMemoryClosure(
+		repositoryRootForFunctionalTest(t),
+		functionalFakeRunner{},
+	)
 	if err != nil {
 		t.Fatalf("validateFunctionalMemoryClosure: %v", err)
 	}
@@ -60,14 +63,18 @@ func TestFunctionalMemoryClosureAcceptsRealTestEventsAndKeepsLaterRowsPending(
 }
 
 func TestFunctionalMemoryClosureRejectsZeroTestSelector(t *testing.T) {
-	runner := functionalFakeRunner{overrides: map[string]func(functionalCommandSpec) functionalCommandExecution{
-		"functional-mc03-fixed-point": func(functionalCommandSpec) functionalCommandExecution {
-			return functionalCommandExecution{
-				Output: []byte("{\"Action\":\"output\",\"Output\":\"testing: warning: no tests to run\\n\"}\n" +
-					"{\"Action\":\"pass\",\"Package\":\"fixture\"}\n"),
-			}
+	runner := functionalFakeRunner{
+		overrides: map[string]func(functionalCommandSpec) functionalCommandExecution{
+			"functional-mc03-fixed-point": func(functionalCommandSpec) functionalCommandExecution {
+				return functionalCommandExecution{
+					Output: []byte(
+						"{\"Action\":\"output\",\"Output\":\"testing: warning: no tests to run\\n\"}\n" +
+							"{\"Action\":\"pass\",\"Package\":\"fixture\"}\n",
+					),
+				}
+			},
 		},
-	}}
+	}
 	_, err := validateFunctionalMemoryClosure(repositoryRootForFunctionalTest(t), runner)
 	if err == nil || !strings.Contains(err.Error(), "zero-test") {
 		t.Fatalf("zero-test selector error = %v", err)
@@ -75,12 +82,16 @@ func TestFunctionalMemoryClosureRejectsZeroTestSelector(t *testing.T) {
 }
 
 func TestFunctionalMemoryClosureRejectsMissingTelemetryObservation(t *testing.T) {
-	runner := functionalFakeRunner{overrides: map[string]func(functionalCommandSpec) functionalCommandExecution{
-		"functional-mc41-runtime-observation": func(spec functionalCommandSpec) functionalCommandExecution {
-			spec.Observation = false
-			return functionalCommandExecution{Output: functionalGoTestOutputForTest(spec, functionalTelemetryObservation{})}
+	runner := functionalFakeRunner{
+		overrides: map[string]func(functionalCommandSpec) functionalCommandExecution{
+			"functional-mc41-runtime-observation": func(spec functionalCommandSpec) functionalCommandExecution {
+				spec.Observation = false
+				return functionalCommandExecution{
+					Output: functionalGoTestOutputForTest(spec, functionalTelemetryObservation{}),
+				}
+			},
 		},
-	}}
+	}
 	_, err := validateFunctionalMemoryClosure(repositoryRootForFunctionalTest(t), runner)
 	if err == nil || !strings.Contains(err.Error(), "observation count") {
 		t.Fatalf("missing observation error = %v", err)
@@ -88,13 +99,17 @@ func TestFunctionalMemoryClosureRejectsMissingTelemetryObservation(t *testing.T)
 }
 
 func TestFunctionalMemoryClosureRejectsStaleTelemetryObservation(t *testing.T) {
-	runner := functionalFakeRunner{overrides: map[string]func(functionalCommandSpec) functionalCommandExecution{
-		"functional-mc41-runtime-observation": func(spec functionalCommandSpec) functionalCommandExecution {
-			observation := validFunctionalObservationForTest()
-			observation.TelemetrySchema = "tetra.runtime.memory.v3"
-			return functionalCommandExecution{Output: functionalGoTestOutputForTest(spec, observation)}
+	runner := functionalFakeRunner{
+		overrides: map[string]func(functionalCommandSpec) functionalCommandExecution{
+			"functional-mc41-runtime-observation": func(spec functionalCommandSpec) functionalCommandExecution {
+				observation := validFunctionalObservationForTest()
+				observation.TelemetrySchema = "tetra.runtime.memory.v3"
+				return functionalCommandExecution{
+					Output: functionalGoTestOutputForTest(spec, observation),
+				}
+			},
 		},
-	}}
+	}
 	_, err := validateFunctionalMemoryClosure(repositoryRootForFunctionalTest(t), runner)
 	if err == nil || !strings.Contains(err.Error(), "authority mismatch") {
 		t.Fatalf("stale telemetry error = %v", err)
@@ -102,7 +117,10 @@ func TestFunctionalMemoryClosureRejectsStaleTelemetryObservation(t *testing.T) {
 }
 
 func TestFunctionalClosureReportRejectsNumericalPromotion(t *testing.T) {
-	report, err := validateFunctionalMemoryClosure(repositoryRootForFunctionalTest(t), functionalFakeRunner{})
+	report, err := validateFunctionalMemoryClosure(
+		repositoryRootForFunctionalTest(t),
+		functionalFakeRunner{},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

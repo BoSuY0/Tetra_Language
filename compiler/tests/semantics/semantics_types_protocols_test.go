@@ -1,6 +1,7 @@
 package compiler_test
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -3493,8 +3494,25 @@ uses alloc, mem:
 			)
 		}
 	}
-	if _, err := compiler.LowerModules(checked); err != nil {
-		t.Fatalf("LowerModules: %v", err)
+	collectionsSource, err := os.ReadFile(testkit.RepoPath(
+		t,
+		"lib",
+		"core",
+		"data",
+		"collections.tetra",
+	))
+	if err != nil {
+		t.Fatalf("read stable generic collection source: %v", err)
+	}
+	writeTestFiles(t, tmp, map[string]string{
+		"lib/core/collections.t4": string(collectionsSource),
+	})
+	if err := compiler.BuildFile(
+		entry,
+		filepath.Join(tmp, "stable-generic-collections"),
+		"linux-x64",
+	); err != nil {
+		t.Fatalf("BuildFile stable generic collections: %v", err)
 	}
 }
 

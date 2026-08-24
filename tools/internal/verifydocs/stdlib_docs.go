@@ -48,7 +48,10 @@ func verifyStableModuleExamples(paths []string) error {
 				err,
 			)
 		}
-		moduleRef := "lib.core." + name
+		moduleRef, err := stdlibDeclaredModule(path)
+		if err != nil {
+			return err
+		}
 		if !strings.Contains(string(raw), moduleRef) {
 			return fmt.Errorf(
 				"%s: stable module example %q does not reference %q",
@@ -90,9 +93,10 @@ func stableModuleExamplePath(moduleName string) string {
 	case "assets", "scene", "surface_frame", "surface_gpu",
 		"surface_headless_host_v2", "surface_headless_v2",
 		"surface_host_runtime_v2", "surface_host_v2", "surface_inspector_v2",
-		"surface_loop", "surface_motion", "surface_presenter_v2",
-		"surface_presenter_vulkan_v2", "surface_reload", "surface_renderer",
-		"surface_text_frame":
+		"surface_loop", "surface_motion", "surface_prepared_raster_plan",
+		"surface_presenter_v2", "surface_presenter_vulkan_v2", "surface_reload",
+		"surface_render_domain", "surface_renderer", "surface_text_frame",
+		"text_document_v1", "text_editor", "text_history_v1", "text_snapshot_v1":
 		return filepath.FromSlash("examples/core/surface/core_surface2_smoke.tetra")
 	case "postgres", "sync", "testing":
 		return filepath.FromSlash(
@@ -187,6 +191,9 @@ func verifyStdlibModulePath(
 		return fmt.Errorf("%s: %v", path, err)
 	}
 	want := wantPrefix + name
+	if stableNestedModule, ok := stableNestedModuleForRelPath(rel); stable && ok {
+		want = stableNestedModule
+	}
 	if file.Module != want {
 		return fmt.Errorf("%s: expected module %s, got %s", path, want, file.Module)
 	}
@@ -203,11 +210,47 @@ func isFrozenSurfaceProtocolModule(name string) bool {
 		"surface_host_v2",
 		"surface_inspector_v2",
 		"surface_presenter_v2",
-		"surface_presenter_vulkan_v2":
+		"surface_presenter_vulkan_v2",
+		"text_document_v1",
+		"text_history_v1",
+		"text_snapshot_v1":
 		return true
 	default:
 		return false
 	}
+}
+
+// The Surface Text v1 modules and its user-facing editor retain their exact
+// nested names because those names are bound by the frozen Surface Text ABI.
+// Other bucketed standard-library files continue to use one-segment imports.
+func stableNestedModuleForRelPath(rel string) (string, bool) {
+	switch filepath.ToSlash(rel) {
+	case "surface/text_document_v1.tetra":
+		return "lib.core.surface.text_document_v1", true
+	case "surface/text_history_v1.tetra":
+		return "lib.core.surface.text_history_v1", true
+	case "surface/text_snapshot_v1.tetra":
+		return "lib.core.surface.text_snapshot_v1", true
+	case "widgets/text_editor.tetra":
+		return "lib.core.widgets.text_editor", true
+	default:
+		return "", false
+	}
+}
+
+func stdlibDeclaredModule(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("%s: %v", path, err)
+	}
+	file, err := compiler.ParseFile(raw, path)
+	if err != nil {
+		return "", fmt.Errorf("%s: %v", path, err)
+	}
+	if file.Module == "" {
+		return "", fmt.Errorf("%s: missing module declaration", path)
+	}
+	return file.Module, nil
 }
 
 func stdlibModuleRelPath(path string, wantDir string) (string, bool) {
@@ -372,12 +415,17 @@ func verifyStdlibGuide(
 	var errs []string
 	for _, modulePath := range stablePaths {
 		name := strings.TrimSuffix(filepath.Base(modulePath), filepath.Ext(modulePath))
-		moduleImport := "import lib.core." + name + " as "
+		moduleName, err := stdlibDeclaredModule(modulePath)
+		if err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		moduleImport := "import " + moduleName + " as "
 		row, ok := stableRows[moduleImport]
 		if !ok {
 			errs = append(
 				errs,
-				fmt.Sprintf("missing stable guide row for lib.core.%s", name),
+				fmt.Sprintf("missing stable guide row for %s", moduleName),
 			)
 			continue
 		}
@@ -386,8 +434,8 @@ func verifyStdlibGuide(
 			errs = append(
 				errs,
 				fmt.Sprintf(
-					"lib.core.%s example mismatch: got %q want %q",
-					name,
+					"%s example mismatch: got %q want %q",
+					moduleName,
 					row.example,
 					expectedExample,
 				),
@@ -412,8 +460,8 @@ func verifyStdlibGuide(
 			errs = append(
 				errs,
 				fmt.Sprintf(
-					"lib.core.%s effects mismatch: got %s want %s",
-					name,
+					"%s effects mismatch: got %s want %s",
+					moduleName,
 					formatEffectSet(guideEffects),
 					formatEffectSet(declaredEffects),
 				),

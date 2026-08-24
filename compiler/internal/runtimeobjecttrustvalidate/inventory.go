@@ -22,22 +22,35 @@ func validateInventoryV1(
 ) (inventoryV1, runtimeobjecttrust.EmbeddedBundleV1, error) {
 	var inventory inventoryV1
 	if len(raw) == 0 || len(raw) > 32<<20 {
-		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf("RTM2001 inventory extent is invalid")
+		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf(
+			"RTM2001 inventory extent is invalid",
+		)
 	}
 	if err := strictjson.Decode(raw, &inventory, strictjson.DefaultLimits()); err != nil {
-		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf("RTM2002 inventory strict decode: %w", err)
+		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf(
+			"RTM2002 inventory strict decode: %w",
+			err,
+		)
 	}
 	var generic any
 	if err := strictjson.DecodeUseNumber(raw, &generic, strictjson.DefaultLimits()); err != nil {
-		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf("RTM2002 inventory canonical decode: %w", err)
+		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf(
+			"RTM2002 inventory canonical decode: %w",
+			err,
+		)
 	}
 	canonical, err := json.Marshal(generic)
 	if err != nil {
-		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf("RTM2002 inventory canonical marshal: %w", err)
+		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf(
+			"RTM2002 inventory canonical marshal: %w",
+			err,
+		)
 	}
 	canonical = append(canonical, '\n')
 	if !bytes.Equal(raw, canonical) {
-		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf("RTM2002 inventory is not canonical JSON")
+		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf(
+			"RTM2002 inventory is not canonical JSON",
+		)
 	}
 
 	bundle, err := runtimeobjecttrust.EmbeddedBundleForTargetV1(runtimeobjecttrust.TargetLinuxX64)
@@ -97,7 +110,10 @@ func validateInventoryV1(
 			denial.TargetID != int(target) || denial.ManifestBytes != 192 ||
 			denial.EntryCount != 0 || denial.SiteCount != 0 ||
 			len(denialBundle.ManifestBytes) != 192 {
-			return inventory, bundle, fmt.Errorf("RTM2004 denial inventory mismatch for target %d", target)
+			return inventory, bundle, fmt.Errorf(
+				"RTM2004 denial inventory mismatch for target %d",
+				target,
+			)
 		}
 		if err := requireDigestStringV1(denial.ManifestSHA256, denialBundle.ManifestDigest, "denial manifest"); err != nil {
 			return inventory, bundle, err
@@ -109,7 +125,8 @@ func validateInventoryV1(
 		inventory.Generator.ProducerSetSHA256 != inventory.ProducerSetSHA256 {
 		return inventory, bundle, fmt.Errorf("RTM2005 generator identity mismatch")
 	}
-	if digest, digestErr := parseDigestStringV1(inventory.Generator.SourceSHA256); digestErr != nil || digest == ([32]byte{}) {
+	if digest, digestErr := parseDigestStringV1(inventory.Generator.SourceSHA256); digestErr != nil ||
+		digest == ([32]byte{}) {
 		return inventory, bundle, fmt.Errorf("RTM2005 generator source digest is invalid")
 	}
 	if err := validateInventoryInputsV1(repositoryRoot, inventory.Inputs); err != nil {
@@ -171,7 +188,8 @@ func validateInventoryDeclarationV1(
 	if err != nil {
 		return err
 	}
-	if got.EntryIndex != index || got.RequirementBits != fmt.Sprintf("0x%016x", want.RequirementBits) ||
+	if got.EntryIndex != index ||
+		got.RequirementBits != fmt.Sprintf("0x%016x", want.RequirementBits) ||
 		got.DeclarationSHA256 != digestStringV1(sha256.Sum256(raw)) ||
 		got.ObjectTableImageSHA256 != digestStringV1(sha256.Sum256(want.ObjectTableImage)) ||
 		got.DeclarationSHA256 != digestStringV1(entry.DeclarationDigest) {
@@ -205,7 +223,11 @@ func validateInventoryDeclarationV1(
 			row.Name != target.Name || row.UseMask != target.UseMask ||
 			row.ContractSHA256 != digestStringV1(target.ContractDigest) ||
 			row.CallABISHA256 != digestStringV1(target.CallABIDigest) {
-			return fmt.Errorf("RTM2007 inventory declaration %d closed target %d mismatch", index, targetIndex)
+			return fmt.Errorf(
+				"RTM2007 inventory declaration %d closed target %d mismatch",
+				index,
+				targetIndex,
+			)
 		}
 	}
 	return nil
@@ -222,7 +244,8 @@ func validateInventoryInputsV1(root string, inputs []EvidenceInputV1) error {
 			return fmt.Errorf("RTM2008 inventory input %d is invalid", index)
 		}
 		clean := filepath.ToSlash(filepath.Clean(input.Path))
-		if clean != input.Path || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") ||
+		if clean != input.Path || clean == "." || clean == ".." ||
+			strings.HasPrefix(clean, "../") ||
 			(index != 0 && bytes.Compare([]byte(previous), []byte(input.Path)) >= 0) {
 			return fmt.Errorf("RTM2008 inventory input %d path/order is invalid", index)
 		}
@@ -233,7 +256,8 @@ func validateInventoryInputsV1(root string, inputs []EvidenceInputV1) error {
 		if root != "" {
 			absolute := filepath.Join(root, filepath.FromSlash(input.Path))
 			relative, relErr := filepath.Rel(root, absolute)
-			if relErr != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			if relErr != nil || relative == ".." ||
+				strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 				return fmt.Errorf("RTM2008 inventory input %d escapes repository", index)
 			}
 			raw, readErr := os.ReadFile(absolute)

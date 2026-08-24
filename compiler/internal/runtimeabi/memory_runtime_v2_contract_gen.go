@@ -323,8 +323,11 @@ func generateMemoryRuntimeV2ContractArtifacts(
 	extract memoryRuntimeV2CanonicalExtractor,
 	render memoryRuntimeV2ArtifactRenderer,
 ) (map[string][]byte, error) {
-	if len(architecture) == 0 || !utf8.Valid(architecture) || bytes.Contains(architecture, []byte{'\r'}) {
-		return nil, fmt.Errorf("memrt contract generator: architecture must be nonempty UTF-8 LF bytes")
+	if len(architecture) == 0 || !utf8.Valid(architecture) ||
+		bytes.Contains(architecture, []byte{'\r'}) {
+		return nil, fmt.Errorf(
+			"memrt contract generator: architecture must be nonempty UTF-8 LF bytes",
+		)
 	}
 	if err := validateMemoryRuntimeV2GeneratorAuthorities(architecture, extract); err != nil {
 		return nil, err
@@ -387,7 +390,9 @@ func validateMemoryRuntimeV2GeneratorAuthorities(
 		}
 		if authority.schema == "tetra.memrt.ordered-provider-symbol-registry.v1" &&
 			!bytes.Equal(canonical, []byte(memoryRuntimeV2OrderedProviderRegistryCanonical)) {
-			return fmt.Errorf("memrt contract generator: production registry differs from authority")
+			return fmt.Errorf(
+				"memrt contract generator: production registry differs from authority",
+			)
 		}
 	}
 	if err := ValidateMemoryRuntimeV2ProviderOrder(MemoryRuntimeV2SymbolContracts()); err != nil {
@@ -503,7 +508,11 @@ func renderMemoryRuntimeV2Artifact(
 	}
 	raw, err := json.Marshal(document)
 	if err != nil {
-		return nil, fmt.Errorf("memrt contract generator A: marshal %s: %w", descriptor.locator, err)
+		return nil, fmt.Errorf(
+			"memrt contract generator A: marshal %s: %w",
+			descriptor.locator,
+			err,
+		)
 	}
 	return append(raw, '\n'), nil
 }
@@ -556,7 +565,11 @@ func independentlyRenderMemoryRuntimeV2Artifact(
 	}
 	raw, err := json.Marshal(document)
 	if err != nil {
-		return nil, fmt.Errorf("memrt contract generator B: marshal %s: %w", descriptor.locator, err)
+		return nil, fmt.Errorf(
+			"memrt contract generator B: marshal %s: %w",
+			descriptor.locator,
+			err,
+		)
 	}
 	return append(raw, '\n'), nil
 }
@@ -569,7 +582,10 @@ func buildMemoryRuntimeV2ProviderProjection() (*memoryRuntimeV2ProviderProjectio
 		return nil, err
 	}
 	if len(symbols) != 18 {
-		return nil, fmt.Errorf("memrt contract generator: provider symbol count %d, want 18", len(symbols))
+		return nil, fmt.Errorf(
+			"memrt contract generator: provider symbol count %d, want 18",
+			len(symbols),
+		)
 	}
 	return &memoryRuntimeV2ProviderProjection{
 		ExtensionSymbolCount:   12,
@@ -597,7 +613,10 @@ func parseMemoryRuntimeV2OrderedProviderRegistry(
 	out := make([]memoryRuntimeV2ProviderSymbol, 0, 18)
 	for index, line := range lines[1:] {
 		if !strings.HasPrefix(line, "symbol|") {
-			return nil, fmt.Errorf("memory runtime v2 provider registry row %d lacks symbol prefix", index)
+			return nil, fmt.Errorf(
+				"memory runtime v2 provider registry row %d lacks symbol prefix",
+				index,
+			)
 		}
 		digestAt := strings.LastIndex(line, "|sha256:")
 		if digestAt < 0 {
@@ -605,15 +624,25 @@ func parseMemoryRuntimeV2OrderedProviderRegistry(
 		}
 		fields := strings.SplitN(strings.TrimPrefix(line[:digestAt], "symbol|"), "|", 7)
 		if len(fields) != 7 {
-			return nil, fmt.Errorf("memory runtime v2 provider registry row %d has %d fields", index, len(fields))
+			return nil, fmt.Errorf(
+				"memory runtime v2 provider registry row %d has %d fields",
+				index,
+				len(fields),
+			)
 		}
 		params, err := strconv.Atoi(fields[4])
 		if err != nil || params < 0 {
-			return nil, fmt.Errorf("memory runtime v2 provider registry row %d has invalid params", index)
+			return nil, fmt.Errorf(
+				"memory runtime v2 provider registry row %d has invalid params",
+				index,
+			)
 		}
 		returns, err := strconv.Atoi(fields[5])
 		if err != nil || returns < 0 {
-			return nil, fmt.Errorf("memory runtime v2 provider registry row %d has invalid returns", index)
+			return nil, fmt.Errorf(
+				"memory runtime v2 provider registry row %d has invalid returns",
+				index,
+			)
 		}
 		digest := line[digestAt+len("|sha256:"):]
 		if _, err := decodeMemoryRuntimeV2DigestHex(digest); err != nil {
@@ -640,7 +669,10 @@ func parseMemoryRuntimeV2OrderedProviderRegistry(
 		}
 		computed := memoryRuntimeV2ContractDigest(contract)
 		if hex.EncodeToString(computed[:]) != digest {
-			return nil, fmt.Errorf("memory runtime v2 provider registry row %d digest mismatch", index)
+			return nil, fmt.Errorf(
+				"memory runtime v2 provider registry row %d digest mismatch",
+				index,
+			)
 		}
 		out = append(out, symbol)
 	}

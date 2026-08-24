@@ -32,17 +32,25 @@ func TestCSE3009LaunchReceiptV13ReplaysC15BootstrapResources(t *testing.T) {
 	fields["source_tree_sha256"] = hex.EncodeToString(identity.SourceTreeSHA256[:])
 	fields["dirty"] = false
 	fields["capture_contract_sha256"] = hex.EncodeToString(contract.SHA256[:])
-	fields["candidate_trace_receipt_sha256"] = hex.EncodeToString(envelope.CandidateTraceReceiptSHA256[:])
+	fields["candidate_trace_receipt_sha256"] = hex.EncodeToString(
+		envelope.CandidateTraceReceiptSHA256[:],
+	)
 	fields["worker_trace_receipt_sha256"] = hex.EncodeToString(envelope.WorkerTraceReceiptSHA256[:])
 	fields["trace_receipt_pair_sha256"] = hex.EncodeToString(envelope.TraceReceiptPairSHA256[:])
 	fields["capture_ready_sha256"] = hex.EncodeToString(envelope.CaptureReadySHA256[:])
-	fields["capture_ready_accepted_sha256"] = hex.EncodeToString(receipt.CaptureReadyAcceptedSHA256[:])
+	fields["capture_ready_accepted_sha256"] = hex.EncodeToString(
+		receipt.CaptureReadyAcceptedSHA256[:],
+	)
 	fields["capture_ready_accepted_sent_monotonic_ns_u64"] = "1000"
 	fields["terminal_deadline_monotonic_ns_u64"] = "50000000"
 	fields["pre_envelope_sensitive_rights_count"] = 0
 	fields["capability_release_stage"] = "AFTER_CAPTURE_READY_ACCEPTED"
-	fields["bootstrap_capability_envelope_sha256"] = hex.EncodeToString(receipt.BootstrapEnvelopeSHA256[:])
-	fields["bootstrap_capability_descriptor_table_sha256"] = hex.EncodeToString(receipt.DescriptorTableSHA256[:])
+	fields["bootstrap_capability_envelope_sha256"] = hex.EncodeToString(
+		receipt.BootstrapEnvelopeSHA256[:],
+	)
+	fields["bootstrap_capability_descriptor_table_sha256"] = hex.EncodeToString(
+		receipt.DescriptorTableSHA256[:],
+	)
 	identities := make([]string, len(envelope.Rows))
 	for index, row := range envelope.Rows {
 		identities[index] = hex.EncodeToString(row.ObjectIdentitySHA256[:])
@@ -52,7 +60,9 @@ func TestCSE3009LaunchReceiptV13ReplaysC15BootstrapResources(t *testing.T) {
 	fields["capture_worker_identity_sha256"] = hex.EncodeToString(envelope.WorkerIdentitySHA256[:])
 	fields["candidate_identity_sha256"] = hex.EncodeToString(envelope.CandidateIdentitySHA256[:])
 	fields["proc_binding_sha256"] = hex.EncodeToString(receipt.ProcBindingSHA256[:])
-	fields["proc_transfer_channel_pair_sha256"] = hex.EncodeToString(receipt.ProcTransferChannelPairSHA256[:])
+	fields["proc_transfer_channel_pair_sha256"] = hex.EncodeToString(
+		receipt.ProcTransferChannelPairSHA256[:],
+	)
 	if err := ValidateBootstrapResourceLaunchFieldsV13(
 		contract,
 		canonicalJSONV6(t, fields),
@@ -331,19 +341,36 @@ func launchReceiptV13ReservationFixture(
 		"source_tree_sha256":      hex.EncodeToString(identity.SourceTreeSHA256[:]),
 		"dirty":                   false,
 		"capture_contract_sha256": hex.EncodeToString(contract.SHA256[:]),
-		"candidate_private_sink_reservation_sha256":           hex.EncodeToString(reservationSHA256[:]),
-		"candidate_receipt_sink_adoption_sha256":              hex.EncodeToString(adoptionSHA256[:]),
-		"candidate_receipt_seal_readback_hex":                 hex.EncodeToString(readbackWire),
-		"candidate_receipt_seal_readback_sha256":              hex.EncodeToString(readbackSHA256[:]),
-		"bootstrap_capability_commit_sha256":                  hex.EncodeToString(readback.BootstrapCommitSHA256[:]),
-		"bootstrap_capability_identity_sha256s":               identities,
-		"bootstrap_reservation_replay_profile":                launchReceiptV13ProfileFixture(t, "bootstrap_reservation_replay_profile"),
-		"bootstrap_capability_transaction_status":             "READY_ACCEPTED_BOTH_PREPARED_BOTH_COMMITTED",
-		"bootstrap_capability_packet_order":                   append([]string(nil), bootstrapCapabilityPacketOrderV10...),
-		"candidate_receipt_sealed_before_proc_open":           true,
-		"proc_binding_received_monotonic_ns_u64":              "300",
-		"candidate_seccomp_profile_sha256":                    hex.EncodeToString(candidatePolicy[:]),
-		"terminal_callsite_manifest_sha256":                   hex.EncodeToString(manifestSHA256[:]),
+		"candidate_private_sink_reservation_sha256": hex.EncodeToString(
+			reservationSHA256[:],
+		),
+		"candidate_receipt_sink_adoption_sha256": hex.EncodeToString(
+			adoptionSHA256[:],
+		),
+		"candidate_receipt_seal_readback_hex": hex.EncodeToString(readbackWire),
+		"candidate_receipt_seal_readback_sha256": hex.EncodeToString(
+			readbackSHA256[:],
+		),
+		"bootstrap_capability_commit_sha256": hex.EncodeToString(
+			readback.BootstrapCommitSHA256[:],
+		),
+		"bootstrap_capability_identity_sha256s": identities,
+		"bootstrap_reservation_replay_profile": launchReceiptV13ProfileFixture(
+			t,
+			"bootstrap_reservation_replay_profile",
+		),
+		"bootstrap_capability_transaction_status": "READY_ACCEPTED_BOTH_PREPARED_BOTH_COMMITTED",
+		"bootstrap_capability_packet_order": append(
+			[]string(nil),
+			bootstrapCapabilityPacketOrderV10...),
+		"candidate_receipt_sealed_before_proc_open": true,
+		"proc_binding_received_monotonic_ns_u64":    "300",
+		"candidate_seccomp_profile_sha256": hex.EncodeToString(
+			candidatePolicy[:],
+		),
+		"terminal_callsite_manifest_sha256": hex.EncodeToString(
+			manifestSHA256[:],
+		),
 		"candidate_control_channel_closed_before_receipt_use": true,
 	}
 }

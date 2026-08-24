@@ -101,6 +101,162 @@ uses mem:
 	}
 }
 
+func TestCallABIV3TransportsBorrowedRawPointerBoundsAcrossDirectCall(t *testing.T) {
+	checked := checkCallableProgram(t, `
+func score_cell(base: borrow ptr, memory_cap: cap.mem) -> Int
+uses mem:
+    unsafe:
+        let cell: ptr = core.ptr_add(base, 4, memory_cap)
+        return core.load_i32(cell, memory_cap)
+    return 0
+
+func probe() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let memory_cap = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(memory_cap)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            allocator,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(allocation)
+        return score_cell(base, memory_cap)
+    return 0
+
+func main() -> Int:
+    return 0
+`)
+	prog, err := lowerTestProgramWithOptions(checked, Options{
+		Target:                   "linux-x64",
+		CanonicalReleaseLowering: true,
+		PhysicalOwnerTokenABI:    true,
+	})
+	if err != nil {
+		t.Fatalf("Lower raw-bounds CallABI v3: %v", err)
+	}
+	if err := VerifyProgram(prog); err != nil {
+		t.Fatalf("VerifyProgram raw-bounds CallABI v3: %v", err)
+	}
+
+	score := findIRFuncByName(t, prog.Funcs, "score_cell")
+	if score.SourceValueBaseLocal != 4 || score.ParamSlots != 6 {
+		t.Fatalf("raw-bounds callee layout = %#v", score)
+	}
+	foundRawAccess := false
+	for _, instr := range score.Instrs {
+		if instr.Kind != ir.IRPtrAdd && instr.Kind != ir.IRMemReadI32Offset {
+			continue
+		}
+		if !instr.HasMemoryRawBounds || instr.MemoryRawBaseLocal != 2 ||
+			instr.MemoryRawUsableLocal != 3 {
+			t.Fatalf("callee raw access bounds = %#v", instr)
+		}
+		foundRawAccess = true
+	}
+	if !foundRawAccess {
+		t.Fatalf("callee has no exact raw access: %#v", score.Instrs)
+	}
+
+	probe := findIRFuncByName(t, prog.Funcs, "probe")
+	for index, instr := range probe.Instrs {
+		if instr.Kind != ir.IRCall || instr.Name != "score_cell" {
+			continue
+		}
+		if instr.ArgSlots != score.ParamSlots || index < 6 {
+			t.Fatalf("raw-bounds direct call = %#v", instr)
+		}
+		wantPrefix := []int{
+			probe.MemoryDomainLocal,
+			probe.AllocatorAuthorityLocal,
+		}
+		for offset, want := range wantPrefix {
+			operand := probe.Instrs[index-6+offset]
+			if operand.Kind != ir.IRLoadLocal || operand.Local != want {
+				t.Fatalf(
+					"raw-bounds call prefix[%d] = %#v, want local %d",
+					offset,
+					operand,
+					want,
+				)
+			}
+		}
+		for offset := 2; offset < 6; offset++ {
+			if probe.Instrs[index-6+offset].Kind != ir.IRLoadLocal {
+				t.Fatalf(
+					"raw-bounds call operand[%d] = %#v",
+					offset,
+					probe.Instrs[index-6+offset],
+				)
+			}
+		}
+		return
+	}
+	t.Fatalf("probe has no score_cell call: %#v", probe.Instrs)
+}
+
+func TestCallABIV3TransportsBorrowedStructPointerBounds(t *testing.T) {
+	checked := checkCallableProgram(t, `
+struct PtrBox:
+    raw: ptr
+
+func score_box(box: borrow PtrBox, offset: Int) -> Int
+uses capability, mem:
+    unsafe:
+        let memory_cap = core.cap_mem()
+        let cell: ptr = core.ptr_add(box.raw, offset, memory_cap)
+        return core.load_i32(cell, memory_cap)
+    return 0
+
+func probe() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let memory_cap = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(memory_cap)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            allocator,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(allocation)
+        return score_box(PtrBox(raw: base), 4)
+    return 0
+
+func main() -> Int:
+    return 0
+`)
+	prog, err := lowerTestProgramWithOptions(checked, Options{
+		Target:                   "linux-x64",
+		CanonicalReleaseLowering: true,
+		PhysicalOwnerTokenABI:    true,
+	})
+	if err != nil {
+		t.Fatalf("Lower aggregate raw-bounds CallABI v3: %v", err)
+	}
+	if err := VerifyProgram(prog); err != nil {
+		t.Fatalf("VerifyProgram aggregate raw-bounds CallABI v3: %v", err)
+	}
+
+	score := findIRFuncByName(t, prog.Funcs, "score_box")
+	if score.SourceValueBaseLocal != 4 || score.ParamSlots != 6 {
+		t.Fatalf("aggregate raw-bounds callee layout = %#v", score)
+	}
+	foundRawAccess := false
+	for _, instr := range score.Instrs {
+		if instr.Kind != ir.IRPtrAdd && instr.Kind != ir.IRMemReadI32Offset {
+			continue
+		}
+		if !instr.HasMemoryRawBounds || instr.MemoryRawBaseLocal != 2 ||
+			instr.MemoryRawUsableLocal != 3 {
+			t.Fatalf("aggregate callee raw access bounds = %#v", instr)
+		}
+		foundRawAccess = true
+	}
+	if !foundRawAccess {
+		t.Fatalf("aggregate callee has no exact raw access: %#v", score.Instrs)
+	}
+}
+
 func TestCallABIV3SRetKeepsBackendBufferBeforeHiddenBinding(t *testing.T) {
 	checked := checkCallableProgram(t, `
 struct Eleven:
@@ -292,7 +448,11 @@ uses mem:
 	mightFail := findIRFuncByName(t, prog.Funcs, "might_fail")
 	relay := findIRFuncByName(t, prog.Funcs, "relay")
 	if mightFail.ReturnSlots != 3 || relay.ReturnSlots != 3 {
-		t.Fatalf("throwing physical return slots = %d/%d, want 3/3", mightFail.ReturnSlots, relay.ReturnSlots)
+		t.Fatalf(
+			"throwing physical return slots = %d/%d, want 3/3",
+			mightFail.ReturnSlots,
+			relay.ReturnSlots,
+		)
 	}
 	for _, instr := range relay.Instrs {
 		if instr.Kind == ir.IRCall && instr.Name == "might_fail" {

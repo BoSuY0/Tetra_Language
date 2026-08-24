@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	LinuxX64CallABISchemaV3          = "tetra.call-abi.linux-x64.v3"
-	CallableTypeContractSchemaV3     = "tetra.call-abi.callable-type.v3"
-	MemoryCallABIContractDigestV3    = "b20981d996e1cae64c91e0fdb9a17f7aadcb07addae7e01eccc4990eaee9075e"
+	LinuxX64CallABISchemaV3       = "tetra.call-abi.linux-x64.v3"
+	CallableTypeContractSchemaV3  = "tetra.call-abi.callable-type.v3"
+	MemoryCallABIContractDigestV3 = "a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e" +
+		"1ba337877064"
 	LinuxX64NoMemoryBindingSlotV3    = -1
 	LinuxX64MemoryBindingSlotCountV3 = 2
 )
@@ -63,6 +64,8 @@ type LinuxX64CallABIRequestV3 struct {
 	Throws                        bool
 	OwnerTokens                   OwnerTokenABIContractV1
 	RequiresMemDomain             bool
+	RawPointerBoundsParams        []int
+	RawPointerBoundsLeaves        []LinuxX64RawPointerParamV3
 	LogicalFunctionContractDigest string
 }
 
@@ -147,32 +150,51 @@ func DeriveLogicalCallABIDigestV3(request LogicalCallABIRequestV3) (string, erro
 }
 
 type LinuxX64CallABIV3 struct {
-	Schema                        string                     `json:"schema"`
-	MemoryCallABIContract         string                     `json:"memory_call_abi_contract"`
-	LogicalFunctionContractDigest string                     `json:"logical_function_contract_digest"`
-	ParamLayouts                  []LinuxX64ParamLayoutV2    `json:"param_layouts,omitempty"`
-	SourceParamCount              int                        `json:"source_param_count"`
-	ParamValueSlots               int                        `json:"param_value_slots"`
-	ResultValueSlots              int                        `json:"result_value_slots"`
-	InoutValueSlots               int                        `json:"inout_value_slots"`
-	ErrorValueSlots               int                        `json:"error_value_slots"`
-	Throws                        bool                       `json:"throws"`
-	RequiresMemDomain             bool                       `json:"requires_mem_domain"`
-	MemoryDomainSlot              int                        `json:"memory_domain_slot"`
-	AllocatorAuthoritySlot        int                        `json:"allocator_authority_slot"`
-	SourceValueBaseSlot           int                        `json:"source_value_base_slot"`
-	OwnerTokens                   OwnerTokenABIContractV1    `json:"owner_tokens"`
-	ParamTokenSlots               []LinuxX64ParamTokenSlotV2 `json:"param_token_slots,omitempty"`
-	PhysicalParamSlots            int                        `json:"physical_param_slots"`
-	ResultSlots                   []LinuxX64ReturnSlotV2     `json:"result_slots,omitempty"`
-	ResultSlotCount               int                        `json:"result_slot_count"`
-	StatusSlot                    int                        `json:"status_slot"`
-	Transport                     LinuxX64ReturnTransportV2  `json:"transport"`
-	RegisterReturnSlots           int                        `json:"register_return_slots"`
-	SRetFrame                     *LinuxX64SRetFrameV2       `json:"sret_frame,omitempty"`
-	LogicalDigest                 string                     `json:"logical_digest"`
-	PhysicalDigest                string                     `json:"physical_digest"`
-	Digest                        string                     `json:"digest"`
+	Schema                string `json:"schema"`
+	MemoryCallABIContract string `json:"memory_call_abi_contract"`
+	// line-length: ignore-next-line
+	LogicalFunctionContractDigest string                       `json:"logical_function_contract_digest"`
+	ParamLayouts                  []LinuxX64ParamLayoutV2      `json:"param_layouts,omitempty"`
+	SourceParamCount              int                          `json:"source_param_count"`
+	ParamValueSlots               int                          `json:"param_value_slots"`
+	ResultValueSlots              int                          `json:"result_value_slots"`
+	InoutValueSlots               int                          `json:"inout_value_slots"`
+	ErrorValueSlots               int                          `json:"error_value_slots"`
+	Throws                        bool                         `json:"throws"`
+	RequiresMemDomain             bool                         `json:"requires_mem_domain"`
+	MemoryDomainSlot              int                          `json:"memory_domain_slot"`
+	AllocatorAuthoritySlot        int                          `json:"allocator_authority_slot"`
+	RawPointerBounds              []LinuxX64RawPointerBoundsV3 `json:"raw_pointer_bounds,omitempty"`
+	SourceValueBaseSlot           int                          `json:"source_value_base_slot"`
+	OwnerTokens                   OwnerTokenABIContractV1      `json:"owner_tokens"`
+	ParamTokenSlots               []LinuxX64ParamTokenSlotV2   `json:"param_token_slots,omitempty"`
+	PhysicalParamSlots            int                          `json:"physical_param_slots"`
+	ResultSlots                   []LinuxX64ReturnSlotV2       `json:"result_slots,omitempty"`
+	ResultSlotCount               int                          `json:"result_slot_count"`
+	StatusSlot                    int                          `json:"status_slot"`
+	Transport                     LinuxX64ReturnTransportV2    `json:"transport"`
+	RegisterReturnSlots           int                          `json:"register_return_slots"`
+	SRetFrame                     *LinuxX64SRetFrameV2         `json:"sret_frame,omitempty"`
+	LogicalDigest                 string                       `json:"logical_digest"`
+	PhysicalDigest                string                       `json:"physical_digest"`
+	Digest                        string                       `json:"digest"`
+}
+
+// LinuxX64RawPointerBoundsV3 identifies the immutable base/usable pair that
+// accompanies one borrowed raw-pointer source parameter. The pair is a hidden
+// physical prefix. It is not a source-visible value.
+type LinuxX64RawPointerBoundsV3 struct {
+	ParamIndex int `json:"param_index"`
+	ValueSlot  int `json:"value_slot"`
+	BaseSlot   int `json:"base_slot"`
+	UsableSlot int `json:"usable_slot"`
+}
+
+// LinuxX64RawPointerParamV3 names one pointer leaf in a source parameter.
+// ValueSlot is relative to that parameter's flattened source-value layout.
+type LinuxX64RawPointerParamV3 struct {
+	ParamIndex int `json:"param_index"`
+	ValueSlot  int `json:"value_slot"`
 }
 
 func DeriveLinuxX64CallABIV3(
@@ -200,6 +222,17 @@ func DeriveLinuxX64CallABIV3(
 			strings.ReplaceAll(err.Error(), "v2", "v3"),
 		)
 	}
+	rawPointerBounds, err := requestedRawPointerBoundsV3(request)
+	if err != nil {
+		return LinuxX64CallABIV3{}, err
+	}
+	if err := validateRawPointerBoundsParamsV3(
+		rawPointerBounds,
+		request.ParamLayouts,
+		request.RequiresMemDomain,
+	); err != nil {
+		return LinuxX64CallABIV3{}, err
+	}
 
 	hiddenSRet := 0
 	if base.SRetFrame != nil {
@@ -209,9 +242,22 @@ func DeriveLinuxX64CallABIV3(
 	if request.RequiresMemDomain {
 		memorySlots = LinuxX64MemoryBindingSlotCountV3
 	}
+	rawPointerBoundsSlots := len(rawPointerBounds) * 2
+	hiddenPrefixSlots, err := checkedLinuxX64BoundedSlotAddV2(
+		memorySlots,
+		rawPointerBoundsSlots,
+		LinuxX64PhysicalParamSlotLimitV2,
+		"hidden physical parameter slots",
+	)
+	if err != nil {
+		return LinuxX64CallABIV3{}, fmt.Errorf(
+			"%s",
+			strings.ReplaceAll(err.Error(), "v2", "v3"),
+		)
+	}
 	physicalParamSlots, err := checkedLinuxX64BoundedSlotAddV2(
 		base.PhysicalParamSlots,
-		memorySlots,
+		hiddenPrefixSlots,
 		LinuxX64PhysicalParamSlotLimitV2,
 		"physical parameter slots",
 	)
@@ -235,7 +281,7 @@ func DeriveLinuxX64CallABIV3(
 		RequiresMemDomain:             request.RequiresMemDomain,
 		MemoryDomainSlot:              LinuxX64NoMemoryBindingSlotV3,
 		AllocatorAuthoritySlot:        LinuxX64NoMemoryBindingSlotV3,
-		SourceValueBaseSlot:           hiddenSRet + memorySlots,
+		SourceValueBaseSlot:           hiddenSRet + hiddenPrefixSlots,
 		OwnerTokens:                   cloneOwnerTokenContractV1(base.OwnerTokens),
 		PhysicalParamSlots:            physicalParamSlots,
 		ResultSlots:                   cloneLinuxX64ReturnSlotsV2(base.ResultSlots),
@@ -249,11 +295,26 @@ func DeriveLinuxX64CallABIV3(
 		abi.MemoryDomainSlot = hiddenSRet
 		abi.AllocatorAuthoritySlot = hiddenSRet + 1
 	}
+	if len(rawPointerBounds) > 0 {
+		abi.RawPointerBounds = make(
+			[]LinuxX64RawPointerBoundsV3,
+			len(rawPointerBounds),
+		)
+		baseSlot := hiddenSRet + memorySlots
+		for index, param := range rawPointerBounds {
+			abi.RawPointerBounds[index] = LinuxX64RawPointerBoundsV3{
+				ParamIndex: param.ParamIndex,
+				ValueSlot:  param.ValueSlot,
+				BaseSlot:   baseSlot + index*2,
+				UsableSlot: baseSlot + index*2 + 1,
+			}
+		}
+	}
 	if len(base.ParamTokenSlots) > 0 {
 		abi.ParamTokenSlots = make([]LinuxX64ParamTokenSlotV2, len(base.ParamTokenSlots))
 		for i, slot := range base.ParamTokenSlots {
 			abi.ParamTokenSlots[i] = slot
-			abi.ParamTokenSlots[i].Slot += memorySlots
+			abi.ParamTokenSlots[i].Slot += hiddenPrefixSlots
 		}
 	}
 	abi.LogicalDigest = logicalDigest
@@ -285,6 +346,7 @@ func ValidateLinuxX64CallABIV3(abi LinuxX64CallABIV3) error {
 		Throws:                        abi.Throws,
 		OwnerTokens:                   cloneOwnerTokenContractV1(abi.OwnerTokens),
 		RequiresMemDomain:             abi.RequiresMemDomain,
+		RawPointerBoundsLeaves:        rawPointerBoundsParamsV3(abi.RawPointerBounds),
 		LogicalFunctionContractDigest: abi.LogicalFunctionContractDigest,
 	})
 	if err != nil {
@@ -294,6 +356,96 @@ func ValidateLinuxX64CallABIV3(abi LinuxX64CallABIV3) error {
 		return fmt.Errorf("callabi: linux-x64 v3 contract is not canonical")
 	}
 	return nil
+}
+
+func validateRawPointerBoundsParamsV3(
+	params []LinuxX64RawPointerParamV3,
+	layouts []LinuxX64ParamLayoutV2,
+	requiresMemDomain bool,
+) error {
+	if len(params) > 0 && !requiresMemDomain {
+		return fmt.Errorf(
+			"callabi v3: raw pointer bounds require a memory domain binding",
+		)
+	}
+	for index, param := range params {
+		if param.ParamIndex < 0 || param.ParamIndex >= len(layouts) {
+			return fmt.Errorf(
+				"callabi v3: raw pointer bounds parameter %d is out of range",
+				param.ParamIndex,
+			)
+		}
+		if param.ValueSlot < 0 {
+			return fmt.Errorf(
+				"callabi v3: raw pointer bounds value slot is negative",
+			)
+		}
+		if index > 0 && !rawPointerParamLessV3(params[index-1], param) {
+			return fmt.Errorf(
+				"callabi v3: raw pointer bounds leaves are not a canonical set",
+			)
+		}
+		layout := layouts[param.ParamIndex]
+		if layout.Mode != LinuxX64ParamInputV2 ||
+			param.ValueSlot >= layout.InputValueSlots {
+			return fmt.Errorf(
+				("callabi v3: raw pointer bounds parameter %d value slot %d " +
+					"is not an input slot"),
+				param.ParamIndex,
+				param.ValueSlot,
+			)
+		}
+	}
+	return nil
+}
+
+func rawPointerBoundsParamsV3(
+	bounds []LinuxX64RawPointerBoundsV3,
+) []LinuxX64RawPointerParamV3 {
+	if len(bounds) == 0 {
+		return nil
+	}
+	params := make([]LinuxX64RawPointerParamV3, len(bounds))
+	for index, binding := range bounds {
+		params[index] = LinuxX64RawPointerParamV3{
+			ParamIndex: binding.ParamIndex,
+			ValueSlot:  binding.ValueSlot,
+		}
+	}
+	return params
+}
+
+func requestedRawPointerBoundsV3(
+	request LinuxX64CallABIRequestV3,
+) ([]LinuxX64RawPointerParamV3, error) {
+	if len(request.RawPointerBoundsParams) != 0 &&
+		len(request.RawPointerBoundsLeaves) != 0 {
+		return nil, fmt.Errorf(
+			"callabi v3: raw pointer bounds use two request representations",
+		)
+	}
+	if len(request.RawPointerBoundsLeaves) != 0 {
+		return append(
+			[]LinuxX64RawPointerParamV3(nil),
+			request.RawPointerBoundsLeaves...,
+		), nil
+	}
+	params := make(
+		[]LinuxX64RawPointerParamV3,
+		len(request.RawPointerBoundsParams),
+	)
+	for index, paramIndex := range request.RawPointerBoundsParams {
+		params[index] = LinuxX64RawPointerParamV3{ParamIndex: paramIndex}
+	}
+	return params, nil
+}
+
+func rawPointerParamLessV3(
+	left LinuxX64RawPointerParamV3,
+	right LinuxX64RawPointerParamV3,
+) bool {
+	return left.ParamIndex < right.ParamIndex ||
+		left.ParamIndex == right.ParamIndex && left.ValueSlot < right.ValueSlot
 }
 
 func ValidateExternalMemoryCallABIV3(external bool, effects []string) error {

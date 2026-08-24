@@ -1647,6 +1647,9 @@ func runSmoke(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	if tgt.Triple == "linux-x64" {
+		opt.MemoryRuntimeV2 = true
+	}
 	report := smokeReport{
 		Timestamp:    time.Now().UTC().Format(time.RFC3339),
 		Target:       tgt.Triple,
@@ -2457,30 +2460,97 @@ func smokeCases(islandsDebug bool) []smokeCase {
 
 func smokeCasesForTarget(islandsDebug bool, tgt ctarget.Target) []smokeCase {
 	if tgt.Triple == "wasm32-wasi" {
-		return smokeRegistryCases(smokeSourceSetWasmWASIBuildOnly)
+		return smokeCasesWithTargetDiagnostics(
+			smokeRegistryCases(smokeSourceSetWasmWASIBuildOnly),
+			tgt,
+		)
 	}
 	if tgt.Triple == "wasm32-web" {
-		return smokeRegistryCases(smokeSourceSetWasmBuildOnly)
+		return smokeCasesWithTargetDiagnostics(
+			smokeRegistryCases(smokeSourceSetWasmBuildOnly),
+			tgt,
+		)
 	}
-	cases := smokeCases(islandsDebug)
-	switch tgt.Triple {
-	case "macos-x64", "windows-x64":
-		for i := range cases {
-			if cases[i].name == "core_filesystem_smoke" {
-				cases[i].expectedDiagnostic = "filesystem runtime not supported on " + tgt.Triple
-			}
-			if smokeCaseUsesSurfaceRuntime(cases[i].name) {
-				cases[i].expectedDiagnostic = "surface runtime not supported on " + tgt.Triple
-			}
+	return smokeCasesWithTargetDiagnostics(smokeCases(islandsDebug), tgt)
+}
+
+func smokeCasesWithTargetDiagnostics(cases []smokeCase, tgt ctarget.Target) []smokeCase {
+	for i := range cases {
+		if diagnostic := smokeExpectedTargetDiagnostic(cases[i].name, tgt); diagnostic != "" {
+			cases[i].expectedDiagnostic = diagnostic
 		}
 	}
 	return cases
 }
 
-func smokeCaseUsesSurfaceRuntime(name string) bool {
+func smokeExpectedTargetDiagnostic(name string, tgt ctarget.Target) string {
+	callABIDiagnostic := "target \"" + tgt.Triple +
+		"\" has no physical adapter for hidden Memory or owner-token CallABI v3"
+	if tgt.Triple == "wasm32-wasi" {
+		if name == "core_slices_smoke" {
+			return callABIDiagnostic
+		}
+		return ""
+	}
+	if tgt.Triple == "wasm32-web" {
+		switch name {
+		case "core_slices_smoke", "surface_counter", "surface_text_input":
+			return callABIDiagnostic
+		default:
+			return ""
+		}
+	}
+	if tgt.Triple == "linux-x64" {
+		switch name {
+		case "islands_hello", "islands_i32", "islands_overflow",
+			"flow_islands_smoke", "for_collection_smoke",
+			"for_collection_u8_smoke", "core_slices_smoke":
+			return "ISLANDV2001 target \"linux-x64\""
+		case "async_smoke", "core_async_smoke":
+			return "ASYNCV1001 target \"linux-x64\""
+		case "core_collections_smoke", "core_component_smoke",
+			"core_serialization_smoke", "core_crypto_smoke",
+			"surface_counter", "surface_text_input",
+			"surface_migration_ui_web_smoke",
+			"surface_migration_ui_native_shell_smoke",
+			"surface_migration_dogfood_web_ui":
+			return "canonical release lowering"
+		default:
+			return ""
+		}
+	}
+	if tgt.Triple != "macos-x64" && tgt.Triple != "windows-x64" {
+		return ""
+	}
+	if name == "core_filesystem_smoke" {
+		return "filesystem runtime not supported on " + tgt.Triple
+	}
 	switch name {
-	case "core_component_smoke",
-		"surface_counter",
+	case "async_smoke", "core_async_smoke":
+		return "ASYNCV1001 target \"" + tgt.Triple + "\""
+	case "actor_sleep_pingpong", "task_smoke", "time_sleep_smoke",
+		"task_sleep_deadline_smoke", "task_join_wait_smoke",
+		"task_group_cancel_smoke", "task_group_lifecycle_smoke",
+		"deadline_aware_waits_smoke", "wait_composition_smoke",
+		"dogfood_actor_task":
+		return "kernel memrt binding requires linux-x64"
+	}
+	if smokeCaseRequiresPhysicalCallABI(name) {
+		return callABIDiagnostic
+	}
+	return ""
+}
+
+func smokeCaseRequiresPhysicalCallABI(name string) bool {
+	switch name {
+	case "islands_hello", "islands_i32", "islands_overflow",
+		"mmio_smoke", "cap_mem_smoke", "memset_smoke",
+		"flow_islands_smoke", "flow_unsafe_cap_mem_smoke",
+		"for_collection_smoke", "for_collection_u8_smoke",
+		"effects_mem_smoke", "core_memory_smoke", "core_slices_smoke",
+		"core_io_smoke", "core_collections_smoke", "core_component_smoke",
+		"core_serialization_smoke", "core_crypto_smoke",
+		"core_capability_smoke", "surface_counter",
 		"surface_text_input",
 		"surface_migration_ui_web_smoke",
 		"surface_migration_ui_native_shell_smoke",

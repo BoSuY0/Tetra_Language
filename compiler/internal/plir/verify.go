@@ -2170,6 +2170,10 @@ func verifyProofWiring(
 		}
 		guards[guard.ID] = guard
 	}
+	var dominators dominatorMatrix
+	if len(fn.ProofUses) != 0 {
+		dominators = computeDominatorMatrix(fn)
+	}
 	for _, use := range fn.ProofUses {
 		guard, ok := guards[use.ProofID]
 		if !ok {
@@ -2204,7 +2208,7 @@ func verifyProofWiring(
 				)
 			}
 		}
-		if !Dominates(fn, guard.Block, use.Block) {
+		if !dominators.dominates(guard.Block, use.Block) {
 			return nil, fmt.Errorf(
 				"plir verifier: %s proof id %q guard block %q does not dominate use block %q",
 				fn.Name,
@@ -2844,12 +2848,18 @@ func indexOfString(values []string, want string) int {
 }
 
 func DominatorRows(fn Function) []DominatorRow {
-	sets := computeDominators(fn)
-	rows := make([]DominatorRow, 0, len(sets))
+	dominators := computeDominatorMatrix(fn)
+	rows := make([]DominatorRow, 0, len(dominators.index))
 	for _, block := range fn.Blocks {
-		doms := make([]string, 0, len(sets[block.ID]))
-		for dom := range sets[block.ID] {
-			doms = append(doms, dom)
+		blockIndex, ok := dominators.index[block.ID]
+		if !ok {
+			continue
+		}
+		doms := make([]string, 0)
+		for index, id := range dominators.ids {
+			if dominators.contains(blockIndex, index) {
+				doms = append(doms, id)
+			}
 		}
 		sort.Strings(doms)
 		rows = append(rows, DominatorRow{Block: block.ID, Dominators: doms})
@@ -2861,17 +2871,23 @@ func Dominates(fn Function, dominator string, block string) bool {
 	if dominator == "" || block == "" {
 		return false
 	}
-	sets := computeDominators(fn)
-	return sets[block][dominator]
+	return computeDominatorMatrix(fn).dominates(dominator, block)
 }
 
-func computeDominators(fn Function) map[string]map[string]bool {
-	blocks := map[string]BasicBlock{}
-	all := map[string]bool{}
+type dominatorMatrix struct {
+	ids   []string
+	index map[string]int
+	rows  [][]uint64
+}
+
+func computeDominatorMatrix(fn Function) dominatorMatrix {
+	matrix := dominatorMatrix{index: make(map[string]int, len(fn.Blocks))}
 	entry := ""
 	for _, block := range fn.Blocks {
-		blocks[block.ID] = block
-		all[block.ID] = true
+		if _, exists := matrix.index[block.ID]; !exists {
+			matrix.index[block.ID] = len(matrix.ids)
+			matrix.ids = append(matrix.ids, block.ID)
+		}
 		if block.Entry && entry == "" {
 			entry = block.ID
 		}
@@ -2879,13 +2895,22 @@ func computeDominators(fn Function) map[string]map[string]bool {
 	if entry == "" && len(fn.Blocks) > 0 {
 		entry = fn.Blocks[0].ID
 	}
-	doms := map[string]map[string]bool{}
-	for id := range blocks {
-		doms[id] = cloneStringSet(all)
+	wordCount := (len(matrix.ids) + 63) / 64
+	matrix.rows = make([][]uint64, len(matrix.ids))
+	for index := range matrix.rows {
+		matrix.rows[index] = make([]uint64, wordCount)
+		for word := range matrix.rows[index] {
+			matrix.rows[index][word] = ^uint64(0)
+		}
+		if remainder := len(matrix.ids) % 64; remainder != 0 && wordCount != 0 {
+			matrix.rows[index][wordCount-1] = uint64(1)<<remainder - 1
+		}
 	}
-	if entry != "" {
-		doms[entry] = map[string]bool{entry: true}
+	if entryIndex, ok := matrix.index[entry]; ok {
+		zeroUint64s(matrix.rows[entryIndex])
+		matrix.set(entryIndex, entryIndex)
 	}
+	next := make([]uint64, wordCount)
 	changed := true
 	for changed {
 		changed = false
@@ -2893,57 +2918,85 @@ func computeDominators(fn Function) map[string]map[string]bool {
 			if block.ID == entry {
 				continue
 			}
-			next := cloneStringSet(all)
+			blockIndex, ok := matrix.index[block.ID]
+			if !ok {
+				continue
+			}
 			if len(block.Preds) == 0 {
-				next = map[string]bool{}
+				zeroUint64s(next)
+			} else {
+				for word := range next {
+					next[word] = ^uint64(0)
+				}
+				if remainder := len(matrix.ids) % 64; remainder != 0 && wordCount != 0 {
+					next[wordCount-1] = uint64(1)<<remainder - 1
+				}
 			}
 			for i, pred := range block.Preds {
-				predSet, ok := doms[pred]
+				predIndex, ok := matrix.index[pred]
 				if !ok {
 					continue
 				}
 				if i == 0 {
-					next = cloneStringSet(predSet)
+					copy(next, matrix.rows[predIndex])
 					continue
 				}
-				next = intersectStringSets(next, predSet)
+				for word := range next {
+					next[word] &= matrix.rows[predIndex][word]
+				}
 			}
-			next[block.ID] = true
-			if !equalStringSets(doms[block.ID], next) {
-				doms[block.ID] = next
+			if wordCount != 0 {
+				next[blockIndex/64] |= uint64(1) << uint(blockIndex%64)
+			}
+			if !equalUint64Slices(matrix.rows[blockIndex], next) {
+				copy(matrix.rows[blockIndex], next)
 				changed = true
 			}
 		}
 	}
-	return doms
+	return matrix
 }
 
-func cloneStringSet(in map[string]bool) map[string]bool {
-	out := make(map[string]bool, len(in))
-	for key, value := range in {
-		out[key] = value
+func (matrix dominatorMatrix) set(blockIndex int, dominatorIndex int) {
+	if blockIndex < 0 || blockIndex >= len(matrix.rows) ||
+		dominatorIndex < 0 || dominatorIndex >= len(matrix.ids) {
+		return
 	}
-	return out
+	matrix.rows[blockIndex][dominatorIndex/64] |= uint64(1) << uint(dominatorIndex%64)
 }
 
-func intersectStringSets(left map[string]bool, right map[string]bool) map[string]bool {
-	out := map[string]bool{}
-	for key := range left {
-		if right[key] {
-			out[key] = true
-		}
+func (matrix dominatorMatrix) contains(blockIndex int, dominatorIndex int) bool {
+	if blockIndex < 0 || blockIndex >= len(matrix.rows) ||
+		dominatorIndex < 0 || dominatorIndex >= len(matrix.ids) {
+		return false
 	}
-	return out
+	return matrix.rows[blockIndex][dominatorIndex/64]&
+		(uint64(1)<<uint(dominatorIndex%64)) != 0
 }
 
-func equalStringSets(left map[string]bool, right map[string]bool) bool {
+func (matrix dominatorMatrix) dominates(dominator string, block string) bool {
+	dominatorIndex, dominatorOK := matrix.index[dominator]
+	blockIndex, blockOK := matrix.index[block]
+	if !dominatorOK || !blockOK {
+		return false
+	}
+	return matrix.contains(blockIndex, dominatorIndex)
+}
+
+func equalUint64Slices(left []uint64, right []uint64) bool {
 	if len(left) != len(right) {
 		return false
 	}
-	for key, value := range left {
-		if right[key] != value {
+	for index := range left {
+		if left[index] != right[index] {
 			return false
 		}
 	}
 	return true
+}
+
+func zeroUint64s(values []uint64) {
+	for index := range values {
+		values[index] = 0
+	}
 }

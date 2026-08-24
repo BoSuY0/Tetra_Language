@@ -373,6 +373,73 @@ func TestRunAllowsURLAndChecksumExceptions(t *testing.T) {
 	}
 }
 
+func TestRunAllowsValidJSONDocuments(t *testing.T) {
+	value := strings.Repeat("x", 110)
+	tests := []struct {
+		name    string
+		content string
+	}{
+		{name: "canonical", content: `{"contract":"` + value + `"}`},
+		{name: "formatted scalar", content: "{\n  \"contract\": \"" + value + "\"\n}\n"},
+		{name: "compact structure", content: `{"contract":{"nested":"` + value + `"}}`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, dir, filepath.Join("docs", "contract.json"), test.content)
+			var stdout, stderr bytes.Buffer
+			exitCode := runLineLength(
+				[]string{"--root", "docs", "--max", "100"},
+				&stdout,
+				&stderr,
+				dir,
+			)
+			if exitCode != 0 {
+				t.Fatalf(
+					"exit = %d, want 0; stdout=%q stderr=%q",
+					exitCode,
+					stdout.String(),
+					stderr.String(),
+				)
+			}
+		})
+	}
+}
+
+func TestRunRejectsLongLineInMalformedJSON(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+	}{
+		{
+			name: "malformed document",
+			content: "{\n  \"contract\": \"" + strings.Repeat("x", 110) +
+				"\" trailing\n}\n",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, dir, filepath.Join("docs", "contract.json"), test.content)
+			var stdout, stderr bytes.Buffer
+			exitCode := runLineLength(
+				[]string{"--root", "docs", "--max", "100"},
+				&stdout,
+				&stderr,
+				dir,
+			)
+			if exitCode != 1 {
+				t.Fatalf(
+					"exit = %d, want 1; stdout=%q stderr=%q",
+					exitCode,
+					stdout.String(),
+					stderr.String(),
+				)
+			}
+		})
+	}
+}
+
 func TestRunAllowsManualIgnoreAndReportsCount(t *testing.T) {
 	dir := t.TempDir()
 	line := strings.Repeat("x", 110) + " // line-length: ignore\n"

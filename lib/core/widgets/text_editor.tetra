@@ -1,3 +1,10 @@
+// Stable Surface Text editor API for bounded native input and layout work.
+// Effects: alloc, capability, io, islands, mem, privacy
+// ```tetra doctest
+// // lib.core.widgets.text_editor. owns the stable editor API.
+// func text_editor_doctest() -> Int:
+//     return 0
+// ```
 module lib.core.widgets.text_editor
 
 import lib.core.surface as surface

@@ -58,7 +58,9 @@ func validateRuntimeHello(value string, role int, attempt [32]byte) error {
 		return err
 	}
 	if !bytes.Equal(raw[0:16], runtimeHelloMagic) || binary.LittleEndian.Uint32(raw[16:20]) != 64 ||
-		binary.LittleEndian.Uint32(raw[20:24]) != 1 || binary.LittleEndian.Uint32(raw[24:28]) != uint32(role) ||
+		binary.LittleEndian.Uint32(
+			raw[20:24],
+		) != 1 || binary.LittleEndian.Uint32(raw[24:28]) != uint32(role) ||
 		binary.LittleEndian.Uint32(raw[28:32]) != 7 || !bytes.Equal(raw[32:64], attempt[:]) {
 		return failRuntime("TRACE_HELLO_MISMATCH", fmt.Sprintf("role %d", role))
 	}
@@ -72,8 +74,13 @@ func validateRuntimeReceipt(value string, expected receiptExpectations) ([32]byt
 		return zero, err
 	}
 	if expected.ImageRole < 1 || expected.ImageRole > 6 ||
-		!bytes.Equal(raw[0:16], runtimeReceiptMagic) || binary.LittleEndian.Uint32(raw[16:20]) != 512 ||
-		binary.LittleEndian.Uint32(raw[20:24]) != 1 || binary.LittleEndian.Uint32(raw[24:28]) != expected.ImageRole ||
+		!bytes.Equal(
+			raw[0:16],
+			runtimeReceiptMagic,
+		) || binary.LittleEndian.Uint32(raw[16:20]) != 512 ||
+		binary.LittleEndian.Uint32(
+			raw[20:24],
+		) != 1 || binary.LittleEndian.Uint32(raw[24:28]) != expected.ImageRole ||
 		binary.LittleEndian.Uint32(raw[28:32]) != 31 {
 		return zero, failRuntime("TRACE_RECEIPT_HEADER_MISMATCH", fmt.Sprint(expected.ImageRole))
 	}
@@ -99,9 +106,15 @@ func validateRuntimeReceipt(value string, expected receiptExpectations) ([32]byt
 		}
 	}
 	if binary.LittleEndian.Uint64(raw[384:392]) != expected.StarttimeTicks ||
-		binary.LittleEndian.Uint64(raw[392:400]) != expected.ExecGeneration || expected.ExecGeneration == 0 ||
-		binary.LittleEndian.Uint32(raw[400:404]) != 1 || binary.LittleEndian.Uint32(raw[404:408]) != 0 ||
-		binary.LittleEndian.Uint32(raw[408:412]) != 0 || binary.LittleEndian.Uint32(raw[412:416]) != 1 ||
+		binary.LittleEndian.Uint64(
+			raw[392:400],
+		) != expected.ExecGeneration || expected.ExecGeneration == 0 ||
+		binary.LittleEndian.Uint32(
+			raw[400:404],
+		) != 1 || binary.LittleEndian.Uint32(raw[404:408]) != 0 ||
+		binary.LittleEndian.Uint32(
+			raw[408:412],
+		) != 0 || binary.LittleEndian.Uint32(raw[412:416]) != 1 ||
 		!allRuntimeZero(raw[416:512]) {
 		return zero, failRuntime("TRACE_RECEIPT_STATE_MISMATCH", fmt.Sprint(expected.ImageRole))
 	}
@@ -147,7 +160,11 @@ func parseRuntimeStatus(sample runtimeSample) (sampledTraceState, error) {
 	if err != nil {
 		return state, err
 	}
-	state.PIDNamespaceMajor, state.PIDNamespaceMinor, state.PIDNamespaceInode = uint32(major), uint32(minor), inode
+	state.PIDNamespaceMajor, state.PIDNamespaceMinor, state.PIDNamespaceInode = uint32(
+		major,
+	), uint32(
+		minor,
+	), inode
 	if _, err := decodeHexExact(sample.ExecutableSHA256, 32, "sample executable digest"); err != nil {
 		return state, err
 	}
@@ -221,7 +238,10 @@ func runtimeLaunchAttempt(capabilityReceiptSHA string, bootOrdinal, role int) ([
 		return zero, err
 	}
 	if bootOrdinal < 1 || bootOrdinal > 2 || role < 1 || role > 6 {
-		return zero, failRuntime("TRACE_LAUNCH_ATTEMPT_INDEX", fmt.Sprintf("%d/%d", bootOrdinal, role))
+		return zero, failRuntime(
+			"TRACE_LAUNCH_ATTEMPT_INDEX",
+			fmt.Sprintf("%d/%d", bootOrdinal, role),
+		)
 	}
 	h := sha256.New()
 	h.Write([]byte("tetra.trace-isolation.launch-attempt.v1\x00"))
@@ -262,7 +282,8 @@ func digestCanonicalRuntime(value any) ([32]byte, error) {
 }
 
 func decodeRuntimeUUID(value string) ([]byte, error) {
-	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
+	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' ||
+		value[23] != '-' {
 		return nil, failRuntime("BOOT_ID_INVALID", value)
 	}
 	compact := strings.ReplaceAll(value, "-", "")

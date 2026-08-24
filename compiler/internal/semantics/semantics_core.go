@@ -219,6 +219,13 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnSlots:       ptrInfo.SlotCount,
 			ReturnRegionParam: regionNone,
 		},
+		"core.__shadow_stack_token_internal": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        "ptr",
+			ReturnSlots:       ptrInfo.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
 		"core.memrt_allocator": {
 			ParamNames:          []string{"mem"},
 			ParamTypes:          []string{capMem.Name},
@@ -1894,6 +1901,7 @@ func builtinNeedsUnsafe(name string, argRegions []int) bool {
 	}
 	switch name {
 	case "core.__alloc_bytes_internal",
+		"core.__shadow_stack_token_internal",
 		"core.memrt_allocator",
 		"core.allocate_raw",
 		"core.borrow_raw",
@@ -3284,7 +3292,8 @@ func DescribeBuiltins() ([]BuiltinManifest, error) {
 }
 
 func builtinVisibleInManifest(name string) bool {
-	return name != "core.__alloc_bytes_internal"
+	return name != "core.__alloc_bytes_internal" &&
+		name != "core.__shadow_stack_token_internal"
 }
 
 func validateBuiltinManifestEntry(entry BuiltinManifest) error {
@@ -3329,7 +3338,7 @@ func builtinEffects(name string) []string {
 	}
 	var effects []string
 	switch name {
-	case "core.__alloc_bytes_internal":
+	case "core.__alloc_bytes_internal", "core.__shadow_stack_token_internal":
 		effects = []string{"alloc", "mem"}
 	case "core.memrt_allocator", "core.allocate_raw", "core.free_raw":
 		effects = []string{"mem"}
@@ -3658,6 +3667,16 @@ func resolveTypeName(
 			imports,
 		); handled {
 			return resolved, err
+		}
+		if isSurfaceTextOpaqueTypeNameV1(ref.Name) {
+			if len(ref.TypeArgs) != 0 {
+				return "", fmt.Errorf(
+					"%s: type '%s' does not accept type arguments",
+					frontend.FormatPos(ref.At),
+					ref.Name,
+				)
+			}
+			return ref.Name, nil
 		}
 		if canonical, ok := canonicalBuiltinType(ref.Name); ok {
 			if len(ref.TypeArgs) != 0 {
@@ -4006,6 +4025,16 @@ func ensureTypeVisible(
 	module string,
 	pos frontend.Position,
 ) error {
+	if info != nil && info.VisibleOnlyInModule != "" &&
+		module != info.VisibleOnlyInModule {
+		return fmt.Errorf(
+			"%s: %s: sealed type '%s' is not visible from module '%s'",
+			frontend.FormatPos(pos),
+			frontend.DiagnosticCodeSurfaceTextSealedV1,
+			name,
+			module,
+		)
+	}
 	if info == nil || symbolBelongsToModule(name, module) || info.Public {
 		return nil
 	}

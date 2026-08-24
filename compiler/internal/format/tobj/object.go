@@ -108,11 +108,20 @@ func WriteObject(path string, obj *Object) error {
 // MarshalObject returns the canonical TOBJ v8 wire image without introducing
 // a filesystem boundary. Runtime trust authenticates this exact image.
 func MarshalObject(obj *Object) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := writeObject(&buf, obj); err != nil {
+	var sink objectMarshalSink
+	if err := writeObject(&sink, obj); err != nil {
 		return nil, err
 	}
-	return append([]byte(nil), buf.Bytes()...), nil
+	return sink.raw, nil
+}
+
+type objectMarshalSink struct {
+	raw []byte
+}
+
+func (sink *objectMarshalSink) Write(raw []byte) (int, error) {
+	sink.raw = raw
+	return len(raw), nil
 }
 
 func CurrentObjectVersion() uint8 {

@@ -1,6 +1,6 @@
 // Deterministic premultiplied BGRA8 CPU backend for canonical DisplayLists.
 // Unsupported effects fail during preflight before any destination mutation.
-// Effects: none
+// Effects: capability, mem
 // ```tetra doctest
 // func surface_renderer_doctest() -> Int:
 //     if lib.core.surface_renderer.persistent_lane_limit() != 4:

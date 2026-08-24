@@ -17,8 +17,8 @@ import (
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
-const currentEmptyRegistryDigestV1 = "cefc7ae041fc6f11620efbee56cd428d" +
-	"e89725da2e024aaddb9c8fc2a49e03b3"
+const currentEmptyRegistryDigestV1 = "f307d499ee8d833188543eb6c3bb21a6" +
+	"f8c6a0dcf09b94bbecd64635374e51d2"
 
 func TestActorTaskProgramRegistryCanonicalImagesV1(t *testing.T) {
 	tests := []struct {

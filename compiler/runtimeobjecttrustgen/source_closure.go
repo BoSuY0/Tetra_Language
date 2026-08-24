@@ -44,7 +44,11 @@ func collectSourceRecordsV1(root, pattern string, extraPaths []string) ([]Source
 	output, err := command.Output()
 	if err != nil {
 		if exit, ok := err.(*exec.ExitError); ok {
-			return nil, fmt.Errorf("runtime trust generator: go list %s: %s", pattern, strings.TrimSpace(string(exit.Stderr)))
+			return nil, fmt.Errorf(
+				"runtime trust generator: go list %s: %s",
+				pattern,
+				strings.TrimSpace(string(exit.Stderr)),
+			)
 		}
 		return nil, fmt.Errorf("runtime trust generator: go list %s: %w", pattern, err)
 	}
@@ -58,7 +62,10 @@ func collectSourceRecordsV1(root, pattern string, extraPaths []string) ([]Source
 			continue
 		}
 		if pkg.Module == nil || !pkg.Module.Main {
-			return nil, fmt.Errorf("runtime trust generator: external module dependency in %q", pkg.Dir)
+			return nil, fmt.Errorf(
+				"runtime trust generator: external module dependency in %q",
+				pkg.Dir,
+			)
 		}
 		for _, set := range []struct {
 			kind  uint16
@@ -100,7 +107,10 @@ func collectSourceRecordsV1(root, pattern string, extraPaths []string) ([]Source
 		return bytes.Compare([]byte(ordered[i]), []byte(ordered[j])) < 0
 	})
 	if len(ordered) == 0 || len(ordered) > 4096 {
-		return nil, fmt.Errorf("runtime trust generator: source count %d is out of range", len(ordered))
+		return nil, fmt.Errorf(
+			"runtime trust generator: source count %d is out of range",
+			len(ordered),
+		)
 	}
 	records := make([]SourceRecordV1, len(ordered))
 	for index, path := range ordered {
@@ -146,7 +156,10 @@ func readSourceRecordV1(root, relative string, kind uint16) (SourceRecordV1, err
 		return SourceRecordV1{}, fmt.Errorf("runtime trust generator: stat %q: %w", relative, err)
 	}
 	if !before.Mode().IsRegular() {
-		return SourceRecordV1{}, fmt.Errorf("runtime trust generator: source %q is not regular", relative)
+		return SourceRecordV1{}, fmt.Errorf(
+			"runtime trust generator: source %q is not regular",
+			relative,
+		)
 	}
 	raw, err := os.ReadFile(absolute)
 	if err != nil {
@@ -154,7 +167,10 @@ func readSourceRecordV1(root, relative string, kind uint16) (SourceRecordV1, err
 	}
 	after, err := os.Stat(absolute)
 	if err != nil || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
-		return SourceRecordV1{}, fmt.Errorf("runtime trust generator: source %q changed while hashing", relative)
+		return SourceRecordV1{}, fmt.Errorf(
+			"runtime trust generator: source %q changed while hashing",
+			relative,
+		)
 	}
 	return SourceRecordV1{
 		Path: relative, Kind: kind, Bytes: uint64(len(raw)), Digest: sha256.Sum256(raw),
@@ -174,7 +190,10 @@ func sourceKindForPathV1(path string) uint16 {
 
 func validateRepositoryPathV1(path string) error {
 	if len(path) == 0 || len(path) > 240 || !strings.Contains(path, "/") ||
-		strings.HasPrefix(path, "/") || strings.Contains(path, "\\") || strings.ContainsRune(path, 0) {
+		strings.HasPrefix(
+			path,
+			"/",
+		) || strings.Contains(path, "\\") || strings.ContainsRune(path, 0) {
 		return fmt.Errorf("runtime trust generator: invalid repository path %q", path)
 	}
 	for _, component := range strings.Split(path, "/") {
@@ -187,7 +206,8 @@ func validateRepositoryPathV1(path string) error {
 
 func rejectSymlinkComponentsV1(root, absolute string) error {
 	relative, err := filepath.Rel(root, absolute)
-	if err != nil || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || relative == ".." {
+	if err != nil || strings.HasPrefix(relative, ".."+string(filepath.Separator)) ||
+		relative == ".." {
 		return fmt.Errorf("runtime trust generator: source escapes repository")
 	}
 	current := root
@@ -234,14 +254,18 @@ func producerSetDigestV1(
 	preimage = binary.LittleEndian.AppendUint32(preimage, target)
 	preimage = binary.LittleEndian.AppendUint32(preimage, generatorVersion)
 	if len(compilerVersion) == 0 || len(compilerVersion) > 127 {
-		return [32]byte{}, [32]byte{}, fmt.Errorf("runtime trust generator: invalid compiler version")
+		return [32]byte{}, [32]byte{}, fmt.Errorf(
+			"runtime trust generator: invalid compiler version",
+		)
 	}
 	preimage = binary.LittleEndian.AppendUint16(preimage, uint16(len(compilerVersion)))
 	preimage = append(preimage, compilerVersion...)
 	preimage = binary.LittleEndian.AppendUint32(preimage, uint32(len(records)))
 	preimage = append(preimage, encoded...)
 	if len(preimage) > 32<<20 {
-		return [32]byte{}, [32]byte{}, fmt.Errorf("runtime trust generator: producer preimage exceeds 32 MiB")
+		return [32]byte{}, [32]byte{}, fmt.Errorf(
+			"runtime trust generator: producer preimage exceeds 32 MiB",
+		)
 	}
 	setDigest := sha256.Sum256(preimage)
 	sourceDigest := sha256.Sum256(encoded)
@@ -313,7 +337,9 @@ func pinnedGoDistributionArchiveDigestV1(version, goos, goarch string) ([32]byte
 	}
 	raw, err := hex.DecodeString(pinnedGoDistributionSHA256V1)
 	if err != nil || len(raw) != sha256.Size {
-		return [32]byte{}, fmt.Errorf("runtime trust generator: invalid compiled Go distribution archive digest")
+		return [32]byte{}, fmt.Errorf(
+			"runtime trust generator: invalid compiled Go distribution archive digest",
+		)
 	}
 	return [32]byte(raw), nil
 }

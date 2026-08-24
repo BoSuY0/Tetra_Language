@@ -138,7 +138,8 @@ func TestBuildMachOMmioRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	}
 	outPath := filepath.Join(tmp, "mmio")
 	err := compiler.BuildFile(srcPath, outPath, "macos-x64")
-	want := `lower: target "macos-x64" has no physical adapter for hidden Memory CallABI v3`
+	want := `lower: target "macos-x64" has no physical adapter for hidden Memory or ` +
+		`owner-token CallABI v3`
 	if err == nil || err.Error() != want {
 		t.Fatalf("Mach-O CallABI v3 adapter rejection = %v, want %q", err, want)
 	}
@@ -200,7 +201,8 @@ uses alloc, islands, mem:
 	}
 	outPath := filepath.Join(tmp, "app")
 	err := compiler.BuildFile(srcPath, outPath, "macos-x64")
-	want := `lower: target "macos-x64" has no physical adapter for hidden Memory CallABI v3`
+	want := `lower: target "macos-x64" has no physical adapter for hidden Memory or ` +
+		`owner-token CallABI v3`
 	if err == nil || err.Error() != want {
 		t.Fatalf("Mach-O Island build error = %v, want %q", err, want)
 	}

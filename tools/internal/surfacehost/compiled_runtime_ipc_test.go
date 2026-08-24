@@ -1,6 +1,7 @@
 package surfacehost
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +16,16 @@ import (
 	"time"
 
 	"tetra_language/compiler"
+	"tetra_language/internal/evidencestop"
 )
+
+func combinedOutputContinuingEvidenceStops(command *exec.Cmd) ([]byte, error) {
+	var output bytes.Buffer
+	command.Stdout = &output
+	command.Stderr = &output
+	err := evidencestop.Run(command)
+	return output.Bytes(), err
+}
 
 func TestCompiledLinuxSurfaceHostIPCRepeatedPollPresentRedraw(t *testing.T) {
 	if runtime.GOOS != "linux" {
@@ -77,7 +87,7 @@ uses surface, mem, alloc:
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binaryPath)
-	output, runErr := cmd.CombinedOutput()
+	output, runErr := combinedOutputContinuingEvidenceStops(cmd)
 	if ctx.Err() == context.DeadlineExceeded {
 		t.Fatalf("compiled surface probe timed out; output:\n%s", output)
 	}
@@ -166,7 +176,7 @@ uses surface, mem, alloc:
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binaryPath)
-	output, runErr := cmd.CombinedOutput()
+	output, runErr := combinedOutputContinuingEvidenceStops(cmd)
 	if ctx.Err() == context.DeadlineExceeded {
 		t.Fatalf("compiled surface sync probe timed out; output:\n%s", output)
 	}
@@ -272,7 +282,7 @@ uses surface, mem, alloc:
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binaryPath)
-	output, runErr := cmd.CombinedOutput()
+	output, runErr := combinedOutputContinuingEvidenceStops(cmd)
 	if ctx.Err() == context.DeadlineExceeded {
 		t.Fatalf("compiled surface text probe timed out; output:\n%s", output)
 	}
@@ -366,7 +376,7 @@ uses surface:
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binaryPath)
-	output, runErr := cmd.CombinedOutput()
+	output, runErr := combinedOutputContinuingEvidenceStops(cmd)
 	if ctx.Err() == context.DeadlineExceeded {
 		t.Fatalf("compiled surface scalar event probe timed out; output:\n%s", output)
 	}
@@ -454,7 +464,7 @@ func TestCompiledSurfaceWindowCounterReachesPresentAgainstFakeHost(t *testing.T)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binaryPath)
-	output, runErr := cmd.CombinedOutput()
+	output, runErr := combinedOutputContinuingEvidenceStops(cmd)
 	if ctx.Err() == context.DeadlineExceeded {
 		t.Fatalf("compiled counter example timed out; output:\n%s", output)
 	}

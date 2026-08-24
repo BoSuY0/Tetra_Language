@@ -126,7 +126,9 @@ func (e *envelope) UnmarshalJSON(data []byte) error {
 }
 
 func main() {
-	if len(os.Args) != 8 || os.Args[1] != "capture" || os.Args[2] != "--task" || os.Args[4] != "--repo" || os.Args[6] != "--raw-root" {
+	if len(os.Args) != 8 || os.Args[1] != "capture" || os.Args[2] != "--task" ||
+		os.Args[4] != "--repo" ||
+		os.Args[6] != "--raw-root" {
 		fmt.Fprintln(os.Stderr, "usage: capture capture --task WK-EXE-03 --repo ABS --raw-root ABS")
 		os.Exit(2)
 	}
@@ -156,7 +158,8 @@ func Capture(taskID, repo, rawRoot string) error {
 	if _, err := os.Lstat(out); !errors.Is(err, fs.ErrNotExist) {
 		return errors.New("raw capture output already exists")
 	}
-	if dirty, err := git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all"); err != nil || len(dirty) != 0 {
+	if dirty, err := git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all"); err != nil ||
+		len(dirty) != 0 {
 		return errors.New("capture source repository must be clean")
 	}
 	commitBytes, err := git(repo, "rev-parse", "--verify", "HEAD")
@@ -168,7 +171,17 @@ func Capture(taskID, repo, rawRoot string) error {
 	if err != nil {
 		return err
 	}
-	manifest := RawCaptureV1{Schema: rawCaptureSchema, TaskID: taskID, SourceCommit: commit, CaptureIdentity: id, ForbiddenRuleObservations: map[string]bool{taskID + ".R001": false, taskID + ".R002": false, taskID + ".R003": false}}
+	manifest := RawCaptureV1{
+		Schema:          rawCaptureSchema,
+		TaskID:          taskID,
+		SourceCommit:    commit,
+		CaptureIdentity: id,
+		ForbiddenRuleObservations: map[string]bool{
+			taskID + ".R001": false,
+			taskID + ".R002": false,
+			taskID + ".R003": false,
+		},
+	}
 	objectsDir := filepath.Join(rawRoot, "objects")
 	if err := os.Mkdir(objectsDir, 0o700); err != nil {
 		return err
@@ -184,12 +197,18 @@ func Capture(taskID, repo, rawRoot string) error {
 		{"proof-modules", "docs/contracts/release/v1-roadmap-proof-modules.v29.json"},
 		{"proof-cases", "docs/contracts/release/v1-roadmap-proof-cases.v29.json"},
 		{"authority-manifest", "docs/contracts/release/v1-authority-manifest.v29.json"},
-		{"proof-registry-schema", "docs/contracts/release/v1-roadmap-proof-registry.v2.schema.json"},
+		{
+			"proof-registry-schema",
+			"docs/contracts/release/v1-roadmap-proof-registry.v2.schema.json",
+		},
 		{"proof-cases-schema", "docs/contracts/release/v1-roadmap-proof-cases.v2.schema.json"},
 		{"execution-kernel-schema", executionKernelSchemaPath(taskID)},
 	}
 	for _, predecessor := range predecessors {
-		files = append(files, struct{ id, locator string }{predecessor.ObjectID, predecessor.Locator})
+		files = append(
+			files,
+			struct{ id, locator string }{predecessor.ObjectID, predecessor.Locator},
+		)
 	}
 	for _, f := range files {
 		b, err := os.ReadFile(filepath.Join(repo, filepath.FromSlash(f.locator)))
@@ -202,10 +221,17 @@ func Capture(taskID, repo, rawRoot string) error {
 			return err
 		}
 		sum := sha256.Sum256(b)
-		manifest.Objects = append(manifest.Objects, RawObjectV1{f.id, "objects/" + name, strconv.Itoa(len(b)), hex.EncodeToString(sum[:])})
+		manifest.Objects = append(
+			manifest.Objects,
+			RawObjectV1{f.id, "objects/" + name, strconv.Itoa(len(b)), hex.EncodeToString(sum[:])},
+		)
 	}
-	proofBytes, _ := os.ReadFile(filepath.Join(repo, "docs/contracts/release/v1-roadmap-proof-modules.v29.json"))
-	casesBytes, _ := os.ReadFile(filepath.Join(repo, "docs/contracts/release/v1-roadmap-proof-cases.v29.json"))
+	proofBytes, _ := os.ReadFile(
+		filepath.Join(repo, "docs/contracts/release/v1-roadmap-proof-modules.v29.json"),
+	)
+	casesBytes, _ := os.ReadFile(
+		filepath.Join(repo, "docs/contracts/release/v1-roadmap-proof-cases.v29.json"),
+	)
 	semantic, profile, caseManifest, err := proofAuthorityBindings(proofBytes, casesBytes, taskID)
 	if err != nil {
 		return err
@@ -242,11 +268,15 @@ func Capture(taskID, repo, rawRoot string) error {
 			if err != nil {
 				return err
 			}
-			p.Outputs = append(p.Outputs, OutputSnapshotV1{o.Locator, o.Kind, strconv.FormatUint(n, 10), d})
+			p.Outputs = append(
+				p.Outputs,
+				OutputSnapshotV1{o.Locator, o.Kind, strconv.FormatUint(n, 10), d},
+			)
 		}
 		manifest.Predecessors = append(manifest.Predecessors, p)
 	}
-	if manifest.TaskSemanticSHA256 == "" || manifest.ProofProfileSHA256 == "" || manifest.ProofCaseManifestSHA256 == "" {
+	if manifest.TaskSemanticSHA256 == "" || manifest.ProofProfileSHA256 == "" ||
+		manifest.ProofCaseManifestSHA256 == "" {
 		return errors.New("proof authority binding absent")
 	}
 	manifest.RawCaptureRootSHA256 = strings.Repeat("0", 64)
@@ -292,7 +322,10 @@ func predecessorSpecs(taskID string) ([]predecessorSpec, error) {
 	return result, nil
 }
 
-func proofAuthorityBindings(proofBytes, casesBytes []byte, taskID string) (string, string, string, error) {
+func proofAuthorityBindings(
+	proofBytes, casesBytes []byte,
+	taskID string,
+) (string, string, string, error) {
 	var registry struct {
 		ProofProfile struct {
 			ProofProfileSHA256 string `json:"proof_profile_sha256"`
@@ -325,7 +358,8 @@ func proofAuthorityBindings(proofBytes, casesBytes []byte, taskID string) (strin
 			caseManifest = manifest.ExpandedCaseManifestSHA256
 		}
 	}
-	if !digest(semantic) || !digest(registry.ProofProfile.ProofProfileSHA256) || !digest(caseManifest) {
+	if !digest(semantic) || !digest(registry.ProofProfile.ProofProfileSHA256) ||
+		!digest(caseManifest) {
 		return "", "", "", errors.New("proof authority binding absent")
 	}
 	return semantic, registry.ProofProfile.ProofProfileSHA256, caseManifest, nil
@@ -348,7 +382,9 @@ func captureRoot(v RawCaptureV1) (string, error) {
 	return hex.EncodeToString(s[:]), nil
 }
 func validateRoleIdentity(i RoleIdentityV1) error {
-	if i.RoleID == "" || i.ProcessIdentity == "" || !digest(i.SourceTreeSHA256) || !digest(i.BuildRecipeSHA256) || !digest(i.ExecutableSHA256) {
+	if i.RoleID == "" || i.ProcessIdentity == "" || !digest(i.SourceTreeSHA256) ||
+		!digest(i.BuildRecipeSHA256) ||
+		!digest(i.ExecutableSHA256) {
 		return errors.New("EVIDENCE_ROLE_IDENTITY_MISMATCH")
 	}
 	return nil
@@ -383,7 +419,13 @@ func realDirectory(p string) error {
 func git(repo string, args ...string) ([]byte, error) {
 	c := exec.Command("/usr/bin/git", args...)
 	c.Dir = repo
-	c.Env = []string{"HOME=/nonexistent", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "LC_ALL=C", "TZ=UTC"}
+	c.Env = []string{
+		"HOME=/nonexistent",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"LC_ALL=C",
+		"TZ=UTC",
+	}
 	b, e := c.CombinedOutput()
 	if e != nil {
 		return nil, fmt.Errorf("git: %w: %s", e, b)
@@ -412,7 +454,13 @@ func currentIdentity(role string) (RoleIdentityV1, error) {
 	}
 	info, _ := os.Stat(p)
 	st, _ := info.Sys().(*syscall.Stat_t)
-	id := RoleIdentityV1{role, src, build, hex.EncodeToString(x[:]), fmt.Sprintf("pid:%d:dev:%d:ino:%d", os.Getpid(), st.Dev, st.Ino)}
+	id := RoleIdentityV1{
+		role,
+		src,
+		build,
+		hex.EncodeToString(x[:]),
+		fmt.Sprintf("pid:%d:dev:%d:ino:%d", os.Getpid(), st.Dev, st.Ino),
+	}
 	return id, validateRoleIdentity(id)
 }
 func digestOutput(path, kind string) (string, uint64, error) {

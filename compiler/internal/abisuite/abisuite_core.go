@@ -19,6 +19,7 @@ import (
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/semantics"
 	ctarget "tetra_language/compiler/target"
+	"tetra_language/internal/evidencestop"
 	"time"
 )
 
@@ -94,7 +95,7 @@ func CheckX32CtxSwitchObjectSmoke(deps CtxSwitchDeps) error {
 		)
 	}
 	if !bytes.Contains(obj.Code, ctxSwitchX32SysVStub()) {
-		return fmt.Errorf("x32 ctx_switch object missing SysV x86_64 context stub")
+		return fmt.Errorf("x32 ctx_switch object missing portable SysV context frame")
 	}
 	if bytes.Contains(obj.Code, ctxSwitchX32ShadowSpaceAdjustment()) {
 		return fmt.Errorf(
@@ -169,22 +170,12 @@ func ctxSwitchI386Stub() []byte {
 
 func ctxSwitchX32SysVStub() []byte {
 	e := &x64.Emitter{}
-	e.PushRbx()
-	e.PushRbp()
-	e.PushR12()
-	e.PushR13()
-	e.PushR14()
-	e.PushR15()
-	e.MovMem64RdiDispRsp(0)
-	e.MovRdiRsi()
-	e.MovRspFromRdiDisp(0)
-	e.PopR15()
-	e.PopR14()
-	e.PopR13()
-	e.PopR12()
-	e.PopRbp()
-	e.PopRbx()
-	e.Ret()
+	e.SubRspImm32(48)
+	e.Emit(0x4c, 0x89, 0x34, 0x24)
+	e.Emit(0x4c, 0x89, 0x6c, 0x24, 0x08)
+	e.Emit(0x4c, 0x89, 0x64, 0x24, 0x10)
+	e.Emit(0x48, 0x89, 0x6c, 0x24, 0x18)
+	e.Emit(0x48, 0x89, 0x5c, 0x24, 0x20)
 	return e.Buf
 }
 
@@ -5300,7 +5291,7 @@ func runExecutable(deps RuntimeSmokeDeps, path string) RuntimeRunResult {
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	err := cmd.Run()
+	err := evidencestop.Run(cmd)
 	output := out.String()
 	if ctx.Err() == context.DeadlineExceeded {
 		return RuntimeRunResult{Output: output, TimedOut: true}

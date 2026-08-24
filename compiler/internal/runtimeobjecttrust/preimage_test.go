@@ -15,7 +15,8 @@ func TestRuntimeObjectManifestV1PreimageAuthenticatesExactPrivateTOBJ(t *testing
 	if err != nil {
 		t.Fatalf("verify exact preimage: %v", err)
 	}
-	if verified.Object.Module != "__memrt" || !bytes.Equal(verified.Object.Code, []byte{0x4c, 0x8d, 0x1d, 0, 0, 0, 0}) {
+	if verified.Object.Module != "__memrt" ||
+		!bytes.Equal(verified.Object.Code, []byte{0x4c, 0x8d, 0x1d, 0, 0, 0, 0}) {
 		t.Fatalf("verified object = %#v", verified.Object)
 	}
 

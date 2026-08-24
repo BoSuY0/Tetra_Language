@@ -4540,6 +4540,7 @@ func withMemoryCallABIV3Fixture(fn ir.IRFunc) ir.IRFunc {
 	fn.RequiresMemDomain = true
 	fn.MemoryDomainLocal = 0
 	fn.AllocatorAuthorityLocal = 1
+	fn.SourceValueBaseLocal = 2
 
 	shifted := make([]ir.IRInstr, len(fn.Instrs))
 	for index, instr := range fn.Instrs {

@@ -231,7 +231,11 @@ func parseSnapshotContainerV1(raw []byte) (snapshotFactsV1, error) {
 		payload := raw[row.Offset : row.Offset+row.Logical]
 		if sha256.Sum256(payload) != row.Digest ||
 			!allZero(raw[row.Offset+row.Logical:row.Offset+row.Slot]) {
-			return snapshotFactsV1{}, failure("CSE3008", "snapshot row %d digest or padding mismatch", index)
+			return snapshotFactsV1{}, failure(
+				"CSE3008",
+				"snapshot row %d digest or padding mismatch",
+				index,
+			)
 		}
 		facts.Rows[index] = row
 	}
@@ -471,7 +475,10 @@ func BuildRawBundleV2(input RawBundleInputV2) ([]byte, [32]byte, error) {
 	if input.AttemptBindingSHA256 != snapshot.AttemptBindingSHA256 ||
 		input.ExecutionGenerationID != snapshot.ExecutionGenerationID ||
 		input.CaptureContractSHA256 != snapshot.CaptureContractSHA256 {
-		return nil, [32]byte{}, failure("CSE3008", "raw bundle authority differs from snapshot authority")
+		return nil, [32]byte{}, failure(
+			"CSE3008",
+			"raw bundle authority differs from snapshot authority",
+		)
 	}
 	if err := validateTracePairV1(input.TraceReceiptPair); err != nil {
 		return nil, [32]byte{}, err
@@ -568,7 +575,9 @@ func ValidateRawBundleV2(raw []byte) ([32]byte, error) {
 		binary.LittleEndian.Uint64(raw[56:64]) != rawBundleJSONSlotV2 ||
 		!allZero(raw[72:80]) ||
 		!allZero(raw[432:512]) ||
-		!allZero(raw[rawBundleIndexOffsetV2+rawBundleRowCountV2*rawBundleRowBytesV2:rawBundleHeaderBytesV2]) {
+		!allZero(
+			raw[rawBundleIndexOffsetV2+rawBundleRowCountV2*rawBundleRowBytesV2:rawBundleHeaderBytesV2],
+		) {
 		return [32]byte{}, failure("CSE3007", "raw bundle header or reserved bytes mismatch")
 	}
 	snapshotRaw := raw[4096 : 4096+SnapshotContainerBytesV1]
@@ -610,7 +619,11 @@ func ValidateRawBundleV2(raw []byte) ([32]byte, error) {
 		payload := raw[row.Offset : row.Offset+row.Logical]
 		if sha256.Sum256(payload) != row.Content ||
 			!allZero(raw[row.Offset+row.Logical:row.Offset+row.Slot]) {
-			return [32]byte{}, failure("CSE3007", "raw bundle row %d digest or padding mismatch", index)
+			return [32]byte{}, failure(
+				"CSE3007",
+				"raw bundle row %d digest or padding mismatch",
+				index,
+			)
 		}
 		rows[index] = row
 		logical += row.Logical
@@ -637,7 +650,11 @@ func ValidateRawBundleV2(raw []byte) ([32]byte, error) {
 	}
 	for index, headerOffset := range []int{208, 240, 272, 304, 336, 368} {
 		if digestAt(raw, headerOffset) != rows[index].Content {
-			return [32]byte{}, failure("CSE3008", "raw object %s header digest mismatch", rows[index].Name)
+			return [32]byte{}, failure(
+				"CSE3008",
+				"raw object %s header digest mismatch",
+				rows[index].Name,
+			)
 		}
 	}
 	return rawBundleRootV2(raw, rows), nil
@@ -648,5 +665,10 @@ func DescribeRawBundleV2(raw []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("T4CSRAW2 bytes=%d objects=%d root=%x", len(raw), rawBundleRowCountV2, root), nil
+	return fmt.Sprintf(
+		"T4CSRAW2 bytes=%d objects=%d root=%x",
+		len(raw),
+		rawBundleRowCountV2,
+		root,
+	), nil
 }

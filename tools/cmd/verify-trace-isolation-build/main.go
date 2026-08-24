@@ -36,8 +36,18 @@ func main() {
 	flag.StringVar(&lock, "lock", "", "ToolchainLockV2 path")
 	flag.StringVar(&elfProperty, "elf-property", "", "validate one exact TETRA ELF property")
 	flag.UintVar(&expectedRole, "expected-role", 0, "expected closed TETRA image role")
-	flag.StringVar(&buildReceiptOut, "build-receipt-out", "", "write the deterministic build receipt")
-	flag.StringVar(&buildOutputPrefix, "build-output-prefix", "", "public build output prefix recorded in the receipt")
+	flag.StringVar(
+		&buildReceiptOut,
+		"build-receipt-out",
+		"",
+		"write the deterministic build receipt",
+	)
+	flag.StringVar(
+		&buildOutputPrefix,
+		"build-output-prefix",
+		"",
+		"public build output prefix recorded in the receipt",
+	)
 	flag.StringVar(&kernelA, "kernel-a", "", "first clean-root bzImage")
 	flag.StringVar(&kernelB, "kernel-b", "", "second clean-root bzImage")
 	flag.StringVar(&initramfsA, "initramfs-a", "", "first clean-root initramfs")
@@ -45,9 +55,19 @@ func main() {
 	flag.StringVar(&configA, "config-a", "", "first clean-root generated config")
 	flag.StringVar(&configB, "config-b", "", "second clean-root generated config")
 	flag.StringVar(&manifestA, "hook-manifest-a", "", "first independently generated hook manifest")
-	flag.StringVar(&manifestB, "hook-manifest-b", "", "second independently generated hook manifest")
+	flag.StringVar(
+		&manifestB,
+		"hook-manifest-b",
+		"",
+		"second independently generated hook manifest",
+	)
 	flag.BoolVar(&staticOnly, "static-only", false, "run the static source/config/ABI closure")
-	flag.BoolVar(&requireLock, "require-lock", false, "require and validate the LINUX_TRACE_KERNEL_NATIVE lock-v2 row")
+	flag.BoolVar(
+		&requireLock,
+		"require-lock",
+		false,
+		"require and validate the LINUX_TRACE_KERNEL_NATIVE lock-v2 row",
+	)
 	flag.Parse()
 
 	if elfProperty != "" {

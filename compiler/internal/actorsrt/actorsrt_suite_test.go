@@ -15,6 +15,61 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 )
 
+func TestLinuxActorSchedulerSwitchPivotsShadowStack(t *testing.T) {
+	object, err := BuildLinuxX64([]string{"main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := -1
+	end := len(object.Code)
+	for _, symbol := range object.Symbols {
+		if symbol.Name == "__tetra_switch_to" {
+			start = int(symbol.Offset)
+		}
+	}
+	if start < 0 {
+		t.Fatal("linux Actor runtime is missing __tetra_switch_to")
+	}
+	for _, symbol := range object.Symbols {
+		offset := int(symbol.Offset)
+		if offset > start && offset < end {
+			end = offset
+		}
+	}
+	switchCode := object.Code[start:end]
+	pivot := []byte{
+		0xf3, 0x0f, 0x01, 0x2a, // RSTORSSP [rdx]
+		0xf3, 0x0f, 0x01, 0xea, // SAVEPREVSSP
+	}
+	if bytes.Count(switchCode, pivot) != 1 {
+		t.Fatal("linux Actor scheduler switch lacks one exact shadow-stack pivot")
+	}
+	if !bytes.Contains(switchCode, []byte{0xf3, 0x48, 0x0f, 0x1e, 0xc8}) {
+		t.Fatal("linux Actor scheduler switch does not save the outgoing SSP")
+	}
+	if bytes.Contains(switchCode, []byte{0x41, 0x57}) ||
+		bytes.Contains(switchCode, []byte{0x41, 0x5f}) {
+		t.Fatal("linux Actor scheduler switch stores unauthenticated r15")
+	}
+}
+
+func TestLinuxOrdinaryDynamicActorRuntimeIsExplicitCETNonclaim(t *testing.T) {
+	object, err := BuildLinuxX64OrdinaryDynamic([]string{"main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pivot := []byte{
+		0xf3, 0x0f, 0x01, 0x2a, // RSTORSSP [rdx]
+		0xf3, 0x0f, 0x01, 0xea, // SAVEPREVSSP
+	}
+	if bytes.Contains(object.Code, pivot) {
+		t.Fatal("ordinary dynamic Actor runtime emitted a production CET pivot")
+	}
+	if object.RequirementProfile != nil {
+		t.Fatalf("ordinary dynamic Actor runtime acquired requirements: %#v", object.RequirementProfile)
+	}
+}
+
 // ---- actor_runtime_byte_counters_test.go ----
 
 func TestActorRuntimeByteCounterLayoutIsStable(t *testing.T) {
@@ -290,8 +345,24 @@ func TestActorRuntimeSystemMessageQueueLayoutIsStable(t *testing.T) {
 	if schedRuntimeClosingOff != schedSystemEventReservedCreditsOff+8 {
 		t.Fatalf("schedRuntimeClosingOff=%d, want after system-event reserved credits", schedRuntimeClosingOff)
 	}
-	if schedSize != schedRuntimeClosingOff+8 {
-		t.Fatalf("schedSize=%d, want 8-byte-aligned size after runtime closing flag", schedSize)
+	if schedShadowTokenOff != schedRuntimeClosingOff+8 ||
+		schedSize != schedShadowTokenOff+8 {
+		t.Fatalf(
+			"scheduler shadow token/size = %d/%d, want %d/%d",
+			schedShadowTokenOff,
+			schedSize,
+			schedRuntimeClosingOff+8,
+			schedRuntimeClosingOff+16,
+		)
+	}
+	if actorShadowStackBaseOff%8 != 0 || actorShadowTokenOff != actorShadowStackBaseOff+8 ||
+		actorSize < actorShadowTokenOff+8 {
+		t.Fatalf(
+			"Actor shadow stack base/token layout = %d/%d in size %d",
+			actorShadowStackBaseOff,
+			actorShadowTokenOff,
+			actorSize,
+		)
 	}
 }
 

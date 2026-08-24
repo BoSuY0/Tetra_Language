@@ -2217,6 +2217,20 @@ func validateSurfaceTextIntrinsicModuleV1(file *FileAST) error {
 	return nil
 }
 
+// IsVerifiedSurfaceTextIntrinsicModuleV1 reports whether file is the exact
+// sealed Surface Text standard-library source accepted by the parser.
+func IsVerifiedSurfaceTextIntrinsicModuleV1(file *FileAST) bool {
+	if file == nil {
+		return false
+	}
+	for _, function := range file.Funcs {
+		if function != nil && function.SurfaceTextIntrinsic != "" {
+			return validateSurfaceTextIntrinsicModuleV1(file) == nil
+		}
+	}
+	return false
+}
+
 func surfaceTextFunctionMatchesContractV1(
 	function *FuncDecl,
 	contract surfaceTextIntrinsicContractV1,

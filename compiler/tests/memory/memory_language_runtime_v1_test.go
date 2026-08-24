@@ -275,6 +275,67 @@ uses capability, mem:
 	}
 }
 
+func TestMemoryLanguageRuntimeAcceptsInBoundsDerivedBorrowedPointerNatively(
+	t *testing.T,
+) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "borrow-derived-in-bounds.tetra")
+	binaryPath := filepath.Join(dir, "borrow-derived-in-bounds")
+	source := []byte(`
+struct OffsetBox:
+    value: Int
+
+func exercise(mem: cap.mem) -> Int throws raw.AllocateError
+uses mem:
+    unsafe:
+        let allocator: raw.Allocator = core.memrt_allocator(mem)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            allocator,
+            mem
+        )
+        let pointer: ptr = core.borrow_raw(allocation)
+        let offset: OffsetBox = OffsetBox(value: 4)
+        let derived: ptr = core.ptr_add(pointer, offset.value, mem)
+        let _: Int = core.store_i32(derived, 42, mem)
+        let value: Int = core.load_i32(derived, mem)
+        drop(allocation)
+        if value == 42:
+            return 0
+        return value
+
+func main() -> Int
+uses capability, mem:
+    unsafe:
+        let mem: cap.mem = core.cap_mem()
+        return catch exercise(mem):
+        case raw.AllocateError.invalid_layout:
+            80
+        case raw.AllocateError.resource_exhausted:
+            81
+        case raw.AllocateError.os_error(detail):
+            detail
+    return 82
+`)
+	if err := os.WriteFile(sourcePath, source, 0o644); err != nil {
+		t.Fatalf("write derived borrowed-pointer fixture: %v", err)
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(
+		sourcePath,
+		binaryPath,
+		"linux-x64",
+		compiler.BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+	); err != nil {
+		t.Fatalf("BuildFileWithStatsOpt(derived borrowed pointer): %v", err)
+	}
+	if output, err := exec.Command(binaryPath).CombinedOutput(); err != nil {
+		t.Fatalf("derived borrowed-pointer fixture: %v\n%s", err, output)
+	}
+}
+
 func TestMemoryLanguageRuntimeRunnableExamplesUseFrozenOwnerAPI(t *testing.T) {
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {

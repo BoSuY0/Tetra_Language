@@ -223,22 +223,134 @@ func runActorClaimGuard(argv []string, stdout, stderr io.Writer) int {
 
 func expectedClaimGuard() claimGuardContract {
 	reports := []requiredClaimReport{
-		claimReport(1, "ACTOR-FINAL-REPORT-01", "actor-runtime-integrated.json", "V1-068", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(2, "ACTOR-FINAL-REPORT-02", "actor-scheduler-linux-x64.json", "V1-064S", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(3, "ACTOR-FINAL-REPORT-03", "actor-mailbox-memory.json", "V1-065", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(4, "ACTOR-FINAL-REPORT-04", "actor-structured-concurrency.json", "V1-066E", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(5, "ACTOR-FINAL-REPORT-05", "actor-supervision.json", "V1-068F", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(6, "ACTOR-FINAL-REPORT-06", "actor-cluster-membership.json", "V1-071", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(7, "ACTOR-FINAL-REPORT-07", "actor-distributed-runtime-v2.json", "V1-069B", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(8, "ACTOR-FINAL-REPORT-08", "actor-transport-security.json", "V1-073", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(9, "ACTOR-FINAL-REPORT-09", "actor-broker-deployment.json", "V1-074", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(10, "ACTOR-FINAL-REPORT-10", "surface-native-host.json", "V1-075", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(11, "ACTOR-FINAL-REPORT-11", "surface-text-filesystem-app.json", "V1-079", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(12, "ACTOR-FINAL-REPORT-12", "flagship-native-app.json", "V1-080", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(13, "ACTOR-FINAL-REPORT-13", "benchmark-rust-c-parity.json", "V1-082", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(14, "ACTOR-FINAL-REPORT-14", "runtime-stress-invariants.json", "V1-084", claimContentEvidenceEnvelope, envelope.SchemaID),
-		claimReport(15, "ACTOR-FINAL-REPORT-15", "artifact-hashes.json", "V1-086", claimContentArtifactHashManifest, "tetra.release-artifact-hashes.v1alpha1"),
-		claimReport(16, "ACTOR-FINAL-REPORT-16", "final-readiness.json", "V1-086", claimContentEvidenceEnvelope, envelope.SchemaID),
+		claimReport(
+			1,
+			"ACTOR-FINAL-REPORT-01",
+			"actor-runtime-integrated.json",
+			"V1-068",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			2,
+			"ACTOR-FINAL-REPORT-02",
+			"actor-scheduler-linux-x64.json",
+			"V1-064S",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			3,
+			"ACTOR-FINAL-REPORT-03",
+			"actor-mailbox-memory.json",
+			"V1-065",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			4,
+			"ACTOR-FINAL-REPORT-04",
+			"actor-structured-concurrency.json",
+			"V1-066E",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			5,
+			"ACTOR-FINAL-REPORT-05",
+			"actor-supervision.json",
+			"V1-068F",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			6,
+			"ACTOR-FINAL-REPORT-06",
+			"actor-cluster-membership.json",
+			"V1-071",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			7,
+			"ACTOR-FINAL-REPORT-07",
+			"actor-distributed-runtime-v2.json",
+			"V1-069B",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			8,
+			"ACTOR-FINAL-REPORT-08",
+			"actor-transport-security.json",
+			"V1-073",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			9,
+			"ACTOR-FINAL-REPORT-09",
+			"actor-broker-deployment.json",
+			"V1-074",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			10,
+			"ACTOR-FINAL-REPORT-10",
+			"surface-native-host.json",
+			"V1-075",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			11,
+			"ACTOR-FINAL-REPORT-11",
+			"surface-text-filesystem-app.json",
+			"V1-079",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			12,
+			"ACTOR-FINAL-REPORT-12",
+			"flagship-native-app.json",
+			"V1-080",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			13,
+			"ACTOR-FINAL-REPORT-13",
+			"benchmark-rust-c-parity.json",
+			"V1-082",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			14,
+			"ACTOR-FINAL-REPORT-14",
+			"runtime-stress-invariants.json",
+			"V1-084",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
+		claimReport(
+			15,
+			"ACTOR-FINAL-REPORT-15",
+			"artifact-hashes.json",
+			"V1-086",
+			claimContentArtifactHashManifest,
+			"tetra.release-artifact-hashes.v1alpha1",
+		),
+		claimReport(
+			16,
+			"ACTOR-FINAL-REPORT-16",
+			"final-readiness.json",
+			"V1-086",
+			claimContentEvidenceEnvelope,
+			envelope.SchemaID,
+		),
 	}
 	return claimGuardContract{
 		Schema: claimGuardSchema, ContractID: claimGuardID, Version: 1,
@@ -247,13 +359,48 @@ func expectedClaimGuard() claimGuardContract {
 		TaskSemanticSHA256:  "987561cd23a97f01a226bf85d6e71d3af05750161e4018dd83717b29e09758e2",
 		ProofContractSHA256: "b2f00982593a29f16115b7d77a1231ce65e9e3bb366e49bd2d8a6c87a83829df",
 		AuthorityBindings: []claimAuthorityBinding{
-			{"authority-manifest", "docs/contracts/release/v1-authority-manifest.v46.json", "4964", "bf0b04e66b9343c6575a669de7a699b3b9de0820fe87ee68e5a5efd170c82726"},
-			{"external-capabilities", "docs/contracts/release/v1-external-capabilities.v45.json", "29315", "86f8aabe992b4fe1552ae3d85768ef600234d61f7d9b539330c716214b4c1e8d"},
-			{"evidence-contracts", "docs/contracts/release/v1-roadmap-evidence-contracts.v45.json", "4673202", "c5d94794fd034fec34d373b64cc6e2a05d6fb77081f8b75bf0992b4db98de5a2"},
-			{"proof-cases", "docs/contracts/release/v1-roadmap-proof-cases.v46.json", "57867892", "8623caee875b3d67900203cb56eb52497f507b70934113503a477800964eaae5"},
-			{"proof-modules", "docs/contracts/release/v1-roadmap-proof-modules.v46.json", "10347149", "e8f34ec5c16e3427fb33856cc81c84f9d4556840ebda274794926110d26d2573"},
-			{"task-graph", "docs/contracts/release/v1-roadmap-task-graph.v46.json", "916198", "8836c4aadd99c2fa2b4e033b954b298e43cf6eb6958c05d59e743880f2705eac"},
-			{"task-io", "docs/contracts/release/v1-roadmap-task-io.v46.json", "4773982", "41d21578340a2a5496e140cad9f80d149fad447e4cb874d55e9076cb4ea230d0"},
+			{
+				"authority-manifest",
+				"docs/contracts/release/v1-authority-manifest.v46.json",
+				"4964",
+				"bf0b04e66b9343c6575a669de7a699b3b9de0820fe87ee68e5a5efd170c82726",
+			},
+			{
+				"external-capabilities",
+				"docs/contracts/release/v1-external-capabilities.v45.json",
+				"29315",
+				"86f8aabe992b4fe1552ae3d85768ef600234d61f7d9b539330c716214b4c1e8d",
+			},
+			{
+				"evidence-contracts",
+				"docs/contracts/release/v1-roadmap-evidence-contracts.v45.json",
+				"4673202",
+				"c5d94794fd034fec34d373b64cc6e2a05d6fb77081f8b75bf0992b4db98de5a2",
+			},
+			{
+				"proof-cases",
+				"docs/contracts/release/v1-roadmap-proof-cases.v46.json",
+				"57867892",
+				"8623caee875b3d67900203cb56eb52497f507b70934113503a477800964eaae5",
+			},
+			{
+				"proof-modules",
+				"docs/contracts/release/v1-roadmap-proof-modules.v46.json",
+				"10347149",
+				"e8f34ec5c16e3427fb33856cc81c84f9d4556840ebda274794926110d26d2573",
+			},
+			{
+				"task-graph",
+				"docs/contracts/release/v1-roadmap-task-graph.v46.json",
+				"916198",
+				"8836c4aadd99c2fa2b4e033b954b298e43cf6eb6958c05d59e743880f2705eac",
+			},
+			{
+				"task-io",
+				"docs/contracts/release/v1-roadmap-task-io.v46.json",
+				"4773982",
+				"41d21578340a2a5496e140cad9f80d149fad447e4cb874d55e9076cb4ea230d0",
+			},
 		},
 		RequiredReportCount: len(reports), RequiredReports: reports,
 		RequiredFinalVerdict: requiredFinalVerdict,
@@ -303,7 +450,10 @@ func loadAndValidateClaimGuard(root, relative string) (claimGuardContract, error
 	if !ok || clean != canonicalClaimGuardPath {
 		return claimGuardContract{}, errors.New("claim guard locator is not canonical")
 	}
-	raw, err := readClaimRegular(filepath.Join(root, filepath.FromSlash(clean)), maxClaimContractBytes)
+	raw, err := readClaimRegular(
+		filepath.Join(root, filepath.FromSlash(clean)),
+		maxClaimContractBytes,
+	)
 	if err != nil {
 		return claimGuardContract{}, fmt.Errorf("claim guard: %w", err)
 	}
@@ -315,7 +465,9 @@ func loadAndValidateClaimGuard(root, relative string) (claimGuardContract, error
 		return claimGuardContract{}, err
 	}
 	if !reflect.DeepEqual(contract, expectedClaimGuard()) {
-		return claimGuardContract{}, errors.New("claim guard differs from the frozen V1-061 contract")
+		return claimGuardContract{}, errors.New(
+			"claim guard differs from the frozen V1-061 contract",
+		)
 	}
 	if err := validateClaimAuthorityBindings(root, contract.AuthorityBindings); err != nil {
 		return claimGuardContract{}, err
@@ -393,12 +545,16 @@ func validateClaimAuthorityBindings(root string, bindings []claimAuthorityBindin
 		if !ok || clean != binding.Locator || !validClaimSHA256(binding.SHA256) {
 			return fmt.Errorf("authority binding %s is invalid", binding.ID)
 		}
-		raw, err := readClaimRegular(filepath.Join(root, filepath.FromSlash(clean)), maxClaimReportBytes)
+		raw, err := readClaimRegular(
+			filepath.Join(root, filepath.FromSlash(clean)),
+			maxClaimReportBytes,
+		)
 		if err != nil {
 			return fmt.Errorf("authority binding %s: %w", binding.ID, err)
 		}
 		wantBytes, err := strconv.ParseUint(binding.BytesU64, 10, 64)
-		if err != nil || strconv.FormatUint(wantBytes, 10) != binding.BytesU64 || uint64(len(raw)) != wantBytes {
+		if err != nil || strconv.FormatUint(wantBytes, 10) != binding.BytesU64 ||
+			uint64(len(raw)) != wantBytes {
 			return fmt.Errorf("authority binding %s byte identity mismatch", binding.ID)
 		}
 		if digestClaimBytes(raw) != binding.SHA256 {
@@ -470,7 +626,10 @@ func evaluateClaimState(contract claimGuardContract, snapshot claimSnapshot) (cl
 				blockers = append(blockers, "FINAL_REPORT_NOT_EVIDENCE_ACCEPTED:"+report.Locator)
 				valid = false
 			case acceptance.EnvelopeSHA256 != digestClaimBytes(observation.Raw):
-				blockers = append(blockers, "FINAL_REPORT_ACCEPTANCE_DIGEST_MISMATCH:"+report.Locator)
+				blockers = append(
+					blockers,
+					"FINAL_REPORT_ACCEPTANCE_DIGEST_MISMATCH:"+report.Locator,
+				)
 				valid = false
 			}
 		}
@@ -501,7 +660,8 @@ func evaluateClaimState(contract claimGuardContract, snapshot claimSnapshot) (cl
 	}
 	artifact, artifactPresent := snapshot.Reports[actorArtifactHashesLocator]
 	finalDocument, finalPresent := parsed[actorFinalReadinessLocator]
-	if artifactPresent && finalPresent && !finalReadinessBindsArtifact(finalDocument, artifact.Raw) {
+	if artifactPresent && finalPresent &&
+		!finalReadinessBindsArtifact(finalDocument, artifact.Raw) {
 		blockers = append(
 			blockers,
 			"FINAL_REPORT_ARTIFACT_HASH_BINDING_MISMATCH:"+actorArtifactHashesLocator,
@@ -605,38 +765,117 @@ func runClaimNegativeFixtures(contract claimGuardContract) (int, error) {
 			delete(value.Accepted, first)
 			return nil
 		}},
-		{"forged-owner", "FINAL_REPORT_OWNER_MISMATCH:" + first, mutateSyntheticEnvelope(first, func(value *envelope.Document) { value.TaskID = "V1-060" })},
-		{"foundation-substitution", "FINAL_REPORT_OWNER_MISMATCH:" + first, mutateSyntheticEnvelope(first, func(value *envelope.Document) { value.TaskID = "V1-000" })},
-		{"stale-commit", "FINAL_REPORT_STALE:" + second, mutateSyntheticEnvelope(second, func(value *envelope.Document) { value.SourceCommit = strings.Repeat("c", 40) })},
-		{"stale-tree", "FINAL_REPORT_STALE:" + second, mutateSyntheticEnvelope(second, func(value *envelope.Document) { value.SourceTreeSHA256 = strings.Repeat("c", 64) })},
-		{"producer-alias", "FINAL_REPORT_PRODUCER_MISMATCH:" + third, mutateSyntheticEnvelope(third, func(value *envelope.Document) { value.ProducerIdentity = "V1-060/producer" })},
-		{"producer-rejection", "FINAL_REPORT_REJECTED:" + third, mutateSyntheticEnvelope(third, func(value *envelope.Document) { value.Verdict = "REJECTED_FAIL_CLOSED" })},
-		{"unaccepted", "FINAL_REPORT_NOT_EVIDENCE_ACCEPTED:" + third, func(value *claimSnapshot) error { delete(value.Accepted, third); return nil }},
-		{"acceptance-digest", "FINAL_REPORT_ACCEPTANCE_DIGEST_MISMATCH:" + third, func(value *claimSnapshot) error {
-			row := value.Accepted[third]
-			row.EnvelopeSHA256 = strings.Repeat("f", 64)
-			value.Accepted[third] = row
-			return nil
-		}},
-		{"verdict-absent", "FINAL_VERDICT_ABSENT", func(value *claimSnapshot) error { value.ObservedFinalVerdict = ""; return nil }},
-		{"verdict-substitute", "FINAL_VERDICT_MISMATCH", func(value *claimSnapshot) error { value.ObservedFinalVerdict = blockedFinalVerdict; return nil }},
-		{"artifact-substitute", "FINAL_REPORT_ARTIFACT_HASH_BINDING_MISMATCH:" + actorArtifactHashesLocator, func(value *claimSnapshot) error {
-			row := value.Reports[actorArtifactHashesLocator]
-			row.Raw = []byte(`{"artifacts":[],"root":"reports/v1_0/actors","schema":"tetra.release-artifact-hashes.v1alpha1","variant":"forged"}`)
-			value.Reports[actorArtifactHashesLocator] = row
-			accepted := value.Accepted[actorArtifactHashesLocator]
-			accepted.EnvelopeSHA256 = digestClaimBytes(row.Raw)
-			value.Accepted[actorArtifactHashesLocator] = accepted
-			return nil
-		}},
-		{"extra-report", "UNDECLARED_FINAL_REPORT:reports/v1_0/actors/foundation-only.json", func(value *claimSnapshot) error {
-			value.Reports["reports/v1_0/actors/foundation-only.json"] = claimReportObservation{Raw: []byte(`{}`)}
-			return nil
-		}},
-		{"extra-acceptance", "UNDECLARED_ACCEPTANCE:reports/v1_0/actors/extra.json", func(value *claimSnapshot) error {
-			value.Accepted["reports/v1_0/actors/extra.json"] = acceptedClaimReport{EnvelopeSHA256: strings.Repeat("a", 64), DomainVerdictSHA256: strings.Repeat("b", 64), SealVerdictSHA256: strings.Repeat("c", 64), Status: acceptedEvidenceStatus}
-			return nil
-		}},
+		{
+			"forged-owner",
+			"FINAL_REPORT_OWNER_MISMATCH:" + first,
+			mutateSyntheticEnvelope(
+				first,
+				func(value *envelope.Document) { value.TaskID = "V1-060" },
+			),
+		},
+		{
+			"foundation-substitution",
+			"FINAL_REPORT_OWNER_MISMATCH:" + first,
+			mutateSyntheticEnvelope(
+				first,
+				func(value *envelope.Document) { value.TaskID = "V1-000" },
+			),
+		},
+		{
+			"stale-commit",
+			"FINAL_REPORT_STALE:" + second,
+			mutateSyntheticEnvelope(
+				second,
+				func(value *envelope.Document) { value.SourceCommit = strings.Repeat("c", 40) },
+			),
+		},
+		{
+			"stale-tree",
+			"FINAL_REPORT_STALE:" + second,
+			mutateSyntheticEnvelope(
+				second,
+				func(value *envelope.Document) { value.SourceTreeSHA256 = strings.Repeat("c", 64) },
+			),
+		},
+		{
+			"producer-alias",
+			"FINAL_REPORT_PRODUCER_MISMATCH:" + third,
+			mutateSyntheticEnvelope(
+				third,
+				func(value *envelope.Document) { value.ProducerIdentity = "V1-060/producer" },
+			),
+		},
+		{
+			"producer-rejection",
+			"FINAL_REPORT_REJECTED:" + third,
+			mutateSyntheticEnvelope(
+				third,
+				func(value *envelope.Document) { value.Verdict = "REJECTED_FAIL_CLOSED" },
+			),
+		},
+		{
+			"unaccepted",
+			"FINAL_REPORT_NOT_EVIDENCE_ACCEPTED:" + third,
+			func(value *claimSnapshot) error { delete(value.Accepted, third); return nil },
+		},
+		{
+			"acceptance-digest",
+			"FINAL_REPORT_ACCEPTANCE_DIGEST_MISMATCH:" + third,
+			func(value *claimSnapshot) error {
+				row := value.Accepted[third]
+				row.EnvelopeSHA256 = strings.Repeat("f", 64)
+				value.Accepted[third] = row
+				return nil
+			},
+		},
+		{
+			"verdict-absent",
+			"FINAL_VERDICT_ABSENT",
+			func(value *claimSnapshot) error { value.ObservedFinalVerdict = ""; return nil },
+		},
+		{
+			"verdict-substitute",
+			"FINAL_VERDICT_MISMATCH",
+			func(value *claimSnapshot) error { value.ObservedFinalVerdict = blockedFinalVerdict; return nil },
+		},
+		{
+			"artifact-substitute",
+			"FINAL_REPORT_ARTIFACT_HASH_BINDING_MISMATCH:" + actorArtifactHashesLocator,
+			func(value *claimSnapshot) error {
+				row := value.Reports[actorArtifactHashesLocator]
+				row.Raw = []byte(
+					`{"artifacts":[],"root":"reports/v1_0/actors","schema":"tetra.release-artifact-hashes.v1alpha1","variant":"forged"}`,
+				)
+				value.Reports[actorArtifactHashesLocator] = row
+				accepted := value.Accepted[actorArtifactHashesLocator]
+				accepted.EnvelopeSHA256 = digestClaimBytes(row.Raw)
+				value.Accepted[actorArtifactHashesLocator] = accepted
+				return nil
+			},
+		},
+		{
+			"extra-report",
+			"UNDECLARED_FINAL_REPORT:reports/v1_0/actors/foundation-only.json",
+			func(value *claimSnapshot) error {
+				value.Reports["reports/v1_0/actors/foundation-only.json"] = claimReportObservation{
+					Raw: []byte(`{}`),
+				}
+				return nil
+			},
+		},
+		{
+			"extra-acceptance",
+			"UNDECLARED_ACCEPTANCE:reports/v1_0/actors/extra.json",
+			func(value *claimSnapshot) error {
+				value.Accepted["reports/v1_0/actors/extra.json"] = acceptedClaimReport{
+					EnvelopeSHA256:      strings.Repeat("a", 64),
+					DomainVerdictSHA256: strings.Repeat("b", 64),
+					SealVerdictSHA256:   strings.Repeat("c", 64),
+					Status:              acceptedEvidenceStatus,
+				}
+				return nil
+			},
+		},
 		{"dirty-envelope", "FINAL_REPORT_INVALID:" + second, func(value *claimSnapshot) error {
 			row := value.Reports[second]
 			row.Raw = []byte(strings.Replace(
@@ -665,7 +904,11 @@ func runClaimNegativeFixtures(contract claimGuardContract) (int, error) {
 			return 0, fmt.Errorf("negative fixture %s: %w", current.name, err)
 		}
 		if state.PromotionEligible || !claimStringSetContains(state.Blockers, current.want) {
-			return 0, fmt.Errorf("negative fixture %s was not rejected as %s", current.name, current.want)
+			return 0, fmt.Errorf(
+				"negative fixture %s was not rejected as %s",
+				current.name,
+				current.want,
+			)
 		}
 	}
 	return len(fixtures), nil
@@ -705,10 +948,15 @@ func syntheticReadyClaimSnapshot(contract claimGuardContract) (claimSnapshot, er
 	result := claimSnapshot{
 		CandidateCommit: commit, CandidateTreeSHA256: tree,
 		ObservedFinalVerdict: contract.RequiredFinalVerdict,
-		Reports:              make(map[string]claimReportObservation, len(contract.RequiredReports)),
-		Accepted:             make(map[string]acceptedClaimReport, len(contract.RequiredReports)),
+		Reports: make(
+			map[string]claimReportObservation,
+			len(contract.RequiredReports),
+		),
+		Accepted: make(map[string]acceptedClaimReport, len(contract.RequiredReports)),
 	}
-	artifactRaw := []byte(`{"artifacts":[],"root":"reports/v1_0/actors","schema":"tetra.release-artifact-hashes.v1alpha1"}`)
+	artifactRaw := []byte(
+		`{"artifacts":[],"root":"reports/v1_0/actors","schema":"tetra.release-artifact-hashes.v1alpha1"}`,
+	)
 	for _, report := range contract.RequiredReports {
 		var raw []byte
 		var document envelope.Document
@@ -746,12 +994,24 @@ func syntheticClaimEnvelope(report requiredClaimReport, commit, tree string) env
 		ScopedInputRootSHA256: strings.Repeat("1", 64),
 		ProducerIdentity:      report.ProducerIdentity,
 		Argv:                  []string{"capture-task-evidence", "--task", report.OwnerTaskID},
-		EnvironmentBindings:   []envelope.DigestBinding{{ID: "raw-evidence-root", SHA256: strings.Repeat("2", 64)}},
-		DecisionBindings:      []envelope.DigestBinding{{ID: "task-semantic-sha256", SHA256: strings.Repeat("3", 64)}},
-		ABIBindings:           []envelope.DigestBinding{{ID: "proof-contract-sha256", SHA256: strings.Repeat("4", 64)}},
-		SchemaBindings:        []envelope.DigestBinding{{ID: "evidence-contract-registry", SHA256: strings.Repeat("5", 64)}},
-		ToolchainBindings:     []envelope.DigestBinding{{ID: "capture-task-evidence-executable", SHA256: strings.Repeat("6", 64)}},
-		ProfileBindings:       []envelope.DigestBinding{{ID: "evidence-class:technical", SHA256: strings.Repeat("7", 64)}},
+		EnvironmentBindings: []envelope.DigestBinding{
+			{ID: "raw-evidence-root", SHA256: strings.Repeat("2", 64)},
+		},
+		DecisionBindings: []envelope.DigestBinding{
+			{ID: "task-semantic-sha256", SHA256: strings.Repeat("3", 64)},
+		},
+		ABIBindings: []envelope.DigestBinding{
+			{ID: "proof-contract-sha256", SHA256: strings.Repeat("4", 64)},
+		},
+		SchemaBindings: []envelope.DigestBinding{
+			{ID: "evidence-contract-registry", SHA256: strings.Repeat("5", 64)},
+		},
+		ToolchainBindings: []envelope.DigestBinding{
+			{ID: "capture-task-evidence-executable", SHA256: strings.Repeat("6", 64)},
+		},
+		ProfileBindings: []envelope.DigestBinding{
+			{ID: "evidence-class:technical", SHA256: strings.Repeat("7", 64)},
+		},
 		Outputs: []envelope.OutputDigest{{
 			Locator: "fixture/" + strings.ToLower(report.ID) + ".json",
 			Kind:    "FILE", BytesU64: "1", SHA256: strings.Repeat("8", 64),
@@ -805,7 +1065,8 @@ func readClaimRegular(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 0 || info.Size() > limit {
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() < 0 ||
+		info.Size() > limit {
 		return nil, errors.New("path is not a bounded regular non-symlink file")
 	}
 	file, err := os.Open(path)

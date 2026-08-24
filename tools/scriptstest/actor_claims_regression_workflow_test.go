@@ -26,11 +26,11 @@ func TestActorClaimsRegressionWorkflowRunsOnPRAndPushWithoutReleaseGate(t *testi
 		"  push:",
 		"  workflow_dispatch:",
 		"actor-claims-regression-linux:",
-		"runs-on: ubuntu-latest",
+		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 15",
-		"actions/checkout@v4",
-		"actions/setup-go@v5",
-		"go-version: \"1.25.x\"",
+		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
+		"actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
+		"go-version: \"1.26.5\"",
 		("go run ./tools/cmd/validate-actor-capabilities --manifest docs" +
 			"/contracts/actors/actor-capability-manifest.v1.json"),
 		("go test ./tools/cmd/validate-actor-capabilities ./tools/valida" +

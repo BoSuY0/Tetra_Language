@@ -34,7 +34,10 @@ func parseRuntimeOverlay(raw []byte) (map[string]newcEntry, error) {
 	trailer := false
 	for offset < len(raw) {
 		if len(raw)-offset < 110 || string(raw[offset:offset+6]) != "070701" {
-			return nil, failRuntime("RUNTIME_OVERLAY_NEWC_INVALID", fmt.Sprintf("header at %d", offset))
+			return nil, failRuntime(
+				"RUNTIME_OVERLAY_NEWC_INVALID",
+				fmt.Sprintf("header at %d", offset),
+			)
 		}
 		fields := make([]uint64, 13)
 		for index := range fields {
@@ -52,7 +55,8 @@ func parseRuntimeOverlay(raw []byte) (map[string]newcEntry, error) {
 		}
 		nameStart := offset + 110
 		nameEnd := nameStart + nameBytes
-		if nameEnd > len(raw) || raw[nameEnd-1] != 0 || bytes.IndexByte(raw[nameStart:nameEnd-1], 0) >= 0 {
+		if nameEnd > len(raw) || raw[nameEnd-1] != 0 ||
+			bytes.IndexByte(raw[nameStart:nameEnd-1], 0) >= 0 {
 			return nil, failRuntime("RUNTIME_OVERLAY_NEWC_NAME_INVALID", fmt.Sprint(offset))
 		}
 		name := string(raw[nameStart : nameEnd-1])
@@ -62,7 +66,8 @@ func parseRuntimeOverlay(raw []byte) (map[string]newcEntry, error) {
 			return nil, failRuntime("RUNTIME_OVERLAY_NEWC_TRUNCATED", name)
 		}
 		next := align4(dataEnd)
-		if next > len(raw) || !allRuntimeZero(raw[nameEnd:dataStart]) || !allRuntimeZero(raw[dataEnd:next]) {
+		if next > len(raw) || !allRuntimeZero(raw[nameEnd:dataStart]) ||
+			!allRuntimeZero(raw[dataEnd:next]) {
 			return nil, failRuntime("RUNTIME_OVERLAY_NEWC_PADDING", name)
 		}
 		if name == "TRAILER!!!" {
@@ -77,14 +82,16 @@ func parseRuntimeOverlay(raw []byte) (map[string]newcEntry, error) {
 			}
 			break
 		}
-		if trailer || strings.HasPrefix(name, "/") || strings.Contains(name, "..") || strings.ContainsRune(name, '\\') {
+		if trailer || strings.HasPrefix(name, "/") || strings.Contains(name, "..") ||
+			strings.ContainsRune(name, '\\') {
 			return nil, failRuntime("RUNTIME_OVERLAY_NEWC_NAME_INVALID", name)
 		}
 		if _, exists := entries[name]; exists {
 			return nil, failRuntime("RUNTIME_OVERLAY_NEWC_DUPLICATE", name)
 		}
 		if len(entries) >= len(expectedOrder) || name != expectedOrder[len(entries)] || fields[0] != uint64(len(entries)) ||
-			fields[7] != 0 || fields[8] != 0 || fields[9] != 0 || fields[10] != 0 || fields[12] != 0 {
+			fields[7] != 0 || fields[8] != 0 || fields[9] != 0 || fields[10] != 0 ||
+			fields[12] != 0 {
 			return nil, failRuntime("RUNTIME_OVERLAY_NEWC_ORDER_OR_HEADER", name)
 		}
 		entry := newcEntry{
@@ -116,7 +123,8 @@ func parseRuntimeOverlay(raw []byte) (map[string]newcEntry, error) {
 		}
 		kind := entry.Mode & 0o170000
 		if name == "." || name == "runtime" {
-			if kind != 0o040000 || len(entry.Data) != 0 || entry.Mode&0o777 != 0o755 || entry.Links != 2 {
+			if kind != 0o040000 || len(entry.Data) != 0 || entry.Mode&0o777 != 0o755 ||
+				entry.Links != 2 {
 				return nil, failRuntime("RUNTIME_OVERLAY_DIRECTORY_INVALID", name)
 			}
 		} else if kind != 0o100000 || len(entry.Data) == 0 || entry.Mode&0o777 != 0o555 || entry.Links != 1 {

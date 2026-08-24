@@ -1,5 +1,9 @@
 // Whole-group bounded undo/redo retention for Text v1.
 // Effects: none
+// ```tetra doctest
+// func text_history_v1_doctest() -> Int:
+//     return lib.core.surface.text_history_v1.history_entry_limit_v1()
+// ```
 module lib.core.surface.text_history_v1
 
 struct TextHistoryWindowV1:

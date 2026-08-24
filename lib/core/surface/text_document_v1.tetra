@@ -1,6 +1,10 @@
 // Bounded Text v1 document, rope admission, and Surface TEXT identity rules.
 // The compiler/internal/surfacetext package owns the physical transaction.
 // Effects: none
+// ```tetra doctest
+// func text_document_v1_doctest() -> Int:
+//     return lib.core.surface.text_document_v1.document_utf8_limit_v1()
+// ```
 module lib.core.surface.text_document_v1
 
 struct TextDocumentLimitsV1:

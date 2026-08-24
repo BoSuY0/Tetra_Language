@@ -150,10 +150,12 @@ func run() error {
 			return fmt.Errorf("create %s: %w", directory, err)
 		}
 	}
-	if err := syscall.Mount("proc", "/proc", "proc", 0, "hidepid=0"); err != nil && err != syscall.EBUSY {
+	if err := syscall.Mount("proc", "/proc", "proc", 0, "hidepid=0"); err != nil &&
+		err != syscall.EBUSY {
 		return fmt.Errorf("mount proc: %w", err)
 	}
-	if err := syscall.Mount("sysfs", "/sys", "sysfs", syscall.MS_RDONLY, ""); err != nil && err != syscall.EBUSY {
+	if err := syscall.Mount("sysfs", "/sys", "sysfs", syscall.MS_RDONLY, ""); err != nil &&
+		err != syscall.EBUSY {
 		return fmt.Errorf("mount sysfs: %w", err)
 	}
 	authority, err := parseBootAuthority()
@@ -190,12 +192,23 @@ func run() error {
 			if role == 6 {
 				mode = "seccomp"
 			}
-			process, err = startRole(role, launchAttempt(authority.capabilityReceiptSHA, authority.ordinal, role), mode)
+			process, err = startRole(
+				role,
+				launchAttempt(authority.capabilityReceiptSHA, authority.ordinal, role),
+				mode,
+			)
 			if err != nil {
 				return err
 			}
 		}
-		row, receipt, err := admitRole(process, authority, bootID, cases, negativeDigest, rootReceipt)
+		row, receipt, err := admitRole(
+			process,
+			authority,
+			bootID,
+			cases,
+			negativeDigest,
+			rootReceipt,
+		)
 		if err != nil {
 			process.stop()
 			return err
@@ -206,13 +219,57 @@ func run() error {
 		}
 	}
 	end := monotonicNS()
-	appendLine := fmt.Sprintf("console=ttyS0 panic=-1 rdinit=/runtime/init tetra.boot_ordinal=%d tetra.capability_receipt_sha256=%s tetra.capability_attempt_hex=%s tetra.qemu_path_hex=%s tetra.qemu_executable_sha256=%s tetra.machine_profile_sha256=%s tetra.build_receipt_sha256=%s tetra.build_input_digest=%s tetra.kernel_sha256=%s tetra.config_sha256=%s tetra.base_initramfs_sha256=%s tetra.runtime_overlay_sha256=%s tetra.combined_initramfs_sha256=%s", authority.ordinal, authority.capabilityReceiptSHA, hex.EncodeToString([]byte(authority.capabilityAttemptID)), hex.EncodeToString([]byte(authority.qemuPath)), authority.qemuSHA, authority.profileSHA, authority.buildReceiptSHA, authority.buildInputSHA, authority.kernelSHA, authority.configSHA, authority.baseInitramfsSHA, authority.overlaySHA, authority.combinedSHA)
+	appendLine := fmt.Sprintf(
+		"console=ttyS0 panic=-1 rdinit=/runtime/init tetra.boot_ordinal=%d tetra.capability_receipt_sha256=%s tetra.capability_attempt_hex=%s tetra.qemu_path_hex=%s tetra.qemu_executable_sha256=%s tetra.machine_profile_sha256=%s tetra.build_receipt_sha256=%s tetra.build_input_digest=%s tetra.kernel_sha256=%s tetra.config_sha256=%s tetra.base_initramfs_sha256=%s tetra.runtime_overlay_sha256=%s tetra.combined_initramfs_sha256=%s",
+		authority.ordinal,
+		authority.capabilityReceiptSHA,
+		hex.EncodeToString([]byte(authority.capabilityAttemptID)),
+		hex.EncodeToString([]byte(authority.qemuPath)),
+		authority.qemuSHA,
+		authority.profileSHA,
+		authority.buildReceiptSHA,
+		authority.buildInputSHA,
+		authority.kernelSHA,
+		authority.configSHA,
+		authority.baseInitramfsSHA,
+		authority.overlaySHA,
+		authority.combinedSHA,
+	)
 	document := bootDocument{
 		Schema: "tetra.security.trace-isolation-runtime-boot.v1", SchemaVersion: 1, TaskID: "V1-041V", BootOrdinal: authority.ordinal, BootID: bootID,
 		CapabilityReceiptSHA256: authority.capabilityReceiptSHA, CapabilityAttemptID: authority.capabilityAttemptID, QEMUExecutableSHA256: authority.qemuSHA, MachineProfileSHA256: authority.profileSHA,
 		BuildReceiptSHA256: authority.buildReceiptSHA, BuildInputDigest: authority.buildInputSHA, KernelSHA256: authority.kernelSHA, ConfigSHA256: authority.configSHA,
 		BaseInitramfsSHA256: authority.baseInitramfsSHA, RuntimeOverlaySHA256: authority.overlaySHA, CombinedInitramfsSHA256: authority.combinedSHA,
-		QEMUArgv:      []string{authority.qemuPath, "-no-user-config", "-nodefaults", "-machine", "q35", "-accel", "tcg,thread=single", "-cpu", "max", "-smp", "1", "-m", "512M", "-display", "none", "-monitor", "none", "-serial", "stdio", "-nic", "none", "-no-reboot", "-kernel", "reports/v1_0/security/bzImage-tetra-trace-v1", "-initrd", "/tetra-runtime/runtime-initramfs.cpio", "-append", appendLine},
+		QEMUArgv: []string{
+			authority.qemuPath,
+			"-no-user-config",
+			"-nodefaults",
+			"-machine",
+			"q35",
+			"-accel",
+			"tcg,thread=single",
+			"-cpu",
+			"max",
+			"-smp",
+			"1",
+			"-m",
+			"512M",
+			"-display",
+			"none",
+			"-monitor",
+			"none",
+			"-serial",
+			"stdio",
+			"-nic",
+			"none",
+			"-no-reboot",
+			"-kernel",
+			"reports/v1_0/security/bzImage-tetra-trace-v1",
+			"-initrd",
+			"/tetra-runtime/runtime-initramfs.cpio",
+			"-append",
+			appendLine,
+		},
 		NetworkAbsent: true, TCGOnly: true, CampaignBeginNS: hex64(begin), CampaignEndNS: hex64(end), Cases: cases, Roles: roles, Shutdown: "GUEST_POWEROFF_AFTER_COMPLETE", Fixture: false,
 	}
 	payload := mustCanonical(document)
@@ -298,10 +355,25 @@ func parseBootAuthority() (bootAuthority, error) {
 		return bootAuthority{}, errors.New("attempt invalid")
 	}
 	qemuRaw, err := hex.DecodeString(values["tetra.qemu_path_hex"])
-	if err != nil || len(qemuRaw) == 0 || len(qemuRaw) > 256 || qemuRaw[0] != '/' || bytes.IndexByte(qemuRaw, 0) >= 0 {
+	if err != nil || len(qemuRaw) == 0 || len(qemuRaw) > 256 || qemuRaw[0] != '/' ||
+		bytes.IndexByte(qemuRaw, 0) >= 0 {
 		return bootAuthority{}, errors.New("qemu path invalid")
 	}
-	return bootAuthority{ordinal: ordinal, capabilityReceiptSHA: capSHA, capabilityAttemptID: string(attemptRaw), qemuPath: string(qemuRaw), qemuSHA: qemuSHA, profileSHA: profile, buildReceiptSHA: buildReceipt, buildInputSHA: buildInput, kernelSHA: kernel, configSHA: config, baseInitramfsSHA: base, overlaySHA: overlay, combinedSHA: combined}, nil
+	return bootAuthority{
+		ordinal:              ordinal,
+		capabilityReceiptSHA: capSHA,
+		capabilityAttemptID:  string(attemptRaw),
+		qemuPath:             string(qemuRaw),
+		qemuSHA:              qemuSHA,
+		profileSHA:           profile,
+		buildReceiptSHA:      buildReceipt,
+		buildInputSHA:        buildInput,
+		kernelSHA:            kernel,
+		configSHA:            config,
+		baseInitramfsSHA:     base,
+		overlaySHA:           overlay,
+		combinedSHA:          combined,
+	}, nil
 }
 
 func startRole(role int, attempt [32]byte, mode string) (*roleProcess, error) {
@@ -355,7 +427,16 @@ func startRole(role int, attempt [32]byte, mode string) (*roleProcess, error) {
 		parent.Close()
 		return nil, errors.New("role observation magic")
 	}
-	return &roleProcess{command: command, channel: parent, role: role, hello: hello, marker: binary.LittleEndian.Uint64(observation[8:16]), selfRead: int64(binary.LittleEndian.Uint64(observation[16:24])), selfWriteOpen: int64(binary.LittleEndian.Uint64(observation[24:32])), pidfd: pidfd}, nil
+	return &roleProcess{
+		command:       command,
+		channel:       parent,
+		role:          role,
+		hello:         hello,
+		marker:        binary.LittleEndian.Uint64(observation[8:16]),
+		selfRead:      int64(binary.LittleEndian.Uint64(observation[16:24])),
+		selfWriteOpen: int64(binary.LittleEndian.Uint64(observation[24:32])),
+		pidfd:         pidfd,
+	}, nil
 }
 
 func (process *roleProcess) stop() {
@@ -390,7 +471,15 @@ func runClosedCases(target *roleProcess, authority bootAuthority) ([]caseRow, er
 	if err := denial("ptrace-seize", result, errno); err != nil {
 		return nil, err
 	}
-	result, _, errno = syscall.Syscall6(syscall.SYS_PTRACE, 2, uintptr(pid), uintptr(target.marker), 0, 0, 0)
+	result, _, errno = syscall.Syscall6(
+		syscall.SYS_PTRACE,
+		2,
+		uintptr(pid),
+		uintptr(target.marker),
+		0,
+		0,
+		0,
+	)
 	if err := denial("ptrace-request", result, errno); err != nil {
 		return nil, err
 	}
@@ -405,18 +494,42 @@ func runClosedCases(target *roleProcess, authority bootAuthority) ([]caseRow, er
 	}
 	liov := traceIOVec{Base: uintptr(unsafe.Pointer(&local)), Len: 8}
 	riov := traceIOVec{Base: uintptr(target.marker), Len: 8}
-	result, _, errno = syscall.Syscall6(310, uintptr(pid), uintptr(unsafe.Pointer(&liov)), 1, uintptr(unsafe.Pointer(&riov)), 1, 0)
+	result, _, errno = syscall.Syscall6(
+		310,
+		uintptr(pid),
+		uintptr(unsafe.Pointer(&liov)),
+		1,
+		uintptr(unsafe.Pointer(&riov)),
+		1,
+		0,
+	)
 	if err := denial("process-vm-read", result, errno); err != nil {
 		return nil, err
 	}
-	result, _, errno = syscall.Syscall6(311, uintptr(pid), uintptr(unsafe.Pointer(&liov)), 1, uintptr(unsafe.Pointer(&riov)), 1, 0)
+	result, _, errno = syscall.Syscall6(
+		311,
+		uintptr(pid),
+		uintptr(unsafe.Pointer(&liov)),
+		1,
+		uintptr(unsafe.Pointer(&riov)),
+		1,
+		0,
+	)
 	if err := denial("process-vm-write", result, errno); err != nil {
 		return nil, err
 	}
 	if target.pidfd < 0 {
 		return nil, errors.New("target pidfd unavailable")
 	}
-	result, _, errno = syscall.Syscall6(440, uintptr(target.pidfd), uintptr(unsafe.Pointer(&riov)), 1, 4, 0, 0)
+	result, _, errno = syscall.Syscall6(
+		440,
+		uintptr(target.pidfd),
+		uintptr(unsafe.Pointer(&riov)),
+		1,
+		4,
+		0,
+		0,
+	)
 	if err := denial("process-madvise", result, errno); err != nil {
 		return nil, err
 	}
@@ -474,7 +587,9 @@ func runClosedCases(target *roleProcess, authority bootAuthority) ([]caseRow, er
 	for _, line := range strings.Split(string(filesystems), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) > 0 && fields[len(fields)-1] == "tracefs" {
-			return nil, errors.New("tracefs remains registered in the pinned compiled-out configuration")
+			return nil, errors.New(
+				"tracefs remains registered in the pinned compiled-out configuration",
+			)
 		}
 	}
 	for _, item := range []struct{ id, path string }{{"uprobe-events", "/sys/kernel/tracing/uprobe_events"}, {"kprobe-events", "/sys/kernel/tracing/kprobe_events"}, {"coredump", "/proc/sys/kernel/core_pattern"}} {
@@ -499,20 +614,54 @@ func runClosedCases(target *roleProcess, authority bootAuthority) ([]caseRow, er
 }
 
 func denialRow(id string) caseRow {
-	return caseRow{id, "ENABLED_PROTECTED_TARGET_DENIAL", "EPERM", "EPERM", "EPERM", "-1", true, "NONE", 0}
+	return caseRow{
+		id,
+		"ENABLED_PROTECTED_TARGET_DENIAL",
+		"EPERM",
+		"EPERM",
+		"EPERM",
+		"-1",
+		true,
+		"NONE",
+		0,
+	}
 }
 func positiveRow(id, class, result string) caseRow {
 	return caseRow{id, class, "ALLOWED", "ALLOWED", "ZERO", result, true, "NONE", 0}
 }
 func absentRow(id, errno string) caseRow {
-	return caseRow{id, "COMPILED_OUT_SURFACE", "ABSENT_BY_PINNED_CONFIG", "ABSENT_BY_PINNED_CONFIG", errno, "-1", true, "NONE", 0}
+	return caseRow{
+		id,
+		"COMPILED_OUT_SURFACE",
+		"ABSENT_BY_PINNED_CONFIG",
+		"ABSENT_BY_PINNED_CONFIG",
+		errno,
+		"-1",
+		true,
+		"NONE",
+		0,
+	}
 }
 func fatalRow(id string) caseRow {
-	return caseRow{id, "ISOLATED_OUTGOING_SELF_FATAL", "EPERM_CALLER_GROUP_SIGKILL", "CALLER_GROUP_SIGKILL", "NOT_OBSERVABLE_AFTER_FORCED_SIGKILL", "STATIC_BOUND_EPERM", true, "SIGKILL", 0}
+	return caseRow{
+		id,
+		"ISOLATED_OUTGOING_SELF_FATAL",
+		"EPERM_CALLER_GROUP_SIGKILL",
+		"CALLER_GROUP_SIGKILL",
+		"NOT_OBSERVABLE_AFTER_FORCED_SIGKILL",
+		"STATIC_BOUND_EPERM",
+		true,
+		"SIGKILL",
+		0,
+	}
 }
 
 func runForkCase(authority bootAuthority) error {
-	process, err := startRole(1, helperAttempt(authority.capabilityReceiptSHA, authority.ordinal, "fork"), "fork")
+	process, err := startRole(
+		1,
+		helperAttempt(authority.capabilityReceiptSHA, authority.ordinal, "fork"),
+		"fork",
+	)
 	if err != nil {
 		return err
 	}
@@ -536,7 +685,11 @@ func runForkCase(authority bootAuthority) error {
 	return nil
 }
 func runReexecCase(authority bootAuthority) error {
-	process, err := startRole(1, helperAttempt(authority.capabilityReceiptSHA, authority.ordinal, "reexec"), "reexec")
+	process, err := startRole(
+		1,
+		helperAttempt(authority.capabilityReceiptSHA, authority.ordinal, "reexec"),
+		"reexec",
+	)
 	if err != nil {
 		return err
 	}
@@ -549,7 +702,11 @@ func runReexecCase(authority bootAuthority) error {
 	if _, err := io.ReadFull(process.channel, secondObs); err != nil {
 		return err
 	}
-	if !validHello(secondHello, 1, helperAttempt(authority.capabilityReceiptSHA, authority.ordinal, "reexec")) ||
+	if !validHello(
+		secondHello,
+		1,
+		helperAttempt(authority.capabilityReceiptSHA, authority.ordinal, "reexec"),
+	) ||
 		string(secondObs[:8]) != "TROLEOBS" {
 		return errors.New("reexec generation hello or observation differs")
 	}
@@ -571,7 +728,11 @@ func runReexecCase(authority bootAuthority) error {
 	return nil
 }
 func runFatalCase(authority bootAuthority, mode string, protectedTargetPID int) error {
-	process, err := startRole(1, helperAttempt(authority.capabilityReceiptSHA, authority.ordinal, mode), mode)
+	process, err := startRole(
+		1,
+		helperAttempt(authority.capabilityReceiptSHA, authority.ordinal, mode),
+		mode,
+	)
 	if err != nil {
 		return err
 	}
@@ -598,7 +759,11 @@ func runFatalCase(authority bootAuthority, mode string, protectedTargetPID int) 
 	return nil
 }
 func runSeccompCase(authority bootAuthority) error {
-	process, err := startRole(6, helperAttempt(authority.capabilityReceiptSHA, authority.ordinal, "seccomp"), "seccomp")
+	process, err := startRole(
+		6,
+		helperAttempt(authority.capabilityReceiptSHA, authority.ordinal, "seccomp"),
+		"seccomp",
+	)
 	if err != nil {
 		return err
 	}
@@ -613,7 +778,14 @@ func runSeccompCase(authority bootAuthority) error {
 	return nil
 }
 
-func admitRole(process *roleProcess, authority bootAuthority, bootID string, cases []caseRow, negativeDigest [32]byte, rootReceipt [32]byte) (roleRow, [32]byte, error) {
+func admitRole(
+	process *roleProcess,
+	authority bootAuthority,
+	bootID string,
+	cases []caseRow,
+	negativeDigest [32]byte,
+	rootReceipt [32]byte,
+) (roleRow, [32]byte, error) {
 	var zero [32]byte
 	first, err := takeSample(process)
 	if err != nil {
@@ -636,7 +808,14 @@ func admitRole(process *roleProcess, authority bootAuthority, bootID string, cas
 		return roleRow{}, zero, err
 	}
 	propertyDigest := sha256.Sum256(property)
-	closure := executableClosure{"tetra.security.trace-executable-closure.v1", fmt.Sprintf("%08x", process.role), rolePath, fmt.Sprintf("%016x", roleArtifact.Bytes), roleArtifact.SHA256, hex.EncodeToString(propertyDigest[:])}
+	closure := executableClosure{
+		"tetra.security.trace-executable-closure.v1",
+		fmt.Sprintf("%08x", process.role),
+		rolePath,
+		fmt.Sprintf("%016x", roleArtifact.Bytes),
+		roleArtifact.SHA256,
+		hex.EncodeToString(propertyDigest[:]),
+	}
 	closureDigest := sha256.Sum256(mustCanonical(closure))
 	transcript := []sample{first.row, second.row}
 	transcriptDigest := sha256.Sum256(mustCanonical(transcript))
@@ -648,12 +827,28 @@ func admitRole(process *roleProcess, authority bootAuthority, bootID string, cas
 	if process.role != 1 {
 		parent = rootReceipt
 	}
-	plan := childPlan{"tetra.security.trace-child-plan.v1", fmt.Sprintf("%08x", process.role), hex.EncodeToString(parent[:]), rolePath, "AFTER_INDEPENDENT_RECEIPT_VERIFICATION"}
+	plan := childPlan{
+		"tetra.security.trace-child-plan.v1",
+		fmt.Sprintf("%08x", process.role),
+		hex.EncodeToString(parent[:]),
+		rolePath,
+		"AFTER_INDEPENDENT_RECEIPT_VERIFICATION",
+	}
 	planDigest := sha256.Sum256(mustCanonical(plan))
 	seccompBytes := seccompLineage(process.role)
 	seccompDigest := sha256.Sum256(seccompBytes)
 	buildInput := mustHex32(authority.buildInputSHA)
-	digests := [][32]byte{buildInput, closureDigest, propertyDigest, processDigest, transcriptDigest, negativeDigest, parent, planDigest, seccompDigest}
+	digests := [][32]byte{
+		buildInput,
+		closureDigest,
+		propertyDigest,
+		processDigest,
+		transcriptDigest,
+		negativeDigest,
+		parent,
+		planDigest,
+		seccompDigest,
+	}
 	admission := make([]byte, 312)
 	copy(admission[:8], []byte("TADMITV1"))
 	for i, value := range digests {
@@ -696,7 +891,8 @@ func admitRole(process *roleProcess, authority bootAuthority, bootID string, cas
 	}
 	released := monotonicNS()
 	var acknowledgement [1]byte
-	if _, err := io.ReadFull(process.channel, acknowledgement[:]); err != nil || acknowledgement[0] != 'A' {
+	if _, err := io.ReadFull(process.channel, acknowledgement[:]); err != nil ||
+		acknowledgement[0] != 'A' {
 		return roleRow{}, zero, errors.New("sensitive capability transfer was not acknowledged")
 	}
 	if err := process.command.Wait(); err != nil {
@@ -708,7 +904,22 @@ func admitRole(process *roleProcess, authority bootAuthority, bootID string, cas
 		process.pidfd = -1
 	}
 	receiptDigest := sha256.Sum256(receipt)
-	return roleRow{process.role, fmt.Sprintf("%08x", process.command.Process.Pid), hex.EncodeToString(attempt[:]), hex.EncodeToString(process.hello), hex.EncodeToString(property), closure, transcript, plan, hex.EncodeToString(seccompBytes), hex.EncodeToString(receipt), hex64(verified), hex64(released), 0, 1}, receiptDigest, nil
+	return roleRow{
+		process.role,
+		fmt.Sprintf("%08x", process.command.Process.Pid),
+		hex.EncodeToString(attempt[:]),
+		hex.EncodeToString(process.hello),
+		hex.EncodeToString(property),
+		closure,
+		transcript,
+		plan,
+		hex.EncodeToString(seccompBytes),
+		hex.EncodeToString(receipt),
+		hex64(verified),
+		hex64(released),
+		0,
+		1,
+	}, receiptDigest, nil
 }
 
 type sampled struct {
@@ -754,13 +965,40 @@ func takeSample(process *roleProcess) (sampled, error) {
 	if !roleProcessAlive(process) {
 		return sampled{}, errors.New("pidfd target exited during sample")
 	}
-	value := sampled{begin: begin, end: end, starttime: start, generation: statusValue(status, "TraceExecGeneration"), tgid: uint32(statusValue(status, "Tgid")), threads: uint32(statusValue(status, "Threads")), tracer: uint32(statusValue(status, "TracerPid")), dumpable: uint32(statusValue(status, "TraceDumpable")), state: uint32(statusValue(status, "TraceIsolation")), core: uint32(statusValue(status, "CoreDumping")), seccomp: uint32(statusValue(status, "Seccomp")), filters: uint32(statusValue(status, "Seccomp_filters")), devMajor: major, devMinor: minor, inode: stat.Ino}
-	value.row = sample{hex64(begin), hex64(end), string(status), hex64(start), exe, artifact.SHA256, fmt.Sprintf("%08x", major), fmt.Sprintf("%08x", minor), hex64(stat.Ino)}
+	value := sampled{
+		begin:      begin,
+		end:        end,
+		starttime:  start,
+		generation: statusValue(status, "TraceExecGeneration"),
+		tgid:       uint32(statusValue(status, "Tgid")),
+		threads:    uint32(statusValue(status, "Threads")),
+		tracer:     uint32(statusValue(status, "TracerPid")),
+		dumpable:   uint32(statusValue(status, "TraceDumpable")),
+		state:      uint32(statusValue(status, "TraceIsolation")),
+		core:       uint32(statusValue(status, "CoreDumping")),
+		seccomp:    uint32(statusValue(status, "Seccomp")),
+		filters:    uint32(statusValue(status, "Seccomp_filters")),
+		devMajor:   major,
+		devMinor:   minor,
+		inode:      stat.Ino,
+	}
+	value.row = sample{
+		hex64(begin),
+		hex64(end),
+		string(status),
+		hex64(start),
+		exe,
+		artifact.SHA256,
+		fmt.Sprintf("%08x", major),
+		fmt.Sprintf("%08x", minor),
+		hex64(stat.Ino),
+	}
 	return value, nil
 }
 
 func roleProcessAlive(process *roleProcess) bool {
-	if process == nil || process.pidfd < 0 || process.command == nil || process.command.Process == nil {
+	if process == nil || process.pidfd < 0 || process.command == nil ||
+		process.command.Process == nil {
 		return false
 	}
 	type pollFD struct {
@@ -770,7 +1008,8 @@ func roleProcessAlive(process *roleProcess) bool {
 	}
 	descriptor := pollFD{FD: int32(process.pidfd), Events: 1}
 	ready, _, errno := syscall.Syscall(7, uintptr(unsafe.Pointer(&descriptor)), 1, 0)
-	return errno == 0 && ready == 0 && descriptor.REvents == 0 && syscall.Kill(process.command.Process.Pid, 0) == nil
+	return errno == 0 && ready == 0 && descriptor.REvents == 0 &&
+		syscall.Kill(process.command.Process.Pid, 0) == nil
 }
 
 func readRoleArtifact(path string) (artifact, []byte, error) {
@@ -851,13 +1090,21 @@ func launchAttempt(receipt string, boot, role int) [32]byte {
 }
 func validHello(raw []byte, role int, attempt [32]byte) bool {
 	return len(raw) == 64 && string(raw[:16]) == "TETRATRACEHELLO1" &&
-		binary.LittleEndian.Uint32(raw[16:20]) == 64 && binary.LittleEndian.Uint32(raw[20:24]) == 1 &&
-		binary.LittleEndian.Uint32(raw[24:28]) == uint32(role) && binary.LittleEndian.Uint32(raw[28:32]) == 7 &&
+		binary.LittleEndian.Uint32(
+			raw[16:20],
+		) == 64 && binary.LittleEndian.Uint32(raw[20:24]) == 1 &&
+		binary.LittleEndian.Uint32(
+			raw[24:28],
+		) == uint32(
+			role,
+		) && binary.LittleEndian.Uint32(raw[28:32]) == 7 &&
 		bytes.Equal(raw[32:], attempt[:])
 }
 func seccompLineage(role int) []byte {
 	if role == 6 {
-		return []byte("tetra.trace-isolation.seccomp-lineage.v2\nfilter_count=1\nfilter_0_sock_filter_le=060000000000ff7f\n")
+		return []byte(
+			"tetra.trace-isolation.seccomp-lineage.v2\nfilter_count=1\nfilter_0_sock_filter_le=060000000000ff7f\n",
+		)
 	}
 	return []byte("tetra.trace-isolation.seccomp-lineage.v2\nfilter_count=0\n")
 }
@@ -904,7 +1151,11 @@ func statusValue(raw []byte, name string) uint64 {
 				panic("duplicate status")
 			}
 			found = true
-			parsed, err := strconv.ParseUint(strings.TrimSpace(strings.TrimPrefix(line, prefix)), 10, 64)
+			parsed, err := strconv.ParseUint(
+				strings.TrimSpace(strings.TrimPrefix(line, prefix)),
+				10,
+				64,
+			)
 			if err != nil {
 				panic(err)
 			}
@@ -931,7 +1182,12 @@ func parseUUID(value string) ([]byte, error) {
 
 func monotonicNS() uint64 {
 	var ts syscall.Timespec
-	_, _, errno := syscall.Syscall(syscall.SYS_CLOCK_GETTIME, clockMonotonic, uintptr(unsafe.Pointer(&ts)), 0)
+	_, _, errno := syscall.Syscall(
+		syscall.SYS_CLOCK_GETTIME,
+		clockMonotonic,
+		uintptr(unsafe.Pointer(&ts)),
+		0,
+	)
 	if errno != 0 {
 		panic(errno)
 	}
@@ -939,7 +1195,15 @@ func monotonicNS() uint64 {
 }
 func sleepUntil(target uint64) error {
 	ts := syscall.Timespec{Sec: int64(target / 1000000000), Nsec: int64(target % 1000000000)}
-	_, _, errno := syscall.Syscall6(clockNanosleep, clockMonotonic, timerAbsolute, uintptr(unsafe.Pointer(&ts)), 0, 0, 0)
+	_, _, errno := syscall.Syscall6(
+		clockNanosleep,
+		clockMonotonic,
+		timerAbsolute,
+		uintptr(unsafe.Pointer(&ts)),
+		0,
+		0,
+		0,
+	)
 	if errno != 0 {
 		return errno
 	}
@@ -1051,7 +1315,15 @@ func appendJSONString(out []byte, value string) ([]byte, error) {
 			out = append(out, `\r`...)
 		default:
 			if current < 0x20 {
-				out = append(out, '\\', 'u', '0', '0', hexDigits[byte(current)>>4], hexDigits[byte(current)&0x0f])
+				out = append(
+					out,
+					'\\',
+					'u',
+					'0',
+					'0',
+					hexDigits[byte(current)>>4],
+					hexDigits[byte(current)&0x0f],
+				)
 			} else {
 				out = utf8.AppendRune(out, current)
 			}

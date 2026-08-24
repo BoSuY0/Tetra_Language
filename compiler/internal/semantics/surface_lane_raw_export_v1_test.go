@@ -61,7 +61,11 @@ func lane(entry_id: i32, descriptor: ptr, descriptor_bytes: i64, lane: i32, work
 uses capability, mem:
     return 0
 `)
-	if err == nil || !strings.Contains(err.Error(), "compiler-owned Surface lane raw export must use the exact five-slot signature") {
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			"compiler-owned Surface lane raw export must use the exact five-slot signature",
+		) {
 		t.Fatalf("signature substitution error = %v", err)
 	}
 }
@@ -94,7 +98,11 @@ uses capability, mem:
     return 0
 `, test.exportName)
 			_, err := checkSurfaceLaneRawExportV1(t, test.moduleName, declaration)
-			if err == nil || !strings.Contains(err.Error(), "@export function with normalized 'uses mem' is forbidden by CallABI v3") {
+			if err == nil ||
+				!strings.Contains(
+					err.Error(),
+					"@export function with normalized 'uses mem' is forbidden by CallABI v3",
+				) {
 				t.Fatalf("raw export closure error = %v", err)
 			}
 		})

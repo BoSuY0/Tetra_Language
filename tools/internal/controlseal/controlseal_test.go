@@ -30,7 +30,10 @@ func testMemrtReceipt() []byte {
 
 func testTraceReceipt(role uint32, attempt [32]byte) []byte {
 	raw := make([]byte, 512)
-	copy(raw[:16], []byte{'T', 'E', 'T', 'R', 'A', 'T', 'R', 'A', 'C', 'E', 'I', 'S', 'O', 'V', '1', 0})
+	copy(
+		raw[:16],
+		[]byte{'T', 'E', 'T', 'R', 'A', 'T', 'R', 'A', 'C', 'E', 'I', 'S', 'O', 'V', '1', 0},
+	)
 	binary.LittleEndian.PutUint32(raw[16:20], 512)
 	binary.LittleEndian.PutUint32(raw[20:24], 1)
 	binary.LittleEndian.PutUint32(raw[24:28], role)
@@ -76,7 +79,9 @@ func TestCSE3003CredentialPacketRequiresOneKernelCredential(t *testing.T) {
 			value := valid
 			value.Credentials = append([]PeerIdentity(nil), valid.Credentials...)
 			mutate(&value)
-			if err := ValidateCredentialledPacket(value, want, 512, 7); FailureCode(err) != "CSE3003" {
+			if err := ValidateCredentialledPacket(value, want, 512, 7); FailureCode(
+				err,
+			) != "CSE3003" {
 				t.Fatalf("failure = %v", err)
 			}
 		})
@@ -170,7 +175,12 @@ func TestSealSnapshotContainerAndRawBundleV2ExactLayout(t *testing.T) {
 	}
 	if len(bundle) != RawBundleBytesV2 || string(bundle[:8]) != "T4CSRAW2" ||
 		binary.LittleEndian.Uint32(bundle[24:28]) != 14 {
-		t.Fatalf("raw bundle shape = %d/%q/%d", len(bundle), bundle[:8], binary.LittleEndian.Uint32(bundle[24:28]))
+		t.Fatalf(
+			"raw bundle shape = %d/%q/%d",
+			len(bundle),
+			bundle[:8],
+			binary.LittleEndian.Uint32(bundle[24:28]),
+		)
 	}
 	if got, err := ValidateRawBundleV2(bundle); err != nil || got != root {
 		t.Fatalf("raw bundle round trip: %x, %v", got, err)

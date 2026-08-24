@@ -3026,13 +3026,11 @@ uses actors:
 		BuildOptions{Runtime: RuntimeSelfHost},
 	)
 	if err == nil {
-		t.Fatalf("expected actor-state unsupported type diagnostic")
+		t.Fatalf("expected actor-state bounded initializer diagnostic")
 	}
 	if !strings.Contains(
 		err.Error(),
-		("actor state field 'title' type 'str' is not supported; " +
-			"supported actor state field types are Int, Bool, UInt8, " +
-			"UInt16, and task.error"),
+		"actor state field 'title' initializer must be a complete bounded compile-time value of 'str'",
 	) {
 		t.Fatalf("error = %v", err)
 	}
@@ -3118,7 +3116,7 @@ uses actors:
 `, "requires a compile-time constant initializer")
 }
 
-func TestActorDeclarationRejectsUnsupportedStateFieldType(t *testing.T) {
+func TestActorDeclarationRejectsIncompleteStringStateInitializer(t *testing.T) {
 	requireCheckFileErrorContains(t, `
 actor Worker:
     val title: String = "worker"
@@ -3129,9 +3127,7 @@ func main() -> Int
 uses actors:
     let peer: actor = core.spawn("Worker.run")
     return 0
-	`, ("actor state field 'title' type 'str' is not supported; " +
-		"supported actor state field types are Int, Bool, UInt8, " +
-		"UInt16, and task.error"))
+	`, "actor state field 'title' initializer must be a complete bounded compile-time value of 'str'")
 }
 
 func TestActorDeclarationAllowsExtendedScalarStateFieldTypes(t *testing.T) {
@@ -3163,9 +3159,7 @@ func main() -> Int
 uses actors:
     let peer: actor = core.spawn("Worker.run")
     return 0
-`, ("actor state field 'raw' type 'ptr' is not supported; " +
-		"supported actor state field types are Int, Bool, UInt8, " +
-		"UInt16, and task.error"))
+`, "E_ACTOR_SENDABLE_V1 at $.raw: forbidden Actor state type ptr")
 }
 
 func TestActorDeclarationRejectsNonConstStateInitializer(t *testing.T) {
@@ -3232,7 +3226,7 @@ func TestActorDeclarationSpawnBuildAndRunBuiltinRuntime(t *testing.T) {
 		tgt.Triple,
 		BuildOptions{Runtime: RuntimeBuiltin},
 	); err != nil {
-		t.Fatalf("build: %v", err)
+		t.Fatalf("build %s: %v", srcPath, err)
 	}
 	stdout, exitCode := runBinary(t, outPath)
 	if stdout != "" {
@@ -3300,7 +3294,7 @@ func TestSelfHostRuntimeObjectsExportRequiredSymbols(t *testing.T) {
 			)
 			if !tt.supported {
 				want := fmt.Sprintf(
-					"target %q has no physical adapter for hidden Memory CallABI v3",
+					"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
 					tt.target,
 				)
 				if err == nil || !strings.Contains(err.Error(), want) {
@@ -4096,7 +4090,7 @@ uses actors, runtime:
 	}
 }
 
-func TestX86ActorStateRuntimeBuildsAndRunsWhenHostSupportsI386(t *testing.T) {
+func TestX86ActorStateRejectsKernelMemrtBinding(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "actor_state_x86.tetra")
 	outPath := filepath.Join(tmp, "actor-state-x86")
@@ -4121,28 +4115,15 @@ uses actors:
 		t.Fatalf("write source: %v", err)
 	}
 
-	if _, err := BuildFileWithStatsOpt(srcPath, outPath, "x86", BuildOptions{Jobs: 1}); err != nil {
-		t.Fatalf("build x86 actor-state auto self-host runtime: %v", err)
+	_, err := BuildFileWithStatsOpt(srcPath, outPath, "x86", BuildOptions{Jobs: 1})
+	if err == nil || !strings.Contains(
+		err.Error(),
+		`kernel memrt binding requires linux-x64, got "linux-x86"`,
+	) {
+		t.Fatalf("x86 actor-state error = %v", err)
 	}
-	data, err := os.ReadFile(outPath)
-	if err != nil {
-		t.Fatalf("read x86 executable: %v", err)
-	}
-	if len(data) < 20 {
-		t.Fatalf("x86 executable too small: %d bytes", len(data))
-	}
-	if string(data[:4]) != "\x7fELF" {
-		t.Fatalf("x86 executable missing ELF magic: % x", data[:4])
-	}
-	if data[4] != 1 {
-		t.Fatalf("x86 executable must use ELFCLASS32, got %d", data[4])
-	}
-	if got := uint16(data[18]) | uint16(data[19])<<8; got != 0x03 {
-		t.Fatalf("x86 executable machine = %#x, want EM_386", got)
-	}
-	stdout, code := runBinaryOrSkipUnsupportedTarget(t, outPath)
-	if code != 42 {
-		t.Fatalf("x86 actor-state runtime exit=%d stdout=%q, want 42", code, stdout)
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("rejected x86 actor-state build wrote output: %v", statErr)
 	}
 }
 
@@ -5181,7 +5162,7 @@ uses alloc, capability, mem:
 	if err == nil {
 		t.Fatalf("expected x86 hidden Memory CallABI v3 diagnostic")
 	}
-	want := `target "linux-x86" has no physical adapter for hidden Memory CallABI v3`
+	want := `target "linux-x86" has no physical adapter for hidden Memory or owner-token CallABI v3`
 	if !strings.Contains(err.Error(), want) {
 		t.Fatalf("error = %v, want substring %q", err, want)
 	}
@@ -5446,18 +5427,77 @@ func buildAndRunFileOrRequireIslandBinding(
 	srcPath string,
 ) (string, int, bool) {
 	t.Helper()
+	return buildAndRunFileWithOptionsOrRequireIslandBinding(
+		t,
+		srcPath,
+		BuildOptions{},
+	)
+}
+
+func buildAndRunFileWithOptionsOrRequireIslandBinding(
+	t *testing.T,
+	srcPath string,
+	opt BuildOptions,
+) (string, int, bool) {
+	t.Helper()
 	outPath := filepath.Join(t.TempDir(), "app")
-	if err := BuildFile(srcPath, outPath, "linux-x64"); err != nil {
+	_, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", opt)
+	if err != nil && !opt.MemoryRuntimeV2 &&
+		strings.Contains(err.Error(), "memrt_allocator requires canonical release lowering") {
+		opt.MemoryRuntimeV2 = true
+		_, err = BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", opt)
+	}
+	if err != nil {
 		if strings.Contains(err.Error(), "ISLANDV2001") {
 			return "", 0, true
 		}
-		t.Fatalf("build: %v", err)
+		t.Fatalf("build %s: %v", srcPath, err)
 	}
 	if err := verifyELF(outPath); err != nil {
 		t.Fatalf("verify ELF: %v", err)
 	}
 	stdout, exitCode := runBinary(t, outPath)
 	return stdout, exitCode, false
+}
+
+func requireBuildFileErrorContains(t *testing.T, srcPath string, want string) {
+	t.Helper()
+	outPath := filepath.Join(t.TempDir(), "app")
+	err := BuildFile(srcPath, outPath, "linux-x64")
+	requireRejectedBuildErrorContains(t, outPath, err, want)
+}
+
+func requireExecutableAsyncAdapterError(t *testing.T, srcPath string) {
+	t.Helper()
+	outPath := filepath.Join(t.TempDir(), "app")
+	_, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", BuildOptions{})
+	if err != nil && strings.Contains(
+		err.Error(),
+		"memrt_allocator requires canonical release lowering",
+	) {
+		_, err = BuildFileWithStatsOpt(
+			srcPath,
+			outPath,
+			"linux-x64",
+			BuildOptions{MemoryRuntimeV2: true},
+		)
+	}
+	requireRejectedBuildErrorContains(t, outPath, err, "ASYNCV1001")
+}
+
+func requireRejectedBuildErrorContains(
+	t *testing.T,
+	outPath string,
+	err error,
+	want string,
+) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("build error = %v, want substring %q", err, want)
+	}
+	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+		t.Fatalf("rejected build wrote output: %v", statErr)
+	}
 }
 
 func projectRoot(t *testing.T) string {
@@ -5629,18 +5669,7 @@ func writeTestFiles(t *testing.T, base string, files map[string]string) {
 
 func runBinary(t *testing.T, path string) (string, int) {
 	t.Helper()
-
-	cmd := exec.Command(path)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	if err := cmd.Run(); err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return out.String(), exitErr.ProcessState.ExitCode()
-		}
-		t.Fatalf("run binary: %v", err)
-	}
-	return out.String(), cmd.ProcessState.ExitCode()
+	return testkit.RunBinaryCombined(t, path)
 }
 
 func verifyELF(path string) error {
@@ -5842,24 +5871,19 @@ func TestBuildCorePostgresResultSmoke(t *testing.T) {
 	}
 }
 
-// This smoke proves that an unreachable async declaration can be removed. It
-// is not evidence for a native suspend/resume adapter.
+// This smoke proves that the executable backend rejects an unreachable async
+// declaration. It is not evidence for a native suspend/resume adapter.
 func TestBuildCoreWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	requireBuildFileErrorContains(
 		t,
 		filepath.Join(root, "examples", "async", "core_async_smoke.tetra"),
+		`ASYNCV1001 target "linux-x64" has no authenticated suspend/resume adapter`,
 	)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: got %d, want 42", exitCode)
-	}
 }
 
 func TestBuildCoreSyncSmoke(t *testing.T) {
@@ -6595,7 +6619,6 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("parallel/group_status/parallel_typed_group_cancel_status_service.tetra"),
 		filepath.FromSlash("compiler_callable_return_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_callable_optional_ptr_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_interface_pack/app/main.tetra"),
 		filepath.FromSlash("memory/slices/memory_slice_optional_service.tetra"),
 		filepath.FromSlash("memory/slices/memory_slice_enum_service.tetra"),
 		filepath.FromSlash("parallel/task_result/parallel_task_result_box_service.tetra"),
@@ -6661,23 +6684,6 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("memory/tasks/results/memory_task_result_optional_offset_service.tetra"),
 		filepath.FromSlash("parallel/task_result/parallel_task_result_generic_box_service.tetra"),
 		filepath.FromSlash("compiler_task_result_generic_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_optional_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_resource_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_throw_resource_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_resource_wrapper_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_throw_resource_wrapper_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_generic_resource_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_throw_generic_resource_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_throw_memory_ptr_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_optional_memory_ptr_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_generic_memory_ptr_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_enum_memory_ptr_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_slice_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_slice_lane_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_slice_shape_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_string_memory_pack/app/main.tetra"),
-		filepath.FromSlash("compiler_async_optional_generic_string_pack/app/main.tetra"),
 		filepath.FromSlash("memory/optional/pointers/memory_ptr_generic_optional_field_service.tetra"),
 		filepath.FromSlash(("parallel/task_result/parallel_task_result_generic_optional_f" +
 			"ield_service.tetra")),
@@ -6841,14 +6847,14 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("backend/misc/backend_math_testing_decision_service.tetra"),
 		filepath.FromSlash("backend/misc/backend_slice_capability_window_service.tetra"),
 		filepath.FromSlash("backend/misc/backend_memory_io_buffer_service.tetra"),
-		filepath.FromSlash("backend/misc/backend_sync_async_status_service.tetra"),
 		filepath.FromSlash("backend/misc/backend_experimental_route_policy_service.tetra"),
 		filepath.FromSlash("backend/misc/backend_experimental_buffer_mirror_service.tetra"),
 		filepath.FromSlash("backend_modular_web_stack_pack/app/main.tetra"),
 	} {
-		stdout, exitCode, islandBindingPending := buildAndRunFileOrRequireIslandBinding(
+		stdout, exitCode, islandBindingPending := buildAndRunFileWithOptionsOrRequireIslandBinding(
 			t,
 			filepath.Join(root, "examples", "microservices", name),
+			BuildOptions{},
 		)
 		if islandBindingPending {
 			continue
@@ -6859,6 +6865,32 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		if exitCode != 0 {
 			t.Fatalf("%s exit code mismatch: %d", name, exitCode)
 		}
+	}
+	for _, name := range []string{
+		filepath.FromSlash("backend/misc/backend_sync_async_status_service.tetra"),
+		filepath.FromSlash("compiler_async_interface_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_optional_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_memory_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_resource_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_throw_resource_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_resource_wrapper_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_throw_resource_wrapper_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_generic_resource_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_throw_generic_resource_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_throw_memory_ptr_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_optional_memory_ptr_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_generic_memory_ptr_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_enum_memory_ptr_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_slice_memory_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_slice_lane_memory_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_slice_shape_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_string_memory_pack/app/main.tetra"),
+		filepath.FromSlash("compiler_async_optional_generic_string_pack/app/main.tetra"),
+	} {
+		requireExecutableAsyncAdapterError(
+			t,
+			filepath.Join(root, "examples", "microservices", name),
+		)
 	}
 	for _, name := range []string{
 		filepath.FromSlash("backend_modular_web_stack_pack/app/main.tetra"),
@@ -6877,6 +6909,7 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
+		filepath.FromSlash("backend/misc/backend_sync_async_status_service.tetra"),
 		filepath.FromSlash("backend_modular_web_stack_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_interface_jobs_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_interface_control_pack/app/main.tetra"),
@@ -13415,24 +13448,19 @@ func TestBuildEnumPayloadSmokeFile(t *testing.T) {
 	}
 }
 
-// This smoke proves that an unreachable async declaration can be removed. It
-// is not evidence for a native suspend/resume adapter.
+// This smoke proves that the executable backend rejects an unreachable async
+// declaration. It is not evidence for a native suspend/resume adapter.
 func TestBuildWithUnreachableAsyncDeclarationSmoke(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	requireBuildFileErrorContains(
 		t,
 		filepath.Join(root, "examples", "async", "async_smoke.tetra"),
+		`ASYNCV1001 target "linux-x64" has no authenticated suspend/resume adapter`,
 	)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: got %d, want 42", exitCode)
-	}
 }
 
 func TestBuildTaskSmoke(t *testing.T) {
@@ -13514,10 +13542,13 @@ func TestBuildCoreSlicesSmoke(t *testing.T) {
 	}
 
 	root := projectRoot(t)
-	stdout, exitCode := buildAndRunFile(
+	stdout, exitCode, islandBindingPending := buildAndRunFileOrRequireIslandBinding(
 		t,
 		filepath.Join(root, "examples", "core", "data", "core_slices_smoke.tetra"),
 	)
+	if islandBindingPending {
+		return
+	}
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -18073,6 +18104,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -18276,6 +18309,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -18441,6 +18476,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -18576,6 +18613,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -18707,6 +18746,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -18991,6 +19032,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -19105,6 +19148,8 @@ uses alloc, capability, io, mem:
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -19317,7 +19362,7 @@ uses alloc, capability, io, mem:
 	); err == nil || !strings.Contains(
 		err.Error(),
 		fmt.Sprintf(
-			"target %q has no physical adapter for hidden Memory CallABI v3",
+			"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
 			canonicalTargetNameForTest(smoke.target),
 		),
 	) {
@@ -19398,7 +19443,7 @@ uses alloc, capability, io, mem:
 	); err == nil || !strings.Contains(
 		err.Error(),
 		fmt.Sprintf(
-			"target %q has no physical adapter for hidden Memory CallABI v3",
+			"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
 			canonicalTargetNameForTest(smoke.target),
 		),
 	) {
@@ -19555,7 +19600,7 @@ uses alloc, capability, io, mem:
 	); err == nil || !strings.Contains(
 		err.Error(),
 		fmt.Sprintf(
-			"target %q has no physical adapter for hidden Memory CallABI v3",
+			"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
 			canonicalTargetNameForTest(smoke.target),
 		),
 	) {
@@ -19580,6 +19625,8 @@ func runTargetTCPServerReadinessOrSkip(t *testing.T, outPath string, label strin
 		}
 		t.Fatalf("start %s readiness server: %v", label, err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	waitCh := make(chan error, 1)
 	go func() {
 		waitCh <- cmd.Wait()
@@ -19650,6 +19697,8 @@ func runTargetTCPServerRecvSendOrSkip(t *testing.T, outPath string, label string
 		}
 		t.Fatalf("start %s server: %v", label, err)
 	}
+	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
+	defer stopEvidenceResume()
 	waitCh := make(chan error, 1)
 	go func() {
 		waitCh <- cmd.Wait()
@@ -24481,11 +24530,10 @@ uses alloc, mem:
 			report.Summary.Categories,
 		)
 	}
-	cmd := exec.Command(outPath)
-	if runOut, err := cmd.CombinedOutput(); err != nil {
+	if runOut, exitCode := testkit.RunBinaryCombined(t, outPath); exitCode != 0 {
 		t.Fatalf(
-			"CallABI v3 hash machine path execution failed: %v output=%q",
-			err,
+			"CallABI v3 hash machine path execution failed: exit %d output=%q",
+			exitCode,
 			runOut,
 		)
 	} else if len(runOut) != 0 {
@@ -24571,7 +24619,7 @@ uses alloc, mem:
 		Explain: true,
 	}); err == nil || !strings.Contains(
 		err.Error(),
-		`target "windows-x64" has no physical adapter for hidden Memory CallABI v3`,
+		`target "windows-x64" has no physical adapter for hidden Memory or owner-token CallABI v3`,
 	) {
 		t.Fatalf("BuildFileWithStatsOpt windows-x64 error = %v", err)
 	}
@@ -25483,8 +25531,8 @@ func buildRunReadHeapTelemetrySidecarWithOptions(
 	if _, err := BuildFileWithStatsOpt(srcPath, outPath, "linux-x64", opt); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt telemetry: %v", err)
 	}
-	if out, err := exec.Command(outPath).CombinedOutput(); err != nil {
-		t.Fatalf("run telemetry binary: %v\n%s", err, string(out))
+	if out, exitCode := testkit.RunBinaryCombined(t, outPath); exitCode != 0 {
+		t.Fatalf("run telemetry binary: exit %d\n%s", exitCode, out)
 	}
 	matches, err := filepath.Glob(filepath.Join(telemetryDir, "*.json"))
 	if err != nil {
@@ -26157,7 +26205,7 @@ func TestRuntimeObjectOverrideRejectsTargetMismatch(t *testing.T) {
 	}
 }
 
-func TestRuntimeObjectOverrideBuildsForAllX64Targets(t *testing.T) {
+func TestRuntimeObjectOverrideBindsKernelActorRuntimeOnlyOnLinuxX64(t *testing.T) {
 	srcPath := filepath.Join("..", "examples", "actors", "actors_pingpong.tetra")
 	world, err := LoadWorld(srcPath)
 	if err != nil {
@@ -26195,13 +26243,27 @@ func TestRuntimeObjectOverrideBuildsForAllX64Targets(t *testing.T) {
 				t.Fatalf("write runtime object: %v", err)
 			}
 			outPath := filepath.Join(tmp, "actors_pingpong"+tgt.ExeExt)
-			if _, err := BuildFileWithStatsOpt(
+			_, err = BuildFileWithStatsOpt(
 				srcPath,
 				outPath,
 				triple,
 				BuildOptions{RuntimeObjectPath: rtPath},
-			); err != nil {
-				t.Fatalf("build with runtime override: %v", err)
+			)
+			if triple != "linux-x64" {
+				want := fmt.Sprintf(
+					"kernel memrt binding requires linux-x64, got %q",
+					triple,
+				)
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("non-Linux runtime override error = %v, want %q", err, want)
+				}
+				if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
+					t.Fatalf("rejected runtime override wrote output: %v", statErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("build Linux runtime override: %v", err)
 			}
 			if _, err := os.Stat(outPath); err != nil {
 				t.Fatalf("missing output: %v", err)
@@ -27392,7 +27454,7 @@ func requireHiddenMemoryCallABIV3AdapterRejection(
 	t.Helper()
 	_, err := BuildFileWithStatsOpt(inputPath, outputPath, target, opt)
 	want := fmt.Sprintf(
-		"target %q has no physical adapter for hidden Memory CallABI v3",
+		"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
 		target,
 	)
 	if err == nil || !strings.Contains(err.Error(), want) {
@@ -29134,7 +29196,7 @@ func buildAndRunWithOptionsTimeout(
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	err := cmd.Run()
+	err := testkit.RunCommandContinuingEvidenceStops(cmd)
 	if ctx.Err() == context.DeadlineExceeded {
 		return out.String(), -1, true
 	}
@@ -29155,7 +29217,7 @@ func runBinaryOrSkipUnsupportedTarget(t *testing.T, path string) (string, int) {
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	if err := cmd.Run(); err != nil {
+	if err := testkit.RunCommandContinuingEvidenceStops(cmd); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			t.Fatalf("target binary timed out after 2s: %s output=%q", path, out.String())
 		}

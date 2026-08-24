@@ -92,7 +92,10 @@ func TestCSE3004ControllerReceiptReadbackBarrierV1IsCausal(t *testing.T) {
 	}
 	if accepted != wantAccepted || result.ReceiptReadbackAccepted != wantAccepted ||
 		result.ReceiptSealReadbackSHA256 != readbackSHA256 ||
-		result.ReceiptReadbackAcceptedSend.SHA256 != mustControllerReceiptAcceptedDigestV1(t, wantAccepted) ||
+		result.ReceiptReadbackAcceptedSend.SHA256 != mustControllerReceiptAcceptedDigestV1(
+			t,
+			wantAccepted,
+		) ||
 		result.CandidateReceiptSealedObservation.SHA256 != candidate.signal.SHA256 ||
 		!bytes.Equal(result.ReceiptReadbackAcceptedSend.Wire[:], candidate.raw) {
 		t.Fatalf("controller receipt barrier result = %#v; candidate = %#v", result, candidate)
@@ -104,7 +107,11 @@ func TestCSE3004ControllerReceiptReadbackBarrierV1IsCausal(t *testing.T) {
 		result.ReceiptReadbackAcceptedSend.SentMonotonicNS <=
 			result.ReceiptSealReadback.ObservationCompletedNS ||
 		candidate.timeNS < result.ReceiptReadbackAcceptedSend.SentMonotonicNS {
-		t.Fatalf("controller receipt barrier timeline = %#v; candidate time = %d", result, candidate.timeNS)
+		t.Fatalf(
+			"controller receipt barrier timeline = %#v; candidate time = %d",
+			result,
+			candidate.timeNS,
+		)
 	}
 	parsedReadback, err := ParseControlSealReceiptSealReadbackV2(
 		result.ReceiptSealReadbackWire[:],
@@ -114,7 +121,9 @@ func TestCSE3004ControllerReceiptReadbackBarrierV1IsCausal(t *testing.T) {
 	}
 }
 
-func TestCSE3004ControllerReceiptReadbackBarrierV1RejectsSignalMismatchBeforeReadback(t *testing.T) {
+func TestCSE3004ControllerReceiptReadbackBarrierV1RejectsSignalMismatchBeforeReadback(
+	t *testing.T,
+) {
 	runtimeReceipt := controlSealReadbackTestRuntimeReceipt()
 	readbackInput, _, cleanupReceipt := liveReceiptSealReadbackInputV2(
 		t,

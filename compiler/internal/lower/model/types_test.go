@@ -9,11 +9,12 @@ import (
 
 func TestOptionsExposeLoweringFlags(t *testing.T) {
 	opt := Options{
-		StackAllocationLowering:    true,
-		FunctionTempRegionLowering: true,
-		OwnedAllocDropLowering:     true,
-		CanonicalReleaseLowering:   true,
-		PhysicalOwnerTokenABI:      true,
+		StackAllocationLowering:           true,
+		FunctionTempRegionLowering:        true,
+		OwnedAllocDropLowering:            true,
+		CanonicalReleaseLowering:          true,
+		AllowIsolatedLegacyIslandLowering: true,
+		PhysicalOwnerTokenABI:             true,
 	}
 
 	if !opt.StackAllocationLowering {
@@ -27,6 +28,9 @@ func TestOptionsExposeLoweringFlags(t *testing.T) {
 	}
 	if !opt.CanonicalReleaseLowering {
 		t.Fatalf("CanonicalReleaseLowering was not retained")
+	}
+	if !opt.AllowIsolatedLegacyIslandLowering {
+		t.Fatalf("AllowIsolatedLegacyIslandLowering was not retained")
 	}
 	if !opt.PhysicalOwnerTokenABI {
 		t.Fatalf("PhysicalOwnerTokenABI was not retained")

@@ -120,6 +120,36 @@ func TestDeriveLinuxX64FunctionV3MemoryThrowUsesStatusLastLayout(t *testing.T) {
 	}
 }
 
+func TestDeriveLinuxX64FunctionV3BorrowedPtrCarriesExactBoundsPrefix(t *testing.T) {
+	abi, err := DeriveLinuxX64FunctionV3(
+		"score_cell",
+		semantics.FuncSig{
+			ParamTypes:     []string{"ptr", "cap.mem"},
+			ParamOwnership: []string{"borrow", "borrow"},
+			ParamSlots:     2,
+			ReturnType:     "Int",
+			ReturnSlots:    1,
+			Effects:        []string{"mem"},
+		},
+		map[string]*semantics.TypeInfo{
+			"ptr":     {SlotCount: 1},
+			"cap.mem": {SlotCount: 1},
+		},
+	)
+	if err != nil {
+		t.Fatalf("DeriveLinuxX64FunctionV3 borrowed ptr: %v", err)
+	}
+	if abi == nil || abi.SourceValueBaseSlot != 4 || abi.PhysicalParamSlots != 6 ||
+		len(abi.RawPointerBounds) != 1 ||
+		abi.RawPointerBounds[0] != (callabi.LinuxX64RawPointerBoundsV3{
+			ParamIndex: 0,
+			BaseSlot:   2,
+			UsableSlot: 3,
+		}) {
+		t.Fatalf("borrowed ptr CallABI v3 = %#v", abi)
+	}
+}
+
 func TestDeriveLinuxX64FunctionV3MemoryBindingIsIndependentOfOwnerTokenMode(t *testing.T) {
 	ref := &releasecontract.ReleaseDescriptorRefV1{
 		Kind:         releasecontract.DescriptorRefConcrete,

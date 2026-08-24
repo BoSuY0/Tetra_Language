@@ -143,11 +143,36 @@ type toolchainLane struct {
 }
 
 var projectionSpecs = []projectionResult{
-	{Ordinal: 0, Name: "LINUX_TRACE_ISOLATION_V1", Bytes: 1677, SHA256: "298fa5b02eb3db265080db937cdc70e49cd322eacd1be396521c715375fa5f7f"},
-	{Ordinal: 1, Name: "TRACE_ISOLATION_HOOKS_V1", Bytes: 2595, SHA256: "179f19099dd4623c34eb34d39d1dbff96df27114064ca3c7794ab1d64b04d7f1"},
-	{Ordinal: 2, Name: "TRACE_ISOLATION_CONFIG_POLICY_V1", Bytes: 1419, SHA256: "5093142fe2366cd702df6995f47024637dc2c0b505d1a0e7c0425ae0d7bb5b7b"},
-	{Ordinal: 3, Name: "TRACE_ISOLATION_RECEIPT_HASHES_V1", Bytes: 1453, SHA256: "95dbe378a59cccd9184c6bd9dcd6c3683e3160fb4441b169786e59aa057cbd69"},
-	{Ordinal: 4, Name: "TRACE_ISOLATION_BUNDLE_V1", Bytes: 679, SHA256: "ca94b0b1bca2eafaaf9a1a468779a0f85a36bfcbe4bf3c343f094435bf679c7c"},
+	{
+		Ordinal: 0,
+		Name:    "LINUX_TRACE_ISOLATION_V1",
+		Bytes:   1677,
+		SHA256:  "298fa5b02eb3db265080db937cdc70e49cd322eacd1be396521c715375fa5f7f",
+	},
+	{
+		Ordinal: 1,
+		Name:    "TRACE_ISOLATION_HOOKS_V1",
+		Bytes:   2595,
+		SHA256:  "179f19099dd4623c34eb34d39d1dbff96df27114064ca3c7794ab1d64b04d7f1",
+	},
+	{
+		Ordinal: 2,
+		Name:    "TRACE_ISOLATION_CONFIG_POLICY_V1",
+		Bytes:   1419,
+		SHA256:  "5093142fe2366cd702df6995f47024637dc2c0b505d1a0e7c0425ae0d7bb5b7b",
+	},
+	{
+		Ordinal: 3,
+		Name:    "TRACE_ISOLATION_RECEIPT_HASHES_V1",
+		Bytes:   1453,
+		SHA256:  "95dbe378a59cccd9184c6bd9dcd6c3683e3160fb4441b169786e59aa057cbd69",
+	},
+	{
+		Ordinal: 4,
+		Name:    "TRACE_ISOLATION_BUNDLE_V1",
+		Bytes:   679,
+		SHA256:  "ca94b0b1bca2eafaaf9a1a468779a0f85a36bfcbe4bf3c343f094435bf679c7c",
+	},
 }
 
 var baselineSourceDigests = map[string]string{
@@ -164,32 +189,182 @@ var baselineSourceDigests = map[string]string{
 }
 
 var hookSpecs = []hookSpec{
-	{ID: "H01", Source: "include/linux/binfmts.h", Symbol: "linux_binprm", Classification: "STAGING", Line: 72},
-	{ID: "H02", Source: "fs/binfmt_elf.c", Symbol: "load_elf_binary", Classification: "EXEC_PRECONDITION", Line: 1142},
-	{ID: "H03", Source: "fs/exec.c", Symbol: "begin_new_exec", Classification: "EXEC_PRECONDITION", Line: 1107},
+	{
+		ID:             "H01",
+		Source:         "include/linux/binfmts.h",
+		Symbol:         "linux_binprm",
+		Classification: "STAGING",
+		Line:           72,
+	},
+	{
+		ID:             "H02",
+		Source:         "fs/binfmt_elf.c",
+		Symbol:         "load_elf_binary",
+		Classification: "EXEC_PRECONDITION",
+		Line:           1142,
+	},
+	{
+		ID:             "H03",
+		Source:         "fs/exec.c",
+		Symbol:         "begin_new_exec",
+		Classification: "EXEC_PRECONDITION",
+		Line:           1107,
+	},
 	{ID: "H04", Source: "fs/exec.c", Symbol: "exec_mmap", Classification: "EXEC_COMMIT", Line: 877},
-	{ID: "H05", Source: "fs/exec.c", Symbol: "set_dumpable", Classification: "CENTRAL_CLAMP", Line: 2008},
-	{ID: "H06", Source: "fs/proc/array.c", Symbol: "proc_pid_status", Classification: "STATUS", Line: 457},
-	{ID: "H07", Source: "kernel/fork.c", Symbol: "copy_signal", Classification: "INHERITANCE", Line: 1710},
-	{ID: "H08", Source: "kernel/fork.c", Symbol: "dup_mm", Classification: "INHERITANCE", Line: 1504},
-	{ID: "H09", Source: "kernel/fork.c", Symbol: "copy_process", Classification: "OUTGOING_DENIAL", Line: 1948},
-	{ID: "H10", Source: "kernel/ptrace.c", Symbol: "ptrace_attach", Classification: "TARGET_DENIAL", Line: 438},
-	{ID: "H11", Source: "kernel/ptrace.c", Symbol: "ptrace_traceme", Classification: "OUTGOING_DENIAL", Line: 518},
-	{ID: "H12", Source: "kernel/ptrace.c", Symbol: "__ptrace_may_access", Classification: "TARGET_DENIAL", Line: 307},
-	{ID: "H13", Source: "kernel/ptrace.c", Symbol: "ptrace_request", Classification: "TARGET_DENIAL", Line: 1177},
-	{ID: "H14", Source: "kernel/ptrace.c", Symbol: "compat_ptrace_request", Classification: "TARGET_DENIAL", Line: 1492},
-	{ID: "H15", Source: "kernel/ptrace.c", Symbol: "ptrace_access_vm", Classification: "TARGET_DENIAL", Line: 51},
-	{ID: "H16", Source: "kernel/fork.c", Symbol: "may_access_mm", Classification: "TARGET_DENIAL", Line: 1344},
-	{ID: "H17", Source: "fs/proc/base.c", Symbol: "mem_open", Classification: "PROC_MEM_CAPABILITY", Line: 903},
-	{ID: "H18", Source: "fs/proc/base.c", Symbol: "mem_rw", Classification: "PROC_MEM_REVOCATION", Line: 992},
-	{ID: "H19", Source: "mm/process_vm_access.c", Symbol: "process_vm_rw_core", Classification: "TARGET_DENIAL", Line: 203},
-	{ID: "H20", Source: "mm/madvise.c", Symbol: "process_madvise", Classification: "TARGET_DENIAL", Line: 2089},
-	{ID: "H21", Source: "kernel/pid.c", Symbol: "__pidfd_fget", Classification: "TARGET_DENIAL", Line: 836},
-	{ID: "H22", Source: "kernel/kcmp.c", Symbol: "SYSCALL_DEFINE5_kcmp", Classification: "TARGET_DENIAL", Line: 156},
-	{ID: "H23", Source: "kernel/events/core.c", Symbol: "SYSCALL_DEFINE5_perf_event_open", Classification: "TARGET_DENIAL", Line: 13562},
-	{ID: "H24", Source: "kernel/sys.c", Symbol: "SYSCALL_DEFINE5_prctl", Classification: "OUTGOING_DENIAL", Line: 2561},
-	{ID: "H25", Source: "fs/coredump.c", Symbol: "vfs_coredump", Classification: "TARGET_DENIAL", Line: 1114},
-	{ID: "H26", Source: "kernel/tetra_trace_isolation.c", Symbol: "TETRA_TRACE_HOOK_COUNT", Classification: "CALLSITE_CLOSURE", Line: 20},
+	{
+		ID:             "H05",
+		Source:         "fs/exec.c",
+		Symbol:         "set_dumpable",
+		Classification: "CENTRAL_CLAMP",
+		Line:           2008,
+	},
+	{
+		ID:             "H06",
+		Source:         "fs/proc/array.c",
+		Symbol:         "proc_pid_status",
+		Classification: "STATUS",
+		Line:           457,
+	},
+	{
+		ID:             "H07",
+		Source:         "kernel/fork.c",
+		Symbol:         "copy_signal",
+		Classification: "INHERITANCE",
+		Line:           1710,
+	},
+	{
+		ID:             "H08",
+		Source:         "kernel/fork.c",
+		Symbol:         "dup_mm",
+		Classification: "INHERITANCE",
+		Line:           1504,
+	},
+	{
+		ID:             "H09",
+		Source:         "kernel/fork.c",
+		Symbol:         "copy_process",
+		Classification: "OUTGOING_DENIAL",
+		Line:           1948,
+	},
+	{
+		ID:             "H10",
+		Source:         "kernel/ptrace.c",
+		Symbol:         "ptrace_attach",
+		Classification: "TARGET_DENIAL",
+		Line:           438,
+	},
+	{
+		ID:             "H11",
+		Source:         "kernel/ptrace.c",
+		Symbol:         "ptrace_traceme",
+		Classification: "OUTGOING_DENIAL",
+		Line:           518,
+	},
+	{
+		ID:             "H12",
+		Source:         "kernel/ptrace.c",
+		Symbol:         "__ptrace_may_access",
+		Classification: "TARGET_DENIAL",
+		Line:           307,
+	},
+	{
+		ID:             "H13",
+		Source:         "kernel/ptrace.c",
+		Symbol:         "ptrace_request",
+		Classification: "TARGET_DENIAL",
+		Line:           1177,
+	},
+	{
+		ID:             "H14",
+		Source:         "kernel/ptrace.c",
+		Symbol:         "compat_ptrace_request",
+		Classification: "TARGET_DENIAL",
+		Line:           1492,
+	},
+	{
+		ID:             "H15",
+		Source:         "kernel/ptrace.c",
+		Symbol:         "ptrace_access_vm",
+		Classification: "TARGET_DENIAL",
+		Line:           51,
+	},
+	{
+		ID:             "H16",
+		Source:         "kernel/fork.c",
+		Symbol:         "may_access_mm",
+		Classification: "TARGET_DENIAL",
+		Line:           1344,
+	},
+	{
+		ID:             "H17",
+		Source:         "fs/proc/base.c",
+		Symbol:         "mem_open",
+		Classification: "PROC_MEM_CAPABILITY",
+		Line:           903,
+	},
+	{
+		ID:             "H18",
+		Source:         "fs/proc/base.c",
+		Symbol:         "mem_rw",
+		Classification: "PROC_MEM_REVOCATION",
+		Line:           992,
+	},
+	{
+		ID:             "H19",
+		Source:         "mm/process_vm_access.c",
+		Symbol:         "process_vm_rw_core",
+		Classification: "TARGET_DENIAL",
+		Line:           203,
+	},
+	{
+		ID:             "H20",
+		Source:         "mm/madvise.c",
+		Symbol:         "process_madvise",
+		Classification: "TARGET_DENIAL",
+		Line:           2089,
+	},
+	{
+		ID:             "H21",
+		Source:         "kernel/pid.c",
+		Symbol:         "__pidfd_fget",
+		Classification: "TARGET_DENIAL",
+		Line:           836,
+	},
+	{
+		ID:             "H22",
+		Source:         "kernel/kcmp.c",
+		Symbol:         "SYSCALL_DEFINE5_kcmp",
+		Classification: "TARGET_DENIAL",
+		Line:           156,
+	},
+	{
+		ID:             "H23",
+		Source:         "kernel/events/core.c",
+		Symbol:         "SYSCALL_DEFINE5_perf_event_open",
+		Classification: "TARGET_DENIAL",
+		Line:           13562,
+	},
+	{
+		ID:             "H24",
+		Source:         "kernel/sys.c",
+		Symbol:         "SYSCALL_DEFINE5_prctl",
+		Classification: "OUTGOING_DENIAL",
+		Line:           2561,
+	},
+	{
+		ID:             "H25",
+		Source:         "fs/coredump.c",
+		Symbol:         "vfs_coredump",
+		Classification: "TARGET_DENIAL",
+		Line:           1114,
+	},
+	{
+		ID:             "H26",
+		Source:         "kernel/tetra_trace_isolation.c",
+		Symbol:         "TETRA_TRACE_HOOK_COUNT",
+		Classification: "CALLSITE_CLOSURE",
+		Line:           20,
+	},
 }
 
 var expectedPtraceCallsites = []ptraceCallsite{
@@ -206,15 +381,35 @@ var expectedPtraceCallsites = []ptraceCallsite{
 	{Source: "fs/proc/fd.c", Line: 94, Symbol: "proc_fdinfo_permission", Mode: "FSCREDS"},
 	{Source: "fs/proc/namespaces.c", Line: 58, Symbol: "proc_ns_get_link", Mode: "FSCREDS"},
 	{Source: "fs/proc/namespaces.c", Line: 83, Symbol: "proc_ns_readlink", Mode: "FSCREDS"},
-	{Source: "kernel/events/core.c", Line: 13440, Symbol: "perf_event_task_permission", Mode: "MIXED"},
+	{
+		Source: "kernel/events/core.c",
+		Line:   13440,
+		Symbol: "perf_event_task_permission",
+		Mode:   "MIXED",
+	},
 	{Source: "kernel/fork.c", Line: 1349, Symbol: "may_access_mm", Mode: "MIXED"},
-	{Source: "kernel/futex/syscalls.c", Line: 75, Symbol: "futex_get_robust_list_common", Mode: "REALCREDS"},
+	{
+		Source: "kernel/futex/syscalls.c",
+		Line:   75,
+		Symbol: "futex_get_robust_list_common",
+		Mode:   "REALCREDS",
+	},
 	{Source: "kernel/kcmp.c", Line: 170, Symbol: "SYSCALL_DEFINE5_kcmp", Mode: "REALCREDS"},
 	{Source: "kernel/kcmp.c", Line: 171, Symbol: "SYSCALL_DEFINE5_kcmp", Mode: "REALCREDS"},
 	{Source: "kernel/nsproxy.c", Line: 382, Symbol: "validate_nsset", Mode: "REALCREDS"},
 	{Source: "kernel/pid.c", Line: 844, Symbol: "__pidfd_fget", Mode: "REALCREDS"},
-	{Source: "kernel/sched/core_sched.c", Line: 167, Symbol: "sched_core_share_pid", Mode: "REALCREDS"},
-	{Source: "kernel/sched/core_sched.c", Line: 221, Symbol: "sched_core_share_pid", Mode: "REALCREDS"},
+	{
+		Source: "kernel/sched/core_sched.c",
+		Line:   167,
+		Symbol: "sched_core_share_pid",
+		Mode:   "REALCREDS",
+	},
+	{
+		Source: "kernel/sched/core_sched.c",
+		Line:   221,
+		Symbol: "sched_core_share_pid",
+		Mode:   "REALCREDS",
+	},
 	{Source: "mm/mempolicy.c", Line: 1833, Symbol: "kernel_mbind", Mode: "REALCREDS"},
 	{Source: "mm/migrate.c", Line: 2559, Symbol: "migrate_to_node", Mode: "REALCREDS"},
 }
@@ -228,7 +423,11 @@ func verifyStaticClosure(options staticOptions) (staticResult, hookManifest, err
 		return emptyResult, emptyManifest, fmt.Errorf("source archive: %w", err)
 	}
 	if archiveDigest != linuxSourceSHA256 {
-		return emptyResult, emptyManifest, fmt.Errorf("source archive sha256 %s, want %s", archiveDigest, linuxSourceSHA256)
+		return emptyResult, emptyManifest, fmt.Errorf(
+			"source archive sha256 %s, want %s",
+			archiveDigest,
+			linuxSourceSHA256,
+		)
 	}
 	patchDigest, _, err := digestFile(options.Patch)
 	if err != nil {
@@ -237,7 +436,9 @@ func verifyStaticClosure(options staticOptions) (staticResult, hookManifest, err
 	if err := verifyPatchText(options.Patch); err != nil {
 		return emptyResult, emptyManifest, err
 	}
-	projections, err := verifyProjections(filepath.Join(options.Repo, filepath.FromSlash(traceArchPath)))
+	projections, err := verifyProjections(
+		filepath.Join(options.Repo, filepath.FromSlash(traceArchPath)),
+	)
 	if err != nil {
 		return emptyResult, emptyManifest, err
 	}
@@ -438,7 +639,11 @@ func applyPatch(root, patch string) error {
 		output, commandErr := command.CombinedOutput()
 		closeErr := input.Close()
 		if commandErr != nil {
-			return fmt.Errorf("patch does not apply with zero fuzz: %w: %s", commandErr, limitOutput(output))
+			return fmt.Errorf(
+				"patch does not apply with zero fuzz: %w: %s",
+				commandErr,
+				limitOutput(output),
+			)
 		}
 		if closeErr != nil {
 			return fmt.Errorf("close patch: %w", closeErr)
@@ -548,7 +753,12 @@ func verifyHooks(root string) ([]hookManifestRow, error) {
 			want = 4
 		}
 		if occurrences[token] != want {
-			return nil, fmt.Errorf("%s occurrence count %d, want %d", token, occurrences[token], want)
+			return nil, fmt.Errorf(
+				"%s occurrence count %d, want %d",
+				token,
+				occurrences[token],
+				want,
+			)
 		}
 	}
 	return rows, nil
@@ -605,7 +815,11 @@ func verifyPtraceCallsites(root string) ([]ptraceCallsite, error) {
 		want[key] = row
 	}
 	if len(actual) != len(want) {
-		return nil, fmt.Errorf("ptrace_may_access callsite count %d, want %d", len(actual), len(want))
+		return nil, fmt.Errorf(
+			"ptrace_may_access callsite count %d, want %d",
+			len(actual),
+			len(want),
+		)
 	}
 	for key := range want {
 		text, exists := actual[key]
@@ -724,7 +938,12 @@ func verifyGeneratedConfig(repo, sourceRoot, temporaryRoot string) (string, erro
 	if err != nil {
 		return "", fmt.Errorf("resolve configured shell path: %w", err)
 	}
-	makePrefix := []string{"-s", "O=" + output, "SHELL=" + lockedShell, "CONFIG_SHELL=" + lockedShell}
+	makePrefix := []string{
+		"-s",
+		"O=" + output,
+		"SHELL=" + lockedShell,
+		"CONFIG_SHELL=" + lockedShell,
+	}
 	if err := runCommand(sourceRoot, deterministicEnvironment(), "make",
 		append(append([]string(nil), makePrefix...), "x86_64_defconfig")...); err != nil {
 		return "", fmt.Errorf("generate x86_64_defconfig: %w", err)
@@ -864,8 +1083,14 @@ func verifyProjections(path string) ([]projectionResult, error) {
 			SHA256:  hex.EncodeToString(digest[:]),
 		}
 		if actual.Bytes != spec.Bytes || actual.SHA256 != spec.SHA256 {
-			return nil, fmt.Errorf("projection %s identity is bytes=%d sha256=%s, want bytes=%d sha256=%s",
-				spec.Name, actual.Bytes, actual.SHA256, spec.Bytes, spec.SHA256)
+			return nil, fmt.Errorf(
+				"projection %s identity is bytes=%d sha256=%s, want bytes=%d sha256=%s",
+				spec.Name,
+				actual.Bytes,
+				actual.SHA256,
+				spec.Bytes,
+				spec.SHA256,
+			)
 		}
 		results = append(results, actual)
 	}
@@ -914,7 +1139,8 @@ func verifySchemaContracts(repo string) error {
 		if err := strictjson.DecodeUseNumber(raw, &schema, limits); err != nil {
 			return fmt.Errorf("decode schema %s: %w", relative, err)
 		}
-		if schema["$schema"] != "https://json-schema.org/draft/2020-12/schema" || schema["additionalProperties"] != false {
+		if schema["$schema"] != "https://json-schema.org/draft/2020-12/schema" ||
+			schema["additionalProperties"] != false {
 			return fmt.Errorf("schema %s is not a closed Draft 2020-12 contract", relative)
 		}
 		if err := verifyExactP74SchemaNode(schema, "#", 0); err != nil {
@@ -1011,9 +1237,7 @@ func verifyMutationCorpus(repo string) (int, error) {
 			Expected string `json:"expected"`
 		} `json:"cases"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&corpus); err != nil {
+	if err := strictjson.Decode(raw, &corpus, strictjson.DefaultLimits()); err != nil {
 		return 0, fmt.Errorf("decode mutation corpus: %w", err)
 	}
 	if corpus.Schema != "tetra.security.trace-isolation-static-mutations.v1" ||
@@ -1023,7 +1247,8 @@ func verifyMutationCorpus(repo string) (int, error) {
 	}
 	seen := make(map[string]bool, len(corpus.Cases))
 	for _, item := range corpus.Cases {
-		if item.ID == "" || item.Surface == "" || item.Mutation == "" || item.Expected == "" || seen[item.ID] {
+		if item.ID == "" || item.Surface == "" || item.Mutation == "" || item.Expected == "" ||
+			seen[item.ID] {
 			return 0, errors.New("mutation corpus has an empty or duplicate row")
 		}
 		seen[item.ID] = true
@@ -1044,7 +1269,11 @@ func verifyToolchainLock(repo, path string) (toolchainBinding, error) {
 	command.Dir = repo
 	command.Env = append(os.Environ(), deterministicEnvironment()...)
 	if output, err := command.CombinedOutput(); err != nil {
-		return empty, fmt.Errorf("validate canonical ToolchainLockV2: %w: %s", err, limitOutput(output))
+		return empty, fmt.Errorf(
+			"validate canonical ToolchainLockV2: %w: %s",
+			err,
+			limitOutput(output),
+		)
 	}
 	var lock struct {
 		Schema        string          `json:"schema"`
@@ -1054,7 +1283,9 @@ func verifyToolchainLock(repo, path string) (toolchainBinding, error) {
 		LockID        string          `json:"lock_id"`
 		Lanes         []toolchainLane `json:"lanes"`
 	}
-	if err := json.Unmarshal(raw, &lock); err != nil {
+	if err := strictjson.DecodeExtensible(
+		raw, &lock, strictjson.DefaultLimits(),
+	); err != nil {
 		return empty, fmt.Errorf("decode ToolchainLockV2: %w", err)
 	}
 	if lock.Schema != "https://tetra-lang.org/schemas/release/toolchain-lock.v2.schema.json" ||
@@ -1062,7 +1293,13 @@ func verifyToolchainLock(repo, path string) (toolchainBinding, error) {
 		lock.LaneCount != 5 || len(lock.Lanes) != 5 || !isHexDigest(lock.LockID) {
 		return empty, errors.New("ToolchainLockV2 identity or five-lane cardinality mismatch")
 	}
-	expectedOrder := []string{"GO_RELEASE_TOOLS", "TETRA_NATIVE", "LINUX_TRACE_KERNEL_NATIVE", "SURFACE_HOST_NATIVE", "ACTOR_BROKER_NATIVE"}
+	expectedOrder := []string{
+		"GO_RELEASE_TOOLS",
+		"TETRA_NATIVE",
+		"LINUX_TRACE_KERNEL_NATIVE",
+		"SURFACE_HOST_NATIVE",
+		"ACTOR_BROKER_NATIVE",
+	}
 	var lane *toolchainLane
 	for index := range lock.Lanes {
 		row := &lock.Lanes[index]
@@ -1088,7 +1325,9 @@ func verifyToolchainLock(repo, path string) (toolchainBinding, error) {
 		lane.ByteProducer == "" || len(lane.Argv) == 0 || lane.RelinkContract == "" ||
 		(!containsString(lane.SourceInputs, "SL-LINUX-6_18_38") &&
 			!containsString(lane.CapsuleMembers, "SL-LINUX-6_18_38")) {
-		return empty, errors.New("LINUX_TRACE_KERNEL_NATIVE row lacks its exact materializer, producer, NO_SOCKET policy, or pinned Linux source")
+		return empty, errors.New(
+			"LINUX_TRACE_KERNEL_NATIVE row lacks its exact materializer, producer, NO_SOCKET policy, or pinned Linux source",
+		)
 	}
 	expectedConsumers := []string{"V1-041S", "V1-041V", "V1-050", "V1-064S", "V1-069C"}
 	if !equalStringSlices(lane.DirectConsumers, expectedConsumers) {
@@ -1125,7 +1364,12 @@ func verifyTraceLaneEnvironment(rows []toolchainEnvironmentRow) error {
 	}
 	for name, expected := range map[string]string{"LANG": "C", "LC_ALL": "C", "TZ": "UTC"} {
 		if values[name] != expected {
-			return fmt.Errorf("LINUX_TRACE_KERNEL_NATIVE %s=%q, want %q", name, values[name], expected)
+			return fmt.Errorf(
+				"LINUX_TRACE_KERNEL_NATIVE %s=%q, want %q",
+				name,
+				values[name],
+				expected,
+			)
 		}
 	}
 	if !filepath.IsAbs(values["HOME"]) || values["SOURCE_DATE_EPOCH"] == "" {
@@ -1190,7 +1434,13 @@ func runCommand(directory string, environment []string, name string, arguments .
 	command.Env = append(os.Environ(), environment...)
 	output, err := command.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(arguments, " "), err, limitOutput(output))
+		return fmt.Errorf(
+			"%s %s: %w: %s",
+			name,
+			strings.Join(arguments, " "),
+			err,
+			limitOutput(output),
+		)
 	}
 	return nil
 }

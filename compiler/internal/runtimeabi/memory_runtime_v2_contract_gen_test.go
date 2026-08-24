@@ -120,7 +120,9 @@ func TestMemoryRuntimeV2ProviderOrderAndDigestAreExact(t *testing.T) {
 		len(RequiredMemoryRuntimeV2FullProviderSymbols()) != 18 {
 		t.Fatalf("provider terminology/counts are not exact 6/12/18")
 	}
-	if got := MemoryRuntimeV2FullProviderDigest(); hex.EncodeToString(got[:]) != MemoryRuntimeV2FullProviderDigestHex {
+	if got := MemoryRuntimeV2FullProviderDigest(); hex.EncodeToString(
+		got[:],
+	) != MemoryRuntimeV2FullProviderDigestHex {
 		t.Fatalf("full provider digest = %x, want %s", got, MemoryRuntimeV2FullProviderDigestHex)
 	}
 

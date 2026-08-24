@@ -30,7 +30,7 @@ import (
 const (
 	memorySourceDigestV1   = "adf9b83af6b75c1a95b54953e240f183afe16aef8f4c1f88d99a442f495b3634"
 	memoryPhysicalDigestV1 = "ff8383db607e7469528706d73eff60f491ed13ad5f8a55cae3f9cdbb10ecb867"
-	memoryCallABIDigestV3  = "b20981d996e1cae64c91e0fdb9a17f7aadcb07addae7e01eccc4990eaee9075e"
+	memoryCallABIDigestV3  = "a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e1ba337877064"
 )
 
 func TestRawOwnershipFrozenTypesAndPublicBuiltins(t *testing.T) {
@@ -255,7 +255,11 @@ func main() -> Int:
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
-			testkit.RequireCheckErrorContains(t, source, "raw Memory owner 'raw.Allocation' cannot be")
+			testkit.RequireCheckErrorContains(
+				t,
+				source,
+				"raw Memory owner 'raw.Allocation' cannot be",
+			)
 		})
 	}
 }
@@ -463,7 +467,11 @@ func main() -> Int:
 				continue
 			}
 			if function.ReleaseUnsupported != nil || len(function.ReleaseBindings) == 0 {
-				t.Fatalf("%s raw release lifecycle is not authenticated: %#v", functionName, function)
+				t.Fatalf(
+					"%s raw release lifecycle is not authenticated: %#v",
+					functionName,
+					function,
+				)
 			}
 			authorityMarker := false
 			matchMarker := false
@@ -476,7 +484,8 @@ func main() -> Int:
 					matchMarker = true
 				}
 				for _, use := range op.ReleaseUses {
-					if use.Role == "drop" && slices.Contains(use.GuardIDs, "raw.FreeResult.rejected") {
+					if use.Role == "drop" &&
+						slices.Contains(use.GuardIDs, "raw.FreeResult.rejected") {
 						rejectedDropUse = true
 					}
 				}
@@ -493,7 +502,11 @@ func main() -> Int:
 					}
 				}
 				if returnedCleanup != 1 || function.CleanupDigest == "" {
-					t.Fatalf("%s implicit owner-return cleanup = %#v", functionName, function.CleanupPlan)
+					t.Fatalf(
+						"%s implicit owner-return cleanup = %#v",
+						functionName,
+						function.CleanupPlan,
+					)
 				}
 			} else if len(function.CleanupPlan) != 0 || function.CleanupDigest != "" ||
 				!rejectedDropUse {
@@ -866,7 +879,12 @@ func main() -> Int:
 			}
 		}
 		if dropUses != 1 {
-			t.Fatalf("%s raw.FreeResult drop uses = %d, release=%#v", functionName, dropUses, release)
+			t.Fatalf(
+				"%s raw.FreeResult drop uses = %d, release=%#v",
+				functionName,
+				dropUses,
+				release,
+			)
 		}
 	}
 	assertStraightLineRelease("release")
@@ -1047,7 +1065,11 @@ func main() -> Int:
 		}
 	}
 	if borrowInstructions != 1 {
-		t.Fatalf("borrow_raw dedicated projection count = %d, want 1: %#v", borrowInstructions, borrow.Instrs)
+		t.Fatalf(
+			"borrow_raw dedicated projection count = %d, want 1: %#v",
+			borrowInstructions,
+			borrow.Instrs,
+		)
 	}
 	profile, err := tobj.DeriveObjectRequirementsV1("linux-x64", program.Funcs)
 	if err != nil {
@@ -1059,7 +1081,11 @@ func main() -> Int:
 		tobj.ObjectContractMemoryCallABIV1,
 	} {
 		if !profile.HasRow(kind) {
-			t.Fatalf("call-free borrow_raw object omitted Memory contract row %d: %#v", kind, profile)
+			t.Fatalf(
+				"call-free borrow_raw object omitted Memory contract row %d: %#v",
+				kind,
+				profile,
+			)
 		}
 	}
 }
@@ -1397,7 +1423,11 @@ func main() -> Int:
 		t.Helper()
 		function := findFunction(functionName)
 		if function.ReleaseUnsupported != nil {
-			t.Fatalf("%s release lifecycle unexpectedly quarantined: %#v", functionName, function.ReleaseUnsupported)
+			t.Fatalf(
+				"%s release lifecycle unexpectedly quarantined: %#v",
+				functionName,
+				function.ReleaseUnsupported,
+			)
 		}
 		var got []string
 		for _, action := range function.CleanupPlan {
@@ -1410,10 +1440,20 @@ func main() -> Int:
 			got = append(got, action.OwnerPath+":"+actionsByDescriptor[action.ReleaseDescriptorID])
 		}
 		if strings.Join(got, "|") != strings.Join(want, "|") {
-			t.Fatalf("%s raw cleanup order = %v, want %v; plan=%#v", functionName, got, want, function.CleanupPlan)
+			t.Fatalf(
+				"%s raw cleanup order = %v, want %v; plan=%#v",
+				functionName,
+				got,
+				want,
+				function.CleanupPlan,
+			)
 		}
 		if function.CleanupDigest == "" {
-			t.Fatalf("%s raw cleanup plan has no deterministic digest: %#v", functionName, function.CleanupPlan)
+			t.Fatalf(
+				"%s raw cleanup plan has no deterministic digest: %#v",
+				functionName,
+				function.CleanupPlan,
+			)
 		}
 	}
 	assertCleanup("cleanup_allocator", []string{

@@ -1,11 +1,11 @@
 {
-  "architecture_sha256": "dd55e740e9109601792e6c3fd7a7d3afb53ed94c484520796b7a4d19b54eb9c3",
-  "canonical_empty_registry_sha256": "cefc7ae041fc6f11620efbee56cd428de89725da2e024aaddb9c8fc2a49e03b3",
+  "architecture_sha256": "1db519935bca8b813f7d0ae3968eda8013bccdbb5f08628806f4320eea114bfc",
+  "canonical_empty_registry_sha256": "f307d499ee8d833188543eb6c3bb21a6f8c6a0dcf09b94bbecd64635374e51d2",
   "current_authority": {
-    "actor_entry_abi_sha256": "e54f5bbbe295b85a038be1785324a869b55d45b3141c6ceae9d675e85034c95e",
+    "actor_entry_abi_sha256": "6fd4c6b2483d0f02353291bdf6b1b8a7795224cafac97590a417fbebcc6416b4",
     "actor_source_api_sha256": "fef7f0078340c658d53312ce1fbc96fe48bfb09e9e1fc390f6ca85d04cf41301",
-    "actor_static_abi_sha256": "458e514ff8340f8ff6ee42bb9b9468bf5d1cbc0ee803e46a4806289f240eef9d",
-    "memory_callabi_v3_sha256": "b20981d996e1cae64c91e0fdb9a17f7aadcb07addae7e01eccc4990eaee9075e",
+    "actor_static_abi_sha256": "4c6b108bfd75f2af1dae6e0d5b59e3fd9e3e28e2bd2787f835629cf3cf81b9ad",
+    "memory_callabi_v3_sha256": "a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e1ba337877064",
     "object_requirement_profile": {
       "requirements": 256639,
       "rows": [
@@ -30,7 +30,7 @@
           "kind": 5
         },
         {
-          "digest_sha256": "b20981d996e1cae64c91e0fdb9a17f7aadcb07addae7e01eccc4990eaee9075e",
+          "digest_sha256": "a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e1ba337877064",
           "kind": 6
         },
         {
@@ -94,11 +94,11 @@
           "kind": 22
         },
         {
-          "digest_sha256": "b09a3bf59ada83c5637203ffdf2ce57c7a6a7e95720850d156d4269d7541e136",
+          "digest_sha256": "9dccbce10806628db20111380ab7e425e67cdfa80c9df67c9b357195cbafbe06",
           "kind": 25
         },
         {
-          "digest_sha256": "09bf882f9b35f6001fa138e33b21ab9754c8fd8f11ce827e20e6d47ade253736",
+          "digest_sha256": "202fe4dbeafe1daa895b06502d60461673892ed1df6229a06533e330dbd5eb89",
           "kind": 26
         },
         {
@@ -118,18 +118,18 @@
           "kind": 30
         },
         {
-          "digest_sha256": "e54f5bbbe295b85a038be1785324a869b55d45b3141c6ceae9d675e85034c95e",
+          "digest_sha256": "6fd4c6b2483d0f02353291bdf6b1b8a7795224cafac97590a417fbebcc6416b4",
           "kind": 31
         },
         {
-          "digest_sha256": "a49a971e815989f9881f573f6c41d3535bef8ce230cf0a50ce207c51d034ee06",
+          "digest_sha256": "38ea284a797e1d724fdf0979aeef7248d69eee5df0d8c2b1a7c5de5a88b93510",
           "kind": 32
         }
       ],
       "schema": "tetra.tobj.object-requirement-profile.v1",
       "target": "linux-x64"
     },
-    "object_requirement_table_sha256": "d8f0511bb42f6310c7d4c2675f7f1458a24d34b6efd24d6da492a8092e72b12a"
+    "object_requirement_table_sha256": "c333eedfbd6a260d8767073cfd1b94cfcd48f92348660d062db7ebec4f54fe9b"
   },
   "digest_rules": {
     "call_shape_domain": "tetra.actor-task-call-shape.v1\u0000",
@@ -230,7 +230,7 @@
   },
   "input": {
     "alignment_bytes": 64,
-    "contract_sha256": "dd55e740e9109601792e6c3fd7a7d3afb53ed94c484520796b7a4d19b54eb9c3",
+    "contract_sha256": "1db519935bca8b813f7d0ae3968eda8013bccdbb5f08628806f4320eea114bfc",
     "entry_id": 0,
     "has_call_abi_digest": false,
     "has_contract_digest": true,

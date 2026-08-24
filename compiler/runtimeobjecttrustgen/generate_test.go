@@ -22,7 +22,12 @@ func TestRuntimeObjectManifestV1BundleIsExactAndDeterministic(t *testing.T) {
 		t.Fatalf("parse positive manifest: %v", err)
 	}
 	if len(parsed.Entries) != 4 || len(parsed.Sites) == 0 || len(bundle.Declarations) != 4 {
-		t.Fatalf("positive cardinality = entries %d sites %d declarations %d", len(parsed.Entries), len(parsed.Sites), len(bundle.Declarations))
+		t.Fatalf(
+			"positive cardinality = entries %d sites %d declarations %d",
+			len(parsed.Entries),
+			len(parsed.Sites),
+			len(bundle.Declarations),
+		)
 	}
 	for _, target := range []runtimeobjecttrust.TargetIDV1{
 		runtimeobjecttrust.TargetMacOSX64,
@@ -97,7 +102,10 @@ func TestRuntimeObjectManifestV63SharedDigestCascadeIsAtomic(t *testing.T) {
 		t.Fatalf("declaration count = %d, want 4", len(bundle.Declarations))
 	}
 	for declarationIndex, declaration := range bundle.Declarations {
-		profile, err := tobj.ParseObjectContractTableBytesV1("linux-x64", declaration.ObjectTableImage)
+		profile, err := tobj.ParseObjectContractTableBytesV1(
+			"linux-x64",
+			declaration.ObjectTableImage,
+		)
 		if err != nil {
 			t.Fatalf("declaration %d object table: %v", declarationIndex, err)
 		}
@@ -113,7 +121,13 @@ func TestRuntimeObjectManifestV63SharedDigestCascadeIsAtomic(t *testing.T) {
 				t.Fatalf("declaration %d omitted kind %d", declarationIndex, kind)
 			}
 			if got := hex.EncodeToString(profile.Rows[rowIndex].Digest[:]); got != wantHex {
-				t.Fatalf("declaration %d kind %d digest = %s, want V63 %s", declarationIndex, kind, got, wantHex)
+				t.Fatalf(
+					"declaration %d kind %d digest = %s, want V63 %s",
+					declarationIndex,
+					kind,
+					got,
+					wantHex,
+				)
 			}
 			stale := append([]byte(nil), declaration.ObjectTableImage...)
 			old, decodeErr := hex.DecodeString(predecessor[kind])

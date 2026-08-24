@@ -93,7 +93,8 @@ func TestCSE3005CaptureWorkerActivationV15AcceptsBothArrivalOrders(
 				t.Fatal(err)
 			}
 			var expiration [8]byte
-			if n, err := syscall.Read(result.TimerFD, expiration[:]); n != -1 || err != syscall.EAGAIN {
+			if n, err := syscall.Read(result.TimerFD, expiration[:]); n != -1 ||
+				err != syscall.EAGAIN {
 				t.Fatalf(
 					"fresh absolute timer read = n=%d err=%v, want EAGAIN",
 					n,
@@ -133,7 +134,9 @@ func TestCSE3005CaptureWorkerActivationV15RejectsBrokenPredecessorLinks(
 		t.Run(name, func(t *testing.T) {
 			mutated := fixture.input
 			mutate(&mutated)
-			if err := ValidateCaptureWorkerActivationInputV15(mutated); FailureCode(err) != "CSE3005" {
+			if err := ValidateCaptureWorkerActivationInputV15(mutated); FailureCode(
+				err,
+			) != "CSE3005" {
 				t.Fatalf("failure = %v, want CSE3005", err)
 			}
 		})
@@ -147,7 +150,8 @@ func TestCSE3005CaptureWorkerActivationProcessHelperV15(t *testing.T) {
 		return
 	case "candidate":
 		var trigger [1]byte
-		if _, err := io.ReadFull(os.NewFile(3, "candidate-control"), trigger[:]); err != nil || trigger[0] != 1 {
+		if _, err := io.ReadFull(os.NewFile(3, "candidate-control"), trigger[:]); err != nil ||
+			trigger[0] != 1 {
 			t.Fatalf("read candidate trigger: %v", err)
 		}
 		if err := syscall.Kill(os.Getpid(), syscall.SIGSTOP); err != nil {
@@ -161,7 +165,8 @@ func TestCSE3005CaptureWorkerActivationProcessHelperV15(t *testing.T) {
 		if _, err := ParseWorkerProcReadyV2(ready); err != nil {
 			t.Fatal(err)
 		}
-		if written, err := syscall.SendmsgN(3, ready, nil, nil, 0); err != nil || written != len(ready) {
+		if written, err := syscall.SendmsgN(3, ready, nil, nil, 0); err != nil ||
+			written != len(ready) {
 			t.Fatalf("send WorkerProcReady: n=%d err=%v", written, err)
 		}
 		if _, err := syscall.Write(5, []byte{1}); err != nil {

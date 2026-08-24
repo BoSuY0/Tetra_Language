@@ -39,8 +39,12 @@ func currentRuntimeTrustCacheIdentityV1(target string) (runtimeTrustCacheIdentit
 		if err != nil {
 			return runtimeTrustCacheIdentityV1{}, err
 		}
-		manifest := sha256.Sum256([]byte("tetra.runtime-object.linux-non-x64-denial.v1\x00" + target))
-		producer := sha256.Sum256([]byte("tetra.runtime-object.linux-non-x64-producer.v1\x00" + target))
+		manifest := sha256.Sum256(
+			[]byte("tetra.runtime-object.linux-non-x64-denial.v1\x00" + target),
+		)
+		producer := sha256.Sum256(
+			[]byte("tetra.runtime-object.linux-non-x64-producer.v1\x00" + target),
+		)
 		return runtimeTrustCacheIdentityV1{
 			ManifestDigest: manifest, ProducerSetDigest: producer,
 			ArchitectureDigest:   runtimeobjecttrust.ArchitectureContractDigestV1,
@@ -49,7 +53,10 @@ func currentRuntimeTrustCacheIdentityV1(target string) (runtimeTrustCacheIdentit
 			TransformVersion:     1,
 		}, nil
 	default:
-		return runtimeTrustCacheIdentityV1{}, fmt.Errorf("cache runtime trust: unsupported target %q", target)
+		return runtimeTrustCacheIdentityV1{}, fmt.Errorf(
+			"cache runtime trust: unsupported target %q",
+			target,
+		)
 	}
 	bundle, err := runtimeobjecttrust.EmbeddedBundleForTargetV1(targetID)
 	if err != nil {

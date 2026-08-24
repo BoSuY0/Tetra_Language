@@ -273,7 +273,7 @@ func runABIChecks(cases []struct {
 func checkHiddenMemoryCallABIV3Unsupported(tgt ctarget.Target) error {
 	err := checkAtomicPointerObjectWidth(tgt)
 	want := fmt.Sprintf(
-		"target %q has no physical adapter for hidden Memory CallABI v3",
+		"target %q has no physical adapter for hidden Memory or owner-token CallABI v3",
 		tgt.Triple,
 	)
 	if err == nil {

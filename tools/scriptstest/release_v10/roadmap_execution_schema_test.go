@@ -145,8 +145,8 @@ type staticDirectEdge struct {
 func TestRoadmapFinalProductTopologySource(t *testing.T) {
 	type taskRow struct {
 		ID      string   `json:"id"`
-		Pred    []string `json:"pred"`
-		Barrier int      `json:"barrier"`
+		Pred    []string `json:"hard_predecessors"`
+		Barrier int      `json:"unified_barrier"`
 	}
 	type taskGraph struct {
 		TaskCount            int       `json:"task_count"`
@@ -157,7 +157,7 @@ func TestRoadmapFinalProductTopologySource(t *testing.T) {
 	}
 	raw, err := os.ReadFile(filepath.Join(
 		repoRoot(t),
-		".workflow/tetra-v1-roadmap-ultra-rearchitecture/task-graph.json",
+		"docs/contracts/release/v1-roadmap-task-graph.v102.json",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -167,8 +167,8 @@ func TestRoadmapFinalProductTopologySource(t *testing.T) {
 		t.Fatal(err)
 	}
 	if graph.TaskCount != 140 || len(graph.Tasks) != 140 ||
-		graph.ProductHardEdgeCount != 306 || graph.UnifiedNodeCount != 146 ||
-		graph.UnifiedHardEdgeCount != 312 {
+		graph.ProductHardEdgeCount != 307 || graph.UnifiedNodeCount != 146 ||
+		graph.UnifiedHardEdgeCount != 313 {
 		t.Fatalf("final topology counts differ: %#v tasks=%d", graph, len(graph.Tasks))
 	}
 	byID := make(map[string]taskRow, len(graph.Tasks))
@@ -250,8 +250,8 @@ func TestRoadmapFinalProductTopologySource(t *testing.T) {
 			edges++
 		}
 	}
-	if edges != 306 {
-		t.Fatalf("product edge count = %d, want 306", edges)
+	if edges != 307 {
+		t.Fatalf("product edge count = %d, want 307", edges)
 	}
 	ready := make([]string, 0, len(byID))
 	for taskID := range byID {

@@ -20,7 +20,10 @@ uses alloc, mem:
 `, Options{OwnedAllocDropLowering: true})
 	fn := findIRFunc(t, prog, "main")
 	got := dropLayoutOrder(fn)
-	want := []string{"layout:core.__alloc_bytes_internal:right", "layout:core.__alloc_bytes_internal:left"}
+	want := []string{
+		"layout:core.__alloc_bytes_internal:right",
+		"layout:core.__alloc_bytes_internal:left",
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf(
 			"owned cleanup order = %#v, want %#v\ninstrs=%#v",

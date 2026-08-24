@@ -2,6 +2,7 @@ package compiler_test
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -67,18 +68,36 @@ func loadUnicode17GraphemeBreakCases(t *testing.T) []graphemeBreakCase {
 }
 
 func buildAndRunSurfaceText(t *testing.T, src string) (string, int) {
+	return buildAndRunSurfaceTextWithSession(
+		t,
+		src,
+		surfaceSceneSession,
+		surfaceSceneRoot,
+	)
+}
+
+func buildAndRunSurfaceTextWithSession(
+	t *testing.T,
+	src string,
+	session *compiler.IncrementalBuildSession,
+	root string,
+) (string, int) {
 	t.Helper()
-	tmp := t.TempDir()
-	testkit.WriteFiles(t, tmp, map[string]string{"app/main.t4": src})
-	entry := filepath.Join(tmp, "app", "main.t4")
-	out := filepath.Join(tmp, "surface-text")
-	if _, err := compiler.BuildFileWithStatsOpt(entry, out, "linux-x64", compiler.BuildOptions{
+	testkit.WriteFiles(t, root, map[string]string{"app/main.t4": src})
+	entry := filepath.Join(root, "app", "main.t4")
+	sourceDigest := sha256.Sum256([]byte(src))
+	out := filepath.Join(root, fmt.Sprintf("surface-text-%x", sourceDigest[:8]))
+	if _, err := session.BuildFileWithStatsOpt(entry, out, "linux-x64", compiler.BuildOptions{
 		DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},
 		Jobs:            1,
 	}); err != nil {
 		t.Fatalf("build Surface text runtime program: %v", err)
 	}
-	return runBinary(t, out)
+	stdout, exitCode := runBinary(t, out)
+	if err := os.Remove(out); err != nil {
+		t.Fatalf("remove Surface text runtime program: %v", err)
+	}
+	return stdout, exitCode
 }
 
 func TestSurfaceTextUnicode17ExtendedGraphemeNavigation(t *testing.T) {

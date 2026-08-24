@@ -214,8 +214,12 @@ func TestCSE3009LaunchReceiptV4ReplaysC8IdentityAndSignedTraceAuthority(t *testi
 		t.Fatal(err)
 	}
 	wrongAttemptFields["schema"] = "tetra.v1.control-seal-evidence-launch-receipt.v4"
-	wrongAttemptFields["attempt_binding_sha256"] = hex.EncodeToString(identity.AttemptBindingSHA256[:])
-	wrongAttemptFields["execution_generation_id"] = hex.EncodeToString(identity.ExecutionGenerationID[:])
+	wrongAttemptFields["attempt_binding_sha256"] = hex.EncodeToString(
+		identity.AttemptBindingSHA256[:],
+	)
+	wrongAttemptFields["execution_generation_id"] = hex.EncodeToString(
+		identity.ExecutionGenerationID[:],
+	)
 	wrongAttemptFields["head_commit"] = hex.EncodeToString(identity.HeadCommitSHA256[:])
 	wrongAttemptFields["source_tree_sha256"] = hex.EncodeToString(identity.SourceTreeSHA256[:])
 	wrongAttemptFields["dirty"] = false
@@ -391,7 +395,11 @@ func traceResponseFixture(role uint32, attempt, pidfdIdentity [32]byte) [512]byt
 	return result
 }
 
-func tracePacketObservation(payload uint64, rights uint32, credential PeerIdentity) PacketObservation {
+func tracePacketObservation(
+	payload uint64,
+	rights uint32,
+	credential PeerIdentity,
+) PacketObservation {
 	return PacketObservation{
 		PayloadBytes: payload, RightsCount: rights,
 		Credentials: []PeerIdentity{credential}, ReceiveFlags: MessageCmsgCloexec,

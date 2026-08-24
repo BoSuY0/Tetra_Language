@@ -20,12 +20,18 @@ func requireMemoryCallABIV3Unsupported(
 ) {
 	t.Helper()
 	_, err := compiler.BuildFileWithStatsOpt(srcPath, outPath, target, options)
-	want := `target "` + target + `" has no physical adapter for hidden Memory CallABI v3`
+	want := `target "` + target +
+		`" has no physical adapter for hidden Memory or owner-token CallABI v3`
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("unsupported %s Memory CallABI v3 error = %v, want %q", target, err, want)
 	}
 	if _, statErr := os.Stat(outPath); !os.IsNotExist(statErr) {
-		t.Fatalf("unsupported %s Memory CallABI v3 wrote %s (stat error %v)", target, outPath, statErr)
+		t.Fatalf(
+			"unsupported %s Memory CallABI v3 wrote %s (stat error %v)",
+			target,
+			outPath,
+			statErr,
+		)
 	}
 }
 
@@ -111,9 +117,12 @@ func main() -> Int:
     return 0
 `
 		}
-		t.Run(strings.NewReplacer(" ", "_", "/", "divide", "%", "remainder").Replace(expr), func(t *testing.T) {
-			testkit.RequireCheckErrorContains(t, src, "mixed scalar widths")
-		})
+		t.Run(
+			strings.NewReplacer(" ", "_", "/", "divide", "%", "remainder").Replace(expr),
+			func(t *testing.T) {
+				testkit.RequireCheckErrorContains(t, src, "mixed scalar widths")
+			},
+		)
 	}
 	testkit.RequireCheckErrorContains(t, `
 func main() -> Int:

@@ -193,7 +193,10 @@ func verifyRawRoot(rawRoot string) error {
 			return failRuntime("SERIAL_BOOT_PAYLOAD_MISMATCH", fmt.Sprint(ordinal))
 		}
 		if boot.BootOrdinal != ordinal {
-			return failRuntime("BOOT_ORDINAL_MISMATCH", fmt.Sprintf("got %d want %d", boot.BootOrdinal, ordinal))
+			return failRuntime(
+				"BOOT_ORDINAL_MISMATCH",
+				fmt.Sprintf("got %d want %d", boot.BootOrdinal, ordinal),
+			)
 		}
 		serialDigest := digestRuntimeBytes(serialRaw)
 		if serialDigests[serialDigest] {
@@ -234,7 +237,11 @@ func equalRuntimeAuthority(left, right runtimeAuthority) bool {
 	return leftErr == nil && rightErr == nil && bytes.Equal(leftRaw, rightRaw)
 }
 
-func validateRuntimeBoot(boot runtimeBoot, authority runtimeAuthority, roleProperties map[string][]byte) error {
+func validateRuntimeBoot(
+	boot runtimeBoot,
+	authority runtimeAuthority,
+	roleProperties map[string][]byte,
+) error {
 	if boot.Schema != runtimeBootSchema || boot.SchemaVersion != 1 || boot.TaskID != runtimeTaskID ||
 		boot.BootOrdinal < 1 || boot.BootOrdinal > 2 || boot.Fixture ||
 		boot.CapabilityReceiptSHA256 != authority.CapabilityReceipt.SHA256 ||
@@ -247,7 +254,9 @@ func validateRuntimeBoot(boot runtimeBoot, authority runtimeAuthority, rolePrope
 		boot.BaseInitramfsSHA256 != authority.BaseInitramfs.SHA256 ||
 		boot.RuntimeOverlaySHA256 != authority.RuntimeOverlay.SHA256 ||
 		boot.CombinedInitramfsSHA256 != authority.CombinedInitramfs.SHA256 ||
-		!boot.NetworkAbsent || !boot.TCGOnly || boot.Shutdown != "GUEST_POWEROFF_AFTER_COMPLETE" {
+		!boot.NetworkAbsent ||
+		!boot.TCGOnly ||
+		boot.Shutdown != "GUEST_POWEROFF_AFTER_COMPLETE" {
 		return failRuntime("BOOT_AUTHORITY_MISMATCH", fmt.Sprint(boot.BootOrdinal))
 	}
 	bootID, err := decodeRuntimeUUID(boot.BootID)
@@ -286,7 +295,16 @@ func validateRuntimeBoot(boot runtimeBoot, authority runtimeAuthority, rolePrope
 			return failRuntime("TRACE_ROLE_SET_MISMATCH", fmt.Sprint(role.ImageRole))
 		}
 		seenRoles[role.ImageRole] = true
-		receiptDigest, err := validateRuntimeRole(role, boot, authority, bootID, negativeDigest, rootReceipt, roleArtifacts, roleProperties)
+		receiptDigest, err := validateRuntimeRole(
+			role,
+			boot,
+			authority,
+			bootID,
+			negativeDigest,
+			rootReceipt,
+			roleArtifacts,
+			roleProperties,
+		)
 		if err != nil {
 			return err
 		}
@@ -312,7 +330,11 @@ func validateRuntimeRole(
 	if err != nil || pid == 0 {
 		return zero, failRuntime("TRACE_ROLE_PID_INVALID", role.PID)
 	}
-	attempt, err := runtimeLaunchAttempt(authority.CapabilityReceipt.SHA256, boot.BootOrdinal, role.ImageRole)
+	attempt, err := runtimeLaunchAttempt(
+		authority.CapabilityReceipt.SHA256,
+		boot.BootOrdinal,
+		role.ImageRole,
+	)
 	if err != nil {
 		return zero, err
 	}
@@ -369,11 +391,16 @@ func validateRuntimeRole(
 		return zero, err
 	}
 	if err := validateRuntimeSamplePair(first, second); err != nil {
-		return zero, failRuntime("TRACE_SAMPLE_TIMING_OR_EQUALITY_MISMATCH", fmt.Sprint(role.ImageRole))
+		return zero, failRuntime(
+			"TRACE_SAMPLE_TIMING_OR_EQUALITY_MISMATCH",
+			fmt.Sprint(role.ImageRole),
+		)
 	}
 	if first.Tgid != uint32(pid) || first.Threads != 1 || first.TracerPID != 0 || first.CoreDumping != 0 ||
-		first.TraceIsolation != 1 || first.TraceExecGeneration == 0 || first.TraceDumpable != 0 ||
-		first.ExecutablePath != "/"+expectedPath || first.ExecutableSHA256 != artifact.SHA256 {
+		first.TraceIsolation != 1 || first.TraceExecGeneration == 0 ||
+		first.TraceDumpable != 0 ||
+		first.ExecutablePath != "/"+expectedPath ||
+		first.ExecutableSHA256 != artifact.SHA256 {
 		return zero, failRuntime("TRACE_SAMPLED_STATE_MISMATCH", fmt.Sprint(role.ImageRole))
 	}
 	transcriptDigest, err := digestCanonicalRuntime(role.Samples)
@@ -437,7 +464,9 @@ func validateRuntimeRole(
 		return zero, err
 	}
 	released, err := parseFixedHex(role.CapabilityReleasedNS, 8, "capability release time")
-	if err != nil || verified < second.EndNS || released < verified || role.SensitiveFDBefore != 0 || role.SensitiveFDAfter != 1 {
+	if err != nil || verified < second.EndNS || released < verified ||
+		role.SensitiveFDBefore != 0 ||
+		role.SensitiveFDAfter != 1 {
 		return zero, failRuntime("CAPABILITY_RELEASE_ORDER_INVALID", fmt.Sprint(role.ImageRole))
 	}
 	return receiptDigest, nil
@@ -497,14 +526,18 @@ func validateRuntimeCases(cases []runtimeCase) error {
 			}
 		case "seccomp-lineage":
 			if current.Class != "POSITIVE_SECCOMP_LINEAGE" || current.ExpectedOutcome != "ALLOWED" ||
-				current.ObservedOutcome != "ALLOWED" || current.Errno != "ZERO" || current.Result != "EXACT" ||
-				!current.TargetAlive || current.CallerSignal != "NONE" {
+				current.ObservedOutcome != "ALLOWED" || current.Errno != "ZERO" ||
+				current.Result != "EXACT" ||
+				!current.TargetAlive ||
+				current.CallerSignal != "NONE" {
 				return failRuntime("TRACE_SECCOMP_CASE_MISMATCH", expectedID)
 			}
 		default:
 			if current.Class != "ENABLED_PROTECTED_TARGET_DENIAL" || current.ExpectedOutcome != "EPERM" ||
-				current.ObservedOutcome != "EPERM" || current.Errno != "EPERM" || current.Result != "-1" ||
-				!current.TargetAlive || current.CallerSignal != "NONE" {
+				current.ObservedOutcome != "EPERM" || current.Errno != "EPERM" ||
+				current.Result != "-1" ||
+				!current.TargetAlive ||
+				current.CallerSignal != "NONE" {
 				return failRuntime("TRACE_EXTERNAL_DENIAL_CASE_MISMATCH", expectedID)
 			}
 		}
@@ -514,8 +547,10 @@ func validateRuntimeCases(cases []runtimeCase) error {
 
 func validAbsentCase(value runtimeCase, errno string) bool {
 	return value.Class == "COMPILED_OUT_SURFACE" && value.ExpectedOutcome == "ABSENT_BY_PINNED_CONFIG" &&
-		value.ObservedOutcome == "ABSENT_BY_PINNED_CONFIG" && value.Errno == errno && value.Result == "-1" &&
-		value.TargetAlive && value.CallerSignal == "NONE"
+		value.ObservedOutcome == "ABSENT_BY_PINNED_CONFIG" && value.Errno == errno &&
+		value.Result == "-1" &&
+		value.TargetAlive &&
+		value.CallerSignal == "NONE"
 }
 
 func validateQEMUArgv(argv []string, authority runtimeAuthority, boot runtimeBoot) error {
@@ -572,19 +607,34 @@ func expectedRuntimeKernelCommandLine(authority runtimeAuthority, ordinal int) s
 
 func runtimeSeccompLineage(role int) []byte {
 	if role == 6 {
-		return []byte("tetra.trace-isolation.seccomp-lineage.v2\nfilter_count=1\nfilter_0_sock_filter_le=060000000000ff7f\n")
+		return []byte(
+			"tetra.trace-isolation.seccomp-lineage.v2\nfilter_count=1\nfilter_0_sock_filter_le=060000000000ff7f\n",
+		)
 	}
 	return []byte("tetra.trace-isolation.seccomp-lineage.v2\nfilter_count=0\n")
 }
 
 func validateRuntimeELFProperty(raw []byte, role int) error {
 	if len(raw) != 84 || binary.LittleEndian.Uint32(raw[0:4]) != 6 ||
-		binary.LittleEndian.Uint32(raw[4:8]) != 64 || binary.LittleEndian.Uint32(raw[8:12]) != 0x54545201 ||
+		binary.LittleEndian.Uint32(
+			raw[4:8],
+		) != 64 || binary.LittleEndian.Uint32(raw[8:12]) != 0x54545201 ||
 		!bytes.Equal(raw[12:20], []byte{'T', 'E', 'T', 'R', 'A', 0, 0, 0}) ||
-		binary.LittleEndian.Uint32(raw[20:24]) != 1 || binary.LittleEndian.Uint32(raw[24:28]) != 64 ||
+		binary.LittleEndian.Uint32(
+			raw[20:24],
+		) != 1 || binary.LittleEndian.Uint32(raw[24:28]) != 64 ||
 		binary.LittleEndian.Uint64(raw[28:36]) != 7 ||
-		!bytes.Equal(raw[36:68], mustDecodeRuntimeHex("298fa5b02eb3db265080db937cdc70e49cd322eacd1be396521c715375fa5f7f")) ||
-		binary.LittleEndian.Uint32(raw[68:72]) != uint32(role) || binary.LittleEndian.Uint32(raw[72:76]) != 1 ||
+		!bytes.Equal(
+			raw[36:68],
+			mustDecodeRuntimeHex(
+				"298fa5b02eb3db265080db937cdc70e49cd322eacd1be396521c715375fa5f7f",
+			),
+		) ||
+		binary.LittleEndian.Uint32(
+			raw[68:72],
+		) != uint32(
+			role,
+		) || binary.LittleEndian.Uint32(raw[72:76]) != 1 ||
 		!allRuntimeZero(raw[76:84]) {
 		return failRuntime("TRACE_ELF_PROPERTY_MISMATCH", fmt.Sprint(role))
 	}
@@ -625,12 +675,16 @@ func readRuntimeELFProperty(raw []byte, path string) ([]byte, error) {
 	}
 	matchingSegment := 0
 	for _, program := range file.Progs {
-		if program.Type == elf.PT_NOTE && program.Off == section.Offset && program.Filesz == section.Size && program.Memsz == section.Size {
+		if program.Type == elf.PT_NOTE && program.Off == section.Offset &&
+			program.Filesz == section.Size &&
+			program.Memsz == section.Size {
 			matchingSegment++
 		}
 	}
-	if len(property) != 84 || section.Type != elf.SHT_NOTE || section.Addralign != 4 || section.Flags&elf.SHF_ALLOC == 0 ||
-		matchingSegment != 1 || noteSegments < 1 {
+	if len(property) != 84 || section.Type != elf.SHT_NOTE || section.Addralign != 4 ||
+		section.Flags&elf.SHF_ALLOC == 0 ||
+		matchingSegment != 1 ||
+		noteSegments < 1 {
 		return nil, failRuntime("TRACE_ELF_PROPERTY_MISMATCH", path)
 	}
 	return property, nil
@@ -642,11 +696,13 @@ func validateRuntimeControllerELF(raw []byte) error {
 		return failRuntime("TRACE_CONTROLLER_ELF_INVALID", err.Error())
 	}
 	defer file.Close()
-	if (file.Type != elf.ET_EXEC && file.Type != elf.ET_DYN) || file.Machine != elf.EM_X86_64 || file.Entry == 0 {
+	if (file.Type != elf.ET_EXEC && file.Type != elf.ET_DYN) || file.Machine != elf.EM_X86_64 ||
+		file.Entry == 0 {
 		return failRuntime("TRACE_CONTROLLER_ELF_INVALID", "static executable identity")
 	}
 	for _, program := range file.Progs {
-		if program.Type == elf.PT_INTERP || program.Flags&elf.PF_W != 0 && program.Flags&elf.PF_X != 0 {
+		if program.Type == elf.PT_INTERP ||
+			program.Flags&elf.PF_W != 0 && program.Flags&elf.PF_X != 0 {
 			return failRuntime("TRACE_CONTROLLER_ELF_INVALID", "interpreter or W+X segment")
 		}
 	}

@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	controlSealAssemblySHA256 = "76377981160c936666ad375aaca13440d12994f80fa3e3ab30df2581c4627101"
-	controlSealELFSHA256      = "fd191be3037a7ead5bc8bf7f8b929ea6ab404fdd68000fa368321df19387b0bf"
+	controlSealAssemblySHA256 = "ab1e798c4f27c926bf61e5739ca6b440df2d6c78fd3a5a939f104e7803ccda4e"
+	controlSealELFSHA256      = "fc168afaec1c3e07592747082a709c2fa78c1e91b5c204641e33ccd0f684f570"
 )
 
 func TestTerminalControlSealCallsiteELFIsExactlyReproducible(t *testing.T) {

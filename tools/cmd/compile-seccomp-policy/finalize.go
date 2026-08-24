@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/seccompc"
 )
 
@@ -59,13 +59,17 @@ func parseFinalizeOptions(arguments []string) (finalizeOptions, error) {
 		options.ObjectDir == "" || options.Candidate == "" || options.Worker == "" ||
 		options.Controller == "" || options.SymbolicReceipt == "" || options.Oracle == "" ||
 		options.Receipt == "" {
-		return finalizeOptions{}, errors.New("finalize requires every named production input and --receipt")
+		return finalizeOptions{}, errors.New(
+			"finalize requires every named production input and --receipt",
+		)
 	}
 	if filepath.Clean(options.SymbolicReceipt) == filepath.Clean(options.Receipt) {
 		return finalizeOptions{}, errors.New("finalize cannot overwrite the symbolic receipt")
 	}
 	if filepath.Clean(options.Oracle) != filepath.Clean(productionSeccompOracle) {
-		return finalizeOptions{}, errors.New("finalize requires the frozen independent oracle locator")
+		return finalizeOptions{}, errors.New(
+			"finalize requires the frozen independent oracle locator",
+		)
 	}
 	return options, nil
 }
@@ -330,16 +334,20 @@ func runProductionOracle(
 		return nil, [32]byte{}, fmt.Errorf("production independent oracle: %w: %s", err, output)
 	}
 	if len(output) < 2 || output[len(output)-1] != '\n' || bytes.Count(output, []byte{'\n'}) != 1 {
-		return nil, [32]byte{}, errors.New("production oracle output is not one canonical JSON line")
+		return nil, [32]byte{}, errors.New(
+			"production oracle output is not one canonical JSON line",
+		)
 	}
 	canonical := output[:len(output)-1]
 	var result independentOracleResult
-	if err := json.Unmarshal(canonical, &result); err != nil {
+	if err := strictjson.Decode(canonical, &result, strictjson.DefaultLimits()); err != nil {
 		return nil, [32]byte{}, fmt.Errorf("decode production oracle: %w", err)
 	}
 	reencoded, err := seccompc.MarshalCanonical(result)
 	if err != nil || !bytes.Equal(reencoded, canonical) || result.Status != "PASS" {
-		return nil, [32]byte{}, errors.New("production oracle result is not canonical PASS evidence")
+		return nil, [32]byte{}, errors.New(
+			"production oracle result is not canonical PASS evidence",
+		)
 	}
 	return &result, sha256.Sum256(canonical), nil
 }
@@ -454,12 +462,18 @@ func productionNegativeCampaign(
 		program := byName[current.name]
 		result, err := seccompc.EvaluateProgram(program.Bytes, data)
 		if err != nil || result != seccompc.SeccompRetAllow {
-			return [32]byte{}, fmt.Errorf("selected lineage %s exact row did not allow", current.name)
+			return [32]byte{}, fmt.Errorf(
+				"selected lineage %s exact row did not allow",
+				current.name,
+			)
 		}
 		data.IP++
 		result, err = seccompc.EvaluateProgram(program.Bytes, data)
 		if err != nil || result != seccompc.SeccompRetKillProcess {
-			return [32]byte{}, fmt.Errorf("selected lineage %s IP mutation did not kill", current.name)
+			return [32]byte{}, fmt.Errorf(
+				"selected lineage %s IP mutation did not kill",
+				current.name,
+			)
 		}
 		semanticRows = append(semanticRows, map[string]any{
 			"case":         "SELECTED_EXACT_AND_IP_MUTATION_" + current.name,
@@ -570,10 +584,16 @@ func publishProductionReceipt(path string, raw []byte) (resultErr error) {
 			return
 		}
 		if rollbackErr := removeOwnedPublishedPath(path, identity, false); rollbackErr != nil {
-			resultErr = errors.Join(resultErr, fmt.Errorf("rollback production receipt: %w", rollbackErr))
+			resultErr = errors.Join(
+				resultErr,
+				fmt.Errorf("rollback production receipt: %w", rollbackErr),
+			)
 		}
 		if syncErr := syncDirectory(parent); syncErr != nil {
-			resultErr = errors.Join(resultErr, fmt.Errorf("sync production receipt rollback: %w", syncErr))
+			resultErr = errors.Join(
+				resultErr,
+				fmt.Errorf("sync production receipt rollback: %w", syncErr),
+			)
 		}
 	}()
 	if err := preflightAbsent(path); err != nil {

@@ -53,56 +53,60 @@ func TestCheckBoundsProofsWithPLIRAcceptsLiveDominatingProof(t *testing.T) {
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
-		Name: "main",
-		Values: []plir.Value{{
-			ID:         "local:i",
-			Type:       "i32",
-			Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
-		}},
-		Blocks: []plir.BasicBlock{
-			{ID: "entry", Kind: "entry", Entry: true, Succs: []string{"body"}},
-			{
-				ID:    "body",
-				Kind:  "while_body",
-				Preds: []string{"entry"},
-				Ops:   []string{"op0"},
-				Exit:  true,
+	plirProg := &plir.Program{
+		Schema:        plir.PLIRSchemaV3,
+		MemoryCallABI: plir.MemoryCallABIContractV3,
+		Funcs: []plir.Function{{
+			Name: "main",
+			Values: []plir.Value{{
+				ID:         "local:i",
+				Type:       "i32",
+				Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
+			}},
+			Blocks: []plir.BasicBlock{
+				{ID: "entry", Kind: "entry", Entry: true, Succs: []string{"body"}},
+				{
+					ID:    "body",
+					Kind:  "while_body",
+					Preds: []string{"entry"},
+					Ops:   []string{"op0"},
+					Exit:  true,
+				},
 			},
-		},
-		Ops: []plir.Operation{
-			{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"},
-		},
-		Facts: []plir.Fact{{
-			ID:      "f0",
-			Kind:    plir.FactIndexInRange,
-			ValueID: "local:i",
-			Range:   "0..xs.len",
-			ProofID: "proof:while:i:xs:1:1",
-			Source:  "test:1:1",
+			Ops: []plir.Operation{
+				{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"},
+			},
+			Facts: []plir.Fact{{
+				ID:      "f0",
+				Kind:    plir.FactIndexInRange,
+				ValueID: "local:i",
+				Range:   "0..xs.len",
+				ProofID: "proof:while:i:xs:1:1",
+				Source:  "test:1:1",
+			}},
+			ProofGuards: []plir.ProofGuard{{
+				ID:        "proof:while:i:xs:1:1",
+				Kind:      "range",
+				Block:     "body",
+				OpID:      "op0",
+				Condition: "i < xs.len",
+			}},
+			ProofUses: []plir.ProofUse{{
+				ProofID: "proof:while:i:xs:1:1",
+				Block:   "body",
+				OpID:    "op0",
+				UseKind: "bounds_check",
+			}},
+			ProofTerms: []plir.ProofTerm{{
+				ID:            "proof:while:i:xs:1:1",
+				Kind:          "bounds_check",
+				SubjectBaseID: "xs",
+				IndexValueID:  "local:i",
+				Operation:     "index_load",
+				Range:         "0..xs.len",
+			}},
 		}},
-		ProofGuards: []plir.ProofGuard{{
-			ID:        "proof:while:i:xs:1:1",
-			Kind:      "range",
-			Block:     "body",
-			OpID:      "op0",
-			Condition: "i < xs.len",
-		}},
-		ProofUses: []plir.ProofUse{{
-			ProofID: "proof:while:i:xs:1:1",
-			Block:   "body",
-			OpID:    "op0",
-			UseKind: "bounds_check",
-		}},
-		ProofTerms: []plir.ProofTerm{{
-			ID:            "proof:while:i:xs:1:1",
-			Kind:          "bounds_check",
-			SubjectBaseID: "xs",
-			IndexValueID:  "local:i",
-			Operation:     "index_load",
-			Range:         "0..xs.len",
-		}},
-	}}}
+	}
 	report, err := CheckBoundsProofsWithPLIR(irProg, plirProg)
 	if err != nil {
 		t.Fatalf("CheckBoundsProofsWithPLIR: %v", err)
@@ -119,7 +123,11 @@ func TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof(t *testing.T) {
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:missing"},
 		},
 	}}}
-	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{Name: "main"}}}
+	plirProg := &plir.Program{
+		Schema:        plir.PLIRSchemaV3,
+		MemoryCallABI: plir.MemoryCallABIContractV3,
+		Funcs:         []plir.Function{{Name: "main"}},
+	}
 	_, err := CheckBoundsProofsWithPLIR(irProg, plirProg)
 	if err == nil || !strings.Contains(err.Error(), "not found in PLIR proof guards") {
 		t.Fatalf("CheckBoundsProofsWithPLIR error = %v, want missing live proof", err)
@@ -133,45 +141,49 @@ func TestCheckBoundsProofsWithPLIRRejectsGuardWithoutTypedProofTerm(t *testing.T
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
-		Name: "main",
-		Values: []plir.Value{{
-			ID:         "local:i",
-			Type:       "i32",
-			Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
-		}},
-		Blocks: []plir.BasicBlock{
-			{
-				ID:    "body",
-				Kind:  "while_body",
-				Entry: true,
-				Exit:  true,
-				Ops:   []string{"op0"},
+	plirProg := &plir.Program{
+		Schema:        plir.PLIRSchemaV3,
+		MemoryCallABI: plir.MemoryCallABIContractV3,
+		Funcs: []plir.Function{{
+			Name: "main",
+			Values: []plir.Value{{
+				ID:         "local:i",
+				Type:       "i32",
+				Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
+			}},
+			Blocks: []plir.BasicBlock{
+				{
+					ID:    "body",
+					Kind:  "while_body",
+					Entry: true,
+					Exit:  true,
+					Ops:   []string{"op0"},
+				},
 			},
-		},
-		Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
-		Facts: []plir.Fact{{
-			ID:      "f0",
-			Kind:    plir.FactIndexInRange,
-			ValueID: "local:i",
-			Range:   "0..xs.len",
-			ProofID: "proof:while:i:xs:1:1",
-			Source:  "test:1:1",
+			Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
+			Facts: []plir.Fact{{
+				ID:      "f0",
+				Kind:    plir.FactIndexInRange,
+				ValueID: "local:i",
+				Range:   "0..xs.len",
+				ProofID: "proof:while:i:xs:1:1",
+				Source:  "test:1:1",
+			}},
+			ProofGuards: []plir.ProofGuard{{
+				ID:        "proof:while:i:xs:1:1",
+				Kind:      "range",
+				Block:     "body",
+				OpID:      "op0",
+				Condition: "i < xs.len",
+			}},
+			ProofUses: []plir.ProofUse{{
+				ProofID: "proof:while:i:xs:1:1",
+				Block:   "body",
+				OpID:    "op0",
+				UseKind: "bounds_check",
+			}},
 		}},
-		ProofGuards: []plir.ProofGuard{{
-			ID:        "proof:while:i:xs:1:1",
-			Kind:      "range",
-			Block:     "body",
-			OpID:      "op0",
-			Condition: "i < xs.len",
-		}},
-		ProofUses: []plir.ProofUse{{
-			ProofID: "proof:while:i:xs:1:1",
-			Block:   "body",
-			OpID:    "op0",
-			UseKind: "bounds_check",
-		}},
-	}}}
+	}
 	_, err := CheckBoundsProofsWithPLIR(irProg, plirProg)
 	if err == nil || !strings.Contains(err.Error(), "typed proof term") {
 		t.Fatalf(
@@ -188,53 +200,57 @@ func TestCheckBoundsProofsWithPLIRRejectsTypedProofBaseMismatch(t *testing.T) {
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
-		Name: "main",
-		Values: []plir.Value{{
-			ID:         "local:i",
-			Type:       "i32",
-			Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
-		}},
-		Blocks: []plir.BasicBlock{
-			{
-				ID:    "body",
-				Kind:  "while_body",
-				Entry: true,
-				Exit:  true,
-				Ops:   []string{"op0"},
+	plirProg := &plir.Program{
+		Schema:        plir.PLIRSchemaV3,
+		MemoryCallABI: plir.MemoryCallABIContractV3,
+		Funcs: []plir.Function{{
+			Name: "main",
+			Values: []plir.Value{{
+				ID:         "local:i",
+				Type:       "i32",
+				Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
+			}},
+			Blocks: []plir.BasicBlock{
+				{
+					ID:    "body",
+					Kind:  "while_body",
+					Entry: true,
+					Exit:  true,
+					Ops:   []string{"op0"},
+				},
 			},
-		},
-		Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
-		Facts: []plir.Fact{{
-			ID:      "f0",
-			Kind:    plir.FactIndexInRange,
-			ValueID: "local:i",
-			Range:   "0..xs.len",
-			ProofID: "proof:while:i:xs:1:1",
-			Source:  "test:1:1",
+			Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
+			Facts: []plir.Fact{{
+				ID:      "f0",
+				Kind:    plir.FactIndexInRange,
+				ValueID: "local:i",
+				Range:   "0..xs.len",
+				ProofID: "proof:while:i:xs:1:1",
+				Source:  "test:1:1",
+			}},
+			ProofGuards: []plir.ProofGuard{{
+				ID:        "proof:while:i:xs:1:1",
+				Kind:      "range",
+				Block:     "body",
+				OpID:      "op0",
+				Condition: "i < xs.len",
+			}},
+			ProofUses: []plir.ProofUse{{
+				ProofID: "proof:while:i:xs:1:1",
+				Block:   "body",
+				OpID:    "op0",
+				UseKind: "bounds_check",
+			}},
+			ProofTerms: []plir.ProofTerm{{
+				ID:            "proof:while:i:xs:1:1",
+				Kind:          "bounds_check",
+				SubjectBaseID: "ys",
+				IndexValueID:  "local:i",
+				Operation:     "index_load",
+				Range:         "0..ys.len",
+			}},
 		}},
-		ProofGuards: []plir.ProofGuard{{
-			ID:        "proof:while:i:xs:1:1",
-			Kind:      "range",
-			Block:     "body",
-			OpID:      "op0",
-			Condition: "i < xs.len",
-		}},
-		ProofUses: []plir.ProofUse{{
-			ProofID: "proof:while:i:xs:1:1",
-			Block:   "body",
-			OpID:    "op0",
-			UseKind: "bounds_check",
-		}},
-		ProofTerms: []plir.ProofTerm{{
-			ID:            "proof:while:i:xs:1:1",
-			Kind:          "bounds_check",
-			SubjectBaseID: "ys",
-			IndexValueID:  "local:i",
-			Operation:     "index_load",
-			Range:         "0..ys.len",
-		}},
-	}}}
+	}
 	_, err := CheckBoundsProofsWithPLIR(irProg, plirProg)
 	if err == nil || !strings.Contains(err.Error(), "subject base") {
 		t.Fatalf(
@@ -251,47 +267,51 @@ func TestCheckBoundsProofsWithPLIRRejectsProofWithoutUse(t *testing.T) {
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
-		Name: "main",
-		Values: []plir.Value{{
-			ID:         "local:i",
-			Type:       "i32",
-			Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
-		}},
-		Blocks: []plir.BasicBlock{
-			{
-				ID:    "body",
-				Kind:  "while_body",
-				Entry: true,
-				Exit:  true,
-				Ops:   []string{"op0"},
+	plirProg := &plir.Program{
+		Schema:        plir.PLIRSchemaV3,
+		MemoryCallABI: plir.MemoryCallABIContractV3,
+		Funcs: []plir.Function{{
+			Name: "main",
+			Values: []plir.Value{{
+				ID:         "local:i",
+				Type:       "i32",
+				Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
+			}},
+			Blocks: []plir.BasicBlock{
+				{
+					ID:    "body",
+					Kind:  "while_body",
+					Entry: true,
+					Exit:  true,
+					Ops:   []string{"op0"},
+				},
 			},
-		},
-		Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
-		Facts: []plir.Fact{{
-			ID:      "f0",
-			Kind:    plir.FactIndexInRange,
-			ValueID: "local:i",
-			Range:   "0..xs.len",
-			ProofID: "proof:while:i:xs:1:1",
-			Source:  "test:1:1",
+			Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
+			Facts: []plir.Fact{{
+				ID:      "f0",
+				Kind:    plir.FactIndexInRange,
+				ValueID: "local:i",
+				Range:   "0..xs.len",
+				ProofID: "proof:while:i:xs:1:1",
+				Source:  "test:1:1",
+			}},
+			ProofGuards: []plir.ProofGuard{{
+				ID:        "proof:while:i:xs:1:1",
+				Kind:      "range",
+				Block:     "body",
+				OpID:      "op0",
+				Condition: "i < xs.len",
+			}},
+			ProofTerms: []plir.ProofTerm{{
+				ID:            "proof:while:i:xs:1:1",
+				Kind:          "bounds_check",
+				SubjectBaseID: "xs",
+				IndexValueID:  "local:i",
+				Operation:     "index_load",
+				Range:         "0..xs.len",
+			}},
 		}},
-		ProofGuards: []plir.ProofGuard{{
-			ID:        "proof:while:i:xs:1:1",
-			Kind:      "range",
-			Block:     "body",
-			OpID:      "op0",
-			Condition: "i < xs.len",
-		}},
-		ProofTerms: []plir.ProofTerm{{
-			ID:            "proof:while:i:xs:1:1",
-			Kind:          "bounds_check",
-			SubjectBaseID: "xs",
-			IndexValueID:  "local:i",
-			Operation:     "index_load",
-			Range:         "0..xs.len",
-		}},
-	}}}
+	}
 	_, err := CheckBoundsProofsWithPLIR(irProg, plirProg)
 	if err == nil || !strings.Contains(err.Error(), "proof use") {
 		t.Fatalf(
@@ -308,53 +328,57 @@ func TestCheckBoundsProofsWithPLIRRejectsTypedProofOperationMismatch(t *testing.
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
-		Name: "main",
-		Values: []plir.Value{{
-			ID:         "local:i",
-			Type:       "i32",
-			Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
-		}},
-		Blocks: []plir.BasicBlock{
-			{
-				ID:    "body",
-				Kind:  "while_body",
-				Entry: true,
-				Exit:  true,
-				Ops:   []string{"op0"},
+	plirProg := &plir.Program{
+		Schema:        plir.PLIRSchemaV3,
+		MemoryCallABI: plir.MemoryCallABIContractV3,
+		Funcs: []plir.Function{{
+			Name: "main",
+			Values: []plir.Value{{
+				ID:         "local:i",
+				Type:       "i32",
+				Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
+			}},
+			Blocks: []plir.BasicBlock{
+				{
+					ID:    "body",
+					Kind:  "while_body",
+					Entry: true,
+					Exit:  true,
+					Ops:   []string{"op0"},
+				},
 			},
-		},
-		Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
-		Facts: []plir.Fact{{
-			ID:      "f0",
-			Kind:    plir.FactIndexInRange,
-			ValueID: "local:i",
-			Range:   "0..xs.len",
-			ProofID: "proof:while:i:xs:1:1",
-			Source:  "test:1:1",
+			Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexLoad, Block: "body"}},
+			Facts: []plir.Fact{{
+				ID:      "f0",
+				Kind:    plir.FactIndexInRange,
+				ValueID: "local:i",
+				Range:   "0..xs.len",
+				ProofID: "proof:while:i:xs:1:1",
+				Source:  "test:1:1",
+			}},
+			ProofGuards: []plir.ProofGuard{{
+				ID:        "proof:while:i:xs:1:1",
+				Kind:      "range",
+				Block:     "body",
+				OpID:      "op0",
+				Condition: "i < xs.len",
+			}},
+			ProofUses: []plir.ProofUse{{
+				ProofID: "proof:while:i:xs:1:1",
+				Block:   "body",
+				OpID:    "op0",
+				UseKind: "bounds_check",
+			}},
+			ProofTerms: []plir.ProofTerm{{
+				ID:            "proof:while:i:xs:1:1",
+				Kind:          "bounds_check",
+				SubjectBaseID: "xs",
+				IndexValueID:  "local:i",
+				Operation:     "index_store",
+				Range:         "0..xs.len",
+			}},
 		}},
-		ProofGuards: []plir.ProofGuard{{
-			ID:        "proof:while:i:xs:1:1",
-			Kind:      "range",
-			Block:     "body",
-			OpID:      "op0",
-			Condition: "i < xs.len",
-		}},
-		ProofUses: []plir.ProofUse{{
-			ProofID: "proof:while:i:xs:1:1",
-			Block:   "body",
-			OpID:    "op0",
-			UseKind: "bounds_check",
-		}},
-		ProofTerms: []plir.ProofTerm{{
-			ID:            "proof:while:i:xs:1:1",
-			Kind:          "bounds_check",
-			SubjectBaseID: "xs",
-			IndexValueID:  "local:i",
-			Operation:     "index_store",
-			Range:         "0..xs.len",
-		}},
-	}}}
+	}
 	_, err := CheckBoundsProofsWithPLIR(irProg, plirProg)
 	if err == nil || !strings.Contains(err.Error(), "operation") {
 		t.Fatalf(
@@ -371,53 +395,57 @@ func TestCheckBoundsProofsWithPLIRRejectsProofUseOperationMismatch(t *testing.T)
 			{Kind: ir.IRIndexLoadI32Unchecked, ProofID: "proof:while:i:xs:1:1"},
 		},
 	}}}
-	plirProg := &plir.Program{Schema: plir.PLIRSchemaV3, MemoryCallABI: plir.MemoryCallABIContractV3, Funcs: []plir.Function{{
-		Name: "main",
-		Values: []plir.Value{{
-			ID:         "local:i",
-			Type:       "i32",
-			Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
-		}},
-		Blocks: []plir.BasicBlock{
-			{
-				ID:    "body",
-				Kind:  "while_body",
-				Entry: true,
-				Exit:  true,
-				Ops:   []string{"op0"},
+	plirProg := &plir.Program{
+		Schema:        plir.PLIRSchemaV3,
+		MemoryCallABI: plir.MemoryCallABIContractV3,
+		Funcs: []plir.Function{{
+			Name: "main",
+			Values: []plir.Value{{
+				ID:         "local:i",
+				Type:       "i32",
+				Provenance: plir.Provenance{Kind: plir.ProvenanceStack, Root: "i"},
+			}},
+			Blocks: []plir.BasicBlock{
+				{
+					ID:    "body",
+					Kind:  "while_body",
+					Entry: true,
+					Exit:  true,
+					Ops:   []string{"op0"},
+				},
 			},
-		},
-		Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexStore, Block: "body"}},
-		Facts: []plir.Fact{{
-			ID:      "f0",
-			Kind:    plir.FactIndexInRange,
-			ValueID: "local:i",
-			Range:   "0..xs.len",
-			ProofID: "proof:while:i:xs:1:1",
-			Source:  "test:1:1",
+			Ops: []plir.Operation{{ID: "op0", Kind: plir.OpIndexStore, Block: "body"}},
+			Facts: []plir.Fact{{
+				ID:      "f0",
+				Kind:    plir.FactIndexInRange,
+				ValueID: "local:i",
+				Range:   "0..xs.len",
+				ProofID: "proof:while:i:xs:1:1",
+				Source:  "test:1:1",
+			}},
+			ProofGuards: []plir.ProofGuard{{
+				ID:        "proof:while:i:xs:1:1",
+				Kind:      "range",
+				Block:     "body",
+				OpID:      "op0",
+				Condition: "i < xs.len",
+			}},
+			ProofUses: []plir.ProofUse{{
+				ProofID: "proof:while:i:xs:1:1",
+				Block:   "body",
+				OpID:    "op0",
+				UseKind: "bounds_check",
+			}},
+			ProofTerms: []plir.ProofTerm{{
+				ID:            "proof:while:i:xs:1:1",
+				Kind:          "bounds_check",
+				SubjectBaseID: "xs",
+				IndexValueID:  "local:i",
+				Operation:     "index_load",
+				Range:         "0..xs.len",
+			}},
 		}},
-		ProofGuards: []plir.ProofGuard{{
-			ID:        "proof:while:i:xs:1:1",
-			Kind:      "range",
-			Block:     "body",
-			OpID:      "op0",
-			Condition: "i < xs.len",
-		}},
-		ProofUses: []plir.ProofUse{{
-			ProofID: "proof:while:i:xs:1:1",
-			Block:   "body",
-			OpID:    "op0",
-			UseKind: "bounds_check",
-		}},
-		ProofTerms: []plir.ProofTerm{{
-			ID:            "proof:while:i:xs:1:1",
-			Kind:          "bounds_check",
-			SubjectBaseID: "xs",
-			IndexValueID:  "local:i",
-			Operation:     "index_load",
-			Range:         "0..xs.len",
-		}},
-	}}}
+	}
 	_, err := CheckBoundsProofsWithPLIR(irProg, plirProg)
 	if err == nil || !strings.Contains(err.Error(), "proof use operation") {
 		t.Fatalf(
@@ -617,7 +645,9 @@ func TestValidateAllocationLoweringAcceptsEliminatedEmptyAllocationWithoutIRBack
 			Reason: "constant empty allocation has no runtime backing",
 		}},
 	}}}
-	prog := &ir.IRProgram{Funcs: []ir.IRFunc{{Name: "main.view", Instrs: []ir.IRInstr{{Kind: ir.IRReturn}}}}}
+	prog := &ir.IRProgram{
+		Funcs: []ir.IRFunc{{Name: "main.view", Instrs: []ir.IRInstr{{Kind: ir.IRReturn}}}},
+	}
 	if err := ValidateAllocationLowering(plan, prog); err != nil {
 		t.Fatalf("ValidateAllocationLowering rejected IR-free eliminated allocation: %v", err)
 	}
@@ -840,11 +870,21 @@ func TestAllocationSummaryCachePropagatesChangedCalleeToUnchangedCaller(t *testi
 		got, gotOK := incremental.stack[name]
 		want, wantOK := full.stack[name]
 		if gotOK != wantOK || !stackCallSummaryEqual(got, want) {
-			t.Fatalf("incremental summary %q = %#v/%v, want full %#v/%v", name, got, gotOK, want, wantOK)
+			t.Fatalf(
+				"incremental summary %q = %#v/%v, want full %#v/%v",
+				name,
+				got,
+				gotOK,
+				want,
+				wantOK,
+			)
 		}
 	}
 	if stackCallSummaryEqual(previous.stack["wrapper"], incremental.stack["wrapper"]) {
-		t.Fatalf("unchanged caller retained stale callee-dependent summary: %#v", incremental.stack["wrapper"])
+		t.Fatalf(
+			"unchanged caller retained stale callee-dependent summary: %#v",
+			incremental.stack["wrapper"],
+		)
 	}
 }
 
@@ -1075,6 +1115,7 @@ func TestValidateAllocationLoweringAcceptsExplicitIslandParamDerivedReturn(
 		RequiresMemDomain:       true,
 		MemoryDomainLocal:       0,
 		AllocatorAuthorityLocal: 1,
+		SourceValueBaseLocal:    2,
 		Instrs: []ir.IRInstr{
 			{Kind: ir.IRLoadLocal, Local: 2},
 			{Kind: ir.IRLoadLocal, Local: 3},

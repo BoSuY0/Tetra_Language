@@ -63,9 +63,9 @@ go run -buildvcs=false ./tools/cmd/validate/line-length \
   --explain docs/guide.md:42
 ```
 
-`--explain` reads only the requested `path:line`. It reports the line length,
-content fingerprint, status, and reason, including automatic exceptions,
-manual-ignore metadata problems, or baseline allowances.
+`--explain` reads the requested file and reports the selected line length,
+content fingerprint, status, and reason. The reasons include automatic
+exceptions, manual-ignore metadata problems, and baseline allowances.
 
 The compact v2 schema groups long-line debt by content fingerprint and
 occurrence count, so unchanged offending lines remain matched when paths or
@@ -89,8 +89,10 @@ archival inputs, not prose to hand-wrap during cleanup.
 Release data JSON under `docs/release/*/data` is also skipped where the current
 repo stores machine-readable release state.
 
-Allowed automatic exceptions are long URLs, checksum evidence lines, Markdown
-table separator lines, and fenced Markdown code blocks during baseline mode.
+Allowed automatic exceptions are long URLs, checksum evidence lines, valid
+strict JSON documents, Markdown table separator lines, and fenced Markdown code
+blocks during baseline mode. Strict authority mode still validates its bound
+JSON artifacts through the authority registry.
 
 Use `line-length: ignore` only when a long line is unavoidable and reviewable.
 Manual ignores must include metadata:

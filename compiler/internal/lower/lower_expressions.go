@@ -3043,6 +3043,15 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			},
 		)
 		return 1, nil
+	case "core.__shadow_stack_token_internal":
+		if total != 1 {
+			return 0, fmt.Errorf(
+				"%s: shadow_stack_token expects 1 argument",
+				frontend.FormatPos(e.At),
+			)
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRShadowStackToken, Pos: e.At})
+		return 1, nil
 	case "core.make_u8":
 		if total != 1 {
 			return 0, fmt.Errorf(
@@ -4548,6 +4557,13 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			if err := l.emitMemoryCallABIV3Binding(e, physicalOwnerTokenABI); err != nil {
 				return 0, err
 			}
+			if err := l.emitMemoryRawPointerBoundsCallABIV3(
+				e,
+				physicalOwnerTokenABI,
+				e.Args,
+			); err != nil {
+				return 0, err
+			}
 			for _, arg := range spilled {
 				for slot := 0; slot < arg.slots; slot++ {
 					l.emit(ir.IRInstr{
@@ -5383,6 +5399,7 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 	for i := info.SlotCount - 1; i >= 0; i-- {
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: info.Base + i, Pos: e.At})
 	}
+	l.rememberRawPtrMetadataForLocalValue(info, e.Value)
 	if err := l.rememberIslandSliceLocalForLet(
 		e.ScrutineeLocal,
 		info,
@@ -5395,6 +5412,9 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 	caseLabels := make([]int, len(e.Cases))
 	guardFailLabels := make([]int, len(e.Cases))
 	scrutTypeInfo, scrutTypeOK := l.types[info.TypeName]
+	rawResultCases := 0
+	rawResultBinding := memoryRawBorrowBindingV1{}
+	rawResultBindingConsistent := true
 	for i, c := range e.Cases {
 		guardFailLabels[i] = endLabel
 		caseLabels[i] = l.newLabel()
@@ -5512,6 +5532,7 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 					},
 				)
 			}
+			l.copyRawPtrMetadataRange(bindInfo.Base, info.Base, bindInfo.SlotCount)
 		}
 		if enumPat, ok := c.Pattern.(*frontend.EnumCasePatternExpr); ok {
 			if err := l.emitIfLetPatternBindings(enumPat, info); err != nil {
@@ -5568,6 +5589,16 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 				},
 			)
 		}
+		if resultInfo.SlotCount == 1 && e.ResultType == "ptr" {
+			if binding, hasBounds := l.memoryRawBorrowForExpr(c.Value); hasBounds {
+				if rawResultCases == 0 {
+					rawResultBinding = binding
+				} else if binding != rawResultBinding {
+					rawResultBindingConsistent = false
+				}
+				rawResultCases++
+			}
+		}
 		l.clearIslandSliceLocalTree(e.ResultLocal, c.At)
 		if err := l.bindIslandSliceLocalTree(
 			e.ResultLocal,
@@ -5579,6 +5610,13 @@ func (l *lowerer) lowerMatchExpr(e *frontend.MatchExpr) (int, error) {
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: endLabel, Pos: c.At})
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: e.At})
+	if resultInfo.SlotCount == 1 && e.ResultType == "ptr" {
+		l.clearRawPtrOffsetAliasesForLocal(resultInfo.Base)
+		if len(e.Cases) != 0 && rawResultCases == len(e.Cases) &&
+			rawResultBindingConsistent {
+			l.memoryRawBorrowLocals[resultInfo.Base] = rawResultBinding
+		}
+	}
 	for slot := 0; slot < resultInfo.SlotCount; slot++ {
 		l.emit(
 			ir.IRInstr{Kind: ir.IRLoadLocal, Local: resultInfo.Base + slot, Pos: e.At},
@@ -6171,6 +6209,7 @@ func (l *lowerer) emitIfLetPatternBindings(
 				},
 			)
 		}
+		l.copyRawPtrMetadataRange(bindInfo.Base, valueInfo.Base, bindInfo.SlotCount)
 	}
 	if enumPat, ok := pattern.(*frontend.EnumCasePatternExpr); ok {
 		if valueInfo.TypeName == "raw.FreeResult" {
@@ -6245,6 +6284,11 @@ func (l *lowerer) emitIfLetPatternBindings(
 					},
 				)
 			}
+			l.copyRawPtrMetadataRange(
+				bindInfo.Base,
+				valueInfo.Base+payloadOffset,
+				bindInfo.SlotCount,
+			)
 			payloadOffset += wantSlots
 		}
 	}
@@ -6336,6 +6380,145 @@ func (l *lowerer) rememberRawPtrOffsetAlias(local int, expr frontend.Expr) {
 	}
 }
 
+type rawPtrLocalMetadata struct {
+	alias              rawPtrOffsetLocal
+	hasAlias           bool
+	allocationBytes    int64
+	hasAllocationBytes bool
+	memoryRawBorrow    memoryRawBorrowBindingV1
+	hasMemoryRawBorrow bool
+}
+
+func (l *lowerer) rawPtrMetadataForLocal(local int) rawPtrLocalMetadata {
+	metadata := rawPtrLocalMetadata{}
+	metadata.alias, metadata.hasAlias = l.rawPtrOffsetLocals[local]
+	metadata.allocationBytes, metadata.hasAllocationBytes = l.rawPtrAllocationBytes[local]
+	metadata.memoryRawBorrow, metadata.hasMemoryRawBorrow = l.memoryRawBorrowLocals[local]
+	return metadata
+}
+
+func (l *lowerer) setRawPtrMetadataForLocal(local int, metadata rawPtrLocalMetadata) {
+	l.clearRawPtrOffsetAliasesForLocal(local)
+	if metadata.hasAlias {
+		l.rawPtrOffsetLocals[local] = metadata.alias
+	}
+	if metadata.hasAllocationBytes {
+		l.rawPtrAllocationBytes[local] = metadata.allocationBytes
+	}
+	if metadata.hasMemoryRawBorrow {
+		l.memoryRawBorrowLocals[local] = metadata.memoryRawBorrow
+	}
+}
+
+func (l *lowerer) copyRawPtrMetadataRange(destination, source, slots int) {
+	if slots <= 0 || destination == source {
+		return
+	}
+	metadata := make([]rawPtrLocalMetadata, slots)
+	for slot := 0; slot < slots; slot++ {
+		metadata[slot] = l.rawPtrMetadataForLocal(source + slot)
+	}
+	for slot := 0; slot < slots; slot++ {
+		l.setRawPtrMetadataForLocal(destination+slot, metadata[slot])
+	}
+}
+
+func (l *lowerer) rememberRawPtrMetadataForLocalValue(
+	info semantics.LocalInfo,
+	expr frontend.Expr,
+) {
+	if info.SlotCount <= 0 {
+		return
+	}
+	if info.SlotCount == 1 {
+		l.rememberRawPtrOffsetAlias(info.Base, expr)
+		return
+	}
+	if source, ok := expr.(*frontend.IdentExpr); ok {
+		if sourceInfo, found := l.locals[source.Name]; found &&
+			sourceInfo.SlotCount == info.SlotCount {
+			l.copyRawPtrMetadataRange(info.Base, sourceInfo.Base, info.SlotCount)
+			return
+		}
+	}
+	if call, ok := expr.(*frontend.CallExpr); ok {
+		if paramIndex, proven := l.rawPointerIdentityReturnParamForCall(call); proven {
+			for slot := 0; slot < info.SlotCount; slot++ {
+				l.clearRawPtrOffsetAliasesForLocal(info.Base + slot)
+				binding, hasBounds := l.memoryRawBorrowForExprSlot(
+					call.Args[paramIndex],
+					slot,
+				)
+				if hasBounds {
+					l.memoryRawBorrowLocals[info.Base+slot] = binding
+				}
+			}
+			return
+		}
+	}
+	if typeInfo, ok := l.types[info.TypeName]; ok &&
+		typeInfo.Kind == semantics.TypeOptional {
+		for slot := 0; slot < info.SlotCount; slot++ {
+			l.clearRawPtrOffsetAliasesForLocal(info.Base + slot)
+		}
+		payloadSlots := info.SlotCount - 1
+		if isNoneExpr(expr) {
+			return
+		}
+		if source, err := l.resolveLValue(expr); err == nil && !source.Global &&
+			(source.SlotCount == payloadSlots || source.SlotCount == info.SlotCount) {
+			l.copyRawPtrMetadataRange(info.Base, source.Base, payloadSlots)
+			return
+		}
+		if payloadSlots == 1 {
+			l.rememberRawPtrOffsetAlias(info.Base, expr)
+		}
+		return
+	}
+	for slot := 0; slot < info.SlotCount; slot++ {
+		l.clearRawPtrOffsetAliasesForLocal(info.Base + slot)
+	}
+	if typeInfo, ok := l.types[info.TypeName]; ok &&
+		typeInfo.Kind == semantics.TypeStruct {
+		literal, ok := expr.(*frontend.StructLitExpr)
+		if !ok {
+			return
+		}
+		for _, field := range literal.Fields {
+			fieldInfo, ok := typeInfo.FieldMap[field.Name]
+			if !ok {
+				continue
+			}
+			for slot := 0; slot < fieldInfo.SlotCount; slot++ {
+				binding, hasBounds := l.memoryRawBorrowForExprSlot(field.Value, slot)
+				if hasBounds {
+					l.memoryRawBorrowLocals[info.Base+fieldInfo.Offset+slot] = binding
+				}
+			}
+		}
+		return
+	}
+	constructor, ok := expr.(*frontend.CallExpr)
+	if !ok {
+		return
+	}
+	typeName, caseInfo, ok := l.resolveEnumCaseConstructor(constructor)
+	if !ok || typeName != info.TypeName {
+		return
+	}
+	payloadOffset := 1
+	for index, arg := range constructor.Args {
+		if index >= len(caseInfo.PayloadSlots) {
+			return
+		}
+		payloadSlots := caseInfo.PayloadSlots[index]
+		if payloadSlots == 1 && payloadOffset < info.SlotCount {
+			l.rememberRawPtrOffsetAlias(info.Base+payloadOffset, arg)
+		}
+		payloadOffset += payloadSlots
+	}
+}
+
 func (l *lowerer) clearRawPtrOffsetAliasesForLocal(local int) {
 	delete(l.rawPtrOffsetLocals, local)
 	delete(l.rawPtrAllocationBytes, local)
@@ -6370,6 +6553,20 @@ func (l *lowerer) memoryRawBorrowForExpr(
 		if name == "core.ptr_add" && len(value.Args) == 3 {
 			return l.memoryRawBorrowForExpr(value.Args[0])
 		}
+	case *frontend.MatchExpr:
+		info, ok := l.locals[value.ResultLocal]
+		if !ok || info.SlotCount != 1 {
+			return memoryRawBorrowBindingV1{}, false
+		}
+		binding, ok := l.memoryRawBorrowLocals[info.Base]
+		return binding, ok
+	case *frontend.FieldAccessExpr:
+		target, err := l.resolveLValue(value)
+		if err != nil || target.SlotCount != 1 {
+			return memoryRawBorrowBindingV1{}, false
+		}
+		binding, ok := l.memoryRawBorrowLocals[target.Base]
+		return binding, ok
 	}
 	return memoryRawBorrowBindingV1{}, false
 }
@@ -6425,7 +6622,7 @@ func (l *lowerer) lowerRawOffsetAddress(
 				return binding, hasMemoryRawBounds, true, nil
 			}
 			if hasMemoryRawBounds {
-				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: binding.BaseLocal, Pos: pos})
+				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: info.Base, Pos: pos})
 				l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
 				return binding, true, true, nil
 			}
@@ -6776,10 +6973,49 @@ func (l *lowerer) lowerPtrAddValueCall(e *frontend.CallExpr) (int, bool, error) 
 		return 1, true, nil
 	}
 	alias, ok := l.rawPtrOffsetAliasFromExpr(e)
-	if !ok {
+	if ok {
+		l.lowerRawOffsetAlias(alias, e.At)
+		memSlots, err := l.lowerExpr(e.Args[2])
+		if err != nil {
+			return 0, true, err
+		}
+		if memSlots != 1 {
+			return 0, true, fmt.Errorf(
+				"%s: ptr_add expects a 1-slot memory capability",
+				frontend.FormatPos(e.Args[2].Pos()),
+			)
+		}
+		binding, hasMemoryRawBounds := l.memoryRawBorrowForExpr(e.Args[0])
+		l.emit(memoryRawAccessInstrV1(ir.IRPtrAdd, binding, hasMemoryRawBounds, e.At))
+		if hasMemoryRawBounds {
+			l.callResultMemoryRawBorrows[e] = binding
+		}
+		return 1, true, nil
+	}
+	binding, hasMemoryRawBounds := l.memoryRawBorrowForExpr(e.Args[0])
+	if !hasMemoryRawBounds {
 		return 0, false, nil
 	}
-	l.lowerRawOffsetAlias(alias, e.At)
+	baseSlots, err := l.lowerExpr(e.Args[0])
+	if err != nil {
+		return 0, true, err
+	}
+	if baseSlots != 1 {
+		return 0, true, fmt.Errorf(
+			"%s: ptr_add expects a 1-slot base pointer",
+			frontend.FormatPos(e.Args[0].Pos()),
+		)
+	}
+	offsetSlots, err := l.lowerExpr(e.Args[1])
+	if err != nil {
+		return 0, true, err
+	}
+	if offsetSlots != 1 {
+		return 0, true, fmt.Errorf(
+			"%s: ptr_add expects a 1-slot offset",
+			frontend.FormatPos(e.Args[1].Pos()),
+		)
+	}
 	memSlots, err := l.lowerExpr(e.Args[2])
 	if err != nil {
 		return 0, true, err
@@ -6790,8 +7026,8 @@ func (l *lowerer) lowerPtrAddValueCall(e *frontend.CallExpr) (int, bool, error) 
 			frontend.FormatPos(e.Args[2].Pos()),
 		)
 	}
-	binding, hasMemoryRawBounds := l.memoryRawBorrowForExpr(e.Args[0])
-	l.emit(memoryRawAccessInstrV1(ir.IRPtrAdd, binding, hasMemoryRawBounds, e.At))
+	l.emit(memoryRawAccessInstrV1(ir.IRPtrAdd, binding, true, e.At))
+	l.callResultMemoryRawBorrows[e] = binding
 	return 1, true, nil
 }
 

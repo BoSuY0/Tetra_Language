@@ -52,7 +52,8 @@ func runKernelInstallChild(arguments []string) int {
 	if err != nil || len(raw) != instructionCount*8 || sha256.Sum256(raw) != expectedSHA {
 		return 120
 	}
-	if operation == "install" && (instructionCount < 1 || instructionCount > 4096 || wantErrno != 0) {
+	if operation == "install" &&
+		(instructionCount < 1 || instructionCount > 4096 || wantErrno != 0) {
 		return 120
 	}
 	if operation == "reject" && wantErrno == 0 {
@@ -170,7 +171,12 @@ func executeKernelInstallChild(operation string, raw []byte, wantErrno int) (str
 	}
 	if operation == "reject" {
 		if waitErr != nil || stdout.Len() != 0 || stderr.Len() != 0 {
-			return "", fmt.Errorf("kernel reject child failed: %v stdout=%q stderr=%q", waitErr, stdout.Bytes(), stderr.Bytes())
+			return "", fmt.Errorf(
+				"kernel reject child failed: %v stdout=%q stderr=%q",
+				waitErr,
+				stdout.Bytes(),
+				stderr.Bytes(),
+			)
 		}
 		return "KERNEL_REJECTED_ERRNO_" + strconv.Itoa(wantErrno), nil
 	}
@@ -185,10 +191,16 @@ func executeKernelInstallChild(operation string, raw []byte, wantErrno int) (str
 		return "", waitErr
 	}
 	status, ok := exit.Sys().(syscall.WaitStatus)
-	if ok && status.Signaled() && status.Signal() == syscall.SIGSYS && stdout.Len() == 0 && stderr.Len() == 0 {
+	if ok && status.Signaled() && status.Signal() == syscall.SIGSYS && stdout.Len() == 0 &&
+		stderr.Len() == 0 {
 		return "SIGSYS_AFTER_INSTALL", nil
 	}
-	return "", fmt.Errorf("kernel install child failed: %v stdout=%q stderr=%q", waitErr, stdout.Bytes(), stderr.Bytes())
+	return "", fmt.Errorf(
+		"kernel install child failed: %v stdout=%q stderr=%q",
+		waitErr,
+		stdout.Bytes(),
+		stderr.Bytes(),
+	)
 }
 
 func writeAllAndClose(file *os.File, raw []byte) error {

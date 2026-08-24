@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -360,10 +362,32 @@ func generate(lockPath, rawRoot, out, oracleOut string) error {
 		{filepath.Join(out, "text-profile.v1.json"), profile, 0o644},
 		{filepath.Join(oracleOut, "oracle.v1.bin"), oracleBundle, 0o644},
 		{filepath.Join(oracleOut, "manifest.v1.json"), oracleManifest, 0o644},
-		{filepath.Join(repoRoot, "compiler/internal/runtimeabi/surface_text_v1.go"), runtimeSource, 0o644},
-		{filepath.Join(repoRoot, "docs/contracts/surface/text-editing-physical-abi.v1.json"), physicalABI, 0o644},
-		{filepath.Join(repoRoot, "docs/contracts/surface/web-semantic-mirror-physical-abi.v1.json"), webABI, 0o644},
-		{filepath.Join(repoRoot, "docs/contracts/surface/a11-text-ime-environment-profile.v1.json"), a11Profile, 0o644},
+		{
+			filepath.Join(repoRoot, "compiler/internal/runtimeabi/surface_text_v1.go"),
+			runtimeSource,
+			0o644,
+		},
+		{
+			filepath.Join(repoRoot, "docs/contracts/surface/text-editing-physical-abi.v1.json"),
+			physicalABI,
+			0o644,
+		},
+		{
+			filepath.Join(
+				repoRoot,
+				"docs/contracts/surface/web-semantic-mirror-physical-abi.v1.json",
+			),
+			webABI,
+			0o644,
+		},
+		{
+			filepath.Join(
+				repoRoot,
+				"docs/contracts/surface/a11-text-ime-environment-profile.v1.json",
+			),
+			a11Profile,
+			0o644,
+		},
 	}
 	if err := publishTransaction(repoRoot, outputs); err != nil {
 		return err
@@ -398,9 +422,7 @@ func readSemanticLock(filename string) (semanticLock, error) {
 		return semanticLock{}, errors.New("lock exact byte identity mismatch")
 	}
 	var lock semanticLock
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&lock); err != nil {
+	if err := strictjson.Decode(raw, &lock, strictjson.DefaultLimits()); err != nil {
 		return semanticLock{}, fmt.Errorf("decode lock: %w", err)
 	}
 	if lock.Schema != "tetra.surface.text-semantic-input-lock.v1" || lock.Version != 1 ||
@@ -419,7 +441,9 @@ func readSemanticLock(filename string) (semanticLock, error) {
 		lock.OpenType.Version != "1.9.1" || lock.OpenType.SourcePathPrefix != "typographydocs/opentype/spec/" ||
 		lock.OpenType.SourceURLPrefix != "https://learn.microsoft.com/en-us/typography/opentype/spec/" ||
 		lock.OpenType.Transport != "Microsoft Learn text/markdown; charset=utf-8 raw HTTP 200 bytes" ||
-		len(lock.OpenType.Pages) != 14 || lock.OpenType.Manifest.PageCount != 14 || len(lock.OfflineOracles) != 2 {
+		len(
+			lock.OpenType.Pages,
+		) != 14 || lock.OpenType.Manifest.PageCount != 14 || len(lock.OfflineOracles) != 2 {
 		return semanticLock{}, errors.New("lock semantic identity mismatch")
 	}
 	return lock, nil
@@ -431,14 +455,19 @@ func verifyInputs(repoRoot, rawRoot string, lock semanticLock) (verifiedInputs, 
 		return verifiedInputs{}, fmt.Errorf("raw root: %w", err)
 	}
 	textDocument, err := readRegularBounded(filepath.Join(repoRoot, textArchitecturePath), 1<<20)
-	if err != nil || len(textDocument) != textArchitectureBytes || digestHex(textDocument) != textArchitectureSHA {
+	if err != nil || len(textDocument) != textArchitectureBytes ||
+		digestHex(textDocument) != textArchitectureSHA {
 		return verifiedInputs{}, errors.New("text architecture authority mismatch")
 	}
 	textSourcePreimage, err := extractPreimage(textDocument, textPreimageSelector)
-	if err != nil || len(textSourcePreimage) != textPreimageBytes || digestHex(textSourcePreimage) != textSourceProfileSHA {
+	if err != nil || len(textSourcePreimage) != textPreimageBytes ||
+		digestHex(textSourcePreimage) != textSourceProfileSHA {
 		return verifiedInputs{}, errors.New("text source canonical preimage mismatch")
 	}
-	successorDocument, err := readRegularBounded(filepath.Join(repoRoot, digestSuccessorPath), 64<<10)
+	successorDocument, err := readRegularBounded(
+		filepath.Join(repoRoot, digestSuccessorPath),
+		64<<10,
+	)
 	if err != nil {
 		return verifiedInputs{}, errors.New("shared digest successor authority mismatch")
 	}
@@ -447,11 +476,13 @@ func verifyInputs(repoRoot, rawRoot string, lock semanticLock) (verifiedInputs, 
 		return verifiedInputs{}, err
 	}
 	webDocument, err := readRegularBounded(filepath.Join(repoRoot, webArchitecturePath), 1<<20)
-	if err != nil || len(webDocument) != webArchitectureBytes || digestHex(webDocument) != webArchitectureSHA {
+	if err != nil || len(webDocument) != webArchitectureBytes ||
+		digestHex(webDocument) != webArchitectureSHA {
 		return verifiedInputs{}, errors.New("web architecture authority mismatch")
 	}
 	webPreimage, err := extractPreimage(webDocument, webPreimageSelector)
-	if err != nil || len(webPreimage) != webPreimageBytes || digestHex(webPreimage) != webPreimageSHA {
+	if err != nil || len(webPreimage) != webPreimageBytes ||
+		digestHex(webPreimage) != webPreimageSHA {
 		return verifiedInputs{}, errors.New("web canonical preimage mismatch")
 	}
 
@@ -467,23 +498,26 @@ func verifyInputs(repoRoot, rawRoot string, lock semanticLock) (verifiedInputs, 
 		return verifiedInputs{}, fmt.Errorf("read acquisition manifest: %w", err)
 	}
 	var manifest acquisitionManifest
-	decoder := json.NewDecoder(bytes.NewReader(manifestRaw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&manifest); err != nil {
+	if err := strictjson.Decode(
+		manifestRaw, &manifest, strictjson.DefaultLimits(),
+	); err != nil {
 		return verifiedInputs{}, fmt.Errorf("decode acquisition manifest: %w", err)
 	}
 	canonical, err := canonicalJSON(manifest)
 	if err != nil || !bytes.Equal(manifestRaw, canonical) {
 		return verifiedInputs{}, errors.New("acquisition manifest is not canonical JSON")
 	}
-	if manifest.Schema != "tetra.surface.text-raw-acquisition.v1" || manifest.LockID != lockID || len(manifest.Entries) != len(specs) {
+	if manifest.Schema != "tetra.surface.text-raw-acquisition.v1" || manifest.LockID != lockID ||
+		len(manifest.Entries) != len(specs) {
 		return verifiedInputs{}, errors.New("acquisition manifest identity or entry count mismatch")
 	}
 	entries := make(map[string]acquisitionEntry, len(manifest.Entries))
 	last := ""
 	for _, entry := range manifest.Entries {
 		if !validRelativePath(entry.Path) || entry.Path <= last {
-			return verifiedInputs{}, errors.New("acquisition entries are not unique bytewise path order")
+			return verifiedInputs{}, errors.New(
+				"acquisition entries are not unique bytewise path order",
+			)
 		}
 		last = entry.Path
 		entries[entry.Path] = entry
@@ -505,13 +539,16 @@ func verifyInputs(repoRoot, rawRoot string, lock semanticLock) (verifiedInputs, 
 		if err != nil {
 			return verifiedInputs{}, fmt.Errorf("read %s: %w", spec.Path, err)
 		}
-		if uint64(len(data)) != spec.Bytes || digestHex(data) != spec.SHA256 || entry.Bytes != spec.Bytes || entry.SHA256 != spec.SHA256 {
+		if uint64(len(data)) != spec.Bytes || digestHex(data) != spec.SHA256 ||
+			entry.Bytes != spec.Bytes ||
+			entry.SHA256 != spec.SHA256 {
 			return verifiedInputs{}, fmt.Errorf("source %s byte identity mismatch", spec.Path)
 		}
 		sources[spec.Path] = data
 	}
 	unicodeManifest := unicodeManifest(lock.Unicode.Files)
-	if len(unicodeManifest) != unicodeManifestBytes || digestHex(unicodeManifest) != unicodeManifestSHA {
+	if len(unicodeManifest) != unicodeManifestBytes ||
+		digestHex(unicodeManifest) != unicodeManifestSHA {
 		return verifiedInputs{}, errors.New("Unicode source manifest mismatch")
 	}
 	openTypeManifest := openTypeManifestBytes(lock)
@@ -521,7 +558,11 @@ func verifyInputs(repoRoot, rawRoot string, lock semanticLock) (verifiedInputs, 
 	}
 	observedOpenTypeManifest, err := readRegularBounded(manifestPath, 16<<10)
 	if err != nil || !bytes.Equal(observedOpenTypeManifest, openTypeManifest) ||
-		len(openTypeManifest) != int(lock.OpenType.Manifest.Bytes) || digestHex(openTypeManifest) != lock.OpenType.Manifest.SHA256 {
+		len(
+			openTypeManifest,
+		) != int(
+			lock.OpenType.Manifest.Bytes,
+		) || digestHex(openTypeManifest) != lock.OpenType.Manifest.SHA256 {
 		return verifiedInputs{}, errors.New("OpenType source manifest mismatch")
 	}
 	font, err := extractFontFromDeb(sources["font/fonts-dejavu-core_2.37-8_all.deb"])
@@ -624,9 +665,12 @@ func sourceSpecifications(lock semanticLock) ([]sourceSpec, error) {
 			Path:       "opentype/1.9.1/" + page.Path,
 			RequestURL: page.URL, FinalURL: page.URL, Bytes: page.Bytes,
 			SHA256: page.SHA256, ContentType: "text/markdown; charset=utf-8",
-			Representation:  "RAW_HTTP_BODY",
-			ImmutableClaims: []string{"git_commit_id=" + page.Commit, "source_path=" + page.SourcePath},
-			URLPolicy:       "exact",
+			Representation: "RAW_HTTP_BODY",
+			ImmutableClaims: []string{
+				"git_commit_id=" + page.Commit,
+				"source_path=" + page.SourcePath,
+			},
+			URLPolicy: "exact",
 		})
 	}
 	for _, oracle := range lock.OfflineOracles {
@@ -786,7 +830,10 @@ func unicodeManifest(files []byteIdentity) []byte {
 func openTypeManifestBytes(lock semanticLock) []byte {
 	rows := make([]string, 0, len(lock.OpenType.Pages))
 	for _, page := range lock.OpenType.Pages {
-		rows = append(rows, fmt.Sprintf("%s|%d|%s|%s\n", page.Path, page.Bytes, page.SHA256, page.Commit))
+		rows = append(
+			rows,
+			fmt.Sprintf("%s|%d|%s|%s\n", page.Path, page.Bytes, page.SHA256, page.Commit),
+		)
 	}
 	return []byte(strings.Join(rows, ""))
 }
@@ -880,10 +927,10 @@ func canonicalJSON(value any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.UseNumber()
 	var generic any
-	if err := decoder.Decode(&generic); err != nil {
+	if err := strictjson.DecodeExtensibleUseNumber(
+		encoded, &generic, strictjson.DefaultLimits(),
+	); err != nil {
 		return nil, err
 	}
 	var output bytes.Buffer
@@ -896,7 +943,8 @@ func canonicalJSON(value any) ([]byte, error) {
 }
 
 func extractPreimage(document []byte, selector string) ([]byte, error) {
-	if len(document) == 0 || bytes.HasPrefix(document, []byte{0xef, 0xbb, 0xbf}) || bytes.IndexByte(document, '\r') >= 0 {
+	if len(document) == 0 || bytes.HasPrefix(document, []byte{0xef, 0xbb, 0xbf}) ||
+		bytes.IndexByte(document, '\r') >= 0 {
 		return nil, errors.New("authority document encoding is not canonical")
 	}
 	opening := []byte("```text\n" + selector + "\n")
@@ -922,7 +970,8 @@ func extractPreimage(document []byte, selector string) ([]byte, error) {
 }
 
 func projectTextPreimage(source, successorDocument []byte) ([]byte, error) {
-	if len(successorDocument) != digestSuccessorBytes || digestHex(successorDocument) != digestSuccessorSHA {
+	if len(successorDocument) != digestSuccessorBytes ||
+		digestHex(successorDocument) != digestSuccessorSHA {
 		return nil, errors.New("shared digest successor authority mismatch")
 	}
 	if len(source) != textPreimageBytes || digestHex(source) != textSourceProfileSHA {
@@ -988,7 +1037,8 @@ func extractFontFromDeb(deb []byte) ([]byte, error) {
 			offset++
 		}
 	}
-	if len(dataArchive) == 0 || len(seen) != 3 || !seen["debian-binary"] || !seen["control.tar.zst"] {
+	if len(dataArchive) == 0 || len(seen) != 3 || !seen["debian-binary"] ||
+		!seen["control.tar.zst"] {
 		return nil, errors.New("font package member set mismatch")
 	}
 	command := exec.Command("zstd", "--decompress", "--stdout", "--no-progress")
@@ -999,7 +1049,11 @@ func extractFontFromDeb(deb []byte) ([]byte, error) {
 	var stderr bytes.Buffer
 	command.Stderr = &boundedWriter{writer: &stderr, remaining: 1 << 20}
 	if err := command.Run(); err != nil {
-		return nil, fmt.Errorf("decompress data.tar.zst: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf(
+			"decompress data.tar.zst: %w: %s",
+			err,
+			strings.TrimSpace(stderr.String()),
+		)
 	}
 	reader := tar.NewReader(bytes.NewReader(decompressed.Bytes()))
 	wanted := "./usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -1102,7 +1156,8 @@ func validatePinnedFont(font []byte, lock semanticLock) ([]fontTable, []byte, er
 	if len(font) != fontBytes || digestHex(font) != fontSHA256 {
 		return nil, nil, errors.New("font exact byte identity mismatch")
 	}
-	if len(font) < 12+16*len(pinnedFontDirectory) || binary.BigEndian.Uint32(font[:4]) != 0x00010000 ||
+	if len(font) < 12+16*len(pinnedFontDirectory) ||
+		binary.BigEndian.Uint32(font[:4]) != 0x00010000 ||
 		binary.BigEndian.Uint16(font[4:6]) != uint16(len(pinnedFontDirectory)) {
 		return nil, nil, errors.New("font sfnt header mismatch")
 	}
@@ -1116,7 +1171,9 @@ func validatePinnedFont(font []byte, lock semanticLock) ([]fontTable, []byte, er
 		record := font[12+16*index : 12+16*(index+1)]
 		current := fontTable{
 			Tag: string(record[:4]), Checksum: binary.BigEndian.Uint32(record[4:8]),
-			Offset: binary.BigEndian.Uint32(record[8:12]), Bytes: binary.BigEndian.Uint32(record[12:16]),
+			Offset: binary.BigEndian.Uint32(
+				record[8:12],
+			), Bytes: binary.BigEndian.Uint32(record[12:16]),
 		}
 		if current.Tag != expected.Tag || current.Checksum != expected.Checksum ||
 			current.Offset != expected.Offset || current.Bytes != expected.Bytes || current.Offset&3 != 0 ||
@@ -1189,8 +1246,12 @@ func fontTableBytes(font []byte, tables []fontTable, tag string) ([]byte, error)
 func validateFontCoreTables(font []byte, tables []fontTable) error {
 	head, _ := fontTableBytes(font, tables, "head")
 	if len(head) != 54 || binary.BigEndian.Uint32(head[:4]) != 0x00010000 ||
-		binary.BigEndian.Uint32(head[12:16]) != 0x5f0f3cf5 || binary.BigEndian.Uint16(head[16:18]) != 0x001f ||
-		binary.BigEndian.Uint16(head[18:20]) != 2048 || int16(binary.BigEndian.Uint16(head[50:52])) != 1 ||
+		binary.BigEndian.Uint32(
+			head[12:16],
+		) != 0x5f0f3cf5 || binary.BigEndian.Uint16(head[16:18]) != 0x001f ||
+		binary.BigEndian.Uint16(
+			head[18:20],
+		) != 2048 || int16(binary.BigEndian.Uint16(head[50:52])) != 1 ||
 		int16(binary.BigEndian.Uint16(head[52:54])) != 0 {
 		return errors.New("font head profile mismatch")
 	}
@@ -1206,8 +1267,12 @@ func validateFontCoreTables(font []byte, tables []fontTable) error {
 	}
 	hhea, _ := fontTableBytes(font, tables, "hhea")
 	if len(hhea) != 36 || binary.BigEndian.Uint32(hhea[:4]) != 0x00010000 ||
-		int16(binary.BigEndian.Uint16(hhea[4:6])) != 1901 || int16(binary.BigEndian.Uint16(hhea[6:8])) != -483 ||
-		int16(binary.BigEndian.Uint16(hhea[8:10])) != 0 || binary.BigEndian.Uint16(hhea[10:12]) != 3838 ||
+		int16(
+			binary.BigEndian.Uint16(hhea[4:6]),
+		) != 1901 || int16(binary.BigEndian.Uint16(hhea[6:8])) != -483 ||
+		int16(
+			binary.BigEndian.Uint16(hhea[8:10]),
+		) != 0 || binary.BigEndian.Uint16(hhea[10:12]) != 3838 ||
 		binary.BigEndian.Uint16(hhea[34:36]) != 6238 {
 		return errors.New("font hhea profile mismatch")
 	}
@@ -1225,7 +1290,8 @@ func validateFontCoreTables(font []byte, tables []fontTable) error {
 	for glyph := 0; glyph < 6253; glyph++ {
 		start := binary.BigEndian.Uint32(loca[glyph*4 : glyph*4+4])
 		end := binary.BigEndian.Uint32(loca[(glyph+1)*4 : (glyph+1)*4+4])
-		if start < previous || end < start || end > uint32(len(glyf)) || start&1 != 0 || end&1 != 0 {
+		if start < previous || end < start || end > uint32(len(glyf)) || start&1 != 0 ||
+			end&1 != 0 {
 			return errors.New("font loca ordering mismatch")
 		}
 		previous = end
@@ -1294,7 +1360,8 @@ func parseGDEFTable(data []byte) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if glyphClasses[1] != 6026 || glyphClasses[2] != 54 || glyphClasses[3] != 170 || glyphClasses[4] != 0 {
+	if glyphClasses[1] != 6026 || glyphClasses[2] != 54 || glyphClasses[3] != 170 ||
+		glyphClasses[4] != 0 {
 		return nil, errors.New("GDEF glyph class population mismatch")
 	}
 	markClasses, err := parseClassDef2(data, markAttachOffset, 4)
@@ -1314,7 +1381,8 @@ func parseGDEFTable(data []byte) (map[string]any, error) {
 		return nil, errors.New("GDEF ligature caret profile mismatch")
 	}
 	coverage, err := boundedSlice(data, ligCaretOffset+coverageOffset, 4)
-	if err != nil || binary.BigEndian.Uint16(coverage[:2]) != 2 || binary.BigEndian.Uint16(coverage[2:4]) != 0 {
+	if err != nil || binary.BigEndian.Uint16(coverage[:2]) != 2 ||
+		binary.BigEndian.Uint16(coverage[2:4]) != 0 {
 		return nil, errors.New("GDEF empty ligature coverage mismatch")
 	}
 	return map[string]any{
@@ -1339,7 +1407,13 @@ func parseClassDef2(data []byte, offset, maxClass int) (map[uint16]uint64, error
 	previousEnd := -1
 	for index := 0; index < count; index++ {
 		row := raw[index*6 : index*6+6]
-		start, end, class := int(binary.BigEndian.Uint16(row[:2])), int(binary.BigEndian.Uint16(row[2:4])), int(binary.BigEndian.Uint16(row[4:6]))
+		start, end, class := int(
+			binary.BigEndian.Uint16(row[:2]),
+		), int(
+			binary.BigEndian.Uint16(row[2:4]),
+		), int(
+			binary.BigEndian.Uint16(row[4:6]),
+		)
 		if start > end || start <= previousEnd || class < 1 || class > maxClass {
 			return nil, errors.New("ClassDef range mismatch")
 		}
@@ -1358,7 +1432,8 @@ func classCountMap(counts map[uint16]uint64) map[string]any {
 }
 
 func parseOpenTypeLayout(data []byte, kind string) (map[string]any, error) {
-	if len(data) < 10 || binary.BigEndian.Uint32(data[:4]) != 0x00010000 || (kind != "GSUB" && kind != "GPOS") {
+	if len(data) < 10 || binary.BigEndian.Uint32(data[:4]) != 0x00010000 ||
+		(kind != "GSUB" && kind != "GPOS") {
 		return nil, errors.New("layout table version mismatch")
 	}
 	scriptOffset := int(binary.BigEndian.Uint16(data[4:6]))
@@ -1393,7 +1468,9 @@ func parseOpenTypeLayout(data []byte, kind string) (map[string]any, error) {
 		wantFeatures, wantLookups, wantLangSys = 9, 16, 33
 		wantFormats = map[string]uint64{"2/2": 2, "4/1": 11, "5/1": 3, "6/1": 6}
 	}
-	if len(scripts) != wantScripts || len(features) != wantFeatures || len(lookups) != wantLookups || langSysCount != wantLangSys ||
+	if len(scripts) != wantScripts || len(features) != wantFeatures ||
+		len(lookups) != wantLookups ||
+		langSysCount != wantLangSys ||
 		!equalCountMap(formatCounts, wantFormats) {
 		return nil, fmt.Errorf("%s closed profile counts mismatch", kind)
 	}
@@ -1446,13 +1523,20 @@ func parseFeatureList(data []byte, offset int) ([]map[string]any, error) {
 		for item := 0; item < lookupCount; item++ {
 			indices[item] = uint64(binary.BigEndian.Uint16(lookupRaw[item*2 : item*2+2]))
 		}
-		result = append(result, map[string]any{"index": index, "lookup_indices": indices, "tag": tag})
+		result = append(
+			result,
+			map[string]any{"index": index, "lookup_indices": indices, "tag": tag},
+		)
 		previous = tag
 	}
 	return result, nil
 }
 
-func parseLookupList(data []byte, offset int, kind string) ([]map[string]any, map[string]uint64, error) {
+func parseLookupList(
+	data []byte,
+	offset int,
+	kind string,
+) ([]map[string]any, map[string]uint64, error) {
 	header, err := boundedSlice(data, offset, 2)
 	if err != nil {
 		return nil, nil, err
@@ -1486,7 +1570,9 @@ func parseLookupList(data []byte, offset int, kind string) ([]map[string]any, ma
 		}
 		formats := make([]uint64, subtableCount)
 		for subtable := 0; subtable < subtableCount; subtable++ {
-			subOffset := lookupOffset + int(binary.BigEndian.Uint16(subtableOffsets[subtable*2:subtable*2+2]))
+			subOffset := lookupOffset + int(
+				binary.BigEndian.Uint16(subtableOffsets[subtable*2:subtable*2+2]),
+			)
 			formatRaw, err := boundedSlice(data, subOffset, 2)
 			if err != nil {
 				return nil, nil, err
@@ -1566,7 +1652,11 @@ func parseScriptList(data []byte, offset, featureCount int) ([]map[string]any, i
 			if !validOpenTypeTag(langTag) || langTag <= previousLanguage {
 				return nil, 0, errors.New("LangSys tag order mismatch")
 			}
-			parsed, err := parseLangSys(data, scriptOffset+int(binary.BigEndian.Uint16(langRecord[4:6])), featureCount)
+			parsed, err := parseLangSys(
+				data,
+				scriptOffset+int(binary.BigEndian.Uint16(langRecord[4:6])),
+				featureCount,
+			)
 			if err != nil {
 				return nil, 0, err
 			}
@@ -1646,11 +1736,18 @@ func equalCountMap(left, right map[string]uint64) bool {
 
 func validatePinnedCmap(font []byte, tables []fontTable) error {
 	cmap, _ := fontTableBytes(font, tables, "cmap")
-	if len(cmap) < 4+5*8 || binary.BigEndian.Uint16(cmap[:2]) != 0 || binary.BigEndian.Uint16(cmap[2:4]) != 5 {
+	if len(cmap) < 4+5*8 || binary.BigEndian.Uint16(cmap[:2]) != 0 ||
+		binary.BigEndian.Uint16(cmap[2:4]) != 5 {
 		return errors.New("font cmap header mismatch")
 	}
 	type cmapRecord struct{ platform, encoding, format, count uint32 }
-	want := []cmapRecord{{0, 3, 4, 5370}, {0, 4, 12, 5918}, {1, 0, 6, 227}, {3, 1, 4, 5370}, {3, 10, 12, 5918}}
+	want := []cmapRecord{
+		{0, 3, 4, 5370},
+		{0, 4, 12, 5918},
+		{1, 0, 6, 227},
+		{3, 1, 4, 5370},
+		{3, 10, 12, 5918},
+	}
 	var format12Mappings [2][]uint32
 	format12Index := 0
 	for index, expected := range want {
@@ -1658,7 +1755,8 @@ func validatePinnedCmap(font []byte, tables []fontTable) error {
 		platform := uint32(binary.BigEndian.Uint16(record[:2]))
 		encoding := uint32(binary.BigEndian.Uint16(record[2:4]))
 		offset := binary.BigEndian.Uint32(record[4:8])
-		if platform != expected.platform || encoding != expected.encoding || offset >= uint32(len(cmap)) {
+		if platform != expected.platform || encoding != expected.encoding ||
+			offset >= uint32(len(cmap)) {
 			return errors.New("font cmap encoding record mismatch")
 		}
 		sub := cmap[offset:]
@@ -1706,7 +1804,8 @@ func cmapMappingCount(sub []byte, formatValue uint32) (uint32, []uint32, error) 
 		}
 		return mapped, nil, nil
 	case 12:
-		if len(sub) < 16 || binary.BigEndian.Uint16(sub[2:4]) != 0 || binary.BigEndian.Uint32(sub[8:12]) != 0 {
+		if len(sub) < 16 || binary.BigEndian.Uint16(sub[2:4]) != 0 ||
+			binary.BigEndian.Uint32(sub[8:12]) != 0 {
 			return 0, nil, errors.New("invalid cmap format 12 header")
 		}
 		length := binary.BigEndian.Uint32(sub[4:8])
@@ -1718,8 +1817,15 @@ func cmapMappingCount(sub []byte, formatValue uint32) (uint32, []uint32, error) 
 		var previous uint32
 		for index := uint32(0); index < groups; index++ {
 			row := sub[16+12*index : 28+12*index]
-			start, end, glyph := binary.BigEndian.Uint32(row[:4]), binary.BigEndian.Uint32(row[4:8]), binary.BigEndian.Uint32(row[8:12])
-			if end < start || (index > 0 && start <= previous) || uint64(glyph)+uint64(end-start) >= 6253 {
+			start, end, glyph := binary.BigEndian.Uint32(
+				row[:4],
+			), binary.BigEndian.Uint32(
+				row[4:8],
+			), binary.BigEndian.Uint32(
+				row[8:12],
+			)
+			if end < start || (index > 0 && start <= previous) ||
+				uint64(glyph)+uint64(end-start) >= 6253 {
 				return 0, nil, errors.New("invalid cmap format 12 group")
 			}
 			for scalar := start; scalar <= end; scalar++ {
@@ -1737,7 +1843,8 @@ func cmapMappingCount(sub []byte, formatValue uint32) (uint32, []uint32, error) 
 		}
 		length := int(binary.BigEndian.Uint16(sub[2:4]))
 		segCountX2 := int(binary.BigEndian.Uint16(sub[6:8]))
-		if binary.BigEndian.Uint16(sub[4:6]) != 0 || segCountX2 == 0 || segCountX2&1 != 0 || length > len(sub) {
+		if binary.BigEndian.Uint16(sub[4:6]) != 0 || segCountX2 == 0 || segCountX2&1 != 0 ||
+			length > len(sub) {
 			return 0, nil, errors.New("invalid cmap format 4 header")
 		}
 		segments := segCountX2 / 2
@@ -1753,7 +1860,8 @@ func cmapMappingCount(sub []byte, formatValue uint32) (uint32, []uint32, error) 
 		for index := 0; index < segments; index++ {
 			end := binary.BigEndian.Uint16(sub[endBase+2*index : endBase+2*index+2])
 			start := binary.BigEndian.Uint16(sub[startBase+2*index : startBase+2*index+2])
-			if start > end || (index > 0 && end <= previousEnd) || (index == segments-1 && end != 0xffff) {
+			if start > end || (index > 0 && end <= previousEnd) ||
+				(index == segments-1 && end != 0xffff) {
 				return 0, nil, errors.New("invalid cmap format 4 segments")
 			}
 			delta := binary.BigEndian.Uint16(sub[deltaBase+2*index : deltaBase+2*index+2])
@@ -1790,8 +1898,10 @@ func cmapMappingCount(sub []byte, formatValue uint32) (uint32, []uint32, error) 
 func validatePinnedKern(font []byte, tables []fontTable) error {
 	kern, _ := fontTableBytes(font, tables, "kern")
 	if len(kern) < 18 || binary.BigEndian.Uint16(kern[:2]) != 0 || binary.BigEndian.Uint16(kern[2:4]) != 1 ||
-		binary.BigEndian.Uint16(kern[4:6]) != 0 || int(binary.BigEndian.Uint16(kern[6:8])) != len(kern)-4 ||
-		binary.BigEndian.Uint16(kern[8:10]) != 0x0001 || binary.BigEndian.Uint16(kern[10:12]) != 2727 {
+		binary.BigEndian.Uint16(kern[4:6]) != 0 ||
+		int(binary.BigEndian.Uint16(kern[6:8])) != len(kern)-4 ||
+		binary.BigEndian.Uint16(kern[8:10]) != 0x0001 ||
+		binary.BigEndian.Uint16(kern[10:12]) != 2727 {
 		return errors.New("font kern profile mismatch")
 	}
 	if len(kern) != 18+2727*6 {
@@ -1858,14 +1968,20 @@ func verifyArchiveInputs(lock semanticLock, sources map[string][]byte) (map[stri
 		if err != nil {
 			return nil, fmt.Errorf("verify %s archive: %w", item.name, err)
 		}
-		if data := extracted[item.pin.Source.Path]; uint64(len(data)) != item.pin.Source.Bytes || digestHex(data) != item.pin.Source.SHA256 {
+		if data := extracted[item.pin.Source.Path]; uint64(len(data)) != item.pin.Source.Bytes ||
+			digestHex(data) != item.pin.Source.SHA256 {
 			return nil, fmt.Errorf("%s source identity mismatch", item.name)
 		}
 	}
 	return inventories, nil
 }
 
-func inspectGzipTar(raw []byte, prefix string, wantEntries uint64, wanted map[string]byteIdentity) ([]byte, map[string][]byte, error) {
+func inspectGzipTar(
+	raw []byte,
+	prefix string,
+	wantEntries uint64,
+	wanted map[string]byteIdentity,
+) ([]byte, map[string][]byte, error) {
 	if !validRelativePath(strings.TrimSuffix(prefix, "/")) || !strings.HasSuffix(prefix, "/") {
 		return nil, nil, errors.New("invalid archive prefix")
 	}
@@ -1889,7 +2005,9 @@ func inspectGzipTar(raw []byte, prefix string, wantEntries uint64, wanted map[st
 			return nil, nil, err
 		}
 		if header.Typeflag == tar.TypeXGlobalHeader {
-			if seenGlobalHeader || len(entries) != 0 || header.Name != "pax_global_header" || header.Size < 0 || header.Size > 4096 {
+			if seenGlobalHeader || len(entries) != 0 || header.Name != "pax_global_header" ||
+				header.Size < 0 ||
+				header.Size > 4096 {
 				return nil, nil, errors.New("invalid tar global PAX header")
 			}
 			payload, err := io.ReadAll(io.LimitReader(reader, header.Size+1))
@@ -1899,8 +2017,12 @@ func inspectGzipTar(raw []byte, prefix string, wantEntries uint64, wanted map[st
 			seenGlobalHeader = true
 			continue
 		}
-		if !safeTarName(header.Name) || !strings.HasPrefix(header.Name, prefix) || seen[header.Name] {
-			return nil, nil, fmt.Errorf("unsafe, out-of-prefix, or duplicate tar path %q", header.Name)
+		if !safeTarName(header.Name) || !strings.HasPrefix(header.Name, prefix) ||
+			seen[header.Name] {
+			return nil, nil, fmt.Errorf(
+				"unsafe, out-of-prefix, or duplicate tar path %q",
+				header.Name,
+			)
 		}
 		seen[header.Name] = true
 		entry := tarInventoryEntry{Name: header.Name, Bytes: header.Size}
@@ -1917,7 +2039,8 @@ func inspectGzipTar(raw []byte, prefix string, wantEntries uint64, wanted map[st
 			entry.SHA256 = digestHex(content)
 			relative := strings.TrimPrefix(header.Name, prefix)
 			if identity, ok := wanted[relative]; ok {
-				if uint64(len(content)) != identity.Bytes || entry.SHA256 != identity.SHA256 || extracted[relative] != nil {
+				if uint64(len(content)) != identity.Bytes || entry.SHA256 != identity.SHA256 ||
+					extracted[relative] != nil {
 					return nil, nil, errors.New("archive selected source mismatch")
 				}
 				extracted[relative] = content
@@ -1934,7 +2057,12 @@ func inspectGzipTar(raw []byte, prefix string, wantEntries uint64, wanted map[st
 				entry.Type = "hardlink"
 			}
 			entry.Link = header.Linkname
-			if !safeArchiveLink(prefix, header.Name, header.Linkname, header.Typeflag == tar.TypeSymlink) {
+			if !safeArchiveLink(
+				prefix,
+				header.Name,
+				header.Linkname,
+				header.Typeflag == tar.TypeSymlink,
+			) {
 				return nil, nil, errors.New("unsafe tar link target")
 			}
 		default:
@@ -1946,7 +2074,11 @@ func inspectGzipTar(raw []byte, prefix string, wantEntries uint64, wanted map[st
 		return nil, nil, err
 	}
 	if wantEntries != 0 && uint64(len(entries)) != wantEntries {
-		return nil, nil, fmt.Errorf("archive entry count %d does not match %d", len(entries), wantEntries)
+		return nil, nil, fmt.Errorf(
+			"archive entry count %d does not match %d",
+			len(entries),
+			wantEntries,
+		)
 	}
 	for name := range wanted {
 		if extracted[name] == nil {
@@ -1964,7 +2096,8 @@ func inspectGzipTar(raw []byte, prefix string, wantEntries uint64, wanted map[st
 }
 
 func safeArchiveLink(prefix, member, target string, symbolic bool) bool {
-	if target == "" || strings.Contains(target, "\\") || strings.HasPrefix(target, "/") || strings.ContainsRune(target, '\x00') {
+	if target == "" || strings.Contains(target, "\\") || strings.HasPrefix(target, "/") ||
+		strings.ContainsRune(target, '\x00') {
 		return false
 	}
 	resolved := target
@@ -2180,12 +2313,18 @@ func buildOracleBundle(lock semanticLock, inputs verifiedInputs) ([]byte, []byte
 	}
 	manifest, err := canonicalJSON(map[string]any{
 		"bundle_bytes": len(bundle), "bundle_sha256": digestHex(bundle),
-		"conformance":         sectionMetadata,
-		"font_sha256":         fontSHA256,
-		"freetype":            lock.OfflineOracles[1],
-		"freetype_golden":     map[string]any{"bytes": len(freeTypeGolden), "sha256": digestHex(freeTypeGolden)},
-		"harfbuzz":            lock.OfflineOracles[0],
-		"harfbuzz_golden":     map[string]any{"bytes": len(harfBuzzGolden), "sha256": digestHex(harfBuzzGolden)},
+		"conformance": sectionMetadata,
+		"font_sha256": fontSHA256,
+		"freetype":    lock.OfflineOracles[1],
+		"freetype_golden": map[string]any{
+			"bytes":  len(freeTypeGolden),
+			"sha256": digestHex(freeTypeGolden),
+		},
+		"harfbuzz": lock.OfflineOracles[0],
+		"harfbuzz_golden": map[string]any{
+			"bytes":  len(harfBuzzGolden),
+			"sha256": digestHex(harfBuzzGolden),
+		},
 		"lock_id":             lockID,
 		"nonclaim":            "OFFLINE_ORACLE_DOES_NOT_DEFINE_PRODUCTION_SEMANTICS",
 		"schema":              "tetra.surface.text-oracle-manifest.v1",
@@ -2216,9 +2355,25 @@ var shapingFixtures = []shapingFixture{
 	{ID: "georgian", Direction: "ltr", Script: "geor", Language: "ka", Text: "ქართული"},
 }
 
-var freeTypeCodepoints = []string{"20", "41", "66", "69", "3A9", "41F", "532", "5E9", "627", "644", "10E5", "2022"}
+var freeTypeCodepoints = []string{
+	"20",
+	"41",
+	"66",
+	"69",
+	"3A9",
+	"41F",
+	"532",
+	"5E9",
+	"627",
+	"644",
+	"10E5",
+	"2022",
+}
 
-func produceExternalOracleGoldens(lock semanticLock, inputs verifiedInputs) ([]byte, []byte, error) {
+func produceExternalOracleGoldens(
+	lock semanticLock,
+	inputs verifiedInputs,
+) ([]byte, []byte, error) {
 	repoRoot, err := repositoryRoot()
 	if err != nil {
 		return nil, nil, err
@@ -2318,7 +2473,13 @@ func produceExternalOracleGoldens(lock semanticLock, inputs verifiedInputs) ([]b
 	}
 	hbRecords := make([]map[string]any, 0, len(shapingFixtures))
 	for _, fixture := range shapingFixtures {
-		arguments := []string{"DejaVuSans.ttf", fixture.Direction, fixture.Script, fixture.Language, fixture.Text}
+		arguments := []string{
+			"DejaVuSans.ttf",
+			fixture.Direction,
+			fixture.Script,
+			fixture.Language,
+			fixture.Text,
+		}
 		first, err := run("./hb-oracle", arguments...)
 		if err != nil {
 			return nil, nil, fmt.Errorf("run HarfBuzz fixture %s: %w", fixture.ID, err)
@@ -2333,7 +2494,9 @@ func produceExternalOracleGoldens(lock semanticLock, inputs verifiedInputs) ([]b
 		hbRecords = append(hbRecords, map[string]any{
 			"direction": fixture.Direction, "id": fixture.ID, "language": fixture.Language,
 			"output": string(first), "output_sha256": digestHex(first), "script": fixture.Script,
-			"text_sha256": digestHex([]byte(fixture.Text)), "text_utf8_hex": hex.EncodeToString([]byte(fixture.Text)),
+			"text_sha256": digestHex(
+				[]byte(fixture.Text),
+			), "text_utf8_hex": hex.EncodeToString([]byte(fixture.Text)),
 		})
 	}
 	harfBuzzGolden, err := canonicalJSON(map[string]any{
@@ -2403,7 +2566,10 @@ func sandboxPATH(tools ...string) string {
 	return strings.Join(directories, string(os.PathListSeparator))
 }
 
-func runNetworkDenied(stageRoot, cwd, bwrap, toolPath, executable string, arguments ...string) ([]byte, error) {
+func runNetworkDenied(
+	stageRoot, cwd, bwrap, toolPath, executable string,
+	arguments ...string,
+) ([]byte, error) {
 	contextWithTimeout, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	bwrapArguments := []string{
@@ -2422,22 +2588,33 @@ func runNetworkDenied(stageRoot, cwd, bwrap, toolPath, executable string, argume
 		if errors.Is(contextWithTimeout.Err(), context.DeadlineExceeded) {
 			return nil, errors.New("network-denied oracle command timed out")
 		}
-		return nil, fmt.Errorf("%s: %w: %s", filepath.Base(executable), err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf(
+			"%s: %w: %s",
+			filepath.Base(executable),
+			err,
+			strings.TrimSpace(stderr.String()),
+		)
 	}
 	return stdout.Bytes(), nil
 }
 
 func requireGeneratedExecutable(filename string) error {
 	info, err := os.Lstat(filename)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode()&0o111 == 0 {
-		return fmt.Errorf("oracle harness %s was not generated as a regular executable", filepath.Base(filename))
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
+		info.Mode()&0o111 == 0 {
+		return fmt.Errorf(
+			"oracle harness %s was not generated as a regular executable",
+			filepath.Base(filename),
+		)
 	}
 	return nil
 }
 
 func validateGoldenOutput(raw []byte, requiredPrefix string) error {
-	if len(raw) == 0 || len(raw) > 8<<20 || !bytes.HasPrefix(raw, []byte(requiredPrefix)) || raw[len(raw)-1] != '\n' ||
-		bytes.IndexByte(raw, '\r') >= 0 || bytes.IndexByte(raw, 0) >= 0 {
+	if len(raw) == 0 || len(raw) > 8<<20 || !bytes.HasPrefix(raw, []byte(requiredPrefix)) ||
+		raw[len(raw)-1] != '\n' ||
+		bytes.IndexByte(raw, '\r') >= 0 ||
+		bytes.IndexByte(raw, 0) >= 0 {
 		return errors.New("oracle output encoding mismatch")
 	}
 	for _, line := range strings.Split(string(raw[:len(raw)-1]), "\n") {
@@ -2477,7 +2654,8 @@ func extractVerifiedArchive(raw []byte, prefix, destination string) error {
 		if header.Typeflag == tar.TypeXGlobalHeader {
 			continue
 		}
-		if !safeTarName(header.Name) || !strings.HasPrefix(header.Name, prefix) || seen[header.Name] {
+		if !safeTarName(header.Name) || !strings.HasPrefix(header.Name, prefix) ||
+			seen[header.Name] {
 			return errors.New("unsafe oracle extraction path")
 		}
 		seen[header.Name] = true
@@ -2514,7 +2692,10 @@ func extractVerifiedArchive(raw []byte, prefix, destination string) error {
 			if !safeArchiveLink(prefix, header.Name, header.Linkname, symbolic) {
 				return errors.New("unsafe oracle archive link")
 			}
-			links = append(links, pendingLink{name: filename, target: header.Linkname, symbolic: symbolic})
+			links = append(
+				links,
+				pendingLink{name: filename, target: header.Linkname, symbolic: symbolic},
+			)
 		default:
 			return errors.New("unsupported oracle archive member type")
 		}
@@ -2680,13 +2861,16 @@ func buildBundle(magic string, sections map[string][]byte) ([]byte, error) {
 
 func validateBundleBytes(raw []byte, magic string) (map[string][]byte, error) {
 	if len(magic) != 8 || len(raw) < bundleHeader || string(raw[:8]) != magic ||
-		binary.LittleEndian.Uint32(raw[8:12]) != 1 || binary.LittleEndian.Uint64(raw[16:24]) != uint64(len(raw)) ||
+		binary.LittleEndian.Uint32(
+			raw[8:12],
+		) != 1 || binary.LittleEndian.Uint64(raw[16:24]) != uint64(len(raw)) ||
 		binary.LittleEndian.Uint64(raw[24:32]) != bundleHeader {
 		return nil, errors.New("bundle header mismatch")
 	}
 	count := int(binary.LittleEndian.Uint32(raw[12:16]))
 	dataOffset := int(binary.LittleEndian.Uint64(raw[32:40]))
-	if count < 1 || count > 128 || dataOffset != align8(bundleHeader+sectionBytes*count) || dataOffset > len(raw) {
+	if count < 1 || count > 128 || dataOffset != align8(bundleHeader+sectionBytes*count) ||
+		dataOffset > len(raw) {
 		return nil, errors.New("bundle directory shape mismatch")
 	}
 	if !allZero(raw[bundleHeader+sectionBytes*count : dataOffset]) {
@@ -2754,7 +2938,11 @@ func align8(value int) int {
 	return (value + 7) &^ 7
 }
 
-func buildTextProfile(lock semanticLock, inputs verifiedInputs, unicodeBundle, oracleBundle []byte) ([]byte, error) {
+func buildTextProfile(
+	lock semanticLock,
+	inputs verifiedInputs,
+	unicodeBundle, oracleBundle []byte,
+) ([]byte, error) {
 	specs, err := sourceSpecifications(lock)
 	if err != nil {
 		return nil, err
@@ -2780,28 +2968,45 @@ func buildTextProfile(lock semanticLock, inputs verifiedInputs, unicodeBundle, o
 		},
 		"font": map[string]any{
 			"bytes": len(inputs.Font), "directory": inputs.FontDirectory,
-			"layout_descriptor_bytes": len(fontRows), "layout_descriptor_sha256": digestHex(fontRows),
-			"lookup_manifest": json.RawMessage(inputs.FontLayoutManifest), "sha256": digestHex(inputs.Font),
+			"layout_descriptor_bytes": len(
+				fontRows,
+			), "layout_descriptor_sha256": digestHex(fontRows),
+			"lookup_manifest": json.RawMessage(
+				inputs.FontLayoutManifest,
+			), "sha256": digestHex(inputs.Font),
 		},
 		"forbidden_runtime_dependencies": []string{
 			"fontconfig", "freetype", "harfbuzz", "icu", "pango", "system_font_discovery",
 		},
 		"lock_id": lockID,
 		"opentype_manifest": map[string]any{
-			"bytes": len(inputs.OpenTypeManifest), "sha256": digestHex(inputs.OpenTypeManifest), "version": lock.OpenType.Version,
+			"bytes": len(
+				inputs.OpenTypeManifest,
+			), "sha256": digestHex(inputs.OpenTypeManifest), "version": lock.OpenType.Version,
 		},
-		"oracle_bundle":       map[string]any{"bytes": len(oracleBundle), "sha256": digestHex(oracleBundle)},
+		"oracle_bundle": map[string]any{
+			"bytes":  len(oracleBundle),
+			"sha256": digestHex(oracleBundle),
+		},
 		"schema":              "tetra.surface.text-profile.v1",
 		"sources":             sources,
 		"text_profile_sha256": textProfileSHA,
-		"unicode_bundle":      map[string]any{"bytes": len(unicodeBundle), "sha256": digestHex(unicodeBundle)},
-		"unicode_manifest":    map[string]any{"bytes": len(inputs.UnicodeManifest), "sha256": digestHex(inputs.UnicodeManifest), "version": "17.0.0"},
-		"version":             1,
+		"unicode_bundle": map[string]any{
+			"bytes":  len(unicodeBundle),
+			"sha256": digestHex(unicodeBundle),
+		},
+		"unicode_manifest": map[string]any{
+			"bytes":   len(inputs.UnicodeManifest),
+			"sha256":  digestHex(inputs.UnicodeManifest),
+			"version": "17.0.0",
+		},
+		"version": 1,
 	})
 }
 
 func canonicalSubprofile(preimage []byte, kind string) ([]byte, error) {
-	if len(preimage) == 0 || preimage[len(preimage)-1] != '\n' || bytes.IndexByte(preimage, '\r') >= 0 {
+	if len(preimage) == 0 || preimage[len(preimage)-1] != '\n' ||
+		bytes.IndexByte(preimage, '\r') >= 0 {
 		return nil, errors.New("canonical preimage encoding mismatch")
 	}
 	var output bytes.Buffer
@@ -2831,9 +3036,14 @@ type contractRecord struct {
 	RowSHA256 string
 }
 
-func buildContractOutputs(_ semanticLock, inputs verifiedInputs) ([]byte, []byte, []byte, []byte, error) {
-	if len(inputs.TextPreimage) != textPreimageBytes || digestHex(inputs.TextPreimage) != textProfileSHA ||
-		len(inputs.WebPreimage) != webPreimageBytes || digestHex(inputs.WebPreimage) != webPreimageSHA {
+func buildContractOutputs(
+	_ semanticLock,
+	inputs verifiedInputs,
+) ([]byte, []byte, []byte, []byte, error) {
+	if len(inputs.TextPreimage) != textPreimageBytes ||
+		digestHex(inputs.TextPreimage) != textProfileSHA ||
+		len(inputs.WebPreimage) != webPreimageBytes ||
+		digestHex(inputs.WebPreimage) != webPreimageSHA {
 		return nil, nil, nil, nil, errors.New("contract authority preimage mismatch")
 	}
 	rows, err := parseContractRows(inputs.TextPreimage)
@@ -2869,7 +3079,8 @@ func buildContractOutputs(_ semanticLock, inputs verifiedInputs) ([]byte, []byte
 }
 
 func parseContractRows(preimage []byte) ([]contractRow, error) {
-	if len(preimage) == 0 || preimage[len(preimage)-1] != '\n' || bytes.IndexByte(preimage, '\r') >= 0 {
+	if len(preimage) == 0 || preimage[len(preimage)-1] != '\n' ||
+		bytes.IndexByte(preimage, '\r') >= 0 {
 		return nil, errors.New("contract preimage is not LF terminated")
 	}
 	lines := strings.Split(string(preimage[:len(preimage)-1]), "\n")
@@ -2886,7 +3097,10 @@ func parseContractRows(preimage []byte) ([]contractRow, error) {
 				return nil, fmt.Errorf("empty contract field in row %d", index+1)
 			}
 		}
-		rows = append(rows, contractRow{Kind: parts[0], Fields: append([]string(nil), parts[1:]...), Raw: line})
+		rows = append(
+			rows,
+			contractRow{Kind: parts[0], Fields: append([]string(nil), parts[1:]...), Raw: line},
+		)
 	}
 	return rows, nil
 }
@@ -2926,7 +3140,9 @@ func parseContractRecords(rows []contractRow) (map[string]contractRecord, error)
 		}
 		records[row.Kind] = contractRecord{
 			Name: row.Kind, Bytes: size, Alignment: alignment,
-			Fields: append([]string(nil), row.Fields...), RowSHA256: digestHex([]byte(row.Raw + "\n")),
+			Fields: append(
+				[]string(nil),
+				row.Fields...), RowSHA256: digestHex([]byte(row.Raw + "\n")),
 		}
 	}
 	return records, nil
@@ -2969,7 +3185,8 @@ func buildWebContract(preimage []byte) ([]byte, error) {
 			break
 		}
 	}
-	if header.Raw == "" || len(header.Fields) < 10 || header.Fields[0] != "size=320" || header.Fields[1] != "align=64" {
+	if header.Raw == "" || len(header.Fields) < 10 || header.Fields[0] != "size=320" ||
+		header.Fields[1] != "align=64" {
 		return nil, errors.New("WebSemanticMirrorV1 header row mismatch")
 	}
 	return canonicalJSON(map[string]any{
@@ -3023,15 +3240,29 @@ func buildRuntimeContract(records map[string]contractRecord) ([]byte, error) {
 	source.WriteString("const SurfaceTextProfileSHA256V1 = \"")
 	source.WriteString(textProfileSHA)
 	source.WriteString("\"\n")
-	source.WriteString("const SurfaceTextSourceAPISHA256V1 = \"3902d4a27ebfbe403431cc385c5dca1104358e47b5e903b88334b9213d3bdcda\"\n")
-	source.WriteString("const SurfaceTextSourceABISHA256V1 = \"b412ff1066c0281d72b1ecee3c593d3139cfc1d784f8ce107c9327f180429a34\"\n\nconst (\n")
+	source.WriteString(
+		"const SurfaceTextSourceAPISHA256V1 = \"3902d4a27ebfbe403431cc385c5dca1104358e47b5e903b88334b9213d3bdcda\"\n",
+	)
+	source.WriteString(
+		"const SurfaceTextSourceABISHA256V1 = \"b412ff1066c0281d72b1ecee3c593d3139cfc1d784f8ce107c9327f180429a34\"\n\nconst (\n",
+	)
 	for _, name := range names {
 		record, ok := records[name]
 		if !ok {
 			return nil, fmt.Errorf("runtime constant record %s is absent", name)
 		}
-		fmt.Fprintf(&source, "\tSurface%sBytesV1 = %d\n", strings.TrimSuffix(name, "V1"), record.Bytes)
-		fmt.Fprintf(&source, "\tSurface%sAlignV1 = %d\n", strings.TrimSuffix(name, "V1"), record.Alignment)
+		fmt.Fprintf(
+			&source,
+			"\tSurface%sBytesV1 = %d\n",
+			strings.TrimSuffix(name, "V1"),
+			record.Bytes,
+		)
+		fmt.Fprintf(
+			&source,
+			"\tSurface%sAlignV1 = %d\n",
+			strings.TrimSuffix(name, "V1"),
+			record.Alignment,
+		)
 	}
 	source.WriteString(")\n")
 	formatted, err := format.Source([]byte(source.String()))
@@ -3110,7 +3341,11 @@ func publishTransaction(repoRoot string, outputs []generatedOutput) (returnErr e
 		if err := writeSyncedRegular(staged, output.Data, output.Mode); err != nil {
 			return err
 		}
-		step := publicationStep{target: output.Path, staged: staged, backup: filepath.Join(stageRoot, fmt.Sprintf("old-%02d", index))}
+		step := publicationStep{
+			target: output.Path,
+			staged: staged,
+			backup: filepath.Join(stageRoot, fmt.Sprintf("old-%02d", index)),
+		}
 		info, err := os.Lstat(output.Path)
 		if err == nil {
 			if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
@@ -3163,7 +3398,8 @@ func ensurePhysicalDirectory(root, dirname string) ([]string, error) {
 	root = filepath.Clean(root)
 	dirname = filepath.Clean(dirname)
 	relative, err := filepath.Rel(root, dirname)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+	if err != nil || relative == ".." ||
+		strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return nil, errors.New("directory escaped repository root")
 	}
 	created := []string{}
@@ -3199,7 +3435,8 @@ func removeEmptyDirectories(directories []string) {
 
 func rejectSymlinkPath(root, target string, leafMayBeAbsent bool) error {
 	relative, err := filepath.Rel(root, filepath.Clean(target))
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+	if err != nil || relative == ".." ||
+		strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return errors.New("path escaped repository root")
 	}
 	current := filepath.Clean(root)

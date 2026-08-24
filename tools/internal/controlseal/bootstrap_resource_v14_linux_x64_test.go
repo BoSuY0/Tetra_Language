@@ -102,10 +102,16 @@ func TestCSE3002BootstrapCapabilityResourceMaterializationV14UsesKernelObjects(t
 		bootstrapResourceFDAccessV14(t, result.WorkerRights[0]) != syscall.O_RDONLY {
 		t.Fatal("receipt descriptions do not have distinct writer/reader access")
 	}
-	if got := bootstrapResourcePreadAllV14(t, result.WorkerRights[1]); !bytes.Equal(got, inputs.CandidateELF) {
+	if got := bootstrapResourcePreadAllV14(t, result.WorkerRights[1]); !bytes.Equal(
+		got,
+		inputs.CandidateELF,
+	) {
 		t.Fatal("immutable candidate ELF copy differs from C14 bytes")
 	}
-	if got := bootstrapResourcePreadAllV14(t, result.WorkerRights[2]); !bytes.Equal(got, inputs.RTMLinkEvidence) {
+	if got := bootstrapResourcePreadAllV14(t, result.WorkerRights[2]); !bytes.Equal(
+		got,
+		inputs.RTMLinkEvidence,
+	) {
 		t.Fatal("immutable RTM link-evidence copy differs from C14 bytes")
 	}
 	for _, fd := range []int{result.WorkerRights[1], result.WorkerRights[2]} {

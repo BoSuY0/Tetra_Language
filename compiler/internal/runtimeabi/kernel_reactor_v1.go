@@ -272,7 +272,9 @@ func ValidateIPCAncillaryObservationV1(
 ) (IPCAncillaryResultV1, error) {
 	wantCapacity, ok := IPCAncillaryControlCapacityV1(observation.Profile)
 	if !ok || observation.ControlCapacity != wantCapacity {
-		return IPCAncillaryResultV1{}, fmt.Errorf("KIPC1001 ancillary control-capacity substitution")
+		return IPCAncillaryResultV1{}, fmt.Errorf(
+			"KIPC1001 ancillary control-capacity substitution",
+		)
 	}
 	if observation.OutputFlags&(IPCMessageTruncatedV1|IPCControlTruncatedV1) != 0 {
 		return IPCAncillaryResultV1{}, fmt.Errorf("KIPC1002 destructive receive was truncated")
@@ -286,14 +288,18 @@ func ValidateIPCAncillaryObservationV1(
 		case IPCSCMCredentialsTypeV1:
 			if result.HasCredentials || record.PayloadBytes != IPCCredentialsBytesV1 ||
 				record.Credentials.PID <= 0 || record.FD != 0 {
-				return IPCAncillaryResultV1{}, fmt.Errorf("KIPC1004 malformed or duplicate credentials")
+				return IPCAncillaryResultV1{}, fmt.Errorf(
+					"KIPC1004 malformed or duplicate credentials",
+				)
 			}
 			result.Credentials = record.Credentials
 			result.HasCredentials = true
 		case IPCSCMRightsTypeV1:
 			if result.HasReceivedFD || record.PayloadBytes != IPCSingleFDBytesV1 ||
 				record.FD < 0 || record.Credentials != (IPCCredentialsV1{}) {
-				return IPCAncillaryResultV1{}, fmt.Errorf("KIPC1005 malformed, duplicate or multi-fd rights")
+				return IPCAncillaryResultV1{}, fmt.Errorf(
+					"KIPC1005 malformed, duplicate or multi-fd rights",
+				)
 			}
 			result.ReceivedFD = record.FD
 			result.HasReceivedFD = true
@@ -304,7 +310,9 @@ func ValidateIPCAncillaryObservationV1(
 	switch observation.Profile {
 	case IPCAncillaryNoneV1:
 		if result.HasCredentials || result.HasReceivedFD {
-			return IPCAncillaryResultV1{}, fmt.Errorf("KIPC1007 NONE profile observed ancillary data")
+			return IPCAncillaryResultV1{}, fmt.Errorf(
+				"KIPC1007 NONE profile observed ancillary data",
+			)
 		}
 	case IPCAncillaryReceiveCredentialsOnlyV1:
 		if !result.HasCredentials || result.HasReceivedFD {
@@ -312,7 +320,9 @@ func ValidateIPCAncillaryObservationV1(
 		}
 	case IPCAncillaryReceiveCredentialsOneFDV1:
 		if !result.HasCredentials {
-			return IPCAncillaryResultV1{}, fmt.Errorf("KIPC1009 credentials-plus-optional-fd profile is missing credentials")
+			return IPCAncillaryResultV1{}, fmt.Errorf(
+				"KIPC1009 credentials-plus-optional-fd profile is missing credentials",
+			)
 		}
 	case IPCAncillaryReceiveExactOneFDOnlyV1, IPCAncillarySendExactOneFDV1:
 		if result.HasCredentials || !result.HasReceivedFD {
@@ -493,7 +503,10 @@ func UnpackCancelWordV1(word uint64) (generation uint32, reason CancelReasonV1, 
 	return generation, reason, reason <= CancelReasonDeadlineV1
 }
 
-func PackNativeCompletionControlV1(state NativeCompletionStateV1, generation uint32) (uint64, bool) {
+func PackNativeCompletionControlV1(
+	state NativeCompletionStateV1,
+	generation uint32,
+) (uint64, bool) {
 	if state > NativeCompletionRetiredV1 || generation == 0 {
 		return 0, false
 	}
@@ -548,9 +561,12 @@ func ValidateKernelReactorDescriptorTemplateV1(value *KernelReactorDescriptorV1)
 		value.PinnedLeaseHandle != 0 || value.FDCapabilityHandle != 0 {
 		return fmt.Errorf("KREACTOR1010 shadow operation contains fd, event, deadline or pin authority")
 	}
-	actorOwner := value.ActorSlotPtr != 0 && value.ActorGeneration != 0 && value.OwnerWorkerHandle == 0
-	coordinatorOwner := value.ActorSlotPtr == 0 && value.ActorGeneration == 0 && value.OwnerWorkerHandle != 0
-	shadowOwner := value.ActorSlotPtr != 0 && value.ActorGeneration != 0 && value.OwnerWorkerHandle != 0
+	actorOwner := value.ActorSlotPtr != 0 && value.ActorGeneration != 0 &&
+		value.OwnerWorkerHandle == 0
+	coordinatorOwner := value.ActorSlotPtr == 0 && value.ActorGeneration == 0 &&
+		value.OwnerWorkerHandle != 0
+	shadowOwner := value.ActorSlotPtr != 0 && value.ActorGeneration != 0 &&
+		value.OwnerWorkerHandle != 0
 	switch kind {
 	case ReactorOperationSignalV1, ReactorOperationHostIPCReadV1, ReactorOperationHostIPCWriteV1:
 		if !coordinatorOwner {
@@ -569,7 +585,8 @@ func ValidateKernelReactorDescriptorTemplateV1(value *KernelReactorDescriptorV1)
 			return fmt.Errorf("KREACTOR1014 shadow operation owner profile mismatch")
 		}
 	}
-	networkOperation := kind == ReactorOperationNetworkReadV1 || kind == ReactorOperationNetworkWriteV1
+	networkOperation := kind == ReactorOperationNetworkReadV1 ||
+		kind == ReactorOperationNetworkWriteV1
 	shadowOperation := kind == ReactorOperationShadowMapV1 || kind == ReactorOperationShadowUnmapV1
 	if (networkOperation || shadowOperation) != (value.NodeEpoch != 0) {
 		return fmt.Errorf("KREACTOR1015 route epoch profile mismatch")
@@ -606,7 +623,9 @@ func ValidateKernelReactorDescriptorTemplateV1(value *KernelReactorDescriptorV1)
 			if ancillary != IPCAncillaryReceiveCredentialsOnlyV1 &&
 				ancillary != IPCAncillaryReceiveCredentialsOneFDV1 &&
 				ancillary != IPCAncillaryReceiveExactOneFDOnlyV1 {
-				return fmt.Errorf("KREACTOR1019 receive ancillary profile is not destructive-receive compatible")
+				return fmt.Errorf(
+					"KREACTOR1019 receive ancillary profile is not destructive-receive compatible",
+				)
 			}
 		} else if ancillary != IPCAncillaryNoneV1 && ancillary != IPCAncillarySendExactOneFDV1 {
 			return fmt.Errorf("KREACTOR1020 send ancillary profile mismatch")
@@ -670,11 +689,13 @@ func validateReactorBufferProfileV1(
 			return fmt.Errorf("KREACTOR1025 TIMER buffer or deadline mismatch")
 		}
 	case ReactorOperationNetworkReadV1, ReactorOperationNetworkWriteV1:
-		if value.PinnedBufferPtr == 0 || value.PinnedBufferBytes == 0 || value.PinnedBufferBytes > 65536 {
+		if value.PinnedBufferPtr == 0 || value.PinnedBufferBytes == 0 ||
+			value.PinnedBufferBytes > 65536 {
 			return fmt.Errorf("KREACTOR1026 network buffer is outside 1..65536")
 		}
 	case ReactorOperationFileWatchV1:
-		if value.PinnedBufferPtr == 0 || value.PinnedBufferBytes < 16 || value.PinnedBufferBytes > 65536 {
+		if value.PinnedBufferPtr == 0 || value.PinnedBufferBytes < 16 ||
+			value.PinnedBufferBytes > 65536 {
 			return fmt.Errorf("KREACTOR1027 file-watch buffer is outside 16..65536")
 		}
 	case ReactorOperationHostIPCReadV1, ReactorOperationHostIPCWriteV1:
@@ -710,8 +731,10 @@ func ValidateKernelBlockingDescriptorTemplateV1(value *KernelBlockingDescriptorV
 	if _, _, ok := DecodeKernelHandleV1(value.DomainHandle); !ok {
 		return fmt.Errorf("KBLOCK1006 invalid domain handle")
 	}
-	actorOwner := value.ActorSlotPtr != 0 && value.ActorGeneration != 0 && value.OwnerWorkerHandle == 0
-	coordinatorOwner := value.ActorSlotPtr == 0 && value.ActorGeneration == 0 && value.OwnerWorkerHandle != 0
+	actorOwner := value.ActorSlotPtr != 0 && value.ActorGeneration != 0 &&
+		value.OwnerWorkerHandle == 0
+	coordinatorOwner := value.ActorSlotPtr == 0 && value.ActorGeneration == 0 &&
+		value.OwnerWorkerHandle != 0
 	if !actorOwner && !coordinatorOwner {
 		return fmt.Errorf("KBLOCK1007 owner profile mismatch")
 	}
@@ -843,7 +866,8 @@ func (model *KernelReactorDescriptorModelV1) PrepareWithCapabilityV1(
 	capability *FdCapabilitySlotModelV1,
 	registration *ReactorRegistrationModelV1,
 ) (uint64, error) {
-	if model == nil || capability == nil || capability.FdCapabilityV1 == nil || registration == nil {
+	if model == nil || capability == nil || capability.FdCapabilityV1 == nil ||
+		registration == nil {
 		return 0, fmt.Errorf("KREACTOR1146 missing fd authority")
 	}
 	if err := ValidateKernelReactorDescriptorTemplateV1(template); err != nil {
@@ -881,7 +905,11 @@ func (model *KernelReactorDescriptorModelV1) PrepareWithCapabilityV1(
 	}
 	if err := model.reserveDirectionV1(handle, direction); err != nil {
 		if rollbackErr := model.rollbackUnpublishedPreparationV1(handle); rollbackErr != nil {
-			return 0, fmt.Errorf("KREACTOR1168 direction reservation failed and rollback was corrupt: %v; %w", rollbackErr, err)
+			return 0, fmt.Errorf(
+				"KREACTOR1168 direction reservation failed and rollback was corrupt: %v; %w",
+				rollbackErr,
+				err,
+			)
 		}
 		return 0, err
 	}
@@ -1131,11 +1159,22 @@ func (model *KernelReactorDescriptorModelV1) ClaimV1(handle uint64) error {
 	if err := model.transitionV1(handle, ReactorDescriptorArmedV1, ReactorDescriptorCompletingV1); err != nil {
 		return err
 	}
-	if cancelGeneration, reason, ok := UnpackCancelWordV1(model.Descriptor.CancelWord.Load()); !ok || cancelGeneration != generation || reason != 0 {
-		completing, _ := PackNativeDescriptorControlV1(uint8(ReactorDescriptorCompletingV1), generation)
-		canceling, _ := PackNativeDescriptorControlV1(uint8(ReactorDescriptorCancelingV1), generation)
+	if cancelGeneration, reason, ok := UnpackCancelWordV1(model.Descriptor.CancelWord.Load()); !ok ||
+		cancelGeneration != generation ||
+		reason != 0 {
+		completing, _ := PackNativeDescriptorControlV1(
+			uint8(ReactorDescriptorCompletingV1),
+			generation,
+		)
+		canceling, _ := PackNativeDescriptorControlV1(
+			uint8(ReactorDescriptorCancelingV1),
+			generation,
+		)
 		if !model.Descriptor.Control.CompareAndSwap(completing, canceling) {
-			requested, _ := PackNativeDescriptorControlV1(uint8(ReactorDescriptorCancelRequestedV1), generation)
+			requested, _ := PackNativeDescriptorControlV1(
+				uint8(ReactorDescriptorCancelRequestedV1),
+				generation,
+			)
 			if !model.Descriptor.Control.CompareAndSwap(requested, canceling) {
 				return fmt.Errorf("KREACTOR1109 post-claim cancellation arbitration failed")
 			}
@@ -1237,7 +1276,9 @@ func (model *KernelReactorDescriptorModelV1) PrepareRegisteredRearmAfterEAGAINV1
 	model.mu.Lock()
 	defer model.mu.Unlock()
 	if !model.capabilityRefHeld || !model.directionAttached || model.registration == nil {
-		return ReactorEAGAINRearmTokenV1{}, fmt.Errorf("KREACTOR1162 fd operation lacks an attached registration")
+		return ReactorEAGAINRearmTokenV1{}, fmt.Errorf(
+			"KREACTOR1162 fd operation lacks an attached registration",
+		)
 	}
 	generation, err := model.validateHandleStateV1(handle, ReactorDescriptorCompletingV1)
 	if err != nil {
@@ -1245,10 +1286,15 @@ func (model *KernelReactorDescriptorModelV1) PrepareRegisteredRearmAfterEAGAINV1
 	}
 	cancelGeneration, reason, ok := UnpackCancelWordV1(model.Descriptor.CancelWord.Load())
 	if !ok || cancelGeneration != generation || reason != 0 {
-		return ReactorEAGAINRearmTokenV1{}, fmt.Errorf("KREACTOR1117 closed cancellation forbids EAGAIN rearm")
+		return ReactorEAGAINRearmTokenV1{}, fmt.Errorf(
+			"KREACTOR1117 closed cancellation forbids EAGAIN rearm",
+		)
 	}
 	if err := model.validateReactorAuthorityV1(handle, true); err != nil {
-		return ReactorEAGAINRearmTokenV1{}, fmt.Errorf("KREACTOR1178 pre-rearm authority validation failed: %w", err)
+		return ReactorEAGAINRearmTokenV1{}, fmt.Errorf(
+			"KREACTOR1178 pre-rearm authority validation failed: %w",
+			err,
+		)
 	}
 	return ReactorEAGAINRearmTokenV1{
 		DescriptorHandle:   handle,
@@ -1290,8 +1336,11 @@ func (model *KernelReactorDescriptorModelV1) CommitRegisteredRearmAfterEAGAINV1(
 	}
 	state, currentGeneration, ok := UnpackNativeDescriptorControlV1(model.Descriptor.Control.Load())
 	cancelGeneration, reason, cancelOK := UnpackCancelWordV1(model.Descriptor.CancelWord.Load())
-	if ok && currentGeneration == generation && NativeDescriptorStateV1(state) == ReactorDescriptorCancelRequestedV1 &&
-		cancelOK && cancelGeneration == generation && reason != 0 {
+	if ok && currentGeneration == generation &&
+		NativeDescriptorStateV1(state) == ReactorDescriptorCancelRequestedV1 &&
+		cancelOK &&
+		cancelGeneration == generation &&
+		reason != 0 {
 		return fmt.Errorf("KREACTOR1181 EAGAIN rearm lost to cancellation; detach is required")
 	}
 	return fmt.Errorf("KREACTOR1182 EAGAIN rearm lost to an invalid descriptor state")
@@ -1333,7 +1382,10 @@ func (model *KernelReactorDescriptorModelV1) rearmAfterEAGAINV1(
 			ReactorDescriptorCancelRequestedV1,
 		} {
 			old, _ := PackNativeDescriptorControlV1(uint8(state), generation)
-			canceling, _ := PackNativeDescriptorControlV1(uint8(ReactorDescriptorCancelingV1), generation)
+			canceling, _ := PackNativeDescriptorControlV1(
+				uint8(ReactorDescriptorCancelingV1),
+				generation,
+			)
 			if model.Descriptor.Control.CompareAndSwap(old, canceling) {
 				return fmt.Errorf("KREACTOR1117 closed cancellation forbids EAGAIN rearm")
 			}
@@ -1386,7 +1438,9 @@ func (model *KernelReactorDescriptorModelV1) completeV1(
 	}
 	if model.capabilityRefHeld &&
 		(model.registration == nil || !model.directionAttached || detachObservation == nil) {
-		return fmt.Errorf("KREACTOR1158 terminal fd completion lacks detach-before-publication proof")
+		return fmt.Errorf(
+			"KREACTOR1158 terminal fd completion lacks detach-before-publication proof",
+		)
 	}
 	if !model.capabilityRefHeld && detachObservation != nil {
 		return fmt.Errorf("KREACTOR1159 shadow completion supplied an epoll detach")
@@ -1408,7 +1462,10 @@ func (model *KernelReactorDescriptorModelV1) completeV1(
 		ReactorDescriptorCancelRequestedV1,
 	} {
 		old, _ := PackNativeDescriptorControlV1(uint8(state), generation)
-		completed, _ := PackNativeDescriptorControlV1(uint8(ReactorDescriptorCompletedV1), generation)
+		completed, _ := PackNativeDescriptorControlV1(
+			uint8(ReactorDescriptorCompletedV1),
+			generation,
+		)
 		if model.Descriptor.Control.CompareAndSwap(old, completed) {
 			predecessor = state
 			break
@@ -1492,7 +1549,8 @@ func validateKernelReactorSyscallResultV1(
 			(!allowZero && result.CompletedBytes == 0) || result.CompletedBytes > exact {
 			return fmt.Errorf("KREACTOR1130 read completion byte count mismatch")
 		}
-		if !allowPartial && result.CompletedBytes != exact && !(allowZero && result.CompletedBytes == 0) {
+		if !allowPartial && result.CompletedBytes != exact &&
+			!(allowZero && result.CompletedBytes == 0) {
 			return fmt.Errorf("KREACTOR1131 forbidden partial read completion")
 		}
 		if allowPartial && result.CompletedBytes > 0 && result.CompletedBytes < exact {
@@ -1504,21 +1562,27 @@ func validateKernelReactorSyscallResultV1(
 	switch kind {
 	case ReactorOperationSignalV1:
 		if !noIPC() || (isOK && (result.CompletedBytes != 128 || len(result.Output) != 128)) {
-			return 0, [32]byte{}, fmt.Errorf("KREACTOR1132 SIGNAL completion must contain one exact signalfd record")
+			return 0, [32]byte{}, fmt.Errorf(
+				"KREACTOR1132 SIGNAL completion must contain one exact signalfd record",
+			)
 		}
 		if isOK {
 			outputDigest = sha256.Sum256(result.Output)
 		}
 	case ReactorOperationTimerV1:
 		if !noIPC() || (isOK && (result.CompletedBytes != 8 || len(result.Output) != 8)) {
-			return 0, [32]byte{}, fmt.Errorf("KREACTOR1133 TIMER completion must contain one exact timerfd record")
+			return 0, [32]byte{}, fmt.Errorf(
+				"KREACTOR1133 TIMER completion must contain one exact timerfd record",
+			)
 		}
 		if isOK {
 			outputDigest = sha256.Sum256(result.Output)
 		}
 	case ReactorOperationNetworkReadV1:
 		if !noIPC() {
-			return 0, [32]byte{}, fmt.Errorf("KREACTOR1134 NETWORK_READ contains IPC completion fields")
+			return 0, [32]byte{}, fmt.Errorf(
+				"KREACTOR1134 NETWORK_READ contains IPC completion fields",
+			)
 		}
 		if err := readResult(descriptor.PinnedBufferBytes, true, true); err != nil {
 			return 0, [32]byte{}, err
@@ -1535,7 +1599,9 @@ func validateKernelReactorSyscallResultV1(
 	case ReactorOperationFileWatchV1:
 		if !noIPC() || (isOK && (uint64(len(result.Output)) != result.CompletedBytes ||
 			!validInotifyRecordsV1(result.Output))) {
-			return 0, [32]byte{}, fmt.Errorf("KREACTOR1136 FILE_WATCH completion is not whole inotify records")
+			return 0, [32]byte{}, fmt.Errorf(
+				"KREACTOR1136 FILE_WATCH completion is not whole inotify records",
+			)
 		}
 		if isOK {
 			outputDigest = sha256.Sum256(result.Output)
@@ -1553,7 +1619,9 @@ func validateKernelReactorSyscallResultV1(
 				result.CompletedBytes,
 				result.IPCAncillaryCount,
 			) {
-				return 0, [32]byte{}, fmt.Errorf("KREACTOR1138 HOST_IPC_READ ancillary count mismatch")
+				return 0, [32]byte{}, fmt.Errorf(
+					"KREACTOR1138 HOST_IPC_READ ancillary count mismatch",
+				)
 			}
 			outputDigest = sha256.Sum256(result.Output)
 		}
@@ -1561,12 +1629,16 @@ func validateKernelReactorSyscallResultV1(
 		if len(result.Output) != 0 {
 			return 0, [32]byte{}, fmt.Errorf("KREACTOR1139 HOST_IPC_WRITE exposed output bytes")
 		}
-		withRight := IPCAncillaryProfileV1(descriptor.IPCAncillaryProfile) == IPCAncillarySendExactOneFDV1
+		withRight := IPCAncillaryProfileV1(
+			descriptor.IPCAncillaryProfile,
+		) == IPCAncillarySendExactOneFDV1
 		if withRight {
 			if result.IPCAncillaryCount != 1 ||
 				(isOK && (result.CompletedBytes == 0 || result.CompletedBytes > descriptor.IPCPacketCapacity)) ||
 				(!isOK && result.CompletedBytes != 0) {
-				return 0, [32]byte{}, fmt.Errorf("KREACTOR1140 transient HOST_IPC_WRITE completion mismatch")
+				return 0, [32]byte{}, fmt.Errorf(
+					"KREACTOR1140 transient HOST_IPC_WRITE completion mismatch",
+				)
 			}
 			wantDisposition := IPCTransferNotTransferredV1
 			if isOK && result.CompletedBytes == descriptor.IPCPacketCapacity {
@@ -1575,7 +1647,9 @@ func validateKernelReactorSyscallResultV1(
 				wantDisposition = IPCTransferOwnershipUncertainV1
 			}
 			if result.IPCTransferDisposition != wantDisposition {
-				return 0, [32]byte{}, fmt.Errorf("KREACTOR1141 transient transfer disposition mismatch")
+				return 0, [32]byte{}, fmt.Errorf(
+					"KREACTOR1141 transient transfer disposition mismatch",
+				)
 			}
 		} else if result.IPCAncillaryCount != 0 || result.IPCTransferDisposition != IPCTransferNoneV1 ||
 			(isOK && result.CompletedBytes != descriptor.IPCPacketCapacity) ||
@@ -1585,7 +1659,9 @@ func validateKernelReactorSyscallResultV1(
 		outputDigest = descriptor.PayloadDigest
 	case ReactorOperationShadowMapV1, ReactorOperationShadowUnmapV1:
 		if !noIPC() || (isOK && (result.CompletedBytes != 32 || len(result.Output) != 32)) {
-			return 0, [32]byte{}, fmt.Errorf("KREACTOR1143 shadow completion must contain the exact result tuple")
+			return 0, [32]byte{}, fmt.Errorf(
+				"KREACTOR1143 shadow completion must contain the exact result tuple",
+			)
 		}
 		if isOK {
 			outputDigest = sha256.Sum256(result.Output)
@@ -1596,7 +1672,11 @@ func validateKernelReactorSyscallResultV1(
 	return flags, outputDigest, nil
 }
 
-func validIPCAncillaryCountV1(profile IPCAncillaryProfileV1, completedBytes uint64, count uint32) bool {
+func validIPCAncillaryCountV1(
+	profile IPCAncillaryProfileV1,
+	completedBytes uint64,
+	count uint32,
+) bool {
 	if completedBytes == 0 {
 		return count == 0
 	}
@@ -1685,7 +1765,10 @@ func (model *KernelReactorDescriptorModelV1) publishCanceledV1(
 		}
 		model.directionReserved = false
 	}
-	requested, _ := PackNativeDescriptorControlV1(uint8(ReactorDescriptorCancelRequestedV1), generation)
+	requested, _ := PackNativeDescriptorControlV1(
+		uint8(ReactorDescriptorCancelRequestedV1),
+		generation,
+	)
 	canceling, _ := PackNativeDescriptorControlV1(uint8(ReactorDescriptorCancelingV1), generation)
 	if model.Descriptor.Control.Load() == requested &&
 		!model.Descriptor.Control.CompareAndSwap(requested, canceling) {
@@ -1899,7 +1982,8 @@ func validateKernelBlockingInputV1(
 	kind := BlockingOperationKindV1(template.OperationKind)
 	switch kind {
 	case BlockingOperationOpenat2V1:
-		if uint64(len(input)) != template.PathBytes || sha256.Sum256(input) != template.InputDigest {
+		if uint64(len(input)) != template.PathBytes ||
+			sha256.Sum256(input) != template.InputDigest {
 			return fmt.Errorf("KBLOCK1133 OPENAT2 path digest substitution")
 		}
 		if len(input) == 0 || input[0] == '/' || bytes.IndexByte(input, 0) >= 0 {
@@ -1911,7 +1995,8 @@ func validateKernelBlockingInputV1(
 			}
 		}
 	case BlockingOperationPwriteV1:
-		if uint64(len(input)) != template.RequestedBytes || sha256.Sum256(input) != template.InputDigest {
+		if uint64(len(input)) != template.RequestedBytes ||
+			sha256.Sum256(input) != template.InputDigest {
 			return fmt.Errorf("KBLOCK1134 PWRITE input digest substitution")
 		}
 	default:
@@ -2280,7 +2365,8 @@ func (model *KernelBlockingDescriptorModelV1) validateBlockingAuthorityV1() erro
 		return validateBlockingFreeOutputRegistrationV1(&model.Descriptor, model.registration)
 	case BlockingOperationPreadV1, BlockingOperationPwriteV1,
 		BlockingOperationFsyncV1, BlockingOperationFstatV1:
-		if !model.fileRefHeld || model.file == nil || model.directory != nil || model.registration != nil {
+		if !model.fileRefHeld || model.file == nil || model.directory != nil ||
+			model.registration != nil {
 			return fmt.Errorf("KBLOCK1167 regular-file retained authority mismatch")
 		}
 		if err := validateBlockingRegularFileV1(&model.Descriptor, model.file, true); err != nil {
@@ -2379,7 +2465,9 @@ func (model *KernelBlockingDescriptorModelV1) ClaimV1(handle uint64) error {
 	if err != nil {
 		return err
 	}
-	if cancelGeneration, reason, ok := UnpackCancelWordV1(model.Descriptor.CancelWord.Load()); !ok || cancelGeneration != generation || reason != 0 {
+	if cancelGeneration, reason, ok := UnpackCancelWordV1(model.Descriptor.CancelWord.Load()); !ok ||
+		cancelGeneration != generation ||
+		reason != 0 {
 		return fmt.Errorf("KBLOCK1108 descriptor cancellation closed before worker claim")
 	}
 	if err := model.transitionV1(handle, BlockingDescriptorQueuedV1, BlockingDescriptorRunningV1); err != nil {
@@ -2425,7 +2513,10 @@ func (model *KernelBlockingDescriptorModelV1) CancelV1(
 					return err
 				}
 			}
-			canceled, _ := PackNativeDescriptorControlV1(uint8(BlockingDescriptorCanceledV1), generation)
+			canceled, _ := PackNativeDescriptorControlV1(
+				uint8(BlockingDescriptorCanceledV1),
+				generation,
+			)
 			if !model.Descriptor.Control.CompareAndSwap(old, canceled) {
 				continue
 			}
@@ -2445,7 +2536,10 @@ func (model *KernelBlockingDescriptorModelV1) CancelV1(
 			model.Completion.OwnerWorkerHandle = model.Descriptor.OwnerWorkerHandle
 			return publishNativeCompletionV1(&model.Completion.Control, building, generation)
 		case BlockingDescriptorRunningV1:
-			requested, _ := PackNativeDescriptorControlV1(uint8(BlockingDescriptorCancelRequestedV1), generation)
+			requested, _ := PackNativeDescriptorControlV1(
+				uint8(BlockingDescriptorCancelRequestedV1),
+				generation,
+			)
 			if model.Descriptor.Control.CompareAndSwap(old, requested) {
 				return nil
 			}
@@ -2511,7 +2605,10 @@ func (model *KernelBlockingDescriptorModelV1) CompleteV1(
 		BlockingDescriptorCancelRequestedV1,
 	} {
 		old, _ := PackNativeDescriptorControlV1(uint8(state), generation)
-		completing, _ := PackNativeDescriptorControlV1(uint8(BlockingDescriptorCompletingV1), generation)
+		completing, _ := PackNativeDescriptorControlV1(
+			uint8(BlockingDescriptorCompletingV1),
+			generation,
+		)
 		if model.Descriptor.Control.CompareAndSwap(old, completing) {
 			predecessor = state
 			break
@@ -2548,7 +2645,8 @@ func (model *KernelBlockingDescriptorModelV1) CompleteV1(
 			}
 		}
 	case BlockingOperationCloseV1:
-		if model.file == nil || model.registration == nil || !model.closePrepared || model.closeObserved {
+		if model.file == nil || model.registration == nil || !model.closePrepared ||
+			model.closeObserved {
 			return fmt.Errorf("KBLOCK1150 CLOSE return lacks prepared authority")
 		}
 		var closeErr error
@@ -2563,7 +2661,10 @@ func (model *KernelBlockingDescriptorModelV1) CompleteV1(
 			return err
 		}
 	}
-	completing, _ := PackNativeDescriptorControlV1(uint8(BlockingDescriptorCompletingV1), generation)
+	completing, _ := PackNativeDescriptorControlV1(
+		uint8(BlockingDescriptorCompletingV1),
+		generation,
+	)
 	completed, _ := PackNativeDescriptorControlV1(uint8(BlockingDescriptorCompletedV1), generation)
 	if !model.Descriptor.Control.CompareAndSwap(completing, completed) {
 		return fmt.Errorf("KBLOCK1116 COMPLETING to COMPLETED full-control CAS lost")
@@ -2596,8 +2697,11 @@ func validateKernelBlockingSyscallResultV1(
 		return 0, [32]byte{}, fmt.Errorf("KBLOCK1121 invalid status or positive errno")
 	}
 	isOK := result.Status == ExecStatusOKV1
-	if !isOK && (result.CompletedBytes != 0 || result.ResultValue != 0 || len(result.ResultBytes) != 0) {
-		return 0, [32]byte{}, fmt.Errorf("KBLOCK1122 failing syscall result exposes bytes or a value")
+	if !isOK &&
+		(result.CompletedBytes != 0 || result.ResultValue != 0 || len(result.ResultBytes) != 0) {
+		return 0, [32]byte{}, fmt.Errorf(
+			"KBLOCK1122 failing syscall result exposes bytes or a value",
+		)
 	}
 	flags := BlockingCompletionFlagV1(0)
 	resultDigest := [32]byte{}
@@ -2625,10 +2729,11 @@ func validateKernelBlockingSyscallResultV1(
 			resultDigest = sha256.Sum256(result.ResultBytes)
 		}
 	case BlockingOperationPwriteV1:
-		if isOK && (result.CompletedBytes == 0 || result.CompletedBytes > descriptor.RequestedBytes ||
-			len(result.ResultBytes) != 0 || result.ResultValue != 0 ||
-			uint64(len(input)) != descriptor.RequestedBytes ||
-			sha256.Sum256(input) != descriptor.InputDigest) {
+		if isOK &&
+			(result.CompletedBytes == 0 || result.CompletedBytes > descriptor.RequestedBytes ||
+				len(result.ResultBytes) != 0 || result.ResultValue != 0 ||
+				uint64(len(input)) != descriptor.RequestedBytes ||
+				sha256.Sum256(input) != descriptor.InputDigest) {
 			return 0, [32]byte{}, fmt.Errorf("KBLOCK1125 PWRITE completion byte count mismatch")
 		}
 		if isOK {
@@ -2638,7 +2743,8 @@ func validateKernelBlockingSyscallResultV1(
 			resultDigest = sha256.Sum256(input[:int(result.CompletedBytes)])
 		}
 	case BlockingOperationFsyncV1:
-		if isOK && (result.CompletedBytes != 0 || result.ResultValue != 0 || len(result.ResultBytes) != 0) {
+		if isOK &&
+			(result.CompletedBytes != 0 || result.ResultValue != 0 || len(result.ResultBytes) != 0) {
 			return 0, [32]byte{}, fmt.Errorf("KBLOCK1126 FSYNC completion must be empty")
 		}
 	case BlockingOperationFstatV1:
@@ -2646,7 +2752,9 @@ func validateKernelBlockingSyscallResultV1(
 			result.ResultValue != int64(binary.LittleEndian.Uint64(result.ResultBytes[:8])) ||
 			binary.LittleEndian.Uint32(result.ResultBytes[32:36]) >= 1_000_000_000 ||
 			binary.LittleEndian.Uint64(result.ResultBytes[56:64]) != 0) {
-			return 0, [32]byte{}, fmt.Errorf("KBLOCK1127 FSTAT completion is not an exact TetraFileStatV1")
+			return 0, [32]byte{}, fmt.Errorf(
+				"KBLOCK1127 FSTAT completion is not an exact TetraFileStatV1",
+			)
 		}
 		if isOK {
 			resultDigest = sha256.Sum256(result.ResultBytes)
@@ -2841,7 +2949,10 @@ func consumeNativeDescriptorV1(
 	}
 	nextGeneration := generation + 1
 	completionFree, _ := PackNativeCompletionControlV1(NativeCompletionFreeV1, nextGeneration)
-	descriptorFree, _ := PackNativeDescriptorControlV1(uint8(ReactorDescriptorFreeV1), nextGeneration)
+	descriptorFree, _ := PackNativeDescriptorControlV1(
+		uint8(ReactorDescriptorFreeV1),
+		nextGeneration,
+	)
 	if !completionControl.CompareAndSwap(consumed, completionFree) {
 		return fmt.Errorf("KCOMP1007 completion recycle CAS lost")
 	}
@@ -3504,9 +3615,15 @@ type reactorEpollAttachFailureV1 struct {
 
 func (failure *reactorEpollAttachFailureV1) Error() string {
 	if failure.fatal {
-		return fmt.Sprintf("RREG1009 attached-direction epoll MOD failure is fatal: errno %d", failure.positiveErrno)
+		return fmt.Sprintf(
+			"RREG1009 attached-direction epoll MOD failure is fatal: errno %d",
+			failure.positiveErrno,
+		)
 	}
-	return fmt.Sprintf("RREG1008 first-direction epoll ADD failed with errno %d", failure.positiveErrno)
+	return fmt.Sprintf(
+		"RREG1008 first-direction epoll ADD failed with errno %d",
+		failure.positiveErrno,
+	)
 }
 
 func NewReactorRegistrationModelV1(
@@ -3607,7 +3724,9 @@ func (model *ReactorRegistrationModelV1) ReserveDirectionV1(
 	}
 	model.mu.Lock()
 	defer model.mu.Unlock()
-	state, attached, generation, ok := unpackReactorRegistrationControlV1(model.Record.Control.Load())
+	state, attached, generation, ok := unpackReactorRegistrationControlV1(
+		model.Record.Control.Load(),
+	)
 	if model.poisoned || !ok || state != ReactorRegistrationBoundV1 ||
 		generation != model.generation {
 		return fmt.Errorf("RREG1048 registration cannot reserve a direction")
@@ -3644,7 +3763,9 @@ func (model *ReactorRegistrationModelV1) ReleaseReservedDirectionV1(
 	}
 	model.mu.Lock()
 	defer model.mu.Unlock()
-	state, attached, generation, ok := unpackReactorRegistrationControlV1(model.Record.Control.Load())
+	state, attached, generation, ok := unpackReactorRegistrationControlV1(
+		model.Record.Control.Load(),
+	)
 	if model.poisoned || !ok || state != ReactorRegistrationBoundV1 ||
 		generation != model.generation {
 		return fmt.Errorf("RREG1052 registration cannot release a reserved direction")
@@ -3682,7 +3803,9 @@ func (model *ReactorRegistrationModelV1) ValidateDirectionV1(
 	}
 	model.mu.Lock()
 	defer model.mu.Unlock()
-	state, attached, generation, ok := unpackReactorRegistrationControlV1(model.Record.Control.Load())
+	state, attached, generation, ok := unpackReactorRegistrationControlV1(
+		model.Record.Control.Load(),
+	)
 	if model.poisoned || !ok || state != ReactorRegistrationBoundV1 ||
 		generation != model.generation {
 		return fmt.Errorf("RREG1056 registration is not live BOUND")
@@ -3900,7 +4023,9 @@ func (model *ReactorRegistrationModelV1) RearmV1(
 	}
 	model.mu.Lock()
 	defer model.mu.Unlock()
-	state, attached, generation, ok := unpackReactorRegistrationControlV1(model.Record.Control.Load())
+	state, attached, generation, ok := unpackReactorRegistrationControlV1(
+		model.Record.Control.Load(),
+	)
 	if model.poisoned || !ok || state != ReactorRegistrationBoundV1 ||
 		generation != model.generation || attached == 0 || model.Record.CurrentMask == 0 {
 		return fmt.Errorf("RREG1030 registration cannot rearm")
@@ -3957,12 +4082,17 @@ func (model *ReactorRegistrationModelV1) ValidateCloseProofV1(
 	}
 	model.mu.Lock()
 	defer model.mu.Unlock()
-	state, attached, generation, ok := unpackReactorRegistrationControlV1(model.Record.Control.Load())
+	state, attached, generation, ok := unpackReactorRegistrationControlV1(
+		model.Record.Control.Load(),
+	)
 	if model.poisoned || !ok || state != ReactorRegistrationBoundV1 || generation != model.generation ||
 		attached != 0 || fdCapabilityHandle != model.fdCapabilityHandle ||
 		model.Record.FDCapabilityHandle != fdCapabilityHandle || rawFD != model.Record.RawFD ||
-		model.Record.ReadDescriptorHandle.Load() != 0 || model.Record.WriteDescriptorHandle.Load() != 0 ||
-		model.Record.ReadMask != 0 || model.Record.WriteMask != 0 || model.Record.CurrentMask != 0 {
+		model.Record.ReadDescriptorHandle.Load() != 0 ||
+		model.Record.WriteDescriptorHandle.Load() != 0 ||
+		model.Record.ReadMask != 0 ||
+		model.Record.WriteMask != 0 ||
+		model.Record.CurrentMask != 0 {
 		return fmt.Errorf("RREG1025 close lacks an empty generation-bound registration proof")
 	}
 	return nil
@@ -4281,7 +4411,8 @@ func (model *FdAdmissionModelV1) ReserveV1(
 		return 0, fmt.Errorf("FDADM1004 internal source flag mismatch")
 	}
 	if source == FdAdmissionAuthenticatedSCMRightsV1 {
-		if _, _, ok := DecodeKernelHandleV1(importAuthorityHandle); !ok || sourceSequence == 0 || flags != 0 {
+		if _, _, ok := DecodeKernelHandleV1(importAuthorityHandle); !ok || sourceSequence == 0 ||
+			flags != 0 {
 			return 0, fmt.Errorf("FDADM1005 SCM_RIGHTS admission lacks authenticated authority")
 		}
 	} else if importAuthorityHandle != 0 || sourceSequence != 0 {
@@ -4506,7 +4637,10 @@ func NewFdImportAuthorityModelV1(
 	}
 	free, _ := PackFdImportAuthorityControlV1(FdImportAuthorityFreeV1, generation)
 	model.Authority.Control.Store(free)
-	authenticating, _ := PackFdImportAuthorityControlV1(FdImportAuthorityAuthenticatingV1, generation)
+	authenticating, _ := PackFdImportAuthorityControlV1(
+		FdImportAuthorityAuthenticatingV1,
+		generation,
+	)
 	if !model.Authority.Control.CompareAndSwap(free, authenticating) {
 		return nil, fmt.Errorf("FDIMPORT1005 authority authentication CAS lost")
 	}
@@ -4560,7 +4694,10 @@ func (model *FdImportAuthorityModelV1) AuthorizeEnvelopeV1(
 	}
 	model.mu.Lock()
 	defer model.mu.Unlock()
-	authenticated, _ := PackFdImportAuthorityControlV1(FdImportAuthorityAuthenticatedV1, model.generation)
+	authenticated, _ := PackFdImportAuthorityControlV1(
+		FdImportAuthorityAuthenticatedV1,
+		model.generation,
+	)
 	if model.Authority.Control.Load() != authenticated {
 		return reject(fmt.Errorf("FDIMPORT1008 import authority is closed"))
 	}
@@ -4635,7 +4772,10 @@ func (model *FdImportAuthorityModelV1) RevokeBeforeReadyV1() error {
 	if model.Authority.InflightCount.Load() != 0 || len(model.inflight) != 0 {
 		return fmt.Errorf("FDIMPORT1018 import authority still has in-flight rights")
 	}
-	authenticated, _ := PackFdImportAuthorityControlV1(FdImportAuthorityAuthenticatedV1, model.generation)
+	authenticated, _ := PackFdImportAuthorityControlV1(
+		FdImportAuthorityAuthenticatedV1,
+		model.generation,
+	)
 	revoking, _ := PackFdImportAuthorityControlV1(FdImportAuthorityRevokingV1, model.generation)
 	revoked, _ := PackFdImportAuthorityControlV1(FdImportAuthorityRevokedV1, model.generation)
 	if !model.Authority.Control.CompareAndSwap(authenticated, revoking) ||
@@ -4909,7 +5049,8 @@ func (service *KernelDeadlineServiceModelV1) publishDesiredV1(
 	bit := uint64(1) << (owner % 64)
 	for {
 		oldBits := service.Layout.Header.DirtyBits[word].Load()
-		if oldBits&bit != 0 || service.Layout.Header.DirtyBits[word].CompareAndSwap(oldBits, oldBits|bit) {
+		if oldBits&bit != 0 ||
+			service.Layout.Header.DirtyBits[word].CompareAndSwap(oldBits, oldBits|bit) {
 			break
 		}
 	}

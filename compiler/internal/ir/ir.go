@@ -46,6 +46,7 @@ type IRFunc struct {
 	RequiresMemDomain       bool
 	MemoryDomainLocal       int
 	AllocatorAuthorityLocal int
+	SourceValueBaseLocal    int
 	ParamScalarKinds        []IRScalarKindV1
 	LocalScalarKinds        []IRScalarKindV1
 	ReturnScalarKinds       []IRScalarKindV1
@@ -185,6 +186,7 @@ const (
 	IRMmioWriteI32
 	IRSymAddr
 	IRCtxSwitch
+	IRShadowStackToken
 	IRAtomicLoadPtr
 	IRAtomicStorePtr
 	IRAtomicExchangePtr
@@ -375,19 +377,20 @@ const (
 // ATOMIC_FETCH_*_I8/I16 -> pop3 push1
 
 type IRInstr struct {
-	Kind                    IRInstrKind
-	Imm                     int32
-	Imm64                   uint64
-	Local                   int
-	Label                   int
-	Name                    string
-	ArgSlots                int
-	RetSlots                int
-	CallABIDigest           string
-	LogicalCallABIDigest    string
-	RequiresMemDomain       bool
-	MemoryDomainLocal       int
-	AllocatorAuthorityLocal int
+	Kind                               IRInstrKind
+	Imm                                int32
+	Imm64                              uint64
+	Local                              int
+	Label                              int
+	Name                               string
+	ArgSlots                           int
+	RetSlots                           int
+	CallABIDigest                      string
+	LogicalCallABIDigest               string
+	RequiresMemDomain                  bool
+	MemoryDomainLocal                  int
+	AllocatorAuthorityLocal            int
+	ReacquiresProcessRootMemoryBinding bool
 	// MemoryRawBaseLocal and MemoryRawUsableLocal identify the immutable
 	// compiler-owned snapshot produced by IRMemoryRawBorrowV1 or
 	// IRMemorySliceU8BorrowV1. Generic raw pointer IR must not set

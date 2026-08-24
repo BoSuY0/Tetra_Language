@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"hash/fnv"
 	"sort"
+
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/physicalabi"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 )
 
@@ -100,8 +103,13 @@ func BuildActorDispatchFunc(
 				}
 			}
 		}
+		call, prefix, err := actorDispatchEntryCallV3(name, entries[0], checked)
+		if err != nil {
+			return ir.IRFunc{}, err
+		}
+		instrs = append(instrs, prefix...)
 		instrs = append(instrs,
-			ir.IRInstr{Kind: ir.IRCall, Name: name, ArgSlots: 0, RetSlots: 1},
+			call,
 			ir.IRInstr{Kind: ir.IRReturn},
 			ir.IRInstr{Kind: ir.IRLabel, Label: skipLabel},
 		)
@@ -119,6 +127,75 @@ func BuildActorDispatchFunc(
 		ReturnSlots: 1,
 		Instrs:      instrs,
 	}, nil
+}
+
+func actorDispatchEntryCallV3(
+	name string,
+	mainName string,
+	checked *semantics.CheckedProgram,
+) (ir.IRInstr, []ir.IRInstr, error) {
+	call := ir.IRInstr{Kind: ir.IRCall, Name: name, ArgSlots: 0, RetSlots: 1}
+	if checked == nil {
+		return call, nil, nil
+	}
+	sig, ok := checked.FuncSigs[name]
+	if !ok {
+		return call, nil, nil
+	}
+	call.RetSlots = sig.ReturnSlots
+	abi, err := physicalabi.DeriveLinuxX64FunctionV3WithOwnerTokenMode(
+		name,
+		sig,
+		checked.Types,
+		checked.ReleaseDescriptors,
+		false,
+	)
+	if err != nil {
+		return ir.IRInstr{}, nil, fmt.Errorf(
+			"actor dispatch entry %q CallABI v3: %w",
+			name,
+			err,
+		)
+	}
+	if abi == nil || !abi.RequiresMemDomain {
+		return call, nil, nil
+	}
+	if checked.MainName != "" {
+		mainName = checked.MainName
+	}
+	if name != mainName {
+		return ir.IRInstr{}, nil, fmt.Errorf(
+			("actor/task entry %q requires a generation-checked owner Memory " +
+				"binding; process-root substitution is forbidden"),
+			name,
+		)
+	}
+	if sig.ParamSlots != 0 ||
+		abi.PhysicalParamSlots != runtimeabi.MemoryDomainBindingV1Size/8 ||
+		len(abi.RawPointerBounds) != 0 || len(abi.ParamTokenSlots) != 0 {
+		return ir.IRInstr{}, nil, fmt.Errorf(
+			"process main entry %q has an unsupported Actor dispatch CallABI v3 layout",
+			name,
+		)
+	}
+	call.ArgSlots = abi.PhysicalParamSlots
+	call.CallABIDigest = abi.PhysicalDigest
+	call.LogicalCallABIDigest = abi.LogicalDigest
+	call.RequiresMemDomain = true
+	call.MemoryDomainLocal = -1
+	call.AllocatorAuthorityLocal = -1
+	call.ReacquiresProcessRootMemoryBinding = true
+	prefix := []ir.IRInstr{
+		{
+			Kind:  ir.IRConstI64,
+			Imm64: runtimeabi.MemoryProcessRootDomainHandleV2,
+		},
+		{
+			Kind:  ir.IRConstI64,
+			Imm64: runtimeabi.MemoryProcessRootAllocatorAuthorityV1,
+		},
+	}
+	return call, prefix, nil
 }
 
 // BuildActorDispatchFuncV2 builds the scheduler-V2 dispatch entry and inserts

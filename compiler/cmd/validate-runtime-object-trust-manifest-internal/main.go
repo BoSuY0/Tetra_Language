@@ -46,7 +46,8 @@ func runV1(arguments []string) error {
 		return fmt.Errorf("runtime trust validator: repository root required: %w", err)
 	}
 	// A failed current run may not leave a stale passing artifact.
-	if err := os.Remove(filepath.Join(root, filepath.FromSlash(config.EvidencePath))); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(filepath.Join(root, filepath.FromSlash(config.EvidencePath))); err != nil &&
+		!os.IsNotExist(err) {
 		return fmt.Errorf("runtime trust validator: remove stale evidence: %w", err)
 	}
 	inventory, err := readBoundedRegularV1(
@@ -106,7 +107,9 @@ func parseArgumentsV1(arguments []string) (commandConfigV1, error) {
 	}
 	if flags.NArg() != 0 || config.InventoryPath != inventoryPathV1 ||
 		config.BinaryPath == "" || config.Target != "linux-x64" {
-		return config, fmt.Errorf("runtime trust validator: arguments do not match an exact v1 mode")
+		return config, fmt.Errorf(
+			"runtime trust validator: arguments do not match an exact v1 mode",
+		)
 	}
 	wantEvidence := ""
 	switch config.Profile {
@@ -119,7 +122,9 @@ func parseArgumentsV1(arguments []string) (commandConfigV1, error) {
 	}
 	if filepath.ToSlash(filepath.Clean(config.InventoryPath)) != config.InventoryPath ||
 		filepath.ToSlash(filepath.Clean(config.EvidencePath)) != wantEvidence {
-		return config, fmt.Errorf("runtime trust validator: arguments do not match an exact v1 mode")
+		return config, fmt.Errorf(
+			"runtime trust validator: arguments do not match an exact v1 mode",
+		)
 	}
 	config.EvidencePath = wantEvidence
 	return config, nil
@@ -175,7 +180,8 @@ func validatorSourceIdentityV1(
 		return [32]byte{}, nil, err
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") ||
+			strings.HasSuffix(entry.Name(), "_test.go") {
 			continue
 		}
 		paths = append(paths, "compiler/internal/runtimeobjecttrustvalidate/"+entry.Name())

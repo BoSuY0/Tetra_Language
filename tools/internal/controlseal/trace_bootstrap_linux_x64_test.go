@@ -420,7 +420,11 @@ func protectedTraceTranscriptFixtureV8(
 	privateKey ed25519.PrivateKey,
 ) TraceAuthorityTranscriptV1 {
 	t.Helper()
-	controller := PeerIdentity{PID: uint32(os.Getpid()), UID: uint32(os.Getuid()), GID: uint32(os.Getgid())}
+	controller := PeerIdentity{
+		PID: uint32(os.Getpid()),
+		UID: uint32(os.Getuid()),
+		GID: uint32(os.Getgid()),
+	}
 	peer := PeerIdentity{PID: 701, UID: 1000, GID: 1000}
 	cookie := uint64(0x1020_3040_5060_7080)
 	identity, ok := input.Contract.Digest("trace_authority_identity_sha256")

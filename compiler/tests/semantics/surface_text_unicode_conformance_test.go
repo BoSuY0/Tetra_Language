@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	compiler "tetra_language/compiler"
 	"tetra_language/compiler/internal/testkit"
 )
 
@@ -435,13 +436,31 @@ func TestSurfaceTextUnicode17OfficialLineBreakExhaustiveRuntime(t *testing.T) {
 	if len(cases) != unicode17LineBreakCaseCount {
 		t.Fatalf("loaded %d LineBreakTest cases, want %d", len(cases), unicode17LineBreakCaseCount)
 	}
-	for start := 0; start < len(cases); start += 256 {
-		end := start + 256
-		if end > len(cases) {
-			end = len(cases)
-		}
-		t.Run(fmt.Sprintf("%05d-%05d", start, end-1), func(t *testing.T) {
-			runSurfaceTextUnicode17LineBreakCases(t, cases[start:end])
+	const workerCount = 4
+	for worker := 0; worker < workerCount; worker++ {
+		worker := worker
+		t.Run(fmt.Sprintf("worker-%d", worker), func(t *testing.T) {
+			t.Parallel()
+			session := compiler.NewIncrementalBuildSession()
+			root := t.TempDir()
+			build := func(t *testing.T, src string) (string, int) {
+				return buildAndRunSurfaceTextWithSession(t, src, session, root)
+			}
+			for start := worker * 256; start < len(cases); start += workerCount * 256 {
+				end := start + 256
+				if end > len(cases) {
+					end = len(cases)
+				}
+				if !t.Run(fmt.Sprintf("%05d-%05d", start, end-1), func(t *testing.T) {
+					runSurfaceTextUnicode17LineBreakCasesWithBuilder(
+						t,
+						cases[start:end],
+						build,
+					)
+				}) {
+					return
+				}
+			}
 		})
 	}
 }
@@ -522,6 +541,18 @@ func TestSurfaceTextUnicode17LineBreakExtendedPictographicCase240Runtime(t *test
 }
 
 func runSurfaceTextUnicode17LineBreakCases(t *testing.T, cases []lineBreakCase) {
+	runSurfaceTextUnicode17LineBreakCasesWithBuilder(
+		t,
+		cases,
+		buildAndRunSurfaceText,
+	)
+}
+
+func runSurfaceTextUnicode17LineBreakCasesWithBuilder(
+	t *testing.T,
+	cases []lineBreakCase,
+	build func(*testing.T, string) (string, int),
+) {
 	t.Helper()
 	var src strings.Builder
 	src.WriteString("module app.main\nimport lib.core.text as text\n\n")
@@ -571,7 +602,7 @@ func runSurfaceTextUnicode17LineBreakCases(t *testing.T, cases []lineBreakCase) 
 	}
 	src.WriteString("    return 42\n")
 
-	stdout, exitCode := buildAndRunSurfaceText(t, src.String())
+	stdout, exitCode := build(t, src.String())
 	if stdout != "" || exitCode != 42 {
 		t.Fatalf("official Unicode 17 line-break cases mismatch: stdout=%q exit=%d", stdout, exitCode)
 	}

@@ -190,7 +190,13 @@ func main() -> Int:
 			t.Fatalf("%s is not compiler-owned: %#v", typeName, info)
 		}
 		if len(info.CaseMap) != len(want) {
-			t.Fatalf("%s case count = %d, want %d: %#v", typeName, len(info.CaseMap), len(want), info.CaseMap)
+			t.Fatalf(
+				"%s case count = %d, want %d: %#v",
+				typeName,
+				len(info.CaseMap),
+				len(want),
+				info.CaseMap,
+			)
 		}
 		for name, payloads := range want {
 			got, ok := info.CaseMap[name]
@@ -198,11 +204,23 @@ func main() -> Int:
 				t.Fatalf("%s missing case %s", typeName, name)
 			}
 			if len(got.PayloadTypes) != len(payloads) {
-				t.Fatalf("%s.%s payloads = %#v, want %#v", typeName, name, got.PayloadTypes, payloads)
+				t.Fatalf(
+					"%s.%s payloads = %#v, want %#v",
+					typeName,
+					name,
+					got.PayloadTypes,
+					payloads,
+				)
 			}
 			for i := range payloads {
 				if got.PayloadTypes[i] != payloads[i] {
-					t.Fatalf("%s.%s payloads = %#v, want %#v", typeName, name, got.PayloadTypes, payloads)
+					t.Fatalf(
+						"%s.%s payloads = %#v, want %#v",
+						typeName,
+						name,
+						got.PayloadTypes,
+						payloads,
+					)
 				}
 			}
 		}

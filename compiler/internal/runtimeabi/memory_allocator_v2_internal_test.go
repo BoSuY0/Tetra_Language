@@ -195,8 +195,13 @@ func TestAllocatorAuthorityIssuerEpochExhaustionIsMutationFree(t *testing.T) {
 		runtime.virginCursor != beforeCursor ||
 		len(runtime.freeOrdinals) != len(beforeFree) ||
 		runtime.nonprocessLive != 0 || runtime.domains[0].childCount != 0 {
-		t.Fatalf("issuer exhaustion mutated allocator: epoch=%d cursor=%d free=%v nonprocess=%d children=%d",
-			runtime.issuerEpoch, runtime.virginCursor, runtime.freeOrdinals,
-			runtime.nonprocessLive, runtime.domains[0].childCount)
+		t.Fatalf(
+			"issuer exhaustion mutated allocator: epoch=%d cursor=%d free=%v nonprocess=%d children=%d",
+			runtime.issuerEpoch,
+			runtime.virginCursor,
+			runtime.freeOrdinals,
+			runtime.nonprocessLive,
+			runtime.domains[0].childCount,
+		)
 	}
 }

@@ -169,7 +169,11 @@ func TestCSE3001ControlSealWireV3IndependentRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertControlSealWireV3(t, sourceCloseWire, mustControlSealWireV3(t, parsedSourceClose.MarshalBinary))
+	assertControlSealWireV3(
+		t,
+		sourceCloseWire,
+		mustControlSealWireV3(t, parsedSourceClose.MarshalBinary),
+	)
 
 	adoption := CaptureFdAdoptionAckV2{
 		AttemptBindingSHA256:   ready.AttemptBindingSHA256,
@@ -198,7 +202,11 @@ func TestCSE3001ControlSealWireV3IndependentRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertControlSealWireV3(t, workerReadyWire, mustControlSealWireV3(t, parsedWorkerReady.MarshalBinary))
+	assertControlSealWireV3(
+		t,
+		workerReadyWire,
+		mustControlSealWireV3(t, parsedWorkerReady.MarshalBinary),
+	)
 	workerReadySHA := mustControlSealDigestV3(t, workerReady.DigestV2)
 
 	start := CaptureWorkerStartV3{

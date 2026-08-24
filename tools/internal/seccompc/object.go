@@ -211,7 +211,11 @@ func decodeInstructions(raw []byte) []Instruction {
 	return instructions
 }
 
-func decodeRelocations(raw []byte, instructions []Instruction, testNodes uint32) ([]Relocation, error) {
+func decodeRelocations(
+	raw []byte,
+	instructions []Instruction,
+	testNodes uint32,
+) ([]Relocation, error) {
 	relocations := make([]Relocation, len(raw)/32)
 	seen := make(map[uint32]struct{}, len(relocations))
 	var priorInstructionIndex uint32
@@ -251,7 +255,10 @@ func decodeRelocations(raw []byte, instructions []Instruction, testNodes uint32)
 	return relocations, nil
 }
 
-func validateInstructionTopology(instructions []Instruction, testNodes, terminalCount uint32) error {
+func validateInstructionTopology(
+	instructions []Instruction,
+	testNodes, terminalCount uint32,
+) error {
 	if terminalCount == 1 {
 		if testNodes != 0 || len(instructions) != 1 ||
 			instructions[0] != (Instruction{Code: OpReturn, K: SeccompRetKillProcess}) {
@@ -270,7 +277,8 @@ func validateInstructionTopology(instructions []Instruction, testNodes, terminal
 			(comparison.Code != OpJumpEqual && comparison.Code != OpJumpGreater && comparison.Code != OpJumpGreaterEqual) ||
 			comparison.JT != 0 || comparison.JF != 1 ||
 			trueJump.Code != OpJumpAlways || trueJump.JT != 0 || trueJump.JF != 0 ||
-			falseJump.Code != OpJumpAlways || falseJump.JT != 0 || falseJump.JF != 0 {
+			falseJump.Code != OpJumpAlways || falseJump.JT != 0 ||
+			falseJump.JF != 0 {
 			return fmt.Errorf("test node %d has a forbidden instruction shape", node)
 		}
 		trueTarget := pc + 3 + trueJump.K
@@ -366,7 +374,9 @@ func MaterializeProgram(raw []byte, values ResolutionValues) ([]byte, [32]byte, 
 			return nil, [32]byte{}, err
 		}
 		if instructions[relocation.InstructionIndex].K != relocation.ExpectedPlaceholder {
-			return nil, [32]byte{}, errors.New("relocation placeholder changed before materialization")
+			return nil, [32]byte{}, errors.New(
+				"relocation placeholder changed before materialization",
+			)
 		}
 		instructions[relocation.InstructionIndex].K = value
 	}
@@ -381,7 +391,8 @@ func relocationValue(relocation Relocation, values ResolutionValues) (uint32, er
 	var value uint64
 	if relocation.SourceOrdinal >= CallsiteOrdinalBase {
 		index := int(relocation.SourceOrdinal - CallsiteOrdinalBase)
-		if index >= len(values.Callsites) || relocation.RowOrdinal != 0 || relocation.FieldOrdinal != 0 {
+		if index >= len(values.Callsites) || relocation.RowOrdinal != 0 ||
+			relocation.FieldOrdinal != 0 {
 			return 0, errors.New("callsite relocation ordinal mismatch")
 		}
 		value = values.Callsites[index]

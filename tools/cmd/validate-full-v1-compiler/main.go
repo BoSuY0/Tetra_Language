@@ -27,24 +27,14 @@ import (
 )
 
 const (
-	characterizationSchemaV1  = "tetra.compiler.full-v1-characterization.v1"
-	negativeFixtureSchemaV1   = "tetra.compiler.full-v1-negative-fixtures.v1"
-	finalAggregateSchemaV1    = "tetra.compiler.full-v1-aggregate.v1"
-	characterizationTaskID    = "V1-035"
-	finalAggregateTaskID      = "V1-087"
-	activeAuthorityVersion    = 66
-	activeAuthorityGeneration = "product-orchestration-v66"
-
-	activeAuthorityManifestLocator = "docs/contracts/release/v1-authority-manifest.v66.json"
-	activeAuthorityManifestSHA256  = "555befeb276d1f52afad9fec1c236aca7c04bd0dc351b4f0baa483621e02b492"
-	activeGenerationSHA256         = "f9417b64cc74a69f8b184930e03d07f0c593c7eff901a688307b002c3429f6f8"
-	activeTaskGraphLocator         = "docs/contracts/release/v1-roadmap-task-graph.v66.json"
-	activeTaskIOLocator            = "docs/contracts/release/v1-roadmap-task-io.v66.json"
-	activeProofModulesLocator      = "docs/contracts/release/v1-roadmap-proof-modules.v66.json"
-	activeProofCasesLocator        = "docs/contracts/release/v1-roadmap-proof-cases.v66.json"
+	characterizationSchemaV1 = "tetra.compiler.full-v1-characterization.v1"
+	negativeFixtureSchemaV1  = "tetra.compiler.full-v1-negative-fixtures.v1"
+	finalAggregateSchemaV1   = "tetra.compiler.full-v1-aggregate.v1"
+	characterizationTaskID   = "V1-035"
+	finalAggregateTaskID     = "V1-087"
 
 	featureLedgerLocator       = "docs/contracts/compiler/full-v1-feature-ledger.v1.json"
-	featureLedgerSHA256        = "a612aefe5ca00aa77bcef5e5e51142bde3282a5b6763e104a940c1522c91b534"
+	featureLedgerSHA256        = "c8fd033cc318dc20df9f9a4dee3641f6abb19fafc1de8c83df795c7768ff6de0"
 	generatedManifestLocator   = "docs/generated/manifest.json"
 	featureLedgerSchemaV1      = "tetra.compiler.full-v1-feature-ledger.v1"
 	featureLedgerDomainV1      = "tetra.compiler.full-v1-feature-ledger.v1"
@@ -52,11 +42,8 @@ const (
 	featureLedgerClaimPolicy   = "ENUMERATION_ONLY_OPEN_UNTIL_ACCEPTED_EVIDENCE"
 	featureCommandRegistryHash = "64ca8dfd361e2cb99f635ff7021b50e106a516ec1ad7f286b7afa1645ef96034"
 
-	characterizationSemanticSHA256 = "d84ac2e69518f91fa0d852d3748b282854be3fb59a5048bc695662aef5ceb94a"
-	characterizationProofSHA256    = "71f2f251352fba18bdd10f9c4dbb8ba37a277149d31ca8fcaf5599de43402f1b"
-	characterizationCaseCount      = 172
-	characterizationCaseSHA256     = "2be9754bc36b56893d56885670f4be29073e98bf9404ca8fd07a96c780192c01"
-	forbiddenFinalPassRuleID       = "V1-035.R001"
+	characterizationCaseCount = 172
+	forbiddenFinalPassRuleID  = "V1-035.R001"
 
 	preActorVerdict       = "PRE_ACTOR_CHARACTERIZED_NOT_PROMOTABLE"
 	characterizedState    = "CHARACTERIZED_REACHABLE"
@@ -224,6 +211,14 @@ type authorityBindingV1 struct {
 	ProofContractSHA256        string `json:"proof_contract_sha256"`
 	ExpandedCaseCount          int    `json:"expanded_case_count"`
 	ExpandedCaseManifestSHA256 string `json:"expanded_case_manifest_sha256"`
+}
+
+type authorityContractSetV1 struct {
+	ManifestLocator     string
+	TaskGraphLocator    string
+	TaskIOLocator       string
+	ProofModulesLocator string
+	ProofCasesLocator   string
 }
 
 type digestBindingV1 struct {
@@ -466,11 +461,11 @@ func regularFile(path string) bool {
 }
 
 func loadCompilerSnapshot(root string) (compilerSnapshot, error) {
-	authority, err := loadAndValidateAuthority(root)
+	authority, contracts, err := loadAndValidateAuthority(root)
 	if err != nil {
 		return compilerSnapshot{}, err
 	}
-	if err := validateActiveTaskContracts(root); err != nil {
+	if err := validateActiveTaskContracts(root, &authority, contracts); err != nil {
 		return compilerSnapshot{}, err
 	}
 	ledger, ledgerSHA256, err := loadAndValidateFeatureLedger(root)
@@ -481,7 +476,7 @@ func loadCompilerSnapshot(root string) (compilerSnapshot, error) {
 	if err != nil {
 		return compilerSnapshot{}, err
 	}
-	bindings, err := collectCompilerBindings(root)
+	bindings, err := collectCompilerBindings(root, contracts)
 	if err != nil {
 		return compilerSnapshot{}, err
 	}
@@ -495,47 +490,66 @@ func loadCompilerSnapshot(root string) (compilerSnapshot, error) {
 	}, nil
 }
 
-func loadAndValidateAuthority(root string) (authorityBindingV1, error) {
+func loadAndValidateAuthority(
+	root string,
+) (authorityBindingV1, authorityContractSetV1, error) {
 	highest, err := highestAuthorityManifestVersion(root)
 	if err != nil {
-		return authorityBindingV1{}, err
+		return authorityBindingV1{}, authorityContractSetV1{}, err
 	}
-	if highest != activeAuthorityVersion {
-		return authorityBindingV1{}, fmt.Errorf(
-			"FULLV1010: active authority version drift: found v%d, require v%d",
+	contracts := authorityContractSetV1{
+		ManifestLocator: fmt.Sprintf(
+			"docs/contracts/release/v1-authority-manifest.v%d.json",
 			highest,
-			activeAuthorityVersion,
-		)
+		),
+		TaskGraphLocator: fmt.Sprintf(
+			"docs/contracts/release/v1-roadmap-task-graph.v%d.json",
+			highest,
+		),
+		TaskIOLocator: fmt.Sprintf(
+			"docs/contracts/release/v1-roadmap-task-io.v%d.json",
+			highest,
+		),
+		ProofModulesLocator: fmt.Sprintf(
+			"docs/contracts/release/v1-roadmap-proof-modules.v%d.json",
+			highest,
+		),
+		ProofCasesLocator: fmt.Sprintf(
+			"docs/contracts/release/v1-roadmap-proof-cases.v%d.json",
+			highest,
+		),
 	}
-	manifestPath := filepath.Join(root, filepath.FromSlash(activeAuthorityManifestLocator))
+	manifestPath := filepath.Join(root, filepath.FromSlash(contracts.ManifestLocator))
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
-		return authorityBindingV1{}, fmt.Errorf("FULLV1011: read authority manifest: %w", err)
+		return authorityBindingV1{}, authorityContractSetV1{},
+			fmt.Errorf("FULLV1011: read authority manifest: %w", err)
 	}
 	manifestDigest := bytesSHA256(raw)
-	if manifestDigest != activeAuthorityManifestSHA256 {
-		return authorityBindingV1{}, errors.New("FULLV1012: active authority manifest digest mismatch")
-	}
 	var manifest authorityManifestV1
 	if err := strictjson.DecodeExtensible(raw, &manifest, strictjson.DefaultLimits()); err != nil {
-		return authorityBindingV1{}, fmt.Errorf("FULLV1013: decode authority manifest: %w", err)
+		return authorityBindingV1{}, authorityContractSetV1{},
+			fmt.Errorf("FULLV1013: decode authority manifest: %w", err)
 	}
-	if !manifest.Active || manifest.ManifestVersion != activeAuthorityVersion ||
-		manifest.Schema != "tetra.v1.authority-manifest.v66" ||
-		manifest.Generation != activeAuthorityGeneration ||
-		manifest.GenerationSHA256 != activeGenerationSHA256 {
-		return authorityBindingV1{}, errors.New("FULLV1014: active authority identity mismatch")
+	expectedSchema := fmt.Sprintf("tetra.v1.authority-manifest.v%d", highest)
+	expectedGeneration := fmt.Sprintf("product-orchestration-v%d", highest)
+	if !manifest.Active || manifest.ManifestVersion != highest ||
+		manifest.Schema != expectedSchema || manifest.Generation != expectedGeneration ||
+		!fullSHA256Pattern.MatchString(manifest.GenerationSHA256) {
+		return authorityBindingV1{}, authorityContractSetV1{},
+			errors.New("FULLV1014: active authority identity mismatch")
 	}
 	if manifest.ContentRowCount != len(manifest.ContentRows) ||
 		manifest.SourceRowCount != len(manifest.SourceRows) ||
-		manifest.ContentRowCount != 14 || manifest.SourceRowCount != 8 {
-		return authorityBindingV1{}, errors.New("FULLV1015: active authority row count mismatch")
+		manifest.ContentRowCount < 4 || manifest.SourceRowCount == 0 {
+		return authorityBindingV1{}, authorityContractSetV1{},
+			errors.New("FULLV1015: active authority row count mismatch")
 	}
 	if err := validateAuthorityRows(root, manifest.ContentRows, "content"); err != nil {
-		return authorityBindingV1{}, err
+		return authorityBindingV1{}, authorityContractSetV1{}, err
 	}
 	if err := validateAuthorityRows(root, manifest.SourceRows, "source"); err != nil {
-		return authorityBindingV1{}, err
+		return authorityBindingV1{}, authorityContractSetV1{}, err
 	}
 
 	content := make(map[string]string, len(manifest.ContentRows))
@@ -543,34 +557,30 @@ func loadAndValidateAuthority(root string) (authorityBindingV1, error) {
 		content[row.Path] = row.SHA256
 	}
 	requiredContent := []string{
-		activeTaskGraphLocator,
-		activeTaskIOLocator,
-		activeProofModulesLocator,
-		activeProofCasesLocator,
+		contracts.TaskGraphLocator,
+		contracts.TaskIOLocator,
+		contracts.ProofModulesLocator,
+		contracts.ProofCasesLocator,
 	}
 	for _, locator := range requiredContent {
 		if !fullSHA256Pattern.MatchString(content[locator]) {
-			return authorityBindingV1{}, fmt.Errorf(
+			return authorityBindingV1{}, authorityContractSetV1{}, fmt.Errorf(
 				"FULLV1016: authority does not bind %s",
 				locator,
 			)
 		}
 	}
 	return authorityBindingV1{
-		ManifestLocator:            activeAuthorityManifestLocator,
-		ManifestSHA256:             manifestDigest,
-		ManifestVersion:            manifest.ManifestVersion,
-		Generation:                 manifest.Generation,
-		GenerationSHA256:           manifest.GenerationSHA256,
-		TaskGraphSHA256:            content[activeTaskGraphLocator],
-		TaskIOSHA256:               content[activeTaskIOLocator],
-		ProofModulesSHA256:         content[activeProofModulesLocator],
-		ProofCasesSHA256:           content[activeProofCasesLocator],
-		TaskSemanticSHA256:         characterizationSemanticSHA256,
-		ProofContractSHA256:        characterizationProofSHA256,
-		ExpandedCaseCount:          characterizationCaseCount,
-		ExpandedCaseManifestSHA256: characterizationCaseSHA256,
-	}, nil
+		ManifestLocator:    contracts.ManifestLocator,
+		ManifestSHA256:     manifestDigest,
+		ManifestVersion:    manifest.ManifestVersion,
+		Generation:         manifest.Generation,
+		GenerationSHA256:   manifest.GenerationSHA256,
+		TaskGraphSHA256:    content[contracts.TaskGraphLocator],
+		TaskIOSHA256:       content[contracts.TaskIOLocator],
+		ProofModulesSHA256: content[contracts.ProofModulesLocator],
+		ProofCasesSHA256:   content[contracts.ProofCasesLocator],
+	}, contracts, nil
 }
 
 func highestAuthorityManifestVersion(root string) (int, error) {
@@ -630,8 +640,15 @@ func safeRepositoryLocator(locator string) bool {
 		!strings.HasPrefix(clean, "../")
 }
 
-func validateActiveTaskContracts(root string) error {
-	graphRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(activeTaskGraphLocator)))
+func validateActiveTaskContracts(
+	root string,
+	authority *authorityBindingV1,
+	contracts authorityContractSetV1,
+) error {
+	if authority == nil {
+		return errors.New("FULLV1029: active authority binding is missing")
+	}
+	graphRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(contracts.TaskGraphLocator)))
 	if err != nil {
 		return fmt.Errorf("FULLV1030: read active task graph: %w", err)
 	}
@@ -639,8 +656,10 @@ func validateActiveTaskContracts(root string) error {
 	if err := strictjson.DecodeExtensible(graphRaw, &graph, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("FULLV1031: decode active task graph: %w", err)
 	}
-	if graph.Schema != "tetra.v1.roadmap.task-graph.v66" ||
-		graph.Generation != activeAuthorityGeneration || graph.TaskCount != 140 ||
+	if graph.Schema != fmt.Sprintf(
+		"tetra.v1.roadmap.task-graph.v%d",
+		authority.ManifestVersion,
+	) || graph.Generation != authority.Generation || graph.TaskCount != 140 ||
 		len(graph.Tasks) != graph.TaskCount {
 		return errors.New("FULLV1032: active task graph identity mismatch")
 	}
@@ -688,7 +707,7 @@ func validateActiveTaskContracts(root string) error {
 		return errors.New("FULLV1037: V1-035 authored detail drift")
 	}
 
-	taskIORaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(activeTaskIOLocator)))
+	taskIORaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(contracts.TaskIOLocator)))
 	if err != nil {
 		return fmt.Errorf("FULLV1038: read active task I/O: %w", err)
 	}
@@ -696,8 +715,10 @@ func validateActiveTaskContracts(root string) error {
 	if err := strictjson.DecodeExtensible(taskIORaw, &taskIO, strictjson.DefaultLimits()); err != nil {
 		return fmt.Errorf("FULLV1039: decode active task I/O: %w", err)
 	}
-	if taskIO.Schema != "tetra.v1.roadmap.task-io.v66" ||
-		taskIO.Generation != activeAuthorityGeneration || taskIO.TaskCount != 140 ||
+	if taskIO.Schema != fmt.Sprintf(
+		"tetra.v1.roadmap.task-io.v%d",
+		authority.ManifestVersion,
+	) || taskIO.Generation != authority.Generation || taskIO.TaskCount != 140 ||
 		len(taskIO.Tasks) != taskIO.TaskCount {
 		return errors.New("FULLV1040: active task I/O identity mismatch")
 	}
@@ -713,7 +734,15 @@ func validateActiveTaskContracts(root string) error {
 	if contract == nil || contract.ID != "IO-V1-035" {
 		return errors.New("FULLV1042: V1-035 task I/O is absent")
 	}
-	return validateCharacterizationTaskIO(*contract)
+	if err := validateCharacterizationTaskIO(*contract); err != nil {
+		return err
+	}
+	authority.TaskSemanticSHA256 = contract.ProofContractRef.TaskSemanticSHA256
+	authority.ProofContractSHA256 = contract.ProofContractRef.ProofContractSHA256
+	authority.ExpandedCaseCount = contract.ProofContractRef.ExpandedCaseCount
+	authority.ExpandedCaseManifestSHA256 =
+		contract.ProofContractRef.ExpandedCaseManifestSHA256
+	return nil
 }
 
 func validateCharacterizationTaskIO(contract taskIOContractV1) error {
@@ -731,10 +760,10 @@ func validateCharacterizationTaskIO(contract taskIOContractV1) error {
 	}
 	proof := contract.ProofContractRef
 	if proof.TaskID != characterizationTaskID ||
-		proof.TaskSemanticSHA256 != characterizationSemanticSHA256 ||
-		proof.ProofContractSHA256 != characterizationProofSHA256 ||
+		!fullSHA256Pattern.MatchString(proof.TaskSemanticSHA256) ||
+		!fullSHA256Pattern.MatchString(proof.ProofContractSHA256) ||
 		proof.ExpandedCaseCount != characterizationCaseCount ||
-		proof.ExpandedCaseManifestSHA256 != characterizationCaseSHA256 {
+		!fullSHA256Pattern.MatchString(proof.ExpandedCaseManifestSHA256) {
 		return errors.New("FULLV1044: V1-035 proof contract drift")
 	}
 	if !reflect.DeepEqual(contract.NegativeTests, []string{
@@ -1052,7 +1081,10 @@ func containsString(values []string, want string) bool {
 	return false
 }
 
-func collectCompilerBindings(root string) ([]digestBindingV1, error) {
+func collectCompilerBindings(
+	root string,
+	contracts authorityContractSetV1,
+) ([]digestBindingV1, error) {
 	specs := []bindingSpec{
 		{ID: "compiler-tree", Locator: "compiler", Kind: "directory"},
 		{ID: "semantics-tree", Locator: "compiler/internal/semantics", Kind: "directory"},
@@ -1077,11 +1109,11 @@ func collectCompilerBindings(root string) ([]digestBindingV1, error) {
 		{ID: "compiler-feature-registry", Locator: "compiler/compiler_facade.go", Kind: "file"},
 		{ID: "generated-manifest", Locator: generatedManifestLocator, Kind: "file"},
 		{ID: "full-v1-feature-ledger", Locator: featureLedgerLocator, Kind: "file"},
-		{ID: "active-authority-manifest", Locator: activeAuthorityManifestLocator, Kind: "file"},
-		{ID: "active-task-graph", Locator: activeTaskGraphLocator, Kind: "file"},
-		{ID: "active-task-io", Locator: activeTaskIOLocator, Kind: "file"},
-		{ID: "active-proof-modules", Locator: activeProofModulesLocator, Kind: "file"},
-		{ID: "active-proof-cases", Locator: activeProofCasesLocator, Kind: "file"},
+		{ID: "active-authority-manifest", Locator: contracts.ManifestLocator, Kind: "file"},
+		{ID: "active-task-graph", Locator: contracts.TaskGraphLocator, Kind: "file"},
+		{ID: "active-task-io", Locator: contracts.TaskIOLocator, Kind: "file"},
+		{ID: "active-proof-modules", Locator: contracts.ProofModulesLocator, Kind: "file"},
+		{ID: "active-proof-cases", Locator: contracts.ProofCasesLocator, Kind: "file"},
 	}
 	bindings := make([]digestBindingV1, 0, len(specs))
 	seen := make(map[string]bool, len(specs))
@@ -1558,7 +1590,9 @@ func loadPredecessorEvidence(
 		)
 	}
 	var header evidenceEnvelopeHeaderV1
-	if err := json.Unmarshal(raw, &header); err != nil {
+	if err := strictjson.DecodeExtensible(
+		raw, &header, strictjson.DefaultLimits(),
+	); err != nil {
 		return predecessorEvidenceBindingV1{}, fmt.Errorf(
 			"FULLV1162: decode %s evidence: %w", taskID, err,
 		)

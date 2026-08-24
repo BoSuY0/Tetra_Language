@@ -298,13 +298,21 @@ func activeLaunchReceiptFixtureV15(
 			resourceReceipt.DescriptorTableSHA256,
 		),
 		"bootstrap_capability_identity_sha256s": identities,
-		"controller_identity_sha256":            digestTextV1(resourceEnvelope.ControllerIdentitySHA256),
-		"capture_worker_identity_sha256":        digestTextV1(resourceEnvelope.WorkerIdentitySHA256),
-		"candidate_identity_sha256":             digestTextV1(resourceEnvelope.CandidateIdentitySHA256),
-		"proc_binding_sha256":                   digestTextV1(resourceReceipt.ProcBindingSHA256),
-		"proc_transfer_channel_pair_sha256":     digestTextV1(resourceReceipt.ProcTransferChannelPairSHA256),
-		"pre_envelope_sensitive_rights_count":   0,
-		"capability_release_stage":              "AFTER_CAPTURE_READY_ACCEPTED",
+		"controller_identity_sha256": digestTextV1(
+			resourceEnvelope.ControllerIdentitySHA256,
+		),
+		"capture_worker_identity_sha256": digestTextV1(
+			resourceEnvelope.WorkerIdentitySHA256,
+		),
+		"candidate_identity_sha256": digestTextV1(
+			resourceEnvelope.CandidateIdentitySHA256,
+		),
+		"proc_binding_sha256": digestTextV1(resourceReceipt.ProcBindingSHA256),
+		"proc_transfer_channel_pair_sha256": digestTextV1(
+			resourceReceipt.ProcTransferChannelPairSHA256,
+		),
+		"pre_envelope_sensitive_rights_count": 0,
+		"capability_release_stage":            "AFTER_CAPTURE_READY_ACCEPTED",
 	}
 	for _, source := range []map[string]any{
 		traceFields,
@@ -502,7 +510,10 @@ func activeRawEvidenceOutputEnvelopeV15(
 		"controller_launch_receipt_sha256":     digestTextV1(launchSHA256),
 		"trace_receipt_pair_sha256":            digestTextV1(traceSHA256),
 		"capture_ready_sha256":                 captureReadyText,
-		"terminal_deadline_monotonic_ns_u64":   strconv.FormatUint(ready.TerminalDeadlineMonotonicNS, 10),
+		"terminal_deadline_monotonic_ns_u64": strconv.FormatUint(
+			ready.TerminalDeadlineMonotonicNS,
+			10,
+		),
 		"worker_control_channel_closed_before_capture": true,
 		"proc_exchange_root_sha256":                    procExchangeText,
 		"worker_proc_ready_sha256":                     workerProcReadyText,
@@ -603,17 +614,20 @@ func activeRawEvidenceOutputEnvelopeV15(
 		"declared_output_receipts":             []string{"TRACE", "L", "M", "S", "E", "X"},
 		"raw_bundle_sha256":                    hexDigestV6(bundle),
 		"raw_bundle_bytes_u64":                 "3510272",
-		"raw_logical_bytes_u64":                strconv.FormatUint(binary.LittleEndian.Uint64(bundle[64:72]), 10),
-		"raw_object_count":                     14,
-		"raw_evidence_root_sha256":             digestTextV1(rawEvidenceRootSHA256),
-		"raw_bundle_final_state_sha256":        hexDigestV6([]byte("active-v15-bundle-final")),
-		"capture_report_final_state_sha256":    hexDigestV6([]byte("active-v15-capture-final")),
-		"descriptor_close_proof_sha256":        digestTextV1(descriptorCloseSHA256),
-		"old_mm_revocation_probe_sha256":       digestTextV1(oldMMRevocationSHA256),
-		"raw_evidence_sealed_before_verdict":   true,
-		"domain_verdict_emitted":               false,
-		"captured_monotonic_ns_u64":            "1",
-		"promotion_eligible":                   false,
+		"raw_logical_bytes_u64": strconv.FormatUint(
+			binary.LittleEndian.Uint64(bundle[64:72]),
+			10,
+		),
+		"raw_object_count":                   14,
+		"raw_evidence_root_sha256":           digestTextV1(rawEvidenceRootSHA256),
+		"raw_bundle_final_state_sha256":      hexDigestV6([]byte("active-v15-bundle-final")),
+		"capture_report_final_state_sha256":  hexDigestV6([]byte("active-v15-capture-final")),
+		"descriptor_close_proof_sha256":      digestTextV1(descriptorCloseSHA256),
+		"old_mm_revocation_probe_sha256":     digestTextV1(oldMMRevocationSHA256),
+		"raw_evidence_sealed_before_verdict": true,
+		"domain_verdict_emitted":             false,
+		"captured_monotonic_ns_u64":          "1",
+		"promotion_eligible":                 false,
 	})
 	raw, _, err := BuildRawEvidenceOutputEnvelopeV15(contract, bundle, y2)
 	if err != nil {
@@ -967,17 +981,27 @@ func activeBootstrapReservationFieldsV15(
 	}
 	candidatePolicy, _ := contract.Digest("candidate_seccomp_profile_sha256")
 	return map[string]any{
-		"candidate_private_sink_reservation_sha256":           digestTextV1(reservationSHA256),
-		"candidate_receipt_sink_adoption_sha256":              digestTextV1(adoptionSHA256),
-		"candidate_receipt_seal_readback_hex":                 hex.EncodeToString(readbackWire),
-		"candidate_receipt_seal_readback_sha256":              digestTextV1(readbackSHA256),
-		"bootstrap_capability_commit_sha256":                  digestTextV1(readback.BootstrapCommitSHA256),
-		"bootstrap_capability_identity_sha256s":               append([]string(nil), identities...),
-		"bootstrap_reservation_replay_profile":                launchReceiptV13ProfileFixture(t, "bootstrap_reservation_replay_profile"),
-		"bootstrap_capability_transaction_status":             "READY_ACCEPTED_BOTH_PREPARED_BOTH_COMMITTED",
-		"bootstrap_capability_packet_order":                   append([]string(nil), bootstrapCapabilityPacketOrderV10...),
-		"candidate_receipt_sealed_before_proc_open":           true,
-		"proc_binding_received_monotonic_ns_u64":              strconv.FormatUint(readback.ObservationCompletedNS+1, 10),
+		"candidate_private_sink_reservation_sha256": digestTextV1(reservationSHA256),
+		"candidate_receipt_sink_adoption_sha256":    digestTextV1(adoptionSHA256),
+		"candidate_receipt_seal_readback_hex":       hex.EncodeToString(readbackWire),
+		"candidate_receipt_seal_readback_sha256":    digestTextV1(readbackSHA256),
+		"bootstrap_capability_commit_sha256": digestTextV1(
+			readback.BootstrapCommitSHA256,
+		),
+		"bootstrap_capability_identity_sha256s": append([]string(nil), identities...),
+		"bootstrap_reservation_replay_profile": launchReceiptV13ProfileFixture(
+			t,
+			"bootstrap_reservation_replay_profile",
+		),
+		"bootstrap_capability_transaction_status": "READY_ACCEPTED_BOTH_PREPARED_BOTH_COMMITTED",
+		"bootstrap_capability_packet_order": append(
+			[]string(nil),
+			bootstrapCapabilityPacketOrderV10...),
+		"candidate_receipt_sealed_before_proc_open": true,
+		"proc_binding_received_monotonic_ns_u64": strconv.FormatUint(
+			readback.ObservationCompletedNS+1,
+			10,
+		),
 		"candidate_seccomp_profile_sha256":                    digestTextV1(candidatePolicy),
 		"terminal_callsite_manifest_sha256":                   digestTextV1(manifestSHA256),
 		"candidate_control_channel_closed_before_receipt_use": true,

@@ -1,6 +1,8 @@
 package compiler_test
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -8,16 +10,40 @@ import (
 	"tetra_language/compiler/internal/testkit"
 )
 
+var surfaceSceneSession = compiler.NewIncrementalBuildSession()
+var surfaceSceneRoot string
+
+func TestMain(m *testing.M) {
+	root, err := os.MkdirTemp("", "tetra-surface-scene-tests-")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create Surface scene test root: %v\n", err)
+		os.Exit(1)
+	}
+	surfaceSceneRoot = root
+	exitCode := m.Run()
+	if err := os.RemoveAll(root); err != nil {
+		fmt.Fprintf(os.Stderr, "remove Surface scene test root %s: %v\n", root, err)
+		if exitCode == 0 {
+			exitCode = 1
+		}
+	}
+	os.Exit(exitCode)
+}
+
 func buildAndRunSurfaceScene(t *testing.T, src string) (string, int) {
 	t.Helper()
-	tmp := t.TempDir()
-	testkit.WriteFiles(t, tmp, map[string]string{"app/main.t4": src})
-	entry := filepath.Join(tmp, "app", "main.t4")
-	out := filepath.Join(tmp, "surface-scene")
-	if _, err := compiler.BuildFileWithStatsOpt(entry, out, "linux-x64", compiler.BuildOptions{
-		DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},
-		Jobs:            1,
-	}); err != nil {
+	testkit.WriteFiles(t, surfaceSceneRoot, map[string]string{"app/main.t4": src})
+	entry := filepath.Join(surfaceSceneRoot, "app", "main.t4")
+	out := filepath.Join(surfaceSceneRoot, "surface-scene")
+	if _, err := surfaceSceneSession.BuildFileWithStatsOpt(
+		entry,
+		out,
+		"linux-x64",
+		compiler.BuildOptions{
+			DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},
+			Jobs:            1,
+		},
+	); err != nil {
 		t.Fatalf("build Surface scene runtime program: %v", err)
 	}
 	return runBinary(t, out)

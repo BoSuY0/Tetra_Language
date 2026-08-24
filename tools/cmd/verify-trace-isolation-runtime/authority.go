@@ -40,11 +40,19 @@ func prepareAuthority(options authorityOptions) error {
 }
 
 func buildRuntimeAuthority(repository string, options authorityOptions) (runtimeAuthority, error) {
-	manifest, err := artifactForPath(runtimeAuthorityManifestPath, filepath.Join(repository, runtimeAuthorityManifestPath), 1<<20)
+	manifest, err := artifactForPath(
+		runtimeAuthorityManifestPath,
+		filepath.Join(repository, runtimeAuthorityManifestPath),
+		1<<20,
+	)
 	if err != nil {
 		return runtimeAuthority{}, err
 	}
-	capabilities, err := artifactForPath(runtimeCapabilitiesPath, filepath.Join(repository, runtimeCapabilitiesPath), 4<<20)
+	capabilities, err := artifactForPath(
+		runtimeCapabilitiesPath,
+		filepath.Join(repository, runtimeCapabilitiesPath),
+		4<<20,
+	)
 	if err != nil {
 		return runtimeAuthority{}, err
 	}
@@ -78,7 +86,12 @@ func buildRuntimeAuthority(repository string, options authorityOptions) (runtime
 		Bytes:  uint64(len(capabilityRaw)),
 		SHA256: digestRuntimeBytes(capabilityRaw),
 	}
-	capability, err := validateRuntimeCapability(capabilityRaw, qemu.SHA256, options.Now, options.AllowFixtures)
+	capability, err := validateRuntimeCapability(
+		capabilityRaw,
+		qemu.SHA256,
+		options.Now,
+		options.AllowFixtures,
+	)
 	if err != nil {
 		return runtimeAuthority{}, err
 	}
@@ -116,7 +129,10 @@ func buildRuntimeAuthority(repository string, options authorityOptions) (runtime
 	if len(combinedRaw) != len(baseRaw)+len(overlayRaw) ||
 		!bytes.Equal(combinedRaw[:len(baseRaw)], baseRaw) ||
 		!bytes.Equal(combinedRaw[len(baseRaw):], overlayRaw) {
-		return runtimeAuthority{}, failRuntime("RUNTIME_INITRAMFS_PREFIX_MISMATCH", options.CombinedInitramfs)
+		return runtimeAuthority{}, failRuntime(
+			"RUNTIME_INITRAMFS_PREFIX_MISMATCH",
+			options.CombinedInitramfs,
+		)
 	}
 	entries, err := parseRuntimeOverlay(overlayRaw)
 	if err != nil {
@@ -133,7 +149,11 @@ func buildRuntimeAuthority(repository string, options authorityOptions) (runtime
 	}
 	runtimeSources := make([]artifactIdentity, 0, 2)
 	for _, relative := range []string{runtimeGuestSourcePath, runtimeRoleSourcePath} {
-		artifact, artifactErr := artifactForPath(relative, filepath.Join(repository, relative), 4<<20)
+		artifact, artifactErr := artifactForPath(
+			relative,
+			filepath.Join(repository, relative),
+			4<<20,
+		)
 		if artifactErr != nil {
 			return runtimeAuthority{}, artifactErr
 		}
@@ -155,8 +175,14 @@ func buildRuntimeAuthority(repository string, options authorityOptions) (runtime
 	for _, name := range []string{
 		"authority.go", "cpio.go", "io.go", "main.go", "receipt.go", "types.go", "verify.go",
 	} {
-		relative := filepath.ToSlash(filepath.Join("tools/cmd/verify-trace-isolation-runtime", name))
-		artifact, artifactErr := artifactForPath(relative, filepath.Join(repository, filepath.FromSlash(relative)), 4<<20)
+		relative := filepath.ToSlash(
+			filepath.Join("tools/cmd/verify-trace-isolation-runtime", name),
+		)
+		artifact, artifactErr := artifactForPath(
+			relative,
+			filepath.Join(repository, filepath.FromSlash(relative)),
+			4<<20,
+		)
 		if artifactErr != nil {
 			return runtimeAuthority{}, artifactErr
 		}
@@ -212,15 +238,22 @@ func validateActiveRuntimeAuthority(repository string) error {
 	begin := bytes.Index(profileDocument, profileBegin)
 	end := bytes.Index(profileDocument, profileEnd)
 	if begin < 0 || end < 0 || begin+len(profileBegin) > end ||
-		bytes.Count(profileDocument, profileBegin) != 1 || bytes.Count(profileDocument, profileEnd) != 1 {
+		bytes.Count(
+			profileDocument,
+			profileBegin,
+		) != 1 || bytes.Count(profileDocument, profileEnd) != 1 {
 		return failRuntime("MACHINE_PROFILE_PREIMAGE_INVALID", runtimeHarnessPath)
 	}
 	profile := profileDocument[begin+len(profileBegin) : end]
-	if len(profile) != 347 || len(profile) == 0 || profile[len(profile)-1] != '\n' || bytes.Contains(profile, []byte{'\r'}) ||
+	if len(profile) != 347 || len(profile) == 0 || profile[len(profile)-1] != '\n' ||
+		bytes.Contains(profile, []byte{'\r'}) ||
 		digestRuntimeBytes(profile) != runtimeMachineProfileSHA256 {
 		return failRuntime("MACHINE_PROFILE_PREIMAGE_INVALID", runtimeHarnessPath)
 	}
-	manifestRaw, err := readRuntimeRegular(filepath.Join(repository, runtimeAuthorityManifestPath), 1<<20)
+	manifestRaw, err := readRuntimeRegular(
+		filepath.Join(repository, runtimeAuthorityManifestPath),
+		1<<20,
+	)
 	if err != nil {
 		return err
 	}
@@ -243,7 +276,10 @@ func validateActiveRuntimeAuthority(repository string) error {
 		manifest.ContentRowCount != len(manifest.ContentRows) {
 		return failRuntime("AUTHORITY_MANIFEST_MISMATCH", runtimeAuthorityManifestPath)
 	}
-	capabilityRaw, err := readRuntimeRegular(filepath.Join(repository, runtimeCapabilitiesPath), 4<<20)
+	capabilityRaw, err := readRuntimeRegular(
+		filepath.Join(repository, runtimeCapabilitiesPath),
+		4<<20,
+	)
 	if err != nil {
 		return err
 	}
@@ -291,14 +327,21 @@ func validateActiveRuntimeAuthority(repository string) error {
 	if matches != 1 {
 		return failRuntime("CAPABILITY_AUTHORITY_AMBIGUOUS", runtimeCapabilityID)
 	}
-	registryArtifact, err := artifactForPath(runtimeBackendRegistryPath, filepath.Join(repository, runtimeBackendRegistryPath), 1<<20)
+	registryArtifact, err := artifactForPath(
+		runtimeBackendRegistryPath,
+		filepath.Join(repository, runtimeBackendRegistryPath),
+		1<<20,
+	)
 	if err != nil {
 		return err
 	}
 	if registryArtifact.SHA256 != runtimeQEMURegistrySHA256 {
 		return failRuntime("QEMU_BACKEND_AUTHORITY_MISMATCH", "registry digest")
 	}
-	registryRaw, err := readRuntimeRegular(filepath.Join(repository, runtimeBackendRegistryPath), 1<<20)
+	registryRaw, err := readRuntimeRegular(
+		filepath.Join(repository, runtimeBackendRegistryPath),
+		1<<20,
+	)
 	if err != nil {
 		return err
 	}
@@ -328,7 +371,8 @@ func validateActiveRuntimeAuthority(repository string) error {
 	if err := decodeExtensibleJSON(registryRaw, &registry); err != nil {
 		return err
 	}
-	if registry.Schema != "tetra.release.vmm-backend-registry.v1" || registry.DecisionID != runtimeDecisionID ||
+	if registry.Schema != "tetra.release.vmm-backend-registry.v1" ||
+		registry.DecisionID != runtimeDecisionID ||
 		registry.RowCount != len(registry.Rows) {
 		return failRuntime("QEMU_BACKEND_AUTHORITY_MISMATCH", "registry identity")
 	}
@@ -349,7 +393,11 @@ func validateActiveRuntimeAuthority(repository string) error {
 	if rowMatches != 1 {
 		return failRuntime("QEMU_BACKEND_AUTHORITY_MISMATCH", "registry row cardinality")
 	}
-	patchArtifact, err := artifactForPath(runtimeQEMUPatchPath, filepath.Join(repository, runtimeQEMUPatchPath), 8<<20)
+	patchArtifact, err := artifactForPath(
+		runtimeQEMUPatchPath,
+		filepath.Join(repository, runtimeQEMUPatchPath),
+		8<<20,
+	)
 	if err != nil {
 		return err
 	}
@@ -359,7 +407,12 @@ func validateActiveRuntimeAuthority(repository string) error {
 	return nil
 }
 
-func validateRuntimeCapability(raw []byte, qemuSHA string, now time.Time, allowFixtures bool) (externalCapabilityReceipt, error) {
+func validateRuntimeCapability(
+	raw []byte,
+	qemuSHA string,
+	now time.Time,
+	allowFixtures bool,
+) (externalCapabilityReceipt, error) {
 	var receipt externalCapabilityReceipt
 	if err := decodeStrictJSON(raw, &receipt); err != nil {
 		return receipt, err
@@ -373,7 +426,10 @@ func validateRuntimeCapability(raw []byte, qemuSHA string, now time.Time, allowF
 	if !equalStringSet(receipt.CredentialNames, []string{
 		"TETRA_QEMU_CAPABILITY_RECEIPT", "TETRA_QEMU_X86_64",
 	}) || !equalStringSet(receipt.AuthorizationClasses, []string{"external-compute-lease"}) {
-		return receipt, failRuntime("CAPABILITY_PROFILE_MISMATCH", "credential or authorization class")
+		return receipt, failRuntime(
+			"CAPABILITY_PROFILE_MISMATCH",
+			"credential or authorization class",
+		)
 	}
 	issued, err := time.Parse(time.RFC3339, receipt.IssuedAt)
 	if err != nil {
@@ -427,16 +483,23 @@ func validateRuntimeCapability(raw []byte, qemuSHA string, now time.Time, allowF
 	return receipt, nil
 }
 
-func validateTraceBuildReceipt(repository string, receipt traceBuildReceipt) (string, map[string]artifactIdentity, artifactIdentity, error) {
+func validateTraceBuildReceipt(
+	repository string,
+	receipt traceBuildReceipt,
+) (string, map[string]artifactIdentity, artifactIdentity, error) {
 	if receipt.Schema != "tetra.security.trace-isolation-build.v1" || receipt.SchemaVersion != 1 ||
 		receipt.TaskID != "V1-041T" || receipt.ClaimScope != "STATIC_BUILD_CONSISTENCY_ONLY" ||
 		receipt.KernelSource.SourceID != "SL-LINUX-6_18_38" || receipt.KernelSource.Version != "6.18.38" ||
 		receipt.KernelSource.ArchiveBytes <= 0 || receipt.KernelSource.ArchiveSHA256 != runtimeLinuxSourceSHA256 {
-		return "", nil, artifactIdentity{}, failRuntime("BUILD_RECEIPT_IDENTITY_MISMATCH", receipt.Schema)
+		return "", nil, artifactIdentity{}, failRuntime(
+			"BUILD_RECEIPT_IDENTITY_MISMATCH",
+			receipt.Schema,
+		)
 	}
 	if receipt.Build.NetworkPolicy != "DENY" || receipt.Build.CleanRootCount != 2 || !receipt.Build.DoubleClean ||
 		receipt.Build.ModuleCount != 0 || !receipt.Build.ConfigEqual || !receipt.Build.KernelEqual ||
-		!receipt.Build.InitramfsEqual || !receipt.Build.ManifestEqual || receipt.Build.Jobs != 16 {
+		!receipt.Build.InitramfsEqual || !receipt.Build.ManifestEqual ||
+		receipt.Build.Jobs != 16 {
 		return "", nil, artifactIdentity{}, failRuntime("BUILD_RECEIPT_POLICY_MISMATCH", "build")
 	}
 	expectedBuildEnvironment := map[string]string{
@@ -450,22 +513,39 @@ func validateTraceBuildReceipt(repository string, receipt traceBuildReceipt) (st
 		receipt.Build.Argv[4] != "--double-clean" || receipt.Build.Argv[5] != "--source" ||
 		receipt.Build.Argv[6] == "" || receipt.Build.Argv[7] != "--out" || receipt.Build.Argv[8] == "" ||
 		len(receipt.Build.Environment) != len(expectedBuildEnvironment) {
-		return "", nil, artifactIdentity{}, failRuntime("BUILD_RECEIPT_POLICY_MISMATCH", "argv or environment")
+		return "", nil, artifactIdentity{}, failRuntime(
+			"BUILD_RECEIPT_POLICY_MISMATCH",
+			"argv or environment",
+		)
 	}
 	for name, value := range expectedBuildEnvironment {
 		if receipt.Build.Environment[name] != value {
-			return "", nil, artifactIdentity{}, failRuntime("BUILD_RECEIPT_POLICY_MISMATCH", "environment "+name)
+			return "", nil, artifactIdentity{}, failRuntime(
+				"BUILD_RECEIPT_POLICY_MISMATCH",
+				"environment "+name,
+			)
 		}
 	}
 	if !equalStringSet(receipt.Nonclaims, []string{
 		"NO_BOOT_OR_RUNTIME_ISOLATION_CLAIM", "NO_HARDWARE_QUALIFICATION_CLAIM",
 	}) {
-		return "", nil, artifactIdentity{}, failRuntime("BUILD_RECEIPT_POLICY_MISMATCH", "nonclaims")
+		return "", nil, artifactIdentity{}, failRuntime(
+			"BUILD_RECEIPT_POLICY_MISMATCH",
+			"nonclaims",
+		)
 	}
-	if receipt.ToolchainLock.Path != runtimeToolchainPath || receipt.ToolchainLock.LaneKind != "LINUX_TRACE_KERNEL_NATIVE" {
-		return "", nil, artifactIdentity{}, failRuntime("TOOLCHAIN_LOCK_MISMATCH", receipt.ToolchainLock.Path)
+	if receipt.ToolchainLock.Path != runtimeToolchainPath ||
+		receipt.ToolchainLock.LaneKind != "LINUX_TRACE_KERNEL_NATIVE" {
+		return "", nil, artifactIdentity{}, failRuntime(
+			"TOOLCHAIN_LOCK_MISMATCH",
+			receipt.ToolchainLock.Path,
+		)
 	}
-	toolchain, err := artifactForPath(runtimeToolchainPath, filepath.Join(repository, runtimeToolchainPath), 8<<20)
+	toolchain, err := artifactForPath(
+		runtimeToolchainPath,
+		filepath.Join(repository, runtimeToolchainPath),
+		8<<20,
+	)
 	if err != nil {
 		return "", nil, artifactIdentity{}, err
 	}
@@ -500,12 +580,16 @@ func validateTraceBuildReceipt(repository string, receipt traceBuildReceipt) (st
 		if lane.LaneKind == "LINUX_TRACE_KERNEL_NATIVE" {
 			laneMatches++
 			if lane.RowID != receipt.ToolchainLock.LaneRowID {
-				return "", nil, artifactIdentity{}, failRuntime("TOOLCHAIN_LOCK_MISMATCH", "lane row")
+				return "", nil, artifactIdentity{}, failRuntime(
+					"TOOLCHAIN_LOCK_MISMATCH",
+					"lane row",
+				)
 			}
 		}
 	}
 	if lock.Schema != "tetra.release.toolchain-lock.v2" || lock.SchemaVersion != 2 || lock.LockID != receipt.ToolchainLock.LockID ||
-		lock.LaneCount != len(lock.Lanes) || laneMatches != 1 {
+		lock.LaneCount != len(lock.Lanes) ||
+		laneMatches != 1 {
 		return "", nil, artifactIdentity{}, failRuntime("TOOLCHAIN_LOCK_MISMATCH", "lock identity")
 	}
 
@@ -516,7 +600,10 @@ func validateTraceBuildReceipt(repository string, receipt traceBuildReceipt) (st
 		runtimeBaseInitramfsPath,
 	}
 	if len(receipt.Outputs) != len(expectedOutputs) {
-		return "", nil, artifactIdentity{}, failRuntime("BUILD_OUTPUT_SET_MISMATCH", fmt.Sprint(len(receipt.Outputs)))
+		return "", nil, artifactIdentity{}, failRuntime(
+			"BUILD_OUTPUT_SET_MISMATCH",
+			fmt.Sprint(len(receipt.Outputs)),
+		)
 	}
 	outputs := make(map[string]artifactIdentity, len(receipt.Outputs))
 	for index, row := range receipt.Outputs {
@@ -526,13 +613,20 @@ func validateTraceBuildReceipt(repository string, receipt traceBuildReceipt) (st
 		if _, err := decodeHexExact(row.SHA256, 32, "build output"); err != nil {
 			return "", nil, artifactIdentity{}, err
 		}
-		outputs[row.Path] = artifactIdentity{Path: row.Path, Bytes: uint64(row.Bytes), SHA256: row.SHA256}
+		outputs[row.Path] = artifactIdentity{
+			Path:   row.Path,
+			Bytes:  uint64(row.Bytes),
+			SHA256: row.SHA256,
+		}
 		actual, err := artifactForPath(row.Path, filepath.Join(repository, row.Path), 256<<20)
 		if err != nil {
 			return "", nil, artifactIdentity{}, err
 		}
 		if actual != outputs[row.Path] {
-			return "", nil, artifactIdentity{}, failRuntime("BUILD_OUTPUT_DIGEST_MISMATCH", row.Path)
+			return "", nil, artifactIdentity{}, failRuntime(
+				"BUILD_OUTPUT_DIGEST_MISMATCH",
+				row.Path,
+			)
 		}
 	}
 	if err := validateRuntimePinnedConfig(filepath.Join(repository, runtimeConfigPath)); err != nil {
@@ -560,7 +654,10 @@ func validateTraceBuildReceipt(repository string, receipt traceBuildReceipt) (st
 		"tools/cmd/verify-trace-isolation-build/verify.go",
 	}
 	if len(receipt.Inputs) != len(expectedInputs) {
-		return "", nil, artifactIdentity{}, failRuntime("BUILD_INPUT_SET_MISMATCH", fmt.Sprint(len(receipt.Inputs)))
+		return "", nil, artifactIdentity{}, failRuntime(
+			"BUILD_INPUT_SET_MISMATCH",
+			fmt.Sprint(len(receipt.Inputs)),
+		)
 	}
 	patchDigest := ""
 	for index, row := range receipt.Inputs {
@@ -579,23 +676,57 @@ func validateTraceBuildReceipt(repository string, receipt traceBuildReceipt) (st
 		}
 	}
 	if patchDigest == "" {
-		return "", nil, artifactIdentity{}, failRuntime("BUILD_INPUT_SET_MISMATCH", "trace patch absent")
+		return "", nil, artifactIdentity{}, failRuntime(
+			"BUILD_INPUT_SET_MISMATCH",
+			"trace patch absent",
+		)
 	}
 	hookDigest := outputs["reports/v1_0/security/trace-isolation-hook-manifest.v1.json"].SHA256
 	bundleDigest := ""
 	expectedProjections := []buildProjection{
-		{Ordinal: 0, Name: "LINUX_TRACE_ISOLATION_V1", Bytes: 1677, SHA256: "298fa5b02eb3db265080db937cdc70e49cd322eacd1be396521c715375fa5f7f"},
-		{Ordinal: 1, Name: "TRACE_ISOLATION_HOOKS_V1", Bytes: 2595, SHA256: "179f19099dd4623c34eb34d39d1dbff96df27114064ca3c7794ab1d64b04d7f1"},
-		{Ordinal: 2, Name: "TRACE_ISOLATION_CONFIG_POLICY_V1", Bytes: 1419, SHA256: "5093142fe2366cd702df6995f47024637dc2c0b505d1a0e7c0425ae0d7bb5b7b"},
-		{Ordinal: 3, Name: "TRACE_ISOLATION_RECEIPT_HASHES_V1", Bytes: 1453, SHA256: "95dbe378a59cccd9184c6bd9dcd6c3683e3160fb4441b169786e59aa057cbd69"},
-		{Ordinal: 4, Name: "TRACE_ISOLATION_BUNDLE_V1", Bytes: 679, SHA256: runtimeBundleProjectionSHA256},
+		{
+			Ordinal: 0,
+			Name:    "LINUX_TRACE_ISOLATION_V1",
+			Bytes:   1677,
+			SHA256:  "298fa5b02eb3db265080db937cdc70e49cd322eacd1be396521c715375fa5f7f",
+		},
+		{
+			Ordinal: 1,
+			Name:    "TRACE_ISOLATION_HOOKS_V1",
+			Bytes:   2595,
+			SHA256:  "179f19099dd4623c34eb34d39d1dbff96df27114064ca3c7794ab1d64b04d7f1",
+		},
+		{
+			Ordinal: 2,
+			Name:    "TRACE_ISOLATION_CONFIG_POLICY_V1",
+			Bytes:   1419,
+			SHA256:  "5093142fe2366cd702df6995f47024637dc2c0b505d1a0e7c0425ae0d7bb5b7b",
+		},
+		{
+			Ordinal: 3,
+			Name:    "TRACE_ISOLATION_RECEIPT_HASHES_V1",
+			Bytes:   1453,
+			SHA256:  "95dbe378a59cccd9184c6bd9dcd6c3683e3160fb4441b169786e59aa057cbd69",
+		},
+		{
+			Ordinal: 4,
+			Name:    "TRACE_ISOLATION_BUNDLE_V1",
+			Bytes:   679,
+			SHA256:  runtimeBundleProjectionSHA256,
+		},
 	}
 	if len(receipt.Projections) != len(expectedProjections) {
-		return "", nil, artifactIdentity{}, failRuntime("BUILD_PROJECTION_SET_MISMATCH", fmt.Sprint(len(receipt.Projections)))
+		return "", nil, artifactIdentity{}, failRuntime(
+			"BUILD_PROJECTION_SET_MISMATCH",
+			fmt.Sprint(len(receipt.Projections)),
+		)
 	}
 	for index, row := range receipt.Projections {
 		if row != expectedProjections[index] {
-			return "", nil, artifactIdentity{}, failRuntime("BUILD_PROJECTION_SET_MISMATCH", row.Name)
+			return "", nil, artifactIdentity{}, failRuntime(
+				"BUILD_PROJECTION_SET_MISMATCH",
+				row.Name,
+			)
 		}
 		if row.Name == "TRACE_ISOLATION_BUNDLE_V1" {
 			bundleDigest = row.SHA256

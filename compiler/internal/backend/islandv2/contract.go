@@ -20,7 +20,8 @@ func ValidateCodegenTarget(target string, funcs []ir.IRFunc) error {
 				continue
 			}
 			return fmt.Errorf(
-				"%s target %q cannot lower %s in function %q until its exact TD-004-I physical binding is active",
+				"%s target %q cannot lower %s in function %q until its exact TD-004-I physical bindi"+
+					"ng is active",
 				UnavailableDiagnosticV1,
 				target,
 				IslandInstructionName(instr.Kind),

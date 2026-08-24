@@ -17,7 +17,9 @@ func TestDomainOwnerTypedOwnerDirectoryResolvesSixClasses(t *testing.T) {
 		runtimeabi.MemoryTypedOwnerResolverSurfaceRenderV2,
 		runtimeabi.MemoryTypedOwnerResolverSurfaceTextV2,
 	}
-	arenas := make(map[runtimeabi.MemoryTypedOwnerResolverClassV2]*runtimeabi.MemoryTypedOwnerArenaV2)
+	arenas := make(
+		map[runtimeabi.MemoryTypedOwnerResolverClassV2]*runtimeabi.MemoryTypedOwnerArenaV2,
+	)
 	for _, class := range classes[:4] {
 		arenas[class] = bindOwnerArenaV2ForTest(t, runtime, class)
 	}
@@ -44,12 +46,72 @@ func TestDomainOwnerTypedOwnerDirectoryResolvesSixClasses(t *testing.T) {
 		budget   uint64
 		capacity uint64
 	}{
-		{classes[0], runtimeabi.MemoryDomainTaskV2, runtimeabi.MemoryDomainOwnerIdentityV1{Kind: runtimeabi.MemoryDomainOwnerTaskV2, Handle: 1, Generation: 1}, runtimeabi.MemoryTaskBudgetBytesV2, 0},
-		{classes[1], runtimeabi.MemoryDomainRequestV2, runtimeabi.MemoryDomainOwnerIdentityV1{Kind: runtimeabi.MemoryDomainOwnerRequestV2, Handle: 1, Generation: 1}, runtimeabi.MemoryRequestBudgetBytesV2, 0},
-		{classes[2], runtimeabi.MemoryDomainIslandV2, runtimeabi.MemoryDomainOwnerIdentityV1{Kind: runtimeabi.MemoryDomainOwnerIslandV2, Handle: 1, Generation: 1}, 0, 0},
-		{classes[3], runtimeabi.MemoryDomainExternalV2, runtimeabi.MemoryDomainOwnerIdentityV1{Kind: runtimeabi.MemoryDomainOwnerRuntimeV2, Handle: 1, Generation: 1}, runtimeabi.MemoryRuntimeKernelBudgetBytesV2, 0},
-		{classes[4], runtimeabi.MemoryDomainSurfaceRenderV2, runtimeabi.MemoryDomainOwnerIdentityV1{Kind: runtimeabi.MemoryDomainOwnerSurfaceRenderV2, Handle: 1, Generation: 1}, runtimeabi.MemorySurfaceRenderBudgetBytesV2, 0},
-		{classes[5], runtimeabi.MemoryDomainSurfaceTextV2, runtimeabi.MemoryDomainOwnerIdentityV1{Kind: runtimeabi.MemoryDomainOwnerSurfaceTextV2, Handle: 1, Generation: 1}, runtimeabi.MemorySurfaceTextBudgetBytesV2, 0},
+		{
+			classes[0],
+			runtimeabi.MemoryDomainTaskV2,
+			runtimeabi.MemoryDomainOwnerIdentityV1{
+				Kind:       runtimeabi.MemoryDomainOwnerTaskV2,
+				Handle:     1,
+				Generation: 1,
+			},
+			runtimeabi.MemoryTaskBudgetBytesV2,
+			0,
+		},
+		{
+			classes[1],
+			runtimeabi.MemoryDomainRequestV2,
+			runtimeabi.MemoryDomainOwnerIdentityV1{
+				Kind:       runtimeabi.MemoryDomainOwnerRequestV2,
+				Handle:     1,
+				Generation: 1,
+			},
+			runtimeabi.MemoryRequestBudgetBytesV2,
+			0,
+		},
+		{
+			classes[2],
+			runtimeabi.MemoryDomainIslandV2,
+			runtimeabi.MemoryDomainOwnerIdentityV1{
+				Kind:       runtimeabi.MemoryDomainOwnerIslandV2,
+				Handle:     1,
+				Generation: 1,
+			},
+			0,
+			0,
+		},
+		{
+			classes[3],
+			runtimeabi.MemoryDomainExternalV2,
+			runtimeabi.MemoryDomainOwnerIdentityV1{
+				Kind:       runtimeabi.MemoryDomainOwnerRuntimeV2,
+				Handle:     1,
+				Generation: 1,
+			},
+			runtimeabi.MemoryRuntimeKernelBudgetBytesV2,
+			0,
+		},
+		{
+			classes[4],
+			runtimeabi.MemoryDomainSurfaceRenderV2,
+			runtimeabi.MemoryDomainOwnerIdentityV1{
+				Kind:       runtimeabi.MemoryDomainOwnerSurfaceRenderV2,
+				Handle:     1,
+				Generation: 1,
+			},
+			runtimeabi.MemorySurfaceRenderBudgetBytesV2,
+			0,
+		},
+		{
+			classes[5],
+			runtimeabi.MemoryDomainSurfaceTextV2,
+			runtimeabi.MemoryDomainOwnerIdentityV1{
+				Kind:       runtimeabi.MemoryDomainOwnerSurfaceTextV2,
+				Handle:     1,
+				Generation: 1,
+			},
+			runtimeabi.MemorySurfaceTextBudgetBytesV2,
+			0,
+		},
 	}
 	processOwner := runtimeabi.MemoryDomainOwnerIdentityV1{
 		Kind: runtimeabi.MemoryDomainOwnerProcessV2, Handle: 1, Generation: 1,
@@ -71,7 +133,9 @@ func TestDomainOwnerTypedOwnerDirectoryResolvesSixClasses(t *testing.T) {
 	if !ok || rootSnapshot.ChildCount != uint64(len(rows)) {
 		t.Fatalf("process parent count after opens = %#v, %v", rootSnapshot, ok)
 	}
-	if snapshot := runtime.TypedOwnerDirectorySnapshotV2(); snapshot.BoundMask != 0x3f || snapshot.EntryCount != 6 || !snapshot.Active {
+	if snapshot := runtime.TypedOwnerDirectorySnapshotV2(); snapshot.BoundMask != 0x3f ||
+		snapshot.EntryCount != 6 ||
+		!snapshot.Active {
 		t.Fatalf("typed-owner directory = %#v", snapshot)
 	}
 	if allocation, status := runtime.AllocateV2(1, 1, bindings[2]); status != runtimeabi.MemoryRuntimeV2StatusBudgetExceeded ||
@@ -94,7 +158,8 @@ func TestTypedOwnerSurfaceClassesRequireOneSharedArenaAndRenderFirst(t *testing.
 		runtimeabi.MemoryTypedOwnerResolverSurfaceRenderV2,
 		runtimeabi.MemoryTypedOwnerResolverSurfaceTextV2,
 	} {
-		if arena, err := runtimeabi.NewMemoryTypedOwnerArenaV2(class, 1); err == nil || arena != nil {
+		if arena, err := runtimeabi.NewMemoryTypedOwnerArenaV2(class, 1); err == nil ||
+			arena != nil {
 			t.Fatalf("independent Surface arena class %d = %#v, %v", class, arena, err)
 		}
 	}
@@ -242,8 +307,18 @@ func TestDomainMovePreflightsPairsBoundsAndBudgetBeforeAtomicCommit(t *testing.T
 		allocations[index] = allocation
 	}
 	entries := []runtimeabi.MemoryMoveEntryV2{
-		{Pointer: allocations[0].PayloadPtr, Token: allocations[0].Token, SourceDomain: bindings[0].DomainHandle, SourceAuthority: bindings[0].AllocatorAuthority},
-		{Pointer: allocations[1].PayloadPtr, Token: allocations[1].Token, SourceDomain: bindings[0].DomainHandle, SourceAuthority: bindings[0].AllocatorAuthority},
+		{
+			Pointer:         allocations[0].PayloadPtr,
+			Token:           allocations[0].Token,
+			SourceDomain:    bindings[0].DomainHandle,
+			SourceAuthority: bindings[0].AllocatorAuthority,
+		},
+		{
+			Pointer:         allocations[1].PayloadPtr,
+			Token:           allocations[1].Token,
+			SourceDomain:    bindings[0].DomainHandle,
+			SourceAuthority: bindings[0].AllocatorAuthority,
+		},
 	}
 	beforeSource, _ := runtime.DomainSnapshotV2(bindings[0])
 	beforeDestination, _ := runtime.DomainSnapshotV2(bindings[1])
@@ -277,7 +352,11 @@ func TestDomainMovePreflightsPairsBoundsAndBudgetBeforeAtomicCommit(t *testing.T
 	afterContentionSource, _ := runtime.DomainSnapshotV2(bindings[0])
 	afterContentionDestination, _ := runtime.DomainSnapshotV2(bindings[1])
 	if afterContentionSource != beforeSource || afterContentionDestination != beforeDestination {
-		t.Fatalf("contended transfer mutated domains: %#v %#v", afterContentionSource, afterContentionDestination)
+		t.Fatalf(
+			"contended transfer mutated domains: %#v %#v",
+			afterContentionSource,
+			afterContentionDestination,
+		)
 	}
 	bad := append([]runtimeabi.MemoryMoveEntryV2(nil), entries...)
 	bad[1].SourceAuthority++

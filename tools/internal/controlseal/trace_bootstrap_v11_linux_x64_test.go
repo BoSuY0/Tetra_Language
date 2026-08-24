@@ -244,16 +244,24 @@ func protectedTraceTranscriptFixtureV11(
 		Peer:                    peer,
 		SocketCookie:            cookie,
 		Candidate: TraceRoleExchangeV1{
-			Request:             candidateRequest,
-			Response:            traceResponseFixture(TraceRoleCandidate, input.AttemptBindingSHA256, input.CandidatePIDFDIdentitySHA256),
+			Request: candidateRequest,
+			Response: traceResponseFixture(
+				TraceRoleCandidate,
+				input.AttemptBindingSHA256,
+				input.CandidatePIDFDIdentitySHA256,
+			),
 			RequestObservation:  tracePacketObservation(TraceRequestBytesV1, 1, controller),
 			ResponseObservation: tracePacketObservation(TraceResponseBytesV1, 0, peer),
 			RequestSentNS:       base + 10,
 			ResponseReceivedNS:  base + 20,
 		},
 		Worker: TraceRoleExchangeV1{
-			Request:             workerRequest,
-			Response:            traceResponseFixture(TraceRoleWorker, input.AttemptBindingSHA256, input.WorkerPIDFDIdentitySHA256),
+			Request: workerRequest,
+			Response: traceResponseFixture(
+				TraceRoleWorker,
+				input.AttemptBindingSHA256,
+				input.WorkerPIDFDIdentitySHA256,
+			),
 			RequestObservation:  tracePacketObservation(TraceRequestBytesV1, 1, controller),
 			ResponseObservation: tracePacketObservation(TraceResponseBytesV1, 0, peer),
 			RequestSentNS:       base + 30,

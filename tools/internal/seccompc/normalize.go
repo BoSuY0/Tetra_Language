@@ -397,7 +397,11 @@ func validateTemplateShape(value any) error {
 				return err
 			}
 			if _, ok := tuple["variants"].([]any); !ok {
-				return fmt.Errorf("rules[%d].tuples[%d].variants is not an array", index, tupleIndex)
+				return fmt.Errorf(
+					"rules[%d].tuples[%d].variants is not an array",
+					index,
+					tupleIndex,
+				)
 			}
 			for argumentIndex, domainItem := range arrayValue(tuple["args"]) {
 				if err := validateDomainShape(domainItem, fmt.Sprintf("rules[%d].tuples[%d].args[%d]", index, tupleIndex, argumentIndex)); err != nil {
@@ -487,7 +491,11 @@ func validateScalarShape(value any, location string) error {
 	case "LITERAL":
 		return exactKeys(scalar, []string{"kind", "value"}, location)
 	case "SOURCE":
-		return exactKeys(scalar, []string{"kind", "source_id", "row_ordinal", "field_ordinal"}, location)
+		return exactKeys(
+			scalar,
+			[]string{"kind", "source_id", "row_ordinal", "field_ordinal"},
+			location,
+		)
 	default:
 		return fmt.Errorf("%s has unknown scalar kind %q", location, kind)
 	}
@@ -586,12 +594,19 @@ func ValidateTemplate(template *Template) error {
 		if _, exists := sourceByID[source.ID]; exists {
 			return fmt.Errorf("duplicate source %s", source.ID)
 		}
-		if len(source.Fields) == 0 || len(source.Fields) > 64 || len(source.CardinalityByVariant) != 8 {
+		if len(source.Fields) == 0 || len(source.Fields) > 64 ||
+			len(source.CardinalityByVariant) != 8 {
 			return fmt.Errorf("source %s field/cardinality shape mismatch", source.ID)
 		}
 		for variant, cardinality := range source.CardinalityByVariant {
 			if cardinality > MaximumTupleRows {
-				return fmt.Errorf("source %s cardinality %d for variant %d exceeds %d", source.ID, cardinality, variant, MaximumTupleRows)
+				return fmt.Errorf(
+					"source %s cardinality %d for variant %d exceeds %d",
+					source.ID,
+					cardinality,
+					variant,
+					MaximumTupleRows,
+				)
 			}
 		}
 		fieldIDs := make(map[string]struct{}, len(source.Fields))
@@ -600,7 +615,12 @@ func ValidateTemplate(template *Template) error {
 				return fmt.Errorf("source %s field: %w", source.ID, err)
 			}
 			if field.Width != 32 && field.Width != 64 {
-				return fmt.Errorf("source %s field %s has width %d", source.ID, field.ID, field.Width)
+				return fmt.Errorf(
+					"source %s field %s has width %d",
+					source.ID,
+					field.ID,
+					field.Width,
+				)
 			}
 			if _, duplicate := fieldIDs[field.ID]; duplicate {
 				return fmt.Errorf("source %s has duplicate field %s", source.ID, field.ID)
@@ -652,11 +672,17 @@ func ValidateTemplate(template *Template) error {
 				return fmt.Errorf("rule %s duplicate tuple %s", rule.ID, tuple.ID)
 			}
 			if owner, duplicate := globalTupleIDs[tuple.ID]; duplicate {
-				return fmt.Errorf("tuple ID %s is reused by rules %s and %s", tuple.ID, owner, rule.ID)
+				return fmt.Errorf(
+					"tuple ID %s is reused by rules %s and %s",
+					tuple.ID,
+					owner,
+					rule.ID,
+				)
 			}
 			tupleIDs[tuple.ID] = struct{}{}
 			globalTupleIDs[tuple.ID] = rule.ID
-			if len(tuple.Variants) == 0 || !strictlyIncreasingVariants(tuple.Variants) || len(tuple.Args) != 6 {
+			if len(tuple.Variants) == 0 || !strictlyIncreasingVariants(tuple.Variants) ||
+				len(tuple.Args) != 6 {
 				return fmt.Errorf("rule %s tuple %s variant/arity mismatch", rule.ID, tuple.ID)
 			}
 			for _, variant := range tuple.Variants {
@@ -776,7 +802,11 @@ func validateTemplateReachabilityClosure(
 
 // ParseResolvedPolicy applies the same duplicate-free canonical JSON boundary
 // and validates the exact four-object, one-process resolved-policy projection.
-func ParseResolvedPolicy(raw []byte, template *Template, bundle *Bundle) (*ResolvedPolicy, []byte, error) {
+func ParseResolvedPolicy(
+	raw []byte,
+	template *Template,
+	bundle *Bundle,
+) (*ResolvedPolicy, []byte, error) {
 	canonical, generic, err := canonicalizeStrict(raw, ResolvedByteLimit)
 	if err != nil {
 		return nil, nil, err
@@ -903,8 +933,23 @@ func ValidateCallsiteManifest(manifest *CallsiteManifest) error {
 	wantPrograms := []string{"C5_R2", "C6_W2", "C7_R2"}
 	wantMessageCounts := []uint16{10, 9, 12}
 	wantPlans := [][]string{
-		{"C5_ADOPTION_TUPLES", "C5_RECEIPT_TUPLES", "C5_PROC_OPEN_TUPLES", "C5_CLOSE_PROOF_TUPLES", "C5_SELF_STOP_TUPLES", "C5_POST_CONT_TUPLES"},
-		{"C6_BOOTSTRAP_FD_AUDIT_TUPLES", "C6_PROC_ADOPTION_AUDIT_TUPLES", "C6_RECEIPT_READ_TUPLES", "C6_PROC_METADATA_READ_TUPLES", "C6_PROC_MEM_PREAD_TUPLES", "C6_RESULT_WRITE_SEAL_TUPLES", "C6_CLOSE_EXIT_TUPLES"},
+		{
+			"C5_ADOPTION_TUPLES",
+			"C5_RECEIPT_TUPLES",
+			"C5_PROC_OPEN_TUPLES",
+			"C5_CLOSE_PROOF_TUPLES",
+			"C5_SELF_STOP_TUPLES",
+			"C5_POST_CONT_TUPLES",
+		},
+		{
+			"C6_BOOTSTRAP_FD_AUDIT_TUPLES",
+			"C6_PROC_ADOPTION_AUDIT_TUPLES",
+			"C6_RECEIPT_READ_TUPLES",
+			"C6_PROC_METADATA_READ_TUPLES",
+			"C6_PROC_MEM_PREAD_TUPLES",
+			"C6_RESULT_WRITE_SEAL_TUPLES",
+			"C6_CLOSE_EXIT_TUPLES",
+		},
 		{
 			"C7_CHILD_LAUNCH_TUPLES",
 			"C7_TRACE_DEADLINE_TUPLES",
@@ -922,7 +967,8 @@ func ValidateCallsiteManifest(manifest *CallsiteManifest) error {
 			!sameUniqueStrings(role.NonMessagePlan, wantPlans[index]) {
 			return fmt.Errorf("callsite manifest role %d identity/plan mismatch", index)
 		}
-		if len(role.Callsites) == 0 || len(role.Callsites) > MaximumCallsites || len(role.Sources) > MaximumSources {
+		if len(role.Callsites) == 0 || len(role.Callsites) > MaximumCallsites ||
+			len(role.Sources) > MaximumSources {
 			return fmt.Errorf("callsite manifest role %d callsite/source bound mismatch", index)
 		}
 		if !printableASCII(role.ELFOwner.Path, 1, 4096) {
@@ -947,7 +993,8 @@ func ValidateCallsiteManifest(manifest *CallsiteManifest) error {
 				return fmt.Errorf("duplicate manifest callsite %s", callsite.ID)
 			}
 			seenCallsites[callsite.ID] = struct{}{}
-			if !printableASCII(callsite.Symbol, 1, 255) || !printableASCII(callsite.Section, 1, 127) {
+			if !printableASCII(callsite.Symbol, 1, 255) ||
+				!printableASCII(callsite.Section, 1, 127) {
 				return fmt.Errorf("manifest callsite %s symbol/section mismatch", callsite.ID)
 			}
 			if _, err := parseHex32(callsite.SyscallOffset); err != nil {
@@ -965,17 +1012,30 @@ func ValidateCallsiteManifest(manifest *CallsiteManifest) error {
 			seenSources[source.ID] = struct{}{}
 			for rowIndex, row := range source.Rows {
 				if len(row) == 0 || len(row) > 64 {
-					return fmt.Errorf("manifest source %s row %d field bound mismatch", source.ID, rowIndex)
+					return fmt.Errorf(
+						"manifest source %s row %d field bound mismatch",
+						source.ID,
+						rowIndex,
+					)
 				}
 				for fieldIndex, value := range row {
 					if _, err := parseHex64(value); err != nil {
-						return fmt.Errorf("manifest source %s row %d field %d: %w", source.ID, rowIndex, fieldIndex, err)
+						return fmt.Errorf(
+							"manifest source %s row %d field %d: %w",
+							source.ID,
+							rowIndex,
+							fieldIndex,
+							err,
+						)
 					}
 				}
 			}
 		}
 		if len(role.ForbiddenAliasOperations) == 0 || len(role.ForbiddenAliasOperations) > 64 {
-			return fmt.Errorf("callsite manifest role %d forbidden-operation inventory is empty", index)
+			return fmt.Errorf(
+				"callsite manifest role %d forbidden-operation inventory is empty",
+				index,
+			)
 		}
 		seenForbidden := make(map[string]struct{}, len(role.ForbiddenAliasOperations))
 		for _, operation := range role.ForbiddenAliasOperations {
@@ -1017,18 +1077,28 @@ func ValidateResolvedPolicy(policy *ResolvedPolicy, template *Template, bundle *
 		return errors.New("nil resolved-policy input")
 	}
 	if policy.Schema != ResolvedPolicySchema || policy.ABI != 3 || policy.Target != Target ||
-		policy.TemplateSHA256 != hex.EncodeToString(bundle.TemplateSHA256[:]) || policy.Variant > 7 {
+		policy.TemplateSHA256 != hex.EncodeToString(
+			bundle.TemplateSHA256[:],
+		) || policy.Variant > 7 {
 		return errors.New("resolved policy frozen root mismatch")
 	}
 	if err := validateID(policy.Role); err != nil {
 		return fmt.Errorf("resolved role: %w", err)
 	}
-	requiredRole, requiredCallsites, requiredSources, err := requiredResolutionIDs(template, policy.Variant)
+	requiredRole, requiredCallsites, requiredSources, err := requiredResolutionIDs(
+		template,
+		policy.Variant,
+	)
 	if err != nil {
 		return err
 	}
 	if policy.Role != requiredRole {
-		return fmt.Errorf("resolved variant %d requires role %s, got %s", policy.Variant, requiredRole, policy.Role)
+		return fmt.Errorf(
+			"resolved variant %d requires role %s, got %s",
+			policy.Variant,
+			requiredRole,
+			policy.Role,
+		)
 	}
 	if _, err := decodeFixedHex(policy.ELFSetSHA256, 32); err != nil {
 		return fmt.Errorf("elf_set_sha256: %w", err)
@@ -1043,7 +1113,10 @@ func ValidateResolvedPolicy(policy *ResolvedPolicy, template *Template, bundle *
 	for _, callsite := range policy.Callsites {
 		definition, ok := callsiteTemplate[callsite.ID]
 		if !ok || definition.Role != policy.Role || callsite.ID <= prior {
-			return fmt.Errorf("resolved callsite %s is absent, cross-role, or unsorted", callsite.ID)
+			return fmt.Errorf(
+				"resolved callsite %s is absent, cross-role, or unsorted",
+				callsite.ID,
+			)
 		}
 		prior = callsite.ID
 		if _, duplicate := seenCallsites[callsite.ID]; duplicate {
@@ -1060,12 +1133,21 @@ func ValidateResolvedPolicy(policy *ResolvedPolicy, template *Template, bundle *
 			return fmt.Errorf("resolved callsite %s post-IP/opcode mismatch", callsite.ID)
 		}
 		if first, duplicate := seenPostIPs[callsite.PostIP]; duplicate {
-			return fmt.Errorf("resolved callsites %s and %s reuse post-IP %s", first, callsite.ID, callsite.PostIP)
+			return fmt.Errorf(
+				"resolved callsites %s and %s reuse post-IP %s",
+				first,
+				callsite.ID,
+				callsite.PostIP,
+			)
 		}
 		seenPostIPs[callsite.PostIP] = callsite.ID
 	}
 	if len(seenCallsites) != len(requiredCallsites) {
-		return fmt.Errorf("resolved callsite inventory has %d rows, want %d", len(seenCallsites), len(requiredCallsites))
+		return fmt.Errorf(
+			"resolved callsite inventory has %d rows, want %d",
+			len(seenCallsites),
+			len(requiredCallsites),
+		)
 	}
 	for id := range requiredCallsites {
 		if _, ok := seenCallsites[id]; !ok {
@@ -1093,20 +1175,37 @@ func ValidateResolvedPolicy(policy *ResolvedPolicy, template *Template, bundle *
 		}
 		for rowIndex, row := range source.Rows {
 			if len(row) != len(definition.Fields) {
-				return fmt.Errorf("resolved source %s row %d field count mismatch", source.ID, rowIndex)
+				return fmt.Errorf(
+					"resolved source %s row %d field count mismatch",
+					source.ID,
+					rowIndex,
+				)
 			}
 			for fieldIndex, value := range row {
 				if _, err := parseHex64(value); err != nil {
-					return fmt.Errorf("resolved source %s row %d field %d: %w", source.ID, rowIndex, fieldIndex, err)
+					return fmt.Errorf(
+						"resolved source %s row %d field %d: %w",
+						source.ID,
+						rowIndex,
+						fieldIndex,
+						err,
+					)
 				}
 				if definition.Fields[fieldIndex].Width == 32 && value[:8] != "00000000" {
-					return fmt.Errorf("resolved source %s u32 field has nonzero high word", source.ID)
+					return fmt.Errorf(
+						"resolved source %s u32 field has nonzero high word",
+						source.ID,
+					)
 				}
 			}
 		}
 	}
 	if len(seenSources) != len(requiredSources) {
-		return fmt.Errorf("resolved source inventory has %d rows, want %d", len(seenSources), len(requiredSources))
+		return fmt.Errorf(
+			"resolved source inventory has %d rows, want %d",
+			len(seenSources),
+			len(requiredSources),
+		)
 	}
 	for id := range requiredSources {
 		if _, ok := seenSources[id]; !ok {
@@ -1155,7 +1254,12 @@ func validateResolvedControlSources(policy *ResolvedPolicy, definitions map[stri
 					return err
 				}
 				if definition.Fields[fieldIndex].Width == 32 && value > 0xffffffff {
-					return fmt.Errorf("resolved source %s row %d field %d exceeds u32", source.ID, rowIndex, fieldIndex)
+					return fmt.Errorf(
+						"resolved source %s row %d field %d exceeds u32",
+						source.ID,
+						rowIndex,
+						fieldIndex,
+					)
 				}
 				rows[rowIndex][fieldIndex] = value
 			}
@@ -1178,7 +1282,12 @@ func validateResolvedControlSources(policy *ResolvedPolicy, definitions map[stri
 func validateResolvedMessageRows(variant uint8, rows [][]uint64) error {
 	wantCount := map[uint8]int{5: 10, 6: 9, 7: 12}[variant]
 	if len(rows) != wantCount {
-		return fmt.Errorf("resolved C%d message inventory has %d rows, want %d", variant, len(rows), wantCount)
+		return fmt.Errorf(
+			"resolved C%d message inventory has %d rows, want %d",
+			variant,
+			len(rows),
+			wantCount,
+		)
 	}
 	wantFDs := map[uint8][]uint64{
 		5: {3, 3, 3, 3, 3, 3, 3, 196, 196, 196},
@@ -1207,7 +1316,10 @@ func validateResolvedMessageRows(variant uint8, rows [][]uint64) error {
 		}
 	}
 	if messagePointer < 2320 || (messagePointer-2320)%4096 != 0 || messagePointer > ^uint64(0)-56 {
-		return fmt.Errorf("resolved C%d terminal msghdr is not base+2320 in one 4096-byte page", variant)
+		return fmt.Errorf(
+			"resolved C%d terminal msghdr is not base+2320 in one 4096-byte page",
+			variant,
+		)
 	}
 	if variant == 7 {
 		candidateFD := rows[0][0]
@@ -1233,7 +1345,19 @@ func validateResolvedWorkerPreads(rows [][]uint64) error {
 	if len(rows) != 22 {
 		return fmt.Errorf("resolved worker proc-mem inventory has %d rows, want 22", len(rows))
 	}
-	wantLengths := []uint64{4096, 4096, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 4096}
+	wantLengths := []uint64{
+		4096,
+		4096,
+		65536,
+		65536,
+		65536,
+		65536,
+		65536,
+		65536,
+		65536,
+		65536,
+		4096,
+	}
 	total := uint64(0)
 	type interval struct{ start, end uint64 }
 	intervals := make([]interval, 0, len(rows))
@@ -1255,7 +1379,11 @@ func validateResolvedWorkerPreads(rows [][]uint64) error {
 		planBase := rows[base+2][3]
 		for chunk := 0; chunk < 8; chunk++ {
 			if rows[base+2+chunk][3] != planBase+uint64(chunk)*65536 {
-				return fmt.Errorf("resolved worker proc-mem pass %d PlanV5 chunk %d offset mismatch", pass, chunk)
+				return fmt.Errorf(
+					"resolved worker proc-mem pass %d PlanV5 chunk %d offset mismatch",
+					pass,
+					chunk,
+				)
 			}
 		}
 		if rows[base+10][3] != planBase+524288 {
@@ -1276,7 +1404,10 @@ func validateResolvedWorkerPreads(rows [][]uint64) error {
 	return nil
 }
 
-func requiredResolutionIDs(template *Template, variant uint8) (string, map[string]struct{}, map[string]struct{}, error) {
+func requiredResolutionIDs(
+	template *Template,
+	variant uint8,
+) (string, map[string]struct{}, map[string]struct{}, error) {
 	if variant > 7 {
 		return "", nil, nil, errors.New("resolved variant is outside 0..7")
 	}
@@ -1298,7 +1429,11 @@ func requiredResolutionIDs(template *Template, variant uint8) (string, map[strin
 	for id := range memberRuleIDs {
 		rule, ok := rules[id]
 		if !ok || !ruleHasVariant(rule, variant) {
-			return "", nil, nil, fmt.Errorf("resolved variant %d references absent rule %s", variant, id)
+			return "", nil, nil, fmt.Errorf(
+				"resolved variant %d references absent rule %s",
+				variant,
+				id,
+			)
 		}
 		roles[rule.Role] = struct{}{}
 		callsiteIDs[rule.CallsiteID] = struct{}{}
@@ -1365,7 +1500,11 @@ func ResolutionFromPolicy(template *Template, policy *ResolvedPolicy) (Resolutio
 // BuildSyntheticResolvedPolicy creates a deterministic, non-production
 // resolution used only by the compiler's closed self-verification command. It
 // is explicitly domain-separated and never claims a final ELF or kernel load.
-func BuildSyntheticResolvedPolicy(template *Template, bundle *Bundle, variant uint8) (*ResolvedPolicy, ResolutionValues, error) {
+func BuildSyntheticResolvedPolicy(
+	template *Template,
+	bundle *Bundle,
+	variant uint8,
+) (*ResolvedPolicy, ResolutionValues, error) {
 	if variant > 7 {
 		return nil, ResolutionValues{}, errors.New("synthetic variant is outside 0..7")
 	}
@@ -1385,7 +1524,10 @@ func BuildSyntheticResolvedPolicy(template *Template, bundle *Bundle, variant ui
 		Variant:        variant, Role: role, ELFSetSHA256: hex.EncodeToString(elfSetDigest[:]),
 		Callsites: []ResolvedCallsite{}, Sources: []ResolvedSource{}, Programs: []ResolvedProgram{},
 	}
-	values := ResolutionValues{Callsites: make([]uint64, len(template.Callsites)), Sources: make([][][]uint64, len(template.Sources))}
+	values := ResolutionValues{
+		Callsites: make([]uint64, len(template.Callsites)),
+		Sources:   make([][][]uint64, len(template.Sources)),
+	}
 	for index, callsite := range template.Callsites {
 		postIP := uint64(0x0000000100000002) + uint64(index)*0x100
 		values.Callsites[index] = postIP
@@ -1396,7 +1538,10 @@ func BuildSyntheticResolvedPolicy(template *Template, bundle *Bundle, variant ui
 			})
 		}
 	}
-	sort.Slice(policy.Callsites, func(i, j int) bool { return policy.Callsites[i].ID < policy.Callsites[j].ID })
+	sort.Slice(
+		policy.Callsites,
+		func(i, j int) bool { return policy.Callsites[i].ID < policy.Callsites[j].ID },
+	)
 	for sourceIndex, source := range template.Sources {
 		count := source.CardinalityByVariant[variant]
 		values.Sources[sourceIndex] = make([][]uint64, count)
@@ -1421,7 +1566,10 @@ func BuildSyntheticResolvedPolicy(template *Template, bundle *Bundle, variant ui
 	if err := applySyntheticControlValues(template, policy, &values); err != nil {
 		return nil, ResolutionValues{}, err
 	}
-	sort.Slice(policy.Sources, func(i, j int) bool { return policy.Sources[i].ID < policy.Sources[j].ID })
+	sort.Slice(
+		policy.Sources,
+		func(i, j int) bool { return policy.Sources[i].ID < policy.Sources[j].ID },
+	)
 	for _, artifact := range bundle.Programs {
 		if artifact.Variant == variant {
 			policy.Programs = append(policy.Programs, ResolvedProgram{
@@ -1437,7 +1585,11 @@ func BuildSyntheticResolvedPolicy(template *Template, bundle *Bundle, variant ui
 	return policy, values, nil
 }
 
-func applySyntheticControlValues(template *Template, policy *ResolvedPolicy, values *ResolutionValues) error {
+func applySyntheticControlValues(
+	template *Template,
+	policy *ResolvedPolicy,
+	values *ResolutionValues,
+) error {
 	if policy.Variant < 5 || policy.Variant > 7 {
 		return nil
 	}
@@ -1452,7 +1604,8 @@ func applySyntheticControlValues(template *Template, policy *ResolvedPolicy, val
 	setRow := func(sourceID string, row int, fields []uint64) error {
 		resolved := policySources[sourceID]
 		index, ok := templateIndex[sourceID]
-		if resolved == nil || !ok || row < 0 || row >= len(resolved.Rows) || len(fields) != len(resolved.Rows[row]) {
+		if resolved == nil || !ok || row < 0 || row >= len(resolved.Rows) ||
+			len(fields) != len(resolved.Rows[row]) {
 			return fmt.Errorf("synthetic control source %s row %d shape mismatch", sourceID, row)
 		}
 		for field, value := range fields {
@@ -1479,7 +1632,19 @@ func applySyntheticControlValues(template *Template, policy *ResolvedPolicy, val
 		}
 	}
 	if policy.Variant == 6 {
-		lengths := []uint64{4096, 4096, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 65536, 4096}
+		lengths := []uint64{
+			4096,
+			4096,
+			65536,
+			65536,
+			65536,
+			65536,
+			65536,
+			65536,
+			65536,
+			65536,
+			4096,
+		}
 		offsets := make([]uint64, 11)
 		offsets[0] = 0x10000000
 		offsets[1] = 0x10001000
@@ -1499,7 +1664,12 @@ func applySyntheticControlValues(template *Template, policy *ResolvedPolicy, val
 	return nil
 }
 
-func validateDomain(domain Domain, variants []uint8, role string, sources map[string]Source) (int, error) {
+func validateDomain(
+	domain Domain,
+	variants []uint8,
+	role string,
+	sources map[string]Source,
+) (int, error) {
 	switch domain.Kind {
 	case "EXACT":
 		return 0, validateScalar(domain.Value, variants, role, sources)
@@ -1560,7 +1730,11 @@ func validateScalar(scalar Scalar, variants []uint8, role string, sources map[st
 		}
 		for _, variant := range variants {
 			if variant > 7 || scalar.RowOrdinal >= source.CardinalityByVariant[variant] {
-				return fmt.Errorf("source %s row ordinal is absent for variant %d", source.ID, variant)
+				return fmt.Errorf(
+					"source %s row ordinal is absent for variant %d",
+					source.ID,
+					variant,
+				)
 			}
 		}
 		return nil
@@ -1595,12 +1769,21 @@ func validatePrograms(programs []Program, rules map[string]Rule) error {
 	byName := make(map[string]Program, len(programs))
 	for index, program := range programs {
 		want := expected[index]
-		if program.Variant != want.Variant || program.Kind != want.Kind || program.Profile != want.Profile {
-			return fmt.Errorf("program row %d is %s, want %s", index, ProgramName(program.Variant, program.Kind), ProgramName(want.Variant, want.Kind))
+		if program.Variant != want.Variant || program.Kind != want.Kind ||
+			program.Profile != want.Profile {
+			return fmt.Errorf(
+				"program row %d is %s, want %s",
+				index,
+				ProgramName(program.Variant, program.Kind),
+				ProgramName(want.Variant, want.Kind),
+			)
 		}
 		if program.Profile == "UNUSED_KILL_ONLY" {
 			if len(program.Members) != 0 {
-				return fmt.Errorf("unused leaf %s has members", ProgramName(program.Variant, program.Kind))
+				return fmt.Errorf(
+					"unused leaf %s has members",
+					ProgramName(program.Variant, program.Kind),
+				)
 			}
 		} else if len(program.Members) == 0 {
 			return fmt.Errorf("program %s has no reachable action", ProgramName(program.Variant, program.Kind))
@@ -1608,15 +1791,26 @@ func validatePrograms(programs []Program, rules map[string]Rule) error {
 		prior := ""
 		for _, member := range program.Members {
 			if prior != "" && member.RuleID <= prior {
-				return fmt.Errorf("program %s members are not strictly sorted", ProgramName(program.Variant, program.Kind))
+				return fmt.Errorf(
+					"program %s members are not strictly sorted",
+					ProgramName(program.Variant, program.Kind),
+				)
 			}
 			prior = member.RuleID
 			rule, ok := rules[member.RuleID]
 			if !ok || !ruleHasVariant(rule, program.Variant) {
-				return fmt.Errorf("program %s references absent rule %s", ProgramName(program.Variant, program.Kind), member.RuleID)
+				return fmt.Errorf(
+					"program %s references absent rule %s",
+					ProgramName(program.Variant, program.Kind),
+					member.RuleID,
+				)
 			}
 			if member.Action != "ALLOW" && member.Action != "DENY_EPERM" {
-				return fmt.Errorf("program %s has unknown action %s", ProgramName(program.Variant, program.Kind), member.Action)
+				return fmt.Errorf(
+					"program %s has unknown action %s",
+					ProgramName(program.Variant, program.Kind),
+					member.Action,
+				)
 			}
 			if member.Action == "DENY_EPERM" && program.Kind != "H3" {
 				return fmt.Errorf("DENY_EPERM appears outside H3")
@@ -1624,7 +1818,11 @@ func validatePrograms(programs []Program, rules map[string]Rule) error {
 			if program.Variant >= 5 {
 				wantRole := map[uint8]string{5: "CANDIDATE", 6: "WORKER", 7: "CONTROLLER"}[program.Variant]
 				if rule.Role != wantRole {
-					return fmt.Errorf("program %s reuses cross-role rule %s", ProgramName(program.Variant, program.Kind), rule.ID)
+					return fmt.Errorf(
+						"program %s reuses cross-role rule %s",
+						ProgramName(program.Variant, program.Kind),
+						rule.ID,
+					)
 				}
 			}
 		}
@@ -1701,24 +1899,57 @@ type controlSourceSpec struct {
 }
 
 func controlSourceSpecs() []controlSourceSpec {
-	messageFields := []SourceField{{ID: "FD", Width: 32}, {ID: "MSGHDR", Width: 64}, {ID: "FLAGS", Width: 32}}
+	messageFields := []SourceField{
+		{ID: "FD", Width: 32},
+		{ID: "MSGHDR", Width: 64},
+		{ID: "FLAGS", Width: 32},
+	}
 	specs := []controlSourceSpec{
-		{id: "C5_TERMINAL_MSG_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 10, fields: messageFields},
+		{
+			id:         "C5_TERMINAL_MSG_TUPLES",
+			role:       "CANDIDATE",
+			variant:    5,
+			exactCount: 10,
+			fields:     messageFields,
+		},
 		{id: "C5_ADOPTION_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 9},
 		{id: "C5_RECEIPT_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 7},
 		{id: "C5_PROC_OPEN_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 33},
 		{id: "C5_CLOSE_PROOF_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 16},
 		{id: "C5_SELF_STOP_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 3},
 		{id: "C5_POST_CONT_TUPLES", role: "CANDIDATE", variant: 5, exactCount: 5},
-		{id: "C6_TERMINAL_MSG_TUPLES", role: "WORKER", variant: 6, exactCount: 9, fields: messageFields},
+		{
+			id:         "C6_TERMINAL_MSG_TUPLES",
+			role:       "WORKER",
+			variant:    6,
+			exactCount: 9,
+			fields:     messageFields,
+		},
 		{id: "C6_BOOTSTRAP_FD_AUDIT_TUPLES", role: "WORKER", variant: 6, exactCount: 24},
 		{id: "C6_PROC_ADOPTION_AUDIT_TUPLES", role: "WORKER", variant: 6, exactCount: 28},
 		{id: "C6_RECEIPT_READ_TUPLES", role: "WORKER", variant: 6, exactCount: 2},
 		{id: "C6_PROC_METADATA_READ_TUPLES", role: "WORKER", variant: 6, exactCount: 5},
-		{id: "C6_PROC_MEM_PREAD_TUPLES", role: "WORKER", variant: 6, exactCount: 22, fields: []SourceField{{ID: "FD", Width: 32}, {ID: "BUFFER", Width: 64}, {ID: "LENGTH", Width: 64}, {ID: "OFFSET", Width: 64}}},
+		{
+			id:         "C6_PROC_MEM_PREAD_TUPLES",
+			role:       "WORKER",
+			variant:    6,
+			exactCount: 22,
+			fields: []SourceField{
+				{ID: "FD", Width: 32},
+				{ID: "BUFFER", Width: 64},
+				{ID: "LENGTH", Width: 64},
+				{ID: "OFFSET", Width: 64},
+			},
+		},
 		{id: "C6_RESULT_WRITE_SEAL_TUPLES", role: "WORKER", variant: 6, exactCount: 10},
 		{id: "C6_CLOSE_EXIT_TUPLES", role: "WORKER", variant: 6, exactCount: 29},
-		{id: "C7_TERMINAL_MSG_TUPLES", role: "CONTROLLER", variant: 7, exactCount: 12, fields: messageFields},
+		{
+			id:         "C7_TERMINAL_MSG_TUPLES",
+			role:       "CONTROLLER",
+			variant:    7,
+			exactCount: 12,
+			fields:     messageFields,
+		},
 		{id: "C7_CHILD_LAUNCH_TUPLES", role: "CONTROLLER", variant: 7, exactCount: 18},
 		{id: "C7_TRACE_DEADLINE_TUPLES", role: "CONTROLLER", variant: 7, exactCount: 5},
 		{id: "C7_POST_READY_OBJECT_TUPLES", role: "CONTROLLER", variant: 7, exactCount: 39},
@@ -1769,7 +2000,10 @@ func validateFrozenControlSources(sources map[string]Source) error {
 		if !ok || source.Role != want.role ||
 			(want.exactCount != 0 && count != want.exactCount) ||
 			(want.minimum != 0 && count < want.minimum) {
-			return fmt.Errorf("frozen control source %s is absent or has wrong role/cardinality", want.id)
+			return fmt.Errorf(
+				"frozen control source %s is absent or has wrong role/cardinality",
+				want.id,
+			)
 		}
 		if len(want.fields) != 0 && !sameSourceFields(source.Fields, want.fields) {
 			return fmt.Errorf("frozen control source %s field ABI mismatch", want.id)
@@ -1786,7 +2020,11 @@ func validateFrozenControlSources(sources map[string]Source) error {
 				continue
 			}
 			if _, ok := allowed[variant][source.ID]; !ok {
-				return fmt.Errorf("variant %d activates undeclared control source %s", variant, source.ID)
+				return fmt.Errorf(
+					"variant %d activates undeclared control source %s",
+					variant,
+					source.ID,
+				)
 			}
 		}
 	}
@@ -1835,7 +2073,12 @@ func validateControlMessageTopology(template *Template, rules map[string]Rule) e
 			}
 			nr, _ := parseHex32(rule.SyscallNR)
 			if nr != wantNumber {
-				return fmt.Errorf("control message row %s syscall is %d, want %d", id, nr, wantNumber)
+				return fmt.Errorf(
+					"control message row %s syscall is %d, want %d",
+					id,
+					nr,
+					wantNumber,
+				)
 			}
 			callsite := findCallsite(template.Callsites, id)
 			wantSymbol := strings.ToLower(fmt.Sprintf("tetra_%s_%s_v1", spec.prefix[:2], id))
@@ -1844,13 +2087,26 @@ func validateControlMessageTopology(template *Template, rules map[string]Rule) e
 			}
 			tuple := rule.Tuples[0]
 			for argument := 0; argument < 3; argument++ {
-				if !isExactSourceDomain(tuple.Args[argument], sourceID, uint16(index), uint16(argument)) {
-					return fmt.Errorf("control message row %s argument %d is not its exact source field", id, argument)
+				if !isExactSourceDomain(
+					tuple.Args[argument],
+					sourceID,
+					uint16(index),
+					uint16(argument),
+				) {
+					return fmt.Errorf(
+						"control message row %s argument %d is not its exact source field",
+						id,
+						argument,
+					)
 				}
 			}
 			for argument := 3; argument < 6; argument++ {
 				if !isExactLiteralDomain(tuple.Args[argument], 0) {
-					return fmt.Errorf("control message row %s argument %d is not exact zero", id, argument)
+					return fmt.Errorf(
+						"control message row %s argument %d is not exact zero",
+						id,
+						argument,
+					)
 				}
 			}
 		}
@@ -1862,7 +2118,28 @@ func validateControlSyscallBoundary(rules map[string]Rule) error {
 	allowed := map[uint8]map[uint32]struct{}{
 		5: syscallSet(3, 5, 17, 18, 39, 46, 47, 72, 157, 158, 186, 231, 234, 292, 437),
 		6: syscallSet(0, 3, 5, 17, 18, 46, 47, 72, 231),
-		7: syscallSet(0, 3, 5, 17, 46, 47, 53, 54, 55, 72, 231, 247, 283, 286, 292, 319, 322, 424, 435, 437),
+		7: syscallSet(
+			0,
+			3,
+			5,
+			17,
+			46,
+			47,
+			53,
+			54,
+			55,
+			72,
+			231,
+			247,
+			283,
+			286,
+			292,
+			319,
+			322,
+			424,
+			435,
+			437,
+		),
 	}
 	messageRules := make(map[string]struct{}, 31)
 	for variant, count := range map[uint8]int{5: 10, 6: 9, 7: 12} {
@@ -1880,7 +2157,12 @@ func validateControlSyscallBoundary(rules map[string]Rule) error {
 				continue
 			}
 			if _, ok := allowed[variant][number]; !ok {
-				return fmt.Errorf("control rule %s admits forbidden C%d syscall %d", rule.ID, variant, number)
+				return fmt.Errorf(
+					"control rule %s admits forbidden C%d syscall %d",
+					rule.ID,
+					variant,
+					number,
+				)
 			}
 			if number == 46 || number == 47 {
 				if _, ok := messageRules[rule.ID]; !ok {
@@ -1919,7 +2201,11 @@ type controlSourceRow struct {
 	row    uint16
 }
 
-func validateControlPolicyClosure(template *Template, rules map[string]Rule, sources map[string]Source) error {
+func validateControlPolicyClosure(
+	template *Template,
+	rules map[string]Rule,
+	sources map[string]Source,
+) error {
 	programs := make(map[string]Program, len(template.Programs))
 	for _, program := range template.Programs {
 		programs[ProgramName(program.Variant, program.Kind)] = program
@@ -1938,7 +2224,11 @@ func validateControlPolicyClosure(template *Template, rules map[string]Rule, sou
 		for _, member := range program.Members {
 			memberIDs[member.RuleID] = struct{}{}
 			if member.Action != "ALLOW" {
-				return fmt.Errorf("selected control program %s contains non-ALLOW member %s", selected[variant], member.RuleID)
+				return fmt.Errorf(
+					"selected control program %s contains non-ALLOW member %s",
+					selected[variant],
+					member.RuleID,
+				)
 			}
 			rule := rules[member.RuleID]
 			activeTuples := 0
@@ -1949,7 +2239,11 @@ func validateControlPolicyClosure(template *Template, rules map[string]Rule, sou
 				activeTuples++
 				rows := tupleControlSourceRows(tuple, allowed)
 				if len(rows) != 1 {
-					return fmt.Errorf("selected control tuple %s maps to %d source rows, want exactly one", tuple.ID, len(rows))
+					return fmt.Errorf(
+						"selected control tuple %s maps to %d source rows, want exactly one",
+						tuple.ID,
+						len(rows),
+					)
 				}
 				for row := range rows {
 					source := allowed[row.source]
@@ -1968,21 +2262,35 @@ func validateControlPolicyClosure(template *Template, rules map[string]Rule, sou
 				}
 			}
 			if activeTuples == 0 {
-				return fmt.Errorf("selected control member %s has no tuple for variant %d", member.RuleID, variant)
+				return fmt.Errorf(
+					"selected control member %s has no tuple for variant %d",
+					member.RuleID,
+					variant,
+				)
 			}
 		}
 		messageCount := map[uint8]int{5: 10, 6: 9, 7: 12}[variant]
 		for index := 0; index < messageCount; index++ {
 			id := fmt.Sprintf("C%dM%02d", variant, index)
 			if _, ok := memberIDs[id]; !ok {
-				return fmt.Errorf("selected control program %s is missing message rule %s", selected[variant], id)
+				return fmt.Errorf(
+					"selected control program %s is missing message rule %s",
+					selected[variant],
+					id,
+				)
 			}
 		}
 		for sourceID, source := range allowed {
 			for row := uint16(0); row < source.CardinalityByVariant[variant]; row++ {
 				count := used[controlSourceRow{source: sourceID, row: row}]
 				if count != 1 {
-					return fmt.Errorf("selected control program %s uses %s row %d %d times, want exactly once", selected[variant], sourceID, row, count)
+					return fmt.Errorf(
+						"selected control program %s uses %s row %d %d times, want exactly once",
+						selected[variant],
+						sourceID,
+						row,
+						count,
+					)
 				}
 			}
 		}
@@ -2065,13 +2373,21 @@ func validateCandidateUniqueCallsites(program Program, rules map[string]Rule) er
 				return fmt.Errorf("candidate operation rule %s does not own one tuple", rule.ID)
 			}
 			if prior, duplicate := seen[rule.CallsiteID]; duplicate {
-				return fmt.Errorf("candidate operation rules %s and %s reuse callsite %s", prior, rule.ID, rule.CallsiteID)
+				return fmt.Errorf(
+					"candidate operation rules %s and %s reuse callsite %s",
+					prior,
+					rule.ID,
+					rule.CallsiteID,
+				)
 			}
 			seen[rule.CallsiteID] = rule.ID
 		}
 	}
 	if len(seen) != 73 {
-		return fmt.Errorf("candidate non-message topology has %d unique callsites, want 73", len(seen))
+		return fmt.Errorf(
+			"candidate non-message topology has %d unique callsites, want 73",
+			len(seen),
+		)
 	}
 	return nil
 }
@@ -2115,7 +2431,11 @@ func validateFrozenControlSyscallSequences(
 					continue
 				}
 				if _, duplicate := seen[row]; duplicate || int(row.row) >= len(numbers) {
-					return fmt.Errorf("control source %s row %d syscall is duplicated or out of range", row.source, row.row)
+					return fmt.Errorf(
+						"control source %s row %d syscall is duplicated or out of range",
+						row.source,
+						row.row,
+					)
 				}
 				seen[row] = struct{}{}
 				numbers[row.row] = number
@@ -2141,22 +2461,28 @@ func frozenControlSyscallSequences(variant uint8) map[string][]uint32 {
 	switch variant {
 	case 5:
 		return map[string][]uint32{
-			"C5_ADOPTION_TUPLES":    {72, 292, 3, 72, 3, 72, 292, 3, 72},
-			"C5_RECEIPT_TUPLES":     {18, 72, 72, 17, 5, 72, 72},
-			"C5_PROC_OPEN_TUPLES":   append(append(repeatControlSyscall(72, 6), repeatControlSyscall(437, 6)...), repeatControlPattern([]uint32{5, 72, 72}, 7)...),
+			"C5_ADOPTION_TUPLES": {72, 292, 3, 72, 3, 72, 292, 3, 72},
+			"C5_RECEIPT_TUPLES":  {18, 72, 72, 17, 5, 72, 72},
+			"C5_PROC_OPEN_TUPLES": append(
+				append(repeatControlSyscall(72, 6), repeatControlSyscall(437, 6)...),
+				repeatControlPattern([]uint32{5, 72, 72}, 7)...),
 			"C5_CLOSE_PROOF_TUPLES": repeatControlPattern([]uint32{3, 72}, 8),
 			"C5_SELF_STOP_TUPLES":   {39, 186, 234},
 			"C5_POST_CONT_TUPLES":   {157, 158, 3, 72, 231},
 		}
 	case 6:
 		return map[string][]uint32{
-			"C6_BOOTSTRAP_FD_AUDIT_TUPLES":  append(repeatControlSyscall(72, 6), repeatControlPattern([]uint32{5, 72, 72}, 6)...),
-			"C6_PROC_ADOPTION_AUDIT_TUPLES": append(repeatControlSyscall(72, 7), repeatControlPattern([]uint32{5, 72, 72}, 7)...),
-			"C6_RECEIPT_READ_TUPLES":        {18, 17},
-			"C6_PROC_METADATA_READ_TUPLES":  repeatControlSyscall(0, 5),
-			"C6_PROC_MEM_PREAD_TUPLES":      repeatControlSyscall(17, 22),
-			"C6_RESULT_WRITE_SEAL_TUPLES":   repeatControlPattern([]uint32{18, 72, 72, 5, 17}, 2),
-			"C6_CLOSE_EXIT_TUPLES":          append(repeatControlPattern([]uint32{3, 72}, 14), 231),
+			"C6_BOOTSTRAP_FD_AUDIT_TUPLES": append(
+				repeatControlSyscall(72, 6),
+				repeatControlPattern([]uint32{5, 72, 72}, 6)...),
+			"C6_PROC_ADOPTION_AUDIT_TUPLES": append(
+				repeatControlSyscall(72, 7),
+				repeatControlPattern([]uint32{5, 72, 72}, 7)...),
+			"C6_RECEIPT_READ_TUPLES":       {18, 17},
+			"C6_PROC_METADATA_READ_TUPLES": repeatControlSyscall(0, 5),
+			"C6_PROC_MEM_PREAD_TUPLES":     repeatControlSyscall(17, 22),
+			"C6_RESULT_WRITE_SEAL_TUPLES":  repeatControlPattern([]uint32{18, 72, 72, 5, 17}, 2),
+			"C6_CLOSE_EXIT_TUPLES":         append(repeatControlPattern([]uint32{3, 72}, 14), 231),
 		}
 	case 7:
 		postReady := []uint32{319, 319, 319, 53, 54, 55, 54, 55, 437, 437, 437, 437}
@@ -2169,9 +2495,21 @@ func frozenControlSyscallSequences(variant uint8) map[string][]uint32 {
 				53, 53, 54, 55, 54, 55, 54, 55, 54, 55,
 				435, 435, 292, 292, 322, 322, 3, 3,
 			},
-			"C7_TRACE_DEADLINE_TUPLES":      {0, 0, 283, 286, 0},
-			"C7_POST_READY_OBJECT_TUPLES":   postReady,
-			"C7_STOP_CONT_REAP_TUPLES":      {247, 247, 247, 424, 247, 247, 247, 424, 247, 424, 247},
+			"C7_TRACE_DEADLINE_TUPLES":    {0, 0, 283, 286, 0},
+			"C7_POST_READY_OBJECT_TUPLES": postReady,
+			"C7_STOP_CONT_REAP_TUPLES": {
+				247,
+				247,
+				247,
+				424,
+				247,
+				247,
+				247,
+				424,
+				247,
+				424,
+				247,
+			},
 			"C7_RESULT_VERIFY_CLOSE_TUPLES": resultClose,
 		}
 	default:
@@ -2212,7 +2550,11 @@ func validateControllerUniqueCallsites(program Program, rules map[string]Rule) e
 				return fmt.Errorf("controller operation rule %s does not own one tuple", rule.ID)
 			}
 			if _, duplicate := seenRows[matched]; duplicate {
-				return fmt.Errorf("controller source %s row %d is duplicated", matched.source, matched.row)
+				return fmt.Errorf(
+					"controller source %s row %d is duplicated",
+					matched.source,
+					matched.row,
+				)
 			}
 			if _, duplicate := seenCallsites[rule.CallsiteID]; duplicate {
 				return fmt.Errorf("controller operation callsite %s is reused", rule.CallsiteID)
@@ -2326,7 +2668,8 @@ func exactSourceRowInArgs(arguments []Domain, sourceID string) (uint16, bool) {
 	var row uint16
 	found := false
 	for _, domain := range arguments {
-		if domain.Kind != "EXACT" || domain.Value.Kind != "SOURCE" || domain.Value.SourceID != sourceID {
+		if domain.Kind != "EXACT" || domain.Value.Kind != "SOURCE" ||
+			domain.Value.SourceID != sourceID {
 			continue
 		}
 		if found && row != domain.Value.RowOrdinal {
@@ -2358,7 +2701,8 @@ func memberMap(program Program) map[string]string {
 func memberSubset(child, parent map[string]string, allowH3Transition bool) bool {
 	for id, action := range child {
 		parentAction, ok := parent[id]
-		if !ok || (action != parentAction && !(allowH3Transition && action == "DENY_EPERM" && parentAction == "ALLOW")) {
+		if !ok ||
+			(action != parentAction && !(allowH3Transition && action == "DENY_EPERM" && parentAction == "ALLOW")) {
 			return false
 		}
 	}
@@ -2390,7 +2734,8 @@ func validateID(value string) error {
 		return fmt.Errorf("identifier %q does not match [A-Z][A-Z0-9_]{0,63}", value)
 	}
 	for _, character := range []byte(value[1:]) {
-		if (character < 'A' || character > 'Z') && (character < '0' || character > '9') && character != '_' {
+		if (character < 'A' || character > 'Z') && (character < '0' || character > '9') &&
+			character != '_' {
 			return fmt.Errorf("identifier %q does not match [A-Z][A-Z0-9_]{0,63}", value)
 		}
 	}

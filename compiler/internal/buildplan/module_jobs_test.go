@@ -160,7 +160,8 @@ func TestApplyModuleObjectMetadataRejectsMissingOrTamperedRequirements(t *testin
 		{name: "missing object", obj: nil, profile: &valid, want: "missing object"},
 		{name: "missing profile", obj: &tobj.Object{}, want: "missing typed object requirement profile"},
 		{name: "tampered rows", obj: &tobj.Object{}, profile: &tampered, want: "digest-row identity set"},
-		{name: "target mismatch", obj: &tobj.Object{}, profile: &windows, want: "does not match object target"},
+		{name: "target mismatch", obj: &tobj.Object{}, profile: &windows, want: "does not matc" +
+			"h object target"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := ApplyModuleObjectMetadata(tc.obj, ModuleObjectMetadata{

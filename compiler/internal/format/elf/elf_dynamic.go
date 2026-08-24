@@ -122,7 +122,9 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 	copy(rw, img.Data)
 	putU64(rw, layout.gotOffset, dynamicVaddr)
 	for index := range imports {
-		entryVaddr := uint64(LinuxX64BaseVaddr + layout.codeOffset + pltOffset + (index+1)*linuxX64PLTEntryBytes)
+		entryVaddr := uint64(
+			LinuxX64BaseVaddr + layout.codeOffset + pltOffset + (index+1)*linuxX64PLTEntryBytes,
+		)
 		putU64(rw, layout.gotOffset+(index+3)*8, entryVaddr+6)
 		rela := layout.relaOffset + index*24
 		putU64(rw, rela, gotVaddr+uint64(index+3)*8)
@@ -153,7 +155,11 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 		return err
 	}
 	if out.Len() != linuxX64DynamicHeaderBytes {
-		return fmt.Errorf("dynamic ELF header size = %d, want %d", out.Len(), linuxX64DynamicHeaderBytes)
+		return fmt.Errorf(
+			"dynamic ELF header size = %d, want %d",
+			out.Len(),
+			linuxX64DynamicHeaderBytes,
+		)
 	}
 	if _, err := out.WriteString(linuxX64Interpreter); err != nil {
 		return err
@@ -188,10 +194,15 @@ func writeELF64LinuxX64Dynamic(path string, img *Image) error {
 	return os.WriteFile(path, out.Bytes(), 0o755)
 }
 
-func validateDynamicImports(input []DynamicImport) ([]DynamicImport, map[string]int, []string, error) {
+func validateDynamicImports(
+	input []DynamicImport,
+) ([]DynamicImport, map[string]int, []string, error) {
 	imports := append([]DynamicImport(nil), input...)
 	if len(imports) == 0 || len(imports) > 4096 {
-		return nil, nil, nil, fmt.Errorf("dynamic import count %d is outside [1,4096]", len(imports))
+		return nil, nil, nil, fmt.Errorf(
+			"dynamic import count %d is outside [1,4096]",
+			len(imports),
+		)
 	}
 	identities := make([]string, len(imports))
 	symbols := make(map[string]string, len(imports))
@@ -204,7 +215,10 @@ func validateDynamicImports(input []DynamicImport) ([]DynamicImport, map[string]
 			return nil, nil, nil, fmt.Errorf("dynamic imports must be strictly sorted and unique")
 		}
 		if library, exists := symbols[item.Symbol]; exists && library != item.Library {
-			return nil, nil, nil, fmt.Errorf("dynamic symbol %q has multiple libraries", item.Symbol)
+			return nil, nil, nil, fmt.Errorf(
+				"dynamic symbol %q has multiple libraries",
+				item.Symbol,
+			)
 		}
 		symbols[item.Symbol] = item.Library
 	}
@@ -222,7 +236,10 @@ func validateDynamicImports(input []DynamicImport) ([]DynamicImport, map[string]
 	return imports, index, libraries, nil
 }
 
-func buildDynamicStringTable(imports []DynamicImport, libraries []string) ([]byte, map[string]uint32) {
+func buildDynamicStringTable(
+	imports []DynamicImport,
+	libraries []string,
+) ([]byte, map[string]uint32) {
 	data := []byte{0}
 	offsets := make(map[string]uint32, len(imports)+len(libraries))
 	appendValue := func(value string) {
@@ -270,7 +287,12 @@ func makeLinuxX64DynamicLayout(
 	return layout
 }
 
-func encodeLinuxX64PLT(text []byte, pltOffset, codeOffset int, gotVaddr uint64, imports []DynamicImport) error {
+func encodeLinuxX64PLT(
+	text []byte,
+	pltOffset, codeOffset int,
+	gotVaddr uint64,
+	imports []DynamicImport,
+) error {
 	pltVaddr := uint64(LinuxX64BaseVaddr + codeOffset + pltOffset)
 	plt0 := text[pltOffset : pltOffset+16]
 	copy(plt0, []byte{0xff, 0x35, 0, 0, 0, 0, 0xff, 0x25, 0, 0, 0, 0, 0x0f, 0x1f, 0x40, 0x00})
@@ -332,7 +354,15 @@ func writeDynamicHash(out []byte, importCount int) {
 	}
 }
 
-func writeDynamicTable(out []byte, imports []DynamicImport, libraries []string, offsets map[string]uint32, dataVaddr uint64, layout linuxX64DynamicLayout, dynstrSize int) {
+func writeDynamicTable(
+	out []byte,
+	imports []DynamicImport,
+	libraries []string,
+	offsets map[string]uint32,
+	dataVaddr uint64,
+	layout linuxX64DynamicLayout,
+	dynstrSize int,
+) {
 	cursor := 0
 	put := func(tag int64, value uint64) {
 		putU64(out, cursor, uint64(tag))
@@ -373,15 +403,65 @@ func writeDynamicELFHeader(out *bytes.Buffer, entry uint64) error {
 	return nil
 }
 
-func writeDynamicProgramHeaders(out *bytes.Buffer, interpOffset int, layout linuxX64DynamicLayout, textSize int) error {
+func writeDynamicProgramHeaders(
+	out *bytes.Buffer,
+	interpOffset int,
+	layout linuxX64DynamicLayout,
+	textSize int,
+) error {
 	rdataVaddr := uint64(LinuxX64BaseVaddr + layout.rdataOffset)
 	dataVaddr := uint64(LinuxX64BaseVaddr + layout.dataOffset)
 	headers := [][8]uint64{
-		{3, 4, uint64(interpOffset), uint64(LinuxX64BaseVaddr + interpOffset), uint64(LinuxX64BaseVaddr + interpOffset), uint64(len(linuxX64Interpreter)), uint64(len(linuxX64Interpreter)), 1},
-		{1, 5, 0, LinuxX64BaseVaddr, LinuxX64BaseVaddr, uint64(layout.rdataOffset), uint64(layout.rdataOffset), 0x1000},
-		{1, 4, uint64(layout.rdataOffset), rdataVaddr, rdataVaddr, uint64(layout.dataOffset - layout.rdataOffset), uint64(layout.dataOffset - layout.rdataOffset), 0x1000},
-		{1, 6, uint64(layout.dataOffset), dataVaddr, dataVaddr, uint64(layout.rwSize), uint64(layout.rwSize), 0x1000},
-		{2, 6, uint64(layout.dataOffset + layout.dynamicOffset), dataVaddr + uint64(layout.dynamicOffset), dataVaddr + uint64(layout.dynamicOffset), uint64(layout.dynamicSize), uint64(layout.dynamicSize), 8},
+		{
+			3,
+			4,
+			uint64(interpOffset),
+			uint64(LinuxX64BaseVaddr + interpOffset),
+			uint64(LinuxX64BaseVaddr + interpOffset),
+			uint64(len(linuxX64Interpreter)),
+			uint64(len(linuxX64Interpreter)),
+			1,
+		},
+		{
+			1,
+			5,
+			0,
+			LinuxX64BaseVaddr,
+			LinuxX64BaseVaddr,
+			uint64(layout.rdataOffset),
+			uint64(layout.rdataOffset),
+			0x1000,
+		},
+		{
+			1,
+			4,
+			uint64(layout.rdataOffset),
+			rdataVaddr,
+			rdataVaddr,
+			uint64(layout.dataOffset - layout.rdataOffset),
+			uint64(layout.dataOffset - layout.rdataOffset),
+			0x1000,
+		},
+		{
+			1,
+			6,
+			uint64(layout.dataOffset),
+			dataVaddr,
+			dataVaddr,
+			uint64(layout.rwSize),
+			uint64(layout.rwSize),
+			0x1000,
+		},
+		{
+			2,
+			6,
+			uint64(layout.dataOffset + layout.dynamicOffset),
+			dataVaddr + uint64(layout.dynamicOffset),
+			dataVaddr + uint64(layout.dynamicOffset),
+			uint64(layout.dynamicSize),
+			uint64(layout.dynamicSize),
+			8,
+		},
 		{0x6474e551, 6, 0, 0, 0, 0, 0, 16},
 	}
 	_ = textSize
@@ -393,7 +473,11 @@ func writeDynamicProgramHeaders(out *bytes.Buffer, interpOffset int, layout linu
 	return nil
 }
 
-func writeProgramHeader64(out *bytes.Buffer, kind, flags uint32, offset, vaddr, paddr, fileSize, memSize, align uint64) error {
+func writeProgramHeader64(
+	out *bytes.Buffer,
+	kind, flags uint32,
+	offset, vaddr, paddr, fileSize, memSize, align uint64,
+) error {
 	for _, value := range []any{kind, flags, offset, vaddr, paddr, fileSize, memSize, align} {
 		if err := binary.Write(out, binary.LittleEndian, value); err != nil {
 			return err

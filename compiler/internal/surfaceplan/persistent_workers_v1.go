@@ -331,7 +331,9 @@ func (mapping *SurfaceExecDomainMapArenaV1) OpenPersistentWorkersV1(
 	mapping.mu.Unlock()
 	if shutdown || SurfaceExecDomainMapStateV1(row.State) != SurfaceExecDomainMapActiveV1 ||
 		row.ExecDomainHandle == 0 || row.PrivacyDescriptorDigest != privacy {
-		return nil, fmt.Errorf("SURFACEWORKER1015 Surface execution map is not authenticated ACTIVE")
+		return nil, fmt.Errorf(
+			"SURFACEWORKER1015 Surface execution map is not authenticated ACTIVE",
+		)
 	}
 	return kernel.openPersistentWorkersV1(row.ExecDomainHandle, privacy)
 }
@@ -446,12 +448,16 @@ func (pool *SurfacePersistentWorkersV1) RenderV1(
 	request SurfacePersistentRenderRequestV1,
 ) (SurfacePersistentRenderResultV1, error) {
 	if pool == nil {
-		return SurfacePersistentRenderResultV1{}, fmt.Errorf("SURFACEWORKER1019 missing persistent workers")
+		return SurfacePersistentRenderResultV1{}, fmt.Errorf(
+			"SURFACEWORKER1019 missing persistent workers",
+		)
 	}
 	pool.renderMu.Lock()
 	defer pool.renderMu.Unlock()
 	if pool.closed {
-		return SurfacePersistentRenderResultV1{}, fmt.Errorf("SURFACEWORKER1020 persistent workers are closed")
+		return SurfacePersistentRenderResultV1{}, fmt.Errorf(
+			"SURFACEWORKER1020 persistent workers are closed",
+		)
 	}
 	prepared, err := pool.prepareFrameV1(request)
 	if err != nil {
@@ -464,7 +470,10 @@ func (pool *SurfacePersistentWorkersV1) RenderV1(
 		PrivacyDescriptorDigest: pool.privacy,
 	})
 	if err != nil {
-		return SurfacePersistentRenderResultV1{}, fmt.Errorf("SURFACEWORKER1021 Host acquire: %w", err)
+		return SurfacePersistentRenderResultV1{}, fmt.Errorf(
+			"SURFACEWORKER1021 Host acquire: %w",
+			err,
+		)
 	}
 	if lease.Handle == 0 || lease.Generation != prepared.input.Generation ||
 		lease.PrivacyDescriptorDigest != pool.privacy ||
@@ -571,7 +580,10 @@ func (pool *SurfacePersistentWorkersV1) prepareFrameV1(
 		}
 		end, addErr := checkedAddV1(span.Offset, span.Bytes)
 		if addErr != nil || end > frameBytes {
-			return nil, fmt.Errorf("SURFACEWORKER1030 destination span %d exceeds the frame", spanIndex)
+			return nil, fmt.Errorf(
+				"SURFACEWORKER1030 destination span %d exceeds the frame",
+				spanIndex,
+			)
 		}
 		prepared.destinationSpans = append(prepared.destinationSpans, uint32(spanIndex))
 	}
@@ -605,11 +617,17 @@ func (pool *SurfacePersistentWorkersV1) prepareFrameV1(
 			}
 			if len(lane.nodeIndices) == 0 || lane.outputBytes == 0 || lane.scratchBytes == 0 ||
 				lane.outputBytes > batch.OutputBytes || lane.scratchBytes > batch.ScratchBytes {
-				return nil, fmt.Errorf("SURFACEWORKER1032 lane %d has an invalid output/scratch envelope", laneID)
+				return nil, fmt.Errorf(
+					"SURFACEWORKER1032 lane %d has an invalid output/scratch envelope",
+					laneID,
+				)
 			}
 			lane.outputRounded, err = alignSurfacePersistentV1(lane.outputBytes, SurfacePageBytesV1)
 			if err == nil {
-				lane.scratchRounded, err = alignSurfacePersistentV1(lane.scratchBytes, SurfacePageBytesV1)
+				lane.scratchRounded, err = alignSurfacePersistentV1(
+					lane.scratchBytes,
+					SurfacePageBytesV1,
+				)
 			}
 			laneCharge, addErr := checkedAddV1(lane.outputRounded, lane.scratchRounded)
 			if err != nil || addErr != nil || laneCharge > pool.laneBytes {
@@ -643,7 +661,9 @@ func (pool *SurfacePersistentWorkersV1) prepareFrameV1(
 			continue
 		}
 		if request.ApplyCoordinatorCommits == nil {
-			return nil, fmt.Errorf("SURFACEWORKER1036 coordinator cache/counter commit callback is missing")
+			return nil, fmt.Errorf(
+				"SURFACEWORKER1036 coordinator cache/counter commit callback is missing",
+			)
 		}
 		output := SurfaceCoordinatorCommitV1{
 			Kind: commit.Kind, CacheRef: commit.CacheRef,
@@ -677,7 +697,10 @@ func validatePersistentCacheBindingV1(
 	}
 	for refIndex, ref := range input.CacheRefs {
 		if ref.SnapshotGeneration != generation || ref.PrivacyDescriptorDigest != privacy {
-			return fmt.Errorf("SURFACEWORKER1038 cache reference %d generation/privacy mismatch", refIndex)
+			return fmt.Errorf(
+				"SURFACEWORKER1038 cache reference %d generation/privacy mismatch",
+				refIndex,
+			)
 		}
 		if ref.ActionFlags&(CacheActionReadV1|CacheActionTouchV1) == 0 {
 			continue
@@ -686,7 +709,8 @@ func validatePersistentCacheBindingV1(
 		found := false
 		for entryIndex := uint32(0); entryIndex < entryCount; entryIndex++ {
 			at := CacheSnapshotHeaderBytesV1 + int(entryIndex)*CacheSnapshotEntryBytesV1
-			if getU32V1(raw, at) != ref.SlotPlusOne || CacheClassV1(getU32V1(raw, at+4)) != ref.Class {
+			if getU32V1(raw, at) != ref.SlotPlusOne ||
+				CacheClassV1(getU32V1(raw, at+4)) != ref.Class {
 				continue
 			}
 			var key [32]byte
@@ -697,7 +721,10 @@ func validatePersistentCacheBindingV1(
 			}
 		}
 		if !found {
-			return fmt.Errorf("SURFACEWORKER1039 cache reference %d is absent from immutable snapshot", refIndex)
+			return fmt.Errorf(
+				"SURFACEWORKER1039 cache reference %d is absent from immutable snapshot",
+				refIndex,
+			)
 		}
 	}
 	return nil
@@ -835,7 +862,11 @@ func (pool *SurfacePersistentWorkersV1) executeLaneV1(dispatch *surfacePersisten
 			}
 			span := execution.input.Spans[node.OutputSpan]
 			if execution.writePrefix != span.Bytes {
-				err = fmt.Errorf("SURFACEWORKER1043 generated node wrote %d of %d bytes", execution.writePrefix, span.Bytes)
+				err = fmt.Errorf(
+					"SURFACEWORKER1043 generated node wrote %d of %d bytes",
+					execution.writePrefix,
+					span.Bytes,
+				)
 				break
 			}
 			execution.completedSpan[node.OutputSpan] = true
@@ -890,7 +921,9 @@ func (pool *SurfacePersistentWorkersV1) executeCoordinatorV1(
 			}
 			lane := &dispatch.batch.lanes[commit.LaneID].execution
 			if !lane.completedSpan[commit.SourceSpan] {
-				completion.err = fmt.Errorf("SURFACEWORKER1044 coordinator observed an incomplete output span")
+				completion.err = fmt.Errorf(
+					"SURFACEWORKER1044 coordinator observed an incomplete output span",
+				)
 				break
 			}
 			sourceSpan := dispatch.prepared.input.Spans[commit.SourceSpan]

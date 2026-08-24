@@ -424,7 +424,10 @@ func LinkObject(obj *Object) ([]byte, error) {
 		}
 		codeBodies = append(codeBodies, body)
 		if len(patches) > 0 {
-			devPatches = append(devPatches, devFunctionPatches{Name: fn.Name, Ordinal: uint32(ordinal), Patches: patches})
+			devPatches = append(
+				devPatches,
+				devFunctionPatches{Name: fn.Name, Ordinal: uint32(ordinal), Patches: patches},
+			)
 		}
 	}
 
@@ -604,7 +607,8 @@ func LoaderModule(wasmFileName string) []byte {
 		"  return {",
 		"    scalar_trap_v1(code) {",
 		"      const trapCode = code >>> 0;",
-		"      const diagnostic = trapCode === 1 ? TETRA_SCALAR_DIVIDE_BY_ZERO_DIAGNOSTIC : TETRA_SCALAR_ABI_MISMATCH_DIAGNOSTIC;",
+		"      const diagnostic = trapCode === 1 ? TETRA_SCALAR_DIVIDE_BY_ZERO_DIAGNOSTIC : TE" +
+			"TRA_SCALAR_ABI_MISMATCH_DIAGNOSTIC;",
 		"      throw new TetraScalarTrapV1(trapCode, diagnostic);",
 		"    },",
 		"  };",

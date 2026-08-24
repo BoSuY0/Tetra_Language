@@ -1012,7 +1012,8 @@ func (scheduler *ActorSchedulerV2) ordinaryTicketTerminalLockedV2(slot *ActorSlo
 	defer scheduler.queue.mu.Unlock()
 	ticket := &scheduler.queue.tickets[slot.ActorSlot-1]
 	state, generation, ok := schedulerTicketControlStateV1(ticket)
-	return !ok || state != SchedulerTicketDormantV1 || generation >= runtimeabi.ActivationTerminalFirstV1
+	return !ok || state != SchedulerTicketDormantV1 ||
+		generation >= runtimeabi.ActivationTerminalFirstV1
 }
 
 func (scheduler *ActorSchedulerV2) markRunningTerminalLockedV2(
@@ -1127,7 +1128,8 @@ func (scheduler *ActorSchedulerV2) publishRunningCleanupLockedV2(
 	stack *actorStackRecordV2,
 	workerID uint32,
 ) (SchedulerQueuePublicationV1, error) {
-	if stack == nil || stack.slot == nil || stack.terminalActivations >= ActorMaximumTerminalActivationsV2 {
+	if stack == nil || stack.slot == nil ||
+		stack.terminalActivations >= ActorMaximumTerminalActivationsV2 {
 		return SchedulerQueuePublicationV1{},
 			fmt.Errorf("ACTORSCHED2057 terminal activation proof bound is exhausted")
 	}
@@ -1434,7 +1436,8 @@ func (scheduler *ActorSchedulerV2) CompleteActorCleanupV2(
 	}
 	current := stack.slot.LifecycleWord.Load()
 	state, _, generation, ok := DecodeActorLifecycleWordV1(current)
-	if !ok || state != ActorLifecycleCleanupRunningV1 || generation != descriptor.LifecycleGeneration {
+	if !ok || state != ActorLifecycleCleanupRunningV1 ||
+		generation != descriptor.LifecycleGeneration {
 		return fmt.Errorf("ACTORSCHED2077 cleanup lifecycle changed before unmap completion")
 	}
 	// The reactor has completed the sole unmap. Stack scrubbing is therefore
@@ -1603,7 +1606,11 @@ func (scheduler *ActorSchedulerV2) validateLockedV2(requireClosed bool) error {
 			return fmt.Errorf("ACTORSCHED2089 terminal activation bound exceeded")
 		}
 		if requireClosed && stack.state != ActorStackFreeV2 && stack.state != ActorStackClosedV2 {
-			return fmt.Errorf("ACTORSCHED2090 shutdown retains stack %d state %d", ordinal, stack.state)
+			return fmt.Errorf(
+				"ACTORSCHED2090 shutdown retains stack %d state %d",
+				ordinal,
+				stack.state,
+			)
 		}
 		switch stack.state {
 		case ActorStackFreeV2:
@@ -1611,7 +1618,8 @@ func (scheduler *ActorSchedulerV2) validateLockedV2(requireClosed bool) error {
 				return fmt.Errorf("ACTORSCHED2091 FREE stack record retains identity")
 			}
 		case ActorStackPreparingV2:
-			if stack.shadow == nil || stack.shadow.StateFlags.Load() != uint64(ActorShadowPreparingV1) {
+			if stack.shadow == nil ||
+				stack.shadow.StateFlags.Load() != uint64(ActorShadowPreparingV1) {
 				return fmt.Errorf("ACTORSCHED2092 PREPARING stack lost sidecar state")
 			}
 		case ActorStackTokenReadyV2, ActorStackHandoffPendingV2, ActorStackCleanupV2:
@@ -1625,13 +1633,15 @@ func (scheduler *ActorSchedulerV2) validateLockedV2(requireClosed bool) error {
 				return fmt.Errorf("ACTORSCHED2093 ACTIVE stack lost exclusive worker/token state")
 			}
 		case ActorStackClosingV2:
-			if stack.shadow == nil || stack.shadow.StateFlags.Load() != uint64(ActorShadowClosingV1) {
+			if stack.shadow == nil ||
+				stack.shadow.StateFlags.Load() != uint64(ActorShadowClosingV1) {
 				return fmt.Errorf("ACTORSCHED2094 CLOSING stack lost sidecar state")
 			}
 		case ActorStackClosedV2:
 			if stack.shadow == nil || stack.shadow.StateFlags.Load() != uint64(ActorShadowClosedV1) ||
 				stack.shadow.ContextGeneration != 0 || !actorShadowPayloadZeroV1(stack.shadow) ||
-				stack.slot == nil || stack.slot.StackBase != 0 || stack.slot.StackBytes != 0 {
+				stack.slot == nil || stack.slot.StackBase != 0 ||
+				stack.slot.StackBytes != 0 {
 				return fmt.Errorf("ACTORSCHED2095 CLOSED stack is not scrubbed")
 			}
 		default:
@@ -1673,7 +1683,8 @@ func (scheduler *ActorSchedulerV2) stackRecordLockedV2(
 		return nil, nil, fmt.Errorf("ACTORSCHED2101 Actor slot/Memory identity mismatch")
 	}
 	stack := &scheduler.stacks[ordinal]
-	if stack.slot != nil && (stack.slot != &record.Slot || stack.actorGeneration != actorGeneration) {
+	if stack.slot != nil &&
+		(stack.slot != &record.Slot || stack.actorGeneration != actorGeneration) {
 		return nil, nil, fmt.Errorf("ACTORSCHED2102 stale stack generation")
 	}
 	return record, stack, nil

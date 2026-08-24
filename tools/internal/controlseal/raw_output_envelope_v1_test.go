@@ -179,7 +179,9 @@ func TestCSE3009RawEvidenceOutputEnvelopeV10RejectsHistoricalLineage(t *testing.
 	if parsed.RootSHA256 != root {
 		t.Fatal("C10 raw-output envelope root drifted")
 	}
-	if _, err := ParseRawEvidenceOutputEnvelopeV8(raw, CaptureContractV8{}); FailureCode(err) != "CSE3009" {
+	if _, err := ParseRawEvidenceOutputEnvelopeV8(raw, CaptureContractV8{}); FailureCode(
+		err,
+	) != "CSE3009" {
 		t.Fatalf("C10 envelope accepted through historical C8: %v", err)
 	}
 
@@ -476,17 +478,20 @@ func rawOutputEnvelopeFixtureObjectsFullV8(
 		"declared_output_receipts":             []string{"TRACE", "L", "M", "S", "E", "X"},
 		"raw_bundle_sha256":                    hexDigestV6(bundle),
 		"raw_bundle_bytes_u64":                 "3510272",
-		"raw_logical_bytes_u64":                strconv.FormatUint(binary.LittleEndian.Uint64(bundle[64:72]), 10),
-		"raw_object_count":                     14,
-		"raw_evidence_root_sha256":             digestTextV1(root),
-		"raw_bundle_final_state_sha256":        hexDigestV6([]byte("bundle-final")),
-		"capture_report_final_state_sha256":    hexDigestV6([]byte("capture-final")),
-		"descriptor_close_proof_sha256":        digestTextV1(descriptorCloseSHA256),
-		"old_mm_revocation_probe_sha256":       digestTextV1(oldMMRevocationSHA256),
-		"raw_evidence_sealed_before_verdict":   true,
-		"domain_verdict_emitted":               false,
-		"captured_monotonic_ns_u64":            "100",
-		"promotion_eligible":                   false,
+		"raw_logical_bytes_u64": strconv.FormatUint(
+			binary.LittleEndian.Uint64(bundle[64:72]),
+			10,
+		),
+		"raw_object_count":                   14,
+		"raw_evidence_root_sha256":           digestTextV1(root),
+		"raw_bundle_final_state_sha256":      hexDigestV6([]byte("bundle-final")),
+		"capture_report_final_state_sha256":  hexDigestV6([]byte("capture-final")),
+		"descriptor_close_proof_sha256":      digestTextV1(descriptorCloseSHA256),
+		"old_mm_revocation_probe_sha256":     digestTextV1(oldMMRevocationSHA256),
+		"raw_evidence_sealed_before_verdict": true,
+		"domain_verdict_emitted":             false,
+		"captured_monotonic_ns_u64":          "100",
+		"promotion_eligible":                 false,
 	}
 	return bundle, canonicalJSONV6(t, receipt)
 }
@@ -555,17 +560,20 @@ func rawOutputEnvelopeFixtureObjectsV1(
 		"declared_output_receipts":             []string{"TRACE", "L", "M", "S", "E", "X"},
 		"raw_bundle_sha256":                    hexDigestV6(bundle),
 		"raw_bundle_bytes_u64":                 "3510272",
-		"raw_logical_bytes_u64":                strconv.FormatUint(binary.LittleEndian.Uint64(bundle[64:72]), 10),
-		"raw_object_count":                     14,
-		"raw_evidence_root_sha256":             digestTextV1(root),
-		"raw_bundle_final_state_sha256":        hexDigestV6([]byte("bundle-final")),
-		"capture_report_final_state_sha256":    hexDigestV6([]byte("capture-final")),
-		"descriptor_close_proof_sha256":        hexDigestV6([]byte("close-proof")),
-		"old_mm_revocation_probe_sha256":       hexDigestV6([]byte("revocation")),
-		"raw_evidence_sealed_before_verdict":   true,
-		"domain_verdict_emitted":               false,
-		"captured_monotonic_ns_u64":            "100",
-		"promotion_eligible":                   false,
+		"raw_logical_bytes_u64": strconv.FormatUint(
+			binary.LittleEndian.Uint64(bundle[64:72]),
+			10,
+		),
+		"raw_object_count":                   14,
+		"raw_evidence_root_sha256":           digestTextV1(root),
+		"raw_bundle_final_state_sha256":      hexDigestV6([]byte("bundle-final")),
+		"capture_report_final_state_sha256":  hexDigestV6([]byte("capture-final")),
+		"descriptor_close_proof_sha256":      hexDigestV6([]byte("close-proof")),
+		"old_mm_revocation_probe_sha256":     hexDigestV6([]byte("revocation")),
+		"raw_evidence_sealed_before_verdict": true,
+		"domain_verdict_emitted":             false,
+		"captured_monotonic_ns_u64":          "100",
+		"promotion_eligible":                 false,
 	}
 	return bundle, canonicalJSONV6(t, receipt)
 }

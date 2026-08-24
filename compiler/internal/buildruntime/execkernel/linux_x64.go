@@ -645,9 +645,12 @@ func buildAuthenticatedCloneManifestV1() ([]byte, error) {
 		class  runtimeabi.KernelThreadClassV1
 		digest string
 	}{
-		{"CPU", runtimeabi.KernelThreadClassCPUV1, "e1ffbbbb3341d0f103f35cc491a2ed7b11ec6f3d02fde22fcf2ba99434be47c3"},
-		{"REACTOR", runtimeabi.KernelThreadClassReactorV1, "507860c5b7cdd4ab3e122a3156ba5df52931d22682bdd32f8551b13f18d997d4"},
-		{"BLOCKING", runtimeabi.KernelThreadClassBlockingV1, "507860c5b7cdd4ab3e122a3156ba5df52931d22682bdd32f8551b13f18d997d4"},
+		{"CPU", runtimeabi.KernelThreadClassCPUV1, "e1ffbbbb3341d0f103f35cc491a2ed7b11ec6f3d02" +
+			"fde22fcf2ba99434be47c3"},
+		{"REACTOR", runtimeabi.KernelThreadClassReactorV1, "507860c5b7cdd4ab3e122a3156ba5df529" +
+			"31d22682bdd32f8551b13f18d997d4"},
+		{"BLOCKING", runtimeabi.KernelThreadClassBlockingV1, "507860c5b7cdd4ab3e122a3156ba5df5" +
+			"2931d22682bdd32f8551b13f18d997d4"},
 	} {
 		plan, err := BuildLinuxX64FirstChildV1(row.class)
 		if err != nil {

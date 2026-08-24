@@ -70,7 +70,11 @@ func ControlSealCandidateSinkCallsiteDigestsV1(
 			return result, failure("CSE3002", "candidate sink callsite ID is not printable ASCII")
 		}
 		if countCandidateManifestCallsiteV1(closure.Manifest, spec.id) != 1 {
-			return result, failure("CSE3002", "candidate sink callsite %s is absent, duplicated, or cross-role", spec.id)
+			return result, failure(
+				"CSE3002",
+				"candidate sink callsite %s is absent, duplicated, or cross-role",
+				spec.id,
+			)
 		}
 		definition := findReceiptReadbackTemplateCallsiteV1(closure.Template, spec.id)
 		resolved := findReceiptReadbackResolvedCallsiteV1(closure.Policies[0], spec.id)
@@ -83,15 +87,27 @@ func ControlSealCandidateSinkCallsiteDigestsV1(
 			definition.ExpectedOpcode != "0f05" ||
 			definition.PostIPDelta != 2 ||
 			resolved.Opcode != "0f05" {
-			return result, failure("CSE3002", "candidate sink callsite %s definition drifted", spec.id)
+			return result, failure(
+				"CSE3002",
+				"candidate sink callsite %s definition drifted",
+				spec.id,
+			)
 		}
 		elfSHA, err := decodeReceiptReadbackDigestV1(resolved.ELFSHA256)
 		if err != nil || elfSHA != candidateELFSHA {
-			return result, failure("CSE3002", "candidate sink callsite %s ELF digest drifted", spec.id)
+			return result, failure(
+				"CSE3002",
+				"candidate sink callsite %s ELF digest drifted",
+				spec.id,
+			)
 		}
 		loadBias, err := parseReceiptReadbackU64V1(resolved.LoadBias)
 		if err != nil {
-			return result, failure("CSE3002", "candidate sink callsite %s load bias drifted", spec.id)
+			return result, failure(
+				"CSE3002",
+				"candidate sink callsite %s load bias drifted",
+				spec.id,
+			)
 		}
 		postIP, err := parseReceiptReadbackU64V1(resolved.PostIP)
 		if err != nil {
@@ -269,7 +285,12 @@ func validateCandidateSinkRuleShapeV1(template *seccompc.Template) error {
 		}
 		for field := 1; field < len(tuple.Args); field++ {
 			if !candidateSinkLiteralDomainV1(tuple.Args[field], literals[field]) {
-				return failure("CSE3002", "candidate adoption rule %s argument %d drifted", id, field)
+				return failure(
+					"CSE3002",
+					"candidate adoption rule %s argument %d drifted",
+					id,
+					field,
+				)
 			}
 		}
 	}

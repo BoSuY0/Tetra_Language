@@ -45,17 +45,27 @@ func RenderInventoryV1(bundle BundleV1) ([]byte, error) {
 			"semantic_version":    "1.0.0",
 			"source_sha256":       prefixedDigestV1(bundle.GeneratorSourceDigest),
 		},
-		"inputs":                                 inventoryInputsV1(bundle),
-		"manifest_bytes":                         len(bundle.LinuxManifestBytes),
-		"manifest_sha256":                        prefixedDigestV1(sha256.Sum256(bundle.LinuxManifestBytes)),
-		"object_contract_registry_schema_sha256": prefixedDigestV1(bundle.LinuxManifest.ObjectContractRegistrySchemaDigest),
-		"producer_set_sha256":                    prefixedDigestV1(bundle.LinuxManifest.ProducerSetDigest),
-		"rtm_architecture_contract_sha256":       prefixedDigestV1(bundle.LinuxManifest.ArchitectureContractDigest),
-		"schema":                                 "tetra.runtime-object-trust-manifest.inventory.v1",
-		"site_count":                             len(bundle.LinuxManifest.Sites),
-		"target":                                 "linux-x64",
-		"target_id":                              1,
-		"toolchain_contract_sha256":              prefixedDigestV1(bundle.LinuxManifest.ToolchainContractDigest),
+		"inputs":         inventoryInputsV1(bundle),
+		"manifest_bytes": len(bundle.LinuxManifestBytes),
+		"manifest_sha256": prefixedDigestV1(
+			sha256.Sum256(bundle.LinuxManifestBytes),
+		),
+		"object_contract_registry_schema_sha256": prefixedDigestV1(
+			bundle.LinuxManifest.ObjectContractRegistrySchemaDigest,
+		),
+		"producer_set_sha256": prefixedDigestV1(
+			bundle.LinuxManifest.ProducerSetDigest,
+		),
+		"rtm_architecture_contract_sha256": prefixedDigestV1(
+			bundle.LinuxManifest.ArchitectureContractDigest,
+		),
+		"schema":     "tetra.runtime-object-trust-manifest.inventory.v1",
+		"site_count": len(bundle.LinuxManifest.Sites),
+		"target":     "linux-x64",
+		"target_id":  1,
+		"toolchain_contract_sha256": prefixedDigestV1(
+			bundle.LinuxManifest.ToolchainContractDigest,
+		),
 	}
 	raw, err := json.Marshal(inventory)
 	if err != nil {

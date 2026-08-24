@@ -34,7 +34,12 @@ func TestStartupV1ClassesAreDistinctCallFreeAndFailClosed(t *testing.T) {
 		seenCode[digest] = true
 		if plan.FirstCallOffset < 0 || plan.FirstCallOffset+5 != len(plan.EntryCode) ||
 			plan.EntryCode[plan.FirstCallOffset] != 0xe8 {
-			t.Fatalf("%s first call boundary = %d/%d", plan.Class, plan.FirstCallOffset, len(plan.EntryCode))
+			t.Fatalf(
+				"%s first call boundary = %d/%d",
+				plan.Class,
+				plan.FirstCallOffset,
+				len(plan.EntryCode),
+			)
 		}
 		if !plan.RequireCETSS || plan.RequireIBT || plan.AllowPassiveFallback ||
 			plan.InitialStatus != 0 || plan.FinalStatus != 1 || plan.LockMask != 3 ||
@@ -130,8 +135,18 @@ func TestStartupV1SelectedELFClosureRequiresExactSHSTK(t *testing.T) {
 		t.Fatalf("GNUPropertyNoteV1(3): %v", err)
 	}
 	inputs := []execkernel.SelectedELFInputV1{
-		{ID: "tetra-code", Class: execkernel.SelectedELFCodeExactV1, ExecutableSection: true, PropertyNotes: [][]byte{exact}},
-		{ID: "strict-glibc", Class: execkernel.SelectedELFCodeCETSupersetV1, ExecutableSection: true, PropertyNotes: [][]byte{superset}},
+		{
+			ID:                "tetra-code",
+			Class:             execkernel.SelectedELFCodeExactV1,
+			ExecutableSection: true,
+			PropertyNotes:     [][]byte{exact},
+		},
+		{
+			ID:                "strict-glibc",
+			Class:             execkernel.SelectedELFCodeCETSupersetV1,
+			ExecutableSection: true,
+			PropertyNotes:     [][]byte{superset},
+		},
 		{ID: "constants", Class: execkernel.SelectedELFDataOnlyV1},
 	}
 	if err := execkernel.ValidateSelectedELFClosureV1(inputs, exact); err != nil {
@@ -372,8 +387,14 @@ func TestShadowV1FixedMappingAndClosedTransitions(t *testing.T) {
 			t.Fatalf("legal transition %d -> %d rejected", transition.from, transition.to)
 		}
 	}
-	if runtimeabi.ValidWorkerShadowTransitionV1(runtimeabi.WorkerShadowFreeV1, runtimeabi.WorkerShadowActiveNoTokenV1) ||
-		runtimeabi.ValidWorkerShadowTransitionV1(runtimeabi.WorkerShadowClosedV1, runtimeabi.WorkerShadowFreeV1) {
+	if runtimeabi.ValidWorkerShadowTransitionV1(
+		runtimeabi.WorkerShadowFreeV1,
+		runtimeabi.WorkerShadowActiveNoTokenV1,
+	) ||
+		runtimeabi.ValidWorkerShadowTransitionV1(
+			runtimeabi.WorkerShadowClosedV1,
+			runtimeabi.WorkerShadowFreeV1,
+		) {
 		t.Fatalf("illegal WorkerShadow transition accepted")
 	}
 }
@@ -391,9 +412,24 @@ func TestSeccompV1ConsumesTheAuthenticatedDisjointV2Roles(t *testing.T) {
 		RelocationsImmediateOnly:    true,
 		UnauthenticatedMunmapDenied: true,
 		Roles: []execkernel.SeccompRoleProgramV1{
-			{Role: "candidate", Variant: "C5", ProgramSHA256: strings.Repeat("a", 64), CorrectSameNumberContinuation: true},
-			{Role: "worker", Variant: "C6", ProgramSHA256: strings.Repeat("b", 64), CorrectSameNumberContinuation: true},
-			{Role: "controller", Variant: "C7", ProgramSHA256: strings.Repeat("c", 64), CorrectSameNumberContinuation: true},
+			{
+				Role:                          "candidate",
+				Variant:                       "C5",
+				ProgramSHA256:                 strings.Repeat("a", 64),
+				CorrectSameNumberContinuation: true,
+			},
+			{
+				Role:                          "worker",
+				Variant:                       "C6",
+				ProgramSHA256:                 strings.Repeat("b", 64),
+				CorrectSameNumberContinuation: true,
+			},
+			{
+				Role:                          "controller",
+				Variant:                       "C7",
+				ProgramSHA256:                 strings.Repeat("c", 64),
+				CorrectSameNumberContinuation: true,
+			},
 		},
 	}
 	if err := execkernel.ValidateLinuxX64SeccompSubstrateV1(plan); err != nil {

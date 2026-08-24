@@ -185,7 +185,11 @@ func TestTraceIsolationBuildConfigAndPatchMutationsReject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mutatedPatch := bytes.ReplaceAll(patch, []byte("TETRA_TRACE_HOOK_H26"), []byte("TETRA_TRACE_HOOK_X26"))
+	mutatedPatch := bytes.ReplaceAll(
+		patch,
+		[]byte("TETRA_TRACE_HOOK_H26"),
+		[]byte("TETRA_TRACE_HOOK_X26"),
+	)
 	mutationPath := filepath.Join(t.TempDir(), "trace.patch")
 	if err := os.WriteFile(mutationPath, mutatedPatch, 0o600); err != nil {
 		t.Fatal(err)
@@ -300,7 +304,12 @@ func TestTraceIsolationBuildReceiptMatchesSchema(t *testing.T) {
 	}
 	for ordinal, expected := range traceBuildInputPaths {
 		if receipt.Inputs[ordinal].Ordinal != ordinal || receipt.Inputs[ordinal].Path != expected {
-			t.Fatalf("build input %d is %+v, want path %s", ordinal, receipt.Inputs[ordinal], expected)
+			t.Fatalf(
+				"build input %d is %+v, want path %s",
+				ordinal,
+				receipt.Inputs[ordinal],
+				expected,
+			)
 		}
 	}
 	engine := filepath.Join(repo, "scripts/release/v1_0/p74_exact_draft202012_v1.py")

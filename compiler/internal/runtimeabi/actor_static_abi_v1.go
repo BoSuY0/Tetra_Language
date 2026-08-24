@@ -14,14 +14,14 @@ const (
 	ActorStaticABISchemaV1 = "tetra.actor.static-abi.v1"
 	ActorStaticABITargetV1 = "linux-x64-sysv"
 
-	ActorStaticABIEntryArchitectureSHA256V1 = "e54f5bbbe295b85a038be1785324a869" +
-		"b55d45b3141c6ceae9d675e85034c95e"
+	ActorStaticABIEntryArchitectureSHA256V1 = "6fd4c6b2483d0f02353291bdf6b1b8a7" +
+		"795224cafac97590a417fbebcc6416b4"
 	ActorStaticABISourceAPISHA256V1 = "fef7f0078340c658d53312ce1fbc96fe" +
 		"48bfb09e9e1fc390f6ca85d04cf41301"
 	ActorStaticABIPhysicalSHA256V1 = "e070852f92905ade5bfc98712c18fa64" +
 		"1eec2ebafd4d55c34d3255726428eb24"
-	ActorStaticABIDigestSHA256V1 = "458e514ff8340f8ff6ee42bb9b9468bf" +
-		"5d1cbc0ee803e46a4806289f240eef9d"
+	ActorStaticABIDigestSHA256V1 = "4c6b108bfd75f2af1dae6e0d5b59e3fd" +
+		"9e3e28e2bd2787f835629cf3cf81b9ad"
 
 	ActorStaticABIActorSlotCountV1  = 4_096
 	ActorStaticABIMaxRemoteRoutesV1 = 131_071

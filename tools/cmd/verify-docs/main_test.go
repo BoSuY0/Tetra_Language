@@ -379,10 +379,11 @@ func writeMemoryLanguagePublicSurfaceFixture(
 	t.Helper()
 	dir := t.TempDir()
 	paths := memoryLanguagePublicSurfacePaths{
-		Contract:      filepath.Join(dir, "memory_language_api_v1.md"),
-		PlatformGuide: filepath.Join(dir, "platform_standard_library_guide.md"),
-		UserGuide:     filepath.Join(dir, "standard_library_guide.md"),
-		CoreIO:        filepath.Join(dir, "io.tetra"),
+		Contract:         filepath.Join(dir, "memory_language_api_v1.md"),
+		CallABISuccessor: filepath.Join(dir, "memory_callabi_raw_bounds_successor_v1.md"),
+		PlatformGuide:    filepath.Join(dir, "platform_standard_library_guide.md"),
+		UserGuide:        filepath.Join(dir, "standard_library_guide.md"),
+		CoreIO:           filepath.Join(dir, "io.tetra"),
 	}
 	contract := strings.Join([]string{
 		"pub opaque affine raw.Allocator",
@@ -397,6 +398,15 @@ func writeMemoryLanguagePublicSurfaceFixture(
 		"ff8383db607e7469528706d73eff60f491ed13ad5f8a55cae3f9cdbb10ecb867",
 		"b20981d996e1cae64c91e0fdb9a17f7aadcb07addae7e01eccc4990eaee9075e",
 	}, "\n")
+	successor := strings.Join([]string{
+		"Status: `DECIDED`",
+		"Predecessor hidden-call-ABI SHA-256",
+		"raw_bounds_identity|source_parameter_index_plus_flattened_value_slot",
+		"raw_bounds_order|canonical_parameter_then_value_slot_order_after_" +
+			"memory_binding_before_source_values",
+		"a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e1ba337877064",
+		"no compatibility adapter",
+	}, "\n")
 	guide := strings.Join([]string{
 		"core.memrt_allocator",
 		"core.allocate_raw",
@@ -406,10 +416,11 @@ func writeMemoryLanguagePublicSurfaceFixture(
 		"deterministic implicit CFG cleanup",
 	}, "\n")
 	for path, body := range map[string]string{
-		paths.Contract:      contract,
-		paths.PlatformGuide: guide,
-		paths.UserGuide:     guide,
-		paths.CoreIO:        guide,
+		paths.Contract:         contract,
+		paths.CallABISuccessor: successor,
+		paths.PlatformGuide:    guide,
+		paths.UserGuide:        guide,
+		paths.CoreIO:           guide,
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			t.Fatal(err)

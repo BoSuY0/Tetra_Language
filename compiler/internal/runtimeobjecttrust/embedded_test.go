@@ -16,7 +16,11 @@ func TestRuntimeObjectManifestV1EmbeddedTrustRootsVerifyAtStartup(t *testing.T) 
 		}
 		if target == TargetLinuxX64 {
 			if len(bundle.Manifest.Entries) != 4 || len(bundle.Declarations) != 4 {
-				t.Fatalf("Linux bundle cardinality = %d/%d", len(bundle.Manifest.Entries), len(bundle.Declarations))
+				t.Fatalf(
+					"Linux bundle cardinality = %d/%d",
+					len(bundle.Manifest.Entries),
+					len(bundle.Declarations),
+				)
 			}
 		} else if len(bundle.Manifest.Entries) != 0 || len(bundle.Declarations) != 0 {
 			t.Fatalf("denial target %d carries positive authority", target)
@@ -35,7 +39,8 @@ func TestRuntimeObjectManifestV1EmbeddedBundleReturnsDefensiveCopies(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.ManifestBytes[0] != 'T' || second.Declarations[0].ObjectTableImage[0] == first.Declarations[0].ObjectTableImage[0] {
+	if second.ManifestBytes[0] != 'T' ||
+		second.Declarations[0].ObjectTableImage[0] == first.Declarations[0].ObjectTableImage[0] {
 		t.Fatal("caller mutation reached the startup-verified trust root")
 	}
 }

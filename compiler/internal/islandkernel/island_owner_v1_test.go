@@ -459,7 +459,12 @@ func TestIslandOwnerNormalClosePublishesFutureIdentityBeforeFree(t *testing.T) {
 	}
 	secondOrdinal, secondEpoch, err := DecodeIslandCapabilityV2(second)
 	if err != nil || secondOrdinal != ordinal || secondEpoch != firstEpoch+1 {
-		t.Fatalf("second capability = ordinal %d epoch %d error %v", secondOrdinal, secondEpoch, err)
+		t.Fatalf(
+			"second capability = ordinal %d epoch %d error %v",
+			secondOrdinal,
+			secondEpoch,
+			err,
+		)
 	}
 	if got := runtime.rows[ordinal].lifecycleGeneration.Load(); got != firstGeneration+1 {
 		t.Fatalf("second lifecycle generation = %d, want %d", got, firstGeneration+1)
@@ -508,7 +513,12 @@ func TestIslandOwnerConsumingContentionIsFatalBeforeMutation(t *testing.T) {
 				t.Fatalf("contended %s mutated row: before=%+v after=%+v", operation, before, after)
 			}
 			if driver.scrubCalls != 0 || driver.closeCalls != 0 {
-				t.Fatalf("contended %s called provider: scrub=%d close=%d", operation, driver.scrubCalls, driver.closeCalls)
+				t.Fatalf(
+					"contended %s called provider: scrub=%d close=%d",
+					operation,
+					driver.scrubCalls,
+					driver.closeCalls,
+				)
 			}
 		})
 	}

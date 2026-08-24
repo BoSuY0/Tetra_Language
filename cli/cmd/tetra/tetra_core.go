@@ -24,6 +24,7 @@ import (
 	"tetra_language/cli/internal/actornet"
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
+	"tetra_language/internal/evidencestop"
 	"tetra_language/internal/outputformat"
 	"tetra_language/internal/strictjson"
 	"tetra_language/internal/surface2buildmanifest"
@@ -1120,7 +1121,7 @@ func execProgram(path string, stdout io.Writer, stderr io.Writer) int {
 	cmd := exec.Command(path)
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
+	if err := evidencestop.Run(cmd); err != nil {
 		if exit, ok := err.(*exec.ExitError); ok {
 			return exit.ExitCode()
 		}

@@ -22,8 +22,8 @@ const (
 	ActorRuntimeOwnerOrdinalV1  uint32 = 2
 	ActorTaskArenaLogicalBaseV1 uint64 = 0x0000_1010_0000_0000
 
-	ActorRuntimeIntegratedDigestHexV1 = "a49a971e815989f9881f573f6c41d353" +
-		"5bef8ce230cf0a50ce207c51d034ee06"
+	ActorRuntimeIntegratedDigestHexV1 = "38ea284a797e1d724fdf0979aeef7248" +
+		"d69eee5df0d8c2b1a7c5de5a88b93510"
 )
 
 var (

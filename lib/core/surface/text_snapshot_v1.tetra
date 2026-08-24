@@ -1,5 +1,9 @@
 // Immutable aggregate publication and four identity-bound Text v1 readers.
 // Effects: none
+// ```tetra doctest
+// func text_snapshot_v1_doctest() -> Int:
+//     return lib.core.surface.text_snapshot_v1.reader_free_v1()
+// ```
 module lib.core.surface.text_snapshot_v1
 
 func reader_free_v1() -> Int:

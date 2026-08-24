@@ -120,7 +120,14 @@ func TestIntegerLiteralV1ASTShapeIsTargetIndependent(t *testing.T) {
 	for index, field := range want {
 		got := literalType.Field(index)
 		if got.Name != field.name || got.Type != field.typeOf {
-			t.Fatalf("IntegerLiteralV1 field[%d] = %s %v, want %s %v", index, got.Name, got.Type, field.name, field.typeOf)
+			t.Fatalf(
+				"IntegerLiteralV1 field[%d] = %s %v, want %s %v",
+				index,
+				got.Name,
+				got.Type,
+				field.name,
+				field.typeOf,
+			)
 		}
 	}
 }
@@ -132,7 +139,10 @@ func TestIntegerLiteralV1RejectsClosedLexicalBoundary(t *testing.T) {
 	}{
 		{"18446744073709551616", "exceeds UINT64_MAX"},
 		{"0x10000000000000000", "exceeds UINT64_MAX"},
-		{"0b10000000000000000000000000000000000000000000000000000000000000000", "exceeds UINT64_MAX"},
+		{
+			"0b10000000000000000000000000000000000000000000000000000000000000000",
+			"exceeds UINT64_MAX",
+		},
 		{"1_0", "digit separators are forbidden"},
 		{"0x1_0", "digit separators are forbidden"},
 		{"0b1_0", "digit separators are forbidden"},

@@ -36,6 +36,21 @@ func lowerTestProgramWithOptions(
 	return result.Program, nil
 }
 
+func TestLowerShadowStackTokenInternalBuiltin(t *testing.T) {
+	fn := lowerCallableFunc(t, `
+func shadow_token() -> ptr
+uses alloc, mem:
+    unsafe:
+        return core.__shadow_stack_token_internal(65536)
+
+func main() -> Int:
+    return 0
+`, "shadow_token")
+	if countInstrKind(fn, ir.IRShadowStackToken) != 1 {
+		t.Fatalf("shadow token instructions = %#v", fn.Instrs)
+	}
+}
+
 func TestLowerSurfaceInspectorBuildFeatureIsACompileTimeConstant(t *testing.T) {
 	checked := checkCallableProgram(t, `
 func inspector_feature() -> Bool:
@@ -53,15 +68,23 @@ func main() -> Int:
 		{name: "devtools", enabled: true, want: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			prog, err := lowerTestProgramWithOptions(checked, Options{SurfaceInspectorEnabled: tc.enabled})
+			prog, err := lowerTestProgramWithOptions(
+				checked,
+				Options{SurfaceInspectorEnabled: tc.enabled},
+			)
 			if err != nil {
 				t.Fatalf("Lower: %v", err)
 			}
 			featureFn := findIRFuncByName(t, prog.Funcs, "inspector_feature")
 			if !containsConstI32(featureFn.Instrs, tc.want) {
-				t.Fatalf("feature instructions = %#v, want compile-time const %d", featureFn.Instrs, tc.want)
+				t.Fatalf(
+					"feature instructions = %#v, want compile-time const %d",
+					featureFn.Instrs,
+					tc.want,
+				)
 			}
-			if hasIRCallName(featureFn, "core.surface_inspector_enabled") || hasIRCallName(featureFn, "__tetra_surface_inspector_enabled") {
+			if hasIRCallName(featureFn, "core.surface_inspector_enabled") ||
+				hasIRCallName(featureFn, "__tetra_surface_inspector_enabled") {
 				t.Fatalf("build feature lowered as runtime call: %#v", featureFn.Instrs)
 			}
 		})
@@ -2109,9 +2132,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedLocalEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrResult:
@@ -2306,9 +2327,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsNonZeroFallbackMixedMatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrResult:
@@ -3001,9 +3020,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsMixedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Err:
@@ -3070,9 +3087,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsNonZeroFallbackMixedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Err:
@@ -3139,9 +3154,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsConditionalOwnedCallRecoveryNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Err:
@@ -3236,9 +3249,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedNonOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Err:
@@ -3314,9 +3325,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsConditionalBranchAssignedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
@@ -3390,9 +3399,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsMatchAssignedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum Choice:
@@ -3473,9 +3480,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
@@ -3544,9 +3549,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsGuardedMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
@@ -3618,9 +3621,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsGuardedOwnedRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
@@ -3699,9 +3700,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesRelaysGuardedOwnedErrorPayloadIntoMixedCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
@@ -3776,9 +3775,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsGuardedConditionalOwnedCallRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
@@ -3879,9 +3876,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsGuardedOwnedCallRecoveryMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
@@ -3976,9 +3971,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsGuardedOwnedCallRecoveryMultiCaseMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
@@ -4081,9 +4074,7 @@ uses alloc, mem:
 }
 
 func TestLowerOwnedAllocBytesDropsMultiCaseMixedOwnedErrorCatchResultEnumOwnedPayloadReturnInCallerWhenPresent(
-
 	t *testing.T,
-
 ) {
 	prog := lowerOwnedAllocDropProgram(t, `
 enum PtrError:
@@ -11427,9 +11418,7 @@ func main() -> Int:
 }
 
 func TestLowerCallableCapturedReturnedStructEnumPayloadGlobalAssignmentPropagatesTargetAcrossFuncsIR(
-
 	t *testing.T,
-
 ) {
 	prog := lowerCallableFileProgram(t, `
 enum MaybeCallback:
@@ -12548,6 +12537,276 @@ func main() -> Int:
 	}
 }
 
+func TestLowerEnumPointerPayloadPreservesRawAllocationBoundsInMatch(t *testing.T) {
+	checked := checkCallableProgram(t, `
+enum PtrRoute:
+    case raw(ptr)
+    case empty
+
+func probe() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let memory_cap = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(memory_cap)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            allocator,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(allocation)
+        let route: PtrRoute = PtrRoute.raw(base)
+        match route:
+        case PtrRoute.raw(route_base):
+            let cell: ptr = core.ptr_add(route_base, 4, memory_cap)
+            return core.load_i32(cell, memory_cap)
+        case PtrRoute.empty:
+            return 0
+
+func main() -> Int:
+    return 0
+`)
+	program, err := lowerTestProgramWithOptions(checked, Options{
+		Target:                   "linux-x64",
+		PhysicalOwnerTokenABI:    true,
+		CanonicalReleaseLowering: true,
+	})
+	if err != nil {
+		t.Fatalf("Lower: %v", err)
+	}
+	fn := requireCallableFunc(t, program, "probe")
+	found := false
+	for _, instr := range fn.Instrs {
+		if instr.Kind != ir.IRPtrAdd {
+			continue
+		}
+		found = true
+		if !instr.HasMemoryRawBounds {
+			t.Fatalf("enum payload ptr_add lost raw allocation bounds: %#v", instr)
+		}
+	}
+	if !found {
+		t.Fatal("enum payload probe did not lower ptr_add")
+	}
+}
+
+func TestLowerEnumPointerMatchExpressionPreservesRawAllocationBounds(t *testing.T) {
+	checked := checkCallableProgram(t, `
+enum PtrRoute:
+    case primary(ptr)
+    case secondary(ptr)
+
+func probe() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let memory_cap = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(memory_cap)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            allocator,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(allocation)
+        let route: PtrRoute = PtrRoute.primary(base)
+        let selected: ptr = match route:
+        case PtrRoute.primary(primary_base):
+            primary_base
+        case PtrRoute.secondary(secondary_base):
+            secondary_base
+        let cell: ptr = core.ptr_add(selected, 4, memory_cap)
+        return core.load_i32(cell, memory_cap)
+
+func main() -> Int:
+    return 0
+`)
+	program, err := lowerTestProgramWithOptions(checked, Options{
+		Target:                   "linux-x64",
+		PhysicalOwnerTokenABI:    true,
+		CanonicalReleaseLowering: true,
+	})
+	if err != nil {
+		t.Fatalf("Lower: %v", err)
+	}
+	fn := requireCallableFunc(t, program, "probe")
+	found := false
+	for _, instr := range fn.Instrs {
+		if instr.Kind != ir.IRPtrAdd {
+			continue
+		}
+		found = true
+		if !instr.HasMemoryRawBounds {
+			t.Fatalf("match expression ptr_add lost raw allocation bounds: %#v", instr)
+		}
+	}
+	if !found {
+		t.Fatal("match expression probe did not lower ptr_add")
+	}
+}
+
+func TestLowerIdentityAggregateReturnPreservesRawAllocationBounds(t *testing.T) {
+	checked := checkCallableProgram(t, `
+struct MaybeBox:
+    value: ptr?
+
+func keep(box: borrow MaybeBox) -> borrow MaybeBox:
+    return box
+
+func probe() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let memory_cap = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(memory_cap)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            allocator,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(allocation)
+        let maybe_base: ptr? = base
+        let kept: MaybeBox = keep(MaybeBox(value: maybe_base))
+        if let unwrapped = kept.value:
+            let cell: ptr = core.ptr_add(unwrapped, 4, memory_cap)
+            return core.load_i32(cell, memory_cap)
+        return 0
+
+func main() -> Int:
+    return 0
+`)
+	program, err := lowerTestProgramWithOptions(checked, Options{
+		Target:                   "linux-x64",
+		PhysicalOwnerTokenABI:    true,
+		CanonicalReleaseLowering: true,
+	})
+	if err != nil {
+		t.Fatalf("Lower: %v", err)
+	}
+	fn := requireCallableFunc(t, program, "probe")
+	found := false
+	for _, instr := range fn.Instrs {
+		if instr.Kind != ir.IRPtrAdd {
+			continue
+		}
+		found = true
+		if !instr.HasMemoryRawBounds {
+			t.Fatalf("identity aggregate ptr_add lost raw allocation bounds: %#v", instr)
+		}
+	}
+	if !found {
+		t.Fatal("identity aggregate probe did not lower ptr_add")
+	}
+}
+
+func TestLowerOptionalPointerPayloadPreservesRawAllocationBoundsInIfLet(t *testing.T) {
+	checked := checkCallableProgram(t, `
+func probe() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let memory_cap = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(memory_cap)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            allocator,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(allocation)
+        let maybe_base: ptr? = base
+        if let unwrapped = maybe_base:
+            let cell: ptr = core.ptr_add(unwrapped, 4, memory_cap)
+            return core.load_i32(cell, memory_cap)
+        return 0
+
+func main() -> Int:
+    return 0
+`)
+	program, err := lowerTestProgramWithOptions(checked, Options{
+		Target:                   "linux-x64",
+		PhysicalOwnerTokenABI:    true,
+		CanonicalReleaseLowering: true,
+	})
+	if err != nil {
+		t.Fatalf("Lower: %v", err)
+	}
+	fn := requireCallableFunc(t, program, "probe")
+	found := false
+	for _, instr := range fn.Instrs {
+		if instr.Kind != ir.IRPtrAdd {
+			continue
+		}
+		found = true
+		if !instr.HasMemoryRawBounds {
+			t.Fatalf("optional payload ptr_add lost raw allocation bounds: %#v", instr)
+		}
+	}
+	if !found {
+		t.Fatal("optional payload probe did not lower ptr_add")
+	}
+}
+
+func TestLowerDynamicFieldPtrAddPreservesRawAllocationBounds(t *testing.T) {
+	checked := checkCallableProgram(t, `
+struct OffsetBox:
+    value: Int
+
+func probe() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let memory_cap = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(memory_cap)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            allocator,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(allocation)
+        let offset: OffsetBox = OffsetBox(value: 4)
+        let cell: ptr = core.ptr_add(base, offset.value, memory_cap)
+        let stored: Int = core.store_i32(cell, 42, memory_cap)
+        return core.load_i32(cell, memory_cap)
+
+func main() -> Int:
+    return 0
+`)
+	program, err := lowerTestProgramWithOptions(checked, Options{
+		Target:                   "linux-x64",
+		PhysicalOwnerTokenABI:    true,
+		CanonicalReleaseLowering: true,
+	})
+	if err != nil {
+		t.Fatalf("Lower: %v", err)
+	}
+	fn := requireCallableFunc(t, program, "probe")
+	var binding memoryRawBorrowBindingV1
+	foundPtrAdd := false
+	foundStore := false
+	foundLoad := false
+	for _, instr := range fn.Instrs {
+		switch instr.Kind {
+		case ir.IRPtrAdd:
+			foundPtrAdd = true
+			if !instr.HasMemoryRawBounds {
+				t.Fatalf("dynamic-field ptr_add lost raw allocation bounds: %#v", instr)
+			}
+			binding = memoryRawBorrowBindingV1{
+				BaseLocal:   instr.MemoryRawBaseLocal,
+				UsableLocal: instr.MemoryRawUsableLocal,
+			}
+		case ir.IRMemWriteI32Offset:
+			foundStore = instr.HasMemoryRawBounds &&
+				instr.MemoryRawBaseLocal == binding.BaseLocal &&
+				instr.MemoryRawUsableLocal == binding.UsableLocal
+		case ir.IRMemReadI32Offset:
+			foundLoad = instr.HasMemoryRawBounds &&
+				instr.MemoryRawBaseLocal == binding.BaseLocal &&
+				instr.MemoryRawUsableLocal == binding.UsableLocal
+		}
+	}
+	if !foundPtrAdd || !foundStore || !foundLoad {
+		t.Fatalf(
+			"dynamic-field raw access did not keep one exact bounds lineage: %#v",
+			fn.Instrs,
+		)
+	}
+}
+
 func TestLowerMatchExpressionEnumPayloadIR(t *testing.T) {
 	fn := lowerMainForEnumPayloadTest(t, `
 enum Result:
@@ -12813,35 +13072,38 @@ func hasConstStore(
 // ---- net_test.go ----
 
 func TestLowerNetBuiltinsUseRuntimeCalls(t *testing.T) {
-	prog := lowerCallableProgram(t, ("\nfunc probe(cap: cap.io) -> Int\nuses alloc, io, mem:\n    le" +
-		"t fd: Int = core.net_socket_tcp4(cap)\n    let bind_status: In" +
-		"t = core.net_bind_tcp4_loopback(fd, 18080, cap)\n    let conne" +
-		"ct_status: Int = core.net_connect_tcp4_loopback(fd, 18080, cap" +
-		")\n    let listen_status: Int = core.net_listen(fd, 8, cap)\n " +
-		"   let client: Int = core.net_accept4(fd, 0, cap)\n    var buf" +
-		": []u8 = core.make_u8(8)\n    let read_status: Int = core.net_" +
-		"read(client, buf, 0, 8, cap)\n    let recv_status: Int = core." +
-		"net_recv(client, buf, 0, 8, cap)\n    let write_status: Int = " +
-		"core.net_write(client, buf, 0, 2, cap)\n    let send_status: I" +
-		"nt = core.net_send(client, buf, 0, 2, cap)\n    let epfd: Int " +
-		"= core.net_epoll_create(cap)\n    let epoll_add: Int = core.ne" +
-		"t_epoll_ctl_add_read(epfd, fd, cap)\n    let epoll_add_rw: Int" +
-		" = core.net_epoll_ctl_add_read_write(epfd, fd, cap)\n    let e" +
-		"poll_mod_read: Int = core.net_epoll_ctl_mod_read(epfd, fd, cap" +
-		")\n    let epoll_mod_rw: Int = core.net_epoll_ctl_mod_read_wri" +
-		"te(epfd, fd, cap)\n    let epoll_delete: Int = core.net_epoll_" +
-		"ctl_delete(epfd, fd, cap)\n    let epoll_ready: Int = core.net" +
-		"_epoll_wait_one(epfd, 0, cap)\n    var event: []i32 = core.mak" +
-		"e_i32(2)\n    let epoll_event_ready: Int = core.net_epoll_wait" +
-		"_one_into(epfd, event, 0, cap)\n    let nb: Int = core.net_set" +
-		"_nonblocking(fd, cap)\n    let reuse: Int = core.net_set_reuse" +
-		"port(fd, cap)\n    let nodelay: Int = core.net_set_tcp_nodelay" +
-		"(fd, cap)\n    let closed: Int = core.net_close(fd, cap)\n    " +
-		"return fd + bind_status + connect_status + listen_status + cli" +
-		"ent + read_status + recv_status + write_status + send_status +" +
-		" epfd + epoll_add + epoll_add_rw + epoll_mod_read + epoll_mod_" +
-		"rw + epoll_delete + epoll_ready + epoll_event_ready + nb + reu" +
-		"se + nodelay + closed\n\nfunc main() -> Int:\n    return 0\n"))
+	prog := lowerCallableProgram(
+		t,
+		("\nfunc probe(cap: cap.io) -> Int\nuses alloc, io, mem:\n    le" +
+			"t fd: Int = core.net_socket_tcp4(cap)\n    let bind_status: In" +
+			"t = core.net_bind_tcp4_loopback(fd, 18080, cap)\n    let conne" +
+			"ct_status: Int = core.net_connect_tcp4_loopback(fd, 18080, cap" +
+			")\n    let listen_status: Int = core.net_listen(fd, 8, cap)\n " +
+			"   let client: Int = core.net_accept4(fd, 0, cap)\n    var buf" +
+			": []u8 = core.make_u8(8)\n    let read_status: Int = core.net_" +
+			"read(client, buf, 0, 8, cap)\n    let recv_status: Int = core." +
+			"net_recv(client, buf, 0, 8, cap)\n    let write_status: Int = " +
+			"core.net_write(client, buf, 0, 2, cap)\n    let send_status: I" +
+			"nt = core.net_send(client, buf, 0, 2, cap)\n    let epfd: Int " +
+			"= core.net_epoll_create(cap)\n    let epoll_add: Int = core.ne" +
+			"t_epoll_ctl_add_read(epfd, fd, cap)\n    let epoll_add_rw: Int" +
+			" = core.net_epoll_ctl_add_read_write(epfd, fd, cap)\n    let e" +
+			"poll_mod_read: Int = core.net_epoll_ctl_mod_read(epfd, fd, cap" +
+			")\n    let epoll_mod_rw: Int = core.net_epoll_ctl_mod_read_wri" +
+			"te(epfd, fd, cap)\n    let epoll_delete: Int = core.net_epoll_" +
+			"ctl_delete(epfd, fd, cap)\n    let epoll_ready: Int = core.net" +
+			"_epoll_wait_one(epfd, 0, cap)\n    var event: []i32 = core.mak" +
+			"e_i32(2)\n    let epoll_event_ready: Int = core.net_epoll_wait" +
+			"_one_into(epfd, event, 0, cap)\n    let nb: Int = core.net_set" +
+			"_nonblocking(fd, cap)\n    let reuse: Int = core.net_set_reuse" +
+			"port(fd, cap)\n    let nodelay: Int = core.net_set_tcp_nodelay" +
+			"(fd, cap)\n    let closed: Int = core.net_close(fd, cap)\n    " +
+			"return fd + bind_status + connect_status + listen_status + cli" +
+			"ent + read_status + recv_status + write_status + send_status +" +
+			" epfd + epoll_add + epoll_add_rw + epoll_mod_read + epoll_mod_" +
+			"rw + epoll_delete + epoll_ready + epoll_event_ready + nb + reu" +
+			"se + nodelay + closed\n\nfunc main() -> Int:\n    return 0\n"),
+	)
 	probe := requireCallableFunc(t, prog, "probe")
 	if countCall(probe.Instrs, "__tetra_net_socket_tcp4", 1, 1) != 1 {
 		t.Fatalf(
@@ -16925,7 +17187,10 @@ uses alloc, capability, mem:
 		}
 	}
 	if !producerFound {
-		t.Fatalf("slice-pointer raw write lacks a preceding exact-bounds producer: %#v", storeFn.Instrs)
+		t.Fatalf(
+			"slice-pointer raw write lacks a preceding exact-bounds producer: %#v",
+			storeFn.Instrs,
+		)
 	}
 }
 
@@ -18076,7 +18341,12 @@ func TestVerifyFuncAcceptsPolicyGuardShape(t *testing.T) {
 			{Kind: ir.IRLoadLocal, Local: 1},
 			{Kind: ir.IRLoadLocal, Local: 2},
 			{Kind: ir.IRLoadLocal, Local: 3},
-			{Kind: ir.IRCall, Name: runtimeabi.PrivacyTokenConsumeSymbolV1, ArgSlots: 4, RetSlots: 1},
+			{
+				Kind:     ir.IRCall,
+				Name:     runtimeabi.PrivacyTokenConsumeSymbolV1,
+				ArgSlots: 4,
+				RetSlots: 1,
+			},
 			{Kind: ir.IRStoreLocal, Local: 5},
 			{Kind: ir.IRLoadLocal, Local: 5},
 			{Kind: ir.IRConstI32, Imm: 0},
@@ -18471,6 +18741,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRMmioWriteI32:             1,
 		ir.IRSymAddr:                  1,
 		ir.IRCtxSwitch:                1,
+		ir.IRShadowStackToken:         1,
 		ir.IRAtomicLoadPtr:            1,
 		ir.IRAtomicStorePtr:           1,
 		ir.IRAtomicExchangePtr:        1,

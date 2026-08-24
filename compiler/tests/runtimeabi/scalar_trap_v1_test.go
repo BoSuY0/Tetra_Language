@@ -231,7 +231,12 @@ func TestScalarTrapV1AllTargetCodegenCarriesTrapAndPostCallGuard(t *testing.T) {
 				}
 			}
 			if trapCalls == 0 || returnedDataRefs == 0 {
-				t.Fatalf("trap/guard relocs = trap %d returned %d: %#v", trapCalls, returnedDataRefs, obj.Relocs)
+				t.Fatalf(
+					"trap/guard relocs = trap %d returned %d: %#v",
+					trapCalls,
+					returnedDataRefs,
+					obj.Relocs,
+				)
 			}
 		})
 	}

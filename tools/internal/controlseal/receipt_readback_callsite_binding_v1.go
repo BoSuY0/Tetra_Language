@@ -71,7 +71,11 @@ func ControlSealReceiptReadbackCallsiteDigestsV1(
 			return result, failure("CSE3002", "receipt-readback callsite ID is not printable ASCII")
 		}
 		if countManifestCallsiteV1(closure.Manifest, spec.id) != 1 {
-			return result, failure("CSE3002", "receipt-readback callsite %s is absent, duplicated, or cross-role", spec.id)
+			return result, failure(
+				"CSE3002",
+				"receipt-readback callsite %s is absent, duplicated, or cross-role",
+				spec.id,
+			)
 		}
 		definition := findReceiptReadbackTemplateCallsiteV1(closure.Template, spec.id)
 		resolved := findReceiptReadbackResolvedCallsiteV1(closure.Policies[2], spec.id)
@@ -84,19 +88,35 @@ func ControlSealReceiptReadbackCallsiteDigestsV1(
 			definition.ExpectedOpcode != "0f05" ||
 			definition.PostIPDelta != 2 ||
 			resolved.Opcode != "0f05" {
-			return result, failure("CSE3002", "receipt-readback callsite %s definition drifted", spec.id)
+			return result, failure(
+				"CSE3002",
+				"receipt-readback callsite %s definition drifted",
+				spec.id,
+			)
 		}
 		elfSHA, err := decodeReceiptReadbackDigestV1(resolved.ELFSHA256)
 		if err != nil || elfSHA != controllerELFSHA {
-			return result, failure("CSE3002", "receipt-readback callsite %s ELF digest drifted", spec.id)
+			return result, failure(
+				"CSE3002",
+				"receipt-readback callsite %s ELF digest drifted",
+				spec.id,
+			)
 		}
 		loadBias, err := parseReceiptReadbackU64V1(resolved.LoadBias)
 		if err != nil {
-			return result, failure("CSE3002", "receipt-readback callsite %s load bias drifted", spec.id)
+			return result, failure(
+				"CSE3002",
+				"receipt-readback callsite %s load bias drifted",
+				spec.id,
+			)
 		}
 		postIP, err := parseReceiptReadbackU64V1(resolved.PostIP)
 		if err != nil {
-			return result, failure("CSE3002", "receipt-readback callsite %s post-IP drifted", spec.id)
+			return result, failure(
+				"CSE3002",
+				"receipt-readback callsite %s post-IP drifted",
+				spec.id,
+			)
 		}
 		if _, duplicate := postIPs[postIP]; duplicate {
 			return result, failure("CSE3002", "receipt-readback callsite post-IP is repeated")
@@ -252,7 +272,12 @@ func validateReceiptReadbackSourceShapeV1(
 		}
 		for rowIndex, row := range actual.Rows {
 			if len(row) != len(want.fields) {
-				return failure("CSE3002", "receipt-readback source %s row %d width drifted", want.id, rowIndex)
+				return failure(
+					"CSE3002",
+					"receipt-readback source %s row %d width drifted",
+					want.id,
+					rowIndex,
+				)
 			}
 			fd, err := parseReceiptReadbackU64V1(row[0])
 			if err != nil || fd == 0 || fd > uint64(^uint32(0)>>1) {
@@ -303,7 +328,13 @@ func validateReceiptReadbackRuleShapeV1(template *seccompc.Template) error {
 		{"C7_RECEIPT_READBACK_BEFORE_FSTAT", 5, "C7_RECEIPT_READBACK_FSTAT_TUPLES", []uint16{0}, 2},
 		{"C7_RECEIPT_READBACK_PREAD64", 17, "C7_RECEIPT_READBACK_PREAD64_TUPLES", []uint16{0}, 4},
 		{"C7_RECEIPT_READBACK_AFTER_FSTAT", 5, "C7_RECEIPT_READBACK_FSTAT_TUPLES", []uint16{1}, 2},
-		{"C7_RECEIPT_READBACK_GET_SEALS", 72, "C7_RECEIPT_READBACK_FCNTL_TUPLES", []uint16{0, 1, 2}, 3},
+		{
+			"C7_RECEIPT_READBACK_GET_SEALS",
+			72,
+			"C7_RECEIPT_READBACK_FCNTL_TUPLES",
+			[]uint16{0, 1, 2},
+			3,
+		},
 	}
 	for _, want := range specs {
 		rule := findReceiptReadbackTemplateRuleV1(template, want.id)
@@ -321,12 +352,20 @@ func validateReceiptReadbackRuleShapeV1(template *seccompc.Template) error {
 			}
 			for field := uint16(0); field < want.fields; field++ {
 				if !receiptReadbackSourceDomainV1(tuple.Args[field], want.sourceID, row, field) {
-					return failure("CSE3002", "receipt-readback rule %s source binding drifted", want.id)
+					return failure(
+						"CSE3002",
+						"receipt-readback rule %s source binding drifted",
+						want.id,
+					)
 				}
 			}
 			for field := want.fields; field < 6; field++ {
 				if !receiptReadbackZeroDomainV1(tuple.Args[field]) {
-					return failure("CSE3002", "receipt-readback rule %s unused argument drifted", want.id)
+					return failure(
+						"CSE3002",
+						"receipt-readback rule %s unused argument drifted",
+						want.id,
+					)
 				}
 			}
 		}

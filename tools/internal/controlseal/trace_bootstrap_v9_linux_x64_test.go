@@ -40,7 +40,8 @@ func TestCSE3001PreTraceLaunchContextReceiveAuthenticatesKernelCredential(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if written, err := syscall.SendmsgN(pair[0], wire, nil, nil, 0); err != nil || written != len(wire) {
+	if written, err := syscall.SendmsgN(pair[0], wire, nil, nil, 0); err != nil ||
+		written != len(wire) {
 		t.Fatalf("send launch context: %d, %v", written, err)
 	}
 	now, err := monotonicNowV1()

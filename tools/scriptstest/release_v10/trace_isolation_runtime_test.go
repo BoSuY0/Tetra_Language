@@ -57,7 +57,9 @@ func TestTraceIsolationRuntimeOwnedClosureAndMutationCorpus(t *testing.T) {
 			ExpectedError string `json:"expected_error"`
 		} `json:"cases"`
 	}
-	raw, err := os.ReadFile(filepath.Join(repository, filepath.FromSlash(traceIsolationRuntimeRoot+"/mutations.json")))
+	raw, err := os.ReadFile(
+		filepath.Join(repository, filepath.FromSlash(traceIsolationRuntimeRoot+"/mutations.json")),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,13 +68,16 @@ func TestTraceIsolationRuntimeOwnedClosureAndMutationCorpus(t *testing.T) {
 	if err := decoder.Decode(&corpus); err != nil {
 		t.Fatalf("decode closed mutation corpus: %v", err)
 	}
-	if corpus.Schema != "tetra.security.trace-isolation-runtime-mutations.v1" || corpus.CaseCount != 68 || len(corpus.Cases) != corpus.CaseCount {
+	if corpus.Schema != "tetra.security.trace-isolation-runtime-mutations.v1" ||
+		corpus.CaseCount != 68 ||
+		len(corpus.Cases) != corpus.CaseCount {
 		t.Fatalf("mutation corpus identity/count mismatch: %+v", corpus)
 	}
 	seen := make(map[string]bool, len(corpus.Cases))
 	classes := make(map[string]bool)
 	for ordinal, row := range corpus.Cases {
-		if row.ID == "" || row.Class == "" || row.Target == "" || row.ExpectedError == "" || seen[row.ID] {
+		if row.ID == "" || row.Class == "" || row.Target == "" || row.ExpectedError == "" ||
+			seen[row.ID] {
 			t.Fatalf("mutation row %d is incomplete or duplicate: %+v", ordinal, row)
 		}
 		seen[row.ID] = true
@@ -144,10 +149,27 @@ func TestTraceIsolationRuntimeGuestAndRolesAreReproducible(t *testing.T) {
 	roleOutputs := make([][][]byte, 2)
 	for pass, root := range roots {
 		guest := filepath.Join(root, "runtime-init")
-		command := exec.Command(goTool, "build", "-buildvcs=false", "-trimpath", "-ldflags=-buildid=", "-o", guest,
-			filepath.Join(repository, filepath.FromSlash(traceIsolationRuntimeRoot+"/trace_isolation_guest.go")))
+		command := exec.Command(
+			goTool,
+			"build",
+			"-buildvcs=false",
+			"-trimpath",
+			"-ldflags=-buildid=",
+			"-o",
+			guest,
+			filepath.Join(
+				repository,
+				filepath.FromSlash(traceIsolationRuntimeRoot+"/trace_isolation_guest.go"),
+			),
+		)
 		command.Dir = repository
-		command.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64", "GOCACHE="+filepath.Join(root, "go-cache"))
+		command.Env = append(
+			os.Environ(),
+			"CGO_ENABLED=0",
+			"GOOS=linux",
+			"GOARCH=amd64",
+			"GOCACHE="+filepath.Join(root, "go-cache"),
+		)
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("build guest pass %d: %v\n%s", pass+1, err, output)
 		}
@@ -164,7 +186,10 @@ func TestTraceIsolationRuntimeGuestAndRolesAreReproducible(t *testing.T) {
 				"-Wall", "-Wextra", "-Werror", "-nostdlib", "-static-pie", "-fPIE", "-fno-ident", "-fno-stack-protector",
 				"-frandom-seed=tetra-trace-role-" + string(rune('0'+role)),
 				"-Wl,--build-id=none,-z,noexecstack,-e,_start", "-DTETRA_TRACE_ROLE=" + string(rune('0'+role)),
-				filepath.Join(repository, filepath.FromSlash(traceIsolationRuntimeRoot+"/trace_isolation_role.c")), "-o", outputPath,
+				filepath.Join(
+					repository,
+					filepath.FromSlash(traceIsolationRuntimeRoot+"/trace_isolation_role.c"),
+				), "-o", outputPath,
 			}
 			command := exec.Command(gccTool, arguments...)
 			command.Dir = repository
@@ -212,7 +237,12 @@ func testTraceRuntimeRoleProtocol(t *testing.T, executable string) {
 	attempt := sha256.Sum256([]byte("trace-runtime-role-protocol"))
 	contextWithTimeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	command := exec.CommandContext(contextWithTimeout, executable, hex.EncodeToString(attempt[:]), "admit")
+	command := exec.CommandContext(
+		contextWithTimeout,
+		executable,
+		hex.EncodeToString(attempt[:]),
+		"admit",
+	)
 	command.ExtraFiles = []*os.File{child}
 	var diagnostics bytes.Buffer
 	command.Stdout = &diagnostics
@@ -246,7 +276,9 @@ func testTraceRuntimeRoleProtocol(t *testing.T, executable string) {
 		t.Fatalf("read role receipt: %v", err)
 	}
 	if string(receipt[:15]) != "TETRATRACEISOV1" || receipt[15] != 0 ||
-		binary.LittleEndian.Uint32(receipt[16:20]) != 512 || !bytes.Equal(receipt[32:64], attempt[:]) {
+		binary.LittleEndian.Uint32(
+			receipt[16:20],
+		) != 512 || !bytes.Equal(receipt[32:64], attempt[:]) {
 		t.Fatal("role receipt fixed fields differ")
 	}
 	declaredSelfHash := append([]byte(nil), receipt[352:384]...)
@@ -283,11 +315,21 @@ func testTraceRuntimeRoleProtocol(t *testing.T, executable string) {
 
 func TestTraceIsolationRuntimeGuestExercisesRealKernelBoundaries(t *testing.T) {
 	repository := repoRoot(t)
-	guestRaw, err := os.ReadFile(filepath.Join(repository, filepath.FromSlash(traceIsolationRuntimeRoot+"/trace_isolation_guest.go")))
+	guestRaw, err := os.ReadFile(
+		filepath.Join(
+			repository,
+			filepath.FromSlash(traceIsolationRuntimeRoot+"/trace_isolation_guest.go"),
+		),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	roleRaw, err := os.ReadFile(filepath.Join(repository, filepath.FromSlash(traceIsolationRuntimeRoot+"/trace_isolation_role.c")))
+	roleRaw, err := os.ReadFile(
+		filepath.Join(
+			repository,
+			filepath.FromSlash(traceIsolationRuntimeRoot+"/trace_isolation_role.c"),
+		),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +355,9 @@ func TestTraceIsolationRuntimeGuestExercisesRealKernelBoundaries(t *testing.T) {
 	}
 	if strings.Contains(role, "mode,\"fatal-ptrace\")){ long result") ||
 		strings.Contains(role, "mode,\"fatal-dumpable\")){ long result") {
-		t.Fatal("self-fatal runtime fixture fabricates an observable EPERM return after forced SIGKILL")
+		t.Fatal(
+			"self-fatal runtime fixture fabricates an observable EPERM return after forced SIGKILL",
+		)
 	}
 }
 
@@ -347,14 +391,18 @@ func assertTraceRuntimeStaticELF(t *testing.T, path string, protected bool, role
 		t.Fatal(err)
 	}
 	if len(raw) != 84 || binary.LittleEndian.Uint32(raw[0:4]) != 6 || binary.LittleEndian.Uint32(raw[4:8]) != 64 ||
-		binary.LittleEndian.Uint32(raw[8:12]) != 0x54545201 || binary.LittleEndian.Uint32(raw[68:72]) != uint32(role) ||
-		binary.LittleEndian.Uint32(raw[72:76]) != 1 || !bytes.Equal(raw[76:], make([]byte, 8)) {
+		binary.LittleEndian.Uint32(raw[8:12]) != 0x54545201 ||
+		binary.LittleEndian.Uint32(raw[68:72]) != uint32(role) ||
+		binary.LittleEndian.Uint32(raw[72:76]) != 1 ||
+		!bytes.Equal(raw[76:], make([]byte, 8)) {
 		t.Fatalf("protected role %d has invalid exact trace note", role)
 	}
 }
 
 func TestTraceIsolationRuntimeMutationIDsAreCanonical(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(traceIsolationRuntimeRoot+"/mutations.json")))
+	raw, err := os.ReadFile(
+		filepath.Join(repoRoot(t), filepath.FromSlash(traceIsolationRuntimeRoot+"/mutations.json")),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -86,7 +86,8 @@ func TestPEIslandsRejectWithoutCallABIV3Adapter(t *testing.T) {
 	}
 	outPath := filepath.Join(tmp, "islands.exe")
 	err := compiler.BuildFile(srcPath, outPath, "windows-x64")
-	want := `lower: target "windows-x64" has no physical adapter for hidden Memory CallABI v3`
+	want := `lower: target "windows-x64" has no physical adapter for hidden Memory or ` +
+		`owner-token CallABI v3`
 	if err == nil || err.Error() != want {
 		t.Fatalf("PE CallABI v3 adapter rejection = %v, want %q", err, want)
 	}
@@ -103,7 +104,8 @@ func TestBuildWindowsPEMmioRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	}
 	outPath := filepath.Join(tmp, "mmio.exe")
 	err := compiler.BuildFile(srcPath, outPath, "windows-x64")
-	want := `lower: target "windows-x64" has no physical adapter for hidden Memory CallABI v3`
+	want := `lower: target "windows-x64" has no physical adapter for hidden Memory or ` +
+		`owner-token CallABI v3`
 	if err == nil || err.Error() != want {
 		t.Fatalf("PE CallABI v3 adapter rejection = %v, want %q", err, want)
 	}

@@ -44,7 +44,11 @@ func BuildRuntimeLifecycleRecordsV1(
 		return output, fmt.Errorf("runtime lifecycle final closure: %w", err)
 	}
 	if ordinary.Target != "linux-x64" || union.Target != ordinary.Target {
-		return output, fmt.Errorf("runtime lifecycle target mismatch %q and %q", ordinary.Target, union.Target)
+		return output, fmt.Errorf(
+			"runtime lifecycle target mismatch %q and %q",
+			ordinary.Target,
+			union.Target,
+		)
 	}
 	if ordinary.Requirements&^union.Requirements != 0 {
 		return output, fmt.Errorf("runtime lifecycle final union omits ordinary requirement bits")
@@ -55,11 +59,15 @@ func BuildRuntimeLifecycleRecordsV1(
 	case runtimeobjecttrust.ProfileStandalone:
 		if ordinary.HasRequirement(tobj.ObjectRequirementKernelMemrtV1) ||
 			boundMask&^uint64(0x4) != 0 {
-			return output, fmt.Errorf("runtime lifecycle standalone profile conflicts with ordinary closure")
+			return output, fmt.Errorf(
+				"runtime lifecycle standalone profile conflicts with ordinary closure",
+			)
 		}
 	case runtimeobjecttrust.ProfileKernelCombined:
 		if !ordinary.HasRequirement(tobj.ObjectRequirementKernelMemrtV1) {
-			return output, fmt.Errorf("runtime lifecycle kernel-combined profile lacks an ordinary kernel requirement")
+			return output, fmt.Errorf(
+				"runtime lifecycle kernel-combined profile lacks an ordinary kernel requirement",
+			)
 		}
 		// V1-042 publishes only the REQUEST, ISLAND, and RUNTIME owner
 		// descriptors. ActorTask and Surface remain downstream publishers, so
@@ -104,11 +112,17 @@ func BuildRuntimeLifecycleRecordsV1(
 	if err != nil {
 		return output, err
 	}
-	allocator, err := runtimeLifecycleRowDigestV1(union, tobj.ObjectContractMemoryAllocatorAuthorityV1)
+	allocator, err := runtimeLifecycleRowDigestV1(
+		union,
+		tobj.ObjectContractMemoryAllocatorAuthorityV1,
+	)
 	if err != nil {
 		return output, err
 	}
-	typedDirectory, err := runtimeLifecycleRowDigestV1(union, tobj.ObjectContractMemoryTypedOwnerDirectoryV1)
+	typedDirectory, err := runtimeLifecycleRowDigestV1(
+		union,
+		tobj.ObjectContractMemoryTypedOwnerDirectoryV1,
+	)
 	if err != nil {
 		return output, err
 	}
@@ -154,11 +168,17 @@ func BuildRuntimeLifecycleRecordsV1(
 	copy(configuration[208:240], typedDirectory[:])
 	copy(configuration[240:272], remoteRouteDigest[:])
 	if ordinary.HasRequirement(tobj.ObjectRequirementIslandBackingV1) {
-		islandLayout, rowErr := runtimeLifecycleRowDigestV1(union, tobj.ObjectContractIslandLayoutV1)
+		islandLayout, rowErr := runtimeLifecycleRowDigestV1(
+			union,
+			tobj.ObjectContractIslandLayoutV1,
+		)
 		if rowErr != nil {
 			return output, rowErr
 		}
-		islandProvider, rowErr := runtimeLifecycleRowDigestV1(union, tobj.ObjectContractIslandBackingProviderV1)
+		islandProvider, rowErr := runtimeLifecycleRowDigestV1(
+			union,
+			tobj.ObjectContractIslandBackingProviderV1,
+		)
 		if rowErr != nil {
 			return output, rowErr
 		}

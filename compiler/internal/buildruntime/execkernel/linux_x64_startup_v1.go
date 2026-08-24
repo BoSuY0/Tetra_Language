@@ -12,11 +12,13 @@ import (
 
 const (
 	KernelLinuxX64SubstrateSchemaV1   = "tetra.runtime.kernel-linux-x64-substrate.v1"
-	SeccompCompilerProjectionSHA256V1 = "a0c48b544c05279546c8cc17b50cec1e789acfb2ce21038949f6b8f7bbfc943f"
-	TraceIsolationBundleSHA256V1      = "ca94b0b1bca2eafaaf9a1a468779a0f85a36bfcbe4bf3c343f094435bf679c7c"
-	LinuxX64SHSTKMaskV1               = uint32(2)
-	LinuxX64IBTMaskV1                 = uint32(1)
-	LinuxEPERM                        = 1
+	SeccompCompilerProjectionSHA256V1 = "a0c48b544c05279546c8cc17b50cec1e789acfb2ce21038949" +
+		"f6b8f7bbfc943f"
+	TraceIsolationBundleSHA256V1 = "ca94b0b1bca2eafaaf9a1a468779a0f85a36bfcbe4bf3c343f" +
+		"094435bf679c7c"
+	LinuxX64SHSTKMaskV1 = uint32(2)
+	LinuxX64IBTMaskV1   = uint32(1)
+	LinuxEPERM          = 1
 )
 
 type StartupClassV1 string
@@ -146,7 +148,9 @@ func ValidateStartupObservationV1(plan StartupPlanV1, observation StartupObserva
 		row := observation.MainShadowContext
 		if row.WorkerGeneration != 1 || row.ShadowExtent != runtimeabi.KernelCPUStackBytesV1 ||
 			row.SavedSSP != observation.InitialSSP || row.RestoreTokenAddr != 0 ||
-			runtimeabi.WorkerShadowStateV1(row.StateFlags) != runtimeabi.WorkerShadowActiveNoTokenV1 {
+			runtimeabi.WorkerShadowStateV1(
+				row.StateFlags,
+			) != runtimeabi.WorkerShadowActiveNoTokenV1 {
 			return fmt.Errorf("STARTUPOBS1010 native main WorkerShadow publication mismatch")
 		}
 		if err := runtimeabi.ValidateWorkerShadowContextV1(
@@ -168,7 +172,9 @@ func ValidateStartupObservationV1(plan StartupPlanV1, observation StartupObserva
 			observation.RequestedStackLimitBytes != 8*1024*1024 ||
 			observation.ObservedStackLimitBytes != 8*1024*1024 ||
 			!observation.NoNewPrivsAcknowledged || !observation.BootstrapFilterAcknowledged {
-			return fmt.Errorf("STARTUPOBS1013 broker vector, stack or bootstrap filter closure failed")
+			return fmt.Errorf(
+				"STARTUPOBS1013 broker vector, stack or bootstrap filter closure failed",
+			)
 		}
 	default:
 		return fmt.Errorf("STARTUPOBS1014 unsupported startup class %q", plan.Class)
@@ -236,7 +242,11 @@ func ValidateStartupPlansV1(plans []StartupPlanV1) error {
 			return fmt.Errorf("STARTUP1005 %s CALL/RET crosses the startup proof", plan.Class)
 		}
 		if err := validateLinuxX64ProofPrefixV1(plan.EntryCode, plan.FirstCallOffset); err != nil {
-			return fmt.Errorf("STARTUP1005 %s CALL/RET crosses the startup proof: %w", plan.Class, err)
+			return fmt.Errorf(
+				"STARTUP1005 %s CALL/RET crosses the startup proof: %w",
+				plan.Class,
+				err,
+			)
 		}
 		if !(plan.InitialStatusOffset < plan.EnableSHSTKOffset &&
 			plan.EnableSHSTKOffset < plan.EnabledStatusOffset &&
@@ -450,18 +460,28 @@ func ValidateSelectedELFClosureV1(inputs []SelectedELFInputV1, finalNote []byte)
 		case SelectedELFDataOnlyV1:
 			if input.ExecutableSection || input.HasIFUNC || input.HasExecutableRelocation ||
 				input.HasConstructor || len(input.PropertyNotes) != 0 {
-				return fmt.Errorf("ELFPROPERTY1007 DATA_ONLY input %q contributes executable behavior", input.ID)
+				return fmt.Errorf(
+					"ELFPROPERTY1007 DATA_ONLY input %q contributes executable behavior",
+					input.ID,
+				)
 			}
 		case SelectedELFCodeExactV1, SelectedELFCodeCETSupersetV1:
 			if !input.ExecutableSection || len(input.PropertyNotes) != 1 {
-				return fmt.Errorf("ELFPROPERTY1008 Code input %q lacks one exact property", input.ID)
+				return fmt.Errorf(
+					"ELFPROPERTY1008 Code input %q lacks one exact property",
+					input.ID,
+				)
 			}
 			mask, err := ParseGNUPropertyNoteV1(input.PropertyNotes[0])
 			if err != nil {
 				return fmt.Errorf("ELFPROPERTY1009 Code input %q: %w", input.ID, err)
 			}
 			if input.Class == SelectedELFCodeExactV1 && mask != LinuxX64SHSTKMaskV1 {
-				return fmt.Errorf("ELFPROPERTY1010 exact Code input %q has mask %#x", input.ID, mask)
+				return fmt.Errorf(
+					"ELFPROPERTY1010 exact Code input %q has mask %#x",
+					input.ID,
+					mask,
+				)
 			}
 		default:
 			return fmt.Errorf("ELFPROPERTY1011 unclassified selected input %q", input.ID)
@@ -518,7 +538,10 @@ func ValidateLinuxX64SeccompSubstrateV1(value LinuxX64SeccompSubstrateV1) error 
 	for index, role := range value.Roles {
 		if role.Role != wantRoles[index] || role.Variant != wantVariants[index] ||
 			!role.CorrectSameNumberContinuation {
-			return fmt.Errorf("SECCOMPSUBSTRATE1004 role %d is substituted, unioned or early-kill", index)
+			return fmt.Errorf(
+				"SECCOMPSUBSTRATE1004 role %d is substituted, unioned or early-kill",
+				index,
+			)
 		}
 		raw, err := hex.DecodeString(role.ProgramSHA256)
 		if err != nil || len(raw) != sha256.Size || bytes.Equal(raw, make([]byte, sha256.Size)) {

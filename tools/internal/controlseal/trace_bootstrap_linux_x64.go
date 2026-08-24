@@ -44,7 +44,10 @@ func bootstrapProtectedTraceEndpointsV8(
 		input.AuthorityFD == input.WorkerELFFD ||
 		input.CandidateELFFD == input.WorkerELFFD ||
 		input.DeadlineMonotonicNS == 0 {
-		return result, failure("CSE3001", "protected trace bootstrap input is incomplete or aliased")
+		return result, failure(
+			"CSE3001",
+			"protected trace bootstrap input is incomplete or aliased",
+		)
 	}
 	if err := ValidateCaptureRuntimeInputDigestsV8(
 		input.Closure.Contract, input.Closure.Inputs,
@@ -58,7 +61,10 @@ func bootstrapProtectedTraceEndpointsV8(
 	}
 	now, err := monotonicNowV1()
 	if err != nil || now >= input.DeadlineMonotonicNS {
-		return result, failure("CSE3001", "protected trace bootstrap deadline is invalid or expired")
+		return result, failure(
+			"CSE3001",
+			"protected trace bootstrap deadline is invalid or expired",
+		)
 	}
 
 	candidateDigest, candidateOK := input.Closure.Contract.Digest("candidate_elf_sha256")
@@ -337,7 +343,10 @@ type protectedTraceStatusV1 struct {
 func parseProtectedTraceStatusV1(raw []byte) (protectedTraceStatusV1, error) {
 	if len(raw) == 0 || len(raw) > protectedTraceMaximumProcBytesV1 ||
 		raw[len(raw)-1] != '\n' || bytes.Contains(raw, []byte{'\r'}) {
-		return protectedTraceStatusV1{}, failure("CSE3001", "protected trace status framing is invalid")
+		return protectedTraceStatusV1{}, failure(
+			"CSE3001",
+			"protected trace status framing is invalid",
+		)
 	}
 	wanted := map[string]*uint64{}
 	result := protectedTraceStatusV1{}
@@ -359,17 +368,28 @@ func parseProtectedTraceStatusV1(raw []byte) (protectedTraceStatusV1, error) {
 		}
 		fields := strings.Fields(value)
 		if seen[name] || len(fields) != 1 {
-			return protectedTraceStatusV1{}, failure("CSE3001", "protected trace status row %s is duplicated or malformed", name)
+			return protectedTraceStatusV1{}, failure(
+				"CSE3001",
+				"protected trace status row %s is duplicated or malformed",
+				name,
+			)
 		}
 		parsed, err := strconv.ParseUint(fields[0], 10, 64)
 		if err != nil {
-			return protectedTraceStatusV1{}, failure("CSE3001", "protected trace status row %s is invalid", name)
+			return protectedTraceStatusV1{}, failure(
+				"CSE3001",
+				"protected trace status row %s is invalid",
+				name,
+			)
 		}
 		*target = parsed
 		seen[name] = true
 	}
 	if len(seen) != len(wanted) {
-		return protectedTraceStatusV1{}, failure("CSE3001", "protected trace status required row is absent")
+		return protectedTraceStatusV1{}, failure(
+			"CSE3001",
+			"protected trace status required row is absent",
+		)
 	}
 	for name, value := range map[string]uint64{
 		"Tgid":            result.TGID,
@@ -382,7 +402,11 @@ func parseProtectedTraceStatusV1(raw []byte) (protectedTraceStatusV1, error) {
 		"TraceDumpable":   result.TraceDumpable,
 	} {
 		if value > uint64(^uint32(0)) {
-			return protectedTraceStatusV1{}, failure("CSE3001", "protected trace status row %s exceeds u32", name)
+			return protectedTraceStatusV1{}, failure(
+				"CSE3001",
+				"protected trace status row %s exceeds u32",
+				name,
+			)
 		}
 	}
 	return result, nil

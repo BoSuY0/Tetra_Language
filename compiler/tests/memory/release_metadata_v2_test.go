@@ -65,7 +65,11 @@ func main() -> Int:
 	if err != nil {
 		t.Fatalf("Lower: %v", err)
 	}
-	assertPublicReleasePlanForTest(t, findReleaseMetadataIRFunc(t, program.Funcs, "dispose"), release)
+	assertPublicReleasePlanForTest(
+		t,
+		findReleaseMetadataIRFunc(t, program.Funcs, "dispose"),
+		release,
+	)
 
 	moduleFuncs, err := compiler.LowerModule(checked, "")
 	if err != nil {
@@ -190,7 +194,12 @@ uses alloc, mem:
 		drop.ReleasePlan != release.ReleasePlan ||
 		birth.ReleasePlan.BindingID != drop.ReleasePlan.BindingID ||
 		birth.ReleasePlan.DescriptorID != drop.ReleasePlan.DescriptorID {
-		t.Fatalf("owned slice release identity diverged: birth=%#v drop=%#v free=%#v", birth, drop, release)
+		t.Fatalf(
+			"owned slice release identity diverged: birth=%#v drop=%#v free=%#v",
+			birth,
+			drop,
+			release,
+		)
 	}
 }
 
@@ -262,7 +271,11 @@ func main() -> Int:
 	}
 	if decoded.MemoryPlanDigest != planDigest ||
 		decoded.MemoryLoweringDigest != loweringDigest {
-		t.Fatalf("TOBJ release digests = %q/%q", decoded.MemoryPlanDigest, decoded.MemoryLoweringDigest)
+		t.Fatalf(
+			"TOBJ release digests = %q/%q",
+			decoded.MemoryPlanDigest,
+			decoded.MemoryLoweringDigest,
+		)
 	}
 
 	cacheRoot := t.TempDir()
@@ -341,7 +354,11 @@ func releaseMetadataAuthorityForTest(
 		state.Plan.ReleaseABI != releasecontract.ReleaseABIV1 ||
 		state.PLIR.ReleaseDescriptorPool.Digest == "" ||
 		state.PLIR.ReleaseDescriptorPool.Digest != state.Plan.ReleaseDescriptorPool.Digest {
-		t.Fatalf("release ABI/pool identity did not propagate: plir=%#v plan=%#v", state.PLIR, state.Plan)
+		t.Fatalf(
+			"release ABI/pool identity did not propagate: plir=%#v plan=%#v",
+			state.PLIR,
+			state.Plan,
+		)
 	}
 	if len(state.PLIR.ReleaseDescriptorPool.Descriptors) != 1 {
 		t.Fatalf("release descriptors = %#v", state.PLIR.ReleaseDescriptorPool.Descriptors)
@@ -374,7 +391,11 @@ func releaseMetadataAuthorityForTest(
 		}
 		if len(function.ReleaseBindings) != 1 ||
 			!reflect.DeepEqual(function.ReleaseBindings[0], binding) {
-			t.Fatalf("allocation-plan release binding = %#v, want %#v", function.ReleaseBindings, binding)
+			t.Fatalf(
+				"allocation-plan release binding = %#v, want %#v",
+				function.ReleaseBindings,
+				binding,
+			)
 		}
 		for _, candidate := range function.Releases {
 			if candidate.Role == plir.ReleaseUseDrop {

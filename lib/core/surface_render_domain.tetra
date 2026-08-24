@@ -1,5 +1,9 @@
 // Surface Memory-owner, lazy ExecDomain, and bounded lane lifecycle contract.
 // Effects: none
+// ```tetra doctest
+// func surface_render_domain_doctest() -> Int:
+//     return lib.core.surface_render_domain.owner_count()
+// ```
 module lib.core.surface_render_domain
 
 struct SurfaceOwnerLifecycle:

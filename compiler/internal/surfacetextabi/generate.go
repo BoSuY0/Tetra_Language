@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -294,7 +296,8 @@ func ExtractCanonicalPreimage(document []byte, selector string) ([]byte, error) 
 // ParseRows parses the closed pipe-row grammar. Empty fields and duplicate raw
 // rows reject because both would make later field selection ambiguous.
 func ParseRows(preimage []byte) ([]Row, error) {
-	if len(preimage) == 0 || preimage[len(preimage)-1] != '\n' || bytes.IndexByte(preimage, '\r') >= 0 {
+	if len(preimage) == 0 || preimage[len(preimage)-1] != '\n' ||
+		bytes.IndexByte(preimage, '\r') >= 0 {
 		return nil, errors.New("preimage must be LF terminated")
 	}
 	lines := strings.Split(string(preimage[:len(preimage)-1]), "\n")
@@ -314,7 +317,10 @@ func ParseRows(preimage []byte) ([]Row, error) {
 				return nil, fmt.Errorf("empty canonical field in row %d", index+1)
 			}
 		}
-		rows = append(rows, Row{Kind: parts[0], Fields: append([]string(nil), parts[1:]...), Raw: line})
+		rows = append(
+			rows,
+			Row{Kind: parts[0], Fields: append([]string(nil), parts[1:]...), Raw: line},
+		)
 	}
 	return rows, nil
 }
@@ -476,7 +482,8 @@ func buildWebABI(preimage []byte) ([]byte, error) {
 			break
 		}
 	}
-	if header.Raw == "" || len(header.Fields) < 10 || header.Fields[0] != "size=320" || header.Fields[1] != "align=64" {
+	if header.Raw == "" || len(header.Fields) < 10 || header.Fields[0] != "size=320" ||
+		header.Fields[1] != "align=64" {
 		return nil, errors.New("WebSemanticMirrorV1 header row mismatch")
 	}
 	digest := sha256.Sum256([]byte(header.Raw + "\n"))
@@ -553,8 +560,18 @@ func buildRuntimeGo(records map[string]Record) ([]byte, error) {
 		if !ok {
 			return nil, fmt.Errorf("runtime constant record %s is absent", name)
 		}
-		fmt.Fprintf(&source, "\tSurface%sBytesV1 = %d\n", strings.TrimSuffix(name, "V1"), record.Bytes)
-		fmt.Fprintf(&source, "\tSurface%sAlignV1 = %d\n", strings.TrimSuffix(name, "V1"), record.Alignment)
+		fmt.Fprintf(
+			&source,
+			"\tSurface%sBytesV1 = %d\n",
+			strings.TrimSuffix(name, "V1"),
+			record.Bytes,
+		)
+		fmt.Fprintf(
+			&source,
+			"\tSurface%sAlignV1 = %d\n",
+			strings.TrimSuffix(name, "V1"),
+			record.Alignment,
+		)
 	}
 	source.WriteString(")\n")
 	formatted, err := format.Source([]byte(source.String()))
@@ -572,10 +589,10 @@ func CanonicalJSON(value any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(intermediate))
-	decoder.UseNumber()
 	var generic any
-	if err := decoder.Decode(&generic); err != nil {
+	if err := strictjson.DecodeExtensibleUseNumber(
+		intermediate, &generic, strictjson.DefaultLimits(),
+	); err != nil {
 		return nil, err
 	}
 	var output bytes.Buffer

@@ -1145,7 +1145,8 @@ func TestValidateMemoryReportRejectsUnknownAliasState(t *testing.T) {
 	raw := strings.Replace(
 		validSchemaV2MemoryReport(),
 		`"reason": "verified core.__alloc_bytes_internal root"`,
-		`"alias_state": "mystery_alias",`+"\n      "+`"reason": "verified core.__alloc_bytes_internal root"`,
+		`"alias_state": "mystery_alias",`+"\n      "+"\"reason\": \"verified core.__alloc_byte"+
+			"s_internal root\"",
 		1,
 	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -1173,7 +1174,8 @@ func TestValidateMemoryReportRejectsValidatedNoAliasWithUnknownAliasState(
 	raw = strings.Replace(
 		raw,
 		`"reason": "verified core.__alloc_bytes_internal root"`,
-		`"alias_state": "unknown_alias",`+"\n      "+`"reason": "verified core.__alloc_bytes_internal root"`,
+		`"alias_state": "unknown_alias",`+"\n      "+"\"reason\": \"verified core.__alloc_byte"+
+			"s_internal root\"",
 		1,
 	)
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {

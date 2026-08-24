@@ -14,6 +14,12 @@ func IRFunctionSourceValueBaseV3(fn ir.IRFunc) (int, error) {
 		return 0, fmt.Errorf("callabi v3: function %q has negative parameter slots", fn.Name)
 	}
 	if !fn.RequiresMemDomain {
+		if fn.SourceValueBaseLocal != 0 {
+			return 0, fmt.Errorf(
+				"callabi v3: function %q injects a hidden source prefix without memory",
+				fn.Name,
+			)
+		}
 		return 0, nil
 	}
 	if !fn.RequiresCallABIDigest ||
@@ -38,7 +44,15 @@ func IRFunctionSourceValueBaseV3(fn ir.IRFunc) (int, error) {
 			fn.Name,
 		)
 	}
-	return LinuxX64MemoryBindingSlotCountV3, nil
+	if fn.SourceValueBaseLocal < LinuxX64MemoryBindingSlotCountV3 ||
+		fn.SourceValueBaseLocal > fn.ParamSlots ||
+		(fn.SourceValueBaseLocal-LinuxX64MemoryBindingSlotCountV3)%2 != 0 {
+		return 0, fmt.Errorf(
+			"callabi v3: function %q hidden source prefix is not canonical",
+			fn.Name,
+		)
+	}
+	return fn.SourceValueBaseLocal, nil
 }
 
 // ValidateIRCallMemoryBindingV3 proves that a physical call consumes the

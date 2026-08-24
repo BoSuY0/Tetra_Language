@@ -41,7 +41,11 @@ func MarshalDeclarationV1(declaration RuntimeTrustDeclarationV1) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	raw := make([]byte, 0, len(declarationDomainV1)+28+len(declaration.ObjectTableImage)+4+len(targetBytes))
+	raw := make(
+		[]byte,
+		0,
+		len(declarationDomainV1)+28+len(declaration.ObjectTableImage)+4+len(targetBytes),
+	)
 	raw = append(raw, declarationDomainV1...)
 	raw = binary.LittleEndian.AppendUint32(raw, uint32(declaration.Role))
 	raw = binary.LittleEndian.AppendUint32(raw, uint32(declaration.Profile))
@@ -60,7 +64,10 @@ func MarshalDeclarationV1(declaration RuntimeTrustDeclarationV1) ([]byte, error)
 
 func ParseDeclarationV1(raw []byte) (RuntimeTrustDeclarationV1, error) {
 	if len(raw) > DeclarationMaxBytesV1 || len(raw) < len(declarationDomainV1)+32 {
-		return RuntimeTrustDeclarationV1{}, declarationErrorV1("byte extent %d is out of range", len(raw))
+		return RuntimeTrustDeclarationV1{}, declarationErrorV1(
+			"byte extent %d is out of range",
+			len(raw),
+		)
 	}
 	if !bytes.HasPrefix(raw, []byte(declarationDomainV1)) {
 		return RuntimeTrustDeclarationV1{}, declarationErrorV1("domain mismatch")
@@ -106,8 +113,11 @@ func ParseDeclarationV1(raw []byte) (RuntimeTrustDeclarationV1, error) {
 	if err != nil {
 		return RuntimeTrustDeclarationV1{}, err
 	}
-	if tableBytes < 16 || tableBytes > 2576 || uint64(offset)+uint64(tableBytes)+4 > uint64(len(raw)) {
-		return RuntimeTrustDeclarationV1{}, declarationErrorV1("object table image extent is invalid")
+	if tableBytes < 16 || tableBytes > 2576 ||
+		uint64(offset)+uint64(tableBytes)+4 > uint64(len(raw)) {
+		return RuntimeTrustDeclarationV1{}, declarationErrorV1(
+			"object table image extent is invalid",
+		)
 	}
 	table := append([]byte(nil), raw[offset:offset+int(tableBytes)]...)
 	offset += int(tableBytes)
@@ -122,7 +132,11 @@ func ParseDeclarationV1(raw []byte) (RuntimeTrustDeclarationV1, error) {
 	for index := range targets {
 		row, rowErr := parseClosedTargetV1(raw[offset : offset+144])
 		if rowErr != nil {
-			return RuntimeTrustDeclarationV1{}, declarationErrorV1("closed target %d: %v", index, rowErr)
+			return RuntimeTrustDeclarationV1{}, declarationErrorV1(
+				"closed target %d: %v",
+				index,
+				rowErr,
+			)
 		}
 		targets[index] = row
 		offset += 144
@@ -190,13 +204,15 @@ func ValidateClosedTargetsV1(role RoleV1, rows []ClosedTargetV1) error {
 		return closedTargetErrorV1("target count %d exceeds 64", len(rows))
 	}
 	for index, row := range rows {
-		if row.Namespace < ClosedTargetNamespaceLocalV1 || row.Namespace > ClosedTargetNamespaceSynthesizedV1 {
+		if row.Namespace < ClosedTargetNamespaceLocalV1 ||
+			row.Namespace > ClosedTargetNamespaceSynthesizedV1 {
 			return closedTargetErrorV1("row %d namespace %d is invalid", index, row.Namespace)
 		}
 		if role == RoleMemrtProvider && row.Namespace != ClosedTargetNamespaceLocalV1 {
 			return closedTargetErrorV1("provider row %d is not local", index)
 		}
-		if !utf8.ValidString(row.Name) || len(row.Name) == 0 || len(row.Name) > 63 || bytes.IndexByte([]byte(row.Name), 0) >= 0 {
+		if !utf8.ValidString(row.Name) || len(row.Name) == 0 || len(row.Name) > 63 ||
+			bytes.IndexByte([]byte(row.Name), 0) >= 0 {
 			return closedTargetErrorV1("row %d has invalid name bytes", index)
 		}
 		if tobj.IsLifecycleReservedSymbolV1(row.Name) {
@@ -204,7 +220,8 @@ func ValidateClosedTargetsV1(role RoleV1, rows []ClosedTargetV1) error {
 		}
 		switch row.RelocKindMask {
 		case 1:
-			if row.UseMask != ClosedTargetUseCallV1 || row.ContractDigest == ([32]byte{}) || row.CallABIDigest == ([32]byte{}) {
+			if row.UseMask != ClosedTargetUseCallV1 || row.ContractDigest == ([32]byte{}) ||
+				row.CallABIDigest == ([32]byte{}) {
 				return closedTargetErrorV1("row %d has invalid call contract", index)
 			}
 		case 1 << 6, 1 << 7:
@@ -215,7 +232,11 @@ func ValidateClosedTargetsV1(role RoleV1, rows []ClosedTargetV1) error {
 				return closedTargetErrorV1("row %d has zero nonlocal data contract", index)
 			}
 		default:
-			return closedTargetErrorV1("row %d relocation mask %#x is invalid", index, row.RelocKindMask)
+			return closedTargetErrorV1(
+				"row %d relocation mask %#x is invalid",
+				index,
+				row.RelocKindMask,
+			)
 		}
 		if index != 0 && compareClosedTargetsV1(rows[index-1], row) >= 0 {
 			return closedTargetErrorV1("rows are not strictly sorted at %d", index)
@@ -279,7 +300,11 @@ func CanonicalOrdinaryRelocationsV1(
 		case tobj.RelocDataDisp32:
 			kindMask, useMask = 1<<7, ClosedTargetUseDataV1
 		default:
-			return nil, closedTargetErrorV1("relocation %d kind %d is not trusted-unit ordinary", index, relocation.Kind)
+			return nil, closedTargetErrorV1(
+				"relocation %d kind %d is not trusted-unit ordinary",
+				index,
+				relocation.Kind,
+			)
 		}
 		if relocation.Name == "" {
 			return nil, closedTargetErrorV1("relocation %d has an empty target name", index)
@@ -296,15 +321,24 @@ func CanonicalOrdinaryRelocationsV1(
 		}
 		matched := -1
 		for targetIndex, target := range targets {
-			if target.Name == relocation.Name && target.RelocKindMask == kindMask && target.UseMask == useMask {
+			if target.Name == relocation.Name && target.RelocKindMask == kindMask &&
+				target.UseMask == useMask {
 				if matched != -1 {
-					return nil, closedTargetErrorV1("relocation %d target %q is ambiguous", index, relocation.Name)
+					return nil, closedTargetErrorV1(
+						"relocation %d target %q is ambiguous",
+						index,
+						relocation.Name,
+					)
 				}
 				matched = targetIndex
 			}
 		}
 		if matched == -1 {
-			return nil, closedTargetErrorV1("relocation %d target %q is not declared", index, relocation.Name)
+			return nil, closedTargetErrorV1(
+				"relocation %d target %q is not declared",
+				index,
+				relocation.Name,
+			)
 		}
 		rows[index] = OrdinaryRelocationRowV1{
 			SourceSection:    uint32(SourceSectionCodeV1),

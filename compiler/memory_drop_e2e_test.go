@@ -11,6 +11,7 @@ import (
 	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/testkit"
 )
 
 const linuxX64OwnerTokenRelaySource = `
@@ -122,7 +123,7 @@ func TestLinuxX64OwnedSliceSelfConsumeReturnTransportsHiddenOwnerToken(
 	)
 	if err == nil || macResult != nil || !strings.Contains(
 		err.Error(),
-		`target "macos-x64" has no physical adapter for hidden Memory CallABI v3`,
+		`target "macos-x64" has no physical adapter for hidden Memory or owner-token CallABI v3`,
 	) {
 		t.Fatalf("macos CallABI v3 adapter rejection = result %#v, error %v", macResult, err)
 	}
@@ -546,7 +547,7 @@ func TestMemoryRuntimeV2BuildOptionsFailClosed(t *testing.T) {
 	}
 }
 
-func TestLinuxX64MemoryRuntimeV2TaskLifecycleFailsClosed(t *testing.T) {
+func TestLinuxX64MemoryRuntimeV2TaskLifecycleUsesProcessOwnerBinding(t *testing.T) {
 	dir := t.TempDir()
 	sourcePath := filepath.Join(dir, "task_memory_runtime_v2.tetra")
 	outputPath := filepath.Join(dir, "task_memory_runtime_v2")
@@ -570,12 +571,46 @@ uses alloc, mem, runtime:
 		"linux-x64",
 		BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
 	)
-	const want = "memory runtime v2 actor/task lifecycle integration is not yet available"
+	if err != nil {
+		t.Fatalf("BuildFileWithStatsOpt task lifecycle: %v", err)
+	}
+	stdout, exitCode := testkit.RunBinary(t, outputPath)
+	if stdout != "" || exitCode != 0 {
+		t.Fatalf("task lifecycle stdout/exit = %q/%d, want empty/0", stdout, exitCode)
+	}
+}
+
+func TestLinuxX64MemoryRuntimeV2TaskWorkerMemoryEffectFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "task_worker_memory_runtime_v2.tetra")
+	outputPath := filepath.Join(dir, "task_worker_memory_runtime_v2")
+	if err := os.WriteFile(sourcePath, []byte(`
+func worker() -> Int
+uses mem:
+    return 42
+
+func main() -> Int
+uses alloc, mem, runtime:
+    let bytes: []u8 = core.make_u8(17)
+    let task: task.i32 = core.task_spawn_i32("worker")
+    let value: Int = core.task_join_i32(task)
+    drop(bytes)
+    return value - 42
+`), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	_, err := BuildFileWithStatsOpt(
+		sourcePath,
+		outputPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1, MemoryRuntimeV2: true},
+	)
+	const want = "uses effect 'mem' and cannot cross task boundary"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("BuildFileWithStatsOpt error = %v, want %q", err, want)
 	}
 	if _, statErr := os.Stat(outputPath); !os.IsNotExist(statErr) {
-		t.Fatalf("rejected task build wrote output: %v", statErr)
+		t.Fatalf("rejected task-worker build wrote output: %v", statErr)
 	}
 }
 

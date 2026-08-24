@@ -578,6 +578,49 @@ func TestVerifyStdlibModulePathsAcceptsFrozenSurfaceProtocolSuffix(t *testing.T)
 	}
 }
 
+func TestVerifyStdlibModulePathsAcceptsFrozenNestedSurfaceTextModule(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lib", "core", "surface", "text_document_v1.tetra")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Join([]string{
+		"// Frozen Surface Text document contract.",
+		"// Effects: none",
+		"module lib.core.surface.text_document_v1",
+		"",
+		"func version() -> Int:",
+		"    return 1",
+	}, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := verifyStdlibModulePaths([]string{path}, nil); err != nil {
+		t.Fatalf("verify frozen nested Surface Text module: %v", err)
+	}
+}
+
+func TestVerifyStableModuleDoctestCoverageAcceptsNestedModuleReference(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "text_editor.tetra")
+	if err := os.WriteFile(path, []byte(strings.Join([]string{
+		"// Stable nested module docs.",
+		"// Effects: none",
+		"// ```tetra doctest",
+		"// // lib.core.widgets.text_editor. owns the editor API.",
+		"// func text_editor_doctest() -> Int:",
+		"//     return 0",
+		"// ```",
+		"module lib.core.widgets.text_editor",
+	}, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := verifyStableModuleDoctestCoverage([]string{path}); err != nil {
+		t.Fatalf("verify nested stable module doctest: %v", err)
+	}
+}
+
 func TestVerifyStableExamplesRejectExperimentalImports(t *testing.T) {
 	dir := t.TempDir()
 	example := filepath.Join(dir, "examples", "core", "data", "core_math_smoke.tetra")

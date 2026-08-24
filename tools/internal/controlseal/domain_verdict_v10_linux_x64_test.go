@@ -129,8 +129,12 @@ func domainVerdictV10Fixture(
 	for name, value := range bootstrap {
 		fields[name] = value
 	}
-	fields["bootstrap_capability_commit_sha256"] = hex.EncodeToString(adoption.BootstrapCommitSHA256[:])
-	fields["candidate_receipt_seal_readback_sha256"] = hex.EncodeToString(adoption.ReceiptSealReadbackSHA256[:])
+	fields["bootstrap_capability_commit_sha256"] = hex.EncodeToString(
+		adoption.BootstrapCommitSHA256[:],
+	)
+	fields["candidate_receipt_seal_readback_sha256"] = hex.EncodeToString(
+		adoption.ReceiptSealReadbackSHA256[:],
+	)
 	fields["candidate_seccomp_profile_sha256"] = hex.EncodeToString(candidateProgram[:])
 	identities := make([]string, 9)
 	identities[0] = hex.EncodeToString(adoption.SinkObjectIdentitySHA256[:])

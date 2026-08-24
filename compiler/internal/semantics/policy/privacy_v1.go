@@ -74,21 +74,63 @@ func (e *PrivacyFailureV1) Error() string {
 }
 
 var (
-	ErrPrivacyClassDeniedV1       = &PrivacyFailureV1{PrivacyClassDeniedCodeV1, "PRIVACY_CLASS_DENIED"}
-	ErrPrivacyPurposeDeniedV1     = &PrivacyFailureV1{PrivacyPurposeDeniedCodeV1, "PRIVACY_PURPOSE_DENIED"}
-	ErrPrivacyProvenanceUnknownV1 = &PrivacyFailureV1{PrivacyProvenanceUnknownCodeV1, "PRIVACY_PROVENANCE_UNKNOWN"}
-	ErrPrivacyTokenUnknownV1      = &PrivacyFailureV1{PrivacyTokenUnknownCodeV1, "PRIVACY_TOKEN_UNKNOWN"}
-	ErrPrivacyTokenExpiredV1      = &PrivacyFailureV1{PrivacyTokenExpiredCodeV1, "PRIVACY_TOKEN_EXPIRED"}
-	ErrPrivacyTokenRevokedV1      = &PrivacyFailureV1{PrivacyTokenRevokedCodeV1, "PRIVACY_TOKEN_REVOKED"}
-	ErrPrivacyTokenConsumedV1     = &PrivacyFailureV1{PrivacyTokenConsumedCodeV1, "PRIVACY_TOKEN_CONSUMED"}
-	ErrPrivacyTokenBindingV1      = &PrivacyFailureV1{PrivacyTokenBindingCodeV1, "PRIVACY_TOKEN_BINDING"}
-	ErrPrivacyPolicyEpochV1       = &PrivacyFailureV1{PrivacyPolicyEpochCodeV1, "PRIVACY_POLICY_EPOCH"}
-	ErrPrivacyTokenLimitV1        = &PrivacyFailureV1{PrivacyTokenLimitCodeV1, "PRIVACY_TOKEN_LIMIT"}
-	ErrPrivacyEntropyV1           = &PrivacyFailureV1{PrivacyEntropyCodeV1, "PRIVACY_ENTROPY"}
-	ErrPrivacySinkDeniedV1        = &PrivacyFailureV1{PrivacySinkDeniedCodeV1, "PRIVACY_SINK_DENIED"}
-	ErrPrivacyRegistryMismatchV1  = &PrivacyFailureV1{PrivacyRegistryMismatchCodeV1, "PRIVACY_REGISTRY_MISMATCH"}
-	ErrPrivacyProvenanceLimitV1   = &PrivacyFailureV1{PrivacyProvenanceLimitCodeV1, "PRIVACY_PROVENANCE_LIMIT"}
-	ErrPrivacyAuditUnavailableV1  = &PrivacyFailureV1{PrivacyAuditUnavailableCodeV1, "PRIVACY_AUDIT_UNAVAILABLE"}
+	ErrPrivacyClassDeniedV1 = &PrivacyFailureV1{
+		PrivacyClassDeniedCodeV1,
+		"PRIVACY_CLASS_DENIED",
+	}
+	ErrPrivacyPurposeDeniedV1 = &PrivacyFailureV1{
+		PrivacyPurposeDeniedCodeV1,
+		"PRIVACY_PURPOSE_DENIED",
+	}
+	ErrPrivacyProvenanceUnknownV1 = &PrivacyFailureV1{
+		PrivacyProvenanceUnknownCodeV1,
+		"PRIVACY_PROVENANCE_UNKNOWN",
+	}
+	ErrPrivacyTokenUnknownV1 = &PrivacyFailureV1{
+		PrivacyTokenUnknownCodeV1,
+		"PRIVACY_TOKEN_UNKNOWN",
+	}
+	ErrPrivacyTokenExpiredV1 = &PrivacyFailureV1{
+		PrivacyTokenExpiredCodeV1,
+		"PRIVACY_TOKEN_EXPIRED",
+	}
+	ErrPrivacyTokenRevokedV1 = &PrivacyFailureV1{
+		PrivacyTokenRevokedCodeV1,
+		"PRIVACY_TOKEN_REVOKED",
+	}
+	ErrPrivacyTokenConsumedV1 = &PrivacyFailureV1{
+		PrivacyTokenConsumedCodeV1,
+		"PRIVACY_TOKEN_CONSUMED",
+	}
+	ErrPrivacyTokenBindingV1 = &PrivacyFailureV1{
+		PrivacyTokenBindingCodeV1,
+		"PRIVACY_TOKEN_BINDING",
+	}
+	ErrPrivacyPolicyEpochV1 = &PrivacyFailureV1{
+		PrivacyPolicyEpochCodeV1,
+		"PRIVACY_POLICY_EPOCH",
+	}
+	ErrPrivacyTokenLimitV1 = &PrivacyFailureV1{
+		PrivacyTokenLimitCodeV1,
+		"PRIVACY_TOKEN_LIMIT",
+	}
+	ErrPrivacyEntropyV1    = &PrivacyFailureV1{PrivacyEntropyCodeV1, "PRIVACY_ENTROPY"}
+	ErrPrivacySinkDeniedV1 = &PrivacyFailureV1{
+		PrivacySinkDeniedCodeV1,
+		"PRIVACY_SINK_DENIED",
+	}
+	ErrPrivacyRegistryMismatchV1 = &PrivacyFailureV1{
+		PrivacyRegistryMismatchCodeV1,
+		"PRIVACY_REGISTRY_MISMATCH",
+	}
+	ErrPrivacyProvenanceLimitV1 = &PrivacyFailureV1{
+		PrivacyProvenanceLimitCodeV1,
+		"PRIVACY_PROVENANCE_LIMIT",
+	}
+	ErrPrivacyAuditUnavailableV1 = &PrivacyFailureV1{
+		PrivacyAuditUnavailableCodeV1,
+		"PRIVACY_AUDIT_UNAVAILABLE",
+	}
 	ErrPrivacyReservedPurposeV1   = errors.New("privacy purpose mask contains a reserved bit")
 	ErrPrivacyPurposeIDV1         = errors.New("privacy purpose id is outside the frozen registry")
 	ErrPrivacyProvenanceParentsV1 = errors.New("privacy provenance parents are not canonical")
@@ -213,7 +255,10 @@ func joinPrivacyProvenanceDigestsV1(left, right [32]byte) [32]byte {
 		return left
 	}
 	parents := [][32]byte{left, right}
-	sort.Slice(parents, func(i, j int) bool { return bytes.Compare(parents[i][:], parents[j][:]) < 0 })
+	sort.Slice(
+		parents,
+		func(i, j int) bool { return bytes.Compare(parents[i][:], parents[j][:]) < 0 },
+	)
 	h := sha256.New()
 	h.Write([]byte("tetra.privacy.provenance-union.v1\x00"))
 	h.Write(parents[0][:])
@@ -284,7 +329,11 @@ func (d PrivacyDescriptorV1) MarshalBinary() ([]byte, error) {
 
 func ParsePrivacyDescriptorV1(raw []byte) (PrivacyDescriptorV1, error) {
 	if len(raw) != PrivacyDescriptorBytesV1 {
-		return PrivacyDescriptorV1{}, fmt.Errorf("privacy descriptor bytes = %d, want %d", len(raw), PrivacyDescriptorBytesV1)
+		return PrivacyDescriptorV1{}, fmt.Errorf(
+			"privacy descriptor bytes = %d, want %d",
+			len(raw),
+			PrivacyDescriptorBytesV1,
+		)
 	}
 	if binary.LittleEndian.Uint16(raw[0:2]) != 1 || binary.LittleEndian.Uint32(raw[4:8]) != 1 {
 		return PrivacyDescriptorV1{}, ErrPrivacyRegistryMismatchV1
@@ -333,7 +382,10 @@ type ProvenanceNodeV1 struct {
 
 func (n ProvenanceNodeV1) canonicalParentsV1() ([][32]byte, error) {
 	parents := append([][32]byte(nil), n.Parents...)
-	sort.Slice(parents, func(i, j int) bool { return bytes.Compare(parents[i][:], parents[j][:]) < 0 })
+	sort.Slice(
+		parents,
+		func(i, j int) bool { return bytes.Compare(parents[i][:], parents[j][:]) < 0 },
+	)
 	for i, parent := range parents {
 		if parent == ([32]byte{}) {
 			return nil, ErrPrivacyProvenanceParentsV1
@@ -361,7 +413,8 @@ func (n ProvenanceNodeV1) ValidateV1() error {
 	if n.SourceLocationDigest == ([32]byte{}) {
 		return ErrPrivacyProvenanceUnknownV1
 	}
-	if n.Depth < 1 || n.Depth > PrivacyProvenanceDepthMaxV1 || len(n.Parents) > PrivacyProvenanceFanoutMaxV1 {
+	if n.Depth < 1 || n.Depth > PrivacyProvenanceDepthMaxV1 ||
+		len(n.Parents) > PrivacyProvenanceFanoutMaxV1 {
 		return ErrPrivacyProvenanceLimitV1
 	}
 	parents, err := n.canonicalParentsV1()
@@ -434,7 +487,10 @@ type ProvenanceJoinResultV1 struct {
 	Nodes []ProvenanceNodeV1
 }
 
-func BuildBalancedProvenanceJoinV1(request ProvenanceJoinRequestV1, nodeBudget int) (ProvenanceJoinResultV1, error) {
+func BuildBalancedProvenanceJoinV1(
+	request ProvenanceJoinRequestV1,
+	nodeBudget int,
+) (ProvenanceJoinResultV1, error) {
 	if nodeBudget < 1 || len(request.Parents) < 2 ||
 		len(request.Parents) > PrivacyProvenanceModuleNodesMaxV1 {
 		return ProvenanceJoinResultV1{}, ErrPrivacyProvenanceLimitV1
@@ -443,16 +499,24 @@ func BuildBalancedProvenanceJoinV1(request ProvenanceJoinRequestV1, nodeBudget i
 		nodeBudget = PrivacyProvenanceFunctionNodesMaxV1
 	}
 	parents := append([]ProvenanceParentV1(nil), request.Parents...)
-	sort.Slice(parents, func(i, j int) bool { return bytes.Compare(parents[i].Digest[:], parents[j].Digest[:]) < 0 })
+	sort.Slice(
+		parents,
+		func(i, j int) bool { return bytes.Compare(parents[i].Digest[:], parents[j].Digest[:]) < 0 },
+	)
 	for i, parent := range parents {
-		if parent.Digest == ([32]byte{}) || parent.Depth < 1 || parent.Depth > PrivacyProvenanceDepthMaxV1 ||
+		if parent.Digest == ([32]byte{}) || parent.Depth < 1 ||
+			parent.Depth > PrivacyProvenanceDepthMaxV1 ||
 			i > 0 && parent.Digest == parents[i-1].Digest {
 			return ProvenanceJoinResultV1{}, ErrPrivacyProvenanceParentsV1
 		}
 	}
 	result := ProvenanceJoinResultV1{}
 	for len(parents) > 1 {
-		next := make([]ProvenanceParentV1, 0, (len(parents)+PrivacyProvenanceFanoutMaxV1-1)/PrivacyProvenanceFanoutMaxV1)
+		next := make(
+			[]ProvenanceParentV1,
+			0,
+			(len(parents)+PrivacyProvenanceFanoutMaxV1-1)/PrivacyProvenanceFanoutMaxV1,
+		)
 		for start := 0; start < len(parents); {
 			remaining := len(parents) - start
 			width := PrivacyProvenanceFanoutMaxV1
@@ -543,13 +607,19 @@ func (e RemotePrivacyEnvelopeV1) MarshalBinary() ([]byte, error) {
 
 func ParseRemotePrivacyEnvelopeV1(raw []byte) (RemotePrivacyEnvelopeV1, error) {
 	if len(raw) != RemotePrivacyEnvelopeBytesV1 {
-		return RemotePrivacyEnvelopeV1{}, fmt.Errorf("remote privacy envelope bytes = %d, want %d", len(raw), RemotePrivacyEnvelopeBytesV1)
+		return RemotePrivacyEnvelopeV1{}, fmt.Errorf(
+			"remote privacy envelope bytes = %d, want %d",
+			len(raw),
+			RemotePrivacyEnvelopeBytesV1,
+		)
 	}
 	if binary.BigEndian.Uint16(raw[0:2]) != 1 || binary.BigEndian.Uint32(raw[4:8]) != 1 {
 		return RemotePrivacyEnvelopeV1{}, ErrPrivacyRegistryMismatchV1
 	}
 	if !allZeroV1(raw[72:80]) {
-		return RemotePrivacyEnvelopeV1{}, fmt.Errorf("remote privacy envelope reserved bytes are nonzero")
+		return RemotePrivacyEnvelopeV1{}, fmt.Errorf(
+			"remote privacy envelope reserved bytes are nonzero",
+		)
 	}
 	purposes, err := purposeMaskFromBytesBEV1(raw[8:40])
 	if err != nil {
@@ -573,14 +643,22 @@ func (e RemotePrivacyEnvelopeV1) IdentityV1() [32]byte {
 
 func ValidateRemoteEncodedValueBytesV1(size int) error {
 	if size < 1 || size > RemoteMessageValueBytesMaxV1 {
-		return fmt.Errorf("remote MESSAGE encoded value bytes = %d, want 1..%d", size, RemoteMessageValueBytesMaxV1)
+		return fmt.Errorf(
+			"remote MESSAGE encoded value bytes = %d, want 1..%d",
+			size,
+			RemoteMessageValueBytesMaxV1,
+		)
 	}
 	return nil
 }
 
 func ValidateRemoteSpawnStateBytesV1(size int) error {
 	if size < 0 || size > RemoteSpawnStateBytesMaxV1 {
-		return fmt.Errorf("remote SPAWN state bytes = %d, want 0..%d", size, RemoteSpawnStateBytesMaxV1)
+		return fmt.Errorf(
+			"remote SPAWN state bytes = %d, want 0..%d",
+			size,
+			RemoteSpawnStateBytesMaxV1,
+		)
 	}
 	return nil
 }
@@ -797,7 +875,11 @@ func (r PrivacyTokenRecordV1) MarshalBinary() ([]byte, error) {
 
 func ParsePrivacyTokenRecordV1(raw []byte) (PrivacyTokenRecordV1, error) {
 	if len(raw) != PrivacyTokenRecordBytesV1 {
-		return PrivacyTokenRecordV1{}, fmt.Errorf("privacy token record bytes = %d, want %d", len(raw), PrivacyTokenRecordBytesV1)
+		return PrivacyTokenRecordV1{}, fmt.Errorf(
+			"privacy token record bytes = %d, want %d",
+			len(raw),
+			PrivacyTokenRecordBytesV1,
+		)
 	}
 	if !allZeroV1(raw[240:256]) {
 		return PrivacyTokenRecordV1{}, ErrPrivacyTokenBindingV1
@@ -941,7 +1023,10 @@ func (d *PrivacyPolicyDomainV1) RegisterIssuedV1(record PrivacyTokenRecordV1) er
 	return slot.storeIssuedV1(record)
 }
 
-func (d *PrivacyPolicyDomainV1) ConsumeV1(request PrivacyConsumeRequestV1, sink func() error) error {
+func (d *PrivacyPolicyDomainV1) ConsumeV1(
+	request PrivacyConsumeRequestV1,
+	sink func() error,
+) error {
 	if d == nil {
 		return ErrPrivacyTokenUnknownV1
 	}
@@ -1097,7 +1182,10 @@ func (d *PrivacyPolicyDomainV1) RevokeAllV1() {
 	}
 }
 
-func validatePrivacyConsumeBindingV1(record PrivacyTokenRecordV1, request PrivacyConsumeRequestV1) error {
+func validatePrivacyConsumeBindingV1(
+	record PrivacyTokenRecordV1,
+	request PrivacyConsumeRequestV1,
+) error {
 	switch record.State {
 	case PrivacyTokenConsumedV1:
 		return ErrPrivacyTokenConsumedV1

@@ -1,6 +1,7 @@
 package callabi
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -101,6 +102,125 @@ func TestLinuxX64CallABIV3OrdersMemoryBindingAfterSRetBeforeSource(t *testing.T)
 	}
 }
 
+func TestLinuxX64CallABIV3OrdersRawPointerBoundsBeforeSource(t *testing.T) {
+	owners := emptyOwnerTokenContractV3Test(t)
+	makeRequest := func(resultSlots int) LinuxX64CallABIRequestV3 {
+		return LinuxX64CallABIRequestV3{
+			ParamLayouts: []LinuxX64ParamLayoutV2{
+				{Mode: LinuxX64ParamInputV2, InputValueSlots: 1},
+				{Mode: LinuxX64ParamInputV2, InputValueSlots: 1},
+			},
+			ParamValueSlots:               2,
+			ResultValueSlots:              resultSlots,
+			OwnerTokens:                   owners,
+			RequiresMemDomain:             true,
+			RawPointerBoundsParams:        []int{0, 1},
+			LogicalFunctionContractDigest: callABIV3TestFunctionDigest,
+		}
+	}
+	direct, err := DeriveLinuxX64CallABIV3(makeRequest(1))
+	if err != nil {
+		t.Fatalf("derive raw-bounds CallABI v3: %v", err)
+	}
+	wantDirect := []LinuxX64RawPointerBoundsV3{
+		{ParamIndex: 0, BaseSlot: 2, UsableSlot: 3},
+		{ParamIndex: 1, BaseSlot: 4, UsableSlot: 5},
+	}
+	if !reflect.DeepEqual(direct.RawPointerBounds, wantDirect) ||
+		direct.SourceValueBaseSlot != 6 || direct.PhysicalParamSlots != 8 {
+		t.Fatalf("register raw-bounds CallABI v3 = %#v", direct)
+	}
+
+	framed, err := DeriveLinuxX64CallABIV3(makeRequest(11))
+	if err != nil {
+		t.Fatalf("derive sret raw-bounds CallABI v3: %v", err)
+	}
+	wantFramed := []LinuxX64RawPointerBoundsV3{
+		{ParamIndex: 0, BaseSlot: 3, UsableSlot: 4},
+		{ParamIndex: 1, BaseSlot: 5, UsableSlot: 6},
+	}
+	if !reflect.DeepEqual(framed.RawPointerBounds, wantFramed) ||
+		framed.SourceValueBaseSlot != 7 || framed.PhysicalParamSlots != 9 {
+		t.Fatalf("sret raw-bounds CallABI v3 = %#v", framed)
+	}
+	if err := ValidateLinuxX64CallABIV3(framed); err != nil {
+		t.Fatalf("ValidateLinuxX64CallABIV3 raw bounds: %v", err)
+	}
+	tampered := framed
+	tampered.RawPointerBounds = append(
+		[]LinuxX64RawPointerBoundsV3(nil),
+		framed.RawPointerBounds...,
+	)
+	tampered.RawPointerBounds[0].BaseSlot++
+	if err := ValidateLinuxX64CallABIV3(tampered); err == nil {
+		t.Fatal("raw pointer bounds slot tamper was accepted")
+	}
+}
+
+func TestLinuxX64CallABIV3BindsRawPointerLeafIdentity(t *testing.T) {
+	abi, err := DeriveLinuxX64CallABIV3(LinuxX64CallABIRequestV3{
+		ParamLayouts: []LinuxX64ParamLayoutV2{{
+			Mode: LinuxX64ParamInputV2, InputValueSlots: 3,
+		}},
+		ParamValueSlots:   3,
+		OwnerTokens:       emptyOwnerTokenContractV3Test(t),
+		RequiresMemDomain: true,
+		RawPointerBoundsLeaves: []LinuxX64RawPointerParamV3{
+			{ParamIndex: 0, ValueSlot: 1},
+			{ParamIndex: 0, ValueSlot: 2},
+		},
+		LogicalFunctionContractDigest: callABIV3TestFunctionDigest,
+	})
+	if err != nil {
+		t.Fatalf("derive raw pointer leaf CallABI v3: %v", err)
+	}
+	want := []LinuxX64RawPointerBoundsV3{
+		{ParamIndex: 0, ValueSlot: 1, BaseSlot: 2, UsableSlot: 3},
+		{ParamIndex: 0, ValueSlot: 2, BaseSlot: 4, UsableSlot: 5},
+	}
+	if !reflect.DeepEqual(abi.RawPointerBounds, want) {
+		t.Fatalf("raw pointer leaf identities = %#v, want %#v", abi.RawPointerBounds, want)
+	}
+	tampered := abi
+	tampered.RawPointerBounds = append(
+		[]LinuxX64RawPointerBoundsV3(nil),
+		abi.RawPointerBounds...,
+	)
+	tampered.RawPointerBounds[0].ValueSlot++
+	if err := ValidateLinuxX64CallABIV3(tampered); err == nil {
+		t.Fatal("raw pointer leaf identity tamper was accepted")
+	}
+}
+
+func TestLinuxX64CallABIV3RejectsNoncanonicalRawPointerBoundsParams(t *testing.T) {
+	request := LinuxX64CallABIRequestV3{
+		ParamLayouts: []LinuxX64ParamLayoutV2{
+			{Mode: LinuxX64ParamInputV2, InputValueSlots: 1},
+			{Mode: LinuxX64ParamInputV2, InputValueSlots: 1},
+		},
+		ParamValueSlots:               2,
+		OwnerTokens:                   emptyOwnerTokenContractV3Test(t),
+		RequiresMemDomain:             true,
+		RawPointerBoundsParams:        []int{1, 0},
+		LogicalFunctionContractDigest: callABIV3TestFunctionDigest,
+	}
+	if _, err := DeriveLinuxX64CallABIV3(request); err == nil ||
+		!strings.Contains(err.Error(), "canonical set") {
+		t.Fatalf("noncanonical raw bounds parameter error = %v", err)
+	}
+	request.RawPointerBoundsParams = []int{2}
+	if _, err := DeriveLinuxX64CallABIV3(request); err == nil ||
+		!strings.Contains(err.Error(), "out of range") {
+		t.Fatalf("out-of-range raw bounds parameter error = %v", err)
+	}
+	request.RawPointerBoundsParams = []int{0}
+	request.RequiresMemDomain = false
+	if _, err := DeriveLinuxX64CallABIV3(request); err == nil ||
+		!strings.Contains(err.Error(), "require a memory domain") {
+		t.Fatalf("unbound raw bounds parameter error = %v", err)
+	}
+}
+
 func TestLinuxX64CallABIV3MemoryPairHonorsPhysicalSlotBound(t *testing.T) {
 	owners := emptyOwnerTokenContractV3Test(t)
 	request := LinuxX64CallABIRequestV3{
@@ -118,7 +238,11 @@ func TestLinuxX64CallABIV3MemoryPairHonorsPhysicalSlotBound(t *testing.T) {
 		t.Fatalf("derive CallABI v3 at physical bound: %v", err)
 	}
 	if atLimit.PhysicalParamSlots != LinuxX64PhysicalParamSlotLimitV2 {
-		t.Fatalf("physical params = %d, want %d", atLimit.PhysicalParamSlots, LinuxX64PhysicalParamSlotLimitV2)
+		t.Fatalf(
+			"physical params = %d, want %d",
+			atLimit.PhysicalParamSlots,
+			LinuxX64PhysicalParamSlotLimitV2,
+		)
 	}
 	request.ParamLayouts[0].InputValueSlots++
 	request.ParamValueSlots++
@@ -179,6 +303,7 @@ func TestIRMemoryCallABIV3BindingRejectsIdentityAndSlotSubstitution(t *testing.T
 		RequiresMemDomain:       true,
 		MemoryDomainLocal:       0,
 		AllocatorAuthorityLocal: 1,
+		SourceValueBaseLocal:    2,
 	}
 	if base, err := IRFunctionSourceValueBaseV3(fn); err != nil || base != 2 {
 		t.Fatalf("IR CallABI v3 source base = %d err=%v, want 2", base, err)
@@ -206,6 +331,11 @@ func TestIRMemoryCallABIV3BindingRejectsIdentityAndSlotSubstitution(t *testing.T
 	tamperedFn.MemoryDomainLocal, tamperedFn.AllocatorAuthorityLocal = 1, 0
 	if _, err := IRFunctionSourceValueBaseV3(tamperedFn); err == nil {
 		t.Fatalf("swapped function memory binding was accepted")
+	}
+	tamperedFn = fn
+	tamperedFn.SourceValueBaseLocal = 3
+	if _, err := IRFunctionSourceValueBaseV3(tamperedFn); err == nil {
+		t.Fatalf("noncanonical hidden source prefix was accepted")
 	}
 	tamperedCall := call
 	tamperedCall.CallABIDigest = tamperedCall.LogicalCallABIDigest

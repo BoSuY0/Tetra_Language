@@ -9,12 +9,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"regexp"
 	"sort"
 	"strings"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
 
@@ -467,33 +467,13 @@ func canonicalLedger(value any) ([]byte, error) {
 }
 
 func decodeStrict(raw []byte, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	decoder.UseNumber()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	return requireEOF(decoder)
+	return strictjson.DecodeUseNumber(raw, target, strictjson.DefaultLimits())
 }
 
 func decodeJSON(raw []byte, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	return requireEOF(decoder)
-}
-
-func requireEOF(decoder *json.Decoder) error {
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return errors.New("JSON has trailing value")
-		}
-		return err
-	}
-	return nil
+	return strictjson.DecodeExtensibleUseNumber(
+		raw, target, strictjson.DefaultLimits(),
+	)
 }
 
 func verifyObjectID(value map[string]any, domain, key string) error {

@@ -38,10 +38,13 @@ from the Island cannot escape the scope.
 Trusted low-level code can create an explicit owner:
 
 ```tetra
-unsafe:
-    let isl: island = core.island_new(4096)
-    let bytes: []u8 = core.island_make_u8(isl, 64)
-    drop(isl)
+func explicit_island_owner() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let isl: island = core.island_new(4096)
+        let bytes: []u8 = core.island_make_u8(isl, 64)
+        drop(isl)
+    return 0
 ```
 
 `core.island_new` accepts capacities from 0 through 2,147,483,631 bytes. Zero
@@ -76,11 +79,14 @@ The compiler rejects these operations:
 `core.island_reset` consumes the old owner and returns its successor:
 
 ```tetra
-unsafe:
-    let first: island = core.island_new(4096)
-    let bytes: []u8 = core.island_make_u8(first, 64)
-    let second: island = core.island_reset(first)
-    drop(second)
+func reset_island_owner() -> Int
+uses alloc, islands, mem:
+    unsafe:
+        let first: island = core.island_new(4096)
+        let bytes: []u8 = core.island_make_u8(first, 64)
+        let second: island = core.island_reset(first)
+        drop(second)
+    return 0
 ```
 
 Reset closes runtime operation admission, scrubs exactly the used payload

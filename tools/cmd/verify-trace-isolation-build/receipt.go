@@ -30,7 +30,10 @@ type traceReceiptExpectations struct {
 	ExecGeneration          uint64
 }
 
-func validateTraceIsolationReceipt(receipt []byte, expected traceReceiptExpectations) ([32]byte, error) {
+func validateTraceIsolationReceipt(
+	receipt []byte,
+	expected traceReceiptExpectations,
+) ([32]byte, error) {
 	var zero [32]byte
 	if len(receipt) != traceIsolationReceiptBytes {
 		return zero, fmt.Errorf("trace-isolation receipt has %d bytes, want 512", len(receipt))

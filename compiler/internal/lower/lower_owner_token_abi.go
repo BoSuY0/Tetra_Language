@@ -193,6 +193,165 @@ func (l *lowerer) emitMemoryCallABIV3Binding(
 	return nil
 }
 
+func (l *lowerer) emitMemoryRawPointerBoundsCallABIV3(
+	call *frontend.CallExpr,
+	abi *linuxX64OwnerTokenLoweringABI,
+	args []frontend.Expr,
+) error {
+	if abi == nil || len(abi.contract.RawPointerBounds) == 0 {
+		return nil
+	}
+	for _, bounds := range abi.contract.RawPointerBounds {
+		if bounds.ParamIndex < 0 || bounds.ParamIndex >= len(args) {
+			return fmt.Errorf(
+				("%s: CallABI v3 call %q cannot transport exact raw pointer " +
+					"bounds for hidden parameter %d"),
+				frontend.FormatPos(call.At),
+				call.Name,
+				bounds.ParamIndex,
+			)
+		}
+		binding, ok := l.memoryRawBorrowForExprSlot(
+			args[bounds.ParamIndex],
+			bounds.ValueSlot,
+		)
+		if !ok || binding.BaseLocal < 0 || binding.UsableLocal < 0 {
+			return fmt.Errorf(
+				("%s: CallABI v3 call %q cannot resolve exact raw pointer " +
+					"bounds for parameter %d value slot %d"),
+				frontend.FormatPos(call.At),
+				call.Name,
+				bounds.ParamIndex,
+				bounds.ValueSlot,
+			)
+		}
+		l.emit(ir.IRInstr{
+			Kind:  ir.IRLoadLocal,
+			Local: binding.BaseLocal,
+			Pos:   call.At,
+		})
+		l.emit(ir.IRInstr{
+			Kind:  ir.IRLoadLocal,
+			Local: binding.UsableLocal,
+			Pos:   call.At,
+		})
+	}
+	return nil
+}
+
+func (l *lowerer) installLinuxX64ParamRawPointerBounds(
+	fn semantics.CheckedFunc,
+	abi *linuxX64OwnerTokenLoweringABI,
+) error {
+	if abi == nil {
+		return nil
+	}
+	sourceBase := physicalSourceValueBaseSlot(abi)
+	for _, bounds := range abi.contract.RawPointerBounds {
+		if bounds.ParamIndex < 0 || bounds.ParamIndex >= len(fn.Decl.Params) {
+			return fmt.Errorf(
+				"lower: function %q raw pointer bounds parameter index is invalid",
+				fn.Name,
+			)
+		}
+		param := fn.Decl.Params[bounds.ParamIndex]
+		info, ok := fn.Locals[param.Name]
+		if !ok || bounds.ValueSlot < 0 || bounds.ValueSlot >= info.SlotCount {
+			return fmt.Errorf(
+				("lower: function %q raw pointer bounds parameter %q value " +
+					"slot %d is invalid"),
+				fn.Name,
+				param.Name,
+				bounds.ValueSlot,
+			)
+		}
+		baseLocal := physicalMetadataLocalSlot(abi, bounds.BaseSlot)
+		usableLocal := physicalMetadataLocalSlot(abi, bounds.UsableSlot)
+		if baseLocal < callabi.LinuxX64MemoryBindingSlotCountV3 ||
+			usableLocal != baseLocal+1 || usableLocal >= sourceBase {
+			return fmt.Errorf(
+				"lower: function %q raw pointer bounds prefix is invalid",
+				fn.Name,
+			)
+		}
+		l.memoryRawBorrowLocals[info.Base+bounds.ValueSlot] = memoryRawBorrowBindingV1{
+			BaseLocal:   baseLocal,
+			UsableLocal: usableLocal,
+		}
+	}
+	return nil
+}
+
+func (l *lowerer) memoryRawBorrowForExprSlot(
+	expr frontend.Expr,
+	valueSlot int,
+) (memoryRawBorrowBindingV1, bool) {
+	if valueSlot < 0 {
+		return memoryRawBorrowBindingV1{}, false
+	}
+	if valueSlot == 0 {
+		if binding, ok := l.memoryRawBorrowForExpr(expr); ok {
+			return binding, true
+		}
+	}
+	switch value := expr.(type) {
+	case *frontend.IdentExpr:
+		info, ok := l.locals[value.Name]
+		if !ok || valueSlot >= info.SlotCount {
+			return memoryRawBorrowBindingV1{}, false
+		}
+		binding, ok := l.memoryRawBorrowLocals[info.Base+valueSlot]
+		return binding, ok
+	case *frontend.FieldAccessExpr:
+		target, err := l.resolveLValue(value)
+		if err != nil || valueSlot >= target.SlotCount {
+			return memoryRawBorrowBindingV1{}, false
+		}
+		binding, ok := l.memoryRawBorrowLocals[target.Base+valueSlot]
+		return binding, ok
+	case *frontend.StructLitExpr:
+		info := l.types[value.Type.Name]
+		if info == nil || info.Kind != semantics.TypeStruct {
+			return memoryRawBorrowBindingV1{}, false
+		}
+		for _, field := range value.Fields {
+			fieldInfo, ok := info.FieldMap[field.Name]
+			if !ok || valueSlot < fieldInfo.Offset ||
+				valueSlot >= fieldInfo.Offset+fieldInfo.SlotCount {
+				continue
+			}
+			return l.memoryRawBorrowForExprSlot(
+				field.Value,
+				valueSlot-fieldInfo.Offset,
+			)
+		}
+	case *frontend.CallExpr:
+		typeName, caseInfo, ok := l.resolveEnumCaseConstructor(value)
+		if !ok || l.types[typeName] == nil {
+			return memoryRawBorrowBindingV1{}, false
+		}
+		offset := 1
+		for index, arg := range value.Args {
+			if index >= len(caseInfo.PayloadSlots) {
+				return memoryRawBorrowBindingV1{}, false
+			}
+			slots := caseInfo.PayloadSlots[index]
+			if valueSlot >= offset && valueSlot < offset+slots {
+				return l.memoryRawBorrowForExprSlot(arg, valueSlot-offset)
+			}
+			offset += slots
+		}
+	case *frontend.MatchExpr:
+		info, ok := l.locals[value.ResultLocal]
+		if !ok || valueSlot >= info.SlotCount {
+			return memoryRawBorrowBindingV1{}, false
+		}
+		binding, ok := l.memoryRawBorrowLocals[info.Base+valueSlot]
+		return binding, ok
+	}
+	return memoryRawBorrowBindingV1{}, false
+}
+
 func (l *lowerer) installLinuxX64ParamOwnerTokens(
 	fn semantics.CheckedFunc,
 	abi *linuxX64OwnerTokenLoweringABI,

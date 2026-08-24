@@ -198,7 +198,10 @@ func LinkObject(obj *Object) ([]byte, error) {
 		return idx
 	}
 	typeIndex := func(params int, returns int) uint32 {
-		return typeIndexTypes(repeatWasmValueType(wasmscalar.I32ValueType, params), repeatWasmValueType(wasmscalar.I32ValueType, returns))
+		return typeIndexTypes(
+			repeatWasmValueType(wasmscalar.I32ValueType, params),
+			repeatWasmValueType(wasmscalar.I32ValueType, returns),
+		)
 	}
 
 	fdWriteType := typeIndex(4, 1)
