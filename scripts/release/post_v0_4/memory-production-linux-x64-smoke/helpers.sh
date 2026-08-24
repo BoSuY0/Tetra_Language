@@ -61,38 +61,72 @@ memory_production_write_island_proof_fixtures() {
   local git_head="$3"
   local generated_at="$4"
 
-  cat > "$island_proof_memory_report_path" << ISLAND_MEMORY_REPORT
-{
-  "schema_version": "tetra.memory-report.v1",
-  "rows": [
-    {
-      "program_id": "release-memory-production",
-      "function_id": "island-proof-verifier-fixture",
-      "site_id": "island:release:borrow:1",
-      "source_fact_id": "fact:release:island-proof:1",
-      "source_stage": "validation",
-      "claim": "island_proof_verified",
-      "claim_level": "validated",
-      "provenance_class": "safe_known",
-      "unsafe_class": "safe",
-      "alias_state": "unique",
-      "island_id": "island:release:0",
-      "epoch": 1,
-      "base_id": "alloc:release:island:0",
-      "proof_id": "proof:release:island:borrow:1",
-      "proof_kind": "island_epoch",
-      "proof_subject_base_id": "alloc:release:island:0",
-      "proof_operation": "island_borrow",
-      "planned_storage": "ExplicitIsland",
-      "actual_lowering_storage": "ExplicitIsland",
-      "validator_name": "validate-island-proof",
-      "validator_status": "pass",
-      "cost_class": "instrumentation_only",
-      "reason": "release fixture proving independent island verifier gate"
-    }
-  ]
+  python3 - "$island_proof_memory_report_path" << 'PY'
+import json
+import sys
+
+path = sys.argv[1]
+report = {
+    "budget_rollup": {
+        "finite_budget_bytes_sum": 64,
+        "unlimited_domain_count": 1,
+    },
+    "domain_summaries": [
+        {
+            "budget_bytes": 64,
+            "budget_mode": "finite",
+            "domain_id": "domain:island:release:0",
+            "domain_kind": "island",
+            "domain_owner_id": "release:0",
+            "row_count": 1,
+        },
+        {
+            "budget_bytes": 0,
+            "budget_mode": "unlimited",
+            "domain_id": "domain:process",
+            "domain_kind": "process",
+            "domain_owner_id": "current",
+            "row_count": 0,
+        }
+    ],
+    "rows": [
+        {
+            "actual_lowering_storage": "ExplicitIsland",
+            "alias_state": "unique",
+            "base_id": "alloc:release:island:0",
+            "budget_bytes": 64,
+            "budget_mode": "finite",
+            "claim": "island_proof_verified",
+            "claim_level": "validated",
+            "cost_class": "instrumentation_only",
+            "domain_id": "domain:island:release:0",
+            "domain_kind": "island",
+            "domain_owner_id": "release:0",
+            "epoch": 1,
+            "function_id": "island-proof-verifier-fixture",
+            "island_id": "island:release:0",
+            "planned_storage": "ExplicitIsland",
+            "program_id": "release-memory-production",
+            "proof_id": "proof:release:island:borrow:1",
+            "proof_kind": "island_epoch",
+            "proof_operation": "island_borrow",
+            "proof_subject_base_id": "alloc:release:island:0",
+            "provenance_class": "safe_known",
+            "reason": "release fixture proving independent island verifier gate",
+            "site_id": "island:release:borrow:1",
+            "source_fact_id": "fact:release:island-proof:1",
+            "source_stage": "validation",
+            "unsafe_class": "safe",
+            "validator_name": "validate-island-proof",
+            "validator_status": "pass",
+        }
+    ],
+    "schema_version": "tetra.memory-report.v2",
 }
-ISLAND_MEMORY_REPORT
+with open(path, "w", encoding="utf-8", newline="\n") as handle:
+    handle.write(json.dumps(report, sort_keys=True, separators=(",", ":")))
+    handle.write("\n")
+PY
   cat > "$island_proof_path" << ISLAND_PROOF
 {
   "schema": "tetra.island.proof.v1",

@@ -798,6 +798,7 @@ func FromCheckedProgramIncremental(
 			rawPointerRoots:         map[string]string{},
 			rawPointerBytes:         map[string]int64{},
 			rawPointerOffsets:       map[string]int64{},
+			rawOwnerBytes:           map[string]int64{},
 			callBoundaryLenProof:    callBoundaryProofs[fn.Name],
 			helperSummaryProof:      helperSummaryProofs[fn.Name],
 			helperOffsetProof:       helperOffsetProofs[fn.Name],
@@ -929,6 +930,7 @@ type builder struct {
 	rawPointerRoots          map[string]string
 	rawPointerBytes          map[string]int64
 	rawPointerOffsets        map[string]int64
+	rawOwnerBytes            map[string]int64
 	callBoundaryLenProof     corerangeproof.CallBoundaryLenProof
 	helperSummaryProof       corerangeproof.HelperSummaryProof
 	helperOffsetProof        corerangeproof.HelperOffsetProof

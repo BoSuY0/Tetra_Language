@@ -263,14 +263,17 @@ func buildReport(
 					"artifact_id evidence and includes derived_allocation_offset, rejected_" +
 					"negative_offset, rejected_upper_bound, rejected_access_width_overflow, " +
 					"checked_external_unknown, external_unknown, raw_slice_verified_" +
-					"allocation_root, rejected_negative_length, and rejected_length_overflow"),
+					"allocation_root, rejected_negative_length, and rejected_length_overflow; " +
+					"the raw-slice static proof uses one compiler-internal allocation root, " +
+					"while runnable and public raw allocation cases use the owner API"),
 			},
 			{
 				Name:   "allocation length contracts",
 				Status: "pass",
-				Evidence: ("linux-x64 AllocationLength runtime tests plus paired allocation/" +
-					"memory report evidence for core.alloc_bytes, core.make_*, and " +
-					"core.island_make_* zero, negative, and byte-size overflow contracts"),
+				Evidence: ("linux-x64 typed raw.Layout invalid-layout coverage plus " +
+					"AllocationLength runtime tests for core.make_* and core.island_make_*; " +
+					"paired allocation/memory report evidence covers executable core.make_* " +
+					"zero, negative, and byte-size overflow contracts"),
 			},
 			{
 				Name:   "host resource leak and finalization checks",
@@ -342,14 +345,15 @@ func memoryProductionAudit() []memoryprod.AuditReport {
 			Artifact: ("compiler/internal/runtimeabi/raw_pointer_bounds.go; compiler/" +
 				"internal/plir/plir.go; compiler/internal/allocplan/plan.go; tools/cmd/" +
 				"memory-production-smoke"),
-			Evidence: ("core.alloc_bytes allocation reports include allocation_base_" +
-				"metadata and external_unknown raw-slice policy; memory reports are " +
+			Evidence: ("core.allocate_raw/core.borrow_raw memory facts include " +
+				"allocation_base_metadata and external_unknown raw-slice policy; reports are " +
 				"validated against paired allocation report lowered_artifact_id evidence " +
 				"and include derived_allocation_offset, rejected_negative_offset, " +
 				"rejected_upper_bound, rejected_access_width_overflow, checked_external_" +
 				"unknown, external_unknown, raw_slice_verified_allocation_root, rejected_" +
 				"negative_length, and rejected_length_overflow without arbitrary raw " +
-				"pointer safety claims"),
+				"pointer safety claims; one compiler-internal allocation fixture owns only " +
+				"the static raw-slice proof and is not a public allocation API claim"),
 			Result: "pass",
 		},
 		{
@@ -357,10 +361,12 @@ func memoryProductionAudit() []memoryprod.AuditReport {
 			Artifact: ("compiler/internal/runtimeabi/allocation_contract.go; compiler/" +
 				"internal/allocplan/plan.go; compiler/tests/semantics/semantics_memory_" +
 				"surface_test.go; tools/cmd/memory-production-smoke"),
-			Evidence: ("release smoke requires AllocationLength runtime coverage and a " +
-				"paired allocation/memory report whose allocation rows preserve builtin, " +
-				"length_status, zero_guard_status, negative_guard_status, and overflow_" +
-				"guard_status for core.alloc_bytes, core.make_*, and core.island_make_*"),
+			Evidence: ("release smoke requires typed raw.Layout invalid-layout coverage, " +
+				"AllocationLength runtime coverage, and a paired allocation/memory report " +
+				"whose allocation rows preserve builtin, length_status, zero_guard_status, " +
+				"negative_guard_status, and overflow_guard_status for executable " +
+				"core.make_*; compiler semantics tests preserve the corresponding " +
+				"core.island_make_* contract while Island code generation remains gated"),
 			Result: "pass",
 		},
 		{

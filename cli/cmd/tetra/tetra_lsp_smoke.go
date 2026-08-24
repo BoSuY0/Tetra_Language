@@ -1762,12 +1762,13 @@ func islandsDebugScopeRows() []islandsDebugScopeRow {
 	return []islandsDebugScopeRow{
 		{
 			Name:     "overflow_trap",
-			Status:   "live_trap",
+			Status:   "gated_unavailable",
 			CaseName: "islands_overflow",
 			SrcPath:  "examples/memory/islands/islands_overflow.tetra",
-			Evidence: ("tetra smoke --islands-debug executes islands_overflow and " +
-				"observes non-zero trap exit"),
-			Reason: "live sanitizer trap row for bounded island allocation overflow",
+			Evidence: ("tetra smoke --islands-debug records the exact ISLANDV2001 " +
+				"linux-x64 physical-binding diagnostic for islands_overflow"),
+			Reason: ("Island code generation is unavailable until the exact TD-004-I " +
+				"physical binding is active; no live overflow trap is claimed"),
 		},
 		{
 			Name:     "double_free",

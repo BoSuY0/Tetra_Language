@@ -316,6 +316,8 @@ func unsafeOperationClaim(
 		return "rejected_negative_length", ProvenanceUnsafeChecked, UnsafeChecked, true
 	case strings.Contains(note, "rejected_length_overflow"):
 		return "rejected_length_overflow", ProvenanceUnsafeChecked, UnsafeChecked, true
+	case strings.Contains(note, "allocation_base_metadata"):
+		return "allocation_base_metadata", ProvenanceUnsafeVerifiedRoot, UnsafeVerifiedRoot, true
 	case strings.Contains(
 		note,
 		"raw_slice_bounds",
@@ -374,6 +376,10 @@ func finalizeUnsafeOperationFact(
 	switch claim {
 	case "unsafe_contract_runtime_checkable":
 		return graph.MarkValidated(id, "unsafe_runtime_contract_validator")
+	case "allocation_base_metadata":
+		if provenance == ProvenanceUnsafeVerifiedRoot && unsafeClass == UnsafeVerifiedRoot {
+			return graph.MarkValidated(id, "unsafe_verified_root_bounds_validator")
+		}
 	}
 	if rawBoundsRuntimeCheckClaim(claim) && provenance == ProvenanceUnsafeChecked &&
 		unsafeClass == UnsafeChecked {

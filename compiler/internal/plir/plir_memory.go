@@ -26,6 +26,10 @@ func (b *builder) recordRawMemoryLanguageCallV1(
 ) {
 	inputs := callInputs(call.Args)
 	if name == "core.allocate_raw" {
+		b.clearRawPointerMetadata(targetName)
+		if usableBytes, known := rawOwnerUsableBytesV1(callArg(call, 0)); targetName != "" && known {
+			b.rawOwnerBytes[targetName] = usableBytes
+		}
 		for _, rule := range []string{
 			"raw.Layout.bytes positive Int before provider mutation",
 			"raw.Layout.alignment positive power-of-two no greater than 16 before provider mutation",
@@ -87,6 +91,80 @@ func (b *builder) recordRawMemoryLanguageCallV1(
 			"owners cross the fatal drop-begin/scrub/drop-finish boundary")
 	}
 	b.addOperation(op)
+	if name != "core.borrow_raw" || targetName == "" {
+		return
+	}
+	owner := callArgPath(call, 0)
+	usableBytes, known := b.rawOwnerByteSize(owner)
+	if !known {
+		return
+	}
+	b.clearRawPointerMetadata(targetName)
+	b.rawPointerRoots[targetName] = targetName
+	b.rawPointerBytes[targetName] = usableBytes
+	b.rawPointerOffsets[targetName] = 0
+	b.addOperation(Operation{
+		Kind:        OpUnsafe,
+		Source:      sourceString(call.At),
+		Inputs:      inputs,
+		Outputs:     []string{targetName},
+		UnsafeClass: UnsafeVerifiedRoot,
+		Note: fmt.Sprintf(
+			("core.borrow_raw raw_pointer_bounds: allocation_base_metadata " +
+				"base:%s bytes:%d owner:%s"),
+			targetName,
+			usableBytes,
+			owner,
+		),
+	})
+}
+
+func rawOwnerUsableBytesV1(layout frontend.Expr) (int64, bool) {
+	var requestedExpr frontend.Expr
+	switch value := layout.(type) {
+	case *frontend.CallExpr:
+		if value.Name != "raw.Layout" && value.ResolvedType != "raw.Layout" ||
+			len(value.Args) < 1 {
+			return 0, false
+		}
+		requestedExpr = value.Args[0]
+	case *frontend.StructLitExpr:
+		if value.Type.Name != "raw.Layout" {
+			return 0, false
+		}
+		for _, field := range value.Fields {
+			if field.Name == "bytes" {
+				requestedExpr = field.Value
+				break
+			}
+		}
+	default:
+		return 0, false
+	}
+	requested, known := evalConstInt64(requestedExpr)
+	if !known || requested <= 0 {
+		return 0, false
+	}
+	class, status := runtimeabi.MemoryAllocationClassForRequestV2(uint64(requested))
+	if status != runtimeabi.MemoryRuntimeV2StatusOK ||
+		class.UsableBytes > uint64(^uint64(0)>>1) {
+		return 0, false
+	}
+	return int64(class.UsableBytes), true
+}
+
+func (b *builder) rawOwnerByteSize(owner string) (int64, bool) {
+	owner = strings.TrimSpace(owner)
+	if owner == "" {
+		return 0, false
+	}
+	bytes, ok := b.rawOwnerBytes[owner]
+	if !ok {
+		if dot := strings.Index(owner, "."); dot > 0 {
+			bytes, ok = b.rawOwnerBytes[owner[:dot]]
+		}
+	}
+	return bytes, ok && bytes > 0
 }
 
 func (b *builder) recordAllocBytesCall(
@@ -402,6 +480,7 @@ func (b *builder) clearRawPointerMetadata(name string) {
 	delete(b.rawPointerRoots, name)
 	delete(b.rawPointerBytes, name)
 	delete(b.rawPointerOffsets, name)
+	delete(b.rawOwnerBytes, name)
 }
 
 func (b *builder) recordMakeSliceCall(

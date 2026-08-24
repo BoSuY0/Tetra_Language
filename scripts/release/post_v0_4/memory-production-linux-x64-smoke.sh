@@ -363,7 +363,7 @@ cat > "$memory_release_manifest_path" << MANIFEST
     {
       "path": "island-proof-memory-report.json",
       "kind": "island_proof_memory_report",
-      "schema": "tetra.memory-report.v1",
+      "schema": "tetra.memory-report.v2",
       "target": "linux-x64",
       "command": $(memory_production_json_string "$island_proof_command")
     },

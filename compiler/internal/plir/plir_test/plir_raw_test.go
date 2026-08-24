@@ -557,6 +557,90 @@ uses alloc, capability, mem:
 	}
 }
 
+func TestFromCheckedProgramRecordsRawOwnerUsableBoundsMetadata(t *testing.T) {
+	checked := checkedProgram(t, `
+func known() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let mem: cap.mem = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(mem)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 1, alignment: 16),
+            allocator,
+            mem
+        )
+        let p: ptr = core.borrow_raw(allocation)
+        let q: ptr = core.ptr_add(p, 15, mem)
+        let value: UInt8 = core.load_u8(q, mem)
+        let upper: ptr = core.ptr_add(p, 16, mem)
+        let width: ptr = core.ptr_add(p, 13, mem)
+        let _: Int = core.load_i32(width, mem)
+        return value
+    return 0
+
+func dynamic(bytes: Int) -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let mem: cap.mem = core.cap_mem()
+        let allocator: raw.Allocator = core.memrt_allocator(mem)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: bytes, alignment: 16),
+            allocator,
+            mem
+        )
+        let p: ptr = core.borrow_raw(allocation)
+        let q: ptr = core.ptr_add(p, 0, mem)
+        return core.load_u8(q, mem)
+    return 0
+
+func main() -> Int:
+    return 0
+`)
+
+	prog, err := FromCheckedProgram(checked)
+	if err != nil {
+		t.Fatalf("FromCheckedProgram: %v", err)
+	}
+	if err := VerifyProgram(prog); err != nil {
+		t.Fatalf("VerifyProgram: %v\n%s", err, FormatText(prog))
+	}
+	known := findPLIRFunction(t, prog, "known")
+	assertUnsafeNoteContains(
+		t,
+		known,
+		"core.borrow_raw",
+		"allocation_base_metadata",
+		"base:p",
+		"bytes:16",
+	)
+	assertUnsafeNoteContains(t, known, "q", "derived_allocation_offset")
+	assertUnsafeNoteContains(t, known, "upper", "rejected_upper_bound")
+	assertUnsafeNoteContains(
+		t,
+		known,
+		"core.load_i32 raw memory gateway",
+		"rejected_access_width_overflow",
+	)
+
+	dynamic := findPLIRFunction(t, prog, "dynamic")
+	assertUnsafeNoteContains(
+		t,
+		dynamic,
+		"core.ptr_add",
+		"checked_external_unknown",
+		"base:p",
+	)
+	for _, op := range dynamic.Ops {
+		if op.Kind == OpUnsafe && strings.Contains(op.Note, "allocation_base_metadata") {
+			t.Fatalf(
+				"dynamic raw owner gained static bounds metadata: %+v\n%s",
+				op,
+				FormatText(prog),
+			)
+		}
+	}
+}
+
 func TestFromCheckedProgramRecordsVerifiedRootRawBoundsRejections(t *testing.T) {
 	checked := checkedProgram(t, `
 func main() -> Int

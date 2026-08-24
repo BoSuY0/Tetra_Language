@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"tetra_language/internal/strictjson"
+	"tetra_language/tools/internal/islandsdebugcontract"
 	"time"
 )
 
@@ -839,12 +840,15 @@ func validateIslandsDebugSmoke(path string, gitHead string) []string {
 		Passed       *int   `json:"passed"`
 		Failed       *int   `json:"failed"`
 		Cases        []struct {
-			Name         string `json:"name"`
-			SrcPath      string `json:"src_path"`
-			ExpectedExit int    `json:"expected_exit"`
-			ActualExit   *int   `json:"actual_exit"`
-			Ran          bool   `json:"ran"`
-			Pass         bool   `json:"pass"`
+			Name               string `json:"name"`
+			SrcPath            string `json:"src_path"`
+			ExpectedExit       int    `json:"expected_exit"`
+			ActualExit         *int   `json:"actual_exit"`
+			Ran                bool   `json:"ran"`
+			Pass               bool   `json:"pass"`
+			Unsupported        bool   `json:"unsupported"`
+			ExpectedDiagnostic string `json:"expected_diagnostic"`
+			Diagnostic         string `json:"diagnostic"`
 		} `json:"cases"`
 	}
 	if err := readJSON(path, &report); err != nil {
@@ -882,31 +886,20 @@ func validateIslandsDebugSmoke(path string, gitHead string) []string {
 			continue
 		}
 		foundTrap = true
-		if c.SrcPath != "examples/memory/islands/islands_overflow.tetra" {
-			issues = append(
-				issues,
-				fmt.Sprintf(
-					"islands debug smoke trap src_path is %q, want examples/memory/islands/islands_overflow.tetra",
-					c.SrcPath,
-				),
-			)
-		}
-		if c.ExpectedExit == 0 {
-			issues = append(
-				issues,
-				"islands debug smoke trap expected_exit must be non-zero",
-			)
-		}
-		if c.ActualExit == nil {
-			issues = append(issues, "islands debug smoke trap missing actual_exit")
-		} else if *c.ActualExit != c.ExpectedExit {
-			issues = append(
-				issues,
-				fmt.Sprintf("islands debug smoke trap actual_exit=%d, want %d", *c.ActualExit, c.ExpectedExit),
-			)
-		}
-		if !c.Ran || !c.Pass {
-			issues = append(issues, "islands debug smoke trap must run and pass")
+		if _, err := islandsdebugcontract.ValidateOverflowCase(
+			islandsdebugcontract.OverflowCase{
+				Target:             report.Target,
+				SourcePath:         c.SrcPath,
+				ExpectedExit:       c.ExpectedExit,
+				ActualExit:         c.ActualExit,
+				Ran:                c.Ran,
+				Pass:               c.Pass,
+				Unsupported:        c.Unsupported,
+				ExpectedDiagnostic: c.ExpectedDiagnostic,
+				Diagnostic:         c.Diagnostic,
+			},
+		); err != nil {
+			issues = append(issues, "islands debug smoke trap: "+err.Error())
 		}
 	}
 	if !foundTrap {

@@ -586,7 +586,7 @@ func TestAuthorityBlockRegistryTombstoneAndFilesystemMutationCorpus(t *testing.T
 	if err := os.MkdirAll(cacheRoot, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	temp, err := os.MkdirTemp(cacheRoot, "abr-filesystem-")
+	temp, err := os.MkdirTemp(cacheRoot, "a-")
 	if err != nil {
 		t.Fatal(err)
 	}

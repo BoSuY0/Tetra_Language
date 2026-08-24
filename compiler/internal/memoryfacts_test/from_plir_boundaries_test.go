@@ -1448,6 +1448,42 @@ func TestBuildGraphFromPLIRAndPlanEmitsUnsafeGatewayVocabulary(t *testing.T) {
 	}
 }
 
+func TestBuildGraphFromPLIRValidatesRawOwnerAllocationBaseMetadata(t *testing.T) {
+	prog := &plir.Program{Funcs: []plir.Function{{
+		Name: "main",
+		Ops: []plir.Operation{{
+			ID:          "op_owner_base",
+			Kind:        plir.OpUnsafe,
+			Source:      "test.tetra:9:22",
+			Inputs:      []string{"allocation"},
+			Outputs:     []string{"p"},
+			UnsafeClass: plir.UnsafeVerifiedRoot,
+			Note: ("core.borrow_raw raw_pointer_bounds: allocation_base_metadata " +
+				"base:p bytes:16 owner:allocation"),
+		}},
+	}}}
+
+	graph, err := BuildGraphFromPLIRAndPlan("program", prog, nil)
+	if err != nil {
+		t.Fatalf("BuildGraphFromPLIRAndPlan: %v", err)
+	}
+	report := BuildReportFromGraph(graph)
+	for _, row := range report.Rows {
+		if row.Claim != "allocation_base_metadata" {
+			continue
+		}
+		if row.ProvenanceClass != ProvenanceUnsafeVerifiedRoot ||
+			row.UnsafeClass != UnsafeVerifiedRoot ||
+			row.ClaimLevel != ClaimValidated ||
+			row.ValidatorName != "unsafe_verified_root_bounds_validator" ||
+			row.ValidatorStatus != ValidatorPass {
+			t.Fatalf("raw owner allocation-base row = %+v", row)
+		}
+		return
+	}
+	t.Fatalf("missing validated raw owner allocation-base row: %+v", report.Rows)
+}
+
 func TestMemoryIdealV5ProjectsRawPointerUnsafeContractFacts(t *testing.T) {
 	prog := &plir.Program{Funcs: []plir.Function{{
 		Name: "rawUnsafeV5",

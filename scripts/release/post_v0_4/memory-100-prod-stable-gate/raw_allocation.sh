@@ -11,12 +11,15 @@ memory100_write_raw_memory_contract() {
   "git_head": "$git_head",
   "operations": [
     {
-      "name": "core.alloc_bytes",
+      "name": "core.allocate_raw",
       "source_artifacts": [
         "compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
         "memory-production/memory-production-linux-x64.json"
       ],
-      "positive_tests": ["allocation-base metadata"]
+      "positive_tests": [
+        "typed raw.Layout validation",
+        "allocation-base metadata"
+      ]
     },
     {
       "name": "core.ptr_add",

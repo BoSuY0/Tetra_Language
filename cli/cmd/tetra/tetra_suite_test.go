@@ -18587,7 +18587,7 @@ func TestSmokeCommandKeepsInvalidDoubleFreeOutOfDebugList(t *testing.T) {
 func TestSmokeCommandDefinesIslandsDebugScopeRows(t *testing.T) {
 	rows := islandsDebugScopeRows()
 	required := map[string]string{
-		"overflow_trap":  "live_trap",
+		"overflow_trap":  "gated_unavailable",
 		"double_free":    "static_only_nonclaim",
 		"use_after_free": "static_only_nonclaim",
 		"stale_epoch":    "static_only_nonclaim",
@@ -18611,6 +18611,15 @@ func TestSmokeCommandDefinesIslandsDebugScopeRows(t *testing.T) {
 				"static-only scope row %s reason missing no-live nonclaim: %q",
 				row.Name,
 				row.Reason,
+			)
+		}
+		if row.Status == "gated_unavailable" &&
+			(!strings.Contains(row.Evidence, "ISLANDV2001") ||
+				!strings.Contains(row.Reason, "TD-004-I")) {
+			t.Fatalf(
+				"gated scope row %s is missing exact physical-binding evidence: %#v",
+				row.Name,
+				row,
 			)
 		}
 		delete(required, row.Name)

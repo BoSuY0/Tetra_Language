@@ -101,13 +101,6 @@ func validateAllocationLengthContractCorrelation(
 	issues = append(issues, validateAllocationLengthRuntimeCases(cases)...)
 	requireRows := []allocationReportAllocationSummary{
 		{
-			Builtin:             "core.alloc_bytes",
-			LengthStatus:        "invalid_length_contract",
-			ZeroGuardStatus:     "invalid_precondition",
-			NegativeGuardStatus: "reject_before_allocation",
-			OverflowGuardStatus: "reject_before_allocation",
-		},
-		{
 			Builtin:             "core.make_u8",
 			LengthStatus:        "valid_empty_allocation",
 			ZeroGuardStatus:     "valid_empty_no_allocator",
@@ -127,27 +120,6 @@ func validateAllocationLengthContractCorrelation(
 			ZeroGuardStatus:     "valid_empty_no_allocator",
 			NegativeGuardStatus: "reject_before_allocation",
 			OverflowGuardStatus: "reject_before_allocation",
-		},
-		{
-			Builtin:             "core.island_make_u8",
-			LengthStatus:        "valid_empty_allocation",
-			ZeroGuardStatus:     "valid_empty_no_metadata_access",
-			NegativeGuardStatus: "reject_before_metadata_access",
-			OverflowGuardStatus: "reject_before_metadata_access",
-		},
-		{
-			Builtin:             "core.island_make_u16",
-			LengthStatus:        "rejected_negative_length",
-			ZeroGuardStatus:     "valid_empty_no_metadata_access",
-			NegativeGuardStatus: "reject_before_metadata_access",
-			OverflowGuardStatus: "reject_before_metadata_access",
-		},
-		{
-			Builtin:             "core.island_make_i32",
-			LengthStatus:        "rejected_byte_size_overflow",
-			ZeroGuardStatus:     "valid_empty_no_metadata_access",
-			NegativeGuardStatus: "reject_before_metadata_access",
-			OverflowGuardStatus: "reject_before_metadata_access",
 		},
 	}
 	for _, req := range requireRows {
