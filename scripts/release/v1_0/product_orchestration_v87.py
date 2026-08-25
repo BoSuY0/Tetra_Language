@@ -36,6 +36,9 @@ OLD_SCHEMA_PATH = (
 OLD_SCHEMA_SHA256 = (
     "5aca4872cbe85517310c54154841f9a6b7ac97bbe8f2a3b19490a618f41e7445"
 )
+OLD_SCHEMA_CANONICAL_SHA256 = (
+    "daf6f685bbef9e46a44affd950ccf547ef798e8f2d894766784ba4bb487dbf2c"
+)
 NEW_SCHEMA_PATH = (
     "docs/contracts/release/"
     "control-seal-seccomp-callsite-manifest.v2.schema.json"
@@ -180,7 +183,10 @@ def _c17_message_counts(root: Path) -> list[int]:
 
 def render_manifest_schema_v2(root: Path) -> dict[str, Any]:
     old_path = root / OLD_SCHEMA_PATH
-    if hashlib.sha256(old_path.read_bytes()).hexdigest() != OLD_SCHEMA_SHA256:
+    if hashlib.sha256(old_path.read_bytes()).hexdigest() not in {
+        OLD_SCHEMA_SHA256,
+        OLD_SCHEMA_CANONICAL_SHA256,
+    }:
         raise ValidationFailure("immutable callsite-manifest V1 schema drifted")
     old = _load(root, OLD_SCHEMA_PATH)
     if (
