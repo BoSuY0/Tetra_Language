@@ -29,6 +29,7 @@ var canonicalEffects = map[string]struct{}{
 	"privacy":    {},
 	"runtime":    {},
 	"surface":    {},
+	"tasks":      {},
 }
 
 var effectAliases = map[string]string{
@@ -56,12 +57,14 @@ var effectGroups = map[string][]string{
 		"privacy",
 		"runtime",
 		"surface",
+		"tasks",
 	},
-	"effects.cap.io":  {"capability", "io", "mmio"},
-	"effects.cap.mem": {"capability", "mem"},
-	"effects.memory":  {"alloc", "islands", "mem"},
-	"effects.policy":  {"budget", "privacy"},
-	"effects.runtime": {"actors", "control", "link", "runtime"},
+	"effects.cap.io":     {"capability", "io", "mmio"},
+	"effects.cap.mem":    {"capability", "mem"},
+	"effects.memory":     {"alloc", "islands", "mem"},
+	"effects.policy":     {"budget", "privacy"},
+	"effects.runtime":    {"actors", "control", "link", "runtime"},
+	"effects.concurrent": {"actors", "tasks"},
 }
 
 var capabilityAttenuationGroups = map[string]struct{}{

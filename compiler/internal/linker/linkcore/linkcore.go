@@ -516,6 +516,9 @@ func validateObjectBeforeLink(obj *tobj.Object) error {
 			err,
 		)
 	}
+	if err := ValidateStructuredScopeObjectV1(obj); err != nil {
+		return fmt.Errorf("module %q: %w", obj.Module, err)
+	}
 	for _, value := range []string{
 		obj.Target,
 		obj.Module,

@@ -58,8 +58,9 @@ type InterfaceFunctionContractsV1 struct {
 	ActorRelationsSourceAPI  string `json:"actor_relations_source_api"`
 	ActorSystemMessageSchema string `json:"actor_system_message_schema"`
 
-	SupervisorFactoryRegistry     string `json:"supervisor_factory_registry,omitempty"`
-	SupervisorFactoryRuntimeOwner string `json:"supervisor_factory_runtime_owner,omitempty"`
+	SupervisorFactoryRegistry     string     `json:"supervisor_factory_registry,omitempty"`
+	SupervisorFactoryRuntimeOwner string     `json:"supervisor_factory_runtime_owner,omitempty"`
+	StructuredScope               *scopeIDV1 `json:"structured_scope,omitempty"`
 
 	ReleaseDescriptorPool *ReleaseDescriptorPoolV1      `json:"release_descriptor_pool,omitempty"`
 	Functions             []InterfaceFunctionContractV1 `json:"functions"`
@@ -190,6 +191,9 @@ func ValidateInterfaceContractBlock(
 		return err
 	}
 	if err := validateSupervisorFactoryMetadataV1(report, false); err != nil {
+		return err
+	}
+	if err := ValidateStructuredScopeInterfaceIdentityV1(report.StructuredScope); err != nil {
 		return err
 	}
 	if strings.TrimSpace(report.Module) == "" {
@@ -375,6 +379,7 @@ func canonicalInterfaceContractReport(
 		ActorSystemMessageSchema:      strings.TrimSpace(report.ActorSystemMessageSchema),
 		SupervisorFactoryRegistry:     strings.TrimSpace(report.SupervisorFactoryRegistry),
 		SupervisorFactoryRuntimeOwner: strings.TrimSpace(report.SupervisorFactoryRuntimeOwner),
+		StructuredScope:               CloneStructuredScopeInterfaceIdentityV1(report.StructuredScope),
 		Functions:                     append([]InterfaceFunctionContractV1(nil), report.Functions...),
 	}
 	if report.ReleaseDescriptorPool != nil {

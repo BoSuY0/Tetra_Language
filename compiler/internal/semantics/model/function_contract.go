@@ -1979,4 +1979,5 @@ var canonicalContractEffects = map[string]struct{}{
 	"privacy":     {},
 	"runtime":     {},
 	"surface":     {},
+	"tasks":       {},
 }

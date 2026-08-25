@@ -22,6 +22,7 @@ const compilerCacheABIVersion = ("linux-x64-memory-runtime-abi-v10-actor-ref-v2-
 	tobj.MemoryPlanSchemaV2 + "-" + tobj.MemoryLoweringSchemaV2 + "-" +
 	tobj.ObjectFormatIdentityV8 + "-" + tobj.ObjectRequirementProfileSchemaV1 + "-" +
 	tobj.ObjectContractRegistrySchemaDigestV1 + "-" +
+	tobj.StructuredScopeObjectDigestV1 + "-" +
 	callabi.LinuxX64CallABISchemaV3 + "-" + callabi.MemoryCallABIContractDigestV3 + "-" +
 	semantics.FunctionContractSchemaV4)
 

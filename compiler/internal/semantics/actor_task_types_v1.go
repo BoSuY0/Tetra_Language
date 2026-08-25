@@ -124,30 +124,37 @@ func opaqueActorTaskTypeInfoV1(name, base string, args []string) *TypeInfo {
 	slots := 1
 	affine := false
 	sendable := false
+	hiddenLifetimeParams := 0
+	scopeSubordinate := false
 	switch base {
 	case "ActorRef":
 		slots = 2
 	case "Task":
 		slots = 2
 		affine = true
+		hiddenLifetimeParams = 1
+		scopeSubordinate = true
 	case "TaskScope":
 		slots = 2
 		affine = true
+		hiddenLifetimeParams = 1
 	}
 	return &TypeInfo{
-		Name:              name,
-		Kind:              TypeOpaque,
-		Public:            true,
-		SlotCount:         slots,
-		RuntimeOwned:      true,
-		UserConstructible: false,
-		UserAssignable:    false,
-		ActorSendable:     sendable,
-		Opaque:            true,
-		CompilerOwned:     true,
-		Affine:            affine,
-		PhantomArgs:       append([]string(nil), args...),
-		InvariantArgs:     append([]string(nil), args...),
+		Name:                 name,
+		Kind:                 TypeOpaque,
+		Public:               true,
+		SlotCount:            slots,
+		RuntimeOwned:         true,
+		UserConstructible:    false,
+		UserAssignable:       false,
+		ActorSendable:        sendable,
+		Opaque:               true,
+		CompilerOwned:        true,
+		Affine:               affine,
+		HiddenLifetimeParams: hiddenLifetimeParams,
+		ScopeSubordinate:     scopeSubordinate,
+		PhantomArgs:          append([]string(nil), args...),
+		InvariantArgs:        append([]string(nil), args...),
 	}
 }
 
