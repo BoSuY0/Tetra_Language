@@ -21,6 +21,8 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 		"and are outside report-validator strictness"
 	v1KernelReason := "the V1 execution kernel applies its frozen closed RFC 8785 " +
 		"canonical decoder before typed projection"
+	sharedCanonicalReason := "the shared RFC 8785 decoder owns duplicate-key " +
+		"rejection and canonical product bytes"
 	nativeBootstrapReason := "the native bootstrap boundary applies its frozen " +
 		"duplicate-key and canonical-document validator before typed projection"
 	authorityContractReason := "the line-length authority applies bounded strict " +
@@ -36,6 +38,7 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 	seccompCompilerReason := "the seccomp compiler applies its closed bounded RFC 8785 " +
 		"decoder before discriminated typed projection"
 	trustedDecoderAllowlist := map[string]string{
+		"internal/strictjson/canonical.go":                 sharedCanonicalReason,
 		"compiler/runtimeobjecttrustgen/source_closure.go": goListStreamReason,
 		"compiler/internal/memoryfacts/report.go":          memoryfactsReason,
 		"compiler/internal/jsonrt/json.go": "runtime parser preflights full values " +

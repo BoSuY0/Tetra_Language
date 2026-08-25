@@ -34,7 +34,7 @@ const (
 	finalAggregateTaskID     = "V1-087"
 
 	featureLedgerLocator       = "docs/contracts/compiler/full-v1-feature-ledger.v1.json"
-	featureLedgerSHA256        = "c8fd033cc318dc20df9f9a4dee3641f6abb19fafc1de8c83df795c7768ff6de0"
+	featureLedgerSHA256        = "5690027833de2ae83877d65b0a70084de0a6bc2e3ac7295ac66be9ef6a2606b1"
 	generatedManifestLocator   = "docs/generated/manifest.json"
 	featureLedgerSchemaV1      = "tetra.compiler.full-v1-feature-ledger.v1"
 	featureLedgerDomainV1      = "tetra.compiler.full-v1-feature-ledger.v1"
@@ -1046,6 +1046,10 @@ func loadAndValidateGeneratedManifest(root string) (compiler.Manifest, error) {
 	expected, err := outputformat.MarshalStructured(outputformat.JSON, manifest)
 	if err != nil {
 		return compiler.Manifest{}, fmt.Errorf("FULLV1081: encode compiler manifest: %w", err)
+	}
+	expected, err = strictjson.Canonicalize(expected)
+	if err != nil {
+		return compiler.Manifest{}, fmt.Errorf("FULLV1081: canonicalize compiler manifest: %w", err)
 	}
 	observed, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(generatedManifestLocator)))
 	if err != nil {

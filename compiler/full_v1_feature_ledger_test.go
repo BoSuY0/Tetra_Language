@@ -511,11 +511,15 @@ func fullV1SuccessorTask(rowID string) string {
 
 func marshalFullV1Ledger(t *testing.T, value fullV1FeatureLedger) []byte {
 	t.Helper()
-	raw, err := json.MarshalIndent(value, "", "  ")
+	raw, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return append(raw, '\n')
+	raw, err = strictjson.Canonicalize(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
 
 func cloneFullV1Ledger(t *testing.T, value fullV1FeatureLedger) fullV1FeatureLedger {
