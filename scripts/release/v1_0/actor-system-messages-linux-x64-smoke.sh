@@ -7,10 +7,10 @@ report_dir_arg="reports/v1-actor-system-messages/fresh"
 
 usage() {
   cat <<'USAGE'
-Usage: bash scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh [--report-dir DIR]
+Usage: bash scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh [--report-dir DIR | DIR]
 
-Runs the scoped Linux-x64 V1-P01 actor system-message lane smoke. The report is
-P01 fixture evidence only: producer=test_hook, no P06/P10 production claim.
+Runs the Linux-x64 actor system-message smoke and the TD-005-RS contract tests.
+The event counts remain P01 fixture evidence with producer=test_hook.
 
 Nonclaims carried by this gate:
 - no full Erlang/OTP actor runtime claim
@@ -21,6 +21,7 @@ Nonclaims carried by this gate:
 USAGE
 }
 
+report_dir_set=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --report-dir)
@@ -29,7 +30,12 @@ while [[ $# -gt 0 ]]; do
         usage >&2
         exit 2
       fi
+      if [[ "$report_dir_set" == true ]]; then
+        echo "error: report directory was specified more than once" >&2
+        exit 2
+      fi
       report_dir_arg="$2"
+      report_dir_set=true
       shift 2
       ;;
     -h | --help)
@@ -37,9 +43,18 @@ while [[ $# -gt 0 ]]; do
       exit 0
       ;;
     *)
-      echo "error: unknown argument: $1" >&2
-      usage >&2
-      exit 2
+      if [[ "$1" == -* ]]; then
+        echo "error: unknown argument: $1" >&2
+        usage >&2
+        exit 2
+      fi
+      if [[ "$report_dir_set" == true ]]; then
+        echo "error: report directory was specified more than once" >&2
+        exit 2
+      fi
+      report_dir_arg="$1"
+      report_dir_set=true
+      shift
       ;;
   esac
 done
@@ -125,6 +140,33 @@ run_logged() {
   "$@" >"$log_dir/$name.log" 2>&1
 }
 
+run_evidence_binary() {
+  local binary="$1"
+  local pid
+  local state
+  local attempt
+  "$binary" &
+  pid="$!"
+  for ((attempt = 0; attempt < 2000; attempt++)); do
+    state="$(ps -o stat= -p "$pid" 2>/dev/null | tr -d '[:space:]' || true)"
+    case "$state" in
+      T*)
+        kill -CONT "$pid"
+        ;;
+      Z* | "")
+        wait -f "$pid"
+        return $?
+        ;;
+    esac
+    sleep 0.01
+  done
+  kill -CONT "$pid" 2>/dev/null || true
+  kill -TERM "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  echo "evidence-stop process did not exit after bounded resume: $binary" >&2
+  return 1
+}
+
 run_logged focused-validator-tests \
   go test -buildvcs=false \
   ./tools/cmd/validate-actor-system-messages \
@@ -132,6 +174,16 @@ run_logged focused-validator-tests \
   ./compiler/internal/formats \
   ./compiler/internal/buildruntime/tests \
   -count=1
+
+run_logged actor-relation-contract-tests \
+  go test -race -buildvcs=false \
+  ./compiler/internal/actorrelationsabi \
+  ./compiler/internal/actorsrt \
+  -run 'ActorRelation|Link|Monitor|Exit|Down' \
+  -count=1
+
+run_logged actor-relation-source-module \
+  go run -buildvcs=false ./cli/cmd/tetra test lib/core/actors/relations.tetra
 
 run_logged actor-system-message-validator \
   go run -buildvcs=false ./tools/cmd/validate-actor-system-messages --root .
@@ -157,7 +209,7 @@ positive_examples=(
     echo "build $example -> $out"
     go run -buildvcs=false ./cli/cmd/tetra build --target linux-x64 -o "$out" "$example"
     echo "run $out"
-    "$out"
+    run_evidence_binary "$out"
   done
 } >"$log_dir/generated-examples-build-run.log" 2>&1
 
@@ -196,6 +248,8 @@ fi
 report_path="$report_dir/actor-system-messages-linux-x64.json"
 command_line="bash scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh"
 command_line+=" --report-dir $report_dir_arg"
+p01_claim="source-level system-message API and isolated runtime system lane"
+p01_claim+=" implemented for Linux-x64 builtin runtime"
 cat >"$report_path" <<REPORT
 {
   "schema": "tetra.actor.system_messages.v1",
@@ -211,10 +265,11 @@ cat >"$report_path" <<REPORT
   "artifact_hashes": "artifact-hashes.json",
   "command_line": $(json_string "$command_line"),
   "claims": [
-    "Linux-x64 source-level system-message API and isolated builtin-runtime lane"
+    $(json_string "$p01_claim"),
+    "TD-005-RS generated ABI and race-checked local relation contract model"
   ],
   "nonclaims": [
-    "real local link/monitor producers are completed in P06",
+    "P01 fixture event counts are not native P06 terminal-delivery evidence",
     "authenticated node-down producer is completed in P10",
     "no full Erlang/OTP actor runtime claim",
     "no cluster membership or reconnect/retry production claim",
@@ -268,6 +323,17 @@ $(command_row "," "focused-validator-tests" \
   ./compiler/internal/formats \
   ./compiler/internal/buildruntime/tests \
   -count=1)
+$(command_row "," "actor-relation-contract-tests" \
+    "logs/actor-relation-contract-tests.log" \
+    go test -race -buildvcs=false \
+    ./compiler/internal/actorrelationsabi \
+    ./compiler/internal/actorsrt \
+    -run 'ActorRelation|Link|Monitor|Exit|Down' \
+    -count=1)
+$(command_row "," "actor-relation-source-module" \
+    "logs/actor-relation-source-module.log" \
+    go run -buildvcs=false ./cli/cmd/tetra test \
+    lib/core/actors/relations.tetra)
 $(command_row "," "actor-system-message-validator" \
     "logs/actor-system-message-validator.log" \
     go run -buildvcs=false ./tools/cmd/validate-actor-system-messages --root .)
