@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/internal/strictjson"
 )
 
 func TestActorSlotGeneratedArtifactsV1(t *testing.T) {
@@ -22,6 +24,10 @@ func TestActorSlotGeneratedArtifactsV1(t *testing.T) {
 	var decoded actorSlotLayoutContractV1
 	if err := json.Unmarshal(contract, &decoded); err != nil {
 		t.Fatal(err)
+	}
+	canonical, err := strictjson.Canonicalize(contract)
+	if err != nil || !bytes.Equal(contract, canonical) {
+		t.Fatalf("generated contract is not canonical JSON: %v", err)
 	}
 	if decoded.Schema != "tetra.actor.actor-slot-layout.v1" || decoded.SizeBytes != 512 ||
 		decoded.AlignBytes != 64 || decoded.CompositeLayoutSHA256 != actorTaskCompositeLayoutDigestV1 ||

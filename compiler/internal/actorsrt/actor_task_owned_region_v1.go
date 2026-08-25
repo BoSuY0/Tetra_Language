@@ -26,56 +26,20 @@ const (
 	actorTaskOwnedEpochMaxV1           = uint64(1<<56) - 1
 )
 
-const actorTaskOwnedRegionLayoutJSONV1 = `{
-  "align_bytes": 64,
-  "component_offset": 640,
-  "control": {"epoch_bits":"8..63","state_bits":"0..7","wrap_forbidden":true},
-  "fixed_state_task_ledger": {
-    "class_cap_bytes": 536870912,
-    "composite_bytes": 1048576,
-    "dynamic_cap_bytes": 422559744,
-    "fixed_bytes": 114311168,
-    "relation_bytes": 67108864,
-    "structured_bytes": 46153728
-  },
-  "schema": "tetra.actor.actor-task-owned-region-layout.v1",
-  "size_bytes": 256,
-  "states": [
-    "EMPTY",
-    "ACTOR_RESERVED",
-    "ACTOR_ALLOCATED",
-    "ACTOR_INITIALIZING",
-    "ACTOR_INITIALIZED",
-    "ACTOR_OWNED",
-    "TASK_RESERVED",
-    "TASK_BOTH_ALLOCATED",
-    "TASK_OWNED",
-    "TASK_FINALIZING",
-    "TASK_RESULT_OWNED",
-    "DROPPING",
-    "ROLLING_BACK",
-    "DOMAIN_CLOSE_REQUESTED",
-    "DOMAIN_CLOSE_CLAIMED",
-    "RETIRED"
-  ],
-  "target": "linux-x64",
-  "variants": {
-    "actor": {
-      "allocation_offset": 56,
-      "generation_offset": 8,
-      "owner_digest_offset": 192,
-      "reserved_zero_offset": 224
-    },
-    "task": {
-      "generation_offset": 8,
-      "owner_digest_offset": 224,
-      "payload_allocation_offset": 48,
-      "result_allocation_offset": 88
-    }
-  },
-  "version": 1
-}
-`
+const actorTaskOwnedRegionLayoutJSONV1 = "" +
+	"{\"align_bytes\":64,\"component_offset\":640,\"control\":{\"epoch_bits\":\"8..63\"" +
+	",\"state_bits\":\"0..7\",\"wrap_forbidden\":true},\"fixed_state_task_ledger\":{" +
+	"\"class_cap_bytes\":536870912,\"composite_bytes\":1048576,\"dynamic_cap_bytes\"" +
+	":422559744,\"fixed_bytes\":114311168,\"relation_bytes\":67108864,\"structured" +
+	"_bytes\":46153728},\"schema\":\"tetra.actor.actor-task-owned-region-layout.v" +
+	"1\",\"size_bytes\":256,\"states\":[\"EMPTY\",\"ACTOR_RESERVED\",\"ACTOR_ALLOCATED\"" +
+	",\"ACTOR_INITIALIZING\",\"ACTOR_INITIALIZED\",\"ACTOR_OWNED\",\"TASK_RESERVED\"," +
+	"\"TASK_BOTH_ALLOCATED\",\"TASK_OWNED\",\"TASK_FINALIZING\",\"TASK_RESULT_OWNED\"" +
+	",\"DROPPING\",\"ROLLING_BACK\",\"DOMAIN_CLOSE_REQUESTED\",\"DOMAIN_CLOSE_CLAIME" +
+	"D\",\"RETIRED\"],\"target\":\"linux-x64\",\"variants\":{\"actor\":{\"allocation_offs" +
+	"et\":56,\"generation_offset\":8,\"owner_digest_offset\":192,\"reserved_zero_of" +
+	"fset\":224},\"task\":{\"generation_offset\":8,\"owner_digest_offset\":224,\"payl" +
+	"oad_allocation_offset\":48,\"result_allocation_offset\":88}},\"version\":1}"
 
 func ActorTaskOwnedRegionLayoutJSONV1() []byte {
 	return []byte(actorTaskOwnedRegionLayoutJSONV1)

@@ -23,28 +23,20 @@ const (
 		"d412d39953e4368e719189de1cbffba8"
 )
 
-const actorShadowContextLayoutJSONV1 = `{
-  "align_bytes": 64,
-  "fields": [
-    {"name":"slot_generation","offset_bytes":0,"size_bytes":8,"type":"u64"},
-    {"name":"map_instance_generation","offset_bytes":8,"size_bytes":8,"type":"u64"},
-    {"name":"context_generation","offset_bytes":16,"size_bytes":8,"type":"u64"},
-    {"name":"shadow_base","offset_bytes":24,"size_bytes":8,"type":"u64"},
-    {"name":"shadow_extent","offset_bytes":32,"size_bytes":8,"type":"u64"},
-    {"name":"saved_ssp","offset_bytes":40,"size_bytes":8,"type":"u64"},
-    {"name":"restore_token_addr","offset_bytes":48,"size_bytes":8,"type":"u64"},
-    {"name":"state_flags","offset_bytes":56,"size_bytes":8,"type":"atomic_u64"}
-  ],
-  "layout_sha256": "89ca6d4fb28f06094bbe4d51ae0c21eed412d39953e4368e719189de1cbffba8",
-  "mapping_bytes": 262144,
-  "row_count": 4096,
-  "schema": "tetra.actor.actor-shadow-context-layout.v1",
-  "size_bytes": 64,
-  "states": ["FREE","PREPARING","TOKEN_READY","ACTIVE_NO_TOKEN","CLOSING","CLOSED"],
-  "target": "linux-x64-shstk",
-  "version": 1
-}
-`
+const actorShadowContextLayoutJSONV1 = "" +
+	"{\"align_bytes\":64,\"fields\":[{\"name\":\"slot_generation\",\"offset_bytes\":0,\"" +
+	"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"map_instance_generation\",\"offset_by" +
+	"tes\":8,\"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"context_generation\",\"offset" +
+	"_bytes\":16,\"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"shadow_base\",\"offset_by" +
+	"tes\":24,\"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"shadow_extent\",\"offset_byt" +
+	"es\":32,\"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"saved_ssp\",\"offset_bytes\":4" +
+	"0,\"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"restore_token_addr\",\"offset_byte" +
+	"s\":48,\"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"state_flags\",\"offset_bytes\":" +
+	"56,\"size_bytes\":8,\"type\":\"atomic_u64\"}],\"layout_sha256\":\"89ca6d4fb28f060" +
+	"94bbe4d51ae0c21eed412d39953e4368e719189de1cbffba8\",\"mapping_bytes\":26214" +
+	"4,\"row_count\":4096,\"schema\":\"tetra.actor.actor-shadow-context-layout.v1\"" +
+	",\"size_bytes\":64,\"states\":[\"FREE\",\"PREPARING\",\"TOKEN_READY\",\"ACTIVE_NO_T" +
+	"OKEN\",\"CLOSING\",\"CLOSED\"],\"target\":\"linux-x64-shstk\",\"version\":1}"
 
 const actorShadowContextLifecycleJSONV1 = `{
   "admission_ready": false,

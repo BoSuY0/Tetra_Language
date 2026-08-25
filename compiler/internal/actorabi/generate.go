@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"tetra_language/internal/strictjson"
 )
 
 const actorTaskCompositeLayoutDigestV1 = "ff1955e100fcdfecafe53c6154d6aa0c" +
@@ -191,11 +193,14 @@ func generateActorSlotArtifactsV1(compositeDigest string) ([]byte, []byte, error
 		Target:    "linux-x64",
 		Version:   1,
 	}
-	contract, err := json.MarshalIndent(contractValue, "", "  ")
+	contract, err := json.Marshal(contractValue)
 	if err != nil {
 		return nil, nil, fmt.Errorf("actorabi: marshal ActorSlotV1 contract: %w", err)
 	}
-	contract = append(contract, '\n')
+	contract, err = strictjson.Canonicalize(contract)
+	if err != nil {
+		return nil, nil, fmt.Errorf("actorabi: canonicalize ActorSlotV1 contract: %w", err)
+	}
 	return formatted, contract, nil
 }
 

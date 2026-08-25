@@ -13,39 +13,24 @@ const (
 	TaskJoinWaiterOffsetV1 = 512
 )
 
-const taskJoinWaiterLayoutJSONV1 = `{
-  "align_bytes": 64,
-  "component_offset": 512,
-  "fields": [
-    {"name":"join_generation","offset_bytes":0,"size_bytes":8,"type":"atomic_u64"},
-    {"name":"task_slot_ptr","offset_bytes":8,"size_bytes":8,"type":"u64"},
-    {"name":"task_generation","offset_bytes":16,"size_bytes":8,"type":"u64"},
-    {"name":"completion_epoch","offset_bytes":24,"size_bytes":8,"type":"u64"},
-    {"name":"deadline_ns","offset_bytes":32,"size_bytes":8,"type":"u64"},
-    {"name":"owner_actor_slot_ptr","offset_bytes":40,"size_bytes":8,"type":"u64"},
-    {"name":"owner_actor_generation","offset_bytes":48,"size_bytes":8,"type":"u64"},
-    {"name":"owner_worker_handle","offset_bytes":56,"size_bytes":8,"type":"u64"},
-    {"name":"result_ptr","offset_bytes":64,"size_bytes":8,"type":"u64"},
-    {"name":"result_bytes","offset_bytes":72,"size_bytes":8,"type":"u64"},
-    {"name":"reserved_zero","offset_bytes":80,"size_bytes":48,"type":"bytes48"}
-  ],
-  "generation": {"bootstrap":1,"first_arm":2,"zero_forbidden":true,"wrap_forbidden":true},
-  "schema": "tetra.actor.task-join-waiter-layout.v1",
-  "size_bytes": 128,
-  "target": "linux-x64",
-  "version": 1,
-  "wait_states": [
-    "IDLE",
-    "ARMING",
-    "PARKED",
-    "NOTIFIED",
-    "TIMED_OUT",
-    "CANCELED",
-    "SNAPSHOTTING",
-    "CLEARING"
-  ]
-}
-`
+const taskJoinWaiterLayoutJSONV1 = "" +
+	"{\"align_bytes\":64,\"component_offset\":512,\"fields\":[{\"name\":\"join_generat" +
+	"ion\",\"offset_bytes\":0,\"size_bytes\":8,\"type\":\"atomic_u64\"},{\"name\":\"task_" +
+	"slot_ptr\",\"offset_bytes\":8,\"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"task_ge" +
+	"neration\",\"offset_bytes\":16,\"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"comple" +
+	"tion_epoch\",\"offset_bytes\":24,\"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"dead" +
+	"line_ns\",\"offset_bytes\":32,\"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"owner_a" +
+	"ctor_slot_ptr\",\"offset_bytes\":40,\"size_bytes\":8,\"type\":\"u64\"},{\"name\":\"o" +
+	"wner_actor_generation\",\"offset_bytes\":48,\"size_bytes\":8,\"type\":\"u64\"},{\"" +
+	"name\":\"owner_worker_handle\",\"offset_bytes\":56,\"size_bytes\":8,\"type\":\"u64" +
+	"\"},{\"name\":\"result_ptr\",\"offset_bytes\":64,\"size_bytes\":8,\"type\":\"u64\"},{" +
+	"\"name\":\"result_bytes\",\"offset_bytes\":72,\"size_bytes\":8,\"type\":\"u64\"},{\"n" +
+	"ame\":\"reserved_zero\",\"offset_bytes\":80,\"size_bytes\":48,\"type\":\"bytes48\"}" +
+	"],\"generation\":{\"bootstrap\":1,\"first_arm\":2,\"wrap_forbidden\":true,\"zero_" +
+	"forbidden\":true},\"schema\":\"tetra.actor.task-join-waiter-layout.v1\",\"size" +
+	"_bytes\":128,\"target\":\"linux-x64\",\"version\":1,\"wait_states\":[\"IDLE\",\"ARMI" +
+	"NG\",\"PARKED\",\"NOTIFIED\",\"TIMED_OUT\",\"CANCELED\",\"SNAPSHOTTING\",\"CLEARING\"" +
+	"]}"
 
 func TaskJoinWaiterLayoutJSONV1() []byte {
 	return []byte(taskJoinWaiterLayoutJSONV1)

@@ -7,7 +7,22 @@ import (
 	"path/filepath"
 	"testing"
 	"unsafe"
+
+	"tetra_language/internal/strictjson"
 )
+
+func TestActorComponentLayoutContractsCanonicalV1(t *testing.T) {
+	for name, raw := range map[string][]byte{
+		"actor-shadow-context":    ActorShadowContextLayoutJSONV1(),
+		"actor-task-owned-region": ActorTaskOwnedRegionLayoutJSONV1(),
+		"task-join-waiter":        TaskJoinWaiterLayoutJSONV1(),
+	} {
+		canonical, err := strictjson.Canonicalize(raw)
+		if err != nil || !bytes.Equal(raw, canonical) {
+			t.Fatalf("%s layout is not canonical JSON: %v", name, err)
+		}
+	}
+}
 
 func TestActorShadowContextLifecycleContractsMatchRepositoryV1(t *testing.T) {
 	checks := []struct {
