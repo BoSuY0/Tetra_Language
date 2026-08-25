@@ -109,6 +109,7 @@ def _load_v108_module():
 
 _V108 = _load_v108_module()
 _BASE = _V108._BASE
+_V106 = _V108._V107._V106
 _PHASE_PROJECTION = _V108._PHASE_PROJECTION
 _PATH_REPLACEMENTS = dict(zip(_V108.OUTPUT_ORDER, OUTPUT_ORDER, strict=True))
 _V108_GENERATION_CACHE: dict[str, Any] | None = None
@@ -394,6 +395,220 @@ def _repair_task_contract(generation: dict[str, Any]) -> None:
     generation["local_output_catalog"]["rows"].sort(
         key=lambda row: (row["task_id"], row["locator"])
     )
+    _repair_output_evidence_contract(generation)
+
+
+def _output_claim(
+    template: dict[str, Any],
+    locator: str,
+    kind: str,
+    read_inputs: list[str],
+) -> dict[str, Any]:
+    producer = f"{TASK_ID}.implementation_producer.0"
+    summary = f"Exact declared output {locator} is valid and producer-bound."
+    module = (
+        "DECLARED_TREE_OUTPUT_V1"
+        if kind == "directory"
+        else "DECLARED_BYTES_OUTPUT_V1"
+    )
+    claim = copy.deepcopy(template)
+    claim.update(
+        {
+            "claim_id": (
+                f"TASK.{TASK_ID}.OUTPUT."
+                + hashlib.sha256(locator.encode("utf-8")).hexdigest()
+            ),
+            "summary": summary,
+            "provenance_text_sha256": hashlib.sha256(
+                summary.encode("utf-8")
+            ).hexdigest(),
+            "producer_command_ids": [producer],
+            "input_locator_ids": copy.deepcopy(read_inputs),
+            "output_locator_ids": [locator],
+            "predicate_module_id": module,
+            "predicate_parameters": {
+                "digest_rule": (
+                    "canonical-tree-sha256"
+                    if kind == "directory"
+                    else "sha256-exact-bytes"
+                ),
+                "locator": locator,
+                "producer_command_id": producer,
+            },
+        }
+    )
+    return claim
+
+
+def _artifact_for_claim(claim: dict[str, Any]) -> dict[str, Any]:
+    module = claim["predicate_module_id"]
+    content_kind = {
+        "DECLARED_TREE_OUTPUT_V1": "TREE",
+        "DECLARED_BYTES_OUTPUT_V1": "BYTES",
+        "DECLARED_JSON_OUTPUT_V1": "JSON",
+        "DECLARED_EVIDENCE_ENVELOPE_V1": "EVIDENCE_ENVELOPE",
+    }[module]
+    if module == "DECLARED_JSON_OUTPUT_V1":
+        schema_id = claim["predicate_parameters"]["schema_id"]
+    elif module == "DECLARED_EVIDENCE_ENVELOPE_V1":
+        schema_id = "tetra.release.evidence-envelope.v1"
+    else:
+        schema_id = None
+    parameters = claim["predicate_parameters"]
+    return {
+        "locator": claim["output_locator_ids"][0],
+        "content_contract_kind": content_kind,
+        "schema_id": schema_id,
+        "predicate_module_id": module,
+        "predicate_parameters_sha256": hashlib.sha256(
+            _json_bytes(parameters, canonical=True)
+        ).hexdigest(),
+        "validator_command_id": f"{TASK_ID}.domain_validator.0",
+    }
+
+
+def _repair_output_evidence_contract(generation: dict[str, Any]) -> None:
+    task = _io_task(generation["task_io"], TASK_ID)
+    outputs = task["declared_output_locators"]
+    read_inputs = sorted(
+        [row["locator"] for row in task["paths"] if row["access"] != "write"]
+    )
+    proof = _proof_contract(generation["proof_modules"], TASK_ID)
+    evidence = next(
+        row
+        for row in generation["evidence"]["contracts"]
+        if row["task_id"] == TASK_ID
+    )
+    manifest = next(
+        row
+        for row in generation["proof_cases"]["task_case_manifests"]
+        if row["task_id"] == TASK_ID
+    )
+    claims_by_locator = {
+        row["output_locator_ids"][0]: row
+        for row in proof["done_claims"]
+        if row["claim_kind"] == "DECLARED_OUTPUT"
+    }
+    templates = {
+        row["predicate_module_id"]: row for row in claims_by_locator.values()
+    }
+    for kind, locator in REPAIR_ROWS:
+        module = (
+            "DECLARED_TREE_OUTPUT_V1"
+            if kind == "directory"
+            else "DECLARED_BYTES_OUTPUT_V1"
+        )
+        claims_by_locator[locator] = _output_claim(
+            templates[module], locator, kind, read_inputs
+        )
+    for claim in claims_by_locator.values():
+        claim["input_locator_ids"] = copy.deepcopy(read_inputs)
+    if set(claims_by_locator) != set(outputs):
+        raise ValidationFailure("V109 V1-067 output-claim closure is incomplete")
+    claims = [claims_by_locator[locator] for locator in outputs]
+    aggregate = copy.deepcopy(
+        next(
+            row
+            for row in proof["done_claims"]
+            if row["claim_kind"] == "TASK_AGGREGATE"
+        )
+    )
+    aggregate["input_locator_ids"] = copy.deepcopy(read_inputs)
+    aggregate["output_locator_ids"] = copy.deepcopy(outputs)
+    aggregate["producer_command_ids"] = sorted(
+        {
+            command_id
+            for claim in claims
+            for command_id in claim["producer_command_ids"]
+        }
+    )
+    aggregate["predicate_parameters"]["required_claim_ids"] = sorted(
+        claim["claim_id"] for claim in claims
+    )
+    proof["done_claims"] = [*claims, aggregate]
+    output_family = next(
+        row
+        for row in proof["universal_case_families"]
+        if row["family_id"] == "U04-OUTPUT"
+    )
+    _V106._regenerate_output_family_cases(
+        TASK_ID, output_family, manifest, outputs
+    )
+    for row in manifest["cases"]:
+        row["evidence_output_locator_ids"] = copy.deepcopy(outputs)
+    for row in proof["domain_failure_cases"]:
+        row["evidence_output_locator_ids"] = copy.deepcopy(outputs)
+    task["evidence_requirements"] = [
+        *(claim["summary"] for claim in claims),
+        aggregate["summary"],
+    ]
+    old_requirements = {
+        row["claim_id"]: row for row in evidence["task_specific_requirements"]
+    }
+    template_requirement = next(
+        row
+        for row in evidence["task_specific_requirements"]
+        if row["artifact_validators"]
+    )
+    requirements: list[dict[str, Any]] = []
+    artifacts: list[dict[str, Any]] = []
+    for index, claim in enumerate(claims):
+        requirement = copy.deepcopy(
+            old_requirements.get(claim["claim_id"], template_requirement)
+        )
+        artifact = _artifact_for_claim(claim)
+        requirement.update(
+            {
+                "id": f"{TASK_ID}.claim-validator.{index}",
+                "claim_id": claim["claim_id"],
+                "ordered_command_ids": copy.deepcopy(
+                    claim["producer_command_ids"]
+                ),
+                "artifact_validators": [copy.deepcopy(artifact)],
+                "pass_predicate": {
+                    "predicate_id": claim["predicate_module_id"],
+                    "predicate_parameters": copy.deepcopy(
+                        claim["predicate_parameters"]
+                    ),
+                    "expected_verdict": "PASS",
+                    "producer_verdict_visible": False,
+                },
+            }
+        )
+        requirements.append(requirement)
+        artifacts.append(artifact)
+    aggregate_requirement = copy.deepcopy(
+        old_requirements[aggregate["claim_id"]]
+    )
+    aggregate_requirement.update(
+        {
+            "id": f"{TASK_ID}.claim-validator.{len(claims)}",
+            "claim_id": aggregate["claim_id"],
+            "ordered_command_ids": copy.deepcopy(
+                aggregate["producer_command_ids"]
+            ),
+            "artifact_validators": [],
+            "pass_predicate": {
+                "predicate_id": "TASK_AGGREGATE_V1",
+                "predicate_parameters": copy.deepcopy(
+                    aggregate["predicate_parameters"]
+                ),
+                "expected_verdict": "PASS",
+                "producer_verdict_visible": False,
+            },
+        }
+    )
+    requirements.append(aggregate_requirement)
+    evidence["claim_ids"] = [
+        *(claim["claim_id"] for claim in claims),
+        aggregate["claim_id"],
+    ]
+    evidence["task_specific_requirements"] = requirements
+    dispatch = evidence["validator_dispatch"]
+    dispatch["artifact_contracts"] = artifacts
+    dispatch["pass_predicate"]["required_claim_ids"] = copy.deepcopy(
+        evidence["claim_ids"]
+    )
 
 
 def _set_generation_identity(generation: dict[str, Any]) -> None:
@@ -629,9 +844,20 @@ def _validate_proof_closure(generation: dict[str, Any]) -> None:
         if recomputed[key] != generation[key]:
             raise ValidationFailure(f"V109 {key} digest closure drifted")
     predecessor = load_v108_generation(ROOT)
+    prior_manifest = next(
+        row
+        for row in predecessor["proof_cases"]["task_case_manifests"]
+        if row["task_id"] == TASK_ID
+    )
+    current_manifest = next(
+        row
+        for row in generation["proof_cases"]["task_case_manifests"]
+        if row["task_id"] == TASK_ID
+    )
     if (
-        generation["proof_cases"]["expanded_case_count"]
-        != predecessor["proof_cases"]["expanded_case_count"]
+        len(current_manifest["cases"]) != len(prior_manifest["cases"]) + 6
+        or generation["proof_cases"]["expanded_case_count"]
+        != predecessor["proof_cases"]["expanded_case_count"] + 6
     ):
         raise ValidationFailure("V109 proof-case cardinality drifted")
 

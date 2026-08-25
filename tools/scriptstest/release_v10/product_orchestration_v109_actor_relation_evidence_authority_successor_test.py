@@ -111,6 +111,22 @@ class ProductOrchestrationV109Test(unittest.TestCase):
                 )
         self.assertEqual(module._BASE._selector_identity_issues(generation), [])
         self.assertEqual(module._BASE._proof_ref_mismatches(generation), [])
+        proof = next(
+            row
+            for row in generation["proof_modules"]["proof_contracts"]
+            if row["task_id"] == "V1-067"
+        )
+        evidence = next(
+            row
+            for row in generation["evidence"]["contracts"]
+            if row["task_id"] == "V1-067"
+        )
+        self.assertEqual(proof["expanded_case_count"], 250)
+        self.assertEqual(len(proof["done_claims"]), 22)
+        self.assertEqual(len(evidence["claim_ids"]), 22)
+        self.assertEqual(
+            len(evidence["validator_dispatch"]["artifact_contracts"]), 21
+        )
 
     def test_missing_repair_output_fails_closed(self):
         module = load_module()
