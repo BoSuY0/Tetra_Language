@@ -140,15 +140,10 @@ func decodeDetachedEvidenceV1(raw []byte) (detachedEvidenceV1, error) {
 	if len(raw) == 0 || len(raw) > detachedEvidenceByteLimitV1 {
 		return evidence, fmt.Errorf("RTM2302 detached evidence extent is invalid")
 	}
-	var generic any
-	if err := strictjson.DecodeUseNumber(raw, &generic, strictjson.DefaultLimits()); err != nil {
-		return evidence, fmt.Errorf("RTM2302 detached evidence strict decode: %w", err)
-	}
-	canonical, err := json.Marshal(generic)
+	canonical, err := strictjson.Canonicalize(raw)
 	if err != nil {
-		return evidence, fmt.Errorf("RTM2302 detached evidence canonical marshal: %w", err)
+		return evidence, fmt.Errorf("RTM2302 detached evidence canonicalize: %w", err)
 	}
-	canonical = append(canonical, '\n')
 	if !bytes.Equal(raw, canonical) {
 		return evidence, fmt.Errorf("RTM2302 detached evidence is not canonical JSON")
 	}
@@ -410,7 +405,6 @@ func detachedRequireJSONEqualV1(name string, raw json.RawMessage, want any) erro
 	if err != nil {
 		return fmt.Errorf("RTM2305 encode expected %s: %w", name, err)
 	}
-	expected = expected[:len(expected)-1]
 	if !bytes.Equal(raw, expected) {
 		return fmt.Errorf("RTM2305 detached evidence %s mismatch", name)
 	}

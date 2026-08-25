@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -32,21 +31,13 @@ func validateInventoryV1(
 			err,
 		)
 	}
-	var generic any
-	if err := strictjson.DecodeUseNumber(raw, &generic, strictjson.DefaultLimits()); err != nil {
-		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf(
-			"RTM2002 inventory canonical decode: %w",
-			err,
-		)
-	}
-	canonical, err := json.Marshal(generic)
+	canonical, err := strictjson.Canonicalize(raw)
 	if err != nil {
 		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf(
-			"RTM2002 inventory canonical marshal: %w",
+			"RTM2002 inventory canonicalize: %w",
 			err,
 		)
 	}
-	canonical = append(canonical, '\n')
 	if !bytes.Equal(raw, canonical) {
 		return inventory, runtimeobjecttrust.EmbeddedBundleV1{}, fmt.Errorf(
 			"RTM2002 inventory is not canonical JSON",

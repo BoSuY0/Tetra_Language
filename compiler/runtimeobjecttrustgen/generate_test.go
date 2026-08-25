@@ -3,12 +3,14 @@ package runtimeobjecttrustgen
 import (
 	"bytes"
 	"encoding/hex"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
+	"tetra_language/internal/strictjson"
 )
 
 func TestRuntimeObjectManifestV1BundleIsExactAndDeterministic(t *testing.T) {
@@ -75,6 +77,34 @@ func TestRuntimeObjectManifestV1BundleIsExactAndDeterministic(t *testing.T) {
 	}
 	if !bytes.Equal(inventoryFirst, inventorySecond) {
 		t.Fatal("inventory is not deterministic")
+	}
+	canonical, err := strictjson.Canonicalize(inventoryFirst)
+	if err != nil {
+		t.Fatalf("canonicalize inventory: %v", err)
+	}
+	if !bytes.Equal(inventoryFirst, canonical) {
+		t.Fatal("inventory is not strict canonical JSON")
+	}
+}
+
+func TestRuntimeObjectManifestV1TrackedJSONArtifactsAreStrictCanonical(t *testing.T) {
+	root := repositoryRootForGeneratorTest(t)
+	for _, relative := range []string{
+		"docs/contracts/runtime/runtime-object-trust-manifest.v1.json",
+		"docs/schemas/tetra.runtime-object-trust-evidence.v1.schema.json",
+		"docs/schemas/tetra.runtime-object-trust-manifest.v1.schema.json",
+	} {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relative)))
+		if err != nil {
+			t.Fatalf("read %s: %v", relative, err)
+		}
+		canonical, err := strictjson.Canonicalize(raw)
+		if err != nil {
+			t.Fatalf("canonicalize %s: %v", relative, err)
+		}
+		if !bytes.Equal(raw, canonical) {
+			t.Fatalf("%s is not strict canonical JSON", relative)
+		}
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"tetra_language/compiler/internal/linker"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
 	"tetra_language/compiler/internal/runtimeobjecttrustvalidate"
+	"tetra_language/internal/strictjson"
 )
 
 func TestRuntimeObjectManifestV1ValidatorRecomputesStandaloneELFFacts(t *testing.T) {
@@ -48,9 +49,12 @@ func TestRuntimeObjectManifestV1ValidatorRecomputesStandaloneELFFacts(t *testing
 	if err != nil {
 		t.Fatalf("validate standalone ELF: %v", err)
 	}
-	if len(evidence) == 0 || evidence[len(evidence)-1] != '\n' ||
-		bytes.Contains(evidence, []byte("\n ")) {
-		t.Fatalf("evidence is not compact LF-terminated canonical JSON: %q", evidence)
+	canonical, err := strictjson.Canonicalize(evidence)
+	if err != nil {
+		t.Fatalf("canonicalize evidence: %v", err)
+	}
+	if len(evidence) == 0 || !bytes.Equal(evidence, canonical) {
+		t.Fatalf("evidence is not strict canonical JSON: %q", evidence)
 	}
 	var decoded struct {
 		Schema         string `json:"schema"`

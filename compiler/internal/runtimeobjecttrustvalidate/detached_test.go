@@ -14,6 +14,7 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/linker"
 	"tetra_language/compiler/internal/runtimeobjecttrust"
+	"tetra_language/internal/strictjson"
 )
 
 type detachedFixtureV1 struct {
@@ -292,5 +293,9 @@ func mutateDetachedEvidenceV1(
 	if err != nil {
 		t.Fatal(err)
 	}
-	return append(result, '\n')
+	canonical, err := strictjson.Canonicalize(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return canonical
 }

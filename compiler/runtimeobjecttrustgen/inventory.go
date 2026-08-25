@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"tetra_language/compiler/internal/runtimeobjecttrust"
+	"tetra_language/internal/strictjson"
 )
 
 func RenderInventoryV1(bundle BundleV1) ([]byte, error) {
@@ -71,7 +72,11 @@ func RenderInventoryV1(bundle BundleV1) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("runtime trust generator: marshal inventory: %w", err)
 	}
-	return append(raw, '\n'), nil
+	canonical, err := strictjson.Canonicalize(raw)
+	if err != nil {
+		return nil, fmt.Errorf("runtime trust generator: canonicalize inventory: %w", err)
+	}
+	return canonical, nil
 }
 
 func inventoryEntryV1(entry runtimeobjecttrust.ManifestEntryV1) map[string]any {

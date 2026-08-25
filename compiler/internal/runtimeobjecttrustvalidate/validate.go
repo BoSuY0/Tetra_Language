@@ -187,13 +187,9 @@ func canonicalJSONV1(value any) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("RTM2205 marshal evidence: %w", err)
 	}
-	var generic any
-	if err := strictjson.DecodeUseNumber(raw, &generic, strictjson.DefaultLimits()); err != nil {
+	canonical, err := strictjson.Canonicalize(raw)
+	if err != nil {
 		return nil, fmt.Errorf("RTM2205 canonicalize evidence: %w", err)
 	}
-	canonical, err := json.Marshal(generic)
-	if err != nil {
-		return nil, fmt.Errorf("RTM2205 marshal canonical evidence: %w", err)
-	}
-	return append(canonical, '\n'), nil
+	return canonical, nil
 }
