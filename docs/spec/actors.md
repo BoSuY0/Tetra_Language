@@ -165,6 +165,25 @@ This is not a supervision, restart, remote lifecycle, or OTP-style lifecycle
 guarantee; several public result cases are reserved for later P06/P10
 production semantics.
 
+### TD-005-RS relation contract
+
+The generated local relation ABI is
+`compiler/internal/runtimeabi/actor_relations_v1.go`. Its active physical
+digest is
+`2f6799bd477f351a531f97122f9869141313a87db690dd0ed9e73e201cf7aee4`.
+`docs/contracts/actors/system-message-schema.v1.json` is the generated schema.
+`compiler/internal/actorsrt/relations_v1.go` is the bounded concurrent contract
+implementation for pair claims, dual admission, relation credits, terminal
+arbitration, suppression, completion-owner node-watch fanout, and the private
+system-event lane. Generated interface blocks carry the same physical and
+source-API digests through `compiler/internal/t4iface`. The compiler owns
+relation handles and event construction. User code cannot construct a system
+event or convert an erased identity into cancellation authority.
+
+`lib.core.actors.relations` provides closed status projections. It does not
+manufacture compiler-owned capabilities. Authenticated remote monitoring and
+node-watch production remain under TD-005-D.
+
 ## Scheduling semantics
 
 - Single OS thread.

@@ -560,6 +560,36 @@ func TestActorLifecycleTypesAndBuiltinSignaturesUseRuntimeABIContractSlots(
 	}
 }
 
+func TestActorRelationMonitorAuthorityIsAffineV1(t *testing.T) {
+	types := baseTypes()
+	monitor := types["actor.monitor"]
+	if monitor == nil || !monitor.RuntimeOwned || monitor.UserConstructible ||
+		monitor.UserAssignable || monitor.ActorSendable {
+		t.Fatalf("actor.monitor authority = %#v", monitor)
+	}
+	sigs, err := builtinFuncSigs(types)
+	if err != nil {
+		t.Fatal(err)
+	}
+	demonitor := sigs["core.actor_demonitor"]
+	if len(demonitor.ParamOwnership) != 1 ||
+		demonitor.ParamOwnership[0] != "consume" {
+		t.Fatalf("actor_demonitor ownership = %#v", demonitor.ParamOwnership)
+	}
+	src := `
+func main() -> Int
+uses actors:
+    let monitor: actor.monitor = core.actor_monitor(core.self())
+    let first: Int = core.actor_demonitor(monitor)
+    let second: Int = core.actor_demonitor(monitor)
+    return first + second
+`
+	err = checkActorSystemReceiveError(t, src)
+	if err == nil || !strings.Contains(err.Error(), "consumed") {
+		t.Fatalf("reused MonitorRef diagnostic = %v", err)
+	}
+}
+
 func TestActorLifecycleStatusIsNamedV1Enum(t *testing.T) {
 	info := baseTypes()["actor.status"]
 	if info == nil {

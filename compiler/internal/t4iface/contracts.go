@@ -13,6 +13,7 @@ import (
 
 	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics/model"
 )
 
@@ -48,13 +49,16 @@ var ErrContractBlockMissing = errors.New("missing function-contract block")
 type ReleaseDescriptorPoolV1 = releasecontract.ReleaseDescriptorPoolV1
 
 type InterfaceFunctionContractsV1 struct {
-	Schema                string                        `json:"schema"`
-	Module                string                        `json:"module"`
-	ReleaseABI            string                        `json:"release_abi,omitempty"`
-	OwnerTokenABI         string                        `json:"owner_token_abi,omitempty"`
-	MemoryCallABI         string                        `json:"memory_call_abi"`
-	ReleaseDescriptorPool *ReleaseDescriptorPoolV1      `json:"release_descriptor_pool,omitempty"`
-	Functions             []InterfaceFunctionContractV1 `json:"functions"`
+	Schema                   string                        `json:"schema"`
+	Module                   string                        `json:"module"`
+	ReleaseABI               string                        `json:"release_abi,omitempty"`
+	OwnerTokenABI            string                        `json:"owner_token_abi,omitempty"`
+	MemoryCallABI            string                        `json:"memory_call_abi"`
+	ActorRelationsABI        string                        `json:"actor_relations_abi"`
+	ActorRelationsSourceAPI  string                        `json:"actor_relations_source_api"`
+	ActorSystemMessageSchema string                        `json:"actor_system_message_schema"`
+	ReleaseDescriptorPool    *ReleaseDescriptorPoolV1      `json:"release_descriptor_pool,omitempty"`
+	Functions                []InterfaceFunctionContractV1 `json:"functions"`
 }
 
 type InterfaceFunctionContractV1 struct {
@@ -67,6 +71,7 @@ type InterfaceFunctionContractV1 struct {
 
 func EncodeInterfaceContractBlock(report InterfaceFunctionContractsV1) ([]byte, error) {
 	report = canonicalInterfaceContractReport(report)
+	bindCurrentActorRelationsMetadataV1(&report)
 	if err := ValidateInterfaceContractBlock(report); err != nil {
 		return nil, err
 	}
@@ -134,6 +139,9 @@ func DecodeInterfaceContractBlock(raw []byte) (InterfaceFunctionContractsV1, err
 	if err := ValidateInterfaceContractBlock(report); err != nil {
 		return InterfaceFunctionContractsV1{}, err
 	}
+	if err := validateActorRelationsMetadataV1(report, true); err != nil {
+		return InterfaceFunctionContractsV1{}, err
+	}
 	report = canonicalInterfaceContractReport(report)
 	return report, nil
 }
@@ -170,6 +178,9 @@ func ValidateInterfaceContractBlock(
 			report.MemoryCallABI,
 			callabi.MemoryCallABIContractDigestV3,
 		)
+	}
+	if err := validateActorRelationsMetadataV1(report, false); err != nil {
+		return err
 	}
 	if strings.TrimSpace(report.Module) == "" {
 		return fmt.Errorf("interface contract module is empty")
@@ -247,6 +258,48 @@ func ValidateInterfaceContractBlock(
 	return validateInterfaceReleaseContract(report)
 }
 
+func bindCurrentActorRelationsMetadataV1(report *InterfaceFunctionContractsV1) {
+	if report.ActorRelationsABI == "" && report.ActorRelationsSourceAPI == "" &&
+		report.ActorSystemMessageSchema == "" {
+		report.ActorRelationsABI = runtimeabi.ActorRelationsPhysicalABISHA256V1
+		report.ActorRelationsSourceAPI = runtimeabi.ActorRelationsSourceAPISHA256V1
+		report.ActorSystemMessageSchema = runtimeabi.ActorRelationsSystemMessageSchemaV1
+	}
+}
+
+func validateActorRelationsMetadataV1(
+	report InterfaceFunctionContractsV1,
+	required bool,
+) error {
+	allEmpty := report.ActorRelationsABI == "" && report.ActorRelationsSourceAPI == "" &&
+		report.ActorSystemMessageSchema == ""
+	if allEmpty && !required {
+		return nil
+	}
+	if report.ActorRelationsABI != runtimeabi.ActorRelationsPhysicalABISHA256V1 {
+		return fmt.Errorf(
+			"interface Actor relations ABI %q, want %q",
+			report.ActorRelationsABI,
+			runtimeabi.ActorRelationsPhysicalABISHA256V1,
+		)
+	}
+	if report.ActorRelationsSourceAPI != runtimeabi.ActorRelationsSourceAPISHA256V1 {
+		return fmt.Errorf(
+			"interface Actor relations source API %q, want %q",
+			report.ActorRelationsSourceAPI,
+			runtimeabi.ActorRelationsSourceAPISHA256V1,
+		)
+	}
+	if report.ActorSystemMessageSchema != runtimeabi.ActorRelationsSystemMessageSchemaV1 {
+		return fmt.Errorf(
+			"interface Actor system-message schema %q, want %q",
+			report.ActorSystemMessageSchema,
+			runtimeabi.ActorRelationsSystemMessageSchemaV1,
+		)
+	}
+	return nil
+}
+
 func HasInterfaceContractBlock(raw []byte) bool {
 	return bytes.Contains(raw, []byte(ContractBlockBegin)) ||
 		bytes.Contains(raw, []byte(ContractBlockEnd)) ||
@@ -266,12 +319,15 @@ func canonicalInterfaceContractReport(
 	report InterfaceFunctionContractsV1,
 ) InterfaceFunctionContractsV1 {
 	out := InterfaceFunctionContractsV1{
-		Schema:        strings.TrimSpace(report.Schema),
-		Module:        strings.TrimSpace(report.Module),
-		ReleaseABI:    strings.TrimSpace(report.ReleaseABI),
-		OwnerTokenABI: strings.TrimSpace(report.OwnerTokenABI),
-		MemoryCallABI: strings.TrimSpace(report.MemoryCallABI),
-		Functions:     append([]InterfaceFunctionContractV1(nil), report.Functions...),
+		Schema:                   strings.TrimSpace(report.Schema),
+		Module:                   strings.TrimSpace(report.Module),
+		ReleaseABI:               strings.TrimSpace(report.ReleaseABI),
+		OwnerTokenABI:            strings.TrimSpace(report.OwnerTokenABI),
+		MemoryCallABI:            strings.TrimSpace(report.MemoryCallABI),
+		ActorRelationsABI:        strings.TrimSpace(report.ActorRelationsABI),
+		ActorRelationsSourceAPI:  strings.TrimSpace(report.ActorRelationsSourceAPI),
+		ActorSystemMessageSchema: strings.TrimSpace(report.ActorSystemMessageSchema),
+		Functions:                append([]InterfaceFunctionContractV1(nil), report.Functions...),
 	}
 	if report.ReleaseDescriptorPool != nil {
 		pool := releasecontract.CanonicalReleaseDescriptorPoolV1(

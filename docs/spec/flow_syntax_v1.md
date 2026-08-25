@@ -77,6 +77,17 @@ v0.17 enforces the first MVP effect set: `alloc`, `mem`, `io`, `mmio`,
 `islands`, `capability`, `link`, `control`, `runtime`, and `actors`.
 Aliases `cap.mem` and `cap.io` are accepted for `mem` and `io`.
 
+TD-005-RS relation operations require the `actors` effect and a current Actor
+entry context. The compiler owns typed relation handles, erased lifecycle
+identities, and system-event construction. An integer cast, ordinary mailbox
+send, or erased identity cannot create monitor cancellation authority. The
+generated source and physical binding is
+`docs/contracts/actors/system-message-schema.v1.json`, with active physical
+digest
+`2f6799bd477f351a531f97122f9869141313a87db690dd0ed9e73e201cf7aee4`.
+Generated interface contract blocks repeat this binding and reject a missing or
+stale relation digest before imported declarations are used.
+
 Function-call argument labels such as `add(a: 1, b: 2)` are planned for a later
 release. The MVP parser keeps `TypeName(field: value)` syntax for type-like
 struct constructors such as `Vec2(x: 40)`, so lowercase/function-like callees

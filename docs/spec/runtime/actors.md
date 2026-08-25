@@ -166,6 +166,26 @@ In one line: local lifecycle wrappers now exist for the current P01 runtime
 surface, but supervision, restart, remote lifecycle completion, and OTP-style
 guarantees remain out of scope for this evidence.
 
+### TD-005-RS relation ABI
+
+The generated Linux-x64 relation ABI is
+`compiler/internal/runtimeabi/actor_relations_v1.go`. It binds physical digest
+`2f6799bd477f351a531f97122f9869141313a87db690dd0ed9e73e201cf7aee4`.
+The generated schema is
+`docs/contracts/actors/system-message-schema.v1.json`.
+`compiler/internal/actorsrt/relations_v1.go` implements the bounded relation
+control model. It uses full-word CAS transitions, symmetric link claims,
+ordered admission, prepublication credits, exact-handle index removal, and a
+private sequence ring. The completion-owner model also binds exact node-watch
+tables, route heads, NODE_DOWN fanout, and suppression. Generated interface
+blocks bind the same physical and source-API digests. EXIT, DOWN, and NODE_DOWN
+are runtime-owned events. An internal terminal intent never crosses the source
+boundary. Suppression changes only the exact queued credit; it never deletes an
+arbitrary ring cell.
+
+TD-005-D remains the owner of authenticated remote monitor and node-watch
+production.
+
 ## Scheduling semantics
 
 - Single OS thread.

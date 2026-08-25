@@ -1546,6 +1546,7 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 		},
 		"core.actor_demonitor": {
 			ParamTypes:        []string{actorMonitorInfo.Name},
+			ParamOwnership:    []string{"consume"},
 			ParamSlots:        actorMonitorInfo.SlotCount,
 			ReturnType:        "i32",
 			ReturnSlots:       1,

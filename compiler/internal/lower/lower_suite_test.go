@@ -12316,7 +12316,7 @@ uses actors:
 	}
 }
 
-func TestLowerActorLifecycleRuntimeBuiltins(t *testing.T) {
+func TestLowerActorRelationLifecycleRuntimeBuiltins(t *testing.T) {
 	src := []byte(`
 func worker() -> Int:
     return 0
