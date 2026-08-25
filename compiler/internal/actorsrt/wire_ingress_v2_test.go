@@ -1,9 +1,11 @@
 package actorsrt
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"math"
 	"sync"
 	"testing"
 
@@ -12,13 +14,13 @@ import (
 
 type wireIngressLookupStubV2 struct {
 	mu      sync.Mutex
-	context actorwire.DecodeContextV1
+	context WireIngressIdentityContextV2
 	err     error
 	calls   int
 }
 
 func (lookup *wireIngressLookupStubV2) LookupActorWireContextV2() (
-	actorwire.DecodeContextV1,
+	WireIngressIdentityContextV2,
 	error,
 ) {
 	lookup.mu.Lock()
@@ -35,25 +37,17 @@ func (lookup *wireIngressLookupStubV2) Calls() int {
 
 func TestDecodeWireIngressCommitBeforeAck(t *testing.T) {
 	context := wireIngressDecodeContextV2()
-	lookup := &wireIngressLookupStubV2{context: context}
-	mailbox := mustWireIngressMailboxV2(t, 2, 4096)
-	policy := mustWireIngressPrivacyPolicyV2(
-		t,
-		actorwire.PrivacyClassSensitiveV1,
-		actorwire.ActorRemotePurposeIDV1,
-	)
-	ingress, err := NewWireIngressV2(lookup, mailbox, policy)
-	if err != nil {
-		t.Fatalf("NewWireIngressV2 returned error: %v", err)
-	}
+	mailbox, target := mustWireIngressMailboxV2(t, context, context.DestinationActors[0])
+	lookup := wireIngressLookupV2(context, 5)
+	ingress := mustWireIngressV2(t, lookup, mailbox, target, context.DestinationActors[0])
 
 	ackCalls := 0
 	ingress.ackReady = func(ack WireIngressAckV2) {
 		ackCalls++
-		stats := mailbox.Stats()
-		if stats.CommittedMessages != 1 || stats.QueuedMessages != 1 ||
-			ack.ReceiverCommitSequence != stats.LastCommitSequence {
-			t.Fatalf("ACK observed before owner commit: ack=%+v stats=%+v", ack, stats)
+		stats := mailbox.StatsV2()
+		if stats.MessageCount != 1 || stats.ProducerCount != 0 ||
+			ack.ReceiverCommitSequence == 0 {
+			t.Fatalf("ACK observed before mailbox commit: ack=%+v stats=%+v", ack, stats)
 		}
 	}
 	record := wireIngressMessageRecordV2(
@@ -67,13 +61,32 @@ func TestDecodeWireIngressCommitBeforeAck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeAndCommit returned error: %v", err)
 	}
-	if ackCalls != 1 || result.Ack.ReceiverCommitSequence == 0 ||
+	if !result.Committed || ackCalls != 1 || result.Ack.ReceiverCommitSequence == 0 ||
 		result.Ack.Receipt.ReceiverCommitSequence != result.Ack.ReceiverCommitSequence {
 		t.Fatalf("commit result = %+v; ACK calls = %d", result, ackCalls)
 	}
 	decoded, err := actorwire.DecodeDeliveryReceiptV1(result.Ack.ReceiptBytes[:])
 	if err != nil || decoded != result.Ack.Receipt {
 		t.Fatalf("ACK receipt decode = %+v, %v", decoded, err)
+	}
+
+	message, ok := mailbox.ReceiveV2()
+	if !ok {
+		t.Fatal("mailbox did not return the committed message")
+	}
+	defer DropMailboxMessageV2(&message)
+	if !bytes.Equal(message.Payload, record[actorwire.ActorWireStreamPrefixBytesV1+
+		actorwire.ActorWireHeaderBytesV1:]) {
+		t.Fatal("mailbox payload is not the complete wire privacy/value composite")
+	}
+	wantSenderRef := uint64(5)<<32 | uint64(context.SourceActors[0].Slot)
+	if message.Layout.Flags != MailboxMessageCopyV2|MailboxMessageRemoteV2 ||
+		message.Layout.TypeDigest != context.Schemas[0].SchemaDigest ||
+		message.Layout.OwnershipDescriptorDigest != context.Schemas[0].SerializerDigest ||
+		message.Layout.SenderRefSlot0 != wantSenderRef ||
+		message.Layout.SenderGeneration != context.SourceActors[0].Generation ||
+		message.Layout.DestinationGeneration != context.DestinationActors[0].Generation {
+		t.Fatalf("remote mailbox layout = %#v", message.Layout)
 	}
 }
 
@@ -84,17 +97,11 @@ func TestWireIngressMalformedFrameNeverReservesMailbox(t *testing.T) {
 		decoderReservationCalls++
 		return nil
 	}
-	lookup := &wireIngressLookupStubV2{context: context}
-	mailbox := mustWireIngressMailboxV2(t, 2, 4096)
-	policy := mustWireIngressPrivacyPolicyV2(
-		t,
-		actorwire.PrivacyClassSensitiveV1,
-		actorwire.ActorRemotePurposeIDV1,
-	)
-	ingress, err := NewWireIngressV2(lookup, mailbox, policy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mailbox, target := mustWireIngressMailboxV2(t, context, context.DestinationActors[0])
+	lookup := wireIngressLookupV2(context, 5)
+	ingress := mustWireIngressV2(t, lookup, mailbox, target, context.DestinationActors[0])
+	ackCalls := 0
+	ingress.ackReady = func(WireIngressAckV2) { ackCalls++ }
 	record := wireIngressMessageRecordV2(
 		t,
 		context,
@@ -109,17 +116,19 @@ func TestWireIngressMalformedFrameNeverReservesMailbox(t *testing.T) {
 	) {
 		t.Fatalf("DecodeAndCommit error = %v, want payload digest failure", err)
 	}
-	stats := mailbox.Stats()
-	if stats.ReservedMessages != 0 || stats.ReservedBytes != 0 ||
-		stats.CommittedMessages != 0 || stats.AbortedReservations != 0 {
-		t.Fatalf("malformed frame mutated mailbox: %+v", stats)
-	}
-	if decoderReservationCalls != 0 {
-		t.Fatalf("generated decoder reservation calls = %d, want 0", decoderReservationCalls)
+	stats := mailbox.StatsV2()
+	if stats.MessageCount != 0 || stats.ProducerCount != 0 ||
+		stats.ReservedPayloadBytes != 0 || ackCalls != 0 || decoderReservationCalls != 0 {
+		t.Fatalf(
+			"malformed frame mutated mailbox: %+v; ACK=%d decoder-reserve=%d",
+			stats,
+			ackCalls,
+			decoderReservationCalls,
+		)
 	}
 }
 
-func TestWireIngressRejectsPrivacyBeforeReservation(t *testing.T) {
+func TestWireIngressRejectsPrivacyBeforeMailboxReservation(t *testing.T) {
 	context := wireIngressDecodeContextV2()
 	remotePolicy := mustWireIngressPrivacyPolicyV2(
 		t,
@@ -141,10 +150,16 @@ func TestWireIngressRejectsPrivacyBeforeReservation(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			mailbox := mustWireIngressMailboxV2(t, 2, 4096)
+			mailbox, target := mustWireIngressMailboxV2(
+				t,
+				context,
+				context.DestinationActors[0],
+			)
 			ingress, err := NewWireIngressV2(
-				&wireIngressLookupStubV2{context: context},
+				wireIngressLookupV2(context, 5),
 				mailbox,
+				target,
+				context.DestinationActors[0],
 				test.policy,
 			)
 			if err != nil {
@@ -163,19 +178,25 @@ func TestWireIngressRejectsPrivacyBeforeReservation(t *testing.T) {
 			) {
 				t.Fatalf("DecodeAndCommit error = %v, want privacy policy failure", err)
 			}
-			stats := mailbox.Stats()
-			if stats.ReservedMessages != 0 || stats.CommittedMessages != 0 ||
-				stats.AbortedReservations != 0 {
+			stats := mailbox.StatsV2()
+			if stats.MessageCount != 0 || stats.ProducerCount != 0 ||
+				stats.ReservedPayloadBytes != 0 {
 				t.Fatalf("privacy rejection mutated mailbox: %+v", stats)
 			}
 		})
 	}
 }
 
-func TestActorWireMessageMailboxCommitCopiesAndTransfersOwnership(t *testing.T) {
+func TestActorWireMessageMailboxCommitCopiesInputOwnership(t *testing.T) {
 	context := wireIngressDecodeContextV2()
-	mailbox := mustWireIngressMailboxV2(t, 2, 4096)
-	ingress := mustWireIngressV2(t, context, mailbox)
+	mailbox, target := mustWireIngressMailboxV2(t, context, context.DestinationActors[0])
+	ingress := mustWireIngressV2(
+		t,
+		wireIngressLookupV2(context, 5),
+		mailbox,
+		target,
+		context.DestinationActors[0],
+	)
 	record := wireIngressMessageRecordV2(
 		t,
 		context,
@@ -189,21 +210,32 @@ func TestActorWireMessageMailboxCommitCopiesAndTransfersOwnership(t *testing.T) 
 	for index := range record {
 		record[index] = 0
 	}
-	message, ok := mailbox.Receive()
-	if !ok || string(message.Value) != "owned-value" {
-		t.Fatalf("received message = %+v, %t", message, ok)
+	message, ok := mailbox.ReceiveV2()
+	if !ok {
+		t.Fatal("mailbox did not return the committed message")
 	}
-	stats := mailbox.Stats()
-	if stats.QueuedMessages != 0 || stats.QueuedBytes != 0 ||
-		stats.TransferredMessages != 1 || stats.ReservedMessages != 0 {
+	defer DropMailboxMessageV2(&message)
+	value := message.Payload[actorwire.RemotePrivacyEnvelopeBytesV1:]
+	if string(value) != "owned-value" {
+		t.Fatalf("received value = %q", value)
+	}
+	stats := mailbox.StatsV2()
+	if stats.MessageCount != 0 || stats.ReservedPayloadBytes != 0 ||
+		stats.ProducerCount != 0 {
 		t.Fatalf("mailbox ownership stats = %+v", stats)
 	}
 }
 
-func TestWireIngressStoresReceiverPurposeIntersection(t *testing.T) {
+func TestWireIngressReturnsReceiverPurposeIntersection(t *testing.T) {
 	context := wireIngressDecodeContextV2()
-	mailbox := mustWireIngressMailboxV2(t, 2, 4096)
-	ingress := mustWireIngressV2(t, context, mailbox)
+	mailbox, target := mustWireIngressMailboxV2(t, context, context.DestinationActors[0])
+	ingress := mustWireIngressV2(
+		t,
+		wireIngressLookupV2(context, 5),
+		mailbox,
+		target,
+		context.DestinationActors[0],
+	)
 	record := wireIngressMessageRecordV2(
 		t,
 		context,
@@ -213,88 +245,148 @@ func TestWireIngressStoresReceiverPurposeIntersection(t *testing.T) {
 		actorwire.ActorRemotePurposeIDV1,
 		23,
 	)
-	if _, err := ingress.DecodeAndCommit(record); err != nil {
+	result, err := ingress.DecodeAndCommit(record)
+	if err != nil {
 		t.Fatal(err)
-	}
-	message, ok := mailbox.Receive()
-	if !ok {
-		t.Fatal("mailbox did not return the committed message")
 	}
 	var want [32]byte
 	want[actorwire.ActorRemotePurposeIDV1/8] =
 		1 << (actorwire.ActorRemotePurposeIDV1 % 8)
-	if message.EffectivePurposeMask != want {
-		t.Fatalf("effective purpose mask = %x, want %x", message.EffectivePurposeMask, want)
+	if result.EffectivePurposeMask != want || result.RemoteEnvelopeDigest == ([32]byte{}) {
+		t.Fatalf("privacy result = %+v", result)
 	}
-	if message.Privacy.PurposeMask == message.EffectivePurposeMask {
-		t.Fatal("receiver purpose intersection retained the sender-only purpose")
+	message, ok := mailbox.ReceiveV2()
+	if !ok {
+		t.Fatal("mailbox did not return the committed message")
 	}
-	if message.RemoteEnvelopeDigest == ([32]byte{}) {
-		t.Fatal("remote envelope digest is zero")
+	DropMailboxMessageV2(&message)
+}
+
+func TestWireIngressRejectsAuthenticatedBindingMismatch(t *testing.T) {
+	base := wireIngressDecodeContextV2()
+	mailbox, target := mustWireIngressMailboxV2(t, base, base.DestinationActors[0])
+	other := actorwire.ActorIdentityV1{Slot: 41, Generation: 31, CreationEpoch: 37}
+	context := base
+	context.DestinationActors = []actorwire.ActorIdentityV1{other}
+	ingress := mustWireIngressV2(
+		t,
+		wireIngressLookupV2(context, 5),
+		mailbox,
+		target,
+		base.DestinationActors[0],
+	)
+	record := wireIngressMessageRecordV2(
+		t,
+		context,
+		1,
+		actorwire.PrivacyClassPublicV1,
+		[]byte("wrong destination"),
+	)
+	if _, err := ingress.DecodeAndCommit(record); !errors.Is(
+		err,
+		ErrWireIngressIdentityLookupV2,
+	) {
+		t.Fatalf("destination mismatch error = %v", err)
+	}
+	if stats := mailbox.StatsV2(); stats.MessageCount != 0 ||
+		stats.ReservedPayloadBytes != 0 {
+		t.Fatalf("identity mismatch mutated mailbox: %+v", stats)
 	}
 }
 
 func TestWireIngressMailboxExactCapsAndCheckedCredits(t *testing.T) {
-	if _, err := NewWireIngressMailboxV2(
-		WireIngressUserMailboxCapacityV2+1,
-		WireIngressMessageNodeBytesV2,
-	); !errors.Is(err, ErrWireIngressMailboxConfigV2) {
-		t.Fatalf("message cap+1 error = %v", err)
-	}
-	if _, err := NewWireIngressMailboxV2(
-		1,
-		WireIngressUserMailboxBytesPerActorV2+1,
-	); !errors.Is(err, ErrWireIngressMailboxConfigV2) {
-		t.Fatalf("per-Actor byte cap+1 error = %v", err)
-	}
-
-	mailbox := mustWireIngressMailboxV2(
+	context := wireIngressDecodeContextV2()
+	mailbox, target := mustWireIngressMailboxV2(t, context, context.DestinationActors[0])
+	ingress := mustWireIngressV2(
 		t,
-		1,
-		WireIngressMessageNodeBytesV2+16,
+		wireIngressLookupV2(context, 5),
+		mailbox,
+		target,
+		context.DestinationActors[0],
 	)
-	reservation, err := mailbox.reserve(1)
-	if err != nil {
-		t.Fatalf("exact rounded reservation returned error: %v", err)
-	}
-	if _, err := mailbox.reserve(1); !errors.Is(err, ErrWireIngressMailboxFullV2) {
-		t.Fatalf("message cap+1 reservation error = %v", err)
-	}
-	mailbox.abort(reservation)
-	mailbox.abort(reservation)
-	stats := mailbox.Stats()
-	if stats.AbortedReservations != 1 || stats.ReservedMessages != 0 ||
-		stats.ReservedBytes != 0 {
-		t.Fatalf("exact-cap rollback stats = %+v", stats)
-	}
-
-	maxMailbox := mustWireIngressMailboxV2(
+	value := make([]byte, actorwire.ActorWireMaxEncodedValueBytesV1)
+	record := wireIngressMessageRecordV2(
 		t,
-		WireIngressUserMailboxCapacityV2,
-		WireIngressUserMailboxBytesPerActorV2,
+		context,
+		1,
+		actorwire.PrivacyClassPublicV1,
+		value,
 	)
-	maxReservation, err := maxMailbox.reserve(actorwire.ActorWireMaxEncodedValueBytesV1)
-	if err != nil {
-		t.Fatalf("maximum encoded value reservation returned error: %v", err)
+	if _, err := ingress.DecodeAndCommit(record); err != nil {
+		t.Fatalf("maximum wire value returned error: %v", err)
 	}
-	maxMailbox.abort(maxReservation)
-	if _, err := maxMailbox.reserve(
-		actorwire.ActorWireMaxEncodedValueBytesV1 + 1,
-	); !errors.Is(err, ErrWireIngressReservationV2) {
-		t.Fatalf("encoded value cap+1 error = %v", err)
+	stats := mailbox.StatsV2()
+	if stats.MessageCount != 1 ||
+		stats.ReservedPayloadBytes != actorwire.ActorWireMaxPayloadBytesV1 {
+		t.Fatalf("maximum wire value stats = %+v", stats)
 	}
+	message, ok := mailbox.ReceiveV2()
+	if !ok || len(message.Payload) != actorwire.ActorWireMaxPayloadBytesV1 ||
+		message.Layout.AllocationBytes != MailboxMessageNodeBytesV2+
+			actorwire.ActorWireMaxPayloadBytesV1+16 {
+		t.Fatalf("maximum wire message = %+v, %t", message.Layout, ok)
+	}
+	DropMailboxMessageV2(&message)
+}
 
-	budget := &wireIngressMailboxBudgetV2{capacityBytes: 16}
-	if !budget.reserve(16) || budget.reserve(1) {
-		t.Fatal("process mailbox budget did not enforce its exact cap")
+func TestWireIngressCommitFailureRollsBackCanonicalMailboxCredits(t *testing.T) {
+	context := wireIngressDecodeContextV2()
+	mailbox, target := mustWireIngressMailboxV2(t, context, context.DestinationActors[0])
+	ingress := mustWireIngressV2(
+		t,
+		wireIngressLookupV2(context, 5),
+		mailbox,
+		target,
+		context.DestinationActors[0],
+	)
+	mailbox.header.EnqueuePosition.Store(
+		math.MaxUint64 - uint64(mailbox.header.Capacity) + 1,
+	)
+	ackCalls := 0
+	ingress.ackReady = func(WireIngressAckV2) { ackCalls++ }
+	record := wireIngressMessageRecordV2(
+		t,
+		context,
+		1,
+		actorwire.PrivacyClassInternalV1,
+		[]byte("must-abort"),
+	)
+	if _, err := ingress.DecodeAndCommit(record); !errors.Is(
+		err,
+		ErrWireIngressMailboxClosedV2,
+	) {
+		t.Fatalf("DecodeAndCommit error = %v, want closed mailbox", err)
 	}
-	budget.release(16)
+	stats := mailbox.StatsV2()
+	if stats.ProducerCount != 0 || stats.MessageCount != 0 ||
+		stats.ReservedPayloadBytes != 0 || !stats.Closed || ackCalls != 0 {
+		t.Fatalf("failed commit mailbox stats = %+v; ACK calls = %d", stats, ackCalls)
+	}
 }
 
 func TestWireIngressReceiverCommitSequenceIsProcessGlobal(t *testing.T) {
 	context := wireIngressDecodeContextV2()
-	first := mustWireIngressV2(t, context, mustWireIngressMailboxV2(t, 1, 4096))
-	second := mustWireIngressV2(t, context, mustWireIngressMailboxV2(t, 1, 4096))
+	firstMailbox, firstTarget := mustWireIngressMailboxV2(
+		t,
+		context,
+		context.DestinationActors[0],
+	)
+	secondMailbox, secondTarget := mustWireIngressMailboxV2(
+		t,
+		context,
+		context.DestinationActors[0],
+	)
+	newIngress := func(mailbox *MailboxV2, target MailboxTargetV2) *WireIngressV2 {
+		return mustWireIngressV2(
+			t,
+			wireIngressLookupV2(context, 5),
+			mailbox,
+			target,
+			context.DestinationActors[0],
+		)
+	}
+	first := newIngress(firstMailbox, firstTarget)
+	second := newIngress(secondMailbox, secondTarget)
 	firstResult, err := first.DecodeAndCommit(wireIngressMessageRecordV2(
 		t,
 		context,
@@ -324,45 +416,11 @@ func TestWireIngressReceiverCommitSequenceIsProcessGlobal(t *testing.T) {
 	}
 }
 
-func TestWireIngressCommitFailureAbortsReservationExactlyOnce(t *testing.T) {
+func TestWireIngressConcurrentCommitConservesCanonicalCredits(t *testing.T) {
 	context := wireIngressDecodeContextV2()
-	mailbox := mustWireIngressMailboxV2(t, 2, 4096)
-	ingress := mustWireIngressV2(t, context, mailbox)
-	ingress.beforeCommit = mailbox.Close
-	record := wireIngressMessageRecordV2(
-		t,
-		context,
-		1,
-		actorwire.PrivacyClassInternalV1,
-		[]byte("must-abort"),
-	)
-	if _, err := ingress.DecodeAndCommit(record); !errors.Is(
-		err,
-		ErrWireIngressMailboxClosedV2,
-	) {
-		t.Fatalf("DecodeAndCommit error = %v, want closed mailbox", err)
-	}
-	stats := mailbox.Stats()
-	if stats.AbortedReservations != 1 || stats.ReservedMessages != 0 ||
-		stats.ReservedBytes != 0 || stats.CommittedMessages != 0 ||
-		stats.QueuedMessages != 0 {
-		t.Fatalf("failed commit ownership stats = %+v", stats)
-	}
-}
-
-func TestWireIngressConcurrentCommitConservesCredits(t *testing.T) {
-	context := wireIngressDecodeContextV2()
-	mailbox := mustWireIngressMailboxV2(t, 64, 64*(WireIngressMessageNodeBytesV2+16))
-	lookup := &wireIngressLookupStubV2{context: context}
-	policy := mustWireIngressPrivacyPolicyV2(
-		t,
-		actorwire.PrivacyClassSensitiveV1,
-		actorwire.ActorRemotePurposeIDV1,
-	)
-	ingress, err := NewWireIngressV2(lookup, mailbox, policy)
-	if err != nil {
-		t.Fatal(err)
-	}
+	mailbox, target := mustWireIngressMailboxV2(t, context, context.DestinationActors[0])
+	lookup := wireIngressLookupV2(context, 5)
+	ingress := mustWireIngressV2(t, lookup, mailbox, target, context.DestinationActors[0])
 	records := make([][]byte, 64)
 	for index := range records {
 		records[index] = wireIngressMessageRecordV2(
@@ -390,18 +448,36 @@ func TestWireIngressConcurrentCommitConservesCredits(t *testing.T) {
 			t.Fatalf("concurrent DecodeAndCommit: %v", err)
 		}
 	}
-	stats := mailbox.Stats()
-	if stats.QueuedMessages != 64 || stats.CommittedMessages != 64 ||
-		stats.ReservedMessages != 0 || stats.ReservedBytes != 0 ||
-		stats.AbortedReservations != 0 || lookup.Calls() != 64 {
+	stats := mailbox.StatsV2()
+	if stats.MessageCount != 64 || stats.ProducerCount != 0 ||
+		stats.ReservedPayloadBytes != 64*96 || lookup.Calls() != 64 {
 		t.Fatalf("concurrent mailbox stats = %+v; lookups = %d", stats, lookup.Calls())
 	}
+	for range records {
+		message, ok := mailbox.ReceiveV2()
+		if !ok {
+			t.Fatal("concurrent mailbox lost a message")
+		}
+		DropMailboxMessageV2(&message)
+	}
+}
+
+func wireIngressLookupV2(
+	context actorwire.DecodeContextV1,
+	routeIndex uint32,
+) *wireIngressLookupStubV2 {
+	return &wireIngressLookupStubV2{context: WireIngressIdentityContextV2{
+		DecodeContext:    context,
+		SourceRouteIndex: routeIndex,
+	}}
 }
 
 func mustWireIngressV2(
 	t *testing.T,
-	context actorwire.DecodeContextV1,
-	mailbox *WireIngressMailboxV2,
+	lookup WireIngressIdentityLookupV2,
+	mailbox *MailboxV2,
+	target MailboxTargetV2,
+	destination actorwire.ActorIdentityV1,
 ) *WireIngressV2 {
 	t.Helper()
 	policy := mustWireIngressPrivacyPolicyV2(
@@ -409,11 +485,7 @@ func mustWireIngressV2(
 		actorwire.PrivacyClassSensitiveV1,
 		actorwire.ActorRemotePurposeIDV1,
 	)
-	ingress, err := NewWireIngressV2(
-		&wireIngressLookupStubV2{context: context},
-		mailbox,
-		policy,
-	)
+	ingress, err := NewWireIngressV2(lookup, mailbox, target, destination, policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,16 +494,44 @@ func mustWireIngressV2(
 
 func mustWireIngressMailboxV2(
 	t *testing.T,
-	capacity uint32,
-	byteCapacity uint64,
-) *WireIngressMailboxV2 {
+	context actorwire.DecodeContextV1,
+	destination actorwire.ActorIdentityV1,
+) (*MailboxV2, MailboxTargetV2) {
 	t.Helper()
-	mailbox, err := NewWireIngressMailboxV2(capacity, byteCapacity)
+	slot := &ActorSlotV1{
+		Generation:         destination.Generation,
+		MemoryDomainHandle: 0x3003,
+		AllocatorAuthority: 0x4004,
+	}
+	lifecycle, err := EncodeActorLifecycleWordV1(ActorLifecycleRunningV1, 1<<9, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(mailbox.Close)
-	return mailbox
+	slot.LifecycleWord.Store(lifecycle)
+	idle, err := EncodeActorWaiterWordV1(ActorWaitIdleV1, ActorWaitNoneV1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slot.WaiterWord.Store(idle)
+	target := MailboxTargetV2{
+		Slot:               slot,
+		Generation:         slot.Generation,
+		MemoryDomainHandle: slot.MemoryDomainHandle,
+		AllocatorAuthority: slot.AllocatorAuthority,
+	}
+	mailbox, err := NewMailboxV2(MailboxConfigV2{
+		Kind:           MailboxUserV2,
+		Target:         target,
+		RegistryDigest: context.SendableRegistryDigest,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		mailbox.CloseV2()
+		_ = mailbox.DrainClosedV2(nil)
+	})
+	return mailbox, target
 }
 
 func mustWireIngressPrivacyPolicyV2(

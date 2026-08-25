@@ -4,19 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"sync"
 	"sync/atomic"
 
 	"tetra_language/compiler/internal/actorwire"
 )
 
 const (
-	WireIngressUserMailboxCapacityV2      uint32 = 256
-	WireIngressUserMailboxBytesPerActorV2 uint64 = 262_144
-	WireIngressUserMailboxBytesMaxV2      uint64 = 268_435_456
-	WireIngressMessageNodeBytesV2         uint64 = 128
-
-	wireIngressPurposeCountV2 = 24
+	wireIngressPurposeCountV2   = 24
+	wireIngressRemoteRouteMaxV2 = 131_071
 )
 
 var (
@@ -36,7 +31,7 @@ var (
 	)
 	ErrWireIngressMailboxFullV2    = fmt.Errorf("%w: mailbox full", ErrWireIngressV2)
 	ErrWireIngressMailboxClosedV2  = fmt.Errorf("%w: mailbox closed", ErrWireIngressV2)
-	ErrWireIngressReservationV2    = fmt.Errorf("%w: mailbox reservation", ErrWireIngressV2)
+	ErrWireIngressMailboxCommitV2  = fmt.Errorf("%w: mailbox commit", ErrWireIngressV2)
 	ErrWireIngressCommitSequenceV2 = fmt.Errorf(
 		"%w: receiver commit sequence exhausted",
 		ErrWireIngressV2,
@@ -45,14 +40,17 @@ var (
 
 var wireIngressReceiverCommitSequenceV2 atomic.Uint64
 
-var wireIngressUserMailboxBudgetV2 = wireIngressMailboxBudgetV2{
-	capacityBytes: WireIngressUserMailboxBytesMaxV2,
+// WireIngressIdentityContextV2 binds the generated decoder context to the
+// immutable local route for the authenticated transport peer.
+type WireIngressIdentityContextV2 struct {
+	DecodeContext    actorwire.DecodeContextV1
+	SourceRouteIndex uint32
 }
 
-// WireIngressIdentityLookupV2 supplies a context bound to the authenticated
-// transport peer and the current local Actor and Sendable registries.
+// WireIngressIdentityLookupV2 supplies current identities and registries for
+// one authenticated transport peer. The wire record cannot select this data.
 type WireIngressIdentityLookupV2 interface {
-	LookupActorWireContextV2() (actorwire.DecodeContextV1, error)
+	LookupActorWireContextV2() (WireIngressIdentityContextV2, error)
 }
 
 type WireReceiverPrivacyPolicyV2 struct {
@@ -90,182 +88,157 @@ func (policy WireReceiverPrivacyPolicyV2) intersect(
 	return effective, effective != ([32]byte{})
 }
 
-type WireIngressMessageV2 struct {
-	Header                 actorwire.ActorWireHeaderV1
-	Schema                 actorwire.SendableSchemaV1
-	Privacy                actorwire.RemotePrivacyEnvelopeV1
-	EffectivePurposeMask   [32]byte
-	RemoteEnvelopeDigest   [32]byte
-	Value                  []byte
-	AllocationBytes        uint64
+type WireIngressAckV2 struct {
+	Receipt                actorwire.DeliveryReceiptV1
+	ReceiptBytes           [actorwire.DeliveryReceiptBytesV1]byte
 	ReceiverCommitSequence uint64
 }
 
-type WireIngressMailboxStatsV2 struct {
-	CapacityMessages    uint32
-	CapacityBytes       uint64
-	QueuedMessages      uint32
-	QueuedBytes         uint64
-	ReservedMessages    uint32
-	ReservedBytes       uint64
-	CommittedMessages   uint64
-	TransferredMessages uint64
-	AbortedReservations uint64
-	LastCommitSequence  uint64
-	Closed              bool
+type WireIngressResultV2 struct {
+	Committed            bool
+	Ack                  WireIngressAckV2
+	EffectivePurposeMask [32]byte
+	RemoteEnvelopeDigest [32]byte
 }
 
-type WireIngressMailboxV2 struct {
-	mu sync.Mutex
+type WireIngressV2 struct {
+	identityLookup WireIngressIdentityLookupV2
+	mailbox        *MailboxV2
+	mailboxTarget  MailboxTargetV2
+	destination    actorwire.ActorIdentityV1
+	privacyPolicy  WireReceiverPrivacyPolicyV2
 
-	capacityMessages uint32
-	capacityBytes    uint64
-	messages         []WireIngressMessageV2
-	queuedBytes      uint64
-	reservedMessages uint32
-	reservedBytes    uint64
-
-	committedMessages   uint64
-	transferredMessages uint64
-	abortedReservations uint64
-	lastCommitSequence  uint64
-	closed              bool
+	ackReady func(WireIngressAckV2)
 }
 
-type wireIngressMailboxBudgetV2 struct {
-	mu            sync.Mutex
-	capacityBytes uint64
-	usedBytes     uint64
-}
-
-func (budget *wireIngressMailboxBudgetV2) reserve(bytes uint64) bool {
-	if budget == nil || bytes == 0 {
-		return false
-	}
-	budget.mu.Lock()
-	defer budget.mu.Unlock()
-	if budget.usedBytes > budget.capacityBytes || bytes > budget.capacityBytes-budget.usedBytes {
-		return false
-	}
-	budget.usedBytes += bytes
-	return true
-}
-
-func (budget *wireIngressMailboxBudgetV2) release(bytes uint64) {
-	if budget == nil || bytes == 0 {
-		return
-	}
-	budget.mu.Lock()
-	defer budget.mu.Unlock()
-	if bytes > budget.usedBytes {
-		panic("Actor wire ingress mailbox budget underflow")
-	}
-	budget.usedBytes -= bytes
-}
-
-type wireIngressReservationV2 struct {
-	mailbox         *WireIngressMailboxV2
-	valueBytes      uint32
-	allocationBytes uint64
-	state           uint8
-}
-
-const (
-	wireIngressReservationActiveV2 uint8 = iota + 1
-	wireIngressReservationCommittedV2
-	wireIngressReservationAbortedV2
-)
-
-func NewWireIngressMailboxV2(
-	capacityMessages uint32,
-	capacityBytes uint64,
-) (*WireIngressMailboxV2, error) {
-	if capacityMessages == 0 || capacityMessages > WireIngressUserMailboxCapacityV2 ||
-		capacityBytes < WireIngressMessageNodeBytesV2 ||
-		capacityBytes > WireIngressUserMailboxBytesPerActorV2 {
+func NewWireIngressV2(
+	identityLookup WireIngressIdentityLookupV2,
+	mailbox *MailboxV2,
+	mailboxTarget MailboxTargetV2,
+	destination actorwire.ActorIdentityV1,
+	privacyPolicy WireReceiverPrivacyPolicyV2,
+) (*WireIngressV2, error) {
+	if identityLookup == nil || mailbox == nil ||
+		privacyPolicy.allowedPurposes == ([32]byte{}) ||
+		privacyPolicy.maxClass > actorwire.PrivacyClassSensitiveV1 ||
+		destination.Slot == 0 || destination.Slot > actorwire.ActorWireMaxActorSlotV1 ||
+		destination.Generation == 0 || mailboxTarget != mailbox.target ||
+		mailboxTarget.Generation != destination.Generation ||
+		mailboxTarget.Slot == nil || mailboxTarget.Slot.Generation != destination.Generation {
 		return nil, ErrWireIngressMailboxConfigV2
 	}
-	return &WireIngressMailboxV2{
-		capacityMessages: capacityMessages,
-		capacityBytes:    capacityBytes,
-		messages:         make([]WireIngressMessageV2, 0, capacityMessages),
+	return &WireIngressV2{
+		identityLookup: identityLookup,
+		mailbox:        mailbox,
+		mailboxTarget:  mailboxTarget,
+		destination:    destination,
+		privacyPolicy:  privacyPolicy,
 	}, nil
 }
 
-func (mailbox *WireIngressMailboxV2) reserve(
-	valueBytes uint32,
-) (*wireIngressReservationV2, error) {
-	if mailbox == nil || valueBytes == 0 ||
-		valueBytes > actorwire.ActorWireMaxEncodedValueBytesV1 {
-		return nil, ErrWireIngressReservationV2
+func (ingress *WireIngressV2) DecodeAndCommit(
+	record []byte,
+) (WireIngressResultV2, error) {
+	if ingress == nil || ingress.identityLookup == nil || ingress.mailbox == nil {
+		return WireIngressResultV2{}, ErrWireIngressV2
 	}
-	allocationBytes := WireIngressMessageNodeBytesV2 +
-		((uint64(valueBytes) + 15) &^ uint64(15))
-
-	mailbox.mu.Lock()
-	defer mailbox.mu.Unlock()
-	if mailbox.closed {
-		return nil, ErrWireIngressMailboxClosedV2
+	identity, err := ingress.identityLookup.LookupActorWireContextV2()
+	if err != nil {
+		return WireIngressResultV2{}, fmt.Errorf(
+			"%w: %w",
+			ErrWireIngressIdentityLookupV2,
+			err,
+		)
 	}
-	usedMessages := uint64(len(mailbox.messages)) + uint64(mailbox.reservedMessages)
-	usedBytes := mailbox.queuedBytes + mailbox.reservedBytes
-	if usedMessages >= uint64(mailbox.capacityMessages) ||
-		usedBytes > mailbox.capacityBytes ||
-		allocationBytes > mailbox.capacityBytes-usedBytes {
-		return nil, ErrWireIngressMailboxFullV2
-	}
-	if !wireIngressUserMailboxBudgetV2.reserve(allocationBytes) {
-		return nil, ErrWireIngressMailboxFullV2
-	}
-	mailbox.reservedMessages++
-	mailbox.reservedBytes += allocationBytes
-	return &wireIngressReservationV2{
-		mailbox:         mailbox,
-		valueBytes:      valueBytes,
-		allocationBytes: allocationBytes,
-		state:           wireIngressReservationActiveV2,
-	}, nil
-}
-
-func (mailbox *WireIngressMailboxV2) commit(
-	reservation *wireIngressReservationV2,
-	message WireIngressMessageV2,
-) (uint64, error) {
-	if mailbox == nil || reservation == nil || reservation.mailbox != mailbox {
-		return 0, ErrWireIngressReservationV2
-	}
-	mailbox.mu.Lock()
-	defer mailbox.mu.Unlock()
-	if reservation.state != wireIngressReservationActiveV2 {
-		return 0, ErrWireIngressReservationV2
-	}
-	if mailbox.closed {
-		return 0, ErrWireIngressMailboxClosedV2
-	}
-	if uint32(len(message.Value)) != reservation.valueBytes {
-		return 0, ErrWireIngressReservationV2
+	if identity.SourceRouteIndex == 0 ||
+		identity.SourceRouteIndex > wireIngressRemoteRouteMaxV2 ||
+		identity.DecodeContext.SendableRegistryDigest != ingress.mailbox.registryDigest {
+		return WireIngressResultV2{}, ErrWireIngressIdentityLookupV2
 	}
 
-	ownedValue := make([]byte, len(message.Value))
-	copy(ownedValue, message.Value)
+	// The generated decoder validates the complete record before the canonical
+	// mailbox sees a payload length or can reserve credit.
+	context := identity.DecodeContext
+	context.ReservePayload = nil
+	view, err := actorwire.DecodeFrameV1(record, context)
+	if err != nil {
+		return WireIngressResultV2{}, err
+	}
+	if view.Header.FrameType != actorwire.FrameTypeMessageV1 {
+		return WireIngressResultV2{}, ErrWireIngressFrameTypeV2
+	}
+	if view.Header.DestinationActorSlot != ingress.destination.Slot ||
+		view.Header.DestinationActorGeneration != ingress.destination.Generation {
+		return WireIngressResultV2{}, ErrWireIngressIdentityLookupV2
+	}
+	wantMailboxKind := MailboxUserV2
+	if view.Schema.RuntimeSystem {
+		wantMailboxKind = MailboxSystemV2
+	}
+	if ingress.mailbox.kind != wantMailboxKind {
+		return WireIngressResultV2{}, ErrWireIngressMailboxConfigV2
+	}
+
+	envelopeBytes := view.Payload[:actorwire.RemotePrivacyEnvelopeBytesV1]
+	privacy, err := actorwire.DecodeRemotePrivacyEnvelopeV1(envelopeBytes)
+	if err != nil {
+		return WireIngressResultV2{}, err
+	}
+	effectivePurposeMask, allowed := ingress.privacyPolicy.intersect(privacy)
+	if !allowed {
+		return WireIngressResultV2{}, ErrWireIngressPrivacyPolicyV2
+	}
+	remoteEnvelopeDigest := actorwire.RemotePrivacyEnvelopeDigestV1(envelopeBytes)
+
+	// Reserve a unique nonzero receipt sequence before publication. A failed
+	// mailbox send can leave a harmless gap, but it cannot publish without a
+	// sequence that is available for its post-commit ACK.
 	commitSequence, err := nextWireIngressReceiverCommitSequenceV2()
 	if err != nil {
-		for index := range ownedValue {
-			ownedValue[index] = 0
-		}
-		return 0, err
+		return WireIngressResultV2{}, err
 	}
-	mailbox.reservedMessages--
-	mailbox.reservedBytes -= reservation.allocationBytes
-	mailbox.queuedBytes += reservation.allocationBytes
-	mailbox.lastCommitSequence = commitSequence
-	message.Value = ownedValue
-	message.AllocationBytes = reservation.allocationBytes
-	message.ReceiverCommitSequence = commitSequence
-	mailbox.messages = append(mailbox.messages, message)
-	mailbox.committedMessages++
-	reservation.state = wireIngressReservationCommittedV2
-	return commitSequence, nil
+	descriptor := MailboxDescriptorV2{
+		RegistryDigest:            context.SendableRegistryDigest,
+		TypeDigest:                view.Schema.SchemaDigest,
+		OwnershipDescriptorDigest: view.Schema.SerializerDigest,
+		SenderRefSlot0: uint64(identity.SourceRouteIndex)<<32 |
+			uint64(view.Header.SourceActorSlot),
+		SenderGeneration: view.Header.SourceActorGeneration,
+		TransferMode:     MailboxTransferCopyV2,
+		Remote:           true,
+	}
+	status := ingress.mailbox.SendCopyV2(ingress.mailboxTarget, descriptor, view.Payload)
+	if status != SendStatusSentV1 {
+		return WireIngressResultV2{}, wireIngressMailboxStatusErrorV2(status)
+	}
+
+	receipt := actorwire.DeliveryReceiptV1{
+		MessageID:              view.Header.MessageID,
+		StreamEpoch:            view.Header.StreamEpoch,
+		Sequence:               view.Header.Sequence,
+		StatusCode:             uint32(actorwire.WireStatusOKV1),
+		ReceiverCommitSequence: commitSequence,
+	}
+	ack := WireIngressAckV2{
+		Receipt:                receipt,
+		ReceiverCommitSequence: commitSequence,
+	}
+	if err := actorwire.EncodeDeliveryReceiptV1(receipt, ack.ReceiptBytes[:]); err != nil {
+		return WireIngressResultV2{
+			Committed:            true,
+			EffectivePurposeMask: effectivePurposeMask,
+			RemoteEnvelopeDigest: remoteEnvelopeDigest,
+		}, fmt.Errorf("%w: encode committed ACK: %v", ErrWireIngressV2, err)
+	}
+	if ingress.ackReady != nil {
+		ingress.ackReady(ack)
+	}
+	return WireIngressResultV2{
+		Committed:            true,
+		Ack:                  ack,
+		EffectivePurposeMask: effectivePurposeMask,
+		RemoteEnvelopeDigest: remoteEnvelopeDigest,
+	}, nil
 }
 
 func nextWireIngressReceiverCommitSequenceV2() (uint64, error) {
@@ -280,205 +253,13 @@ func nextWireIngressReceiverCommitSequenceV2() (uint64, error) {
 	}
 }
 
-func (mailbox *WireIngressMailboxV2) abort(
-	reservation *wireIngressReservationV2,
-) {
-	if mailbox == nil || reservation == nil || reservation.mailbox != mailbox {
-		return
+func wireIngressMailboxStatusErrorV2(status SendStatusV1) error {
+	switch status {
+	case SendStatusMailboxFullV1, SendStatusResourceExhaustedV1:
+		return fmt.Errorf("%w: status %d", ErrWireIngressMailboxFullV2, status)
+	case SendStatusTargetExitedV1, SendStatusShutdownV1:
+		return fmt.Errorf("%w: status %d", ErrWireIngressMailboxClosedV2, status)
+	default:
+		return fmt.Errorf("%w: status %d", ErrWireIngressMailboxCommitV2, status)
 	}
-	mailbox.mu.Lock()
-	defer mailbox.mu.Unlock()
-	if reservation.state != wireIngressReservationActiveV2 {
-		return
-	}
-	mailbox.reservedMessages--
-	mailbox.reservedBytes -= reservation.allocationBytes
-	mailbox.abortedReservations++
-	reservation.state = wireIngressReservationAbortedV2
-	wireIngressUserMailboxBudgetV2.release(reservation.allocationBytes)
-}
-
-func (mailbox *WireIngressMailboxV2) Receive() (WireIngressMessageV2, bool) {
-	if mailbox == nil {
-		return WireIngressMessageV2{}, false
-	}
-	mailbox.mu.Lock()
-	defer mailbox.mu.Unlock()
-	if len(mailbox.messages) == 0 {
-		return WireIngressMessageV2{}, false
-	}
-	message := mailbox.messages[0]
-	copy(mailbox.messages, mailbox.messages[1:])
-	mailbox.messages[len(mailbox.messages)-1] = WireIngressMessageV2{}
-	mailbox.messages = mailbox.messages[:len(mailbox.messages)-1]
-	mailbox.queuedBytes -= message.AllocationBytes
-	mailbox.transferredMessages++
-	wireIngressUserMailboxBudgetV2.release(message.AllocationBytes)
-	return message, true
-}
-
-func (mailbox *WireIngressMailboxV2) Close() {
-	if mailbox == nil {
-		return
-	}
-	mailbox.mu.Lock()
-	defer mailbox.mu.Unlock()
-	if mailbox.closed {
-		return
-	}
-	mailbox.closed = true
-	queuedBytes := mailbox.queuedBytes
-	for index := range mailbox.messages {
-		for byteIndex := range mailbox.messages[index].Value {
-			mailbox.messages[index].Value[byteIndex] = 0
-		}
-		mailbox.messages[index] = WireIngressMessageV2{}
-	}
-	mailbox.messages = nil
-	mailbox.queuedBytes = 0
-	wireIngressUserMailboxBudgetV2.release(queuedBytes)
-}
-
-func (mailbox *WireIngressMailboxV2) Stats() WireIngressMailboxStatsV2 {
-	if mailbox == nil {
-		return WireIngressMailboxStatsV2{}
-	}
-	mailbox.mu.Lock()
-	defer mailbox.mu.Unlock()
-	return WireIngressMailboxStatsV2{
-		CapacityMessages:    mailbox.capacityMessages,
-		CapacityBytes:       mailbox.capacityBytes,
-		QueuedMessages:      uint32(len(mailbox.messages)),
-		QueuedBytes:         mailbox.queuedBytes,
-		ReservedMessages:    mailbox.reservedMessages,
-		ReservedBytes:       mailbox.reservedBytes,
-		CommittedMessages:   mailbox.committedMessages,
-		TransferredMessages: mailbox.transferredMessages,
-		AbortedReservations: mailbox.abortedReservations,
-		LastCommitSequence:  mailbox.lastCommitSequence,
-		Closed:              mailbox.closed,
-	}
-}
-
-type WireIngressAckV2 struct {
-	Receipt                actorwire.DeliveryReceiptV1
-	ReceiptBytes           [actorwire.DeliveryReceiptBytesV1]byte
-	ReceiverCommitSequence uint64
-}
-
-type WireIngressResultV2 struct {
-	Committed bool
-	Ack       WireIngressAckV2
-}
-
-type WireIngressV2 struct {
-	identityLookup WireIngressIdentityLookupV2
-	mailbox        *WireIngressMailboxV2
-	privacyPolicy  WireReceiverPrivacyPolicyV2
-
-	ackReady     func(WireIngressAckV2)
-	beforeCommit func()
-}
-
-func NewWireIngressV2(
-	identityLookup WireIngressIdentityLookupV2,
-	mailbox *WireIngressMailboxV2,
-	privacyPolicy WireReceiverPrivacyPolicyV2,
-) (*WireIngressV2, error) {
-	if identityLookup == nil || mailbox == nil ||
-		privacyPolicy.allowedPurposes == ([32]byte{}) {
-		return nil, ErrWireIngressV2
-	}
-	return &WireIngressV2{
-		identityLookup: identityLookup,
-		mailbox:        mailbox,
-		privacyPolicy:  privacyPolicy,
-	}, nil
-}
-
-func (ingress *WireIngressV2) DecodeAndCommit(
-	record []byte,
-) (WireIngressResultV2, error) {
-	if ingress == nil || ingress.identityLookup == nil || ingress.mailbox == nil {
-		return WireIngressResultV2{}, ErrWireIngressV2
-	}
-	context, err := ingress.identityLookup.LookupActorWireContextV2()
-	if err != nil {
-		return WireIngressResultV2{}, fmt.Errorf(
-			"%w: %w",
-			ErrWireIngressIdentityLookupV2,
-			err,
-		)
-	}
-	// The generated decoder must not reserve from an attacker-controlled length.
-	// Ingress reserves only after frame, identity, schema and privacy checks pass.
-	context.ReservePayload = nil
-	view, err := actorwire.DecodeFrameV1(record, context)
-	if err != nil {
-		return WireIngressResultV2{}, err
-	}
-	if view.Header.FrameType != actorwire.FrameTypeMessageV1 {
-		return WireIngressResultV2{}, ErrWireIngressFrameTypeV2
-	}
-	privacy, err := actorwire.DecodeRemotePrivacyEnvelopeV1(
-		view.Payload[:actorwire.RemotePrivacyEnvelopeBytesV1],
-	)
-	if err != nil {
-		return WireIngressResultV2{}, err
-	}
-	effectivePurposeMask, allowed := ingress.privacyPolicy.intersect(privacy)
-	if !allowed {
-		return WireIngressResultV2{}, ErrWireIngressPrivacyPolicyV2
-	}
-	value := view.Payload[actorwire.RemotePrivacyEnvelopeBytesV1:]
-	reservation, err := ingress.mailbox.reserve(uint32(len(value)))
-	if err != nil {
-		return WireIngressResultV2{}, err
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			ingress.mailbox.abort(reservation)
-		}
-	}()
-	if ingress.beforeCommit != nil {
-		ingress.beforeCommit()
-	}
-	commitSequence, err := ingress.mailbox.commit(reservation, WireIngressMessageV2{
-		Header:               view.Header,
-		Schema:               view.Schema,
-		Privacy:              privacy,
-		EffectivePurposeMask: effectivePurposeMask,
-		RemoteEnvelopeDigest: actorwire.RemotePrivacyEnvelopeDigestV1(
-			view.Payload[:actorwire.RemotePrivacyEnvelopeBytesV1],
-		),
-		Value: value,
-	})
-	if err != nil {
-		return WireIngressResultV2{}, err
-	}
-	committed = true
-
-	receipt := actorwire.DeliveryReceiptV1{
-		MessageID:              view.Header.MessageID,
-		StreamEpoch:            view.Header.StreamEpoch,
-		Sequence:               view.Header.Sequence,
-		StatusCode:             uint32(actorwire.WireStatusOKV1),
-		ReceiverCommitSequence: commitSequence,
-	}
-	ack := WireIngressAckV2{
-		Receipt:                receipt,
-		ReceiverCommitSequence: commitSequence,
-	}
-	if err := actorwire.EncodeDeliveryReceiptV1(receipt, ack.ReceiptBytes[:]); err != nil {
-		return WireIngressResultV2{Committed: true}, fmt.Errorf(
-			"%w: encode committed ACK: %v",
-			ErrWireIngressV2,
-			err,
-		)
-	}
-	if ingress.ackReady != nil {
-		ingress.ackReady(ack)
-	}
-	return WireIngressResultV2{Committed: true, Ack: ack}, nil
 }
