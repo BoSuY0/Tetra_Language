@@ -1,0 +1,35 @@
+// Stable status projection for the frozen full-v1 typed Actor send result.
+// The compiler owns SendFailure and SendResult. This module does not redeclare
+// either type and does not hide owner-return outcomes.
+module lib.core.actors.typed_send_v1
+
+pub func send_failure_status_v1(failure: SendFailure) -> Int:
+    match failure:
+    case SendFailure.mailbox_full:
+        return 1
+    case SendFailure.message_too_large:
+        return 2
+    case SendFailure.target_exited:
+        return 3
+    case SendFailure.invalid:
+        return 4
+    case SendFailure.stale:
+        return 5
+    case SendFailure.protocol_mismatch:
+        return 6
+    case SendFailure.resource_exhausted:
+        return 7
+    case SendFailure.runtime_error:
+        return 9
+    case SendFailure.canceled:
+        return 10
+    case SendFailure.shutdown:
+        return 11
+
+test "typed send full-v1 failure status projection":
+    var valid: Bool = send_failure_status_v1(SendFailure.mailbox_full) == 1
+    if valid:
+        valid = send_failure_status_v1(SendFailure.stale) == 5
+    if valid:
+        valid = send_failure_status_v1(SendFailure.shutdown) == 11
+    expect valid
