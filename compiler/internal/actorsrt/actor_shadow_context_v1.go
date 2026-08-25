@@ -38,31 +38,15 @@ const actorShadowContextLayoutJSONV1 = "" +
 	",\"size_bytes\":64,\"states\":[\"FREE\",\"PREPARING\",\"TOKEN_READY\",\"ACTIVE_NO_T" +
 	"OKEN\",\"CLOSING\",\"CLOSED\"],\"target\":\"linux-x64-shstk\",\"version\":1}"
 
-const actorShadowContextLifecycleJSONV1 = `{
-  "admission_ready": false,
-  "layout_sha256": "89ca6d4fb28f06094bbe4d51ae0c21eed412d39953e4368e719189de1cbffba8",
-  "mapping": {"align_bytes":64,"bytes":262144,"row_bytes":64,"rows":4096},
-  "p68_locator_storage": {
-    "align_bytes": 4096,
-    "logical_bytes": 768,
-    "page_bytes": 4096,
-    "startup_state": "ZERO_RESERVED"
-  },
-  "schema": "tetra.actor.actor-shadow-context-lifecycle.v1",
-  "state_sequence": [
-    "FREE",
-    "PREPARING",
-    "TOKEN_READY",
-    "ACTIVE_NO_TOKEN",
-    "TOKEN_READY",
-    "CLOSING",
-    "CLOSED",
-    "FREE_SUCCESSOR_GENERATION"
-  ],
-  "target": "linux-x64-shstk",
-  "version": 1
-}
-`
+const actorShadowContextLifecycleJSONV1 = "" +
+	"{\"admission_ready\":false,\"layout_sha256\":\"89ca6d4fb28f06094bbe4d51ae0c21" +
+	"eed412d39953e4368e719189de1cbffba8\",\"mapping\":{\"align_bytes\":64,\"bytes\":" +
+	"262144,\"row_bytes\":64,\"rows\":4096},\"p68_locator_storage\":{\"align_bytes\":" +
+	"4096,\"logical_bytes\":768,\"page_bytes\":4096,\"startup_state\":\"ZERO_RESERVE" +
+	"D\"},\"schema\":\"tetra.actor.actor-shadow-context-lifecycle.v1\",\"state_sequ" +
+	"ence\":[\"FREE\",\"PREPARING\",\"TOKEN_READY\",\"ACTIVE_NO_TOKEN\",\"TOKEN_READY\"," +
+	"\"CLOSING\",\"CLOSED\",\"FREE_SUCCESSOR_GENERATION\"],\"target\":\"linux-x64-shst" +
+	"k\",\"version\":1}"
 
 func ActorShadowContextLayoutJSONV1() []byte {
 	return []byte(actorShadowContextLayoutJSONV1)

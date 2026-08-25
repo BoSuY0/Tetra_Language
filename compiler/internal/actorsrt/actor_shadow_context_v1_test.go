@@ -14,6 +14,7 @@ import (
 func TestActorComponentLayoutContractsCanonicalV1(t *testing.T) {
 	for name, raw := range map[string][]byte{
 		"actor-shadow-context":    ActorShadowContextLayoutJSONV1(),
+		"actor-shadow-lifecycle":  ActorShadowContextLifecycleJSONV1(),
 		"actor-task-owned-region": ActorTaskOwnedRegionLayoutJSONV1(),
 		"task-join-waiter":        TaskJoinWaiterLayoutJSONV1(),
 	} {
