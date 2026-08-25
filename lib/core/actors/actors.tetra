@@ -13,6 +13,18 @@
 // ```
 module lib.core.actors
 
+// The sealed supervisor runtime consumes these closed source ordinals. Restart
+// factories and application specifications are validated by the compiler and
+// are not ordinary callable values.
+pub enum SupervisorStrategy:
+    case one_for_one
+    case rest_for_one
+
+pub enum SupervisorRestartPolicy:
+    case permanent
+    case transient
+    case temporary
+
 pub enum ExitReason:
     case normal
     case shutdown(Int)

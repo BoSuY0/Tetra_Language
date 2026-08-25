@@ -88,6 +88,21 @@ digest
 Generated interface contract blocks repeat this binding and reject a missing or
 stale relation digest before imported declarations are used.
 
+TD-005-RS restart factories are a closed compiler contract, not general
+function values. The accepted initializer signature is exactly
+`(config: borrow []UInt8) -> S`. The declaration must be named, monomorphic,
+synchronous, nonthrowing, noncapturing, and free of ambient effects. Runtime
+config lookup, generic or async factories, closure capture, `throws`, and
+incomplete release descriptors reject before object emission. The current
+concrete byte type spelling in library fixtures is `u8`; it projects to the
+same frozen `UInt8` source-contract type.
+
+An application specification names one static supervisor root. Registry names
+must be canonical static literals. Runtime strings, interpolation, cycles,
+self edges, multiple parents, unreachable specifications, and a second root
+reject before image emission. These forms do not add indirect dispatch or a
+general callable surface.
+
 Function-call argument labels such as `add(a: 1, b: 2)` are planned for a later
 release. The MVP parser keeps `TypeName(field: value)` syntax for type-like
 struct constructors such as `Vec2(x: 40)`, so lowercase/function-like callees

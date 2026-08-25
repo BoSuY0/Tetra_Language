@@ -1,0 +1,66 @@
+// Stable source projections for TD-005-RS local supervision.
+// The compiler accepts restart factories only with the closed synchronous,
+// nonthrowing and noncapturing `(config: borrow []u8) -> S` contract.
+module lib.core.actors.supervisor
+
+pub enum SupervisorStrategy:
+    case one_for_one
+    case rest_for_one
+
+pub enum RestartPolicy:
+    case permanent
+    case transient
+    case temporary
+
+pub enum RestartDecision:
+    case restart
+    case retire
+
+pub func strategy_code_v1(strategy: SupervisorStrategy) -> Int:
+    match strategy:
+    case SupervisorStrategy.one_for_one:
+        return 1
+    case SupervisorStrategy.rest_for_one:
+        return 2
+
+pub func restart_policy_code_v1(policy: RestartPolicy) -> Int:
+    match policy:
+    case RestartPolicy.permanent:
+        return 1
+    case RestartPolicy.transient:
+        return 2
+    case RestartPolicy.temporary:
+        return 3
+
+pub func restart_decision_v1(policy: RestartPolicy, normal_exit: Bool) -> RestartDecision:
+    match policy:
+    case RestartPolicy.permanent:
+        return RestartDecision.restart
+    case RestartPolicy.transient:
+        if normal_exit:
+            return RestartDecision.retire
+        return RestartDecision.restart
+    case RestartPolicy.temporary:
+        return RestartDecision.retire
+
+// This function has the exact representable Tetra byte-slice spelling of the
+// frozen factory initializer contract. It is a compile-time contract fixture;
+// the generated registry supplies the immutable packaged bytes.
+func restart_factory_shape_v1(config: borrow []u8) -> Int:
+    return 1
+
+test "supervisor strategies and policies are closed":
+    var valid: Bool = strategy_code_v1(SupervisorStrategy.one_for_one) == 1
+    if valid:
+        valid = strategy_code_v1(SupervisorStrategy.rest_for_one) == 2
+    if valid:
+        valid = restart_policy_code_v1(RestartPolicy.permanent) == 1
+    if valid:
+        valid = restart_policy_code_v1(RestartPolicy.transient) == 2
+    if valid:
+        valid = restart_policy_code_v1(RestartPolicy.temporary) == 3
+    if valid:
+        valid = restart_decision_v1(RestartPolicy.transient, true) == RestartDecision.retire
+    if valid:
+        valid = restart_decision_v1(RestartPolicy.transient, false) == RestartDecision.restart
+    expect valid

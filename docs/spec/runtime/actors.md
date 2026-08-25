@@ -159,12 +159,11 @@ public `dead` status plus `WaitResult.invalid` / `WaitResult.stale` taxonomy,
 invalid/stale preflight taxonomy for `StopResult`,
 `LinkResult`, and `MonitorResult`, local stop requests, bounded link/unlink propagation,
 monitor/demonitor
-cleanup, and trap-exit toggling. This is not a supervision,
-restart, remote lifecycle, or OTP-style lifecycle guarantee; several public
-result cases are reserved for later P06/P10 production semantics.
-In one line: local lifecycle wrappers now exist for the current P01 runtime
-surface, but supervision, restart, remote lifecycle completion, and OTP-style
-guarantees remain out of scope for this evidence.
+cleanup, and trap-exit toggling. These wrappers do not provide remote lifecycle
+or OTP compatibility. The sealed local supervisor runtime below owns restart
+semantics.
+In one line: local lifecycle wrappers now exist, and local restart ownership is
+defined by the separate sealed supervisor contract.
 
 ### TD-005-RS relation ABI
 
@@ -185,6 +184,30 @@ arbitrary ring cell.
 
 TD-005-D remains the owner of authenticated remote monitor and node-watch
 production.
+
+### TD-005-RS local supervisor runtime
+
+The generated supervisor factory ABI is
+`compiler/internal/runtimeabi/supervisor_factory_registry_v1.go`; its generated
+schema is `docs/contracts/actors/supervisor-factory-registry.v1.json`.
+Factories use dense IDs `0x1000..0x1fff` after unsigned key-digest sorting.
+Generated init and drop switches use direct rel32 calls only. Immutable config
+and specification bytes stay in RData.
+
+Runtime handle 5 owns the supervisor-factory subsystem under the process pair
+with a 512 MiB budget. Child state stays in its own process-child Memory
+domain. The runtime validates the exact ActorRef, monitor handle, and immutable
+incarnation before it consumes a DOWN event. Stale events cannot mutate child
+rows or restart bitmaps. `ONE_FOR_ONE` restarts the failed ordinal;
+`REST_FOR_ONE` restarts its nonretired suffix. Stops run high-to-low and starts
+run low-to-high.
+
+The restart ring allows five committed replacement starts in a half-open
+ten-second window. The sixth escalates before construction. Backoff is the
+authenticated deterministic 100..5,000ms schedule. Each published child has
+exactly 5,000ms to close after shutdown intent. Deadline failure publishes the
+fixed diagnostic and exits with status 70. Live storage remains pinned; force
+reclamation and false readiness are forbidden.
 
 ## Scheduling semantics
 

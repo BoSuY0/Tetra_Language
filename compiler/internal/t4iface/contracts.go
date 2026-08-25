@@ -49,16 +49,20 @@ var ErrContractBlockMissing = errors.New("missing function-contract block")
 type ReleaseDescriptorPoolV1 = releasecontract.ReleaseDescriptorPoolV1
 
 type InterfaceFunctionContractsV1 struct {
-	Schema                   string                        `json:"schema"`
-	Module                   string                        `json:"module"`
-	ReleaseABI               string                        `json:"release_abi,omitempty"`
-	OwnerTokenABI            string                        `json:"owner_token_abi,omitempty"`
-	MemoryCallABI            string                        `json:"memory_call_abi"`
-	ActorRelationsABI        string                        `json:"actor_relations_abi"`
-	ActorRelationsSourceAPI  string                        `json:"actor_relations_source_api"`
-	ActorSystemMessageSchema string                        `json:"actor_system_message_schema"`
-	ReleaseDescriptorPool    *ReleaseDescriptorPoolV1      `json:"release_descriptor_pool,omitempty"`
-	Functions                []InterfaceFunctionContractV1 `json:"functions"`
+	Schema                   string `json:"schema"`
+	Module                   string `json:"module"`
+	ReleaseABI               string `json:"release_abi,omitempty"`
+	OwnerTokenABI            string `json:"owner_token_abi,omitempty"`
+	MemoryCallABI            string `json:"memory_call_abi"`
+	ActorRelationsABI        string `json:"actor_relations_abi"`
+	ActorRelationsSourceAPI  string `json:"actor_relations_source_api"`
+	ActorSystemMessageSchema string `json:"actor_system_message_schema"`
+
+	SupervisorFactoryRegistry     string `json:"supervisor_factory_registry,omitempty"`
+	SupervisorFactoryRuntimeOwner string `json:"supervisor_factory_runtime_owner,omitempty"`
+
+	ReleaseDescriptorPool *ReleaseDescriptorPoolV1      `json:"release_descriptor_pool,omitempty"`
+	Functions             []InterfaceFunctionContractV1 `json:"functions"`
 }
 
 type InterfaceFunctionContractV1 struct {
@@ -142,6 +146,9 @@ func DecodeInterfaceContractBlock(raw []byte) (InterfaceFunctionContractsV1, err
 	if err := validateActorRelationsMetadataV1(report, true); err != nil {
 		return InterfaceFunctionContractsV1{}, err
 	}
+	if err := validateSupervisorFactoryMetadataV1(report, false); err != nil {
+		return InterfaceFunctionContractsV1{}, err
+	}
 	report = canonicalInterfaceContractReport(report)
 	return report, nil
 }
@@ -180,6 +187,9 @@ func ValidateInterfaceContractBlock(
 		)
 	}
 	if err := validateActorRelationsMetadataV1(report, false); err != nil {
+		return err
+	}
+	if err := validateSupervisorFactoryMetadataV1(report, false); err != nil {
 		return err
 	}
 	if strings.TrimSpace(report.Module) == "" {
@@ -300,6 +310,42 @@ func validateActorRelationsMetadataV1(
 	return nil
 }
 
+// BindSupervisorFactoryMetadataV1 marks an interface that declares restart
+// factories or supervisor application specifications. Ordinary interfaces do
+// not gain this requirement.
+func BindSupervisorFactoryMetadataV1(report *InterfaceFunctionContractsV1) {
+	if report == nil {
+		return
+	}
+	report.SupervisorFactoryRegistry = runtimeabi.SupervisorFactoryRegistryPhysicalSHA256V1
+	report.SupervisorFactoryRuntimeOwner = runtimeabi.SupervisorFactoryRuntimeOwnerSHA256V1
+}
+
+func validateSupervisorFactoryMetadataV1(
+	report InterfaceFunctionContractsV1,
+	required bool,
+) error {
+	allEmpty := report.SupervisorFactoryRegistry == "" && report.SupervisorFactoryRuntimeOwner == ""
+	if allEmpty && !required {
+		return nil
+	}
+	if report.SupervisorFactoryRegistry != runtimeabi.SupervisorFactoryRegistryPhysicalSHA256V1 {
+		return fmt.Errorf(
+			"interface Supervisor factory registry %q, want %q",
+			report.SupervisorFactoryRegistry,
+			runtimeabi.SupervisorFactoryRegistryPhysicalSHA256V1,
+		)
+	}
+	if report.SupervisorFactoryRuntimeOwner != runtimeabi.SupervisorFactoryRuntimeOwnerSHA256V1 {
+		return fmt.Errorf(
+			"interface Supervisor factory Runtime owner %q, want %q",
+			report.SupervisorFactoryRuntimeOwner,
+			runtimeabi.SupervisorFactoryRuntimeOwnerSHA256V1,
+		)
+	}
+	return nil
+}
+
 func HasInterfaceContractBlock(raw []byte) bool {
 	return bytes.Contains(raw, []byte(ContractBlockBegin)) ||
 		bytes.Contains(raw, []byte(ContractBlockEnd)) ||
@@ -319,15 +365,17 @@ func canonicalInterfaceContractReport(
 	report InterfaceFunctionContractsV1,
 ) InterfaceFunctionContractsV1 {
 	out := InterfaceFunctionContractsV1{
-		Schema:                   strings.TrimSpace(report.Schema),
-		Module:                   strings.TrimSpace(report.Module),
-		ReleaseABI:               strings.TrimSpace(report.ReleaseABI),
-		OwnerTokenABI:            strings.TrimSpace(report.OwnerTokenABI),
-		MemoryCallABI:            strings.TrimSpace(report.MemoryCallABI),
-		ActorRelationsABI:        strings.TrimSpace(report.ActorRelationsABI),
-		ActorRelationsSourceAPI:  strings.TrimSpace(report.ActorRelationsSourceAPI),
-		ActorSystemMessageSchema: strings.TrimSpace(report.ActorSystemMessageSchema),
-		Functions:                append([]InterfaceFunctionContractV1(nil), report.Functions...),
+		Schema:                        strings.TrimSpace(report.Schema),
+		Module:                        strings.TrimSpace(report.Module),
+		ReleaseABI:                    strings.TrimSpace(report.ReleaseABI),
+		OwnerTokenABI:                 strings.TrimSpace(report.OwnerTokenABI),
+		MemoryCallABI:                 strings.TrimSpace(report.MemoryCallABI),
+		ActorRelationsABI:             strings.TrimSpace(report.ActorRelationsABI),
+		ActorRelationsSourceAPI:       strings.TrimSpace(report.ActorRelationsSourceAPI),
+		ActorSystemMessageSchema:      strings.TrimSpace(report.ActorSystemMessageSchema),
+		SupervisorFactoryRegistry:     strings.TrimSpace(report.SupervisorFactoryRegistry),
+		SupervisorFactoryRuntimeOwner: strings.TrimSpace(report.SupervisorFactoryRuntimeOwner),
+		Functions:                     append([]InterfaceFunctionContractV1(nil), report.Functions...),
 	}
 	if report.ReleaseDescriptorPool != nil {
 		pool := releasecontract.CanonicalReleaseDescriptorPoolV1(
