@@ -97,7 +97,9 @@ checks = {
     "checkpoint_order": contract.get("checkpoint_order") == expected_order,
     "command": contract.get("active_checkpoint_command") == expected_command,
     "count": contract.get("active_checkpoint_config", {}).get("count") == 20,
-    "network": contract.get("active_checkpoint_config", {}).get("network_destination_set") == "none",
+    "network": (
+        contract.get("active_checkpoint_config", {}).get("network_destination_set") == "none"
+    ),
     "seed": contract.get("active_checkpoint_config", {}).get("seed") == "V1-083-P21-SCHEDULER-0001",
     "invariants": set(contract.get("required_invariants", [])) == required_invariants,
     "report_file": contract.get("report_file") == "actor-adversarial-incremental.json",

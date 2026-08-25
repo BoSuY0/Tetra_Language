@@ -26847,6 +26847,12 @@
       "reason": "existing debt"
     },
     {
+      "path": "docs/plans/2026-08-25-tetra-v1-product-orchestration-v107-v1-065-actor-language-api-output-phase-successor.md",
+      "line_hash": "sha256:aa797aff18c8289ecfcfb13e35291c00ef6f2ec3227d60eee950bee8b260fb7f",
+      "length": 364,
+      "reason": "immutable generated authority"
+    },
+    {
       "path": "docs/release/v1_0/technical_decision_ledger.md",
       "line_hash": "sha256:3502c02642693efe3c3b8355d87cfcc93ea4256351f61f9e8589f689a10ca8f1",
       "length": 118,
