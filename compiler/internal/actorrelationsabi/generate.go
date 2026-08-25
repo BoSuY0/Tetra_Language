@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -239,11 +241,14 @@ func generateArtifactsV1(input authorityInputsV1) (artifactsV1, error) {
 		"target":         "linux-x64",
 		"version":        1,
 	}
-	raw, err := json.MarshalIndent(contract, "", "  ")
+	encoded, err := json.Marshal(contract)
 	if err != nil {
 		return artifactsV1{}, err
 	}
-	raw = append(raw, '\n')
+	raw, err := strictjson.Canonicalize(encoded)
+	if err != nil {
+		return artifactsV1{}, err
+	}
 	return artifactsV1{RuntimeABI: source, Schema: raw}, nil
 }
 

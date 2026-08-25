@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/internal/strictjson"
 )
 
 func TestActorRelationGeneratedArtifactsV1(t *testing.T) {
@@ -35,6 +37,10 @@ func TestActorRelationGeneratedArtifactsV1(t *testing.T) {
 	}
 	if err := json.Unmarshal(artifacts.Schema, &contract); err != nil {
 		t.Fatal(err)
+	}
+	canonical, err := strictjson.Canonicalize(artifacts.Schema)
+	if err != nil || !bytes.Equal(canonical, artifacts.Schema) {
+		t.Fatalf("generated schema is not RFC 8785 canonical: %v", err)
 	}
 	if contract.Schema != "tetra.actor.system-message-schema.v1" ||
 		contract.Active != relationActiveSHA256V1 ||

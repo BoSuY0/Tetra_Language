@@ -208,10 +208,10 @@ func validateActorSystemMessages(root string) error {
 		{
 			path: "docs/contracts/actors/system-message-schema.v1.json",
 			required: []string{
-				`"schema": "tetra.actor.system-message-schema.v1"`,
-				`"active_physical_abi_sha256": "2f6799bd477f351a531f97122f986914` +
+				`"schema":"tetra.actor.system-message-schema.v1"`,
+				`"active_physical_abi_sha256":"2f6799bd477f351a531f97122f986914` +
 					`1313a87db690dd0ed9e73e201cf7aee4"`,
-				`"system_events_user_constructible": false`,
+				`"system_events_user_constructible":false`,
 				`"MonitorRecordV1"`,
 				`"SystemEventV1"`,
 			},
