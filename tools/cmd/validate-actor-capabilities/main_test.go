@@ -222,11 +222,10 @@ func TestValidateActorCapabilityRequiresSystemMessageLaneScopedClaim(t *testing.
 
 func TestValidateActorCapabilityRejectsMissingReferencedFile(t *testing.T) {
 	root := repoRoot(t)
-	raw := strings.Replace(
-		validActorCapabilitiesManifestJSON(t),
-		`"docs/spec/actors.md"`,
-		`"docs/spec/missing-actors.md"`,
-		1,
+	raw := actorCapabilitiesFixtureWithDocsRef(
+		t,
+		"docs/spec/actors.md",
+		"docs/spec/missing-actors.md",
 	)
 	path := writeActorCapabilitiesFixture(t, raw)
 	err := validateActorCapabilitiesManifestFile(path, root)
@@ -240,11 +239,10 @@ func TestValidateActorCapabilityRejectsMissingReferencedFile(t *testing.T) {
 
 func TestValidateActorCapabilityRejectsDocsMissingRequiredNonclaimTerms(t *testing.T) {
 	root := repoRoot(t)
-	raw := strings.Replace(
-		validActorCapabilitiesManifestJSON(t),
-		`"docs/spec/actors.md"`,
-		`".github/workflows/ci.yml"`,
-		1,
+	raw := actorCapabilitiesFixtureWithDocsRef(
+		t,
+		"docs/spec/actors.md",
+		".github/workflows/ci.yml",
 	)
 	path := writeActorCapabilitiesFixture(t, raw)
 	err := validateActorCapabilitiesManifestFile(path, root)
@@ -769,6 +767,30 @@ func actorCapabilitiesFixtureWithRequiredNonclaimTerm(
 	terms, _ := manifest["required_nonclaim_terms"].([]any)
 	terms = append(terms, term)
 	manifest["required_nonclaim_terms"] = terms
+	raw, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func actorCapabilitiesFixtureWithDocsRef(t *testing.T, oldPath, newPath string) string {
+	t.Helper()
+	var manifest actorCapabilityManifest
+	if err := json.Unmarshal([]byte(validActorCapabilitiesManifestJSON(t)), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	updated := false
+	for index, path := range manifest.DocsRefs {
+		if path == oldPath {
+			manifest.DocsRefs[index] = newPath
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		t.Fatalf("fixture docs ref %s not found", oldPath)
+	}
 	raw, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
