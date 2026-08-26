@@ -140,6 +140,8 @@ type RelationRuntimeV1 struct {
 	actors              []atomic.Pointer[RelationActorV1]
 	sequence            atomic.Uint64
 	relationCreditLimit uint32
+	remoteLeaseSink     RemoteLeaseCleanupSinkV1
+	remoteMonitorSink   RemoteMonitorControlSinkV1
 }
 
 type LinkResultV1 struct {
@@ -702,6 +704,16 @@ func (runtimeState *RelationRuntimeV1) DemonitorV1(
 			return DemonitorStatusStaleV1, nil
 		}
 		switch state {
+		case runtimeabi.RelationStateReservingV1:
+			if record.OwnerRef == owner.Ref && record.SubjectRef.RouteIndex != 0 &&
+				record.RemoteMonitorToken == [32]byte{} && runtimeState.remoteMonitorSink != nil {
+				return runtimeState.remoteMonitorSink.CancelRemoteMonitorReservingV1(
+					owner,
+					handle,
+					record,
+				)
+			}
+			return DemonitorStatusStaleV1, nil
 		case runtimeabi.RelationStateActiveV1:
 			if !containsRelationIndexV1(owner.monitors[:], handle) {
 				return DemonitorStatusNotFoundV1, nil
@@ -980,6 +992,14 @@ func (runtimeState *RelationRuntimeV1) ExitActorV1(
 	if err := closeRelationAdmissionV1(actor); err != nil {
 		return err
 	}
+	if actor.Root.RemoteLeaseRoot.Load() != 0 {
+		if runtimeState.remoteLeaseSink == nil {
+			return ErrActorRelationCorruptV1
+		}
+		if err := runtimeState.remoteLeaseSink.CloseRemoteLeaseRootV1(actor); err != nil {
+			return err
+		}
+	}
 	for index := range actor.links {
 		handle := runtimeabi.RelationHandleV1(actor.links[index].Load())
 		if handle == 0 {
@@ -1141,6 +1161,15 @@ func (runtimeState *RelationRuntimeV1) ReceiveSystemEventV1(
 		}
 		if err := runtimeState.closeTerminalRelationV1(event.RelationHandle); err != nil {
 			return runtimeabi.SystemEventV1{}, false, err
+		}
+		if event.Kind == uint32(runtimeabi.SystemEventDownV1) &&
+			event.Flags&runtimeabi.SystemEventFlagRemoteV1 != 0 &&
+			runtimeState.remoteMonitorSink != nil {
+			if err := runtimeState.remoteMonitorSink.RemoteMonitorEventConsumedV1(
+				event.RelationHandle,
+			); err != nil {
+				return runtimeabi.SystemEventV1{}, false, err
+			}
 		}
 		if !releaseSystemQueuedCountV1(&actor.Root) {
 			return runtimeabi.SystemEventV1{}, false, ErrActorRelationCorruptV1
@@ -2069,6 +2098,19 @@ func (runtimeState *RelationRuntimeV1) terminalizeMonitorV1(
 	reason runtimeabi.ExitReasonKindV1,
 	code int32,
 ) error {
+	if record.OwnerRef.RouteIndex != 0 && record.SubjectRef.RouteIndex == 0 &&
+		record.RemoteMonitorToken != [32]byte{} {
+		if runtimeState.remoteMonitorSink == nil {
+			return ErrActorRelationCorruptV1
+		}
+		return runtimeState.remoteMonitorSink.TerminalizeRemoteMonitorSubjectV1(
+			record,
+			handle,
+			subject,
+			reason,
+			code,
+		)
+	}
 	_, generation, ok := runtimeState.monitorForHandleV1(handle)
 	if !ok {
 		return ErrActorRelationCorruptV1
@@ -2204,6 +2246,18 @@ func (runtimeState *RelationRuntimeV1) cancelMonitorRecordV1(
 	_, generation, ok := runtimeState.monitorForHandleV1(handle)
 	if !ok {
 		return ErrActorRelationCorruptV1
+	}
+	if record.OwnerRef.RouteIndex == 0 && record.SubjectRef.RouteIndex != 0 &&
+		record.RemoteMonitorToken != [32]byte{} {
+		if runtimeState.remoteMonitorSink == nil {
+			return ErrActorRelationCorruptV1
+		}
+		if err := runtimeState.remoteMonitorSink.QueueRemoteMonitorCancelV1(
+			handle,
+			record,
+		); err != nil {
+			return err
+		}
 	}
 	if !removeRelationIndexV1(owner.monitors[:], record.OwnerIndexSlot, handle) {
 		return ErrActorRelationCorruptV1
