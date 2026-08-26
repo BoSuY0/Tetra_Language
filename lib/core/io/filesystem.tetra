@@ -50,3 +50,32 @@ func directory_depth(path: String) -> Int:
             depth = depth + 1
             in_segment = true
     return depth
+
+func is_permissioned_relative_path(path: String) -> Bool:
+    var saw_byte: Bool = false
+    var first_byte: Bool = true
+    var segment_bytes: Int = 0
+    var segment_all_dots: Bool = true
+    for ch in path:
+        if first_byte:
+            if ch == 47:
+                return false
+            first_byte = false
+        saw_byte = true
+        if ch == 0:
+            return false
+        if ch == 47:
+            if segment_bytes == 2 && segment_all_dots:
+                return false
+            segment_bytes = 0
+            segment_all_dots = true
+        else:
+            segment_bytes = segment_bytes + 1
+            if ch != 46:
+                segment_all_dots = false
+    if !saw_byte:
+        return false
+    return !(segment_bytes == 2 && segment_all_dots)
+
+func is_bounded_permissioned_path(path: String) -> Bool:
+    return core_strings.ascii_len(path) <= 4095 && is_permissioned_relative_path(path)
