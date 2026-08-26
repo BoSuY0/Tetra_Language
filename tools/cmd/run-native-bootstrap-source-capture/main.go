@@ -505,12 +505,12 @@ func executeCapture(
 		return err
 	}
 	defer cas.Close()
-	receipt, err := os.OpenFile(receiptPath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	receipt, err := newWriteOnlyOutput(receiptPath)
 	if err != nil {
 		return err
 	}
 	defer receipt.Close()
-	response, err := os.OpenFile(responsePath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	response, err := newWriteOnlyOutput(responsePath)
 	if err != nil {
 		return err
 	}
@@ -562,7 +562,7 @@ func executeVerifier(
 	defer amdRoot.Close()
 	outputs := make([]*os.File, 0, 4)
 	for _, path := range []string{sourceLock, matrix, trustedRoot, receipt} {
-		file, openErr := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		file, openErr := newWriteOnlyOutput(path)
 		if openErr != nil {
 			closeFiles(outputs)
 			return openErr
@@ -707,7 +707,30 @@ func sealedMemfd(name string, raw []byte) (*os.File, error) {
 		file.Close()
 		return nil, errors.New("sealed input construction failed")
 	}
-	return file, nil
+	readOnlyFD, err := syscall.Open(
+		fmt.Sprintf("/proc/self/fd/%d", file.Fd()),
+		syscall.O_RDONLY|syscall.O_CLOEXEC,
+		0,
+	)
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	readOnly := os.NewFile(uintptr(readOnlyFD), name)
+	if readOnly == nil {
+		_ = syscall.Close(readOnlyFD)
+		file.Close()
+		return nil, errors.New("sealed input read-only reopen failed")
+	}
+	if err := file.Close(); err != nil {
+		readOnly.Close()
+		return nil, err
+	}
+	return readOnly, nil
+}
+
+func newWriteOnlyOutput(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 }
 
 func repositoryRoot() (string, error) {

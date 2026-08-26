@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -142,6 +143,22 @@ func TestSealedMemfdHasAllSeals(t *testing.T) {
 	seals, _, errno := syscall.Syscall(syscall.SYS_FCNTL, file.Fd(), fGetSeals, 0)
 	if errno != 0 || seals&allSeals != allSeals {
 		t.Fatalf("seals=%x errno=%v", seals, errno)
+	}
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, file.Fd(), syscall.F_GETFL, 0)
+	if errno != 0 || int(flags)&syscall.O_ACCMODE != syscall.O_RDONLY {
+		t.Fatalf("sealed input access=%x errno=%v", flags, errno)
+	}
+}
+
+func TestNewWriteOnlyOutputHasRequiredAccess(t *testing.T) {
+	file, err := newWriteOnlyOutput(filepath.Join(t.TempDir(), "output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, file.Fd(), syscall.F_GETFL, 0)
+	if errno != 0 || int(flags)&syscall.O_ACCMODE != syscall.O_WRONLY {
+		t.Fatalf("output access=%x errno=%v", flags, errno)
 	}
 }
 
