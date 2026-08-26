@@ -1,0 +1,894 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"tetra_language/internal/strictjson"
+	"tetra_language/tools/internal/v1roadmapexec/canonical"
+)
+
+const (
+	capabilityID  = "CAP-NATIVE-SOURCE-CAPTURE-V1"
+	profileID     = "native-source-capture-v1"
+	networkPolicy = "DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1"
+
+	recipePath           = "docs/release/v1_0/native-bootstrap-recipe.v4.json"
+	recipeSHA256         = "af8cf55cb148414908613ac07e229a0cc3e0af7629df0e565bd66e21f222e507"
+	recipeID             = "80f1e28f5d6b6257d9702e9373c8182e231b4eeecb1af693239e300313a24483"
+	registryID           = "d01562feb25701f4bff20dd3cd22a58feef5e47203ba30dee5f966e0041e19bd"
+	destinationSetSHA256 = "2dceba8ce1a3b154e577951dba167f325e44ff3cf46566fdda7b1bd286379632"
+	caBundlePath         = "tools/roadmapexec/capsule/ca/ca-bundle.pem"
+	caBundleSHA256       = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
+	caBundleBytes        = 185859
+	keyringSHA256        = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
+	keyringBytes         = 55918
+
+	intelOutput      = "reports/v1_0/provenance/native-toolchain-v16/source-intel"
+	amdOutput        = "reports/v1_0/provenance/native-toolchain-v16/source-amd"
+	sourceLockOutput = "docs/release/v1_0/native-bootstrap-source-lock.v2.json"
+
+	maxReceiptBytes     = 1 << 20
+	maxInputBytes       = 16 << 20
+	sysMemfdCreateAMD64 = 319
+	mfdCloexec          = 0x0001
+	mfdAllowSealing     = 0x0002
+	fAddSeals           = 1033
+	fGetSeals           = 1034
+	fSealSeal           = 0x0001
+	fSealShrink         = 0x0002
+	fSealGrow           = 0x0004
+	fSealWrite          = 0x0008
+)
+
+var allSeals = uintptr(fSealSeal | fSealShrink | fSealGrow | fSealWrite)
+
+type capabilityBinding struct {
+	SiteID                 string `json:"site_id"`
+	IndependenceDomain     string `json:"independence_domain"`
+	DestinationSetSHA256   string `json:"destination_set_sha256"`
+	RecipeID               string `json:"recipe_id"`
+	CommandRegistryID      string `json:"command_registry_id"`
+	NetworkPolicy          string `json:"network_policy"`
+	CredentialAbsenceProof string `json:"credential_absence_proof"`
+	RepositoryAbsenceProof string `json:"repository_absence_proof"`
+	SingleDNSResolution    bool   `json:"single_dns_resolution"`
+}
+
+type capabilityReceipt struct {
+	Schema               string            `json:"schema"`
+	CapabilityID         string            `json:"capability_id"`
+	LeaseID              string            `json:"lease_id"`
+	AttemptID            string            `json:"attempt_id"`
+	Profile              string            `json:"profile"`
+	IssuedAt             string            `json:"issued_at"`
+	ExpiresAt            string            `json:"expires_at"`
+	SingleAttempt        bool              `json:"single_attempt"`
+	CredentialNames      []string          `json:"credential_names"`
+	AuthorizationClasses []string          `json:"authorization_classes"`
+	ReceiptSHA256        string            `json:"receipt_sha256"`
+	Fixture              bool              `json:"fixture"`
+	Binding              capabilityBinding `json:"binding"`
+}
+
+type captureOptions struct {
+	Site, CapabilityReceipt, Keyring, OutputRoot string
+}
+
+type pairOptions struct {
+	IntelRoot, AMDRoot string
+}
+
+type executionReceipt struct {
+	Schema                  string `json:"schema"`
+	Site                    string `json:"site"`
+	CapabilityReceiptSHA256 string `json:"capability_receipt_sha256"`
+	CaptureExecutableSHA256 string `json:"capture_executable_sha256"`
+	RecipeSHA256            string `json:"recipe_sha256"`
+	CABundleSHA256          string `json:"ca_bundle_sha256"`
+	KeyringSHA256           string `json:"keyring_sha256"`
+	CaptureReceiptSHA256    string `json:"capture_receipt_sha256"`
+	ResponseSetSHA256       string `json:"response_set_sha256"`
+	ExecutionID             string `json:"execution_id"`
+}
+
+type pairReceipt struct {
+	Schema                       string `json:"schema"`
+	IntelCapabilityReceiptSHA256 string `json:"intel_capability_receipt_sha256"`
+	AMDCapabilityReceiptSHA256   string `json:"amd_capability_receipt_sha256"`
+	IntelIndependenceDomain      string `json:"intel_independence_domain"`
+	AMDIndependenceDomain        string `json:"amd_independence_domain"`
+	IntelLeaseID                 string `json:"intel_lease_id"`
+	AMDLeaseID                   string `json:"amd_lease_id"`
+	IntelAttemptID               string `json:"intel_attempt_id"`
+	AMDAttemptID                 string `json:"amd_attempt_id"`
+	VerificationExecutableSHA256 string `json:"verification_executable_sha256"`
+	SourceLockSHA256             string `json:"source_lock_sha256"`
+	AuthenticationMatrixSHA256   string `json:"authentication_matrix_sha256"`
+	TrustedRootSHA256            string `json:"trusted_root_sha256"`
+	VerificationReceiptSHA256    string `json:"verification_receipt_sha256"`
+	PairID                       string `json:"pair_id"`
+}
+
+func main() {
+	if err := run(os.Args[1:], time.Now().UTC()); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, now time.Time) error {
+	if len(args) == 0 {
+		return usageError()
+	}
+	switch args[0] {
+	case "capture-site":
+		options, err := parseCaptureOptions(args[1:])
+		if err != nil {
+			return err
+		}
+		return captureSite(options, now)
+	case "verify-pair":
+		options, err := parsePairOptions(args[1:])
+		if err != nil {
+			return err
+		}
+		return verifyPair(options, now)
+	default:
+		return usageError()
+	}
+}
+
+func usageError() error {
+	return errors.New(
+		"usage: run-native-bootstrap-source-capture capture-site " +
+			"--site HOST_I|HOST_A --capability-receipt PATH --keyring PATH " +
+			"--output-root PATH | verify-pair --intel-root PATH --amd-root PATH",
+	)
+}
+
+func parseCaptureOptions(args []string) (captureOptions, error) {
+	if len(args) != 8 || args[0] != "--site" || args[2] != "--capability-receipt" ||
+		args[4] != "--keyring" || args[6] != "--output-root" {
+		return captureOptions{}, usageError()
+	}
+	value := captureOptions{
+		Site: args[1], CapabilityReceipt: args[3], Keyring: args[5], OutputRoot: args[7],
+	}
+	if value.Site != "HOST_I" && value.Site != "HOST_A" {
+		return captureOptions{}, errors.New("CAPABILITY_PROFILE_MISMATCH: site is invalid")
+	}
+	return value, nil
+}
+
+func parsePairOptions(args []string) (pairOptions, error) {
+	if len(args) != 4 || args[0] != "--intel-root" || args[2] != "--amd-root" {
+		return pairOptions{}, usageError()
+	}
+	return pairOptions{IntelRoot: args[1], AMDRoot: args[3]}, nil
+}
+
+func captureSite(options captureOptions, now time.Time) error {
+	repo, err := repositoryRoot()
+	if err != nil {
+		return err
+	}
+	expectedOutput := intelOutput
+	if options.Site == "HOST_A" {
+		expectedOutput = amdOutput
+	}
+	outputRoot, err := exactRepositoryPath(repo, options.OutputRoot, expectedOutput)
+	if err != nil {
+		return err
+	}
+	receiptRaw, receipt, err := loadCapabilityReceipt(
+		options.CapabilityReceipt, options.Site, now, true,
+	)
+	if err != nil {
+		return err
+	}
+	recipe, err := readExactRepositoryInput(repo, recipePath, recipeSHA256, -1)
+	if err != nil {
+		return err
+	}
+	caBundle, err := readExactRepositoryInput(repo, caBundlePath, caBundleSHA256, caBundleBytes)
+	if err != nil {
+		return err
+	}
+	keyring, err := readExactExternalInput(options.Keyring, keyringSHA256, keyringBytes)
+	if err != nil {
+		return err
+	}
+	if err := requireAbsent(outputRoot); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(outputRoot), 0o755); err != nil {
+		return err
+	}
+	if err := os.Mkdir(outputRoot, 0o700); err != nil {
+		return err
+	}
+	casRoot := filepath.Join(outputRoot, "cas")
+	if err := os.Mkdir(casRoot, 0o700); err != nil {
+		return err
+	}
+	capabilityPath := filepath.Join(outputRoot, "capability-receipt.v1.json")
+	if err := writeExclusive(capabilityPath, receiptRaw, 0o600); err != nil {
+		return err
+	}
+	binary, binarySHA, cleanup, err := buildTool(repo, "./tools/cmd/capture-native-bootstrap-sources")
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	capturePath := filepath.Join(outputRoot, "capture-receipt.v2.json")
+	responsePath := filepath.Join(outputRoot, "http-response-set.v1.json")
+	if err := executeCapture(
+		binary, options.Site, recipe, caBundle, keyring, casRoot, capturePath, responsePath,
+	); err != nil {
+		return err
+	}
+	captureSHA, err := digestRegularFile(capturePath)
+	if err != nil {
+		return err
+	}
+	responseSHA, err := digestRegularFile(responsePath)
+	if err != nil {
+		return err
+	}
+	execution := executionReceipt{
+		Schema: "tetra.v1.native-source-capture-execution.v1", Site: options.Site,
+		CapabilityReceiptSHA256: digestBytes(receiptRaw), CaptureExecutableSHA256: binarySHA,
+		RecipeSHA256: recipeSHA256, CABundleSHA256: caBundleSHA256, KeyringSHA256: keyringSHA256,
+		CaptureReceiptSHA256: captureSHA, ResponseSetSHA256: responseSHA,
+	}
+	execution.ExecutionID, err = identity(
+		"tetra.v1.native-source-capture-execution.v1", execution, "execution_id",
+	)
+	if err != nil {
+		return err
+	}
+	if err := writeCanonicalExclusive(
+		filepath.Join(outputRoot, "capture-execution.v1.json"), execution,
+	); err != nil {
+		return err
+	}
+	return writeCanonicalStdout(map[string]any{
+		"schema": "tetra.v1.native-source-capture-run-result.v1", "site": options.Site,
+		"lease_id": receipt.LeaseID, "execution_id": execution.ExecutionID, "status": "PASS",
+	})
+}
+
+func verifyPair(options pairOptions, now time.Time) error {
+	repo, err := repositoryRoot()
+	if err != nil {
+		return err
+	}
+	intelRoot, err := exactRepositoryPath(repo, options.IntelRoot, intelOutput)
+	if err != nil {
+		return err
+	}
+	amdRoot, err := exactRepositoryPath(repo, options.AMDRoot, amdOutput)
+	if err != nil {
+		return err
+	}
+	intelRaw, intel, err := loadCapabilityReceipt(
+		filepath.Join(intelRoot, "capability-receipt.v1.json"), "HOST_I", now, false,
+	)
+	if err != nil {
+		return err
+	}
+	amdRaw, amd, err := loadCapabilityReceipt(
+		filepath.Join(amdRoot, "capability-receipt.v1.json"), "HOST_A", now, false,
+	)
+	if err != nil {
+		return err
+	}
+	if err := validatePairIndependence(intel, amd); err != nil {
+		return err
+	}
+	recipe, err := readExactRepositoryInput(repo, recipePath, recipeSHA256, -1)
+	if err != nil {
+		return err
+	}
+	binary, binarySHA, cleanup, err := buildTool(repo, "./tools/cmd/verify-native-bootstrap-capture")
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	sourceLock, err := exactRepositoryPath(repo, sourceLockOutput, sourceLockOutput)
+	if err != nil {
+		return err
+	}
+	if err := requireAbsent(sourceLock); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(sourceLock), 0o755); err != nil {
+		return err
+	}
+	pairRoot := filepath.Join(intelRoot, "pair-verification")
+	if err := os.Mkdir(pairRoot, 0o700); err != nil {
+		return err
+	}
+	authenticationMatrix := filepath.Join(pairRoot, "source-authentication-matrix.v1.json")
+	trustedRoot := filepath.Join(pairRoot, "sigstore-trusted-root.v1.json")
+	verificationReceipt := filepath.Join(pairRoot, "validation-report.v1.json")
+	if err := executeVerifier(
+		binary,
+		filepath.Join(intelRoot, "capture-receipt.v2.json"),
+		filepath.Join(amdRoot, "capture-receipt.v2.json"),
+		recipe,
+		filepath.Join(intelRoot, "cas"),
+		filepath.Join(amdRoot, "cas"),
+		sourceLock,
+		authenticationMatrix,
+		trustedRoot,
+		verificationReceipt,
+	); err != nil {
+		return err
+	}
+	pair := pairReceipt{
+		Schema:                       "tetra.v1.native-source-capture-capability-pair.v1",
+		IntelCapabilityReceiptSHA256: digestBytes(intelRaw),
+		AMDCapabilityReceiptSHA256:   digestBytes(amdRaw),
+		IntelIndependenceDomain:      intel.Binding.IndependenceDomain,
+		AMDIndependenceDomain:        amd.Binding.IndependenceDomain,
+		IntelLeaseID:                 intel.LeaseID,
+		AMDLeaseID:                   amd.LeaseID,
+		IntelAttemptID:               intel.AttemptID,
+		AMDAttemptID:                 amd.AttemptID,
+		VerificationExecutableSHA256: binarySHA,
+	}
+	for path, target := range map[string]*string{
+		sourceLock:           &pair.SourceLockSHA256,
+		authenticationMatrix: &pair.AuthenticationMatrixSHA256,
+		trustedRoot:          &pair.TrustedRootSHA256,
+		verificationReceipt:  &pair.VerificationReceiptSHA256,
+	} {
+		*target, err = digestRegularFile(path)
+		if err != nil {
+			return err
+		}
+	}
+	pair.PairID, err = identity("tetra.v1.native-source-capture-capability-pair.v1", pair, "pair_id")
+	if err != nil {
+		return err
+	}
+	if err := writeCanonicalExclusive(
+		filepath.Join(pairRoot, "capability-pair.v1.json"), pair,
+	); err != nil {
+		return err
+	}
+	return writeCanonicalStdout(map[string]any{
+		"schema": "tetra.v1.native-source-capture-pair-result.v1", "pair_id": pair.PairID,
+		"source_lock_sha256": pair.SourceLockSHA256, "status": "PASS",
+	})
+}
+
+func validatePairIndependence(intel, amd capabilityReceipt) error {
+	if intel.Binding.SiteID != "HOST_I" || amd.Binding.SiteID != "HOST_A" ||
+		intel.LeaseID == amd.LeaseID || intel.AttemptID == amd.AttemptID ||
+		intel.Binding.IndependenceDomain == amd.Binding.IndependenceDomain {
+		return errors.New("SOURCE_CAPTURE_SITES_NOT_INDEPENDENT")
+	}
+	return nil
+}
+
+func loadCapabilityReceipt(
+	path, site string,
+	now time.Time,
+	requireCurrent bool,
+) ([]byte, capabilityReceipt, error) {
+	raw, err := readBoundedRegular(path, maxReceiptBytes)
+	if err != nil {
+		return nil, capabilityReceipt{}, fmt.Errorf("CAPABILITY_ABSENT: %w", err)
+	}
+	if len(raw) < 2 || raw[len(raw)-1] != '\n' || raw[len(raw)-2] == '\n' {
+		return nil, capabilityReceipt{}, errors.New(
+			"CAPABILITY_PROFILE_MISMATCH: receipt transport is not canonical",
+		)
+	}
+	canonicalRaw, err := canonical.CanonicalizeBounded(raw[:len(raw)-1], maxReceiptBytes)
+	if err != nil || !bytes.Equal(canonicalRaw, raw[:len(raw)-1]) {
+		return nil, capabilityReceipt{}, errors.New(
+			"CAPABILITY_PROFILE_MISMATCH: receipt JSON is not canonical",
+		)
+	}
+	var top map[string]json.RawMessage
+	if err := strictjson.Decode(canonicalRaw, &top, receiptJSONLimits()); err != nil ||
+		!exactKeys(top, []string{
+			"schema", "capability_id", "lease_id", "attempt_id", "profile", "issued_at", "expires_at",
+			"single_attempt", "credential_names", "authorization_classes", "receipt_sha256",
+			"fixture", "binding",
+		}) {
+		return nil, capabilityReceipt{}, errors.New(
+			"CAPABILITY_PROFILE_MISMATCH: receipt fields are invalid",
+		)
+	}
+	var binding map[string]json.RawMessage
+	if err := strictjson.Decode(top["binding"], &binding, receiptJSONLimits()); err != nil ||
+		!exactKeys(binding, []string{
+			"site_id", "independence_domain", "destination_set_sha256", "recipe_id",
+			"command_registry_id",
+			"network_policy", "credential_absence_proof", "repository_absence_proof",
+			"single_dns_resolution",
+		}) {
+		return nil, capabilityReceipt{}, errors.New(
+			"CAPABILITY_PROFILE_MISMATCH: receipt binding fields are invalid",
+		)
+	}
+	var receipt capabilityReceipt
+	if err := strictjson.Decode(canonicalRaw, &receipt, receiptJSONLimits()); err != nil {
+		return nil, capabilityReceipt{}, errors.New(
+			"CAPABILITY_PROFILE_MISMATCH: receipt shape is invalid",
+		)
+	}
+	issued, issuedErr := time.Parse(time.RFC3339, receipt.IssuedAt)
+	expires, expiresErr := time.Parse(time.RFC3339, receipt.ExpiresAt)
+	if issuedErr != nil || expiresErr != nil || !expires.After(issued) ||
+		(requireCurrent && (now.Before(issued) || !now.Before(expires))) {
+		return nil, capabilityReceipt{}, errors.New("CAPABILITY_EXPIRED")
+	}
+	if receipt.Schema != "tetra.external-capability-receipt.v1" ||
+		receipt.CapabilityID != capabilityID || receipt.Profile != profileID ||
+		receipt.Binding.SiteID != site || receipt.LeaseID == "" || receipt.AttemptID == "" ||
+		receipt.Fixture || !receipt.SingleAttempt || len(receipt.CredentialNames) != 0 ||
+		len(receipt.AuthorizationClasses) != 1 ||
+		receipt.AuthorizationClasses[0] != "external-network-read" ||
+		receipt.Binding.IndependenceDomain == "" ||
+		receipt.Binding.DestinationSetSHA256 != destinationSetSHA256 ||
+		receipt.Binding.RecipeID != recipeID || receipt.Binding.CommandRegistryID != registryID ||
+		receipt.Binding.NetworkPolicy != networkPolicy || !receipt.Binding.SingleDNSResolution ||
+		!isSHA256(receipt.Binding.CredentialAbsenceProof) ||
+		!isSHA256(receipt.Binding.RepositoryAbsenceProof) {
+		return nil, capabilityReceipt{}, errors.New("CAPABILITY_PROFILE_MISMATCH")
+	}
+	want, err := capabilityReceiptIdentity(receipt)
+	if err != nil || receipt.ReceiptSHA256 != want {
+		return nil, capabilityReceipt{}, errors.New(
+			"CAPABILITY_PROFILE_MISMATCH: receipt digest is invalid",
+		)
+	}
+	return raw, receipt, nil
+}
+
+func receiptJSONLimits() strictjson.Limits {
+	limits := strictjson.DefaultLimits()
+	limits.MaxInputBytes = maxReceiptBytes
+	return limits
+}
+
+func capabilityReceiptIdentity(receipt capabilityReceipt) (string, error) {
+	receipt.ReceiptSHA256 = ""
+	raw, err := json.Marshal(receipt)
+	if err != nil {
+		return "", err
+	}
+	return digestBytes(append([]byte("tetra.external-capability-receipt.v1\x00"), raw...)), nil
+}
+
+func executeCapture(
+	binary, site string,
+	recipe, caBundle, keyring []byte,
+	casRoot, receiptPath, responsePath string,
+) error {
+	inputs := make([]*os.File, 0, 3)
+	for _, item := range []struct {
+		name string
+		raw  []byte
+	}{{"recipe", recipe}, {"ca", caBundle}, {"keyring", keyring}} {
+		file, err := sealedMemfd(item.name, item.raw)
+		if err != nil {
+			closeFiles(inputs)
+			return err
+		}
+		inputs = append(inputs, file)
+	}
+	defer closeFiles(inputs)
+	cas, err := os.Open(casRoot)
+	if err != nil {
+		return err
+	}
+	defer cas.Close()
+	receipt, err := os.OpenFile(receiptPath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer receipt.Close()
+	response, err := os.OpenFile(responsePath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer response.Close()
+	argv := []string{
+		"--recipe-fd=3", "--ca-bundle-fd=4", "--keyring-fd=5", "--site", site,
+		"--cas-root-fd=6", "--receipt-fd=7", "--response-set-fd=8",
+	}
+	return executeIsolated(
+		binary, argv, []*os.File{inputs[0], inputs[1], inputs[2], cas, receipt, response},
+	)
+}
+
+func executeVerifier(
+	binary, intelReceipt, amdReceipt string,
+	recipe []byte,
+	intelCAS, amdCAS, sourceLock, matrix, trustedRoot, receipt string,
+) error {
+	intelRaw, err := readBoundedRegular(intelReceipt, maxInputBytes)
+	if err != nil {
+		return err
+	}
+	amdRaw, err := readBoundedRegular(amdReceipt, maxInputBytes)
+	if err != nil {
+		return err
+	}
+	inputs := make([]*os.File, 0, 3)
+	for _, item := range []struct {
+		name string
+		raw  []byte
+	}{{"intel-receipt", intelRaw}, {"amd-receipt", amdRaw}, {"recipe", recipe}} {
+		file, createErr := sealedMemfd(item.name, item.raw)
+		if createErr != nil {
+			closeFiles(inputs)
+			return createErr
+		}
+		inputs = append(inputs, file)
+	}
+	defer closeFiles(inputs)
+	intelRoot, err := os.Open(intelCAS)
+	if err != nil {
+		return err
+	}
+	defer intelRoot.Close()
+	amdRoot, err := os.Open(amdCAS)
+	if err != nil {
+		return err
+	}
+	defer amdRoot.Close()
+	outputs := make([]*os.File, 0, 4)
+	for _, path := range []string{sourceLock, matrix, trustedRoot, receipt} {
+		file, openErr := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		if openErr != nil {
+			closeFiles(outputs)
+			return openErr
+		}
+		outputs = append(outputs, file)
+	}
+	defer closeFiles(outputs)
+	argv := []string{
+		"--intel-receipt-fd=3", "--amd-receipt-fd=4", "--recipe-fd=5",
+		"--intel-cas-root-fd=6", "--amd-cas-root-fd=7", "--source-lock-fd=8",
+		"--authentication-matrix-fd=9", "--trusted-root-fd=10", "--receipt-fd=11",
+	}
+	return executeIsolated(binary, argv, []*os.File{
+		inputs[0], inputs[1], inputs[2], intelRoot, amdRoot,
+		outputs[0], outputs[1], outputs[2], outputs[3],
+	})
+}
+
+func executeIsolated(binary string, argv []string, extra []*os.File) error {
+	root, err := os.MkdirTemp(filepath.Dir(binary), "empty-root-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(root)
+	command := exec.Command(binary, argv...)
+	command.Dir = root
+	command.Env = []string{"HOME=/nonexistent", "LANG=C", "LC_ALL=C", "PATH=", "TZ=UTC"}
+	command.ExtraFiles = extra
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("native source-capture child failed: %w", err)
+	}
+	return nil
+}
+
+func buildTool(repo, packagePath string) (string, string, func(), error) {
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		return "", "", func() {}, err
+	}
+	cacheRoot := filepath.Join(repo, ".cache")
+	if err := os.MkdirAll(cacheRoot, 0o700); err != nil {
+		return "", "", func() {}, err
+	}
+	root, err := os.MkdirTemp(cacheRoot, "v1-000a-source-capture-")
+	if err != nil {
+		return "", "", func() {}, err
+	}
+	cleanup := func() { _ = os.RemoveAll(root) }
+	goCache := filepath.Join(root, "gocache")
+	goTmp := filepath.Join(root, "gotmp")
+	if err := os.Mkdir(goCache, 0o700); err != nil {
+		cleanup()
+		return "", "", func() {}, err
+	}
+	if err := os.Mkdir(goTmp, 0o700); err != nil {
+		cleanup()
+		return "", "", func() {}, err
+	}
+	binary := filepath.Join(root, "tool")
+	command := exec.Command(
+		goPath, "build", "-trimpath", "-buildvcs=false", "-mod=readonly",
+		"-o", binary, packagePath,
+	)
+	command.Dir = repo
+	command.Env = replacedEnvironment(os.Environ(), map[string]string{
+		"GOCACHE": goCache, "GOTMPDIR": goTmp, "GOPROXY": "off",
+		"GOSUMDB": "off", "CGO_ENABLED": "0",
+	})
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	if err := command.Run(); err != nil {
+		cleanup()
+		return "", "", func() {}, fmt.Errorf(
+			"build %s: %w: %s", packagePath, err, strings.TrimSpace(stderr.String()),
+		)
+	}
+	digest, err := digestRegularFile(binary)
+	if err != nil {
+		cleanup()
+		return "", "", func() {}, err
+	}
+	return binary, digest, cleanup, nil
+}
+
+func replacedEnvironment(base []string, replacements map[string]string) []string {
+	result := make([]string, 0, len(base)+len(replacements))
+	for _, row := range base {
+		name, _, found := strings.Cut(row, "=")
+		if !found {
+			continue
+		}
+		if _, replaced := replacements[name]; !replaced {
+			result = append(result, row)
+		}
+	}
+	names := make([]string, 0, len(replacements))
+	for name := range replacements {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		result = append(result, name+"="+replacements[name])
+	}
+	return result
+}
+
+func sealedMemfd(name string, raw []byte) (*os.File, error) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		return nil, errors.New("native source capture requires linux/amd64")
+	}
+	label := append([]byte(name), 0)
+	fd, _, errno := syscall.Syscall(
+		sysMemfdCreateAMD64,
+		uintptr(unsafe.Pointer(&label[0])),
+		mfdCloexec|mfdAllowSealing,
+		0,
+	)
+	if errno != 0 {
+		return nil, errno
+	}
+	file := os.NewFile(fd, name)
+	if _, err := file.Write(raw); err != nil {
+		file.Close()
+		return nil, err
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return nil, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		file.Close()
+		return nil, err
+	}
+	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, file.Fd(), fAddSeals, allSeals); errno != 0 {
+		file.Close()
+		return nil, errno
+	}
+	seals, _, errno := syscall.Syscall(syscall.SYS_FCNTL, file.Fd(), fGetSeals, 0)
+	if errno != 0 || seals&allSeals != allSeals {
+		file.Close()
+		return nil, errors.New("sealed input construction failed")
+	}
+	return file, nil
+}
+
+func repositoryRoot() (string, error) {
+	root, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
+		return "", errors.New("current directory is not the repository root")
+	}
+	return root, nil
+}
+
+func exactRepositoryPath(repo, supplied, expected string) (string, error) {
+	if filepath.ToSlash(filepath.Clean(supplied)) != expected {
+		return "", fmt.Errorf("repository locator mismatch: want %s", expected)
+	}
+	path := filepath.Join(repo, filepath.FromSlash(expected))
+	if !within(repo, path) {
+		return "", errors.New("repository locator escaped root")
+	}
+	return path, nil
+}
+
+func readExactRepositoryInput(
+	repo, relative, expectedSHA string,
+	expectedBytes int,
+) ([]byte, error) {
+	path, err := exactRepositoryPath(repo, relative, relative)
+	if err != nil {
+		return nil, err
+	}
+	return readExactInput(path, expectedSHA, expectedBytes)
+}
+
+func readExactExternalInput(path, expectedSHA string, expectedBytes int) ([]byte, error) {
+	if !filepath.IsAbs(path) {
+		return nil, errors.New("external input path must be absolute")
+	}
+	return readExactInput(filepath.Clean(path), expectedSHA, expectedBytes)
+}
+
+func readExactInput(path, expectedSHA string, expectedBytes int) ([]byte, error) {
+	raw, err := readBoundedRegular(path, maxInputBytes)
+	if err != nil {
+		return nil, err
+	}
+	if (expectedBytes >= 0 && len(raw) != expectedBytes) || digestBytes(raw) != expectedSHA {
+		return nil, fmt.Errorf("input identity mismatch: %s", path)
+	}
+	return raw, nil
+}
+
+func readBoundedRegular(path string, limit int64) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
+		info.Size() < 1 || info.Size() > limit {
+		return nil, errors.New("input is not a bounded regular file")
+	}
+	return os.ReadFile(path)
+}
+
+func requireAbsent(path string) error {
+	_, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("output already exists: %s", path)
+}
+
+func writeExclusive(path string, raw []byte, mode fs.FileMode) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.Write(raw)
+	syncErr := file.Sync()
+	closeErr := file.Close()
+	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
+}
+
+func writeCanonicalExclusive(path string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	jcs, err := canonical.Canonicalize(raw)
+	if err != nil {
+		return err
+	}
+	return writeExclusive(path, append(jcs, '\n'), 0o600)
+}
+
+func writeCanonicalStdout(value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	jcs, err := canonical.Canonicalize(raw)
+	if err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(append(jcs, '\n'))
+	return err
+}
+
+func identity(domain string, value any, field string) (string, error) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	var object map[string]any
+	if err := strictjson.DecodeUseNumber(raw, &object, strictjson.DefaultLimits()); err != nil {
+		return "", err
+	}
+	object[field] = ""
+	raw, err = json.Marshal(object)
+	if err != nil {
+		return "", err
+	}
+	jcs, err := canonical.Canonicalize(raw)
+	if err != nil {
+		return "", err
+	}
+	return digestBytes(append([]byte(domain+"\x00"), jcs...)), nil
+}
+
+func exactKeys(value map[string]json.RawMessage, expected []string) bool {
+	if len(value) != len(expected) {
+		return false
+	}
+	want := append([]string(nil), expected...)
+	actual := make([]string, 0, len(value))
+	for key := range value {
+		actual = append(actual, key)
+	}
+	sort.Strings(want)
+	sort.Strings(actual)
+	return strings.Join(want, "\x00") == strings.Join(actual, "\x00")
+}
+
+func digestRegularFile(path string) (string, error) {
+	raw, err := readBoundedRegular(path, 256<<20)
+	if err != nil {
+		return "", err
+	}
+	return digestBytes(raw), nil
+}
+
+func digestBytes(raw []byte) string {
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:])
+}
+
+func isSHA256(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil && value == strings.ToLower(value)
+}
+
+func within(root, path string) bool {
+	relative, err := filepath.Rel(root, path)
+	return err == nil && relative != ".." &&
+		!strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
+func closeFiles(files []*os.File) {
+	for _, file := range files {
+		_ = file.Close()
+	}
+}
