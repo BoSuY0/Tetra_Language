@@ -23,8 +23,8 @@ import (
 	"time"
 	"unsafe"
 
-	"golang.org/x/crypto/openpgp"
-	openpgppacket "golang.org/x/crypto/openpgp/packet"
+	"github.com/ProtonMail/go-crypto/openpgp"
+	openpgppacket "github.com/ProtonMail/go-crypto/openpgp/packet"
 )
 
 const sigstoreTrustFingerprint = "SIGSTORE_TUF_TARGET_SHA256:6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66"
@@ -215,7 +215,7 @@ func TestParseCurrentNativeV16RecipeAsHistorical(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV18Recipe(t *testing.T) {
+func TestParseCurrentNativeV18RecipeAsHistorical(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v5.json",
 	)
@@ -223,7 +223,7 @@ func TestParseActiveCurrentNativeV18Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipe, err := parseActiveRecipe(raw)
+	recipe, err := parseRecipe(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,6 +264,48 @@ func TestParseActiveCurrentNativeV18Recipe(t *testing.T) {
 	inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" + "InRelease"
 	if err != nil || terminal != inReleaseTerminal || len(redirects) != 1 {
 		t.Fatalf("Debian InRelease redirect = %q %#v %v", terminal, redirects, err)
+	}
+}
+
+func TestParseActiveCurrentNativeV20Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v6.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseActiveRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 4 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V20" {
+		t.Fatalf("active recipe decision = %q", recipe.decisionID)
+	}
+	var live *sourceModel
+	for index := range recipe.sources {
+		if recipe.sources[index].sourceID == "SL-LIVE-BOOTSTRAP-9A268C4C" {
+			live = &recipe.sources[index]
+			break
+		}
+	}
+	if live == nil ||
+		stringValue(live.value, "vcs_ref") != "9a268c4c39cae952b268bc86da342be2175f03d4" ||
+		stringValue(live.value, "peeled_commit") != "9a268c4c39cae952b268bc86da342be2175f03d4" ||
+		stringValue(live.value, "tree") != "a1cdd49e41776ce150b790fe18f93c7611a142ae" {
+		t.Fatalf("active live-bootstrap VCS identity = %#v", live)
+	}
+	mutated := cloneMap(t, live.value)
+	mutated["vcs_ref"] = "1111111111111111111111111111111111111111"
+	mutated["row_id"] = objectID(
+		"tetra.release.native-bootstrap-source-row.v2", mutated, "row_id",
+	)
+	if _, err := parseSource(mutated, live.ordinal); err == nil ||
+		!strings.Contains(err.Error(), "mixed Git absence") {
+		t.Fatalf("mismatched direct-commit identity error = %v", err)
 	}
 }
 

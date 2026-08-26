@@ -10,6 +10,8 @@ const (
 	CommandSourceRegistryV3ID = "d01562feb25701f4bff20dd3cd22a58feef5e47203ba30dee5f966e0041e19bd"
 	ExecutableRecipeV5ID      = "f3ec2ce10a21d1e80e1ded9ca3c312f7788a2ff44a436f0d63d43ff90896c35c"
 	CommandSourceRegistryV4ID = "8e64b15157270b3efcafbd865fdd8107252a581f76c29d1eb3c9a1107a53a669"
+	ExecutableRecipeV6ID      = "706dbb7013dc21e01ef36f801b244c79f650661416a53853ab0b0023a5c8b0ca"
+	CommandSourceRegistryV5ID = "89a7f7776d18c08a77c80237eb97d6150a107f5af2a7213f54eda590998c8208"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -64,6 +66,15 @@ func ValidateExecutableRecipeV5(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v5.schema.json",
 		ExecutableRecipeV5ID, CommandSourceRegistryV4ID,
+	)
+}
+
+// ValidateExecutableRecipeV6 verifies the Native V20 live-bootstrap identity
+// repair while preserving the executable topology checks introduced by V16.
+func ValidateExecutableRecipeV6(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v6.schema.json",
+		ExecutableRecipeV6ID, CommandSourceRegistryV5ID,
 	)
 }
 

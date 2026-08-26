@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix = "https://tetra-lang.org/schemas/release/"
-	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V18"
-	commandRegistryID   = contract.CommandSourceRegistryV4ID
-	commandRowID        = "f36f33bdc971a9d0fe4db57339c4e8d6c9477095402f700d23fa31d8c9147dfb"
-	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v5.schema.json"
+	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V20"
+	commandRegistryID   = contract.CommandSourceRegistryV5ID
+	commandRowID        = "8cbda0f07447fac7b32ef2349c0eb0ddbe88667540a60836feca8740b8bec759"
+	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v6.schema.json"
+	v18DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V18"
+	v18RegistryID       = contract.CommandSourceRegistryV4ID
+	v18CommandRowID     = "f36f33bdc971a9d0fe4db57339c4e8d6c9477095402f700d23fa31d8c9147dfb"
+	v18RecipeSchema     = releaseSchemaPrefix + "native-bootstrap-recipe.v5.schema.json"
 	v16DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V16"
 	v16RegistryID       = contract.CommandSourceRegistryV3ID
 	v16CommandRowID     = "2e2ee7a8176e24709d1ee0c7e4d222c9d2f1189dca04bec61a571b8181f583ed"
@@ -343,9 +347,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v5",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v6",
+			planDecisionID: decisionID, planGeneration: 3,
+			executableTopology: true,
+		}
+	case v18RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v18DecisionID, registryID: v18RegistryID,
+			commandRowID:   v18CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v4",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v5",
-			planDecisionID: decisionID, planGeneration: 2,
+			planDecisionID: v18DecisionID, planGeneration: 2,
 			executableTopology: true,
 		}
 	case v16RecipeSchema:
@@ -524,7 +537,8 @@ func validateDerivationParameters(
 		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_origin", "mirror_policy"},
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[kind]
-	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" && expectedDecision == decisionID {
+	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
+		(expectedDecision == decisionID || expectedDecision == v18DecisionID) {
 		required = append(required, "inrelease_redirect_status", "inrelease_terminal_path")
 	}
 	if len(parameters) != len(required) {
@@ -551,7 +565,7 @@ func validateDerivationParameters(
 		}
 		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
 			"InRelease"
-		if expectedDecision == decisionID &&
+		if (expectedDecision == decisionID || expectedDecision == v18DecisionID) &&
 			(parameters["inrelease_redirect_status"] != "302" ||
 				parameters["inrelease_terminal_path"] != inReleaseTerminal) {
 			return errors.New("Debian InRelease redirect authority mismatch")
@@ -662,9 +676,12 @@ func validateRecipeStaticClosure(
 	}
 	if authority.executableTopology {
 		var executableErr error
-		if authority.decisionID == decisionID {
+		switch authority.decisionID {
+		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV6(root, projectedSourceLock(sources, rules))
+		case v18DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV5(root, projectedSourceLock(sources, rules))
-		} else {
+		default:
 			executableErr = contract.ValidateExecutableRecipeV4(root, projectedSourceLock(sources, rules))
 		}
 		if executableErr != nil {
@@ -1095,7 +1112,11 @@ func parseSource(row map[string]any, index int) (sourceModel, error) {
 	gitValues := []string{stringValue(row, "tag_object"), stringValue(row, "peeled_commit"), stringValue(row, "tree")}
 	gitEmpty := gitValues[0] == "" && gitValues[1] == "" && gitValues[2] == ""
 	gitComplete := isHexWidth(gitValues[0], 40) && isHexWidth(gitValues[1], 40) && isHexWidth(gitValues[2], 40)
-	if !gitEmpty && !gitComplete {
+	directCommitComplete := gitValues[0] == "" &&
+		isHexWidth(gitValues[1], 40) && isHexWidth(gitValues[2], 40) &&
+		vcsRef == gitValues[1] &&
+		stringValue(row, "authentication_mode") == "WEBPKI_PLUS_COUNCIL_SHA256_AND_VCS"
+	if !gitEmpty && !gitComplete && !directCommitComplete {
 		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: mixed Git absence")
 	}
 	rawObjects, objectsOK := arrayValue(row, "authentication_objects")
