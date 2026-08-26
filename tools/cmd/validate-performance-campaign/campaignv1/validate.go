@@ -181,6 +181,12 @@ func validateCalibration(profile Profile, pair CalibrationPair) error {
 	return nil
 }
 
+// ValidateCalibrationForProfile applies the frozen calibration policy without
+// exposing the validator's numerical helpers to campaign producers.
+func ValidateCalibrationForProfile(profile Profile, pair CalibrationPair) error {
+	return validateCalibration(profile, pair)
+}
+
 func validateWorkers(profile Profile, memory MemoryObservation) error {
 	if len(memory.WorkerTLSIDs) != profile.Memory.WorkerCount ||
 		len(memory.WorkerTIDs) != profile.Memory.WorkerCount {
