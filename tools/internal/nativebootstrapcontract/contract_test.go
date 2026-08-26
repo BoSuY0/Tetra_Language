@@ -101,6 +101,24 @@ func loadExecutableRecipeFixture(t *testing.T) map[string]any {
 	return document.Value
 }
 
+func loadExecutableRecipeV5Fixture(t *testing.T) map[string]any {
+	t.Helper()
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v5.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := ValidateDocument(
+		raw, SchemaPrefix+"native-bootstrap-recipe.v5.schema.json", 4<<20,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return document.Value
+}
+
 func cloneFixture(t *testing.T, value map[string]any) map[string]any {
 	t.Helper()
 	raw, err := json.Marshal(value)
@@ -241,6 +259,13 @@ func TestValidateExecutableRecipeV4RejectsNonBindingLaneTest(t *testing.T) {
 func TestValidateExecutableRecipeV4AcceptsFrozenTopology(t *testing.T) {
 	recipe := loadExecutableRecipeFixture(t)
 	if err := ValidateExecutableRecipeV4(recipe, sourceLockForRecipe(t, recipe)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateExecutableRecipeV5AcceptsSourceCaptureRepair(t *testing.T) {
+	recipe := loadExecutableRecipeV5Fixture(t)
+	if err := ValidateExecutableRecipeV5(recipe, sourceLockForRecipe(t, recipe)); err != nil {
 		t.Fatal(err)
 	}
 }

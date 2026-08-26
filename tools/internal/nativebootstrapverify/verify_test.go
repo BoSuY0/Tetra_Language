@@ -15,10 +15,10 @@ import (
 	"testing"
 )
 
-func TestValidateRecipeAcceptsActiveV16Topology(t *testing.T) {
+func TestValidateRecipeAcceptsActiveV18Topology(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0",
-		"native-bootstrap-recipe.v4.json",
+		"native-bootstrap-recipe.v5.json",
 	))
 	if err != nil {
 		t.Fatal(err)

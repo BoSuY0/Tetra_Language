@@ -198,12 +198,12 @@ func TestParseCurrentNativeV14StaticRecipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV16Recipe(t *testing.T) {
+func TestParseCurrentNativeV16RecipeAsHistorical(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v4.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipe, err := parseActiveRecipe(raw)
+	recipe, err := parseRecipe(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,59 @@ func TestParseActiveCurrentNativeV16Recipe(t *testing.T) {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
 	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V16" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV18Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v5.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseActiveRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 3 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V18" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
+	}
+	const snapshotPrefix = "/archive/debian/20260715T000000Z/dists/bookworm/main/"
+	for index, expected := range []struct {
+		path, terminal string
+	}{
+		{
+			snapshotPrefix + "binary-all/Packages.xz",
+			"/file/3056ef668e719209f9a93014dd52c4a2e45fc400/" +
+				"743228b0bd99db92c91c5c133952cea0ff0c93a2b5b47a058973f3cab40d6481",
+		},
+		{
+			snapshotPrefix + "binary-amd64/Packages.xz",
+			"/file/efe5b90ec48b9c017922c5aa4996807d0f044064/" +
+				"9e0b5aabb2465b3d2e7a7fe27f9913846277833f7a2826e7767acccff5b588c5",
+		},
+		{
+			snapshotPrefix + "source/Sources.xz",
+			"/file/b5d2189a5f7dd344fab97d8e372bbb852c7644b9/" +
+				"92d11a035571df011f06f28c61cb9825130ef1d92abb2f2e0525e8674dc44af8",
+		},
+	} {
+		source := recipe.sources[index]
+		if source.path != expected.path ||
+			source.terminalPath != expected.terminal ||
+			len(source.value["redirects"].([]any)) != 1 {
+			t.Fatalf("Debian source %d = path:%q terminal:%q", index, source.path, source.terminalPath)
+		}
+	}
+	terminal, redirects, err := debianInReleaseRedirect(&recipe)
+	inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" + "InRelease"
+	if err != nil || terminal != inReleaseTerminal || len(redirects) != 1 {
+		t.Fatalf("Debian InRelease redirect = %q %#v %v", terminal, redirects, err)
 	}
 }
 

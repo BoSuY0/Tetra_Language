@@ -55,32 +55,37 @@ import (
 )
 
 const (
-	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V16"
-	commandRegistryID  = contract.CommandSourceRegistryV3ID
-	commandRowID       = "2e2ee7a8176e24709d1ee0c7e4d222c9d2f1189dca04bec61a571b8181f583ed"
-	recipeSchema       = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v4.schema.json"
-	legacyDecisionID   = "TD-010F-A8-PRODUCT-CAPSULE-V14"
-	legacyRegistryID   = "98e9b73ffa16db58eeebad79f22abbda8bc1f17641d3b31f12b4475e3da35439"
-	legacyCommandRowID = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
-	legacyRecipeSchema = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json"
-	recipeByteLimit    = 256 << 20
-	trustByteLimit     = 16 << 20
-	aggregateByteLimit = uint64(68719476736)
-	frozenCABytes      = 185859
-	frozenCASHA256     = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
-	frozenDebianKeyLen = 55918
-	frozenDebianKeySHA = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
-	frozenInReleaseLen = 151075
-	frozenInReleaseSHA = "77737fa4b34f2693e982cc9ee35736816c35a7778fc2d326cc1bbf5b301fe1aa"
-	debianSignerOne    = "4CB50190207B4758A3F73A796ED0E7B82643E131"
-	debianSignerTwo    = "4D64FEC119C2029067D6E791F8D2585B8783D481"
-	oTmpfile           = 0x410000
-	atEmptyPath        = 0x1000
-	fGetSeals          = 1034
-	fSealSeal          = 0x0001
-	fSealShrink        = 0x0002
-	fSealGrow          = 0x0004
-	fSealWrite         = 0x0008
+	releaseSchemaPrefix = "https://tetra-lang.org/schemas/release/"
+	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V18"
+	commandRegistryID   = contract.CommandSourceRegistryV4ID
+	commandRowID        = "f36f33bdc971a9d0fe4db57339c4e8d6c9477095402f700d23fa31d8c9147dfb"
+	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v5.schema.json"
+	v16DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V16"
+	v16RegistryID       = contract.CommandSourceRegistryV3ID
+	v16CommandRowID     = "2e2ee7a8176e24709d1ee0c7e4d222c9d2f1189dca04bec61a571b8181f583ed"
+	v16RecipeSchema     = releaseSchemaPrefix + "native-bootstrap-recipe.v4.schema.json"
+	legacyDecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V14"
+	legacyRegistryID    = "98e9b73ffa16db58eeebad79f22abbda8bc1f17641d3b31f12b4475e3da35439"
+	legacyCommandRowID  = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
+	legacyRecipeSchema  = releaseSchemaPrefix + "native-bootstrap-recipe.v3.schema.json"
+	recipeByteLimit     = 256 << 20
+	trustByteLimit      = 16 << 20
+	aggregateByteLimit  = uint64(68719476736)
+	frozenCABytes       = 185859
+	frozenCASHA256      = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
+	frozenDebianKeyLen  = 55918
+	frozenDebianKeySHA  = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
+	frozenInReleaseLen  = 151075
+	frozenInReleaseSHA  = "77737fa4b34f2693e982cc9ee35736816c35a7778fc2d326cc1bbf5b301fe1aa"
+	debianSignerOne     = "4CB50190207B4758A3F73A796ED0E7B82643E131"
+	debianSignerTwo     = "4D64FEC119C2029067D6E791F8D2585B8783D481"
+	oTmpfile            = 0x410000
+	atEmptyPath         = 0x1000
+	fGetSeals           = 1034
+	fSealSeal           = 0x0001
+	fSealShrink         = 0x0002
+	fSealGrow           = 0x0004
+	fSealWrite          = 0x0008
 )
 
 type options struct {
@@ -338,6 +343,15 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v4",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v5",
+			planDecisionID: decisionID, planGeneration: 2,
+			executableTopology: true,
+		}
+	case v16RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v16DecisionID, registryID: v16RegistryID,
+			commandRowID:   v16CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v3",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v4",
 			planDecisionID: legacyDecisionID, planGeneration: 1,
@@ -472,7 +486,9 @@ func validateAcquisitionPlan(
 			objectID("tetra.release.source-derivation-rule.v1", rule, "row_id") != stringValue(rule, "row_id") {
 			return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: derivation rule identity")
 		}
-		if err := validateDerivationParameters(expectedKinds[index], parameters, roots); err != nil {
+		if err := validateDerivationParameters(
+			expectedKinds[index], parameters, roots, expectedDecision,
+		); err != nil {
 			return nil, nil, fmt.Errorf("SOURCE_ROW_IDENTITY_MISMATCH: %w", err)
 		}
 		rules[index] = rule
@@ -483,7 +499,11 @@ func validateAcquisitionPlan(
 	return literals, rules, nil
 }
 
-func validateDerivationParameters(kind string, rawParameters, rawRoots []any) error {
+func validateDerivationParameters(
+	kind string,
+	rawParameters, rawRoots []any,
+	expectedDecision string,
+) error {
 	parameters := make(map[string]string, len(rawParameters))
 	for _, raw := range rawParameters {
 		value, ok := raw.(string)
@@ -504,6 +524,9 @@ func validateDerivationParameters(kind string, rawParameters, rawRoots []any) er
 		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_origin", "mirror_policy"},
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[kind]
+	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" && expectedDecision == decisionID {
+		required = append(required, "inrelease_redirect_status", "inrelease_terminal_path")
+	}
 	if len(parameters) != len(required) {
 		return errors.New("unknown or omitted derivation parameter")
 	}
@@ -525,6 +548,13 @@ func validateDerivationParameters(kind string, rawParameters, rawRoots []any) er
 	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" {
 		if parameters["snapshot_origin"] != "https://snapshot.debian.org" || !strings.HasPrefix(parameters["snapshot_prefix"], "/archive/debian/") {
 			return errors.New("Debian snapshot authority mismatch")
+		}
+		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
+			"InRelease"
+		if expectedDecision == decisionID &&
+			(parameters["inrelease_redirect_status"] != "302" ||
+				parameters["inrelease_terminal_path"] != inReleaseTerminal) {
+			return errors.New("Debian InRelease redirect authority mismatch")
 		}
 	}
 	if kind == "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1" &&
@@ -631,10 +661,14 @@ func validateRecipeStaticClosure(
 		return err
 	}
 	if authority.executableTopology {
-		if err := contract.ValidateExecutableRecipeV4(
-			root, projectedSourceLock(sources, rules),
-		); err != nil {
-			return fmt.Errorf("executable recipe closure: %w", err)
+		var executableErr error
+		if authority.decisionID == decisionID {
+			executableErr = contract.ValidateExecutableRecipeV5(root, projectedSourceLock(sources, rules))
+		} else {
+			executableErr = contract.ValidateExecutableRecipeV4(root, projectedSourceLock(sources, rules))
+		}
+		if executableErr != nil {
+			return fmt.Errorf("executable recipe closure: %w", executableErr)
 		}
 	} else {
 		commandRows, _ := arrayValue(root, "command_rows")
@@ -1130,6 +1164,10 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 	byDigest := make(map[string]int)
 	var aggregate uint64
 	var rustSignature map[string]any
+	inReleaseTerminal, inReleaseRedirects, err := debianInReleaseRedirect(recipe)
+	if err != nil {
+		return nil, nil, nil, classifiedError{"SOURCE_ROW_IDENTITY_MISMATCH", err}
+	}
 	for _, source := range recipe.sources {
 		for _, object := range source.authenticationObjects {
 			digest := stringValue(object, "sha256")
@@ -1156,7 +1194,10 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 			} else {
 				var terminalHost, terminalPath string
 				var redirectRows []any
-				if digest == source.expectedSHA256 {
+				if stringValue(object, "object_id") == "AUTH-DEBIAN-BOOKWORM-INRELEASE" {
+					terminalHost, terminalPath = "snapshot.debian.org", inReleaseTerminal
+					redirectRows = inReleaseRedirects
+				} else if digest == source.expectedSHA256 {
 					terminalHost, terminalPath = source.terminalHost, source.terminalPath
 					redirectRows = source.value["redirects"].([]any)
 				}
@@ -1234,6 +1275,37 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 		return staged, observations, nil, classifiedError{"RUST_MANIFEST_SIGNATURE_INVALID", errors.New("terminal Rust signature object absent")}
 	}
 	return staged, observations, rustSignature, nil
+}
+
+func debianInReleaseRedirect(recipe *recipeModel) (string, []any, error) {
+	for _, rule := range recipe.rules {
+		if stringValue(rule, "kind") != "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" {
+			continue
+		}
+		rawParameters, ok := arrayValue(rule, "parameters")
+		if !ok {
+			return "", nil, errors.New("Debian derivation parameters absent")
+		}
+		parameters := make(map[string]string, len(rawParameters))
+		for _, raw := range rawParameters {
+			value, valueOK := raw.(string)
+			name, parameter, found := strings.Cut(value, "=")
+			if !valueOK || !found || name == "" || parameter == "" {
+				return "", nil, errors.New("Debian derivation parameter invalid")
+			}
+			parameters[name] = parameter
+		}
+		terminal := parameters["inrelease_terminal_path"]
+		if parameters["inrelease_redirect_status"] != "302" ||
+			terminal != "/file/736a99b8b096598d48c438eb356bd074fecfbf23/InRelease" {
+			return "", nil, errors.New("Debian InRelease redirect authority absent")
+		}
+		return terminal, []any{map[string]any{
+			"status": json.Number("302"), "source_host": "snapshot.debian.org",
+			"destination_host": "snapshot.debian.org", "destination_path": terminal,
+		}}, nil
+	}
+	return "", nil, errors.New("Debian derivation rule absent")
 }
 
 func requireSourceArchiveStage(source sourceModel, staged []stagedObject, byDigest map[string]int) error {
@@ -2303,7 +2375,7 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sou
 			}
 			rows = append(rows, observationRow(sourceID, redirectOrdinal, identity, response.StatusCode, uint64(len(body)), digestBytes(body)))
 			if redirectOrdinal >= len(redirects) {
-				return stagedObject{}, rows, errors.New("unlisted redirect")
+				return stagedObject{}, rows, fmt.Errorf("unlisted redirect for %s", sourceID)
 			}
 			expected, ok := redirects[redirectOrdinal].(map[string]any)
 			location, locationErr := response.Location()
@@ -3423,7 +3495,8 @@ func verifyDebianSignedIndex(source sourceModel, staged []stagedObject, byDigest
 	var inRelease []byte
 	indexCount := 0
 	inReleaseCount := 0
-	signers := make([]string, 0, 2)
+	keyringCount := 0
+	expectedSigners := debianSignerOne + "+" + debianSignerTwo
 	if len(source.authenticationObjects) != 3 {
 		return errors.New("Debian signed-index authentication closure cardinality")
 	}
@@ -3438,9 +3511,11 @@ func verifyDebianSignedIndex(source sourceModel, staged []stagedObject, byDigest
 			if stage.bytes != source.expectedBytes || stage.sha256 != source.expectedSHA256 || stringValue(object, "signer_fingerprint") != "" {
 				return errors.New("Debian source-index authentication object mismatch")
 			}
-		case "INRELEASE":
+		case "SIGNED_INDEX":
 			inReleaseCount++
-			if stage.bytes != frozenInReleaseLen || stage.sha256 != frozenInReleaseSHA {
+			if stage.bytes != frozenInReleaseLen || stage.sha256 != frozenInReleaseSHA ||
+				stringValue(object, "object_id") != "AUTH-DEBIAN-BOOKWORM-INRELEASE" ||
+				stringValue(object, "signer_fingerprint") != expectedSigners {
 				return errors.New("Debian InRelease identity mismatch")
 			}
 			if inRelease == nil {
@@ -3450,17 +3525,20 @@ func verifyDebianSignedIndex(source sourceModel, staged []stagedObject, byDigest
 					return err
 				}
 			}
-			fingerprint := stringValue(object, "signer_fingerprint")
-			if fingerprint != "" {
-				signers = append(signers, fingerprint)
+		case "KEYRING":
+			keyringCount++
+			if stage.bytes != frozenDebianKeyLen || stage.sha256 != frozenDebianKeySHA ||
+				stringValue(object, "object_id") != "AUTH-DEBIAN-ARCHIVE-KEYRING" ||
+				stringValue(object, "signer_fingerprint") != expectedSigners {
+				return errors.New("Debian keyring identity mismatch")
 			}
 		default:
 			return errors.New("Debian signed-index authentication object kind invalid")
 		}
 	}
-	if indexCount != 1 || inReleaseCount != 2 || len(inRelease) == 0 ||
+	if indexCount != 1 || inReleaseCount != 1 || keyringCount != 1 || len(inRelease) == 0 ||
 		len(keyring) != frozenDebianKeyLen || digestBytes(keyring) != frozenDebianKeySHA ||
-		len(signers) != 2 || signers[0] != debianSignerOne || signers[1] != debianSignerTwo {
+		len(source.authenticationObjects) != 3 {
 		return errors.New("Debian signed-index threshold closure invalid")
 	}
 	block, _ := clearsign.Decode(inRelease)
@@ -3471,7 +3549,7 @@ func verifyDebianSignedIndex(source sourceModel, staged []stagedObject, byDigest
 	if err != nil {
 		return err
 	}
-	for _, fingerprint := range signers {
+	for _, fingerprint := range []string{debianSignerOne, debianSignerTwo} {
 		if err := verifyDetachedOpenPGPBytesWithPolicy(block.Bytes, signatureRaw, keyring, fingerprint, false); err != nil {
 			return err
 		}

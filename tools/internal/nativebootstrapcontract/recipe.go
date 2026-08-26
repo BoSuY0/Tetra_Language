@@ -8,6 +8,8 @@ import (
 const (
 	ExecutableRecipeV4ID      = "80f1e28f5d6b6257d9702e9373c8182e231b4eeecb1af693239e300313a24483"
 	CommandSourceRegistryV3ID = "d01562feb25701f4bff20dd3cd22a58feef5e47203ba30dee5f966e0041e19bd"
+	ExecutableRecipeV5ID      = "f3ec2ce10a21d1e80e1ded9ca3c312f7788a2ff44a436f0d63d43ff90896c35c"
+	CommandSourceRegistryV4ID = "8e64b15157270b3efcafbd865fdd8107252a581f76c29d1eb3c9a1107a53a669"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -50,10 +52,31 @@ func stageSet(values ...string) map[string]struct{} {
 // current source lock. It deliberately does not claim that runtime artifact
 // bindings or external host capabilities already exist.
 func ValidateExecutableRecipeV4(recipe, sourceLock map[string]any) error {
-	if recipe["schema"] != SchemaPrefix+"native-bootstrap-recipe.v4.schema.json" {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v4.schema.json",
+		ExecutableRecipeV4ID, CommandSourceRegistryV3ID,
+	)
+}
+
+// ValidateExecutableRecipeV5 verifies the Native V18 source-capture repair
+// while preserving the executable topology checks introduced by V16.
+func ValidateExecutableRecipeV5(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v5.schema.json",
+		ExecutableRecipeV5ID, CommandSourceRegistryV4ID,
+	)
+}
+
+func validateExecutableRecipe(
+	recipe, sourceLock map[string]any,
+	schema string,
+	recipeID string,
+	registryID string,
+) error {
+	if recipe["schema"] != SchemaPrefix+schema {
 		return errors.New("executable recipe schema mismatch")
 	}
-	if recipe["recipe_id"] != ExecutableRecipeV4ID {
+	if recipe["recipe_id"] != recipeID {
 		return errors.New("executable recipe authority mismatch")
 	}
 	if err := VerifyCount(recipe, "command_row_count", "command_rows", 33); err != nil {
@@ -89,7 +112,7 @@ func ValidateExecutableRecipeV4(recipe, sourceLock map[string]any) error {
 	if err != nil {
 		return errors.New("command registry is absent")
 	}
-	if registry["registry_id"] != CommandSourceRegistryV3ID {
+	if registry["registry_id"] != registryID {
 		return errors.New("command registry authority mismatch")
 	}
 	registryRows, err := Array(registry, "rows")

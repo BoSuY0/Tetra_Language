@@ -93,8 +93,18 @@ func TestVerifyOfficialDebianSignedIndexesWhenRequested(t *testing.T) {
 	objects := func(source []byte) []map[string]any {
 		return []map[string]any{
 			{"kind": "SOURCE_INDEX", "bytes": json.Number(strconv.Itoa(len(source))), "sha256": digestBytes(source), "signer_fingerprint": ""},
-			{"kind": "INRELEASE", "bytes": json.Number(strconv.Itoa(len(inRelease))), "sha256": digestBytes(inRelease), "signer_fingerprint": "4CB50190207B4758A3F73A796ED0E7B82643E131"},
-			{"kind": "INRELEASE", "bytes": json.Number(strconv.Itoa(len(inRelease))), "sha256": digestBytes(inRelease), "signer_fingerprint": "4D64FEC119C2029067D6E791F8D2585B8783D481"},
+			{
+				"kind": "SIGNED_INDEX", "object_id": "AUTH-DEBIAN-BOOKWORM-INRELEASE",
+				"bytes":              json.Number(strconv.Itoa(len(inRelease))),
+				"sha256":             digestBytes(inRelease),
+				"signer_fingerprint": debianSignerOne + "+" + debianSignerTwo,
+			},
+			{
+				"kind": "KEYRING", "object_id": "AUTH-DEBIAN-ARCHIVE-KEYRING",
+				"bytes":              json.Number(strconv.Itoa(len(keyring))),
+				"sha256":             digestBytes(keyring),
+				"signer_fingerprint": debianSignerOne + "+" + debianSignerTwo,
+			},
 		}
 	}
 	for _, fixture := range []struct {
@@ -106,8 +116,12 @@ func TestVerifyOfficialDebianSignedIndexesWhenRequested(t *testing.T) {
 		{"Sources.xz", "/archive/debian/20260715T000000Z/dists/bookworm/main/source/Sources.xz", "92d11a035571df011f06f28c61cb9825130ef1d92abb2f2e0525e8674dc44af8", 9491888},
 	} {
 		sourceRaw := read(filepath.Join(root, fixture.name))
-		staged := []stagedObject{stage(sourceRaw), stage(inRelease)}
-		byDigest := map[string]int{digestBytes(sourceRaw): 0, digestBytes(inRelease): 1}
+		staged := []stagedObject{stage(sourceRaw), stage(inRelease), stage(keyring)}
+		byDigest := map[string]int{
+			digestBytes(sourceRaw): 0,
+			digestBytes(inRelease): 1,
+			digestBytes(keyring):   2,
+		}
 		source := sourceModel{path: fixture.path, expectedBytes: fixture.bytes, expectedSHA256: fixture.sha, authenticationMode: "OPENPGP_THRESHOLD_2_SIGNED_INDEX_V1", authenticationObjects: objects(sourceRaw)}
 		if err := verifyDebianSignedIndex(source, staged, byDigest, keyring); err != nil {
 			t.Fatalf("%s: %v", fixture.name, err)
