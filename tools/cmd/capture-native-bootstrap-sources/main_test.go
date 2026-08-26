@@ -477,6 +477,23 @@ func TestRequireSourceArchiveStageRejectsAuthenticationObjectRoleConfusion(t *te
 	}
 }
 
+func TestNormalizeSourceAuthenticationObjectAsSourceArchive(t *testing.T) {
+	source := sourceModel{expectedSHA256: strings.Repeat("a", 64)}
+	stage := stagedObject{
+		capturedObject: capturedObject{kind: "SOURCE_INDEX", sha256: source.expectedSHA256},
+	}
+	normalizeSourceArchiveStage(source, source.expectedSHA256, &stage)
+	if stage.kind != "SOURCE_ARCHIVE" {
+		t.Fatalf("normalized stage kind = %q", stage.kind)
+	}
+
+	other := stagedObject{capturedObject: capturedObject{kind: "SIGNED_INDEX"}}
+	normalizeSourceArchiveStage(source, strings.Repeat("b", 64), &other)
+	if other.kind != "SIGNED_INDEX" {
+		t.Fatalf("unrelated stage kind = %q", other.kind)
+	}
+}
+
 func TestVerifyDetachedOpenPGPRSAAndRejectMutation(t *testing.T) {
 	data := []byte("signed source bytes\n")
 	keyPacket, signaturePacket, fingerprint := pgpRSAFixture(t, data)

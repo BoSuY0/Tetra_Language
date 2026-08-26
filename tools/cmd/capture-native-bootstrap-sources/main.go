@@ -1208,6 +1208,7 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 			if err != nil {
 				return staged, observations, nil, classifyCaptureError(source, object, err)
 			}
+			normalizeSourceArchiveStage(source, digest, &stage)
 			for _, row := range rows {
 				row["ordinal"] = len(observations)
 				row["attempt"] = len(observations)
@@ -1275,6 +1276,12 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 		return staged, observations, nil, classifiedError{"RUST_MANIFEST_SIGNATURE_INVALID", errors.New("terminal Rust signature object absent")}
 	}
 	return staged, observations, rustSignature, nil
+}
+
+func normalizeSourceArchiveStage(source sourceModel, digest string, stage *stagedObject) {
+	if digest == source.expectedSHA256 {
+		stage.kind = "SOURCE_ARCHIVE"
+	}
 }
 
 func debianInReleaseRedirect(recipe *recipeModel) (string, []any, error) {
