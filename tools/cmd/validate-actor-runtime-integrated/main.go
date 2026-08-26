@@ -12,12 +12,12 @@ import (
 	"go/parser"
 	"go/token"
 	"hash"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/internal/v1roadmapexec/controller"
 )
 
@@ -728,77 +728,11 @@ func writeFramed(writer hash.Hash, value []byte) {
 }
 
 func decodeUniqueJSON(raw []byte, destination any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	value, err := decodeUniqueJSONValue(decoder)
-	if err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("trailing JSON value")
-		}
-		return err
-	}
-	normalized, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(normalized, destination)
-}
-
-func decodeUniqueJSONValue(decoder *json.Decoder) (any, error) {
-	tokenValue, err := decoder.Token()
-	if err != nil {
-		return nil, err
-	}
-	delimiter, isDelimiter := tokenValue.(json.Delim)
-	if !isDelimiter {
-		return tokenValue, nil
-	}
-	switch delimiter {
-	case '{':
-		object := make(map[string]any)
-		for decoder.More() {
-			keyToken, err := decoder.Token()
-			if err != nil {
-				return nil, err
-			}
-			key, ok := keyToken.(string)
-			if !ok {
-				return nil, fmt.Errorf("JSON object key is not a string")
-			}
-			if _, exists := object[key]; exists {
-				return nil, fmt.Errorf("duplicate JSON key %q", key)
-			}
-			value, err := decodeUniqueJSONValue(decoder)
-			if err != nil {
-				return nil, err
-			}
-			object[key] = value
-		}
-		end, err := decoder.Token()
-		if err != nil || end != json.Delim('}') {
-			return nil, fmt.Errorf("unterminated JSON object")
-		}
-		return object, nil
-	case '[':
-		array := make([]any, 0)
-		for decoder.More() {
-			value, err := decodeUniqueJSONValue(decoder)
-			if err != nil {
-				return nil, err
-			}
-			array = append(array, value)
-		}
-		end, err := decoder.Token()
-		if err != nil || end != json.Delim(']') {
-			return nil, fmt.Errorf("unterminated JSON array")
-		}
-		return array, nil
-	default:
-		return nil, fmt.Errorf("unexpected JSON delimiter %q", delimiter)
-	}
+	return strictjson.DecodeExtensible(
+		raw,
+		destination,
+		strictjson.DefaultLimits(),
+	)
 }
 
 func readRegularInsideRoot(root, path string) ([]byte, error) {

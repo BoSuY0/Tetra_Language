@@ -342,11 +342,11 @@
       "generator": "V1-073D",
       "location": "tools/cmd/p74-dual-conformance/main.go",
       "location_kind": "REPOSITORY",
-      "raw_bytes": 20098,
-      "raw_sha256": "265edda1b905ac7294e25fc9f8c90e7142028ad679687b3527ae21f436597794",
+      "raw_bytes": 20006,
+      "raw_sha256": "6e01137ff19ba6a5309fe28754c7cecfd4ed4ff72b7fbebadac34aa144d853db",
       "role": "PRODUCER",
-      "selected_bytes": 20098,
-      "selected_sha256": "265edda1b905ac7294e25fc9f8c90e7142028ad679687b3527ae21f436597794",
+      "selected_bytes": 20006,
+      "selected_sha256": "6e01137ff19ba6a5309fe28754c7cecfd4ed4ff72b7fbebadac34aa144d853db",
       "selector": {
         "capture_kind": "WHOLE_FILE",
         "value": ""
@@ -372,11 +372,11 @@
       "generator": "V1-073E",
       "location": "compiler/internal/actorremoteabi/executable_closure_v1.go",
       "location_kind": "REPOSITORY",
-      "raw_bytes": 16548,
-      "raw_sha256": "78717a15ab77fff2ecce224242c494e6deab67174b9799b0cee07a0a0cdb1bee",
+      "raw_bytes": 15161,
+      "raw_sha256": "aae24554027e7445c40e0e1c3433a81514e3273f40e96610bbf860defa9c9591",
       "role": "PRODUCER",
-      "selected_bytes": 16548,
-      "selected_sha256": "78717a15ab77fff2ecce224242c494e6deab67174b9799b0cee07a0a0cdb1bee",
+      "selected_bytes": 15161,
+      "selected_sha256": "aae24554027e7445c40e0e1c3433a81514e3273f40e96610bbf860defa9c9591",
       "selector": {
         "capture_kind": "WHOLE_FILE",
         "value": ""

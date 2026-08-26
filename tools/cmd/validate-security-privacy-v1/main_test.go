@@ -1,8 +1,10 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +26,48 @@ func TestSecurityPrivacyContractsMatchTD008SP1(t *testing.T) {
 func TestForbiddenIPCReceivePrimitivesRemainAbsent(t *testing.T) {
 	if err := validateForbiddenSourcePrimitives(repositoryRoot(t)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestForbiddenIPCReceivePrimitivesAllowOutputTruncationInspection(t *testing.T) {
+	root := t.TempDir()
+	actornet := filepath.Join(root, "cli", "internal", "actornet")
+	safety := filepath.Join(root, "compiler", "tests", "safety")
+	for _, directory := range []string{actornet, safety} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(actornet, "receive.go")
+	allowed := []byte("package actornet\nimport \"syscall\"\n" +
+		"func truncated(flags int) bool { " +
+		"return flags&syscall.MSG_TRUNC != 0 }\n")
+	if err := os.WriteFile(path, allowed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateForbiddenSourcePrimitives(root); err != nil {
+		t.Fatalf("output MSG_TRUNC inspection was rejected: %v", err)
+	}
+	forbidden := []byte("package actornet\nimport \"syscall\"\n" +
+		"func receive(fd int, data, control []byte) { " +
+		"syscall.Recvmsg(fd, data, control, nil, syscall.MSG_TRUNC) }\n")
+	if err := os.WriteFile(path, forbidden, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := validateForbiddenSourcePrimitives(root)
+	if err == nil || !strings.Contains(err.Error(), "syscall.MSG_TRUNC") {
+		t.Fatalf("input MSG_TRUNC error = %v", err)
+	}
+	aliased := []byte("package actornet\nimport \"syscall\"\n" +
+		"func receive(fd int, data, control []byte) { " +
+		"flags := syscall.MSG_TRUNC; " +
+		"syscall.Recvmsg(fd, data, control, nil, flags) }\n")
+	if err := os.WriteFile(path, aliased, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = validateForbiddenSourcePrimitives(root)
+	if err == nil || !strings.Contains(err.Error(), "syscall.MSG_TRUNC") {
+		t.Fatalf("aliased input MSG_TRUNC error = %v", err)
 	}
 }
 

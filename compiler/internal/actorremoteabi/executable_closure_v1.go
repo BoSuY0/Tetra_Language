@@ -5,14 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"sort"
 	"strings"
+
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -205,17 +205,11 @@ func ValidateExecutableClosureV1(
 		bytes.ContainsRune(raw, '\r') {
 		return nil, errors.New("P74_FRAMING: causal manifest text")
 	}
-	if err := rejectDuplicateJSONV1(raw); err != nil {
-		return nil, err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
 	var manifest CausalManifestV1
-	if err := decoder.Decode(&manifest); err != nil {
+	limits := strictjson.DefaultLimits()
+	limits.MaxInputBytes = maxAuthorityBytesV1
+	if err := strictjson.Decode(raw, &manifest, limits); err != nil {
 		return nil, fmt.Errorf("P74_FRAMING: causal manifest decode: %w", err)
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return nil, errors.New("P74_FRAMING: trailing causal manifest token")
 	}
 	if manifest.Schema != manifestSchemaV1 || manifest.SchemaVersion != 1 ||
 		manifest.TargetID != manifestTargetV1 {
@@ -450,54 +444,6 @@ func edgeLessV1(left, right CausalEdgeV1) bool {
 		return left.To < right.To
 	}
 	return left.Relation < right.Relation
-}
-
-func rejectDuplicateJSONV1(raw []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	return scanJSONV1(decoder, "#")
-}
-
-func scanJSONV1(decoder *json.Decoder, pointer string) error {
-	token, err := decoder.Token()
-	if err != nil {
-		return fmt.Errorf("P74_FRAMING: JSON token at %s: %w", pointer, err)
-	}
-	delimiter, ok := token.(json.Delim)
-	if !ok {
-		return nil
-	}
-	switch delimiter {
-	case '{':
-		keys := make(map[string]struct{})
-		for decoder.More() {
-			keyToken, err := decoder.Token()
-			key, keyOK := keyToken.(string)
-			if err != nil || !keyOK {
-				return errors.New("P74_FRAMING: invalid JSON object key")
-			}
-			if _, duplicate := keys[key]; duplicate {
-				return fmt.Errorf("P74_FRAMING: duplicate JSON key: %s/%s", pointer, key)
-			}
-			keys[key] = struct{}{}
-			if err := scanJSONV1(decoder, pointer+"/"+key); err != nil {
-				return err
-			}
-		}
-		_, err = decoder.Token()
-	case '[':
-		index := uint64(0)
-		for decoder.More() {
-			if err := scanJSONV1(decoder, fmt.Sprintf("%s/%d", pointer, index)); err != nil {
-				return err
-			}
-			index++
-		}
-		_, err = decoder.Token()
-	default:
-		return errors.New("P74_FRAMING: invalid JSON delimiter")
-	}
-	return err
 }
 
 func EncodeBindingRootV1(

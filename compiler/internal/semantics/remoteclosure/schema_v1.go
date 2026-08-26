@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"reflect"
 	"runtime/debug"
@@ -16,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -56,76 +56,10 @@ func DecodeStrictJSONV1(raw []byte, target any) error {
 		bytes.IndexByte(raw, 0) >= 0 || bytes.IndexByte(raw, '\r') >= 0 || !utf8.Valid(raw) {
 		return errors.New("P74_FRAMING: invalid JSON text bytes")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := scanJSONValueV1(decoder, "#"); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		if err == nil {
-			return errors.New("P74_FRAMING: trailing JSON token")
-		}
-		return fmt.Errorf("P74_FRAMING: trailing JSON: %w", err)
-	}
-	strict := json.NewDecoder(bytes.NewReader(raw))
-	strict.UseNumber()
-	strict.DisallowUnknownFields()
-	if err := strict.Decode(target); err != nil {
+	limits := strictjson.DefaultLimits()
+	limits.MaxInputBytes = int(FrozenLimitsV1.OneAuthorityFileBytes)
+	if err := strictjson.DecodeUseNumber(raw, target, limits); err != nil {
 		return fmt.Errorf("P74_FRAMING: strict JSON decode: %w", err)
-	}
-	if strict.Decode(new(any)) != io.EOF {
-		return errors.New("P74_FRAMING: trailing JSON value")
-	}
-	return nil
-}
-
-func scanJSONValueV1(decoder *json.Decoder, pointer string) error {
-	token, err := decoder.Token()
-	if err != nil {
-		return fmt.Errorf("P74_FRAMING: JSON token at %s: %w", pointer, err)
-	}
-	delimiter, isDelimiter := token.(json.Delim)
-	if !isDelimiter {
-		return nil
-	}
-	switch delimiter {
-	case '{':
-		keys := make(map[string]struct{})
-		for decoder.More() {
-			keyToken, err := decoder.Token()
-			if err != nil {
-				return fmt.Errorf("P74_FRAMING: object key at %s: %w", pointer, err)
-			}
-			key, ok := keyToken.(string)
-			if !ok {
-				return fmt.Errorf("P74_FRAMING: non-string object key at %s", pointer)
-			}
-			if _, duplicate := keys[key]; duplicate {
-				return fmt.Errorf("P74_FRAMING: duplicate JSON key at %s/%s", pointer, key)
-			}
-			keys[key] = struct{}{}
-			if err := scanJSONValueV1(decoder, pointer+"/"+key); err != nil {
-				return err
-			}
-		}
-		end, err := decoder.Token()
-		if err != nil || end != json.Delim('}') {
-			return fmt.Errorf("P74_FRAMING: object close at %s", pointer)
-		}
-	case '[':
-		index := 0
-		for decoder.More() {
-			if err := scanJSONValueV1(decoder, fmt.Sprintf("%s/%d", pointer, index)); err != nil {
-				return err
-			}
-			index++
-		}
-		end, err := decoder.Token()
-		if err != nil || end != json.Delim(']') {
-			return fmt.Errorf("P74_FRAMING: array close at %s", pointer)
-		}
-	default:
-		return fmt.Errorf("P74_FRAMING: unexpected JSON delimiter at %s", pointer)
 	}
 	return nil
 }

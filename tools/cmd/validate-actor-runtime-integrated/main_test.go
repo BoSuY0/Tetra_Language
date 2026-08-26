@@ -122,7 +122,7 @@ func TestValidateRuntimeIntegrationRejectsDuplicateReportKey(t *testing.T) {
 	}
 
 	_, err = validateRuntimeIntegration(root, parents)
-	assertIntegrationErrorContains(t, err, "duplicate JSON key")
+	assertIntegrationErrorContains(t, err, "strict JSON duplicate key")
 }
 
 func writeRuntimeIntegrationFixture(t *testing.T) (string, []integrationParentSpec) {

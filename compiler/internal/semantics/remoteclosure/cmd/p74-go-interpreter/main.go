@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -38,7 +37,7 @@ func run(arguments []string) error {
 			return fmt.Errorf("P74_CAPTURE: read fd-set control: %w", readErr)
 		}
 		var set remoteclosure.InheritedFDSetV1
-		if decodeErr := json.Unmarshal(raw, &set); decodeErr != nil {
+		if decodeErr := remoteclosure.DecodeStrictJSONV1(raw, &set); decodeErr != nil {
 			return fmt.Errorf("P74_FRAMING: fd-set control: %w", decodeErr)
 		}
 		stream, summary, err = remoteclosure.RunGoInheritedInterpreterV1(set)

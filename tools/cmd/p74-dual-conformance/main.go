@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"tetra_language/internal/strictjson"
 )
 
 const (
@@ -506,13 +508,10 @@ func readResult(directory string) ([]byte, interpreterSummary, error) {
 		return nil, interpreterSummary{}, fmt.Errorf("P74_FRAMING: read summary: %w", err)
 	}
 	var summary interpreterSummary
-	decoder := json.NewDecoder(bytes.NewReader(summaryRaw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&summary); err != nil {
+	limits := strictjson.DefaultLimits()
+	limits.MaxInputBytes = maxOutcomeBytes
+	if err := strictjson.Decode(summaryRaw, &summary, limits); err != nil {
 		return nil, interpreterSummary{}, fmt.Errorf("P74_FRAMING: summary: %w", err)
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return nil, interpreterSummary{}, errors.New("P74_FRAMING: trailing summary token")
 	}
 	return stream, summary, nil
 }
