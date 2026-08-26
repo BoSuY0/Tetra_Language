@@ -148,7 +148,7 @@ type RemoteMonitorControlSinkV1 interface {
 		handle runtimeabi.RelationHandleV1,
 		record *runtimeabi.MonitorRecordV1,
 	) error
-	TerminalizeRemoteMonitorSubjectV1(
+	TerminalizeClaimedRemoteMonitorSubjectV1(
 		record *runtimeabi.MonitorRecordV1,
 		handle runtimeabi.RelationHandleV1,
 		subject *RelationActorV1,
@@ -815,7 +815,7 @@ func (runtimeState *RemoteMonitorRuntimeV1) RemoteMonitorEventConsumedV1(
 	return nil
 }
 
-func (runtimeState *RemoteMonitorRuntimeV1) TerminalizeRemoteMonitorSubjectV1(
+func (runtimeState *RemoteMonitorRuntimeV1) TerminalizeClaimedRemoteMonitorSubjectV1(
 	record *runtimeabi.MonitorRecordV1,
 	handle runtimeabi.RelationHandleV1,
 	subject *RelationActorV1,
@@ -832,18 +832,13 @@ func (runtimeState *RemoteMonitorRuntimeV1) TerminalizeRemoteMonitorSubjectV1(
 		zeroDigestV1(record.RemoteMonitorToken) {
 		return ErrRemoteMonitorStateV1
 	}
-	active, _ := runtimeabi.EncodeRelationControlV1(
-		runtimeabi.RelationStateActiveV1,
-		runtimeabi.RelationKindMonitorV1,
-		generation,
-	)
 	claimed, _ := runtimeabi.EncodeRelationControlV1(
 		runtimeabi.RelationStateTerminalClaimedV1,
 		runtimeabi.RelationKindMonitorV1,
 		generation,
 	)
-	if !record.Control.CompareAndSwap(active, claimed) {
-		return nil
+	if record.Control.Load() != claimed {
+		return ErrRemoteMonitorStateV1
 	}
 	if !removeRelationIndexV1(subject.incoming[:], record.SubjectIndexSlot, handle) {
 		return ErrActorRelationCorruptV1

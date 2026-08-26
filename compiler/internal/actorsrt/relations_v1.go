@@ -2098,19 +2098,6 @@ func (runtimeState *RelationRuntimeV1) terminalizeMonitorV1(
 	reason runtimeabi.ExitReasonKindV1,
 	code int32,
 ) error {
-	if record.OwnerRef.RouteIndex != 0 && record.SubjectRef.RouteIndex == 0 &&
-		record.RemoteMonitorToken != [32]byte{} {
-		if runtimeState.remoteMonitorSink == nil {
-			return ErrActorRelationCorruptV1
-		}
-		return runtimeState.remoteMonitorSink.TerminalizeRemoteMonitorSubjectV1(
-			record,
-			handle,
-			subject,
-			reason,
-			code,
-		)
-	}
 	_, generation, ok := runtimeState.monitorForHandleV1(handle)
 	if !ok {
 		return ErrActorRelationCorruptV1
@@ -2127,6 +2114,19 @@ func (runtimeState *RelationRuntimeV1) terminalizeMonitorV1(
 	)
 	if !record.Control.CompareAndSwap(active, claimed) {
 		return nil
+	}
+	if record.OwnerRef.RouteIndex != 0 && record.SubjectRef.RouteIndex == 0 &&
+		record.RemoteMonitorToken != [32]byte{} {
+		if runtimeState.remoteMonitorSink == nil {
+			return ErrActorRelationCorruptV1
+		}
+		return runtimeState.remoteMonitorSink.TerminalizeClaimedRemoteMonitorSubjectV1(
+			record,
+			handle,
+			subject,
+			reason,
+			code,
+		)
 	}
 	credit := loadSystemCreditHandleV1(&record.ReservedCredit)
 	owner := runtimeState.creditOwnerV1(credit)
