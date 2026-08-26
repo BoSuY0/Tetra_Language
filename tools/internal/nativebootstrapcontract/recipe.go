@@ -12,6 +12,8 @@ const (
 	CommandSourceRegistryV4ID = "8e64b15157270b3efcafbd865fdd8107252a581f76c29d1eb3c9a1107a53a669"
 	ExecutableRecipeV6ID      = "706dbb7013dc21e01ef36f801b244c79f650661416a53853ab0b0023a5c8b0ca"
 	CommandSourceRegistryV5ID = "89a7f7776d18c08a77c80237eb97d6150a107f5af2a7213f54eda590998c8208"
+	ExecutableRecipeV7ID      = "9fbf2cf5f48909ffc105a85ed80c8350c97c2b68181635a83c7ff7f52e288f23"
+	CommandSourceRegistryV6ID = "56f93c6d239b9d13799a5e44cd6d716dd3b586a65153e72be501db247b72f8ca"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -75,6 +77,15 @@ func ValidateExecutableRecipeV6(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v6.schema.json",
 		ExecutableRecipeV6ID, CommandSourceRegistryV5ID,
+	)
+}
+
+// ValidateExecutableRecipeV7 verifies the Native V21 glibc smart-HTTP mirror
+// repair while preserving the pinned VCS and executable topology checks.
+func ValidateExecutableRecipeV7(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v7.schema.json",
+		ExecutableRecipeV7ID, CommandSourceRegistryV6ID,
 	)
 }
 

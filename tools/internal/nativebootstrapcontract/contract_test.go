@@ -137,6 +137,24 @@ func loadExecutableRecipeV6Fixture(t *testing.T) map[string]any {
 	return document.Value
 }
 
+func loadExecutableRecipeV7Fixture(t *testing.T) map[string]any {
+	t.Helper()
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v7.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := ValidateDocument(
+		raw, SchemaPrefix+"native-bootstrap-recipe.v7.schema.json", 4<<20,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return document.Value
+}
+
 func cloneFixture(t *testing.T, value map[string]any) map[string]any {
 	t.Helper()
 	raw, err := json.Marshal(value)
@@ -291,6 +309,13 @@ func TestValidateExecutableRecipeV5AcceptsSourceCaptureRepair(t *testing.T) {
 func TestValidateExecutableRecipeV6AcceptsLiveBootstrapIdentityRepair(t *testing.T) {
 	recipe := loadExecutableRecipeV6Fixture(t)
 	if err := ValidateExecutableRecipeV6(recipe, sourceLockForRecipe(t, recipe)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateExecutableRecipeV7AcceptsGlibcMirrorRepair(t *testing.T) {
+	recipe := loadExecutableRecipeV7Fixture(t)
+	if err := ValidateExecutableRecipeV7(recipe, sourceLockForRecipe(t, recipe)); err != nil {
 		t.Fatal(err)
 	}
 }

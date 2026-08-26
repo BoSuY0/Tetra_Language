@@ -267,7 +267,7 @@ func TestParseCurrentNativeV18RecipeAsHistorical(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV20Recipe(t *testing.T) {
+func TestParseCurrentNativeV20RecipeAsHistorical(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v6.json",
 	)
@@ -275,7 +275,7 @@ func TestParseActiveCurrentNativeV20Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipe, err := parseActiveRecipe(raw)
+	recipe, err := parseRecipe(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,6 +306,42 @@ func TestParseActiveCurrentNativeV20Recipe(t *testing.T) {
 	if _, err := parseSource(mutated, live.ordinal); err == nil ||
 		!strings.Contains(err.Error(), "mixed Git absence") {
 		t.Fatalf("mismatched direct-commit identity error = %v", err)
+	}
+}
+
+func TestParseActiveCurrentNativeV21Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v7.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseActiveRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 5 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V21" {
+		t.Fatalf("active recipe decision = %q", recipe.decisionID)
+	}
+	var glibc *sourceModel
+	for index := range recipe.sources {
+		if recipe.sources[index].sourceID == "SL-GLIBC-GIT-1C9988E" {
+			glibc = &recipe.sources[index]
+			break
+		}
+	}
+	if glibc == nil || glibc.origin != "https://github.com" ||
+		glibc.path != "/bminor/glibc.git" || glibc.terminalHost != "github.com" ||
+		glibc.terminalPath != "/bminor/glibc.git" ||
+		stringValue(glibc.value, "vcs_repository") != "https://github.com/bminor/glibc.git" ||
+		stringValue(glibc.value, "tag_object") != "5d3654a1b7dccb7959df975ab26868612dbcd24e" ||
+		stringValue(glibc.value, "peeled_commit") != "1c9988e52540c844928c6d93ff45305adc2c24a0" ||
+		stringValue(glibc.value, "tree") != "0fa358553eb3ed41bbebeea5ea153b53b63b75d3" {
+		t.Fatalf("active glibc mirror identity = %#v", glibc)
 	}
 }
 
