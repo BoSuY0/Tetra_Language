@@ -12,6 +12,28 @@ pub mod seccomp_materialize;
 #[path = "workers.rs"]
 pub mod workers;
 
+#[cfg(tetra_v1_070)]
+#[path = "local_ipc.rs"]
+pub mod local_ipc;
+#[cfg(tetra_v1_071)]
+#[path = "membership.rs"]
+pub mod membership;
+#[cfg(tetra_v1_072)]
+#[path = "delivery.rs"]
+pub mod delivery;
+#[cfg(tetra_v1_073_handoff)]
+#[path = "credential_handoff.rs"]
+pub mod credential_handoff;
+#[cfg(tetra_v1_073_signer)]
+#[path = "locked_signer.rs"]
+pub mod locked_signer;
+#[cfg(tetra_v1_073_tls)]
+#[path = "transport_security.rs"]
+pub mod transport_security;
+#[cfg(tetra_v1_073r)]
+#[path = "remote_lifecycle.rs"]
+pub mod remote_lifecycle;
+
 pub const SUBSTRATE_ABI_VERSION: u32 = 1;
 pub const NETWORK_ADMISSION_CLOSED: bool = true;
 pub const PRODUCTION_NETWORK_SEMANTICS: bool = false;
