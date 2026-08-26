@@ -1,0 +1,19 @@
+{
+  "schema": "tetra.actors.actor-broker-toolchain-closure.v1",
+  "task_id": "V1-069C",
+  "claim_scope": "IMPLEMENTATION_AVAILABILITY_ONLY",
+  "lane_kind": "ACTOR_BROKER_NATIVE",
+  "lock_path": "docs/release/v1_0/toolchain-lock.v2.json",
+  "lock_sha256": null,
+  "lane_row_id": null,
+  "network_policy": "NO_SOCKET",
+  "source_count": 0,
+  "sources": [],
+  "vendor_tree_sha256": null,
+  "patch_tree_sha256": null,
+  "clean_root_count": 0,
+  "status": "NOT_RUN",
+  "promotable": false,
+  "authority": "NONAUTHORITY_FOR_V1_104",
+  "next_phase": "V1-069C_EVIDENCE"
+}

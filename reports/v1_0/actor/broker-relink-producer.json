@@ -1,0 +1,19 @@
+{
+  "schema": "tetra.actors.actor-broker-relink.v1",
+  "task_id": "V1-069C",
+  "claim_scope": "IMPLEMENTATION_AVAILABILITY_ONLY",
+  "baseline": null,
+  "mutation": null,
+  "changed_fields": [
+    "source_sha256",
+    "object_sha256",
+    "note_sha256",
+    "link_map_row_sha256",
+    "image_sha256"
+  ],
+  "semantic_fields_equal": false,
+  "status": "NOT_RUN",
+  "promotable": false,
+  "authority": "NONAUTHORITY_FOR_V1_104",
+  "next_phase": "V1-069C_EVIDENCE"
+}

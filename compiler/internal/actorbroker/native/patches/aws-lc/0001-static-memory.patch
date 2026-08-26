@@ -1,0 +1,25 @@
+From: Tetra v1 native substrate
+Subject: [PATCH] crypto: bind allocation to Tetra broker arena v2
+
+diff --git a/crypto/mem_tetra.c b/crypto/mem_tetra.c
+new file mode 100644
+--- /dev/null
++++ b/crypto/mem_tetra.c
+@@ -0,0 +1,17 @@
++#include <stddef.h>
++
++extern void *tetra_broker_malloc_v2 (size_t);
++extern void *tetra_broker_calloc_v2 (size_t, size_t);
++extern void *tetra_broker_realloc_v2 (void *, size_t);
++extern void tetra_broker_free_v2 (void *);
++
++void *OPENSSL_malloc (size_t bytes) { return tetra_broker_malloc_v2 (bytes); }
++void *OPENSSL_calloc (size_t count, size_t bytes)
++{
++  return tetra_broker_calloc_v2 (count, bytes);
++}
++void *OPENSSL_realloc (void *pointer, size_t bytes)
++{
++  return tetra_broker_realloc_v2 (pointer, bytes);
++}
++void OPENSSL_free (void *pointer) { tetra_broker_free_v2 (pointer); }

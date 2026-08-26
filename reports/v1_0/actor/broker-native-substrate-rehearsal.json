@@ -1,0 +1,14 @@
+{
+  "schema": "tetra.actors.broker-native-substrate-rehearsal.v1",
+  "task_id": "V1-069C",
+  "claim_scope": "IMPLEMENTATION_AVAILABILITY_ONLY",
+  "toolchain_lock": "PENDING_V1_000_EVIDENCE",
+  "lane_kind": "ACTOR_BROKER_NATIVE",
+  "network_policy": "NO_SOCKET",
+  "clean_root_count": 0,
+  "outputs_equal": false,
+  "status": "NOT_RUN",
+  "promotable": false,
+  "authority": "NONAUTHORITY_FOR_V1_104",
+  "next_phase": "V1-069C_EVIDENCE"
+}

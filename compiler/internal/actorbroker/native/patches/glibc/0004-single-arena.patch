@@ -1,0 +1,21 @@
+From: Tetra v1 native substrate
+Subject: [PATCH 4/5] malloc: close broker allocation onto one arena
+
+diff --git a/malloc/tetra-single-arena.h b/malloc/tetra-single-arena.h
+new file mode 100644
+--- /dev/null
++++ b/malloc/tetra-single-arena.h
+@@ -0,0 +1,13 @@
++#ifndef _TETRA_SINGLE_ARENA_H
++#define _TETRA_SINGLE_ARENA_H 1
++
++#define TETRA_BROKER_ARENA_BYTES_V2 UINT64_C (268435456)
++#define TETRA_BROKER_DOMAIN_ROWS_V2 2306
++#define TETRA_BROKER_DESCRIPTOR_ROWS_V2 64489
++
++/* GLIBC_MAIN_TLS is the only pre-allocator construction slice. A second
++   early allocation and every post-READY backing syscall fail closed. */
++void *__tetra_glibc_main_tls_allocate_v2 (size_t, size_t);
++void __tetra_glibc_main_tls_close_v2 (void);
++
++#endif
