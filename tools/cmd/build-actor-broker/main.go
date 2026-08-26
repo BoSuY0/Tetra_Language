@@ -115,6 +115,40 @@ type buildOptions struct {
 	Network     string
 	DoubleClean bool
 	Out         string
+	PublishRoot string
+}
+
+var finalOutputNames = []string{
+	"tetra-actor-broker",
+	"actor-broker-selected-objects.json",
+	"actor-broker-link.map",
+	"actor-broker-relink.json",
+	"actor-broker-source-offer.json",
+	"tetra-actor-broker-relink-v1.tar.gz",
+}
+
+type finalOutputObservation struct {
+	Ordinal int    `json:"ordinal"`
+	Path    string `json:"path"`
+	Mode    uint32 `json:"mode"`
+	Bytes   int64  `json:"bytes"`
+	SHA256  string `json:"sha256"`
+}
+
+type finalMaterializationReceipt struct {
+	Schema            string                   `json:"schema"`
+	TaskID            string                   `json:"task_id"`
+	ClaimScope        string                   `json:"claim_scope"`
+	ToolchainLock     string                   `json:"toolchain_lock_sha256"`
+	LaneRowID         string                   `json:"lane_row_id"`
+	NetworkPolicy     string                   `json:"network_policy"`
+	CleanRootCount    int                      `json:"clean_root_count"`
+	Outputs           []finalOutputObservation `json:"outputs"`
+	OutputsEqual      bool                     `json:"outputs_equal"`
+	Status            string                   `json:"status"`
+	Promotable        bool                     `json:"promotable"`
+	Authority         string                   `json:"authority"`
+	ResidualNonclaims []string                 `json:"residual_nonclaims"`
 }
 
 func substrateContract() substrateLimits {
@@ -208,7 +242,14 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	return rehearse(repo, o.Out, raw, lane)
+	switch o.Phase {
+	case "substrate":
+		return rehearse(repo, o.Out, raw, lane)
+	case "final":
+		return materializeFinal(repo, o.Out, o.PublishRoot, raw, lane)
+	default:
+		return errors.New("unsupported broker build phase")
+	}
 }
 
 func parseOptions(args []string) (buildOptions, error) {
@@ -220,12 +261,25 @@ func parseOptions(args []string) (buildOptions, error) {
 	flags.StringVar(&o.Network, "network", "", "")
 	flags.BoolVar(&o.DoubleClean, "double-clean", false, "")
 	flags.StringVar(&o.Out, "out", "", "")
+	flags.StringVar(&o.PublishRoot, "publish-root", "", "")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return o, errors.New("invalid build-actor-broker argument grammar")
 	}
-	if o.Lock == "" || o.Phase != "substrate" || o.Network != "deny" ||
-		!o.DoubleClean || o.Out == "" {
-		return o, errors.New("substrate requires lock, network deny, double-clean, and out")
+	if o.Lock == "" || o.Network != "deny" || !o.DoubleClean ||
+		o.Out == "" || !filepath.IsAbs(o.Out) {
+		return o, errors.New("build requires lock, network deny, double-clean, and absolute out")
+	}
+	switch o.Phase {
+	case "substrate":
+		if o.PublishRoot != "" {
+			return o, errors.New("substrate does not accept publish-root")
+		}
+	case "final":
+		if o.PublishRoot == "" {
+			return o, errors.New("final requires publish-root")
+		}
+	default:
+		return o, errors.New("phase must be substrate or final")
 	}
 	return o, nil
 }
@@ -242,7 +296,14 @@ func rehearse(repo, out string, lockRaw []byte, lane toolchainLane) error {
 	}()
 	observations := make([]buildObservation, 0, 2)
 	for ordinal, alias := range []string{"root-a", "root-b"} {
-		observation, err := runCleanRoot(repo, out, alias, ordinal, lane)
+		observation, _, err := runCleanRoot(
+			repo,
+			out,
+			alias,
+			ordinal,
+			"substrate",
+			lane,
+		)
 		if err != nil {
 			return err
 		}
@@ -285,20 +346,336 @@ func rehearse(repo, out string, lockRaw []byte, lane toolchainLane) error {
 	return nil
 }
 
+func materializeFinal(
+	repo string,
+	out string,
+	publishRoot string,
+	lockRaw []byte,
+	lane toolchainLane,
+) error {
+	if err := validateFinalLane(lane); err != nil {
+		return err
+	}
+	if !filepath.IsAbs(publishRoot) {
+		publishRoot = filepath.Join(repo, publishRoot)
+	}
+	publishRoot = filepath.Clean(publishRoot)
+	wantPublishRoot := filepath.Join(repo, "reports", "v1_0", "actors")
+	if publishRoot != wantPublishRoot {
+		return errors.New("final publish-root must be reports/v1_0/actors")
+	}
+	if err := os.Mkdir(out, 0o700); err != nil {
+		return fmt.Errorf("create private final root: %w", err)
+	}
+	removeOnFailure := true
+	defer func() {
+		if removeOnFailure {
+			_ = os.RemoveAll(out)
+		}
+	}()
+
+	rootOutputs := make([]string, 0, 2)
+	for ordinal, alias := range []string{"root-a", "root-b"} {
+		_, outputRoot, err := runCleanRoot(
+			repo,
+			out,
+			alias,
+			ordinal,
+			"final",
+			lane,
+		)
+		if err != nil {
+			return err
+		}
+		rootOutputs = append(rootOutputs, outputRoot)
+	}
+	left, err := observeFinalOutputs(rootOutputs[0])
+	if err != nil {
+		return err
+	}
+	right, err := observeFinalOutputs(rootOutputs[1])
+	if err != nil {
+		return err
+	}
+	if !equalFinalOutputs(left, right) {
+		return errors.New("two clean roots produced different final broker artifacts")
+	}
+	lockSum := sha256.Sum256(lockRaw)
+	receipt := finalMaterializationReceipt{
+		Schema:         "tetra.actors.broker-final-materialization.v1",
+		TaskID:         "V1-074",
+		ClaimScope:     "FINAL_MATERIALIZATION",
+		ToolchainLock:  hex.EncodeToString(lockSum[:]),
+		LaneRowID:      lane.RowID,
+		NetworkPolicy:  lane.NetworkPolicy,
+		CleanRootCount: 2,
+		Outputs:        left,
+		OutputsEqual:   true,
+		Status:         "PASS",
+		Promotable:     false,
+		Authority:      "NONAUTHORITY_FOR_V1_104",
+		ResidualNonclaims: []string{
+			"NO_INDEPENDENT_RELINK_REPLAY",
+			"NO_EXTERNAL_PUBLICATION",
+		},
+	}
+	encoded, err := json.MarshalIndent(receipt, "", "  ")
+	if err != nil {
+		return err
+	}
+	encoded = append(encoded, '\n')
+	if err := os.WriteFile(
+		filepath.Join(out, "broker-final-materialization.json"),
+		encoded,
+		0o600,
+	); err != nil {
+		return err
+	}
+	if err := publishFinalOutputs(rootOutputs[0], publishRoot, left); err != nil {
+		return err
+	}
+	removeOnFailure = false
+	return nil
+}
+
+func validateFinalLane(lane toolchainLane) error {
+	if lane.RelinkContract != "ACTOR_BROKER_RELINK_V1" {
+		return errors.New("ACTOR_BROKER_NATIVE final relink contract differs")
+	}
+	if !equalStrings(lane.Outputs, finalOutputNames) {
+		return errors.New("ACTOR_BROKER_NATIVE final output contract differs")
+	}
+	if !containsString(lane.DirectConsumers, "V1-074") {
+		return errors.New("ACTOR_BROKER_NATIVE final consumer V1-074 is absent")
+	}
+	phaseBound := containsString(lane.Argv, "${TETRA_PRODUCT_PHASE}")
+	for _, row := range lane.Environment {
+		phaseBound = phaseBound || row.Value == "${TETRA_PRODUCT_PHASE}"
+	}
+	if !phaseBound {
+		return errors.New("ACTOR_BROKER_NATIVE producer does not bind product phase")
+	}
+	return nil
+}
+
+func observeFinalOutputs(root string) ([]finalOutputObservation, error) {
+	seen := map[string]bool{}
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if path == root {
+			return nil
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		relative = filepath.ToSlash(relative)
+		if strings.Contains(relative, "/") || entry.IsDir() ||
+			entry.Type()&os.ModeSymlink != 0 || !entry.Type().IsRegular() {
+			return fmt.Errorf("final broker output is not a root regular file: %s", relative)
+		}
+		if seen[relative] {
+			return fmt.Errorf("duplicate final broker output: %s", relative)
+		}
+		seen[relative] = true
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(seen) != len(finalOutputNames) {
+		return nil, errors.New("final broker output count differs")
+	}
+	observations := make([]finalOutputObservation, 0, len(finalOutputNames))
+	for ordinal, name := range finalOutputNames {
+		if !seen[name] {
+			return nil, fmt.Errorf("final broker output is absent: %s", name)
+		}
+		path := filepath.Join(root, name)
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		digest, err := hashFile(path)
+		if err != nil {
+			return nil, err
+		}
+		observations = append(observations, finalOutputObservation{
+			Ordinal: ordinal,
+			Path:    name,
+			Mode:    uint32(info.Mode().Perm()),
+			Bytes:   info.Size(),
+			SHA256:  digest,
+		})
+	}
+	return observations, nil
+}
+
+func equalFinalOutputs(left, right []finalOutputObservation) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
+}
+
+func publishFinalOutputs(
+	sourceRoot string,
+	publishRoot string,
+	observations []finalOutputObservation,
+) error {
+	if err := os.MkdirAll(publishRoot, 0o755); err != nil {
+		return err
+	}
+	for _, observation := range observations {
+		if _, err := os.Lstat(filepath.Join(publishRoot, observation.Path)); err == nil {
+			return fmt.Errorf("final broker output already exists: %s", observation.Path)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	stage, err := os.MkdirTemp(publishRoot, ".actor-broker-final-stage-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	for _, observation := range observations {
+		if err := copyFinalOutput(
+			filepath.Join(sourceRoot, observation.Path),
+			filepath.Join(stage, observation.Path),
+			fs.FileMode(observation.Mode),
+		); err != nil {
+			return err
+		}
+	}
+	published := make([]string, 0, len(observations))
+	defer func() {
+		for _, path := range published {
+			_ = os.Remove(path)
+		}
+	}()
+	for _, observation := range observations {
+		source := filepath.Join(stage, observation.Path)
+		destination := filepath.Join(publishRoot, observation.Path)
+		if err := os.Link(source, destination); err != nil {
+			return err
+		}
+		published = append(published, destination)
+	}
+	for _, observation := range observations {
+		path := filepath.Join(publishRoot, observation.Path)
+		digest, err := hashFile(path)
+		info, statErr := os.Stat(path)
+		if err != nil || statErr != nil || digest != observation.SHA256 ||
+			info.Size() != observation.Bytes ||
+			uint32(info.Mode().Perm()) != observation.Mode {
+			return fmt.Errorf("published final broker output differs: %s", observation.Path)
+		}
+	}
+	if err := syncDirectory(publishRoot); err != nil {
+		return err
+	}
+	published = nil
+	return nil
+}
+
+func copyFinalOutput(source, destination string, mode fs.FileMode) error {
+	input, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	output, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	removeOnFailure := true
+	defer func() {
+		_ = output.Close()
+		if removeOnFailure {
+			_ = os.Remove(destination)
+		}
+	}()
+	if _, err := io.Copy(output, input); err != nil {
+		return err
+	}
+	if err := output.Chmod(mode); err != nil {
+		return err
+	}
+	if err := output.Sync(); err != nil {
+		return err
+	}
+	if err := output.Close(); err != nil {
+		return err
+	}
+	removeOnFailure = false
+	return nil
+}
+
+func hashFile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func syncDirectory(path string) error {
+	directory, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer directory.Close()
+	return directory.Sync()
+}
+
+func equalStrings(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
+}
+
 func runCleanRoot(
 	repo string,
 	outer string,
 	alias string,
 	ordinal int,
+	phase string,
 	lane toolchainLane,
-) (buildObservation, error) {
+) (buildObservation, string, error) {
 	root := filepath.Join(outer, alias)
 	buildRoot := filepath.Join(root, "build")
 	outputRoot := filepath.Join(root, "output")
 	cargoHome := filepath.Join(root, "cargo-home")
 	for _, path := range []string{buildRoot, outputRoot, cargoHome} {
 		if err := os.MkdirAll(path, 0o700); err != nil {
-			return buildObservation{}, err
+			return buildObservation{}, "", err
 		}
 	}
 	replacements := map[string]string{
@@ -309,17 +686,18 @@ func runCleanRoot(
 		"${TETRA_CARGO_HOME}":      cargoHome,
 		"${TETRA_NETWORK}":         "deny",
 		"${TETRA_JOBS}":            "1",
+		"${TETRA_PRODUCT_PHASE}":   phase,
 	}
 	argv, err := expandAll(lane.Argv, replacements)
 	if err != nil || len(argv) == 0 || !filepath.IsAbs(argv[0]) {
-		return buildObservation{}, errors.New("locked producer argv is not absolute and closed")
+		return buildObservation{}, "", errors.New("locked producer argv is not absolute and closed")
 	}
 	environment := make([]string, 0, len(lane.Environment)+6)
 	seen := map[string]bool{}
 	for _, row := range lane.Environment {
 		values, expandErr := expandAll([]string{row.Value}, replacements)
 		if expandErr != nil || seen[row.Name] {
-			return buildObservation{}, errors.New("locked producer environment is not closed")
+			return buildObservation{}, "", errors.New("locked producer environment is not closed")
 		}
 		seen[row.Name] = true
 		environment = append(environment, row.Name+"="+values[0])
@@ -355,10 +733,10 @@ func runCleanRoot(
 		}
 	}
 	if writeErr := writeBuildStreams(root, stdout.Bytes(), stderr.Bytes()); writeErr != nil {
-		return buildObservation{}, writeErr
+		return buildObservation{}, "", writeErr
 	}
 	if err != nil || exitCode != 0 {
-		return buildObservation{}, fmt.Errorf(
+		return buildObservation{}, "", fmt.Errorf(
 			"locked broker producer failed in %s with exit %d: %w",
 			alias,
 			exitCode,
@@ -367,7 +745,7 @@ func runCleanRoot(
 	}
 	outputDigest, err := digestTree(outputRoot)
 	if err != nil {
-		return buildObservation{}, err
+		return buildObservation{}, "", err
 	}
 	return buildObservation{
 		Ordinal:      ordinal,
@@ -376,7 +754,7 @@ func runCleanRoot(
 		StdoutSHA256: sha256Hex(stdout.Bytes()),
 		StderrSHA256: sha256Hex(stderr.Bytes()),
 		ExitCode:     exitCode,
-	}, nil
+	}, outputRoot, nil
 }
 
 func expandAll(values []string, replacements map[string]string) ([]string, error) {
@@ -478,5 +856,18 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	if requestedPhase(os.Args[1:]) == "final" {
+		fmt.Fprintln(os.Stdout, "ACTOR_BROKER_FINAL_MATERIALIZATION_PASS")
+		return
+	}
 	fmt.Fprintln(os.Stdout, "ACTOR_BROKER_SUBSTRATE_REHEARSAL_PASS")
+}
+
+func requestedPhase(args []string) string {
+	for index := 0; index+1 < len(args); index++ {
+		if args[index] == "--phase" {
+			return args[index+1]
+		}
+	}
+	return ""
 }
