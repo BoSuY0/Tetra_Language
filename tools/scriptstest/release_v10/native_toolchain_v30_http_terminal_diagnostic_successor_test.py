@@ -87,7 +87,7 @@ class NativeToolchainV30HTTPTerminalDiagnosticSuccessorTest(unittest.TestCase):
         identity_registry = json.loads(
             (ROOT / "tools/internal/nativebootstrapcontract/identity-registry.json").read_bytes()
         )
-        self.assertEqual(len(identity_registry), 144)
+        self.assertGreaterEqual(len(identity_registry), 144)
         for relative in (self.module.RECIPE_SCHEMA, self.module.REGISTRY_SCHEMA):
             schema = json.loads(self.outputs[relative])
             self.assertFalse(schema["additionalProperties"], str(relative))

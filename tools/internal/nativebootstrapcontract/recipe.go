@@ -34,6 +34,8 @@ const (
 	CommandSourceRegistryV15ID = "a7e023facb8fa55625fd466e5dd4d2fee2591f73f32eb8aedb86da332998a62d"
 	ExecutableRecipeV17ID      = "babcdaeadd0482f4d425130226930af79a0b7aa86fc4cdc2881a059c9b3ea3eb"
 	CommandSourceRegistryV16ID = "cd06506de68b8f6a3b2aa1208d5979db2726b6a4721ae8c465f6547bca696052"
+	ExecutableRecipeV18ID      = "ca2cbac1df6185f7cf288a7fc420b50970ea163eb121509cdc77cd4477033d55"
+	CommandSourceRegistryV17ID = "7ede2409cc4dee1d5d3163e81b63bc3c3ddb0dc7a13d39d3de08eff2c1793599"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -196,6 +198,15 @@ func ValidateExecutableRecipeV17(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v17.schema.json",
 		ExecutableRecipeV17ID, CommandSourceRegistryV16ID,
+	)
+}
+
+// ValidateExecutableRecipeV18 verifies the Native V32 MRustC VCS-identity
+// authority while preserving the V31 HTTP and executable topology policies.
+func ValidateExecutableRecipeV18(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v18.schema.json",
+		ExecutableRecipeV18ID, CommandSourceRegistryV17ID,
 	)
 }
 

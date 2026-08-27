@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V31"
-	commandRegistryID      = contract.CommandSourceRegistryV16ID
-	commandRowID           = "b02d85e65bc7966d74025ba3d686b2febd56b01aae05df0bbbd5e8574c027cbd"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v17.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V32"
+	commandRegistryID      = contract.CommandSourceRegistryV17ID
+	commandRowID           = "958fb2cbe9f934744aeae6187a53e934c68b6423797004e9b6f94f551d5e414d"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v18.schema.json"
+	v31DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V31"
+	v31RegistryID          = contract.CommandSourceRegistryV16ID
+	v31CommandRowID        = "b02d85e65bc7966d74025ba3d686b2febd56b01aae05df0bbbd5e8574c027cbd"
+	v31RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v17.schema.json"
 	v30DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V30"
 	v30RegistryID          = contract.CommandSourceRegistryV15ID
 	v30CommandRowID        = "b59248708d03b4343a154accfb2b15ebf7bc097b65fd6b6990d9e0ab69172462"
@@ -392,9 +396,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v17",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v18",
+			planDecisionID: decisionID, planGeneration: 15,
+			executableTopology: true,
+		}
+	case v31RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v31DecisionID, registryID: v31RegistryID,
+			commandRowID:   v31CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v16",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v17",
-			planDecisionID: decisionID, planGeneration: 14,
+			planDecisionID: v31DecisionID, planGeneration: 14,
 			executableTopology: true,
 		}
 	case v30RecipeSchema:
@@ -656,6 +669,18 @@ func validateAcquisitionPlan(
 	return literals, rules, nil
 }
 
+func requiresDebianInReleaseRedirect(decision string) bool {
+	switch decision {
+	case decisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
+		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
+		v20DecisionID, v18DecisionID:
+		return true
+	default:
+		return false
+	}
+}
+
 func validateDerivationParameters(
 	kind string,
 	rawParameters, rawRoots []any,
@@ -682,16 +707,7 @@ func validateDerivationParameters(
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[kind]
 	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
-		(expectedDecision == decisionID || expectedDecision == v30DecisionID ||
-			expectedDecision == v29DecisionID ||
-			expectedDecision == v26DecisionID ||
-			expectedDecision == v25DecisionID ||
-			expectedDecision == v24DecisionID ||
-			expectedDecision == v23DecisionID ||
-			expectedDecision == v22DecisionID ||
-			expectedDecision == v21DecisionID ||
-			expectedDecision == v20DecisionID ||
-			expectedDecision == v18DecisionID) {
+		requiresDebianInReleaseRedirect(expectedDecision) {
 		required = append(required, "inrelease_redirect_status", "inrelease_terminal_path")
 	}
 	if len(parameters) != len(required) {
@@ -718,15 +734,7 @@ func validateDerivationParameters(
 		}
 		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
 			"InRelease"
-		if (expectedDecision == decisionID || expectedDecision == v30DecisionID ||
-			expectedDecision == v29DecisionID ||
-			expectedDecision == v26DecisionID ||
-			expectedDecision == v25DecisionID ||
-			expectedDecision == v24DecisionID ||
-			expectedDecision == v23DecisionID ||
-			expectedDecision == v22DecisionID ||
-			expectedDecision == v20DecisionID ||
-			expectedDecision == v18DecisionID) &&
+		if requiresDebianInReleaseRedirect(expectedDecision) &&
 			(parameters["inrelease_redirect_status"] != "302" ||
 				parameters["inrelease_terminal_path"] != inReleaseTerminal) {
 			return errors.New("Debian InRelease redirect authority mismatch")
@@ -839,6 +847,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV18(root, projectedSourceLock(sources, rules))
+		case v31DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV17(root, projectedSourceLock(sources, rules))
 		case v30DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV16(root, projectedSourceLock(sources, rules))

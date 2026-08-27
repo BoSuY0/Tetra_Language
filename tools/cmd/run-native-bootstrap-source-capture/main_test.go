@@ -62,6 +62,21 @@ func TestParseExactCommandGrammar(t *testing.T) {
 	}
 }
 
+func TestActiveNativeV32AuthorityConstants(t *testing.T) {
+	if recipePath != "docs/release/v1_0/native-bootstrap-recipe.v18.json" ||
+		recipeSHA256 != "c982155a3be6f8d97d554c75e85651251ff6db2ee11bcc0e1d2ce7f52a5f86c2" ||
+		recipeID != "ca2cbac1df6185f7cf288a7fc420b50970ea163eb121509cdc77cd4477033d55" ||
+		registryID != "7ede2409cc4dee1d5d3163e81b63bc3c3ddb0dc7a13d39d3de08eff2c1793599" ||
+		destinationSetSHA256 != "f353ab46d7a2c6b7e10c38551f8f80fb0f5c3c65ac2764226b66ac21cc0b64a1" ||
+		intelOutput != "reports/v1_0/provenance/native-toolchain-v32/source-intel" ||
+		amdOutput != "reports/v1_0/provenance/native-toolchain-v32/source-amd" {
+		t.Fatal("active Native V32 authority constants drifted")
+	}
+	if v31RecipePath == "" || v31IntelOutput == "" || v31AMDOutput == "" {
+		t.Fatal("historical Native V31 authority constants are absent")
+	}
+}
+
 func TestCapabilityReceiptIsExactAndCurrent(t *testing.T) {
 	root := t.TempDir()
 	path := root + "/receipt.json"

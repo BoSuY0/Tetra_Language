@@ -28,19 +28,25 @@ const (
 	profileID     = "native-source-capture-v1"
 	networkPolicy = "DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1"
 
-	recipePath           = "docs/release/v1_0/native-bootstrap-recipe.v17.json"
-	recipeSHA256         = "e6c94c07b421bca1663b49342f2e4dede52e785938b06889637346a72550f1fd"
-	recipeID             = "babcdaeadd0482f4d425130226930af79a0b7aa86fc4cdc2881a059c9b3ea3eb"
-	registryID           = "cd06506de68b8f6a3b2aa1208d5979db2726b6a4721ae8c465f6547bca696052"
-	destinationSetSHA256 = "0fbf84bcce26b4a665fbf5038f6808be64b93c15fca73fc2b8e3047e1bb8b073"
-	caBundlePath         = "tools/roadmapexec/capsule/ca/ca-bundle.pem"
-	caBundleSHA256       = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
-	caBundleBytes        = 185859
-	keyringSHA256        = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
-	keyringBytes         = 55918
+	recipePath              = "docs/release/v1_0/native-bootstrap-recipe.v18.json"
+	recipeSHA256            = "c982155a3be6f8d97d554c75e85651251ff6db2ee11bcc0e1d2ce7f52a5f86c2"
+	recipeID                = "ca2cbac1df6185f7cf288a7fc420b50970ea163eb121509cdc77cd4477033d55"
+	registryID              = "7ede2409cc4dee1d5d3163e81b63bc3c3ddb0dc7a13d39d3de08eff2c1793599"
+	destinationSetSHA256    = "f353ab46d7a2c6b7e10c38551f8f80fb0f5c3c65ac2764226b66ac21cc0b64a1"
+	v31RecipePath           = "docs/release/v1_0/native-bootstrap-recipe.v17.json"
+	v31RecipeSHA256         = "e6c94c07b421bca1663b49342f2e4dede52e785938b06889637346a72550f1fd"
+	v31RegistryID           = "cd06506de68b8f6a3b2aa1208d5979db2726b6a4721ae8c465f6547bca696052"
+	v31DestinationSetSHA256 = "0fbf84bcce26b4a665fbf5038f6808be64b93c15fca73fc2b8e3047e1bb8b073"
+	caBundlePath            = "tools/roadmapexec/capsule/ca/ca-bundle.pem"
+	caBundleSHA256          = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
+	caBundleBytes           = 185859
+	keyringSHA256           = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
+	keyringBytes            = 55918
 
-	intelOutput      = "reports/v1_0/provenance/native-toolchain-v31/source-intel"
-	amdOutput        = "reports/v1_0/provenance/native-toolchain-v31/source-amd"
+	intelOutput      = "reports/v1_0/provenance/native-toolchain-v32/source-intel"
+	amdOutput        = "reports/v1_0/provenance/native-toolchain-v32/source-amd"
+	v31IntelOutput   = "reports/v1_0/provenance/native-toolchain-v31/source-intel"
+	v31AMDOutput     = "reports/v1_0/provenance/native-toolchain-v31/source-amd"
 	sourceLockOutput = "docs/release/v1_0/native-bootstrap-source-lock.v2.json"
 
 	maxReceiptBytes     = 1 << 20

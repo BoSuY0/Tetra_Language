@@ -32,7 +32,12 @@ const (
 	v24DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V24"
 	v25DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V25"
 	v26DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V26"
-	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V27"
+	v27DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V27"
+	v28DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V28"
+	v29DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V29"
+	v30DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V30"
+	v31DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V31"
+	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V32"
 	maxContractBytes = 256 << 20
 )
 
@@ -92,7 +97,7 @@ func verify(inputs Inputs, requireActive bool) (Outputs, error) {
 	if requireActive && !authority.active {
 		return Outputs{}, classified(
 			"NATIVE_SCHEMA_MISMATCH",
-			errors.New("active V27 recipe successor required"),
+			errors.New("active V32 recipe successor required"),
 		)
 	}
 	intel, err := validateReceipt(
@@ -173,13 +178,53 @@ func validateRecipe(
 	}
 	var authority recipeAuthority
 	switch stringValue(value, "schema") {
-	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v13.schema.json":
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v18.schema.json":
 		authority = recipeAuthority{
 			decisionID: activeDecisionID, planDecisionID: activeDecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v18",
+			registryDomain:    "tetra.release.native-command-source-registry.v17",
+			verifierRowID:     "63287cee062368ca78659d1a2385ff24f0bd1a872a9efe4713a20435109673e0",
+			executableVersion: 18, active: true,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v17.schema.json":
+		authority = recipeAuthority{
+			decisionID: v31DecisionID, planDecisionID: v31DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v17",
+			registryDomain:    "tetra.release.native-command-source-registry.v16",
+			verifierRowID:     "d4d4e91a9840b8690f3e89fc813c185286ffc6e05102045f58ffa1be86186808",
+			executableVersion: 17,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v16.schema.json":
+		authority = recipeAuthority{
+			decisionID: v30DecisionID, planDecisionID: v30DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v16",
+			registryDomain:    "tetra.release.native-command-source-registry.v15",
+			verifierRowID:     "517764b49149d38d305069b79f7796d5f5c81e5c7f1dc5fafb980f2c447dc9a1",
+			executableVersion: 16,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v15.schema.json":
+		authority = recipeAuthority{
+			decisionID: v29DecisionID, planDecisionID: v29DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v15",
+			registryDomain:    "tetra.release.native-command-source-registry.v14",
+			verifierRowID:     "08ff0fe59d769055757c2bf3d412c5924ef3a8a825f18b6424bc84c352a6e037",
+			executableVersion: 15,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v14.schema.json":
+		authority = recipeAuthority{
+			decisionID: v28DecisionID, planDecisionID: v28DecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v14",
+			registryDomain:    "tetra.release.native-command-source-registry.v13",
+			verifierRowID:     "e578f69a19a81f9b08926aea30e2efb9df669ab2cdeb9d92d51409ca5c163792",
+			executableVersion: 14,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v13.schema.json":
+		authority = recipeAuthority{
+			decisionID: v27DecisionID, planDecisionID: v27DecisionID,
 			recipeDomain:      "tetra.release.native-bootstrap-recipe.v13",
 			registryDomain:    "tetra.release.native-command-source-registry.v12",
 			verifierRowID:     "cd1820b7dafa88e8bc30584ff51498a0db03c75935742d36e89b1fc4c6ad9856",
-			executableVersion: 13, active: true,
+			executableVersion: 13,
 		}
 	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v12.schema.json":
 		authority = recipeAuthority{
@@ -293,6 +338,16 @@ func validateRecipe(
 	if authority.executableVersion != 0 {
 		var executableErr error
 		switch authority.executableVersion {
+		case 18:
+			executableErr = contract.ValidateExecutableRecipeV18(value, projectedSourceLock(plan))
+		case 17:
+			executableErr = contract.ValidateExecutableRecipeV17(value, projectedSourceLock(plan))
+		case 16:
+			executableErr = contract.ValidateExecutableRecipeV16(value, projectedSourceLock(plan))
+		case 15:
+			executableErr = contract.ValidateExecutableRecipeV15(value, projectedSourceLock(plan))
+		case 14:
+			executableErr = contract.ValidateExecutableRecipeV14(value, projectedSourceLock(plan))
 		case 13:
 			executableErr = contract.ValidateExecutableRecipeV13(value, projectedSourceLock(plan))
 		case 12:
@@ -405,6 +460,18 @@ func projectedSourceLock(plan map[string]any) map[string]any {
 	return map[string]any{"rows": rows}
 }
 
+func requiresDebianInReleaseRedirect(decision string) bool {
+	switch decision {
+	case activeDecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
+		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
+		v20DecisionID, v18DecisionID:
+		return true
+	default:
+		return false
+	}
+}
+
 func validateDerivationRule(rule map[string]any, literals []any, expectedDecision string) error {
 	roots, rootsOK := arrayValue(rule, "root_source_ids")
 	parameters, parametersOK := arrayValue(rule, "parameters")
@@ -446,14 +513,7 @@ func validateDerivationRule(rule map[string]any, literals []any, expectedDecisio
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[stringValue(rule, "kind")]
 	if stringValue(rule, "kind") == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
-		(expectedDecision == activeDecisionID || expectedDecision == v26DecisionID ||
-			expectedDecision == v25DecisionID ||
-			expectedDecision == v24DecisionID ||
-			expectedDecision == v23DecisionID ||
-			expectedDecision == v22DecisionID ||
-			expectedDecision == v21DecisionID ||
-			expectedDecision == v20DecisionID ||
-			expectedDecision == v18DecisionID) {
+		requiresDebianInReleaseRedirect(expectedDecision) {
 		required = append(required, "inrelease_redirect_status", "inrelease_terminal_path")
 	}
 	if len(values) != len(required) {
@@ -478,13 +538,7 @@ func validateDerivationRule(rule map[string]any, literals []any, expectedDecisio
 		}
 		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
 			"InRelease"
-		if (expectedDecision == activeDecisionID || expectedDecision == v26DecisionID ||
-			expectedDecision == v25DecisionID || expectedDecision == v24DecisionID ||
-			expectedDecision == v23DecisionID ||
-			expectedDecision == v22DecisionID ||
-			expectedDecision == v21DecisionID ||
-			expectedDecision == v20DecisionID ||
-			expectedDecision == v18DecisionID) &&
+		if requiresDebianInReleaseRedirect(expectedDecision) &&
 			(values["inrelease_redirect_status"] != "302" ||
 				values["inrelease_terminal_path"] != inReleaseTerminal) {
 			return errors.New("Debian InRelease redirect authority mismatch")
