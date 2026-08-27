@@ -26,6 +26,8 @@ const (
 	CommandSourceRegistryV11ID = "eebbe5ef6f43ae1fded6ef834b7a3d2c387d9499e2288433446e1085f1916d71"
 	ExecutableRecipeV13ID      = "0c62fd50d7b46c992948aeee405b030070fb59323a01e27846a6126190c93614"
 	CommandSourceRegistryV12ID = "80eaf0efb6c410e1c045a08a78d099612285604e0c2ab58ccafb9a5d5fb466f3"
+	ExecutableRecipeV14ID      = "7a473e7332b95cbddb8f7d77476d968fb74b0b273f81b249aa2348c5f7dec642"
+	CommandSourceRegistryV13ID = "4771be2c933709f591f9ee1cc4c3e8831d375e23c48aff125aca0a394c3ead70"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -152,6 +154,15 @@ func ValidateExecutableRecipeV13(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v13.schema.json",
 		ExecutableRecipeV13ID, CommandSourceRegistryV12ID,
+	)
+}
+
+// ValidateExecutableRecipeV14 verifies the Native V28 certify-only primary
+// authority repair while preserving the pinned VCS and executable topology.
+func ValidateExecutableRecipeV14(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v14.schema.json",
+		ExecutableRecipeV14ID, CommandSourceRegistryV13ID,
 	)
 }
 

@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix = "https://tetra-lang.org/schemas/release/"
-	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V27"
-	commandRegistryID   = contract.CommandSourceRegistryV12ID
-	commandRowID        = "065ee0e87f71fe1e06dd095132b46e1a71f4993e77ca189d4d355cd09e39a6c3"
-	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v13.schema.json"
+	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V28"
+	commandRegistryID   = contract.CommandSourceRegistryV13ID
+	commandRowID        = "42574f1f556b19cabdd3fa23d4fbb6d9d6d5274ac7e5375fde99855508bc707b"
+	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v14.schema.json"
+	v27DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V27"
+	v27RegistryID       = contract.CommandSourceRegistryV12ID
+	v27CommandRowID     = "065ee0e87f71fe1e06dd095132b46e1a71f4993e77ca189d4d355cd09e39a6c3"
+	v27RecipeSchema     = releaseSchemaPrefix + "native-bootstrap-recipe.v13.schema.json"
 	v26DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V26"
 	v26RegistryID       = contract.CommandSourceRegistryV11ID
 	v26CommandRowID     = "e5db740eecec8cc97ecdd2d9deef837413ea30911a6a345d13f2b9eaddc8e3e3"
@@ -375,9 +379,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v13",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v14",
+			planDecisionID: decisionID, planGeneration: 11,
+			executableTopology: true,
+		}
+	case v27RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v27DecisionID, registryID: v27RegistryID,
+			commandRowID:   v27CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v12",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v13",
-			planDecisionID: decisionID, planGeneration: 10,
+			planDecisionID: v27DecisionID, planGeneration: 10,
 			executableTopology: true,
 		}
 	case v26RecipeSchema:
@@ -782,6 +795,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV14(root, projectedSourceLock(sources, rules))
+		case v27DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV13(root, projectedSourceLock(sources, rules))
 		case v26DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV12(root, projectedSourceLock(sources, rules))
@@ -3386,7 +3401,10 @@ func resolveOpenPGPAuthoritySigningFingerprint(
 	for _, entity := range entities {
 		primaryFingerprint := strings.ToUpper(hex.EncodeToString(entity.primary.Fingerprint[:]))
 		if primaryFingerprint == requiredFingerprint && openPGPKeyMatchesDetached(entity.primary, detached) {
-			if err := validateOpenPGPKeyAt(entity.primary, entity.certs, entity.revocations, detached.creationTime, policy.allowPrimaryKeyExpiry); err != nil {
+			if err := validateOpenPGPKeyAt(
+				entity.primary, entity.certs, entity.revocations, detached.creationTime,
+				policy.allowPrimaryKeyExpiry, true,
+			); err != nil {
 				return "", err
 			}
 			return primaryFingerprint, nil
@@ -3399,7 +3417,7 @@ func resolveOpenPGPAuthoritySigningFingerprint(
 			}
 			if err := validateOpenPGPKeyAt(
 				entity.primary, entity.certs, entity.revocations,
-				detached.creationTime, policy.allowPrimaryKeyExpiry,
+				detached.creationTime, policy.allowPrimaryKeyExpiry, false,
 			); err != nil {
 				return "", err
 			}
@@ -3564,7 +3582,13 @@ func selectOpenPGPAuthorityEntity(raw []byte, requiredFingerprint string) ([]byt
 	return selected, entityCount, nil
 }
 
-func validateOpenPGPKeyAt(key *openpgppacket.PublicKey, certs, revocations []*openpgppacket.Signature, signingTime time.Time, allowExpiry bool) error {
+func validateOpenPGPKeyAt(
+	key *openpgppacket.PublicKey,
+	certs, revocations []*openpgppacket.Signature,
+	signingTime time.Time,
+	allowExpiry bool,
+	requireSigningCapability bool,
+) error {
 	if signingTime.Before(key.CreationTime) {
 		return errors.New("OpenPGP signature predates signing key")
 	}
@@ -3572,7 +3596,7 @@ func validateOpenPGPKeyAt(key *openpgppacket.PublicKey, certs, revocations []*op
 	if cert == nil || !allowExpiry && key.KeyExpired(cert, signingTime) {
 		return errors.New("OpenPGP primary key certification invalid at signing time")
 	}
-	if cert.FlagsValid && !cert.FlagSign {
+	if requireSigningCapability && cert.FlagsValid && !cert.FlagSign {
 		return errors.New("OpenPGP primary key is not signing-capable")
 	}
 	if openPGPRevokedAt(revocations, signingTime) {

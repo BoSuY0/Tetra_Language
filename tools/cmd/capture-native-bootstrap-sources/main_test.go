@@ -310,9 +310,9 @@ func TestParseCurrentNativeV20RecipeAsHistorical(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV27Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV28Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v13.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v14.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -322,10 +322,10 @@ func TestParseActiveCurrentNativeV27Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 11 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 12 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V27" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V28" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 	var glibc *sourceModel
@@ -735,6 +735,16 @@ func TestVerifyDetachedOpenPGPPrimaryAuthorityAcceptsBoundSigningSubkey(t *testi
 	}
 }
 
+func TestVerifyDetachedOpenPGPCertifyOnlyPrimaryAcceptsBoundSigningSubkey(t *testing.T) {
+	data := []byte("signed by a subkey bound to a certify-only primary\n")
+	keyring, signature, primaryFingerprint, _ := pgpRSASigningSubkeyFixtureWithPrimarySigning(
+		t, data, false,
+	)
+	if err := verifyDetachedOpenPGPBytes(data, signature, keyring, primaryFingerprint); err != nil {
+		t.Fatalf("certify-only primary authority rejected its bound signing subkey: %v", err)
+	}
+}
+
 func TestVerifyDetachedOpenPGPPostExpirySubkeyRequiresExplicitPolicy(t *testing.T) {
 	data := []byte("signed after the frozen subkey expiration\n")
 	keyring, signature, primaryFingerprint, _ := pgpRSASigningSubkeyFixtureAt(
@@ -963,7 +973,7 @@ func TestVerifyOpenPGPProfileRejectsMultiplePinnedKeys(t *testing.T) {
 	stages := []stagedObject{dataStage, signatureOneStage, signatureTwoStage, keyOneStage, keyTwoStage}
 	byDigest := map[string]int{dataStage.sha256: 0, signatureOneStage.sha256: 1, signatureTwoStage.sha256: 2, keyOneStage.sha256: 3, keyTwoStage.sha256: 4}
 	if err := verifyOpenPGPProfile(source, stages, byDigest); err == nil {
-		t.Fatal("V13 accepted ambiguous non-Debian key authority")
+		t.Fatal("V14 accepted ambiguous non-Debian key authority")
 	}
 }
 
@@ -1574,7 +1584,15 @@ func pgpRSAFixtureWithHash(
 }
 
 func pgpRSASigningSubkeyFixture(t *testing.T, data []byte) ([]byte, []byte, string, string) {
-	return pgpRSASigningSubkeyFixtureAt(t, data, 0, 0)
+	return pgpRSASigningSubkeyFixtureWithPrimarySigning(t, data, true)
+}
+
+func pgpRSASigningSubkeyFixtureWithPrimarySigning(
+	t *testing.T,
+	data []byte,
+	primaryCanSign bool,
+) ([]byte, []byte, string, string) {
+	return pgpRSASigningSubkeyFixtureAtWithPrimarySigning(t, data, 0, 0, primaryCanSign)
 }
 
 func pgpRSASigningSubkeyFixtureAt(
@@ -1582,6 +1600,18 @@ func pgpRSASigningSubkeyFixtureAt(
 	data []byte,
 	keyLifetimeSecs uint32,
 	signingOffset time.Duration,
+) ([]byte, []byte, string, string) {
+	return pgpRSASigningSubkeyFixtureAtWithPrimarySigning(
+		t, data, keyLifetimeSecs, signingOffset, true,
+	)
+}
+
+func pgpRSASigningSubkeyFixtureAtWithPrimarySigning(
+	t *testing.T,
+	data []byte,
+	keyLifetimeSecs uint32,
+	signingOffset time.Duration,
+	primaryCanSign bool,
 ) ([]byte, []byte, string, string) {
 	t.Helper()
 	randomized := false
@@ -1598,6 +1628,18 @@ func pgpRSASigningSubkeyFixtureAt(
 	}
 	if err := entity.AddSigningSubkey(config); err != nil {
 		t.Fatal(err)
+	}
+	if !primaryCanSign {
+		for _, identity := range entity.Identities {
+			identity.SelfSignature.FlagsValid = true
+			identity.SelfSignature.FlagSign = false
+			identity.SelfSignature.FlagCertify = true
+			if err := identity.SelfSignature.SignUserId(
+				identity.UserId.Id, entity.PrimaryKey, entity.PrivateKey, config,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	signingSubkey := entity.Subkeys[len(entity.Subkeys)-1]
 	signingConfig := *config
