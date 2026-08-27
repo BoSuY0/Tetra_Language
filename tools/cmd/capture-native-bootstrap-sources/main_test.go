@@ -891,6 +891,59 @@ func TestVerifyDetachedOpenPGPReaderRejectsSHA1UnlessExplicit(t *testing.T) {
 	}
 }
 
+func TestOpenPGPSizeFailureReportsSourceAndCounts(t *testing.T) {
+	data := []byte("diagnostic signed payload\n")
+	keyring, signature, fingerprint := pgpRSAFixture(t, data)
+	openStage := func(name, kind string, raw []byte) stagedObject {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stagedObject{
+			capturedObject: capturedObject{
+				kind: kind, bytes: uint64(len(raw)), sha256: digestBytes(raw),
+			},
+			file: file,
+		}
+	}
+	staged := []stagedObject{
+		openStage("data", "SOURCE_ARCHIVE", data),
+		openStage("signature", "SIGNATURE", signature),
+		openStage("keyring", "KEY", keyring),
+	}
+	defer closeStages(staged)
+	byDigest := make(map[string]int, len(staged))
+	for index := range staged {
+		byDigest[staged[index].sha256] = index
+	}
+	source := sourceModel{
+		sourceID: "SL-DIAGNOSTIC", expectedBytes: uint64(len(data) + 1),
+		expectedSHA256: digestBytes(data), authenticationMode: "OPENPGP_DETACHED_V1",
+		authenticationObjects: []map[string]any{
+			{"kind": "SOURCE_ARCHIVE", "sha256": digestBytes(data)},
+			{
+				"kind": "SIGNATURE", "sha256": digestBytes(signature),
+				"signer_fingerprint": fingerprint,
+			},
+			{"kind": "KEY", "sha256": digestBytes(keyring)},
+		},
+	}
+	err := verifyOpenPGPProfile(source, staged, byDigest)
+	want := fmt.Sprintf(
+		"source_id=SL-DIAGNOSTIC: OpenPGP signed payload size mismatch: "+
+			"consumed=%d expected=%d",
+		len(data), len(data)+1,
+	)
+	if err == nil || err.Error() != want {
+		t.Fatalf("OpenPGP size diagnostic = %v, want %q", err, want)
+	}
+}
+
 func TestLegacyGCCSHA1PolicyIsExact(t *testing.T) {
 	source := sourceModel{
 		sourceID: "SL-GCC-16_1", expectedBytes: 102456900,

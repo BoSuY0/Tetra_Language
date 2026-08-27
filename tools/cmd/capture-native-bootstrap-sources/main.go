@@ -3253,8 +3253,11 @@ func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest ma
 		if !signatureOK || fingerprint == "" {
 			return errors.New("detached signature bytes absent")
 		}
-		if err := verifyDetachedOpenPGPSource(source, signatureObject, dataStage.file, signatureStage.file, pinnedKeyring.Bytes(), fingerprint); err != nil {
-			return err
+		if err := verifyDetachedOpenPGPSource(
+			source, signatureObject, dataStage.file, signatureStage.file,
+			pinnedKeyring.Bytes(), fingerprint,
+		); err != nil {
+			return fmt.Errorf("source_id=%s: %w", source.sourceID, err)
 		}
 		signers[fingerprint] = struct{}{}
 	}
@@ -3902,8 +3905,12 @@ func verifyParsedOpenPGPReader(data io.Reader, expectedBytes int64, keyring []by
 	} else {
 		return errors.New("OpenPGP signature type unsupported")
 	}
-	if consumed := expectedBytes + 1 - limited.N; consumed != expectedBytes {
-		return errors.New("OpenPGP signed payload size mismatch")
+	consumed := expectedBytes + 1 - limited.N
+	if consumed != expectedBytes {
+		return fmt.Errorf(
+			"OpenPGP signed payload size mismatch: consumed=%d expected=%d",
+			consumed, expectedBytes,
+		)
 	}
 	_, _ = hasher.Write(parsedSignature.hashedPrefix)
 	_, _ = hasher.Write([]byte{0x04, 0xff, byte(len(parsedSignature.hashedPrefix) >> 24), byte(len(parsedSignature.hashedPrefix) >> 16), byte(len(parsedSignature.hashedPrefix) >> 8), byte(len(parsedSignature.hashedPrefix))})
