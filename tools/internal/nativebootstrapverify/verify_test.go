@@ -15,10 +15,10 @@ import (
 	"testing"
 )
 
-func TestValidateRecipeAcceptsActiveV25Topology(t *testing.T) {
+func TestValidateRecipeAcceptsActiveV26Topology(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0",
-		"native-bootstrap-recipe.v11.json",
+		"native-bootstrap-recipe.v12.json",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -35,10 +35,10 @@ func TestValidateRecipeAcceptsActiveV25Topology(t *testing.T) {
 	}
 }
 
-func TestValidateRecipeAcceptsHistoricalV24Topology(t *testing.T) {
+func TestValidateRecipeAcceptsHistoricalV25Topology(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0",
-		"native-bootstrap-recipe.v10.json",
+		"native-bootstrap-recipe.v11.json",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestValidateRecipeAcceptsHistoricalV24Topology(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if authority.active || authority.decisionID != v24DecisionID || authority.executableVersion != 10 {
+	if authority.active || authority.decisionID != v25DecisionID || authority.executableVersion != 11 {
 		t.Fatalf("historical authority = %#v", authority)
 	}
 }

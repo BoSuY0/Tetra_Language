@@ -310,9 +310,9 @@ func TestParseCurrentNativeV20RecipeAsHistorical(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV25Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV26Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v11.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v12.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -322,10 +322,10 @@ func TestParseActiveCurrentNativeV25Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 9 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 10 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V25" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V26" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 	var glibc *sourceModel
@@ -695,6 +695,29 @@ func TestVerifyDetachedOpenPGPRSAAndRejectMutation(t *testing.T) {
 	defer bareSignatureFile.Close()
 	if err := verifyDetachedOpenPGP(dataFile, bareSignatureFile, bareKey, bareFingerprint); err == nil {
 		t.Fatal("bare signing key without self-certification accepted")
+	}
+}
+
+func TestVerifyDetachedOpenPGPIgnoresUnrelatedMalformedSubkeyBinding(t *testing.T) {
+	data := []byte("signed by the required authority\n")
+	unrelatedKeyring, _, _ := pgpRSAFixture(t, []byte("unrelated authority\n"))
+	targetKeyring, signature, targetFingerprint := pgpRSAFixture(t, data)
+
+	corruptedUnrelated := append([]byte(nil), unrelatedKeyring...)
+	corruptedUnrelated[len(corruptedUnrelated)-1] ^= 1
+	combinedKeyring := append(corruptedUnrelated, targetKeyring...)
+	if err := verifyDetachedOpenPGPBytes(
+		data, signature, combinedKeyring, targetFingerprint,
+	); err != nil {
+		t.Fatalf("required authority rejected because an unrelated binding is malformed: %v", err)
+	}
+
+	corruptedTarget := append([]byte(nil), targetKeyring...)
+	corruptedTarget[len(corruptedTarget)-1] ^= 1
+	if err := verifyDetachedOpenPGPBytes(
+		data, signature, corruptedTarget, targetFingerprint,
+	); err == nil {
+		t.Fatal("required authority with malformed subkey binding accepted")
 	}
 }
 

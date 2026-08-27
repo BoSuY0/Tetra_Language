@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix = "https://tetra-lang.org/schemas/release/"
-	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V25"
-	commandRegistryID   = contract.CommandSourceRegistryV10ID
-	commandRowID        = "7afeaf233f0b806a917373691beee9d2323d0479ecf144080a1114e1d1aa6072"
-	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v11.schema.json"
+	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V26"
+	commandRegistryID   = contract.CommandSourceRegistryV11ID
+	commandRowID        = "e5db740eecec8cc97ecdd2d9deef837413ea30911a6a345d13f2b9eaddc8e3e3"
+	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v12.schema.json"
+	v25DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V25"
+	v25RegistryID       = contract.CommandSourceRegistryV10ID
+	v25CommandRowID     = "7afeaf233f0b806a917373691beee9d2323d0479ecf144080a1114e1d1aa6072"
+	v25RecipeSchema     = releaseSchemaPrefix + "native-bootstrap-recipe.v11.schema.json"
 	v24DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V24"
 	v24RegistryID       = contract.CommandSourceRegistryV9ID
 	v24CommandRowID     = "463d1b42db8c0e4d78a5c21a75117b8854a6fddf745064d6fa30e697301fe64d"
@@ -367,9 +371,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v11",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v12",
+			planDecisionID: decisionID, planGeneration: 9,
+			executableTopology: true,
+		}
+	case v25RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v25DecisionID, registryID: v25RegistryID,
+			commandRowID:   v25CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v10",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v11",
-			planDecisionID: decisionID, planGeneration: 8,
+			planDecisionID: v25DecisionID, planGeneration: 8,
 			executableTopology: true,
 		}
 	case v24RecipeSchema:
@@ -603,7 +616,8 @@ func validateDerivationParameters(
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[kind]
 	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
-		(expectedDecision == decisionID || expectedDecision == v24DecisionID ||
+		(expectedDecision == decisionID || expectedDecision == v25DecisionID ||
+			expectedDecision == v24DecisionID ||
 			expectedDecision == v23DecisionID ||
 			expectedDecision == v22DecisionID ||
 			expectedDecision == v21DecisionID ||
@@ -635,7 +649,8 @@ func validateDerivationParameters(
 		}
 		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
 			"InRelease"
-		if (expectedDecision == decisionID || expectedDecision == v24DecisionID ||
+		if (expectedDecision == decisionID || expectedDecision == v25DecisionID ||
+			expectedDecision == v24DecisionID ||
 			expectedDecision == v23DecisionID ||
 			expectedDecision == v22DecisionID ||
 			expectedDecision == v20DecisionID ||
@@ -752,6 +767,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV12(root, projectedSourceLock(sources, rules))
+		case v25DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV11(root, projectedSourceLock(sources, rules))
 		case v24DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV10(root, projectedSourceLock(sources, rules))
@@ -3302,7 +3319,7 @@ func validateOpenPGPAuthorityWithPolicy(keyring []byte, requiredFingerprint stri
 	if !isHexWidth(strings.ToLower(requiredFingerprint), 40) {
 		return errors.New("OpenPGP required fingerprint invalid")
 	}
-	entities, err := parseOpenPGPAuthorities(dearmorPGP(keyring))
+	entities, err := parseOpenPGPAuthorities(dearmorPGP(keyring), requiredFingerprint)
 	if err != nil {
 		return err
 	}
@@ -3338,8 +3355,21 @@ func validateOpenPGPAuthorityWithPolicy(keyring []byte, requiredFingerprint stri
 	return errors.New("OpenPGP signer fingerprint mismatch")
 }
 
-func parseOpenPGPAuthorities(raw []byte) ([]*pgpAuthorityEntity, error) {
-	reader := openpgppacket.NewReader(bytes.NewReader(raw))
+func parseOpenPGPAuthorities(
+	raw []byte,
+	requiredFingerprint string,
+) ([]*pgpAuthorityEntity, error) {
+	selected, entityCount, err := selectOpenPGPAuthorityEntity(raw, requiredFingerprint)
+	if err != nil {
+		return nil, err
+	}
+	if entityCount == 0 {
+		return nil, errors.New("OpenPGP authority key absent")
+	}
+	if len(selected) == 0 {
+		return nil, nil
+	}
+	reader := openpgppacket.NewReader(bytes.NewReader(selected))
 	entities := make([]*pgpAuthorityEntity, 0)
 	var current *pgpAuthorityEntity
 	var currentUser *openpgppacket.UserId
@@ -3399,10 +3429,74 @@ func parseOpenPGPAuthorities(raw []byte) ([]*pgpAuthorityEntity, error) {
 			}
 		}
 	}
-	if len(entities) == 0 {
-		return nil, errors.New("OpenPGP authority key absent")
-	}
 	return entities, nil
+}
+
+func selectOpenPGPAuthorityEntity(raw []byte, requiredFingerprint string) ([]byte, int, error) {
+	const publicKeyPacketTag = 6
+
+	reader := openpgppacket.NewOpaqueReader(bytes.NewReader(raw))
+	var current []*openpgppacket.OpaquePacket
+	var selected []byte
+	entityCount := 0
+	flush := func() error {
+		if len(current) == 0 {
+			return nil
+		}
+		entityCount++
+		matches := false
+		for _, opaque := range current {
+			parsed, err := opaque.Parse()
+			if err != nil {
+				continue
+			}
+			key, ok := parsed.(*openpgppacket.PublicKey)
+			if !ok {
+				continue
+			}
+			fingerprint := strings.ToUpper(hex.EncodeToString(key.Fingerprint[:]))
+			if fingerprint == requiredFingerprint {
+				matches = true
+				break
+			}
+		}
+		if !matches {
+			return nil
+		}
+		if selected != nil {
+			return errors.New("OpenPGP authority fingerprint is ambiguous")
+		}
+		var serialized bytes.Buffer
+		for _, opaque := range current {
+			if err := opaque.Serialize(&serialized); err != nil {
+				return fmt.Errorf("OpenPGP authority packet serialization failed: %w", err)
+			}
+		}
+		selected = serialized.Bytes()
+		return nil
+	}
+	for {
+		opaque, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			if err := flush(); err != nil {
+				return nil, 0, err
+			}
+			break
+		}
+		if err != nil {
+			return nil, 0, fmt.Errorf("OpenPGP authority packet invalid: %w", err)
+		}
+		if opaque.Tag == publicKeyPacketTag {
+			if err := flush(); err != nil {
+				return nil, 0, err
+			}
+			current = current[:0]
+		}
+		if current != nil || opaque.Tag == publicKeyPacketTag {
+			current = append(current, opaque)
+		}
+	}
+	return selected, entityCount, nil
 }
 
 func validateOpenPGPKeyAt(key *openpgppacket.PublicKey, certs, revocations []*openpgppacket.Signature, signingTime time.Time, allowExpiry bool) error {
