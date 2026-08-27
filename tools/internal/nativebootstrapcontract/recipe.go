@@ -6,20 +6,22 @@ import (
 )
 
 const (
-	ExecutableRecipeV4ID      = "80f1e28f5d6b6257d9702e9373c8182e231b4eeecb1af693239e300313a24483"
-	CommandSourceRegistryV3ID = "d01562feb25701f4bff20dd3cd22a58feef5e47203ba30dee5f966e0041e19bd"
-	ExecutableRecipeV5ID      = "f3ec2ce10a21d1e80e1ded9ca3c312f7788a2ff44a436f0d63d43ff90896c35c"
-	CommandSourceRegistryV4ID = "8e64b15157270b3efcafbd865fdd8107252a581f76c29d1eb3c9a1107a53a669"
-	ExecutableRecipeV6ID      = "706dbb7013dc21e01ef36f801b244c79f650661416a53853ab0b0023a5c8b0ca"
-	CommandSourceRegistryV5ID = "89a7f7776d18c08a77c80237eb97d6150a107f5af2a7213f54eda590998c8208"
-	ExecutableRecipeV7ID      = "9fbf2cf5f48909ffc105a85ed80c8350c97c2b68181635a83c7ff7f52e288f23"
-	CommandSourceRegistryV6ID = "56f93c6d239b9d13799a5e44cd6d716dd3b586a65153e72be501db247b72f8ca"
-	ExecutableRecipeV8ID      = "d2771200550f3d1011f737fe7fe568d7c89244884fd03d3f339a6adf4b2ba33f"
-	CommandSourceRegistryV7ID = "c51d1738a1ff8c47c09b1dadc380e48a3f73aece242799b8e6563060f42498a9"
-	ExecutableRecipeV9ID      = "dfbe9029adac48d1a9ffba6869d2306b667a6ec23ca8fcb0d18bca2433a8b326"
-	CommandSourceRegistryV8ID = "104b48dc9813648fbef20d27f228bd5e97f317bc1882e4974f0021d0dac167ab"
-	ExecutableRecipeV10ID     = "6e6da67d0e61e0510fb95ee4c45be4ff5a922b5280d3f98cfb6baa9d35e3df6c"
-	CommandSourceRegistryV9ID = "a469f0118a80d585229b3bcf7dc294f69a06a6d041ea301cc1147d3c47195221"
+	ExecutableRecipeV4ID       = "80f1e28f5d6b6257d9702e9373c8182e231b4eeecb1af693239e300313a24483"
+	CommandSourceRegistryV3ID  = "d01562feb25701f4bff20dd3cd22a58feef5e47203ba30dee5f966e0041e19bd"
+	ExecutableRecipeV5ID       = "f3ec2ce10a21d1e80e1ded9ca3c312f7788a2ff44a436f0d63d43ff90896c35c"
+	CommandSourceRegistryV4ID  = "8e64b15157270b3efcafbd865fdd8107252a581f76c29d1eb3c9a1107a53a669"
+	ExecutableRecipeV6ID       = "706dbb7013dc21e01ef36f801b244c79f650661416a53853ab0b0023a5c8b0ca"
+	CommandSourceRegistryV5ID  = "89a7f7776d18c08a77c80237eb97d6150a107f5af2a7213f54eda590998c8208"
+	ExecutableRecipeV7ID       = "9fbf2cf5f48909ffc105a85ed80c8350c97c2b68181635a83c7ff7f52e288f23"
+	CommandSourceRegistryV6ID  = "56f93c6d239b9d13799a5e44cd6d716dd3b586a65153e72be501db247b72f8ca"
+	ExecutableRecipeV8ID       = "d2771200550f3d1011f737fe7fe568d7c89244884fd03d3f339a6adf4b2ba33f"
+	CommandSourceRegistryV7ID  = "c51d1738a1ff8c47c09b1dadc380e48a3f73aece242799b8e6563060f42498a9"
+	ExecutableRecipeV9ID       = "dfbe9029adac48d1a9ffba6869d2306b667a6ec23ca8fcb0d18bca2433a8b326"
+	CommandSourceRegistryV8ID  = "104b48dc9813648fbef20d27f228bd5e97f317bc1882e4974f0021d0dac167ab"
+	ExecutableRecipeV10ID      = "6e6da67d0e61e0510fb95ee4c45be4ff5a922b5280d3f98cfb6baa9d35e3df6c"
+	CommandSourceRegistryV9ID  = "a469f0118a80d585229b3bcf7dc294f69a06a6d041ea301cc1147d3c47195221"
+	ExecutableRecipeV11ID      = "06ecd9ed439e351cba31d7a2eb52a8360e53918c749ed37f979660bc6a9285ba"
+	CommandSourceRegistryV10ID = "8503db739af3ac6c603d572c5f78f20b497c1beb5f8620184d372c2e8de5e578"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -119,6 +121,15 @@ func ValidateExecutableRecipeV10(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v10.schema.json",
 		ExecutableRecipeV10ID, CommandSourceRegistryV9ID,
+	)
+}
+
+// ValidateExecutableRecipeV11 verifies the Native V25 exact GCC legacy
+// signature policy while preserving the pinned VCS and executable topology.
+func ValidateExecutableRecipeV11(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v11.schema.json",
+		ExecutableRecipeV11ID, CommandSourceRegistryV10ID,
 	)
 }
 

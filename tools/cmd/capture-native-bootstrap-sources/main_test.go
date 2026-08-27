@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -309,9 +310,9 @@ func TestParseCurrentNativeV20RecipeAsHistorical(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV24Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV25Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v10.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v11.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -321,10 +322,10 @@ func TestParseActiveCurrentNativeV24Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 8 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 9 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V24" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V25" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 	var glibc *sourceModel
@@ -342,6 +343,26 @@ func TestParseActiveCurrentNativeV24Recipe(t *testing.T) {
 		stringValue(glibc.value, "peeled_commit") != "1c9988e52540c844928c6d93ff45305adc2c24a0" ||
 		stringValue(glibc.value, "tree") != "0fa358553eb3ed41bbebeea5ea153b53b63b75d3" {
 		t.Fatalf("active glibc mirror identity = %#v", glibc)
+	}
+}
+
+func TestParseHistoricalNativeV24Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v10.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 8 || recipe.decisionID != v24DecisionID {
+		t.Fatalf(
+			"historical V24 recipe = generation:%d decision:%q",
+			recipe.generation, recipe.decisionID,
+		)
 	}
 }
 
@@ -674,6 +695,102 @@ func TestVerifyDetachedOpenPGPRSAAndRejectMutation(t *testing.T) {
 	defer bareSignatureFile.Close()
 	if err := verifyDetachedOpenPGP(dataFile, bareSignatureFile, bareKey, bareFingerprint); err == nil {
 		t.Fatal("bare signing key without self-certification accepted")
+	}
+}
+
+func TestVerifyDetachedOpenPGPReaderRejectsSHA1UnlessExplicit(t *testing.T) {
+	data := []byte("legacy SHA-1 signed source bytes\n")
+	keyring, signature, fingerprint := pgpRSAFixtureWithHash(t, data, crypto.SHA1)
+	if err := verifyDetachedOpenPGPBytes(data, signature, keyring, fingerprint); err == nil ||
+		!strings.Contains(err.Error(), "OpenPGP SHA-1 signature forbidden") {
+		t.Fatalf("generic SHA-1 verification error = %v", err)
+	}
+	err := verifyDetachedOpenPGPReader(
+		func() (io.Reader, error) { return bytes.NewReader(data), nil },
+		int64(len(data)), signature, keyring, fingerprint,
+		func(pgpSignature) openPGPAuthorityPolicy {
+			return openPGPAuthorityPolicy{validateAuthority: true, allowSHA1: true}
+		},
+	)
+	if err != nil {
+		t.Fatalf("explicit SHA-1 policy rejected valid signature: %v", err)
+	}
+}
+
+func TestLegacyGCCSHA1PolicyIsExact(t *testing.T) {
+	source := sourceModel{
+		sourceID: "SL-GCC-16_1", expectedBytes: 102456900,
+		expectedSHA256:     "50efb4d94c3397aff3b0d61a5abd748b4dd31d9d3f2ab7be05b171d36a510f79",
+		authenticationMode: "OPENPGP_DETACHED_EXACT_SHA1_LEGACY_V1",
+	}
+	signature := map[string]any{
+		"bytes":              json.Number("543"),
+		"sha256":             "33a851c045ea2ef6f580d82b2abfb1dc75d8b270727800028ca5f40c3b4a4246",
+		"signer_fingerprint": "D3A93CAD751C2AF4F8C7AD516C35B99309B5FA62",
+	}
+	parsed := pgpSignature{
+		typeID: 0, publicAlgorithm: 1, hashAlgorithm: 2,
+		issuerKeyID:  "6C35B99309B5FA62",
+		creationTime: time.Unix(1777541050, 0).UTC(),
+	}
+	if !allowLegacyGCCSHA1Signature(source, signature, parsed) {
+		t.Fatal("exact frozen GCC legacy signature policy rejected")
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*sourceModel, map[string]any, *pgpSignature)
+	}{
+		{"source", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.sourceID = "SL-GCC-16_2"
+		}},
+		{"archive bytes", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.expectedBytes++
+		}},
+		{"archive digest", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.expectedSHA256 = strings.Repeat("0", 64)
+		}},
+		{"mode", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.authenticationMode = "OPENPGP_DETACHED_V1"
+		}},
+		{"signature bytes", func(_ *sourceModel, value map[string]any, _ *pgpSignature) {
+			value["bytes"] = json.Number("542")
+		}},
+		{"signature digest", func(_ *sourceModel, value map[string]any, _ *pgpSignature) {
+			value["sha256"] = strings.Repeat("0", 64)
+		}},
+		{"signer", func(_ *sourceModel, value map[string]any, _ *pgpSignature) {
+			value["signer_fingerprint"] = strings.Repeat("0", 40)
+		}},
+		{"signature type", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.typeID = 1
+		}},
+		{"public algorithm", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.publicAlgorithm = 3
+		}},
+		{"hash algorithm", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.hashAlgorithm = 8
+		}},
+		{"creation time", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.creationTime = value.creationTime.Add(time.Second)
+		}},
+		{"issuer key", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.issuerKeyID = strings.Repeat("0", 16)
+		}},
+		{"issuer fingerprint", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.issuerFingerprint = strings.Repeat("0", 40)
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			mutatedSource := source
+			mutatedSignature := cloneMap(t, signature)
+			mutatedParsed := parsed
+			test.mutate(&mutatedSource, mutatedSignature, &mutatedParsed)
+			if allowLegacyGCCSHA1Signature(mutatedSource, mutatedSignature, mutatedParsed) {
+				t.Fatal("mutated GCC legacy signature policy accepted")
+			}
+		})
 	}
 }
 
@@ -1266,10 +1383,20 @@ func cloneMap(t *testing.T, value map[string]any) map[string]any {
 }
 
 func pgpRSAFixture(t *testing.T, data []byte) ([]byte, []byte, string) {
+	return pgpRSAFixtureWithHash(t, data, crypto.SHA256)
+}
+
+func pgpRSAFixtureWithHash(
+	t *testing.T,
+	data []byte,
+	algorithm crypto.Hash,
+) ([]byte, []byte, string) {
 	t.Helper()
+	randomized := false
 	config := &openpgppacket.Config{
 		Rand: rand.Reader, DefaultHash: crypto.SHA256, RSABits: 1024,
-		Time: func() time.Time { return time.Unix(1783987200, 0).UTC() },
+		Time:                                  func() time.Time { return time.Unix(1783987200, 0).UTC() },
+		NonDeterministicSignaturesViaNotation: &randomized,
 	}
 	entity, err := openpgp.NewEntity("Tetra fixture", "", "fixture@tetra.invalid", config)
 	if err != nil {
@@ -1279,8 +1406,30 @@ func pgpRSAFixture(t *testing.T, data []byte) ([]byte, []byte, string) {
 	if err := entity.Serialize(&keyring); err != nil {
 		t.Fatal(err)
 	}
-	if err := openpgp.DetachSign(&signature, entity, bytes.NewReader(data), config); err != nil {
-		t.Fatal(err)
+	if algorithm == crypto.SHA256 {
+		if err := openpgp.DetachSign(&signature, entity, bytes.NewReader(data), config); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		signingKey, ok := entity.SigningKeyById(config.Now(), 0)
+		if !ok || signingKey.PrivateKey == nil {
+			t.Fatal("fixture signing key is unavailable")
+		}
+		issuerKeyID := signingKey.PublicKey.KeyId
+		packet := &openpgppacket.Signature{
+			Version: signingKey.PublicKey.Version, SigType: openpgppacket.SigTypeBinary,
+			PubKeyAlgo: signingKey.PublicKey.PubKeyAlgo, Hash: algorithm,
+			CreationTime: config.Now(), IssuerKeyId: &issuerKeyID,
+			IssuerFingerprint: signingKey.PublicKey.Fingerprint,
+		}
+		hasher := algorithm.New()
+		_, _ = hasher.Write(data)
+		if err := packet.Sign(hasher, signingKey.PrivateKey, config); err != nil {
+			t.Fatal(err)
+		}
+		if err := packet.Serialize(&signature); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return keyring.Bytes(), signature.Bytes(), strings.ToUpper(hex.EncodeToString(entity.PrimaryKey.Fingerprint[:]))
 }

@@ -1,0 +1,117 @@
+# Native source capture GCC legacy-signature repair authority successor
+
+V127 preserves immutable V126 and all nine consumed HOST_I attempts.
+The V126 HOST_I attempt reached the network once. The producer rejected the exact pinned
+GCC 16.1 detached signature because it uses OpenPGP SHA-1. Its response set and CAS stayed
+empty. The receipt is consumed and no retry is permitted.
+V127 selects Native V25. Recipe V11 preserves every V24 archive, authentication object,
+signature, derivation, and transport identity. It changes only the GCC 16.1 authentication
+mode to an exact legacy SHA-1 tuple. Command registry V10 moves only capture and pair
+verification to the V11 schema role.
+Generic OpenPGP SHA-1 remains forbidden. The exception requires the exact GCC source,
+archive, signature, signer, algorithms, creation time, and issuer identity. The separately
+pinned archive SHA-256 remains mandatory. Every tuple mutation fails closed.
+The destination set and output roots advance with the new authority identities.
+A fresh external receipt is mandatory for the corrected HOST_I generation.
+The network policy is direct anonymous HTTPS with no proxy, credential, repository mount,
+ambient trust store, or retry.
+The two site receipts must bind distinct lease, attempt, and independence-domain identities.
+V1-000A evidence is the invalidation root and waits for the two external site receipts.
+No fixture is promotion evidence.
+No external publication is authorized.
+
+<!-- BEGIN TETRA_V1_GCC_LEGACY_SIGNATURE_REPAIR_AUTHORITY_SUCCESSOR_V1 -->
+```text
+schema=tetra.v1.native-source-capture-gcc-legacy-signature-repair-authority-successor.v1
+decision=ADR-NATIVE-SOURCE-CAPTURE-GCC-LEGACY-SIGNATURE-REPAIR-AUTHORITY-SUCCESSOR-V1
+status=ACTIVE_NORMATIVE_SUCCESSOR
+owner=V1-100
+predecessor_manifest=docs/contracts/release/v1-authority-manifest.v126.json
+predecessor_sha256=6cea203f159c0d32d8eafb496dfb26cc90f5e24cbf9c25e11f62615b4497026b
+predecessor_source_commit=56abe3cf7cc94de2aa285ad7d529e44795da397c
+root_phase=V1-000A#evidence
+next_ready_phase=V1-000A#evidence
+readiness=WAITING_EXTERNAL_CAPABILITY
+capability=CAP-NATIVE-SOURCE-CAPTURE-V1
+site_count=2
+site_profiles=HOST_I,HOST_A
+capture_argv_profile=FD_3_4_5_TO_6_7_8
+verify_argv_profile=FD_3_THROUGH_11
+network_policy=DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1
+fixture_receipts=FORBIDDEN
+input_descriptor_access=SEALED_READ_ONLY_REOPEN
+output_descriptor_access=NEW_WRITE_ONLY
+failed_attempts=HOST_I-ATTEMPT-453023ed-5f18-47dc-964d-86651cd7af8e,HOST_I-V119-ATTEMPT-4e1cb97a-f7d5-46a3-8afc-01fa2dc1e809,HOST_I-V120-ATTEMPT-cb07b2e7-0cd4-414d-a66a-bec0743b170f,HOST_I-V121-ATTEMPT-411131b6-d228-48aa-b2f7-264baed50fdb,HOST_I-V122-ATTEMPT-7fb23c03-a3e7-4a50-bfe1-2c6ec96ec4e9,HOST_I-V123-ATTEMPT-80e86f7b-71ba-4aed-b661-7c37987ced33,HOST_I-V124-ATTEMPT-f5b009ea-85f1-4caa-8580-6a2b7ccbde3f,HOST_I-V125-ATTEMPT-222ae420-6af8-4494-9249-c6f877d8caa1,HOST_I-V126-ATTEMPT-c5322fea-cebc-4e4c-a740-6b4c7372bd24
+latest_failed_capture_attempt=0c2680c07c97cce76c7fdef0d460562eb3185c225a2564ebb7c2e52202d097ba
+latest_failed_attempt_failure=SOURCE_SIGNATURE_INVALID:OPENPGP_SHA1_SIGNATURE_FORBIDDEN
+latest_failed_attempt_network=STARTED
+latest_failed_attempt_receipt=CONSUMED
+latest_failed_attempt_response_set=EMPTY
+latest_failed_attempt_cas=EMPTY
+native_authority=docs/architecture/native_toolchain_capsule_v25.md
+native_authority_sha256=fefc1b94934a523a31ec091605e104720e17849ade7036c68c66b67f34f00267
+recovery_receipt=FRESH_EXTERNAL_RECEIPT_REQUIRED
+distinct_lease_attempt_independence_domains=REQUIRED
+recipe=docs/release/v1_0/native-bootstrap-recipe.v11.json
+recipe_sha256=804420f466547d43b1280ca6ed03f7c7b46cc70b7b0908044374f2adfeb9b0e3
+recipe_id=06ecd9ed439e351cba31d7a2eb52a8360e53918c749ed37f979660bc6a9285ba
+command_registry=docs/release/v1_0/native-command-source-registry.v10.json
+command_registry_sha256=bfd2ad0454c7a5a24ed23c01191df6a904f0af6a9daaa309b8bae9b3f27ef7a7
+command_registry_id=8503db739af3ac6c603d572c5f78f20b497c1beb5f8620184d372c2e8de5e578
+destination_set_sha256=9ac02ad768b8129639a997feeafe2afefcf1bcfec3640683078880801c0c06da
+live_bootstrap_commit=9a268c4c39cae952b268bc86da342be2175f03d4
+live_bootstrap_tree=a1cdd49e41776ce150b790fe18f93c7611a142ae
+repair_diagnostic=reports/v1_0/provenance/native-toolchain-v24/diagnostics/gcc-sha1-signature-v127.v1.json
+repair_diagnostic_sha256=951bfd87802b8ce503b72db17b3998de30e11db3e146b3e5a2bea2d93cb58d12
+repair_diagnostic_evidence_class=REPAIR_DIAGNOSIS_ONLY
+gcc_source_id=SL-GCC-16_1
+gcc_authentication_mode=OPENPGP_DETACHED_EXACT_SHA1_LEGACY_V1
+gcc_archive_bytes=102456900
+gcc_archive_sha256=50efb4d94c3397aff3b0d61a5abd748b4dd31d9d3f2ab7be05b171d36a510f79
+gcc_signature_bytes=543
+gcc_signature_sha256=33a851c045ea2ef6f580d82b2abfb1dc75d8b270727800028ca5f40c3b4a4246
+gcc_signer_fingerprint=D3A93CAD751C2AF4F8C7AD516C35B99309B5FA62
+gcc_signature_type=0
+gcc_public_key_algorithm=1
+gcc_hash_algorithm=2
+gcc_signature_creation_time_unix=1777541050
+gcc_issuer_key_id=6C35B99309B5FA62
+generic_openpgp_sha1=FORBIDDEN
+exact_gcc_sha1_tuple=REQUIRED
+gnu_keyring_origin=https://ftp.gnu.org
+gnu_keyring_path=/gnu/gnu-keyring.gpg
+gnu_keyring_bytes=3687794
+gnu_keyring_sha256=b136fbe57ade4ee5270ca66c402cae7b50349fd07646b5b3de7962d58d4df608
+gnu_keyring_mutability=FAIL_CLOSED_EXACT_IDENTITY_NO_SERVER_IMMUTABILITY_CLAIM
+glibc_smart_http_repository=https://gitlab.com/x86-glibc/glibc.git
+glibc_tag_object=5d3654a1b7dccb7959df975ab26868612dbcd24e
+glibc_commit=1c9988e52540c844928c6d93ff45305adc2c24a0
+glibc_tree=0fa358553eb3ed41bbebeea5ea153b53b63b75d3
+glibc_archive_sha256=59cbf8ee4222ab5e0f87fe1cc27852cd881e05ac22c535c9c566bca899aa6870
+smart_http_close_policy=BOUNDED_DRAIN_THROUGH_HASHING_OBSERVER_THEN_CLOSE_V1
+smart_http_response_limit_bytes=68719476736
+intel_output=reports/v1_0/provenance/native-toolchain-v25/source-intel
+amd_output=reports/v1_0/provenance/native-toolchain-v25/source-amd
+ca_bundle=tools/roadmapexec/capsule/ca/ca-bundle.pem
+ca_bundle_sha256=d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5
+debian_keyring_sha256=506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017
+external_publication=NOT_AUTHORIZED
+source_path_count=100
+source_path_set_sha256=cbe78369e26ea4f47223b40f99bd2ff6f24cf29fa181af49a6dabc31313605af
+repair_row_count=8
+repair_row_set_sha256=ee54ad24d3d6a2718601c284b0671a0f35a1f86b86652d70e6174882ac7914a7
+```
+<!-- END TETRA_V1_GCC_LEGACY_SIGNATURE_REPAIR_AUTHORITY_SUCCESSOR_V1 -->
+
+<!-- BEGIN TETRA_V1_NATIVE_SOURCE_CAPTURE_GCC_LEGACY_SIGNATURE_REPAIR_ROWS_V1 -->
+```text
+V1-000A|capture_consumer_schema_role|RECIPE_V10|RECIPE_V11
+V1-000A|failed_attempt|V118_V119_V120_V121_V122_V123_V124_V125|V118_V119_V120_V121_V122_V123_V124_V125_V126_PRESERVED
+V1-000A|failed_attempt_receipt|EIGHT_CONSUMED|NINE_CONSUMED_AND_FORBIDDEN
+V1-000A|gcc_signature_hash_policy|GENERIC_SHA1_FORBIDDEN|EXACT_GCC_SHA1_TUPLE_ONLY
+V1-000A|latest_failure|SOURCE_ARTIFACT_SIZE_MISMATCH_GNU_KEYRING_MUTATION|SOURCE_SIGNATURE_INVALID_OPENPGP_SHA1_FORBIDDEN
+V1-000A|output_roots|NATIVE_TOOLCHAIN_V24|NATIVE_TOOLCHAIN_V25
+V1-000A|recipe_registry_destination|V24_RECIPE_V10_REGISTRY_V9|V25_RECIPE_V11_REGISTRY_V10
+V1-000A|recovery_authority|V126_RETRY|V127_FRESH_RECEIPT_GENERATION
+```
+<!-- END TETRA_V1_NATIVE_SOURCE_CAPTURE_GCC_LEGACY_SIGNATURE_REPAIR_ROWS_V1 -->

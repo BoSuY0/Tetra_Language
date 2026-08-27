@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix = "https://tetra-lang.org/schemas/release/"
-	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V24"
-	commandRegistryID   = contract.CommandSourceRegistryV9ID
-	commandRowID        = "463d1b42db8c0e4d78a5c21a75117b8854a6fddf745064d6fa30e697301fe64d"
-	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v10.schema.json"
+	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V25"
+	commandRegistryID   = contract.CommandSourceRegistryV10ID
+	commandRowID        = "7afeaf233f0b806a917373691beee9d2323d0479ecf144080a1114e1d1aa6072"
+	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v11.schema.json"
+	v24DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V24"
+	v24RegistryID       = contract.CommandSourceRegistryV9ID
+	v24CommandRowID     = "463d1b42db8c0e4d78a5c21a75117b8854a6fddf745064d6fa30e697301fe64d"
+	v24RecipeSchema     = releaseSchemaPrefix + "native-bootstrap-recipe.v10.schema.json"
 	v23DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V23"
 	v23RegistryID       = contract.CommandSourceRegistryV8ID
 	v23CommandRowID     = "9b0ded5a8b177fbd3b086f5c0384b75be922175cca19080379ad361bcf59fc75"
@@ -363,9 +367,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v10",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v11",
+			planDecisionID: decisionID, planGeneration: 8,
+			executableTopology: true,
+		}
+	case v24RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v24DecisionID, registryID: v24RegistryID,
+			commandRowID:   v24CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v9",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v10",
-			planDecisionID: decisionID, planGeneration: 7,
+			planDecisionID: v24DecisionID, planGeneration: 7,
 			executableTopology: true,
 		}
 	case v23RecipeSchema:
@@ -590,7 +603,8 @@ func validateDerivationParameters(
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[kind]
 	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
-		(expectedDecision == decisionID || expectedDecision == v23DecisionID ||
+		(expectedDecision == decisionID || expectedDecision == v24DecisionID ||
+			expectedDecision == v23DecisionID ||
 			expectedDecision == v22DecisionID ||
 			expectedDecision == v21DecisionID ||
 			expectedDecision == v20DecisionID ||
@@ -621,7 +635,8 @@ func validateDerivationParameters(
 		}
 		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
 			"InRelease"
-		if (expectedDecision == decisionID || expectedDecision == v23DecisionID ||
+		if (expectedDecision == decisionID || expectedDecision == v24DecisionID ||
+			expectedDecision == v23DecisionID ||
 			expectedDecision == v22DecisionID ||
 			expectedDecision == v20DecisionID ||
 			expectedDecision == v18DecisionID) &&
@@ -737,6 +752,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV11(root, projectedSourceLock(sources, rules))
+		case v24DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV10(root, projectedSourceLock(sources, rules))
 		case v23DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV9(root, projectedSourceLock(sources, rules))
@@ -3165,7 +3182,11 @@ func verifyDetachedOpenPGPSource(source sourceModel, signatureObject map[string]
 		}
 	}
 	return verifyDetachedOpenPGPReader(readerFactory, expectedSignedBytes, signatureRaw, keyring, requiredFingerprint, func(parsed pgpSignature) openPGPAuthorityPolicy {
-		return openPGPAuthorityPolicy{validateAuthority: true, allowPrimaryKeyExpiry: allowQEMUPostExpiry(source, signatureObject, parsed.creationTime)}
+		return openPGPAuthorityPolicy{
+			validateAuthority:     true,
+			allowPrimaryKeyExpiry: allowQEMUPostExpiry(source, signatureObject, parsed.creationTime),
+			allowSHA1:             allowLegacyGCCSHA1Signature(source, signatureObject, parsed),
+		}
 	})
 }
 
@@ -3176,6 +3197,30 @@ func allowQEMUPostExpiry(source sourceModel, signatureObject map[string]any, cre
 		stringValue(signatureObject, "sha256") == "90930d077385f63676da944f9e849767eca75a25657425d7bdae968af7aaf811" &&
 		stringValue(signatureObject, "signer_fingerprint") == "CEACC9E15534EBABB82D3FA03353C9CEF108B584" &&
 		creationTime.Equal(time.Unix(1782519246, 0).UTC())
+}
+
+func allowLegacyGCCSHA1Signature(
+	source sourceModel,
+	signatureObject map[string]any,
+	parsed pgpSignature,
+) bool {
+	const (
+		archiveSHA256   = "50efb4d94c3397aff3b0d61a5abd748b4dd31d9d3f2ab7be05b171d36a510f79"
+		signatureSHA256 = "33a851c045ea2ef6f580d82b2abfb1dc75d8b270727800028ca5f40c3b4a4246"
+		fingerprint     = "D3A93CAD751C2AF4F8C7AD516C35B99309B5FA62"
+		issuerKeyID     = "6C35B99309B5FA62"
+	)
+	return source.sourceID == "SL-GCC-16_1" &&
+		source.expectedBytes == 102456900 &&
+		source.expectedSHA256 == archiveSHA256 &&
+		source.authenticationMode == "OPENPGP_DETACHED_EXACT_SHA1_LEGACY_V1" &&
+		mustUint(signatureObject, "bytes") == 543 &&
+		stringValue(signatureObject, "sha256") == signatureSHA256 &&
+		stringValue(signatureObject, "signer_fingerprint") == fingerprint &&
+		parsed.typeID == 0 && parsed.publicAlgorithm == 1 && parsed.hashAlgorithm == 2 &&
+		parsed.creationTime.Equal(time.Unix(1777541050, 0).UTC()) &&
+		parsed.issuerKeyID == issuerKeyID &&
+		(parsed.issuerFingerprint == "" || parsed.issuerFingerprint == fingerprint)
 }
 
 func stageByDigest(staged []stagedObject, byDigest map[string]int, digest string) (stagedObject, bool) {
@@ -3239,6 +3284,7 @@ type pgpAuthorityEntity struct {
 type openPGPAuthorityPolicy struct {
 	validateAuthority     bool
 	allowPrimaryKeyExpiry bool
+	allowSHA1             bool
 }
 
 func validateOpenPGPAuthority(keyring []byte, requiredFingerprint string, detached pgpSignature) error {
@@ -3456,11 +3502,11 @@ func verifyDetachedOpenPGPReader(readerFactory func() (io.Reader, error), expect
 		if parsedSignature.issuerFingerprint != "" && parsedSignature.issuerFingerprint != normalizedFingerprint {
 			continue
 		}
-		if parsedSignature.hashAlgorithm == 2 {
+		policy := policyForSignature(parsedSignature)
+		if parsedSignature.hashAlgorithm == 2 && !policy.allowSHA1 {
 			lastErr = errors.New("OpenPGP SHA-1 signature forbidden")
 			continue
 		}
-		policy := policyForSignature(parsedSignature)
 		if authorityErr := func() error {
 			if !policy.validateAuthority {
 				return nil
