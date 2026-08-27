@@ -14,6 +14,8 @@ const (
 	CommandSourceRegistryV5ID = "89a7f7776d18c08a77c80237eb97d6150a107f5af2a7213f54eda590998c8208"
 	ExecutableRecipeV7ID      = "9fbf2cf5f48909ffc105a85ed80c8350c97c2b68181635a83c7ff7f52e288f23"
 	CommandSourceRegistryV6ID = "56f93c6d239b9d13799a5e44cd6d716dd3b586a65153e72be501db247b72f8ca"
+	ExecutableRecipeV8ID      = "d2771200550f3d1011f737fe7fe568d7c89244884fd03d3f339a6adf4b2ba33f"
+	CommandSourceRegistryV7ID = "c51d1738a1ff8c47c09b1dadc380e48a3f73aece242799b8e6563060f42498a9"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -86,6 +88,15 @@ func ValidateExecutableRecipeV7(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v7.schema.json",
 		ExecutableRecipeV7ID, CommandSourceRegistryV6ID,
+	)
+}
+
+// ValidateExecutableRecipeV8 verifies the Native V22 complete glibc mirror
+// repair while preserving the pinned VCS and executable topology checks.
+func ValidateExecutableRecipeV8(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v8.schema.json",
+		ExecutableRecipeV8ID, CommandSourceRegistryV7ID,
 	)
 }
 

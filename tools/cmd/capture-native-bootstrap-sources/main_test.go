@@ -309,9 +309,9 @@ func TestParseCurrentNativeV20RecipeAsHistorical(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV21Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV22Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v7.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v8.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -321,10 +321,10 @@ func TestParseActiveCurrentNativeV21Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 5 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 6 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V21" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V22" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 	var glibc *sourceModel
@@ -334,14 +334,34 @@ func TestParseActiveCurrentNativeV21Recipe(t *testing.T) {
 			break
 		}
 	}
-	if glibc == nil || glibc.origin != "https://github.com" ||
-		glibc.path != "/bminor/glibc.git" || glibc.terminalHost != "github.com" ||
-		glibc.terminalPath != "/bminor/glibc.git" ||
-		stringValue(glibc.value, "vcs_repository") != "https://github.com/bminor/glibc.git" ||
+	if glibc == nil || glibc.origin != "https://gitlab.com" ||
+		glibc.path != "/x86-glibc/glibc.git" || glibc.terminalHost != "gitlab.com" ||
+		glibc.terminalPath != "/x86-glibc/glibc.git" ||
+		stringValue(glibc.value, "vcs_repository") != "https://gitlab.com/x86-glibc/glibc.git" ||
 		stringValue(glibc.value, "tag_object") != "5d3654a1b7dccb7959df975ab26868612dbcd24e" ||
 		stringValue(glibc.value, "peeled_commit") != "1c9988e52540c844928c6d93ff45305adc2c24a0" ||
 		stringValue(glibc.value, "tree") != "0fa358553eb3ed41bbebeea5ea153b53b63b75d3" {
 		t.Fatalf("active glibc mirror identity = %#v", glibc)
+	}
+}
+
+func TestParseHistoricalNativeV21Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v7.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 5 || recipe.decisionID != v21DecisionID {
+		t.Fatalf(
+			"historical V21 recipe = generation:%d decision:%q",
+			recipe.generation, recipe.decisionID,
+		)
 	}
 }
 

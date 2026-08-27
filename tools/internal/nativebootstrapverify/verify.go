@@ -26,7 +26,8 @@ const (
 	v16DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V16"
 	v18DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V18"
 	v20DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V20"
-	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V21"
+	v21DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V21"
+	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V22"
 	maxContractBytes = 256 << 20
 )
 
@@ -167,13 +168,21 @@ func validateRecipe(
 	}
 	var authority recipeAuthority
 	switch stringValue(value, "schema") {
-	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v7.schema.json":
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v8.schema.json":
 		authority = recipeAuthority{
 			decisionID: activeDecisionID, planDecisionID: activeDecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v8",
+			registryDomain:    "tetra.release.native-command-source-registry.v7",
+			verifierRowID:     "13ed5125b850a5c7ada816ec50b11769f556299891f81dc5bd712ae3ccce8860",
+			executableVersion: 8, active: true,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v7.schema.json":
+		authority = recipeAuthority{
+			decisionID: v21DecisionID, planDecisionID: v21DecisionID,
 			recipeDomain:      "tetra.release.native-bootstrap-recipe.v7",
 			registryDomain:    "tetra.release.native-command-source-registry.v6",
 			verifierRowID:     "e60fdd8e73c1d81bd9fd4064721fc3988bbd8d92f1599d383048812283003b7e",
-			executableVersion: 7, active: true,
+			executableVersion: 7,
 		}
 	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v6.schema.json":
 		authority = recipeAuthority{
@@ -239,6 +248,8 @@ func validateRecipe(
 	if authority.executableVersion != 0 {
 		var executableErr error
 		switch authority.executableVersion {
+		case 8:
+			executableErr = contract.ValidateExecutableRecipeV8(value, projectedSourceLock(plan))
 		case 7:
 			executableErr = contract.ValidateExecutableRecipeV7(value, projectedSourceLock(plan))
 		case 6:
@@ -380,7 +391,8 @@ func validateDerivationRule(rule map[string]any, literals []any, expectedDecisio
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[stringValue(rule, "kind")]
 	if stringValue(rule, "kind") == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
-		(expectedDecision == activeDecisionID || expectedDecision == v20DecisionID ||
+		(expectedDecision == activeDecisionID || expectedDecision == v21DecisionID ||
+			expectedDecision == v20DecisionID ||
 			expectedDecision == v18DecisionID) {
 		required = append(required, "inrelease_redirect_status", "inrelease_terminal_path")
 	}
