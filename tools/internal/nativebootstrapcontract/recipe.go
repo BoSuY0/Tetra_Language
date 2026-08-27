@@ -28,6 +28,8 @@ const (
 	CommandSourceRegistryV12ID = "80eaf0efb6c410e1c045a08a78d099612285604e0c2ab58ccafb9a5d5fb466f3"
 	ExecutableRecipeV14ID      = "7a473e7332b95cbddb8f7d77476d968fb74b0b273f81b249aa2348c5f7dec642"
 	CommandSourceRegistryV13ID = "4771be2c933709f591f9ee1cc4c3e8831d375e23c48aff125aca0a394c3ead70"
+	ExecutableRecipeV15ID      = "a8fe995d87ed31612a5994482b85a68ca3c4f73595b152bdf8d1aef3336b0bc5"
+	CommandSourceRegistryV14ID = "f7971cbcf320fdb428fd26226fa3bcb26c2c756d48129c76192988028f3459fd"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -163,6 +165,15 @@ func ValidateExecutableRecipeV14(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v14.schema.json",
 		ExecutableRecipeV14ID, CommandSourceRegistryV13ID,
+	)
+}
+
+// ValidateExecutableRecipeV15 verifies the Native V29 exact GMP and MPC
+// post-expiry primary policy while preserving the executable topology.
+func ValidateExecutableRecipeV15(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v15.schema.json",
+		ExecutableRecipeV15ID, CommandSourceRegistryV14ID,
 	)
 }
 

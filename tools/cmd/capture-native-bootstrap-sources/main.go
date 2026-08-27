@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix = "https://tetra-lang.org/schemas/release/"
-	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V28"
-	commandRegistryID   = contract.CommandSourceRegistryV13ID
-	commandRowID        = "42574f1f556b19cabdd3fa23d4fbb6d9d6d5274ac7e5375fde99855508bc707b"
-	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v14.schema.json"
+	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V29"
+	commandRegistryID   = contract.CommandSourceRegistryV14ID
+	commandRowID        = "4e1610033cf8c8589f43e3cbc6fcaf51488048ee13cfca1416850960f1c9a5ef"
+	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v15.schema.json"
+	v28DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V28"
+	v28RegistryID       = contract.CommandSourceRegistryV13ID
+	v28CommandRowID     = "42574f1f556b19cabdd3fa23d4fbb6d9d6d5274ac7e5375fde99855508bc707b"
+	v28RecipeSchema     = releaseSchemaPrefix + "native-bootstrap-recipe.v14.schema.json"
 	v27DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V27"
 	v27RegistryID       = contract.CommandSourceRegistryV12ID
 	v27CommandRowID     = "065ee0e87f71fe1e06dd095132b46e1a71f4993e77ca189d4d355cd09e39a6c3"
@@ -379,9 +383,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v14",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v15",
+			planDecisionID: decisionID, planGeneration: 12,
+			executableTopology: true,
+		}
+	case v28RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v28DecisionID, registryID: v28RegistryID,
+			commandRowID:   v28CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v13",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v14",
-			planDecisionID: decisionID, planGeneration: 11,
+			planDecisionID: v28DecisionID, planGeneration: 11,
 			executableTopology: true,
 		}
 	case v27RecipeSchema:
@@ -795,6 +808,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV15(root, projectedSourceLock(sources, rules))
+		case v28DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV14(root, projectedSourceLock(sources, rules))
 		case v27DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV13(root, projectedSourceLock(sources, rules))
@@ -3234,11 +3249,14 @@ func verifyDetachedOpenPGPSource(source sourceModel, signatureObject map[string]
 		allowBinutilsPostExpiry := allowExactBinutilsPostExpirySubkey(
 			source, signatureObject, parsed,
 		)
+		allowGNULegacyPostExpiry := allowExactGNULegacyPostExpiryPrimary(
+			source, signatureObject, parsed,
+		)
 		return openPGPAuthorityPolicy{
 			validateAuthority: true,
 			allowPrimaryKeyExpiry: allowQEMUPostExpiry(
 				source, signatureObject, parsed.creationTime,
-			) || allowBinutilsPostExpiry,
+			) || allowBinutilsPostExpiry || allowGNULegacyPostExpiry,
 			allowSigningSubkeyExpiry: allowBinutilsPostExpiry,
 			allowSHA1: allowLegacyGCCSHA1Signature(
 				source, signatureObject, parsed,
@@ -3278,6 +3296,49 @@ func allowLegacyGCCSHA1Signature(
 		parsed.creationTime.Equal(time.Unix(1777541050, 0).UTC()) &&
 		parsed.issuerKeyID == issuerKeyID &&
 		(parsed.issuerFingerprint == "" || parsed.issuerFingerprint == fingerprint)
+}
+
+func allowExactGNULegacyPostExpiryPrimary(
+	source sourceModel,
+	signatureObject map[string]any,
+	parsed pgpSignature,
+) bool {
+	const (
+		mode               = "OPENPGP_DETACHED_EXACT_POST_EXPIRY_PRIMARY_V1"
+		gmpArchiveSHA256   = "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898"
+		gmpSignatureSHA256 = "94def8c1a731854de684689126046ec93589147abd4cd0025f12d741d323aa82"
+		gmpPrimary         = "343C2FF0FBEE5EC2EDBEF399F3599FF828C67298"
+		mpcArchiveSHA256   = "ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8"
+		mpcSignatureSHA256 = "1e34f97870c82ba4ba3e96e3f134906e3d1a43b88ed52061bf1b44f3b6ed1991"
+		mpcPrimary         = "AD17A21EF8AED8F1CC02DBD9F7D5C9BF765C61E3"
+	)
+	if source.authenticationMode != mode || parsed.typeID != 0 {
+		return false
+	}
+	switch source.sourceID {
+	case "SL-GMP-6_3":
+		return source.expectedBytes == 2094196 &&
+			source.expectedSHA256 == gmpArchiveSHA256 &&
+			mustUint(signatureObject, "bytes") == 374 &&
+			stringValue(signatureObject, "sha256") == gmpSignatureSHA256 &&
+			stringValue(signatureObject, "signer_fingerprint") == gmpPrimary &&
+			parsed.publicAlgorithm == 1 && parsed.hashAlgorithm == 10 &&
+			parsed.creationTime.Equal(time.Unix(1690719513, 0).UTC()) &&
+			parsed.issuerKeyID == "F3599FF828C67298" &&
+			parsed.issuerFingerprint == gmpPrimary
+	case "SL-MPC-1_3_1":
+		return source.expectedBytes == 773573 &&
+			source.expectedSHA256 == mpcArchiveSHA256 &&
+			mustUint(signatureObject, "bytes") == 119 &&
+			stringValue(signatureObject, "sha256") == mpcSignatureSHA256 &&
+			stringValue(signatureObject, "signer_fingerprint") == mpcPrimary &&
+			parsed.publicAlgorithm == 17 && parsed.hashAlgorithm == 8 &&
+			parsed.creationTime.Equal(time.Unix(1671098382, 0).UTC()) &&
+			parsed.issuerKeyID == "F7D5C9BF765C61E3" &&
+			parsed.issuerFingerprint == mpcPrimary
+	default:
+		return false
+	}
 }
 
 func allowExactBinutilsPostExpirySubkey(

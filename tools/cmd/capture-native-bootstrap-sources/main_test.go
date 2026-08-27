@@ -310,9 +310,9 @@ func TestParseCurrentNativeV20RecipeAsHistorical(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV28Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV29Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v14.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v15.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -322,10 +322,10 @@ func TestParseActiveCurrentNativeV28Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 12 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 13 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V28" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V29" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 	var glibc *sourceModel
@@ -865,6 +865,116 @@ func TestLegacyGCCSHA1PolicyIsExact(t *testing.T) {
 	}
 }
 
+func TestGNULegacyPostExpiryPrimaryPolicyIsExact(t *testing.T) {
+	tests := []struct {
+		name      string
+		source    sourceModel
+		signature map[string]any
+		parsed    pgpSignature
+	}{
+		{
+			name: "GMP 6.3",
+			source: sourceModel{
+				sourceID: "SL-GMP-6_3", expectedBytes: 2094196,
+				expectedSHA256:     "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
+				authenticationMode: "OPENPGP_DETACHED_EXACT_POST_EXPIRY_PRIMARY_V1",
+			},
+			signature: map[string]any{
+				"bytes":              json.Number("374"),
+				"sha256":             "94def8c1a731854de684689126046ec93589147abd4cd0025f12d741d323aa82",
+				"signer_fingerprint": "343C2FF0FBEE5EC2EDBEF399F3599FF828C67298",
+			},
+			parsed: pgpSignature{
+				typeID: 0, publicAlgorithm: 1, hashAlgorithm: 10,
+				issuerKeyID:       "F3599FF828C67298",
+				issuerFingerprint: "343C2FF0FBEE5EC2EDBEF399F3599FF828C67298",
+				creationTime:      time.Unix(1690719513, 0).UTC(),
+			},
+		},
+		{
+			name: "MPC 1.3.1",
+			source: sourceModel{
+				sourceID: "SL-MPC-1_3_1", expectedBytes: 773573,
+				expectedSHA256:     "ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8",
+				authenticationMode: "OPENPGP_DETACHED_EXACT_POST_EXPIRY_PRIMARY_V1",
+			},
+			signature: map[string]any{
+				"bytes":              json.Number("119"),
+				"sha256":             "1e34f97870c82ba4ba3e96e3f134906e3d1a43b88ed52061bf1b44f3b6ed1991",
+				"signer_fingerprint": "AD17A21EF8AED8F1CC02DBD9F7D5C9BF765C61E3",
+			},
+			parsed: pgpSignature{
+				typeID: 0, publicAlgorithm: 17, hashAlgorithm: 8,
+				issuerKeyID:       "F7D5C9BF765C61E3",
+				issuerFingerprint: "AD17A21EF8AED8F1CC02DBD9F7D5C9BF765C61E3",
+				creationTime:      time.Unix(1671098382, 0).UTC(),
+			},
+		},
+	}
+	mutations := []struct {
+		name   string
+		mutate func(*sourceModel, map[string]any, *pgpSignature)
+	}{
+		{"source", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.sourceID += "-mutated"
+		}},
+		{"archive bytes", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.expectedBytes++
+		}},
+		{"archive digest", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.expectedSHA256 = strings.Repeat("0", 64)
+		}},
+		{"mode", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.authenticationMode = "OPENPGP_DETACHED_V1"
+		}},
+		{"signature bytes", func(_ *sourceModel, value map[string]any, _ *pgpSignature) {
+			value["bytes"] = json.Number("0")
+		}},
+		{"signature digest", func(_ *sourceModel, value map[string]any, _ *pgpSignature) {
+			value["sha256"] = strings.Repeat("0", 64)
+		}},
+		{"signer", func(_ *sourceModel, value map[string]any, _ *pgpSignature) {
+			value["signer_fingerprint"] = strings.Repeat("0", 40)
+		}},
+		{"signature type", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.typeID++
+		}},
+		{"public algorithm", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.publicAlgorithm++
+		}},
+		{"hash algorithm", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.hashAlgorithm++
+		}},
+		{"creation time", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.creationTime = value.creationTime.Add(time.Second)
+		}},
+		{"issuer fingerprint", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.issuerFingerprint = strings.Repeat("0", 40)
+		}},
+		{"issuer key ID", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.issuerKeyID = strings.Repeat("0", 16)
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if !allowExactGNULegacyPostExpiryPrimary(test.source, test.signature, test.parsed) {
+				t.Fatal("exact frozen GNU post-expiry primary policy rejected")
+			}
+			for _, mutation := range mutations {
+				t.Run(mutation.name, func(t *testing.T) {
+					source := test.source
+					signature := cloneMap(t, test.signature)
+					parsed := test.parsed
+					mutation.mutate(&source, signature, &parsed)
+					if allowExactGNULegacyPostExpiryPrimary(source, signature, parsed) {
+						t.Fatal("mutated GNU post-expiry primary policy accepted")
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestBinutilsPostExpirySubkeyPolicyIsExact(t *testing.T) {
 	source := sourceModel{
 		sourceID: "SL-BINUTILS-2_46_1", expectedBytes: 28636456,
@@ -973,7 +1083,7 @@ func TestVerifyOpenPGPProfileRejectsMultiplePinnedKeys(t *testing.T) {
 	stages := []stagedObject{dataStage, signatureOneStage, signatureTwoStage, keyOneStage, keyTwoStage}
 	byDigest := map[string]int{dataStage.sha256: 0, signatureOneStage.sha256: 1, signatureTwoStage.sha256: 2, keyOneStage.sha256: 3, keyTwoStage.sha256: 4}
 	if err := verifyOpenPGPProfile(source, stages, byDigest); err == nil {
-		t.Fatal("V14 accepted ambiguous non-Debian key authority")
+		t.Fatal("V15 accepted ambiguous non-Debian key authority")
 	}
 }
 

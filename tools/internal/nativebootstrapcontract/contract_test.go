@@ -281,6 +281,24 @@ func loadExecutableRecipeV14Fixture(t *testing.T) map[string]any {
 	return document.Value
 }
 
+func loadExecutableRecipeV15Fixture(t *testing.T) map[string]any {
+	t.Helper()
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v15.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := ValidateDocument(
+		raw, SchemaPrefix+"native-bootstrap-recipe.v15.schema.json", 4<<20,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return document.Value
+}
+
 func cloneFixture(t *testing.T, value map[string]any) map[string]any {
 	t.Helper()
 	raw, err := json.Marshal(value)
@@ -491,6 +509,13 @@ func TestValidateExecutableRecipeV13AcceptsPrimaryAuthoritySigningSubkeyScope(t 
 func TestValidateExecutableRecipeV14AcceptsCertifyOnlyPrimaryAuthorityScope(t *testing.T) {
 	recipe := loadExecutableRecipeV14Fixture(t)
 	if err := ValidateExecutableRecipeV14(recipe, sourceLockForRecipe(t, recipe)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateExecutableRecipeV15AcceptsExactGNULegacyPostExpiryPrimaryScope(t *testing.T) {
+	recipe := loadExecutableRecipeV15Fixture(t)
+	if err := ValidateExecutableRecipeV15(recipe, sourceLockForRecipe(t, recipe)); err != nil {
 		t.Fatal(err)
 	}
 }
