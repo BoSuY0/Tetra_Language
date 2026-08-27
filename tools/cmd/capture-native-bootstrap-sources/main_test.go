@@ -310,9 +310,9 @@ func TestParseCurrentNativeV20RecipeAsHistorical(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV26Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV27Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v12.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v13.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -322,10 +322,10 @@ func TestParseActiveCurrentNativeV26Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 10 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 11 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V26" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V27" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 	var glibc *sourceModel
@@ -721,6 +721,44 @@ func TestVerifyDetachedOpenPGPIgnoresUnrelatedMalformedSubkeyBinding(t *testing.
 	}
 }
 
+func TestVerifyDetachedOpenPGPPrimaryAuthorityAcceptsBoundSigningSubkey(t *testing.T) {
+	data := []byte("signed by an authorized signing subkey\n")
+	keyring, signature, primaryFingerprint, subkeyFingerprint := pgpRSASigningSubkeyFixture(t, data)
+	if primaryFingerprint == subkeyFingerprint {
+		t.Fatal("fixture primary and signing subkey fingerprints are equal")
+	}
+	if err := verifyDetachedOpenPGPBytes(data, signature, keyring, primaryFingerprint); err != nil {
+		t.Fatalf("primary authority rejected its bound signing subkey: %v", err)
+	}
+	if err := verifyDetachedOpenPGPBytes(data, signature, keyring, subkeyFingerprint); err != nil {
+		t.Fatalf("exact signing subkey authority rejected valid signature: %v", err)
+	}
+}
+
+func TestVerifyDetachedOpenPGPPostExpirySubkeyRequiresExplicitPolicy(t *testing.T) {
+	data := []byte("signed after the frozen subkey expiration\n")
+	keyring, signature, primaryFingerprint, _ := pgpRSASigningSubkeyFixtureAt(
+		t, data, 1, 2*time.Second,
+	)
+	if err := verifyDetachedOpenPGPBytes(data, signature, keyring, primaryFingerprint); err == nil ||
+		!strings.Contains(err.Error(), "invalid at signing time") {
+		t.Fatalf("generic expired signing-subkey verification error = %v", err)
+	}
+	err := verifyDetachedOpenPGPReader(
+		func() (io.Reader, error) { return bytes.NewReader(data), nil },
+		int64(len(data)), signature, keyring, primaryFingerprint,
+		func(pgpSignature) openPGPAuthorityPolicy {
+			return openPGPAuthorityPolicy{
+				validateAuthority: true, allowPrimaryKeyExpiry: true,
+				allowSigningSubkeyExpiry: true,
+			}
+		},
+	)
+	if err != nil {
+		t.Fatalf("explicit post-expiry signing-subkey policy rejected valid signature: %v", err)
+	}
+}
+
 func TestVerifyDetachedOpenPGPReaderRejectsSHA1UnlessExplicit(t *testing.T) {
 	data := []byte("legacy SHA-1 signed source bytes\n")
 	keyring, signature, fingerprint := pgpRSAFixtureWithHash(t, data, crypto.SHA1)
@@ -812,6 +850,84 @@ func TestLegacyGCCSHA1PolicyIsExact(t *testing.T) {
 			test.mutate(&mutatedSource, mutatedSignature, &mutatedParsed)
 			if allowLegacyGCCSHA1Signature(mutatedSource, mutatedSignature, mutatedParsed) {
 				t.Fatal("mutated GCC legacy signature policy accepted")
+			}
+		})
+	}
+}
+
+func TestBinutilsPostExpirySubkeyPolicyIsExact(t *testing.T) {
+	source := sourceModel{
+		sourceID: "SL-BINUTILS-2_46_1", expectedBytes: 28636456,
+		expectedSHA256:     "e127a709cba24c76de8936cb7083dd768f28cd37eb010492e2f19b71eb1294e4",
+		authenticationMode: "OPENPGP_DETACHED_EXACT_POST_EXPIRY_SUBKEY_V1",
+	}
+	signature := map[string]any{
+		"bytes":              json.Number("395"),
+		"sha256":             "43d12006876d390ea1644cfecfad56fc71871b884dcc4826a0af1a101f677d30",
+		"signer_fingerprint": "5EF3A41171BB77E6110ED2D01F3D03348DB1A3E2",
+	}
+	parsed := pgpSignature{
+		typeID: 0, publicAlgorithm: 22, hashAlgorithm: 10,
+		issuerKeyID:       "738409F520DF9190",
+		issuerFingerprint: "25A6BB88DD9B764C6B5541C2738409F520DF9190",
+		creationTime:      time.Unix(1780958567, 0).UTC(),
+	}
+	if !allowExactBinutilsPostExpirySubkey(source, signature, parsed) {
+		t.Fatal("exact frozen Binutils post-expiry signing-subkey policy rejected")
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*sourceModel, map[string]any, *pgpSignature)
+	}{
+		{"source", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.sourceID = "SL-BINUTILS-2_46_2"
+		}},
+		{"archive bytes", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.expectedBytes++
+		}},
+		{"archive digest", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.expectedSHA256 = strings.Repeat("0", 64)
+		}},
+		{"mode", func(value *sourceModel, _ map[string]any, _ *pgpSignature) {
+			value.authenticationMode = "OPENPGP_DETACHED_V1"
+		}},
+		{"signature digest", func(_ *sourceModel, value map[string]any, _ *pgpSignature) {
+			value["sha256"] = strings.Repeat("0", 64)
+		}},
+		{"signature bytes", func(_ *sourceModel, value map[string]any, _ *pgpSignature) {
+			value["bytes"] = json.Number("396")
+		}},
+		{"primary signer", func(_ *sourceModel, value map[string]any, _ *pgpSignature) {
+			value["signer_fingerprint"] = strings.Repeat("0", 40)
+		}},
+		{"issuer fingerprint", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.issuerFingerprint = strings.Repeat("0", 40)
+		}},
+		{"issuer key ID", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.issuerKeyID = strings.Repeat("0", 16)
+		}},
+		{"signature type", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.typeID++
+		}},
+		{"public algorithm", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.publicAlgorithm++
+		}},
+		{"hash algorithm", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.hashAlgorithm++
+		}},
+		{"creation time", func(_ *sourceModel, _ map[string]any, value *pgpSignature) {
+			value.creationTime = value.creationTime.Add(time.Second)
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			mutatedSource := source
+			mutatedSignature := cloneMap(t, signature)
+			mutatedParsed := parsed
+			test.mutate(&mutatedSource, mutatedSignature, &mutatedParsed)
+			if allowExactBinutilsPostExpirySubkey(mutatedSource, mutatedSignature, mutatedParsed) {
+				t.Fatal("mutated Binutils post-expiry signing-subkey policy accepted")
 			}
 		})
 	}
@@ -1455,6 +1571,59 @@ func pgpRSAFixtureWithHash(
 		}
 	}
 	return keyring.Bytes(), signature.Bytes(), strings.ToUpper(hex.EncodeToString(entity.PrimaryKey.Fingerprint[:]))
+}
+
+func pgpRSASigningSubkeyFixture(t *testing.T, data []byte) ([]byte, []byte, string, string) {
+	return pgpRSASigningSubkeyFixtureAt(t, data, 0, 0)
+}
+
+func pgpRSASigningSubkeyFixtureAt(
+	t *testing.T,
+	data []byte,
+	keyLifetimeSecs uint32,
+	signingOffset time.Duration,
+) ([]byte, []byte, string, string) {
+	t.Helper()
+	randomized := false
+	creationTime := time.Unix(1783987200, 0).UTC()
+	config := &openpgppacket.Config{
+		Rand: rand.Reader, DefaultHash: crypto.SHA256, RSABits: 1024,
+		Time:                                  func() time.Time { return creationTime },
+		KeyLifetimeSecs:                       keyLifetimeSecs,
+		NonDeterministicSignaturesViaNotation: &randomized,
+	}
+	entity, err := openpgp.NewEntity("Tetra subkey fixture", "", "subkey@tetra.invalid", config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := entity.AddSigningSubkey(config); err != nil {
+		t.Fatal(err)
+	}
+	signingSubkey := entity.Subkeys[len(entity.Subkeys)-1]
+	signingConfig := *config
+	signingConfig.Time = func() time.Time { return creationTime.Add(signingOffset) }
+	issuerKeyID := signingSubkey.PublicKey.KeyId
+	packet := &openpgppacket.Signature{
+		Version: signingSubkey.PublicKey.Version, SigType: openpgppacket.SigTypeBinary,
+		PubKeyAlgo: signingSubkey.PublicKey.PubKeyAlgo, Hash: crypto.SHA256,
+		CreationTime: signingConfig.Now(), IssuerKeyId: &issuerKeyID,
+		IssuerFingerprint: signingSubkey.PublicKey.Fingerprint,
+	}
+	hasher := crypto.SHA256.New()
+	_, _ = hasher.Write(data)
+	if err := packet.Sign(hasher, signingSubkey.PrivateKey, &signingConfig); err != nil {
+		t.Fatal(err)
+	}
+	var keyring, signature bytes.Buffer
+	if err := entity.Serialize(&keyring); err != nil {
+		t.Fatal(err)
+	}
+	if err := packet.Serialize(&signature); err != nil {
+		t.Fatal(err)
+	}
+	return keyring.Bytes(), signature.Bytes(),
+		strings.ToUpper(hex.EncodeToString(entity.PrimaryKey.Fingerprint[:])),
+		strings.ToUpper(hex.EncodeToString(signingSubkey.PublicKey.Fingerprint[:]))
 }
 
 func barePGPRSAFixture(t *testing.T, data []byte) ([]byte, []byte, string) {

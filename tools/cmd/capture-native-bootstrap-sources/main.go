@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix = "https://tetra-lang.org/schemas/release/"
-	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V26"
-	commandRegistryID   = contract.CommandSourceRegistryV11ID
-	commandRowID        = "e5db740eecec8cc97ecdd2d9deef837413ea30911a6a345d13f2b9eaddc8e3e3"
-	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v12.schema.json"
+	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V27"
+	commandRegistryID   = contract.CommandSourceRegistryV12ID
+	commandRowID        = "065ee0e87f71fe1e06dd095132b46e1a71f4993e77ca189d4d355cd09e39a6c3"
+	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v13.schema.json"
+	v26DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V26"
+	v26RegistryID       = contract.CommandSourceRegistryV11ID
+	v26CommandRowID     = "e5db740eecec8cc97ecdd2d9deef837413ea30911a6a345d13f2b9eaddc8e3e3"
+	v26RecipeSchema     = releaseSchemaPrefix + "native-bootstrap-recipe.v12.schema.json"
 	v25DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V25"
 	v25RegistryID       = contract.CommandSourceRegistryV10ID
 	v25CommandRowID     = "7afeaf233f0b806a917373691beee9d2323d0479ecf144080a1114e1d1aa6072"
@@ -371,9 +375,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v12",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v13",
+			planDecisionID: decisionID, planGeneration: 10,
+			executableTopology: true,
+		}
+	case v26RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v26DecisionID, registryID: v26RegistryID,
+			commandRowID:   v26CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v11",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v12",
-			planDecisionID: decisionID, planGeneration: 9,
+			planDecisionID: v26DecisionID, planGeneration: 9,
 			executableTopology: true,
 		}
 	case v25RecipeSchema:
@@ -616,7 +629,8 @@ func validateDerivationParameters(
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[kind]
 	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
-		(expectedDecision == decisionID || expectedDecision == v25DecisionID ||
+		(expectedDecision == decisionID || expectedDecision == v26DecisionID ||
+			expectedDecision == v25DecisionID ||
 			expectedDecision == v24DecisionID ||
 			expectedDecision == v23DecisionID ||
 			expectedDecision == v22DecisionID ||
@@ -649,7 +663,8 @@ func validateDerivationParameters(
 		}
 		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
 			"InRelease"
-		if (expectedDecision == decisionID || expectedDecision == v25DecisionID ||
+		if (expectedDecision == decisionID || expectedDecision == v26DecisionID ||
+			expectedDecision == v25DecisionID ||
 			expectedDecision == v24DecisionID ||
 			expectedDecision == v23DecisionID ||
 			expectedDecision == v22DecisionID ||
@@ -767,6 +782,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV13(root, projectedSourceLock(sources, rules))
+		case v26DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV12(root, projectedSourceLock(sources, rules))
 		case v25DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV11(root, projectedSourceLock(sources, rules))
@@ -3199,10 +3216,18 @@ func verifyDetachedOpenPGPSource(source sourceModel, signatureObject map[string]
 		}
 	}
 	return verifyDetachedOpenPGPReader(readerFactory, expectedSignedBytes, signatureRaw, keyring, requiredFingerprint, func(parsed pgpSignature) openPGPAuthorityPolicy {
+		allowBinutilsPostExpiry := allowExactBinutilsPostExpirySubkey(
+			source, signatureObject, parsed,
+		)
 		return openPGPAuthorityPolicy{
-			validateAuthority:     true,
-			allowPrimaryKeyExpiry: allowQEMUPostExpiry(source, signatureObject, parsed.creationTime),
-			allowSHA1:             allowLegacyGCCSHA1Signature(source, signatureObject, parsed),
+			validateAuthority: true,
+			allowPrimaryKeyExpiry: allowQEMUPostExpiry(
+				source, signatureObject, parsed.creationTime,
+			) || allowBinutilsPostExpiry,
+			allowSigningSubkeyExpiry: allowBinutilsPostExpiry,
+			allowSHA1: allowLegacyGCCSHA1Signature(
+				source, signatureObject, parsed,
+			),
 		}
 	})
 }
@@ -3238,6 +3263,30 @@ func allowLegacyGCCSHA1Signature(
 		parsed.creationTime.Equal(time.Unix(1777541050, 0).UTC()) &&
 		parsed.issuerKeyID == issuerKeyID &&
 		(parsed.issuerFingerprint == "" || parsed.issuerFingerprint == fingerprint)
+}
+
+func allowExactBinutilsPostExpirySubkey(
+	source sourceModel,
+	signatureObject map[string]any,
+	parsed pgpSignature,
+) bool {
+	const (
+		archiveSHA256     = "e127a709cba24c76de8936cb7083dd768f28cd37eb010492e2f19b71eb1294e4"
+		signatureSHA256   = "43d12006876d390ea1644cfecfad56fc71871b884dcc4826a0af1a101f677d30"
+		primary           = "5EF3A41171BB77E6110ED2D01F3D03348DB1A3E2"
+		issuerFingerprint = "25A6BB88DD9B764C6B5541C2738409F520DF9190"
+		issuerKeyID       = "738409F520DF9190"
+	)
+	return source.sourceID == "SL-BINUTILS-2_46_1" &&
+		source.expectedBytes == 28636456 &&
+		source.expectedSHA256 == archiveSHA256 &&
+		source.authenticationMode == "OPENPGP_DETACHED_EXACT_POST_EXPIRY_SUBKEY_V1" &&
+		mustUint(signatureObject, "bytes") == 395 &&
+		stringValue(signatureObject, "sha256") == signatureSHA256 &&
+		stringValue(signatureObject, "signer_fingerprint") == primary &&
+		parsed.typeID == 0 && parsed.publicAlgorithm == 22 && parsed.hashAlgorithm == 10 &&
+		parsed.creationTime.Equal(time.Unix(1780958567, 0).UTC()) &&
+		parsed.issuerKeyID == issuerKeyID && parsed.issuerFingerprint == issuerFingerprint
 }
 
 func stageByDigest(staged []stagedObject, byDigest map[string]int, digest string) (stagedObject, bool) {
@@ -3299,9 +3348,10 @@ type pgpAuthorityEntity struct {
 }
 
 type openPGPAuthorityPolicy struct {
-	validateAuthority     bool
-	allowPrimaryKeyExpiry bool
-	allowSHA1             bool
+	validateAuthority        bool
+	allowPrimaryKeyExpiry    bool
+	allowSigningSubkeyExpiry bool
+	allowSHA1                bool
 }
 
 func validateOpenPGPAuthority(keyring []byte, requiredFingerprint string, detached pgpSignature) error {
@@ -3309,50 +3359,65 @@ func validateOpenPGPAuthority(keyring []byte, requiredFingerprint string, detach
 }
 
 func validateOpenPGPAuthorityWithPolicy(keyring []byte, requiredFingerprint string, detached pgpSignature, policy openPGPAuthorityPolicy) error {
+	_, err := resolveOpenPGPAuthoritySigningFingerprint(keyring, requiredFingerprint, detached, policy)
+	return err
+}
+
+func resolveOpenPGPAuthoritySigningFingerprint(
+	keyring []byte,
+	requiredFingerprint string,
+	detached pgpSignature,
+	policy openPGPAuthorityPolicy,
+) (string, error) {
 	if detached.creationTime.IsZero() {
-		return errors.New("OpenPGP signature creation time absent")
+		return "", errors.New("OpenPGP signature creation time absent")
 	}
 	if detached.signatureLifetime != nil && *detached.signatureLifetime == 0 {
-		return errors.New("OpenPGP signature lifetime invalid")
+		return "", errors.New("OpenPGP signature lifetime invalid")
 	}
 	requiredFingerprint = strings.ToUpper(strings.ReplaceAll(requiredFingerprint, " ", ""))
 	if !isHexWidth(strings.ToLower(requiredFingerprint), 40) {
-		return errors.New("OpenPGP required fingerprint invalid")
+		return "", errors.New("OpenPGP required fingerprint invalid")
 	}
 	entities, err := parseOpenPGPAuthorities(dearmorPGP(keyring), requiredFingerprint)
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, entity := range entities {
 		primaryFingerprint := strings.ToUpper(hex.EncodeToString(entity.primary.Fingerprint[:]))
 		if primaryFingerprint == requiredFingerprint && openPGPKeyMatchesDetached(entity.primary, detached) {
 			if err := validateOpenPGPKeyAt(entity.primary, entity.certs, entity.revocations, detached.creationTime, policy.allowPrimaryKeyExpiry); err != nil {
-				return err
+				return "", err
 			}
-			return nil
+			return primaryFingerprint, nil
 		}
 		for _, subkey := range entity.subkeys {
 			fingerprint := strings.ToUpper(hex.EncodeToString(subkey.key.Fingerprint[:]))
-			if fingerprint != requiredFingerprint || !openPGPKeyMatchesDetached(subkey.key, detached) {
+			if (primaryFingerprint != requiredFingerprint && fingerprint != requiredFingerprint) ||
+				!openPGPKeyMatchesDetached(subkey.key, detached) {
 				continue
 			}
-			if err := validateOpenPGPKeyAt(entity.primary, entity.certs, entity.revocations, detached.creationTime, false); err != nil {
-				return err
+			if err := validateOpenPGPKeyAt(
+				entity.primary, entity.certs, entity.revocations,
+				detached.creationTime, policy.allowPrimaryKeyExpiry,
+			); err != nil {
+				return "", err
 			}
 			binding := latestOpenPGPSignature(subkey.bindings, detached.creationTime)
-			if binding == nil || binding.CreationTime.Before(subkey.key.CreationTime) || subkey.key.KeyExpired(binding, detached.creationTime) {
-				return errors.New("OpenPGP subkey binding invalid at signing time")
+			if binding == nil || binding.CreationTime.Before(subkey.key.CreationTime) ||
+				(!policy.allowSigningSubkeyExpiry && subkey.key.KeyExpired(binding, detached.creationTime)) {
+				return "", errors.New("OpenPGP subkey binding invalid at signing time")
 			}
 			if binding.FlagsValid && !binding.FlagSign {
-				return errors.New("OpenPGP subkey is not signing-capable")
+				return "", errors.New("OpenPGP subkey is not signing-capable")
 			}
 			if openPGPRevokedAt(subkey.revocations, detached.creationTime) {
-				return errors.New("OpenPGP subkey revoked at signing time")
+				return "", errors.New("OpenPGP subkey revoked at signing time")
 			}
-			return nil
+			return fingerprint, nil
 		}
 	}
-	return errors.New("OpenPGP signer fingerprint mismatch")
+	return "", errors.New("OpenPGP signer fingerprint mismatch")
 }
 
 func parseOpenPGPAuthorities(
@@ -3583,7 +3648,6 @@ func verifyDetachedOpenPGPReader(readerFactory func() (io.Reader, error), expect
 		return err
 	}
 	var lastErr error
-	normalizedFingerprint := strings.ToUpper(strings.ReplaceAll(requiredFingerprint, " ", ""))
 	for _, packet := range signaturePackets {
 		if packet.tag != 2 {
 			continue
@@ -3593,34 +3657,30 @@ func verifyDetachedOpenPGPReader(readerFactory func() (io.Reader, error), expect
 			lastErr = parseErr
 			continue
 		}
-		if parsedSignature.issuerFingerprint != "" && parsedSignature.issuerFingerprint != normalizedFingerprint {
-			continue
-		}
 		policy := policyForSignature(parsedSignature)
 		if parsedSignature.hashAlgorithm == 2 && !policy.allowSHA1 {
 			lastErr = errors.New("OpenPGP SHA-1 signature forbidden")
 			continue
 		}
-		if authorityErr := func() error {
-			if !policy.validateAuthority {
-				return nil
+		signingFingerprint := strings.ToUpper(strings.ReplaceAll(requiredFingerprint, " ", ""))
+		if policy.validateAuthority {
+			var authorityErr error
+			signingFingerprint, authorityErr = resolveOpenPGPAuthoritySigningFingerprint(
+				keyring, requiredFingerprint, parsedSignature, policy,
+			)
+			if authorityErr != nil {
+				lastErr = authorityErr
+				continue
 			}
-			return validateOpenPGPAuthorityWithPolicy(keyring, requiredFingerprint, parsedSignature, policy)
-		}(); authorityErr != nil {
-			if parsedSignature.issuerFingerprint == normalizedFingerprint {
-				return authorityErr
-			}
-			lastErr = authorityErr
-			continue
 		}
 		reader, readerErr := readerFactory()
 		if readerErr != nil {
 			return readerErr
 		}
-		if verifyErr := verifyParsedOpenPGPReader(reader, expectedBytes, keyring, requiredFingerprint, parsedSignature); verifyErr != nil {
-			if parsedSignature.issuerFingerprint == normalizedFingerprint {
-				return verifyErr
-			}
+		verifyErr := verifyParsedOpenPGPReader(
+			reader, expectedBytes, keyring, signingFingerprint, parsedSignature,
+		)
+		if verifyErr != nil {
 			lastErr = verifyErr
 			continue
 		}

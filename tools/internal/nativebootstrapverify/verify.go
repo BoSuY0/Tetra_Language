@@ -1,4 +1,4 @@
-// Package nativebootstrapverify implements the source-disjoint V12 two-site verifier.
+// Package nativebootstrapverify implements the source-disjoint V13 two-site verifier.
 package nativebootstrapverify
 
 import (
@@ -31,7 +31,8 @@ const (
 	v23DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V23"
 	v24DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V24"
 	v25DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V25"
-	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V26"
+	v26DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V26"
+	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V27"
 	maxContractBytes = 256 << 20
 )
 
@@ -91,7 +92,7 @@ func verify(inputs Inputs, requireActive bool) (Outputs, error) {
 	if requireActive && !authority.active {
 		return Outputs{}, classified(
 			"NATIVE_SCHEMA_MISMATCH",
-			errors.New("active V26 recipe successor required"),
+			errors.New("active V27 recipe successor required"),
 		)
 	}
 	intel, err := validateReceipt(
@@ -172,13 +173,21 @@ func validateRecipe(
 	}
 	var authority recipeAuthority
 	switch stringValue(value, "schema") {
-	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v12.schema.json":
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v13.schema.json":
 		authority = recipeAuthority{
 			decisionID: activeDecisionID, planDecisionID: activeDecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v13",
+			registryDomain:    "tetra.release.native-command-source-registry.v12",
+			verifierRowID:     "cd1820b7dafa88e8bc30584ff51498a0db03c75935742d36e89b1fc4c6ad9856",
+			executableVersion: 13, active: true,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v12.schema.json":
+		authority = recipeAuthority{
+			decisionID: v26DecisionID, planDecisionID: v26DecisionID,
 			recipeDomain:      "tetra.release.native-bootstrap-recipe.v12",
 			registryDomain:    "tetra.release.native-command-source-registry.v11",
 			verifierRowID:     "9955414f16d88f081c150cadc490b650eebe11412ec297f9d7613a6b293217f0",
-			executableVersion: 12, active: true,
+			executableVersion: 12,
 		}
 	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v11.schema.json":
 		authority = recipeAuthority{
@@ -284,6 +293,8 @@ func validateRecipe(
 	if authority.executableVersion != 0 {
 		var executableErr error
 		switch authority.executableVersion {
+		case 13:
+			executableErr = contract.ValidateExecutableRecipeV13(value, projectedSourceLock(plan))
 		case 12:
 			executableErr = contract.ValidateExecutableRecipeV12(value, projectedSourceLock(plan))
 		case 11:
@@ -435,7 +446,8 @@ func validateDerivationRule(rule map[string]any, literals []any, expectedDecisio
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[stringValue(rule, "kind")]
 	if stringValue(rule, "kind") == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
-		(expectedDecision == activeDecisionID || expectedDecision == v25DecisionID ||
+		(expectedDecision == activeDecisionID || expectedDecision == v26DecisionID ||
+			expectedDecision == v25DecisionID ||
 			expectedDecision == v24DecisionID ||
 			expectedDecision == v23DecisionID ||
 			expectedDecision == v22DecisionID ||
@@ -466,9 +478,11 @@ func validateDerivationRule(rule map[string]any, literals []any, expectedDecisio
 		}
 		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
 			"InRelease"
-		if (expectedDecision == activeDecisionID || expectedDecision == v24DecisionID ||
+		if (expectedDecision == activeDecisionID || expectedDecision == v26DecisionID ||
+			expectedDecision == v25DecisionID || expectedDecision == v24DecisionID ||
 			expectedDecision == v23DecisionID ||
 			expectedDecision == v22DecisionID ||
+			expectedDecision == v21DecisionID ||
 			expectedDecision == v20DecisionID ||
 			expectedDecision == v18DecisionID) &&
 			(values["inrelease_redirect_status"] != "302" ||

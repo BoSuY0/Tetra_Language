@@ -24,6 +24,8 @@ const (
 	CommandSourceRegistryV10ID = "8503db739af3ac6c603d572c5f78f20b497c1beb5f8620184d372c2e8de5e578"
 	ExecutableRecipeV12ID      = "63469703fba95bda8d0e6112a29a5df140b4358aa516fef80035e496dc44c3e4"
 	CommandSourceRegistryV11ID = "eebbe5ef6f43ae1fded6ef834b7a3d2c387d9499e2288433446e1085f1916d71"
+	ExecutableRecipeV13ID      = "0c62fd50d7b46c992948aeee405b030070fb59323a01e27846a6126190c93614"
+	CommandSourceRegistryV12ID = "80eaf0efb6c410e1c045a08a78d099612285604e0c2ab58ccafb9a5d5fb466f3"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -141,6 +143,15 @@ func ValidateExecutableRecipeV12(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v12.schema.json",
 		ExecutableRecipeV12ID, CommandSourceRegistryV11ID,
+	)
+}
+
+// ValidateExecutableRecipeV13 verifies the Native V27 primary-authority
+// signing-subkey scope while preserving the pinned VCS and executable topology.
+func ValidateExecutableRecipeV13(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v13.schema.json",
+		ExecutableRecipeV13ID, CommandSourceRegistryV12ID,
 	)
 }
 
