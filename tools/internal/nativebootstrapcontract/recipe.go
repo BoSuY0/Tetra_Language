@@ -32,6 +32,8 @@ const (
 	CommandSourceRegistryV14ID = "f7971cbcf320fdb428fd26226fa3bcb26c2c756d48129c76192988028f3459fd"
 	ExecutableRecipeV16ID      = "63664e0960615d0ec74a267b74712577086df12194567d2acb36e3d893181ace"
 	CommandSourceRegistryV15ID = "a7e023facb8fa55625fd466e5dd4d2fee2591f73f32eb8aedb86da332998a62d"
+	ExecutableRecipeV17ID      = "babcdaeadd0482f4d425130226930af79a0b7aa86fc4cdc2881a059c9b3ea3eb"
+	CommandSourceRegistryV16ID = "cd06506de68b8f6a3b2aa1208d5979db2726b6a4721ae8c465f6547bca696052"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -185,6 +187,15 @@ func ValidateExecutableRecipeV16(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v16.schema.json",
 		ExecutableRecipeV16ID, CommandSourceRegistryV15ID,
+	)
+}
+
+// ValidateExecutableRecipeV17 verifies the Native V31 exact HTTP user-agent
+// authority while preserving the V30 acquisition and terminal policies.
+func ValidateExecutableRecipeV17(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v17.schema.json",
+		ExecutableRecipeV17ID, CommandSourceRegistryV16ID,
 	)
 }
 

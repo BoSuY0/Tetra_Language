@@ -75,6 +75,25 @@ func TestHTTPTerminalIdentityMismatchErrorBindsContextWithoutQuery(t *testing.T)
 	}
 }
 
+func TestApplySourceCaptureHTTPHeadersUsesExactUserAgent(t *testing.T) {
+	request, err := http.NewRequest(
+		http.MethodGet,
+		"https://libisl.sourceforge.io/isl-0.27.tar.xz",
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("User-Agent", "Go-http-client/1.1")
+	applySourceCaptureHTTPHeaders(request)
+	if got := request.Header.Get("User-Agent"); got != sourceCaptureUserAgent {
+		t.Fatalf("User-Agent = %q, want %q", got, sourceCaptureUserAgent)
+	}
+	if got := request.Header.Get("Accept-Encoding"); got != "identity" {
+		t.Fatalf("Accept-Encoding = %q, want identity", got)
+	}
+}
+
 func TestRequireSealedInputRejectsRegularFileAndAcceptsReadOnlySealedMemfd(t *testing.T) {
 	regular, err := os.CreateTemp(t.TempDir(), "regular")
 	if err != nil {
@@ -331,9 +350,9 @@ func TestParseCurrentNativeV20RecipeAsHistorical(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV30Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV31Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v16.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v17.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -343,11 +362,36 @@ func TestParseActiveCurrentNativeV30Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 14 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 15 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V30" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V31" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseHistoricalNativeV30Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v16.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 14 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf(
+			"historical recipe closure = generation:%d sources:%d rules:%d",
+			recipe.generation,
+			len(recipe.sources),
+			len(recipe.rules),
+		)
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V30" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
 	}
 	var glibc *sourceModel
 	for index := range recipe.sources {
@@ -363,7 +407,7 @@ func TestParseActiveCurrentNativeV30Recipe(t *testing.T) {
 		stringValue(glibc.value, "tag_object") != "5d3654a1b7dccb7959df975ab26868612dbcd24e" ||
 		stringValue(glibc.value, "peeled_commit") != "1c9988e52540c844928c6d93ff45305adc2c24a0" ||
 		stringValue(glibc.value, "tree") != "0fa358553eb3ed41bbebeea5ea153b53b63b75d3" {
-		t.Fatalf("active glibc mirror identity = %#v", glibc)
+		t.Fatalf("historical glibc mirror identity = %#v", glibc)
 	}
 }
 

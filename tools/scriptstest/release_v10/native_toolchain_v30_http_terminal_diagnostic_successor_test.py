@@ -87,7 +87,7 @@ class NativeToolchainV30HTTPTerminalDiagnosticSuccessorTest(unittest.TestCase):
         identity_registry = json.loads(
             (ROOT / "tools/internal/nativebootstrapcontract/identity-registry.json").read_bytes()
         )
-        self.assertEqual(len(identity_registry), 142)
+        self.assertEqual(len(identity_registry), 144)
         for relative in (self.module.RECIPE_SCHEMA, self.module.REGISTRY_SCHEMA):
             schema = json.loads(self.outputs[relative])
             self.assertFalse(schema["additionalProperties"], str(relative))
@@ -131,14 +131,10 @@ class NativeToolchainV30HTTPTerminalDiagnosticSuccessorTest(unittest.TestCase):
     def test_diagnostic_is_bounded_and_query_free(self):
         source = (ROOT / "tools/cmd/capture-native-bootstrap-sources/main.go").read_text()
         regression = (ROOT / "tools/cmd/capture-native-bootstrap-sources/main_test.go").read_text()
-        runner = (ROOT / "tools/cmd/run-native-bootstrap-source-capture/main.go").read_text()
         self.assertIn("httpTerminalIdentityMismatchError", source)
         self.assertIn("requestURL.EscapedPath()", source)
         self.assertNotIn("requestURL.RawQuery", source)
         self.assertIn("TestHTTPTerminalIdentityMismatchErrorBindsContextWithoutQuery", regression)
-        self.assertIn("native-bootstrap-recipe.v16.json", runner)
-        self.assertIn("native-toolchain-v30/source-intel", runner)
-        self.assertIn("native-toolchain-v30/source-amd", runner)
 
 
 if __name__ == "__main__":

@@ -28,19 +28,19 @@ const (
 	profileID     = "native-source-capture-v1"
 	networkPolicy = "DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1"
 
-	recipePath           = "docs/release/v1_0/native-bootstrap-recipe.v16.json"
-	recipeSHA256         = "79991c0b0c8106778acb826e9b2170f9f0a41a86df9eaa4c8d3506d384322456"
-	recipeID             = "63664e0960615d0ec74a267b74712577086df12194567d2acb36e3d893181ace"
-	registryID           = "a7e023facb8fa55625fd466e5dd4d2fee2591f73f32eb8aedb86da332998a62d"
-	destinationSetSHA256 = "0ea0b9395a02c6790c81ccf3d7d3c3c72ef23551d2a127a69cab42b6cb990335"
+	recipePath           = "docs/release/v1_0/native-bootstrap-recipe.v17.json"
+	recipeSHA256         = "e6c94c07b421bca1663b49342f2e4dede52e785938b06889637346a72550f1fd"
+	recipeID             = "babcdaeadd0482f4d425130226930af79a0b7aa86fc4cdc2881a059c9b3ea3eb"
+	registryID           = "cd06506de68b8f6a3b2aa1208d5979db2726b6a4721ae8c465f6547bca696052"
+	destinationSetSHA256 = "0fbf84bcce26b4a665fbf5038f6808be64b93c15fca73fc2b8e3047e1bb8b073"
 	caBundlePath         = "tools/roadmapexec/capsule/ca/ca-bundle.pem"
 	caBundleSHA256       = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
 	caBundleBytes        = 185859
 	keyringSHA256        = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
 	keyringBytes         = 55918
 
-	intelOutput      = "reports/v1_0/provenance/native-toolchain-v30/source-intel"
-	amdOutput        = "reports/v1_0/provenance/native-toolchain-v30/source-amd"
+	intelOutput      = "reports/v1_0/provenance/native-toolchain-v31/source-intel"
+	amdOutput        = "reports/v1_0/provenance/native-toolchain-v31/source-amd"
 	sourceLockOutput = "docs/release/v1_0/native-bootstrap-source-lock.v2.json"
 
 	maxReceiptBytes     = 1 << 20
