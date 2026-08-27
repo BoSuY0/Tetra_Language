@@ -16,6 +16,8 @@ const (
 	CommandSourceRegistryV6ID = "56f93c6d239b9d13799a5e44cd6d716dd3b586a65153e72be501db247b72f8ca"
 	ExecutableRecipeV8ID      = "d2771200550f3d1011f737fe7fe568d7c89244884fd03d3f339a6adf4b2ba33f"
 	CommandSourceRegistryV7ID = "c51d1738a1ff8c47c09b1dadc380e48a3f73aece242799b8e6563060f42498a9"
+	ExecutableRecipeV9ID      = "dfbe9029adac48d1a9ffba6869d2306b667a6ec23ca8fcb0d18bca2433a8b326"
+	CommandSourceRegistryV8ID = "104b48dc9813648fbef20d27f228bd5e97f317bc1882e4974f0021d0dac167ab"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -97,6 +99,15 @@ func ValidateExecutableRecipeV8(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v8.schema.json",
 		ExecutableRecipeV8ID, CommandSourceRegistryV7ID,
+	)
+}
+
+// ValidateExecutableRecipeV9 verifies the Native V23 response-drain repair
+// while preserving the pinned VCS and executable topology checks.
+func ValidateExecutableRecipeV9(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v9.schema.json",
+		ExecutableRecipeV9ID, CommandSourceRegistryV8ID,
 	)
 }
 

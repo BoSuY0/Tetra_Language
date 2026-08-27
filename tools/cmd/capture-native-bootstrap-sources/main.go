@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix = "https://tetra-lang.org/schemas/release/"
-	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V22"
-	commandRegistryID   = contract.CommandSourceRegistryV7ID
-	commandRowID        = "957112cbb380597bee0203f6b258c2d2732c6862a6a305a22ed8a46e4b9d3950"
-	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v8.schema.json"
+	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V23"
+	commandRegistryID   = contract.CommandSourceRegistryV8ID
+	commandRowID        = "9b0ded5a8b177fbd3b086f5c0384b75be922175cca19080379ad361bcf59fc75"
+	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v9.schema.json"
+	v22DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V22"
+	v22RegistryID       = contract.CommandSourceRegistryV7ID
+	v22CommandRowID     = "957112cbb380597bee0203f6b258c2d2732c6862a6a305a22ed8a46e4b9d3950"
+	v22RecipeSchema     = releaseSchemaPrefix + "native-bootstrap-recipe.v8.schema.json"
 	v21DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V21"
 	v21RegistryID       = contract.CommandSourceRegistryV6ID
 	v21CommandRowID     = "0338dd6d268f67421ce619c48484fc2a893da29041249ea99a90d830c63dfe84"
@@ -355,9 +359,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v8",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v9",
+			planDecisionID: decisionID, planGeneration: 6,
+			executableTopology: true,
+		}
+	case v22RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v22DecisionID, registryID: v22RegistryID,
+			commandRowID:   v22CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v7",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v8",
-			planDecisionID: decisionID, planGeneration: 5,
+			planDecisionID: v22DecisionID, planGeneration: 5,
 			executableTopology: true,
 		}
 	case v21RecipeSchema:
@@ -564,7 +577,8 @@ func validateDerivationParameters(
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[kind]
 	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
-		(expectedDecision == decisionID || expectedDecision == v21DecisionID ||
+		(expectedDecision == decisionID || expectedDecision == v22DecisionID ||
+			expectedDecision == v21DecisionID ||
 			expectedDecision == v20DecisionID ||
 			expectedDecision == v18DecisionID) {
 		required = append(required, "inrelease_redirect_status", "inrelease_terminal_path")
@@ -593,7 +607,8 @@ func validateDerivationParameters(
 		}
 		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
 			"InRelease"
-		if (expectedDecision == decisionID || expectedDecision == v20DecisionID ||
+		if (expectedDecision == decisionID || expectedDecision == v22DecisionID ||
+			expectedDecision == v20DecisionID ||
 			expectedDecision == v18DecisionID) &&
 			(parameters["inrelease_redirect_status"] != "302" ||
 				parameters["inrelease_terminal_path"] != inReleaseTerminal) {
@@ -707,6 +722,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV9(root, projectedSourceLock(sources, rules))
+		case v22DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV8(root, projectedSourceLock(sources, rules))
 		case v21DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV7(root, projectedSourceLock(sources, rules))

@@ -99,15 +99,29 @@ func (body *gitObservedBody) Read(buffer []byte) (int, error) {
 }
 
 func (body *gitObservedBody) Close() error {
-	err := body.ReadCloser.Close()
+	var drainErr error
+	if body.bytes > aggregateByteLimit {
+		drainErr = errors.New("Git smart-HTTP response body exceeds byte limit")
+	} else {
+		remaining := aggregateByteLimit - body.bytes
+		drained, err := io.Copy(io.Discard, io.LimitReader(body, int64(remaining)+1))
+		drainErr = err
+		if drainErr == nil && uint64(drained) > remaining {
+			drainErr = errors.New("Git smart-HTTP response body exceeds byte limit")
+		}
+	}
+	closeErr := body.ReadCloser.Close()
 	body.transport.CloseIdleConnections()
 	body.finalizeMu.Lock()
 	complete := body.finalized
 	body.finalizeMu.Unlock()
+	if drainErr != nil {
+		return drainErr
+	}
 	if !complete {
 		return errors.New("Git smart-HTTP response body not fully consumed")
 	}
-	return err
+	return closeErr
 }
 
 func (body *gitObservedBody) finalize() {
