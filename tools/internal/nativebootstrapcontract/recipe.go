@@ -30,6 +30,8 @@ const (
 	CommandSourceRegistryV13ID = "4771be2c933709f591f9ee1cc4c3e8831d375e23c48aff125aca0a394c3ead70"
 	ExecutableRecipeV15ID      = "a8fe995d87ed31612a5994482b85a68ca3c4f73595b152bdf8d1aef3336b0bc5"
 	CommandSourceRegistryV14ID = "f7971cbcf320fdb428fd26226fa3bcb26c2c756d48129c76192988028f3459fd"
+	ExecutableRecipeV16ID      = "63664e0960615d0ec74a267b74712577086df12194567d2acb36e3d893181ace"
+	CommandSourceRegistryV15ID = "a7e023facb8fa55625fd466e5dd4d2fee2591f73f32eb8aedb86da332998a62d"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -174,6 +176,15 @@ func ValidateExecutableRecipeV15(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v15.schema.json",
 		ExecutableRecipeV15ID, CommandSourceRegistryV14ID,
+	)
+}
+
+// ValidateExecutableRecipeV16 verifies the Native V30 query-free HTTP
+// terminal diagnostic authority while preserving the V29 acquisition plan.
+func ValidateExecutableRecipeV16(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v16.schema.json",
+		ExecutableRecipeV16ID, CommandSourceRegistryV15ID,
 	)
 }
 

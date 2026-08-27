@@ -54,6 +54,27 @@ func TestParseOptionsRequiresRegisteredV11DescriptorProfile(t *testing.T) {
 	}
 }
 
+func TestHTTPTerminalIdentityMismatchErrorBindsContextWithoutQuery(t *testing.T) {
+	requestURL, err := url.Parse(
+		"https://release-assets.githubusercontent.com/object/path?token=secret",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := httpTerminalIdentityMismatchError(
+		"SL-TEST", "AUTH-TEST", 1, 1, http.StatusForbidden, requestURL,
+	).Error()
+	want := "HTTP terminal identity mismatch: source_id=SL-TEST object_id=AUTH-TEST " +
+		"redirect_ordinal=1 expected_redirect_count=1 status=403 " +
+		"terminal=https://release-assets.githubusercontent.com/object/path"
+	if got != want {
+		t.Fatalf("terminal mismatch diagnostic = %q, want %q", got, want)
+	}
+	if strings.Contains(got, "token") || strings.Contains(got, "secret") {
+		t.Fatalf("terminal mismatch diagnostic disclosed query: %q", got)
+	}
+}
+
 func TestRequireSealedInputRejectsRegularFileAndAcceptsReadOnlySealedMemfd(t *testing.T) {
 	regular, err := os.CreateTemp(t.TempDir(), "regular")
 	if err != nil {
@@ -310,9 +331,9 @@ func TestParseCurrentNativeV20RecipeAsHistorical(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV29Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV30Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v15.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v16.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -322,10 +343,10 @@ func TestParseActiveCurrentNativeV29Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 13 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 14 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V29" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V30" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 	var glibc *sourceModel

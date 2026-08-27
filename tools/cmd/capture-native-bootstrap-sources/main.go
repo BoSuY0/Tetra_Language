@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix = "https://tetra-lang.org/schemas/release/"
-	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V29"
-	commandRegistryID   = contract.CommandSourceRegistryV14ID
-	commandRowID        = "4e1610033cf8c8589f43e3cbc6fcaf51488048ee13cfca1416850960f1c9a5ef"
-	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v15.schema.json"
+	decisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V30"
+	commandRegistryID   = contract.CommandSourceRegistryV15ID
+	commandRowID        = "b59248708d03b4343a154accfb2b15ebf7bc097b65fd6b6990d9e0ab69172462"
+	recipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v16.schema.json"
+	v29DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V29"
+	v29RegistryID       = contract.CommandSourceRegistryV14ID
+	v29CommandRowID     = "4e1610033cf8c8589f43e3cbc6fcaf51488048ee13cfca1416850960f1c9a5ef"
+	v29RecipeSchema     = releaseSchemaPrefix + "native-bootstrap-recipe.v15.schema.json"
 	v28DecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V28"
 	v28RegistryID       = contract.CommandSourceRegistryV13ID
 	v28CommandRowID     = "42574f1f556b19cabdd3fa23d4fbb6d9d6d5274ac7e5375fde99855508bc707b"
@@ -383,9 +387,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v15",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v16",
+			planDecisionID: decisionID, planGeneration: 13,
+			executableTopology: true,
+		}
+	case v29RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v29DecisionID, registryID: v29RegistryID,
+			commandRowID:   v29CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v14",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v15",
-			planDecisionID: decisionID, planGeneration: 12,
+			planDecisionID: v29DecisionID, planGeneration: 12,
 			executableTopology: true,
 		}
 	case v28RecipeSchema:
@@ -655,7 +668,8 @@ func validateDerivationParameters(
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[kind]
 	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
-		(expectedDecision == decisionID || expectedDecision == v26DecisionID ||
+		(expectedDecision == decisionID || expectedDecision == v29DecisionID ||
+			expectedDecision == v26DecisionID ||
 			expectedDecision == v25DecisionID ||
 			expectedDecision == v24DecisionID ||
 			expectedDecision == v23DecisionID ||
@@ -689,7 +703,8 @@ func validateDerivationParameters(
 		}
 		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
 			"InRelease"
-		if (expectedDecision == decisionID || expectedDecision == v26DecisionID ||
+		if (expectedDecision == decisionID || expectedDecision == v29DecisionID ||
+			expectedDecision == v26DecisionID ||
 			expectedDecision == v25DecisionID ||
 			expectedDecision == v24DecisionID ||
 			expectedDecision == v23DecisionID ||
@@ -808,6 +823,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV16(root, projectedSourceLock(sources, rules))
+		case v29DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV15(root, projectedSourceLock(sources, rules))
 		case v28DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV14(root, projectedSourceLock(sources, rules))
@@ -2512,6 +2529,22 @@ func verifyPublicSignature(publicKey any, message, signature []byte) bool {
 	}
 }
 
+func httpTerminalIdentityMismatchError(
+	sourceID, objectIDValue string,
+	redirectOrdinal, expectedRedirectCount, statusCode int,
+	requestURL *url.URL,
+) error {
+	terminal := "<absent>"
+	if requestURL != nil {
+		terminal = requestURL.Scheme + "://" + requestURL.Host + requestURL.EscapedPath()
+	}
+	return fmt.Errorf(
+		"HTTP terminal identity mismatch: source_id=%s object_id=%s "+
+			"redirect_ordinal=%d expected_redirect_count=%d status=%d terminal=%s",
+		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode, terminal,
+	)
+}
+
 func dssePAE(payloadType string, payload []byte) []byte {
 	return []byte("DSSEv1 " + strconv.Itoa(len(payloadType)) + " " + payloadType + " " + strconv.Itoa(len(payload)) + " " + string(payload))
 }
@@ -2570,7 +2603,9 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sou
 		if redirectOrdinal != len(redirects) || response.StatusCode != http.StatusOK {
 			_ = response.Body.Close()
 			transport.CloseIdleConnections()
-			return stagedObject{}, rows, errors.New("HTTP terminal identity mismatch")
+			return stagedObject{}, rows, httpTerminalIdentityMismatchError(
+				sourceID, objectIDValue, redirectOrdinal, len(redirects), response.StatusCode, request.URL,
+			)
 		}
 		if terminalHost != "" && (request.URL.Hostname() != terminalHost || request.URL.EscapedPath() != terminalPath) {
 			_ = response.Body.Close()
