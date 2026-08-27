@@ -15,10 +15,10 @@ import (
 	"testing"
 )
 
-func TestValidateRecipeAcceptsActiveV23Topology(t *testing.T) {
+func TestValidateRecipeAcceptsActiveV24Topology(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0",
-		"native-bootstrap-recipe.v9.json",
+		"native-bootstrap-recipe.v10.json",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +32,23 @@ func TestValidateRecipeAcceptsActiveV23Topology(t *testing.T) {
 	}
 	if integerValue(recipe, "command_row_count") != 33 {
 		t.Fatal("active executable topology cardinality differs")
+	}
+}
+
+func TestValidateRecipeAcceptsHistoricalV23Topology(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0",
+		"native-bootstrap-recipe.v9.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, authority, err := validateRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authority.active || authority.decisionID != v23DecisionID || authority.executableVersion != 9 {
+		t.Fatalf("historical authority = %#v", authority)
 	}
 }
 

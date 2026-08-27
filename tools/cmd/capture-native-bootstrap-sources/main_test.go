@@ -309,9 +309,9 @@ func TestParseCurrentNativeV20RecipeAsHistorical(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV23Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV24Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v9.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v10.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -321,10 +321,10 @@ func TestParseActiveCurrentNativeV23Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 7 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 8 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V23" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V24" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 	var glibc *sourceModel
@@ -342,6 +342,26 @@ func TestParseActiveCurrentNativeV23Recipe(t *testing.T) {
 		stringValue(glibc.value, "peeled_commit") != "1c9988e52540c844928c6d93ff45305adc2c24a0" ||
 		stringValue(glibc.value, "tree") != "0fa358553eb3ed41bbebeea5ea153b53b63b75d3" {
 		t.Fatalf("active glibc mirror identity = %#v", glibc)
+	}
+}
+
+func TestParseHistoricalNativeV23Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v9.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 7 || recipe.decisionID != v23DecisionID {
+		t.Fatalf(
+			"historical V23 recipe = generation:%d decision:%q",
+			recipe.generation, recipe.decisionID,
+		)
 	}
 }
 

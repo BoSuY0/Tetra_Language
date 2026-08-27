@@ -18,6 +18,8 @@ const (
 	CommandSourceRegistryV7ID = "c51d1738a1ff8c47c09b1dadc380e48a3f73aece242799b8e6563060f42498a9"
 	ExecutableRecipeV9ID      = "dfbe9029adac48d1a9ffba6869d2306b667a6ec23ca8fcb0d18bca2433a8b326"
 	CommandSourceRegistryV8ID = "104b48dc9813648fbef20d27f228bd5e97f317bc1882e4974f0021d0dac167ab"
+	ExecutableRecipeV10ID     = "6e6da67d0e61e0510fb95ee4c45be4ff5a922b5280d3f98cfb6baa9d35e3df6c"
+	CommandSourceRegistryV9ID = "a469f0118a80d585229b3bcf7dc294f69a06a6d041ea301cc1147d3c47195221"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -108,6 +110,15 @@ func ValidateExecutableRecipeV9(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v9.schema.json",
 		ExecutableRecipeV9ID, CommandSourceRegistryV8ID,
+	)
+}
+
+// ValidateExecutableRecipeV10 verifies the Native V24 GNU keyring identity
+// repair while preserving the pinned VCS and executable topology checks.
+func ValidateExecutableRecipeV10(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v10.schema.json",
+		ExecutableRecipeV10ID, CommandSourceRegistryV9ID,
 	)
 }
 
