@@ -40,6 +40,8 @@ const (
 	CommandSourceRegistryV18ID = "014d58aabb617ae62ffe375c642702352e7f489ee442786a067942934c13db60"
 	ExecutableRecipeV20ID      = "ec165e21038ec1ec5d7a92fd94fd496da98697e6b8c7b5825ca3e7a49c1e7155"
 	CommandSourceRegistryV19ID = "ae84bb00d562303c45d5f41dabe52837f89aedf8eb7a994c3c46ce8b673ace61"
+	ExecutableRecipeV21ID      = "dbba1aa950093bd716de1c7a7eee1d10917ad34f45e8b0f483f8e87e25b11932"
+	CommandSourceRegistryV20ID = "e7b1360c274b4e53da3254f9b4834ed12bc0f6a099c6b7e22c810c15441169dd"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -229,6 +231,15 @@ func ValidateExecutableRecipeV20(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v20.schema.json",
 		ExecutableRecipeV20ID, CommandSourceRegistryV19ID,
+	)
+}
+
+// ValidateExecutableRecipeV21 verifies the Native V35 exact later-Go redirect
+// authority while preserving the V34 source identities and executable topology.
+func ValidateExecutableRecipeV21(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v21.schema.json",
+		ExecutableRecipeV21ID, CommandSourceRegistryV20ID,
 	)
 }
 

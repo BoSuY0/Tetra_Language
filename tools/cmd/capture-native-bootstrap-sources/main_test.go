@@ -428,9 +428,9 @@ func TestParseHistoricalNativeV33Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV34Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV35Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v20.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v21.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -440,11 +440,31 @@ func TestParseActiveCurrentNativeV34Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 18 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 19 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V34" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V35" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseHistoricalNativeV34Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v20.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 18 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical V34 recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V34" {
+		t.Fatalf("historical V34 recipe decision = %q", recipe.decisionID)
 	}
 }
 
@@ -1376,6 +1396,49 @@ func TestV14GitHubReleaseAssetQueryPolicyIsTupleExact(t *testing.T) {
 	}
 	if err := validateRedirectIdentity("SL-NINJA-1_13_2", requestURL, stable, http.StatusFound, stableExpected); err == nil {
 		t.Fatal("query on non-release-asset redirect accepted")
+	}
+}
+
+func TestV35GoDownloadRedirectPolicyIsTupleExact(t *testing.T) {
+	requestURL, err := url.Parse("https://go.dev/dl/go1.17.13.src.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination, err := url.Parse("https://dl.google.com/go/go1.17.13.src.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]any{
+		"status": json.Number("302"), "source_host": "go.dev",
+		"destination_host": "dl.google.com",
+		"destination_path": "/go/go1.17.13.src.tar.gz",
+	}
+	if err := validateRedirectIdentity(
+		"SL-GO-1_17_13", requestURL, destination, http.StatusFound, expected,
+	); err != nil {
+		t.Fatalf("exact Go download redirect rejected: %v", err)
+	}
+	mutations := []struct {
+		name, location string
+		status         int
+	}{
+		{"status", destination.String(), http.StatusTemporaryRedirect},
+		{"host", "https://storage.googleapis.com/go/go1.17.13.src.tar.gz", http.StatusFound},
+		{"path", "https://dl.google.com/go/go1.17.14.src.tar.gz", http.StatusFound},
+		{"query", destination.String() + "?download=1", http.StatusFound},
+	}
+	for _, mutation := range mutations {
+		t.Run(mutation.name, func(t *testing.T) {
+			location, parseErr := url.Parse(mutation.location)
+			if parseErr != nil {
+				t.Fatal(parseErr)
+			}
+			if err := validateRedirectIdentity(
+				"SL-GO-1_17_13", requestURL, location, mutation.status, expected,
+			); err == nil {
+				t.Fatal("mutated Go download redirect accepted")
+			}
+		})
 	}
 }
 
