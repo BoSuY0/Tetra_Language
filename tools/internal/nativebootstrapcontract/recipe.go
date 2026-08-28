@@ -46,6 +46,8 @@ const (
 	CommandSourceRegistryV21ID = "06496f8ba11f85b75c4a52286483689a8a8483dc4e672d5b61367cb083198bd3"
 	ExecutableRecipeV23ID      = "d18f00d9f77b231445e6e4ede2b9d9c9e9a3f587f01a2c83e5e253ddd3d7cd58"
 	CommandSourceRegistryV22ID = "39e8c340b0a68835a62bd4075c8353cd05fc8b776e89e3c2abebeca18819da58"
+	ExecutableRecipeV24ID      = "54597967857b7c36f517bdd03d5d84466c4e3807ad3840edef9f8a2047bfa608"
+	CommandSourceRegistryV23ID = "43b1282129d3ba157dd4fe076e658275327d550403a2969a62b03795dc7f4bcb"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -262,6 +264,15 @@ func ValidateExecutableRecipeV23(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v23.schema.json",
 		ExecutableRecipeV23ID, CommandSourceRegistryV22ID,
+	)
+}
+
+// ValidateExecutableRecipeV24 verifies the Native V38 exact second Wayland
+// redirect authority while preserving every other V37 acquisition identity.
+func ValidateExecutableRecipeV24(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v24.schema.json",
+		ExecutableRecipeV24ID, CommandSourceRegistryV23ID,
 	)
 }
 

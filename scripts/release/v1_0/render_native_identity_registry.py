@@ -45,8 +45,8 @@ def render(root: Path) -> bytes:
             "properties": sorted(properties),
             "closed": document.get("additionalProperties") is False,
         }
-    if len(rows) != 156:
-        raise ValueError(f"identity registry cardinality is {len(rows)}, expected 156")
+    if len(rows) != 158:
+        raise ValueError(f"identity registry cardinality is {len(rows)}, expected 158")
     return json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
 
 
