@@ -137,7 +137,11 @@ func TestHTTPListedRedirectMismatchErrorBindsSanitizedExpectedAndObservedIdentit
 		"source=https://example.com/source.tar.xz " +
 		"destination=https://objects.example.net/changed.tar.xz " +
 		"expected_status=302 expected_source_host=example.com " +
-		"expected_destination_host=objects.example.net expected_destination_path=/expected.tar.xz"
+		"expected_destination_host=objects.example.net expected_destination_path=/expected.tar.xz " +
+		"destination_userinfo_present=true destination_fragment_present=false " +
+		"destination_query_present=true destination_query_profile=OTHER " +
+		"destination_query_pair_count=1 destination_query_key_count=1 " +
+		"destination_query_key_set_sha256=9c4f6cfdfff40c629a0200b416fa5e754ce416cd11ecce01bde9baded075de37"
 	if got != want {
 		t.Fatalf("listed redirect mismatch diagnostic = %q, want %q", got, want)
 	}
@@ -149,6 +153,106 @@ func TestHTTPListedRedirectMismatchErrorBindsSanitizedExpectedAndObservedIdentit
 			t.Fatalf("listed redirect mismatch diagnostic disclosed %q: %q", secret, got)
 		}
 	}
+}
+
+func TestValidateRedirectIdentityAcceptsOnlyExactWaylandAWSSigV4Query(t *testing.T) {
+	const destinationPath = "/fdo-gitlab-uploads/%40hashed/89/aa/" +
+		"89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/" +
+		"188c2b7990519dc7c24e3a474a18d3a0/wayland-1.25.0.tar.xz"
+	requestURL, err := url.Parse(
+		"https://gitlab.freedesktop.org/-/project/121/uploads/" +
+			"188c2b7990519dc7c24e3a474a18d3a0/wayland-1.25.0.tar.xz",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := url.Values{
+		"X-Amz-Algorithm":     {"AWS4-HMAC-SHA256"},
+		"X-Amz-Credential":    {"ABCDEFGHIJKLMNOPQRST/20260828/eu-central-1/s3/aws4_request"},
+		"X-Amz-Date":          {"20260828T164510Z"},
+		"X-Amz-Expires":       {"600"},
+		"X-Amz-Signature":     {strings.Repeat("a", 64)},
+		"X-Amz-SignedHeaders": {"host"},
+	}
+	destinationURL, err := url.Parse(
+		"https://fsn1.your-objectstorage.com" + destinationPath + "?" + query.Encode(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]any{
+		"status":           json.Number("302"),
+		"source_host":      "gitlab.freedesktop.org",
+		"destination_host": "fsn1.your-objectstorage.com",
+		"destination_path": destinationPath,
+	}
+	if err := validateRedirectIdentity(
+		"SL-WAYLAND-1_25", requestURL, destinationURL, http.StatusFound, expected,
+	); err != nil {
+		t.Fatalf("exact Wayland AWS SigV4 redirect rejected: %v", err)
+	}
+	shape := describeRedirectQuery(destinationURL)
+	if !shape.present || shape.profile != "AWS_SIGV4_V1" || shape.pairCount != 6 || shape.keyCount != 6 || !isSHA256(shape.keySetSHA256) {
+		t.Fatalf("AWS SigV4 query shape = %#v", shape)
+	}
+
+	mutations := []struct {
+		name     string
+		sourceID string
+		query    url.Values
+	}{
+		{name: "wrong source", sourceID: "SL-OTHER", query: query},
+		{name: "extra key", sourceID: "SL-WAYLAND-1_25", query: cloneURLValues(query, "extra", "value")},
+		{name: "wrong algorithm", sourceID: "SL-WAYLAND-1_25", query: cloneURLValues(query, "X-Amz-Algorithm", "AWS4-HMAC-SHA1")},
+		{name: "wrong signed headers", sourceID: "SL-WAYLAND-1_25", query: cloneURLValues(query, "X-Amz-SignedHeaders", "host;x-extra")},
+		{name: "long expiry", sourceID: "SL-WAYLAND-1_25", query: cloneURLValues(query, "X-Amz-Expires", "604801")},
+		{name: "short signature", sourceID: "SL-WAYLAND-1_25", query: cloneURLValues(query, "X-Amz-Signature", strings.Repeat("a", 63))},
+		{name: "credential date mismatch", sourceID: "SL-WAYLAND-1_25", query: cloneURLValues(query, "X-Amz-Credential", "ABCDEFGHIJKLMNOPQRST/20260827/eu-central-1/s3/aws4_request")},
+	}
+	for _, mutation := range mutations {
+		t.Run(mutation.name, func(t *testing.T) {
+			changed := *destinationURL
+			changed.RawQuery = mutation.query.Encode()
+			if err := validateRedirectIdentity(
+				mutation.sourceID, requestURL, &changed, http.StatusFound, expected,
+			); err == nil {
+				t.Fatal("mutated Wayland AWS SigV4 redirect accepted")
+			}
+		})
+	}
+
+	duplicate := *destinationURL
+	duplicate.RawQuery += "&X-Amz-Date=20260828T164510Z"
+	userinfo := *destinationURL
+	userinfo.User = url.UserPassword("user", "secret")
+	fragment := *destinationURL
+	fragment.Fragment = "fragment"
+	wrongPath := *destinationURL
+	wrongPath.Path = "/other/wayland-1.25.0.tar.xz"
+	wrongPath.RawPath = ""
+	for name, changed := range map[string]*url.URL{
+		"duplicate query key": &duplicate,
+		"userinfo":            &userinfo,
+		"fragment":            &fragment,
+		"wrong path":          &wrongPath,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := validateRedirectIdentity(
+				"SL-WAYLAND-1_25", requestURL, changed, http.StatusFound, expected,
+			); err == nil {
+				t.Fatal("mutated Wayland redirect accepted")
+			}
+		})
+	}
+}
+
+func cloneURLValues(source url.Values, key, value string) url.Values {
+	result := make(url.Values, len(source)+1)
+	for current, values := range source {
+		result[current] = append([]string(nil), values...)
+	}
+	result.Set(key, value)
+	return result
 }
 
 func TestApplySourceCaptureHTTPHeadersUsesExactUserAgent(t *testing.T) {
@@ -504,9 +608,9 @@ func TestParseHistoricalNativeV33Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV39Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV40Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v25.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v26.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -516,11 +620,28 @@ func TestParseActiveCurrentNativeV39Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 23 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 24 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V39" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V40" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseHistoricalNativeV39Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v25.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 23 || recipe.decisionID != v39DecisionID {
+		t.Fatalf("historical V39 recipe = generation:%d decision:%q", recipe.generation, recipe.decisionID)
 	}
 }
 

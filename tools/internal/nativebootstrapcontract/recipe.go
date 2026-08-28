@@ -50,6 +50,8 @@ const (
 	CommandSourceRegistryV23ID = "43b1282129d3ba157dd4fe076e658275327d550403a2969a62b03795dc7f4bcb"
 	ExecutableRecipeV25ID      = "1cf3a66185a15f375455757ecbe3dc1aa9046450aafbad433491ca708cca1339"
 	CommandSourceRegistryV24ID = "f10b95027385c23092c8a194775bd57c9dc9094359da5b222d5038f59f546cc0"
+	ExecutableRecipeV26ID      = "4bc261a0b41e1b400355b0b2b84ae2672c6114a1346aa86deda1fa3cbaed55c9"
+	CommandSourceRegistryV25ID = "312b264c576a2d320bc23b85ea1a37f58585441d059a00b701f5ded99462b7bb"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -284,6 +286,15 @@ func ValidateExecutableRecipeV25(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v25.schema.json",
 		ExecutableRecipeV25ID, CommandSourceRegistryV24ID,
+	)
+}
+
+// ValidateExecutableRecipeV26 verifies the Native V40 exact Wayland AWS SigV4
+// redirect-query authority while preserving every V39 acquisition tuple.
+func ValidateExecutableRecipeV26(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v26.schema.json",
+		ExecutableRecipeV26ID, CommandSourceRegistryV25ID,
 	)
 }
 

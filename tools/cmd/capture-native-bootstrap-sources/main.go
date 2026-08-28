@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V39"
-	commandRegistryID      = contract.CommandSourceRegistryV24ID
-	commandRowID           = "724162e67b2870ce0a28aa33d8d9ba380ebc8842354b97631aa41f6e6efc3178"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v25.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V40"
+	commandRegistryID      = contract.CommandSourceRegistryV25ID
+	commandRowID           = "1c904051556256d9ec6bc0e6a423d1b39d1c448a47c4b63a30a39f5290abcb3f"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v26.schema.json"
+	v39DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V39"
+	v39RegistryID          = contract.CommandSourceRegistryV24ID
+	v39CommandRowID        = "724162e67b2870ce0a28aa33d8d9ba380ebc8842354b97631aa41f6e6efc3178"
+	v39RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v25.schema.json"
 	v38DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V38"
 	v38RegistryID          = contract.CommandSourceRegistryV23ID
 	v38CommandRowID        = "8421d3cb9cc3b90d8427e270a3791127f543e2d259fc012d9e88f4ad419a0ce5"
@@ -424,9 +428,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v25",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v26",
+			planDecisionID: decisionID, planGeneration: 23,
+			executableTopology: true,
+		}
+	case v39RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v39DecisionID, registryID: v39RegistryID,
+			commandRowID:   v39CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v24",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v25",
-			planDecisionID: decisionID, planGeneration: 22,
+			planDecisionID: v39DecisionID, planGeneration: 22,
 			executableTopology: true,
 		}
 	case v38RecipeSchema:
@@ -762,7 +775,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -938,6 +951,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV26(root, projectedSourceLock(sources, rules))
+		case v39DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV25(root, projectedSourceLock(sources, rules))
 		case v38DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV24(root, projectedSourceLock(sources, rules))
@@ -2719,16 +2734,139 @@ func httpListedRedirectMismatchError(
 	requestURL, destinationURL *url.URL,
 	expected map[string]any,
 ) error {
+	queryShape := describeRedirectQuery(destinationURL)
 	return fmt.Errorf(
 		"HTTP listed redirect identity mismatch: source_id=%s object_id=%s "+
 			"redirect_ordinal=%d expected_redirect_count=%d status=%d "+
 			"source=%s destination=%s expected_status=%d expected_source_host=%s "+
-			"expected_destination_host=%s expected_destination_path=%s",
+			"expected_destination_host=%s expected_destination_path=%s "+
+			"destination_userinfo_present=%t destination_fragment_present=%t "+
+			"destination_query_present=%t destination_query_profile=%s "+
+			"destination_query_pair_count=%d destination_query_key_count=%d "+
+			"destination_query_key_set_sha256=%s",
 		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode,
 		sanitizedHTTPURLIdentity(requestURL), sanitizedHTTPURLIdentity(destinationURL),
 		mustUint(expected, "status"), stringValue(expected, "source_host"),
 		stringValue(expected, "destination_host"), stringValue(expected, "destination_path"),
+		destinationURL != nil && destinationURL.User != nil,
+		destinationURL != nil && destinationURL.Fragment != "",
+		queryShape.present, queryShape.profile, queryShape.pairCount,
+		queryShape.keyCount, queryShape.keySetSHA256,
 	)
+}
+
+type redirectQueryShape struct {
+	present      bool
+	profile      string
+	pairCount    int
+	keyCount     int
+	keySetSHA256 string
+}
+
+func describeRedirectQuery(destinationURL *url.URL) redirectQueryShape {
+	if destinationURL == nil || destinationURL.RawQuery == "" {
+		return redirectQueryShape{profile: "ABSENT", keySetSHA256: "ABSENT"}
+	}
+	pairs := strings.Split(destinationURL.RawQuery, "&")
+	values, err := url.ParseQuery(destinationURL.RawQuery)
+	if err != nil {
+		return redirectQueryShape{
+			present: true, profile: "MALFORMED", pairCount: len(pairs),
+			keySetSHA256: "UNAVAILABLE",
+		}
+	}
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	profile := "OTHER"
+	if validAWSSigV4Query(values, pairs) {
+		profile = "AWS_SIGV4_V1"
+	}
+	return redirectQueryShape{
+		present: true, profile: profile, pairCount: len(pairs), keyCount: len(keys),
+		keySetSHA256: digestBytes([]byte(strings.Join(keys, "\n"))),
+	}
+}
+
+func validAWSSigV4Query(values url.Values, pairs []string) bool {
+	expectedKeys := []string{
+		"X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date",
+		"X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders",
+	}
+	if len(pairs) != len(expectedKeys) || len(values) != len(expectedKeys) {
+		return false
+	}
+	for _, pair := range pairs {
+		key, rawValue, ok := strings.Cut(pair, "=")
+		if !ok || key == "" || rawValue == "" {
+			return false
+		}
+	}
+	for _, key := range expectedKeys {
+		if len(values[key]) != 1 || values.Get(key) == "" {
+			return false
+		}
+	}
+	if values.Get("X-Amz-Algorithm") != "AWS4-HMAC-SHA256" ||
+		values.Get("X-Amz-SignedHeaders") != "host" {
+		return false
+	}
+	amzDate := values.Get("X-Amz-Date")
+	if len(amzDate) != len("20060102T150405Z") {
+		return false
+	}
+	if _, err := time.Parse("20060102T150405Z", amzDate); err != nil {
+		return false
+	}
+	expires, err := strconv.ParseUint(values.Get("X-Amz-Expires"), 10, 32)
+	if err != nil || expires == 0 || expires > 604800 {
+		return false
+	}
+	signature := values.Get("X-Amz-Signature")
+	if !isHexWidth(signature, 64) || signature != strings.ToLower(signature) {
+		return false
+	}
+	credential := strings.Split(values.Get("X-Amz-Credential"), "/")
+	if len(credential) != 5 || len(credential[0]) < 16 || len(credential[0]) > 128 ||
+		credential[1] != amzDate[:8] || !validAWSSigV4Token(credential[0], false) ||
+		!validAWSSigV4Token(credential[2], true) || credential[3] != "s3" ||
+		credential[4] != "aws4_request" {
+		return false
+	}
+	return true
+}
+
+func validAWSSigV4Token(value string, allowHyphen bool) bool {
+	if value == "" || len(value) > 128 {
+		return false
+	}
+	for _, current := range value {
+		if current >= 'a' && current <= 'z' || current >= 'A' && current <= 'Z' ||
+			current >= '0' && current <= '9' || allowHyphen && current == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validWaylandObjectStorageRedirectQuery(
+	sourceID string, requestURL, location *url.URL, status int,
+	expected map[string]any,
+) bool {
+	const destinationPath = "/fdo-gitlab-uploads/%40hashed/89/aa/" +
+		"89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/" +
+		"188c2b7990519dc7c24e3a474a18d3a0/wayland-1.25.0.tar.xz"
+	return sourceID == "SL-WAYLAND-1_25" && requestURL != nil && location != nil &&
+		status == http.StatusFound && requestURL.Hostname() == "gitlab.freedesktop.org" &&
+		location.Hostname() == "fsn1.your-objectstorage.com" &&
+		location.EscapedPath() == destinationPath &&
+		stringValue(expected, "source_host") == requestURL.Hostname() &&
+		stringValue(expected, "destination_host") == location.Hostname() &&
+		stringValue(expected, "destination_path") == destinationPath &&
+		describeRedirectQuery(location).profile == "AWS_SIGV4_V1"
 }
 
 func applySourceCaptureHTTPHeaders(request *http.Request) {
@@ -2884,6 +3022,9 @@ func validateRedirectIdentity(sourceID string, requestURL, location *url.URL, st
 		return errors.New("redirect identity mismatch")
 	}
 	if location.RawQuery == "" {
+		return nil
+	}
+	if validWaylandObjectStorageRedirectQuery(sourceID, requestURL, location, status, expected) {
 		return nil
 	}
 	allowedPath, allowed := githubReleaseAssetRedirects[sourceID]
