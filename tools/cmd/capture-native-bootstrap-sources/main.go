@@ -1636,11 +1636,12 @@ func verifyWebPKIProfile(source sourceModel, staged []stagedObject, byDigest map
 	if !ok || main.bytes != source.expectedBytes {
 		return errors.New("WebPKI source object mismatch")
 	}
-	requireVCS, requireSelected := false, false
+	requireVCS, requireSelected, requireDualUpstreamCommit := false, false, false
 	switch source.authenticationMode {
 	case "WEBPKI_PLUS_COUNCIL_SHA256":
-	case "WEBPKI_PLUS_COUNCIL_SHA256_AND_DUAL_UPSTREAM_COMMIT",
-		"WEBPKI_PLUS_COUNCIL_SHA256_AND_VCS":
+	case "WEBPKI_PLUS_COUNCIL_SHA256_AND_DUAL_UPSTREAM_COMMIT":
+		requireDualUpstreamCommit = true
+	case "WEBPKI_PLUS_COUNCIL_SHA256_AND_VCS":
 		requireVCS = true
 	case "WEBPKI_PLUS_COUNCIL_SHA256_AND_ANNOTATED_TAG_RELEASE_ASSET_TREE":
 		requireVCS, requireSelected = true, true
@@ -1652,6 +1653,23 @@ func verifyWebPKIProfile(source sourceModel, staged []stagedObject, byDigest map
 			if stringValue(source.value, key) == "" {
 				return fmt.Errorf("WebPKI VCS identity missing: %s", key)
 			}
+		}
+	}
+	if requireDualUpstreamCommit {
+		vcsRepository := stringValue(source.value, "vcs_repository")
+		commit := stringValue(source.value, "vcs_ref")
+		vcsURL, vcsErr := url.Parse(vcsRepository)
+		archiveURL, archiveErr := url.Parse(source.origin)
+		if vcsErr != nil || archiveErr != nil || !validHTTPSLocator(vcsRepository) ||
+			!validHTTPSOrigin(source.origin) ||
+			vcsURL.Hostname() == "" || strings.EqualFold(vcsURL.Hostname(), archiveURL.Hostname()) ||
+			!isHexWidth(commit, 40) ||
+			stringValue(source.value, "tag_object") != "" ||
+			stringValue(source.value, "peeled_commit") != "" ||
+			stringValue(source.value, "tree") != "" ||
+			!strings.HasSuffix(source.path, "/"+commit+".tar.gz") ||
+			!strings.HasSuffix(source.terminalPath, "/"+commit) {
+			return errors.New("WebPKI dual-upstream commit identity invalid")
 		}
 	}
 	if requireSelected {

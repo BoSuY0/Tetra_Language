@@ -1553,6 +1553,102 @@ func TestWebPKIResidualProfilesAreExactAndFailClosed(t *testing.T) {
 	}
 }
 
+func TestWebPKIDualUpstreamCommitAcceptsExactCommitBindingAndRejectsDrift(t *testing.T) {
+	payload := []byte("dual-upstream source bytes\n")
+	root, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	stage, err := stageBytes(int(root.Fd()), payload, "SL-GO-1_4-MAINTAINED", "SL-GO-1_4-MAINTAINED", "SOURCE_ARCHIVE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.file.Close()
+	stages := []stagedObject{stage}
+	byDigest := map[string]int{stage.sha256: 0}
+	commit := strings.Repeat("a", 40)
+	source := sourceModel{
+		expectedSHA256:     stage.sha256,
+		expectedBytes:      stage.bytes,
+		authenticationMode: "WEBPKI_PLUS_COUNCIL_SHA256_AND_DUAL_UPSTREAM_COMMIT",
+		origin:             "https://github.com",
+		path:               "/golang/go/archive/" + commit + ".tar.gz",
+		terminalHost:       "codeload.github.com",
+		terminalPath:       "/golang/go/tar.gz/" + commit,
+		value: map[string]any{
+			"vcs_repository": "https://go.googlesource.com/go",
+			"vcs_ref":        commit,
+			"tag_object":     "",
+			"peeled_commit":  "",
+			"tree":           "",
+		},
+	}
+	if err := verifyWebPKIProfile(source, stages, byDigest); err != nil {
+		t.Fatal(err)
+	}
+	cloneValue := func() map[string]any {
+		cloned := make(map[string]any, len(source.value))
+		for key, value := range source.value {
+			cloned[key] = value
+		}
+		return cloned
+	}
+	tests := []struct {
+		name   string
+		mutate func(*sourceModel)
+	}{
+		{
+			name: "terminal path commit drift",
+			mutate: func(mutated *sourceModel) {
+				mutated.terminalPath = "/golang/go/tar.gz/" + strings.Repeat("b", 40)
+			},
+		},
+		{
+			name: "initial path commit drift",
+			mutate: func(mutated *sourceModel) {
+				mutated.path = "/golang/go/archive/" + strings.Repeat("b", 40) + ".tar.gz"
+			},
+		},
+		{
+			name: "same upstream",
+			mutate: func(mutated *sourceModel) {
+				mutated.value = cloneValue()
+				mutated.value["vcs_repository"] = "https://GITHUB.com/golang/go"
+			},
+		},
+		{
+			name: "non-hex commit",
+			mutate: func(mutated *sourceModel) {
+				mutated.value = cloneValue()
+				mutated.value["vcs_ref"] = strings.Repeat("z", 40)
+			},
+		},
+		{
+			name: "unexpected annotated-tag identity",
+			mutate: func(mutated *sourceModel) {
+				mutated.value = cloneValue()
+				mutated.value["peeled_commit"] = commit
+			},
+		},
+		{
+			name: "non-HTTPS archive origin",
+			mutate: func(mutated *sourceModel) {
+				mutated.origin = "http://github.com"
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			mutated := source
+			test.mutate(&mutated)
+			if err := verifyWebPKIProfile(mutated, stages, byDigest); err == nil {
+				t.Fatal("dual-upstream profile accepted identity drift")
+			}
+		})
+	}
+}
+
 func TestPEP740ProvenanceVerifiesFrozenPublisherRekorAndFulcioCT(t *testing.T) {
 	provenance, err := os.ReadFile("testdata/markupsafe-3.0.3.provenance.json")
 	if err != nil {
