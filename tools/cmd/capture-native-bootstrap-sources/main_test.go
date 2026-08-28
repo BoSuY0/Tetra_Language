@@ -270,6 +270,98 @@ func TestValidateRedirectIdentityAcceptsOnlyExactWaylandAWSSigV4ResponseOverride
 	}
 }
 
+func TestValidateRedirectIdentityAcceptsOnlyExactWaylandSignatureAWSSigV4ResponseOverrideQuery(t *testing.T) {
+	const destinationPath = "/fdo-gitlab-uploads/%40hashed/89/aa/" +
+		"89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/" +
+		"3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig"
+	requestURL, err := url.Parse(
+		"https://gitlab.freedesktop.org/-/project/121/uploads/" +
+			"3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := url.Values{
+		"X-Amz-Algorithm":              {"AWS4-HMAC-SHA256"},
+		"X-Amz-Credential":             {"ABCDEFGHIJKLMNOPQRST/20260828/eu-central-1/s3/aws4_request"},
+		"X-Amz-Date":                   {"20260828T200858Z"},
+		"X-Amz-Expires":                {"600"},
+		"X-Amz-Signature":              {strings.Repeat("a", 64)},
+		"X-Amz-SignedHeaders":          {"host"},
+		"response-content-disposition": {`attachment; filename="wayland-1.25.0.tar.xz.sig"`},
+		"response-content-type":        {"application/octet-stream"},
+	}
+	expected := map[string]any{
+		"status":           json.Number("302"),
+		"source_host":      "gitlab.freedesktop.org",
+		"destination_host": "fsn1.your-objectstorage.com",
+		"destination_path": destinationPath,
+	}
+	destinationURL, err := url.Parse(
+		"https://fsn1.your-objectstorage.com" + destinationPath + "?" + query.Encode(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRedirectIdentity(
+		"SL-WAYLAND-1_25", requestURL, destinationURL, http.StatusFound, expected,
+	); err != nil {
+		t.Fatalf("exact Wayland signature AWS SigV4 response-override redirect rejected: %v", err)
+	}
+	shape := describeRedirectQuery(destinationURL)
+	if !shape.present || shape.profile != "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1" ||
+		shape.pairCount != 8 || shape.keyCount != 8 ||
+		shape.keySetSHA256 != "b2719c5e7363895b48a1905348bb64ce60e93e87fc3eb4ec01299cacabd6fcf9" {
+		t.Fatalf("signature AWS SigV4 response-override query shape = %#v", shape)
+	}
+
+	mutations := map[string]url.Values{
+		"archive filename": cloneURLValues(query, "response-content-disposition", `attachment; filename="wayland-1.25.0.tar.xz"`),
+		"wrong filename":   cloneURLValues(query, "response-content-disposition", `attachment; filename="other.sig"`),
+		"inline":           cloneURLValues(query, "response-content-disposition", "inline"),
+		"injection":        cloneURLValues(query, "response-content-disposition", "attachment\r\nX-Test: injected"),
+		"wrong type":       cloneURLValues(query, "response-content-type", "application/pgp-signature"),
+		"archive type":     cloneURLValues(query, "response-content-type", "application/x-xz"),
+		"extra key":        cloneURLValues(query, "extra", "value"),
+	}
+	for name, mutation := range mutations {
+		t.Run(name, func(t *testing.T) {
+			changed := *destinationURL
+			changed.RawQuery = mutation.Encode()
+			if err := validateRedirectIdentity(
+				"SL-WAYLAND-1_25", requestURL, &changed, http.StatusFound, expected,
+			); err == nil {
+				t.Fatal("mutated Wayland signature response-override redirect accepted")
+			}
+		})
+	}
+
+	duplicate := *destinationURL
+	duplicate.RawQuery += "&response-content-type=application%2Foctet-stream"
+	wrongSource := *requestURL
+	wrongSource.Path = "/-/project/121/uploads/other/wayland-1.25.0.tar.xz.sig"
+	wrongDestination := *destinationURL
+	wrongDestination.Path = "/other/wayland-1.25.0.tar.xz.sig"
+	wrongDestination.RawPath = ""
+	for name, changed := range map[string]struct {
+		request     *url.URL
+		destination *url.URL
+	}{
+		"duplicate query key": {requestURL, &duplicate},
+		"wrong source path":   {&wrongSource, destinationURL},
+		"wrong destination":   {requestURL, &wrongDestination},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := validateRedirectIdentity(
+				"SL-WAYLAND-1_25", changed.request, changed.destination,
+				http.StatusFound, expected,
+			); err == nil {
+				t.Fatal("mutated Wayland signature redirect tuple accepted")
+			}
+		})
+	}
+}
+
 func cloneURLValues(source url.Values, key, value string) url.Values {
 	result := make(url.Values, len(source)+1)
 	for current, values := range source {
@@ -769,9 +861,29 @@ func TestParseHistoricalNativeV42Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV43Recipe(t *testing.T) {
+func TestParseHistoricalNativeV43Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v29.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 27 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V43" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV44Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v30.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -781,10 +893,10 @@ func TestParseActiveCurrentNativeV43Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 27 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 28 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V43" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V44" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }

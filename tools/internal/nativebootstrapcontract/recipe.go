@@ -58,6 +58,8 @@ const (
 	CommandSourceRegistryV27ID = "b1842136c57ad3c9d05124a16b27219a751504097c3b213ac3a769c7e5dcc33e"
 	ExecutableRecipeV29ID      = "a69aae2e25d3c60e7b3b3eab13fade4b835aa4c604a4c5138c2843c479b59b31"
 	CommandSourceRegistryV28ID = "bb77dd1d9ea4f8d65df877fd53489febf82150e2f3281682c4e0fd96342eb7ea"
+	ExecutableRecipeV30ID      = "03f258b3c211ea60e421f79cb63ec02415425df097c137189d7f6b5e72e6fe6b"
+	CommandSourceRegistryV29ID = "0849067bc9b6b9dfabe0e8befe4eea3a88b48bda3e01247dc9a5cc50154710b8"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -328,6 +330,15 @@ func ValidateExecutableRecipeV29(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v29.schema.json",
 		ExecutableRecipeV29ID, CommandSourceRegistryV28ID,
+	)
+}
+
+// ValidateExecutableRecipeV30 verifies the Native V44 exact Wayland
+// detached-signature response-override repair while preserving the topology.
+func ValidateExecutableRecipeV30(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v30.schema.json",
+		ExecutableRecipeV30ID, CommandSourceRegistryV29ID,
 	)
 }
 

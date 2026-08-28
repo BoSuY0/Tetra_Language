@@ -121,7 +121,7 @@ class NativeToolchainV43WaylandSignatureSecondRedirectAuthorityTest(unittest.Tes
         self.assertIn("separate Product V152", successor)
         self.assertIn("one fresh independently verified", " ".join(successor.split()))
 
-    def test_active_surfaces_select_v43_and_replay_v42(self):
+    def test_active_surfaces_replay_v43_as_historical(self):
         producer = (ROOT / "tools/cmd/capture-native-bootstrap-sources/main.go").read_text()
         runner = (ROOT / "tools/cmd/run-native-bootstrap-source-capture/main.go").read_text()
         verifier = (ROOT / "tools/internal/nativebootstrapverify/verify.go").read_text()
@@ -130,8 +130,9 @@ class NativeToolchainV43WaylandSignatureSecondRedirectAuthorityTest(unittest.Tes
         self.assertIn("waylandSignatureRedirect", producer)
         self.assertIn("native-bootstrap-recipe.v29.json", runner)
         self.assertIn("native-toolchain-v43/source-intel", runner)
-        self.assertIn('activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V43"', verifier)
+        self.assertIn('activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V44"', verifier)
         self.assertIn("contract.ValidateExecutableRecipeV29", verifier)
+        self.assertIn("v43DecisionID", verifier)
         self.assertIn("v42DecisionID", verifier)
 
     def test_v43_authority_document_binds_failure_and_diagnostic(self):

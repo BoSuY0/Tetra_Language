@@ -57,10 +57,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V43"
-	commandRegistryID      = contract.CommandSourceRegistryV28ID
-	commandRowID           = "eae6576b0229d904f36bedfa6071894933cd98b33367effc8f9eba8110a995c1"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v29.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V44"
+	commandRegistryID      = contract.CommandSourceRegistryV29ID
+	commandRowID           = "85b7affc7fd1b32d9a6106c121fd3700ca8ad128178fb9a1fd88fc33646e2081"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v30.schema.json"
+	v43DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V43"
+	v43RegistryID          = contract.CommandSourceRegistryV28ID
+	v43CommandRowID        = "eae6576b0229d904f36bedfa6071894933cd98b33367effc8f9eba8110a995c1"
+	v43RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v29.schema.json"
 	v42DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V42"
 	v42RegistryID          = contract.CommandSourceRegistryV27ID
 	v42CommandRowID        = "c719f24f17b9a8eef2d04e9be1e57ed829a3b7500cfd731299d9bb4ce031edea"
@@ -441,9 +445,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v29",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v30",
+			planDecisionID: decisionID, planGeneration: 27,
+			executableTopology: true,
+		}
+	case v43RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v43DecisionID, registryID: v43RegistryID,
+			commandRowID:   v43CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v28",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v29",
-			planDecisionID: decisionID, planGeneration: 26,
+			planDecisionID: v43DecisionID, planGeneration: 26,
 			executableTopology: true,
 		}
 	case v42RecipeSchema:
@@ -815,7 +828,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -991,6 +1004,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV30(root, projectedSourceLock(sources, rules))
+		case v43DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV29(root, projectedSourceLock(sources, rules))
 		case v42DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV28(root, projectedSourceLock(sources, rules))
@@ -1693,7 +1708,7 @@ func waylandSignatureRedirect(
 		"destination_path": firstPath,
 	}
 	switch decision {
-	case decisionID:
+	case decisionID, v43DecisionID:
 		return "fsn1.your-objectstorage.com", terminalPath, []any{first, map[string]any{
 			"ordinal":          json.Number("1"),
 			"status":           json.Number("302"),
@@ -2853,6 +2868,17 @@ type redirectQueryShape struct {
 	keySetSHA256 string
 }
 
+const (
+	waylandArchiveObjectStoragePath = "/fdo-gitlab-uploads/%40hashed/89/aa/" +
+		"89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/" +
+		"188c2b7990519dc7c24e3a474a18d3a0/wayland-1.25.0.tar.xz"
+	waylandSignatureUploadPath = "/-/project/121/uploads/" +
+		"3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig"
+	waylandSignatureObjectStoragePath = "/fdo-gitlab-uploads/%40hashed/89/aa/" +
+		"89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/" +
+		"3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig"
+)
+
 func describeRedirectQuery(destinationURL *url.URL) redirectQueryShape {
 	if destinationURL == nil || destinationURL.RawQuery == "" {
 		return redirectQueryShape{profile: "ABSENT", keySetSHA256: "ABSENT"}
@@ -2871,7 +2897,10 @@ func describeRedirectQuery(destinationURL *url.URL) redirectQueryShape {
 	}
 	sort.Strings(keys)
 	profile := "OTHER"
-	if validAWSSigV4ResponseOverrideQuery(values, pairs) {
+	if destinationURL.EscapedPath() == waylandSignatureObjectStoragePath &&
+		validAWSSigV4SignatureResponseOverrideQuery(values, pairs) {
+		profile = "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1"
+	} else if validAWSSigV4ResponseOverrideQuery(values, pairs) {
 		profile = "AWS_SIGV4_RESPONSE_OVERRIDES_V1"
 	} else if validAWSSigV4Query(values, pairs) {
 		profile = "AWS_SIGV4_V1"
@@ -2891,14 +2920,43 @@ func validAWSSigV4Query(values url.Values, pairs []string) bool {
 }
 
 func validAWSSigV4ResponseOverrideQuery(values url.Values, pairs []string) bool {
+	return validAWSSigV4ResponseOverrideQueryForFilename(
+		values, pairs, "wayland-1.25.0.tar.xz",
+	)
+}
+
+func validAWSSigV4SignatureResponseOverrideQuery(values url.Values, pairs []string) bool {
+	return validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
+		values, pairs, "wayland-1.25.0.tar.xz.sig", "application/octet-stream",
+	)
+}
+
+func validAWSSigV4ResponseOverrideQueryForFilename(
+	values url.Values, pairs []string, expectedFilename string,
+) bool {
+	return validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
+		values, pairs, expectedFilename, "",
+	)
+}
+
+func validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
+	values url.Values, pairs []string, expectedFilename, expectedContentType string,
+) bool {
 	expectedKeys := []string{
 		"X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date",
 		"X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders",
 		"response-content-disposition", "response-content-type",
 	}
 	return validExactQueryKeys(values, pairs, expectedKeys) && validAWSSigV4Fields(values) &&
-		validWaylandResponseContentDisposition(values.Get("response-content-disposition")) &&
-		validWaylandResponseContentType(values.Get("response-content-type"))
+		validWaylandResponseContentDisposition(
+			values.Get("response-content-disposition"), expectedFilename,
+		) &&
+		func() bool {
+			if expectedContentType != "" {
+				return values.Get("response-content-type") == expectedContentType
+			}
+			return validWaylandResponseContentType(values.Get("response-content-type"))
+		}()
 }
 
 func validExactQueryKeys(values url.Values, pairs, expectedKeys []string) bool {
@@ -2961,7 +3019,7 @@ func validAWSSigV4Fields(values url.Values) bool {
 	return true
 }
 
-func validWaylandResponseContentDisposition(value string) bool {
+func validWaylandResponseContentDisposition(value, expectedFilename string) bool {
 	if value == "" || len(value) > 256 || strings.ContainsAny(value, "\r\n") {
 		return false
 	}
@@ -2970,7 +3028,7 @@ func validWaylandResponseContentDisposition(value string) bool {
 		return false
 	}
 	filename, hasFilename := parameters["filename"]
-	return len(parameters) == 0 || hasFilename && filename == "wayland-1.25.0.tar.xz"
+	return len(parameters) == 0 || hasFilename && filename == expectedFilename
 }
 
 func validWaylandResponseContentType(value string) bool {
@@ -3002,20 +3060,24 @@ func validWaylandObjectStorageRedirectQuery(
 	sourceID string, requestURL, location *url.URL, status int,
 	expected map[string]any,
 ) bool {
-	const destinationPath = "/fdo-gitlab-uploads/%40hashed/89/aa/" +
-		"89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/" +
-		"188c2b7990519dc7c24e3a474a18d3a0/wayland-1.25.0.tar.xz"
-	return sourceID == "SL-WAYLAND-1_25" && requestURL != nil && location != nil &&
-		status == http.StatusFound && requestURL.Hostname() == "gitlab.freedesktop.org" &&
-		location.Hostname() == "fsn1.your-objectstorage.com" &&
-		location.EscapedPath() == destinationPath &&
-		stringValue(expected, "source_host") == requestURL.Hostname() &&
-		stringValue(expected, "destination_host") == location.Hostname() &&
-		stringValue(expected, "destination_path") == destinationPath &&
-		func() bool {
-			profile := describeRedirectQuery(location).profile
-			return profile == "AWS_SIGV4_V1" || profile == "AWS_SIGV4_RESPONSE_OVERRIDES_V1"
-		}()
+	if sourceID != "SL-WAYLAND-1_25" || requestURL == nil || location == nil ||
+		status != http.StatusFound || requestURL.Hostname() != "gitlab.freedesktop.org" ||
+		location.Hostname() != "fsn1.your-objectstorage.com" ||
+		stringValue(expected, "source_host") != requestURL.Hostname() ||
+		stringValue(expected, "destination_host") != location.Hostname() ||
+		stringValue(expected, "destination_path") != location.EscapedPath() {
+		return false
+	}
+	profile := describeRedirectQuery(location).profile
+	switch location.EscapedPath() {
+	case waylandArchiveObjectStoragePath:
+		return profile == "AWS_SIGV4_V1" || profile == "AWS_SIGV4_RESPONSE_OVERRIDES_V1"
+	case waylandSignatureObjectStoragePath:
+		return requestURL.EscapedPath() == waylandSignatureUploadPath &&
+			profile == "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1"
+	default:
+		return false
+	}
 }
 
 func applySourceCaptureHTTPHeaders(request *http.Request) {
