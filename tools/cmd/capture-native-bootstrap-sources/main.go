@@ -26,6 +26,7 @@ import (
 	"hash"
 	"io"
 	"math/big"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -56,10 +57,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V40"
-	commandRegistryID      = contract.CommandSourceRegistryV25ID
-	commandRowID           = "1c904051556256d9ec6bc0e6a423d1b39d1c448a47c4b63a30a39f5290abcb3f"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v26.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V41"
+	commandRegistryID      = contract.CommandSourceRegistryV26ID
+	commandRowID           = "3dde449daefd52abd038eacdb86b2744072d2f830d01e2f41d974d19a3b1d315"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v27.schema.json"
+	v40DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V40"
+	v40RegistryID          = contract.CommandSourceRegistryV25ID
+	v40CommandRowID        = "1c904051556256d9ec6bc0e6a423d1b39d1c448a47c4b63a30a39f5290abcb3f"
+	v40RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v26.schema.json"
 	v39DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V39"
 	v39RegistryID          = contract.CommandSourceRegistryV24ID
 	v39CommandRowID        = "724162e67b2870ce0a28aa33d8d9ba380ebc8842354b97631aa41f6e6efc3178"
@@ -428,9 +433,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v26",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v27",
+			planDecisionID: decisionID, planGeneration: 24,
+			executableTopology: true,
+		}
+	case v40RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v40DecisionID, registryID: v40RegistryID,
+			commandRowID:   v40CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v25",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v26",
-			planDecisionID: decisionID, planGeneration: 23,
+			planDecisionID: v40DecisionID, planGeneration: 23,
 			executableTopology: true,
 		}
 	case v39RecipeSchema:
@@ -775,7 +789,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -951,6 +965,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV27(root, projectedSourceLock(sources, rules))
+		case v40DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV26(root, projectedSourceLock(sources, rules))
 		case v39DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV25(root, projectedSourceLock(sources, rules))
@@ -2781,7 +2797,9 @@ func describeRedirectQuery(destinationURL *url.URL) redirectQueryShape {
 	}
 	sort.Strings(keys)
 	profile := "OTHER"
-	if validAWSSigV4Query(values, pairs) {
+	if validAWSSigV4ResponseOverrideQuery(values, pairs) {
+		profile = "AWS_SIGV4_RESPONSE_OVERRIDES_V1"
+	} else if validAWSSigV4Query(values, pairs) {
 		profile = "AWS_SIGV4_V1"
 	}
 	return redirectQueryShape{
@@ -2795,20 +2813,51 @@ func validAWSSigV4Query(values url.Values, pairs []string) bool {
 		"X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date",
 		"X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders",
 	}
+	return validExactQueryKeys(values, pairs, expectedKeys) && validAWSSigV4Fields(values)
+}
+
+func validAWSSigV4ResponseOverrideQuery(values url.Values, pairs []string) bool {
+	expectedKeys := []string{
+		"X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date",
+		"X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders",
+		"response-content-disposition", "response-content-type",
+	}
+	return validExactQueryKeys(values, pairs, expectedKeys) && validAWSSigV4Fields(values) &&
+		validWaylandResponseContentDisposition(values.Get("response-content-disposition")) &&
+		validWaylandResponseContentType(values.Get("response-content-type"))
+}
+
+func validExactQueryKeys(values url.Values, pairs, expectedKeys []string) bool {
 	if len(pairs) != len(expectedKeys) || len(values) != len(expectedKeys) {
 		return false
 	}
+	expected := make(map[string]struct{}, len(expectedKeys))
+	for _, key := range expectedKeys {
+		expected[key] = struct{}{}
+	}
+	seen := make(map[string]struct{}, len(pairs))
 	for _, pair := range pairs {
 		key, rawValue, ok := strings.Cut(pair, "=")
 		if !ok || key == "" || rawValue == "" {
 			return false
 		}
+		if _, ok := expected[key]; !ok {
+			return false
+		}
+		if _, duplicate := seen[key]; duplicate {
+			return false
+		}
+		seen[key] = struct{}{}
 	}
 	for _, key := range expectedKeys {
 		if len(values[key]) != 1 || values.Get(key) == "" {
 			return false
 		}
 	}
+	return true
+}
+
+func validAWSSigV4Fields(values url.Values) bool {
 	if values.Get("X-Amz-Algorithm") != "AWS4-HMAC-SHA256" ||
 		values.Get("X-Amz-SignedHeaders") != "host" {
 		return false
@@ -2836,6 +2885,29 @@ func validAWSSigV4Query(values url.Values, pairs []string) bool {
 		return false
 	}
 	return true
+}
+
+func validWaylandResponseContentDisposition(value string) bool {
+	if value == "" || len(value) > 256 || strings.ContainsAny(value, "\r\n") {
+		return false
+	}
+	disposition, parameters, err := mime.ParseMediaType(value)
+	if err != nil || !strings.EqualFold(disposition, "attachment") || len(parameters) > 1 {
+		return false
+	}
+	filename, hasFilename := parameters["filename"]
+	return len(parameters) == 0 || hasFilename && filename == "wayland-1.25.0.tar.xz"
+}
+
+func validWaylandResponseContentType(value string) bool {
+	if value == "" || len(value) > 128 || strings.ContainsAny(value, "\r\n") {
+		return false
+	}
+	mediaType, parameters, err := mime.ParseMediaType(value)
+	if err != nil || len(parameters) != 0 {
+		return false
+	}
+	return mediaType == "application/octet-stream" || mediaType == "application/x-xz"
 }
 
 func validAWSSigV4Token(value string, allowHyphen bool) bool {
@@ -2866,7 +2938,10 @@ func validWaylandObjectStorageRedirectQuery(
 		stringValue(expected, "source_host") == requestURL.Hostname() &&
 		stringValue(expected, "destination_host") == location.Hostname() &&
 		stringValue(expected, "destination_path") == destinationPath &&
-		describeRedirectQuery(location).profile == "AWS_SIGV4_V1"
+		func() bool {
+			profile := describeRedirectQuery(location).profile
+			return profile == "AWS_SIGV4_V1" || profile == "AWS_SIGV4_RESPONSE_OVERRIDES_V1"
+		}()
 }
 
 func applySourceCaptureHTTPHeaders(request *http.Request) {

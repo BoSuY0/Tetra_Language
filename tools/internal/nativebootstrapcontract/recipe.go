@@ -52,6 +52,8 @@ const (
 	CommandSourceRegistryV24ID = "f10b95027385c23092c8a194775bd57c9dc9094359da5b222d5038f59f546cc0"
 	ExecutableRecipeV26ID      = "4bc261a0b41e1b400355b0b2b84ae2672c6114a1346aa86deda1fa3cbaed55c9"
 	CommandSourceRegistryV25ID = "312b264c576a2d320bc23b85ea1a37f58585441d059a00b701f5ded99462b7bb"
+	ExecutableRecipeV27ID      = "2b6b24f591722efd0cbdf37265aeafcd1a918ea6f7f3de2b9bceea96316fd49d"
+	CommandSourceRegistryV26ID = "f43fa7a107105b51a855ae4fa75140f4bca4e11047a606c5d33b121d1aeffcc3"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -295,6 +297,15 @@ func ValidateExecutableRecipeV26(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v26.schema.json",
 		ExecutableRecipeV26ID, CommandSourceRegistryV25ID,
+	)
+}
+
+// ValidateExecutableRecipeV27 verifies the Native V41 exact Wayland AWS SigV4
+// response-override query repair while preserving the executable topology.
+func ValidateExecutableRecipeV27(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v27.schema.json",
+		ExecutableRecipeV27ID, CommandSourceRegistryV26ID,
 	)
 }
 
