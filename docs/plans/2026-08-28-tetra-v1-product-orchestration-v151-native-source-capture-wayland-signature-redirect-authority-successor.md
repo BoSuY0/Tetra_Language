@@ -1,0 +1,3 @@
+# Tetra v1 Product Orchestration V151 Wayland signature redirect recovery
+
+V151 preserves immutable V150 and all thirty-three consumed HOST_I attempts. The V150 attempt reached the network and rejected the first redirect for the frozen detached Wayland signature because Native V41 supplied no authentication-object redirect row. V151 advances Native V41 to V42, recipe V27 to V28, registry V26 to V27, and the output roots. It preserves every acquisition row and authentication object. The producer accepts only the exact signature source, object, 302 destination, and terminal identity with no query, user information, or fragment. A future capture needs separate Product V151 authority and one fresh receipt. AMD waits for Intel success. No publication is authorized.

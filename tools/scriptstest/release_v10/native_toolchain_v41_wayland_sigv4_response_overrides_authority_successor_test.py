@@ -123,18 +123,21 @@ class NativeToolchainV41WaylandSigV4ResponseOverridesAuthorityTest(unittest.Test
         self.assertIn("separate Product V150", successor)
         self.assertIn("one fresh independently verified", " ".join(successor.split()))
 
-    def test_active_surfaces_select_v41_and_replay_v40(self):
+    def test_active_surfaces_select_v42_and_replay_v41(self):
         producer = (ROOT / "tools/cmd/capture-native-bootstrap-sources/main.go").read_text()
         runner = (ROOT / "tools/cmd/run-native-bootstrap-source-capture/main.go").read_text()
         verifier = (ROOT / "tools/internal/nativebootstrapverify/verify.go").read_text()
+        self.assertIn("contract.ValidateExecutableRecipeV28", producer)
         self.assertIn("contract.ValidateExecutableRecipeV27", producer)
         self.assertIn("contract.ValidateExecutableRecipeV26", producer)
         self.assertIn("validWaylandObjectStorageRedirectQuery", producer)
         self.assertIn("destination_query_profile", producer)
-        self.assertIn("native-bootstrap-recipe.v27.json", runner)
-        self.assertIn("native-toolchain-v41/source-intel", runner)
-        self.assertIn('activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V41"', verifier)
+        self.assertIn("native-bootstrap-recipe.v28.json", runner)
+        self.assertIn("native-toolchain-v42/source-intel", runner)
+        self.assertIn('activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V42"', verifier)
+        self.assertIn("contract.ValidateExecutableRecipeV28", verifier)
         self.assertIn("contract.ValidateExecutableRecipeV27", verifier)
+        self.assertIn("v41DecisionID", verifier)
         self.assertIn("v40DecisionID", verifier)
 
     def test_v41_authority_document_binds_failure_and_diagnostic(self):

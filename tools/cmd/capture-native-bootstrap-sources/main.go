@@ -57,10 +57,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V41"
-	commandRegistryID      = contract.CommandSourceRegistryV26ID
-	commandRowID           = "3dde449daefd52abd038eacdb86b2744072d2f830d01e2f41d974d19a3b1d315"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v27.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V42"
+	commandRegistryID      = contract.CommandSourceRegistryV27ID
+	commandRowID           = "c719f24f17b9a8eef2d04e9be1e57ed829a3b7500cfd731299d9bb4ce031edea"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v28.schema.json"
+	v41DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V41"
+	v41RegistryID          = contract.CommandSourceRegistryV26ID
+	v41CommandRowID        = "3dde449daefd52abd038eacdb86b2744072d2f830d01e2f41d974d19a3b1d315"
+	v41RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v27.schema.json"
 	v40DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V40"
 	v40RegistryID          = contract.CommandSourceRegistryV25ID
 	v40CommandRowID        = "1c904051556256d9ec6bc0e6a423d1b39d1c448a47c4b63a30a39f5290abcb3f"
@@ -433,9 +437,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v27",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v28",
+			planDecisionID: decisionID, planGeneration: 25,
+			executableTopology: true,
+		}
+	case v41RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v41DecisionID, registryID: v41RegistryID,
+			commandRowID:   v41CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v26",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v27",
-			planDecisionID: decisionID, planGeneration: 24,
+			planDecisionID: v41DecisionID, planGeneration: 24,
 			executableTopology: true,
 		}
 	case v40RecipeSchema:
@@ -789,7 +802,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -965,6 +978,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV28(root, projectedSourceLock(sources, rules))
+		case v41DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV27(root, projectedSourceLock(sources, rules))
 		case v40DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV26(root, projectedSourceLock(sources, rules))
@@ -1547,6 +1562,10 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 				if stringValue(object, "object_id") == "AUTH-DEBIAN-BOOKWORM-INRELEASE" {
 					terminalHost, terminalPath = "snapshot.debian.org", inReleaseTerminal
 					redirectRows = inReleaseRedirects
+				} else if waylandHost, waylandPath, waylandRows, ok := waylandSignatureRedirect(
+					recipe.decisionID, source, object,
+				); ok {
+					terminalHost, terminalPath, redirectRows = waylandHost, waylandPath, waylandRows
 				} else if digest == source.expectedSHA256 {
 					terminalHost, terminalPath = source.terminalHost, source.terminalPath
 					redirectRows = source.value["redirects"].([]any)
@@ -1632,6 +1651,31 @@ func normalizeSourceArchiveStage(source sourceModel, digest string, stage *stage
 	if digest == source.expectedSHA256 {
 		stage.kind = "SOURCE_ARCHIVE"
 	}
+}
+
+func waylandSignatureRedirect(
+	decision string, source sourceModel, object map[string]any,
+) (string, string, []any, bool) {
+	const (
+		signaturePath = "/wayland/wayland/-/releases/1.25.0/downloads/wayland-1.25.0.tar.xz.sig"
+		terminalPath  = "/-/project/121/uploads/3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig"
+	)
+	objectBytes, bytesOK := uintValue(object, "bytes", 566, 566)
+	if decision != decisionID || source.sourceID != "SL-WAYLAND-1_25" ||
+		stringValue(object, "object_id") != "SIG-WAYLAND-1_25" ||
+		stringValue(object, "kind") != "SIGNATURE" ||
+		stringValue(object, "origin") != "https://gitlab.freedesktop.org" ||
+		stringValue(object, "path") != signaturePath || !bytesOK || objectBytes != 566 ||
+		stringValue(object, "sha256") != "2a951bebd73ebe55e202cfaecd64c07b2665dc25a00cba7629fda3d7e91c0e6f" {
+		return "", "", nil, false
+	}
+	return "gitlab.freedesktop.org", terminalPath, []any{map[string]any{
+		"ordinal":          json.Number("0"),
+		"status":           json.Number("302"),
+		"source_host":      "gitlab.freedesktop.org",
+		"destination_host": "gitlab.freedesktop.org",
+		"destination_path": terminalPath,
+	}}, true
 }
 
 func debianInReleaseRedirect(recipe *recipeModel) (string, []any, error) {
