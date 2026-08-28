@@ -38,7 +38,8 @@ const (
 	v30DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V30"
 	v31DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V31"
 	v32DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V32"
-	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V33"
+	v33DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V33"
+	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V34"
 	maxContractBytes = 256 << 20
 )
 
@@ -98,7 +99,7 @@ func verify(inputs Inputs, requireActive bool) (Outputs, error) {
 	if requireActive && !authority.active {
 		return Outputs{}, classified(
 			"NATIVE_SCHEMA_MISMATCH",
-			errors.New("active V33 recipe successor required"),
+			errors.New("active V34 recipe successor required"),
 		)
 	}
 	intel, err := validateReceipt(
@@ -179,13 +180,21 @@ func validateRecipe(
 	}
 	var authority recipeAuthority
 	switch stringValue(value, "schema") {
-	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v19.schema.json":
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v20.schema.json":
 		authority = recipeAuthority{
 			decisionID: activeDecisionID, planDecisionID: activeDecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v20",
+			registryDomain:    "tetra.release.native-command-source-registry.v19",
+			verifierRowID:     "0662ac3755379029d0a115097365ce10b80ccd1ab892491d3f6721bd08427f19",
+			executableVersion: 20, active: true,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v19.schema.json":
+		authority = recipeAuthority{
+			decisionID: v33DecisionID, planDecisionID: v33DecisionID,
 			recipeDomain:      "tetra.release.native-bootstrap-recipe.v19",
 			registryDomain:    "tetra.release.native-command-source-registry.v18",
 			verifierRowID:     "0c472cb687118af08403c76289269d286ed5d74f2cc5519d5eeb4914997e6902",
-			executableVersion: 19, active: true,
+			executableVersion: 19,
 		}
 	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v18.schema.json":
 		authority = recipeAuthority{
@@ -347,6 +356,8 @@ func validateRecipe(
 	if authority.executableVersion != 0 {
 		var executableErr error
 		switch authority.executableVersion {
+		case 20:
+			executableErr = contract.ValidateExecutableRecipeV20(value, projectedSourceLock(plan))
 		case 19:
 			executableErr = contract.ValidateExecutableRecipeV19(value, projectedSourceLock(plan))
 		case 18:
@@ -473,7 +484,7 @@ func projectedSourceLock(plan map[string]any) map[string]any {
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case activeDecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case activeDecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:

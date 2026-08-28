@@ -38,6 +38,8 @@ const (
 	CommandSourceRegistryV17ID = "7ede2409cc4dee1d5d3163e81b63bc3c3ddb0dc7a13d39d3de08eff2c1793599"
 	ExecutableRecipeV19ID      = "6a08c489183bfbf73754a80d5f5cb415078611aaf9ae6281dac9a4835b543930"
 	CommandSourceRegistryV18ID = "014d58aabb617ae62ffe375c642702352e7f489ee442786a067942934c13db60"
+	ExecutableRecipeV20ID      = "ec165e21038ec1ec5d7a92fd94fd496da98697e6b8c7b5825ca3e7a49c1e7155"
+	CommandSourceRegistryV19ID = "ae84bb00d562303c45d5f41dabe52837f89aedf8eb7a994c3c46ce8b673ace61"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -218,6 +220,15 @@ func ValidateExecutableRecipeV19(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v19.schema.json",
 		ExecutableRecipeV19ID, CommandSourceRegistryV18ID,
+	)
+}
+
+// ValidateExecutableRecipeV20 verifies the Native V34 secondary GNU mirror
+// authority while preserving the V33 source identities and executable topology.
+func ValidateExecutableRecipeV20(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v20.schema.json",
+		ExecutableRecipeV20ID, CommandSourceRegistryV19ID,
 	)
 }
 

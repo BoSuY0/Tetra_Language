@@ -408,9 +408,29 @@ func TestParseHistoricalNativeV32Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV33Recipe(t *testing.T) {
+func TestParseHistoricalNativeV33Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v19.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 17 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical V33 recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V33" {
+		t.Fatalf("historical V33 recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV34Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v20.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -420,10 +440,10 @@ func TestParseActiveCurrentNativeV33Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 17 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 18 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V33" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V34" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }
