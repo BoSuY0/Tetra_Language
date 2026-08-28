@@ -28,11 +28,11 @@ const (
 	profileID     = "native-source-capture-v1"
 	networkPolicy = "DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1"
 
-	recipePath              = "docs/release/v1_0/native-bootstrap-recipe.v18.json"
-	recipeSHA256            = "c982155a3be6f8d97d554c75e85651251ff6db2ee11bcc0e1d2ce7f52a5f86c2"
-	recipeID                = "ca2cbac1df6185f7cf288a7fc420b50970ea163eb121509cdc77cd4477033d55"
-	registryID              = "7ede2409cc4dee1d5d3163e81b63bc3c3ddb0dc7a13d39d3de08eff2c1793599"
-	destinationSetSHA256    = "f353ab46d7a2c6b7e10c38551f8f80fb0f5c3c65ac2764226b66ac21cc0b64a1"
+	recipePath              = "docs/release/v1_0/native-bootstrap-recipe.v19.json"
+	recipeSHA256            = "ca9fa224e37f24352b6228ee3f04f050a4ea2e98bbea636ea0a82beb9874ef6f"
+	recipeID                = "6a08c489183bfbf73754a80d5f5cb415078611aaf9ae6281dac9a4835b543930"
+	registryID              = "014d58aabb617ae62ffe375c642702352e7f489ee442786a067942934c13db60"
+	destinationSetSHA256    = "8df992410d371b455fca1601260c010fd7cb9d267ae082a82cd77570eb393417"
 	v31RecipePath           = "docs/release/v1_0/native-bootstrap-recipe.v17.json"
 	v31RecipeSHA256         = "e6c94c07b421bca1663b49342f2e4dede52e785938b06889637346a72550f1fd"
 	v31RegistryID           = "cd06506de68b8f6a3b2aa1208d5979db2726b6a4721ae8c465f6547bca696052"
@@ -43,8 +43,8 @@ const (
 	keyringSHA256           = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
 	keyringBytes            = 55918
 
-	intelOutput      = "reports/v1_0/provenance/native-toolchain-v32/source-intel"
-	amdOutput        = "reports/v1_0/provenance/native-toolchain-v32/source-amd"
+	intelOutput      = "reports/v1_0/provenance/native-toolchain-v33/source-intel"
+	amdOutput        = "reports/v1_0/provenance/native-toolchain-v33/source-amd"
 	v31IntelOutput   = "reports/v1_0/provenance/native-toolchain-v31/source-intel"
 	v31AMDOutput     = "reports/v1_0/provenance/native-toolchain-v31/source-amd"
 	sourceLockOutput = "docs/release/v1_0/native-bootstrap-source-lock.v2.json"

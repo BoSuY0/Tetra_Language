@@ -375,7 +375,7 @@ func TestParseActiveCurrentNativeV31Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV32Recipe(t *testing.T) {
+func TestParseHistoricalNativeV32Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v18.json",
 	)
@@ -383,15 +383,15 @@ func TestParseActiveCurrentNativeV32Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipe, err := parseActiveRecipe(raw)
+	recipe, err := parseRecipe(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if recipe.generation != 16 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
-		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+		t.Fatalf("historical V32 recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
 	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V32" {
-		t.Fatalf("active recipe decision = %q", recipe.decisionID)
+		t.Fatalf("historical V32 recipe decision = %q", recipe.decisionID)
 	}
 	var mrustc *sourceModel
 	for index := range recipe.sources {
@@ -405,6 +405,26 @@ func TestParseActiveCurrentNativeV32Recipe(t *testing.T) {
 		stringValue(mrustc.value, "peeled_commit") != "2d14b09a7e75166bec4413f48f61e3b3cd4de8ca" ||
 		stringValue(mrustc.value, "tree") != "7a2135bf0768053832312e17c2568005f61d9dec" {
 		t.Fatalf("active MRustC VCS identity = %#v", mrustc)
+	}
+}
+
+func TestParseActiveCurrentNativeV33Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v19.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseActiveRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 17 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V33" {
+		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }
 
