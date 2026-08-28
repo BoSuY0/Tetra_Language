@@ -57,10 +57,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V44"
-	commandRegistryID      = contract.CommandSourceRegistryV29ID
-	commandRowID           = "85b7affc7fd1b32d9a6106c121fd3700ca8ad128178fb9a1fd88fc33646e2081"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v30.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V45"
+	commandRegistryID      = contract.CommandSourceRegistryV30ID
+	commandRowID           = "37820800fbdc1ba5fa51a19bf8ee5f0ceba48d5dd15c3880ca24c504b53da64b"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v31.schema.json"
+	v44DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V44"
+	v44RegistryID          = contract.CommandSourceRegistryV29ID
+	v44CommandRowID        = "85b7affc7fd1b32d9a6106c121fd3700ca8ad128178fb9a1fd88fc33646e2081"
+	v44RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v30.schema.json"
 	v43DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V43"
 	v43RegistryID          = contract.CommandSourceRegistryV28ID
 	v43CommandRowID        = "eae6576b0229d904f36bedfa6071894933cd98b33367effc8f9eba8110a995c1"
@@ -445,9 +449,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v30",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v31",
+			planDecisionID: decisionID, planGeneration: 28,
+			executableTopology: true,
+		}
+	case v44RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v44DecisionID, registryID: v44RegistryID,
+			commandRowID:   v44CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v29",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v30",
-			planDecisionID: decisionID, planGeneration: 27,
+			planDecisionID: v44DecisionID, planGeneration: 27,
 			executableTopology: true,
 		}
 	case v43RecipeSchema:
@@ -828,7 +841,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -1004,6 +1017,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV31(root, projectedSourceLock(sources, rules))
+		case v44DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV30(root, projectedSourceLock(sources, rules))
 		case v43DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV29(root, projectedSourceLock(sources, rules))
@@ -1708,7 +1723,7 @@ func waylandSignatureRedirect(
 		"destination_path": firstPath,
 	}
 	switch decision {
-	case decisionID, v43DecisionID:
+	case decisionID, v44DecisionID, v43DecisionID:
 		return "fsn1.your-objectstorage.com", terminalPath, []any{first, map[string]any{
 			"ordinal":          json.Number("1"),
 			"status":           json.Number("302"),
@@ -2840,6 +2855,10 @@ func httpListedRedirectMismatchError(
 	expected map[string]any,
 ) error {
 	queryShape := describeRedirectQuery(destinationURL)
+	signatureQueryDiagnostic := waylandSignatureResponseOverrideQueryDiagnostic(
+		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode,
+		requestURL, destinationURL,
+	)
 	return fmt.Errorf(
 		"HTTP listed redirect identity mismatch: source_id=%s object_id=%s "+
 			"redirect_ordinal=%d expected_redirect_count=%d status=%d "+
@@ -2848,7 +2867,7 @@ func httpListedRedirectMismatchError(
 			"destination_userinfo_present=%t destination_fragment_present=%t "+
 			"destination_query_present=%t destination_query_profile=%s "+
 			"destination_query_pair_count=%d destination_query_key_count=%d "+
-			"destination_query_key_set_sha256=%s",
+			"destination_query_key_set_sha256=%s%s",
 		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode,
 		sanitizedHTTPURLIdentity(requestURL), sanitizedHTTPURLIdentity(destinationURL),
 		mustUint(expected, "status"), stringValue(expected, "source_host"),
@@ -2856,7 +2875,7 @@ func httpListedRedirectMismatchError(
 		destinationURL != nil && destinationURL.User != nil,
 		destinationURL != nil && destinationURL.Fragment != "",
 		queryShape.present, queryShape.profile, queryShape.pairCount,
-		queryShape.keyCount, queryShape.keySetSHA256,
+		queryShape.keyCount, queryShape.keySetSHA256, signatureQueryDiagnostic,
 	)
 }
 
@@ -3040,6 +3059,112 @@ func validWaylandResponseContentType(value string) bool {
 		return false
 	}
 	return mediaType == "application/octet-stream" || mediaType == "application/x-xz"
+}
+
+func waylandSignatureResponseOverrideQueryDiagnostic(
+	sourceID, objectIDValue string,
+	redirectOrdinal, expectedRedirectCount, statusCode int,
+	requestURL, destinationURL *url.URL,
+) string {
+	if sourceID != "SL-WAYLAND-1_25" || objectIDValue != "SIG-WAYLAND-1_25" ||
+		redirectOrdinal != 1 || expectedRedirectCount != 2 || statusCode != http.StatusFound ||
+		requestURL == nil || requestURL.Hostname() != "gitlab.freedesktop.org" ||
+		requestURL.EscapedPath() != waylandSignatureUploadPath || destinationURL == nil ||
+		destinationURL.Hostname() != "fsn1.your-objectstorage.com" ||
+		destinationURL.EscapedPath() != waylandSignatureObjectStoragePath {
+		return ""
+	}
+	values, err := url.ParseQuery(destinationURL.RawQuery)
+	if err != nil {
+		return " destination_query_exact_key_set=false" +
+			" destination_query_base_sigv4_profile=MALFORMED" +
+			" destination_query_content_disposition_profile=MALFORMED" +
+			" destination_query_content_type_profile=MALFORMED"
+	}
+	pairs := strings.Split(destinationURL.RawQuery, "&")
+	expectedKeys := []string{
+		"X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date",
+		"X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders",
+		"response-content-disposition", "response-content-type",
+	}
+	baseProfile := "INVALID"
+	if validAWSSigV4Fields(values) {
+		baseProfile = "VALID"
+	}
+	return fmt.Sprintf(
+		" destination_query_exact_key_set=%t"+
+			" destination_query_base_sigv4_profile=%s"+
+			" destination_query_content_disposition_profile=%s"+
+			" destination_query_content_type_profile=%s",
+		validExactQueryKeys(values, pairs, expectedKeys), baseProfile,
+		waylandResponseContentDispositionProfile(
+			values.Get("response-content-disposition"),
+		),
+		waylandResponseContentTypeProfile(values.Get("response-content-type")),
+	)
+}
+
+func waylandResponseContentDispositionProfile(value string) string {
+	if value == "" {
+		return "ABSENT"
+	}
+	if len(value) > 256 {
+		return "TOO_LONG"
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		return "CONTROL_CHARACTER"
+	}
+	disposition, parameters, err := mime.ParseMediaType(value)
+	if err != nil {
+		return "MALFORMED"
+	}
+	if !strings.EqualFold(disposition, "attachment") {
+		return "NON_ATTACHMENT"
+	}
+	if len(parameters) == 0 {
+		return "ATTACHMENT_NO_FILENAME"
+	}
+	filename, hasFilename := parameters["filename"]
+	if len(parameters) != 1 || !hasFilename {
+		return "ATTACHMENT_OTHER_PARAMETERS"
+	}
+	switch filename {
+	case "wayland-1.25.0.tar.xz.sig":
+		return "ATTACHMENT_SIGNATURE_FILENAME"
+	case "wayland-1.25.0.tar.xz":
+		return "ATTACHMENT_ARCHIVE_FILENAME"
+	default:
+		return "ATTACHMENT_OTHER_FILENAME"
+	}
+}
+
+func waylandResponseContentTypeProfile(value string) string {
+	if value == "" {
+		return "ABSENT"
+	}
+	if len(value) > 128 {
+		return "TOO_LONG"
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		return "CONTROL_CHARACTER"
+	}
+	mediaType, parameters, err := mime.ParseMediaType(value)
+	if err != nil {
+		return "MALFORMED"
+	}
+	if len(parameters) != 0 {
+		return "PARAMETERS_PRESENT"
+	}
+	switch mediaType {
+	case "application/octet-stream":
+		return "APPLICATION_OCTET_STREAM"
+	case "application/x-xz":
+		return "APPLICATION_X_XZ"
+	case "application/pgp-signature":
+		return "APPLICATION_PGP_SIGNATURE"
+	default:
+		return "OTHER"
+	}
 }
 
 func validAWSSigV4Token(value string, allowHyphen bool) bool {

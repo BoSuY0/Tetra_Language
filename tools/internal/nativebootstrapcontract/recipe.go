@@ -60,6 +60,8 @@ const (
 	CommandSourceRegistryV28ID = "bb77dd1d9ea4f8d65df877fd53489febf82150e2f3281682c4e0fd96342eb7ea"
 	ExecutableRecipeV30ID      = "03f258b3c211ea60e421f79cb63ec02415425df097c137189d7f6b5e72e6fe6b"
 	CommandSourceRegistryV29ID = "0849067bc9b6b9dfabe0e8befe4eea3a88b48bda3e01247dc9a5cc50154710b8"
+	ExecutableRecipeV31ID      = "6433e1c24d28c1f91b8ba95786a94d2d411ce6181d54eb1782f65bbc81cb2294"
+	CommandSourceRegistryV30ID = "74120f9ef2457868d1eb76d52c6e806c933d03d258f1ccee1a5c7fd2c4a36a74"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -339,6 +341,15 @@ func ValidateExecutableRecipeV30(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v30.schema.json",
 		ExecutableRecipeV30ID, CommandSourceRegistryV29ID,
+	)
+}
+
+// ValidateExecutableRecipeV31 verifies the Native V45 sanitized Wayland
+// signature response-profile diagnostic while preserving the exact topology.
+func ValidateExecutableRecipeV31(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v31.schema.json",
+		ExecutableRecipeV31ID, CommandSourceRegistryV30ID,
 	)
 }
 

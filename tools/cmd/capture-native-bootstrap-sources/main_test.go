@@ -155,6 +155,105 @@ func TestHTTPListedRedirectMismatchErrorBindsSanitizedExpectedAndObservedIdentit
 	}
 }
 
+func TestHTTPListedRedirectMismatchErrorAddsSanitizedWaylandSignatureQueryProfiles(t *testing.T) {
+	requestURL, err := url.Parse(
+		"https://gitlab.freedesktop.org" + waylandSignatureUploadPath,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := url.Values{
+		"X-Amz-Algorithm":              {"AWS4-HMAC-SHA256"},
+		"X-Amz-Credential":             {"ABCDEFGHIJKLMNOPQRST/20260829/eu-central-1/s3/aws4_request"},
+		"X-Amz-Date":                   {"20260829T010203Z"},
+		"X-Amz-Expires":                {"600"},
+		"X-Amz-Signature":              {strings.Repeat("a", 64)},
+		"X-Amz-SignedHeaders":          {"host"},
+		"response-content-disposition": {`attachment; filename="wayland-1.25.0.tar.xz.sig"`},
+		"response-content-type":        {"application/pgp-signature"},
+	}
+	destinationURL, err := url.Parse(
+		"https://fsn1.your-objectstorage.com" + waylandSignatureObjectStoragePath + "?" + query.Encode(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]any{
+		"status":           json.Number("302"),
+		"source_host":      "gitlab.freedesktop.org",
+		"destination_host": "fsn1.your-objectstorage.com",
+		"destination_path": waylandSignatureObjectStoragePath,
+	}
+	got := httpListedRedirectMismatchError(
+		"SL-WAYLAND-1_25", "SIG-WAYLAND-1_25", 1, 2,
+		http.StatusFound, requestURL, destinationURL, expected,
+	).Error()
+	wantSuffix := "destination_query_exact_key_set=true " +
+		"destination_query_base_sigv4_profile=VALID " +
+		"destination_query_content_disposition_profile=ATTACHMENT_SIGNATURE_FILENAME " +
+		"destination_query_content_type_profile=APPLICATION_PGP_SIGNATURE"
+	if !strings.Contains(got, wantSuffix) {
+		t.Fatalf("listed redirect signature query diagnostic = %q, missing %q", got, wantSuffix)
+	}
+	for _, secret := range []string{
+		query.Get("X-Amz-Credential"), query.Get("X-Amz-Signature"),
+		query.Get("X-Amz-Date"), query.Get("X-Amz-Expires"),
+	} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("signature query diagnostic disclosed a raw query value: %q", got)
+		}
+	}
+}
+
+func TestWaylandSignatureResponseOverrideDiagnosticProfilesDoNotReturnRawValues(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"absent", "", "ABSENT"},
+		{"no filename", "attachment", "ATTACHMENT_NO_FILENAME"},
+		{"signature filename", `attachment; filename="wayland-1.25.0.tar.xz.sig"`, "ATTACHMENT_SIGNATURE_FILENAME"},
+		{"archive filename", `attachment; filename="wayland-1.25.0.tar.xz"`, "ATTACHMENT_ARCHIVE_FILENAME"},
+		{"other filename", `attachment; filename="secret-name.sig"`, "ATTACHMENT_OTHER_FILENAME"},
+		{"non attachment", "inline", "NON_ATTACHMENT"},
+		{"control character", "attachment\r\nsecret", "CONTROL_CHARACTER"},
+	} {
+		t.Run("disposition "+test.name, func(t *testing.T) {
+			got := waylandResponseContentDispositionProfile(test.value)
+			if got != test.want {
+				t.Fatalf("profile = %q, want %q", got, test.want)
+			}
+			if strings.Contains(got, "secret") {
+				t.Fatalf("profile disclosed raw value: %q", got)
+			}
+		})
+	}
+	for _, test := range []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"absent", "", "ABSENT"},
+		{"octet stream", "application/octet-stream", "APPLICATION_OCTET_STREAM"},
+		{"xz", "application/x-xz", "APPLICATION_X_XZ"},
+		{"pgp", "application/pgp-signature", "APPLICATION_PGP_SIGNATURE"},
+		{"other", "application/secret-type", "OTHER"},
+		{"parameters", "text/plain; charset=secret", "PARAMETERS_PRESENT"},
+		{"control character", "text/plain\r\nsecret", "CONTROL_CHARACTER"},
+	} {
+		t.Run("content type "+test.name, func(t *testing.T) {
+			got := waylandResponseContentTypeProfile(test.value)
+			if got != test.want {
+				t.Fatalf("profile = %q, want %q", got, test.want)
+			}
+			if strings.Contains(got, "secret") {
+				t.Fatalf("profile disclosed raw value: %q", got)
+			}
+		})
+	}
+}
+
 func TestValidateRedirectIdentityAcceptsOnlyExactWaylandAWSSigV4ResponseOverrideQuery(t *testing.T) {
 	const destinationPath = "/fdo-gitlab-uploads/%40hashed/89/aa/" +
 		"89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/" +
@@ -881,9 +980,29 @@ func TestParseHistoricalNativeV43Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV44Recipe(t *testing.T) {
+func TestParseHistoricalNativeV44Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v30.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 28 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V44" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV45Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v31.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -893,10 +1012,10 @@ func TestParseActiveCurrentNativeV44Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 28 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 29 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V44" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V45" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }
