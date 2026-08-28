@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V36"
-	commandRegistryID      = contract.CommandSourceRegistryV21ID
-	commandRowID           = "921d5d08c680687141a8cf49ed5feb13d369b5c868fb88191ab370eeb79e9a92"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v22.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V37"
+	commandRegistryID      = contract.CommandSourceRegistryV22ID
+	commandRowID           = "215b4afbe2f85293e78dc2e1e283a039b356c5931f6148280a26bcbb882ea936"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v23.schema.json"
+	v36DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V36"
+	v36RegistryID          = contract.CommandSourceRegistryV21ID
+	v36CommandRowID        = "921d5d08c680687141a8cf49ed5feb13d369b5c868fb88191ab370eeb79e9a92"
+	v36RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v22.schema.json"
 	v35DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V35"
 	v35RegistryID          = contract.CommandSourceRegistryV20ID
 	v35CommandRowID        = "706d55305806e61e68b52d3369424a230d351047eea62a747086a44a386e8f9b"
@@ -412,9 +416,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v22",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v23",
+			planDecisionID: decisionID, planGeneration: 20,
+			executableTopology: true,
+		}
+	case v36RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v36DecisionID, registryID: v36RegistryID,
+			commandRowID:   v36CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v21",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v22",
-			planDecisionID: decisionID, planGeneration: 19,
+			planDecisionID: v36DecisionID, planGeneration: 19,
 			executableTopology: true,
 		}
 	case v35RecipeSchema:
@@ -723,7 +736,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -899,6 +912,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV23(root, projectedSourceLock(sources, rules))
+		case v36DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV22(root, projectedSourceLock(sources, rules))
 		case v35DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV21(root, projectedSourceLock(sources, rules))
