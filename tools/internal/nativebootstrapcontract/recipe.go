@@ -62,6 +62,8 @@ const (
 	CommandSourceRegistryV29ID = "0849067bc9b6b9dfabe0e8befe4eea3a88b48bda3e01247dc9a5cc50154710b8"
 	ExecutableRecipeV31ID      = "6433e1c24d28c1f91b8ba95786a94d2d411ce6181d54eb1782f65bbc81cb2294"
 	CommandSourceRegistryV30ID = "74120f9ef2457868d1eb76d52c6e806c933d03d258f1ccee1a5c7fd2c4a36a74"
+	ExecutableRecipeV32ID      = "8409a506bdad49c569cdcb95cc519a0d14dc4524ccc189a900b639b19dda6e58"
+	CommandSourceRegistryV31ID = "942eabeaeba94950aea60362e3dbc6b9405839c230f80ccdaa449f6984892638"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -350,6 +352,15 @@ func ValidateExecutableRecipeV31(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v31.schema.json",
 		ExecutableRecipeV31ID, CommandSourceRegistryV30ID,
+	)
+}
+
+// ValidateExecutableRecipeV32 verifies the Native V46 exact Wayland
+// signature application/pgp-signature repair while preserving the topology.
+func ValidateExecutableRecipeV32(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v32.schema.json",
+		ExecutableRecipeV32ID, CommandSourceRegistryV31ID,
 	)
 }
 

@@ -57,10 +57,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V45"
-	commandRegistryID      = contract.CommandSourceRegistryV30ID
-	commandRowID           = "37820800fbdc1ba5fa51a19bf8ee5f0ceba48d5dd15c3880ca24c504b53da64b"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v31.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V46"
+	commandRegistryID      = contract.CommandSourceRegistryV31ID
+	commandRowID           = "cf5f40cbfd58be658f73e06ca06b84c0a79c8a1bdc326d4347cc34f0e29c0903"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v32.schema.json"
+	v45DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V45"
+	v45RegistryID          = contract.CommandSourceRegistryV30ID
+	v45CommandRowID        = "37820800fbdc1ba5fa51a19bf8ee5f0ceba48d5dd15c3880ca24c504b53da64b"
+	v45RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v31.schema.json"
 	v44DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V44"
 	v44RegistryID          = contract.CommandSourceRegistryV29ID
 	v44CommandRowID        = "85b7affc7fd1b32d9a6106c121fd3700ca8ad128178fb9a1fd88fc33646e2081"
@@ -449,9 +453,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v31",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v32",
+			planDecisionID: decisionID, planGeneration: 29,
+			executableTopology: true,
+		}
+	case v45RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v45DecisionID, registryID: v45RegistryID,
+			commandRowID:   v45CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v30",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v31",
-			planDecisionID: decisionID, planGeneration: 28,
+			planDecisionID: v45DecisionID, planGeneration: 28,
 			executableTopology: true,
 		}
 	case v44RecipeSchema:
@@ -841,7 +854,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -1017,6 +1030,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV32(root, projectedSourceLock(sources, rules))
+		case v45DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV31(root, projectedSourceLock(sources, rules))
 		case v44DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV30(root, projectedSourceLock(sources, rules))
@@ -1615,7 +1630,7 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 					terminalHost, terminalPath = source.terminalHost, source.terminalPath
 					redirectRows = source.value["redirects"].([]any)
 				}
-				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, source.sourceID,
+				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, recipe.decisionID, source.sourceID,
 					stringValue(object, "object_id"), stringValue(object, "kind"),
 					stringValue(object, "origin"), stringValue(object, "path"), terminalHost, terminalPath, expectedBytes, digest, redirectRows)
 			}
@@ -1655,7 +1670,7 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 					stage, err = stageBytes(o.casRootFD, raw, source.sourceID, source.sourceID, "SOURCE_ARCHIVE")
 				}
 			} else {
-				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, source.sourceID,
+				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, recipe.decisionID, source.sourceID,
 					source.sourceID, "SOURCE_ARCHIVE", source.origin, source.path,
 					source.terminalHost, source.terminalPath, source.expectedBytes, source.expectedSHA256, source.value["redirects"].([]any))
 			}
@@ -1723,7 +1738,7 @@ func waylandSignatureRedirect(
 		"destination_path": firstPath,
 	}
 	switch decision {
-	case decisionID, v44DecisionID, v43DecisionID:
+	case decisionID, v45DecisionID, v44DecisionID, v43DecisionID:
 		return "fsn1.your-objectstorage.com", terminalPath, []any{first, map[string]any{
 			"ordinal":          json.Number("1"),
 			"status":           json.Number("302"),
@@ -2854,7 +2869,19 @@ func httpListedRedirectMismatchError(
 	requestURL, destinationURL *url.URL,
 	expected map[string]any,
 ) error {
-	queryShape := describeRedirectQuery(destinationURL)
+	return httpListedRedirectMismatchErrorForDecision(
+		decisionID, sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount,
+		statusCode, requestURL, destinationURL, expected,
+	)
+}
+
+func httpListedRedirectMismatchErrorForDecision(
+	authorityDecisionID, sourceID, objectIDValue string,
+	redirectOrdinal, expectedRedirectCount, statusCode int,
+	requestURL, destinationURL *url.URL,
+	expected map[string]any,
+) error {
+	queryShape := describeRedirectQueryForDecision(authorityDecisionID, destinationURL)
 	signatureQueryDiagnostic := waylandSignatureResponseOverrideQueryDiagnostic(
 		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode,
 		requestURL, destinationURL,
@@ -2899,6 +2926,12 @@ const (
 )
 
 func describeRedirectQuery(destinationURL *url.URL) redirectQueryShape {
+	return describeRedirectQueryForDecision(decisionID, destinationURL)
+}
+
+func describeRedirectQueryForDecision(
+	authorityDecisionID string, destinationURL *url.URL,
+) redirectQueryShape {
 	if destinationURL == nil || destinationURL.RawQuery == "" {
 		return redirectQueryShape{profile: "ABSENT", keySetSHA256: "ABSENT"}
 	}
@@ -2917,7 +2950,9 @@ func describeRedirectQuery(destinationURL *url.URL) redirectQueryShape {
 	sort.Strings(keys)
 	profile := "OTHER"
 	if destinationURL.EscapedPath() == waylandSignatureObjectStoragePath &&
-		validAWSSigV4SignatureResponseOverrideQuery(values, pairs) {
+		validAWSSigV4SignatureResponseOverrideQuery(
+			values, pairs, authorityDecisionID == decisionID,
+		) {
 		profile = "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1"
 	} else if validAWSSigV4ResponseOverrideQuery(values, pairs) {
 		profile = "AWS_SIGV4_RESPONSE_OVERRIDES_V1"
@@ -2944,9 +2979,13 @@ func validAWSSigV4ResponseOverrideQuery(values url.Values, pairs []string) bool 
 	)
 }
 
-func validAWSSigV4SignatureResponseOverrideQuery(values url.Values, pairs []string) bool {
+func validAWSSigV4SignatureResponseOverrideQuery(
+	values url.Values, pairs []string, allowPGPSignature bool,
+) bool {
 	return validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
 		values, pairs, "wayland-1.25.0.tar.xz.sig", "application/octet-stream",
+	) || allowPGPSignature && validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
+		values, pairs, "wayland-1.25.0.tar.xz.sig", "application/pgp-signature",
 	)
 }
 
@@ -3185,6 +3224,16 @@ func validWaylandObjectStorageRedirectQuery(
 	sourceID string, requestURL, location *url.URL, status int,
 	expected map[string]any,
 ) bool {
+	return validWaylandObjectStorageRedirectQueryForDecision(
+		decisionID, sourceID, requestURL, location, status, expected,
+	)
+}
+
+func validWaylandObjectStorageRedirectQueryForDecision(
+	authorityDecisionID, sourceID string,
+	requestURL, location *url.URL, status int,
+	expected map[string]any,
+) bool {
 	if sourceID != "SL-WAYLAND-1_25" || requestURL == nil || location == nil ||
 		status != http.StatusFound || requestURL.Hostname() != "gitlab.freedesktop.org" ||
 		location.Hostname() != "fsn1.your-objectstorage.com" ||
@@ -3193,7 +3242,7 @@ func validWaylandObjectStorageRedirectQuery(
 		stringValue(expected, "destination_path") != location.EscapedPath() {
 		return false
 	}
-	profile := describeRedirectQuery(location).profile
+	profile := describeRedirectQueryForDecision(authorityDecisionID, location).profile
 	switch location.EscapedPath() {
 	case waylandArchiveObjectStoragePath:
 		return profile == "AWS_SIGV4_V1" || profile == "AWS_SIGV4_RESPONSE_OVERRIDES_V1"
@@ -3214,7 +3263,7 @@ func dssePAE(payloadType string, payload []byte) []byte {
 	return []byte("DSSEv1 " + strconv.Itoa(len(payloadType)) + " " + payloadType + " " + strconv.Itoa(len(payload)) + " " + string(payload))
 }
 
-func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sourceID, objectIDValue, kind, origin, urlPath, terminalHost, terminalPath string, expectedBytes uint64, expectedSHA string, redirects []any) (stagedObject, []map[string]any, error) {
+func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, authorityDecisionID, sourceID, objectIDValue, kind, origin, urlPath, terminalHost, terminalPath string, expectedBytes uint64, expectedSHA string, redirects []any) (stagedObject, []map[string]any, error) {
 	currentOrigin, currentPath := origin, urlPath
 	rows := make([]map[string]any, 0, len(redirects)+1)
 	for redirectOrdinal := 0; ; redirectOrdinal++ {
@@ -3265,9 +3314,12 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sou
 			if !ok || locationErr != nil {
 				return stagedObject{}, rows, errors.New("redirect identity mismatch")
 			}
-			if validateRedirectIdentity(sourceID, request.URL, location, response.StatusCode, expected) != nil {
-				return stagedObject{}, rows, httpListedRedirectMismatchError(
-					sourceID, objectIDValue, redirectOrdinal, len(redirects),
+			if validateRedirectIdentityForDecision(
+				authorityDecisionID, sourceID, request.URL, location,
+				response.StatusCode, expected,
+			) != nil {
+				return stagedObject{}, rows, httpListedRedirectMismatchErrorForDecision(
+					authorityDecisionID, sourceID, objectIDValue, redirectOrdinal, len(redirects),
 					response.StatusCode, request.URL, location, expected,
 				)
 			}
@@ -3352,6 +3404,16 @@ var githubReleaseAssetRedirects = map[string]string{
 }
 
 func validateRedirectIdentity(sourceID string, requestURL, location *url.URL, status int, expected map[string]any) error {
+	return validateRedirectIdentityForDecision(
+		decisionID, sourceID, requestURL, location, status, expected,
+	)
+}
+
+func validateRedirectIdentityForDecision(
+	authorityDecisionID, sourceID string,
+	requestURL, location *url.URL, status int,
+	expected map[string]any,
+) error {
 	if requestURL == nil || location == nil || location.Scheme != "https" || location.User != nil || location.Fragment != "" ||
 		int(mustUint(expected, "status")) != status || stringValue(expected, "source_host") != requestURL.Hostname() ||
 		stringValue(expected, "destination_host") != location.Hostname() || stringValue(expected, "destination_path") != location.EscapedPath() {
@@ -3360,7 +3422,9 @@ func validateRedirectIdentity(sourceID string, requestURL, location *url.URL, st
 	if location.RawQuery == "" {
 		return nil
 	}
-	if validWaylandObjectStorageRedirectQuery(sourceID, requestURL, location, status, expected) {
+	if validWaylandObjectStorageRedirectQueryForDecision(
+		authorityDecisionID, sourceID, requestURL, location, status, expected,
+	) {
 		return nil
 	}
 	allowedPath, allowed := githubReleaseAssetRedirects[sourceID]

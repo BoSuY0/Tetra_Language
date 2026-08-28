@@ -115,18 +115,22 @@ class NativeToolchainV45WaylandSignatureResponseProfileDiagnosticAuthorityTest(u
         self.assertFalse(diagnostic["promotion_evidence"])
         self.assertFalse(diagnostic["qualification_evidence"])
 
-    def test_active_surfaces_select_v45_and_replay_v44(self):
+    def test_active_surfaces_select_v46_and_replay_v45_and_v44(self):
         producer = (ROOT / "tools/cmd/capture-native-bootstrap-sources/main.go").read_text()
         runner = (ROOT / "tools/cmd/run-native-bootstrap-source-capture/main.go").read_text()
         verifier = (ROOT / "tools/internal/nativebootstrapverify/verify.go").read_text()
+        self.assertIn("contract.ValidateExecutableRecipeV32", producer)
         self.assertIn("contract.ValidateExecutableRecipeV31", producer)
         self.assertIn("contract.ValidateExecutableRecipeV30", producer)
         self.assertIn("AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1", producer)
         self.assertIn("destination_query_content_type_profile", producer)
+        self.assertIn("native-bootstrap-recipe.v32.json", runner)
         self.assertIn("native-bootstrap-recipe.v31.json", runner)
-        self.assertIn("native-toolchain-v45/source-intel", runner)
-        self.assertIn('activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V45"', verifier)
+        self.assertIn("native-toolchain-v46/source-intel", runner)
+        self.assertIn('activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V46"', verifier)
+        self.assertIn("contract.ValidateExecutableRecipeV32", verifier)
         self.assertIn("contract.ValidateExecutableRecipeV31", verifier)
+        self.assertIn("v45DecisionID", verifier)
         self.assertIn("v44DecisionID", verifier)
 
     def test_v45_authority_document_binds_failure_and_diagnostic(self):

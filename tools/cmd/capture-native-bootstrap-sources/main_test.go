@@ -327,6 +327,7 @@ func TestValidateRedirectIdentityAcceptsOnlyExactWaylandAWSSigV4ResponseOverride
 		{name: "response disposition injection", sourceID: "SL-WAYLAND-1_25", query: cloneURLValues(query, "response-content-disposition", "attachment\r\nX-Test: injected")},
 		{name: "inline response disposition", sourceID: "SL-WAYLAND-1_25", query: cloneURLValues(query, "response-content-disposition", "inline")},
 		{name: "invalid response content type", sourceID: "SL-WAYLAND-1_25", query: cloneURLValues(query, "response-content-type", "application/octet-stream; charset=utf-8")},
+		{name: "signature response content type", sourceID: "SL-WAYLAND-1_25", query: cloneURLValues(query, "response-content-type", "application/pgp-signature")},
 		{name: "missing response content type", sourceID: "SL-WAYLAND-1_25", query: missingResponseContentType},
 	}
 	for _, mutation := range mutations {
@@ -413,13 +414,35 @@ func TestValidateRedirectIdentityAcceptsOnlyExactWaylandSignatureAWSSigV4Respons
 		shape.keySetSHA256 != "b2719c5e7363895b48a1905348bb64ce60e93e87fc3eb4ec01299cacabd6fcf9" {
 		t.Fatalf("signature AWS SigV4 response-override query shape = %#v", shape)
 	}
+	pgpQuery := cloneURLValues(
+		query, "response-content-type", "application/pgp-signature",
+	)
+	pgpDestinationURL := *destinationURL
+	pgpDestinationURL.RawQuery = pgpQuery.Encode()
+	if err := validateRedirectIdentity(
+		"SL-WAYLAND-1_25", requestURL, &pgpDestinationURL, http.StatusFound, expected,
+	); err != nil {
+		t.Fatalf("exact Wayland signature application/pgp-signature redirect rejected: %v", err)
+	}
+	if shape := describeRedirectQuery(&pgpDestinationURL); shape.profile != "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1" {
+		t.Fatalf("active application/pgp-signature query profile = %q", shape.profile)
+	}
+	if err := validateRedirectIdentityForDecision(
+		v45DecisionID, "SL-WAYLAND-1_25", requestURL, &pgpDestinationURL,
+		http.StatusFound, expected,
+	); err == nil {
+		t.Fatal("historical Native V45 accepted the V46 application/pgp-signature successor")
+	}
+	if shape := describeRedirectQueryForDecision(v45DecisionID, &pgpDestinationURL); shape.profile != "OTHER" {
+		t.Fatalf("historical application/pgp-signature query profile = %q", shape.profile)
+	}
 
 	mutations := map[string]url.Values{
 		"archive filename": cloneURLValues(query, "response-content-disposition", `attachment; filename="wayland-1.25.0.tar.xz"`),
 		"wrong filename":   cloneURLValues(query, "response-content-disposition", `attachment; filename="other.sig"`),
 		"inline":           cloneURLValues(query, "response-content-disposition", "inline"),
 		"injection":        cloneURLValues(query, "response-content-disposition", "attachment\r\nX-Test: injected"),
-		"wrong type":       cloneURLValues(query, "response-content-type", "application/pgp-signature"),
+		"wrong type":       cloneURLValues(query, "response-content-type", "text/plain"),
 		"archive type":     cloneURLValues(query, "response-content-type", "application/x-xz"),
 		"extra key":        cloneURLValues(query, "extra", "value"),
 	}
@@ -1000,9 +1023,29 @@ func TestParseHistoricalNativeV44Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV45Recipe(t *testing.T) {
+func TestParseHistoricalNativeV45Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v31.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 29 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V45" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV46Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v32.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1012,10 +1055,10 @@ func TestParseActiveCurrentNativeV45Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 29 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 30 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V45" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V46" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }

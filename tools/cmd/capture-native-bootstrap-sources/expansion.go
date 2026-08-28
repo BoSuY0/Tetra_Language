@@ -246,7 +246,7 @@ func materializeDerivedSources(ctx context.Context, rootFD int, roots *x509.Cert
 				stage, err = stageBytes(rootFD, descriptor.generated, descriptor.sourceID, descriptor.sourceID, "SOURCE_ARCHIVE")
 			case descriptor.expectedBytes != nil:
 				stage, rows, err = downloadExpected(
-					ctx, rootFD, roots, descriptor.sourceID, descriptor.sourceID, "SOURCE_ARCHIVE",
+					ctx, rootFD, roots, recipe.decisionID, descriptor.sourceID, descriptor.sourceID, "SOURCE_ARCHIVE",
 					descriptor.origin, descriptor.urlPath, descriptor.terminalHost, descriptor.urlPath,
 					*descriptor.expectedBytes, descriptor.sha256, []any{},
 				)
