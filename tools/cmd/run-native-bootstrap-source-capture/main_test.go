@@ -63,16 +63,18 @@ func TestParseExactCommandGrammar(t *testing.T) {
 }
 
 func TestActiveNativeV38AuthorityConstants(t *testing.T) {
-	if recipePath != "docs/release/v1_0/native-bootstrap-recipe.v24.json" ||
-		recipeSHA256 != "892e410ae7981357801d771351f85a135915de3d6401e2dfcd47a82192fb73a8" ||
-		recipeID != "54597967857b7c36f517bdd03d5d84466c4e3807ad3840edef9f8a2047bfa608" ||
-		registryID != "43b1282129d3ba157dd4fe076e658275327d550403a2969a62b03795dc7f4bcb" ||
-		destinationSetSHA256 != "da1a88fb866013e00a3999550ff4cdb9549ab36b7b15de0ff60f7d8544a14e36" ||
-		intelOutput != "reports/v1_0/provenance/native-toolchain-v38/source-intel" ||
-		amdOutput != "reports/v1_0/provenance/native-toolchain-v38/source-amd" {
+	if recipePath != "docs/release/v1_0/native-bootstrap-recipe.v25.json" ||
+		recipeSHA256 != "a6eb2592d0cb9d2f0cb801ba93399d7a62a8ae0d8947c816c784a2aec9f70127" ||
+		recipeID != "1cf3a66185a15f375455757ecbe3dc1aa9046450aafbad433491ca708cca1339" ||
+		registryID != "f10b95027385c23092c8a194775bd57c9dc9094359da5b222d5038f59f546cc0" ||
+		destinationSetSHA256 != "99aacbfabf782d1830dd1783c3813101197fe6f66d666fce0bf914ff5a3ca98a" ||
+		intelOutput != "reports/v1_0/provenance/native-toolchain-v39/source-intel" ||
+		amdOutput != "reports/v1_0/provenance/native-toolchain-v39/source-amd" {
 		t.Fatal("active Native V38 authority constants drifted")
 	}
-	if v37RecipePath == "" || v37RecipeSHA256 == "" || v37RegistryID == "" ||
+	if v38RecipePath == "" || v38RecipeSHA256 == "" || v38RegistryID == "" ||
+		v38DestinationSetSHA256 == "" || v38IntelOutput == "" || v38AMDOutput == "" ||
+		v37RecipePath == "" || v37RecipeSHA256 == "" || v37RegistryID == "" ||
 		v37DestinationSetSHA256 == "" || v37IntelOutput == "" || v37AMDOutput == "" ||
 		v36RecipePath == "" || v36RecipeSHA256 == "" || v36RegistryID == "" ||
 		v36DestinationSetSHA256 == "" || v36IntelOutput == "" || v36AMDOutput == "" ||

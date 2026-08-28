@@ -48,6 +48,8 @@ const (
 	CommandSourceRegistryV22ID = "39e8c340b0a68835a62bd4075c8353cd05fc8b776e89e3c2abebeca18819da58"
 	ExecutableRecipeV24ID      = "54597967857b7c36f517bdd03d5d84466c4e3807ad3840edef9f8a2047bfa608"
 	CommandSourceRegistryV23ID = "43b1282129d3ba157dd4fe076e658275327d550403a2969a62b03795dc7f4bcb"
+	ExecutableRecipeV25ID      = "1cf3a66185a15f375455757ecbe3dc1aa9046450aafbad433491ca708cca1339"
+	CommandSourceRegistryV24ID = "f10b95027385c23092c8a194775bd57c9dc9094359da5b222d5038f59f546cc0"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -273,6 +275,15 @@ func ValidateExecutableRecipeV24(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v24.schema.json",
 		ExecutableRecipeV24ID, CommandSourceRegistryV23ID,
+	)
+}
+
+// ValidateExecutableRecipeV25 verifies the Native V39 listed-redirect mismatch
+// diagnostic authority while preserving every V38 acquisition identity.
+func ValidateExecutableRecipeV25(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v25.schema.json",
+		ExecutableRecipeV25ID, CommandSourceRegistryV24ID,
 	)
 }
 

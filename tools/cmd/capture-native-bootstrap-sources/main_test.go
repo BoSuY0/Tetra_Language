@@ -109,6 +109,48 @@ func TestHTTPUnlistedRedirectErrorBindsSanitizedLocation(t *testing.T) {
 	}
 }
 
+func TestHTTPListedRedirectMismatchErrorBindsSanitizedExpectedAndObservedIdentity(t *testing.T) {
+	requestURL, err := url.Parse(
+		"https://source-user:source-secret@example.com/source.tar.xz?source-token=secret",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destinationURL, err := url.Parse(
+		"https://destination-user:destination-secret@objects.example.net/changed.tar.xz?download-token=secret",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]any{
+		"status":           json.Number("302"),
+		"source_host":      "example.com",
+		"destination_host": "objects.example.net",
+		"destination_path": "/expected.tar.xz",
+	}
+	got := httpListedRedirectMismatchError(
+		"SL-TEST", "AUTH-TEST", 1, 2, http.StatusFound,
+		requestURL, destinationURL, expected,
+	).Error()
+	want := "HTTP listed redirect identity mismatch: source_id=SL-TEST object_id=AUTH-TEST " +
+		"redirect_ordinal=1 expected_redirect_count=2 status=302 " +
+		"source=https://example.com/source.tar.xz " +
+		"destination=https://objects.example.net/changed.tar.xz " +
+		"expected_status=302 expected_source_host=example.com " +
+		"expected_destination_host=objects.example.net expected_destination_path=/expected.tar.xz"
+	if got != want {
+		t.Fatalf("listed redirect mismatch diagnostic = %q, want %q", got, want)
+	}
+	for _, secret := range []string{
+		"source-user", "source-secret", "source-token",
+		"destination-user", "destination-secret", "download-token",
+	} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("listed redirect mismatch diagnostic disclosed %q: %q", secret, got)
+		}
+	}
+}
+
 func TestApplySourceCaptureHTTPHeadersUsesExactUserAgent(t *testing.T) {
 	request, err := http.NewRequest(
 		http.MethodGet,
@@ -462,9 +504,9 @@ func TestParseHistoricalNativeV33Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV38Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV39Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v24.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v25.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -474,11 +516,28 @@ func TestParseActiveCurrentNativeV38Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 22 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 23 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V38" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V39" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseHistoricalNativeV38Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v24.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 22 || recipe.decisionID != v38DecisionID {
+		t.Fatalf("historical V38 recipe = generation:%d decision:%q", recipe.generation, recipe.decisionID)
 	}
 }
 

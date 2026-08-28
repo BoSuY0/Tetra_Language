@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V38"
-	commandRegistryID      = contract.CommandSourceRegistryV23ID
-	commandRowID           = "8421d3cb9cc3b90d8427e270a3791127f543e2d259fc012d9e88f4ad419a0ce5"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v24.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V39"
+	commandRegistryID      = contract.CommandSourceRegistryV24ID
+	commandRowID           = "724162e67b2870ce0a28aa33d8d9ba380ebc8842354b97631aa41f6e6efc3178"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v25.schema.json"
+	v38DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V38"
+	v38RegistryID          = contract.CommandSourceRegistryV23ID
+	v38CommandRowID        = "8421d3cb9cc3b90d8427e270a3791127f543e2d259fc012d9e88f4ad419a0ce5"
+	v38RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v24.schema.json"
 	v37DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V37"
 	v37RegistryID          = contract.CommandSourceRegistryV22ID
 	v37CommandRowID        = "215b4afbe2f85293e78dc2e1e283a039b356c5931f6148280a26bcbb882ea936"
@@ -420,9 +424,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v24",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v25",
+			planDecisionID: decisionID, planGeneration: 22,
+			executableTopology: true,
+		}
+	case v38RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v38DecisionID, registryID: v38RegistryID,
+			commandRowID:   v38CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v23",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v24",
-			planDecisionID: decisionID, planGeneration: 21,
+			planDecisionID: v38DecisionID, planGeneration: 21,
 			executableTopology: true,
 		}
 	case v37RecipeSchema:
@@ -749,7 +762,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -925,6 +938,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV25(root, projectedSourceLock(sources, rules))
+		case v38DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV24(root, projectedSourceLock(sources, rules))
 		case v37DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV23(root, projectedSourceLock(sources, rules))
@@ -2698,6 +2713,24 @@ func httpUnlistedRedirectError(
 	)
 }
 
+func httpListedRedirectMismatchError(
+	sourceID, objectIDValue string,
+	redirectOrdinal, expectedRedirectCount, statusCode int,
+	requestURL, destinationURL *url.URL,
+	expected map[string]any,
+) error {
+	return fmt.Errorf(
+		"HTTP listed redirect identity mismatch: source_id=%s object_id=%s "+
+			"redirect_ordinal=%d expected_redirect_count=%d status=%d "+
+			"source=%s destination=%s expected_status=%d expected_source_host=%s "+
+			"expected_destination_host=%s expected_destination_path=%s",
+		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode,
+		sanitizedHTTPURLIdentity(requestURL), sanitizedHTTPURLIdentity(destinationURL),
+		mustUint(expected, "status"), stringValue(expected, "source_host"),
+		stringValue(expected, "destination_host"), stringValue(expected, "destination_path"),
+	)
+}
+
 func applySourceCaptureHTTPHeaders(request *http.Request) {
 	request.Header.Set("Accept-Encoding", "identity")
 	request.Header.Set("User-Agent", sourceCaptureUserAgent)
@@ -2755,8 +2788,14 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sou
 				)
 			}
 			expected, ok := redirects[redirectOrdinal].(map[string]any)
-			if !ok || locationErr != nil || validateRedirectIdentity(sourceID, request.URL, location, response.StatusCode, expected) != nil {
+			if !ok || locationErr != nil {
 				return stagedObject{}, rows, errors.New("redirect identity mismatch")
+			}
+			if validateRedirectIdentity(sourceID, request.URL, location, response.StatusCode, expected) != nil {
+				return stagedObject{}, rows, httpListedRedirectMismatchError(
+					sourceID, objectIDValue, redirectOrdinal, len(redirects),
+					response.StatusCode, request.URL, location, expected,
+				)
 			}
 			currentOrigin, currentPath = location.Scheme+"://"+location.Host, location.EscapedPath()
 			if location.RawQuery != "" {
