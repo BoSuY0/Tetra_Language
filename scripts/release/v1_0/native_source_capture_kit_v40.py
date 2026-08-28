@@ -10,6 +10,7 @@ from pathlib import Path
 
 INTEL_OUTPUT = "reports/v1_0/provenance/native-toolchain-v40/source-intel"
 AMD_OUTPUT = "reports/v1_0/provenance/native-toolchain-v40/source-amd"
+PRODUCT_GENERATION = "v149"
 
 
 def render_run_site() -> bytes:
@@ -65,23 +66,78 @@ env -i \\
 """.encode()
 
 
-def write(root: Path) -> None:
-    target = root.resolve(strict=True) / "scripts/run-site.sh"
+def render_package_evidence() -> bytes:
+    return f"""#!/bin/sh
+set -eu
+
+if [ "$#" -ne 1 ]; then
+    echo "usage: $0 HOST_I|HOST_A" >&2
+    exit 2
+fi
+
+site=$1
+case "$site" in
+    HOST_I) relative={INTEL_OUTPUT} ;;
+    HOST_A) relative={AMD_OUTPUT} ;;
+    *)
+        echo "invalid site: $site" >&2
+        exit 2
+        ;;
+esac
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+
+if [ ! -d "$relative/cas" ]; then
+    echo "completed evidence tree is absent: $relative" >&2
+    exit 1
+fi
+
+archive="tetra-{PRODUCT_GENERATION}-$site-evidence.tar.gz"
+if [ -e "$archive" ] || [ -e "$archive.sha256" ]; then
+    echo "evidence archive already exists" >&2
+    exit 1
+fi
+
+tar \
+    --sort=name \
+    --mtime='UTC 1970-01-01' \
+    --owner=0 \
+    --group=0 \
+    --numeric-owner \
+    -czf "$archive" \
+    "$relative"
+sha256sum "$archive" > "$archive.sha256"
+printf '%s\n%s\n' "$root/$archive" "$root/$archive.sha256"
+""".encode()
+
+
+def _write_executable(root: Path, relative: str, payload: bytes) -> None:
+    target = root.resolve(strict=True) / relative
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(".run-site.sh.tmp")
+    temporary = target.with_name(f".{target.name}.tmp")
     if temporary.exists():
         raise RuntimeError(f"temporary launcher already exists: {temporary}")
-    temporary.write_bytes(render_run_site())
+    temporary.write_bytes(payload)
     os.chmod(temporary, 0o755)
     os.replace(temporary, target)
 
 
+def write(root: Path) -> None:
+    _write_executable(root, "scripts/run-site.sh", render_run_site())
+    _write_executable(root, "scripts/package-evidence.sh", render_package_evidence())
+
+
 def check(root: Path) -> None:
-    target = root.resolve(strict=True) / "scripts/run-site.sh"
-    if target.read_bytes() != render_run_site():
-        raise RuntimeError(f"Native V40 kit launcher differs: {target}")
-    if target.stat().st_mode & 0o777 != 0o755:
-        raise RuntimeError(f"Native V40 kit launcher mode differs: {target}")
+    for relative, payload in (
+        ("scripts/run-site.sh", render_run_site()),
+        ("scripts/package-evidence.sh", render_package_evidence()),
+    ):
+        target = root.resolve(strict=True) / relative
+        if target.read_bytes() != payload:
+            raise RuntimeError(f"Native V40 kit launcher differs: {target}")
+        if target.stat().st_mode & 0o777 != 0o755:
+            raise RuntimeError(f"Native V40 kit launcher mode differs: {target}")
 
 
 def main(arguments: list[str] | None = None) -> int:

@@ -425,11 +425,15 @@ def _validate_source_semantics(root: Path) -> None:
         raise ValidationFailure("V149 listed-redirect diagnosis drift")
     launcher = _load_module(root / KIT_LAUNCHER_PATH, "native_source_capture_kit_v40_for_v149")
     rendered = launcher.render_run_site().decode()
+    rendered_package = launcher.render_package_evidence().decode()
     if (
         launcher.INTEL_OUTPUT != INTEL_OUTPUT or launcher.AMD_OUTPUT != AMD_OUTPUT
         or INTEL_OUTPUT not in rendered or AMD_OUTPUT not in rendered
+        or INTEL_OUTPUT not in rendered_package or AMD_OUTPUT not in rendered_package
+        or "tetra-v149-$site-evidence.tar.gz" not in rendered_package
         or "native-toolchain-v39/source-intel" in rendered
         or "native-toolchain-v39/source-amd" in rendered
+        or "native-toolchain-v39/" in rendered_package
     ):
         raise ValidationFailure("V149 authoritative kit launcher drift")
     producer = (root / PRODUCER_PATH).read_text()

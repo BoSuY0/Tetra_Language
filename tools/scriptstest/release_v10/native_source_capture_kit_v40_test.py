@@ -49,6 +49,17 @@ class NativeSourceCaptureKitV40Test(unittest.TestCase):
             launcher = root / "scripts/run-site.sh"
             self.assertEqual(launcher.read_bytes(), self.module.render_run_site())
             self.assertEqual(stat.S_IMODE(launcher.stat().st_mode), 0o755)
+            packager = root / "scripts/package-evidence.sh"
+            self.assertEqual(packager.read_bytes(), self.module.render_package_evidence())
+            self.assertEqual(stat.S_IMODE(packager.stat().st_mode), 0o755)
+
+    def test_packager_uses_only_active_v40_roots_and_v149_archive(self):
+        packager = self.module.render_package_evidence().decode()
+        self.assertIn(self.module.INTEL_OUTPUT, packager)
+        self.assertIn(self.module.AMD_OUTPUT, packager)
+        self.assertIn("tetra-v149-$site-evidence.tar.gz", packager)
+        self.assertNotIn("native-toolchain-v39", packager)
+        self.assertNotIn("tetra-v148", packager)
 
     def test_check_rejects_the_consumed_v148_stale_root(self):
         stale = self.module.render_run_site().replace(

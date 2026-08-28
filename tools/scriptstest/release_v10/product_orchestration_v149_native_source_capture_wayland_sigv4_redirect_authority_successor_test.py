@@ -87,14 +87,20 @@ class ProductOrchestrationV149WaylandSigV4RedirectAuthorityTest(unittest.TestCas
         )
 
     def test_authoritative_kit_launcher_matches_active_v40_roots(self):
-        launcher = self.module._load_module(
+        renderer = self.module._load_module(
             ROOT / self.module.KIT_LAUNCHER_PATH,
             "native_source_capture_kit_v40_product_v149_test",
-        ).render_run_site().decode()
+        )
+        launcher = renderer.render_run_site().decode()
+        packager = renderer.render_package_evidence().decode()
         self.assertIn(self.module.INTEL_OUTPUT, launcher)
         self.assertIn(self.module.AMD_OUTPUT, launcher)
+        self.assertIn(self.module.INTEL_OUTPUT, packager)
+        self.assertIn(self.module.AMD_OUTPUT, packager)
+        self.assertIn("tetra-v149-$site-evidence.tar.gz", packager)
         self.assertNotIn("native-toolchain-v39/source-intel", launcher)
         self.assertNotIn("native-toolchain-v39/source-amd", launcher)
+        self.assertNotIn("native-toolchain-v39/", packager)
 
 
 if __name__ == "__main__":
