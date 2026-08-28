@@ -56,10 +56,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V35"
-	commandRegistryID      = contract.CommandSourceRegistryV20ID
-	commandRowID           = "706d55305806e61e68b52d3369424a230d351047eea62a747086a44a386e8f9b"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v21.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V36"
+	commandRegistryID      = contract.CommandSourceRegistryV21ID
+	commandRowID           = "921d5d08c680687141a8cf49ed5feb13d369b5c868fb88191ab370eeb79e9a92"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v22.schema.json"
+	v35DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V35"
+	v35RegistryID          = contract.CommandSourceRegistryV20ID
+	v35CommandRowID        = "706d55305806e61e68b52d3369424a230d351047eea62a747086a44a386e8f9b"
+	v35RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v21.schema.json"
 	v34DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V34"
 	v34RegistryID          = contract.CommandSourceRegistryV19ID
 	v34CommandRowID        = "b4fac2adfb49eb86c3c1abb8c3a3fe9bef555e99032d78b595f1703db85f2af4"
@@ -408,9 +412,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v21",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v22",
+			planDecisionID: decisionID, planGeneration: 19,
+			executableTopology: true,
+		}
+	case v35RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v35DecisionID, registryID: v35RegistryID,
+			commandRowID:   v35CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v20",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v21",
-			planDecisionID: decisionID, planGeneration: 18,
+			planDecisionID: v35DecisionID, planGeneration: 18,
 			executableTopology: true,
 		}
 	case v34RecipeSchema:
@@ -710,7 +723,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -886,6 +899,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV22(root, projectedSourceLock(sources, rules))
+		case v35DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV21(root, projectedSourceLock(sources, rules))
 		case v34DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV20(root, projectedSourceLock(sources, rules))
@@ -2625,14 +2640,31 @@ func httpTerminalIdentityMismatchError(
 	redirectOrdinal, expectedRedirectCount, statusCode int,
 	requestURL *url.URL,
 ) error {
-	terminal := "<absent>"
-	if requestURL != nil {
-		terminal = requestURL.Scheme + "://" + requestURL.Host + requestURL.EscapedPath()
-	}
 	return fmt.Errorf(
 		"HTTP terminal identity mismatch: source_id=%s object_id=%s "+
 			"redirect_ordinal=%d expected_redirect_count=%d status=%d terminal=%s",
-		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode, terminal,
+		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode,
+		sanitizedHTTPURLIdentity(requestURL),
+	)
+}
+
+func sanitizedHTTPURLIdentity(value *url.URL) string {
+	if value == nil {
+		return "<absent>"
+	}
+	return value.Scheme + "://" + value.Host + value.EscapedPath()
+}
+
+func httpUnlistedRedirectError(
+	sourceID, objectIDValue string,
+	redirectOrdinal, expectedRedirectCount, statusCode int,
+	requestURL, destinationURL *url.URL,
+) error {
+	return fmt.Errorf(
+		"HTTP unlisted redirect: source_id=%s object_id=%s "+
+			"redirect_ordinal=%d expected_redirect_count=%d status=%d source=%s destination=%s",
+		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode,
+		sanitizedHTTPURLIdentity(requestURL), sanitizedHTTPURLIdentity(destinationURL),
 	)
 }
 
@@ -2679,14 +2711,20 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sou
 				return stagedObject{}, rows, errors.New("redirect body size limit")
 			}
 			rows = append(rows, observationRow(sourceID, redirectOrdinal, identity, response.StatusCode, uint64(len(body)), digestBytes(body)))
-			if redirectOrdinal >= len(redirects) {
-				return stagedObject{}, rows, fmt.Errorf("unlisted redirect for %s", sourceID)
-			}
-			expected, ok := redirects[redirectOrdinal].(map[string]any)
 			location, locationErr := response.Location()
 			if locationErr == nil {
 				location = request.URL.ResolveReference(location)
 			}
+			if redirectOrdinal >= len(redirects) {
+				if locationErr != nil {
+					location = nil
+				}
+				return stagedObject{}, rows, httpUnlistedRedirectError(
+					sourceID, objectIDValue, redirectOrdinal, len(redirects),
+					response.StatusCode, request.URL, location,
+				)
+			}
+			expected, ok := redirects[redirectOrdinal].(map[string]any)
 			if !ok || locationErr != nil || validateRedirectIdentity(sourceID, request.URL, location, response.StatusCode, expected) != nil {
 				return stagedObject{}, rows, errors.New("redirect identity mismatch")
 			}

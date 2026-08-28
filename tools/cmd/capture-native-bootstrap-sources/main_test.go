@@ -75,6 +75,40 @@ func TestHTTPTerminalIdentityMismatchErrorBindsContextWithoutQuery(t *testing.T)
 	}
 }
 
+func TestHTTPUnlistedRedirectErrorBindsSanitizedLocation(t *testing.T) {
+	requestURL, err := url.Parse(
+		"https://source-user:source-secret@gitlab.freedesktop.org/wayland/wayland/-/releases/1.25.0/downloads/wayland-1.25.0.tar.xz?source-token=secret",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destinationURL, err := url.Parse(
+		"https://destination-user:destination-secret@objects.freedesktop.org/wayland-1.25.0.tar.xz?download-token=secret",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := httpUnlistedRedirectError(
+		"SL-WAYLAND-1_25", "SL-WAYLAND-1_25", 0, 0,
+		http.StatusFound, requestURL, destinationURL,
+	).Error()
+	want := "HTTP unlisted redirect: source_id=SL-WAYLAND-1_25 object_id=SL-WAYLAND-1_25 " +
+		"redirect_ordinal=0 expected_redirect_count=0 status=302 " +
+		"source=https://gitlab.freedesktop.org/wayland/wayland/-/releases/1.25.0/downloads/wayland-1.25.0.tar.xz " +
+		"destination=https://objects.freedesktop.org/wayland-1.25.0.tar.xz"
+	if got != want {
+		t.Fatalf("unlisted redirect diagnostic = %q, want %q", got, want)
+	}
+	for _, secret := range []string{
+		"source-user", "source-secret", "source-token",
+		"destination-user", "destination-secret", "download-token",
+	} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("unlisted redirect diagnostic disclosed %q: %q", secret, got)
+		}
+	}
+}
+
 func TestApplySourceCaptureHTTPHeadersUsesExactUserAgent(t *testing.T) {
 	request, err := http.NewRequest(
 		http.MethodGet,
@@ -428,9 +462,9 @@ func TestParseHistoricalNativeV33Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV35Recipe(t *testing.T) {
+func TestParseActiveCurrentNativeV36Recipe(t *testing.T) {
 	path := filepath.Join(
-		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v21.json",
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v22.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -440,11 +474,31 @@ func TestParseActiveCurrentNativeV35Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 19 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 20 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V35" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V36" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseHistoricalNativeV35Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v21.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 19 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical V35 recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V35" {
+		t.Fatalf("historical V35 recipe decision = %q", recipe.decisionID)
 	}
 }
 

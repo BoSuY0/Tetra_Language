@@ -62,17 +62,19 @@ func TestParseExactCommandGrammar(t *testing.T) {
 	}
 }
 
-func TestActiveNativeV35AuthorityConstants(t *testing.T) {
-	if recipePath != "docs/release/v1_0/native-bootstrap-recipe.v21.json" ||
-		recipeSHA256 != "5e8455a128504b2c1425f24a8797674a7250c23cf2f53aeb560cc6cfafc380d1" ||
-		recipeID != "dbba1aa950093bd716de1c7a7eee1d10917ad34f45e8b0f483f8e87e25b11932" ||
-		registryID != "e7b1360c274b4e53da3254f9b4834ed12bc0f6a099c6b7e22c810c15441169dd" ||
-		destinationSetSHA256 != "f1cc4fa2b73737dd5a63157697312c7d598bbf8c43bfc424a8266a80015931c9" ||
-		intelOutput != "reports/v1_0/provenance/native-toolchain-v35/source-intel" ||
-		amdOutput != "reports/v1_0/provenance/native-toolchain-v35/source-amd" {
-		t.Fatal("active Native V35 authority constants drifted")
+func TestActiveNativeV36AuthorityConstants(t *testing.T) {
+	if recipePath != "docs/release/v1_0/native-bootstrap-recipe.v22.json" ||
+		recipeSHA256 != "0cc9de3588f77e680b839ec3cd9ec79626030da8bce0ea3e67294e86b543a7b6" ||
+		recipeID != "ab87f47c551ae3112bcbdc49f0e202806ae2d66b9509a17c83cacd620c929935" ||
+		registryID != "06496f8ba11f85b75c4a52286483689a8a8483dc4e672d5b61367cb083198bd3" ||
+		destinationSetSHA256 != "333cbe4a713c8d2dff1d2e6e0399bab9c7487afe1a80786a6ea2453ffe26c011" ||
+		intelOutput != "reports/v1_0/provenance/native-toolchain-v36/source-intel" ||
+		amdOutput != "reports/v1_0/provenance/native-toolchain-v36/source-amd" {
+		t.Fatal("active Native V36 authority constants drifted")
 	}
-	if v34RecipePath == "" || v34RecipeSHA256 == "" || v34RegistryID == "" ||
+	if v35RecipePath == "" || v35RecipeSHA256 == "" || v35RegistryID == "" ||
+		v35DestinationSetSHA256 == "" || v35IntelOutput == "" || v35AMDOutput == "" ||
+		v34RecipePath == "" || v34RecipeSHA256 == "" || v34RegistryID == "" ||
 		v34DestinationSetSHA256 == "" || v34IntelOutput == "" || v34AMDOutput == "" ||
 		v31RecipePath == "" || v31IntelOutput == "" || v31AMDOutput == "" {
 		t.Fatal("historical Native authority constants are absent")
