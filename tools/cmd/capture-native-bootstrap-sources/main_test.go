@@ -964,6 +964,35 @@ func TestOpenPGPSizeFailureReportsSourceAndCounts(t *testing.T) {
 	}
 }
 
+func TestSignedChannelManifestUsesManifestByteAuthority(t *testing.T) {
+	source := sourceModel{
+		sourceID:           "SL-RUST-1_90_0",
+		expectedBytes:      272348992,
+		authenticationMode: "OPENPGP_SIGNED_CHANNEL_MANIFEST_PLUS_SOURCE_SHA256_V1",
+	}
+	manifest := map[string]any{
+		"kind":  "MANIFEST",
+		"bytes": json.Number("948974"),
+	}
+	got, err := openPGPSignedPayloadBytes(source, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 948974 {
+		t.Fatalf("signed manifest bytes = %d, want 948974", got)
+	}
+	if _, err := openPGPSignedPayloadBytes(source, map[string]any{"kind": "MANIFEST"}); err == nil {
+		t.Fatal("missing signed manifest byte authority was accepted")
+	}
+	archiveBytes, err := openPGPSignedPayloadBytes(source, map[string]any{"kind": "SOURCE"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if archiveBytes != int64(source.expectedBytes) {
+		t.Fatalf("source archive bytes = %d, want %d", archiveBytes, source.expectedBytes)
+	}
+}
+
 func TestLegacyGCCSHA1PolicyIsExact(t *testing.T) {
 	source := sourceModel{
 		sourceID: "SL-GCC-16_1", expectedBytes: 102456900,

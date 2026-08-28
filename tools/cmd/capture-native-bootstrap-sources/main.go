@@ -3269,7 +3269,7 @@ func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest ma
 			return errors.New("detached signature bytes absent")
 		}
 		if err := verifyDetachedOpenPGPSource(
-			source, signatureObject, dataStage.file, signatureStage.file,
+			source, dataObject, signatureObject, dataStage.file, signatureStage.file,
 			pinnedKeyring.Bytes(), fingerprint,
 		); err != nil {
 			return fmt.Errorf("source_id=%s: %w", source.sourceID, err)
@@ -3300,7 +3300,19 @@ func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest ma
 	return nil
 }
 
-func verifyDetachedOpenPGPSource(source sourceModel, signatureObject map[string]any, data, signature *os.File, keyring []byte, requiredFingerprint string) error {
+func openPGPSignedPayloadBytes(source sourceModel, dataObject map[string]any) (int64, error) {
+	if source.authenticationMode == "OPENPGP_SIGNED_CHANNEL_MANIFEST_PLUS_SOURCE_SHA256_V1" &&
+		stringValue(dataObject, "kind") == "MANIFEST" {
+		objectBytes, ok := uintValue(dataObject, "bytes", 1, aggregateByteLimit)
+		if !ok {
+			return 0, errors.New("signed channel manifest byte authority is invalid")
+		}
+		return int64(objectBytes), nil
+	}
+	return int64(source.expectedBytes), nil
+}
+
+func verifyDetachedOpenPGPSource(source sourceModel, dataObject, signatureObject map[string]any, data, signature *os.File, keyring []byte, requiredFingerprint string) error {
 	signatureRaw, err := readStage(signature, 1<<20)
 	if err != nil {
 		return err
@@ -3311,7 +3323,10 @@ func verifyDetachedOpenPGPSource(source sourceModel, signatureObject map[string]
 		}
 		return data, nil
 	}
-	expectedSignedBytes := int64(source.expectedBytes)
+	expectedSignedBytes, err := openPGPSignedPayloadBytes(source, dataObject)
+	if err != nil {
+		return err
+	}
 	if source.authenticationMode == "OPENPGP_DETACHED_XZ_TAR_KERNEL_V1" {
 		if source.sourceID != "SL-LINUX-6_18_38" || source.expectedBytes != 154507736 ||
 			source.expectedSHA256 != "ac26e508abd56e9f8b89872b6e10c49fc823bcc70d8068a5d8504c1a7c4ff045" ||
