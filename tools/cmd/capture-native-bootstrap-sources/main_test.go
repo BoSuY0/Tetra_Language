@@ -291,22 +291,38 @@ func TestWaylandSignatureRedirectAcceptsOnlyExactFrozenObject(t *testing.T) {
 	}
 	source := sourceModel{sourceID: sourceID}
 	host, path, redirects, ok := waylandSignatureRedirect(decisionID, source, object)
-	if !ok || host != "gitlab.freedesktop.org" ||
-		path != "/-/project/121/uploads/3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig" ||
-		len(redirects) != 1 {
+	if !ok || host != "fsn1.your-objectstorage.com" ||
+		path != "/fdo-gitlab-uploads/%40hashed/89/aa/89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig" ||
+		len(redirects) != 2 {
 		t.Fatalf("exact Wayland signature redirect = %q %q %#v %t", host, path, redirects, ok)
+	}
+	v42Host, v42Path, v42Redirects, accepted := waylandSignatureRedirect(v42DecisionID, source, object)
+	if !accepted || v42Host != "gitlab.freedesktop.org" ||
+		v42Path != "/-/project/121/uploads/3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig" ||
+		len(v42Redirects) != 1 {
+		t.Fatalf("historical Native V42 redirect = %q %q %#v %t", v42Host, v42Path, v42Redirects, accepted)
 	}
 	if _, _, _, accepted := waylandSignatureRedirect(v41DecisionID, source, object); accepted {
 		t.Fatal("historical Native V41 recipe gained the V42 signature redirect")
 	}
-	expected, ok := redirects[0].(map[string]any)
+	expectedFirst, ok := redirects[0].(map[string]any)
 	if !ok {
 		t.Fatalf("redirect row = %#v", redirects[0])
 	}
+	expectedSecond, ok := redirects[1].(map[string]any)
+	if !ok {
+		t.Fatalf("redirect row = %#v", redirects[1])
+	}
 	requestURL, _ := url.Parse(object["origin"].(string) + object["path"].(string))
+	firstDestinationURL, _ := url.Parse(
+		"https://gitlab.freedesktop.org/-/project/121/uploads/3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig",
+	)
+	if err := validateRedirectIdentity(sourceID, requestURL, firstDestinationURL, http.StatusFound, expectedFirst); err != nil {
+		t.Fatalf("first exact Wayland signature redirect identity rejected: %v", err)
+	}
 	destinationURL, _ := url.Parse("https://" + host + path)
-	if err := validateRedirectIdentity(sourceID, requestURL, destinationURL, http.StatusFound, expected); err != nil {
-		t.Fatalf("exact Wayland signature redirect identity rejected: %v", err)
+	if err := validateRedirectIdentity(sourceID, firstDestinationURL, destinationURL, http.StatusFound, expectedSecond); err != nil {
+		t.Fatalf("second exact Wayland signature redirect identity rejected: %v", err)
 	}
 
 	mutations := []struct {
@@ -343,11 +359,18 @@ func TestWaylandSignatureRedirectAcceptsOnlyExactFrozenObject(t *testing.T) {
 		"host":     func(value *url.URL) { value.Host = "example.com" },
 		"path":     func(value *url.URL) { value.Path = "/other.sig" },
 	} {
-		t.Run("redirect "+name, func(t *testing.T) {
+		t.Run("first redirect "+name, func(t *testing.T) {
+			changed := *firstDestinationURL
+			mutate(&changed)
+			if err := validateRedirectIdentity(sourceID, requestURL, &changed, http.StatusFound, expectedFirst); err == nil {
+				t.Fatal("mutated first Wayland signature redirect accepted")
+			}
+		})
+		t.Run("second redirect "+name, func(t *testing.T) {
 			changed := *destinationURL
 			mutate(&changed)
-			if err := validateRedirectIdentity(sourceID, requestURL, &changed, http.StatusFound, expected); err == nil {
-				t.Fatal("mutated Wayland signature redirect accepted")
+			if err := validateRedirectIdentity(sourceID, firstDestinationURL, &changed, http.StatusFound, expectedSecond); err == nil {
+				t.Fatal("mutated second Wayland signature redirect accepted")
 			}
 		})
 	}
@@ -726,9 +749,29 @@ func TestParseHistoricalNativeV41Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV42Recipe(t *testing.T) {
+func TestParseHistoricalNativeV42Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v28.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 26 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V42" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV43Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v29.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -738,10 +781,10 @@ func TestParseActiveCurrentNativeV42Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 26 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 27 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V42" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V43" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }
