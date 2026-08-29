@@ -74,6 +74,8 @@ const (
 	CommandSourceRegistryV35ID = "4225390969769a5d54131918bd624557decdad62dcf73142e132b1453a74f621"
 	ExecutableRecipeV37ID      = "6fce5334445624d2170245e1c128ba65fd17aa957e34de51689d8df0ad6f11a8"
 	CommandSourceRegistryV36ID = "fb10b6e7a15673dfd874f4c254ecd47ef028a46b1335bc3eaeb8288141155c23"
+	ExecutableRecipeV38ID      = "f709816d572b07eeb8134c192940e7fd3311c73b2af47202d3196d4e3f0699f9"
+	CommandSourceRegistryV37ID = "2a887ac4b945b604a7259efcad62ace7db3536bf6af6cf0257a4e3fba954ced5"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -416,6 +418,15 @@ func ValidateExecutableRecipeV37(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v37.schema.json",
 		ExecutableRecipeV37ID, CommandSourceRegistryV36ID,
+	)
+}
+
+// ValidateExecutableRecipeV38 verifies the Native V52 sanitized diagnostic
+// successor while preserving the executable topology.
+func ValidateExecutableRecipeV38(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v38.schema.json",
+		ExecutableRecipeV38ID, CommandSourceRegistryV37ID,
 	)
 }
 
