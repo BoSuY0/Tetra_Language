@@ -436,6 +436,12 @@ func TestValidateRedirectIdentityAcceptsOnlyExactWaylandSignatureAWSSigV4Respons
 	if shape := describeRedirectQueryForDecision(v45DecisionID, &pgpDestinationURL); shape.profile != "OTHER" {
 		t.Fatalf("historical application/pgp-signature query profile = %q", shape.profile)
 	}
+	if err := validateRedirectIdentityForDecision(
+		v46DecisionID, "SL-WAYLAND-1_25", requestURL, &pgpDestinationURL,
+		http.StatusFound, expected,
+	); err != nil {
+		t.Fatalf("historical Native V46 rejected its application/pgp-signature authority: %v", err)
+	}
 
 	mutations := map[string]url.Values{
 		"archive filename": cloneURLValues(query, "response-content-disposition", `attachment; filename="wayland-1.25.0.tar.xz"`),
@@ -1043,9 +1049,29 @@ func TestParseHistoricalNativeV45Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV46Recipe(t *testing.T) {
+func TestParseHistoricalNativeV46Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v32.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 30 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V46" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV47Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v33.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1055,10 +1081,10 @@ func TestParseActiveCurrentNativeV46Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 30 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 31 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V46" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V47" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }
