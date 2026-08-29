@@ -54,7 +54,7 @@ class NativeToolchainV60DerivedDebianSnapshotRedirectTest(unittest.TestCase):
         identities = json.loads(
             (ROOT / "tools/internal/nativebootstrapcontract/identity-registry.json").read_bytes()
         )
-        self.assertEqual(len(identities), 204)
+        self.assertEqual(len(identities), 206)
         for relative in (self.module.RECIPE_SCHEMA, self.module.REGISTRY_SCHEMA):
             schema = json.loads(self.outputs[relative])
             self.assertFalse(schema["additionalProperties"])

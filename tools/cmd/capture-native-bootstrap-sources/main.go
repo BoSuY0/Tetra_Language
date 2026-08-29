@@ -57,10 +57,14 @@ import (
 
 const (
 	releaseSchemaPrefix     = "https://tetra-lang.org/schemas/release/"
-	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V61"
-	commandRegistryID       = contract.CommandSourceRegistryV46ID
-	commandRowID            = "601fd3963e24b5f2ea0849b9f60ff20cc401013be58d1fc3ee8b314a03c49171"
-	recipeSchema            = releaseSchemaPrefix + "native-bootstrap-recipe.v47.schema.json"
+	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V62"
+	commandRegistryID       = contract.CommandSourceRegistryV47ID
+	commandRowID            = "cba436dc35fc3f0c54c80b426b59e589cdb575a698deccc3934dc4f9e0136f89"
+	recipeSchema            = releaseSchemaPrefix + "native-bootstrap-recipe.v48.schema.json"
+	v61DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V61"
+	v61RegistryID           = contract.CommandSourceRegistryV46ID
+	v61CommandRowID         = "601fd3963e24b5f2ea0849b9f60ff20cc401013be58d1fc3ee8b314a03c49171"
+	v61RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v47.schema.json"
 	v60DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V60"
 	v60RegistryID           = contract.CommandSourceRegistryV45ID
 	v60CommandRowID         = "5c428191d12b59debdf704d078f4ea66705ddfe51327dda70e0dda6db38935d5"
@@ -516,9 +520,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v47",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v48",
+			planDecisionID: decisionID, planGeneration: 45,
+			executableTopology: true,
+		}
+	case v61RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v61DecisionID, registryID: v61RegistryID,
+			commandRowID:   v61CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v46",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v47",
-			planDecisionID: decisionID, planGeneration: 44,
+			planDecisionID: v61DecisionID, planGeneration: 44,
 			executableTopology: true,
 		}
 	case v60RecipeSchema:
@@ -1052,7 +1065,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v60DecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v61DecisionID, v60DecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -1063,11 +1076,11 @@ func requiresDebianInReleaseRedirect(decision string) bool {
 }
 
 func requiresLiveBootstrapArchiveRoot(decision string) bool {
-	return decision == decisionID || decision == v60DecisionID || decision == v59DecisionID
+	return decision == decisionID || decision == v61DecisionID || decision == v60DecisionID || decision == v59DecisionID
 }
 
 func requiresDebianPackageRedirect(decision string) bool {
-	return decision == decisionID || decision == v60DecisionID
+	return decision == decisionID || decision == v61DecisionID || decision == v60DecisionID
 }
 
 func validateDerivationParameters(
@@ -1251,6 +1264,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV48(root, projectedSourceLock(sources, rules))
+		case v61DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV47(root, projectedSourceLock(sources, rules))
 		case v60DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV46(root, projectedSourceLock(sources, rules))
@@ -1941,12 +1956,7 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 				return staged, observations, nil, classifyCaptureError(source, object, err)
 			}
 			normalizeSourceArchiveStage(source, digest, &stage)
-			for _, row := range rows {
-				row["ordinal"] = len(observations)
-				row["attempt"] = len(observations)
-				row["row_id"] = objectID("tetra.release.transport-observation-row.v1", row, "row_id")
-				observations = append(observations, row)
-			}
+			observations = appendTransportObservations(observations, rows)
 			byDigest[digest] = len(staged)
 			staged = append(staged, stage)
 			if dynamicPEP740 {
@@ -1984,12 +1994,7 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 			if err != nil {
 				return staged, observations, nil, classifyCaptureError(source, nil, err)
 			}
-			for _, row := range rows {
-				row["ordinal"] = len(observations)
-				row["attempt"] = len(observations)
-				row["row_id"] = objectID("tetra.release.transport-observation-row.v1", row, "row_id")
-				observations = append(observations, row)
-			}
+			observations = appendTransportObservations(observations, rows)
 			mainIndex = len(staged)
 			byDigest[source.expectedSHA256] = mainIndex
 			staged = append(staged, stage)
@@ -2020,6 +2025,17 @@ func normalizeSourceArchiveStage(source sourceModel, digest string, stage *stage
 	}
 }
 
+func appendTransportObservations(observations, rows []map[string]any) []map[string]any {
+	for _, row := range rows {
+		index := json.Number(strconv.Itoa(len(observations)))
+		row["ordinal"] = index
+		row["attempt"] = index
+		row["row_id"] = objectID("tetra.release.transport-observation-row.v1", row, "row_id")
+		observations = append(observations, row)
+	}
+	return observations
+}
+
 func waylandSignatureRedirect(
 	decision string, source sourceModel, object map[string]any,
 ) (string, string, []any, bool) {
@@ -2046,7 +2062,7 @@ func waylandSignatureRedirect(
 			"destination_path": protocolsFirstPath,
 		}
 		switch decision {
-		case decisionID, v60DecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID:
+		case decisionID, v61DecisionID, v60DecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID:
 			return "fsn1.your-objectstorage.com", protocolsTerminalPath, []any{first, map[string]any{
 				"ordinal":          json.Number("1"),
 				"status":           json.Number("302"),
@@ -2076,7 +2092,7 @@ func waylandSignatureRedirect(
 		"destination_path": firstPath,
 	}
 	switch decision {
-	case decisionID, v60DecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID:
+	case decisionID, v61DecisionID, v60DecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID:
 		return "fsn1.your-objectstorage.com", terminalPath, []any{first, map[string]any{
 			"ordinal":          json.Number("1"),
 			"status":           json.Number("302"),
@@ -3360,13 +3376,13 @@ func describeRedirectQueryForDecision(
 	}
 	sort.Strings(keys)
 	profile := "OTHER"
-	if (authorityDecisionID == decisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
+	if (authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
 		destinationURL.EscapedPath() == waylandProtocolsObjectStoragePath &&
 		validAWSSigV4ResponseOverrideQueryForFilename(
 			values, pairs, "wayland-protocols-1.49.tar.xz",
 		) {
 		profile = "AWS_SIGV4_WAYLAND_PROTOCOLS_RESPONSE_OVERRIDES_V1"
-	} else if (authorityDecisionID == decisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
+	} else if (authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
 		destinationURL.EscapedPath() == waylandProtocolsSignatureObjectStoragePath &&
 		validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
 			values, pairs, "wayland-protocols-1.49.tar.xz.sig", "application/pgp-signature",
@@ -3374,7 +3390,7 @@ func describeRedirectQueryForDecision(
 		profile = "AWS_SIGV4_WAYLAND_PROTOCOLS_SIGNATURE_RESPONSE_OVERRIDES_V1"
 	} else if destinationURL.EscapedPath() == waylandSignatureObjectStoragePath &&
 		validAWSSigV4SignatureResponseOverrideQuery(
-			values, pairs, authorityDecisionID == decisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID || authorityDecisionID == v48DecisionID || authorityDecisionID == v47DecisionID || authorityDecisionID == v46DecisionID,
+			values, pairs, authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID || authorityDecisionID == v48DecisionID || authorityDecisionID == v47DecisionID || authorityDecisionID == v46DecisionID,
 		) {
 		profile = "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1"
 	} else if validAWSSigV4ResponseOverrideQuery(values, pairs) {
@@ -3679,11 +3695,11 @@ func validWaylandObjectStorageRedirectQueryForDecision(
 	}
 	profile := describeRedirectQueryForDecision(authorityDecisionID, location).profile
 	if sourceID == "SL-WAYLAND-PROTOCOLS-1_49" {
-		archiveQuery := (authorityDecisionID == decisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
+		archiveQuery := (authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
 			requestURL.EscapedPath() == waylandProtocolsUploadPath &&
 			location.EscapedPath() == waylandProtocolsObjectStoragePath &&
 			profile == "AWS_SIGV4_WAYLAND_PROTOCOLS_RESPONSE_OVERRIDES_V1"
-		signatureQuery := (authorityDecisionID == decisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
+		signatureQuery := (authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
 			requestURL.EscapedPath() == waylandProtocolsSignatureUploadPath &&
 			location.EscapedPath() == waylandProtocolsSignatureObjectStoragePath &&
 			profile == "AWS_SIGV4_WAYLAND_PROTOCOLS_SIGNATURE_RESPONSE_OVERRIDES_V1"
@@ -3726,7 +3742,7 @@ func downloadDerivedDebianSnapshotExpected(
 	authorityDecisionID, sourceID, origin, urlPath string,
 	expectedBytes uint64, expectedSHA string,
 ) (stagedObject, []map[string]any, []any, string, error) {
-	if authorityDecisionID != decisionID && authorityDecisionID != v60DecisionID {
+	if authorityDecisionID != decisionID && authorityDecisionID != v61DecisionID && authorityDecisionID != v60DecisionID {
 		return stagedObject{}, nil, nil, "", errors.New("derived Debian redirect policy authority mismatch")
 	}
 	stage, rows, redirects, terminalPath, err := downloadExpectedWithRedirectPolicy(
@@ -3835,7 +3851,7 @@ func downloadExpectedWithRedirectPolicy(
 			return stagedObject{}, rows, realizedRedirects, terminalPath, errors.New("terminal source identity mismatch")
 		}
 		var stage stagedObject
-		if boundedComplete && (authorityDecisionID == decisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID) &&
+		if boundedComplete && (authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID) &&
 			isDynamicPEP740DownloadTuple(
 				sourceID, objectIDValue, kind, origin, urlPath, expectedSHA, expectedBytes,
 			) {

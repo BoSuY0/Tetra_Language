@@ -37,7 +37,7 @@ func init() {
 		identityRegistryBytes,
 		&identityRegistry,
 		strictjson.DefaultLimits(),
-	); err != nil || len(identityRegistry) != 204 {
+	); err != nil || len(identityRegistry) != 206 {
 		panic("native bootstrap identity registry is invalid")
 	}
 }

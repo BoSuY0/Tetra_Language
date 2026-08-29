@@ -94,6 +94,8 @@ const (
 	CommandSourceRegistryV45ID = "61f31b943383ebd5ac2aadaf221a3f17f90684d758a640a36d54ee9803bbf084"
 	ExecutableRecipeV47ID      = "fc8af3bba87de1a0b07f91d7729707ccf94563294045bcd58c38ca1c68d40f6c"
 	CommandSourceRegistryV46ID = "2175b0751f1291f589d614a78c7b68aa2792a607159d1b4d9dba5871268dc64f"
+	ExecutableRecipeV48ID      = "a524d4e9fd83bdaac06afbb020f3fd0c286e5ecee67e4f09eddaaa278c75597f"
+	CommandSourceRegistryV47ID = "028b65f126cff88f16091566d2afd2c412e17f8b2206064de5eead9d740757eb"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -526,6 +528,15 @@ func ValidateExecutableRecipeV47(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v47.schema.json",
 		ExecutableRecipeV47ID, CommandSourceRegistryV46ID,
+	)
+}
+
+// ValidateExecutableRecipeV48 verifies the Native V62 canonical transport
+// observation number successor and executable topology.
+func ValidateExecutableRecipeV48(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v48.schema.json",
+		ExecutableRecipeV48ID, CommandSourceRegistryV47ID,
 	)
 }
 

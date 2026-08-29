@@ -1757,9 +1757,37 @@ func TestParseHistoricalNativeV60Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV61Recipe(t *testing.T) {
+func TestParseHistoricalNativeV61Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v47.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 45 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V61" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+	debianParameters := recipe.rules[0]["parameters"].([]any)
+	if len(debianParameters) != 9 || debianParameters[8] != "package_redirect_policy=EXACT_SNAPSHOT_FILE_SHA1_BASENAME_V1" {
+		t.Fatalf("historical Debian parameters = %#v", debianParameters)
+	}
+	liveParameters := recipe.rules[1]["parameters"].([]any)
+	if len(liveParameters) != 7 || liveParameters[6] != "archive_root="+liveBootstrapArchiveRoot {
+		t.Fatalf("historical live-bootstrap parameters = %#v", liveParameters)
+	}
+}
+
+func TestParseActiveCurrentNativeV62Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v48.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1769,10 +1797,10 @@ func TestParseActiveCurrentNativeV61Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 45 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 46 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V61" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V62" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 	debianParameters := recipe.rules[0]["parameters"].([]any)
@@ -3895,6 +3923,31 @@ func dnsFixtureQuery(name string, queryType uint16) []byte {
 	query = append(query, dnsFixtureName(name)...)
 	query = binary.BigEndian.AppendUint16(query, queryType)
 	return binary.BigEndian.AppendUint16(query, 1)
+}
+
+func TestAppendTransportObservationsUsesCanonicalJSONNumbers(t *testing.T) {
+	prior := map[string]any{
+		"ordinal": json.Number("0"), "attempt": json.Number("0"),
+	}
+	prior["row_id"] = objectID("tetra.release.transport-observation-row.v1", prior, "row_id")
+	rows := []map[string]any{
+		{"ordinal": 99, "attempt": 99, "source_id": "FIRST"},
+		{"ordinal": 99, "attempt": 99, "source_id": "SECOND"},
+	}
+	observations := appendTransportObservations([]map[string]any{prior}, rows)
+	if len(observations) != 3 {
+		t.Fatalf("observation count = %d", len(observations))
+	}
+	for index, row := range observations {
+		ordinal, ordinalOK := uintValue(row, "ordinal", uint64(index), uint64(index))
+		attempt, attemptOK := uintValue(row, "attempt", uint64(index), uint64(index))
+		if !ordinalOK || !attemptOK || ordinal != uint64(index) || attempt != uint64(index) {
+			t.Fatalf("observation %d has noncanonical sequence numbers: %#v", index, row)
+		}
+		if objectID("tetra.release.transport-observation-row.v1", row, "row_id") != stringValue(row, "row_id") {
+			t.Fatalf("observation %d row identity mismatch", index)
+		}
+	}
 }
 
 func dnsFixtureName(name string) []byte {

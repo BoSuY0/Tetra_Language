@@ -296,11 +296,7 @@ func materializeDerivedSources(ctx context.Context, rootFD int, roots *x509.Cert
 			byDigest[descriptor.sha256] = len(staged)
 			staged = append(staged, stage)
 		}
-		for _, row := range rows {
-			row["ordinal"], row["attempt"] = len(observations), len(observations)
-			row["row_id"] = objectID("tetra.release.transport-observation-row.v1", row, "row_id")
-			observations = append(observations, row)
-		}
+		observations = appendTransportObservations(observations, rows)
 		row := derivedSourceRow(descriptor, len(recipe.sources), stage.bytes)
 		source, parseErr := parseSource(row, len(recipe.sources))
 		if parseErr != nil {

@@ -875,6 +875,24 @@ func loadExecutableRecipeV47Fixture(t *testing.T) map[string]any {
 	return document.Value
 }
 
+func loadExecutableRecipeV48Fixture(t *testing.T) map[string]any {
+	t.Helper()
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v48.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := ValidateDocument(
+		raw, SchemaPrefix+"native-bootstrap-recipe.v48.schema.json", 4<<20,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return document.Value
+}
+
 func cloneFixture(t *testing.T, value map[string]any) map[string]any {
 	t.Helper()
 	raw, err := json.Marshal(value)
@@ -1316,6 +1334,13 @@ func TestValidateExecutableRecipeV46AcceptsDerivedDebianSnapshotRedirectSuccesso
 func TestValidateExecutableRecipeV47AcceptsDerivedDebianTransportAliasSuccessor(t *testing.T) {
 	recipe := loadExecutableRecipeV47Fixture(t)
 	if err := ValidateExecutableRecipeV47(recipe, sourceLockForRecipe(t, recipe)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateExecutableRecipeV48AcceptsTransportObservationNumberSuccessor(t *testing.T) {
+	recipe := loadExecutableRecipeV48Fixture(t)
+	if err := ValidateExecutableRecipeV48(recipe, sourceLockForRecipe(t, recipe)); err != nil {
 		t.Fatal(err)
 	}
 }

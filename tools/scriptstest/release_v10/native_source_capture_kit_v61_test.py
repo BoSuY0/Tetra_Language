@@ -31,15 +31,15 @@ class NativeSourceCaptureKitV61Test(unittest.TestCase):
     def setUpClass(cls):
         cls.module = load_module()
 
-    def test_launcher_uses_only_active_v61_output_roots(self):
+    def test_launcher_preserves_historical_v61_output_roots(self):
         launcher = self.module.render_run_site().decode()
         self.assertIn(self.module.INTEL_OUTPUT, launcher)
         self.assertIn(self.module.AMD_OUTPUT, launcher)
         self.assertNotIn("native-toolchain-v60/source-intel", launcher)
         self.assertNotIn("native-toolchain-v60/source-amd", launcher)
         runner = RUNNER.read_text()
-        self.assertIn(f'intelOutput      = "{self.module.INTEL_OUTPUT}"', runner)
-        self.assertIn(f'amdOutput        = "{self.module.AMD_OUTPUT}"', runner)
+        self.assertIn(f'v61IntelOutput   = "{self.module.INTEL_OUTPUT}"', runner)
+        self.assertIn(f'v61AMDOutput     = "{self.module.AMD_OUTPUT}"', runner)
 
     def test_write_then_check_is_exact_and_executable(self):
         with tempfile.TemporaryDirectory() as directory:
