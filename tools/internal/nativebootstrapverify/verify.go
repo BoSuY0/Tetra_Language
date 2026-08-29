@@ -64,7 +64,8 @@ const (
 	v56DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V56"
 	v57DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V57"
 	v58DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V58"
-	activeDecisionID        = "TD-010F-A8-PRODUCT-CAPSULE-V59"
+	v59DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V59"
+	activeDecisionID        = "TD-010F-A8-PRODUCT-CAPSULE-V60"
 	dynamicPEP740MaxBytes   = uint64(16 << 20)
 	markupSafePEP740CoreSHA = "9a5673890f36887ec0f26e7d3875fcdd7f53e96519ab1f0f9556cd7d3f8e911b"
 	packagingPEP740CoreSHA  = "bba2287b34d7d9b4f5adce5bb0d8179d53a0d50d9abf17f57f76d82e1eede212"
@@ -127,7 +128,7 @@ func verify(inputs Inputs, requireActive bool) (Outputs, error) {
 	if requireActive && !authority.active {
 		return Outputs{}, classified(
 			"NATIVE_SCHEMA_MISMATCH",
-			errors.New("active V59 recipe successor required"),
+			errors.New("active V60 recipe successor required"),
 		)
 	}
 	intel, err := validateReceipt(
@@ -212,13 +213,21 @@ func validateRecipe(
 	}
 	var authority recipeAuthority
 	switch stringValue(value, "schema") {
-	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v45.schema.json":
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v46.schema.json":
 		authority = recipeAuthority{
 			decisionID: activeDecisionID, planDecisionID: activeDecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v46",
+			registryDomain:    "tetra.release.native-command-source-registry.v45",
+			verifierRowID:     "b6db6c6a60edad6f369f01d4d7c449148b2385f8ab5c7281b7e518189c666f11",
+			executableVersion: 46, active: true,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v45.schema.json":
+		authority = recipeAuthority{
+			decisionID: v59DecisionID, planDecisionID: v59DecisionID,
 			recipeDomain:      "tetra.release.native-bootstrap-recipe.v45",
 			registryDomain:    "tetra.release.native-command-source-registry.v44",
 			verifierRowID:     "15668bd336cf5f77a804e15176d687ebb75ba9ace37b20e1c13c0515ffcd9d26",
-			executableVersion: 45, active: true,
+			executableVersion: 45,
 		}
 	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v44.schema.json":
 		authority = recipeAuthority{
@@ -588,6 +597,8 @@ func validateRecipe(
 	if authority.executableVersion != 0 {
 		var executableErr error
 		switch authority.executableVersion {
+		case 46:
+			executableErr = contract.ValidateExecutableRecipeV46(value, projectedSourceLock(plan))
 		case 45:
 			executableErr = contract.ValidateExecutableRecipeV45(value, projectedSourceLock(plan))
 		case 44:
@@ -766,7 +777,7 @@ func projectedSourceLock(plan map[string]any) map[string]any {
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case activeDecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case activeDecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -774,6 +785,14 @@ func requiresDebianInReleaseRedirect(decision string) bool {
 	default:
 		return false
 	}
+}
+
+func requiresLiveBootstrapArchiveRoot(decision string) bool {
+	return decision == activeDecisionID || decision == v59DecisionID
+}
+
+func requiresDebianPackageRedirect(decision string) bool {
+	return decision == activeDecisionID
 }
 
 func validateDerivationRule(rule map[string]any, literals []any, expectedDecision string) error {
@@ -816,12 +835,16 @@ func validateDerivationRule(rule map[string]any, literals []any, expectedDecisio
 		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_origin", "mirror_policy"},
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[stringValue(rule, "kind")]
-	if stringValue(rule, "kind") == "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1" && expectedDecision == activeDecisionID {
+	if stringValue(rule, "kind") == "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1" && requiresLiveBootstrapArchiveRoot(expectedDecision) {
 		required = append(required, "archive_root")
 	}
 	if stringValue(rule, "kind") == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
 		requiresDebianInReleaseRedirect(expectedDecision) {
 		required = append(required, "inrelease_redirect_status", "inrelease_terminal_path")
+	}
+	if stringValue(rule, "kind") == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
+		requiresDebianPackageRedirect(expectedDecision) {
+		required = append(required, "package_redirect_policy")
 	}
 	if len(values) != len(required) {
 		return errors.New("derivation parameter closure mismatch")
@@ -850,11 +873,15 @@ func validateDerivationRule(rule map[string]any, literals []any, expectedDecisio
 				values["inrelease_terminal_path"] != inReleaseTerminal) {
 			return errors.New("Debian InRelease redirect authority mismatch")
 		}
+		if requiresDebianPackageRedirect(expectedDecision) &&
+			values["package_redirect_policy"] != "EXACT_SNAPSHOT_FILE_SHA1_BASENAME_V1" {
+			return errors.New("Debian package redirect authority mismatch")
+		}
 	case "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1":
 		if values["mirror_policy"] != "EXACT_HTTPS_CONTENT_MIRROR_V1" || values["mirror_origin"] != "https://live-bootstrap.stikonas.eu" {
 			return errors.New("live-bootstrap mirror authority mismatch")
 		}
-		if expectedDecision == activeDecisionID && values["archive_root"] != liveBootstrapArchiveRoot {
+		if requiresLiveBootstrapArchiveRoot(expectedDecision) && values["archive_root"] != liveBootstrapArchiveRoot {
 			return errors.New("live-bootstrap archive root authority mismatch")
 		}
 	case "NORMALIZED_GIT_ARCHIVE_V1":

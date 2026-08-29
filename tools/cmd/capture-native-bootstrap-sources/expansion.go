@@ -13,19 +13,21 @@ import (
 )
 
 type derivedDescriptor struct {
-	rule                    map[string]any
-	rootSources             []sourceModel
-	sourceID, kind          string
-	project, version        string
-	filename                string
-	origin, urlPath         string
-	terminalHost            string
-	sha256                  string
-	expectedBytes           *uint64
-	indexOrigin, indexPath  string
-	vcsRepository, vcsRef   string
-	tagObject, commit, tree string
-	generated               []byte
+	rule                       map[string]any
+	rootSources                []sourceModel
+	sourceID, kind             string
+	project, version           string
+	filename                   string
+	origin, urlPath            string
+	terminalHost, terminalPath string
+	redirects                  []any
+	debianSnapshotRedirect     bool
+	sha256                     string
+	expectedBytes              *uint64
+	indexOrigin, indexPath     string
+	vcsRepository, vcsRef      string
+	tagObject, commit, tree    string
+	generated                  []byte
 }
 
 func gitDerivationRule(rules []map[string]any, sourceID string) (map[string]any, error) {
@@ -94,6 +96,8 @@ func derivePlanDescriptors(recipe recipeModel, staged []stagedObject, byDigest m
 		start := len(result)
 		switch stringValue(rule, "kind") {
 		case "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1":
+			debianSnapshotRedirect := parameters["package_redirect_policy"] ==
+				"EXACT_SNAPSHOT_FILE_SHA1_BASENAME_V1"
 			binaryAll, err := decodeDebianIndex(rawByID[parameters["binary_all_source_id"]])
 			if err != nil {
 				return nil, err
@@ -121,7 +125,8 @@ func derivePlanDescriptors(recipe recipeModel, staged []stagedObject, byDigest m
 					sourceID: derivedSourceID("SL-DEBIAN-BINARY", artifact.Package+"-"+artifact.Version+"-"+artifact.Architecture, artifact.SHA256),
 					kind:     "DEBIAN_BINARY_PACKAGE", project: artifact.Package, version: artifact.Version, filename: path.Base(artifact.Filename),
 					origin: parameters["snapshot_origin"], urlPath: path.Join(parameters["snapshot_prefix"], artifact.Filename),
-					terminalHost: hostFromOrigin(parameters["snapshot_origin"]), sha256: artifact.SHA256, expectedBytes: &size,
+					terminalHost: hostFromOrigin(parameters["snapshot_origin"]), terminalPath: path.Join(parameters["snapshot_prefix"], artifact.Filename),
+					debianSnapshotRedirect: debianSnapshotRedirect, sha256: artifact.SHA256, expectedBytes: &size,
 					indexOrigin: indexRoot.origin, indexPath: indexRoot.path,
 				})
 			}
@@ -133,7 +138,8 @@ func derivePlanDescriptors(recipe recipeModel, staged []stagedObject, byDigest m
 					sourceID: derivedSourceID("SL-DEBIAN-SOURCE", artifact.Package+"-"+artifact.Version, artifact.SHA256),
 					kind:     "DEBIAN_SOURCE_ARCHIVE", project: artifact.Package, version: artifact.Version, filename: path.Base(artifact.Filename),
 					origin: parameters["snapshot_origin"], urlPath: path.Join(parameters["snapshot_prefix"], artifact.Filename),
-					terminalHost: hostFromOrigin(parameters["snapshot_origin"]), sha256: artifact.SHA256, expectedBytes: &size,
+					terminalHost: hostFromOrigin(parameters["snapshot_origin"]), terminalPath: path.Join(parameters["snapshot_prefix"], artifact.Filename),
+					debianSnapshotRedirect: debianSnapshotRedirect, sha256: artifact.SHA256, expectedBytes: &size,
 					indexOrigin: indexRoot.origin, indexPath: indexRoot.path,
 				})
 			}
@@ -149,7 +155,7 @@ func derivePlanDescriptors(recipe recipeModel, staged []stagedObject, byDigest m
 					rule: rule, rootSources: roots,
 					sourceID: derivedSourceID("SL-LIVE-BOOTSTRAP", artifact.Step, artifact.SHA256),
 					kind:     "LIVE_BOOTSTRAP_SOURCE", project: artifact.Step, version: "LIVE_BOOTSTRAP_V1", filename: artifact.Filename,
-					origin: parsed.Scheme + "://" + parsed.Host, urlPath: parsed.EscapedPath(), terminalHost: parsed.Hostname(), sha256: artifact.SHA256,
+					origin: parsed.Scheme + "://" + parsed.Host, urlPath: parsed.EscapedPath(), terminalHost: parsed.Hostname(), terminalPath: parsed.EscapedPath(), sha256: artifact.SHA256,
 					indexOrigin: repositoryRoot.origin, indexPath: "/" + strings.TrimPrefix(parameters["manifest_path"], "/"),
 				})
 			}
@@ -171,7 +177,7 @@ func derivePlanDescriptors(recipe recipeModel, staged []stagedObject, byDigest m
 				rule: rule, rootSources: roots,
 				sourceID: parameters["output_source_id"], kind: "NORMALIZED_GIT_ARCHIVE",
 				project: parameters["project"], version: parameters["version"], filename: strings.TrimSuffix(parameters["prefix"], "/") + ".tar",
-				origin: root.origin, urlPath: root.path, terminalHost: root.terminalHost,
+				origin: root.origin, urlPath: root.path, terminalHost: root.terminalHost, terminalPath: root.terminalPath,
 				sha256: parameters["output_sha256"], expectedBytes: &size,
 				vcsRepository: stringValue(root.value, "vcs_repository"), vcsRef: parameters["commit"],
 				tagObject: stringValue(root.value, "tag_object"), commit: parameters["commit"], tree: parameters["tree"], generated: normalized,
@@ -197,6 +203,9 @@ func derivePlanDescriptors(recipe recipeModel, staged []stagedObject, byDigest m
 }
 
 func derivedSourceRow(descriptor derivedDescriptor, ordinal int, size uint64) map[string]any {
+	if descriptor.terminalPath == "" {
+		descriptor.terminalPath = descriptor.urlPath
+	}
 	authentication := make([]any, len(descriptor.rootSources))
 	for index, root := range descriptor.rootSources {
 		object := map[string]any{
@@ -211,8 +220,9 @@ func derivedSourceRow(descriptor derivedDescriptor, ordinal int, size uint64) ma
 	descendants := mustAnyArray(descriptor.rule, "invalidation_descendants")
 	row := map[string]any{
 		"ordinal": json.Number(strconv.Itoa(ordinal)), "source_id": descriptor.sourceID, "kind": descriptor.kind, "project": descriptor.project, "version": descriptor.version,
-		"filename": descriptor.filename, "initial_origin": descriptor.origin, "initial_path": descriptor.urlPath, "redirect_count": json.Number("0"), "redirects": []any{},
-		"terminal_host": descriptor.terminalHost, "terminal_path": descriptor.urlPath, "expected_size": json.Number(strconv.FormatUint(size, 10)), "sha256": descriptor.sha256,
+		"filename": descriptor.filename, "initial_origin": descriptor.origin, "initial_path": descriptor.urlPath,
+		"redirect_count": json.Number(strconv.Itoa(len(descriptor.redirects))), "redirects": append([]any(nil), descriptor.redirects...),
+		"terminal_host": descriptor.terminalHost, "terminal_path": descriptor.terminalPath, "expected_size": json.Number(strconv.FormatUint(size, 10)), "sha256": descriptor.sha256,
 		"authentication_mode": "AUTHENTICATED_DERIVATION_V1", "authentication_object_count": json.Number(strconv.Itoa(len(authentication))), "authentication_objects": authentication,
 		"index_origin": descriptor.indexOrigin, "index_path": descriptor.indexPath, "selected_row_size": json.Number(strconv.FormatUint(size, 10)), "selected_row_sha256": descriptor.sha256,
 		"vcs_repository": descriptor.vcsRepository, "vcs_ref": descriptor.vcsRef,
@@ -236,6 +246,9 @@ func materializeDerivedSources(ctx context.Context, rootFD int, roots *x509.Cert
 		var stage stagedObject
 		var rows []map[string]any
 		if existing, exists := byDigest[descriptor.sha256]; exists {
+			if descriptor.debianSnapshotRedirect {
+				return staged, observations, aggregate, classifiedError{"CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("derived Debian digest is not transport-unique")}
+			}
 			stage = staged[existing]
 			if descriptor.expectedBytes != nil && stage.bytes != *descriptor.expectedBytes {
 				return staged, observations, aggregate, classifiedError{"SOURCE_ARTIFACT_SIZE_MISMATCH", errors.New("derived duplicate size mismatch")}
@@ -244,10 +257,15 @@ func materializeDerivedSources(ctx context.Context, rootFD int, roots *x509.Cert
 			switch {
 			case descriptor.generated != nil:
 				stage, err = stageBytes(rootFD, descriptor.generated, descriptor.sourceID, descriptor.sourceID, "SOURCE_ARCHIVE")
+			case descriptor.expectedBytes != nil && descriptor.debianSnapshotRedirect:
+				stage, rows, descriptor.redirects, descriptor.terminalPath, err = downloadDerivedDebianSnapshotExpected(
+					ctx, rootFD, roots, recipe.decisionID, descriptor.sourceID,
+					descriptor.origin, descriptor.urlPath, *descriptor.expectedBytes, descriptor.sha256,
+				)
 			case descriptor.expectedBytes != nil:
 				stage, rows, err = downloadExpected(
 					ctx, rootFD, roots, recipe.decisionID, descriptor.sourceID, descriptor.sourceID, "SOURCE_ARCHIVE",
-					descriptor.origin, descriptor.urlPath, descriptor.terminalHost, descriptor.urlPath,
+					descriptor.origin, descriptor.urlPath, descriptor.terminalHost, descriptor.terminalPath,
 					false, *descriptor.expectedBytes, descriptor.sha256, []any{},
 				)
 			default:

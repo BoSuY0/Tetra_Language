@@ -711,6 +711,7 @@ func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
 		testRule("DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1", []string{"DEB-ALL", "DEB-AMD64", "DEB-SOURCES"}, []string{
 			"binary_all_source_id=DEB-ALL", "binary_amd64_source_id=DEB-AMD64", "sources_source_id=DEB-SOURCES",
 			"snapshot_origin=https://snapshot.debian.org", "snapshot_prefix=/archive/debian/snapshot", "root_packages=root",
+			"package_redirect_policy=EXACT_SNAPSHOT_FILE_SHA1_BASENAME_V1",
 		}, 3),
 		testRule("LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1", []string{"LIVE-REPO"}, []string{
 			"repository_source_id=LIVE-REPO", "manifest_path=steps/manifest", "steps_root=steps", "cut_step=gcc-10.5.0",
@@ -730,11 +731,24 @@ func TestDerivePlanDescriptorsExpandsRulesInAuthorityOrder(t *testing.T) {
 		got[2].kind != "LIVE_BOOTSTRAP_SOURCE" || got[3].kind != "LIVE_BOOTSTRAP_SOURCE" || got[4].kind != "NORMALIZED_GIT_ARCHIVE" {
 		t.Fatalf("descriptors = %#v", got)
 	}
+	if !got[0].debianSnapshotRedirect || !got[1].debianSnapshotRedirect {
+		t.Fatalf("Debian redirect policy was not projected: %#v %#v", got[0], got[1])
+	}
 	if got[2].origin != "https://live-bootstrap.stikonas.eu" || got[2].urlPath != "/a.tar" ||
 		got[3].urlPath != "/project-v1.tar.gz" {
 		t.Fatalf("live-bootstrap mirror descriptors = %#v, %#v", got[2], got[3])
 	}
 	for index := range got {
+		if got[index].debianSnapshotRedirect {
+			destination := "/file/" + strings.Repeat("a", 40) + "/" + got[index].filename
+			redirect := map[string]any{
+				"ordinal": json.Number("0"), "status": json.Number("302"),
+				"source_host": "snapshot.debian.org", "destination_host": "snapshot.debian.org",
+				"destination_path": destination,
+			}
+			redirect["row_id"] = objectID("tetra.release.source-redirect-row.v1", redirect, "row_id")
+			got[index].redirects, got[index].terminalPath = []any{redirect}, destination
+		}
 		size := uint64(1)
 		if got[index].expectedBytes != nil {
 			size = *got[index].expectedBytes

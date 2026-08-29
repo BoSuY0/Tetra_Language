@@ -113,6 +113,42 @@ func TestHTTPUnlistedRedirectErrorBindsSanitizedLocation(t *testing.T) {
 	}
 }
 
+func TestValidateDerivedDebianSnapshotRedirectAcceptsBoundedSameHostObjectPath(t *testing.T) {
+	requestURL, err := url.Parse(
+		"https://snapshot.debian.org/archive/debian/20260715T000000Z/pool/main/b/bash/bash_5.2.15-2+b13_amd64.deb",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	destinationURL, err := url.Parse(
+		"https://snapshot.debian.org/file/c3d560d63523ba240e565376b57724de72e89e6b/bash_5.2.15-2%2Bb13_amd64.deb",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !validateDerivedDebianSnapshotRedirect(requestURL, destinationURL, http.StatusFound) {
+		t.Fatal("bounded Debian snapshot redirect rejected")
+	}
+	for name, raw := range map[string]string{
+		"cross-host":       "https://example.invalid/file/c3d560d63523ba240e565376b57724de72e89e6b/bash_5.2.15-2%2Bb13_amd64.deb",
+		"short-object":     "https://snapshot.debian.org/file/c3d560d63523ba240e565376b57724de72e89e6/bash_5.2.15-2%2Bb13_amd64.deb",
+		"uppercase-object": "https://snapshot.debian.org/file/C3D560D63523BA240E565376B57724DE72E89E6B/bash_5.2.15-2%2Bb13_amd64.deb",
+		"wrong-basename":   "https://snapshot.debian.org/file/c3d560d63523ba240e565376b57724de72e89e6b/other.deb",
+		"query":            "https://snapshot.debian.org/file/c3d560d63523ba240e565376b57724de72e89e6b/bash_5.2.15-2%2Bb13_amd64.deb?token=secret",
+	} {
+		mutation, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if validateDerivedDebianSnapshotRedirect(requestURL, mutation, http.StatusFound) {
+			t.Fatalf("accepted %s mutation", name)
+		}
+	}
+	if validateDerivedDebianSnapshotRedirect(requestURL, destinationURL, http.StatusMovedPermanently) {
+		t.Fatal("accepted non-302 Debian snapshot redirect")
+	}
+}
+
 func TestHTTPListedRedirectMismatchErrorBindsSanitizedExpectedAndObservedIdentity(t *testing.T) {
 	requestURL, err := url.Parse(
 		"https://source-user:source-secret@example.com/source.tar.xz?source-token=secret",
@@ -1669,9 +1705,33 @@ func TestParseHistoricalNativeV58Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV59Recipe(t *testing.T) {
+func TestParseHistoricalNativeV59Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v45.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 43 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V59" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+	parameters := recipe.rules[1]["parameters"].([]any)
+	if len(parameters) != 7 || parameters[6] != "archive_root="+liveBootstrapArchiveRoot {
+		t.Fatalf("historical live-bootstrap parameters = %#v", parameters)
+	}
+}
+
+func TestParseActiveCurrentNativeV60Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v46.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1681,15 +1741,19 @@ func TestParseActiveCurrentNativeV59Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 43 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 44 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V59" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V60" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
-	parameters := recipe.rules[1]["parameters"].([]any)
-	if len(parameters) != 7 || parameters[6] != "archive_root="+liveBootstrapArchiveRoot {
-		t.Fatalf("active live-bootstrap parameters = %#v", parameters)
+	debianParameters := recipe.rules[0]["parameters"].([]any)
+	if len(debianParameters) != 9 || debianParameters[8] != "package_redirect_policy=EXACT_SNAPSHOT_FILE_SHA1_BASENAME_V1" {
+		t.Fatalf("active Debian parameters = %#v", debianParameters)
+	}
+	liveParameters := recipe.rules[1]["parameters"].([]any)
+	if len(liveParameters) != 7 || liveParameters[6] != "archive_root="+liveBootstrapArchiveRoot {
+		t.Fatalf("active live-bootstrap parameters = %#v", liveParameters)
 	}
 }
 

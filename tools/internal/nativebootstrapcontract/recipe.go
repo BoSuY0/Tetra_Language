@@ -90,6 +90,8 @@ const (
 	CommandSourceRegistryV43ID = "240de6e4f85122c22db755a62fe8f8b3033d130c7342468674ec4372d3def93b"
 	ExecutableRecipeV45ID      = "0658b0fbb9b2c2e7972ab47adf6266d3f61df5e72e411d9e85d346edc793b9a7"
 	CommandSourceRegistryV44ID = "88e098b7eb466dbc7477231626b646577ffaa45c234d65681988f1d2c508153b"
+	ExecutableRecipeV46ID      = "24c179c435447d2ab595852e47248639be226bcf9dd7f4f330ff17746ef8c1e8"
+	CommandSourceRegistryV45ID = "61f31b943383ebd5ac2aadaf221a3f17f90684d758a640a36d54ee9803bbf084"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -504,6 +506,15 @@ func ValidateExecutableRecipeV45(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v45.schema.json",
 		ExecutableRecipeV45ID, CommandSourceRegistryV44ID,
+	)
+}
+
+// ValidateExecutableRecipeV46 verifies the Native V60 bounded derived Debian
+// snapshot redirect profile and executable topology.
+func ValidateExecutableRecipeV46(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v46.schema.json",
+		ExecutableRecipeV46ID, CommandSourceRegistryV45ID,
 	)
 }
 

@@ -15,10 +15,10 @@ import (
 	"testing"
 )
 
-func TestValidateRecipeAcceptsActiveV59Topology(t *testing.T) {
+func TestValidateRecipeAcceptsActiveV60Topology(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0",
-		"native-bootstrap-recipe.v45.json",
+		"native-bootstrap-recipe.v46.json",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestValidateRecipeAcceptsHistoricalV27Topology(t *testing.T) {
 	}
 }
 
-func TestValidateRecipeAcceptsHistoricalV28ThroughV58Topologies(t *testing.T) {
+func TestValidateRecipeAcceptsHistoricalV28ThroughV59Topologies(t *testing.T) {
 	for _, fixture := range []struct {
 		version, decision string
 		executableVersion uint8
@@ -88,6 +88,7 @@ func TestValidateRecipeAcceptsHistoricalV28ThroughV58Topologies(t *testing.T) {
 		{"42", v56DecisionID, 42},
 		{"43", v57DecisionID, 43},
 		{"44", v58DecisionID, 44},
+		{"45", v59DecisionID, 45},
 	} {
 		raw, err := os.ReadFile(filepath.Join(
 			"..", "..", "..", "docs", "release", "v1_0",
@@ -674,6 +675,38 @@ func TestVerifyAuthenticatesEqualDisjointCandidates(t *testing.T) {
 	} {
 		if len(raw) == 0 || raw[len(raw)-1] == '\n' {
 			t.Fatalf("%s is empty or noncanonical", name)
+		}
+	}
+}
+
+func TestReplayDerivedDebianSnapshotRedirectRejectsUnboundedPaths(t *testing.T) {
+	projection := replayProjection{
+		urlPath: "/archive/debian/20260715T000000Z/pool/main/b/bash/bash_5.2.15-2+b13_amd64.deb",
+	}
+	candidate := func(destinationHost, destinationPath string) map[string]any {
+		redirect := identified("tetra.release.source-redirect-row.v1", map[string]any{
+			"ordinal": 0, "status": 302, "source_host": "snapshot.debian.org",
+			"destination_host": destinationHost, "destination_path": destinationPath,
+		}, "row_id")
+		return map[string]any{
+			"redirect_count": 1, "redirects": []any{redirect},
+			"terminal_host": "snapshot.debian.org", "terminal_path": destinationPath,
+		}
+	}
+	valid := "/file/c3d560d63523ba240e565376b57724de72e89e6b/bash_5.2.15-2%2Bb13_amd64.deb"
+	if _, _, err := replayDerivedDebianSnapshotRedirect(
+		projection, candidate("snapshot.debian.org", valid),
+	); err != nil {
+		t.Fatal(err)
+	}
+	for name, row := range map[string]map[string]any{
+		"host":           candidate("example.invalid", valid),
+		"short-object":   candidate("snapshot.debian.org", "/file/c3d560d63523ba240e565376b57724de72e89e6/bash_5.2.15-2%2Bb13_amd64.deb"),
+		"wrong-basename": candidate("snapshot.debian.org", "/file/c3d560d63523ba240e565376b57724de72e89e6b/other.deb"),
+		"encoded-slash":  candidate("snapshot.debian.org", "/file/c3d560d63523ba240e565376b57724de72e89e6b/bash%2Fbash_5.2.15-2%2Bb13_amd64.deb"),
+	} {
+		if _, _, err := replayDerivedDebianSnapshotRedirect(projection, row); err == nil {
+			t.Fatalf("accepted %s redirect mutation", name)
 		}
 	}
 }
