@@ -54,7 +54,7 @@ class NativeToolchainV58PackagingProvenanceAuthorityTest(unittest.TestCase):
         identities = json.loads(
             (ROOT / "tools/internal/nativebootstrapcontract/identity-registry.json").read_bytes()
         )
-        self.assertEqual(len(identities), 198)
+        self.assertEqual(len(identities), 200)
         for relative in (self.module.RECIPE_SCHEMA, self.module.REGISTRY_SCHEMA):
             schema = json.loads(self.outputs[relative])
             self.assertFalse(schema["additionalProperties"])
@@ -156,7 +156,7 @@ class NativeToolchainV58PackagingProvenanceAuthorityTest(unittest.TestCase):
         self.assertFalse(selected["network_policy_changed"])
         self.assertFalse(selected["source_archive_bytes_or_digest_changed"])
 
-    def test_active_surfaces_select_v58_and_replay_v57(self):
+    def test_active_surfaces_replay_v58_after_v59_successor(self):
         producer = (ROOT / "tools/cmd/capture-native-bootstrap-sources/main.go").read_text()
         runner = (ROOT / "tools/cmd/run-native-bootstrap-source-capture/main.go").read_text()
         verifier = (ROOT / "tools/internal/nativebootstrapverify/verify.go").read_text()
@@ -165,9 +165,13 @@ class NativeToolchainV58PackagingProvenanceAuthorityTest(unittest.TestCase):
         self.assertIn("contract.ValidateExecutableRecipeV43", producer)
         self.assertIn("stageReaderBounded", producer)
         self.assertIn("pep740StableCoreSHA256", producer)
+        self.assertIn("native-bootstrap-recipe.v45.json", runner)
         self.assertIn("native-bootstrap-recipe.v44.json", runner)
         self.assertIn("native-bootstrap-recipe.v43.json", runner)
+        self.assertIn("native-toolchain-v59/source-intel", runner)
         self.assertIn("native-toolchain-v58/source-intel", runner)
+
+        self.assertIn('"TD-010F-A8-PRODUCT-CAPSULE-V59"', verifier)
         self.assertIn('"TD-010F-A8-PRODUCT-CAPSULE-V58"', verifier)
         self.assertIn("v57DecisionID", verifier)
         self.assertIn("contract.ValidateExecutableRecipeV44", verifier)

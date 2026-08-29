@@ -88,6 +88,8 @@ const (
 	CommandSourceRegistryV42ID = "d0c6bb05d45ef36c29a191ff7e6b217dabee4ea39cf86ba4ec4303c74ca0e861"
 	ExecutableRecipeV44ID      = "a5d6c6695bc724818283d225f024bab55c0f88c39634cc3fa6645174546c7cf5"
 	CommandSourceRegistryV43ID = "240de6e4f85122c22db755a62fe8f8b3033d130c7342468674ec4372d3def93b"
+	ExecutableRecipeV45ID      = "0658b0fbb9b2c2e7972ab47adf6266d3f61df5e72e411d9e85d346edc793b9a7"
+	CommandSourceRegistryV44ID = "88e098b7eb466dbc7477231626b646577ffaa45c234d65681988f1d2c508153b"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -493,6 +495,15 @@ func ValidateExecutableRecipeV44(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v44.schema.json",
 		ExecutableRecipeV44ID, CommandSourceRegistryV43ID,
+	)
+}
+
+// ValidateExecutableRecipeV45 verifies the Native V59 exact live-bootstrap
+// archive-root binding and executable topology.
+func ValidateExecutableRecipeV45(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v45.schema.json",
+		ExecutableRecipeV45ID, CommandSourceRegistryV44ID,
 	)
 }
 

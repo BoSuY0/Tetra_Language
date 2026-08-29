@@ -139,7 +139,7 @@ func derivePlanDescriptors(recipe recipeModel, staged []stagedObject, byDigest m
 			}
 		case "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1":
 			repositoryRoot := rootByID[parameters["repository_source_id"]]
-			artifacts, err := deriveLiveBootstrapClosure(rawByID[repositoryRoot.sourceID], parameters["manifest_path"], parameters["steps_root"], parameters["cut_step"], parameters["mirror_origin"])
+			artifacts, err := deriveLiveBootstrapClosure(rawByID[repositoryRoot.sourceID], parameters["archive_root"], parameters["manifest_path"], parameters["steps_root"], parameters["cut_step"], parameters["mirror_origin"])
 			if err != nil {
 				return nil, err
 			}

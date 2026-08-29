@@ -374,7 +374,7 @@ func TestDeriveOfficialLiveBootstrapClosureWhenRequested(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := "live-bootstrap-9a268c4c39cae952b268bc86da342be2175f03d4"
-	closure, err := deriveLiveBootstrapClosure(raw, root+"/steps/manifest", root+"/steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
+	closure, err := deriveLiveBootstrapClosure(raw, root, "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,12 +436,41 @@ func TestDeriveLiveBootstrapClosureStopsAtCutAndUsesExactHTTPSMirror(t *testing.
 		"steps/gcc-10.5.0/sources": []byte("f https://mirror.invalid/gcc.tar.xz " + testSHA('2') + "\n"),
 		"steps/gcc-15.2.0/sources": []byte("f https://mirror.invalid/future.tar.xz " + testSHA('3') + "\n"),
 	})
-	got, err := deriveLiveBootstrapClosure(repository, "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
+	got, err := deriveLiveBootstrapClosure(repository, "", "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 || got[0].URL != "https://live-bootstrap.stikonas.eu/a.tar" || got[1].Filename != "gcc.tar.xz" {
 		t.Fatalf("closure = %#v", got)
+	}
+}
+
+func TestDeriveLiveBootstrapClosureStripsOnlyBoundArchiveRoot(t *testing.T) {
+	repository := makeTar(t, map[string][]byte{
+		liveBootstrapArchiveRoot + "/steps/manifest":     []byte("build: seed\nbuild: gcc-10.5.0\n"),
+		liveBootstrapArchiveRoot + "/steps/seed/sources": []byte("f https://mirror.invalid/seed.tar " + testSHA('1') + "\n"),
+	})
+	got, err := deriveLiveBootstrapClosure(repository, liveBootstrapArchiveRoot, "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Filename != "seed.tar" {
+		t.Fatalf("closure = %#v", got)
+	}
+
+	wrongRoot := makeTar(t, map[string][]byte{
+		"wrong/steps/manifest": []byte("build: gcc-10.5.0\n"),
+	})
+	if _, err := deriveLiveBootstrapClosure(wrongRoot, liveBootstrapArchiveRoot, "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu"); err == nil || err.Error() != "live-bootstrap archive member outside bound root" {
+		t.Fatalf("wrong root error = %v", err)
+	}
+
+	mixedRoot := makeTar(t, map[string][]byte{
+		liveBootstrapArchiveRoot + "/steps/manifest": []byte("build: gcc-10.5.0\n"),
+		"outside": []byte("forbidden\n"),
+	})
+	if _, err := deriveLiveBootstrapClosure(mixedRoot, liveBootstrapArchiveRoot, "steps/manifest", "steps", "gcc-10.5.0", "https://live-bootstrap.stikonas.eu"); err == nil || err.Error() != "live-bootstrap archive member outside bound root" {
+		t.Fatalf("mixed root error = %v", err)
 	}
 }
 

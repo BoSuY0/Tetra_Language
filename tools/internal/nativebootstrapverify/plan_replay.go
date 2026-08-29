@@ -143,7 +143,7 @@ func replayCandidateExpansion(rootFD int, recipe, candidate map[string]any) erro
 			if err != nil {
 				return err
 			}
-			artifacts, err := deriveLiveBootstrapClosure(repository, parameters["manifest_path"], parameters["steps_root"], parameters["cut_step"], parameters["mirror_origin"])
+			artifacts, err := deriveLiveBootstrapClosure(repository, parameters["archive_root"], parameters["manifest_path"], parameters["steps_root"], parameters["cut_step"], parameters["mirror_origin"])
 			if err != nil {
 				return err
 			}
