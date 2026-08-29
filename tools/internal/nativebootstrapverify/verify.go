@@ -22,50 +22,52 @@ import (
 )
 
 const (
-	decisionID            = "TD-010F-A8-PRODUCT-CAPSULE-V14"
-	v16DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V16"
-	v18DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V18"
-	v20DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V20"
-	v21DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V21"
-	v22DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V22"
-	v23DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V23"
-	v24DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V24"
-	v25DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V25"
-	v26DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V26"
-	v27DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V27"
-	v28DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V28"
-	v29DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V29"
-	v30DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V30"
-	v31DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V31"
-	v32DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V32"
-	v33DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V33"
-	v34DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V34"
-	v35DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V35"
-	v36DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V36"
-	v37DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V37"
-	v38DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V38"
-	v39DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V39"
-	v40DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V40"
-	v41DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V41"
-	v42DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V42"
-	v43DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V43"
-	v44DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V44"
-	v45DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V45"
-	v46DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V46"
-	v47DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V47"
-	v48DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V48"
-	v49DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V49"
-	v50DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V50"
-	v51DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V51"
-	v52DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V52"
-	v53DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V53"
-	v54DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V54"
-	v55DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V55"
-	v56DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V56"
-	activeDecisionID      = "TD-010F-A8-PRODUCT-CAPSULE-V57"
-	dynamicPEP740MaxBytes = uint64(16 << 20)
-	dynamicPEP740CoreSHA  = "9a5673890f36887ec0f26e7d3875fcdd7f53e96519ab1f0f9556cd7d3f8e911b"
-	maxContractBytes      = 256 << 20
+	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V14"
+	v16DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V16"
+	v18DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V18"
+	v20DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V20"
+	v21DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V21"
+	v22DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V22"
+	v23DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V23"
+	v24DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V24"
+	v25DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V25"
+	v26DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V26"
+	v27DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V27"
+	v28DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V28"
+	v29DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V29"
+	v30DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V30"
+	v31DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V31"
+	v32DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V32"
+	v33DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V33"
+	v34DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V34"
+	v35DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V35"
+	v36DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V36"
+	v37DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V37"
+	v38DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V38"
+	v39DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V39"
+	v40DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V40"
+	v41DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V41"
+	v42DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V42"
+	v43DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V43"
+	v44DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V44"
+	v45DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V45"
+	v46DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V46"
+	v47DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V47"
+	v48DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V48"
+	v49DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V49"
+	v50DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V50"
+	v51DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V51"
+	v52DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V52"
+	v53DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V53"
+	v54DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V54"
+	v55DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V55"
+	v56DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V56"
+	v57DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V57"
+	activeDecisionID        = "TD-010F-A8-PRODUCT-CAPSULE-V58"
+	dynamicPEP740MaxBytes   = uint64(16 << 20)
+	markupSafePEP740CoreSHA = "9a5673890f36887ec0f26e7d3875fcdd7f53e96519ab1f0f9556cd7d3f8e911b"
+	packagingPEP740CoreSHA  = "bba2287b34d7d9b4f5adce5bb0d8179d53a0d50d9abf17f57f76d82e1eede212"
+	maxContractBytes        = 256 << 20
 )
 
 type Inputs struct {
@@ -124,7 +126,7 @@ func verify(inputs Inputs, requireActive bool) (Outputs, error) {
 	if requireActive && !authority.active {
 		return Outputs{}, classified(
 			"NATIVE_SCHEMA_MISMATCH",
-			errors.New("active V57 recipe successor required"),
+			errors.New("active V58 recipe successor required"),
 		)
 	}
 	intel, err := validateReceipt(
@@ -209,13 +211,21 @@ func validateRecipe(
 	}
 	var authority recipeAuthority
 	switch stringValue(value, "schema") {
-	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v43.schema.json":
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v44.schema.json":
 		authority = recipeAuthority{
 			decisionID: activeDecisionID, planDecisionID: activeDecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v44",
+			registryDomain:    "tetra.release.native-command-source-registry.v43",
+			verifierRowID:     "3c9f7722738c105cf8a9514dfec0b7f46a6ef4b1cacb61c3c90cfdab07bf95fa",
+			executableVersion: 44, active: true,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v43.schema.json":
+		authority = recipeAuthority{
+			decisionID: v57DecisionID, planDecisionID: v57DecisionID,
 			recipeDomain:      "tetra.release.native-bootstrap-recipe.v43",
 			registryDomain:    "tetra.release.native-command-source-registry.v42",
 			verifierRowID:     "b85a73b85cb4fb96aa212c81a72a53a3c537a67d40393b6d038c24dbc1e1fc95",
-			executableVersion: 43, active: true,
+			executableVersion: 43,
 		}
 	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v42.schema.json":
 		authority = recipeAuthority{
@@ -569,6 +579,8 @@ func validateRecipe(
 	if authority.executableVersion != 0 {
 		var executableErr error
 		switch authority.executableVersion {
+		case 44:
+			executableErr = contract.ValidateExecutableRecipeV44(value, projectedSourceLock(plan))
 		case 43:
 			executableErr = contract.ValidateExecutableRecipeV43(value, projectedSourceLock(plan))
 		case 42:
@@ -743,7 +755,7 @@ func projectedSourceLock(plan map[string]any) map[string]any {
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case activeDecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case activeDecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -1031,20 +1043,34 @@ func validateDigestSet(value map[string]any) error {
 }
 
 func isDynamicPEP740AuthenticationObject(source, object map[string]any) bool {
-	return stringValue(source, "source_id") == "SL-MARKUPSAFE-3_0_3" &&
-		stringValue(source, "authentication_mode") == "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" &&
-		integerValue(source, "expected_size") == 80313 &&
-		stringValue(source, "sha256") == "722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698" &&
-		stringValue(object, "object_id") == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
-		stringValue(object, "kind") == "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" &&
-		stringValue(object, "origin") == "https://pypi.org" &&
-		stringValue(object, "path") == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
-		integerValue(object, "bytes") == dynamicPEP740MaxBytes &&
-		stringValue(object, "sha256") == dynamicPEP740CoreSHA &&
-		stringValue(object, "verification_profile") == "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1"
+	if stringValue(source, "authentication_mode") != "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" {
+		return false
+	}
+	if stringValue(object, "kind") != "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" ||
+		stringValue(object, "origin") != "https://pypi.org" ||
+		integerValue(object, "bytes") != dynamicPEP740MaxBytes ||
+		stringValue(object, "verification_profile") != "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" {
+		return false
+	}
+	switch stringValue(source, "source_id") {
+	case "SL-MARKUPSAFE-3_0_3":
+		return integerValue(source, "expected_size") == 80313 &&
+			stringValue(source, "sha256") == "722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698" &&
+			stringValue(object, "object_id") == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
+			stringValue(object, "path") == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
+			stringValue(object, "sha256") == markupSafePEP740CoreSHA
+	case "SL-PACKAGING-26_2":
+		return integerValue(source, "expected_size") == 228134 &&
+			stringValue(source, "sha256") == "ff452ff5a3e828ce110190feff1178bb1f2ea2281fa2075aadb987c2fb221661" &&
+			stringValue(object, "object_id") == "AUTH-PACKAGING-26_2-PROVENANCE" &&
+			stringValue(object, "path") == "/integrity/packaging/26.2/packaging-26.2.tar.gz/provenance" &&
+			stringValue(object, "sha256") == packagingPEP740CoreSHA
+	default:
+		return false
+	}
 }
 
-func receiptHasDynamicPEP740Authority(receipt receiptModel) bool {
+func receiptDynamicPEP740AuthorityCount(receipt receiptModel) int {
 	count := 0
 	for _, raw := range receipt.sourceRows {
 		capture := raw.(map[string]any)
@@ -1056,7 +1082,7 @@ func receiptHasDynamicPEP740Authority(receipt receiptModel) bool {
 			}
 		}
 	}
-	return count == 1
+	return count
 }
 
 func pep740StableCoreSHA256(raw []byte) (string, error) {
@@ -1105,8 +1131,8 @@ func pep740StableCoreSHA256(raw []byte) (string, error) {
 	return digestBytes(mustCanonical(root)), nil
 }
 
-func normalizedDigestEvidence(value map[string]any, dynamicBinding map[string]any) ([]byte, error) {
-	if dynamicBinding == nil {
+func normalizedDigestEvidence(value map[string]any, dynamicBindings map[string]map[string]any) ([]byte, error) {
+	if len(dynamicBindings) == 0 {
 		return mustCanonical(value), nil
 	}
 	normalized := cloneMap(value)
@@ -1114,21 +1140,23 @@ func normalizedDigestEvidence(value map[string]any, dynamicBinding map[string]an
 	if !ok {
 		return nil, errors.New("digest set rows absent")
 	}
-	dynamicPath := stringValue(dynamicBinding, "path")
-	found := 0
-	for _, raw := range rows {
-		row := raw.(map[string]any)
-		if stringValue(row, "path") != dynamicPath {
-			continue
+	for core, binding := range dynamicBindings {
+		dynamicPath := stringValue(binding, "path")
+		found := 0
+		for _, raw := range rows {
+			row := raw.(map[string]any)
+			if stringValue(row, "path") != dynamicPath {
+				continue
+			}
+			found++
+			row["path"] = "sha256/" + core[:2] + "/" + core
+			row["bytes"] = dynamicPEP740MaxBytes
+			row["sha256"] = core
+			row["object_id"] = core
 		}
-		found++
-		row["path"] = "sha256/" + dynamicPEP740CoreSHA[:2] + "/" + dynamicPEP740CoreSHA
-		row["bytes"] = dynamicPEP740MaxBytes
-		row["sha256"] = dynamicPEP740CoreSHA
-		row["object_id"] = dynamicPEP740CoreSHA
-	}
-	if found != 1 {
-		return nil, errors.New("dynamic PEP 740 digest row cardinality mismatch")
+		if found != 1 {
+			return nil, errors.New("dynamic PEP 740 digest row cardinality mismatch")
+		}
 	}
 	sort.Slice(rows, func(left, right int) bool {
 		leftRow := rows[left].(map[string]any)
@@ -1165,7 +1193,7 @@ func verifyCAS(rootFD int, receipt receiptModel) ([]byte, error) {
 	}
 	byPath := map[string]map[string]any{}
 	byDigest := map[string]map[string]any{}
-	var dynamicBinding map[string]any
+	dynamicBindings := map[string]map[string]any{}
 	previousKey := ""
 	for _, raw := range objects {
 		binding, ok := raw.(map[string]any)
@@ -1185,14 +1213,23 @@ func verifyCAS(rootFD int, receipt receiptModel) ([]byte, error) {
 			return nil, classified("CAPTURE_CAS_MISMATCH", fmt.Errorf("CAS object mismatch: %s", name))
 		}
 		if stringValue(binding, "object_kind") == "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" {
-			if dynamicBinding != nil {
-				return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 CAS object duplicate"))
+			if integerValue(binding, "bytes") == 0 || integerValue(binding, "bytes") > dynamicPEP740MaxBytes {
+				return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 CAS object outside bound"))
 			}
-			dynamicBinding = binding
+			raw, readErr := readRegularAt(rootFD, name, int64(dynamicPEP740MaxBytes))
+			stableCore, coreErr := pep740StableCoreSHA256(raw)
+			if readErr != nil || coreErr != nil {
+				return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 CAS object invalid"))
+			}
+			if _, duplicate := dynamicBindings[stableCore]; duplicate {
+				return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 stable core duplicate"))
+			}
+			dynamicBindings[stableCore] = binding
 		}
 		byPath[name] = binding
 		byDigest[stringValue(binding, "sha256")] = binding
 	}
+	usedDynamicCores := map[string]struct{}{}
 	for _, raw := range receipt.sourceRows {
 		capture := raw.(map[string]any)
 		binding := capture["object_binding"].(map[string]any)
@@ -1204,17 +1241,13 @@ func verifyCAS(rootFD int, receipt receiptModel) ([]byte, error) {
 		for _, rawObject := range authenticationObjects {
 			object := rawObject.(map[string]any)
 			if isDynamicPEP740AuthenticationObject(row, object) {
-				if dynamicBinding == nil || integerValue(dynamicBinding, "bytes") == 0 ||
+				stableCore := stringValue(object, "sha256")
+				dynamicBinding, exists := dynamicBindings[stableCore]
+				if !exists || integerValue(dynamicBinding, "bytes") == 0 ||
 					integerValue(dynamicBinding, "bytes") > integerValue(object, "bytes") {
 					return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("bounded PEP 740 object absent from CAS"))
 				}
-				raw, readErr := readRegularAt(
-					rootFD, stringValue(dynamicBinding, "path"), int64(dynamicPEP740MaxBytes),
-				)
-				stableCore, coreErr := pep740StableCoreSHA256(raw)
-				if readErr != nil || coreErr != nil || stableCore != stringValue(object, "sha256") {
-					return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("bounded PEP 740 stable core mismatch"))
-				}
+				usedDynamicCores[stableCore] = struct{}{}
 				continue
 			}
 			casObject, exists := byDigest[stringValue(object, "sha256")]
@@ -1223,8 +1256,8 @@ func verifyCAS(rootFD int, receipt receiptModel) ([]byte, error) {
 			}
 		}
 	}
-	if dynamicBinding != nil && !receiptHasDynamicPEP740Authority(receipt) {
-		return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 CAS object lacks authority"))
+	if len(dynamicBindings) != len(usedDynamicCores) || receiptDynamicPEP740AuthorityCount(receipt) != len(dynamicBindings) {
+		return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 CAS object authority mismatch"))
 	}
 	digestRows, _ := arrayValue(receipt.digestSet, "rows")
 	if len(digestRows) != len(objects) {
@@ -1240,7 +1273,7 @@ func verifyCAS(rootFD int, receipt receiptModel) ([]byte, error) {
 			return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("digest set and CAS order mismatch"))
 		}
 	}
-	return normalizedDigestEvidence(receipt.digestSet, dynamicBinding)
+	return normalizedDigestEvidence(receipt.digestSet, dynamicBindings)
 }
 
 func authenticateCandidate(candidate map[string]any) (map[string]any, []map[string]any, error) {

@@ -56,192 +56,197 @@ import (
 )
 
 const (
-	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V57"
-	commandRegistryID      = contract.CommandSourceRegistryV42ID
-	commandRowID           = "702f074899708543b576b1afc5236a1b1717cf68cfd1c5c4de889c77d744fe2a"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v43.schema.json"
-	v56DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V56"
-	v56RegistryID          = contract.CommandSourceRegistryV41ID
-	v56CommandRowID        = "176a36bcfbdd8ddd8c8b0b11a619dc7668c2dd715062c2ba54072ca0c46cfedd"
-	v56RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v42.schema.json"
-	v55DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V55"
-	v55RegistryID          = contract.CommandSourceRegistryV40ID
-	v55CommandRowID        = "2c80e56ec31458b3e8593dd04413d6068b7cd04b419dd3b579e6263d5ecd9520"
-	v55RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v41.schema.json"
-	v54DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V54"
-	v54RegistryID          = contract.CommandSourceRegistryV39ID
-	v54CommandRowID        = "5888c247aedf09536c30a0a1f3d7f3a2808cf3fcaa92c081f504144ae5f422c9"
-	v54RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v40.schema.json"
-	v53DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V53"
-	v53RegistryID          = contract.CommandSourceRegistryV38ID
-	v53CommandRowID        = "e03b5f5a659ef528151c18d1777a4ed4a2a51dd8e0ebacc8993db45a057ba5b1"
-	v53RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v39.schema.json"
-	v52DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V52"
-	v52RegistryID          = contract.CommandSourceRegistryV37ID
-	v52CommandRowID        = "15ce887087496c92449681d428fbe7c758f09db6ce5cd24f3ba705894af7a14e"
-	v52RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v38.schema.json"
-	v51DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V51"
-	v51RegistryID          = contract.CommandSourceRegistryV36ID
-	v51CommandRowID        = "cf323a0f1319bfb24c96b23e09fb2cbee58b5ab7ebf153ce8ff6bc3c64828dbe"
-	v51RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v37.schema.json"
-	v50DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V50"
-	v50RegistryID          = contract.CommandSourceRegistryV35ID
-	v50CommandRowID        = "79c04a69f7983f0c4ce899c5801b072bab3266b0eea5220190c619198c6fa8e0"
-	v50RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v36.schema.json"
-	v49DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V49"
-	v49RegistryID          = contract.CommandSourceRegistryV34ID
-	v49CommandRowID        = "382e86ea22ae46d2e3cbf2e08a629ed186b02415de5dce4922be9a75f1f56b29"
-	v49RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v35.schema.json"
-	v48DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V48"
-	v48RegistryID          = contract.CommandSourceRegistryV33ID
-	v48CommandRowID        = "2537f14fd5673f9c087ff8204e8dec97d52dd3fabb1c764f2babca19b5fb490d"
-	v48RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v34.schema.json"
-	v47DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V47"
-	v47RegistryID          = contract.CommandSourceRegistryV32ID
-	v47CommandRowID        = "d436c57f99a9de51a45c92149f5a7e74328bb1efdbe77be45105f40939f75fd9"
-	v47RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v33.schema.json"
-	v46DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V46"
-	v46RegistryID          = contract.CommandSourceRegistryV31ID
-	v46CommandRowID        = "cf5f40cbfd58be658f73e06ca06b84c0a79c8a1bdc326d4347cc34f0e29c0903"
-	v46RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v32.schema.json"
-	v45DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V45"
-	v45RegistryID          = contract.CommandSourceRegistryV30ID
-	v45CommandRowID        = "37820800fbdc1ba5fa51a19bf8ee5f0ceba48d5dd15c3880ca24c504b53da64b"
-	v45RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v31.schema.json"
-	v44DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V44"
-	v44RegistryID          = contract.CommandSourceRegistryV29ID
-	v44CommandRowID        = "85b7affc7fd1b32d9a6106c121fd3700ca8ad128178fb9a1fd88fc33646e2081"
-	v44RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v30.schema.json"
-	v43DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V43"
-	v43RegistryID          = contract.CommandSourceRegistryV28ID
-	v43CommandRowID        = "eae6576b0229d904f36bedfa6071894933cd98b33367effc8f9eba8110a995c1"
-	v43RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v29.schema.json"
-	v42DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V42"
-	v42RegistryID          = contract.CommandSourceRegistryV27ID
-	v42CommandRowID        = "c719f24f17b9a8eef2d04e9be1e57ed829a3b7500cfd731299d9bb4ce031edea"
-	v42RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v28.schema.json"
-	v41DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V41"
-	v41RegistryID          = contract.CommandSourceRegistryV26ID
-	v41CommandRowID        = "3dde449daefd52abd038eacdb86b2744072d2f830d01e2f41d974d19a3b1d315"
-	v41RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v27.schema.json"
-	v40DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V40"
-	v40RegistryID          = contract.CommandSourceRegistryV25ID
-	v40CommandRowID        = "1c904051556256d9ec6bc0e6a423d1b39d1c448a47c4b63a30a39f5290abcb3f"
-	v40RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v26.schema.json"
-	v39DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V39"
-	v39RegistryID          = contract.CommandSourceRegistryV24ID
-	v39CommandRowID        = "724162e67b2870ce0a28aa33d8d9ba380ebc8842354b97631aa41f6e6efc3178"
-	v39RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v25.schema.json"
-	v38DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V38"
-	v38RegistryID          = contract.CommandSourceRegistryV23ID
-	v38CommandRowID        = "8421d3cb9cc3b90d8427e270a3791127f543e2d259fc012d9e88f4ad419a0ce5"
-	v38RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v24.schema.json"
-	v37DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V37"
-	v37RegistryID          = contract.CommandSourceRegistryV22ID
-	v37CommandRowID        = "215b4afbe2f85293e78dc2e1e283a039b356c5931f6148280a26bcbb882ea936"
-	v37RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v23.schema.json"
-	v36DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V36"
-	v36RegistryID          = contract.CommandSourceRegistryV21ID
-	v36CommandRowID        = "921d5d08c680687141a8cf49ed5feb13d369b5c868fb88191ab370eeb79e9a92"
-	v36RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v22.schema.json"
-	v35DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V35"
-	v35RegistryID          = contract.CommandSourceRegistryV20ID
-	v35CommandRowID        = "706d55305806e61e68b52d3369424a230d351047eea62a747086a44a386e8f9b"
-	v35RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v21.schema.json"
-	v34DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V34"
-	v34RegistryID          = contract.CommandSourceRegistryV19ID
-	v34CommandRowID        = "b4fac2adfb49eb86c3c1abb8c3a3fe9bef555e99032d78b595f1703db85f2af4"
-	v34RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v20.schema.json"
-	v33DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V33"
-	v33RegistryID          = contract.CommandSourceRegistryV18ID
-	v33CommandRowID        = "e6878995da3950409586e6ef1101555379fb3870eb597af9a34642534cf7783c"
-	v33RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v19.schema.json"
-	v32DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V32"
-	v32RegistryID          = contract.CommandSourceRegistryV17ID
-	v32CommandRowID        = "958fb2cbe9f934744aeae6187a53e934c68b6423797004e9b6f94f551d5e414d"
-	v32RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v18.schema.json"
-	v31DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V31"
-	v31RegistryID          = contract.CommandSourceRegistryV16ID
-	v31CommandRowID        = "b02d85e65bc7966d74025ba3d686b2febd56b01aae05df0bbbd5e8574c027cbd"
-	v31RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v17.schema.json"
-	v30DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V30"
-	v30RegistryID          = contract.CommandSourceRegistryV15ID
-	v30CommandRowID        = "b59248708d03b4343a154accfb2b15ebf7bc097b65fd6b6990d9e0ab69172462"
-	v30RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v16.schema.json"
-	v29DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V29"
-	v29RegistryID          = contract.CommandSourceRegistryV14ID
-	v29CommandRowID        = "4e1610033cf8c8589f43e3cbc6fcaf51488048ee13cfca1416850960f1c9a5ef"
-	v29RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v15.schema.json"
-	v28DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V28"
-	v28RegistryID          = contract.CommandSourceRegistryV13ID
-	v28CommandRowID        = "42574f1f556b19cabdd3fa23d4fbb6d9d6d5274ac7e5375fde99855508bc707b"
-	v28RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v14.schema.json"
-	v27DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V27"
-	v27RegistryID          = contract.CommandSourceRegistryV12ID
-	v27CommandRowID        = "065ee0e87f71fe1e06dd095132b46e1a71f4993e77ca189d4d355cd09e39a6c3"
-	v27RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v13.schema.json"
-	v26DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V26"
-	v26RegistryID          = contract.CommandSourceRegistryV11ID
-	v26CommandRowID        = "e5db740eecec8cc97ecdd2d9deef837413ea30911a6a345d13f2b9eaddc8e3e3"
-	v26RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v12.schema.json"
-	v25DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V25"
-	v25RegistryID          = contract.CommandSourceRegistryV10ID
-	v25CommandRowID        = "7afeaf233f0b806a917373691beee9d2323d0479ecf144080a1114e1d1aa6072"
-	v25RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v11.schema.json"
-	v24DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V24"
-	v24RegistryID          = contract.CommandSourceRegistryV9ID
-	v24CommandRowID        = "463d1b42db8c0e4d78a5c21a75117b8854a6fddf745064d6fa30e697301fe64d"
-	v24RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v10.schema.json"
-	v23DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V23"
-	v23RegistryID          = contract.CommandSourceRegistryV8ID
-	v23CommandRowID        = "9b0ded5a8b177fbd3b086f5c0384b75be922175cca19080379ad361bcf59fc75"
-	v23RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v9.schema.json"
-	v22DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V22"
-	v22RegistryID          = contract.CommandSourceRegistryV7ID
-	v22CommandRowID        = "957112cbb380597bee0203f6b258c2d2732c6862a6a305a22ed8a46e4b9d3950"
-	v22RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v8.schema.json"
-	v21DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V21"
-	v21RegistryID          = contract.CommandSourceRegistryV6ID
-	v21CommandRowID        = "0338dd6d268f67421ce619c48484fc2a893da29041249ea99a90d830c63dfe84"
-	v21RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v7.schema.json"
-	v20DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V20"
-	v20RegistryID          = contract.CommandSourceRegistryV5ID
-	v20CommandRowID        = "8cbda0f07447fac7b32ef2349c0eb0ddbe88667540a60836feca8740b8bec759"
-	v20RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v6.schema.json"
-	v18DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V18"
-	v18RegistryID          = contract.CommandSourceRegistryV4ID
-	v18CommandRowID        = "f36f33bdc971a9d0fe4db57339c4e8d6c9477095402f700d23fa31d8c9147dfb"
-	v18RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v5.schema.json"
-	v16DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V16"
-	v16RegistryID          = contract.CommandSourceRegistryV3ID
-	v16CommandRowID        = "2e2ee7a8176e24709d1ee0c7e4d222c9d2f1189dca04bec61a571b8181f583ed"
-	v16RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v4.schema.json"
-	legacyDecisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V14"
-	legacyRegistryID       = "98e9b73ffa16db58eeebad79f22abbda8bc1f17641d3b31f12b4475e3da35439"
-	legacyCommandRowID     = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
-	legacyRecipeSchema     = releaseSchemaPrefix + "native-bootstrap-recipe.v3.schema.json"
-	recipeByteLimit        = 256 << 20
-	trustByteLimit         = 16 << 20
-	aggregateByteLimit     = uint64(68719476736)
-	dynamicPEP740MaxBytes  = uint64(16 << 20)
-	dynamicPEP740CoreSHA   = "9a5673890f36887ec0f26e7d3875fcdd7f53e96519ab1f0f9556cd7d3f8e911b"
-	frozenCABytes          = 185859
-	frozenCASHA256         = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
-	frozenDebianKeyLen     = 55918
-	frozenDebianKeySHA     = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
-	sourceCaptureUserAgent = "Tetra-Native-Source-Capture/1.0"
-	frozenInReleaseLen     = 151075
-	frozenInReleaseSHA     = "77737fa4b34f2693e982cc9ee35736816c35a7778fc2d326cc1bbf5b301fe1aa"
-	debianSignerOne        = "4CB50190207B4758A3F73A796ED0E7B82643E131"
-	debianSignerTwo        = "4D64FEC119C2029067D6E791F8D2585B8783D481"
-	oTmpfile               = 0x410000
-	atEmptyPath            = 0x1000
-	fGetSeals              = 1034
-	fSealSeal              = 0x0001
-	fSealShrink            = 0x0002
-	fSealGrow              = 0x0004
-	fSealWrite             = 0x0008
+	releaseSchemaPrefix     = "https://tetra-lang.org/schemas/release/"
+	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V58"
+	commandRegistryID       = contract.CommandSourceRegistryV43ID
+	commandRowID            = "23bbea54af5187a3d4e911fffed28ec0adb12bd7f122da39073b75fa943a994b"
+	recipeSchema            = releaseSchemaPrefix + "native-bootstrap-recipe.v44.schema.json"
+	v57DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V57"
+	v57RegistryID           = contract.CommandSourceRegistryV42ID
+	v57CommandRowID         = "702f074899708543b576b1afc5236a1b1717cf68cfd1c5c4de889c77d744fe2a"
+	v57RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v43.schema.json"
+	v56DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V56"
+	v56RegistryID           = contract.CommandSourceRegistryV41ID
+	v56CommandRowID         = "176a36bcfbdd8ddd8c8b0b11a619dc7668c2dd715062c2ba54072ca0c46cfedd"
+	v56RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v42.schema.json"
+	v55DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V55"
+	v55RegistryID           = contract.CommandSourceRegistryV40ID
+	v55CommandRowID         = "2c80e56ec31458b3e8593dd04413d6068b7cd04b419dd3b579e6263d5ecd9520"
+	v55RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v41.schema.json"
+	v54DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V54"
+	v54RegistryID           = contract.CommandSourceRegistryV39ID
+	v54CommandRowID         = "5888c247aedf09536c30a0a1f3d7f3a2808cf3fcaa92c081f504144ae5f422c9"
+	v54RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v40.schema.json"
+	v53DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V53"
+	v53RegistryID           = contract.CommandSourceRegistryV38ID
+	v53CommandRowID         = "e03b5f5a659ef528151c18d1777a4ed4a2a51dd8e0ebacc8993db45a057ba5b1"
+	v53RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v39.schema.json"
+	v52DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V52"
+	v52RegistryID           = contract.CommandSourceRegistryV37ID
+	v52CommandRowID         = "15ce887087496c92449681d428fbe7c758f09db6ce5cd24f3ba705894af7a14e"
+	v52RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v38.schema.json"
+	v51DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V51"
+	v51RegistryID           = contract.CommandSourceRegistryV36ID
+	v51CommandRowID         = "cf323a0f1319bfb24c96b23e09fb2cbee58b5ab7ebf153ce8ff6bc3c64828dbe"
+	v51RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v37.schema.json"
+	v50DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V50"
+	v50RegistryID           = contract.CommandSourceRegistryV35ID
+	v50CommandRowID         = "79c04a69f7983f0c4ce899c5801b072bab3266b0eea5220190c619198c6fa8e0"
+	v50RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v36.schema.json"
+	v49DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V49"
+	v49RegistryID           = contract.CommandSourceRegistryV34ID
+	v49CommandRowID         = "382e86ea22ae46d2e3cbf2e08a629ed186b02415de5dce4922be9a75f1f56b29"
+	v49RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v35.schema.json"
+	v48DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V48"
+	v48RegistryID           = contract.CommandSourceRegistryV33ID
+	v48CommandRowID         = "2537f14fd5673f9c087ff8204e8dec97d52dd3fabb1c764f2babca19b5fb490d"
+	v48RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v34.schema.json"
+	v47DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V47"
+	v47RegistryID           = contract.CommandSourceRegistryV32ID
+	v47CommandRowID         = "d436c57f99a9de51a45c92149f5a7e74328bb1efdbe77be45105f40939f75fd9"
+	v47RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v33.schema.json"
+	v46DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V46"
+	v46RegistryID           = contract.CommandSourceRegistryV31ID
+	v46CommandRowID         = "cf5f40cbfd58be658f73e06ca06b84c0a79c8a1bdc326d4347cc34f0e29c0903"
+	v46RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v32.schema.json"
+	v45DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V45"
+	v45RegistryID           = contract.CommandSourceRegistryV30ID
+	v45CommandRowID         = "37820800fbdc1ba5fa51a19bf8ee5f0ceba48d5dd15c3880ca24c504b53da64b"
+	v45RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v31.schema.json"
+	v44DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V44"
+	v44RegistryID           = contract.CommandSourceRegistryV29ID
+	v44CommandRowID         = "85b7affc7fd1b32d9a6106c121fd3700ca8ad128178fb9a1fd88fc33646e2081"
+	v44RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v30.schema.json"
+	v43DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V43"
+	v43RegistryID           = contract.CommandSourceRegistryV28ID
+	v43CommandRowID         = "eae6576b0229d904f36bedfa6071894933cd98b33367effc8f9eba8110a995c1"
+	v43RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v29.schema.json"
+	v42DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V42"
+	v42RegistryID           = contract.CommandSourceRegistryV27ID
+	v42CommandRowID         = "c719f24f17b9a8eef2d04e9be1e57ed829a3b7500cfd731299d9bb4ce031edea"
+	v42RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v28.schema.json"
+	v41DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V41"
+	v41RegistryID           = contract.CommandSourceRegistryV26ID
+	v41CommandRowID         = "3dde449daefd52abd038eacdb86b2744072d2f830d01e2f41d974d19a3b1d315"
+	v41RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v27.schema.json"
+	v40DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V40"
+	v40RegistryID           = contract.CommandSourceRegistryV25ID
+	v40CommandRowID         = "1c904051556256d9ec6bc0e6a423d1b39d1c448a47c4b63a30a39f5290abcb3f"
+	v40RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v26.schema.json"
+	v39DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V39"
+	v39RegistryID           = contract.CommandSourceRegistryV24ID
+	v39CommandRowID         = "724162e67b2870ce0a28aa33d8d9ba380ebc8842354b97631aa41f6e6efc3178"
+	v39RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v25.schema.json"
+	v38DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V38"
+	v38RegistryID           = contract.CommandSourceRegistryV23ID
+	v38CommandRowID         = "8421d3cb9cc3b90d8427e270a3791127f543e2d259fc012d9e88f4ad419a0ce5"
+	v38RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v24.schema.json"
+	v37DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V37"
+	v37RegistryID           = contract.CommandSourceRegistryV22ID
+	v37CommandRowID         = "215b4afbe2f85293e78dc2e1e283a039b356c5931f6148280a26bcbb882ea936"
+	v37RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v23.schema.json"
+	v36DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V36"
+	v36RegistryID           = contract.CommandSourceRegistryV21ID
+	v36CommandRowID         = "921d5d08c680687141a8cf49ed5feb13d369b5c868fb88191ab370eeb79e9a92"
+	v36RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v22.schema.json"
+	v35DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V35"
+	v35RegistryID           = contract.CommandSourceRegistryV20ID
+	v35CommandRowID         = "706d55305806e61e68b52d3369424a230d351047eea62a747086a44a386e8f9b"
+	v35RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v21.schema.json"
+	v34DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V34"
+	v34RegistryID           = contract.CommandSourceRegistryV19ID
+	v34CommandRowID         = "b4fac2adfb49eb86c3c1abb8c3a3fe9bef555e99032d78b595f1703db85f2af4"
+	v34RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v20.schema.json"
+	v33DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V33"
+	v33RegistryID           = contract.CommandSourceRegistryV18ID
+	v33CommandRowID         = "e6878995da3950409586e6ef1101555379fb3870eb597af9a34642534cf7783c"
+	v33RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v19.schema.json"
+	v32DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V32"
+	v32RegistryID           = contract.CommandSourceRegistryV17ID
+	v32CommandRowID         = "958fb2cbe9f934744aeae6187a53e934c68b6423797004e9b6f94f551d5e414d"
+	v32RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v18.schema.json"
+	v31DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V31"
+	v31RegistryID           = contract.CommandSourceRegistryV16ID
+	v31CommandRowID         = "b02d85e65bc7966d74025ba3d686b2febd56b01aae05df0bbbd5e8574c027cbd"
+	v31RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v17.schema.json"
+	v30DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V30"
+	v30RegistryID           = contract.CommandSourceRegistryV15ID
+	v30CommandRowID         = "b59248708d03b4343a154accfb2b15ebf7bc097b65fd6b6990d9e0ab69172462"
+	v30RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v16.schema.json"
+	v29DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V29"
+	v29RegistryID           = contract.CommandSourceRegistryV14ID
+	v29CommandRowID         = "4e1610033cf8c8589f43e3cbc6fcaf51488048ee13cfca1416850960f1c9a5ef"
+	v29RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v15.schema.json"
+	v28DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V28"
+	v28RegistryID           = contract.CommandSourceRegistryV13ID
+	v28CommandRowID         = "42574f1f556b19cabdd3fa23d4fbb6d9d6d5274ac7e5375fde99855508bc707b"
+	v28RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v14.schema.json"
+	v27DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V27"
+	v27RegistryID           = contract.CommandSourceRegistryV12ID
+	v27CommandRowID         = "065ee0e87f71fe1e06dd095132b46e1a71f4993e77ca189d4d355cd09e39a6c3"
+	v27RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v13.schema.json"
+	v26DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V26"
+	v26RegistryID           = contract.CommandSourceRegistryV11ID
+	v26CommandRowID         = "e5db740eecec8cc97ecdd2d9deef837413ea30911a6a345d13f2b9eaddc8e3e3"
+	v26RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v12.schema.json"
+	v25DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V25"
+	v25RegistryID           = contract.CommandSourceRegistryV10ID
+	v25CommandRowID         = "7afeaf233f0b806a917373691beee9d2323d0479ecf144080a1114e1d1aa6072"
+	v25RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v11.schema.json"
+	v24DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V24"
+	v24RegistryID           = contract.CommandSourceRegistryV9ID
+	v24CommandRowID         = "463d1b42db8c0e4d78a5c21a75117b8854a6fddf745064d6fa30e697301fe64d"
+	v24RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v10.schema.json"
+	v23DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V23"
+	v23RegistryID           = contract.CommandSourceRegistryV8ID
+	v23CommandRowID         = "9b0ded5a8b177fbd3b086f5c0384b75be922175cca19080379ad361bcf59fc75"
+	v23RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v9.schema.json"
+	v22DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V22"
+	v22RegistryID           = contract.CommandSourceRegistryV7ID
+	v22CommandRowID         = "957112cbb380597bee0203f6b258c2d2732c6862a6a305a22ed8a46e4b9d3950"
+	v22RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v8.schema.json"
+	v21DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V21"
+	v21RegistryID           = contract.CommandSourceRegistryV6ID
+	v21CommandRowID         = "0338dd6d268f67421ce619c48484fc2a893da29041249ea99a90d830c63dfe84"
+	v21RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v7.schema.json"
+	v20DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V20"
+	v20RegistryID           = contract.CommandSourceRegistryV5ID
+	v20CommandRowID         = "8cbda0f07447fac7b32ef2349c0eb0ddbe88667540a60836feca8740b8bec759"
+	v20RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v6.schema.json"
+	v18DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V18"
+	v18RegistryID           = contract.CommandSourceRegistryV4ID
+	v18CommandRowID         = "f36f33bdc971a9d0fe4db57339c4e8d6c9477095402f700d23fa31d8c9147dfb"
+	v18RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v5.schema.json"
+	v16DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V16"
+	v16RegistryID           = contract.CommandSourceRegistryV3ID
+	v16CommandRowID         = "2e2ee7a8176e24709d1ee0c7e4d222c9d2f1189dca04bec61a571b8181f583ed"
+	v16RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v4.schema.json"
+	legacyDecisionID        = "TD-010F-A8-PRODUCT-CAPSULE-V14"
+	legacyRegistryID        = "98e9b73ffa16db58eeebad79f22abbda8bc1f17641d3b31f12b4475e3da35439"
+	legacyCommandRowID      = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
+	legacyRecipeSchema      = releaseSchemaPrefix + "native-bootstrap-recipe.v3.schema.json"
+	recipeByteLimit         = 256 << 20
+	trustByteLimit          = 16 << 20
+	aggregateByteLimit      = uint64(68719476736)
+	dynamicPEP740MaxBytes   = uint64(16 << 20)
+	markupSafePEP740CoreSHA = "9a5673890f36887ec0f26e7d3875fcdd7f53e96519ab1f0f9556cd7d3f8e911b"
+	packagingPEP740CoreSHA  = "bba2287b34d7d9b4f5adce5bb0d8179d53a0d50d9abf17f57f76d82e1eede212"
+	frozenCABytes           = 185859
+	frozenCASHA256          = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
+	frozenDebianKeyLen      = 55918
+	frozenDebianKeySHA      = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
+	sourceCaptureUserAgent  = "Tetra-Native-Source-Capture/1.0"
+	frozenInReleaseLen      = 151075
+	frozenInReleaseSHA      = "77737fa4b34f2693e982cc9ee35736816c35a7778fc2d326cc1bbf5b301fe1aa"
+	debianSignerOne         = "4CB50190207B4758A3F73A796ED0E7B82643E131"
+	debianSignerTwo         = "4D64FEC119C2029067D6E791F8D2585B8783D481"
+	oTmpfile                = 0x410000
+	atEmptyPath             = 0x1000
+	fGetSeals               = 1034
+	fSealSeal               = 0x0001
+	fSealShrink             = 0x0002
+	fSealGrow               = 0x0004
+	fSealWrite              = 0x0008
 )
 
 type options struct {
@@ -499,9 +504,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v43",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v44",
+			planDecisionID: decisionID, planGeneration: 41,
+			executableTopology: true,
+		}
+	case v57RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v57DecisionID, registryID: v57RegistryID,
+			commandRowID:   v57CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v42",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v43",
-			planDecisionID: decisionID, planGeneration: 40,
+			planDecisionID: v57DecisionID, planGeneration: 40,
 			executableTopology: true,
 		}
 	case v56RecipeSchema:
@@ -999,7 +1013,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -1175,6 +1189,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV44(root, projectedSourceLock(sources, rules))
+		case v57DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV43(root, projectedSourceLock(sources, rules))
 		case v56DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV42(root, projectedSourceLock(sources, rules))
@@ -1739,17 +1755,53 @@ func parseSource(row map[string]any, index int) (sourceModel, error) {
 }
 
 func isDynamicPEP740Provenance(source sourceModel, object map[string]any) bool {
-	return source.sourceID == "SL-MARKUPSAFE-3_0_3" &&
-		source.authenticationMode == "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" &&
-		source.expectedBytes == 80313 &&
-		source.expectedSHA256 == "722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698" &&
-		stringValue(object, "object_id") == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
-		stringValue(object, "kind") == "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" &&
-		stringValue(object, "origin") == "https://pypi.org" &&
-		stringValue(object, "path") == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
-		mustUint(object, "bytes") == dynamicPEP740MaxBytes &&
-		stringValue(object, "sha256") == dynamicPEP740CoreSHA &&
-		stringValue(object, "verification_profile") == "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1"
+	if source.authenticationMode != "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" {
+		return false
+	}
+	if stringValue(object, "kind") != "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" ||
+		stringValue(object, "origin") != "https://pypi.org" ||
+		mustUint(object, "bytes") != dynamicPEP740MaxBytes ||
+		stringValue(object, "verification_profile") != "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" {
+		return false
+	}
+	switch source.sourceID {
+	case "SL-MARKUPSAFE-3_0_3":
+		return source.expectedBytes == 80313 &&
+			source.expectedSHA256 == "722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698" &&
+			stringValue(object, "object_id") == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
+			stringValue(object, "path") == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
+			stringValue(object, "sha256") == markupSafePEP740CoreSHA
+	case "SL-PACKAGING-26_2":
+		return source.expectedBytes == 228134 &&
+			source.expectedSHA256 == "ff452ff5a3e828ce110190feff1178bb1f2ea2281fa2075aadb987c2fb221661" &&
+			stringValue(object, "object_id") == "AUTH-PACKAGING-26_2-PROVENANCE" &&
+			stringValue(object, "path") == "/integrity/packaging/26.2/packaging-26.2.tar.gz/provenance" &&
+			stringValue(object, "sha256") == packagingPEP740CoreSHA
+	default:
+		return false
+	}
+}
+
+func isDynamicPEP740DownloadTuple(
+	sourceID, objectIDValue, kind, origin, urlPath, expectedSHA string,
+	expectedBytes uint64,
+) bool {
+	if kind != "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" ||
+		origin != "https://pypi.org" || expectedBytes != dynamicPEP740MaxBytes {
+		return false
+	}
+	switch sourceID {
+	case "SL-MARKUPSAFE-3_0_3":
+		return objectIDValue == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
+			urlPath == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
+			expectedSHA == markupSafePEP740CoreSHA
+	case "SL-PACKAGING-26_2":
+		return objectIDValue == "AUTH-PACKAGING-26_2-PROVENANCE" &&
+			urlPath == "/integrity/packaging/26.2/packaging-26.2.tar.gz/provenance" &&
+			expectedSHA == packagingPEP740CoreSHA
+	default:
+		return false
+	}
 }
 
 func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, keyring []byte) ([]stagedObject, []map[string]any, map[string]any, error) {
@@ -1926,7 +1978,7 @@ func waylandSignatureRedirect(
 			"destination_path": protocolsFirstPath,
 		}
 		switch decision {
-		case decisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID:
+		case decisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID:
 			return "fsn1.your-objectstorage.com", protocolsTerminalPath, []any{first, map[string]any{
 				"ordinal":          json.Number("1"),
 				"status":           json.Number("302"),
@@ -1956,7 +2008,7 @@ func waylandSignatureRedirect(
 		"destination_path": firstPath,
 	}
 	switch decision {
-	case decisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID:
+	case decisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID:
 		return "fsn1.your-objectstorage.com", terminalPath, []any{first, map[string]any{
 			"ordinal":          json.Number("1"),
 			"status":           json.Number("302"),
@@ -3240,13 +3292,13 @@ func describeRedirectQueryForDecision(
 	}
 	sort.Strings(keys)
 	profile := "OTHER"
-	if (authorityDecisionID == decisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
+	if (authorityDecisionID == decisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
 		destinationURL.EscapedPath() == waylandProtocolsObjectStoragePath &&
 		validAWSSigV4ResponseOverrideQueryForFilename(
 			values, pairs, "wayland-protocols-1.49.tar.xz",
 		) {
 		profile = "AWS_SIGV4_WAYLAND_PROTOCOLS_RESPONSE_OVERRIDES_V1"
-	} else if (authorityDecisionID == decisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
+	} else if (authorityDecisionID == decisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
 		destinationURL.EscapedPath() == waylandProtocolsSignatureObjectStoragePath &&
 		validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
 			values, pairs, "wayland-protocols-1.49.tar.xz.sig", "application/pgp-signature",
@@ -3254,7 +3306,7 @@ func describeRedirectQueryForDecision(
 		profile = "AWS_SIGV4_WAYLAND_PROTOCOLS_SIGNATURE_RESPONSE_OVERRIDES_V1"
 	} else if destinationURL.EscapedPath() == waylandSignatureObjectStoragePath &&
 		validAWSSigV4SignatureResponseOverrideQuery(
-			values, pairs, authorityDecisionID == decisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID || authorityDecisionID == v48DecisionID || authorityDecisionID == v47DecisionID || authorityDecisionID == v46DecisionID,
+			values, pairs, authorityDecisionID == decisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID || authorityDecisionID == v48DecisionID || authorityDecisionID == v47DecisionID || authorityDecisionID == v46DecisionID,
 		) {
 		profile = "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1"
 	} else if validAWSSigV4ResponseOverrideQuery(values, pairs) {
@@ -3559,11 +3611,11 @@ func validWaylandObjectStorageRedirectQueryForDecision(
 	}
 	profile := describeRedirectQueryForDecision(authorityDecisionID, location).profile
 	if sourceID == "SL-WAYLAND-PROTOCOLS-1_49" {
-		archiveQuery := (authorityDecisionID == decisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
+		archiveQuery := (authorityDecisionID == decisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
 			requestURL.EscapedPath() == waylandProtocolsUploadPath &&
 			location.EscapedPath() == waylandProtocolsObjectStoragePath &&
 			profile == "AWS_SIGV4_WAYLAND_PROTOCOLS_RESPONSE_OVERRIDES_V1"
-		signatureQuery := (authorityDecisionID == decisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
+		signatureQuery := (authorityDecisionID == decisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
 			requestURL.EscapedPath() == waylandProtocolsSignatureUploadPath &&
 			location.EscapedPath() == waylandProtocolsSignatureObjectStoragePath &&
 			profile == "AWS_SIGV4_WAYLAND_PROTOCOLS_SIGNATURE_RESPONSE_OVERRIDES_V1"
@@ -3672,12 +3724,9 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, aut
 		}
 		var stage stagedObject
 		if boundedComplete && authorityDecisionID == decisionID &&
-			sourceID == "SL-MARKUPSAFE-3_0_3" &&
-			objectIDValue == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
-			kind == "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" &&
-			origin == "https://pypi.org" &&
-			urlPath == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
-			expectedBytes == dynamicPEP740MaxBytes && expectedSHA == dynamicPEP740CoreSHA {
+			isDynamicPEP740DownloadTuple(
+				sourceID, objectIDValue, kind, origin, urlPath, expectedSHA, expectedBytes,
+			) {
 			stage, err = stageReaderBounded(
 				rootFD, response.Body, sourceID, objectIDValue, kind, expectedBytes,
 			)
