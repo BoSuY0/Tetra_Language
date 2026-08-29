@@ -12,11 +12,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"syscall"
@@ -631,6 +633,58 @@ func cloneURLValues(source url.Values, key, value string) url.Values {
 	return result
 }
 
+func TestWaylandProtocolsSignatureRedirectAcceptsOnlyExactObservedFirstRedirect(t *testing.T) {
+	source := sourceModel{sourceID: "SL-WAYLAND-PROTOCOLS-1_49"}
+	object := map[string]any{
+		"bytes":     json.Number("566"),
+		"kind":      "SIGNATURE",
+		"object_id": "SIG-WAYLAND-PROTOCOLS-1_49",
+		"origin":    "https://gitlab.freedesktop.org",
+		"path":      "/wayland/wayland-protocols/-/releases/1.49/downloads/wayland-protocols-1.49.tar.xz.sig",
+		"sha256":    "b7ac08d3dc5ac88f7a29d4031b725f48dccd29d35f790a5f1de9b905d849bf3f",
+	}
+	host, path, redirects, ok := waylandSignatureRedirect(decisionID, source, object)
+	if !ok || host != "gitlab.freedesktop.org" ||
+		path != "/-/project/2891/uploads/2eef3050ed35526c58d0d361f7b822b2/wayland-protocols-1.49.tar.xz.sig" ||
+		len(redirects) != 1 {
+		t.Fatalf("active protocols signature redirect = host:%q path:%q rows:%#v ok:%t", host, path, redirects, ok)
+	}
+	want := map[string]any{
+		"ordinal":          json.Number("0"),
+		"status":           json.Number("302"),
+		"source_host":      "gitlab.freedesktop.org",
+		"destination_host": "gitlab.freedesktop.org",
+		"destination_path": "/-/project/2891/uploads/2eef3050ed35526c58d0d361f7b822b2/wayland-protocols-1.49.tar.xz.sig",
+	}
+	if !reflect.DeepEqual(redirects[0], want) {
+		t.Fatalf("protocols signature redirect row = %#v, want %#v", redirects[0], want)
+	}
+	if _, _, _, ok := waylandSignatureRedirect(v49DecisionID, source, object); ok {
+		t.Fatal("historical Native V49 inferred the V50 protocols signature redirect")
+	}
+	for name, mutate := range map[string]func(map[string]any){
+		"bytes":     func(value map[string]any) { value["bytes"] = json.Number("565") },
+		"kind":      func(value map[string]any) { value["kind"] = "SOURCE_ARCHIVE" },
+		"object ID": func(value map[string]any) { value["object_id"] = "SIG-OTHER" },
+		"origin":    func(value map[string]any) { value["origin"] = "https://example.com" },
+		"path":      func(value map[string]any) { value["path"] = "/other.sig" },
+		"digest":    func(value map[string]any) { value["sha256"] = strings.Repeat("0", 64) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			changed := maps.Clone(object)
+			mutate(changed)
+			if _, _, _, ok := waylandSignatureRedirect(decisionID, source, changed); ok {
+				t.Fatal("mutated protocols signature authority accepted")
+			}
+		})
+	}
+	wrongSource := source
+	wrongSource.sourceID = "SL-OTHER"
+	if _, _, _, ok := waylandSignatureRedirect(decisionID, wrongSource, object); ok {
+		t.Fatal("wrong protocols signature source accepted")
+	}
+}
+
 func TestWaylandSignatureRedirectAcceptsOnlyExactFrozenObject(t *testing.T) {
 	const sourceID = "SL-WAYLAND-1_25"
 	object := map[string]any{
@@ -1241,9 +1295,29 @@ func TestParseHistoricalNativeV48Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV49Recipe(t *testing.T) {
+func TestParseHistoricalNativeV49Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v35.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 33 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V49" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV50Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v36.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1253,10 +1327,10 @@ func TestParseActiveCurrentNativeV49Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 33 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 34 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V49" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V50" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }
