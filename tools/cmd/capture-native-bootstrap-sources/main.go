@@ -57,10 +57,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V47"
-	commandRegistryID      = contract.CommandSourceRegistryV32ID
-	commandRowID           = "d436c57f99a9de51a45c92149f5a7e74328bb1efdbe77be45105f40939f75fd9"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v33.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V48"
+	commandRegistryID      = contract.CommandSourceRegistryV33ID
+	commandRowID           = "2537f14fd5673f9c087ff8204e8dec97d52dd3fabb1c764f2babca19b5fb490d"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v34.schema.json"
+	v47DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V47"
+	v47RegistryID          = contract.CommandSourceRegistryV32ID
+	v47CommandRowID        = "d436c57f99a9de51a45c92149f5a7e74328bb1efdbe77be45105f40939f75fd9"
+	v47RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v33.schema.json"
 	v46DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V46"
 	v46RegistryID          = contract.CommandSourceRegistryV31ID
 	v46CommandRowID        = "cf5f40cbfd58be658f73e06ca06b84c0a79c8a1bdc326d4347cc34f0e29c0903"
@@ -457,9 +461,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v33",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v34",
+			planDecisionID: decisionID, planGeneration: 31,
+			executableTopology: true,
+		}
+	case v47RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v47DecisionID, registryID: v47RegistryID,
+			commandRowID:   v47CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v32",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v33",
-			planDecisionID: decisionID, planGeneration: 30,
+			planDecisionID: v47DecisionID, planGeneration: 30,
 			executableTopology: true,
 		}
 	case v46RecipeSchema:
@@ -867,7 +880,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -1043,6 +1056,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV34(root, projectedSourceLock(sources, rules))
+		case v47DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV33(root, projectedSourceLock(sources, rules))
 		case v46DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV32(root, projectedSourceLock(sources, rules))
@@ -1753,7 +1768,7 @@ func waylandSignatureRedirect(
 		"destination_path": firstPath,
 	}
 	switch decision {
-	case decisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID:
+	case decisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID:
 		return "fsn1.your-objectstorage.com", terminalPath, []any{first, map[string]any{
 			"ordinal":          json.Number("1"),
 			"status":           json.Number("302"),
@@ -2966,7 +2981,7 @@ func describeRedirectQueryForDecision(
 	profile := "OTHER"
 	if destinationURL.EscapedPath() == waylandSignatureObjectStoragePath &&
 		validAWSSigV4SignatureResponseOverrideQuery(
-			values, pairs, authorityDecisionID == decisionID || authorityDecisionID == v46DecisionID,
+			values, pairs, authorityDecisionID == decisionID || authorityDecisionID == v47DecisionID || authorityDecisionID == v46DecisionID,
 		) {
 		profile = "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1"
 	} else if validAWSSigV4ResponseOverrideQuery(values, pairs) {

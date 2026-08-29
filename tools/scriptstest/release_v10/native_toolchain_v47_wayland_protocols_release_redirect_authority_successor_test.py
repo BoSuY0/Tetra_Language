@@ -139,7 +139,7 @@ class NativeToolchainV47WaylandProtocolsReleaseRedirectTest(unittest.TestCase):
         self.assertFalse(diagnostic["qualification_evidence"])
         self.assertFalse(diagnostic["selected_successor"]["signature_redirect_inferred"])
 
-    def test_active_surfaces_select_v47_and_replay_v46(self):
+    def test_active_surfaces_replay_v47_and_v46(self):
         producer = (ROOT / "tools/cmd/capture-native-bootstrap-sources/main.go").read_text()
         runner = (ROOT / "tools/cmd/run-native-bootstrap-source-capture/main.go").read_text()
         verifier = (ROOT / "tools/internal/nativebootstrapverify/verify.go").read_text()
@@ -149,7 +149,7 @@ class NativeToolchainV47WaylandProtocolsReleaseRedirectTest(unittest.TestCase):
         self.assertIn("native-bootstrap-recipe.v33.json", runner)
         self.assertIn("native-bootstrap-recipe.v32.json", runner)
         self.assertIn("native-toolchain-v47/source-intel", runner)
-        self.assertIn('activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V47"', verifier)
+        self.assertIn('v47DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V47"', verifier)
         self.assertIn("contract.ValidateExecutableRecipeV33", verifier)
         self.assertIn("contract.ValidateExecutableRecipeV32", verifier)
         self.assertIn("v46DecisionID", verifier)

@@ -62,17 +62,19 @@ func TestParseExactCommandGrammar(t *testing.T) {
 	}
 }
 
-func TestActiveNativeV47AuthorityConstants(t *testing.T) {
-	if recipePath != "docs/release/v1_0/native-bootstrap-recipe.v33.json" ||
-		recipeSHA256 != "0e6c6a173d87e18c3bf3f0ec16516bbeaa2da406a2030682b57464436480aa57" ||
-		recipeID != "a083ae4d75c9dccdba1b598891f547f61fa4164a61e8f3faae32e4d64947a575" ||
-		registryID != "1bace7214a1fabe189a6f91563014cfbd639e3714e7e80a3200ce5415918aac2" ||
-		destinationSetSHA256 != "a5938c3af7d6534ed5680ad75b83548815e34dbcf2097cc6fc1d769f97a04322" ||
-		intelOutput != "reports/v1_0/provenance/native-toolchain-v47/source-intel" ||
-		amdOutput != "reports/v1_0/provenance/native-toolchain-v47/source-amd" {
-		t.Fatal("active Native V47 authority constants drifted")
+func TestActiveNativeV48AuthorityConstants(t *testing.T) {
+	if recipePath != "docs/release/v1_0/native-bootstrap-recipe.v34.json" ||
+		recipeSHA256 != "b64e05e6a4f473bca770f4a31df32ae0466b35467224e2206e863467f0a0299b" ||
+		recipeID != "4f8080f1fb103258debc15c1322d9d8579075725fc0bbcd5c457ba379ee9fa29" ||
+		registryID != "a8951a6ef06a6deb0ff67e984b19211e38f6a62f7bbb045c11a60525bb6b8abe" ||
+		destinationSetSHA256 != "cc05e335e38430cb412ce21833e6b704420d2f4e304ce93123da3f1f009b2108" ||
+		intelOutput != "reports/v1_0/provenance/native-toolchain-v48/source-intel" ||
+		amdOutput != "reports/v1_0/provenance/native-toolchain-v48/source-amd" {
+		t.Fatal("active Native V48 authority constants drifted")
 	}
-	if v46RecipePath == "" || v46RecipeSHA256 == "" || v46RegistryID == "" ||
+	if v47RecipePath == "" || v47RecipeSHA256 == "" || v47RegistryID == "" ||
+		v47DestinationSetSHA256 == "" || v47IntelOutput == "" || v47AMDOutput == "" ||
+		v46RecipePath == "" || v46RecipeSHA256 == "" || v46RegistryID == "" ||
 		v46DestinationSetSHA256 == "" || v46IntelOutput == "" || v46AMDOutput == "" ||
 		v45RecipePath == "" || v45RecipeSHA256 == "" || v45RegistryID == "" ||
 		v45DestinationSetSHA256 == "" || v45IntelOutput == "" || v45AMDOutput == "" ||
