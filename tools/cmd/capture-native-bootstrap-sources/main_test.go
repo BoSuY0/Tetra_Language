@@ -671,7 +671,7 @@ func TestWaylandProtocolsSignatureResponseOverrideAcceptanceIsExactAndHistorical
 		t.Fatalf("active Native V54 rejected the exact protocols signature query: %v", err)
 	}
 	if shape := describeRedirectQueryForDecision(decisionID, destinationURL); shape.profile != "AWS_SIGV4_WAYLAND_PROTOCOLS_SIGNATURE_RESPONSE_OVERRIDES_V1" {
-		t.Fatalf("active Native V55 protocols signature profile = %q", shape.profile)
+		t.Fatalf("active Native V56 protocols signature profile = %q", shape.profile)
 	}
 	if err := validateRedirectIdentityForDecision(
 		v53DecisionID, "SL-WAYLAND-PROTOCOLS-1_49", requestURL, destinationURL,
@@ -740,7 +740,7 @@ func TestWaylandProtocolsSignatureResponseOverrideAcceptanceIsExactAndHistorical
 				decisionID, "SL-WAYLAND-PROTOCOLS-1_49", requestURL, mutated,
 				http.StatusFound, expected,
 			); err == nil {
-				t.Fatal("Native V55 accepted a mutated protocols signature query")
+				t.Fatal("Native V56 accepted a mutated protocols signature query")
 			}
 		})
 	}
@@ -752,7 +752,7 @@ func TestWaylandProtocolsSignatureResponseOverrideAcceptanceIsExactAndHistorical
 		decisionID, "SL-WAYLAND-PROTOCOLS-1_49", wrongRequest, destinationURL,
 		http.StatusFound, expected,
 	); err == nil {
-		t.Fatal("Native V55 accepted the protocols signature query from the archive upload path")
+		t.Fatal("Native V56 accepted the protocols signature query from the archive upload path")
 	}
 	if got := waylandResponseContentDispositionProfile(
 		`attachment; filename="wayland-protocols-1.49.tar.xz"`,
@@ -1587,9 +1587,29 @@ func TestParseHistoricalNativeV54Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV55Recipe(t *testing.T) {
+func TestParseHistoricalNativeV55Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v41.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 39 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V55" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV56Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v42.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1599,10 +1619,10 @@ func TestParseActiveCurrentNativeV55Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 39 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 40 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V55" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V56" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }

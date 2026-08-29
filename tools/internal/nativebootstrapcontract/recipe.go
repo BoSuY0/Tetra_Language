@@ -82,6 +82,8 @@ const (
 	CommandSourceRegistryV39ID = "d8fc4102de4a981e0ba0d851e03408e50a0bf6511234c8e3af1d6d33a59d4ffc"
 	ExecutableRecipeV41ID      = "8afd8426659a4b85a6fba9779f2d7ff04625230f3d1dc3eed40d373d003018e9"
 	CommandSourceRegistryV40ID = "db870389b2c04153bc16dfa2f518a800da1548568b32f0582a6fc8451513242e"
+	ExecutableRecipeV42ID      = "085cdb4c83d9d686c3f1a23527164c1c6a7ea1776b3f0961ed33a3b2edb42c1a"
+	CommandSourceRegistryV41ID = "2b7144470a90739b3a6a8b6902b1ca3c54a0459f6826a74def262cda3b990cac"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -460,6 +462,15 @@ func ValidateExecutableRecipeV41(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v41.schema.json",
 		ExecutableRecipeV41ID, CommandSourceRegistryV40ID,
+	)
+}
+
+// ValidateExecutableRecipeV42 verifies the Native V56 exact MarkupSafe
+// provenance byte-and-digest authority repair and executable topology.
+func ValidateExecutableRecipeV42(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v42.schema.json",
+		ExecutableRecipeV42ID, CommandSourceRegistryV41ID,
 	)
 }
 

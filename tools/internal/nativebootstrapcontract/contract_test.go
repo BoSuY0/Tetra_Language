@@ -767,6 +767,24 @@ func loadExecutableRecipeV41Fixture(t *testing.T) map[string]any {
 	return document.Value
 }
 
+func loadExecutableRecipeV42Fixture(t *testing.T) map[string]any {
+	t.Helper()
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v42.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := ValidateDocument(
+		raw, SchemaPrefix+"native-bootstrap-recipe.v42.schema.json", 4<<20,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return document.Value
+}
+
 func cloneFixture(t *testing.T, value map[string]any) map[string]any {
 	t.Helper()
 	raw, err := json.Marshal(value)
@@ -1166,6 +1184,13 @@ func TestValidateExecutableRecipeV40AcceptsArtifactSizeDiagnosticSuccessor(t *te
 func TestValidateExecutableRecipeV41AcceptsArtifactSizeDigestDiagnosticSuccessor(t *testing.T) {
 	recipe := loadExecutableRecipeV41Fixture(t)
 	if err := ValidateExecutableRecipeV41(recipe, sourceLockForRecipe(t, recipe)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateExecutableRecipeV42AcceptsMarkupSafeProvenanceAuthoritySuccessor(t *testing.T) {
+	recipe := loadExecutableRecipeV42Fixture(t)
+	if err := ValidateExecutableRecipeV42(recipe, sourceLockForRecipe(t, recipe)); err != nil {
 		t.Fatal(err)
 	}
 }

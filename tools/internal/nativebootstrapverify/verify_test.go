@@ -15,10 +15,10 @@ import (
 	"testing"
 )
 
-func TestValidateRecipeAcceptsActiveV55Topology(t *testing.T) {
+func TestValidateRecipeAcceptsActiveV56Topology(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0",
-		"native-bootstrap-recipe.v41.json",
+		"native-bootstrap-recipe.v42.json",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestValidateRecipeAcceptsHistoricalV27Topology(t *testing.T) {
 	}
 }
 
-func TestValidateRecipeAcceptsHistoricalV28ThroughV54Topologies(t *testing.T) {
+func TestValidateRecipeAcceptsHistoricalV28ThroughV55Topologies(t *testing.T) {
 	for _, fixture := range []struct {
 		version, decision string
 		executableVersion uint8
@@ -84,6 +84,7 @@ func TestValidateRecipeAcceptsHistoricalV28ThroughV54Topologies(t *testing.T) {
 		{"38", v52DecisionID, 38},
 		{"39", v53DecisionID, 39},
 		{"40", v54DecisionID, 40},
+		{"41", v55DecisionID, 41},
 	} {
 		raw, err := os.ReadFile(filepath.Join(
 			"..", "..", "..", "docs", "release", "v1_0",
