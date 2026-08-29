@@ -72,6 +72,8 @@ const (
 	CommandSourceRegistryV34ID = "18525b77cfc32e7655468b48e13662876e53d3f72eb9e69c02b6f677a7e5ca1c"
 	ExecutableRecipeV36ID      = "4bdbdfd32be6adcb09595aed290ccdff633ddd445a97c3959c0e8ed90897924c"
 	CommandSourceRegistryV35ID = "4225390969769a5d54131918bd624557decdad62dcf73142e132b1453a74f621"
+	ExecutableRecipeV37ID      = "6fce5334445624d2170245e1c128ba65fd17aa957e34de51689d8df0ad6f11a8"
+	CommandSourceRegistryV36ID = "fb10b6e7a15673dfd874f4c254ecd47ef028a46b1335bc3eaeb8288141155c23"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -405,6 +407,15 @@ func ValidateExecutableRecipeV36(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v36.schema.json",
 		ExecutableRecipeV36ID, CommandSourceRegistryV35ID,
+	)
+}
+
+// ValidateExecutableRecipeV37 verifies the Native V51 exact second Wayland
+// protocols signature redirect while preserving the executable topology.
+func ValidateExecutableRecipeV37(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v37.schema.json",
+		ExecutableRecipeV37ID, CommandSourceRegistryV36ID,
 	)
 }
 

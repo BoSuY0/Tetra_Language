@@ -633,7 +633,7 @@ func cloneURLValues(source url.Values, key, value string) url.Values {
 	return result
 }
 
-func TestWaylandProtocolsSignatureRedirectAcceptsOnlyExactObservedFirstRedirect(t *testing.T) {
+func TestWaylandProtocolsSignatureRedirectAcceptsOnlyExactObservedTwoRedirects(t *testing.T) {
 	source := sourceModel{sourceID: "SL-WAYLAND-PROTOCOLS-1_49"}
 	object := map[string]any{
 		"bytes":     json.Number("566"),
@@ -644,9 +644,9 @@ func TestWaylandProtocolsSignatureRedirectAcceptsOnlyExactObservedFirstRedirect(
 		"sha256":    "b7ac08d3dc5ac88f7a29d4031b725f48dccd29d35f790a5f1de9b905d849bf3f",
 	}
 	host, path, redirects, ok := waylandSignatureRedirect(decisionID, source, object)
-	if !ok || host != "gitlab.freedesktop.org" ||
-		path != "/-/project/2891/uploads/2eef3050ed35526c58d0d361f7b822b2/wayland-protocols-1.49.tar.xz.sig" ||
-		len(redirects) != 1 {
+	if !ok || host != "fsn1.your-objectstorage.com" ||
+		path != "/fdo-gitlab-uploads/%40hashed/09/c2/09c2a7bba8d858ad8cdcef6f5376da964432a866098797690c22fd25468a560f/2eef3050ed35526c58d0d361f7b822b2/wayland-protocols-1.49.tar.xz.sig" ||
+		len(redirects) != 2 {
 		t.Fatalf("active protocols signature redirect = host:%q path:%q rows:%#v ok:%t", host, path, redirects, ok)
 	}
 	want := map[string]any{
@@ -659,8 +659,48 @@ func TestWaylandProtocolsSignatureRedirectAcceptsOnlyExactObservedFirstRedirect(
 	if !reflect.DeepEqual(redirects[0], want) {
 		t.Fatalf("protocols signature redirect row = %#v, want %#v", redirects[0], want)
 	}
+	wantSecond := map[string]any{
+		"ordinal":          json.Number("1"),
+		"status":           json.Number("302"),
+		"source_host":      "gitlab.freedesktop.org",
+		"destination_host": "fsn1.your-objectstorage.com",
+		"destination_path": "/fdo-gitlab-uploads/%40hashed/09/c2/09c2a7bba8d858ad8cdcef6f5376da964432a866098797690c22fd25468a560f/2eef3050ed35526c58d0d361f7b822b2/wayland-protocols-1.49.tar.xz.sig",
+	}
+	if !reflect.DeepEqual(redirects[1], wantSecond) {
+		t.Fatalf("protocols signature second redirect row = %#v, want %#v", redirects[1], wantSecond)
+	}
+	v50Host, v50Path, v50Redirects, ok := waylandSignatureRedirect(v50DecisionID, source, object)
+	if !ok || v50Host != "gitlab.freedesktop.org" ||
+		v50Path != "/-/project/2891/uploads/2eef3050ed35526c58d0d361f7b822b2/wayland-protocols-1.49.tar.xz.sig" ||
+		len(v50Redirects) != 1 || !reflect.DeepEqual(v50Redirects[0], want) {
+		t.Fatalf("historical V50 protocols signature redirect = host:%q path:%q rows:%#v ok:%t", v50Host, v50Path, v50Redirects, ok)
+	}
 	if _, _, _, ok := waylandSignatureRedirect(v49DecisionID, source, object); ok {
-		t.Fatal("historical Native V49 inferred the V50 protocols signature redirect")
+		t.Fatal("historical Native V49 inferred protocols signature redirects")
+	}
+	requestURL, _ := url.Parse(object["origin"].(string) + object["path"].(string))
+	firstDestinationURL, _ := url.Parse("https://gitlab.freedesktop.org" + want["destination_path"].(string))
+	terminalURL, _ := url.Parse("https://" + host + path)
+	if err := validateRedirectIdentityForDecision(decisionID, source.sourceID, requestURL, firstDestinationURL, http.StatusFound, want); err != nil {
+		t.Fatalf("first protocols signature redirect rejected: %v", err)
+	}
+	if err := validateRedirectIdentityForDecision(decisionID, source.sourceID, firstDestinationURL, terminalURL, http.StatusFound, wantSecond); err != nil {
+		t.Fatalf("second protocols signature redirect rejected: %v", err)
+	}
+	for name, mutate := range map[string]func(*url.URL){
+		"query":    func(value *url.URL) { value.RawQuery = "token=secret" },
+		"userinfo": func(value *url.URL) { value.User = url.UserPassword("user", "secret") },
+		"fragment": func(value *url.URL) { value.Fragment = "fragment" },
+		"host":     func(value *url.URL) { value.Host = "example.com" },
+		"path":     func(value *url.URL) { value.Path = "/other.sig" },
+	} {
+		t.Run("second redirect "+name, func(t *testing.T) {
+			changed := *terminalURL
+			mutate(&changed)
+			if err := validateRedirectIdentityForDecision(decisionID, source.sourceID, firstDestinationURL, &changed, http.StatusFound, wantSecond); err == nil {
+				t.Fatal("mutated second protocols signature redirect accepted")
+			}
+		})
 	}
 	for name, mutate := range map[string]func(map[string]any){
 		"bytes":     func(value map[string]any) { value["bytes"] = json.Number("565") },
@@ -1315,9 +1355,29 @@ func TestParseHistoricalNativeV49Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV50Recipe(t *testing.T) {
+func TestParseHistoricalNativeV50Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v36.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 34 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V50" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV51Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v37.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1327,10 +1387,10 @@ func TestParseActiveCurrentNativeV50Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 34 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 35 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V50" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V51" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }

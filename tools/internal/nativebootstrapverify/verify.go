@@ -55,7 +55,8 @@ const (
 	v47DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V47"
 	v48DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V48"
 	v49DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V49"
-	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V50"
+	v50DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V50"
+	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V51"
 	maxContractBytes = 256 << 20
 )
 
@@ -196,13 +197,21 @@ func validateRecipe(
 	}
 	var authority recipeAuthority
 	switch stringValue(value, "schema") {
-	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v36.schema.json":
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v37.schema.json":
 		authority = recipeAuthority{
 			decisionID: activeDecisionID, planDecisionID: activeDecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v37",
+			registryDomain:    "tetra.release.native-command-source-registry.v36",
+			verifierRowID:     "0553b69c65d9c3189d385697c444d91a980c9b90d79bc5b870aeb6ed2d62ff6d",
+			executableVersion: 37, active: true,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v36.schema.json":
+		authority = recipeAuthority{
+			decisionID: v50DecisionID, planDecisionID: v50DecisionID,
 			recipeDomain:      "tetra.release.native-bootstrap-recipe.v36",
 			registryDomain:    "tetra.release.native-command-source-registry.v35",
 			verifierRowID:     "45b8e00b813ced15f4baf912f774e172ce4783aabd0d23e99117ea83f1480760",
-			executableVersion: 36, active: true,
+			executableVersion: 36,
 		}
 	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v35.schema.json":
 		authority = recipeAuthority{
@@ -500,6 +509,8 @@ func validateRecipe(
 	if authority.executableVersion != 0 {
 		var executableErr error
 		switch authority.executableVersion {
+		case 37:
+			executableErr = contract.ValidateExecutableRecipeV37(value, projectedSourceLock(plan))
 		case 36:
 			executableErr = contract.ValidateExecutableRecipeV36(value, projectedSourceLock(plan))
 		case 35:
@@ -660,7 +671,7 @@ func projectedSourceLock(plan map[string]any) map[string]any {
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case activeDecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case activeDecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
