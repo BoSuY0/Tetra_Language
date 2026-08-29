@@ -57,10 +57,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V48"
-	commandRegistryID      = contract.CommandSourceRegistryV33ID
-	commandRowID           = "2537f14fd5673f9c087ff8204e8dec97d52dd3fabb1c764f2babca19b5fb490d"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v34.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V49"
+	commandRegistryID      = contract.CommandSourceRegistryV34ID
+	commandRowID           = "382e86ea22ae46d2e3cbf2e08a629ed186b02415de5dce4922be9a75f1f56b29"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v35.schema.json"
+	v48DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V48"
+	v48RegistryID          = contract.CommandSourceRegistryV33ID
+	v48CommandRowID        = "2537f14fd5673f9c087ff8204e8dec97d52dd3fabb1c764f2babca19b5fb490d"
+	v48RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v34.schema.json"
 	v47DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V47"
 	v47RegistryID          = contract.CommandSourceRegistryV32ID
 	v47CommandRowID        = "d436c57f99a9de51a45c92149f5a7e74328bb1efdbe77be45105f40939f75fd9"
@@ -461,9 +465,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v34",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v35",
+			planDecisionID: decisionID, planGeneration: 32,
+			executableTopology: true,
+		}
+	case v48RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v48DecisionID, registryID: v48RegistryID,
+			commandRowID:   v48CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v33",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v34",
-			planDecisionID: decisionID, planGeneration: 31,
+			planDecisionID: v48DecisionID, planGeneration: 31,
 			executableTopology: true,
 		}
 	case v47RecipeSchema:
@@ -880,7 +893,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -1056,6 +1069,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV35(root, projectedSourceLock(sources, rules))
+		case v48DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV34(root, projectedSourceLock(sources, rules))
 		case v47DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV33(root, projectedSourceLock(sources, rules))
@@ -1768,7 +1783,7 @@ func waylandSignatureRedirect(
 		"destination_path": firstPath,
 	}
 	switch decision {
-	case decisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID:
+	case decisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID:
 		return "fsn1.your-objectstorage.com", terminalPath, []any{first, map[string]any{
 			"ordinal":          json.Number("1"),
 			"status":           json.Number("302"),
@@ -2953,6 +2968,11 @@ const (
 	waylandSignatureObjectStoragePath = "/fdo-gitlab-uploads/%40hashed/89/aa/" +
 		"89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/" +
 		"3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig"
+	waylandProtocolsUploadPath = "/-/project/2891/uploads/" +
+		"7ed597f0cad076a17fe36f8860596f8c/wayland-protocols-1.49.tar.xz"
+	waylandProtocolsObjectStoragePath = "/fdo-gitlab-uploads/%40hashed/09/c2/" +
+		"09c2a7bba8d858ad8cdcef6f5376da964432a866098797690c22fd25468a560f/" +
+		"7ed597f0cad076a17fe36f8860596f8c/wayland-protocols-1.49.tar.xz"
 )
 
 func describeRedirectQuery(destinationURL *url.URL) redirectQueryShape {
@@ -2979,9 +2999,15 @@ func describeRedirectQueryForDecision(
 	}
 	sort.Strings(keys)
 	profile := "OTHER"
-	if destinationURL.EscapedPath() == waylandSignatureObjectStoragePath &&
+	if authorityDecisionID == decisionID &&
+		destinationURL.EscapedPath() == waylandProtocolsObjectStoragePath &&
+		validAWSSigV4ResponseOverrideQueryForFilename(
+			values, pairs, "wayland-protocols-1.49.tar.xz",
+		) {
+		profile = "AWS_SIGV4_WAYLAND_PROTOCOLS_RESPONSE_OVERRIDES_V1"
+	} else if destinationURL.EscapedPath() == waylandSignatureObjectStoragePath &&
 		validAWSSigV4SignatureResponseOverrideQuery(
-			values, pairs, authorityDecisionID == decisionID || authorityDecisionID == v47DecisionID || authorityDecisionID == v46DecisionID,
+			values, pairs, authorityDecisionID == decisionID || authorityDecisionID == v48DecisionID || authorityDecisionID == v47DecisionID || authorityDecisionID == v46DecisionID,
 		) {
 		profile = "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1"
 	} else if validAWSSigV4ResponseOverrideQuery(values, pairs) {
@@ -3264,7 +3290,7 @@ func validWaylandObjectStorageRedirectQueryForDecision(
 	requestURL, location *url.URL, status int,
 	expected map[string]any,
 ) bool {
-	if sourceID != "SL-WAYLAND-1_25" || requestURL == nil || location == nil ||
+	if requestURL == nil || location == nil ||
 		status != http.StatusFound || requestURL.Hostname() != "gitlab.freedesktop.org" ||
 		location.Hostname() != "fsn1.your-objectstorage.com" ||
 		stringValue(expected, "source_host") != requestURL.Hostname() ||
@@ -3273,6 +3299,15 @@ func validWaylandObjectStorageRedirectQueryForDecision(
 		return false
 	}
 	profile := describeRedirectQueryForDecision(authorityDecisionID, location).profile
+	if sourceID == "SL-WAYLAND-PROTOCOLS-1_49" {
+		return authorityDecisionID == decisionID &&
+			requestURL.EscapedPath() == waylandProtocolsUploadPath &&
+			location.EscapedPath() == waylandProtocolsObjectStoragePath &&
+			profile == "AWS_SIGV4_WAYLAND_PROTOCOLS_RESPONSE_OVERRIDES_V1"
+	}
+	if sourceID != "SL-WAYLAND-1_25" {
+		return false
+	}
 	switch location.EscapedPath() {
 	case waylandArchiveObjectStoragePath:
 		return profile == "AWS_SIGV4_V1" || profile == "AWS_SIGV4_RESPONSE_OVERRIDES_V1"

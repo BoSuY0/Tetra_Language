@@ -641,6 +641,24 @@ func loadExecutableRecipeV34Fixture(t *testing.T) map[string]any {
 	return document.Value
 }
 
+func loadExecutableRecipeV35Fixture(t *testing.T) map[string]any {
+	t.Helper()
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v35.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document, err := ValidateDocument(
+		raw, SchemaPrefix+"native-bootstrap-recipe.v35.schema.json", 4<<20,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return document.Value
+}
+
 func cloneFixture(t *testing.T, value map[string]any) map[string]any {
 	t.Helper()
 	raw, err := json.Marshal(value)
@@ -991,6 +1009,13 @@ func TestValidateExecutableRecipeV33AcceptsWaylandProtocolsExactRedirectSuccesso
 func TestValidateExecutableRecipeV34AcceptsWaylandProtocolsExactSecondRedirectSuccessor(t *testing.T) {
 	recipe := loadExecutableRecipeV34Fixture(t)
 	if err := ValidateExecutableRecipeV34(recipe, sourceLockForRecipe(t, recipe)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateExecutableRecipeV35AcceptsWaylandProtocolsSignedQuerySuccessor(t *testing.T) {
+	recipe := loadExecutableRecipeV35Fixture(t)
+	if err := ValidateExecutableRecipeV35(recipe, sourceLockForRecipe(t, recipe)); err != nil {
 		t.Fatal(err)
 	}
 }
