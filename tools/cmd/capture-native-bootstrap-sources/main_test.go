@@ -671,7 +671,7 @@ func TestWaylandProtocolsSignatureResponseOverrideAcceptanceIsExactAndHistorical
 		t.Fatalf("active Native V54 rejected the exact protocols signature query: %v", err)
 	}
 	if shape := describeRedirectQueryForDecision(decisionID, destinationURL); shape.profile != "AWS_SIGV4_WAYLAND_PROTOCOLS_SIGNATURE_RESPONSE_OVERRIDES_V1" {
-		t.Fatalf("active Native V54 protocols signature profile = %q", shape.profile)
+		t.Fatalf("active Native V55 protocols signature profile = %q", shape.profile)
 	}
 	if err := validateRedirectIdentityForDecision(
 		v53DecisionID, "SL-WAYLAND-PROTOCOLS-1_49", requestURL, destinationURL,
@@ -740,7 +740,7 @@ func TestWaylandProtocolsSignatureResponseOverrideAcceptanceIsExactAndHistorical
 				decisionID, "SL-WAYLAND-PROTOCOLS-1_49", requestURL, mutated,
 				http.StatusFound, expected,
 			); err == nil {
-				t.Fatal("Native V54 accepted a mutated protocols signature query")
+				t.Fatal("Native V55 accepted a mutated protocols signature query")
 			}
 		})
 	}
@@ -752,7 +752,7 @@ func TestWaylandProtocolsSignatureResponseOverrideAcceptanceIsExactAndHistorical
 		decisionID, "SL-WAYLAND-PROTOCOLS-1_49", wrongRequest, destinationURL,
 		http.StatusFound, expected,
 	); err == nil {
-		t.Fatal("Native V54 accepted the protocols signature query from the archive upload path")
+		t.Fatal("Native V55 accepted the protocols signature query from the archive upload path")
 	}
 	if got := waylandResponseContentDispositionProfile(
 		`attachment; filename="wayland-protocols-1.49.tar.xz"`,
@@ -1567,9 +1567,29 @@ func TestParseHistoricalNativeV53Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV54Recipe(t *testing.T) {
+func TestParseHistoricalNativeV54Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v40.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 38 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V54" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV55Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v41.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1579,10 +1599,10 @@ func TestParseActiveCurrentNativeV54Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 38 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 39 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V54" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V55" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }
@@ -2719,7 +2739,7 @@ func TestV14QEMUPostExpiryExceptionIsTupleExact(t *testing.T) {
 	}
 }
 
-func TestStageReaderSizeMismatchReportsOnlySanitizedIdentityAndCounts(t *testing.T) {
+func TestStageReaderSizeMismatchReportsOnlySanitizedIdentityCountsAndDigest(t *testing.T) {
 	rootFile, err := os.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -2733,7 +2753,7 @@ func TestStageReaderSizeMismatchReportsOnlySanitizedIdentityAndCounts(t *testing
 	if err == nil {
 		t.Fatal("short source body passed exact-size validation")
 	}
-	expected := "source artifact size mismatch: source_id=SL-PUBLIC-TEST object_id=AUTH-PUBLIC-TEST expected_bytes=4 received_bytes=3"
+	expected := "source artifact size mismatch: source_id=SL-PUBLIC-TEST object_id=AUTH-PUBLIC-TEST expected_bytes=4 received_bytes=3 received_sha256=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 	if err.Error() != expected {
 		t.Fatalf("size diagnostic = %q", err)
 	}
