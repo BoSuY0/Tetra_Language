@@ -245,10 +245,24 @@ func materializeDerivedSources(ctx context.Context, rootFD int, roots *x509.Cert
 	for _, descriptor := range descriptors {
 		var stage stagedObject
 		var rows []map[string]any
-		if existing, exists := byDigest[descriptor.sha256]; exists {
-			if descriptor.debianSnapshotRedirect {
-				return staged, observations, aggregate, classifiedError{"CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("derived Debian digest is not transport-unique")}
+		if descriptor.debianSnapshotRedirect {
+			var downloaded stagedObject
+			downloaded, rows, descriptor.redirects, descriptor.terminalPath, err = downloadDerivedDebianSnapshotExpected(
+				ctx, rootFD, roots, recipe.decisionID, descriptor.sourceID,
+				descriptor.origin, descriptor.urlPath, *descriptor.expectedBytes, descriptor.sha256,
+			)
+			if err != nil {
+				return staged, observations, aggregate, classifyCaptureError(
+					sourceModel{sourceID: descriptor.sourceID, authenticationMode: "AUTHENTICATED_DERIVATION_V1"}, nil, err,
+				)
 			}
+			stage, staged, aggregate, err = reconcileDerivedDebianStage(
+				staged, byDigest, aggregate, downloaded,
+			)
+			if err != nil {
+				return staged, observations, aggregate, err
+			}
+		} else if existing, exists := byDigest[descriptor.sha256]; exists {
 			stage = staged[existing]
 			if descriptor.expectedBytes != nil && stage.bytes != *descriptor.expectedBytes {
 				return staged, observations, aggregate, classifiedError{"SOURCE_ARTIFACT_SIZE_MISMATCH", errors.New("derived duplicate size mismatch")}
@@ -257,11 +271,6 @@ func materializeDerivedSources(ctx context.Context, rootFD int, roots *x509.Cert
 			switch {
 			case descriptor.generated != nil:
 				stage, err = stageBytes(rootFD, descriptor.generated, descriptor.sourceID, descriptor.sourceID, "SOURCE_ARCHIVE")
-			case descriptor.expectedBytes != nil && descriptor.debianSnapshotRedirect:
-				stage, rows, descriptor.redirects, descriptor.terminalPath, err = downloadDerivedDebianSnapshotExpected(
-					ctx, rootFD, roots, recipe.decisionID, descriptor.sourceID,
-					descriptor.origin, descriptor.urlPath, *descriptor.expectedBytes, descriptor.sha256,
-				)
 			case descriptor.expectedBytes != nil:
 				stage, rows, err = downloadExpected(
 					ctx, rootFD, roots, recipe.decisionID, descriptor.sourceID, descriptor.sourceID, "SOURCE_ARCHIVE",
@@ -303,6 +312,42 @@ func materializeDerivedSources(ctx context.Context, rootFD int, roots *x509.Cert
 		recipe.sources = append(recipe.sources, source)
 	}
 	return staged, observations, aggregate, nil
+}
+
+func reconcileDerivedDebianStage(
+	staged []stagedObject, byDigest map[string]int, aggregate uint64,
+	downloaded stagedObject,
+) (stagedObject, []stagedObject, uint64, error) {
+	closeDownloaded := func() {
+		if downloaded.file != nil {
+			_ = downloaded.file.Close()
+		}
+	}
+	if existing, exists := byDigest[downloaded.sha256]; exists {
+		if existing < 0 || existing >= len(staged) {
+			closeDownloaded()
+			return stagedObject{}, staged, aggregate, classifiedError{
+				"CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("derived Debian content stage index mismatch"),
+			}
+		}
+		current := staged[existing]
+		if current.sha256 != downloaded.sha256 || current.bytes != downloaded.bytes {
+			closeDownloaded()
+			return stagedObject{}, staged, aggregate, classifiedError{
+				"SOURCE_ARTIFACT_SIZE_MISMATCH", errors.New("derived Debian aliased content mismatch"),
+			}
+		}
+		closeDownloaded()
+		return current, staged, aggregate, nil
+	}
+	if downloaded.bytes > aggregateByteLimit || aggregate > aggregateByteLimit-downloaded.bytes {
+		closeDownloaded()
+		return stagedObject{}, staged, aggregate, classifiedError{
+			"SOURCE_ARTIFACT_SIZE_MISMATCH", errors.New("aggregate capture limit"),
+		}
+	}
+	byDigest[downloaded.sha256] = len(staged)
+	return downloaded, append(staged, downloaded), aggregate + downloaded.bytes, nil
 }
 
 func derivationParameterMap(rule map[string]any) (map[string]string, error) {

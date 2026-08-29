@@ -65,7 +65,8 @@ const (
 	v57DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V57"
 	v58DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V58"
 	v59DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V59"
-	activeDecisionID        = "TD-010F-A8-PRODUCT-CAPSULE-V60"
+	v60DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V60"
+	activeDecisionID        = "TD-010F-A8-PRODUCT-CAPSULE-V61"
 	dynamicPEP740MaxBytes   = uint64(16 << 20)
 	markupSafePEP740CoreSHA = "9a5673890f36887ec0f26e7d3875fcdd7f53e96519ab1f0f9556cd7d3f8e911b"
 	packagingPEP740CoreSHA  = "bba2287b34d7d9b4f5adce5bb0d8179d53a0d50d9abf17f57f76d82e1eede212"
@@ -128,7 +129,7 @@ func verify(inputs Inputs, requireActive bool) (Outputs, error) {
 	if requireActive && !authority.active {
 		return Outputs{}, classified(
 			"NATIVE_SCHEMA_MISMATCH",
-			errors.New("active V60 recipe successor required"),
+			errors.New("active V61 recipe successor required"),
 		)
 	}
 	intel, err := validateReceipt(
@@ -213,13 +214,21 @@ func validateRecipe(
 	}
 	var authority recipeAuthority
 	switch stringValue(value, "schema") {
-	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v46.schema.json":
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v47.schema.json":
 		authority = recipeAuthority{
 			decisionID: activeDecisionID, planDecisionID: activeDecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v47",
+			registryDomain:    "tetra.release.native-command-source-registry.v46",
+			verifierRowID:     "8169de688e21bf1ceffca8a890ca391f50059cf3a6f8b716e8056c6178175074",
+			executableVersion: 47, active: true,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v46.schema.json":
+		authority = recipeAuthority{
+			decisionID: v60DecisionID, planDecisionID: v60DecisionID,
 			recipeDomain:      "tetra.release.native-bootstrap-recipe.v46",
 			registryDomain:    "tetra.release.native-command-source-registry.v45",
 			verifierRowID:     "b6db6c6a60edad6f369f01d4d7c449148b2385f8ab5c7281b7e518189c666f11",
-			executableVersion: 46, active: true,
+			executableVersion: 46,
 		}
 	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v45.schema.json":
 		authority = recipeAuthority{
@@ -597,6 +606,8 @@ func validateRecipe(
 	if authority.executableVersion != 0 {
 		var executableErr error
 		switch authority.executableVersion {
+		case 47:
+			executableErr = contract.ValidateExecutableRecipeV47(value, projectedSourceLock(plan))
 		case 46:
 			executableErr = contract.ValidateExecutableRecipeV46(value, projectedSourceLock(plan))
 		case 45:
@@ -777,7 +788,7 @@ func projectedSourceLock(plan map[string]any) map[string]any {
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case activeDecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case activeDecisionID, v60DecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -788,11 +799,11 @@ func requiresDebianInReleaseRedirect(decision string) bool {
 }
 
 func requiresLiveBootstrapArchiveRoot(decision string) bool {
-	return decision == activeDecisionID || decision == v59DecisionID
+	return decision == activeDecisionID || decision == v60DecisionID || decision == v59DecisionID
 }
 
 func requiresDebianPackageRedirect(decision string) bool {
-	return decision == activeDecisionID
+	return decision == activeDecisionID || decision == v60DecisionID
 }
 
 func validateDerivationRule(rule map[string]any, literals []any, expectedDecision string) error {

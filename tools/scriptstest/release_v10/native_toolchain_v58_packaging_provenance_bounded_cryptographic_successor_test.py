@@ -54,7 +54,7 @@ class NativeToolchainV58PackagingProvenanceAuthorityTest(unittest.TestCase):
         identities = json.loads(
             (ROOT / "tools/internal/nativebootstrapcontract/identity-registry.json").read_bytes()
         )
-        self.assertEqual(len(identities), 202)
+        self.assertEqual(len(identities), 204)
         for relative in (self.module.RECIPE_SCHEMA, self.module.REGISTRY_SCHEMA):
             schema = json.loads(self.outputs[relative])
             self.assertFalse(schema["additionalProperties"])

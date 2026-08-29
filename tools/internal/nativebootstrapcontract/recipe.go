@@ -92,6 +92,8 @@ const (
 	CommandSourceRegistryV44ID = "88e098b7eb466dbc7477231626b646577ffaa45c234d65681988f1d2c508153b"
 	ExecutableRecipeV46ID      = "24c179c435447d2ab595852e47248639be226bcf9dd7f4f330ff17746ef8c1e8"
 	CommandSourceRegistryV45ID = "61f31b943383ebd5ac2aadaf221a3f17f90684d758a640a36d54ee9803bbf084"
+	ExecutableRecipeV47ID      = "fc8af3bba87de1a0b07f91d7729707ccf94563294045bcd58c38ca1c68d40f6c"
+	CommandSourceRegistryV46ID = "2175b0751f1291f589d614a78c7b68aa2792a607159d1b4d9dba5871268dc64f"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -515,6 +517,15 @@ func ValidateExecutableRecipeV46(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v46.schema.json",
 		ExecutableRecipeV46ID, CommandSourceRegistryV45ID,
+	)
+}
+
+// ValidateExecutableRecipeV47 verifies the Native V61 per-descriptor derived
+// Debian transport proof and content-deduplication topology.
+func ValidateExecutableRecipeV47(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v47.schema.json",
+		ExecutableRecipeV47ID, CommandSourceRegistryV46ID,
 	)
 }
 

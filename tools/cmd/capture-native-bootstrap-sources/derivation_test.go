@@ -823,4 +823,83 @@ func sortedMapKeys(values map[string][]byte) []string {
 	return keys
 }
 
+func TestReconcileDerivedDebianStageDeduplicatesOnlyAfterVerifiedDownload(t *testing.T) {
+	stageFile := func(name string) *os.File {
+		t.Helper()
+		file, err := os.CreateTemp(t.TempDir(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = file.Close() })
+		return file
+	}
+	digest := strings.Repeat("a", 64)
+
+	t.Run("alias reuses content and closes duplicate stage", func(t *testing.T) {
+		existingFile := stageFile("existing")
+		duplicateFile := stageFile("duplicate")
+		existing := stagedObject{capturedObject: capturedObject{
+			bytes: 7, sha256: digest,
+		}, file: existingFile}
+		downloaded := stagedObject{capturedObject: capturedObject{
+			bytes: 7, sha256: digest,
+		}, file: duplicateFile}
+		selected, stages, aggregate, err := reconcileDerivedDebianStage(
+			[]stagedObject{existing}, map[string]int{digest: 0}, 7, downloaded,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(stages) != 1 || aggregate != 7 || selected.file != existingFile {
+			t.Fatalf("alias reconciliation = stages:%d aggregate:%d selected_existing:%t", len(stages), aggregate, selected.file == existingFile)
+		}
+		if _, err := duplicateFile.Stat(); err == nil {
+			t.Fatal("duplicate verified transport stage remained open")
+		}
+		if _, err := existingFile.Stat(); err != nil {
+			t.Fatalf("retained content stage was closed: %v", err)
+		}
+	})
+
+	t.Run("new content stays open and counts once", func(t *testing.T) {
+		downloadedFile := stageFile("unique")
+		downloaded := stagedObject{capturedObject: capturedObject{
+			bytes: 7, sha256: digest,
+		}, file: downloadedFile}
+		byDigest := map[string]int{}
+		selected, stages, aggregate, err := reconcileDerivedDebianStage(
+			nil, byDigest, 11, downloaded,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(stages) != 1 || aggregate != 18 || byDigest[digest] != 0 || selected.file != downloadedFile {
+			t.Fatalf("unique reconciliation = stages:%d aggregate:%d index:%d", len(stages), aggregate, byDigest[digest])
+		}
+		if _, err := downloadedFile.Stat(); err != nil {
+			t.Fatalf("unique content stage was closed: %v", err)
+		}
+	})
+
+	t.Run("aliased size mismatch fails closed", func(t *testing.T) {
+		existingFile := stageFile("mismatch-existing")
+		downloadedFile := stageFile("mismatch-downloaded")
+		existing := stagedObject{capturedObject: capturedObject{
+			bytes: 7, sha256: digest,
+		}, file: existingFile}
+		downloaded := stagedObject{capturedObject: capturedObject{
+			bytes: 8, sha256: digest,
+		}, file: downloadedFile}
+		_, _, _, err := reconcileDerivedDebianStage(
+			[]stagedObject{existing}, map[string]int{digest: 0}, 7, downloaded,
+		)
+		if err == nil || !strings.Contains(err.Error(), "SOURCE_ARTIFACT_SIZE_MISMATCH") {
+			t.Fatalf("size mismatch error = %v", err)
+		}
+		if _, err := downloadedFile.Stat(); err == nil {
+			t.Fatal("mismatched downloaded stage remained open")
+		}
+	})
+}
+
 func testSHA(character byte) string { return fmt.Sprintf("%064s", string(character)) }
