@@ -633,7 +633,7 @@ func cloneURLValues(source url.Values, key, value string) url.Values {
 	return result
 }
 
-func TestWaylandProtocolsSignatureQueryDiagnosticIsSanitizedAndFailClosed(t *testing.T) {
+func TestWaylandProtocolsSignatureResponseOverrideAcceptanceIsExactAndHistoricalFailClosed(t *testing.T) {
 	requestURL, err := url.Parse(
 		"https://gitlab.freedesktop.org/-/project/2891/uploads/" +
 			"2eef3050ed35526c58d0d361f7b822b2/wayland-protocols-1.49.tar.xz.sig",
@@ -667,11 +667,23 @@ func TestWaylandProtocolsSignatureQueryDiagnosticIsSanitizedAndFailClosed(t *tes
 	if err := validateRedirectIdentityForDecision(
 		decisionID, "SL-WAYLAND-PROTOCOLS-1_49", requestURL, destinationURL,
 		http.StatusFound, expected,
+	); err != nil {
+		t.Fatalf("active Native V53 rejected the exact protocols signature query: %v", err)
+	}
+	if shape := describeRedirectQueryForDecision(decisionID, destinationURL); shape.profile != "AWS_SIGV4_WAYLAND_PROTOCOLS_SIGNATURE_RESPONSE_OVERRIDES_V1" {
+		t.Fatalf("active Native V53 protocols signature profile = %q", shape.profile)
+	}
+	if err := validateRedirectIdentityForDecision(
+		v52DecisionID, "SL-WAYLAND-PROTOCOLS-1_49", requestURL, destinationURL,
+		http.StatusFound, expected,
 	); err == nil {
-		t.Fatal("diagnostic-only Native V52 accepted the protocols signature query")
+		t.Fatal("historical Native V52 accepted the protocols signature query")
+	}
+	if shape := describeRedirectQueryForDecision(v52DecisionID, destinationURL); shape.profile != "OTHER" {
+		t.Fatalf("historical Native V52 protocols signature profile = %q", shape.profile)
 	}
 	diagnostic := httpListedRedirectMismatchErrorForDecision(
-		decisionID, "SL-WAYLAND-PROTOCOLS-1_49", "SIG-WAYLAND-PROTOCOLS-1_49",
+		v52DecisionID, "SL-WAYLAND-PROTOCOLS-1_49", "SIG-WAYLAND-PROTOCOLS-1_49",
 		1, 2, http.StatusFound, requestURL, destinationURL, expected,
 	).Error()
 	for _, field := range []string{
@@ -691,6 +703,47 @@ func TestWaylandProtocolsSignatureQueryDiagnosticIsSanitizedAndFailClosed(t *tes
 		if strings.Contains(diagnostic, secret) {
 			t.Fatalf("protocols signature diagnostic leaked query value %q", secret)
 		}
+	}
+	mutations := []struct {
+		name  string
+		query url.Values
+	}{
+		{"algorithm", cloneURLValues(query, "X-Amz-Algorithm", "OTHER")},
+		{"content-disposition", cloneURLValues(query, "response-content-disposition", `attachment; filename="wayland-protocols-1.49.tar.xz"`)},
+		{"content-type", cloneURLValues(query, "response-content-type", "application/octet-stream")},
+		{"extra-key", cloneURLValues(query, "extra", "value")},
+	}
+	duplicate := cloneURLValues(query, "X-Amz-Date", query.Get("X-Amz-Date"))
+	duplicate["X-Amz-Date"] = append(duplicate["X-Amz-Date"], query.Get("X-Amz-Date"))
+	mutations = append(mutations, struct {
+		name  string
+		query url.Values
+	}{"duplicate-key", duplicate})
+	for _, mutation := range mutations {
+		t.Run(mutation.name, func(t *testing.T) {
+			mutated, err := url.Parse(
+				"https://fsn1.your-objectstorage.com" + destinationPath + "?" + mutation.query.Encode(),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := validateRedirectIdentityForDecision(
+				decisionID, "SL-WAYLAND-PROTOCOLS-1_49", requestURL, mutated,
+				http.StatusFound, expected,
+			); err == nil {
+				t.Fatal("Native V53 accepted a mutated protocols signature query")
+			}
+		})
+	}
+	wrongRequest, err := url.Parse("https://gitlab.freedesktop.org" + waylandProtocolsUploadPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRedirectIdentityForDecision(
+		decisionID, "SL-WAYLAND-PROTOCOLS-1_49", wrongRequest, destinationURL,
+		http.StatusFound, expected,
+	); err == nil {
+		t.Fatal("Native V53 accepted the protocols signature query from the archive upload path")
 	}
 	if got := waylandResponseContentDispositionProfile(
 		`attachment; filename="wayland-protocols-1.49.tar.xz"`,
@@ -1465,9 +1518,29 @@ func TestParseHistoricalNativeV51Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV52Recipe(t *testing.T) {
+func TestParseHistoricalNativeV52Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v38.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 36 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V52" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV53Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v39.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1477,10 +1550,10 @@ func TestParseActiveCurrentNativeV52Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 36 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 37 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V52" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V53" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }

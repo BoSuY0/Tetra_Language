@@ -76,6 +76,8 @@ const (
 	CommandSourceRegistryV36ID = "fb10b6e7a15673dfd874f4c254ecd47ef028a46b1335bc3eaeb8288141155c23"
 	ExecutableRecipeV38ID      = "f709816d572b07eeb8134c192940e7fd3311c73b2af47202d3196d4e3f0699f9"
 	CommandSourceRegistryV37ID = "2a887ac4b945b604a7259efcad62ace7db3536bf6af6cf0257a4e3fba954ced5"
+	ExecutableRecipeV39ID      = "d97b80f4046955101cc466ea1f86b1a3f6b190a869c9fd5e5a9a64a1626113f2"
+	CommandSourceRegistryV38ID = "81a0b789eff0bfc520331dbd068cd10bcc6c42549d9748826a8b2b1248496724"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -427,6 +429,15 @@ func ValidateExecutableRecipeV38(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v38.schema.json",
 		ExecutableRecipeV38ID, CommandSourceRegistryV37ID,
+	)
+}
+
+// ValidateExecutableRecipeV39 verifies the Native V53 exact protocols
+// signature response-override successor while preserving the topology.
+func ValidateExecutableRecipeV39(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v39.schema.json",
+		ExecutableRecipeV39ID, CommandSourceRegistryV38ID,
 	)
 }
 
