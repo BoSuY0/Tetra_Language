@@ -22,47 +22,50 @@ import (
 )
 
 const (
-	decisionID       = "TD-010F-A8-PRODUCT-CAPSULE-V14"
-	v16DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V16"
-	v18DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V18"
-	v20DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V20"
-	v21DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V21"
-	v22DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V22"
-	v23DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V23"
-	v24DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V24"
-	v25DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V25"
-	v26DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V26"
-	v27DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V27"
-	v28DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V28"
-	v29DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V29"
-	v30DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V30"
-	v31DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V31"
-	v32DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V32"
-	v33DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V33"
-	v34DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V34"
-	v35DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V35"
-	v36DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V36"
-	v37DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V37"
-	v38DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V38"
-	v39DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V39"
-	v40DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V40"
-	v41DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V41"
-	v42DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V42"
-	v43DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V43"
-	v44DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V44"
-	v45DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V45"
-	v46DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V46"
-	v47DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V47"
-	v48DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V48"
-	v49DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V49"
-	v50DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V50"
-	v51DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V51"
-	v52DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V52"
-	v53DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V53"
-	v54DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V54"
-	v55DecisionID    = "TD-010F-A8-PRODUCT-CAPSULE-V55"
-	activeDecisionID = "TD-010F-A8-PRODUCT-CAPSULE-V56"
-	maxContractBytes = 256 << 20
+	decisionID            = "TD-010F-A8-PRODUCT-CAPSULE-V14"
+	v16DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V16"
+	v18DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V18"
+	v20DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V20"
+	v21DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V21"
+	v22DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V22"
+	v23DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V23"
+	v24DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V24"
+	v25DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V25"
+	v26DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V26"
+	v27DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V27"
+	v28DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V28"
+	v29DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V29"
+	v30DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V30"
+	v31DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V31"
+	v32DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V32"
+	v33DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V33"
+	v34DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V34"
+	v35DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V35"
+	v36DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V36"
+	v37DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V37"
+	v38DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V38"
+	v39DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V39"
+	v40DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V40"
+	v41DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V41"
+	v42DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V42"
+	v43DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V43"
+	v44DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V44"
+	v45DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V45"
+	v46DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V46"
+	v47DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V47"
+	v48DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V48"
+	v49DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V49"
+	v50DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V50"
+	v51DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V51"
+	v52DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V52"
+	v53DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V53"
+	v54DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V54"
+	v55DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V55"
+	v56DecisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V56"
+	activeDecisionID      = "TD-010F-A8-PRODUCT-CAPSULE-V57"
+	dynamicPEP740MaxBytes = uint64(16 << 20)
+	dynamicPEP740CoreSHA  = "9a5673890f36887ec0f26e7d3875fcdd7f53e96519ab1f0f9556cd7d3f8e911b"
+	maxContractBytes      = 256 << 20
 )
 
 type Inputs struct {
@@ -121,7 +124,7 @@ func verify(inputs Inputs, requireActive bool) (Outputs, error) {
 	if requireActive && !authority.active {
 		return Outputs{}, classified(
 			"NATIVE_SCHEMA_MISMATCH",
-			errors.New("active V50 recipe successor required"),
+			errors.New("active V57 recipe successor required"),
 		)
 	}
 	intel, err := validateReceipt(
@@ -141,15 +144,19 @@ func verify(inputs Inputs, requireActive bool) (Outputs, error) {
 		bytes.Equal(mustCanonical(intel.transport), mustCanonical(amd.transport)) {
 		return Outputs{}, classified("CAPTURE_TRANSPORT_NOT_DISJOINT", errors.New("site transport identities alias"))
 	}
-	if !bytes.Equal(intel.candidateRaw, amd.candidateRaw) ||
-		!bytes.Equal(mustCanonical(intel.digestSet), mustCanonical(amd.digestSet)) {
+	if !bytes.Equal(intel.candidateRaw, amd.candidateRaw) {
 		return Outputs{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("site candidates disagree"))
 	}
-	if err := verifyCAS(inputs.IntelCASFD, intel); err != nil {
+	intelDigestEvidence, err := verifyCAS(inputs.IntelCASFD, intel)
+	if err != nil {
 		return Outputs{}, err
 	}
-	if err := verifyCAS(inputs.AMDCASFD, amd); err != nil {
+	amdDigestEvidence, err := verifyCAS(inputs.AMDCASFD, amd)
+	if err != nil {
 		return Outputs{}, err
+	}
+	if !bytes.Equal(intelDigestEvidence, amdDigestEvidence) {
+		return Outputs{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", errors.New("site digest evidence disagrees"))
 	}
 	if err := replayCandidateExpansion(inputs.IntelCASFD, recipe, intel.candidate); err != nil {
 		return Outputs{}, classified("CAPTURE_PLAN_EXPANSION_MISMATCH", fmt.Errorf("Intel plan replay: %w", err))
@@ -202,13 +209,21 @@ func validateRecipe(
 	}
 	var authority recipeAuthority
 	switch stringValue(value, "schema") {
-	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v42.schema.json":
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v43.schema.json":
 		authority = recipeAuthority{
 			decisionID: activeDecisionID, planDecisionID: activeDecisionID,
+			recipeDomain:      "tetra.release.native-bootstrap-recipe.v43",
+			registryDomain:    "tetra.release.native-command-source-registry.v42",
+			verifierRowID:     "b85a73b85cb4fb96aa212c81a72a53a3c537a67d40393b6d038c24dbc1e1fc95",
+			executableVersion: 43, active: true,
+		}
+	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v42.schema.json":
+		authority = recipeAuthority{
+			decisionID: v56DecisionID, planDecisionID: v56DecisionID,
 			recipeDomain:      "tetra.release.native-bootstrap-recipe.v42",
 			registryDomain:    "tetra.release.native-command-source-registry.v41",
 			verifierRowID:     "5f78a32e75d859c57aab9f77d53d21c8ce9a1ffdfa6633f2947e4fdd00f4490d",
-			executableVersion: 42, active: true,
+			executableVersion: 42,
 		}
 	case "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v41.schema.json":
 		authority = recipeAuthority{
@@ -554,6 +569,8 @@ func validateRecipe(
 	if authority.executableVersion != 0 {
 		var executableErr error
 		switch authority.executableVersion {
+		case 43:
+			executableErr = contract.ValidateExecutableRecipeV43(value, projectedSourceLock(plan))
 		case 42:
 			executableErr = contract.ValidateExecutableRecipeV42(value, projectedSourceLock(plan))
 		case 41:
@@ -726,7 +743,7 @@ func projectedSourceLock(plan map[string]any) map[string]any {
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case activeDecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case activeDecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -1013,41 +1030,165 @@ func validateDigestSet(value map[string]any) error {
 	return nil
 }
 
-func verifyCAS(rootFD int, receipt receiptModel) error {
+func isDynamicPEP740AuthenticationObject(source, object map[string]any) bool {
+	return stringValue(source, "source_id") == "SL-MARKUPSAFE-3_0_3" &&
+		stringValue(source, "authentication_mode") == "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" &&
+		integerValue(source, "expected_size") == 80313 &&
+		stringValue(source, "sha256") == "722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698" &&
+		stringValue(object, "object_id") == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
+		stringValue(object, "kind") == "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" &&
+		stringValue(object, "origin") == "https://pypi.org" &&
+		stringValue(object, "path") == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
+		integerValue(object, "bytes") == dynamicPEP740MaxBytes &&
+		stringValue(object, "sha256") == dynamicPEP740CoreSHA &&
+		stringValue(object, "verification_profile") == "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1"
+}
+
+func receiptHasDynamicPEP740Authority(receipt receiptModel) bool {
+	count := 0
+	for _, raw := range receipt.sourceRows {
+		capture := raw.(map[string]any)
+		source := capture["source_lock_row"].(map[string]any)
+		objects, _ := arrayValue(source, "authentication_objects")
+		for _, rawObject := range objects {
+			if isDynamicPEP740AuthenticationObject(source, rawObject.(map[string]any)) {
+				count++
+			}
+		}
+	}
+	return count == 1
+}
+
+func pep740StableCoreSHA256(raw []byte) (string, error) {
+	canonicalRaw, err := canonical.CanonicalizeBounded(raw, int(dynamicPEP740MaxBytes))
+	if err != nil {
+		return "", errors.New("PEP 740 stable core envelope invalid")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(canonicalRaw))
+	decoder.UseNumber()
+	var root map[string]any
+	if err := decoder.Decode(&root); err != nil {
+		return "", errors.New("PEP 740 stable core envelope invalid")
+	}
+	bundles, ok := arrayValue(root, "attestation_bundles")
+	if !ok || len(bundles) != 1 {
+		return "", errors.New("PEP 740 stable core bundle cardinality")
+	}
+	bundle, ok := bundles[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core bundle invalid")
+	}
+	attestations, ok := arrayValue(bundle, "attestations")
+	if !ok || len(attestations) != 1 {
+		return "", errors.New("PEP 740 stable core attestation cardinality")
+	}
+	attestation, ok := attestations[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core attestation invalid")
+	}
+	verification, ok := mapValue(attestation, "verification_material")
+	if !ok {
+		return "", errors.New("PEP 740 stable core verification material absent")
+	}
+	entries, ok := arrayValue(verification, "transparency_entries")
+	if !ok || len(entries) != 1 {
+		return "", errors.New("PEP 740 stable core transparency cardinality")
+	}
+	entry, ok := entries[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core transparency entry invalid")
+	}
+	if _, ok := entry["inclusionProof"]; !ok {
+		return "", errors.New("PEP 740 stable core inclusion proof absent")
+	}
+	delete(entry, "inclusionProof")
+	return digestBytes(mustCanonical(root)), nil
+}
+
+func normalizedDigestEvidence(value map[string]any, dynamicBinding map[string]any) ([]byte, error) {
+	if dynamicBinding == nil {
+		return mustCanonical(value), nil
+	}
+	normalized := cloneMap(value)
+	rows, ok := arrayValue(normalized, "rows")
+	if !ok {
+		return nil, errors.New("digest set rows absent")
+	}
+	dynamicPath := stringValue(dynamicBinding, "path")
+	found := 0
+	for _, raw := range rows {
+		row := raw.(map[string]any)
+		if stringValue(row, "path") != dynamicPath {
+			continue
+		}
+		found++
+		row["path"] = "sha256/" + dynamicPEP740CoreSHA[:2] + "/" + dynamicPEP740CoreSHA
+		row["bytes"] = dynamicPEP740MaxBytes
+		row["sha256"] = dynamicPEP740CoreSHA
+		row["object_id"] = dynamicPEP740CoreSHA
+	}
+	if found != 1 {
+		return nil, errors.New("dynamic PEP 740 digest row cardinality mismatch")
+	}
+	sort.Slice(rows, func(left, right int) bool {
+		leftRow := rows[left].(map[string]any)
+		rightRow := rows[right].(map[string]any)
+		leftKey := stringValue(leftRow, "sha256") + "\x00" + stringValue(leftRow, "path")
+		rightKey := stringValue(rightRow, "sha256") + "\x00" + stringValue(rightRow, "path")
+		return leftKey < rightKey
+	})
+	for index, raw := range rows {
+		row := raw.(map[string]any)
+		row["ordinal"] = index
+		row["row_id"] = objectID("tetra.release.source-digest-row.v1", row, "row_id")
+	}
+	normalized["ordered_rows_sha256"] = orderedDigest("tetra.release.source-digest-set.v1.ordered-rows", rows)
+	normalized["set_id"] = objectID("tetra.release.source-digest-set.v1", normalized, "set_id")
+	return mustCanonical(normalized), nil
+}
+
+func verifyCAS(rootFD int, receipt receiptModel) ([]byte, error) {
 	manifestRaw, err := readRegularAt(rootFD, "source-cas.v1.json", maxContractBytes)
 	if err != nil || len(manifestRaw) != int(integerValue(receipt.casBinding, "bytes")) || digestBytes(manifestRaw) != stringValue(receipt.casBinding, "sha256") {
-		return classified("CAPTURE_CAS_MISMATCH", fmt.Errorf("CAS manifest binding mismatch: %w", err))
+		return nil, classified("CAPTURE_CAS_MISMATCH", fmt.Errorf("CAS manifest binding mismatch: %w", err))
 	}
 	manifest, canonicalRaw, err := decodeCanonicalObject(manifestRaw)
 	if err != nil || requireKeys(manifest, strings.Fields("schema site object_count objects ordered_objects_sha256 limits nonclaims cas_id")) != nil || !bytes.Equal(manifestRaw, canonicalRaw) || stringValue(manifest, "site") != receipt.site ||
 		objectID("tetra.release.source-cas.v1", manifest, "cas_id") != stringValue(manifest, "cas_id") ||
 		stringValue(manifest, "cas_id") != stringValue(receipt.casBinding, "object_id") {
-		return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS manifest identity mismatch"))
+		return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS manifest identity mismatch"))
 	}
 	objects, ok := arrayValue(manifest, "objects")
 	if !ok || integerValue(manifest, "object_count") != uint64(len(objects)) ||
 		stringValue(manifest, "ordered_objects_sha256") != orderedDigest("tetra.release.source-cas.v1.ordered-rows", objects) {
-		return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object closure mismatch"))
+		return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object closure mismatch"))
 	}
 	byPath := map[string]map[string]any{}
 	byDigest := map[string]map[string]any{}
+	var dynamicBinding map[string]any
 	previousKey := ""
 	for _, raw := range objects {
 		binding, ok := raw.(map[string]any)
 		if !ok || validateBinding(binding) != nil {
-			return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object binding invalid"))
+			return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object binding invalid"))
 		}
 		name := stringValue(binding, "path")
 		key := stringValue(binding, "sha256") + "\x00" + name
 		if previousKey != "" && key <= previousKey {
-			return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object order mismatch"))
+			return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object order mismatch"))
 		}
 		previousKey = key
 		if _, duplicate := byPath[name]; duplicate {
-			return classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object path duplicate"))
+			return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("CAS object path duplicate"))
 		}
 		if err := verifyRegularAt(rootFD, name, integerValue(binding, "bytes"), stringValue(binding, "sha256")); err != nil {
-			return classified("CAPTURE_CAS_MISMATCH", fmt.Errorf("CAS object mismatch: %s", name))
+			return nil, classified("CAPTURE_CAS_MISMATCH", fmt.Errorf("CAS object mismatch: %s", name))
+		}
+		if stringValue(binding, "object_kind") == "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" {
+			if dynamicBinding != nil {
+				return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 CAS object duplicate"))
+			}
+			dynamicBinding = binding
 		}
 		byPath[name] = binding
 		byDigest[stringValue(binding, "sha256")] = binding
@@ -1056,21 +1197,38 @@ func verifyCAS(rootFD int, receipt receiptModel) error {
 		capture := raw.(map[string]any)
 		binding := capture["object_binding"].(map[string]any)
 		if existing, ok := byPath[stringValue(binding, "path")]; !ok || !bytes.Equal(mustCanonical(existing), mustCanonical(binding)) {
-			return classified("CAPTURE_CAS_MISMATCH", errors.New("capture row absent from CAS"))
+			return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("capture row absent from CAS"))
 		}
 		row := capture["source_lock_row"].(map[string]any)
 		authenticationObjects, _ := arrayValue(row, "authentication_objects")
 		for _, rawObject := range authenticationObjects {
 			object := rawObject.(map[string]any)
+			if isDynamicPEP740AuthenticationObject(row, object) {
+				if dynamicBinding == nil || integerValue(dynamicBinding, "bytes") == 0 ||
+					integerValue(dynamicBinding, "bytes") > integerValue(object, "bytes") {
+					return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("bounded PEP 740 object absent from CAS"))
+				}
+				raw, readErr := readRegularAt(
+					rootFD, stringValue(dynamicBinding, "path"), int64(dynamicPEP740MaxBytes),
+				)
+				stableCore, coreErr := pep740StableCoreSHA256(raw)
+				if readErr != nil || coreErr != nil || stableCore != stringValue(object, "sha256") {
+					return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("bounded PEP 740 stable core mismatch"))
+				}
+				continue
+			}
 			casObject, exists := byDigest[stringValue(object, "sha256")]
 			if !exists || integerValue(casObject, "bytes") != integerValue(object, "bytes") {
-				return classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("authentication object absent from CAS"))
+				return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("authentication object absent from CAS"))
 			}
 		}
 	}
+	if dynamicBinding != nil && !receiptHasDynamicPEP740Authority(receipt) {
+		return nil, classified("CAPTURE_AUTHENTICATION_MISMATCH", errors.New("dynamic PEP 740 CAS object lacks authority"))
+	}
 	digestRows, _ := arrayValue(receipt.digestSet, "rows")
 	if len(digestRows) != len(objects) {
-		return classified("CAPTURE_CAS_MISMATCH", errors.New("digest set and CAS cardinality mismatch"))
+		return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("digest set and CAS cardinality mismatch"))
 	}
 	for index, raw := range digestRows {
 		row := raw.(map[string]any)
@@ -1079,10 +1237,10 @@ func verifyCAS(rootFD int, receipt receiptModel) error {
 			stringValue(row, "sha256") != stringValue(binding, "sha256") ||
 			integerValue(row, "bytes") != integerValue(binding, "bytes") ||
 			stringValue(row, "object_id") != stringValue(binding, "object_id") {
-			return classified("CAPTURE_CAS_MISMATCH", errors.New("digest set and CAS order mismatch"))
+			return nil, classified("CAPTURE_CAS_MISMATCH", errors.New("digest set and CAS order mismatch"))
 		}
 	}
-	return nil
+	return normalizedDigestEvidence(receipt.digestSet, dynamicBinding)
 }
 
 func authenticateCandidate(candidate map[string]any) (map[string]any, []map[string]any, error) {

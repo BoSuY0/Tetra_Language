@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -1607,9 +1609,29 @@ func TestParseHistoricalNativeV55Recipe(t *testing.T) {
 	}
 }
 
-func TestParseActiveCurrentNativeV56Recipe(t *testing.T) {
+func TestParseHistoricalNativeV56Recipe(t *testing.T) {
 	path := filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v42.json",
+	)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipe, err := parseRecipe(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.generation != 40 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+		t.Fatalf("historical recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
+	}
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V56" {
+		t.Fatalf("historical recipe decision = %q", recipe.decisionID)
+	}
+}
+
+func TestParseActiveCurrentNativeV57Recipe(t *testing.T) {
+	path := filepath.Join(
+		"..", "..", "..", "docs", "release", "v1_0", "native-bootstrap-recipe.v43.json",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -1619,10 +1641,10 @@ func TestParseActiveCurrentNativeV56Recipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recipe.generation != 40 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
+	if recipe.generation != 41 || len(recipe.sources) != 47 || len(recipe.rules) != 3 {
 		t.Fatalf("active recipe closure = generation:%d sources:%d rules:%d", recipe.generation, len(recipe.sources), len(recipe.rules))
 	}
-	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V56" {
+	if recipe.decisionID != "TD-010F-A8-PRODUCT-CAPSULE-V57" {
 		t.Fatalf("active recipe decision = %q", recipe.decisionID)
 	}
 }
@@ -2784,6 +2806,75 @@ func TestStageReaderSizeMismatchReportsOnlySanitizedIdentityCountsAndDigest(t *t
 	}
 }
 
+func TestStageReaderBoundedCapturesCompleteDynamicProvenanceBytes(t *testing.T) {
+	rootFile, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	payload := []byte("complete dynamic provenance\n")
+	stage, err := stageReaderBounded(
+		int(rootFile.Fd()), bytes.NewReader(payload),
+		"SL-MARKUPSAFE-3_0_3", "AUTH-MARKUPSAFE-3_0_3-PROVENANCE",
+		"PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF", uint64(len(payload)+8),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.file.Close()
+	if stage.bytes != uint64(len(payload)) || stage.sha256 != digestBytes(payload) {
+		t.Fatalf("bounded stage = bytes:%d sha256:%s", stage.bytes, stage.sha256)
+	}
+	if _, err := stageReaderBounded(
+		int(rootFile.Fd()), strings.NewReader("too long"),
+		"SL-MARKUPSAFE-3_0_3", "AUTH-MARKUPSAFE-3_0_3-PROVENANCE",
+		"PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF", 7,
+	); err == nil || err.Error() != "source artifact exceeds bounded size: source_id=SL-MARKUPSAFE-3_0_3 object_id=AUTH-MARKUPSAFE-3_0_3-PROVENANCE maximum_bytes=7" {
+		t.Fatalf("bounded oversize error = %v", err)
+	}
+}
+
+func TestPEP740StableCoreExcludesOnlyDynamicInclusionProof(t *testing.T) {
+	raw, err := os.ReadFile("testdata/markupsafe-3.0.3.provenance.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := pep740StableCoreSHA256(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const expected = "9a5673890f36887ec0f26e7d3875fcdd7f53e96519ab1f0f9556cd7d3f8e911b"
+	if digest != expected {
+		t.Fatalf("stable core = %s", digest)
+	}
+	var document map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&document); err != nil {
+		t.Fatal(err)
+	}
+	entry := document["attestation_bundles"].([]any)[0].(map[string]any)["attestations"].([]any)[0].(map[string]any)["verification_material"].(map[string]any)["transparency_entries"].([]any)[0].(map[string]any)
+	entry["inclusionProof"] = map[string]any{
+		"checkpoint": map[string]any{"envelope": "new cryptographically verified checkpoint"},
+		"hashes":     []any{}, "logIndex": "1", "rootHash": strings.Repeat("A", 44), "treeSize": "2",
+	}
+	mutatedProof, err := canonicalValue(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pep740StableCoreSHA256(mutatedProof); err != nil || got != expected {
+		t.Fatalf("dynamic proof changed stable core: digest=%s err=%v", got, err)
+	}
+	document["attestation_bundles"].([]any)[0].(map[string]any)["publisher"].(map[string]any)["repository"] = "attacker/repository"
+	mutatedPublisher, err := canonicalValue(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pep740StableCoreSHA256(mutatedPublisher); err != nil || got == expected {
+		t.Fatalf("publisher mutation retained stable core: digest=%s err=%v", got, err)
+	}
+}
+
 func TestDescriptorRelativeCASInstallIsNoReplaceAndRollbackSafe(t *testing.T) {
 	root := t.TempDir()
 	rootFile, err := os.Open(root)
@@ -3094,6 +3185,91 @@ func TestPEP740ProvenanceVerifiesFrozenPublisherRekorAndFulcioCT(t *testing.T) {
 	}
 	if err := verifyStructuredProvenance(mutatedProof, []stagedObject{mutatedStage, rootStage}, map[string]int{mutatedStage.sha256: 0, rootStage.sha256: 1}); err == nil {
 		t.Fatal("missing Rekor inclusion proof accepted")
+	}
+}
+
+func TestDynamicPEP740ProvenanceVerifiesStableCoreAndCurrentInclusionProof(t *testing.T) {
+	provenance, err := os.ReadFile("testdata/markupsafe-3.0.3.provenance.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trustedRoot, err := os.ReadFile("testdata/sigstore-trusted-root-6494e21e.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootFile, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootFile.Close()
+	provenanceStage, err := stageBytes(
+		int(rootFile.Fd()), provenance, "SL-MARKUPSAFE-3_0_3",
+		"AUTH-MARKUPSAFE-3_0_3-PROVENANCE", "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer provenanceStage.file.Close()
+	rootStage, err := stageBytes(
+		int(rootFile.Fd()), trustedRoot, "SL-MARKUPSAFE-3_0_3",
+		"AUTH-SIGSTORE-TRUST-ROOT-6494E21E", "SIGSTORE_TRUST_ROOT",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rootStage.file.Close()
+	identity := "PEP740_GITHUB|repository=pallets/markupsafe|workflow=publish.yaml|environment=publish|ref=refs/tags/3.0.3"
+	provenanceObject := map[string]any{
+		"object_id": "AUTH-MARKUPSAFE-3_0_3-PROVENANCE", "kind": "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF",
+		"origin": "https://pypi.org", "path": "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance",
+		"bytes": json.Number("16777216"), "sha256": dynamicPEP740CoreSHA,
+		"verification_profile": "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1", "signer_fingerprint": identity,
+	}
+	trustObject := map[string]any{
+		"object_id": "AUTH-SIGSTORE-TRUST-ROOT-6494E21E", "kind": "SIGSTORE_TRUST_ROOT",
+		"bytes": json.Number(strconv.FormatUint(rootStage.bytes, 10)), "sha256": rootStage.sha256,
+		"signer_fingerprint": sigstoreTrustFingerprint,
+	}
+	source := sourceModel{
+		sourceID: "SL-MARKUPSAFE-3_0_3", expectedBytes: 80313,
+		expectedSHA256:        "722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698",
+		authenticationMode:    "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1",
+		value:                 map[string]any{"filename": "markupsafe-3.0.3.tar.gz"},
+		authenticationObjects: []map[string]any{provenanceObject, trustObject},
+	}
+	stages := []stagedObject{provenanceStage, rootStage}
+	byDigest := map[string]int{dynamicPEP740CoreSHA: 0, rootStage.sha256: 1}
+	if err := verifyAuthentication(source, stages, byDigest, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var mutatedDocument map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(provenance))
+	decoder.UseNumber()
+	if err := decoder.Decode(&mutatedDocument); err != nil {
+		t.Fatal(err)
+	}
+	entry := mutatedDocument["attestation_bundles"].([]any)[0].(map[string]any)["attestations"].([]any)[0].(map[string]any)["verification_material"].(map[string]any)["transparency_entries"].([]any)[0].(map[string]any)
+	entry["inclusionProof"].(map[string]any)["rootHash"] = base64.StdEncoding.EncodeToString(make([]byte, sha256.Size))
+	mutatedRaw, err := canonicalValue(mutatedDocument)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pep740StableCoreSHA256(mutatedRaw); err != nil || got != dynamicPEP740CoreSHA {
+		t.Fatalf("dynamic inclusion proof mutation changed stable core: digest=%s err=%v", got, err)
+	}
+	mutatedStage, err := stageBytes(
+		int(rootFile.Fd()), mutatedRaw, "SL-MARKUPSAFE-3_0_3",
+		"AUTH-MARKUPSAFE-3_0_3-PROVENANCE", "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mutatedStage.file.Close()
+	if err := verifyAuthentication(
+		source, []stagedObject{mutatedStage, rootStage}, byDigest, nil,
+	); err == nil {
+		t.Fatal("cryptographically invalid dynamic inclusion proof accepted")
 	}
 }
 

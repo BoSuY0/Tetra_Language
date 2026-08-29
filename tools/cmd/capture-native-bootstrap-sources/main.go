@@ -57,10 +57,14 @@ import (
 
 const (
 	releaseSchemaPrefix    = "https://tetra-lang.org/schemas/release/"
-	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V56"
-	commandRegistryID      = contract.CommandSourceRegistryV41ID
-	commandRowID           = "176a36bcfbdd8ddd8c8b0b11a619dc7668c2dd715062c2ba54072ca0c46cfedd"
-	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v42.schema.json"
+	decisionID             = "TD-010F-A8-PRODUCT-CAPSULE-V57"
+	commandRegistryID      = contract.CommandSourceRegistryV42ID
+	commandRowID           = "702f074899708543b576b1afc5236a1b1717cf68cfd1c5c4de889c77d744fe2a"
+	recipeSchema           = releaseSchemaPrefix + "native-bootstrap-recipe.v43.schema.json"
+	v56DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V56"
+	v56RegistryID          = contract.CommandSourceRegistryV41ID
+	v56CommandRowID        = "176a36bcfbdd8ddd8c8b0b11a619dc7668c2dd715062c2ba54072ca0c46cfedd"
+	v56RecipeSchema        = releaseSchemaPrefix + "native-bootstrap-recipe.v42.schema.json"
 	v55DecisionID          = "TD-010F-A8-PRODUCT-CAPSULE-V55"
 	v55RegistryID          = contract.CommandSourceRegistryV40ID
 	v55CommandRowID        = "2c80e56ec31458b3e8593dd04413d6068b7cd04b419dd3b579e6263d5ecd9520"
@@ -220,6 +224,8 @@ const (
 	recipeByteLimit        = 256 << 20
 	trustByteLimit         = 16 << 20
 	aggregateByteLimit     = uint64(68719476736)
+	dynamicPEP740MaxBytes  = uint64(16 << 20)
+	dynamicPEP740CoreSHA   = "9a5673890f36887ec0f26e7d3875fcdd7f53e96519ab1f0f9556cd7d3f8e911b"
 	frozenCABytes          = 185859
 	frozenCASHA256         = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
 	frozenDebianKeyLen     = 55918
@@ -493,9 +499,18 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v42",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v43",
+			planDecisionID: decisionID, planGeneration: 40,
+			executableTopology: true,
+		}
+	case v56RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v56DecisionID, registryID: v56RegistryID,
+			commandRowID:   v56CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v41",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v42",
-			planDecisionID: decisionID, planGeneration: 39,
+			planDecisionID: v56DecisionID, planGeneration: 39,
 			executableTopology: true,
 		}
 	case v55RecipeSchema:
@@ -984,7 +999,7 @@ func validateAcquisitionPlan(
 
 func requiresDebianInReleaseRedirect(decision string) bool {
 	switch decision {
-	case decisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+	case decisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
 		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
 		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
 		v20DecisionID, v18DecisionID:
@@ -1160,6 +1175,8 @@ func validateRecipeStaticClosure(
 		var executableErr error
 		switch authority.decisionID {
 		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV43(root, projectedSourceLock(sources, rules))
+		case v56DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV42(root, projectedSourceLock(sources, rules))
 		case v55DecisionID:
 			executableErr = contract.ValidateExecutableRecipeV41(root, projectedSourceLock(sources, rules))
@@ -1721,6 +1738,20 @@ func parseSource(row map[string]any, index int) (sourceModel, error) {
 	}, nil
 }
 
+func isDynamicPEP740Provenance(source sourceModel, object map[string]any) bool {
+	return source.sourceID == "SL-MARKUPSAFE-3_0_3" &&
+		source.authenticationMode == "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" &&
+		source.expectedBytes == 80313 &&
+		source.expectedSHA256 == "722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698" &&
+		stringValue(object, "object_id") == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
+		stringValue(object, "kind") == "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" &&
+		stringValue(object, "origin") == "https://pypi.org" &&
+		stringValue(object, "path") == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
+		mustUint(object, "bytes") == dynamicPEP740MaxBytes &&
+		stringValue(object, "sha256") == dynamicPEP740CoreSHA &&
+		stringValue(object, "verification_profile") == "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1"
+}
+
 func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, keyring []byte) ([]stagedObject, []map[string]any, map[string]any, error) {
 	if len(caBundle) != frozenCABytes || digestBytes(caBundle) != frozenCASHA256 {
 		return nil, nil, nil, classifiedError{"SOURCE_ATTESTATION_INVALID", errors.New("frozen CA bundle identity mismatch")}
@@ -1747,6 +1778,7 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 		for _, object := range source.authenticationObjects {
 			digest := stringValue(object, "sha256")
 			expectedBytes, _ := uintValue(object, "bytes", 0, aggregateByteLimit)
+			dynamicPEP740 := isDynamicPEP740Provenance(source, object)
 			if source.authenticationMode == "GIT_SMART_HTTP_COMMIT_TREE_V1" && digest == source.expectedSHA256 {
 				continue
 			}
@@ -1782,7 +1814,8 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 				}
 				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, recipe.decisionID, source.sourceID,
 					stringValue(object, "object_id"), stringValue(object, "kind"),
-					stringValue(object, "origin"), stringValue(object, "path"), terminalHost, terminalPath, expectedBytes, digest, redirectRows)
+					stringValue(object, "origin"), stringValue(object, "path"), terminalHost, terminalPath,
+					dynamicPEP740, expectedBytes, digest, redirectRows)
 			}
 			if err != nil {
 				return staged, observations, nil, classifyCaptureError(source, object, err)
@@ -1796,7 +1829,11 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 			}
 			byDigest[digest] = len(staged)
 			staged = append(staged, stage)
-			aggregate += expectedBytes
+			if dynamicPEP740 {
+				aggregate += stage.bytes
+			} else {
+				aggregate += expectedBytes
+			}
 			if stringValue(object, "object_id") == "AUTH-RUST-1971-SIGNATURE" {
 				rustSignature = object
 			}
@@ -1822,7 +1859,7 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 			} else {
 				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, recipe.decisionID, source.sourceID,
 					source.sourceID, "SOURCE_ARCHIVE", source.origin, source.path,
-					source.terminalHost, source.terminalPath, source.expectedBytes, source.expectedSHA256, source.value["redirects"].([]any))
+					source.terminalHost, source.terminalPath, false, source.expectedBytes, source.expectedSHA256, source.value["redirects"].([]any))
 			}
 			if err != nil {
 				return staged, observations, nil, classifyCaptureError(source, nil, err)
@@ -1889,7 +1926,7 @@ func waylandSignatureRedirect(
 			"destination_path": protocolsFirstPath,
 		}
 		switch decision {
-		case decisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID:
+		case decisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID:
 			return "fsn1.your-objectstorage.com", protocolsTerminalPath, []any{first, map[string]any{
 				"ordinal":          json.Number("1"),
 				"status":           json.Number("302"),
@@ -1919,7 +1956,7 @@ func waylandSignatureRedirect(
 		"destination_path": firstPath,
 	}
 	switch decision {
-	case decisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID:
+	case decisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID:
 		return "fsn1.your-objectstorage.com", terminalPath, []any{first, map[string]any{
 			"ordinal":          json.Number("1"),
 			"status":           json.Number("302"),
@@ -2000,7 +2037,17 @@ func classifyCaptureError(source sourceModel, object map[string]any, err error) 
 func verifyAuthentication(source sourceModel, staged []stagedObject, byDigest map[string]int, keyring []byte) error {
 	for _, object := range source.authenticationObjects {
 		index, ok := byDigest[stringValue(object, "sha256")]
-		if !ok || staged[index].bytes != mustUint(object, "bytes") {
+		if !ok {
+			return errors.New("authentication object missing")
+		}
+		if isDynamicPEP740Provenance(source, object) {
+			if staged[index].bytes == 0 || staged[index].bytes > mustUint(object, "bytes") ||
+				staged[index].kind != "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" {
+				return errors.New("bounded PEP 740 provenance object missing")
+			}
+			continue
+		}
+		if staged[index].bytes != mustUint(object, "bytes") {
 			return errors.New("authentication object missing")
 		}
 	}
@@ -2390,7 +2437,7 @@ func verifyPEP740Provenance(source sourceModel, staged []stagedObject, byDigest 
 	identityText := ""
 	for _, object := range source.authenticationObjects {
 		switch stringValue(object, "kind") {
-		case "PEP_740_PROVENANCE":
+		case "PEP_740_PROVENANCE", "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF":
 			if provenanceObject != nil {
 				return errors.New("duplicate PEP 740 provenance object")
 			}
@@ -2433,6 +2480,15 @@ func verifyPEP740Provenance(source sourceModel, staged []stagedObject, byDigest 
 	}
 	if _, err := canonicalJSON(provenanceRaw, 16<<20); err != nil {
 		return errors.New("PEP 740 provenance JSON invalid")
+	}
+	if stringValue(provenanceObject, "kind") == "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" {
+		if !isDynamicPEP740Provenance(source, provenanceObject) {
+			return errors.New("bounded PEP 740 provenance authority mismatch")
+		}
+		stableCore, err := pep740StableCoreSHA256(provenanceRaw)
+		if err != nil || stableCore != stringValue(provenanceObject, "sha256") {
+			return errors.New("PEP 740 stable core digest mismatch")
+		}
 	}
 	trustRaw, err := readStage(trustStage.file, 4<<20)
 	if err != nil {
@@ -2521,6 +2577,50 @@ func verifyPEP740Provenance(source sourceModel, staged []stagedObject, byDigest 
 		return err
 	}
 	return nil
+}
+
+func pep740StableCoreSHA256(raw []byte) (string, error) {
+	root, err := decodeObject(raw)
+	if err != nil {
+		return "", errors.New("PEP 740 stable core envelope invalid")
+	}
+	bundles, ok := arrayValue(root, "attestation_bundles")
+	if !ok || len(bundles) != 1 {
+		return "", errors.New("PEP 740 stable core bundle cardinality")
+	}
+	bundle, ok := bundles[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core bundle invalid")
+	}
+	attestations, ok := arrayValue(bundle, "attestations")
+	if !ok || len(attestations) != 1 {
+		return "", errors.New("PEP 740 stable core attestation cardinality")
+	}
+	attestation, ok := attestations[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core attestation invalid")
+	}
+	verification, ok := mapValue(attestation, "verification_material")
+	if !ok {
+		return "", errors.New("PEP 740 stable core verification material absent")
+	}
+	entries, ok := arrayValue(verification, "transparency_entries")
+	if !ok || len(entries) != 1 {
+		return "", errors.New("PEP 740 stable core transparency cardinality")
+	}
+	entry, ok := entries[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core transparency entry invalid")
+	}
+	if _, ok := entry["inclusionProof"]; !ok {
+		return "", errors.New("PEP 740 stable core inclusion proof absent")
+	}
+	delete(entry, "inclusionProof")
+	core, err := canonicalValue(root)
+	if err != nil {
+		return "", errors.New("PEP 740 stable core canonicalization invalid")
+	}
+	return digestBytes(core), nil
 }
 
 func parsePEP740Identity(value string) (pep740Identity, error) {
@@ -3140,13 +3240,13 @@ func describeRedirectQueryForDecision(
 	}
 	sort.Strings(keys)
 	profile := "OTHER"
-	if (authorityDecisionID == decisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
+	if (authorityDecisionID == decisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
 		destinationURL.EscapedPath() == waylandProtocolsObjectStoragePath &&
 		validAWSSigV4ResponseOverrideQueryForFilename(
 			values, pairs, "wayland-protocols-1.49.tar.xz",
 		) {
 		profile = "AWS_SIGV4_WAYLAND_PROTOCOLS_RESPONSE_OVERRIDES_V1"
-	} else if (authorityDecisionID == decisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
+	} else if (authorityDecisionID == decisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
 		destinationURL.EscapedPath() == waylandProtocolsSignatureObjectStoragePath &&
 		validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
 			values, pairs, "wayland-protocols-1.49.tar.xz.sig", "application/pgp-signature",
@@ -3154,7 +3254,7 @@ func describeRedirectQueryForDecision(
 		profile = "AWS_SIGV4_WAYLAND_PROTOCOLS_SIGNATURE_RESPONSE_OVERRIDES_V1"
 	} else if destinationURL.EscapedPath() == waylandSignatureObjectStoragePath &&
 		validAWSSigV4SignatureResponseOverrideQuery(
-			values, pairs, authorityDecisionID == decisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID || authorityDecisionID == v48DecisionID || authorityDecisionID == v47DecisionID || authorityDecisionID == v46DecisionID,
+			values, pairs, authorityDecisionID == decisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID || authorityDecisionID == v48DecisionID || authorityDecisionID == v47DecisionID || authorityDecisionID == v46DecisionID,
 		) {
 		profile = "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1"
 	} else if validAWSSigV4ResponseOverrideQuery(values, pairs) {
@@ -3459,11 +3559,11 @@ func validWaylandObjectStorageRedirectQueryForDecision(
 	}
 	profile := describeRedirectQueryForDecision(authorityDecisionID, location).profile
 	if sourceID == "SL-WAYLAND-PROTOCOLS-1_49" {
-		archiveQuery := (authorityDecisionID == decisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
+		archiveQuery := (authorityDecisionID == decisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
 			requestURL.EscapedPath() == waylandProtocolsUploadPath &&
 			location.EscapedPath() == waylandProtocolsObjectStoragePath &&
 			profile == "AWS_SIGV4_WAYLAND_PROTOCOLS_RESPONSE_OVERRIDES_V1"
-		signatureQuery := (authorityDecisionID == decisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
+		signatureQuery := (authorityDecisionID == decisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
 			requestURL.EscapedPath() == waylandProtocolsSignatureUploadPath &&
 			location.EscapedPath() == waylandProtocolsSignatureObjectStoragePath &&
 			profile == "AWS_SIGV4_WAYLAND_PROTOCOLS_SIGNATURE_RESPONSE_OVERRIDES_V1"
@@ -3492,7 +3592,7 @@ func dssePAE(payloadType string, payload []byte) []byte {
 	return []byte("DSSEv1 " + strconv.Itoa(len(payloadType)) + " " + payloadType + " " + strconv.Itoa(len(payload)) + " " + string(payload))
 }
 
-func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, authorityDecisionID, sourceID, objectIDValue, kind, origin, urlPath, terminalHost, terminalPath string, expectedBytes uint64, expectedSHA string, redirects []any) (stagedObject, []map[string]any, error) {
+func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, authorityDecisionID, sourceID, objectIDValue, kind, origin, urlPath, terminalHost, terminalPath string, boundedComplete bool, expectedBytes uint64, expectedSHA string, redirects []any) (stagedObject, []map[string]any, error) {
 	currentOrigin, currentPath := origin, urlPath
 	rows := make([]map[string]any, 0, len(redirects)+1)
 	for redirectOrdinal := 0; ; redirectOrdinal++ {
@@ -3570,7 +3670,22 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, aut
 			transport.CloseIdleConnections()
 			return stagedObject{}, rows, errors.New("terminal source identity mismatch")
 		}
-		stage, err := stageReader(rootFD, response.Body, sourceID, objectIDValue, kind, expectedBytes, expectedSHA)
+		var stage stagedObject
+		if boundedComplete && authorityDecisionID == decisionID &&
+			sourceID == "SL-MARKUPSAFE-3_0_3" &&
+			objectIDValue == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
+			kind == "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" &&
+			origin == "https://pypi.org" &&
+			urlPath == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
+			expectedBytes == dynamicPEP740MaxBytes && expectedSHA == dynamicPEP740CoreSHA {
+			stage, err = stageReaderBounded(
+				rootFD, response.Body, sourceID, objectIDValue, kind, expectedBytes,
+			)
+		} else {
+			stage, err = stageReader(
+				rootFD, response.Body, sourceID, objectIDValue, kind, expectedBytes, expectedSHA,
+			)
+		}
 		_ = response.Body.Close()
 		transport.CloseIdleConnections()
 		if err != nil {
@@ -4089,6 +4204,55 @@ func stageReader(rootFD int, reader io.Reader, sourceID, objectIDValue, kind str
 		sourceID: sourceID, objectID: objectIDValue, kind: kind,
 		relativePath: "sha256/" + digest[:2] + "/" + digest,
 		bytes:        expectedBytes, sha256: digest,
+	}, file: file}, nil
+}
+
+func stageReaderBounded(rootFD int, reader io.Reader, sourceID, objectIDValue, kind string, maximumBytes uint64) (stagedObject, error) {
+	if maximumBytes == 0 || maximumBytes > aggregateByteLimit {
+		return stagedObject{}, errors.New("bounded source artifact limit invalid")
+	}
+	fd, err := syscall.Openat(rootFD, ".", oTmpfile|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		return stagedObject{}, err
+	}
+	file := os.NewFile(uintptr(fd), "capture-bounded-stage")
+	committed := false
+	defer func() {
+		if !committed {
+			_ = file.Close()
+		}
+	}()
+	hasher := sha256.New()
+	written, err := io.Copy(io.MultiWriter(file, hasher), io.LimitReader(reader, int64(maximumBytes)+1))
+	if err != nil {
+		return stagedObject{}, err
+	}
+	if written <= 0 {
+		return stagedObject{}, errors.New("bounded source artifact is empty")
+	}
+	if uint64(written) > maximumBytes {
+		return stagedObject{}, fmt.Errorf(
+			"source artifact exceeds bounded size: source_id=%s object_id=%s maximum_bytes=%d",
+			sourceID, objectIDValue, maximumBytes,
+		)
+	}
+	digest := hex.EncodeToString(hasher.Sum(nil))
+	if err := file.Sync(); err != nil {
+		return stagedObject{}, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return stagedObject{}, err
+	}
+	rehash := sha256.New()
+	rechecked, err := io.Copy(rehash, io.LimitReader(file, written+1))
+	if err != nil || rechecked != written || hex.EncodeToString(rehash.Sum(nil)) != digest {
+		return stagedObject{}, errors.New("bounded staged source reread mismatch")
+	}
+	committed = true
+	return stagedObject{capturedObject: capturedObject{
+		sourceID: sourceID, objectID: objectIDValue, kind: kind,
+		relativePath: "sha256/" + digest[:2] + "/" + digest,
+		bytes:        uint64(written), sha256: digest,
 	}, file: file}, nil
 }
 

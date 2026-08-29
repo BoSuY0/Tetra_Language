@@ -248,7 +248,7 @@ func materializeDerivedSources(ctx context.Context, rootFD int, roots *x509.Cert
 				stage, rows, err = downloadExpected(
 					ctx, rootFD, roots, recipe.decisionID, descriptor.sourceID, descriptor.sourceID, "SOURCE_ARCHIVE",
 					descriptor.origin, descriptor.urlPath, descriptor.terminalHost, descriptor.urlPath,
-					*descriptor.expectedBytes, descriptor.sha256, []any{},
+					false, *descriptor.expectedBytes, descriptor.sha256, []any{},
 				)
 			default:
 				stage, rows, err = downloadDigestBounded(

@@ -15,10 +15,10 @@ import (
 	"testing"
 )
 
-func TestValidateRecipeAcceptsActiveV56Topology(t *testing.T) {
+func TestValidateRecipeAcceptsActiveV57Topology(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(
 		"..", "..", "..", "docs", "release", "v1_0",
-		"native-bootstrap-recipe.v42.json",
+		"native-bootstrap-recipe.v43.json",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestValidateRecipeAcceptsHistoricalV27Topology(t *testing.T) {
 	}
 }
 
-func TestValidateRecipeAcceptsHistoricalV28ThroughV55Topologies(t *testing.T) {
+func TestValidateRecipeAcceptsHistoricalV28ThroughV56Topologies(t *testing.T) {
 	for _, fixture := range []struct {
 		version, decision string
 		executableVersion uint8
@@ -85,6 +85,7 @@ func TestValidateRecipeAcceptsHistoricalV28ThroughV55Topologies(t *testing.T) {
 		{"39", v53DecisionID, 39},
 		{"40", v54DecisionID, 40},
 		{"41", v55DecisionID, 41},
+		{"42", v56DecisionID, 42},
 	} {
 		raw, err := os.ReadFile(filepath.Join(
 			"..", "..", "..", "docs", "release", "v1_0",
@@ -118,6 +119,65 @@ func TestValidateRecipeAcceptsHistoricalV26Topology(t *testing.T) {
 	}
 	if authority.active || authority.decisionID != v26DecisionID || authority.executableVersion != 12 {
 		t.Fatalf("historical authority = %#v", authority)
+	}
+}
+
+func TestDynamicPEP740DigestEvidenceNormalizesOnlyTheInclusionProof(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(
+		"..", "..", "cmd", "capture-native-bootstrap-sources", "testdata",
+		"markupsafe-3.0.3.provenance.json",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digest, err := pep740StableCoreSHA256(raw); err != nil || digest != dynamicPEP740CoreSHA {
+		t.Fatalf("stable core = %s, %v", digest, err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var document map[string]any
+	if err := decoder.Decode(&document); err != nil {
+		t.Fatal(err)
+	}
+	entry := document["attestation_bundles"].([]any)[0].(map[string]any)["attestations"].([]any)[0].(map[string]any)["verification_material"].(map[string]any)["transparency_entries"].([]any)[0].(map[string]any)
+	entry["inclusionProof"].(map[string]any)["checkpoint"].(map[string]any)["envelope"] = "different verified checkpoint"
+	mutated := mustCanonical(document)
+	if digest, err := pep740StableCoreSHA256(mutated); err != nil || digest != dynamicPEP740CoreSHA {
+		t.Fatalf("dynamic proof changed stable core = %s, %v", digest, err)
+	}
+
+	makeEvidence := func(payload []byte) ([]byte, error) {
+		digest := digestBytes(payload)
+		path := "sha256/" + digest[:2] + "/" + digest
+		row := map[string]any{
+			"ordinal": 0, "role": "SOURCE_OBJECT", "path": path,
+			"bytes": len(payload), "sha256": digest, "object_id": digest,
+		}
+		row["row_id"] = objectID("tetra.release.source-digest-row.v1", row, "row_id")
+		rows := []any{row}
+		set := map[string]any{
+			"schema":      "https://tetra-lang.org/schemas/release/source-digest-set.v1.schema.json",
+			"decision_id": activeDecisionID, "rust_signature": map[string]any{},
+			"row_count": 1, "rows": rows,
+			"ordered_rows_sha256": orderedDigest("tetra.release.source-digest-set.v1.ordered-rows", rows),
+		}
+		set["set_id"] = objectID("tetra.release.source-digest-set.v1", set, "set_id")
+		return normalizedDigestEvidence(set, map[string]any{"path": path})
+	}
+	first, err := makeEvidence(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := makeEvidence(mutated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Fatal("dynamic inclusion proof changed normalized digest evidence")
+	}
+	document["attestation_bundles"].([]any)[0].(map[string]any)["publisher"].(map[string]any)["repository"] = "attacker/repository"
+	if digest, err := pep740StableCoreSHA256(mustCanonical(document)); err != nil || digest == dynamicPEP740CoreSHA {
+		t.Fatalf("publisher mutation retained stable core = %s, %v", digest, err)
 	}
 }
 

@@ -84,6 +84,8 @@ const (
 	CommandSourceRegistryV40ID = "db870389b2c04153bc16dfa2f518a800da1548568b32f0582a6fc8451513242e"
 	ExecutableRecipeV42ID      = "085cdb4c83d9d686c3f1a23527164c1c6a7ea1776b3f0961ed33a3b2edb42c1a"
 	CommandSourceRegistryV41ID = "2b7144470a90739b3a6a8b6902b1ca3c54a0459f6826a74def262cda3b990cac"
+	ExecutableRecipeV43ID      = "dd388acaa826e9c04489eff6c8918436d32331263d3bbc41f4c5feffc6caac6d"
+	CommandSourceRegistryV42ID = "d0c6bb05d45ef36c29a191ff7e6b217dabee4ea39cf86ba4ec4303c74ca0e861"
 )
 
 var executableRecipeStages = map[string]map[string]struct{}{
@@ -471,6 +473,15 @@ func ValidateExecutableRecipeV42(recipe, sourceLock map[string]any) error {
 	return validateExecutableRecipe(
 		recipe, sourceLock, "native-bootstrap-recipe.v42.schema.json",
 		ExecutableRecipeV42ID, CommandSourceRegistryV41ID,
+	)
+}
+
+// ValidateExecutableRecipeV43 verifies the Native V57 bounded complete PEP
+// 740 provenance profile and executable topology.
+func ValidateExecutableRecipeV43(recipe, sourceLock map[string]any) error {
+	return validateExecutableRecipe(
+		recipe, sourceLock, "native-bootstrap-recipe.v43.schema.json",
+		ExecutableRecipeV43ID, CommandSourceRegistryV42ID,
 	)
 }
 
