@@ -432,6 +432,9 @@ func NewEmitFunc(abi x64abi.ABI) x64obj.EmitFunc {
 		if fn.ParamSlots < 0 || fn.LocalSlots < fn.ParamSlots || fn.ReturnSlots < 0 {
 			return fmt.Errorf("x64 backend: function '%s' has invalid slots", fn.Name)
 		}
+		if _, err := opt.EffectiveTargetFeatures(); err != nil {
+			return fmt.Errorf("x64 backend: invalid target features: %w", err)
+		}
 		pointerWidthBytes, err := opt.PointerWidthBytes()
 		if err != nil {
 			return fmt.Errorf("x64 backend: %w", err)
@@ -6618,6 +6621,20 @@ func emitVectorCopyU8RegisterFunction(
 	if plan.LaneCount != 16 || !plan.SafeUnaligned {
 		return true, fmt.Errorf("x64 vector copy_u8: unsupported plan shape")
 	}
+	useAVX512F, err := opt.AllowsIntelAVX512FCodegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector copy_u8 target features: %w", err)
+	}
+	useAVX2, err := opt.AllowsIntelAVX2Codegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector copy_u8 target features: %w", err)
+	}
+	laneCount := plan.LaneCount
+	if useAVX512F {
+		laneCount = 64
+	} else if useAVX2 {
+		laneCount = 32
+	}
 	scalar := plan.ScalarPlan
 
 	e.PushRbp()
@@ -6640,16 +6657,24 @@ func emitVectorCopyU8RegisterFunction(
 	vectorLoopStart := len(e.Buf)
 	e.MovR8dEdx()
 	e.SubR8dEcx()
-	e.CmpR8dImm8(byte(plan.LaneCount))
+	e.CmpR8dImm8(byte(laneCount))
 	bodyAt := e.JgeRel32()
 	tailAt := e.JmpRel32()
 	bodyTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, bodyAt, bodyTo); err != nil {
 		return true, err
 	}
-	e.MovdquXmm0FromR9Rcx()
-	e.MovdquRdiRcxFromXmm0()
-	e.AddEcxImm8(byte(plan.LaneCount))
+	if useAVX512F {
+		e.Vmovdqu32Zmm0FromR9Rcx()
+		e.Vmovdqu32RdiRcxFromZmm0()
+	} else if useAVX2 {
+		e.VmovdquYmm0FromR9Rcx()
+		e.VmovdquRdiRcxFromYmm0()
+	} else {
+		e.MovdquXmm0FromR9Rcx()
+		e.MovdquRdiRcxFromXmm0()
+	}
+	e.AddEcxImm8(byte(laneCount))
 	backAt := e.JmpRel32()
 	if err := x64.PatchRel32(e.Buf, backAt, vectorLoopStart); err != nil {
 		return true, err
@@ -6658,6 +6683,9 @@ func emitVectorCopyU8RegisterFunction(
 	tailTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, tailAt, tailTo); err != nil {
 		return true, err
+	}
+	if useAVX512F || useAVX2 {
+		e.Vzeroupper()
 	}
 	tailLoopStart := len(e.Buf)
 	e.CmpEdxEcx()
@@ -6709,6 +6737,20 @@ func emitVectorMapI32AddConstRegisterFunction(
 	if plan.LaneCount != 4 || !plan.SafeUnaligned || plan.Addend != 1 {
 		return true, fmt.Errorf("x64 vector map_i32 add-const: unsupported plan shape")
 	}
+	useAVX512F, err := opt.AllowsIntelAVX512FCodegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector map_i32 target features: %w", err)
+	}
+	useAVX2, err := opt.AllowsIntelAVX2Codegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector map_i32 target features: %w", err)
+	}
+	laneCount := plan.LaneCount
+	if useAVX512F {
+		laneCount = 16
+	} else if useAVX2 {
+		laneCount = 8
+	}
 	scalar := plan.ScalarPlan
 
 	e.PushRbp()
@@ -6726,22 +6768,38 @@ func emitVectorMapI32AddConstRegisterFunction(
 	e.XorEcxEcx()
 	e.MovEaxImm32(uint32(plan.Addend))
 	e.MovdXmm1Eax()
-	e.PshufdXmm1Xmm1Imm8(0)
+	if useAVX512F {
+		e.VpbroadcastdZmm1FromXmm1()
+	} else if useAVX2 {
+		e.VpbroadcastdYmm1FromXmm1()
+	} else {
+		e.PshufdXmm1Xmm1Imm8(0)
+	}
 
 	vectorLoopStart := len(e.Buf)
 	e.MovR8dEdx()
 	e.SubR8dEcx()
-	e.CmpR8dImm8(byte(plan.LaneCount))
+	e.CmpR8dImm8(byte(laneCount))
 	bodyAt := e.JgeRel32()
 	tailAt := e.JmpRel32()
 	bodyTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, bodyAt, bodyTo); err != nil {
 		return true, err
 	}
-	e.MovdquXmm0FromR9RcxScale4()
-	e.PadddXmm0Xmm1()
-	e.MovdquR9RcxScale4FromXmm0()
-	e.AddEcxImm8(byte(plan.LaneCount))
+	if useAVX512F {
+		e.Vmovdqu32Zmm0FromR9RcxScale4()
+		e.VpadddZmm0Zmm0Zmm1()
+		e.Vmovdqu32R9RcxScale4FromZmm0()
+	} else if useAVX2 {
+		e.VmovdquYmm0FromR9RcxScale4()
+		e.VpadddYmm0Ymm0Ymm1()
+		e.VmovdquR9RcxScale4FromYmm0()
+	} else {
+		e.MovdquXmm0FromR9RcxScale4()
+		e.PadddXmm0Xmm1()
+		e.MovdquR9RcxScale4FromXmm0()
+	}
+	e.AddEcxImm8(byte(laneCount))
 	backAt := e.JmpRel32()
 	if err := x64.PatchRel32(e.Buf, backAt, vectorLoopStart); err != nil {
 		return true, err
@@ -6750,6 +6808,9 @@ func emitVectorMapI32AddConstRegisterFunction(
 	tailTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, tailAt, tailTo); err != nil {
 		return true, err
+	}
+	if useAVX512F || useAVX2 {
+		e.Vzeroupper()
 	}
 	tailLoopStart := len(e.Buf)
 	e.CmpEdxEcx()
@@ -6800,6 +6861,20 @@ func emitVectorMemsetZeroU8RegisterFunction(
 	if plan.LaneCount != 16 || !plan.SafeUnaligned || plan.FillValue != 0 {
 		return true, fmt.Errorf("x64 vector memset_zero_u8: unsupported plan shape")
 	}
+	useAVX512F, err := opt.AllowsIntelAVX512FCodegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector memset_zero_u8 target features: %w", err)
+	}
+	useAVX2, err := opt.AllowsIntelAVX2Codegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector memset_zero_u8 target features: %w", err)
+	}
+	laneCount := plan.LaneCount
+	if useAVX512F {
+		laneCount = 64
+	} else if useAVX2 {
+		laneCount = 32
+	}
 	scalar := plan.ScalarPlan
 
 	e.PushRbp()
@@ -6815,20 +6890,32 @@ func emitVectorMemsetZeroU8RegisterFunction(
 	e.MovEaxFromRbpDisp(scalarRegisterSlotOffset(scalar.LenLocal))
 	e.MovEdxEax()
 	e.XorEcxEcx()
-	e.PxorXmm0Xmm0()
+	if useAVX512F {
+		e.VpxordZmm0Zmm0Zmm0()
+	} else if useAVX2 {
+		e.VpxorYmm0Ymm0Ymm0()
+	} else {
+		e.PxorXmm0Xmm0()
+	}
 
 	vectorLoopStart := len(e.Buf)
 	e.MovR8dEdx()
 	e.SubR8dEcx()
-	e.CmpR8dImm8(byte(plan.LaneCount))
+	e.CmpR8dImm8(byte(laneCount))
 	bodyAt := e.JgeRel32()
 	tailAt := e.JmpRel32()
 	bodyTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, bodyAt, bodyTo); err != nil {
 		return true, err
 	}
-	e.MovdquRdiRcxFromXmm0()
-	e.AddEcxImm8(byte(plan.LaneCount))
+	if useAVX512F {
+		e.Vmovdqu32RdiRcxFromZmm0()
+	} else if useAVX2 {
+		e.VmovdquRdiRcxFromYmm0()
+	} else {
+		e.MovdquRdiRcxFromXmm0()
+	}
+	e.AddEcxImm8(byte(laneCount))
 	backAt := e.JmpRel32()
 	if err := x64.PatchRel32(e.Buf, backAt, vectorLoopStart); err != nil {
 		return true, err
@@ -6837,6 +6924,9 @@ func emitVectorMemsetZeroU8RegisterFunction(
 	tailTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, tailAt, tailTo); err != nil {
 		return true, err
+	}
+	if useAVX512F || useAVX2 {
+		e.Vzeroupper()
 	}
 	e.MovEaxImm32(0)
 	tailLoopStart := len(e.Buf)
@@ -6888,6 +6978,20 @@ func emitVectorSliceSumRegisterFunction(
 	if plan.LaneCount != 4 || !plan.SafeUnaligned || plan.ScalarPlan.Step != 1 {
 		return true, fmt.Errorf("x64 vector slice sum: unsupported plan shape")
 	}
+	useAVX512F, err := opt.AllowsIntelAVX512FCodegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector slice sum target features: %w", err)
+	}
+	useAVX2, err := opt.AllowsIntelAVX2Codegen()
+	if err != nil {
+		return true, fmt.Errorf("x64 vector slice sum target features: %w", err)
+	}
+	laneCount := plan.LaneCount
+	if useAVX512F {
+		laneCount = 16
+	} else if useAVX2 {
+		laneCount = 8
+	}
 	scalar := plan.ScalarPlan
 
 	e.PushRbp()
@@ -6903,21 +7007,35 @@ func emitVectorSliceSumRegisterFunction(
 	e.MovEaxFromRbpDisp(scalarRegisterSlotOffset(scalar.LenLocal))
 	e.MovEdxEax()
 	e.XorEcxEcx()
-	e.PxorXmm1Xmm1()
+	if useAVX512F {
+		e.VpxordZmm1Zmm1Zmm1()
+	} else if useAVX2 {
+		e.VpxorYmm1Ymm1Ymm1()
+	} else {
+		e.PxorXmm1Xmm1()
+	}
 
 	vectorLoopStart := len(e.Buf)
 	e.MovR8dEdx()
 	e.SubR8dEcx()
-	e.CmpR8dImm8(byte(plan.LaneCount))
+	e.CmpR8dImm8(byte(laneCount))
 	bodyAt := e.JgeRel32()
 	tailAt := e.JmpRel32()
 	bodyTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, bodyAt, bodyTo); err != nil {
 		return true, err
 	}
-	e.MovdquXmm0FromR9RcxScale4()
-	e.PadddXmm1Xmm0()
-	e.AddEcxImm8(byte(plan.LaneCount))
+	if useAVX512F {
+		e.Vmovdqu32Zmm0FromR9RcxScale4()
+		e.VpadddZmm1Zmm1Zmm0()
+	} else if useAVX2 {
+		e.VmovdquYmm0FromR9RcxScale4()
+		e.VpadddYmm1Ymm1Ymm0()
+	} else {
+		e.MovdquXmm0FromR9RcxScale4()
+		e.PadddXmm1Xmm0()
+	}
+	e.AddEcxImm8(byte(laneCount))
 	backAt := e.JmpRel32()
 	if err := x64.PatchRel32(e.Buf, backAt, vectorLoopStart); err != nil {
 		return true, err
@@ -6926,6 +7044,17 @@ func emitVectorSliceSumRegisterFunction(
 	tailTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, tailAt, tailTo); err != nil {
 		return true, err
+	}
+	if useAVX512F {
+		e.Vextracti64x4Ymm0Zmm1High()
+		e.VpadddYmm1Ymm1Ymm0()
+		e.Vextracti128Xmm0Ymm1High()
+		e.VpadddXmm1Xmm1Xmm0()
+		e.Vzeroupper()
+	} else if useAVX2 {
+		e.Vextracti128Xmm0Ymm1High()
+		e.VpadddXmm1Xmm1Xmm0()
+		e.Vzeroupper()
 	}
 	e.PshufdXmm0Xmm1Imm8(0x4E)
 	e.PadddXmm1Xmm0()

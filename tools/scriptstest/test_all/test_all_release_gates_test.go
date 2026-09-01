@@ -351,27 +351,48 @@ func TestTestAllValidatesSummaryArtifacts(t *testing.T) {
 	}
 }
 
-func TestTestAllTopLevelGoTestBypassesCache(t *testing.T) {
+func TestTestAllTopLevelGoTestModesAreBounded(t *testing.T) {
 	raw, err := readTestAllScript(t)
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := ("run_step \"go test all packages\" env -u TETRA_TEST_ALL_RELEAS" +
+	wantQuick := ("run_step \"compile all Go test packages\" env -u TETRA_TEST" +
+		"_ALL_RELEASE_VERSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u T" +
+		"ETRA_SECURITY_REVIEW_SIGNOFF go test ./compiler/... ./cli/... " +
+		"./tools/... -run '^$' -count=1")
+	wantFull := ("run_step \"go test all packages\" env -u TETRA_TEST_ALL_RELEAS" +
 		"E_VERSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY" +
-		"_REVIEW_SIGNOFF go test ./compiler/... ./cli/... ./tools/... -" +
-		"count=1")
+		"_REVIEW_SIGNOFF bash scripts/ci/test.sh")
 	text := normalizedStaticText(raw)
-	if !strings.Contains(text, want) {
-		t.Fatalf("test_all top-level go test should bypass cache with %q", want)
-	}
-	wantRepo := ("run_step \"repo test script\" env -u TETRA_TEST_ALL_RELEASE_VE" +
-		"RSION -u TETRA_TEST_ALL_RELEASE_ARTIFACT -u TETRA_SECURITY_REV" +
-		"IEW_SIGNOFF bash scripts/ci/test.sh")
-	if !strings.Contains(text, wantRepo) {
+	if !strings.Contains(text, wantQuick) {
 		t.Fatalf(
-			"test_all repo script should clear release signoff env with %q",
-			wantRepo,
+			"test_all quick mode should compile every package without running the full suites: %q",
+			wantQuick,
 		)
+	}
+	if !strings.Contains(text, wantFull) {
+		t.Fatalf(
+			"test_all full modes should bypass cache and allow repository-scale runtime: %q",
+			wantFull,
+		)
+	}
+	if strings.Contains(text, `run_step "repo test script"`) {
+		t.Fatalf(
+			"test_all must not run the canonical repository suite twice",
+		)
+	}
+}
+
+func TestTestAllReservesMemory100ReleaseEvidenceForStabilization(t *testing.T) {
+	raw, err := readTestAllScript(t)
+	if err != nil {
+		t.Fatalf("read test-all script: %v", err)
+	}
+	text := normalizedStaticText(raw)
+	want := ("if [[ \"$mode\" == \"stabilization\" ]]; then " +
+		`run_step "Memory100 prod-stable gate" check_memory100_prod_stable_gate`)
+	if !strings.Contains(text, want) {
+		t.Fatalf("Memory100 release evidence must run only in stabilization mode: %q", want)
 	}
 }
 

@@ -102,11 +102,11 @@ uses alloc, mem, surface:
         count: 0,
         text_count: 0,
         button: CounterButton(
-        rect: surface.Rect(x: 0, y: 0, w: 0, h: 0),
-        pressed: false,
-        focused: false,
-        text_len_seen: 0,
-    ),
+            rect: surface.Rect(x: 0, y: 0, w: 0, h: 0),
+            pressed: false,
+            focused: false,
+            text_len_seen: 0,
+        ),
     )
     let win: surface.Surface = surface.open("Surface Counter Presented Probe", 320, 200)
     let measured: surface.Size = CounterApp.measure(app, surface.Size(w: 320, h: 200))

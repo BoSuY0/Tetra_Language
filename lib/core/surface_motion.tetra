@@ -102,13 +102,37 @@ func tick(runtime: inout MotionScheduler, now_ms: Int) -> Int:
                 runtime.words[base + 6] = runtime.words[base + 4]
             else:
                 let amount: Int = elapsed * 65536 / duration
-                runtime.words[base + 6] = interpolate(runtime.words[base + 4], runtime.words[base + 5], amount)
+                runtime.words[base + 6] = interpolate(
+                    runtime.words[base + 4],
+                    runtime.words[base + 5],
+                    amount
+                )
         index = index + 1
     runtime.now_ms = now_ms
     return status_ok()
 
-func start_delayed(runtime: inout MotionScheduler, wanted: MotionKey, now_ms: Int, delay_ms: Int, duration_ms: Int, from: Int, to: Int, easing: Int) -> Int:
-    if !key_valid(wanted) || now_ms < runtime.now_ms || delay_ms < 0 || delay_ms > 30000 || duration_ms < 0 || duration_ms > 30000 || delay_ms > 30000 - duration_ms || easing != easing_linear() || from < -4000000 || from > 4000000 || to < -4000000 || to > 4000000:
+func start_delayed(
+    runtime: inout MotionScheduler,
+    wanted: MotionKey,
+    now_ms: Int,
+    delay_ms: Int,
+    duration_ms: Int,
+    from: Int,
+    to: Int,
+    easing: Int
+) -> Int:
+    if !key_valid(wanted) ||
+       now_ms < runtime.now_ms ||
+       delay_ms < 0 ||
+       delay_ms > 30000 ||
+       duration_ms < 0 ||
+       duration_ms > 30000 ||
+       delay_ms > 30000 - duration_ms ||
+       easing != easing_linear() ||
+       from < -4000000 ||
+       from > 4000000 ||
+       to < -4000000 ||
+       to > 4000000:
         return status_invalid()
     let tick_status: Int = tick(runtime, now_ms)
     if tick_status != status_ok():
@@ -145,19 +169,49 @@ func start_delayed(runtime: inout MotionScheduler, wanted: MotionKey, now_ms: In
         runtime.words[base + 8] = 0
     return status_ok()
 
-func start(runtime: inout MotionScheduler, wanted: MotionKey, now_ms: Int, duration_ms: Int, from: Int, to: Int, easing: Int) -> Int:
+func start(
+    runtime: inout MotionScheduler,
+    wanted: MotionKey,
+    now_ms: Int,
+    duration_ms: Int,
+    from: Int,
+    to: Int,
+    easing: Int
+) -> Int:
     return start_delayed(runtime, wanted, now_ms, 0, duration_ms, from, to, easing)
 
-func start_scene(runtime: inout MotionScheduler, arena: borrow scene.SceneArena, node: scene.NodeRef, now_ms: Int, from: Int, to: Int) -> Int:
+func start_scene(
+    runtime: inout MotionScheduler,
+    arena: borrow scene.SceneArena,
+    node: scene.NodeRef,
+    now_ms: Int,
+    from: Int,
+    to: Int
+) -> Int:
     if scene.node_ref_is_none(node):
         return status_invalid()
     let props: scene.MotionProps = scene.motion_at(arena, scene.node_motion(arena, node))
     let node_key: scene.Key = scene.node_key(arena, node)
-    if props.duration_ms < 0 || props.delay_ms < 0 || props.easing != easing_linear() || scene.key_is_none(node_key):
+    if props.duration_ms < 0 ||
+       props.delay_ms < 0 ||
+       props.easing != easing_linear() ||
+       scene.key_is_none(node_key):
         return status_invalid()
-    return start_delayed(runtime, key(node_key.hi, node_key.lo), now_ms, props.delay_ms, props.duration_ms, from, to, props.easing)
+    return start_delayed(
+        runtime,
+        key(node_key.hi, node_key.lo),
+        now_ms,
+        props.delay_ms,
+        props.duration_ms,
+        from,
+        to,
+        props.easing
+    )
 
-func sync_frame_scheduler(runtime: borrow MotionScheduler, frames: inout loop.FrameScheduler) -> Int:
+func sync_frame_scheduler(
+    runtime: borrow MotionScheduler,
+    frames: inout loop.FrameScheduler
+) -> Int:
     if frames.phase != 0:
         return status_invalid()
     frames.animations = active_count(runtime)
@@ -168,4 +222,9 @@ func sample(runtime: borrow MotionScheduler, wanted: MotionKey) -> MotionSample:
     if index < 0:
         return MotionSample(status: status_missing(), value: 0, finished: true, generation: 0)
     let base: Int = track_base(index)
-    return MotionSample(status: status_ok(), value: runtime.words[base + 6], finished: runtime.words[base + 8] == 0, generation: runtime.words[base + 9])
+    return MotionSample(
+        status: status_ok(),
+        value: runtime.words[base + 6],
+        finished: runtime.words[base + 8] == 0,
+        generation: runtime.words[base + 9],
+    )

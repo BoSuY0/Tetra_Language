@@ -10,7 +10,18 @@ func root_block(rect: surface.Rect) -> block.LegacyBlock:
         block.paint_layer_fill_radius(morph.theme_dark(), 0),
         block.paint_layer_overlay(surface.Color(r: 96, g: 180, b: 132, a: 32), 32, 0)
     )
-    let props: block.LegacyBlockProps = block.props(block.layout_dock(rect, block.layout_dock_fill(), 0), paint, block.text_none(), block.image_none(), block.input_none(), block.event_none(), block.state_base(), block.motion_none(), block.accessibility_text(17), block.asset_none())
+    let props: block.LegacyBlockProps = block.props(
+        block.layout_dock(rect, block.layout_dock_fill(), 0),
+        paint,
+        block.text_none(),
+        block.image_none(),
+        block.input_none(),
+        block.event_none(),
+        block.state_base(),
+        block.motion_none(),
+        block.accessibility_text(17),
+        block.asset_none()
+    )
     return block.make(block.id(1), block.id_none(), props)
 
 func scene_checksum() -> Int:
@@ -46,11 +57,9 @@ uses alloc, mem:
     let active_rect: surface.Rect = surface.Rect(x: 184, y: 92, w: 130, h: 72)
     let builds_rect: surface.Rect = surface.Rect(x: 326, y: 92, w: 130, h: 72)
     let status_rect: surface.Rect = surface.Rect(x: 184, y: 178, w: 272, h: 58)
-
     let capsule: morph.Capsule = morph.capsule_default()
     let panel_recipe: morph.Recipe = morph.recipe_region_panel()
     let action_recipe: morph.Recipe = morph.recipe_control_action()
-
     var tree: block.BlockTree = block.tree_init(10)
     let root: Int = block.tree_add_root(tree, root_block(root_rect), root_rect)
     let sidebar: Int = block.tree_add_child(
@@ -95,7 +104,6 @@ uses alloc, mem:
         morph.expand_control_action(8, 4, status_rect, 12, 505, false),
         status_rect
     )
-
     let sidebar_expansion: morph.RecipeExpansion = morph.recipe_expansion(panel_recipe, block.id(2))
     let main_expansion: morph.RecipeExpansion = morph.recipe_expansion(panel_recipe, block.id(4))
     let action_expansion: morph.RecipeExpansion = morph.recipe_expansion(action_recipe, block.id(5))
@@ -103,7 +111,6 @@ uses alloc, mem:
     let focus0: Int = block.id_value(block.focus_order_at(tree, 0))
     let focus4: Int = block.id_value(block.focus_order_at(tree, 4))
     let a11y0: Int = block.id_value(block.tree_accessibility_order_at(tree, 0))
-
     if root == 1 &&
        sidebar == 2 &&
        workspace == 3 &&
@@ -113,7 +120,8 @@ uses alloc, mem:
        builds == 7 &&
        status == 8 &&
        valid == block.tree_error_ok() &&
-       focus0 == 3 && focus4 == 8 &&
+       focus0 == 3 &&
+       focus4 == 8 &&
        a11y0 == 1 &&
        morph.capsule_valid(capsule) &&
        morph.expansion_valid(sidebar_expansion) &&

@@ -58,9 +58,74 @@ func parseOwnershipAuditRows(text string) ([]ownershipAuditRow, error) {
 		})
 	}
 	if len(rows) == 0 {
+		rows = parseOwnershipAuditListRows(section)
+	}
+	if len(rows) == 0 {
 		return nil, fmt.Errorf("prompt-to-artifact checklist has no rows")
 	}
 	return rows, nil
+}
+
+func parseOwnershipAuditListRows(section string) []ownershipAuditRow {
+	const (
+		requirementPrefix = "- **Requirement:**"
+		artifactPrefix    = "- **Required artifact or command:**"
+		evidencePrefix    = "- **Current evidence:**"
+		resultPrefix      = "- **Result:**"
+	)
+	var rows []ownershipAuditRow
+	activeField := ""
+	for _, line := range strings.Split(section, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, requirementPrefix):
+			rows = append(rows, ownershipAuditRow{
+				Requirement: strings.TrimSpace(strings.TrimPrefix(line, requirementPrefix)),
+			})
+			activeField = "requirement"
+		case len(rows) > 0 && strings.HasPrefix(line, artifactPrefix):
+			rows[len(rows)-1].Artifact = strings.TrimSpace(
+				strings.TrimPrefix(line, artifactPrefix),
+			)
+			activeField = "artifact"
+		case len(rows) > 0 && strings.HasPrefix(line, evidencePrefix):
+			rows[len(rows)-1].Evidence = strings.TrimSpace(
+				strings.TrimPrefix(line, evidencePrefix),
+			)
+			activeField = "evidence"
+		case len(rows) > 0 && strings.HasPrefix(line, resultPrefix):
+			rows[len(rows)-1].Result = strings.TrimSpace(
+				strings.TrimPrefix(line, resultPrefix),
+			)
+			activeField = "result"
+		case len(rows) > 0 && line != "":
+			appendOwnershipAuditListContinuation(&rows[len(rows)-1], activeField, line)
+		}
+	}
+	return rows
+}
+
+func appendOwnershipAuditListContinuation(
+	row *ownershipAuditRow,
+	field string,
+	continuation string,
+) {
+	appendText := func(current string) string {
+		if current == "" {
+			return continuation
+		}
+		return current + " " + continuation
+	}
+	switch field {
+	case "requirement":
+		row.Requirement = appendText(row.Requirement)
+	case "artifact":
+		row.Artifact = appendText(row.Artifact)
+	case "evidence":
+		row.Evidence = appendText(row.Evidence)
+	case "result":
+		row.Result = appendText(row.Result)
+	}
 }
 
 func parseOwnershipAuditEvidenceDetails(text string) map[string]string {

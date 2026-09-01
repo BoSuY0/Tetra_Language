@@ -17,6 +17,8 @@ examples/.tetra_cache/
 # Local agent/orchestration state
 .orchestrator/
 .workflow/
+.workflow-archive/
+.todium/
 .tmp/
 .codegraph/
 .codegraph-tool/
@@ -63,3 +65,4 @@ islands_overflow
 
 # OS/editor junk
 .DS_Store
+/.todium/

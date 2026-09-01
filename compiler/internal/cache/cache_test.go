@@ -67,6 +67,12 @@ func TestCompilerCacheABIVersionDocumentsActorRefV2ABI(t *testing.T) {
 			compilerCacheABIVersion,
 		)
 	}
+	if !strings.Contains(compilerCacheABIVersion, "tobj-v9-codegen-variant-emitted-isa") {
+		t.Fatalf(
+			"compilerCacheABIVersion = %q, want TOBJ v9 emitted ISA attestation",
+			compilerCacheABIVersion,
+		)
+	}
 }
 
 func TestCacheKeyIncludesTargetAndBuildTag(t *testing.T) {

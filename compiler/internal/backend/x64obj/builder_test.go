@@ -67,6 +67,31 @@ func TestObjectBuildCollectsRelocsAndSymbols(t *testing.T) {
 	}
 }
 
+func TestBuildObjectRejectsEmittedISARequirementAboveOptions(t *testing.T) {
+	emit := func(
+		e *x64.Emitter,
+		_ ir.IRFunc,
+		_ *[][]byte,
+		_ *[]LeaPatch,
+		_ *[]CallPatch,
+		_ *[]ImportPatch,
+		_ x64.CodegenOptions,
+	) error {
+		e.Vmovdqu32Zmm0FromR9Rcx()
+		return nil
+	}
+	_, err := BuildObject(
+		[]ir.IRFunc{{Name: "main", ReturnSlots: 1}},
+		emit,
+		x64.CodegenOptions{},
+		Options{},
+	)
+	if err == nil || !strings.Contains(err.Error(), "x64 object ISA requirement") ||
+		!strings.Contains(err.Error(), "intel_avx512f") {
+		t.Fatalf("BuildObject ISA requirement error = %v", err)
+	}
+}
+
 func TestObjectBuildEmitsContractDigestForSourceFunctionAndAlias(t *testing.T) {
 	digestString := "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	digest, err := tobj.ParseContractDigest(digestString)

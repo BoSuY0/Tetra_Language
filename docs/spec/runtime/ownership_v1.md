@@ -51,8 +51,8 @@ diagnostics at the first unsafe use.
   ptr-containing struct/enum aggregate owned/consume/inout arguments and same-module/cross-module
   function-typed value, struct-field, or enum-payload callback calls with optional `ptr?`
   owned/consume/inout arguments and stable `TETRA2101` CLI JSON evidence, ptr-containing aggregate
-  `inout` assignment, and mutable global assignment; those failures are reported as borrow escape
-  diagnostics.
+  `inout` assignment, and mutable global assignment. Those failures produce
+  borrow escape diagnostics.
 - `inout T`: exclusive mutable access to a mutable local. The argument must be a mutable local
   value, not a literal or expression.
 - `consume T`: moves a local value, a struct-field projection, or an enum payload binding into the
@@ -115,8 +115,9 @@ do not replace static borrow escape and actor/task transfer checks.
 ## Actor And Task Transfer
 
 Actor/task transfer safety is a local production slice. It checks worker entrypoints, sendable
-scalar and supported structural results, handle transfer, and actor/task use-after-transfer
-diagnostics with stable `TETRA2101` CLI JSON evidence, branch/match/loop actor consume reuse
+scalar and supported structural results, and handle transfer. It provides
+use-after-transfer diagnostics with stable `TETRA2101` CLI JSON evidence, branch/match/loop actor
+consume reuse
 diagnostics with stable `TETRA2101` CLI JSON evidence, same-module/cross-module monomorphized
 generic struct actor consume alias diagnostics with stable `TETRA2101` CLI JSON evidence,
 same-module/cross-module transitive actor consume aliases with stable TETRA2101 CLI JSON evidence,

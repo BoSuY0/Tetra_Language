@@ -176,6 +176,7 @@ func TestNoWrapperCompilerRootTestsAreDocumentedExceptions(t *testing.T) {
 		"compiler_interface_only_callable_test.go":   true,
 		"compiler_interface_only_region_test.go":     true,
 		"compiler_interface_only_resources_test.go":  true,
+		"intel_codegen_cache_variant_test.go":        true,
 		"compiler_language_world_test.go":            true,
 		"compiler_pipeline_stage_test.go":            true,
 		"compiler_suite_test.go":                     true,

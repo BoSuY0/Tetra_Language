@@ -3528,8 +3528,18 @@ func TestGeneratedActorGlueIsVerifiedBeforeNativeCodegen(t *testing.T) {
 	}
 
 	codegenCalled := false
+	tgt, err := ctarget.Parse("linux-x64")
+	if err != nil {
+		t.Fatalf("parse target: %v", err)
+	}
+	selection, err := nativeCodegenSelectionForTarget(tgt, BuildOptions{})
+	if err != nil {
+		t.Fatalf("native codegen selection: %v", err)
+	}
 	native := nativeBuildTarget{
-		triple: "linux-x64",
+		target:    tgt,
+		triple:    tgt.Triple,
+		selection: selection,
 		backend: nativeExecutableBackend{
 			actorRuntime: func(actorEntries []string) (*Object, error) {
 				symbolNames := append([]string{}, requiredActorRuntimeSymbols()...)
@@ -3555,11 +3565,12 @@ func TestGeneratedActorGlueIsVerifiedBeforeNativeCodegen(t *testing.T) {
 		},
 	}
 
-	err := linkNativeExecutable(
+	err = linkNativeExecutable(
 		filepath.Join(t.TempDir(), "out"),
 		native,
 		BuildOptions{},
 		checked,
+		nil,
 		nil,
 		nil,
 	)
@@ -10752,6 +10763,16 @@ func TestPipelineResolveNativeTargetStage(t *testing.T) {
 	}
 	if native.target.Format != ctarget.FormatELF {
 		t.Fatalf("native target format = %s, want elf", native.target.Format)
+	}
+	if err := native.selection.ValidateForTarget(native.target); err != nil {
+		t.Fatalf("native target selection: %v", err)
+	}
+	if native.selection.CacheDiscriminator() !=
+		"x64-target-features-v1|portable_baseline|sse2" {
+		t.Fatalf(
+			"native target selection = %q",
+			native.selection.CacheDiscriminator(),
+		)
 	}
 	if native.backend.name != "linux-x64" || native.backend.link == nil ||
 		native.backend.actorRuntime == nil {

@@ -408,6 +408,148 @@ func TestLinkX64ObjectsRejectsMixedTargets(t *testing.T) {
 	}
 }
 
+func TestLinkX64ObjectsRejectsMixedCodegenCacheVariants(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	_, err := LinkX64Objects([]*tobj.Object{
+		{
+			Target: "linux-x64",
+			Module: "main",
+			CodegenCacheVariant: ("x64-target-features-v1|" +
+				"portable_baseline|sse2"),
+			Code:    []byte{0xC3},
+			Symbols: []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+		{
+			Target: "linux-x64",
+			Module: "intel",
+			CodegenCacheVariant: ("x64-target-features-v1|" +
+				"intel_cpuid|avx2,sse2,sse4.1"),
+			Code:    []byte{0xC3},
+			Symbols: []tobj.Symbol{{Name: "intel.helper", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err == nil || !strings.Contains(err.Error(), "mixed codegen cache variants") {
+		t.Fatalf("LinkX64Objects error = %v", err)
+	}
+}
+
+func TestLinkX64ObjectsAllowsLegacyObjectBesideAttestedSet(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	const variant = "x64-target-features-v1|portable_baseline|sse2"
+	_, err := LinkX64Objects([]*tobj.Object{
+		{
+			Target:              "linux-x64",
+			Module:              "main",
+			CodegenCacheVariant: variant,
+			Code:                []byte{0xC3},
+			Symbols:             []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+		{
+			Target:  "linux-x64",
+			Module:  "legacy_runtime",
+			Code:    []byte{0xC3},
+			Symbols: []tobj.Symbol{{Name: "legacy.helper", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err != nil {
+		t.Fatalf("LinkX64Objects: %v", err)
+	}
+}
+
+func TestLinkX64ObjectsRejectsInvalidCodegenCacheVariantAttestation(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	_, err := LinkX64Objects([]*tobj.Object{
+		{
+			Target:              "linux-x64",
+			Module:              "main",
+			CodegenCacheVariant: " x64-target-features-v1|portable_baseline|sse2",
+			Code:                []byte{0xC3},
+			Symbols:             []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"invalid codegen cache variant attestation",
+	) {
+		t.Fatalf("LinkX64Objects error = %v", err)
+	}
+}
+
+func TestLinkX64ObjectsRejectsCrossTargetIntelVariant(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	_, err := LinkX64Objects([]*tobj.Object{
+		{
+			Target:                "linux-x86",
+			Module:                "main",
+			CodegenCacheVariant:   "x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1",
+			EmittedISARequirement: tobj.EmittedISARequirementPortable,
+			Code:                  []byte{0xC3},
+			Symbols:               []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err == nil || !strings.Contains(err.Error(), "requires a 64-bit x64 register target") {
+		t.Fatalf("LinkX64Objects cross-target Intel error = %v", err)
+	}
+}
+
+func TestLinkX64ObjectsRejectsEmittedISARequirementAboveVariant(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	_, err := LinkX64Objects([]*tobj.Object{
+		{
+			Target:                "linux-x64",
+			Module:                "main",
+			CodegenCacheVariant:   "x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1",
+			EmittedISARequirement: tobj.EmittedISARequirementIntelAVX512F,
+			Code:                  []byte{0xC3},
+			Symbols:               []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err == nil || !strings.Contains(err.Error(), "intel_avx512f emission exceeds") {
+		t.Fatalf("LinkX64Objects error = %v", err)
+	}
+}
+
+func TestLinkX64ObjectsAllowsLowerEmittedISARequirementUnderHigherVariant(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	_, err := LinkX64Objects([]*tobj.Object{
+		{
+			Target: "linux-x64",
+			Module: "main",
+			CodegenCacheVariant: ("x64-target-features-v1|intel_cpuid|" +
+				"avx2,avx512f,sse2,sse4.1"),
+			EmittedISARequirement: tobj.EmittedISARequirementIntelAVX2,
+			Code:                  []byte{0xC3},
+			Symbols:               []tobj.Symbol{{Name: "main", Offset: 0}},
+		},
+	}, "main", stub, 1, 0)
+	if err != nil {
+		t.Fatalf("LinkX64Objects: %v", err)
+	}
+}
+
+func TestLinkX64ObjectsRejectsInvalidOrUnattestedIntelISARequirement(t *testing.T) {
+	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
+	for name, requirement := range map[string]string{
+		"invalid":    "intel_avx",
+		"unattested": tobj.EmittedISARequirementIntelAVX2,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := LinkX64Objects([]*tobj.Object{
+				{
+					Target:                "linux-x64",
+					Module:                "main",
+					EmittedISARequirement: requirement,
+					Code:                  []byte{0xC3},
+					Symbols:               []tobj.Symbol{{Name: "main", Offset: 0}},
+				},
+			}, "main", stub, 1, 0)
+			if err == nil || !strings.Contains(err.Error(), "emitted ISA requirement") {
+				t.Fatalf("LinkX64Objects error = %v", err)
+			}
+		})
+	}
+}
+
 func TestLinkX64ObjectsRejectsSymbolOffsetOutOfRange(t *testing.T) {
 	stub := []byte{0xE8, 0, 0, 0, 0, 0xC3}
 	stubCallAt := 1

@@ -1,8 +1,11 @@
 package compiler_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
@@ -169,9 +172,11 @@ func TestFormatSourceRepositoryParseFormatParseProperty(t *testing.T) {
 						string(once),
 					)
 				}
-				if got, want := fileSurfaceSignature(after), fileSurfaceSignature(before); got != want {
+				got := fileSemanticSignature(t, after)
+				want := fileSemanticSignature(t, before)
+				if got != want {
 					t.Fatalf(
-						"surface changed for %s:\ngot  %s\nwant %s",
+						"semantic AST changed for %s:\ngot  %s\nwant %s",
 						path,
 						got,
 						want,
@@ -195,6 +200,78 @@ func TestFormatSourceRepositoryParseFormatParseProperty(t *testing.T) {
 			}
 			results[root] = result
 		})
+	}
+}
+
+func fileSemanticSignature(t *testing.T, file *compiler.FileAST) string {
+	t.Helper()
+	raw, err := json.Marshal(formatSemanticValue(reflect.ValueOf(file)))
+	if err != nil {
+		t.Fatalf("marshal semantic AST: %v", err)
+	}
+	return string(raw)
+}
+
+func formatSemanticValue(value reflect.Value) any {
+	if !value.IsValid() {
+		return nil
+	}
+	for value.Kind() == reflect.Interface || value.Kind() == reflect.Pointer {
+		if value.IsNil() {
+			return nil
+		}
+		value = value.Elem()
+	}
+	switch value.Kind() {
+	case reflect.Struct:
+		if value.Type().Name() == "Position" &&
+			strings.HasSuffix(value.Type().PkgPath(), "/compiler/internal/frontend") {
+			return nil
+		}
+		out := map[string]any{"$type": value.Type().PkgPath() + "." + value.Type().Name()}
+		for index := 0; index < value.NumField(); index++ {
+			field := value.Type().Field(index)
+			if field.PkgPath != "" ||
+				(value.Type().Name() == "FileAST" &&
+					(field.Name == "Src" || field.Name == "InterfaceHash")) {
+				continue
+			}
+			out[field.Name] = formatSemanticValue(value.Field(index))
+		}
+		return out
+	case reflect.Slice, reflect.Array:
+		if value.Kind() == reflect.Slice && value.IsNil() {
+			return nil
+		}
+		out := make([]any, value.Len())
+		for index := 0; index < value.Len(); index++ {
+			out[index] = formatSemanticValue(value.Index(index))
+		}
+		return out
+	case reflect.Map:
+		if value.IsNil() {
+			return nil
+		}
+		out := make(map[string]any, value.Len())
+		iterator := value.MapRange()
+		for iterator.Next() {
+			out[fmt.Sprint(iterator.Key().Interface())] = formatSemanticValue(
+				iterator.Value(),
+			)
+		}
+		return out
+	case reflect.String:
+		return value.String()
+	case reflect.Bool:
+		return value.Bool()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return value.Int()
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return value.Uint()
+	case reflect.Float32, reflect.Float64:
+		return value.Float()
+	default:
+		panic("unsupported semantic AST kind: " + value.Kind().String())
 	}
 }
 

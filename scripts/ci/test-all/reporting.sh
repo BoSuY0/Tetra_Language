@@ -3,6 +3,24 @@ set -euo pipefail
 
 # Usage: sourced by scripts/ci/test-all.sh; do not execute directly.
 
+normalize_release_report_dir() {
+  if [[ "$mode" != "full" && "$mode" != "stabilization" ]]; then
+    return
+  fi
+  local resolved_report_dir
+  resolved_report_dir="$(realpath -m -- "$report_dir")"
+  case "$resolved_report_dir" in
+    "$repo_root"/*)
+      report_dir="${resolved_report_dir#"$repo_root"/}"
+      ;;
+    *)
+      echo "full report directory must be inside the repository: $report_dir" >&2
+      echo "choose a fresh repository-relative --report-dir" >&2
+      exit 2
+      ;;
+  esac
+}
+
 check_report_dir_fresh() {
   local find_report_dir="$report_dir"
   if [[ "$find_report_dir" == -* ]]; then

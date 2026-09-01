@@ -22,6 +22,7 @@ type ModuleObjectMetadata struct {
 	MemoryPlanDigest     string
 	MemoryLoweringSchema string
 	MemoryLoweringDigest string
+	CodegenCacheVariant  string
 	SrcHash              [32]byte
 	WorldSigHash         [32]byte
 }
@@ -113,6 +114,7 @@ func ApplyModuleObjectMetadata(obj *tobj.Object, metadata ModuleObjectMetadata) 
 	obj.MemoryPlanDigest = metadata.MemoryPlanDigest
 	obj.MemoryLoweringSchema = metadata.MemoryLoweringSchema
 	obj.MemoryLoweringDigest = metadata.MemoryLoweringDigest
+	obj.CodegenCacheVariant = metadata.CodegenCacheVariant
 	obj.SrcHash = metadata.SrcHash
 	obj.WorldSigHash = metadata.WorldSigHash
 }

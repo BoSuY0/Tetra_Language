@@ -141,19 +141,19 @@ func nativeSmokeListForTest(omit string) []byte {
 			"surface_migration_ui_web_smoke",
 			"examples/surface/migration/surface_migration_ui_web_smoke.tetra",
 			"native",
-			2,
+			26,
 		},
 		{
 			"surface_migration_ui_native_shell_smoke",
 			"examples/surface/migration/surface_migration_ui_native_shell_smoke.tetra",
 			"native",
-			11,
+			27,
 		},
 		{
 			"surface_migration_dogfood_web_ui",
 			"examples/surface/migration/surface_migration_dogfood_web_ui.tetra",
 			"native",
-			3,
+			43,
 		},
 		{
 			"surface_migration_tetra_control_center",

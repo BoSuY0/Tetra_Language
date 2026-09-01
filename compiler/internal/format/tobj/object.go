@@ -12,7 +12,7 @@ import (
 
 const (
 	objectMagic   = "TOBJ"
-	objectVersion = 7
+	objectVersion = 9
 
 	ContractDigestPrefix = "sha256:"
 
@@ -23,21 +23,23 @@ const (
 )
 
 type Object struct {
-	Version              uint8
-	Target               string
-	Module               string
-	CompilerVersion      string
-	PublicAPIHash        string
-	MemoryPlanSchema     string
-	MemoryPlanDigest     string
-	MemoryLoweringSchema string
-	MemoryLoweringDigest string
-	SrcHash              [32]byte
-	WorldSigHash         [32]byte
-	Code                 []byte
-	Data                 []byte
-	Symbols              []Symbol
-	Relocs               []Reloc
+	Version               uint8
+	Target                string
+	Module                string
+	CompilerVersion       string
+	PublicAPIHash         string
+	MemoryPlanSchema      string
+	MemoryPlanDigest      string
+	MemoryLoweringSchema  string
+	MemoryLoweringDigest  string
+	CodegenCacheVariant   string
+	EmittedISARequirement string
+	SrcHash               [32]byte
+	WorldSigHash          [32]byte
+	Code                  []byte
+	Data                  []byte
+	Symbols               []Symbol
+	Relocs                []Reloc
 }
 
 type Symbol struct {
@@ -149,6 +151,12 @@ func writeObject(w io.Writer, obj *Object) error {
 	if err := validateSymbolTable(obj.Symbols, len(obj.Code)); err != nil {
 		return err
 	}
+	if err := ValidateCodegenCacheVariantAttestation(obj.CodegenCacheVariant); err != nil {
+		return err
+	}
+	if err := ValidateEmittedISARequirementAttestation(obj.EmittedISARequirement); err != nil {
+		return err
+	}
 	if _, err := w.Write([]byte(objectMagic)); err != nil {
 		return err
 	}
@@ -183,6 +191,12 @@ func writeObject(w io.Writer, obj *Object) error {
 		return err
 	}
 	if err := writeString(w, obj.MemoryLoweringDigest); err != nil {
+		return err
+	}
+	if err := writeString(w, obj.CodegenCacheVariant); err != nil {
+		return err
+	}
+	if err := writeString(w, obj.EmittedISARequirement); err != nil {
 		return err
 	}
 	if err := writeU32(w, uint32(len(obj.Code))); err != nil {
@@ -268,8 +282,7 @@ func readObject(r io.Reader) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if version != 2 && version != 3 && version != 4 && version != 5 && version != 6 &&
-		version != objectVersion {
+	if version < 2 || version > objectVersion {
 		if version > objectVersion {
 			return nil, fmt.Errorf(
 				"unsupported future object version %d (max %d)",
@@ -311,6 +324,8 @@ func readObject(r io.Reader) (*Object, error) {
 	memoryPlanDigest := ""
 	memoryLoweringSchema := ""
 	memoryLoweringDigest := ""
+	codegenCacheVariant := ""
+	emittedISARequirement := ""
 	if version >= 5 {
 		memoryPlanSchema, err = readString(r)
 		if err != nil {
@@ -326,6 +341,24 @@ func readObject(r io.Reader) (*Object, error) {
 		}
 		memoryLoweringDigest, err = readString(r)
 		if err != nil {
+			return nil, err
+		}
+	}
+	if version >= 8 {
+		codegenCacheVariant, err = readString(r)
+		if err != nil {
+			return nil, err
+		}
+		if err := ValidateCodegenCacheVariantAttestation(codegenCacheVariant); err != nil {
+			return nil, err
+		}
+	}
+	if version >= 9 {
+		emittedISARequirement, err = readString(r)
+		if err != nil {
+			return nil, err
+		}
+		if err := ValidateEmittedISARequirementAttestation(emittedISARequirement); err != nil {
 			return nil, err
 		}
 	}
@@ -466,23 +499,82 @@ func readObject(r io.Reader) (*Object, error) {
 		}
 		relocs = append(relocs, reloc)
 	}
+	if err := validateObjectEOF(r); err != nil {
+		return nil, err
+	}
 	return &Object{
-		Version:              version,
-		Target:               target,
-		Module:               module,
-		CompilerVersion:      compilerVersion,
-		PublicAPIHash:        publicAPIHash,
-		MemoryPlanSchema:     memoryPlanSchema,
-		MemoryPlanDigest:     memoryPlanDigest,
-		MemoryLoweringSchema: memoryLoweringSchema,
-		MemoryLoweringDigest: memoryLoweringDigest,
-		SrcHash:              srcHash,
-		WorldSigHash:         worldSig,
-		Code:                 code,
-		Data:                 data,
-		Symbols:              symbols,
-		Relocs:               relocs,
+		Version:               version,
+		Target:                target,
+		Module:                module,
+		CompilerVersion:       compilerVersion,
+		PublicAPIHash:         publicAPIHash,
+		MemoryPlanSchema:      memoryPlanSchema,
+		MemoryPlanDigest:      memoryPlanDigest,
+		MemoryLoweringSchema:  memoryLoweringSchema,
+		MemoryLoweringDigest:  memoryLoweringDigest,
+		CodegenCacheVariant:   codegenCacheVariant,
+		EmittedISARequirement: emittedISARequirement,
+		SrcHash:               srcHash,
+		WorldSigHash:          worldSig,
+		Code:                  code,
+		Data:                  data,
+		Symbols:               symbols,
+		Relocs:                relocs,
 	}, nil
+}
+
+func validateObjectEOF(r io.Reader) error {
+	var trailing [1]byte
+	n, err := r.Read(trailing[:])
+	if n != 0 {
+		return fmt.Errorf("trailing object data after relocation table")
+	}
+	if err == io.EOF {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read object trailer: %w", err)
+	}
+	return fmt.Errorf("read object trailer made no progress")
+}
+
+const (
+	EmittedISARequirementPortable     = "portable"
+	EmittedISARequirementIntelAVX2    = "intel_avx2"
+	EmittedISARequirementIntelAVX512F = "intel_avx512f"
+)
+
+// ValidateEmittedISARequirementAttestation accepts only canonical requirements
+// recorded by typed x64 emitter methods. Empty denotes a legacy or opaque
+// object whose emitted ISA requirement is unknown.
+func ValidateEmittedISARequirementAttestation(value string) error {
+	switch value {
+	case "",
+		EmittedISARequirementPortable,
+		EmittedISARequirementIntelAVX2,
+		EmittedISARequirementIntelAVX512F:
+		return nil
+	default:
+		return fmt.Errorf("invalid emitted ISA requirement attestation %q", value)
+	}
+}
+
+// ValidateCodegenCacheVariantAttestation validates the generic TOBJ envelope
+// for a codegen variant. The empty value denotes a legacy or opaque object.
+func ValidateCodegenCacheVariantAttestation(value string) error {
+	if value == "" {
+		return nil
+	}
+	if strings.TrimSpace(value) != value {
+		return fmt.Errorf("non-canonical codegen cache variant attestation")
+	}
+	if strings.ContainsRune(value, '\x00') {
+		return fmt.Errorf("codegen cache variant attestation contains NUL")
+	}
+	if len(value) > 1024 {
+		return fmt.Errorf("codegen cache variant attestation exceeds 1024 bytes")
+	}
+	return nil
 }
 
 func validateSymbolTable(symbols []Symbol, codeLen int) error {

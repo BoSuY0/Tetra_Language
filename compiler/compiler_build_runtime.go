@@ -19,6 +19,7 @@ import (
 	"tetra_language/compiler/internal/backend/wasm32_wasi"
 	"tetra_language/compiler/internal/backend/wasm32_web"
 	"tetra_language/compiler/internal/backend/windows_x64"
+	"tetra_language/compiler/internal/backend/x64"
 	buildapi "tetra_language/compiler/internal/buildapi"
 	"tetra_language/compiler/internal/buildlink"
 	"tetra_language/compiler/internal/buildnative"
@@ -297,6 +298,41 @@ func buildTagFromOptions(opt BuildOptions, linkedObjects []linkedObject) string 
 
 // ---- compiler_native_link.go ----
 
+func attestCompilerGeneratedNativeObject(
+	native nativeBuildTarget,
+	obj *Object,
+) error {
+	if obj == nil {
+		return fmt.Errorf("compiler: missing generated native object")
+	}
+	if err := native.selection.ValidateForTarget(native.target); err != nil {
+		return err
+	}
+	if obj.Target != "" && obj.Target != native.triple {
+		return fmt.Errorf(
+			"compiler: generated native object target %q does not match selection target %q",
+			obj.Target,
+			native.triple,
+		)
+	}
+	want := native.selection.CacheDiscriminator()
+	if obj.CodegenCacheVariant != "" && obj.CodegenCacheVariant != want {
+		return fmt.Errorf(
+			"compiler: generated native object codegen variant %q does not match selection %q",
+			obj.CodegenCacheVariant,
+			want,
+		)
+	}
+	if err := x64.ValidatePersistedEmittedISARequirement(
+		obj.EmittedISARequirement,
+		want,
+	); err != nil {
+		return fmt.Errorf("compiler: generated native object emitted ISA requirement: %w", err)
+	}
+	obj.CodegenCacheVariant = want
+	return nil
+}
+
 func linkNativeExecutable(
 	outputPath string,
 	native nativeBuildTarget,
@@ -304,7 +340,11 @@ func linkNativeExecutable(
 	checked *semantics.CheckedProgram,
 	objects []*Object,
 	linkedObjects []linkedObject,
+	artifactISARequirement *string,
 ) error {
+	if err := native.selection.ValidateForTarget(native.target); err != nil {
+		return err
+	}
 	actorsUsed, actorEntries, actorSpawnCount, err := collectActorEntries(checked)
 	if err != nil {
 		return err
@@ -490,6 +530,9 @@ func linkNativeExecutable(
 				return err
 			}
 			rt.Module = "__surface_v2rt"
+			if err := attestCompilerGeneratedNativeObject(native, rt); err != nil {
+				return err
+			}
 			objects = append(objects, rt)
 		}
 		// Text shaping/rasterization remains compiler-owned even when tests
@@ -500,6 +543,9 @@ func linkNativeExecutable(
 			if err != nil {
 				return err
 			}
+			if err := attestCompilerGeneratedNativeObject(native, textRuntime); err != nil {
+				return err
+			}
 			objects = append(objects, textRuntime)
 		}
 		if surfaceV2AssetRuntimeUsed {
@@ -507,11 +553,17 @@ func linkNativeExecutable(
 			if err != nil {
 				return err
 			}
+			if err := attestCompilerGeneratedNativeObject(native, assetRuntime); err != nil {
+				return err
+			}
 			objects = append(objects, assetRuntime)
 		}
 		if surfaceV2VulkanRuntimeUsed {
 			vulkanRuntime, err := buildnative.BuildCompilerOwnedSurfaceV2VulkanObject()
 			if err != nil {
+				return err
+			}
+			if err := attestCompilerGeneratedNativeObject(native, vulkanRuntime); err != nil {
 				return err
 			}
 			objects = append(objects, vulkanRuntime)
@@ -524,6 +576,9 @@ func linkNativeExecutable(
 		}
 		annotateRuntimeObjectSignatures(hostRuntime)
 		if err := buildruntime.ValidateSurfaceHostV2RuntimeObjectForTarget(hostRuntime, native.triple); err != nil {
+			return err
+		}
+		if err := attestCompilerGeneratedNativeObject(native, hostRuntime); err != nil {
 			return err
 		}
 		objects = append(objects, hostRuntime)
@@ -541,6 +596,9 @@ func linkNativeExecutable(
 			}
 			rt.Target = native.triple
 			rt.Module = "__selfhosttime"
+			if err := attestCompilerGeneratedNativeObject(native, rt); err != nil {
+				return err
+			}
 			objects = append(objects, rt)
 			runtimeObjectHandled = true
 		}
@@ -593,6 +651,9 @@ func linkNativeExecutable(
 				} else {
 					rt.Module = "__linux_x32_minrt"
 				}
+			}
+			if err := attestCompilerGeneratedNativeObject(native, rt); err != nil {
+				return err
 			}
 			objects = append(objects, rt)
 			runtimeObjectHandled = true
@@ -762,6 +823,9 @@ func linkNativeExecutable(
 				return err
 			}
 			if builtGlue {
+				if err := attestCompilerGeneratedNativeObject(native, glueObj); err != nil {
+					return err
+				}
 				objects = append(objects, glueObj)
 			}
 			rt.Target = native.triple
@@ -772,6 +836,11 @@ func linkNativeExecutable(
 				rt.Module = "__actorsrt"
 			default:
 				rt.Module = "__selfhostrt"
+			}
+			if opt.RuntimeObjectPath == "" {
+				if err := attestCompilerGeneratedNativeObject(native, rt); err != nil {
+					return err
+				}
 			}
 			objects = append(objects, rt)
 			mainName = "__tetra_entry"
@@ -798,10 +867,17 @@ func linkNativeExecutable(
 		}
 		entryObject.Target = native.triple
 		entryObject.Module = "__memrt_entry"
+		if err := attestCompilerGeneratedNativeObject(native, entryObject); err != nil {
+			return err
+		}
 		objects = append(objects, entryObject)
 		mainName = buildruntime.MemoryRuntimeV2EntrySymbol
 	}
 
+	objectsBeforeMemoryProvider := make(map[*Object]struct{}, len(objects))
+	for _, obj := range objects {
+		objectsBeforeMemoryProvider[obj] = struct{}{}
+	}
 	objects, err = buildruntime.SelectMemoryRuntimeV1Provider(
 		native.triple,
 		objects,
@@ -809,13 +885,35 @@ func linkNativeExecutable(
 	if err != nil {
 		return err
 	}
-	return buildnative.LinkExecutable(
+	for _, obj := range objects {
+		if _, existed := objectsBeforeMemoryProvider[obj]; existed {
+			continue
+		}
+		if err := attestCompilerGeneratedNativeObject(native, obj); err != nil {
+			return err
+		}
+	}
+	requirement, err := buildnative.NativeArtifactISARequirementForExecutable(
+		objects,
+		native.triple,
+		native.selection.CacheDiscriminator(),
+	)
+	if err != nil {
+		return err
+	}
+	if err := buildnative.LinkExecutable(
 		outputPath,
 		native.triple,
 		buildNativeExecutableBackend(native.backend),
 		objects,
 		mainName,
-	)
+	); err != nil {
+		return err
+	}
+	if artifactISARequirement != nil {
+		*artifactISARequirement = requirement
+	}
+	return nil
 }
 
 func objectsReferenceMemoryRuntimeV2(objects []*Object) bool {

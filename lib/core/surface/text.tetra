@@ -210,7 +210,13 @@ func font_pack_find(table: borrow FontPackTable, pack: Int) -> Int:
         index = index + 1
     return -1
 
-func font_pack_declare(table: inout FontPackTable, pack: Int, hash_hi: Int, hash_lo: Int, byte_len: Int) -> Int:
+func font_pack_declare(
+    table: inout FontPackTable,
+    pack: Int,
+    hash_hi: Int,
+    hash_lo: Int,
+    byte_len: Int
+) -> Int:
     if pack <= 0 || hash_hi == 0 && hash_lo == 0 || byte_len <= 0:
         return font_pack_result_invalid()
     if font_pack_find(table, pack) >= 0:
@@ -256,7 +262,14 @@ func font_pack_ticket_current(table: borrow FontPackTable, ticket: FontPackTicke
     let base: Int = ticket.index * font_pack_entry_stride()
     return table.words[base + 8] == 1 && table.words[base + 7] == ticket.generation
 
-func font_pack_commit_load(table: inout FontPackTable, ticket: FontPackTicket, handle: Int, hash_hi: Int, hash_lo: Int, byte_len: Int) -> Int:
+func font_pack_commit_load(
+    table: inout FontPackTable,
+    ticket: FontPackTicket,
+    handle: Int,
+    hash_hi: Int,
+    hash_lo: Int,
+    byte_len: Int
+) -> Int:
     if !font_pack_ticket_current(table, ticket):
         return font_pack_result_stale()
     let base: Int = ticket.index * font_pack_entry_stride()
@@ -264,7 +277,9 @@ func font_pack_commit_load(table: inout FontPackTable, ticket: FontPackTicket, h
         table.words[base + 8] = 0
         table.words[base + 9] = font_pack_result_invalid()
         return font_pack_result_invalid()
-    if table.words[base + 3] != hash_hi || table.words[base + 4] != hash_lo || table.words[base + 5] != byte_len:
+    if table.words[base + 3] != hash_hi ||
+       table.words[base + 4] != hash_lo ||
+       table.words[base + 5] != byte_len:
         table.words[base + 8] = 0
         table.words[base + 9] = font_pack_result_hash_mismatch()
         return font_pack_result_hash_mismatch()
@@ -275,7 +290,11 @@ func font_pack_commit_load(table: inout FontPackTable, ticket: FontPackTicket, h
     table.words[base + 9] = 0
     return font_pack_result_ok()
 
-func font_pack_fail_load(table: inout FontPackTable, ticket: FontPackTicket, diagnostic: Int) -> Int:
+func font_pack_fail_load(
+    table: inout FontPackTable,
+    ticket: FontPackTicket,
+    diagnostic: Int
+) -> Int:
     if !font_pack_ticket_current(table, ticket):
         return font_pack_result_stale()
     let base: Int = ticket.index * font_pack_entry_stride()
@@ -312,7 +331,12 @@ func font_pack_diagnostic(table: borrow FontPackTable, pack: Int) -> Int:
         return font_pack_result_missing()
     return table.words[index * font_pack_entry_stride() + 9]
 
-func font_pack_append_ready_handle(table: borrow FontPackTable, pack: Int, out_handles: inout []i32, out_index: Int) -> Int:
+func font_pack_append_ready_handle(
+    table: borrow FontPackTable,
+    pack: Int,
+    out_handles: inout []i32,
+    out_index: Int
+) -> Int:
     if out_index < 0 || out_index >= out_handles.len:
         return font_pack_result_capacity()
     let handle: Int = font_pack_handle(table, pack)
@@ -322,10 +346,25 @@ func font_pack_append_ready_handle(table: borrow FontPackTable, pack: Int, out_h
     return font_pack_result_ok()
 
 func font_fallback_chain(handles: []i32, count: Int, required_pack: Int) -> FontFallbackChain:
-    return FontFallbackChain(handles: handles, count: count, required_pack: required_pack, required_pack_ready: required_pack <= font_pack_cyrillic())
+    return FontFallbackChain(
+        handles: handles,
+        count: count,
+        required_pack: required_pack,
+        required_pack_ready: required_pack <= font_pack_cyrillic(),
+    )
 
-func font_fallback_chain_with_pack_state(handles: []i32, count: Int, required_pack: Int, required_pack_ready: Bool) -> FontFallbackChain:
-    return FontFallbackChain(handles: handles, count: count, required_pack: required_pack, required_pack_ready: required_pack_ready)
+func font_fallback_chain_with_pack_state(
+    handles: []i32,
+    count: Int,
+    required_pack: Int,
+    required_pack_ready: Bool
+) -> FontFallbackChain:
+    return FontFallbackChain(
+        handles: handles,
+        count: count,
+        required_pack: required_pack,
+        required_pack_ready: required_pack_ready,
+    )
 
 func font_fallback_chain_valid(chain: borrow FontFallbackChain) -> Bool:
     if chain.count <= 0 || chain.count > chain.handles.len || chain.required_pack <= 0:
@@ -347,34 +386,110 @@ func fallback_glyph_words_complete(words: borrow []i32, required_words: Int) -> 
         offset = offset + 6
     return true
 
-func fallback_shape_result(status: Int, font_handle: Int, chain_index: Int, glyph_count: Int, required_words: Int, diagnostic: Int) -> FallbackShapeResult:
-    return FallbackShapeResult(status: status, font_handle: font_handle, chain_index: chain_index, glyph_count: glyph_count, required_words: required_words, diagnostic: diagnostic)
+func fallback_shape_result(
+    status: Int,
+    font_handle: Int,
+    chain_index: Int,
+    glyph_count: Int,
+    required_words: Int,
+    diagnostic: Int
+) -> FallbackShapeResult:
+    return FallbackShapeResult(
+        status: status,
+        font_handle: font_handle,
+        chain_index: chain_index,
+        glyph_count: glyph_count,
+        required_words: required_words,
+        diagnostic: diagnostic,
+    )
 
-func shape_fallback_cluster(chain: borrow FontFallbackChain, text_bytes: borrow []u8, size_26_6: Int, direction: Int, out_glyph_words: inout []i32, required_storage: inout []i32) -> FallbackShapeResult
+func shape_fallback_cluster(
+    chain: borrow FontFallbackChain,
+    text_bytes: borrow []u8,
+    size_26_6: Int,
+    direction: Int,
+    out_glyph_words: inout []i32,
+    required_storage: inout []i32
+) -> FallbackShapeResult
 uses mem, surface:
     if !font_fallback_chain_valid(chain) || text_bytes.len <= 0 || required_storage.len < 1:
-        return fallback_shape_result(surface.text_status_invalid_argument(), 0, -1, 0, 0, fallback_diagnostic_invalid_chain())
+        return fallback_shape_result(
+            surface.text_status_invalid_argument(),
+            0,
+            -1,
+            0,
+            0,
+            fallback_diagnostic_invalid_chain()
+        )
     var index: Int = 0
     while index < chain.count:
         let handle: surface.FontHandle = surface.FontHandle(value: chain.handles[index])
-        let shaped: surface.TextShapeResult = surface.shape_utf8(handle, text_bytes, size_26_6, direction, out_glyph_words, required_storage)
+        let shaped: surface.TextShapeResult = surface.shape_utf8(
+            handle,
+            text_bytes,
+            size_26_6,
+            direction,
+            out_glyph_words,
+            required_storage
+        )
         if shaped.status != surface.text_status_ok():
-            return fallback_shape_result(shaped.status, handle.value, index, shaped.glyph_count, shaped.required_words, fallback_diagnostic_none())
+            return fallback_shape_result(
+                shaped.status,
+                handle.value,
+                index,
+                shaped.glyph_count,
+                shaped.required_words,
+                fallback_diagnostic_none()
+            )
         if fallback_glyph_words_complete(out_glyph_words, shaped.required_words):
-            return fallback_shape_result(fallback_status_ok(), handle.value, index, shaped.glyph_count, shaped.required_words, fallback_diagnostic_none())
+            return fallback_shape_result(
+                fallback_status_ok(),
+                handle.value,
+                index,
+                shaped.glyph_count,
+                shaped.required_words,
+                fallback_diagnostic_none()
+            )
         index = index + 1
     if !chain.required_pack_ready:
-        return fallback_shape_result(fallback_status_missing_script_pack(), 0, -1, 0, required_storage[0], fallback_diagnostic_missing_script_pack())
-    return fallback_shape_result(fallback_status_missing_glyph(), 0, -1, 0, required_storage[0], fallback_diagnostic_missing_glyph())
+        return fallback_shape_result(
+            fallback_status_missing_script_pack(),
+            0,
+            -1,
+            0,
+            required_storage[0],
+            fallback_diagnostic_missing_script_pack()
+        )
+    return fallback_shape_result(
+        fallback_status_missing_glyph(),
+        0,
+        -1,
+        0,
+        required_storage[0],
+        fallback_diagnostic_missing_glyph()
+    )
 
-func make_result(ok: Bool, bytes_written: Int, caret: Int, changed: Bool, error: Int) -> TextEditResult:
+func make_result(
+    ok: Bool,
+    bytes_written: Int,
+    caret: Int,
+    changed: Bool,
+    error: Int
+) -> TextEditResult:
     return TextEditResult(ok: ok, error: error)
 
 func buffer_init(storage: []u8) -> TextBuffer:
     return TextBuffer(bytes: storage, len: 0, capacity: storage.len)
 
 func editable_empty(storage: []u8, block_id: Int) -> EditableText:
-    return EditableText(bytes: storage, len: 0, capacity: storage.len, caret: 0, focused: false, block_id: block_id)
+    return EditableText(
+        bytes: storage,
+        len: 0,
+        capacity: storage.len,
+        caret: 0,
+        focused: false,
+        block_id: block_id,
+    )
 
 func editable_len(editable: borrow EditableText) -> Int:
     return editable.len
@@ -396,7 +511,11 @@ func editable_validate(editable: borrow EditableText) -> Int:
     return error_none()
 
 func editable_text_input(editable: inout EditableText, bytes: borrow []u8) -> TextEditResult:
-    var buf: TextBuffer = TextBuffer(bytes: editable.bytes, len: editable.len, capacity: editable.capacity)
+    var buf: TextBuffer = TextBuffer(
+        bytes: editable.bytes,
+        len: editable.len,
+        capacity: editable.capacity,
+    )
     var cursor: TextCursor = TextCursor(byte_index: editable.caret)
     let result: TextEditResult = insert_bytes(buf, cursor, bytes)
     editable.len = buf.len
@@ -404,7 +523,11 @@ func editable_text_input(editable: inout EditableText, bytes: borrow []u8) -> Te
     return result
 
 func editable_backspace(editable: inout EditableText) -> TextEditResult:
-    var buf: TextBuffer = TextBuffer(bytes: editable.bytes, len: editable.len, capacity: editable.capacity)
+    var buf: TextBuffer = TextBuffer(
+        bytes: editable.bytes,
+        len: editable.len,
+        capacity: editable.capacity,
+    )
     var cursor: TextCursor = TextCursor(byte_index: editable.caret)
     var selection: TextSelection = clear_selection()
     let result: TextEditResult = backspace(buf, cursor, selection)
@@ -445,11 +568,14 @@ func previous_codepoint_start(buf: borrow TextBuffer, index: Int) -> Int:
         return 0
     i = i - 1
     while i > 0 && is_continuation_byte(buf.bytes[i]):
+        // UAX #29 GB3.
         i = i - 1
     return i
 
+// GB4/GB5.
 func next_codepoint_start(buf: borrow TextBuffer, index: Int) -> Int:
     var i: Int = clamp_index(buf, index)
+    // GB6/GB7/GB8 Hangul syllable rules.
     if i >= buf.len:
         return buf.len
     i = i + 1
@@ -460,28 +586,52 @@ func next_codepoint_start(buf: borrow TextBuffer, index: Int) -> Int:
 func decode_utf8_at(buf: borrow TextBuffer, index: Int) -> Utf8Scalar:
     if index < 0 || index >= buf.len:
         return Utf8Scalar(codepoint: 0, next: clamp_index(buf, index), valid: false)
+    // GB9/GB9a/GB9b.
     let b0: Int = buf.bytes[index]
     if b0 < 128:
         return Utf8Scalar(codepoint: b0, next: index + 1, valid: true)
     if b0 >= 194 && b0 <= 223 && index + 1 < buf.len:
+        // GB9c: InCB Consonant ... Linker ... x Consonant.
         let b1: Int = buf.bytes[index + 1]
         if b1 >= 128 && b1 < 192:
             return Utf8Scalar(codepoint: (b0 - 192) * 64 + b1 - 128, next: index + 2, valid: true)
     if b0 >= 224 && b0 <= 239 && index + 2 < buf.len:
         let b1_three: Int = buf.bytes[index + 1]
         let b2_three: Int = buf.bytes[index + 2]
-        let continuation_three: Bool = b1_three >= 128 && b1_three < 192 && b2_three >= 128 && b2_three < 192
+        let continuation_three: Bool = b1_three >= 128 &&
+            b1_three < 192 &&
+            b2_three >= 128 &&
+            b2_three < 192
         let scalar_three: Bool = !(b0 == 224 && b1_three < 160) && !(b0 == 237 && b1_three >= 160)
         if continuation_three && scalar_three:
-            return Utf8Scalar(codepoint: (b0 - 224) * 4096 + (b1_three - 128) * 64 + b2_three - 128, next: index + 3, valid: true)
+            return Utf8Scalar(
+                codepoint: (b0 - 224) * 4096 + (b1_three - 128) * 64 + b2_three - 128,
+                next: index + 3,
+                valid: true,
+            )
     if b0 >= 240 && b0 <= 244 && index + 3 < buf.len:
         let b1_four: Int = buf.bytes[index + 1]
         let b2_four: Int = buf.bytes[index + 2]
+        // GB11: Extended_Pictographic Extend* ZWJ x Extended_Pictographic.
         let b3_four: Int = buf.bytes[index + 3]
-        let continuation_four: Bool = b1_four >= 128 && b1_four < 192 && b2_four >= 128 && b2_four < 192 && b3_four >= 128 && b3_four < 192
+        let continuation_four: Bool = b1_four >= 128 &&
+            b1_four < 192 &&
+            b2_four >= 128 &&
+            b2_four < 192 &&
+            b3_four >= 128 &&
+            b3_four < 192
         let scalar_four: Bool = !(b0 == 240 && b1_four < 144) && !(b0 == 244 && b1_four >= 144)
         if continuation_four && scalar_four:
-            return Utf8Scalar(codepoint: (b0 - 240) * 262144 + (b1_four - 128) * 4096 + (b2_four - 128) * 64 + b3_four - 128, next: index + 4, valid: true)
+            return Utf8Scalar(
+                codepoint: (b0 - 240) * 262144 +
+                    (b1_four - 128) * 4096 +
+                    (b2_four - 128) * 64 +
+                    b3_four -
+                    128,
+                next: index + 4,
+                // GB12/GB13: pair regional indicators from the start of each RI run.
+                valid: true,
+            )
     return Utf8Scalar(codepoint: 0, next: index + 1, valid: false)
 
 func grapheme_property_cr() -> Int:
@@ -499,6 +649,7 @@ func grapheme_property_extend() -> Int:
 func grapheme_property_zwj() -> Int:
     return 5
 
+// GB999.
 func grapheme_property_regional_indicator() -> Int:
     return 6
 
@@ -524,7 +675,9 @@ func grapheme_property_lvt() -> Int:
     return 13
 
 func grapheme_is_control(property: Int) -> Bool:
-    return property == grapheme_property_cr() || property == grapheme_property_lf() || property == grapheme_property_control()
+    return property == grapheme_property_cr() ||
+        property == grapheme_property_lf() ||
+        property == grapheme_property_control()
 
 func grapheme_break_at(buf: borrow TextBuffer, index: Int) -> Bool:
     if index <= 0 || index >= buf.len:
@@ -538,14 +691,15 @@ func grapheme_break_at(buf: borrow TextBuffer, index: Int) -> Bool:
         return true
     let left: Int = unicode_grapheme_property(left_scalar.codepoint)
     let right: Int = unicode_grapheme_property(right_scalar.codepoint)
-    // UAX #29 GB3.
     if left == grapheme_property_cr() && right == grapheme_property_lf():
         return false
-    // GB4/GB5.
     if grapheme_is_control(left) || grapheme_is_control(right):
         return true
-    // GB6/GB7/GB8 Hangul syllable rules.
-    if left == grapheme_property_l() && (right == grapheme_property_l() || right == grapheme_property_v() || right == grapheme_property_lv() || right == grapheme_property_lvt()):
+    if left == grapheme_property_l() &&
+       (right == grapheme_property_l() ||
+       right == grapheme_property_v() ||
+       right == grapheme_property_lv() ||
+       right == grapheme_property_lvt()):
         return false
     let left_lv_or_v: Bool = left == grapheme_property_lv() || left == grapheme_property_v()
     let right_v_or_t: Bool = right == grapheme_property_v() || right == grapheme_property_t()
@@ -554,12 +708,12 @@ func grapheme_break_at(buf: borrow TextBuffer, index: Int) -> Bool:
     let left_lvt_or_t: Bool = left == grapheme_property_lvt() || left == grapheme_property_t()
     if left_lvt_or_t && right == grapheme_property_t():
         return false
-    // GB9/GB9a/GB9b.
-    if right == grapheme_property_extend() || right == grapheme_property_zwj() || right == grapheme_property_spacing_mark():
+    if right == grapheme_property_extend() ||
+       right == grapheme_property_zwj() ||
+       right == grapheme_property_spacing_mark():
         return false
     if left == grapheme_property_prepend():
         return false
-    // GB9c: InCB Consonant ... Linker ... x Consonant.
     if unicode_incb_property(right_scalar.codepoint) == 1:
         var scan: Int = left_start
         var linker_seen: Bool = false
@@ -580,7 +734,6 @@ func grapheme_break_at(buf: borrow TextBuffer, index: Int) -> Bool:
                     scanning = false
                 else:
                     scan = previous_codepoint_start(buf, scan)
-    // GB11: Extended_Pictographic Extend* ZWJ x Extended_Pictographic.
     if left == grapheme_property_zwj() && unicode_extended_pictographic(right_scalar.codepoint):
         var emoji_scan: Int = left_start
         if emoji_scan > 0:
@@ -597,21 +750,21 @@ func grapheme_break_at(buf: borrow TextBuffer, index: Int) -> Bool:
                     if unicode_extended_pictographic(emoji_scalar.codepoint):
                         return false
                     emoji_scanning = false
-    // GB12/GB13: pair regional indicators from the start of each RI run.
-    if left == grapheme_property_regional_indicator() && right == grapheme_property_regional_indicator():
+    if left == grapheme_property_regional_indicator() &&
+       right == grapheme_property_regional_indicator():
         var ri_count: Int = 1
         var ri_scan: Int = left_start
         var ri_scanning: Bool = ri_scan > 0
         while ri_scanning:
             ri_scan = previous_codepoint_start(buf, ri_scan)
             let ri_scalar: Utf8Scalar = decode_utf8_at(buf, ri_scan)
-            if unicode_grapheme_property(ri_scalar.codepoint) == grapheme_property_regional_indicator():
+            if unicode_grapheme_property(ri_scalar.codepoint) ==
+               grapheme_property_regional_indicator():
                 ri_count = ri_count + 1
                 ri_scanning = ri_scan > 0
             else:
                 ri_scanning = false
         return ri_count % 2 == 0
-    // GB999.
     return true
 
 func previous_grapheme_start(buf: borrow TextBuffer, index: Int) -> Int:
@@ -694,7 +847,9 @@ func valid_range(buf: borrow TextBuffer, start: Int, end: Int) -> Bool:
     return start >= 0 && end >= start && end <= buf.len
 
 func valid_grapheme_range(buf: borrow TextBuffer, start: Int, end: Int) -> Bool:
-    return valid_range(buf, start, end) && grapheme_break_at(buf, start) && grapheme_break_at(buf, end)
+    return valid_range(buf, start, end) &&
+        grapheme_break_at(buf, start) &&
+        grapheme_break_at(buf, end)
 
 func is_utf8_continuation(value: u8) -> Bool:
     return value >= 128 && value < 192
@@ -724,7 +879,9 @@ func validate_utf8(bytes: borrow []u8) -> Bool:
                 return false
             i = i + 3
         else if b0 >= 240 && b0 <= 244:
-            if !has_utf8_continuation(bytes, i + 1) || !has_utf8_continuation(bytes, i + 2) || !has_utf8_continuation(bytes, i + 3):
+            if !has_utf8_continuation(bytes, i + 1) ||
+               !has_utf8_continuation(bytes, i + 2) ||
+               !has_utf8_continuation(bytes, i + 3):
                 return false
             let b1_four: u8 = bytes[i + 1]
             if b0 == 240 && b1_four < 144:
@@ -736,7 +893,11 @@ func validate_utf8(bytes: borrow []u8) -> Bool:
             return false
     return true
 
-func insert_bytes(buf: inout TextBuffer, cursor: inout TextCursor, bytes: borrow []u8) -> TextEditResult:
+func insert_bytes(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    bytes: borrow []u8
+) -> TextEditResult:
     if !validate_utf8(bytes):
         return make_result(false, 0, cursor.byte_index, false, error_invalid_utf8())
     let idx: Int = clamp_index(buf, cursor.byte_index)
@@ -764,7 +925,11 @@ func string_len(value: borrow String) -> Int:
         count = count + 1
     return count
 
-func insert_string(buf: inout TextBuffer, cursor: inout TextCursor, value: borrow String) -> TextEditResult:
+func insert_string(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    value: borrow String
+) -> TextEditResult:
     let count: Int = string_len(value)
     let idx: Int = clamp_index(buf, cursor.byte_index)
     if idx != cursor.byte_index:
@@ -785,7 +950,12 @@ func insert_string(buf: inout TextBuffer, cursor: inout TextCursor, value: borro
     cursor.byte_index = idx + count
     return make_result(true, count, cursor.byte_index, count > 0, error_none())
 
-func delete_range(buf: inout TextBuffer, cursor: inout TextCursor, start: Int, end: Int) -> TextEditResult:
+func delete_range(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    start: Int,
+    end: Int
+) -> TextEditResult:
     if !valid_grapheme_range(buf, start, end):
         return make_result(false, 0, cursor.byte_index, false, error_invalid_range())
     let removed: Int = end - start
@@ -809,12 +979,21 @@ func copy_range(buf: borrow TextBuffer, start: Int, end: Int, out: inout []u8) -
         i = i + 1
     return TextEditResult(ok: true, error: error_none())
 
-func copy_selection(buf: borrow TextBuffer, selection: TextSelection, out: inout []u8) -> TextEditResult:
+func copy_selection(
+    buf: borrow TextBuffer,
+    selection: TextSelection,
+    out: inout []u8
+) -> TextEditResult:
     if !selection.active:
         return TextEditResult(ok: true, error: error_none())
     return copy_range(buf, selection_start(selection), selection_end(selection), out)
 
-func replace_selection(buf: inout TextBuffer, cursor: inout TextCursor, selection: inout TextSelection, bytes: borrow []u8) -> TextEditResult:
+func replace_selection(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    selection: inout TextSelection,
+    bytes: borrow []u8
+) -> TextEditResult:
     if !selection.active:
         return insert_bytes(buf, cursor, bytes)
     let start: Int = selection_start(selection)
@@ -831,7 +1010,12 @@ func replace_selection(buf: inout TextBuffer, cursor: inout TextCursor, selectio
     selection = clear_selection()
     return insert_bytes(buf, cursor, bytes)
 
-func paste_bytes(buf: inout TextBuffer, cursor: inout TextCursor, selection: inout TextSelection, bytes: borrow []u8) -> TextEditResult:
+func paste_bytes(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    selection: inout TextSelection,
+    bytes: borrow []u8
+) -> TextEditResult:
     return replace_selection(buf, cursor, selection, bytes)
 
 func composition_commit(composition: inout TextComposition) -> TextEditResult:
@@ -844,7 +1028,11 @@ func composition_cancel(composition: inout TextComposition) -> TextEditResult:
     composition = composition_clear()
     return TextEditResult(ok: true, error: error_none())
 
-func backspace(buf: inout TextBuffer, cursor: inout TextCursor, selection: inout TextSelection) -> TextEditResult:
+func backspace(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    selection: inout TextSelection
+) -> TextEditResult:
     if selection.active:
         let selected_start: Int = selection_start(selection)
         let selected_end: Int = selection_end(selection)
@@ -857,7 +1045,11 @@ func backspace(buf: inout TextBuffer, cursor: inout TextCursor, selection: inout
     let previous_start: Int = previous_grapheme_start(buf, idx)
     return delete_range(buf, cursor, previous_start, idx)
 
-func delete(buf: inout TextBuffer, cursor: inout TextCursor, selection: inout TextSelection) -> TextEditResult:
+func delete(
+    buf: inout TextBuffer,
+    cursor: inout TextCursor,
+    selection: inout TextSelection
+) -> TextEditResult:
     if selection.active:
         let selected_start: Int = selection_start(selection)
         let selected_end: Int = selection_end(selection)
@@ -950,8 +1142,22 @@ func model_undo_bytes_base(model: borrow TextModel) -> Int:
 func model_redo_bytes_base(model: borrow TextModel) -> Int:
     return model.text_capacity * (2 + model.history_limit)
 
-func model_init(bytes: []u8, words: []i32, text_capacity: Int, line_capacity: Int, syntax_capacity: Int, history_limit: Int) -> TextModel:
-    var model: TextModel = TextModel(bytes: bytes, words: words, text_capacity: text_capacity, line_capacity: line_capacity, syntax_capacity: syntax_capacity, history_limit: history_limit)
+func model_init(
+    bytes: []u8,
+    words: []i32,
+    text_capacity: Int,
+    line_capacity: Int,
+    syntax_capacity: Int,
+    history_limit: Int
+) -> TextModel:
+    var model: TextModel = TextModel(
+        bytes: bytes,
+        words: words,
+        text_capacity: text_capacity,
+        line_capacity: line_capacity,
+        syntax_capacity: syntax_capacity,
+        history_limit: history_limit,
+    )
     if text_capacity <= 0 || line_capacity <= 0 || syntax_capacity < 0 || history_limit <= 0:
         model.text_capacity = -1
         return model
@@ -959,7 +1165,10 @@ func model_init(bytes: []u8, words: []i32, text_capacity: Int, line_capacity: In
     if byte_slots > bytes.len / text_capacity:
         model.text_capacity = -1
         return model
-    let required_words: Int = model_header_words() + history_limit * 8 + line_capacity + syntax_capacity * 3
+    let required_words: Int = model_header_words() +
+        history_limit * 8 +
+        line_capacity +
+        syntax_capacity * 3
     if required_words > words.len:
         model.text_capacity = -1
         return model
@@ -1051,8 +1260,13 @@ func model_shift_history(model: inout TextModel, bytes_base: Int, meta_base: Int
 func model_push_undo(model: inout TextModel) -> Bool:
     var count: Int = model.words[model_field_undo_count()]
     if count >= model.history_limit:
-        count = model_shift_history(model, model_undo_bytes_base(model), model_undo_meta_base(model))
-    if !model_snapshot_bytes(model, model_undo_bytes_base(model), count) || !model_snapshot_meta(model, model_undo_meta_base(model), count):
+        count = model_shift_history(
+            model,
+            model_undo_bytes_base(model),
+            model_undo_meta_base(model)
+        )
+    if !model_snapshot_bytes(model, model_undo_bytes_base(model), count) ||
+       !model_snapshot_meta(model, model_undo_meta_base(model), count):
         return false
     model.words[model_field_undo_count()] = count + 1
     return true
@@ -1060,13 +1274,23 @@ func model_push_undo(model: inout TextModel) -> Bool:
 func model_push_redo(model: inout TextModel) -> Bool:
     var count: Int = model.words[model_field_redo_count()]
     if count >= model.history_limit:
-        count = model_shift_history(model, model_redo_bytes_base(model), model_redo_meta_base(model))
-    if !model_snapshot_bytes(model, model_redo_bytes_base(model), count) || !model_snapshot_meta(model, model_redo_meta_base(model), count):
+        count = model_shift_history(
+            model,
+            model_redo_bytes_base(model),
+            model_redo_meta_base(model)
+        )
+    if !model_snapshot_bytes(model, model_redo_bytes_base(model), count) ||
+       !model_snapshot_meta(model, model_redo_meta_base(model), count):
         return false
     model.words[model_field_redo_count()] = count + 1
     return true
 
-func model_restore_snapshot(model: inout TextModel, bytes_base: Int, meta_base: Int, slot: Int) -> Bool:
+func model_restore_snapshot(
+    model: inout TextModel,
+    bytes_base: Int,
+    meta_base: Int,
+    slot: Int
+) -> Bool:
     if slot < 0 || slot >= model.history_limit:
         return false
     let meta: Int = meta_base + slot * 4
@@ -1112,7 +1336,12 @@ func model_rollback_checkpoint(model: inout TextModel) -> Bool:
     if count <= 0:
         return false
     let slot: Int = count - 1
-    if !model_restore_snapshot(model, model_undo_bytes_base(model), model_undo_meta_base(model), slot):
+    if !model_restore_snapshot(
+       model,
+       model_undo_bytes_base(model),
+       model_undo_meta_base(model),
+       slot
+       ):
         return false
     model.words[model_field_undo_count()] = slot
     let _line_error: Int = model_refresh_lines(model)
@@ -1138,7 +1367,11 @@ func model_insert_bytes(model: inout TextModel, bytes: borrow []u8) -> TextEditR
         return TextEditResult(ok: false, error: error_invalid_range())
     if !model_push_undo(model):
         return TextEditResult(ok: false, error: error_capacity())
-    var buf: TextBuffer = TextBuffer(bytes: model.bytes, len: model.words[model_field_len()], capacity: model.text_capacity)
+    var buf: TextBuffer = TextBuffer(
+        bytes: model.bytes,
+        len: model.words[model_field_len()],
+        capacity: model.text_capacity,
+    )
     var cursor: TextCursor = TextCursor(byte_index: model.words[model_field_caret()])
     var selection: TextSelection = model_selection(model)
     let result: TextEditResult = replace_selection(buf, cursor, selection, bytes)
@@ -1149,7 +1382,11 @@ func model_insert_bytes(model: inout TextModel, bytes: borrow []u8) -> TextEditR
 func model_insert_string(model: inout TextModel, value: borrow String) -> TextEditResult:
     if !model_valid(model) || model.words[model_field_composition_active()] != 0:
         return TextEditResult(ok: false, error: error_invalid_range())
-    var buf: TextBuffer = TextBuffer(bytes: model.bytes, len: model.words[model_field_len()], capacity: model.text_capacity)
+    var buf: TextBuffer = TextBuffer(
+        bytes: model.bytes,
+        len: model.words[model_field_len()],
+        capacity: model.text_capacity,
+    )
     var cursor: TextCursor = TextCursor(byte_index: model.words[model_field_caret()])
     let selection: TextSelection = model_selection(model)
     let inserted_len: Int = string_len(value)
@@ -1174,7 +1411,11 @@ func model_backspace(model: inout TextModel) -> TextEditResult:
         return TextEditResult(ok: false, error: error_invalid_range())
     if !model_push_undo(model):
         return TextEditResult(ok: false, error: error_capacity())
-    var buf: TextBuffer = TextBuffer(bytes: model.bytes, len: model.words[model_field_len()], capacity: model.text_capacity)
+    var buf: TextBuffer = TextBuffer(
+        bytes: model.bytes,
+        len: model.words[model_field_len()],
+        capacity: model.text_capacity,
+    )
     var cursor: TextCursor = TextCursor(byte_index: model.words[model_field_caret()])
     var selection: TextSelection = model_selection(model)
     let result: TextEditResult = backspace(buf, cursor, selection)
@@ -1187,7 +1428,11 @@ func model_delete(model: inout TextModel) -> TextEditResult:
         return TextEditResult(ok: false, error: error_invalid_range())
     if !model_push_undo(model):
         return TextEditResult(ok: false, error: error_capacity())
-    var buf: TextBuffer = TextBuffer(bytes: model.bytes, len: model.words[model_field_len()], capacity: model.text_capacity)
+    var buf: TextBuffer = TextBuffer(
+        bytes: model.bytes,
+        len: model.words[model_field_len()],
+        capacity: model.text_capacity,
+    )
     var cursor: TextCursor = TextCursor(byte_index: model.words[model_field_caret()])
     var selection: TextSelection = model_selection(model)
     let result: TextEditResult = delete(buf, cursor, selection)
@@ -1198,37 +1443,69 @@ func model_delete(model: inout TextModel) -> TextEditResult:
 func model_select(model: inout TextModel, anchor: Int, focus: Int) -> Int:
     if !model_valid(model):
         return error_invalid_range()
-    let buf: TextBuffer = TextBuffer(bytes: model.bytes, len: model.words[model_field_len()], capacity: model.text_capacity)
+    let buf: TextBuffer = TextBuffer(
+        bytes: model.bytes,
+        len: model.words[model_field_len()],
+        capacity: model.text_capacity,
+    )
     let selection: TextSelection = select_range(buf, anchor, focus)
     let _selected: Int = model_set_selection(model, selection)
     model.words[model_field_caret()] = selection.focus
     return error_none()
 
 func model_move_left(model: inout TextModel, extend: Bool) -> Int:
-    let buf: TextBuffer = TextBuffer(bytes: model.bytes, len: model.words[model_field_len()], capacity: model.text_capacity)
+    let buf: TextBuffer = TextBuffer(
+        bytes: model.bytes,
+        len: model.words[model_field_len()],
+        capacity: model.text_capacity,
+    )
     let old: Int = model.words[model_field_caret()]
     let previous: Int = previous_grapheme_start(buf, old)
     if extend:
         let current: TextSelection = model_selection(model)
         if !current.active:
-            let _selection: Int = model_set_selection(model, TextSelection(anchor: old, focus: previous, active: old != previous))
+            let _selection: Int = model_set_selection(
+                model,
+                TextSelection(anchor: old, focus: previous, active: old != previous)
+            )
         else:
-            let _extended_selection: Int = model_set_selection(model, TextSelection(anchor: current.anchor, focus: previous, active: current.anchor != previous))
+            let _extended_selection: Int = model_set_selection(
+                model,
+                TextSelection(
+                    anchor: current.anchor,
+                    focus: previous,
+                    active: current.anchor != previous,
+                )
+            )
     else:
         let _cleared: Int = model_clear_selection(model)
     model.words[model_field_caret()] = previous
     return previous
 
 func model_move_right(model: inout TextModel, extend: Bool) -> Int:
-    let buf: TextBuffer = TextBuffer(bytes: model.bytes, len: model.words[model_field_len()], capacity: model.text_capacity)
+    let buf: TextBuffer = TextBuffer(
+        bytes: model.bytes,
+        len: model.words[model_field_len()],
+        capacity: model.text_capacity,
+    )
     let old: Int = model.words[model_field_caret()]
     let following: Int = next_grapheme_start(buf, old)
     if extend:
         let current: TextSelection = model_selection(model)
         if !current.active:
-            let _selection: Int = model_set_selection(model, TextSelection(anchor: old, focus: following, active: old != following))
+            let _selection: Int = model_set_selection(
+                model,
+                TextSelection(anchor: old, focus: following, active: old != following)
+            )
         else:
-            let _extended_selection: Int = model_set_selection(model, TextSelection(anchor: current.anchor, focus: following, active: current.anchor != following))
+            let _extended_selection: Int = model_set_selection(
+                model,
+                TextSelection(
+                    anchor: current.anchor,
+                    focus: following,
+                    active: current.anchor != following,
+                )
+            )
     else:
         let _cleared: Int = model_clear_selection(model)
     model.words[model_field_caret()] = following
@@ -1238,7 +1515,10 @@ func model_move_home(model: inout TextModel, extend: Bool) -> Int:
     let old: Int = model.words[model_field_caret()]
     model.words[model_field_caret()] = 0
     if extend:
-        let _selection: Int = model_set_selection(model, TextSelection(anchor: old, focus: 0, active: old != 0))
+        let _selection: Int = model_set_selection(
+            model,
+            TextSelection(anchor: old, focus: 0, active: old != 0)
+        )
     else:
         let _cleared: Int = model_clear_selection(model)
     return 0
@@ -1248,13 +1528,20 @@ func model_move_end(model: inout TextModel, extend: Bool) -> Int:
     let end: Int = model.words[model_field_len()]
     model.words[model_field_caret()] = end
     if extend:
-        let _selection: Int = model_set_selection(model, TextSelection(anchor: old, focus: end, active: old != end))
+        let _selection: Int = model_set_selection(
+            model,
+            TextSelection(anchor: old, focus: end, active: old != end)
+        )
     else:
         let _cleared: Int = model_clear_selection(model)
     return end
 
 func model_copy_range(model: borrow TextModel, start: Int, end: Int, out: inout []u8) -> Int:
-    let buf: TextBuffer = TextBuffer(bytes: model.bytes, len: model.words[model_field_len()], capacity: model.text_capacity)
+    let buf: TextBuffer = TextBuffer(
+        bytes: model.bytes,
+        len: model.words[model_field_len()],
+        capacity: model.text_capacity,
+    )
     if !valid_grapheme_range(buf, start, end):
         return 0 - error_invalid_range()
     let count: Int = end - start
@@ -1282,7 +1569,12 @@ func model_undo(model: inout TextModel) -> TextEditResult:
     if !model_push_redo(model):
         return TextEditResult(ok: false, error: error_capacity())
     let slot: Int = count - 1
-    if !model_restore_snapshot(model, model_undo_bytes_base(model), model_undo_meta_base(model), slot):
+    if !model_restore_snapshot(
+       model,
+       model_undo_bytes_base(model),
+       model_undo_meta_base(model),
+       slot
+       ):
         return TextEditResult(ok: false, error: error_invalid_range())
     model.words[model_field_undo_count()] = slot
     let line_error: Int = model_refresh_lines(model)
@@ -1296,7 +1588,12 @@ func model_redo(model: inout TextModel) -> TextEditResult:
     if !model_push_undo(model):
         return TextEditResult(ok: false, error: error_capacity())
     let slot: Int = count - 1
-    if !model_restore_snapshot(model, model_redo_bytes_base(model), model_redo_meta_base(model), slot):
+    if !model_restore_snapshot(
+       model,
+       model_redo_bytes_base(model),
+       model_redo_meta_base(model),
+       slot
+       ):
         return TextEditResult(ok: false, error: error_invalid_range())
     model.words[model_field_redo_count()] = slot
     let line_error: Int = model_refresh_lines(model)
@@ -1329,10 +1626,16 @@ func model_composition_begin(model: inout TextModel) -> Int:
     model.words[model_field_composition_preview_len()] = original_len
     model.words[model_field_composition_original_caret()] = model.words[model_field_caret()]
     model.words[model_field_caret()] = end
-    let _selection: Int = model_set_selection(model, TextSelection(anchor: start, focus: end, active: start != end))
+    let _selection: Int = model_set_selection(
+        model,
+        TextSelection(anchor: start, focus: end, active: start != end)
+    )
     return error_none()
 
-func model_composition_replace_string(model: inout TextModel, value: borrow String) -> TextEditResult:
+func model_composition_replace_string(
+    model: inout TextModel,
+    value: borrow String
+) -> TextEditResult:
     if model.words[model_field_composition_active()] == 0:
         return TextEditResult(ok: false, error: error_invalid_range())
     let count: Int = string_len(value)
@@ -1353,7 +1656,10 @@ func model_composition_replace_string(model: inout TextModel, value: borrow Stri
     model.words[model_field_len()] = buf.len
     model.words[model_field_caret()] = cursor.byte_index
     model.words[model_field_composition_preview_len()] = count
-    let _selection: Int = model_set_selection(model, TextSelection(anchor: start, focus: cursor.byte_index, active: count > 0))
+    let _selection: Int = model_set_selection(
+        model,
+        TextSelection(anchor: start, focus: cursor.byte_index, active: count > 0)
+    )
     let line_error: Int = model_refresh_lines(model)
     if line_error != error_none():
         let _rolled_back: Bool = model_rollback_checkpoint(model)
@@ -1383,7 +1689,10 @@ func model_composition_replace_bytes(model: inout TextModel, bytes: borrow []u8)
     model.words[model_field_len()] = buf.len
     model.words[model_field_caret()] = cursor.byte_index
     model.words[model_field_composition_preview_len()] = bytes.len
-    let _selection: Int = model_set_selection(model, TextSelection(anchor: start, focus: cursor.byte_index, active: bytes.len > 0))
+    let _selection: Int = model_set_selection(
+        model,
+        TextSelection(anchor: start, focus: cursor.byte_index, active: bytes.len > 0)
+    )
     let line_error: Int = model_refresh_lines(model)
     if line_error != error_none():
         let _rolled_back: Bool = model_rollback_checkpoint(model)
@@ -1455,7 +1764,11 @@ func model_syntax_clear(model: inout TextModel) -> Int:
     return error_none()
 
 func model_syntax_add(model: inout TextModel, start: Int, end: Int, kind: Int) -> Int:
-    let buf: TextBuffer = TextBuffer(bytes: model.bytes, len: model.words[model_field_len()], capacity: model.text_capacity)
+    let buf: TextBuffer = TextBuffer(
+        bytes: model.bytes,
+        len: model.words[model_field_len()],
+        capacity: model.text_capacity,
+    )
     if !valid_grapheme_range(buf, start, end):
         return error_invalid_range()
     let count: Int = model.words[model_field_syntax_count()]
@@ -1473,8 +1786,11 @@ func model_syntax_at(model: borrow TextModel, index: Int) -> SyntaxSpan:
     if index < 0 || index >= count:
         return SyntaxSpan(start: 0, end: 0, kind: 0)
     let base: Int = model_syntax_base(model) + index * 3
-    return SyntaxSpan(start: model.words[base], end: model.words[base + 1], kind: model.words[base + 2])
-
+    return SyntaxSpan(
+        start: model.words[base],
+        end: model.words[base + 1],
+        kind: model.words[base + 2],
+    )
 
 func text_shaping_plan_v1() -> Int:
     return 1

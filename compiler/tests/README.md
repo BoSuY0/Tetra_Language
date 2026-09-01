@@ -65,6 +65,9 @@ Verification: `cd compiler && go test ./... -count=1`.
   validation remains package-private.
 - `compiler_interface_only_resources_test.go`: interface-only resource checks
   use package-private build helpers.
+- `intel_codegen_cache_variant_test.go`: explicit Intel code generation,
+  native planning, cache separation, and end-to-end artifact checks use
+  package-private compiler pipeline helpers.
 - `compiler_language_world_test.go`: language-world compiler integration
   coverage uses package-private world construction helpers.
 - `compiler_pipeline_stage_test.go`: native build planning and cache pipeline

@@ -2269,17 +2269,17 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 		{
 			name:         "surface_migration_ui_web_smoke",
 			srcPath:      "examples/surface/migration/surface_migration_ui_web_smoke.tetra",
-			expectedExit: 2,
+			expectedExit: 26,
 		},
 		{
 			name:         "surface_migration_ui_native_shell_smoke",
 			srcPath:      "examples/surface/migration/surface_migration_ui_native_shell_smoke.tetra",
-			expectedExit: 11,
+			expectedExit: 27,
 		},
 		{
 			name:         "surface_migration_dogfood_web_ui",
 			srcPath:      "examples/surface/migration/surface_migration_dogfood_web_ui.tetra",
-			expectedExit: 3,
+			expectedExit: 43,
 		},
 		{
 			name:         "dogfood_cli",

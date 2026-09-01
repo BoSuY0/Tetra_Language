@@ -46,7 +46,11 @@ uses mem:
     return host
 
 func host_valid(host: borrow Host) -> Bool:
-    return host.windows.len >= host_header_words() + window_record_words() && host.windows[0] == host_magic() && host.windows[1] == 2 && host.windows[2] > 0 && host.windows[2] <= (host.windows.len - host_header_words()) / window_record_words()
+    return host.windows.len >= host_header_words() + window_record_words() &&
+        host.windows[0] == host_magic() &&
+        host.windows[1] == 2 &&
+        host.windows[2] > 0 &&
+        host.windows[2] <= (host.windows.len - host_header_words()) / window_record_words()
 
 func record_base(slot: Int) -> Int:
     return host_header_words() + slot * window_record_words()
@@ -78,12 +82,37 @@ func lookup(host: borrow Host, handle: Int) -> Int:
 func ranges_overlap(left_start: Int, left_len: Int, right_start: Int, right_len: Int) -> Bool:
     return left_start < right_start + right_len && right_start < left_start + left_len
 
-func spec_overlaps_live(host: borrow Host, pixel_start: Int, pixel_len: Int, scratch_start: Int, scratch_len: Int, clip_start: Int, clip_len: Int) -> Bool:
+func spec_overlaps_live(
+    host: borrow Host,
+    pixel_start: Int,
+    pixel_len: Int,
+    scratch_start: Int,
+    scratch_len: Int,
+    clip_start: Int,
+    clip_len: Int
+) -> Bool:
     var slot: Int = 0
     while slot < host.windows[2]:
         let base: Int = record_base(slot)
         if host.windows[base] == 1:
-            if ranges_overlap(pixel_start, pixel_len, host.windows[base + 5], host.windows[base + 6]) || ranges_overlap(scratch_start, scratch_len, host.windows[base + 7], host.windows[base + 8]) || ranges_overlap(clip_start, clip_len, host.windows[base + 9], host.windows[base + 10]):
+            if ranges_overlap(
+               pixel_start,
+               pixel_len,
+               host.windows[base + 5],
+               host.windows[base + 6]
+               ) ||
+               ranges_overlap(
+               scratch_start,
+               scratch_len,
+               host.windows[base + 7],
+               host.windows[base + 8]
+               ) ||
+               ranges_overlap(
+               clip_start,
+               clip_len,
+               host.windows[base + 9],
+               host.windows[base + 10]
+               ):
                 return true
         slot = slot + 1
     return false
@@ -100,9 +129,29 @@ uses mem:
     let scratch_len: Int = spec[5]
     let clip_start: Int = spec[6]
     let clip_len: Int = spec[7]
-    if width <= 0 || height <= 0 || width > 536870911 || height > 2147483647 / (width * 4) || pixel_start < 0 || pixel_len < width * 4 * height || pixel_start > host.pixels.len - pixel_len || scratch_start < 0 || scratch_len < 0 || scratch_start > host.scratch.len - scratch_len || clip_start < 0 || clip_len < 17 || clip_start > host.clips.len - clip_len:
+    if width <= 0 ||
+       height <= 0 ||
+       width > 536870911 ||
+       height > 2147483647 / (width * 4) ||
+       pixel_start < 0 ||
+       pixel_len < width * 4 * height ||
+       pixel_start > host.pixels.len - pixel_len ||
+       scratch_start < 0 ||
+       scratch_len < 0 ||
+       scratch_start > host.scratch.len - scratch_len ||
+       clip_start < 0 ||
+       clip_len < 17 ||
+       clip_start > host.clips.len - clip_len:
         return -scene.error_invalid()
-    if spec_overlaps_live(host, pixel_start, pixel_len, scratch_start, scratch_len, clip_start, clip_len):
+    if spec_overlaps_live(
+       host,
+       pixel_start,
+       pixel_len,
+       scratch_start,
+       scratch_len,
+       clip_start,
+       clip_len
+       ):
         return -scene.error_state()
     var slot: Int = 0
     while slot < host.windows[2] && host.windows[record_base(slot)] == 1:
@@ -145,22 +194,53 @@ func scaled_pixels(value_26_6: Int, scale_26_6: Int) -> Int:
         return -1
     return (value_26_6 * scale_26_6 + 4095) / 4096
 
-func present_damage(host: inout Host, handle: Int, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, host_packet: borrow []u8) -> Int
+func present_damage(
+    host: inout Host,
+    handle: Int,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    host_packet: borrow []u8
+) -> Int
 uses mem:
     let base: Int = lookup(host, handle)
     if base < 0 || packet.validate_canonical_packet(host_packet) != scene.error_ok():
         return scene.error_state()
     let generation: Int = packet.get_i32(host_packet, 24)
     let scale: Int = packet.get_i32(host_packet, 36)
-    if packet.get_i32(host_packet, 20) != handle || generation != scene.display_list_generation(list) || generation != plan.generation || scaled_pixels(packet.get_i32(host_packet, 28), scale) != host.windows[base + 2] || scaled_pixels(packet.get_i32(host_packet, 32), scale) != host.windows[base + 3]:
+    if packet.get_i32(host_packet, 20) != handle ||
+       generation != scene.display_list_generation(list) ||
+       generation != plan.generation ||
+       scaled_pixels(packet.get_i32(host_packet, 28), scale) != host.windows[base + 2] ||
+       scaled_pixels(packet.get_i32(host_packet, 32), scale) != host.windows[base + 3]:
         return scene.error_state()
-    let display_offset: Int = packet.packet_section_offset(host_packet, packet.section_display_list())
-    let display_length: Int = packet.packet_section_length(host_packet, packet.section_display_list())
+    let display_offset: Int = packet.packet_section_offset(
+        host_packet,
+        packet.section_display_list()
+    )
+    let display_length: Int = packet.packet_section_length(
+        host_packet,
+        packet.section_display_list()
+    )
     let damage_offset: Int = packet.packet_section_offset(host_packet, packet.section_damage())
     let damage_length: Int = packet.packet_section_length(host_packet, packet.section_damage())
-    if !packet.display_section_matches(__method.borrow(host_packet.window(display_offset, display_length)), list) || !packet.damage_section_matches(__method.borrow(host_packet.window(damage_offset, damage_length)), plan):
+    if !packet.display_section_matches(
+       __method.borrow(host_packet.window(display_offset, display_length)),
+       list
+       ) ||
+       !packet.damage_section_matches(
+       __method.borrow(host_packet.window(damage_offset, damage_length)),
+       plan
+       ):
         return scene.error_state()
-    var target: cpu.CpuSurface = cpu.init(host.pixels.window(host.windows[base + 5], host.windows[base + 6]), host.scratch.window(host.windows[base + 7], host.windows[base + 8]), host.clips.window(host.windows[base + 9], host.windows[base + 10]), host.windows[base + 2], host.windows[base + 3], host.windows[base + 4])
+    var target: cpu.CpuSurface = cpu.init(
+        host.pixels.window(host.windows[base + 5], host.windows[base + 6]),
+        host.scratch.window(host.windows[base + 7], host.windows[base + 8]),
+        host.clips.window(host.windows[base + 9], host.windows[base + 10]),
+        host.windows[base + 2],
+        host.windows[base + 3],
+        host.windows[base + 4]
+    )
     let rendered: Int = cpu.render_damage_at_scale(target, list, resources, plan, scale)
     if rendered != scene.error_ok():
         return rendered

@@ -101,20 +101,35 @@ func accessibility_packet_text_len(arena: borrow SceneArena, value: TextRef) -> 
         return -1
     return active_get(arena, value.slot + 2)
 
-func accessibility_packet_required_bytes(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache) -> Int:
-    if !resolved_scene_valid(arena, scene) || cache.generation != scene.epoch || cache.count != resolved_node_count(arena, scene):
+func accessibility_packet_required_bytes(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache
+) -> Int:
+    if !resolved_scene_valid(arena, scene) ||
+       cache.generation != scene.epoch ||
+       cache.count != resolved_node_count(arena, scene):
         return -error_state()
     let node_count: Int = resolved_node_count(arena, scene)
-    if node_count <= 0 || node_count > (accessibility_packet_max_bytes() - accessibility_packet_header_bytes()) / accessibility_packet_record_bytes():
+    if node_count <= 0 ||
+       node_count >
+       (accessibility_packet_max_bytes() - accessibility_packet_header_bytes()) /
+       accessibility_packet_record_bytes():
         return -error_capacity()
     var text_bytes: Int = 0
     var index: Int = 0
     while index < node_count:
         let node: NodeRef = resolved_node_at(arena, scene, index)
         let label_len: Int = accessibility_packet_text_len(arena, node_a11y_label(arena, node))
-        let description_len: Int = accessibility_packet_text_len(arena, node_a11y_description(arena, node))
+        let description_len: Int = accessibility_packet_text_len(
+            arena,
+            node_a11y_description(arena, node)
+        )
         let value_len: Int = accessibility_packet_text_len(arena, node_a11y_value(arena, node))
-        if label_len < 0 || description_len < 0 || value_len < 0 || text_bytes > accessibility_packet_max_bytes() - label_len - description_len - value_len:
+        if label_len < 0 ||
+           description_len < 0 ||
+           value_len < 0 ||
+           text_bytes > accessibility_packet_max_bytes() - label_len - description_len - value_len:
             return -error_invalid()
         text_bytes = text_bytes + label_len + description_len + value_len
         index = index + 1
@@ -124,7 +139,12 @@ func accessibility_packet_required_bytes(arena: borrow SceneArena, scene: Resolv
         return -error_capacity()
     return total
 
-func accessibility_packet_copy_text(arena: borrow SceneArena, value: TextRef, out: inout []u8, start: Int) -> Int
+func accessibility_packet_copy_text(
+    arena: borrow SceneArena,
+    value: TextRef,
+    out: inout []u8,
+    start: Int
+) -> Int
 uses mem:
     let len: Int = accessibility_packet_text_len(arena, value)
     if len < 0 || start < 0 || start > out.len - len:
@@ -139,7 +159,16 @@ uses mem:
         index = index + 1
     return start + len
 
-func accessibility_packet_write_text_ref(arena: borrow SceneArena, value: TextRef, out: inout []u8, record_base: Int, offset_field: Int, len_field: Int, strings_offset: Int, text_cursor: Int) -> Int
+func accessibility_packet_write_text_ref(
+    arena: borrow SceneArena,
+    value: TextRef,
+    out: inout []u8,
+    record_base: Int,
+    offset_field: Int,
+    len_field: Int,
+    strings_offset: Int,
+    text_cursor: Int
+) -> Int
 uses mem:
     let len: Int = accessibility_packet_text_len(arena, value)
     if len < 0:
@@ -151,7 +180,12 @@ uses mem:
     let _len: Int = frame_packet_write_i32_le(out, record_base + len_field, len)
     return accessibility_packet_copy_text(arena, value, out, text_cursor)
 
-func write_accessibility_packet(arena: borrow SceneArena, scene: ResolvedScene, cache: borrow LayoutCache, out: inout []u8) -> Int
+func write_accessibility_packet(
+    arena: borrow SceneArena,
+    scene: ResolvedScene,
+    cache: borrow LayoutCache,
+    out: inout []u8
+) -> Int
 uses mem:
     let required: Int = accessibility_packet_required_bytes(arena, scene, cache)
     if required <= 0:
@@ -168,7 +202,11 @@ uses mem:
     let _version: Int = frame_packet_write_i32_le(out, 4, 2)
     let _generation: Int = frame_packet_write_i32_le(out, 8, scene.epoch)
     let _node_count: Int = frame_packet_write_i32_le(out, 12, node_count)
-    let _record_words: Int = frame_packet_write_i32_le(out, 16, accessibility_packet_record_bytes() / 4)
+    let _record_words: Int = frame_packet_write_i32_le(
+        out,
+        16,
+        accessibility_packet_record_bytes() / 4
+    )
     let _strings_offset: Int = frame_packet_write_i32_le(out, 20, strings_offset)
     let _strings_len: Int = frame_packet_write_i32_le(out, 24, required - strings_offset)
     let _packet_len: Int = frame_packet_write_i32_le(out, 28, required)
@@ -183,11 +221,31 @@ uses mem:
             parent_key = node_key(arena, parent)
         let box: LayoutBox = layout_box_at(cache, index)
         let record_base: Int = records_offset + index * accessibility_packet_record_bytes()
-        let _key_hi: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_key_hi(), node_key_value.hi)
-        let _key_lo: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_key_lo(), node_key_value.lo)
-        let _parent_hi: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_parent_hi(), parent_key.hi)
-        let _parent_lo: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_parent_lo(), parent_key.lo)
-        let _role: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_role(), node_a11y_role(arena, node))
+        let _key_hi: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_key_hi(),
+            node_key_value.hi
+        )
+        let _key_lo: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_key_lo(),
+            node_key_value.lo
+        )
+        let _parent_hi: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_parent_hi(),
+            parent_key.hi
+        )
+        let _parent_lo: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_parent_lo(),
+            parent_key.lo
+        )
+        let _role: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_role(),
+            node_a11y_role(arena, node)
+        )
         let state: StateProps = state_at(arena, node_state(arena, node))
         var flags: Int = accessibility_bool_word(node_a11y_hidden(arena, node))
         if state.disabled != 0:
@@ -198,25 +256,92 @@ uses mem:
             flags = flags + 8
         if state.loading != 0:
             flags = flags + 16
-        let _flags: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_flags(), flags)
-        let _actions: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_actions(), node_a11y_actions(arena, node))
+        let _flags: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_flags(),
+            flags
+        )
+        let _actions: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_actions(),
+            node_a11y_actions(arena, node)
+        )
         let _x: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_x(), box.x)
         let _y: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_y(), box.y)
-        let _width: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_width(), box.width)
-        let _height: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_height(), box.height)
-        text_cursor = accessibility_packet_write_text_ref(arena, node_a11y_label(arena, node), out, record_base, accessibility_field_label_offset(), accessibility_field_label_len(), strings_offset, text_cursor)
-        text_cursor = accessibility_packet_write_text_ref(arena, node_a11y_description(arena, node), out, record_base, accessibility_field_description_offset(), accessibility_field_description_len(), strings_offset, text_cursor)
-        text_cursor = accessibility_packet_write_text_ref(arena, node_a11y_value(arena, node), out, record_base, accessibility_field_value_offset(), accessibility_field_value_len(), strings_offset, text_cursor)
+        let _width: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_width(),
+            box.width
+        )
+        let _height: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_height(),
+            box.height
+        )
+        text_cursor = accessibility_packet_write_text_ref(
+            arena,
+            node_a11y_label(arena, node),
+            out,
+            record_base,
+            accessibility_field_label_offset(),
+            accessibility_field_label_len(),
+            strings_offset,
+            text_cursor
+        )
+        text_cursor = accessibility_packet_write_text_ref(
+            arena,
+            node_a11y_description(arena, node),
+            out,
+            record_base,
+            accessibility_field_description_offset(),
+            accessibility_field_description_len(),
+            strings_offset,
+            text_cursor
+        )
+        text_cursor = accessibility_packet_write_text_ref(
+            arena,
+            node_a11y_value(arena, node),
+            out,
+            record_base,
+            accessibility_field_value_offset(),
+            accessibility_field_value_len(),
+            strings_offset,
+            text_cursor
+        )
         if text_cursor < strings_offset:
             return -error_invalid()
         let labelled_by: Key = node_a11y_labelled_by(arena, node)
         let described_by: Key = node_a11y_described_by(arena, node)
-        let _labelled_hi: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_labelled_by_hi(), labelled_by.hi)
-        let _labelled_lo: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_labelled_by_lo(), labelled_by.lo)
-        let _described_hi: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_described_by_hi(), described_by.hi)
-        let _described_lo: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_described_by_lo(), described_by.lo)
-        let _focus: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_focus_order(), node_a11y_focus_order(arena, node))
-        let _reading: Int = frame_packet_write_i32_le(out, record_base + accessibility_field_reading_order(), node_a11y_reading_order(arena, node))
+        let _labelled_hi: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_labelled_by_hi(),
+            labelled_by.hi
+        )
+        let _labelled_lo: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_labelled_by_lo(),
+            labelled_by.lo
+        )
+        let _described_hi: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_described_by_hi(),
+            described_by.hi
+        )
+        let _described_lo: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_described_by_lo(),
+            described_by.lo
+        )
+        let _focus: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_focus_order(),
+            node_a11y_focus_order(arena, node)
+        )
+        let _reading: Int = frame_packet_write_i32_le(
+            out,
+            record_base + accessibility_field_reading_order(),
+            node_a11y_reading_order(arena, node)
+        )
         let _reserved: Int = frame_packet_write_i32_le(out, record_base + 92, 0)
         index = index + 1
     if text_cursor != required:
@@ -232,14 +357,27 @@ func accessibility_packet_read_i32(packet: borrow []u8, start: Int) -> Int:
     return low + packet[start + 3] * 16777216
 
 func accessibility_packet_valid(packet: borrow []u8) -> Bool:
-    if packet.len < accessibility_packet_header_bytes() || packet[0] != 84 || packet[1] != 65 || packet[2] != 88 || packet[3] != 50:
+    if packet.len < accessibility_packet_header_bytes() ||
+       packet[0] != 84 ||
+       packet[1] != 65 ||
+       packet[2] != 88 ||
+       packet[3] != 50:
         return false
     let count: Int = accessibility_packet_read_i32(packet, 12)
     let record_words: Int = accessibility_packet_read_i32(packet, 16)
     let strings_offset: Int = accessibility_packet_read_i32(packet, 20)
     let strings_len: Int = accessibility_packet_read_i32(packet, 24)
     let total: Int = accessibility_packet_read_i32(packet, 28)
-    return accessibility_packet_read_i32(packet, 4) == 2 && accessibility_packet_read_i32(packet, 8) > 0 && count > 0 && record_words == accessibility_packet_record_bytes() / 4 && strings_offset == accessibility_packet_header_bytes() + count * accessibility_packet_record_bytes() && strings_len >= 0 && total == packet.len && strings_offset <= total - strings_len && strings_offset + strings_len == total
+    return accessibility_packet_read_i32(packet, 4) == 2 &&
+        accessibility_packet_read_i32(packet, 8) > 0 &&
+        count > 0 &&
+        record_words == accessibility_packet_record_bytes() / 4 &&
+        strings_offset ==
+            accessibility_packet_header_bytes() + count * accessibility_packet_record_bytes() &&
+        strings_len >= 0 &&
+        total == packet.len &&
+        strings_offset <= total - strings_len &&
+        strings_offset + strings_len == total
 
 func accessibility_packet_generation(packet: borrow []u8) -> Int:
     if !accessibility_packet_valid(packet):
@@ -252,11 +390,24 @@ func accessibility_packet_node_count(packet: borrow []u8) -> Int:
     return accessibility_packet_read_i32(packet, 12)
 
 func accessibility_packet_record_field(packet: borrow []u8, index: Int, field: Int) -> Int:
-    if !accessibility_packet_valid(packet) || index < 0 || index >= accessibility_packet_node_count(packet) || field < 0 || field > accessibility_packet_record_bytes() - 4 || field % 4 != 0:
+    if !accessibility_packet_valid(packet) ||
+       index < 0 ||
+       index >= accessibility_packet_node_count(packet) ||
+       field < 0 ||
+       field > accessibility_packet_record_bytes() - 4 ||
+       field % 4 != 0:
         return 0
-    return accessibility_packet_read_i32(packet, accessibility_packet_header_bytes() + index * accessibility_packet_record_bytes() + field)
+    return accessibility_packet_read_i32(
+        packet,
+        accessibility_packet_header_bytes() + index * accessibility_packet_record_bytes() + field
+    )
 
-func accessibility_packet_text_equals(packet: borrow []u8, index: Int, kind: Int, expected: borrow String) -> Bool:
+func accessibility_packet_text_equals(
+    packet: borrow []u8,
+    index: Int,
+    kind: Int,
+    expected: borrow String
+) -> Bool:
     var offset_field: Int = accessibility_field_label_offset()
     var len_field: Int = accessibility_field_label_len()
     if kind == accessibility_text_description():
@@ -271,7 +422,10 @@ func accessibility_packet_text_equals(packet: borrow []u8, index: Int, kind: Int
     let len: Int = accessibility_packet_record_field(packet, index, len_field)
     let strings_offset: Int = accessibility_packet_read_i32(packet, 20)
     let strings_len: Int = accessibility_packet_read_i32(packet, 24)
-    if relative_start < 0 || len < 0 || relative_start > strings_len - len || string_len(expected) != len:
+    if relative_start < 0 ||
+       len < 0 ||
+       relative_start > strings_len - len ||
+       string_len(expected) != len:
         return false
     let start: Int = strings_offset + relative_start
     var text_index: Int = 0

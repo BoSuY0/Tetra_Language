@@ -11,28 +11,30 @@ import (
 	"testing"
 )
 
-func TestObjectVersionBumpedForCallABIDigests(t *testing.T) {
-	const previousObjectVersion = 6
+func TestObjectVersionBumpedForEmittedISARequirementAttestation(t *testing.T) {
+	const previousObjectVersion = 8
 	if objectVersion != previousObjectVersion+1 {
 		t.Fatalf("objectVersion = %d, want %d", objectVersion, previousObjectVersion+1)
 	}
 }
 
-func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T) {
+func TestObjectRoundTripPreservesV9MetadataSymbolsDigestsAndRelocs(t *testing.T) {
 	digest := sampleContractDigest(0x42)
 	callABIDigest := sampleContractDigest(0x24)
 	obj := &Object{
-		Version:              objectVersion,
-		Target:               "linux-x64",
-		Module:               "app.main",
-		CompilerVersion:      "0.4.0-test",
-		PublicAPIHash:        "api-hash",
-		MemoryPlanSchema:     MemoryPlanSchemaV2,
-		MemoryPlanDigest:     "memory-plan:sha256:abc",
-		MemoryLoweringSchema: MemoryLoweringSchemaV2,
-		MemoryLoweringDigest: "lowering:sha256:def",
-		SrcHash:              sha256.Sum256([]byte("source")),
-		WorldSigHash:         sha256.Sum256([]byte("world")),
+		Version:               objectVersion,
+		Target:                "linux-x64",
+		Module:                "app.main",
+		CompilerVersion:       "0.4.0-test",
+		PublicAPIHash:         "api-hash",
+		MemoryPlanSchema:      MemoryPlanSchemaV2,
+		MemoryPlanDigest:      "memory-plan:sha256:abc",
+		MemoryLoweringSchema:  MemoryLoweringSchemaV2,
+		MemoryLoweringDigest:  "lowering:sha256:def",
+		CodegenCacheVariant:   "x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1",
+		EmittedISARequirement: EmittedISARequirementIntelAVX2,
+		SrcHash:               sha256.Sum256([]byte("source")),
+		WorldSigHash:          sha256.Sum256([]byte("world")),
 		Code: []byte{
 			0x90,
 			0x90,
@@ -91,6 +93,26 @@ func TestObjectRoundTripPreservesV7MetadataSymbolsDigestsAndRelocs(t *testing.T)
 	}
 }
 
+func TestReadObjectRejectsTrailingPayloadAfterRelocationTable(t *testing.T) {
+	obj := &Object{
+		Target:                "linux-x64",
+		Module:                "app.trailing",
+		CodegenCacheVariant:   "x64-target-features-v1|intel_cpuid|avx2,sse2,sse4.1",
+		EmittedISARequirement: EmittedISARequirementPortable,
+		Code:                  []byte{0xc3},
+		Symbols:               []Symbol{{Name: "main", Offset: 0}},
+	}
+	var raw bytes.Buffer
+	if err := writeObject(&raw, obj); err != nil {
+		t.Fatalf("writeObject: %v", err)
+	}
+	raw.WriteString("shadow-payload")
+	if _, err := readObject(bytes.NewReader(raw.Bytes())); err == nil ||
+		!strings.Contains(err.Error(), "trailing object data") {
+		t.Fatalf("readObject trailing payload error = %v", err)
+	}
+}
+
 func TestObjectPreviousVersionReadLeavesContractDigestAbsent(t *testing.T) {
 	var raw bytes.Buffer
 	writeObjectHeaderForVersionForTest(t, &raw, 5)
@@ -134,6 +156,96 @@ func TestObjectPreviousVersionReadLeavesCallABIDigestAbsent(t *testing.T) {
 	}
 	if len(got.Symbols) != 1 || got.Symbols[0].HasCallABIDigest {
 		t.Fatalf("previous-version call ABI digest = %#v, want absent", got.Symbols)
+	}
+}
+
+func TestObjectV7ReadLeavesCodegenCacheVariantAttestationAbsent(t *testing.T) {
+	var raw bytes.Buffer
+	writeObjectHeaderForVersionForTest(t, &raw, 7)
+	writeObjectPayloadForTest(t, &raw, []byte{0xC3}, nil)
+	writeSymbolRecordForVersionForTest(
+		t,
+		&raw,
+		7,
+		"main",
+		0,
+		true,
+		sampleContractDigest(0x41),
+	)
+	writeRelocCountForTest(t, &raw, 0)
+
+	got, err := readObject(bytes.NewReader(raw.Bytes()))
+	if err != nil {
+		t.Fatalf("readObject v7: %v", err)
+	}
+	if got.Version != 7 || got.CodegenCacheVariant != "" {
+		t.Fatalf("v7 codegen cache variant = %#v", got)
+	}
+}
+
+func TestObjectV8ReadLeavesEmittedISARequirementAttestationAbsent(t *testing.T) {
+	var raw bytes.Buffer
+	writeObjectHeaderForVersionForTest(t, &raw, 8)
+	writeObjectPayloadForTest(t, &raw, []byte{0xC3}, nil)
+	writeSymbolRecordForVersionForTest(
+		t,
+		&raw,
+		8,
+		"main",
+		0,
+		true,
+		sampleContractDigest(0x41),
+	)
+	writeRelocCountForTest(t, &raw, 0)
+
+	got, err := readObject(bytes.NewReader(raw.Bytes()))
+	if err != nil {
+		t.Fatalf("readObject v8: %v", err)
+	}
+	if got.Version != 8 || got.EmittedISARequirement != "" {
+		t.Fatalf("v8 emitted ISA requirement = %#v", got)
+	}
+}
+
+func TestObjectRejectsInvalidCodegenCacheVariantAttestation(t *testing.T) {
+	for _, value := range []string{
+		" leading",
+		"trailing ",
+		"embedded\x00nul",
+		strings.Repeat("x", 1025),
+	} {
+		path := filepath.Join(t.TempDir(), "invalid-variant.tobj")
+		err := WriteObject(path, &Object{
+			Target:              "linux-x64",
+			Module:              "app.main",
+			CodegenCacheVariant: value,
+			Code:                []byte{0xC3},
+			Symbols:             []Symbol{{Name: "main", Offset: 0}},
+		})
+		if err == nil || !strings.Contains(err.Error(), "codegen cache variant") {
+			t.Fatalf("WriteObject variant %q error = %v", value, err)
+		}
+	}
+}
+
+func TestObjectRejectsInvalidEmittedISARequirementAttestation(t *testing.T) {
+	for _, value := range []string{
+		"intel_avx",
+		" intel_avx2",
+		"intel_avx2 ",
+		"INTEL_AVX512F",
+	} {
+		path := filepath.Join(t.TempDir(), "invalid-isa-requirement.tobj")
+		err := WriteObject(path, &Object{
+			Target:                "linux-x64",
+			Module:                "app.main",
+			EmittedISARequirement: value,
+			Code:                  []byte{0xC3},
+			Symbols:               []Symbol{{Name: "main", Offset: 0}},
+		})
+		if err == nil || !strings.Contains(err.Error(), "emitted ISA requirement") {
+			t.Fatalf("WriteObject ISA requirement %q error = %v", value, err)
+		}
 	}
 }
 
@@ -636,6 +748,12 @@ func TestReadObjectRejectsInvalidMagicAndBoolEncoding(t *testing.T) {
 		if s == "app.main" {
 			raw.Write(make([]byte, 64))
 		}
+	}
+	if err := writeString(&raw, ""); err != nil {
+		t.Fatalf("write empty codegen cache variant: %v", err)
+	}
+	if err := writeString(&raw, ""); err != nil {
+		t.Fatalf("write empty emitted ISA requirement: %v", err)
 	}
 	if err := writeU32(&raw, 0); err != nil {
 		t.Fatalf("write code len: %v", err)
@@ -1154,6 +1272,16 @@ func writeObjectHeaderForVersionForTest(
 		}
 		if err := writeString(raw, s); err != nil {
 			t.Fatalf("write string %q: %v", s, err)
+		}
+	}
+	if version >= 8 {
+		if err := writeString(raw, ""); err != nil {
+			t.Fatalf("write empty codegen cache variant: %v", err)
+		}
+	}
+	if version >= 9 {
+		if err := writeString(raw, ""); err != nil {
+			t.Fatalf("write empty emitted ISA requirement: %v", err)
 		}
 	}
 }

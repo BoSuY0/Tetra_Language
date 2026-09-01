@@ -227,15 +227,19 @@ func build_actor_stack(slot: ptr) -> ptr:
         var mem: cap.mem = core.cap_mem()
         var stack: ptr = core.alloc_bytes(131072)
         var sp: ptr = core.ptr_add(stack, 131000, mem)
-        var _ret: ptr = core.store_ptr(core.ptr_add(stack, 131064, mem), core.sym_addr("__tetra_actor_trampoline"), mem)
+        var _ret: ptr = core.store_ptr(
+            core.ptr_add(stack, 131064, mem),
+            core.sym_addr("__tetra_actor_trampoline"),
+            mem
+        )
         var _rbx: ptr = core.store_ptr(core.ptr_add(stack, 131056, mem), 0, mem)
         var _rbp: ptr = core.store_ptr(core.ptr_add(stack, 131048, mem), 0, mem)
         var _rdi: ptr = core.store_ptr(core.ptr_add(stack, 131040, mem), 0, mem)
+        // Win64 callee-saved set used by ctx_switch: rbx, rbp, rdi, rsi, r12-r15.
         var _rsi: ptr = core.store_ptr(core.ptr_add(stack, 131032, mem), 0, mem)
         var _r12: ptr = core.store_ptr(core.ptr_add(stack, 131024, mem), 0, mem)
         var _r13: ptr = core.store_ptr(core.ptr_add(stack, 131016, mem), 0, mem)
         var _r14: ptr = core.store_ptr(core.ptr_add(stack, 131008, mem), 0, mem)
-        // Win64 callee-saved set used by ctx_switch: rbx, rbp, rdi, rsi, r12-r15.
         var _r15: ptr = core.store_ptr(core.ptr_add(stack, 131000, mem), 0, mem)
         var _set: ptr = core.store_ptr(slot, sp, mem)
         return slot

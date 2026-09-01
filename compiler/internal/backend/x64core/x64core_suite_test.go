@@ -2302,6 +2302,33 @@ func TestABIDiagnosticEmitSharedRejectsInvalidFrameSlots(t *testing.T) {
 	}
 }
 
+func TestEmitSharedRejectsForgedIntelTargetFeatureSource(t *testing.T) {
+	emitFn := NewEmitFunc(x64abi.LinuxSysV())
+	e := &x64.Emitter{}
+	var dataBlobs [][]byte
+	var leaPatches []x64obj.LeaPatch
+	var callPatches []x64obj.CallPatch
+	var importPatches []x64obj.ImportPatch
+	err := emitFn(
+		e,
+		ir.IRFunc{Name: "__test_forged_intel_target"},
+		&dataBlobs,
+		&leaPatches,
+		&callPatches,
+		&importPatches,
+		x64.CodegenOptions{TargetFeatures: x64.TargetFeatures{
+			Source:   x64.TargetFeatureSourceIntelCPUID,
+			Features: []x64.TargetFeature{x64.TargetFeatureSSE2},
+		}},
+	)
+	if err == nil || !strings.Contains(err.Error(), "requires a validated Intel profile") {
+		t.Fatalf("forged Intel target feature error = %v", err)
+	}
+	if len(e.Buf) != 0 {
+		t.Fatalf("emitted %d bytes before rejecting forged Intel target features", len(e.Buf))
+	}
+}
+
 func TestABIDiagnosticEmitSharedRejectsLocalSlotOutOfBounds(t *testing.T) {
 	cases := []struct {
 		name  string

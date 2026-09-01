@@ -10,7 +10,9 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/callabi"
+	"tetra_language/compiler/internal/codegenvariant"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/semantics"
@@ -19,13 +21,87 @@ import (
 
 const compilerCacheABIVersion = ("linux-x64-memory-runtime-abi-v10-actor-ref-v2-" +
 	tobj.MemoryPlanSchemaV2 + "-" + tobj.MemoryLoweringSchemaV2 + "-" +
-	callabi.LinuxX64CallABISchemaV2)
+	callabi.LinuxX64CallABISchemaV2 + "-tobj-v9-codegen-variant-emitted-isa")
+
+// CodegenCacheVariant is a validated discriminator for machine-code inputs
+// that are not represented by the source, target, or build tag. The zero value
+// is invalid so a target-specific cache consumer must opt in explicitly.
+type CodegenCacheVariant struct {
+	discriminator string
+}
+
+func NewCodegenCacheVariant(discriminator string) (CodegenCacheVariant, error) {
+	if discriminator == "" || strings.TrimSpace(discriminator) != discriminator {
+		return CodegenCacheVariant{}, fmt.Errorf(
+			"codegen cache variant: discriminator must be non-empty and canonical",
+		)
+	}
+	if strings.ContainsRune(discriminator, '\x00') {
+		return CodegenCacheVariant{}, fmt.Errorf(
+			"codegen cache variant: discriminator contains NUL",
+		)
+	}
+	if len(discriminator) > 1024 {
+		return CodegenCacheVariant{}, fmt.Errorf(
+			"codegen cache variant: discriminator exceeds 1024 bytes",
+		)
+	}
+	return CodegenCacheVariant{discriminator: discriminator}, nil
+}
+
+func (v CodegenCacheVariant) Discriminator() string {
+	return v.discriminator
+}
+
+func (v CodegenCacheVariant) validate() error {
+	validated, err := NewCodegenCacheVariant(v.discriminator)
+	if err != nil {
+		return err
+	}
+	if validated != v {
+		return fmt.Errorf("codegen cache variant: non-canonical value")
+	}
+	return nil
+}
 
 func cacheDir(root, target string) string {
 	return filepath.Join(root, ".tetra_cache", target)
 }
 
 func cacheKey(module, target, buildTag string, srcHash, depSigHash [32]byte) string {
+	return cacheKeyWithVariant(
+		module,
+		target,
+		buildTag,
+		srcHash,
+		depSigHash,
+		"",
+	)
+}
+
+func cacheKeyForCodegenVariant(
+	module, target, buildTag string,
+	srcHash, depSigHash [32]byte,
+	variant CodegenCacheVariant,
+) (string, error) {
+	if err := variant.validate(); err != nil {
+		return "", err
+	}
+	return cacheKeyWithVariant(
+		module,
+		target,
+		buildTag,
+		srcHash,
+		depSigHash,
+		variant.discriminator,
+	), nil
+}
+
+func cacheKeyWithVariant(
+	module, target, buildTag string,
+	srcHash, depSigHash [32]byte,
+	codegenVariant string,
+) string {
 	h := sha256.New()
 	h.Write([]byte(module))
 	h.Write([]byte{0})
@@ -37,9 +113,34 @@ func cacheKey(module, target, buildTag string, srcHash, depSigHash [32]byte) str
 	h.Write([]byte{0})
 	h.Write([]byte(compilerCacheABIVersion))
 	h.Write([]byte{0})
+	if codegenVariant != "" {
+		h.Write([]byte("codegen-cache-variant-v1"))
+		h.Write([]byte{0})
+		h.Write([]byte(codegenVariant))
+		h.Write([]byte{0})
+	}
 	h.Write(srcHash[:])
 	h.Write(depSigHash[:])
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+func cachePathForCodegenVariant(
+	root, target, buildTag, module string,
+	srcHash, depSigHash [32]byte,
+	variant CodegenCacheVariant,
+) (string, error) {
+	key, err := cacheKeyForCodegenVariant(
+		module,
+		target,
+		buildTag,
+		srcHash,
+		depSigHash,
+		variant,
+	)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cacheDir(root, target), moduleToCachePath(module), key+".tobj"), nil
 }
 
 func cachePath(
@@ -65,6 +166,59 @@ func LoadCachedObject(
 	expectedMemoryLoweringDigest string,
 ) (*tobj.Object, bool, error) {
 	path := cachePath(root, target, buildTag, module, srcHash, depSigHash)
+	return loadCachedObjectAtPath(
+		path,
+		target,
+		module,
+		srcHash,
+		depSigHash,
+		expectedMemoryPlanDigest,
+		expectedMemoryLoweringDigest,
+		"",
+	)
+}
+
+// LoadCachedObjectForCodegenVariant reads only an object produced for the
+// specified codegen discriminator. A different target-feature policy is a
+// cache miss even when all source and dependency inputs are equal.
+func LoadCachedObjectForCodegenVariant(
+	root, target, buildTag, module string,
+	srcHash, depSigHash [32]byte,
+	variant CodegenCacheVariant,
+	expectedMemoryPlanDigest string,
+	expectedMemoryLoweringDigest string,
+) (*tobj.Object, bool, error) {
+	path, err := cachePathForCodegenVariant(
+		root,
+		target,
+		buildTag,
+		module,
+		srcHash,
+		depSigHash,
+		variant,
+	)
+	if err != nil {
+		return nil, false, err
+	}
+	return loadCachedObjectAtPath(
+		path,
+		target,
+		module,
+		srcHash,
+		depSigHash,
+		expectedMemoryPlanDigest,
+		expectedMemoryLoweringDigest,
+		variant.discriminator,
+	)
+}
+
+func loadCachedObjectAtPath(
+	path, target, module string,
+	srcHash, depSigHash [32]byte,
+	expectedMemoryPlanDigest string,
+	expectedMemoryLoweringDigest string,
+	expectedCodegenCacheVariant string,
+) (*tobj.Object, bool, error) {
 	obj, err := tobj.ReadObject(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -83,6 +237,24 @@ func LoadCachedObject(
 		return nil, false, nil
 	}
 	if obj.SrcHash != srcHash || obj.WorldSigHash != depSigHash {
+		return nil, false, nil
+	}
+	if obj.CodegenCacheVariant != expectedCodegenCacheVariant {
+		_ = os.Remove(path)
+		return nil, false, nil
+	}
+	if err := codegenvariant.ValidateIntelTargetBinding(
+		obj.Target,
+		obj.CodegenCacheVariant,
+	); err != nil {
+		_ = os.Remove(path)
+		return nil, false, nil
+	}
+	if err := x64.ValidatePersistedEmittedISARequirement(
+		obj.EmittedISARequirement,
+		obj.CodegenCacheVariant,
+	); err != nil {
+		_ = os.Remove(path)
 		return nil, false, nil
 	}
 	if !memoryAttestationMatches(
@@ -128,7 +300,74 @@ func StoreCachedObject(root, target, buildTag string, obj *tobj.Object) error {
 	if obj == nil {
 		return fmt.Errorf("missing object")
 	}
+	if obj.CodegenCacheVariant != "" {
+		return fmt.Errorf(
+			"legacy cache store cannot store codegen cache variant %q",
+			obj.CodegenCacheVariant,
+		)
+	}
+	if err := x64.ValidatePersistedEmittedISARequirement(
+		obj.EmittedISARequirement,
+		obj.CodegenCacheVariant,
+	); err != nil {
+		return fmt.Errorf("cached object emitted ISA requirement: %w", err)
+	}
 	path := cachePath(root, target, buildTag, obj.Module, obj.SrcHash, obj.WorldSigHash)
+	return storeCachedObjectAtPath(path, obj)
+}
+
+// StoreCachedObjectForCodegenVariant stores an object under the exact codegen
+// discriminator that produced its machine bytes.
+func StoreCachedObjectForCodegenVariant(
+	root, target, buildTag string,
+	variant CodegenCacheVariant,
+	obj *tobj.Object,
+) error {
+	if obj == nil {
+		return fmt.Errorf("missing object")
+	}
+	if obj.Target != target {
+		return fmt.Errorf(
+			"cached object target %q does not match cache target %q",
+			obj.Target,
+			target,
+		)
+	}
+	if obj.CodegenCacheVariant != variant.Discriminator() {
+		return fmt.Errorf(
+			"cached object codegen variant %q does not match cache variant %q",
+			obj.CodegenCacheVariant,
+			variant.Discriminator(),
+		)
+	}
+	if err := codegenvariant.ValidateIntelTargetBinding(
+		target,
+		obj.CodegenCacheVariant,
+	); err != nil {
+		return fmt.Errorf("cached object: %w", err)
+	}
+	if err := x64.ValidatePersistedEmittedISARequirement(
+		obj.EmittedISARequirement,
+		obj.CodegenCacheVariant,
+	); err != nil {
+		return fmt.Errorf("cached object emitted ISA requirement: %w", err)
+	}
+	path, err := cachePathForCodegenVariant(
+		root,
+		target,
+		buildTag,
+		obj.Module,
+		obj.SrcHash,
+		obj.WorldSigHash,
+		variant,
+	)
+	if err != nil {
+		return err
+	}
+	return storeCachedObjectAtPath(path, obj)
+}
+
+func storeCachedObjectAtPath(path string, obj *tobj.Object) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

@@ -25,6 +25,12 @@ import (
 
 const domainVerdictSchema = "tetra.v1.domain-verdict-receipt.v1"
 
+const taskDomainAuthorityDocumentMaxBytes = 64 * 1024 * 1024
+
+func canonicalizeTaskDomainAuthorityDocument(raw []byte) ([]byte, error) {
+	return canonical.CanonicalizeBounded(raw, taskDomainAuthorityDocumentMaxBytes)
+}
+
 type Options struct {
 	RepoRoot, TaskID, ContractPath, ProofCasesPath, RawRoot, Out string
 }
@@ -157,10 +163,10 @@ func ValidateTaskDomain(_ context.Context, options Options) (DomainVerdict, erro
 	if err != nil {
 		return DomainVerdict{}, err
 	}
-	if _, err := canonical.Canonicalize(contractRaw); err != nil {
+	if _, err := canonicalizeTaskDomainAuthorityDocument(contractRaw); err != nil {
 		return DomainVerdict{}, fmt.Errorf("contract strict JSON: %w", err)
 	}
-	if _, err := canonical.Canonicalize(proofRaw); err != nil {
+	if _, err := canonicalizeTaskDomainAuthorityDocument(proofRaw); err != nil {
 		return DomainVerdict{}, fmt.Errorf("proof cases strict JSON: %w", err)
 	}
 	contract, err := loadDomainContract(contractRaw, options.TaskID)
@@ -337,7 +343,10 @@ func loadDomainContract(raw []byte, taskID string) (domainContract, error) {
 
 func validateProofCases(raw []byte, contract domainContract) error {
 	var registry proofCaseRegistry
-	if err := strictjson.DecodeExtensible(raw, &registry, strictjson.DefaultLimits()); err != nil ||
+	if err := strictjson.DecodeExtensible(raw, &registry, strictjson.DefaultLimits()); err != nil {
+		return fmt.Errorf("proof case registry strict JSON: %w", err)
+	}
+	if !strings.HasPrefix(registry.Schema, "tetra.v1.roadmap.proof-case-manifest.v") &&
 		!strings.HasPrefix(registry.Schema, "tetra.v1.roadmap.proof-cases.v") {
 		return errors.New("proof case registry identity is invalid")
 	}

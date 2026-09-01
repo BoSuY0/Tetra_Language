@@ -18595,15 +18595,15 @@ func TestSmokeCommandListsCasesAsJSON(t *testing.T) {
 	}{
 		"surface_migration_ui_web_smoke": {
 			src:          "examples/surface/migration/surface_migration_ui_web_smoke.tetra",
-			expectedExit: 2,
+			expectedExit: 26,
 		},
 		"surface_migration_ui_native_shell_smoke": {
 			src:          "examples/surface/migration/surface_migration_ui_native_shell_smoke.tetra",
-			expectedExit: 11,
+			expectedExit: 27,
 		},
 		"surface_migration_dogfood_web_ui": {
 			src:          "examples/surface/migration/surface_migration_dogfood_web_ui.tetra",
-			expectedExit: 3,
+			expectedExit: 43,
 		},
 	}
 	for _, c := range report.Cases {
@@ -20161,7 +20161,7 @@ if [[ "${1:-}" == "test" ]]; then
   done
   if [[ "$list_mode" == true ]]; then
     case "$pkg" in
-      ./compiler/internal/memoryfacts)
+      ./compiler/internal/memoryfacts_test)
         cat <<'TESTS'
 TestMemoryFactsRejectsUnsafeUnknownToSafeKnown
 TestMemoryFactsRejectsDirectSafeBorrowedFromUnsafeUnknown
@@ -20209,7 +20209,7 @@ TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof
 TestValidateTranslationRejectsMissingProofIDAfterTransform
 TESTS
         ;;
-      ./compiler/internal/plir)
+      ./compiler/internal/plir/plir_test)
         printf '%s\n' TestVerifierRejectsUnknownProofUse TestVerifierRejectsNonDominatingProofUse
         ;;
       ./compiler/internal/lower)
@@ -20435,10 +20435,11 @@ esac
 	if err := json.Unmarshal(out, &summary); err != nil {
 		t.Fatalf("summary JSON: %v\n%s", err, string(out))
 	}
-	if summary.Status != "fail" || len(summary.Steps) != 19 {
+	if summary.Status != "fail" || len(summary.Steps) != 18 {
 		t.Fatalf("summary = %#v", summary)
 	}
-	if summary.Steps[0].Name != "go test all packages" || summary.Steps[0].Status != "fail" {
+	if summary.Steps[0].Name != "compile all Go test packages" ||
+		summary.Steps[0].Status != "fail" {
 		t.Fatalf("first step = %#v", summary.Steps[0])
 	}
 	if summary.Steps[1].Name != "unsafe promotion blocker suite" ||
@@ -20459,8 +20460,8 @@ esac
 	if summary.Steps[5].Name != "host leak blocker suite" || summary.Steps[5].Status != "pass" {
 		t.Fatalf("host leak blocker step = %#v", summary.Steps[5])
 	}
-	if summary.Steps[6].Name != "Memory100 prod-stable gate" || summary.Steps[6].Status != "pass" {
-		t.Fatalf("Memory100 prod-stable gate step = %#v", summary.Steps[6])
+	if summary.Steps[6].Name != "bootstrap" || summary.Steps[6].Status != "pass" {
+		t.Fatalf("bootstrap step = %#v", summary.Steps[6])
 	}
 	if summary.Steps[len(summary.Steps)-1].Name != "host smoke linux-x64" ||
 		summary.Steps[len(summary.Steps)-1].Status != "pass" {

@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
+
+	memoryfacts "tetra_language/compiler/internal/memoryfacts"
 )
 
 func TestValidateMemoryReportAcceptsSchemaV1(t *testing.T) {
@@ -33,7 +36,26 @@ func TestReadMemoryReportAcceptsCurrentProducerMetadata(t *testing.T) {
     "transfer_proof_id": "proof:transfer:1",
     "source_consumed": true,
     "live_borrow_crossing": false,
-    "destination_active": true
+    "destination_active": true,
+    "release_descriptor_id": "release:descriptor:1",
+    "release_binding_id": "release:binding:1",
+    "release_binding_digest": "sha256:release-binding",
+    "release_value_id": "value:release:1",
+    "release_birth_id": "birth:release:1",
+    "release_action": "drop",
+    "release_use_role": "owned",
+    "release_guard_ids": ["guard:release:1"],
+    "release_leaf_path": "root.field",
+    "release_token_value_id": "value:token:1",
+    "release_token_ordinal": 1,
+    "release_allocation_kind": "heap",
+    "release_allocation_value_id": "value:allocation:1",
+    "release_drop_flag_id": "drop-flag:1",
+    "release_drop_flag_mode": "conditional",
+    "release_drop_flag_state_value_id": "value:drop-flag:1",
+    "release_drop_flag_word_index": 2,
+    "release_drop_flag_bit_index": 3,
+    "early_release_safe": true
   }]
 }`
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -42,6 +64,27 @@ func TestReadMemoryReportAcceptsCurrentProducerMetadata(t *testing.T) {
 	if _, err := readMemoryReport(path); err != nil {
 		t.Fatalf("readMemoryReport rejected current memoryfacts.ReportRow metadata: %v", err)
 	}
+}
+
+func TestMemoryReportRowAcceptsEveryCurrentProducerField(t *testing.T) {
+	producerFields := jsonFieldNames(reflect.TypeOf(memoryfacts.ReportRow{}))
+	validatorFields := jsonFieldNames(reflect.TypeOf(memoryReportRow{}))
+	for field := range producerFields {
+		if _, ok := validatorFields[field]; !ok {
+			t.Errorf("memoryReportRow is missing current producer field %q", field)
+		}
+	}
+}
+
+func jsonFieldNames(rowType reflect.Type) map[string]struct{} {
+	fields := make(map[string]struct{}, rowType.NumField())
+	for i := 0; i < rowType.NumField(); i++ {
+		name := strings.Split(rowType.Field(i).Tag.Get("json"), ",")[0]
+		if name != "" && name != "-" {
+			fields[name] = struct{}{}
+		}
+	}
+	return fields
 }
 
 func TestValidateMemoryReportRejectsValidatedClaimWithoutFact(t *testing.T) {

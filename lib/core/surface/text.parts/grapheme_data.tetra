@@ -21,7 +21,6 @@ func unicode_version_minor() -> Int:
 func unicode_version_patch() -> Int:
     return 0
 
-
 func unicode_grapheme_property(codepoint: Int) -> Int:
     if codepoint <= 2562:
         return unicode_grapheme_property_0(codepoint)

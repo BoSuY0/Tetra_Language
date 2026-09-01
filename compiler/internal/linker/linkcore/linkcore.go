@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/codegenvariant"
 	"tetra_language/compiler/internal/format/tobj"
 )
 
@@ -92,6 +93,8 @@ func LinkX64Objects(
 
 	objs := make([]*tobj.Object, 0, len(objects))
 	var target string
+	var codegenCacheVariant string
+	var codegenCacheVariantModule string
 	for _, obj := range objects {
 		if obj == nil {
 			return nil, fmt.Errorf("nil object")
@@ -108,6 +111,47 @@ func LinkX64Objects(
 				obj.Target,
 				obj.Module,
 			)
+		}
+		if err := tobj.ValidateCodegenCacheVariantAttestation(
+			obj.CodegenCacheVariant,
+		); err != nil {
+			return nil, fmt.Errorf(
+				"invalid codegen cache variant attestation for module %q: %w",
+				obj.Module,
+				err,
+			)
+		}
+		if err := codegenvariant.ValidateIntelTargetBinding(
+			obj.Target,
+			obj.CodegenCacheVariant,
+		); err != nil {
+			return nil, fmt.Errorf(
+				"invalid Intel codegen variant target binding for module %q: %w",
+				obj.Module,
+				err,
+			)
+		}
+		if err := validateObjectEmittedISARequirement(obj); err != nil {
+			return nil, fmt.Errorf(
+				"invalid emitted ISA requirement for module %q: %w",
+				obj.Module,
+				err,
+			)
+		}
+		if obj.CodegenCacheVariant != "" {
+			if codegenCacheVariant == "" {
+				codegenCacheVariant = obj.CodegenCacheVariant
+				codegenCacheVariantModule = obj.Module
+			} else if obj.CodegenCacheVariant != codegenCacheVariant {
+				return nil, fmt.Errorf(
+					("mixed codegen cache variants: module %q uses %q; " +
+						"module %q uses %q"),
+					codegenCacheVariantModule,
+					codegenCacheVariant,
+					obj.Module,
+					obj.CodegenCacheVariant,
+				)
+			}
 		}
 		objs = append(objs, obj)
 	}
@@ -427,6 +471,21 @@ func LinkX64Objects(
 		ImportCalls:        importCalls,
 		EntryOffset:        entryOffset,
 	}, nil
+}
+
+func validateObjectEmittedISARequirement(obj *tobj.Object) error {
+	if obj == nil {
+		return fmt.Errorf("missing object")
+	}
+	if err := tobj.ValidateEmittedISARequirementAttestation(
+		obj.EmittedISARequirement,
+	); err != nil {
+		return err
+	}
+	return x64.ValidatePersistedEmittedISARequirement(
+		obj.EmittedISARequirement,
+		obj.CodegenCacheVariant,
+	)
 }
 
 func CollectImports(iatRelocs []IATDisp32Reloc, extra []string) []string {

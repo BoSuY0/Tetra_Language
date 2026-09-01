@@ -207,7 +207,8 @@ flowchart TD
 
 ## 05. `roadmap_authoring_toolchain_capsule_v1.md`
 
-- **Джерело:** [roadmap_authoring_toolchain_capsule_v1.md](./roadmap_authoring_toolchain_capsule_v1.md).
+- **Джерело:**
+  [roadmap_authoring_toolchain_capsule_v1.md](./roadmap_authoring_toolchain_capsule_v1.md).
 - **Статус:** `ARCHITECTURE_ONLY`, controlled activation.
 - **Роль:** герметичний capsule для створення roadmap authority, окремий від
   product-native toolchain.
@@ -268,7 +269,8 @@ flowchart TD
 
 ## 10. `materialization_kernel_cell_producer_v3.md`
 
-- **Джерело:** [materialization_kernel_cell_producer_v3.md](./materialization_kernel_cell_producer_v3.md).
+- **Джерело:**
+  [materialization_kernel_cell_producer_v3.md](./materialization_kernel_cell_producer_v3.md).
 - **Статус:** `PENDING_EXACT_CANONICAL_NONAUTHOR_REVIEW`.
 - **Роль:** descriptor-rooted producer для Landlock, kernel config, initramfs,
   ext4, fs-verity і QEMU materialization cells.
@@ -711,7 +713,8 @@ flowchart TD
 
 ## 46. `linux_x64_control_flow_security_profile_v1.md`
 
-- **Джерело:** [linux_x64_control_flow_security_profile_v1.md](./linux_x64_control_flow_security_profile_v1.md).
+- **Джерело:**
+  [linux_x64_control_flow_security_profile_v1.md](./linux_x64_control_flow_security_profile_v1.md).
 - **Статус:** `ACTIVE_NORMATIVE` (`P75-LINUX-X64-CET-PROFILE-V1`).
 - **Роль:** startup, CET/SHSTK, thread/Actor/Task context, Host, broker,
   resource, sandbox та evidence contract для `linux-x64`.

@@ -652,11 +652,7 @@ uses mem:
         index = index + 1
     return formatted_text(catalog_status_ok(), index)
 
-func formatted_text_equals(
-    out: borrow []u8,
-    value: FormattedText,
-    expected: String
-) -> Bool:
+func formatted_text_equals(out: borrow []u8, value: FormattedText, expected: String) -> Bool:
     let unexpected_len: Bool = strings.ascii_len(expected) != value.len
     if value.status != catalog_status_ok() || value.len < 0 || value.len > out.len:
         return false
