@@ -15,8 +15,8 @@ func TestDropStmtTraversesActorTransferCall(t *testing.T) {
 				&frontend.DropStmt{Value: &frontend.CallExpr{
 					Name: "core.send",
 					Args: []frontend.Expr{
-						&frontend.NumberExpr{Value: 1},
-						&frontend.NumberExpr{Value: 2},
+						frontend.NewDecimalNumberExpr(frontend.Position{}, 1),
+						frontend.NewDecimalNumberExpr(frontend.Position{}, 2),
 					},
 				}},
 			}},

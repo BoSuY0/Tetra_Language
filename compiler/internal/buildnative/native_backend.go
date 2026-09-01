@@ -12,6 +12,7 @@ import (
 	"tetra_language/compiler/internal/backend/windows_x64"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/buildapi"
+	"tetra_language/compiler/internal/buildruntime"
 	"tetra_language/compiler/internal/cache"
 	"tetra_language/compiler/internal/format/elf"
 	"tetra_language/compiler/internal/format/macho"
@@ -19,6 +20,8 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/linker"
+	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/runtimeobjecttrust"
 	ctarget "tetra_language/compiler/target"
 )
 
@@ -100,71 +103,76 @@ type CodegenSelection struct {
 
 type IntelCodegenSelection = CodegenSelection
 
-func (s CodegenSelection) Options() x64.CodegenOptions {
-	opt := s.options
-	opt.TargetFeatures.Features = append(
+func (selection CodegenSelection) Options() x64.CodegenOptions {
+	options := selection.options
+	options.TargetFeatures.Features = append(
 		[]x64.TargetFeature(nil),
-		s.options.TargetFeatures.Features...,
+		selection.options.TargetFeatures.Features...,
 	)
-	return opt
+	return options
 }
 
-func (s CodegenSelection) CacheVariant() cache.CodegenCacheVariant {
-	return s.cacheVariant
+func (selection CodegenSelection) CacheVariant() cache.CodegenCacheVariant {
+	return selection.cacheVariant
 }
 
-func (s CodegenSelection) CacheDiscriminator() string {
-	return s.cacheVariant.Discriminator()
+func (selection CodegenSelection) CacheDiscriminator() string {
+	return selection.cacheVariant.Discriminator()
 }
 
-func (s CodegenSelection) TargetTriple() string {
-	return s.targetTriple
+func (selection CodegenSelection) TargetTriple() string {
+	return selection.targetTriple
 }
 
 // Validate rejects a zero value or a selection whose codegen options and
 // cache variant do not describe the same target-feature input.
-func (s CodegenSelection) Validate() error {
-	tgt, err := ctarget.Parse(s.targetTriple)
+func (selection CodegenSelection) Validate() error {
+	target, err := ctarget.Parse(selection.targetTriple)
 	if err != nil {
 		return fmt.Errorf("codegen selection: target: %w", err)
 	}
-	if _, ok := ExecutableBackendForTarget(tgt); !ok {
-		return fmt.Errorf("codegen selection: unsupported target %q", s.targetTriple)
-	}
-	if s.options.PointerWidthBits != tgt.PointerWidthBits ||
-		s.options.NativeIntWidthBits != tgt.NativeIntWidthBits ||
-		s.options.RegisterWidthBits != tgt.RegisterWidthBits {
+	if _, ok := ExecutableBackendForTarget(target); !ok {
 		return fmt.Errorf(
-			"codegen selection: target %q widths do not match codegen options",
-			s.targetTriple,
+			"codegen selection: unsupported target %q",
+			selection.targetTriple,
 		)
 	}
-	discriminator, err := s.options.TargetFeatureCacheDiscriminator()
+	if selection.options.PointerWidthBits != target.PointerWidthBits ||
+		selection.options.NativeIntWidthBits != target.NativeIntWidthBits ||
+		selection.options.RegisterWidthBits != target.RegisterWidthBits {
+		return fmt.Errorf(
+			"codegen selection: target %q widths do not match codegen options",
+			selection.targetTriple,
+		)
+	}
+	discriminator, err := selection.options.TargetFeatureCacheDiscriminator()
 	if err != nil {
 		return err
 	}
-	if _, err := cache.NewCodegenCacheVariant(s.cacheVariant.Discriminator()); err != nil {
+	if _, err := cache.NewCodegenCacheVariant(
+		selection.cacheVariant.Discriminator(),
+	); err != nil {
 		return err
 	}
-	if s.cacheVariant.Discriminator() != discriminator {
+	if selection.cacheVariant.Discriminator() != discriminator {
 		return fmt.Errorf(
 			"codegen selection: cache variant %q does not match options %q",
-			s.cacheVariant.Discriminator(),
+			selection.cacheVariant.Discriminator(),
 			discriminator,
 		)
 	}
 	return nil
 }
 
-func (s CodegenSelection) ValidateForTarget(tgt ctarget.Target) error {
-	if err := s.Validate(); err != nil {
+func (selection CodegenSelection) ValidateForTarget(target ctarget.Target) error {
+	if err := selection.Validate(); err != nil {
 		return err
 	}
-	if tgt.Triple != s.targetTriple {
+	if target.Triple != selection.targetTriple {
 		return fmt.Errorf(
 			"codegen selection: target %q does not match selection target %q",
-			tgt.Triple,
-			s.targetTriple,
+			target.Triple,
+			selection.targetTriple,
 		)
 	}
 	return nil
@@ -172,66 +180,59 @@ func (s CodegenSelection) ValidateForTarget(tgt ctarget.Target) error {
 
 // WithBuildOptions refreshes non-feature codegen options while preserving the
 // sealed target-feature proof and cache identity of the selection.
-func (s CodegenSelection) WithBuildOptions(
-	opt buildapi.BuildOptions,
+func (selection CodegenSelection) WithBuildOptions(
+	options buildapi.BuildOptions,
 ) (CodegenSelection, error) {
-	if err := s.Validate(); err != nil {
+	if err := selection.Validate(); err != nil {
 		return CodegenSelection{}, err
 	}
-	tgt, err := ctarget.Parse(s.targetTriple)
+	target, err := ctarget.Parse(selection.targetTriple)
 	if err != nil {
 		return CodegenSelection{}, err
 	}
-	refreshed := CodegenOptionsForTarget(tgt, opt)
-	refreshed.TargetFeatures = s.Options().TargetFeatures
-	selection, err := codegenSelection(tgt, refreshed)
+	refreshed := CodegenOptionsForTarget(target, options)
+	refreshed.TargetFeatures = selection.Options().TargetFeatures
+	result, err := codegenSelection(target, refreshed)
 	if err != nil {
 		return CodegenSelection{}, err
 	}
-	if selection.CacheDiscriminator() != s.CacheDiscriminator() {
+	if result.CacheDiscriminator() != selection.CacheDiscriminator() {
 		return CodegenSelection{}, fmt.Errorf(
 			"codegen selection: refreshed cache variant %q does not match sealed variant %q",
+			result.CacheDiscriminator(),
 			selection.CacheDiscriminator(),
-			s.CacheDiscriminator(),
 		)
 	}
-	return selection, nil
+	return result, nil
 }
 
-// SupportsIntelHost checks an explicit Intel selection against a freshly
-// validated host profile before an artifact is executed on that host.
-func (s CodegenSelection) SupportsIntelHost(
+func (selection CodegenSelection) SupportsIntelHost(
 	host x64.IntelTargetProfile,
 ) (bool, error) {
-	if err := s.Validate(); err != nil {
+	if err := selection.Validate(); err != nil {
 		return false, err
 	}
-	return host.SupportsIntelCodegenOptions(s.Options())
+	return host.SupportsIntelCodegenOptions(selection.Options())
 }
 
-// SupportsCapturedIntelHost verifies the single-capture receipt before it
-// checks the selection's explicit Intel tier.
-func (s CodegenSelection) SupportsCapturedIntelHost(
+func (selection CodegenSelection) SupportsCapturedIntelHost(
 	evidence x64.CapturedIntelHostEvidence,
 ) (bool, error) {
 	host, err := evidence.Profile()
 	if err != nil {
 		return false, err
 	}
-	return s.SupportsIntelHost(host)
+	return selection.SupportsIntelHost(host)
 }
 
-// ValidateArtifactForIntelHost binds a reported artifact variant to this
-// selection and then checks that a freshly validated Intel host can execute it.
-// It does not probe the host or dispatch automatically.
-func (s CodegenSelection) ValidateArtifactForIntelHost(
+func (selection CodegenSelection) ValidateArtifactForIntelHost(
 	artifactVariant string,
 	host x64.IntelTargetProfile,
 ) error {
-	if err := s.validateArtifactVariant(artifactVariant); err != nil {
+	if err := selection.validateArtifactVariant(artifactVariant); err != nil {
 		return err
 	}
-	supported, err := s.SupportsIntelHost(host)
+	supported, err := selection.SupportsIntelHost(host)
 	if err != nil {
 		return err
 	}
@@ -244,29 +245,27 @@ func (s CodegenSelection) ValidateArtifactForIntelHost(
 	return nil
 }
 
-func (s CodegenSelection) validateArtifactVariant(
+func (selection CodegenSelection) validateArtifactVariant(
 	artifactVariant string,
 ) error {
-	if err := s.Validate(); err != nil {
+	if err := selection.Validate(); err != nil {
 		return err
 	}
 	variant, err := cache.NewCodegenCacheVariant(artifactVariant)
 	if err != nil {
 		return fmt.Errorf("codegen artifact attestation: %w", err)
 	}
-	if variant.Discriminator() != s.CacheDiscriminator() {
+	if variant.Discriminator() != selection.CacheDiscriminator() {
 		return fmt.Errorf(
 			"codegen artifact variant %q does not match selection %q",
 			variant.Discriminator(),
-			s.CacheDiscriminator(),
+			selection.CacheDiscriminator(),
 		)
 	}
 	return nil
 }
 
-// ValidateArtifactForCapturedIntelHost keeps the raw/profile capture receipt
-// attached to the artifact-variant compatibility decision.
-func (s CodegenSelection) ValidateArtifactForCapturedIntelHost(
+func (selection CodegenSelection) ValidateArtifactForCapturedIntelHost(
 	artifactVariant string,
 	evidence x64.CapturedIntelHostEvidence,
 ) error {
@@ -274,26 +273,30 @@ func (s CodegenSelection) ValidateArtifactForCapturedIntelHost(
 	if err != nil {
 		return err
 	}
-	return s.ValidateArtifactForIntelHost(artifactVariant, host)
+	return selection.ValidateArtifactForIntelHost(artifactVariant, host)
 }
 
-// CodegenSelectionForTarget binds portable codegen options to the exact cache
-// variant that represents their target-feature inputs.
 func CodegenSelectionForTarget(
-	tgt ctarget.Target,
-	opt buildapi.BuildOptions,
+	target ctarget.Target,
+	options buildapi.BuildOptions,
 ) (CodegenSelection, error) {
-	if _, ok := ExecutableBackendForTarget(tgt); !ok {
-		return CodegenSelection{}, fmt.Errorf("unsupported target: %s", tgt.Triple)
+	if _, ok := ExecutableBackendForTarget(target); !ok {
+		return CodegenSelection{}, fmt.Errorf(
+			"unsupported target: %s",
+			target.Triple,
+		)
 	}
-	return codegenSelection(tgt, CodegenOptionsForTarget(tgt, opt))
+	return codegenSelection(
+		target,
+		CodegenOptionsForTarget(target, options),
+	)
 }
 
 func codegenSelection(
-	tgt ctarget.Target,
-	opt x64.CodegenOptions,
+	target ctarget.Target,
+	options x64.CodegenOptions,
 ) (CodegenSelection, error) {
-	discriminator, err := opt.TargetFeatureCacheDiscriminator()
+	discriminator, err := options.TargetFeatureCacheDiscriminator()
 	if err != nil {
 		return CodegenSelection{}, err
 	}
@@ -302,9 +305,9 @@ func codegenSelection(
 		return CodegenSelection{}, err
 	}
 	selection := CodegenSelection{
-		options:      opt,
+		options:      options,
 		cacheVariant: variant,
-		targetTriple: tgt.Triple,
+		targetTriple: target.Triple,
 	}
 	if err := selection.Validate(); err != nil {
 		return CodegenSelection{}, err
@@ -313,25 +316,24 @@ func codegenSelection(
 }
 
 // IntelCodegenSelectionForProfile applies an explicit, validated Intel ISA
-// tier and returns the cache discriminator with the options. It never probes
-// the host or changes public BuildOptions implicitly.
+// tier. It never probes the host or changes public build options implicitly.
 func IntelCodegenSelectionForProfile(
-	tgt ctarget.Target,
-	opt buildapi.BuildOptions,
+	target ctarget.Target,
+	options buildapi.BuildOptions,
 	profile x64.IntelTargetProfile,
 	tier x64.IntelISATier,
 ) (IntelCodegenSelection, error) {
-	if tgt.Arch != ctarget.ArchX64 || tgt.RegisterWidthBits != 64 {
+	if target.Arch != ctarget.ArchX64 || target.RegisterWidthBits != 64 {
 		return IntelCodegenSelection{}, fmt.Errorf(
 			"intel codegen profile requires an x64 target, got %q",
-			tgt.Triple,
+			target.Triple,
 		)
 	}
 	policy, err := x64.NewIntelCodegenPolicy(profile, tier)
 	if err != nil {
 		return IntelCodegenSelection{}, err
 	}
-	base, err := CodegenSelectionForTarget(tgt, opt)
+	base, err := CodegenSelectionForTarget(target, options)
 	if err != nil {
 		return IntelCodegenSelection{}, err
 	}
@@ -339,7 +341,7 @@ func IntelCodegenSelectionForProfile(
 	if err != nil {
 		return IntelCodegenSelection{}, err
 	}
-	return codegenSelection(tgt, configured)
+	return codegenSelection(target, configured)
 }
 
 func ValidateRuntimeHeapTelemetryBuildOptions(
@@ -436,6 +438,43 @@ func ExecutableBackends() map[ctarget.OS]ExecutableBackend {
 			ActorRuntime: actorsrt.BuildMacOSX64,
 		},
 	}
+}
+
+// LinkLinuxX64RuntimeTrustV1 is the explicit product boundary for a static
+// lifecycle-enabled image. The ordinary backend stays non-lifecycle so a
+// dynamic/FFI build cannot be silently promoted into the RTM isolation claim.
+func LinkLinuxX64RuntimeTrustV1(
+	outputPath string,
+	objects []*tobj.Object,
+	mainName string,
+	profile runtimeobjecttrust.ProfileV1,
+) error {
+	hasProvider := false
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, symbol := range object.Symbols {
+			if symbol.Name == runtimeabi.MemoryRuntimeInitV2Symbol {
+				hasProvider = true
+				break
+			}
+		}
+	}
+	if !hasProvider {
+		provider, err := buildruntime.BuildEmbeddedMemoryRuntimeV2FullObject("linux-x64")
+		if err != nil {
+			return err
+		}
+		withProvider := make([]*tobj.Object, 0, len(objects)+1)
+		withProvider = append(withProvider, objects...)
+		objects = append(withProvider, provider)
+	}
+	image, err := linker.LinkLinuxX64RuntimeTrustV1(objects, mainName, profile)
+	if err != nil {
+		return err
+	}
+	return elf.WriteELF64LinuxX64(outputPath, image)
 }
 
 func LinuxX32ExecutableBackend() ExecutableBackend {

@@ -73,7 +73,8 @@ func BoundsCheckLoopsFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func BoundsCheckLoopsPlanFromStackIR(fn ir.IRFunc) (BoundsCheckLoopsPlan, bool, error) {
-	if fn.Name != boundsCheckLoopsFunctionName || fn.ParamSlots != 0 ||
+	logicalParams, callABIOK := machine.LogicalParamSlotsForCallABIV3(fn)
+	if fn.Name != boundsCheckLoopsFunctionName || !callABIOK || logicalParams != 0 ||
 		fn.ReturnSlots != 1 ||
 		fn.LocalSlots < 6 {
 		return BoundsCheckLoopsPlan{}, false, nil

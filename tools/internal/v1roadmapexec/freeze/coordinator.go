@@ -68,14 +68,15 @@ var ledgerPaths = []string{
 	".workflow/tetra-v1-roadmap-ultra-rearchitecture/results/P39-execution-contract-corrected-adjudication.md",
 	".workflow/tetra-v1-roadmap-ultra-rearchitecture/results/P42-workflow-kernel-preflight.md",
 	"docs/architecture/ARCHITECTURE_FREEZE.md",
-	"docs/contracts/release/v1-roadmap-evidence-contracts.v1.json",
+	"docs/contracts/release/v1-authority-manifest.v29.json",
+	"docs/contracts/release/v1-roadmap-evidence-contracts.v28.json",
 	"docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json",
 	"docs/contracts/release/v1-roadmap-execution-kernel.v4.schema.json",
 	"docs/plans/2026-07-22-wk-exe-06-trust-bundle-v4-successor-design.md",
-	"docs/contracts/release/v1-roadmap-proof-cases.v1.json",
-	"docs/contracts/release/v1-roadmap-proof-modules.v1.json",
-	"docs/contracts/release/v1-roadmap-task-graph.v1.json",
-	"docs/contracts/release/v1-roadmap-task-io.v1.json",
+	"docs/contracts/release/v1-roadmap-proof-cases.v29.json",
+	"docs/contracts/release/v1-roadmap-proof-modules.v29.json",
+	"docs/contracts/release/v1-roadmap-task-graph.v29.json",
+	"docs/contracts/release/v1-roadmap-task-io.v29.json",
 	"docs/plans/2026-07-13-tetra-v1-release-state-master-roadmap.md",
 	"docs/release/v1_0/technical_decision_ledger.md",
 	"tools/cmd/v1-roadmap-exec",
@@ -327,7 +328,7 @@ func predecessorBindings(repo, verification string) (string, string, error) {
 		return "", "", err
 	}
 	for _, binding := range envelope.DecisionBindings {
-		if binding.ID == "docs/contracts/release/v1-authority-manifest.v1.json" {
+		if binding.ID == "docs/contracts/release/v1-authority-manifest.v29.json" {
 			if _, err := decodeDigest(binding.SHA256); err != nil || len(envelope.SourceCommit) != 40 {
 				return "", "", errors.New("predecessor authority binding is invalid")
 			}

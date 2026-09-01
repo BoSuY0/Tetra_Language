@@ -4,11 +4,17 @@
 // inline allocation-base ptr_add expression.
 module examples.microservices.memory.base_ptrs.derived.memory_inline_ptradd_window_service
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, mem:
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
-        let payload: ptr = core.alloc_bytes(12)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 12, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let payload: ptr = core.borrow_raw(raw_allocation_1)
         let _first: Int = core.store_i32(core.ptr_add(payload, 4, memory_cap), 20, memory_cap)
         let _second: Int = core.store_i32(core.ptr_add(payload, 8, memory_cap), 22, memory_cap)
         var _0 = core.load_i32(core.ptr_add(payload, 4, memory_cap), memory_cap)
@@ -18,3 +24,13 @@ uses alloc, capability, mem:
             return 0
         return total
     return 99
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

@@ -1,45 +1,51 @@
 // Callable optional-pointer microservice smoke.
 //
-// The service routes allocation-base pointers through function-typed optional
-// pointer callbacks, then derives raw-memory offsets only after unwrapping.
+// The service routes scalar offsets through function-typed optional callbacks,
+// then derives raw-memory pointers from a local borrowed base.
 module examples.microservices.memory.optional.pointers.memory_callable_optional_ptr_service
 
 import lib.core.capability as cap
 
 enum Route:
-    case keep(fn(ptr?) -> ptr?)
+    case keep(fn(Int?) -> Int?)
     case empty
 
 struct Handler:
-    cb: fn(ptr?) -> ptr?
+    cb: fn(Int?) -> Int?
 
-func keep_optional(value: ptr?) -> ptr?:
+func keep_optional(value: Int?) -> Int?:
     return value
 
-func apply_optional(cb: fn(ptr?) -> ptr?, value: ptr?) -> ptr?:
+func apply_optional(cb: fn(Int?) -> Int?, value: Int?) -> Int?:
     return cb(value)
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, mem:
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
-        let payload: ptr = core.alloc_bytes(8)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let payload: ptr = core.borrow_raw(raw_allocation_1)
         let cell: ptr = core.ptr_add(payload, 4, memory_cap)
         let _stored_value: Int = core.store_i32(cell, 42, memory_cap)
-        let maybe_base: ptr? = payload
-        let local_keep: fn(ptr?) -> ptr? = fn(value: ptr?) -> ptr?:
+        let maybe_offset: Int? = 4
+        let local_keep: fn(Int?) -> Int? = fn(value: Int?) -> Int?:
             return value
         let handler: Handler = Handler(cb: local_keep)
-        let via_field: ptr? = apply_optional(handler.cb, maybe_base)
-        if let field_base = via_field:
-            let field_cell: ptr = core.ptr_add(field_base, 4, memory_cap)
+        let via_field: Int? = apply_optional(handler.cb, maybe_offset)
+        if let field_offset = via_field:
+            let field_cell: ptr = core.ptr_add(payload, field_offset, memory_cap)
             let field_value: Int = core.load_i32(field_cell, memory_cap)
             let route: Route = Route.keep(keep_optional)
             match route:
             case Route.keep(route_cb):
-                let via_route: ptr? = apply_optional(route_cb, maybe_base)
-                if let route_base = via_route:
-                    let route_cell: ptr = core.ptr_add(route_base, 4, memory_cap)
+                let via_route: Int? = apply_optional(route_cb, maybe_offset)
+                if let route_offset = via_route:
+                    let route_cell: ptr = core.ptr_add(payload, route_offset, memory_cap)
                     let route_value: Int = core.load_i32(route_cell, memory_cap)
                     if field_value == 42 && route_value == 42:
                         return 0
@@ -49,3 +55,13 @@ uses alloc, capability, mem:
                 return 96
         return 98
     return 99
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

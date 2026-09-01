@@ -320,8 +320,6 @@ func display_draft_update_translation(
             list,
             8,
             display_draft_restore_translation_axis(list, current_start, 9)
-        // Generation is carried in the typed NodeRef header, but excluded from the
-        // structural hash so unchanged keyed spans remain reusable across commits.
         )
         let _restore_matrix_b: Int = display_draft_put(
             list,
@@ -371,6 +369,8 @@ func display_list_append_payload(
     let base: Int = display_draft_words_base(list) + start
     var hash_hi: Int = display_hash_mix(17, opcode)
     hash_hi = display_hash_mix(hash_hi, node.slot)
+    // Generation is carried in the typed NodeRef header, but excluded from the
+    // structural hash so unchanged keyed spans remain reusable across commits.
     var hash_lo: Int = 31
     var index: Int = 0
     while index < payload_count:
@@ -405,8 +405,6 @@ func display_list_append_payload(
     let visual_result: Int = display_draft_write_visual_bounds(list, base, opcode, payload_count)
     if visual_result != error_ok():
         return display_draft_fail(list, visual_result)
-    // Asset records are tag + kind + 8 SHA-256 words + dimensions, flags,
-    // encoded byte length and content type. The tag is implicit in the opcode.
     let transform_result: Int = display_draft_update_translation(list, base, opcode, payload_count)
     if transform_result != error_ok():
         return display_draft_fail(list, transform_result)
@@ -474,6 +472,8 @@ func display_image_payload_value(
         return box.width
     if index == 3:
         return box.height
+    // Asset records are tag + kind + 8 SHA-256 words + dimensions, flags,
+    // encoded byte length and content type. The tag is implicit in the opcode.
     return resolved_get(arena, scene, asset_slot + index - 3)
 
 func display_list_append_image(
@@ -1433,9 +1433,6 @@ func display_shadow_payload_value(
     if index == 7:
         return blur
     if index == 8:
-        // MotionProps describes the recipe transition contract. The scheduler
-        // publishes active transform/opacity values separately; merely having
-        // static motion metadata must not make the canonical scene unpaintable.
         return spread
     if index == 9:
         return flags
@@ -1541,8 +1538,6 @@ func display_list_append_glyph_run(
         return display_draft_fail(list, error_invalid())
     let glyph_word_start: Int = glyph_start * 6
     let glyph_word_count: Int = glyph_count * 6
-    // The draft command stream is contiguous; each span is hashed in
-    // one linear pass regardless of the number of earlier nodes.
     if !range_fits(glyph_word_start, glyph_word_count, table.glyphs.len):
         return display_draft_fail(list, error_invalid())
     let payload_count: Int = 9 + glyph_word_count
@@ -1865,6 +1860,9 @@ func display_list_build_with_motion(
                    ) !=
                    error_ok():
                     return display_list_commit(list)
+        // MotionProps describes the recipe transition contract. The scheduler
+        // publishes active transform/opacity values separately; merely having
+        // static motion metadata must not make the canonical scene unpaintable.
         if display_resolved_paint_value(arena, scene, paint_slot, 7) != 0 ||
            display_resolved_paint_value(arena, scene, paint_slot, 8) != 0 ||
            display_resolved_paint_value(arena, scene, paint_slot, 9) != 0:
@@ -2121,6 +2119,8 @@ func display_list_build_with_motion(
         let command_count: Int = display_draft_get(list, 3) - command_start
         var command_word: Int = command_word_start
         while command_word < display_draft_get(list, 2):
+            // The draft command stream is contiguous; each span is hashed in
+            // one linear pass regardless of the number of earlier nodes.
             span_hi = display_hash_mix(
                 span_hi,
                 list.words[display_draft_words_base(list) + command_word + 4]

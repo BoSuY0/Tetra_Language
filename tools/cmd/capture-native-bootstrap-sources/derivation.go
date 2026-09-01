@@ -503,12 +503,18 @@ func debianSourceIdentity(artifact debianPackageArtifact) (string, string) {
 	return text, ""
 }
 
-func deriveLiveBootstrapClosure(repository []byte, manifestPath, stepsRoot, cutStep, mirrorOrigin string) ([]liveBootstrapArtifact, error) {
+const liveBootstrapArchiveRoot = "live-bootstrap-9a268c4c39cae952b268bc86da342be2175f03d4"
+
+func deriveLiveBootstrapClosure(repository []byte, archiveRoot, manifestPath, stepsRoot, cutStep, mirrorOrigin string) ([]liveBootstrapArtifact, error) {
 	mirror, err := url.Parse(mirrorOrigin)
 	if err != nil || mirror.Scheme != "https" || mirror.Host == "" || mirror.User != nil || mirror.Path != "" || mirror.RawQuery != "" || mirror.Fragment != "" {
 		return nil, errors.New("live-bootstrap mirror origin invalid")
 	}
 	files, err := readArchiveFiles(repository)
+	if err != nil {
+		return nil, err
+	}
+	files, err = stripArchiveRoot(files, archiveRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -617,6 +623,35 @@ func deriveLiveBootstrapClosure(repository []byte, manifestPath, stepsRoot, cutS
 		}
 	}
 	return result, nil
+}
+
+func stripArchiveRoot(files map[string]archiveFile, archiveRoot string) (map[string]archiveFile, error) {
+	if archiveRoot == "" {
+		return files, nil
+	}
+	if path.Clean(archiveRoot) != archiveRoot || archiveRoot == "." || path.IsAbs(archiveRoot) ||
+		strings.HasPrefix(archiveRoot, "../") || strings.ContainsRune(archiveRoot, 0) {
+		return nil, errors.New("live-bootstrap archive root invalid")
+	}
+	prefix := archiveRoot + "/"
+	stripped := make(map[string]archiveFile, len(files))
+	for name, file := range files {
+		if !strings.HasPrefix(name, prefix) {
+			return nil, errors.New("live-bootstrap archive member outside bound root")
+		}
+		relative := strings.TrimPrefix(name, prefix)
+		if relative == "" || path.Clean(relative) != relative || path.IsAbs(relative) || strings.HasPrefix(relative, "../") {
+			return nil, errors.New("live-bootstrap archive member root stripping invalid")
+		}
+		if _, duplicate := stripped[relative]; duplicate {
+			return nil, errors.New("live-bootstrap archive member root stripping collision")
+		}
+		stripped[relative] = file
+	}
+	if len(stripped) == 0 {
+		return nil, errors.New("live-bootstrap archive root is empty")
+	}
+	return stripped, nil
 }
 
 func validHTTPSourceURL(value string) bool {

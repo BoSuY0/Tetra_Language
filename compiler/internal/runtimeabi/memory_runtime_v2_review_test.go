@@ -14,6 +14,8 @@ func TestMemoryRuntimeV2OwnerKindsAndUnlimitedBudgetAreStable(t *testing.T) {
 		MemoryDomainOwnerRequestV2,
 		MemoryDomainOwnerIslandV2,
 		MemoryDomainOwnerRuntimeV2,
+		MemoryDomainOwnerSurfaceRenderV2,
+		MemoryDomainOwnerSurfaceTextV2,
 	}
 	for value, kind := range want {
 		if kind != MemoryDomainOwnerKindV2(value) {

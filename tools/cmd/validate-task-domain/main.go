@@ -21,6 +21,7 @@ import (
 	"tetra_language/tools/cmd/validate-evidence-envelope/envelope"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 	"tetra_language/tools/internal/v1roadmapexec/controller"
+	"tetra_language/tools/internal/validationreceipt"
 )
 
 const domainVerdictSchema = "tetra.v1.domain-verdict-receipt.v1"
@@ -59,12 +60,16 @@ type DomainVerdict struct {
 type domainRegistry struct {
 	Schema    string `json:"schema"`
 	Contracts []struct {
-		TaskID            string `json:"task_id"`
-		EvidenceArtifact  string `json:"evidence_artifact"`
+		TaskID            string   `json:"task_id"`
+		EvidenceArtifact  string   `json:"evidence_artifact"`
+		GeneratedOutputs  []string `json:"generated_outputs"`
+		EnvelopeSchema    string   `json:"envelope_schema"`
 		ValidatorDispatch struct {
 			ArtifactContracts []struct {
-				Locator             string `json:"locator"`
-				ContentContractKind string `json:"content_contract_kind"`
+				Locator             string  `json:"locator"`
+				ContentContractKind string  `json:"content_contract_kind"`
+				SchemaID            *string `json:"schema_id"`
+				PredicateModuleID   string  `json:"predicate_module_id"`
 			} `json:"artifact_contracts"`
 			PassPredicate struct {
 				RequiredClaimIDs       []string `json:"required_claim_ids"`
@@ -82,10 +87,13 @@ type domainRegistry struct {
 }
 
 type domainContract struct {
-	taskID, evidenceArtifact, taskSemanticSHA256, proofContractSHA256, caseManifestSHA256 string
-	caseCount                                                                             int
-	requiredClaimIDs                                                                      []string
-	artifacts                                                                             []struct{ locator, kind string }
+	taskID, evidenceArtifact, envelopeSchema, validationReceipt string
+	taskSemanticSHA256, proofContractSHA256, caseManifestSHA256 string
+	caseCount                                                   int
+	requiredClaimIDs                                            []string
+	artifacts                                                   []struct {
+		locator, kind, schemaID, predicateModuleID string
+	}
 }
 
 type proofCaseRegistry struct {
@@ -213,7 +221,8 @@ func ValidateTaskDomain(_ context.Context, options Options) (DomainVerdict, erro
 	if err != nil {
 		return DomainVerdict{}, fmt.Errorf("evidence envelope: %w", err)
 	}
-	if document.TaskID != options.TaskID || document.RawEvidenceRootSHA256 != rawRootSHA256 {
+	if document.Schema != contract.envelopeSchema || document.TaskID != options.TaskID ||
+		document.RawEvidenceRootSHA256 != rawRootSHA256 {
 		return DomainVerdict{}, errors.New("evidence task or raw-root digest mismatch")
 	}
 	if !hasBinding(document.SchemaBindings, "evidence-contract-registry", sha256Hex(contractRaw)) ||
@@ -256,6 +265,16 @@ func ValidateTaskDomain(_ context.Context, options Options) (DomainVerdict, erro
 			jcs, err := canonical.Canonicalize(raw)
 			if err != nil || !bytes.Equal(raw, jcs) {
 				return DomainVerdict{}, fmt.Errorf("artifact %s is not strict canonical JSON", artifact.locator)
+			}
+			if artifact.locator == contract.validationReceipt {
+				if _, err := validationreceipt.Validate(raw, validationreceipt.Binding{
+					TaskID: contract.taskID, EvidenceArtifact: contract.evidenceArtifact,
+					SourceCommit: document.SourceCommit, SourceTreeSHA256: document.SourceTreeSHA256,
+					RawEvidenceRootSHA256:  rawRootSHA256,
+					EvidenceContractSHA256: sha256Hex(contractRaw),
+				}); err != nil {
+					return DomainVerdict{}, fmt.Errorf("artifact %s: %w", artifact.locator, err)
+				}
 			}
 		}
 		observations = append(observations, ArtifactObservation{artifact.locator, artifact.kind, digest})
@@ -306,11 +325,12 @@ func loadDomainContract(raw []byte, taskID string) (domainContract, error) {
 		!lowerHexSHA256(row.ProofContractRef.ProofContractSHA256) ||
 		!lowerHexSHA256(row.ProofContractRef.ExpandedCaseManifestSHA256) ||
 		row.ProofContractRef.ExpandedCaseCount < 1 ||
+		row.EnvelopeSchema == "" ||
 		!validRepositoryLocator(row.EvidenceArtifact) {
 		return domainContract{}, errors.New("task domain contract is invalid")
 	}
 	result := domainContract{
-		taskID: taskID, evidenceArtifact: row.EvidenceArtifact,
+		taskID: taskID, evidenceArtifact: row.EvidenceArtifact, envelopeSchema: row.EnvelopeSchema,
 		taskSemanticSHA256:  row.ProofContractRef.TaskSemanticSHA256,
 		proofContractSHA256: row.ProofContractRef.ProofContractSHA256,
 		caseCount:           row.ProofContractRef.ExpandedCaseCount,
@@ -328,15 +348,51 @@ func loadDomainContract(raw []byte, taskID string) (domainContract, error) {
 		claimSeen[claimID] = true
 	}
 	seen := map[string]bool{}
+	expectedReceipt, err := validationreceipt.ExpectedLocator(taskID, row.EvidenceArtifact)
+	if err != nil {
+		return domainContract{}, err
+	}
 	for _, artifact := range row.ValidatorDispatch.ArtifactContracts {
 		if !validArtifactLocator(artifact.Locator) || seen[artifact.Locator] {
 			return domainContract{}, errors.New("artifact contract locator is invalid or duplicated")
 		}
 		seen[artifact.Locator] = true
-		result.artifacts = append(result.artifacts, struct{ locator, kind string }{artifact.Locator, artifact.ContentContractKind})
+		schemaID := ""
+		if artifact.SchemaID != nil {
+			schemaID = *artifact.SchemaID
+		}
+		result.artifacts = append(result.artifacts, struct {
+			locator, kind, schemaID, predicateModuleID string
+		}{artifact.Locator, artifact.ContentContractKind, schemaID, artifact.PredicateModuleID})
+		if artifact.Locator == expectedReceipt {
+			expectedSchemaID, err := validationreceipt.ExpectedSchemaID(taskID, expectedReceipt)
+			if err != nil {
+				return domainContract{}, err
+			}
+			if artifact.ContentContractKind != "JSON" || schemaID != expectedSchemaID ||
+				artifact.PredicateModuleID != "DECLARED_JSON_OUTPUT_V1" {
+				return domainContract{}, errors.New("validation-only receipt contract is invalid")
+			}
+			result.validationReceipt = expectedReceipt
+		}
 	}
 	if !seen[result.evidenceArtifact] {
 		return domainContract{}, errors.New("evidence artifact is absent from artifact contracts")
+	}
+	generated := map[string]bool{}
+	for _, locator := range row.GeneratedOutputs {
+		if !validArtifactLocator(locator) || generated[locator] {
+			return domainContract{}, errors.New("generated output is invalid or duplicated")
+		}
+		generated[locator] = true
+	}
+	if !generated[result.evidenceArtifact] {
+		return domainContract{}, errors.New("evidence artifact is absent from generated outputs")
+	}
+	if seen[expectedReceipt] != generated[expectedReceipt] {
+		return domainContract{}, errors.New(
+			"validation-only receipt artifact and generated output differ",
+		)
 	}
 	return result, nil
 }

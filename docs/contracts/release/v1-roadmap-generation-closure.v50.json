@@ -1,0 +1,110 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v50",
+  "generation": "product-orchestration-v52",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v52.json",
+      "bytes_u64": "919719",
+      "sha256": "41028f1fb1d92fcb268b69d4a010c4e5619e087a420e7a95550b958c064cd5ce"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v52.json",
+      "bytes_u64": "4794606",
+      "sha256": "256556baf4de0e89b1fc9475ad6117f79c2fe2fa675568abfc0b99e14ad5ffbd"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v51.json",
+      "bytes_u64": "32012",
+      "sha256": "683461acfc0b5163e86d9fcae7dc5476f7251d2ac0f928791b72461a3c2fd86d"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v51.json",
+      "bytes_u64": "4698410",
+      "sha256": "1b6550e9768966c73db39246ad28a5b502feb1003d21cef9567c3c6e418889df"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v52.json",
+      "bytes_u64": "10393156",
+      "sha256": "244a055a9a1ed7becd39750377b0bee78c961dba95277c56faef928381c430d5"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v52.json",
+      "bytes_u64": "58047395",
+      "sha256": "2cea33e655513d780bfacc4865085b3359ab382f8292050ec72800144c7d942b"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v52.json",
+      "bytes_u64": "146751",
+      "sha256": "2375dd649036139f28134f557735094eba354e9af21190fbf17b23f3420b4c4e"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v52.json",
+      "bytes_u64": "87300",
+      "sha256": "95355c366076380d3934e910f44e4acd11fb990f6de2e685749fb3ad1507f0fd"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v51.json",
+      "bytes_u64": "352237",
+      "sha256": "c6be85923441f107c2dfbc8b45222b8ddca88e85ed35d208e78ce879c2d644d8"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v52.json",
+      "bytes_u64": "3675",
+      "sha256": "e2466f83aa1e5c630847a0d7c89cee66c485520862d4f63aea1e354a61d82774"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v51.json",
+      "bytes_u64": "246791",
+      "sha256": "dceca166721b9f834623d389940c238472bb88c45e6c93a9b2bd8b991947c712"
+    },
+    {
+      "path": "docs/plans/2026-08-10-tetra-v1-product-orchestration-v52-v1-023a-output-phase.md",
+      "bytes_u64": "747",
+      "sha256": "20ad7f9d28985a85e00e41e39b6fe096b9c2e461db905eae5dca432f12e0dc12"
+    }
+  ],
+  "member_count": 12,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v51.json",
+      "bytes_u64": "4799",
+      "sha256": "dd75a9cbc44518396496c95b40e8990c97b3f41c657d411147dee99e114d586c"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v51.py",
+      "bytes_u64": "29360",
+      "sha256": "81a0af47c20d5574f8a6e864febcac7634eb6d20e79b6be02b63b52c804d615a"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v51.py",
+      "bytes_u64": "2047",
+      "sha256": "4282ee4af1334ca77d76b4335e270e6038e04ce97cb2c526ea5a4c41292b9218"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v51_v1_033_integration_successor_test.py",
+      "bytes_u64": "5391",
+      "sha256": "bb419ab104e5147d0adace5a6c1570d5f0f2542e83aaceaa108e8fd74ca6ae4d"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v52.py",
+      "bytes_u64": "33606",
+      "sha256": "9b2b571b519207907e98e7f541fd276c979f7afd49b877b588d97910a95a87bf"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v52.py",
+      "bytes_u64": "2047",
+      "sha256": "05e27a43a200f3c087cbfa52d898124d6d836183aad848fa7b8e63c23d32a389"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v52_v1_023a_output_phase_successor_test.py",
+      "bytes_u64": "9538",
+      "sha256": "c904d99eba575bdcb5dc44c27fcfde1404364c3436788b3f47c82c3d57b023ed"
+    },
+    {
+      "path": "docs/architecture/memrt_v2_contract_output_phase_successor_v1.md",
+      "bytes_u64": "1775",
+      "sha256": "dd9606b08aa639f49b1e1815c45c85cfede41755e5263e270db5eb30c298b17c"
+    }
+  ],
+  "source_row_count": 8
+}

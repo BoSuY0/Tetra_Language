@@ -7,14 +7,42 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
-const ReportSchemaV1 = "tetra.memory-report.v1"
+const ReportSchemaV2 = "tetra.memory-report.v2"
+
+const (
+	ReportBudgetFinite             = "finite"
+	ReportBudgetUnlimited          = "unlimited"
+	reportMaxExactJSONInt          = uint64(1<<53 - 1)
+	reportTaskBudgetBytesV2        = uint64(16 * 1024 * 1024)
+	reportActorBudgetBytesV2       = uint64(8_650_752)
+	reportRequestBudgetBytesV2     = uint64(1024 * 1024)
+	reportIslandCapacityMaxBytesV2 = uint64(2_147_483_631)
+)
 
 type Report struct {
-	SchemaVersion string      `json:"schema_version"`
-	Rows          []ReportRow `json:"rows"`
+	BudgetRollup    ReportBudgetRollup    `json:"budget_rollup"`
+	DomainSummaries []ReportDomainSummary `json:"domain_summaries"`
+	Rows            []ReportRow           `json:"rows"`
+	SchemaVersion   string                `json:"schema_version"`
+}
+
+type ReportDomainSummary struct {
+	BudgetBytes   uint64     `json:"budget_bytes"`
+	BudgetMode    string     `json:"budget_mode"`
+	DomainID      string     `json:"domain_id"`
+	DomainKind    DomainKind `json:"domain_kind"`
+	DomainOwnerID string     `json:"domain_owner_id"`
+	RowCount      int        `json:"row_count"`
+}
+
+type ReportBudgetRollup struct {
+	FiniteBudgetBytesSum uint64 `json:"finite_budget_bytes_sum"`
+	UnlimitedDomainCount uint64 `json:"unlimited_domain_count"`
 }
 
 type ReportRow struct {
@@ -39,6 +67,8 @@ type ReportRow struct {
 	DomainKind                  DomainKind      `json:"domain_kind,omitempty"`
 	DomainID                    string          `json:"domain_id,omitempty"`
 	DomainOwnerID               string          `json:"domain_owner_id,omitempty"`
+	BudgetMode                  string          `json:"budget_mode,omitempty"`
+	BudgetBytes                 *uint64         `json:"budget_bytes,omitempty"`
 	TransferKind                TransferKind    `json:"transfer_kind,omitempty"`
 	TransferProofID             string          `json:"transfer_proof_id,omitempty"`
 	SourceConsumed              bool            `json:"source_consumed,omitempty"`
@@ -86,18 +116,23 @@ type ReportRow struct {
 }
 
 func BuildReportFromGraph(graph *Graph) Report {
-	report := Report{SchemaVersion: ReportSchemaV1}
+	report := Report{SchemaVersion: ReportSchemaV2, Rows: []ReportRow{}}
 	if graph == nil {
+		populateReportDomainProjection(&report)
 		return report
 	}
 	for _, fact := range graph.Facts() {
 		report.Rows = append(report.Rows, rowFromFact(fact))
 	}
 	sortReportRows(report.Rows)
+	populateReportDomainProjection(&report)
 	return report
 }
 
 func ValidateReportJSON(raw []byte) error {
+	if err := validateReportJSONTokens(raw); err != nil {
+		return err
+	}
 	var report Report
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -110,20 +145,138 @@ func ValidateReportJSON(raw []byte) error {
 		}
 		return fmt.Errorf("trailing data after memory report JSON: %w", err)
 	}
-	return ValidateReport(report)
+	if err := ValidateReport(report); err != nil {
+		return err
+	}
+	canonical, err := MarshalReportCanonical(report)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(raw, canonical) {
+		return errors.New("memory report is not exact canonical LF-terminated JSON")
+	}
+	return nil
+}
+
+func validateReportJSONTokens(raw []byte) error {
+	if len(raw) == 0 || !utf8.Valid(raw) {
+		return errors.New("memory report must be nonempty valid UTF-8 JSON")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := validateReportJSONValue(decoder); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		if err == nil {
+			return errors.New("trailing data after memory report JSON")
+		}
+		return fmt.Errorf("trailing data after memory report JSON: %w", err)
+	}
+	return nil
+}
+
+func validateReportJSONValue(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	switch value := token.(type) {
+	case json.Number:
+		text := value.String()
+		if text == "" || strings.ContainsAny(text, "-.eE") ||
+			(len(text) > 1 && text[0] == '0') {
+			return fmt.Errorf("memory report number %q is not a canonical nonnegative integer", text)
+		}
+		parsed, err := strconv.ParseUint(text, 10, 64)
+		if err != nil || parsed > reportMaxExactJSONInt {
+			return fmt.Errorf("memory report number %q exceeds exact JSON integer range", text)
+		}
+	case json.Delim:
+		switch value {
+		case '[':
+			for decoder.More() {
+				if err := validateReportJSONValue(decoder); err != nil {
+					return err
+				}
+			}
+			closing, err := decoder.Token()
+			if err != nil || closing != json.Delim(']') {
+				return fmt.Errorf("invalid memory report array: %w", err)
+			}
+		case '{':
+			seen := map[string]bool{}
+			for decoder.More() {
+				keyToken, err := decoder.Token()
+				if err != nil {
+					return err
+				}
+				key, ok := keyToken.(string)
+				if !ok {
+					return errors.New("memory report object key is not a string")
+				}
+				if seen[key] {
+					return fmt.Errorf("memory report contains duplicate key %q", key)
+				}
+				seen[key] = true
+				if err := validateReportJSONValue(decoder); err != nil {
+					return err
+				}
+			}
+			closing, err := decoder.Token()
+			if err != nil || closing != json.Delim('}') {
+				return fmt.Errorf("invalid memory report object: %w", err)
+			}
+		default:
+			return fmt.Errorf("unexpected memory report delimiter %q", value)
+		}
+	}
+	return nil
+}
+
+// MarshalReportCanonical emits the exact report-v2 wire form. Object keys are
+// lexicographic, arrays retain their validated order, and one LF terminates the
+// compact UTF-8 JSON document.
+func MarshalReportCanonical(report Report) ([]byte, error) {
+	if err := ValidateReport(report); err != nil {
+		return nil, err
+	}
+	intermediate, err := json.Marshal(report)
+	if err != nil {
+		return nil, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(intermediate))
+	decoder.UseNumber()
+	var generic any
+	if err := decoder.Decode(&generic); err != nil {
+		return nil, err
+	}
+	var output bytes.Buffer
+	encoder := json.NewEncoder(&output)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(generic); err != nil {
+		return nil, err
+	}
+	return output.Bytes(), nil
 }
 
 func ValidateReport(report Report) error {
 	var issues []string
-	if report.SchemaVersion != ReportSchemaV1 {
+	if report.SchemaVersion != ReportSchemaV2 {
 		issues = append(
 			issues,
 			fmt.Sprintf(
 				"schema_version is %q, want %q",
 				report.SchemaVersion,
-				ReportSchemaV1,
+				ReportSchemaV2,
 			),
 		)
+	}
+	if report.Rows == nil {
+		issues = append(issues, "rows must be a present JSON array")
+	}
+	if report.DomainSummaries == nil {
+		issues = append(issues, "domain_summaries must be a present JSON array")
 	}
 	if len(report.Rows) == 0 {
 		issues = append(issues, "rows are required")
@@ -131,6 +284,19 @@ func ValidateReport(report Report) error {
 	for i, row := range report.Rows {
 		issues = append(issues, validateReportRow(i, row)...)
 	}
+	expectedSummaries, expectedRollup, projectionErr := reportDomainProjection(report.Rows)
+	if projectionErr != nil {
+		issues = append(issues, projectionErr.Error())
+	}
+	issues = append(
+		issues,
+		validateReportDomainProjection(
+			report.DomainSummaries,
+			report.BudgetRollup,
+			expectedSummaries,
+			expectedRollup,
+		)...,
+	)
 	if index, previous, current, ok := firstNonDeterministicReportRow(report.Rows); ok {
 		issues = append(
 			issues,
@@ -282,6 +448,7 @@ func rowFromFact(fact Fact) ReportRow {
 		level = ClaimRejected
 		status = ValidatorFail
 	}
+	budgetMode, budgetBytes := reportBudgetForFact(fact)
 	return ReportRow{
 		ProgramID:                   fact.ProgramID,
 		FunctionID:                  fact.FunctionID,
@@ -304,6 +471,8 @@ func rowFromFact(fact Fact) ReportRow {
 		DomainKind:                  fact.DomainKind,
 		DomainID:                    fact.DomainID,
 		DomainOwnerID:               fact.DomainOwnerID,
+		BudgetMode:                  budgetMode,
+		BudgetBytes:                 budgetBytes,
 		TransferKind:                fact.TransferKind,
 		TransferProofID:             fact.TransferProofID,
 		SourceConsumed:              fact.SourceConsumed,
@@ -349,6 +518,151 @@ func rowFromFact(fact Fact) ReportRow {
 		NormalBuildCheck:            fact.NormalBuildCheck,
 		Reason:                      fact.Reason,
 	}
+}
+
+func reportBudgetForFact(fact Fact) (string, *uint64) {
+	if strings.TrimSpace(fact.DomainID) == "" {
+		return "", nil
+	}
+	mode := strings.TrimSpace(fact.BudgetMode)
+	if fact.BudgetBytes == nil {
+		return mode, nil
+	}
+	return mode, optionalReportUint64(*fact.BudgetBytes)
+}
+
+func optionalReportUint64(value uint64) *uint64 {
+	copy := value
+	return &copy
+}
+
+func populateReportDomainProjection(report *Report) {
+	if report == nil {
+		return
+	}
+	summaries, rollup, _ := reportDomainProjection(report.Rows)
+	report.DomainSummaries = summaries
+	report.BudgetRollup = rollup
+}
+
+func reportDomainProjection(
+	rows []ReportRow,
+) ([]ReportDomainSummary, ReportBudgetRollup, error) {
+	summaries := map[string]ReportDomainSummary{
+		"domain:process": {
+			DomainID:      "domain:process",
+			DomainKind:    DomainProcess,
+			DomainOwnerID: "current",
+			BudgetMode:    ReportBudgetUnlimited,
+			BudgetBytes:   0,
+		},
+	}
+	var issues []string
+	for index, row := range rows {
+		domainID := strings.TrimSpace(row.DomainID)
+		if domainID == "" {
+			continue
+		}
+		if row.BudgetBytes == nil {
+			issues = append(issues, fmt.Sprintf("row %d: domain budget is absent", index))
+			continue
+		}
+		candidate := ReportDomainSummary{
+			BudgetBytes:   *row.BudgetBytes,
+			BudgetMode:    row.BudgetMode,
+			DomainID:      domainID,
+			DomainKind:    row.DomainKind,
+			DomainOwnerID: row.DomainOwnerID,
+			RowCount:      1,
+		}
+		if domainID == "domain:process" {
+			candidate.DomainKind = DomainProcess
+			candidate.DomainOwnerID = "current"
+		}
+		current, exists := summaries[domainID]
+		if !exists {
+			summaries[domainID] = candidate
+			continue
+		}
+		if current.DomainKind != candidate.DomainKind ||
+			current.DomainOwnerID != candidate.DomainOwnerID ||
+			current.BudgetMode != candidate.BudgetMode ||
+			current.BudgetBytes != candidate.BudgetBytes {
+			issues = append(
+				issues,
+				fmt.Sprintf("row %d: domain %q identity or budget drift", index, domainID),
+			)
+			continue
+		}
+		current.RowCount++
+		summaries[domainID] = current
+	}
+	ids := make([]string, 0, len(summaries))
+	for id := range summaries {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]ReportDomainSummary, 0, len(ids))
+	var rollup ReportBudgetRollup
+	for _, id := range ids {
+		summary := summaries[id]
+		out = append(out, summary)
+		switch summary.BudgetMode {
+		case ReportBudgetUnlimited:
+			rollup.UnlimitedDomainCount++
+		case ReportBudgetFinite:
+			if rollup.FiniteBudgetBytesSum > reportMaxExactJSONInt ||
+				summary.BudgetBytes > reportMaxExactJSONInt-rollup.FiniteBudgetBytesSum {
+				issues = append(issues, "finite domain budget rollup overflows exact JSON range")
+				continue
+			}
+			rollup.FiniteBudgetBytesSum += summary.BudgetBytes
+		}
+	}
+	if len(issues) > 0 {
+		return out, rollup, errors.New(strings.Join(issues, "; "))
+	}
+	return out, rollup, nil
+}
+
+func validateReportDomainProjection(
+	gotSummaries []ReportDomainSummary,
+	gotRollup ReportBudgetRollup,
+	wantSummaries []ReportDomainSummary,
+	wantRollup ReportBudgetRollup,
+) []string {
+	var issues []string
+	if len(gotSummaries) != len(wantSummaries) {
+		issues = append(
+			issues,
+			fmt.Sprintf(
+				"domain_summaries count is %d, want %d",
+				len(gotSummaries),
+				len(wantSummaries),
+			),
+		)
+	} else {
+		for index := range wantSummaries {
+			if gotSummaries[index] != wantSummaries[index] {
+				issues = append(
+					issues,
+					fmt.Sprintf(
+						"domain_summaries[%d] mismatch got %+v want %+v",
+						index,
+						gotSummaries[index],
+						wantSummaries[index],
+					),
+				)
+			}
+		}
+	}
+	if gotRollup != wantRollup {
+		issues = append(
+			issues,
+			fmt.Sprintf("budget_rollup mismatch got %+v want %+v", gotRollup, wantRollup),
+		)
+	}
+	return issues
 }
 
 func graphFactsOrNil(graph *Graph) []Fact {
@@ -499,6 +813,19 @@ func validateReportProjectionRow(
 		row.DomainOwnerID,
 		expected.DomainOwnerID,
 	)
+	issues = appendProjectionMismatch(
+		issues,
+		index,
+		"budget_mode",
+		row.BudgetMode,
+		expected.BudgetMode,
+	)
+	if !sameOptionalUint64(row.BudgetBytes, expected.BudgetBytes) {
+		issues = append(
+			issues,
+			fmt.Sprintf("row %d: budget_bytes projection mismatch", index),
+		)
+	}
 	issues = appendProjectionMismatch(
 		issues,
 		index,
@@ -847,6 +1174,13 @@ func sameOptionalInt(got *int, want *int) bool {
 	return *got == *want
 }
 
+func sameOptionalUint64(got *uint64, want *uint64) bool {
+	if got == nil || want == nil {
+		return got == nil && want == nil
+	}
+	return *got == *want
+}
+
 func cloneOptionalUint32(value *uint32) *uint32 {
 	if value == nil {
 		return nil
@@ -971,6 +1305,7 @@ func validateReportRow(index int, row ReportRow) []string {
 	if strings.TrimSpace(row.IslandID) != "" && strings.TrimSpace(row.BaseID) == "" {
 		issues = append(issues, prefix+": island_id requires base_id")
 	}
+	issues = append(issues, validateReportRowBudget(index, row)...)
 	if dynamicRawRuntimeCheckCostDisallowed(row.Claim, row.CostClass) {
 		issues = append(
 			issues,
@@ -1269,6 +1604,111 @@ func validateReportRow(index int, row ReportRow) []string {
 		)
 	}
 	return issues
+}
+
+func validateReportRowBudget(index int, row ReportRow) []string {
+	prefix := fmt.Sprintf("row %d", index)
+	domainID := strings.TrimSpace(row.DomainID)
+	if domainID == "" {
+		var issues []string
+		if row.BudgetMode != "" {
+			issues = append(issues, prefix+": domain_id absent forbids budget_mode")
+		}
+		if row.BudgetBytes != nil {
+			issues = append(issues, prefix+": domain_id absent forbids budget_bytes")
+		}
+		return issues
+	}
+	var issues []string
+	if domainID != row.DomainID {
+		issues = append(issues, prefix+": domain_id must be trimmed")
+	}
+	if row.DomainKind == "" {
+		issues = append(issues, prefix+": domain_id requires domain_kind")
+	} else if !KnownDomainKind(string(row.DomainKind)) {
+		issues = append(issues, prefix+": unknown domain_kind")
+	} else if !strings.HasPrefix(domainID, "domain:"+string(row.DomainKind)+":") &&
+		domainID != "domain:"+string(row.DomainKind) {
+		issues = append(issues, prefix+": domain_id and domain_kind mismatch")
+	}
+	if strings.TrimSpace(row.DomainOwnerID) == "" {
+		issues = append(issues, prefix+": domain_id requires domain_owner_id")
+	} else if row.DomainOwnerID != strings.TrimSpace(row.DomainOwnerID) {
+		issues = append(issues, prefix+": domain_owner_id must be trimmed")
+	}
+	if row.BudgetMode == "" {
+		issues = append(issues, prefix+": domain_id requires budget_mode")
+	}
+	if row.BudgetBytes == nil {
+		issues = append(issues, prefix+": domain_id requires budget_bytes")
+		return issues
+	}
+	budget := *row.BudgetBytes
+	if budget > reportMaxExactJSONInt {
+		issues = append(issues, prefix+": budget_bytes exceeds exact JSON integer range")
+	}
+	process := domainID == "domain:process" || row.DomainKind == DomainProcess
+	if process {
+		if domainID != "domain:process" || row.DomainKind != DomainProcess {
+			issues = append(issues, prefix+": process domain id/kind mismatch")
+		}
+		if row.DomainOwnerID != "current" {
+			issues = append(issues, prefix+": process domain_owner_id must be current")
+		}
+		if row.BudgetMode != ReportBudgetUnlimited || budget != 0 {
+			issues = append(issues, prefix+": process budget must be unlimited with zero bytes")
+		}
+		return issues
+	}
+	domainOwnerPrefix := "domain:" + string(row.DomainKind) + ":"
+	if !strings.HasPrefix(domainID, domainOwnerPrefix) {
+		issues = append(issues, prefix+": nonprocess domain_id requires typed owner identity")
+	} else if strings.TrimPrefix(domainID, domainOwnerPrefix) != row.DomainOwnerID {
+		issues = append(issues, prefix+": domain_id and domain_owner_id mismatch")
+	}
+	if row.BudgetMode != ReportBudgetFinite {
+		issues = append(issues, prefix+": nonprocess budget_mode must be finite")
+	}
+	switch row.DomainKind {
+	case DomainTask:
+		if budget != reportTaskBudgetBytesV2 {
+			issues = append(issues, prefix+": task budget_bytes differs from MemoryDomainSlotV2")
+		}
+	case DomainActor:
+		if budget != reportActorBudgetBytesV2 {
+			issues = append(issues, prefix+": actor budget_bytes differs from MemoryDomainSlotV2")
+		}
+	case DomainRequest:
+		if budget != reportRequestBudgetBytesV2 {
+			issues = append(issues, prefix+": request budget_bytes differs from MemoryDomainSlotV2")
+		}
+	case DomainIsland:
+		if budget > reportIslandCapacityMaxBytesV2 {
+			issues = append(issues, prefix+": Island budget_bytes exceeds MemoryDomainSlotV2 capacity")
+		}
+		if !authenticatedIslandReportRow(row) {
+			issues = append(issues, prefix+": Island budget requires authenticated Island identity")
+		}
+	}
+	if budget == 0 && !authenticatedZeroCapacityIslandReportRow(row) {
+		issues = append(
+			issues,
+			prefix+": finite zero budget requires an authenticated zero-capacity Island domain",
+		)
+	}
+	return issues
+}
+
+func authenticatedZeroCapacityIslandReportRow(row ReportRow) bool {
+	return row.DomainKind == DomainIsland && authenticatedIslandReportRow(row)
+}
+
+func authenticatedIslandReportRow(row ReportRow) bool {
+	return strings.HasPrefix(strings.TrimSpace(row.DomainID), "domain:island:") &&
+		strings.TrimSpace(row.DomainOwnerID) != "" &&
+		strings.TrimSpace(row.IslandID) != "" &&
+		row.Epoch > 0 &&
+		strings.TrimSpace(row.BaseID) != ""
 }
 
 func validateReleaseReportRow(row ReportRow) error {

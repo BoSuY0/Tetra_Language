@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -91,24 +92,25 @@ type GlobalDecl struct {
 }
 
 type FuncDecl struct {
-	Pos             Position
-	Name            string
-	ExportName      string
-	Public          bool
-	Synthetic       bool
-	Closure         bool
-	Async           bool
-	ExtensionOf     string
-	TypeParams      []string
-	TypeParamBounds []TypeParamBound
-	ReturnType      TypeRef
-	ReturnOwnership string
-	Throws          TypeRef
-	HasThrows       bool
-	Params          []ParamDecl
-	Uses            []string
-	SemanticClauses []SemanticClause
-	Body            []Stmt
+	Pos                  Position
+	Name                 string
+	ExportName           string
+	SurfaceTextIntrinsic string
+	Public               bool
+	Synthetic            bool
+	Closure              bool
+	Async                bool
+	ExtensionOf          string
+	TypeParams           []string
+	TypeParamBounds      []TypeParamBound
+	ReturnType           TypeRef
+	ReturnOwnership      string
+	Throws               TypeRef
+	HasThrows            bool
+	Params               []ParamDecl
+	Uses                 []string
+	SemanticClauses      []SemanticClause
+	Body                 []Stmt
 }
 
 type TestDecl struct {
@@ -584,13 +586,104 @@ func (s *ExprStmt) Pos() Position {
 }
 
 type NumberExpr struct {
-	At    Position
-	Value int32
+	At      Position
+	Literal IntegerLiteralV1
 }
 
 func (e *NumberExpr) exprNode() {}
 func (e *NumberExpr) Pos() Position {
 	return e.At
+}
+
+// IntegerLiteralSuffixV1 is the closed suffix vocabulary of the v1 lexer.
+// Suffix meaning is checked by the scalar semantics successor; the frontend
+// records it without narrowing the literal magnitude.
+type IntegerLiteralSuffixV1 uint8
+
+const (
+	IntegerLiteralSuffixNone IntegerLiteralSuffixV1 = iota
+	IntegerLiteralSuffixI64
+	IntegerLiteralSuffixU32
+)
+
+func (s IntegerLiteralSuffixV1) String() string {
+	switch s {
+	case IntegerLiteralSuffixNone:
+		return ""
+	case IntegerLiteralSuffixI64:
+		return "i64"
+	case IntegerLiteralSuffixU32:
+		return "u32"
+	default:
+		return ""
+	}
+}
+
+// IntegerLiteralV1 is the target-independent integer literal AST. The source
+// spelling is retained only so diagnostics can quote it; semantic and cache
+// identities must use SemanticIdentity instead.
+type IntegerLiteralV1 struct {
+	BaseU8                             uint8
+	MagnitudeU64                       uint64
+	Suffix                             IntegerLiteralSuffixV1
+	OriginalSpellingForDiagnosticsOnly string
+}
+
+type IntegerLiteralSemanticIdentityV1 struct {
+	MagnitudeU64 uint64
+	Suffix       IntegerLiteralSuffixV1
+}
+
+func (l IntegerLiteralV1) SemanticIdentity() IntegerLiteralSemanticIdentityV1 {
+	return IntegerLiteralSemanticIdentityV1{
+		MagnitudeU64: l.MagnitudeU64,
+		Suffix:       l.Suffix,
+	}
+}
+
+func (l IntegerLiteralV1) CanonicalSpelling() string {
+	base := int(l.BaseU8)
+	prefix := ""
+	switch base {
+	case 2:
+		prefix = "0b"
+	case 16:
+		prefix = "0x"
+	default:
+		base = 10
+	}
+	return prefix + strconv.FormatUint(l.MagnitudeU64, base) + l.Suffix.String()
+}
+
+func NewDecimalNumberExpr(at Position, magnitude uint64) *NumberExpr {
+	return &NumberExpr{
+		At: at,
+		Literal: IntegerLiteralV1{
+			BaseU8:       10,
+			MagnitudeU64: magnitude,
+		},
+	}
+}
+
+func (e *NumberExpr) Int32Value() (int32, bool) {
+	if e == nil || e.Literal.Suffix != IntegerLiteralSuffixNone ||
+		e.Literal.MagnitudeU64 > uint64(^uint32(0)>>1) {
+		return 0, false
+	}
+	return int32(e.Literal.MagnitudeU64), true
+}
+
+func (e *NumberExpr) Int64Value() (int64, bool) {
+	if e == nil || e.Literal.Suffix != IntegerLiteralSuffixNone ||
+		e.Literal.MagnitudeU64 > uint64(^uint64(0)>>1) {
+		return 0, false
+	}
+	return int64(e.Literal.MagnitudeU64), true
+}
+
+func (e *NumberExpr) IsUnsuffixedMagnitude(magnitude uint64) bool {
+	return e != nil && e.Literal.Suffix == IntegerLiteralSuffixNone &&
+		e.Literal.MagnitudeU64 == magnitude
 }
 
 type BoolLitExpr struct {
@@ -808,6 +901,7 @@ func itoa(v int) string {
 // ---- diagnostics.go ----
 
 const DiagnosticCodeParse = "TETRA0001"
+const DiagnosticCodeSurfaceTextSealedV1 = "TETRA2704"
 
 type Diagnostic struct {
 	Code     string
@@ -862,6 +956,14 @@ func diagnosticErrorf(pos Position, format string, args ...interface{}) error {
 		Column:   pos.Col,
 		Severity: "error",
 		Hint:     hintForDiagnosticMessage(msg),
+	}}
+}
+
+func diagnosticCodeErrorf(code string, pos Position, format string, args ...interface{}) error {
+	msg := fmt.Sprintf(format, args...)
+	return &DiagnosticError{Info: Diagnostic{
+		Code: code, Message: msg, File: pos.File, Line: pos.Line, Column: pos.Col,
+		Severity: "error", Hint: hintForDiagnosticMessage(msg),
 	}}
 }
 
@@ -1249,11 +1351,13 @@ const (
 )
 
 type token struct {
-	typ TokenType
-	pos Position
-	lit string
-	str []byte
-	num int64
+	typ         TokenType
+	pos         Position
+	lit         string
+	str         []byte
+	integer     IntegerLiteralV1
+	startOffset int
+	endOffset   int
 }
 
 type lexer struct {
@@ -1373,17 +1477,7 @@ func (l *lexer) nextToken() (token, error) {
 	}
 
 	if isDigit(ch) {
-		start := l.idx
-		l.advance()
-		for l.idx < len(l.src) && isDigit(l.peek()) {
-			l.advance()
-		}
-		lit := string(l.src[start:l.idx])
-		val, err := strconv.ParseInt(lit, 10, 64)
-		if err != nil {
-			return token{}, l.errorf(pos, "invalid number: %s", lit)
-		}
-		return token{typ: TokenNumber, pos: pos, lit: lit, num: val}, nil
+		return l.readIntegerLiteral(pos)
 	}
 
 	switch ch {
@@ -1567,6 +1661,154 @@ func (l *lexer) readString() (token, error) {
 	return token{typ: TokenString, pos: pos, lit: string(out), str: out}, nil
 }
 
+func (l *lexer) readIntegerLiteral(pos Position) (token, error) {
+	start := l.idx
+	for l.idx < len(l.src) && isIntegerLiteralCandidate(l.peek()) {
+		l.advance()
+	}
+	spelling := string(l.src[start:l.idx])
+	if strings.Contains(spelling, "_") {
+		return token{}, l.errorf(
+			pos,
+			"integer literal %q uses a digit separator; digit separators are forbidden",
+			spelling,
+		)
+	}
+	if strings.HasPrefix(spelling, "0X") || strings.HasPrefix(spelling, "0B") {
+		return token{}, l.errorf(
+			pos,
+			"integer literal %q prefix must be lowercase 0x or 0b",
+			spelling,
+		)
+	}
+
+	base := uint8(10)
+	digitKind := "decimal"
+	digitsAndSuffix := spelling
+	if strings.HasPrefix(spelling, "0x") {
+		base = 16
+		digitKind = "hexadecimal"
+		digitsAndSuffix = spelling[2:]
+	} else if strings.HasPrefix(spelling, "0b") {
+		base = 2
+		digitKind = "binary"
+		digitsAndSuffix = spelling[2:]
+	}
+
+	suffix := IntegerLiteralSuffixNone
+	digits := digitsAndSuffix
+	switch {
+	case strings.HasSuffix(digitsAndSuffix, "i64"):
+		suffix = IntegerLiteralSuffixI64
+		digits = strings.TrimSuffix(digitsAndSuffix, "i64")
+	case strings.HasSuffix(digitsAndSuffix, "u32"):
+		suffix = IntegerLiteralSuffixU32
+		digits = strings.TrimSuffix(digitsAndSuffix, "u32")
+	default:
+		lower := strings.ToLower(digitsAndSuffix)
+		if strings.HasSuffix(lower, "i64") || strings.HasSuffix(lower, "u32") {
+			return token{}, l.errorf(
+				pos,
+				"integer literal %q suffix must be lowercase i64 or u32",
+				spelling,
+			)
+		}
+	}
+
+	if digits == "" {
+		return token{}, l.errorf(
+			pos,
+			"integer literal %q requires at least one %s digit",
+			spelling,
+			digitKind,
+		)
+	}
+	for i := 0; i < len(digits); i++ {
+		if integerDigitValidForBase(digits[i], base) {
+			continue
+		}
+		invalidTail := digits[i:]
+		if isASCIIAlpha(digits[i]) &&
+			(base == 10 || (i > 0 && len(invalidTail) > 1)) {
+			return token{}, l.errorf(
+				pos,
+				"invalid integer literal suffix %q in %q; expected i64 or u32",
+				invalidTail,
+				spelling,
+			)
+		}
+		return token{}, l.errorf(
+			pos,
+			"invalid %s digit %q in integer literal %q",
+			digitKind,
+			digits[i],
+			spelling,
+		)
+	}
+
+	magnitude, err := strconv.ParseUint(digits, int(base), 64)
+	if err != nil {
+		if numErr, ok := err.(*strconv.NumError); ok && numErr.Err == strconv.ErrRange {
+			return token{}, l.errorf(
+				pos,
+				"integer literal %q exceeds UINT64_MAX",
+				spelling,
+			)
+		}
+		return token{}, l.errorf(pos, "invalid integer literal %q", spelling)
+	}
+	literal := IntegerLiteralV1{
+		BaseU8:                             base,
+		MagnitudeU64:                       magnitude,
+		Suffix:                             suffix,
+		OriginalSpellingForDiagnosticsOnly: spelling,
+	}
+	return token{
+		typ:         TokenNumber,
+		pos:         pos,
+		lit:         spelling,
+		integer:     literal,
+		startOffset: start,
+		endOffset:   l.idx,
+	}, nil
+}
+
+// IntegerLiteralCacheIdentityV1 removes spelling and base choices from the
+// source preimage used by compiler caches while preserving every non-literal
+// byte. It deliberately uses decimal semantic identities, not formatter
+// spellings, because base is a presentation choice.
+func IntegerLiteralCacheIdentityV1(src []byte, filename string) ([]byte, error) {
+	l := newLexer(src, filename)
+	var out bytes.Buffer
+	cursor := 0
+	for {
+		tok, err := l.nextToken()
+		if err != nil {
+			return nil, err
+		}
+		if tok.typ == TokenEOF {
+			break
+		}
+		if tok.typ != TokenNumber {
+			continue
+		}
+		if tok.startOffset < cursor || tok.endOffset < tok.startOffset ||
+			tok.endOffset > len(src) {
+			return nil, diagnosticErrorf(
+				tok.pos,
+				"invalid integer literal cache-identity source span",
+			)
+		}
+		out.Write(src[cursor:tok.startOffset])
+		identity := tok.integer.SemanticIdentity()
+		out.WriteString(strconv.FormatUint(identity.MagnitudeU64, 10))
+		out.WriteString(identity.Suffix.String())
+		cursor = tok.endOffset
+	}
+	out.Write(src[cursor:])
+	return out.Bytes(), nil
+}
+
 func (l *lexer) skipSpaceAndComments() error {
 	for {
 		if l.idx >= len(l.src) {
@@ -1644,6 +1886,25 @@ func (l *lexer) errorf(pos Position, format string, args ...interface{}) error {
 
 func isIdentStart(ch byte) bool {
 	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_'
+}
+
+func isIntegerLiteralCandidate(ch byte) bool {
+	return isDigit(ch) || isASCIIAlpha(ch) || ch == '_'
+}
+
+func isASCIIAlpha(ch byte) bool {
+	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+}
+
+func integerDigitValidForBase(ch byte, base uint8) bool {
+	switch base {
+	case 2:
+		return ch == '0' || ch == '1'
+	case 16:
+		return isHexDigit(ch)
+	default:
+		return isDigit(ch)
+	}
 }
 
 func isIdentPart(ch byte) bool {
@@ -1746,7 +2007,290 @@ func parsePreparedSource(
 	}
 	file.Path = filename
 	file.Src = append([]byte(nil), raw...)
+	if err := validateSurfaceTextIntrinsicModuleV1(file); err != nil {
+		return nil, err
+	}
 	return file, nil
+}
+
+var surfaceTextIntrinsicNamesV1 = map[string]struct{}{
+	"core.surface_text_open_v1":                   {},
+	"core.surface_text_close_v1":                  {},
+	"core.surface_text_state_v1":                  {},
+	"core.surface_text_focus_v1":                  {},
+	"core.surface_text_selection_v1":              {},
+	"core.surface_text_move_v1":                   {},
+	"core.surface_text_mutate_v1#INSERT":          {},
+	"core.surface_text_mutate_v1#REPLACE":         {},
+	"core.surface_text_mutate_v1#DELETE_BACKWARD": {},
+	"core.surface_text_mutate_v1#DELETE_FORWARD":  {},
+	"core.surface_text_mutate_v1#UNDO":            {},
+	"core.surface_text_mutate_v1#REDO":            {},
+	"core.surface_text_copy_utf8_v1":              {},
+	"core.surface_text_layout_start_v1":           {},
+	"core.surface_text_layout_poll_v1":            {},
+	"core.surface_text_layout_cancel_v1":          {},
+	"core.surface_text_input_apply_v1":            {},
+	"core.surface_text_clipboard_v1#COPY":         {},
+	"core.surface_text_clipboard_v1#CUT":          {},
+	"core.surface_text_clipboard_v1#PASTE":        {},
+}
+
+type surfaceTextIntrinsicContractV1 struct {
+	registry string
+	name     string
+	public   bool
+	params   []string
+	result   string
+	uses     []string
+}
+
+var surfaceTextIntrinsicContractsV1 = []surfaceTextIntrinsicContractV1{
+	{
+		"core.surface_text_open_v1", "open", true,
+		[]string{
+			"window:borrow:surface.Surface", "initial_utf8:borrow:[]u8",
+			"config::TextEditorConfig", "accessibility_name:borrow:String",
+		},
+		"TextOpenResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_close_v1", "close", true,
+		[]string{"editor:consume:text.editor"}, "TextCloseResult",
+		[]string{"effects.memory", "capability", "io", "privacy"},
+	},
+	{
+		"core.surface_text_state_v1", "state", true,
+		[]string{"editor:borrow:text.editor"}, "TextStateResult", []string{"privacy"},
+	},
+	{
+		"core.surface_text_focus_v1", "set_focus", true,
+		[]string{"editor:inout:text.editor", "focused::Bool"}, "TextMutationResult",
+		[]string{"effects.memory", "capability", "io", "privacy"},
+	},
+	{
+		"core.surface_text_selection_v1", "set_selection", true,
+		[]string{"editor:inout:text.editor", "selection::TextSelection"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_move_v1", "move", true,
+		[]string{"editor:inout:text.editor", "motion::TextMotion", "extend::Bool"},
+		"TextMutationResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#INSERT", "insert", true,
+		[]string{"editor:inout:text.editor", "utf8:borrow:[]u8"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#REPLACE", "replace", true,
+		[]string{
+			"editor:inout:text.editor", "selection::TextSelection", "utf8:borrow:[]u8",
+		},
+		"TextMutationResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#DELETE_BACKWARD", "delete_backward", true,
+		[]string{"editor:inout:text.editor"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#DELETE_FORWARD", "delete_forward", true,
+		[]string{"editor:inout:text.editor"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#UNDO", "undo", true,
+		[]string{"editor:inout:text.editor"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_mutate_v1#REDO", "redo", true,
+		[]string{"editor:inout:text.editor"}, "TextMutationResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_copy_utf8_v1", "copy_utf8", true,
+		[]string{
+			"editor:borrow:text.editor", "selection::TextSelection", "out:inout:[]u8",
+		},
+		"TextReadResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_layout_start_v1", "layout_start", true,
+		[]string{"editor:inout:text.editor", "spec::TextLayoutSpec"}, "TextLayoutStartResult",
+		[]string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_layout_poll_v1", "layout_poll", true,
+		[]string{"editor:inout:text.editor", "job:consume:text.layout_job"},
+		"TextLayoutPollResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_layout_cancel_v1", "layout_cancel", true,
+		[]string{"editor:inout:text.editor", "job:consume:text.layout_job"},
+		"TextMutationResult", []string{"effects.memory", "privacy"},
+	},
+	{
+		"core.surface_text_input_apply_v1", "apply_input", false,
+		[]string{"editor:inout:text.editor", "event:consume:text.input_event"}, "TextInputResult",
+		[]string{"effects.memory", "capability", "io", "privacy"},
+	},
+	{
+		"core.surface_text_clipboard_v1#COPY", "clipboard_copy", true,
+		[]string{"editor:inout:text.editor", "gesture:consume:surface.user_gesture"},
+		"TextMutationResult", []string{"effects.memory", "capability", "io", "privacy"},
+	},
+	{
+		"core.surface_text_clipboard_v1#CUT", "clipboard_cut", true,
+		[]string{"editor:inout:text.editor", "gesture:consume:surface.user_gesture"},
+		"TextMutationResult", []string{"effects.memory", "capability", "io", "privacy"},
+	},
+	{
+		"core.surface_text_clipboard_v1#PASTE", "clipboard_paste", true,
+		[]string{"editor:inout:text.editor", "gesture:consume:surface.user_gesture"},
+		"TextMutationResult", []string{"effects.memory", "capability", "io", "privacy"},
+	},
+}
+
+func validateSurfaceTextIntrinsicModuleV1(file *FileAST) error {
+	if file == nil {
+		return nil
+	}
+	count := 0
+	var position Position
+	for _, fn := range file.Funcs {
+		if fn == nil || fn.SurfaceTextIntrinsic == "" {
+			continue
+		}
+		count++
+		if position.Line == 0 {
+			position = fn.Pos
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	canonicalSuffix := filepath.ToSlash(filepath.Join("lib", "core", "widgets", "text_editor.tetra"))
+	cleanPath := filepath.ToSlash(filepath.Clean(file.Path))
+	pathMatches := cleanPath == canonicalSuffix || strings.HasSuffix(cleanPath, "/"+canonicalSuffix)
+	if file.Module != "lib.core.widgets.text_editor" || !pathMatches ||
+		count != len(surfaceTextIntrinsicContractsV1) ||
+		len(file.Funcs) != len(surfaceTextIntrinsicContractsV1) ||
+		len(file.Imports) != 1 || file.Imports[0].Path != "lib.core.surface" ||
+		file.Imports[0].Alias != "surface" || file.Imports[0].Public ||
+		len(file.Imports[0].Items) != 0 ||
+		len(file.Capsules)+len(file.States)+len(file.Views)+len(file.Actors)+
+			len(file.Protocols)+len(file.Extensions)+len(file.Impls)+len(file.Globals)+
+			len(file.Tests) != 0 {
+		return diagnosticCodeErrorf(
+			DiagnosticCodeSurfaceTextSealedV1,
+			position,
+			"sealed Surface Text intrinsic module identity or declaration count mismatch",
+		)
+	}
+	seen := make(map[string]struct{}, len(surfaceTextIntrinsicContractsV1))
+	for index, contract := range surfaceTextIntrinsicContractsV1 {
+		function := file.Funcs[index]
+		if _, duplicate := seen[function.SurfaceTextIntrinsic]; duplicate ||
+			!surfaceTextFunctionMatchesContractV1(function, contract) {
+			return diagnosticCodeErrorf(
+				DiagnosticCodeSurfaceTextSealedV1,
+				function.Pos,
+				"sealed Surface Text intrinsic descriptor mismatch at declaration %d",
+				index+1,
+			)
+		}
+		seen[function.SurfaceTextIntrinsic] = struct{}{}
+	}
+	if absolute, err := filepath.Abs(file.Path); err == nil {
+		if resolved, resolveErr := filepath.EvalSymlinks(absolute); resolveErr == nil &&
+			filepath.Clean(resolved) != filepath.Clean(absolute) {
+			return diagnosticCodeErrorf(
+				DiagnosticCodeSurfaceTextSealedV1,
+				position,
+				"sealed Surface Text standard-library path resolves through a symlink",
+			)
+		}
+	}
+	return nil
+}
+
+// IsVerifiedSurfaceTextIntrinsicModuleV1 reports whether file is the exact
+// sealed Surface Text standard-library source accepted by the parser.
+func IsVerifiedSurfaceTextIntrinsicModuleV1(file *FileAST) bool {
+	if file == nil {
+		return false
+	}
+	for _, function := range file.Funcs {
+		if function != nil && function.SurfaceTextIntrinsic != "" {
+			return validateSurfaceTextIntrinsicModuleV1(file) == nil
+		}
+	}
+	return false
+}
+
+func surfaceTextFunctionMatchesContractV1(
+	function *FuncDecl,
+	contract surfaceTextIntrinsicContractV1,
+) bool {
+	if function == nil || function.SurfaceTextIntrinsic != contract.registry ||
+		function.Name != contract.name || function.Public != contract.public ||
+		function.ExportName != "" || function.Async || function.HasThrows ||
+		function.ReturnOwnership != "" || len(function.TypeParams) != 0 ||
+		len(function.TypeParamBounds) != 0 || len(function.Body) != 0 ||
+		surfaceTextTypeKeyV1(function.ReturnType) != contract.result ||
+		len(function.Params) != len(contract.params) || len(function.Uses) != len(contract.uses) ||
+		len(function.SemanticClauses) != 1 || function.SemanticClauses[0].Name != "privacy" ||
+		function.SemanticClauses[0].Value != nil {
+		return false
+	}
+	for index, parameter := range function.Params {
+		got := parameter.Name + ":" + parameter.Ownership + ":" +
+			surfaceTextTypeKeyV1(parameter.Type)
+		if got != contract.params[index] {
+			return false
+		}
+	}
+	for index, use := range function.Uses {
+		if use != contract.uses[index] {
+			return false
+		}
+	}
+	return true
+}
+
+func surfaceTextTypeKeyV1(reference TypeRef) string {
+	switch reference.Kind {
+	case TypeRefNamed:
+		result := reference.Name
+		if len(reference.TypeArgs) != 0 {
+			arguments := make([]string, len(reference.TypeArgs))
+			for index, argument := range reference.TypeArgs {
+				arguments[index] = surfaceTextTypeKeyV1(argument)
+			}
+			result += "<" + strings.Join(arguments, ",") + ">"
+		}
+		return result
+	case TypeRefSlice:
+		if reference.Elem == nil {
+			return ""
+		}
+		return "[]" + surfaceTextTypeKeyV1(*reference.Elem)
+	case TypeRefArray:
+		if reference.Elem == nil {
+			return ""
+		}
+		return fmt.Sprintf("[%d]%s", reference.Len, surfaceTextTypeKeyV1(*reference.Elem))
+	case TypeRefOptional:
+		if reference.Elem == nil {
+			return ""
+		}
+		return surfaceTextTypeKeyV1(*reference.Elem) + "?"
+	default:
+		return ""
+	}
 }
 
 type parser struct {
@@ -1758,11 +2302,6 @@ type parser struct {
 	closureSeq            int
 	closureDecls          []*FuncDecl
 }
-
-const (
-	maxI32NumberLiteral = int64(1<<31 - 1)
-	minI32NumberLiteral = int32(-1 << 31)
-)
 
 func newParser(src []byte, filename string) (*parser, error) {
 	p := &parser{l: newLexer(src, filename)}
@@ -2977,6 +3516,7 @@ func (p *parser) parseViewDecl(public bool) (*ViewDecl, error) {
 
 func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 	exportName := ""
+	surfaceTextIntrinsic := ""
 	for p.cur.typ == TokenAt {
 		attrTok := p.cur
 		if err := p.next(); err != nil {
@@ -2986,7 +3526,7 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 		if err != nil {
 			return nil, err
 		}
-		if nameTok.lit != "export" {
+		if nameTok.lit != "export" && nameTok.lit != "surface_text_intrinsic" {
 			return nil, diagnosticErrorf(
 				attrTok.pos,
 				"unknown attribute '@%s'",
@@ -3003,14 +3543,43 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 		if _, err := p.expect(TokenRParen); err != nil {
 			return nil, err
 		}
-		if exportName != "" {
-			return nil, diagnosticErrorf(attrTok.pos, "duplicate @export attribute")
+		attributeValue := string(valTok.str)
+		if attributeValue == "" {
+			return nil, diagnosticErrorf(valTok.pos, "@%s name must not be empty", nameTok.lit)
 		}
-		exportName = string(valTok.str)
-		if exportName == "" {
-			return nil, diagnosticErrorf(valTok.pos, "@export name must not be empty")
+		if nameTok.lit == "export" {
+			if exportName != "" {
+				return nil, diagnosticErrorf(attrTok.pos, "duplicate @export attribute")
+			}
+			exportName = attributeValue
+		} else {
+			if surfaceTextIntrinsic != "" {
+				return nil, diagnosticCodeErrorf(
+					DiagnosticCodeSurfaceTextSealedV1,
+					attrTok.pos,
+					"duplicate @surface_text_intrinsic attribute",
+				)
+			}
+			if _, ok := surfaceTextIntrinsicNamesV1[attributeValue]; !ok {
+				return nil, diagnosticCodeErrorf(
+					DiagnosticCodeSurfaceTextSealedV1,
+					valTok.pos,
+					"unknown sealed Surface Text intrinsic %q",
+					attributeValue,
+				)
+			}
+			surfaceTextIntrinsic = attributeValue
 		}
 		if err := p.consumeOptionalSemicolon(); err != nil {
+			return nil, err
+		}
+	}
+	if p.cur.typ == TokenPub {
+		if surfaceTextIntrinsic == "" || public {
+			return nil, diagnosticErrorf(p.cur.pos, "unexpected pub after function attribute")
+		}
+		public = true
+		if err := p.next(); err != nil {
 			return nil, err
 		}
 	}
@@ -3082,7 +3651,24 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 	}
 
 	var body []Stmt
-	if p.cur.typ == TokenAssign {
+	if surfaceTextIntrinsic != "" {
+		if exportName != "" || async || len(typeParams) != 0 || hasThrows ||
+			p.cur.typ == TokenAssign || p.cur.typ == TokenColon || p.cur.typ == TokenLBrace {
+			return nil, diagnosticCodeErrorf(
+				DiagnosticCodeSurfaceTextSealedV1,
+				nameTok.pos,
+				"sealed Surface Text intrinsic declaration has a wrapper body or unsupported header",
+			)
+		}
+		if len(uses) == 0 || len(clauses) != 1 || clauses[0].Name != "privacy" ||
+			clauses[0].Value != nil {
+			return nil, diagnosticCodeErrorf(
+				DiagnosticCodeSurfaceTextSealedV1,
+				nameTok.pos,
+				"sealed Surface Text intrinsic requires exact uses and privacy clauses",
+			)
+		}
+	} else if p.cur.typ == TokenAssign {
 		returnPos := p.cur.pos
 		if err := p.next(); err != nil {
 			return nil, err
@@ -3103,21 +3689,22 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 	}
 
 	fn := &FuncDecl{
-		Pos:             nameTok.pos,
-		Name:            nameTok.lit,
-		ExportName:      exportName,
-		Public:          public,
-		Async:           async,
-		TypeParams:      typeParams,
-		TypeParamBounds: typeParamBounds,
-		ReturnType:      retType,
-		ReturnOwnership: returnOwnership,
-		Throws:          throws,
-		HasThrows:       hasThrows,
-		Params:          params,
-		Uses:            uses,
-		SemanticClauses: clauses,
-		Body:            body,
+		Pos:                  nameTok.pos,
+		Name:                 nameTok.lit,
+		ExportName:           exportName,
+		SurfaceTextIntrinsic: surfaceTextIntrinsic,
+		Public:               public,
+		Async:                async,
+		TypeParams:           typeParams,
+		TypeParamBounds:      typeParamBounds,
+		ReturnType:           retType,
+		ReturnOwnership:      returnOwnership,
+		Throws:               throws,
+		HasThrows:            hasThrows,
+		Params:               params,
+		Uses:                 uses,
+		SemanticClauses:      clauses,
+		Body:                 body,
 	}
 	return fn, nil
 }
@@ -3373,17 +3960,6 @@ func (p *parser) parseUnary() (Expr, error) {
 			return nil, err
 		}
 		return &AwaitExpr{At: opTok.pos, X: x}, nil
-	}
-	if p.cur.typ == TokenMinus && p.peek.typ == TokenNumber &&
-		p.peek.num == maxI32NumberLiteral+1 {
-		opTok := p.cur
-		if err := p.next(); err != nil {
-			return nil, err
-		}
-		if err := p.next(); err != nil {
-			return nil, err
-		}
-		return p.parsePostfix(&NumberExpr{At: opTok.pos, Value: minI32NumberLiteral})
 	}
 	if p.cur.typ == TokenMinus || p.cur.typ == TokenBang {
 		opTok := p.cur
@@ -3824,7 +4400,7 @@ func cloneCompoundTarget(expr Expr) Expr {
 			e.Index,
 		)}
 	case *NumberExpr:
-		return &NumberExpr{At: e.At, Value: e.Value}
+		return &NumberExpr{At: e.At, Literal: e.Literal}
 	case *BoolLitExpr:
 		return &BoolLitExpr{At: e.At, Value: e.Value}
 	case *NoneLitExpr:
@@ -5424,16 +6000,13 @@ func (p *parser) startsTypeRef() bool {
 }
 
 func numberExprFromToken(tok token) (*NumberExpr, error) {
-	if tok.num > maxI32NumberLiteral {
-		return nil, integerLiteralRangeError(tok)
-	}
-	return &NumberExpr{At: tok.pos, Value: int32(tok.num)}, nil
+	return &NumberExpr{At: tok.pos, Literal: tok.integer}, nil
 }
 
 func integerLiteralRangeError(tok token) error {
 	return diagnosticErrorf(
 		tok.pos,
-		"integer literal %s exceeds i32 range 0..2147483647",
+		"integer literal %s exceeds array-length range 0..2147483647",
 		tok.lit,
 	)
 }
@@ -5726,7 +6299,14 @@ func (p *parser) parseTypeRefPrimary() (TypeRef, error) {
 		if _, err := p.expect(TokenRBracket); err != nil {
 			return TypeRef{}, err
 		}
-		if lenTok.num > maxI32NumberLiteral {
+		if lenTok.integer.Suffix != IntegerLiteralSuffixNone {
+			return TypeRef{}, diagnosticErrorf(
+				lenTok.pos,
+				"array length integer literal %s must not have a suffix",
+				lenTok.lit,
+			)
+		}
+		if lenTok.integer.MagnitudeU64 > uint64(^uint32(0)>>1) {
 			return TypeRef{}, integerLiteralRangeError(lenTok)
 		}
 		elem, err := p.parseTypeRef()
@@ -5737,7 +6317,7 @@ func (p *parser) parseTypeRefPrimary() (TypeRef, error) {
 			At:   at,
 			Kind: TypeRefArray,
 			Elem: &elem,
-			Len:  int(lenTok.num),
+			Len:  int(lenTok.integer.MagnitudeU64),
 		}, nil
 	}
 

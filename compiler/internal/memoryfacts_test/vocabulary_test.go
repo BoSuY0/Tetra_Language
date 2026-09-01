@@ -82,7 +82,7 @@ func TestMemoryFactsValidationUsesSharedVocabulary(t *testing.T) {
 			)
 		}
 		if err := ValidateReport(
-			Report{SchemaVersion: ReportSchemaV1, Rows: []ReportRow{row}},
+			vocabularyReport(row),
 		); err != nil {
 			t.Fatalf("memoryfacts rejects registered cost class %q: %v", class, err)
 		}
@@ -98,7 +98,7 @@ func TestMemoryFactsValidationUsesSharedVocabulary(t *testing.T) {
 			CostInstrumentationOnly,
 		)
 		err := ValidateReport(
-			Report{SchemaVersion: ReportSchemaV1, Rows: []ReportRow{row}},
+			vocabularyReport(row),
 		)
 		if err != nil && strings.Contains(err.Error(), "unknown memory report claim") {
 			t.Fatalf(
@@ -119,7 +119,7 @@ func TestMemoryFactsValidationUsesSharedVocabulary(t *testing.T) {
 			CostConservativeFallback,
 		)
 		err := ValidateReport(
-			Report{SchemaVersion: ReportSchemaV1, Rows: []ReportRow{row}},
+			vocabularyReport(row),
 		)
 		if err == nil || !strings.Contains(err.Error(), "parent_fact_id") {
 			t.Fatalf(
@@ -130,7 +130,7 @@ func TestMemoryFactsValidationUsesSharedVocabulary(t *testing.T) {
 		}
 	}
 
-	report := Report{SchemaVersion: ReportSchemaV1, Rows: []ReportRow{
+	report := vocabularyReport(
 		vocabularyReportRow(
 			"fact:unsafe-checked:noalias",
 			ClaimNoAlias,
@@ -139,7 +139,7 @@ func TestMemoryFactsValidationUsesSharedVocabulary(t *testing.T) {
 			UnsafeChecked,
 			CostInstrumentationOnly,
 		),
-	}}
+	)
 	if err := ValidateReport(report); err == nil ||
 		!strings.Contains(err.Error(), "unsafe_checked") {
 		t.Fatalf(
@@ -161,12 +161,26 @@ func TestMemoryFactsValidationUsesSharedVocabulary(t *testing.T) {
 	rawBounds.ValidatorName = "raw_bounds_width_validator"
 	rawBounds.ValidatorStatus = ValidatorPass
 	if err := ValidateReport(
-		Report{SchemaVersion: ReportSchemaV1, Rows: []ReportRow{rawBounds}},
+		vocabularyReport(rawBounds),
 	); err != nil {
 		t.Fatalf(
 			"memoryfacts should allow checked raw bounds runtime evidence through shared vocabulary: %v",
 			err,
 		)
+	}
+}
+
+func vocabularyReport(rows ...ReportRow) Report {
+	return Report{
+		SchemaVersion: ReportSchemaV2,
+		Rows:          rows,
+		DomainSummaries: []ReportDomainSummary{{
+			BudgetMode:    ReportBudgetUnlimited,
+			DomainID:      "domain:process",
+			DomainKind:    DomainProcess,
+			DomainOwnerID: "current",
+		}},
+		BudgetRollup: ReportBudgetRollup{UnlimitedDomainCount: 1},
 	}
 }
 
@@ -233,7 +247,7 @@ func TestMemoryReportProjectionRejectsUnregisteredClaimVocabulary(t *testing.T) 
 
 func TestMemoryFactsRejectIslandProofClaimWithoutIslandVerifier(t *testing.T) {
 	report := Report{
-		SchemaVersion: ReportSchemaV1,
+		SchemaVersion: ReportSchemaV2,
 		Rows: []ReportRow{{
 			ProgramID:       "program",
 			FunctionID:      "main",

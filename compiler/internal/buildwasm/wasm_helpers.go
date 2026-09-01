@@ -137,7 +137,7 @@ func BlockedIRPolicy(kind ir.IRInstrKind) (IRPolicy, bool) {
 	switch kind {
 	case ir.IRAllocBytes:
 		return IRPolicy{
-			Builtin:  "core.alloc_bytes",
+			Builtin:  "core.__alloc_bytes_internal",
 			Category: "raw memory allocation",
 		}, true
 	case ir.IRCapIO:
@@ -207,6 +207,11 @@ func BlockedIRPolicy(kind ir.IRInstrKind) (IRPolicy, bool) {
 		return IRPolicy{Builtin: "core.mmio_write_i32", Category: "MMIO"}, true
 	case ir.IRCtxSwitch:
 		return IRPolicy{Builtin: "core.ctx_switch", Category: "context switching"}, true
+	case ir.IRShadowStackToken:
+		return IRPolicy{
+			Builtin:  "core.__shadow_stack_token_internal",
+			Category: "Linux shadow-stack mapping",
+		}, true
 	default:
 		return IRPolicy{}, false
 	}

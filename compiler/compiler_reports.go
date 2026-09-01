@@ -107,6 +107,32 @@ func writeReport(path string, data any) error {
 	return nil
 }
 
+func writeReportBytes(path string, raw []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := f.Write(raw); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
 func formatExplainText(
 	target string,
 	bounds boundsReport,
@@ -165,6 +191,7 @@ func lowerOptionsForBuild(target string, opt BuildOptions) lower.Options {
 	out.OwnedAllocDropLowering = opt.OwnedAllocDropLowering
 	out.PhysicalOwnerTokenABI = opt.PhysicalOwnerTokenABI || opt.MemoryRuntimeV2
 	out.CanonicalReleaseLowering = opt.MemoryRuntimeV2
+	out.AllowIsolatedLegacyIslandLowering = opt.MemoryRuntimeV2
 	out.SurfaceInspectorEnabled = opt.SurfaceInspectorEnabled || !opt.ReleaseOptimize
 	if opt.MemoryRuntimeV2 {
 		out.StackAllocationLowering = false
@@ -308,7 +335,11 @@ func emitExplainReports(
 		if err := validateMemoryReportForEmission(state.Graph, report); err != nil {
 			return err
 		}
-		if err := writeReport(outputPath+".memory.json", report); err != nil {
+		raw, err := memoryfacts.MarshalReportCanonical(report)
+		if err != nil {
+			return fmt.Errorf("marshal canonical memory report: %w", err)
+		}
+		if err := writeReportBytes(outputPath+".memory.json", raw); err != nil {
 			return err
 		}
 	}

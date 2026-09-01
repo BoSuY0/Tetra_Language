@@ -1,0 +1,3 @@
+# Tetra v1 Product Orchestration V64 V1-042 private evidence repair
+
+V64 preserves immutable V63, bootstrap trust, and every completed implementation outside the V1-042 descendant closure. V63 keeps the private teardown report evidence-only but binds it to the implementation producer, so the live controller rejects V1-042 before staging. V64 rebinds only that report to the evidence producer, keeps both reports evidence-only, recomputes every dependent proof and evidence digest, and invalidates exactly from `V1-042#implementation`. No report promotion, compatibility producer, evidence restamp, private content disclosure, or external publication is admitted.

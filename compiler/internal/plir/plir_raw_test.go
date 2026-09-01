@@ -6,20 +6,24 @@ import (
 )
 
 func TestVerifierRejectsContradictoryBorrowAndOwnershipFacts(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:         "v0",
-			Type:       "[]u8",
-			Borrow:     BorrowImm,
-			Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:         "v0",
+				Type:       "[]u8",
+				Borrow:     BorrowImm,
+				Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+			}},
+			Facts: []Fact{{
+				ID:      "f0",
+				Kind:    FactOwned,
+				ValueID: "v0",
+			}},
 		}},
-		Facts: []Fact{{
-			ID:      "f0",
-			Kind:    FactOwned,
-			ValueID: "v0",
-		}},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(err.Error(), "owned contradicts borrowed value") {
@@ -28,20 +32,24 @@ func TestVerifierRejectsContradictoryBorrowAndOwnershipFacts(t *testing.T) {
 }
 
 func TestVerifierRejectsNoEscapeOnEscapingValue(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:         "v0",
-			Type:       "[]u8",
-			Escape:     EscapeReturn,
-			Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:         "v0",
+				Type:       "[]u8",
+				Escape:     EscapeReturn,
+				Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+			}},
+			Facts: []Fact{{
+				ID:      "f0",
+				Kind:    FactNoEscape,
+				ValueID: "v0",
+			}},
 		}},
-		Facts: []Fact{{
-			ID:      "f0",
-			Kind:    FactNoEscape,
-			ValueID: "v0",
-		}},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(err.Error(), "no_escape contradicts escaping value") {
@@ -50,20 +58,24 @@ func TestVerifierRejectsNoEscapeOnEscapingValue(t *testing.T) {
 }
 
 func TestVerifierRejectsBorrowedFactWithoutNoEscape(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:         "v0",
-			Type:       "[]u8",
-			Borrow:     BorrowImm,
-			Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:         "v0",
+				Type:       "[]u8",
+				Borrow:     BorrowImm,
+				Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+			}},
+			Facts: []Fact{{
+				ID:      "borrowed",
+				Kind:    FactBorrowedImm,
+				ValueID: "v0",
+			}},
 		}},
-		Facts: []Fact{{
-			ID:      "borrowed",
-			Kind:    FactBorrowedImm,
-			ValueID: "v0",
-		}},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(err.Error(), "borrowed_imm requires no_escape fact") {
@@ -72,22 +84,26 @@ func TestVerifierRejectsBorrowedFactWithoutNoEscape(t *testing.T) {
 }
 
 func TestVerifierRejectsDerivedWindowWithoutSource(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:         "view",
-			Kind:       ValueView,
-			Type:       "[]u8",
-			Borrow:     BorrowImm,
-			Escape:     EscapeNoEscape,
-			Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:         "view",
+				Kind:       ValueView,
+				Type:       "[]u8",
+				Borrow:     BorrowImm,
+				Escape:     EscapeNoEscape,
+				Provenance: Provenance{Kind: ProvenanceParam, Root: "xs"},
+			}},
+			Facts: []Fact{
+				{ID: "window", Kind: FactDerivedWindow, ValueID: "view", Range: "0..1"},
+				{ID: "borrowed", Kind: FactBorrowedImm, ValueID: "view"},
+				{ID: "no_escape", Kind: FactNoEscape, ValueID: "view"},
+			},
 		}},
-		Facts: []Fact{
-			{ID: "window", Kind: FactDerivedWindow, ValueID: "view", Range: "0..1"},
-			{ID: "borrowed", Kind: FactBorrowedImm, ValueID: "view"},
-			{ID: "no_escape", Kind: FactNoEscape, ValueID: "view"},
-		},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil || !strings.Contains(err.Error(), "derived_window requires source") {
 		t.Fatalf("VerifyProgram error = %v", err)
@@ -95,18 +111,22 @@ func TestVerifierRejectsDerivedWindowWithoutSource(t *testing.T) {
 }
 
 func TestVerifierRejectsContradictoryProvenanceFacts(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:         "v0",
-			Type:       "[]u8",
-			Provenance: Provenance{Kind: ProvenanceExternal, Root: "ffi"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:         "v0",
+				Type:       "[]u8",
+				Provenance: Provenance{Kind: ProvenanceExternal, Root: "ffi"},
+			}},
+			Facts: []Fact{
+				{ID: "known", Kind: FactProvenanceKnown, ValueID: "v0"},
+				{ID: "unknown", Kind: FactProvenanceUnknown, ValueID: "v0"},
+			},
 		}},
-		Facts: []Fact{
-			{ID: "known", Kind: FactProvenanceKnown, ValueID: "v0"},
-			{ID: "unknown", Kind: FactProvenanceUnknown, ValueID: "v0"},
-		},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(
@@ -118,28 +138,32 @@ func TestVerifierRejectsContradictoryProvenanceFacts(t *testing.T) {
 }
 
 func TestVerifierRejectsNoHeapAllocationOnAllocationIntent(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:   "alloc",
-			Kind: ValueAllocIntent,
-			Type: "[]u8",
-			Alloc: &AllocIntent{
-				ElementType:         "u8",
-				ElementSize:         1,
-				LengthExpr:          "n",
-				ZeroGuardStatus:     "checked",
-				NegativeGuardStatus: "checked",
-				OverflowGuardStatus: "checked",
-			},
-			Provenance: Provenance{Kind: ProvenanceAllocation, Root: "alloc"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:   "alloc",
+				Kind: ValueAllocIntent,
+				Type: "[]u8",
+				Alloc: &AllocIntent{
+					ElementType:         "u8",
+					ElementSize:         1,
+					LengthExpr:          "n",
+					ZeroGuardStatus:     "checked",
+					NegativeGuardStatus: "checked",
+					OverflowGuardStatus: "checked",
+				},
+				Provenance: Provenance{Kind: ProvenanceAllocation, Root: "alloc"},
+			}},
+			Facts: []Fact{{
+				ID:      "f0",
+				Kind:    FactNoHeapAllocation,
+				ValueID: "alloc",
+			}},
 		}},
-		Facts: []Fact{{
-			ID:      "f0",
-			Kind:    FactNoHeapAllocation,
-			ValueID: "alloc",
-		}},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(
@@ -151,25 +175,29 @@ func TestVerifierRejectsNoHeapAllocationOnAllocationIntent(t *testing.T) {
 }
 
 func TestVerifierRejectsCopyAllocationWithoutOwnedFact(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
-		Name: "bad",
-		Values: []Value{{
-			ID:   "copy",
-			Kind: ValueAllocIntent,
-			Type: "[]u8",
-			Alloc: &AllocIntent{
-				ElementType:         "u8",
-				ElementSize:         1,
-				LengthExpr:          "xs.len",
-				ZeroGuardStatus:     "checked",
-				NegativeGuardStatus: "checked",
-				OverflowGuardStatus: "checked",
-				Builtin:             "core.slice_copy_u8",
-			},
-			Provenance: Provenance{Kind: ProvenanceAllocation, Root: "copy"},
+	prog := &Program{
+		Schema:        PLIRSchemaV3,
+		MemoryCallABI: MemoryCallABIContractV3,
+		Funcs: []Function{{
+			Name: "bad",
+			Values: []Value{{
+				ID:   "copy",
+				Kind: ValueAllocIntent,
+				Type: "[]u8",
+				Alloc: &AllocIntent{
+					ElementType:         "u8",
+					ElementSize:         1,
+					LengthExpr:          "xs.len",
+					ZeroGuardStatus:     "checked",
+					NegativeGuardStatus: "checked",
+					OverflowGuardStatus: "checked",
+					Builtin:             "core.slice_copy_u8",
+				},
+				Provenance: Provenance{Kind: ProvenanceAllocation, Root: "copy"},
+			}},
+			Facts: []Fact{{ID: "known", Kind: FactProvenanceKnown, ValueID: "copy"}},
 		}},
-		Facts: []Fact{{ID: "known", Kind: FactProvenanceKnown, ValueID: "copy"}},
-	}}}
+	}
 	err := VerifyProgram(prog)
 	if err == nil ||
 		!strings.Contains(err.Error(), "copy allocation intent requires owned fact") {
@@ -268,7 +296,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let view: []u8 = core.raw_slice_u8_from_parts(p, 4, mem)
         return view.len
     return 0
@@ -330,7 +358,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let view: []u8 = core.raw_slice_u8_from_parts(p, 0 - 1, mem)
         return view.len
     return 0
@@ -368,7 +396,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(64)
+        let p: ptr = core.__alloc_bytes_internal(64)
         let bytes: []u8 = core.raw_slice_u8_from_parts(p, 8, mem)
         let words: []u16 = core.raw_slice_u16_from_parts(p, 8, mem)
         let ints: []i32 = core.raw_slice_i32_from_parts(p, 8, mem)
@@ -422,7 +450,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let q: ptr = core.ptr_add(p, 4, mem)
         let _: UInt8 = core.store_u8(q, 7, mem)
         return core.load_u8(q, mem)
@@ -457,7 +485,7 @@ uses alloc, capability, mem:
 	if rawAlloc.ID == "" || rawAlloc.Alloc == nil {
 		t.Fatalf("missing raw alloc_bytes allocation intent: %#v", mainFn.Values)
 	}
-	if rawAlloc.Alloc.Builtin != "core.alloc_bytes" ||
+	if rawAlloc.Alloc.Builtin != "core.__alloc_bytes_internal" ||
 		rawAlloc.Alloc.ElementType != "raw_bytes" ||
 		rawAlloc.Alloc.RawPointerBoundsStatus != "allocation_base_metadata" {
 		t.Fatalf(
@@ -533,16 +561,16 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let neg_base: ptr = core.alloc_bytes(8)
+        let neg_base: ptr = core.__alloc_bytes_internal(8)
         let neg: ptr = core.ptr_add(neg_base, 0 - 1, mem)
         let neg_read: UInt8 = core.load_u8(neg, mem)
-        let upper_base: ptr = core.alloc_bytes(8)
+        let upper_base: ptr = core.__alloc_bytes_internal(8)
         let upper: ptr = core.ptr_add(upper_base, 8, mem)
         let upper_read: UInt8 = core.load_u8(upper, mem)
-        let i32_base: ptr = core.alloc_bytes(8)
+        let i32_base: ptr = core.__alloc_bytes_internal(8)
         let i32_ptr: ptr = core.ptr_add(i32_base, 5, mem)
         let i32_read: Int = core.load_i32(i32_ptr, mem)
-        let ptr_base: ptr = core.alloc_bytes(4)
+        let ptr_base: ptr = core.__alloc_bytes_internal(4)
         let ptr_ptr: ptr = core.ptr_add(ptr_base, 1, mem)
         let ptr_write: ptr = core.store_ptr(ptr_ptr, ptr_base, mem)
         return 0
@@ -627,7 +655,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(16)
+        let p: ptr = core.__alloc_bytes_internal(16)
         let q: ptr = core.ptr_add(p, 8, mem)
         let r: ptr = core.ptr_add(q, 0 - 1, mem)
         let read: UInt8 = core.load_u8(r, mem)
@@ -662,7 +690,7 @@ func external(raw: ptr) -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         var q: ptr = core.ptr_add(p, 4, mem)
         q = core.ptr_add(p, 0 - 1, mem)
         let neg_read: UInt8 = core.load_u8(q, mem)
@@ -712,7 +740,7 @@ func read_at(n: Int) -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let q: ptr = core.ptr_add(p, n, mem)
         let read: UInt8 = core.load_u8(q, mem)
         return 0
@@ -1594,6 +1622,12 @@ func assertUnsafeNoteContains(t *testing.T, fn Function, needles ...string) {
 	t.Fatalf(
 		"missing unsafe op note containing %v:\n%s",
 		needles,
-		FormatText(&Program{Funcs: []Function{fn}}),
+		FormatText(
+			&Program{
+				Schema:        PLIRSchemaV3,
+				MemoryCallABI: MemoryCallABIContractV3,
+				Funcs:         []Function{fn},
+			},
+		),
 	)
 }

@@ -194,10 +194,6 @@ func resolved_layout_constraints_valid_at(
     let grid_rows: Int = resolved_layout_constraint_value_at(arena, scene, slot, 34)
     let dock: Int = resolved_layout_constraint_value_at(arena, scene, slot, 39)
     if mode < layout_mode_row() ||
-       // This predicate is deliberately narrower than the lossless scene schema.
-       // Surface can preserve future layout fields without claiming that the current
-       // layout engine executes them. Callers get error_unsupported rather than
-       // silently receiving geometry that ignores a requested behavior.
        mode > layout_mode_scroll() ||
        width_kind < layout_size_fixed() ||
        width_kind > layout_size_intrinsic() ||
@@ -250,6 +246,10 @@ func resolved_layout_constraints_valid_at(
         return false
     return true
 
+// This predicate is deliberately narrower than the lossless scene schema.
+// Surface can preserve future layout fields without claiming that the current
+// layout engine executes them. Callers get error_unsupported rather than
+// silently receiving geometry that ignores a requested behavior.
 func resolved_layout_constraints_execution_supported_at(
     arena: borrow SceneArena,
     scene: ResolvedScene,
@@ -350,14 +350,10 @@ func layout_cache_bind(
             return error_invalid_parent()
         index = index + 1
     cache.dirty_roots[0] = 1
-    // Flow and fit dependencies propagate to their nearest stable absolute,
-    // overlay or root boundary so subsequent siblings never retain stale boxes.
     cache.dirty_roots[1] = 0
     return error_ok()
 
 func intrinsic_measurements_valid(values: borrow IntrinsicMeasurements) -> Bool:
-    // The cache is bound to an immutable scene; mode is encoded in field 1.
-    // Store the parent as the dirty root for every flow container.
     if values.count < 0 || values.count > values.values.len / 4:
         return false
     var index: Int = 0
@@ -439,9 +435,13 @@ func layout_cache_mark_dirty(cache: inout LayoutCache, wanted: Key) -> Int:
     var root: Int = layout_cache_find_index(cache, wanted)
     if root < 0:
         return error_invalid()
+    // Flow and fit dependencies propagate to their nearest stable absolute,
+    // overlay or root boundary so subsequent siblings never retain stale boxes.
     var parent: Int = layout_cache_entry_get(cache, root, layout_entry_parent())
     while parent >= 0:
         let parent_slot: Int = layout_cache_entry_get(cache, parent, layout_entry_layout_slot())
+        // The cache is bound to an immutable scene; mode is encoded in field 1.
+        // Store the parent as the dirty root for every flow container.
         let _slot: Int = parent_slot
         root = parent
         parent = layout_cache_entry_get(cache, root, layout_entry_parent())

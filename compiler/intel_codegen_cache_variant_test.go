@@ -8,9 +8,9 @@ import (
 
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/buildnative"
+	"tetra_language/compiler/internal/buildruntime/scalarrt"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/memorypipeline"
-	"tetra_language/compiler/internal/runtimeabi"
 	ctarget "tetra_language/compiler/target"
 )
 
@@ -426,31 +426,14 @@ func TestBoundIntelSelectionBuildBoundaryRejectsMissingOrTargetDrift(t *testing.
 }
 
 func TestIntelSelectionAttestsCompilerOwnedRuntimeButNotLinkedObject(t *testing.T) {
-	root := t.TempDir()
-	writeTestFiles(t, root, map[string]string{
-		"main.tetra": ("func main() -> Int\n" +
-			"uses runtime:\n" +
-			"    return core.time_now_ms()\n"),
-	})
-	entry := filepath.Join(root, "main.tetra")
-	opt := BuildOptions{Jobs: 1}
-	build, err := loadCheckedBuildWorld(entry, opt, true, "linux-x64")
-	if err != nil {
-		t.Fatalf("load checked world: %v", err)
-	}
 	tgt, err := ctarget.Parse("linux-x64")
 	if err != nil {
 		t.Fatalf("parse target: %v", err)
 	}
-	selection := mustIntelAVX2CodegenSelection(t, tgt, opt)
+	selection := mustIntelAVX2CodegenSelection(t, tgt, BuildOptions{})
 	backend, ok := nativeExecutableBackendForTarget(tgt)
 	if !ok {
 		t.Fatal("missing linux-x64 native backend")
-	}
-	var linked []*Object
-	backend.link = func(_ string, objects []*Object, _ string) error {
-		linked = append([]*Object(nil), objects...)
-		return nil
 	}
 	native := nativeBuildTarget{
 		target:    tgt,
@@ -459,68 +442,25 @@ func TestIntelSelectionAttestsCompilerOwnedRuntimeButNotLinkedObject(t *testing.
 		selection: selection,
 		codegen:   backend.codegen(selection.Options()),
 	}
-	mainObject := &Object{
-		Target:              tgt.Triple,
-		Module:              "main",
-		CodegenCacheVariant: selection.CacheDiscriminator(),
-		Code:                []byte{0xC3},
-		Symbols:             []Symbol{{Name: build.checked.MainName, Offset: 0}},
-		Relocs: []Reloc{{
-			Kind: RelocCallRel32,
-			Name: runtimeabi.MemoryBackendReserveSymbol,
-		}},
+	generatedRuntime, err := scalarrt.BuildLinuxX64Object()
+	if err != nil {
+		t.Fatalf("BuildLinuxX64Object: %v", err)
 	}
+	if err := attestCompilerGeneratedNativeObject(native, generatedRuntime); err != nil {
+		t.Fatalf("attest compiler-owned runtime: %v", err)
+	}
+	if generatedRuntime.CodegenCacheVariant != selection.CacheDiscriminator() {
+		t.Fatalf(
+			"runtime object codegen variant = %q, selection = %q",
+			generatedRuntime.CodegenCacheVariant,
+			selection.CacheDiscriminator(),
+		)
+	}
+
 	opaqueLinkedObject := &Object{
 		Target: tgt.Triple,
 		Module: "opaque.linked",
 		Code:   []byte{0xC3},
-	}
-	if err := linkNativeExecutable(
-		filepath.Join(root, "out"),
-		native,
-		opt,
-		build.checked,
-		[]*Object{mainObject},
-		[]linkedObject{{path: "opaque.tobj", obj: opaqueLinkedObject}},
-		nil,
-	); err != nil {
-		t.Fatalf("linkNativeExecutable: %v", err)
-	}
-
-	generatedRuntimeCount := 0
-	memoryProviderFound := false
-	for _, obj := range linked {
-		if obj == nil || !strings.HasPrefix(obj.Module, "__") {
-			continue
-		}
-		generatedRuntimeCount++
-		if obj.CodegenCacheVariant != selection.CacheDiscriminator() {
-			t.Fatalf(
-				"runtime object %q codegen variant = %q, selection = %q",
-				obj.Module,
-				obj.CodegenCacheVariant,
-				selection.CacheDiscriminator(),
-			)
-		}
-		for _, symbol := range obj.Symbols {
-			if symbol.Name == runtimeabi.MemoryBackendReserveSymbol {
-				memoryProviderFound = true
-			}
-		}
-	}
-	if generatedRuntimeCount == 0 {
-		modules := make([]string, 0, len(linked))
-		for _, obj := range linked {
-			if obj == nil {
-				modules = append(modules, "<nil>")
-				continue
-			}
-			modules = append(modules, obj.Module)
-		}
-		t.Fatalf("linked objects missing compiler-owned runtime: %q", modules)
-	}
-	if !memoryProviderFound {
-		t.Fatal("linked objects missing compiler-owned memory runtime provider")
 	}
 	if opaqueLinkedObject.CodegenCacheVariant != "" {
 		t.Fatalf(

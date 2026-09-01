@@ -1,0 +1,56 @@
+{
+  "schema": "tetra.actor.adversarial_campaign.v1",
+  "campaign_id": "P21_INCREMENTAL_ACTOR_V1",
+  "campaign_mode": "INCREMENTAL_NONFINAL",
+  "active_checkpoint": "scheduler",
+  "checkpoint_order": [
+    "scheduler",
+    "mailbox",
+    "supervision",
+    "transport",
+    "application",
+    "packaging"
+  ],
+  "activation_tasks": {
+    "scheduler": "V1-064S",
+    "mailbox": "V1-065",
+    "supervision": "V1-068",
+    "transport": "V1-073R",
+    "application": "V1-080",
+    "packaging": "V1-082"
+  },
+  "active_checkpoint_command": [
+    "go",
+    "test",
+    "-race",
+    "-buildvcs=false",
+    "./compiler/internal/actorsrt",
+    "./cli/internal/actornet",
+    "-count=20"
+  ],
+  "active_checkpoint_config": {
+    "count": 20,
+    "network_destination_set": "none",
+    "packages": [
+      "./compiler/internal/actorsrt",
+      "./cli/internal/actornet"
+    ],
+    "seed": "V1-083-P21-SCHEDULER-0001"
+  },
+  "required_invariants": [
+    "RACE_DETECTOR_CLEAN",
+    "FAULT_PATHS_PASS",
+    "RESOURCE_BOUNDS_PASS",
+    "SHUTDOWN_PATHS_PASS",
+    "SEED_RECORDED",
+    "CONFIG_RECORDED",
+    "SOURCE_RECORDED"
+  ],
+  "report_file": "actor-adversarial-incremental.json",
+  "nonclaims": [
+    "NOT_FINAL_STABILITY_EVIDENCE",
+    "NO_PUBLIC_NETWORK",
+    "NO_EXTERNAL_PUBLICATION",
+    "LATER_CHECKPOINTS_REQUIRE_THEIR_ACTIVATION_TASKS"
+  ]
+}

@@ -3149,7 +3149,7 @@ uses mem:
 }
 
 func TestVerifierRejectsUnknownProofUse(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Blocks: []BasicBlock{
 			{
@@ -3179,7 +3179,7 @@ func TestVerifierRejectsUnknownProofUse(t *testing.T) {
 }
 
 func TestVerifierRejectsNonDominatingProofUse(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Values: []Value{{
 			ID:         "local:i",
@@ -3242,7 +3242,7 @@ func TestVerifierRejectsNonDominatingProofUse(t *testing.T) {
 }
 
 func TestVerifierRejectsInvertedRangeFact(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		RangeFacts: []RangeFact{{
 			Value:          "i",
@@ -3288,7 +3288,7 @@ func main() -> Int:
 }
 
 func TestVerifierRejectsLenStableWithoutKnownProvenance(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Values: []Value{{
 			ID:         "v0",
@@ -3310,7 +3310,7 @@ func TestVerifierRejectsLenStableWithoutKnownProvenance(t *testing.T) {
 }
 
 func TestVerifierRejectsNoAliasWithoutExclusiveMutableBorrow(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Values: []Value{{
 			ID:         "param:xs",
@@ -3338,7 +3338,7 @@ func TestVerifierRejectsNoAliasWithoutExclusiveMutableBorrow(t *testing.T) {
 }
 
 func TestVerifierRejectsNoAliasForExternalProvenance(t *testing.T) {
-	prog := &Program{Funcs: []Function{{
+	prog := &Program{Schema: PLIRSchemaV3, MemoryCallABI: MemoryCallABIContractV3, Funcs: []Function{{
 		Name: "bad",
 		Values: []Value{{
 			ID:         "param:xs",

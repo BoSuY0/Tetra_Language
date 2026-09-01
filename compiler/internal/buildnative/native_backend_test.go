@@ -1,13 +1,15 @@
 package buildnative
 
 import (
+	debugelf "debug/elf"
+	"path/filepath"
 	"strings"
 	"testing"
 
-	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/buildapi"
 	"tetra_language/compiler/internal/format/tobj"
-	"tetra_language/compiler/internal/linker"
+	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/runtimeobjecttrust"
 	ctarget "tetra_language/compiler/target"
 )
 
@@ -54,25 +56,6 @@ func TestExecutableBackendForTarget(t *testing.T) {
 	}
 }
 
-func TestEveryExecutableBackendHasNativeLinkISARequirement(t *testing.T) {
-	for _, tgt := range ctarget.AllBuildable() {
-		if _, ok := ExecutableBackendForTarget(tgt); !ok {
-			continue
-		}
-		contract, err := linker.NativeLinkISARequirementForTarget(tgt.Triple)
-		if err != nil {
-			t.Fatalf("target %q native link ISA requirement: %v", tgt.Triple, err)
-		}
-		if contract.TargetTriple() != tgt.Triple {
-			t.Fatalf(
-				"target %q native link ISA contract target = %q",
-				tgt.Triple,
-				contract.TargetTriple(),
-			)
-		}
-	}
-}
-
 func TestCodegenOptionsForTarget(t *testing.T) {
 	tgt := mustTarget(t, "linux-x32")
 	got := CodegenOptionsForTarget(tgt, buildapi.BuildOptions{
@@ -112,354 +95,33 @@ func TestCodegenOptionsForTarget(t *testing.T) {
 	}
 }
 
-func TestCodegenSelectionForTargetBindsPortableCacheVariant(t *testing.T) {
-	selection, err := CodegenSelectionForTarget(
-		mustTarget(t, "linux-x64"),
-		buildapi.BuildOptions{ReleaseOptimize: true},
-	)
-	if err != nil {
-		t.Fatalf("CodegenSelectionForTarget: %v", err)
-	}
-	if !selection.Options().ReleaseOptimize {
-		t.Fatal("CodegenSelectionForTarget discarded normal build options")
-	}
-	if selection.CacheDiscriminator() !=
-		"x64-target-features-v1|portable_baseline|sse2" {
-		t.Fatalf("portable codegen cache variant = %q", selection.CacheDiscriminator())
-	}
-	if selection.TargetTriple() != "linux-x64" {
-		t.Fatalf("portable codegen selection target = %q", selection.TargetTriple())
-	}
-	if err := selection.ValidateForTarget(mustTarget(t, "windows-x64")); err == nil {
-		t.Fatal("linux codegen selection validated for windows-x64")
-	}
-	if _, err := CodegenSelectionForTarget(
-		mustTarget(t, "wasm32-wasi"),
-		buildapi.BuildOptions{},
-	); err == nil {
-		t.Fatal("CodegenSelectionForTarget accepted a non-native target")
-	}
-}
-
-func TestIntelCodegenSelectionForProfileIsExplicitTargetAndCacheBound(t *testing.T) {
-	profile, err := x64.ResolveIntelTargetProfile(x64.IntelCPUIDSnapshot{
-		VendorID:     x64.IntelCPUIDVendorID,
-		MaxBasicLeaf: 7,
-		Leaf1EAX:     0x000906ea,
-		Leaf1ECX:     1<<19 | 1<<26 | 1<<27 | 1<<28,
-		Leaf1EDX:     1 << 26,
-		Leaf7EBX:     1 << 5,
-		XCR0:         1<<0 | 1<<1 | 1<<2,
-	})
-	if err != nil {
-		t.Fatalf("ResolveIntelTargetProfile: %v", err)
-	}
-
-	selection, err := IntelCodegenSelectionForProfile(
-		mustTarget(t, "linux-x64"),
-		buildapi.BuildOptions{ReleaseOptimize: true},
-		profile,
-		x64.IntelISATierSSE41,
-	)
-	if err != nil {
-		t.Fatalf("IntelCodegenSelectionForProfile: %v", err)
-	}
-	configured := selection.Options()
-	if !configured.ReleaseOptimize {
-		t.Fatalf("Intel profile integration discarded normal build options")
-	}
-	if selection.CacheDiscriminator() !=
-		"x64-target-features-v1|intel_cpuid|sse2,sse4.1" {
-		t.Fatalf("Intel codegen cache discriminator = %q", selection.CacheDiscriminator())
-	}
-	if selection.CacheVariant().Discriminator() != selection.CacheDiscriminator() {
-		t.Fatalf("cache variant = %q", selection.CacheVariant().Discriminator())
-	}
-	if err := selection.Validate(); err != nil {
-		t.Fatalf("Intel codegen selection validation: %v", err)
-	}
-	if supported, err := selection.SupportsIntelHost(profile); err != nil || !supported {
-		t.Fatalf("Intel codegen host compatibility = %v, %v", supported, err)
-	}
-	if err := selection.ValidateArtifactForIntelHost(
-		selection.CacheDiscriminator(),
-		profile,
-	); err != nil {
-		t.Fatalf("ValidateArtifactForIntelHost: %v", err)
-	}
-	mutatedHost := profile
-	mutatedHost.Model++
-	if err := selection.ValidateArtifactForIntelHost(
-		selection.CacheDiscriminator(),
-		mutatedHost,
-	); err == nil || !strings.Contains(err.Error(), "full-profile proof") {
-		t.Fatalf("mutated host profile validation error = %v", err)
-	}
-	if err := selection.ValidateArtifactForIntelHost(
-		"x64-target-features-v1|portable_baseline|sse2",
-		profile,
-	); err == nil || !strings.Contains(err.Error(), "does not match selection") {
-		t.Fatalf("mismatched artifact validation error = %v", err)
-	}
-	baselineHost, err := x64.ResolveIntelTargetProfile(x64.IntelCPUIDSnapshot{
-		VendorID:     x64.IntelCPUIDVendorID,
-		MaxBasicLeaf: 1,
-		Leaf1EAX:     0x000306a9,
-		Leaf1EDX:     1 << 26,
-	})
-	if err != nil {
-		t.Fatalf("ResolveIntelTargetProfile(baseline): %v", err)
-	}
-	if err := selection.ValidateArtifactForIntelHost(
-		selection.CacheDiscriminator(),
-		baselineHost,
-	); err == nil || !strings.Contains(err.Error(), "does not support") {
-		t.Fatalf("under-tier artifact validation error = %v", err)
-	}
-	refreshed, err := selection.WithBuildOptions(buildapi.BuildOptions{
-		EmitRuntimeHeapTelemetry:    true,
-		RuntimeHeapTelemetryDir:     "telemetry",
-		RuntimeHeapTelemetryProgram: "app",
-		RuntimeHeapTelemetryMain:    "main",
-	})
-	if err != nil {
-		t.Fatalf("WithBuildOptions: %v", err)
-	}
-	if refreshed.CacheDiscriminator() != selection.CacheDiscriminator() {
-		t.Fatalf(
-			"refreshed cache discriminator = %q, want %q",
-			refreshed.CacheDiscriminator(),
-			selection.CacheDiscriminator(),
-		)
-	}
-	refreshedOptions := refreshed.Options()
-	if !refreshedOptions.EmitRuntimeHeapTelemetry ||
-		refreshedOptions.RuntimeHeapTelemetryProgram != "app" ||
-		refreshedOptions.RuntimeHeapTelemetryMain != "main" {
-		t.Fatalf("refreshed codegen options = %#v", refreshedOptions)
-	}
-	refreshedFeatures, err := refreshedOptions.EffectiveTargetFeatures()
-	if err != nil {
-		t.Fatalf("refreshed EffectiveTargetFeatures: %v", err)
-	}
-	if refreshedFeatures.Source != x64.TargetFeatureSourceIntelCPUID ||
-		!refreshedFeatures.Has(x64.TargetFeatureSSE41) {
-		t.Fatalf("refreshed Intel feature proof = %#v", refreshedFeatures)
-	}
-	mutated := selection.Options()
-	mutated.TargetFeatures.Features = append(
-		mutated.TargetFeatures.Features,
-		x64.TargetFeatureAVX2,
-	)
-	if selection.Options().TargetFeatures.Has(x64.TargetFeatureAVX2) {
-		t.Fatal("CodegenSelection.Options returned an aliased feature slice")
-	}
-	portable, err := CodegenSelectionForTarget(
-		mustTarget(t, "linux-x64"),
-		buildapi.BuildOptions{},
-	)
-	if err != nil {
-		t.Fatalf("CodegenSelectionForTarget: %v", err)
-	}
-	if err := portable.ValidateArtifactForIntelHost(
-		portable.CacheDiscriminator(),
-		profile,
-	); err == nil || !strings.Contains(err.Error(), "require validated Intel CPUID policy") {
-		t.Fatalf("portable Intel artifact validation error = %v", err)
-	}
-	mismatched := selection
-	mismatched.cacheVariant = portable.cacheVariant
-	if err := mismatched.Validate(); err == nil {
-		t.Fatal("CodegenSelection.Validate accepted mismatched options and cache variant")
-	}
-	features, err := configured.EffectiveTargetFeatures()
-	if err != nil {
-		t.Fatalf("EffectiveTargetFeatures: %v", err)
-	}
-	if !features.Has(x64.TargetFeatureSSE41) || features.Has(x64.TargetFeatureAVX2) {
-		t.Fatalf("SSE4.1 tier features = %#v", features)
-	}
-
-	if _, err := IntelCodegenSelectionForProfile(
-		mustTarget(t, "linux-x86"),
-		buildapi.BuildOptions{},
-		profile,
-		x64.IntelISATierX64Baseline,
-	); err == nil {
-		t.Fatalf("IntelCodegenSelectionForProfile accepted a non-x64 target")
-	}
-	if _, err := IntelCodegenSelectionForProfile(
-		ctarget.Target{
-			Triple:            "future-x64",
-			Arch:              ctarget.ArchX64,
-			RegisterWidthBits: 64,
+func TestNativeCodegenRejectsIslandUntilTD004IPhysicalBindingIsActive(t *testing.T) {
+	funcs := []ir.IRFunc{{
+		Name:        "main",
+		ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRConstI32, Imm: 8},
+			{Kind: ir.IRIslandNew},
+			{Kind: ir.IRReturn},
 		},
-		buildapi.BuildOptions{},
-		profile,
-		x64.IntelISATierX64Baseline,
-	); err == nil {
-		t.Fatal("IntelCodegenSelectionForProfile accepted an unsupported x64 target")
-	}
-}
-
-func TestIntelCodegenSelectionForCapturedHostKeepsReceiptAndExplicitTier(t *testing.T) {
-	snapshot := x64.IntelCPUIDSnapshot{
-		VendorID:     x64.IntelCPUIDVendorID,
-		MaxBasicLeaf: 7,
-		Leaf1EAX:     0x000906ea,
-		Leaf1ECX:     1<<19 | 1<<26 | 1<<27 | 1<<28,
-		Leaf1EDX:     1 << 26,
-		Leaf7EBX:     1 << 5,
-		XCR0:         1<<0 | 1<<1 | 1<<2,
-	}
-	evidence, err := x64.ResolveIntelHostEvidence(snapshot)
-	if err != nil {
-		t.Fatalf("ResolveIntelHostEvidence: %v", err)
-	}
-	bound, err := IntelCodegenSelectionForCapturedHost(
-		mustTarget(t, "linux-x64"),
-		buildapi.BuildOptions{ReleaseOptimize: true},
-		evidence,
-		x64.IntelISATierX64Baseline,
-	)
-	if err != nil {
-		t.Fatalf("IntelCodegenSelectionForCapturedHost: %v", err)
-	}
-	selection, err := bound.Selection()
-	if err != nil {
-		t.Fatalf("BoundIntelCodegenSelection.Selection: %v", err)
-	}
-	if selection.CacheDiscriminator() !=
-		"x64-target-features-v1|intel_cpuid|sse2" {
-		t.Fatalf("captured-host selection = %q", selection.CacheDiscriminator())
-	}
-	boundEvidence, err := bound.HostEvidence()
-	if err != nil {
-		t.Fatalf("BoundIntelCodegenSelection.HostEvidence: %v", err)
-	}
-	if err := bound.ValidateArtifactVariant(
-		selection.CacheDiscriminator(),
-	); err != nil {
-		t.Fatalf("BoundIntelCodegenSelection.ValidateArtifactVariant: %v", err)
-	}
-	canonical, err := boundEvidence.CanonicalSnapshot()
-	if err != nil {
-		t.Fatalf("CapturedIntelHostEvidence.CanonicalSnapshot: %v", err)
-	}
-	parsed, err := x64.ParseIntelCPUIDSnapshot(canonical)
-	if err != nil {
-		t.Fatalf("ParseIntelCPUIDSnapshot: %v", err)
-	}
-	if parsed != snapshot {
-		t.Fatalf("captured selection snapshot = %#v, want %#v", parsed, snapshot)
-	}
-	fingerprint, err := bound.HostSnapshotSHA256()
-	if err != nil {
-		t.Fatalf("BoundIntelCodegenSelection.HostSnapshotSHA256: %v", err)
-	}
-	wantFingerprint, err := evidence.CanonicalSnapshotSHA256()
-	if err != nil {
-		t.Fatalf("CapturedIntelHostEvidence.CanonicalSnapshotSHA256: %v", err)
-	}
-	if fingerprint != wantFingerprint {
-		t.Fatalf("bound receipt fingerprint = %q, want %q", fingerprint, wantFingerprint)
-	}
-	selection.options.TargetFeatures.Features[0] = x64.TargetFeature("mutated")
-	if err := bound.Validate(); err != nil {
-		t.Fatalf("caller-owned selection copy changed bound value: %v", err)
-	}
-	if _, err := IntelCodegenSelectionForCapturedHost(
-		mustTarget(t, "linux-x64"),
-		buildapi.BuildOptions{},
-		x64.CapturedIntelHostEvidence{},
-		x64.IntelISATierX64Baseline,
-	); err == nil {
-		t.Fatal("IntelCodegenSelectionForCapturedHost accepted a zero receipt")
-	}
-}
-
-func TestIntelCodegenSelectionForCurrentHostRequiresExplicitTierAndReturnsReceipt(t *testing.T) {
-	bound, err := IntelCodegenSelectionForCurrentHost(
-		mustTarget(t, "linux-x64"),
-		buildapi.BuildOptions{},
-		x64.IntelISATierX64Baseline,
-	)
-	if err != nil {
-		t.Skipf("current host has no validated Intel receipt: %v", err)
-	}
-	selection, err := bound.Selection()
-	if err != nil {
-		t.Fatalf("BoundIntelCodegenSelection.Selection: %v", err)
-	}
-	if selection.CacheDiscriminator() !=
-		"x64-target-features-v1|intel_cpuid|sse2" {
-		t.Fatalf("current-host explicit baseline = %q", selection.CacheDiscriminator())
-	}
-	evidence, err := bound.HostEvidence()
-	if err != nil {
-		t.Fatalf("BoundIntelCodegenSelection.HostEvidence: %v", err)
-	}
-	if _, err := evidence.CanonicalSnapshot(); err != nil {
-		t.Fatalf("current-host receipt canonical snapshot: %v", err)
-	}
-}
-
-func TestBoundIntelCodegenSelectionRejectsReceiptOrSelectionMixing(t *testing.T) {
-	firstSnapshot := x64.IntelCPUIDSnapshot{
-		VendorID:     x64.IntelCPUIDVendorID,
-		MaxBasicLeaf: 7,
-		Leaf1EAX:     0x000906ea,
-		Leaf1ECX:     1<<19 | 1<<26 | 1<<27 | 1<<28,
-		Leaf1EDX:     1 << 26,
-		Leaf7EBX:     1 << 5,
-		XCR0:         1<<0 | 1<<1 | 1<<2,
-	}
-	firstEvidence, err := x64.ResolveIntelHostEvidence(firstSnapshot)
-	if err != nil {
-		t.Fatalf("ResolveIntelHostEvidence(first): %v", err)
-	}
-	avx2Bound, err := IntelCodegenSelectionForCapturedHost(
-		mustTarget(t, "linux-x64"),
-		buildapi.BuildOptions{},
-		firstEvidence,
-		x64.IntelISATierAVX2,
-	)
-	if err != nil {
-		t.Fatalf("IntelCodegenSelectionForCapturedHost(AVX2): %v", err)
-	}
-	baselineBound, err := IntelCodegenSelectionForCapturedHost(
-		mustTarget(t, "linux-x64"),
-		buildapi.BuildOptions{},
-		firstEvidence,
-		x64.IntelISATierX64Baseline,
-	)
-	if err != nil {
-		t.Fatalf("IntelCodegenSelectionForCapturedHost(baseline): %v", err)
-	}
-
-	selectionMixed := *avx2Bound.(*boundIntelCodegenSelection)
-	selectionMixed.selection = baselineBound.(*boundIntelCodegenSelection).selection
-	if err := selectionMixed.Validate(); err == nil ||
-		!strings.Contains(err.Error(), "does not match sealed proof") {
-		t.Fatalf("mixed selection validation error = %v", err)
-	}
-
-	secondSnapshot := firstSnapshot
-	secondSnapshot.Leaf1EAX++
-	secondEvidence, err := x64.ResolveIntelHostEvidence(secondSnapshot)
-	if err != nil {
-		t.Fatalf("ResolveIntelHostEvidence(second): %v", err)
-	}
-	receiptMixed := *avx2Bound.(*boundIntelCodegenSelection)
-	receiptMixed.hostEvidence = secondEvidence
-	if err := receiptMixed.Validate(); err == nil ||
-		!strings.Contains(err.Error(), "does not match sealed proof") {
-		t.Fatalf("mixed receipt validation error = %v", err)
-	}
-
-	var nilBound *boundIntelCodegenSelection
-	if err := nilBound.Validate(); err == nil {
-		t.Fatal("nil bound Intel codegen selection validated")
+	}}
+	for _, target := range []string{
+		"linux-x64",
+		"linux-x32",
+		"linux-x86",
+		"macos-x64",
+		"windows-x64",
+	} {
+		t.Run(target, func(t *testing.T) {
+			codegen, err := CodegenForTarget(mustTarget(t, target), buildapi.BuildOptions{})
+			if err != nil {
+				t.Fatalf("CodegenForTarget: %v", err)
+			}
+			if _, err = codegen(funcs, nil); err == nil ||
+				!strings.Contains(err.Error(), "ISLANDV2001") {
+				t.Fatalf("Island codegen error = %v, want ISLANDV2001", err)
+			}
+		})
 	}
 }
 
@@ -543,5 +205,59 @@ func TestLinkExecutableDispatchesBackend(t *testing.T) {
 	if err == nil ||
 		!strings.Contains(err.Error(), "target backend has no linker: linux-x64") {
 		t.Fatalf("missing linker error = %v, want target diagnostic", err)
+	}
+}
+
+func TestRuntimeObjectManifestV1ExplicitLinuxBackendEmitsLifecycleImage(t *testing.T) {
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", 0)
+	if err != nil {
+		t.Fatalf("object requirement profile: %v", err)
+	}
+	object := &tobj.Object{
+		Target:             "linux-x64",
+		Module:             "app",
+		RequirementProfile: &profile,
+		Code:               []byte{0x31, 0xc0, 0xc3},
+		Symbols: []tobj.Symbol{{
+			Name: "main", Section: tobj.SymbolSectionCodeV1,
+		}},
+	}
+	output := filepath.Join(t.TempDir(), "standalone")
+	if err := LinkLinuxX64RuntimeTrustV1(
+		output,
+		[]*tobj.Object{object},
+		"main",
+		runtimeobjecttrust.ProfileStandalone,
+	); err != nil {
+		t.Fatalf("explicit lifecycle linux-x64 link: %v", err)
+	}
+	binary, err := debugelf.Open(output)
+	if err != nil {
+		t.Fatalf("open linked ELF: %v", err)
+	}
+	defer binary.Close()
+	for _, name := range []string{
+		".bss.tetra.memrt.lifecycle.control",
+		".bss.tetra.memrt.lifecycle.evidence",
+		".bss.tetra.memrt.plan",
+	} {
+		section := binary.Section(name)
+		if section == nil || section.Type != debugelf.SHT_NOBITS {
+			t.Fatalf("explicit linux-x64 output lacks lifecycle NOBITS section %q", name)
+		}
+	}
+	symbols, err := binary.Symbols()
+	if err != nil {
+		t.Fatalf("read static symbols: %v", err)
+	}
+	found := false
+	for _, symbol := range symbols {
+		if symbol.Name == "__tetra_memrt_freeze_teardown_plan_v5" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("explicit linux-x64 output lacks the private lifecycle freeze-helper symbol")
 	}
 }

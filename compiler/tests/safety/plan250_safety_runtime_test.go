@@ -98,11 +98,11 @@ uses alloc, islands, mem:
         let isl: island = core.island_new(16)
         var i: Int = 0
         while i < 2:
-            free(isl)
+            drop(isl)
             i = i + 1
-        free(isl)
+        drop(isl)
     return 0
-`, "cannot use freed resource 'isl'")
+`, "cannot use dropped resource 'isl'")
 }
 
 func TestPlan250SafetySendabilityAcrossModuleBoundaries(t *testing.T) {
@@ -176,7 +176,7 @@ func main() -> Int
 uses actors, alloc, mem:
     let peer: actor = core.spawn("worker")
     unsafe:
-        let raw: ptr = core.alloc_bytes(4)
+        let raw: ptr = core.__alloc_bytes_internal(4)
         return core.send_typed(peer, messages.Msg.raw(raw))
 `,
 			},
@@ -321,7 +321,7 @@ func TestPlan250SafetyRaceRejectsWorkerEffectCapabilityCallGraphs(t *testing.T) 
 func allocate() -> Int
 uses alloc, mem:
     unsafe:
-        let _: ptr = core.alloc_bytes(4)
+        let _: ptr = core.__alloc_bytes_internal(4)
     return 1
 
 func worker() -> Int

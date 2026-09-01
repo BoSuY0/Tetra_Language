@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -160,12 +161,12 @@ func runtimeCases(ran bool, includeActualExit bool) string {
 			ranLiteral,
 			actual,
 		) + "," +
-		caseJSON(
+		unsupportedCaseJSON(
 			"core_slices_smoke",
 			"examples/core/data/core_slices_smoke.tetra",
 			0,
-			ranLiteral,
-			actualForExpected(includeActualExit, 0),
+			("target \"wasm32-wasi\" has no physical adapter for hidden "+
+				"Memory or owner-token CallABI v3"),
 		) + "," +
 		caseJSON(
 			"wasm_globals_smoke",
@@ -273,8 +274,10 @@ func unsupportedCaseJSON(
 		"out_path":"",
 		"expected_exit":` + intLiteral(expectedExit) + `,
 		"unsupported":true,
-		"expected_diagnostic":"` + expectedDiagnostic + `",
-		"diagnostic":"wasm backend: function 'main' calls ` + expectedDiagnostic + `",
+		"expected_diagnostic":` + strconv.Quote(expectedDiagnostic) + `,
+		"diagnostic":` + strconv.Quote(
+		"wasm backend: function 'main' calls "+expectedDiagnostic,
+	) + `,
 		"ran":false,
 		"pass":true
 	}`

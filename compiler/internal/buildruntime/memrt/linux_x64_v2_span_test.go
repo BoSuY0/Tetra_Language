@@ -13,9 +13,9 @@ func TestLinuxX64SpanMetadataLayoutIsSeparateAndBounded(t *testing.T) {
 	if err := validateLinuxX64MemoryRootLayout(); err != nil {
 		t.Fatalf("validateLinuxX64MemoryRootLayout: %v", err)
 	}
-	if linuxX64MemoryRootSpanBlockArenaOffset != 168 ||
-		linuxX64MemoryRootSpanIssuedOffset != 176 ||
-		linuxX64MemoryRootBytes != 11520 {
+	if linuxX64MemoryRootSpanBlockArenaOffset != 264 ||
+		linuxX64MemoryRootSpanIssuedOffset != 272 ||
+		linuxX64MemoryRootBytes != 16384 {
 		t.Fatalf(
 			"span root = blocks:%d issued:%d bytes:%d",
 			linuxX64MemoryRootSpanBlockArenaOffset,

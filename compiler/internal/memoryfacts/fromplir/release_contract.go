@@ -8,6 +8,16 @@ import (
 	"tetra_language/compiler/internal/releasecontract"
 )
 
+const releaseContractValidatorV1 = "plir_release_contract_v1"
+
+func addValidatedReleaseFact(graph *Graph, fact Fact) error {
+	id, err := graph.AddFact(fact)
+	if err != nil {
+		return err
+	}
+	return graph.MarkValidated(id, releaseContractValidatorV1)
+}
+
 func addReleaseContractFacts(graph *Graph, prog *plir.Program) error {
 	if !plir.ProgramHasReleaseMetadata(prog) {
 		return nil
@@ -105,7 +115,7 @@ func addReleaseDescriptorFacts(
 		Claim:               ClaimReleaseDescriptor,
 		Reason:              "PLIR v2 canonical release descriptor",
 	}
-	if _, err := graph.AddFact(base); err != nil {
+	if err := addValidatedReleaseFact(graph, base); err != nil {
 		return err
 	}
 	if !descriptor.EarlyReleaseSafe {
@@ -117,8 +127,7 @@ func addReleaseDescriptorFacts(
 	))
 	base.Claim = ClaimEarlyReleaseSafe
 	base.Reason = "descriptor permits proven last-use release"
-	_, err := graph.AddFact(base)
-	return err
+	return addValidatedReleaseFact(graph, base)
 }
 
 func addReleaseBindingFacts(
@@ -158,7 +167,7 @@ func addReleaseBindingFacts(
 		Claim:            ClaimReleaseBinding,
 		Reason:           "PLIR v2 concrete release binding",
 	}
-	if _, err := graph.AddFact(base); err != nil {
+	if err := addValidatedReleaseFact(graph, base); err != nil {
 		return err
 	}
 	for _, token := range binding.Tokens {
@@ -183,7 +192,7 @@ func addReleaseBindingFacts(
 		fact.ReleaseAllocationValueID = token.Allocation.AllocationValueID
 		fact.Claim = ClaimReleaseTokenBinding
 		fact.Reason = "release token is bound to an exact allocation leaf"
-		if _, err := graph.AddFact(fact); err != nil {
+		if err := addValidatedReleaseFact(graph, fact); err != nil {
 			return err
 		}
 	}
@@ -213,7 +222,7 @@ func addReleaseBindingFacts(
 		}
 		fact.Claim = ClaimReleaseDropFlagBinding
 		fact.Reason = "release guard is bound to concrete drop state"
-		if _, err := graph.AddFact(fact); err != nil {
+		if err := addValidatedReleaseFact(graph, fact); err != nil {
 			return err
 		}
 	}
@@ -294,7 +303,7 @@ func addReleaseUseFacts(
 				bindings[use.BindingID],
 				descriptors[use.DescriptorID],
 			)
-			if _, err := graph.AddFact(fact); err != nil {
+			if err := addValidatedReleaseFact(graph, fact); err != nil {
 				return err
 			}
 		}
@@ -318,7 +327,7 @@ func addReleaseUseFacts(
 			bindings[use.BindingID],
 			descriptors[use.DescriptorID],
 		)
-		if _, err := graph.AddFact(fact); err != nil {
+		if err := addValidatedReleaseFact(graph, fact); err != nil {
 			return err
 		}
 	}

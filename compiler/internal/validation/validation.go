@@ -512,6 +512,8 @@ func validationStackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 		return 1, 0, true
 	case ir.IRCapIO, ir.IRCapMem, ir.IRSymAddr:
 		return 0, 1, true
+	case ir.IRShadowStackToken:
+		return 1, 1, true
 	case ir.IRMemReadI32, ir.IRMemReadU8, ir.IRMemReadPtr, ir.IRMmioReadI32,
 		ir.IRAtomicLoadPtr, ir.IRAtomicLoadI32, ir.IRAtomicLoadI64,
 		ir.IRAtomicLoadI8, ir.IRAtomicLoadI16:

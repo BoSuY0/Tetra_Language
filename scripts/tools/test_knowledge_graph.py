@@ -30,6 +30,92 @@ def md5(value: bytes) -> str:
     return hashlib.md5(value, usedforsecurity=False).hexdigest()
 
 
+def write_repository_link_fixture(
+    root: Path,
+    *,
+    target_count: int = 1,
+) -> Path:
+    manifest = root / knowledge_graph.REPOSITORY_LINK_MANIFEST
+    source = root / "docs/spec/policy.md"
+    target = root / "compiler/main.go"
+    manifest.parent.mkdir(parents=True)
+    source.parent.mkdir(parents=True)
+    target.parent.mkdir(parents=True)
+    source.write_text("# Policy\n", encoding="utf-8")
+    target.write_text("package compiler\n", encoding="utf-8")
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema": "tetra.knowledge-graph-links.v1",
+                "links": [
+                    {
+                        "source": {"path": "docs/spec/policy.md"},
+                        "target": {
+                            "path": "compiler/main.go",
+                            "symbol": "Build()",
+                        },
+                        "relation": "implemented_by",
+                        "rationale": "The compiler implements the policy.",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    graph_dir = root / "graphify-out"
+    graph_dir.mkdir()
+    nodes = [
+        {
+            "id": "docs_spec_policy",
+            "label": "policy.md",
+            "source_file": "docs/spec/policy.md",
+            "source_location": "L1",
+        },
+        {
+            "id": "docs_spec_policy_heading",
+            "label": "Policy",
+            "source_file": "docs/spec/policy.md",
+            "source_location": "L1",
+        },
+    ]
+    nodes.extend(
+        {
+            "id": f"compiler_main_build_{index}",
+            "label": "Build()",
+            "source_file": "compiler/main.go",
+            "source_location": f"L{index + 1}",
+        }
+        for index in range(target_count)
+    )
+    graph = graph_dir / "graph.json"
+    graph.write_text(
+        json.dumps(
+            {
+                "hyperedges": [],
+                "input_tokens": 1,
+                "output_tokens": 2,
+                "nodes": nodes,
+                "links": [
+                    {
+                        "source": "keep",
+                        "target": "keep",
+                        "relation": "calls",
+                    },
+                    {
+                        "source": "stale",
+                        "target": "stale",
+                        "relation": "implemented_by",
+                        "_origin": knowledge_graph.REPOSITORY_LINK_ORIGIN,
+                    },
+                ],
+                "directed": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return graph
+
+
 def graphify_state(**overrides) -> GraphifyState:
     values = {
         "index_present": True,
@@ -390,6 +476,66 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             self.assertIn(os.fspath(root / "ignored.py"), detection["ignored"])
             self.assertIn(os.fspath(root / "hidden.md"), detection["ignored"])
 
+    def test_git_detection_prunes_only_superseded_release_json_versions(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(("git", "init", "-q"), cwd=root, check=True)
+            paths = (
+                "docs/contracts/release/widget.v1.schema.json",
+                "docs/contracts/release/widget.v2.schema.json",
+                "docs/contracts/release/widget.v10.schema.json",
+                "docs/contracts/release/widget.v1.json",
+                "docs/contracts/release/widget.v2.json",
+                "docs/contracts/release/single.v1.schema.json",
+                "docs/contracts/security/widget.v1.schema.json",
+            )
+            for relative in paths:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("{}\n", encoding="utf-8")
+            subprocess.run(("git", "add", "."), cwd=root, check=True)
+
+            policy = knowledge_graph.GraphifyScanPolicy(
+                skip_files=frozenset(),
+                is_noise_dir=lambda *_: False,
+                is_sensitive=lambda _: False,
+                is_ignored=lambda *_args, **_kwargs: False,
+                load_dir_ignore=lambda *_args, **_kwargs: [],
+                load_ignore=lambda *_args, **_kwargs: [],
+                parse_ignore_line=lambda value: value,
+            )
+            detection = knowledge_graph._git_visible_graphify_detection(
+                root,
+                classify_file=lambda _: SimpleNamespace(value="code"),
+                policy=policy,
+            )
+
+            included = {
+                os.fspath(Path(path).relative_to(root))
+                for path in detection["files"]["code"]
+            }
+            self.assertEqual(
+                {
+                    "docs/contracts/release/widget.v10.schema.json",
+                    "docs/contracts/release/widget.v2.json",
+                    "docs/contracts/release/single.v1.schema.json",
+                    "docs/contracts/security/widget.v1.schema.json",
+                },
+                included,
+            )
+            ignored = {
+                os.fspath(Path(path).relative_to(root))
+                for path in detection["ignored"]
+            }
+            self.assertEqual(
+                {
+                    "docs/contracts/release/widget.v1.schema.json",
+                    "docs/contracts/release/widget.v2.schema.json",
+                    "docs/contracts/release/widget.v1.json",
+                },
+                ignored,
+            )
+
     def test_deleted_source_uses_local_update_and_prune(self) -> None:
         before = graphify_state(deleted=("old.md",), stale_graph_sources=("old.md",))
         after = graphify_state()
@@ -408,6 +554,9 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             return_value=None,
         ), mock.patch(
             "scripts.tools.knowledge_graph._compact_graph_json",
+        ), mock.patch(
+            "scripts.tools.knowledge_graph._refresh_repository_links",
+            return_value=False,
         ), mock.patch(
             "scripts.tools.knowledge_graph._prune_graph_sources",
             return_value=1,
@@ -453,6 +602,9 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             return_value=None,
         ), mock.patch(
             "scripts.tools.knowledge_graph._compact_graph_json",
+        ), mock.patch(
+            "scripts.tools.knowledge_graph._refresh_repository_links",
+            return_value=False,
         ):
             with mock.patch(
                 "scripts.tools.knowledge_graph._prune_graph_sources",
@@ -498,6 +650,9 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             return_value=None,
         ), mock.patch(
             "scripts.tools.knowledge_graph._compact_graph_json",
+        ), mock.patch(
+            "scripts.tools.knowledge_graph._refresh_repository_links",
+            return_value=False,
         ), mock.patch(
             "scripts.tools.knowledge_graph._prune_graph_sources",
             return_value=4,
@@ -751,6 +906,71 @@ class KnowledgeGraphStateTest(unittest.TestCase):
             b'{"id":"keep-1","source_file":"b.py"},{"id":"keep-2","source_file":"c.py"}',
             output.getvalue(),
         )
+
+    def test_streaming_writer_parses_all_items_for_large_candidate_sets(self) -> None:
+        output = BytesIO()
+        original = [
+            b'{"id":"keep","source_file":"b.py"}',
+            b'{"id":"drop","source_file":"a.py"}',
+        ]
+        tokens = tuple(
+            f"unrelated-{index}".encode("ascii")
+            for index in range(knowledge_graph.RAW_TOKEN_PREFILTER_LIMIT + 1)
+        )
+        real_loads = knowledge_graph.json.loads
+        with mock.patch.object(
+            knowledge_graph.json, "loads", wraps=real_loads
+        ) as loads:
+            removed = knowledge_graph._write_graph_array_bytes(
+                output,
+                original,
+                (),
+                tokens,
+                lambda item: item.get("source_file") == "a.py",
+            )
+        self.assertEqual(1, removed)
+        self.assertEqual(2, loads.call_count)
+        self.assertEqual(b'{"id":"keep","source_file":"b.py"}', output.getvalue())
+
+    def test_repository_links_resolve_exact_nodes_and_refresh_idempotently(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            graph = write_repository_link_fixture(root)
+
+            self.assertTrue(knowledge_graph._refresh_repository_links(root))
+            first = graph.read_bytes()
+            self.assertFalse(knowledge_graph._refresh_repository_links(root))
+            self.assertEqual(first, graph.read_bytes())
+
+            links = json.loads(graph.read_text(encoding="utf-8"))["links"]
+            self.assertEqual("calls", links[0]["relation"])
+            declared = [
+                item
+                for item in links
+                if item.get("_origin")
+                == knowledge_graph.REPOSITORY_LINK_ORIGIN
+            ]
+            self.assertEqual(1, len(declared))
+            self.assertEqual("docs_spec_policy", declared[0]["source"])
+            self.assertEqual("compiler_main_build_0", declared[0]["target"])
+            self.assertEqual("DECLARED", declared[0]["confidence"])
+            self.assertTrue(knowledge_graph._is_ast_item(declared[0]))
+
+    def test_repository_link_refresh_rejects_missing_node(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_repository_link_fixture(root, target_count=0)
+
+            with self.assertRaisesRegex(RuntimeError, "resolved to 0"):
+                knowledge_graph._refresh_repository_links(root)
+
+    def test_repository_link_refresh_rejects_ambiguous_node(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_repository_link_fixture(root, target_count=2)
+
+            with self.assertRaisesRegex(RuntimeError, "resolved to 2"):
+                knowledge_graph._refresh_repository_links(root)
 
     def test_local_stamp_turns_non_ast_semantic_input_into_coverage_gap(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

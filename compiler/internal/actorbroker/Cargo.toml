@@ -1,0 +1,25 @@
+[package]
+name = "tetra-actor-broker"
+version = "1.0.0"
+edition = "2021"
+publish = false
+build = "build.rs"
+
+[lib]
+name = "tetra_actor_broker"
+path = "src/raw_entry.rs"
+crate-type = ["rlib"]
+
+[dependencies]
+
+[profile.dev]
+panic = "abort"
+overflow-checks = true
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+incremental = false
+lto = "fat"
+opt-level = 3
+strip = "none"

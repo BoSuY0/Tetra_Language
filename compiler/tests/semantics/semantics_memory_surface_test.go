@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -22,7 +21,7 @@ func TestAllocationLengthMakeConstructorsZeroLengthAndZeroIterationLinuxX64(t *t
 		t.Skip("linux/amd64 only")
 	}
 
-	src := `fun main(): i32 uses alloc, islands, mem {
+	heapSrc := `fun main(): i32 uses alloc, mem {
   var loops = 0
   var bytes: []u8 = make_u8(0)
   var words: []u16 = make_u16(0)
@@ -32,6 +31,20 @@ func TestAllocationLengthMakeConstructorsZeroLengthAndZeroIterationLinuxX64(t *t
   for w in words { loops = loops + 1 }
   for n in nums { loops = loops + 1 }
   for f in flags { loops = loops + 1 }
+  var heap_total = bytes.len + words.len + nums.len + flags.len
+  return 42 + loops + heap_total
+}
+`
+	stdout, exitCode := buildAndRun(t, heapSrc)
+	if stdout != "" {
+		t.Fatalf("stdout mismatch: %q", stdout)
+	}
+	if exitCode != 42 {
+		t.Fatalf("exit code mismatch: %d", exitCode)
+	}
+
+	islandSrc := `fun main(): i32 uses alloc, islands, mem {
+  var loops = 0
   island(64) as isl {
     var ibytes: []u8 = core.island_make_u8(isl, 0)
     var iwords: []u16 = core.island_make_u16(isl, 0)
@@ -41,20 +54,14 @@ func TestAllocationLengthMakeConstructorsZeroLengthAndZeroIterationLinuxX64(t *t
     for iw in iwords { loops = loops + 1 }
     for inn in inums { loops = loops + 1 }
     for iff in iflags { loops = loops + 1 }
-    var heap_total = bytes.len + words.len + nums.len + flags.len
     var island_total = ibytes.len + iwords.len + inums.len + iflags.len
-    return 42 + loops + heap_total + island_total
+    return 42 + loops + island_total
   }
   return 1
 }
 `
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: %d", exitCode)
-	}
+	checkIslandSourceForTest(t, islandSrc)
+	requireIslandNativeBindingDiagnostic(t, islandSrc)
 }
 
 func TestAllocationLengthMakeConstructorsRejectNegativeLengthLinuxX64(t *testing.T) {
@@ -98,6 +105,11 @@ func TestAllocationLengthMakeConstructorsRejectNegativeLengthLinuxX64(t *testing
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "fun main(): i32 uses alloc, islands, mem {\n  " + tc.body + "\n}\n"
+			if strings.HasPrefix(tc.name, "island_") {
+				checkIslandSourceForTest(t, src)
+				requireIslandNativeBindingDiagnostic(t, src)
+				return
+			}
 			stdout, exitCode := buildAndRun(t, src)
 			if stdout != "" {
 				t.Fatalf("stdout mismatch: %q", stdout)
@@ -143,6 +155,11 @@ func TestAllocationLengthMakeConstructorsRejectByteSizeOverflowLinuxX64(t *testi
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			src := "fun main(): i32 uses alloc, islands, mem {\n  " + tc.body + "\n}\n"
+			if strings.HasPrefix(tc.name, "island_") {
+				checkIslandSourceForTest(t, src)
+				requireIslandNativeBindingDiagnostic(t, src)
+				return
+			}
 			stdout, exitCode := buildAndRun(t, src)
 			if stdout != "" {
 				t.Fatalf("stdout mismatch: %q", stdout)
@@ -154,7 +171,7 @@ func TestAllocationLengthMakeConstructorsRejectByteSizeOverflowLinuxX64(t *testi
 	}
 }
 
-func TestAllocationLengthMakeConstructorsWasmBuildOnly(t *testing.T) {
+func TestAllocationLengthMakeConstructorsWasmCallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, islands, mem:
     var total = 0
@@ -179,14 +196,9 @@ uses alloc, islands, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 
@@ -564,7 +576,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(8)
+        let p: ptr = core.__alloc_bytes_internal(8)
         let q: ptr = core.ptr_add(p, 4, mem)
         let _: Int = core.store_i32(q, 42, mem)
         return core.load_i32(q, mem)
@@ -822,16 +834,11 @@ func TestBuildIslandMakeBoolSliceSmoke(t *testing.T) {
   return 0
 }
 `
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: %d", exitCode)
-	}
+	checkIslandSourceForTest(t, src)
+	requireIslandNativeBindingDiagnostic(t, src)
 }
 
-func TestSliceBoolWasmBuildOnlyMakeBoolSmoke(t *testing.T) {
+func TestSliceBoolWasmMakeBoolCallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, mem:
     var xs: []bool = make_bool(2)
@@ -848,18 +855,13 @@ uses alloc, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 
-func TestSliceBoolWasmBuildOnlyIslandMakeBoolSmoke(t *testing.T) {
+func TestSliceBoolWasmIslandMakeBoolCallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, islands, mem:
     island(64) as isl:
@@ -874,18 +876,13 @@ uses alloc, islands, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 
-func TestSliceWasmBuildOnlyIslandMakeU8I32Smoke(t *testing.T) {
+func TestSliceWasmIslandMakeU8I32CallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, islands, mem:
     island(64) as isl:
@@ -903,14 +900,9 @@ uses alloc, islands, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 
@@ -935,18 +927,7 @@ func buildAndRun(t *testing.T, src string) (string, int) {
 
 func runBinary(t *testing.T, path string) (string, int) {
 	t.Helper()
-
-	cmd := exec.Command(path)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	if err := cmd.Run(); err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return out.String(), exitErr.ProcessState.ExitCode()
-		}
-		t.Fatalf("run binary: %v", err)
-	}
-	return out.String(), cmd.ProcessState.ExitCode()
+	return testkit.RunBinaryCombined(t, path)
 }
 
 func verifyELF(path string) error {
@@ -1039,16 +1020,11 @@ func TestBuildIslandMakeU16SliceSmoke(t *testing.T) {
   return out
 }
 `
-	stdout, exitCode := buildAndRun(t, src)
-	if stdout != "" {
-		t.Fatalf("stdout mismatch: %q", stdout)
-	}
-	if exitCode != 42 {
-		t.Fatalf("exit code mismatch: %d", exitCode)
-	}
+	checkIslandSourceForTest(t, src)
+	requireIslandNativeBindingDiagnostic(t, src)
 }
 
-func TestSliceU16WasmBuildOnlyIslandMakeU16Smoke(t *testing.T) {
+func TestSliceU16WasmIslandMakeU16CallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, islands, mem:
     island(64) as isl:
@@ -1064,14 +1040,9 @@ uses alloc, islands, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 
@@ -1266,7 +1237,7 @@ func TestSliceWindowRejectsInvalidRangesBeforeConstruction(t *testing.T) {
 	}
 }
 
-func TestSliceViewConstructorsWasmBuildOnly(t *testing.T) {
+func TestSliceViewConstructorsWasmCallABIV3FailClosed(t *testing.T) {
 	src := `func main() -> Int
 uses alloc, mem:
     var xs: []u8 = make_u8(4)
@@ -1282,14 +1253,9 @@ uses alloc, mem:
 	}
 	for _, target := range []string{"wasm32-wasi", "wasm32-web"} {
 		outPath := filepath.Join(tmp, "app-"+target+".wasm")
-		if _, err := compiler.BuildFileWithStatsOpt(
-			srcPath,
-			outPath,
-			target,
-			compiler.BuildOptions{Jobs: 1},
-		); err != nil {
-			t.Fatalf("build %s: %v", target, err)
-		}
+		requireMemoryCallABIV3Unsupported(
+			t, srcPath, outPath, target, compiler.BuildOptions{Jobs: 1},
+		)
 	}
 }
 
@@ -3053,10 +3019,9 @@ func TestSurfaceBlockTreeExampleRunsGraphValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block tree): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("surface block tree exited with %v\n%s", err, output)
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode != 0 {
+		t.Fatalf("surface block tree exited with %d\n%s", exitCode, output)
 	}
 }
 
@@ -3105,10 +3070,9 @@ func TestSurfaceBlockPaintLayersExampleRunsPaintValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block paint layers): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("surface block paint layers exited with %v\n%s", err, output)
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode != 0 {
+		t.Fatalf("surface block paint layers exited with %d\n%s", exitCode, output)
 	}
 }
 
@@ -3150,10 +3114,9 @@ func TestSurfaceBlockTextExampleRunsTextValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block text): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("surface block text exited with %v\n%s", err, output)
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode != 0 {
+		t.Fatalf("surface block text exited with %d\n%s", exitCode, output)
 	}
 }
 
@@ -3303,17 +3266,15 @@ func TestSurfaceBlockLayoutExampleRunsLayoutValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block layout): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block layout exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block layout exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block layout exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -3466,17 +3427,15 @@ func TestSurfaceBlockEventsExampleRunsEventFocusValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block events): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block events exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block events exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block events exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -3614,17 +3573,15 @@ func TestSurfaceBlockStatesExampleRunsStateValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block states): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block states exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block states exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block states exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -3718,17 +3675,15 @@ func TestSurfaceBlockMotionExampleRunsTransitionValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block motion): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block motion exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block motion exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block motion exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -3826,17 +3781,15 @@ func TestSurfaceBlockAssetsExampleRunsAssetValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block assets): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block assets exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block assets exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block assets exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -3941,17 +3894,19 @@ func TestSurfaceBlockAccessibilityExampleRunsMetadataValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block accessibility): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block accessibility exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block accessibility exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf(
+			"surface block accessibility exited with %d, want exit 1\n%s",
+			exitCode,
+			output,
+		)
 	}
 }
 
@@ -3988,17 +3943,15 @@ func TestSurfaceBlockSystemExampleRunsHeadlessGoldenValidation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("BuildFileWithStatsOpt(surface block system): %v", err)
 	}
-	cmd := exec.Command(out)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
+	output, exitCode := testkit.RunBinaryCombined(t, out)
+	if exitCode == 0 {
 		t.Fatalf(
 			"surface block system exited with 0, want Surface smoke success exit 1\n%s",
 			output,
 		)
 	}
-	exit, ok := err.(*exec.ExitError)
-	if !ok || exit.ExitCode() != 1 {
-		t.Fatalf("surface block system exited with %v, want exit 1\n%s", err, output)
+	if exitCode != 1 {
+		t.Fatalf("surface block system exited with %d, want exit 1\n%s", exitCode, output)
 	}
 }
 
@@ -4074,10 +4027,9 @@ func TestSurfaceBlockExamplesAreBlockOnlyBeautifulScenes(t *testing.T) {
 			); err != nil {
 				t.Fatalf("BuildFileWithStatsOpt(%s): %v", rel, err)
 			}
-			cmd := exec.Command(out)
-			output, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%s exited with %v\n%s", rel, err, output)
+			output, exitCode := testkit.RunBinaryCombined(t, out)
+			if exitCode != 0 {
+				t.Fatalf("%s exited with %d\n%s", rel, exitCode, output)
 			}
 		})
 	}

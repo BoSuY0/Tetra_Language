@@ -1,4 +1,7 @@
 // Stable actor runtime helpers for the current linux-x64 actor foundation slice.
+// TD-005-RS relation projections live in lib.core.actors.relations. The
+// compiler-owned system-event ABI is generated from physical digest
+// 2f6799bd477f351a531f97122f9869141313a87db690dd0ed9e73e201cf7aee4.
 // Effects: actors, runtime
 // ```tetra doctest
 // func actors_doctest(status: lib.core.actors.ActorStatus) -> Int:
@@ -9,6 +12,18 @@
 //         return 0
 // ```
 module lib.core.actors
+
+// The sealed supervisor runtime consumes these closed source ordinals. Restart
+// factories and application specifications are validated by the compiler and
+// are not ordinary callable values.
+pub enum SupervisorStrategy:
+    case one_for_one
+    case rest_for_one
+
+pub enum SupervisorRestartPolicy:
+    case permanent
+    case transient
+    case temporary
 
 pub enum ExitReason:
     case normal
@@ -405,7 +420,7 @@ uses actors:
         case ActorStatus.unknown(code):
             return MonitorResult.monitoring(core.actor_monitor(target))
 
-pub func demonitor(reference: actor.monitor, flush: Bool) -> Bool
+pub func demonitor(reference: consume actor.monitor, flush: Bool) -> Bool
 uses actors:
     return core.actor_demonitor(reference) == 0
 

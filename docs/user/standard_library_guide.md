@@ -395,13 +395,21 @@ Minimal MMIO example:
 ```tetra
 import lib.core.io as io
 
-func mmio_roundtrip() -> Int
-uses alloc, capability, io, mem, mmio:
+func mmio_roundtrip(mem: cap.mem) -> Int throws raw.AllocateError
+uses capability, io, mem, mmio:
     unsafe:
         let io_cap: cap.io = io.capability_io()
-        let p: ptr = core.alloc_bytes(4)
+        let allocator: raw.Allocator = core.memrt_allocator(mem)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 4),
+            allocator,
+            mem
+        )
+        let p: ptr = core.borrow_raw(allocation)
         let _: Int = io.mmio_write_i32(p, 42, io_cap)
-        return io.mmio_read_i32(p, io_cap)
+        let value: Int = io.mmio_read_i32(p, io_cap)
+        drop(allocation)
+        return value
     return 0
 ```
 
@@ -502,23 +510,19 @@ runtime bounds diagnostic before returning the derived pointer. Still check
 sizes before calling helpers: non-negative offsets are not yet full upper-bound
 proofs for arbitrary raw pointers.
 
-For pointers returned directly by `core.alloc_bytes`, allocation-base `core.ptr_add` upper bounds
-reject offsets greater than or equal to the requested allocation size. This
-covers helper loops and direct `core.load_*`/`core.store_*` calls whose address
-is a visible `core.ptr_add(base, offset, mem)`, but callers should still avoid
-passing arbitrary derived pointers as if they carried complete provenance.
+`core.borrow_raw` projects a pointer from a live `raw.Allocation` only for the
+lexical borrow. A derived `core.ptr_add` pointer cannot escape that borrow, be
+stored as an owned pointer, or adopt foreign/interior memory as a
+`raw.Allocation`. Keep the allocation owner in the same synchronous frame;
+deterministic implicit CFG cleanup or explicit `drop` consumes it exactly once
+on every exit edge.
 
-For pointers returned directly by `core.alloc_bytes`, allocation-base `core.store_i32` width bounds
-reject a 4-byte store into allocations smaller than 4 bytes. Treat this as a
-narrow Linux-x64 runtime diagnostic slice; direct visible base+offset raw
-accesses get offset+width checks, but stored arbitrary derived pointers still
-need a future provenance table for general guarantees.
-
-For pointers returned directly by `core.alloc_bytes`, allocation-base `core.store_ptr` width bounds
-reject an 8-byte pointer store into allocations smaller than 8 bytes. The
-current Linux-x64 backend shares that allocation-base check for `core.load_ptr`,
-and direct visible base+offset pointer loads/stores get offset+width checks, but
-complete pointer-slot safety for arbitrary derived pointers remains unfinished.
+`raw.Layout` validates positive byte and alignment values, power-of-two
+alignment no greater than 16, and checked unsigned widening before lowering.
+The current V1-022 slice freezes these source, ownership, descriptor, and ABI
+rules. Provider-backed allocation, actual free, and recoverable owner-return
+execution remain closed until V1-023I; this guide does not claim those runtime
+effects early.
 
 The stable helpers reject negative `memcpy_u8` and `memset_u8` lengths with
 status `2` before entering the raw byte loop. Positive lengths still rely on

@@ -1,0 +1,2 @@
+# Patch payloads preserve the source tree's exact whitespace after diff markers.
+runtime/kernel/linux_x64/patches/linux-6.18.38-tetra-trace-isolation.patch -whitespace

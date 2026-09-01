@@ -59,6 +59,7 @@ func finalizeFuncSigContract(
 	sig := model.CloneFuncSig(FuncSig(spec))
 	completeFuncSigParamOwnership(&sig)
 	canonicalizeFuncSigEffects(&sig)
+	model.BindFuncSigActorTaskIdentityV1(&sig)
 	if err := model.ValidateFuncSigContract(name, sig, types); err != nil {
 		return FuncSig{}, fmt.Errorf("%s FuncSig %q: %w", kind, name, err)
 	}

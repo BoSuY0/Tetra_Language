@@ -729,8 +729,6 @@ func event_move_focus(
                     arena,
                     scene,
                     candidate
-                // Canonical Surface 2 hit testing uses the same laid-out cache as rendering.
-                // The legacy variant above remains only for tag_layout compatibility fixtures.
                 )
                 let candidate_tab: Int = candidate_input.tab_index
                 var eligible: Bool = current_index < 0 || pass == 1
@@ -855,6 +853,8 @@ func event_hit_target(
         index = index - 1
     return ref_none()
 
+// Canonical Surface 2 hit testing uses the same laid-out cache as rendering.
+// The legacy variant above remains only for tag_layout compatibility fixtures.
 func event_hit_target_with_layout(
     arena: borrow SceneArena,
     scene: ResolvedScene,

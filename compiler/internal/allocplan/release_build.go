@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 
 	"tetra_language/compiler/internal/memoryfacts"
 	"tetra_language/compiler/internal/plir"
@@ -59,12 +60,22 @@ func populateReleaseContractPlans(
 	if plan == nil || plan.ReleaseABI == "" {
 		return nil
 	}
+	facts := snapshot.Facts()
 	if err := validateReleaseDescriptorEvidence(
 		plan.ReleaseABI,
 		plan.ReleaseDescriptorPool,
-		snapshot,
+		facts,
 	); err != nil {
 		return err
+	}
+	unsupportedEvidence := make(map[string][]memoryfacts.Fact)
+	for _, fact := range facts {
+		if fact.Claim == memoryfacts.ClaimReleaseLifecycleUnsupported {
+			unsupportedEvidence[fact.FunctionID] = append(
+				unsupportedEvidence[fact.FunctionID],
+				fact,
+			)
+		}
 	}
 	byFunction := make(map[string]plir.Function, len(functions))
 	for _, fn := range functions {
@@ -76,7 +87,10 @@ func populateReleaseContractPlans(
 		if !exists {
 			return fmt.Errorf("allocplan: missing PLIR function %q", row.Name)
 		}
-		unsupported, err := releaseUnsupportedFromEvidence(fn, snapshot)
+		unsupported, err := releaseUnsupportedFromEvidence(
+			fn,
+			unsupportedEvidence[fn.Name],
+		)
 		if err != nil {
 			return err
 		}
@@ -108,15 +122,8 @@ func populateReleaseContractPlans(
 
 func releaseUnsupportedFromEvidence(
 	fn plir.Function,
-	snapshot memoryfacts.Snapshot,
+	facts []memoryfacts.Fact,
 ) (*releaseBlock, error) {
-	facts := make([]memoryfacts.Fact, 0, 1)
-	for _, fact := range snapshot.Facts() {
-		if fact.FunctionID == fn.Name &&
-			fact.Claim == memoryfacts.ClaimReleaseLifecycleUnsupported {
-			facts = append(facts, fact)
-		}
-	}
 	if fn.ReleaseUnsupported == nil {
 		if len(facts) != 0 {
 			return nil, fmt.Errorf(
@@ -159,11 +166,11 @@ func releaseUnsupportedFromEvidence(
 func validateReleaseDescriptorEvidence(
 	releaseABI string,
 	pool releasecontract.ReleaseDescriptorPoolV1,
-	snapshot memoryfacts.Snapshot,
+	facts []memoryfacts.Fact,
 ) error {
 	descriptors := releaseDescriptorIndex(pool)
 	evidence := make(map[string]memoryfacts.Fact, len(descriptors))
-	for _, fact := range snapshot.Facts() {
+	for _, fact := range facts {
 		if fact.Claim != memoryfacts.ClaimReleaseDescriptor {
 			continue
 		}
@@ -195,6 +202,8 @@ func validateReleaseDescriptorEvidence(
 			fact.TypeName != string(descriptor.Layout.Kind) ||
 			fact.ReleaseAction != string(descriptor.Action.Kind) ||
 			fact.EarlyReleaseSafe != descriptor.EarlyReleaseSafe ||
+			fact.ValidationState != memoryfacts.ValidationPass ||
+			strings.TrimSpace(fact.ValidatorName) == "" ||
 			!sameCanonicalStrings(
 				fact.ReleaseGuardIDs,
 				releaseDescriptorDirectGuardIDs(descriptor),

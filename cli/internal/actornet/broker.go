@@ -15,6 +15,9 @@ import (
 	"tetra_language/compiler/actorwire"
 )
 
+// LegacyBrokerRoleV1 prevents the loopback oracle from becoming a product broker.
+const LegacyBrokerRoleV1 = "GO_DIAGNOSTIC_ONLY"
+
 type Config struct {
 	Addr       string
 	ReportPath string
@@ -79,6 +82,11 @@ func NewBroker(cfg Config) (*Broker, error) {
 
 func (b *Broker) Addr() string {
 	return b.listener.Addr().String()
+}
+
+// ProductionEligibleV1 is always false. Production uses the native Rust broker.
+func (b *Broker) ProductionEligibleV1() bool {
+	return false
 }
 
 func (b *Broker) Serve(ctx context.Context) error {

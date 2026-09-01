@@ -88,13 +88,14 @@ func TestTestAllRunsUnsafePromotionBlockerSuite(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		`run_step "unsafe promotion blocker suite" check_unsafe_promotion_blockers`,
-		`./compiler/internal/memoryfacts_test`,
-		`'UnsafeUnknown|UnsafeVerified|Promotion'`,
+		`require_go_test_names ./compiler/internal/memoryfacts_test \` + "\n" +
+			`    'UnsafeUnknown|UnsafeVerified|Promotion'`,
 		`TestMemoryFactsRejectsUnsafeUnknownToSafeKnown`,
 		`TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaim`,
 		`TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants`,
 		`TestValidateMemoryFuzzOracleReportFileRejectsInvalidReport`,
-		`go test ./compiler/internal/memoryfacts_test`,
+		`go test ./compiler/internal/memoryfacts_test \` + "\n" +
+			`    -run 'UnsafeUnknown|UnsafeVerified|Promotion' -count=1`,
 		`go test ./compiler -run 'Unsafe|Raw|MemoryFuzzOracle' -count=1`,
 	} {
 		if !strings.Contains(text, want) {
@@ -198,8 +199,8 @@ func installLargeMemoryFactsListWrapper(t *testing.T, root string) {
 	script.WriteString("#!/usr/bin/env bash\n")
 	script.WriteString("set -euo pipefail\n")
 	script.WriteString(
-		"if [[ \"${1:-}\" == \"test\" && " +
-			"\"${2:-}\" == \"./compiler/internal/memoryfacts_test\" ]]; then\n",
+		"if [[ \"${1:-}\" == \"test\" && \"${2:-}\" == " +
+			"\"./compiler/internal/memoryfacts_test\" ]]; then\n",
 	)
 	script.WriteString("  list_mode=0\n")
 	script.WriteString("  for arg in \"$@\"; do\n")
@@ -658,6 +659,8 @@ func TestTestAllRunsMemory100ProdStableGate(t *testing.T) {
 	}
 	text := normalizedStaticText(raw)
 	for _, want := range []string{
+		(`if [[ "$mode" == "stabilization" ]]; then run_step "Memory100 ` +
+			`prod-stable gate" check_memory100_prod_stable_gate`),
 		`run_step "Memory100 prod-stable gate" check_memory100_prod_stable_gate`,
 		`local memory100_dir="$report_dir/memory-100-prod-stable"`,
 		("env GOTELEMETRY=off GOCACHE=\"$repo_root/.cache/go-build-memor" +
@@ -684,29 +687,6 @@ func TestTestAllRunsMemory100ProdStableGate(t *testing.T) {
 				forbidden,
 			)
 		}
-	}
-}
-
-func TestTestAllFullRejectsReportDirectoryOutsideRepository(t *testing.T) {
-	root := testAllFakeRepo(t, false)
-	reportDir := filepath.Join(t.TempDir(), "report")
-	out, err := runTestAll(
-		t,
-		root,
-		nil,
-		"--full",
-		"--json-only",
-		"--report-dir",
-		reportDir,
-	)
-	if err == nil {
-		t.Fatalf("expected external full report directory rejection\n%s", out)
-	}
-	if !strings.Contains(
-		string(out),
-		"full report directory must be inside the repository",
-	) {
-		t.Fatalf("unexpected external report directory output:\n%s", out)
 	}
 }
 

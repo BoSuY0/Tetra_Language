@@ -137,6 +137,28 @@ func TestDecodeUseNumberPreservesExactU64InGenericDocuments(t *testing.T) {
 	}
 }
 
+func TestDecodeExtensibleUseNumberPreservesUnknownFieldsAndExactNumbers(t *testing.T) {
+	var value map[string]any
+	if err := DecodeExtensibleUseNumber(
+		[]byte(`{"future":18446744073709551615}`),
+		&value,
+		DefaultLimits(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := value["future"].(json.Number); !ok ||
+		got.String() != "18446744073709551615" {
+		t.Fatalf("future number = %#v", value["future"])
+	}
+	if err := DecodeExtensibleUseNumber(
+		[]byte(`{"future":1,"future":2}`),
+		&value,
+		DefaultLimits(),
+	); err == nil {
+		t.Fatal("DecodeExtensibleUseNumber accepted a duplicate key")
+	}
+}
+
 func TestDecodeFileUsesBoundedReadAndSchemaPolicy(t *testing.T) {
 	dir := t.TempDir()
 	closedPath := filepath.Join(dir, "closed.json")

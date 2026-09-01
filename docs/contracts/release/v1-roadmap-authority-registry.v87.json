@@ -1,0 +1,142 @@
+{
+  "schema": "tetra.v1.roadmap-authority-registry.v87",
+  "generation": "product-orchestration-v87",
+  "active_pointer": "docs/contracts/release/v1-authority-manifest.v87.json",
+  "entries": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v87.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v87.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v86.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v86.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v87.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v87.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v89.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v87.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v86.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v87.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v86.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-generation-closure.v85.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/plans/2026-08-21-tetra-v1-product-orchestration-v87-v1-042s-seccomp-terminal-manifest-successor.md",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases-v1-023i.v87.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v87.json",
+      "kind": "FILE",
+      "authority_class": "GENERATION_POINTER"
+    },
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v86.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v86.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v86.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v86_v1_042s_receipt_readback_barrier_successor_test.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v87.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v87.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v87_v1_042s_seccomp_terminal_manifest_successor_test.py",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/control-seal-seccomp-callsite-manifest.v1.schema.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/control-seal-seccomp-callsite-manifest.v2.schema.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/contracts/release/control-seal-capture-contract.v17.schema.json",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/architecture/control_seal_receipt_readback_barrier_successor_v1.md",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    },
+    {
+      "path": "docs/architecture/control_seal_seccomp_terminal_manifest_successor_v1.md",
+      "kind": "FILE",
+      "authority_class": "CONTENT_AUTHORITY"
+    }
+  ]
+}

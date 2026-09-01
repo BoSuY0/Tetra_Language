@@ -63,6 +63,14 @@ func TestDropStmtTraversesRuntimeUsageCalls(t *testing.T) {
 				return CollectSurfaceRuntimeUsage(checked)
 			},
 		},
+		{
+			name: "persistent Surface Kernel",
+			call: "core.exec_v1_submit",
+			collect: func(checked *semantics.CheckedProgram) bool {
+				used, _ := CollectSurfacePersistentKernelUsagePosition(checked)
+				return used
+			},
+		},
 	}
 
 	for _, test := range tests {

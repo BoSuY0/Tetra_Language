@@ -5,9 +5,36 @@ import (
 	"hash/fnv"
 	"sort"
 	"strings"
+
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
 )
+
+// LogicalParamSlotsForCallABIV3 returns source-visible parameter slots while
+// retaining the physical hidden Memory CallABI v3 pair in the IR function.
+// Machine recognizers use the logical count only for exact source-shape gates;
+// all local bounds and emitted ABI metadata continue to use physical slots.
+func LogicalParamSlotsForCallABIV3(fn ir.IRFunc) (int, bool) {
+	base, ok := logicalSourceLocalBaseForCallABIV3(fn)
+	if !ok || base > fn.ParamSlots {
+		return 0, false
+	}
+	return fn.ParamSlots - base, true
+}
+
+func logicalSourceLocalBaseForCallABIV3(fn ir.IRFunc) (int, bool) {
+	base, err := callabi.IRFunctionSourceValueBaseV3(fn)
+	if err != nil || (base > 0 && len(fn.OwnedParams) != 0) {
+		return 0, false
+	}
+	return base, true
+}
+
+func hasLogicalParamSlotsForCallABIV3(fn ir.IRFunc, want int) bool {
+	got, ok := LogicalParamSlotsForCallABIV3(fn)
+	return ok && got == want
+}
 
 // ---- allocation_loop.go ----
 
@@ -47,7 +74,8 @@ func AllocationLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func AllocationLoopPlanFromStackIR(fn ir.IRFunc) (AllocationLoopPlan, bool, error) {
-	if fn.Name != allocationLoopFunctionName || fn.ParamSlots != 0 ||
+	if fn.Name != allocationLoopFunctionName ||
+		!hasLogicalParamSlotsForCallABIV3(fn, 0) ||
 		fn.ReturnSlots != 1 ||
 		fn.LocalSlots < 4 {
 		return AllocationLoopPlan{}, false, nil
@@ -1425,7 +1453,8 @@ func RecursionFibPlanFromStackIRWithCallABI(
 	fn ir.IRFunc,
 	callABI CallABIInfo,
 ) (RecursionFibPlan, bool, error) {
-	if fn.Name != recursionFibName || fn.ParamSlots != 1 || fn.LocalSlots != 1 ||
+	if fn.Name != recursionFibName || !hasLogicalParamSlotsForCallABIV3(fn, 1) ||
+		fn.LocalSlots != 1 ||
 		fn.ReturnSlots != 1 ||
 		len(fn.Instrs) != 17 {
 		return RecursionFibPlan{}, false, nil
@@ -1496,7 +1525,8 @@ func RecursionMainPlanFromStackIRWithCallABI(
 	fn ir.IRFunc,
 	callABI CallABIInfo,
 ) (RecursionMainPlan, bool, error) {
-	if fn.Name != recursionMainName || fn.ParamSlots != 0 || fn.LocalSlots != 2 ||
+	if fn.Name != recursionMainName || !hasLogicalParamSlotsForCallABIV3(fn, 0) ||
+		fn.LocalSlots != 2 ||
 		fn.ReturnSlots != 1 ||
 		len(fn.Instrs) != 29 {
 		return RecursionMainPlan{}, false, nil
@@ -2149,7 +2179,7 @@ func actorPingPongPongPlanFromStackIR(
 	callABI CallABIInfo,
 ) (ActorPingPongRuntimeCallPlan, bool, error) {
 	actorSlots := runtimeabi.ActorHandleABI().RefSlots
-	if fn.Name != "pong" || fn.ParamSlots != 0 || fn.ReturnSlots != 1 ||
+	if fn.Name != "pong" || !hasLogicalParamSlotsForCallABIV3(fn, 0) || fn.ReturnSlots != 1 ||
 		fn.LocalSlots < 2 || len(fn.Instrs) != 15 {
 		return ActorPingPongRuntimeCallPlan{}, false, nil
 	}
@@ -2219,7 +2249,7 @@ func actorPingPongMainPlanFromStackIR(
 	callABI CallABIInfo,
 ) (ActorPingPongRuntimeCallPlan, bool, error) {
 	actorSlots := runtimeabi.ActorHandleABI().RefSlots
-	if fn.Name != "main" || fn.ParamSlots != 0 || fn.ReturnSlots != 1 ||
+	if fn.Name != "main" || !hasLogicalParamSlotsForCallABIV3(fn, 0) || fn.ReturnSlots != 1 ||
 		fn.LocalSlots < 4 || len(fn.Instrs) != 20 {
 		return ActorPingPongRuntimeCallPlan{}, false, nil
 	}
@@ -2586,7 +2616,7 @@ func ScalarIntAffineLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error
 func ScalarIntAffineLoopPlanFromStackIR(
 	fn ir.IRFunc,
 ) (ScalarIntAffineLoopPlan, bool, error) {
-	if fn.ReturnSlots != 1 || fn.ParamSlots != 1 || fn.LocalSlots < 3 {
+	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 {
 		return ScalarIntAffineLoopPlan{}, false, nil
 	}
 	if len(fn.Instrs) != 25 {
@@ -2832,7 +2862,7 @@ func scalarIntParamBoundCallLoopPlan(
 	fn ir.IRFunc,
 	callABI CallABIInfo,
 ) (ScalarIntCallLoopPlan, bool, error) {
-	if fn.ParamSlots != 1 || fn.LocalSlots < 3 || len(fn.Instrs) != 22 {
+	if !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 || len(fn.Instrs) != 22 {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
 	in := fn.Instrs
@@ -2911,7 +2941,7 @@ func scalarIntConstBoundTwoArgSuccessCallLoopPlan(
 	fn ir.IRFunc,
 	callABI CallABIInfo,
 ) (ScalarIntCallLoopPlan, bool, error) {
-	if fn.ParamSlots != 0 || fn.LocalSlots < 2 || len(fn.Instrs) != 30 {
+	if !hasLogicalParamSlotsForCallABIV3(fn, 0) || fn.LocalSlots < 2 || len(fn.Instrs) != 30 {
 		return ScalarIntCallLoopPlan{}, false, nil
 	}
 	in := fn.Instrs
@@ -3026,7 +3056,8 @@ func scalarIntCompileTimeEqualityTailCallLoopPlan(
 	fn ir.IRFunc,
 	callABI CallABIInfo,
 ) (ScalarIntCallLoopPlan, bool, error) {
-	if fn.Name != compileTimeMainName || fn.ParamSlots != 0 || fn.LocalSlots != 2 ||
+	if fn.Name != compileTimeMainName || !hasLogicalParamSlotsForCallABIV3(fn, 0) ||
+		fn.LocalSlots != 2 ||
 		fn.ReturnSlots != 1 ||
 		len(fn.Instrs) != 29 {
 		return ScalarIntCallLoopPlan{}, false, nil
@@ -3470,7 +3501,7 @@ func ScalarIntConstModuloLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, 
 func ScalarIntConstModuloLoopPlanFromStackIR(
 	fn ir.IRFunc,
 ) (ScalarIntConstModuloLoopPlan, bool, error) {
-	if fn.ReturnSlots != 1 || fn.ParamSlots != 0 || fn.LocalSlots < 2 {
+	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 0) || fn.LocalSlots < 2 {
 		return ScalarIntConstModuloLoopPlan{}, false, nil
 	}
 	if len(fn.Instrs) != 30 {
@@ -3687,7 +3718,7 @@ func ScalarIntCountdownLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, er
 func ScalarIntCountdownLoopPlanFromStackIR(
 	fn ir.IRFunc,
 ) (ScalarIntCountdownLoopPlan, bool, error) {
-	if fn.ReturnSlots != 1 || fn.ParamSlots != 1 || fn.LocalSlots < 2 {
+	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 2 {
 		return ScalarIntCountdownLoopPlan{}, false, nil
 	}
 	if len(fn.Instrs) != 19 {
@@ -3829,7 +3860,7 @@ func ScalarIntLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func ScalarIntLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntLoopPlan, bool, error) {
-	if fn.ReturnSlots != 1 || fn.ParamSlots != 1 || fn.LocalSlots < 3 {
+	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 {
 		return ScalarIntLoopPlan{}, false, nil
 	}
 	if len(fn.Instrs) != 21 {
@@ -4027,7 +4058,8 @@ func PostgreSQLFrameTypeAtFunctionFromStackIR(fn ir.IRFunc) (Function, bool, err
 func PostgreSQLFrameTypeAtPlanFromStackIR(
 	fn ir.IRFunc,
 ) (PostgreSQLFrameTypeAtPlan, bool, error) {
-	if fn.Name != postgresqlFrameTypeAtFunctionName || fn.ParamSlots != 3 ||
+	if fn.Name != postgresqlFrameTypeAtFunctionName ||
+		!hasLogicalParamSlotsForCallABIV3(fn, 3) ||
 		fn.LocalSlots != 3 || fn.ReturnSlots != 1 {
 		return PostgreSQLFrameTypeAtPlan{}, false, nil
 	}
@@ -4129,7 +4161,7 @@ func PostgreSQLInoutWriterPlanFromStackIR(
 	fn ir.IRFunc,
 ) (PostgreSQLInoutWriterPlan, bool, error) {
 	storeCount, returnAddend, ok := postgresqlInoutWriterShape(fn.Name)
-	if !ok || fn.ParamSlots != 4 || fn.LocalSlots < 4 || fn.ReturnSlots != 3 {
+	if !ok || !hasLogicalParamSlotsForCallABIV3(fn, 4) || fn.LocalSlots < 4 || fn.ReturnSlots != 3 {
 		return PostgreSQLInoutWriterPlan{}, false, nil
 	}
 	offsets, proofs, ok := postgresqlInoutWriterStoresFromStackIR(
@@ -4168,7 +4200,8 @@ func PostgreSQLInoutWriterMainFunctionFromStackIR(
 func PostgreSQLInoutWriterMainPlanFromStackIR(
 	fn ir.IRFunc,
 ) (PostgreSQLInoutWriterMainPlan, bool, error) {
-	if fn.Name != postgresqlInoutWriterMainFunctionName || fn.ParamSlots != 0 ||
+	if fn.Name != postgresqlInoutWriterMainFunctionName ||
+		!hasLogicalParamSlotsForCallABIV3(fn, 0) ||
 		fn.ReturnSlots != 1 {
 		return PostgreSQLInoutWriterMainPlan{}, false, nil
 	}
@@ -4455,7 +4488,7 @@ func InoutWriterHelperSummaryPlanFromStackIR(
 	fn ir.IRFunc,
 ) (InoutWriterHelperSummaryPlan, bool, error) {
 	storeCount, ok := inoutWriterHelperSummaryShape(fn.Name)
-	if !ok || fn.ParamSlots != 2 || fn.LocalSlots < 2 || fn.ReturnSlots != 3 {
+	if !ok || !hasLogicalParamSlotsForCallABIV3(fn, 2) || fn.LocalSlots < 2 || fn.ReturnSlots != 3 {
 		return InoutWriterHelperSummaryPlan{}, false, nil
 	}
 	indexes, values, proofs, scalarReturn, ok := inoutWriterHelperSummaryStoresFromStackIR(
@@ -4999,8 +5032,11 @@ func HashTableLookupFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func HashTableLookupPlanFromStackIR(fn ir.IRFunc) (HashTableLookupPlan, bool, error) {
-	if fn.Name != hashTableLookupFunctionName || fn.ParamSlots != 6 ||
-		fn.LocalSlots < 7 ||
+	sourceBase, validCallABI := logicalSourceLocalBaseForCallABIV3(fn)
+	if fn.Name != hashTableLookupFunctionName ||
+		!validCallABI ||
+		!hasLogicalParamSlotsForCallABIV3(fn, 6) ||
+		fn.LocalSlots < sourceBase+7 ||
 		fn.ReturnSlots != 1 {
 		return HashTableLookupPlan{}, false, nil
 	}
@@ -5012,7 +5048,7 @@ func HashTableLookupPlanFromStackIR(fn ir.IRFunc) (HashTableLookupPlan, bool, er
 		return HashTableLookupPlan{}, false, nil
 	}
 	indexLocal := in[1].Local
-	if indexLocal != 6 {
+	if indexLocal != sourceBase+6 {
 		return HashTableLookupPlan{}, false, nil
 	}
 	if in[2].Kind != ir.IRLabel || in[2].Label != 0 {
@@ -5020,25 +5056,25 @@ func HashTableLookupPlanFromStackIR(fn ir.IRFunc) (HashTableLookupPlan, bool, er
 	}
 	startLabel := in[2].Label
 	if !isLoad(in[3], indexLocal) ||
-		!isLoad(in[4], 4) ||
+		!isLoad(in[4], sourceBase+4) ||
 		in[5].Kind != ir.IRCmpLtI32 ||
 		in[6].Kind != ir.IRJmpIfZero || in[6].Label != 1 {
 		return HashTableLookupPlan{}, false, nil
 	}
 	endLabel := in[6].Label
-	if !isLoad(in[7], 0) ||
-		!isLoad(in[8], 1) ||
+	if !isLoad(in[7], sourceBase) ||
+		!isLoad(in[8], sourceBase+1) ||
 		!isLoad(in[9], indexLocal) ||
 		in[10].Kind != ir.IRIndexLoadI32Unchecked ||
 		!validHashTableLookupProof(in[10].ProofID, "keys") ||
-		!isLoad(in[11], 5) ||
+		!isLoad(in[11], sourceBase+5) ||
 		in[12].Kind != ir.IRCmpEqI32 ||
 		in[13].Kind != ir.IRJmpIfZero || in[13].Label != 2 {
 		return HashTableLookupPlan{}, false, nil
 	}
 	missLabel := in[13].Label
-	if !isLoad(in[14], 2) ||
-		!isLoad(in[15], 3) ||
+	if !isLoad(in[14], sourceBase+2) ||
+		!isLoad(in[15], sourceBase+3) ||
 		!isLoad(in[16], indexLocal) ||
 		in[17].Kind != ir.IRIndexLoadI32Unchecked ||
 		!validHashTableLookupProof(in[17].ProofID, "values") ||
@@ -5063,12 +5099,12 @@ func HashTableLookupPlanFromStackIR(fn ir.IRFunc) (HashTableLookupPlan, bool, er
 	}
 
 	plan := HashTableLookupPlan{
-		KeysBaseLocal:   0,
-		KeysLenLocal:    1,
-		ValuesBaseLocal: 2,
-		ValuesLenLocal:  3,
-		BoundLocal:      4,
-		KeyLocal:        5,
+		KeysBaseLocal:   sourceBase,
+		KeysLenLocal:    sourceBase + 1,
+		ValuesBaseLocal: sourceBase + 2,
+		ValuesLenLocal:  sourceBase + 3,
+		BoundLocal:      sourceBase + 4,
+		KeyLocal:        sourceBase + 5,
 		IndexLocal:      indexLocal,
 		StartLabel:      startLabel,
 		EndLabel:        endLabel,
@@ -5260,10 +5296,19 @@ func HashTableMainFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func HashTableMainPlanFromStackIR(fn ir.IRFunc) (HashTableMainPlan, bool, error) {
-	if fn.Name != hashTableMainFunctionName || fn.ParamSlots != 0 ||
+	sourceBase, validCallABI := logicalSourceLocalBaseForCallABIV3(fn)
+	wantLocals := sourceBase + 265
+	wantInstrs := 79
+	if sourceBase > 0 {
+		wantLocals += 6
+		wantInstrs += 38
+	}
+	if fn.Name != hashTableMainFunctionName ||
+		!validCallABI ||
+		!hasLogicalParamSlotsForCallABIV3(fn, 0) ||
 		fn.ReturnSlots != 1 ||
-		fn.LocalSlots < 265 ||
-		len(fn.Instrs) != 79 {
+		fn.LocalSlots != wantLocals ||
+		len(fn.Instrs) != wantInstrs {
 		return HashTableMainPlan{}, false, nil
 	}
 	in := fn.Instrs
@@ -5271,10 +5316,10 @@ func HashTableMainPlanFromStackIR(fn ir.IRFunc) (HashTableMainPlan, bool, error)
 		return HashTableMainPlan{}, false, nil
 	}
 	nLocal := in[1].Local
-	if nLocal != 0 ||
+	if nLocal != sourceBase ||
 		!isLoad(in[2], nLocal) ||
 		in[3].Kind != ir.IRStackSliceI32 ||
-		in[3].Local != 9 ||
+		in[3].Local != sourceBase+9 ||
 		in[3].ArgSlots != hashTableMainBackingSlots ||
 		in[3].Imm != hashTableMainLength ||
 		in[3].Name != "keys" {
@@ -5283,13 +5328,13 @@ func HashTableMainPlanFromStackIR(fn ir.IRFunc) (HashTableMainPlan, bool, error)
 	keysBackingLocal := in[3].Local
 	keysLenLocal := in[4].Local
 	keysPtrLocal := in[5].Local
-	if !isStore(in[4], keysLenLocal) || keysLenLocal != 2 ||
-		!isStore(in[5], keysPtrLocal) || keysPtrLocal != 1 {
+	if !isStore(in[4], keysLenLocal) || keysLenLocal != sourceBase+2 ||
+		!isStore(in[5], keysPtrLocal) || keysPtrLocal != sourceBase+1 {
 		return HashTableMainPlan{}, false, nil
 	}
 	if !isLoad(in[6], nLocal) ||
 		in[7].Kind != ir.IRStackSliceI32 ||
-		in[7].Local != 137 ||
+		in[7].Local != sourceBase+137 ||
 		in[7].ArgSlots != hashTableMainBackingSlots ||
 		in[7].Imm != hashTableMainLength ||
 		in[7].Name != "values" {
@@ -5298,15 +5343,15 @@ func HashTableMainPlanFromStackIR(fn ir.IRFunc) (HashTableMainPlan, bool, error)
 	valuesBackingLocal := in[7].Local
 	valuesLenLocal := in[8].Local
 	valuesPtrLocal := in[9].Local
-	if !isStore(in[8], valuesLenLocal) || valuesLenLocal != 4 ||
-		!isStore(in[9], valuesPtrLocal) || valuesPtrLocal != 3 {
+	if !isStore(in[8], valuesLenLocal) || valuesLenLocal != sourceBase+4 ||
+		!isStore(in[9], valuesPtrLocal) || valuesPtrLocal != sourceBase+3 {
 		return HashTableMainPlan{}, false, nil
 	}
 	if !isConstStore(in[10], in[11], 0) {
 		return HashTableMainPlan{}, false, nil
 	}
 	indexLocal := in[11].Local
-	if indexLocal != 5 ||
+	if indexLocal != sourceBase+5 ||
 		in[12].Kind != ir.IRLabel || in[12].Label != 0 ||
 		!isLoad(in[13], indexLocal) ||
 		!isLoad(in[14], nLocal) ||
@@ -5351,7 +5396,7 @@ func HashTableMainPlanFromStackIR(fn ir.IRFunc) (HashTableMainPlan, bool, error)
 	}
 	checksumLocal := in[40].Local
 	queryLocal := in[42].Local
-	if checksumLocal != 6 || queryLocal != 7 ||
+	if checksumLocal != sourceBase+6 || queryLocal != sourceBase+7 ||
 		in[43].Kind != ir.IRLabel || in[43].Label != 2 ||
 		!isLoad(in[44], queryLocal) ||
 		!isLoad(in[45], nLocal) ||
@@ -5366,42 +5411,98 @@ func HashTableMainPlanFromStackIR(fn ir.IRFunc) (HashTableMainPlan, bool, error)
 		in[50].Kind != ir.IRMulI32 ||
 		in[51].Kind != ir.IRConstI32 || in[51].Imm != 1 ||
 		in[52].Kind != ir.IRAddI32 ||
-		!isStore(in[53], 8) {
+		!isStore(in[53], sourceBase+8) {
 		return HashTableMainPlan{}, false, nil
 	}
 	keyLocal := in[53].Local
+	callIndex := 61
+	argStart := 55
+	scratchBase := -1
+	if sourceBase > 0 {
+		callIndex = 87
+		argStart = 81
+		scratchBase = sourceBase + 265
+		if !isLoad(in[55], keysPtrLocal) ||
+			!isLoad(in[56], keysLenLocal) ||
+			!isStore(in[57], scratchBase+1) ||
+			!isStore(in[58], scratchBase) ||
+			!isLoad(in[59], valuesPtrLocal) ||
+			!isLoad(in[60], valuesLenLocal) ||
+			!isStore(in[61], scratchBase+3) ||
+			!isStore(in[62], scratchBase+2) ||
+			!isLoad(in[63], nLocal) ||
+			!isStore(in[64], scratchBase+4) ||
+			!isLoad(in[65], keyLocal) ||
+			!isStore(in[66], scratchBase+5) {
+			return HashTableMainPlan{}, false, nil
+		}
+		for slot := 0; slot < 6; slot++ {
+			if !isLoad(in[67+slot], scratchBase+slot) ||
+				!isStore(in[73+slot], scratchBase+5-slot) ||
+				!isLoad(in[81+slot], scratchBase+slot) {
+				return HashTableMainPlan{}, false, nil
+			}
+		}
+		if !isLoad(in[79], fn.MemoryDomainLocal) ||
+			!isLoad(in[80], fn.AllocatorAuthorityLocal) {
+			return HashTableMainPlan{}, false, nil
+		}
+	}
+	call := in[callIndex]
+	callCleanup := 0
+	if sourceBase > 0 {
+		for slot := 0; slot < 6; slot++ {
+			clearConst := in[callIndex+1+slot*2]
+			clearStore := in[callIndex+2+slot*2]
+			if clearConst.Kind != ir.IRConstI32 || clearConst.Imm != 0 ||
+				!isStore(clearStore, scratchBase+slot) {
+				return HashTableMainPlan{}, false, nil
+			}
+		}
+		callCleanup = 12
+	}
 	if !isLoad(in[54], checksumLocal) ||
-		!isLoad(in[55], keysPtrLocal) ||
-		!isLoad(in[56], keysLenLocal) ||
-		!isLoad(in[57], valuesPtrLocal) ||
-		!isLoad(in[58], valuesLenLocal) ||
-		!isLoad(in[59], nLocal) ||
-		!isLoad(in[60], keyLocal) ||
-		in[61].Kind != ir.IRCall ||
-		in[61].Name != hashTableMainLookupCalleeName ||
-		in[61].ArgSlots != 6 ||
-		in[61].RetSlots != 1 ||
-		in[62].Kind != ir.IRAddI32 ||
-		!isStore(in[63], checksumLocal) {
+		(sourceBase == 0 &&
+			(!isLoad(in[argStart], keysPtrLocal) ||
+				!isLoad(in[argStart+1], keysLenLocal) ||
+				!isLoad(in[argStart+2], valuesPtrLocal) ||
+				!isLoad(in[argStart+3], valuesLenLocal) ||
+				!isLoad(in[argStart+4], nLocal) ||
+				!isLoad(in[argStart+5], keyLocal))) ||
+		call.Kind != ir.IRCall ||
+		call.Name != hashTableMainLookupCalleeName ||
+		call.ArgSlots != 6+sourceBase ||
+		call.RetSlots != 1 ||
+		in[callIndex+1+callCleanup].Kind != ir.IRAddI32 ||
+		!isStore(in[callIndex+2+callCleanup], checksumLocal) {
 		return HashTableMainPlan{}, false, nil
 	}
-	if !isLoad(in[64], queryLocal) ||
-		in[65].Kind != ir.IRConstI32 || in[65].Imm != hashTableMainStep ||
-		in[66].Kind != ir.IRAddI32 ||
-		!isStore(in[67], queryLocal) ||
-		in[68].Kind != ir.IRJmp || in[68].Label != queryStartLabel ||
-		in[69].Kind != ir.IRLabel || in[69].Label != queryEndLabel {
+	if sourceBase > 0 &&
+		callabi.ValidateIRCallMemoryBindingV3(fn, call) != nil {
 		return HashTableMainPlan{}, false, nil
 	}
-	if !isLoad(in[70], checksumLocal) ||
-		in[71].Kind != ir.IRConstI32 || in[71].Imm != 0 ||
-		in[72].Kind != ir.IRCmpGtI32 ||
-		in[73].Kind != ir.IRJmpIfZero || in[73].Label != 4 ||
-		in[74].Kind != ir.IRConstI32 || in[74].Imm != 0 ||
-		in[75].Kind != ir.IRReturn ||
-		in[76].Kind != ir.IRLabel || in[76].Label != in[73].Label ||
-		in[77].Kind != ir.IRConstI32 || in[77].Imm != 1 ||
-		in[78].Kind != ir.IRReturn {
+	afterCall := callIndex - 61 + callCleanup
+	if !isLoad(in[64+afterCall], queryLocal) ||
+		in[65+afterCall].Kind != ir.IRConstI32 ||
+		in[65+afterCall].Imm != hashTableMainStep ||
+		in[66+afterCall].Kind != ir.IRAddI32 ||
+		!isStore(in[67+afterCall], queryLocal) ||
+		in[68+afterCall].Kind != ir.IRJmp ||
+		in[68+afterCall].Label != queryStartLabel ||
+		in[69+afterCall].Kind != ir.IRLabel ||
+		in[69+afterCall].Label != queryEndLabel {
+		return HashTableMainPlan{}, false, nil
+	}
+	if !isLoad(in[70+afterCall], checksumLocal) ||
+		in[71+afterCall].Kind != ir.IRConstI32 || in[71+afterCall].Imm != 0 ||
+		in[72+afterCall].Kind != ir.IRCmpGtI32 ||
+		in[73+afterCall].Kind != ir.IRJmpIfZero || in[73+afterCall].Label != 4 ||
+		in[74+afterCall].Kind != ir.IRConstI32 || in[74+afterCall].Imm != 0 ||
+		in[75+afterCall].Kind != ir.IRReturn ||
+		in[76+afterCall].Kind != ir.IRLabel ||
+		in[76+afterCall].Label != in[73+afterCall].Label ||
+		in[77+afterCall].Kind != ir.IRConstI32 || in[77+afterCall].Imm != 1 ||
+		in[78+afterCall].Kind != ir.IRReturn {
 		return HashTableMainPlan{}, false, nil
 	}
 	for _, local := range []struct {
@@ -5463,14 +5564,14 @@ func HashTableMainPlanFromStackIR(fn ir.IRFunc) (HashTableMainPlan, bool, error)
 		FillEndLabel:       fillEndLabel,
 		QueryStartLabel:    queryStartLabel,
 		QueryEndLabel:      queryEndLabel,
-		FailureLabel:       in[73].Label,
+		FailureLabel:       in[73+afterCall].Label,
 		KeysStoreProofID:   in[25].ProofID,
 		ValuesStoreProofID: in[32].ProofID,
-		CallName:           in[61].Name,
-		CallArgSlots:       in[61].ArgSlots,
-		CallRetSlots:       in[61].RetSlots,
-		SuccessReturn:      in[74].Imm,
-		FailureReturn:      in[77].Imm,
+		CallName:           call.Name,
+		CallArgSlots:       call.ArgSlots,
+		CallRetSlots:       call.RetSlots,
+		SuccessReturn:      in[74+afterCall].Imm,
+		FailureReturn:      in[77+afterCall].Imm,
 		BoundsChecks:       2,
 	}
 	out, err := buildHashTableMainMachineFunction(fn.Name, SysVCallABIInfo(), plan)
@@ -5769,7 +5870,7 @@ func ScalarIntMaxLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func ScalarIntMaxLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntMaxLoopPlan, bool, error) {
-	if fn.ReturnSlots != 1 || fn.ParamSlots != 1 || fn.LocalSlots < 3 {
+	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 {
 		return ScalarIntMaxLoopPlan{}, false, nil
 	}
 	if len(fn.Instrs) != 24 {
@@ -5962,7 +6063,7 @@ func ScalarIntProductLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, erro
 func ScalarIntProductLoopPlanFromStackIR(
 	fn ir.IRFunc,
 ) (ScalarIntProductLoopPlan, bool, error) {
-	if fn.ReturnSlots != 1 || fn.ParamSlots != 1 || fn.LocalSlots < 3 {
+	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 {
 		return ScalarIntProductLoopPlan{}, false, nil
 	}
 	if len(fn.Instrs) != 23 {
@@ -6127,7 +6228,9 @@ func ScalarI32SliceSumLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, err
 func ScalarI32SliceSumLoopPlanFromStackIR(
 	fn ir.IRFunc,
 ) (ScalarI32SliceSumLoopPlan, bool, error) {
-	if fn.ReturnSlots != 1 || fn.ParamSlots != 2 || fn.LocalSlots < 4 {
+	sourceBase, validCallABI := logicalSourceLocalBaseForCallABIV3(fn)
+	if fn.ReturnSlots != 1 || !validCallABI ||
+		!hasLogicalParamSlotsForCallABIV3(fn, 2) || fn.LocalSlots < sourceBase+4 {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
 	if len(fn.Instrs) != 24 {
@@ -6143,7 +6246,8 @@ func ScalarI32SliceSumLoopPlanFromStackIR(
 	if in[4].Kind != ir.IRLabel || startLabel < 0 {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
-	if !isLoad(in[5], indexLocal) || !isLoad(in[6], 1) || in[7].Kind != ir.IRCmpLtI32 ||
+	if !isLoad(in[5], indexLocal) || !isLoad(in[6], sourceBase+1) ||
+		in[7].Kind != ir.IRCmpLtI32 ||
 		in[8].Kind != ir.IRJmpIfZero {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
@@ -6151,7 +6255,8 @@ func ScalarI32SliceSumLoopPlanFromStackIR(
 	if endLabel < 0 {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
-	if !isLoad(in[9], totalLocal) || !isLoad(in[10], 0) || !isLoad(in[11], 1) ||
+	if !isLoad(in[9], totalLocal) || !isLoad(in[10], sourceBase) ||
+		!isLoad(in[11], sourceBase+1) ||
 		!isLoad(in[12], indexLocal) {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
@@ -6228,7 +6333,7 @@ func ScalarI32SliceSumLoopPlanFromStackIR(
 	out := Function{
 		Name:   fn.Name,
 		Target: "scalar-i32-slice-sum",
-		Params: []VReg{local(0), local(1)},
+		Params: []VReg{local(sourceBase), local(sourceBase + 1)},
 		Blocks: []Block{
 			{
 				Name:       "entry",
@@ -6241,7 +6346,7 @@ func ScalarI32SliceSumLoopPlanFromStackIR(
 					{
 						Op:   OpCmp,
 						Defs: []VReg{cmp},
-						Uses: []VReg{local(indexLocal), local(1)},
+						Uses: []VReg{local(indexLocal), local(sourceBase + 1)},
 						Note: "index < len",
 					},
 					{
@@ -6253,7 +6358,11 @@ func ScalarI32SliceSumLoopPlanFromStackIR(
 					{
 						Op:   OpIndexLoad,
 						Defs: []VReg{elem},
-						Uses: []VReg{local(0), local(1), local(indexLocal)},
+						Uses: []VReg{
+							local(sourceBase),
+							local(sourceBase + 1),
+							local(indexLocal),
+						},
 						Note: in[13].ProofID,
 					},
 					{
@@ -6280,8 +6389,8 @@ func ScalarI32SliceSumLoopPlanFromStackIR(
 	}
 	return ScalarI32SliceSumLoopPlan{
 		Function:   out,
-		BaseLocal:  0,
-		LenLocal:   1,
+		BaseLocal:  sourceBase,
+		LenLocal:   sourceBase + 1,
 		IndexLocal: indexLocal,
 		TotalLocal: totalLocal,
 		Step:       step,
@@ -6338,7 +6447,8 @@ func SliceSumMainFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func SliceSumMainPlanFromStackIR(fn ir.IRFunc) (SliceSumMainPlan, bool, error) {
-	if fn.Name != sliceSumMainFunctionName || fn.ParamSlots != 0 ||
+	if fn.Name != sliceSumMainFunctionName ||
+		!hasLogicalParamSlotsForCallABIV3(fn, 0) ||
 		fn.ReturnSlots != 1 ||
 		fn.LocalSlots < 6 {
 		return SliceSumMainPlan{}, false, nil
@@ -6883,30 +6993,33 @@ func MatrixMultiplyMainFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error)
 func MatrixMultiplyMainPlanFromStackIR(
 	fn ir.IRFunc,
 ) (MatrixMultiplyMainPlan, bool, error) {
-	if fn.Name != matrixMultiplyMainFunctionName || fn.ParamSlots != 0 ||
-		fn.ReturnSlots != 1 || fn.LocalSlots < 28 {
+	sourceBase, validCallABI := logicalSourceLocalBaseForCallABIV3(fn)
+	if fn.Name != matrixMultiplyMainFunctionName ||
+		!validCallABI ||
+		!hasLogicalParamSlotsForCallABIV3(fn, 0) ||
+		fn.ReturnSlots != 1 || fn.LocalSlots < sourceBase+28 {
 		return MatrixMultiplyMainPlan{}, false, nil
 	}
 	if !matrixMultiplyMainStackIRMatches(fn) {
 		return MatrixMultiplyMainPlan{}, false, nil
 	}
 	plan := MatrixMultiplyMainPlan{
-		APtrLocal:      0,
-		ALenLocal:      1,
-		BPtrLocal:      2,
-		BLenLocal:      3,
-		CPtrLocal:      4,
-		CLenLocal:      5,
-		IndexLocal:     6,
-		ChecksumLocal:  7,
-		RepeatLocal:    8,
-		RowLocal:       9,
-		ColLocal:       10,
-		KLocal:         11,
-		TotalLocal:     12,
-		ABackingLocal:  13,
-		BBackingLocal:  18,
-		CBackingLocal:  23,
+		APtrLocal:      sourceBase,
+		ALenLocal:      sourceBase + 1,
+		BPtrLocal:      sourceBase + 2,
+		BLenLocal:      sourceBase + 3,
+		CPtrLocal:      sourceBase + 4,
+		CLenLocal:      sourceBase + 5,
+		IndexLocal:     sourceBase + 6,
+		ChecksumLocal:  sourceBase + 7,
+		RepeatLocal:    sourceBase + 8,
+		RowLocal:       sourceBase + 9,
+		ColLocal:       sourceBase + 10,
+		KLocal:         sourceBase + 11,
+		TotalLocal:     sourceBase + 12,
+		ABackingLocal:  sourceBase + 13,
+		BBackingLocal:  sourceBase + 18,
+		CBackingLocal:  sourceBase + 23,
 		BackingSlots:   matrixMultiplyMainBackingSlots,
 		SliceLength:    matrixMultiplyMainSliceLength,
 		Dimension:      matrixMultiplyMainDimension,
@@ -7000,6 +7113,10 @@ func MatrixMultiplyMainPlanFromStackIR(
 }
 
 func matrixMultiplyMainStackIRMatches(fn ir.IRFunc) bool {
+	sourceBase, ok := logicalSourceLocalBaseForCallABIV3(fn)
+	if !ok {
+		return false
+	}
 	want := matrixMultiplyMainExpectedStackIR()
 	if len(fn.Instrs) != len(want) {
 		return false
@@ -7007,6 +7124,9 @@ func matrixMultiplyMainStackIRMatches(fn ir.IRFunc) bool {
 	for i := range want {
 		got := fn.Instrs[i]
 		exp := want[i]
+		if machineRecognitionInstructionUsesLocal(exp.Kind) && exp.Local >= 0 {
+			exp.Local += sourceBase
+		}
 		if got.Kind != exp.Kind ||
 			got.Imm != exp.Imm ||
 			got.Local != exp.Local ||
@@ -7019,6 +7139,19 @@ func matrixMultiplyMainStackIRMatches(fn ir.IRFunc) bool {
 		}
 	}
 	return true
+}
+
+func machineRecognitionInstructionUsesLocal(kind ir.IRInstrKind) bool {
+	switch kind {
+	case ir.IRLoadLocal,
+		ir.IRStoreLocal,
+		ir.IRStackSliceU8,
+		ir.IRStackSliceU16,
+		ir.IRStackSliceI32:
+		return true
+	default:
+		return false
+	}
 }
 
 func matrixMultiplyMainExpectedStackIR() []ir.IRInstr {
@@ -7727,7 +7860,8 @@ func RegionIslandAllocationMainFunctionFromStackIR(
 func RegionIslandAllocationMainPlanFromStackIR(
 	fn ir.IRFunc,
 ) (RegionIslandAllocationMainPlan, bool, error) {
-	if fn.Name != regionIslandAllocationMainFunctionName || fn.ParamSlots != 0 ||
+	if fn.Name != regionIslandAllocationMainFunctionName ||
+		!hasLogicalParamSlotsForCallABIV3(fn, 0) ||
 		fn.ReturnSlots != 1 || fn.LocalSlots < 5 {
 		return RegionIslandAllocationMainPlan{}, false, nil
 	}
@@ -8083,7 +8217,7 @@ func ScalarIntSumSquaresLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, e
 func ScalarIntSumSquaresLoopPlanFromStackIR(
 	fn ir.IRFunc,
 ) (ScalarIntSumSquaresLoopPlan, bool, error) {
-	if fn.ReturnSlots != 1 || fn.ParamSlots != 1 || fn.LocalSlots < 3 {
+	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 {
 		return ScalarIntSumSquaresLoopPlan{}, false, nil
 	}
 	if len(fn.Instrs) != 23 {
@@ -8265,7 +8399,8 @@ func ParallelMapReduceMainFunctionFromStackIR(fn ir.IRFunc) (Function, bool, err
 func ParallelMapReduceMainPlanFromStackIR(
 	fn ir.IRFunc,
 ) (ParallelMapReduceMainPlan, bool, error) {
-	if fn.Name != parallelMapReduceMainFunctionName || fn.ParamSlots != 0 ||
+	if fn.Name != parallelMapReduceMainFunctionName ||
+		!hasLogicalParamSlotsForCallABIV3(fn, 0) ||
 		fn.ReturnSlots != 1 || fn.LocalSlots < 7 {
 		return ParallelMapReduceMainPlan{}, false, nil
 	}
@@ -8663,7 +8798,7 @@ func ScalarU8CopyLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) {
 }
 
 func ScalarU8CopyLoopPlanFromStackIR(fn ir.IRFunc) (ScalarU8CopyLoopPlan, bool, error) {
-	if fn.ReturnSlots != 1 || fn.ParamSlots != 3 || fn.LocalSlots < 4 {
+	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 3) || fn.LocalSlots < 4 {
 		return ScalarU8CopyLoopPlan{}, false, nil
 	}
 	if len(fn.Instrs) != 23 {
@@ -8962,7 +9097,7 @@ func ScalarI32MapAddConstFunctionFromStackIR(fn ir.IRFunc) (Function, bool, erro
 func ScalarI32MapAddConstPlanFromStackIR(
 	fn ir.IRFunc,
 ) (ScalarI32MapAddConstLoopPlan, bool, error) {
-	if fn.ReturnSlots != 1 || fn.ParamSlots != 2 || fn.LocalSlots < 4 {
+	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 2) || fn.LocalSlots < 4 {
 		return ScalarI32MapAddConstLoopPlan{}, false, nil
 	}
 	if len(fn.Instrs) != 27 {
@@ -9303,7 +9438,7 @@ func ScalarU8MemsetZeroFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error)
 func ScalarU8MemsetZeroPlanFromStackIR(
 	fn ir.IRFunc,
 ) (ScalarU8MemsetZeroPlan, bool, error) {
-	if fn.ReturnSlots != 1 || fn.ParamSlots != 2 || fn.LocalSlots < 3 {
+	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 2) || fn.LocalSlots < 3 {
 		return ScalarU8MemsetZeroPlan{}, false, nil
 	}
 	if len(fn.Instrs) != 20 {

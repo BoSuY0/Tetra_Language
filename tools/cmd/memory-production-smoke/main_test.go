@@ -415,9 +415,95 @@ func TestRawSliceRuntimeDiagnosticSourcesAvoidPreCallAllocationTrap(t *testing.T
 	}
 }
 
+func TestEmbeddedSourcesUseFrozenRawOwnerAPI(t *testing.T) {
+	allSources := []struct {
+		name   string
+		source string
+	}{
+		{name: "positive", source: memoryPositiveSource},
+		{name: "stress", source: memoryStressSource},
+		{name: "fuzz", source: memoryFuzzSource},
+		{name: "invalid size", source: allocInvalidSizeSource},
+		{name: "negative ptr_add", source: rawPtrAddNegativeSource},
+		{name: "upper ptr_add", source: rawPtrAddUpperSource},
+		{name: "i32 width", source: rawI32WidthSource},
+		{name: "ptr width", source: rawPtrWidthSource},
+		{name: "store i32 width", source: rawStoreI32WidthSource},
+		{name: "load ptr width", source: rawLoadPtrWidthSource},
+		{name: "negative helper length", source: memoryNegativeLengthSource},
+	}
+	for _, tc := range allSources {
+		for _, forbidden := range []string{
+			"core.alloc_bytes",
+			"core.__alloc_bytes_internal",
+		} {
+			if strings.Contains(tc.source, forbidden) {
+				t.Fatalf("%s source contains removed API %q:\n%s", tc.name, forbidden, tc.source)
+			}
+		}
+		for _, required := range []string{
+			"core.memrt_allocator",
+			"core.allocate_raw",
+			"raw.Layout(",
+		} {
+			if !strings.Contains(tc.source, required) {
+				t.Fatalf("%s source missing frozen owner API %q:\n%s", tc.name, required, tc.source)
+			}
+		}
+	}
+	if strings.Contains(rawPointerBoundsMetadataSource, "core.alloc_bytes") {
+		t.Fatalf(
+			"metadata source contains removed public raw allocation API:\n%s",
+			rawPointerBoundsMetadataSource,
+		)
+	}
+	for _, required := range []string{
+		"core.memrt_allocator",
+		"core.allocate_raw",
+		"core.borrow_raw",
+		"raw.Layout(",
+	} {
+		if !strings.Contains(rawPointerBoundsMetadataSource, required) {
+			t.Fatalf(
+				"metadata source missing frozen owner API %q:\n%s",
+				required,
+				rawPointerBoundsMetadataSource,
+			)
+		}
+	}
+	if strings.Count(rawPointerBoundsMetadataSource, "core.__alloc_bytes_internal") != 1 {
+		t.Fatalf(
+			("metadata source must confine the compiler-internal allocation root to one " +
+				"raw-slice proof fixture:\n%s"),
+			rawPointerBoundsMetadataSource,
+		)
+	}
+}
+
+func TestPositiveSourceExercisesOwnerFreeAndOwnerMemoryHelpers(t *testing.T) {
+	for _, required := range []string{
+		"core.free_raw",
+		"memory.memset_raw_u8",
+		"memory.memcpy_raw_u8",
+	} {
+		if !strings.Contains(memoryPositiveSource, required) {
+			t.Fatalf("memoryPositiveSource missing %q:\n%s", required, memoryPositiveSource)
+		}
+	}
+}
+
 func TestParseMemoryReportClaimsCountsRawBoundsRows(t *testing.T) {
 	claims, err := parseMemoryReportClaims([]byte(`{
-		"schema_version": "tetra.memory-report.v1",
+		"schema_version": "tetra.memory-report.v2",
+		"budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+		"domain_summaries": [{
+			"budget_bytes": 0,
+			"budget_mode": "unlimited",
+			"domain_id": "domain:process",
+			"domain_kind": "process",
+			"domain_owner_id": "current",
+			"row_count": 0
+		}],
 		"rows": [
 			{"claim": "allocation_base_metadata"},
 			{"claim": "derived_allocation_offset"},
@@ -550,11 +636,12 @@ func TestParseAllocationReportSummaryAllowsReportsWithoutAllocatorReusePolicy(
 
 func TestRawPointerBoundsMetadataSourceCoversRuntimeRawFailureClasses(t *testing.T) {
 	for _, want := range []string{
-		"let i32_value: Int = core.load_i32(i32_ptr, mem)",
-		"let ptr_value: ptr = core.store_ptr(ptr_ptr, ptr_base, mem)",
-		"let store_i32_status: Int = core.store_i32(store_i32_ptr, 123, mem)",
-		"let load_ptr_value: ptr = core.load_ptr(load_ptr_ptr, mem)",
-		"let raw_slice_overflow: []i32 = core.raw_slice_i32_from_parts(raw_slice_base, 536870912, mem)",
+		"return core.load_i32(address, mem)",
+		"core.store_ptr(address, null, mem)",
+		"return core.store_i32(address, 123, mem)",
+		"core.load_ptr(address, mem)",
+		"let raw_slice_overflow: []i32 = core.raw_slice_i32_from_parts(",
+		"536870912,",
 	} {
 		if !strings.Contains(rawPointerBoundsMetadataSource, want) {
 			t.Fatalf(
@@ -581,7 +668,16 @@ func TestRawPointerBoundsMetadataReportValidationUsesPairedAllocReport(t *testin
 
 func TestValidateRawPointerBoundsCorrelationRejectsClaimOnlyRows(t *testing.T) {
 	err := validateRawPointerBoundsCorrelation(requiredPassingCases(), []byte(`{
-		"schema_version": "tetra.memory-report.v1",
+		"schema_version": "tetra.memory-report.v2",
+		"budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+		"domain_summaries": [{
+			"budget_bytes": 0,
+			"budget_mode": "unlimited",
+			"domain_id": "domain:process",
+			"domain_kind": "process",
+			"domain_owner_id": "current",
+			"row_count": 0
+		}],
 		"rows": [
 			{"claim": "allocation_base_metadata"},
 			{"claim": "derived_allocation_offset"},
@@ -650,7 +746,16 @@ func TestValidateRawPointerBoundsCorrelationRejectsCapMemProofRows(t *testing.T)
 
 func TestValidateRawSliceGatewayCorrelationRejectsClaimOnlyRows(t *testing.T) {
 	err := validateRawSliceGatewayCorrelation(requiredPassingCases(), []byte(`{
-		"schema_version": "tetra.memory-report.v1",
+		"schema_version": "tetra.memory-report.v2",
+		"budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+		"domain_summaries": [{
+			"budget_bytes": 0,
+			"budget_mode": "unlimited",
+			"domain_id": "domain:process",
+			"domain_kind": "process",
+			"domain_owner_id": "current",
+			"row_count": 0
+		}],
 		"rows": [
 			{"claim": "external_unknown"},
 			{"claim": "raw_slice_verified_allocation_root"},
@@ -984,7 +1089,16 @@ func correlatedRawBoundsMemoryReport(includeChecks bool) string {
 		}
 	}
 	return `{
-		"schema_version": "tetra.memory-report.v1",
+		"schema_version": "tetra.memory-report.v2",
+		"budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+		"domain_summaries": [{
+			"budget_bytes": 0,
+			"budget_mode": "unlimited",
+			"domain_id": "domain:process",
+			"domain_kind": "process",
+			"domain_owner_id": "current",
+			"row_count": 0
+		}],
 		"rows": [
 			` + strings.Join(rows, ",\n") + `
 		]

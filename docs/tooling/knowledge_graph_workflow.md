@@ -51,13 +51,19 @@ JSON output contains counts and bounded path samples by default. Use
 3. Remove nodes for deleted, excluded, and out-of-root sources.
 4. Remove stale semantic nodes while preserving current AST nodes.
 5. Clear obsolete semantic manifest stamps and rebuild local graph communities.
-6. Synchronize the pinned repository-local CodeGraph index.
-7. Write a content-bound source index and freshness receipt.
+6. Resolve and materialize the declared repository-link manifest.
+7. Synchronize the pinned repository-local CodeGraph index.
+8. Write a content-bound source index and freshness receipt.
 
 Routine AST maintenance reindexes only changed paths. A full local rebuild is
 reserved for a missing or invalid index. After Graphify writes the graph, the
 entry point applies lossless compact JSON serialization to keep generated size
 below the repository limits without dropping nodes or edges.
+
+For numeric JSON snapshots under `docs/contracts/release/`, local navigation
+keeps only the highest version for each contract stem and schema role. Older
+snapshots remain tracked and authoritative on the filesystem. The graph omits
+their redundant property-level AST nodes as generated historical noise.
 
 After a successful refresh, `semantic-stale` must be empty. Files that no longer
 have a current semantic layer move to `semantic-uncovered`. Do not use semantic
@@ -119,6 +125,10 @@ size, and modification time. The freshness receipt binds the current Git worktre
 Graphify graph, manifest, and reported state. An unchanged `check` can validate the
 receipt without a full scan. A changed worktree or artifact invalidates it.
 
+For a large prune set, the streaming rewrite parses each graph item once. It does
+not perform a token scan for every removed node. This keeps historical-contract
+pruning bounded as the repository grows.
+
 Missing or corrupt generated artifacts produce explicit index errors. `refresh`
 can rebuild a missing index. It moves corrupt JSON to a recoverable repository-local
 quarantine before rebuilding. A symbolic-link artifact is rejected and is never
@@ -150,4 +160,7 @@ committed.
 
 The link manifest is `docs/contracts/knowledge_graph_links.v1.json`. Only exact,
 repository-relative, unique endpoints are accepted. Conceptual Tetra-to-Go
-relations are never inferred from similar names.
+relations are never inferred from similar names. `refresh` replaces only links
+with the `repository-link` origin. It preserves extracted links and rejects a
+missing or ambiguous endpoint. Declared links are part of the local graph layer,
+not semantic extraction.

@@ -152,7 +152,17 @@ func validCLIProofReport() string {
 
 func validCLIMemoryReport() string {
 	return `{
-  "schema_version": "tetra.memory-report.v1",
+  "budget_rollup": {"finite_budget_bytes_sum": 0, "unlimited_domain_count": 1},
+  "domain_summaries": [
+    {
+      "budget_bytes": 0,
+      "budget_mode": "unlimited",
+      "domain_id": "domain:process",
+      "domain_kind": "process",
+      "domain_owner_id": "current",
+      "row_count": 0
+    }
+  ],
   "rows": [
     {
       "site_id": "island:main:1",
@@ -174,6 +184,7 @@ func validCLIMemoryReport() string {
       "validator_name": "validate-island-proof",
       "validator_status": "pass"
     }
-  ]
-}`
+  ],
+  "schema_version": "tetra.memory-report.v2"
+}` + "\n"
 }

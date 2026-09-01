@@ -3,8 +3,8 @@ package memrt
 import "testing"
 
 func TestLinuxX64LargeCacheLayoutAndBoundsAreExact(t *testing.T) {
-	if linuxX64MemoryLargeCacheCountOffset != 512 ||
-		linuxX64MemoryLargeCacheBytesOffset != 520 ||
+	if linuxX64MemoryLargeCacheCountOffset != 832 ||
+		linuxX64MemoryLargeCacheBytesOffset != 840 ||
 		linuxX64MemoryLargeCacheMaxCount != 16 ||
 		linuxX64MemoryLargeCacheMaxBytes != 32*1024*1024 ||
 		linuxX64MemoryDirectStateDecommitted != 4 ||

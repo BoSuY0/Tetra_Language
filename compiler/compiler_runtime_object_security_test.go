@@ -18,7 +18,7 @@ func TestRuntimeObjectOverrideRejectsTrustedOnlyDynamicImportRelocation(t *testi
 	}
 	tmp := t.TempDir()
 	runtimePath := filepath.Join(tmp, "untrusted-runtime.tobj")
-	if err := WriteObject(runtimePath, &Object{
+	if err := writeCompilerTestObjectV8(runtimePath, &Object{
 		Target: tgt.Triple,
 		Module: "__untrusted_runtime",
 		Code:   []byte{0, 0, 0, 0},

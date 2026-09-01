@@ -66,7 +66,7 @@ func plirFactRequiresValue(kind plir.FactKind) bool {
 }
 
 func suppressRawVerifiedRootGenericFact(fact plir.Fact, value plir.Value) bool {
-	if value.Alloc == nil || value.Alloc.Builtin != "core.alloc_bytes" {
+	if value.Alloc == nil || value.Alloc.Builtin != "core.__alloc_bytes_internal" {
 		return false
 	}
 	switch fact.Kind {

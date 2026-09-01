@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
+
 	"tetra_language/internal/strictjson"
 )
 
@@ -51,28 +53,49 @@ type Proof struct {
 }
 
 type memoryReport struct {
-	SchemaVersion string            `json:"schema_version"`
-	Rows          []memoryReportRow `json:"rows"`
+	BudgetRollup    memoryReportBudgetRollup    `json:"budget_rollup"`
+	DomainSummaries []memoryReportDomainSummary `json:"domain_summaries"`
+	Rows            []memoryReportRow           `json:"rows"`
+	SchemaVersion   string                      `json:"schema_version"`
+}
+
+type memoryReportBudgetRollup struct {
+	FiniteBudgetBytesSum uint64 `json:"finite_budget_bytes_sum"`
+	UnlimitedDomainCount uint64 `json:"unlimited_domain_count"`
+}
+
+type memoryReportDomainSummary struct {
+	BudgetBytes   uint64 `json:"budget_bytes"`
+	BudgetMode    string `json:"budget_mode"`
+	DomainID      string `json:"domain_id"`
+	DomainKind    string `json:"domain_kind"`
+	DomainOwnerID string `json:"domain_owner_id"`
+	RowCount      int    `json:"row_count"`
 }
 
 type memoryReportRow struct {
-	SourceFactID          string `json:"source_fact_id"`
-	Claim                 string `json:"claim"`
-	ClaimLevel            string `json:"claim_level"`
-	ValidatorName         string `json:"validator_name"`
-	ValidatorStatus       string `json:"validator_status"`
-	ProvenanceClass       string `json:"provenance_class"`
-	UnsafeClass           string `json:"unsafe_class"`
-	AliasState            string `json:"alias_state"`
-	IslandID              string `json:"island_id"`
-	Epoch                 int    `json:"epoch"`
-	BaseID                string `json:"base_id"`
-	ProofID               string `json:"proof_id"`
-	ProofKind             string `json:"proof_kind"`
-	ProofSubjectBaseID    string `json:"proof_subject_base_id"`
-	ProofOperation        string `json:"proof_operation"`
-	PlannedStorage        string `json:"planned_storage"`
-	ActualLoweringStorage string `json:"actual_lowering_storage"`
+	SourceFactID          string  `json:"source_fact_id"`
+	Claim                 string  `json:"claim"`
+	ClaimLevel            string  `json:"claim_level"`
+	ValidatorName         string  `json:"validator_name"`
+	ValidatorStatus       string  `json:"validator_status"`
+	ProvenanceClass       string  `json:"provenance_class"`
+	UnsafeClass           string  `json:"unsafe_class"`
+	AliasState            string  `json:"alias_state"`
+	IslandID              string  `json:"island_id"`
+	Epoch                 int     `json:"epoch"`
+	BaseID                string  `json:"base_id"`
+	ProofID               string  `json:"proof_id"`
+	ProofKind             string  `json:"proof_kind"`
+	ProofSubjectBaseID    string  `json:"proof_subject_base_id"`
+	ProofOperation        string  `json:"proof_operation"`
+	PlannedStorage        string  `json:"planned_storage"`
+	ActualLoweringStorage string  `json:"actual_lowering_storage"`
+	DomainKind            string  `json:"domain_kind"`
+	DomainID              string  `json:"domain_id"`
+	DomainOwnerID         string  `json:"domain_owner_id"`
+	BudgetMode            string  `json:"budget_mode"`
+	BudgetBytes           *uint64 `json:"budget_bytes"`
 }
 
 type releaseManifest struct {
@@ -158,15 +181,16 @@ func ValidateReport(
 	if len(report.Proofs) == 0 {
 		issues = append(issues, "proofs are required")
 	}
-	if memory.SchemaVersion != "tetra.memory-report.v1" {
+	if memory.SchemaVersion != "tetra.memory-report.v2" {
 		issues = append(
 			issues,
 			fmt.Sprintf(
-				"memory report schema_version is %q, want tetra.memory-report.v1",
+				"memory report schema_version is %q, want tetra.memory-report.v2",
 				memory.SchemaVersion,
 			),
 		)
 	}
+	issues = append(issues, validateMemoryReportV2Projection(memory)...)
 	rows := memoryRowsBySourceFactID(memory.Rows)
 	for i, proof := range report.Proofs {
 		issues = append(issues, validateProof(i, proof, rows)...)
@@ -178,6 +202,126 @@ func ValidateReport(
 		return errors.New(strings.Join(issues, "; "))
 	}
 	return nil
+}
+
+func validateMemoryReportV2Projection(report memoryReport) []string {
+	const maxExactJSONInteger = uint64(1<<53 - 1)
+	want := map[string]memoryReportDomainSummary{
+		"domain:process": {
+			BudgetMode: "unlimited", DomainID: "domain:process",
+			DomainKind: "process", DomainOwnerID: "current",
+		},
+	}
+	var issues []string
+	if report.Rows == nil {
+		issues = append(issues, "memory report rows must be a present array")
+	}
+	if report.DomainSummaries == nil {
+		issues = append(issues, "memory report domain_summaries must be a present array")
+	}
+	for index, row := range report.Rows {
+		if strings.TrimSpace(row.DomainID) == "" {
+			if row.BudgetMode != "" || row.BudgetBytes != nil {
+				issues = append(issues, fmt.Sprintf("memory row %d has budget without domain", index))
+			}
+			continue
+		}
+		if row.BudgetBytes == nil || strings.TrimSpace(row.BudgetMode) == "" ||
+			strings.TrimSpace(row.DomainKind) == "" ||
+			strings.TrimSpace(row.DomainOwnerID) == "" {
+			issues = append(issues, fmt.Sprintf("memory row %d has incomplete domain budget", index))
+			continue
+		}
+		budget := *row.BudgetBytes
+		if budget > maxExactJSONInteger {
+			issues = append(issues, fmt.Sprintf("memory row %d budget exceeds exact JSON range", index))
+		}
+		candidate := memoryReportDomainSummary{
+			BudgetBytes: budget, BudgetMode: row.BudgetMode, DomainID: row.DomainID,
+			DomainKind: row.DomainKind, DomainOwnerID: row.DomainOwnerID, RowCount: 1,
+		}
+		if row.DomainID == "domain:process" {
+			if row.DomainKind != "process" || row.DomainOwnerID != "current" ||
+				row.BudgetMode != "unlimited" || budget != 0 {
+				issues = append(issues, fmt.Sprintf("memory row %d has invalid process budget", index))
+			}
+		} else {
+			prefix := "domain:" + row.DomainKind + ":"
+			if !strings.HasPrefix(row.DomainID, prefix) ||
+				strings.TrimPrefix(row.DomainID, prefix) != row.DomainOwnerID ||
+				row.BudgetMode != "finite" {
+				issues = append(issues, fmt.Sprintf("memory row %d has invalid domain identity", index))
+			}
+			switch row.DomainKind {
+			case "task":
+				if budget != 16*1024*1024 {
+					issues = append(issues, fmt.Sprintf("memory row %d has invalid task budget", index))
+				}
+			case "actor":
+				if budget != 8_650_752 {
+					issues = append(issues, fmt.Sprintf("memory row %d has invalid actor budget", index))
+				}
+			case "request":
+				if budget != 1024*1024 {
+					issues = append(issues, fmt.Sprintf("memory row %d has invalid request budget", index))
+				}
+			case "island":
+				if budget > 2_147_483_631 || strings.TrimSpace(row.IslandID) == "" ||
+					row.Epoch <= 0 || strings.TrimSpace(row.BaseID) == "" {
+					issues = append(issues, fmt.Sprintf("memory row %d has unauthenticated Island budget", index))
+				}
+			case "external":
+			default:
+				issues = append(issues, fmt.Sprintf("memory row %d has unknown domain kind", index))
+			}
+			if budget == 0 && row.DomainKind != "island" {
+				issues = append(issues, fmt.Sprintf("memory row %d has forbidden finite zero budget", index))
+			}
+		}
+		if current, ok := want[row.DomainID]; ok {
+			if current.BudgetBytes != candidate.BudgetBytes ||
+				current.BudgetMode != candidate.BudgetMode ||
+				current.DomainKind != candidate.DomainKind ||
+				current.DomainOwnerID != candidate.DomainOwnerID {
+				issues = append(issues, fmt.Sprintf("memory domain %q identity drift", row.DomainID))
+				continue
+			}
+			current.RowCount++
+			want[row.DomainID] = current
+		} else {
+			want[row.DomainID] = candidate
+		}
+	}
+	ids := make([]string, 0, len(want))
+	for id := range want {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	if len(report.DomainSummaries) != len(ids) {
+		issues = append(issues, "memory report domain_summaries are incomplete")
+	} else {
+		for index, id := range ids {
+			if report.DomainSummaries[index] != want[id] {
+				issues = append(issues, fmt.Sprintf("memory report domain_summaries[%d] mismatch", index))
+			}
+		}
+	}
+	var rollup memoryReportBudgetRollup
+	for _, id := range ids {
+		summary := want[id]
+		if summary.BudgetMode == "unlimited" {
+			rollup.UnlimitedDomainCount++
+		} else if summary.BudgetBytes <= maxExactJSONInteger &&
+			rollup.FiniteBudgetBytesSum <= maxExactJSONInteger-summary.BudgetBytes {
+			rollup.FiniteBudgetBytesSum += summary.BudgetBytes
+		} else {
+			issues = append(issues, "memory report finite budget rollup overflow")
+		}
+	}
+	if report.BudgetRollup != rollup {
+		issues = append(issues, "memory report budget_rollup mismatch")
+	}
+	return issues
 }
 
 func validateProof(index int, proof Proof, rows map[string]memoryReportRow) []string {
@@ -605,7 +749,7 @@ func validateManifestAgainstReport(report Report, manifest releaseManifest) []st
 		validateManifestArtifact(
 			artifacts,
 			"island_proof_memory_report",
-			"tetra.memory-report.v1",
+			"tetra.memory-report.v2",
 			report.ProducerCommand,
 		)...)
 	return issues

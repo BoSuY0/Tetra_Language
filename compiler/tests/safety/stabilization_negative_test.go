@@ -75,7 +75,7 @@ func main() -> Int
 uses alloc, capability, mem:
     unsafe:
         let io: cap.io = core.cap_io()
-        let p: ptr = core.alloc_bytes(4)
+        let p: ptr = core.__alloc_bytes_internal(4)
         return core.mmio_read_i32(p, io)
 `, "uses effect 'io'")
 }

@@ -1,0 +1,105 @@
+{
+  "schema": "tetra.v1.roadmap.generation-closure.v39",
+  "generation": "product-orchestration-v41",
+  "members": [
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-graph.v41.json",
+      "bytes_u64": "915441",
+      "sha256": "ec8699ebbfdad6d6d775ab8e177e0cdec6bb85b80dec912bfc684062e6799fb8"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-task-io.v41.json",
+      "bytes_u64": "4772679",
+      "sha256": "b7c05db6ce7a68474cd7d07385386048e200aa2cfe3b2869c6d752b02cf76181"
+    },
+    {
+      "path": "docs/contracts/release/v1-external-capabilities.v40.json",
+      "bytes_u64": "29315",
+      "sha256": "7e55a24bfe6b064e03919e4053047b0f7e062af2b91db1bc9c5c8febd7c011cb"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-evidence-contracts.v40.json",
+      "bytes_u64": "4673624",
+      "sha256": "e0c9eb177a43086c07b83eb954b25922301335a0289d8b7376e0d745e19ad6c2"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-modules.v41.json",
+      "bytes_u64": "10347571",
+      "sha256": "ffc38c37a44867239bb1cf8f57020f9c2261b1d0f6bec859f89eec0a7d892782"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-proof-cases.v41.json",
+      "bytes_u64": "57867892",
+      "sha256": "3cf33dae53e82e439f8c9380acf57c016d9f96f0bfbdb9c7e7b1506e1393f9a7"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-invalidation-dag.v41.json",
+      "bytes_u64": "142359",
+      "sha256": "3dcd6f3d42f3ba1a65a66e9dd1c6603c4713f88fee7a3548cbf63c1be1c89b54"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-coverage.v41.json",
+      "bytes_u64": "87300",
+      "sha256": "7f85f6fec253323aa2a26481c03b98e859a85d7eddc25e0284adf3347ca01f5a"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-local-output-catalog.v40.json",
+      "bytes_u64": "349572",
+      "sha256": "c1664a43c2a20deb2402600b95fdff4ea407abcb21cd42883cbdae2842276478"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-authority-registry.v41.json",
+      "bytes_u64": "3513",
+      "sha256": "e095556746c1e26c5831f7f22d00d8cfea70edfe1e58157b5fa22869ef187272"
+    },
+    {
+      "path": "docs/contracts/release/v1-roadmap-output-content-registry.v40.json",
+      "bytes_u64": "244960",
+      "sha256": "0670b218ef0e0eb6011e1381152698787077270f102b132758af5d1a769912e4"
+    },
+    {
+      "path": "docs/plans/2026-08-10-tetra-v1-product-orchestration-v41-v1-041p-semantic-oracle-input.md",
+      "bytes_u64": "577",
+      "sha256": "7da36438c3269010b51a7e77ff31a5a2be0e0ba8ab240bd1087c50b2f5c32660"
+    }
+  ],
+  "member_count": 12,
+  "source_rows": [
+    {
+      "path": "docs/contracts/release/v1-authority-manifest.v40.json",
+      "bytes_u64": "4690",
+      "sha256": "71b12d46005420d44ec75927f2d4fe353708b9a8a28f730f06fdf3e7dc62025c"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v40.py",
+      "bytes_u64": "28997",
+      "sha256": "b8f549c9401d27c381398fa837bd66e265b4970b622a16c76b44a8bc4b5e1dba"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v40.py",
+      "bytes_u64": "2047",
+      "sha256": "355f2ef69a9c5d54e71fb53ffa2e00c95b9b1e297fb04fc831b12bf558d2181f"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v40_v1_041p_output_phase_test.py",
+      "bytes_u64": "4323",
+      "sha256": "7b0b5f0f74a7bc055cba0520d5626990c3d23e06a33afafcb3b36ad10bb51a18"
+    },
+    {
+      "path": "scripts/release/v1_0/product_orchestration_v41.py",
+      "bytes_u64": "27717",
+      "sha256": "535dbc21bddb0077a13e221c6d83e436e550d253b95217b3fcadcd20f0292370"
+    },
+    {
+      "path": "scripts/release/v1_0/validate-v1-roadmap-v41.py",
+      "bytes_u64": "2047",
+      "sha256": "a2cfda7d9d04e8aa69fb7b806c03fea91d95225ea9b9921229d006b5b91e2332"
+    },
+    {
+      "path": "tools/scriptstest/release_v10/product_orchestration_v41_v1_041p_semantic_oracle_input_test.py",
+      "bytes_u64": "3473",
+      "sha256": "22a59b53ceebc1d5079541d16299e9e02d1bf38b51dbacb2ea138b21f4bc5afb"
+    }
+  ],
+  "source_row_count": 7
+}

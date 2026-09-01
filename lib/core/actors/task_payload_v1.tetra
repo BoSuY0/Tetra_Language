@@ -1,0 +1,45 @@
+// Stable owner-return status projections for structured Task payloads.
+// Effects: none
+// ```tetra doctest
+// func task_payload_doctest(failure: TaskSpawnFailure) -> Int:
+//     return lib.core.actors.task_payload_v1.task_spawn_failure_code_v1(failure)
+// ```
+module lib.core.actors.task_payload_v1
+
+pub func task_spawn_failure_code_v1(failure: TaskSpawnFailure) -> Int:
+    match failure:
+    case TaskSpawnFailure.task_limit:
+        return 1
+    case TaskSpawnFailure.payload_too_large:
+        return 2
+    case TaskSpawnFailure.result_too_large:
+        return 3
+    case TaskSpawnFailure.scope_closed:
+        return 4
+    case TaskSpawnFailure.scope_child_limit:
+        return 5
+    case TaskSpawnFailure.scope_tree_limit:
+        return 6
+    case TaskSpawnFailure.scope_depth_limit:
+        return 7
+    case TaskSpawnFailure.resource_exhausted:
+        return 8
+    case TaskSpawnFailure.runtime_error:
+        return 9
+
+pub func task_transfer_failure_code_v1(failure: TaskTransferFailure) -> Int:
+    match failure:
+    case TaskTransferFailure.destination_budget:
+        return 1
+    case TaskTransferFailure.destination_busy:
+        return 2
+
+test "task payload and transfer failures are closed":
+    var valid: Bool = task_spawn_failure_code_v1(TaskSpawnFailure.task_limit) == 1
+    if valid:
+        valid = task_spawn_failure_code_v1(TaskSpawnFailure.runtime_error) == 9
+    if valid:
+        valid = task_transfer_failure_code_v1(TaskTransferFailure.destination_budget) == 1
+    if valid:
+        valid = task_transfer_failure_code_v1(TaskTransferFailure.destination_busy) == 2
+    expect valid

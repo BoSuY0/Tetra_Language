@@ -9,6 +9,69 @@ import (
 	"tetra_language/tools/internal/gatecontract"
 )
 
+const workflowUploadArtifactAction = "actions/upload-artifact@" +
+	"043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
+
+func TestWorkflowToolchainPinsAreExact(t *testing.T) {
+	files, err := filepath.Glob(
+		filepath.Join(repoRoot(t), ".github", "workflows", "*.yml"),
+	)
+	if err != nil {
+		t.Fatalf("glob workflows: %v", err)
+	}
+	if len(files) != 6 {
+		t.Fatalf("workflow count = %d, want 6", len(files))
+	}
+	allowedActions := map[string]bool{
+		("actions/checkout@" +
+			"9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0"): true,
+		("actions/download-artifact@" +
+			"3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"): true,
+		("actions/setup-go@" +
+			"924ae3a1cded613372ab5595356fb5720e22ba16"): true,
+		("actions/upload-artifact@" +
+			"043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"): true,
+	}
+	for _, path := range files {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		text := string(raw)
+		for _, forbidden := range []string{
+			"ubuntu-latest", "windows-latest", "macos-latest",
+			"go-version: \"1.25.x\"", "github.com/rhysd/actionlint/cmd/actionlint@",
+		} {
+			if strings.Contains(text, forbidden) {
+				t.Fatalf("workflow %s contains forbidden identity %q", path, forbidden)
+			}
+		}
+		for _, line := range strings.Split(text, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "uses: ") {
+				ref := strings.TrimSpace(strings.TrimPrefix(trimmed, "uses: "))
+				if !allowedActions[ref] {
+					t.Fatalf("workflow %s contains unbound action %q", path, ref)
+				}
+			}
+			if strings.HasPrefix(trimmed, "go-version:") &&
+				trimmed != `go-version: "1.26.5"` {
+				t.Fatalf("workflow %s contains nonfrozen Go version %q", path, trimmed)
+			}
+		}
+	}
+	ciRaw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatalf("read ci workflow: %v", err)
+	}
+	if !strings.Contains(
+		string(ciRaw),
+		"go run -buildvcs=false ./tools/cmd/validate-toolchain-lock --workflow-only",
+	) {
+		t.Fatal("ci workflow does not run the repository-owned workflow pin validator")
+	}
+}
+
 func TestCIWorkflowIncludesStabilizationAndRobustnessJobs(t *testing.T) {
 	raw, err := os.ReadFile(
 		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
@@ -133,11 +196,11 @@ func TestCIWorkflowIncludesSurfaceReleaseReadinessJob(t *testing.T) {
 	for _, want := range []string{
 		"surface-release-readiness-linux:",
 		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
-		"runs-on: ubuntu-latest",
+		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 90",
-		"actions/checkout@v4",
-		"actions/setup-go@v5",
-		"go-version: \"1.25.x\"",
+		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
+		"actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
+		"go-version: \"1.26.5\"",
 		"name: Bootstrap",
 		"bash scripts/dev/bootstrap.sh",
 		"name: Surface Morph gate",
@@ -176,7 +239,7 @@ func TestCIWorkflowIncludesSurfaceReleaseReadinessJob(t *testing.T) {
 			"linux-web --require-clean --require-package"),
 		"name: Upload release reports",
 		"if: always()",
-		"uses: actions/upload-artifact@v4",
+		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 		"name: tetra-surface-release-v1-${{ github.sha }}",
 		"path: |",
 		"reports/surface-morph-gate",
@@ -212,11 +275,11 @@ func TestCIWorkflowIncludesSurfaceProductSliceJob(t *testing.T) {
 	for _, want := range []string{
 		"surface-product-slice-linux:",
 		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
-		"runs-on: ubuntu-latest",
+		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 90",
-		"actions/checkout@v4",
-		"actions/setup-go@v5",
-		"go-version: \"1.25.x\"",
+		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
+		"actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
+		"go-version: \"1.26.5\"",
 		"name: Bootstrap",
 		"bash scripts/dev/bootstrap.sh",
 		"name: Surface product-slice gate",
@@ -230,7 +293,7 @@ func TestCIWorkflowIncludesSurfaceProductSliceJob(t *testing.T) {
 			"report-dir reports/surface-product-slice-ci"),
 		"name: Upload Surface product-slice reports",
 		"if: always()",
-		"uses: actions/upload-artifact@v4",
+		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 		"name: tetra-surface-product-slice-${{ github.sha }}-linux-x64",
 		"path: reports/surface-product-slice-ci",
 	} {
@@ -251,11 +314,11 @@ func TestCIWorkflowIncludesIntegratedMemoryIslandsSurfaceReadinessJob(t *testing
 	for _, want := range []string{
 		"memory-islands-surface-release-readiness-linux:",
 		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
-		"runs-on: ubuntu-latest",
+		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 120",
-		"actions/checkout@v4",
-		"actions/setup-go@v5",
-		"go-version: \"1.25.x\"",
+		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
+		"actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
+		"go-version: \"1.26.5\"",
 		"name: Bootstrap",
 		"bash scripts/dev/bootstrap.sh",
 		"name: Integrated Memory/Islands/Surface release gate",
@@ -264,7 +327,7 @@ func TestCIWorkflowIncludesIntegratedMemoryIslandsSurfaceReadinessJob(t *testing
 			"production"),
 		"name: Upload integrated Memory/Islands/Surface release reports",
 		"if: always()",
-		"uses: actions/upload-artifact@v4",
+		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 		"name: tetra-memory-islands-surface-${{ github.sha }}",
 		"path: reports/memory-islands-surface-production",
 	} {
@@ -292,11 +355,11 @@ func TestCIWorkflowIncludesMemory100ProdStableGateJob(t *testing.T) {
 	for _, want := range []string{
 		"memory-100-prod-stable-linux:",
 		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
-		"runs-on: ubuntu-latest",
+		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 150",
-		"actions/checkout@v4",
-		"actions/setup-go@v5",
-		"go-version: \"1.25.x\"",
+		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
+		"actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
+		"go-version: \"1.26.5\"",
 		"name: Bootstrap",
 		"bash scripts/dev/bootstrap.sh",
 		"name: Memory100 prod-stable gate",
@@ -308,7 +371,7 @@ func TestCIWorkflowIncludesMemory100ProdStableGateJob(t *testing.T) {
 			"report-dir reports/memory-100/final"),
 		"name: Upload Memory100 prod-stable reports",
 		"if: always()",
-		"uses: actions/upload-artifact@v4",
+		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 		"name: tetra-memory-100-prod-stable-${{ github.sha }}-linux-x64",
 		"path: " + reportRoot,
 	} {
@@ -324,7 +387,7 @@ func TestCIWorkflowIncludesMemory100ProdStableGateJob(t *testing.T) {
 		("bash scripts/release/post_v0_4/memory-100-prod-stable-gate.sh --" +
 			"report-dir reports/memory-100/final"),
 		"name: Upload Memory100 prod-stable reports",
-		"uses: actions/upload-artifact@v4",
+		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 	)
 	for _, forbidden := range []string{
 		"continue-on-error",
@@ -359,12 +422,12 @@ func TestCIWorkflowIncludesActorRuntimeFoundationGateJob(t *testing.T) {
 	for _, want := range []string{
 		"actor-runtime-foundation-linux:",
 		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
-		"runs-on: ubuntu-latest",
+		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 120",
-		"actions/checkout@v4",
+		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
 		"fetch-depth: 2",
-		"actions/setup-go@v5",
-		"go-version: \"1.25.x\"",
+		"actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
+		"go-version: \"1.26.5\"",
 		"name: Bootstrap",
 		"bash scripts/dev/bootstrap.sh",
 		"name: Actor runtime foundation gate",
@@ -372,7 +435,7 @@ func TestCIWorkflowIncludesActorRuntimeFoundationGateJob(t *testing.T) {
 			"x64-gate.sh --report-dir ") + reportRoot,
 		"name: Upload actor runtime foundation reports",
 		"if: always()",
-		"uses: actions/upload-artifact@v4",
+		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 		"name: tetra-actor-runtime-foundation-${{ github.sha }}-linux-x64",
 		"reports/actor-runtime-foundation/final/**",
 	} {
@@ -387,7 +450,7 @@ func TestCIWorkflowIncludesActorRuntimeFoundationGateJob(t *testing.T) {
 		("bash scripts/release/post_v0_4/actor-runtime-foundation-linux-" +
 			"x64-gate.sh --report-dir reports/actor-runtime-foundation/final"),
 		"name: Upload actor runtime foundation reports",
-		"uses: actions/upload-artifact@v4",
+		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 	)
 	if strings.Contains(section, "continue-on-error") {
 		t.Fatalf("actor runtime foundation CI gate must not use continue-on-error")
@@ -407,17 +470,17 @@ func TestCIWorkflowIncludesRAMContractReleaseReadinessJob(t *testing.T) {
 	for _, want := range []string{
 		"ram-contract-release-readiness-linux:",
 		"github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'",
-		"runs-on: ubuntu-latest",
+		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 60",
-		"actions/checkout@v4",
-		"actions/setup-go@v5",
-		"go-version: \"1.25.x\"",
+		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
+		"actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
+		"go-version: \"1.26.5\"",
 		"name: Bootstrap",
 		"bash scripts/dev/bootstrap.sh",
 		"name: RAM contract release gate",
 		"bash scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh --report-dir " + reportRoot,
 		"name: Upload RAM contract release reports",
-		"uses: actions/upload-artifact@v4",
+		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 		"name: tetra-ram-contract-${{ github.sha }}-linux-x64",
 		"path: " + reportRoot,
 	} {
@@ -489,7 +552,7 @@ func TestSurfaceProductGateWorkflowWiringHasNoBypass(t *testing.T) {
 		"validate-surface-final-readiness --write",
 		"validate-surface-final-readiness --report-dir reports/surface-ui-production-final",
 		"name: Upload release reports",
-		"uses: actions/upload-artifact@v4",
+		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 	)
 	for _, forbidden := range []string{
 		"continue-on-error",
@@ -525,7 +588,7 @@ func TestSurfaceProductSliceGateWorkflowWiringHasNoBypass(t *testing.T) {
 		("bash scripts/release/surface/surface-product-slice-gate.sh --" +
 			"report-dir reports/surface-product-slice-ci"),
 		"name: Upload Surface product-slice reports",
-		"uses: actions/upload-artifact@v4",
+		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
 	)
 	for _, forbidden := range []string{
 		"continue-on-error",
@@ -570,11 +633,11 @@ func TestCIWorkflowIncludesSupplyChainVulnerabilityScan(t *testing.T) {
 	for _, want := range []string{
 		"supply-chain-vulnerability-scan-linux:",
 		"github.event_name != 'schedule'",
-		"runs-on: ubuntu-latest",
+		"runs-on: ubuntu-24.04",
 		"timeout-minutes: 20",
-		"actions/checkout@v4",
-		"actions/setup-go@v5",
-		"go-version: \"1.25.x\"",
+		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
+		"actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
+		"go-version: \"1.26.5\"",
 		"name: Install govulncheck",
 		"go install golang.org/x/vuln/cmd/govulncheck@v1.3.0",
 		"name: govulncheck",
@@ -733,7 +796,7 @@ func TestCIWorkflowIncludesMinimalActionAndShellLinting(t *testing.T) {
 	for _, want := range []string{
 		"lint-workflows-and-shell-linux:",
 		"bash -n",
-		"go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7",
+		"go run -buildvcs=false ./tools/cmd/validate-toolchain-lock --workflow-only",
 	} {
 		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("ci workflow missing linting detail %q", want)
@@ -772,7 +835,10 @@ func TestCIWorkflowValidatesSmokeJSONReportsBeforeUpload(t *testing.T) {
 			t.Fatalf("ci workflow validates %q before it is generated", report)
 		}
 	}
-	uploadIndex := strings.Index(compactText, compactWorkflowText("uses: actions/upload-artifact@v4"))
+	uploadIndex := strings.Index(
+		compactText,
+		compactWorkflowText("uses: "+workflowUploadArtifactAction),
+	)
 	if uploadIndex < 0 {
 		t.Fatalf("ci workflow missing smoke report upload")
 	}
@@ -803,7 +869,7 @@ func workflowUploadArtifactNames(workflow string) []string {
 	lines := strings.Split(workflow, "\n")
 	var names []string
 	for i, line := range lines {
-		if !strings.Contains(line, "uses: actions/upload-artifact@v4") {
+		if !strings.Contains(line, "uses: "+workflowUploadArtifactAction) {
 			continue
 		}
 		for _, candidate := range lines[i+1:] {

@@ -748,7 +748,7 @@ func TestCodegenObjectLinuxX86RawSliceFromPartsBuildsScopedView(t *testing.T) {
 func TestCodegenObjectLinuxX86IslandMakeSliceLengthContractGuardsBeforeMetadataAccess(
 	t *testing.T,
 ) {
-	obj, err := CodegenObjectLinuxX86([]ir.IRFunc{{
+	_, err := CodegenObjectLinuxX86([]ir.IRFunc{{
 		Name:        "island_make_i32_guarded",
 		ReturnSlots: 2,
 		Instrs: []ir.IRInstr{
@@ -758,32 +758,8 @@ func TestCodegenObjectLinuxX86IslandMakeSliceLengthContractGuardsBeforeMetadataA
 			{Kind: ir.IRReturn},
 		},
 	}})
-	if err != nil {
-		t.Fatalf("codegen guarded island slice object: %v", err)
-	}
-	negativeGuard := []byte{0x85, 0xC9, 0x0F, 0x8C}
-	overflowGuard := []byte{0x81, 0xF9, 0xFF, 0xFF, 0xFF, 0x1F, 0x0F, 0x8F}
-	metadataRead := []byte{0x8B, 0x10}
-	negativeAt := bytes.Index(obj.Code, negativeGuard)
-	overflowAt := bytes.Index(obj.Code, overflowGuard)
-	metadataAt := bytes.Index(obj.Code, metadataRead)
-	if negativeAt < 0 {
-		t.Fatalf("x86 island_make_slice missing negative guard:\n% x", obj.Code)
-	}
-	if overflowAt < 0 {
-		t.Fatalf("x86 island_make_slice missing overflow guard:\n% x", obj.Code)
-	}
-	if metadataAt < 0 {
-		t.Fatalf("x86 island_make_slice missing metadata read:\n% x", obj.Code)
-	}
-	if negativeAt > metadataAt || overflowAt > metadataAt {
-		t.Fatalf(
-			"x86 island_make_slice guards must precede metadata read: neg=%d overflow=%d metadata=%d\n% x",
-			negativeAt,
-			overflowAt,
-			metadataAt,
-			obj.Code,
-		)
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("codegen guarded Island slice error = %v, want ISLANDV2001", err)
 	}
 }
 
@@ -939,8 +915,8 @@ func TestCodegenObjectLinuxX86EmitsStringLiteralAndWrite(t *testing.T) {
 	}
 }
 
-func TestCodegenObjectLinuxX86EmitsIslandAllocationAndFree(t *testing.T) {
-	obj, err := CodegenObjectLinuxX86([]ir.IRFunc{
+func TestCodegenObjectLinuxX86RejectsIslandAllocationAndDrop(t *testing.T) {
+	_, err := CodegenObjectLinuxX86([]ir.IRFunc{
 		{
 			Name:        "main",
 			ReturnSlots: 1,
@@ -963,43 +939,13 @@ func TestCodegenObjectLinuxX86EmitsIslandAllocationAndFree(t *testing.T) {
 			},
 		},
 	})
-	if err != nil {
-		t.Fatalf("codegen island object: %v", err)
-	}
-	for _, want := range [][]byte{
-		{0x81, 0xC1, 0x10, 0x00, 0x00, 0x00},       // add ecx,16 header bytes
-		{0xB8, 0xC0, 0x00, 0x00, 0x00, 0xCD, 0x80}, // mmap2
-		{0xC7, 0x00, 0x10, 0x00, 0x00, 0x00},       // [island+0] next offset
-		{0x89, 0x48, 0x04, 0x89, 0x48, 0x08},       // [island+4]/[island+8] capacity/map length
-		{0x8B, 0x10, 0x8B, 0x58, 0x04},             // load next/capacity
-		{
-			0x01,
-			0xCF,
-			0x83,
-			0xC7,
-			0x0F,
-			0x81,
-			0xE7,
-			0xF0,
-			0xFF,
-			0xFF,
-			0xFF,
-			0x39,
-			0xDF,
-			0x0F,
-			0x87,
-		}, // aligned next+bytes > capacity overflow
-		{0x89, 0x38}, // commit new bump offset
-		{0x8B, 0x4B, 0x08, 0xB8, 0x5B, 0x00, 0x00, 0x00, 0xCD, 0x80}, // munmap
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("island code missing % x in:\n% x", want, obj.Code)
-		}
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("codegen Island object error = %v, want ISLANDV2001", err)
 	}
 }
 
 func TestCodegenObjectLinuxX86IslandNewLengthGuardsBeforeMmap(t *testing.T) {
-	obj, err := CodegenObjectLinuxX86([]ir.IRFunc{{
+	_, err := CodegenObjectLinuxX86([]ir.IRFunc{{
 		Name:        "main",
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
@@ -1010,37 +956,13 @@ func TestCodegenObjectLinuxX86IslandNewLengthGuardsBeforeMmap(t *testing.T) {
 			{Kind: ir.IRReturn},
 		},
 	}})
-	if err != nil {
-		t.Fatalf("codegen island guard object: %v", err)
-	}
-	negativeGuard := []byte{0x85, 0xC9, 0x0F, 0x8C}
-	overflowGuard := []byte{0x81, 0xF9, 0xEF, 0xFF, 0xFF, 0x7F, 0x0F, 0x8F}
-	mmap := []byte{0xB8, 0xC0, 0x00, 0x00, 0x00, 0xCD, 0x80}
-	negativeAt := bytes.Index(obj.Code, negativeGuard)
-	overflowAt := bytes.Index(obj.Code, overflowGuard)
-	mmapAt := bytes.Index(obj.Code, mmap)
-	if negativeAt < 0 {
-		t.Fatalf("x86 island_new missing negative guard:\n% x", obj.Code)
-	}
-	if overflowAt < 0 {
-		t.Fatalf("x86 island_new missing overflow guard:\n% x", obj.Code)
-	}
-	if mmapAt < 0 {
-		t.Fatalf("x86 island_new missing mmap2 path:\n% x", obj.Code)
-	}
-	if negativeAt > mmapAt || overflowAt > mmapAt {
-		t.Fatalf(
-			"x86 island_new guards must precede mmap: neg=%d overflow=%d mmap=%d\n% x",
-			negativeAt,
-			overflowAt,
-			mmapAt,
-			obj.Code,
-		)
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("codegen Island guard error = %v, want ISLANDV2001", err)
 	}
 }
 
-func TestCodegenObjectLinuxX86DebugIslandsEmitDoubleFreeGuardAndProtect(t *testing.T) {
-	obj, err := CodegenObjectLinuxX86WithOptionsAndDataPrefix([]ir.IRFunc{{
+func TestCodegenObjectLinuxX86DebugIslandsRejectSupersededGuardAndProtect(t *testing.T) {
+	_, err := CodegenObjectLinuxX86WithOptionsAndDataPrefix([]ir.IRFunc{{
 		Name:        "main",
 		ReturnSlots: 1,
 		Instrs: []ir.IRInstr{
@@ -1051,73 +973,8 @@ func TestCodegenObjectLinuxX86DebugIslandsEmitDoubleFreeGuardAndProtect(t *testi
 			{Kind: ir.IRReturn},
 		},
 	}}, nil, x64.CodegenOptions{IslandsDebug: true})
-	if err != nil {
-		t.Fatalf("codegen debug island object: %v", err)
-	}
-	for _, want := range [][]byte{
-		{
-			0x81,
-			0xC1,
-			0x00,
-			0x10,
-			0x00,
-			0x00,
-		}, // add ecx,4096 debug header bytes
-		{
-			0xC7,
-			0x00,
-			0x00,
-			0x10,
-			0x00,
-			0x00,
-		}, // [island+0] next offset = 4096
-		{0xC7, 0x40, 0x0C, 0x00, 0x00, 0x00, 0x00}, // freed marker clear
-		{
-			0x8B,
-			0x43,
-			0x0C,
-			0x85,
-			0xC0,
-			0x0F,
-			0x84,
-		}, // load/test freed marker and branch if zero
-		{0xBB, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xCD, 0x80}, // exit(2)
-		{0xC7, 0x43, 0x0C, 0x01, 0x00, 0x00, 0x00},                               // freed marker set
-		{
-			0x8B,
-			0x4B,
-			0x08,
-			0x81,
-			0xE9,
-			0x00,
-			0x10,
-			0x00,
-			0x00,
-		}, // mprotect length -= 4096
-		{
-			0x81,
-			0xC3,
-			0x00,
-			0x10,
-			0x00,
-			0x00,
-			0xBA,
-			0x00,
-			0x00,
-			0x00,
-			0x00,
-		}, // payload base, PROT_NONE
-		{0xB8, 0x7D, 0x00, 0x00, 0x00, 0xCD, 0x80}, // mprotect syscall
-	} {
-		if !bytes.Contains(obj.Code, want) {
-			t.Fatalf("debug island code missing % x in:\n% x", want, obj.Code)
-		}
-	}
-	if bytes.Contains(obj.Code, []byte{0xB8, 0x5B, 0x00, 0x00, 0x00, 0xCD, 0x80}) {
-		t.Fatalf(
-			"debug island free emitted munmap instead of guard/protect:\n% x",
-			obj.Code,
-		)
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("codegen debug Island error = %v, want ISLANDV2001", err)
 	}
 }
 

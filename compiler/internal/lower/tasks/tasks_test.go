@@ -134,7 +134,7 @@ func TestLowerWrapperBuildsSmallSlotIR(t *testing.T) {
 func TestCallExprCloneAndThrowingLayout(t *testing.T) {
 	orig := &frontend.CallExpr{
 		Name: "worker",
-		Args: []frontend.Expr{&frontend.NumberExpr{Value: 1}},
+		Args: []frontend.Expr{frontend.NewDecimalNumberExpr(frontend.Position{}, 1)},
 	}
 	clone := CallExprWithName(orig, "other")
 	if clone == orig {

@@ -568,14 +568,11 @@ func previous_codepoint_start(buf: borrow TextBuffer, index: Int) -> Int:
         return 0
     i = i - 1
     while i > 0 && is_continuation_byte(buf.bytes[i]):
-        // UAX #29 GB3.
         i = i - 1
     return i
 
-// GB4/GB5.
 func next_codepoint_start(buf: borrow TextBuffer, index: Int) -> Int:
     var i: Int = clamp_index(buf, index)
-    // GB6/GB7/GB8 Hangul syllable rules.
     if i >= buf.len:
         return buf.len
     i = i + 1
@@ -586,12 +583,10 @@ func next_codepoint_start(buf: borrow TextBuffer, index: Int) -> Int:
 func decode_utf8_at(buf: borrow TextBuffer, index: Int) -> Utf8Scalar:
     if index < 0 || index >= buf.len:
         return Utf8Scalar(codepoint: 0, next: clamp_index(buf, index), valid: false)
-    // GB9/GB9a/GB9b.
     let b0: Int = buf.bytes[index]
     if b0 < 128:
         return Utf8Scalar(codepoint: b0, next: index + 1, valid: true)
     if b0 >= 194 && b0 <= 223 && index + 1 < buf.len:
-        // GB9c: InCB Consonant ... Linker ... x Consonant.
         let b1: Int = buf.bytes[index + 1]
         if b1 >= 128 && b1 < 192:
             return Utf8Scalar(codepoint: (b0 - 192) * 64 + b1 - 128, next: index + 2, valid: true)
@@ -612,7 +607,6 @@ func decode_utf8_at(buf: borrow TextBuffer, index: Int) -> Utf8Scalar:
     if b0 >= 240 && b0 <= 244 && index + 3 < buf.len:
         let b1_four: Int = buf.bytes[index + 1]
         let b2_four: Int = buf.bytes[index + 2]
-        // GB11: Extended_Pictographic Extend* ZWJ x Extended_Pictographic.
         let b3_four: Int = buf.bytes[index + 3]
         let continuation_four: Bool = b1_four >= 128 &&
             b1_four < 192 &&
@@ -629,7 +623,6 @@ func decode_utf8_at(buf: borrow TextBuffer, index: Int) -> Utf8Scalar:
                     b3_four -
                     128,
                 next: index + 4,
-                // GB12/GB13: pair regional indicators from the start of each RI run.
                 valid: true,
             )
     return Utf8Scalar(codepoint: 0, next: index + 1, valid: false)
@@ -649,7 +642,6 @@ func grapheme_property_extend() -> Int:
 func grapheme_property_zwj() -> Int:
     return 5
 
-// GB999.
 func grapheme_property_regional_indicator() -> Int:
     return 6
 
@@ -691,10 +683,13 @@ func grapheme_break_at(buf: borrow TextBuffer, index: Int) -> Bool:
         return true
     let left: Int = unicode_grapheme_property(left_scalar.codepoint)
     let right: Int = unicode_grapheme_property(right_scalar.codepoint)
+    // UAX #29 GB3.
     if left == grapheme_property_cr() && right == grapheme_property_lf():
         return false
+    // GB4/GB5.
     if grapheme_is_control(left) || grapheme_is_control(right):
         return true
+    // GB6/GB7/GB8 Hangul syllable rules.
     if left == grapheme_property_l() &&
        (right == grapheme_property_l() ||
        right == grapheme_property_v() ||
@@ -708,12 +703,14 @@ func grapheme_break_at(buf: borrow TextBuffer, index: Int) -> Bool:
     let left_lvt_or_t: Bool = left == grapheme_property_lvt() || left == grapheme_property_t()
     if left_lvt_or_t && right == grapheme_property_t():
         return false
+    // GB9/GB9a/GB9b.
     if right == grapheme_property_extend() ||
        right == grapheme_property_zwj() ||
        right == grapheme_property_spacing_mark():
         return false
     if left == grapheme_property_prepend():
         return false
+    // GB9c: InCB Consonant ... Linker ... x Consonant.
     if unicode_incb_property(right_scalar.codepoint) == 1:
         var scan: Int = left_start
         var linker_seen: Bool = false
@@ -734,6 +731,7 @@ func grapheme_break_at(buf: borrow TextBuffer, index: Int) -> Bool:
                     scanning = false
                 else:
                     scan = previous_codepoint_start(buf, scan)
+    // GB11: Extended_Pictographic Extend* ZWJ x Extended_Pictographic.
     if left == grapheme_property_zwj() && unicode_extended_pictographic(right_scalar.codepoint):
         var emoji_scan: Int = left_start
         if emoji_scan > 0:
@@ -750,6 +748,7 @@ func grapheme_break_at(buf: borrow TextBuffer, index: Int) -> Bool:
                     if unicode_extended_pictographic(emoji_scalar.codepoint):
                         return false
                     emoji_scanning = false
+    // GB12/GB13: pair regional indicators from the start of each RI run.
     if left == grapheme_property_regional_indicator() &&
        right == grapheme_property_regional_indicator():
         var ri_count: Int = 1
@@ -765,6 +764,7 @@ func grapheme_break_at(buf: borrow TextBuffer, index: Int) -> Bool:
             else:
                 ri_scanning = false
         return ri_count % 2 == 0
+    // GB999.
     return true
 
 func previous_grapheme_start(buf: borrow TextBuffer, index: Int) -> Int:
@@ -1808,4 +1808,12 @@ func bidi_workspace_supported() -> Bool:
     return true
 
 func grapheme_cluster_caret_supported() -> Bool:
+    return true
+
+// The bounded v1 adapter can claim a legacy flat buffer once. It does not
+// share storage or expose byte-caret authority to the v1 editor.
+func legacy_flat_buffer_adapter_claim_v1(state: inout Int) -> Bool:
+    if state != 0:
+        return false
+    state = 1
     return true

@@ -31,7 +31,7 @@ pub func raw(value: consume ptr) -> ptr:
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if report.Schema != t4iface.InterfaceContractsSchemaV4 ||
+	if report.Schema != t4iface.InterfaceContractsSchemaV6 ||
 		report.OwnerTokenABI != callabi.OwnerTokenABIContractSchemaV1 ||
 		report.ReleaseABI != releasecontract.ReleaseABIV1 ||
 		report.ReleaseDescriptorPool == nil ||
@@ -423,6 +423,16 @@ uses alloc, mem:
 				)
 				forgedReport.Functions[0].Contract = missing
 				forgedReport.Functions[0].Digest = missing.Digest
+				forgedReport.Functions[0].LogicalCallABIDigest, err =
+					callabi.DeriveLogicalCallABIDigestV3(
+						callabi.LogicalCallABIRequestV3{
+							FunctionContractDigest: missing.Digest,
+							RequiresMemDomain:      true,
+						},
+					)
+				if err != nil {
+					t.Fatalf("DeriveLogicalCallABIDigestV3: %v", err)
+				}
 				block, err := t4iface.EncodeInterfaceContractBlock(forgedReport)
 				if err != nil {
 					t.Fatalf("EncodeInterfaceContractBlock: %v", err)
@@ -607,7 +617,7 @@ uses alloc, mem:
 	}
 }
 
-func TestImportedOwnedSliceThrowFailsClosed(t *testing.T) {
+func TestImportedOwnedSliceThrowRejectsMissingAuthenticatedDescriptor(t *testing.T) {
 	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.errors
 
@@ -661,21 +671,39 @@ import lib.errors as errors
 func main() -> Int:
     return 0
 `))
-	if err == nil || !strings.Contains(err.Error(), "owned slice throws") {
-		t.Fatalf("CheckWorld error = %v, want imported owned-slice throw rejection", err)
+	if err == nil || !strings.Contains(err.Error(), "missing authenticated release descriptor") {
+		t.Fatalf("CheckWorld error = %v, want missing throw descriptor rejection", err)
 	}
 }
 
-func TestGenerateInterfaceFromSourceReturnsSemanticFailure(t *testing.T) {
-	_, err := GenerateInterfaceFromSource([]byte(`
+func TestGenerateInterfaceFromSourceCarriesOwnedSliceThrowDescriptor(t *testing.T) {
+	raw, err := GenerateInterfaceFromSource([]byte(`
 module lib.errors
 
 pub func fail() -> Int throws []u8
 uses alloc, mem:
     throw core.make_u8(1)
 `), "lib/errors.t4")
-	if err == nil || !strings.Contains(err.Error(), "owned slice throw") {
-		t.Fatalf("GenerateInterfaceFromSource error = %v, want semantic failure", err)
+	if err != nil {
+		t.Fatalf("GenerateInterfaceFromSource: %v", err)
+	}
+	report, err := t4iface.DecodeInterfaceContractBlock(raw)
+	if err != nil {
+		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
+	}
+	if report.ReleaseDescriptorPool == nil ||
+		len(report.ReleaseDescriptorPool.Descriptors) == 0 {
+		t.Fatalf("owned throw release pool = %#v", report.ReleaseDescriptorPool)
+	}
+	found := false
+	for _, fn := range report.Functions {
+		if fn.Name != "lib.errors.fail" {
+			continue
+		}
+		found = fn.Contract.Throws.ReleaseDescriptor != nil
+	}
+	if !found {
+		t.Fatalf("generated owned throw contract = %#v", report.Functions)
 	}
 }
 
@@ -1019,7 +1047,7 @@ pub func identity(value: Int) -> Int:
 	if err != nil {
 		t.Fatalf("DecodeInterfaceContractBlock: %v", err)
 	}
-	if report.Schema != t4iface.InterfaceContractsSchemaV4 ||
+	if report.Schema != t4iface.InterfaceContractsSchemaV6 ||
 		report.OwnerTokenABI != callabi.OwnerTokenABIContractSchemaV1 ||
 		report.ReleaseABI != releasecontract.ReleaseABIV1 ||
 		report.ReleaseDescriptorPool == nil ||
@@ -1130,9 +1158,10 @@ func TestInterfaceReleaseClosureKeepsGenericChildUnsubstituted(t *testing.T) {
 		t.Fatalf("ProjectFunctionContractV1: %v", err)
 	}
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema:        t4iface.InterfaceContractsSchemaV4,
+		Schema:        t4iface.InterfaceContractsSchemaV6,
 		Module:        "lib.actor",
 		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
+		MemoryCallABI: callabi.MemoryCallABIContractDigestV3,
 		Functions: []t4iface.InterfaceFunctionContractV1{{
 			Name:     contract.Name,
 			Digest:   contract.Digest,

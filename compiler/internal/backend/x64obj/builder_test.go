@@ -46,8 +46,8 @@ func TestObjectBuildCollectsRelocsAndSymbols(t *testing.T) {
 	if len(obj.Code) != 5 {
 		t.Fatalf("code len = %d, want 5", len(obj.Code))
 	}
-	if string(obj.Data) != "blob" {
-		t.Fatalf("data = %q, want blob", string(obj.Data))
+	if string(obj.RData) != "blob" {
+		t.Fatalf("rdata = %q, want blob", string(obj.RData))
 	}
 	hasKind := func(kind tobj.RelocKind) bool {
 		for _, r := range obj.Relocs {
@@ -58,7 +58,7 @@ func TestObjectBuildCollectsRelocsAndSymbols(t *testing.T) {
 		return false
 	}
 	if !hasKind(tobj.RelocCallRel32) || !hasKind(tobj.RelocIATDisp32) ||
-		!hasKind(tobj.RelocDataDisp32) {
+		!hasKind(tobj.RelocRDataDisp32) {
 		t.Fatalf("missing expected reloc kinds: %#v", obj.Relocs)
 	}
 	if len(obj.Symbols) != 2 || obj.Symbols[0].Name != "entry" ||

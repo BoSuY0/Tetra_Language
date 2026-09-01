@@ -7,16 +7,33 @@ module examples.microservices.memory.base_ptrs.helpers.memory_zero_length_base_h
 import lib.core.capability as cap
 import lib.core.memory as memory
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, mem:
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
-        let source: ptr = core.alloc_bytes(4)
-        let target: ptr = core.alloc_bytes(4)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let source: ptr = core.borrow_raw(raw_allocation_1)
+        let raw_allocator_2: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 16),
+            raw_allocator_2,
+            memory_cap
+        )
+        let target: ptr = core.borrow_raw(raw_allocation_2)
         let _seed_source: UInt8 = core.store_u8(source, 42, memory_cap)
         let _seed_target: UInt8 = core.store_u8(target, 9, memory_cap)
-        let copy_status: Int = memory.memcpy_u8(target, source, 0, memory_cap)
-        let set_status: Int = memory.memset_u8(target, 7, 0, memory_cap)
+        let copy_status: Int = memory.memcpy_raw_u8(
+            raw_allocation_2,
+            raw_allocation_1,
+            0,
+            memory_cap
+        )
+        let set_status: Int = memory.memset_raw_u8(raw_allocation_2, 7, 0, memory_cap)
         if copy_status != 0 || set_status != 0:
             return 20 + copy_status + set_status
         let total: Int = core.load_u8(source, memory_cap) + core.load_u8(target, memory_cap)
@@ -24,3 +41,13 @@ uses alloc, capability, mem:
             return 0
         return total
     return 99
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

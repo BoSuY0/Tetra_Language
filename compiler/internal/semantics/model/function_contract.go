@@ -15,6 +15,8 @@ import (
 const (
 	FunctionContractSchemaV1                  = "tetra.semantic.function-contract.v1"
 	FunctionContractSchemaV2                  = "tetra.semantic.function-contract.v2"
+	FunctionContractSchemaV3                  = "tetra.semantic.function-contract.v3"
+	FunctionContractSchemaV4                  = "tetra.semantic.function-contract.v4"
 	ReleaseLifecycleUnsupportedControlFlowV1  = "release lifecycle unsupported: control flow"
 	ReleaseLifecycleUnsupportedCleanupFrameV1 = "release lifecycle unsupported: cleanup frame"
 	ReleaseLifecycleUnsupportedAsyncV1        = ReleaseLifecycleUnsupportedCleanupFrameV1
@@ -31,23 +33,31 @@ const (
 )
 
 type FunctionContractV1 struct {
-	Schema                string                   `json:"schema"`
-	Name                  string                   `json:"name"`
-	Generic               bool                     `json:"generic"`
-	GenericArity          int                      `json:"generic_arity"`
-	Public                bool                     `json:"public"`
-	Params                []ParamContractV1        `json:"params"`
-	Result                ResultContractV1         `json:"result"`
-	Throws                *ThrowsContractV1        `json:"throws"`
-	Async                 bool                     `json:"async"`
-	Effects               []string                 `json:"effects"`
-	Policy                FunctionPolicyContractV1 `json:"policy"`
-	TouchesMutableGlobals bool                     `json:"touches_mutable_globals"`
+	Schema                string                       `json:"schema"`
+	Name                  string                       `json:"name"`
+	Generic               bool                         `json:"generic"`
+	GenericArity          int                          `json:"generic_arity"`
+	Public                bool                         `json:"public"`
+	Params                []ParamContractV1            `json:"params"`
+	Result                ResultContractV1             `json:"result"`
+	Throws                *ThrowsContractV1            `json:"throws"`
+	Async                 bool                         `json:"async"`
+	Effects               []string                     `json:"effects"`
+	Policy                FunctionPolicyContractV1     `json:"policy"`
+	TouchesMutableGlobals bool                         `json:"touches_mutable_globals"`
+	ActorTask             *ActorTaskFunctionContractV1 `json:"actor_task,omitempty"`
+	Privacy               FunctionPrivacySummaryV1     `json:"privacy"`
 
 	ReleaseLifecycleUnsupported string `json:"release_lifecycle_unsupported,omitempty"`
 
 	InoutSliceOwnerSummary map[int]ReturnResourceSummary `json:"inout_slice_owner_summary,omitempty"`
 	Digest                 string                        `json:"digest"`
+}
+
+type ActorTaskFunctionContractV1 struct {
+	SourceAPISchema string                  `json:"source_api_schema"`
+	SourceAPIDigest string                  `json:"source_api_digest"`
+	StateDescriptor *ActorStateDescriptorV1 `json:"state_descriptor,omitempty"`
 }
 
 type ParamContractV1 struct {
@@ -131,6 +141,9 @@ func ValidateFuncSigContract(
 	sig FuncSig,
 	types map[string]*TypeInfo,
 ) error {
+	if err := validateFuncSigActorTaskIdentityV1(name, sig); err != nil {
+		return err
+	}
 	if err := validateReleaseLifecycleUnsupported(
 		sig.ReleaseLifecycleUnsupported,
 	); err != nil {
@@ -411,12 +424,18 @@ func ValidateFuncSigContract(
 }
 
 func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, error) {
+	BindFuncSigActorTaskIdentityV1(&sig)
+	privacy, err := CanonicalFunctionPrivacySummaryV1(name, sig)
+	if err != nil {
+		return FunctionContractV1{}, err
+	}
+	sig.Privacy = &privacy
 	if err := ValidateFuncSigContract(name, sig, nil); err != nil {
 		return FunctionContractV1{}, err
 	}
 	sig = CloneFuncSig(sig)
 	contract := FunctionContractV1{
-		Schema:       FunctionContractSchemaV2,
+		Schema:       FunctionContractSchemaV4,
 		Name:         name,
 		Generic:      sig.Generic,
 		GenericArity: sig.GenericArity,
@@ -452,6 +471,8 @@ func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, er
 			Budget:    sig.Budget,
 		},
 		TouchesMutableGlobals:       sig.TouchesMutableGlobals,
+		ActorTask:                   projectActorTaskFunctionContractV1(sig),
+		Privacy:                     privacy,
 		ReleaseLifecycleUnsupported: sig.ReleaseLifecycleUnsupported,
 		InoutSliceOwnerSummary: cloneInoutSliceOwnerSummary(
 			sig.InoutSliceOwnerSummary,
@@ -463,6 +484,149 @@ func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, er
 	}
 	contract.Digest = digest
 	return contract, nil
+}
+
+func BindFuncSigActorTaskIdentityV1(sig *FuncSig) {
+	if sig == nil || !funcSigUsesActorTaskIdentityV1(*sig) {
+		return
+	}
+	if sig.ActorTaskSourceAPISchema == "" && sig.ActorTaskSourceAPIDigest == "" {
+		sig.ActorTaskSourceAPISchema = ActorTaskSourceAPISchemaV1
+		sig.ActorTaskSourceAPIDigest = ActorTaskSourceAPIDigestV1
+	}
+}
+
+func projectActorTaskFunctionContractV1(
+	sig FuncSig,
+) *ActorTaskFunctionContractV1 {
+	if sig.ActorTaskSourceAPISchema == "" && sig.ActorTaskSourceAPIDigest == "" &&
+		sig.ActorStateDescriptor == nil {
+		return nil
+	}
+	return &ActorTaskFunctionContractV1{
+		SourceAPISchema: sig.ActorTaskSourceAPISchema,
+		SourceAPIDigest: sig.ActorTaskSourceAPIDigest,
+		StateDescriptor: CloneActorStateDescriptorV1(sig.ActorStateDescriptor),
+	}
+}
+
+func validateFuncSigActorTaskIdentityV1(name string, sig FuncSig) error {
+	required := funcSigUsesActorTaskIdentityV1(sig)
+	present := sig.ActorTaskSourceAPISchema != "" || sig.ActorTaskSourceAPIDigest != "" ||
+		sig.ActorStateDescriptor != nil
+	if required && !present {
+		return fmt.Errorf("%s: Actor/Task source identity is required", name)
+	}
+	if !present {
+		return nil
+	}
+	contract := projectActorTaskFunctionContractV1(sig)
+	if err := validateActorTaskFunctionContractV1(contract); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
+
+func validateActorTaskFunctionContractV1(
+	contract *ActorTaskFunctionContractV1,
+) error {
+	if contract == nil {
+		return nil
+	}
+	if contract.SourceAPISchema != ActorTaskSourceAPISchemaV1 {
+		return fmt.Errorf(
+			"Actor/Task source schema %q, want %q",
+			contract.SourceAPISchema,
+			ActorTaskSourceAPISchemaV1,
+		)
+	}
+	if contract.SourceAPIDigest != ActorTaskSourceAPIDigestV1 {
+		return fmt.Errorf(
+			"Actor/Task source digest %q, want %q",
+			contract.SourceAPIDigest,
+			ActorTaskSourceAPIDigestV1,
+		)
+	}
+	if contract.StateDescriptor != nil {
+		if err := ValidateActorStateDescriptorV1(*contract.StateDescriptor); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func actorTaskFunctionContractMatchesFuncSigV1(
+	sig FuncSig,
+	contract *ActorTaskFunctionContractV1,
+) bool {
+	projected := projectActorTaskFunctionContractV1(sig)
+	if projected == nil || contract == nil {
+		return projected == nil && contract == nil
+	}
+	if projected.SourceAPISchema != contract.SourceAPISchema ||
+		projected.SourceAPIDigest != contract.SourceAPIDigest {
+		return false
+	}
+	if projected.StateDescriptor == nil || contract.StateDescriptor == nil {
+		return projected.StateDescriptor == nil && contract.StateDescriptor == nil
+	}
+	return projected.StateDescriptor.Schema == contract.StateDescriptor.Schema &&
+		projected.StateDescriptor.Actor == contract.StateDescriptor.Actor &&
+		projected.StateDescriptor.Digest == contract.StateDescriptor.Digest
+}
+
+func funcSigUsesActorTaskIdentityV1(sig FuncSig) bool {
+	if sig.ActorStateDescriptor != nil {
+		return true
+	}
+	types := append([]string(nil), sig.ParamTypes...)
+	types = append(types, sig.ReturnType, sig.ThrowsType)
+	for _, row := range sig.ParamFunctionParams {
+		types = append(types, row...)
+	}
+	types = append(types, sig.ParamFunctionReturns...)
+	types = append(types, sig.ParamFunctionThrows...)
+	types = append(types, sig.ReturnFunctionParams...)
+	types = append(types, sig.ReturnFunctionReturn, sig.ReturnFunctionThrows)
+	for _, fieldMap := range []map[string]FunctionFieldInfo{
+		sig.ReturnFunctionFields,
+		sig.ReturnEnumPayloadFunctions,
+		sig.ReturnEnumPayloadFields,
+	} {
+		for _, field := range fieldMap {
+			types = append(types, field.FunctionParamTypes...)
+			types = append(types, field.FunctionReturnType, field.FunctionThrowsType)
+		}
+	}
+	for _, typeName := range types {
+		if isActorTaskTypeIdentityV1(typeName) {
+			return true
+		}
+	}
+	return false
+}
+
+func isActorTaskTypeIdentityV1(typeName string) bool {
+	typeName = strings.TrimSpace(typeName)
+	for _, generic := range []string{
+		"ActorRef<", "ActorEntry<", "ActorSpawnResult<", "ReceiveResult<",
+		"SendResult<", "Task<", "TaskEntry<", "TaskScopeOpenResult<",
+		"TaskPayloadSpawnResult<", "TaskResult<", "TaskJoinResult<",
+		"TaskJoinUntilResult<", "TaskPollResult<",
+	} {
+		if strings.Contains(typeName, generic) {
+			return true
+		}
+	}
+	switch typeName {
+	case "ActorSpawnFailure", "SendFailure", "TaskScope", "Instant",
+		"TaskScopeOpenFailure", "TaskCancelCause", "TaskCancelRequestResult",
+		"TaskCheckpoint", "TaskScopeExit", "TaskSpawnFailure",
+		"TaskTransferFailure":
+		return true
+	default:
+		return false
+	}
 }
 
 func projectResultOwnership(sig FuncSig) string {
@@ -505,14 +669,23 @@ func FunctionContractDigest(name string, sig FuncSig) (string, error) {
 }
 
 func ValidateFunctionContractV1(contract FunctionContractV1) error {
-	if contract.Schema != FunctionContractSchemaV2 {
+	if contract.Schema != FunctionContractSchemaV4 {
 		return fmt.Errorf("function contract schema %q, want %q",
 			contract.Schema,
-			FunctionContractSchemaV2,
+			FunctionContractSchemaV4,
 		)
 	}
 	if contract.Name == "" {
 		return fmt.Errorf("function contract name is empty")
+	}
+	if err := validateActorTaskFunctionContractV1(contract.ActorTask); err != nil {
+		return fmt.Errorf("%s: %w", contract.Name, err)
+	}
+	if err := ValidateFunctionPrivacySummaryV1(
+		contract.Privacy,
+		len(contract.Params),
+	); err != nil {
+		return fmt.Errorf("%s privacy summary: %w", contract.Name, err)
 	}
 	if err := validateReleaseLifecycleUnsupported(
 		contract.ReleaseLifecycleUnsupported,
@@ -622,6 +795,20 @@ func ApplyFunctionContractV1ToFuncSig(
 	out.Async = contract.Async
 	out.Effects = sortedEffectsCopy(contract.Effects)
 	out.TouchesMutableGlobals = contract.TouchesMutableGlobals
+	out.Privacy = func() *FunctionPrivacySummaryV1 {
+		privacy := cloneFunctionPrivacySummaryV1(contract.Privacy)
+		return &privacy
+	}()
+	out.ActorTaskSourceAPISchema = ""
+	out.ActorTaskSourceAPIDigest = ""
+	out.ActorStateDescriptor = nil
+	if contract.ActorTask != nil {
+		out.ActorTaskSourceAPISchema = contract.ActorTask.SourceAPISchema
+		out.ActorTaskSourceAPIDigest = contract.ActorTask.SourceAPIDigest
+		out.ActorStateDescriptor = CloneActorStateDescriptorV1(
+			contract.ActorTask.StateDescriptor,
+		)
+	}
 	out.ReleaseLifecycleUnsupported = contract.ReleaseLifecycleUnsupported
 	out.InoutSliceOwnerSummary = cloneInoutSliceOwnerSummary(
 		contract.InoutSliceOwnerSummary,
@@ -696,6 +883,11 @@ func CloneFuncSig(sig FuncSig) FuncSig {
 		sig.InoutSliceOwnerSummary,
 	)
 	out.Effects = cloneStrings(sig.Effects)
+	out.ActorStateDescriptor = CloneActorStateDescriptorV1(sig.ActorStateDescriptor)
+	if sig.Privacy != nil {
+		privacy := cloneFunctionPrivacySummaryV1(*sig.Privacy)
+		out.Privacy = &privacy
+	}
 	return out
 }
 
@@ -788,6 +980,9 @@ func validateContractSignatureMatchesFuncSig(
 		sortedEffectsCopy(contract.Effects),
 	) {
 		return fmt.Errorf("%s: contract declared effects mismatch", name)
+	}
+	if !actorTaskFunctionContractMatchesFuncSigV1(sig, contract.ActorTask) {
+		return fmt.Errorf("%s: contract Actor/Task identity mismatch", name)
 	}
 	return nil
 }
@@ -1255,6 +1450,8 @@ func functionContractDigest(contract FunctionContractV1) (string, error) {
 		Effects                     []string
 		Policy                      FunctionPolicyContractV1
 		TouchesMutableGlobals       bool
+		ActorTask                   *ActorTaskFunctionContractV1
+		Privacy                     FunctionPrivacySummaryV1
 		ReleaseLifecycleUnsupported string
 		InoutSliceOwnerSummary      map[int]ReturnResourceSummary
 	}{
@@ -1270,6 +1467,8 @@ func functionContractDigest(contract FunctionContractV1) (string, error) {
 		Effects:                     contract.Effects,
 		Policy:                      contract.Policy,
 		TouchesMutableGlobals:       contract.TouchesMutableGlobals,
+		ActorTask:                   contract.ActorTask,
+		Privacy:                     contract.Privacy,
 		ReleaseLifecycleUnsupported: contract.ReleaseLifecycleUnsupported,
 		InoutSliceOwnerSummary:      contract.InoutSliceOwnerSummary,
 	}
@@ -1780,4 +1979,5 @@ var canonicalContractEffects = map[string]struct{}{
 	"privacy":     {},
 	"runtime":     {},
 	"surface":     {},
+	"tasks":       {},
 }

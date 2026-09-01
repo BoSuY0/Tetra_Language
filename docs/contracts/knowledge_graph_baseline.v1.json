@@ -52,14 +52,14 @@
       "tool": "codegraph",
       "category": "affected_tests",
       "argv": ["callers", "runCLI", "--json"],
-      "expected_anchors": ["cli/cmd/tetra/tetra_symbol_graph_test.go"]
+      "expected_anchors": ["cli/cmd/tetra/tetra_suite_test.go"]
     },
     {
       "id": "contract-cli-to-dispatch",
       "tool": "graphify",
       "category": "cross_domain",
       "argv": ["path", "docs_spec_policy_cli_contracts", "cli_cmd_tetra_tetra_core_runcli"],
-      "expected_anchors": ["policy/cli_contracts.md", "runCLI()", "implemented_by"]
+      "expected_anchors": ["cli_contracts.md", "runCLI()", "implemented_by"]
     },
     {
       "id": "spec-surface-to-parser",

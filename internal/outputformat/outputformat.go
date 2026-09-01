@@ -169,6 +169,21 @@ func WriteStructuredFile(path string, format string, value any) error {
 }
 
 func WriteStructuredFiles(path string, format string, value any) ([]string, error) {
+	return writeStructuredFiles(path, format, value, false)
+}
+
+// WriteStructuredFilesCanonicalJSON keeps the normal TOON encoding and emits
+// each JSON target with the shared RFC 8785 profile.
+func WriteStructuredFilesCanonicalJSON(path string, format string, value any) ([]string, error) {
+	return writeStructuredFiles(path, format, value, true)
+}
+
+func writeStructuredFiles(
+	path string,
+	format string,
+	value any,
+	canonicalJSON bool,
+) ([]string, error) {
 	files, err := OutputPathsForFormat(path, format)
 	if err != nil {
 		return nil, err
@@ -178,6 +193,12 @@ func WriteStructuredFiles(path string, format string, value any) ([]string, erro
 		payloads[index], err = MarshalStructured(file.Format, value)
 		if err != nil {
 			return nil, err
+		}
+		if canonicalJSON && file.Format == JSON {
+			payloads[index], err = strictjson.Canonicalize(payloads[index])
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err := validateEquivalentPayloads(files, payloads); err != nil {

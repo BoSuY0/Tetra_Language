@@ -33,13 +33,19 @@ GRAPH_WARNING_BYTES = 112 * 1024 * 1024
 GRAPH_HARD_LIMIT_BYTES = 128 * 1024 * 1024
 GRAPH_STREAM_THRESHOLD_BYTES = GRAPH_WARNING_BYTES
 GRAPH_COMPACTION_INPUT_LIMIT_BYTES = 256 * 1024 * 1024
+RAW_TOKEN_PREFILTER_LIMIT = 64
 SOURCE_INDEX_NAME = ".tetra-source-index.json"
 CHECK_RECEIPT_NAME = ".tetra-check-receipt.json"
+REPOSITORY_LINK_MANIFEST = "docs/contracts/knowledge_graph_links.v1.json"
+REPOSITORY_LINK_ORIGIN = "repository-link"
 CHECK_RECEIPT_SCHEMA = 2
-SOURCE_INDEX_SCHEMA = 2
+SOURCE_INDEX_SCHEMA = 3
 GRAPHIFY_VERSION = "0.9.33"
 CODEGRAPH_VERSION = "1.5.0"
 REMOTE_SOURCE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]+://?")
+HISTORICAL_RELEASE_JSON = re.compile(
+    r"^(docs/contracts/release/.+)\.v([1-9][0-9]*)(\.schema)?\.json$"
+)
 
 _graphify_scan_temp: tempfile.TemporaryDirectory[str] | None = None
 
@@ -872,6 +878,7 @@ def _git_visible_graphify_detection(
                 _cache=ignore_cache,
             )
         )
+    ignored.update(_historical_release_json_snapshots(candidates - ignored))
     relative_paths = tuple(sorted(candidates - ignored))
 
     files: dict[str, list[str]] = {}
@@ -942,6 +949,32 @@ def _git_visible_graphify_detection(
         "graphifyignore_patterns": len(graphify_patterns),
         "scan_root": os.fspath(root),
     }
+
+
+def _historical_release_json_snapshots(paths: Iterable[str]) -> set[str]:
+    """Return superseded numeric release-contract JSON snapshots.
+
+    The filesystem remains the exhaustive authority. The local navigation graph
+    keeps only the highest numeric version for each release-contract stem and
+    schema role. This removes redundant property-level AST nodes without hiding
+    the current contract or changing repository content.
+    """
+
+    grouped: dict[tuple[str, str], list[tuple[int, str]]] = {}
+    for path in paths:
+        match = HISTORICAL_RELEASE_JSON.fullmatch(path)
+        if match is None:
+            continue
+        key = (match.group(1), match.group(3) or "")
+        grouped.setdefault(key, []).append((int(match.group(2)), path))
+
+    historical: set[str] = set()
+    for versions in grouped.values():
+        if len(versions) < 2:
+            continue
+        current = max(version for version, _ in versions)
+        historical.update(path for version, path in versions if version < current)
+    return historical
 
 
 def _scan_graphify_state(
@@ -1426,6 +1459,8 @@ def _compact_graph_json(root: Path) -> None:
 
 
 def _is_ast_item(item: dict[str, Any]) -> bool:
+    if item.get("_origin") == REPOSITORY_LINK_ORIGIN:
+        return True
     try:
         from graphify.build import _is_ast_tier
 
@@ -1687,12 +1722,15 @@ def _write_graph_array_bytes(
     additions: Iterable[dict[str, Any]],
     candidate_tokens: tuple[bytes, ...],
     remove: Any,
+    *,
+    force_parse: bool = False,
 ) -> int:
     first = True
     removed = 0
+    parse_all = force_parse or len(candidate_tokens) > RAW_TOKEN_PREFILTER_LIMIT
     for raw in original:
         should_remove = False
-        if any(token in raw for token in candidate_tokens):
+        if parse_all or any(token in raw for token in candidate_tokens):
             try:
                 item = json.loads(raw)
             except json.JSONDecodeError as error:
@@ -1715,6 +1753,211 @@ def _write_graph_array_bytes(
         )
         first = False
     return removed
+
+
+def _repository_link_specs(root: Path) -> list[dict[str, Any]]:
+    manifest_path = _require_repo_file(
+        root,
+        root / REPOSITORY_LINK_MANIFEST,
+        "knowledge-graph link manifest",
+    )
+    payload = _read_json_object(manifest_path, "knowledge-graph link manifest")
+    if payload.get("schema") != "tetra.knowledge-graph-links.v1":
+        raise RuntimeError("unsupported knowledge-graph link manifest schema")
+    raw_links = payload.get("links")
+    if not isinstance(raw_links, list) or not raw_links:
+        raise RuntimeError("knowledge-graph link manifest links must be non-empty")
+
+    links: list[dict[str, Any]] = []
+    for index, raw in enumerate(raw_links):
+        if not isinstance(raw, dict):
+            raise RuntimeError(f"knowledge-graph link {index} must be an object")
+        if set(raw) != {"source", "target", "relation", "rationale"}:
+            raise RuntimeError(f"knowledge-graph link {index} has invalid fields")
+        relation = raw["relation"]
+        rationale = raw["rationale"]
+        if not isinstance(relation, str) or not re.fullmatch(
+            r"[a-z][a-z0-9_]*", relation
+        ):
+            raise RuntimeError(f"knowledge-graph link {index} has invalid relation")
+        if not isinstance(rationale, str) or not rationale.strip():
+            raise RuntimeError(f"knowledge-graph link {index} has invalid rationale")
+        link: dict[str, Any] = {"relation": relation}
+        for role in ("source", "target"):
+            endpoint = raw[role]
+            if not isinstance(endpoint, dict) or set(endpoint) not in (
+                {"path"},
+                {"path", "symbol"},
+            ):
+                raise RuntimeError(
+                    f"knowledge-graph link {index} has invalid {role} endpoint"
+                )
+            path = endpoint.get("path")
+            symbol = endpoint.get("symbol")
+            if (
+                not isinstance(path, str)
+                or not path
+                or Path(path).is_absolute()
+                or Path(path).as_posix() != path
+                or any(part in ("", ".", "..") for part in Path(path).parts)
+            ):
+                raise RuntimeError(
+                    f"knowledge-graph link {index} has invalid {role} path"
+                )
+            _require_repo_file(root, root / path, f"knowledge-graph {role} endpoint")
+            if symbol is not None and (not isinstance(symbol, str) or not symbol):
+                raise RuntimeError(
+                    f"knowledge-graph link {index} has invalid {role} symbol"
+                )
+            link[role] = {"path": path, "symbol": symbol}
+        links.append(link)
+    return links
+
+
+def _repository_link_endpoint_node(
+    endpoint: dict[str, Any],
+    nodes: dict[str, list[dict[str, Any]]],
+) -> str:
+    path = endpoint["path"]
+    symbol = endpoint["symbol"]
+    candidates = nodes.get(path, [])
+    if symbol is not None:
+        candidates = [item for item in candidates if item.get("label") == symbol]
+    else:
+        labels = {path, Path(path).name}
+        candidates = [
+            item
+            for item in candidates
+            if item.get("type") == "file"
+            or (
+                item.get("label") in labels
+                and item.get("source_location") in ("L1", "L1:C1")
+            )
+        ]
+    identities = [item.get("id") for item in candidates]
+    if len(identities) != 1 or not isinstance(identities[0], str):
+        descriptor = f"{path}:{symbol}" if symbol is not None else path
+        raise RuntimeError(
+            "knowledge-graph link endpoint must resolve to exactly one node: "
+            f"{descriptor} resolved to {len(identities)}"
+        )
+    return identities[0]
+
+
+def _desired_repository_links(root: Path) -> list[dict[str, Any]]:
+    specs = _repository_link_specs(root)
+    required_paths = {
+        endpoint["path"]
+        for spec in specs
+        for endpoint in (spec["source"], spec["target"])
+    }
+    nodes: dict[str, list[dict[str, Any]]] = {
+        path: [] for path in required_paths
+    }
+    graph_path = root / "graphify-out/graph.json"
+    for node in _graph_array(graph_path, "nodes"):
+        raw_source = node.get("source_file")
+        if not isinstance(raw_source, str):
+            continue
+        source = _normalise_graph_source(raw_source, root)
+        if source in nodes:
+            nodes[source].append(node)
+
+    links: list[dict[str, Any]] = []
+    for index, spec in enumerate(specs):
+        links.append(
+            {
+                "source": _repository_link_endpoint_node(spec["source"], nodes),
+                "target": _repository_link_endpoint_node(spec["target"], nodes),
+                "relation": spec["relation"],
+                "confidence": "DECLARED",
+                "confidence_score": 1.0,
+                "weight": 1.0,
+                "source_file": REPOSITORY_LINK_MANIFEST,
+                "source_location": f"links[{index}]",
+                "_origin": REPOSITORY_LINK_ORIGIN,
+            }
+        )
+    return links
+
+
+def _refresh_repository_links(root: Path) -> bool:
+    graph_path = _require_repo_file(
+        root,
+        root / "graphify-out/graph.json",
+        "Graphify graph",
+    )
+    desired = _desired_repository_links(root)
+    current = [
+        item
+        for item in _graph_array(graph_path, "links")
+        if item.get("_origin") == REPOSITORY_LINK_ORIGIN
+    ]
+    if current == desired:
+        return False
+
+    temporary_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=graph_path.parent,
+            prefix=".graph.json.",
+            suffix=".tmp",
+            delete=False,
+        ) as output:
+            temporary_name = output.name
+            output.write(b'{"hyperedges":[')
+            _write_graph_array_bytes(
+                output,
+                _graph_array_bytes(graph_path, "hyperedges"),
+                (),
+                (),
+                lambda _item: False,
+            )
+            output.write(b'],"input_tokens":')
+            output.write(
+                json.dumps(_top_level_scalar(graph_path, "input_tokens", 0)).encode(
+                    "ascii"
+                )
+            )
+            output.write(b',"output_tokens":')
+            output.write(
+                json.dumps(_top_level_scalar(graph_path, "output_tokens", 0)).encode(
+                    "ascii"
+                )
+            )
+            output.write(b',"nodes":[')
+            _write_graph_array_bytes(
+                output,
+                _graph_array_bytes(graph_path, "nodes"),
+                (),
+                (),
+                lambda _item: False,
+            )
+            output.write(b'],"links":[')
+            _write_graph_array_bytes(
+                output,
+                _graph_array_bytes(graph_path, "links"),
+                desired,
+                (),
+                lambda item: item.get("_origin") == REPOSITORY_LINK_ORIGIN,
+                force_parse=True,
+            )
+            output.write(b'],"directed":')
+            output.write(
+                b"true"
+                if bool(_top_level_scalar(graph_path, "directed", False))
+                else b"false"
+            )
+            output.write(b"}\n")
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary_name, graph_path)
+        temporary_name = None
+    finally:
+        if temporary_name:
+            Path(temporary_name).unlink(missing_ok=True)
+    return True
 
 
 def _graph_item_members(item: dict[str, Any]) -> tuple[Any, ...]:
@@ -2221,6 +2464,8 @@ def refresh(
             not graph_changed and current.graph_bytes > GRAPH_WARNING_BYTES
         ):
             _compact_graph_json(root)
+        if _refresh_repository_links(root):
+            graph_changed = True
 
         codegraph_current = collect_codegraph_state(root)
         try:

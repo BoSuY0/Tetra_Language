@@ -64,8 +64,6 @@ func policy(cache_limit: Int) -> GpuPolicy:
         benefit_streak: 0,
         promoted_layers: 0,
         cache_bytes: 0,
-        // Do not initialize a backend for work that already meets the canonical
-        // 8 ms frame budget. Three eligible misses may schedule one measured probe.
         cache_limit: cache_limit,
         generation: 0,
         diagnostic: 0,
@@ -78,6 +76,8 @@ func max_promoted_layers() -> Int:
     return 64
 
 func unmeasured_probe_cpu_threshold_us() -> Int:
+    // Do not initialize a backend for work that already meets the canonical
+    // 8 ms frame budget. Three eligible misses may schedule one measured probe.
     return 8000
 
 func observe_frame(

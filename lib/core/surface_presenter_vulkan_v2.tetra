@@ -431,8 +431,6 @@ uses capability, mem, surface:
         return scene.error_invalid()
     if verify_vulkan_probe:
         var clear_probe_metric: Int = 0
-        // Compatibility entry for the focused Linux Vulkan E2E. Production portable
-        // applications call render_and_present_auto with policy-owned enablement.
         while clear_probe_metric < probe_metrics.len:
             probe_metrics[clear_probe_metric] = 0
             clear_probe_metric = clear_probe_metric + 1
@@ -619,6 +617,8 @@ uses capability, mem, surface:
         return present_status
     return scene.error_ok()
 
+// Compatibility entry for the focused Linux Vulkan E2E. Production portable
+// applications call render_and_present_auto with policy-owned enablement.
 func render_and_present_vulkan(
     handle: Int,
     width_26_6: Int,

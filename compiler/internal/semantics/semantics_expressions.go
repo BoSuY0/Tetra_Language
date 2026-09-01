@@ -108,7 +108,8 @@ func checkExprWithEffects(
 ) (string, int, error) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return "i32", regionNone, nil
+		typeName, err := frontendNumberLiteralTypeV1(e)
+		return typeName, regionNone, err
 	case *frontend.BoolLitExpr:
 		return "bool", regionNone, nil
 	case *frontend.NoneLitExpr:
@@ -803,6 +804,18 @@ func checkExprWithEffects(
 		state.setExprRegionTree(e, fieldTree)
 		return resolved, constructorRegionFromTree(fieldTree), nil
 	case *frontend.UnaryExpr:
+		if e.Op == frontend.TokenMinus {
+			if literal, ok := e.X.(*frontend.NumberExpr); ok {
+				switch {
+				case literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+					literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1:
+					return "i32", regionNone, nil
+				case literal.Literal.Suffix == frontend.IntegerLiteralSuffixI64 &&
+					literal.Literal.MagnitudeU64 == uint64(1)<<63:
+					return "i64", regionNone, nil
+				}
+			}
+		}
 		if err := rejectUnboundOwnedAllocationSliceRvalue(
 			e.X,
 			funcs,
@@ -829,8 +842,20 @@ func checkExprWithEffects(
 		}
 		switch e.Op {
 		case frontend.TokenMinus:
+			if xtype == "u32" {
+				return "", regionNone, fmt.Errorf(
+					"%s: unary '-' is not defined for u32",
+					frontend.FormatPos(e.At),
+				)
+			}
+			if xtype == "i64" {
+				return "i64", regionNone, nil
+			}
 			if !isInt32Like(xtype) {
-				return "", regionNone, fmt.Errorf("%s: unary '-' expects i32/u8", frontend.FormatPos(e.At))
+				return "", regionNone, fmt.Errorf(
+					"%s: unary '-' expects Int or i64",
+					frontend.FormatPos(e.At),
+				)
 			}
 			return "i32", regionNone, nil
 		case frontend.TokenBang:
@@ -892,6 +917,17 @@ func checkExprWithEffects(
 			frontend.TokenStar,
 			frontend.TokenSlash,
 			frontend.TokenPercent:
+			if distinctSourceScalarWidthV1(ltype) || distinctSourceScalarWidthV1(rtype) {
+				if !sourceScalarTypeV1(ltype) || !sourceScalarTypeV1(rtype) || ltype != rtype {
+					return "", regionNone, fmt.Errorf(
+						"%s: mixed scalar widths are forbidden: '%s' and '%s'",
+						frontend.FormatPos(e.At),
+						ltype,
+						rtype,
+					)
+				}
+				return ltype, regionNone, nil
+			}
 			if !isInt32Like(ltype) || !isInt32Like(rtype) {
 				return "", regionNone, fmt.Errorf(
 					"%s: arithmetic operators require i32/u8",
@@ -900,6 +936,17 @@ func checkExprWithEffects(
 			}
 			return "i32", regionNone, nil
 		case frontend.TokenLess, frontend.TokenGreater, frontend.TokenGreaterEq, frontend.TokenLessEq:
+			if distinctSourceScalarWidthV1(ltype) || distinctSourceScalarWidthV1(rtype) {
+				if !sourceScalarTypeV1(ltype) || !sourceScalarTypeV1(rtype) || ltype != rtype {
+					return "", regionNone, fmt.Errorf(
+						"%s: mixed scalar widths are forbidden: '%s' and '%s'",
+						frontend.FormatPos(e.At),
+						ltype,
+						rtype,
+					)
+				}
+				return "bool", regionNone, nil
+			}
 			if !isInt32Like(ltype) || !isInt32Like(rtype) {
 				return "", regionNone, fmt.Errorf(
 					"%s: relational operators require i32/u8",
@@ -908,6 +955,14 @@ func checkExprWithEffects(
 			}
 			return "bool", regionNone, nil
 		case frontend.TokenEqEq, frontend.TokenBangEq:
+			if (distinctSourceScalarWidthV1(ltype) || distinctSourceScalarWidthV1(rtype)) && ltype != rtype {
+				return "", regionNone, fmt.Errorf(
+					"%s: mixed scalar widths are forbidden: '%s' and '%s'",
+					frontend.FormatPos(e.At),
+					ltype,
+					rtype,
+				)
+			}
 			if !comparableTypes(ltype, rtype, types) {
 				return "", regionNone, fmt.Errorf(
 					"%s: cannot compare '%s' and '%s'",
@@ -4740,6 +4795,13 @@ func checkCallExprWithEffects(
 			}
 		}
 		if !typesCompatibleWithNullPtr(sig.ParamTypes[i], argType, arg) {
+			if reason := scalarTypeMismatchReasonV1(sig.ParamTypes[i], argType); reason != "" {
+				return "", regionNone, fmt.Errorf(
+					"%s: %s",
+					frontend.FormatPos(arg.Pos()),
+					reason,
+				)
+			}
 			return "", regionNone, fmt.Errorf(
 				"%s: type mismatch for %s arg %d",
 				frontend.FormatPos(arg.Pos()),
@@ -4774,6 +4836,11 @@ func checkCallExprWithEffects(
 		if i < len(sig.ParamOwnership) {
 			paramOwnership = sig.ParamOwnership[i]
 		}
+		if resolved != "core.free_raw" && paramOwnership != "borrow" {
+			if err := rejectMemoryRawRejectedOwnerTransferV1(arg, locals, state); err != nil {
+				return "", regionNone, err
+			}
+		}
 		if paramOwnership != "consume" {
 			if err := rejectUnboundOwnedAllocationSliceRvalue(
 				arg,
@@ -4787,16 +4854,12 @@ func checkCallExprWithEffects(
 		}
 		if paramOwnership == "" {
 			if borrowedName, borrowed := state.borrowedParamOwner(argRegion); borrowed {
-				return "", regionNone, ownershipDiagnosticf(
-					arg.Pos(),
-					"borrowed value derived from '%s' cannot be passed to non-borrow parameter %d of %s",
+				if !memoryRawBorrowedPointerOperandAllowedV1(
+					resolved,
+					i,
 					borrowedName,
-					i+1,
-					ownershipTargetPhrase,
-				)
-			}
-			if argType == "ptr" {
-				if borrowedName, borrowed := borrowedPtrOwnerFromExpr(arg, state, nil); borrowed {
+					locals,
+				) {
 					return "", regionNone, ownershipDiagnosticf(
 						arg.Pos(),
 						"borrowed value derived from '%s' cannot be passed to non-borrow parameter %d of %s",
@@ -4804,6 +4867,24 @@ func checkCallExprWithEffects(
 						i+1,
 						ownershipTargetPhrase,
 					)
+				}
+			}
+			if argType == "ptr" {
+				if borrowedName, borrowed := borrowedPtrOwnerFromExpr(arg, state, nil); borrowed {
+					if !memoryRawBorrowedPointerOperandAllowedV1(
+						resolved,
+						i,
+						borrowedName,
+						locals,
+					) {
+						return "", regionNone, ownershipDiagnosticf(
+							arg.Pos(),
+							"borrowed value derived from '%s' cannot be passed to non-borrow parameter %d of %s",
+							borrowedName,
+							i+1,
+							ownershipTargetPhrase,
+						)
+					}
 				}
 			}
 			if argType != "ptr" &&
@@ -5038,6 +5119,11 @@ func checkCallExprWithEffects(
 			inoutArgs = append(inoutArgs, ownershipArgRef{path: path, pos: arg.Pos()})
 		}
 		argRegions[i] = argRegion
+	}
+	if resolved == "core.allocate_raw" && len(e.Args) == 3 {
+		if err := validateRawLayoutArgumentV1(e.Args[0]); err != nil {
+			return "", regionNone, err
+		}
 	}
 	for i, name := range consumeArgs {
 		if name == "" {
@@ -5581,6 +5667,9 @@ func checkCallExprWithEffects(
 		regionID = state.bindExplicitBorrow(owner)
 		return sig.ReturnType, regionID, nil
 	}
+	if resolved == "core.ptr_add" && len(argRegions) == 3 {
+		return sig.ReturnType, argRegions[0], nil
+	}
 	if len(sig.ReturnRegionSummary) > 0 {
 		tree := make(map[string]int, len(sig.ReturnRegionSummary))
 		for leaf, paramIndex := range sig.ReturnRegionSummary {
@@ -5788,7 +5877,7 @@ func isExplicitBorrowBuiltin(name string) bool {
 	if target, ok := ResolveBuiltinAlias(name); ok {
 		name = target
 	}
-	if name == "core.string_borrow" {
+	if name == "core.string_borrow" || name == "core.borrow_raw" {
 		return true
 	}
 	return strings.HasPrefix(name, "core.slice_borrow_")
@@ -5929,7 +6018,8 @@ func ownershipPathParent(prefix string) string {
 func splitOwnershipIndexSegment(index frontend.Expr) string {
 	switch i := index.(type) {
 	case *frontend.NumberExpr:
-		return fmt.Sprintf("[%d]", i.Value)
+		identity := i.Literal.SemanticIdentity()
+		return fmt.Sprintf("[%d%s]", identity.MagnitudeU64, identity.Suffix.String())
 	case *frontend.IdentExpr:
 		return "[" + i.Name + "]"
 	default:
@@ -6150,6 +6240,13 @@ func checkFunctionTypedCallArguments(
 		}
 		argRegions[i] = argRegion
 		if !typesCompatibleWithNullPtr(paramTypes[i], argType, arg) {
+			if reason := scalarTypeMismatchReasonV1(paramTypes[i], argType); reason != "" {
+				return nil, fmt.Errorf(
+					"%s: %s",
+					frontend.FormatPos(arg.Pos()),
+					reason,
+				)
+			}
 			return nil, fmt.Errorf(
 				"%s: type mismatch for %s arg %d",
 				frontend.FormatPos(arg.Pos()),
@@ -8113,6 +8210,11 @@ func checkStructConstructorCallWithEffects(
 		orderedArgs = append(orderedArgs, arg)
 		orderedLabels = append(orderedLabels, field.Name)
 	}
+	if resolvedType == rawLayoutTypeName {
+		if err := validateRawLayoutConstructorV1(e.At, orderedArgs); err != nil {
+			return "", regionNone, true, err
+		}
+	}
 
 	e.Name = resolvedType
 	e.Args = orderedArgs
@@ -8120,6 +8222,65 @@ func checkStructConstructorCallWithEffects(
 	e.ResolvedType = resolvedType
 	state.setExprRegionTree(e, fieldTree)
 	return resolvedType, constructorRegionFromTree(fieldTree), true, nil
+}
+
+func validateRawLayoutConstructorV1(
+	pos frontend.Position,
+	orderedArgs []frontend.Expr,
+) error {
+	if len(orderedArgs) != 2 {
+		return fmt.Errorf(
+			"%s: invalid raw.Layout: expected bytes and alignment",
+			frontend.FormatPos(pos),
+		)
+	}
+	bytes, bytesKnown, bytesOverflow := evalConstI32(orderedArgs[0])
+	if bytesOverflow || (bytesKnown && bytes <= 0) {
+		return fmt.Errorf(
+			"%s: invalid raw.Layout: bytes must be a positive Int",
+			frontend.FormatPos(orderedArgs[0].Pos()),
+		)
+	}
+	alignment, alignmentKnown, alignmentOverflow := evalConstI32(orderedArgs[1])
+	if alignmentOverflow || (alignmentKnown &&
+		(alignment <= 0 || alignment > 16 || alignment&(alignment-1) != 0)) {
+		return fmt.Errorf(
+			("%s: invalid raw.Layout: alignment must be a positive power of " +
+				"two no greater than 16"),
+			frontend.FormatPos(orderedArgs[1].Pos()),
+		)
+	}
+	return nil
+}
+
+func validateRawLayoutArgumentV1(expr frontend.Expr) error {
+	switch value := expr.(type) {
+	case *frontend.CallExpr:
+		if value.Name != rawLayoutTypeName && value.ResolvedType != rawLayoutTypeName {
+			return nil
+		}
+		return validateRawLayoutConstructorV1(value.At, value.Args)
+	case *frontend.StructLitExpr:
+		if value.Type.Name != rawLayoutTypeName {
+			return nil
+		}
+		byName := make(map[string]frontend.Expr, len(value.Fields))
+		for _, field := range value.Fields {
+			byName[field.Name] = field.Value
+		}
+		if byName["bytes"] == nil || byName["alignment"] == nil {
+			return fmt.Errorf(
+				"%s: invalid raw.Layout: expected bytes and alignment",
+				frontend.FormatPos(value.At),
+			)
+		}
+		return validateRawLayoutConstructorV1(
+			value.At,
+			[]frontend.Expr{byName["bytes"], byName["alignment"]},
+		)
+	default:
+		return nil
+	}
 }
 
 func runtimeOwnedConstructionError(pos frontend.Position, typeName string) error {
@@ -8308,6 +8469,7 @@ func comparableTypes(left, right string, types map[string]*TypeInfo) bool {
 		switch info.Kind {
 		case TypeI32,
 			TypeI64,
+			TypeU32,
 			TypeU8,
 			TypeBool,
 			TypePtr,
@@ -11762,6 +11924,14 @@ func (ctx *genericStructContext) rewriteTypeRef(
 		}
 		return ctx.rewriteTypeRef(ref.Return, module, imports)
 	case frontend.TypeRefNamed:
+		if isActorTaskBuiltinGenericBaseV1(ref.Name) {
+			for i := range ref.TypeArgs {
+				if err := ctx.rewriteTypeRef(&ref.TypeArgs[i], module, imports); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
 		for i := range ref.TypeArgs {
 			if err := ctx.rewriteTypeRef(&ref.TypeArgs[i], module, imports); err != nil {
 				return err
@@ -12158,7 +12328,7 @@ func monomorphizeExpr(
 ) (string, error) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return "i32", nil
+		return frontendNumberLiteralTypeV1(e)
 	case *frontend.BoolLitExpr:
 		return "bool", nil
 	case *frontend.StringLitExpr:
@@ -12244,6 +12414,13 @@ func monomorphizeExpr(
 		}
 		return "", nil
 	case *frontend.UnaryExpr:
+		if e.Op == frontend.TokenMinus {
+			if literal, ok := e.X.(*frontend.NumberExpr); ok &&
+				literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+				literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1 {
+				return "i32", nil
+			}
+		}
 		_, err := monomorphizeExpr(
 			e.X,
 			env,
@@ -13102,7 +13279,7 @@ func cloneStmts(stmts []frontend.Stmt, subst map[string]string) []frontend.Stmt 
 func cloneExpr(expr frontend.Expr, subst map[string]string) frontend.Expr {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return &frontend.NumberExpr{At: e.At, Value: e.Value}
+		return &frontend.NumberExpr{At: e.At, Literal: e.Literal}
 	case *frontend.BoolLitExpr:
 		return &frontend.BoolLitExpr{At: e.At, Value: e.Value}
 	case *frontend.NoneLitExpr:

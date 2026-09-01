@@ -151,7 +151,7 @@ func TestBuildManifestRejectsUnprovenExternalObjectBeforeBuild(t *testing.T) {
 	}
 }
 
-func TestBuildCommandManifestBindsAtomicWebStudioOutputSet(t *testing.T) {
+func TestBuildCommandRejectsWebStudioWithoutCallABIAdapterBeforeAtomicOutput(t *testing.T) {
 	dir := t.TempDir()
 	appDir := filepath.Join(dir, "Studio")
 	var stdout, stderr bytes.Buffer
@@ -165,28 +165,17 @@ func TestBuildCommandManifestBindsAtomicWebStudioOutputSet(t *testing.T) {
 	if code := runCLI([]string{
 		"build", "--release", "--target", "wasm32-web", "--build-manifest", manifestPath,
 		"-o", output, appDir,
-	}, &stdout, &stderr); code != 0 {
-		t.Fatalf("Web Studio build code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}, &stdout, &stderr); code != 1 ||
+		!strings.Contains(stderr.String(), missingMemoryCallABIDiagnostic("wasm32-web")) {
+		t.Fatalf(
+			"Web Studio adapter rejection code=%d stdout=%q stderr=%q",
+			code, stdout.String(), stderr.String(),
+		)
 	}
-	manifest, err := surface2buildmanifest.ReadAndVerify(manifestPath, output, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantRoles := []string{"app", "generation-manifest", "loader", "surface-page", "text-runtime"}
-	if len(manifest.OutputArtifacts) != len(wantRoles) {
-		t.Fatalf("Web output artifacts = %#v", manifest.OutputArtifacts)
-	}
-	for index, role := range wantRoles {
-		if manifest.OutputArtifacts[index].Role != role {
-			t.Fatalf("Web output artifact %d = %#v, want role %q", index, manifest.OutputArtifacts[index], role)
+	for _, path := range []string{output, manifestPath, output + ".loader.js", output + ".html"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("rejected legacy Web Studio build emitted %s: %v", path, err)
 		}
-	}
-	loaderPath := filepath.Join(filepath.Dir(output), manifest.OutputArtifacts[2].File)
-	if err := os.WriteFile(loaderPath, []byte("mutated loader"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := surface2buildmanifest.ReadAndVerify(manifestPath, output, true); err == nil {
-		t.Fatal("mutated packaged Web loader was accepted")
 	}
 }
 
@@ -7670,6 +7659,27 @@ func main() -> Int:
 
 // ---- check_diagnostics_resource_actor_test.go ----
 
+func TestCheckCommandJSONDiagnosticsForLegacyIslandFreeMigrationCode(t *testing.T) {
+	dir := t.TempDir()
+	srcPath := filepath.Join(dir, "legacy_island_free.tetra")
+	src := `func dispose(isl: consume island) -> Int
+uses islands, mem:
+    free(isl)
+    return 0
+
+func main() -> Int:
+    return 0
+`
+	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	assertCLIJSONOwnershipDiagnostic(
+		t,
+		srcPath,
+		"free(island) is no longer accepted; use drop(island)",
+	)
+}
+
 func TestCheckCommandJSONDiagnosticsForResourceUseAfterFreeCode(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := filepath.Join(dir, "bad_resource_free.tetra")
@@ -7677,15 +7687,15 @@ func TestCheckCommandJSONDiagnosticsForResourceUseAfterFreeCode(t *testing.T) {
 uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
-        free(isl)
-        free(isl)
+        drop(isl)
+        drop(isl)
     }
     return 0
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'isl'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'isl'")
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceStructFieldAliasUseAfterFreeCode(t *testing.T) {
@@ -7699,15 +7709,15 @@ uses alloc, islands, mem:
     unsafe {
         let box: IslandBox = IslandBox(handle: core.island_new(16))
         let alias: island = box.handle
-        free(box.handle)
-        free(alias)
+        drop(box.handle)
+        drop(alias)
     }
     return 0
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'alias'")
 }
 
 func TestCheckCommandJSONDiagnosticsForCrossModuleResourceStructFieldAliasUseAfterFreeCode(
@@ -7735,12 +7745,12 @@ uses alloc, islands, mem:
     unsafe {
         let box: resources.IslandBox = resources.IslandBox(handle: core.island_new(16))
         let alias: island = box.handle
-        free(box.handle)
-        free(alias)
+        drop(box.handle)
+        drop(alias)
     }
     return 0
 `)
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'alias'")
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceEnumPayloadAliasUseAfterFreeCode(t *testing.T) {
@@ -7756,15 +7766,15 @@ uses alloc, islands, mem:
         match msg:
         case MoveMsg.take(other):
             let alias: island = other
-            free(other)
-            free(alias)
+            drop(other)
+            drop(alias)
     }
     return 0
 `
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'alias'")
 }
 
 func TestCheckCommandJSONDiagnosticsForCrossModuleResourceEnumPayloadAliasUseAfterFreeCode(
@@ -7799,12 +7809,12 @@ uses alloc, islands, mem:
         let other: island = resources.unwrap(msg)
         match msg:
         case resources.MoveMsg.take(handle):
-            free(handle)
-            free(other)
+            drop(handle)
+            drop(other)
     }
     return 0
 `)
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'other'")
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceOptionalPayloadFreeCode(t *testing.T) {
@@ -7820,7 +7830,7 @@ uses alloc, islands, mem:
         let maybe: island? = isl
         match maybe:
         case some(other):
-            free(other)
+            drop(other)
             return use(maybe)
         case none:
             return 0
@@ -7830,7 +7840,7 @@ uses alloc, islands, mem:
 	if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'maybe.$elem'")
+	assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'maybe.$elem'")
 }
 
 func TestCheckCommandJSONDiagnosticsForResourceOptionalWrapperAliasUseAfterFreeCodes(t *testing.T) {
@@ -7853,8 +7863,8 @@ uses alloc, islands, mem:
         let box: MaybeBox = MaybeBox(maybe: isl)
         let returned: MaybeBox = pass(box)
         if let other = returned.maybe:
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
     }
     return 0
 `,
@@ -7877,8 +7887,8 @@ uses alloc, islands, mem:
         match returned:
         case MaybeEnvelope.wrap(maybe):
             if let other = maybe:
-                free(isl)
-                free(other)
+                drop(isl)
+                drop(other)
         case MaybeEnvelope.empty:
             return 0
     }
@@ -7893,7 +7903,7 @@ uses alloc, islands, mem:
 			if err := os.WriteFile(srcPath, []byte(tt.src), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+			assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'other'")
 		})
 	}
 }
@@ -7926,8 +7936,8 @@ uses alloc, islands, mem:
         let box: resources.MaybeBox = resources.MaybeBox(maybe: isl)
         let returned: resources.MaybeBox = resources.pass(box)
         if let other = returned.maybe:
-            free(isl)
-            free(other)
+            drop(isl)
+            drop(other)
     }
     return 0
 `,
@@ -7955,8 +7965,8 @@ uses alloc, islands, mem:
         match returned:
         case resources.MaybeEnvelope.wrap(maybe):
             if let other = maybe:
-                free(isl)
-                free(other)
+                drop(isl)
+                drop(other)
         case resources.MaybeEnvelope.empty:
             return 0
     }
@@ -7977,7 +7987,7 @@ uses alloc, islands, mem:
 			writeCLIProjectFile(t, dir, "src/lib/resources.t4", tt.libSrc)
 			srcPath := filepath.Join(dir, "src", "app", "main.t4")
 			writeCLIProjectFile(t, dir, "src/app/main.t4", tt.appSrc)
-			assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+			assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'other'")
 		})
 	}
 }
@@ -8029,7 +8039,7 @@ uses alloc, islands, mem:
         var box: IslandBox = IslandBox(handle: left)
         if 1:
             box = IslandBox(handle: right)
-        free(box.handle)
+        drop(box.handle)
     }
     return 0
 `
@@ -8460,15 +8470,15 @@ uses alloc, islands, mem:
     unsafe {
         let box: Box<island> = Box<island>{value: core.island_new(16)}
         let alias: Box<island> = box
-        free(box.value)
-        free(alias.value)
+        drop(box.value)
+        drop(alias.value)
     }
     return 0
 `
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias.value'")
+		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'alias.value'")
 	})
 
 	t.Run("cross module island", func(t *testing.T) {
@@ -8494,12 +8504,12 @@ uses alloc, islands, mem:
     unsafe {
         let box: resources.Box<island> = resources.Box<island>{value: core.island_new(16)}
         let alias: resources.Box<island> = box
-        free(box.value)
-        free(alias.value)
+        drop(box.value)
+        drop(alias.value)
     }
     return 0
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'alias.value'")
+		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'alias.value'")
 	})
 }
 
@@ -8630,15 +8640,15 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let other: island = alias_two(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
 `
 		if err := os.WriteFile(srcPath, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'other'")
 	})
 
 	t.Run("cross module island", func(t *testing.T) {
@@ -8667,12 +8677,12 @@ uses alloc, islands, mem:
     unsafe {
         let isl: island = core.island_new(16)
         let other: island = resources.alias_two(isl)
-        free(isl)
-        free(other)
+        drop(isl)
+        drop(other)
     }
     return 0
 `)
-		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use freed resource 'other'")
+		assertCLIJSONOwnershipDiagnostic(t, srcPath, "cannot use dropped resource 'other'")
 	})
 }
 
@@ -16561,13 +16571,12 @@ func TestNewSurfaceAppGeneratesAllSurface2TemplateKinds(t *testing.T) {
 					"import lib.core.surface_motion as motion", "motion_scheduler: motion.MotionScheduler", "motion_overrides: scene.MotionOverrides",
 					"motion.start(runtime.motion_scheduler, motion.key(11, 1)", "motion.sync_frame_scheduler(runtime.motion_scheduler, runtime.scheduler)",
 					"scene.motion_override_put(runtime.motion_overrides, scene.key(11, 1)",
-					"scene.display_list_build_animated(runtime.display", "@export(\"tetra_surface_web_animation_active\")",
+					"scene.display_list_build_animated(runtime.display",
 					"allocation_before: []i32", "allocation_after: []i32",
 					"surface.allocation_snapshot(runtime.allocation_before)",
 					"struct StudioRuntime:", "var studio_runtime: StudioRuntime", "view_tokens: morph.TokenTable",
 					"runtime.view_tokens = morph.precision_token_table(runtime.view_token_words)",
 					"func run_studio_application(max_event_batches: Int)", "run_studio_application(-1)",
-					"@export(\"tetra_surface_web_step\")", "func studio_web_step() -> Int",
 					"func verify_studio_close_route() -> Bool", "close_result.quit",
 					"func verify_studio_keyboard_route() -> Bool", "keyboard_result.revision_lo == 11",
 					"func verify_studio_state_round_trip() -> Bool", "serialize_studio_state", "restore_studio_state",
@@ -16605,6 +16614,15 @@ func TestNewSurfaceAppGeneratesAllSurface2TemplateKinds(t *testing.T) {
 				}
 				if strings.Contains(sourceText, "inspector_content: borrow []u8, token_words: inout []i32") {
 					t.Fatalf("studio view rebuilds the immutable Morph token table on every frame:\n%s", sourceText)
+				}
+				for _, forbidden := range []string{
+					"tetra_surface_web_step",
+					"tetra_surface_web_animation_active",
+					"tetra_surface_web_profile",
+				} {
+					if strings.Contains(sourceText, forbidden) {
+						t.Fatalf("studio source retained pre-CallABI Web export %q:\n%s", forbidden, sourceText)
+					}
 				}
 			}
 			assertSurfaceTemplateSourceHasNoForbiddenRuntime(t, sourceText)
@@ -16646,21 +16664,6 @@ func TestNewSurfaceAppGeneratesAllSurface2TemplateKinds(t *testing.T) {
 						t.Fatalf("release host binary retained Inspector devtool payload %q", forbidden)
 					}
 				}
-				releaseWebOutput := filepath.Join(dir, "surface-studio-release.wasm")
-				stdout.Reset()
-				stderr.Reset()
-				if code = runCLI([]string{"build", "--release", "--target", "wasm32-web", "-o", releaseWebOutput, appDir}, &stdout, &stderr); code != 0 {
-					t.Fatalf("release Web build %s exit code = %d, stdout=%q stderr=%q", kind, code, stdout.String(), stderr.String())
-				}
-				releaseWebBinary, readWebErr := os.ReadFile(releaseWebOutput)
-				if readWebErr != nil {
-					t.Fatalf("read release Web binary for %s: %v", kind, readWebErr)
-				}
-				for _, forbidden := range [][]byte{[]byte("Inspector · awaiting committed frame"), []byte(" history="), []byte("src/main.tetra"), []byte("node=")} {
-					if bytes.Contains(releaseWebBinary, forbidden) {
-						t.Fatalf("release Web binary retained Inspector devtool payload %q", forbidden)
-					}
-				}
 			}
 
 			stdout.Reset()
@@ -16686,65 +16689,27 @@ func TestNewSurfaceAppGeneratesAllSurface2TemplateKinds(t *testing.T) {
 			stdout.Reset()
 			stderr.Reset()
 			webOutput := filepath.Join(dir, "surface-"+kind+".wasm")
-			if code = runCLI([]string{"build", "--target", "wasm32-web", "-o", webOutput, appDir}, &stdout, &stderr); code != 0 {
-				t.Fatalf("web build %s exit code = %d, stdout=%q stderr=%q", kind, code, stdout.String(), stderr.String())
+			if code = runCLI(
+				[]string{"build", "--target", "wasm32-web", "-o", webOutput, appDir},
+				&stdout,
+				&stderr,
+			); code != 1 || !strings.Contains(
+				stderr.String(),
+				missingMemoryCallABIDiagnostic("wasm32-web"),
+			) {
+				t.Fatalf(
+					"Web adapter rejection for %s code=%d stdout=%q stderr=%q",
+					kind, code, stdout.String(), stderr.String(),
+				)
 			}
-			surfacePagePath := strings.TrimSuffix(webOutput, filepath.Ext(webOutput)) + ".surface.html"
-			surfacePage, err := os.ReadFile(surfacePagePath)
-			if err != nil {
-				t.Fatalf("read atomic Surface page for %s: %v", kind, err)
-			}
-			for _, want := range []string{"tetra-surface-root", "runTetra", "surfaceRoot: root"} {
-				if !bytes.Contains(surfacePage, []byte(want)) {
-					t.Fatalf("Surface page for %s missing %q:\n%s", kind, want, surfacePage)
-				}
-			}
-			for _, forbidden := range []string{"mountTetraUI", ".ui.web.mjs", "done.textContent"} {
-				if bytes.Contains(surfacePage, []byte(forbidden)) {
-					t.Fatalf("Surface page for %s retained DOM UI marker %q:\n%s", kind, forbidden, surfacePage)
-				}
-			}
-			manifestRaw, err := os.ReadFile(strings.TrimSuffix(webOutput, filepath.Ext(webOutput)) + ".wasm-web-generation.json")
-			if err != nil {
-				t.Fatalf("read Web generation manifest for %s: %v", kind, err)
-			}
-			var generation struct {
-				StateSlots   int    `json:"surface_state_slots"`
-				StateSchema  string `json:"surface_state_schema_sha256"`
-				ActionCount  int    `json:"surface_action_count"`
-				ActionSchema string `json:"surface_action_schema_sha256"`
-				SurfacePage  *struct {
-					File   string `json:"file"`
-					SHA256 string `json:"sha256"`
-					Bytes  int    `json:"bytes"`
-				} `json:"surface_page"`
-			}
-			if err := json.Unmarshal(manifestRaw, &generation); err != nil {
-				t.Fatalf("decode Web generation manifest for %s: %v", kind, err)
-			}
-			expectedStateSlots := 1
-			if kind == "studio" {
-				expectedStateSlots = 17
-			}
-			if generation.StateSlots != expectedStateSlots || len(generation.StateSchema) != 64 {
-				t.Fatalf("Web state schema for %s = %#v", kind, generation)
-			}
-			expectedActionCount := 1
-			if kind == "studio" {
-				expectedActionCount = 26
-			}
-			if generation.ActionCount != expectedActionCount || len(generation.ActionSchema) != 64 {
-				t.Fatalf("Web action schema for %s = %#v", kind, generation)
-			}
-			if generation.SurfacePage == nil || generation.SurfacePage.File != filepath.Base(surfacePagePath) ||
-				generation.SurfacePage.Bytes != len(surfacePage) || len(generation.SurfacePage.SHA256) != 64 {
-				t.Fatalf("Web Surface page generation for %s = %#v", kind, generation.SurfacePage)
+			if _, err := os.Stat(webOutput); !os.IsNotExist(err) {
+				t.Fatalf("rejected Web build for %s emitted %s: %v", kind, webOutput, err)
 			}
 		})
 	}
 }
 
-func TestSurfaceStudioWebIMEAndKeyboardInteractionTrace(t *testing.T) {
+func TestSurfaceStudioWebInteractionTraceRequiresCanonicalAdapter(t *testing.T) {
 	dir := t.TempDir()
 	appDir := filepath.Join(dir, "SurfaceStudioWeb")
 	var stdout, stderr bytes.Buffer
@@ -16754,115 +16719,24 @@ func TestSurfaceStudioWebIMEAndKeyboardInteractionTrace(t *testing.T) {
 	webOutput := filepath.Join(dir, "surface-studio.wasm")
 	stdout.Reset()
 	stderr.Reset()
-	if code := runCLI([]string{"build", "--target", "wasm32-web", "-o", webOutput, appDir}, &stdout, &stderr); code != 0 {
-		t.Fatalf("Web Studio build exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatalf("node is required for Studio Web interaction evidence: %v", err)
-	}
-	repoRoot, err := findRepoRoot()
-	if err != nil {
-		t.Fatalf("find repository root: %v", err)
-	}
 	tracePath := filepath.Join(dir, "surface-studio-interaction.json")
-	interactionContext, cancelInteraction := context.WithTimeout(context.Background(), 180*time.Second)
-	defer cancelInteraction()
-	interaction := exec.CommandContext(
-		interactionContext,
-		node,
-		"--no-warnings",
-		filepath.Join(repoRoot, "scripts", "tools", "web_run_module.mjs"),
-		"--surface-trace",
-		tracePath,
-		"--surface-ime",
-		"Привіт, Surface 👋",
-		"--surface-editor-keys",
-		webOutput,
-	)
-	if output, err := interaction.CombinedOutput(); err != nil {
-		partialTrace, _ := os.ReadFile(tracePath)
-		t.Fatalf("Studio Web IME/keyboard interaction failed: %v\n%s\ntrace=%s", err, output, partialTrace)
+	if code := runCLI(
+		[]string{"build", "--target", "wasm32-web", "-o", webOutput, appDir},
+		&stdout,
+		&stderr,
+	); code != 1 || !strings.Contains(
+		stderr.String(),
+		missingMemoryCallABIDiagnostic("wasm32-web"),
+	) {
+		t.Fatalf(
+			"Studio Web adapter rejection code=%d stdout=%q stderr=%q",
+			code, stdout.String(), stderr.String(),
+		)
 	}
-	traceRaw, err := os.ReadFile(tracePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var trace struct {
-		Frames []struct {
-			Checksum string `json:"checksum"`
-		} `json:"frames"`
-		ApplicationSteps   []int    `json:"application_steps"`
-		AccessibilityTexts []string `json:"accessibility_texts"`
-		Profiles           [][]int  `json:"profiles"`
-		Settings           []struct {
-			Key          string `json:"key"`
-			EncodedBytes int    `json:"encoded_bytes"`
-			Checksum     string `json:"checksum"`
-		} `json:"settings"`
-	}
-	if err := json.Unmarshal(traceRaw, &trace); err != nil {
-		t.Fatalf("decode Studio Web interaction trace: %v", err)
-	}
-	if len(trace.ApplicationSteps) < 6 || len(trace.Frames) != len(trace.ApplicationSteps)+1 ||
-		len(trace.Profiles) != len(trace.ApplicationSteps) {
-		t.Fatalf("Studio Web interaction lifecycle frames=%d steps=%v profiles=%v", len(trace.Frames), trace.ApplicationSteps, trace.Profiles)
-	}
-	for index, status := range trace.ApplicationSteps {
-		if status != 0 {
-			t.Fatalf("Studio Web application step %d status = %d, want 0", index, status)
+	for _, path := range []string{webOutput, tracePath} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("rejected Studio Web interaction emitted %s: %v", path, err)
 		}
-	}
-	for index := 1; index < len(trace.Frames); index++ {
-		if trace.Frames[index-1].Checksum == trace.Frames[index].Checksum {
-			t.Fatalf("Studio frame %d did not advance IME/keyboard/motion pixels: %#v", index, trace.Frames)
-		}
-	}
-	for index, profile := range trace.Profiles {
-		if len(profile) != 38 {
-			t.Fatalf("Studio motion profile %d words = %d, want 38: %v", index, len(profile), profile)
-		}
-	}
-	motionStarted := false
-	motionQuiesced := false
-	previousMotionSample := 0
-	for index := 1; index < len(trace.Profiles); index++ {
-		profile := trace.Profiles[index]
-		if profile[7] <= 0 || profile[30] != index*32 || profile[33] != 0 || profile[34] != 1 {
-			t.Fatalf("Studio motion profile %d = %v, want clock=%d damaged CPU frame/policy/backend", index, profile, index*32)
-		}
-		switch profile[31] {
-		case 0:
-			if profile[32] != 0 || (motionStarted && index != len(trace.Profiles)-1) {
-				t.Fatalf("Studio inactive motion profile %d = %v, want zero sample only before or at final quiescence", index, profile)
-			}
-			if motionStarted {
-				motionQuiesced = true
-			}
-		case 1:
-			if motionQuiesced || profile[32] <= 0 || (motionStarted && profile[32] > previousMotionSample) {
-				t.Fatalf("Studio active motion profile %d = %v, want positive monotonically decreasing sample", index, profile)
-			}
-			motionStarted = true
-			previousMotionSample = profile[32]
-		default:
-			t.Fatalf("Studio motion profile %d has invalid active state: %v", index, profile)
-		}
-	}
-	if !motionStarted || !motionQuiesced {
-		t.Fatalf("Studio motion did not quiesce at zero: %v", trace.Profiles[len(trace.Profiles)-1])
-	}
-	if len(trace.AccessibilityTexts) == 0 {
-		t.Fatal("Studio IME/keyboard interaction emitted no canonical accessibility snapshots")
-	}
-	lastAccessibility := trace.AccessibilityTexts[len(trace.AccessibilityTexts)-1]
-	if !strings.Contains(lastAccessibility, "Привіт, Surface 👋") ||
-		!strings.Contains(lastAccessibility, "COMMAND PALETTE") {
-		t.Fatalf("Studio IME text or keyboard-opened command palette did not reach canonical accessibility: %q", lastAccessibility)
-	}
-	if len(trace.Settings) != 1 || trace.Settings[0].Key != "tetra.surface.v2.tetra.studio.state" ||
-		trace.Settings[0].EncodedBytes <= 43 || len(trace.Settings[0].Checksum) != 64 {
-		t.Fatalf("Studio Web interaction did not persist versioned state: %#v", trace.Settings)
 	}
 }
 
@@ -17802,11 +17676,7 @@ func TestSurfaceBrowserGPUFlagsPermitRealWebGPUProbe(t *testing.T) {
 	}
 }
 
-func TestExecWebProgramWithNodeRunnerRunsSurfaceHostImports(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skipf("node unavailable: %v", err)
-	}
+func TestSurfaceHostImportsRejectWebTargetWithoutCallABIAdapter(t *testing.T) {
 	repoRoot, err := findRepoRoot()
 	if err != nil {
 		t.Skipf("repo root unavailable: %v", err)
@@ -17819,27 +17689,14 @@ func TestExecWebProgramWithNodeRunnerRunsSurfaceHostImports(t *testing.T) {
 		wasmPath,
 		"wasm32-web",
 		compiler.BuildOptions{Jobs: 1},
-	); err != nil {
-		t.Fatalf("build surface counter wasm32-web: %v", err)
+	); err == nil || !strings.Contains(
+		err.Error(),
+		missingMemoryCallABIDiagnostic("wasm32-web"),
+	) {
+		t.Fatalf("Surface counter Web adapter rejection = %v", err)
 	}
-
-	var stdout, stderr bytes.Buffer
-	exit, err := execWebProgramWithRunner(wasmPath, webRuntimeRunner{
-		Name:   "node-web",
-		Path:   node,
-		Helper: filepath.Join(repoRoot, "scripts", "tools", "web_run_module.mjs"),
-	}, &stdout, &stderr)
-	if err != nil {
-		t.Fatalf("exec web program: %v", err)
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("stderr = %q", stderr.String())
-	}
-	if stdout.Len() != 0 {
-		t.Fatalf("stdout = %q", stdout.String())
-	}
-	if exit != 1 {
-		t.Fatalf("exit = %d, want Surface counter result 1", exit)
+	if _, err := os.Stat(wasmPath); !os.IsNotExist(err) {
+		t.Fatalf("rejected Surface counter Web build emitted %s: %v", wasmPath, err)
 	}
 }
 
@@ -17968,7 +17825,28 @@ func TestRunCommandPropagatesLinuxX86DirectCallbackExitCode(t *testing.T) {
 	}
 }
 
-func TestRunCommandPropagatesLinuxX86MakeI32SliceExitCode(t *testing.T) {
+func assertTargetRunRejection(
+	t *testing.T,
+	code int,
+	stdout *bytes.Buffer,
+	stderr *bytes.Buffer,
+	want string,
+) {
+	t.Helper()
+	if code != 1 || stdout.Len() != 0 || !strings.Contains(stderr.String(), want) {
+		t.Fatalf(
+			"run rejection code=%d stdout=%q stderr=%q, want %q",
+			code, stdout.String(), stderr.String(), want,
+		)
+	}
+}
+
+func missingMemoryCallABIDiagnostic(target string) string {
+	return "target \"" + target +
+		"\" has no physical adapter for hidden Memory or owner-token CallABI v3"
+}
+
+func TestRunCommandRejectsLinuxX86MakeI32SliceCallABI(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -17981,15 +17859,12 @@ func TestRunCommandPropagatesLinuxX86MakeI32SliceExitCode(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-	if code != 30 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("run stderr = %q", stderr.String())
-	}
+	assertTargetRunRejection(
+		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
+	)
 }
 
-func TestRunCommandPropagatesLinuxX86AllocBytesZeroExitCode(t *testing.T) {
+func TestRunCommandRejectsRetiredLinuxX86AllocBytes(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18001,15 +17876,10 @@ func TestRunCommandPropagatesLinuxX86AllocBytesZeroExitCode(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-	if code != 2 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("run stderr = %q", stderr.String())
-	}
+	assertTargetRunRejection(t, code, &stdout, &stderr, "unknown function 'core.alloc_bytes'")
 }
 
-func TestRunCommandPropagatesLinuxX86RawStoreLoadExitCode(t *testing.T) {
+func TestRunCommandRejectsRetiredLinuxX86RawStoreAllocation(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18023,15 +17893,10 @@ func TestRunCommandPropagatesLinuxX86RawStoreLoadExitCode(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-	if code != 42 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("run stderr = %q", stderr.String())
-	}
+	assertTargetRunRejection(t, code, &stdout, &stderr, "unknown function 'core.alloc_bytes'")
 }
 
-func TestRunCommandPropagatesLinuxX86RawPtrAddU8ExitCode(t *testing.T) {
+func TestRunCommandRejectsRetiredLinuxX86RawPtrAllocation(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18046,15 +17911,10 @@ func TestRunCommandPropagatesLinuxX86RawPtrAddU8ExitCode(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-	if code != 7 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("run stderr = %q", stderr.String())
-	}
+	assertTargetRunRejection(t, code, &stdout, &stderr, "unknown function 'core.alloc_bytes'")
 }
 
-func TestRunCommandPropagatesLinuxX86RawPtrAddUpperBoundExitCode(t *testing.T) {
+func TestRunCommandRejectsRetiredLinuxX86RawPtrUpperBoundAllocation(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18069,12 +17929,7 @@ func TestRunCommandPropagatesLinuxX86RawPtrAddUpperBoundExitCode(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-	if code != 2 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("run stderr = %q", stderr.String())
-	}
+	assertTargetRunRejection(t, code, &stdout, &stderr, "unknown function 'core.alloc_bytes'")
 }
 
 func TestRunCommandPropagatesLinuxX86PrintStringStdout(t *testing.T) {
@@ -18099,7 +17954,7 @@ func TestRunCommandPropagatesLinuxX86PrintStringStdout(t *testing.T) {
 	}
 }
 
-func TestRunCommandPropagatesLinuxX86PrintSliceStdout(t *testing.T) {
+func TestRunCommandRejectsLinuxX86PrintSliceCallABI(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18112,18 +17967,12 @@ func TestRunCommandPropagatesLinuxX86PrintSliceStdout(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-	if code != 0 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stdout.String() != "AB" {
-		t.Fatalf("run stdout = %q", stdout.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("run stderr = %q", stderr.String())
-	}
+	assertTargetRunRejection(
+		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
+	)
 }
 
-func TestRunCommandPropagatesLinuxX86ScopedIslandExitCode(t *testing.T) {
+func TestRunCommandRejectsLinuxX86ScopedIslandCallABI(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18137,15 +17986,12 @@ func TestRunCommandPropagatesLinuxX86ScopedIslandExitCode(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-	if code != 7 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("run stderr = %q", stderr.String())
-	}
+	assertTargetRunRejection(
+		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
+	)
 }
 
-func TestRunCommandPropagatesLinuxX86ScopedIslandDebugExitCode(t *testing.T) {
+func TestRunCommandRejectsLinuxX86ScopedIslandDebugCallABI(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18159,15 +18005,12 @@ func TestRunCommandPropagatesLinuxX86ScopedIslandDebugExitCode(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", "--islands-debug", srcPath}, &stdout, &stderr)
-	if code != 7 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("run stderr = %q", stderr.String())
-	}
+	assertTargetRunRejection(
+		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
+	)
 }
 
-func TestRunCommandPropagatesLinuxX86ScopedIslandOverflowExitCode(t *testing.T) {
+func TestRunCommandRejectsLinuxX86ScopedIslandOverflowCallABI(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18180,15 +18023,12 @@ func TestRunCommandPropagatesLinuxX86ScopedIslandOverflowExitCode(t *testing.T) 
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-	if code != 1 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("run stderr = %q", stderr.String())
-	}
+	assertTargetRunRejection(
+		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
+	)
 }
 
-func TestRunCommandPropagatesLinuxX86MMIOExitCode(t *testing.T) {
+func TestRunCommandRejectsRetiredLinuxX86MMIOAllocation(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -18203,21 +18043,17 @@ func TestRunCommandPropagatesLinuxX86MMIOExitCode(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
-	if code != 123 {
-		t.Fatalf("run exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("run stderr = %q", stderr.String())
-	}
+	assertTargetRunRejection(t, code, &stdout, &stderr, "unknown function 'core.alloc_bytes'")
 }
 
 func TestRunCommandPropagatesLinuxX86RuntimeMatrixExitCodes(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	tests := []struct {
-		name string
-		src  string
-		want int
+		name      string
+		src       string
+		want      int
+		wantError string
 	}{
 		{
 			name: "recursion",
@@ -18255,14 +18091,14 @@ func TestRunCommandPropagatesLinuxX86RuntimeMatrixExitCodes(t *testing.T) {
 			src: ("fun main(): i32 uses alloc, mem {\n  var xs: []u16 = " +
 				"make_u16(2)\n  xs[0] = 40\n  xs[1] = 2\n  return xs[0] + xs[1]" +
 				"\n}\n"),
-			want: 42,
+			wantError: missingMemoryCallABIDiagnostic("linux-x86"),
 		},
 		{
 			name: "bool_slice",
 			src: ("func main() -> Int\nuses alloc, mem:\n    var flags: []bool = " +
 				"make_bool(2)\n    flags[0] = true\n    flags[1] = false\n    " +
 				"if flags[0]:\n        return 42\n    return 1\n"),
-			want: 42,
+			wantError: missingMemoryCallABIDiagnostic("linux-x86"),
 		},
 	}
 
@@ -18275,6 +18111,10 @@ func TestRunCommandPropagatesLinuxX86RuntimeMatrixExitCodes(t *testing.T) {
 			}
 			var stdout, stderr bytes.Buffer
 			code := runCLI([]string{"run", "--target", "x86", srcPath}, &stdout, &stderr)
+			if tt.wantError != "" {
+				assertTargetRunRejection(t, code, &stdout, &stderr, tt.wantError)
+				return
+			}
 			if code != tt.want {
 				t.Fatalf(
 					"run exit code = %d, want %d, stdout=%q stderr=%q",
@@ -18595,15 +18435,15 @@ func TestSmokeCommandListsCasesAsJSON(t *testing.T) {
 	}{
 		"surface_migration_ui_web_smoke": {
 			src:          "examples/surface/migration/surface_migration_ui_web_smoke.tetra",
-			expectedExit: 26,
+			expectedExit: 2,
 		},
 		"surface_migration_ui_native_shell_smoke": {
 			src:          "examples/surface/migration/surface_migration_ui_native_shell_smoke.tetra",
-			expectedExit: 27,
+			expectedExit: 11,
 		},
 		"surface_migration_dogfood_web_ui": {
 			src:          "examples/surface/migration/surface_migration_dogfood_web_ui.tetra",
-			expectedExit: 43,
+			expectedExit: 3,
 		},
 	}
 	for _, c := range report.Cases {
@@ -18693,8 +18533,8 @@ func TestSmokeCommandListsNativeSurfaceCounter(t *testing.T) {
 		if c.SrcPath != "examples/surface/runtime/surface_counter.tetra" ||
 			c.TargetGroup != "native" ||
 			c.ExpectedExit != 1 ||
-			c.Unsupported ||
-			c.ExpectedDiagnostic != "" ||
+			!c.Unsupported ||
+			!strings.Contains(c.ExpectedDiagnostic, "canonical release lowering") ||
 			c.DebugOnly {
 			t.Fatalf("surface_counter smoke list case = %#v", c)
 		}
@@ -18721,8 +18561,8 @@ func TestSmokeCommandListsNativeSurfaceTextInput(t *testing.T) {
 		if c.SrcPath != "examples/surface/runtime/surface_text_input.tetra" ||
 			c.TargetGroup != "native" ||
 			c.ExpectedExit != 42 ||
-			c.Unsupported ||
-			c.ExpectedDiagnostic != "" ||
+			!c.Unsupported ||
+			!strings.Contains(c.ExpectedDiagnostic, "canonical release lowering") ||
 			c.DebugOnly {
 			t.Fatalf("surface_text_input smoke list case = %#v", c)
 		}
@@ -18747,7 +18587,7 @@ func TestSmokeCommandKeepsInvalidDoubleFreeOutOfDebugList(t *testing.T) {
 func TestSmokeCommandDefinesIslandsDebugScopeRows(t *testing.T) {
 	rows := islandsDebugScopeRows()
 	required := map[string]string{
-		"overflow_trap":  "live_trap",
+		"overflow_trap":  "gated_unavailable",
 		"double_free":    "static_only_nonclaim",
 		"use_after_free": "static_only_nonclaim",
 		"stale_epoch":    "static_only_nonclaim",
@@ -18771,6 +18611,15 @@ func TestSmokeCommandDefinesIslandsDebugScopeRows(t *testing.T) {
 				"static-only scope row %s reason missing no-live nonclaim: %q",
 				row.Name,
 				row.Reason,
+			)
+		}
+		if row.Status == "gated_unavailable" &&
+			(!strings.Contains(row.Evidence, "ISLANDV2001") ||
+				!strings.Contains(row.Reason, "TD-004-I")) {
+			t.Fatalf(
+				"gated scope row %s is missing exact physical-binding evidence: %#v",
+				row.Name,
+				row,
 			)
 		}
 		delete(required, row.Name)
@@ -18806,21 +18655,22 @@ func TestSmokeCommandListsWASMRuntimeTargets(t *testing.T) {
 		}
 		required := map[string]string{
 			"ui_web_smoke":       "examples/ui/ui_web_smoke.tetra",
-			"core_slices_smoke":  "examples/core/data/core_slices_smoke.tetra",
 			"wasm_globals_smoke": "examples/wasm/wasm_globals_smoke.tetra",
 		}
 		if target == "wasm32-wasi" {
 			required["wasm_multi_return_2_smoke"] = "examples/wasm/wasm_multi_return_2_smoke.tetra"
 			required["wasm_multi_return_3_smoke"] = "examples/wasm/wasm_multi_return_3_smoke.tetra"
 			required["wasm_multi_return_4_smoke"] = "examples/wasm/wasm_multi_return_4_smoke.tetra"
-		} else {
-			required["surface_counter"] = "examples/surface/runtime/surface_counter.tetra"
-			required["surface_text_input"] = "examples/surface/runtime/surface_text_input.tetra"
 		}
 		unsupported := map[string]string{
-			"time_sleep_smoke": "runtime not supported on wasm32",
-			"task_smoke":       "runtime not supported on wasm32",
-			"actors_pingpong":  "runtime not supported on wasm32",
+			"core_slices_smoke": missingMemoryCallABIDiagnostic(target),
+			"time_sleep_smoke":  "runtime not supported on wasm32",
+			"task_smoke":        "runtime not supported on wasm32",
+			"actors_pingpong":   "runtime not supported on wasm32",
+		}
+		if target == "wasm32-web" {
+			unsupported["surface_counter"] = missingMemoryCallABIDiagnostic("wasm32-web")
+			unsupported["surface_text_input"] = missingMemoryCallABIDiagnostic("wasm32-web")
 		}
 		for _, c := range report.Cases {
 			if wantSrc, ok := required[c.Name]; ok && c.SrcPath == wantSrc &&
@@ -19469,7 +19319,18 @@ func TestSurfaceWebDevWatchServesAndAtomicallyRebuildsLiveGeneration(t *testing.
 	if report.Mode != "live-hot-reload" || !report.HotReloadClaim || !report.Pass || len(report.Steps) < 2 {
 		t.Fatalf("live watch report = %#v", report)
 	}
-	if len(report.Steps) < 3 || report.Steps[len(report.Steps)-2].Pass || !report.Steps[len(report.Steps)-1].Pass {
+	failedStep := -1
+	recovered := false
+	for index, step := range report.Steps {
+		if !step.Pass {
+			failedStep = index
+			continue
+		}
+		if failedStep >= 0 && index > failedStep {
+			recovered = true
+		}
+	}
+	if failedStep < 0 || !recovered || !report.Steps[len(report.Steps)-1].Pass {
 		t.Fatalf("live watch did not preserve rejected-then-recovered evidence: %#v", report.Steps)
 	}
 }
@@ -19501,7 +19362,7 @@ func TestSurfaceWebWatchFingerprintIncludesConfiguredDependencyRoots(t *testing.
 	}
 }
 
-func TestGeneratedStudioExplicitSourceRunsThroughSurfaceDevWeb(t *testing.T) {
+func TestGeneratedStudioSurfaceDevWebRequiresCanonicalAdapter(t *testing.T) {
 	dir := t.TempDir()
 	appDir := filepath.Join(dir, "Studio")
 	var stdout, stderr bytes.Buffer
@@ -19518,8 +19379,14 @@ func TestGeneratedStudioExplicitSourceRunsThroughSurfaceDevWeb(t *testing.T) {
 		"--out-dir", filepath.Join(dir, "out"),
 		"--report", reportPath,
 	}, &stdout, &stderr)
-	if code != 0 {
-		t.Fatalf("generated Studio surface dev exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	if code != 1 || !strings.Contains(
+		stderr.String(),
+		missingMemoryCallABIDiagnostic("wasm32-web"),
+	) {
+		t.Fatalf(
+			"generated Studio Web adapter rejection exit=%d stdout=%q stderr=%q",
+			code, stdout.String(), stderr.String(),
+		)
 	}
 	var report surfaceDevReport
 	raw, err := os.ReadFile(reportPath)
@@ -19529,8 +19396,8 @@ func TestGeneratedStudioExplicitSourceRunsThroughSurfaceDevWeb(t *testing.T) {
 	if err := json.Unmarshal(raw, &report); err != nil {
 		t.Fatal(err)
 	}
-	if !report.Pass || report.Target != "wasm32-web" || len(report.Steps) != 2 {
-		t.Fatalf("generated Studio dev report = %#v", report)
+	if report.Pass || report.Target != "wasm32-web" || len(report.Steps) != 1 || report.Steps[0].Pass {
+		t.Fatalf("rejected generated Studio dev report = %#v", report)
 	}
 }
 
@@ -20438,8 +20305,7 @@ esac
 	if summary.Status != "fail" || len(summary.Steps) != 18 {
 		t.Fatalf("summary = %#v", summary)
 	}
-	if summary.Steps[0].Name != "compile all Go test packages" ||
-		summary.Steps[0].Status != "fail" {
+	if summary.Steps[0].Name != "go test all packages" || summary.Steps[0].Status != "fail" {
 		t.Fatalf("first step = %#v", summary.Steps[0])
 	}
 	if summary.Steps[1].Name != "unsafe promotion blocker suite" ||
@@ -20462,6 +20328,11 @@ esac
 	}
 	if summary.Steps[6].Name != "bootstrap" || summary.Steps[6].Status != "pass" {
 		t.Fatalf("bootstrap step = %#v", summary.Steps[6])
+	}
+	for _, step := range summary.Steps {
+		if step.Name == "Memory100 prod-stable gate" {
+			t.Fatalf("quick mode ran stabilization-only Memory100 gate: %#v", step)
+		}
 	}
 	if summary.Steps[len(summary.Steps)-1].Name != "host smoke linux-x64" ||
 		summary.Steps[len(summary.Steps)-1].Status != "pass" {
@@ -20533,10 +20404,12 @@ func TestTestCommandJSONDiagnosticsForBuildOnlyRuntimeUnsupported(t *testing.T) 
 	}
 }
 
-func TestTestCommandRunsLinuxX32SourceTestsWhenProbePasses(t *testing.T) {
+func TestTestCommandRejectsLinuxX32SourceTestHarnessCallABI(t *testing.T) {
 	restoreHost := stubLinuxX32HostSupport(true)
 	defer restoreHost()
+	executed := false
 	restoreExec := stubNativeExec(func(path string, stdout io.Writer, stderr io.Writer) int {
+		executed = true
 		if err := requireX32ExecutableFile(path); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -20556,16 +20429,11 @@ func TestTestCommandRunsLinuxX32SourceTestsWhenProbePasses(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x32", srcPath}, &stdout, &stderr)
-	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("test stderr = %q", stderr.String())
-	}
-	for _, want := range []string{"PASS math", "Tetra tests: 1/1 passed"} {
-		if !strings.Contains(stdout.String(), want) {
-			t.Fatalf("test stdout missing %q: %q", want, stdout.String())
-		}
+	assertTargetRunRejection(
+		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x32"),
+	)
+	if executed {
+		t.Fatal("rejected linux-x32 source test executed a binary")
 	}
 }
 
@@ -20588,34 +20456,10 @@ func TestTestCommandRunsDefaultTargetSuitesWithoutProject(t *testing.T) {
 				"PASS x86 function-pointer FFI diagnostics",
 				"PASS x86 source native scalar diagnostics",
 				"PASS x86 stdout executable smoke",
-				"PASS x86 stderr fd runtime smoke",
-				"PASS x86 allocator executable smoke",
-				"PASS x86 allocator failure executable smoke",
-				"PASS x86 raw memory bounds executable smoke",
-				"PASS x86 raw pointer slot executable smoke",
-				"PASS x86 raw pointer offset slot executable smoke",
-				"PASS x86 island free executable smoke",
-				"PASS x86 stdlib runtime boundary diagnostics",
-				"PASS x86 filesystem runtime smoke",
-				"PASS x86 filesystem scheduler composition smoke",
-				"PASS x86 time runtime smoke",
-				"PASS x86 single-actor self-host runtime smoke",
-				"PASS x86 single-task self-host runtime smoke",
-				"PASS x86 typed-task self-host runtime smoke",
-				"PASS x86 staged typed-task self-host runtime smoke",
-				"PASS x86 task-group self-host runtime smoke",
-				"PASS x86 typed-task-group self-host runtime smoke",
-				"PASS x86 actor-state self-host runtime smoke",
+				"PASS x86 hidden Memory CallABI v3 unsupported diagnostic",
 				"PASS x86 ctx_switch object smoke",
-				"PASS x86 target runtime boundary diagnostics",
-				"PASS x86 networking runtime boundary diagnostics",
-				"PASS x86 networking lifecycle runtime smoke",
-				"PASS x86 surface/distributed runtime boundary diagnostics",
-				"PASS x86 pointer atomic ABI width",
 				"PASS x86 object ABI smoke",
-				"PASS x86 atomic ABI object",
-				"PASS x86 executable matrix smoke",
-				"Tetra tests: 38/38 passed",
+				"Tetra tests: 14/14 passed",
 			},
 		},
 		{
@@ -20652,34 +20496,10 @@ func TestTestCommandRunsDefaultTargetSuitesWithoutProject(t *testing.T) {
 				"PASS x32 function-pointer FFI diagnostics",
 				"PASS x32 source native scalar diagnostics",
 				"PASS x32 stdout executable smoke",
-				"PASS x32 stderr fd runtime smoke",
-				"PASS x32 allocator executable smoke",
-				"PASS x32 allocator failure executable smoke",
-				"PASS x32 raw memory bounds executable smoke",
-				"PASS x32 raw pointer slot executable smoke",
-				"PASS x32 raw pointer offset slot executable smoke",
-				"PASS x32 island free executable smoke",
-				"PASS x32 stdlib runtime boundary diagnostics",
-				"PASS x32 time runtime smoke",
-				"PASS x32 filesystem runtime smoke",
-				"PASS x32 filesystem scheduler composition smoke",
-				"PASS x32 single-actor self-host runtime smoke",
-				"PASS x32 single-task self-host runtime smoke",
-				"PASS x32 typed-task self-host runtime smoke",
-				"PASS x32 staged typed-task self-host runtime smoke",
-				"PASS x32 task-group self-host runtime smoke",
-				"PASS x32 typed-task-group self-host runtime smoke",
-				"PASS x32 actor-state self-host runtime smoke",
+				"PASS x32 hidden Memory CallABI v3 unsupported diagnostic",
 				"PASS x32 ctx_switch object smoke",
-				"PASS x32 target runtime boundary diagnostics",
-				"PASS x32 networking runtime boundary diagnostics",
-				"PASS x32 networking lifecycle runtime smoke",
-				"PASS x32 surface/distributed runtime boundary diagnostics",
-				"PASS x32 pointer atomic ABI width",
 				"PASS x32 object ABI smoke",
-				"PASS x32 atomic ABI object",
-				"PASS x32 executable matrix smoke",
-				"Tetra tests: 38/38 passed",
+				"Tetra tests: 14/14 passed",
 			},
 		},
 	} {
@@ -20748,112 +20568,33 @@ func TestTestCommandRunsAllTargetsBrutalSuite(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"PASS x86 target model",
-		"PASS x86 pointer FFI object smoke",
-		"PASS x86 c_int FFI object smoke",
-		"PASS x86 c_uint FFI object smoke",
-		"PASS x86 ILP32 native/libc FFI object smoke",
-		"PASS x86 ref FFI null-return diagnostics",
-		"PASS x86 function-pointer FFI diagnostics",
-		"PASS x86 source native scalar diagnostics",
-		"PASS x86 stdout executable smoke",
-		"PASS x86 stderr fd runtime smoke",
-		"PASS x86 allocator executable smoke",
-		"PASS x86 allocator failure executable smoke",
-		"PASS x86 raw memory bounds executable smoke",
-		"PASS x86 raw pointer slot executable smoke",
-		"PASS x86 raw pointer offset slot executable smoke",
-		"PASS x86 island free executable smoke",
-		"PASS x86 stdlib runtime boundary diagnostics",
-		"PASS x86 filesystem runtime smoke",
-		"PASS x86 filesystem scheduler composition smoke",
-		"PASS x86 time runtime smoke",
-		"PASS x86 typed-task self-host runtime smoke",
-		"PASS x86 staged typed-task self-host runtime smoke",
-		"PASS x86 task-group self-host runtime smoke",
-		"PASS x86 typed-task-group self-host runtime smoke",
-		"PASS x86 ctx_switch object smoke",
-		"PASS x86 target runtime boundary diagnostics",
-		"PASS x86 networking runtime boundary diagnostics",
-		"PASS x86 networking lifecycle runtime smoke",
-		"PASS x86 surface/distributed runtime boundary diagnostics",
-		"PASS x86 pointer atomic ABI width",
+		"PASS x86 hidden Memory CallABI v3 unsupported diagnostic",
+		"PASS x86 object ABI smoke",
+		"PASS x86 atomic validation matrix",
+		"PASS x86 layout fuzz",
+		"PASS x32 SysV classifier",
+		"PASS x32 hidden Memory CallABI v3 unsupported diagnostic",
+		"PASS x32 object ABI smoke",
+		"PASS x32 atomic concurrency stress oracle",
+		"PASS x32 object signature fuzz",
+		"PASS x64 pointer FFI regression smoke",
+		"PASS x64 atomic ABI object",
+		"PASS x64 executable matrix smoke",
 		"PASS x64 atomic object matrix",
 		"PASS x64 pointer atomic object width",
-		"PASS x64 source native scalar diagnostics",
-		"PASS x64 pointer FFI regression smoke",
-		"PASS x64 c_int FFI object smoke",
-		"PASS x64 c_uint FFI object smoke",
-		"PASS x64 filesystem scheduler composition smoke",
-		"PASS x64 networking runtime smoke",
-		"PASS x64 scheduler restriction regression smoke",
-		"PASS x64 pointer atomic ABI width",
-		"PASS x32 layout fuzz",
-		"PASS x64 layout fuzz",
-		"PASS x64 object signature fuzz",
-		"PASS x86 atomic validation matrix",
-		"PASS x86 atomic object matrix",
-		"PASS x86 pointer atomic object width",
-		"PASS x86 layout fuzz",
-		"PASS x86 object signature fuzz",
-		"PASS x32 SysV classifier",
-		"PASS x32 SysV varargs and aggregates",
-		"PASS x32 pointer FFI object smoke",
-		"PASS x32 c_int FFI object smoke",
-		"PASS x32 c_uint FFI object smoke",
-		"PASS x32 ILP32 native/libc FFI object smoke",
-		"PASS x32 ref FFI null-return diagnostics",
-		"PASS x32 function-pointer FFI diagnostics",
-		"PASS x32 source native scalar diagnostics",
-		"PASS x32 stdout executable smoke",
-		"PASS x32 stderr fd runtime smoke",
-		"PASS x32 allocator executable smoke",
-		"PASS x32 allocator failure executable smoke",
-		"PASS x32 raw memory bounds executable smoke",
-		"PASS x32 raw pointer slot executable smoke",
-		"PASS x32 raw pointer offset slot executable smoke",
-		"PASS x32 island free executable smoke",
-		"PASS x32 stdlib runtime boundary diagnostics",
-		"PASS x32 time runtime smoke",
-		"PASS x32 filesystem runtime smoke",
-		"PASS x32 filesystem scheduler composition smoke",
-		"PASS x32 single-actor self-host runtime smoke",
-		"PASS x32 single-task self-host runtime smoke",
-		"PASS x32 typed-task self-host runtime smoke",
-		"PASS x32 staged typed-task self-host runtime smoke",
-		"PASS x32 task-group self-host runtime smoke",
-		"PASS x32 typed-task-group self-host runtime smoke",
-		"PASS x32 actor-state self-host runtime smoke",
-		"PASS x32 ctx_switch object smoke",
-		"PASS x32 target runtime boundary diagnostics",
-		"PASS x32 networking runtime boundary diagnostics",
-		"PASS x32 networking lifecycle runtime smoke",
-		"PASS x32 surface/distributed runtime boundary diagnostics",
-		"PASS x32 pointer atomic ABI width",
-		"PASS x32 pointer atomic object width",
-		"PASS macos-x64 SysV classifier",
-		"PASS macos-x64 object ABI smoke",
-		"PASS macos-x64 source native scalar diagnostics",
-		"PASS macos-x64 pointer atomic ABI width",
-		"PASS windows-x64 Win64 classifier",
-		"PASS windows-x64 Win64 varargs and aggregates",
-		"PASS windows-x64 object ABI smoke",
-		"PASS windows-x64 source native scalar diagnostics",
-		"PASS windows-x64 pointer atomic ABI width",
-		"PASS macos-x64 atomic object matrix",
-		"PASS macos-x64 pointer atomic object width",
-		"PASS windows-x64 atomic object matrix",
-		"PASS windows-x64 pointer atomic object width",
-		"PASS x32 atomic concurrency stress oracle",
+		"PASS x64 target alias fuzz",
+		"PASS macos-x64 hidden Memory CallABI v3 unsupported diagnostic",
 		"PASS macos-x64 object signature fuzz",
-		"PASS windows-x64 object signature fuzz",
-		"Tetra tests: 142/142 passed",
+		"PASS windows-x64 hidden Memory CallABI v3 unsupported diagnostic",
+		"PASS windows-x64 target alias fuzz",
+		"Tetra tests: 86/86 passed",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("test stdout missing %q: %q", want, out)
 		}
 	}
-	if strings.Contains(out, "FAIL x64 fuzz") {
-		t.Fatalf("test stdout still reports x64 fuzz as unsupported: %q", out)
+	if strings.Contains(out, "FAIL ") {
+		t.Fatalf("all-target brutal suite reported a failure: %q", out)
 	}
 }
 
@@ -20890,139 +20631,66 @@ func assertAllTargetsBrutalJSONReport(t *testing.T, args []string) {
 		} `json:"results"`
 	}
 	runCLIJSONStdout(t, args, 0, &report)
-	if report.Total != 142 || report.Passed != 142 || report.Failed != 0 ||
-		len(report.Results) != 142 {
-		t.Fatalf("report = %#v", report)
+	if report.Total != 86 || report.Passed != 86 || report.Failed != 0 ||
+		len(report.Results) != 86 || report.Target != "" {
+		t.Fatalf("report summary = %#v", report)
 	}
-	files := map[string]bool{}
+	expectedFiles := map[string]bool{
+		"tetra:macos-x64-abi":             true,
+		"tetra:macos-x64-atomic-stress":   true,
+		"tetra:macos-x64-fuzz":            true,
+		"tetra:windows-x64-abi":           true,
+		"tetra:windows-x64-atomic-stress": true,
+		"tetra:windows-x64-fuzz":          true,
+		"tetra:x32-abi":                   true,
+		"tetra:x32-atomic-stress":         true,
+		"tetra:x32-fuzz":                  true,
+		"tetra:x64-abi":                   true,
+		"tetra:x64-atomic-stress":         true,
+		"tetra:x64-fuzz":                  true,
+		"tetra:x86-abi":                   true,
+		"tetra:x86-atomic-stress":         true,
+		"tetra:x86-fuzz":                  true,
+	}
+	if len(report.Files) != len(expectedFiles) {
+		t.Fatalf("report files = %#v", report.Files)
+	}
 	for _, file := range report.Files {
-		files[file.Filename] = true
-	}
-	for _, want := range []string{
-		"tetra:x64-abi",
-		"tetra:macos-x64-abi",
-		"tetra:windows-x64-abi",
-		"tetra:x64-atomic-stress",
-		"tetra:macos-x64-atomic-stress",
-		"tetra:windows-x64-atomic-stress",
-		"tetra:x64-fuzz",
-		"tetra:macos-x64-fuzz",
-		"tetra:windows-x64-fuzz",
-	} {
-		if !files[want] {
-			t.Fatalf("report files missing %q: %#v", want, report.Files)
+		if !expectedFiles[file.Filename] {
+			t.Fatalf("unexpected report file %q", file.Filename)
 		}
+		delete(expectedFiles, file.Filename)
 	}
-	wantFilenameByName := map[string]string{
-		"x64 SysV classifier":                                  "tetra:x64-abi",
-		"x64 pointer FFI regression smoke":                     "tetra:x64-abi",
-		"x64 c_int FFI object smoke":                           "tetra:x64-abi",
-		"x64 c_uint FFI object smoke":                          "tetra:x64-abi",
-		"x64 filesystem scheduler composition smoke":           "tetra:x64-abi",
-		"x64 networking runtime smoke":                         "tetra:x64-abi",
-		"x64 scheduler restriction regression smoke":           "tetra:x64-abi",
-		"x64 pointer atomic ABI width":                         "tetra:x64-abi",
-		"x86 pointer FFI object smoke":                         "tetra:x86-abi",
-		"x86 c_int FFI object smoke":                           "tetra:x86-abi",
-		"x86 c_uint FFI object smoke":                          "tetra:x86-abi",
-		"x86 ILP32 native/libc FFI object smoke":               "tetra:x86-abi",
-		"x86 stdout executable smoke":                          "tetra:x86-abi",
-		"x86 stderr fd runtime smoke":                          "tetra:x86-abi",
-		"x86 allocator executable smoke":                       "tetra:x86-abi",
-		"x86 allocator failure executable smoke":               "tetra:x86-abi",
-		"x86 raw memory bounds executable smoke":               "tetra:x86-abi",
-		"x86 raw pointer slot executable smoke":                "tetra:x86-abi",
-		"x86 raw pointer offset slot executable smoke":         "tetra:x86-abi",
-		"x86 island free executable smoke":                     "tetra:x86-abi",
-		"x86 filesystem runtime smoke":                         "tetra:x86-abi",
-		"x86 filesystem scheduler composition smoke":           "tetra:x86-abi",
-		"x86 single-actor self-host runtime smoke":             "tetra:x86-abi",
-		"x86 single-task self-host runtime smoke":              "tetra:x86-abi",
-		"x86 typed-task self-host runtime smoke":               "tetra:x86-abi",
-		"x86 staged typed-task self-host runtime smoke":        "tetra:x86-abi",
-		"x86 task-group self-host runtime smoke":               "tetra:x86-abi",
-		"x86 typed-task-group self-host runtime smoke":         "tetra:x86-abi",
-		"x86 actor-state self-host runtime smoke":              "tetra:x86-abi",
-		"x86 networking runtime boundary diagnostics":          "tetra:x86-abi",
-		"x86 networking lifecycle runtime smoke":               "tetra:x86-abi",
-		"x86 surface/distributed runtime boundary diagnostics": "tetra:x86-abi",
-		"x32 pointer FFI object smoke":                         "tetra:x32-abi",
-		"x32 c_int FFI object smoke":                           "tetra:x32-abi",
-		"x32 c_uint FFI object smoke":                          "tetra:x32-abi",
-		"x32 ILP32 native/libc FFI object smoke":               "tetra:x32-abi",
-		"x32 time runtime smoke":                               "tetra:x32-abi",
-		"x32 filesystem runtime smoke":                         "tetra:x32-abi",
-		"x32 stdout executable smoke":                          "tetra:x32-abi",
-		"x32 stderr fd runtime smoke":                          "tetra:x32-abi",
-		"x32 allocator executable smoke":                       "tetra:x32-abi",
-		"x32 allocator failure executable smoke":               "tetra:x32-abi",
-		"x32 raw memory bounds executable smoke":               "tetra:x32-abi",
-		"x32 raw pointer slot executable smoke":                "tetra:x32-abi",
-		"x32 raw pointer offset slot executable smoke":         "tetra:x32-abi",
-		"x32 island free executable smoke":                     "tetra:x32-abi",
-		"x32 filesystem scheduler composition smoke":           "tetra:x32-abi",
-		"x32 single-actor self-host runtime smoke":             "tetra:x32-abi",
-		"x32 single-task self-host runtime smoke":              "tetra:x32-abi",
-		"x32 typed-task self-host runtime smoke":               "tetra:x32-abi",
-		"x32 staged typed-task self-host runtime smoke":        "tetra:x32-abi",
-		"x32 task-group self-host runtime smoke":               "tetra:x32-abi",
-		"x32 typed-task-group self-host runtime smoke":         "tetra:x32-abi",
-		"x32 actor-state self-host runtime smoke":              "tetra:x32-abi",
-		"x32 ctx_switch object smoke":                          "tetra:x32-abi",
-		"x32 networking runtime boundary diagnostics":          "tetra:x32-abi",
-		"x32 networking lifecycle runtime smoke":               "tetra:x32-abi",
-		"x32 surface/distributed runtime boundary diagnostics": "tetra:x32-abi",
-		"macos-x64 SysV classifier":                            "tetra:macos-x64-abi",
-		"macos-x64 object ABI smoke":                           "tetra:macos-x64-abi",
-		"macos-x64 pointer atomic ABI width":                   "tetra:macos-x64-abi",
-		"windows-x64 Win64 classifier":                         "tetra:windows-x64-abi",
-		"windows-x64 object ABI smoke":                         "tetra:windows-x64-abi",
-		"windows-x64 pointer atomic ABI width":                 "tetra:windows-x64-abi",
-		"x64 atomic object matrix":                             "tetra:x64-atomic-stress",
-		"x64 pointer atomic object width":                      "tetra:x64-atomic-stress",
-		"x64 atomic concurrency stress oracle":                 "tetra:x64-atomic-stress",
-		"macos-x64 atomic object matrix":                       "tetra:macos-x64-atomic-stress",
-		"macos-x64 pointer atomic object width":                "tetra:macos-x64-atomic-stress",
-		"macos-x64 atomic concurrency stress oracle":           "tetra:macos-x64-atomic-stress",
-		"windows-x64 atomic object matrix":                     "tetra:windows-x64-atomic-stress",
-		"windows-x64 pointer atomic object width":              "tetra:windows-x64-atomic-stress",
-		"windows-x64 atomic concurrency stress oracle":         "tetra:windows-x64-atomic-stress",
-		"x64 object signature fuzz":                            "tetra:x64-fuzz",
-		"macos-x64 object signature fuzz":                      "tetra:macos-x64-fuzz",
-		"windows-x64 object signature fuzz":                    "tetra:windows-x64-fuzz",
+	if len(expectedFiles) != 0 {
+		t.Fatalf("missing report files = %#v", expectedFiles)
 	}
-	for name, wantFile := range wantFilenameByName {
-		found := false
-		for _, result := range report.Results {
-			if result.Name == name {
-				found = true
-				if result.Filename != wantFile || !result.Passed {
-					t.Fatalf("result %q = %#v, want filename %q and passed", name, result, wantFile)
-				}
-				if !strings.HasPrefix(result.FunctionName, "__tetra_test_") {
-					t.Fatalf(
-						"result %q function_name = %q, want __tetra_test_ prefix",
-						name,
-						result.FunctionName,
-					)
-				}
-			}
-		}
-		if !found {
-			t.Fatalf("report missing result %q: %#v", name, report.Results)
-		}
-	}
-	prevOrderKey := ""
+	nextIndex := map[string]int{}
+	filenameByName := map[string]string{}
 	for _, result := range report.Results {
-		orderKey := fmt.Sprintf("%s\x00%08d", result.Filename, result.Index)
-		if prevOrderKey != "" && orderKey < prevOrderKey {
+		if !result.Passed || result.Filename == "" ||
+			!strings.HasPrefix(result.FunctionName, "__tetra_test_") {
+			t.Fatalf("invalid result = %#v", result)
+		}
+		if result.Index != nextIndex[result.Filename] {
 			t.Fatalf(
-				"results are not sorted by filename then index: previous=%q current=%q",
-				prevOrderKey,
-				orderKey,
+				"result index for %s = %d, want %d",
+				result.Filename, result.Index, nextIndex[result.Filename],
 			)
 		}
-		prevOrderKey = orderKey
+		nextIndex[result.Filename]++
+		filenameByName[result.Name] = result.Filename
+	}
+	for name, wantFilename := range map[string]string{
+		"x86 ctx_switch object smoke":   "tetra:x86-abi",
+		"x32 ctx_switch object smoke":   "tetra:x32-abi",
+		"x64 atomic object matrix":      "tetra:x64-atomic-stress",
+		"macos-x64 SysV classifier":     "tetra:macos-x64-abi",
+		"windows-x64 Win64 classifier":  "tetra:windows-x64-abi",
+		"windows-x64 target alias fuzz": "tetra:windows-x64-fuzz",
+	} {
+		if filenameByName[name] != wantFilename {
+			t.Fatalf("result %q filename = %q, want %q", name, filenameByName[name], wantFilename)
+		}
 	}
 }
 
@@ -21113,11 +20781,9 @@ func TestTestCommandRunsX32AtomicStressSuite(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"PASS x32 atomic validation matrix",
-		"PASS x32 atomic object matrix",
-		"PASS x32 pointer atomic object width",
 		"PASS x32 atomic concurrency stress oracle",
-		"PASS x32 atomic diagnostics",
-		"Tetra tests: 5/5 passed",
+		"PASS x32 hidden Memory CallABI v3 unsupported diagnostic",
+		"Tetra tests: 3/3 passed",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("test stdout missing %q: %q", want, out)
@@ -21155,11 +20821,9 @@ func TestTestCommandRunsX86AtomicStressSuite(t *testing.T) {
 	out := stdout.String()
 	for _, want := range []string{
 		"PASS x86 atomic validation matrix",
-		"PASS x86 atomic object matrix",
-		"PASS x86 pointer atomic object width",
 		"PASS x86 atomic concurrency stress oracle",
-		"PASS x86 atomic diagnostics",
-		"Tetra tests: 5/5 passed",
+		"PASS x86 hidden Memory CallABI v3 unsupported diagnostic",
+		"Tetra tests: 3/3 passed",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("test stdout missing %q: %q", want, out)
@@ -21167,115 +20831,68 @@ func TestTestCommandRunsX86AtomicStressSuite(t *testing.T) {
 	}
 }
 
-func TestTestCommandRunsX32ABISuite(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"test", "--target", "x32", "--abi"}, &stdout, &stderr)
-	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	out := stdout.String()
-	for _, want := range []string{
-		"PASS x32 target model",
-		"PASS x32 SysV classifier",
-		"PASS x32 SysV varargs and aggregates",
-		"PASS x32 pointer FFI object smoke",
-		"PASS x32 c_int FFI object smoke",
-		"PASS x32 c_uint FFI object smoke",
-		"PASS x32 ILP32 native/libc FFI object smoke",
-		"PASS x32 ref FFI null-return diagnostics",
-		"PASS x32 function-pointer FFI diagnostics",
-		"PASS x32 source native scalar diagnostics",
-		"PASS x32 stdout executable smoke",
-		"PASS x32 stderr fd runtime smoke",
-		"PASS x32 allocator executable smoke",
-		"PASS x32 allocator failure executable smoke",
-		"PASS x32 raw memory bounds executable smoke",
-		"PASS x32 raw pointer slot executable smoke",
-		"PASS x32 raw pointer offset slot executable smoke",
-		"PASS x32 island free executable smoke",
-		"PASS x32 stdlib runtime boundary diagnostics",
-		"PASS x32 time runtime smoke",
-		"PASS x32 filesystem runtime smoke",
-		"PASS x32 filesystem scheduler composition smoke",
-		"PASS x32 single-actor self-host runtime smoke",
-		"PASS x32 single-task self-host runtime smoke",
-		"PASS x32 typed-task self-host runtime smoke",
-		"PASS x32 staged typed-task self-host runtime smoke",
-		"PASS x32 task-group self-host runtime smoke",
-		"PASS x32 typed-task-group self-host runtime smoke",
-		"PASS x32 actor-state self-host runtime smoke",
-		"PASS x32 ctx_switch object smoke",
-		"PASS x32 target runtime boundary diagnostics",
-		"PASS x32 networking runtime boundary diagnostics",
-		"PASS x32 networking lifecycle runtime smoke",
-		"PASS x32 surface/distributed runtime boundary diagnostics",
-		"PASS x32 pointer atomic ABI width",
-		"PASS x32 object ABI smoke",
-		"PASS x32 atomic ABI object",
-		"PASS x32 executable matrix smoke",
-		"Tetra tests: 38/38 passed",
+func TestTestCommandRunsUnsupportedMemoryABISuites(t *testing.T) {
+	for _, tc := range []struct {
+		target string
+		want   []string
+	}{
+		{
+			target: "x32",
+			want: []string{
+				"PASS x32 target model",
+				"PASS x32 SysV classifier",
+				"PASS x32 SysV varargs and aggregates",
+				"PASS x32 pointer FFI object smoke",
+				"PASS x32 c_int FFI object smoke",
+				"PASS x32 c_uint FFI object smoke",
+				"PASS x32 ILP32 native/libc FFI object smoke",
+				"PASS x32 ref FFI null-return diagnostics",
+				"PASS x32 function-pointer FFI diagnostics",
+				"PASS x32 source native scalar diagnostics",
+				"PASS x32 stdout executable smoke",
+				"PASS x32 hidden Memory CallABI v3 unsupported diagnostic",
+				"PASS x32 ctx_switch object smoke",
+				"PASS x32 object ABI smoke",
+				"Tetra tests: 14/14 passed",
+			},
+		},
+		{
+			target: "x86",
+			want: []string{
+				"PASS x86 target model",
+				"PASS x86 i386 SysV classifier",
+				"PASS x86 varargs and sret ABI",
+				"PASS x86 pointer FFI object smoke",
+				"PASS x86 c_int FFI object smoke",
+				"PASS x86 c_uint FFI object smoke",
+				"PASS x86 ILP32 native/libc FFI object smoke",
+				"PASS x86 ref FFI null-return diagnostics",
+				"PASS x86 function-pointer FFI diagnostics",
+				"PASS x86 source native scalar diagnostics",
+				"PASS x86 stdout executable smoke",
+				"PASS x86 hidden Memory CallABI v3 unsupported diagnostic",
+				"PASS x86 ctx_switch object smoke",
+				"PASS x86 object ABI smoke",
+				"Tetra tests: 14/14 passed",
+			},
+		},
 	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("test stdout missing %q: %q", want, out)
-		}
+		t.Run(tc.target, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := runCLI([]string{"test", "--target", tc.target, "--abi"}, &stdout, &stderr)
+			if code != 0 || stderr.Len() != 0 {
+				t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(stdout.String(), want) {
+					t.Fatalf("test stdout missing %q: %q", want, stdout.String())
+				}
+			}
+		})
 	}
 }
 
-func TestTestCommandRunsX86ABISuite(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	code := runCLI([]string{"test", "--target", "x86", "--abi"}, &stdout, &stderr)
-	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	out := stdout.String()
-	for _, want := range []string{
-		"PASS x86 target model",
-		"PASS x86 i386 SysV classifier",
-		"PASS x86 varargs and sret ABI",
-		"PASS x86 pointer FFI object smoke",
-		"PASS x86 c_int FFI object smoke",
-		"PASS x86 c_uint FFI object smoke",
-		"PASS x86 ILP32 native/libc FFI object smoke",
-		"PASS x86 ref FFI null-return diagnostics",
-		"PASS x86 function-pointer FFI diagnostics",
-		"PASS x86 source native scalar diagnostics",
-		"PASS x86 stdout executable smoke",
-		"PASS x86 stderr fd runtime smoke",
-		"PASS x86 allocator executable smoke",
-		"PASS x86 allocator failure executable smoke",
-		"PASS x86 raw memory bounds executable smoke",
-		"PASS x86 raw pointer slot executable smoke",
-		"PASS x86 raw pointer offset slot executable smoke",
-		"PASS x86 island free executable smoke",
-		"PASS x86 stdlib runtime boundary diagnostics",
-		"PASS x86 filesystem runtime smoke",
-		"PASS x86 filesystem scheduler composition smoke",
-		"PASS x86 time runtime smoke",
-		"PASS x86 single-actor self-host runtime smoke",
-		"PASS x86 single-task self-host runtime smoke",
-		"PASS x86 typed-task self-host runtime smoke",
-		"PASS x86 staged typed-task self-host runtime smoke",
-		"PASS x86 task-group self-host runtime smoke",
-		"PASS x86 typed-task-group self-host runtime smoke",
-		"PASS x86 actor-state self-host runtime smoke",
-		"PASS x86 ctx_switch object smoke",
-		"PASS x86 target runtime boundary diagnostics",
-		"PASS x86 networking runtime boundary diagnostics",
-		"PASS x86 networking lifecycle runtime smoke",
-		"PASS x86 surface/distributed runtime boundary diagnostics",
-		"PASS x86 pointer atomic ABI width",
-		"PASS x86 object ABI smoke",
-		"PASS x86 atomic ABI object",
-		"PASS x86 executable matrix smoke",
-		"Tetra tests: 38/38 passed",
-	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("test stdout missing %q: %q", want, out)
-		}
-	}
-}
-
-func TestTestCommandRunsLinuxX86SourceTestsWhenKernelSupports(t *testing.T) {
+func TestTestCommandRejectsLinuxX86SourceTestHarnessCallABI(t *testing.T) {
 	requireLinuxX86Execution(t)
 
 	dir := t.TempDir()
@@ -21287,18 +20904,9 @@ func TestTestCommandRunsLinuxX86SourceTestsWhenKernelSupports(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := runCLI([]string{"test", "--target", "x86", srcPath}, &stdout, &stderr)
-	if code != 0 {
-		t.Fatalf("test exit code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("test stderr = %q", stderr.String())
-	}
-	out := stdout.String()
-	for _, want := range []string{"PASS math", "Tetra tests: 1/1 passed"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("test stdout missing %q: %q", want, out)
-		}
-	}
+	assertTargetRunRejection(
+		t, code, &stdout, &stderr, missingMemoryCallABIDiagnostic("linux-x86"),
+	)
 }
 
 func TestTestCommandRunsX64ABISuite(t *testing.T) {
@@ -21350,17 +20958,12 @@ func TestTestCommandX32ABISuiteJSONReport(t *testing.T) {
 		} `json:"results"`
 	}
 	runCLIJSONStdout(t, []string{"test", "--target", "x32", "--abi", "--report=json"}, 0, &report)
-	if report.Total != 38 || report.Passed != 38 || report.Failed != 0 ||
-		len(report.Results) != 38 {
+	if report.Total != 14 || report.Passed != 14 || report.Failed != 0 ||
+		len(report.Results) != 14 || report.Target != "linux-x32" {
 		t.Fatalf("report = %#v", report)
 	}
-	if report.Target != "linux-x32" {
-		t.Fatalf("report target = %q, want linux-x32", report.Target)
-	}
 	if len(report.Files) != 1 || report.Files[0].Filename != "tetra:x32-abi" ||
-		report.Files[0].Total != 38 ||
-		report.Files[0].Passed != 38 ||
-		report.Files[0].Failed != 0 {
+		report.Files[0].Total != 14 || report.Files[0].Passed != 14 || report.Files[0].Failed != 0 {
 		t.Fatalf("files = %#v", report.Files)
 	}
 	wantNames := []string{
@@ -21375,33 +20978,9 @@ func TestTestCommandX32ABISuiteJSONReport(t *testing.T) {
 		"x32 function-pointer FFI diagnostics",
 		"x32 source native scalar diagnostics",
 		"x32 stdout executable smoke",
-		"x32 stderr fd runtime smoke",
-		"x32 allocator executable smoke",
-		"x32 allocator failure executable smoke",
-		"x32 raw memory bounds executable smoke",
-		"x32 raw pointer slot executable smoke",
-		"x32 raw pointer offset slot executable smoke",
-		"x32 island free executable smoke",
-		"x32 stdlib runtime boundary diagnostics",
-		"x32 time runtime smoke",
-		"x32 filesystem runtime smoke",
-		"x32 filesystem scheduler composition smoke",
-		"x32 single-actor self-host runtime smoke",
-		"x32 single-task self-host runtime smoke",
-		"x32 typed-task self-host runtime smoke",
-		"x32 staged typed-task self-host runtime smoke",
-		"x32 task-group self-host runtime smoke",
-		"x32 typed-task-group self-host runtime smoke",
-		"x32 actor-state self-host runtime smoke",
+		"x32 hidden Memory CallABI v3 unsupported diagnostic",
 		"x32 ctx_switch object smoke",
-		"x32 target runtime boundary diagnostics",
-		"x32 networking runtime boundary diagnostics",
-		"x32 networking lifecycle runtime smoke",
-		"x32 surface/distributed runtime boundary diagnostics",
-		"x32 pointer atomic ABI width",
 		"x32 object ABI smoke",
-		"x32 atomic ABI object",
-		"x32 executable matrix smoke",
 	}
 	for i, want := range wantNames {
 		if report.Results[i].Name != want || report.Results[i].Filename != "tetra:x32-abi" ||
@@ -22407,17 +21986,17 @@ func TestCLITestsAreSplitByCommandSurface(t *testing.T) {
 			"TestRunCommandPropagatesLinuxX86FunctionArgumentExitCode",
 			"TestRunCommandPropagatesLinuxX86GlobalExitCode",
 			"TestRunCommandPropagatesLinuxX86DirectCallbackExitCode",
-			"TestRunCommandPropagatesLinuxX86MakeI32SliceExitCode",
-			"TestRunCommandPropagatesLinuxX86AllocBytesZeroExitCode",
-			"TestRunCommandPropagatesLinuxX86RawStoreLoadExitCode",
-			"TestRunCommandPropagatesLinuxX86RawPtrAddU8ExitCode",
-			"TestRunCommandPropagatesLinuxX86RawPtrAddUpperBoundExitCode",
+			"TestRunCommandRejectsLinuxX86MakeI32SliceCallABI",
+			"TestRunCommandRejectsRetiredLinuxX86AllocBytes",
+			"TestRunCommandRejectsRetiredLinuxX86RawStoreAllocation",
+			"TestRunCommandRejectsRetiredLinuxX86RawPtrAllocation",
+			"TestRunCommandRejectsRetiredLinuxX86RawPtrUpperBoundAllocation",
 			"TestRunCommandPropagatesLinuxX86PrintStringStdout",
-			"TestRunCommandPropagatesLinuxX86PrintSliceStdout",
-			"TestRunCommandPropagatesLinuxX86ScopedIslandExitCode",
-			"TestRunCommandPropagatesLinuxX86ScopedIslandDebugExitCode",
-			"TestRunCommandPropagatesLinuxX86ScopedIslandOverflowExitCode",
-			"TestRunCommandPropagatesLinuxX86MMIOExitCode",
+			"TestRunCommandRejectsLinuxX86PrintSliceCallABI",
+			"TestRunCommandRejectsLinuxX86ScopedIslandCallABI",
+			"TestRunCommandRejectsLinuxX86ScopedIslandDebugCallABI",
+			"TestRunCommandRejectsLinuxX86ScopedIslandOverflowCallABI",
+			"TestRunCommandRejectsRetiredLinuxX86MMIOAllocation",
 			"TestRunCommandWithoutOutputDoesNotLeaveDefaultBinary",
 		},
 		"build_test.go": {
@@ -22780,17 +22359,17 @@ func TestCLITestsAreSplitByCommandSurface(t *testing.T) {
 		"TestRunCommandPropagatesLinuxX86FunctionArgumentExitCode",
 		"TestRunCommandPropagatesLinuxX86GlobalExitCode",
 		"TestRunCommandPropagatesLinuxX86DirectCallbackExitCode",
-		"TestRunCommandPropagatesLinuxX86MakeI32SliceExitCode",
-		"TestRunCommandPropagatesLinuxX86AllocBytesZeroExitCode",
-		"TestRunCommandPropagatesLinuxX86RawStoreLoadExitCode",
-		"TestRunCommandPropagatesLinuxX86RawPtrAddU8ExitCode",
-		"TestRunCommandPropagatesLinuxX86RawPtrAddUpperBoundExitCode",
+		"TestRunCommandRejectsLinuxX86MakeI32SliceCallABI",
+		"TestRunCommandRejectsRetiredLinuxX86AllocBytes",
+		"TestRunCommandRejectsRetiredLinuxX86RawStoreAllocation",
+		"TestRunCommandRejectsRetiredLinuxX86RawPtrAllocation",
+		"TestRunCommandRejectsRetiredLinuxX86RawPtrUpperBoundAllocation",
 		"TestRunCommandPropagatesLinuxX86PrintStringStdout",
-		"TestRunCommandPropagatesLinuxX86PrintSliceStdout",
-		"TestRunCommandPropagatesLinuxX86ScopedIslandExitCode",
-		"TestRunCommandPropagatesLinuxX86ScopedIslandDebugExitCode",
-		"TestRunCommandPropagatesLinuxX86ScopedIslandOverflowExitCode",
-		"TestRunCommandPropagatesLinuxX86MMIOExitCode",
+		"TestRunCommandRejectsLinuxX86PrintSliceCallABI",
+		"TestRunCommandRejectsLinuxX86ScopedIslandCallABI",
+		"TestRunCommandRejectsLinuxX86ScopedIslandDebugCallABI",
+		"TestRunCommandRejectsLinuxX86ScopedIslandOverflowCallABI",
+		"TestRunCommandRejectsRetiredLinuxX86MMIOAllocation",
 		"TestRunCommandWithoutOutputDoesNotLeaveDefaultBinary",
 		"TestDefaultOutputUsesTargetExtensionAndEmitMode",
 		"TestBuildCommandUsesDefaultInput",

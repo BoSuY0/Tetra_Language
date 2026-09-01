@@ -31,7 +31,7 @@ Full production ownership requires:
 
 - **Requirement:** Borrow/consume/inout model
   - **Required artifact or command:** `compiler/tests/ownership/ownership_test.go`;
-    `docs/spec/runtime/ownership_v1.md`; `examples/memory/ownership/ownership_smoke.tetra`
+    `docs/spec/ownership_v1.md`; `examples/memory/ownership/ownership_smoke.tetra`
   - **Current evidence:** See `Evidence Details / Borrow/consume/inout model`.
   - **Result:** pass
 
@@ -88,7 +88,7 @@ Full production ownership requires:
   - **Required artifact or command:** `compiler/tests/ownership/actor_task_ownership_test.go`;
     `compiler/tests/runtime/resource_finalization_test.go`;
     `compiler/tests/safety/safety_diagnostics_test.go`; `cli/cmd/tetra/test_command_test.go`;
-    `docs/spec/runtime/ownership_v1.md`
+    `docs/spec/ownership_v1.md`
   - **Current evidence:** See `Evidence Details / Actor/task/island/resource transfer rules`.
   - **Result:** pass
 
@@ -99,8 +99,8 @@ Full production ownership requires:
   - **Result:** pass
 
 - **Requirement:** Spec/docs/examples/tests evidence
-  - **Required artifact or command:** `docs/spec/runtime/ownership_v1.md`;
-    `docs/spec/core/current_supported_surface.md`; `docs/spec/flow/flow_syntax_v1.md`;
+  - **Required artifact or command:** `docs/spec/ownership_v1.md`;
+    `docs/spec/current_supported_surface.md`; `docs/spec/flow_syntax_v1.md`;
     `examples/memory/ownership/ownership_smoke.tetra`; compiler tests
   - **Current evidence:** See `Evidence Details / Spec/docs/examples/tests evidence`.
   - **Result:** pass

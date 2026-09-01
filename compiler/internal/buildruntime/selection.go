@@ -21,6 +21,7 @@ type UsageProfile struct {
 	SurfaceUsed            bool
 	DistributedActorsUsed  bool
 	ActorSpawnCount        int
+	ExecutionKernelUsed    bool
 }
 
 func SelectRuntimeMode(
@@ -38,6 +39,7 @@ func SelectRuntimeMode(
 			usage.NetUsed ||
 			usage.SurfaceUsed ||
 			usage.DistributedActorsUsed ||
+			usage.ExecutionKernelUsed ||
 			usage.TypedTaskMaxSlots > 4 ||
 			usage.ActorSpawnCount > 1 {
 			return buildapi.RuntimeBuiltin, nil
@@ -58,6 +60,11 @@ func SelectRuntimeMode(
 		if usage.DistributedActorsUsed {
 			return 0, fmt.Errorf(
 				"self-host runtime does not support distributed actors; use runtime=auto or runtime=builtin",
+			)
+		}
+		if usage.ExecutionKernelUsed {
+			return 0, fmt.Errorf(
+				"self-host runtime cannot replace execution kernel v1; use runtime=auto or runtime=builtin",
 			)
 		}
 		if usage.TaskGroupsUsed {
@@ -118,7 +125,7 @@ func SelectRuntimeModeForNativeTarget(
 }
 
 func SelfHostRuntimeSupportsNativeUsage(target string, usage UsageProfile) bool {
-	if usage.ActorSystemReceiveUsed || usage.SurfaceUsed ||
+	if usage.ActorSystemReceiveUsed || usage.SurfaceUsed || usage.ExecutionKernelUsed ||
 		usage.DistributedActorsUsed {
 		return false
 	}

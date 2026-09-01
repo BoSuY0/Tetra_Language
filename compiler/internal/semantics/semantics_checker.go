@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/islandkernel"
 	"tetra_language/compiler/internal/module"
@@ -23,6 +24,54 @@ import (
 )
 
 // ---- checker.go ----
+
+func compilerOwnedSurfaceLaneRawExportV1(
+	moduleName string,
+	fn *frontend.FuncDecl,
+	paramTypes []string,
+	paramSlots int,
+	returnType string,
+	returnSlots int,
+	effects []string,
+) (bool, error) {
+	if moduleName != "lib.core.surface_renderer" || fn == nil {
+		return false, nil
+	}
+	switch fn.ExportName {
+	case "tetra_surface_raster_tile_v1",
+		"tetra_surface_effect_tile_v1",
+		"tetra_surface_composite_tile_v1":
+		// Continue below. These are the only raw external Surface lane entries.
+	default:
+		return false, nil
+	}
+
+	wantParamTypes := []string{"i32", "ptr", "i32", "i32", "ptr"}
+	wantEffects := []string{"capability", "mem"}
+	exact := paramSlots == 5 &&
+		reflect.DeepEqual(paramTypes, wantParamTypes) &&
+		returnType == "i32" &&
+		returnSlots == 1 &&
+		!fn.Async &&
+		!fn.HasThrows &&
+		fn.ReturnOwnership == "" &&
+		reflect.DeepEqual(effects, wantEffects)
+	if exact {
+		for _, param := range fn.Params {
+			if param.Ownership != "" {
+				exact = false
+				break
+			}
+		}
+	}
+	if !exact {
+		return false, fmt.Errorf(
+			("compiler-owned Surface lane raw export must use the exact five-slot " +
+				"signature (i32, ptr, i32, i32, ptr) -> i32 uses capability, mem"),
+		)
+	}
+	return true, nil
+}
 
 func Check(prog *frontend.Program) (*CheckedProgram, error) {
 	if prog == nil {
@@ -78,8 +127,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	}
 
 	types := baseTypes()
+	installSurfaceTextOpaqueTypesV1(world, types)
 	if opt.EnableILP32NativeScalars {
 		addILP32NativeScalarTypes(types)
+	}
+	if err := validateInstalledActorStaticABIV1(types); err != nil {
+		return nil, err
 	}
 
 	type structContext struct {
@@ -111,6 +164,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	protocols := make(map[string]protocolContext)
 	actors := make([]actorContext, 0)
 	actorStateFieldsByMethod := make(map[string]map[string]ActorStateField)
+	actorStateDescriptorsByMethod := make(map[string]*ActorStateDescriptorV1)
 	checked := CheckedProgram{
 		MainIndex:          -1,
 		Types:              types,
@@ -286,6 +340,18 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if err != nil {
 				return nil, err
 			}
+			if rawOwner, ok := memoryRawContainedOwnerTypeV1(
+				elem,
+				types,
+				map[string]bool{},
+			); ok {
+				return nil, fmt.Errorf(
+					("raw Memory owner '%s' cannot be wrapped in optional type '%s'; " +
+						"raw.FreeResult.rejected is the only owner-return sum"),
+					rawOwner,
+					name,
+				)
+			}
 			info := &TypeInfo{
 				Name:      name,
 				Kind:      TypeOptional,
@@ -331,6 +397,13 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		}
 		if isArrayTypeName(name) {
 			return nil, fmt.Errorf("invalid array type '%s'", name)
+		}
+		if info, handled, err := ensureBuiltinActorTaskTypeInfoV1(
+			name,
+			types,
+			buildType,
+		); handled {
+			return info, err
 		}
 		if isTargetLayoutOnlyScalar(name) {
 			return nil, targetLayoutOnlyScalarError(name)
@@ -385,6 +458,19 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						"keep Surface Frame/Event/DrawContext values local to the " +
 						"active Surface turn"),
 					surfaceType,
+					field.Name,
+				)
+			}
+			if rawOwner, ok := memoryRawContainedOwnerTypeV1(
+				resolved,
+				types,
+				map[string]bool{},
+			); ok {
+				return nil, ownershipDiagnosticf(
+					field.At,
+					("raw Memory owner '%s' cannot be stored in source-defined " +
+						"struct field '%s'; keep it as a direct local owner"),
+					rawOwner,
 					field.Name,
 				)
 			}
@@ -459,92 +545,144 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			return nil, err
 		}
 	}
-	for _, ctx := range actors {
-		actorName := qualifyName(ctx.module, ctx.decl.Name)
-		slot := 0
-		for i := range ctx.decl.Fields {
-			field := &ctx.decl.Fields[i]
-			resolved, err := resolveTypeName(&field.Type, ctx.module, ctx.imports)
+	processActorState := func() error {
+		for _, ctx := range actors {
+			actorName := qualifyName(ctx.module, ctx.decl.Name)
+			slot := 0
+			for i := range ctx.decl.Fields {
+				field := &ctx.decl.Fields[i]
+				resolved, err := resolveTypeName(&field.Type, ctx.module, ctx.imports)
+				if err != nil {
+					return err
+				}
+				field.Type.Name = resolved
+				fieldType, err := buildType(resolved)
+				if err != nil {
+					return fmt.Errorf(
+						"%s: actor '%s' state field '%s': %v",
+						frontend.FormatPos(field.At),
+						displayTypeName(actorName, ctx.module),
+						field.Name,
+						err,
+					)
+				}
+				if err := ensureTypeVisible(resolved, fieldType, ctx.module, field.At); err != nil {
+					return err
+				}
+				if _, err := semanticsmodel.BuildActorSendableRegistryV1(
+					types,
+					[]semanticsmodel.ActorSendableRootV1{{
+						Path: "$." + field.Name, TypeName: resolved,
+					}},
+					"release-pool:sha256:"+strings.Repeat("0", 64),
+					nil,
+				); err != nil {
+					return fmt.Errorf(
+						("%s: %v; actor state field '%s' type '%s' is not supported; " +
+							"legacy Actor declarations require an inline compile-time " +
+							"SendableV1 state value"),
+						frontend.FormatPos(field.At),
+						err,
+						field.Name,
+						resolved,
+					)
+				}
+				fieldSlots := fieldType.SlotCount
+				if fieldSlots <= 0 {
+					fieldSlots = 1
+				}
+				if slot > MaxActorStateBytesV1/8-fieldSlots {
+					return fmt.Errorf(
+						"%s: actor '%s' state exceeds the %d-byte descriptor bound",
+						frontend.FormatPos(field.At),
+						displayTypeName(actorName, ctx.module),
+						MaxActorStateBytesV1,
+					)
+				}
+				if field.Init == nil {
+					return fmt.Errorf(
+						"%s: actor state field '%s' requires a compile-time constant initializer",
+						frontend.FormatPos(field.At),
+						field.Name,
+					)
+				}
+				var initSlots []int32
+				if isSupportedActorStateScalarType(resolved) {
+					initType, initValue, ok := evaluateActorStateInitializer(field.Init)
+					if !ok {
+						return fmt.Errorf(
+							"%s: actor state field '%s' initializer must be a compile-time constant Int/Bool expression",
+							frontend.FormatPos(field.At),
+							field.Name,
+						)
+					}
+					if !typesCompatible(resolved, initType) {
+						return fmt.Errorf(
+							"%s: actor state field '%s' type mismatch: expected '%s', got '%s'",
+							frontend.FormatPos(field.At),
+							field.Name,
+							resolved,
+							initType,
+						)
+					}
+					initSlots = []int32{initValue}
+				} else {
+					var ok bool
+					initSlots, ok = evaluateTypedActorStateInitializerV2(
+						field.Init,
+						resolved,
+						types,
+					)
+					if !ok || len(initSlots) != fieldSlots {
+						return fmt.Errorf(
+							("%s: actor state field '%s' initializer must be a complete " +
+								"bounded compile-time value of '%s'"),
+							frontend.FormatPos(field.At),
+							field.Name,
+							resolved,
+						)
+					}
+				}
+				initValue := int32(0)
+				if len(initSlots) > 0 {
+					initValue = initSlots[0]
+				}
+				stateField := ActorStateField{
+					Name:      field.Name,
+					Slot:      slot,
+					Slots:     fieldSlots,
+					TypeName:  resolved,
+					Mutable:   field.Mutable,
+					Const:     field.Const,
+					Init:      initValue,
+					InitSlots: append([]int32(nil), initSlots...),
+				}
+				for _, method := range ctx.decl.Methods {
+					methodName := checkedFuncFullName(ctx.module, method)
+					if fields, ok := actorStateFieldsByMethod[methodName]; ok {
+						fields[field.Name] = stateField
+					}
+				}
+				slot += fieldSlots
+			}
+			var descriptorFields map[string]ActorStateField
+			if len(ctx.decl.Methods) > 0 {
+				descriptorFields = actorStateFieldsByMethod[checkedFuncFullName(
+					ctx.module,
+					ctx.decl.Methods[0],
+				)]
+			}
+			descriptor, err := buildActorStateDescriptorV1(actorName, descriptorFields, types)
 			if err != nil {
-				return nil, err
-			}
-			field.Type.Name = resolved
-			fieldType, err := buildType(resolved)
-			if err != nil {
-				return nil, fmt.Errorf(
-					"%s: actor '%s' state field '%s': %v",
-					frontend.FormatPos(field.At),
-					displayTypeName(actorName, ctx.module),
-					field.Name,
-					err,
-				)
-			}
-			if err := ensureTypeVisible(resolved, fieldType, ctx.module, field.At); err != nil {
-				return nil, err
-			}
-			if !isSupportedActorStateScalarType(resolved) {
-				return nil, fmt.Errorf(
-					("%s: actor state field '%s' type '%s' is not supported; " +
-						"supported actor state field types are Int, Bool, UInt8, " +
-						"UInt16, and task.error"),
-					frontend.FormatPos(field.At),
-					field.Name,
-					resolved,
-				)
-			}
-			fieldSlots := fieldType.SlotCount
-			if fieldSlots <= 0 {
-				fieldSlots = 1
-			}
-			if slot+fieldSlots > MaxActorStateSlots {
-				return nil, fmt.Errorf(
-					"%s: actor '%s' state supports at most %d slots, got %d",
-					frontend.FormatPos(field.At),
-					displayTypeName(actorName, ctx.module),
-					MaxActorStateSlots,
-					slot+fieldSlots,
-				)
-			}
-			if field.Init == nil {
-				return nil, fmt.Errorf(
-					"%s: actor state field '%s' requires a compile-time constant initializer",
-					frontend.FormatPos(field.At),
-					field.Name,
-				)
-			}
-			initType, initValue, ok := evaluateActorStateInitializer(field.Init)
-			if !ok {
-				return nil, fmt.Errorf(
-					"%s: actor state field '%s' initializer must be a compile-time constant Int/Bool expression",
-					frontend.FormatPos(field.At),
-					field.Name,
-				)
-			}
-			if !typesCompatible(resolved, initType) {
-				return nil, fmt.Errorf(
-					"%s: actor state field '%s' type mismatch: expected '%s', got '%s'",
-					frontend.FormatPos(field.At),
-					field.Name,
-					resolved,
-					initType,
-				)
-			}
-			stateField := ActorStateField{
-				Name:     field.Name,
-				Slot:     slot,
-				TypeName: resolved,
-				Mutable:  field.Mutable,
-				Const:    field.Const,
-				Init:     initValue,
+				return err
 			}
 			for _, method := range ctx.decl.Methods {
 				methodName := checkedFuncFullName(ctx.module, method)
-				if fields, ok := actorStateFieldsByMethod[methodName]; ok {
-					fields[field.Name] = stateField
-				}
+				descriptorCopy := descriptor
+				actorStateDescriptorsByMethod[methodName] = &descriptorCopy
 			}
-			slot += fieldSlots
 		}
+		return nil
 	}
 
 	enumPayloadEdges := map[string]map[string]frontend.Position{}
@@ -644,6 +782,20 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						declCase.Name,
 					)
 				}
+				if rawOwner, ok := memoryRawContainedOwnerTypeV1(
+					resolved,
+					types,
+					map[string]bool{},
+				); ok {
+					return nil, ownershipDiagnosticf(
+						payload.At,
+						("raw Memory owner '%s' cannot be stored in source-defined " +
+							"enum payload '%s'; raw.FreeResult.rejected is the only " +
+							"owner-return sum"),
+						rawOwner,
+						declCase.Name,
+					)
+				}
 				if payloadInfo.Kind == TypeEnum {
 					enumPayloadEdges[name][resolved] = payload.At
 				}
@@ -699,6 +851,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		return nil, err
 	}
 	if err := refreshCompositeSlotLayouts(types); err != nil {
+		return nil, err
+	}
+	if err := processActorState(); err != nil {
 		return nil, err
 	}
 
@@ -972,8 +1127,17 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				); err != nil {
 					return nil, err
 				}
+				if err := callabi.ValidateExternalMemoryCallABIV3(
+					fn.ExportName != "",
+					effects,
+				); err != nil {
+					return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)
+				}
 				policy, err := parseFunctionClausePolicy(fn)
 				if err != nil {
+					return nil, err
+				}
+				if err := bindConsentTokenMoveOwnershipV1(fn, policy); err != nil {
 					return nil, err
 				}
 				sig, err := buildGenericFuncSig(fullName, funcSigSpec{
@@ -1073,6 +1237,18 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					if err != nil {
 						return nil, err
 					}
+				}
+				if err := validateMemoryRawFunctionStorageV1(fn.Pos, fullName, sig, types); err != nil {
+					return nil, err
+				}
+				if err := validateConsentTokenFunctionStorageV1(
+					fn.Pos,
+					fullName,
+					sig,
+					types,
+					fn.ExportName != "",
+				); err != nil {
+					return nil, err
 				}
 				checked.FuncSigs[fullName] = sig
 				continue
@@ -1197,9 +1373,34 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			); err != nil {
 				return nil, err
 			}
+			compilerOwnedSurfaceLaneRawExport, err :=
+				compilerOwnedSurfaceLaneRawExportV1(
+					module,
+					fn,
+					paramTypes,
+					paramSlots,
+					retName,
+					returnSlots,
+					effects,
+				)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)
+			}
+			if err := callabi.ValidateExternalMemoryCallABIV3(
+				fn.ExportName != "" && !compilerOwnedSurfaceLaneRawExport,
+				effects,
+			); err != nil {
+				return nil, fmt.Errorf("%s: %w", frontend.FormatPos(fn.Pos), err)
+			}
 			policy, err := parseFunctionClausePolicy(fn)
 			if err != nil {
 				return nil, err
+			}
+			if err := bindConsentTokenMoveOwnershipV1(fn, policy); err != nil {
+				return nil, err
+			}
+			for i := range fn.Params {
+				paramOwnership[i] = fn.Params[i].Ownership
 			}
 			sig, err := buildDeclaredFuncSig(fullName, funcSigSpec{
 				Public:                       declarationIsPublic(file, fn.Public),
@@ -1241,7 +1442,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					types,
 				),
 				ReturnResourcePath: "",
-				Effects:            effects,
+				ActorStateDescriptor: cloneActorStateDescriptorV1(
+					actorStateDescriptorsByMethod[fullName],
+				),
+				Effects: effects,
 			}, types)
 			if err != nil {
 				return nil, err
@@ -1267,6 +1471,18 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				if err != nil {
 					return nil, err
 				}
+			}
+			if err := validateMemoryRawFunctionStorageV1(fn.Pos, fullName, sig, types); err != nil {
+				return nil, err
+			}
+			if err := validateConsentTokenFunctionStorageV1(
+				fn.Pos,
+				fullName,
+				sig,
+				types,
+				fn.ExportName != "",
+			); err != nil {
+				return nil, err
 			}
 			checked.FuncSigs[fullName] = sig
 		}
@@ -1401,6 +1617,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			checked.FuncSigs[name] = cached
 		}
 	}
+	if err := bindInitialFunctionPrivacySummariesV1(checked.FuncSigs); err != nil {
+		return nil, err
+	}
 
 	analysisFiles := worldFilesImportsFirst(world)
 	interproceduralPlan, interproceduralFuncs, err := buildSemanticInterproceduralPlan(
@@ -1419,6 +1638,12 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		interproceduralFuncs,
 	); err != nil {
 		return nil, err
+	}
+	callSnapshots := make(map[string]map[*frontend.CallExpr]semanticCallSnapshotV1)
+	for name, context := range interproceduralFuncs {
+		if context.fn != nil && !context.interfaceModule {
+			callSnapshots[name] = captureSemanticCallSnapshotsV1(context.fn.Body)
+		}
 	}
 	functionReturnSecretTaint := make(map[string]bool)
 	functionParamSecretTaint := make(map[string]map[string]bool)
@@ -1463,6 +1688,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						continue
 					}
 					fn := ctx.fn
+					restoreSemanticCallSnapshotsV1(callSnapshots[fullName])
 					module := ctx.module
 					interfaceModule := ctx.interfaceModule
 					imports := ctx.imports
@@ -1490,6 +1716,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						continue
 					}
 					if len(fn.TypeParams) > 0 {
+						continue
+					}
+					if fn.SurfaceTextIntrinsic != "" {
 						continue
 					}
 					if len(fn.Body) == 0 {
@@ -1603,6 +1832,24 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						imports,
 						scopeInfo,
 						globals,
+					); err != nil {
+						return nil, err
+					}
+					if err := validateMemoryRawAsyncLocalsV1(
+						fn.Pos,
+						fullName,
+						checked.FuncSigs[fullName],
+						locals,
+						types,
+					); err != nil {
+						return nil, err
+					}
+					if err := validateConsentTokenAsyncLocalsV1(
+						fn.Pos,
+						fullName,
+						checked.FuncSigs[fullName],
+						locals,
+						types,
 					); err != nil {
 						return nil, err
 					}
@@ -1905,6 +2152,18 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						)
 						checked.FuncSigs[fullName] = sig
 					}
+					privacySummary, err := deriveAnalyzedFunctionPrivacySummaryV1(
+						fullName,
+						sig,
+						analysis,
+					)
+					if err != nil {
+						return nil, err
+					}
+					if sig.Privacy == nil || !reflect.DeepEqual(*sig.Privacy, privacySummary) {
+						sig.Privacy = &privacySummary
+						checked.FuncSigs[fullName] = sig
+					}
 					if functionReturnSecretTaint[fullName] != analysis.returnSecretTaint {
 						functionReturnSecretTaint[fullName] = analysis.returnSecretTaint
 					}
@@ -2189,6 +2448,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				ReturnSlots:           sig.ReturnSlots,
 				Effects:               append([]string(nil), sig.Effects...),
 				TouchesMutableGlobals: sig.TouchesMutableGlobals,
+				ActorStateDescriptor:  cloneActorStateDescriptorV1(actorStateDescriptorsByMethod[fullName]),
 			})
 		}
 	}
@@ -2203,6 +2463,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		}
 	}
 	markPublicSyntheticCallableTargets(world, checked.FuncSigs)
+	if err := validateNoActorTaskLegacyMixV1(checked.FuncSigs); err != nil {
+		return nil, err
+	}
 	if err := populateSemanticReleaseContracts(&checked); err != nil {
 		return nil, err
 	}
@@ -2227,7 +2490,7 @@ func validateExportedConsentTokenABISignature(
 		if isForgeableConsentTokenType(paramType) {
 			return effectDiagnosticf(
 				param.At,
-				"exported function '%s' cannot expose forgeable consent token '%s' in parameter '%s'",
+				"exported function '%s' cannot expose opaque move-only consent token '%s' in parameter '%s'",
 				fn.Name,
 				paramType,
 				param.Name,
@@ -2248,7 +2511,7 @@ func validateExportedConsentTokenABISignature(
 	if isForgeableConsentTokenType(returnType) {
 		return effectDiagnosticf(
 			fn.ReturnType.At,
-			"exported function '%s' cannot expose forgeable consent token '%s' in return type",
+			"exported function '%s' cannot expose opaque move-only consent token '%s' in return type",
 			fn.Name,
 			returnType,
 		)
@@ -2302,7 +2565,7 @@ func exportedConsentTokenABIExposureForTypeVisiting(
 	typeName = strings.TrimSpace(typeName)
 	if isForgeableConsentTokenType(typeName) {
 		return exportedOpaqueABIExposure{
-			Kind:     "forgeable consent token",
+			Kind:     "opaque move-only consent token",
 			TypeName: typeName,
 		}, true
 	}
@@ -2449,6 +2712,13 @@ func exportedOpaqueABIExposureForTypeVisiting(
 	allowRuntimeHandles bool,
 	visiting map[string]bool,
 ) (exportedOpaqueABIExposure, bool) {
+	typeName = strings.TrimSpace(typeName)
+	if isMemoryRawReleaseType(typeName) {
+		return exportedOpaqueABIExposure{
+			Kind:     "opaque raw Memory owner",
+			TypeName: typeName,
+		}, true
+	}
 	if isOpaqueCapabilityTokenType(typeName) {
 		return exportedOpaqueABIExposure{
 			Kind:     "opaque capability token",
@@ -2857,7 +3127,8 @@ func exprSecretTainted(
 		}
 		return exprSecretTainted(e.Index, "", locals, globals, funcs, types, module, imports, analysis)
 	case *frontend.CallExpr:
-		if e.Name == "core.secret_unseal_i32" || e.Name == "secret_unseal_i32" {
+		if e.Name == "core.secret_seal_i32" || e.Name == "secret_seal_i32" ||
+			e.Name == "core.secret_unseal_i32" || e.Name == "secret_unseal_i32" {
 			return true, nil
 		}
 		if local, ok := locals[e.Name]; ok && local.FunctionTypeValue && analysis.localSecretTainted(
@@ -2914,35 +3185,32 @@ func exprSecretTainted(
 			}
 			return false, nil
 		}
-		resolved, err := resolveCheckedCallName(e.Name, funcs, module, imports, e.At)
-		if err != nil {
-			for _, arg := range e.Args {
-				tainted, taintErr := exprSecretTainted(
-					arg,
-					"",
-					locals,
-					globals,
-					funcs,
-					types,
-					module,
-					imports,
-					analysis,
-				)
-				if taintErr != nil {
-					return false, taintErr
-				}
-				if tainted {
-					return false, privacyDiagnosticf(e.At, (("secret-tainted value cannot be passed " +
-						"through unknown ") +
-						"callback target '%s'"), e.Name)
-				}
-			}
-			return false, nil
+		resolved := e.Name
+		if builtin, ok := ResolveBuiltinAlias(resolved); ok {
+			resolved = builtin
+		} else if local, ok := locals[e.Name]; ok && local.FunctionTypeValue && local.FunctionValue != "" {
+			resolved = local.FunctionValue
+		} else if global, ok := globals[e.Name]; ok && global.FunctionTypeValue &&
+			!global.Mutable && global.FunctionValue != "" {
+			resolved = global.FunctionValue
+		} else if field, ok, fieldErr := resolveFunctionFieldCall(e.Name, locals); fieldErr != nil {
+			return false, fieldErr
+		} else if ok && field.FunctionValue != "" {
+			resolved = field.FunctionValue
+		} else if direct, resolveErr := resolveCheckedCallName(
+			e.Name,
+			funcs,
+			module,
+			imports,
+			e.At,
+		); resolveErr == nil {
+			resolved = direct
 		}
-		if resolved == "core.secret_unseal_i32" {
-			return true, nil
-		}
+		crossModuleCall := privacyCallCrossesModuleV1(resolved, imports)
 		taintedArgIndexes := make([]int, 0, len(e.Args))
+		argTainted := make([]bool, len(e.Args))
+		argPrivacySources := make([]map[int]struct{}, len(e.Args))
+		argPrivacyValues := make([]privacyStaticValueV1, len(e.Args))
 		for idx, arg := range e.Args {
 			tainted, err := exprSecretTainted(
 				arg,
@@ -2960,6 +3228,49 @@ func exprSecretTainted(
 			}
 			if tainted {
 				taintedArgIndexes = append(taintedArgIndexes, idx)
+				argTainted[idx] = true
+			}
+			sources, err := exprPrivacyParameterSourcesV1(
+				arg,
+				"",
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return false, err
+			}
+			argPrivacySources[idx] = sources
+			value, err := exprPrivacyStaticValueV1(
+				arg,
+				"",
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return false, err
+			}
+			argPrivacyValues[idx] = value
+		}
+		observableArgIndexes := observablePrivacyArgumentIndexesV1(resolved)
+		for _, idx := range observableArgIndexes {
+			if idx < 0 || idx >= len(argPrivacyValues) {
+				continue
+			}
+			if err := analysis.recordObservablePrivacyEffectV1(
+				argPrivacySources[idx],
+				argPrivacyValues[idx],
+			); err != nil {
+				return false, err
 			}
 		}
 		if len(taintedArgIndexes) > 0 {
@@ -2985,19 +3296,98 @@ func exprSecretTainted(
 				return true, nil
 			}
 			sig, ok := funcs[resolved]
-			if !ok {
-				return false, privacyDiagnosticf(e.At, (("secret-tainted value cannot be passed " +
-					"through unknown ") +
-					"callback target '%s'"), e.Name)
-			}
 			if analysis != nil {
 				for _, idx := range taintedArgIndexes {
-					if idx >= 0 && idx < len(sig.ParamNames) {
+					if ok && idx >= 0 && idx < len(sig.ParamNames) {
 						analysis.markFunctionParamSecretTaint(resolved, sig.ParamNames[idx])
 					}
 				}
 			}
-			return true, nil
+		}
+		if len(observableArgIndexes) > 0 && analysis.underSecretControl() {
+			return false, privacyDiagnosticf(
+				e.At,
+				"secret-controlled value cannot select observable core effect '%s'",
+				resolved,
+			)
+		}
+		summary, unknown, err := resolvePrivacyCallSummaryV1(
+			e,
+			locals,
+			globals,
+			funcs,
+			module,
+			imports,
+		)
+		if err != nil {
+			return false, err
+		}
+		if unknown {
+			var sources map[int]struct{}
+			for _, argSources := range argPrivacySources {
+				sources = mergePrivacyParameterSourceSetsV1(sources, argSources)
+			}
+			if err := analysis.recordObservablePrivacyEffectV1(
+				sources,
+				unknownDispatchPrivacyStaticValueV1(),
+			); err != nil {
+				return false, err
+			}
+			if len(taintedArgIndexes) > 0 && (summary == nil || crossModuleCall) {
+				return false, privacyDiagnosticf(
+					e.At,
+					"secret-tainted value cannot be passed through unknown callback target '%s'",
+					e.Name,
+				)
+			}
+			return false, nil
+		}
+		if summary != nil {
+			if summary.HasObservableEffects {
+				effectSources := map[int]struct{}(nil)
+				effectValue := privacyStaticValueFromContractV1(summary.ObservableEffects)
+				effectTainted := false
+				for _, source := range summary.ObservableEffects.ParameterSources {
+					if source < 0 || source >= len(argPrivacyValues) {
+						continue
+					}
+					effectSources = mergePrivacyParameterSourceSetsV1(
+						effectSources,
+						argPrivacySources[source],
+					)
+					effectValue, err = joinPrivacyStaticValuesV1(
+						effectValue,
+						argPrivacyValues[source],
+					)
+					if err != nil {
+						return false, err
+					}
+					effectTainted = effectTainted || argTainted[source]
+				}
+				if crossModuleCall && (effectTainted || analysis.underSecretControl()) {
+					return false, privacyDiagnosticf(
+						e.At,
+						"secret-tainted value cannot reach observable effect through call '%s'",
+						e.Name,
+					)
+				}
+				if err := analysis.recordObservablePrivacyEffectV1(
+					effectSources,
+					effectValue,
+				); err != nil {
+					return false, err
+				}
+			}
+			if summary.Result.Class == semanticsmodel.PrivacyClassSecretV1 ||
+				(summary.Result.Class == semanticsmodel.PrivacyClassCredentialV1 &&
+					summary.Result.Provenance != semanticsmodel.PrivacyUnknownDispatchProvenanceV1) {
+				return true, nil
+			}
+			for _, source := range summary.Result.ParameterSources {
+				if source >= 0 && source < len(argTainted) && argTainted[source] {
+					return true, nil
+				}
+			}
 		}
 		if analysis !=
 			nil &&
@@ -3129,6 +3519,822 @@ func exprSecretTainted(
 	return false, nil
 }
 
+func bindInitialFunctionPrivacySummariesV1(funcs map[string]FuncSig) error {
+	names := make([]string, 0, len(funcs))
+	for name := range funcs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		sig := funcs[name]
+		if sig.Privacy != nil {
+			if err := semanticsmodel.ValidateFunctionPrivacySummaryV1(
+				*sig.Privacy,
+				len(sig.ParamTypes),
+			); err != nil {
+				return fmt.Errorf("%s privacy summary: %w", name, err)
+			}
+			continue
+		}
+		summary, err := semanticsmodel.CanonicalFunctionPrivacySummaryV1(name, sig)
+		if err != nil {
+			return fmt.Errorf("%s privacy summary: %w", name, err)
+		}
+		sig.Privacy = &summary
+		funcs[name] = sig
+	}
+	return nil
+}
+
+func deriveAnalyzedFunctionPrivacySummaryV1(
+	name string,
+	sig FuncSig,
+	analysis *functionAnalysisState,
+) (semanticsmodel.FunctionPrivacySummaryV1, error) {
+	if analysis == nil {
+		return semanticsmodel.CanonicalFunctionPrivacySummaryV1(name, sig)
+	}
+	var summary semanticsmodel.FunctionPrivacySummaryV1
+	if sig.Privacy != nil {
+		summary = *sig.Privacy
+		summary.Parameters = append(
+			[]semanticsmodel.PrivacyValueContractV1(nil),
+			sig.Privacy.Parameters...,
+		)
+		summary.Result.Flags = append([]string(nil), sig.Privacy.Result.Flags...)
+		summary.Result.ParameterSources = append(
+			[]int(nil),
+			sig.Privacy.Result.ParameterSources...,
+		)
+		summary.Throws.Flags = append([]string(nil), sig.Privacy.Throws.Flags...)
+		summary.Throws.ParameterSources = append(
+			[]int(nil),
+			sig.Privacy.Throws.ParameterSources...,
+		)
+		summary.ObservableEffects.Flags = append(
+			[]string(nil),
+			sig.Privacy.ObservableEffects.Flags...,
+		)
+		summary.ObservableEffects.ParameterSources = append(
+			[]int(nil),
+			sig.Privacy.ObservableEffects.ParameterSources...,
+		)
+	}
+	resultSources := mergePrivacyParameterSourceSlicesV1(
+		summary.Result.ParameterSources,
+		privacyParameterSourceSliceV1(analysis.returnPrivacyParameterSources),
+	)
+	throwSources := mergePrivacyParameterSourceSlicesV1(
+		summary.Throws.ParameterSources,
+		privacyParameterSourceSliceV1(analysis.throwPrivacyParameterSources),
+	)
+	observableSources := mergePrivacyParameterSourceSlicesV1(
+		summary.ObservableEffects.ParameterSources,
+		privacyParameterSourceSliceV1(analysis.observablePrivacyParameterSources),
+	)
+	summary.Result.ParameterSources = resultSources
+	summary.Throws.ParameterSources = throwSources
+	summary.ObservableEffects.ParameterSources = observableSources
+	if analysis.returnPrivacyValueSet {
+		summary.Result.Class = maxPrivacyClassNameV1(
+			summary.Result.Class,
+			analysis.returnPrivacyValue.Class,
+		)
+		if analysis.returnPrivacyValue.PurposeMask != "" {
+			mask, err := semanticsmodel.IntersectPrivacyPurposeMasksV1(
+				summary.Result.PurposeMask,
+				analysis.returnPrivacyValue.PurposeMask,
+			)
+			if err != nil {
+				return semanticsmodel.FunctionPrivacySummaryV1{}, err
+			}
+			summary.Result.PurposeMask = mask
+		}
+		summary.Result.Flags = append(
+			summary.Result.Flags,
+			analysis.returnPrivacyValue.Flags...,
+		)
+		if analysis.returnPrivacyValue.UnknownDispatch {
+			summary.Result.Class = semanticsmodel.PrivacyClassCredentialV1
+			summary.Result.PurposeMask = semanticsmodel.PrivacyNoPurposesV1
+			summary.Result.Provenance = semanticsmodel.PrivacyUnknownDispatchProvenanceV1
+			summary.Result.ParameterSources = []int{}
+			summary.Result.Flags = append(summary.Result.Flags, "DYNAMIC")
+		}
+	}
+	if analysis.throwPrivacyValueSet {
+		summary.Throws.Class = maxPrivacyClassNameV1(
+			summary.Throws.Class,
+			analysis.throwPrivacyValue.Class,
+		)
+		if analysis.throwPrivacyValue.PurposeMask != "" {
+			mask, err := semanticsmodel.IntersectPrivacyPurposeMasksV1(
+				summary.Throws.PurposeMask,
+				analysis.throwPrivacyValue.PurposeMask,
+			)
+			if err != nil {
+				return semanticsmodel.FunctionPrivacySummaryV1{}, err
+			}
+			summary.Throws.PurposeMask = mask
+		}
+		summary.Throws.Flags = append(
+			summary.Throws.Flags,
+			analysis.throwPrivacyValue.Flags...,
+		)
+		if analysis.throwPrivacyValue.UnknownDispatch {
+			summary.Throws.Class = semanticsmodel.PrivacyClassCredentialV1
+			summary.Throws.PurposeMask = semanticsmodel.PrivacyNoPurposesV1
+			summary.Throws.Provenance = semanticsmodel.PrivacyUnknownDispatchProvenanceV1
+			summary.Throws.ParameterSources = []int{}
+			summary.Throws.Flags = append(summary.Throws.Flags, "DYNAMIC")
+		}
+	}
+	if analysis.observablePrivacyValueSet {
+		summary.HasObservableEffects = true
+		summary.ObservableEffects.Class = maxPrivacyClassNameV1(
+			summary.ObservableEffects.Class,
+			analysis.observablePrivacyValue.Class,
+		)
+		if analysis.observablePrivacyValue.PurposeMask != "" {
+			mask, err := semanticsmodel.IntersectPrivacyPurposeMasksV1(
+				summary.ObservableEffects.PurposeMask,
+				analysis.observablePrivacyValue.PurposeMask,
+			)
+			if err != nil {
+				return semanticsmodel.FunctionPrivacySummaryV1{}, err
+			}
+			summary.ObservableEffects.PurposeMask = mask
+		}
+		summary.ObservableEffects.Flags = append(
+			summary.ObservableEffects.Flags,
+			analysis.observablePrivacyValue.Flags...,
+		)
+	}
+	if analysis.returnSecretTaint && len(resultSources) == 0 {
+		summary.Result.Class = maxPrivacyClassNameV1(
+			summary.Result.Class,
+			semanticsmodel.PrivacyClassSecretV1,
+		)
+	}
+	if analysis.throwSecretTaint && len(throwSources) == 0 {
+		summary.Throws.Class = maxPrivacyClassNameV1(
+			summary.Throws.Class,
+			semanticsmodel.PrivacyClassSecretV1,
+		)
+	}
+	if analysis.returnPrivacyImplicit {
+		summary.Result.Flags = append(summary.Result.Flags, "IMPLICIT_FLOW")
+	}
+	if analysis.throwPrivacyImplicit {
+		summary.Throws.Flags = append(summary.Throws.Flags, "IMPLICIT_FLOW")
+	}
+	if analysis.privacyUnknownDispatch {
+		summary.UnknownDispatch = true
+	}
+	sig.Privacy = &summary
+	return semanticsmodel.CanonicalFunctionPrivacySummaryV1(name, sig)
+}
+
+func mergePrivacyParameterSourceSlicesV1(sets ...[]int) []int {
+	merged := make(map[int]struct{})
+	for _, sources := range sets {
+		for _, source := range sources {
+			merged[source] = struct{}{}
+		}
+	}
+	return privacyParameterSourceSliceV1(merged)
+}
+
+func maxPrivacyClassNameV1(left, right string) string {
+	rank := func(class string) int {
+		switch class {
+		case semanticsmodel.PrivacyClassPublicV1:
+			return 0
+		case semanticsmodel.PrivacyClassInternalV1:
+			return 1
+		case semanticsmodel.PrivacyClassSensitiveV1:
+			return 2
+		case semanticsmodel.PrivacyClassSecretV1:
+			return 3
+		case semanticsmodel.PrivacyClassCredentialV1:
+			return 4
+		default:
+			return -1
+		}
+	}
+	if rank(right) > rank(left) {
+		return right
+	}
+	return left
+}
+
+type privacyStaticValueV1 struct {
+	Class           string
+	PurposeMask     string
+	Flags           []string
+	UnknownDispatch bool
+}
+
+func privacyStaticValueForTypeV1(typeName string) privacyStaticValueV1 {
+	class := semanticsmodel.PrivacyClassPublicV1
+	if strings.Contains(strings.ToLower(strings.TrimSpace(typeName)), "secret.") {
+		class = semanticsmodel.PrivacyClassSecretV1
+	}
+	return privacyStaticValueV1{
+		Class:       class,
+		PurposeMask: semanticsmodel.PrivacyAllProductionPurposesV1,
+	}
+}
+
+func privacyStaticValueFromContractV1(
+	value semanticsmodel.PrivacyValueContractV1,
+) privacyStaticValueV1 {
+	return privacyStaticValueV1{
+		Class:           value.Class,
+		PurposeMask:     value.PurposeMask,
+		Flags:           append([]string(nil), value.Flags...),
+		UnknownDispatch: value.Provenance == semanticsmodel.PrivacyUnknownDispatchProvenanceV1,
+	}
+}
+
+func unknownDispatchPrivacyStaticValueV1() privacyStaticValueV1 {
+	return privacyStaticValueV1{
+		Class:           semanticsmodel.PrivacyClassCredentialV1,
+		PurposeMask:     semanticsmodel.PrivacyNoPurposesV1,
+		Flags:           []string{"DYNAMIC"},
+		UnknownDispatch: true,
+	}
+}
+
+func joinPrivacyStaticValuesV1(
+	values ...privacyStaticValueV1,
+) (privacyStaticValueV1, error) {
+	out := privacyStaticValueForTypeV1("")
+	flags := make(map[string]struct{})
+	for _, value := range values {
+		if value.Class == "" {
+			value.Class = semanticsmodel.PrivacyClassPublicV1
+		}
+		if value.PurposeMask == "" {
+			value.PurposeMask = semanticsmodel.PrivacyAllProductionPurposesV1
+		}
+		out.Class = maxPrivacyClassNameV1(out.Class, value.Class)
+		mask, err := semanticsmodel.IntersectPrivacyPurposeMasksV1(
+			out.PurposeMask,
+			value.PurposeMask,
+		)
+		if err != nil {
+			return privacyStaticValueV1{}, err
+		}
+		out.PurposeMask = mask
+		out.UnknownDispatch = out.UnknownDispatch || value.UnknownDispatch
+		for _, flag := range value.Flags {
+			flags[flag] = struct{}{}
+		}
+	}
+	out.Flags = make([]string, 0, len(flags))
+	for flag := range flags {
+		out.Flags = append(out.Flags, flag)
+	}
+	sort.Strings(out.Flags)
+	return out, nil
+}
+
+func withPrivacyStaticFlagV1(value privacyStaticValueV1, flag string) privacyStaticValueV1 {
+	for _, existing := range value.Flags {
+		if existing == flag {
+			return value
+		}
+	}
+	value.Flags = append(value.Flags, flag)
+	sort.Strings(value.Flags)
+	return value
+}
+
+func resolvePrivacyCallSummaryV1(
+	call *frontend.CallExpr,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
+	module string,
+	imports map[string]string,
+) (*semanticsmodel.FunctionPrivacySummaryV1, bool, error) {
+	if call == nil {
+		return nil, false, nil
+	}
+	resolveSig := func(symbol string) (*semanticsmodel.FunctionPrivacySummaryV1, bool) {
+		sig, ok := funcs[symbol]
+		if !ok || sig.Privacy == nil {
+			return nil, true
+		}
+		summary := *sig.Privacy
+		return &summary, summary.UnknownDispatch
+	}
+	if local, ok := locals[call.Name]; ok && local.FunctionTypeValue {
+		if local.FunctionValue == "" {
+			return nil, true, nil
+		}
+		summary, unknown := resolveSig(local.FunctionValue)
+		return summary, unknown, nil
+	}
+	if global, ok := globals[call.Name]; ok && global.FunctionTypeValue {
+		if global.Mutable || global.FunctionValue == "" {
+			return nil, true, nil
+		}
+		summary, unknown := resolveSig(global.FunctionValue)
+		return summary, unknown, nil
+	}
+	if field, ok, err := resolveFunctionFieldCall(call.Name, locals); err != nil {
+		return nil, false, err
+	} else if ok {
+		if field.FunctionValue == "" {
+			return nil, true, nil
+		}
+		summary, unknown := resolveSig(field.FunctionValue)
+		return summary, unknown, nil
+	}
+	resolved, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)
+	if err != nil {
+		return nil, false, nil
+	}
+	if strings.HasPrefix(resolved, "core.") {
+		return nil, false, nil
+	}
+	summary, unknown := resolveSig(resolved)
+	return summary, unknown, nil
+}
+
+func exprPrivacyStaticValueV1(
+	expr frontend.Expr,
+	exprType string,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+	analysis *functionAnalysisState,
+) (privacyStaticValueV1, error) {
+	if expr == nil {
+		return privacyStaticValueForTypeV1(exprType), nil
+	}
+	recurse := func(value frontend.Expr, valueType string) (privacyStaticValueV1, error) {
+		return exprPrivacyStaticValueV1(
+			value,
+			valueType,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+			analysis,
+		)
+	}
+	joinExprs := func(values []frontend.Expr) (privacyStaticValueV1, error) {
+		out := privacyStaticValueForTypeV1(exprType)
+		for _, value := range values {
+			item, err := recurse(value, "")
+			if err != nil {
+				return privacyStaticValueV1{}, err
+			}
+			out, err = joinPrivacyStaticValuesV1(out, item)
+			if err != nil {
+				return privacyStaticValueV1{}, err
+			}
+		}
+		return out, nil
+	}
+
+	switch value := expr.(type) {
+	case *frontend.IdentExpr:
+		if analysis != nil {
+			if stored, ok := analysis.privacyValues[value.Name]; ok {
+				return stored, nil
+			}
+		}
+		if local, ok := locals[value.Name]; ok {
+			return privacyStaticValueForTypeV1(local.TypeName), nil
+		}
+		if global, ok := globals[value.Name]; ok {
+			return privacyStaticValueForTypeV1(global.TypeName), nil
+		}
+		return privacyStaticValueForTypeV1(exprType), nil
+	case *frontend.ClosureExpr:
+		var out privacyStaticValueV1
+		set := false
+		captures := value.Captures
+		if len(captures) == 0 && value.Decl != nil {
+			for name := range collectClosureCaptures(value.Decl, locals) {
+				capture, err := recurse(&frontend.IdentExpr{Name: name}, "")
+				if err != nil {
+					return privacyStaticValueV1{}, err
+				}
+				if !set {
+					out, set = capture, true
+				} else {
+					out, err = joinPrivacyStaticValuesV1(out, capture)
+					if err != nil {
+						return privacyStaticValueV1{}, err
+					}
+				}
+			}
+		} else {
+			for _, capture := range captures {
+				item, err := recurse(&frontend.IdentExpr{Name: capture.Name}, "")
+				if err != nil {
+					return privacyStaticValueV1{}, err
+				}
+				if !set {
+					out, set = item, true
+				} else {
+					out, err = joinPrivacyStaticValuesV1(out, item)
+					if err != nil {
+						return privacyStaticValueV1{}, err
+					}
+				}
+			}
+		}
+		if set {
+			return out, nil
+		}
+		return privacyStaticValueForTypeV1(exprType), nil
+	case *frontend.FieldAccessExpr:
+		return recurse(value.Base, "")
+	case *frontend.IndexExpr:
+		base, err := recurse(value.Base, "")
+		if err != nil {
+			return privacyStaticValueV1{}, err
+		}
+		index, err := recurse(value.Index, "")
+		if err != nil {
+			return privacyStaticValueV1{}, err
+		}
+		out, err := joinPrivacyStaticValuesV1(base, index)
+		return withPrivacyStaticFlagV1(out, "IMPLICIT_FLOW"), err
+	case *frontend.CallExpr:
+		args := make([]privacyStaticValueV1, len(value.Args))
+		for index, arg := range value.Args {
+			item, err := recurse(arg, "")
+			if err != nil {
+				return privacyStaticValueV1{}, err
+			}
+			args[index] = item
+		}
+		if value.Name == "core.consent_token" || value.Name == "consent_token" {
+			return privacyStaticValueForTypeV1(exprType), nil
+		}
+		if value.Name == "core.secret_seal_i32" || value.Name == "secret_seal_i32" ||
+			value.Name == "core.secret_unseal_i32" || value.Name == "secret_unseal_i32" {
+			out := privacyStaticValueForTypeV1("")
+			out.Class = semanticsmodel.PrivacyClassSecretV1
+			if len(args) > 0 {
+				var err error
+				out, err = joinPrivacyStaticValuesV1(out, args[0])
+				if err != nil {
+					return privacyStaticValueV1{}, err
+				}
+			}
+			return out, nil
+		}
+		if _, _, ok, err := resolveEnumCaseConstructorCall(
+			value,
+			types,
+			module,
+			imports,
+		); ok || err != nil {
+			if err != nil {
+				return privacyStaticValueV1{}, err
+			}
+			return joinPrivacyStaticValuesV1(args...)
+		}
+		if info, ok := types[exprType]; ok && info.Kind == TypeStruct && value.Name == exprType {
+			return joinPrivacyStaticValuesV1(args...)
+		}
+		summary, unknown, err := resolvePrivacyCallSummaryV1(
+			value,
+			locals,
+			globals,
+			funcs,
+			module,
+			imports,
+		)
+		if err != nil {
+			return privacyStaticValueV1{}, err
+		}
+		if unknown {
+			return unknownDispatchPrivacyStaticValueV1(), nil
+		}
+		if summary == nil {
+			return joinPrivacyStaticValuesV1(args...)
+		}
+		out := privacyStaticValueFromContractV1(summary.Result)
+		for _, source := range summary.Result.ParameterSources {
+			if source >= 0 && source < len(args) {
+				out, err = joinPrivacyStaticValuesV1(out, args[source])
+				if err != nil {
+					return privacyStaticValueV1{}, err
+				}
+			}
+		}
+		return out, nil
+	case *frontend.StructLitExpr:
+		values := make([]frontend.Expr, 0, len(value.Fields))
+		for _, field := range value.Fields {
+			values = append(values, field.Value)
+		}
+		return joinExprs(values)
+	case *frontend.UnaryExpr:
+		return recurse(value.X, exprType)
+	case *frontend.BinaryExpr:
+		left, err := recurse(value.Left, "")
+		if err != nil {
+			return privacyStaticValueV1{}, err
+		}
+		right, err := recurse(value.Right, "")
+		if err != nil {
+			return privacyStaticValueV1{}, err
+		}
+		return joinPrivacyStaticValuesV1(left, right)
+	case *frontend.TryExpr:
+		return recurse(value.X, exprType)
+	case *frontend.AwaitExpr:
+		return recurse(value.X, exprType)
+	case *frontend.MatchExpr:
+		out, err := recurse(value.Value, "")
+		if err != nil {
+			return privacyStaticValueV1{}, err
+		}
+		for _, matchCase := range value.Cases {
+			if matchCase.Guard != nil {
+				guard, err := recurse(matchCase.Guard, "")
+				if err != nil {
+					return privacyStaticValueV1{}, err
+				}
+				out, err = joinPrivacyStaticValuesV1(out, guard)
+				if err != nil {
+					return privacyStaticValueV1{}, err
+				}
+			}
+			item, err := recurse(matchCase.Value, exprType)
+			if err != nil {
+				return privacyStaticValueV1{}, err
+			}
+			out, err = joinPrivacyStaticValuesV1(out, item)
+			if err != nil {
+				return privacyStaticValueV1{}, err
+			}
+		}
+		return withPrivacyStaticFlagV1(out, "IMPLICIT_FLOW"), nil
+	case *frontend.CatchExpr:
+		out, err := recurse(value.Call, exprType)
+		if err != nil {
+			return privacyStaticValueV1{}, err
+		}
+		for _, catchCase := range value.Cases {
+			item, err := recurse(catchCase.Value, exprType)
+			if err != nil {
+				return privacyStaticValueV1{}, err
+			}
+			out, err = joinPrivacyStaticValuesV1(out, item)
+			if err != nil {
+				return privacyStaticValueV1{}, err
+			}
+		}
+		return out, nil
+	default:
+		return privacyStaticValueForTypeV1(exprType), nil
+	}
+}
+
+func exprPrivacyParameterSourcesV1(
+	expr frontend.Expr,
+	exprType string,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+	analysis *functionAnalysisState,
+) (map[int]struct{}, error) {
+	if expr == nil || analysis == nil {
+		return nil, nil
+	}
+	recurse := func(value frontend.Expr, valueType string) (map[int]struct{}, error) {
+		return exprPrivacyParameterSourcesV1(
+			value,
+			valueType,
+			locals,
+			globals,
+			funcs,
+			types,
+			module,
+			imports,
+			analysis,
+		)
+	}
+	mergeExprs := func(values []frontend.Expr) (map[int]struct{}, error) {
+		var out map[int]struct{}
+		for _, value := range values {
+			sources, err := recurse(value, "")
+			if err != nil {
+				return nil, err
+			}
+			out = mergePrivacyParameterSourceSetsV1(out, sources)
+		}
+		return out, nil
+	}
+
+	switch value := expr.(type) {
+	case *frontend.IdentExpr:
+		return analysis.localPrivacyParameterSourcesV1(value.Name), nil
+	case *frontend.ClosureExpr:
+		var out map[int]struct{}
+		captures := value.Captures
+		if len(captures) == 0 && value.Decl != nil {
+			for name := range collectClosureCaptures(value.Decl, locals) {
+				out = mergePrivacyParameterSourceSetsV1(
+					out,
+					analysis.localPrivacyParameterSourcesV1(name),
+				)
+			}
+			return out, nil
+		}
+		for _, capture := range captures {
+			out = mergePrivacyParameterSourceSetsV1(
+				out,
+				analysis.localPrivacyParameterSourcesV1(capture.Name),
+			)
+		}
+		return out, nil
+	case *frontend.FieldAccessExpr:
+		return recurse(value.Base, "")
+	case *frontend.IndexExpr:
+		base, err := recurse(value.Base, "")
+		if err != nil {
+			return nil, err
+		}
+		index, err := recurse(value.Index, "")
+		return mergePrivacyParameterSourceSetsV1(base, index), err
+	case *frontend.CallExpr:
+		argSources := make([]map[int]struct{}, len(value.Args))
+		var all map[int]struct{}
+		for index, arg := range value.Args {
+			sources, err := recurse(arg, "")
+			if err != nil {
+				return nil, err
+			}
+			argSources[index] = sources
+			all = mergePrivacyParameterSourceSetsV1(all, sources)
+		}
+		if value.Name == "core.consent_token" || value.Name == "consent_token" {
+			return nil, nil
+		}
+		if value.Name == "core.secret_seal_i32" || value.Name == "secret_seal_i32" ||
+			value.Name == "core.secret_unseal_i32" || value.Name == "secret_unseal_i32" {
+			if len(argSources) == 0 {
+				return nil, nil
+			}
+			return clonePrivacyParameterSourceSetV1(argSources[0]), nil
+		}
+		if _, _, ok, err := resolveEnumCaseConstructorCall(
+			value,
+			types,
+			module,
+			imports,
+		); ok || err != nil {
+			return all, err
+		}
+		if info, ok := types[exprType]; ok && info.Kind == TypeStruct && value.Name == exprType {
+			return all, nil
+		}
+		summary, unknown, err := resolvePrivacyCallSummaryV1(
+			value,
+			locals,
+			globals,
+			funcs,
+			module,
+			imports,
+		)
+		if err != nil {
+			return nil, err
+		}
+		if unknown {
+			return nil, nil
+		}
+		if summary == nil {
+			return all, nil
+		}
+		var out map[int]struct{}
+		for _, source := range summary.Result.ParameterSources {
+			if source >= 0 && source < len(argSources) {
+				out = mergePrivacyParameterSourceSetsV1(out, argSources[source])
+			}
+		}
+		return out, nil
+	case *frontend.StructLitExpr:
+		values := make([]frontend.Expr, 0, len(value.Fields))
+		for _, field := range value.Fields {
+			values = append(values, field.Value)
+		}
+		return mergeExprs(values)
+	case *frontend.UnaryExpr:
+		return recurse(value.X, "")
+	case *frontend.BinaryExpr:
+		left, err := recurse(value.Left, "")
+		if err != nil {
+			return nil, err
+		}
+		right, err := recurse(value.Right, "")
+		return mergePrivacyParameterSourceSetsV1(left, right), err
+	case *frontend.TryExpr:
+		return recurse(value.X, exprType)
+	case *frontend.AwaitExpr:
+		return recurse(value.X, exprType)
+	case *frontend.MatchExpr:
+		out, err := recurse(value.Value, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, matchCase := range value.Cases {
+			if matchCase.Guard != nil {
+				guard, err := recurse(matchCase.Guard, "")
+				if err != nil {
+					return nil, err
+				}
+				out = mergePrivacyParameterSourceSetsV1(out, guard)
+			}
+			caseSources, err := recurse(matchCase.Value, exprType)
+			if err != nil {
+				return nil, err
+			}
+			out = mergePrivacyParameterSourceSetsV1(out, caseSources)
+		}
+		return out, nil
+	case *frontend.CatchExpr:
+		out, err := recurse(value.Call, exprType)
+		if err != nil {
+			return nil, err
+		}
+		for _, catchCase := range value.Cases {
+			caseSources, err := recurse(catchCase.Value, exprType)
+			if err != nil {
+				return nil, err
+			}
+			out = mergePrivacyParameterSourceSetsV1(out, caseSources)
+		}
+		return out, nil
+	default:
+		return nil, nil
+	}
+}
+
+func recordObservablePrivacyExprV1(
+	expr frontend.Expr,
+	exprType string,
+	locals map[string]LocalInfo,
+	globals map[string]GlobalInfo,
+	funcs map[string]FuncSig,
+	types map[string]*TypeInfo,
+	module string,
+	imports map[string]string,
+	analysis *functionAnalysisState,
+) error {
+	if analysis == nil {
+		return nil
+	}
+	sources, err := exprPrivacyParameterSourcesV1(
+		expr,
+		exprType,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+		analysis,
+	)
+	if err != nil {
+		return err
+	}
+	value, err := exprPrivacyStaticValueV1(
+		expr,
+		exprType,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+		analysis,
+	)
+	if err != nil {
+		return err
+	}
+	return analysis.recordObservablePrivacyEffectV1(sources, value)
+}
+
 func actorMailboxSendHasSecretPayload(resolved string, taintedArgIndexes []int) bool {
 	for _, idx := range taintedArgIndexes {
 		switch resolved {
@@ -3185,26 +4391,62 @@ func mmioWriteHasSecretPayload(resolved string, taintedArgIndexes []int) bool {
 	return false
 }
 
+func observablePrivacyArgumentIndexesV1(resolved string) []int {
+	switch resolved {
+	case "core.send", "core.send_typed":
+		return []int{1}
+	case "core.send_msg":
+		return []int{1, 2}
+	case "core.store_i32", "core.store_u8", "core.store_ptr":
+		return []int{1}
+	case "core.sleep_ms", "core.sleep_until":
+		return []int{0}
+	case "core.mmio_write_i32":
+		return []int{1}
+	default:
+		return nil
+	}
+}
+
+func privacyCallCrossesModuleV1(resolved string, imports map[string]string) bool {
+	for _, importedModule := range imports {
+		if resolved == importedModule || strings.HasPrefix(resolved, importedModule+".") {
+			return true
+		}
+	}
+	return false
+}
+
 func bindPatternSecretTaintLocals(
 	pattern frontend.Expr,
 	fallbackName string,
 	tainted bool,
+	privacySources map[int]struct{},
+	privacyValue privacyStaticValueV1,
 	analysis *functionAnalysisState,
 ) {
-	if !tainted || analysis == nil {
+	if analysis == nil {
 		return
 	}
 	if fallbackName != "" {
-		analysis.setLocalSecretTaint(fallbackName, true)
+		analysis.setLocalSecretTaint(fallbackName, tainted)
+		analysis.setLocalPrivacyParameterSourcesV1(fallbackName, privacySources)
+		analysis.setLocalPrivacyValueV1(fallbackName, privacyValue)
 	}
 	switch p := pattern.(type) {
 	case *frontend.IdentExpr:
-		analysis.setLocalSecretTaint(p.Name, true)
+		analysis.setLocalSecretTaint(p.Name, tainted)
+		analysis.setLocalPrivacyParameterSourcesV1(p.Name, privacySources)
+		analysis.setLocalPrivacyValueV1(p.Name, privacyValue)
 	case *frontend.SomePatternExpr:
-		analysis.setLocalSecretTaint(p.Name, true)
+		analysis.setLocalSecretTaint(p.Name, tainted)
+		analysis.setLocalPrivacyParameterSourcesV1(p.Name, privacySources)
+		analysis.setLocalPrivacyValueV1(p.Name, privacyValue)
 	case *frontend.EnumCasePatternExpr:
 		for _, binding := range p.Bindings {
-			analysis.setLocalSecretTaint(binding, true)
+			analysis.setLocalSecretTaint(binding, tainted)
+			analysis.setLocalPrivacyParameterSourcesV1(binding, privacySources)
+			analysis.setLocalPrivacyValueV1(binding, privacyValue)
 		}
 	}
 }
@@ -4077,6 +5319,22 @@ type functionAnalysisState struct {
 	returnEnumPayloadFields             map[string]FunctionFieldInfo
 	borrowedReturnOwner                 string
 	secretTaint                         map[string]bool
+	privacyParameterSources             map[string]map[int]struct{}
+	privacyValues                       map[string]privacyStaticValueV1
+	returnPrivacyParameterSources       map[int]struct{}
+	throwPrivacyParameterSources        map[int]struct{}
+	observablePrivacyParameterSources   map[int]struct{}
+	privacyControlSources               map[int]struct{}
+	privacyControlValue                 privacyStaticValueV1
+	returnPrivacyValue                  privacyStaticValueV1
+	throwPrivacyValue                   privacyStaticValueV1
+	observablePrivacyValue              privacyStaticValueV1
+	returnPrivacyValueSet               bool
+	throwPrivacyValueSet                bool
+	observablePrivacyValueSet           bool
+	privacyUnknownDispatch              bool
+	returnPrivacyImplicit               bool
+	throwPrivacyImplicit                bool
 	surfaceFramePixels                  map[string]string
 	currentFuncName                     string
 	funcReturnSecretTaint               map[string]bool
@@ -4086,7 +5344,9 @@ type functionAnalysisState struct {
 	rejectSecretReturn                  bool
 	exportedFuncName                    string
 	returnSecretTaint                   bool
+	throwSecretTaint                    bool
 	secretControlDepth                  int
+	privacyControlDepth                 int
 	surfacePresentedFrames              map[string]frontend.Position
 	surfaceFrameOwners                  map[string]string
 	surfaceHandleOwners                 map[string]string
@@ -4102,15 +5362,22 @@ func newFunctionAnalysisState(
 	types map[string]*TypeInfo,
 ) *functionAnalysisState {
 	analysis := &functionAnalysisState{
-		secretTaint:           make(map[string]bool),
-		currentFuncName:       fullName,
-		funcReturnSecretTaint: returnSecretTaint,
-		funcParamSecretTaint:  paramSecretTaint,
-		allowSecretReturn:     policy.hasPrivacy,
-		rejectSecretReturn:    fn.ExportName != "",
-		exportedFuncName:      fn.Name,
+		secretTaint:                       make(map[string]bool),
+		privacyParameterSources:           make(map[string]map[int]struct{}),
+		privacyValues:                     make(map[string]privacyStaticValueV1),
+		returnPrivacyParameterSources:     make(map[int]struct{}),
+		throwPrivacyParameterSources:      make(map[int]struct{}),
+		observablePrivacyParameterSources: make(map[int]struct{}),
+		currentFuncName:                   fullName,
+		funcReturnSecretTaint:             returnSecretTaint,
+		funcParamSecretTaint:              paramSecretTaint,
+		allowSecretReturn:                 policy.hasPrivacy,
+		rejectSecretReturn:                fn.ExportName != "",
+		exportedFuncName:                  fn.Name,
 	}
-	for _, param := range fn.Params {
+	for index, param := range fn.Params {
+		analysis.privacyParameterSources[param.Name] = map[int]struct{}{index: {}}
+		analysis.privacyValues[param.Name] = privacyStaticValueForTypeV1(param.Type.Name)
 		if typeUsesSecret(param.Type.Name, types) {
 			analysis.secretTaint[param.Name] = true
 		}
@@ -4533,6 +5800,9 @@ func returnRegionSummaryForInterfaceExpr(
 		return nil, err
 	}
 	if !typesCompatibleWithNullPtr(returnType, tname, expr) {
+		if reason := scalarTypeMismatchReasonV1(returnType, tname); reason != "" {
+			return nil, fmt.Errorf("%s: %s", frontend.FormatPos(expr.Pos()), reason)
+		}
 		return nil, fmt.Errorf(
 			"%s: type mismatch: expected '%s', got '%s'",
 			frontend.FormatPos(expr.Pos()),
@@ -4762,6 +6032,223 @@ func (analysis *functionAnalysisState) setLocalSecretTaint(name string, tainted 
 	delete(analysis.secretTaint, name)
 }
 
+func (analysis *functionAnalysisState) localPrivacyParameterSourcesV1(
+	name string,
+) map[int]struct{} {
+	if analysis == nil || analysis.privacyParameterSources == nil {
+		return nil
+	}
+	return clonePrivacyParameterSourceSetV1(analysis.privacyParameterSources[name])
+}
+
+func (analysis *functionAnalysisState) addLocalPrivacyParameterSourcesV1(
+	name string,
+	sources map[int]struct{},
+) {
+	if analysis == nil || name == "" || len(sources) == 0 {
+		return
+	}
+	if analysis.privacyParameterSources == nil {
+		analysis.privacyParameterSources = make(map[string]map[int]struct{})
+	}
+	merged := analysis.privacyParameterSources[name]
+	if merged == nil {
+		merged = make(map[int]struct{}, len(sources))
+		analysis.privacyParameterSources[name] = merged
+	}
+	for source := range sources {
+		merged[source] = struct{}{}
+	}
+}
+
+func (analysis *functionAnalysisState) setLocalPrivacyParameterSourcesV1(
+	name string,
+	sources map[int]struct{},
+) {
+	if analysis == nil || name == "" {
+		return
+	}
+	if analysis.privacyParameterSources == nil {
+		analysis.privacyParameterSources = make(map[string]map[int]struct{})
+	}
+	analysis.privacyParameterSources[name] = mergePrivacyParameterSourceSetsV1(
+		analysis.privacyParameterSources[name],
+		sources,
+	)
+}
+
+func (analysis *functionAnalysisState) setLocalPrivacyValueV1(
+	name string,
+	value privacyStaticValueV1,
+) {
+	if analysis == nil || name == "" {
+		return
+	}
+	if analysis.privacyValues == nil {
+		analysis.privacyValues = make(map[string]privacyStaticValueV1)
+	}
+	if existing, ok := analysis.privacyValues[name]; ok {
+		joined, err := joinPrivacyStaticValuesV1(existing, value)
+		if err != nil {
+			analysis.privacyValues[name] = unknownDispatchPrivacyStaticValueV1()
+			return
+		}
+		value = joined
+	}
+	analysis.privacyValues[name] = value
+}
+
+func (analysis *functionAnalysisState) recordReturnPrivacyValueV1(
+	value privacyStaticValueV1,
+) error {
+	if analysis == nil {
+		return nil
+	}
+	if !analysis.returnPrivacyValueSet {
+		analysis.returnPrivacyValue = value
+		analysis.returnPrivacyValueSet = true
+		return nil
+	}
+	joined, err := joinPrivacyStaticValuesV1(analysis.returnPrivacyValue, value)
+	if err != nil {
+		return err
+	}
+	analysis.returnPrivacyValue = joined
+	return nil
+}
+
+func (analysis *functionAnalysisState) recordThrowPrivacyValueV1(
+	value privacyStaticValueV1,
+) error {
+	if analysis == nil {
+		return nil
+	}
+	if !analysis.throwPrivacyValueSet {
+		analysis.throwPrivacyValue = value
+		analysis.throwPrivacyValueSet = true
+		return nil
+	}
+	joined, err := joinPrivacyStaticValuesV1(analysis.throwPrivacyValue, value)
+	if err != nil {
+		return err
+	}
+	analysis.throwPrivacyValue = joined
+	return nil
+}
+
+func (analysis *functionAnalysisState) recordObservablePrivacyEffectV1(
+	sources map[int]struct{},
+	value privacyStaticValueV1,
+) error {
+	if analysis == nil {
+		return nil
+	}
+	if analysis.observablePrivacyParameterSources == nil {
+		analysis.observablePrivacyParameterSources = make(map[int]struct{})
+	}
+	if analysis.underPrivacyControlV1() {
+		sources = mergePrivacyParameterSourceSetsV1(
+			sources,
+			analysis.privacyControlSources,
+		)
+		joined, err := joinPrivacyStaticValuesV1(value, analysis.privacyControlValue)
+		if err != nil {
+			return err
+		}
+		value = withPrivacyStaticFlagV1(joined, "IMPLICIT_FLOW")
+	}
+	for source := range sources {
+		analysis.observablePrivacyParameterSources[source] = struct{}{}
+	}
+	if !analysis.observablePrivacyValueSet {
+		analysis.observablePrivacyValue = value
+		analysis.observablePrivacyValueSet = true
+	} else {
+		joined, err := joinPrivacyStaticValuesV1(analysis.observablePrivacyValue, value)
+		if err != nil {
+			return err
+		}
+		analysis.observablePrivacyValue = joined
+	}
+	if value.UnknownDispatch {
+		analysis.privacyUnknownDispatch = true
+	}
+	return nil
+}
+
+func (analysis *functionAnalysisState) recordReturnPrivacySourcesV1(
+	sources map[int]struct{},
+	implicit bool,
+) {
+	if analysis == nil {
+		return
+	}
+	for source := range sources {
+		analysis.returnPrivacyParameterSources[source] = struct{}{}
+	}
+	if implicit {
+		analysis.returnPrivacyImplicit = true
+		for source := range analysis.privacyControlSources {
+			analysis.returnPrivacyParameterSources[source] = struct{}{}
+		}
+	}
+}
+
+func (analysis *functionAnalysisState) recordThrowPrivacySourcesV1(
+	sources map[int]struct{},
+	implicit bool,
+) {
+	if analysis == nil {
+		return
+	}
+	for source := range sources {
+		analysis.throwPrivacyParameterSources[source] = struct{}{}
+	}
+	if implicit {
+		analysis.throwPrivacyImplicit = true
+		for source := range analysis.privacyControlSources {
+			analysis.throwPrivacyParameterSources[source] = struct{}{}
+		}
+	}
+}
+
+func clonePrivacyParameterSourceSetV1(
+	sources map[int]struct{},
+) map[int]struct{} {
+	if len(sources) == 0 {
+		return nil
+	}
+	out := make(map[int]struct{}, len(sources))
+	for source := range sources {
+		out[source] = struct{}{}
+	}
+	return out
+}
+
+func mergePrivacyParameterSourceSetsV1(
+	sets ...map[int]struct{},
+) map[int]struct{} {
+	var out map[int]struct{}
+	for _, sources := range sets {
+		for source := range sources {
+			if out == nil {
+				out = make(map[int]struct{})
+			}
+			out[source] = struct{}{}
+		}
+	}
+	return out
+}
+
+func privacyParameterSourceSliceV1(sources map[int]struct{}) []int {
+	out := make([]int, 0, len(sources))
+	for source := range sources {
+		out = append(out, source)
+	}
+	sort.Ints(out)
+	return out
+}
+
 func (analysis *functionAnalysisState) localSurfaceFramePixels(name string) bool {
 	_, ok := analysis.localSurfaceFramePixelsSource(name)
 	return ok
@@ -4908,16 +6395,56 @@ func (analysis *functionAnalysisState) underSecretControl() bool {
 	return analysis != nil && analysis.secretControlDepth > 0
 }
 
+func (analysis *functionAnalysisState) underPrivacyControlV1() bool {
+	return analysis != nil && analysis.privacyControlDepth > 0
+}
+
 func (analysis *functionAnalysisState) withSecretControl(
 	tainted bool,
 	fn func() error,
 ) error {
-	if analysis == nil || !tainted {
+	return analysis.withSecretControlSourcesV1(
+		tainted,
+		nil,
+		privacyStaticValueForTypeV1(""),
+		fn,
+	)
+}
+
+func (analysis *functionAnalysisState) withSecretControlSourcesV1(
+	tainted bool,
+	sources map[int]struct{},
+	value privacyStaticValueV1,
+	fn func() error,
+) error {
+	privacyControlled := value.Class != "" &&
+		value.Class != semanticsmodel.PrivacyClassPublicV1
+	privacyControlled = privacyControlled || len(sources) > 0 || value.UnknownDispatch
+	if analysis == nil || (!tainted && !privacyControlled) {
 		return fn()
 	}
-	analysis.secretControlDepth++
+	savedSources := clonePrivacyParameterSourceSetV1(analysis.privacyControlSources)
+	savedValue := analysis.privacyControlValue
+	analysis.privacyControlSources = mergePrivacyParameterSourceSetsV1(
+		analysis.privacyControlSources,
+		sources,
+	)
+	joined, err := joinPrivacyStaticValuesV1(analysis.privacyControlValue, value)
+	if err != nil {
+		return err
+	}
+	analysis.privacyControlValue = withPrivacyStaticFlagV1(joined, "IMPLICIT_FLOW")
+	analysis.privacyControlDepth++
+	if tainted {
+		analysis.secretControlDepth++
+	}
 	defer func() {
-		analysis.secretControlDepth--
+		analysis.privacyControlDepth--
+		if tainted {
+			analysis.secretControlDepth--
+		}
+		analysis.privacyControlSources = savedSources
+		analysis.privacyControlValue = savedValue
 	}()
 	return fn()
 }
@@ -5486,6 +7013,9 @@ func refreshCompositeSlotLayouts(types map[string]*TypeInfo) error {
 					}
 				}
 				slotCount := 1 + maxPayloadSlots
+				if info.Name == rawFreeResultTypeName {
+					slotCount = 6
+				}
 				if info.SlotCount != slotCount {
 					info.SlotCount = slotCount
 					changed = true
@@ -5597,14 +7127,15 @@ func injectActorStateLocals(
 			return fmt.Errorf("duplicate local '%s'", name)
 		}
 		locals[name] = LocalInfo{
-			Base:           -1,
-			SlotCount:      1,
-			TypeName:       field.TypeName,
-			Mutable:        field.Mutable,
-			Const:          field.Const,
-			ActorField:     true,
-			ActorFieldSlot: field.Slot,
-			ActorFieldInit: field.Init,
+			Base:                -1,
+			SlotCount:           field.Slots,
+			TypeName:            field.TypeName,
+			Mutable:             field.Mutable,
+			Const:               field.Const,
+			ActorField:          true,
+			ActorFieldSlot:      field.Slot,
+			ActorFieldInit:      field.Init,
+			ActorFieldInitSlots: append([]int32(nil), field.InitSlots...),
 		}
 		if scopes != nil && scopes.localScopes != nil {
 			scopes.localScopes[name] = regionNone
@@ -6113,6 +7644,72 @@ type semanticInterproceduralFunction struct {
 	interfaceModule bool
 	imports         map[string]string
 	globals         map[string]GlobalInfo
+}
+
+type semanticCallSnapshotV1 struct {
+	name      string
+	args      []frontend.Expr
+	argLabels []string
+}
+
+func captureSemanticCallSnapshotsV1(
+	stmts []frontend.Stmt,
+) map[*frontend.CallExpr]semanticCallSnapshotV1 {
+	out := make(map[*frontend.CallExpr]semanticCallSnapshotV1)
+	visited := make(map[uintptr]struct{})
+	var walk func(reflect.Value)
+	walk = func(value reflect.Value) {
+		if !value.IsValid() {
+			return
+		}
+		switch value.Kind() {
+		case reflect.Interface:
+			if !value.IsNil() {
+				walk(value.Elem())
+			}
+		case reflect.Pointer:
+			if value.IsNil() {
+				return
+			}
+			pointer := value.Pointer()
+			if _, ok := visited[pointer]; ok {
+				return
+			}
+			visited[pointer] = struct{}{}
+			if value.Type() == reflect.TypeOf((*frontend.CallExpr)(nil)) {
+				call := value.Interface().(*frontend.CallExpr)
+				out[call] = semanticCallSnapshotV1{
+					name:      call.Name,
+					args:      append([]frontend.Expr(nil), call.Args...),
+					argLabels: append([]string(nil), call.ArgLabels...),
+				}
+			}
+			walk(value.Elem())
+		case reflect.Struct:
+			for index := 0; index < value.NumField(); index++ {
+				field := value.Field(index)
+				if field.CanInterface() {
+					walk(field)
+				}
+			}
+		case reflect.Slice, reflect.Array:
+			for index := 0; index < value.Len(); index++ {
+				walk(value.Index(index))
+			}
+		}
+	}
+	walk(reflect.ValueOf(stmts))
+	return out
+}
+
+func restoreSemanticCallSnapshotsV1(
+	snapshots map[*frontend.CallExpr]semanticCallSnapshotV1,
+) {
+	for call, snapshot := range snapshots {
+		call.Name = snapshot.name
+		call.Args = append([]frontend.Expr(nil), snapshot.args...)
+		call.ArgLabels = append([]string(nil), snapshot.argLabels...)
+	}
 }
 
 func seedOwnedAllocationSliceReturnGreatestFixedPoint(
@@ -8733,7 +10330,13 @@ func evalGlobalConstI32Wide(
 ) (int64, bool, bool) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return int64(e.Value), true, false
+		if e.Literal.Suffix != frontend.IntegerLiteralSuffixNone {
+			return 0, false, false
+		}
+		if e.Literal.MagnitudeU64 > uint64(maxConstI32) {
+			return 0, true, true
+		}
+		return int64(e.Literal.MagnitudeU64), true, false
 	case *frontend.IdentExpr:
 		v, ok := values[e.Name]
 		if !ok || !isGlobalIntLikeType(v.TypeName) {
@@ -8743,6 +10346,11 @@ func evalGlobalConstI32Wide(
 	case *frontend.UnaryExpr:
 		if e.Op != frontend.TokenMinus {
 			return 0, false, false
+		}
+		if literal, ok := e.X.(*frontend.NumberExpr); ok &&
+			literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+			literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1 {
+			return minConstI32, true, false
 		}
 		v, ok, overflow := evalGlobalConstI32Wide(e.X, values)
 		if !ok || overflow {
@@ -9115,6 +10723,118 @@ func evaluateActorStateInitializer(expr frontend.Expr) (string, int32, bool) {
 		return "bool", 0, true
 	}
 	return "", 0, false
+}
+
+func evaluateTypedActorStateInitializerV2(
+	expr frontend.Expr,
+	typeName string,
+	types map[string]*TypeInfo,
+) ([]int32, bool) {
+	info := types[typeName]
+	if info == nil || expr == nil {
+		return nil, false
+	}
+	if isSupportedActorStateScalarType(typeName) {
+		initType, value, ok := evaluateActorStateInitializer(expr)
+		if !ok || !typesCompatible(typeName, initType) {
+			return nil, false
+		}
+		return []int32{value}, true
+	}
+	switch info.Kind {
+	case TypeStruct:
+		literal, ok := expr.(*frontend.StructLitExpr)
+		if !ok {
+			return nil, false
+		}
+		literalName := literal.Type.Name
+		if literalName != typeName &&
+			!strings.HasSuffix(typeName, "."+literalName) &&
+			!strings.HasSuffix(literalName, "."+typeName) {
+			return nil, false
+		}
+		values := make(map[string]frontend.Expr, len(literal.Fields))
+		for _, field := range literal.Fields {
+			if _, duplicate := values[field.Name]; duplicate {
+				return nil, false
+			}
+			values[field.Name] = field.Value
+		}
+		if len(values) != len(info.Fields) {
+			return nil, false
+		}
+		out := make([]int32, 0, info.SlotCount)
+		for _, field := range info.Fields {
+			value, exists := values[field.Name]
+			if !exists {
+				return nil, false
+			}
+			slots, ok := evaluateTypedActorStateInitializerV2(
+				value,
+				field.TypeName,
+				types,
+			)
+			if !ok || len(slots) != field.SlotCount {
+				return nil, false
+			}
+			out = append(out, slots...)
+		}
+		return out, true
+	case TypeOptional:
+		out := make([]int32, info.SlotCount)
+		if _, none := expr.(*frontend.NoneLitExpr); none {
+			return out, true
+		}
+		payload, ok := evaluateTypedActorStateInitializerV2(
+			expr,
+			info.ElemType,
+			types,
+		)
+		if !ok || len(payload)+1 > len(out) {
+			return nil, false
+		}
+		out[0] = 1
+		copy(out[1:], payload)
+		return out, true
+	case TypeEnum:
+		caseName := ""
+		arguments := []frontend.Expr(nil)
+		switch value := expr.(type) {
+		case *frontend.FieldAccessExpr:
+			caseName = value.Field
+		case *frontend.CallExpr:
+			parts := strings.Split(value.Name, ".")
+			if len(parts) < 2 {
+				return nil, false
+			}
+			caseName = parts[len(parts)-1]
+			arguments = value.Args
+		default:
+			return nil, false
+		}
+		caseInfo, ok := info.CaseMap[caseName]
+		if !ok || len(arguments) != len(caseInfo.PayloadTypes) {
+			return nil, false
+		}
+		out := make([]int32, info.SlotCount)
+		out[0] = caseInfo.Ordinal
+		offset := 1
+		for index, payloadType := range caseInfo.PayloadTypes {
+			payload, ok := evaluateTypedActorStateInitializerV2(
+				arguments[index],
+				payloadType,
+				types,
+			)
+			if !ok || offset+len(payload) > len(out) {
+				return nil, false
+			}
+			copy(out[offset:], payload)
+			offset += len(payload)
+		}
+		return out, true
+	default:
+		return nil, false
+	}
 }
 
 // ---- checker_function_types_a.go ----
@@ -12912,7 +14632,8 @@ const optionalSomePatternType = "__optional_some_pattern"
 func matchPatternKey(pattern frontend.Expr, patternType string) string {
 	switch p := pattern.(type) {
 	case *frontend.NumberExpr:
-		return fmt.Sprintf("i32:%d", p.Value)
+		identity := p.Literal.SemanticIdentity()
+		return fmt.Sprintf("integer:%d:%s", identity.MagnitudeU64, identity.Suffix.String())
 	case *frontend.NoneLitExpr:
 		return "optional:none"
 	case *frontend.SomePatternExpr:
@@ -15965,6 +17686,45 @@ func parseFunctionClausePolicy(fn *frontend.FuncDecl) (functionClausePolicy, err
 	}, nil
 }
 
+func bindConsentTokenMoveOwnershipV1(
+	fn *frontend.FuncDecl,
+	policy functionClausePolicy,
+) error {
+	if fn == nil || policy.consentParam == "" {
+		return nil
+	}
+	for i := range fn.Params {
+		param := &fn.Params[i]
+		if param.Name != policy.consentParam {
+			continue
+		}
+		if param.Type.Name != "consent.token" {
+			return privacyDiagnosticf(
+				param.At,
+				"semantic clause 'consent' parameter '%s' must have type consent.token",
+				param.Name,
+			)
+		}
+		switch param.Ownership {
+		case "", "consume":
+			param.Ownership = "consume"
+			return nil
+		default:
+			return privacyDiagnosticf(
+				param.At,
+				("consent token parameter '%s' is move-only and must use consume " +
+					"ownership"),
+				param.Name,
+			)
+		}
+	}
+	return privacyDiagnosticf(
+		fn.Pos,
+		"semantic clause 'consent' references unknown parameter '%s'",
+		policy.consentParam,
+	)
+}
+
 func validateFunctionPolicyClauses(
 	fn *frontend.FuncDecl,
 	effects []string,
@@ -17422,7 +19182,8 @@ func bindResourceTreeFromExpr(
 		if err != nil {
 			return err
 		}
-		if resolved == "core.recv_typed" || isFreshSystemReceiveResourceReturn(resolved) {
+		if resolved == "core.recv_typed" || isFreshSystemReceiveResourceReturn(resolved) ||
+			resolved == "core.memrt_allocator" || resolved == "core.allocate_raw" {
 			bindFreshResourceTree(name, typeName, types, state)
 			return nil
 		}
@@ -19959,6 +21720,9 @@ func checkReturnStmt(
 	if err := checkWholeOwnershipValueAvailable(s.Value, types, module, imports, state); err != nil {
 		return err
 	}
+	if err := rejectMemoryRawRejectedOwnerTransferV1(s.Value, locals, state); err != nil {
+		return err
+	}
 	if callerSigOK && ownedAllocationSliceType(returnType) &&
 		callerSig.ReturnOwnership != "borrow" {
 		mixedAuthority := state.recordOwnedAllocationSliceReturn(
@@ -20110,8 +21874,57 @@ func checkReturnStmt(
 	if err != nil {
 		return err
 	}
+	privacySources, err := exprPrivacyParameterSourcesV1(
+		s.Value,
+		tname,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+		analysis,
+	)
+	if err != nil {
+		return err
+	}
+	privacyValue, err := exprPrivacyStaticValueV1(
+		s.Value,
+		tname,
+		locals,
+		globals,
+		funcs,
+		types,
+		module,
+		imports,
+		analysis,
+	)
+	if err != nil {
+		return err
+	}
 	if analysis.underSecretControl() {
 		secretTainted = true
+	}
+	if analysis.underPrivacyControlV1() {
+		privacySources = mergePrivacyParameterSourceSetsV1(
+			privacySources,
+			analysis.privacyControlSources,
+		)
+		privacyValue, err = joinPrivacyStaticValuesV1(
+			privacyValue,
+			analysis.privacyControlValue,
+		)
+		if err != nil {
+			return err
+		}
+		privacyValue = withPrivacyStaticFlagV1(privacyValue, "IMPLICIT_FLOW")
+	}
+	analysis.recordReturnPrivacySourcesV1(
+		privacySources,
+		analysis.underPrivacyControlV1(),
+	)
+	if err := analysis.recordReturnPrivacyValueV1(privacyValue); err != nil {
+		return err
 	}
 	if secretTainted {
 		analysis.returnSecretTaint = true
@@ -20130,6 +21943,9 @@ func checkReturnStmt(
 		}
 	}
 	if !typesCompatibleWithNullPtr(returnType, tname, s.Value) {
+		if reason := scalarTypeMismatchReasonV1(returnType, tname); reason != "" {
+			return fmt.Errorf("%s: %s", frontend.FormatPos(s.At), reason)
+		}
 		return fmt.Errorf(
 			"%s: return type mismatch: expected '%s', got '%s'",
 			frontend.FormatPos(s.At),
@@ -20371,6 +22187,19 @@ func checkStmts(
 			if secretTainted {
 				return privacyDiagnosticf(s.At, "secret-tainted value cannot be printed")
 			}
+			if err := recordObservablePrivacyExprV1(
+				s.Value,
+				tname,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			); err != nil {
+				return err
+			}
 		case *frontend.BreakStmt:
 			if state.loopDepth == 0 {
 				return fmt.Errorf("%s: break outside loop", frontend.FormatPos(s.At))
@@ -20392,76 +22221,10 @@ func checkStmts(
 			state.reachable = false
 			return nil
 		case *frontend.FreeStmt:
-			if err := effects.requireAll(s.At, []string{"islands", "mem"}); err != nil {
-				return err
-			}
-			tname, _, err := checkExprWithEffects(
-				s.Value,
-				locals,
-				globals,
-				funcs,
-				types,
-				module,
-				imports,
-				state,
-				effects,
-				analysis,
+			return ownershipDiagnosticf(
+				s.At,
+				"free(island) is no longer accepted; use drop(island)",
 			)
-			if err != nil {
-				return err
-			}
-			if tname != "island" {
-				return fmt.Errorf("%s: free expects island, got '%s'", frontend.FormatPos(s.At), tname)
-			}
-			if !s.Implicit && !state.inUnsafe() {
-				return effectDiagnosticf(s.At, "free is only allowed in unsafe blocks")
-			}
-			source, err := resourceSourceForExpr(s.Value, funcs, module, imports, state)
-			if err != nil {
-				return err
-			}
-			if source.ambiguous {
-				return ownershipDiagnosticf(s.Value.Pos(), "resource expression mixes resource provenance")
-			}
-			if source.unknown {
-				name, _ := resourcePathForExpr(s.Value)
-				if name == "" {
-					name = "<resource>"
-				}
-				return ownershipDiagnosticf(s.Value.Pos(), (("ambiguous resource provenance for '%s' " +
-					"after control-flow ") +
-					"merge"), name)
-			}
-			if source.known {
-				reportPath := source.name
-				if path, ok := resourcePathForExpr(s.Value); ok {
-					reportPath = path
-				}
-				if deferredAt, pending := state.pendingDeferredDrop(source.name); pending {
-					return ownershipDiagnosticf(
-						s.Value.Pos(),
-						("resource '%s' is already scheduled for drop by defer at %s"),
-						reportPath,
-						frontend.FormatPos(deferredAt),
-					)
-				}
-				s.OwnerPath = state.preferredResourceOwnerPath(source.name)
-				markConsumedResourceValue(
-					source.name,
-					tname,
-					types,
-					state,
-					s.Value.Pos(),
-				)
-				state.markOwnedRegionSlicesConsumedByOwner(
-					source.name,
-					s.Value.Pos(),
-				)
-				state.markResourceFinalized(source.name, "freed", s.Value.Pos())
-				if err := state.checkPendingDeferCaptures(s.At); err != nil {
-					return err
-				}
-			}
 		case *frontend.DropStmt:
 			tname, _, err := checkExprWithEffects(
 				s.Value,
@@ -20478,7 +22241,7 @@ func checkStmts(
 			if err != nil {
 				return err
 			}
-			if tname != "island" {
+			if tname != "island" && !isMemoryRawReleaseType(tname) {
 				if !ownedAllocationSliceType(tname) {
 					return ownershipDiagnosticf(
 						s.At,
@@ -20618,6 +22381,9 @@ func checkStmts(
 			if err != nil {
 				return err
 			}
+			if err := rejectMemoryRawRejectedOwnerTransferV1(s.Value, locals, state); err != nil {
+				return err
+			}
 			if !typesCompatibleWithNullPtr(state.throwType, tname, s.Value) {
 				return fmt.Errorf(
 					"%s: throw type mismatch: expected '%s', got '%s'",
@@ -20651,13 +22417,6 @@ func checkStmts(
 			if surfaceFramePixelsEscapeExpr(s.Value, locals, globals, types, analysis) {
 				return lifetimeDiagnosticf(s.At, ("surface frame pixels cannot escape via throw; keep " +
 					"Frame.pixels local to the active Surface frame"))
-			}
-			if ownedAllocationSliceType(state.throwType) {
-				return ownershipDiagnosticf(
-					s.At,
-					("owned slice throw is unsupported until authenticated throw " +
-						"release ABI is available"),
-				)
 			}
 			if typeMayContainRegion(
 				tname,
@@ -20733,10 +22492,60 @@ func checkStmts(
 			if err != nil {
 				return err
 			}
+			privacySources, err := exprPrivacyParameterSourcesV1(
+				s.Value,
+				tname,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
+			privacyValue, err := exprPrivacyStaticValueV1(
+				s.Value,
+				tname,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
 			if analysis.underSecretControl() {
 				secretTainted = true
 			}
+			if analysis.underPrivacyControlV1() {
+				privacySources = mergePrivacyParameterSourceSetsV1(
+					privacySources,
+					analysis.privacyControlSources,
+				)
+				privacyValue, err = joinPrivacyStaticValuesV1(
+					privacyValue,
+					analysis.privacyControlValue,
+				)
+				if err != nil {
+					return err
+				}
+				privacyValue = withPrivacyStaticFlagV1(privacyValue, "IMPLICIT_FLOW")
+			}
+			analysis.recordThrowPrivacySourcesV1(
+				privacySources,
+				analysis.underPrivacyControlV1(),
+			)
+			if err := analysis.recordThrowPrivacyValueV1(privacyValue); err != nil {
+				return err
+			}
 			if secretTainted {
+				analysis.throwSecretTaint = true
 				if analysis.rejectSecretReturn {
 					return privacyDiagnosticf(s.At, (("secret-tainted value cannot be thrown from " +
 						"@export function ") +
@@ -20897,6 +22706,9 @@ func checkStmts(
 				}
 			}
 			if !typesCompatibleWithNullPtr(resolved, valType, s.Value) {
+				if reason := scalarTypeMismatchReasonV1(resolved, valType); reason != "" {
+					return fmt.Errorf("%s: %s", frontend.FormatPos(s.At), reason)
+				}
 				return fmt.Errorf(
 					"%s: type mismatch: expected '%s', got '%s'",
 					frontend.FormatPos(s.At),
@@ -20936,10 +22748,54 @@ func checkStmts(
 			if typeUsesSecret(resolved, types) {
 				secretTainted = true
 			}
+			privacySources, err := exprPrivacyParameterSourcesV1(
+				s.Value,
+				valType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
+			privacyValue, err := exprPrivacyStaticValueV1(
+				s.Value,
+				valType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
 			if analysis.underSecretControl() {
 				secretTainted = true
 			}
+			if analysis.underPrivacyControlV1() {
+				privacySources = mergePrivacyParameterSourceSetsV1(
+					privacySources,
+					analysis.privacyControlSources,
+				)
+				privacyValue, err = joinPrivacyStaticValuesV1(
+					privacyValue,
+					analysis.privacyControlValue,
+				)
+				if err != nil {
+					return err
+				}
+				privacyValue = withPrivacyStaticFlagV1(privacyValue, "IMPLICIT_FLOW")
+			}
 			analysis.setLocalSecretTaint(s.Name, secretTainted)
+			analysis.setLocalPrivacyParameterSourcesV1(s.Name, privacySources)
+			analysis.setLocalPrivacyValueV1(s.Name, privacyValue)
 			if source, ok := surfaceFramePixelsSourceExpr(s.Value, locals, globals, types, analysis); ok {
 				bindLocalSurfaceFramePixelsSource(locals, analysis, s.Name, source)
 			} else {
@@ -20983,6 +22839,16 @@ func checkStmts(
 				state,
 				borrowedParams,
 			)
+			if err := transferMemoryRawOwnerLocalV1(
+				s.Name,
+				resolved,
+				s.Value,
+				types,
+				locals,
+				state,
+			); err != nil {
+				return err
+			}
 			if err := bindResourceTreeFromExpr(
 				s.Name,
 				resolved,
@@ -21019,6 +22885,19 @@ func checkStmts(
 				imports,
 				state,
 			)
+			if err := consumeConsentTokenMoveSourcesV1(
+				s.Value,
+				resolved,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return err
+			}
 		case *frontend.AssignStmt:
 			if s.CompoundValue != nil && compoundIndexTargetHasSideEffects(s.Target) {
 				return fmt.Errorf(("%s: compound index assignment target with side effects is " +
@@ -21077,10 +22956,10 @@ func checkStmts(
 						}
 						return fmt.Errorf("%s: cannot assign to val '%s'", frontend.FormatPos(s.At), id.Name)
 					}
+					if analysis != nil {
+						analysis.touchesMutableGlobals = true
+					}
 					if g.FunctionTypeValue {
-						if analysis != nil {
-							analysis.touchesMutableGlobals = true
-						}
 						targetInfo := LocalInfo{
 							TypeName:                g.TypeName,
 							SlotCount:               FnPtrSlotCount,
@@ -21116,6 +22995,19 @@ func checkStmts(
 							s.At,
 							allowCapturedGlobalSnapshot,
 							callableBoundaryGlobal,
+						); err != nil {
+							return err
+						}
+						if err := recordObservablePrivacyExprV1(
+							s.Value,
+							g.TypeName,
+							locals,
+							globals,
+							funcs,
+							types,
+							module,
+							imports,
+							analysis,
 						); err != nil {
 							return err
 						}
@@ -21277,6 +23169,19 @@ func checkStmts(
 							id.Name,
 						)
 					}
+					if err := recordObservablePrivacyExprV1(
+						s.Value,
+						valType,
+						locals,
+						globals,
+						funcs,
+						types,
+						module,
+						imports,
+						analysis,
+					); err != nil {
+						return err
+					}
 					if ownedAllocationSliceType(valType) &&
 						ownedAllocationSliceExprHasAuthority(
 							s.Value,
@@ -21302,6 +23207,9 @@ func checkStmts(
 			targetInfo, targetType, err := resolveAssignTarget(s.Target, locals, globals, types)
 			if err != nil {
 				return err
+			}
+			if targetInfo.Global && analysis != nil {
+				analysis.touchesMutableGlobals = true
 			}
 			if !targetInfo.Global {
 				if err := checkLocalScope(targetInfo.Name, state, s.At); err != nil {
@@ -21426,6 +23334,9 @@ func checkStmts(
 				}
 			}
 			if !typesCompatibleWithNullPtr(targetType, valType, s.Value) {
+				if reason := scalarTypeMismatchReasonV1(targetType, valType); reason != "" {
+					return fmt.Errorf("%s: %s", frontend.FormatPos(s.At), reason)
+				}
 				return fmt.Errorf(
 					"%s: type mismatch: expected '%s', got '%s'",
 					frontend.FormatPos(s.At),
@@ -21541,12 +23452,62 @@ func checkStmts(
 					return err
 				}
 			}
+			privacySources, err := exprPrivacyParameterSourcesV1(
+				s.Value,
+				valType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
+			privacyValue, err := exprPrivacyStaticValueV1(
+				s.Value,
+				valType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
 			if analysis.underSecretControl() {
 				secretTainted = true
+			}
+			if analysis.underPrivacyControlV1() {
+				privacySources = mergePrivacyParameterSourceSetsV1(
+					privacySources,
+					analysis.privacyControlSources,
+				)
+				privacyValue, err = joinPrivacyStaticValuesV1(
+					privacyValue,
+					analysis.privacyControlValue,
+				)
+				if err != nil {
+					return err
+				}
+				privacyValue = withPrivacyStaticFlagV1(privacyValue, "IMPLICIT_FLOW")
 			}
 			if secretTainted && targetInfo.ActorField {
 				return privacyDiagnosticf(s.At, ("secret-tainted value cannot be stored in actor state field " +
 					"'%s'"), targetInfo.Name)
+			}
+			if targetInfo.ActorField {
+				if err := analysis.recordObservablePrivacyEffectV1(
+					privacySources,
+					privacyValue,
+				); err != nil {
+					return err
+				}
 			}
 			if targetInfo.Global {
 				if surfaceType, ok := surfaceEphemeralValueType(targetType, types); ok {
@@ -21618,10 +23579,18 @@ func checkStmts(
 						targetInfo.Name,
 					)
 				}
+				if err := analysis.recordObservablePrivacyEffectV1(
+					privacySources,
+					privacyValue,
+				); err != nil {
+					return err
+				}
 				continue
 			}
 			if id, ok := s.Target.(*frontend.IdentExpr); ok {
 				analysis.setLocalSecretTaint(id.Name, secretTainted || typeUsesSecret(targetType, types))
+				analysis.setLocalPrivacyParameterSourcesV1(id.Name, privacySources)
+				analysis.setLocalPrivacyValueV1(id.Name, privacyValue)
 				if source, ok := surfaceFramePixelsSourceExpr(s.Value, locals, globals, types, analysis); ok {
 					bindLocalSurfaceFramePixelsSource(locals, analysis, id.Name, source)
 				} else {
@@ -21717,6 +23686,7 @@ func checkStmts(
 				}
 			} else if secretTainted {
 				analysis.setLocalSecretTaint(targetInfo.Name, true)
+				analysis.setLocalPrivacyValueV1(targetInfo.Name, privacyValue)
 			}
 			if _, outParam := inoutParams[targetInfo.Name]; outParam {
 				if surfaceType, ok := surfaceEphemeralValueType(targetType, types); ok {
@@ -21794,6 +23764,16 @@ func checkStmts(
 					state,
 					borrowedParams,
 				)
+				if err := transferMemoryRawOwnerLocalV1(
+					targetResourceName,
+					targetType,
+					s.Value,
+					types,
+					locals,
+					state,
+				); err != nil {
+					return err
+				}
 				if err := bindResourceTreeFromExpr(
 					targetResourceName,
 					targetType,
@@ -21836,6 +23816,19 @@ func checkStmts(
 			if targetOwnershipPath != "" {
 				state.clearConsumedTree(targetOwnershipPath)
 			}
+			if err := consumeConsentTokenMoveSourcesV1(
+				s.Value,
+				targetType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				state,
+			); err != nil {
+				return err
+			}
 		case *frontend.IfStmt:
 			condType, _, err := checkExprWithEffects(
 				s.Cond,
@@ -21869,6 +23862,34 @@ func checkStmts(
 			if err != nil {
 				return err
 			}
+			condPrivacySources, err := exprPrivacyParameterSourcesV1(
+				s.Cond,
+				condType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
+			condPrivacyValue, err := exprPrivacyStaticValueV1(
+				s.Cond,
+				condType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
 			scopeIDs := branchScopeInfo{thenID: regionNone, elseID: regionNone}
 			if scoped, ok := state.ifScopes[s]; ok {
 				scopeIDs = scoped
@@ -21886,23 +23907,27 @@ func checkStmts(
 			restoreFlow(state, beforeFlow)
 			analysis.restoreSecretTaint(beforeTaint)
 			if err := withActiveScope(state, scopeIDs.thenID, func() error {
-				return analysis.withSecretControl(condSecretTainted, func() error {
-					return checkStmts(
-						s.Then,
-						locals,
-						globals,
-						funcs,
-						types,
-						module,
-						imports,
-						returnType,
-						borrowedParams,
-						inoutParams,
-						state,
-						effects,
-						analysis,
-					)
-				})
+				return analysis.withSecretControlSourcesV1(
+					condSecretTainted,
+					condPrivacySources,
+					condPrivacyValue,
+					func() error {
+						return checkStmts(
+							s.Then,
+							locals,
+							globals,
+							funcs,
+							types,
+							module,
+							imports,
+							returnType,
+							borrowedParams,
+							inoutParams,
+							state,
+							effects,
+							analysis,
+						)
+					})
 			}); err != nil {
 				return err
 			}
@@ -21920,23 +23945,27 @@ func checkStmts(
 				restoreFlow(state, beforeFlow)
 				analysis.restoreSecretTaint(beforeTaint)
 				if err := withActiveScope(state, scopeIDs.elseID, func() error {
-					return analysis.withSecretControl(condSecretTainted, func() error {
-						return checkStmts(
-							s.Else,
-							locals,
-							globals,
-							funcs,
-							types,
-							module,
-							imports,
-							returnType,
-							borrowedParams,
-							inoutParams,
-							state,
-							effects,
-							analysis,
-						)
-					})
+					return analysis.withSecretControlSourcesV1(
+						condSecretTainted,
+						condPrivacySources,
+						condPrivacyValue,
+						func() error {
+							return checkStmts(
+								s.Else,
+								locals,
+								globals,
+								funcs,
+								types,
+								module,
+								imports,
+								returnType,
+								borrowedParams,
+								inoutParams,
+								state,
+								effects,
+								analysis,
+							)
+						})
 				}); err != nil {
 					return err
 				}
@@ -21984,6 +24013,34 @@ func checkStmts(
 				return err
 			}
 			valueSecretTainted, err := exprSecretTainted(
+				s.Value,
+				valueType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
+			valuePrivacySources, err := exprPrivacyParameterSourcesV1(
+				s.Value,
+				valueType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
+			valuePrivacyValue, err := exprPrivacyStaticValueV1(
 				s.Value,
 				valueType,
 				locals,
@@ -22071,6 +24128,8 @@ func checkStmts(
 			beforeFlow := snapshotFlow(state)
 			beforeTaint := analysis.copySecretTaint()
 			analysis.setLocalSecretTaint(s.ValueLocal, valueSecretTainted)
+			analysis.setLocalPrivacyParameterSourcesV1(s.ValueLocal, valuePrivacySources)
+			analysis.setLocalPrivacyValueV1(s.ValueLocal, valuePrivacyValue)
 			beforeTaint = mergeSecretTaintMaps(beforeTaint, analysis.copySecretTaint())
 			state.regionVars = copyRegionVars(before)
 			restoreFlow(state, beforeFlow)
@@ -22136,41 +24195,21 @@ func checkStmts(
 				); err != nil {
 					return err
 				}
-				bindPatternSecretTaintLocals(s.Pattern, s.Name, valueSecretTainted, analysis)
-				return analysis.withSecretControl(valueSecretTainted, func() error {
-					return checkStmts(
-						s.Then,
-						locals,
-						globals,
-						funcs,
-						types,
-						module,
-						imports,
-						returnType,
-						borrowedParams,
-						inoutParams,
-						state,
-						effects,
-						analysis,
-					)
-				})
-			}); err != nil {
-				return err
-			}
-			thenVars := copyRegionVars(state.regionVars)
-			thenFlow := snapshotFlow(state)
-			thenTaint := analysis.copySecretTaint()
-			var elseVars map[string]int
-			var elseFlow flowSnapshot
-			var elseTaint map[string]bool
-			if len(s.Else) > 0 {
-				state.regionVars = copyRegionVars(before)
-				restoreFlow(state, beforeFlow)
-				analysis.restoreSecretTaint(beforeTaint)
-				if err := withActiveScope(state, scopeIDs.elseID, func() error {
-					return analysis.withSecretControl(valueSecretTainted, func() error {
+				bindPatternSecretTaintLocals(
+					s.Pattern,
+					s.Name,
+					valueSecretTainted,
+					valuePrivacySources,
+					valuePrivacyValue,
+					analysis,
+				)
+				return analysis.withSecretControlSourcesV1(
+					valueSecretTainted,
+					valuePrivacySources,
+					valuePrivacyValue,
+					func() error {
 						return checkStmts(
-							s.Else,
+							s.Then,
 							locals,
 							globals,
 							funcs,
@@ -22185,6 +24224,41 @@ func checkStmts(
 							analysis,
 						)
 					})
+			}); err != nil {
+				return err
+			}
+			thenVars := copyRegionVars(state.regionVars)
+			thenFlow := snapshotFlow(state)
+			thenTaint := analysis.copySecretTaint()
+			var elseVars map[string]int
+			var elseFlow flowSnapshot
+			var elseTaint map[string]bool
+			if len(s.Else) > 0 {
+				state.regionVars = copyRegionVars(before)
+				restoreFlow(state, beforeFlow)
+				analysis.restoreSecretTaint(beforeTaint)
+				if err := withActiveScope(state, scopeIDs.elseID, func() error {
+					return analysis.withSecretControlSourcesV1(
+						valueSecretTainted,
+						valuePrivacySources,
+						valuePrivacyValue,
+						func() error {
+							return checkStmts(
+								s.Else,
+								locals,
+								globals,
+								funcs,
+								types,
+								module,
+								imports,
+								returnType,
+								borrowedParams,
+								inoutParams,
+								state,
+								effects,
+								analysis,
+							)
+						})
 				}); err != nil {
 					return err
 				}
@@ -22242,6 +24316,34 @@ func checkStmts(
 			if err != nil {
 				return err
 			}
+			condPrivacySources, err := exprPrivacyParameterSourcesV1(
+				s.Cond,
+				condType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
+			condPrivacyValue, err := exprPrivacyStaticValueV1(
+				s.Cond,
+				condType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
 			bodyScopeID := regionNone
 			if scoped, ok := state.whileScopes[s]; ok {
 				bodyScopeID = scoped
@@ -22263,23 +24365,27 @@ func checkStmts(
 					state.loopDepth++
 					pushLoopFlowFrame(state)
 					if err := withActiveScope(state, bodyScopeID, func() error {
-						return analysis.withSecretControl(condSecretTainted, func() error {
-							return checkStmts(
-								s.Body,
-								locals,
-								globals,
-								funcs,
-								types,
-								module,
-								imports,
-								returnType,
-								borrowedParams,
-								inoutParams,
-								state,
-								effects,
-								analysis,
-							)
-						})
+						return analysis.withSecretControlSourcesV1(
+							condSecretTainted,
+							condPrivacySources,
+							condPrivacyValue,
+							func() error {
+								return checkStmts(
+									s.Body,
+									locals,
+									globals,
+									funcs,
+									types,
+									module,
+									imports,
+									returnType,
+									borrowedParams,
+									inoutParams,
+									state,
+									effects,
+									analysis,
+								)
+							})
 					}); err != nil {
 						popLoopFlowFrame(state)
 						state.loopDepth--
@@ -22513,6 +24619,34 @@ func checkStmts(
 			if err != nil {
 				return err
 			}
+			scrutPrivacySources, err := exprPrivacyParameterSourcesV1(
+				s.Value,
+				scrutType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
+			scrutPrivacyValue, err := exprPrivacyStaticValueV1(
+				s.Value,
+				scrutType,
+				locals,
+				globals,
+				funcs,
+				types,
+				module,
+				imports,
+				analysis,
+			)
+			if err != nil {
+				return err
+			}
 			scrutInfo, scrutInfoOK := types[scrutType]
 			if !isInt32Like(scrutType) {
 				info, ok := types[scrutType]
@@ -22575,6 +24709,11 @@ func checkStmts(
 			beforeFlow := snapshotFlow(state)
 			beforeTaint := analysis.copySecretTaint()
 			analysis.setLocalSecretTaint(s.ScrutineeLocal, scrutSecretTainted)
+			analysis.setLocalPrivacyParameterSourcesV1(
+				s.ScrutineeLocal,
+				scrutPrivacySources,
+			)
+			analysis.setLocalPrivacyValueV1(s.ScrutineeLocal, scrutPrivacyValue)
 			beforeTaint = mergeSecretTaintMaps(beforeTaint, analysis.copySecretTaint())
 			merged := copyRegionVars(before)
 			mergedFlow := beforeFlow
@@ -22741,8 +24880,19 @@ func checkStmts(
 					); err != nil {
 						return err
 					}
-					bindPatternSecretTaintLocals(c.Pattern, "", scrutSecretTainted, analysis)
+					bindPatternSecretTaintLocals(
+						c.Pattern,
+						"",
+						scrutSecretTainted,
+						scrutPrivacySources,
+						scrutPrivacyValue,
+						analysis,
+					)
 					caseControlSecretTainted := scrutSecretTainted
+					caseControlPrivacySources := clonePrivacyParameterSourceSetV1(
+						scrutPrivacySources,
+					)
+					caseControlPrivacyValue := scrutPrivacyValue
 					if c.Guard != nil {
 						guardType, _, err := checkExprWithEffects(
 							c.Guard,
@@ -22776,25 +24926,68 @@ func checkStmts(
 						if err != nil {
 							return err
 						}
-						caseControlSecretTainted = caseControlSecretTainted || guardSecretTainted
-					}
-					return analysis.withSecretControl(caseControlSecretTainted, func() error {
-						return checkStmts(
-							c.Body,
+						guardPrivacySources, err := exprPrivacyParameterSourcesV1(
+							c.Guard,
+							guardType,
 							locals,
 							globals,
 							funcs,
 							types,
 							module,
 							imports,
-							returnType,
-							borrowedParams,
-							inoutParams,
-							state,
-							effects,
 							analysis,
 						)
-					})
+						if err != nil {
+							return err
+						}
+						guardPrivacyValue, err := exprPrivacyStaticValueV1(
+							c.Guard,
+							guardType,
+							locals,
+							globals,
+							funcs,
+							types,
+							module,
+							imports,
+							analysis,
+						)
+						if err != nil {
+							return err
+						}
+						caseControlSecretTainted = caseControlSecretTainted || guardSecretTainted
+						caseControlPrivacySources = mergePrivacyParameterSourceSetsV1(
+							caseControlPrivacySources,
+							guardPrivacySources,
+						)
+						caseControlPrivacyValue, err = joinPrivacyStaticValuesV1(
+							caseControlPrivacyValue,
+							guardPrivacyValue,
+						)
+						if err != nil {
+							return err
+						}
+					}
+					return analysis.withSecretControlSourcesV1(
+						caseControlSecretTainted,
+						caseControlPrivacySources,
+						caseControlPrivacyValue,
+						func() error {
+							return checkStmts(
+								c.Body,
+								locals,
+								globals,
+								funcs,
+								types,
+								module,
+								imports,
+								returnType,
+								borrowedParams,
+								inoutParams,
+								state,
+								effects,
+								analysis,
+							)
+						})
 				}); err != nil {
 					return err
 				}
@@ -22865,6 +25058,14 @@ func checkStmts(
 			}
 			state.exitUnsafe()
 		case *frontend.ExprStmt:
+			if err := rejectUnboundMemoryRawRvalueV1(
+				s.Expr,
+				funcs,
+				module,
+				imports,
+			); err != nil {
+				return err
+			}
 			if err := rejectUnboundOwnedAllocationSliceRvalue(
 				s.Expr,
 				funcs,

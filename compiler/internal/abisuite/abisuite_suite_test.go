@@ -1439,8 +1439,7 @@ func TestX64AndSourceNativeChecksUseFFICallbacks(t *testing.T) {
 	deps := FFICheckDeps{
 		BuildLibrary: func(srcPath string, outPath string, target string) error {
 			lastTarget = target
-			if strings.Contains(srcPath, "u32_param") ||
-				strings.Contains(srcPath, "u64_param") ||
+			if strings.Contains(srcPath, "u64_param") ||
 				strings.Contains(srcPath, "f64_return") ||
 				strings.Contains(srcPath, "usize_param") ||
 				strings.Contains(srcPath, "size_t_param") ||
@@ -1456,7 +1455,7 @@ func TestX64AndSourceNativeChecksUseFFICallbacks(t *testing.T) {
 		ReadObject: func(path string) (ObjectSummary, error) {
 			obj := ObjectSummary{
 				Target: lastTarget,
-				Data:   []byte(lastTarget + " abi\n"),
+				RData:  []byte(lastTarget + " abi\n"),
 				Symbols: []ObjectSymbolSummary{
 					{
 						Name:         "ffi_say_i32",
@@ -1472,7 +1471,7 @@ func TestX64AndSourceNativeChecksUseFFICallbacks(t *testing.T) {
 					},
 				},
 				Relocs: []ObjectRelocSummary{
-					{Kind: ObjectRelocDataDisp32},
+					{Kind: ObjectRelocRDataDisp32},
 				},
 			}
 			if lastTarget == "windows-x64" {

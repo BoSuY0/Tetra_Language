@@ -10,14 +10,40 @@ The following operations are gated behind `unsafe`. The generated manifest recor
 in each builtin's `unsafe_policy` field, and
 `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json` checks that this registry
 stays current. This registry describes safety policy only; target/backend support can still vary
-(for example, WASM targets use a compile-compatible fallback for island IR paths rather than native
-island runtime semantics).
+and is governed by the explicit target matrix below. An unsupported target rejects before backend
+emission; no unsafe operation is replaced by a compatibility fallback.
 
-### `core.alloc_bytes`
+### `core.memrt_allocator`
 
 - Unsafe policy: always.
-- Required effects: `alloc`, `mem`.
+- Required effects: `mem`.
+- Capability argument: `cap.mem`.
+- Result: opaque affine `raw.Allocator` bound to the authenticated Memory CallABI v3 domain.
+
+### `core.allocate_raw`
+
+- Unsafe policy: always.
+- Required effects: `mem`.
+- Capability argument: `cap.mem`; the allocator argument is borrowed.
+- Result: move-only `raw.Allocation` or typed `raw.AllocateError`.
+
+### `core.borrow_raw`
+
+- Unsafe policy: always.
+- Required effects: none beyond the enclosing raw-memory operation.
 - Capability argument: none.
+- Result: a lexical pointer borrow from a live `raw.Allocation`; it is not ownership.
+
+### `core.free_raw`
+
+- Unsafe policy: always.
+- Required effects: `mem`.
+- Capability argument: `cap.mem`; the allocation argument is consumed.
+- Result: closed `raw.FreeResult`, including the recoverable owner-return branch.
+
+`core.__alloc_bytes_internal` is a compiler/runtime-only intrinsic. It is absent from the public
+builtin manifest, aliases, user source API, examples, and interface contracts. User code obtains raw
+memory only through the four ownership-bearing Memory source operations above.
 
 ### `core.island_new`
 
@@ -161,19 +187,21 @@ Memory Production Core v1 exposes `tetra.memory-report.v1` through `--emit-memor
 report is a projection of compiler-owned memory facts, not a source of truth and not an unsafe
 permission grant.
 
-Unsafe rows must keep their origin visible. Verified `core.alloc_bytes` roots may report
-`unsafe_verified_root` allocation-base metadata, while arbitrary raw external pointers and raw
-slices from unknown parts remain `unsafe_unknown` or `checked_external_unknown`. A report row must
-not convert unknown unsafe provenance into `safe_known`; validators reject that shape. MPC-7 also
-rejects `unsafe_unknown` rows that try to claim `provenance_known`, noalias, `index_in_range`,
-bounds-check-elimination, or trusted stack/region/island lowering. Raw allocation, pointer
-arithmetic, raw load/store, and raw-slice gateways carry explicit PLIR unsafe classes before report
-projection. Those rows may remain useful diagnostics, but they are never optimization permission.
-For verified `core.alloc_bytes` roots, pointer arithmetic and raw memory access may report
-`derived_allocation_offset`, `rejected_negative_offset`, `rejected_upper_bound`, or
-`rejected_access_width_overflow` as `unsafe_checked` evidence. Unknown raw pointers still report
-`checked_external_unknown` or `external_unknown`; they do not become safe facts or trusted bounds
-proofs. Memory Ideal v7 extends this boundary to FFI calls: external pointers project
+Unsafe rows must keep their origin visible. A validated `raw.Allocation` may project
+`unsafe_verified_root` allocation-base metadata derived from its authenticated source descriptor;
+arbitrary raw external pointers and raw slices from unknown parts remain `unsafe_unknown` or
+`checked_external_unknown`. The hidden `core.__alloc_bytes_internal` implementation detail cannot
+be named as public source authority. A report row must not convert unknown unsafe provenance into
+`safe_known`; validators reject that shape. MPC-7 also rejects `unsafe_unknown` rows that try to
+claim `provenance_known`, noalias, `index_in_range`, bounds-check-elimination, or trusted
+stack/region/island lowering. Raw allocation, pointer arithmetic, raw load/store, and raw-slice
+gateways carry explicit PLIR unsafe classes before report projection. Those rows may remain useful
+diagnostics, but they are never optimization permission. For authenticated allocation roots,
+pointer arithmetic and raw memory access may report `derived_allocation_offset`,
+`rejected_negative_offset`, `rejected_upper_bound`, or `rejected_access_width_overflow` as
+`unsafe_checked` evidence. Unknown raw pointers still report `checked_external_unknown` or
+`external_unknown`; they do not become safe facts or trusted bounds proofs. Memory Ideal v7 extends
+this boundary to FFI calls: external pointers project
 `ffi_pointer_external_unknown`, external calls may retain borrowed pointers, safe wrapper promotion
 without compiler-owned proof is rejected, and external calls invalidate broad noalias. These rows do
 not prove C-side lifetimes, arbitrary external allocator provenance, or safe wrapper promotion. Raw
@@ -443,12 +471,12 @@ Scoped islands remain safe: `island(size) as isl { ... }` injects `free` automat
 ## WASM Target Policy
 
 `wasm32-wasi` and `wasm32-web` accept the safe scalar/control-flow, print, slice, string, global,
-call, `core.sym_addr`, and compile-compatible scoped island IR paths. The current WASM policy blocks
-raw unsafe host/runtime paths before backend emission:
+call, and explicitly supported scoped-island paths. The current WASM policy blocks raw unsafe
+host/runtime paths before backend emission:
 
 | Builtin/IR family                                                     | WASM policy |
 | --------------------------------------------------------------------- | ----------- |
-| `core.alloc_bytes`                                                    | blocked     |
+| `core.memrt_allocator` / `core.allocate_raw` / `core.borrow_raw` / `core.free_raw` | blocked |
 | `core.cap_io` / `core.cap_mem`                                        | blocked     |
 | `core.load_i32` / `core.store_i32` / `core.load_u8` / `core.store_u8` | blocked     |
 | `core.load_ptr` / `core.store_ptr` / `core.ptr_add`                   | blocked     |
@@ -465,50 +493,49 @@ subset; `uses` declares the effects a function may perform. For example, raw mem
 needs both:
 
 ```tetra
-func main() -> Int
-uses alloc, capability, mem:
+func read_word(allocation: borrow raw.Allocation) -> Int
+uses capability, mem:
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
-        let _: Int = core.store_i32(p, 42, mem)
+        let p: ptr = core.borrow_raw(allocation)
         return core.load_i32(p, mem)
-    return 0
 ```
 
 ## Memory Production Contract Boundary
 
-`cap.mem` authorizes the raw operation, but it does not prove pointer validity or bounds. A function
-can hold a valid `cap.mem` token and still pass a stale, null, undersized, aliased, or otherwise
-invalid pointer to a raw memory builtin.
+`cap.mem` authorizes the raw operation, but it does not prove pointer validity or bounds. It is
+never allocation ownership, pointer provenance, privacy provenance, a consent token, or evidence
+that a descriptor is authentic. A function can hold a valid `cap.mem` token and still pass a stale,
+null, undersized, aliased, or otherwise invalid pointer to a raw memory builtin.
 
 `lib.core.memory.memcpy_u8` and `lib.core.memory.memset_u8` keep unsafe byte loops behind a stable
 helper surface, but `memcpy_u8` and `memset_u8` inherit the same boundary: the caller must choose
 valid readable/writable regions and sizes until the Memory Production Core runtime supplies
-deterministic runtime bounds diagnostics and allocator failure semantics for the exercised path. The
-invalid allocation sizes are part of that runtime boundary: the current Linux-x64 allocator rejects
-`core.alloc_bytes` sizes less than one before calling into the host allocator.
+deterministic runtime bounds diagnostics and allocator failure semantics for the exercised path.
+`raw.Layout` rejects invalid allocation sizes less than one, non-power-of-two alignment, and
+alignment above the frozen limit before `core.allocate_raw` can reach a provider.
 
 The current Linux-x64 runtime slice rejects negative `core.ptr_add` offsets before returning a
 derived pointer. This catches lower-bound pointer arithmetic violations, but it does not prove the
 resulting non-negative offset is within the allocation.
 
-For pointers returned directly by `core.alloc_bytes`, allocation-base `core.ptr_add` upper bounds
-also reject offsets greater than or equal to the requested allocation size. This protects helper
-loops and direct `core.load_*`/`core.store_*` calls whose address is a visible
-`core.ptr_add(base, offset, mem)`, while arbitrary derived-pointer provenance remains outside the
-current slice.
+For pointers borrowed directly from an authenticated `raw.Allocation`, allocation-base
+`core.ptr_add` upper bounds reject offsets greater than or equal to the descriptor's requested byte
+size. This protects helper loops and direct `core.load_*`/`core.store_*` calls whose address is a
+visible `core.ptr_add(base, offset, mem)`, while arbitrary derived-pointer provenance remains
+outside the current slice.
 
-For pointers returned directly by `core.alloc_bytes`, allocation-base `core.store_i32` width bounds
-reject a 4-byte raw store when the requested allocation size is smaller than 4 bytes. The Linux-x64
-backend shares that allocation-base check for `core.load_i32`; direct visible base+offset raw
-accesses get offset+width checks, but arbitrary stored derived-pointer word-access bounds still need
-provenance.
+For pointers borrowed directly from an authenticated `raw.Allocation`, allocation-base
+`core.store_i32` width bounds reject a 4-byte raw store when the requested allocation size is
+smaller than 4 bytes. The Linux-x64 backend shares that allocation-base check for `core.load_i32`;
+direct visible base+offset raw accesses get offset+width checks, but arbitrary stored
+derived-pointer word-access bounds still need provenance.
 
-For pointers returned directly by `core.alloc_bytes`, allocation-base `core.store_ptr` width bounds
-reject an 8-byte raw pointer store when the requested allocation size is smaller than 8 bytes. The
-Linux-x64 backend shares that allocation-base check for `core.load_ptr`; direct visible base+offset
-pointer loads/stores get offset+width checks, but arbitrary stored derived-pointer pointer slot
-bounds still need provenance.
+For pointers borrowed directly from an authenticated `raw.Allocation`, allocation-base
+`core.store_ptr` width bounds reject a pointer-width raw store when the requested allocation size is
+smaller than the target pointer width. The Linux-x64 backend shares that allocation-base check for
+`core.load_ptr`; direct visible base+offset pointer loads/stores get offset+width checks, but
+arbitrary stored derived-pointer pointer-slot bounds still need provenance.
 
 The stable memory helpers reject negative `memcpy_u8` and `memset_u8` lengths by returning status
 `2` before entering their unsafe byte loops. That status is an explicit helper precondition result;

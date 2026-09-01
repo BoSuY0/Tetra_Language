@@ -1,6 +1,10 @@
 package ir
 
-import "tetra_language/compiler/internal/frontend"
+import (
+	"fmt"
+
+	"tetra_language/compiler/internal/frontend"
+)
 
 type IRProgram struct {
 	Funcs     []IRFunc
@@ -8,20 +12,56 @@ type IRProgram struct {
 	MainName  string
 }
 
-type IRFunc struct {
-	Name                   string
-	ExportName             string
-	ParamSlots             int
-	LocalSlots             int
-	ReturnSlots            int
-	ContractDigest         string
-	RequiresContractDigest bool
-	CallABIDigest          string
-	RequiresCallABIDigest  bool
-	OwnedParams            []IROwnedParam
-	Policy                 IRPolicy
-	Instrs                 []IRInstr
+// RejectSynchronousAsyncFallbackV1 prevents a target backend from treating an
+// authenticated suspend point as an ordinary direct call. A backend can stop
+// calling this guard only after it has an activated native suspend/resume
+// adapter for the exact target ABI.
+func RejectSynchronousAsyncFallbackV1(target string, fn IRFunc) error {
+	for _, instr := range fn.Instrs {
+		if !instr.HasAsyncSuspendPoint {
+			continue
+		}
+		return fmt.Errorf(
+			("ASYNCV1001 target %q has no authenticated suspend/resume adapter " +
+				"for async call %q in function %q; synchronous await lowering is forbidden"),
+			target,
+			instr.Name,
+			fn.Name,
+		)
+	}
+	return nil
 }
+
+type IRFunc struct {
+	Name                    string
+	ExportName              string
+	ParamSlots              int
+	LocalSlots              int
+	ReturnSlots             int
+	ContractDigest          string
+	RequiresContractDigest  bool
+	CallABIDigest           string
+	RequiresCallABIDigest   bool
+	LogicalCallABIDigest    string
+	RequiresMemDomain       bool
+	MemoryDomainLocal       int
+	AllocatorAuthorityLocal int
+	SourceValueBaseLocal    int
+	ParamScalarKinds        []IRScalarKindV1
+	LocalScalarKinds        []IRScalarKindV1
+	ReturnScalarKinds       []IRScalarKindV1
+	OwnedParams             []IROwnedParam
+	Policy                  IRPolicy
+	Instrs                  []IRInstr
+}
+
+type IRScalarKindV1 uint8
+
+const (
+	IRScalarI32V1 IRScalarKindV1 = iota
+	IRScalarI64V1
+	IRScalarU32V1
+)
 
 type IROwnedParam struct {
 	Local           int
@@ -146,6 +186,7 @@ const (
 	IRMmioWriteI32
 	IRSymAddr
 	IRCtxSwitch
+	IRShadowStackToken
 	IRAtomicLoadPtr
 	IRAtomicStorePtr
 	IRAtomicExchangePtr
@@ -200,6 +241,60 @@ const (
 	IRCmpEqI64
 	// IRTestBitI64 pops one u64 and pushes 1 iff the immediate bit is set.
 	IRTestBitI64
+	// Full-v1 source scalar instructions. These are appended so the stable
+	// numeric identities of the pre-v1 IR instructions do not change.
+	IRConstI64
+	IRConstU32
+	IRAddI64
+	IRSubI64
+	IRNegI64
+	IRMulI64
+	IRDivI64
+	IRModI64
+	IRCmpLtI64
+	IRCmpGtI64
+	IRCmpGeI64
+	IRCmpLeI64
+	IRCmpNeI64
+	IRAddU32
+	IRSubU32
+	IRMulU32
+	IRDivU32
+	IRModU32
+	IRCmpEqU32
+	IRCmpLtU32
+	IRCmpGtU32
+	IRCmpGeU32
+	IRCmpLeU32
+	IRCmpNeU32
+	IRI64FromI32
+	IRI64FromU32
+	IRI32FromI64Optional
+	IRI32FromU32Optional
+	IRU32FromI32Optional
+	IRU32FromI64Optional
+	// Linux-x64 Memory language/runtime integration instructions. These remain
+	// distinct from generic calls so the backend can enforce the provider's
+	// commit and owner-return boundaries without an out-buffer ABI adapter.
+	IRLocalAddr
+	IRMemoryRawAllocatorV1
+	IRMemoryRawAllocatorDropV1
+	IRMemoryRawAllocateV1
+	// IRMemoryRawBorrowV1 authenticates the complete five-qword owner record,
+	// snapshots its immutable base/usable bounds into compiler-owned locals,
+	// and projects the lexical pointer without a provider call.
+	IRMemoryRawBorrowV1
+	// IRMemorySliceU8BorrowV1 snapshots the pointer and byte length of an
+	// existing language []u8 value into compiler-owned locals. It is emitted
+	// only when an unsafe raw access starts from that slice's .ptr field.
+	IRMemorySliceU8BorrowV1
+	IRMemoryRawFreeV1
+	// IRMemoryRawFreeErrorV1 extracts the high-u32 FreeError lane from the
+	// frozen raw.FreeResult packed header. It is deliberately distinct from a
+	// generic scalar shift so owner-return pattern lowering cannot silently
+	// depend on a target-sized arithmetic representation.
+	IRMemoryRawFreeErrorV1
+	IRMemoryRawDropV1
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )
@@ -282,13 +377,28 @@ const (
 // ATOMIC_FETCH_*_I8/I16 -> pop3 push1
 
 type IRInstr struct {
-	Kind                   IRInstrKind
-	Imm                    int32
-	Local                  int
-	Label                  int
-	Name                   string
-	ArgSlots               int
-	RetSlots               int
+	Kind                               IRInstrKind
+	Imm                                int32
+	Imm64                              uint64
+	Local                              int
+	Label                              int
+	Name                               string
+	ArgSlots                           int
+	RetSlots                           int
+	CallABIDigest                      string
+	LogicalCallABIDigest               string
+	RequiresMemDomain                  bool
+	MemoryDomainLocal                  int
+	AllocatorAuthorityLocal            int
+	ReacquiresProcessRootMemoryBinding bool
+	// MemoryRawBaseLocal and MemoryRawUsableLocal identify the immutable
+	// compiler-owned snapshot produced by IRMemoryRawBorrowV1 or
+	// IRMemorySliceU8BorrowV1. Generic raw pointer IR must not set
+	// HasMemoryRawBounds; annotated offset accesses are accepted only when the
+	// verifier finds their exact borrow producer.
+	MemoryRawBaseLocal     int
+	MemoryRawUsableLocal   int
+	HasMemoryRawBounds     bool
 	OwnedReturnSlot        int
 	OwnedReturnConditional bool
 	OwnsErrorSlot          bool
@@ -308,8 +418,60 @@ type IRInstr struct {
 	ConsumeOwnerTokenLocal int
 	HasConsumeOwnerToken   bool
 	Str                    []byte
+	BlobStorage            IRBlobStorageV1
 	Pos                    frontend.Position
+	RequirementUses        IRRequirementUseV1
+	HasAsyncSuspendPoint   bool
+	AsyncSuspendPoint      IRAsyncSuspendPointV1
 }
+
+const (
+	IRAsyncSuspendPointSchemaV1 = "tetra.ir.async-suspend-point.v1"
+	IRAsyncResumeOwnerSourceV1  = "generation_checked_execution_owner"
+)
+
+type IRAsyncSuspendPointV1 struct {
+	Schema                        string
+	ResumeOwnerSource             string
+	FrameStoresMemoryBinding      bool
+	ResumeReacquiresMemoryBinding bool
+	MemoryProviderDigest          [32]byte
+	CallerLogicalCallABIDigest    string
+	CallerPhysicalCallABIDigest   string
+}
+
+type IRBlobStorageV1 uint8
+
+const (
+	IRBlobStorageImmutableV1 IRBlobStorageV1 = iota
+	IRBlobStorageMutableV1
+)
+
+type IRRequirementUseV1 uint64
+
+const (
+	IRRequirementNoneV1       IRRequirementUseV1 = 0
+	IRRequirementUsesMemoryV1 IRRequirementUseV1 = 1 << (iota - 1)
+	IRRequirementKernelMemrtV1
+	IRRequirementTaskResultV1
+	IRRequirementOwnerActorTaskV1
+	IRRequirementOwnerRequestV1
+	IRRequirementOwnerIslandV1
+	IRRequirementOwnerRuntimeV1
+	IRRequirementOwnerSurfaceRenderV1
+	IRRequirementOwnerSurfaceTextV1
+	IRRequirementRuntimeHandle1V1
+	IRRequirementRuntimeHandle2V1
+	IRRequirementRuntimeHandle3V1
+	IRRequirementRuntimeHandle4V1
+	IRRequirementRuntimeHandle5V1
+	IRRequirementStructuredScopeV1
+	IRRequirementIslandBackingV1
+	IRRequirementActorEntryABIV1
+	IRRequirementActorRuntimeIntegratedV1
+)
+
+const IRRequirementActorTaskOperation = IRRequirementActorRuntimeIntegratedV1
 
 type IROwnershipDomain string
 
@@ -329,4 +491,5 @@ const (
 	IRReleaseKindScopedSingleMappingV0 IRReleaseKind = "scoped_single_mapping_v0"
 	IRReleaseKindIslandMappingV1       IRReleaseKind = "island_mapping_v1"
 	IRReleaseKindWorkerSpanHeapV2      IRReleaseKind = "worker_span_heap_v2"
+	IRReleaseKindMemoryRuntimeV2       IRReleaseKind = "memory_runtime_v2"
 )

@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"reflect"
 	"sort"
 	"strings"
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/cache"
+	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/islandkernel"
 	"tetra_language/compiler/internal/lower"
@@ -1386,6 +1388,10 @@ func (s *inlineSmallPureState) rewriteInlineCall(
 	if instr.Kind != ir.IRCall {
 		return nil, false
 	}
+	if instr.HasAsyncSuspendPoint {
+		s.notInlined(caller, instr.Name, site, "async_suspend_point")
+		return nil, false
+	}
 	target, ok := funcs[instr.Name]
 	if !ok {
 		s.notInlined(caller, instr.Name, site, "external_or_runtime")
@@ -1546,6 +1552,10 @@ func analyzeInlineWrapperCandidate(
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			bodyInstrs++
 		case ir.IRCall:
+			if instr.HasAsyncSuspendPoint {
+				candidate.reason = "async_suspend_point"
+				return candidate, false
+			}
 			callee, ok := candidates[instr.Name]
 			if !ok || !callee.ok {
 				candidate.reason = "callee_contains_call"
@@ -2693,6 +2703,10 @@ func (m Manager) runSelected(
 			report.Passes = append(report.Passes, row)
 			return report, fmt.Errorf("%s failed: %w", pass.Name, err)
 		}
+		if err := validateAsyncSuspendPointPreservation(before, prog); err != nil {
+			report.Passes = append(report.Passes, row)
+			return report, fmt.Errorf("%s async proof preservation failed: %w", pass.Name, err)
+		}
 		if pass.Decisions != nil {
 			row.Decisions = append([]PassDecision(nil), pass.Decisions()...)
 		}
@@ -3447,15 +3461,38 @@ func FormatProgram(prog *ir.IRProgram) string {
 			case ir.IRCall:
 				fmt.Fprintf(
 					&b,
-					" %s args:%d rets:%d",
+					" %s args:%d rets:%d call_abi:%s logical_abi:%s requirements:%#x",
 					instr.Name,
 					instr.ArgSlots,
 					instr.RetSlots,
+					instr.CallABIDigest,
+					instr.LogicalCallABIDigest,
+					uint64(instr.RequirementUses),
 				)
+				if instr.HasAsyncSuspendPoint {
+					point := instr.AsyncSuspendPoint
+					fmt.Fprintf(
+						&b,
+						(" async_suspend:%s resume_owner:%s frame_stores_mem:%t " +
+							"reacquire_mem:%t provider:%x caller_logical:%s caller_physical:%s"),
+						point.Schema,
+						point.ResumeOwnerSource,
+						point.FrameStoresMemoryBinding,
+						point.ResumeReacquiresMemoryBinding,
+						point.MemoryProviderDigest,
+						point.CallerLogicalCallABIDigest,
+						point.CallerPhysicalCallABIDigest,
+					)
+				}
 			case ir.IRLabel, ir.IRJmp, ir.IRJmpIfZero:
 				fmt.Fprintf(&b, " label:%d", instr.Label)
 			case ir.IRStrLit:
-				fmt.Fprintf(&b, " bytes:%d", len(instr.Str))
+				fmt.Fprintf(
+					&b,
+					" bytes:%d storage:%d",
+					len(instr.Str),
+					instr.BlobStorage,
+				)
 			}
 			if instr.ProofID != "" {
 				fmt.Fprintf(&b, " proof:%s", instr.ProofID)
@@ -3464,6 +3501,45 @@ func FormatProgram(prog *ir.IRProgram) string {
 		}
 	}
 	return b.String()
+}
+
+func validateAsyncSuspendPointPreservation(before, after *ir.IRProgram) error {
+	collect := func(prog *ir.IRProgram) (map[string]int, error) {
+		out := map[string]int{}
+		if prog == nil {
+			return out, nil
+		}
+		for _, fn := range prog.Funcs {
+			for _, instr := range fn.Instrs {
+				if !instr.HasAsyncSuspendPoint {
+					continue
+				}
+				raw, err := json.Marshal(instr)
+				if err != nil {
+					return nil, fmt.Errorf(
+						"encode async suspend point in %q: %w",
+						fn.Name,
+						err,
+					)
+				}
+				key := fn.Name + "|" + string(raw)
+				out[key]++
+			}
+		}
+		return out, nil
+	}
+	want, err := collect(before)
+	if err != nil {
+		return err
+	}
+	got, err := collect(after)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(want, got) {
+		return fmt.Errorf("optimizer changed async suspend/resume proof set")
+	}
+	return nil
 }
 
 func cloneProgram(prog *ir.IRProgram) *ir.IRProgram {
@@ -4866,15 +4942,20 @@ func p17ClosureModuleSummaryFixture() (cache.IncrementalModuleSummary, error) {
 	if err != nil {
 		return cache.IncrementalModuleSummary{}, err
 	}
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", 0)
+	if err != nil {
+		return cache.IncrementalModuleSummary{}, err
+	}
 	return cache.BuildIncrementalModuleSummary(cache.IncrementalModuleSummaryInput{
-		Module:           "app.main",
-		Target:           "linux-x64",
-		BuildTag:         "p17-safe-semantics-closure",
-		Source:           []byte("module app.main\n"),
-		DependencyHash:   depHash,
-		PublicAPIHash:    "sha256:p17closureapp",
-		ExternalCallees:  []string{"math.core.add"},
-		ExternalTypeDeps: []string{"math.core.Vec"},
+		Module:             "app.main",
+		Target:             "linux-x64",
+		BuildTag:           "p17-safe-semantics-closure",
+		Source:             []byte("module app.main\n"),
+		DependencyHash:     depHash,
+		PublicAPIHash:      "sha256:p17closureapp",
+		ExternalCallees:    []string{"math.core.add"},
+		ExternalTypeDeps:   []string{"math.core.Vec"},
+		RequirementProfile: profile,
 	})
 }
 
@@ -6114,16 +6195,21 @@ func ltoIncrementalModuleSummaryRow() PGOLTOTargetCPUCoverageRow {
 	if err != nil {
 		return ltoIncrementalModuleSummaryFailureRow(err)
 	}
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", 0)
+	if err != nil {
+		return ltoIncrementalModuleSummaryFailureRow(err)
+	}
 	summary, err := cache.BuildIncrementalModuleSummary(
 		cache.IncrementalModuleSummaryInput{
-			Module:           "app.main",
-			Target:           "linux-x64",
-			BuildTag:         "alloc-stack-v1",
-			Source:           []byte("module app.main\n"),
-			DependencyHash:   depHash,
-			PublicAPIHash:    "sha256:p17ltoapp",
-			ExternalCallees:  []string{"math.core.add"},
-			ExternalTypeDeps: []string{"math.core.Vec"},
+			Module:             "app.main",
+			Target:             "linux-x64",
+			BuildTag:           "alloc-stack-v1",
+			Source:             []byte("module app.main\n"),
+			DependencyHash:     depHash,
+			PublicAPIHash:      "sha256:p17ltoapp",
+			ExternalCallees:    []string{"math.core.add"},
+			ExternalTypeDeps:   []string{"math.core.Vec"},
+			RequirementProfile: profile,
 		},
 	)
 	if err != nil {
@@ -6314,7 +6400,12 @@ func runBasicScalarPass(ctx *PassContext) error {
 			continue
 		}
 		instrs := append([]ir.IRInstr(nil), fn.Instrs...)
-		for iter := 0; iter < 16; iter++ {
+		maxIterations := len(instrs) + 1
+		if maxIterations < 16 {
+			maxIterations = 16
+		}
+		for iter := 0; iter < maxIterations; iter++ {
+			before := instrs
 			changed := false
 			var stepChanged bool
 			instrs, stepChanged = foldConstantsAndAlgebra(instrs)
@@ -6325,11 +6416,11 @@ func runBasicScalarPass(ctx *PassContext) error {
 			changed = changed || stepChanged
 			instrs, stepChanged = eliminateSimpleDeadStores(instrs)
 			changed = changed || stepChanged
-			if !changed {
+			if !changed || reflect.DeepEqual(before, instrs) {
 				fn.Instrs = instrs
 				break
 			}
-			if iter == 15 {
+			if iter == maxIterations-1 {
 				return fmt.Errorf("basic-scalar: %s did not converge", fn.Name)
 			}
 		}
@@ -6359,21 +6450,33 @@ func foldConstantsAndAlgebra(instrs []ir.IRInstr) ([]ir.IRInstr, bool) {
 		switch instr.Kind {
 		case ir.IRNegI32:
 			if len(out) >= 1 && out[len(out)-1].Kind == ir.IRConstI32 {
-				if folded, ok := checkedNegI32(out[len(out)-1].Imm); ok {
+				if folded, ok := foldConstUnaryI32V1(
+					instr.Kind,
+					out[len(out)-1].Imm,
+				); ok {
 					out[len(out)-1] = constInstr(instr, folded)
 					changed = true
 					continue
 				}
 			}
+		case ir.IRNegI64:
+			if len(out) >= 1 && out[len(out)-1].Kind == ir.IRConstI64 {
+				operand := out[len(out)-1]
+				operand.Imm64 = uint64(0) - operand.Imm64
+				operand.Pos = instr.Pos
+				out[len(out)-1] = operand
+				changed = true
+				continue
+			}
 		case ir.IRAddI32, ir.IRSubI32, ir.IRMulI32,
 			ir.IRDivI32, ir.IRModI32,
-			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
+			ir.IRCmpEqI32, ir.IRCmpLtI32, ir.IRCmpGtI32,
 			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 			if len(out) >= 2 {
 				left := out[len(out)-2]
 				right := out[len(out)-1]
 				if left.Kind == ir.IRConstI32 && right.Kind == ir.IRConstI32 {
-					if folded, ok := foldConstBinaryI32(instr.Kind, left.Imm, right.Imm); ok {
+					if folded, ok := foldConstBinaryI32V1(instr.Kind, left.Imm, right.Imm); ok {
 						out = out[:len(out)-2]
 						out = append(out, constInstr(instr, folded))
 						changed = true
@@ -6385,10 +6488,234 @@ func foldConstantsAndAlgebra(instrs []ir.IRInstr) ([]ir.IRInstr, bool) {
 					continue
 				}
 			}
+		case ir.IRAddI64, ir.IRSubI64, ir.IRMulI64,
+			ir.IRDivI64, ir.IRModI64, ir.IRCmpEqI64,
+			ir.IRCmpLtI64, ir.IRCmpGtI64, ir.IRCmpGeI64,
+			ir.IRCmpLeI64, ir.IRCmpNeI64:
+			if len(out) >= 2 {
+				left := out[len(out)-2]
+				right := out[len(out)-1]
+				if left.Kind == ir.IRConstI64 && right.Kind == ir.IRConstI64 {
+					value, comparison, ok := foldConstBinaryI64V1(
+						instr.Kind,
+						left.Imm64,
+						right.Imm64,
+					)
+					if ok {
+						out = out[:len(out)-2]
+						if comparison {
+							out = append(out, constInstr(instr, int32(value)))
+						} else {
+							out = append(out, ir.IRInstr{
+								Kind:  ir.IRConstI64,
+								Imm64: value,
+								Pos:   instr.Pos,
+							})
+						}
+						changed = true
+						continue
+					}
+				}
+			}
+		case ir.IRAddU32, ir.IRSubU32, ir.IRMulU32,
+			ir.IRDivU32, ir.IRModU32, ir.IRCmpEqU32,
+			ir.IRCmpLtU32, ir.IRCmpGtU32, ir.IRCmpGeU32,
+			ir.IRCmpLeU32, ir.IRCmpNeU32:
+			if len(out) >= 2 {
+				left := out[len(out)-2]
+				right := out[len(out)-1]
+				if left.Kind == ir.IRConstU32 && right.Kind == ir.IRConstU32 {
+					value, comparison, ok := foldConstBinaryU32V1(
+						instr.Kind,
+						uint32(left.Imm64),
+						uint32(right.Imm64),
+					)
+					if ok {
+						out = out[:len(out)-2]
+						if comparison {
+							out = append(out, constInstr(instr, int32(value)))
+						} else {
+							out = append(out, ir.IRInstr{
+								Kind:  ir.IRConstU32,
+								Imm64: uint64(value),
+								Pos:   instr.Pos,
+							})
+						}
+						changed = true
+						continue
+					}
+				}
+			}
+		case ir.IRI64FromI32:
+			if len(out) >= 1 && out[len(out)-1].Kind == ir.IRConstI32 {
+				value := uint64(int64(out[len(out)-1].Imm))
+				out[len(out)-1] = ir.IRInstr{Kind: ir.IRConstI64, Imm64: value, Pos: instr.Pos}
+				changed = true
+				continue
+			}
+		case ir.IRI64FromU32:
+			if len(out) >= 1 && out[len(out)-1].Kind == ir.IRConstU32 {
+				value := uint64(uint32(out[len(out)-1].Imm64))
+				out[len(out)-1] = ir.IRInstr{Kind: ir.IRConstI64, Imm64: value, Pos: instr.Pos}
+				changed = true
+				continue
+			}
+		case ir.IRI32FromI64Optional, ir.IRI32FromU32Optional,
+			ir.IRU32FromI32Optional, ir.IRU32FromI64Optional:
+			if payload, tag, ok := foldOptionalScalarConversionV1(instr.Kind, out); ok {
+				out = out[:len(out)-1]
+				out = append(out,
+					ir.IRInstr{Kind: payload.kind, Imm: payload.imm, Imm64: payload.imm64, Pos: instr.Pos},
+					ir.IRInstr{Kind: ir.IRConstI32, Imm: tag, Pos: instr.Pos},
+				)
+				changed = true
+				continue
+			}
 		}
 		out = append(out, instr)
 	}
 	return out, changed
+}
+
+func foldConstBinaryI64V1(
+	kind ir.IRInstrKind,
+	left uint64,
+	right uint64,
+) (value uint64, comparison bool, ok bool) {
+	signedLeft := int64(left)
+	signedRight := int64(right)
+	switch kind {
+	case ir.IRAddI64:
+		return left + right, false, true
+	case ir.IRSubI64:
+		return left - right, false, true
+	case ir.IRMulI64:
+		return left * right, false, true
+	case ir.IRDivI64:
+		if signedRight == 0 {
+			return 0, false, false
+		}
+		if signedLeft == -1<<63 && signedRight == -1 {
+			return uint64(1) << 63, false, true
+		}
+		return uint64(signedLeft / signedRight), false, true
+	case ir.IRModI64:
+		if signedRight == 0 {
+			return 0, false, false
+		}
+		if signedLeft == -1<<63 && signedRight == -1 {
+			return 0, false, true
+		}
+		return uint64(signedLeft % signedRight), false, true
+	case ir.IRCmpEqI64:
+		return uint64(boolI32(left == right)), true, true
+	case ir.IRCmpLtI64:
+		return uint64(boolI32(signedLeft < signedRight)), true, true
+	case ir.IRCmpGtI64:
+		return uint64(boolI32(signedLeft > signedRight)), true, true
+	case ir.IRCmpGeI64:
+		return uint64(boolI32(signedLeft >= signedRight)), true, true
+	case ir.IRCmpLeI64:
+		return uint64(boolI32(signedLeft <= signedRight)), true, true
+	case ir.IRCmpNeI64:
+		return uint64(boolI32(left != right)), true, true
+	default:
+		return 0, false, false
+	}
+}
+
+func foldConstBinaryU32V1(
+	kind ir.IRInstrKind,
+	left uint32,
+	right uint32,
+) (value uint32, comparison bool, ok bool) {
+	switch kind {
+	case ir.IRAddU32:
+		return left + right, false, true
+	case ir.IRSubU32:
+		return left - right, false, true
+	case ir.IRMulU32:
+		return left * right, false, true
+	case ir.IRDivU32:
+		if right == 0 {
+			return 0, false, false
+		}
+		return left / right, false, true
+	case ir.IRModU32:
+		if right == 0 {
+			return 0, false, false
+		}
+		return left % right, false, true
+	case ir.IRCmpEqU32:
+		return uint32(boolI32(left == right)), true, true
+	case ir.IRCmpLtU32:
+		return uint32(boolI32(left < right)), true, true
+	case ir.IRCmpGtU32:
+		return uint32(boolI32(left > right)), true, true
+	case ir.IRCmpGeU32:
+		return uint32(boolI32(left >= right)), true, true
+	case ir.IRCmpLeU32:
+		return uint32(boolI32(left <= right)), true, true
+	case ir.IRCmpNeU32:
+		return uint32(boolI32(left != right)), true, true
+	default:
+		return 0, false, false
+	}
+}
+
+type scalarFoldedConstV1 struct {
+	kind  ir.IRInstrKind
+	imm   int32
+	imm64 uint64
+}
+
+func foldOptionalScalarConversionV1(
+	kind ir.IRInstrKind,
+	out []ir.IRInstr,
+) (scalarFoldedConstV1, int32, bool) {
+	if len(out) == 0 {
+		return scalarFoldedConstV1{}, 0, false
+	}
+	operand := out[len(out)-1]
+	switch kind {
+	case ir.IRI32FromI64Optional:
+		if operand.Kind != ir.IRConstI64 {
+			return scalarFoldedConstV1{}, 0, false
+		}
+		value := int64(operand.Imm64)
+		if value < -1<<31 || value > 1<<31-1 {
+			return scalarFoldedConstV1{kind: ir.IRConstI32}, 0, true
+		}
+		return scalarFoldedConstV1{kind: ir.IRConstI32, imm: int32(value)}, 1, true
+	case ir.IRI32FromU32Optional:
+		if operand.Kind != ir.IRConstU32 {
+			return scalarFoldedConstV1{}, 0, false
+		}
+		value := uint32(operand.Imm64)
+		if value > 1<<31-1 {
+			return scalarFoldedConstV1{kind: ir.IRConstI32}, 0, true
+		}
+		return scalarFoldedConstV1{kind: ir.IRConstI32, imm: int32(value)}, 1, true
+	case ir.IRU32FromI32Optional:
+		if operand.Kind != ir.IRConstI32 {
+			return scalarFoldedConstV1{}, 0, false
+		}
+		if operand.Imm < 0 {
+			return scalarFoldedConstV1{kind: ir.IRConstU32}, 0, true
+		}
+		return scalarFoldedConstV1{kind: ir.IRConstU32, imm64: uint64(uint32(operand.Imm))}, 1, true
+	case ir.IRU32FromI64Optional:
+		if operand.Kind != ir.IRConstI64 {
+			return scalarFoldedConstV1{}, 0, false
+		}
+		value := int64(operand.Imm64)
+		if value < 0 || uint64(value) > uint64(^uint32(0)) {
+			return scalarFoldedConstV1{kind: ir.IRConstU32}, 0, true
+		}
+		return scalarFoldedConstV1{kind: ir.IRConstU32, imm64: uint64(value)}, 1, true
+	default:
+		return scalarFoldedConstV1{}, 0, false
+	}
 }
 
 func applyAlgebraicSimplification(out *[]ir.IRInstr, kind ir.IRInstrKind) bool {
@@ -7269,6 +7596,39 @@ func foldConstBinaryI32(kind ir.IRInstrKind, left int32, right int32) (int32, bo
 	}
 }
 
+func foldConstBinaryI32V1(
+	kind ir.IRInstrKind,
+	left int32,
+	right int32,
+) (int32, bool) {
+	switch kind {
+	case ir.IRAddI32:
+		return int32(uint32(left) + uint32(right)), true
+	case ir.IRSubI32:
+		return int32(uint32(left) - uint32(right)), true
+	case ir.IRMulI32:
+		return int32(uint32(left) * uint32(right)), true
+	case ir.IRDivI32:
+		if right == 0 {
+			return 0, false
+		}
+		if left == int32(minInt32) && right == -1 {
+			return int32(minInt32), true
+		}
+		return left / right, true
+	case ir.IRModI32:
+		if right == 0 {
+			return 0, false
+		}
+		if left == int32(minInt32) && right == -1 {
+			return 0, true
+		}
+		return left % right, true
+	default:
+		return foldConstBinaryI32(kind, left, right)
+	}
+}
+
 func checkedNegI32(v int32) (int32, bool) {
 	if int64(v) == minInt32 {
 		return 0, false
@@ -7371,6 +7731,7 @@ func clearsCopyFacts(kind ir.IRInstrKind) bool {
 		ir.IRMemWritePtr, ir.IRMemWriteArchPtr, ir.IRMemWriteI32Offset,
 		ir.IRMemWriteU8Offset, ir.IRMemWritePtrOffset,
 		ir.IRMemWriteArchPtrOffset, ir.IRMmioWriteI32, ir.IRCtxSwitch,
+		ir.IRShadowStackToken,
 		ir.IRAtomicStorePtr, ir.IRAtomicExchangePtr, ir.IRAtomicFetchAddPtr,
 		ir.IRAtomicFetchSubPtr, ir.IRAtomicFetchAndPtr, ir.IRAtomicFetchOrPtr,
 		ir.IRAtomicFetchXorPtr, ir.IRAtomicCompareExchangePtr,
@@ -7709,7 +8070,7 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 		if i+1 < len(instrs) && i >= 1 && instrs[i+1].Kind == ir.IRJmpIfZero &&
 			isPureLocalUnaryOp(instrs[i].Kind) {
 			operand, operandOK := knownBranchOperandConst(instrs[i-1], knownLocals)
-			value, folded := foldConstUnaryI32(instrs[i].Kind, operand)
+			value, folded := foldConstUnaryI32V1(instrs[i].Kind, operand)
 			if operandOK && folded && len(out) >= 1 {
 				branch := instrs[i+1]
 				out = out[:len(out)-1]
@@ -7784,7 +8145,7 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 			isPureLocalBinaryOp(instrs[i].Kind) {
 			left, leftOK := knownBranchOperandConst(instrs[i-2], knownLocals)
 			right, rightOK := knownBranchOperandConst(instrs[i-1], knownLocals)
-			value, folded := foldConstBinaryI32(instrs[i].Kind, left, right)
+			value, folded := foldConstBinaryI32V1(instrs[i].Kind, left, right)
 			if leftOK && rightOK && folded && len(out) >= 2 {
 				branch := instrs[i+1]
 				out = out[:len(out)-2]
@@ -7958,7 +8319,7 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 			operand, ok := popKnownStackConst(&constStack)
 			if !ok {
 				pushUnknownStackValue(&constStack)
-			} else if value, folded := foldConstUnaryI32(instr.Kind, operand); folded {
+			} else if value, folded := foldConstUnaryI32V1(instr.Kind, operand); folded {
 				pushKnownStackConst(&constStack, value)
 			} else {
 				pushUnknownStackValue(&constStack)
@@ -7969,7 +8330,7 @@ func (s *sccpState) rewriteFunc(fnName string, instrs []ir.IRInstr) []ir.IRInstr
 			right, rightOK := popKnownStackConst(&constStack)
 			left, leftOK := popKnownStackConst(&constStack)
 			if leftOK && rightOK {
-				if value, folded := foldConstBinaryI32(instr.Kind, left, right); folded {
+				if value, folded := foldConstBinaryI32V1(instr.Kind, left, right); folded {
 					pushKnownStackConst(&constStack, value)
 				} else {
 					pushUnknownStackValue(&constStack)
@@ -8111,6 +8472,7 @@ func updateKnownStackForOpaqueInstr(stack *[]knownStackValue, instr ir.IRInstr) 
 		ir.IRMmioWriteI32,
 		ir.IRSymAddr,
 		ir.IRCtxSwitch,
+		ir.IRShadowStackToken,
 		ir.IRAtomicLoadPtr,
 		ir.IRAtomicStorePtr,
 		ir.IRAtomicExchangePtr,
@@ -8242,14 +8604,14 @@ func previousKnownStackConst(
 		if len(out) >= 2 && isPureLocalUnaryOp(prev.Kind) {
 			operand, operandOK := knownBranchOperandConst(out[len(out)-2], knownLocals)
 			if operandOK {
-				return foldConstUnaryI32(prev.Kind, operand)
+				return foldConstUnaryI32V1(prev.Kind, operand)
 			}
 		}
 		if len(out) >= 3 && isPureLocalBinaryOp(prev.Kind) {
 			left, leftOK := knownBranchOperandConst(out[len(out)-3], knownLocals)
 			right, rightOK := knownBranchOperandConst(out[len(out)-2], knownLocals)
 			if leftOK && rightOK {
-				return foldConstBinaryI32(prev.Kind, left, right)
+				return foldConstBinaryI32V1(prev.Kind, left, right)
 			}
 		}
 		return 0, false
@@ -8267,6 +8629,13 @@ func foldConstUnaryI32(kind ir.IRInstrKind, value int32) (int32, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func foldConstUnaryI32V1(kind ir.IRInstrKind, value int32) (int32, bool) {
+	if kind == ir.IRNegI32 {
+		return int32(uint32(0) - uint32(value)), true
+	}
+	return foldConstUnaryI32(kind, value)
 }
 
 func countLabelIncoming(instrs []ir.IRInstr) map[int]int {

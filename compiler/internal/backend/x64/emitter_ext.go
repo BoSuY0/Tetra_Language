@@ -10,6 +10,11 @@ func (e *Emitter) JaeRel32() int {
 	return len(e.Buf) - 4
 }
 
+func (e *Emitter) JbRel32() int {
+	e.Emit(0x0F, 0x82, 0x00, 0x00, 0x00, 0x00)
+	return len(e.Buf) - 4
+}
+
 func (e *Emitter) JlRel32() int {
 	e.Emit(0x0F, 0x8C, 0x00, 0x00, 0x00, 0x00)
 	return len(e.Buf) - 4
@@ -19,6 +24,68 @@ func (e *Emitter) JgRel32() int {
 	e.Emit(0x0F, 0x8F, 0x00, 0x00, 0x00, 0x00)
 	return len(e.Buf) - 4
 }
+
+func (e *Emitter) JleRel32() int {
+	e.Emit(0x0F, 0x8E, 0x00, 0x00, 0x00, 0x00)
+	return len(e.Buf) - 4
+}
+
+func (e *Emitter) MovRaxImm64(v uint64) {
+	e.Emit(0x48, 0xB8)
+	var buf [8]byte
+	binary.LittleEndian.PutUint64(buf[:], v)
+	e.Emit(buf[:]...)
+}
+
+func (e *Emitter) ShrRaxImm8(v byte) {
+	e.Emit(0x48, 0xC1, 0xE8, v)
+}
+
+func (e *Emitter) TestRdiRdi() { e.Emit(0x48, 0x85, 0xFF) }
+func (e *Emitter) TestRdxRdx() { e.Emit(0x48, 0x85, 0xD2) }
+func (e *Emitter) CmpRaxRdi()  { e.Emit(0x48, 0x39, 0xF8) }
+
+func (e *Emitter) CmpRsiImm32(v int32) {
+	e.Emit(0x48, 0x81, 0xFE)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(v))
+	e.Emit(buf[:]...)
+}
+
+func (e *Emitter) CmpRdxImm32(v int32) {
+	e.Emit(0x48, 0x81, 0xFA)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(v))
+	e.Emit(buf[:]...)
+}
+
+func (e *Emitter) AddRaxRcx()  { e.Emit(0x48, 0x01, 0xC8) }
+func (e *Emitter) SubRaxRcx()  { e.Emit(0x48, 0x29, 0xC8) }
+func (e *Emitter) ImulRaxRcx() { e.Emit(0x48, 0x0F, 0xAF, 0xC1) }
+func (e *Emitter) NegRax()     { e.Emit(0x48, 0xF7, 0xD8) }
+func (e *Emitter) Cqo()        { e.Emit(0x48, 0x99) }
+func (e *Emitter) IdivRcx()    { e.Emit(0x48, 0xF7, 0xF9) }
+func (e *Emitter) DivEcx()     { e.Emit(0xF7, 0xF1) }
+func (e *Emitter) DivRcx()     { e.Emit(0x48, 0xF7, 0xF1) }
+func (e *Emitter) CmpRaxRdx()  { e.Emit(0x48, 0x39, 0xD0) }
+func (e *Emitter) CmpEcxImm32(v int32) {
+	e.Emit(0x81, 0xF9)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(v))
+	e.Emit(buf[:]...)
+}
+func (e *Emitter) MovsxdRaxEax() {
+	e.Emit(0x48, 0x63, 0xC0)
+}
+func (e *Emitter) MovsxdRdxEax() {
+	e.Emit(0x48, 0x63, 0xD0)
+}
+func (e *Emitter) MovEdxEdx() { e.Emit(0x89, 0xD2) }
+func (e *Emitter) MovEaxEax() { e.Emit(0x89, 0xC0) }
+func (e *Emitter) SetbAl()    { e.Emit(0x0F, 0x92, 0xC0) }
+func (e *Emitter) SetbeAl()   { e.Emit(0x0F, 0x96, 0xC0) }
+func (e *Emitter) SetaAl()    { e.Emit(0x0F, 0x97, 0xC0) }
+func (e *Emitter) SetaeAl()   { e.Emit(0x0F, 0x93, 0xC0) }
 
 // ===================== ISLANDS EMITTER METHODS =====================
 
@@ -42,6 +109,13 @@ func (e *Emitter) SubEaxImm32(v int32) {
 
 func (e *Emitter) AddRaxImm32(v int32) {
 	e.Emit(0x48, 0x05)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(v))
+	e.Emit(buf[:]...)
+}
+
+func (e *Emitter) SubRaxImm32(v int32) {
+	e.Emit(0x48, 0x2D)
 	var buf [4]byte
 	binary.LittleEndian.PutUint32(buf[:], uint32(v))
 	e.Emit(buf[:]...)

@@ -20,6 +20,7 @@ import (
 	"tetra_language/tools/cmd/validate-evidence-envelope/envelope"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 	"tetra_language/tools/internal/v1roadmapexec/controller"
+	"tetra_language/tools/internal/validationreceipt"
 )
 
 type Options struct {
@@ -39,13 +40,22 @@ type evidenceContractRegistry struct {
 			ProcessIdentity string `json:"process_identity"`
 			Writes          string `json:"writes"`
 		} `json:"producer"`
-		EvidenceArtifact  string `json:"evidence_artifact"`
+		EvidenceArtifact  string   `json:"evidence_artifact"`
+		GeneratedOutputs  []string `json:"generated_outputs"`
 		ValidatorDispatch struct {
 			ArtifactContracts []struct {
-				Locator             string `json:"locator"`
-				ContentContractKind string `json:"content_contract_kind"`
+				Locator             string  `json:"locator"`
+				ContentContractKind string  `json:"content_contract_kind"`
+				SchemaID            *string `json:"schema_id"`
+				PredicateModuleID   string  `json:"predicate_module_id"`
 			} `json:"artifact_contracts"`
 		} `json:"validator_dispatch"`
+		TaskSpecificRequirements []struct {
+			ArtifactValidators []struct {
+				Locator string `json:"locator"`
+			} `json:"artifact_validators"`
+			OrderedCommandIDs []string `json:"ordered_command_ids"`
+		} `json:"task_specific_requirements"`
 		EnvelopeSchema    string `json:"envelope_schema"`
 		PromotionEligible bool   `json:"promotion_eligible"`
 		ProofContractRef  struct {
@@ -58,7 +68,13 @@ type evidenceContractRegistry struct {
 type boundContract struct {
 	taskID, evidenceClass, producerIdentity, evidenceArtifact string
 	taskSemanticSHA256, proofContractSHA256                   string
-	artifacts                                                 []struct{ locator, kind string }
+	validationReceipt                                         string
+	privateReceipts                                           []struct {
+		locator, schemaID string
+	}
+	artifacts []struct {
+		locator, kind, schemaID, predicateModuleID string
+	}
 }
 
 func main() {
@@ -160,6 +176,71 @@ func Capture(ctx context.Context, options Options) (envelope.Document, error) {
 	if err != nil {
 		return envelope.Document{}, fmt.Errorf("raw evidence root: %w", err)
 	}
+	contractDigest := sha256Hex(contractBytes)
+	createdReceiptPaths := make([]string, 0, 1+len(contract.privateReceipts))
+	defer func() {
+		for _, path := range createdReceiptPaths {
+			_ = os.Remove(path)
+		}
+	}()
+	if contract.validationReceipt != "" {
+		receiptRaw, err := validationreceipt.Seal(validationreceipt.Binding{
+			TaskID: contract.taskID, EvidenceArtifact: contract.evidenceArtifact,
+			SourceCommit: commit, SourceTreeSHA256: sourceTree,
+			RawEvidenceRootSHA256:  rawDigest,
+			EvidenceContractSHA256: contractDigest,
+		})
+		if err != nil {
+			return envelope.Document{}, err
+		}
+		receiptPath, err := repositoryPath(repo, contract.validationReceipt)
+		if err != nil {
+			return envelope.Document{}, err
+		}
+		if _, err := os.Lstat(receiptPath); !errors.Is(err, fs.ErrNotExist) {
+			if err == nil {
+				return envelope.Document{}, errors.New("validation-only receipt already exists")
+			}
+			return envelope.Document{}, err
+		}
+		createdReceiptPaths = append(createdReceiptPaths, receiptPath)
+		if err := writeEvidenceArtifact(receiptPath, receiptRaw); err != nil {
+			return envelope.Document{}, fmt.Errorf(
+				"write validation-only receipt: %w", err,
+			)
+		}
+	}
+	for _, privateReceipt := range contract.privateReceipts {
+		receiptPath, err := repositoryPath(repo, privateReceipt.locator)
+		if err != nil {
+			return envelope.Document{}, err
+		}
+		if _, err := os.Lstat(receiptPath); !errors.Is(err, fs.ErrNotExist) {
+			if err == nil {
+				return envelope.Document{}, errors.New("private raw evidence receipt already exists")
+			}
+			return envelope.Document{}, err
+		}
+		receiptRaw, err := validationreceipt.SealPrivate(
+			validationreceipt.PrivateBinding{
+				TaskID: contract.taskID, EvidenceArtifact: contract.evidenceArtifact,
+				ReceiptLocator: privateReceipt.locator, SchemaID: privateReceipt.schemaID,
+				SourceCommit: commit, SourceTreeSHA256: sourceTree,
+				RawEvidenceRootSHA256:  rawDigest,
+				EvidenceContractSHA256: contractDigest,
+			},
+			rawRoot,
+		)
+		if err != nil {
+			return envelope.Document{}, err
+		}
+		createdReceiptPaths = append(createdReceiptPaths, receiptPath)
+		if err := writeEvidenceArtifact(receiptPath, receiptRaw); err != nil {
+			return envelope.Document{}, fmt.Errorf(
+				"write private raw evidence receipt: %w", err,
+			)
+		}
+	}
 	outputs := make([]envelope.OutputDigest, 0, len(contract.artifacts))
 	for _, artifact := range contract.artifacts {
 		if artifact.locator == contract.evidenceArtifact {
@@ -190,7 +271,6 @@ func Capture(ctx context.Context, options Options) (envelope.Document, error) {
 	if err != nil {
 		return envelope.Document{}, err
 	}
-	contractDigest := sha256Hex(contractBytes)
 	schemaPath := filepath.Join(repo, "docs/contracts/release/evidence-envelope.v1.schema.json")
 	schemaBytes, err := os.ReadFile(schemaPath)
 	if err != nil {
@@ -238,7 +318,11 @@ func Capture(ctx context.Context, options Options) (envelope.Document, error) {
 	if err := writeEvidenceArtifact(out, raw); err != nil {
 		return envelope.Document{}, err
 	}
-	return envelope.Validate(raw)
+	validated, err := envelope.Validate(raw)
+	if err == nil {
+		createdReceiptPaths = nil
+	}
+	return validated, err
 }
 
 func loadContract(raw []byte, taskID string) (boundContract, error) {
@@ -281,11 +365,106 @@ func loadContract(raw []byte, taskID string) (boundContract, error) {
 			return boundContract{}, errors.New("artifact contract locator is invalid or duplicated")
 		}
 		seen[artifact.Locator] = true
-		result.artifacts = append(result.artifacts, struct{ locator, kind string }{artifact.Locator, artifact.ContentContractKind})
+		schemaID := ""
+		if artifact.SchemaID != nil {
+			schemaID = *artifact.SchemaID
+		}
+		result.artifacts = append(result.artifacts, struct {
+			locator, kind, schemaID, predicateModuleID string
+		}{artifact.Locator, artifact.ContentContractKind, schemaID, artifact.PredicateModuleID})
 	}
 	if !seen[row.EvidenceArtifact] {
 		return boundContract{}, errors.New("evidence artifact is absent from validator dispatch")
 	}
+	generated := map[string]bool{}
+	for _, locator := range row.GeneratedOutputs {
+		if !validArtifactLocator(locator) || generated[locator] {
+			return boundContract{}, errors.New("generated output is invalid or duplicated")
+		}
+		generated[locator] = true
+	}
+	if !generated[row.EvidenceArtifact] {
+		return boundContract{}, errors.New("evidence artifact is absent from generated outputs")
+	}
+	commandOwners := map[string][]string{}
+	for _, requirement := range row.TaskSpecificRequirements {
+		for _, validator := range requirement.ArtifactValidators {
+			if !validArtifactLocator(validator.Locator) {
+				return boundContract{}, errors.New("task-specific artifact locator is invalid")
+			}
+			if _, exists := commandOwners[validator.Locator]; exists {
+				return boundContract{}, errors.New("task-specific artifact locator is duplicated")
+			}
+			commandOwners[validator.Locator] = append(
+				[]string(nil), requirement.OrderedCommandIDs...,
+			)
+		}
+	}
+	expectedReceipt, err := validationreceipt.ExpectedLocator(taskID, row.EvidenceArtifact)
+	if err != nil {
+		return boundContract{}, err
+	}
+	if seen[expectedReceipt] != generated[expectedReceipt] {
+		return boundContract{}, errors.New(
+			"validation-only receipt artifact and generated output differ",
+		)
+	}
+	if generated[expectedReceipt] {
+		for _, artifact := range result.artifacts {
+			if artifact.locator != expectedReceipt {
+				continue
+			}
+			expectedSchemaID, err := validationreceipt.ExpectedSchemaID(taskID, expectedReceipt)
+			if err != nil {
+				return boundContract{}, err
+			}
+			if artifact.kind != "JSON" || artifact.schemaID != expectedSchemaID ||
+				artifact.predicateModuleID != "DECLARED_JSON_OUTPUT_V1" {
+				return boundContract{}, errors.New("validation-only receipt contract is invalid")
+			}
+			result.validationReceipt = expectedReceipt
+			break
+		}
+		if result.validationReceipt == "" {
+			return boundContract{}, errors.New("validation-only receipt is absent from validator dispatch")
+		}
+	}
+	for locator := range generated {
+		if locator == row.EvidenceArtifact || !strings.HasSuffix(locator, "-private.json") {
+			continue
+		}
+		owners := commandOwners[locator]
+		if len(owners) != 1 || owners[0] != taskID+".producer.0" {
+			continue
+		}
+		var matched bool
+		for _, artifact := range result.artifacts {
+			if artifact.locator != locator {
+				continue
+			}
+			expectedSchemaID, err := validationreceipt.ExpectedSchemaID(taskID, locator)
+			if err != nil {
+				return boundContract{}, err
+			}
+			if artifact.kind != "JSON" || artifact.schemaID != expectedSchemaID ||
+				artifact.predicateModuleID != "DECLARED_JSON_OUTPUT_V1" {
+				return boundContract{}, errors.New("private raw evidence receipt contract is invalid")
+			}
+			result.privateReceipts = append(result.privateReceipts, struct {
+				locator, schemaID string
+			}{locator, expectedSchemaID})
+			matched = true
+			break
+		}
+		if !matched {
+			return boundContract{}, errors.New(
+				"private raw evidence receipt is absent from validator dispatch",
+			)
+		}
+	}
+	sort.Slice(result.privateReceipts, func(i, j int) bool {
+		return result.privateReceipts[i].locator < result.privateReceipts[j].locator
+	})
 	return result, nil
 }
 

@@ -3,6 +3,7 @@
 package memrt
 
 import (
+	"os/exec"
 	"testing"
 
 	"tetra_language/compiler/internal/backend/x64"
@@ -65,16 +66,12 @@ func TestLinuxX64LargeCacheDoesNotCrossDetachedWorkerShard(t *testing.T) {
 }
 
 func TestLinuxX64LargeCacheBoundsRemoteOwnerDrain(t *testing.T) {
-	candidate, err := buildLinuxX64RemoteCandidateObject()
-	if err != nil {
-		t.Fatalf("buildLinuxX64RemoteCandidateObject: %v", err)
-	}
-	runWorkerNativeMainForTest(
+	path := linkRemoteMaintenanceRootProbeBinaryForTest(
 		t,
-		addLifecycleRootProbeForTest(candidate),
-		largeCacheRemoteDrainLifecycleObjectForTest(),
+		largeCacheRemoteDrainLifecycleObjectForTest,
 		"large-cache-remote-owner-drain",
 	)
+	runLifecycleConcurrentRoundForTest(t, path, 0)
 }
 
 func TestLinuxX64LargeCacheFinishFaultsPreserveAccounting(t *testing.T) {
@@ -118,26 +115,31 @@ func TestLinuxX64LargeCacheEvictionFaultPreservesAccounting(t *testing.T) {
 	)
 }
 
-func TestLinuxX64RemotePopRejectsLogicalCorruptionWithoutPartialCommit(t *testing.T) {
-	candidate, err := buildLinuxX64RemoteCandidateObject()
-	if err != nil {
-		t.Fatalf("buildLinuxX64RemoteCandidateObject: %v", err)
-	}
-	runWorkerNativeMainForTest(
+func TestLinuxX64WorkerMaintenanceRejectsRemoteLogicalCorruption(t *testing.T) {
+	path := linkRemoteMaintenanceRootProbeBinaryForTest(
 		t,
-		addLifecycleRootProbeForTest(candidate),
-		largeCacheRemotePopCorruptionLifecycleObjectForTest(),
+		largeCacheRemotePopCorruptionLifecycleObjectForTest,
 		"large-cache-remote-pop-corruption",
 	)
+	output, runErr := exec.Command(path).CombinedOutput()
+	exitErr, ok := runErr.(*exec.ExitError)
+	if !ok || exitErr.ExitCode() != int(runtimeabi.MemoryRuntimeV2FatalExitCode) {
+		t.Fatalf("remote corruption run = %v, output=%q", runErr, output)
+	}
+	if len(output) != 0 {
+		t.Fatalf("remote corruption output = %q, want empty", output)
+	}
 }
 
-func largeCacheRemotePopCorruptionLifecycleObjectForTest() *tobj.Object {
+func largeCacheRemotePopCorruptionLifecycleObjectForTest(
+	rootProbe maintenanceRootProbeForTest,
+) *tobj.Object {
 	e := &x64.Emitter{}
 	relocs := make([]tobj.Reloc, 0, 32)
 	doneJumps := make([]int, 0, 40)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
-	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
+	e.SubRspImm32(48)
+	emitMaintenanceLoadExactRootForTest(e, &relocs, rootProbe)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 30, &doneJumps)
@@ -163,50 +165,28 @@ func largeCacheRemotePopCorruptionLifecycleObjectForTest() *tobj.Object {
 	e.Emit(0x48, 0x83, 0xc8, byte(linuxX64MemoryDirectStateRemotePending))
 	e.MovMem64RdiDispRax(linuxX64MemoryDirectControlOffset)
 	emitLargeCacheOwnerDirectLaneForTest(e)
-	e.MovMem32RdiDispImm32(linuxX64MemoryRemoteLaneDepthOffset, 1)
+	e.MovRaxImm64(1)
+	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneCountOffset)
 	e.Emit(0x4c, 0x89, 0xe8)
 	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneHeadOffset)
 	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneTailOffset)
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneLogicalBytesOffset)
 	emitDirectSetRootQwordForTest(e, uint32(linuxX64MemoryRootRemoteCountOffset), 1)
-
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
-	emitLifecycleStatusCheckForTest(
-		e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted, 34, &doneJumps,
-	)
-	emitLargeCacheMetadataStateCheckForTest(
-		e, 0, linuxX64MemoryDirectStateRemotePending, 35, &doneJumps,
-	)
-	emitLargeCacheOwnerDirectLaneForTest(e)
-	e.MovEaxFromRdiDisp(linuxX64MemoryRemoteLaneDepthOffset)
-	e.CmpEaxImm32(1)
-	depthAt := e.JzRel32()
-	emitLifecycleFailureForTest(e, 36, &doneJumps)
-	patchRuntimeJumpForTest(e, depthAt)
-	e.MovRaxFromRdiDisp(linuxX64MemoryRemoteLaneHeadOffset)
-	e.Emit(0x4c, 0x39, 0xe8)
-	headAt := e.JzRel32()
-	emitLifecycleFailureForTest(e, 37, &doneJumps)
-	patchRuntimeJumpForTest(e, headAt)
-	emitDirectRootQwordCheckForTest(
-		e, uint32(linuxX64MemoryRootRemoteCountOffset), 1, 38, &doneJumps,
-	)
-	emitDirectRootQwordCheckForTest(
-		e, uint32(linuxX64MemoryRootLiveCountOffset), 1, 39, &doneJumps,
+	emitDomainSetSlotQwordForTest(
+		e, 0, linuxX64MemoryDomainRemotePendingOffset, 1,
 	)
 
-	emitLargeCacheOwnerDirectLaneForTest(e)
-	e.MovEaxImm32(largeCacheTestExtentBytes)
-	e.MovMem64RdiDispRax(linuxX64MemoryRemoteLaneLogicalBytesOffset)
-	emitDirectAllocateForTest(e, &relocs, largeCacheTestExtentBytes, 16, 0)
-	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 40, &doneJumps)
-	emitDirectRootQwordCheckForTest(
-		e, uint32(linuxX64MemoryRootRemoteCountOffset), 0, 41, &doneJumps,
+	e.Emit(0x48, 0x89, 0xdf) // mov rdi, owner TLS
+	e.MovEsiImm32(1)
+	e.MovEdxImm32(1)
+	emitRuntimeCallForTest(
+		e,
+		&relocs,
+		runtimeabi.MemoryRuntimeWorkerMaintenanceV1Symbol,
 	)
-	emitLargeCacheDropCurrentForTest(e, &relocs, 42, &doneJumps)
-	emitDirectDetachAndShutdownForTest(e, &relocs, 43, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitLifecycleFailureForTest(e, 34, &doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -215,7 +195,7 @@ func largeCacheEvictionFaultLifecycleObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 128)
 	doneJumps := make([]int, 0, 48)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -255,7 +235,7 @@ func largeCacheEvictionFaultLifecycleObjectForTest() *tobj.Object {
 		e, 16, linuxX64MemoryDirectStateEvicted, 250, &doneJumps,
 	)
 	emitDirectDetachAndShutdownForTest(e, &relocs, 251, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 
 	patchMemoryRuntimeJump(e, childAt, len(e.Buf))
 	emitDirectInstallSyscallErrnoFilterForTest(e, linuxSysMunmap, 5, 253)
@@ -279,7 +259,7 @@ func largeCacheRecommitFaultLifecycleObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 32)
 	doneJumps := make([]int, 0, 32)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -306,7 +286,7 @@ func largeCacheRecommitFaultLifecycleObjectForTest() *tobj.Object {
 	emitLargeCacheAccountingCheckForTest(e, 0, 0, 209, &doneJumps)
 	emitLargeCacheDropCurrentForTest(e, &relocs, 211, &doneJumps)
 	emitDirectDetachAndShutdownForTest(e, &relocs, 212, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 
 	patchMemoryRuntimeJump(e, childAt, len(e.Buf))
 	emitDirectInstallSyscallErrnoFilterForTest(e, linuxSysMprotect, 5, 214)
@@ -330,7 +310,7 @@ func largeCacheFinishFaultLifecycleObjectForTest(failingSyscall uint32) *tobj.Ob
 	relocs := make([]tobj.Reloc, 0, 32)
 	doneJumps := make([]int, 0, 32)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -362,7 +342,7 @@ func largeCacheFinishFaultLifecycleObjectForTest(failingSyscall uint32) *tobj.Ob
 		e, 1, largeCacheTestExtentBytes, 180, &doneJumps,
 	)
 	emitDirectDetachAndShutdownForTest(e, &relocs, 182, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 
 	patchMemoryRuntimeJump(e, childAt, len(e.Buf))
 	emitDirectInstallSyscallErrnoFilterForTest(e, failingSyscall, 5, 184)
@@ -379,13 +359,15 @@ func largeCacheFinishFaultLifecycleObjectForTest(failingSyscall uint32) *tobj.Ob
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
-func largeCacheRemoteDrainLifecycleObjectForTest() *tobj.Object {
+func largeCacheRemoteDrainLifecycleObjectForTest(
+	rootProbe maintenanceRootProbeForTest,
+) *tobj.Object {
 	e := &x64.Emitter{}
 	relocs := make([]tobj.Reloc, 0, 192)
 	doneJumps := make([]int, 0, 64)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
-	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
+	e.SubRspImm32(48)
+	emitMaintenanceLoadExactRootForTest(e, &relocs, rootProbe)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 120, &doneJumps)
@@ -408,23 +390,38 @@ func largeCacheRemoteDrainLifecycleObjectForTest() *tobj.Object {
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootRemoteCountOffset), 17, 144, &doneJumps,
 	)
+	e.Emit(0x48, 0x89, 0xdf) // mov rdi, owner TLS
+	e.MovEsiImm32(17)
+	e.MovEdxImm32(1)
+	emitRuntimeCallForTest(
+		e,
+		&relocs,
+		runtimeabi.MemoryRuntimeWorkerMaintenanceV1Symbol,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 145, &doneJumps,
+	)
+	e.CmpRdxImm32(17)
+	maintenanceProgressAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, 146, &doneJumps)
+	patchRuntimeJumpForTest(e, maintenanceProgressAt)
 	e.Emit(0x48, 0x89, 0xdf)
 	e.Emit(0xbe)
 	emitWorkerUint32ForTest(e, uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
-	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 145, &doneJumps)
+	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 147, &doneJumps)
 	emitDirectRootQwordCheckForTest(
-		e, uint32(linuxX64MemoryRootRemoteCountOffset), 0, 146, &doneJumps,
+		e, uint32(linuxX64MemoryRootRemoteCountOffset), 0, 148, &doneJumps,
 	)
 	emitDirectRootQwordCheckForTest(
-		e, uint32(linuxX64MemoryRootLiveCountOffset), 0, 147, &doneJumps,
+		e, uint32(linuxX64MemoryRootLiveCountOffset), 0, 149, &doneJumps,
 	)
-	emitLargeCacheBoundCheckForTest(e, 148, &doneJumps)
+	emitLargeCacheBoundCheckForTest(e, 150, &doneJumps)
 	emitLargeCacheMetadataStateCheckForTest(
-		e, 16, linuxX64MemoryDirectStateEvicted, 150, &doneJumps,
+		e, 16, linuxX64MemoryDirectStateEvicted, 152, &doneJumps,
 	)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
-	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 151, &doneJumps)
+	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 153, &doneJumps)
 	e.XorEaxEax()
 	parentDoneAt := len(e.Buf)
 	for _, jump := range doneJumps {
@@ -438,7 +435,7 @@ func largeCacheRemoteDrainLifecycleObjectForTest() *tobj.Object {
 	e.MovEaxImm32(linuxSysMunmap)
 	e.Syscall()
 	e.Emit(0x89, 0xd8)
-	e.AddRspImm32(32)
+	e.AddRspImm32(48)
 	emitWorkerTestRestoreAndReturn(e)
 
 	patchMemoryRuntimeJump(e, childAt, len(e.Buf))
@@ -473,7 +470,7 @@ func largeCacheDetachedWorkerLifecycleObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 32)
 	doneJumps := make([]int, 0, 32)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -509,7 +506,7 @@ func largeCacheDetachedWorkerLifecycleObjectForTest() *tobj.Object {
 		e, 1, 1, largeCacheTestExtentBytes, 115, &doneJumps,
 	)
 	emitDirectDetachAndShutdownForTest(e, &relocs, 117, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -518,7 +515,7 @@ func largeCacheSizePolicyLifecycleObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 32)
 	doneJumps := make([]int, 0, 40)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -565,7 +562,7 @@ func largeCacheSizePolicyLifecycleObjectForTest() *tobj.Object {
 	)
 	emitLargeCacheDropCurrentForTest(e, &relocs, 92, &doneJumps)
 	emitDirectDetachAndShutdownForTest(e, &relocs, 93, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -574,7 +571,7 @@ func largeCacheShutdownLifecycleObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 24)
 	doneJumps := make([]int, 0, 24)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -602,7 +599,7 @@ func largeCacheShutdownLifecycleObjectForTest() *tobj.Object {
 	unmappedAt := e.JzRel32()
 	emitLifecycleFailureForTest(e, 67, &doneJumps)
 	patchRuntimeJumpForTest(e, unmappedAt)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
@@ -611,7 +608,7 @@ func largeCacheBoundLifecycleObjectForTest() *tobj.Object {
 	relocs := make([]tobj.Reloc, 0, 192)
 	doneJumps := make([]int, 0, 64)
 	emitWorkerTestPrologue(e)
-	e.SubRspImm32(32)
+	e.SubRspImm32(48)
 	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
@@ -642,7 +639,7 @@ func largeCacheBoundLifecycleObjectForTest() *tobj.Object {
 	emitLargeCacheDropBurstForTest(e, &relocs, 45, &doneJumps)
 	emitLargeCacheBoundCheckForTest(e, 46, &doneJumps)
 	emitDirectDetachAndShutdownForTest(e, &relocs, 48, &doneJumps)
-	emitDirectAllocationTestEpilogue(e, doneJumps)
+	emitDirectAllocationTestEpilogue(e, doneJumps, 48)
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 

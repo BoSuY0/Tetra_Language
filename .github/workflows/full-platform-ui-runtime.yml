@@ -32,13 +32,13 @@ jobs:
         shell: pwsh
         run: git config --global core.longpaths true
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 2
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
 
       - name: Windows UI OS-thread affinity regression
         if: runner.os == 'Windows'
@@ -93,7 +93,7 @@ jobs:
 
       - name: Upload target-host UI runtime report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-full-platform-ui-runtime-${{ github.sha }}-${{ matrix.target }}
           path: ${{ matrix.report }}
@@ -116,13 +116,13 @@ jobs:
           'macos-ui-runtime.json'
         ) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: "1.25.x"
+          go-version: "1.26.5"
 
       - name: Build CLI for aggregation gate
         shell: bash
@@ -131,7 +131,7 @@ jobs:
           ./tetra version
 
       - name: Download target-host UI runtime reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           pattern: tetra-full-platform-ui-runtime-${{ github.sha }}-*
           path: reports/full-platform-ui-runtime-targets
@@ -144,7 +144,7 @@ jobs:
 
       - name: Upload full-platform UI runtime gate report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: tetra-full-platform-ui-runtime-${{ github.sha }}-gate
           path: reports/full-platform-ui-runtime

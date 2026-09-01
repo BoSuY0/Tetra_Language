@@ -2,6 +2,7 @@ package linelength
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"tetra_language/tools/cmd/validate/line-length/internal/jsonline"
 	"tetra_language/tools/internal/repohealth"
 )
 
@@ -45,7 +47,12 @@ func explainLine(
 		return explanation, nil
 	}
 
-	line, inFence, err := readExplainLine(filepath.Join(cwd, filepath.FromSlash(rel)), lineNumber)
+	raw, err := os.ReadFile(filepath.Join(cwd, filepath.FromSlash(rel)))
+	if err != nil {
+		return lineExplanation{}, err
+	}
+	validJSONDocument, _ := jsonline.ClassifyDocument(raw, rel)
+	line, inFence, err := readExplainLineRaw(raw, lineNumber)
 	if err != nil {
 		return lineExplanation{}, err
 	}
@@ -54,6 +61,11 @@ func explainLine(
 	if explanation.Length <= cfg.Max {
 		explanation.Status = "pass"
 		explanation.Reasons = append(explanation.Reasons, "line length is within max")
+		return explanation, nil
+	}
+	if validJSONDocument {
+		explanation.Status = "automatic-exception"
+		explanation.Reasons = append(explanation.Reasons, "valid JSON document")
 		return explanation, nil
 	}
 
@@ -119,13 +131,16 @@ func pathUnderRoots(rel string, roots []string) bool {
 }
 
 func readExplainLine(path string, targetLine int) (string, bool, error) {
-	file, err := os.Open(path)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "", false, err
 	}
-	defer file.Close()
+	return readExplainLineRaw(raw, targetLine)
+}
+
+func readExplainLineRaw(raw []byte, targetLine int) (string, bool, error) {
 	inFence := false
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
 	scanner.Buffer(make([]byte, 64*1024), 10*1024*1024)
 	lineNumber := 0
 	for scanner.Scan() {
@@ -141,5 +156,5 @@ func readExplainLine(path string, targetLine int) (string, bool, error) {
 	if err := scanner.Err(); err != nil {
 		return "", false, err
 	}
-	return "", false, fmt.Errorf("%s:%d not found", path, targetLine)
+	return "", false, fmt.Errorf("line %d not found", targetLine)
 }

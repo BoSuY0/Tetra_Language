@@ -11,10 +11,39 @@ import (
 )
 
 const MemoryRuntimeV2ContractSchema = "tetra.memrt.symbol-contract.v2"
-const MemoryRuntimeV2FullProviderSchema = "tetra.memrt.full-provider-contract.v2"
+const MemoryRuntimeV2FullProviderSchema = "tetra.memrt.full-provider-contract.v3"
 const MemoryRuntimeV2Module = MemoryRuntimeV1Module
 const MemoryRuntimeTelemetrySchemaV3 = "tetra.runtime.memory.v3"
 const MemoryRuntimeTelemetryWireSchemaV3 = "tetra.runtime.memory.v3.wire.v1"
+const MemoryRuntimeTelemetrySchemaV4 = "tetra.runtime.memory.v4"
+
+const (
+	MemoryRuntimeV2StatusABIDigestHex               = "422e7d3a6716ee4d5de577473226a9d9cda99490bc95ebcc570f000de263bf4e"
+	MemoryRuntimeV2LifecycleBindingDigestHex        = "8732b91f5bdbbeb2bb5ed82ae86d5355139fc76729b5d0713bcd7dde0b834b4a"
+	MemoryRuntimeV2OrderedProviderRegistryDigestHex = "a88b4189dc1a2e04498235d4659e76739b13c5a1b8b87084d1d819745ff56419"
+	MemoryRuntimeV2FullProviderDigestHex            = "7388830e6fa9f9604bf27fcd935db87bb25f2e93cbc1f536717709b7d8a05c61"
+	MemoryRuntimeTelemetryWireDigestV4Hex           = "5ae596c4784f72e92890609337c6ce392fe086809243ef73a026ad3da3697d65"
+	MemoryRuntimeDomainOwnerLayoutDigestHex         = "3fe03a53c2a723b5325b3a06b3ec963880cbd613974702bff9a159e406e8d42f"
+	MemoryRuntimeAllocatorAuthorityLayoutDigestHex  = "c0f3f64bee3187b08918adfec21ffc12f3c069e8dbfcb96850a06fff6f53b273"
+	MemoryRuntimeProcessRootLayoutDigestHex         = "e4c96c549e46bbf59a11aa6b1dc043b6975c836cbea7608aa1bb320958c76260"
+	MemoryRuntimeTypedOwnerDirectoryLayoutDigestHex = "91baf082ea2cf652bf8bb26c8254469ea360f6afdddbe0498a1bfec2f1ff6ab0"
+)
+
+func MemoryRuntimeDomainOwnerLayoutDigest() [32]byte {
+	return mustMemoryRuntimeV2DigestHex(MemoryRuntimeDomainOwnerLayoutDigestHex)
+}
+
+func MemoryRuntimeAllocatorAuthorityLayoutDigest() [32]byte {
+	return mustMemoryRuntimeV2DigestHex(MemoryRuntimeAllocatorAuthorityLayoutDigestHex)
+}
+
+func MemoryRuntimeProcessRootLayoutDigest() [32]byte {
+	return mustMemoryRuntimeV2DigestHex(MemoryRuntimeProcessRootLayoutDigestHex)
+}
+
+func MemoryRuntimeTypedOwnerDirectoryLayoutDigest() [32]byte {
+	return mustMemoryRuntimeV2DigestHex(MemoryRuntimeTypedOwnerDirectoryLayoutDigestHex)
+}
 
 const (
 	MemoryRuntimeInitV2Symbol              = "__tetra_memory_init_v2"
@@ -49,95 +78,7 @@ func MemoryRuntimeV2SymbolContracts() []MemoryRuntimeV2SymbolContract {
 }
 
 func buildMemoryRuntimeV2SymbolContracts() []MemoryRuntimeV2SymbolContract {
-	telemetryWireDigest := MemoryRuntimeTelemetryWireDigestV3()
-	rows := []MemoryRuntimeV2SymbolContract{
-		{
-			Name: MemoryRuntimeInitV2Symbol, ParamSlots: 0, ReturnSlots: 2,
-			Semantics: ("init_once;return=(status,process_domain_handle);" +
-				"active_reentry=original_handle;post_shutdown=SHUT_DOWN;" +
-				"no_implicit_worker_attach"),
-		},
-		{
-			Name: MemoryRuntimeShutdownV2Symbol, ParamSlots: 0, ReturnSlots: 1,
-			Semantics: ("graceful_shutdown;require=zero_workers+zero_live+" +
-				"zero_remote_pending+closed_nonprocess_domains;drain_trim_unmap;" +
-				"return=status"),
-		},
-		{
-			Name: MemoryRuntimeWorkerAttachV2Symbol, ParamSlots: 5, ReturnSlots: 2,
-			Semantics: ("worker_attach(worker_id,initial_domain,scheduler," +
-				"existing_tls,mode);modes=1_current_main,2_prepare_clone," +
-				"3_activate_clone;return=(status,tls_base)"),
-		},
-		{
-			Name: MemoryRuntimeWorkerDetachV2Symbol, ParamSlots: 2, ReturnSlots: 1,
-			Semantics: ("worker_detach(tls_base,mode);modes=1_current," +
-				"2_abort_prepared;flush_and_drain_before_detach;return=status"),
-		},
-		{
-			Name: MemoryRuntimeAllocateV2Symbol, ParamSlots: 5, ReturnSlots: 1,
-			Semantics: ("allocate(requested,alignment,domain,flags,out24);flags=0;" +
-				"alignment=power_of_two_1_to_16;zero=(0,0,0);" +
-				"failure_zeroes_out;return=status"),
-		},
-		{
-			Name: MemoryRuntimeDropBeginV2Symbol, ParamSlots: 3, ReturnSlots: 1,
-			Semantics: ("drop_begin(ptr,token,expected_domain);empty_pair=noop;" +
-				"validate_page_map_before_metadata;LIVE_to_DROPPING;" +
-				"memory_faults=raw_write_fd2+stable_MEMRT2xxx_line+" +
-				"exit_group_70;return=status"),
-		},
-		{
-			Name: MemoryRuntimeDropFinishV2Symbol, ParamSlots: 3, ReturnSlots: 1,
-			Semantics: ("drop_finish(ptr,token,expected_domain);" +
-				"DROPPING_to_FREE_or_REMOTE_PENDING;exactly_once;" +
-				"remote_enqueue_noblock;" +
-				"memory_faults=raw_write_fd2+stable_MEMRT2xxx_line+" +
-				"exit_group_70;return=status"),
-		},
-		{
-			Name: MemoryRuntimeDomainOpenV2Symbol, ParamSlots: 5, ReturnSlots: 2,
-			Semantics: ("domain_open(parent,kind,owner_kind,owner_id,budget);" +
-				"owner_kind=1_process,2_task,3_actor,4_request,5_island," +
-				"6_runtime;budget_max_uint64=unlimited;" +
-				"return=(status,domain_handle)"),
-		},
-		{
-			Name: MemoryRuntimeDomainMoveV2Symbol, ParamSlots: 6, ReturnSlots: 1,
-			Semantics: ("domain_move(entries24,count,destination,transfer_kind," +
-				"logical_bytes,flags);flags=0;preflight_all_then_atomic_commit;" +
-				"recoverable_failure=no_mutation;" +
-				"token_fault=raw_write_fd2+stable_MEMRT2xxx_line+" +
-				"exit_group_70;return=status"),
-		},
-		{
-			Name: MemoryRuntimeDomainCloseV2Symbol, ParamSlots: 1, ReturnSlots: 1,
-			Semantics: ("domain_close(domain);drain_domain_pending;require=zero_live+" +
-				"zero_pending+zero_children;process_root=forbidden;return=status"),
-		},
-		{
-			Name: MemoryRuntimeTrimV2Symbol, ParamSlots: 0, ReturnSlots: 1,
-			Semantics: ("process_trim;quiesce_workers+drain_remote+unmap_caches+" +
-				"clear_page_map;preserve_live;idempotent;return=status"),
-		},
-		{
-			Name:       MemoryRuntimeTelemetrySnapshotV2Symbol,
-			ParamSlots: 3, ReturnSlots: 2,
-			Semantics: ("telemetry_snapshot(dst,capacity,flags);" +
-				"schema=tetra.runtime.memory.v3;flags=0;query=(null,0);" +
-				"wire_digest=sha256:" +
-				hex.EncodeToString(telemetryWireDigest[:]) + ";" +
-				"insufficient=no_partial_write;noalloc;" +
-				"return=(status,written_or_required)"),
-		},
-	}
-	for i := range rows {
-		rows[i].Schema = MemoryRuntimeV2ContractSchema
-		rows[i].Target = "linux-x64"
-		rows[i].Module = MemoryRuntimeV2Module
-		rows[i].Digest = memoryRuntimeV2ContractDigest(rows[i])
-	}
-	return rows
+	return mustMemoryRuntimeV2ExtensionContracts()
 }
 
 func RequiredMemoryRuntimeV2Symbols() []string {
@@ -174,6 +115,8 @@ func MemoryRuntimeV2FullProviderDigest() [32]byte {
 			len(MemoryRuntimeV1SymbolContracts())+
 				len(MemoryRuntimeV2SymbolContracts()),
 		),
+		"status_abi_sha256=" + MemoryRuntimeV2StatusABIDigestHex,
+		"lifecycle_binding_sha256=" + MemoryRuntimeV2LifecycleBindingDigestHex,
 	}
 	for _, contract := range MemoryRuntimeV1SymbolContracts() {
 		rows = append(rows, "symbol="+contract.Name+"|sha256:"+
@@ -712,28 +655,46 @@ const (
 	MemoryAllocationRecordV2PayloadOffset     = 0
 	MemoryAllocationRecordV2TokenOffset       = 8
 	MemoryAllocationRecordV2UsableBytesOffset = 16
-	MemoryAllocationRecordV2Size              = 24
+	MemoryAllocationRecordV2DomainOffset      = 24
+	MemoryAllocationRecordV2AuthorityOffset   = 32
+	MemoryAllocationRecordV2Size              = 40
 	MemoryAllocationRecordV2Alignment         = 8
 )
 
-type MemoryAllocationRecordV2 struct {
-	PayloadPtr  uint64
-	Token       uint64
-	UsableBytes uint64
+type MemoryRawAllocationV1 struct {
+	PayloadPtr         uint64
+	Token              uint64
+	UsableBytes        uint64
+	DomainHandle       uint64
+	AllocatorAuthority uint64
 }
 
 const (
-	MemoryMoveEntryV2PointerOffset      = 0
-	MemoryMoveEntryV2TokenOffset        = 8
-	MemoryMoveEntryV2SourceDomainOffset = 16
-	MemoryMoveEntryV2Size               = 24
-	MemoryMoveEntryV2Alignment          = 8
+	MemoryMoveEntryV2PointerOffset         = 0
+	MemoryMoveEntryV2TokenOffset           = 8
+	MemoryMoveEntryV2SourceDomainOffset    = 16
+	MemoryMoveEntryV2SourceAuthorityOffset = 24
+	MemoryMoveEntryV2Size                  = 32
+	MemoryMoveEntryV2Alignment             = 8
 )
 
 type MemoryMoveEntryV2 struct {
-	Pointer              uint64
-	Token                uint64
-	ExpectedSourceDomain uint64
+	Pointer         uint64
+	Token           uint64
+	SourceDomain    uint64
+	SourceAuthority uint64
+}
+
+const (
+	MemoryDomainBindingV1DomainOffset    = 0
+	MemoryDomainBindingV1AuthorityOffset = 8
+	MemoryDomainBindingV1Size            = 16
+	MemoryDomainBindingV1Alignment       = 8
+)
+
+type MemoryDomainBindingV1 struct {
+	DomainHandle       uint64
+	AllocatorAuthority uint64
 }
 
 func PackMemoryAllocationTokenV2(epoch, generation uint32) (uint64, error) {
@@ -788,6 +749,8 @@ const (
 	MemoryDomainIslandV2
 	MemoryDomainRequestV2
 	MemoryDomainExternalV2
+	MemoryDomainSurfaceRenderV2
+	MemoryDomainSurfaceTextV2
 )
 
 type MemoryDomainOwnerKindV2 uint64
@@ -800,11 +763,18 @@ const (
 	MemoryDomainOwnerRequestV2
 	MemoryDomainOwnerIslandV2
 	MemoryDomainOwnerRuntimeV2
+	MemoryDomainOwnerSurfaceRenderV2
+	MemoryDomainOwnerSurfaceTextV2
 )
 
 const MemoryDomainUnlimitedBudgetV2 uint64 = math.MaxUint64
 
 const MemoryProcessRootDomainHandleV2 uint64 = 0x0000000100000001
+
+// MemoryProcessRootAllocatorAuthorityV1 is the first nonwrapping generation
+// in allocator-authority slot one. Domain and authority handles are separate
+// namespaces even though their initial process-root wire values are equal.
+const MemoryProcessRootAllocatorAuthorityV1 uint64 = 0x0000000100000001
 
 func PackMemoryDomainHandleV2(epoch, index uint32) (uint64, error) {
 	if epoch == 0 || index == 0 {
@@ -851,10 +821,6 @@ const (
 	MemoryTransferTaskPayloadV2
 	MemoryTransferTaskResultV2
 )
-
-type MemoryAllocateFlagsV2 uint64
-
-const MemoryAllocateFlagsNoneV2 MemoryAllocateFlagsV2 = 0
 
 const (
 	WorkerSpanHeapV2Alignment       uint64 = 16

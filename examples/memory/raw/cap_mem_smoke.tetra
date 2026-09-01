@@ -1,9 +1,15 @@
-func main() -> i32
+func run_with_raw_memory() -> i32 throws raw.AllocateError
 uses alloc, capability, mem:
     var out: i32 = 1
     unsafe:
         var mem: cap.mem = core.cap_mem()
-        var p: ptr = core.alloc_bytes(8)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(mem)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_1,
+            mem
+        )
+        var p: ptr = core.borrow_raw(raw_allocation_1)
         var q: ptr = core.ptr_add(p, 4, mem)
         var _: i32 = core.store_i32(q, 123, mem)
         var v: i32 = core.load_i32(q, mem)
@@ -12,3 +18,13 @@ uses alloc, capability, mem:
         else:
             out = 1
     return out
+
+func main() -> i32
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

@@ -126,7 +126,8 @@ func TestBuildProjectsAuthenticatedReleaseUnsupportedMarker(t *testing.T) {
 		t.Fatalf("BindReleaseLifecycleUnsupportedV1: %v", err)
 	}
 	prog := &plir.Program{
-		Schema:                plir.PLIRSchemaV2,
+		Schema:                plir.PLIRSchemaV3,
+		MemoryCallABI:         plir.MemoryCallABIContractV3,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		ReleaseDescriptorPool: pool,
 		Funcs: []plir.Function{{
@@ -189,7 +190,8 @@ func TestBuildProjectsAuthenticatedAggregateReleaseUnsupportedMarker(
 		t.Fatalf("BindReleaseLifecycleUnsupportedV1: %v", err)
 	}
 	prog := &plir.Program{
-		Schema:                plir.PLIRSchemaV2,
+		Schema:                plir.PLIRSchemaV3,
+		MemoryCallABI:         plir.MemoryCallABIContractV3,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		ReleaseDescriptorPool: pool,
 		Funcs: []plir.Function{{
@@ -441,7 +443,8 @@ func TestBuildProjectsRecursiveDescriptorGuardsOnReleaseBinding(t *testing.T) {
 	}
 	guards := []string{"leaf.initialized.guard", "payload.initialized.guard"}
 	prog := plir.Program{
-		Schema:                plir.PLIRSchemaV2,
+		Schema:                plir.PLIRSchemaV3,
+		MemoryCallABI:         plir.MemoryCallABIContractV3,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		ReleaseDescriptorPool: pool,
 		Funcs: []plir.Function{{
@@ -607,7 +610,8 @@ func releaseProgramForMemoryFactsTest(
 		t.Fatalf("FinalizeReleaseBindingV1: %v", err)
 	}
 	prog := plir.Program{
-		Schema:                plir.PLIRSchemaV2,
+		Schema:                plir.PLIRSchemaV3,
+		MemoryCallABI:         plir.MemoryCallABIContractV3,
 		ReleaseABI:            releasecontract.ReleaseABIV1,
 		ReleaseDescriptorPool: pool,
 		Funcs: []plir.Function{{

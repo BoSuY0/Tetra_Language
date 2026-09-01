@@ -21,7 +21,7 @@ func TestBootstrapProducerAndCaptureBindCleanSourceAndRawEvidence(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(rawRoot, "vm-positive.stdout"), []byte("PASS\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(rawRoot, "v1-authority-manifest.v1.json"), []byte("{}\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(rawRoot, "v1-authority-manifest.v29.json"), []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	receiptPath := filepath.Join(rawRoot, ProvisionalReceiptFilename)
@@ -35,7 +35,10 @@ func TestBootstrapProducerAndCaptureBindCleanSourceAndRawEvidence(t *testing.T) 
 	if receipt.TaskID != "WK-EXE-02" || len(receipt.Outputs) != len(WKEXE02OutputLocators()) {
 		t.Fatalf("provisional receipt = %+v", receipt)
 	}
-	out := filepath.Join(repo, ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-02-controller-replay.v1.json")
+	out := filepath.Join(
+		repo,
+		".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-02-controller-replay.v1.json",
+	)
 	envelope, err := CaptureBootstrap(context.Background(), CaptureBootstrapOptions{
 		RepoRoot: repo, GitPath: "/usr/bin/git", TaskID: "WK-EXE-02", RawRoot: rawRoot,
 		Out: out, Argv: []string{"capture-bootstrap", "--task", "WK-EXE-02", "--raw-root", rawRoot, "--out", filepath.ToSlash(out)},
@@ -43,7 +46,8 @@ func TestBootstrapProducerAndCaptureBindCleanSourceAndRawEvidence(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if envelope.Verdict != "PASS" || !envelope.SourceWorktreeClean || len(envelope.Outputs) != len(WKEXE02OutputLocators()) {
+	if envelope.Verdict != "PASS" || !envelope.SourceWorktreeClean ||
+		len(envelope.Outputs) != len(WKEXE02OutputLocators()) {
 		t.Fatalf("evidence envelope = %+v", envelope)
 	}
 	encoded, err := os.ReadFile(out)
@@ -68,7 +72,7 @@ func TestBootstrapProducerLoadsFutureTaskContractFromCanonicalTaskIO(t *testing.
 	if err := os.Mkdir(rawRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(rawRoot, "v1-authority-manifest.v1.json"), []byte("{}\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(rawRoot, "v1-authority-manifest.v29.json"), []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	receipt, err := ExecuteBootstrapTask(context.Background(), BootstrapTaskOptions{
@@ -85,10 +89,14 @@ func TestBootstrapProducerLoadsFutureTaskContractFromCanonicalTaskIO(t *testing.
 	if receipt.TaskID != "WK-EXE-03" || len(receipt.Outputs) != 1 {
 		t.Fatalf("future receipt = %+v", receipt)
 	}
-	if got := receipt.Outputs[0]; got.Locator != "tools/internal/v1roadmapexec/enginea" || got.Kind != "TREE" {
+	if got := receipt.Outputs[0]; got.Locator != "tools/internal/v1roadmapexec/enginea" ||
+		got.Kind != "TREE" {
 		t.Fatalf("future output = %+v", got)
 	}
-	out := filepath.Join(repo, ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-03-capture.json")
+	out := filepath.Join(
+		repo,
+		".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-03-capture.json",
+	)
 	envelope, err := CaptureBootstrap(context.Background(), CaptureBootstrapOptions{
 		RepoRoot: repo, GitPath: "/usr/bin/git", TaskID: "WK-EXE-03", RawRoot: rawRoot,
 		Out: out, Argv: []string{"capture-bootstrap", "--task", "WK-EXE-03"},
@@ -126,13 +134,18 @@ func TestBootstrapProducerStagesCanonicalFileOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(receipt.Outputs) != 1 || receipt.Outputs[0].Kind != "FILE" || receipt.Outputs[0].BytesU64 != "12" {
+	if len(receipt.Outputs) != 1 || receipt.Outputs[0].Kind != "FILE" ||
+		receipt.Outputs[0].BytesU64 != "12" {
 		t.Fatalf("file output receipt = %+v", receipt.Outputs)
 	}
 }
 
 func TestBootstrapProfileBindingsUseCanonicalTaskSpecificDestinationSet(t *testing.T) {
-	contract := bootstrapTaskContract{taskID: "WK-EXE-04", resourceProfile: "campaign", networkDestinationSet: "campaign-loopback-v1"}
+	contract := bootstrapTaskContract{
+		taskID:                "WK-EXE-04",
+		resourceProfile:       "campaign",
+		networkDestinationSet: "campaign-loopback-v1",
+	}
 	bindings := profileBindings(contract, strings.Repeat("a", 64))
 	want := map[string]string{
 		"campaign": digestValue("campaign"),
@@ -151,13 +164,32 @@ func TestBootstrapProfileBindingsUseCanonicalTaskSpecificDestinationSet(t *testi
 
 func TestBootstrapContractLoadsTaskSpecificDestinationSet(t *testing.T) {
 	repo := bootstrapFixtureRepository(t)
-	writeBootstrapTaskIOFixture(t, repo, bootstrapTaskIOFixture("WK-EXE-04", []bootstrapFixturePath{{Locator: "tools/internal/v1roadmapexec/broker", Kind: "directory", Role: "new", Access: "write"}}))
+	writeBootstrapTaskIOFixture(
+		t,
+		repo,
+		bootstrapTaskIOFixture(
+			"WK-EXE-04",
+			[]bootstrapFixturePath{
+				{
+					Locator: "tools/internal/v1roadmapexec/broker",
+					Kind:    "directory",
+					Role:    "new",
+					Access:  "write",
+				},
+			},
+		),
+	)
 	contract, err := loadBootstrapTaskContract(repo, "WK-EXE-04")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if contract.resourceProfile != "campaign" || contract.networkDestinationSet != "campaign-loopback-v1" {
-		t.Fatalf("contract profiles = %q/%q", contract.resourceProfile, contract.networkDestinationSet)
+	if contract.resourceProfile != "campaign" ||
+		contract.networkDestinationSet != "campaign-loopback-v1" {
+		t.Fatalf(
+			"contract profiles = %q/%q",
+			contract.resourceProfile,
+			contract.networkDestinationSet,
+		)
 	}
 }
 
@@ -168,8 +200,21 @@ func TestBootstrapCaptureRejectsDirtySourceAndSymlinkedOutput(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(repo, "dirty.txt"), []byte("dirty"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		out := filepath.Join(repo, ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-02-controller-replay.v1.json")
-		_, err := CaptureBootstrap(context.Background(), CaptureBootstrapOptions{RepoRoot: repo, GitPath: "/usr/bin/git", TaskID: "WK-EXE-02", RawRoot: t.TempDir(), Out: out, Argv: []string{"capture-bootstrap"}})
+		out := filepath.Join(
+			repo,
+			".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-02-controller-replay.v1.json",
+		)
+		_, err := CaptureBootstrap(
+			context.Background(),
+			CaptureBootstrapOptions{
+				RepoRoot: repo,
+				GitPath:  "/usr/bin/git",
+				TaskID:   "WK-EXE-02",
+				RawRoot:  t.TempDir(),
+				Out:      out,
+				Argv:     []string{"capture-bootstrap"},
+			},
+		)
 		if err == nil || !strings.Contains(err.Error(), "clean") {
 			t.Fatalf("dirty capture error = %v", err)
 		}
@@ -182,7 +227,16 @@ func TestBootstrapCaptureRejectsDirtySourceAndSymlinkedOutput(t *testing.T) {
 		}
 		command(t, repo, "/usr/bin/git", "add", ".")
 		command(t, repo, "/usr/bin/git", "commit", "-m", "add link")
-		_, err := ExecuteBootstrapTask(context.Background(), BootstrapTaskOptions{RepoRoot: repo, GitPath: "/usr/bin/git", TaskID: "WK-EXE-02", PrivateStage: filepath.Join(t.TempDir(), "stage"), ProvisionalReceipt: filepath.Join(t.TempDir(), "receipt.json")})
+		_, err := ExecuteBootstrapTask(
+			context.Background(),
+			BootstrapTaskOptions{
+				RepoRoot:           repo,
+				GitPath:            "/usr/bin/git",
+				TaskID:             "WK-EXE-02",
+				PrivateStage:       filepath.Join(t.TempDir(), "stage"),
+				ProvisionalReceipt: filepath.Join(t.TempDir(), "receipt.json"),
+			},
+		)
 		if err == nil || !strings.Contains(err.Error(), "symlink") {
 			t.Fatalf("symlink producer error = %v", err)
 		}
@@ -278,9 +332,13 @@ type bootstrapFixturePath struct {
 }
 
 func bootstrapTaskIOFixture(taskID string, extra []bootstrapFixturePath) []byte {
-	captureLocator := ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/" + strings.ToLower(taskID) + "-capture.json"
+	captureLocator := ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/" + strings.ToLower(
+		taskID,
+	) + "-capture.json"
 	if taskID == "WK-EXE-02" {
 		captureLocator = ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/wk-exe-02-controller-replay.v1.json"
+	} else if taskID == "WK-EXE-06" {
+		captureLocator = ".workflow/tetra-v1-roadmap-ultra-rearchitecture/execution-kernel/bootstrap-trust-bundle.v2.json"
 	}
 	captureRole := "generated"
 	if taskID == "WK-EXE-06" {
@@ -291,7 +349,15 @@ func bootstrapTaskIOFixture(taskID string, extra []bootstrapFixturePath) []byte 
 	}
 	if taskID == "WK-EXE-02" {
 		for _, locator := range WKEXE02OutputLocators() {
-			paths = append(paths, bootstrapFixturePath{Locator: locator, Kind: "directory", Role: "new", Access: "write"})
+			paths = append(
+				paths,
+				bootstrapFixturePath{
+					Locator: locator,
+					Kind:    "directory",
+					Role:    "new",
+					Access:  "write",
+				},
+			)
 		}
 	}
 	paths = append(paths, extra...)
@@ -307,7 +373,7 @@ func bootstrapTaskIOFixture(taskID string, extra []bootstrapFixturePath) []byte 
 				Argv  []string `json:"argv"`
 			} `json:"commands"`
 		} `json:"bootstrap_tasks"`
-	}{Schema: "tetra.v1.roadmap.task-io.v1"}
+	}{Schema: "tetra.v1.roadmap.task-io.v29"}
 	row := struct {
 		TaskID                string                 `json:"task_id"`
 		ResourceProfile       string                 `json:"resource_profile"`
@@ -365,7 +431,12 @@ func TestExecuteBootstrapTaskStagesWKEXE06MutationHarnessClosure(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeBootstrapTaskIOFixture(t, repo, bootstrapTaskIOFixture("WK-EXE-06", []bootstrapFixturePath{
-		{Locator: "verification/frozen.json", Kind: "file", Role: "capture_member", Access: "write"},
+		{
+			Locator: "verification/frozen.json",
+			Kind:    "file",
+			Role:    "capture_member",
+			Access:  "write",
+		},
 		{Locator: mutationCorpusLocator, Kind: "file", Role: "generated", Access: "read"},
 		{Locator: mutationHarnessLocator, Kind: "file", Role: "generated", Access: "read"},
 	}))
@@ -399,7 +470,7 @@ func TestExecuteBootstrapTaskStagesWKEXE06MutationHarnessClosure(t *testing.T) {
 
 func writeBootstrapTaskIOFixture(t *testing.T, repo string, content []byte) {
 	t.Helper()
-	path := filepath.Join(repo, "docs/contracts/release/v1-roadmap-task-io.v1.json")
+	path := filepath.Join(repo, "docs/contracts/release/v1-roadmap-task-io.v29.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +489,12 @@ func addFutureBootstrapTask(t *testing.T, repo string) {
 		t.Fatal(err)
 	}
 	writeBootstrapTaskIOFixture(t, repo, bootstrapTaskIOFixture("WK-EXE-03", []bootstrapFixturePath{
-		{Locator: "tools/internal/v1roadmapexec/enginea", Kind: "directory", Role: "new", Access: "write"},
+		{
+			Locator: "tools/internal/v1roadmapexec/enginea",
+			Kind:    "directory",
+			Role:    "new",
+			Access:  "write",
+		},
 	}))
 	command(t, repo, "/usr/bin/git", "add", ".")
 	command(t, repo, "/usr/bin/git", "commit", "-q", "-m", "add future task")

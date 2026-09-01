@@ -38,6 +38,7 @@ import (
 	optimizer "tetra_language/compiler/internal/opt"
 	"tetra_language/compiler/internal/plir"
 	"tetra_language/compiler/internal/releasecontract"
+	"tetra_language/compiler/internal/runtimeabi"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/surfaceassets"
 	"tetra_language/compiler/internal/t4iface"
@@ -72,6 +73,7 @@ type CheckOptions = semantics.CheckOptions
 const (
 	RelocCallRel32      = tobj.RelocCallRel32
 	RelocIATDisp32      = tobj.RelocIATDisp32
+	RelocRDataDisp32    = tobj.RelocRDataDisp32
 	RelocDataDisp32     = tobj.RelocDataDisp32
 	RelocFuncAddrDisp32 = tobj.RelocFuncAddrDisp32
 	RelocDataAbs32      = tobj.RelocDataAbs32
@@ -128,7 +130,11 @@ func Lower(checked *CheckedProgram) (*IRProgram, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := lower.LowerPlannedProgram(checked, state.Plan, lower.Options{})
+	result, err := lower.LowerPlannedProgram(
+		checked,
+		state.Plan,
+		publicReleaseLoweringOptions(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +166,11 @@ func LowerModule(checked *CheckedProgram, module string) ([]IRFunc, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := lower.LowerPlannedProgram(checked, state.Plan, lower.Options{})
+	result, err := lower.LowerPlannedProgram(
+		checked,
+		state.Plan,
+		publicReleaseLoweringOptions(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +187,11 @@ func LowerModules(checked *CheckedProgram) (map[string][]IRFunc, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := lower.LowerPlannedProgram(checked, state.Plan, lower.Options{})
+	result, err := lower.LowerPlannedProgram(
+		checked,
+		state.Plan,
+		publicReleaseLoweringOptions(),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -203,6 +217,10 @@ func LowerModules(checked *CheckedProgram) (map[string][]IRFunc, error) {
 		modules[module] = funcs
 	}
 	return modules, nil
+}
+
+func publicReleaseLoweringOptions() lower.Options {
+	return lower.Options{CanonicalReleaseLowering: true}
 }
 
 func LowerUI(checked *CheckedProgram) (*UILoweredBundle, error) {
@@ -493,7 +511,7 @@ func buildFileWithStatsOptAndCodegenSelection(
 	if err != nil {
 		return nil, err
 	}
-	if explainReportsRequireLowering(opt) {
+	if loweringResult == nil {
 		loweringResult, err = lowerMemoryStateForBuild(
 			build.checked,
 			memoryState,
@@ -575,12 +593,13 @@ func buildFileWithStatsOptAndCodegenSelection(
 	}
 	stats.NativeArtifactISARequirement = artifactISARequirement
 	if explicitSelection != nil {
-		manifestPath, err := buildnative.WriteNativeArtifactCodegenManifestForFileWithISARequirement(
-			outputPath,
-			native.triple,
-			stats.CodegenCacheVariant,
-			stats.NativeArtifactISARequirement,
-		)
+		manifestPath, err :=
+			buildnative.WriteNativeArtifactCodegenManifestForFileWithISARequirement(
+				outputPath,
+				native.triple,
+				stats.CodegenCacheVariant,
+				stats.NativeArtifactISARequirement,
+			)
 		if err != nil {
 			return nil, err
 		}
@@ -1253,6 +1272,32 @@ func planNativeModuleBuildWithCodegenSelection(
 	expectedLowering *lower.ProgramResult,
 	selection buildnative.CodegenSelection,
 ) (moduleBuildPlan, *BuildStats, error) {
+	return planNativeModuleBuildWithReuse(
+		world,
+		checked,
+		target,
+		opt,
+		linkedObjects,
+		memoryState,
+		expectedLowering,
+		nil,
+		nil,
+		selection,
+	)
+}
+
+func planNativeModuleBuildWithReuse(
+	world *World,
+	checked *semantics.CheckedProgram,
+	target string,
+	opt BuildOptions,
+	linkedObjects []linkedObject,
+	memoryState *memorypipeline.State,
+	expectedLowering *lower.ProgramResult,
+	reuse *incrementalNativePlanState,
+	changedModules map[string]bool,
+	selections ...buildnative.CodegenSelection,
+) (moduleBuildPlan, *BuildStats, error) {
 	if memoryState == nil {
 		return moduleBuildPlan{}, nil, fmt.Errorf(
 			"compiler: missing memory pipeline state",
@@ -1265,8 +1310,32 @@ func planNativeModuleBuildWithCodegenSelection(
 	if err != nil {
 		return moduleBuildPlan{}, nil, err
 	}
+	selection, err := nativeCodegenSelectionForTarget(tgt, opt)
+	if err != nil {
+		return moduleBuildPlan{}, nil, err
+	}
+	if len(selections) > 1 {
+		return moduleBuildPlan{}, nil, fmt.Errorf(
+			"compiler: multiple native codegen selections",
+		)
+	}
+	if len(selections) == 1 {
+		selection = selections[0]
+	}
 	if err := selection.ValidateForTarget(tgt); err != nil {
 		return moduleBuildPlan{}, nil, err
+	}
+	if expectedLowering == nil {
+		expectedLowering, err = lowerMemoryStateForBuild(
+			checked,
+			memoryState,
+			target,
+			opt,
+			nil,
+		)
+		if err != nil {
+			return moduleBuildPlan{}, nil, err
+		}
 	}
 	typeSigMap, err := cache.BuildTypeSigMap(checked.Types)
 	if err != nil {
@@ -1277,16 +1346,46 @@ func planNativeModuleBuildWithCodegenSelection(
 
 	modules := buildplan.SourceModules(world)
 	publicAPIHashes := make(map[string]string, len(modules))
+	objectRequirementProfiles := make(
+		map[string]tobj.ObjectRequirementProfileV1,
+		len(modules),
+	)
 	for _, module := range modules {
 		file := world.ByModule[module]
 		if file == nil {
 			return moduleBuildPlan{}, nil, fmt.Errorf("missing module '%s'", module)
 		}
-		hash, err := interfaceFingerprintFromCheckedProgram(file, checked)
-		if err != nil {
-			return moduleBuildPlan{}, nil, err
+		if reuse != nil && !changedModules[module] {
+			if hash, ok := reuse.publicAPIHashes[module]; ok {
+				publicAPIHashes[module] = hash
+			}
+			if profile, ok := reuse.objectRequirementProfiles[module]; ok {
+				objectRequirementProfiles[module] =
+					tobj.CloneObjectRequirementProfileV1(profile)
+			}
 		}
-		publicAPIHashes[module] = hash
+		if _, ok := publicAPIHashes[module]; !ok {
+			hash, err := interfaceFingerprintFromCheckedProgram(file, checked)
+			if err != nil {
+				return moduleBuildPlan{}, nil, err
+			}
+			publicAPIHashes[module] = hash
+		}
+		if _, ok := objectRequirementProfiles[module]; !ok {
+			funcs, err := expectedLowering.ModuleFuncsReadOnly(module)
+			if err != nil {
+				return moduleBuildPlan{}, nil, err
+			}
+			profile, err := tobj.DeriveObjectRequirementsV1(target, funcs)
+			if err != nil {
+				return moduleBuildPlan{}, nil, fmt.Errorf(
+					"derive typed TOBJ requirements for cache module %q: %w",
+					module,
+					err,
+				)
+			}
+			objectRequirementProfiles[module] = profile
+		}
 	}
 
 	buildTag := buildTagFromOptions(opt, linkedObjects)
@@ -1294,8 +1393,40 @@ func planNativeModuleBuildWithCodegenSelection(
 		buildTag = buildplan.WithStackAllocationBuildTag(buildTag)
 	}
 	objectsByModule := make(map[string]*Object, len(modules))
-	memoryPlanDigests := make(map[string]string, len(modules))
-	memoryLoweringDigests := make(map[string]string, len(modules))
+	memoryPlanDigests := map[string]string{}
+	memoryLoweringDigests := map[string]string{}
+	if reuse != nil {
+		memoryPlanDigests = cloneStringMap(reuse.memoryPlanDigests)
+		memoryLoweringDigests = cloneStringMap(reuse.memoryLoweringDigests)
+	}
+	planDigestModules := modulesMissingOrChanged(
+		modules,
+		changedModules,
+		memoryPlanDigests,
+	)
+	computedPlanDigests, err := memoryState.ModulePlanDigests(planDigestModules)
+	if err != nil {
+		return moduleBuildPlan{}, nil, err
+	}
+	for module, digest := range computedPlanDigests {
+		memoryPlanDigests[module] = digest
+	}
+	if expectedLowering != nil {
+		loweringDigestModules := modulesMissingOrChanged(
+			modules,
+			changedModules,
+			memoryLoweringDigests,
+		)
+		computedLoweringDigests, digestErr :=
+			expectedLowering.ModuleLoweringDigests(loweringDigestModules)
+		err = digestErr
+		if err != nil {
+			return moduleBuildPlan{}, nil, err
+		}
+		for module, digest := range computedLoweringDigests {
+			memoryLoweringDigests[module] = digest
+		}
+	}
 	var toCompile []moduleBuildJob
 
 	for _, module := range modules {
@@ -1303,22 +1434,12 @@ func planNativeModuleBuildWithCodegenSelection(
 		if file == nil {
 			return moduleBuildPlan{}, nil, fmt.Errorf("missing module '%s'", module)
 		}
-		memoryPlanDigest, err := memoryState.ModulePlanDigest(module)
+		memoryPlanDigest := memoryPlanDigests[module]
+		expectedMemoryLoweringDigest := memoryLoweringDigests[module]
+		srcHash, err := sourceCacheHashV1(file)
 		if err != nil {
 			return moduleBuildPlan{}, nil, err
 		}
-		memoryPlanDigests[module] = memoryPlanDigest
-		expectedMemoryLoweringDigest := ""
-		if expectedLowering != nil {
-			expectedMemoryLoweringDigest, err = expectedLowering.ModuleLoweringDigest(
-				module,
-			)
-			if err != nil {
-				return moduleBuildPlan{}, nil, err
-			}
-			memoryLoweringDigests[module] = expectedMemoryLoweringDigest
-		}
-		srcHash := sha256.Sum256(file.Src)
 		depSet := depsByModule[module]
 		var callees []string
 		for name := range depSet {
@@ -1342,6 +1463,13 @@ func planNativeModuleBuildWithCodegenSelection(
 			return moduleBuildPlan{}, nil, err
 		}
 		if !opt.EmitRuntimeHeapTelemetry {
+			requirementProfile, ok := objectRequirementProfiles[module]
+			if !ok {
+				return moduleBuildPlan{}, nil, fmt.Errorf(
+					"missing TOBJ v9 cache profile for module %q",
+					module,
+				)
+			}
 			obj, hit, err := cache.LoadCachedObjectForCodegenVariant(
 				world.Root,
 				target,
@@ -1352,6 +1480,7 @@ func planNativeModuleBuildWithCodegenSelection(
 				selection.CacheVariant(),
 				memoryPlanDigest,
 				expectedMemoryLoweringDigest,
+				requirementProfile,
 			)
 			if err != nil {
 				return moduleBuildPlan{}, nil, err
@@ -1369,17 +1498,40 @@ func planNativeModuleBuildWithCodegenSelection(
 	}
 
 	return moduleBuildPlan{
-		Modules:               modules,
-		PublicAPIHashes:       publicAPIHashes,
-		MemoryPlanDigests:     memoryPlanDigests,
-		MemoryLoweringDigests: memoryLoweringDigests,
-		BuildTag:              buildTag,
-		TargetTriple:          selection.TargetTriple(),
-		CodegenCacheVariant:   selection.CacheVariant(),
-		ObjectsByModule:       objectsByModule,
-		ObjectlessModules:     make(map[string]bool),
-		ToCompile:             toCompile,
+		Modules:                   modules,
+		PublicAPIHashes:           publicAPIHashes,
+		MemoryPlanDigests:         memoryPlanDigests,
+		MemoryLoweringDigests:     memoryLoweringDigests,
+		ObjectRequirementProfiles: objectRequirementProfiles,
+		BuildTag:                  buildTag,
+		TargetTriple:              selection.TargetTriple(),
+		CodegenCacheVariant:       selection.CacheVariant(),
+		ObjectsByModule:           objectsByModule,
+		ObjectlessModules:         make(map[string]bool),
+		ToCompile:                 toCompile,
 	}, stats, nil
+}
+
+func modulesMissingOrChanged(
+	modules []string,
+	changedModules map[string]bool,
+	existing map[string]string,
+) []string {
+	out := make([]string, 0, len(modules))
+	for _, module := range modules {
+		if changedModules == nil || changedModules[module] || existing[module] == "" {
+			out = append(out, module)
+		}
+	}
+	return out
+}
+
+func cloneStringMap(input map[string]string) map[string]string {
+	out := make(map[string]string, len(input))
+	for key, value := range input {
+		out[key] = value
+	}
+	return out
 }
 
 func moduleLocalFunctionSigDeps(
@@ -1404,7 +1556,13 @@ func compileNativeModulePlan(
 	memoryState *memorypipeline.State,
 	preparedLowering *lower.ProgramResult,
 ) (*lower.ProgramResult, error) {
-	selection, err := nativeCodegenSelectionForTarget(native.target, opt)
+	selection := native.selection
+	var err error
+	if selection.TargetTriple() == "" {
+		selection, err = nativeCodegenSelectionForTarget(native.target, opt)
+	} else {
+		selection, err = selection.WithBuildOptions(opt)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1525,6 +1683,23 @@ func compileNativeModulePlanWithCodegenSelection(
 	if err != nil {
 		return nil, err
 	}
+	moduleFuncViews := make(map[string][]ir.IRFunc, len(plan.Modules))
+	for _, moduleName := range plan.Modules {
+		funcs, err := loweringResult.ModuleFuncsReadOnly(moduleName)
+		if err != nil {
+			return nil, err
+		}
+		moduleFuncViews[moduleName] = funcs
+		profile, err := tobj.DeriveObjectRequirementsV1(native.triple, funcs)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"derive typed TOBJ requirements for module %q: %w",
+				moduleName,
+				err,
+			)
+		}
+		plan.ObjectRequirementProfiles[moduleName] = profile
+	}
 	if profiler != nil {
 		profiler.capture(
 			"ir_lowering",
@@ -1591,13 +1766,45 @@ func compileNativeModulePlanWithCodegenSelection(
 			if getErr() != nil {
 				continue
 			}
-			funcs, err := loweringResult.ModuleFuncs(job.Module)
-			if err != nil {
-				setErr(err)
+			funcs, ok := moduleFuncViews[job.Module]
+			if !ok {
+				setErr(fmt.Errorf("compile module %q: missing read-only IR view", job.Module))
+				continue
+			}
+			profile, ok := plan.ObjectRequirementProfiles[job.Module]
+			if !ok {
+				setErr(fmt.Errorf(
+					"compile module %q: missing typed TOBJ requirement profile",
+					job.Module,
+				))
 				continue
 			}
 			if releaseReachable != nil {
 				funcs = filterReleaseReachableFunctions(funcs, releaseReachable)
+				retainedProfile, err := tobj.DeriveObjectRequirementsV1(
+					native.triple,
+					funcs,
+				)
+				if err != nil {
+					setErr(fmt.Errorf(
+						"derive retained typed TOBJ requirements for module %q: %w",
+						job.Module,
+						err,
+					))
+					continue
+				}
+				profile, err = tobj.MergeObjectRequirementProfilesV1(
+					profile,
+					retainedProfile,
+				)
+				if err != nil {
+					setErr(fmt.Errorf(
+						"preserve eliminated typed TOBJ requirements for module %q: %w",
+						job.Module,
+						err,
+					))
+					continue
+				}
 			}
 			if err := validateTargetAtomicIR(funcs, native.target); err != nil {
 				setErr(err)
@@ -1619,12 +1826,15 @@ func compileNativeModulePlanWithCodegenSelection(
 				setErr(err)
 				continue
 			}
-			memoryLoweringDigest, err := loweringResult.ModuleLoweringDigest(job.Module)
-			if err != nil {
-				setErr(err)
+			memoryLoweringDigest, ok := plan.MemoryLoweringDigests[job.Module]
+			if !ok || memoryLoweringDigest == "" {
+				setErr(fmt.Errorf(
+					"compile module %q: missing memory lowering digest",
+					job.Module,
+				))
 				continue
 			}
-			buildplan.ApplyModuleObjectMetadata(obj, buildplan.ModuleObjectMetadata{
+			if err := buildplan.ApplyModuleObjectMetadata(obj, buildplan.ModuleObjectMetadata{
 				Target:               native.triple,
 				Module:               job.Module,
 				CompilerVersion:      version.CompilerVersion,
@@ -1634,9 +1844,13 @@ func compileNativeModulePlanWithCodegenSelection(
 				MemoryLoweringSchema: tobj.MemoryLoweringSchemaV2,
 				MemoryLoweringDigest: memoryLoweringDigest,
 				CodegenCacheVariant:  selection.CacheDiscriminator(),
+				RequirementProfile:   &profile,
 				SrcHash:              job.SrcHash,
 				WorldSigHash:         job.DepHash,
-			})
+			}); err != nil {
+				setErr(fmt.Errorf("compile module %q: %w", job.Module, err))
+				continue
+			}
 			if !opt.EmitRuntimeHeapTelemetry {
 				if err := cache.StoreCachedObjectForCodegenVariant(
 					world.Root,
@@ -2210,6 +2424,213 @@ type FeatureInfo struct {
 	Scope     string        `json:"scope"`
 	Stability string        `json:"stability"`
 	Docs      []string      `json:"docs"`
+}
+
+// FullV1FeatureGateCommand binds one typed A0 gate identifier to an exact
+// repository command. The feature ledger copies these bindings without
+// treating command presence as implementation or release evidence.
+type FullV1FeatureGateCommand struct {
+	ID              string   `json:"id"`
+	Argv            []string `json:"argv"`
+	EnvironmentRefs []string `json:"environment_refs"`
+	Availability    string   `json:"availability"`
+}
+
+// FullV1FeatureGateCommands returns the executable command registry consumed
+// by docs/contracts/compiler/full-v1-feature-ledger.v1.json. The returned
+// slices are detached so callers cannot mutate the compiler's frozen view.
+func FullV1FeatureGateCommands() []FullV1FeatureGateCommand {
+	commands := []FullV1FeatureGateCommand{
+		fullV1FeatureGateCommand(
+			"actor-runtime-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Actor|Actors|Runtime|Ownership", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"actor-task-transfer-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Actor|Task|Ownership|Transfer", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"async-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Async|Await|Task|TypedError", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"callable-level0-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Closure|FunctionType|Callable|Type", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"capsule-metadata-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Capsule|Property", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"cli-tests",
+			"go", "test", "-buildvcs=false", "./cli/...", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"compiler-safety-tests",
+			"go", "test", "-buildvcs=false", "./compiler/tests/safety/...", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"diagnostic-validation",
+			"go", "test", "-buildvcs=false", "./tools/cmd/validate-diagnostic/...", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"eco-validator-tests",
+			"go", "test", "-buildvcs=false", "./cli/tests/eco", "./tools/validators/eco",
+			"./tools/cmd/validate-eco-lock", "./tools/cmd/validate-eco-materialization",
+			"./tools/cmd/validate-eco-mirror", "./tools/cmd/validate-eco-needmap",
+			"./tools/cmd/validate-eco-publish", "./tools/cmd/validate-eco-seed",
+			"./tools/cmd/validate-eco-trust", "./tools/cmd/validate-eco-unpack",
+			"./tools/cmd/validate-eco-vault", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"formatter-check",
+			"go", "run", "-buildvcs=false", "./cli/cmd/tetra", "fmt", "--check",
+			"examples", "lib", "__rt", "compiler/selfhostrt",
+		),
+		fullV1FeatureGateCommand(
+			"frontend-tests",
+			"go", "test", "-buildvcs=false", "./compiler/internal/frontend/...", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"full-ci",
+			"bash", "scripts/ci/test-all.sh", "--full", "--keep-going",
+		),
+		fullV1FeatureGateCommand(
+			"generic-semantics-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Generic|Monomorph|Module|Inference", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"lifetime-ssa-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Ownership|Borrow|Consume|Inout|Lifetime|Task", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"lifetime-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Lifetime|Resource|Island|Task", "-count=1",
+		),
+		fullV1FeatureGateCommandWithEnvironment(
+			"linux-native-smoke",
+			[]string{"TETRA_V1_REPORT_DIR"},
+			"go", "run", "-buildvcs=false", "./cli/cmd/tetra", "smoke",
+			"--target", "linux-x64", "--run=false", "--report",
+			"${TETRA_V1_REPORT_DIR}/linux-x64-smoke.json",
+		),
+		fullV1FeatureGateCommand(
+			"lsp-smoke-tests",
+			"go", "test", "-buildvcs=false", "./tools/cmd/validate-lsp-smoke/...", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"lsp-stdio-tests",
+			"go", "test", "-buildvcs=false", "./tools/cmd/validate-lsp-stdio/...", "-count=1",
+		),
+		fullV1FeatureSuccessorGateCommand(
+			"native-actor-platform-linux-x64-gate",
+			[]string{"TETRA_V1_REPORT_DIR"},
+			"bash", "scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh",
+			"--report-dir", "${TETRA_V1_REPORT_DIR}/actors",
+		),
+		fullV1FeatureGateCommand(
+			"ownership-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Ownership|Borrow|Consume|Inout", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"privacy-consent-budget-tests",
+			"go", "test", "-buildvcs=false", "./compiler/tests/safety/...",
+			"-run", "Privacy|Consent|Budget|Effect", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"protocol-semantics-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Protocol|Conformance|Extension|Generic", "-count=1",
+		),
+		fullV1FeatureGateCommandWithEnvironment(
+			"release-gate",
+			[]string{"TETRA_V1_REPORT_DIR"},
+			"bash", "scripts/release/v1_0/gate.sh", "--report-dir", "${TETRA_V1_REPORT_DIR}",
+		),
+		fullV1FeatureGateCommand(
+			"runtime-abi-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Runtime|ABI|Object|Link", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"semantic-type-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Type|Inference|Enum|Optional|Extension|Module", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"task-runtime-tests",
+			"go", "test", "-buildvcs=false", "./compiler/...",
+			"-run", "Task|Runtime|Async|Stress", "-count=1",
+		),
+		fullV1FeatureGateCommand(
+			"tools-tests",
+			"go", "test", "-buildvcs=false", "./tools/...", "-count=1",
+		),
+		fullV1FeatureGateCommandWithEnvironment(
+			"validate-api-docs",
+			[]string{"TETRA_V1_GENERATED_DOCS"},
+			"go", "run", "-buildvcs=false", "./tools/cmd/validate-api-docs",
+			"--docs", "${TETRA_V1_GENERATED_DOCS}",
+		),
+		fullV1FeatureGateCommand(
+			"validate-flow-only",
+			"go", "run", "-buildvcs=false", "./tools/cmd/validate-flow-only",
+			"examples", "lib", "__rt", "compiler/selfhostrt",
+		),
+		fullV1FeatureGateCommand(
+			"verify-docs",
+			"go", "run", "-buildvcs=false", "./tools/cmd/verify-docs",
+			"--manifest", "docs/generated/manifest.json",
+		),
+		fullV1FeatureGateCommandWithEnvironment(
+			"web-smoke",
+			[]string{"TETRA_V1_REPORT_DIR"},
+			"bash", "scripts/release/v1_0/web-smoke.sh", "--report",
+			"${TETRA_V1_REPORT_DIR}/wasm32-web.json",
+		),
+	}
+	for index := range commands {
+		commands[index].Argv = append([]string(nil), commands[index].Argv...)
+		commands[index].EnvironmentRefs = append(
+			[]string{}, commands[index].EnvironmentRefs...,
+		)
+	}
+	return commands
+}
+
+func fullV1FeatureGateCommand(id string, argv ...string) FullV1FeatureGateCommand {
+	return FullV1FeatureGateCommand{
+		ID: id, Argv: argv, EnvironmentRefs: []string{}, Availability: "REPOSITORY_COMMAND",
+	}
+}
+
+func fullV1FeatureGateCommandWithEnvironment(
+	id string,
+	environmentRefs []string,
+	argv ...string,
+) FullV1FeatureGateCommand {
+	command := fullV1FeatureGateCommand(id, argv...)
+	command.EnvironmentRefs = environmentRefs
+	return command
+}
+
+func fullV1FeatureSuccessorGateCommand(
+	id string,
+	environmentRefs []string,
+	argv ...string,
+) FullV1FeatureGateCommand {
+	command := fullV1FeatureGateCommandWithEnvironment(id, environmentRefs, argv...)
+	command.Availability = "SUCCESSOR_PENDING"
+	return command
 }
 
 // FeatureRegistry returns the canonical feature status registry for the current
@@ -3451,7 +3872,7 @@ func FeatureRegistry() []FeatureInfo {
 				"stdout/string-literal executable smokes, x86 and x32 stderr " +
 				"fd runtime smokes through core.net_write(2), x86 and x32 " +
 				"allocator success/failure executable smokes for " +
-				"core.alloc_bytes plus raw store/load and checked " +
+				"core.__alloc_bytes_internal plus raw store/load and checked " +
 				"invalid-size/mmap-error exit lowering, x86 and x32 " +
 				"island/free executable smokes for scoped island " +
 				"allocation/free and debug free guard lowering, x86 and x32 " +
@@ -3479,7 +3900,7 @@ func FeatureRegistry() []FeatureInfo {
 				"composition and scheduler-restriction regression smokes, " +
 				"x86 and x32 no-runtime stdout/string-literal executables " +
 				"plus core.net_write fd=2 stderr runtime executables, " +
-				"core.alloc_bytes allocator success/failure executable " +
+				"core.__alloc_bytes_internal allocator success/failure executable " +
 				"smokes, and scoped island/free executable smokes are " +
 				"covered by ABI smokes, composable with the x86 and x32 " +
 				"self-host scheduler slices, x86 and x32 two-spawn " +
@@ -4193,6 +4614,22 @@ func FeatureRegistry() []FeatureInfo {
 			},
 		},
 		{
+			ID:     "compiler.full-v1-feature-ledger",
+			Name:   "Executable full-v1 feature ledger",
+			Status: FeatureStatusExperimental,
+			Scope: ("docs/contracts/compiler/full-v1-feature-ledger.v1.json is the " +
+				"machine-readable projection of " +
+				"docs/contracts/release/v1-scope.v1.json, with exact owner, " +
+				"source, command, artifact, target-tier, and residual-nonclaim " +
+				"bindings for every typed v1 scope row"),
+			Stability: ("enumeration and command binding only; every row remains " +
+				"OPEN until its successor evidence is accepted, and the ledger " +
+				"does not promote language.full-v1-guarantees"),
+			Docs: []string{
+				"docs/spec/flow/v1_scope.md",
+			},
+		},
+		{
 			ID:        "language.full-v1-guarantees",
 			Name:      "Full v1.0 language guarantees",
 			Status:    FeatureStatusPlanned,
@@ -4847,6 +5284,9 @@ func validateFormatterBodyShapes(file *frontend.FileAST) error {
 		return nil
 	}
 	for _, fn := range file.Funcs {
+		if fn.SurfaceTextIntrinsic != "" {
+			continue
+		}
 		if err := requireFormatterBody(fn.Pos, len(fn.Body)); err != nil {
 			return err
 		}
@@ -4933,14 +5373,55 @@ func stripStandaloneBlockComments(src []byte) []byte {
 	return []byte(strings.Join(out, "\n"))
 }
 
+type lineCommentAnchor struct {
+	selector string
+	prefix   bool
+	ordinal  int
+}
+
+func (anchor lineCommentAnchor) matches(line string) bool {
+	if anchor.prefix {
+		return strings.HasPrefix(line, anchor.selector)
+	}
+	return line == anchor.selector
+}
+
 type lineComments struct {
 	before   map[int][]string
+	anchors  map[int]lineCommentAnchor
 	trailing []string
 }
 
+func nextLineCommentAnchor(
+	line string,
+	occurrences map[string]int,
+) lineCommentAnchor {
+	selector := strings.TrimSpace(line)
+	prefix := false
+	if open := strings.IndexByte(selector, '('); open >= 0 {
+		selector = selector[:open+1]
+		prefix = true
+	}
+	key := "exact\x00" + selector
+	if prefix {
+		key = "prefix\x00" + selector
+	}
+	ordinal := occurrences[key]
+	occurrences[key] = ordinal + 1
+	return lineCommentAnchor{
+		selector: selector,
+		prefix:   prefix,
+		ordinal:  ordinal,
+	}
+}
+
 func collectLineComments(src []byte, filename string) (lineComments, error) {
-	out := lineComments{before: make(map[int][]string)}
+	out := lineComments{
+		before:  make(map[int][]string),
+		anchors: make(map[int]lineCommentAnchor),
+	}
 	var pending []string
+	anchorOccurrences := make(map[string]int)
 	codeLine := 0
 	protocolIndent := -1
 	lines := strings.Split(string(src), "\n")
@@ -5012,8 +5493,10 @@ func collectLineComments(src []byte, filename string) (lineComments, error) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
+		anchor := nextLineCommentAnchor(line, anchorOccurrences)
 		if len(pending) > 0 {
 			out.before[codeLine] = append(out.before[codeLine], pending...)
+			out.anchors[codeLine] = anchor
 			pending = nil
 		}
 		indent := len(line) - len(strings.TrimLeft(line, " \t"))
@@ -5261,16 +5744,68 @@ func applyLineComments(formatted []byte, comments lineComments) []byte {
 		return formatted
 	}
 	lines := strings.Split(strings.TrimSuffix(string(formatted), "\n"), "\n")
+	type anchoredGroup struct {
+		sourceCodeLine int
+		comments       []string
+	}
+	anchored := make(map[int][]anchoredGroup, len(comments.anchors))
+	anchoredCodeLines := make(map[int]struct{}, len(comments.anchors))
+	for codeLine, pending := range comments.before {
+		anchor, ok := comments.anchors[codeLine]
+		if !ok || anchor.selector == "" {
+			continue
+		}
+		formattedCodeLine := 0
+		ordinal := 0
+		target := -1
+		for _, line := range lines {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" {
+				continue
+			}
+			if anchor.matches(trimmed) {
+				if ordinal == anchor.ordinal {
+					target = formattedCodeLine
+					break
+				}
+				ordinal++
+			}
+			formattedCodeLine++
+		}
+		if target < 0 {
+			continue
+		}
+		anchored[target] = append(anchored[target], anchoredGroup{
+			sourceCodeLine: codeLine,
+			comments:       pending,
+		})
+		anchoredCodeLines[codeLine] = struct{}{}
+	}
+	for target := range anchored {
+		sort.Slice(anchored[target], func(i, j int) bool {
+			return anchored[target][i].sourceCodeLine < anchored[target][j].sourceCodeLine
+		})
+	}
 	var b bytes.Buffer
 	codeLine := 0
 	for _, line := range lines {
 		if strings.TrimSpace(line) != "" {
-			if pending := comments.before[codeLine]; len(pending) > 0 {
+			for _, group := range anchored[codeLine] {
 				indent := leadingWhitespace(line)
-				for _, comment := range pending {
+				for _, comment := range group.comments {
 					b.WriteString(indent)
 					b.WriteString(comment)
 					b.WriteByte('\n')
+				}
+			}
+			if _, moved := anchoredCodeLines[codeLine]; !moved {
+				if pending := comments.before[codeLine]; len(pending) > 0 {
+					indent := leadingWhitespace(line)
+					for _, comment := range pending {
+						b.WriteString(indent)
+						b.WriteString(comment)
+						b.WriteByte('\n')
+					}
 				}
 			}
 			codeLine++
@@ -5646,6 +6181,32 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 	name string,
 	indent int,
 ) {
+	if fn.SurfaceTextIntrinsic != "" {
+		p.line(indent, "@surface_text_intrinsic("+strconv.Quote(fn.SurfaceTextIntrinsic)+")")
+		typeParams := ""
+		if len(fn.TypeParams) > 0 {
+			typeParams = "<" + strings.Join(fn.TypeParams, ", ") + ">"
+		}
+		header := p.functionHeaderLayout(
+			"func", fn.Async, name+typeParams, fn.Params, fn.ReturnType,
+			fn.ReturnOwnership, fn.HasThrows, fn.Throws,
+		)
+		if fn.Public {
+			header.open = "pub " + header.open
+		}
+		if header.needsMultiline(indent, "") {
+			p.emitMultilineFunctionHeader(indent, header, "")
+		} else {
+			p.line(indent, header.singleLine())
+		}
+		if len(fn.Uses) > 0 {
+			p.line(indent, "uses "+strings.Join(fn.Uses, ", "))
+		}
+		for _, clause := range fn.SemanticClauses {
+			p.line(indent, p.formatSemanticClause(clause))
+		}
+		return
+	}
 	if fn.ExportName != "" {
 		p.line(indent, "@export("+strconv.Quote(fn.ExportName)+")")
 	}
@@ -5662,8 +6223,8 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 		fn.Async,
 		name+typeParams,
 		fn.Params,
-		fn.ReturnOwnership,
 		fn.ReturnType,
+		fn.ReturnOwnership,
 		fn.HasThrows,
 		fn.Throws,
 	)
@@ -5687,8 +6248,8 @@ func (p *sourcePrinter) protocolRequirementDecl(
 		sig.Async,
 		sig.Name+typeParams,
 		sig.Params,
-		sig.ReturnOwnership,
 		sig.ReturnType,
+		sig.ReturnOwnership,
 		sig.HasThrows,
 		sig.Throws,
 	)
@@ -6080,9 +6641,9 @@ func formatTypeRef(ref frontend.TypeRef) string {
 		ret := "?"
 		if ref.Return != nil {
 			ret = formatTypeRef(*ref.Return)
-		}
-		if ref.ReturnOwnership != "" {
-			ret = ref.ReturnOwnership + " " + ret
+			if ref.ReturnOwnership != "" {
+				ret = ref.ReturnOwnership + " " + ret
+			}
 		}
 		out := "fn(" + strings.Join(params, ", ") + ") -> " + ret
 		if ref.Throws != nil {
@@ -6130,8 +6691,8 @@ func (p *sourcePrinter) functionHeaderLayout(
 	async bool,
 	name string,
 	params []frontend.ParamDecl,
-	returnOwnership string,
 	retType frontend.TypeRef,
+	returnOwnership string,
 	hasThrows bool,
 	throws frontend.TypeRef,
 ) functionHeaderLayout {
@@ -6152,11 +6713,11 @@ func (p *sourcePrinter) functionHeaderLayout(
 		open += " " + name
 	}
 	open += "("
-	ret := formatTypeRef(retType)
+	formattedReturn := formatTypeRef(retType)
 	if returnOwnership != "" {
-		ret = returnOwnership + " " + ret
+		formattedReturn = returnOwnership + " " + formattedReturn
 	}
-	close := ") -> " + ret
+	close := ") -> " + formattedReturn
 	if hasThrows {
 		close += " throws " + formatTypeRef(throws)
 	}
@@ -6168,8 +6729,8 @@ func (p *sourcePrinter) functionHeader(
 	async bool,
 	name string,
 	params []frontend.ParamDecl,
-	returnOwnership string,
 	retType frontend.TypeRef,
+	returnOwnership string,
 	hasThrows bool,
 	throws frontend.TypeRef,
 ) string {
@@ -6178,8 +6739,8 @@ func (p *sourcePrinter) functionHeader(
 		async,
 		name,
 		params,
-		returnOwnership,
 		retType,
+		returnOwnership,
 		hasThrows,
 		throws,
 	).singleLine()
@@ -6274,8 +6835,8 @@ func (p *sourcePrinter) closureHeader(fn *frontend.FuncDecl) string {
 		false,
 		"",
 		fn.Params,
-		fn.ReturnOwnership,
 		fn.ReturnType,
+		fn.ReturnOwnership,
 		fn.HasThrows,
 		fn.Throws,
 	)
@@ -6337,7 +6898,7 @@ func (p *sourcePrinter) formatExpr(expr frontend.Expr) string {
 func (p *sourcePrinter) formatExprPrec(expr frontend.Expr, parent int) string {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return strconv.Itoa(int(e.Value))
+		return e.Literal.CanonicalSpelling()
 	case *frontend.BoolLitExpr:
 		if e.Value {
 			return "true"
@@ -6865,9 +7426,10 @@ func interfaceFunctionContractsFromChecked(
 	checked *semantics.CheckedProgram,
 ) (t4iface.InterfaceFunctionContractsV1, error) {
 	report := t4iface.InterfaceFunctionContractsV1{
-		Schema:        t4iface.InterfaceContractsSchemaV4,
+		Schema:        t4iface.InterfaceContractsSchemaV6,
 		Module:        file.Module,
 		OwnerTokenABI: callabi.OwnerTokenABIContractSchemaV1,
+		MemoryCallABI: callabi.MemoryCallABIContractDigestV3,
 	}
 	seen := map[string]bool{}
 	for _, checkedFn := range checked.Funcs {
@@ -6894,11 +7456,11 @@ func interfaceFunctionContractsFromChecked(
 		if err != nil {
 			return t4iface.InterfaceFunctionContractsV1{}, err
 		}
-		report.Functions = append(report.Functions, t4iface.InterfaceFunctionContractV1{
-			Name:     name,
-			Digest:   contract.Digest,
-			Contract: contract,
-		})
+		entry, err := interfaceFunctionContractV6(contract)
+		if err != nil {
+			return t4iface.InterfaceFunctionContractsV1{}, err
+		}
+		report.Functions = append(report.Functions, entry)
 		seen[name] = true
 	}
 	for _, fn := range file.Funcs {
@@ -6931,11 +7493,11 @@ func interfaceFunctionContractsFromChecked(
 		if err != nil {
 			return t4iface.InterfaceFunctionContractsV1{}, err
 		}
-		report.Functions = append(report.Functions, t4iface.InterfaceFunctionContractV1{
-			Name:     name,
-			Digest:   contract.Digest,
-			Contract: contract,
-		})
+		entry, err := interfaceFunctionContractV6(contract)
+		if err != nil {
+			return t4iface.InterfaceFunctionContractsV1{}, err
+		}
+		report.Functions = append(report.Functions, entry)
 		seen[name] = true
 	}
 	if err := attachInterfaceReleaseContract(&report, checked); err != nil {
@@ -6952,9 +7514,17 @@ func attachInterfaceReleaseContract(
 		return fmt.Errorf("interface release contract requires checked report")
 	}
 	_, roots := interfaceReleaseDescriptorRoots(report.Functions)
+	hasActorState := false
+	for _, fn := range report.Functions {
+		if fn.Contract.ActorTask != nil &&
+			fn.Contract.ActorTask.StateDescriptor != nil {
+			hasActorState = true
+			break
+		}
+	}
 	if checked.ReleaseABI != releasecontract.ReleaseABIV1 {
 		return fmt.Errorf(
-			"checked release ABI %q, want %q for interface v4",
+			"checked release ABI %q, want %q for interface v6",
 			checked.ReleaseABI,
 			releasecontract.ReleaseABIV1,
 		)
@@ -6995,6 +7565,11 @@ func attachInterfaceReleaseContract(
 			return err
 		}
 	}
+	if hasActorState {
+		for id := range byID {
+			reachable[id] = struct{}{}
+		}
+	}
 	descriptors := make(
 		[]releasecontract.ReleaseDescriptorV1,
 		0,
@@ -7007,11 +7582,69 @@ func attachInterfaceReleaseContract(
 	if err != nil {
 		return fmt.Errorf("interface release descriptor closure: %w", err)
 	}
-	report.Schema = t4iface.InterfaceContractsSchemaV4
+	if hasActorState {
+		if err := runtimeabi.ValidateActorSendableRegistryWithPoolV1(
+			checked.ActorSendableRegistry,
+			pool,
+		); err != nil {
+			return fmt.Errorf(
+				"interface Actor Sendable registry/release binding: %w",
+				err,
+			)
+		}
+		for _, fn := range report.Functions {
+			if fn.Contract.ActorTask == nil ||
+				fn.Contract.ActorTask.StateDescriptor == nil {
+				continue
+			}
+			state := fn.Contract.ActorTask.StateDescriptor
+			if state.ReleasePoolDigest != pool.Digest ||
+				state.SendableRegistryDigest != checked.ActorSendableRegistry.Digest {
+				return fmt.Errorf(
+					"interface Actor state %s registry/release binding mismatch",
+					fn.Name,
+				)
+			}
+		}
+	}
+	report.Schema = t4iface.InterfaceContractsSchemaV6
 	report.OwnerTokenABI = callabi.OwnerTokenABIContractSchemaV1
+	report.MemoryCallABI = callabi.MemoryCallABIContractDigestV3
 	report.ReleaseABI = checked.ReleaseABI
 	report.ReleaseDescriptorPool = &pool
 	return nil
+}
+
+func interfaceFunctionContractV6(
+	contract semantics.FunctionContractV1,
+) (t4iface.InterfaceFunctionContractV1, error) {
+	entry := t4iface.InterfaceFunctionContractV1{
+		Name:     contract.Name,
+		Digest:   contract.Digest,
+		Contract: contract,
+	}
+	for _, effect := range contract.Effects {
+		if effect != "mem" {
+			continue
+		}
+		entry.RequiresMemDomain = true
+		logicalDigest, err := callabi.DeriveLogicalCallABIDigestV3(
+			callabi.LogicalCallABIRequestV3{
+				FunctionContractDigest: contract.Digest,
+				RequiresMemDomain:      true,
+			},
+		)
+		if err != nil {
+			return t4iface.InterfaceFunctionContractV1{}, fmt.Errorf(
+				"interface contract %q logical CallABI: %w",
+				contract.Name,
+				err,
+			)
+		}
+		entry.LogicalCallABIDigest = logicalDigest
+		break
+	}
+	return entry, nil
 }
 
 func interfaceReleaseDescriptorRoots(
@@ -7035,6 +7668,14 @@ func interfaceReleaseDescriptorRoots(
 		appendRef(fn.Contract.Result.ReleaseDescriptor)
 		if fn.Contract.Throws != nil {
 			appendRef(fn.Contract.Throws.ReleaseDescriptor)
+		}
+		if fn.Contract.ActorTask != nil &&
+			fn.Contract.ActorTask.StateDescriptor != nil {
+			state := fn.Contract.ActorTask.StateDescriptor
+			appendRef(&releasecontract.ReleaseDescriptorRefV1{
+				Kind:         releasecontract.DescriptorRefConcrete,
+				DescriptorID: state.ReleaseDescriptorID,
+			})
 		}
 	}
 	roots := make([]string, 0, len(rootSet))
@@ -8287,7 +8928,8 @@ func interfaceContractExpr(expr frontend.Expr) (string, bool) {
 	case *frontend.IdentExpr:
 		return e.Name, true
 	case *frontend.NumberExpr:
-		return fmt.Sprintf("%d", e.Value), true
+		identity := e.Literal.SemanticIdentity()
+		return strconv.FormatUint(identity.MagnitudeU64, 10) + identity.Suffix.String(), true
 	case *frontend.BoolLitExpr:
 		if e.Value {
 			return "true", true
@@ -8884,7 +9526,8 @@ func interfaceAggregateStubExprWithAliases(
 		}
 		return interfaceInlineFunctionClosureLiteral(ref), true
 	case *frontend.NumberExpr:
-		return fmt.Sprintf("%d", e.Value), true
+		identity := e.Literal.SemanticIdentity()
+		return strconv.FormatUint(identity.MagnitudeU64, 10) + identity.Suffix.String(), true
 	case *frontend.BoolLitExpr:
 		if e.Value {
 			return "true", true
@@ -9976,10 +10619,10 @@ func TestRunnerSources(src []byte, filename string) ([]TestRunnerSource, error) 
 	if err != nil {
 		return nil, err
 	}
-	baseSrc := testRunnerBaseSource(file)
 	out := make([]TestRunnerSource, 0, len(file.Tests))
 	for i, test := range file.Tests {
 		var b strings.Builder
+		baseSrc := testRunnerBaseSource(file, test)
 		if baseSrc != "" {
 			b.WriteString(baseSrc)
 			b.WriteString("\n\n")
@@ -10011,22 +10654,247 @@ func TestRunnerSources(src []byte, filename string) ([]TestRunnerSource, error) 
 	return out, nil
 }
 
-func testRunnerBaseSource(file *frontend.FileAST) string {
+func testRunnerBaseSource(file *frontend.FileAST, test *frontend.TestDecl) string {
 	base := *file
 	base.Tests = nil
-	if len(base.Funcs) > 0 {
-		filtered := make([]*frontend.FuncDecl, 0, len(base.Funcs))
-		for _, fn := range base.Funcs {
-			if fn != nil && fn.Name == "main" {
-				continue
-			}
-			filtered = append(filtered, fn)
-		}
-		base.Funcs = filtered
-	}
+	base.Funcs = testRunnerReachableFunctions(file, test)
 	var p sourcePrinter
 	p.file(&base)
 	return strings.TrimSpace(p.b.String())
+}
+
+type testRunnerFunctionReachability struct {
+	module  string
+	byName  map[string][]*frontend.FuncDecl
+	reached map[*frontend.FuncDecl]bool
+	queue   []*frontend.FuncDecl
+}
+
+func testRunnerReachableFunctions(
+	file *frontend.FileAST,
+	test *frontend.TestDecl,
+) []*frontend.FuncDecl {
+	collector := testRunnerFunctionReachability{
+		module:  file.Module,
+		byName:  make(map[string][]*frontend.FuncDecl, len(file.Funcs)),
+		reached: make(map[*frontend.FuncDecl]bool, len(file.Funcs)),
+	}
+	for _, fn := range file.Funcs {
+		if fn == nil || fn.Name == "main" {
+			continue
+		}
+		collector.byName[fn.Name] = append(collector.byName[fn.Name], fn)
+	}
+	collector.collectRetainedDeclarationReferences(file)
+	if test != nil {
+		collector.collectStmts(test.Body)
+	}
+	for index := 0; index < len(collector.queue); index++ {
+		fn := collector.queue[index]
+		for _, clause := range fn.SemanticClauses {
+			collector.collectExpr(clause.Value)
+		}
+		collector.collectStmts(fn.Body)
+	}
+	reachable := make([]*frontend.FuncDecl, 0, len(collector.reached))
+	for _, fn := range file.Funcs {
+		if collector.reached[fn] {
+			reachable = append(reachable, fn)
+		}
+	}
+	return reachable
+}
+
+func (c *testRunnerFunctionReachability) reference(name string) {
+	name = strings.TrimSpace(name)
+	if c.module != "" {
+		name = strings.TrimPrefix(name, c.module+".")
+	}
+	for _, fn := range c.byName[name] {
+		if c.reached[fn] {
+			continue
+		}
+		c.reached[fn] = true
+		c.queue = append(c.queue, fn)
+	}
+}
+
+func (c *testRunnerFunctionReachability) collectRetainedDeclarationReferences(
+	file *frontend.FileAST,
+) {
+	for _, capsule := range file.Capsules {
+		if capsule == nil {
+			continue
+		}
+		for _, entry := range capsule.Entries {
+			c.collectExpr(entry.Value)
+		}
+	}
+	for _, global := range file.Globals {
+		if global != nil {
+			c.collectExpr(global.Init)
+		}
+	}
+	for _, state := range file.States {
+		if state == nil {
+			continue
+		}
+		for _, field := range state.Fields {
+			c.collectExpr(field.Init)
+		}
+	}
+	for _, view := range file.Views {
+		if view == nil {
+			continue
+		}
+		for _, binding := range view.Bindings {
+			c.collectExpr(binding.Value)
+		}
+		for _, command := range view.Commands {
+			c.collectStmts(command.Body)
+		}
+		for _, style := range view.Styles {
+			c.collectExpr(style.Value)
+		}
+		for _, accessibility := range view.Accessibility {
+			c.collectExpr(accessibility.Value)
+		}
+	}
+	for _, actor := range file.Actors {
+		if actor == nil {
+			continue
+		}
+		for _, field := range actor.Fields {
+			c.collectExpr(field.Init)
+		}
+		for _, method := range actor.Methods {
+			c.collectFunc(method)
+		}
+	}
+	for _, extension := range file.Extensions {
+		if extension == nil {
+			continue
+		}
+		for _, method := range extension.Methods {
+			c.collectFunc(method)
+		}
+	}
+}
+
+func (c *testRunnerFunctionReachability) collectFunc(fn *frontend.FuncDecl) {
+	if fn == nil {
+		return
+	}
+	for _, clause := range fn.SemanticClauses {
+		c.collectExpr(clause.Value)
+	}
+	c.collectStmts(fn.Body)
+}
+
+func (c *testRunnerFunctionReachability) collectStmts(stmts []frontend.Stmt) {
+	for _, stmt := range stmts {
+		switch s := stmt.(type) {
+		case *frontend.PrintStmt:
+			c.collectExpr(s.Value)
+		case *frontend.ReturnStmt:
+			c.collectExpr(s.Value)
+		case *frontend.ThrowStmt:
+			c.collectExpr(s.Value)
+		case *frontend.DeferStmt:
+			c.collectStmts(s.Body)
+		case *frontend.LetStmt:
+			c.collectExpr(s.Value)
+		case *frontend.AssignStmt:
+			c.collectExpr(s.Target)
+			c.collectExpr(s.Value)
+			c.collectExpr(s.CompoundValue)
+		case *frontend.IfStmt:
+			c.collectExpr(s.Cond)
+			c.collectStmts(s.Then)
+			c.collectStmts(s.Else)
+		case *frontend.IfLetStmt:
+			c.collectExpr(s.Pattern)
+			c.collectExpr(s.Value)
+			c.collectStmts(s.Then)
+			c.collectStmts(s.Else)
+		case *frontend.WhileStmt:
+			c.collectExpr(s.Cond)
+			c.collectStmts(s.Body)
+		case *frontend.ForRangeStmt:
+			c.collectExpr(s.Start)
+			c.collectExpr(s.End)
+			c.collectExpr(s.Iterable)
+			c.collectStmts(s.Body)
+		case *frontend.MatchStmt:
+			c.collectExpr(s.Value)
+			for _, matchCase := range s.Cases {
+				c.collectExpr(matchCase.Pattern)
+				c.collectExpr(matchCase.Guard)
+				c.collectStmts(matchCase.Body)
+			}
+		case *frontend.FreeStmt:
+			c.collectExpr(s.Value)
+		case *frontend.DropStmt:
+			c.collectExpr(s.Value)
+		case *frontend.UnsafeStmt:
+			c.collectStmts(s.Body)
+		case *frontend.IslandStmt:
+			c.collectExpr(s.Size)
+			c.collectStmts(s.Body)
+		case *frontend.ExprStmt:
+			c.collectExpr(s.Expr)
+		case *frontend.ExpectStmt:
+			c.collectExpr(s.Cond)
+		}
+	}
+}
+
+func (c *testRunnerFunctionReachability) collectExpr(expr frontend.Expr) {
+	switch e := expr.(type) {
+	case *frontend.IdentExpr:
+		c.reference(e.Name)
+	case *frontend.StringLitExpr:
+		c.reference(string(e.Value))
+	case *frontend.BinaryExpr:
+		c.collectExpr(e.Left)
+		c.collectExpr(e.Right)
+	case *frontend.UnaryExpr:
+		c.collectExpr(e.X)
+	case *frontend.TryExpr:
+		c.collectExpr(e.X)
+	case *frontend.AwaitExpr:
+		c.collectExpr(e.X)
+	case *frontend.CallExpr:
+		c.reference(e.Name)
+		for _, arg := range e.Args {
+			c.collectExpr(arg)
+		}
+	case *frontend.ClosureExpr:
+		c.collectFunc(e.Decl)
+	case *frontend.StructLitExpr:
+		for _, field := range e.Fields {
+			c.collectExpr(field.Value)
+		}
+	case *frontend.FieldAccessExpr:
+		c.collectExpr(e.Base)
+	case *frontend.IndexExpr:
+		c.collectExpr(e.Base)
+		c.collectExpr(e.Index)
+	case *frontend.MatchExpr:
+		c.collectExpr(e.Value)
+		for _, matchCase := range e.Cases {
+			c.collectExpr(matchCase.Pattern)
+			c.collectExpr(matchCase.Guard)
+			c.collectExpr(matchCase.Value)
+		}
+	case *frontend.CatchExpr:
+		c.collectExpr(e.Call)
+		for _, catchCase := range e.Cases {
+			c.collectExpr(catchCase.Pattern)
+			c.collectExpr(catchCase.Guard)
+			c.collectExpr(catchCase.Value)
+		}
+	}
 }
 
 func testRunnerUsesClause() string {

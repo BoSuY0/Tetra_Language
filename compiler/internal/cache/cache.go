@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -21,11 +22,15 @@ import (
 
 const compilerCacheABIVersion = ("linux-x64-memory-runtime-abi-v10-actor-ref-v2-" +
 	tobj.MemoryPlanSchemaV2 + "-" + tobj.MemoryLoweringSchemaV2 + "-" +
-	callabi.LinuxX64CallABISchemaV2 + "-tobj-v9-codegen-variant-emitted-isa")
+	tobj.ObjectFormatIdentityV9 + "-" + tobj.ObjectRequirementProfileSchemaV1 + "-" +
+	tobj.ObjectContractRegistrySchemaDigestV1 + "-" +
+	tobj.StructuredScopeObjectDigestV1 + "-" +
+	callabi.LinuxX64CallABISchemaV3 + "-" + callabi.MemoryCallABIContractDigestV3 + "-" +
+	semantics.FunctionContractSchemaV4 + "-tobj-v9-codegen-variant-emitted-isa")
 
 // CodegenCacheVariant is a validated discriminator for machine-code inputs
-// that are not represented by the source, target, or build tag. The zero value
-// is invalid so a target-specific cache consumer must opt in explicitly.
+// that are not represented by source, target, build tag, or object contracts.
+// The zero value is invalid so target-specific consumers must opt in.
 type CodegenCacheVariant struct {
 	discriminator string
 }
@@ -49,16 +54,16 @@ func NewCodegenCacheVariant(discriminator string) (CodegenCacheVariant, error) {
 	return CodegenCacheVariant{discriminator: discriminator}, nil
 }
 
-func (v CodegenCacheVariant) Discriminator() string {
-	return v.discriminator
+func (variant CodegenCacheVariant) Discriminator() string {
+	return variant.discriminator
 }
 
-func (v CodegenCacheVariant) validate() error {
-	validated, err := NewCodegenCacheVariant(v.discriminator)
+func (variant CodegenCacheVariant) validate() error {
+	validated, err := NewCodegenCacheVariant(variant.discriminator)
 	if err != nil {
 		return err
 	}
-	if validated != v {
+	if validated != variant {
 		return fmt.Errorf("codegen cache variant: non-canonical value")
 	}
 	return nil
@@ -68,14 +73,23 @@ func cacheDir(root, target string) string {
 	return filepath.Join(root, ".tetra_cache", target)
 }
 
-func cacheKey(module, target, buildTag string, srcHash, depSigHash [32]byte) string {
-	return cacheKeyWithVariant(
+func cacheKey(
+	module, target, buildTag string,
+	srcHash, depSigHash [32]byte,
+	requirementProfile tobj.ObjectRequirementProfileV1,
+) (string, error) {
+	identity, err := currentRuntimeTrustCacheIdentityV1(target)
+	if err != nil {
+		return "", err
+	}
+	return cacheKeyWithRuntimeTrustIdentityV1(
 		module,
 		target,
 		buildTag,
 		srcHash,
 		depSigHash,
-		"",
+		requirementProfile,
+		identity,
 	)
 }
 
@@ -83,25 +97,70 @@ func cacheKeyForCodegenVariant(
 	module, target, buildTag string,
 	srcHash, depSigHash [32]byte,
 	variant CodegenCacheVariant,
+	requirementProfiles ...tobj.ObjectRequirementProfileV1,
 ) (string, error) {
 	if err := variant.validate(); err != nil {
 		return "", err
 	}
-	return cacheKeyWithVariant(
+	requirementProfile, err := codegenRequirementProfile(
+		target,
+		requirementProfiles,
+	)
+	if err != nil {
+		return "", err
+	}
+	identity, err := currentRuntimeTrustCacheIdentityV1(target)
+	if err != nil {
+		return "", err
+	}
+	return cacheKeyWithVariantAndRuntimeTrustIdentityV1(
 		module,
 		target,
 		buildTag,
 		srcHash,
 		depSigHash,
+		requirementProfile,
 		variant.discriminator,
-	), nil
+		identity,
+	)
 }
 
-func cacheKeyWithVariant(
+func cacheKeyWithRuntimeTrustIdentityV1(
 	module, target, buildTag string,
 	srcHash, depSigHash [32]byte,
+	requirementProfile tobj.ObjectRequirementProfileV1,
+	identity runtimeTrustCacheIdentityV1,
+) (string, error) {
+	return cacheKeyWithVariantAndRuntimeTrustIdentityV1(
+		module,
+		target,
+		buildTag,
+		srcHash,
+		depSigHash,
+		requirementProfile,
+		"",
+		identity,
+	)
+}
+
+func cacheKeyWithVariantAndRuntimeTrustIdentityV1(
+	module, target, buildTag string,
+	srcHash, depSigHash [32]byte,
+	requirementProfile tobj.ObjectRequirementProfileV1,
 	codegenVariant string,
-) string {
+	identity runtimeTrustCacheIdentityV1,
+) (string, error) {
+	tableBytes, err := tobj.ObjectContractTableBytesV1(requirementProfile)
+	if err != nil {
+		return "", fmt.Errorf("cache object contract table: %w", err)
+	}
+	if requirementProfile.Target != target {
+		return "", fmt.Errorf(
+			"cache object contract target %q does not match %q",
+			requirementProfile.Target,
+			target,
+		)
+	}
 	h := sha256.New()
 	h.Write([]byte(module))
 	h.Write([]byte{0})
@@ -121,13 +180,40 @@ func cacheKeyWithVariant(
 	}
 	h.Write(srcHash[:])
 	h.Write(depSigHash[:])
-	return hex.EncodeToString(h.Sum(nil))
+	h.Write(tableBytes)
+	identityBytes, err := runtimeTrustCacheIdentityBytesV1(identity)
+	if err != nil {
+		return "", err
+	}
+	h.Write(identityBytes)
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func cachePath(
+	root, target, buildTag, module string,
+	srcHash, depSigHash [32]byte,
+	requirementProfile tobj.ObjectRequirementProfileV1,
+) (string, error) {
+	modPath := moduleToCachePath(module)
+	key, err := cacheKey(
+		module,
+		target,
+		buildTag,
+		srcHash,
+		depSigHash,
+		requirementProfile,
+	)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cacheDir(root, target), modPath, key+".tobj"), nil
 }
 
 func cachePathForCodegenVariant(
 	root, target, buildTag, module string,
 	srcHash, depSigHash [32]byte,
 	variant CodegenCacheVariant,
+	requirementProfiles ...tobj.ObjectRequirementProfileV1,
 ) (string, error) {
 	key, err := cacheKeyForCodegenVariant(
 		module,
@@ -136,20 +222,16 @@ func cachePathForCodegenVariant(
 		srcHash,
 		depSigHash,
 		variant,
+		requirementProfiles...,
 	)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(cacheDir(root, target), moduleToCachePath(module), key+".tobj"), nil
-}
-
-func cachePath(
-	root, target, buildTag, module string,
-	srcHash, depSigHash [32]byte,
-) string {
-	modPath := moduleToCachePath(module)
-	key := cacheKey(module, target, buildTag, srcHash, depSigHash)
-	return filepath.Join(cacheDir(root, target), modPath, key+".tobj")
+	return filepath.Join(
+		cacheDir(root, target),
+		moduleToCachePath(module),
+		key+".tobj",
+	), nil
 }
 
 func moduleToCachePath(module string) string {
@@ -164,8 +246,20 @@ func LoadCachedObject(
 	srcHash, depSigHash [32]byte,
 	expectedMemoryPlanDigest string,
 	expectedMemoryLoweringDigest string,
+	expectedRequirementProfile tobj.ObjectRequirementProfileV1,
 ) (*tobj.Object, bool, error) {
-	path := cachePath(root, target, buildTag, module, srcHash, depSigHash)
+	path, err := cachePath(
+		root,
+		target,
+		buildTag,
+		module,
+		srcHash,
+		depSigHash,
+		expectedRequirementProfile,
+	)
+	if err != nil {
+		return nil, false, err
+	}
 	return loadCachedObjectAtPath(
 		path,
 		target,
@@ -174,6 +268,7 @@ func LoadCachedObject(
 		depSigHash,
 		expectedMemoryPlanDigest,
 		expectedMemoryLoweringDigest,
+		expectedRequirementProfile,
 		"",
 	)
 }
@@ -187,7 +282,15 @@ func LoadCachedObjectForCodegenVariant(
 	variant CodegenCacheVariant,
 	expectedMemoryPlanDigest string,
 	expectedMemoryLoweringDigest string,
+	expectedRequirementProfiles ...tobj.ObjectRequirementProfileV1,
 ) (*tobj.Object, bool, error) {
+	expectedRequirementProfile, err := codegenRequirementProfile(
+		target,
+		expectedRequirementProfiles,
+	)
+	if err != nil {
+		return nil, false, err
+	}
 	path, err := cachePathForCodegenVariant(
 		root,
 		target,
@@ -196,6 +299,7 @@ func LoadCachedObjectForCodegenVariant(
 		srcHash,
 		depSigHash,
 		variant,
+		expectedRequirementProfile,
 	)
 	if err != nil {
 		return nil, false, err
@@ -208,6 +312,7 @@ func LoadCachedObjectForCodegenVariant(
 		depSigHash,
 		expectedMemoryPlanDigest,
 		expectedMemoryLoweringDigest,
+		expectedRequirementProfile,
 		variant.discriminator,
 	)
 }
@@ -217,6 +322,7 @@ func loadCachedObjectAtPath(
 	srcHash, depSigHash [32]byte,
 	expectedMemoryPlanDigest string,
 	expectedMemoryLoweringDigest string,
+	expectedRequirementProfile tobj.ObjectRequirementProfileV1,
 	expectedCodegenCacheVariant string,
 ) (*tobj.Object, bool, error) {
 	obj, err := tobj.ReadObject(path)
@@ -264,7 +370,29 @@ func loadCachedObjectAtPath(
 	) {
 		return nil, false, nil
 	}
+	if !objectRequirementProfileMatches(obj, expectedRequirementProfile) {
+		return nil, false, nil
+	}
 	return obj, true, nil
+}
+
+func objectRequirementProfileMatches(
+	obj *tobj.Object,
+	expected tobj.ObjectRequirementProfileV1,
+) bool {
+	if obj == nil || obj.RequirementProfile == nil {
+		return false
+	}
+	actualBytes, err := tobj.ObjectContractTableBytesV1(*obj.RequirementProfile)
+	if err != nil {
+		return false
+	}
+	expectedBytes, err := tobj.ObjectContractTableBytesV1(expected)
+	if err != nil {
+		return false
+	}
+	return obj.RequirementProfile.Target == expected.Target &&
+		bytes.Equal(actualBytes, expectedBytes)
 }
 
 func memoryAttestationMatches(
@@ -300,6 +428,9 @@ func StoreCachedObject(root, target, buildTag string, obj *tobj.Object) error {
 	if obj == nil {
 		return fmt.Errorf("missing object")
 	}
+	if obj.RequirementProfile == nil {
+		return fmt.Errorf("missing object contract table")
+	}
 	if obj.CodegenCacheVariant != "" {
 		return fmt.Errorf(
 			"legacy cache store cannot store codegen cache variant %q",
@@ -312,7 +443,18 @@ func StoreCachedObject(root, target, buildTag string, obj *tobj.Object) error {
 	); err != nil {
 		return fmt.Errorf("cached object emitted ISA requirement: %w", err)
 	}
-	path := cachePath(root, target, buildTag, obj.Module, obj.SrcHash, obj.WorldSigHash)
+	path, err := cachePath(
+		root,
+		target,
+		buildTag,
+		obj.Module,
+		obj.SrcHash,
+		obj.WorldSigHash,
+		*obj.RequirementProfile,
+	)
+	if err != nil {
+		return err
+	}
 	return storeCachedObjectAtPath(path, obj)
 }
 
@@ -325,6 +467,9 @@ func StoreCachedObjectForCodegenVariant(
 ) error {
 	if obj == nil {
 		return fmt.Errorf("missing object")
+	}
+	if obj.RequirementProfile == nil {
+		return fmt.Errorf("missing object contract table")
 	}
 	if obj.Target != target {
 		return fmt.Errorf(
@@ -360,11 +505,34 @@ func StoreCachedObjectForCodegenVariant(
 		obj.SrcHash,
 		obj.WorldSigHash,
 		variant,
+		*obj.RequirementProfile,
 	)
 	if err != nil {
 		return err
 	}
 	return storeCachedObjectAtPath(path, obj)
+}
+
+func codegenRequirementProfile(
+	target string,
+	profiles []tobj.ObjectRequirementProfileV1,
+) (tobj.ObjectRequirementProfileV1, error) {
+	if len(profiles) > 1 {
+		return tobj.ObjectRequirementProfileV1{}, fmt.Errorf(
+			"codegen cache variant: expected at most one object contract table",
+		)
+	}
+	if len(profiles) == 1 {
+		if profiles[0].Target != target {
+			return tobj.ObjectRequirementProfileV1{}, fmt.Errorf(
+				"codegen cache object contract target %q does not match %q",
+				profiles[0].Target,
+				target,
+			)
+		}
+		return profiles[0], nil
+	}
+	return tobj.NewObjectRequirementProfileV1(target, 0)
 }
 
 func storeCachedObjectAtPath(path string, obj *tobj.Object) error {
@@ -477,6 +645,8 @@ func BuildTypeSigMap(types map[string]*semantics.TypeInfo) (map[string]string, e
 			sig = "i32"
 		case semantics.TypeI64:
 			sig = "i64"
+		case semantics.TypeU32:
+			sig = "u32"
 		case semantics.TypeU8:
 			sig = "u8"
 		case semantics.TypeBool:
@@ -525,6 +695,16 @@ func BuildTypeSigMap(types map[string]*semantics.TypeInfo) (map[string]string, e
 				return "", err
 			}
 			sig = "optional{" + elemSig + "}"
+		case semantics.TypeOpaque:
+			sig = fmt.Sprintf(
+				"opaque{name=%s,slots=%d,compiler_owned=%t,affine=%t,phantom=%s,invariant=%s}",
+				info.Name,
+				info.SlotCount,
+				info.CompilerOwned,
+				info.Affine,
+				strings.Join(info.PhantomArgs, ","),
+				strings.Join(info.InvariantArgs, ","),
+			)
 		default:
 			return "", fmt.Errorf("unknown type kind")
 		}
@@ -614,6 +794,22 @@ func formatFuncSig(name string, sig semantics.FuncSig) string {
 	if err != nil {
 		contractDigest = "invalid:" + err.Error()
 	}
+	logicalCallABI := "none"
+	for _, effect := range sig.Effects {
+		if effect != "mem" {
+			continue
+		}
+		logicalCallABI, err = callabi.DeriveLogicalCallABIDigestV3(
+			callabi.LogicalCallABIRequestV3{
+				FunctionContractDigest: contractDigest,
+				RequiresMemDomain:      true,
+			},
+		)
+		if err != nil {
+			logicalCallABI = "invalid:" + err.Error()
+		}
+		break
+	}
 	params := make([]string, len(sig.ParamTypes))
 	for i, typ := range sig.ParamTypes {
 		ownership := ""
@@ -638,7 +834,7 @@ func formatFuncSig(name string, sig semantics.FuncSig) string {
 		throws = " throws " + sig.ThrowsType
 	}
 	return fmt.Sprintf(
-		"%s:%s(%s)->%s%s uses %s contract %s",
+		"%s:%s(%s)->%s%s uses %s contract %s memory_call_abi %s logical_call_abi %s",
 		prefix,
 		name,
 		strings.Join(params, ","),
@@ -646,6 +842,8 @@ func formatFuncSig(name string, sig semantics.FuncSig) string {
 		throws,
 		strings.Join(sig.Effects, ","),
 		contractDigest,
+		callabi.MemoryCallABIContractDigestV3,
+		logicalCallABI,
 	)
 }
 

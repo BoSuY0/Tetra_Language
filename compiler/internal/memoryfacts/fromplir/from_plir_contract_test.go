@@ -13,7 +13,7 @@ func TestBuildCopiesFunctionSummaryContractDigestToSummaryFacts(t *testing.T) {
 		Name:   "borrow_bytes",
 		Module: "main",
 		Summary: &plir.FunctionSummary{
-			ContractSchema:      "tetra.semantic.function-contract.v2",
+			ContractSchema:      "tetra.semantic.function-contract.v3",
 			ContractDigest:      "digest:borrow-bytes",
 			ParamNames:          []string{"xs"},
 			ParamTypes:          []string{"[]u8"},
@@ -31,7 +31,7 @@ func TestBuildCopiesFunctionSummaryContractDigestToSummaryFacts(t *testing.T) {
 		if fact.FunctionID != "borrow_bytes" || fact.Claim != "may_return_region" {
 			continue
 		}
-		if got := fact.ContractSchema; got != "tetra.semantic.function-contract.v2" {
+		if got := fact.ContractSchema; got != "tetra.semantic.function-contract.v3" {
 			t.Fatalf("Fact.ContractSchema = %q", got)
 		}
 		if got := fact.ContractDigest; got != "digest:borrow-bytes" {
@@ -47,7 +47,7 @@ func TestBuildProjectsExactReturnOwnerBindings(t *testing.T) {
 		Name:   "swap",
 		Module: "main",
 		Summary: &plir.FunctionSummary{
-			ContractSchema:  "tetra.semantic.function-contract.v2",
+			ContractSchema:  "tetra.semantic.function-contract.v3",
 			ContractDigest:  "digest:swap",
 			ParamNames:      []string{"pair"},
 			ParamTypes:      []string{"Pair"},
@@ -98,7 +98,7 @@ func TestBuildRejectsSourceFunctionSummaryMissingContractDigest(t *testing.T) {
 		Name:   "missing_digest",
 		Module: "main",
 		Summary: &plir.FunctionSummary{
-			ContractSchema: "tetra.semantic.function-contract.v2",
+			ContractSchema: "tetra.semantic.function-contract.v3",
 			ParamTypes:     []string{"i32"},
 			ReturnType:     "i32",
 		},

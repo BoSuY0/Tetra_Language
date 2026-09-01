@@ -1,0 +1,133 @@
+{
+  "schema": "tetra.performance.actor-parity-profile.v1",
+  "profile_id": "P20_ACTOR_PARITY_LINUX_X64_V1",
+  "promotable": true,
+  "authority": {
+    "predecessor_manifest_path": "docs/contracts/release/v1-authority-manifest.v116.json",
+    "predecessor_manifest_sha256": "61c84ddf287598d9bf907449b1c593a433118cbc697b779a31d6f10e78480627",
+    "decision_ids": ["TD-008-SP1", "TD-009", "TD-012"],
+    "inputs": [
+      {
+        "path": "docs/contracts/benchmarks/actor-parity.v1.json",
+        "sha256": "8dd84eeb94af7b287338cdae8e4ed91bb44f5f04fe335e3b56e97c35a597e4dc"
+      },
+      {
+        "path": "docs/architecture/actor_distribution_v1.md",
+        "sha256": "02b23183736eb573ba779dce311277d04561c68e12baecdbd21e6dbf028291bc"
+      },
+      {
+        "path": "docs/release/v1_0/technical_decision_ledger.md",
+        "sha256": "b340840b5857886f0b9779fa6d1b45d1c44994a20ae1f40b36ef6e7e84fa05ed"
+      }
+    ]
+  },
+  "campaign_schema_path": "docs/contracts/benchmarks/actor-parity-campaign.v1.schema.json",
+  "campaign_schema_sha256": "4d3613a063ef064335714371671b9a3ca53f086eb0a5ad6f196c0a7fd0ec6e94",
+  "fixture_profile_path": "docs/contracts/benchmarks/actor-parity.v1.json",
+  "fixture_profile_sha256": "8dd84eeb94af7b287338cdae8e4ed91bb44f5f04fe335e3b56e97c35a597e4dc",
+  "environment": {
+    "goos": "linux",
+    "goarch": "amd64",
+    "physical_cores": 4,
+    "numa_nodes": 1,
+    "smt_siblings": "EXCLUDED",
+    "cpu_isolation": "REQUIRED",
+    "governor": "performance",
+    "turbo": "disabled",
+    "swap_max_bytes": 0,
+    "cgroup_version": 2,
+    "process_accounting": "WHOLE_CGROUP_V2_TREE",
+    "thermal_throttle_limit": 0
+  },
+  "calibration": {
+    "sample_count": 10,
+    "cpu_cv_limit": {"numerator": 3, "denominator": 100},
+    "memory_cv_limit": {"numerator": 5, "denominator": 100},
+    "pre_post_median_drift_limit": {"numerator": 3, "denominator": 100},
+    "row_mad_median_limit": {"numerator": 5, "denominator": 100},
+    "median_rule": "NEAREST_RANK_CEIL_P_TIMES_N_OVER_Q_V1",
+    "arithmetic_rule": "POSITIVE_INTEGER_CROSS_MULTIPLICATION_V1",
+    "cpu_work_bytes": 16777216,
+    "cpu_work_sha256_rounds": 8,
+    "memory_work_bytes": 67108864,
+    "memory_work_page_stride": 4096
+  },
+  "campaign": {
+    "warmups": 3,
+    "paired_blocks": 30,
+    "baseline_languages": ["c", "rust"],
+    "candidate_language": "tetra",
+    "order_rule": "SIX_PERMUTATION_COUNTERBALANCE_REPEAT_FIVE_V1",
+    "order_schedule": [
+      ["c", "rust", "tetra"],
+      ["rust", "tetra", "c"],
+      ["tetra", "c", "rust"],
+      ["c", "tetra", "rust"],
+      ["tetra", "rust", "c"],
+      ["rust", "c", "tetra"]
+    ],
+    "percentile_rule": "NEAREST_RANK_CEIL_P_TIMES_N_OVER_Q_V1",
+    "arithmetic_rule": "POSITIVE_INTEGER_CROSS_MULTIPLICATION_V1"
+  },
+  "histogram_upper_bounds_ns": [
+    100, 200, 500,
+    1000, 2000, 5000,
+    10000, 20000, 50000,
+    100000, 200000, 500000,
+    1000000, 2000000, 5000000,
+    10000000, 20000000, 50000000,
+    100000000, 200000000, 500000000,
+    1000000000, 2000000000, 5000000000,
+    10000000000
+  ],
+  "workloads": [
+    {
+      "id": "compute",
+      "measured_events": 4096,
+      "internal_warmup_events": 0,
+      "payload_bytes": 64,
+      "expected_checksum_sha256": "613f1df033a74b04436e372bd8eb5480c8eb1ffb34a923ee0eb4be87a1b34ee7",
+      "expected_transcript_sha256": "2fcb382bb4236674c16ad47b2600c23b60d18cf6cd88fca5fe6f0292f4220d71",
+      "throughput_floor": {"numerator": 4, "denominator": 5},
+      "p99_ceiling": {"numerator": 0, "denominator": 1},
+      "latency_required": false,
+      "dedup_required": false,
+      "same_implementation_required": false,
+      "production_implementation": "NATIVE_LANGUAGE_COMPUTE_V1"
+    },
+    {
+      "id": "local_actor",
+      "measured_events": 1000000,
+      "internal_warmup_events": 100000,
+      "payload_bytes": 64,
+      "expected_checksum_sha256": "b5d9161f07822da526ae75a9643d090d9aadf3e43f5e8f6c1c192ba1b99eaa83",
+      "expected_transcript_sha256": "8c2639d5f088ea0918f45ba28db08f3f6f8e9f8098bb2336a95c2d2ced425a50",
+      "throughput_floor": {"numerator": 3, "denominator": 4},
+      "p99_ceiling": {"numerator": 3, "denominator": 2},
+      "latency_required": true,
+      "dedup_required": false,
+      "same_implementation_required": false,
+      "production_implementation": "NATIVE_LANGUAGE_LOCAL_ACTOR_V1"
+    },
+    {
+      "id": "tls_loopback",
+      "measured_events": 1048576,
+      "internal_warmup_events": 0,
+      "payload_bytes": 32,
+      "expected_checksum_sha256": "e2e3531881772758f7d486bffe1ac317aa18c06d7ee9b90f38363e204b7b382b",
+      "expected_transcript_sha256": "6a2e88a620818da2dafff58c8d817f00ade7672ce931d1f20ba84f01964089a7",
+      "throughput_floor": {"numerator": 7, "denominator": 10},
+      "p99_ceiling": {"numerator": 3, "denominator": 2},
+      "latency_required": true,
+      "dedup_required": true,
+      "same_implementation_required": true,
+      "production_implementation": "TETRA_ACTOR_BROKER_MTLS_V1"
+    }
+  ],
+  "non_claims": [
+    "Methodology only; no P20 performance pass is claimed by this profile.",
+    "The mTLS row must use the production Actor broker implementation with dedup enabled.",
+    "Calibration or environment failure cannot waive a product threshold.",
+    "Results apply only to the exact three canonical workloads and profile."
+  ]
+}

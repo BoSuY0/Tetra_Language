@@ -9,6 +9,7 @@ import (
 	"time"
 
 	ctarget "tetra_language/compiler/target"
+	"tetra_language/tools/internal/islandsdebugcontract"
 	"tetra_language/tools/internal/reportdecode"
 )
 
@@ -384,43 +385,25 @@ func validateSmokeReport(report *smokeReport) error {
 }
 
 func validateIslandsDebugTrapEvidence(cases []smokeCaseReport) error {
-	const trapName = "islands_overflow"
+	const trapName = islandsdebugcontract.OverflowCaseName
 	for _, c := range cases {
 		if c.Name != trapName {
 			continue
 		}
-		if c.SrcPath != "examples/memory/islands/islands_overflow.tetra" {
-			return fmt.Errorf(
-				"islands_debug trap case %s src_path = %q, want examples/memory/islands/islands_overflow.tetra",
-				trapName,
-				c.SrcPath,
-			)
-		}
-		if c.ExpectedExit == 0 {
-			return fmt.Errorf(
-				"islands_debug trap case %s expected_exit must be non-zero",
-				trapName,
-			)
-		}
-		if !c.Ran {
-			return fmt.Errorf("islands_debug trap case %s did not run", trapName)
-		}
-		if c.ActualExit == nil {
-			return fmt.Errorf(
-				"islands_debug trap case %s missing actual_exit",
-				trapName,
-			)
-		}
-		if !c.Pass {
-			return fmt.Errorf("islands_debug trap case %s did not pass", trapName)
-		}
-		if *c.ActualExit != c.ExpectedExit {
-			return fmt.Errorf(
-				"islands_debug trap case %s actual_exit = %d, want %d",
-				trapName,
-				*c.ActualExit,
-				c.ExpectedExit,
-			)
+		if _, err := islandsdebugcontract.ValidateOverflowCase(
+			islandsdebugcontract.OverflowCase{
+				Target:             "linux-x64",
+				SourcePath:         c.SrcPath,
+				ExpectedExit:       c.ExpectedExit,
+				ActualExit:         c.ActualExit,
+				Ran:                c.Ran,
+				Pass:               c.Pass,
+				Unsupported:        c.Unsupported,
+				ExpectedDiagnostic: c.ExpectedDiagnostic,
+				Diagnostic:         c.Diagnostic,
+			},
+		); err != nil {
+			return fmt.Errorf("islands_debug trap case %s: %w", trapName, err)
 		}
 		return nil
 	}
@@ -442,7 +425,6 @@ var requiredIslandsDebugScopes = map[string]requiredIslandsDebugScope{
 	"stale_epoch":    {status: "static_only_nonclaim"},
 	"wrong_island":   {status: "static_only_nonclaim"},
 	"overflow_trap": {
-		status:   "live_trap",
 		caseName: "islands_overflow",
 		srcPath:  "examples/memory/islands/islands_overflow.tetra",
 	},
@@ -479,7 +461,7 @@ func validateIslandsDebugScopeEvidence(
 		if _, exists := seen[row.Name]; exists {
 			return fmt.Errorf("duplicate islands_debug scope row %s", row.Name)
 		}
-		if row.Status != spec.status {
+		if spec.status != "" && row.Status != spec.status {
 			return fmt.Errorf(
 				"islands_debug scope row %s status = %q, want %q",
 				row.Name,
@@ -493,11 +475,11 @@ func validateIslandsDebugScopeEvidence(
 		if strings.TrimSpace(row.Reason) == "" {
 			return fmt.Errorf("islands_debug scope row %s missing reason", row.Name)
 		}
-		switch spec.status {
-		case "live_trap":
+		switch {
+		case spec.status == "":
 			if row.CaseName != spec.caseName || row.SrcPath != spec.srcPath {
 				return fmt.Errorf(
-					"islands_debug live scope row %s must reference %s at %s",
+					"islands_debug overflow scope row %s must reference %s at %s",
 					row.Name,
 					spec.caseName,
 					spec.srcPath,
@@ -506,19 +488,48 @@ func validateIslandsDebugScopeEvidence(
 			c, ok := byCase[spec.caseName]
 			if !ok {
 				return fmt.Errorf(
-					"islands_debug live scope row %s references missing case %s",
+					"islands_debug overflow scope row %s references missing case %s",
 					row.Name,
 					spec.caseName,
 				)
 			}
-			if !c.Ran || c.ActualExit == nil || !c.Pass || *c.ActualExit == 0 {
+			mode, err := islandsdebugcontract.ValidateOverflowCase(
+				islandsdebugcontract.OverflowCase{
+					Target:             "linux-x64",
+					SourcePath:         c.SrcPath,
+					ExpectedExit:       c.ExpectedExit,
+					ActualExit:         c.ActualExit,
+					Ran:                c.Ran,
+					Pass:               c.Pass,
+					Unsupported:        c.Unsupported,
+					ExpectedDiagnostic: c.ExpectedDiagnostic,
+					Diagnostic:         c.Diagnostic,
+				},
+			)
+			if err != nil {
 				return fmt.Errorf(
-					"islands_debug live scope row %s requires ran/pass/non-zero trap evidence from %s",
+					"islands_debug overflow scope row %s lacks matching case evidence: %v",
 					row.Name,
-					spec.caseName,
+					err,
 				)
 			}
-		case "static_only_nonclaim":
+			if row.Status != mode {
+				return fmt.Errorf(
+					"islands_debug overflow scope row %s status = %q, want %q",
+					row.Name,
+					row.Status,
+					mode,
+				)
+			}
+			if mode == islandsdebugcontract.ModeGatedUnavailable &&
+				(!strings.Contains(row.Evidence, "ISLANDV2001") ||
+					!strings.Contains(row.Reason, "no live")) {
+				return fmt.Errorf(
+					"islands_debug gated scope row %s must preserve the exact no-live gate",
+					row.Name,
+				)
+			}
+		case spec.status == "static_only_nonclaim":
 			reason := strings.ToLower(row.Reason)
 			if !strings.Contains(reason, "static") ||
 				!strings.Contains(reason, "no live") ||

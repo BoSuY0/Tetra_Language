@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"tetra_language/compiler/internal/allocplan"
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/islandkernel"
 	"tetra_language/compiler/internal/lower"
@@ -59,11 +60,21 @@ type AllocationSummaryCache struct {
 	stack map[string]stackCallSummary
 }
 
-func BuildAllocationSummaryCache(prog *ir.IRProgram, previous *AllocationSummaryCache, changedFunctions map[string]bool) *AllocationSummaryCache {
-	return &AllocationSummaryCache{stack: buildStackCallSummariesIncremental(prog, previous, changedFunctions)}
+func BuildAllocationSummaryCache(
+	prog *ir.IRProgram,
+	previous *AllocationSummaryCache,
+	changedFunctions map[string]bool,
+) *AllocationSummaryCache {
+	return &AllocationSummaryCache{
+		stack: buildStackCallSummariesIncremental(prog, previous, changedFunctions),
+	}
 }
 
-func ValidateAllocationLoweringWithSummaryCache(plan *allocplan.Plan, prog *ir.IRProgram, cache *AllocationSummaryCache) error {
+func ValidateAllocationLoweringWithSummaryCache(
+	plan *allocplan.Plan,
+	prog *ir.IRProgram,
+	cache *AllocationSummaryCache,
+) error {
 	if cache == nil {
 		return ValidateAllocationLowering(plan, prog)
 	}
@@ -581,6 +592,10 @@ func validateExplicitIslandLifetimes(
 		if len(tracked) == 0 {
 			continue
 		}
+		tracked, err := physicalExplicitIslandExpectations(fn, tracked)
+		if err != nil {
+			return err
+		}
 		locals, err := initialExplicitIslandLifetimeLocals(fn, tracked)
 		if err != nil {
 			return err
@@ -616,6 +631,31 @@ func validateExplicitIslandLifetimes(
 		}
 	}
 	return nil
+}
+
+func physicalExplicitIslandExpectations(
+	fn ir.IRFunc,
+	tracked map[string]islandExpectation,
+) (map[string]islandExpectation, error) {
+	sourceBase, err := callabi.IRFunctionSourceValueBaseV3(fn)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"allocation lowering validation: %s physical CallABI v3 layout: %w",
+			fn.Name,
+			err,
+		)
+	}
+	if sourceBase == 0 {
+		return tracked, nil
+	}
+	physical := make(map[string]islandExpectation, len(tracked))
+	for name, expectation := range tracked {
+		if expectation.handleParamSlotKnown {
+			expectation.handleParamSlot += sourceBase
+		}
+		physical[name] = expectation
+	}
+	return physical, nil
 }
 
 func initialExplicitIslandLifetimeLocals(
@@ -710,12 +750,15 @@ func stepExplicitIslandLifetimeState(
 				tag,
 			)
 		}
-		if decision := islandkernel.CanFreeIsland(islandKernelTokenRequest(fn.Name, tag, stack, locals)); decision.Decision != islandkernel.Accept {
+		if decision := islandkernel.CanDropIsland(islandKernelTokenRequest(fn.Name, tag, stack, locals)); decision.Decision != islandkernel.Accept {
+			live := firstLiveIslandSliceForHandle(stack, locals, tag)
 			return nil, fmt.Errorf(
-				"allocation lowering validation: %s instruction %d explicit island free rejected by islandkernel: %s",
+				("allocation lowering validation: %s instruction %d explicit island free " +
+					"rejected by islandkernel: %s (live=%s)"),
 				fn.Name,
 				cur.idx,
 				decision.Reason.Code,
+				live,
 			)
 		}
 		freed[tag] = true
@@ -982,10 +1025,10 @@ func islandKernelTokenRequest(
 	return islandkernel.TokenRequest{
 		Token: islandkernel.Token{
 			IslandID: tag,
-			Epoch:    0,
+			Epoch:    1,
 			OwnerID:  functionName,
 		},
-		LiveBorrows: liveIslandSliceCount(stack, locals, tag),
+		CompilerBorrowCount: liveIslandSliceCount(stack, locals, tag),
 	}
 }
 
@@ -1427,7 +1470,11 @@ func buildStackCallSummaries(prog *ir.IRProgram) map[string]stackCallSummary {
 	return buildStackCallSummariesIncremental(prog, nil, nil)
 }
 
-func buildStackCallSummariesIncremental(prog *ir.IRProgram, previous *AllocationSummaryCache, changedFunctions map[string]bool) map[string]stackCallSummary {
+func buildStackCallSummariesIncremental(
+	prog *ir.IRProgram,
+	previous *AllocationSummaryCache,
+	changedFunctions map[string]bool,
+) map[string]stackCallSummary {
 	if prog == nil {
 		return nil
 	}
@@ -1499,9 +1546,11 @@ func summarizeStackCall(
 	callSummaries map[string]stackCallSummary,
 ) (stackCallSummary, bool) {
 	labels := map[int]int{}
+	stateCheckpoints := map[int]bool{}
 	for i, instr := range fn.Instrs {
 		if instr.Kind == ir.IRLabel {
 			labels[instr.Label] = i
+			stateCheckpoints[i] = true
 		}
 	}
 	locals := make([]string, fn.LocalSlots)
@@ -1518,11 +1567,13 @@ func summarizeStackCall(
 		if cur.idx < 0 || cur.idx >= len(fn.Instrs) {
 			continue
 		}
-		key := stackEscapeStateKey(cur)
-		if seen[key] {
-			continue
+		if stateCheckpoints[cur.idx] {
+			key := stackEscapeStateKey(cur)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
 		}
-		seen[key] = true
 		next, ret, ok := stepStackCallSummaryState(fn, cur, labels, callSummaries)
 		if !ok {
 			return stackCallSummary{}, false
@@ -1551,8 +1602,8 @@ func stepStackCallSummaryState(
 	callSummaries map[string]stackCallSummary,
 ) ([]stackEscapeState, []string, bool) {
 	instr := fn.Instrs[cur.idx]
-	stack := append([]string(nil), cur.stack...)
-	locals := append([]string(nil), cur.locals...)
+	stack := cur.stack
+	locals := cur.locals
 	pop, push, ok := validationStackEffect(instr)
 	if !ok {
 		return nil, nil, false
@@ -1646,9 +1697,11 @@ func validateFunctionStackAllocationsDoNotEscape(
 	callSummaries map[string]stackCallSummary,
 ) error {
 	labels := map[int]int{}
+	stateCheckpoints := map[int]bool{}
 	for i, instr := range fn.Instrs {
 		if instr.Kind == ir.IRLabel {
 			labels[instr.Label] = i
+			stateCheckpoints[i] = true
 		}
 	}
 	work := []stackEscapeState{{
@@ -1662,11 +1715,13 @@ func validateFunctionStackAllocationsDoNotEscape(
 		if cur.idx < 0 || cur.idx >= len(fn.Instrs) {
 			continue
 		}
-		key := stackEscapeStateKey(cur)
-		if seen[key] {
-			continue
+		if stateCheckpoints[cur.idx] {
+			key := stackEscapeStateKey(cur)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
 		}
-		seen[key] = true
 		next, err := stepStackEscapeState(fn, cur, labels, tracked, callSummaries)
 		if err != nil {
 			return err
@@ -1684,8 +1739,8 @@ func stepStackEscapeState(
 	callSummaries map[string]stackCallSummary,
 ) ([]stackEscapeState, error) {
 	instr := fn.Instrs[cur.idx]
-	stack := append([]string(nil), cur.stack...)
-	locals := append([]string(nil), cur.locals...)
+	stack := cur.stack
+	locals := cur.locals
 	pop, push, ok := validationStackEffect(instr)
 	if !ok {
 		return nil, fmt.Errorf(

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"tetra_language/tools/internal/islandsdebugcontract"
 	"tetra_language/tools/validators/islandproof"
 	"tetra_language/tools/validators/surface"
 )
@@ -402,12 +403,15 @@ func validateMemory100IntegratedIslandsDebugSmoke(
 		Passed  *int   `json:"passed"`
 		Failed  *int   `json:"failed"`
 		Cases   []struct {
-			Name         string `json:"name"`
-			SrcPath      string `json:"src_path"`
-			ExpectedExit int    `json:"expected_exit"`
-			ActualExit   *int   `json:"actual_exit"`
-			Ran          bool   `json:"ran"`
-			Pass         bool   `json:"pass"`
+			Name               string `json:"name"`
+			SrcPath            string `json:"src_path"`
+			ExpectedExit       int    `json:"expected_exit"`
+			ActualExit         *int   `json:"actual_exit"`
+			Ran                bool   `json:"ran"`
+			Pass               bool   `json:"pass"`
+			Unsupported        bool   `json:"unsupported"`
+			ExpectedDiagnostic string `json:"expected_diagnostic"`
+			Diagnostic         string `json:"diagnostic"`
 		} `json:"cases"`
 	}
 	if err := readMemory100JSON(path, &report); err != nil {
@@ -478,35 +482,22 @@ func validateMemory100IntegratedIslandsDebugSmoke(
 			continue
 		}
 		foundTrap = true
-		if c.SrcPath != "examples/memory/islands/islands_overflow.tetra" {
+		if _, err := islandsdebugcontract.ValidateOverflowCase(
+			islandsdebugcontract.OverflowCase{
+				Target:             report.Target,
+				SourcePath:         c.SrcPath,
+				ExpectedExit:       c.ExpectedExit,
+				ActualExit:         c.ActualExit,
+				Ran:                c.Ran,
+				Pass:               c.Pass,
+				Unsupported:        c.Unsupported,
+				ExpectedDiagnostic: c.ExpectedDiagnostic,
+				Diagnostic:         c.Diagnostic,
+			},
+		); err != nil {
 			issues = append(
 				issues,
-				fmt.Sprintf(
-					("integrated islands debug smoke trap src_path is %q, want examp"+
-						"les/memory/islands/islands_overflow.tetra"),
-					c.SrcPath,
-				),
-			)
-		}
-		if c.ExpectedExit == 0 {
-			issues = append(
-				issues,
-				"integrated islands debug smoke trap expected_exit must be non-zero",
-			)
-		}
-		if c.ActualExit == nil {
-			issues = append(
-				issues,
-				"integrated islands debug smoke trap missing actual_exit",
-			)
-		} else if *c.ActualExit != c.ExpectedExit {
-			issues = append(issues, fmt.Sprintf(("integrated islands debug smoke trap ac"+
-				"tual_exit=%d, want %d"), *c.ActualExit, c.ExpectedExit))
-		}
-		if !c.Ran || !c.Pass {
-			issues = append(
-				issues,
-				"integrated islands debug smoke trap must run and pass",
+				"integrated islands debug smoke trap: "+err.Error(),
 			)
 		}
 	}

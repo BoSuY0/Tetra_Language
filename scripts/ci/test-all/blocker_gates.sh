@@ -43,8 +43,7 @@ require_host_leak_go_test_names() {
 }
 
 check_unsafe_promotion_blockers() {
-  require_go_test_names \
-    ./compiler/internal/memoryfacts_test \
+  require_go_test_names ./compiler/internal/memoryfacts_test \
     'UnsafeUnknown|UnsafeVerified|Promotion' \
     TestMemoryFactsRejectsUnsafeUnknownToSafeKnown \
     TestMemoryFactsRejectsDirectSafeBorrowedFromUnsafeUnknown \
@@ -62,14 +61,14 @@ check_unsafe_promotion_blockers() {
     -count=1 || return 1
 
   unsafe_report_pattern='Unsafe|Promotion|Optimization|TrustedStorage'
-  require_go_test_names ./tools/cmd/validate-memory-report "$unsafe_report_pattern" \
+  require_go_test_names ./compiler/cmd/validate-memory-report "$unsafe_report_pattern" \
     TestValidateMemoryReportRejectsSafeKnownFromUnsafeUnknown \
     TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaim \
     TestValidateMemoryReportRejectsUnsafeCheckedGenericPromotion \
     TestValidateMemoryReportRejectsUnsafeUnknownZeroCost \
     TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaim \
     TestValidateMemoryReportRejectsUnsafeUnknownTrustedStorage || return 1
-  go test ./tools/cmd/validate-memory-report \
+  go test ./compiler/cmd/validate-memory-report \
     -run "$unsafe_report_pattern" \
     -count=1 || return 1
 
@@ -117,12 +116,12 @@ check_bounds_proof_blockers() {
     TestMemoryIdealV6ProjectsMissingProofRejection \
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
     TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID || return 1
-  require_bounds_go_test_names ./tools/cmd/validate-memory-report 'Bounds|Proof' \
+  require_bounds_go_test_names ./compiler/cmd/validate-memory-report 'Bounds|Proof' \
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
     TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID || return 1
   go test \
     ./compiler/internal/memoryfacts_test \
-    ./tools/cmd/validate-memory-report \
+    ./compiler/cmd/validate-memory-report \
     -run 'Bounds|Proof' \
     -count=1 || return 1
 

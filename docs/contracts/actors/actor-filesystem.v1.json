@@ -1,0 +1,111 @@
+{
+  "schema": "tetra.actor.filesystem.v1",
+  "task_id": "V1-077",
+  "native_io_provider_sha256": "651f2055478dd0bf365a886b299b4a914260eb64284daa7ecf7b73f363fc7008",
+  "blocking_descriptor_completion_sha256": "b1546d3042ac825adb88ff193266b70c756acc7f195f8f119993f2dc48c29c0d",
+  "structured_scope_contract_sha256": "09bf882f9b35f6001fa138e33b21ab9754c8fd8f11ce827e20e6d47ade253736",
+  "source_boundary": {
+    "request": "FilesystemRequestV1",
+    "raw_fd_fields": 0,
+    "authority_fields": [
+      "DirectoryCapability",
+      "FileCapability"
+    ],
+    "raw_fd_import": "authenticated pre-READY BindBootstrapCapabilityV1 only",
+    "operation_cookie_is_identity": false
+  },
+  "limits": {
+    "persistent_blocking_workers": 4,
+    "blocking_descriptors": 256,
+    "fd_capability_records": 65536,
+    "scope_combined_io": 32,
+    "path_bytes": 4095,
+    "whole_file_bytes": 67108864,
+    "pending_external_io_bytes": 268435456,
+    "actor_parent_bytes": 1073741824,
+    "quiescence_timeout_ns": 30000000000
+  },
+  "worker_profile": {
+    "fs_base": 0,
+    "r15": 0,
+    "worker_binding": 0,
+    "memrt_attached": false,
+    "tetra_dispatch": false
+  },
+  "operations": [
+    {
+      "name": "OPENAT2",
+      "kind": 1,
+      "flags_read": 7,
+      "flags_write": 11,
+      "path": "relative, nonempty, no NUL, no parent component",
+      "authority": "directory capability plus reserved regular-file output capability"
+    },
+    {
+      "name": "PREAD",
+      "kind": 2,
+      "flags": 4,
+      "authority": "open readable regular-file capability"
+    },
+    {
+      "name": "PWRITE",
+      "kind": 3,
+      "flags": 8,
+      "authority": "open writable regular-file capability and exact input digest"
+    },
+    {
+      "name": "FSYNC",
+      "kind": 4,
+      "flags": 0,
+      "authority": "open writable regular-file capability"
+    },
+    {
+      "name": "FSTAT",
+      "kind": 5,
+      "flags": 0,
+      "result": "exact 64-byte TetraFileStatV1"
+    },
+    {
+      "name": "CLOSE",
+      "kind": 6,
+      "flags": 0,
+      "authority": "OPEN(0) to CLOSING(1); every Linux return revokes the raw fd"
+    }
+  ],
+  "publication_order": [
+    "validate typed request and capability generation",
+    "reserve parent credit",
+    "reserve pending-I/O child credit",
+    "pin bounded native buffer",
+    "prepare capability-bound KernelBlockingDescriptorV1",
+    "reserve exact immediate-scope receipt",
+    "publish blocking binding index at 32768 plus descriptor slot",
+    "submit prepared descriptor",
+    "auxiliary worker publishes one Kernel completion",
+    "CPU owner clears the scope binding index",
+    "CPU owner consumes the Kernel completion",
+    "release pin and child credit before parent credit"
+  ],
+  "cancellation": {
+    "kind": "best_effort",
+    "pre_claim": "one canceled completion",
+    "post_claim": "worker result remains authoritative and records cancellation observed",
+    "hard_cancel_uninterruptible_call": false
+  },
+  "shutdown": {
+    "admission_closes_before_drain": true,
+    "timeout_action": "fail_stop",
+    "timeout_releases_live_mapping_or_pin": false
+  },
+  "structured_backfill": {
+    "provisional_report": "reports/v1_0/actors/actor-structured-concurrency.json",
+    "provisional_report_owner": "V1-066E",
+    "provisional_report_mutable": false,
+    "backfill": "reports/v1_0/actors/actor-structured-p16-backfill.json",
+    "rows": [
+      "filesystem",
+      "blocking_io"
+    ],
+    "digest_binding_phase": "evidence after V1-066E evidence output exists"
+  }
+}

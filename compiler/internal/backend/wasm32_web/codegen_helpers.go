@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"sort"
 
+	"tetra_language/compiler/internal/backend/wasmscalar"
 	"tetra_language/compiler/internal/ir"
 )
 
@@ -15,6 +16,7 @@ func compileFunctionWithControlFlow(
 	data *dataBuilder,
 	funcIndexByName map[string]uint32,
 	consoleLogImport int,
+	scalarTrapImport uint32,
 	heapGlobalIndex uint32,
 	tempPtr int,
 	tempLen int,
@@ -186,6 +188,7 @@ func compileFunctionWithControlFlow(
 					data,
 					funcIndexByName,
 					consoleLogImport,
+					scalarTrapImport,
 					heapGlobalIndex,
 					tempPtr,
 					tempLen,
@@ -246,6 +249,7 @@ func emitWebNonControlInstr(
 	data *dataBuilder,
 	funcIndexByName map[string]uint32,
 	consoleLogImport int,
+	scalarTrapImport uint32,
 	heapGlobalIndex uint32,
 	tempPtr int,
 	tempLen int,
@@ -268,11 +272,28 @@ func emitWebNonControlInstr(
 		return nil
 	}
 	push := func(n int) { stackDepth += n }
+	handled, err := wasmscalar.Emit(
+		body,
+		instr,
+		scalarTrapImport,
+		wasmScalarTempsV1(fn, tempIdx, tempVal, tempByteLen),
+		pop,
+		push,
+	)
+	if err != nil {
+		return 0, err
+	}
+	if handled {
+		return stackDepth, nil
+	}
 
 	switch instr.Kind {
 	case ir.IRStrLit:
-		dataOff := data.addString(instr.Str)
-		writeI32Const(body, int32(dataBase+dataOff))
+		dataAddr, err := data.address(instr.Str, instr.BlobStorage)
+		if err != nil {
+			return 0, err
+		}
+		writeI32Const(body, int32(dataAddr))
 		writeI32Const(body, int32(len(instr.Str)))
 		push(2)
 	case ir.IRConstI32:
@@ -618,6 +639,18 @@ func emitWebNonControlInstr(
 			body.WriteByte(0x74)
 		}
 		body.WriteByte(0x6a)
+		body.WriteByte(0x21)
+		writeULEB(body, uint32(tempPtr))
+		if err := emitImmutableRDataStoreGuardV1(
+			body,
+			data,
+			tempPtr,
+			wasmIndexStoreBytesV1(instr.Kind),
+		); err != nil {
+			return 0, err
+		}
+		body.WriteByte(0x20)
+		writeULEB(body, uint32(tempPtr))
 		body.WriteByte(0x20)
 		writeULEB(body, uint32(tempVal))
 		switch instr.Kind {
@@ -719,6 +752,9 @@ func verifyControlFlowStackModel(fn Function) (map[int]int, []int, error) {
 }
 
 func wasmStackEffect(instr ir.IRInstr) (int, int, bool) {
+	if pop, push, ok := wasmscalar.StackEffect(instr); ok {
+		return pop, push, true
+	}
 	switch instr.Kind {
 	case ir.IRWrite:
 		return 2, 0, true

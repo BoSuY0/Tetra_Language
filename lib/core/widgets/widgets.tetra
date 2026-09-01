@@ -661,3 +661,11 @@ func hit_test_release_form(
     if component.node_hit(panel, x, y):
         return panel.id
     return root.id
+
+// A legacy TextBox can enter the bounded v1 adapter once. The adapter copies
+// bytes and invalidates the legacy authority instead of sharing its buffer.
+func legacy_textbox_adapter_claim_v1(state: inout Int) -> Bool:
+    if state != 0:
+        return false
+    state = 1
+    return true

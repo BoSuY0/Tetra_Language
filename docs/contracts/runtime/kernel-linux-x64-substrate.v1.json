@@ -1,0 +1,281 @@
+{
+  "schema": "tetra.runtime.kernel-linux-x64-substrate.v1",
+  "abi_version": 1,
+  "target": "linux-x64",
+  "status": "IMPLEMENTED_SUBSTRATE_CONTRACT",
+  "profile": {
+    "shstk": 1,
+    "ibt": 0,
+    "wrss": 0,
+    "passive_fallback": false,
+    "initial_arch_shstk_status": 0,
+    "final_arch_shstk_status": 1,
+    "lock_mask": 3,
+    "disable_shstk_probe_errno": "EPERM",
+    "enable_wrss_probe_errno": "EPERM"
+  },
+  "elf": {
+    "final_gnu_property_mask": 2,
+    "gnu_property_note_hex": "040000001000000005000000474e5500020000c0040000000200000000000000",
+    "code_classes": [
+      "CODE_EXACT_SHSTK",
+      "CODE_STRICT_CET_SUPERSET"
+    ],
+    "data_only_class": "DATA_ONLY",
+    "strict_cet_input_masks": [
+      2,
+      3
+    ],
+    "selected_input_policy": "EVERY_CODE_INPUT_HAS_ONE_VALIDATED_PROPERTY_AND_DATA_ONLY_CONTRIBUTES_NO_EXECUTABLE_BEHAVIOR",
+    "forced_output_note_repair": false
+  },
+  "startup_classes": [
+    {
+      "class": "NATIVE_TETRA",
+      "entry_symbol": "_start",
+      "first_call_symbol": "__tetra_kernel_init_v1",
+      "environment_policy": "CLOSED_NATIVE_PRODUCT_ENVIRONMENT",
+      "thread_policy": "RAW_CLONE3_ONLY",
+      "rlimit_stack_bytes": 2097152,
+      "entry_prefix": "CALL_FREE_PROBE_TEMPLATE_PLUS_OBSERVATION_VALIDATOR",
+      "first_call_admission": "CET_SS_CPUID_RLIMIT_STATUS_ENABLE_RDSSP_LOCK_MUTATION_AND_MAIN_WORKER_SHADOW_ACKNOWLEDGED"
+    },
+    {
+      "class": "SURFACE_HOST",
+      "entry_symbol": "_tetra_rtld_start_v1",
+      "first_call_symbol": "_dl_start",
+      "environment_policy": "MANIFEST_FIXED_HOST_ENVIRONMENT",
+      "thread_policy": "PATCHED_STRICT_CET_NPTL",
+      "rlimit_stack_bytes": 0,
+      "entry_prefix": "DISTINCT_CALL_FREE_PROBE_TEMPLATE_PLUS_OBSERVATION_VALIDATOR",
+      "first_call_admission": "PATCHED_RTLD_SHSTK_LOCK_AND_MUTATION_PROBES_ACKNOWLEDGED"
+    },
+    {
+      "class": "ACTOR_BROKER",
+      "entry_symbol": "tetra_broker_start_v1",
+      "first_call_symbol": "__libc_start_main",
+      "environment_policy": "EMPTY_BROKER_ENVIRONMENT",
+      "thread_policy": "PATCHED_EXACT_CLONE3_NPTL",
+      "rlimit_stack_bytes": 8388608,
+      "entry_prefix": "DISTINCT_CALL_FREE_PROBE_TEMPLATE_PLUS_OBSERVATION_VALIDATOR",
+      "first_call_admission": "SHSTK_LOCK_MUTATION_NO_NEW_PRIVS_AND_COMMON_BOOTSTRAP_FILTER_ACKNOWLEDGED"
+    }
+  ],
+  "byte_identities": {
+    "startup": {
+      "NATIVE_TETRA": {
+        "bytes": 176,
+        "first_call_offset": 171,
+        "sha256": "1ea07472410d78d794428195d734c7ad8c662c374739f3f791440f7a7c0a5274"
+      },
+      "SURFACE_HOST": {
+        "bytes": 160,
+        "first_call_offset": 155,
+        "sha256": "43df26a8ae84e74a27865691fbc13c2992ba5db4b96306a888ecd79a0771adb8"
+      },
+      "ACTOR_BROKER": {
+        "bytes": 177,
+        "first_call_offset": 172,
+        "sha256": "cc631ab73c2f585703f46bf553e7a7faf97ddd080e3f68784d6ce8c0f8421327"
+      }
+    },
+    "first_child": {
+      "CPU": {
+        "bytes": 75,
+        "first_call_offset": 70,
+        "sha256": "e1ffbbbb3341d0f103f35cc491a2ed7b11ec6f3d02fde22fcf2ba99434be47c3"
+      },
+      "REACTOR": {
+        "bytes": 88,
+        "first_call_offset": 83,
+        "sha256": "507860c5b7cdd4ab3e122a3156ba5df52931d22682bdd32f8551b13f18d997d4"
+      },
+      "BLOCKING": {
+        "bytes": 88,
+        "first_call_offset": 83,
+        "sha256": "507860c5b7cdd4ab3e122a3156ba5df52931d22682bdd32f8551b13f18d997d4"
+      }
+    }
+  },
+  "clone3": {
+    "syscall": 435,
+    "args_bytes": 88,
+    "flags": "0x01bd0f00",
+    "clone_untraced": true,
+    "cpu_stack_bytes": 2097152,
+    "aux_stack_bytes": 262144,
+    "normal_stack_guard_bytes_each_side": 4096,
+    "normal_stack_top_alignment": 16,
+    "stack_field": "USABLE_LOW_ADDRESS",
+    "zero_fields": [
+      "pidfd",
+      "exit_signal",
+      "set_tid",
+      "set_tid_size",
+      "cgroup"
+    ],
+    "distinct_tid_addresses": true,
+    "aux_tls": 0,
+    "post_ready_creation": false,
+    "legacy_clone_fallback": false,
+    "first_child": {
+      "entry_prefix": "CALL_FREE_CLASS_PROBE_TEMPLATE_PLUS_OBSERVATION_VALIDATOR",
+      "first_instruction_auxiliary": "xor r15,r15",
+      "required_before_first_call": [
+        "RDSSPQ_EXACT_CLASS_RANGE",
+        "NORMAL_SHADOW_DISJOINT",
+        "ARCH_SHSTK_STATUS_EXACT_1",
+        "ARCH_SHSTK_DISABLE_RETURNS_EPERM",
+        "ARCH_SHSTK_ENABLE_WRSS_RETURNS_EPERM",
+        "WORKER_SHADOW_ACTIVE_NO_TOKEN_PUBLISHED",
+        "CLASS_IDENTITY_ESTABLISHED"
+      ],
+      "first_call_symbol": "__tetra_kernel_thread_entry_v1"
+    }
+  },
+  "worker_shadow": {
+    "mapping_bytes": 8192,
+    "mapping_alignment": 4096,
+    "rows": 69,
+    "row_bytes": 64,
+    "row_alignment": 64,
+    "used_bytes": 4416,
+    "zero_tail_bytes": 3776,
+    "rows_by_role": {
+      "main": [
+        0,
+        0
+      ],
+      "cpu_helpers": [
+        1,
+        63
+      ],
+      "reactor": [
+        64,
+        64
+      ],
+      "blocking": [
+        65,
+        68
+      ]
+    },
+    "field_offsets": {
+      "worker_generation": 0,
+      "physical_id": 8,
+      "shadow_base": 16,
+      "shadow_extent": 24,
+      "saved_ssp": 32,
+      "restore_token_addr": 40,
+      "context_generation": 48,
+      "state_flags": 56
+    },
+    "states": {
+      "FREE": 0,
+      "PREPARING": 1,
+      "TOKEN_READY": 2,
+      "ACTIVE_NO_TOKEN": 3,
+      "CLOSING": 4,
+      "CLOSED": 5
+    },
+    "state_reserved_high_bits": 0,
+    "transition_order": "ACQ_REL_SUCCESS_ACQUIRE_FAILURE",
+    "terminal_policy": "ALL_USED_ROWS_CLOSED_UNUSED_ROWS_FREE_COMPLETE_MAPPING_READ_ONLY_ONE_UNMAP"
+  },
+  "kernel_thread_start": {
+    "abi_version": 1,
+    "bytes": 64,
+    "alignment": 16,
+    "classes": {
+      "CPU": 1,
+      "REACTOR": 2,
+      "BLOCKING": 3
+    },
+    "field_offsets": {
+      "abi_version": 0,
+      "start_bytes": 4,
+      "class": 8,
+      "fixed_shadow_row_index": 12,
+      "activation_generation": 16,
+      "shadow_context_ptr": 24,
+      "shadow_context_generation": 32,
+      "worker_local_ptr": 40,
+      "normal_stack_base": 48,
+      "normal_stack_size": 56
+    },
+    "worker_local_policy": "NONZERO_CPU_ZERO_AUXILIARY",
+    "row_binding": "EXACT_FIXED_MAPPING_ROW"
+  },
+  "signals": {
+    "catchable_asynchronous": "BLOCKED_BEFORE_THREAD_CREATION_AND_CONSUMED_BY_SIGNALFD_REACTOR",
+    "returning_handlers": false,
+    "hardware_fault_disposition": "DEFAULT_FATAL",
+    "manual_rt_sigreturn": false,
+    "unwind_or_longjmp": false
+  },
+  "seccomp": {
+    "schema": "tetra.seccomp.symbolic-cbpf.v2",
+    "compiler_projection_sha256": "a0c48b544c05279546c8cc17b50cec1e789acfb2ce21038949f6b8f7bbfc943f",
+    "object_count": 32,
+    "role_variants": [
+      "C5",
+      "C6",
+      "C7"
+    ],
+    "role_mapping": {
+      "candidate": "C5",
+      "worker": "C6",
+      "controller": "C7"
+    },
+    "topology": [
+      "COMMON_BOOTSTRAP_INHERITED",
+      "COMMON_NO_NEW_THREAD_TSYNC_BEFORE_ROLE_DIVERGENCE",
+      "AUXILIARY_ROLE_ACKNOWLEDGEMENTS",
+      "COORDINATOR_ROLE_LAST"
+    ],
+    "role_programs_disjoint": true,
+    "same_number_continuation": "CORRECT_POST_RIP_CONTINUATION",
+    "relocations": "IMMEDIATE_FIELDS_ONLY",
+    "post_ready_filter_mutation": false,
+    "unauthenticated_generic_munmap": false
+  },
+  "trace_isolation": {
+    "bundle_sha256": "ca94b0b1bca2eafaaf9a1a468779a0f85a36bfcbe4bf3c343f094435bf679c7c",
+    "consumer_mode": "EXACT_PROPERTY_CONFIG_ABI_CLOSURE",
+    "kernel_patch_owner": "V1-041T"
+  },
+  "toolchain": {
+    "lane": "TETRA_NATIVE",
+    "product_byte_producers": [
+      "compiler/internal/backend/linux_x64",
+      "compiler/internal/linker",
+      "compiler/internal/format/elf"
+    ],
+    "linux_6_18_38_uapi_role": "SEMANTIC_INPUT_ONLY",
+    "binutils_role": "INDEPENDENT_VERIFIER_ONLY",
+    "external_cc_as_ld_allowed": false,
+    "ambient_linker_allowed": false
+  },
+  "forbidden": [
+    "OLD_CLONE",
+    "PTHREAD_COMPATIBILITY_FALLBACK",
+    "SECOND_THREAD_POOL",
+    "SHARED_STARTUP_PATH",
+    "FORCED_GNU_PROPERTY_NOTE",
+    "POST_READY_THREAD_CREATION",
+    "GENERIC_MPROTECT",
+    "GENERIC_PKEY_MPROTECT",
+    "UNAUTHENTICATED_GENERIC_MUNMAP",
+    "PASSIVE_NO_CET_MODE",
+    "HOST_SPECIFIC_CBPF_ENCODER",
+    "C5_C6_C7_UNION",
+    "HISTORICAL_20_OBJECT_SECCOMP_BUNDLE"
+  ],
+  "residual_nonclaims": [
+    "THIS_CONTRACT_FREEZES_SUBSTRATE_BYTES_AND_VALIDATION_NOT_KERNEL_SCHEDULING",
+    "THIS_CONTRACT_DOES_NOT_PROVE_ACTOR_TURNS_OR_NETWORK_SEMANTICS",
+    "THIS_CONTRACT_DOES_NOT_CLAIM_FINAL_HARDWARE_EXECUTION",
+    "RUNTIME_PROVIDER_LINKAGE_AND_READY_PUBLICATION_ARE_OWNED_BY_DOWNSTREAM_V1_041",
+    "HOST_AND_BROKER_IMAGE_CLOSURES_REMAIN_OWNED_BY_THEIR_DOWNSTREAM_TASKS",
+    "EVIDENCE_REPORT_IS_NOT_PUBLISHED_DURING_IMPLEMENTATION"
+  ]
+}

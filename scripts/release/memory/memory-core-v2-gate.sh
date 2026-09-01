@@ -6,19 +6,23 @@ repo_root="$(cd "$script_dir/../../.." && pwd)"
 cd "$repo_root"
 
 report_dir=""
+fixture=""
+fixture_provided=false
+expected_fixture="compiler/tests/fixtures/memory_owner_return_v1.tetra"
 
 usage() {
   cat << 'USAGE'
-Usage: bash scripts/release/memory/memory-core-v2-gate.sh [--report-dir DIR]
+Usage: bash scripts/release/memory/memory-core-v2-gate.sh [--report-dir DIR] [--fixture FILE]
 
 Runs the Memory Core v2 evidence gate in this exact order:
 1. focused canonical packages
 2. compiler integration tests
-3. Linux backend/domain/island runtime smoke
-4. optimizer proof tests
-5. report validators
-6. claim scanner
-7. evidence report validation
+3. exact owner-return fixture build and execution, when --fixture is present
+4. Linux backend/domain/island runtime smoke
+5. optimizer proof tests
+6. report validators
+7. claim scanner
+8. evidence report validation
 USAGE
 }
 
@@ -33,6 +37,16 @@ while [[ $# -gt 0 ]]; do
       report_dir="$2"
       shift 2
       ;;
+    --fixture)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "memory_core_v2_gate: --fixture requires a file" >&2
+        usage >&2
+        exit 2
+      fi
+      fixture="$2"
+      fixture_provided=true
+      shift 2
+      ;;
     -h | --help)
       usage
       exit 0
@@ -44,6 +58,27 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "$fixture_provided" == true ]]; then
+  if [[ "$fixture" != "$expected_fixture" ]]; then
+    echo "memory_core_v2_gate: --fixture must equal $expected_fixture" >&2
+    exit 2
+  fi
+  if [[ ! -e "$fixture" ]]; then
+    echo "memory_core_v2_gate: fixture does not exist: $fixture" >&2
+    exit 2
+  fi
+  if [[ -L "$fixture" || ! -f "$fixture" ]]; then
+    echo "memory_core_v2_gate: fixture must be a regular non-symlink file: $fixture" >&2
+    exit 2
+  fi
+  fixture_dir="$(cd "$(dirname "$fixture")" && pwd -P)"
+  fixture_absolute="$fixture_dir/$(basename "$fixture")"
+  if [[ "$fixture_absolute" != "$repo_root/$expected_fixture" ]]; then
+    echo "memory_core_v2_gate: fixture resolves outside the exact repository path: $fixture" >&2
+    exit 2
+  fi
+fi
 
 if [[ -z "$report_dir" ]]; then
   report_dir="reports/memory-core-v2-gate-$(date -u +%Y%m%d-%H%M%S)"
@@ -80,13 +115,54 @@ export GOTELEMETRY="${GOTELEMETRY:-off}"
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
 step=0
+step_total=7
+if [[ "$fixture_provided" == true ]]; then
+  step_total=8
+fi
 
 run_step() {
   local name="$1"
   shift
   step=$((step + 1))
-  printf 'memory_core_v2_gate: step %d/7: %s\n' "$step" "$name"
+  printf 'memory_core_v2_gate: step %d/%d: %s\n' "$step" "$step_total" "$name"
   "$@"
+}
+
+run_owner_return_fixture() {
+  local binary_path="$report_dir/memory-owner-return-v1"
+  local build_stdout="$report_dir/memory-owner-return-v1.build.stdout"
+  local build_stderr="$report_dir/memory-owner-return-v1.build.stderr"
+  local build_exit="$report_dir/memory-owner-return-v1.build.exit-status"
+  local run_stdout="$report_dir/memory-owner-return-v1.stdout"
+  local run_stderr="$report_dir/memory-owner-return-v1.stderr"
+  local run_exit="$report_dir/memory-owner-return-v1.exit-status"
+  local status=0
+
+  if go run -buildvcs=false ./cli/cmd/tetra build \
+    --target linux-x64 \
+    --memory-runtime-v2 \
+    -o "$binary_path" \
+    "$fixture" >"$build_stdout" 2>"$build_stderr"; then
+    status=0
+  else
+    status=$?
+  fi
+  printf '%d\n' "$status" > "$build_exit"
+  if [[ "$status" -ne 0 ]]; then
+    echo "memory_core_v2_gate: owner-return fixture build failed; raw output is in $report_dir" >&2
+    return "$status"
+  fi
+
+  if "$binary_path" >"$run_stdout" 2>"$run_stderr"; then
+    status=0
+  else
+    status=$?
+  fi
+  printf '%d\n' "$status" > "$run_exit"
+  if [[ "$status" -ne 0 ]]; then
+    echo "memory_core_v2_gate: owner-return fixture execution failed; raw output is in $report_dir" >&2
+    return "$status"
+  fi
 }
 
 hash_paths() {
@@ -269,6 +345,11 @@ run_step "compiler integration tests" \
     ./compiler/... \
     -run 'MemoryIdeal|MemoryCore|Borrow|Inout|Unsafe|Bounds|Storage|Protocol|Async|FFI' \
     -count=1
+
+if [[ "$fixture_provided" == true ]]; then
+  run_step "exact owner-return fixture build and execution" \
+    run_owner_return_fixture
+fi
 
 run_step "linux backend domain island runtime smoke" \
   go test -buildvcs=false \

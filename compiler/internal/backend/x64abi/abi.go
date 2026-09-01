@@ -48,6 +48,11 @@ type ABI interface {
 		stackDepth *int,
 		importPatches *[]x64obj.ImportPatch,
 	) error
+	EmitWriteStderr(
+		e *x64.Emitter,
+		stackDepth *int,
+		importPatches *[]x64obj.ImportPatch,
+	) error
 	EmitExit(
 		e *x64.Emitter,
 		code int32,

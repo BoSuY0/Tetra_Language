@@ -1,0 +1,123 @@
+# Native source capture TCP connect-timeout recovery authority successor
+
+V137 preserves immutable V136 and all nineteen consumed HOST_I attempts.
+The V136 capture failed closed while dialing the exact query-free GCC archive URL.
+DNS resolved to 209.51.188.20, but the TCP connect operation timed out.
+The source ID was not emitted. Its SL-GCC-16_1 identity is an exact recipe-URL inference.
+The response set and CAS stayed empty. The V136 receipt is consumed and no retry is permitted.
+The direct tool exit, status file, raw log, and failure receipt are bound by SHA-256.
+No diagnostic network read was used. No acquisition-identity defect was observed.
+V137 changes no producer, acquisition, acceptance, diagnostic, or transport behavior.
+It preserves the V136 source-ID and signed-byte-count OpenPGP failure context.
+V137 keeps Native V32, recipe V18, command registry V17, and the destination set unchanged.
+Both output roots also remain unchanged.
+The independent pair verifier remains V32 with V28 through V31 for historical replay.
+A fresh external receipt is mandatory for the V137 HOST_I generation.
+The network policy is direct anonymous HTTPS with no proxy, credential, repository mount,
+ambient trust store, or retry.
+The two site receipts must bind distinct lease, attempt, and independence-domain identities.
+V1-000A evidence waits for the two external site receipts. No fixture is promotion evidence.
+No external publication is authorized.
+
+<!-- BEGIN TETRA_V1_TCP_CONNECT_TIMEOUT_RECOVERY_AUTHORITY_SUCCESSOR_V1 -->
+```text
+schema=tetra.v1.native-source-capture-tcp-connect-timeout-recovery-authority-successor.v1
+decision=ADR-NATIVE-SOURCE-CAPTURE-TCP-CONNECT-TIMEOUT-RECOVERY-AUTHORITY-SUCCESSOR-V1
+status=ACTIVE_NORMATIVE_SUCCESSOR
+owner=V1-100
+predecessor_manifest=docs/contracts/release/v1-authority-manifest.v136.json
+predecessor_sha256=506c626ebbb6f11f791c543ef90485f7c7d00459e0dda6a96c357cafa0a37250
+predecessor_source_commit=4c882fffd16f23b0bacf347e0e2d045a684b3879
+root_phase=V1-000A#evidence
+next_ready_phase=V1-000A#evidence
+readiness=WAITING_EXTERNAL_CAPABILITY
+capability=CAP-NATIVE-SOURCE-CAPTURE-V1
+site_count=2
+site_profiles=HOST_I,HOST_A
+capture_argv_profile=FD_3_4_5_TO_6_7_8
+verify_argv_profile=FD_3_THROUGH_11
+network_policy=DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1
+fixture_receipts=FORBIDDEN
+input_descriptor_access=SEALED_READ_ONLY_REOPEN
+output_descriptor_access=NEW_WRITE_ONLY
+failed_attempts=HOST_I-ATTEMPT-453023ed-5f18-47dc-964d-86651cd7af8e,HOST_I-V119-ATTEMPT-4e1cb97a-f7d5-46a3-8afc-01fa2dc1e809,HOST_I-V120-ATTEMPT-cb07b2e7-0cd4-414d-a66a-bec0743b170f,HOST_I-V121-ATTEMPT-411131b6-d228-48aa-b2f7-264baed50fdb,HOST_I-V122-ATTEMPT-7fb23c03-a3e7-4a50-bfe1-2c6ec96ec4e9,HOST_I-V123-ATTEMPT-80e86f7b-71ba-4aed-b661-7c37987ced33,HOST_I-V124-ATTEMPT-f5b009ea-85f1-4caa-8580-6a2b7ccbde3f,HOST_I-V125-ATTEMPT-222ae420-6af8-4494-9249-c6f877d8caa1,HOST_I-V126-ATTEMPT-c5322fea-cebc-4e4c-a740-6b4c7372bd24,HOST_I-V127-ATTEMPT-4b51ea1e-2fa6-4698-8228-4d5b55ea0a0d,HOST_I-V128-ATTEMPT-42ef60cd-51da-401c-bf3e-53b06d657301,HOST_I-V129-ATTEMPT-6ed8518e-a4cb-4a91-a3a7-d4376bea759b,HOST_I-V130-ATTEMPT-35dd911c-e36f-44d9-981d-56c6cb227ceb,HOST_I-V131-ATTEMPT-2a50e9ac-f068-480a-8d9d-01f3771cb34d,HOST_I-V132-ATTEMPT-715856b3-b254-4d6a-b27c-c28101b8ca61,HOST_I-V133-ATTEMPT-21c1db60-3e70-4388-b357-e2bc313a9916,HOST_I-V134-ATTEMPT-43b26d85-1b24-47a8-bd20-2fdb19a4a029,HOST_I-V135-ATTEMPT-fea9e40d-7cab-4592-b822-d567893a3d83,HOST_I-V136-ATTEMPT-0ba1ba36-6ae1-432d-803f-e336309c247f
+latest_failed_capture_attempt=69c6ed4c8f84ee8c723baac1ec78c31f00f5e8285b5c3b3d468bd993a33c2b41
+latest_failed_attempt_capture_class=SOURCE_SIGNATURE_INVALID
+latest_failed_attempt_analysis=TCP_CONNECT_IO_TIMEOUT
+latest_failed_attempt_source_id=SL-GCC-16_1_INFERRED_FROM_EXACT_RECIPE_URL_NOT_EMITTED
+latest_failed_attempt_network=DNS_RESOLVED_TCP_CONNECT_IO_TIMEOUT
+latest_failed_attempt_receipt=CONSUMED
+latest_failed_attempt_response_set=EMPTY
+latest_failed_attempt_cas=EMPTY
+latest_failed_attempt_evidence=reports/v1_0/provenance/native-toolchain-v32/failed-attempts/HOST_I-V136-69c6ed4c-failure.json
+latest_failed_attempt_evidence_sha256=53b767023827abe2c8a5cb19c3a502720aa57223a04af20647b9f6c12f390ec6
+latest_failed_attempt_run_log_sha256=e1e6fca4f3f4af75c402ec4cf3fc07a1647717c44452f732e29795960dc1e7c0
+latest_failed_attempt_remote_endpoint=209.51.188.20:443
+latest_failed_attempt_local_endpoint=NOT_EMITTED
+latest_failed_attempt_exit_evidence=DIRECT_TOOL_EXIT_AND_STATUS_FILE_AND_FAILURE_RECEIPT
+native_authority=docs/architecture/native_toolchain_capsule_v32.md
+native_authority_sha256=7ee3c018aaadbb5eb5801374b72218b832c39769e95840d2b5a991e16ff1040b
+native_authority_change=NONE_KEEP_V32
+recovery_receipt=FRESH_EXTERNAL_RECEIPT_REQUIRED
+distinct_lease_attempt_independence_domains=REQUIRED
+recipe=docs/release/v1_0/native-bootstrap-recipe.v18.json
+recipe_sha256=c982155a3be6f8d97d554c75e85651251ff6db2ee11bcc0e1d2ce7f52a5f86c2
+recipe_id=ca2cbac1df6185f7cf288a7fc420b50970ea163eb121509cdc77cd4477033d55
+command_registry=docs/release/v1_0/native-command-source-registry.v17.json
+command_registry_sha256=588b2c67fa8d4064dbf35cd12fc79ae771e54d47bfd18b9b3a993d071b7538cb
+command_registry_id=7ede2409cc4dee1d5d3163e81b63bc3c3ddb0dc7a13d39d3de08eff2c1793599
+destination_set_sha256=f353ab46d7a2c6b7e10c38551f8f80fb0f5c3c65ac2764226b66ac21cc0b64a1
+repair_diagnostic=reports/v1_0/provenance/native-toolchain-v32/diagnostics/tcp-connect-timeout-v137.v1.json
+repair_diagnostic_sha256=9312ddf495eeba774d1f32f8ca3b43f36ff3cff7caab2c6f961712729b154c82
+repair_diagnostic_evidence_class=REPAIR_DIAGNOSIS_ONLY
+acquisition_identity_change=NONE
+capture_acceptance_change=NONE
+capture_diagnostic_change=NONE_KEEP_V136_SOURCE_ID_AND_SIZE_COUNTS
+capture_producer_sha256=1e43a72c0adf2e28b7074e546e76315ce19db6ddffa4e8537a8fe36ccb534a02
+transport_policy_change=NONE
+mrustc_peeled_commit=2d14b09a7e75166bec4413f48f61e3b3cd4de8ca
+mrustc_tree=7a2135bf0768053832312e17c2568005f61d9dec
+pair_verifier_active_authority=V32
+pair_verifier_v28_v31=HISTORICAL_REPLAY
+terminal_acceptance_policy=UNCHANGED_FAIL_CLOSED
+http_user_agent=Tetra-Native-Source-Capture/1.0
+http_user_agent_scope=EVERY_HTTPS_GET
+accept_encoding=identity
+source_locator_change=NONE
+redirect_change=NONE
+generic_post_expiry=FORBIDDEN
+gmp_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+mpc_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+binutils_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+generic_openpgp_sha1=FORBIDDEN
+exact_gcc_sha1_tuple=REQUIRED
+smart_http_close_policy=BOUNDED_DRAIN_THROUGH_HASHING_OBSERVER_THEN_CLOSE_V1
+intel_output=reports/v1_0/provenance/native-toolchain-v32/source-intel
+amd_output=reports/v1_0/provenance/native-toolchain-v32/source-amd
+ca_bundle=tools/roadmapexec/capsule/ca/ca-bundle.pem
+ca_bundle_sha256=d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5
+debian_keyring_sha256=506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017
+external_publication=NOT_AUTHORIZED
+source_path_count=191
+source_path_set_sha256=42db5d1e4f591032769dc10970d4b6b1dc0295373983a2a9389d339228a00f4d
+repair_row_count=12
+repair_row_set_sha256=632dc15be7917ed091159c03baf6fbbf4d70d2cc3fc87edca609274e47b1b7cc
+```
+<!-- END TETRA_V1_TCP_CONNECT_TIMEOUT_RECOVERY_AUTHORITY_SUCCESSOR_V1 -->
+
+<!-- BEGIN TETRA_V1_TCP_CONNECT_TIMEOUT_RECOVERY_ROWS_V1 -->
+```text
+V1-000A|acquisition_identity|V32_MRUSTC_COMMIT_TREE_BOUND|UNCHANGED_V32
+V1-000A|capture_acceptance|V32_FAIL_CLOSED|UNCHANGED_V32_FAIL_CLOSED
+V1-000A|capture_diagnostic|SOURCE_AND_SIZE_COUNTS_BOUND|UNCHANGED_V136
+V1-000A|failed_attempt_receipt|EIGHTEEN_CONSUMED|NINETEEN_CONSUMED_AND_FORBIDDEN
+V1-000A|latest_capture_failure_class|SOURCE_ARTIFACT_SIZE_MISMATCH|SOURCE_SIGNATURE_INVALID
+V1-000A|latest_failure_analysis|OPENPGP_SIGNED_PAYLOAD_SIZE_MISMATCH|TCP_CONNECT_IO_TIMEOUT
+V1-000A|latest_failure_source_identity|UNKNOWN_NOT_EMITTED|SL_GCC_16_1_INFERRED_NOT_EMITTED
+V1-000A|output_roots|NATIVE_TOOLCHAIN_V32|UNCHANGED_V32
+V1-000A|pair_verifier_authority|V32_ACTIVE_V28_V31_HISTORICAL|UNCHANGED_V32
+V1-000A|recipe_registry_destination|V32_RECIPE_V18_REGISTRY_V17|UNCHANGED
+V1-000A|recovery_authority|V136_RECEIPT_CONSUMED|V137_FRESH_RECEIPT_GENERATION
+V1-000A|transport_policy|DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1|UNCHANGED
+```
+<!-- END TETRA_V1_TCP_CONNECT_TIMEOUT_RECOVERY_ROWS_V1 -->

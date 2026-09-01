@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestWASMWebIncrementalSessionReusesOnlyVerifiedUnchangedSlices(t *testing.T) {
@@ -103,5 +105,165 @@ func TestWASMWebIncrementalSessionReusesOnlyVerifiedUnchangedSlices(t *testing.T
 	}
 	if len(interfaceChanged.CompiledModules) != 2 || len(interfaceChanged.CacheHits) != 0 {
 		t.Fatalf("public interface drift did not invalidate the verified world: %#v", interfaceChanged)
+	}
+}
+
+func TestLinuxX64IncrementalSessionRechecksChangedBodiesAndReusesDependencies(
+	t *testing.T,
+) {
+	tmp := t.TempDir()
+	enginePath := filepath.Join(tmp, "engine", "render.tetra")
+	entryPath := filepath.Join(tmp, "app", "main.tetra")
+	if err := os.MkdirAll(filepath.Dir(enginePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(entryPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		enginePath,
+		[]byte("module engine.render\nfunc value() -> Int:\n    return 41\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	writeEntry := func(delta int) {
+		t.Helper()
+		source := "module app.main\nimport engine.render as render\n" +
+			"func main() -> Int:\n    return render.value() + " +
+			string(rune('0'+delta)) + "\n"
+		if err := os.WriteFile(entryPath, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	session := NewIncrementalBuildSession()
+	writeEntry(1)
+	firstPath := filepath.Join(tmp, "first")
+	if _, err := session.BuildFileWithStatsOpt(
+		entryPath,
+		firstPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if stdout, exitCode := testkit.RunBinary(t, firstPath); stdout != "" || exitCode != 42 {
+		t.Fatalf("cold incremental binary: stdout=%q exit=%d", stdout, exitCode)
+	}
+
+	writeEntry(2)
+	changedPath := filepath.Join(tmp, "changed")
+	changed, err := session.BuildFileWithStatsOpt(
+		entryPath,
+		changedPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stdout, exitCode := testkit.RunBinary(t, changedPath); stdout != "" || exitCode != 43 {
+		t.Fatalf("changed incremental binary: stdout=%q exit=%d", stdout, exitCode)
+	}
+	if len(changed.CacheHits) == 0 {
+		t.Fatalf("changed incremental build did not reuse a dependency object: %#v", changed)
+	}
+
+	if err := os.WriteFile(
+		entryPath,
+		[]byte("module app.main\nimport engine.render as render\n"+
+			"func main() -> Int:\n    return render.missing()\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	rejectedPath := filepath.Join(tmp, "rejected")
+	if err := os.WriteFile(rejectedPath, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.BuildFileWithStatsOpt(
+		entryPath,
+		rejectedPath,
+		"linux-x64",
+		BuildOptions{Jobs: 1},
+	); err == nil {
+		t.Fatal("invalid changed function body was accepted from the native cache")
+	}
+	if raw, err := os.ReadFile(rejectedPath); err != nil || string(raw) != "keep" {
+		t.Fatalf("rejected incremental body replaced output: %q %v", raw, err)
+	}
+
+	if err := os.WriteFile(
+		entryPath,
+		[]byte("module app.main\nimport engine.render as render\n"+
+			"pub func marker() -> Int:\n    return 1\n"+
+			"func main() -> Int:\n    return render.value() + 2\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	appInterfacePath := filepath.Join(tmp, "app-interface-change")
+	appInterfaceChanged, err := session.BuildFileWithStatsOpt(
+		entryPath,
+		appInterfacePath,
+		"linux-x64",
+		BuildOptions{Jobs: 1},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(appInterfaceChanged.CompiledModules) != 1 ||
+		appInterfaceChanged.CompiledModules[0] != "app.main" ||
+		len(appInterfaceChanged.CacheHits) != 1 ||
+		appInterfaceChanged.CacheHits[0] != "engine.render" {
+		t.Fatalf(
+			"root interface drift invalidated an imported dependency: %#v",
+			appInterfaceChanged,
+		)
+	}
+	if stdout, exitCode := testkit.RunBinary(t, appInterfacePath); stdout != "" || exitCode != 43 {
+		t.Fatalf("root interface binary: stdout=%q exit=%d", stdout, exitCode)
+	}
+
+	if err := os.WriteFile(
+		enginePath,
+		[]byte("module engine.render\nfunc value(extra: Int) -> Int:\n"+
+			"    return 41 + extra\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		entryPath,
+		[]byte("module app.main\nimport engine.render as render\n"+
+			"pub func marker() -> Int:\n    return 1\n"+
+			"func main() -> Int:\n    return render.value(0) + 2\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	dependencyInterfacePath := filepath.Join(tmp, "dependency-interface-change")
+	dependencyInterfaceChanged, err := session.BuildFileWithStatsOpt(
+		entryPath,
+		dependencyInterfacePath,
+		"linux-x64",
+		BuildOptions{Jobs: 1},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dependencyInterfaceChanged.CompiledModules) != 2 ||
+		len(dependencyInterfaceChanged.CacheHits) != 0 {
+		t.Fatalf(
+			"dependency interface drift did not invalidate its importer: %#v",
+			dependencyInterfaceChanged,
+		)
+	}
+	if stdout, exitCode := testkit.RunBinary(
+		t,
+		dependencyInterfacePath,
+	); stdout != "" || exitCode != 43 {
+		t.Fatalf("dependency interface binary: stdout=%q exit=%d", stdout, exitCode)
 	}
 }

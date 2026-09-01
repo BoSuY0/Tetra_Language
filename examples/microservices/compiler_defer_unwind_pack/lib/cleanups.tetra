@@ -3,7 +3,7 @@ module lib.cleanups
 enum CleanupErr:
     case failed(Int)
 
-func throw_defer_store(base: ptr, memory_cap: cap.mem) -> Int throws CleanupErr
+func throw_defer_store(base: borrow ptr, memory_cap: cap.mem) -> Int throws CleanupErr
 uses mem:
     unsafe:
         defer:
@@ -12,7 +12,7 @@ uses mem:
         throw CleanupErr.failed(7)
     return 99
 
-func return_defer_store(base: ptr, memory_cap: cap.mem) -> Int
+func return_defer_store(base: borrow ptr, memory_cap: cap.mem) -> Int
 uses mem:
     unsafe:
         defer:

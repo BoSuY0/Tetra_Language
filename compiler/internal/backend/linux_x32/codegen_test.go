@@ -21,8 +21,8 @@ func TestCodegenObjectLinuxX32SetsTargetAndUsesX32Syscalls(t *testing.T) {
 	if len(obj.Code) == 0 {
 		t.Fatalf("expected object code")
 	}
-	if !bytes.Contains(obj.Data, []byte("hello")) {
-		t.Fatalf("data = %q, want hello literal", string(obj.Data))
+	if !bytes.Contains(obj.RData, []byte("hello")) {
+		t.Fatalf("rdata = %q, want hello literal", string(obj.RData))
 	}
 	if hasRelocKind(obj.Relocs, tobj.RelocIATDisp32) {
 		t.Fatalf(
@@ -95,7 +95,7 @@ func TestCodegenObjectLinuxX32RawSliceFromPartsBuildsScopedView(t *testing.T) {
 	)
 }
 
-func TestCodegenObjectLinuxX32EmitsCtxSwitchSysVStub(t *testing.T) {
+func TestCodegenObjectLinuxX32EmitsPortableCtxSwitchSysVStub(t *testing.T) {
 	obj, err := CodegenObjectLinuxX32([]ir.IRFunc{{
 		Name:        "__test_ctx_switch_x32",
 		ReturnSlots: 1,
@@ -111,13 +111,20 @@ func TestCodegenObjectLinuxX32EmitsCtxSwitchSysVStub(t *testing.T) {
 		t.Fatalf("CodegenObjectLinuxX32 ctx_switch: %v", err)
 	}
 
-	want := expectedCtxSwitchSysVStub()
-	if !bytes.Contains(obj.Code, want) {
+	wantFrame := []byte{0x48, 0x81, 0xec, 0x30, 0x00, 0x00, 0x00}
+	if !bytes.Contains(obj.Code, wantFrame) {
 		t.Fatalf(
-			"x32 ctx_switch missing SysV x86_64 stub\nwant=% x\ncode=% x",
-			want,
+			"x32 ctx_switch missing portable SysV frame\nwant=% x\ncode=% x",
+			wantFrame,
 			obj.Code,
 		)
+	}
+	if !bytes.Contains(obj.Code, []byte{0xff, 0xe0, 0xc3}) {
+		t.Fatalf("x32 ctx_switch missing jump/return resume tail: % x", obj.Code)
+	}
+	if bytes.Contains(obj.Code, []byte{0x41, 0x57}) ||
+		bytes.Contains(obj.Code, []byte{0x41, 0x5f}) {
+		t.Fatalf("x32 ctx_switch stores unauthenticated r15: % x", obj.Code)
 	}
 	shadow := &x64.Emitter{}
 	shadow.SubRspImm32(32)
@@ -133,27 +140,6 @@ func TestCodegenObjectLinuxX32EmitsCtxSwitchSysVStub(t *testing.T) {
 			obj.Code,
 		)
 	}
-}
-
-func expectedCtxSwitchSysVStub() []byte {
-	e := &x64.Emitter{}
-	e.PushRbx()
-	e.PushRbp()
-	e.PushR12()
-	e.PushR13()
-	e.PushR14()
-	e.PushR15()
-	e.MovMem64RdiDispRsp(0)
-	e.MovRdiRsi()
-	e.MovRspFromRdiDisp(0)
-	e.PopR15()
-	e.PopR14()
-	e.PopR13()
-	e.PopR12()
-	e.PopRbp()
-	e.PopRbx()
-	e.Ret()
-	return e.Buf
 }
 
 func writeHelloMainFunc() ir.IRFunc {

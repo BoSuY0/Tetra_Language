@@ -6,11 +6,17 @@ module examples.microservices.memory.misc.state.memory_bounds_probe_service
 
 import lib.core.capability as cap
 
-func main() -> Int
+func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, mem:
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
-        let base: ptr = core.alloc_bytes(16)
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 16, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(raw_allocation_1)
         let cell_one: ptr = core.ptr_add(base, 4, memory_cap)
         let cell_two: ptr = core.ptr_add(base, 8, memory_cap)
         let _write_base: Int = core.store_i32(base, 12, memory_cap)
@@ -24,3 +30,13 @@ uses alloc, capability, mem:
             return 0
         return total
     return 92
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

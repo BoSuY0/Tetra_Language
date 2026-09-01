@@ -196,7 +196,9 @@ func fixedPatchSLEB32(value int32) [5]byte {
 }
 
 // PatchSingleDataLiteral applies a bounded incremental literal update only
-// inside the single canonical active data segment emitted by this backend.
+// inside the first canonical active data segment emitted by this backend. When
+// mutable static data is present, the second segment is validated but remains
+// outside the patch range.
 // Length changes must fit the compiler-owned slot and retain the encoded i32
 // length width, so no section, pointer, heap or unrelated command is relocated.
 func PatchSingleDataLiteral(module, oldLiteral, newLiteral []byte) ([]byte, error) {
@@ -280,24 +282,56 @@ func encodedPatchStringPair(pointer, length int32) []byte {
 
 func canonicalDataPayloadRange(section []byte) (int, int, error) {
 	count, offset, ok := readPatchULEB(section, 0)
-	if !ok || count != 1 || offset >= len(section) || section[offset] != 0 {
+	if !ok || count < 1 || count > 2 {
 		return 0, 0, fmt.Errorf("wasm data patch: noncanonical data vector")
+	}
+	firstOffset, start, finish, next, err := canonicalActiveDataSegmentV1(
+		section,
+		offset,
+	)
+	if err != nil || firstOffset != dataBase {
+		return 0, 0, fmt.Errorf("wasm data patch: noncanonical data offset")
+	}
+	if count == 2 {
+		secondOffset, _, _, afterSecond, secondErr := canonicalActiveDataSegmentV1(
+			section,
+			next,
+		)
+		if secondErr != nil || secondOffset != dataBase+uint32(finish-start) ||
+			afterSecond != len(section) {
+			return 0, 0, fmt.Errorf("wasm data patch: noncanonical mutable data segment")
+		}
+		return start, finish, nil
+	}
+	if next != len(section) {
+		return 0, 0, fmt.Errorf("wasm data patch: malformed data payload")
+	}
+	return start, finish, nil
+}
+
+func canonicalActiveDataSegmentV1(
+	section []byte,
+	offset int,
+) (segmentOffset uint32, start int, finish int, next int, err error) {
+	if offset >= len(section) || section[offset] != 0 {
+		return 0, 0, 0, offset, fmt.Errorf("wasm data patch: noncanonical data segment")
 	}
 	offset++
 	if offset >= len(section) || section[offset] != 0x41 {
-		return 0, 0, fmt.Errorf("wasm data patch: noncanonical data offset")
+		return 0, 0, 0, offset, fmt.Errorf("wasm data patch: noncanonical data offset")
 	}
 	offset++
-	_, offset, ok = readPatchULEB(section, offset)
+	segmentOffset, offset, ok := readPatchULEB(section, offset)
 	if !ok || offset >= len(section) || section[offset] != 0x0b {
-		return 0, 0, fmt.Errorf("wasm data patch: malformed data offset expression")
+		return 0, 0, 0, offset, fmt.Errorf("wasm data patch: malformed data offset expression")
 	}
 	offset++
 	length, start, ok := readPatchULEB(section, offset)
-	if !ok || length > uint32(len(section)-start) || start+int(length) != len(section) {
-		return 0, 0, fmt.Errorf("wasm data patch: malformed data payload")
+	if !ok || length > uint32(len(section)-start) {
+		return 0, 0, 0, offset, fmt.Errorf("wasm data patch: malformed data payload")
 	}
-	return start, start + int(length), nil
+	finish = start + int(length)
+	return segmentOffset, start, finish, finish, nil
 }
 
 func readPatchULEB(raw []byte, offset int) (uint32, int, bool) {

@@ -553,8 +553,7 @@ func addOperationSummaryFacts(
 				("operation transfers " +
 					"payload across actor boundary"),
 			)
-			fact.DomainKind = DomainActor
-			fact.DomainOwnerID = owner
+			applyTypedDomainIdentity(&fact, DomainActor, owner)
 			fact.DestinationActive = owner != ""
 			if _, err := graph.AddFact(fact); err != nil {
 				return err
@@ -585,7 +584,7 @@ func addOperationSummaryFacts(
 					use,
 					descriptor,
 				)
-				if _, err := graph.AddFact(fact); err != nil {
+				if err := addValidatedReleaseFact(graph, fact); err != nil {
 					return err
 				}
 			}
@@ -628,8 +627,7 @@ func addOperationSummaryFacts(
 					("operation may transfer " +
 						"work or handles across task boundary"),
 				)
-				fact.DomainKind = DomainTask
-				fact.DomainOwnerID = owner
+				applyTypedDomainIdentity(&fact, DomainTask, owner)
 				fact.DestinationActive = owner != ""
 				if _, err := graph.AddFact(fact); err != nil {
 					return err
@@ -1365,7 +1363,7 @@ func returnValueIsOwnedAllocation(
 	value plir.Value,
 	factIDs map[plirFactKey]FactID,
 ) bool {
-	if value.Alloc != nil && value.Alloc.Builtin != "core.alloc_bytes" {
+	if value.Alloc != nil && value.Alloc.Builtin != "core.__alloc_bytes_internal" {
 		return true
 	}
 	return valueHasAnyFact(value.ID, factIDs, plir.FactOwned)

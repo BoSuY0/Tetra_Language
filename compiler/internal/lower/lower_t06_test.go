@@ -1,6 +1,8 @@
 package lower
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -11,6 +13,36 @@ import (
 	"tetra_language/compiler/internal/module"
 	"tetra_language/compiler/internal/semantics"
 )
+
+func TestModuleLoweringPayloadSHA256MatchesCanonicalMarshalBytes(t *testing.T) {
+	payload := moduleLoweringDigestPayload{
+		Schema: "tetra.lowering.module.v1",
+		Module: "<module>&",
+		Funcs: []ir.IRFunc{{
+			Name: "main",
+			Instrs: []ir.IRInstr{{
+				Kind: ir.IRStrLit,
+				Str:  []byte("alpha"),
+			}},
+		}},
+		Evidence: []AllocationLoweringEvidence{{
+			Function:     "main",
+			AllocationID: "beta",
+		}},
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := sha256.Sum256(raw)
+	got, err := moduleLoweringPayloadSHA256(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("chunked JSON digest = %x, want %x", got, want)
+	}
+}
 
 func TestLowerPlannedProgramEmitsOneEvidenceRowPerAllocation(t *testing.T) {
 	checked, plan := t06CheckedAndPlan(t, `
@@ -190,6 +222,14 @@ uses alloc, mem:
 			digest1,
 			digest2,
 		)
+	}
+	bulk, err := result.ModuleLoweringDigests([]string{"", "", "missing"})
+	if err != nil {
+		t.Fatalf("ModuleLoweringDigests: %v", err)
+	}
+	if len(bulk) != 2 || bulk[""] != digest1 ||
+		!strings.HasPrefix(bulk["missing"], "lowering:sha256:") {
+		t.Fatalf("ModuleLoweringDigests = %#v, want scalar identity and missing-module identity", bulk)
 	}
 }
 

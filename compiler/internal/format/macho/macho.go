@@ -33,10 +33,12 @@ type DataReloc struct {
 }
 
 type MachOImage struct {
-	Text         []byte
-	CString      []byte
-	EntryTextOff uint32
-	DataRelocs   []DataReloc
+	Text              []byte
+	RData             []byte
+	Data              []byte
+	EntryTextOff      uint32
+	DataRelocs        []DataReloc
+	MutableDataRelocs []DataReloc
 }
 
 func WriteMachO64MacOSX64(path string, img *MachOImage) error {
@@ -48,32 +50,49 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 	}
 
 	textData := append([]byte(nil), img.Text...)
-	cstringData := append([]byte(nil), img.CString...)
+	rdataData := append([]byte(nil), img.RData...)
+	dataData := append([]byte(nil), img.Data...)
 
 	segmentCmdSize := 72
 	sectionSize := 80
 	textCmdSize := segmentCmdSize + sectionSize
+	rdataCmdSize := segmentCmdSize + sectionSize
 	dataCmdSize := segmentCmdSize + sectionSize
 	mainCmdSize := 24
-	sizeofcmds := textCmdSize + dataCmdSize + mainCmdSize
+	sizeofcmds := textCmdSize + rdataCmdSize + dataCmdSize + mainCmdSize
 
 	headerSize := 32 + sizeofcmds
 	textFileOff := alignUp(headerSize, machoPageSize)
 	textFileSize := alignUp(len(textData), machoPageSize)
-	cstringFileOff := textFileOff + textFileSize
-	cstringFileSize := alignUp(len(cstringData), machoPageSize)
+	rdataFileOff := textFileOff + textFileSize
+	rdataFileSize := alignUp(len(rdataData), machoPageSize)
+	dataFileOff := rdataFileOff + rdataFileSize
+	dataFileSize := alignUp(len(dataData), machoPageSize)
 
 	textVMAddr := machoBaseAddr + uint64(textFileOff)
-	cstringVMAddr := machoBaseAddr + uint64(cstringFileOff)
+	rdataVMAddr := machoBaseAddr + uint64(rdataFileOff)
+	dataVMAddr := machoBaseAddr + uint64(dataFileOff)
 
 	for _, reloc := range img.DataRelocs {
 		if !validDisp32PatchOffset(textData, reloc.At) {
 			return fmt.Errorf("rdata relocation out of range")
 		}
-		if reloc.TargetOff >= uint32(len(cstringData)) {
-			return fmt.Errorf("data relocation target out of range")
+		if reloc.TargetOff >= uint32(len(rdataData)) {
+			return fmt.Errorf("rdata relocation target out of range")
 		}
-		target := cstringVMAddr + uint64(reloc.TargetOff)
+		target := rdataVMAddr + uint64(reloc.TargetOff)
+		if err := patchRipDisp32From64(textData, reloc.At, textVMAddr, target); err != nil {
+			return err
+		}
+	}
+	for _, reloc := range img.MutableDataRelocs {
+		if !validDisp32PatchOffset(textData, reloc.At) {
+			return fmt.Errorf("mutable data relocation out of range")
+		}
+		if reloc.TargetOff >= uint32(len(dataData)) {
+			return fmt.Errorf("mutable data relocation target out of range")
+		}
+		target := dataVMAddr + uint64(reloc.TargetOff)
 		if err := patchRipDisp32From64(textData, reloc.At, textVMAddr, target); err != nil {
 			return err
 		}
@@ -94,7 +113,7 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 	if err := writeMachOU32(&buf, machoFiletypeExecute); err != nil {
 		return err
 	}
-	if err := writeMachOU32(&buf, 3); err != nil {
+	if err := writeMachOU32(&buf, 4); err != nil {
 		return err
 	}
 	if err := writeMachOU32(&buf, uint32(sizeofcmds)); err != nil {
@@ -136,12 +155,12 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 
 	if err := writeSegment64(
 		&buf,
-		"__DATA",
-		dataCmdSize,
-		cstringVMAddr,
-		uint64(cstringFileSize),
-		uint64(cstringFileOff),
-		uint64(cstringFileSize),
+		"__TEXT",
+		rdataCmdSize,
+		rdataVMAddr,
+		uint64(rdataFileSize),
+		uint64(rdataFileOff),
+		uint64(rdataFileSize),
 		0x1,
 		0x1,
 		1,
@@ -150,13 +169,40 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 	}
 	if err := writeSection64(
 		&buf,
-		"__cstring",
-		"__DATA",
-		cstringVMAddr,
-		uint64(len(cstringData)),
-		uint32(cstringFileOff),
+		"__const",
+		"__TEXT",
+		rdataVMAddr,
+		uint64(len(rdataData)),
+		uint32(rdataFileOff),
+		6,
 		0,
-		0x2,
+	); err != nil {
+		return err
+	}
+
+	if err := writeSegment64(
+		&buf,
+		"__DATA",
+		dataCmdSize,
+		dataVMAddr,
+		uint64(dataFileSize),
+		uint64(dataFileOff),
+		uint64(dataFileSize),
+		0x3,
+		0x3,
+		1,
+	); err != nil {
+		return err
+	}
+	if err := writeSection64(
+		&buf,
+		"__data",
+		"__DATA",
+		dataVMAddr,
+		uint64(len(dataData)),
+		uint32(dataFileOff),
+		6,
+		0,
 	); err != nil {
 		return err
 	}
@@ -186,10 +232,16 @@ func WriteMachO64MacOSX64(path string, img *MachOImage) error {
 	if err := writePadding(&buf, textFileSize-len(textData)); err != nil {
 		return err
 	}
-	if _, err := buf.Write(cstringData); err != nil {
+	if _, err := buf.Write(rdataData); err != nil {
 		return err
 	}
-	if err := writePadding(&buf, cstringFileSize-len(cstringData)); err != nil {
+	if err := writePadding(&buf, rdataFileSize-len(rdataData)); err != nil {
+		return err
+	}
+	if _, err := buf.Write(dataData); err != nil {
+		return err
+	}
+	if err := writePadding(&buf, dataFileSize-len(dataData)); err != nil {
 		return err
 	}
 

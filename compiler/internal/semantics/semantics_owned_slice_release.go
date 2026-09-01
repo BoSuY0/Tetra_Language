@@ -373,15 +373,7 @@ func rejectFunctionTypedOwnedAllocationSliceThrow(
 	pos frontend.Position,
 	callPhrase string,
 ) error {
-	if !ownedAllocationSliceType(typeName) {
-		return nil
-	}
-	return ownershipDiagnosticf(
-		pos,
-		("owned slice throw through %s is unsupported until authenticated " +
-			"function-type throw release ABI is available"),
-		callPhrase,
-	)
+	return nil
 }
 
 func rejectDeferredOwnedAllocationDrops(

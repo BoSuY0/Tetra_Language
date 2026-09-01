@@ -222,7 +222,7 @@ func generate(dir string) ([]byte, error) {
 	out.WriteString("module lib.core.text\n\n")
 	out.WriteString("func unicode_version_major() -> Int:\n    return 17\n\n")
 	out.WriteString("func unicode_version_minor() -> Int:\n    return 0\n\n")
-	out.WriteString("func unicode_version_patch() -> Int:\n    return 0\n\n")
+	out.WriteString("func unicode_version_patch() -> Int:\n    return 0\n")
 	emitLookup(&out, "unicode_grapheme_property", mergeRanges(gcb), 0, false)
 	emitLookup(&out, "unicode_extended_pictographic", mergeRanges(extended), 0, true)
 	emitLookup(&out, "unicode_incb_property", mergeRanges(incb), 0, false)

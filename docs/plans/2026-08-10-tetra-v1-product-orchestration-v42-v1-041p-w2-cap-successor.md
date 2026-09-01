@@ -1,0 +1,3 @@
+# Tetra v1 Product Orchestration V42 V1-041P W2-cap successor
+
+V42 preserves immutable V41 and every completed predecessor through V1-040. The required C6 worker topology reproduces 1,706 instructions under the V41 1,024-instruction W2 cap; a reduced required-topology fixture still produces 1,234. V42 binds the V1-100-owned versioned decision successor, raises only W2 to 2,048, recomputes every dependent authority and proof digest, and invalidates the exact closure from V1-041P#implementation. No row deletion, semantic weakening, compatibility fallback, stale restamp, or evidence promotion is admitted.

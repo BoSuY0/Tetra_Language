@@ -143,7 +143,7 @@ func NonNegativeGuardIndex(expr frontend.Expr) (string, bool) {
 
 func IsZeroNumber(expr frontend.Expr) bool {
 	num, ok := expr.(*frontend.NumberExpr)
-	return ok && num != nil && num.Value == 0
+	return ok && num.IsUnsuffixedMagnitude(0)
 }
 
 func LenFieldBaseName(expr frontend.Expr) string {
@@ -160,7 +160,7 @@ func LenMinusOneBaseName(expr frontend.Expr) string {
 		return ""
 	}
 	right, ok := bin.Right.(*frontend.NumberExpr)
-	if !ok || right == nil || right.Value != 1 {
+	if !ok || !right.IsUnsuffixedMagnitude(1) {
 		return ""
 	}
 	return LenFieldBaseName(bin.Left)
@@ -168,7 +168,7 @@ func LenMinusOneBaseName(expr frontend.Expr) string {
 
 func IsZeroLiteral(expr frontend.Expr) bool {
 	num, ok := expr.(*frontend.NumberExpr)
-	return ok && num != nil && num.Value == 0
+	return ok && num.IsUnsuffixedMagnitude(0)
 }
 
 func IsRawSliceConstructor(expr frontend.Expr) bool {

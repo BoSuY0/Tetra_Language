@@ -125,6 +125,26 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 	if err != nil {
 		return nil, err
 	}
+	rawLayout, err := ensureTypeInfo(rawLayoutTypeName, types)
+	if err != nil {
+		return nil, err
+	}
+	rawAllocator, err := ensureTypeInfo(rawAllocatorTypeName, types)
+	if err != nil {
+		return nil, err
+	}
+	rawAllocation, err := ensureTypeInfo(rawAllocationTypeName, types)
+	if err != nil {
+		return nil, err
+	}
+	rawAllocateError, err := ensureTypeInfo(rawAllocateErrorTypeName, types)
+	if err != nil {
+		return nil, err
+	}
+	rawFreeResult, err := ensureTypeInfo(rawFreeResultTypeName, types)
+	if err != nil {
+		return nil, err
+	}
 	consentToken, err := ensureTypeInfo("consent.token", types)
 	if err != nil {
 		return nil, err
@@ -133,8 +153,58 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 	if err != nil {
 		return nil, err
 	}
+	optionalI32, err := ensureTypeInfo("i32?", types)
+	if err != nil {
+		return nil, err
+	}
+	optionalU32, err := ensureTypeInfo("u32?", types)
+	if err != nil {
+		return nil, err
+	}
 
 	specs := map[string]funcSigSpec{
+		"core.i64_from_i32": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        "i64",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.i64_from_u32": {
+			ParamTypes:        []string{"u32"},
+			ParamSlots:        1,
+			ReturnType:        "i64",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.i32_from_i64": {
+			ParamTypes:        []string{"i64"},
+			ParamSlots:        1,
+			ReturnType:        optionalI32.Name,
+			ReturnSlots:       optionalI32.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
+		"core.i32_from_u32": {
+			ParamTypes:        []string{"u32"},
+			ParamSlots:        1,
+			ReturnType:        optionalI32.Name,
+			ReturnSlots:       optionalI32.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
+		"core.u32_from_i32": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        optionalU32.Name,
+			ReturnSlots:       optionalU32.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
+		"core.u32_from_i64": {
+			ParamTypes:        []string{"i64"},
+			ParamSlots:        1,
+			ReturnType:        optionalU32.Name,
+			ReturnSlots:       optionalU32.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
 		"core.surface_inspector_enabled": {
 			ParamTypes:        nil,
 			ParamSlots:        0,
@@ -142,12 +212,65 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnSlots:       1,
 			ReturnRegionParam: regionNone,
 		},
-		"core.alloc_bytes": {
+		"core.__alloc_bytes_internal": {
 			ParamTypes:        []string{"i32"},
 			ParamSlots:        1,
 			ReturnType:        "ptr",
 			ReturnSlots:       ptrInfo.SlotCount,
 			ReturnRegionParam: regionNone,
+		},
+		"core.__shadow_stack_token_internal": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        "ptr",
+			ReturnSlots:       ptrInfo.SlotCount,
+			ReturnRegionParam: regionNone,
+		},
+		"core.memrt_allocator": {
+			ParamNames:          []string{"mem"},
+			ParamTypes:          []string{capMem.Name},
+			ParamSlots:          capMem.SlotCount,
+			ReturnType:          rawAllocator.Name,
+			ReturnSlots:         rawAllocator.SlotCount,
+			ReturnRegionParam:   regionNone,
+			ReturnResourceParam: regionNone,
+		},
+		"core.allocate_raw": {
+			ParamNames:     []string{"layout", "allocator", "mem"},
+			ParamTypes:     []string{rawLayout.Name, rawAllocator.Name, capMem.Name},
+			ParamOwnership: []string{"", "borrow", ""},
+			ParamSlots:     rawLayout.SlotCount + rawAllocator.SlotCount + capMem.SlotCount,
+			ReturnType:     rawAllocation.Name,
+			ThrowsType:     rawAllocateError.Name,
+			// Throwing calls use the physical result tuple
+			// (success payload, error payload, status).  raw.Allocation is five
+			// qwords and raw.AllocateError is two qwords.
+			ReturnSlots:         rawAllocation.SlotCount + rawAllocateError.SlotCount + 1,
+			ReturnRegionParam:   regionNone,
+			ReturnResourceParam: regionNone,
+		},
+		"core.borrow_raw": {
+			ParamNames:          []string{"allocation"},
+			ParamTypes:          []string{rawAllocation.Name},
+			ParamOwnership:      []string{"borrow"},
+			ParamSlots:          rawAllocation.SlotCount,
+			ReturnType:          ptrInfo.Name,
+			ReturnSlots:         ptrInfo.SlotCount,
+			ReturnRegionParam:   0,
+			ReturnResourceParam: regionNone,
+		},
+		"core.free_raw": {
+			ParamNames:          []string{"allocation", "mem"},
+			ParamTypes:          []string{rawAllocation.Name, capMem.Name},
+			ParamOwnership:      []string{"consume", ""},
+			ParamSlots:          rawAllocation.SlotCount + capMem.SlotCount,
+			ReturnType:          rawFreeResult.Name,
+			ReturnSlots:         rawFreeResult.SlotCount,
+			ReturnRegionParam:   regionNone,
+			ReturnResourceParam: regionNone,
+			ReturnResourceSummary: ReturnResourceSummary{
+				"$case1.payload0": {{ParamIndex: 0}},
+			},
 		},
 		"core.make_u8": {
 			ParamTypes:        []string{"i32"},
@@ -877,6 +1000,30 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ParamTypes: []string{"i32", "i32", sliceI32.Name}, ParamSlots: 2 + sliceI32.SlotCount,
 			ParamOwnership: []string{"", "", "inout"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
 		},
+		"core.exec_v1_domain_open": {
+			ParamTypes: []string{"i32", "ptr", "i32", "ptr"}, ParamSlots: 4,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.exec_v1_prepare_batch": {
+			ParamTypes: []string{"ptr", "ptr", "i32", "ptr"}, ParamSlots: 4,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.exec_v1_submit": {
+			ParamTypes: []string{"ptr"}, ParamSlots: 1,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.exec_v1_join": {
+			ParamTypes: []string{"ptr", "ptr", "ptr"}, ParamSlots: 3,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.exec_v1_cancel": {
+			ParamTypes: []string{"ptr", "i32"}, ParamSlots: 2,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		"core.exec_v1_domain_close": {
+			ParamTypes: []string{"ptr"}, ParamSlots: 1,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
 		"core.surface_host_v2_frame_mapping": {
 			ParamTypes: []string{"i32", "i32"}, ParamSlots: 2,
 			ParamOwnership: []string{"", ""}, ReturnType: "ptr", ReturnSlots: ptrInfo.SlotCount, ReturnRegionParam: regionNone,
@@ -1399,6 +1546,7 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 		},
 		"core.actor_demonitor": {
 			ParamTypes:        []string{actorMonitorInfo.Name},
+			ParamOwnership:    []string{"consume"},
 			ParamSlots:        actorMonitorInfo.SlotCount,
 			ReturnType:        "i32",
 			ReturnSlots:       1,
@@ -1441,14 +1589,14 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 		},
 		"core.secret_seal_i32": {
 			ParamTypes:        []string{"i32", consentToken.Name},
-			ParamSlots:        2,
+			ParamSlots:        1 + consentToken.SlotCount,
 			ReturnType:        secretI32.Name,
 			ReturnSlots:       secretI32.SlotCount,
 			ReturnRegionParam: regionNone,
 		},
 		"core.secret_unseal_i32": {
 			ParamTypes:        []string{secretI32.Name, consentToken.Name},
-			ParamSlots:        2,
+			ParamSlots:        secretI32.SlotCount + consentToken.SlotCount,
 			ReturnType:        "i32",
 			ReturnSlots:       1,
 			ReturnRegionParam: regionNone,
@@ -1457,8 +1605,10 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 	addAtomicBuiltinSpecs(specs, capMem.Name)
 	sigs := make(map[string]FuncSig, len(specs))
 	for name, spec := range specs {
+		// Builtin specs default to zero, so clear that default before restoring
+		// the two exact parameter-derived resource results.
 		spec.ReturnResourceParam = regionNone
-		if name == "core.task_group_cancel" {
+		if name == "core.task_group_cancel" || name == "core.borrow_raw" {
 			spec.ReturnResourceParam = 0
 		}
 		spec.Effects = builtinEffects(name)
@@ -1751,7 +1901,12 @@ func builtinNeedsUnsafe(name string, argRegions []int) bool {
 		return true
 	}
 	switch name {
-	case "core.alloc_bytes",
+	case "core.__alloc_bytes_internal",
+		"core.__shadow_stack_token_internal",
+		"core.memrt_allocator",
+		"core.allocate_raw",
+		"core.borrow_raw",
+		"core.free_raw",
 		"core.island_new",
 		"core.island_reset",
 		"core.cap_io",
@@ -1812,8 +1967,6 @@ func builtinCapsulePermission(
 
 func ResolveBuiltinAlias(name string) (string, bool) {
 	switch name {
-	case "alloc_bytes":
-		return "core.alloc_bytes", true
 	case "make_u8":
 		return "core.make_u8", true
 	case "make_u16":
@@ -2001,7 +2154,7 @@ func ResolveBuiltinAlias(name string) (string, bool) {
 		return "core.secret_seal_i32", true
 	case "secret_unseal_i32":
 		return "core.secret_unseal_i32", true
-	case "core.alloc_bytes",
+	case "core.__alloc_bytes_internal",
 		"core.make_u8",
 		"core.make_u16",
 		"core.make_i32",
@@ -2629,7 +2782,7 @@ func inferExprTypeForDecl(
 ) (string, error) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return "i32", nil
+		return frontendNumberLiteralTypeV1(e)
 	case *frontend.BoolLitExpr:
 		return "bool", nil
 	case *frontend.StringLitExpr:
@@ -2973,7 +3126,6 @@ func DescribeBuiltins() ([]BuiltinManifest, error) {
 
 	aliasesByTarget := make(map[string][]string)
 	for _, alias := range []string{
-		"alloc_bytes",
 		"make_u8",
 		"make_u16",
 		"make_i32",
@@ -3104,6 +3256,9 @@ func DescribeBuiltins() ([]BuiltinManifest, error) {
 
 	out := make([]BuiltinManifest, 0, len(sigs))
 	for name, sig := range sigs {
+		if !builtinVisibleInManifest(name) {
+			continue
+		}
 		effects := builtinEffects(name)
 		unsafePolicy := "never"
 		unsafeDetails := ""
@@ -3135,6 +3290,11 @@ func DescribeBuiltins() ([]BuiltinManifest, error) {
 
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+func builtinVisibleInManifest(name string) bool {
+	return name != "core.__alloc_bytes_internal" &&
+		name != "core.__shadow_stack_token_internal"
 }
 
 func validateBuiltinManifestEntry(entry BuiltinManifest) error {
@@ -3179,8 +3339,10 @@ func builtinEffects(name string) []string {
 	}
 	var effects []string
 	switch name {
-	case "core.alloc_bytes":
+	case "core.__alloc_bytes_internal", "core.__shadow_stack_token_internal":
 		effects = []string{"alloc", "mem"}
+	case "core.memrt_allocator", "core.allocate_raw", "core.free_raw":
+		effects = []string{"mem"}
 	case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool":
 		effects = []string{"alloc", "mem"}
 	case "core.slice_copy_u8",
@@ -3266,6 +3428,9 @@ func builtinEffects(name string) []string {
 	case "core.surface_host_v2_window_create", "core.surface_host_v2_wait_events", "core.surface_host_v2_acquire_frame",
 		"core.surface_host_v2_resource_upload", "core.surface_host_v2_present_damage", "core.surface_host_v2_clipboard", "core.surface_host_v2_settings",
 		"core.surface_host_v2_ime", "core.surface_host_v2_accessibility", "core.surface_host_v2_metrics":
+		effects = []string{"mem", "surface"}
+	case "core.exec_v1_domain_open", "core.exec_v1_prepare_batch", "core.exec_v1_submit",
+		"core.exec_v1_join", "core.exec_v1_cancel", "core.exec_v1_domain_close":
 		effects = []string{"mem", "surface"}
 	case "core.surface_v2_allocation_snapshot", "core.surface_v2_vulkan_probe", "core.surface_v2_vulkan_device_create", "core.surface_v2_vulkan_device_destroy", "core.surface_v2_vulkan_submit_empty", "core.surface_v2_vulkan_shader_probe", "core.surface_v2_vulkan_compute_probe", "core.surface_v2_vulkan_fill_bgra", "core.surface_v2_vulkan_fill_bgra_batch", "core.surface_v2_vulkan_stats", "core.surface_v2_register_font", "core.surface_v2_register_font_pack", "core.surface_v2_release_font", "core.surface_v2_shape_utf8", "core.surface_v2_raster_glyph",
 		"core.surface_v2_asset_sha256", "core.surface_v2_asset_probe", "core.surface_v2_asset_decode":
@@ -3497,7 +3662,31 @@ func resolveTypeName(
 		if ref.Name == "" {
 			return "", fmt.Errorf("%s: missing type name", frontend.FormatPos(ref.At))
 		}
+		if resolved, handled, err := resolveActorTaskBuiltinTypeRefV1(
+			ref,
+			module,
+			imports,
+		); handled {
+			return resolved, err
+		}
+		if isSurfaceTextOpaqueTypeNameV1(ref.Name) {
+			if len(ref.TypeArgs) != 0 {
+				return "", fmt.Errorf(
+					"%s: type '%s' does not accept type arguments",
+					frontend.FormatPos(ref.At),
+					ref.Name,
+				)
+			}
+			return ref.Name, nil
+		}
 		if canonical, ok := canonicalBuiltinType(ref.Name); ok {
+			if len(ref.TypeArgs) != 0 {
+				return "", fmt.Errorf(
+					"%s: type '%s' does not accept type arguments",
+					frontend.FormatPos(ref.At),
+					ref.Name,
+				)
+			}
 			return canonical, nil
 		}
 		parts := strings.Split(ref.Name, ".")
@@ -3572,6 +3761,8 @@ func canonicalBuiltinType(name string) (string, bool) {
 		return "i32", true
 	case "i64", "Int64":
 		return "i64", true
+	case "u32", "UInt32":
+		return "u32", true
 	case "u8", "UInt8", "Byte":
 		return "u8", true
 	case "u16", "UInt16":
@@ -3608,6 +3799,11 @@ func canonicalBuiltinType(name string) (string, bool) {
 		return "consent.token", true
 	case "SecretInt":
 		return "secret.i32", true
+	case "ActorSpawnFailure", "ReceiveResult", "SendFailure",
+		"TaskScopeOpenFailure", "TaskCancelCause", "TaskCancelRequestResult",
+		"TaskCheckpoint", "TaskScopeExit", "TaskSpawnFailure",
+		"TaskTransferFailure", "TaskScope", "Instant":
+		return name, true
 	default:
 		return "", false
 	}
@@ -3830,6 +4026,16 @@ func ensureTypeVisible(
 	module string,
 	pos frontend.Position,
 ) error {
+	if info != nil && info.VisibleOnlyInModule != "" &&
+		module != info.VisibleOnlyInModule {
+		return fmt.Errorf(
+			"%s: %s: sealed type '%s' is not visible from module '%s'",
+			frontend.FormatPos(pos),
+			frontend.DiagnosticCodeSurfaceTextSealedV1,
+			name,
+			module,
+		)
+	}
 	if info == nil || symbolBelongsToModule(name, module) || info.Public {
 		return nil
 	}
@@ -5057,6 +5263,12 @@ type StaticSurfaceAppConvention = model.StaticSurfaceAppConvention
 type SurfaceActionConvention = model.SurfaceActionConvention
 type CheckedFunc = model.CheckedFunc
 type ActorStateField = model.ActorStateField
+type ActorStateDescriptorV1 = model.ActorStateDescriptorV1
+type ActorStateDescriptorFieldV1 = model.ActorStateDescriptorFieldV1
+type ActorSendableRegistryV1 = model.ActorSendableRegistryV1
+type ActorSendableTypeDescriptorV1 = model.ActorSendableTypeDescriptorV1
+type ActorSendableFieldV1 = model.ActorSendableFieldV1
+type ActorSendableDiagnosticV1 = model.ActorSendableDiagnosticV1
 type LocalInfo = model.LocalInfo
 type FunctionFieldInfo = model.FunctionFieldInfo
 type CallableEscapeKind = model.CallableEscapeKind
@@ -5067,6 +5279,9 @@ type ResourceProvenance = model.ResourceProvenance
 type ReturnRegionSummary = model.ReturnRegionSummary
 type ReturnResourceSummary = model.ReturnResourceSummary
 type FunctionContractV1 = model.FunctionContractV1
+type ActorTaskFunctionContractV1 = model.ActorTaskFunctionContractV1
+type FunctionPrivacySummaryV1 = model.FunctionPrivacySummaryV1
+type PrivacyValueContractV1 = model.PrivacyValueContractV1
 type ParamContractV1 = model.ParamContractV1
 type ResultContractV1 = model.ResultContractV1
 type ThrowsContractV1 = model.ThrowsContractV1
@@ -5085,11 +5300,51 @@ type FieldInfo = model.FieldInfo
 type TypeInfo = model.TypeInfo
 type EnumCaseInfo = model.EnumCaseInfo
 
+func CloneActorSendableRegistryV1(
+	registry ActorSendableRegistryV1,
+) ActorSendableRegistryV1 {
+	return model.CloneActorSendableRegistryV1(registry)
+}
+
+func ValidateActorSendableRegistryV1(registry ActorSendableRegistryV1) error {
+	return model.ValidateActorSendableRegistryV1(registry)
+}
+
+func ValidateActorSendableRootV1(
+	registry ActorSendableRegistryV1,
+	rootDigest string,
+	encodedBytes int,
+) (model.ActorSendableRootProofV1, error) {
+	return model.ValidateActorSendableRootV1(registry, rootDigest, encodedBytes)
+}
+
 const releaseLifecycleAggregateTransferV1 = model.ReleaseLifecycleUnsupportedAggregateTransferV1
 
 const (
 	FunctionContractSchemaV1                       = model.FunctionContractSchemaV1
 	FunctionContractSchemaV2                       = model.FunctionContractSchemaV2
+	FunctionContractSchemaV3                       = model.FunctionContractSchemaV3
+	FunctionContractSchemaV4                       = model.FunctionContractSchemaV4
+	FunctionPrivacySummarySchemaV1                 = model.FunctionPrivacySummarySchemaV1
+	PrivacyPurposeRegistrySHA256V1                 = model.PrivacyPurposeRegistrySHA256V1
+	PrivacySinkPolicySHA256V1                      = model.PrivacySinkPolicySHA256V1
+	ActorTaskSourceAPISchemaV1                     = model.ActorTaskSourceAPISchemaV1
+	ActorTaskSourceAPIDigestV1                     = model.ActorTaskSourceAPIDigestV1
+	ActorSendableRegistrySchemaV1                  = model.ActorSendableRegistrySchemaV1
+	ActorSendableMaxDepthV1                        = model.ActorSendableMaxDepthV1
+	ActorSendableMaxItemsV1                        = model.ActorSendableMaxItemsV1
+	ActorSendableMaxEncodedBytesV1                 = model.ActorSendableMaxEncodedBytesV1
+	EActorSendableV1                               = model.EActorSendableV1
+	ActorSendableKindScalarV1                      = model.ActorSendableKindScalarV1
+	ActorSendableKindStructV1                      = model.ActorSendableKindStructV1
+	ActorSendableKindEnumV1                        = model.ActorSendableKindEnumV1
+	ActorSendableKindOptionalV1                    = model.ActorSendableKindOptionalV1
+	ActorSendableKindArrayV1                       = model.ActorSendableKindArrayV1
+	ActorSendableKindStringV1                      = model.ActorSendableKindStringV1
+	ActorSendableKindSliceV1                       = model.ActorSendableKindSliceV1
+	ActorSendableKindIslandV1                      = model.ActorSendableKindIslandV1
+	ActorSendableTransferCopyV1                    = model.ActorSendableTransferCopyV1
+	ActorSendableTransferMoveV1                    = model.ActorSendableTransferMoveV1
 	ReleaseLifecycleUnsupportedControlFlowV1       = model.ReleaseLifecycleUnsupportedControlFlowV1
 	ReleaseLifecycleUnsupportedAggregateTransferV1 = releaseLifecycleAggregateTransferV1
 	ReleaseLifecycleUnsupportedCleanupFrameV1      = model.ReleaseLifecycleUnsupportedCleanupFrameV1
@@ -5120,8 +5375,11 @@ const (
 	TypeActor    = model.TypeActor
 	TypeEnum     = model.TypeEnum
 	TypeOptional = model.TypeOptional
+	TypeU32      = model.TypeU32
+	TypeOpaque   = model.TypeOpaque
 
-	MaxActorStateSlots = model.MaxActorStateSlots
+	MaxActorStateSlots   = model.MaxActorStateSlots
+	MaxActorStateBytesV1 = model.MaxActorStateBytesV1
 )
 
 func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, error) {
@@ -5231,6 +5489,7 @@ func baseTypes() map[string]*TypeInfo {
 	types := map[string]*TypeInfo{
 		"i32":    {Name: "i32", Kind: TypeI32, SlotCount: 1},
 		"i64":    {Name: "i64", Kind: TypeI64, SlotCount: 1, Public: true},
+		"u32":    {Name: "u32", Kind: TypeU32, SlotCount: 1, Public: true},
 		"u8":     {Name: "u8", Kind: TypeU8, SlotCount: 1, Public: true},
 		"u16":    {Name: "u16", Kind: TypeU8, SlotCount: 1, Public: true},
 		"c_int":  {Name: "c_int", Kind: TypeI32, SlotCount: 1, Public: true},
@@ -5307,10 +5566,17 @@ func baseTypes() map[string]*TypeInfo {
 			Public:    true,
 		},
 		"consent.token": {
-			Name:      "consent.token",
-			Kind:      TypeCap,
-			SlotCount: 1,
-			Public:    true,
+			Name:              "consent.token",
+			Kind:              TypeOpaque,
+			SlotCount:         runtimeabi.PrivacyConsentTokenSlotsV1,
+			Public:            true,
+			RuntimeOwned:      true,
+			UserConstructible: false,
+			UserAssignable:    false,
+			ActorSendable:     false,
+			Opaque:            true,
+			CompilerOwned:     true,
+			Affine:            true,
 		},
 		"secret.i32": {
 			Name:      "secret.i32",
@@ -5320,6 +5586,12 @@ func baseTypes() map[string]*TypeInfo {
 		},
 	}
 	types["i32"].Public = true
+	installMemoryLanguageTypesV1(types)
+	if err := installActorTaskBuiltinEnumsV1(types); err != nil {
+		panic(err)
+	}
+	types["TaskScope"] = opaqueActorTaskTypeInfoV1("TaskScope", "TaskScope", nil)
+	types["Instant"] = opaqueActorTaskTypeInfoV1("Instant", "Instant", nil)
 	types["task.i32"] = makeStructTypeInfo("task.i32", []FieldInfo{
 		{Name: "value", TypeName: "i32"},
 		{Name: "error", TypeName: "task.error"},
@@ -5530,6 +5802,18 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 		if err != nil {
 			return nil, err
 		}
+		if rawOwner, ok := memoryRawContainedOwnerTypeV1(
+			elem,
+			types,
+			map[string]bool{},
+		); ok {
+			return nil, fmt.Errorf(
+				("raw Memory owner '%s' cannot be wrapped in optional type '%s'; " +
+					"raw.FreeResult.rejected is the only owner-return sum"),
+				rawOwner,
+				name,
+			)
+		}
 		info := &TypeInfo{
 			Name:      name,
 			Kind:      TypeOptional,
@@ -5564,6 +5848,15 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 	if isArrayTypeName(name) {
 		return nil, fmt.Errorf("invalid array type '%s'", name)
 	}
+	if info, handled, err := ensureBuiltinActorTaskTypeInfoV1(
+		name,
+		types,
+		func(typeName string) (*TypeInfo, error) {
+			return ensureTypeInfo(typeName, types)
+		},
+	); handled {
+		return info, err
+	}
 	if isTargetLayoutOnlyScalar(name) {
 		return nil, targetLayoutOnlyScalarError(name)
 	}
@@ -5582,7 +5875,7 @@ func targetLayoutOnlyScalarError(name string) error {
 
 func isTargetLayoutOnlyScalar(name string) bool {
 	switch strings.TrimSpace(name) {
-	case "i8", "i16", "u32", "u64", "uint",
+	case "i8", "i16", "u64", "uint",
 		"usize", "isize", "size_t", "ssize_t", "native_int", "native_uint",
 		"c_long", "c_ulong", "f32", "f64", "ref", "nullable_ptr", "rawptr":
 		return true
@@ -5682,7 +5975,11 @@ func smallIntLiteralFits(expected, actual string, expr frontend.Expr) bool {
 
 func isNullPtrLiteral(expr frontend.Expr) bool {
 	n, ok := expr.(*frontend.NumberExpr)
-	return ok && n.Value == 0
+	if !ok {
+		return false
+	}
+	v, exact := n.Int32Value()
+	return exact && v == 0
 }
 
 func constI32(expr frontend.Expr) (int32, bool) {
@@ -5701,10 +5998,21 @@ const (
 func evalConstI32(expr frontend.Expr) (int64, bool, bool) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return int64(e.Value), true, false
+		if e.Literal.Suffix != frontend.IntegerLiteralSuffixNone {
+			return 0, false, false
+		}
+		if e.Literal.MagnitudeU64 > uint64(maxConstI32) {
+			return 0, true, true
+		}
+		return int64(e.Literal.MagnitudeU64), true, false
 	case *frontend.UnaryExpr:
 		if e.Op != frontend.TokenMinus {
 			return 0, false, false
+		}
+		if literal, ok := e.X.(*frontend.NumberExpr); ok &&
+			literal.Literal.Suffix == frontend.IntegerLiteralSuffixNone &&
+			literal.Literal.MagnitudeU64 == uint64(maxConstI32)+1 {
+			return minConstI32, true, false
 		}
 		v, ok, overflow := evalConstI32(e.X)
 		if !ok || overflow {
@@ -5745,6 +6053,102 @@ func evalConstI32(expr frontend.Expr) (int64, bool, bool) {
 	}
 }
 
+func frontendNumberLiteralTypeV1(expr *frontend.NumberExpr) (string, error) {
+	if expr == nil {
+		return "", fmt.Errorf("nil integer literal")
+	}
+	switch expr.Literal.Suffix {
+	case frontend.IntegerLiteralSuffixNone:
+		if expr.Literal.MagnitudeU64 > uint64(maxConstI32) {
+			return "", fmt.Errorf(
+				"%s: integer literal %s exceeds Int range 0..2147483647",
+				frontend.FormatPos(expr.At),
+				expr.Literal.CanonicalSpelling(),
+			)
+		}
+		return "i32", nil
+	case frontend.IntegerLiteralSuffixI64:
+		if expr.Literal.MagnitudeU64 > uint64(^uint64(0)>>1) {
+			return "", fmt.Errorf(
+				"%s: integer literal %s exceeds i64 range 0..9223372036854775807",
+				frontend.FormatPos(expr.At),
+				expr.Literal.CanonicalSpelling(),
+			)
+		}
+		return "i64", nil
+	case frontend.IntegerLiteralSuffixU32:
+		if expr.Literal.MagnitudeU64 > uint64(^uint32(0)) {
+			return "", fmt.Errorf(
+				"%s: integer literal %s exceeds u32 range 0..4294967295",
+				frontend.FormatPos(expr.At),
+				expr.Literal.CanonicalSpelling(),
+			)
+		}
+		return "u32", nil
+	default:
+		return "", fmt.Errorf(
+			"%s: integer literal has invalid scalar suffix %d",
+			frontend.FormatPos(expr.At),
+			expr.Literal.Suffix,
+		)
+	}
+}
+
+func sourceScalarTypeV1(name string) bool {
+	switch name {
+	case "i32", "i64", "u32":
+		return true
+	default:
+		return false
+	}
+}
+
+func distinctSourceScalarWidthV1(name string) bool {
+	return name == "i64" || name == "u32"
+}
+
+func scalarTypeMismatchReasonV1(expected, actual string) string {
+	if sourceScalarTypeV1(expected) && sourceScalarTypeV1(actual) && expected != actual {
+		return fmt.Sprintf(
+			"implicit numeric conversion from '%s' to '%s' is forbidden",
+			actual,
+			expected,
+		)
+	}
+	expectedFamily, expectedArg, expectedOK := actorTaskInvariantTypeV1(expected)
+	actualFamily, actualArg, actualOK := actorTaskInvariantTypeV1(actual)
+	if expectedOK && actualOK && expectedFamily == actualFamily && expectedArg != actualArg {
+		switch expectedFamily {
+		case "ActorRef":
+			return fmt.Sprintf(
+				"invariant ActorRef message type mismatch: expected '%s', got '%s'",
+				expectedArg,
+				actualArg,
+			)
+		case "Task":
+			return fmt.Sprintf(
+				"invariant Task error type mismatch: expected '%s', got '%s'",
+				expectedArg,
+				actualArg,
+			)
+		}
+	}
+	return ""
+}
+
+func actorTaskInvariantTypeV1(name string) (family, argument string, ok bool) {
+	for _, candidate := range []string{"ActorRef", "Task"} {
+		prefix := candidate + "<"
+		if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ">") {
+			argument = strings.TrimSpace(name[len(prefix) : len(name)-1])
+			if argument != "" {
+				return candidate, argument, true
+			}
+		}
+	}
+	return "", "", false
+}
+
 func checkedConstI32(v int64) (int64, bool, bool) {
 	if v < minConstI32 || v > maxConstI32 {
 		return 0, true, true
@@ -5769,6 +6173,8 @@ func isReservedTypeName(name string) bool {
 	case "i32",
 		"i64",
 		"Int64",
+		"u32",
+		"UInt32",
 		"u8",
 		"u16",
 		"c_int",
@@ -5803,6 +6209,14 @@ func isReservedTypeName(name string) bool {
 		"cap.mem",
 		"consent.token",
 		"secret.i32":
+		return true
+	case "ActorRef", "ActorEntry", "ActorSpawnFailure", "ActorSpawnResult",
+		"ReceiveResult", "SendFailure", "SendResult", "TaskScope", "Task",
+		"TaskEntry", "Instant", "TaskScopeOpenFailure", "TaskScopeOpenResult",
+		"TaskCancelCause", "TaskCancelRequestResult", "TaskCheckpoint",
+		"TaskScopeExit", "TaskSpawnFailure", "TaskPayloadSpawnResult",
+		"TaskResult", "TaskTransferFailure", "TaskJoinResult",
+		"TaskJoinUntilResult", "TaskPollResult":
 		return true
 	default:
 		return false

@@ -10,21 +10,23 @@ import (
 )
 
 func TestLinuxX64RemoteLaneLayoutIsBoundedAndSeparate(t *testing.T) {
-	if linuxX64MemoryRootRemoteArenaOffset != 184 ||
-		linuxX64MemoryRemoteOwnerRouteCount != 65536 ||
-		linuxX64MemoryRemoteOwnerRouteBytes != 512*1024 ||
+	if linuxX64MemoryRootRemoteArenaOffset != 280 ||
+		linuxX64MemoryRootRemoteRouteDigestOffset != 296 ||
+		linuxX64MemoryRemoteRouteCount != 16_384 ||
+		linuxX64MemoryRemoteRouteBytes != 64 ||
+		linuxX64MemoryRemoteOwnerRouteBytes != 1_048_576 ||
 		linuxX64MemoryRemoteLaneCount != 9 ||
-		linuxX64MemoryRemoteLaneBytes != 32 ||
+		linuxX64MemoryRemoteLaneBytes != 64 ||
 		linuxX64MemoryRemoteShardBytes != 1024 ||
 		linuxX64MemoryRemoteShardShift != 10 ||
-		linuxX64MemoryRemoteArenaBytes != 17*1024*1024 {
+		linuxX64MemoryRemoteArenaBytes != 17_825_792 {
 		t.Fatal("remote owner-route/lane arena layout changed")
 	}
-	if linuxX64MemoryRemoteLaneLockOffset != 0 ||
-		linuxX64MemoryRemoteLaneDepthOffset != 4 ||
-		linuxX64MemoryRemoteLaneHeadOffset != 8 ||
-		linuxX64MemoryRemoteLaneTailOffset != 16 ||
-		linuxX64MemoryRemoteLaneLogicalBytesOffset != 24 {
+	if linuxX64MemoryRemoteLaneHeadOffset != 0 ||
+		linuxX64MemoryRemoteLaneTailOffset != 8 ||
+		linuxX64MemoryRemoteLaneCountOffset != 16 ||
+		linuxX64MemoryRemoteLaneLogicalBytesOffset != 24 ||
+		linuxX64MemoryRemoteLaneStubOffset != 32 {
 		t.Fatal("remote lane descriptor layout changed")
 	}
 }

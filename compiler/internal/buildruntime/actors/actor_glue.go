@@ -40,7 +40,13 @@ func BuildActorGlueObject(
 
 	var glueFuncs []ir.IRFunc
 	if needsDispatchGlue {
-		dispatchFn, err := BuildActorDispatchFunc(entries, checked)
+		dispatchProgram := checked
+		if target != "linux-x64" {
+			// The process-root Memory binding is a Linux execution-kernel
+			// contract. Other targets retain the legacy scalar dispatch ABI.
+			dispatchProgram = nil
+		}
+		dispatchFn, err := BuildActorDispatchFunc(entries, dispatchProgram)
 		if err != nil {
 			return nil, false, err
 		}

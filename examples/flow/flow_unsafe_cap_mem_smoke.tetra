@@ -1,9 +1,25 @@
-func main() -> Int
+func run() -> Int throws raw.AllocateError
 uses alloc, capability, mem:
     var out: Int = 1
     unsafe:
         let mem: cap.mem = core.cap_mem()
-        let p: ptr = core.alloc_bytes(4)
+        let allocator: raw.Allocator = core.memrt_allocator(mem)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 4),
+            allocator,
+            mem
+        )
+        let p: ptr = core.borrow_raw(allocation)
         let _: Int = core.store_i32(p, 42, mem)
         out = core.load_i32(p, mem)
     return out
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

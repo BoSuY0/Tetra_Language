@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"tetra_language/compiler/internal/callabi"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
 	lowercallables "tetra_language/compiler/internal/lower/callables"
@@ -19,6 +20,156 @@ func (l *lowerer) ensureCallableScratchBase(slots int) int {
 	base := l.localSlots
 	l.localSlots += slots
 	return base
+}
+
+type callableOwnerTokenMergeV3 struct {
+	resultTokenCount int
+	errorTokenCount  int
+	resultLocal      int
+	errorLocal       int
+}
+
+func (l *lowerer) prepareCallableOwnerTokenMergeV3(
+	call *frontend.CallExpr,
+	targets []string,
+) (callableOwnerTokenMergeV3, error) {
+	merge := callableOwnerTokenMergeV3{resultLocal: -1, errorLocal: -1}
+	expectedResult := -1
+	expectedError := -1
+	for _, target := range targets {
+		sig, ok := l.funcs[target]
+		if !ok {
+			return merge, fmt.Errorf(
+				"%s: unknown callback target '%s'",
+				frontend.FormatPos(call.At),
+				target,
+			)
+		}
+		abi, err := deriveLinuxX64OwnerTokenLoweringABI(
+			target,
+			sig,
+			l.types,
+			l.releaseDescriptors,
+			l.target,
+			l.physicalOwnerTokenEnabled,
+		)
+		if err != nil {
+			return merge, err
+		}
+		resultCount := 0
+		errorCount := 0
+		if abi != nil {
+			for _, slot := range abi.contract.ResultSlots {
+				switch slot.Kind {
+				case callabi.LinuxX64SlotResultTokenV2:
+					resultCount++
+				case callabi.LinuxX64SlotErrorTokenV2:
+					errorCount++
+				}
+			}
+		}
+		if resultCount > 1 || errorCount > 1 {
+			return merge, fmt.Errorf(
+				"%s: callback target %q has unsupported owner-token result multiplicity",
+				frontend.FormatPos(call.At),
+				target,
+			)
+		}
+		if expectedResult < 0 {
+			expectedResult = resultCount
+			expectedError = errorCount
+		} else if resultCount != expectedResult || errorCount != expectedError {
+			return merge, fmt.Errorf(
+				"%s: callback target %q has incompatible owner-token result shape",
+				frontend.FormatPos(call.At),
+				target,
+			)
+		}
+	}
+	if expectedResult > 0 {
+		merge.resultTokenCount = expectedResult
+	}
+	if expectedError > 0 {
+		merge.errorTokenCount = expectedError
+	}
+	if merge.resultTokenCount != 0 {
+		merge.resultLocal = l.allocScratchSlots(1)
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: call.At})
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: merge.resultLocal, Pos: call.At})
+	}
+	if merge.errorTokenCount != 0 {
+		merge.errorLocal = l.allocScratchSlots(1)
+		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: call.At})
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: merge.errorLocal, Pos: call.At})
+	}
+	delete(l.callResultOwnerTokens, call)
+	delete(l.callErrorOwnerTokens, call)
+	return merge, nil
+}
+
+func (l *lowerer) mergeCallableBranchOwnerTokensV3(
+	call *frontend.CallExpr,
+	merge callableOwnerTokenMergeV3,
+) error {
+	mergeOne := func(
+		kind string,
+		expected int,
+		destination int,
+		tokens map[*frontend.CallExpr]int,
+	) error {
+		source, present := tokens[call]
+		delete(tokens, call)
+		if expected == 0 {
+			if present {
+				return fmt.Errorf(
+					"%s: callable branch produced an unexpected %s owner token",
+					frontend.FormatPos(call.At),
+					kind,
+				)
+			}
+			return nil
+		}
+		if !present || destination < 0 {
+			return fmt.Errorf(
+				"%s: callable branch omitted its %s owner token",
+				frontend.FormatPos(call.At),
+				kind,
+			)
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: source, Pos: call.At})
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: destination, Pos: call.At})
+		return nil
+	}
+	if err := mergeOne(
+		"result",
+		merge.resultTokenCount,
+		merge.resultLocal,
+		l.callResultOwnerTokens,
+	); err != nil {
+		return err
+	}
+	return mergeOne(
+		"error",
+		merge.errorTokenCount,
+		merge.errorLocal,
+		l.callErrorOwnerTokens,
+	)
+}
+
+func (l *lowerer) finishCallableOwnerTokenMergeV3(
+	call *frontend.CallExpr,
+	merge callableOwnerTokenMergeV3,
+) {
+	if merge.resultTokenCount != 0 {
+		l.callResultOwnerTokens[call] = merge.resultLocal
+	} else {
+		delete(l.callResultOwnerTokens, call)
+	}
+	if merge.errorTokenCount != 0 {
+		l.callErrorOwnerTokens[call] = merge.errorLocal
+	} else {
+		delete(l.callErrorOwnerTokens, call)
+	}
 }
 
 func (l *lowerer) emitFunctionSymbolValue(
@@ -381,37 +532,39 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 	}
 	if len(targets) == 1 {
 		target := targets[0]
-		for slot := 0; slot < total; slot++ {
-			l.emit(
-				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
-			)
-		}
-		targetArgSlots := total
-		if sig := l.funcs[target]; sig.ParamSlots > total {
-			hiddenSlots := sig.ParamSlots - total
-			for slot := 0; slot < hiddenSlots; slot++ {
+		sig := l.funcs[target]
+		hiddenSlots := sig.ParamSlots - total
+		_, err := l.emitCallableTargetCallV3(
+			e,
+			target,
+			sig,
+			argScratch,
+			total,
+			abiRetSlots,
+			func(slot int) {
 				if hiddenSlots > semantics.FnPtrEnvSlotCount {
 					l.emitCallableHandleEnvLoad(local.Base+1, slot, e.At)
 				} else {
-					l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local.Base + 1 + slot, Pos: e.At})
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: local.Base + 1 + slot,
+						Pos:   e.At,
+					})
 				}
-			}
-			targetArgSlots = sig.ParamSlots
-		}
-		l.emit(
-			ir.IRInstr{
-				Kind:     ir.IRCall,
-				Name:     target,
-				ArgSlots: targetArgSlots,
-				RetSlots: abiRetSlots,
-				Pos:      e.At,
 			},
 		)
+		if err != nil {
+			return 0, err
+		}
 		l.emitInoutWritebacks(writebacks, e.At)
 		l.emitClearCallableScratch(argScratch, total, e.At)
 		return expectedRetSlots, nil
 	}
 
+	tokenMerge, err := l.prepareCallableOwnerTokenMergeV3(e, targets)
+	if err != nil {
+		return 0, err
+	}
 	resultScratch := l.ensureCallableScratchBase(expectedRetSlots)
 	endLabel := l.newLabel()
 	for _, target := range targets {
@@ -420,32 +573,33 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 		l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: target, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: nextLabel, Pos: e.At})
-		for slot := 0; slot < total; slot++ {
-			l.emit(
-				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
-			)
-		}
-		targetArgSlots := total
-		if sig := l.funcs[target]; sig.ParamSlots > total {
-			hiddenSlots := sig.ParamSlots - total
-			for slot := 0; slot < hiddenSlots; slot++ {
+		sig := l.funcs[target]
+		hiddenSlots := sig.ParamSlots - total
+		_, err := l.emitCallableTargetCallV3(
+			e,
+			target,
+			sig,
+			argScratch,
+			total,
+			abiRetSlots,
+			func(slot int) {
 				if hiddenSlots > semantics.FnPtrEnvSlotCount {
 					l.emitCallableHandleEnvLoad(local.Base+1, slot, e.At)
 				} else {
-					l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local.Base + 1 + slot, Pos: e.At})
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: local.Base + 1 + slot,
+						Pos:   e.At,
+					})
 				}
-			}
-			targetArgSlots = sig.ParamSlots
-		}
-		l.emit(
-			ir.IRInstr{
-				Kind:     ir.IRCall,
-				Name:     target,
-				ArgSlots: targetArgSlots,
-				RetSlots: abiRetSlots,
-				Pos:      e.At,
 			},
 		)
+		if err != nil {
+			return 0, err
+		}
+		if err := l.mergeCallableBranchOwnerTokensV3(e, tokenMerge); err != nil {
+			return 0, err
+		}
 		l.emitInoutWritebacks(writebacks, e.At)
 		for slot := expectedRetSlots - 1; slot >= 0; slot-- {
 			l.emit(
@@ -466,6 +620,7 @@ func (l *lowerer) lowerFunctionTypedParamCall(
 		)
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: e.At})
+	l.finishCallableOwnerTokenMergeV3(e, tokenMerge)
 	l.emitClearCallableScratch(argScratch, total, e.At)
 	for slot := 0; slot < expectedRetSlots; slot++ {
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: resultScratch + slot, Pos: e.At})
@@ -527,21 +682,20 @@ func (l *lowerer) lowerCallableHandleLocalCall(
 			sig.ReturnSlots,
 		)
 	}
-	for slot := 0; slot < total; slot++ {
-		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At})
-	}
-	for slot := 0; slot < hiddenSlots; slot++ {
-		l.emitCallableHandleEnvLoad(local.Base+1, slot, e.At)
-	}
-	l.emit(
-		ir.IRInstr{
-			Kind:     ir.IRCall,
-			Name:     target,
-			ArgSlots: sig.ParamSlots,
-			RetSlots: abiRetSlots,
-			Pos:      e.At,
+	_, err := l.emitCallableTargetCallV3(
+		e,
+		target,
+		sig,
+		argScratch,
+		total,
+		abiRetSlots,
+		func(slot int) {
+			l.emitCallableHandleEnvLoad(local.Base+1, slot, e.At)
 		},
 	)
+	if err != nil {
+		return 0, err
+	}
 	l.emitInoutWritebacks(writebacks, e.At)
 	l.emitClearCallableScratch(argScratch, total, e.At)
 	return expectedRetSlots, nil
@@ -570,6 +724,80 @@ func (l *lowerer) emitCallableHandleEnvLoad(
 	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(slot * 8), Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRCapMem, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRMemReadPtrOffset, Pos: pos})
+}
+
+func (l *lowerer) emitCallableTargetCallV3(
+	e *frontend.CallExpr,
+	target string,
+	sig semantics.FuncSig,
+	argScratch int,
+	explicitSlots int,
+	fallbackReturnSlots int,
+	emitEnvSlot func(int),
+) (int, error) {
+	abi, err := deriveLinuxX64OwnerTokenLoweringABI(
+		target,
+		sig,
+		l.types,
+		l.releaseDescriptors,
+		l.target,
+		l.physicalOwnerTokenEnabled,
+	)
+	if err != nil {
+		return 0, err
+	}
+	if err := l.emitMemoryCallABIV3Binding(e, abi); err != nil {
+		return 0, err
+	}
+	if err := l.emitMemoryRawPointerBoundsCallABIV3(e, abi, e.Args); err != nil {
+		return 0, err
+	}
+	for slot := 0; slot < explicitSlots; slot++ {
+		l.emit(ir.IRInstr{
+			Kind:  ir.IRLoadLocal,
+			Local: argScratch + slot,
+			Pos:   e.At,
+		})
+	}
+	hiddenSourceSlots := sig.ParamSlots - explicitSlots
+	if hiddenSourceSlots < 0 {
+		return 0, fmt.Errorf(
+			"%s: callback target %q has fewer source slots than explicit arguments",
+			frontend.FormatPos(e.At),
+			target,
+		)
+	}
+	for slot := 0; slot < hiddenSourceSlots; slot++ {
+		emitEnvSlot(slot)
+	}
+	if err := l.emitLinuxX64CallOwnerTokens(e, abi); err != nil {
+		return 0, err
+	}
+	argSlots := sig.ParamSlots
+	returnSlots := fallbackReturnSlots
+	if abi != nil {
+		argSlots = physicalParamSlots(sig.ParamSlots, abi)
+		returnSlots = abi.contract.ResultSlotCount
+	}
+	l.emit(ir.IRInstr{
+		Kind:                    ir.IRCall,
+		Name:                    target,
+		ArgSlots:                argSlots,
+		RetSlots:                returnSlots,
+		CallABIDigest:           physicalCallABIDigest(abi),
+		LogicalCallABIDigest:    logicalCallABIDigest(abi),
+		RequiresMemDomain:       abi != nil && abi.contract.RequiresMemDomain,
+		MemoryDomainLocal:       l.memoryDomainLocal,
+		AllocatorAuthorityLocal: l.allocatorAuthorityLocal,
+		Pos:                     e.At,
+	})
+	if err := l.normalizeLinuxX64ThrowCallResultV3(e, sig, abi); err != nil {
+		return 0, err
+	}
+	if err := l.captureLinuxX64CallResultOwnerToken(e, abi); err != nil {
+		return 0, err
+	}
+	return sig.ReturnSlots, nil
 }
 
 func (l *lowerer) lowerStoredFunctionCall(
@@ -680,31 +908,36 @@ func (l *lowerer) lowerStoredFunctionCall(
 	if len(targets) == 1 {
 		target := targets[0]
 		sig := l.funcs[target]
-		for slot := 0; slot < total; slot++ {
-			l.emit(
-				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
-			)
-		}
 		hiddenSlots := sig.ParamSlots - total
-		for slot := 0; slot < hiddenSlots; slot++ {
-			if hiddenSlots > semantics.FnPtrEnvSlotCount {
-				l.emitCallableHandleEnvLoad(fnptrBase+1, slot, e.At)
-			} else {
-				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: fnptrBase + 1 + slot, Pos: e.At})
-			}
-		}
-		l.emit(
-			ir.IRInstr{
-				Kind:     ir.IRCall,
-				Name:     target,
-				ArgSlots: sig.ParamSlots,
-				RetSlots: abiReturnSlots,
-				Pos:      e.At,
+		_, err := l.emitCallableTargetCallV3(
+			e,
+			target,
+			sig,
+			argScratch,
+			total,
+			abiReturnSlots,
+			func(slot int) {
+				if hiddenSlots > semantics.FnPtrEnvSlotCount {
+					l.emitCallableHandleEnvLoad(fnptrBase+1, slot, e.At)
+				} else {
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: fnptrBase + 1 + slot,
+						Pos:   e.At,
+					})
+				}
 			},
 		)
+		if err != nil {
+			return 0, err
+		}
 		l.emitInoutWritebacks(writebacks, e.At)
 		l.emitClearCallableScratch(argScratch, total, e.At)
 		return expectedReturnSlots, nil
+	}
+	tokenMerge, err := l.prepareCallableOwnerTokenMergeV3(e, targets)
+	if err != nil {
+		return 0, err
 	}
 	resultScratch := l.ensureCallableScratchBase(expectedReturnSlots)
 	endLabel := l.newLabel()
@@ -715,28 +948,32 @@ func (l *lowerer) lowerStoredFunctionCall(
 		l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: target, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRCmpEqI32, Pos: e.At})
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: nextLabel, Pos: e.At})
-		for slot := 0; slot < total; slot++ {
-			l.emit(
-				ir.IRInstr{Kind: ir.IRLoadLocal, Local: argScratch + slot, Pos: e.At},
-			)
-		}
 		hiddenSlots := sig.ParamSlots - total
-		for slot := 0; slot < hiddenSlots; slot++ {
-			if hiddenSlots > semantics.FnPtrEnvSlotCount {
-				l.emitCallableHandleEnvLoad(fnptrBase+1, slot, e.At)
-			} else {
-				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: fnptrBase + 1 + slot, Pos: e.At})
-			}
-		}
-		l.emit(
-			ir.IRInstr{
-				Kind:     ir.IRCall,
-				Name:     target,
-				ArgSlots: sig.ParamSlots,
-				RetSlots: abiReturnSlots,
-				Pos:      e.At,
+		_, err := l.emitCallableTargetCallV3(
+			e,
+			target,
+			sig,
+			argScratch,
+			total,
+			abiReturnSlots,
+			func(slot int) {
+				if hiddenSlots > semantics.FnPtrEnvSlotCount {
+					l.emitCallableHandleEnvLoad(fnptrBase+1, slot, e.At)
+				} else {
+					l.emit(ir.IRInstr{
+						Kind:  ir.IRLoadLocal,
+						Local: fnptrBase + 1 + slot,
+						Pos:   e.At,
+					})
+				}
 			},
 		)
+		if err != nil {
+			return 0, err
+		}
+		if err := l.mergeCallableBranchOwnerTokensV3(e, tokenMerge); err != nil {
+			return 0, err
+		}
 		l.emitInoutWritebacks(writebacks, e.At)
 		for slot := expectedReturnSlots - 1; slot >= 0; slot-- {
 			l.emit(
@@ -757,6 +994,7 @@ func (l *lowerer) lowerStoredFunctionCall(
 		)
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: e.At})
+	l.finishCallableOwnerTokenMergeV3(e, tokenMerge)
 	l.emitClearCallableScratch(argScratch, total, e.At)
 	for slot := 0; slot < expectedReturnSlots; slot++ {
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: resultScratch + slot, Pos: e.At})

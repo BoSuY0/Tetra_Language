@@ -720,8 +720,6 @@ func validate_metrics_section(value: borrow []u8) -> Int:
        get_i32(value, 4) != packet_version() ||
        get_i32(value, 8) <= 0 ||
        get_i32(value, 12) < 0 ||
-       // Three UTF-8 bytes per positive i32 keeps the representation portable to
-       // Tetra's checked signed-Int arithmetic without losing byte identity.
        get_i32(value, 12) > 7 ||
        get_i32(value, 16) < 0 ||
        get_i32(value, 20) < 0 ||
@@ -890,6 +888,8 @@ func event_kind_valid(kind: Int) -> Bool:
 func event_packet_required_words(event_count: Int, text_bytes: Int) -> Int:
     if event_count < 0 || text_bytes < 0 || event_count > 65535 || text_bytes > 1048576:
         return -1
+    // Three UTF-8 bytes per positive i32 keeps the representation portable to
+    // Tetra's checked signed-Int arithmetic without losing byte identity.
     return event_packet_header_words() + event_count * event_record_words() + (text_bytes + 2) / 3
 
 func event_packet_begin(out: inout []i32, event_count: Int, text_bytes: Int, sequence: Int) -> Int

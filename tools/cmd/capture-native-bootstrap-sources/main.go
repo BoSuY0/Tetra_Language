@@ -26,6 +26,7 @@ import (
 	"hash"
 	"io"
 	"math/big"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -55,32 +56,213 @@ import (
 )
 
 const (
-	decisionID         = "TD-010F-A8-PRODUCT-CAPSULE-V16"
-	commandRegistryID  = contract.CommandSourceRegistryV3ID
-	commandRowID       = "2e2ee7a8176e24709d1ee0c7e4d222c9d2f1189dca04bec61a571b8181f583ed"
-	recipeSchema       = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v4.schema.json"
-	legacyDecisionID   = "TD-010F-A8-PRODUCT-CAPSULE-V14"
-	legacyRegistryID   = "98e9b73ffa16db58eeebad79f22abbda8bc1f17641d3b31f12b4475e3da35439"
-	legacyCommandRowID = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
-	legacyRecipeSchema = "https://tetra-lang.org/schemas/release/native-bootstrap-recipe.v3.schema.json"
-	recipeByteLimit    = 256 << 20
-	trustByteLimit     = 16 << 20
-	aggregateByteLimit = uint64(68719476736)
-	frozenCABytes      = 185859
-	frozenCASHA256     = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
-	frozenDebianKeyLen = 55918
-	frozenDebianKeySHA = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
-	frozenInReleaseLen = 151075
-	frozenInReleaseSHA = "77737fa4b34f2693e982cc9ee35736816c35a7778fc2d326cc1bbf5b301fe1aa"
-	debianSignerOne    = "4CB50190207B4758A3F73A796ED0E7B82643E131"
-	debianSignerTwo    = "4D64FEC119C2029067D6E791F8D2585B8783D481"
-	oTmpfile           = 0x410000
-	atEmptyPath        = 0x1000
-	fGetSeals          = 1034
-	fSealSeal          = 0x0001
-	fSealShrink        = 0x0002
-	fSealGrow          = 0x0004
-	fSealWrite         = 0x0008
+	releaseSchemaPrefix     = "https://tetra-lang.org/schemas/release/"
+	decisionID              = "TD-010F-A8-PRODUCT-CAPSULE-V62"
+	commandRegistryID       = contract.CommandSourceRegistryV47ID
+	commandRowID            = "cba436dc35fc3f0c54c80b426b59e589cdb575a698deccc3934dc4f9e0136f89"
+	recipeSchema            = releaseSchemaPrefix + "native-bootstrap-recipe.v48.schema.json"
+	v61DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V61"
+	v61RegistryID           = contract.CommandSourceRegistryV46ID
+	v61CommandRowID         = "601fd3963e24b5f2ea0849b9f60ff20cc401013be58d1fc3ee8b314a03c49171"
+	v61RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v47.schema.json"
+	v60DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V60"
+	v60RegistryID           = contract.CommandSourceRegistryV45ID
+	v60CommandRowID         = "5c428191d12b59debdf704d078f4ea66705ddfe51327dda70e0dda6db38935d5"
+	v60RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v46.schema.json"
+	v59DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V59"
+	v59RegistryID           = contract.CommandSourceRegistryV44ID
+	v59CommandRowID         = "ca35d7b94b0e99ffda5a71f9290a9542609f96215ef208031f4793c8f86cbe1b"
+	v59RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v45.schema.json"
+	v58DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V58"
+	v58RegistryID           = contract.CommandSourceRegistryV43ID
+	v58CommandRowID         = "23bbea54af5187a3d4e911fffed28ec0adb12bd7f122da39073b75fa943a994b"
+	v58RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v44.schema.json"
+	v57DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V57"
+	v57RegistryID           = contract.CommandSourceRegistryV42ID
+	v57CommandRowID         = "702f074899708543b576b1afc5236a1b1717cf68cfd1c5c4de889c77d744fe2a"
+	v57RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v43.schema.json"
+	v56DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V56"
+	v56RegistryID           = contract.CommandSourceRegistryV41ID
+	v56CommandRowID         = "176a36bcfbdd8ddd8c8b0b11a619dc7668c2dd715062c2ba54072ca0c46cfedd"
+	v56RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v42.schema.json"
+	v55DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V55"
+	v55RegistryID           = contract.CommandSourceRegistryV40ID
+	v55CommandRowID         = "2c80e56ec31458b3e8593dd04413d6068b7cd04b419dd3b579e6263d5ecd9520"
+	v55RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v41.schema.json"
+	v54DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V54"
+	v54RegistryID           = contract.CommandSourceRegistryV39ID
+	v54CommandRowID         = "5888c247aedf09536c30a0a1f3d7f3a2808cf3fcaa92c081f504144ae5f422c9"
+	v54RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v40.schema.json"
+	v53DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V53"
+	v53RegistryID           = contract.CommandSourceRegistryV38ID
+	v53CommandRowID         = "e03b5f5a659ef528151c18d1777a4ed4a2a51dd8e0ebacc8993db45a057ba5b1"
+	v53RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v39.schema.json"
+	v52DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V52"
+	v52RegistryID           = contract.CommandSourceRegistryV37ID
+	v52CommandRowID         = "15ce887087496c92449681d428fbe7c758f09db6ce5cd24f3ba705894af7a14e"
+	v52RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v38.schema.json"
+	v51DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V51"
+	v51RegistryID           = contract.CommandSourceRegistryV36ID
+	v51CommandRowID         = "cf323a0f1319bfb24c96b23e09fb2cbee58b5ab7ebf153ce8ff6bc3c64828dbe"
+	v51RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v37.schema.json"
+	v50DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V50"
+	v50RegistryID           = contract.CommandSourceRegistryV35ID
+	v50CommandRowID         = "79c04a69f7983f0c4ce899c5801b072bab3266b0eea5220190c619198c6fa8e0"
+	v50RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v36.schema.json"
+	v49DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V49"
+	v49RegistryID           = contract.CommandSourceRegistryV34ID
+	v49CommandRowID         = "382e86ea22ae46d2e3cbf2e08a629ed186b02415de5dce4922be9a75f1f56b29"
+	v49RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v35.schema.json"
+	v48DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V48"
+	v48RegistryID           = contract.CommandSourceRegistryV33ID
+	v48CommandRowID         = "2537f14fd5673f9c087ff8204e8dec97d52dd3fabb1c764f2babca19b5fb490d"
+	v48RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v34.schema.json"
+	v47DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V47"
+	v47RegistryID           = contract.CommandSourceRegistryV32ID
+	v47CommandRowID         = "d436c57f99a9de51a45c92149f5a7e74328bb1efdbe77be45105f40939f75fd9"
+	v47RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v33.schema.json"
+	v46DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V46"
+	v46RegistryID           = contract.CommandSourceRegistryV31ID
+	v46CommandRowID         = "cf5f40cbfd58be658f73e06ca06b84c0a79c8a1bdc326d4347cc34f0e29c0903"
+	v46RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v32.schema.json"
+	v45DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V45"
+	v45RegistryID           = contract.CommandSourceRegistryV30ID
+	v45CommandRowID         = "37820800fbdc1ba5fa51a19bf8ee5f0ceba48d5dd15c3880ca24c504b53da64b"
+	v45RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v31.schema.json"
+	v44DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V44"
+	v44RegistryID           = contract.CommandSourceRegistryV29ID
+	v44CommandRowID         = "85b7affc7fd1b32d9a6106c121fd3700ca8ad128178fb9a1fd88fc33646e2081"
+	v44RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v30.schema.json"
+	v43DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V43"
+	v43RegistryID           = contract.CommandSourceRegistryV28ID
+	v43CommandRowID         = "eae6576b0229d904f36bedfa6071894933cd98b33367effc8f9eba8110a995c1"
+	v43RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v29.schema.json"
+	v42DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V42"
+	v42RegistryID           = contract.CommandSourceRegistryV27ID
+	v42CommandRowID         = "c719f24f17b9a8eef2d04e9be1e57ed829a3b7500cfd731299d9bb4ce031edea"
+	v42RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v28.schema.json"
+	v41DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V41"
+	v41RegistryID           = contract.CommandSourceRegistryV26ID
+	v41CommandRowID         = "3dde449daefd52abd038eacdb86b2744072d2f830d01e2f41d974d19a3b1d315"
+	v41RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v27.schema.json"
+	v40DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V40"
+	v40RegistryID           = contract.CommandSourceRegistryV25ID
+	v40CommandRowID         = "1c904051556256d9ec6bc0e6a423d1b39d1c448a47c4b63a30a39f5290abcb3f"
+	v40RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v26.schema.json"
+	v39DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V39"
+	v39RegistryID           = contract.CommandSourceRegistryV24ID
+	v39CommandRowID         = "724162e67b2870ce0a28aa33d8d9ba380ebc8842354b97631aa41f6e6efc3178"
+	v39RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v25.schema.json"
+	v38DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V38"
+	v38RegistryID           = contract.CommandSourceRegistryV23ID
+	v38CommandRowID         = "8421d3cb9cc3b90d8427e270a3791127f543e2d259fc012d9e88f4ad419a0ce5"
+	v38RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v24.schema.json"
+	v37DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V37"
+	v37RegistryID           = contract.CommandSourceRegistryV22ID
+	v37CommandRowID         = "215b4afbe2f85293e78dc2e1e283a039b356c5931f6148280a26bcbb882ea936"
+	v37RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v23.schema.json"
+	v36DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V36"
+	v36RegistryID           = contract.CommandSourceRegistryV21ID
+	v36CommandRowID         = "921d5d08c680687141a8cf49ed5feb13d369b5c868fb88191ab370eeb79e9a92"
+	v36RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v22.schema.json"
+	v35DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V35"
+	v35RegistryID           = contract.CommandSourceRegistryV20ID
+	v35CommandRowID         = "706d55305806e61e68b52d3369424a230d351047eea62a747086a44a386e8f9b"
+	v35RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v21.schema.json"
+	v34DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V34"
+	v34RegistryID           = contract.CommandSourceRegistryV19ID
+	v34CommandRowID         = "b4fac2adfb49eb86c3c1abb8c3a3fe9bef555e99032d78b595f1703db85f2af4"
+	v34RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v20.schema.json"
+	v33DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V33"
+	v33RegistryID           = contract.CommandSourceRegistryV18ID
+	v33CommandRowID         = "e6878995da3950409586e6ef1101555379fb3870eb597af9a34642534cf7783c"
+	v33RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v19.schema.json"
+	v32DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V32"
+	v32RegistryID           = contract.CommandSourceRegistryV17ID
+	v32CommandRowID         = "958fb2cbe9f934744aeae6187a53e934c68b6423797004e9b6f94f551d5e414d"
+	v32RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v18.schema.json"
+	v31DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V31"
+	v31RegistryID           = contract.CommandSourceRegistryV16ID
+	v31CommandRowID         = "b02d85e65bc7966d74025ba3d686b2febd56b01aae05df0bbbd5e8574c027cbd"
+	v31RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v17.schema.json"
+	v30DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V30"
+	v30RegistryID           = contract.CommandSourceRegistryV15ID
+	v30CommandRowID         = "b59248708d03b4343a154accfb2b15ebf7bc097b65fd6b6990d9e0ab69172462"
+	v30RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v16.schema.json"
+	v29DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V29"
+	v29RegistryID           = contract.CommandSourceRegistryV14ID
+	v29CommandRowID         = "4e1610033cf8c8589f43e3cbc6fcaf51488048ee13cfca1416850960f1c9a5ef"
+	v29RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v15.schema.json"
+	v28DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V28"
+	v28RegistryID           = contract.CommandSourceRegistryV13ID
+	v28CommandRowID         = "42574f1f556b19cabdd3fa23d4fbb6d9d6d5274ac7e5375fde99855508bc707b"
+	v28RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v14.schema.json"
+	v27DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V27"
+	v27RegistryID           = contract.CommandSourceRegistryV12ID
+	v27CommandRowID         = "065ee0e87f71fe1e06dd095132b46e1a71f4993e77ca189d4d355cd09e39a6c3"
+	v27RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v13.schema.json"
+	v26DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V26"
+	v26RegistryID           = contract.CommandSourceRegistryV11ID
+	v26CommandRowID         = "e5db740eecec8cc97ecdd2d9deef837413ea30911a6a345d13f2b9eaddc8e3e3"
+	v26RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v12.schema.json"
+	v25DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V25"
+	v25RegistryID           = contract.CommandSourceRegistryV10ID
+	v25CommandRowID         = "7afeaf233f0b806a917373691beee9d2323d0479ecf144080a1114e1d1aa6072"
+	v25RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v11.schema.json"
+	v24DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V24"
+	v24RegistryID           = contract.CommandSourceRegistryV9ID
+	v24CommandRowID         = "463d1b42db8c0e4d78a5c21a75117b8854a6fddf745064d6fa30e697301fe64d"
+	v24RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v10.schema.json"
+	v23DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V23"
+	v23RegistryID           = contract.CommandSourceRegistryV8ID
+	v23CommandRowID         = "9b0ded5a8b177fbd3b086f5c0384b75be922175cca19080379ad361bcf59fc75"
+	v23RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v9.schema.json"
+	v22DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V22"
+	v22RegistryID           = contract.CommandSourceRegistryV7ID
+	v22CommandRowID         = "957112cbb380597bee0203f6b258c2d2732c6862a6a305a22ed8a46e4b9d3950"
+	v22RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v8.schema.json"
+	v21DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V21"
+	v21RegistryID           = contract.CommandSourceRegistryV6ID
+	v21CommandRowID         = "0338dd6d268f67421ce619c48484fc2a893da29041249ea99a90d830c63dfe84"
+	v21RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v7.schema.json"
+	v20DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V20"
+	v20RegistryID           = contract.CommandSourceRegistryV5ID
+	v20CommandRowID         = "8cbda0f07447fac7b32ef2349c0eb0ddbe88667540a60836feca8740b8bec759"
+	v20RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v6.schema.json"
+	v18DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V18"
+	v18RegistryID           = contract.CommandSourceRegistryV4ID
+	v18CommandRowID         = "f36f33bdc971a9d0fe4db57339c4e8d6c9477095402f700d23fa31d8c9147dfb"
+	v18RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v5.schema.json"
+	v16DecisionID           = "TD-010F-A8-PRODUCT-CAPSULE-V16"
+	v16RegistryID           = contract.CommandSourceRegistryV3ID
+	v16CommandRowID         = "2e2ee7a8176e24709d1ee0c7e4d222c9d2f1189dca04bec61a571b8181f583ed"
+	v16RecipeSchema         = releaseSchemaPrefix + "native-bootstrap-recipe.v4.schema.json"
+	legacyDecisionID        = "TD-010F-A8-PRODUCT-CAPSULE-V14"
+	legacyRegistryID        = "98e9b73ffa16db58eeebad79f22abbda8bc1f17641d3b31f12b4475e3da35439"
+	legacyCommandRowID      = "c42d53e8888a04ac9a100c51162b54777505229193c535678a2e0911a3970d1a"
+	legacyRecipeSchema      = releaseSchemaPrefix + "native-bootstrap-recipe.v3.schema.json"
+	recipeByteLimit         = 256 << 20
+	trustByteLimit          = 16 << 20
+	aggregateByteLimit      = uint64(68719476736)
+	dynamicPEP740MaxBytes   = uint64(16 << 20)
+	markupSafePEP740CoreSHA = "9a5673890f36887ec0f26e7d3875fcdd7f53e96519ab1f0f9556cd7d3f8e911b"
+	packagingPEP740CoreSHA  = "bba2287b34d7d9b4f5adce5bb0d8179d53a0d50d9abf17f57f76d82e1eede212"
+	frozenCABytes           = 185859
+	frozenCASHA256          = "d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5"
+	frozenDebianKeyLen      = 55918
+	frozenDebianKeySHA      = "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
+	sourceCaptureUserAgent  = "Tetra-Native-Source-Capture/1.0"
+	frozenInReleaseLen      = 151075
+	frozenInReleaseSHA      = "77737fa4b34f2693e982cc9ee35736816c35a7778fc2d326cc1bbf5b301fe1aa"
+	debianSignerOne         = "4CB50190207B4758A3F73A796ED0E7B82643E131"
+	debianSignerTwo         = "4D64FEC119C2029067D6E791F8D2585B8783D481"
+	oTmpfile                = 0x410000
+	atEmptyPath             = 0x1000
+	fGetSeals               = 1034
+	fSealSeal               = 0x0001
+	fSealShrink             = 0x0002
+	fSealGrow               = 0x0004
+	fSealWrite              = 0x0008
 )
 
 type options struct {
@@ -338,6 +520,402 @@ func parseRecipe(raw []byte) (recipeModel, error) {
 		authority = recipeAuthority{
 			decisionID: decisionID, registryID: commandRegistryID,
 			commandRowID:   commandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v47",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v48",
+			planDecisionID: decisionID, planGeneration: 45,
+			executableTopology: true,
+		}
+	case v61RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v61DecisionID, registryID: v61RegistryID,
+			commandRowID:   v61CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v46",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v47",
+			planDecisionID: v61DecisionID, planGeneration: 44,
+			executableTopology: true,
+		}
+	case v60RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v60DecisionID, registryID: v60RegistryID,
+			commandRowID:   v60CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v45",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v46",
+			planDecisionID: v60DecisionID, planGeneration: 43,
+			executableTopology: true,
+		}
+	case v59RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v59DecisionID, registryID: v59RegistryID,
+			commandRowID:   v59CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v44",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v45",
+			planDecisionID: v59DecisionID, planGeneration: 42,
+			executableTopology: true,
+		}
+	case v58RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v58DecisionID, registryID: v58RegistryID,
+			commandRowID:   v58CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v43",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v44",
+			planDecisionID: v58DecisionID, planGeneration: 41,
+			executableTopology: true,
+		}
+	case v57RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v57DecisionID, registryID: v57RegistryID,
+			commandRowID:   v57CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v42",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v43",
+			planDecisionID: v57DecisionID, planGeneration: 40,
+			executableTopology: true,
+		}
+	case v56RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v56DecisionID, registryID: v56RegistryID,
+			commandRowID:   v56CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v41",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v42",
+			planDecisionID: v56DecisionID, planGeneration: 39,
+			executableTopology: true,
+		}
+	case v55RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v55DecisionID, registryID: v55RegistryID,
+			commandRowID:   v55CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v40",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v41",
+			planDecisionID: v55DecisionID, planGeneration: 38,
+			executableTopology: true,
+		}
+	case v54RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v54DecisionID, registryID: v54RegistryID,
+			commandRowID:   v54CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v39",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v40",
+			planDecisionID: v54DecisionID, planGeneration: 37,
+			executableTopology: true,
+		}
+	case v53RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v53DecisionID, registryID: v53RegistryID,
+			commandRowID:   v53CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v38",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v39",
+			planDecisionID: v53DecisionID, planGeneration: 36,
+			executableTopology: true,
+		}
+	case v52RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v52DecisionID, registryID: v52RegistryID,
+			commandRowID:   v52CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v37",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v38",
+			planDecisionID: v52DecisionID, planGeneration: 35,
+			executableTopology: true,
+		}
+	case v51RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v51DecisionID, registryID: v51RegistryID,
+			commandRowID:   v51CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v36",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v37",
+			planDecisionID: v51DecisionID, planGeneration: 34,
+			executableTopology: true,
+		}
+	case v50RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v50DecisionID, registryID: v50RegistryID,
+			commandRowID:   v50CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v35",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v36",
+			planDecisionID: v50DecisionID, planGeneration: 33,
+			executableTopology: true,
+		}
+	case v49RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v49DecisionID, registryID: v49RegistryID,
+			commandRowID:   v49CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v34",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v35",
+			planDecisionID: v49DecisionID, planGeneration: 32,
+			executableTopology: true,
+		}
+	case v48RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v48DecisionID, registryID: v48RegistryID,
+			commandRowID:   v48CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v33",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v34",
+			planDecisionID: v48DecisionID, planGeneration: 31,
+			executableTopology: true,
+		}
+	case v47RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v47DecisionID, registryID: v47RegistryID,
+			commandRowID:   v47CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v32",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v33",
+			planDecisionID: v47DecisionID, planGeneration: 30,
+			executableTopology: true,
+		}
+	case v46RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v46DecisionID, registryID: v46RegistryID,
+			commandRowID:   v46CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v31",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v32",
+			planDecisionID: v46DecisionID, planGeneration: 29,
+			executableTopology: true,
+		}
+	case v45RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v45DecisionID, registryID: v45RegistryID,
+			commandRowID:   v45CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v30",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v31",
+			planDecisionID: v45DecisionID, planGeneration: 28,
+			executableTopology: true,
+		}
+	case v44RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v44DecisionID, registryID: v44RegistryID,
+			commandRowID:   v44CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v29",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v30",
+			planDecisionID: v44DecisionID, planGeneration: 27,
+			executableTopology: true,
+		}
+	case v43RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v43DecisionID, registryID: v43RegistryID,
+			commandRowID:   v43CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v28",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v29",
+			planDecisionID: v43DecisionID, planGeneration: 26,
+			executableTopology: true,
+		}
+	case v42RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v42DecisionID, registryID: v42RegistryID,
+			commandRowID:   v42CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v27",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v28",
+			planDecisionID: v42DecisionID, planGeneration: 25,
+			executableTopology: true,
+		}
+	case v41RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v41DecisionID, registryID: v41RegistryID,
+			commandRowID:   v41CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v26",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v27",
+			planDecisionID: v41DecisionID, planGeneration: 24,
+			executableTopology: true,
+		}
+	case v40RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v40DecisionID, registryID: v40RegistryID,
+			commandRowID:   v40CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v25",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v26",
+			planDecisionID: v40DecisionID, planGeneration: 23,
+			executableTopology: true,
+		}
+	case v39RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v39DecisionID, registryID: v39RegistryID,
+			commandRowID:   v39CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v24",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v25",
+			planDecisionID: v39DecisionID, planGeneration: 22,
+			executableTopology: true,
+		}
+	case v38RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v38DecisionID, registryID: v38RegistryID,
+			commandRowID:   v38CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v23",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v24",
+			planDecisionID: v38DecisionID, planGeneration: 21,
+			executableTopology: true,
+		}
+	case v37RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v37DecisionID, registryID: v37RegistryID,
+			commandRowID:   v37CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v22",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v23",
+			planDecisionID: v37DecisionID, planGeneration: 20,
+			executableTopology: true,
+		}
+	case v36RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v36DecisionID, registryID: v36RegistryID,
+			commandRowID:   v36CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v21",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v22",
+			planDecisionID: v36DecisionID, planGeneration: 19,
+			executableTopology: true,
+		}
+	case v35RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v35DecisionID, registryID: v35RegistryID,
+			commandRowID:   v35CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v20",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v21",
+			planDecisionID: v35DecisionID, planGeneration: 18,
+			executableTopology: true,
+		}
+	case v34RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v34DecisionID, registryID: v34RegistryID,
+			commandRowID:   v34CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v19",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v20",
+			planDecisionID: v34DecisionID, planGeneration: 17,
+			executableTopology: true,
+		}
+	case v33RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v33DecisionID, registryID: v33RegistryID,
+			commandRowID:   v33CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v18",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v19",
+			planDecisionID: v33DecisionID, planGeneration: 16,
+			executableTopology: true,
+		}
+	case v32RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v32DecisionID, registryID: v32RegistryID,
+			commandRowID:   v32CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v17",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v18",
+			planDecisionID: v32DecisionID, planGeneration: 15,
+			executableTopology: true,
+		}
+	case v31RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v31DecisionID, registryID: v31RegistryID,
+			commandRowID:   v31CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v16",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v17",
+			planDecisionID: v31DecisionID, planGeneration: 14,
+			executableTopology: true,
+		}
+	case v30RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v30DecisionID, registryID: v30RegistryID,
+			commandRowID:   v30CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v15",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v16",
+			planDecisionID: v30DecisionID, planGeneration: 13,
+			executableTopology: true,
+		}
+	case v29RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v29DecisionID, registryID: v29RegistryID,
+			commandRowID:   v29CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v14",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v15",
+			planDecisionID: v29DecisionID, planGeneration: 12,
+			executableTopology: true,
+		}
+	case v28RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v28DecisionID, registryID: v28RegistryID,
+			commandRowID:   v28CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v13",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v14",
+			planDecisionID: v28DecisionID, planGeneration: 11,
+			executableTopology: true,
+		}
+	case v27RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v27DecisionID, registryID: v27RegistryID,
+			commandRowID:   v27CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v12",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v13",
+			planDecisionID: v27DecisionID, planGeneration: 10,
+			executableTopology: true,
+		}
+	case v26RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v26DecisionID, registryID: v26RegistryID,
+			commandRowID:   v26CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v11",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v12",
+			planDecisionID: v26DecisionID, planGeneration: 9,
+			executableTopology: true,
+		}
+	case v25RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v25DecisionID, registryID: v25RegistryID,
+			commandRowID:   v25CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v10",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v11",
+			planDecisionID: v25DecisionID, planGeneration: 8,
+			executableTopology: true,
+		}
+	case v24RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v24DecisionID, registryID: v24RegistryID,
+			commandRowID:   v24CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v9",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v10",
+			planDecisionID: v24DecisionID, planGeneration: 7,
+			executableTopology: true,
+		}
+	case v23RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v23DecisionID, registryID: v23RegistryID,
+			commandRowID:   v23CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v8",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v9",
+			planDecisionID: v23DecisionID, planGeneration: 6,
+			executableTopology: true,
+		}
+	case v22RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v22DecisionID, registryID: v22RegistryID,
+			commandRowID:   v22CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v7",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v8",
+			planDecisionID: v22DecisionID, planGeneration: 5,
+			executableTopology: true,
+		}
+	case v21RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v21DecisionID, registryID: v21RegistryID,
+			commandRowID:   v21CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v6",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v7",
+			planDecisionID: v21DecisionID, planGeneration: 4,
+			executableTopology: true,
+		}
+	case v20RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v20DecisionID, registryID: v20RegistryID,
+			commandRowID:   v20CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v5",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v6",
+			planDecisionID: v20DecisionID, planGeneration: 3,
+			executableTopology: true,
+		}
+	case v18RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v18DecisionID, registryID: v18RegistryID,
+			commandRowID:   v18CommandRowID,
+			registryDomain: "tetra.release.native-command-source-registry.v4",
+			recipeDomain:   "tetra.release.native-bootstrap-recipe.v5",
+			planDecisionID: v18DecisionID, planGeneration: 2,
+			executableTopology: true,
+		}
+	case v16RecipeSchema:
+		authority = recipeAuthority{
+			decisionID: v16DecisionID, registryID: v16RegistryID,
+			commandRowID:   v16CommandRowID,
 			registryDomain: "tetra.release.native-command-source-registry.v3",
 			recipeDomain:   "tetra.release.native-bootstrap-recipe.v4",
 			planDecisionID: legacyDecisionID, planGeneration: 1,
@@ -472,7 +1050,9 @@ func validateAcquisitionPlan(
 			objectID("tetra.release.source-derivation-rule.v1", rule, "row_id") != stringValue(rule, "row_id") {
 			return nil, nil, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: derivation rule identity")
 		}
-		if err := validateDerivationParameters(expectedKinds[index], parameters, roots); err != nil {
+		if err := validateDerivationParameters(
+			expectedKinds[index], parameters, roots, expectedDecision,
+		); err != nil {
 			return nil, nil, fmt.Errorf("SOURCE_ROW_IDENTITY_MISMATCH: %w", err)
 		}
 		rules[index] = rule
@@ -483,7 +1063,31 @@ func validateAcquisitionPlan(
 	return literals, rules, nil
 }
 
-func validateDerivationParameters(kind string, rawParameters, rawRoots []any) error {
+func requiresDebianInReleaseRedirect(decision string) bool {
+	switch decision {
+	case decisionID, v61DecisionID, v60DecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID, v42DecisionID, v41DecisionID, v40DecisionID, v39DecisionID, v38DecisionID, v37DecisionID, v36DecisionID, v35DecisionID, v34DecisionID, v33DecisionID, v32DecisionID, v31DecisionID, v30DecisionID, v29DecisionID,
+		v28DecisionID, v27DecisionID, v26DecisionID, v25DecisionID,
+		v24DecisionID, v23DecisionID, v22DecisionID, v21DecisionID,
+		v20DecisionID, v18DecisionID:
+		return true
+	default:
+		return false
+	}
+}
+
+func requiresLiveBootstrapArchiveRoot(decision string) bool {
+	return decision == decisionID || decision == v61DecisionID || decision == v60DecisionID || decision == v59DecisionID
+}
+
+func requiresDebianPackageRedirect(decision string) bool {
+	return decision == decisionID || decision == v61DecisionID || decision == v60DecisionID
+}
+
+func validateDerivationParameters(
+	kind string,
+	rawParameters, rawRoots []any,
+	expectedDecision string,
+) error {
 	parameters := make(map[string]string, len(rawParameters))
 	for _, raw := range rawParameters {
 		value, ok := raw.(string)
@@ -504,6 +1108,17 @@ func validateDerivationParameters(kind string, rawParameters, rawRoots []any) er
 		"LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1": {"repository_source_id", "manifest_path", "steps_root", "cut_step", "mirror_origin", "mirror_policy"},
 		"NORMALIZED_GIT_ARCHIVE_V1":                  {"repository_source_id", "tag_ref", "tag_object", "tag_target", "commit", "commit_time_unix", "tree", "prefix", "output_source_id", "output_sha256", "project", "version"},
 	}[kind]
+	if kind == "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1" && requiresLiveBootstrapArchiveRoot(expectedDecision) {
+		required = append(required, "archive_root")
+	}
+	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
+		requiresDebianInReleaseRedirect(expectedDecision) {
+		required = append(required, "inrelease_redirect_status", "inrelease_terminal_path")
+	}
+	if kind == "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" &&
+		requiresDebianPackageRedirect(expectedDecision) {
+		required = append(required, "package_redirect_policy")
+	}
 	if len(parameters) != len(required) {
 		return errors.New("unknown or omitted derivation parameter")
 	}
@@ -526,10 +1141,25 @@ func validateDerivationParameters(kind string, rawParameters, rawRoots []any) er
 		if parameters["snapshot_origin"] != "https://snapshot.debian.org" || !strings.HasPrefix(parameters["snapshot_prefix"], "/archive/debian/") {
 			return errors.New("Debian snapshot authority mismatch")
 		}
+		inReleaseTerminal := "/file/736a99b8b096598d48c438eb356bd074fecfbf23/" +
+			"InRelease"
+		if requiresDebianInReleaseRedirect(expectedDecision) &&
+			(parameters["inrelease_redirect_status"] != "302" ||
+				parameters["inrelease_terminal_path"] != inReleaseTerminal) {
+			return errors.New("Debian InRelease redirect authority mismatch")
+		}
+		if requiresDebianPackageRedirect(expectedDecision) &&
+			parameters["package_redirect_policy"] != "EXACT_SNAPSHOT_FILE_SHA1_BASENAME_V1" {
+			return errors.New("Debian package redirect authority mismatch")
+		}
 	}
 	if kind == "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1" &&
 		(parameters["mirror_policy"] != "EXACT_HTTPS_CONTENT_MIRROR_V1" || parameters["mirror_origin"] != "https://live-bootstrap.stikonas.eu") {
 		return errors.New("live-bootstrap mirror authority mismatch")
+	}
+	if kind == "LIVE_BOOTSTRAP_REACHABLE_SOURCE_CLOSURE_V1" && requiresLiveBootstrapArchiveRoot(expectedDecision) &&
+		parameters["archive_root"] != liveBootstrapArchiveRoot {
+		return errors.New("live-bootstrap archive root authority mismatch")
 	}
 	if kind == "NORMALIZED_GIT_ARCHIVE_V1" {
 		commitTime, err := strconv.ParseInt(parameters["commit_time_unix"], 10, 64)
@@ -631,10 +1261,101 @@ func validateRecipeStaticClosure(
 		return err
 	}
 	if authority.executableTopology {
-		if err := contract.ValidateExecutableRecipeV4(
-			root, projectedSourceLock(sources, rules),
-		); err != nil {
-			return fmt.Errorf("executable recipe closure: %w", err)
+		var executableErr error
+		switch authority.decisionID {
+		case decisionID:
+			executableErr = contract.ValidateExecutableRecipeV48(root, projectedSourceLock(sources, rules))
+		case v61DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV47(root, projectedSourceLock(sources, rules))
+		case v60DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV46(root, projectedSourceLock(sources, rules))
+		case v59DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV45(root, projectedSourceLock(sources, rules))
+		case v58DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV44(root, projectedSourceLock(sources, rules))
+		case v57DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV43(root, projectedSourceLock(sources, rules))
+		case v56DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV42(root, projectedSourceLock(sources, rules))
+		case v55DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV41(root, projectedSourceLock(sources, rules))
+		case v54DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV40(root, projectedSourceLock(sources, rules))
+		case v53DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV39(root, projectedSourceLock(sources, rules))
+		case v52DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV38(root, projectedSourceLock(sources, rules))
+		case v51DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV37(root, projectedSourceLock(sources, rules))
+		case v50DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV36(root, projectedSourceLock(sources, rules))
+		case v49DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV35(root, projectedSourceLock(sources, rules))
+		case v48DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV34(root, projectedSourceLock(sources, rules))
+		case v47DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV33(root, projectedSourceLock(sources, rules))
+		case v46DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV32(root, projectedSourceLock(sources, rules))
+		case v45DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV31(root, projectedSourceLock(sources, rules))
+		case v44DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV30(root, projectedSourceLock(sources, rules))
+		case v43DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV29(root, projectedSourceLock(sources, rules))
+		case v42DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV28(root, projectedSourceLock(sources, rules))
+		case v41DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV27(root, projectedSourceLock(sources, rules))
+		case v40DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV26(root, projectedSourceLock(sources, rules))
+		case v39DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV25(root, projectedSourceLock(sources, rules))
+		case v38DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV24(root, projectedSourceLock(sources, rules))
+		case v37DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV23(root, projectedSourceLock(sources, rules))
+		case v36DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV22(root, projectedSourceLock(sources, rules))
+		case v35DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV21(root, projectedSourceLock(sources, rules))
+		case v34DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV20(root, projectedSourceLock(sources, rules))
+		case v33DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV19(root, projectedSourceLock(sources, rules))
+		case v32DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV18(root, projectedSourceLock(sources, rules))
+		case v31DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV17(root, projectedSourceLock(sources, rules))
+		case v30DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV16(root, projectedSourceLock(sources, rules))
+		case v29DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV15(root, projectedSourceLock(sources, rules))
+		case v28DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV14(root, projectedSourceLock(sources, rules))
+		case v27DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV13(root, projectedSourceLock(sources, rules))
+		case v26DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV12(root, projectedSourceLock(sources, rules))
+		case v25DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV11(root, projectedSourceLock(sources, rules))
+		case v24DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV10(root, projectedSourceLock(sources, rules))
+		case v23DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV9(root, projectedSourceLock(sources, rules))
+		case v22DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV8(root, projectedSourceLock(sources, rules))
+		case v21DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV7(root, projectedSourceLock(sources, rules))
+		case v20DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV6(root, projectedSourceLock(sources, rules))
+		case v18DecisionID:
+			executableErr = contract.ValidateExecutableRecipeV5(root, projectedSourceLock(sources, rules))
+		default:
+			executableErr = contract.ValidateExecutableRecipeV4(root, projectedSourceLock(sources, rules))
+		}
+		if executableErr != nil {
+			return fmt.Errorf("executable recipe closure: %w", executableErr)
 		}
 	} else {
 		commandRows, _ := arrayValue(root, "command_rows")
@@ -1061,7 +1782,11 @@ func parseSource(row map[string]any, index int) (sourceModel, error) {
 	gitValues := []string{stringValue(row, "tag_object"), stringValue(row, "peeled_commit"), stringValue(row, "tree")}
 	gitEmpty := gitValues[0] == "" && gitValues[1] == "" && gitValues[2] == ""
 	gitComplete := isHexWidth(gitValues[0], 40) && isHexWidth(gitValues[1], 40) && isHexWidth(gitValues[2], 40)
-	if !gitEmpty && !gitComplete {
+	directCommitComplete := gitValues[0] == "" &&
+		isHexWidth(gitValues[1], 40) && isHexWidth(gitValues[2], 40) &&
+		vcsRef == gitValues[1] &&
+		stringValue(row, "authentication_mode") == "WEBPKI_PLUS_COUNCIL_SHA256_AND_VCS"
+	if !gitEmpty && !gitComplete && !directCommitComplete {
 		return sourceModel{}, errors.New("SOURCE_ROW_IDENTITY_MISMATCH: mixed Git absence")
 	}
 	rawObjects, objectsOK := arrayValue(row, "authentication_objects")
@@ -1112,6 +1837,56 @@ func parseSource(row map[string]any, index int) (sourceModel, error) {
 	}, nil
 }
 
+func isDynamicPEP740Provenance(source sourceModel, object map[string]any) bool {
+	if source.authenticationMode != "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" {
+		return false
+	}
+	if stringValue(object, "kind") != "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" ||
+		stringValue(object, "origin") != "https://pypi.org" ||
+		mustUint(object, "bytes") != dynamicPEP740MaxBytes ||
+		stringValue(object, "verification_profile") != "PEP_740_DSSE_REKOR_FULCIO_CT_STABLE_CORE_V1" {
+		return false
+	}
+	switch source.sourceID {
+	case "SL-MARKUPSAFE-3_0_3":
+		return source.expectedBytes == 80313 &&
+			source.expectedSHA256 == "722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698" &&
+			stringValue(object, "object_id") == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
+			stringValue(object, "path") == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
+			stringValue(object, "sha256") == markupSafePEP740CoreSHA
+	case "SL-PACKAGING-26_2":
+		return source.expectedBytes == 228134 &&
+			source.expectedSHA256 == "ff452ff5a3e828ce110190feff1178bb1f2ea2281fa2075aadb987c2fb221661" &&
+			stringValue(object, "object_id") == "AUTH-PACKAGING-26_2-PROVENANCE" &&
+			stringValue(object, "path") == "/integrity/packaging/26.2/packaging-26.2.tar.gz/provenance" &&
+			stringValue(object, "sha256") == packagingPEP740CoreSHA
+	default:
+		return false
+	}
+}
+
+func isDynamicPEP740DownloadTuple(
+	sourceID, objectIDValue, kind, origin, urlPath, expectedSHA string,
+	expectedBytes uint64,
+) bool {
+	if kind != "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" ||
+		origin != "https://pypi.org" || expectedBytes != dynamicPEP740MaxBytes {
+		return false
+	}
+	switch sourceID {
+	case "SL-MARKUPSAFE-3_0_3":
+		return objectIDValue == "AUTH-MARKUPSAFE-3_0_3-PROVENANCE" &&
+			urlPath == "/integrity/MarkupSafe/3.0.3/markupsafe-3.0.3.tar.gz/provenance" &&
+			expectedSHA == markupSafePEP740CoreSHA
+	case "SL-PACKAGING-26_2":
+		return objectIDValue == "AUTH-PACKAGING-26_2-PROVENANCE" &&
+			urlPath == "/integrity/packaging/26.2/packaging-26.2.tar.gz/provenance" &&
+			expectedSHA == packagingPEP740CoreSHA
+	default:
+		return false
+	}
+}
+
 func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, keyring []byte) ([]stagedObject, []map[string]any, map[string]any, error) {
 	if len(caBundle) != frozenCABytes || digestBytes(caBundle) != frozenCASHA256 {
 		return nil, nil, nil, classifiedError{"SOURCE_ATTESTATION_INVALID", errors.New("frozen CA bundle identity mismatch")}
@@ -1130,10 +1905,15 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 	byDigest := make(map[string]int)
 	var aggregate uint64
 	var rustSignature map[string]any
+	inReleaseTerminal, inReleaseRedirects, err := debianInReleaseRedirect(recipe)
+	if err != nil {
+		return nil, nil, nil, classifiedError{"SOURCE_ROW_IDENTITY_MISMATCH", err}
+	}
 	for _, source := range recipe.sources {
 		for _, object := range source.authenticationObjects {
 			digest := stringValue(object, "sha256")
 			expectedBytes, _ := uintValue(object, "bytes", 0, aggregateByteLimit)
+			dynamicPEP740 := isDynamicPEP740Provenance(source, object)
 			if source.authenticationMode == "GIT_SMART_HTTP_COMMIT_TREE_V1" && digest == source.expectedSHA256 {
 				continue
 			}
@@ -1156,26 +1936,34 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 			} else {
 				var terminalHost, terminalPath string
 				var redirectRows []any
-				if digest == source.expectedSHA256 {
+				if stringValue(object, "object_id") == "AUTH-DEBIAN-BOOKWORM-INRELEASE" {
+					terminalHost, terminalPath = "snapshot.debian.org", inReleaseTerminal
+					redirectRows = inReleaseRedirects
+				} else if waylandHost, waylandPath, waylandRows, ok := waylandSignatureRedirect(
+					recipe.decisionID, source, object,
+				); ok {
+					terminalHost, terminalPath, redirectRows = waylandHost, waylandPath, waylandRows
+				} else if digest == source.expectedSHA256 {
 					terminalHost, terminalPath = source.terminalHost, source.terminalPath
 					redirectRows = source.value["redirects"].([]any)
 				}
-				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, source.sourceID,
+				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, recipe.decisionID, source.sourceID,
 					stringValue(object, "object_id"), stringValue(object, "kind"),
-					stringValue(object, "origin"), stringValue(object, "path"), terminalHost, terminalPath, expectedBytes, digest, redirectRows)
+					stringValue(object, "origin"), stringValue(object, "path"), terminalHost, terminalPath,
+					dynamicPEP740, expectedBytes, digest, redirectRows)
 			}
 			if err != nil {
 				return staged, observations, nil, classifyCaptureError(source, object, err)
 			}
-			for _, row := range rows {
-				row["ordinal"] = len(observations)
-				row["attempt"] = len(observations)
-				row["row_id"] = objectID("tetra.release.transport-observation-row.v1", row, "row_id")
-				observations = append(observations, row)
-			}
+			normalizeSourceArchiveStage(source, digest, &stage)
+			observations = appendTransportObservations(observations, rows)
 			byDigest[digest] = len(staged)
 			staged = append(staged, stage)
-			aggregate += expectedBytes
+			if dynamicPEP740 {
+				aggregate += stage.bytes
+			} else {
+				aggregate += expectedBytes
+			}
 			if stringValue(object, "object_id") == "AUTH-RUST-1971-SIGNATURE" {
 				rustSignature = object
 			}
@@ -1199,19 +1987,14 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 					stage, err = stageBytes(o.casRootFD, raw, source.sourceID, source.sourceID, "SOURCE_ARCHIVE")
 				}
 			} else {
-				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, source.sourceID,
+				stage, rows, err = downloadExpected(ctx, o.casRootFD, roots, recipe.decisionID, source.sourceID,
 					source.sourceID, "SOURCE_ARCHIVE", source.origin, source.path,
-					source.terminalHost, source.terminalPath, source.expectedBytes, source.expectedSHA256, source.value["redirects"].([]any))
+					source.terminalHost, source.terminalPath, false, source.expectedBytes, source.expectedSHA256, source.value["redirects"].([]any))
 			}
 			if err != nil {
 				return staged, observations, nil, classifyCaptureError(source, nil, err)
 			}
-			for _, row := range rows {
-				row["ordinal"] = len(observations)
-				row["attempt"] = len(observations)
-				row["row_id"] = objectID("tetra.release.transport-observation-row.v1", row, "row_id")
-				observations = append(observations, row)
-			}
+			observations = appendTransportObservations(observations, rows)
 			mainIndex = len(staged)
 			byDigest[source.expectedSHA256] = mainIndex
 			staged = append(staged, stage)
@@ -1234,6 +2017,125 @@ func captureAll(ctx context.Context, o options, recipe *recipeModel, caBundle, k
 		return staged, observations, nil, classifiedError{"RUST_MANIFEST_SIGNATURE_INVALID", errors.New("terminal Rust signature object absent")}
 	}
 	return staged, observations, rustSignature, nil
+}
+
+func normalizeSourceArchiveStage(source sourceModel, digest string, stage *stagedObject) {
+	if digest == source.expectedSHA256 {
+		stage.kind = "SOURCE_ARCHIVE"
+	}
+}
+
+func appendTransportObservations(observations, rows []map[string]any) []map[string]any {
+	for _, row := range rows {
+		index := json.Number(strconv.Itoa(len(observations)))
+		row["ordinal"] = index
+		row["attempt"] = index
+		row["row_id"] = objectID("tetra.release.transport-observation-row.v1", row, "row_id")
+		observations = append(observations, row)
+	}
+	return observations
+}
+
+func waylandSignatureRedirect(
+	decision string, source sourceModel, object map[string]any,
+) (string, string, []any, bool) {
+	const (
+		protocolsSignaturePath = "/wayland/wayland-protocols/-/releases/1.49/downloads/wayland-protocols-1.49.tar.xz.sig"
+		protocolsFirstPath     = "/-/project/2891/uploads/2eef3050ed35526c58d0d361f7b822b2/wayland-protocols-1.49.tar.xz.sig"
+		protocolsTerminalPath  = "/fdo-gitlab-uploads/%40hashed/09/c2/09c2a7bba8d858ad8cdcef6f5376da964432a866098797690c22fd25468a560f/2eef3050ed35526c58d0d361f7b822b2/wayland-protocols-1.49.tar.xz.sig"
+		signaturePath          = "/wayland/wayland/-/releases/1.25.0/downloads/wayland-1.25.0.tar.xz.sig"
+		firstPath              = "/-/project/121/uploads/3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig"
+		terminalPath           = "/fdo-gitlab-uploads/%40hashed/89/aa/89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig"
+	)
+	objectBytes, bytesOK := uintValue(object, "bytes", 566, 566)
+	if source.sourceID == "SL-WAYLAND-PROTOCOLS-1_49" &&
+		stringValue(object, "object_id") == "SIG-WAYLAND-PROTOCOLS-1_49" &&
+		stringValue(object, "kind") == "SIGNATURE" &&
+		stringValue(object, "origin") == "https://gitlab.freedesktop.org" &&
+		stringValue(object, "path") == protocolsSignaturePath && bytesOK && objectBytes == 566 &&
+		stringValue(object, "sha256") == "b7ac08d3dc5ac88f7a29d4031b725f48dccd29d35f790a5f1de9b905d849bf3f" {
+		first := map[string]any{
+			"ordinal":          json.Number("0"),
+			"status":           json.Number("302"),
+			"source_host":      "gitlab.freedesktop.org",
+			"destination_host": "gitlab.freedesktop.org",
+			"destination_path": protocolsFirstPath,
+		}
+		switch decision {
+		case decisionID, v61DecisionID, v60DecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID:
+			return "fsn1.your-objectstorage.com", protocolsTerminalPath, []any{first, map[string]any{
+				"ordinal":          json.Number("1"),
+				"status":           json.Number("302"),
+				"source_host":      "gitlab.freedesktop.org",
+				"destination_host": "fsn1.your-objectstorage.com",
+				"destination_path": protocolsTerminalPath,
+			}}, true
+		case v50DecisionID:
+			return "gitlab.freedesktop.org", protocolsFirstPath, []any{first}, true
+		default:
+			return "", "", nil, false
+		}
+	}
+	if source.sourceID != "SL-WAYLAND-1_25" ||
+		stringValue(object, "object_id") != "SIG-WAYLAND-1_25" ||
+		stringValue(object, "kind") != "SIGNATURE" ||
+		stringValue(object, "origin") != "https://gitlab.freedesktop.org" ||
+		stringValue(object, "path") != signaturePath || !bytesOK || objectBytes != 566 ||
+		stringValue(object, "sha256") != "2a951bebd73ebe55e202cfaecd64c07b2665dc25a00cba7629fda3d7e91c0e6f" {
+		return "", "", nil, false
+	}
+	first := map[string]any{
+		"ordinal":          json.Number("0"),
+		"status":           json.Number("302"),
+		"source_host":      "gitlab.freedesktop.org",
+		"destination_host": "gitlab.freedesktop.org",
+		"destination_path": firstPath,
+	}
+	switch decision {
+	case decisionID, v61DecisionID, v60DecisionID, v59DecisionID, v58DecisionID, v57DecisionID, v56DecisionID, v55DecisionID, v54DecisionID, v53DecisionID, v52DecisionID, v51DecisionID, v50DecisionID, v49DecisionID, v48DecisionID, v47DecisionID, v46DecisionID, v45DecisionID, v44DecisionID, v43DecisionID:
+		return "fsn1.your-objectstorage.com", terminalPath, []any{first, map[string]any{
+			"ordinal":          json.Number("1"),
+			"status":           json.Number("302"),
+			"source_host":      "gitlab.freedesktop.org",
+			"destination_host": "fsn1.your-objectstorage.com",
+			"destination_path": terminalPath,
+		}}, true
+	case v42DecisionID:
+		return "gitlab.freedesktop.org", firstPath, []any{first}, true
+	default:
+		return "", "", nil, false
+	}
+}
+
+func debianInReleaseRedirect(recipe *recipeModel) (string, []any, error) {
+	for _, rule := range recipe.rules {
+		if stringValue(rule, "kind") != "DEBIAN_SIGNED_DEPENDENCY_CLOSURE_V1" {
+			continue
+		}
+		rawParameters, ok := arrayValue(rule, "parameters")
+		if !ok {
+			return "", nil, errors.New("Debian derivation parameters absent")
+		}
+		parameters := make(map[string]string, len(rawParameters))
+		for _, raw := range rawParameters {
+			value, valueOK := raw.(string)
+			name, parameter, found := strings.Cut(value, "=")
+			if !valueOK || !found || name == "" || parameter == "" {
+				return "", nil, errors.New("Debian derivation parameter invalid")
+			}
+			parameters[name] = parameter
+		}
+		terminal := parameters["inrelease_terminal_path"]
+		if parameters["inrelease_redirect_status"] != "302" ||
+			terminal != "/file/736a99b8b096598d48c438eb356bd074fecfbf23/InRelease" {
+			return "", nil, errors.New("Debian InRelease redirect authority absent")
+		}
+		return terminal, []any{map[string]any{
+			"status": json.Number("302"), "source_host": "snapshot.debian.org",
+			"destination_host": "snapshot.debian.org", "destination_path": terminal,
+		}}, nil
+	}
+	return "", nil, errors.New("Debian derivation rule absent")
 }
 
 func requireSourceArchiveStage(source sourceModel, staged []stagedObject, byDigest map[string]int) error {
@@ -1271,7 +2173,17 @@ func classifyCaptureError(source sourceModel, object map[string]any, err error) 
 func verifyAuthentication(source sourceModel, staged []stagedObject, byDigest map[string]int, keyring []byte) error {
 	for _, object := range source.authenticationObjects {
 		index, ok := byDigest[stringValue(object, "sha256")]
-		if !ok || staged[index].bytes != mustUint(object, "bytes") {
+		if !ok {
+			return errors.New("authentication object missing")
+		}
+		if isDynamicPEP740Provenance(source, object) {
+			if staged[index].bytes == 0 || staged[index].bytes > mustUint(object, "bytes") ||
+				staged[index].kind != "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" {
+				return errors.New("bounded PEP 740 provenance object missing")
+			}
+			continue
+		}
+		if staged[index].bytes != mustUint(object, "bytes") {
 			return errors.New("authentication object missing")
 		}
 	}
@@ -1313,11 +2225,12 @@ func verifyWebPKIProfile(source sourceModel, staged []stagedObject, byDigest map
 	if !ok || main.bytes != source.expectedBytes {
 		return errors.New("WebPKI source object mismatch")
 	}
-	requireVCS, requireSelected := false, false
+	requireVCS, requireSelected, requireDualUpstreamCommit := false, false, false
 	switch source.authenticationMode {
 	case "WEBPKI_PLUS_COUNCIL_SHA256":
-	case "WEBPKI_PLUS_COUNCIL_SHA256_AND_DUAL_UPSTREAM_COMMIT",
-		"WEBPKI_PLUS_COUNCIL_SHA256_AND_VCS":
+	case "WEBPKI_PLUS_COUNCIL_SHA256_AND_DUAL_UPSTREAM_COMMIT":
+		requireDualUpstreamCommit = true
+	case "WEBPKI_PLUS_COUNCIL_SHA256_AND_VCS":
 		requireVCS = true
 	case "WEBPKI_PLUS_COUNCIL_SHA256_AND_ANNOTATED_TAG_RELEASE_ASSET_TREE":
 		requireVCS, requireSelected = true, true
@@ -1329,6 +2242,23 @@ func verifyWebPKIProfile(source sourceModel, staged []stagedObject, byDigest map
 			if stringValue(source.value, key) == "" {
 				return fmt.Errorf("WebPKI VCS identity missing: %s", key)
 			}
+		}
+	}
+	if requireDualUpstreamCommit {
+		vcsRepository := stringValue(source.value, "vcs_repository")
+		commit := stringValue(source.value, "vcs_ref")
+		vcsURL, vcsErr := url.Parse(vcsRepository)
+		archiveURL, archiveErr := url.Parse(source.origin)
+		if vcsErr != nil || archiveErr != nil || !validHTTPSLocator(vcsRepository) ||
+			!validHTTPSOrigin(source.origin) ||
+			vcsURL.Hostname() == "" || strings.EqualFold(vcsURL.Hostname(), archiveURL.Hostname()) ||
+			!isHexWidth(commit, 40) ||
+			stringValue(source.value, "tag_object") != "" ||
+			stringValue(source.value, "peeled_commit") != "" ||
+			stringValue(source.value, "tree") != "" ||
+			!strings.HasSuffix(source.path, "/"+commit+".tar.gz") ||
+			!strings.HasSuffix(source.terminalPath, "/"+commit) {
+			return errors.New("WebPKI dual-upstream commit identity invalid")
 		}
 	}
 	if requireSelected {
@@ -1643,7 +2573,7 @@ func verifyPEP740Provenance(source sourceModel, staged []stagedObject, byDigest 
 	identityText := ""
 	for _, object := range source.authenticationObjects {
 		switch stringValue(object, "kind") {
-		case "PEP_740_PROVENANCE":
+		case "PEP_740_PROVENANCE", "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF":
 			if provenanceObject != nil {
 				return errors.New("duplicate PEP 740 provenance object")
 			}
@@ -1686,6 +2616,15 @@ func verifyPEP740Provenance(source sourceModel, staged []stagedObject, byDigest 
 	}
 	if _, err := canonicalJSON(provenanceRaw, 16<<20); err != nil {
 		return errors.New("PEP 740 provenance JSON invalid")
+	}
+	if stringValue(provenanceObject, "kind") == "PEP_740_PROVENANCE_DYNAMIC_INCLUSION_PROOF" {
+		if !isDynamicPEP740Provenance(source, provenanceObject) {
+			return errors.New("bounded PEP 740 provenance authority mismatch")
+		}
+		stableCore, err := pep740StableCoreSHA256(provenanceRaw)
+		if err != nil || stableCore != stringValue(provenanceObject, "sha256") {
+			return errors.New("PEP 740 stable core digest mismatch")
+		}
 	}
 	trustRaw, err := readStage(trustStage.file, 4<<20)
 	if err != nil {
@@ -1774,6 +2713,50 @@ func verifyPEP740Provenance(source sourceModel, staged []stagedObject, byDigest 
 		return err
 	}
 	return nil
+}
+
+func pep740StableCoreSHA256(raw []byte) (string, error) {
+	root, err := decodeObject(raw)
+	if err != nil {
+		return "", errors.New("PEP 740 stable core envelope invalid")
+	}
+	bundles, ok := arrayValue(root, "attestation_bundles")
+	if !ok || len(bundles) != 1 {
+		return "", errors.New("PEP 740 stable core bundle cardinality")
+	}
+	bundle, ok := bundles[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core bundle invalid")
+	}
+	attestations, ok := arrayValue(bundle, "attestations")
+	if !ok || len(attestations) != 1 {
+		return "", errors.New("PEP 740 stable core attestation cardinality")
+	}
+	attestation, ok := attestations[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core attestation invalid")
+	}
+	verification, ok := mapValue(attestation, "verification_material")
+	if !ok {
+		return "", errors.New("PEP 740 stable core verification material absent")
+	}
+	entries, ok := arrayValue(verification, "transparency_entries")
+	if !ok || len(entries) != 1 {
+		return "", errors.New("PEP 740 stable core transparency cardinality")
+	}
+	entry, ok := entries[0].(map[string]any)
+	if !ok {
+		return "", errors.New("PEP 740 stable core transparency entry invalid")
+	}
+	if _, ok := entry["inclusionProof"]; !ok {
+		return "", errors.New("PEP 740 stable core inclusion proof absent")
+	}
+	delete(entry, "inclusionProof")
+	core, err := canonicalValue(root)
+	if err != nil {
+		return "", errors.New("PEP 740 stable core canonicalization invalid")
+	}
+	return digestBytes(core), nil
 }
 
 func parsePEP740Identity(value string) (pep740Identity, error) {
@@ -2264,13 +3247,522 @@ func verifyPublicSignature(publicKey any, message, signature []byte) bool {
 	}
 }
 
+func httpTerminalIdentityMismatchError(
+	sourceID, objectIDValue string,
+	redirectOrdinal, expectedRedirectCount, statusCode int,
+	requestURL *url.URL,
+) error {
+	return fmt.Errorf(
+		"HTTP terminal identity mismatch: source_id=%s object_id=%s "+
+			"redirect_ordinal=%d expected_redirect_count=%d status=%d terminal=%s",
+		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode,
+		sanitizedHTTPURLIdentity(requestURL),
+	)
+}
+
+func sanitizedHTTPURLIdentity(value *url.URL) string {
+	if value == nil {
+		return "<absent>"
+	}
+	return value.Scheme + "://" + value.Host + value.EscapedPath()
+}
+
+func httpUnlistedRedirectError(
+	sourceID, objectIDValue string,
+	redirectOrdinal, expectedRedirectCount, statusCode int,
+	requestURL, destinationURL *url.URL,
+) error {
+	return fmt.Errorf(
+		"HTTP unlisted redirect: source_id=%s object_id=%s "+
+			"redirect_ordinal=%d expected_redirect_count=%d status=%d source=%s destination=%s",
+		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode,
+		sanitizedHTTPURLIdentity(requestURL), sanitizedHTTPURLIdentity(destinationURL),
+	)
+}
+
+func httpListedRedirectMismatchError(
+	sourceID, objectIDValue string,
+	redirectOrdinal, expectedRedirectCount, statusCode int,
+	requestURL, destinationURL *url.URL,
+	expected map[string]any,
+) error {
+	return httpListedRedirectMismatchErrorForDecision(
+		decisionID, sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount,
+		statusCode, requestURL, destinationURL, expected,
+	)
+}
+
+func httpListedRedirectMismatchErrorForDecision(
+	authorityDecisionID, sourceID, objectIDValue string,
+	redirectOrdinal, expectedRedirectCount, statusCode int,
+	requestURL, destinationURL *url.URL,
+	expected map[string]any,
+) error {
+	queryShape := describeRedirectQueryForDecision(authorityDecisionID, destinationURL)
+	signatureQueryDiagnostic := waylandSignatureResponseOverrideQueryDiagnostic(
+		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode,
+		requestURL, destinationURL,
+	)
+	return fmt.Errorf(
+		"HTTP listed redirect identity mismatch: source_id=%s object_id=%s "+
+			"redirect_ordinal=%d expected_redirect_count=%d status=%d "+
+			"source=%s destination=%s expected_status=%d expected_source_host=%s "+
+			"expected_destination_host=%s expected_destination_path=%s "+
+			"destination_userinfo_present=%t destination_fragment_present=%t "+
+			"destination_query_present=%t destination_query_profile=%s "+
+			"destination_query_pair_count=%d destination_query_key_count=%d "+
+			"destination_query_key_set_sha256=%s%s",
+		sourceID, objectIDValue, redirectOrdinal, expectedRedirectCount, statusCode,
+		sanitizedHTTPURLIdentity(requestURL), sanitizedHTTPURLIdentity(destinationURL),
+		mustUint(expected, "status"), stringValue(expected, "source_host"),
+		stringValue(expected, "destination_host"), stringValue(expected, "destination_path"),
+		destinationURL != nil && destinationURL.User != nil,
+		destinationURL != nil && destinationURL.Fragment != "",
+		queryShape.present, queryShape.profile, queryShape.pairCount,
+		queryShape.keyCount, queryShape.keySetSHA256, signatureQueryDiagnostic,
+	)
+}
+
+type redirectQueryShape struct {
+	present      bool
+	profile      string
+	pairCount    int
+	keyCount     int
+	keySetSHA256 string
+}
+
+const (
+	waylandArchiveObjectStoragePath = "/fdo-gitlab-uploads/%40hashed/89/aa/" +
+		"89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/" +
+		"188c2b7990519dc7c24e3a474a18d3a0/wayland-1.25.0.tar.xz"
+	waylandSignatureUploadPath = "/-/project/121/uploads/" +
+		"3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig"
+	waylandSignatureObjectStoragePath = "/fdo-gitlab-uploads/%40hashed/89/aa/" +
+		"89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/" +
+		"3adc293987ec20e30e523a705a8ddeed/wayland-1.25.0.tar.xz.sig"
+	waylandProtocolsUploadPath = "/-/project/2891/uploads/" +
+		"7ed597f0cad076a17fe36f8860596f8c/wayland-protocols-1.49.tar.xz"
+	waylandProtocolsObjectStoragePath = "/fdo-gitlab-uploads/%40hashed/09/c2/" +
+		"09c2a7bba8d858ad8cdcef6f5376da964432a866098797690c22fd25468a560f/" +
+		"7ed597f0cad076a17fe36f8860596f8c/wayland-protocols-1.49.tar.xz"
+	waylandProtocolsSignatureUploadPath = "/-/project/2891/uploads/" +
+		"2eef3050ed35526c58d0d361f7b822b2/wayland-protocols-1.49.tar.xz.sig"
+	waylandProtocolsSignatureObjectStoragePath = "/fdo-gitlab-uploads/%40hashed/09/c2/" +
+		"09c2a7bba8d858ad8cdcef6f5376da964432a866098797690c22fd25468a560f/" +
+		"2eef3050ed35526c58d0d361f7b822b2/wayland-protocols-1.49.tar.xz.sig"
+)
+
+func describeRedirectQuery(destinationURL *url.URL) redirectQueryShape {
+	return describeRedirectQueryForDecision(decisionID, destinationURL)
+}
+
+func describeRedirectQueryForDecision(
+	authorityDecisionID string, destinationURL *url.URL,
+) redirectQueryShape {
+	if destinationURL == nil || destinationURL.RawQuery == "" {
+		return redirectQueryShape{profile: "ABSENT", keySetSHA256: "ABSENT"}
+	}
+	pairs := strings.Split(destinationURL.RawQuery, "&")
+	values, err := url.ParseQuery(destinationURL.RawQuery)
+	if err != nil {
+		return redirectQueryShape{
+			present: true, profile: "MALFORMED", pairCount: len(pairs),
+			keySetSHA256: "UNAVAILABLE",
+		}
+	}
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	profile := "OTHER"
+	if (authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
+		destinationURL.EscapedPath() == waylandProtocolsObjectStoragePath &&
+		validAWSSigV4ResponseOverrideQueryForFilename(
+			values, pairs, "wayland-protocols-1.49.tar.xz",
+		) {
+		profile = "AWS_SIGV4_WAYLAND_PROTOCOLS_RESPONSE_OVERRIDES_V1"
+	} else if (authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
+		destinationURL.EscapedPath() == waylandProtocolsSignatureObjectStoragePath &&
+		validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
+			values, pairs, "wayland-protocols-1.49.tar.xz.sig", "application/pgp-signature",
+		) {
+		profile = "AWS_SIGV4_WAYLAND_PROTOCOLS_SIGNATURE_RESPONSE_OVERRIDES_V1"
+	} else if destinationURL.EscapedPath() == waylandSignatureObjectStoragePath &&
+		validAWSSigV4SignatureResponseOverrideQuery(
+			values, pairs, authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID || authorityDecisionID == v48DecisionID || authorityDecisionID == v47DecisionID || authorityDecisionID == v46DecisionID,
+		) {
+		profile = "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1"
+	} else if validAWSSigV4ResponseOverrideQuery(values, pairs) {
+		profile = "AWS_SIGV4_RESPONSE_OVERRIDES_V1"
+	} else if validAWSSigV4Query(values, pairs) {
+		profile = "AWS_SIGV4_V1"
+	}
+	return redirectQueryShape{
+		present: true, profile: profile, pairCount: len(pairs), keyCount: len(keys),
+		keySetSHA256: digestBytes([]byte(strings.Join(keys, "\n"))),
+	}
+}
+
+func validAWSSigV4Query(values url.Values, pairs []string) bool {
+	expectedKeys := []string{
+		"X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date",
+		"X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders",
+	}
+	return validExactQueryKeys(values, pairs, expectedKeys) && validAWSSigV4Fields(values)
+}
+
+func validAWSSigV4ResponseOverrideQuery(values url.Values, pairs []string) bool {
+	return validAWSSigV4ResponseOverrideQueryForFilename(
+		values, pairs, "wayland-1.25.0.tar.xz",
+	)
+}
+
+func validAWSSigV4SignatureResponseOverrideQuery(
+	values url.Values, pairs []string, allowPGPSignature bool,
+) bool {
+	return validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
+		values, pairs, "wayland-1.25.0.tar.xz.sig", "application/octet-stream",
+	) || allowPGPSignature && validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
+		values, pairs, "wayland-1.25.0.tar.xz.sig", "application/pgp-signature",
+	)
+}
+
+func validAWSSigV4ResponseOverrideQueryForFilename(
+	values url.Values, pairs []string, expectedFilename string,
+) bool {
+	return validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
+		values, pairs, expectedFilename, "",
+	)
+}
+
+func validAWSSigV4ResponseOverrideQueryForFilenameAndContentType(
+	values url.Values, pairs []string, expectedFilename, expectedContentType string,
+) bool {
+	expectedKeys := []string{
+		"X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date",
+		"X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders",
+		"response-content-disposition", "response-content-type",
+	}
+	return validExactQueryKeys(values, pairs, expectedKeys) && validAWSSigV4Fields(values) &&
+		validWaylandResponseContentDisposition(
+			values.Get("response-content-disposition"), expectedFilename,
+		) &&
+		func() bool {
+			if expectedContentType != "" {
+				return values.Get("response-content-type") == expectedContentType
+			}
+			return validWaylandResponseContentType(values.Get("response-content-type"))
+		}()
+}
+
+func validExactQueryKeys(values url.Values, pairs, expectedKeys []string) bool {
+	if len(pairs) != len(expectedKeys) || len(values) != len(expectedKeys) {
+		return false
+	}
+	expected := make(map[string]struct{}, len(expectedKeys))
+	for _, key := range expectedKeys {
+		expected[key] = struct{}{}
+	}
+	seen := make(map[string]struct{}, len(pairs))
+	for _, pair := range pairs {
+		key, rawValue, ok := strings.Cut(pair, "=")
+		if !ok || key == "" || rawValue == "" {
+			return false
+		}
+		if _, ok := expected[key]; !ok {
+			return false
+		}
+		if _, duplicate := seen[key]; duplicate {
+			return false
+		}
+		seen[key] = struct{}{}
+	}
+	for _, key := range expectedKeys {
+		if len(values[key]) != 1 || values.Get(key) == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func validAWSSigV4Fields(values url.Values) bool {
+	if values.Get("X-Amz-Algorithm") != "AWS4-HMAC-SHA256" ||
+		values.Get("X-Amz-SignedHeaders") != "host" {
+		return false
+	}
+	amzDate := values.Get("X-Amz-Date")
+	if len(amzDate) != len("20060102T150405Z") {
+		return false
+	}
+	if _, err := time.Parse("20060102T150405Z", amzDate); err != nil {
+		return false
+	}
+	expires, err := strconv.ParseUint(values.Get("X-Amz-Expires"), 10, 32)
+	if err != nil || expires == 0 || expires > 604800 {
+		return false
+	}
+	signature := values.Get("X-Amz-Signature")
+	if !isHexWidth(signature, 64) || signature != strings.ToLower(signature) {
+		return false
+	}
+	credential := strings.Split(values.Get("X-Amz-Credential"), "/")
+	if len(credential) != 5 || len(credential[0]) < 16 || len(credential[0]) > 128 ||
+		credential[1] != amzDate[:8] || !validAWSSigV4Token(credential[0], false) ||
+		!validAWSSigV4Token(credential[2], true) || credential[3] != "s3" ||
+		credential[4] != "aws4_request" {
+		return false
+	}
+	return true
+}
+
+func validWaylandResponseContentDisposition(value, expectedFilename string) bool {
+	if value == "" || len(value) > 256 || strings.ContainsAny(value, "\r\n") {
+		return false
+	}
+	disposition, parameters, err := mime.ParseMediaType(value)
+	if err != nil || !strings.EqualFold(disposition, "attachment") || len(parameters) > 1 {
+		return false
+	}
+	filename, hasFilename := parameters["filename"]
+	return len(parameters) == 0 || hasFilename && filename == expectedFilename
+}
+
+func validWaylandResponseContentType(value string) bool {
+	if value == "" || len(value) > 128 || strings.ContainsAny(value, "\r\n") {
+		return false
+	}
+	mediaType, parameters, err := mime.ParseMediaType(value)
+	if err != nil || len(parameters) != 0 {
+		return false
+	}
+	return mediaType == "application/octet-stream" || mediaType == "application/x-xz"
+}
+
+func waylandSignatureResponseOverrideQueryDiagnostic(
+	sourceID, objectIDValue string,
+	redirectOrdinal, expectedRedirectCount, statusCode int,
+	requestURL, destinationURL *url.URL,
+) string {
+	if redirectOrdinal != 1 || expectedRedirectCount != 2 || statusCode != http.StatusFound ||
+		requestURL == nil || requestURL.Hostname() != "gitlab.freedesktop.org" ||
+		destinationURL == nil || destinationURL.Hostname() != "fsn1.your-objectstorage.com" {
+		return ""
+	}
+	waylandSignature := sourceID == "SL-WAYLAND-1_25" &&
+		objectIDValue == "SIG-WAYLAND-1_25" &&
+		requestURL.EscapedPath() == waylandSignatureUploadPath &&
+		destinationURL.EscapedPath() == waylandSignatureObjectStoragePath
+	protocolsSignature := sourceID == "SL-WAYLAND-PROTOCOLS-1_49" &&
+		objectIDValue == "SIG-WAYLAND-PROTOCOLS-1_49" &&
+		requestURL.EscapedPath() == waylandProtocolsSignatureUploadPath &&
+		destinationURL.EscapedPath() == waylandProtocolsSignatureObjectStoragePath
+	if !waylandSignature && !protocolsSignature {
+		return ""
+	}
+	values, err := url.ParseQuery(destinationURL.RawQuery)
+	if err != nil {
+		return " destination_query_exact_key_set=false" +
+			" destination_query_base_sigv4_profile=MALFORMED" +
+			" destination_query_content_disposition_profile=MALFORMED" +
+			" destination_query_content_type_profile=MALFORMED"
+	}
+	pairs := strings.Split(destinationURL.RawQuery, "&")
+	expectedKeys := []string{
+		"X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date",
+		"X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders",
+		"response-content-disposition", "response-content-type",
+	}
+	baseProfile := "INVALID"
+	if validAWSSigV4Fields(values) {
+		baseProfile = "VALID"
+	}
+	return fmt.Sprintf(
+		" destination_query_exact_key_set=%t"+
+			" destination_query_base_sigv4_profile=%s"+
+			" destination_query_content_disposition_profile=%s"+
+			" destination_query_content_type_profile=%s",
+		validExactQueryKeys(values, pairs, expectedKeys), baseProfile,
+		waylandResponseContentDispositionProfile(
+			values.Get("response-content-disposition"),
+		),
+		waylandResponseContentTypeProfile(values.Get("response-content-type")),
+	)
+}
+
+func waylandResponseContentDispositionProfile(value string) string {
+	if value == "" {
+		return "ABSENT"
+	}
+	if len(value) > 256 {
+		return "TOO_LONG"
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		return "CONTROL_CHARACTER"
+	}
+	disposition, parameters, err := mime.ParseMediaType(value)
+	if err != nil {
+		return "MALFORMED"
+	}
+	if !strings.EqualFold(disposition, "attachment") {
+		return "NON_ATTACHMENT"
+	}
+	if len(parameters) == 0 {
+		return "ATTACHMENT_NO_FILENAME"
+	}
+	filename, hasFilename := parameters["filename"]
+	if len(parameters) != 1 || !hasFilename {
+		return "ATTACHMENT_OTHER_PARAMETERS"
+	}
+	switch filename {
+	case "wayland-1.25.0.tar.xz.sig":
+		return "ATTACHMENT_SIGNATURE_FILENAME"
+	case "wayland-1.25.0.tar.xz":
+		return "ATTACHMENT_ARCHIVE_FILENAME"
+	case "wayland-protocols-1.49.tar.xz.sig":
+		return "ATTACHMENT_PROTOCOLS_SIGNATURE_FILENAME"
+	case "wayland-protocols-1.49.tar.xz":
+		return "ATTACHMENT_PROTOCOLS_ARCHIVE_FILENAME"
+	default:
+		return "ATTACHMENT_OTHER_FILENAME"
+	}
+}
+
+func waylandResponseContentTypeProfile(value string) string {
+	if value == "" {
+		return "ABSENT"
+	}
+	if len(value) > 128 {
+		return "TOO_LONG"
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		return "CONTROL_CHARACTER"
+	}
+	mediaType, parameters, err := mime.ParseMediaType(value)
+	if err != nil {
+		return "MALFORMED"
+	}
+	if len(parameters) != 0 {
+		return "PARAMETERS_PRESENT"
+	}
+	switch mediaType {
+	case "application/octet-stream":
+		return "APPLICATION_OCTET_STREAM"
+	case "application/x-xz":
+		return "APPLICATION_X_XZ"
+	case "application/pgp-signature":
+		return "APPLICATION_PGP_SIGNATURE"
+	default:
+		return "OTHER"
+	}
+}
+
+func validAWSSigV4Token(value string, allowHyphen bool) bool {
+	if value == "" || len(value) > 128 {
+		return false
+	}
+	for _, current := range value {
+		if current >= 'a' && current <= 'z' || current >= 'A' && current <= 'Z' ||
+			current >= '0' && current <= '9' || allowHyphen && current == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validWaylandObjectStorageRedirectQuery(
+	sourceID string, requestURL, location *url.URL, status int,
+	expected map[string]any,
+) bool {
+	return validWaylandObjectStorageRedirectQueryForDecision(
+		decisionID, sourceID, requestURL, location, status, expected,
+	)
+}
+
+func validWaylandObjectStorageRedirectQueryForDecision(
+	authorityDecisionID, sourceID string,
+	requestURL, location *url.URL, status int,
+	expected map[string]any,
+) bool {
+	if requestURL == nil || location == nil ||
+		status != http.StatusFound || requestURL.Hostname() != "gitlab.freedesktop.org" ||
+		location.Hostname() != "fsn1.your-objectstorage.com" ||
+		stringValue(expected, "source_host") != requestURL.Hostname() ||
+		stringValue(expected, "destination_host") != location.Hostname() ||
+		stringValue(expected, "destination_path") != location.EscapedPath() {
+		return false
+	}
+	profile := describeRedirectQueryForDecision(authorityDecisionID, location).profile
+	if sourceID == "SL-WAYLAND-PROTOCOLS-1_49" {
+		archiveQuery := (authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID || authorityDecisionID == v52DecisionID || authorityDecisionID == v51DecisionID || authorityDecisionID == v50DecisionID || authorityDecisionID == v49DecisionID) &&
+			requestURL.EscapedPath() == waylandProtocolsUploadPath &&
+			location.EscapedPath() == waylandProtocolsObjectStoragePath &&
+			profile == "AWS_SIGV4_WAYLAND_PROTOCOLS_RESPONSE_OVERRIDES_V1"
+		signatureQuery := (authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID || authorityDecisionID == v58DecisionID || authorityDecisionID == v57DecisionID || authorityDecisionID == v56DecisionID || authorityDecisionID == v55DecisionID || authorityDecisionID == v54DecisionID || authorityDecisionID == v53DecisionID) &&
+			requestURL.EscapedPath() == waylandProtocolsSignatureUploadPath &&
+			location.EscapedPath() == waylandProtocolsSignatureObjectStoragePath &&
+			profile == "AWS_SIGV4_WAYLAND_PROTOCOLS_SIGNATURE_RESPONSE_OVERRIDES_V1"
+		return archiveQuery || signatureQuery
+	}
+	if sourceID != "SL-WAYLAND-1_25" {
+		return false
+	}
+	switch location.EscapedPath() {
+	case waylandArchiveObjectStoragePath:
+		return profile == "AWS_SIGV4_V1" || profile == "AWS_SIGV4_RESPONSE_OVERRIDES_V1"
+	case waylandSignatureObjectStoragePath:
+		return requestURL.EscapedPath() == waylandSignatureUploadPath &&
+			profile == "AWS_SIGV4_SIGNATURE_RESPONSE_OVERRIDES_V1"
+	default:
+		return false
+	}
+}
+
+func applySourceCaptureHTTPHeaders(request *http.Request) {
+	request.Header.Set("Accept-Encoding", "identity")
+	request.Header.Set("User-Agent", sourceCaptureUserAgent)
+}
+
 func dssePAE(payloadType string, payload []byte) []byte {
 	return []byte("DSSEv1 " + strconv.Itoa(len(payloadType)) + " " + payloadType + " " + strconv.Itoa(len(payload)) + " " + string(payload))
 }
 
-func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sourceID, objectIDValue, kind, origin, urlPath, terminalHost, terminalPath string, expectedBytes uint64, expectedSHA string, redirects []any) (stagedObject, []map[string]any, error) {
+func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, authorityDecisionID, sourceID, objectIDValue, kind, origin, urlPath, terminalHost, terminalPath string, boundedComplete bool, expectedBytes uint64, expectedSHA string, redirects []any) (stagedObject, []map[string]any, error) {
+	stage, rows, _, _, err := downloadExpectedWithRedirectPolicy(
+		ctx, rootFD, roots, authorityDecisionID, sourceID, objectIDValue, kind,
+		origin, urlPath, terminalHost, terminalPath, boundedComplete,
+		expectedBytes, expectedSHA, redirects, false,
+	)
+	return stage, rows, err
+}
+
+func downloadDerivedDebianSnapshotExpected(
+	ctx context.Context, rootFD int, roots *x509.CertPool,
+	authorityDecisionID, sourceID, origin, urlPath string,
+	expectedBytes uint64, expectedSHA string,
+) (stagedObject, []map[string]any, []any, string, error) {
+	if authorityDecisionID != decisionID && authorityDecisionID != v61DecisionID && authorityDecisionID != v60DecisionID {
+		return stagedObject{}, nil, nil, "", errors.New("derived Debian redirect policy authority mismatch")
+	}
+	stage, rows, redirects, terminalPath, err := downloadExpectedWithRedirectPolicy(
+		ctx, rootFD, roots, authorityDecisionID, sourceID, sourceID, "SOURCE_ARCHIVE",
+		origin, urlPath, "snapshot.debian.org", urlPath, false,
+		expectedBytes, expectedSHA, nil, true,
+	)
+	return stage, rows, redirects, terminalPath, err
+}
+
+func downloadExpectedWithRedirectPolicy(
+	ctx context.Context, rootFD int, roots *x509.CertPool,
+	authorityDecisionID, sourceID, objectIDValue, kind, origin, urlPath,
+	terminalHost, terminalPath string, boundedComplete bool,
+	expectedBytes uint64, expectedSHA string, redirects []any,
+	allowDerivedDebianSnapshotRedirect bool,
+) (stagedObject, []map[string]any, []any, string, error) {
 	currentOrigin, currentPath := origin, urlPath
-	rows := make([]map[string]any, 0, len(redirects)+1)
+	realizedRedirects := append([]any(nil), redirects...)
+	rows := make([]map[string]any, 0, len(realizedRedirects)+2)
 	for redirectOrdinal := 0; ; redirectOrdinal++ {
 		identity := &connectionIdentity{}
 		transport := &http.Transport{
@@ -2285,13 +3777,13 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sou
 		client := &http.Client{Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, currentOrigin+currentPath, nil)
 		if err != nil {
-			return stagedObject{}, rows, err
+			return stagedObject{}, rows, realizedRedirects, terminalPath, err
 		}
-		request.Header.Set("Accept-Encoding", "identity")
+		applySourceCaptureHTTPHeaders(request)
 		response, err := client.Do(request)
 		if err != nil {
 			transport.CloseIdleConnections()
-			return stagedObject{}, rows, err
+			return stagedObject{}, rows, realizedRedirects, terminalPath, err
 		}
 		isRedirect := response.StatusCode >= 300 && response.StatusCode <= 399
 		if isRedirect {
@@ -2299,19 +3791,46 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sou
 			_ = response.Body.Close()
 			transport.CloseIdleConnections()
 			if readErr != nil || len(body) > 65536 {
-				return stagedObject{}, rows, errors.New("redirect body size limit")
+				return stagedObject{}, rows, realizedRedirects, terminalPath, errors.New("redirect body size limit")
 			}
 			rows = append(rows, observationRow(sourceID, redirectOrdinal, identity, response.StatusCode, uint64(len(body)), digestBytes(body)))
-			if redirectOrdinal >= len(redirects) {
-				return stagedObject{}, rows, errors.New("unlisted redirect")
-			}
-			expected, ok := redirects[redirectOrdinal].(map[string]any)
 			location, locationErr := response.Location()
 			if locationErr == nil {
 				location = request.URL.ResolveReference(location)
 			}
-			if !ok || locationErr != nil || validateRedirectIdentity(sourceID, request.URL, location, response.StatusCode, expected) != nil {
-				return stagedObject{}, rows, errors.New("redirect identity mismatch")
+			if redirectOrdinal >= len(realizedRedirects) && allowDerivedDebianSnapshotRedirect &&
+				redirectOrdinal == 0 && len(realizedRedirects) == 0 &&
+				validateDerivedDebianSnapshotRedirect(request.URL, location, response.StatusCode) {
+				redirect := map[string]any{
+					"ordinal": json.Number("0"), "status": json.Number("302"),
+					"source_host": "snapshot.debian.org", "destination_host": "snapshot.debian.org",
+					"destination_path": location.EscapedPath(),
+				}
+				redirect["row_id"] = objectID("tetra.release.source-redirect-row.v1", redirect, "row_id")
+				realizedRedirects = append(realizedRedirects, redirect)
+				terminalHost, terminalPath = location.Hostname(), location.EscapedPath()
+			}
+			if redirectOrdinal >= len(realizedRedirects) {
+				if locationErr != nil {
+					location = nil
+				}
+				return stagedObject{}, rows, realizedRedirects, terminalPath, httpUnlistedRedirectError(
+					sourceID, objectIDValue, redirectOrdinal, len(realizedRedirects),
+					response.StatusCode, request.URL, location,
+				)
+			}
+			expected, ok := realizedRedirects[redirectOrdinal].(map[string]any)
+			if !ok || locationErr != nil {
+				return stagedObject{}, rows, realizedRedirects, terminalPath, errors.New("redirect identity mismatch")
+			}
+			if validateRedirectIdentityForDecision(
+				authorityDecisionID, sourceID, request.URL, location,
+				response.StatusCode, expected,
+			) != nil {
+				return stagedObject{}, rows, realizedRedirects, terminalPath, httpListedRedirectMismatchErrorForDecision(
+					authorityDecisionID, sourceID, objectIDValue, redirectOrdinal, len(realizedRedirects),
+					response.StatusCode, request.URL, location, expected,
+				)
 			}
 			currentOrigin, currentPath = location.Scheme+"://"+location.Host, location.EscapedPath()
 			if location.RawQuery != "" {
@@ -2319,25 +3838,60 @@ func downloadExpected(ctx context.Context, rootFD int, roots *x509.CertPool, sou
 			}
 			continue
 		}
-		if redirectOrdinal != len(redirects) || response.StatusCode != http.StatusOK {
+		if redirectOrdinal != len(realizedRedirects) || response.StatusCode != http.StatusOK {
 			_ = response.Body.Close()
 			transport.CloseIdleConnections()
-			return stagedObject{}, rows, errors.New("HTTP terminal identity mismatch")
+			return stagedObject{}, rows, realizedRedirects, terminalPath, httpTerminalIdentityMismatchError(
+				sourceID, objectIDValue, redirectOrdinal, len(realizedRedirects), response.StatusCode, request.URL,
+			)
 		}
 		if terminalHost != "" && (request.URL.Hostname() != terminalHost || request.URL.EscapedPath() != terminalPath) {
 			_ = response.Body.Close()
 			transport.CloseIdleConnections()
-			return stagedObject{}, rows, errors.New("terminal source identity mismatch")
+			return stagedObject{}, rows, realizedRedirects, terminalPath, errors.New("terminal source identity mismatch")
 		}
-		stage, err := stageReader(rootFD, response.Body, sourceID, objectIDValue, kind, expectedBytes, expectedSHA)
+		var stage stagedObject
+		if boundedComplete && (authorityDecisionID == decisionID || authorityDecisionID == v61DecisionID || authorityDecisionID == v60DecisionID || authorityDecisionID == v59DecisionID) &&
+			isDynamicPEP740DownloadTuple(
+				sourceID, objectIDValue, kind, origin, urlPath, expectedSHA, expectedBytes,
+			) {
+			stage, err = stageReaderBounded(
+				rootFD, response.Body, sourceID, objectIDValue, kind, expectedBytes,
+			)
+		} else {
+			stage, err = stageReader(
+				rootFD, response.Body, sourceID, objectIDValue, kind, expectedBytes, expectedSHA,
+			)
+		}
 		_ = response.Body.Close()
 		transport.CloseIdleConnections()
 		if err != nil {
-			return stagedObject{}, rows, err
+			return stagedObject{}, rows, realizedRedirects, terminalPath, err
 		}
 		rows = append(rows, observationRow(sourceID, redirectOrdinal, identity, response.StatusCode, stage.bytes, stage.sha256))
-		return stage, rows, nil
+		return stage, rows, realizedRedirects, terminalPath, nil
 	}
+}
+
+func validateDerivedDebianSnapshotRedirect(
+	requestURL, location *url.URL, statusCode int,
+) bool {
+	if statusCode != http.StatusFound || requestURL == nil || location == nil ||
+		requestURL.Scheme != "https" || requestURL.Host != "snapshot.debian.org" ||
+		!strings.HasPrefix(requestURL.EscapedPath(), "/archive/debian/") ||
+		location.Scheme != "https" || location.Host != "snapshot.debian.org" ||
+		location.User != nil || location.RawQuery != "" || location.Fragment != "" {
+		return false
+	}
+	parts := strings.Split(strings.TrimPrefix(location.Path, "/"), "/")
+	if len(parts) != 3 || parts[0] != "file" ||
+		!isHexWidth(parts[1], 40) || parts[1] != strings.ToLower(parts[1]) ||
+		parts[2] != path.Base(requestURL.Path) || parts[2] == "." || parts[2] == "/" {
+		return false
+	}
+	escaped := location.EscapedPath()
+	return strings.HasPrefix(escaped, "/file/"+parts[1]+"/") &&
+		!strings.Contains(strings.TrimPrefix(escaped, "/file/"+parts[1]+"/"), "/")
 }
 
 func downloadSelectedAuthenticationRow(ctx context.Context, rootFD int, roots *x509.CertPool, source sourceModel, object map[string]any) (stagedObject, []map[string]any, error) {
@@ -2356,7 +3910,7 @@ func downloadSelectedAuthenticationRow(ctx context.Context, rootFD int, roots *x
 	if err != nil {
 		return stagedObject{}, nil, err
 	}
-	request.Header.Set("Accept-Encoding", "identity")
+	applySourceCaptureHTTPHeaders(request)
 	request.Header.Set("Accept", "application/json")
 	client := &http.Client{Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
@@ -2392,12 +3946,27 @@ var githubReleaseAssetRedirects = map[string]string{
 }
 
 func validateRedirectIdentity(sourceID string, requestURL, location *url.URL, status int, expected map[string]any) error {
+	return validateRedirectIdentityForDecision(
+		decisionID, sourceID, requestURL, location, status, expected,
+	)
+}
+
+func validateRedirectIdentityForDecision(
+	authorityDecisionID, sourceID string,
+	requestURL, location *url.URL, status int,
+	expected map[string]any,
+) error {
 	if requestURL == nil || location == nil || location.Scheme != "https" || location.User != nil || location.Fragment != "" ||
 		int(mustUint(expected, "status")) != status || stringValue(expected, "source_host") != requestURL.Hostname() ||
 		stringValue(expected, "destination_host") != location.Hostname() || stringValue(expected, "destination_path") != location.EscapedPath() {
 		return errors.New("redirect identity mismatch")
 	}
 	if location.RawQuery == "" {
+		return nil
+	}
+	if validWaylandObjectStorageRedirectQueryForDecision(
+		authorityDecisionID, sourceID, requestURL, location, status, expected,
+	) {
 		return nil
 	}
 	allowedPath, allowed := githubReleaseAssetRedirects[sourceID]
@@ -2424,7 +3993,7 @@ func downloadDigestBounded(ctx context.Context, rootFD int, roots *x509.CertPool
 	if err != nil {
 		return stagedObject{}, nil, err
 	}
-	request.Header.Set("Accept-Encoding", "identity")
+	applySourceCaptureHTTPHeaders(request)
 	client := &http.Client{
 		Transport:     transport,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
@@ -2809,7 +4378,10 @@ func stageReader(rootFD int, reader io.Reader, sourceID, objectIDValue, kind str
 	}
 	digest := hex.EncodeToString(hasher.Sum(nil))
 	if uint64(written) != expectedBytes {
-		return stagedObject{}, errors.New("source artifact size mismatch")
+		return stagedObject{}, fmt.Errorf(
+			"source artifact size mismatch: source_id=%s object_id=%s expected_bytes=%d received_bytes=%d received_sha256=%s",
+			sourceID, objectIDValue, expectedBytes, written, digest,
+		)
 	}
 	if digest != expectedSHA {
 		return stagedObject{}, errors.New("source artifact digest mismatch")
@@ -2830,6 +4402,55 @@ func stageReader(rootFD int, reader io.Reader, sourceID, objectIDValue, kind str
 		sourceID: sourceID, objectID: objectIDValue, kind: kind,
 		relativePath: "sha256/" + digest[:2] + "/" + digest,
 		bytes:        expectedBytes, sha256: digest,
+	}, file: file}, nil
+}
+
+func stageReaderBounded(rootFD int, reader io.Reader, sourceID, objectIDValue, kind string, maximumBytes uint64) (stagedObject, error) {
+	if maximumBytes == 0 || maximumBytes > aggregateByteLimit {
+		return stagedObject{}, errors.New("bounded source artifact limit invalid")
+	}
+	fd, err := syscall.Openat(rootFD, ".", oTmpfile|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		return stagedObject{}, err
+	}
+	file := os.NewFile(uintptr(fd), "capture-bounded-stage")
+	committed := false
+	defer func() {
+		if !committed {
+			_ = file.Close()
+		}
+	}()
+	hasher := sha256.New()
+	written, err := io.Copy(io.MultiWriter(file, hasher), io.LimitReader(reader, int64(maximumBytes)+1))
+	if err != nil {
+		return stagedObject{}, err
+	}
+	if written <= 0 {
+		return stagedObject{}, errors.New("bounded source artifact is empty")
+	}
+	if uint64(written) > maximumBytes {
+		return stagedObject{}, fmt.Errorf(
+			"source artifact exceeds bounded size: source_id=%s object_id=%s maximum_bytes=%d",
+			sourceID, objectIDValue, maximumBytes,
+		)
+	}
+	digest := hex.EncodeToString(hasher.Sum(nil))
+	if err := file.Sync(); err != nil {
+		return stagedObject{}, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return stagedObject{}, err
+	}
+	rehash := sha256.New()
+	rechecked, err := io.Copy(rehash, io.LimitReader(file, written+1))
+	if err != nil || rechecked != written || hex.EncodeToString(rehash.Sum(nil)) != digest {
+		return stagedObject{}, errors.New("bounded staged source reread mismatch")
+	}
+	committed = true
+	return stagedObject{capturedObject: capturedObject{
+		sourceID: sourceID, objectID: objectIDValue, kind: kind,
+		relativePath: "sha256/" + digest[:2] + "/" + digest,
+		bytes:        uint64(written), sha256: digest,
 	}, file: file}, nil
 }
 
@@ -2937,8 +4558,11 @@ func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest ma
 		if !signatureOK || fingerprint == "" {
 			return errors.New("detached signature bytes absent")
 		}
-		if err := verifyDetachedOpenPGPSource(source, signatureObject, dataStage.file, signatureStage.file, pinnedKeyring.Bytes(), fingerprint); err != nil {
-			return err
+		if err := verifyDetachedOpenPGPSource(
+			source, dataObject, signatureObject, dataStage.file, signatureStage.file,
+			pinnedKeyring.Bytes(), fingerprint,
+		); err != nil {
+			return fmt.Errorf("source_id=%s: %w", source.sourceID, err)
 		}
 		signers[fingerprint] = struct{}{}
 	}
@@ -2966,7 +4590,19 @@ func verifyOpenPGPProfile(source sourceModel, staged []stagedObject, byDigest ma
 	return nil
 }
 
-func verifyDetachedOpenPGPSource(source sourceModel, signatureObject map[string]any, data, signature *os.File, keyring []byte, requiredFingerprint string) error {
+func openPGPSignedPayloadBytes(source sourceModel, dataObject map[string]any) (int64, error) {
+	if source.authenticationMode == "OPENPGP_SIGNED_CHANNEL_MANIFEST_PLUS_SOURCE_SHA256_V1" &&
+		stringValue(dataObject, "kind") == "MANIFEST" {
+		objectBytes, ok := uintValue(dataObject, "bytes", 1, aggregateByteLimit)
+		if !ok {
+			return 0, errors.New("signed channel manifest byte authority is invalid")
+		}
+		return int64(objectBytes), nil
+	}
+	return int64(source.expectedBytes), nil
+}
+
+func verifyDetachedOpenPGPSource(source sourceModel, dataObject, signatureObject map[string]any, data, signature *os.File, keyring []byte, requiredFingerprint string) error {
 	signatureRaw, err := readStage(signature, 1<<20)
 	if err != nil {
 		return err
@@ -2977,7 +4613,10 @@ func verifyDetachedOpenPGPSource(source sourceModel, signatureObject map[string]
 		}
 		return data, nil
 	}
-	expectedSignedBytes := int64(source.expectedBytes)
+	expectedSignedBytes, err := openPGPSignedPayloadBytes(source, dataObject)
+	if err != nil {
+		return err
+	}
 	if source.authenticationMode == "OPENPGP_DETACHED_XZ_TAR_KERNEL_V1" {
 		if source.sourceID != "SL-LINUX-6_18_38" || source.expectedBytes != 154507736 ||
 			source.expectedSHA256 != "ac26e508abd56e9f8b89872b6e10c49fc823bcc70d8068a5d8504c1a7c4ff045" ||
@@ -2998,7 +4637,22 @@ func verifyDetachedOpenPGPSource(source sourceModel, signatureObject map[string]
 		}
 	}
 	return verifyDetachedOpenPGPReader(readerFactory, expectedSignedBytes, signatureRaw, keyring, requiredFingerprint, func(parsed pgpSignature) openPGPAuthorityPolicy {
-		return openPGPAuthorityPolicy{validateAuthority: true, allowPrimaryKeyExpiry: allowQEMUPostExpiry(source, signatureObject, parsed.creationTime)}
+		allowBinutilsPostExpiry := allowExactBinutilsPostExpirySubkey(
+			source, signatureObject, parsed,
+		)
+		allowGNULegacyPostExpiry := allowExactGNULegacyPostExpiryPrimary(
+			source, signatureObject, parsed,
+		)
+		return openPGPAuthorityPolicy{
+			validateAuthority: true,
+			allowPrimaryKeyExpiry: allowQEMUPostExpiry(
+				source, signatureObject, parsed.creationTime,
+			) || allowBinutilsPostExpiry || allowGNULegacyPostExpiry,
+			allowSigningSubkeyExpiry: allowBinutilsPostExpiry,
+			allowSHA1: allowLegacyGCCSHA1Signature(
+				source, signatureObject, parsed,
+			),
+		}
 	})
 }
 
@@ -3009,6 +4663,97 @@ func allowQEMUPostExpiry(source sourceModel, signatureObject map[string]any, cre
 		stringValue(signatureObject, "sha256") == "90930d077385f63676da944f9e849767eca75a25657425d7bdae968af7aaf811" &&
 		stringValue(signatureObject, "signer_fingerprint") == "CEACC9E15534EBABB82D3FA03353C9CEF108B584" &&
 		creationTime.Equal(time.Unix(1782519246, 0).UTC())
+}
+
+func allowLegacyGCCSHA1Signature(
+	source sourceModel,
+	signatureObject map[string]any,
+	parsed pgpSignature,
+) bool {
+	const (
+		archiveSHA256   = "50efb4d94c3397aff3b0d61a5abd748b4dd31d9d3f2ab7be05b171d36a510f79"
+		signatureSHA256 = "33a851c045ea2ef6f580d82b2abfb1dc75d8b270727800028ca5f40c3b4a4246"
+		fingerprint     = "D3A93CAD751C2AF4F8C7AD516C35B99309B5FA62"
+		issuerKeyID     = "6C35B99309B5FA62"
+	)
+	return source.sourceID == "SL-GCC-16_1" &&
+		source.expectedBytes == 102456900 &&
+		source.expectedSHA256 == archiveSHA256 &&
+		source.authenticationMode == "OPENPGP_DETACHED_EXACT_SHA1_LEGACY_V1" &&
+		mustUint(signatureObject, "bytes") == 543 &&
+		stringValue(signatureObject, "sha256") == signatureSHA256 &&
+		stringValue(signatureObject, "signer_fingerprint") == fingerprint &&
+		parsed.typeID == 0 && parsed.publicAlgorithm == 1 && parsed.hashAlgorithm == 2 &&
+		parsed.creationTime.Equal(time.Unix(1777541050, 0).UTC()) &&
+		parsed.issuerKeyID == issuerKeyID &&
+		(parsed.issuerFingerprint == "" || parsed.issuerFingerprint == fingerprint)
+}
+
+func allowExactGNULegacyPostExpiryPrimary(
+	source sourceModel,
+	signatureObject map[string]any,
+	parsed pgpSignature,
+) bool {
+	const (
+		mode               = "OPENPGP_DETACHED_EXACT_POST_EXPIRY_PRIMARY_V1"
+		gmpArchiveSHA256   = "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898"
+		gmpSignatureSHA256 = "94def8c1a731854de684689126046ec93589147abd4cd0025f12d741d323aa82"
+		gmpPrimary         = "343C2FF0FBEE5EC2EDBEF399F3599FF828C67298"
+		mpcArchiveSHA256   = "ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8"
+		mpcSignatureSHA256 = "1e34f97870c82ba4ba3e96e3f134906e3d1a43b88ed52061bf1b44f3b6ed1991"
+		mpcPrimary         = "AD17A21EF8AED8F1CC02DBD9F7D5C9BF765C61E3"
+	)
+	if source.authenticationMode != mode || parsed.typeID != 0 {
+		return false
+	}
+	switch source.sourceID {
+	case "SL-GMP-6_3":
+		return source.expectedBytes == 2094196 &&
+			source.expectedSHA256 == gmpArchiveSHA256 &&
+			mustUint(signatureObject, "bytes") == 374 &&
+			stringValue(signatureObject, "sha256") == gmpSignatureSHA256 &&
+			stringValue(signatureObject, "signer_fingerprint") == gmpPrimary &&
+			parsed.publicAlgorithm == 1 && parsed.hashAlgorithm == 10 &&
+			parsed.creationTime.Equal(time.Unix(1690719513, 0).UTC()) &&
+			parsed.issuerKeyID == "F3599FF828C67298" &&
+			parsed.issuerFingerprint == gmpPrimary
+	case "SL-MPC-1_3_1":
+		return source.expectedBytes == 773573 &&
+			source.expectedSHA256 == mpcArchiveSHA256 &&
+			mustUint(signatureObject, "bytes") == 119 &&
+			stringValue(signatureObject, "sha256") == mpcSignatureSHA256 &&
+			stringValue(signatureObject, "signer_fingerprint") == mpcPrimary &&
+			parsed.publicAlgorithm == 17 && parsed.hashAlgorithm == 8 &&
+			parsed.creationTime.Equal(time.Unix(1671098382, 0).UTC()) &&
+			parsed.issuerKeyID == "F7D5C9BF765C61E3" &&
+			parsed.issuerFingerprint == mpcPrimary
+	default:
+		return false
+	}
+}
+
+func allowExactBinutilsPostExpirySubkey(
+	source sourceModel,
+	signatureObject map[string]any,
+	parsed pgpSignature,
+) bool {
+	const (
+		archiveSHA256     = "e127a709cba24c76de8936cb7083dd768f28cd37eb010492e2f19b71eb1294e4"
+		signatureSHA256   = "43d12006876d390ea1644cfecfad56fc71871b884dcc4826a0af1a101f677d30"
+		primary           = "5EF3A41171BB77E6110ED2D01F3D03348DB1A3E2"
+		issuerFingerprint = "25A6BB88DD9B764C6B5541C2738409F520DF9190"
+		issuerKeyID       = "738409F520DF9190"
+	)
+	return source.sourceID == "SL-BINUTILS-2_46_1" &&
+		source.expectedBytes == 28636456 &&
+		source.expectedSHA256 == archiveSHA256 &&
+		source.authenticationMode == "OPENPGP_DETACHED_EXACT_POST_EXPIRY_SUBKEY_V1" &&
+		mustUint(signatureObject, "bytes") == 395 &&
+		stringValue(signatureObject, "sha256") == signatureSHA256 &&
+		stringValue(signatureObject, "signer_fingerprint") == primary &&
+		parsed.typeID == 0 && parsed.publicAlgorithm == 22 && parsed.hashAlgorithm == 10 &&
+		parsed.creationTime.Equal(time.Unix(1780958567, 0).UTC()) &&
+		parsed.issuerKeyID == issuerKeyID && parsed.issuerFingerprint == issuerFingerprint
 }
 
 func stageByDigest(staged []stagedObject, byDigest map[string]int, digest string) (stagedObject, bool) {
@@ -3070,8 +4815,10 @@ type pgpAuthorityEntity struct {
 }
 
 type openPGPAuthorityPolicy struct {
-	validateAuthority     bool
-	allowPrimaryKeyExpiry bool
+	validateAuthority        bool
+	allowPrimaryKeyExpiry    bool
+	allowSigningSubkeyExpiry bool
+	allowSHA1                bool
 }
 
 func validateOpenPGPAuthority(keyring []byte, requiredFingerprint string, detached pgpSignature) error {
@@ -3079,54 +4826,85 @@ func validateOpenPGPAuthority(keyring []byte, requiredFingerprint string, detach
 }
 
 func validateOpenPGPAuthorityWithPolicy(keyring []byte, requiredFingerprint string, detached pgpSignature, policy openPGPAuthorityPolicy) error {
+	_, err := resolveOpenPGPAuthoritySigningFingerprint(keyring, requiredFingerprint, detached, policy)
+	return err
+}
+
+func resolveOpenPGPAuthoritySigningFingerprint(
+	keyring []byte,
+	requiredFingerprint string,
+	detached pgpSignature,
+	policy openPGPAuthorityPolicy,
+) (string, error) {
 	if detached.creationTime.IsZero() {
-		return errors.New("OpenPGP signature creation time absent")
+		return "", errors.New("OpenPGP signature creation time absent")
 	}
 	if detached.signatureLifetime != nil && *detached.signatureLifetime == 0 {
-		return errors.New("OpenPGP signature lifetime invalid")
+		return "", errors.New("OpenPGP signature lifetime invalid")
 	}
 	requiredFingerprint = strings.ToUpper(strings.ReplaceAll(requiredFingerprint, " ", ""))
 	if !isHexWidth(strings.ToLower(requiredFingerprint), 40) {
-		return errors.New("OpenPGP required fingerprint invalid")
+		return "", errors.New("OpenPGP required fingerprint invalid")
 	}
-	entities, err := parseOpenPGPAuthorities(dearmorPGP(keyring))
+	entities, err := parseOpenPGPAuthorities(dearmorPGP(keyring), requiredFingerprint)
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, entity := range entities {
 		primaryFingerprint := strings.ToUpper(hex.EncodeToString(entity.primary.Fingerprint[:]))
 		if primaryFingerprint == requiredFingerprint && openPGPKeyMatchesDetached(entity.primary, detached) {
-			if err := validateOpenPGPKeyAt(entity.primary, entity.certs, entity.revocations, detached.creationTime, policy.allowPrimaryKeyExpiry); err != nil {
-				return err
+			if err := validateOpenPGPKeyAt(
+				entity.primary, entity.certs, entity.revocations, detached.creationTime,
+				policy.allowPrimaryKeyExpiry, true,
+			); err != nil {
+				return "", err
 			}
-			return nil
+			return primaryFingerprint, nil
 		}
 		for _, subkey := range entity.subkeys {
 			fingerprint := strings.ToUpper(hex.EncodeToString(subkey.key.Fingerprint[:]))
-			if fingerprint != requiredFingerprint || !openPGPKeyMatchesDetached(subkey.key, detached) {
+			if (primaryFingerprint != requiredFingerprint && fingerprint != requiredFingerprint) ||
+				!openPGPKeyMatchesDetached(subkey.key, detached) {
 				continue
 			}
-			if err := validateOpenPGPKeyAt(entity.primary, entity.certs, entity.revocations, detached.creationTime, false); err != nil {
-				return err
+			if err := validateOpenPGPKeyAt(
+				entity.primary, entity.certs, entity.revocations,
+				detached.creationTime, policy.allowPrimaryKeyExpiry, false,
+			); err != nil {
+				return "", err
 			}
 			binding := latestOpenPGPSignature(subkey.bindings, detached.creationTime)
-			if binding == nil || binding.CreationTime.Before(subkey.key.CreationTime) || subkey.key.KeyExpired(binding, detached.creationTime) {
-				return errors.New("OpenPGP subkey binding invalid at signing time")
+			if binding == nil || binding.CreationTime.Before(subkey.key.CreationTime) ||
+				(!policy.allowSigningSubkeyExpiry && subkey.key.KeyExpired(binding, detached.creationTime)) {
+				return "", errors.New("OpenPGP subkey binding invalid at signing time")
 			}
 			if binding.FlagsValid && !binding.FlagSign {
-				return errors.New("OpenPGP subkey is not signing-capable")
+				return "", errors.New("OpenPGP subkey is not signing-capable")
 			}
 			if openPGPRevokedAt(subkey.revocations, detached.creationTime) {
-				return errors.New("OpenPGP subkey revoked at signing time")
+				return "", errors.New("OpenPGP subkey revoked at signing time")
 			}
-			return nil
+			return fingerprint, nil
 		}
 	}
-	return errors.New("OpenPGP signer fingerprint mismatch")
+	return "", errors.New("OpenPGP signer fingerprint mismatch")
 }
 
-func parseOpenPGPAuthorities(raw []byte) ([]*pgpAuthorityEntity, error) {
-	reader := openpgppacket.NewReader(bytes.NewReader(raw))
+func parseOpenPGPAuthorities(
+	raw []byte,
+	requiredFingerprint string,
+) ([]*pgpAuthorityEntity, error) {
+	selected, entityCount, err := selectOpenPGPAuthorityEntity(raw, requiredFingerprint)
+	if err != nil {
+		return nil, err
+	}
+	if entityCount == 0 {
+		return nil, errors.New("OpenPGP authority key absent")
+	}
+	if len(selected) == 0 {
+		return nil, nil
+	}
+	reader := openpgppacket.NewReader(bytes.NewReader(selected))
 	entities := make([]*pgpAuthorityEntity, 0)
 	var current *pgpAuthorityEntity
 	var currentUser *openpgppacket.UserId
@@ -3186,13 +4964,83 @@ func parseOpenPGPAuthorities(raw []byte) ([]*pgpAuthorityEntity, error) {
 			}
 		}
 	}
-	if len(entities) == 0 {
-		return nil, errors.New("OpenPGP authority key absent")
-	}
 	return entities, nil
 }
 
-func validateOpenPGPKeyAt(key *openpgppacket.PublicKey, certs, revocations []*openpgppacket.Signature, signingTime time.Time, allowExpiry bool) error {
+func selectOpenPGPAuthorityEntity(raw []byte, requiredFingerprint string) ([]byte, int, error) {
+	const publicKeyPacketTag = 6
+
+	reader := openpgppacket.NewOpaqueReader(bytes.NewReader(raw))
+	var current []*openpgppacket.OpaquePacket
+	var selected []byte
+	entityCount := 0
+	flush := func() error {
+		if len(current) == 0 {
+			return nil
+		}
+		entityCount++
+		matches := false
+		for _, opaque := range current {
+			parsed, err := opaque.Parse()
+			if err != nil {
+				continue
+			}
+			key, ok := parsed.(*openpgppacket.PublicKey)
+			if !ok {
+				continue
+			}
+			fingerprint := strings.ToUpper(hex.EncodeToString(key.Fingerprint[:]))
+			if fingerprint == requiredFingerprint {
+				matches = true
+				break
+			}
+		}
+		if !matches {
+			return nil
+		}
+		if selected != nil {
+			return errors.New("OpenPGP authority fingerprint is ambiguous")
+		}
+		var serialized bytes.Buffer
+		for _, opaque := range current {
+			if err := opaque.Serialize(&serialized); err != nil {
+				return fmt.Errorf("OpenPGP authority packet serialization failed: %w", err)
+			}
+		}
+		selected = serialized.Bytes()
+		return nil
+	}
+	for {
+		opaque, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			if err := flush(); err != nil {
+				return nil, 0, err
+			}
+			break
+		}
+		if err != nil {
+			return nil, 0, fmt.Errorf("OpenPGP authority packet invalid: %w", err)
+		}
+		if opaque.Tag == publicKeyPacketTag {
+			if err := flush(); err != nil {
+				return nil, 0, err
+			}
+			current = current[:0]
+		}
+		if current != nil || opaque.Tag == publicKeyPacketTag {
+			current = append(current, opaque)
+		}
+	}
+	return selected, entityCount, nil
+}
+
+func validateOpenPGPKeyAt(
+	key *openpgppacket.PublicKey,
+	certs, revocations []*openpgppacket.Signature,
+	signingTime time.Time,
+	allowExpiry bool,
+	requireSigningCapability bool,
+) error {
 	if signingTime.Before(key.CreationTime) {
 		return errors.New("OpenPGP signature predates signing key")
 	}
@@ -3200,7 +5048,7 @@ func validateOpenPGPKeyAt(key *openpgppacket.PublicKey, certs, revocations []*op
 	if cert == nil || !allowExpiry && key.KeyExpired(cert, signingTime) {
 		return errors.New("OpenPGP primary key certification invalid at signing time")
 	}
-	if cert.FlagsValid && !cert.FlagSign {
+	if requireSigningCapability && cert.FlagsValid && !cert.FlagSign {
 		return errors.New("OpenPGP primary key is not signing-capable")
 	}
 	if openPGPRevokedAt(revocations, signingTime) {
@@ -3276,7 +5124,6 @@ func verifyDetachedOpenPGPReader(readerFactory func() (io.Reader, error), expect
 		return err
 	}
 	var lastErr error
-	normalizedFingerprint := strings.ToUpper(strings.ReplaceAll(requiredFingerprint, " ", ""))
 	for _, packet := range signaturePackets {
 		if packet.tag != 2 {
 			continue
@@ -3286,34 +5133,30 @@ func verifyDetachedOpenPGPReader(readerFactory func() (io.Reader, error), expect
 			lastErr = parseErr
 			continue
 		}
-		if parsedSignature.issuerFingerprint != "" && parsedSignature.issuerFingerprint != normalizedFingerprint {
-			continue
-		}
-		if parsedSignature.hashAlgorithm == 2 {
+		policy := policyForSignature(parsedSignature)
+		if parsedSignature.hashAlgorithm == 2 && !policy.allowSHA1 {
 			lastErr = errors.New("OpenPGP SHA-1 signature forbidden")
 			continue
 		}
-		policy := policyForSignature(parsedSignature)
-		if authorityErr := func() error {
-			if !policy.validateAuthority {
-				return nil
+		signingFingerprint := strings.ToUpper(strings.ReplaceAll(requiredFingerprint, " ", ""))
+		if policy.validateAuthority {
+			var authorityErr error
+			signingFingerprint, authorityErr = resolveOpenPGPAuthoritySigningFingerprint(
+				keyring, requiredFingerprint, parsedSignature, policy,
+			)
+			if authorityErr != nil {
+				lastErr = authorityErr
+				continue
 			}
-			return validateOpenPGPAuthorityWithPolicy(keyring, requiredFingerprint, parsedSignature, policy)
-		}(); authorityErr != nil {
-			if parsedSignature.issuerFingerprint == normalizedFingerprint {
-				return authorityErr
-			}
-			lastErr = authorityErr
-			continue
 		}
 		reader, readerErr := readerFactory()
 		if readerErr != nil {
 			return readerErr
 		}
-		if verifyErr := verifyParsedOpenPGPReader(reader, expectedBytes, keyring, requiredFingerprint, parsedSignature); verifyErr != nil {
-			if parsedSignature.issuerFingerprint == normalizedFingerprint {
-				return verifyErr
-			}
+		verifyErr := verifyParsedOpenPGPReader(
+			reader, expectedBytes, keyring, signingFingerprint, parsedSignature,
+		)
+		if verifyErr != nil {
 			lastErr = verifyErr
 			continue
 		}
@@ -3382,8 +5225,12 @@ func verifyParsedOpenPGPReader(data io.Reader, expectedBytes int64, keyring []by
 	} else {
 		return errors.New("OpenPGP signature type unsupported")
 	}
-	if consumed := expectedBytes + 1 - limited.N; consumed != expectedBytes {
-		return errors.New("OpenPGP signed payload size mismatch")
+	consumed := expectedBytes + 1 - limited.N
+	if consumed != expectedBytes {
+		return fmt.Errorf(
+			"OpenPGP signed payload size mismatch: consumed=%d expected=%d",
+			consumed, expectedBytes,
+		)
 	}
 	_, _ = hasher.Write(parsedSignature.hashedPrefix)
 	_, _ = hasher.Write([]byte{0x04, 0xff, byte(len(parsedSignature.hashedPrefix) >> 24), byte(len(parsedSignature.hashedPrefix) >> 16), byte(len(parsedSignature.hashedPrefix) >> 8), byte(len(parsedSignature.hashedPrefix))})
@@ -3423,7 +5270,8 @@ func verifyDebianSignedIndex(source sourceModel, staged []stagedObject, byDigest
 	var inRelease []byte
 	indexCount := 0
 	inReleaseCount := 0
-	signers := make([]string, 0, 2)
+	keyringCount := 0
+	expectedSigners := debianSignerOne + "+" + debianSignerTwo
 	if len(source.authenticationObjects) != 3 {
 		return errors.New("Debian signed-index authentication closure cardinality")
 	}
@@ -3438,9 +5286,11 @@ func verifyDebianSignedIndex(source sourceModel, staged []stagedObject, byDigest
 			if stage.bytes != source.expectedBytes || stage.sha256 != source.expectedSHA256 || stringValue(object, "signer_fingerprint") != "" {
 				return errors.New("Debian source-index authentication object mismatch")
 			}
-		case "INRELEASE":
+		case "SIGNED_INDEX":
 			inReleaseCount++
-			if stage.bytes != frozenInReleaseLen || stage.sha256 != frozenInReleaseSHA {
+			if stage.bytes != frozenInReleaseLen || stage.sha256 != frozenInReleaseSHA ||
+				stringValue(object, "object_id") != "AUTH-DEBIAN-BOOKWORM-INRELEASE" ||
+				stringValue(object, "signer_fingerprint") != expectedSigners {
 				return errors.New("Debian InRelease identity mismatch")
 			}
 			if inRelease == nil {
@@ -3450,17 +5300,20 @@ func verifyDebianSignedIndex(source sourceModel, staged []stagedObject, byDigest
 					return err
 				}
 			}
-			fingerprint := stringValue(object, "signer_fingerprint")
-			if fingerprint != "" {
-				signers = append(signers, fingerprint)
+		case "KEYRING":
+			keyringCount++
+			if stage.bytes != frozenDebianKeyLen || stage.sha256 != frozenDebianKeySHA ||
+				stringValue(object, "object_id") != "AUTH-DEBIAN-ARCHIVE-KEYRING" ||
+				stringValue(object, "signer_fingerprint") != expectedSigners {
+				return errors.New("Debian keyring identity mismatch")
 			}
 		default:
 			return errors.New("Debian signed-index authentication object kind invalid")
 		}
 	}
-	if indexCount != 1 || inReleaseCount != 2 || len(inRelease) == 0 ||
+	if indexCount != 1 || inReleaseCount != 1 || keyringCount != 1 || len(inRelease) == 0 ||
 		len(keyring) != frozenDebianKeyLen || digestBytes(keyring) != frozenDebianKeySHA ||
-		len(signers) != 2 || signers[0] != debianSignerOne || signers[1] != debianSignerTwo {
+		len(source.authenticationObjects) != 3 {
 		return errors.New("Debian signed-index threshold closure invalid")
 	}
 	block, _ := clearsign.Decode(inRelease)
@@ -3471,7 +5324,7 @@ func verifyDebianSignedIndex(source sourceModel, staged []stagedObject, byDigest
 	if err != nil {
 		return err
 	}
-	for _, fingerprint := range signers {
+	for _, fingerprint := range []string{debianSignerOne, debianSignerTwo} {
 		if err := verifyDetachedOpenPGPBytesWithPolicy(block.Bytes, signatureRaw, keyring, fingerprint, false); err != nil {
 			return err
 		}

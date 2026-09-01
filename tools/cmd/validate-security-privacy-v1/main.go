@@ -8,6 +8,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -1176,7 +1179,6 @@ func validateAuditDocuments(root string) error {
 func validateForbiddenSourcePrimitives(root string) error {
 	forbidden := []string{
 		"MSG_PEEK",
-		"syscall.MSG_TRUNC",
 		"FIONREAD",
 		"SIOCINQ",
 		"recvmmsg",
@@ -1200,6 +1202,17 @@ func validateForbiddenSourcePrimitives(root string) error {
 					return fmt.Errorf("forbidden IPC receive primitive %q in %s", needle, path)
 				}
 			}
+			forbiddenFlag, parseErr := usesInputMessageTruncationV1(path, raw)
+			if parseErr != nil {
+				return parseErr
+			}
+			if forbiddenFlag {
+				return fmt.Errorf(
+					"forbidden IPC receive primitive %q in %s",
+					"syscall.MSG_TRUNC",
+					path,
+				)
+			}
 			return nil
 		})
 		if err != nil {
@@ -1207,6 +1220,49 @@ func validateForbiddenSourcePrimitives(root string) error {
 		}
 	}
 	return nil
+}
+
+func usesInputMessageTruncationV1(path string, raw []byte) (bool, error) {
+	parsed, err := parser.ParseFile(token.NewFileSet(), path, raw, 0)
+	if err != nil {
+		return false, fmt.Errorf("parse IPC source %s: %w", path, err)
+	}
+	all := make(map[*ast.SelectorExpr]struct{})
+	outputInspections := make(map[*ast.SelectorExpr]struct{})
+	inputFlag := false
+	ast.Inspect(parsed, func(node ast.Node) bool {
+		if selector, ok := node.(*ast.SelectorExpr); ok &&
+			selector.Sel.Name == "MSG_TRUNC" {
+			all[selector] = struct{}{}
+		}
+		binary, ok := node.(*ast.BinaryExpr)
+		if ok && binary.Op == token.AND {
+			ast.Inspect(binary, func(child ast.Node) bool {
+				selector, ok := child.(*ast.SelectorExpr)
+				if ok && selector.Sel.Name == "MSG_TRUNC" {
+					outputInspections[selector] = struct{}{}
+				}
+				return true
+			})
+		}
+		call, ok := node.(*ast.CallExpr)
+		if !ok || len(call.Args) < 5 {
+			return true
+		}
+		selector, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || selector.Sel.Name != "Recvmsg" {
+			return true
+		}
+		ast.Inspect(call.Args[4], func(argument ast.Node) bool {
+			if value, ok := argument.(*ast.SelectorExpr); ok &&
+				value.Sel.Name == "MSG_TRUNC" {
+				inputFlag = true
+			}
+			return !inputFlag
+		})
+		return !inputFlag
+	})
+	return inputFlag || len(all) != len(outputInspections), nil
 }
 
 func runRightsLeakMatrix() ([]rightsProbe, error) {

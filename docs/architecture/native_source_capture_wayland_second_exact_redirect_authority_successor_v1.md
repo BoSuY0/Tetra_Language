@@ -1,0 +1,124 @@
+# Native source capture Wayland second exact redirect authority successor
+
+V146 preserves immutable V145 and all twenty-eight consumed HOST_I attempts.
+The single V145 Intel capture followed the first exact redirect for
+`SL-WAYLAND-1_25`, emitted the exact sanitized second status-302 source and
+destination, and failed closed. The response set and CAS stayed empty. The
+capability receipt is permanently consumed. V146 advances Native V37 to V38,
+recipe V23 to V24, and registry V22 to V23. Only the Wayland archive row gains
+the exact observed second redirect and terminal host/path. All bytes, digests,
+and authentication identities stay fixed.
+No second capture is authorized in this task. A future Intel capture needs a
+separate Product V146 authority and one fresh independently verified receipt.
+AMD still waits for Intel success.
+No external publication is authorized.
+
+<!-- BEGIN TETRA_V1_WAYLAND_SECOND_EXACT_REDIRECT_AUTHORITY_SUCCESSOR_V1 -->
+```text
+schema=tetra.v1.native-source-capture-wayland-second-exact-redirect-authority-successor.v1
+decision=ADR-NATIVE-SOURCE-CAPTURE-WAYLAND-SECOND-EXACT-REDIRECT-AUTHORITY-SUCCESSOR-V1
+status=ACTIVE_NORMATIVE_SUCCESSOR
+owner=V1-100
+predecessor_manifest=docs/contracts/release/v1-authority-manifest.v145.json
+predecessor_sha256=b1b44f373ad7a042a79f00391e00985442c459672fb4049b81af3fd85778c792
+predecessor_source_commit=ed209edb5bb14f57a6c0698663bd806be4554e7c
+root_phase=V1-000A#evidence
+next_ready_phase=V1-000A#evidence
+readiness=WAITING_EXTERNAL_CAPABILITY
+capability=CAP-NATIVE-SOURCE-CAPTURE-V1
+site_count=2
+site_profiles=HOST_I,HOST_A
+capture_argv_profile=FD_3_4_5_TO_6_7_8
+verify_argv_profile=FD_3_THROUGH_11
+network_policy=DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1
+fixture_receipts=FORBIDDEN
+input_descriptor_access=SEALED_READ_ONLY_REOPEN
+output_descriptor_access=NEW_WRITE_ONLY
+failed_attempts=HOST_I-ATTEMPT-453023ed-5f18-47dc-964d-86651cd7af8e,HOST_I-V119-ATTEMPT-4e1cb97a-f7d5-46a3-8afc-01fa2dc1e809,HOST_I-V120-ATTEMPT-cb07b2e7-0cd4-414d-a66a-bec0743b170f,HOST_I-V121-ATTEMPT-411131b6-d228-48aa-b2f7-264baed50fdb,HOST_I-V122-ATTEMPT-7fb23c03-a3e7-4a50-bfe1-2c6ec96ec4e9,HOST_I-V123-ATTEMPT-80e86f7b-71ba-4aed-b661-7c37987ced33,HOST_I-V124-ATTEMPT-f5b009ea-85f1-4caa-8580-6a2b7ccbde3f,HOST_I-V125-ATTEMPT-222ae420-6af8-4494-9249-c6f877d8caa1,HOST_I-V126-ATTEMPT-c5322fea-cebc-4e4c-a740-6b4c7372bd24,HOST_I-V127-ATTEMPT-4b51ea1e-2fa6-4698-8228-4d5b55ea0a0d,HOST_I-V128-ATTEMPT-42ef60cd-51da-401c-bf3e-53b06d657301,HOST_I-V129-ATTEMPT-6ed8518e-a4cb-4a91-a3a7-d4376bea759b,HOST_I-V130-ATTEMPT-35dd911c-e36f-44d9-981d-56c6cb227ceb,HOST_I-V131-ATTEMPT-2a50e9ac-f068-480a-8d9d-01f3771cb34d,HOST_I-V132-ATTEMPT-715856b3-b254-4d6a-b27c-c28101b8ca61,HOST_I-V133-ATTEMPT-21c1db60-3e70-4388-b357-e2bc313a9916,HOST_I-V134-ATTEMPT-43b26d85-1b24-47a8-bd20-2fdb19a4a029,HOST_I-V135-ATTEMPT-fea9e40d-7cab-4592-b822-d567893a3d83,HOST_I-V136-ATTEMPT-0ba1ba36-6ae1-432d-803f-e336309c247f,HOST_I-V137-ATTEMPT-ac514294-c4b9-45a9-97b6-fbab2b21ac95,HOST_I-V138-ATTEMPT-dd2902af-7a1b-4092-a31b-dd676029a2c3,HOST_I-V139-ATTEMPT-88814ff9-90b5-43e1-8a74-d7600eefc6ac,HOST_I-V140-ATTEMPT-94b29684-c112-4ce3-8cd8-99b4d4b4bafd,HOST_I-V141-ATTEMPT-594f16d2-3772-4b5e-8b9e-d1983367f161,HOST_I-V142-ATTEMPT-2bfb5f92-a695-4df7-b65b-3f9804cb1ace,HOST_I-V143-ATTEMPT-9b19acc2-51b5-4d5f-a42a-797ad5a45d5f,HOST_I-V144-ATTEMPT-fa62bb1a-b56e-4da7-bff5-85f35792b7d4,HOST_I-V145-ATTEMPT-069bd9b9-7aac-4042-8955-f4a81ff612df
+latest_failed_capture_attempt=ed7ba2d165e2a603ced675f3cc1a33fc41e0fc262dbcf97ecafe67021e755898
+latest_failed_attempt_capture_class=SOURCE_SIGNATURE_INVALID
+latest_failed_attempt_analysis=WAYLAND_SECOND_EXACT_REDIRECT_TUPLE_OBSERVED
+latest_failed_attempt_source_id=SL-WAYLAND-1_25_OBSERVED
+latest_failed_attempt_network=SECOND_EXACT_WAYLAND_302_REDIRECT_OBSERVED
+latest_failed_attempt_receipt=CONSUMED
+latest_failed_attempt_response_set=EMPTY
+latest_failed_attempt_cas=EMPTY
+latest_failed_attempt_evidence=reports/v1_0/provenance/native-toolchain-v37/failed-attempts/HOST_I-V145-ed7ba2d1-failure.json
+latest_failed_attempt_evidence_sha256=72f1872f5c7d6a572de00ea3f128a7be9c9e553d9065e4a09aaeba90fe58f910
+latest_failed_attempt_run_log_sha256=9dfd8d0061d6af4d02b162cd732b5cbac2e110b77f96c9bd305a0fa305abf28b
+latest_failed_attempt_source_archive_identity=NOT_DOWNLOADED
+latest_failed_attempt_source_ordinal=38_OBSERVED
+latest_failed_attempt_redirect_status=302
+latest_failed_attempt_redirect_source=gitlab.freedesktop.org/-/project/121/uploads/188c2b7990519dc7c24e3a474a18d3a0/wayland-1.25.0.tar.xz
+latest_failed_attempt_redirect_destination=fsn1.your-objectstorage.com/fdo-gitlab-uploads/%40hashed/89/aa/89aa1e580023722db67646e8149eb246c748e180e34a1cf679ab0b41a416d904/188c2b7990519dc7c24e3a474a18d3a0/wayland-1.25.0.tar.xz
+latest_failed_attempt_exit_evidence=FAILURE_RECEIPT_AND_STATUS_AND_TIMESTAMP_FILES
+native_authority=docs/architecture/native_toolchain_capsule_v38.md
+native_authority_sha256=8aa8829df9b967a16b8dd758a56588a27dd34a85b3ed89bcb953f33f37c05474
+native_authority_change=V38_BIND_SECOND_EXACT_WAYLAND_ARCHIVE_REDIRECT
+current_task_capture=FORBIDDEN_ONE_ATTEMPT_EXHAUSTED
+future_capture=SEPARATE_PRODUCT_V146_AUTHORITY_AND_FRESH_EXTERNAL_RECEIPT_REQUIRED
+distinct_lease_attempt_independence_domains=REQUIRED
+recipe=docs/release/v1_0/native-bootstrap-recipe.v24.json
+recipe_sha256=892e410ae7981357801d771351f85a135915de3d6401e2dfcd47a82192fb73a8
+recipe_id=54597967857b7c36f517bdd03d5d84466c4e3807ad3840edef9f8a2047bfa608
+command_registry=docs/release/v1_0/native-command-source-registry.v23.json
+command_registry_sha256=627847ed171603f50ecab4a1f10e2ac2b9ed8b4dd5fc18716c516601ded1225c
+command_registry_id=43b1282129d3ba157dd4fe076e658275327d550403a2969a62b03795dc7f4bcb
+destination_set_sha256=da1a88fb866013e00a3999550ff4cdb9549ab36b7b15de0ff60f7d8544a14e36
+repair_diagnostic=reports/v1_0/provenance/native-toolchain-v37/diagnostics/wayland-second-exact-redirect-v146.v1.json
+repair_diagnostic_sha256=160c9e66858e0df5f42272f75414567495a4609d9a936cc9e4a087d7365ffbcf
+repair_diagnostic_evidence_class=REPAIR_DIAGNOSIS_ONLY
+acquisition_identity_change=ONE_ADDITIONAL_EXACT_SL_WAYLAND_1_25_REDIRECT_TUPLE
+capture_acceptance_change=EXACT_SECOND_STATUS_SOURCE_HOST_DESTINATION_HOST_PATH_ONLY
+capture_diagnostic_change=NONE_KEEP_SANITIZED_UNLISTED_REDIRECT_CONTEXT
+capture_producer_change=ACTIVE_V38_AUTHORITY_ONLY
+capture_producer_sha256=b755b9a41136a5fbb8a8e58cebd3cec704d1326ea6942968d9dec3412ee0d6d6
+transport_policy_change=NONE
+mrustc_peeled_commit=2d14b09a7e75166bec4413f48f61e3b3cd4de8ca
+mrustc_tree=7a2135bf0768053832312e17c2568005f61d9dec
+pair_verifier_active_authority=V38
+pair_verifier_v28_v37=HISTORICAL_REPLAY
+terminal_acceptance_policy=EXACT_WAYLAND_OBJECT_STORAGE_HOST_PATH
+http_user_agent=Tetra-Native-Source-Capture/1.0
+http_user_agent_scope=EVERY_HTTPS_GET
+accept_encoding=identity
+source_locator_change=WAYLAND_TERMINAL_HOST_PATH_ONLY
+redirect_change=ONE_ADDITIONAL_EXACT_WAYLAND_302_TUPLE
+all_other_redirects=UNCHANGED_FAIL_CLOSED
+generic_post_expiry=FORBIDDEN
+gmp_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+mpc_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+binutils_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+generic_openpgp_sha1=FORBIDDEN
+exact_gcc_sha1_tuple=REQUIRED
+smart_http_close_policy=BOUNDED_DRAIN_THROUGH_HASHING_OBSERVER_THEN_CLOSE_V1
+intel_output=reports/v1_0/provenance/native-toolchain-v38/source-intel
+amd_output=reports/v1_0/provenance/native-toolchain-v38/source-amd
+ca_bundle=tools/roadmapexec/capsule/ca/ca-bundle.pem
+ca_bundle_sha256=d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5
+debian_keyring_sha256=506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017
+external_publication=NOT_AUTHORIZED
+source_path_count=296
+source_path_set_sha256=fbb4c1360477c702d1f051856e45727ae454cc64ea55a82649e9dc73ef3f250e
+repair_row_count=13
+repair_row_set_sha256=e4bcd2f9617a0a235a7eea5c640dd33f07a40111a394a6861be1227228170144
+```
+<!-- END TETRA_V1_WAYLAND_SECOND_EXACT_REDIRECT_AUTHORITY_SUCCESSOR_V1 -->
+
+<!-- BEGIN TETRA_V1_WAYLAND_SECOND_EXACT_REDIRECT_ROWS_V1 -->
+```text
+V1-000A|acquisition_identity|V37_RECIPE_V23_WAYLAND_ONE_REDIRECT|V38_TWO_EXACT_WAYLAND_REDIRECTS
+V1-000A|capture_acceptance|SECOND_WAYLAND_REDIRECT_FAIL_CLOSED|EXACT_SECOND_STATUS_HOST_PATH_TUPLE_ONLY
+V1-000A|capture_diagnostic|SANITIZED_SOURCE_AND_DESTINATION_TUPLE|UNCHANGED
+V1-000A|failed_attempt_receipt|TWENTY_SEVEN_CONSUMED|TWENTY_EIGHT_CONSUMED_AND_FORBIDDEN
+V1-000A|latest_capture_failure_class|SOURCE_SIGNATURE_INVALID|UNCHANGED
+V1-000A|latest_failure_analysis|WAYLAND_SECOND_EXACT_REDIRECT_TUPLE_OBSERVED|EXACT_RECIPE_SUCCESSOR
+V1-000A|latest_failure_source_identity|SL_WAYLAND_1_25_OBSERVED|UNCHANGED
+V1-000A|output_roots|NATIVE_TOOLCHAIN_V37|NATIVE_TOOLCHAIN_V38
+V1-000A|pair_verifier_authority|V37_ACTIVE_V36_HISTORICAL|V38_ACTIVE_V37_HISTORICAL
+V1-000A|recipe_registry_destination|V37_RECIPE_V23_REGISTRY_V22|V38_RECIPE_V24_REGISTRY_V23
+V1-000A|recovery_authority|V145_RECEIPT_CONSUMED|V146_SECOND_EXACT_REDIRECT_REPAIR_NO_CURRENT_TASK_CAPTURE
+V1-000A|redirect_tuple|V145_EXACT_SECOND_302_OBJECT_STORAGE_PATH_OBSERVED|V38_EXACT_SECOND_TUPLE_BOUND
+V1-000A|transport_policy|DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1|UNCHANGED
+```
+<!-- END TETRA_V1_WAYLAND_SECOND_EXACT_REDIRECT_ROWS_V1 -->

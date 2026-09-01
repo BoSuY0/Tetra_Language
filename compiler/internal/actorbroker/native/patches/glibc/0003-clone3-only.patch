@@ -1,0 +1,19 @@
+From: Tetra v1 native substrate
+Subject: [PATCH 3/5] nptl: require clone3 for exact workers
+
+diff --git a/nptl/tetra-clone3-only.h b/nptl/tetra-clone3-only.h
+new file mode 100644
+--- /dev/null
++++ b/nptl/tetra-clone3-only.h
+@@ -0,0 +1,11 @@
++#ifndef _TETRA_CLONE3_ONLY_H
++#define _TETRA_CLONE3_ONLY_H 1
++
++#define TETRA_REQUIRE_CLONE3 1
++#define TETRA_CLONE_ARGS_BYTES_V1 88
++#define TETRA_CLONE3_SYSCALL_V1 435
++
++/* The exact-create path returns clone3 errors. It has no legacy clone retry
++   and no reduced-worker fallback. */
++#define TETRA_LEGACY_CLONE_FALLBACK 0
++#endif

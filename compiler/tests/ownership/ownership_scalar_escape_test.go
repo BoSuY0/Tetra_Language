@@ -774,7 +774,7 @@ uses alloc, islands, mem:
     unsafe {
         let pair: IslandPair = IslandPair(left: core.island_new(16), right: core.island_new(32))
         let alias: IslandPair = forward_pair(pair)
-        free(alias.right)
+        drop(alias.right)
     }
     return 0
 `)
@@ -796,11 +796,11 @@ uses alloc, islands, mem:
     unsafe {
         let pair: IslandPair = IslandPair(left: core.island_new(16), right: core.island_new(32))
         let alias: IslandPair = forward_pair(pair)
-        free(pair.left)
-        free(alias.left)
+        drop(pair.left)
+        drop(alias.left)
     }
     return 0
-`, "cannot use freed resource 'alias.left'")
+`, "cannot use dropped resource 'alias.left'")
 }
 
 func TestOwnershipRejectsIndirectRecursiveEnumPayloadCycle(t *testing.T) {

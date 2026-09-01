@@ -1,0 +1,40 @@
+// Stable source projections for the full-v1 structured TaskScope contract.
+// The compiler supplies the hidden fresh lifetime and the runtime entry calls.
+// Source code cannot spell, erase, reparent, detach, or discover that lifetime.
+// Effects: tasks
+// ```tetra doctest
+// func task_scope_doctest(cause: TaskCancelCause) -> Int:
+//     return lib.core.actors.task_scope.cancel_cause_code_v1(cause)
+// ```
+module lib.core.actors.task_scope
+
+pub func cancel_cause_code_v1(cause: TaskCancelCause) -> Int:
+    match cause:
+    case TaskCancelCause.requested:
+        return 1
+    case TaskCancelCause.deadline:
+        return 2
+    case TaskCancelCause.handle_dropped:
+        return 3
+    case TaskCancelCause.parent_unwind:
+        return 4
+    case TaskCancelCause.parent_canceled:
+        return 5
+    case TaskCancelCause.parent_exit:
+        return 6
+    case TaskCancelCause.runtime_shutdown:
+        return 7
+
+// This compile-time fixture binds the public TaskScope spelling to the tasks
+// effect. The hidden lifetime remains compiler metadata.
+func structured_scope_shape_v1(scope: borrow TaskScope) -> Int
+uses tasks:
+    return 1
+
+test "structured scope cancellation causes are closed":
+    var valid: Bool = cancel_cause_code_v1(TaskCancelCause.requested) == 1
+    if valid:
+        valid = cancel_cause_code_v1(TaskCancelCause.parent_unwind) == 4
+    if valid:
+        valid = cancel_cause_code_v1(TaskCancelCause.runtime_shutdown) == 7
+    expect valid

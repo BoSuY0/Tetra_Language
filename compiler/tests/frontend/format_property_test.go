@@ -236,7 +236,11 @@ func formatSemanticValue(value reflect.Value) any {
 					(field.Name == "Src" || field.Name == "InterfaceHash")) {
 				continue
 			}
-			out[field.Name] = formatSemanticValue(value.Field(index))
+			fieldValue := formatSemanticValue(value.Field(index))
+			if field.Name == "Name" && value.Field(index).Kind() == reflect.String {
+				fieldValue = formatSemanticClosureName(value.Field(index).String())
+			}
+			out[field.Name] = fieldValue
 		}
 		return out
 	case reflect.Slice, reflect.Array:
@@ -273,6 +277,17 @@ func formatSemanticValue(value reflect.Value) any {
 	default:
 		panic("unsupported semantic AST kind: " + value.Kind().String())
 	}
+}
+
+func formatSemanticClosureName(name string) string {
+	if !strings.HasPrefix(name, "__closure_") {
+		return name
+	}
+	last := strings.LastIndexByte(name, '_')
+	if last < len("__closure_") || last == len(name)-1 {
+		return name
+	}
+	return "__closure_" + name[last+1:]
 }
 
 func formatPropertyRepoRoot(t *testing.T) string {

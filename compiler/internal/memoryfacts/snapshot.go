@@ -358,11 +358,15 @@ func (s Snapshot) ResolveRelease(key ReleaseBindingKey) (ReleaseEvidence, error)
 	seenDropFlags := map[string]struct{}{}
 	bindingCount := 0
 	for _, fact := range facts {
-		if fact.ValidationState == ValidationInvalidated &&
-			releaseResolutionAuthoritativeClaim(fact.Claim) {
+		if releaseResolutionAuthoritativeClaim(fact.Claim) &&
+			(fact.ValidationState != ValidationPass ||
+				strings.TrimSpace(fact.ValidatorName) == "") {
 			return ReleaseEvidence{}, fmt.Errorf(
-				"memoryfacts: authoritative release fact %q is invalidated",
+				("memoryfacts: authoritative release fact %q is not validated " +
+					"(state=%q validator=%q)"),
 				fact.ID,
+				fact.ValidationState,
+				fact.ValidatorName,
 			)
 		}
 		if fact.ID != "" {
@@ -502,7 +506,8 @@ func releaseResolutionAuthoritativeClaim(claim Claim) bool {
 	case ClaimReleaseBinding,
 		ClaimReleaseTokenBinding,
 		ClaimReleaseDropFlagBinding,
-		ClaimReleaseUse:
+		ClaimReleaseUse,
+		ClaimMayRelease:
 		return true
 	default:
 		return false

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
+	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/testkit"
 )
 
@@ -85,7 +86,7 @@ func main() -> Int:
 @export("ffi_free_island")
 func free_island(isl: island) -> Int
 uses islands, mem:
-    free(isl)
+    drop(isl)
     return 42
 
 func main() -> Int:
@@ -849,7 +850,7 @@ consent(token):
 
 func main() -> Int:
     return 0
-`, ("exported function 'require_consent' cannot expose forgeable " +
+`, ("exported function 'require_consent' cannot expose opaque move-only " +
 		"consent token 'consent.token' in parameter 'token'"))
 
 	testkit.RequireFileCheckErrorContains(t, `
@@ -861,7 +862,7 @@ privacy:
 
 func main() -> Int:
     return 0
-`, ("exported function 'make_consent' cannot expose forgeable " +
+`, ("exported function 'make_consent' cannot expose opaque move-only " +
 		"consent token 'consent.token' in return type"))
 }
 
@@ -876,7 +877,7 @@ func boxed_consent(box: ConsentBox) -> Int:
 
 func main() -> Int:
     return 0
-`, ("exported function 'boxed_consent' cannot expose forgeable " +
+`, ("exported function 'boxed_consent' cannot expose opaque move-only " +
 		"consent token 'consent.token' through parameter 'box' type 'ConsentBox'"))
 
 	testkit.RequireFileCheckErrorContains(t, `
@@ -892,7 +893,7 @@ privacy:
 
 func main() -> Int:
     return 0
-`, ("exported function 'make_consent_box' cannot expose forgeable " +
+`, ("exported function 'make_consent_box' cannot expose opaque move-only " +
 		"consent token 'consent.token' through return type 'ConsentBox'"))
 }
 
@@ -1056,17 +1057,24 @@ func main() -> Int:
 func TestPlan250LinkObjectRejectsWrongCompilerVersionMetadata(t *testing.T) {
 	tmp := t.TempDir()
 	objPath := filepath.Join(tmp, "link_wrong_version.tobj")
+	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64", 0)
+	if err != nil {
+		t.Fatalf("build TOBJ v8 profile: %v", err)
+	}
 	if err := compiler.WriteObject(objPath, &compiler.Object{
-		Target:          "linux-x64",
-		CompilerVersion: "wrong-version",
-		Module:          "bad.link",
-		Code:            []byte{0xC3},
-		Symbols:         []compiler.Symbol{{Name: "bad_link_symbol", Offset: 0}},
+		Target:             "linux-x64",
+		CompilerVersion:    "wrong-version",
+		Module:             "bad.link",
+		RequirementProfile: &profile,
+		Code:               []byte{0xC3},
+		Symbols: []compiler.Symbol{{
+			Name: "bad_link_symbol", Section: tobj.SymbolSectionCodeV1, Offset: 0,
+		}},
 	}); err != nil {
 		t.Fatalf("WriteObject: %v", err)
 	}
 	outPath := filepath.Join(tmp, "hello")
-	_, err := compiler.BuildFileWithStatsOpt(
+	_, err = compiler.BuildFileWithStatsOpt(
 		testkit.RepoPath(t, "examples", "smoke", "basic", "hello.tetra"),
 		outPath,
 		"linux-x64",

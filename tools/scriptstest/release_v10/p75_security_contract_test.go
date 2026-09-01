@@ -969,6 +969,7 @@ func TestP75InternalFailureIsNonLeakingAndNeverPublishes(t *testing.T) {
 }
 
 func TestP75CurrentRepositoryRequiresFinalOwnerDAG(t *testing.T) {
+	ensureTestAuthorityPublicationLock(t, repoRoot(t))
 	report, out, err := runP75Validator(t, repoRoot(t))
 	if err != nil {
 		t.Fatalf("current owner DAG is not integrated: %v\n%#v\n%s", err, report, out)

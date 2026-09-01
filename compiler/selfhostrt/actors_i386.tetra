@@ -716,7 +716,7 @@ func store_context_ptr_at(base: ptr, off: i32, value: ptr, mem: cap.mem) -> ptr:
 func build_actor_stack(slot: ptr) -> ptr:
     unsafe:
         var mem: cap.mem = core.cap_mem()
-        var stack: ptr = core.alloc_bytes(131072)
+        var stack: ptr = core.__alloc_bytes_internal(131072)
         var sp: ptr = core.ptr_add(stack, 131052, mem)
         var _ret: ptr = store_context_ptr_at(
             stack,
@@ -767,8 +767,8 @@ func tetra_entry() -> i32:
     unsafe:
         var mem: cap.mem = core.cap_mem()
         var sw: i32 = 0
-        g_sched_slot = core.alloc_bytes(8)
-        g_main_slot = core.alloc_bytes(8)
+        g_sched_slot = core.__alloc_bytes_internal(8)
+        g_main_slot = core.__alloc_bytes_internal(8)
         g_current = 0
         g_main_status = STATUS_READY
         g_pong_status = STATUS_DONE
@@ -790,9 +790,9 @@ func tetra_entry() -> i32:
         g_pong_task_group = 0
         g_ping_task_group = 0
         g_task_result_actor = 0
-        g_main_state_ptr = core.alloc_bytes(4096)
-        g_pong_state_ptr = core.alloc_bytes(4096)
-        g_ping_state_ptr = core.alloc_bytes(4096)
+        g_main_state_ptr = core.__alloc_bytes_internal(4096)
+        g_pong_state_ptr = core.__alloc_bytes_internal(4096)
+        g_ping_state_ptr = core.__alloc_bytes_internal(4096)
         var _ms: ptr = build_actor_stack(g_main_slot)
         sw = core.ctx_switch(g_sched_slot, g_main_slot, mem)
         while 1:
@@ -836,7 +836,7 @@ func actor_spawn(entry_id: i32) -> actor:
     unsafe:
         if g_pong_spawned == 0:
             g_pong_entry_id = entry_id
-            g_pong_slot = core.alloc_bytes(8)
+            g_pong_slot = core.__alloc_bytes_internal(8)
             var _ps: ptr = build_actor_stack(g_pong_slot)
             g_pong_status = STATUS_READY
             g_pong_waiting_task = -1
@@ -845,7 +845,7 @@ func actor_spawn(entry_id: i32) -> actor:
             return core.actor_ref_local(1, 1)
         if g_ping_spawned == 0:
             g_ping_entry_id = entry_id
-            g_ping_slot = core.alloc_bytes(8)
+            g_ping_slot = core.__alloc_bytes_internal(8)
             var _pis: ptr = build_actor_stack(g_ping_slot)
             g_ping_status = STATUS_READY
             g_ping_waiting_task = -1

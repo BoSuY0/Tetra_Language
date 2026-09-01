@@ -1,0 +1,3 @@
+# Tetra v1 Product Orchestration V57 V1-023I proof identity
+
+V57 preserves immutable V56 and every verified implementation. V56 bounded the V1-023I domain registry but copied the complete manifest identity, which the frozen domain decoder rejects. V57 assigns the decoder-required `tetra.v1.roadmap.proof-cases.v57` identity only to the scoped registry and retains `proof-case-manifest.v57` for the complete mutation registry. It refreshes all dependent digests and invalidates exactly from `V1-023I#evidence`. It does not weaken the decoder, omit mutation cases, restamp evidence or publish anything.

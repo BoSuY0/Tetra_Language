@@ -17,8 +17,8 @@ uses alloc, islands, mem:
         right[0] = 23
         right[1] = 2
         let total: Int = left[0] + right[0]
-        free(boxed.value)
-        free(returned)
+        drop(boxed.value)
+        drop(returned)
         if total == 42:
             return 0
         return total

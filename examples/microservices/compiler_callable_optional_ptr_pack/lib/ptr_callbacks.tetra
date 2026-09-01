@@ -1,14 +1,14 @@
 module lib.ptr_callbacks
 
 enum Route:
-    case keep(fn(ptr?) -> ptr?)
+    case keep(fn(Int?) -> Int?)
     case empty
 
 struct Handler:
-    cb: fn(ptr?) -> ptr?
+    cb: fn(Int?) -> Int?
 
-func keep_optional(value: ptr?) -> ptr?:
+func keep_optional(value: Int?) -> Int?:
     return value
 
-func apply_optional(cb: fn(ptr?) -> ptr?, value: ptr?) -> ptr?:
+func apply_optional(cb: fn(Int?) -> Int?, value: Int?) -> Int?:
     return cb(value)

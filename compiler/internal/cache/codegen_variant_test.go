@@ -62,6 +62,7 @@ func TestCodegenCacheVariantSeparatesTargetFeatureObjects(t *testing.T) {
 		CodegenCacheVariant:   baseline.Discriminator(),
 		EmittedISARequirement: tobj.EmittedISARequirementPortable,
 	}
+	prepareCodegenVariantObject(t, obj)
 	if err := StoreCachedObjectForCodegenVariant(
 		root,
 		"linux-x64",
@@ -166,6 +167,7 @@ func TestCodegenCacheRejectsEmittedISARequirementAboveVariant(t *testing.T) {
 		CodegenCacheVariant:   avx2.Discriminator(),
 		EmittedISARequirement: tobj.EmittedISARequirementIntelAVX512F,
 	}
+	prepareCodegenVariantObject(t, obj)
 	root := t.TempDir()
 	if err := StoreCachedObjectForCodegenVariant(
 		root,
@@ -235,6 +237,7 @@ func TestCodegenCacheRejectsCrossTargetIntelVariant(t *testing.T) {
 		CodegenCacheVariant:   variant.Discriminator(),
 		EmittedISARequirement: tobj.EmittedISARequirementPortable,
 	}
+	prepareCodegenVariantObject(t, obj)
 	root := t.TempDir()
 	if err := StoreCachedObjectForCodegenVariant(
 		root,
@@ -303,6 +306,7 @@ func TestCodegenCacheRemovesIntelObjectWithTrailingPayload(t *testing.T) {
 		CodegenCacheVariant:   variant.Discriminator(),
 		EmittedISARequirement: tobj.EmittedISARequirementPortable,
 	}
+	prepareCodegenVariantObject(t, obj)
 	root := t.TempDir()
 	if err := StoreCachedObjectForCodegenVariant(
 		root,
@@ -390,4 +394,18 @@ func mustCodegenCacheVariant(t *testing.T, value string) CodegenCacheVariant {
 		t.Fatalf("codegen cache discriminator = %q, want %q", variant.Discriminator(), value)
 	}
 	return variant
+}
+
+func prepareCodegenVariantObject(t *testing.T, obj *tobj.Object) {
+	t.Helper()
+	profile, err := tobj.NewObjectRequirementProfileV1(obj.Target, 0)
+	if err != nil {
+		t.Fatalf("NewObjectRequirementProfileV1(%q): %v", obj.Target, err)
+	}
+	obj.RequirementProfile = &profile
+	for index := range obj.Symbols {
+		if obj.Symbols[index].Section == 0 {
+			obj.Symbols[index].Section = tobj.SymbolSectionCodeV1
+		}
+	}
 }

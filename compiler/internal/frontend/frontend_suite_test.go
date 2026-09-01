@@ -454,7 +454,7 @@ func TestLexStringEscapes(t *testing.T) {
 func TestLexNumbers(t *testing.T) {
 	tests := []struct {
 		src     string
-		wantNum int64
+		wantNum uint64
 	}{
 		{"0", 0},
 		{"42", 42},
@@ -472,11 +472,11 @@ func TestLexNumbers(t *testing.T) {
 			t.Errorf("collectTokens(%q): expected number token", tt.src)
 			continue
 		}
-		if tokens[0].num != tt.wantNum {
+		if tokens[0].integer.MagnitudeU64 != tt.wantNum {
 			t.Errorf(
 				"collectTokens(%q): num = %d, want %d",
 				tt.src,
-				tokens[0].num,
+				tokens[0].integer.MagnitudeU64,
 				tt.wantNum,
 			)
 		}
@@ -1652,14 +1652,14 @@ func TestParseUnaryMinus(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected NumberExpr, got %T", u.X)
 	}
-	if num.Value != 42 {
-		t.Errorf("value = %d, want 42", num.Value)
+	if num.Literal.MagnitudeU64 != 42 {
+		t.Errorf("value = %d, want 42", num.Literal.MagnitudeU64)
 	}
 }
 
 func TestParseIntegerLiteralRange(t *testing.T) {
-	t.Run("i32 max", func(t *testing.T) {
-		expr, err := parseExpr("2147483647")
+	t.Run("uint64 max", func(t *testing.T) {
+		expr, err := parseExpr("18446744073709551615")
 		if err != nil {
 			t.Fatalf("parseExpr: %v", err)
 		}
@@ -1667,52 +1667,28 @@ func TestParseIntegerLiteralRange(t *testing.T) {
 		if !ok {
 			t.Fatalf("expr = %T, want NumberExpr", expr)
 		}
-		if num.Value != 2147483647 {
-			t.Fatalf("value = %d, want 2147483647", num.Value)
+		if num.Literal.MagnitudeU64 != ^uint64(0) {
+			t.Fatalf("value = %d, want UINT64_MAX", num.Literal.MagnitudeU64)
 		}
 	})
-	t.Run("i32 min", func(t *testing.T) {
+	t.Run("negative remains unary", func(t *testing.T) {
 		expr, err := parseExpr("-2147483648")
 		if err != nil {
 			t.Fatalf("parseExpr: %v", err)
 		}
-		num, ok := expr.(*NumberExpr)
+		unary, ok := expr.(*UnaryExpr)
 		if !ok {
-			t.Fatalf("expr = %T, want NumberExpr", expr)
+			t.Fatalf("expr = %T, want UnaryExpr", expr)
 		}
-		if num.Value != -2147483648 {
-			t.Fatalf("value = %d, want -2147483648", num.Value)
+		num, ok := unary.X.(*NumberExpr)
+		if !ok || num.Literal.MagnitudeU64 != 2147483648 {
+			t.Fatalf("operand = %#v, want NumberExpr(2147483648)", unary.X)
 		}
 	})
 
-	tests := []struct {
-		name string
-		src  string
-	}{
-		{
-			name: "local int overflow",
-			src:  "func main() -> Int:\n    let x: Int = 2147483648\n    return x\n",
-		},
-		{
-			name: "global const overflow",
-			src:  "const wrapped: Int = 4294967295\nfunc main() -> Int:\n    return wrapped\n",
-		},
-		{
-			name: "budget overflow",
-			src:  "func main() -> Int budget(4294967296):\n    return 0\n",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := ParseFile([]byte(tt.src), tt.name+".tetra")
-			if err == nil {
-				t.Fatalf("expected integer literal range diagnostic")
-			}
-			if !strings.Contains(err.Error(), "integer literal") ||
-				!strings.Contains(err.Error(), "exceeds i32 range") {
-				t.Fatalf("error = %v, want integer literal range diagnostic", err)
-			}
-		})
+	_, err := parseExpr("18446744073709551616")
+	if err == nil || !strings.Contains(err.Error(), "exceeds UINT64_MAX") {
+		t.Fatalf("error = %v, want UINT64_MAX diagnostic", err)
 	}
 }
 
@@ -2269,7 +2245,7 @@ func TestParseFunctionSemanticClauses(t *testing.T) {
 		t.Fatalf("last clause = %q, want budget", budget.Name)
 	}
 	value, ok := budget.Value.(*NumberExpr)
-	if !ok || value.Value != 10 {
+	if !ok || value.Literal.MagnitudeU64 != 10 {
 		t.Fatalf("budget value = %#v, want NumberExpr(10)", budget.Value)
 	}
 }
@@ -4626,7 +4602,7 @@ func parseExpr(src string) (Expr, error) {
 func exprString(e Expr) string {
 	switch v := e.(type) {
 	case *NumberExpr:
-		return itoa(int(v.Value))
+		return v.Literal.CanonicalSpelling()
 	case *BoolLitExpr:
 		if v.Value {
 			return "true"

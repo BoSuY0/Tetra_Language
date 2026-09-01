@@ -164,7 +164,7 @@ func main() -> Int
 uses cap.mem, alloc, capability:
   unsafe:
     let mem: cap.mem = core.cap_mem()
-    let p: ptr = core.alloc_bytes(4)
+    let p: ptr = core.__alloc_bytes_internal(4)
     let _: Int = core.store_i32(p, 7, mem)
     return core.load_i32(p, mem)
   return 0
@@ -356,7 +356,7 @@ func main() -> Int
 uses effects.cap.mem, effects.memory:
   unsafe:
     let mem: cap.mem = core.cap_mem()
-    let p: ptr = core.alloc_bytes(4)
+    let p: ptr = core.__alloc_bytes_internal(4)
     let _: Int = core.store_i32(p, 7, mem)
     return core.load_i32(p, mem)
   return 0
@@ -370,7 +370,7 @@ func main() -> Int
 uses effects.cap.mem, effects.memory:
   unsafe:
     let mem: cap.mem = core.cap_mem()
-    let p: ptr = core.alloc_bytes(4)
+    let p: ptr = core.__alloc_bytes_internal(4)
     let _: Int = core.store_i32(p, 7, mem)
     return core.load_i32(p, mem)
   return 0
@@ -383,7 +383,7 @@ func main() -> Int
 uses effects.cap.mem, effects.memory:
   unsafe:
     let mem: cap.mem = core.cap_mem()
-    let p: ptr = core.alloc_bytes(8)
+    let p: ptr = core.__alloc_bytes_internal(8)
     let xs: []u16 = core.raw_slice_u16_from_parts(p, 2, mem)
     return xs.len
   return 0
@@ -483,7 +483,7 @@ func TestUnsafeStillRequiredWithEffectGroups(t *testing.T) {
 	requireCheckErrorContains(t, `
 func main() -> Int
 uses effects.memory:
-  let p: ptr = core.alloc_bytes(4)
+  let p: ptr = core.__alloc_bytes_internal(4)
   return 0
 `, "only allowed in unsafe blocks")
 }
@@ -577,7 +577,7 @@ noalloc:
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func main() -> Int
@@ -641,7 +641,7 @@ func TestSemanticClauseCallbackChecksForNoallocNoblockRealtime(t *testing.T) {
 func alloc_cb(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func apply(cb: fn(Int) -> Int, x: Int) -> Int
@@ -691,7 +691,7 @@ func TestSemanticClauseCallbackWrapperBypassRegression(t *testing.T) {
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func apply(cb: fn(Int) -> Int, x: Int) -> Int:
@@ -738,7 +738,7 @@ func TestCallbackWrapperRequiresTargetEffects(t *testing.T) {
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func apply(cb: fn(Int) -> Int, x: Int) -> Int:
@@ -755,7 +755,7 @@ func TestCallbackWrapperRequiresLocalSymbolBackedTargetEffects(t *testing.T) {
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func apply(cb: fn(Int) -> Int, x: Int) -> Int:
@@ -774,7 +774,7 @@ func TestCallbackWrapperRequiresImportedTargetEffects(t *testing.T) {
 func allocer(x: Int) -> Int
 uses alloc, mem:
   unsafe:
-    let _: ptr = core.alloc_bytes(4)
+    let _: ptr = core.__alloc_bytes_internal(4)
   return x
 
 func apply(cb: fn(Int) -> Int, x: Int) -> Int:

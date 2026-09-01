@@ -99,7 +99,9 @@ func TestCanonicalReleaseScheduleEmitsGuardedCompositeEntryCleanup(t *testing.T)
 		canonicalRelease:       releaseFn,
 		localSlots:             abi.contract.PhysicalParamSlots,
 		islandSliceOwnerTokens: map[string]int{},
-		policyFailLabel:        -1,
+		budgetFailLabel:        -1,
+		privacyFailLabel:       -1,
+		privacyStatusLocal:     -1,
 	}
 	if err := l.installLinuxX64ParamOwnerTokens(checked, abi, releaseFn); err != nil {
 		t.Fatalf("installLinuxX64ParamOwnerTokens: %v", err)
@@ -848,7 +850,140 @@ uses alloc, islands, mem:
 	}
 }
 
-func TestCanonicalReleaseLoweringRejectsSyntheticPolicyFailureEdge(
+func TestCanonicalReleaseLoweringAllowsIsolatedLegacyIslandCFG(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+func raw_probe(mem: cap.mem) -> Int throws raw.AllocateError
+uses mem:
+    unsafe:
+        let allocator: raw.Allocator = core.memrt_allocator(mem)
+        let allocation: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 16, alignment: 16),
+            allocator,
+            mem
+        )
+        let pointer: ptr = core.borrow_raw(allocation)
+        let _: Int = core.store_i32(pointer, 42, mem)
+        return core.load_i32(pointer, mem)
+
+func legacy_cfg(flag: Bool) -> Int
+uses alloc, islands, mem:
+    island(64) as isl:
+        var bytes: []u8 = core.island_make_u8(isl, 1)
+        if flag:
+            bytes[0] = 7
+            return bytes[0]
+        return 0
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	result, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{
+			Target:                            "linux-x64",
+			PhysicalOwnerTokenABI:             true,
+			CanonicalReleaseLowering:          true,
+			AllowIsolatedLegacyIslandLowering: true,
+		},
+	)
+	if err != nil {
+		t.Fatalf("LowerPlannedProgram: %v", err)
+	}
+	raw := findIRFuncByName(t, result.Program.Funcs, "raw_probe")
+	if firstInstrKindIndex(raw, ir.IRMemoryRawAllocateV1) < 0 ||
+		firstInstrKindIndex(raw, ir.IRMemoryRawDropV1) < 0 {
+		t.Fatalf("raw probe did not retain canonical raw release IR: %#v", raw.Instrs)
+	}
+	legacy := findIRFuncByName(t, result.Program.Funcs, "legacy_cfg")
+	if firstInstrKindIndex(legacy, ir.IRIslandFree) < 0 {
+		t.Fatalf("legacy CFG did not emit isolated release cleanup: %#v", legacy.Instrs)
+	}
+}
+
+func TestCanonicalReleaseLoweringRejectsLegacyIslandMixedWithRawMemory(
+	t *testing.T,
+) {
+	checked := semantics.CheckedFunc{
+		Name: "mixed",
+		Decl: &frontend.FuncDecl{Body: []frontend.Stmt{
+			&frontend.IslandStmt{},
+		}},
+		Locals: map[string]semantics.LocalInfo{
+			"allocation": {TypeName: "raw.Allocation"},
+		},
+	}
+	if isolatedLegacyReleaseFunctionAllowed(
+		checked,
+		plir.Function{Name: "mixed"},
+		nil,
+		map[string]semantics.FuncSig{"mixed": {}},
+	) {
+		t.Fatal("mixed raw/island function was accepted for legacy island lowering")
+	}
+}
+
+func TestCanonicalReleaseLoweringRejectsLegacyIslandHeapRelease(
+	t *testing.T,
+) {
+	checked, state := t06CheckedAndState(t, `
+func mixed(flag: Bool) -> Int
+uses alloc, islands, mem:
+    island(64) as isl:
+        var bytes: []u8 = core.make_u8(1)
+        if flag:
+            return bytes.len
+    return 0
+
+func main() -> Int:
+    return 0
+`, allocplan.Options{})
+	_, err := LowerPlannedProgram(
+		checked,
+		state.Plan,
+		Options{
+			Target:                            "linux-x64",
+			CanonicalReleaseLowering:          true,
+			AllowIsolatedLegacyIslandLowering: true,
+		},
+	)
+	if err == nil || !strings.Contains(err.Error(), "unsupported") {
+		t.Fatalf("LowerPlannedProgram error = %v, want heap release rejection", err)
+	}
+}
+
+func TestCanonicalReleaseLoweringRejectsLegacyIslandOwnerTransferBoundary(
+	t *testing.T,
+) {
+	err := validateIsolatedLegacyReleaseBoundaries(
+		&plir.Program{Funcs: []plir.Function{{
+			Name: "relay",
+			Ops: []plir.Operation{{
+				Kind:       plir.OpCall,
+				CallTarget: "sink",
+			}},
+		}}},
+		map[string]bool{"relay": true},
+		map[string]semantics.FuncSig{
+			"relay": {},
+			"sink": {
+				ParamTypes:     []string{"island"},
+				ParamOwnership: []string{"consume"},
+			},
+		},
+	)
+	if err == nil || !strings.Contains(
+		err.Error(),
+		"isolated legacy owner-transfer boundary",
+	) {
+		t.Fatalf("LowerPlannedProgram error = %v, want owner boundary rejection", err)
+	}
+}
+
+func TestCanonicalReleaseLoweringAcceptsPolicyFailureEdges(
 	t *testing.T,
 ) {
 	tests := []struct {
@@ -886,13 +1021,18 @@ func main() -> Int:
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			checked, state := t06CheckedAndState(t, test.src, allocplan.Options{})
-			_, err := LowerPlannedProgram(
+			result, err := LowerPlannedProgram(
 				checked,
 				state.Plan,
 				Options{CanonicalReleaseLowering: true},
 			)
-			if err == nil || !strings.Contains(err.Error(), "policy failure edge") {
-				t.Fatalf("LowerPlannedProgram error = %v, want policy rejection", err)
+			if err != nil {
+				t.Fatalf("LowerPlannedProgram: %v", err)
+			}
+			for _, fn := range result.Program.Funcs {
+				if err := VerifyFunc(fn); err != nil {
+					t.Fatalf("VerifyFunc(%s): %v", fn.Name, err)
+				}
 			}
 		})
 	}

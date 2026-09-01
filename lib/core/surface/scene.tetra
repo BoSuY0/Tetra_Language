@@ -1026,8 +1026,6 @@ func text_style_props(
         language: language,
         feature_bits: feature_bits,
         flags: flags,
-    // The caller captures processed_count before reducer dispatch. Actions queued
-    // during update remain in the caller-owned buffer for the next batch.
     )
 
 func text_style_props_empty() -> TextStyleProps:
@@ -1072,8 +1070,6 @@ func motion_props(
     easing: Int,
     flags: Int,
     translate_x: Int,
-    // Applies only canonical Host ABI metric events. Reducer-owned text scale is
-    // intentionally preserved across compositor resize and fractional-DPI events.
     translate_y: Int,
     scale_x: Int,
     scale_y: Int,
@@ -1255,6 +1251,8 @@ func application_begin_action_batch(app: borrow ApplicationRuntime) -> Int:
         return -error_state()
     return app.action_count
 
+// The caller captures processed_count before reducer dispatch. Actions queued
+// during update remain in the caller-owned buffer for the next batch.
 func application_finish_action_batch(app: inout ApplicationRuntime, processed_count: Int) -> Int:
     if app.action_count < 0 ||
        app.action_count > app.dispatcher.len / 4 ||
@@ -1316,6 +1314,8 @@ func window_text_scale_16_16(window: borrow WindowRuntime) -> Int:
 func window_responsive_profile(window: borrow WindowRuntime) -> ResponsiveProfile:
     return layout_responsive_profile(window.width_26_6, window.height_26_6)
 
+// Applies only canonical Host ABI metric events. Reducer-owned text scale is
+// intentionally preserved across compositor resize and fractional-DPI events.
 func window_apply_host_metrics(window: inout WindowRuntime, event: UiEvent) -> Int:
     if event.window_id != window_id(window):
         return error_invalid()
@@ -2240,10 +2240,6 @@ func draft_layout_constraints_record_valid(arena: borrow SceneArena, slot: Int) 
        draft_get(arena, slot + 25) > layout_align_stretch() ||
        draft_get(arena, slot + 26) < layout_align_start() ||
        draft_get(arena, slot + 26) > layout_align_stretch():
-        // Legacy fixed-rectangle scan retained only for v1 migration fixtures.
-        // Surface 2 production input must use layout_hit_test with a ResolvedScene and
-        // its generation-matched LayoutCache so z-order and clips share the canonical
-        // geometry path.
         return false
     if draft_get(arena, slot + 27) < layout_justify_start() ||
        draft_get(arena, slot + 27) > layout_justify_space_evenly() ||
@@ -2783,6 +2779,10 @@ func find_key(arena: borrow SceneArena, wanted: Key) -> NodeRef:
         index = index + 1
     return ref_none()
 
+// Legacy fixed-rectangle scan retained only for v1 migration fixtures.
+// Surface 2 production input must use layout_hit_test with a ResolvedScene and
+// its generation-matched LayoutCache so z-order and clips share the canonical
+// geometry path.
 func legacy_hit_test_nonclaim(arena: borrow SceneArena, x: Int, y: Int) -> NodeRef:
     var hit: NodeRef = ref_none()
     var index: Int = 0

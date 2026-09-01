@@ -63,16 +63,12 @@ func TestLinuxX64SpanCacheEvictionFailurePreservesAccounting(t *testing.T) {
 }
 
 func TestLinuxX64SpanCacheBoundsRemoteDrain(t *testing.T) {
-	candidate, err := buildLinuxX64RemoteCandidateObject()
-	if err != nil {
-		t.Fatalf("buildLinuxX64RemoteCandidateObject: %v", err)
-	}
-	runWorkerNativeMainForTest(
+	path := linkRemoteMaintenanceRootProbeBinaryForTest(
 		t,
-		addLifecycleRootProbeForTest(candidate),
-		spanCacheRemoteDrainObjectForTest(),
+		spanCacheRemoteDrainObjectForTest,
 		"span-cache-remote-drain-bound",
 	)
+	runLifecycleConcurrentRoundForTest(t, path, 0)
 }
 
 func TestLinuxX64SpanCacheDoesNotCrossDetachedWorkerShard(t *testing.T) {
@@ -143,13 +139,15 @@ func spanCacheDetachedWorkerObjectForTest() *tobj.Object {
 	return memoryRuntimeMainObjectForTest(e.Buf, relocs)
 }
 
-func spanCacheRemoteDrainObjectForTest() *tobj.Object {
+func spanCacheRemoteDrainObjectForTest(
+	rootProbe maintenanceRootProbeForTest,
+) *tobj.Object {
 	e := &x64.Emitter{}
 	relocs := make([]tobj.Reloc, 0, 128)
 	doneJumps := make([]int, 0, 64)
 	emitWorkerTestPrologue(e)
 	e.SubRspImm32(32)
-	emitRuntimeCallForTest(e, &relocs, lifecycleRootProbeSymbolForTest)
+	emitMaintenanceLoadExactRootForTest(e, &relocs, rootProbe)
 	e.Emit(0x49, 0x89, 0xc4)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeInitV2Symbol)
 	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 120, &doneJumps)
@@ -175,21 +173,36 @@ func spanCacheRemoteDrainObjectForTest() *tobj.Object {
 	emitDirectRootQwordCheckForTest(
 		e, uint32(linuxX64MemoryRootLiveCountOffset), 17, 146, &doneJumps,
 	)
+	e.Emit(0x48, 0x89, 0xdf) // mov rdi, owner TLS
+	e.MovEsiImm32(17)
+	e.MovEdxImm32(1)
+	emitRuntimeCallForTest(
+		e,
+		&relocs,
+		runtimeabi.MemoryRuntimeWorkerMaintenanceV1Symbol,
+	)
+	emitLifecycleStatusCheckForTest(
+		e, runtimeabi.MemoryRuntimeV2StatusOK, 147, &doneJumps,
+	)
+	e.CmpRdxImm32(17)
+	maintenanceProgressAt := e.JzRel32()
+	emitLifecycleFailureForTest(e, 148, &doneJumps)
+	patchRuntimeJumpForTest(e, maintenanceProgressAt)
 	e.Emit(0x48, 0x89, 0xdf)
 	e.Emit(0xbe)
 	emitWorkerUint32ForTest(e, uint32(runtimeabi.MemoryWorkerDetachCurrentV2))
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeWorkerDetachV2Symbol)
-	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 147, &doneJumps)
+	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 149, &doneJumps)
 	emitDirectRootQwordCheckForTest(
-		e, uint32(linuxX64MemoryRootRemoteCountOffset), 0, 148, &doneJumps,
+		e, uint32(linuxX64MemoryRootRemoteCountOffset), 0, 150, &doneJumps,
 	)
 	emitDirectRootQwordCheckForTest(
-		e, uint32(linuxX64MemoryRootLiveCountOffset), 0, 149, &doneJumps,
+		e, uint32(linuxX64MemoryRootLiveCountOffset), 0, 151, &doneJumps,
 	)
-	emitSpanCacheBoundChecksForTest(e, 150, &doneJumps)
-	emitSpanCacheEvictedHeaderCheckForTest(e, 152, &doneJumps)
+	emitSpanCacheBoundChecksForTest(e, 152, &doneJumps)
+	emitSpanCacheEvictedHeaderCheckForTest(e, 154, &doneJumps)
 	emitRuntimeCallForTest(e, &relocs, runtimeabi.MemoryRuntimeShutdownV2Symbol)
-	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 153, &doneJumps)
+	emitLifecycleStatusCheckForTest(e, runtimeabi.MemoryRuntimeV2StatusOK, 155, &doneJumps)
 	e.XorEaxEax()
 	parentDoneAt := len(e.Buf)
 	for _, jump := range doneJumps {
@@ -544,7 +557,7 @@ func emitSpanCacheRootCountsForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	for _, check := range []struct {
+	for index, check := range []struct {
 		offset int
 		want   uint32
 	}{
@@ -553,7 +566,7 @@ func emitSpanCacheRootCountsForTest(
 		{linuxX64MemoryRootLiveCountOffset, live},
 	} {
 		emitDirectRootQwordCheckForTest(
-			e, uint32(check.offset), check.want, failureCode, doneJumps,
+			e, uint32(check.offset), check.want, failureCode+uint32(index), doneJumps,
 		)
 	}
 }

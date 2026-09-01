@@ -9,6 +9,7 @@ var NoblockForbiddenCallEffects = []string{
 	"link",
 	"mmio",
 	"runtime",
+	"tasks",
 }
 
 var RealtimeForbiddenCallEffects = []string{
@@ -19,6 +20,7 @@ var RealtimeForbiddenCallEffects = []string{
 	"link",
 	"mmio",
 	"runtime",
+	"tasks",
 }
 
 func FirstForbiddenEffect(have map[string]struct{}, forbidden []string) string {

@@ -2,13 +2,14 @@ package wasm32_web
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"tetra_language/compiler/internal/ir"
 )
 
-func TestLinkObjectWebSupportsIslandInstructionsInBuildOnlyMode(t *testing.T) {
-	obj, err := CodegenObject([]ir.IRFunc{
+func TestCodegenObjectWebRejectsIslandWithoutExactPhysicalContract(t *testing.T) {
+	_, err := CodegenObject([]ir.IRFunc{
 		{
 			Name:        "main",
 			ParamSlots:  0,
@@ -38,11 +39,8 @@ func TestLinkObjectWebSupportsIslandInstructionsInBuildOnlyMode(t *testing.T) {
 			},
 		},
 	}, "main")
-	if err != nil {
-		t.Fatalf("CodegenObject: %v", err)
-	}
-	if _, err := LinkObject(obj); err != nil {
-		t.Fatalf("LinkObject: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("CodegenObject error = %v, want ISLANDV2001", err)
 	}
 }
 
@@ -363,7 +361,7 @@ func TestLinkObjectWebRawSliceFromPartsBuildsScopedView(t *testing.T) {
 }
 
 func TestLinkObjectWebIslandMakeSliceLengthContractGuards(t *testing.T) {
-	obj, err := CodegenObject([]ir.IRFunc{{
+	_, err := CodegenObject([]ir.IRFunc{{
 		Name:        "main",
 		ParamSlots:  0,
 		LocalSlots:  2,
@@ -378,24 +376,7 @@ func TestLinkObjectWebIslandMakeSliceLengthContractGuards(t *testing.T) {
 			{Kind: ir.IRReturn},
 		},
 	}}, "main")
-	if err != nil {
-		t.Fatalf("CodegenObject: %v", err)
-	}
-	mod, err := LinkObject(obj)
-	if err != nil {
-		t.Fatalf("LinkObject: %v", err)
-	}
-	for _, want := range [][]byte{
-		{0x48, 0x04, 0x40, 0x00, 0x0b},
-		{0x45, 0x04, 0x40},
-		{0x4a, 0x04, 0x40, 0x00, 0x0b},
-	} {
-		if !bytes.Contains(mod, want) {
-			t.Fatalf(
-				"web wasm island_make_slice length contract missing % x in module:\n% x",
-				want,
-				mod,
-			)
-		}
+	if err == nil || !strings.Contains(err.Error(), "ISLANDV2001") {
+		t.Fatalf("CodegenObject error = %v, want ISLANDV2001", err)
 	}
 }

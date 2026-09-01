@@ -420,7 +420,10 @@ func emitLifecycleR15StateCheckForTest(
 	failureCode uint32,
 	doneJumps *[]int,
 ) {
-	e.Emit(0x41, 0x83, 0x3f, byte(state)) // cmp dword [r15], state
+	e.Emit(
+		0x41, 0x83, 0x7f,
+		byte(linuxX64MemoryRootStateOffset), byte(state),
+	) // cmp dword [r15+state], state
 	matched := e.JzRel32()
 	emitLifecycleFailureForTest(e, failureCode, doneJumps)
 	patchRuntimeJumpForTest(e, matched)
@@ -473,10 +476,17 @@ func linkLifecycleConcurrentBinaryForTest(
 	name string,
 ) string {
 	t.Helper()
-	image, err := linker.LinkLinuxX64(
-		[]*tobj.Object{mainObject, candidate},
-		"main",
-	)
+	return linkMemoryRuntimeObjectsForTest(t, name, mainObject, candidate)
+}
+
+func linkMemoryRuntimeObjectsForTest(
+	t *testing.T,
+	name string,
+	objects ...*tobj.Object,
+) string {
+	t.Helper()
+	prepareMemoryRuntimeObjectsV8ForTest(t, objects...)
+	image, err := linker.LinkLinuxX64(objects, "main")
 	if err != nil {
 		t.Fatalf("LinkLinuxX64: %v", err)
 	}

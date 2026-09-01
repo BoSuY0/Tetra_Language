@@ -451,6 +451,49 @@ func readTrustedELFObject(
 	allowedGlobals map[string]struct{},
 	allowedExternalLibraries map[string]string,
 ) (*tobj.Object, error) {
+	return readTrustedELFObjectWithInternalLinks(
+		raw,
+		bundleID,
+		memberName,
+		signatures,
+		allowedGlobals,
+		allowedExternalLibraries,
+		nil,
+	)
+}
+
+// ReadCompilerOwnedELFObjectWithInternalLinksV1 converts one compiler-owned
+// freestanding ELF object into canonical TOBJ form. Undefined PLT32 targets
+// must be in allowedInternalSymbols. They become ordinary static call
+// relocations and never become dynamic imports.
+func ReadCompilerOwnedELFObjectWithInternalLinksV1(
+	raw []byte,
+	bundleID string,
+	memberName string,
+	signatures map[string]TrustedNativeSymbol,
+	allowedGlobals map[string]struct{},
+	allowedInternalSymbols map[string]struct{},
+) (*tobj.Object, error) {
+	return readTrustedELFObjectWithInternalLinks(
+		raw,
+		bundleID,
+		memberName,
+		signatures,
+		allowedGlobals,
+		nil,
+		allowedInternalSymbols,
+	)
+}
+
+func readTrustedELFObjectWithInternalLinks(
+	raw []byte,
+	bundleID string,
+	memberName string,
+	signatures map[string]TrustedNativeSymbol,
+	allowedGlobals map[string]struct{},
+	allowedExternalLibraries map[string]string,
+	allowedInternalSymbols map[string]struct{},
+) (*tobj.Object, error) {
 	file, err := elf.NewFile(bytes.NewReader(raw))
 	if err != nil {
 		return nil, fmt.Errorf("read trusted ELF object: %w", err)
@@ -555,7 +598,10 @@ func readTrustedELFObject(
 			name = module + ".local." + name
 		}
 		elfNames[elfIndex] = name
-		out := tobj.Symbol{Name: name, Offset: uint32(symbol.Value)}
+		out := tobj.Symbol{
+			Name: name, Section: tobj.SymbolSectionCodeV1,
+			Offset: uint32(symbol.Value),
+		}
 		if signature, ok := signatures[symbol.Name]; ok {
 			if elf.ST_BIND(symbol.Info) == elf.STB_LOCAL {
 				return nil, fmt.Errorf("trusted ELF required symbol %q is local", symbol.Name)
@@ -665,7 +711,9 @@ func readTrustedELFObject(
 				if name == "" {
 					name = fmt.Sprintf("%s.local.__text_%08x", module, offset)
 					localTextOffsets[offset] = name
-					object.Symbols = append(object.Symbols, tobj.Symbol{Name: name, Offset: offset})
+					object.Symbols = append(object.Symbols, tobj.Symbol{
+						Name: name, Section: tobj.SymbolSectionCodeV1, Offset: offset,
+					})
 				}
 				object.Relocs = append(object.Relocs, tobj.Reloc{
 					Kind: tobj.RelocFuncAddrAbs32, At: uint32(relocation.Off), Name: name,
@@ -683,7 +731,9 @@ func readTrustedELFObject(
 				if name == "" {
 					name = fmt.Sprintf("%s.local.__text_%08x", module, offset)
 					localTextOffsets[offset] = name
-					object.Symbols = append(object.Symbols, tobj.Symbol{Name: name, Offset: offset})
+					object.Symbols = append(object.Symbols, tobj.Symbol{
+						Name: name, Section: tobj.SymbolSectionCodeV1, Offset: offset,
+					})
 				}
 				kind := tobj.RelocFuncAddrDisp32
 				if typeID == elf.R_X86_64_PLT32 {
@@ -758,6 +808,14 @@ func readTrustedELFObject(
 				if target == "" {
 					return nil, fmt.Errorf("trusted ELF relocation target is unnamed")
 				}
+				if _, allowed := allowedInternalSymbols[target]; allowed {
+					object.Relocs = append(object.Relocs, tobj.Reloc{
+						Kind: tobj.RelocCallRel32,
+						At:   uint32(relocation.Off),
+						Name: target,
+					})
+					continue
+				}
 				library, allowed := allowedExternalLibraries[target]
 				if !allowed || strings.TrimSpace(library) == "" {
 					return nil, fmt.Errorf("trusted ELF unresolved external relocation to %q", target)
@@ -777,6 +835,11 @@ func readTrustedELFObject(
 		}
 	}
 	sort.Slice(object.Symbols, func(i, j int) bool { return object.Symbols[i].Name < object.Symbols[j].Name })
+	profile, err := tobj.NewObjectRequirementProfileV1(object.Target, 0)
+	if err != nil {
+		return nil, fmt.Errorf("trusted ELF object contract: %w", err)
+	}
+	object.RequirementProfile = &profile
 	return object, nil
 }
 

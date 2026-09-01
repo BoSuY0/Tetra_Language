@@ -99,6 +99,7 @@ func runMemoryRuntimeMainAtNameForTest(
 	name string,
 ) {
 	t.Helper()
+	prepareMemoryRuntimeObjectsV8ForTest(t, mainObject)
 	objects, err := SelectProvider("linux-x64", []*tobj.Object{mainObject})
 	if err != nil {
 		t.Fatalf("SelectProvider: %v", err)
@@ -263,10 +264,22 @@ func emitRuntimeCallForTest(
 	relocs *[]tobj.Reloc,
 	symbol string,
 ) {
+	if symbol == runtimeabi.MemoryRuntimeInitV2Symbol {
+		// Invoke the frozen init(out16) ABI directly. Keep the returned process
+		// binding in rdx/r11 for the older low-level fixture builders while the
+		// provider itself returns only the status word in rax.
+		e.SubRspImm32(runtimeabi.MemoryDomainBindingV1Size)
+		e.Emit(0x48, 0x89, 0xe7) // mov rdi, rsp
+	}
 	at := e.CallRel32()
 	*relocs = append(*relocs, tobj.Reloc{
 		Kind: tobj.RelocCallRel32, At: uint32(at), Name: symbol,
 	})
+	if symbol == runtimeabi.MemoryRuntimeInitV2Symbol {
+		e.Emit(0x48, 0x8b, 0x14, 0x24)       // mov rdx, [rsp]
+		e.Emit(0x4c, 0x8b, 0x5c, 0x24, 0x08) // mov r11, [rsp+8]
+		e.AddRspImm32(runtimeabi.MemoryDomainBindingV1Size)
+	}
 }
 
 func emitMappingArgsForTest(e *x64.Emitter) {

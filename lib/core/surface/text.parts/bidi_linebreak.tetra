@@ -1200,8 +1200,6 @@ func line_break_pair(workspace: borrow LineBreakWorkspace, boundary: Int, count:
             numeric_postfix_prefix = numeric_postfix_prefix - 1
         if numeric_postfix_prefix >= 0 && workspace.classes[numeric_postfix_prefix] == lb_nu():
             return line_break_prohibited()
-    // LB9/LB10: retain prohibited boundaries before attached combining marks,
-    // then inherit the base class for all later pair rules.
     if left_is_affix && right == lb_nu():
         return line_break_prohibited()
     if left_is_affix && right == lb_op() && right_index + 1 < count:
@@ -1302,6 +1300,8 @@ func line_break_resolve(
         workspace.breaks[0] = line_break_mandatory()
         return LineBreakResult(ok: true, error: error_none(), scalar_count: 0)
     workspace.breaks[0] = line_break_prohibited()
+    // LB9/LB10: retain prohibited boundaries before attached combining marks,
+    // then inherit the base class for all later pair rules.
     var index: Int = 0
     while index < count:
         let value: Int = workspace.classes[index]

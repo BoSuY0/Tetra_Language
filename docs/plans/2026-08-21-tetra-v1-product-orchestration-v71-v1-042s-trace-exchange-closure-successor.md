@@ -1,0 +1,3 @@
+# Tetra v1 Product Orchestration V71 trace-exchange closure repair
+
+V71 preserves immutable V70 and completed work outside the V1-042S descendant closure. C5 keeps protocol ABI 3 and the descriptor-only runtime inputs. It replaces the unprovable provider-executable claim with an exact kernel credential and socket-cookie endpoint identity. L3 preserves both requests, responses, credential observations, ancillary counts and monotonic boundaries so the independent validator can replay the exchange without fd4 or a producer verdict. C4, L2 and all prior manifests remain immutable historical inputs.

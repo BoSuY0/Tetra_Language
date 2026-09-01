@@ -586,7 +586,7 @@ func TestMemoryFactsAcceptsUnsafeVerifiedAllocRoot(t *testing.T) {
 		TypeName:         "ptr",
 		ProvenanceClass:  ProvenanceUnsafeVerifiedRoot,
 		UnsafeClass:      UnsafeVerifiedRoot,
-		AllocationSiteID: "core.alloc_bytes",
+		AllocationSiteID: "core.__alloc_bytes_internal",
 		Claim:            "allocation_base_metadata",
 	})
 	if err != nil {

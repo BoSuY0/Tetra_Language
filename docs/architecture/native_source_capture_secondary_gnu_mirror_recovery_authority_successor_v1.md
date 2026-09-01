@@ -1,0 +1,119 @@
+# Native source capture secondary GNU mirror recovery authority successor
+
+V141 preserves immutable V140 and all twenty-three consumed HOST_I attempts.
+The single V140 Intel capture failed before TLS or HTTP at the first
+sunsite.icm.edu.pl TCP connect. Its response set and CAS remained empty.
+No retry ran, and the V140 receipt is permanently consumed.
+Native V34 moves exactly five GNU literal rows and their authentication objects to
+the GNU-listed mirror.kumi.systems mirror. Expected bytes, digests, signatures,
+authentication modes, derivations, topology, and fail-closed acceptance do not change.
+The producer and pair verifier select recipe V20 and registry V19. V33 remains
+available for historical replay. Output roots move to native-toolchain-v34.
+No second capture is authorized in this task. A future Intel capture needs separate
+authority and one fresh receipt. AMD still waits for Intel success.
+No external publication is authorized.
+
+<!-- BEGIN TETRA_V1_SECONDARY_GNU_MIRROR_RECOVERY_AUTHORITY_SUCCESSOR_V1 -->
+```text
+schema=tetra.v1.native-source-capture-secondary-gnu-mirror-recovery-authority-successor.v1
+decision=ADR-NATIVE-SOURCE-CAPTURE-SECONDARY-GNU-MIRROR-RECOVERY-AUTHORITY-SUCCESSOR-V1
+status=ACTIVE_NORMATIVE_SUCCESSOR
+owner=V1-100
+predecessor_manifest=docs/contracts/release/v1-authority-manifest.v140.json
+predecessor_sha256=6ffefe0bc7a43afca5339a97be450a22f437eec0dea45b0c96f7d6a4385ca7c8
+predecessor_source_commit=ab7a424b801385af20a44e6f1482f654869f9d96
+root_phase=V1-000A#evidence
+next_ready_phase=V1-000A#evidence
+readiness=WAITING_EXTERNAL_CAPABILITY
+capability=CAP-NATIVE-SOURCE-CAPTURE-V1
+site_count=2
+site_profiles=HOST_I,HOST_A
+capture_argv_profile=FD_3_4_5_TO_6_7_8
+verify_argv_profile=FD_3_THROUGH_11
+network_policy=DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1
+fixture_receipts=FORBIDDEN
+input_descriptor_access=SEALED_READ_ONLY_REOPEN
+output_descriptor_access=NEW_WRITE_ONLY
+failed_attempts=HOST_I-ATTEMPT-453023ed-5f18-47dc-964d-86651cd7af8e,HOST_I-V119-ATTEMPT-4e1cb97a-f7d5-46a3-8afc-01fa2dc1e809,HOST_I-V120-ATTEMPT-cb07b2e7-0cd4-414d-a66a-bec0743b170f,HOST_I-V121-ATTEMPT-411131b6-d228-48aa-b2f7-264baed50fdb,HOST_I-V122-ATTEMPT-7fb23c03-a3e7-4a50-bfe1-2c6ec96ec4e9,HOST_I-V123-ATTEMPT-80e86f7b-71ba-4aed-b661-7c37987ced33,HOST_I-V124-ATTEMPT-f5b009ea-85f1-4caa-8580-6a2b7ccbde3f,HOST_I-V125-ATTEMPT-222ae420-6af8-4494-9249-c6f877d8caa1,HOST_I-V126-ATTEMPT-c5322fea-cebc-4e4c-a740-6b4c7372bd24,HOST_I-V127-ATTEMPT-4b51ea1e-2fa6-4698-8228-4d5b55ea0a0d,HOST_I-V128-ATTEMPT-42ef60cd-51da-401c-bf3e-53b06d657301,HOST_I-V129-ATTEMPT-6ed8518e-a4cb-4a91-a3a7-d4376bea759b,HOST_I-V130-ATTEMPT-35dd911c-e36f-44d9-981d-56c6cb227ceb,HOST_I-V131-ATTEMPT-2a50e9ac-f068-480a-8d9d-01f3771cb34d,HOST_I-V132-ATTEMPT-715856b3-b254-4d6a-b27c-c28101b8ca61,HOST_I-V133-ATTEMPT-21c1db60-3e70-4388-b357-e2bc313a9916,HOST_I-V134-ATTEMPT-43b26d85-1b24-47a8-bd20-2fdb19a4a029,HOST_I-V135-ATTEMPT-fea9e40d-7cab-4592-b822-d567893a3d83,HOST_I-V136-ATTEMPT-0ba1ba36-6ae1-432d-803f-e336309c247f,HOST_I-V137-ATTEMPT-ac514294-c4b9-45a9-97b6-fbab2b21ac95,HOST_I-V138-ATTEMPT-dd2902af-7a1b-4092-a31b-dd676029a2c3,HOST_I-V139-ATTEMPT-88814ff9-90b5-43e1-8a74-d7600eefc6ac,HOST_I-V140-ATTEMPT-94b29684-c112-4ce3-8cd8-99b4d4b4bafd
+latest_failed_capture_attempt=799d828fb9e7e237f211a8b198ebbd6e8a684b79ff52d6b526cb733ee48fc921
+latest_failed_attempt_capture_class=SOURCE_SIGNATURE_INVALID
+latest_failed_attempt_analysis=TCP_CONNECT_IO_TIMEOUT
+latest_failed_attempt_source_id=SL-GCC-16_1_INFERRED_FROM_EXACT_RECIPE_URL_NOT_EMITTED
+latest_failed_attempt_network=DNS_RESOLVED_TCP_CONNECT_IO_TIMEOUT
+latest_failed_attempt_receipt=CONSUMED
+latest_failed_attempt_response_set=EMPTY
+latest_failed_attempt_cas=EMPTY
+latest_failed_attempt_evidence=reports/v1_0/provenance/native-toolchain-v33/failed-attempts/HOST_I-V140-799d828f-failure.json
+latest_failed_attempt_evidence_sha256=9d66ae2dca6677f3ba8dff8ea9dba86ed9651c044e8a55615a3ddf93abf1903f
+latest_failed_attempt_run_log_sha256=3cd7728a6022cb6efa44c251b83aae0b43395815d1f842a3cb2ffe73ed527792
+latest_failed_attempt_remote_endpoint=193.219.28.2:443
+latest_failed_attempt_local_endpoint=NOT_EMITTED
+latest_failed_attempt_exit_evidence=DIRECT_TOOL_EXIT_AND_STATUS_FILE_AND_TIMESTAMP_FILES
+native_authority=docs/architecture/native_toolchain_capsule_v34.md
+native_authority_sha256=61b83d35850ab6ebfc4978f15677b816564b553b7e7132c3eeb37cce922d02c2
+native_authority_change=V34_SECONDARY_GNU_MIRROR_LOCATOR_SUCCESSOR
+current_task_capture=FORBIDDEN_ONE_ATTEMPT_EXHAUSTED
+future_capture=SEPARATE_AUTHORITY_AND_FRESH_EXTERNAL_RECEIPT_REQUIRED
+distinct_lease_attempt_independence_domains=REQUIRED
+recipe=docs/release/v1_0/native-bootstrap-recipe.v20.json
+recipe_sha256=933955411c6a964fbdf1318c897e4a857a0cbe8ef29751c41b638f823d944f7e
+recipe_id=ec165e21038ec1ec5d7a92fd94fd496da98697e6b8c7b5825ca3e7a49c1e7155
+command_registry=docs/release/v1_0/native-command-source-registry.v19.json
+command_registry_sha256=1469c6c3595f9b9a8510a10b2178f430c48944c2c0b8917f930930e8811152b8
+command_registry_id=ae84bb00d562303c45d5f41dabe52837f89aedf8eb7a994c3c46ce8b673ace61
+destination_set_sha256=cb78c1c8d4ab5fc3e8fcbe1494e8b964ff58e1b28e96712fa5665fc790a66253
+repair_diagnostic=reports/v1_0/provenance/native-toolchain-v33/diagnostics/gnu-secondary-mirror-recovery-v141.v1.json
+repair_diagnostic_sha256=738a91751171ce0d5308bc958389806b146e05cf42d5a51d2cdb40b4af10f102
+repair_diagnostic_evidence_class=REPAIR_DIAGNOSIS_ONLY
+acquisition_identity_change=FIVE_GNU_LOCATORS_ONLY
+capture_acceptance_change=NONE
+capture_diagnostic_change=NONE
+capture_producer_change=NONE_KEEP_V140_RUST_MANIFEST_BYTE_REPAIR
+capture_producer_sha256=d7ac18d1abbe7973578fa889f77d3ddeff736e27198ae8c2f8e4269041f11b00
+transport_policy_change=NONE
+mrustc_peeled_commit=2d14b09a7e75166bec4413f48f61e3b3cd4de8ca
+mrustc_tree=7a2135bf0768053832312e17c2568005f61d9dec
+pair_verifier_active_authority=V34
+pair_verifier_v28_v33=HISTORICAL_REPLAY
+terminal_acceptance_policy=UNCHANGED_FAIL_CLOSED
+http_user_agent=Tetra-Native-Source-Capture/1.0
+http_user_agent_scope=EVERY_HTTPS_GET
+accept_encoding=identity
+source_locator_change=FIVE_GNU_ROWS_TO_MIRROR_KUMI_SYSTEMS
+redirect_change=NONE
+generic_post_expiry=FORBIDDEN
+gmp_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+mpc_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+binutils_post_expiry=EXACT_FROZEN_TUPLE_ONLY
+generic_openpgp_sha1=FORBIDDEN
+exact_gcc_sha1_tuple=REQUIRED
+smart_http_close_policy=BOUNDED_DRAIN_THROUGH_HASHING_OBSERVER_THEN_CLOSE_V1
+intel_output=reports/v1_0/provenance/native-toolchain-v34/source-intel
+amd_output=reports/v1_0/provenance/native-toolchain-v34/source-amd
+ca_bundle=tools/roadmapexec/capsule/ca/ca-bundle.pem
+ca_bundle_sha256=d008b552aa3f17669946adec8aea3e2cec421f6daed602561cd56a28992f6aa5
+debian_keyring_sha256=506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017
+external_publication=NOT_AUTHORIZED
+source_path_count=233
+source_path_set_sha256=39ca018e54be1beadc8ca6e5eae8747a6351434ac7255847a28402af2366a137
+repair_row_count=12
+repair_row_set_sha256=c29948579ae5e12f0b29245897bbd7b9445b08c3517d5bfdeee01782d125421d
+```
+<!-- END TETRA_V1_SECONDARY_GNU_MIRROR_RECOVERY_AUTHORITY_SUCCESSOR_V1 -->
+
+<!-- BEGIN TETRA_V1_SECONDARY_GNU_MIRROR_RECOVERY_ROWS_V1 -->
+```text
+V1-000A|acquisition_identity|V33_SUNSITE_GNU_MIRROR_LOCATORS|V34_SECONDARY_GNU_MIRROR_LOCATORS
+V1-000A|capture_acceptance|V33_FAIL_CLOSED|UNCHANGED_V34_FAIL_CLOSED
+V1-000A|capture_producer|V140_RUST_MANIFEST_BYTE_REPAIR|UNCHANGED
+V1-000A|failed_attempt_receipt|TWENTY_TWO_CONSUMED|TWENTY_THREE_CONSUMED_AND_FORBIDDEN
+V1-000A|latest_capture_failure_class|SOURCE_SIGNATURE_INVALID|UNCHANGED
+V1-000A|latest_failure_analysis|TCP_CONNECT_IO_TIMEOUT|UNCHANGED
+V1-000A|latest_failure_source_identity|SL_GCC_16_1_INFERRED_NOT_EMITTED|UNCHANGED
+V1-000A|output_roots|NATIVE_TOOLCHAIN_V33|NATIVE_TOOLCHAIN_V34
+V1-000A|pair_verifier_authority|V33_ACTIVE_V32_HISTORICAL|V34_ACTIVE_V33_HISTORICAL
+V1-000A|recipe_registry_destination|V33_RECIPE_V19_REGISTRY_V18|V34_RECIPE_V20_REGISTRY_V19
+V1-000A|recovery_authority|V140_RECEIPT_CONSUMED|V141_REPAIR_NO_CURRENT_TASK_CAPTURE
+V1-000A|transport_policy|DIRECT_ANONYMOUS_HTTPS_NO_PROXY_V1|UNCHANGED
+```
+<!-- END TETRA_V1_SECONDARY_GNU_MIRROR_RECOVERY_ROWS_V1 -->

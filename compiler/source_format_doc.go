@@ -205,7 +205,7 @@ func (p *sourcePrinter) formatExprForWidth(
 func (p *sourcePrinter) exprDoc(expr frontend.Expr, parent int) sourceDoc {
 	switch value := expr.(type) {
 	case *frontend.NumberExpr:
-		return textDoc(strconv.Itoa(int(value.Value)))
+		return textDoc(value.Literal.CanonicalSpelling())
 	case *frontend.BoolLitExpr:
 		return textDoc(strconv.FormatBool(value.Value))
 	case *frontend.NoneLitExpr:

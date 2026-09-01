@@ -2658,7 +2658,8 @@ func (s *regionState) consumedAt(name string) (frontend.Position, bool) {
 
 func isResourceHandleType(typeName string) bool {
 	switch typeName {
-	case "actor", "island", "task.group", "task.i32", surfaceSurfaceTypeName:
+	case "actor", "island", "task.group", "task.i32", surfaceSurfaceTypeName,
+		rawAllocatorTypeName, rawAllocationTypeName:
 		return true
 	default:
 		return strings.HasPrefix(typeName, "task.i32.throws.")

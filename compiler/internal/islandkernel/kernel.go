@@ -76,8 +76,8 @@ type StoragePlanRequest struct {
 }
 
 type TokenRequest struct {
-	Token       Token
-	LiveBorrows int
+	Token               Token
+	CompilerBorrowCount int
 }
 
 type NoAliasRequest struct {
@@ -218,6 +218,18 @@ func CanMoveIsland(req TokenRequest) Result {
 			"moving an island requires token identity and owner evidence",
 		)
 	}
+	if req.Token.Epoch == 0 || req.Token.Epoch > IslandCapabilityEpochMaxV2 {
+		return reject(
+			"token.move_invalid_epoch",
+			"moving an island requires a nonzero current capability epoch",
+		)
+	}
+	if req.CompilerBorrowCount > 0 {
+		return reject(
+			"token.move_live_compiler_borrows",
+			"cannot move an island while compiler-tracked borrows are live",
+		)
+	}
 	res := accept(
 		"token.move_consumes_source",
 		"moving an island consumes the source owner token",
@@ -226,20 +238,32 @@ func CanMoveIsland(req TokenRequest) Result {
 	return res
 }
 
-func CanFreeIsland(req TokenRequest) Result {
+func CanDropIsland(req TokenRequest) Result {
 	if req.Token.Consumed {
 		return reject(
-			"token.free_consumed",
-			"cannot free an already consumed island token",
+			"token.drop_consumed",
+			"cannot drop an already consumed island token",
 		)
 	}
-	if req.LiveBorrows > 0 {
+	if req.Token.IslandID == "" || req.Token.OwnerID == "" {
+		return conservative(
+			"token.drop_missing_identity",
+			"dropping an island requires token identity and owner evidence",
+		)
+	}
+	if req.Token.Epoch == 0 || req.Token.Epoch > IslandCapabilityEpochMaxV2 {
 		return reject(
-			"token.free_live_borrows",
-			"cannot free an island while live borrows exist",
+			"token.drop_invalid_epoch",
+			"dropping an island requires a nonzero current capability epoch",
 		)
 	}
-	res := accept("token.free_consumes_source", "free consumes the island token")
+	if req.CompilerBorrowCount > 0 {
+		return reject(
+			"token.drop_live_compiler_borrows",
+			"cannot drop an island while compiler-tracked borrows are live",
+		)
+	}
+	res := accept("token.drop_consumes_source", "drop consumes the island token")
 	res.ConsumesToken = true
 	return res
 }
@@ -251,10 +275,23 @@ func CanResetIsland(req TokenRequest) Result {
 			"cannot reset an already consumed island token",
 		)
 	}
-	if req.LiveBorrows > 0 {
+	if req.Token.IslandID == "" || req.Token.OwnerID == "" {
+		return conservative(
+			"token.reset_missing_identity",
+			"resetting an island requires token identity and owner evidence",
+		)
+	}
+	if req.CompilerBorrowCount > 0 {
 		return reject(
-			"token.reset_live_borrows",
-			"cannot reset an island while live borrows exist",
+			"token.reset_live_compiler_borrows",
+			"cannot reset an island while compiler-tracked borrows are live",
+		)
+	}
+	nextEpoch, ok := NextIslandCapabilityEpochV2(req.Token.Epoch)
+	if !ok {
+		return reject(
+			"token.reset_epoch_exhausted",
+			"cannot reset an island when its capability epoch is exhausted",
 		)
 	}
 	res := accept(
@@ -262,7 +299,7 @@ func CanResetIsland(req TokenRequest) Result {
 		"reset advances the island epoch and invalidates old references",
 	)
 	res.ConsumesToken = true
-	res.NextEpoch = req.Token.Epoch + 1
+	res.NextEpoch = nextEpoch
 	return res
 }
 
