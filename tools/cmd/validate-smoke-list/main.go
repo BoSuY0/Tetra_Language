@@ -295,6 +295,5 @@ func requiredCasesForReport(report smokeListReport) map[string]bool {
 		"surface_migration_ui_web_smoke":          false,
 		"surface_migration_ui_native_shell_smoke": false,
 		"surface_migration_dogfood_web_ui":        false,
-		"surface_migration_tetra_control_center":  false,
 	}
 }

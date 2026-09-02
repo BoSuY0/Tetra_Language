@@ -247,6 +247,10 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"d/validate-test-all-summary\" ]] &&\n  [[ \"${TETRA_FAIL_SUMMA" +
 		"RY_VALIDATOR:-}\" == \"1\" ]]; then\n  echo \"summary validato" +
 		"r unavailable\" >&2\n  exit 23\nfi\nif [[ \"${1:-}\" == \"run" +
+		"\" ]] &&\n  [[ \"${2:-}\" == \"./tools/cmd/validate-smoke-list" +
+		"\" ]] &&\n  [[ \"${TETRA_FAKE_SMOKE_REPORT_FAIL:-}\" == \"1\" ]];" +
+		" then\n  echo \"smoke list validator failed\" >&2\n  exit 23\nfi\nif" +
+		" [[ \"${1:-}\" == \"run" +
 		"\" && \"${2:-}\" == \"./tools/cmd/json-to-toon\" ]]; then\n  o" +
 		"ut=\"\"\n  shift 2\n  while [[ $# -gt 0 ]]; do\n    case \"$1" +
 		"\" in\n      --out)\n        out=\"$2\"\n        shift 2\n    " +
@@ -452,6 +456,47 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"\n      trace_selected_list_case=unknown_package\n      trace_" +
 		"list_result=unknown_package\n      trace_emitted_line_count=0" +
 		"\n    fi\n    exit 0\n  fi\nfi\nexit 0\n")
+	marker := `if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/json-to-toon" ]]; then`
+	currentStabilityHandlers := `if [[ "${1:-}" == "run" ]] &&
+  [[ "${2:-}" == "./tools/cmd/validate-memory-closure-v2" ]]; then
+  printf '%s\n' '{"schema":"tetra.memory.functional-closure.v2","status":"pass"}'
+  exit 0
+fi
+if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/validate-surface2-truth" ]]; then
+  out=""
+  shift 2
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --out) out="$2"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  if [[ -n "$out" ]]; then
+    mkdir -p "$(dirname "$out")"
+    printf '%s\n' \
+      '{"schema":"tetra.surface2.truth-reset.v1","status":"promotion_candidate"}' >"$out"
+  fi
+  exit 0
+fi
+if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/validate-artifact-hashes" ]]; then
+  out=""
+  write=false
+  shift 2
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --write) write=true; shift ;;
+      --out) out="$2"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  if [[ "$write" == true && -n "$out" ]]; then
+    mkdir -p "$(dirname "$out")"
+    printf '%s\n' '{"schema":"tetra.release-artifact-hashes.v1alpha1","artifacts":[]}' >"$out"
+  fi
+  exit 0
+fi
+`
+	goScript = strings.Replace(goScript, marker, currentStabilityHandlers+marker, 1)
 	if err := os.WriteFile(filepath.Join(binDir, "go"), []byte(goScript), 0o755); err != nil {
 		t.Fatal(err)
 	}

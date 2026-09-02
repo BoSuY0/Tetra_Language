@@ -244,7 +244,7 @@ func TestValidateTestAllSummaryAcceptsStabilizationReport(t *testing.T) {
       "log": "logs/12-step.log"
     },
     {
-      "name": "api diff no-change",
+      "name": "api diff review artifact",
       "status": "pass",
       "duration_seconds": 1,
       "exit_code": 0,
@@ -260,7 +260,7 @@ func TestValidateTestAllSummaryAcceptsStabilizationReport(t *testing.T) {
       "log": "logs/14-step.log"
     },
     {
-      "name": "Memory100 prod-stable gate",
+      "name": "Memory functional and Surface 2 truth gate",
       "status": "pass",
       "duration_seconds": 1,
       "exit_code": 0,

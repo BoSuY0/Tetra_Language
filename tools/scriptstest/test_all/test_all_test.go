@@ -652,33 +652,37 @@ func TestTestAllRunsHostLeakBlockerSuite(t *testing.T) {
 	}
 }
 
-func TestTestAllRunsMemory100ProdStableGate(t *testing.T) {
+func TestTestAllRunsCurrentMemorySurface2StabilityGate(t *testing.T) {
 	raw, err := readTestAllScript(t)
 	if err != nil {
 		t.Fatalf("read test-all script: %v", err)
 	}
 	text := normalizedStaticText(raw)
 	for _, want := range []string{
-		(`if [[ "$mode" == "stabilization" ]]; then run_step "Memory100 ` +
-			`prod-stable gate" check_memory100_prod_stable_gate`),
-		`run_step "Memory100 prod-stable gate" check_memory100_prod_stable_gate`,
-		`local memory100_dir="$report_dir/memory-100-prod-stable"`,
-		("env GOTELEMETRY=off GOCACHE=\"$repo_root/.cache/go-build-memor" +
-			"y-100-test-all\" GOTMPDIR=\"$repo_root/.cache/go-tmp-memory-10" +
-			"0-test-all\" bash scripts/release/post_v0_4/memory-100-prod-st" +
-			"able-gate.sh --report-dir \"$memory100_dir\""),
-		`test -s "$memory100_dir/memory-100-prod-stable-manifest.json"`,
-		`test -s "$memory100_dir/artifact-hashes.json"`,
-		("go run ./tools/cmd/validate-memory-100-prod-stable --report-di" +
-			"r \"$memory100_dir\" --current-git-head \"$(git rev-parse HEAD" +
-			")\""),
+		(`if [[ "$mode" == "stabilization" ]]; then run_step "Memory functional ` +
+			`and Surface 2 truth gate" check_memory_surface2_stability_gate`),
+		(`run_step "Memory functional and Surface 2 truth gate" ` +
+			`check_memory_surface2_stability_gate`),
+		`local gate_dir="$report_dir/memory-surface2-stability"`,
+		("go run ./tools/cmd/validate-memory-closure-v2 " +
+			"--phase functional >\"$gate_dir/memory-functional-closure.json\""),
+		("go run ./tools/cmd/validate-surface2-truth " +
+			"--root \"$repo_root\" --out \"$gate_dir/surface2-truth.json\""),
+		("go run ./tools/cmd/validate-artifact-hashes " +
+			"--write --root \"$gate_dir\" --out \"$gate_dir/artifact-hashes.json\""),
+		`test -s "$gate_dir/memory-functional-closure.json"`,
+		`test -s "$gate_dir/surface2-truth.json"`,
+		`test -s "$gate_dir/artifact-hashes.json"`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf(
-				"scripts/ci/test-all.sh missing Memory100 prod-stable gate requirement %q",
+				"scripts/ci/test-all.sh missing current Memory/Surface 2 gate requirement %q",
 				want,
 			)
 		}
+	}
+	if strings.Contains(text, "memory-100-prod-stable-gate.sh") {
+		t.Fatal("stabilization must not execute obsolete Surface v1 Memory100 evidence")
 	}
 	for _, forbidden := range []string{"GOCACHE=/tmp", "GOTMPDIR=/tmp"} {
 		if strings.Contains(text, forbidden) {
@@ -765,6 +769,57 @@ func TestTestAllQuickFailsWhenHostLeakBlockerSuiteMissing(t *testing.T) {
 	}
 	if !strings.Contains(string(logRaw), "missing required host leak blocker test") {
 		t.Fatalf("host leak blocker log missing required-test failure:\n%s", logRaw)
+	}
+}
+
+func TestTestAllStabilizationRunsCurrentMemorySurface2Gate(t *testing.T) {
+	root := testAllFakeRepo(t, false)
+	reportDir := filepath.Join(root, "report")
+	out, err := runTestAll(
+		t,
+		root,
+		nil,
+		"--stabilization",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
+	if err != nil {
+		t.Fatalf("test_all stabilization failed: %v\n%s", err, out)
+	}
+	summary := decodeTestAllSummary(t, out)
+	if !hasTestAllStep(summary, "Memory functional and Surface 2 truth gate") {
+		t.Fatalf("summary missing current Memory/Surface 2 gate: %#v", summary.Steps)
+	}
+	gateDir := filepath.Join(reportDir, "memory-surface2-stability")
+	for _, name := range []string{
+		"memory-functional-closure.json",
+		"surface2-truth.json",
+		"artifact-hashes.json",
+	} {
+		if info, statErr := os.Stat(filepath.Join(gateDir, name)); statErr != nil || info.Size() == 0 {
+			t.Fatalf("stabilization artifact %s missing or empty: %v", name, statErr)
+		}
+	}
+}
+
+func TestTestAllStabilizationProducesAPIReviewWithoutApprovingBaseline(t *testing.T) {
+	raw, err := readTestAllScript(t)
+	if err != nil {
+		t.Fatalf("read test-all script: %v", err)
+	}
+	text := normalizedStaticText(raw)
+	for _, want := range []string{
+		`run_step "api diff review artifact" bash scripts/release/v1_0/api-diff.sh`,
+		`--baseline docs/baselines/api-diff-baseline.v1alpha1.json --enforce none`,
+		`The future v1 release gate keeps --enforce no-change.`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("stabilization API review boundary missing %q", want)
+		}
+	}
+	if strings.Contains(text, `run_step "api diff no-change"`) {
+		t.Fatal("local stabilization must not claim unapproved API baseline compatibility")
 	}
 }
 
@@ -1308,6 +1363,32 @@ func TestTestAllKeepGoingJSONRecordsFailingExitCode(t *testing.T) {
 	}
 	if !sawFmt || !sawLaterStep {
 		t.Fatalf("summary did not record failing and later steps: %#v", summary.Steps)
+	}
+}
+
+func TestTestAllJSONSmokeValidatorFailureIsNotMasked(t *testing.T) {
+	root := testAllFakeRepo(t, false)
+	reportDir := filepath.Join(root, "report")
+	out, err := runTestAll(
+		t,
+		root,
+		[]string{"TETRA_FAKE_SMOKE_REPORT_FAIL=1"},
+		"--quick",
+		"--json-only",
+		"--report-dir",
+		reportDir,
+	)
+	if err == nil {
+		t.Fatalf("expected smoke-list validator failure\n%s", out)
+	}
+	summary := decodeTestAllSummary(t, out)
+	if summary.Status != "fail" || summary.FailedCount != 1 {
+		t.Fatalf("summary = %#v", summary)
+	}
+	step := summary.Steps[len(summary.Steps)-1]
+	if step.Name != "smoke list json report" || step.Status != "fail" ||
+		step.ExitCode == nil || *step.ExitCode != 1 {
+		t.Fatalf("smoke-list step = %#v", step)
 	}
 }
 

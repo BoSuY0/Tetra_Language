@@ -3,22 +3,27 @@ set -euo pipefail
 
 # Usage: sourced by scripts/ci/test-all.sh; do not execute directly.
 
-check_memory100_prod_stable_gate() {
-  local memory100_dir="$report_dir/memory-100-prod-stable"
-  local memory100_go_cache="$repo_root/.cache/go-build-memory-100-test-all"
-  local memory100_go_tmp="$repo_root/.cache/go-tmp-memory-100-test-all"
-  mkdir -p "$memory100_go_cache" "$memory100_go_tmp"
-  env \
-    GOTELEMETRY=off \
-    GOCACHE="$memory100_go_cache" \
-    GOTMPDIR="$memory100_go_tmp" \
-    bash scripts/release/post_v0_4/memory-100-prod-stable-gate.sh \
-    --report-dir "$memory100_dir" || return 1
-  test -s "$memory100_dir/memory-100-prod-stable-manifest.json" || return 1
-  test -s "$memory100_dir/artifact-hashes.json" || return 1
-  go run ./tools/cmd/validate-memory-100-prod-stable \
-    --report-dir "$memory100_dir" \
-    --current-git-head "$(git rev-parse HEAD)"
+check_memory_surface2_stability_gate() {
+  local gate_dir="$report_dir/memory-surface2-stability"
+  local gate_go_cache="$repo_root/.cache/go-build-memory-surface2-test-all"
+  local gate_go_tmp="$repo_root/.cache/go-tmp-memory-surface2-test-all"
+  mkdir -p "$gate_dir" "$gate_go_cache" "$gate_go_tmp"
+  (
+    export GOTELEMETRY=off
+    export GOCACHE="$gate_go_cache"
+    export GOTMPDIR="$gate_go_tmp"
+    go run ./tools/cmd/validate-memory-closure-v2 \
+      --phase functional >"$gate_dir/memory-functional-closure.json" || exit 1
+    go run ./tools/cmd/validate-surface2-truth \
+      --root "$repo_root" --out "$gate_dir/surface2-truth.json" || exit 1
+    go run ./tools/cmd/validate-artifact-hashes \
+      --write --root "$gate_dir" --out "$gate_dir/artifact-hashes.json" || exit 1
+    go run ./tools/cmd/validate-artifact-hashes \
+      --manifest "$gate_dir/artifact-hashes.json" || exit 1
+  ) || return 1
+  test -s "$gate_dir/memory-functional-closure.json" || return 1
+  test -s "$gate_dir/surface2-truth.json" || return 1
+  test -s "$gate_dir/artifact-hashes.json"
 }
 
 check_performance_report() {
@@ -183,22 +188,29 @@ run_tetra_smoke_target() {
   if wants_toon_summary; then
     smoke_report_format="both"
   fi
-  ./tetra smoke \
+  if ! ./tetra smoke \
     --target "$target" \
     --run="$run_binaries" \
     --report "$report_path" \
-    --report-format "$smoke_report_format"
-  go run ./tools/cmd/smoke-report-to-checklist \
+    --report-format "$smoke_report_format"; then
+    return 1
+  fi
+  if ! go run ./tools/cmd/smoke-report-to-checklist \
     --validate-only \
     --report "$report_path" \
-    --format=json
+    --format=json; then
+    return 1
+  fi
   if wants_toon_summary; then
     local toon_report_path="${report_path%.*}.toon"
-    go run ./tools/cmd/smoke-report-to-checklist \
+    if ! go run ./tools/cmd/smoke-report-to-checklist \
       --validate-only \
       --report "$toon_report_path" \
-      --format=toon
+      --format=toon; then
+      return 1
+    fi
   fi
+  return 0
 }
 
 check_host_smoke() {
@@ -206,18 +218,29 @@ check_host_smoke() {
 }
 
 check_smoke_list() {
-  ./tetra smoke --list --target linux-x64 --format=json > "$report_dir/smoke-list.json"
-  go run ./tools/cmd/validate-smoke-list \
+  if ! ./tetra smoke --list --target linux-x64 --format=json \
+    > "$report_dir/smoke-list.json"; then
+    return 1
+  fi
+  if ! go run ./tools/cmd/validate-smoke-list \
     --report "$report_dir/smoke-list.json" \
     --examples-root examples \
-    --format=json
+    --format=json; then
+    return 1
+  fi
   if wants_toon_summary; then
-    ./tetra smoke --list --target linux-x64 --format=toon > "$report_dir/smoke-list.toon"
-    go run ./tools/cmd/validate-smoke-list \
+    if ! ./tetra smoke --list --target linux-x64 --format=toon \
+      > "$report_dir/smoke-list.toon"; then
+      return 1
+    fi
+    if ! go run ./tools/cmd/validate-smoke-list \
       --report "$report_dir/smoke-list.toon" \
       --examples-root examples \
-      --format=toon
+      --format=toon; then
+      return 1
+    fi
   fi
+  return 0
 }
 
 check_generated_api_docs() {

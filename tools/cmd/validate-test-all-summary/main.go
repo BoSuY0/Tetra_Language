@@ -195,13 +195,13 @@ func validateRequiredPassingSteps(mode string, seen map[string]bool) error {
 	}
 	if mode == "stabilization" {
 		required = append(required,
-			"Memory100 prod-stable gate",
+			"Memory functional and Surface 2 truth gate",
 			"frontend callable focused gate",
 			"safety runtime focused gate",
 			"lowering ir focused gate",
 			"wasi runner smoke",
 			"web runtime browser smoke",
-			"api diff no-change",
+			"api diff review artifact",
 			"working tree whitespace audit",
 		)
 	}
